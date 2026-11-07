@@ -74,7 +74,7 @@ const everyRowRustTest = `use songe_combat::rest::adapter::fight_memory::{FightM
 use songe_combat::rest::adapter::fight_sqlite::{FightSqliteStore, FightSqliteStoreConfig};
 use songe_combat::rest::adapter::member_memory::{MemberMemoryStore, MemberMemoryStoreConfig};
 use songe_combat::rest::adapter::member_sqlite::{MemberSqliteStore, MemberSqliteStoreConfig};
-use songe_combat::rest::port::fight_store::{FightCursor, FightStore};
+use songe_combat::rest::port::fight_store::{FightCursor, FightStore, FightStoreError};
 use songe_combat::rest::port::member_store::MemberStore;
 use songe_combat::rest::types::fight::Fight;
 use songe_combat::rest::types::member::Member;
@@ -229,9 +229,57 @@ fn the_sqlite_fight_table_carries_no_index_for_the_lookup_by_no_property() {
 
     assert_eq!(indexes, Vec::<String>::new());
 }
+
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+
+    while let Some(next) = cause {
+        text.push_str(": ");
+        text.push_str(&next.to_string());
+        cause = next.source();
+    }
+
+    text
+}
+
+#[test]
+fn a_page_all_failure_reads_paging_every_fight_and_answers_fight_as_its_subject() {
+    let refused = FightStoreError::PageAll {
+        source: Box::new(std::io::Error::other("the disk is gone")),
+    };
+
+    assert_eq!(refused.to_string(), "paging every fight");
+    assert_eq!(refused.subject(), "fight");
+}
+
+#[test]
+fn a_failed_sqlite_page_of_every_fight_names_the_fight_store_in_every_error_of_its_chain() {
+    let path = sqlite_path("fight_gone");
+    let store = FightSqliteStore::new(FightSqliteStoreConfig {
+        path: path.display().to_string(),
+    })
+    .unwrap();
+
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("DROP TABLE fight;")
+        .unwrap();
+
+    let refused = store.page_all(None, None).unwrap_err();
+    let chain = error_chain(&refused);
+
+    assert!(matches!(&refused, FightStoreError::PageAll { .. }));
+    assert_eq!(refused.subject(), "fight");
+    assert!(
+        chain.starts_with("paging every fight: running sql for fight \"fight\": "),
+        "{chain}"
+    );
+    assert!(chain.contains("no such table: fight"), "{chain}");
+}
 `
 
-const everyRowRustTestCount = "test result: ok. 5 passed"
+const everyRowRustTestCount = "test result: ok. 7 passed"
 
 func TestAStoreOnlyCellWithAPageAllLookupCompilesAndPassesClippyAndPagesEveryRowInSqliteAndMemory(t *testing.T) {
 	cargo, err := exec.LookPath("cargo")

@@ -735,6 +735,10 @@ func fieldSet(by []string) string {
 }
 
 func quoted(by []string) string {
+	if len(by) == 0 {
+		return "no property"
+	}
+
 	parts := make([]string, 0, len(by))
 
 	for _, field := range by {

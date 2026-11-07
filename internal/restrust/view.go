@@ -77,6 +77,7 @@ type lookupView struct {
 	ByJoined    string
 	Method      string
 	Page        bool
+	All         bool
 	Args        string
 	Pairs       string
 	ValueExpr   string
@@ -125,6 +126,7 @@ type storeView struct {
 	MemoryModule       string
 	HasSqlite          bool
 	HasOneLookup       bool
+	HasPageAll         bool
 	Publishes          *publishView
 	Order              string
 	OrderIdent         string
@@ -348,6 +350,7 @@ func buildView(spec *Spec, opts Options) view {
 
 		for _, l := range s.Store.Lookups {
 			sv.HasOneLookup = sv.HasOneLookup || l.Answers == LookupOne
+			sv.HasPageAll = sv.HasPageAll || len(l.By) == 0
 
 			if l.Answers == LookupOne {
 				uniques = append(uniques, l.By)
@@ -375,6 +378,7 @@ func buildView(spec *Spec, opts Options) view {
 				ByJoined:    strings.Join(l.By, ", "),
 				Method:      lookupMethod(l),
 				Page:        l.Answers == LookupPage,
+				All:         len(l.By) == 0,
 				Args:        lookupArgs(l),
 				Pairs:       lookupPairs(s.Name, l),
 				ValueExpr:   lookupValueExpr(l),
@@ -640,10 +644,6 @@ func lookupPairs(store string, l Lookup) string {
 }
 
 func lookupValueExpr(l Lookup) string {
-	if len(l.Idents) == 0 {
-		return "String::new()"
-	}
-
 	return "[" + strings.Join(l.Idents, ", ") + `].join(", ")`
 }
 

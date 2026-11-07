@@ -435,7 +435,9 @@ An empty `by` list reads every row of the store. It answers `page` and
 gives `page_all(&self, after, limit)`, with the same cursor and order
 as every page lookup. Sqlite writes no property clause for it, only the
 cursor clause when a cursor is given, and the table gets no index for
-it. Memory walks every row. An empty `by` list answering `one` is
+it. Memory walks every row. A failed `page_all` answers the port arm
+`PageAll`, which reads `paging every <store>` and answers the store as
+its subject. An empty `by` list answering `one` is
 refused by name. Two empty `by` lists on one store are refused as two
 lookups over the same properties.
 

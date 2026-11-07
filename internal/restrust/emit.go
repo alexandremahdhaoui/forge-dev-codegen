@@ -682,6 +682,13 @@ pub enum {{ .Store.Port }}Error {
     #[error("the {{ .Store.Snake }} store already holds {values:?} for the lookup by {lookup}, and that lookup answers one")]
     Duplicate { lookup: String, values: String },
 {{- end }}
+{{- if .Store.HasPageAll }}
+    #[error("paging every {{ .Store.Snake }}")]
+    PageAll {
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+{{- end }}
 }
 
 impl {{ .Store.Port }}Error {
@@ -692,6 +699,9 @@ impl {{ .Store.Port }}Error {
             Self::Missing { key } => key.clone(),
 {{- if .Store.HasOneLookup }}
             Self::Duplicate { values, .. } => values.clone(),
+{{- end }}
+{{- if .Store.HasPageAll }}
+            Self::PageAll { .. } => "{{ .Store.Snake }}".to_string(),
 {{- end }}
         }
     }
@@ -1049,11 +1059,15 @@ impl {{ $s.Struct }} {
 {{- if $s.Lookups }}
 
     fn rows_where(&self, pairs: &[({{ $s.Name }}Column, &str)], after: {{ $s.RowsAfter }}, limit: Option<i64>) -> Result<Vec<{{ $s.Name }}>, {{ $s.Name }}SqliteError> {
-        let value = pairs
-            .iter()
-            .map(|(_, value)| *value)
-            .collect::<Vec<&str>>()
-            .join(", ");
+        let value = if pairs.is_empty() {
+            "{{ $s.Snake }}".to_string()
+        } else {
+            pairs
+                .iter()
+                .map(|(_, value)| *value)
+                .collect::<Vec<&str>>()
+                .join(", ")
+        };
         let sql = |source| {{ $s.Name }}SqliteError::Sql {
             id: value.clone(),
             source,
@@ -1251,11 +1265,17 @@ impl {{ $s.Port }} for {{ $s.Struct }} {
 
     fn {{ .Method }}(&self, {{ if .Args }}{{ .Args }}, {{ end }}after: {{ $s.PageAfter }}, limit: Option<i64>) -> Result<Vec<{{ $s.Name }}>, {{ $s.Port }}Error> {
         self.rows_where({{ .Pairs }}, {{ $s.PassAfter }}, limit)
+{{- if .All }}
+            .map_err(|source| {{ $s.Port }}Error::PageAll {
+                source: Box::new(source),
+            })
+{{- else }}
             .map_err(|source| {{ $s.Port }}Error::Lookup {
                 by: "{{ .ByJoined }}".to_string(),
                 value: {{ .ValueExpr }},
                 source: Box::new(source),
             })
+{{- end }}
     }
 {{- else }}
 
@@ -1522,11 +1542,17 @@ impl {{ $s.Port }} for {{ $s.MemoryStruct }} {
 
     fn {{ .Method }}(&self, {{ if .Args }}{{ .Args }}, {{ end }}after: {{ $s.PageAfter }}, limit: Option<i64>) -> Result<Vec<{{ $s.Name }}>, {{ $s.Port }}Error> {
         self.rows_where({{ .Pairs }}, {{ $s.PassAfter }}, limit)
+{{- if .All }}
+            .map_err(|source| {{ $s.Port }}Error::PageAll {
+                source: Box::new(source),
+            })
+{{- else }}
             .map_err(|source| {{ $s.Port }}Error::Lookup {
                 by: "{{ .ByJoined }}".to_string(),
                 value: {{ .ValueExpr }},
                 source: Box::new(source),
             })
+{{- end }}
     }
 {{- else }}
 

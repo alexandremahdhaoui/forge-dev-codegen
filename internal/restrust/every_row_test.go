@@ -123,7 +123,57 @@ func TestALookupByNoPropertyAnsweringOneIsRefusedByName(t *testing.T) {
 func TestTwoLookupsByNoPropertyOnOneStoreAreRefusedByName(t *testing.T) {
 	parseRefusal(t,
 		withFightStore(t, "      x-store:\n        key: id\n        lookups:\n          - { by: [], answers: page }\n          - { by: [], answers: page }\n        adapters: [sqlite, memory]\n"),
-		`reading schema "Fight": x-store declares a lookup by  twice`,
+		`reading schema "Fight": x-store declares a lookup by no property twice`,
+	)
+}
+
+func TestAnUnknownAnswerWordOnALookupByNoPropertyNamesNoPropertyInItsRefusal(t *testing.T) {
+	parseRefusal(t,
+		withFightStore(t, "      x-store:\n        key: id\n        lookups:\n          - { by: [], answers: all }\n        adapters: [sqlite, memory]\n"),
+		`reading schema "Fight": the lookup by no property answers "all", a lookup answers one of one, page`,
+	)
+}
+
+func TestAStoreWithALookupByNoPropertyGetsAPageAllArmThatReadsPagingEveryRowOfTheStore(t *testing.T) {
+	byPath := storeOnlyFiles(t, fightStoreSpec)
+
+	wantIn(t, byPath, "port/zz_generated_fight_store.rs",
+		"    #[error(\"paging every fight\")]\n    PageAll {\n        #[source]\n        source: Box<dyn std::error::Error + Send + Sync>,\n    },",
+	)
+
+	for _, path := range []string{"adapter/zz_generated_fight_sqlite.rs", "adapter/zz_generated_fight_memory.rs"} {
+		wantIn(t, byPath, path, ".map_err(|source| FightStoreError::PageAll {")
+
+		if strings.Contains(byPath[path], "FightStoreError::Lookup {") {
+			t.Errorf("%s answers a page of every row with the Lookup arm, which names a property:\n%s", path, byPath[path])
+		}
+	}
+
+	greeting, err := generatedByPath(t, helloSpec)
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	if strings.Contains(greeting["port/zz_generated_greeting_store.rs"], "PageAll") {
+		t.Errorf("a store with no lookup by no property holds a PageAll arm:\n%s", greeting["port/zz_generated_greeting_store.rs"])
+	}
+}
+
+func TestThePageAllArmAnswersTheStoreSnakeAsItsSubject(t *testing.T) {
+	byPath := storeOnlyFiles(t, fightStoreSpec)
+
+	wantIn(t, byPath, "port/zz_generated_fight_store.rs",
+		`            Self::PageAll { .. } => "fight".to_string(),`,
+	)
+}
+
+func TestASqliteReadByNoPropertyNamesTheStoreAsTheIdOfItsSqlAndJsonErrors(t *testing.T) {
+	byPath := storeOnlyFiles(t, fightStoreSpec)
+
+	wantIn(t, byPath, "adapter/zz_generated_fight_sqlite.rs",
+		"        let value = if pairs.is_empty() {\n            \"fight\".to_string()\n        } else {",
+		"FightSqliteError::Sql {\n            id: value.clone(),",
+		"FightSqliteError::Json {\n                id: value.clone(),",
 	)
 }
 
