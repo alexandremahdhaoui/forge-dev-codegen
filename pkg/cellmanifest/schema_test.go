@@ -375,6 +375,79 @@ func TestTheSchemaRefusesAManifestTheContractForbids(t *testing.T) {
 	}
 }
 
+func clientPortManifest(rpcExtra string) string {
+	return "version: \"1\"\ncell: world_client\ngenerator: grpc-rust-tonic\n" +
+		"provides:\n  ports:\n    - trait: WorldClient\n      module: world_client::port::world_client\n" +
+		"      rpcs:\n        - name: VerifyAdmission\n" + rpcExtra +
+		"          request:\n            type: VerifyAdmissionRequest\n            module: world_client::types::world_messages\n" +
+		"            fields:\n              - { name: secret, number: 1, kind: scalar, scalar: string }\n" +
+		"          reply:\n            type: VerifyAdmissionReply\n            module: world_client::types::world_messages\n" +
+		"            fields:\n              - { name: place, number: 2, kind: message, message: Place }\n" +
+		"              - { name: tags, number: 3, kind: scalar, repeated: true, scalar: string }\n"
+}
+
+func TestTheSchemaAndParseAcceptAClientPortWithItsRpcsAndBothRefuseAnUnknownKeyInsideAnRpc(t *testing.T) {
+	t.Parallel()
+
+	resolved := resolvedSchema(t)
+
+	accepted := clientPortManifest("")
+
+	if err := resolved.Validate(instanceOf(t, accepted)); err != nil {
+		t.Fatalf("validating a client port with rpcs returned %v", err)
+	}
+
+	m, err := cellmanifest.Parse([]byte(accepted))
+	if err != nil {
+		t.Fatalf("parsing a client port with rpcs returned %v", err)
+	}
+
+	if rpc, served := m.Provides.Ports[0].Rpc("VerifyAdmission"); !served || rpc.Reply.Fields[1].Name != "tags" || !rpc.Reply.Fields[1].Repeated {
+		t.Fatalf("the parsed port lost its rpc, got %+v", m.Provides.Ports[0])
+	}
+
+	refused := clientPortManifest("          retries: 3\n")
+
+	if err := resolved.Validate(instanceOf(t, refused)); err == nil || !strings.Contains(err.Error(), "retries") {
+		t.Fatalf("the schema did not refuse the unknown key retries inside an rpc by name: %v", err)
+	}
+
+	if _, err := cellmanifest.Parse([]byte(refused)); err == nil || !strings.Contains(err.Error(), "retries") {
+		t.Fatalf("parse did not refuse the unknown key retries inside an rpc by name: %v", err)
+	}
+}
+
+func TestReadAllReadsTheManifestOfEveryCellDirectoryAndPassesOverADirectoryWithNone(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	for _, cell := range []string{"world_client", "udp"} {
+		m := cellmanifest.Manifest{Version: cellmanifest.Version, Cell: cell, Generator: "a test"}
+		if err := cellmanifest.Write(filepath.Join(dir, cell, cellmanifest.FileName), m); err != nil {
+			t.Fatalf("writing the %s manifest returned %v", cell, err)
+		}
+	}
+
+	if err := os.MkdirAll(filepath.Join(dir, "adapter"), 0o755); err != nil {
+		t.Fatalf("making a directory with no manifest returned %v", err)
+	}
+
+	manifests, err := cellmanifest.ReadAll(dir)
+	if err != nil {
+		t.Fatalf("reading every manifest returned %v", err)
+	}
+
+	cells := []string{}
+	for _, m := range manifests {
+		cells = append(cells, m.Cell)
+	}
+
+	if strings.Join(cells, ",") != "udp,world_client" {
+		t.Fatalf("got cells %q, want udp and world_client", cells)
+	}
+}
+
 func writtenManifest(t *testing.T, m cellmanifest.Manifest) string {
 	t.Helper()
 

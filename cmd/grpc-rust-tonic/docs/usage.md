@@ -80,6 +80,31 @@ port in its own declaration, `x-ports` for a rest cell or
 adapter. `layout.ports` on a client cell is refused by name, because a
 client cell holds no controller to consume a port.
 
+The port `<Service>Client` lists every rpc of the service under `rpcs`.
+Each rpc names its request and its reply. Each message carries its Rust
+type, the module path that holds it and its fields, spelled the way the
+proto spells them. A client adapter of another engine reads that list to
+call an rpc it declares, and vectors-rust reads it to type a grant.
+
+```yaml
+provides:
+  ports:
+    - trait: WorldClient
+      module: world_client::port::world_client
+      rpcs:
+        - name: VerifyAdmission
+          request:
+            type: VerifyAdmissionRequest
+            module: world_client::types::world_messages
+            fields:
+              - { name: secret, number: 1, kind: scalar, scalar: string }
+          reply:
+            type: VerifyAdmissionReply
+            module: world_client::types::world_messages
+            fields:
+              - { name: place, number: 2, kind: message, message: Place }
+```
+
 ## Declared ports
 
 `layout.ports` names the ports this cell's controller consumes. A proto

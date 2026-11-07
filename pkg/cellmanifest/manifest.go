@@ -66,6 +66,7 @@ type Adapter struct {
 	Implements string                 `json:"implements" yaml:"implements"`
 	Fallible   bool                   `json:"fallible,omitempty" yaml:"fallible,omitempty"`
 	Ports      []string               `json:"ports,omitempty" yaml:"ports,omitempty"`
+	Rpc        string                 `json:"rpc,omitempty" yaml:"rpc,omitempty"`
 	Config     map[string]ConfigField `json:"config,omitempty" yaml:"config,omitempty"`
 }
 
@@ -79,6 +80,52 @@ type Controller struct {
 type Port struct {
 	Trait  string `json:"trait" yaml:"trait"`
 	Module string `json:"module" yaml:"module"`
+	Rpcs   []Rpc  `json:"rpcs,omitempty" yaml:"rpcs,omitempty"`
+}
+
+type Rpc struct {
+	Name    string  `json:"name" yaml:"name"`
+	Request Message `json:"request" yaml:"request"`
+	Reply   Message `json:"reply" yaml:"reply"`
+}
+
+type Message struct {
+	Type   string  `json:"type" yaml:"type"`
+	Module string  `json:"module" yaml:"module"`
+	Fields []Field `json:"fields,omitempty" yaml:"fields,omitempty"`
+}
+
+type Field struct {
+	Name     string `json:"name" yaml:"name"`
+	Number   int    `json:"number" yaml:"number"`
+	Kind     string `json:"kind" yaml:"kind"`
+	Repeated bool   `json:"repeated,omitempty" yaml:"repeated,omitempty"`
+	Scalar   string `json:"scalar,omitempty" yaml:"scalar,omitempty"`
+	Message  string `json:"message,omitempty" yaml:"message,omitempty"`
+}
+
+const (
+	FieldKindScalar  = "scalar"
+	FieldKindMessage = "message"
+)
+
+func (p Port) Rpc(name string) (Rpc, bool) {
+	for _, rpc := range p.Rpcs {
+		if rpc.Name == name {
+			return rpc, true
+		}
+	}
+
+	return Rpc{}, false
+}
+
+func (p Port) RpcNames() []string {
+	names := make([]string, 0, len(p.Rpcs))
+	for _, rpc := range p.Rpcs {
+		names = append(names, rpc.Name)
+	}
+
+	return names
 }
 
 type ConfigField struct {
@@ -231,6 +278,36 @@ func Read(path string) (Manifest, error) {
 	}
 
 	return m, nil
+}
+
+func ReadAll(dir string) ([]Manifest, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("reading the cell manifests under %q: %w", dir, err)
+	}
+
+	manifests := []Manifest{}
+
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+
+		path := filepath.Join(dir, entry.Name(), FileName)
+
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			continue
+		}
+
+		m, err := Read(path)
+		if err != nil {
+			return nil, fmt.Errorf("reading the cell manifests under %q: %w", dir, err)
+		}
+
+		manifests = append(manifests, m)
+	}
+
+	return manifests, nil
 }
 
 func Write(path string, m Manifest) error {
@@ -430,6 +507,10 @@ func (a Adapter) validate(cell string) error {
 		}
 	}
 
+	if err := validateAdapterRpc(owner, a); err != nil {
+		return err
+	}
+
 	if err := validateConfig(owner, a.Config); err != nil {
 		return err
 	}
@@ -502,7 +583,96 @@ func (p Port) validate(cell string) error {
 		return fmt.Errorf("port trait %q in cell %q is not a Rust ident", p.Trait, cell)
 	}
 
-	return validateModule(fmt.Sprintf("port %q in cell %q", p.Trait, cell), p.Module)
+	owner := fmt.Sprintf("port %q in cell %q", p.Trait, cell)
+
+	if err := validateModule(owner, p.Module); err != nil {
+		return err
+	}
+
+	seen := map[string]bool{}
+
+	for _, rpc := range p.Rpcs {
+		if !rustIdentPattern.MatchString(rpc.Name) {
+			return fmt.Errorf("%s serves rpc %q which is not a Rust ident", owner, rpc.Name)
+		}
+
+		if seen[rpc.Name] {
+			return fmt.Errorf("%s serves rpc %q twice", owner, rpc.Name)
+		}
+
+		seen[rpc.Name] = true
+
+		rpcOwner := fmt.Sprintf("rpc %q of %s", rpc.Name, owner)
+
+		if err := rpc.Request.validate("the request of " + rpcOwner); err != nil {
+			return err
+		}
+
+		if err := rpc.Reply.validate("the reply of " + rpcOwner); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func validateAdapterRpc(owner string, a Adapter) error {
+	if a.Rpc == "" {
+		return nil
+	}
+
+	if !rustIdentPattern.MatchString(a.Rpc) {
+		return fmt.Errorf("%s calls rpc %q which is not a Rust ident", owner, a.Rpc)
+	}
+
+	if len(a.Ports) != 1 {
+		return fmt.Errorf("%s calls rpc %q and consumes %d ports, an adapter that calls an rpc consumes the one client port that serves it", owner, a.Rpc, len(a.Ports))
+	}
+
+	return nil
+}
+
+func (m Message) validate(owner string) error {
+	if err := validateType(owner, m.Type); err != nil {
+		return err
+	}
+
+	if err := validateModule(owner, m.Module); err != nil {
+		return err
+	}
+
+	for _, f := range m.Fields {
+		if err := f.validate(owner); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (f Field) validate(owner string) error {
+	if !rustIdentPattern.MatchString(f.Name) {
+		return fmt.Errorf("%s has field %q which is not a Rust ident", owner, f.Name)
+	}
+
+	if f.Number < 1 {
+		return fmt.Errorf("field %q of %s has number %d, a field number starts at 1", f.Name, owner, f.Number)
+	}
+
+	switch f.Kind {
+	case FieldKindScalar:
+		if f.Scalar == "" {
+			return fmt.Errorf("field %q of %s is a scalar and names no scalar type", f.Name, owner)
+		}
+	case FieldKindMessage:
+		if f.Message == "" {
+			return fmt.Errorf("field %q of %s is a message and names no message", f.Name, owner)
+		}
+	default:
+		return fmt.Errorf("field %q of %s has kind %q which is not %s or %s", f.Name, owner, f.Kind, FieldKindScalar, FieldKindMessage)
+	}
+
+	return nil
 }
 
 func validateBuildScript(cell, script string) error {

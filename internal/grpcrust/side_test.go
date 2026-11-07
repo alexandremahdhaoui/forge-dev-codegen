@@ -104,6 +104,96 @@ func TestSideClientEmitsThePortTheAdapterAndTheTypesAndTheManifestProvidesNoDriv
 	}
 }
 
+const worldProto = `
+syntax = "proto3";
+
+package songe.world.v1;
+
+service World {
+  rpc VerifyAdmission(VerifyAdmissionRequest) returns (VerifyAdmissionReply);
+  rpc RefreshPresence(RefreshPresenceRequest) returns (RefreshPresenceReply);
+}
+
+message VerifyAdmissionRequest {
+  string secret = 1;
+  string character_id = 2;
+}
+
+message VerifyAdmissionReply {
+  string world_instance = 1;
+  Place place = 2;
+  uint64 account = 3;
+}
+
+message Place {
+  string id = 1;
+}
+
+message RefreshPresenceRequest {
+  repeated string character_ids = 1;
+}
+
+message RefreshPresenceReply {
+  repeated string absent = 1;
+}
+`
+
+func TestTheGrpcClientManifestCarriesEveryRpcWithItsRequestAndReplyTypesAndFields(t *testing.T) {
+	files, err := grpcrust.Generate([]byte(worldProto), grpcrust.Options{Service: "songe-combat", Cell: "world_client", Side: grpcrust.SideClient})
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	var body string
+	for _, f := range files {
+		if f.Path == cellmanifest.FileName {
+			body = f.Content
+		}
+	}
+
+	m, err := cellmanifest.Parse([]byte(body))
+	if err != nil {
+		t.Fatalf("parsing the manifest: %v\n%s", err, body)
+	}
+
+	if len(m.Provides.Ports) != 1 {
+		t.Fatalf("ports = %+v", m.Provides.Ports)
+	}
+
+	module := "world_client::types::world_messages"
+	scalar := func(name string, number int, kind string) cellmanifest.Field {
+		return cellmanifest.Field{Name: name, Number: number, Kind: cellmanifest.FieldKindScalar, Scalar: kind}
+	}
+
+	want := []cellmanifest.Rpc{
+		{
+			Name: "VerifyAdmission",
+			Request: cellmanifest.Message{Type: "VerifyAdmissionRequest", Module: module, Fields: []cellmanifest.Field{
+				scalar("secret", 1, "string"),
+				scalar("character_id", 2, "string"),
+			}},
+			Reply: cellmanifest.Message{Type: "VerifyAdmissionReply", Module: module, Fields: []cellmanifest.Field{
+				scalar("world_instance", 1, "string"),
+				{Name: "place", Number: 2, Kind: cellmanifest.FieldKindMessage, Message: "Place"},
+				scalar("account", 3, "uint64"),
+			}},
+		},
+		{
+			Name: "RefreshPresence",
+			Request: cellmanifest.Message{Type: "RefreshPresenceRequest", Module: module, Fields: []cellmanifest.Field{
+				{Name: "character_ids", Number: 1, Kind: cellmanifest.FieldKindScalar, Repeated: true, Scalar: "string"},
+			}},
+			Reply: cellmanifest.Message{Type: "RefreshPresenceReply", Module: module, Fields: []cellmanifest.Field{
+				{Name: "absent", Number: 1, Kind: cellmanifest.FieldKindScalar, Repeated: true, Scalar: "string"},
+			}},
+		},
+	}
+
+	if got := m.Provides.Ports[0].Rpcs; !reflect.DeepEqual(got, want) {
+		t.Fatalf("rpcs\n got %+v\nwant %+v\n%s", got, want, body)
+	}
+}
+
 func TestSideServerEmitsTheDriverTheControllerAndTheTypesAndNoClientPortOrAdapter(t *testing.T) {
 	byPath, m := generateSide(t, "grpc", grpcrust.SideServer)
 

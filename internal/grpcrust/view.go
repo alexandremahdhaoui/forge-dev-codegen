@@ -20,6 +20,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -126,6 +127,49 @@ type serviceView struct {
 	AllTypes         []string
 	Runtime          taxonomy.Member
 	Taxonomy         []taxonomy.Member
+	ManifestRpcs     []cellmanifest.Rpc
+}
+
+func manifestMessage(spec *Spec, name, module string) (cellmanifest.Message, error) {
+	m, ok := messageByName(spec.Messages, name)
+	if !ok {
+		return cellmanifest.Message{}, fmt.Errorf("resolving message %q: not defined", name)
+	}
+
+	out := cellmanifest.Message{Type: rustname.Pascal(m.Name), Module: module}
+
+	for _, f := range m.Fields {
+		out.Fields = append(out.Fields, cellmanifest.Field{
+			Name:     f.Name,
+			Number:   f.Number,
+			Kind:     string(f.Kind),
+			Repeated: f.Repeated,
+			Scalar:   f.Scalar,
+			Message:  f.Message,
+		})
+	}
+
+	return out, nil
+}
+
+func manifestRpcs(spec *Spec, svc Service, module string) ([]cellmanifest.Rpc, error) {
+	rpcs := make([]cellmanifest.Rpc, 0, len(svc.Rpcs))
+
+	for _, r := range svc.Rpcs {
+		request, err := manifestMessage(spec, r.Request, module)
+		if err != nil {
+			return nil, fmt.Errorf("building service %q: %w", svc.Name, err)
+		}
+
+		reply, err := manifestMessage(spec, r.Response, module)
+		if err != nil {
+			return nil, fmt.Errorf("building service %q: %w", svc.Name, err)
+		}
+
+		rpcs = append(rpcs, cellmanifest.Rpc{Name: r.Name, Request: request, Reply: reply})
+	}
+
+	return rpcs, nil
 }
 
 func ScalarRustType(kind string) string {
@@ -303,6 +347,11 @@ func buildServiceView(spec *Spec, svc Service, opts Options, only bool) (service
 	for _, m := range messages {
 		sv.Messages = append(sv.Messages, buildMessageView(m))
 		sv.AllTypes = append(sv.AllTypes, rustname.Pascal(m.Name))
+	}
+
+	sv.ManifestRpcs, err = manifestRpcs(spec, svc, sv.ModulePrefix+"types::"+sv.ServiceSnake+"_messages")
+	if err != nil {
+		return serviceView{}, err
 	}
 
 	seenTrait := map[string]bool{}

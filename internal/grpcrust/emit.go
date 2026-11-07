@@ -279,6 +279,7 @@ func addClientToManifest(m *cellmanifest.Manifest, v serviceView) {
 	m.Provides.Ports = append(m.Provides.Ports, cellmanifest.Port{
 		Trait:  v.ClientTrait,
 		Module: v.ModulePrefix + "port::" + v.ServiceSnake + "_client",
+		Rpcs:   v.ManifestRpcs,
 	})
 
 	m.Provides.Adapters = append(m.Provides.Adapters, cellmanifest.Adapter{

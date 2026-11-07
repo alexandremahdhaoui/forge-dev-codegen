@@ -27,9 +27,16 @@ The manifest lists what the cell provides and what it needs.
   fallible, the port traits it consumes under `ports`, its config fields.
   hexagonal-rust builds a consumed port before the adapter and hands it to
   `new` after the config, in manifest order. An adapter never consumes the
-  port it implements
+  port it implements. An adapter that calls one rpc of a client port names
+  that rpc under `rpc` and lists that client port as its one entry under
+  `ports`
 - `provides.controllers` a controller trait, its impl struct, its ports
-- `provides.ports` a port trait the cell declares
+- `provides.ports` a port trait the cell declares. A client port lists under
+  `rpcs` every rpc it serves. Each rpc carries its `name`, a `request` and a
+  `reply`. Each message carries its Rust `type`, the `module` path that holds
+  it and its `fields`. Each field carries its `name`, its proto `number`, its
+  `kind` among `scalar` and `message`, `repeated`, and the `scalar` type or
+  the `message` name it holds
 - `requires.ports` a port trait the cell needs somebody else to declare
 - `buildScript` the cargo build script the cell emits, as a path relative to
   the cell. Optional. The name starts with `zz_generated`. hexagonal-rust
@@ -58,9 +65,11 @@ lose precision past that point.
 | Role | Who |
 |---|---|
 | writer | rest-rust, grpc-rust-tonic, udp-rust |
-| reader | hexagonal-rust |
+| reader | hexagonal-rust, udp-rust for a client gate, vectors-rust for the grant of a client gate |
 
-`Read`, `Parse` and `Write` move the file. `Validate` refuses a manifest the
+`Read`, `Parse` and `Write` move the file. `ReadAll` reads the manifest of
+every cell directory under one directory and passes over a directory that
+holds none. `Validate` refuses a manifest the
 reader cannot use. `Merge` gathers the cells of one service. It refuses two
 manifests that name one cell. It refuses two cells that provide one driver name,
 one adapter name or one controller trait. It refuses two cells that provide one

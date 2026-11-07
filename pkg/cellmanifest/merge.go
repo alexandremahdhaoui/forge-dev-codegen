@@ -164,7 +164,7 @@ func mergePorts(merged *Merged, m Manifest) error {
 	for _, port := range m.Provides.Ports {
 		existing, taken := merged.Ports[port.Trait]
 		if taken {
-			if existing.Port != port {
+			if existing.Port.Module != port.Module {
 				return fmt.Errorf(
 					"port trait %q is %s with a different module",
 					port.Trait, providedBy(existing.Cell, m.Cell),

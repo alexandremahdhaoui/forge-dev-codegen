@@ -98,6 +98,7 @@
         "implements": { "$ref": "#/$defs/rustIdent" },
         "fallible": { "type": "boolean" },
         "ports": { "$ref": "#/$defs/traitList" },
+        "rpc": { "$ref": "#/$defs/rustIdent" },
         "config": { "$ref": "#/$defs/config" }
       }
     },
@@ -118,7 +119,41 @@
       "required": ["trait", "module"],
       "properties": {
         "trait": { "$ref": "#/$defs/rustIdent" },
-        "module": { "$ref": "#/$defs/modulePath" }
+        "module": { "$ref": "#/$defs/modulePath" },
+        "rpcs": { "type": "array", "items": { "$ref": "#/$defs/rpc" } }
+      }
+    },
+    "rpc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "request", "reply"],
+      "properties": {
+        "name": { "$ref": "#/$defs/rustIdent" },
+        "request": { "$ref": "#/$defs/message" },
+        "reply": { "$ref": "#/$defs/message" }
+      }
+    },
+    "message": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "module"],
+      "properties": {
+        "type": { "$ref": "#/$defs/rustIdent" },
+        "module": { "$ref": "#/$defs/modulePath" },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/field" } }
+      }
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "number", "kind"],
+      "properties": {
+        "name": { "$ref": "#/$defs/rustIdent" },
+        "number": { "type": "integer", "minimum": 1 },
+        "kind": { "type": "string", "enum": ["scalar", "message"] },
+        "repeated": { "type": "boolean" },
+        "scalar": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 }
       }
     }
   }
