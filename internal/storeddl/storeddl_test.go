@@ -61,6 +61,23 @@ func TestEveryPageLookupOfAStoreWithAnOrderBecomesOneIndexOverItsByPropertiesIts
 	}
 }
 
+func TestTheSqliteTableOfALookupByNoPropertyCarriesNoExtraIndex(t *testing.T) {
+	want := "CREATE TABLE IF NOT EXISTS \"fight\" (\"id\" TEXT PRIMARY KEY, body TEXT NOT NULL);\n" +
+		"CREATE INDEX IF NOT EXISTS \"fight_page_by_place\" ON \"fight\" (json_extract(body, '$.place'), json_extract(body, '$.startedAt'), \"id\");\n" +
+		"CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);"
+
+	got := storeddl.Table(storeddl.Shape{
+		Snake: "fight",
+		Key:   "id",
+		Order: "startedAt",
+		Pages: [][]string{{}, {"place"}},
+	})
+
+	if got != want {
+		t.Errorf("table:\n got %q\nwant %q", got, want)
+	}
+}
+
 func TestAKeyThatIsASqlReservedWordIsQuotedSoTheDdlStaysValid(t *testing.T) {
 	got := storeddl.Table(storeddl.Shape{Snake: "order", Key: "group"})
 

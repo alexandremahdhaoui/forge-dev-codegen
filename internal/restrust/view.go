@@ -608,6 +608,10 @@ func feedAdapterName(event Event, kind string) string {
 }
 
 func lookupMethod(l Lookup) string {
+	if len(l.By) == 0 {
+		return "page_all"
+	}
+
 	if l.Answers == LookupPage {
 		return "page_by_" + storeddl.Joint(l.By)
 	}
@@ -636,6 +640,10 @@ func lookupPairs(store string, l Lookup) string {
 }
 
 func lookupValueExpr(l Lookup) string {
+	if len(l.Idents) == 0 {
+		return "String::new()"
+	}
+
 	return "[" + strings.Join(l.Idents, ", ") + `].join(", ")`
 }
 

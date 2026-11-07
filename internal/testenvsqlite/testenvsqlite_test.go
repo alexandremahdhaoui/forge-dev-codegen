@@ -290,6 +290,45 @@ func TestTestenvSqliteSeedsTheSameIndexesTheSqliteAdapterCreates(t *testing.T) {
 	}
 }
 
+const fightStoreSpec = `
+paths: {}
+components:
+  schemas:
+    Fight:
+      type: object
+      x-store:
+        key: id
+        lookups:
+          - { by: [], answers: page }
+          - { by: [place], answers: page }
+        order: startedAt
+        adapters: [sqlite]
+      required: [id, place, startedAt]
+      properties:
+        id:
+          type: string
+        place:
+          type: string
+        startedAt:
+          type: string
+          format: date-time
+`
+
+func TestTheSqliteTableOfALookupByNoPropertyCarriesNoExtraIndex(t *testing.T) {
+	stores, err := Stores([]byte(fightStoreSpec), []string{"Fight"})
+	if err != nil {
+		t.Fatalf("reading the store only document: %v", err)
+	}
+
+	want := "CREATE TABLE IF NOT EXISTS \"fight\" (\"id\" TEXT PRIMARY KEY, body TEXT NOT NULL);\n" +
+		"CREATE INDEX IF NOT EXISTS \"fight_page_by_place\" ON \"fight\" (json_extract(body, '$.place'), json_extract(body, '$.startedAt'), \"id\");\n" +
+		"CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);\n"
+
+	if got := Script(stores[0], nil); got != want {
+		t.Errorf("testenv-sqlite seeds:\n got %q\nwant %q", got, want)
+	}
+}
+
 func TestSeedsInsertsOnlyCreateVectorsThatCarryAControllerReply(t *testing.T) {
 	stores, err := Stores([]byte(helloSpec), []string{"Greeting", "PlayerScore"})
 	if err != nil {

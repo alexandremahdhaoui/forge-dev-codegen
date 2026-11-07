@@ -1324,7 +1324,7 @@ func TestALookupColumnIsAnEnumSoNeitherStoreAnswersADefaultForAColumnItCannotRea
 
 	wantIn(t, byPath, "adapter/zz_generated_greeting_memory.rs",
 		"fn field_of(row: &Greeting, column: GreetingColumn) -> String {",
-		"        GreetingColumn::Name => row.name.clone(),",
+		"        (GreetingColumn::Name, row) => row.name.clone(),",
 		"self.rows_where(&[(GreetingColumn::Name, name)], after.as_deref(), limit)",
 	)
 

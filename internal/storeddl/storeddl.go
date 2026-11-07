@@ -91,7 +91,15 @@ func orderedPages(shape Shape) [][]string {
 		return nil
 	}
 
-	return shape.Pages
+	pages := [][]string{}
+
+	for _, properties := range shape.Pages {
+		if len(properties) > 0 {
+			pages = append(pages, properties)
+		}
+	}
+
+	return pages
 }
 
 func extracts(properties []string) string {

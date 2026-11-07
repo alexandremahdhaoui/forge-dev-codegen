@@ -585,6 +585,10 @@ func parseStore(name string, raw json.RawMessage, fields []Field) (*Store, error
 			return nil, fmt.Errorf("reading schema %q: the lookup by %s answers %q, a lookup answers one of %s", name, quoted(by), entry.Answers, list(LookupWords()))
 		}
 
+		if len(by) == 0 && entry.Answers == LookupOne {
+			return nil, fmt.Errorf("reading schema %q: x-store declares a lookup by no property answering one, a lookup by no property reads every row and answers page", name)
+		}
+
 		store.Lookups = append(store.Lookups, Lookup{
 			By:      by,
 			Idents:  idents,
@@ -708,10 +712,6 @@ func parseLookupBy(name string, raw json.RawMessage) ([]string, error) {
 	var items []*string
 	if err := json.Unmarshal(raw, &items); err != nil {
 		return nil, fmt.Errorf("reading schema %q: x-store declares a lookup whose by is not a list of properties: %w", name, err)
-	}
-
-	if len(items) == 0 {
-		return nil, fmt.Errorf("reading schema %q: x-store declares a lookup whose by list is empty, by names at least one property", name)
 	}
 
 	by := make([]string, 0, len(items))
@@ -900,8 +900,8 @@ func refName(ref string, schemas map[string]schema) (string, error) {
 }
 
 func parseOperations(paths map[string]map[string]json.RawMessage, types, stores []TypeDef) ([]Operation, []HandPort, error) {
-	if len(paths) == 0 {
-		return nil, nil, fmt.Errorf("reading the OpenAPI paths: a service's surface is its paths, and there are none")
+	if len(paths) == 0 && len(stores) == 0 {
+		return nil, nil, fmt.Errorf("reading the OpenAPI paths: there are none and no schema declares x-store, a service's surface is its paths or its stores")
 	}
 
 	schemas := map[string]schema{}

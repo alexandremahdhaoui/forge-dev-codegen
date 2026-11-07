@@ -57,6 +57,12 @@ writes above it.
 | `adapter/zz_generated_<name>_rest_client.rs` | client | `<Name>RestClient`, `new` taking `<Name>RestClientConfig` and, under `x-auth`, a boxed `TokenSource` |
 | `zz_generated_cell.yaml` | both | the cell manifest hexagonal-rust reads |
 
+A document with `paths: {}` generates when it declares at least one
+`x-store` schema. That cell holds the types, the store ports and their
+adapters. A cell with no controller writes no driver file, mounts no
+driver and lists no driver in its manifest. A document with no paths and
+no `x-store` schema is refused by name.
+
 `Subject`, `TicketVerifier` and `TokenSource` belong to the crate root.
 hexagonal-rust writes `src/types/zz_generated_subject.rs`,
 `src/port/zz_generated_ticket_verifier.rs` and
@@ -424,6 +430,22 @@ give `get_by_alias_and_tag`, one argument per field, in the order the
 list spells them. Both adapters take the same list of column and value
 pairs, so a one field lookup is a one element list and nothing branches
 on how long the list is.
+
+An empty `by` list reads every row of the store. It answers `page` and
+gives `page_all(&self, after, limit)`, with the same cursor and order
+as every page lookup. Sqlite writes no property clause for it, only the
+cursor clause when a cursor is given, and the table gets no index for
+it. Memory walks every row. An empty `by` list answering `one` is
+refused by name. Two empty `by` lists on one store are refused as two
+lookups over the same properties.
+
+```yaml
+x-store:
+  key: id
+  lookups:
+    - { by: [], answers: page }
+  adapters: [sqlite, memory]
+```
 
 ```yaml
 x-store:

@@ -25,7 +25,10 @@ tables: `"<snake>"("<key>" TEXT PRIMARY KEY, body TEXT NOT NULL)` and
 `x-store.key` names. Every identifier is quoted, so a key named after a
 SQL keyword or spelled in camelCase still writes valid DDL. Every lookup that answers `one`
 becomes `"<snake>_unique_by_<joint>"`, a unique index over the
-properties it reads.
+properties it reads. A store with an `order` also gets one index per
+page lookup, the same indexes the rest-rust sqlite adapter creates. A
+lookup with an empty `by` list reads every row and gets no index. A
+document of stores alone, with `paths: {}`, reads the same way.
 
 `seed` names a vectors file. Every case whose `operation` starts with
 `create` and carries a `controllerReply` becomes one row keyed by the

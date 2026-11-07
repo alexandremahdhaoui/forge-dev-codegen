@@ -145,10 +145,6 @@ func TestALookupThatSpellsByAsABareStringIsRefusedNamingTheListItShouldBe(t *tes
 	refusal(t, withStore("      x-store:\n        key: id\n        lookups:\n          - { by: name, answers: one }\n        adapters: [sqlite]\n"), `x-store declares a lookup by "name" as a string, by is a list, write [name]`)
 }
 
-func TestALookupWhoseByListIsEmptyIsRefusedBecauseItReadsNothing(t *testing.T) {
-	refusal(t, withStore("      x-store:\n        key: id\n        lookups:\n          - { by: [], answers: one }\n        adapters: [sqlite]\n"), "x-store declares a lookup whose by list is empty, by names at least one property")
-}
-
 func TestALookupWhoseByIsNullIsRefusedWithTheWordsForAByThatIsAbsent(t *testing.T) {
 	refusal(t, withStore("      x-store:\n        key: id\n        lookups:\n          - { by: null, answers: one }\n        adapters: [sqlite]\n"), `reading schema "Greeting": x-store declares a lookup naming no by, by is a list of the properties the lookup reads`)
 }
@@ -168,7 +164,7 @@ func TestTheSqliteAdapterSpellsTheTableAndTheKeyAsQuotedIdentifiersInEverySqlItW
 		`CREATE UNIQUE INDEX IF NOT EXISTS "greeting_unique_by_name" ON "greeting" (json_extract(body, '$.name'));`,
 		`"SELECT body FROM \"greeting\" WHERE \"id\" = ?1"`,
 		`"INSERT INTO \"greeting\" (\"id\", body) VALUES (?1, ?2) ON CONFLICT(\"id\") DO UPDATE SET body = excluded.body"`,
-		`"SELECT body FROM \"greeting\" WHERE {} ORDER BY \"id\" LIMIT ?{}"`,
+		`"SELECT body FROM \"greeting\"{filter} ORDER BY \"id\" LIMIT ?{}"`,
 		`clauses.push(format!("\"id\" > ?{}", bound.len() + 1));`,
 	)
 }

@@ -217,15 +217,7 @@ type adder func(p, name string, data any) error
 type mounter func(layer string, entry modEntry)
 
 func serverSteps(v view, add adder, mount mounter, userMods map[string][]string) []func() error {
-	mount("driver", modEntry{Module: "zz_generated_wire", Alias: "wire"})
-	mount("driver", modEntry{Module: "zz_generated_http_driver", Alias: "http_driver"})
-
-	steps := []func() error{
-		func() error { return add(path.Join("driver", "zz_generated_wire.rs"), "wire", v) },
-		func() error {
-			return add(path.Join("driver", "zz_generated_http_driver.rs"), "http_driver", v)
-		},
-	}
+	steps := driverSteps(v, add, mount)
 
 	for _, s := range v.Stores {
 		s := s
@@ -311,6 +303,22 @@ func serverSteps(v view, add adder, mount mounter, userMods map[string][]string)
 	}
 
 	return steps
+}
+
+func driverSteps(v view, add adder, mount mounter) []func() error {
+	if len(v.Controllers) == 0 {
+		return []func() error{}
+	}
+
+	mount("driver", modEntry{Module: "zz_generated_wire", Alias: "wire"})
+	mount("driver", modEntry{Module: "zz_generated_http_driver", Alias: "http_driver"})
+
+	return []func() error{
+		func() error { return add(path.Join("driver", "zz_generated_wire.rs"), "wire", v) },
+		func() error {
+			return add(path.Join("driver", "zz_generated_http_driver.rs"), "http_driver", v)
+		},
+	}
 }
 
 func clientSteps(v view, add adder, mount mounter) []func() error {
@@ -689,7 +697,7 @@ impl {{ .Store.Port }}Error {
     }
 }
 
-{{ if .Store.Columns }}#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+{{ if .Store.Lookups }}#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum {{ .Store.Name }}Column {
 {{- range .Store.Columns }}
     {{ .Variant }},
@@ -698,7 +706,7 @@ pub enum {{ .Store.Name }}Column {
 
 impl {{ .Store.Name }}Column {
     pub fn property(&self) -> &'static str {
-        match self {
+        match *self {
 {{- range .Store.Columns }}
             Self::{{ .Variant }} => "{{ .Property }}",
 {{- end }}
@@ -728,7 +736,7 @@ pub trait {{ .Store.Port }}: Send + Sync {
     fn delete(&self, {{ .Store.KeyIdent }}: &str) -> Result<(), {{ .Store.Port }}Error>;
 {{- range .Store.Lookups }}
 {{- if .Page }}
-    fn {{ .Method }}(&self, {{ .Args }}, after: {{ $.Store.PageAfter }}, limit: Option<i64>) -> Result<Vec<{{ $.Store.Name }}>, {{ $.Store.Port }}Error>;
+    fn {{ .Method }}(&self, {{ if .Args }}{{ .Args }}, {{ end }}after: {{ $.Store.PageAfter }}, limit: Option<i64>) -> Result<Vec<{{ $.Store.Name }}>, {{ $.Store.Port }}Error>;
 {{- else }}
     fn {{ .Method }}(&self, {{ .Args }}) -> Result<Option<{{ $.Store.Name }}>, {{ $.Store.Port }}Error>;
 {{- end }}
@@ -1078,9 +1086,13 @@ impl {{ $s.Struct }} {
 
         bound.push(&taken);
 
+        let filter = if clauses.is_empty() {
+            String::new()
+        } else {
+            format!(" WHERE {}", clauses.join(" AND "))
+        };
         let statement = format!(
-            "SELECT body FROM {{ $s.TableSQL }} WHERE {} ORDER BY {{ $s.OrderBySQL }} LIMIT ?{}",
-            clauses.join(" AND "),
+            "SELECT body FROM {{ $s.TableSQL }}{filter} ORDER BY {{ $s.OrderBySQL }} LIMIT ?{}",
             bound.len()
         );
         let mut prepared = connection.prepare(&statement).map_err(sql)?;
@@ -1237,7 +1249,7 @@ impl {{ $s.Port }} for {{ $s.Struct }} {
 {{- range $s.Lookups }}
 {{- if .Page }}
 
-    fn {{ .Method }}(&self, {{ .Args }}, after: {{ $s.PageAfter }}, limit: Option<i64>) -> Result<Vec<{{ $s.Name }}>, {{ $s.Port }}Error> {
+    fn {{ .Method }}(&self, {{ if .Args }}{{ .Args }}, {{ end }}after: {{ $s.PageAfter }}, limit: Option<i64>) -> Result<Vec<{{ $s.Name }}>, {{ $s.Port }}Error> {
         self.rows_where({{ .Pairs }}, {{ $s.PassAfter }}, limit)
             .map_err(|source| {{ $s.Port }}Error::Lookup {
                 by: "{{ .ByJoined }}".to_string(),
@@ -1444,11 +1456,11 @@ impl {{ $s.MemoryStruct }} {
     }
 {{- end }}
 }
-{{ if $s.Columns }}
+{{ if $s.Lookups }}
 fn field_of(row: &{{ $s.Name }}, column: {{ $s.Name }}Column) -> String {
-    match column {
+    match (column, row) {
 {{- range $s.Columns }}
-        {{ $s.Name }}Column::{{ .Variant }} => row.{{ .Ident }}.clone(),
+        ({{ $s.Name }}Column::{{ .Variant }}, row) => row.{{ .Ident }}.clone(),
 {{- end }}
     }
 }
@@ -1508,7 +1520,7 @@ impl {{ $s.Port }} for {{ $s.MemoryStruct }} {
 {{- range $s.Lookups }}
 {{- if .Page }}
 
-    fn {{ .Method }}(&self, {{ .Args }}, after: {{ $s.PageAfter }}, limit: Option<i64>) -> Result<Vec<{{ $s.Name }}>, {{ $s.Port }}Error> {
+    fn {{ .Method }}(&self, {{ if .Args }}{{ .Args }}, {{ end }}after: {{ $s.PageAfter }}, limit: Option<i64>) -> Result<Vec<{{ $s.Name }}>, {{ $s.Port }}Error> {
         self.rows_where({{ .Pairs }}, {{ $s.PassAfter }}, limit)
             .map_err(|source| {{ $s.Port }}Error::Lookup {
                 by: "{{ .ByJoined }}".to_string(),
