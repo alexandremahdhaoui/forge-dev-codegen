@@ -54,6 +54,11 @@ func NewHandlers() Handlers {
 				return nil, fmt.Errorf("emitting the vectors of %q: %w", input.Name, err)
 			}
 
+			grant, err := readGrant(input.Layout)
+			if err != nil {
+				return nil, fmt.Errorf("emitting the vectors of %q: %w", input.Name, err)
+			}
+
 			files, err := vectorsrust.Generate([]byte(input.OpenapiSpec), vectors, vectorsrust.Options{
 				Service:   input.Name,
 				CrateDir:  layoutString(input.Layout, "crateDir"),
@@ -65,6 +70,7 @@ func NewHandlers() Handlers {
 				Hello:     layoutString(input.Layout, "hello"),
 				Push:      push,
 				Rng:       rng,
+				Grant:     grant,
 			})
 			if err != nil {
 				return nil, fmt.Errorf("emitting the vectors of %q: %w", input.Name, err)
@@ -125,6 +131,17 @@ func readRng(layout map[string]interface{}) (*vectorsrust.CounterPort, error) {
 	}
 
 	return vectorsrust.SeededPortOfCell(crateDir, cell)
+}
+
+func readGrant(layout map[string]interface{}) (*vectorsrust.Grant, error) {
+	crateDir := layoutString(layout, "crateDir")
+	cell := layoutString(layout, "cell")
+
+	if crateDir == "" || cell == "" {
+		return nil, nil
+	}
+
+	return vectorsrust.GrantOfCell(crateDir, cell)
 }
 
 func layoutString(layout map[string]interface{}, key string) string {

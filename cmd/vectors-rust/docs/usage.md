@@ -251,6 +251,7 @@ A datagram case gains these fields. Every one is optional.
 | Field | Meaning |
 |---|---|
 | `gate` | `admit` or `refuse`. What the mocked gate answers. Defaults to `admit`. |
+| `grant` | Under a client gate, the reply the gate hands the controller. Every admitting case names one. |
 | `session` | `registered` or `unknown`. Whether the harness sends a hello for the case's `sessionId` before the operation. Defaults to `registered`. A hello case never needs one. |
 | `hello` | The hello request the harness registers with. Missing fields default. |
 | `reconnect` | On the hello rpc only. The hello is sent twice from two sockets. The reply of the second must match `expectedBody` and the peer table must point at the second socket. |
@@ -277,6 +278,38 @@ controller, and asserts each peer receives the decoded push. The mocked
 controller's `on_tick` sends the push through the real peer table. An
 operation naming a push rpc carries `expectPush` and no `input`. Every
 other datagram case carries `input` and a 16 byte `sessionId`.
+
+## Client gate cases
+
+When `layout.crateDir` and `layout.cell` are set, vectors-rust reads the
+udp cell manifest. A gate client adapter there names its client port and
+its rpc. vectors-rust follows that rpc into the cell manifest that
+carries the port, and reads the reply type and its fields there, so the
+reply type is written once. A rpc no manifest carries is refused by name
+with the rpcs the manifests carry.
+
+Under a client gate every admitting case names `grant`, the reply the
+mocked gate hands the controller, registrations included. The grant is
+read like any message literal. The mocked gate answers
+`Admission::Admitted { grant }`, the controller mock takes `hello` with
+the grant as its third argument, and a hello case asserts the controller
+received the grant.
+
+```json
+{
+  "case": "udp_a_hello_the_world_admits_is_welcomed_at_the_granted_place",
+  "operation": "udp_hello",
+  "input": { "sessionId": "0123456789abcdef", "secret": "open", "character_id": "hero" },
+  "grant": { "world_instance": "w1", "place": "glade", "account_id": "a1" },
+  "controllerReply": { "place": "glade" },
+  "expectedBody": { "sessionId": "0123456789abcdef", "place": "glade" }
+}
+```
+
+An admitting case under a client gate that names no grant is refused by
+name. A grant on a case whose gate is `refuse` is refused, because a
+refused hello reaches no controller. A grant on a cell whose gate
+declares no client adapter is refused.
 
 ## Request driven push cases
 

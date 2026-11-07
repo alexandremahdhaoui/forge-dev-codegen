@@ -78,6 +78,7 @@ type datagramService struct {
 	Hello       datagramRpc
 	Rpcs        map[string]datagramRpc
 	Messages    map[string]grpcrust.Message
+	Grant       *grantView
 }
 
 func (s *datagramService) scope() scope {
@@ -88,6 +89,7 @@ type datagramMockOp struct {
 	Ident   string
 	Request string
 	Reply   string
+	Grant   string
 }
 
 type datagramServiceView struct {
@@ -138,6 +140,11 @@ type datagramTestView struct {
 	HelloIdent          string
 	HelloReply          string
 	GateAdmits          bool
+	GateAdmission       string
+	HelloArgs           string
+	ExpectArgs          string
+	GrantAssert         bool
+	GrantLiteral        string
 	Registered          bool
 	IsHello             bool
 	Silent              bool
@@ -338,11 +345,17 @@ func buildDatagramServiceView(svc *datagramService) datagramServiceView {
 			continue
 		}
 
-		view.Ops = append(view.Ops, datagramMockOp{
+		op := datagramMockOp{
 			Ident:   rpc.Ident,
 			Request: rustname.Pascal(rpc.Request.Name),
 			Reply:   rustname.Pascal(rpc.Reply.Name),
-		})
+		}
+
+		if rpc.Hello && svc.Grant != nil {
+			op.Grant = svc.Grant.Path
+		}
+
+		view.Ops = append(view.Ops, op)
 
 		types[rustname.Pascal(rpc.Request.Name)] = true
 		types[rustname.Pascal(rpc.Reply.Name)] = true
@@ -380,6 +393,8 @@ func buildDatagramTest(c VectorCase, svc *datagramService) (datagramTestView, er
 		IsHello:         rpc.Hello,
 		PushEnum:        svc.Pascal + "Push",
 		GateAdmits:      true,
+		HelloArgs:       "_request, _context",
+		ExpectArgs:      "request, _context",
 		Registered:      true,
 	}
 
@@ -445,7 +460,7 @@ func buildDatagramTest(c VectorCase, svc *datagramService) (datagramTestView, er
 }
 
 func readSessionFlags(c VectorCase, svc *datagramService, tv *datagramTestView) error {
-	sessionFields := c.Gate != "" || c.Session != "" || len(c.Hello) > 0 || c.Reconnect || c.ExpectDropped || c.IsPush()
+	sessionFields := c.Gate != "" || c.Session != "" || len(c.Hello) > 0 || c.Reconnect || c.ExpectDropped || c.IsPush() || len(c.Grant) > 0
 
 	if sessionFields && !svc.Session {
 		return fmt.Errorf("reading vector %q: it uses a session field and the cell names no layout.hello", c.Case)
@@ -481,6 +496,52 @@ func readSessionFlags(c VectorCase, svc *datagramService, tv *datagramTestView) 
 	tv.HelloLiteral = hello
 	tv.HelloIdent = svc.Hello.Ident
 	tv.HelloReply = rustname.Pascal(svc.Hello.Reply.Name)
+
+	return readGrant(c, svc, tv)
+}
+
+const refusedAdmission = `Admission::Refused { reason: "refused by vectors-rust".to_string() }`
+
+func readGrant(c VectorCase, svc *datagramService, tv *datagramTestView) error {
+	granted := len(c.Grant) > 0 && string(c.Grant) != "null"
+
+	if granted && svc.Grant == nil {
+		return fmt.Errorf("reading vector %q: grant is set and the cell gate declares no client adapter", c.Case)
+	}
+
+	if granted && !tv.GateAdmits {
+		return fmt.Errorf("reading vector %q: grant is set and gate is refuse, a refused hello reaches no controller", c.Case)
+	}
+
+	if !tv.GateAdmits {
+		tv.GateAdmission = refusedAdmission
+
+		return nil
+	}
+
+	if svc.Grant == nil {
+		tv.GateAdmission = "Admission::Admitted"
+
+		return nil
+	}
+
+	if !granted {
+		return fmt.Errorf("reading vector %q: the gate admits through a client adapter and the case names no grant, grant is the %s the gate hands the controller", c.Case, svc.Grant.Type)
+	}
+
+	literal, err := messageLiteral(scope{prefix: svc.Grant.Prefix}, svc.Grant.Message, c.Grant)
+	if err != nil {
+		return fmt.Errorf("reading vector %q: reading grant: %w", c.Case, err)
+	}
+
+	tv.GateAdmission = "Admission::Admitted { grant: " + literal + " }"
+	tv.GrantLiteral = literal
+	tv.HelloArgs = "_request, _context, _grant"
+
+	if tv.IsHello {
+		tv.GrantAssert = true
+		tv.ExpectArgs = "request, _context, grant"
+	}
 
 	return nil
 }

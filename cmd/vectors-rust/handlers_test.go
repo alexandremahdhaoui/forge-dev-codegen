@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorsrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
 const smallSpec = `
@@ -224,6 +225,82 @@ func TestACellThatDeclaresNoCounterHasNoSeededPort(t *testing.T) {
 	port, err := vectorsrust.SeededPortOfCell(root, "udp")
 	if err != nil || port != nil {
 		t.Fatalf("seeded port = %+v, err = %v", port, err)
+	}
+}
+
+const gatedProto = `syntax = "proto3";
+
+package songe.combat.udp.v1;
+
+service CombatDatagram {
+  rpc Hello(Hello) returns (Welcome);
+}
+
+message Hello {
+  string secret = 1;
+}
+
+message Welcome {
+  string place = 1;
+}
+`
+
+func writeManifest(t *testing.T, root string, m cellmanifest.Manifest) {
+	t.Helper()
+
+	if err := cellmanifest.Write(filepath.Join(root, "src", m.Cell, cellmanifest.FileName), m); err != nil {
+		t.Fatalf("writing the %s manifest: %v", m.Cell, err)
+	}
+}
+
+func TestTheGrantComesFromTheClientManifestOfTheRpcTheCellGateNames(t *testing.T) {
+	root := t.TempDir()
+
+	writeManifest(t, root, cellmanifest.Manifest{
+		Version: cellmanifest.Version, Cell: "udp", Generator: "a test",
+		Provides: cellmanifest.Provides{Adapters: []cellmanifest.Adapter{{
+			Name: "combat_datagram_session_gate_client", Type: "CombatDatagramSessionGateClient",
+			Module: "udp::adapter::combat_datagram_session_gate_client", Implements: "CombatDatagramSessionGate",
+			Ports: []string{"WorldClient"}, Rpc: "VerifyAdmission",
+		}}},
+	})
+
+	message := func(name string) cellmanifest.Message {
+		return cellmanifest.Message{Type: name, Module: "world_client::types::world_messages", Fields: []cellmanifest.Field{
+			{Name: "place", Number: 1, Kind: cellmanifest.FieldKindScalar, Scalar: "string"},
+		}}
+	}
+
+	writeManifest(t, root, cellmanifest.Manifest{
+		Version: cellmanifest.Version, Cell: "world_client", Generator: "a test",
+		Provides: cellmanifest.Provides{Ports: []cellmanifest.Port{{
+			Trait: "WorldClient", Module: "world_client::port::world_client",
+			Rpcs: []cellmanifest.Rpc{{Name: "VerifyAdmission", Request: message("VerifyAdmissionRequest"), Reply: message("VerifyAdmissionReply")}},
+		}}},
+	})
+
+	generate := func(grant string) (*GenerateOutput, error) {
+		return NewHandlers().Generate(context.Background(), GenerateInput{
+			Name: "songe-combat", Kind: "vectors", ProtoSpec: gatedProto,
+			Vectors: `{"cases": [{"case": "c", "operation": "udp_hello", "input": {"sessionId": "0123456789abcdef", "secret": "open"}` + grant +
+				`, "controllerReply": {"place": "glade"}, "expectedBody": {"place": "glade"}}]}`,
+			Layout: map[string]interface{}{"crateDir": root, "cell": "udp", "hello": "Hello"},
+		})
+	}
+
+	out, err := generate(`, "grant": {"place": "glade"}`)
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	want := `Admission::Admitted { grant: songe_combat::world_client::types::world_messages::VerifyAdmissionReply { place: "glade".to_string() } }`
+	if !strings.Contains(out.Files[0].Content, want) {
+		t.Fatalf("the emitted file lacks %q\n%s", want, out.Files[0].Content)
+	}
+
+	_, err = generate("")
+	if err == nil || !strings.Contains(err.Error(), "the gate admits through a client adapter and the case names no grant") {
+		t.Fatalf("a case with no grant under the client gate was not refused by name: %v", err)
 	}
 }
 

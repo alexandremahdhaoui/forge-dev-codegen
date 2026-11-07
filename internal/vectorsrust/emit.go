@@ -39,6 +39,7 @@ type Options struct {
 	Hello     string
 	Push      []string
 	Rng       *CounterPort
+	Grant     *Grant
 }
 
 type CounterPort struct {
@@ -120,6 +121,10 @@ func Generate(openapiDoc, vectorsDoc []byte, opts Options) ([]File, error) {
 	datagrams, err := readDatagramService(opts.Proto, opts.Cell, opts.Hello, opts.Push)
 	if err != nil {
 		return nil, err
+	}
+
+	if datagrams != nil {
+		datagrams.Grant = buildGrantView(opts.Grant, rustname.Snake(opts.Service))
 	}
 
 	calls, err := readCallService(opts.GrpcProto, opts.GrpcCell)
@@ -369,7 +374,7 @@ mockall::mock! {
     pub {{ .Datagram.Pascal }}Controller {}
     impl {{ .Crate }}::{{ .Datagram.Cell }}::controller::{{ .Datagram.Pascal }}Controller for {{ .Datagram.Pascal }}Controller {
 {{- range .Datagram.Ops }}
-        fn {{ .Ident }}(&self, request: {{ .Request }}, context: &Context) -> Result<{{ .Reply }}, {{ $.Datagram.Pascal }}ControllerError>;
+        fn {{ .Ident }}(&self, request: {{ .Request }}, context: &Context{{ if .Grant }}, grant: &{{ .Grant }}{{ end }}) -> Result<{{ .Reply }}, {{ $.Datagram.Pascal }}ControllerError>;
 {{- end }}
 {{- if .Datagram.Session }}
         fn on_tick(&self) -> Result<(), {{ .Datagram.Pascal }}ControllerError>;
@@ -418,17 +423,10 @@ struct {{ .Datagram.Pascal }}Stack {
     controller: std::sync::Arc<Mock{{ .Datagram.Pascal }}Controller>,
 }
 
-fn {{ .Datagram.Snake }}_gate(admits: bool) -> Mock{{ .Datagram.GateTrait }} {
+fn {{ .Datagram.Snake }}_gate(admission: Admission) -> Mock{{ .Datagram.GateTrait }} {
     let mut gate = Mock{{ .Datagram.GateTrait }}::new();
-    gate.expect_admit().returning(move |_session_id, _request, _peer| {
-        if admits {
-            return Ok(Admission::Admitted);
-        }
-
-        Ok(Admission::Refused {
-            reason: "refused by vectors-rust".to_string(),
-        })
-    });
+    gate.expect_admit()
+        .returning(move |_session_id, _request, _peer| Ok(admission.clone()));
 
     gate
 }
@@ -572,7 +570,7 @@ async fn {{ .Name }}() {
     let mut {{ .ControllerVar }} = Mock{{ .ServicePascal }}Controller::new();
     {{ .ControllerVar }}
         .expect_{{ .HelloIdent }}()
-        .returning(|_request, _context| Ok({{ .HelloReply }}::default()));
+        .returning(|{{ .HelloArgs }}| Ok({{ .HelloReply }}::default()));
     {{ .ControllerVar }}
         .expect_on_tick()
         .returning(move || {
@@ -585,7 +583,7 @@ async fn {{ .Name }}() {
                 .map_err({{ .ControllerError }}::from)
         });
 
-    let stack = stand_up_{{ .ServiceSnake }}({{ .ControllerVar }}, {{ .ServiceSnake }}_gate(true), peer_table).await;
+    let stack = stand_up_{{ .ServiceSnake }}({{ .ControllerVar }}, {{ .ServiceSnake }}_gate({{ .GateAdmission }}), peer_table).await;
 
     let peers = vec![
 {{- range .SessionLiterals }}
@@ -627,11 +625,14 @@ async fn {{ .Name }}() {
 
     let expected_request = {{ .RequestLiteral }};
     let controller_reply = {{ .ReplyLiteral }};
+{{- if .GrantAssert }}
+    let expected_grant = {{ .GrantLiteral }};
+{{- end }}
 
     let mut {{ .ControllerVar }} = Mock{{ .ServicePascal }}Controller::new();
     {{ .ControllerVar }}
         .expect_{{ .HelloIdent }}()
-        .returning(|_request, _context| Ok({{ .HelloReply }}::default()));
+        .returning(|{{ .HelloArgs }}| Ok({{ .HelloReply }}::default()));
     {{ .ControllerVar }}
         .{{ .ExpectMethod }}()
         .times(1)
@@ -646,7 +647,7 @@ async fn {{ .Name }}() {
             Ok(controller_reply.clone())
         });
 
-    let stack = stand_up_{{ .ServiceSnake }}({{ .ControllerVar }}, {{ .ServiceSnake }}_gate({{ .GateAdmits }}), peer_table).await;
+    let stack = stand_up_{{ .ServiceSnake }}({{ .ControllerVar }}, {{ .ServiceSnake }}_gate({{ .GateAdmission }}), peer_table).await;
 
     let peers = vec![
 {{- range .SessionLiterals }}
@@ -711,10 +712,10 @@ async fn {{ .Name }}() {
 {{- if and .Registered (not .IsHello) }}
     {{ .ControllerVar }}
         .expect_{{ .HelloIdent }}()
-        .returning(|_request, _context| Ok({{ .HelloReply }}::default()));
+        .returning(|{{ .HelloArgs }}| Ok({{ .HelloReply }}::default()));
 {{- end }}
 
-    let stack = stand_up_{{ .ServiceSnake }}({{ .ControllerVar }}, {{ .ServiceSnake }}_gate({{ .GateAdmits }}), {{ .ServiceSnake }}_peer_table()).await;
+    let stack = stand_up_{{ .ServiceSnake }}({{ .ControllerVar }}, {{ .ServiceSnake }}_gate({{ .GateAdmission }}), {{ .ServiceSnake }}_peer_table()).await;
 {{- if and .Registered (not .IsHello) }}
 
     let _registered = register_{{ .ServiceSnake }}(stack.port, {{ .SessionLiteral }}, {{ .HelloLiteral }}).await;
@@ -738,18 +739,24 @@ async fn {{ .Name }}() {
 async fn {{ .Name }}() {
     let expected_request = {{ .RequestLiteral }};
     let controller_reply = {{ .ReplyLiteral }};
+{{- if .GrantAssert }}
+    let expected_grant = {{ .GrantLiteral }};
+{{- end }}
 
     let mut {{ .ControllerVar }} = Mock{{ .ServicePascal }}Controller::new();
     {{ .ControllerVar }}
         .{{ .ExpectMethod }}()
         .times(2)
-        .returning(move |request, _context| {
+        .returning(move |{{ .ExpectArgs }}| {
             assert_eq!(request, expected_request);
+{{- if .GrantAssert }}
+            assert_eq!(*grant, expected_grant);
+{{- end }}
 
             Ok(controller_reply.clone())
         });
 
-    let stack = stand_up_{{ .ServiceSnake }}({{ .ControllerVar }}, {{ .ServiceSnake }}_gate({{ .GateAdmits }}), {{ .ServiceSnake }}_peer_table()).await;
+    let stack = stand_up_{{ .ServiceSnake }}({{ .ControllerVar }}, {{ .ServiceSnake }}_gate({{ .GateAdmission }}), {{ .ServiceSnake }}_peer_table()).await;
 
     let (first, _) = register_{{ .ServiceSnake }}(stack.port, {{ .SessionLiteral }}, {{ .RequestLiteral }}).await;
     let (second, reply) = register_{{ .ServiceSnake }}(stack.port, {{ .SessionLiteral }}, {{ .RequestLiteral }}).await;
@@ -774,23 +781,29 @@ async fn {{ .Name }}() {
 async fn {{ .Name }}() {
     let expected_request = {{ .RequestLiteral }};
     let controller_reply = {{ .ReplyLiteral }};
+{{- if .GrantAssert }}
+    let expected_grant = {{ .GrantLiteral }};
+{{- end }}
 
     let mut {{ .ControllerVar }} = Mock{{ .ServicePascal }}Controller::new();
     {{ .ControllerVar }}
         .{{ .ExpectMethod }}()
         .times(1)
-        .returning(move |request, _context| {
+        .returning(move |{{ .ExpectArgs }}| {
             assert_eq!(request, expected_request);
+{{- if .GrantAssert }}
+            assert_eq!(*grant, expected_grant);
+{{- end }}
 
             Ok(controller_reply.clone())
         });
 {{- if and .Registered (not .IsHello) }}
     {{ .ControllerVar }}
         .expect_{{ .HelloIdent }}()
-        .returning(|_request, _context| Ok({{ .HelloReply }}::default()));
+        .returning(|{{ .HelloArgs }}| Ok({{ .HelloReply }}::default()));
 {{- end }}
 
-    let stack = stand_up_{{ .ServiceSnake }}({{ .ControllerVar }}, {{ .ServiceSnake }}_gate({{ .GateAdmits }}), {{ .ServiceSnake }}_peer_table()).await;
+    let stack = stand_up_{{ .ServiceSnake }}({{ .ControllerVar }}, {{ .ServiceSnake }}_gate({{ .GateAdmission }}), {{ .ServiceSnake }}_peer_table()).await;
 {{- if and .Registered (not .IsHello) }}
 
     let _registered = register_{{ .ServiceSnake }}(stack.port, {{ .SessionLiteral }}, {{ .HelloLiteral }}).await;
@@ -814,13 +827,19 @@ async fn {{ .Name }}() {
 async fn {{ .Name }}() {
     let expected_request = {{ .RequestLiteral }};
     let controller_reply = {{ .ReplyLiteral }};
+{{- if .GrantAssert }}
+    let expected_grant = {{ .GrantLiteral }};
+{{- end }}
 
     let mut {{ .ControllerVar }} = Mock{{ .ServicePascal }}Controller::new();
     {{ .ControllerVar }}
         .{{ .ExpectMethod }}()
         .times(1)
-        .returning(move |request, _context| {
+        .returning(move |{{ .ExpectArgs }}| {
             assert_eq!(request, expected_request);
+{{- if .GrantAssert }}
+            assert_eq!(*grant, expected_grant);
+{{- end }}
 
             Ok(controller_reply.clone())
         });

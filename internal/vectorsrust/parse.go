@@ -41,6 +41,7 @@ type VectorCase struct {
 	Bearer                 string          `json:"bearer"`
 	Subject                string          `json:"subject"`
 	Gate                   string          `json:"gate"`
+	Grant                  json.RawMessage `json:"grant"`
 	Session                string          `json:"session"`
 	Hello                  json.RawMessage `json:"hello"`
 	Reconnect              bool            `json:"reconnect"`
