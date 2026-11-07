@@ -138,7 +138,7 @@ func standUpTwoRestCellCrate(t *testing.T) (string, string) {
 		Service: "songe-hello",
 		SrcDir:  root,
 		Cells:   []string{"account", "rest"},
-		Ports:   map[string][]string{"TicketVerifier": {"secret"}},
+		Ports:   guardedCrateRootPorts,
 		Wiring: []byte(`binary: songe-hello-node
 drivers:
   rest: { enabled: true }

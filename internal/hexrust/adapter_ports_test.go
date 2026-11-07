@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -119,7 +120,7 @@ drivers:
   tui: { enabled: true }
 `
 
-var guardedCrateRootPorts = map[string][]string{"TicketVerifier": {"secret"}}
+var guardedCrateRootPorts = map[string]crateports.RootPort{"TicketVerifier": {Adapters: []string{"secret"}}}
 
 var tokenSourceAdapter = cellmanifest.Adapter{
 	Name:       "file",
@@ -431,7 +432,7 @@ drivers:
 	}
 }
 
-func secretRefusal(t *testing.T, ports map[string][]string, want string) {
+func secretRefusal(t *testing.T, ports map[string]crateports.RootPort, want string) {
 	t.Helper()
 
 	root := t.TempDir()
@@ -453,15 +454,15 @@ drivers:
 }
 
 func TestACrateRootPortTheRootNeverEmitsIsRefusedByName(t *testing.T) {
-	secretRefusal(t, map[string][]string{"GreetingStore": {"secret"}}, `crate root port "GreetingStore": the crate root emits an adapter for TicketVerifier only`)
+	secretRefusal(t, map[string]crateports.RootPort{"GreetingStore": {Adapters: []string{"secret"}}}, `crate root port "GreetingStore": the crate root emits an adapter for TicketVerifier only`)
 }
 
 func TestAnUnknownCrateRootAdapterKindIsRefusedWithTheKindsThatAreAllowed(t *testing.T) {
-	secretRefusal(t, map[string][]string{"TicketVerifier": {"vault"}}, `adapter kind "vault", a crate root adapter is one of secret`)
+	secretRefusal(t, map[string]crateports.RootPort{"TicketVerifier": {Adapters: []string{"vault"}}}, `adapter kind "vault", a crate root adapter is one of secret, client`)
 }
 
 func TestACrateRootPortWithAnEmptyAdaptersListIsRefusedByName(t *testing.T) {
-	secretRefusal(t, map[string][]string{"TicketVerifier": {}}, "the adapters list is empty")
+	secretRefusal(t, map[string]crateports.RootPort{"TicketVerifier": {Adapters: []string{}}}, "the adapters list is empty")
 }
 
 func TestTheCrateRootSecretAdapterRequiresItsSecretAndItsFieldOnlyWhileTheTicketVerifierChoiceNamesIt(t *testing.T) {

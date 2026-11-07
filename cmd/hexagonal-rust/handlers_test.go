@@ -245,6 +245,53 @@ func TestAHelperCarryingTheGeneratedPrefixIsRefusedBecauseThePrefixBelongsToGene
 	helperRefusal(t, []interface{}{"zz_generated_presence"}, `mounting helper "zz_generated_presence": the zz_generated prefix belongs to generated files, name the helper for what it shares`)
 }
 
+func generateWithRootPorts(t *testing.T, ports interface{}) error {
+	t.Helper()
+
+	_, err := NewHandlers().Generate(context.Background(), GenerateInput{
+		Name: "svc", Kind: "hexagonal", SrcDir: standUpTheRestCell(t), WiringSpec: smallWiring,
+		Layout: map[string]interface{}{"cells": []interface{}{"rest"}, "ports": ports},
+	})
+
+	return err
+}
+
+func TestACrateRootPortCarryingAnUnknownKeyIsRefusedByName(t *testing.T) {
+	err := generateWithRootPorts(t, map[string]interface{}{
+		"TicketVerifier": map[string]interface{}{"adapters": []interface{}{"secret"}, "kind": "verifier"},
+	})
+
+	want := `reading ports entry "TicketVerifier": it carries key "kind", a crate root port carries adapters and client`
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("want a refusal naming %q, got %v", want, err)
+	}
+}
+
+func TestACrateRootPortNamingNoAdaptersIsRefusedNamingBothKeysItCarries(t *testing.T) {
+	err := generateWithRootPorts(t, map[string]interface{}{
+		"TicketVerifier": map[string]interface{}{"client": map[string]interface{}{"port": "IdentityClient"}},
+	})
+
+	want := `reading ports entry "TicketVerifier": it names no adapters, a crate root port carries adapters and, when adapters names client, client`
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("want a refusal naming %q, got %v", want, err)
+	}
+}
+
+func TestAClientBlockCarryingAnUnknownKeyIsRefusedByName(t *testing.T) {
+	err := generateWithRootPorts(t, map[string]interface{}{
+		"TicketVerifier": map[string]interface{}{
+			"adapters": []interface{}{"client"},
+			"client":   map[string]interface{}{"port": "IdentityClient", "timeout": "2s"},
+		},
+	})
+
+	want := `declaring the client adapter of TicketVerifier: the client block carries key "timeout", a client block carries port, rpc, request, reply`
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("want a refusal naming %q, got %v", want, err)
+	}
+}
+
 func TestAModelWithNoWiringDocumentIsRefused(t *testing.T) {
 	_, err := NewHandlers().Generate(context.Background(), GenerateInput{
 		Name: "svc", Kind: "hexagonal",

@@ -21,7 +21,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -171,6 +173,15 @@ type serviceView struct {
 	GateSecretStruct string
 	GateSecretConfig string
 	GateSecretModule string
+	GateClient       bool
+	GateClientName   string
+	GateClientStruct string
+	GateClientModule string
+	GateClientPort   string
+	GateClientRpc    string
+	GateClientSource string
+	Grant            string
+	GrantPath        string
 	GateSnake        string
 	BroadcastTrait   string
 	BroadcastError   string
@@ -307,23 +318,38 @@ func buildPortViews(opts Options) ([]portView, error) {
 	return views, nil
 }
 
-func applyGate(sv *serviceView, hello messageView, opts Options) error {
-	if opts.Gate.Adapters == nil {
-		if opts.Gate.Field != "" {
-			return fmt.Errorf("declaring the session gate: it names field %q and no adapters, a field says what a secret adapter compares and adapters says to build one", opts.Gate.Field)
-		}
-
-		return nil
+func applyGate(sv *serviceView, hello messageView, raw grpcrust.Message, opts Options) error {
+	kinds := []string{}
+	if opts.Gate.Adapters != nil {
+		kinds = *opts.Gate.Adapters
 	}
 
-	if len(*opts.Gate.Adapters) == 0 {
+	if opts.Gate.Adapters != nil && len(kinds) == 0 {
 		return fmt.Errorf("declaring the session gate: the adapters list is empty, a gate nobody can build is a gate nobody can use")
 	}
 
-	for _, kind := range *opts.Gate.Adapters {
-		if kind != GateAdapterSecret {
+	for _, kind := range kinds {
+		if !containsKind(GateAdapterKinds(), kind) {
 			return fmt.Errorf("declaring the session gate: adapter kind %q, a gate adapter is one of %s", kind, strings.Join(GateAdapterKinds(), ", "))
 		}
+	}
+
+	secret := containsKind(kinds, GateAdapterSecret)
+
+	if opts.Gate.Field != "" && !secret {
+		return fmt.Errorf("declaring the session gate: it names field %q and adapters names no secret, field says what the secret adapter compares", opts.Gate.Field)
+	}
+
+	if err := applyGateClient(sv, raw, kinds, opts); err != nil {
+		return err
+	}
+
+	if secret && sv.GateClient {
+		return fmt.Errorf("declaring the session gate: adapters names secret and client, the secret adapter answers no grant and the client adapter answers %s, so hello cannot take one signature for both", sv.Grant)
+	}
+
+	if !secret {
+		return nil
 	}
 
 	if opts.Gate.Field == "" {
@@ -343,6 +369,119 @@ func applyGate(sv *serviceView, hello messageView, opts Options) error {
 	sv.GateSecretModule = sv.ServiceSnake + "_session_gate_secret"
 
 	return nil
+}
+
+func applyGateClient(sv *serviceView, hello grpcrust.Message, kinds []string, opts Options) error {
+	var decl *crateports.ClientDecl
+
+	if opts.Gate.Client != nil {
+		read, err := crateports.ReadClientBlock(sv.GateTrait, opts.Gate.Client)
+		if err != nil {
+			return err
+		}
+
+		decl = read
+	}
+
+	if err := crateports.CheckClientKinds(sv.GateTrait, kinds, decl); err != nil {
+		return err
+	}
+
+	if decl == nil {
+		return nil
+	}
+
+	if err := crateports.RefuseGateReply(sv.GateTrait, *decl); err != nil {
+		return err
+	}
+
+	call, err := crateports.ResolveClient(sv.GateTrait, *decl, siblingPorts(opts), helloSources(hello, sv.ModulePrefix+"types::"+sv.ServiceSnake+"_messages"))
+	if err != nil {
+		return err
+	}
+
+	reply := call.Rpc.Reply
+
+	sv.GateClient = true
+	sv.GateClientName = sv.ServiceSnake + "_session_gate_" + GateAdapterClient
+	sv.GateClientStruct = sv.GateTrait + "Client"
+	sv.GateClientModule = crateports.ClientModule(sv.GateTrait)
+	sv.GateClientPort = call.Port.Trait
+	sv.GateClientRpc = call.Rpc.Name
+	sv.Grant = reply.Type
+	sv.GrantPath = crateports.ClientUse(reply.Module, reply.Type)
+	sv.GateClientSource = crateports.ClientSource(gateClientShape(*sv, call), header)
+
+	return nil
+}
+
+func gateClientShape(sv serviceView, call crateports.ClientCall) crateports.ClientShape {
+	return crateports.ClientShape{
+		Implements: sv.GateTrait,
+		Struct:     sv.GateTrait + "Client",
+		Config:     sv.GateTrait + "ClientConfig",
+		Uses: []string{
+			crateports.ClientUse(sv.ModulePrefix+"port::"+sv.GateModule, sv.GateTrait),
+			crateports.ClientUse(sv.ModulePrefix+"port::"+sv.GateModule, sv.GateError),
+			crateports.ClientUse(sv.ModulePrefix+"types::admission", "Admission"),
+			crateports.ClientUse(sv.ModulePrefix+"types::"+sv.ServiceSnake+"_messages", sv.HelloRpc.Request),
+		},
+		Signature: "fn admit(\n        &self,\n        session_id: &[u8; 16],\n        request: &" + sv.HelloRpc.Request +
+			",\n        peer: std::net::SocketAddr,\n    ) -> Result<Admission, " + sv.GateError + "> {",
+		Call:      call,
+		OkBinding: "grant",
+		Success:   "Ok(Admission::Admitted { grant })",
+		Refused:   "Ok(Admission::Refused { reason })",
+		Failed: "Err(" + crateports.StructLiteral(sv.GateError+"::Admit",
+			[]string{"session_id: *session_id", "peer", "source: Box::new(error)"}, "            ") + ")",
+	}
+}
+
+func siblingPorts(opts Options) []cellmanifest.Port {
+	ports := []cellmanifest.Port{}
+
+	for _, m := range opts.Cells {
+		if m.Cell == opts.Cell {
+			continue
+		}
+
+		ports = append(ports, m.Provides.Ports...)
+	}
+
+	return ports
+}
+
+func helloSources(hello grpcrust.Message, module string) []crateports.Source {
+	sources := make([]crateports.Source, 0, len(hello.Fields))
+
+	for _, f := range hello.Fields {
+		fieldType := crateports.FieldType(cellmanifest.Field{
+			Name:     f.Name,
+			Number:   f.Number,
+			Kind:     string(f.Kind),
+			Repeated: f.Repeated,
+			Scalar:   f.Scalar,
+			Message:  f.Message,
+		}, module)
+
+		sources = append(sources, crateports.Source{
+			Name: f.Name,
+			Type: fieldType,
+			Expr: crateports.OwnedExpr(fieldType, "request."+rustname.RustIdent(f.Name)),
+		})
+	}
+
+	return sources
+}
+
+func containsKind(kinds []string, kind string) bool {
+	for _, k := range kinds {
+		if k == kind {
+			return true
+		}
+	}
+
+	return false
 }
 
 func gateField(message messageView, field string) (string, error) {
@@ -524,11 +663,13 @@ func buildServiceView(spec *grpcrust.Spec, svc grpcrust.Service, opts Options, o
 	}
 
 	byMessageName := map[string]messageView{}
+	rawByName := map[string]grpcrust.Message{}
 
 	for _, m := range messages {
 		mv := buildMessageView(m)
 		sv.Messages = append(sv.Messages, mv)
 		byMessageName[mv.Name] = mv
+		rawByName[mv.Name] = m
 	}
 
 	seenTrait := map[string]bool{}
@@ -558,7 +699,7 @@ func buildServiceView(spec *grpcrust.Spec, svc grpcrust.Service, opts Options, o
 			sv.Session = true
 			sv.HelloRpc = rv
 
-			if err := applyGate(&sv, byMessageName[rv.Request], opts); err != nil {
+			if err := applyGate(&sv, byMessageName[rv.Request], rawByName[rv.Request], opts); err != nil {
 				return serviceView{}, err
 			}
 		}

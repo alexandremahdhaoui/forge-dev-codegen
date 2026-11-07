@@ -197,5 +197,44 @@ verifier brings `Subject` with it, in
 names one ticket verifier adapter and one token source adapter per
 crate, so three client cells share one token source.
 
+## The client ticket verifier
+
+`layout.ports` declares the adapters the crate root emits for a crate
+root port. A crate root port carries `adapters` and, when `adapters`
+names `client`, `client`. Any other key is refused by name. An adapter
+kind is `secret` or `client`, and wiring.yaml picks one per node.
+
+```yaml
+layout:
+  ports:
+    TicketVerifier:
+      adapters: [secret, client]
+      client:
+        port: IdentityClient
+        rpc: VerifyTicket
+        request: { secret: token }
+        reply: { id: account_id }
+```
+
+The client adapter calls the declared rpc on a client port another cell
+provides. It reads the rpc, its request and its reply from that cell's
+manifest. `request` maps every request field to its source, and the one
+source is `token`. `reply` maps every `Subject` field to a reply field.
+The adapter lands in `src/adapter/zz_generated_ticket_verifier_client.rs`
+as `TicketVerifierClient`, named `ticket_verifier_client`, and lists the
+client port under its `ports`, so main builds the client first. A
+detailed member of the client error answers `Refused` with the status
+message. `Runtime` answers `Verify`.
+
+Every refusal starts with `declaring the client adapter of TicketVerifier:`
+and names a missing client block, a client block that `adapters` never
+names, a port no cell provides, an rpc the port never serves, a request
+field the request never declares, a request field left unmapped, a source
+that is not `token`, a request field whose type is not the type of its
+source, a `Subject` field left unmapped, a reply field the reply never
+declares, a `Subject` field `Subject` never declares, a reply field whose
+type is not the type of its `Subject` field and a key the client block
+does not know.
+
 The crate needs `anyhow`, `tokio` and `songe-common`, whose
 `error::chain` main uses to render a driver failure.

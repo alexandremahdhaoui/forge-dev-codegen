@@ -14,7 +14,11 @@
 
 package udprust
 
-import "github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
+import (
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+)
 
 type Options struct {
 	Service string
@@ -23,17 +27,21 @@ type Options struct {
 	Push    []string
 	Ports   []PortSpec
 	Gate    GateSpec
+	Cells   []cellmanifest.Manifest
 }
 
 type GateSpec struct {
 	Field    string
 	Adapters *[]string
+	Client   any
 }
 
 const GateAdapterSecret = "secret"
 
+const GateAdapterClient = crateports.ClientAdapterKind
+
 func GateAdapterKinds() []string {
-	return []string{GateAdapterSecret}
+	return []string{GateAdapterSecret, GateAdapterClient}
 }
 
 type PortSpec = layoutports.Spec

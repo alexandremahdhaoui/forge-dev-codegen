@@ -17,9 +17,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"sort"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
 func NewHandlers() Handlers {
@@ -48,6 +51,11 @@ func NewHandlers() Handlers {
 				return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
 			}
 
+			cells, err := siblingCells(input.SrcDir, gate)
+			if err != nil {
+				return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
+			}
+
 			files, err := udprust.Generate([]byte(input.ProtoSpec), udprust.Options{
 				Service: input.Name,
 				Cell:    layoutString(input.Layout, "cell"),
@@ -55,6 +63,7 @@ func NewHandlers() Handlers {
 				Push:    push,
 				Ports:   ports,
 				Gate:    gate,
+				Cells:   cells,
 			})
 			if err != nil {
 				return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
@@ -76,6 +85,27 @@ func layoutString(layout map[string]interface{}, key string) string {
 	return v
 }
 
+var gateKeys = map[string]bool{"field": true, "adapters": true, udprust.GateAdapterClient: true}
+
+func sortedKeys(fields map[string]interface{}) []string {
+	keys := make([]string, 0, len(fields))
+	for key := range fields {
+		keys = append(keys, key)
+	}
+
+	sort.Strings(keys)
+
+	return keys
+}
+
+func siblingCells(srcDir string, gate udprust.GateSpec) ([]cellmanifest.Manifest, error) {
+	if gate.Client == nil {
+		return nil, nil
+	}
+
+	return cellmanifest.ReadAll(filepath.Dir(filepath.Clean(srcDir)))
+}
+
 func layoutGate(layout map[string]interface{}) (udprust.GateSpec, error) {
 	raw, ok := layout["gate"]
 	if !ok {
@@ -84,10 +114,16 @@ func layoutGate(layout map[string]interface{}) (udprust.GateSpec, error) {
 
 	fields, ok := raw.(map[string]interface{})
 	if !ok {
-		return udprust.GateSpec{}, fmt.Errorf("reading layout.gate: it is an object naming field and adapters, not %v", raw)
+		return udprust.GateSpec{}, fmt.Errorf("reading layout.gate: it is an object naming field, adapters and client, not %v", raw)
 	}
 
-	spec := udprust.GateSpec{}
+	for _, key := range sortedKeys(fields) {
+		if !gateKeys[key] {
+			return udprust.GateSpec{}, fmt.Errorf("reading layout.gate: it carries key %q, a gate carries field, adapters and client", key)
+		}
+	}
+
+	spec := udprust.GateSpec{Client: fields[udprust.GateAdapterClient]}
 	spec.Field, _ = fields["field"].(string)
 
 	if _, spelled := fields["adapters"]; spelled {

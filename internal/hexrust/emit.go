@@ -57,7 +57,7 @@ type Options struct {
 	SrcDir  string
 	Cells   []string
 	Wiring  []byte
-	Ports   map[string][]string
+	Ports   map[string]crateports.RootPort
 	Helpers []string
 }
 
@@ -99,57 +99,129 @@ func crateRootPorts(merged *cellmanifest.Merged) []crateports.Port {
 	return roots
 }
 
-func crateRootSecrets(merged *cellmanifest.Merged, roots []crateports.Port, declared map[string][]string) ([]crateports.Secret, error) {
-	secrets := []crateports.Secret{}
+const crateRootCell = "crate root"
+
+var rootAdapterKinds = []string{crateports.SecretAdapterKind, crateports.ClientAdapterKind}
+
+type rootAdapters struct {
+	secrets []crateports.Secret
+	clients []crateports.ClientShape
+}
+
+func crateRootAdapters(merged *cellmanifest.Merged, roots []crateports.Port, declared map[string]crateports.RootPort) (rootAdapters, error) {
+	out := rootAdapters{}
+	provided := cellPorts(*merged)
 
 	for _, trait := range sortedKeys(declared) {
 		shape, known := crateports.SecretShapeOf(trait)
 		if !known {
-			return nil, fmt.Errorf(
+			return rootAdapters{}, fmt.Errorf(
 				"declaring the adapters of crate root port %q: the crate root emits an adapter for %s only",
 				trait, list(secretTraits()),
 			)
 		}
 
 		if !named(roots, trait) {
-			return nil, fmt.Errorf(
+			return rootAdapters{}, fmt.Errorf(
 				"declaring the adapters of crate root port %q: no cell requires that port, so the crate root never emits it",
 				trait,
 			)
 		}
 
-		kinds := declared[trait]
-		if len(kinds) == 0 {
-			return nil, fmt.Errorf(
+		port := declared[trait]
+		if len(port.Adapters) == 0 {
+			return rootAdapters{}, fmt.Errorf(
 				"declaring the adapters of crate root port %q: the adapters list is empty, a port nobody can build is a port nobody can use",
 				trait,
 			)
 		}
 
-		for _, kind := range kinds {
-			if kind != crateports.SecretAdapterKind {
-				return nil, fmt.Errorf(
+		for _, kind := range port.Adapters {
+			if !holds(rootAdapterKinds, kind) {
+				return rootAdapters{}, fmt.Errorf(
 					"declaring the adapters of crate root port %q: adapter kind %q, a crate root adapter is one of %s",
-					trait, kind, crateports.SecretAdapterKind,
+					trait, kind, list(rootAdapterKinds),
 				)
 			}
 		}
 
-		merged.Adapters = append(merged.Adapters, cellmanifest.AdapterEntry{
-			Cell: "crate root",
-			Adapter: cellmanifest.Adapter{
-				Name:       rustname.AdapterName(trait, crateports.SecretAdapterKind),
-				Type:       shape.Struct,
-				Module:     "adapter::" + shape.Module,
-				Implements: trait,
-				Config:     secretConfig(shape),
-			},
-		})
+		if err := crateports.CheckClientKinds(trait, port.Adapters, port.Client); err != nil {
+			return rootAdapters{}, err
+		}
 
-		secrets = append(secrets, shape)
+		if holds(port.Adapters, crateports.SecretAdapterKind) {
+			addSecretAdapter(merged, shape)
+			out.secrets = append(out.secrets, shape)
+		}
+
+		if port.Client == nil {
+			continue
+		}
+
+		client, err := addClientAdapter(merged, shape, *port.Client, provided)
+		if err != nil {
+			return rootAdapters{}, err
+		}
+
+		out.clients = append(out.clients, client)
 	}
 
-	return secrets, nil
+	return out, nil
+}
+
+func cellPorts(merged cellmanifest.Merged) []cellmanifest.Port {
+	ports := []cellmanifest.Port{}
+
+	for _, trait := range sortedKeys(merged.Ports) {
+		if merged.Ports[trait].Cell != "" {
+			ports = append(ports, merged.Ports[trait].Port)
+		}
+	}
+
+	return ports
+}
+
+func addSecretAdapter(merged *cellmanifest.Merged, shape crateports.Secret) {
+	merged.Adapters = append(merged.Adapters, cellmanifest.AdapterEntry{
+		Cell: crateRootCell,
+		Adapter: cellmanifest.Adapter{
+			Name:       rustname.AdapterName(shape.Trait, crateports.SecretAdapterKind),
+			Type:       shape.Struct,
+			Module:     "adapter::" + shape.Module,
+			Implements: shape.Trait,
+			Config:     secretConfig(shape),
+		},
+	})
+}
+
+func addClientAdapter(merged *cellmanifest.Merged, shape crateports.Secret, decl crateports.ClientDecl, provided []cellmanifest.Port) (crateports.ClientShape, error) {
+	call, err := crateports.ResolveClient(shape.Trait, decl, provided, crateports.TicketVerifierSources())
+	if err != nil {
+		return crateports.ClientShape{}, err
+	}
+
+	subject, err := crateports.ResolveSubject(shape.Trait, decl, call.Rpc.Reply)
+	if err != nil {
+		return crateports.ClientShape{}, err
+	}
+
+	client := crateports.TicketVerifierClientShape(shape, call, subject)
+
+	merged.Adapters = append(merged.Adapters, cellmanifest.AdapterEntry{
+		Cell: crateRootCell,
+		Adapter: cellmanifest.Adapter{
+			Name:       rustname.AdapterName(shape.Trait, crateports.ClientAdapterKind),
+			Type:       client.Struct,
+			Module:     "adapter::" + crateports.ClientModule(shape.Trait),
+			Implements: shape.Trait,
+			Ports:      []string{call.Port.Trait},
+			Rpc:        call.Rpc.Name,
+		},
+	})
+
+	merged.RequiredPorts = append(merged.RequiredPorts, cellmanifest.RequiredPort{Trait: call.Port.Trait, Cell: crateRootCell})
+
+	return client, nil
 }
 
 func secretConfig(shape crateports.Secret) map[string]cellmanifest.ConfigField {
@@ -325,7 +397,9 @@ func CellsFromLayout(layout map[string]interface{}) ([]string, error) {
 	return names, nil
 }
 
-func PortsFromLayout(layout map[string]interface{}) (map[string][]string, error) {
+var rootPortKeys = map[string]bool{"adapters": true, crateports.ClientAdapterKind: true}
+
+func PortsFromLayout(layout map[string]interface{}) (map[string]crateports.RootPort, error) {
 	raw, ok := layout["ports"]
 	if !ok {
 		return nil, nil
@@ -336,17 +410,36 @@ func PortsFromLayout(layout map[string]interface{}) (map[string][]string, error)
 		return nil, fmt.Errorf("reading ports: it maps a crate root port trait to the adapters the crate root emits for it, not %v", raw)
 	}
 
-	ports := map[string][]string{}
+	ports := map[string]crateports.RootPort{}
 
-	for trait, entry := range entries {
+	for _, trait := range sortedKeys(entries) {
+		entry := entries[trait]
+
 		fields, ok := entry.(map[string]interface{})
 		if !ok {
 			return nil, fmt.Errorf("reading ports entry %q: it is an object naming adapters, not %v", trait, entry)
 		}
 
+		for _, key := range sortedKeys(fields) {
+			if !rootPortKeys[key] {
+				return nil, fmt.Errorf("reading ports entry %q: it carries key %q, a crate root port carries adapters and client", trait, key)
+			}
+		}
+
+		var client *crateports.ClientDecl
+
+		if block, declared := fields[crateports.ClientAdapterKind]; declared {
+			decl, err := crateports.ReadClientBlock(trait, block)
+			if err != nil {
+				return nil, err
+			}
+
+			client = decl
+		}
+
 		raw, named := fields["adapters"]
 		if !named {
-			return nil, fmt.Errorf("reading ports entry %q: it names no adapters, adapters is the only key a crate root port carries", trait)
+			return nil, fmt.Errorf("reading ports entry %q: it names no adapters, a crate root port carries adapters and, when adapters names client, client", trait)
 		}
 
 		list, ok := raw.([]interface{})
@@ -365,7 +458,7 @@ func PortsFromLayout(layout map[string]interface{}) (map[string][]string, error)
 			kinds = append(kinds, kind)
 		}
 
-		ports[trait] = kinds
+		ports[trait] = crateports.RootPort{Adapters: kinds, Client: client}
 	}
 
 	return ports, nil
@@ -438,7 +531,7 @@ func Generate(opts Options) ([]File, error) {
 
 	roots := crateRootPorts(&merged)
 
-	secrets, err := crateRootSecrets(&merged, roots, opts.Ports)
+	adapters, err := crateRootAdapters(&merged, roots, opts.Ports)
 	if err != nil {
 		return nil, err
 	}
@@ -483,7 +576,7 @@ func Generate(opts Options) ([]File, error) {
 		})
 	}
 
-	for _, shape := range secrets {
+	for _, shape := range adapters.secrets {
 		files = append(files, File{
 			Path:    path.Join("src", "adapter", shape.File),
 			Content: crateports.SecretSource(shape, header),
@@ -491,6 +584,17 @@ func Generate(opts Options) ([]File, error) {
 		rootEntries["adapter"] = append(rootEntries["adapter"], modEntry{
 			Module: strings.TrimSuffix(shape.File, ".rs"),
 			Alias:  shape.Module,
+		})
+	}
+
+	for _, shape := range adapters.clients {
+		files = append(files, File{
+			Path:    path.Join("src", "adapter", crateports.ClientFile(shape.Implements)),
+			Content: crateports.ClientSource(shape, header),
+		})
+		rootEntries["adapter"] = append(rootEntries["adapter"], modEntry{
+			Module: strings.TrimSuffix(crateports.ClientFile(shape.Implements), ".rs"),
+			Alias:  crateports.ClientModule(shape.Implements),
 		})
 	}
 

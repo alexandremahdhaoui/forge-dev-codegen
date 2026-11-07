@@ -127,7 +127,7 @@ too.
 
 | Emitted, under the cell | Holds |
 |---|---|
-| `types/zz_generated_admission.rs` | `Admission`, `Admitted` or `Refused { reason }` |
+| `types/zz_generated_admission.rs` | `Admission`, `Admitted` or `Refused { reason }`, and `Admitted { grant }` under a client gate |
 | `types/zz_generated_<service>_push.rs` | `<Service>Push`, one variant per push rpc carrying its request message, and `kind()` |
 | `port/zz_generated_<service>_session_gate.rs` | trait `<Service>SessionGate` with `admit(session_id, &hello, peer)` answering an `Admission`, under mockall automock |
 | `port/zz_generated_<service>_peer_table.rs` | trait `<Service>PeerTable` the drivers take, with `attach`, `attached`, `admit_peer`, `follow_peer`, `peer_of`, `peers` and `deliver` |
@@ -154,6 +154,54 @@ the table first and hands it to the broadcast adapter's `new`. The
 tick driver sits under `provides.drivers` as `tick` with `interval_ms`.
 The wiring names an adapter for the gate. It stays silent on the peer
 table and the broadcast, because the cell provides their only adapter.
+
+## The gate adapters
+
+`layout.gate` declares the adapter the cell emits for its gate. A gate
+carries `field`, `adapters` and `client`. Any other key is refused by
+name. An adapter kind is `secret` or `client`.
+
+The secret adapter compares the hello field `field` names to one
+configured secret. `field` without `secret` in `adapters` is refused by
+name. Under a secret gate `Admission::Admitted` carries nothing and the
+controller `hello` takes the request and the context.
+
+The client adapter calls a declared rpc on a client port another cell of
+the crate provides. udp-rust reads the manifest of every sibling cell
+under `src` to find that port, its rpc and the rpc's request fields.
+
+```yaml
+layout:
+  hello: Hello
+  gate:
+    adapters: [client]
+    client:
+      port: WorldClient
+      rpc: VerifyAdmission
+      request: { secret: secret, character_id: character_id }
+```
+
+`request` maps every request field to a hello field of the same type.
+The adapter lands in `adapter/zz_generated_<service>_session_gate_client.rs`
+as `<Service>SessionGateClient`. Its manifest entry lists the client port
+under `ports` and names the rpc under `rpc`, and the cell lists the
+client port under `requires.ports`, so hexagonal-rust builds the client
+first. The reply is the grant. `Admission::Admitted { grant }` carries
+it, the driver hands it to the controller and `hello` takes
+`grant: &<Reply>` as its third argument. A detailed member of the client
+error answers `Refused` with the status message. `Runtime` answers the
+gate error. `admit` is synchronous, so the datagram loop waits one round
+trip per hello.
+
+A gate that names `secret` and `client` together is refused by name,
+because the secret adapter answers no grant and the controller `hello`
+takes one signature. Every client refusal starts with
+`declaring the client adapter of <Service>SessionGate:` and names a
+missing client block, a client block `adapters` never names, a port no
+sibling cell provides, an rpc the port never serves, a request field the
+request never declares, a request field left unmapped, a source the
+hello never declares, a source of another type, a reply mapping and a key
+the client block does not know.
 
 ## The session flow
 

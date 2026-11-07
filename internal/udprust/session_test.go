@@ -729,9 +729,9 @@ func TestAGateDeclarationIsRefusedWhenItBreaksTheContract(t *testing.T) {
 		gate udprust.GateSpec
 		want string
 	}{
-		{name: "a field with no adapters", gate: udprust.GateSpec{Field: "secret"}, want: "names field \"secret\" and no adapters"},
+		{name: "a field with no adapters", gate: udprust.GateSpec{Field: "secret"}, want: `declaring the session gate: it names field "secret" and adapters names no secret, field says what the secret adapter compares`},
 		{name: "an empty adapters list", gate: udprust.GateSpec{Adapters: &empty}, want: "the adapters list is empty"},
-		{name: "an unknown adapter kind", gate: udprust.GateSpec{Field: "secret", Adapters: &unknown}, want: `adapter kind "oauth", a gate adapter is one of secret`},
+		{name: "an unknown adapter kind", gate: udprust.GateSpec{Field: "secret", Adapters: &unknown}, want: `adapter kind "oauth", a gate adapter is one of secret, client`},
 		{name: "no field", gate: udprust.GateSpec{Adapters: &secret}, want: "names no field"},
 		{name: "a field the hello never declares", gate: udprust.GateSpec{Field: "password", Adapters: &secret}, want: `compares field "password", which Hello does not declare, it declares secret`},
 	} {

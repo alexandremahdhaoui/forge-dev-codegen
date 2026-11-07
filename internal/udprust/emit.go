@@ -127,6 +127,7 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 	methodByHash := map[uint8]string{}
 	only := len(spec.Services) == 1
 	session := false
+	admission := map[string]any{}
 
 	for _, svc := range spec.Services {
 		v, err := buildServiceView(spec, svc, opts, only)
@@ -247,6 +248,13 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 					return nil, err
 				}
 			}
+
+			if v.GateClient {
+				mount("adapter", modEntry{Module: "zz_generated_" + v.GateClientModule, Alias: v.GateClientModule})
+				files = append(files, File{Path: path.Join("adapter", "zz_generated_"+v.GateClientModule+".rs"), Content: v.GateClientSource})
+			}
+
+			admission = map[string]any{"Header": header, "Grant": v.Grant, "GrantPath": v.GrantPath}
 		}
 
 		addServiceToManifest(&manifest, v)
@@ -259,7 +267,7 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 	mount("types", modEntry{Module: "zz_generated_context", Alias: "context"})
 
 	if session {
-		if err := add(path.Join("types", "zz_generated_admission.rs"), "admission", map[string]any{"Header": header}); err != nil {
+		if err := add(path.Join("types", "zz_generated_admission.rs"), "admission", admission); err != nil {
 			return nil, err
 		}
 
@@ -441,6 +449,18 @@ func addServiceToManifest(m *cellmanifest.Manifest, v serviceView) {
 		},
 	)
 
+	if v.GateClient {
+		m.Requires.Ports = append(m.Requires.Ports, v.GateClientPort)
+		m.Provides.Adapters = append(m.Provides.Adapters, cellmanifest.Adapter{
+			Name:       v.GateClientName,
+			Type:       v.GateClientStruct,
+			Module:     v.ModulePrefix + "adapter::" + v.GateClientModule,
+			Implements: v.GateTrait,
+			Ports:      []string{v.GateClientPort},
+			Rpc:        v.GateClientRpc,
+		})
+	}
+
 	if !v.GateSecret {
 		return
 	}
@@ -511,12 +531,21 @@ pub struct Context {
 
 {{- define "admission" -}}
 {{ .Header }}
+{{ if .Grant }}
+use {{ .GrantPath }};
 
+#[derive(Debug, Clone, PartialEq)]
+pub enum Admission {
+    Admitted { grant: {{ .Grant }} },
+    Refused { reason: String },
+}
+{{- else }}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Admission {
     Admitted,
     Refused { reason: String },
 }
+{{- end }}
 {{ end -}}
 
 {{- define "push" -}}
@@ -823,6 +852,10 @@ use {{ if .Generated }}{{ $.CratePath }}{{ else }}crate::{{ end }}port::{{ .Snak
 {{- end }}
 use {{ .CratePath }}types::context::Context;
 use {{ .CratePath }}types::{{ .ServiceSnake }}_messages::{{ "{" }}{{ range $i, $t := .TraitTypes }}{{ if $i }}, {{ end }}{{ $t }}{{ end }}{{ "}" }};
+{{- if .GateClient }}
+
+use {{ .GrantPath }};
+{{- end }}
 
 #[derive(Debug, thiserror::Error)]
 pub enum {{ .ControllerError }} {
@@ -856,6 +889,9 @@ pub trait {{ .ControllerTrait }}: Send + Sync {
         &self,
         request: {{ .Request }},
         context: &Context,
+{{- if and .Hello $.GateClient }}
+        grant: &{{ $.Grant }},
+{{- end }}
     ) -> Result<{{ .Reply }}, {{ $.ControllerError }}>;
 {{- end }}
 {{- if .Session }}
@@ -1335,21 +1371,28 @@ impl {{ .DriverStruct }} {
         Ok(())
     }
 {{- if .Session }}
+{{- if .GateClient }}
+
+    fn gate(&self, session_id: &[u8; codec::SESSION_ID_LEN], request: &{{ .CratePath }}types::{{ .ServiceSnake }}_messages::{{ .HelloRpc.Request }}, peer: SocketAddr, refused: &mut Told) -> Option<{{ .GrantPath }}> {
+        match self.session_gate.admit(session_id, request, peer) {
+            Ok(Admission::Admitted { grant }) => Some(grant),
+{{- else }}
 
     fn gate(&self, session_id: &[u8; codec::SESSION_ID_LEN], request: &{{ .CratePath }}types::{{ .ServiceSnake }}_messages::{{ .HelloRpc.Request }}, peer: SocketAddr, refused: &mut Told) -> bool {
         match self.session_gate.admit(session_id, request, peer) {
             Ok(Admission::Admitted) => true,
+{{- end }}
             Ok(Admission::Refused { reason }) => {
                 if refused.first_time(peer) {
                     eprintln!("refusing session {session_id:?} from {peer}: {reason}");
                 }
 
-                false
+                {{ if .GateClient }}None{{ else }}false{{ end }}
             }
             Err(error) => {
                 eprintln!("dropping a hello from {peer}: {}", error_chain(&error));
 
-                false
+                {{ if .GateClient }}None{{ else }}false{{ end }}
             }
         }
     }
@@ -1469,7 +1512,11 @@ impl {{ .DriverStruct }} {
             let answer = match request {
 {{- range .Inbound }}
                 codec::{{ $.RequestEnum }}::{{ .Pascal }}(request) => {
-{{- if .Hello }}
+{{- if and .Hello $.GateClient }}
+                    let Some(grant) = self.gate(&session_id, &request, peer, &mut told_about_a_refusal) else {
+                        continue;
+                    };
+{{- else if .Hello }}
                     if !self.gate(&session_id, &request, peer, &mut told_about_a_refusal) {
                         continue;
                     }
@@ -1479,7 +1526,7 @@ impl {{ .DriverStruct }} {
                     }
 {{- end }}
 
-                    match self.controller.{{ .Ident }}(request, &context) {
+                    match self.controller.{{ .Ident }}(request, &context{{ if and .Hello $.GateClient }}, &grant{{ end }}) {
 {{- if and .Silent .Hello }}
                         Ok(_) => {
                             if !self.admit(&session_id, peer, &mut told_about_a_full_table) {

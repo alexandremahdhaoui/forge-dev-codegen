@@ -16,8 +16,13 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
 const smallProto = `syntax = "proto3";
@@ -33,6 +38,103 @@ message Echo {
   uint64 count = 2;
 }
 `
+
+const gatedProto = `syntax = "proto3";
+
+package songe.combat.udp.v1;
+
+service CombatDatagram {
+  rpc Hello(Hello) returns (Welcome);
+}
+
+message Hello {
+  string secret = 1;
+}
+
+message Welcome {
+  string place = 1;
+}
+`
+
+const worldProto = `syntax = "proto3";
+
+package songe.world.v1;
+
+service World {
+  rpc VerifyAdmission(VerifyAdmissionRequest) returns (VerifyAdmissionReply);
+}
+
+message VerifyAdmissionRequest {
+  string secret = 1;
+}
+
+message VerifyAdmissionReply {
+  string place = 1;
+}
+`
+
+func gatedInput(srcDir string, gate map[string]interface{}) GenerateInput {
+	return GenerateInput{
+		Name: "songe-combat", Kind: "udp", ProtoSpec: gatedProto, SrcDir: srcDir,
+		Layout: map[string]interface{}{"hello": "Hello", "gate": gate},
+	}
+}
+
+func TestAGateCarryingAnUnknownKeyIsRefusedByName(t *testing.T) {
+	_, err := NewHandlers().Generate(context.Background(), gatedInput(t.TempDir(), map[string]interface{}{
+		"adapters": []interface{}{"secret"},
+		"field":    "secret",
+		"timeout":  "2s",
+	}))
+
+	want := `reading layout.gate: it carries key "timeout", a gate carries field, adapters and client`
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("want a refusal naming %q, got %v", want, err)
+	}
+}
+
+func TestAClientGateReadsTheClientPortFromTheManifestOfASiblingCell(t *testing.T) {
+	src := t.TempDir()
+
+	files, err := grpcrust.Generate([]byte(worldProto), grpcrust.Options{Service: "songe-combat", Cell: "world_client", Side: grpcrust.SideClient})
+	if err != nil {
+		t.Fatalf("generating the world client cell: %v", err)
+	}
+
+	for _, f := range files {
+		if f.Path != cellmanifest.FileName {
+			continue
+		}
+
+		if err := os.MkdirAll(filepath.Join(src, "world_client"), 0o755); err != nil {
+			t.Fatalf("making the world client cell: %v", err)
+		}
+
+		if err := os.WriteFile(filepath.Join(src, "world_client", f.Path), []byte(f.Content), 0o644); err != nil {
+			t.Fatalf("writing the world client manifest: %v", err)
+		}
+	}
+
+	out, err := NewHandlers().Generate(context.Background(), gatedInput(filepath.Join(src, "udp"), map[string]interface{}{
+		"adapters": []interface{}{"client"},
+		"client": map[string]interface{}{
+			"port":    "WorldClient",
+			"rpc":     "VerifyAdmission",
+			"request": map[string]interface{}{"secret": "secret"},
+		},
+	}))
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	for _, f := range out.Files {
+		if f.Path == "adapter/zz_generated_combat_datagram_session_gate_client.rs" {
+			return
+		}
+	}
+
+	t.Fatal("the client gate adapter was never answered")
+}
 
 func TestTheEngineFillsTheUdpRustCellOnly(t *testing.T) {
 	generate := NewHandlers().Generate
