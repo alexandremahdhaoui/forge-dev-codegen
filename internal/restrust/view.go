@@ -81,6 +81,7 @@ type lookupView struct {
 	Args        string
 	Pairs       string
 	ValueExpr   string
+	ReadID      string
 	MemoryMatch string
 	Values      string
 	Index       string
@@ -382,6 +383,7 @@ func buildView(spec *Spec, opts Options) view {
 				Args:        lookupArgs(l),
 				Pairs:       lookupPairs(s.Name, l),
 				ValueExpr:   lookupValueExpr(l),
+				ReadID:      lookupReadID(s.Snake, l),
 				MemoryMatch: lookupMemoryMatch(l),
 				Values:      lookupValues(l),
 				Index:       storeddl.Index(s.Snake, l.By),
@@ -645,6 +647,14 @@ func lookupPairs(store string, l Lookup) string {
 
 func lookupValueExpr(l Lookup) string {
 	return "[" + strings.Join(l.Idents, ", ") + `].join(", ")`
+}
+
+func lookupReadID(snake string, l Lookup) string {
+	if len(l.By) == 0 {
+		return `"` + snake + `"`
+	}
+
+	return "&" + lookupValueExpr(l)
 }
 
 func lookupMemoryMatch(l Lookup) string {

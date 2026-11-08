@@ -197,7 +197,7 @@ func TestAStoreWithNoOrderKeepsItsKeyOrderAndItsStringCursor(t *testing.T) {
 	wantIn(t, byPath, "adapter/zz_generated_greeting_sqlite.rs",
 		`"SELECT body FROM \"greeting\"{filter} ORDER BY \"id\" LIMIT ?{}"`,
 		`clauses.push(format!("\"id\" > ?{}", bound.len() + 1));`,
-		"self.rows_where(&[(GreetingColumn::Name, name)], after.as_deref(), limit)",
+		`self.rows_where(&[name].join(", "), &[(GreetingColumn::Name, name)], after.as_deref(), limit)`,
 	)
 	wantIn(t, byPath, "adapter/zz_generated_greeting_memory.rs",
 		".filter(|(key, _)| after.is_none_or(|cursor| key.as_str() > cursor))",

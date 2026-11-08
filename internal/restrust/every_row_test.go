@@ -76,7 +76,7 @@ func TestALookupByNoPropertyGeneratesPageAllOverEveryRowInKeyOrder(t *testing.T)
 	)
 	wantIn(t, byPath, "adapter/zz_generated_fight_sqlite.rs",
 		"fn page_all(&self, after: Option<String>, limit: Option<i64>) -> Result<Vec<Fight>, FightStoreError> {",
-		"self.rows_where(&[], after.as_deref(), limit)",
+		`self.rows_where("fight", &[], after.as_deref(), limit)`,
 		"let filter = if clauses.is_empty() {",
 		`"SELECT body FROM \"fight\"{filter} ORDER BY \"id\" LIMIT ?{}"`,
 		`clauses.push(format!("\"id\" > ?{}", bound.len() + 1));`,
@@ -102,7 +102,7 @@ func TestALookupByNoPropertyWithAnOrderPagesEveryRowInOrderThenKey(t *testing.T)
 		"fn page_all(&self, after: Option<FightCursor>, limit: Option<i64>) -> Result<Vec<Fight>, FightStoreError>;",
 	)
 	wantIn(t, byPath, "adapter/zz_generated_fight_sqlite.rs",
-		"self.rows_where(&[], after.as_ref(), limit)",
+		`self.rows_where("fight", &[], after.as_ref(), limit)`,
 		`"SELECT body FROM \"fight\"{filter} ORDER BY json_extract(body, '$.startedAt'), \"id\" LIMIT ?{}"`,
 		`clauses.push(format!("(json_extract(body, '$.startedAt'), \"id\") > (?{}, ?{})", bound.len() + 1, bound.len() + 2));`,
 	)
@@ -167,14 +167,32 @@ func TestThePageAllArmAnswersTheStoreSnakeAsItsSubject(t *testing.T) {
 	)
 }
 
-func TestASqliteReadByNoPropertyNamesTheStoreAsTheIdOfItsSqlAndJsonErrors(t *testing.T) {
-	byPath := storeOnlyFiles(t, fightStoreSpec)
+func TestTheGeneratedSqliteAdapterTakesTheIdOfEveryReadFromItsCallerAndAReadByNoPropertyNamesTheStore(t *testing.T) {
+	fight := storeOnlyFiles(t, fightStoreSpec)
 
-	wantIn(t, byPath, "adapter/zz_generated_fight_sqlite.rs",
-		"        let value = if pairs.is_empty() {\n            \"fight\".to_string()\n        } else {",
-		"FightSqliteError::Sql {\n            id: value.clone(),",
-		"FightSqliteError::Json {\n                id: value.clone(),",
+	greeting, err := generatedByPath(t, helloSpec)
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	wantIn(t, fight, "adapter/zz_generated_fight_sqlite.rs",
+		"fn rows_where(&self, id: &str, pairs: &[(FightColumn, &str)],",
+		"FightSqliteError::Sql {\n            id: id.to_string(),",
+		"FightSqliteError::Json {\n                id: id.to_string(),",
+		`self.rows_where("fight", &[], after.as_deref(), limit)`,
 	)
+	wantIn(t, greeting, "adapter/zz_generated_greeting_sqlite.rs",
+		`self.rows_where(&[name].join(", "), &[(GreetingColumn::Name, name)], after.as_deref(), limit)`,
+	)
+
+	for path, content := range map[string]string{
+		"adapter/zz_generated_fight_sqlite.rs":    fight["adapter/zz_generated_fight_sqlite.rs"],
+		"adapter/zz_generated_greeting_sqlite.rs": greeting["adapter/zz_generated_greeting_sqlite.rs"],
+	} {
+		if strings.Contains(content, "pairs.is_empty()") {
+			t.Errorf("%s decides at run time which word names its read:\n%s", path, content)
+		}
+	}
 }
 
 func TestTheSqliteTableOfALookupByNoPropertyCarriesNoExtraIndex(t *testing.T) {
@@ -221,6 +239,25 @@ func TestADocumentWithNoPathsAndNoXStoreSchemaIsRefusedByName(t *testing.T) {
 		withFightStore(t, ""),
 		"reading the OpenAPI paths: there are none and no schema declares x-store, a service's surface is its paths or its stores",
 	)
+}
+
+func TestAStoreOnlyCellOnBothSidesWritesAndMountsNoClientWire(t *testing.T) {
+	byPath, err := generatedByPath(t, fightStoreSpec)
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	if _, ok := byPath["port/zz_generated_fight_store.rs"]; !ok {
+		t.Fatal("the store only cell on both sides writes no fight store port, so this proof generated nothing")
+	}
+
+	if _, ok := byPath["adapter/zz_generated_wire.rs"]; ok {
+		t.Error("the store only cell writes adapter/zz_generated_wire.rs, while it has no client to serve")
+	}
+
+	if strings.Contains(byPath["adapter/mod.rs"], "zz_generated_wire") {
+		t.Errorf("the store only cell mounts the client wire:\n%s", byPath["adapter/mod.rs"])
+	}
 }
 
 func TestAStoreOnlyCellWritesNoDriverFileAndItsManifestListsNoDriver(t *testing.T) {

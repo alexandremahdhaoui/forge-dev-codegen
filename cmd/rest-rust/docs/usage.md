@@ -60,7 +60,9 @@ writes above it.
 A document with `paths: {}` generates when it declares at least one
 `x-store` schema. That cell holds the types, the store ports and their
 adapters. A cell with no controller writes no driver file, mounts no
-driver and lists no driver in its manifest. A document with no paths and
+driver and lists no driver in its manifest. A cell with no controller on
+the client side writes and mounts no `adapter/zz_generated_wire.rs`. A
+document with no paths and
 no `x-store` schema is refused by name.
 
 `Subject`, `TicketVerifier` and `TokenSource` belong to the crate root.

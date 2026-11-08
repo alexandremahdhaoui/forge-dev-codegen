@@ -322,6 +322,10 @@ func driverSteps(v view, add adder, mount mounter) []func() error {
 }
 
 func clientSteps(v view, add adder, mount mounter) []func() error {
+	if len(v.Controllers) == 0 {
+		return []func() error{}
+	}
+
 	mount("adapter", modEntry{Module: "zz_generated_wire", Alias: "wire"})
 
 	steps := []func() error{
@@ -1058,18 +1062,9 @@ impl {{ $s.Struct }} {
 
 {{- if $s.Lookups }}
 
-    fn rows_where(&self, pairs: &[({{ $s.Name }}Column, &str)], after: {{ $s.RowsAfter }}, limit: Option<i64>) -> Result<Vec<{{ $s.Name }}>, {{ $s.Name }}SqliteError> {
-        let value = if pairs.is_empty() {
-            "{{ $s.Snake }}".to_string()
-        } else {
-            pairs
-                .iter()
-                .map(|(_, value)| *value)
-                .collect::<Vec<&str>>()
-                .join(", ")
-        };
+    fn rows_where(&self, id: &str, pairs: &[({{ $s.Name }}Column, &str)], after: {{ $s.RowsAfter }}, limit: Option<i64>) -> Result<Vec<{{ $s.Name }}>, {{ $s.Name }}SqliteError> {
         let sql = |source| {{ $s.Name }}SqliteError::Sql {
-            id: value.clone(),
+            id: id.to_string(),
             source,
         };
         let connection = self.connection.lock().map_err(|_| {{ $s.Name }}SqliteError::Poisoned)?;
@@ -1121,7 +1116,7 @@ impl {{ $s.Struct }} {
             .map(|text| serde_json::from_str(text))
             .collect::<Result<Vec<{{ $s.Name }}>, serde_json::Error>>()
             .map_err(|source| {{ $s.Name }}SqliteError::Json {
-                id: value.clone(),
+                id: id.to_string(),
                 source,
             })
     }
@@ -1195,8 +1190,8 @@ impl {{ $s.Struct }} {
 
 {{- if $s.HasOneLookup }}
 
-    fn one_where(&self, pairs: &[({{ $s.Name }}Column, &str)]) -> Result<Option<{{ $s.Name }}>, {{ $s.Name }}SqliteError> {
-        Ok(self.rows_where(pairs, None, Some(1))?.into_iter().next())
+    fn one_where(&self, id: &str, pairs: &[({{ $s.Name }}Column, &str)]) -> Result<Option<{{ $s.Name }}>, {{ $s.Name }}SqliteError> {
+        Ok(self.rows_where(id, pairs, None, Some(1))?.into_iter().next())
     }
 {{- end }}
 
@@ -1264,7 +1259,7 @@ impl {{ $s.Port }} for {{ $s.Struct }} {
 {{- if .Page }}
 
     fn {{ .Method }}(&self, {{ if .Args }}{{ .Args }}, {{ end }}after: {{ $s.PageAfter }}, limit: Option<i64>) -> Result<Vec<{{ $s.Name }}>, {{ $s.Port }}Error> {
-        self.rows_where({{ .Pairs }}, {{ $s.PassAfter }}, limit)
+        self.rows_where({{ .ReadID }}, {{ .Pairs }}, {{ $s.PassAfter }}, limit)
 {{- if .All }}
             .map_err(|source| {{ $s.Port }}Error::PageAll {
                 source: Box::new(source),
@@ -1280,7 +1275,7 @@ impl {{ $s.Port }} for {{ $s.Struct }} {
 {{- else }}
 
     fn {{ .Method }}(&self, {{ .Args }}) -> Result<Option<{{ $s.Name }}>, {{ $s.Port }}Error> {
-        self.one_where({{ .Pairs }})
+        self.one_where({{ .ReadID }}, {{ .Pairs }})
             .map_err(|source| {{ $s.Port }}Error::Lookup {
                 by: "{{ .ByJoined }}".to_string(),
                 value: {{ .ValueExpr }},
