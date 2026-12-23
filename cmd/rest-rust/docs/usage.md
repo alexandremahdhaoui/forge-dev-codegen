@@ -148,14 +148,16 @@ no bound carries no bound helper.
 `x-ports` takes a port name or a declaration. A name is the store port
 of an `x-store` schema, the subscribe port of the operation's own
 stream, a port some operation declares, or a port another cell
-provides. A declaration is an object naming a `kind`. The declared
-kinds are `clock`, `string` and `verifier`.
+provides. A declaration is an object naming a `kind`. A port kind is the
+ready definition of a port. The name of a kind is the action the port
+performs. The kinds are `countUp`, `readClock`, `readSetting` and
+`verifyToken`, and `internal/portkinds` holds one folder for each.
 
 ```yaml
 x-ports:
   - GreetingStore
   - AuthzClient
-  - kind: clock
+  - kind: readClock
     name: GreetingClock
     instant: Instant
     span: Span
@@ -177,26 +179,36 @@ its trait and every adapter its `adapters` list names. There is no kind
 that carries raw Rust signatures and leaves the adapter to the user. A
 port the engine cannot write is a port that belongs in its own spec.
 
-A declaration carries only the keys of its own kind. A clock declares
-`instant` and `span`. A `string` port declares `value`. A verifier
-declares `subject` and `jwks`. A key of another kind is refused naming the key, the
-port and the kind the key belongs to.
+A declaration carries only the keys of its own kind. A `readClock` port
+declares `instant` and `span`. A `readSetting` port declares `value`. A
+`verifyToken` port declares `subject` and `jwks`. A `countUp` port
+declares no key of its own. Any other key is refused naming the key, the
+port and the keys the kind allows.
 
-A clock adapter is `memory` or `system`. The memory clock starts at the
+An adapter may need crates, and `Cargo.toml` declares them. The engine
+refuses a declaration when the nearest `Cargo.toml` above the cell lacks
+one of those crates under `[dependencies]`, and the refusal names the
+crate and the file.
+
+A `countUp` port answers the next number on every call and never fails,
+so its method answers a bare `u64` and the controller error gets no arm
+for it. The `memory` adapter starts at one.
+
+A `readClock` adapter is `memory` or `system`. The memory clock starts at the
 moment its configuration names and steps one unit per call, so a vector
 reads the same stamp on every run. The system clock reads the machine
 through the standard library and takes no configuration. A service that
 expires anything wires `system`.
 
-A clock names two schemas and each carries one required integer
+A `readClock` port names two schemas and each carries one required integer
 property. The engine takes the field names from those schemas, so the
 declaration owns them and the engine invents nothing. A schema carrying
 any other shape is refused by name.
 
-A `string` port answers one string the node reads from configuration.
+A `readSetting` port answers one string the node reads from configuration.
 The declaration names its schema under `value`, and that schema carries
 exactly one required string property. The trait carries one method,
-`fn get(&self) -> Result<<Value>, <Name>Error>`. The only `string`
+`fn get(&self) -> Result<<Value>, <Name>Error>`. The only `readSetting`
 adapter is `setting`, named after what it talks to, a setting of the
 node. The `setting` adapter holds one config key named after that
 property. The key has no default and is not secret. The key is required
@@ -205,11 +217,12 @@ picks it and leaves the key unset refuses to start by name. The `get`
 method answers
 a clone of the value the node read at start.
 
-A `verifier` takes an offered string and answers a subject or refuses.
+A `verifyToken` port takes an offered string and answers a subject or
+refuses.
 
 ```yaml
 x-ports:
-  - kind: verifier
+  - kind: verifyToken
     name: GoogleVerifier
     subject: GoogleIdentity
     adapters: [secret]
@@ -219,7 +232,7 @@ The trait carries one method,
 `fn verify(&self, offered: &str) -> Result<<Subject>, <Name>Error>`.
 `subject` names the schema the verifier answers, and every property of
 that schema is a required string, because an adapter reads each one off
-what it verified rather than deciding it. A verifier adapter is `jwks`
+what it verified rather than deciding it. A `verifyToken` adapter is `jwks`
 or `secret`. The `secret` adapter accepts one configured string and
 answers a subject built from configuration, one key per property. Every one of those keys
 has no default. Every one of those keys is required only while the port
@@ -228,7 +241,7 @@ key unset refuses to start by name. The cell manifest marks the
 adapter's `secret` key `secret: true` and leaves every subject key
 unmarked, so chart-gen reads only the `secret` key from a Kubernetes
 Secret. The adapter is named
-`<port>_secret`, the rule every hand port adapter follows.
+`<port>_secret`, the rule every adapter of a port kind follows.
 
 The `jwks` adapter verifies a signed token against a JSON Web Key Set,
 the public keys an issuer such as Google publishes. A port that lists

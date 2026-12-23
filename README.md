@@ -69,6 +69,21 @@ A module directory in a consuming repo is the engine cell: it holds a
 forge-dev.yaml naming the concern engine and receives the emitted files
 in place. The golden repos are the reference consumers.
 
+## Port kinds
+
+A port is a trait through which a controller reaches the outside. A port
+kind is the ready definition of such a port. `internal/portkinds` holds
+one folder per kind, and `rest-rust`, `udp-rust` and `vectors-rust` read
+that one table. A new kind is a new folder and needs no change in any
+engine.
+
+| File | Holds |
+|---|---|
+| `kind.yaml` | the keys, methods, adapters and settings of the kind |
+| `cases.yaml` | calls and answers. The unit stage runs each case against the generated adapter |
+| `<language>/language.yaml` | the crates each adapter needs |
+| `<language>/body.rs` | the body of each adapter |
+
 ## Build and test
 
 ```sh

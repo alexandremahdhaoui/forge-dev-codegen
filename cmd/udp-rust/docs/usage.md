@@ -41,8 +41,8 @@ layout:
   push: [Counter]
   ports:
     - name: TickCounter
-      methods:
-        - fn next(&self) -> u64
+      kind: countUp
+      adapters: [memory]
 ```
 
 The path is cell relative, so it climbs to the repo root and reads
@@ -68,7 +68,9 @@ the `kind` it is.
 An entry with a `kind` is a port this cell writes, so the engine emits
 `port/zz_generated_<snake>.rs` holding the trait under mockall automock
 and every adapter the `adapters` list names. The manifest provides it,
-and the controller imports it from this cell.
+and the controller imports it from this cell. A udp cell holds no
+OpenAPI schemas, so its kinds are the ones that name no schema. Today
+that is `countUp`, whose method `next` answers the next number.
 
 An entry with no kind names a port **another cell provides**. This cell
 writes none of it. The manifest lists it under `requires.ports` only,
