@@ -1,0 +1,14 @@
+kind: readTemperature
+fails: true
+keys:
+  temperature: { oneProperty: integer }
+methods:
+  - { name: read, takes: [{ name: place, type: string }], answers: temperature }
+adapters:
+  fixed:
+    keys: { place: string }
+    config:
+      "{temperature.field}":
+        type: integer
+        default: 0
+        description: The {temperature} the {port} port answers for {fixed.place}

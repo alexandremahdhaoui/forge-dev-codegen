@@ -1,0 +1,10 @@
+- name: a fixed thermometer answers the configured temperature for its own place
+  adapter: fixed
+  config: { "{temperature.field}": 21 }
+  calls:
+    - { method: read, takes: { place: sample place }, answers: 21 }
+- name: a fixed thermometer refuses every other place
+  adapter: fixed
+  config: { "{temperature.field}": 21 }
+  calls:
+    - { method: read, takes: { place: elsewhere }, refuses: no thermometer stands there }

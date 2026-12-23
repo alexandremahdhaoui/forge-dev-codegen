@@ -1,0 +1,180 @@
+package portkinds
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
+)
+
+func embeddedTable(t *testing.T) Table {
+	t.Helper()
+
+	table, err := Embedded()
+	if err != nil {
+		t.Fatalf("reading the embedded table: %v", err)
+	}
+
+	return table
+}
+
+func TestTheProgramCarriesFourKindsAndEachIsNamedAfterAnAction(t *testing.T) {
+	want := []string{"countUp", "readClock", "readSetting", "verifyToken"}
+	if got := embeddedTable(t).Names(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the kinds are %v, want %v", got, want)
+	}
+}
+
+func TestAKindFileThatBreaksTheContractIsRefusedNamingTheFaultAndTheAllowedValues(t *testing.T) {
+	for _, tc := range []struct{ name, kind, file, old, new, want string }{
+		{"an unknown key", "countUp", "kind.yaml", "methods:", "undo: keep\nmethods:", `kind.yaml: it carries the key "undo", the keys are adapters, fails, keys, kind, methods`},
+		{"an unknown key of a method", "countUp", "kind.yaml", "answers: uint64", "answers: uint64, slow: true", `methods: entry 0: it carries the key "slow", the keys are answers, name, takes`},
+		{"a key that differs only in its capital letter", "countUp", "kind.yaml", "methods:", "Methods:", `it carries the key "Methods"`},
+		{"a key with no value", "readClock", "kind.yaml", "system: {}", "system:", "adapters: system: it carries no value"},
+		{"a key written twice", "countUp", "kind.yaml", "methods:", "kind: countUp\nmethods:", `key "kind" already set`},
+		{"a kind that differs from its folder", "countUp", "kind.yaml", "kind: countUp", "kind: counter", `names the kind "counter", a kind carries the name of its folder "countUp"`},
+		{"a type no language spells", "countUp", "kind.yaml", "answers: uint64", "answers: float", `its type is "float", a type is one of string, uint64`},
+		{"a property of an unknown type", "readClock", "kind.yaml", "span: { oneProperty: integer }", "span: { oneProperty: boolean }", `key "span": it holds "boolean", a property is one of integer, string`},
+		{"a key with both rules", "readClock", "kind.yaml", "span: { oneProperty: integer }", "span: { oneProperty: integer, everyProperty: string }", "it names oneProperty or everyProperty, exactly one of them"},
+		{"a key that takes a name of the declaration", "readClock", "kind.yaml", "span: {", "adapters: {", `key "adapters": the name already has another meaning in a declaration`},
+		{"a need on no key", "verifyToken", "kind.yaml", "needs: { subject: [email] }", "needs: { person: [email] }", `it needs properties of "person", which is not a key with everyProperty`},
+		{"an adapter key of an unknown type", "verifyToken", "kind.yaml", "issuers: stringList", "issuers: list", `key "issuers": its type is "list", a type is one of string, stringList`},
+		{"a setting of an unknown type", "readClock", "kind.yaml", "type: integer", "type: number", `its type is "number", a type is one of string, integer, boolean, duration`},
+		{"a text that reads an unknown name", "readClock", "kind.yaml", "The moment the {port}", "The moment the {service}", `reads {service}, a text here reads one of instant, instant.field, instant.property, port, span`},
+		{"a setting that is required and has a default", "readClock", "kind.yaml", "default: 0", "default: 0\n        required: true", "it is required or it carries a default, exactly one of them"},
+		{"a required setting that is no string", "readClock", "kind.yaml", "default: 0", "required: true", "it is required and of type integer, only a string is required"},
+		{"a case for an unknown adapter", "countUp", "cases.yaml", "adapter: memory", "adapter: disk", `it runs the adapter "disk", the adapters are memory`},
+		{"a case for an unknown method", "countUp", "cases.yaml", "method: next, answers: 1", "method: previous, answers: 1", `it calls "previous", the methods are next`},
+		{"a case with an unknown setting", "countUp", "cases.yaml", "adapter: memory", "adapter: memory\n  config: { start: 1 }", `it configures "start", the adapter memory reads none`},
+		{"a case that expects a refusal of a kind that never fails", "countUp", "cases.yaml", "answers: 1", "refuses: a sample reason", "kind.yaml never says that the kind fails"},
+		{"a case that leaves out a required setting", "readSetting", "cases.yaml", `config: { "{value.field}": "service.test:7000" }`, "config: {}", `it leaves out "{value.field}", which the adapter setting requires`},
+		{"a case with a wrong argument", "verifyToken", "cases.yaml", "{ offered: not a token }", "{ token: not a token }", "it passes token, the method verify takes offered"},
+		{"an adapter with no case", "readClock", "cases.yaml", "adapter: system", "adapter: memory", `no case runs the adapter "system"`},
+		{"a language file that names an unknown adapter", "countUp", "rust/language.yaml", "memory: []", "disk: []", "language.yaml crates holds the adapters disk, and kind.yaml declares memory"},
+		{"a language file with an unknown key", "countUp", "rust/language.yaml", "crates:", "owns: x\ncrates:", `it carries the key "owns", the keys are crates`},
+		{"a body with no template for its adapter", "countUp", "rust/body.rs", `define "memory"`, `define "disk"`, "body.rs holds the adapters disk, and kind.yaml declares memory"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := filesOfKind(t, tc.kind)
+			file := tc.kind + "/" + tc.file
+
+			broken := strings.Replace(string(files[file].Data), tc.old, tc.new, 1)
+			if broken == string(files[file].Data) {
+				t.Fatalf("%s never held %q, the fixture moved", file, tc.old)
+			}
+
+			files[file] = &fstest.MapFile{Data: []byte(broken)}
+
+			_, err := Load(files)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "the port kind "+tc.kind) {
+				t.Fatalf("want a refusal of the kind %s carrying %q, got %v", tc.kind, tc.want, err)
+			}
+		})
+	}
+}
+
+func TestAMissingFileOfAKindIsRefusedNamingTheFile(t *testing.T) {
+	for file, want := range map[string]string{
+		"countUp/cases.yaml":   "reading cases.yaml",
+		"countUp/rust/body.rs": "the language rust: reading body.rs",
+	} {
+		files := filesOfKind(t, "countUp")
+		delete(files, file)
+
+		_, err := Load(files)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("without %s: want a refusal carrying %q, got %v", file, want, err)
+		}
+	}
+}
+
+func TestALanguageNoGeneratorWritesIsRefusedNamingTheLanguages(t *testing.T) {
+	files := filesOfKind(t, "countUp")
+	files["countUp/cobol/language.yaml"] = files["countUp/rust/language.yaml"]
+
+	_, err := Load(files)
+	if err == nil || !strings.Contains(err.Error(), "the language cobol: no generator writes it, the languages are rust") {
+		t.Fatalf("want the languages named, got %v", err)
+	}
+}
+
+func TestAKindWithNoBodyForTheLanguageIsRefusedNamingItsLanguages(t *testing.T) {
+	spec := layoutports.Spec{Name: "Ticks", Kind: "countUp", Adapters: &[]string{"memory"}}
+
+	_, err := embeddedTable(t).Resolve("python", spec, nil)
+
+	want := `port "Ticks": kind countUp has no python body, the languages are rust`
+	if err == nil || err.Error() != want {
+		t.Fatalf("want the refusal %q, got %v", want, err)
+	}
+}
+
+func TestAnAdapterListedTwiceIsRefused(t *testing.T) {
+	spec := layoutports.Spec{Name: "Ticks", Kind: "countUp", Adapters: &[]string{"memory", "memory"}}
+
+	_, err := embeddedTable(t).Resolve(Rust, spec, nil)
+	if err == nil || !strings.Contains(err.Error(), "lists the memory adapter twice") {
+		t.Fatalf("want the repeated adapter named, got %v", err)
+	}
+}
+
+func TestAPropertyThatTakesTheNameOfASettingIsRefusedInsteadOfReplacingTheSetting(t *testing.T) {
+	spec := layoutports.Spec{Name: "Doors", Kind: "verifyToken", Adapters: &[]string{"secret"}, Keys: map[string]interface{}{"subject": "Person"}}
+	schemas := map[string]Schema{"Person": {Name: "Person", Properties: []Property{{Name: "secret", Field: "secret", Type: "string"}}}}
+
+	_, err := embeddedTable(t).Resolve(Rust, spec, schemas)
+	if err == nil || !strings.Contains(err.Error(), `gives its secret adapter the setting "secret" twice, rename the property that takes the name`) {
+		t.Fatalf("want the clash named, got %v", err)
+	}
+}
+
+func TestACrateIsFoundInEveryFormCargoWritesADependency(t *testing.T) {
+	manifest := "[package]\nname = \"sample\"\n\n[dependencies]\nserde = \"1\"\ntokio.workspace = true\n\"quoted\" = \"1\"\n\n[dependencies.reqwest]\nversion = \"0.13\"\n\n[dev-dependencies]\nmockall = \"0.15.0\"\n"
+
+	want := []string{"serde", "tokio", "quoted", "reqwest"}
+	if got := dependenciesOf(manifest); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the crates are %v, want %v", got, want)
+	}
+}
+
+func TestTheNearestCargoTomlAboveTheCellAnswersForItsCrates(t *testing.T) {
+	s, err := sampleOf(embeddedTable(t), "verifyToken")
+	if err != nil {
+		t.Fatalf("resolving a sample: %v", err)
+	}
+
+	root := t.TempDir()
+	cell := filepath.Join(root, "src", "rest")
+
+	if err := os.MkdirAll(cell, 0o755); err != nil {
+		t.Fatalf("making the cell: %v", err)
+	}
+
+	writeFile(t, filepath.Join(root, "Cargo.toml"), "[dependencies]\njsonwebtoken = \"11\"\nreqwest = \"0.13\"\nserde = \"1\"\n")
+
+	err = CheckCrates(cell, []Port{s.port})
+	if err == nil || !strings.Contains(err.Error(), filepath.Join(root, "Cargo.toml")+" names no tokio under [dependencies]") {
+		t.Fatalf("want the missing crate and the file named, got %v", err)
+	}
+
+	writeFile(t, filepath.Join(root, "Cargo.toml"), "[dependencies]\njsonwebtoken = \"11\"\nreqwest = \"0.13\"\nserde = \"1\"\ntokio = \"1\"\n")
+
+	if err := CheckCrates(cell, []Port{s.port}); err != nil {
+		t.Fatalf("every crate is declared and the port was refused: %v", err)
+	}
+}
+
+func TestAnAdapterThatNeedsACrateIsRefusedWhenTheCellHasNoFolder(t *testing.T) {
+	s, err := sampleOf(embeddedTable(t), "verifyToken")
+	if err != nil {
+		t.Fatalf("resolving a sample: %v", err)
+	}
+
+	if err := CheckCrates("", []Port{s.port}); err == nil || !strings.Contains(err.Error(), "the cell names no directory to find Cargo.toml from") {
+		t.Fatalf("want the missing folder named, got %v", err)
+	}
+}
