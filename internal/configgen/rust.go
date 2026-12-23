@@ -17,14 +17,34 @@ func emitRust(b Binary) (File, error) {
 	holds := func(is func(Key) bool) bool { return slices.ContainsFunc(b.Config, is) }
 
 	return render(rsTmpl, "zz_generated_config.rs", map[string]any{
-		"Header":  header("//"),
-		"Binary":  b,
-		"File":    holds(func(k Key) bool { return k.ConfigFile }),
-		"Repeats": holds(func(k Key) bool { return k.Type == TypeList || k.Type == TypeMap }),
-		"Lists":   holds(func(k Key) bool { return k.Type == TypeList }),
-		"Maps":    holds(func(k Key) bool { return k.Type == TypeMap }),
-		"Secrets": holds(func(k Key) bool { return k.Secret }),
+		"Header":        header("//"),
+		"Binary":        b,
+		"File":          holds(func(k Key) bool { return k.ConfigFile }),
+		"Repeats":       holds(func(k Key) bool { return k.Type == TypeList || k.Type == TypeMap }),
+		"Lists":         holds(func(k Key) bool { return k.Type == TypeList }),
+		"Maps":          holds(func(k Key) bool { return k.Type == TypeMap }),
+		"Secrets":       b.Secrets(),
+		"ParsedSecrets": holds(func(k Key) bool { return k.Secret && k.Type != TypeString && k.Type != TypeEnum }),
 	})
+}
+
+func secretFlags(keys []Key) string {
+	return quotedList(keys, func(k Key) string { return k.Flag })
+}
+
+func fileKeys(keys []Key) string {
+	kept := slices.DeleteFunc(slices.Clone(keys), func(k Key) bool { return !k.InFile })
+
+	return quotedList(kept, func(k Key) string { return k.Name })
+}
+
+func quotedList(keys []Key, textOf func(Key) string) string {
+	quoted := make([]string, 0, len(keys))
+	for _, key := range keys {
+		quoted = append(quoted, quote(textOf(key)))
+	}
+
+	return strings.Join(quoted, ", ")
 }
 
 func checkVariants(b Binary) error {
@@ -144,7 +164,15 @@ var rsFuncs = template.FuncMap{
 	"enum":    rustStruct,
 	"default": rustDefault,
 	"holds":   rustChoiceHolds,
-	"scope":   func(root map[string]any, k Key) map[string]any { return map[string]any{"Root": root, "Key": k} },
+	"field":   rustname.RustIdent,
+	"flags":   secretFlags,
+	"entries": fileKeys,
+	"emptied": func(k Key) bool {
+		repeats := k.Type == TypeList || k.Type == TypeMap
+
+		return repeats && !k.Required && k.RequiredWhen == nil && len(k.DefaultList)+len(k.DefaultMap) == 0
+	},
+	"scope": func(root map[string]any, k Key) map[string]any { return map[string]any{"Root": root, "Key": k} },
 }
 
 var rsTmpl = template.Must(template.New("rs").Funcs(rsFuncs).Parse(`{{.Header}}
@@ -184,6 +212,21 @@ impl std::fmt::Display for ConfigError {
 }
 
 impl std::error::Error for ConfigError {}
+{{- if .Secrets}}
+
+fn without_secret(name: &str, secrets: &[&str]) -> String {
+    secrets
+        .iter()
+        .find(|secret| name.len() > secret.len() && name.starts_with(**secret))
+        .map_or_else(|| name.to_string(), |secret| format!("{secret} hidden"))
+}
+{{- end}}
+{{- if .ParsedSecrets}}
+
+fn hidden(name: &str, kind: &str) -> ConfigError {
+    ConfigError::Parse(format!("parsing {name} hidden as {kind}"))
+}
+{{- end}}
 
 /// Parse a Go style duration into whole milliseconds.
 fn parse_duration_ms(raw: &str) -> Result<i64, ConfigError> {
@@ -242,7 +285,7 @@ fn parse_flags(
 
         let is_bool = match known.get(name.as_str()) {
             Some(b) => *b,
-            None => return Err(ConfigError::UnknownFlag(name)),
+            None => return Err(ConfigError::UnknownFlag({{if .Secrets}}without_secret(&name, &[{{flags .Secrets}}]){{else}}name{{end}})),
         };
 
         match value {
@@ -373,16 +416,29 @@ where
 {{with .Binary}}
 {{- range .Config}}{{if .Values}}{{template "enum" .}}{{end}}{{end}}
 {{- if $.File}}{{template "file" $}}{{end}}
-/// Config for {{.Name}}.
-#[derive(Debug, Clone, PartialEq)]
+{{- range .Loaders}}
+/// Config for {{.Doc}}.
+#[derive({{if not $.Secrets}}Debug, {{end}}Clone, PartialEq)]
 pub struct {{pascal .Name}}Config {
 {{- range .Config}}
 {{- with .Doc}}
     /// {{.}}
 {{- end}}
-    pub {{snake .Name}}: {{type .}},
+    pub {{field .Name}}: {{type .}},
 {{- end}}
 }
+{{- if $.Secrets}}
+
+impl std::fmt::Debug for {{pascal .Name}}Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("{{pascal .Name}}Config")
+{{- range .Config}}
+            .field("{{snake .Name}}", &{{if .Secret}}format_args!("hidden"){{else}}self.{{field .Name}}{{end}})
+{{- end}}
+            .finish()
+    }
+}
+{{- end}}
 
 impl {{pascal .Name}}Config {
     /// Resolve config from flags then env then {{if $.File}}the config file then {{end}}defaults.
@@ -402,18 +458,18 @@ impl {{pascal .Name}}Config {
         Ok(Self {
 {{- range .Config}}
 {{- if eq .Type "duration"}}
-            {{snake .Name}}: parse_duration_ms(&raw_{{snake .Name}})?,
+            {{field .Name}}: parse_duration_ms(&raw_{{snake .Name}}){{template "hide" .}}?,
 {{- else if eq .Type "int"}}
-            {{snake .Name}}: raw_{{snake .Name}}
+            {{field .Name}}: raw_{{snake .Name}}
                 .trim()
                 .parse()
-                .map_err(|_| ConfigError::Parse(format!("parsing {{.Name}} {:?} as int", raw_{{snake .Name}})))?,
+                {{if .Secret}}{{template "hide" .}}{{else}}.map_err(|_| ConfigError::Parse(format!("parsing {{.Name}} {:?} as int", raw_{{snake .Name}}))){{end}}?,
 {{- else if eq .Type "bool"}}
-            {{snake .Name}}: parse_bool(&raw_{{snake .Name}})?,
+            {{field .Name}}: parse_bool(&raw_{{snake .Name}}){{template "hide" .}}?,
 {{- else if eq .Type "enum"}}
-            {{snake .Name}}: {{enum .}}::parse(&raw_{{snake .Name}})?,
+            {{field .Name}}: {{enum .}}::parse(&raw_{{snake .Name}})?,
 {{- else}}
-            {{snake .Name}}: raw_{{snake .Name}},
+            {{field .Name}}: raw_{{snake .Name}},
 {{- end}}
 {{- end}}
         })
@@ -423,16 +479,18 @@ impl {{pascal .Name}}Config {
     pub fn json(&self) -> String {
         let mut pairs: Vec<String> = Vec::new();
 {{- range .Config}}
-{{- if eq .Type "string"}}
-        pairs.push(format!("{}:\"{}\"", {{quote (printf "\"%s\"" .Name)}}, json_escape(&self.{{snake .Name}})));
+{{- if .Secret}}
+        pairs.push({{quote (printf "\"%s\":\"hidden\"" .Name)}}.to_string());
+{{- else if eq .Type "string"}}
+        pairs.push(format!("{}:\"{}\"", {{quote (printf "\"%s\"" .Name)}}, json_escape(&self.{{field .Name}})));
 {{- else if eq .Type "enum"}}
-        pairs.push(format!("{}:\"{}\"", {{quote (printf "\"%s\"" .Name)}}, json_escape(self.{{snake .Name}}.as_str())));
+        pairs.push(format!("{}:\"{}\"", {{quote (printf "\"%s\"" .Name)}}, json_escape(self.{{field .Name}}.as_str())));
 {{- else if eq .Type "list"}}
-        pairs.push(format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, json_list(&self.{{snake .Name}})));
+        pairs.push(format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, json_list(&self.{{field .Name}})));
 {{- else if eq .Type "map"}}
-        pairs.push(format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, json_map(&self.{{snake .Name}})));
+        pairs.push(format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, json_map(&self.{{field .Name}})));
 {{- else}}
-        pairs.push(format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, self.{{snake .Name}}));
+        pairs.push(format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, self.{{field .Name}}));
 {{- end}}
 {{- end}}
         pairs.sort();
@@ -446,31 +504,35 @@ impl {{pascal .Name}}Config {
         out
     }
 }
-{{end}}
+{{end}}{{end}}
+{{- define "hide"}}{{if .Secret}}.map_err(|_| hidden({{quote .Name}}, "{{.Type}}")){{end}}{{end}}
 {{- define "resolve"}}
 {{- $root := .Root}}
 {{- with .Key}}
 {{- if or (eq .Type "list") (eq .Type "map")}}
-        let raw_{{snake .Name}} = read_entries({{quote .Name}}, flags.get({{quote .Flag}}), {{quote .Env}})?
+        let raw_{{snake .Name}} = read_entries({{quote .Name}}, flags.get({{quote .Flag}}), {{quote .Env}}){{template "hide" .}}?
 {{- if eq .Type "map"}}
             .map(|entries| parse_map({{quote .Name}}, entries))
-            .transpose()?
+            .transpose(){{template "hide" .}}?
 {{- end}}
 {{- if .InFile}}
-            .or_else(|| file.{{snake .Name}}.clone())
+            .or_else(|| file.{{field .Name}}.clone())
 {{- end}};
 {{- else}}
         let raw_{{snake .Name}}: Option<String> = None
             .or_else(|| flags.get({{quote .Flag}}){{if $root.Repeats}}.and_then(|values| values.last()){{end}}.cloned())
             .or_else(|| env::var({{quote .Env}}).ok())
 {{- if .InFile}}
-            .or_else(|| file.{{snake .Name}}.clone())
+            .or_else(|| file.{{field .Name}}.clone())
 {{- end}}
             ;
 {{- end}}
 {{- if .ConfigFile}}
         let named = raw_{{snake .Name}}.is_some();
 {{- end}}
+{{- if emptied .}}
+        let raw_{{snake .Name}} = raw_{{snake .Name}}.unwrap_or_default();
+{{- else}}
         let raw_{{snake .Name}} = match raw_{{snake .Name}} {
             Some(v) => v,
 {{- if .Required}}
@@ -482,6 +544,7 @@ impl {{pascal .Name}}Config {
             None => {{default .}},
 {{- end}}
         };
+{{- end}}
 {{- if .ConfigFile}}
         let file = {{pascal $root.Binary.Name}}File::read(&raw_{{snake .Name}}, named)?;
 {{- end}}
@@ -510,7 +573,7 @@ impl {{enum .}} {
             .find(|value| value.as_str().eq_ignore_ascii_case(raw))
             .ok_or_else(|| {
                 ConfigError::Parse(format!(
-                    "parsing {{.Name}} {raw:?}: the values are {}",
+                    "parsing {{.Name}} {{if .Secret}}hidden{{else}}{raw:?}{{end}}: the values are {}",
                     {{quote (join .Values ", ")}}
                 ))
             })
@@ -523,7 +586,7 @@ impl {{enum .}} {
 struct {{pascal .Binary.Name}}File {
 {{- range .Binary.Config}}{{if .InFile}}
     #[serde(rename = {{quote .Name}}, deserialize_with = "present")]
-    {{snake .Name}}: Option<{{rawtype .}}>,
+    {{field .Name}}: Option<{{rawtype .}}>,
 {{- end}}{{end}}
 }
 
@@ -546,10 +609,26 @@ impl {{pascal .Binary.Name}}File {
             Err(error) => return Err(refuse(error.to_string())),
         };
 
+{{- if .Secrets}}
+
+        let refuse_text = |error: serde_saphyr::Error| {
+            let place = error.location().map_or_else(String::new, |at| {
+                format!("line {} column {}: ", at.line(), at.column())
+            });
+
+            refuse(format!(
+                "{place}the text is hidden, because the file can hold {}",
+                [{{entries .Secrets}}].join(", ")
+            ))
+        };
+{{- else}}
+
+        let refuse_text = |error: serde_saphyr::Error| refuse(error.to_string());
+{{- end}}
+
         let options = serde_saphyr::options! { with_snippet: {{not .Secrets}} };
         let entries: HashMap<String, serde::de::IgnoredAny> =
-            serde_saphyr::from_str_with_options(&text, options.clone())
-                .map_err(|error| refuse(error.to_string()))?;
+            serde_saphyr::from_str_with_options(&text, options.clone()).map_err(refuse_text)?;
 
         for (name, sources) in [
 {{- range .Binary.Config}}{{if not .InFile}}
@@ -563,18 +642,37 @@ impl {{pascal .Binary.Name}}File {
             }
         }
 
-        let file: Self = serde_saphyr::from_str_with_options(&text, options)
-            .map_err(|error| refuse(error.to_string()))?;
+{{- if .Secrets}}
+
+        let known = [{{entries .Binary.Config}}];
+
+        if let Some(name) = entries.keys().filter(|name| !known.contains(&name.as_str())).min() {
+            return Err(refuse(format!(
+                "entry {:?}: the entries are {}",
+                without_secret(name, &[{{entries .Secrets}}]),
+                known.join(", ")
+            )));
+        }
+{{- end}}
+
+        let file: Self =
+            serde_saphyr::from_str_with_options(&text, options).map_err(refuse_text)?;
 {{range .Binary.Config}}{{if .InFile}}
-{{- if eq .Type "int"}}
-        if let Some(raw) = &file.{{snake .Name}} {
+{{- if and .Secret (eq .Type "int")}}
+        if let Some(raw) = &file.{{field .Name}} {
+            raw.trim()
+                .parse::<i64>()
+                .map_err(|_| refuse(format!("entry \"{{.Name}}\": {}", hidden({{quote .Name}}, "int"))))?;
+        }
+{{else if eq .Type "int"}}
+        if let Some(raw) = &file.{{field .Name}} {
             raw.trim()
                 .parse::<i64>()
                 .map_err(|_| refuse(format!("entry \"{{.Name}}\": parsing {raw:?} as int")))?;
         }
 {{else if or (eq .Type "bool") (eq .Type "duration") (eq .Type "enum")}}
-        if let Some(raw) = &file.{{snake .Name}} {
-            {{if eq .Type "bool"}}parse_bool{{else if eq .Type "duration"}}parse_duration_ms{{else}}{{enum .}}::parse{{end}}(raw)
+        if let Some(raw) = &file.{{field .Name}} {
+            {{if eq .Type "bool"}}parse_bool(raw){{template "hide" .}}{{else if eq .Type "duration"}}parse_duration_ms(raw){{template "hide" .}}{{else}}{{enum .}}::parse(raw){{end}}
                 .map_err(|error| refuse(format!("entry \"{{.Name}}\": {error}")))?;
         }
 {{end}}

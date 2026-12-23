@@ -1,0 +1,88 @@
+package configgen
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+)
+
+type Loader struct {
+	Name     string
+	Doc      string
+	Config   []Key
+	Resolved []Key
+}
+
+func (b Binary) Loaders() []Loader {
+	if len(b.Commands) == 0 {
+		return []Loader{{Name: b.Name, Doc: b.Name, Config: b.Config, Resolved: b.Resolved}}
+	}
+
+	loaders := make([]Loader, 0, len(b.Commands))
+
+	for _, command := range b.Commands {
+		unused := func(k Key) bool { return !slices.Contains(k.Commands, command) }
+
+		loaders = append(loaders, Loader{
+			Name:     b.Name + "-" + command,
+			Doc:      "the command " + command + " of " + b.Name,
+			Config:   slices.DeleteFunc(slices.Clone(b.Config), unused),
+			Resolved: slices.DeleteFunc(slices.Clone(b.Resolved), unused),
+		})
+	}
+
+	return loaders
+}
+
+func checkCommands(b Binary) error {
+	taken := map[string]string{}
+
+	for _, command := range b.Commands {
+		pascal := rustname.Pascal(command)
+		if !rustname.IsPascalIdent(pascal) {
+			return fmt.Errorf("reading the Spec schema: x-commands names %q, a command is a name of letters, digits and dashes", command)
+		}
+
+		if earlier, known := taken[pascal]; known {
+			return fmt.Errorf("reading the Spec schema: the commands %q and %q give one name", earlier, command)
+		}
+
+		taken[pascal] = command
+	}
+
+	for _, key := range b.Config {
+		if err := checkCommandsOf(key, b); err != nil {
+			return fmt.Errorf("mapping key %q: %w", key.Name, err)
+		}
+	}
+
+	return nil
+}
+
+func checkCommandsOf(key Key, b Binary) error {
+	if (len(key.Commands) == 0) != (len(b.Commands) == 0) {
+		return fmt.Errorf("the Spec schema and each of its keys name x-commands together, or none of them does")
+	}
+
+	needed := key.needs()
+
+	if file := slices.IndexFunc(b.Config, func(k Key) bool { return k.ConfigFile }); file != -1 && key.InFile {
+		needed = append(needed, b.Config[file].Name)
+	}
+
+	for _, command := range key.Commands {
+		if !slices.Contains(b.Commands, command) {
+			return fmt.Errorf("x-commands names %q, the commands are %s", command, strings.Join(b.Commands, ", "))
+		}
+
+		for _, name := range needed {
+			if other, _ := find(b.Config, name); !slices.Contains(other.Commands, command) {
+				return fmt.Errorf("the command %s reads it without %q, which it depends on", command, name)
+			}
+		}
+	}
+
+	return nil
+}

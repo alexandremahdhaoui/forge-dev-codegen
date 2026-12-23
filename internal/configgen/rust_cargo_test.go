@@ -54,7 +54,7 @@ fn main() {
 
     match DemoConfig::load(&args) {
         Ok(config) => {
-            let home: &str = &config.homedir;
+            let home: &str = &config.home_dir;
             let tags: &Vec<String> = &config.tags;
             let team: Option<&String> = config.labels.get("team");
             assert!(!home.is_empty() && tags.len() < 9 && team.is_none_or(|t| !t.is_empty()));

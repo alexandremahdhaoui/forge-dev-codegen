@@ -52,10 +52,12 @@ type Key struct {
 	Secret       bool
 	ConfigFile   bool
 	InFile       bool
+	Commands     []string
 }
 
 type Binary struct {
 	Name     string
+	Commands []string
 	Config   []Key
 	Resolved []Key
 }
@@ -70,6 +72,7 @@ type schema struct {
 	Type       string                     `json:"type"`
 	Properties map[string]json.RawMessage `json:"properties"`
 	Required   []string                   `json:"required"`
+	XCommands  []string                   `json:"x-commands"`
 }
 
 type property struct {
@@ -84,6 +87,7 @@ type property struct {
 	XFlag                string          `json:"x-flag"`
 	XSecret              bool            `json:"x-secret"`
 	XRequiredWhen        json.RawMessage `json:"x-required-when"`
+	XCommands            []string        `json:"x-commands"`
 }
 
 type entry struct {
@@ -118,7 +122,12 @@ func FromOpenAPI(doc []byte, binaryName string) (Binary, error) {
 		}
 	}
 
-	return resolve(Binary{Name: binaryName, Config: keys})
+	b, err := resolve(Binary{Name: binaryName, Commands: spec.XCommands, Config: keys})
+	if err != nil {
+		return Binary{}, err
+	}
+
+	return b, checkCommands(b)
 }
 
 func specSchema(doc []byte) (schema, error) {
@@ -219,6 +228,7 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 		Required:   required,
 		Secret:     p.XSecret,
 		ConfigFile: p.Format == formatConfigFile,
+		Commands:   p.XCommands,
 	}
 
 	if key.Flag == "" {
@@ -461,6 +471,10 @@ func checkAmong(key Key, earlier, all []Key) error {
 			return fmt.Errorf("the flag --%s already belongs to key %q", key.Flag, other.Name)
 		}
 
+		if fieldName(other.Name) == fieldName(key.Name) {
+			return fmt.Errorf("the field %s already belongs to key %q", fieldName(key.Name), other.Name)
+		}
+
 		if other.ConfigFile && key.ConfigFile {
 			return fmt.Errorf("format %s already belongs to key %q, a binary reads one config file", formatConfigFile, other.Name)
 		}
@@ -474,6 +488,10 @@ func checkAmong(key Key, earlier, all []Key) error {
 
 		if named.Type != TypeString {
 			return fmt.Errorf("default %q names %q, which is a key of type %s, a default names string keys only", key.Default, name, named.Type)
+		}
+
+		if named.Secret && !key.Secret {
+			return fmt.Errorf("default %q names %q, which carries x-secret, so this key needs x-secret as well", key.Default, name)
 		}
 	}
 

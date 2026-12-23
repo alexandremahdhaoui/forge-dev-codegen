@@ -8,7 +8,7 @@ import (
 )
 
 func TestASpecKeyThatWouldGenerateNothingIsRefusedByName(t *testing.T) {
-	const properties = "unknown key %s, the keys are additionalProperties, default, description, enum, format, items, type, x-env, x-flag, x-required-when, x-secret"
+	const properties = "unknown key %s, the keys are additionalProperties, default, description, enum, format, items, type, x-commands, x-env, x-flag, x-required-when, x-secret"
 
 	for _, tc := range []struct {
 		name string

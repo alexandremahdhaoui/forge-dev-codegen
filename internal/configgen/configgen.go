@@ -3,10 +3,11 @@ package configgen
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 	"text/template"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 type File struct {
@@ -38,6 +39,10 @@ func Emit(language, pkg string, b Binary) (File, error) {
 }
 
 func refuseRustOnly(language string, b Binary) error {
+	if len(b.Commands) > 0 {
+		return fmt.Errorf("the Spec schema names x-commands and the %s emitter has no such rule yet", language)
+	}
+
 	for _, k := range b.Config {
 		feature := ""
 
@@ -73,8 +78,12 @@ func render(tmpl *template.Template, path string, data map[string]any) (File, er
 	return File{Path: path, Content: buf.String()}, nil
 }
 
+func (b Binary) Secrets() []Key {
+	return slices.DeleteFunc(slices.Clone(b.Config), func(k Key) bool { return !k.Secret })
+}
+
 func fieldName(s string) string {
-	return strings.ToLower(surface.Snake(s))
+	return rustname.Snake(s)
 }
 
 func quote(s string) string {

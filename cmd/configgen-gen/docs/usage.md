@@ -27,7 +27,8 @@ Each property of the Spec schema becomes one typed key.
 The flag is the key in kebab case. The environment variable is the name of
 the binary and the key in upper case. `x-flag` and `x-env` replace the
 derived names. A key that is not text needs a default or a place in
-`required`.
+`required`. The field of the key `homeDir` is `home_dir` in Rust and in
+Python, `HomeDir` in Go and `homeDir` in TypeScript.
 
 A Spec schema with no properties gives a loader with no keys. Such a loader
 still refuses every flag. A document with no Spec schema is refused.
@@ -106,7 +107,8 @@ output: { type: string, enum: [yaml, json], default: yaml }
 - A text in the file stays as written, so `version: 1.10` gives `1.10`.
 - A wrong value in the file is refused even when a flag replaces the value.
 - A parse error shows the lines of the file only while no key carries
-  `x-secret: true`.
+  `x-secret: true`. With a secret key the error shows the line, the column
+  and the names of the secret keys.
 
 The Rust crate that holds such a loader needs `serde` with the feature
 `derive` and `serde-saphyr` 3.1. A loader with no config file needs no crate.
@@ -129,6 +131,40 @@ The generator refuses a waiting key that sits in `required`, a choice that
 the schema does not declare, a choice that waits itself, a choice that is
 no text and no enum, and a value that the enum does not list. Only Rust
 reads `x-required-when`.
+
+## Secret keys
+
+`x-secret: true` marks a value that no output may show. The debug output,
+the JSON output and every error message show the name of the key and the word
+`hidden`.
+
+```
+parsing pin hidden as int
+```
+
+The generator refuses a key without `x-secret` whose default names a secret
+key, because the visible key would print the secret.
+
+## One loader for each command
+
+A command line tool gives each command its own loader. The Spec schema lists
+the commands in `x-commands`, and each key lists the commands that read the
+key.
+
+```yaml
+Spec:
+  x-commands: [write, read]
+  required: [greeting]
+  properties:
+    greeting: { type: string, x-commands: [write] }
+    mode: { type: string, default: fast, x-commands: [write, read] }
+```
+
+A binary named `demo` gets `DemoWriteConfig` and `DemoReadConfig`. The
+command `read` works without `greeting` and refuses the flag `--greeting`.
+All commands read one config file. A key can only name a command that also
+reads every key of its default. Only Rust reads `x-commands`.
+`hexagonal-rust` writes `x-commands`, so nobody writes the key by hand.
 
 ## JSON
 

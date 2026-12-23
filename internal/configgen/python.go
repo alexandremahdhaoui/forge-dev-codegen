@@ -11,13 +11,18 @@ func emitPython(b Binary) (File, error) {
 		return File{}, err
 	}
 
-	return render(pyTmpl, "zz_generated_config.py", map[string]any{"Header": header("#"), "Binary": b})
+	return render(pyTmpl, "zz_generated_config.py", map[string]any{
+		"Header":  header("#"),
+		"Binary":  b,
+		"Secrets": b.Secrets(),
+	})
 }
 
 var pyFuncs = template.FuncMap{
 	"pascal": rustname.Pascal,
 	"snake":  fieldName,
 	"quote":  quote,
+	"flags":  secretFlags,
 	"pytype": func(t Type) string {
 		switch t {
 		case TypeInt, TypeDuration:
@@ -101,6 +106,11 @@ def _parse_flags(args: list[str], known: dict[str, bool]) -> dict[str, str]:
         a = a[2:]
         name, sep, value = a.partition("=")
         if name not in known:
+{{- if .Secrets}}
+            for secret in ({{flags .Secrets}},):
+                if name.startswith(secret):
+                    raise UnknownFlagError(f"checking flag '{secret} hidden'")
+{{end}}
             raise UnknownFlagError(f"checking flag {name!r}")
 
         if sep:
@@ -151,7 +161,12 @@ class {{pascal .Name}}Config:
 {{- else}}
             raw = {{quote .Default}}
 {{- end}}
-{{- if eq (pytype .Type) "int"}}
+{{- if and .Secret (ne .Type "string")}}
+        try:
+            values[{{quote .Name}}] = {{if eq .Type "duration"}}_parse_duration_ms{{else if eq .Type "bool"}}_parse_bool{{else}}int{{end}}(raw)
+        except (ConfigError, ValueError):
+            raise ConfigError("parsing {{.Name}} hidden as {{.Type}}") from None
+{{- else if eq (pytype .Type) "int"}}
 {{- if eq (printf "%s" .Type) "duration"}}
         values[{{quote .Name}}] = _parse_duration_ms(raw)
 {{- else}}
@@ -176,8 +191,14 @@ class {{pascal .Name}}Config:
         """Render the resolved config in the canonical cross language form."""
         return json.dumps({
 {{- range .Config}}
-            {{quote .Name}}: self.{{snake .Name}},
+            {{quote .Name}}: {{if .Secret}}"hidden"{{else}}self.{{snake .Name}}{{end}},
 {{- end}}
         }, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+{{- if $.Secrets}}
+
+    def __repr__(self) -> str:
+        """Print the config and hide every secret value."""
+        return f"{{pascal .Name}}Config({self.json()})"
+{{- end}}
 
 {{end}}`))
