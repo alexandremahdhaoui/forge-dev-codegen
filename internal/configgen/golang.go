@@ -68,7 +68,9 @@ package {{.Package}}
 import (
 	"encoding/json"
 	"fmt"
+{{- if .Binary.Config}}
 	"os"
+{{- end}}
 {{- if .NeedStrconv}}
 	"strconv"
 {{- end}}
@@ -98,7 +100,7 @@ type {{pascal .Name}}Config struct {
 func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 	var c {{pascal .Name}}Config
 
-	flags, err := parseFlags(args, map[string]bool{
+	{{if .Config}}flags{{else}}_{{end}}, err := parseFlags(args, map[string]bool{
 {{- range .Config}}{{if .Flag}}
 		{{quote .Flag}}: {{if eq (gotype .Type) "bool"}}true{{else}}false{{end}},
 {{- end}}{{end}}

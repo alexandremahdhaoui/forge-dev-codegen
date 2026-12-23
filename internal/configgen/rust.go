@@ -155,7 +155,9 @@ var rsTmpl = template.Must(template.New("rs").Funcs(rsFuncs).Parse(`{{.Header}}
 #![allow(dead_code)]
 
 use std::collections::{{if .Maps}}{BTreeMap, HashMap}{{else}}HashMap{{end}};
+{{- if .Binary.Config}}
 use std::env;
+{{- end}}
 
 /// Errors config loading can produce.
 #[derive(Debug)]
@@ -385,12 +387,16 @@ pub struct {{pascal .Name}}Config {
 impl {{pascal .Name}}Config {
     /// Resolve config from flags then env then {{if $.File}}the config file then {{end}}defaults.
     pub fn load(args: &[String]) -> Result<Self, ConfigError> {
+{{- if .Config}}
         let mut known: HashMap<&str, bool> = HashMap::new();
 {{- range .Config}}
         known.insert({{quote .Flag}}, {{eq (type .) "bool"}});
 {{- end}}
 
         let flags = parse_flags(args, &known)?;
+{{- else}}
+        parse_flags(args, &HashMap::new())?;
+{{- end}}
 {{range .Resolved}}{{template "resolve" scope $ .}}{{end}}
 
         Ok(Self {

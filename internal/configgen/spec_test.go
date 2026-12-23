@@ -98,11 +98,6 @@ func TestASpecTheGeneratorCannotEmitIsRefusedByName(t *testing.T) {
 			"looking up components.schemas.Spec: no Spec schema, nothing decides the config keys",
 		},
 		{
-			"an empty Spec schema",
-			"components:\n  schemas:\n    Spec:\n      type: object\n",
-			"reading the Spec schema: no properties, nothing to generate",
-		},
-		{
 			"a type with no config form",
 			specOf("blob: { type: number }"),
 			`mapping key "blob": type "number" is not a config type`,

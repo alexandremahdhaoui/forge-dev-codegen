@@ -142,10 +142,6 @@ func specSchema(doc []byte) (schema, error) {
 		return schema{}, fmt.Errorf("reading the Spec schema: %w", err)
 	}
 
-	if len(spec.Properties) == 0 {
-		return schema{}, fmt.Errorf("reading the Spec schema: no properties, nothing to generate")
-	}
-
 	for _, name := range spec.Required {
 		if _, ok := spec.Properties[name]; !ok {
 			return schema{}, fmt.Errorf("reading the Spec schema: required names %q, which properties does not declare", name)

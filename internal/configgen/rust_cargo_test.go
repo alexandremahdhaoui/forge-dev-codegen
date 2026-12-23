@@ -69,22 +69,81 @@ fn main() {
 }
 `
 
-func buildDemo(t *testing.T) string {
-	t.Helper()
+const emptyManifest = `[workspace]
 
-	cargo, err := exec.LookPath("cargo")
+[package]
+name = "demo"
+version = "0.1.0"
+edition = "2021"
+`
+
+const emptyMain = `mod config;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+
+    match config::DemoConfig::load(&args) {
+        Ok(config) => println!("{}", config.json()),
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+    }
+}
+`
+
+const emptyGoMain = `package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	config, err := LoadDemoConfig(os.Args[1:])
 	if err != nil {
-		t.Fatalf("this proof runs cargo and never skips, and cargo is not on PATH: %v", err)
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 
-	root := t.TempDir()
+	text, err := config.JSON()
+	fmt.Println(text, err)
+}
+`
 
-	for path, content := range map[string]string{
-		"Cargo.toml":    demoManifest,
-		"clippy.toml":   demoClippy,
-		"src/main.rs":   demoMain,
-		"src/config.rs": emitted(t, configgen.LangRust, specOf(demoSpec)+"      required: [homeDir]\n"),
+func TestASpecWithNoKeyGivesALoaderThatStillRefusesAnUnknownFlag(t *testing.T) {
+	for name, spec := range map[string]string{
+		"no properties":    "components:\n  schemas:\n    Spec:\n      type: object\n",
+		"empty properties": "components:\n  schemas:\n    Spec:\n      type: object\n      properties: {}\n",
 	} {
+		t.Run(name+" in Rust", func(t *testing.T) {
+			bin := buildCrate(t, emptyManifest, emptyMain, emitted(t, configgen.LangRust, spec))
+
+			demoRun{stdout: []string{"{}"}}.check(t, bin)
+			demoRun{args: []string{"--nope=1"}, stderr: `checking flag "nope"`}.check(t, bin)
+		})
+
+		t.Run(name+" in Go", func(t *testing.T) {
+			root := t.TempDir()
+			bin := filepath.Join(root, "demo")
+
+			writeFiles(t, root, map[string]string{
+				"go.mod":    "module demo\n\ngo 1.24\n",
+				"main.go":   emptyGoMain,
+				"config.go": strings.Replace(emitted(t, configgen.LangGo, spec), "\npackage config\n", "\npackage main\n", 1),
+			})
+			run(t, root, []string{"GOWORK=off"}, "go", "build", "-o", bin, ".")
+
+			demoRun{stdout: []string{"{}"}}.check(t, bin)
+			demoRun{args: []string{"--nope=1"}, stderr: `checking flag "nope"`}.check(t, bin)
+		})
+	}
+}
+
+func writeFiles(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+
+	for path, content := range files {
 		full := filepath.Join(root, path)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			t.Fatalf("making the directory of %s: %v", path, err)
@@ -94,21 +153,44 @@ func buildDemo(t *testing.T) string {
 			t.Fatalf("writing %s: %v", path, err)
 		}
 	}
+}
+
+func run(t *testing.T, dir string, env []string, name string, args ...string) {
+	t.Helper()
+
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+	}
+}
+
+func buildDemo(t *testing.T) string {
+	t.Helper()
+
+	return buildCrate(t, demoManifest, demoMain,
+		emitted(t, configgen.LangRust, specOf(demoSpec)+"      required: [homeDir]\n"))
+}
+
+func buildCrate(t *testing.T, manifest, main, config string) string {
+	t.Helper()
+
+	root := t.TempDir()
+
+	writeFiles(t, root, map[string]string{
+		"Cargo.toml":    manifest,
+		"clippy.toml":   demoClippy,
+		"src/main.rs":   main,
+		"src/config.rs": config,
+	})
 
 	target := filepath.Join(root, "target")
+	env := []string{"CARGO_TARGET_DIR=" + target}
 
-	for _, args := range [][]string{
-		{"clippy", "--all-targets", "--", "-D", "warnings"},
-		{"build"},
-	} {
-		cmd := exec.Command(cargo, args...)
-		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+target)
-
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("cargo %s: %v\n%s", strings.Join(args, " "), err, out)
-		}
-	}
+	run(t, root, env, "cargo", "clippy", "--all-targets", "--", "-D", "warnings")
+	run(t, root, env, "cargo", "build")
 
 	return filepath.Join(target, "debug", "demo")
 }

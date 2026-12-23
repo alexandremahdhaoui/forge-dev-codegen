@@ -29,6 +29,9 @@ the binary and the key in upper case. `x-flag` and `x-env` replace the
 derived names. A key that is not text needs a default or a place in
 `required`.
 
+A Spec schema with no properties gives a loader with no keys. Such a loader
+still refuses every flag. A document with no Spec schema is refused.
+
 The emitters for Go, Python and TypeScript refuse a key of a Rust only kind
 by name.
 
