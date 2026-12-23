@@ -1,0 +1,547 @@
+package hexrust
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+	"text/template"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+)
+
+const (
+	serveCommand  = "serve"
+	directoryCall = "directory("
+)
+
+type toolPlan struct {
+	Cell       string
+	About      string
+	Properties map[string]map[string]any
+	Commands   []commandPlan
+	Changes    bool
+}
+
+type commandPlan struct {
+	Crate      string
+	Binary     string
+	Name       string
+	About      string
+	Fn         string
+	Snake      string
+	Pascal     string
+	ConfigType string
+	Flags      []flagPlan
+	Secrets    []string
+	Ports      []portPlan
+	Foreign    []string
+	Input      []fieldPlan
+	Settings   []fieldPlan
+	Reads      bool
+	Changes    bool
+	Preview    bool
+	Warns      bool
+	Serve      bool
+}
+
+type flagPlan struct {
+	Name   string
+	Value  string
+	Switch bool
+	Secret bool
+	Help   string
+}
+
+func (p plan) Async() bool {
+	return len(p.Drivers) > 0 || slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return len(c.Ports) > 0 })
+}
+
+func (t toolPlan) ReadsDirectory() bool {
+	return t.Changes || slices.ContainsFunc(t.Commands, func(c commandPlan) bool {
+		return slices.ContainsFunc(slices.Concat(c.Input, c.Settings), func(f fieldPlan) bool {
+			return strings.HasPrefix(f.Expr, directoryCall)
+		})
+	})
+}
+
+func (p plan) mainTemplate() string {
+	if p.Tool == nil {
+		return "main"
+	}
+
+	return "tool_main"
+}
+
+func (p plan) commandNames() []string {
+	if p.Tool == nil {
+		return nil
+	}
+
+	names := make([]string, 0, len(p.Tool.Commands))
+	for _, c := range p.Tool.Commands {
+		names = append(names, c.Name)
+	}
+
+	return names
+}
+
+func parameterProperty(key specKey, binary string) map[string]any {
+	property := cellmanifest.ConfigProperty(key.Property)
+
+	if _, named := property["x-env"]; !named {
+		property["x-env"] = EnvName(binary, key.Key)
+	}
+
+	if len(key.Commands) > 0 {
+		property["x-commands"] = key.Commands
+	}
+
+	return property
+}
+
+func planTool(p *plan, merged cellmanifest.Merged, wiring Wiring) error {
+	tool := merged.Tool.Tool
+
+	if tool.Name != p.Binary {
+		return fmt.Errorf(
+			"wiring the commands: the cell %q names the program %q and the wiring names the binary %q, give both one name",
+			merged.Tool.Cell, tool.Name, p.Binary)
+	}
+
+	p.Tool = &toolPlan{Cell: merged.Tool.Cell, About: tool.Description, Properties: tool.Parameters, Changes: tool.Changes()}
+
+	for i := range p.Keys {
+		p.Keys[i].Commands = []string{serveCommand}
+	}
+
+	parameters := map[string][]string{}
+	imports := map[string]bool{}
+
+	for _, name := range p.Imports {
+		imports[name] = true
+	}
+
+	for _, declared := range tool.Commands {
+		c, err := planCommand(p, declared, tool, merged, wiring, imports)
+		if err != nil {
+			return err
+		}
+
+		for _, name := range declared.Parameters {
+			parameters[name] = append(parameters[name], declared.Name)
+		}
+
+		p.Tool.Commands = append(p.Tool.Commands, c)
+	}
+
+	if len(p.Drivers) > 0 {
+		keys, err := parameterKeys(*p)
+		if err != nil {
+			return err
+		}
+
+		for _, name := range configgen.Closure(keys, nil) {
+			parameters[name] = append(parameters[name], serveCommand)
+		}
+
+		p.Tool.Commands = append(p.Tool.Commands, commandPlan{
+			Name: serveCommand, Fn: "run_serve", Serve: true, About: "Start the servers",
+		})
+	}
+
+	for _, name := range sortedKeys(parameters) {
+		p.Keys = append(p.Keys, specKey{
+			Key:      name,
+			Owner:    fmt.Sprintf("parameter %q", name),
+			Required: tool.Parameters[name]["default"] == nil,
+			Commands: parameters[name],
+			Property: tool.Parameters[name],
+		})
+	}
+
+	sort.SliceStable(p.Keys, func(i, j int) bool { return p.Keys[i].Key < p.Keys[j].Key })
+
+	if err := checkKeysSpelledOnce(p.Keys); err != nil {
+		return err
+	}
+
+	p.Imports = sortedKeys(imports)
+
+	return fillFromConfig(p, tool)
+}
+
+func parameterKeys(p plan) ([]configgen.Key, error) {
+	parameters := plan{Binary: p.Binary}
+
+	for _, name := range sortedKeys(p.Tool.Properties) {
+		property := p.Tool.Properties[name]
+		parameters.Keys = append(parameters.Keys, specKey{Key: name, Property: property, Required: property["default"] == nil})
+	}
+
+	binary, err := configOf(parameters)
+
+	return binary.Config, err
+}
+
+func configOf(p plan) (configgen.Binary, error) {
+	spec, err := ConfigSpec(p)
+	if err != nil {
+		return configgen.Binary{}, err
+	}
+
+	binary, err := configgen.FromOpenAPI([]byte(spec), p.Binary)
+	if err != nil {
+		return configgen.Binary{}, fmt.Errorf("wiring the config: %w", err)
+	}
+
+	return binary, nil
+}
+
+func planCommand(
+	p *plan,
+	declared cellmanifest.Command,
+	tool cellmanifest.Tool,
+	merged cellmanifest.Merged,
+	wiring Wiring,
+	imports map[string]bool,
+) (commandPlan, error) {
+	run := declared
+	if declared.Preview != "" {
+		run, _ = tool.Command(declared.Preview)
+	}
+
+	c := commandPlan{
+		Crate:   p.Crate,
+		Binary:  p.Binary,
+		Name:    declared.Name,
+		About:   declared.Description,
+		Fn:      "run_" + rustname.Snake(declared.Name),
+		Snake:   rustname.Snake(run.Name),
+		Pascal:  rustname.Pascal(run.Name),
+		Reads:   run.Reads,
+		Changes: run.Changes,
+		Preview: declared.Preview != "",
+		Warns:   tool.Changes(),
+	}
+
+	if len(run.Ports) == 0 {
+		return c, nil
+	}
+
+	ports := plan{Crate: p.Crate, Controllers: []controllerPlan{{Trait: c.Pascal + "Controller", Ports: run.Ports}}}
+	if err := planPorts(&ports, merged, wiring, imports); err != nil {
+		return commandPlan{}, fmt.Errorf("wiring the command %q: %w", declared.Name, err)
+	}
+
+	c.Ports = ports.Ports
+
+	for _, trait := range run.Ports {
+		c.Foreign = append(c.Foreign, rustname.Snake(trait))
+	}
+
+	for _, key := range ports.Keys {
+		addCommandKey(p, key, declared.Name)
+	}
+
+	return c, nil
+}
+
+func addCommandKey(p *plan, key specKey, command string) {
+	for i := range p.Keys {
+		if p.Keys[i].Key == key.Key && p.Keys[i].Owner == key.Owner {
+			p.Keys[i].Commands = append(p.Keys[i].Commands, command)
+
+			return
+		}
+	}
+
+	key.Commands = []string{command}
+	p.Keys = append(p.Keys, key)
+}
+
+func fillFromConfig(p *plan, tool cellmanifest.Tool) error {
+	binary, err := configOf(*p)
+	if err != nil {
+		return err
+	}
+
+	for i, loader := range binary.Loaders() {
+		c := &p.Tool.Commands[i]
+		c.ConfigType = strings.TrimSuffix(p.ConfigType, "Config") + rustname.Pascal(c.Name) + "Config"
+
+		for _, key := range loader.Config {
+			c.Flags = append(c.Flags, flagOf(key, tool.Parameters[key.Name]))
+
+			if secret := secretExpr(key); secret != "" {
+				c.Secrets = append(c.Secrets, secret)
+			}
+		}
+
+		if c.Serve {
+			continue
+		}
+
+		declared, _ := tool.Command(c.Name)
+		if declared.Preview != "" {
+			declared, _ = tool.Command(declared.Preview)
+		}
+
+		c.Input = valuesOf(p.Crate, declared.Input, loader.Config, tool)
+		c.Settings = valuesOf(p.Crate, declared.Settings, loader.Config, tool)
+	}
+
+	return nil
+}
+
+func valuesOf(crate string, names []string, keys []configgen.Key, tool cellmanifest.Tool) []fieldPlan {
+	fields := make([]fieldPlan, 0, len(names))
+
+	for _, name := range names {
+		key := keys[slices.IndexFunc(keys, func(k configgen.Key) bool { return k.Name == name })]
+		fields = append(fields, fieldPlan{
+			Name: rustname.RustIdent(rustname.Snake(name)),
+			Expr: valueExpr(crate, key, tool.Parameters[name]["format"]),
+		})
+	}
+
+	return fields
+}
+
+func valueExpr(crate string, key configgen.Key, format any) string {
+	field := "config." + rustname.RustIdent(rustname.Snake(key.Name))
+
+	switch {
+	case format == cellmanifest.FormatDirectory:
+		return directoryCall + rustText(key.Name) + ", &" + field + ")?"
+	case format == cellmanifest.FormatProgram:
+		return field + ".clone().into()"
+	case key.Type == configgen.TypeInt || key.Type == configgen.TypeDuration || key.Type == configgen.TypeBool:
+		return field
+	case key.Type != configgen.TypeEnum:
+		return field + ".clone()"
+	}
+
+	name := rustname.Pascal(key.Name)
+	arms := make([]string, 0, len(key.Values))
+
+	for _, value := range key.Values {
+		variant := rustname.Pascal(value)
+		arms = append(arms, crate+"::config::"+name+"Choice::"+variant+" => tool::types::input::"+name+"::"+variant)
+	}
+
+	return "match " + field + " { " + strings.Join(arms, ", ") + " }"
+}
+
+func secretExpr(key configgen.Key) string {
+	field := "config." + rustname.RustIdent(rustname.Snake(key.Name))
+
+	switch {
+	case !key.Secret:
+		return ""
+	case key.Type == configgen.TypeString:
+		return "vec![" + field + ".clone()]"
+	case key.Type == configgen.TypeInt:
+		return "vec![" + field + ".to_string()]"
+	case key.Type == configgen.TypeList:
+		return field + ".clone()"
+	case key.Type == configgen.TypeMap:
+		return field + ".values().cloned().collect::<Vec<String>>()"
+	default:
+		return ""
+	}
+}
+
+func flagOf(key configgen.Key, property map[string]any) flagPlan {
+	value := map[configgen.Type]string{
+		configgen.TypeInt:      "INTEGER",
+		configgen.TypeBool:     "true|false",
+		configgen.TypeDuration: "DURATION",
+		configgen.TypeEnum:     strings.Join(key.Values, "|"),
+		configgen.TypeMap:      "NAME=TEXT",
+	}[key.Type]
+
+	switch {
+	case key.ConfigFile:
+		value = "FILE"
+	case cellmanifest.IsPath(property):
+		value = strings.ToUpper(fmt.Sprint(property["format"]))
+	case value == "":
+		value = "TEXT"
+	}
+
+	help := []string{strings.Join(strings.Fields(key.Doc), " ")}
+
+	if key.Type == configgen.TypeList || key.Type == configgen.TypeMap {
+		help = append(help, "[repeat the flag for more entries]")
+	}
+
+	return flagPlan{
+		Name:   key.Flag,
+		Value:  value,
+		Switch: key.Type == configgen.TypeBool,
+		Secret: key.Secret,
+		Help:   strings.Join(append(help, "[env: "+key.Env+"]", originOf(key)), " "),
+	}
+}
+
+func originOf(key configgen.Key) string {
+	text := key.Default
+
+	switch {
+	case key.Required:
+		return "[required]"
+	case key.RequiredWhen != nil:
+		return "[required when " + key.RequiredWhen.Key + " is " + key.RequiredWhen.Equals + "]"
+	case key.Type == configgen.TypeList:
+		text = strings.Join(key.DefaultList, ",")
+	case key.Type == configgen.TypeMap:
+		entries := []string{}
+		for _, name := range sortedKeys(key.DefaultMap) {
+			entries = append(entries, name+"="+key.DefaultMap[name])
+		}
+
+		text = strings.Join(entries, ",")
+	}
+
+	if text == "" {
+		return "[default: empty]"
+	}
+
+	return "[default: " + text + "]"
+}
+
+func rustText(text string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", " ").Replace(text) + `"`
+}
+
+var _ = template.Must(templates.Funcs(template.FuncMap{"text": rustText}).Parse(`
+{{- define "tool_main" -}}
+{{ .Header }}
+
+use std::sync::Arc;
+
+use anyhow::{bail, Context};
+
+use {{ .Crate }}::{{ .Tool.Cell }} as tool;
+use {{ .Crate }}::{{ .Tool.Cell }}::types::program::{Command, Flag, Program};
+{{- range .Imports }}
+use {{ . }};
+{{- end }}
+
+static PROGRAM: Program = Program {
+    name: {{ text .Binary }},
+    version: env!("CARGO_PKG_VERSION"),
+    about: {{ text .Tool.About }},
+    commands: &[
+{{- range .Tool.Commands }}
+        Command {
+            name: {{ text .Name }},
+            about: {{ text .About }},
+            flags: &[
+{{- range .Flags }}
+                Flag {
+                    name: {{ text .Name }},
+                    value: {{ text .Value }},
+                    switch: {{ .Switch }},
+                    secret: {{ .Secret }},
+                    help: {{ text .Help }},
+                },
+{{- end }}
+            ],
+        },
+{{- end }}
+    ],
+};
+
+{{ if .Async }}#[tokio::main]
+async {{ end }}fn main() {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+
+    let called = match tool::driver::command_line::read(&PROGRAM, &arguments) {
+        Ok(called) => called,
+        Err(code) => std::process::exit(code),
+    };
+
+    if let Err(error) = run(&called.command, &called.arguments){{ if .Drivers }}.await{{ end }} {
+        eprintln!("{{ .Binary }}: {}", error_chain(&*error));
+        std::process::exit(1);
+    }
+}
+{{ template "error_chain" }}
+{{- if .Tool.ReadsDirectory }}
+fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {
+    std::path::absolute(path).with_context(|| format!("reading the parameter {parameter}"))
+}
+{{ end }}
+{{ if .Drivers }}async {{ end }}fn run(command: &str, arguments: &[String]) -> anyhow::Result<()> {
+    match command {
+{{- range .Tool.Commands }}
+        {{ text .Name }} => {{ .Fn }}(arguments){{ if .Serve }}.await{{ end }},
+{{- end }}
+        other => bail!("running {other:?}: {{ .Binary }} has no such command"),
+    }
+}
+{{ $plan := . }}
+{{- range .Tool.Commands }}
+{{ if .Serve }}async {{ end }}fn {{ .Fn }}(arguments: &[String]) -> anyhow::Result<()> {
+    let config = {{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments).context("loading the configuration")?;
+{{ if .Serve }}
+{{- template "ports" $plan }}
+{{- template "controllers" $plan }}
+{{- template "serve" $plan }}
+    Ok(())
+{{- else }}
+{{- template "ports" . }}
+{{- template "command" . }}
+{{- end }}
+}
+{{ end }}
+{{- end -}}
+
+{{- define "command" }}
+{{- if or .Reads .Changes }}
+    let settings = tool::types::{{ .Snake }}_ports::{{ .Pascal }}Settings {
+{{- range .Settings }}
+        {{ .Name }}: {{ .Expr }},
+{{- end }}
+    };
+{{ end }}
+    let controller = Arc::new(tool::controller::{{ .Snake }}_ports::{{ .Pascal }}ControllerImpl::new(
+        tool::controller::{{ .Snake }}_ports::{{ .Pascal }}ControllerPorts {
+{{- if .Reads }}
+            reads: Arc::new(tool::adapter::{{ .Snake }}_reads_system::{{ .Pascal }}ReadsSystem::new(settings{{ if .Changes }}.clone(){{ end }})),
+{{- end }}
+{{- range .Foreign }}
+            {{ . }}: {{ . }}.clone(),
+{{- end }}
+        },
+    ));
+
+{{- if .Warns }}
+
+    let run = Arc::new(tool::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
+    let state = Arc::new(tool::controller::changes::StateControllerImpl::new(run{{ if .Changes }}.clone(){{ end }}));
+{{- end }}
+{{- if .Changes }}
+    let controller = Arc::new(tool::controller::{{ .Snake }}_ports::{{ .Pascal }}ChangesControllerImpl::new(controller, run, settings));
+{{- end }}
+
+    let screen = tool::driver::screen::Screen::new({{ if .Secrets }}
+        [{{ range $i, $s := .Secrets }}{{ if $i }}, {{ end }}{{ $s }}{{ end }}].concat(),
+    {{ else }}Vec::new(){{ end }});
+
+    let input = tool::types::input::{{ .Pascal }}Input {
+{{- range .Input }}
+        {{ .Name }}: {{ .Expr }},
+{{- end }}
+    };
+
+    tool::driver::{{ if .Changes }}changes::Changes{{ else }}{{ .Snake }}_driver::{{ .Pascal }}{{ end }}Driver::new(controller, {{ if .Warns }}state, {{ end }}screen)
+        .{{ if .Preview }}preview(&input){{ else if .Changes }}perform(&input, config.yes){{ else }}print(&input){{ end }}?;
+
+    Ok(())
+{{- end -}}
+`))

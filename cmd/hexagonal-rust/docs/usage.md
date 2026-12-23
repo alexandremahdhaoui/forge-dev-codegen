@@ -178,6 +178,35 @@ generated REST client receives its `TokenSource`. A port only such an
 adapter consumes still needs a candidate in the wiring. Two adapters
 whose ports form a cycle are refused by name.
 
+### A tool with commands
+
+A cell of cli-rust-clap declares the commands of the program in its manifest.
+Main then holds one function for each command and picks the function by the
+first argument, so one program holds the commands and the servers. At most one
+cell declares commands, and `name` in its `forge-dev.yaml` equals `binary`.
+
+```yaml
+binary: memo
+drivers:
+  rest: { enabled: true }
+```
+
+| Call | Meaning |
+|---|---|
+| `memo write` | runs one command of `cli.yaml` |
+| `memo serve` | starts the servers, and exists only when the wiring names a driver |
+| `memo --help` | lists the commands |
+
+Each command loads only its own keys. The config schema carries `x-commands`,
+and configgen-gen writes one loader for each command. A missing key of the
+server therefore never stops a command. A command that lists a port of another
+cell gets the adapter that the wiring picks.
+
+Main prints the name of the program in front of an error. A tool without a
+driver and without a port of another cell needs no `tokio`.
+
+### Errors
+
 Main holds its own function `error_chain`. The function prints an error
 and every cause below the error on one line. Main needs the public crate
 `anyhow` and no crate of a workspace. Main needs the public crate `tokio`

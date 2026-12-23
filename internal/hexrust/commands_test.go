@@ -1,0 +1,121 @@
+package hexrust_test
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+)
+
+const greeterTool = `
+parameters:
+  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory }
+  configFile: { type: string, format: config-file, default: "{homeDir}/config.yaml", description: Config file }
+  name: { type: string, default: world, description: Name to greet }
+commands:
+  greet:
+    description: Print a greeting
+    parameters: [name]
+    ports: [GreetingStore]
+  hello:
+    description: Print a greeting without a store
+    parameters: [name]
+`
+
+func generateGreeter(t *testing.T, program, tool, wiring string, cells ...string) ([]hexrust.File, error) {
+	t.Helper()
+
+	root := standUpCells(t, cells...)
+
+	files, err := clirust.Generate([]byte(tool), clirust.Options{Tool: program})
+	if err != nil {
+		t.Fatalf("generating the command cell: %v", err)
+	}
+
+	for _, f := range files {
+		writeUnder(t, root)(filepath.Join("src", "cli", f.Path), f.Content)
+	}
+
+	writeUnder(t, root)(filepath.Join("src", "cli", hexrust.CellConfigFile), "name: greeter\n")
+
+	return hexrust.Generate(hexrust.Options{
+		Service: "greeter",
+		SrcDir:  root,
+		Cells:   append([]string{"cli"}, cells...),
+		Wiring:  []byte(wiring),
+	})
+}
+
+func TestAToolWithAServerGetsTheCommandServeAndEachCommandGetsItsOwnKeys(t *testing.T) {
+	files, err := generateGreeter(t, "greeter", greeterTool, "binary: greeter\ndrivers:\n  rest: { enabled: true }\n", "rest")
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	for _, f := range files {
+		switch f.Path {
+		case hexrust.ConfigSpecFile:
+			for _, want := range []string{
+				"      x-commands:\n      - greet\n      - hello\n      - serve\n",
+				"        name:\n          default: world\n          description: Name to greet\n          type: string\n          x-commands:\n          - greet\n          - hello\n",
+				"        rest_addr:\n",
+			} {
+				if !strings.Contains(f.Content, want) {
+					t.Errorf("the config spec misses\n%s\n%s", want, f.Content)
+				}
+			}
+		case "src/bin/zz_generated_greeter.rs":
+			for _, want := range []string{
+				`"greet" => run_greet(arguments),`,
+				`"serve" => run_serve(arguments).await,`,
+				`greeter::config::GreeterHelloConfig::load(arguments)`,
+			} {
+				if !strings.Contains(f.Content, want) {
+					t.Errorf("main misses %s\n%s", want, f.Content)
+				}
+			}
+		}
+	}
+}
+
+func TestAToolWithoutAServerAndWithoutAPortOfAnotherCellNeedsNoAsyncRuntime(t *testing.T) {
+	tool := strings.Replace(greeterTool, "    ports: [GreetingStore]\n", "", 1)
+
+	files, err := generateGreeter(t, "greeter", tool, "binary: greeter\n")
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	for _, f := range files {
+		if strings.Contains(f.Content, "tokio") || strings.Contains(f.Content, "serve") {
+			t.Errorf("%s names a server\n%s", f.Path, f.Content)
+		}
+	}
+}
+
+func TestAToolThatDoesNotFitTheWiringIsRefusedByName(t *testing.T) {
+	for name, test := range map[string]struct {
+		program, wiring, want string
+		cells                 []string
+	}{
+		"two names for one program": {
+			"greet", "binary: greeter\ndrivers:\n  rest: { enabled: true }\n",
+			`wiring the commands: the cell "cli" names the program "greet" and the wiring names the binary "greeter", give both one name`,
+			[]string{"rest"},
+		},
+		"a port that no cell provides": {
+			"greeter", "binary: greeter\n",
+			`wiring the ports: cell "cli" requires port "GreetingStore" and no cell manifest declares that port trait`,
+			nil,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := generateGreeter(t, test.program, greeterTool, test.wiring, test.cells...)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("got  %v\nwant %s", err, test.want)
+			}
+		})
+	}
+}

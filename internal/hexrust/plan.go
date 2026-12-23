@@ -37,6 +37,7 @@ type plan struct {
 	Imports      []string
 	Keys         []specKey
 	BuildScripts []buildScriptPlan
+	Tool         *toolPlan
 }
 
 type buildScriptPlan struct {
@@ -102,6 +103,8 @@ type specKey struct {
 	Secret       bool
 	Default      any
 	Description  string
+	Commands     []string
+	Property     map[string]any
 }
 
 func pickedKey(key specKey, choice, adapter string) specKey {
@@ -237,6 +240,12 @@ func buildPlan(merged cellmanifest.Merged, wiring Wiring, opts Options) (plan, e
 
 	if err := checkKeysSpelledOnce(p.Keys); err != nil {
 		return plan{}, err
+	}
+
+	if merged.Tool != nil {
+		if err := planTool(&p, merged, wiring); err != nil {
+			return plan{}, err
+		}
 	}
 
 	return p, nil
