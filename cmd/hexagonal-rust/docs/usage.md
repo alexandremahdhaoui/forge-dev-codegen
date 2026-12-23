@@ -213,19 +213,21 @@ crate, so three client cells share one token source.
 
 `layout.ports` lists the crate root ports and the adapters the crate
 root emits for each. An entry carries `name`, `adapters` and, when
-`adapters` names `client`, `client`. Any other key is refused by name. An adapter
-kind is `secret` or `client`, and wiring.yaml picks one per node.
+`adapters` names `client`, a `spec` that holds the `client` block. Any
+other key is refused by name. An adapter kind is `secret` or `client`,
+and wiring.yaml picks one per node.
 
 ```yaml
 layout:
   ports:
     - name: TicketVerifier
       adapters: [secret, client]
-      client:
-        port: IdentityClient
-        rpc: VerifyTicket
-        request: { secret: token }
-        reply: { id: account_id }
+      spec:
+        client:
+          port: IdentityClient
+          rpc: VerifyTicket
+          request: { secret: token }
+          reply: { id: account_id }
 ```
 
 The client adapter calls the declared rpc on a client port another cell

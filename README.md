@@ -74,13 +74,32 @@ in place. The golden repos are the reference consumers.
 
 A port is a trait through which a controller reaches the outside. A port
 kind is the ready definition of such a port. `internal/portkinds` holds
-one folder per kind, and `rest-rust`, `udp-rust` and `vectors-rust` read
-that one table. A new kind is a new folder and needs no change in any
-engine.
+one directory per kind, and `rest-rust`, `udp-rust` and `vectors-rust`
+read that one table. A new kind is a new directory and needs no change in
+any engine.
+
+Every port entry has the same outer form. `name` is the name of the
+trait. `kind` says what the port does. `adapters` lists the adapters to
+emit. `spec` holds the settings that only this kind understands, and a
+setting of one adapter sits below the name of that adapter.
+
+```yaml
+kind: verifyToken
+name: GoogleVerifier
+adapters: [jwks, secret]
+spec:
+  subject: GoogleIdentity
+  jwks:
+    url: https://www.googleapis.com/oauth2/v3/certs
+    issuers: [https://accounts.google.com]
+```
+
+`kind.yaml` declares these settings below `spec` too. A kind or an
+adapter without settings has no `spec`.
 
 | File | Holds |
 |---|---|
-| `kind.yaml` | the keys, methods, adapters and settings of the kind |
+| `kind.yaml` | the settings, methods and adapters of the kind, and the config keys of each adapter |
 | `cases.yaml` | calls and answers. The unit stage runs each case against the generated adapter |
 | `<language>/language.yaml` | the crates each adapter needs |
 | `<language>/body.rs` | the body of each adapter |

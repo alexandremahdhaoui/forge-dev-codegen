@@ -62,14 +62,15 @@ admitted.
 
 `layout.ports` lists the ports the controller holds beyond the ones the
 transport gives it, the way a store port serves a rest controller. An
-entry is a Pascal case trait name, or an object naming that trait and
-the `kind` it is.
+entry is a Pascal case trait name, or an object that carries `name`,
+`kind`, `adapters` and `spec`. `spec` holds the settings that only this
+kind understands. A kind without settings has no `spec`.
 
 An entry with a `kind` is a port this cell writes, so the engine emits
 `port/zz_generated_<snake>.rs` holding the trait under mockall automock
 and every adapter the `adapters` list names. The manifest provides it,
 and the controller imports it from this cell. A udp cell holds no
-OpenAPI schemas, so its kinds are the ones that name no schema. Today
+OpenAPI schemas, so its kinds are the ones that have no settings. Today
 that is `countUp`, whose method `next` answers the next number.
 
 An entry with no kind names a port **another cell provides**. This cell

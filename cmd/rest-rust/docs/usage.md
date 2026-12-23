@@ -151,7 +151,7 @@ stream, a port some operation declares, or a port another cell
 provides. A declaration is an object naming a `kind`. A port kind is the
 ready definition of a port. The name of a kind is the action the port
 performs. The kinds are `countUp`, `readClock`, `readConfig` and
-`verifyToken`, and `internal/portkinds` holds one folder for each.
+`verifyToken`, and `internal/portkinds` holds one directory for each.
 
 ```yaml
 x-ports:
@@ -159,9 +159,8 @@ x-ports:
   - AuthzClient
   - kind: readClock
     name: GreetingClock
-    instant: Instant
-    span: Span
     adapters: [memory, system]
+    spec: { instant: Instant, span: Span }
 ```
 
 A bare name that is none of the store, subscribe or declared ports is
@@ -179,11 +178,13 @@ its trait and every adapter its `adapters` list names. There is no kind
 that carries raw Rust signatures and leaves the adapter to the user. A
 port the engine cannot write is a port that belongs in its own spec.
 
-A declaration carries only the keys of its own kind. A `readClock` port
-declares `instant` and `span`. A `readConfig` port declares `value`. A
-`verifyToken` port declares `subject` and `jwks`. A `countUp` port
-declares no key of its own. Any other key is refused naming the key, the
-port and the keys the kind allows.
+A declaration carries `kind`, `name`, `adapters` and `spec`. The engine
+refuses any other key by name. `spec` holds the settings that only this
+kind understands. The settings of `readClock` are `instant` and `span`.
+The setting of `readConfig` is `value`. The settings of `verifyToken` are
+`subject` and `jwks`. A `countUp` port has no settings, so it has no
+`spec`. The engine refuses an unknown setting, and the message names the
+setting, the port, the kind and the settings the kind allows.
 
 An adapter may need crates, and `Cargo.toml` declares them. The engine
 refuses a declaration when the nearest `Cargo.toml` above the cell lacks
@@ -206,7 +207,7 @@ declaration owns them and the engine invents nothing. A schema carrying
 any other shape is refused by name.
 
 A `readConfig` port answers one string the node reads from configuration.
-The declaration names its schema under `value`, and that schema carries
+The setting `value` names its schema, and that schema carries
 exactly one required string property. The trait carries one method,
 `fn get(&self) -> Result<<Value>, <Name>Error>`. The only `readConfig`
 adapter is `setting`, named after what it talks to, a setting of the
@@ -224,8 +225,12 @@ refuses.
 x-ports:
   - kind: verifyToken
     name: GoogleVerifier
-    subject: GoogleIdentity
-    adapters: [secret]
+    adapters: [jwks, secret]
+    spec:
+      subject: GoogleIdentity
+      jwks:
+        url: https://www.googleapis.com/oauth2/v3/certs
+        issuers: [https://accounts.google.com, accounts.google.com]
 ```
 
 The trait carries one method,
@@ -245,7 +250,7 @@ Secret. The adapter is named
 
 The `jwks` adapter verifies a signed token against a JSON Web Key Set,
 the public keys an issuer such as Google publishes. A port that lists
-`jwks` carries a `jwks` block with a `url` and a list of `issuers`, and
+`jwks` carries a `jwks` block below `spec` with a `url` and a list of `issuers`, and
 the engine refuses by name a block with no url, a block with no issuers,
 and a block on a port whose adapters do not list `jwks`. The engine also
 refuses by name a jwks port whose subject declares no `email` property,
