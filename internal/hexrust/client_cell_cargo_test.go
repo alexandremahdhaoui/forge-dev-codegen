@@ -205,7 +205,7 @@ func TestARestControllerCallingTwoClientCellsBesideTheCratesOwnGrpcServerCellCom
 		}
 	}
 
-	write("Cargo.toml", nodeCrateManifest)
+	write("Cargo.toml", nodeCrateManifest+layerFeatures)
 	write("src/config/zz_generated_config.rs", clientCellConfigLoader)
 	write("src/rest/controller/greeting_controller.rs", clientCellControllerImpl)
 	write("src/grpc/controller/hello_controller.rs", nodeHelloControllerImpl)

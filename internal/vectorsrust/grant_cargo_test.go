@@ -100,7 +100,7 @@ func TestTheClientGateVectorsPassAgainstTheGeneratedSessionCellAndAMockedGate(t 
 		writeFile(t, root, f.Path, f.Content)
 	}
 
-	writeFile(t, root, "Cargo.toml", clientGateCrateManifest)
+	writeFile(t, root, "Cargo.toml", clientGateCrateManifest+layerFeatures)
 	writeFile(t, root, "build.rs", clientGateBuildScript)
 	writeFile(t, root, "src/lib.rs", clientGateCrateLib)
 	writeFile(t, root, "src/udp/controller/combat_datagram_controller.rs", clientGateControllerImpl)

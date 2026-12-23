@@ -159,7 +159,7 @@ drivers:
 		}
 	}
 
-	write("Cargo.toml", guardedCrateManifest)
+	write("Cargo.toml", guardedCrateManifest+layerFeatures)
 	write("src/rest/controller/greeting_controller.rs", guardedControllerImpl)
 
 	return root, spec

@@ -706,7 +706,7 @@ func TestAnAdapterWhoseCrateIsMissingFromCargoTomlIsRefusedNamingTheCrateAndTheF
 func writeJwksCrate(t *testing.T) string {
 	t.Helper()
 
-	root := crateWithManifest(t, jwksCrateManifest)
+	root := crateWithManifest(t, jwksCrateManifest+layerFeatures)
 
 	files, err := restrust.Generate([]byte(jwksSpec), restrust.Options{Service: "songe-identity", Side: restrust.SideBoth, SrcDir: root})
 	if err != nil {

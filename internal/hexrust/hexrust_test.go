@@ -13,6 +13,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -231,6 +232,7 @@ func TestTheSkeletonEmitsTheCrateRootTheRootLayersTheConfigModuleAndMain(t *test
 		"src/port/mod.rs",
 		"src/types/mod.rs",
 		"zz_generated_build.rs",
+		"zz_generated_clippy.toml",
 		"zz_generated_config_spec.yaml",
 	}
 
@@ -440,7 +442,7 @@ func TestTheCrateRootAdapterLayerCarriesNoShellForACellProvidedAdapter(t *testin
 
 	mod := files["src/adapter/mod.rs"]
 
-	if !strings.Contains(mod, "#![allow(clippy::disallowed_methods, clippy::disallowed_types)]") {
+	if !strings.Contains(mod, rustlayers.Lints(rustlayers.Adapter)) {
 		t.Errorf("src/adapter/mod.rs lost its allow line\n%s", mod)
 	}
 

@@ -86,14 +86,14 @@ func TestACrateWithNoServerBuildsWithoutAnAsyncRuntimeAndReturnsACorrectExitCode
 	}
 
 	for _, f := range files {
-		if strings.Contains(f.Content, "tokio") {
+		if strings.HasSuffix(f.Path, ".rs") && strings.Contains(f.Content, "tokio") {
 			t.Errorf("%s names tokio although the crate has no server\n%s", f.Path, f.Content)
 		}
 
 		write(f.Path, f.Content)
 	}
 
-	write("Cargo.toml", quietCrateManifest)
+	write("Cargo.toml", quietCrateManifest+layerFeatures)
 	write("src/config/zz_generated_config.rs", quietConfigLoader)
 
 	binary := buildCrate(t, root, "quiet")

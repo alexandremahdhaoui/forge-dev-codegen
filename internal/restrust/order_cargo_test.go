@@ -309,7 +309,7 @@ func TestBothStoreAdaptersReadAPageInTheDeclaredOrderAgainstARealSqliteFile(t *t
 		}
 	}
 
-	write("Cargo.toml", orderCrateManifest)
+	write("Cargo.toml", orderCrateManifest+layerFeatures)
 	write("src/lib.rs", "pub mod rest;\n")
 
 	for _, f := range files {

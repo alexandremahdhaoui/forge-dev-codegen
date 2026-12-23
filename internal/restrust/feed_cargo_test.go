@@ -134,7 +134,7 @@ func TestAChatLineStoredByLineIdIsPublishedUnderItsChatIdThroughBothStoreAdapter
 		}
 	}
 
-	write("Cargo.toml", feedCrateManifest)
+	write("Cargo.toml", feedCrateManifest+layerFeatures)
 	write("src/lib.rs", "pub mod rest;\n")
 
 	for _, f := range files {

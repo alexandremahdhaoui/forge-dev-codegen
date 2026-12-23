@@ -23,6 +23,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -45,8 +46,6 @@ const DefaultTickMs = 1000
 
 var Layers = []string{"adapter", "controller", "driver", "port", "types"}
 
-var allowingLayers = map[string]bool{"adapter": true, "driver": true}
-
 func checkCell(name string) error {
 	if rustname.IsModuleName(name) {
 		return nil
@@ -63,7 +62,7 @@ type modEntry struct {
 
 type layerMod struct {
 	Header   string
-	Allow    bool
+	Layer    string
 	Public   bool
 	Entries  []modEntry
 	UserMods []string
@@ -162,7 +161,7 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 				return add(path.Join("controller", "zz_generated_"+v.ControllerSnake+"_controller.rs"), "controller", v)
 			},
 			func() error {
-				return add(path.Join("controller", "zz_generated_"+v.ServiceSnake+"_codec.rs"), "codec", v)
+				return add(path.Join("types", "zz_generated_"+v.ServiceSnake+"_codec.rs"), "codec", v)
 			},
 		}
 
@@ -230,7 +229,7 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 			Module:  "zz_generated_" + v.ControllerSnake + "_controller",
 			Exports: []string{v.ControllerTrait, v.ControllerError, v.ControllerTrait + "Impl", v.ControllerTrait + "Ports"},
 		})
-		mount("controller", modEntry{Module: "zz_generated_" + v.ServiceSnake + "_codec", Alias: v.ServiceSnake + "_codec"})
+		mount("types", modEntry{Module: "zz_generated_" + v.ServiceSnake + "_codec", Alias: v.ServiceSnake + "_codec"})
 		userMods["controller"] = append(userMods["controller"], v.ControllerSnake+"_controller")
 
 		if v.Session {
@@ -278,7 +277,7 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 	for _, layer := range Layers {
 		mod := layerMod{
 			Header:   header,
-			Allow:    allowingLayers[layer],
+			Layer:    layer,
 			Public:   layer == "port",
 			Entries:  entries[layer],
 			UserMods: userMods[layer],
@@ -477,19 +476,16 @@ func render(name string, data any) (string, error) {
 	return buf.String(), nil
 }
 
-var templates = template.Must(template.New("udprust").Parse(`
+var templates = template.Must(template.New("udprust").Funcs(rustlayers.TemplateFunctions).Parse(`
 {{- define "cell_mod" -}}
 {{ .Header }}
-{{ range .Layers }}
-pub mod {{ . }};
-{{- end }}
-{{ end -}}
+
+{{ mounts .Layers }}
+{{- end -}}
 
 {{- define "layer_mod" -}}
 {{ .Header }}
-{{- if .Allow }}
-#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
-{{- end }}
+{{ lints .Layer }}
 {{ range .Entries }}
 pub mod {{ .Module }};
 {{- end }}
@@ -1159,7 +1155,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use {{ .CratePath }}controller::{{ .ServiceSnake }}_codec as codec;
+use {{ .CratePath }}types::{{ .ServiceSnake }}_codec as codec;
 use {{ .CratePath }}controller::{{ .ControllerTrait }};
 {{- if .Session }}
 use {{ .CratePath }}port::{{ .GateModule }}::{{ .GateTrait }};
@@ -1820,7 +1816,7 @@ impl {{ .PeerTableTrait }} for {{ .PeerTableStruct }} {
 
 use std::sync::Arc;
 
-use {{ .CratePath }}controller::{{ .ServiceSnake }}_codec as codec;
+use {{ .CratePath }}types::{{ .ServiceSnake }}_codec as codec;
 use {{ .CratePath }}port::{{ .BroadcastModule }}::{{ "{" }}{{ .BroadcastError }}, {{ .BroadcastTrait }}{{ "}" }};
 use {{ .CratePath }}port::{{ .PeerTableModule }}::{{ "{" }}{{ .PeerTableError }}, {{ .PeerTableTrait }}{{ "}" }};
 use {{ .CratePath }}types::{{ .PushModule }}::{{ .PushEnum }};
@@ -1917,7 +1913,7 @@ impl {{ .BroadcastTrait }} for {{ .BroadcastStruct }} {
 
 use std::time::Duration;
 
-use {{ .CratePath }}controller::{{ .ServiceSnake }}_codec as codec;
+use {{ .CratePath }}types::{{ .ServiceSnake }}_codec as codec;
 use {{ .CratePath }}port::{{ .ServiceSnake }}_client::{{ "{" }}{{ .ClientError }}, {{ .ClientTrait }}{{ "}" }};
 use {{ .CratePath }}types::{{ .ServiceSnake }}_messages::{{ "{" }}{{ range $i, $t := .TraitTypes }}{{ if $i }}, {{ end }}{{ $t }}{{ end }}{{ "}" }};
 

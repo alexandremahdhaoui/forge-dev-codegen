@@ -464,7 +464,7 @@ func TestTheGeneratedRouterRefusesAValueOutsideItsBoundsAsValidationAndNeverCall
 		}
 	}
 
-	write("Cargo.toml", boundedCrateManifest)
+	write("Cargo.toml", boundedCrateManifest+layerFeatures)
 	write("src/lib.rs", "pub mod rest;\n")
 
 	for _, f := range files {

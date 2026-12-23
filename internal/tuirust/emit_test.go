@@ -20,6 +20,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/tuirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -312,7 +313,7 @@ func TestTheAdaptersWriteToStdoutThroughCrosstermAndRestoreTheTerminal(t *testin
 func TestEveryLayerAndTheCellCarryAGeneratedModFile(t *testing.T) {
 	files := generate(t, boardSpec, tuirust.Options{Service: "songe-tui"})
 
-	if !strings.Contains(files["mod.rs"].Content, "pub mod adapter;\npub mod controller;\npub mod driver;\npub mod port;\npub mod types;") {
+	if !strings.Contains(files["mod.rs"].Content, rustlayers.Mounts([]string{"adapter", "controller", "driver", "port", "types"})) {
 		t.Fatalf("the cell mod file lists the wrong layers:\n%s", files["mod.rs"].Content)
 	}
 
@@ -325,7 +326,7 @@ func TestEveryLayerAndTheCellCarryAGeneratedModFile(t *testing.T) {
 	}
 
 	for _, layer := range []string{"adapter", "driver"} {
-		if !strings.Contains(files[layer+"/mod.rs"].Content, "#![allow(clippy::disallowed_methods, clippy::disallowed_types)]") {
+		if !strings.Contains(files[layer+"/mod.rs"].Content, rustlayers.Lints(layer)) {
 			t.Fatalf("the %s mod file never allows the io lint table:\n%s", layer, files[layer+"/mod.rs"].Content)
 		}
 	}

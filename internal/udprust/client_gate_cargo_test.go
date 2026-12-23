@@ -220,7 +220,7 @@ func TestASessionCellWithAClientGateAndAWorldClientCellCompilesAndPassesClippy(t
 		}
 	}
 
-	write("Cargo.toml", clientGateCrateManifest)
+	write("Cargo.toml", clientGateCrateManifest+layerFeatures)
 	write("build.rs", clientGateBuildScript)
 	write("src/lib.rs", clientGateLib)
 	write("src/udp/controller/combat_datagram_controller.rs", clientGateControllerImpl)

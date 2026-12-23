@@ -21,6 +21,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -249,7 +250,7 @@ func TestGeneratingTheHelloProtoEmitsTheWholeFileSet(t *testing.T) {
 			name: "the adapter and the driver layers allow the io lint table",
 			path: "driver/mod.rs",
 			want: []string{
-				"#![allow(clippy::disallowed_methods, clippy::disallowed_types)]",
+				rustlayers.Lints(rustlayers.Driver),
 			},
 		},
 		{

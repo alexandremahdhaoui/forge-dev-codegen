@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -71,7 +72,6 @@ func TestGeneratingTheUdpProtoEmitsTheWholeFileSet(t *testing.T) {
 		"adapter/mod.rs",
 		"adapter/zz_generated_hello_datagram_udp_client.rs",
 		"controller/mod.rs",
-		"controller/zz_generated_hello_datagram_codec.rs",
 		"controller/zz_generated_hello_datagram_controller.rs",
 		"driver/mod.rs",
 		"driver/zz_generated_hello_datagram_udp_driver.rs",
@@ -80,6 +80,7 @@ func TestGeneratingTheUdpProtoEmitsTheWholeFileSet(t *testing.T) {
 		"port/zz_generated_hello_datagram_client.rs",
 		"types/mod.rs",
 		"types/zz_generated_context.rs",
+		"types/zz_generated_hello_datagram_codec.rs",
 		"types/zz_generated_hello_datagram_messages.rs",
 		"zz_generated_cell.yaml",
 	}
@@ -174,7 +175,7 @@ func TestNoOneofEnvelopeIsEmittedAnywhere(t *testing.T) {
 func TestTheSchemaVersionIsTheNumberInThePackageVersionSuffix(t *testing.T) {
 	files := generate(t, udprust.Options{Service: "songe-hello"})
 
-	codec := files["controller/zz_generated_hello_datagram_codec.rs"].Content
+	codec := files["types/zz_generated_hello_datagram_codec.rs"].Content
 
 	if !strings.Contains(codec, "pub const SCHEMA_VERSION: u8 = 1;") {
 		t.Fatalf("the codec never read the version out of the package:\n%s", codec)
@@ -216,7 +217,7 @@ func TestTheFunctionHashIsFnv1aOverTheFullMethodNameFoldedToEightBits(t *testing
 
 	files := generate(t, udprust.Options{Service: "songe-hello"})
 
-	codec := files["controller/zz_generated_hello_datagram_codec.rs"].Content
+	codec := files["types/zz_generated_hello_datagram_codec.rs"].Content
 
 	for _, want := range []string{
 		"pub const ECHO_METHOD: &str = \"songe.hello.udp.v1.HelloDatagram/Echo\";",
@@ -277,7 +278,7 @@ func TestTwoServicesInOneProtoFileWhoseRpcsFoldToTheSameFunctionHashAreRefusedBy
 func TestTheCodecRefusesAMissingMagicAShortDatagramAnOversizeOneAWrongVersionAndAnUnknownMethod(t *testing.T) {
 	files := generate(t, udprust.Options{Service: "songe-hello"})
 
-	codec := files["controller/zz_generated_hello_datagram_codec.rs"].Content
+	codec := files["types/zz_generated_hello_datagram_codec.rs"].Content
 
 	for _, want := range []string{
 		"it does not open with the udplb magic",
@@ -346,7 +347,7 @@ func TestTheGeneratedClientTakesItsConfigConnectsItsSocketAndRefusesAnotherSessi
 	files := generate(t, udprust.Options{Service: "songe-hello"})
 
 	adapter := files["adapter/zz_generated_hello_datagram_udp_client.rs"].Content
-	codec := files["controller/zz_generated_hello_datagram_codec.rs"].Content
+	codec := files["types/zz_generated_hello_datagram_codec.rs"].Content
 
 	for _, want := range []string{
 		"pub struct HelloDatagramUdpClientConfig {",
@@ -504,19 +505,19 @@ func TestTheCellDefaultsToUdpAndTheMountPointsFollowIt(t *testing.T) {
 func TestEveryLayerAndTheCellCarryAGeneratedModFile(t *testing.T) {
 	files := generate(t, udprust.Options{Service: "songe-hello"})
 
-	if !strings.Contains(files["mod.rs"].Content, "pub mod adapter;\npub mod controller;\npub mod driver;\npub mod port;\npub mod types;") {
+	if !strings.Contains(files["mod.rs"].Content, rustlayers.Mounts([]string{"adapter", "controller", "driver", "port", "types"})) {
 		t.Fatalf("the cell mod file lists the wrong layers:\n%s", files["mod.rs"].Content)
 	}
 
-	if !strings.Contains(files["controller/mod.rs"].Content, "pub use zz_generated_hello_datagram_codec as hello_datagram_codec;") {
-		t.Fatalf("the controller mod file never aliased the codec:\n%s", files["controller/mod.rs"].Content)
+	if !strings.Contains(files["types/mod.rs"].Content, "pub use zz_generated_hello_datagram_codec as hello_datagram_codec;") {
+		t.Fatalf("the types mod file never aliased the codec:\n%s", files["types/mod.rs"].Content)
 	}
 
 	if !strings.Contains(files["controller/mod.rs"].Content, "mod hello_datagram_controller;") {
 		t.Fatalf("the controller mod file never mounts the user impl file:\n%s", files["controller/mod.rs"].Content)
 	}
 
-	if !strings.Contains(files["driver/mod.rs"].Content, "#![allow(clippy::disallowed_methods, clippy::disallowed_types)]") {
+	if !strings.Contains(files["driver/mod.rs"].Content, rustlayers.Lints(rustlayers.Driver)) {
 		t.Fatalf("the driver mod file never allows the io lint table:\n%s", files["driver/mod.rs"].Content)
 	}
 }

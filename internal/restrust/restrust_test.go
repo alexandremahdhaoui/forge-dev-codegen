@@ -497,7 +497,7 @@ func TestTheGeneratedCellCompilesOnceTheUserWritesTheControllerImpl(t *testing.T
 		}
 	}
 
-	write("Cargo.toml", cellCrateManifest)
+	write("Cargo.toml", cellCrateManifest+layerFeatures)
 	write("src/lib.rs", cellCrateLib)
 
 	for _, f := range files {

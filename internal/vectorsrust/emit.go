@@ -22,6 +22,7 @@ import (
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -207,9 +208,10 @@ func render(name string, data any) (string, error) {
 	return buf.String(), nil
 }
 
-var templates = template.Must(template.New("vectorsrust").Parse(`
+var templates = template.Must(template.New("vectorsrust").Funcs(rustlayers.TemplateFunctions).Parse(`
 {{- define "file" -}}
 {{ .Header }}
+{{ lints "vectors" }}
 {{ if .HasRest }}
 use axum::body::{to_bytes, Body};
 use axum::http::Request;
@@ -235,7 +237,7 @@ use {{ .Crate }}::{{ .Datagram.Cell }}::adapter::{{ .Datagram.Snake }}_udp_clien
 use {{ .Crate }}::{{ .Datagram.Cell }}::adapter::{{ .Datagram.Snake }}_udp_peer_table::{{ "{" }}{{ .Datagram.PeerTableStruct }}, {{ .Datagram.PeerTableConfig }}{{ "}" }};
 {{- end }}
 {{- if or .NeedsRegister .HasReconnect }}
-use {{ .Crate }}::{{ .Datagram.Cell }}::controller::{{ .Datagram.Snake }}_codec as {{ .Datagram.Snake }}_codec;
+use {{ .Crate }}::{{ .Datagram.Cell }}::types::{{ .Datagram.Snake }}_codec as {{ .Datagram.Snake }}_codec;
 {{- end }}
 use {{ .Crate }}::{{ .Datagram.Cell }}::controller::{{ .Datagram.Pascal }}ControllerError;
 {{- if .HasPush }}

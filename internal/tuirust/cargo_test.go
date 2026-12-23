@@ -92,7 +92,7 @@ func standUpTheCell(t *testing.T) (string, string) {
 	root := t.TempDir()
 	write := writeUnder(t, root)
 
-	write("Cargo.toml", cargoCrateManifest)
+	write("Cargo.toml", cargoCrateManifest+layerFeatures)
 	write("src/lib.rs", cargoCellLib)
 
 	for _, f := range files {

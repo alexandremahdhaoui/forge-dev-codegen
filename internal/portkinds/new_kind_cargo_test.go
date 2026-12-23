@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 )
 
 const newKindRest = `
@@ -154,7 +156,7 @@ func overlayOfTheNewKinds(t *testing.T) string {
 func TestANewKindFolderReachesTheRestTheUdpAndTheVectorsGeneratorWithNoOtherChange(t *testing.T) {
 	crate := t.TempDir()
 
-	writeFile(t, filepath.Join(crate, "Cargo.toml"), newKindManifest)
+	writeFile(t, filepath.Join(crate, "Cargo.toml"), newKindManifest+rustlayers.CargoFeatures())
 	writeFile(t, filepath.Join(crate, "rest.yaml"), newKindRest)
 	writeFile(t, filepath.Join(crate, "udp.proto"), newKindProto)
 	writeFile(t, filepath.Join(crate, "src", "lib.rs"), "pub mod rest;\npub mod udp;\n")

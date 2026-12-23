@@ -265,7 +265,7 @@ func TestTheGeneratedVectorsCarryTheBearerAndReadTheStreamAgainstTheGuardedDrive
 		}
 	}
 
-	write("Cargo.toml", guardedCrateManifest)
+	write("Cargo.toml", guardedCrateManifest+layerFeatures)
 	writeCrateRootPorts(write)
 
 	for _, f := range restFiles {
