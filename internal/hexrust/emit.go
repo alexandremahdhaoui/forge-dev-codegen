@@ -881,12 +881,7 @@ fn error_chain(error: &dyn std::error::Error) -> String {
             .announce()
             .context("announcing the {{ .Name }} driver")?;
 
-        servers.spawn(async move {
-            {{ .Var }}
-                .serve()
-                .await
-                .context("serving the {{ .Name }} driver")
-        });
+        servers.spawn(async move { {{ .Var }}.serve().await.context("serving the {{ .Name }} driver") });
     }
 {{ end }}
     if servers.is_empty() {
