@@ -10,9 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargocrate"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 )
 
@@ -22,34 +25,30 @@ type Failure struct {
 }
 
 func Check(ctx context.Context, rootDir string) ([]Failure, error) {
-	layered, err := rustlayers.InUse(rootDir)
+	crate, err := cargocrate.Read(ctx, rootDir)
 	if err != nil {
 		return nil, err
 	}
 
-	if !layered {
+	if !crate.HasLayers() {
 		return nil, fmt.Errorf("the crate %q has no layers to check, its Cargo.toml names no feature %s", rootDir, rustlayers.Name(rustlayers.Port))
 	}
 
-	runs, err := layerRuns(ctx, rootDir)
-	if err != nil {
-		return nil, err
-	}
-
-	outputs := make([]string, len(runs))
+	runs := layerRuns(crate)
+	found := make([]*Failure, len(runs))
 
 	err = together(runs, func(index int, run cargoRun) error {
-		output, err := run.command(ctx, rootDir).CombinedOutput()
+		for _, form := range run.forms {
+			answer, err := form.start(ctx, rootDir)
+			if err != nil {
+				return err
+			}
 
-		var failed *exec.ExitError
-		if errors.As(err, &failed) && ctx.Err() == nil {
-			outputs[index] = string(output)
+			if output := answer.failure(crate); output != "" {
+				found[index] = &Failure{Run: form.name, Output: output}
 
-			return nil
-		}
-
-		if err != nil {
-			return fmt.Errorf("running cargo check with %s: %w", run.name, errors.Join(err, ctx.Err()))
+				return nil
+			}
 		}
 
 		return nil
@@ -60,9 +59,9 @@ func Check(ctx context.Context, rootDir string) ([]Failure, error) {
 
 	var failures []Failure
 
-	for index, output := range outputs {
-		if output != "" {
-			failures = append(failures, Failure{Run: runs[index].name, Output: output})
+	for _, failure := range found {
+		if failure != nil {
+			failures = append(failures, *failure)
 		}
 	}
 
@@ -70,24 +69,16 @@ func Check(ctx context.Context, rootDir string) ([]Failure, error) {
 }
 
 type cargoRun struct {
-	name       string
-	arguments  []string
-	onlyErrors bool
+	ofOneLayer bool
+	forms      []cargoForm
 }
 
-func (r cargoRun) command(ctx context.Context, rootDir string, more ...string) *exec.Cmd {
-	command := exec.CommandContext(ctx, "cargo", append(r.arguments, more...)...)
-	command.Dir = rootDir
-
-	return command
+type cargoForm struct {
+	name      string
+	arguments []string
 }
 
-func layerRuns(ctx context.Context, rootDir string) ([]cargoRun, error) {
-	targetDir, err := targetDirectory(ctx, rootDir)
-	if err != nil {
-		return nil, err
-	}
-
+func layerRuns(crate cargocrate.Crate) []cargoRun {
 	var runs []cargoRun
 
 	for _, feature := range rustlayers.Runs {
@@ -96,39 +87,112 @@ func layerRuns(ctx context.Context, rootDir string) ([]cargoRun, error) {
 			name, directory = "the types alone", rustlayers.Name(rustlayers.Types)
 		}
 
+		arguments := []string{
+			"check", "--lib", "--no-default-features", "--features", feature,
+			"--target-dir", filepath.Join(crate.TargetDirectory, "layer-check", filepath.Dir(crate.ManifestPath), directory),
+		}
+
 		runs = append(runs, cargoRun{
-			name:       name,
-			onlyErrors: true,
-			arguments: []string{
-				"check", "--lib", "--profile", "test", "--no-default-features", "--features", feature,
-				"--target-dir", filepath.Join(targetDir, "layer-check", directory),
+			ofOneLayer: true,
+			forms: []cargoForm{
+				{name: name, arguments: append(slices.Clone(arguments), "--profile", "test")},
+				{name: name + " without test code", arguments: arguments},
 			},
 		})
 	}
 
-	return runs, nil
+	return runs
 }
 
-func targetDirectory(ctx context.Context, rootDir string) (string, error) {
-	var stderr strings.Builder
+type answer struct {
+	messages []message
+	stderr   string
+	end      *exec.ExitError
+}
 
-	command := exec.CommandContext(ctx, "cargo", "metadata", "--no-deps", "--format-version", "1")
+type message struct {
+	line string
+
+	Reason       string `json:"reason"`
+	ManifestPath string `json:"manifest_path"`
+	Target       struct {
+		Kind []string `json:"kind"`
+	} `json:"target"`
+	Message struct {
+		Level    string `json:"level"`
+		Rendered string `json:"rendered"`
+		Code     *struct {
+			Code string `json:"code"`
+		} `json:"code"`
+	} `json:"message"`
+}
+
+func (f cargoForm) start(ctx context.Context, rootDir string) (answer, error) {
+	var stdout, stderr bytes.Buffer
+
+	command := exec.CommandContext(ctx, "cargo", append(slices.Clone(f.arguments), "--message-format=json")...)
 	command.Dir = rootDir
+	command.Stdout = &stdout
 	command.Stderr = &stderr
 
-	out, err := command.Output()
-	if err != nil {
-		return "", fmt.Errorf("asking cargo for the target directory of %q: %w: %s", rootDir, err, strings.TrimSpace(stderr.String()))
+	err := command.Run()
+	answer := answer{stderr: strings.TrimSpace(stderr.String())}
+
+	if ctx.Err() != nil || err != nil && !errors.As(err, &answer.end) {
+		return answer, fmt.Errorf("running cargo with %s: %w", f.name, errors.Join(err, ctx.Err()))
 	}
 
-	var metadata struct {
-		TargetDirectory string `json:"target_directory"`
-	}
-	if err := json.Unmarshal(out, &metadata); err != nil {
-		return "", fmt.Errorf("parsing the answer of cargo metadata for %q: %w", rootDir, err)
+	for line := range strings.Lines(stdout.String()) {
+		read := message{line: line}
+		if parseErr := json.Unmarshal([]byte(line), &read); parseErr != nil {
+			return answer, fmt.Errorf("reading a message of cargo with %s: %w", f.name, errors.Join(parseErr, err))
+		}
+
+		if read.Reason == "compiler-message" {
+			answer.messages = append(answer.messages, read)
+		}
 	}
 
-	return metadata.TargetDirectory, nil
+	return answer, nil
+}
+
+func (m message) isError() bool {
+	return strings.HasPrefix(m.Message.Level, "error")
+}
+
+func (m message) isLintOf(crate cargocrate.Crate) bool {
+	return m.Message.Code != nil && !compilerErrorRe.MatchString(m.Message.Code.Code) &&
+		m.ManifestPath == crate.ManifestPath && !slices.Contains(m.Target.Kind, "custom-build")
+}
+
+var compilerErrorRe = regexp.MustCompile(`^E\d+$`)
+
+func (a answer) isUnexplained() bool {
+	return a.end != nil && (a.end.ExitCode() < 0 || !slices.ContainsFunc(a.messages, message.isError))
+}
+
+func (a answer) failure(crate cargocrate.Crate) string {
+	if a.end == nil {
+		return ""
+	}
+
+	output := ""
+
+	for _, read := range a.messages {
+		if read.isError() && !read.isLintOf(crate) {
+			output += read.Message.Rendered + "\n"
+		}
+	}
+
+	if a.isUnexplained() {
+		output += a.stderr + "\n"
+	}
+
+	if output == "" {
+		return ""
+	}
+
+	return output + "cargo ended with " + a.end.Error()
 }
 
 func together(runs []cargoRun, start func(index int, run cargoRun) error) error {
@@ -151,26 +215,42 @@ func PrintMessages(ctx context.Context, file string, out io.Writer) error {
 		return err
 	}
 
-	layered, err := rustlayers.InUse(rootDir)
+	crate, err := cargocrate.Read(ctx, rootDir)
 	if err != nil {
 		return err
 	}
 
-	runs := []cargoRun{{name: "clippy", arguments: []string{"clippy", "--all-targets"}}}
+	runs := []cargoRun{{forms: []cargoForm{{name: "clippy", arguments: []string{"clippy", "--all-targets"}}}}}
 
-	if layered {
-		ofLayers, err := layerRuns(ctx, rootDir)
-		if err != nil {
-			return err
-		}
-
-		runs = append(runs, ofLayers...)
+	if crate.HasLayers() {
+		runs = append(runs, layerRuns(crate)...)
 	}
 
 	printer := &printer{out: out, printed: map[string]bool{}}
 
 	return together(runs, func(_ int, run cargoRun) error {
-		return printer.print(run, run.command(ctx, rootDir, "--message-format=json"))
+		for _, form := range run.forms {
+			answer, err := form.start(ctx, rootDir)
+			if err != nil {
+				return err
+			}
+
+			for _, read := range answer.messages {
+				if run.ofOneLayer && (!read.isError() || read.isLintOf(crate)) {
+					continue
+				}
+
+				if err := printer.print(read.line); err != nil {
+					return fmt.Errorf("printing a message of cargo with %s: %w", form.name, err)
+				}
+			}
+
+			if answer.isUnexplained() {
+				return fmt.Errorf("running cargo with %s: %w: %s", form.name, answer.end, answer.stderr)
+			}
+		}
+
+		return nil
 	})
 }
 
@@ -197,49 +277,17 @@ type printer struct {
 	printed map[string]bool
 }
 
-func (p *printer) print(run cargoRun, command *exec.Cmd) error {
-	var stdout, stderr bytes.Buffer
-
-	command.Stdout = &stdout
-	command.Stderr = &stderr
-
-	runErr := command.Run()
-	reported := false
-
+func (p *printer) print(line string) error {
 	p.lock.Lock()
 	defer p.lock.Unlock()
 
-	for line := range strings.Lines(stdout.String()) {
-		var message struct {
-			Reason  string `json:"reason"`
-			Message struct {
-				Level string `json:"level"`
-			} `json:"message"`
-		}
-		if err := json.Unmarshal([]byte(line), &message); err != nil {
-			return fmt.Errorf("reading a message of cargo with %s: %w", run.name, err)
-		}
-
-		if message.Reason != "compiler-message" {
-			continue
-		}
-
-		reported = true
-
-		if p.printed[line] || run.onlyErrors && message.Message.Level != "error" {
-			continue
-		}
-
-		p.printed[line] = true
-
-		if _, err := io.WriteString(p.out, line); err != nil {
-			return fmt.Errorf("printing a message of cargo with %s: %w", run.name, err)
-		}
+	if p.printed[line] {
+		return nil
 	}
 
-	if runErr != nil && !reported {
-		return fmt.Errorf("running cargo with %s: %w: %s", run.name, runErr, strings.TrimSpace(stderr.String()))
-	}
+	p.printed[line] = true
 
-	return nil
+	_, err := io.WriteString(p.out, line)
+
+	return err
 }
