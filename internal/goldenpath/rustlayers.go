@@ -1,82 +1,38 @@
 package goldenpath
 
 import (
-	"encoding/json"
+	"cmp"
+	"context"
 	"fmt"
+	"maps"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargocrate"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 )
 
 var generatedCodeCrates = []string{"chrono", "prost", "serde", "serde_json", "thiserror", "uuid"}
 
-type cargoDependency struct {
-	Name     string `json:"name"`
-	Rename   string `json:"rename"`
-	Kind     string `json:"kind"`
-	Optional bool   `json:"optional"`
-}
-
-type cargoPackage struct {
-	ManifestPath string              `json:"manifest_path"`
-	Dependencies []cargoDependency   `json:"dependencies"`
-	Features     map[string][]string `json:"features"`
-}
-
-func readCargoPackage(rootDir string) (cargoPackage, error) {
-	root, err := filepath.Abs(rootDir)
-	if err != nil {
-		return cargoPackage{}, fmt.Errorf("resolving %q: %w", rootDir, err)
-	}
-
-	if root, err = filepath.EvalSymlinks(root); err != nil {
-		return cargoPackage{}, fmt.Errorf("resolving %q: %w", rootDir, err)
-	}
-
-	var stderr strings.Builder
-
-	command := exec.Command("cargo", "metadata", "--no-deps", "--format-version", "1", "--offline")
-	command.Dir = root
-	command.Stderr = &stderr
-
-	out, err := command.Output()
-	if err != nil {
-		return cargoPackage{}, fmt.Errorf("reading Cargo.toml of %q with cargo metadata: %w: %s", rootDir, err, strings.TrimSpace(stderr.String()))
-	}
-
-	var metadata struct {
-		Packages []cargoPackage `json:"packages"`
-	}
-	if err := json.Unmarshal(out, &metadata); err != nil {
-		return cargoPackage{}, fmt.Errorf("parsing the answer of cargo metadata for %q: %w", rootDir, err)
-	}
-
-	for _, found := range metadata.Packages {
-		if found.ManifestPath == filepath.Join(root, "Cargo.toml") {
-			return found, nil
-		}
-	}
-
-	return cargoPackage{}, fmt.Errorf("cargo metadata names no package in %q", rootDir)
-}
-
 func checkCargoManifest(rootDir string, cratesOfEveryLayer []string) ([]Finding, error) {
-	manifest, err := readCargoPackage(rootDir)
+	manifest, err := cargocrate.Read(context.Background(), rootDir)
 	if err != nil {
 		return nil, err
+	}
+
+	if !manifest.IsPackage() {
+		return nil, fmt.Errorf("cargo metadata names no package in %q", rootDir)
 	}
 
 	return append(dependencyFindings(manifest, append(cratesOfEveryLayer, generatedCodeCrates...)), featureFindings(manifest)...), nil
 }
 
-func dependencyFindings(manifest cargoPackage, ofEveryLayer []string) []Finding {
+func dependencyFindings(manifest cargocrate.Crate, ofEveryLayer []string) []Finding {
 	var findings []Finding
 
 	ofOneLayer := map[string]bool{}
@@ -92,7 +48,7 @@ func dependencyFindings(manifest cargoPackage, ofEveryLayer []string) []Finding 
 			findings = append(findings, Finding{
 				Rule:    "rust-dependency-without-layer",
 				Path:    "Cargo.toml",
-				Message: fmt.Sprintf("every layer reaches the dependency %q, set optional = true and list %q under the feature of its layer", dependency.Name, "dep:"+dependency.name()),
+				Message: fmt.Sprintf("every layer reaches the dependency %q, set optional = true and list %q under the feature of its layer", dependency.Name, "dep:"+cmp.Or(dependency.Rename, dependency.Name)),
 			})
 		}
 	}
@@ -110,15 +66,7 @@ func dependencyFindings(manifest cargoPackage, ofEveryLayer []string) []Finding 
 	return findings
 }
 
-func (d cargoDependency) name() string {
-	if d.Rename != "" {
-		return d.Rename
-	}
-
-	return d.Name
-}
-
-func featureFindings(manifest cargoPackage) []Finding {
+func featureFindings(manifest cargocrate.Crate) []Finding {
 	var findings []Finding
 
 	wanted := append([]rustlayers.Feature{{Name: "default", Enable: []string{rustlayers.Name(rustlayers.Main)}}}, rustlayers.Features...)
@@ -150,6 +98,35 @@ func featureFindings(manifest cargoPackage) []Finding {
 		if len(others) > 0 && !holdsCrates(feature.Name) {
 			findings = append(findings, featureFinding(feature, fmt.Sprintf("lists [%s]", strings.Join(others, ", "))))
 		}
+	}
+
+	return append(findings, extraFeatureFindings(manifest, wanted)...)
+}
+
+func extraFeatureFindings(manifest cargocrate.Crate, wanted []rustlayers.Feature) []Finding {
+	var names []string
+	for _, feature := range wanted {
+		names = append(names, feature.Name)
+	}
+
+	namesLayer := func(feature string) bool {
+		return feature == "default" || strings.HasPrefix(feature, rustlayers.Name(""))
+	}
+
+	var findings []Finding
+
+	for _, extra := range slices.Sorted(maps.Keys(manifest.Features)) {
+		if slices.Contains(names, extra) || !namesLayer(extra) && !slices.ContainsFunc(manifest.Features[extra], namesLayer) {
+			continue
+		}
+
+		last := len(names) - 1
+
+		findings = append(findings, Finding{
+			Rule:    "rust-layer-feature",
+			Path:    "Cargo.toml",
+			Message: fmt.Sprintf("the feature %q names a layer, only the features %s and %s may do this", extra, strings.Join(names[:last], ", "), names[last]),
+		})
 	}
 
 	return findings
@@ -259,7 +236,17 @@ func layerDirsOf(layer string, cells []string) []string {
 
 var testOnlyRe = regexp.MustCompile(testAttributeRe.String() + `|#\[\s*cfg_attr\s*\(\s*test\s*,`)
 
-var hiddenCodeRe = regexp.MustCompile(`\bcfg\w*|#\s*!?\s*\[\s*path\b|\binclude\s*!`)
+const cfgPredicate = `(?:(?:not|any|all|target_has_atomic)\s*\(|[\w:]+\s*=[^=]|(?:debug_assertions|doc|doctest|miri|overflow_checks|proc_macro|test|unix|windows)\s*[,)])`
+
+var hiddenCodeRe = regexp.MustCompile(strings.Join([]string{
+	`#\s*!?\s*\[\s*(?:r#)?(cfg\w*)`,
+	`(#\s*!?\s*\[\s*path)\b`,
+	`(#\s*!?\s*\[\s*\$(?:\(|\w+\s*[^\w\]:\s]|\w+\s+\w))`,
+	`\b(cfg\w*\s*!)`,
+	`\b(cfg\w*)\s*[(\[{]\s*` + cfgPredicate,
+	`\b(?:std|core)\s*::[^;]*\b(cfg\w*)`,
+	`\b(include\s*!)`,
+}, "|"))
 
 func checkNoCodeIsHidden(rootDir string, cells []string) ([]Finding, error) {
 	files, err := layerFiles(rootDir, cells)
@@ -271,11 +258,11 @@ func checkNoCodeIsHidden(rootDir string, cells []string) ([]Finding, error) {
 
 	for _, file := range files {
 		code := testOnlyRe.ReplaceAllString(file.code, "")
-		for _, found := range hiddenCodeRe.FindAllStringIndex(code, -1) {
+		for _, found := range namedMatches(hiddenCodeRe, code) {
 			findings = append(findings, Finding{
 				Rule:    "rust-hidden-code",
 				Path:    file.path,
-				Message: fmt.Sprintf("line %d hides code from the layer check with %q, a layer allows only cfg(test)", lineOf(code, found[0]), code[found[0]:found[1]]),
+				Message: fmt.Sprintf("line %d hides code from the layer check with %q, a layer allows only cfg(test)", found.line, found.text),
 			})
 		}
 	}
@@ -283,7 +270,30 @@ func checkNoCodeIsHidden(rootDir string, cells []string) ([]Finding, error) {
 	return findings, nil
 }
 
-var otherAdapterRe = regexp.MustCompile(`\b(?:adapter|super)\b`)
+type namedMatch struct {
+	line int
+	text string
+}
+
+func namedMatches(expression *regexp.Regexp, code string) []namedMatch {
+	var matches []namedMatch
+
+	for _, groups := range expression.FindAllStringSubmatchIndex(code, -1) {
+		for group := 2; group < len(groups); group += 2 {
+			if groups[group] >= 0 {
+				matches = append(matches, namedMatch{line: lineOf(code, groups[group]), text: code[groups[group]:groups[group+1]]})
+			}
+		}
+	}
+
+	return matches
+}
+
+var visibilityRe = regexp.MustCompile(`\bpub\s*\(\s*(?:crate|self|super|in\s[\w:\s]+)\s*\)`)
+
+var otherAdapterRe = regexp.MustCompile(`\b(adapter|super)\s*::|::\s*(?:r#)?(adapter|super)\b|\buse\b[^;]*[{,]\s*(?:r#)?(adapter|super)\b`)
+
+var moduleLineRe = regexp.MustCompile(`#!\[\s*(?:allow|deny|forbid|warn)\s*\([^)]*\)\s*\]|(?:#\[\s*cfg\s*\(\s*(?:test|feature\s*=\s*)\)\s*\]\s*)?(?:pub\s+)?mod\s+\w+\s*;`)
 
 var reexportRe = regexp.MustCompile(`\b(?:use|type|macro_rules|path)\b`)
 
@@ -300,12 +310,11 @@ func checkAdaptersStandAlone(rootDir string, cells []string) ([]Finding, error) 
 			continue
 		}
 
-		code := withoutTestItems(file.code)
-		for _, found := range otherAdapterRe.FindAllStringIndex(code, -1) {
+		for _, found := range namedMatches(otherAdapterRe, blankOut(visibilityRe, withoutTestItems(file.code))) {
 			findings = append(findings, Finding{
 				Rule:    "rust-adapter-uses-adapter",
 				Path:    file.path,
-				Message: fmt.Sprintf("line %d names %q, an adapter uses only ports and types through a path that starts with crate", lineOf(code, found[0]), code[found[0]:found[1]]),
+				Message: fmt.Sprintf("line %d names %q, an adapter uses only ports and types through a path that starts with crate", found.line, found.text),
 			})
 		}
 	}
@@ -319,12 +328,21 @@ func checkAdaptersStandAlone(rootDir string, cells []string) ([]Finding, error) 
 			return nil, fmt.Errorf("reading %q: %w", root, err)
 		}
 
-		code := rustCode(string(content))
-		for _, found := range reexportRe.FindAllStringIndex(code, -1) {
+		rest := blankOut(moduleLineRe, rustCode(string(content)))
+		for index, line := range strings.Split(rest, "\n") {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+
+			problem := "holds other code"
+			if reexportRe.MatchString(line) {
+				problem = "gives a layer a second path"
+			}
+
 			findings = append(findings, Finding{
 				Rule:    "rust-module-root",
 				Path:    filepath.ToSlash(root),
-				Message: fmt.Sprintf("line %d gives a layer a second path, this file holds only mod lines", lineOf(code, found[0])),
+				Message: fmt.Sprintf("line %d %s, this file holds only mod lines", index+1, problem),
 			})
 		}
 	}

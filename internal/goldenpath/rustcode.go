@@ -122,18 +122,56 @@ func withoutTestItems(code string) string {
 	return string(kept)
 }
 
+var (
+	furtherAttributeRe = regexp.MustCompile(`^\s*#\[`)
+	itemRe             = regexp.MustCompile(`^\s*(?:pub\b\s*(?:\([^)]*\)\s*)?)?(?:(?:async|const|default|extern|fn|impl|mod|static|trait|type|unsafe|use|let)\b|(?:struct|enum|union)\s+\w|macro_rules\s*!)`)
+	armBodyRe          = regexp.MustCompile(`^\s*\{`)
+	patternGoesOnRe    = regexp.MustCompile(`^\s*(?:=>|\||if\b)`)
+)
+
 func endOfItem(code string, start int) int {
+	for furtherAttributeRe.MatchString(code[start:]) {
+		start = endOfAttribute(code, start)
+	}
+
+	if itemRe.MatchString(code[start:]) {
+		return endOfStatement(code, start)
+	}
+
+	return endOfPart(code, start)
+}
+
+func endOfAttribute(code string, start int) int {
+	depth := 0
+
+	for index := start; index < len(code); index++ {
+		switch code[index] {
+		case '[':
+			depth++
+		case ']':
+			depth--
+			if depth == 0 {
+				return index + 1
+			}
+		}
+	}
+
+	return len(code)
+}
+
+func endOfStatement(code string, start int) int {
 	depth := 0
 
 	for index := start; index < len(code); index++ {
 		switch code[index] {
 		case '{', '(', '[':
 			depth++
-		case ')', ']':
+		case ')', ']', '}':
 			depth--
-		case '}':
-			depth--
-			if depth == 0 {
+			if depth < 0 {
+				return index
+			}
+			if depth == 0 && code[index] == '}' {
 				return index + 1
 			}
 		case ';':
@@ -144,6 +182,60 @@ func endOfItem(code string, start int) int {
 	}
 
 	return len(code)
+}
+
+func endOfPart(code string, start int) int {
+	depth, angles := 0, 0
+	inBody := false
+
+	for index := start; index < len(code); index++ {
+		switch code[index] {
+		case '{', '(', '[':
+			depth++
+		case ')', ']', '}':
+			depth--
+			if depth < 0 {
+				return index
+			}
+			if depth == 0 && code[index] == '}' && !inBody && !patternGoesOnRe.MatchString(code[index+1:]) {
+				return index + 1
+			}
+		case '<':
+			if depth == 0 && (!inBody || strings.HasSuffix(code[:index], "::")) {
+				angles++
+			}
+		case '>':
+			switch {
+			case depth > 0 || code[index-1] == '-':
+			case code[index-1] == '=':
+				if armBodyRe.MatchString(code[index+1:]) {
+					return endOfStatement(code, index+1)
+				}
+
+				inBody, angles = true, 0
+			case angles > 0:
+				angles--
+			}
+		case ',', ';':
+			if depth == 0 && (angles == 0 || code[index] == ';') {
+				return index + 1
+			}
+		}
+	}
+
+	return len(code)
+}
+
+func blankOut(expression *regexp.Regexp, code string) string {
+	return expression.ReplaceAllStringFunc(code, func(found string) string {
+		return strings.Map(func(char rune) rune {
+			if char == '\n' {
+				return char
+			}
+
+			return ' '
+		}, found)
+	})
 }
 
 func lineOf(code string, offset int) int {
