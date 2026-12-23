@@ -215,6 +215,24 @@ build:
     dest: ./build/bin
     engine: forge://go-build
 
+  - name: gen-layer-check
+    src: ./cmd/layer-check
+    engine: forge://forge-dev
+
+  - name: layer-check
+    src: ./cmd/layer-check
+    dest: ./build/bin
+    engine: forge://go-build
+
+  - name: gen-rust-check
+    src: ./cmd/rust-check
+    engine: forge://forge-dev
+
+  - name: rust-check
+    src: ./cmd/rust-check
+    dest: ./build/bin
+    engine: forge://go-build
+
   - name: gen-forge-lint
     src: ./cmd/forge-lint
     engine: forge://forge-dev
@@ -320,6 +338,11 @@ test:
     spec:
       command: cargo
       args: ["test", "--manifest-path", "demo/tui-rust/Cargo.toml"]
+
+  - name: demo-tui-rust-layers
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/layer-check
+    spec:
+      rootDir: demo/tui-rust
 
   - name: demo-tui-rust-lint
     runner: forge://generic-test-runner

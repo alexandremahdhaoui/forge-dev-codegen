@@ -1,0 +1,15 @@
+openapi: 3.0.3
+info:
+  title: layer-check Spec Schema
+  version: 0.1.0
+  description: Configuration schema for the layer-check test runner
+
+components:
+  schemas:
+    Spec:
+      type: object
+      description: Configuration for layer-check. Every field is optional.
+      properties:
+        rootDir:
+          type: string
+          description: The directory of the crate. Defaults to the root that forge sends.

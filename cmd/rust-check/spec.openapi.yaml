@@ -1,0 +1,9 @@
+openapi: 3.0.3
+info:
+  title: rust-check Spec Schema
+  version: 0.1.0
+components:
+  schemas:
+    Spec:
+      type: object
+      properties: {}
