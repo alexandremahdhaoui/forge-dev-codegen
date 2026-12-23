@@ -29,12 +29,13 @@ func TestACellThatNamesNoLanguageGetsOneGoLoaderInItsPackage(t *testing.T) {
 	}
 }
 
-func TestARefusedSpecNamesTheBinary(t *testing.T) {
+func TestARefusedSpecNamesTheBinaryAndTheFolderOfTheSpec(t *testing.T) {
 	_, err := NewHandlers().Generate(context.Background(), GenerateInput{
-		Kind: "cli", Name: "demo", OpenapiSpec: strings.Replace(oneKey, "type: string", "type: number", 1),
+		Kind: "cli", Name: "demo", SrcDir: "/repo/cmd/demo", OpenapiSpec: strings.Replace(oneKey, "default:", "defualt:", 1),
 	})
 
-	if err == nil || !strings.HasPrefix(err.Error(), `deriving config keys for "demo": mapping key "addr": `) {
+	if err == nil || !strings.HasPrefix(err.Error(),
+		`deriving config keys for "demo" from the spec in "/repo/cmd/demo": mapping key "addr": unknown key "defualt"`) {
 		t.Fatalf("got %v", err)
 	}
 }

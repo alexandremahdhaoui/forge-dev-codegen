@@ -1,8 +1,13 @@
 package configgen
 
 import (
+	"encoding/json"
 	"fmt"
+	"reflect"
+	"regexp"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"sigs.k8s.io/yaml"
@@ -17,6 +22,14 @@ const (
 	TypeInt      Type = "int"
 	TypeBool     Type = "bool"
 	TypeDuration Type = "duration"
+	TypeEnum     Type = "enum"
+	TypeList     Type = "list"
+	TypeMap      Type = "map"
+)
+
+const (
+	formatConfigFile = "config-file"
+	formatDuration   = "duration"
 )
 
 type Condition struct {
@@ -30,171 +43,380 @@ type Key struct {
 	Env          string
 	Flag         string
 	Default      string
+	DefaultList  []string
+	DefaultMap   map[string]string
+	Values       []string
 	Doc          string
 	Required     bool
 	RequiredWhen *Condition
+	Secret       bool
+	ConfigFile   bool
+	InFile       bool
 }
 
 type Binary struct {
-	Name   string
-	Config []Key
+	Name     string
+	Config   []Key
+	Resolved []Key
 }
 
 type document struct {
 	Components struct {
-		Schemas map[string]schema `json:"schemas"`
+		Schemas map[string]json.RawMessage `json:"schemas"`
 	} `json:"components"`
 }
 
 type schema struct {
-	Type       string              `json:"type"`
-	Properties map[string]property `json:"properties"`
-	Required   []string            `json:"required"`
+	Type       string                     `json:"type"`
+	Properties map[string]json.RawMessage `json:"properties"`
+	Required   []string                   `json:"required"`
 }
 
 type property struct {
-	Type          string     `json:"type"`
-	Format        string     `json:"format"`
-	Description   string     `json:"description"`
-	Default       any        `json:"default"`
-	XEnv          string     `json:"x-env"`
-	XFlag         string     `json:"x-flag"`
-	XRequiredWhen *Condition `json:"x-required-when"`
+	Type                 string          `json:"type"`
+	Format               string          `json:"format"`
+	Description          string          `json:"description"`
+	Default              any             `json:"default"`
+	Enum                 []any           `json:"enum"`
+	Items                json.RawMessage `json:"items"`
+	AdditionalProperties json.RawMessage `json:"additionalProperties"`
+	XEnv                 string          `json:"x-env"`
+	XFlag                string          `json:"x-flag"`
+	XSecret              bool            `json:"x-secret"`
+	XRequiredWhen        json.RawMessage `json:"x-required-when"`
 }
 
+type entry struct {
+	Type string `json:"type"`
+}
+
+var (
+	reference = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+	duration  = regexp.MustCompile(`^\d+(\.\d+)?(ns|us|ms|s|m|h)$`)
+)
+
 func FromOpenAPI(doc []byte, binaryName string) (Binary, error) {
-	var d document
-	if err := yaml.Unmarshal(doc, &d); err != nil {
-		return Binary{}, fmt.Errorf("parsing the OpenAPI document: %w", err)
+	spec, err := specSchema(doc)
+	if err != nil {
+		return Binary{}, err
 	}
 
-	spec, ok := d.Components.Schemas["Spec"]
-	if !ok {
-		return Binary{}, fmt.Errorf("looking up components.schemas.Spec: no Spec schema, nothing decides the config keys")
-	}
+	keys := make([]Key, 0, len(spec.Properties))
 
-	required := map[string]bool{}
-	for _, name := range spec.Required {
-		required[name] = true
-	}
-
-	names := make([]string, 0, len(spec.Properties))
-	for name := range spec.Properties {
-		names = append(names, name)
-	}
-
-	sort.Strings(names)
-
-	keys := make([]Key, 0, len(names))
-
-	for _, name := range names {
-		key, err := keyOf(name, spec.Properties[name], binaryName, required[name])
+	for _, name := range sortedNames(spec.Properties) {
+		key, err := keyOf(name, spec.Properties[name], binaryName, slices.Contains(spec.Required, name))
 		if err != nil {
-			return Binary{}, fmt.Errorf("mapping key %q: %w", name, err)
-		}
-
-		if err := checkCondition(key, spec); err != nil {
 			return Binary{}, fmt.Errorf("mapping key %q: %w", name, err)
 		}
 
 		keys = append(keys, key)
 	}
 
-	if len(keys) == 0 {
-		return Binary{}, fmt.Errorf("reading the Spec schema: no properties, nothing to generate")
+	for i, key := range keys {
+		if err := checkAmong(key, keys[:i], keys); err != nil {
+			return Binary{}, fmt.Errorf("mapping key %q: %w", key.Name, err)
+		}
 	}
 
-	return Binary{Name: binaryName, Config: keys}, nil
+	return resolve(Binary{Name: binaryName, Config: keys})
 }
 
-func keyOf(name string, p property, binaryName string, required bool) (Key, error) {
+func specSchema(doc []byte) (schema, error) {
+	raw, err := yaml.YAMLToJSONStrict(doc)
+	if err != nil {
+		return schema{}, fmt.Errorf("parsing the OpenAPI document: %w", err)
+	}
+
+	var d document
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return schema{}, fmt.Errorf("parsing the OpenAPI document: %w", err)
+	}
+
+	rawSpec, ok := d.Components.Schemas["Spec"]
+	if !ok {
+		return schema{}, fmt.Errorf("looking up components.schemas.Spec: no Spec schema, nothing decides the config keys")
+	}
+
+	var spec schema
+	if err := decode(rawSpec, &spec); err != nil {
+		return schema{}, fmt.Errorf("reading the Spec schema: %w", err)
+	}
+
+	if len(spec.Properties) == 0 {
+		return schema{}, fmt.Errorf("reading the Spec schema: no properties, nothing to generate")
+	}
+
+	for _, name := range spec.Required {
+		if _, ok := spec.Properties[name]; !ok {
+			return schema{}, fmt.Errorf("reading the Spec schema: required names %q, which properties does not declare", name)
+		}
+	}
+
+	return spec, nil
+}
+
+func decode(raw json.RawMessage, into any) error {
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &present); err != nil {
+		return err
+	}
+
+	known := []string{}
+	fields := reflect.TypeOf(into).Elem()
+
+	for i := range fields.NumField() {
+		known = append(known, fields.Field(i).Tag.Get("json"))
+	}
+
+	sort.Strings(known)
+
+	for _, name := range sortedNames(present) {
+		if !slices.Contains(known, name) {
+			return fmt.Errorf("unknown key %q, the keys are %s", name, strings.Join(known, ", "))
+		}
+
+		text := string(present[name])
+		if text == "null" || text == `""` && name != "default" {
+			return fmt.Errorf("key %q has no value", name)
+		}
+	}
+
+	return json.Unmarshal(raw, into)
+}
+
+func sortedNames[T any](from map[string]T) []string {
+	names := make([]string, 0, len(from))
+	for name := range from {
+		names = append(names, name)
+	}
+
+	sort.Strings(names)
+
+	return names
+}
+
+func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (Key, error) {
+	var p property
+	if err := decode(raw, &p); err != nil {
+		return Key{}, err
+	}
+
 	t, err := keyType(p)
 	if err != nil {
 		return Key{}, err
 	}
 
-	def, err := defaultString(p.Default)
-	if err != nil {
-		return Key{}, err
+	if t != TypeString && !required && p.Default == nil {
+		return Key{}, fmt.Errorf("a key of type %s needs required: true or a default, an empty text is no %s", t, t)
 	}
 
-	if t != TypeString && !required && def == "" {
-		return Key{}, fmt.Errorf("a %s key needs required: true or a default, an empty string parses as neither", t)
+	if required && p.Default != nil {
+		return Key{}, fmt.Errorf("it sits in required and carries a default, a required key never reads its default")
 	}
 
-	flag := p.XFlag
-	if flag == "" {
-		flag = strings.ReplaceAll(rustname.Snake(name), "_", "-")
+	key := Key{
+		Name:       name,
+		Type:       t,
+		Flag:       p.XFlag,
+		Env:        p.XEnv,
+		Doc:        p.Description,
+		Required:   required,
+		Secret:     p.XSecret,
+		ConfigFile: p.Format == formatConfigFile,
 	}
 
-	env := p.XEnv
-	if env == "" {
-		env = rustname.Upper(binaryName) + "_" + rustname.Upper(name)
+	if key.Flag == "" {
+		key.Flag = strings.ReplaceAll(rustname.Snake(name), "_", "-")
 	}
 
-	return Key{
-		Name:         name,
-		Type:         t,
-		Flag:         flag,
-		Env:          env,
-		Default:      def,
-		Doc:          p.Description,
-		Required:     required,
-		RequiredWhen: p.XRequiredWhen,
-	}, nil
+	if key.Env == "" {
+		key.Env = rustname.Upper(binaryName) + "_" + rustname.Upper(name)
+	}
+
+	if p.XRequiredWhen != nil {
+		key.RequiredWhen = &Condition{}
+		if err := decode(p.XRequiredWhen, key.RequiredWhen); err != nil {
+			return Key{}, fmt.Errorf("reading x-required-when: %w", err)
+		}
+	}
+
+	if t == TypeEnum {
+		if key.Values, err = enumValues(p.Enum); err != nil {
+			return Key{}, err
+		}
+	}
+
+	return withDefault(key, p.Default)
 }
 
-func checkCondition(key Key, spec schema) error {
-	when := key.RequiredWhen
-	if when == nil {
-		return nil
+func keyType(p property) (Type, error) {
+	for _, misplaced := range []struct {
+		key     string
+		present bool
+		on      string
+	}{
+		{"format", p.Format != "", "string"},
+		{"enum", p.Enum != nil, "string"},
+		{"items", p.Items != nil, "array"},
+		{"additionalProperties", p.AdditionalProperties != nil, "object"},
+	} {
+		if misplaced.present && p.Type != misplaced.on {
+			return "", fmt.Errorf("%s generates nothing on a key of type %q", misplaced.key, p.Type)
+		}
 	}
 
-	if key.Required {
-		return fmt.Errorf("it sits in required and carries x-required-when, a key is required always or only when a choice picks it")
+	switch p.Type {
+	case "string":
+		return stringType(p)
+	case "integer":
+		return TypeInt, nil
+	case "boolean":
+		return TypeBool, nil
+	case "array":
+		return TypeList, checkEntry(p.Items, "a list declares items: { type: string }", "a list holds strings only, its items have")
+	case "object":
+		return TypeMap, checkEntry(p.AdditionalProperties, "a map declares additionalProperties: { type: string }", "a map holds strings only, its entries have")
+	default:
+		return "", fmt.Errorf("type %q is not a config type; string, integer, boolean, array or object", p.Type)
+	}
+}
+
+func stringType(p property) (Type, error) {
+	switch {
+	case p.Enum != nil && p.Format != "":
+		return "", fmt.Errorf("enum and format exclude each other")
+	case p.Enum != nil:
+		return TypeEnum, nil
+	case p.Format == formatDuration:
+		return TypeDuration, nil
+	case p.Format == "" || p.Format == formatConfigFile:
+		return TypeString, nil
+	default:
+		return "", fmt.Errorf("format %q generates nothing, the formats are %s, %s", p.Format, formatConfigFile, formatDuration)
+	}
+}
+
+func checkEntry(raw json.RawMessage, missing, wrong string) error {
+	if raw == nil {
+		return fmt.Errorf("%s", missing)
 	}
 
-	choice, ok := spec.Properties[when.Key]
-	if !ok {
-		return fmt.Errorf("x-required-when names %q, which the Spec schema does not declare", when.Key)
+	var e entry
+	if err := decode(raw, &e); err != nil {
+		return fmt.Errorf("reading the entry type: %w", err)
 	}
 
-	if choice.XRequiredWhen != nil {
-		return fmt.Errorf(
-			"x-required-when names %q, which itself carries x-required-when, a choice resolves before every key that waits on it",
-			when.Key)
-	}
-
-	if t, err := keyType(choice); err == nil && t != TypeString {
-		return fmt.Errorf("x-required-when names %q, which is a %s key, a choice is a string", when.Key, t)
-	}
-
-	if when.Equals == "" {
-		return fmt.Errorf("x-required-when names no value to equal")
+	if e.Type != "string" {
+		return fmt.Errorf("%s the type %q", wrong, e.Type)
 	}
 
 	return nil
 }
 
-func keyType(p property) (Type, error) {
-	switch {
-	case p.Type == "string" && p.Format == "duration":
-		return TypeDuration, nil
-	case p.Type == "string":
-		return TypeString, nil
-	case p.Type == "integer":
-		return TypeInt, nil
-	case p.Type == "boolean":
-		return TypeBool, nil
-	default:
-		return "", fmt.Errorf("type %q is not a config type; string, integer, boolean or string+duration", p.Type)
+func enumValues(raw []any) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("enum lists no value")
 	}
+
+	values, err := stringsOf("enum", raw)
+	if err != nil {
+		return nil, err
+	}
+
+	for i, value := range values {
+		for _, earlier := range values[:i] {
+			if strings.EqualFold(earlier, value) {
+				return nil, fmt.Errorf("enum values %q and %q are equal, letter case is ignored", earlier, value)
+			}
+		}
+	}
+
+	return values, nil
+}
+
+func stringsOf(owner string, raw []any) ([]string, error) {
+	values := make([]string, 0, len(raw))
+
+	for _, v := range raw {
+		value, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("%s holds %v, which is not a string, put it in quotes", owner, v)
+		}
+
+		values = append(values, value)
+	}
+
+	return values, nil
+}
+
+func withDefault(key Key, raw any) (Key, error) {
+	if raw == nil {
+		return key, nil
+	}
+
+	var err error
+
+	switch key.Type {
+	case TypeList:
+		list, ok := raw.([]any)
+		if !ok {
+			return Key{}, fmt.Errorf("default %v is not a list", raw)
+		}
+
+		if key.DefaultList, err = stringsOf("default", list); err != nil {
+			return Key{}, err
+		}
+
+		return key, refuseReferences(key.DefaultList)
+	case TypeMap:
+		entries, ok := raw.(map[string]any)
+		if !ok {
+			return Key{}, fmt.Errorf("default %v is not a map", raw)
+		}
+
+		key.DefaultMap = map[string]string{}
+
+		for _, name := range sortedNames(entries) {
+			value, err := stringsOf("default", []any{entries[name]})
+			if err != nil {
+				return Key{}, err
+			}
+
+			key.DefaultMap[name] = value[0]
+
+			if err := refuseReferences(value); err != nil {
+				return Key{}, err
+			}
+		}
+
+		return key, nil
+	}
+
+	if key.Type != TypeInt && key.Type != TypeBool {
+		if _, err := stringsOf("default", []any{raw}); err != nil {
+			return Key{}, err
+		}
+	}
+
+	if key.Default, err = defaultString(raw); err != nil {
+		return Key{}, err
+	}
+
+	return key, checkDefault(key)
+}
+
+func refuseReferences(values []string) error {
+	for _, value := range values {
+		if reference.MatchString(value) {
+			return fmt.Errorf("default %q names a key, only the default of a string key can do so", value)
+		}
+	}
+
+	return nil
 }
 
 func defaultString(v any) (string, error) {
 	switch d := v.(type) {
-	case nil:
-		return "", nil
 	case string:
 		return d, nil
 	case bool:
@@ -208,4 +430,185 @@ func defaultString(v any) (string, error) {
 	default:
 		return "", fmt.Errorf("default %v has no string form", v)
 	}
+}
+
+func checkDefault(key Key) error {
+	switch key.Type {
+	case TypeInt:
+		if _, err := strconv.ParseInt(key.Default, 10, 64); err != nil {
+			return fmt.Errorf("default %q is not an integer", key.Default)
+		}
+	case TypeBool:
+		if _, err := strconv.ParseBool(key.Default); err != nil {
+			return fmt.Errorf("default %q is not a boolean", key.Default)
+		}
+	case TypeDuration:
+		if !duration.MatchString(key.Default) {
+			return fmt.Errorf("default %q is not one number with a unit among ns, us, ms, s, m, h", key.Default)
+		}
+	case TypeEnum:
+		if !slices.Contains(key.Values, key.Default) {
+			return fmt.Errorf("default %q is not one of %s", key.Default, strings.Join(key.Values, ", "))
+		}
+	}
+
+	return nil
+}
+
+func checkAmong(key Key, earlier, all []Key) error {
+	for _, other := range earlier {
+		if other.Env == key.Env {
+			return fmt.Errorf("the environment variable %s already belongs to key %q", key.Env, other.Name)
+		}
+
+		if other.Flag == key.Flag {
+			return fmt.Errorf("the flag --%s already belongs to key %q", key.Flag, other.Name)
+		}
+
+		if other.ConfigFile && key.ConfigFile {
+			return fmt.Errorf("format %s already belongs to key %q, a binary reads one config file", formatConfigFile, other.Name)
+		}
+	}
+
+	for _, name := range key.References() {
+		named, ok := find(all, name)
+		if !ok {
+			return fmt.Errorf("default %q names %q, which the Spec schema does not declare", key.Default, name)
+		}
+
+		if named.Type != TypeString {
+			return fmt.Errorf("default %q names %q, which is a key of type %s, a default names string keys only", key.Default, name, named.Type)
+		}
+	}
+
+	return checkCondition(key, all)
+}
+
+func checkCondition(key Key, all []Key) error {
+	when := key.RequiredWhen
+	if when == nil {
+		return nil
+	}
+
+	if key.Required {
+		return fmt.Errorf("it sits in required and carries x-required-when, a key is required always or only when a choice picks it")
+	}
+
+	choice, ok := find(all, when.Key)
+	if !ok {
+		return fmt.Errorf("x-required-when names %q, which the Spec schema does not declare", when.Key)
+	}
+
+	if choice.RequiredWhen != nil {
+		return fmt.Errorf(
+			"x-required-when names %q, which itself carries x-required-when, a choice resolves before every key that waits on it",
+			when.Key)
+	}
+
+	if choice.Type != TypeString && choice.Type != TypeEnum {
+		return fmt.Errorf("x-required-when names %q, which is a %s key, a choice is a string", when.Key, choice.Type)
+	}
+
+	if when.Equals == "" {
+		return fmt.Errorf("x-required-when names no value to equal")
+	}
+
+	if choice.Type == TypeEnum && !slices.Contains(choice.Values, when.Equals) {
+		return fmt.Errorf("x-required-when waits for %q, the values of %s are %s", when.Equals, when.Key, strings.Join(choice.Values, ", "))
+	}
+
+	return nil
+}
+
+func find(keys []Key, name string) (Key, bool) {
+	i := slices.IndexFunc(keys, func(k Key) bool { return k.Name == name })
+	if i == -1 {
+		return Key{}, false
+	}
+
+	return keys[i], true
+}
+
+func (k Key) References() []string {
+	names := []string{}
+
+	if k.Type != TypeString {
+		return names
+	}
+
+	for _, match := range reference.FindAllStringSubmatch(k.Default, -1) {
+		names = append(names, match[1])
+	}
+
+	return names
+}
+
+func (k Key) needs() []string {
+	if k.RequiredWhen == nil {
+		return k.References()
+	}
+
+	return append(k.References(), k.RequiredWhen.Key)
+}
+
+func resolve(b Binary) (Binary, error) {
+	order := []string{}
+
+	var visit func(name string, path []string) error
+
+	visit = func(name string, path []string) error {
+		if slices.Contains(order, name) {
+			return nil
+		}
+
+		if slices.Contains(path, name) {
+			return fmt.Errorf("ordering the keys: %s", strings.Join(append(path, name), " needs "))
+		}
+
+		key, _ := find(b.Config, name)
+
+		for _, needed := range key.needs() {
+			if err := visit(needed, append(path, name)); err != nil {
+				return err
+			}
+		}
+
+		order = append(order, name)
+
+		return nil
+	}
+
+	file := slices.IndexFunc(b.Config, func(k Key) bool { return k.ConfigFile })
+	if file != -1 {
+		if err := visit(b.Config[file].Name, nil); err != nil {
+			return Binary{}, err
+		}
+
+		for i, key := range b.Config {
+			b.Config[i].InFile = !slices.Contains(order, key.Name)
+		}
+
+		if len(order) == len(b.Config) {
+			return Binary{}, fmt.Errorf("reading the Spec schema: the path of the config file depends on every key, the file can hold no entry")
+		}
+	}
+
+	for _, waits := range []bool{false, true} {
+		for _, key := range b.Config {
+			if (key.RequiredWhen != nil) != waits {
+				continue
+			}
+
+			if err := visit(key.Name, nil); err != nil {
+				return Binary{}, err
+			}
+		}
+	}
+
+	for _, name := range order {
+		key, _ := find(b.Config, name)
+		b.Resolved = append(b.Resolved, key)
+	}
+
+	return b, nil
 }

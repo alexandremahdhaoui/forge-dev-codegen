@@ -12,7 +12,7 @@ func NewHandlers() Handlers {
 		Generate: func(_ context.Context, input GenerateInput) (*GenerateOutput, error) {
 			binary, err := configgen.FromOpenAPI([]byte(input.OpenapiSpec), input.Name)
 			if err != nil {
-				return nil, fmt.Errorf("deriving config keys for %q: %w", input.Name, err)
+				return nil, fmt.Errorf("deriving config keys for %q from the spec in %q: %w", input.Name, input.SrcDir, err)
 			}
 
 			pkg := input.PackageName

@@ -9,7 +9,7 @@ import (
 )
 
 func emitGo(pkg string, b Binary) (File, error) {
-	if err := refuseRequiredWhen(LangGo, b); err != nil {
+	if err := refuseRustOnly(LangGo, b); err != nil {
 		return File{}, err
 	}
 

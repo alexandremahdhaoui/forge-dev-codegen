@@ -13,23 +13,100 @@ configGenerator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/con
 
 Each property of the Spec schema becomes one typed key.
 
-| Declaration | Key |
-|---|---|
-| `type: string` | text |
-| `type: string` with `format: duration` | a duration such as `1500ms`, stored as whole milliseconds |
-| `type: integer` | a whole number |
-| `type: boolean` | true or false |
+| Declaration | Key | Languages |
+|---|---|---|
+| `type: string` | text | all |
+| `type: string` with `format: duration` | a duration such as `1500ms`, stored as whole milliseconds | all |
+| `type: integer` | a whole number | all |
+| `type: boolean` | true or false | all |
+| `type: string` with `enum: [yaml, json]` | one of the listed values, letter case is ignored | Rust |
+| `type: array` with `items: { type: string }` | a list of texts | Rust |
+| `type: object` with `additionalProperties: { type: string }` | a map from text to text | Rust |
+| `type: string` with `format: config-file` | the path of the config file | Rust |
 
 The flag is the key in kebab case. The environment variable is the name of
 the binary and the key in upper case. `x-flag` and `x-env` replace the
 derived names. A key that is not text needs a default or a place in
-`required`, because an empty text is no number, boolean or duration.
+`required`.
+
+The emitters for Go, Python and TypeScript refuse a key of a Rust only kind
+by name.
+
+## Refused specs
+
+Every key in the Spec schema generates code, or the generator refuses the
+key by name. The generator refuses an unknown key, a key with no value, a
+key written twice, a required key with a default, a default that does not
+parse as its type, and two keys with one flag or one environment variable.
+A text that YAML reads as a number or a boolean needs quotes in a default
+and in an enum.
 
 ## Order of precedence
 
-A flag wins over an environment variable. An environment variable wins over
-the default. The loader refuses a required key with no value and a flag
-that the Spec schema does not declare.
+1. The flag.
+2. The environment variable.
+3. The config file.
+4. The default.
+
+A higher source replaces a whole list or a whole map. The loader never
+merges two sources. The loader refuses a required key with no value and a
+flag that the Spec schema does not declare.
+
+## Lists and maps
+
+```yaml
+tags: { type: array, items: { type: string }, default: [] }
+labels: { type: object, additionalProperties: { type: string }, default: { team: core } }
+```
+
+| Source | List | Map |
+|---|---|---|
+| flag | `--tags a --tags b` | `--labels team=core --labels tier=one` |
+| environment variable | `DEMO_TAGS=a,b` | `DEMO_LABELS=team=core,tier=one` |
+| config file | `tags: [a, b]` | `labels: { team: core, tier: one }` |
+
+An empty environment variable gives an empty list or an empty map. An entry
+that contains a comma needs the flag or the config file.
+
+## A default that names another key
+
+The default of a text key can name other text keys in braces. The loader
+resolves the named keys first.
+
+```yaml
+homeDir: { type: string, x-env: HOME }
+stateDir: { type: string, default: "{homeDir}/.local/state/demo" }
+```
+
+The generator refuses an unknown name, a name of a key that is not text and
+two defaults that name each other.
+
+## Config file
+
+One key can carry `format: config-file`. The loader reads that file as YAML.
+The names of the entries are the names of the keys.
+
+```yaml
+homeDir: { type: string, x-env: HOME }
+configFile: { type: string, format: config-file, default: "{homeDir}/.config/demo/config.yaml" }
+output: { type: string, enum: [yaml, json], default: yaml }
+```
+
+- A missing file at the default path sets nothing.
+- A missing file named by a flag or an environment variable is refused.
+- An empty path reads no file.
+- An unknown entry is refused with the file, the line and the known entries.
+- An entry with no value and an entry written twice are refused.
+- An entry for `configFile` or `homeDir` is refused, because the path of the
+  file depends on both keys. The message names the flag and the environment
+  variable to use.
+- A text in the file stays as written, so `version: 1.10` gives `1.10`.
+- A wrong value in the file is refused even when a flag replaces the value.
+- A parse error shows the lines of the file only while no key carries
+  `x-secret: true`.
+
+The Rust crate that holds such a loader needs `serde` with the feature
+`derive` and `serde-saphyr` 3.1. A loader with no config file needs no crate.
 
 ## A key that waits on a choice
 
@@ -47,8 +124,8 @@ account_sqlite_path:
 
 The generator refuses a waiting key that sits in `required`, a choice that
 the schema does not declare, a choice that waits itself, a choice that is
-no text and an empty `equals`. Only Rust reads `x-required-when`. The Go,
-Python and TypeScript emitters refuse a key that carries it by name.
+no text and no enum, and a value that the enum does not list. Only Rust
+reads `x-required-when`.
 
 ## JSON
 

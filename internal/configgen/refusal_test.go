@@ -1,0 +1,190 @@
+package configgen_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+)
+
+func TestASpecKeyThatWouldGenerateNothingIsRefusedByName(t *testing.T) {
+	const properties = "unknown key %s, the keys are additionalProperties, default, description, enum, format, items, type, x-env, x-flag, x-required-when, x-secret"
+
+	for _, tc := range []struct {
+		name string
+		spec string
+		want string
+	}{
+		{
+			"an unknown key of the Spec schema",
+			specOf("addr: { type: string }") + "      requierd: [addr]\n",
+			`reading the Spec schema: unknown key "requierd", the keys are properties, required, type`,
+		},
+		{
+			"an unknown key of a property",
+			specOf("addr: { type: string, defualt: x }"),
+			`mapping key "addr": ` + strings.Replace(properties, "%s", `"defualt"`, 1),
+		},
+		{
+			"an unknown key of a condition",
+			specOf(strings.Replace(waitingKey, "equals:", "equal:", 1)),
+			`mapping key "path": reading x-required-when: unknown key "equal", the keys are equals, key`,
+		},
+		{
+			"an unknown key of the items",
+			specOf("tags: { type: array, default: [], items: { type: string, format: path } }"),
+			`mapping key "tags": reading the entry type: unknown key "format", the keys are type`,
+		},
+		{
+			"a key with no value",
+			specOf("addr: { type: string, default: }"),
+			`mapping key "addr": key "default" has no value`,
+		},
+		{
+			"a key written twice",
+			specOf("addr: { type: string }\naddr: { type: integer, default: 1 }"),
+			`parsing the OpenAPI document: `,
+		},
+		{
+			"a required name that is no property",
+			specOf("addr: { type: string }") + "      required: [adr]\n",
+			`reading the Spec schema: required names "adr", which properties does not declare`,
+		},
+		{
+			"a key with an empty text",
+			specOf(`addr: { type: string, format: "" }`),
+			`mapping key "addr": key "format" has no value`,
+		},
+		{
+			"an unknown format",
+			specOf("addr: { type: string, format: directory }"),
+			`mapping key "addr": format "directory" generates nothing, the formats are config-file, duration`,
+		},
+		{
+			"a format on a number",
+			specOf("count: { type: integer, format: int64, default: 1 }"),
+			`mapping key "count": format generates nothing on a key of type "integer"`,
+		},
+		{
+			"an enum on a number",
+			specOf("count: { type: integer, enum: [a], default: 1 }"),
+			`mapping key "count": enum generates nothing on a key of type "integer"`,
+		},
+		{
+			"an enum on a duration",
+			specOf("wait: { type: string, format: duration, enum: [5s], default: 5s }"),
+			`mapping key "wait": enum and format exclude each other`,
+		},
+		{
+			"items on a string",
+			specOf("tags: { type: string, items: { type: string } }"),
+			`mapping key "tags": items generates nothing on a key of type "string"`,
+		},
+		{
+			"additionalProperties on a list",
+			specOf("tags: { type: array, default: [], items: { type: string }, additionalProperties: { type: string } }"),
+			`mapping key "tags": additionalProperties generates nothing on a key of type "array"`,
+		},
+		{
+			"a required key with a default",
+			specOf("addr: { type: string, default: x }") + "      required: [addr]\n",
+			`mapping key "addr": it sits in required and carries a default, a required key never reads its default`,
+		},
+		{
+			"two keys with one environment variable",
+			specOf("a: { type: string, x-env: SAME }\nb: { type: string, x-env: SAME }"),
+			`mapping key "b": the environment variable SAME already belongs to key "a"`,
+		},
+		{
+			"two keys with one flag",
+			specOf("fooBar: { type: string, x-env: A }\nfoo_bar: { type: string, x-env: B }"),
+			`mapping key "foo_bar": the flag --foo-bar already belongs to key "fooBar"`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := refusalOf(t, tc.spec); !strings.Contains(got, tc.want) {
+				t.Fatalf("got  %s\nwant %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAWrongValueInTheSpecIsRefusedByName(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		spec string
+		want string
+	}{
+		{"an integer default that is no integer", "count: { type: integer, default: many }", `mapping key "count": default "many" is not an integer`},
+		{"a boolean default that is no boolean", "verbose: { type: boolean, default: maybe }", `mapping key "verbose": default "maybe" is not a boolean`},
+		{"a string default that YAML reads as a number", "version: { type: string, default: 1.10 }", `mapping key "version": default holds 1.1, which is not a string, put it in quotes`},
+		{"a duration default with no unit", `wait: { type: string, format: duration, default: "5" }`, `mapping key "wait": default "5" is not one number with a unit among ns, us, ms, s, m, h`},
+		{"an enum with no values", "output: { type: string, enum: [], default: a }", `mapping key "output": enum lists no value`},
+		{"an enum value that is no string", "output: { type: string, enum: [yaml, on], default: yaml }", `mapping key "output": enum holds true, which is not a string, put it in quotes`},
+		{"two enum values that differ only in case", "output: { type: string, enum: [yaml, YAML], default: yaml }", `mapping key "output": enum values "yaml" and "YAML" are equal, letter case is ignored`},
+		{"an enum default outside the enum", "output: { type: string, enum: [yaml, json], default: xml }", `mapping key "output": default "xml" is not one of yaml, json`},
+		{"an enum with no value to start from", "output: { type: string, enum: [yaml, json] }", `mapping key "output": a key of type enum needs required: true or a default`},
+		{"a list with no items", "tags: { type: array, default: [] }", `mapping key "tags": a list declares items: { type: string }`},
+		{"a list of numbers", "tags: { type: array, default: [], items: { type: integer } }", `mapping key "tags": a list holds strings only, its items have the type "integer"`},
+		{"a list with no value to start from", "tags: { type: array, items: { type: string } }", `mapping key "tags": a key of type list needs required: true or a default`},
+		{"a list default that is no list", "tags: { type: array, default: a, items: { type: string } }", `mapping key "tags": default a is not a list`},
+		{"a list default that holds a number", "tags: { type: array, default: [1.10], items: { type: string } }", `mapping key "tags": default holds 1.1, which is not a string, put it in quotes`},
+		{"a map with no entry type", "labels: { type: object, default: {} }", `mapping key "labels": a map declares additionalProperties: { type: string }`},
+		{"a map of numbers", "labels: { type: object, default: {}, additionalProperties: { type: integer } }", `mapping key "labels": a map holds strings only, its entries have the type "integer"`},
+		{"a map default that is no map", "labels: { type: object, default: [a], additionalProperties: { type: string } }", `mapping key "labels": default [a] is not a map`},
+		{"a map default that holds a number", "labels: { type: object, default: { a: 1 }, additionalProperties: { type: string } }", `mapping key "labels": default holds 1, which is not a string, put it in quotes`},
+		{"a default that names an unknown key", `path: { type: string, default: "{home}/x" }`, `mapping key "path": default "{home}/x" names "home", which the Spec schema does not declare`},
+		{"a default that names a number", "count: { type: integer, default: 1 }\n" + `path: { type: string, default: "{count}/x" }`, `mapping key "path": default "{count}/x" names "count", which is a key of type int, a default names string keys only`},
+		{"a list default that names a key", "home: { type: string }\n" + `tags: { type: array, default: ["{home}/x"], items: { type: string } }`, `mapping key "tags": default "{home}/x" names a key, only the default of a string key can do so`},
+		{"two defaults that name each other", `a: { type: string, default: "{b}" }` + "\n" + `b: { type: string, default: "{a}" }`, `ordering the keys: a needs b needs a`},
+		{"a choice whose default names the key that waits on it", `a: { type: string, default: "{b}" }` + "\n" + `b: { type: string, x-required-when: { key: a, equals: x } }`, `ordering the keys: a needs b needs a`},
+		{"a condition on a value that the enum does not hold", "path: { type: string, x-required-when: { key: store, equals: disk } }\nstore: { type: string, enum: [memory], default: memory }", `mapping key "path": x-required-when waits for "disk", the values of store are memory`},
+		{"two config files", "a: { type: string, format: config-file }\nb: { type: string, format: config-file }\nc: { type: string }", `mapping key "b": format config-file already belongs to key "a", a binary reads one config file`},
+		{"a config file that can hold no entry", `a: { type: string, format: config-file, default: "{b}" }` + "\nb: { type: string }", `reading the Spec schema: the path of the config file depends on every key, the file can hold no entry`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := refusalOf(t, specOf(tc.spec)); !strings.Contains(got, tc.want) {
+				t.Fatalf("got  %s\nwant %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAnEnumValueThatGivesNoRustVariantIsRefusedByName(t *testing.T) {
+	for values, want := range map[string]string{
+		`["0444", x]`: `key "mode": enum value "0444" gives no Rust variant name`,
+		`[self, x]`:   `key "mode": enum value "self" gives no Rust variant name`,
+		`["", x]`:     `key "mode": enum value "" gives no Rust variant name`,
+		`[a-b, a_b]`:  `key "mode": enum values "a-b" and "a_b" both give the Rust variant AB`,
+	} {
+		_, err := emit(t, configgen.LangRust, specOf("mode: { type: string, enum: "+values+", x-env: MODE }")+"      required: [mode]\n")
+
+		if err == nil || err.Error() != want {
+			t.Errorf("got  %v\nwant %s", err, want)
+		}
+	}
+}
+
+func TestALanguageWithoutAFeatureRefusesItByName(t *testing.T) {
+	for _, language := range languages {
+		if language == configgen.LangRust {
+			continue
+		}
+
+		for spec, feature := range map[string]string{
+			waitingKey: `key "path" is required only when store is sqlite`,
+			"output: { type: string, enum: [a], default: a }":                               `key "output" is an enum`,
+			"tags: { type: array, items: { type: string }, default: [] }":                   `key "tags" is a list`,
+			"labels: { type: object, additionalProperties: { type: string }, default: {} }": `key "labels" is a map`,
+			"file: { type: string, format: config-file }\nname: { type: string }":           `key "file" names a config file`,
+			"home: { type: string }\n" + `state: { type: string, default: "{home}/state" }`: `key "state" derives its default from another key`,
+		} {
+			_, err := emit(t, language, specOf(spec))
+
+			want := feature + " and the " + language + " emitter has no such rule yet"
+			if err == nil || err.Error() != want {
+				t.Errorf("got  %v\nwant %s", err, want)
+			}
+		}
+	}
+}

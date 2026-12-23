@@ -7,7 +7,7 @@ import (
 )
 
 func emitPython(b Binary) (File, error) {
-	if err := refuseRequiredWhen(LangPython, b); err != nil {
+	if err := refuseRustOnly(LangPython, b); err != nil {
 		return File{}, err
 	}
 

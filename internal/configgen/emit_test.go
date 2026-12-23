@@ -112,6 +112,27 @@ func TestTheRustLoaderResolvesAChoiceBeforeTheKeyThatWaitsOnIt(t *testing.T) {
 	}
 }
 
+func TestTheRustLoaderShowsTheLinesOfAWrongFileOnlyWhileNoKeyIsSecret(t *testing.T) {
+	const spec = "file: { type: string, format: config-file }\ntoken: { type: string }"
+
+	for shown, text := range map[string]string{
+		"true":  spec,
+		"false": strings.Replace(spec, "token: { type: string }", "token: { type: string, x-secret: true }", 1),
+	} {
+		if body := emitted(t, configgen.LangRust, specOf(text)); !strings.Contains(body, "with_snippet: "+shown+" ") {
+			t.Errorf("the output misses with_snippet: %s\n%s", shown, body)
+		}
+	}
+}
+
+func TestTheRustLoaderNeedsNoCrateWhileTheSpecNamesNoConfigFile(t *testing.T) {
+	body := emitted(t, configgen.LangRust, specOf("tags: { type: array, items: { type: string }, default: [] }"))
+
+	if strings.Contains(body, "serde") {
+		t.Fatalf("the output uses serde\n%s", body)
+	}
+}
+
 func TestALanguageWithoutWaitingKeysRefusesOneByName(t *testing.T) {
 	for _, language := range languages {
 		if language == configgen.LangRust {

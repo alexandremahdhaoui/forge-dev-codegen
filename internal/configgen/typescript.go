@@ -8,7 +8,7 @@ import (
 )
 
 func emitTypeScript(b Binary) (File, error) {
-	if err := refuseRequiredWhen(LangTypeScript, b); err != nil {
+	if err := refuseRustOnly(LangTypeScript, b); err != nil {
 		return File{}, err
 	}
 

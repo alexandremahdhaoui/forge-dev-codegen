@@ -110,7 +110,7 @@ func TestASpecTheGeneratorCannotEmitIsRefusedByName(t *testing.T) {
 		{
 			"a typed key with no value",
 			specOf("count: { type: integer }"),
-			`mapping key "count": a int key needs required: true or a default`,
+			`mapping key "count": a key of type int needs required: true or a default`,
 		},
 		{
 			"a waiting key that is also required",
@@ -135,7 +135,7 @@ func TestASpecTheGeneratorCannotEmitIsRefusedByName(t *testing.T) {
 		{
 			"a waiting key on an empty value",
 			specOf(strings.Replace(waitingKey, "equals: sqlite", `equals: ""`, 1)),
-			`mapping key "path": x-required-when names no value to equal`,
+			`mapping key "path": reading x-required-when: key "equals" has no value`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

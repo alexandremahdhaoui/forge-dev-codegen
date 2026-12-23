@@ -37,13 +37,28 @@ func Emit(language, pkg string, b Binary) (File, error) {
 	}
 }
 
-func refuseRequiredWhen(language string, b Binary) error {
+func refuseRustOnly(language string, b Binary) error {
 	for _, k := range b.Config {
-		if k.RequiredWhen != nil {
-			return fmt.Errorf(
-				"key %q is required only when %s is %s and the %s emitter has no such rule yet",
-				k.Name, k.RequiredWhen.Key, k.RequiredWhen.Equals, language)
+		feature := ""
+
+		switch {
+		case k.RequiredWhen != nil:
+			feature = fmt.Sprintf("is required only when %s is %s", k.RequiredWhen.Key, k.RequiredWhen.Equals)
+		case k.Type == TypeEnum:
+			feature = "is an enum"
+		case k.Type == TypeList:
+			feature = "is a list"
+		case k.Type == TypeMap:
+			feature = "is a map"
+		case k.ConfigFile:
+			feature = "names a config file"
+		case len(k.References()) > 0:
+			feature = "derives its default from another key"
+		default:
+			continue
 		}
+
+		return fmt.Errorf("key %q %s and the %s emitter has no such rule yet", k.Name, feature, language)
 	}
 
 	return nil
