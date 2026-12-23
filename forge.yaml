@@ -233,6 +233,24 @@ build:
     dest: ./build/bin
     engine: forge://go-build
 
+  - name: gen-configgen-gen
+    src: ./cmd/configgen-gen
+    engine: forge://forge-dev
+
+  - name: configgen-gen
+    src: ./cmd/configgen-gen
+    dest: ./build/bin
+    engine: forge://go-build
+
+  - name: gen-demo-cli-configgen
+    src: ./cmd/demo-cli-configgen
+    engine: forge://forge-dev
+
+  - name: demo-cli-configgen
+    src: ./cmd/demo-cli-configgen
+    dest: ./build/bin
+    engine: forge://go-build
+
   - name: gen-demo-cli-go-cobra
     src: ./cmd/demo-cli-go-cobra
     engine: forge://forge-dev

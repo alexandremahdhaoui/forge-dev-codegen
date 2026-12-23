@@ -1,0 +1,31 @@
+openapi: 3.0.3
+info:
+  title: demo-cli-configgen Spec Schema
+  version: 0.1.0
+components:
+  schemas:
+    Spec:
+      type: object
+      properties:
+        greeting:
+          type: string
+          default: hello
+          description: The greeting to answer with.
+        count:
+          type: integer
+          default: 2
+          description: How many times to greet.
+        verbose:
+          type: boolean
+          default: false
+          description: Chatty mode.
+        shutdownTimeout:
+          type: string
+          format: duration
+          default: 1500ms
+          description: How long to wait before giving up.
+        token:
+          type: string
+          description: The secret nothing defaults.
+      required:
+        - token
