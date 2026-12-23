@@ -80,16 +80,29 @@ func gatedInput(srcDir string, gate map[string]interface{}) GenerateInput {
 	}
 }
 
-func TestAGateCarryingAnUnknownKeyIsRefusedByName(t *testing.T) {
-	_, err := NewHandlers().Generate(context.Background(), gatedInput(t.TempDir(), map[string]interface{}{
-		"adapters": []interface{}{"secret"},
-		"field":    "secret",
-		"timeout":  "2s",
-	}))
+func TestAGateThatBreaksItsFormIsRefusedNamingTheAllowedKeys(t *testing.T) {
+	block := map[string]interface{}{"port": "WorldClient"}
 
-	want := `reading layout.gate: it carries key "timeout", a gate carries field, adapters and client`
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("want a refusal naming %q, got %v", want, err)
+	for name, tc := range map[string]struct {
+		key   string
+		value interface{}
+		want  string
+	}{
+		"an unknown key":                 {"timeout", "2s", `reading layout.gate: it carries key "timeout", a gate carries field, adapters and spec`},
+		"a client block beside adapters": {"client", block, `reading layout.gate: it carries key "client", a gate carries field, adapters and spec`},
+		"an unknown setting":             {"spec", map[string]interface{}{"client": block, "timeout": "2s"}, `reading layout.gate: its spec holds the setting "timeout", the settings of a gate are client`},
+		"an empty spec":                  {"spec", map[string]interface{}{}, "reading layout.gate: its spec is an object that holds client, not map[]"},
+		"a spec that is a text":          {"spec", "client", "reading layout.gate: its spec is an object that holds client, not client"},
+		"a client setting with no value": {"spec", map[string]interface{}{"client": nil}, "reading layout.gate: its spec is an object that holds client, not map[client:<nil>]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := NewHandlers().Generate(context.Background(), gatedInput(t.TempDir(), map[string]interface{}{
+				"adapters": []interface{}{"secret"}, "field": "secret", tc.key: tc.value,
+			}))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want a refusal naming %q, got %v", tc.want, err)
+			}
+		})
 	}
 }
 
@@ -117,11 +130,11 @@ func TestAClientGateReadsTheClientPortFromTheManifestOfASiblingCell(t *testing.T
 
 	out, err := NewHandlers().Generate(context.Background(), gatedInput(filepath.Join(src, "udp"), map[string]interface{}{
 		"adapters": []interface{}{"client"},
-		"client": map[string]interface{}{
+		"spec": map[string]interface{}{"client": map[string]interface{}{
 			"port":    "WorldClient",
 			"rpc":     "VerifyAdmission",
 			"request": map[string]interface{}{"secret": "secret"},
-		},
+		}},
 	}))
 	if err != nil {
 		t.Fatalf("generating: %v", err)

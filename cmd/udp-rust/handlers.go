@@ -86,7 +86,7 @@ func layoutString(layout map[string]interface{}, key string) string {
 	return v
 }
 
-var gateKeys = map[string]bool{"field": true, "adapters": true, udprust.GateAdapterClient: true}
+var gateKeys = map[string]bool{"field": true, "adapters": true, "spec": true}
 
 func sortedKeys(fields map[string]interface{}) []string {
 	keys := make([]string, 0, len(fields))
@@ -115,17 +115,27 @@ func layoutGate(layout map[string]interface{}) (udprust.GateSpec, error) {
 
 	fields, ok := raw.(map[string]interface{})
 	if !ok {
-		return udprust.GateSpec{}, fmt.Errorf("reading layout.gate: it is an object naming field, adapters and client, not %v", raw)
+		return udprust.GateSpec{}, fmt.Errorf("reading layout.gate: it is an object naming field, adapters and spec, not %v", raw)
 	}
 
 	for _, key := range sortedKeys(fields) {
 		if !gateKeys[key] {
-			return udprust.GateSpec{}, fmt.Errorf("reading layout.gate: it carries key %q, a gate carries field, adapters and client", key)
+			return udprust.GateSpec{}, fmt.Errorf("reading layout.gate: it carries key %q, a gate carries field, adapters and spec", key)
 		}
 	}
 
-	spec := udprust.GateSpec{Client: fields[udprust.GateAdapterClient]}
+	var spec udprust.GateSpec
+
 	spec.Field, _ = fields["field"].(string)
+
+	if declared, spelled := fields["spec"]; spelled {
+		client, err := gateClient(declared)
+		if err != nil {
+			return udprust.GateSpec{}, fmt.Errorf("reading layout.gate: %w", err)
+		}
+
+		spec.Client = client
+	}
 
 	if _, spelled := fields["adapters"]; spelled {
 		adapters, err := layoutStrings(fields, "adapters")
@@ -137,6 +147,22 @@ func layoutGate(layout map[string]interface{}) (udprust.GateSpec, error) {
 	}
 
 	return spec, nil
+}
+
+func gateClient(declared interface{}) (interface{}, error) {
+	settings, _ := declared.(map[string]interface{})
+
+	for _, setting := range sortedKeys(settings) {
+		if setting != udprust.GateAdapterClient {
+			return nil, fmt.Errorf("its spec holds the setting %q, the settings of a gate are %s", setting, udprust.GateAdapterClient)
+		}
+	}
+
+	if settings[udprust.GateAdapterClient] == nil {
+		return nil, fmt.Errorf("its spec is an object that holds %s, not %v", udprust.GateAdapterClient, declared)
+	}
+
+	return settings[udprust.GateAdapterClient], nil
 }
 
 func layoutStrings(layout map[string]interface{}, key string) ([]string, error) {
