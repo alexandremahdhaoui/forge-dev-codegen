@@ -1,3 +1,12 @@
 crates:
   memory: []
   system: []
+owns:
+  - chrono::Local::now
+  - chrono::Utc::now
+  - std::time::Instant::elapsed
+  - std::time::Instant::now
+  - std::time::SystemTime::elapsed
+  - std::time::SystemTime::now
+  - tokio::time::Instant::elapsed
+  - tokio::time::Instant::now
