@@ -180,8 +180,10 @@ adapter consumes still needs a candidate in the wiring. Two adapters
 whose ports form a cycle are refused by name.
 
 Main holds its own function `error_chain`. The function prints an error
-and every cause below the error on one line. Main needs the public crates
-`anyhow` and `tokio` and no crate of a workspace.
+and every cause below the error on one line. Main needs the public crate
+`anyhow` and no crate of a workspace. Main needs the public crate `tokio`
+only when the wiring names a driver. The main of a crate with no driver
+loads the config and ends.
 
 ## One path to every port
 

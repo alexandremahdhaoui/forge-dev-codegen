@@ -781,19 +781,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 {{- define "main" -}}
 {{ .Header }}
-
+{{ if .Drivers }}
 use std::sync::Arc;
 
 use anyhow::{bail, Context};
-
+{{ else }}
+use anyhow::Context;
+{{ end }}
 use {{ .Crate }}::config::{{ .ConfigType }};
 {{- range .Imports }}
 use {{ . }};
 {{- end }}
-
+{{ if .Drivers }}
 #[tokio::main]
 async fn main() {
     if let Err(error) = run().await {
+{{- else }}
+fn main() {
+    if let Err(error) = run() {
+{{- end }}
         eprintln!("{{ .Binary }}: {}", error_chain(&*error));
         std::process::exit(1);
     }
@@ -811,10 +817,10 @@ fn error_chain(error: &dyn std::error::Error) -> String {
     parts.join(": ")
 }
 
-async fn run() -> anyhow::Result<()> {
+{{ if .Drivers }}async {{ end }}fn run() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
 
-    let config = {{ .ConfigType }}::load(&args).context("loading the configuration")?;
+    {{ if .Drivers }}let config = {{ end }}{{ .ConfigType }}::load(&args).context("loading the configuration")?;
 {{ range .Ports }}
     let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> = match config.{{ .ConfigVar }}.as_str() {
 {{- range .Candidates }}
@@ -843,6 +849,12 @@ async fn run() -> anyhow::Result<()> {
 {{- end }}
         }));
 {{ end }}
+{{- if .Drivers }}{{ template "serve" . }}{{ end }}
+    Ok(())
+}
+{{ end -}}
+
+{{- define "serve" }}
     let mut servers = tokio::task::JoinSet::new();
 {{ range .Drivers }}
     if config.{{ .EnabledVar }} {
@@ -884,8 +896,5 @@ async fn run() -> anyhow::Result<()> {
     while let Some(ended) = servers.join_next().await {
         ended.context("joining a driver")??;
     }
-
-    Ok(())
-}
 {{ end -}}
 `))
