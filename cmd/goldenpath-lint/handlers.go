@@ -23,11 +23,15 @@ func Run(_ context.Context, input mcptypes.RunInput, spec *Spec) (*forge.TestRep
 	}
 
 	layout := ""
+
+	var cratesOfEveryLayer []string
+
 	if spec != nil {
 		layout = spec.Layout
+		cratesOfEveryLayer = spec.CratesOfEveryLayer
 	}
 
-	findings, err := goldenpath.Check(goldenpath.Options{Layout: layout, RootDir: rootDir})
+	findings, err := goldenpath.Check(goldenpath.Options{Layout: layout, RootDir: rootDir, CratesOfEveryLayer: cratesOfEveryLayer})
 	duration := time.Since(startTime).Seconds()
 
 	report := &forge.TestReport{
