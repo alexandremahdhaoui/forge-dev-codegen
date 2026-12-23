@@ -233,6 +233,13 @@ func TestARuleRefusesEveryWayAroundTheLayerCheck(t *testing.T) {
 			message: `line 19 hides code from the layer check with "cfg", a layer allows only cfg(test)`,
 		},
 		{
+			name:    "a cfg that is always false and that a macro turns into an attribute",
+			file:    controllerFile,
+			change:  adding("gated!(cfg(false));"),
+			rule:    "rust-hidden-code",
+			message: `line 12 hides code from the layer check with "cfg", a layer allows only cfg(test)`,
+		},
+		{
 			name:    "an attribute that a macro builds from parts",
 			file:    controllerFile,
 			change:  adding("macro_rules! gated {\n    ($name:ident $body:tt) => {\n        #[$name $body]\n        fn planted() {}\n    };\n}"),

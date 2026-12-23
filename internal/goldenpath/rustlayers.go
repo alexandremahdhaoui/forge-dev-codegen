@@ -236,7 +236,7 @@ func layerDirsOf(layer string, cells []string) []string {
 
 var testOnlyRe = regexp.MustCompile(testAttributeRe.String() + `|#\[\s*cfg_attr\s*\(\s*test\s*,`)
 
-const cfgPredicate = `(?:(?:not|any|all|target_has_atomic)\s*\(|[\w:]+\s*=[^=]|(?:debug_assertions|doc|doctest|miri|overflow_checks|proc_macro|test|unix|windows)\s*[,)])`
+const cfgPredicate = `(?:(?:not|any|all|target_has_atomic)\s*\(|[\w:]+\s*=[^=]|(?:true|false|debug_assertions|doc|doctest|miri|overflow_checks|proc_macro|test|unix|windows)\s*[,)])`
 
 var hiddenCodeRe = regexp.MustCompile(strings.Join([]string{
 	`#\s*!?\s*\[\s*(?:r#)?(cfg\w*)`,
