@@ -1,6 +1,6 @@
 {{- define "secret" -}}
 {{ .Header }}
-{{ $p := .Port }}{{ $a := .Adapter }}{{ $subject := .Keys.subject }}
+{{ $p := .Port }}{{ $a := .Adapter }}{{ $subject := .Spec.subject }}
 use {{ .CratePath }}port::{{ $p.Snake }}::{{ "{" }}{{ $p.Name }}, {{ $p.Error }}{{ "}" }};
 use {{ .CratePath }}types::{{ $subject.Snake }}::{{ $subject.Name }};
 
@@ -46,7 +46,7 @@ impl {{ $p.Name }} for {{ $a.Struct }} {
 
 {{- define "jwks" -}}
 {{ .Header }}
-{{ $p := .Port }}{{ $a := .Adapter }}{{ $subject := .Keys.subject }}
+{{ $p := .Port }}{{ $a := .Adapter }}{{ $subject := .Spec.subject }}
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -59,7 +59,7 @@ use serde::Deserialize;
 use {{ .CratePath }}port::{{ $p.Snake }}::{{ "{" }}{{ $p.Name }}, {{ $p.Error }}{{ "}" }};
 use {{ .CratePath }}types::{{ $subject.Snake }}::{{ $subject.Name }};
 
-const ISSUERS: &[&str] = &[{{ rustStrings .Settings.issuers }}];
+const ISSUERS: &[&str] = &[{{ rustStrings .Spec.jwks.issuers }}];
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 

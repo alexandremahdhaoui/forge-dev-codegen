@@ -34,21 +34,21 @@ type sample struct {
 func sampleSchemas(kind Kind) map[string]Schema {
 	schemas := map[string]Schema{}
 
-	for key, rule := range kind.Keys {
+	for setting, declared := range kind.Settings {
 		names := []string{"sampleValue"}
 
-		if rule.EveryProperty != "" {
+		if declared.EveryProperty != "" {
 			for _, adapter := range kind.Adapters {
-				names = append(names, adapter.Needs[key]...)
+				names = append(names, adapter.Needs[setting]...)
 			}
 		}
 
 		slices.Sort(names)
 
-		schema := Schema{Name: "Sample" + rustname.Pascal(key)}
+		schema := Schema{Name: "Sample" + rustname.Pascal(setting)}
 
 		for _, name := range slices.Compact(names) {
-			schema.Properties = append(schema.Properties, Property{Name: name, Field: rustname.Snake(name), Type: rule.OneProperty + rule.EveryProperty})
+			schema.Properties = append(schema.Properties, Property{Name: name, Field: rustname.Snake(name), Type: declared.OneProperty + declared.EveryProperty})
 		}
 
 		schemas[schema.Name] = schema
@@ -64,24 +64,24 @@ func sampleOf(table Table, name string) (sample, error) {
 	}
 
 	adapters := sortedKeys(kind.Adapters)
-	spec := layoutports.Spec{Name: "SamplePort", Kind: name, Adapters: &adapters, Keys: map[string]interface{}{}}
+	spec := layoutports.Spec{Name: "SamplePort", Kind: name, Adapters: &adapters, Settings: map[string]interface{}{}}
 
-	for key := range kind.Keys {
-		spec.Keys[key] = "Sample" + rustname.Pascal(key)
+	for setting := range kind.Settings {
+		spec.Settings[setting] = "Sample" + rustname.Pascal(setting)
 	}
 
 	for _, adapter := range adapters {
 		block := map[string]interface{}{}
 
-		for key, shape := range kind.Adapters[adapter].Keys {
-			block[key] = "sample " + key
-			if shape == keyStringList {
-				block[key] = []interface{}{"first " + key, "second " + key}
+		for setting, shape := range kind.Adapters[adapter].Settings {
+			block[setting] = "sample " + setting
+			if shape == settingStringList {
+				block[setting] = []interface{}{"first " + setting, "second " + setting}
 			}
 		}
 
 		if len(block) > 0 {
-			spec.Keys[adapter] = block
+			spec.Settings[adapter] = block
 		}
 	}
 
@@ -109,8 +109,8 @@ func (s sample) rustFiles() (map[string]string, error) {
 		modules[file.Layer] += "pub mod " + file.Alias + ";\n"
 	}
 
-	for _, key := range sortedKeys(s.port.keys) {
-		schema := s.port.keys[key]
+	for _, setting := range sortedKeys(s.port.schemas) {
+		schema := s.port.schemas[setting]
 		body := "#[derive(Debug, Clone, PartialEq)]\npub struct " + schema.Name + " {\n"
 
 		for _, property := range schema.Properties {
@@ -142,7 +142,7 @@ func rustLiteral(value interface{}, rustType string) string {
 }
 
 func (s sample) valueOf(typeName string, value interface{}, argument bool) string {
-	schema, held := s.port.keys[typeName]
+	schema, held := s.port.schemas[typeName]
 	if !held {
 		scalar := rustScalars[typeName]
 		if argument {
@@ -165,15 +165,15 @@ func (s sample) valueOf(typeName string, value interface{}, argument bool) strin
 func (s sample) configOf(c Case, config map[string]cellmanifest.ConfigField) string {
 	given := map[string]interface{}{}
 
-	for setting, value := range c.Config {
-		_, repeated := s.kind.placeholders(c.Adapter, setting)
+	for configKey, value := range c.Config {
+		_, repeated := s.kind.placeholders(c.Adapter, configKey)
 		if repeated == "" {
-			given[setting] = value
+			given[configKey] = value
 
 			continue
 		}
 
-		for _, property := range s.port.keys[repeated].Properties {
+		for _, property := range s.port.schemas[repeated].Properties {
 			given[property.Field] = value
 		}
 	}
@@ -256,7 +256,7 @@ func writeFile(t *testing.T, file, content string) {
 	t.Helper()
 
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatalf("making the folder of %s: %v", file, err)
+		t.Fatalf("making the directory of %s: %v", file, err)
 	}
 
 	if err := os.WriteFile(file, []byte(content), 0o644); err != nil {

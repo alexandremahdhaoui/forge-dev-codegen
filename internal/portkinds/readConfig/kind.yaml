@@ -1,6 +1,6 @@
 kind: readConfig
 fails: true
-keys:
+spec:
   value: { oneProperty: string }
 methods:
   - { name: get, answers: value }

@@ -81,8 +81,8 @@ func TestEveryCaseOfEveryKindHoldsAgainstTheGeneratedRustAdapter(t *testing.T) {
 	}
 
 	for name, table := range map[string]Table{
-		"the kinds of the program":     embedded,
-		"the kinds of the test folder": loaded(t, os.DirFS("testdata/newkind")),
+		"the kinds of the program":        embedded,
+		"the kinds of the test directory": loaded(t, os.DirFS("testdata/newkind")),
 	} {
 		t.Run(name, func(t *testing.T) {
 			root, count := writeSampleCrate(t, table)

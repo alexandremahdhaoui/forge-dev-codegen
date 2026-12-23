@@ -23,8 +23,8 @@ paths:
       x-ports:
         - kind: readConfig
           name: CombatAddress
-          value: Address
           adapters: [setting]
+          spec: { value: Address }
       responses:
         "200":
           description: The combat address
@@ -105,10 +105,10 @@ var eightPortNames = []string{"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Fox
 func eightPortSpec() string {
 	declarations := ""
 	for _, name := range eightPortNames {
-		declarations += "        - kind: readConfig\n          name: " + name + "Address\n          value: Address\n          adapters: [setting]\n"
+		declarations += "        - kind: readConfig\n          name: " + name + "Address\n          adapters: [setting]\n          spec: { value: Address }\n"
 	}
 
-	return strings.Replace(combatAddressSpec, "        - kind: readConfig\n          name: CombatAddress\n          value: Address\n          adapters: [setting]\n", declarations, 1)
+	return strings.Replace(combatAddressSpec, "        - kind: readConfig\n          name: CombatAddress\n          adapters: [setting]\n          spec: { value: Address }\n", declarations, 1)
 }
 
 const eightPortControllerImpl = `use crate::rest::controller::{
@@ -173,7 +173,7 @@ func TestARestControllerHoldingNoPortPassesClippyDenyingWarnings(t *testing.T) {
 		t.Skip("cargo is not on PATH")
 	}
 
-	spec := strings.Replace(combatAddressSpec, "      x-ports:\n        - kind: readConfig\n          name: CombatAddress\n          value: Address\n          adapters: [setting]\n", "", 1)
+	spec := strings.Replace(combatAddressSpec, "      x-ports:\n        - kind: readConfig\n          name: CombatAddress\n          adapters: [setting]\n          spec: { value: Address }\n", "", 1)
 	if spec == combatAddressSpec {
 		t.Fatal("the combat address declaration was never removed, the fixture moved")
 	}

@@ -1,6 +1,6 @@
 {{- define "memory" -}}
 {{ .Header }}
-{{ $p := .Port }}{{ $a := .Adapter }}{{ $instant := .Keys.instant }}{{ $span := .Keys.span }}
+{{ $p := .Port }}{{ $a := .Adapter }}{{ $instant := .Spec.instant }}{{ $span := .Spec.span }}
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use {{ .CratePath }}port::{{ $p.Snake }}::{{ "{" }}{{ $p.Name }}, {{ $p.Error }}{{ "}" }};
@@ -51,7 +51,7 @@ impl {{ $p.Name }} for {{ $a.Struct }} {
 
 {{- define "system" -}}
 {{ .Header }}
-{{ $p := .Port }}{{ $a := .Adapter }}{{ $instant := .Keys.instant }}{{ $span := .Keys.span }}
+{{ $p := .Port }}{{ $a := .Adapter }}{{ $instant := .Spec.instant }}{{ $span := .Spec.span }}
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use {{ .CratePath }}port::{{ $p.Snake }}::{{ "{" }}{{ $p.Name }}, {{ $p.Error }}{{ "}" }};

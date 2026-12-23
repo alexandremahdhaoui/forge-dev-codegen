@@ -23,9 +23,8 @@ paths:
       x-ports:
         - kind: readTemperature
           name: Thermometer
-          temperature: Temperature
-          fixed: { place: harbour }
           adapters: [fixed]
+          spec: { temperature: Temperature, fixed: { place: harbour } }
         - kind: rollDice
           name: Dice
           adapters: [loaded]
@@ -120,7 +119,7 @@ func overlayOfTheNewKinds(t *testing.T) string {
 
 	here, err := filepath.Abs(".")
 	if err != nil {
-		t.Fatalf("finding the package folder: %v", err)
+		t.Fatalf("finding the package directory: %v", err)
 	}
 
 	replaced := map[string]string{}
@@ -151,7 +150,7 @@ func overlayOfTheNewKinds(t *testing.T) string {
 	return file
 }
 
-func TestANewKindFolderReachesTheRestTheUdpAndTheVectorsGeneratorWithNoOtherChange(t *testing.T) {
+func TestANewKindDirectoryReachesTheRestTheUdpAndTheVectorsGeneratorWithNoOtherChange(t *testing.T) {
 	crate := t.TempDir()
 
 	writeFile(t, filepath.Join(crate, "Cargo.toml"), newKindManifest)
@@ -165,7 +164,7 @@ func TestANewKindFolderReachesTheRestTheUdpAndTheVectorsGeneratorWithNoOtherChan
 
 	out, err := probe.CombinedOutput()
 	if err != nil {
-		t.Fatalf("generating with two new kind folders: %v\n%s", err, out)
+		t.Fatalf("generating with two new kind directories: %v\n%s", err, out)
 	}
 
 	if want := "{Trait:Dice Module:udp::port::dice Method:roll Returns:u64}"; !strings.Contains(string(out), want) {

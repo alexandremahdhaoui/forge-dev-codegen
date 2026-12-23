@@ -85,8 +85,7 @@ type bodyData struct {
 	Imports   []Schema
 	Methods   []methodData
 	Adapter   adapterData
-	Keys      map[string]Schema
-	Settings  map[string]interface{}
+	Spec      map[string]interface{}
 }
 
 func (p Port) RustFiles(header, cratePath string) ([]File, error) {
@@ -94,7 +93,6 @@ func (p Port) RustFiles(header, cratePath string) ([]File, error) {
 		Header:    header,
 		CratePath: cratePath,
 		Port:      portData{Name: p.Name, Snake: p.Snake, Error: p.Error},
-		Keys:      p.keys,
 	}
 
 	imports := map[string]Schema{}
@@ -104,7 +102,7 @@ func (p Port) RustFiles(header, cratePath string) ([]File, error) {
 
 		for _, argument := range method.Takes {
 			name := rustScalars[argument.Type].Takes
-			if schema, held := p.keys[argument.Type]; held {
+			if schema, held := p.schemas[argument.Type]; held {
 				name = schema.Name
 				imports[name] = schema
 			}
@@ -113,7 +111,7 @@ func (p Port) RustFiles(header, cratePath string) ([]File, error) {
 		}
 
 		answers := rustScalars[method.Answers].Answers
-		if schema, held := p.keys[method.Answers]; held {
+		if schema, held := p.schemas[method.Answers]; held {
 			answers = schema.Name
 			imports[answers] = schema
 		}
@@ -134,7 +132,11 @@ func (p Port) RustFiles(header, cratePath string) ([]File, error) {
 
 	for _, adapter := range p.adapters {
 		data.Adapter = adapterData{Struct: p.structOf(adapter), Config: p.structOf(adapter) + "Config"}
-		data.Settings = adapter.settings
+		data.Spec = map[string]interface{}{adapter.kind: adapter.settings}
+
+		for setting, schema := range p.schemas {
+			data.Spec[setting] = schema
+		}
 
 		content, err := execute(p.body.body, adapter.kind, data)
 		if err != nil {

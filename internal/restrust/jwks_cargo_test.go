@@ -23,11 +23,12 @@ paths:
       x-ports:
         - kind: verifyToken
           name: GoogleVerifier
-          subject: GoogleIdentity
           adapters: [jwks, secret]
-          jwks:
-            url: https://www.googleapis.com/oauth2/v3/certs
-            issuers: [https://accounts.google.com, accounts.google.com]
+          spec:
+            subject: GoogleIdentity
+            jwks:
+              url: https://www.googleapis.com/oauth2/v3/certs
+              issuers: [https://accounts.google.com, accounts.google.com]
       responses:
         "200":
           description: The identity the verifier answered

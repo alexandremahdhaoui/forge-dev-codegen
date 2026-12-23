@@ -398,22 +398,22 @@ func PortsFromLayout(layout map[string]interface{}) (map[string]crateports.RootP
 		}
 
 		if spec.Kind != "" {
-			return nil, fmt.Errorf("reading layout.ports entry %q: it carries key %q, a crate root port carries name, adapters and client", spec.Name, "kind")
+			return nil, fmt.Errorf("reading layout.ports entry %q: it carries key %q, a crate root port carries name, adapters and spec", spec.Name, "kind")
 		}
 
-		for _, key := range sortedKeys(spec.Keys) {
-			if key != crateports.ClientAdapterKind {
-				return nil, fmt.Errorf("reading layout.ports entry %q: it carries key %q, a crate root port carries name, adapters and client", spec.Name, key)
+		for _, setting := range sortedKeys(spec.Settings) {
+			if setting != crateports.ClientAdapterKind {
+				return nil, fmt.Errorf("reading layout.ports entry %q: its spec holds the setting %q, the settings of a crate root port are %s", spec.Name, setting, crateports.ClientAdapterKind)
 			}
 		}
 
 		if spec.Adapters == nil {
-			return nil, fmt.Errorf("reading layout.ports entry %q: it names no adapters, a crate root port carries adapters and, when adapters names client, client", spec.Name)
+			return nil, fmt.Errorf("reading layout.ports entry %q: it names no adapters, a crate root port carries adapters and, when adapters names client, a client setting below spec", spec.Name)
 		}
 
 		port := crateports.RootPort{Adapters: *spec.Adapters}
 
-		if block, declared := spec.Keys[crateports.ClientAdapterKind]; declared {
+		if block, declared := spec.Settings[crateports.ClientAdapterKind]; declared {
 			if port.Client, err = crateports.ReadClientBlock(spec.Name, block); err != nil {
 				return nil, err
 			}

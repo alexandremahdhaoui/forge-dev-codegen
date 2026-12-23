@@ -270,17 +270,22 @@ func TestARootPortDeclarationThatBreaksTheContractIsRefusedByName(t *testing.T) 
 		{
 			name:  "a kind, which the crate root never reads",
 			ports: []interface{}{map[string]interface{}{"name": "TicketVerifier", "adapters": []interface{}{"secret"}, "kind": "verifyToken"}},
-			want:  `reading layout.ports entry "TicketVerifier": it carries key "kind", a crate root port carries name, adapters and client`,
+			want:  `reading layout.ports entry "TicketVerifier": it carries key "kind", a crate root port carries name, adapters and spec`,
 		},
 		{
-			name:  "an unknown key",
-			ports: []interface{}{map[string]interface{}{"name": "TicketVerifier", "adapters": []interface{}{"secret"}, "secret": "x"}},
-			want:  `reading layout.ports entry "TicketVerifier": it carries key "secret", a crate root port carries name, adapters and client`,
+			name:  "a client block beside the name",
+			ports: []interface{}{map[string]interface{}{"name": "TicketVerifier", "adapters": []interface{}{"client"}, "client": map[string]interface{}{"port": "IdentityClient"}}},
+			want:  `port "TicketVerifier" carries the key "client", a port entry carries adapters, kind, name, spec`,
+		},
+		{
+			name:  "an unknown setting",
+			ports: []interface{}{map[string]interface{}{"name": "TicketVerifier", "adapters": []interface{}{"secret"}, "spec": map[string]interface{}{"secret": "x"}}},
+			want:  `reading layout.ports entry "TicketVerifier": its spec holds the setting "secret", the settings of a crate root port are client`,
 		},
 		{
 			name:  "no adapters",
-			ports: []interface{}{map[string]interface{}{"name": "TicketVerifier", "client": map[string]interface{}{"port": "IdentityClient"}}},
-			want:  `reading layout.ports entry "TicketVerifier": it names no adapters, a crate root port carries adapters and, when adapters names client, client`,
+			ports: []interface{}{map[string]interface{}{"name": "TicketVerifier", "spec": map[string]interface{}{"client": map[string]interface{}{"port": "IdentityClient"}}}},
+			want:  `reading layout.ports entry "TicketVerifier": it names no adapters, a crate root port carries adapters and, when adapters names client, a client setting below spec`,
 		},
 		{
 			name: "one port listed twice",
@@ -295,7 +300,7 @@ func TestARootPortDeclarationThatBreaksTheContractIsRefusedByName(t *testing.T) 
 			ports: []interface{}{map[string]interface{}{
 				"name":     "TicketVerifier",
 				"adapters": []interface{}{"client"},
-				"client":   map[string]interface{}{"port": "IdentityClient", "timeout": "2s"},
+				"spec":     map[string]interface{}{"client": map[string]interface{}{"port": "IdentityClient", "timeout": "2s"}},
 			}},
 			want: `declaring the client adapter of TicketVerifier: the client block carries key "timeout", a client block carries port, rpc, request, reply`,
 		},

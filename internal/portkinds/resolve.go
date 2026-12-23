@@ -48,7 +48,7 @@ type Port struct {
 	Kind  string
 	Error string
 
-	keys     map[string]Schema
+	schemas  map[string]Schema
 	methods  []Method
 	adapters []portAdapter
 	body     language
@@ -95,16 +95,16 @@ func (t Table) Resolve(language string, spec layoutports.Spec, schemas map[strin
 }
 
 func (k Kind) fill(port *Port, spec layoutports.Spec, schemas map[string]Schema) error {
-	if err := k.checkSpecKeys(spec); err != nil {
+	if err := k.checkSettings(spec); err != nil {
 		return err
 	}
 
-	keys, err := k.schemasOf(spec, schemas)
+	named, err := k.schemasOf(spec, schemas)
 	if err != nil {
 		return err
 	}
 
-	port.keys = keys
+	port.schemas = named
 
 	if spec.Adapters == nil {
 		return fmt.Errorf("names no adapters, adapters lists which of %s the engine emits", list(sortedKeys(k.Adapters)))
@@ -138,20 +138,20 @@ func (k Kind) fill(port *Port, spec layoutports.Spec, schemas map[string]Schema)
 	return nil
 }
 
-func (k Kind) checkSpecKeys(spec layoutports.Spec) error {
-	allowed := append(layoutports.SpecKeys(), sortedKeys(k.Keys)...)
+func (k Kind) checkSettings(spec layoutports.Spec) error {
+	allowed := sortedKeys(k.Settings)
 
 	for _, name := range sortedKeys(k.Adapters) {
-		if len(k.Adapters[name].Keys) > 0 {
+		if len(k.Adapters[name].Settings) > 0 {
 			allowed = append(allowed, name)
 		}
 	}
 
 	sort.Strings(allowed)
 
-	for _, key := range sortedKeys(spec.Keys) {
-		if !slices.Contains(allowed, key) {
-			return fmt.Errorf("declares %s, a %s port declares %s", key, spec.Kind, list(allowed))
+	for _, setting := range sortedKeys(spec.Settings) {
+		if !slices.Contains(allowed, setting) {
+			return fmt.Errorf("holds the setting %s in its spec, the settings of %s are %s", setting, spec.Kind, list(allowed))
 		}
 	}
 
@@ -160,8 +160,8 @@ func (k Kind) checkSpecKeys(spec layoutports.Spec) error {
 
 func (k Kind) checkBlocks(spec layoutports.Spec) error {
 	for _, name := range sortedKeys(k.Adapters) {
-		_, declared := spec.Keys[name]
-		if len(k.Adapters[name].Keys) > 0 && declared && !slices.Contains(*spec.Adapters, name) {
+		_, declared := spec.Settings[name]
+		if len(k.Adapters[name].Settings) > 0 && declared && !slices.Contains(*spec.Adapters, name) {
 			return fmt.Errorf("declares a %s block while its adapters do not list %s, a block no adapter reads is a declaration nobody honours", name, name)
 		}
 	}
@@ -171,50 +171,50 @@ func (k Kind) checkBlocks(spec layoutports.Spec) error {
 
 func (k Kind) schemasOf(spec layoutports.Spec, schemas map[string]Schema) (map[string]Schema, error) {
 	resolved := map[string]Schema{}
-	keyOf := map[string]string{}
+	settingOf := map[string]string{}
 
-	for _, key := range sortedKeys(k.Keys) {
-		rule := k.Keys[key]
-		name, _ := spec.Keys[key].(string)
+	for _, setting := range sortedKeys(k.Settings) {
+		declared := k.Settings[setting]
+		name, _ := spec.Settings[setting].(string)
 
 		if name == "" {
-			return nil, fmt.Errorf("names no %s, %s is %s", key, key, rule.rule())
+			return nil, fmt.Errorf("names no %s in its spec, %s is %s", setting, setting, declared.rule())
 		}
 
 		schema, known := schemas[name]
 		if !known {
-			return nil, fmt.Errorf("names %s %q, which is not a schema of components.schemas", key, name)
+			return nil, fmt.Errorf("names %s %q, which is not a schema of components.schemas", setting, name)
 		}
 
-		if err := rule.checkSchema(schema); err != nil {
-			return nil, fmt.Errorf("names %s %q, %w, %s is %s", key, name, err, key, rule.rule())
+		if err := declared.checkSchema(schema); err != nil {
+			return nil, fmt.Errorf("names %s %q, %w, %s is %s", setting, name, err, setting, declared.rule())
 		}
 
-		if other, taken := keyOf[name]; taken {
-			return nil, fmt.Errorf("names %q as both its %s and its %s, two keys name two schemas", name, other, key)
+		if other, taken := settingOf[name]; taken {
+			return nil, fmt.Errorf("names %q as both its %s and its %s, two settings name two schemas", name, other, setting)
 		}
 
-		keyOf[name] = key
-		resolved[key] = schema
+		settingOf[name] = setting
+		resolved[setting] = schema
 	}
 
 	return resolved, nil
 }
 
-func (k Key) rule() string {
-	if k.OneProperty != "" {
-		return "a schema that holds one property, a required " + k.OneProperty
+func (s Setting) rule() string {
+	if s.OneProperty != "" {
+		return "a schema that holds one property, a required " + s.OneProperty
 	}
 
-	return "a schema that holds at least one property, each a required " + k.EveryProperty
+	return "a schema that holds at least one property, each a required " + s.EveryProperty
 }
 
-func (k Key) checkSchema(schema Schema) error {
+func (s Setting) checkSchema(schema Schema) error {
 	if len(schema.Properties) == 0 {
 		return fmt.Errorf("which declares no properties")
 	}
 
-	if k.OneProperty != "" && len(schema.Properties) != 1 {
+	if s.OneProperty != "" && len(schema.Properties) != 1 {
 		return fmt.Errorf("which declares %d properties", len(schema.Properties))
 	}
 
@@ -223,7 +223,7 @@ func (k Key) checkSchema(schema Schema) error {
 			return fmt.Errorf("whose property %q is optional and of type %s", property.Name, property.Type)
 		}
 
-		if property.Type != k.OneProperty+k.EveryProperty {
+		if property.Type != s.OneProperty+s.EveryProperty {
 			return fmt.Errorf("whose property %q is of type %s", property.Name, property.Type)
 		}
 	}
@@ -242,12 +242,12 @@ func (k Kind) adapterOf(name string, port Port, spec layoutports.Spec) (portAdap
 		return portAdapter{}, err
 	}
 
-	for _, key := range sortedKeys(adapter.Needs) {
-		for _, needed := range adapter.Needs[key] {
+	for _, setting := range sortedKeys(adapter.Needs) {
+		for _, needed := range adapter.Needs[setting] {
 			holds := func(p Property) bool { return p.Name == needed }
 
-			if !slices.ContainsFunc(port.keys[key].Properties, holds) {
-				return portAdapter{}, fmt.Errorf("lists the %s adapter and its %s %q declares no %s property, which the adapter reads", name, key, port.keys[key].Name, needed)
+			if !slices.ContainsFunc(port.schemas[setting].Properties, holds) {
+				return portAdapter{}, fmt.Errorf("lists the %s adapter and its %s %q declares no %s property, which the adapter reads", name, setting, port.schemas[setting].Name, needed)
 			}
 		}
 	}
@@ -262,28 +262,28 @@ func (k Kind) adapterOf(name string, port Port, spec layoutports.Spec) (portAdap
 
 func (a Adapter) settingsOf(name string, spec layoutports.Spec) (map[string]interface{}, error) {
 	settings := map[string]interface{}{}
-	block, _ := spec.Keys[name].(map[string]interface{})
+	block, _ := spec.Settings[name].(map[string]interface{})
 
-	for _, key := range sortedKeys(block) {
-		if _, known := a.Keys[key]; !known {
-			return nil, fmt.Errorf("declares %s in its %s block, a %s block declares %s", key, name, name, list(sortedKeys(a.Keys)))
+	for _, setting := range sortedKeys(block) {
+		if _, known := a.Settings[setting]; !known {
+			return nil, fmt.Errorf("holds the setting %s in its %s block, the settings of the %s adapter are %s", setting, name, name, list(sortedKeys(a.Settings)))
 		}
 	}
 
-	for _, key := range sortedKeys(a.Keys) {
-		value, err := settingOf(a.Keys[key], block[key])
+	for _, setting := range sortedKeys(a.Settings) {
+		value, err := settingValue(a.Settings[setting], block[setting])
 		if err != nil {
-			return nil, fmt.Errorf("lists the %s adapter and names no %s %s, %s %w", name, name, key, key, err)
+			return nil, fmt.Errorf("lists the %s adapter and names no %s %s, %s %w", name, name, setting, setting, err)
 		}
 
-		settings[key] = value
+		settings[setting] = value
 	}
 
 	return settings, nil
 }
 
-func settingOf(shape string, raw interface{}) (interface{}, error) {
-	if shape == keyString {
+func settingValue(shape string, raw interface{}) (interface{}, error) {
+	if shape == settingString {
 		if text, ok := raw.(string); ok && text != "" {
 			return text, nil
 		}
@@ -307,38 +307,38 @@ func settingOf(shape string, raw interface{}) (interface{}, error) {
 	return texts, nil
 }
 
-var repeatedSetting = regexp.MustCompile(`^\{([^{}.]+)\.field\}$`)
+var repeatedConfigKey = regexp.MustCompile(`^\{([^{}.]+)\.field\}$`)
 
-func (k Kind) placeholders(adapter, setting string) ([]string, string) {
-	names := append([]string{"port"}, sortedKeys(k.Keys)...)
+func (k Kind) placeholders(adapter, configKey string) ([]string, string) {
+	names := append([]string{"port"}, sortedKeys(k.Settings)...)
 
-	for _, key := range sortedKeys(k.Adapters[adapter].Keys) {
-		if k.Adapters[adapter].Keys[key] == keyString {
-			names = append(names, adapter+"."+key)
+	for _, setting := range sortedKeys(k.Adapters[adapter].Settings) {
+		if k.Adapters[adapter].Settings[setting] == settingString {
+			names = append(names, adapter+"."+setting)
 		}
 	}
 
-	repeated := repeatedSetting.FindStringSubmatch(setting)
+	repeated := repeatedConfigKey.FindStringSubmatch(configKey)
 	if repeated == nil {
 		return names, ""
 	}
 
-	if _, known := k.Keys[repeated[1]]; !known {
+	if _, known := k.Settings[repeated[1]]; !known {
 		return names, ""
 	}
 
 	return append(names, repeated[1]+".field", repeated[1]+".property"), repeated[1]
 }
 
-func (k Kind) checkPlaceholders(adapter, setting string, field cellmanifest.ConfigField) error {
-	names, _ := k.placeholders(adapter, setting)
+func (k Kind) checkPlaceholders(adapter, configKey string, field cellmanifest.ConfigField) error {
+	names, _ := k.placeholders(adapter, configKey)
 
 	values := map[string]string{}
 	for _, name := range names {
 		values[name] = name
 	}
 
-	_, _, err := expandSetting(setting, field, values)
+	_, _, err := expandConfig(configKey, field, values)
 
 	return err
 }
@@ -348,20 +348,20 @@ func (k Kind) configOf(adapter string, port Port, settings map[string]interface{
 	declared := k.Adapters[adapter].Config
 
 	values := map[string]string{"port": port.Snake}
-	for key, schema := range port.keys {
-		values[key] = schema.Name
+	for setting, schema := range port.schemas {
+		values[setting] = schema.Name
 	}
 
-	for key, value := range settings {
+	for setting, value := range settings {
 		if text, ok := value.(string); ok {
-			values[adapter+"."+key] = text
+			values[adapter+"."+setting] = text
 		}
 	}
 
-	for _, setting := range sortedKeys(declared) {
-		_, repeated := k.placeholders(adapter, setting)
+	for _, configKey := range sortedKeys(declared) {
+		_, repeated := k.placeholders(adapter, configKey)
 
-		properties := port.keys[repeated].Properties
+		properties := port.schemas[repeated].Properties
 		if repeated == "" {
 			properties = []Property{{}}
 		}
@@ -370,13 +370,13 @@ func (k Kind) configOf(adapter string, port Port, settings map[string]interface{
 			values[repeated+".field"] = property.Field
 			values[repeated+".property"] = property.Name
 
-			name, field, err := expandSetting(setting, declared[setting], values)
+			name, field, err := expandConfig(configKey, declared[configKey], values)
 			if err != nil {
 				return nil, err
 			}
 
 			if _, taken := config[name]; taken {
-				return nil, fmt.Errorf("gives its %s adapter the setting %q twice, rename the property that takes the name", adapter, name)
+				return nil, fmt.Errorf("gives its %s adapter the config key %q twice, rename the property that takes the name", adapter, name)
 			}
 
 			config[name] = field
@@ -386,8 +386,8 @@ func (k Kind) configOf(adapter string, port Port, settings map[string]interface{
 	return config, nil
 }
 
-func expandSetting(setting string, field cellmanifest.ConfigField, values map[string]string) (string, cellmanifest.ConfigField, error) {
-	name, err := expand(setting, values)
+func expandConfig(configKey string, field cellmanifest.ConfigField, values map[string]string) (string, cellmanifest.ConfigField, error) {
+	name, err := expand(configKey, values)
 	if err != nil {
 		return "", field, err
 	}

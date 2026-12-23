@@ -1,6 +1,6 @@
 kind: readClock
 fails: true
-keys:
+spec:
   instant: { oneProperty: integer }
   span: { oneProperty: integer }
 methods:

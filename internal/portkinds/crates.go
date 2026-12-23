@@ -58,8 +58,8 @@ func cratesAbove(dir string) (string, []string, error) {
 		return "", nil, fmt.Errorf("resolving %q: %w", dir, err)
 	}
 
-	for folder := absolute; ; folder = filepath.Dir(folder) {
-		manifest := filepath.Join(folder, "Cargo.toml")
+	for directory := absolute; ; directory = filepath.Dir(directory) {
+		manifest := filepath.Join(directory, "Cargo.toml")
 
 		source, err := os.ReadFile(manifest)
 		if err == nil {
@@ -70,7 +70,7 @@ func cratesAbove(dir string) (string, []string, error) {
 			return "", nil, fmt.Errorf("reading %s: %w", manifest, err)
 		}
 
-		if folder == filepath.Dir(folder) {
+		if directory == filepath.Dir(directory) {
 			return "", nil, fmt.Errorf("no Cargo.toml lies in %s or above it", absolute)
 		}
 	}

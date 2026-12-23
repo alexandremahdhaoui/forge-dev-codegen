@@ -1,6 +1,6 @@
 {{- define "fixed" -}}
 {{ .Header }}
-{{ $held := .Keys.temperature }}
+{{ $held := .Spec.temperature }}
 use {{ .CratePath }}port::{{ .Port.Snake }}::{{ "{" }}{{ .Port.Name }}, {{ .Port.Error }}{{ "}" }};
 use {{ .CratePath }}types::{{ $held.Snake }}::{{ $held.Name }};
 
@@ -22,7 +22,7 @@ impl {{ .Adapter.Struct }} {
 
 impl {{ .Port.Name }} for {{ .Adapter.Struct }} {
     fn read(&self, place: &str) -> Result<{{ $held.Name }}, {{ .Port.Error }}> {
-        if place != "{{ .Settings.place }}" {
+        if place != "{{ .Spec.fixed.place }}" {
             return Err({{ .Port.Error }}::Refused {
                 method: "read".to_string(),
                 reason: "no thermometer stands there".to_string(),

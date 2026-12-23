@@ -31,27 +31,31 @@ func TestTheProgramCarriesFourKindsAndEachIsNamedAfterAnAction(t *testing.T) {
 
 func TestAKindFileThatBreaksTheContractIsRefusedNamingTheFaultAndTheAllowedValues(t *testing.T) {
 	for _, tc := range []struct{ name, kind, file, old, new, want string }{
-		{"an unknown key", "countUp", "kind.yaml", "methods:", "undo: keep\nmethods:", `kind.yaml: it carries the key "undo", the keys are adapters, fails, keys, kind, methods`},
+		{"an unknown key", "countUp", "kind.yaml", "methods:", "undo: keep\nmethods:", `kind.yaml: it carries the key "undo", the keys are adapters, fails, kind, methods, spec`},
+		{"the old name of spec", "readConfig", "kind.yaml", "spec:", "keys:", `kind.yaml: it carries the key "keys", the keys are adapters, fails, kind, methods, spec`},
+		{"a spec with no setting", "readConfig", "kind.yaml", "spec:\n  value: { oneProperty: string }", "spec: {}", "its spec holds no setting, leave spec out when there is no setting"},
+		{"an adapter spec with no setting", "readClock", "kind.yaml", "system: {}", "system: { spec: {} }", `adapter "system": its spec holds no setting`},
 		{"an unknown key of a method", "countUp", "kind.yaml", "answers: uint64", "answers: uint64, slow: true", `methods: entry 0: it carries the key "slow", the keys are answers, name, takes`},
 		{"a key that differs only in its capital letter", "countUp", "kind.yaml", "methods:", "Methods:", `it carries the key "Methods"`},
 		{"a key with no value", "readClock", "kind.yaml", "system: {}", "system:", "adapters: system: it carries no value"},
 		{"a key written twice", "countUp", "kind.yaml", "methods:", "kind: countUp\nmethods:", `key "kind" already set`},
-		{"a kind that differs from its folder", "countUp", "kind.yaml", "kind: countUp", "kind: counter", `names the kind "counter", a kind carries the name of its folder "countUp"`},
+		{"a kind that differs from its directory", "countUp", "kind.yaml", "kind: countUp", "kind: counter", `names the kind "counter", a kind carries the name of its directory "countUp"`},
 		{"a type no language spells", "countUp", "kind.yaml", "answers: uint64", "answers: float", `its type is "float", a type is one of string, uint64`},
-		{"a property of an unknown type", "readClock", "kind.yaml", "span: { oneProperty: integer }", "span: { oneProperty: boolean }", `key "span": it holds "boolean", a property is one of integer, string`},
-		{"a key with both rules", "readClock", "kind.yaml", "span: { oneProperty: integer }", "span: { oneProperty: integer, everyProperty: string }", "it names oneProperty or everyProperty, exactly one of them"},
-		{"a key that takes a name of the declaration", "readClock", "kind.yaml", "span: {", "adapters: {", `key "adapters": the name already has another meaning in a declaration`},
-		{"a need on no key", "verifyToken", "kind.yaml", "needs: { subject: [email] }", "needs: { person: [email] }", `it needs properties of "person", which is not a key with everyProperty`},
-		{"an adapter key of an unknown type", "verifyToken", "kind.yaml", "issuers: stringList", "issuers: list", `key "issuers": its type is "list", a type is one of string, stringList`},
-		{"a setting of an unknown type", "readClock", "kind.yaml", "type: integer", "type: number", `its type is "number", a type is one of string, integer, boolean, duration`},
+		{"a property of an unknown type", "readClock", "kind.yaml", "span: { oneProperty: integer }", "span: { oneProperty: boolean }", `setting "span": it holds "boolean", a property is one of integer, string`},
+		{"a setting with both rules", "readClock", "kind.yaml", "span: { oneProperty: integer }", "span: { oneProperty: integer, everyProperty: string }", "it names oneProperty or everyProperty, exactly one of them"},
+		{"a setting that takes the name of a type", "readClock", "kind.yaml", "span: {", "string: {", `setting "string": the name already has another meaning in kind.yaml`},
+		{"an adapter whose settings take the name of a setting of the kind", "verifyToken", "kind.yaml", "subject: { everyProperty: string }", "jwks: { everyProperty: string }\n  subject: { everyProperty: string }", `adapter "jwks": its settings sit below the name "jwks", which a setting of the kind already takes`},
+		{"a need on no setting", "verifyToken", "kind.yaml", "needs: { subject: [email] }", "needs: { person: [email] }", `it needs properties of "person", which is not a setting with everyProperty`},
+		{"an adapter setting of an unknown type", "verifyToken", "kind.yaml", "issuers: stringList", "issuers: list", `setting "issuers": its type is "list", a type is one of string, stringList`},
+		{"a config key of an unknown type", "readClock", "kind.yaml", "type: integer", "type: number", `its type is "number", a type is one of string, integer, boolean, duration`},
 		{"a text that reads an unknown name", "readClock", "kind.yaml", "The moment the {port}", "The moment the {service}", `reads {service}, a text here reads one of instant, instant.field, instant.property, port, span`},
-		{"a setting that is required and has a default", "readClock", "kind.yaml", "default: 0", "default: 0\n        required: true", "it is required or it carries a default, exactly one of them"},
-		{"a required setting that is no string", "readClock", "kind.yaml", "default: 0", "required: true", "it is required and of type integer, only a string is required"},
+		{"a config key that is required and has a default", "readClock", "kind.yaml", "default: 0", "default: 0\n        required: true", "it is required or it carries a default, exactly one of them"},
+		{"a required config key that is no string", "readClock", "kind.yaml", "default: 0", "required: true", "it is required and of type integer, only a string is required"},
 		{"a case for an unknown adapter", "countUp", "cases.yaml", "adapter: memory", "adapter: disk", `it runs the adapter "disk", the adapters are memory`},
 		{"a case for an unknown method", "countUp", "cases.yaml", "method: next, answers: 1", "method: previous, answers: 1", `it calls "previous", the methods are next`},
-		{"a case with an unknown setting", "countUp", "cases.yaml", "adapter: memory", "adapter: memory\n  config: { start: 1 }", `it configures "start", the adapter memory reads none`},
+		{"a case with an unknown config key", "countUp", "cases.yaml", "adapter: memory", "adapter: memory\n  config: { start: 1 }", `it configures "start", the adapter memory reads none`},
 		{"a case that expects a refusal of a kind that never fails", "countUp", "cases.yaml", "answers: 1", "refuses: a sample reason", "kind.yaml never says that the kind fails"},
-		{"a case that leaves out a required setting", "readConfig", "cases.yaml", `config: { "{value.field}": "service.test:7000" }`, "config: {}", `it leaves out "{value.field}", which the adapter setting requires`},
+		{"a case that leaves out a required config key", "readConfig", "cases.yaml", `config: { "{value.field}": "service.test:7000" }`, "config: {}", `it leaves out "{value.field}", which the adapter setting requires`},
 		{"a case with a wrong argument", "verifyToken", "cases.yaml", "{ offered: not a token }", "{ token: not a token }", "it passes token, the method verify takes offered"},
 		{"an adapter with no case", "readClock", "cases.yaml", "adapter: system", "adapter: memory", `no case runs the adapter "system"`},
 		{"a language file that names an unknown adapter", "countUp", "rust/language.yaml", "memory: []", "disk: []", "language.yaml crates holds the adapters disk, and kind.yaml declares memory"},
@@ -122,12 +126,23 @@ func TestAnAdapterListedTwiceIsRefused(t *testing.T) {
 	}
 }
 
-func TestAPropertyThatTakesTheNameOfASettingIsRefusedInsteadOfReplacingTheSetting(t *testing.T) {
-	spec := layoutports.Spec{Name: "Doors", Kind: "verifyToken", Adapters: &[]string{"secret"}, Keys: map[string]interface{}{"subject": "Person"}}
+func TestASettingOfAKindWithNoSettingsIsRefusedNamingTheKind(t *testing.T) {
+	spec := layoutports.Spec{Name: "Ticks", Kind: "countUp", Adapters: &[]string{"memory"}, Settings: map[string]interface{}{"start": 1}}
+
+	_, err := embeddedTable(t).Resolve(Rust, spec, nil)
+
+	want := `countUp port "Ticks" holds the setting start in its spec, the settings of countUp are none`
+	if err == nil || err.Error() != want {
+		t.Fatalf("want the refusal %q, got %v", want, err)
+	}
+}
+
+func TestAPropertyThatTakesTheNameOfAConfigKeyIsRefusedInsteadOfReplacingTheConfigKey(t *testing.T) {
+	spec := layoutports.Spec{Name: "Doors", Kind: "verifyToken", Adapters: &[]string{"secret"}, Settings: map[string]interface{}{"subject": "Person"}}
 	schemas := map[string]Schema{"Person": {Name: "Person", Properties: []Property{{Name: "secret", Field: "secret", Type: "string"}}}}
 
 	_, err := embeddedTable(t).Resolve(Rust, spec, schemas)
-	if err == nil || !strings.Contains(err.Error(), `gives its secret adapter the setting "secret" twice, rename the property that takes the name`) {
+	if err == nil || !strings.Contains(err.Error(), `gives its secret adapter the config key "secret" twice, rename the property that takes the name`) {
 		t.Fatalf("want the clash named, got %v", err)
 	}
 }
@@ -168,13 +183,13 @@ func TestTheNearestCargoTomlAboveTheCellAnswersForItsCrates(t *testing.T) {
 	}
 }
 
-func TestAnAdapterThatNeedsACrateIsRefusedWhenTheCellHasNoFolder(t *testing.T) {
+func TestAnAdapterThatNeedsACrateIsRefusedWhenTheCellHasNoDirectory(t *testing.T) {
 	s, err := sampleOf(embeddedTable(t), "verifyToken")
 	if err != nil {
 		t.Fatalf("resolving a sample: %v", err)
 	}
 
 	if err := CheckCrates("", []Port{s.port}); err == nil || !strings.Contains(err.Error(), "the cell names no directory to find Cargo.toml from") {
-		t.Fatalf("want the missing folder named, got %v", err)
+		t.Fatalf("want the missing directory named, got %v", err)
 	}
 }

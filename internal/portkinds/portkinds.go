@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -30,7 +31,6 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -47,7 +47,7 @@ type Table struct {
 type Kind struct {
 	Kind     string             `json:"kind"`
 	Fails    bool               `json:"fails"`
-	Keys     map[string]Key     `json:"keys"`
+	Settings map[string]Setting `json:"spec"`
 	Methods  []Method           `json:"methods"`
 	Adapters map[string]Adapter `json:"adapters"`
 
@@ -55,7 +55,7 @@ type Kind struct {
 	languages map[string]language
 }
 
-type Key struct {
+type Setting struct {
 	OneProperty   string `json:"oneProperty"`
 	EveryProperty string `json:"everyProperty"`
 }
@@ -72,9 +72,9 @@ type Argument struct {
 }
 
 type Adapter struct {
-	Keys   map[string]string                   `json:"keys"`
-	Needs  map[string][]string                 `json:"needs"`
-	Config map[string]cellmanifest.ConfigField `json:"config"`
+	Settings map[string]string                   `json:"spec"`
+	Needs    map[string][]string                 `json:"needs"`
+	Config   map[string]cellmanifest.ConfigField `json:"config"`
 }
 
 type Case struct {
@@ -104,13 +104,15 @@ const (
 )
 
 const (
-	keyString     = "string"
-	keyStringList = "stringList"
+	settingString     = "string"
+	settingStringList = "stringList"
 )
+
+var errEmptySpec = errors.New("its spec holds no setting, leave spec out when there is no setting")
 
 func propertyTypes() []string { return []string{"integer", "string"} }
 
-func adapterKeyTypes() []string { return []string{keyString, keyStringList} }
+func adapterSettingTypes() []string { return []string{settingString, settingStringList} }
 
 func Load(files fs.FS) (Table, error) {
 	paths, err := fs.Glob(files, "*/"+kindFile)
@@ -121,34 +123,34 @@ func Load(files fs.FS) (Table, error) {
 	table := Table{kinds: map[string]Kind{}}
 
 	for _, p := range paths {
-		folder := path.Dir(p)
+		directory := path.Dir(p)
 
-		kind, err := loadKind(files, folder)
+		kind, err := loadKind(files, directory)
 		if err != nil {
-			return Table{}, fmt.Errorf("reading the port kind %s: %w", folder, err)
+			return Table{}, fmt.Errorf("reading the port kind %s: %w", directory, err)
 		}
 
-		table.kinds[folder] = kind
+		table.kinds[directory] = kind
 	}
 
 	return table, nil
 }
 
-func loadKind(files fs.FS, folder string) (Kind, error) {
+func loadKind(files fs.FS, directory string) (Kind, error) {
 	var kind Kind
-	if err := decode(files, path.Join(folder, kindFile), &kind); err != nil {
+	if err := decode(files, path.Join(directory, kindFile), &kind); err != nil {
 		return Kind{}, err
 	}
 
-	if kind.Kind != folder {
-		return Kind{}, fmt.Errorf("%s names the kind %q, a kind carries the name of its folder %q", kindFile, kind.Kind, folder)
+	if kind.Kind != directory {
+		return Kind{}, fmt.Errorf("%s names the kind %q, a kind carries the name of its directory %q", kindFile, kind.Kind, directory)
 	}
 
 	if err := kind.check(); err != nil {
 		return Kind{}, fmt.Errorf("%s: %w", kindFile, err)
 	}
 
-	if err := decode(files, path.Join(folder, casesFile), &kind.cases); err != nil {
+	if err := decode(files, path.Join(directory, casesFile), &kind.cases); err != nil {
 		return Kind{}, err
 	}
 
@@ -156,7 +158,7 @@ func loadKind(files fs.FS, folder string) (Kind, error) {
 		return Kind{}, fmt.Errorf("%s: %w", casesFile, err)
 	}
 
-	paths, err := fs.Glob(files, path.Join(folder, "*", languageFile))
+	paths, err := fs.Glob(files, path.Join(directory, "*", languageFile))
 	if err != nil {
 		return Kind{}, fmt.Errorf("listing the languages: %w", err)
 	}
@@ -177,14 +179,14 @@ func loadKind(files fs.FS, folder string) (Kind, error) {
 	return kind, nil
 }
 
-func (k Kind) loadLanguage(files fs.FS, folder, name string) (language, error) {
+func (k Kind) loadLanguage(files fs.FS, directory, name string) (language, error) {
 	bodyFile, written := bodyFiles[name]
 	if !written {
 		return language{}, fmt.Errorf("no generator writes it, the languages are %s", list(sortedKeys(bodyFiles)))
 	}
 
 	var loaded language
-	if err := decode(files, path.Join(folder, languageFile), &loaded); err != nil {
+	if err := decode(files, path.Join(directory, languageFile), &loaded); err != nil {
 		return language{}, err
 	}
 
@@ -192,7 +194,7 @@ func (k Kind) loadLanguage(files fs.FS, folder, name string) (language, error) {
 		return language{}, err
 	}
 
-	source, err := fs.ReadFile(files, path.Join(folder, bodyFile))
+	source, err := fs.ReadFile(files, path.Join(directory, bodyFile))
 	if err != nil {
 		return language{}, fmt.Errorf("reading %s: %w", bodyFile, err)
 	}
@@ -317,9 +319,13 @@ func refuseUnknownFields(fields map[string]interface{}, shape reflect.Type) erro
 }
 
 func (k Kind) check() error {
-	for _, name := range sortedKeys(k.Keys) {
-		if err := checkKey(name, k.Keys[name]); err != nil {
-			return fmt.Errorf("key %q: %w", name, err)
+	if k.Settings != nil && len(k.Settings) == 0 {
+		return errEmptySpec
+	}
+
+	for _, name := range sortedKeys(k.Settings) {
+		if err := checkSetting(name, k.Settings[name]); err != nil {
+			return fmt.Errorf("setting %q: %w", name, err)
 		}
 	}
 
@@ -346,16 +352,16 @@ func (k Kind) check() error {
 	return nil
 }
 
-func checkKey(name string, key Key) error {
-	if slices.Contains(layoutports.SpecKeys(), name) || slices.Contains(sortedKeys(rustScalars), name) || name == "port" {
-		return fmt.Errorf("the name already has another meaning in a declaration")
+func checkSetting(name string, setting Setting) error {
+	if slices.Contains(sortedKeys(rustScalars), name) || name == "port" {
+		return fmt.Errorf("the name already has another meaning in %s", kindFile)
 	}
 
-	if (key.OneProperty == "") == (key.EveryProperty == "") {
+	if (setting.OneProperty == "") == (setting.EveryProperty == "") {
 		return fmt.Errorf("it names oneProperty or everyProperty, exactly one of them")
 	}
 
-	if held := key.OneProperty + key.EveryProperty; !slices.Contains(propertyTypes(), held) {
+	if held := setting.OneProperty + setting.EveryProperty; !slices.Contains(propertyTypes(), held) {
 		return fmt.Errorf("it holds %q, a property is one of %s", held, list(propertyTypes()))
 	}
 
@@ -385,7 +391,7 @@ func (k Kind) checkMethod(method Method) error {
 }
 
 func (k Kind) checkType(name string) error {
-	types := append(sortedKeys(k.Keys), sortedKeys(rustScalars)...)
+	types := append(sortedKeys(k.Settings), sortedKeys(rustScalars)...)
 	if slices.Contains(types, name) {
 		return nil
 	}
@@ -398,23 +404,27 @@ func (k Kind) checkAdapter(name string, adapter Adapter) error {
 		return fmt.Errorf("a name is lowercase letters, digits and underscores")
 	}
 
-	if _, taken := k.Keys[name]; taken && len(adapter.Keys) > 0 {
-		return fmt.Errorf("its block takes the name of the key %q", name)
+	if adapter.Settings != nil && len(adapter.Settings) == 0 {
+		return errEmptySpec
 	}
 
-	for _, key := range sortedKeys(adapter.Keys) {
-		if held := adapter.Keys[key]; !slices.Contains(adapterKeyTypes(), held) {
-			return fmt.Errorf("key %q: its type is %q, a type is one of %s", key, held, list(adapterKeyTypes()))
+	if _, taken := k.Settings[name]; taken && len(adapter.Settings) > 0 {
+		return fmt.Errorf("its settings sit below the name %q, which a setting of the kind already takes", name)
+	}
+
+	for _, setting := range sortedKeys(adapter.Settings) {
+		if held := adapter.Settings[setting]; !slices.Contains(adapterSettingTypes(), held) {
+			return fmt.Errorf("setting %q: its type is %q, a type is one of %s", setting, held, list(adapterSettingTypes()))
 		}
 	}
 
-	for _, key := range sortedKeys(adapter.Needs) {
-		if k.Keys[key].EveryProperty == "" {
-			return fmt.Errorf("it needs properties of %q, which is not a key with everyProperty", key)
+	for _, setting := range sortedKeys(adapter.Needs) {
+		if k.Settings[setting].EveryProperty == "" {
+			return fmt.Errorf("it needs properties of %q, which is not a setting with everyProperty", setting)
 		}
 
-		if len(adapter.Needs[key]) == 0 {
-			return fmt.Errorf("it needs no property of %q", key)
+		if len(adapter.Needs[setting]) == 0 {
+			return fmt.Errorf("it needs no property of %q", setting)
 		}
 	}
 
@@ -542,7 +552,7 @@ func (t Table) Names() []string {
 }
 
 func (t Table) WithoutSchemas() Table {
-	return t.where(func(kind Kind) bool { return len(kind.Keys) == 0 })
+	return t.where(func(kind Kind) bool { return len(kind.Settings) == 0 })
 }
 
 func (t Table) Seeded() Table {

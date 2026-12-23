@@ -17,22 +17,22 @@ package layoutports
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 )
 
 type Spec struct {
 	Name     string
 	Kind     string
 	Adapters *[]string
-	Keys     map[string]interface{}
+	Settings map[string]interface{}
 }
 
-func SpecKeys() []string {
-	return []string{"adapters", "kind", "name"}
-}
+var entryKeys = []string{"adapters", "kind", "name", "spec"}
 
 func (s Spec) NamesAForeignPort() bool {
-	return s.Kind == "" && s.Adapters == nil && len(s.Keys) == 0
+	return s.Kind == "" && s.Adapters == nil && s.Settings == nil
 }
 
 func (s *Spec) UnmarshalJSON(raw []byte) error {
@@ -86,17 +86,24 @@ func readEntry(entry interface{}) (Spec, error) {
 		return Spec{}, fmt.Errorf("it is a port name or an object naming the port, not %v", entry)
 	}
 
-	spec := Spec{Keys: map[string]interface{}{}}
-
-	for key, value := range fields {
-		if !slices.Contains(SpecKeys(), key) {
-			spec.Keys[key] = value
-		}
-	}
+	var spec Spec
 
 	spec.Name, _ = fields["name"].(string)
 	if spec.Name == "" {
 		return Spec{}, fmt.Errorf("it names no port, name is a string")
+	}
+
+	for _, key := range slices.Sorted(maps.Keys(fields)) {
+		if !slices.Contains(entryKeys, key) {
+			return Spec{}, fmt.Errorf("port %q carries the key %q, a port entry carries %s, and spec holds the settings", spec.Name, key, strings.Join(entryKeys, ", "))
+		}
+	}
+
+	if settings, spelled := fields["spec"]; spelled {
+		spec.Settings, _ = settings.(map[string]interface{})
+		if len(spec.Settings) == 0 {
+			return Spec{}, fmt.Errorf("port %q: its spec is an object with at least one setting, not %v", spec.Name, settings)
+		}
 	}
 
 	if kind, spelled := fields["kind"]; spelled {

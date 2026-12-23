@@ -54,15 +54,15 @@ func outcomeOf(t *testing.T, files fs.FS, name string) string {
 
 	port, adapters := s.port.Provides("sample::")
 	seeded, takesASeed := table.SeededMethodOf(name)
-	folder := t.TempDir()
-	writeFile(t, folder+"/Cargo.toml", "[dependencies]\n")
+	directory := t.TempDir()
+	writeFile(t, directory+"/Cargo.toml", "[dependencies]\n")
 
 	missing := ""
 
 	for _, adapter := range s.port.adapters {
 		alone := s.port
 		alone.adapters = []portAdapter{adapter}
-		missing += strings.ReplaceAll(fmt.Sprintln(CheckCrates(folder, []Port{alone})), folder, "")
+		missing += strings.ReplaceAll(fmt.Sprintln(CheckCrates(directory, []Port{alone})), directory, "")
 	}
 
 	outcome, err := json.Marshal([]interface{}{rendered, port, adapters, seeded, takesASeed, missing, s.rustCases()})

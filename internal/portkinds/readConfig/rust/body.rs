@@ -1,6 +1,6 @@
 {{- define "setting" -}}
 {{ .Header }}
-{{ $p := .Port }}{{ $a := .Adapter }}{{ $value := .Keys.value }}
+{{ $p := .Port }}{{ $a := .Adapter }}{{ $value := .Spec.value }}
 use {{ .CratePath }}port::{{ $p.Snake }}::{{ "{" }}{{ $p.Name }}, {{ $p.Error }}{{ "}" }};
 use {{ .CratePath }}types::{{ $value.Snake }}::{{ $value.Name }};
 

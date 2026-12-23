@@ -1,12 +1,12 @@
 kind: readTemperature
 fails: true
-keys:
+spec:
   temperature: { oneProperty: integer }
 methods:
   - { name: read, takes: [{ name: place, type: string }], answers: temperature }
 adapters:
   fixed:
-    keys: { place: string }
+    spec: { place: string }
     config:
       "{temperature.field}":
         type: integer

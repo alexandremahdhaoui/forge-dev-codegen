@@ -1,12 +1,12 @@
 kind: verifyToken
 fails: true
-keys:
+spec:
   subject: { everyProperty: string }
 methods:
   - { name: verify, takes: [{ name: offered, type: string }], answers: subject }
 adapters:
   jwks:
-    keys: { url: string, issuers: stringList }
+    spec: { url: string, issuers: stringList }
     needs: { subject: [email] }
     config:
       audience:

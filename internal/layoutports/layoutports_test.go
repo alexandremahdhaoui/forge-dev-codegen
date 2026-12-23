@@ -18,15 +18,15 @@ func layoutHolding(t *testing.T, ports string) map[string]interface{} {
 	return layout
 }
 
-func TestAnEntryKeepsItsNameItsKindItsAdaptersAndEveryOtherKey(t *testing.T) {
-	specs, err := Read(layoutHolding(t, `["OrderStore", {"name": "Dice", "kind": "rollDice", "adapters": ["loaded"], "loaded": {"face": 4}}]`))
+func TestAnEntryKeepsItsNameItsKindItsAdaptersAndTheSettingsBelowSpec(t *testing.T) {
+	specs, err := Read(layoutHolding(t, `["OrderStore", {"name": "Dice", "kind": "rollDice", "adapters": ["loaded"], "spec": {"loaded": {"face": 4}}}]`))
 	if err != nil {
 		t.Fatalf("reading the ports: %v", err)
 	}
 
 	want := []Spec{
 		{Name: "OrderStore"},
-		{Name: "Dice", Kind: "rollDice", Adapters: &[]string{"loaded"}, Keys: map[string]interface{}{"loaded": map[string]interface{}{"face": float64(4)}}},
+		{Name: "Dice", Kind: "rollDice", Adapters: &[]string{"loaded"}, Settings: map[string]interface{}{"loaded": map[string]interface{}{"face": float64(4)}}},
 	}
 
 	if !reflect.DeepEqual(specs, want) {
@@ -55,6 +55,9 @@ func TestAPortEntryThatBreaksTheListFormIsRefusedByName(t *testing.T) {
 		{"an empty kind", `[{"name": "Dice", "kind": ""}]`, "a kind is a string"},
 		{"adapters that are no list", `[{"name": "Dice", "adapters": "loaded"}]`, `port "Dice": its adapters is a list of adapter kinds, not loaded`},
 		{"an adapter that is no string", `[{"name": "Dice", "adapters": [6]}]`, `port "Dice": an adapters entry is an adapter kind, not 6`},
+		{"a setting beside the name", `[{"name": "Dice", "kind": "rollDice", "face": 4}]`, `port "Dice" carries the key "face", a port entry carries adapters, kind, name, spec, and spec holds the settings`},
+		{"a spec that is no object", `[{"name": "Dice", "kind": "rollDice", "spec": "loaded"}]`, `port "Dice": its spec is an object with at least one setting, not loaded`},
+		{"an empty spec", `[{"name": "Dice", "kind": "rollDice", "spec": {}}]`, `port "Dice": its spec is an object with at least one setting, not map[]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := Read(layoutHolding(t, tc.ports))
