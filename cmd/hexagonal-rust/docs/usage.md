@@ -164,13 +164,26 @@ builds each controller from its `<Trait>Ports` struct filled by field
 name, one field per port named after the port in snake case, and starts
 each driver its flag enables. A driver is built with its config and the
 controllers it requires, bound, announced and spawned. Main refuses to
-run with every driver disabled and then joins the ones it started.
+run with every driver disabled.
+
+The exit code tells whether the program worked. Main returns exit code 0
+after every started driver ended without an error. Main prints the error
+and returns exit code 1 when the config, an adapter or the start of a
+driver fails. The first driver that fails or panics while the program runs
+stops the whole program with exit code 1. A supervisor such as Kubernetes
+restarts the program instead of keeping a program with a missing server.
 
 An adapter a manifest lists with `ports` consumes those ports. Main
 builds them first and hands them to `new` after the config struct, so a
 generated REST client receives its `TokenSource`. A port only such an
 adapter consumes still needs a candidate in the wiring. Two adapters
 whose ports form a cycle are refused by name.
+
+Main holds its own function `error_chain`. The function prints an error
+and every cause below the error on one line. Main needs the public crate
+`anyhow` and no crate of a workspace. Main needs the public crate `tokio`
+only when the wiring names a driver. The main of a crate with no driver
+loads the config and ends.
 
 ## One path to every port
 
@@ -235,6 +248,3 @@ source, a `Subject` field left unmapped, a reply field the reply never
 declares, a `Subject` field `Subject` never declares, a reply field whose
 type is not the type of its `Subject` field and a key the client block
 does not know.
-
-The crate needs `anyhow`, `tokio` and `songe-common`, whose
-`error::chain` main uses to render a driver failure.

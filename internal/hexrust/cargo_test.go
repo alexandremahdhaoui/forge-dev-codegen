@@ -1,17 +1,3 @@
-// Copyright 2024 Alexandre Mahdhaoui
-//
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//     http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
-
 package hexrust_test
 
 import (
@@ -45,7 +31,6 @@ prost = "0.14"
 rusqlite = { version = "0.40", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-songe-common = { path = "SONGE_COMMON_DIR" }
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 tonic = "0.14"
@@ -272,29 +257,6 @@ func targetDir(t *testing.T) string {
 	return sharedTargetDir
 }
 
-func songeCommonDir(t *testing.T) string {
-	t.Helper()
-
-	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatalf("locating the repo root: %v", err)
-	}
-
-	dir := filepath.Join(repoRoot, "..", "songe-common")
-
-	crateManifest := filepath.Join(dir, "Cargo.toml")
-	if _, err := os.Stat(crateManifest); err != nil {
-		t.Fatalf("songe-common is not checked out beside the repo, %s is missing: %v", crateManifest, err)
-	}
-
-	workspaceManifest := filepath.Join(repoRoot, "..", "Cargo.toml")
-	if _, err := os.Stat(workspaceManifest); err != nil {
-		t.Fatalf("songe-common inherits its dependencies from the workspace, %s is missing: %v", workspaceManifest, err)
-	}
-
-	return dir
-}
-
 func standUpTheNodeCrate(t *testing.T) (string, string) {
 	t.Helper()
 
@@ -324,7 +286,7 @@ func standUpTheNodeCrate(t *testing.T) (string, string) {
 		write(path, content)
 	}
 
-	write("Cargo.toml", strings.ReplaceAll(nodeCrateManifest, "SONGE_COMMON_DIR", songeCommonDir(t)))
+	write("Cargo.toml", nodeCrateManifest)
 	write("src/config/zz_generated_config.rs", nodeConfigLoader)
 	write("src/adapter/greeting_memory.rs", nodeMemoryAdapter)
 	write("src/rest/controller/greeting_controller.rs", nodeGreetingControllerImpl)

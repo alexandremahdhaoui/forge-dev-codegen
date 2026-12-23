@@ -205,7 +205,7 @@ func TestARestControllerCallingTwoClientCellsBesideTheCratesOwnGrpcServerCellCom
 		}
 	}
 
-	write("Cargo.toml", strings.ReplaceAll(nodeCrateManifest, "SONGE_COMMON_DIR", songeCommonDir(t)))
+	write("Cargo.toml", nodeCrateManifest)
 	write("src/config/zz_generated_config.rs", clientCellConfigLoader)
 	write("src/rest/controller/greeting_controller.rs", clientCellControllerImpl)
 	write("src/grpc/controller/hello_controller.rs", nodeHelloControllerImpl)

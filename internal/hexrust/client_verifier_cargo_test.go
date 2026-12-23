@@ -30,7 +30,6 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 rusqlite = { version = "0.40", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-songe-common = { path = "SONGE_COMMON_DIR" }
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 tonic = "0.14"
@@ -117,7 +116,7 @@ func TestACrateWithTheSecretAndTheClientTicketVerifierAndAnIdentityClientCellCom
 		}
 	}
 
-	write("Cargo.toml", strings.ReplaceAll(clientVerifierCrateManifest, "SONGE_COMMON_DIR", songeCommonDir(t)))
+	write("Cargo.toml", clientVerifierCrateManifest)
 	write("src/config/zz_generated_config.rs", clientVerifierConfigLoader)
 	write("src/rest/controller/greeting_controller.rs", guardedControllerImpl)
 

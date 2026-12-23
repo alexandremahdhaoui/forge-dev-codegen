@@ -32,7 +32,6 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 rusqlite = { version = "0.40", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-songe-common = { path = "SONGE_COMMON_DIR" }
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 
@@ -160,7 +159,7 @@ drivers:
 		}
 	}
 
-	write("Cargo.toml", strings.ReplaceAll(guardedCrateManifest, "SONGE_COMMON_DIR", songeCommonDir(t)))
+	write("Cargo.toml", guardedCrateManifest)
 	write("src/rest/controller/greeting_controller.rs", guardedControllerImpl)
 
 	return root, spec

@@ -138,7 +138,7 @@ func TestARestControllerHoldingTheGrpcCellsClientPortCompilesAndPassesClippy(t *
 		}
 	}
 
-	write("Cargo.toml", strings.ReplaceAll(nodeCrateManifest, "SONGE_COMMON_DIR", songeCommonDir(t)))
+	write("Cargo.toml", nodeCrateManifest)
 	write("src/config/zz_generated_config.rs", foreignPortConfigLoader)
 	write("src/rest/controller/greeting_controller.rs", foreignPortControllerImpl)
 	write("src/grpc/controller/hello_controller.rs", nodeHelloControllerImpl)
