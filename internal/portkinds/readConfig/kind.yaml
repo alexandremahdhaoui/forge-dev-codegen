@@ -1,4 +1,4 @@
-kind: readSetting
+kind: readConfig
 fails: true
 keys:
   value: { oneProperty: string }

@@ -23,7 +23,7 @@ func embeddedTable(t *testing.T) Table {
 }
 
 func TestTheProgramCarriesFourKindsAndEachIsNamedAfterAnAction(t *testing.T) {
-	want := []string{"countUp", "readClock", "readSetting", "verifyToken"}
+	want := []string{"countUp", "readClock", "readConfig", "verifyToken"}
 	if got := embeddedTable(t).Names(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the kinds are %v, want %v", got, want)
 	}
@@ -51,7 +51,7 @@ func TestAKindFileThatBreaksTheContractIsRefusedNamingTheFaultAndTheAllowedValue
 		{"a case for an unknown method", "countUp", "cases.yaml", "method: next, answers: 1", "method: previous, answers: 1", `it calls "previous", the methods are next`},
 		{"a case with an unknown setting", "countUp", "cases.yaml", "adapter: memory", "adapter: memory\n  config: { start: 1 }", `it configures "start", the adapter memory reads none`},
 		{"a case that expects a refusal of a kind that never fails", "countUp", "cases.yaml", "answers: 1", "refuses: a sample reason", "kind.yaml never says that the kind fails"},
-		{"a case that leaves out a required setting", "readSetting", "cases.yaml", `config: { "{value.field}": "service.test:7000" }`, "config: {}", `it leaves out "{value.field}", which the adapter setting requires`},
+		{"a case that leaves out a required setting", "readConfig", "cases.yaml", `config: { "{value.field}": "service.test:7000" }`, "config: {}", `it leaves out "{value.field}", which the adapter setting requires`},
 		{"a case with a wrong argument", "verifyToken", "cases.yaml", "{ offered: not a token }", "{ token: not a token }", "it passes token, the method verify takes offered"},
 		{"an adapter with no case", "readClock", "cases.yaml", "adapter: system", "adapter: memory", `no case runs the adapter "system"`},
 		{"a language file that names an unknown adapter", "countUp", "rust/language.yaml", "memory: []", "disk: []", "language.yaml crates holds the adapters disk, and kind.yaml declares memory"},

@@ -150,7 +150,7 @@ of an `x-store` schema, the subscribe port of the operation's own
 stream, a port some operation declares, or a port another cell
 provides. A declaration is an object naming a `kind`. A port kind is the
 ready definition of a port. The name of a kind is the action the port
-performs. The kinds are `countUp`, `readClock`, `readSetting` and
+performs. The kinds are `countUp`, `readClock`, `readConfig` and
 `verifyToken`, and `internal/portkinds` holds one folder for each.
 
 ```yaml
@@ -180,7 +180,7 @@ that carries raw Rust signatures and leaves the adapter to the user. A
 port the engine cannot write is a port that belongs in its own spec.
 
 A declaration carries only the keys of its own kind. A `readClock` port
-declares `instant` and `span`. A `readSetting` port declares `value`. A
+declares `instant` and `span`. A `readConfig` port declares `value`. A
 `verifyToken` port declares `subject` and `jwks`. A `countUp` port
 declares no key of its own. Any other key is refused naming the key, the
 port and the keys the kind allows.
@@ -205,10 +205,10 @@ property. The engine takes the field names from those schemas, so the
 declaration owns them and the engine invents nothing. A schema carrying
 any other shape is refused by name.
 
-A `readSetting` port answers one string the node reads from configuration.
+A `readConfig` port answers one string the node reads from configuration.
 The declaration names its schema under `value`, and that schema carries
 exactly one required string property. The trait carries one method,
-`fn get(&self) -> Result<<Value>, <Name>Error>`. The only `readSetting`
+`fn get(&self) -> Result<<Value>, <Name>Error>`. The only `readConfig`
 adapter is `setting`, named after what it talks to, a setting of the
 node. The `setting` adapter holds one config key named after that
 property. The key has no default and is not secret. The key is required

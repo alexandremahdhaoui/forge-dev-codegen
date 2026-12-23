@@ -895,8 +895,8 @@ func TestAJwksDeclarationIsRefusedWhenItBreaksTheContract(t *testing.T) {
 		},
 		{
 			name:    "a jwks block on a string port",
-			replace: "        - kind: readSetting\n          name: GoogleAddress\n          value: GoogleIdentity\n          adapters: [setting]\n          jwks:\n            url: https://www.googleapis.com/oauth2/v3/certs\n            issuers: [https://accounts.google.com]",
-			want:    `readSetting port "GoogleAddress" declares jwks, a readSetting port declares adapters, kind, name, value`,
+			replace: "        - kind: readConfig\n          name: GoogleAddress\n          value: GoogleIdentity\n          adapters: [setting]\n          jwks:\n            url: https://www.googleapis.com/oauth2/v3/certs\n            issuers: [https://accounts.google.com]",
+			want:    `readConfig port "GoogleAddress" declares jwks, a readConfig port declares adapters, kind, name, value`,
 		},
 		{
 			name:    "a jwks block on a clock port",
@@ -917,7 +917,7 @@ func TestAJwksDeclarationIsRefusedWhenItBreaksTheContract(t *testing.T) {
 	}
 }
 
-const stringDeclaration = "        - kind: readSetting\n          name: CombatAddress\n          value: Address\n          adapters: [setting]"
+const stringDeclaration = "        - kind: readConfig\n          name: CombatAddress\n          value: Address\n          adapters: [setting]"
 
 const addressSchema = `    Address:
       type: object
@@ -1036,68 +1036,68 @@ func TestAStringDeclarationIsRefusedWhenItBreaksTheContract(t *testing.T) {
 	}{
 		{
 			name:    "no value",
-			replace: "        - kind: readSetting\n          name: CombatAddress\n          adapters: [setting]",
-			want:    `readSetting port "CombatAddress" names no value, value is a schema that holds one property, a required string`,
+			replace: "        - kind: readConfig\n          name: CombatAddress\n          adapters: [setting]",
+			want:    `readConfig port "CombatAddress" names no value, value is a schema that holds one property, a required string`,
 		},
 		{
 			name:    "a value that is no schema",
-			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Place\n          adapters: [setting]",
-			want:    `readSetting port "CombatAddress" names value "Place", which is not a schema of components.schemas`,
+			replace: "        - kind: readConfig\n          name: CombatAddress\n          value: Place\n          adapters: [setting]",
+			want:    `readConfig port "CombatAddress" names value "Place", which is not a schema of components.schemas`,
 		},
 		{
 			name:    "two properties",
-			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: GreetingPage\n          adapters: [setting]",
+			replace: "        - kind: readConfig\n          name: CombatAddress\n          value: GreetingPage\n          adapters: [setting]",
 			want:    `names value "GreetingPage", which declares 2 properties, value is a schema that holds one property, a required string`,
 		},
 		{
 			name:    "a property that is not a required string",
-			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Instant\n          adapters: [setting]",
+			replace: "        - kind: readConfig\n          name: CombatAddress\n          value: Instant\n          adapters: [setting]",
 			want:    `names value "Instant", whose property "epochMs" is of type integer, value is a schema that holds one property, a required string`,
 		},
 		{
 			name:    "a string property that is not required",
-			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: MaybeAddress\n          adapters: [setting]",
-			want:    `reading GET /greetings: readSetting port "CombatAddress" names value "MaybeAddress", whose property "address" is optional and of type string, value is a schema that holds one property, a required string`,
+			replace: "        - kind: readConfig\n          name: CombatAddress\n          value: MaybeAddress\n          adapters: [setting]",
+			want:    `reading GET /greetings: readConfig port "CombatAddress" names value "MaybeAddress", whose property "address" is optional and of type string, value is a schema that holds one property, a required string`,
 		},
 		{
 			name:    "no adapters",
-			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Address",
-			want:    `readSetting port "CombatAddress" names no adapters`,
+			replace: "        - kind: readConfig\n          name: CombatAddress\n          value: Address",
+			want:    `readConfig port "CombatAddress" names no adapters`,
 		},
 		{
 			name:    "an empty adapters list",
-			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Address\n          adapters: []",
-			want:    `readSetting port "CombatAddress" names an empty adapters list`,
+			replace: "        - kind: readConfig\n          name: CombatAddress\n          value: Address\n          adapters: []",
+			want:    `readConfig port "CombatAddress" names an empty adapters list`,
 		},
 		{
 			name:    "an unknown adapter kind",
-			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Address\n          adapters: [env]",
-			want:    `adapter kind "env", a readSetting adapter is one of setting`,
+			replace: "        - kind: readConfig\n          name: CombatAddress\n          value: Address\n          adapters: [env]",
+			want:    `adapter kind "env", a readConfig adapter is one of setting`,
 		},
 		{
 			name:    "declared methods",
-			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Address\n          adapters: [setting]\n          methods:\n            - name: get\n              reply: Address",
-			want:    "declares methods, a readSetting port declares adapters, kind, name, value",
+			replace: "        - kind: readConfig\n          name: CombatAddress\n          value: Address\n          adapters: [setting]\n          methods:\n            - name: get\n              reply: Address",
+			want:    "declares methods, a readConfig port declares adapters, kind, name, value",
 		},
 		{
 			name:    "the name of a store port",
-			replace: "        - kind: readSetting\n          name: GreetingStore\n          value: Address\n          adapters: [setting]",
+			replace: "        - kind: readConfig\n          name: GreetingStore\n          value: Address\n          adapters: [setting]",
 			want:    "takes the name of a store or subscribe port",
 		},
 		{
 			name:    "an instant that belongs to a clock port",
-			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Address\n          instant: Instant\n          adapters: [setting]",
-			want:    `reading GET /greetings: readSetting port "CombatAddress" declares instant, a readSetting port declares adapters, kind, name, value`,
+			replace: "        - kind: readConfig\n          name: CombatAddress\n          value: Address\n          instant: Instant\n          adapters: [setting]",
+			want:    `reading GET /greetings: readConfig port "CombatAddress" declares instant, a readConfig port declares adapters, kind, name, value`,
 		},
 		{
 			name:    "a span that belongs to a clock port",
-			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Address\n          span: Span\n          adapters: [setting]",
-			want:    `reading GET /greetings: readSetting port "CombatAddress" declares span, a readSetting port declares adapters, kind, name, value`,
+			replace: "        - kind: readConfig\n          name: CombatAddress\n          value: Address\n          span: Span\n          adapters: [setting]",
+			want:    `reading GET /greetings: readConfig port "CombatAddress" declares span, a readConfig port declares adapters, kind, name, value`,
 		},
 		{
 			name:    "a subject that belongs to a verifier port",
-			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Address\n          subject: Address\n          adapters: [setting]",
-			want:    `reading GET /greetings: readSetting port "CombatAddress" declares subject, a readSetting port declares adapters, kind, name, value`,
+			replace: "        - kind: readConfig\n          name: CombatAddress\n          value: Address\n          subject: Address\n          adapters: [setting]",
+			want:    `reading GET /greetings: readConfig port "CombatAddress" declares subject, a readConfig port declares adapters, kind, name, value`,
 		},
 	}
 
@@ -1283,7 +1283,7 @@ func TestAnXPortsDeclarationOfAnyKindButTheDeclaredOnesIsRefusedByName(t *testin
 			broken := strings.Replace(queriedSpec, clockDeclaration, tc.replace, 1)
 
 			_, err := restrust.Generate([]byte(broken), restrust.Options{Service: "songe-hello"})
-			if err == nil || !strings.Contains(err.Error(), "the kinds are countUp, readClock, readSetting, verifyToken") {
+			if err == nil || !strings.Contains(err.Error(), "the kinds are countUp, readClock, readConfig, verifyToken") {
 				t.Fatalf("want the kinds named, got %v", err)
 			}
 		})
