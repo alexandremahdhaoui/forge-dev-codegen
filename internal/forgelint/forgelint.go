@@ -1,13 +1,15 @@
 package forgelint
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargocrate"
 	"sigs.k8s.io/yaml"
 )
 
@@ -33,7 +35,14 @@ type forgeConfig struct {
 	ArtifactStorePath string                 `json:"artifactStorePath"`
 	Build             []entry                `json:"build"`
 	Test              []entry                `json:"test"`
+	Engines           []alias                `json:"engines"`
 	Factory           map[string]interface{} `json:"factory"`
+}
+
+type alias struct {
+	Alias      string  `json:"alias"`
+	Engine     string  `json:"engine"`
+	TestRunner []entry `json:"testRunner"`
 }
 
 func Check(opts Options) ([]Finding, error) {
@@ -74,7 +83,7 @@ func Check(opts Options) ([]Finding, error) {
 	if isRustRepo(rootDir, cfg) {
 		findings = append(findings, checkRustUsesGoBuild(cfg.Build)...)
 
-		layerFindings, err := checkLayersAreChecked(rootDir, cfg.Test)
+		layerFindings, err := checkLayersAreChecked(rootDir, cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -84,14 +93,18 @@ func Check(opts Options) ([]Finding, error) {
 	return findings, nil
 }
 
-func checkLayersAreChecked(rootDir string, testEntries []entry) ([]Finding, error) {
-	layered, err := rustlayers.InUse(rootDir)
-	if err != nil || !layered {
+func checkLayersAreChecked(rootDir string, cfg forgeConfig) ([]Finding, error) {
+	if _, err := os.Stat(filepath.Join(rootDir, "Cargo.toml")); os.IsNotExist(err) {
+		return nil, nil
+	}
+
+	crate, err := cargocrate.Read(context.Background(), rootDir)
+	if err != nil || !crate.HasLayers() {
 		return nil, err
 	}
 
-	for _, e := range testEntries {
-		if path.Base(e.Runner) == "layer-check" {
+	for _, e := range cfg.Test {
+		if runsLayerCheck(e.Runner, cfg.Engines) {
 			return nil, nil
 		}
 	}
@@ -101,6 +114,23 @@ func checkLayersAreChecked(rootDir string, testEntries []entry) ([]Finding, erro
 		Path:    "forge.yaml",
 		Message: "no test stage runs the engine layer-check, so nothing keeps the layers of this crate apart",
 	}}, nil
+}
+
+func runsLayerCheck(uri string, aliases []alias) bool {
+	scheme, name, _ := strings.Cut(uri, "://")
+
+	for index, declared := range aliases {
+		if declared.Alias != name {
+			continue
+		}
+
+		others := slices.Delete(slices.Clone(aliases), index, index+1)
+
+		return declared.Engine != "" && runsLayerCheck(declared.Engine, others) ||
+			slices.ContainsFunc(declared.TestRunner, func(one entry) bool { return runsLayerCheck(one.Engine, others) })
+	}
+
+	return scheme != "alias" && path.Base(uri) == "layer-check"
 }
 
 func checkEngineURIs(entries []entry, section string) []Finding {

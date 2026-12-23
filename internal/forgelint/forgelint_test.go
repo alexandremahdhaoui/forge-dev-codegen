@@ -3,6 +3,7 @@ package forgelint_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/forgelint"
@@ -99,9 +100,14 @@ func TestCheckResolvesASingleHackTokenInsideAShDashCArgumentAgainstASiblingRepo(
 
 func TestACrateWithLayersNeedsAStageThatRunsTheLayerCheck(t *testing.T) {
 	const (
-		layered   = "[features]\nlayer-port = []\n"
+		layerless = "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"
+		layered   = layerless + "\n[features]\nlayer-port = []\n"
+		compact   = layerless + "\n[features]\nlayer-port=[]\n"
+		commented = layerless + "\ndescription = \"\"\"\nlayer-port = []\n\"\"\"\n"
 		stageless = "name: hello\nartifactStorePath: .forge/artifact-store.yaml\n"
 		staged    = stageless + "test:\n  - name: layers\n    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/layer-check\n"
+		aliased   = stageless + "test:\n  - name: layers\n    runner: alias://layers\nengines:\n  - alias: layers\n"
+		composed  = aliased + "    type: test-runner\n    testRunner:\n      - engine: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/"
 	)
 
 	tests := []struct {
@@ -112,13 +118,24 @@ func TestACrateWithLayersNeedsAStageThatRunsTheLayerCheck(t *testing.T) {
 	}{
 		{name: "a crate with layers and no stage is refused", manifest: layered, forge: stageless, refused: true},
 		{name: "a crate with layers and the stage passes", manifest: layered, forge: staged},
-		{name: "a crate without layers needs no stage", manifest: "[package]\n", forge: stageless},
+		{name: "a crate without layers needs no stage", manifest: layerless, forge: stageless},
+		{name: "a crate that writes its features without spaces is refused", manifest: compact, forge: stageless, refused: true},
+		{name: "a crate that names a feature inside a string has no layers", manifest: commented, forge: stageless},
+		{name: "a stage behind an alias that composes the engine passes", manifest: layered, forge: composed + "layer-check\n"},
+		{name: "a stage behind an alias that composes another engine is refused", manifest: layered, forge: composed + "no-comment-lint\n", refused: true},
+		{name: "a stage behind an alias that names the engine passes", manifest: layered, forge: strings.Replace(aliased, "alias://", "forge://", 1) + "    engine: ../forge-dev-codegen/cmd/layer-check\n"},
+		{name: "a stage behind an alias that no engine declares is refused", manifest: layered, forge: stageless + "test:\n  - name: layers\n    runner: alias://layer-check\n", refused: true},
+		{name: "a stage behind an alias that names itself is refused", manifest: layered, forge: aliased + "    engine: alias://layers\n", refused: true},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
-			for name, content := range map[string]string{"Cargo.toml": test.manifest, "forge.yaml": test.forge} {
+			if err := os.Mkdir(filepath.Join(root, "src"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			for name, content := range map[string]string{"Cargo.toml": test.manifest, "forge.yaml": test.forge, "src/lib.rs": ""} {
 				if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
 					t.Fatal(err)
 				}
