@@ -40,6 +40,7 @@ layer-main = ["layer-adapter", "layer-controller", "layer-driver", "dep:anyhow",
 anyhow = { version = "1", optional = true }
 axum = { version = "0.8", optional = true }
 chrono = "0.4"
+uuid = { version = "1", features = ["v7"] }
 prost = "0.14"
 reqwest = { version = "0.13", default-features = false, optional = true }
 rusqlite = { version = "0.40", features = ["bundled"], optional = true }
@@ -380,6 +381,10 @@ std::time::Instant::now()
 std::time::SystemTime::now()
 std::time::SystemTime::UNIX_EPOCH.elapsed()
 chrono::Utc::now()
+chrono::Utc::today()
+chrono::Local::now()
+chrono::Local::today()
+uuid::Uuid::now_v7()
 std::thread::sleep(std::time::Duration::ZERO)
 std::thread::spawn(|| {})
 tokio::time::Instant::now()

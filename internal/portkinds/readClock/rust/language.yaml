@@ -3,10 +3,13 @@ crates:
   system: []
 owns:
   - chrono::Local::now
+  - chrono::Local::today
   - chrono::Utc::now
+  - chrono::Utc::today
   - std::time::Instant::elapsed
   - std::time::Instant::now
   - std::time::SystemTime::elapsed
   - std::time::SystemTime::now
   - tokio::time::Instant::elapsed
   - tokio::time::Instant::now
+  - uuid::Uuid::now_v7
