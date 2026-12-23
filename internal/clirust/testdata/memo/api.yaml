@@ -1,0 +1,36 @@
+openapi: 3.1.0
+info:
+  title: Memo API
+  version: 1.0.0
+paths:
+  /memos:
+    post:
+      operationId: createMemo
+      x-controller: memo
+      x-ports: [MemoStore]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Memo"
+      responses:
+        "201":
+          description: The created memo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Memo"
+components:
+  schemas:
+    Memo:
+      type: object
+      x-store:
+        key: id
+        lookups: []
+        adapters: [sqlite]
+      required: [id, text]
+      properties:
+        id:
+          type: string
+        text:
+          type: string

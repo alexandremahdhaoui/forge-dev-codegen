@@ -1,7 +1,154 @@
 # cli-rust-clap
 
-A forge-dev generator that fills the cli x rust cell with a clap
-dispatcher. Same behavior contract as every cli cell:
+A forge-dev generator that writes the command line of a Rust program. The
+generator has two forms.
+
+| Form | Declared in | Written |
+|---|---|---|
+| a cell of commands | the file that `wiring.specPath` names | the whole cell with drivers, controllers, ports and adapters |
+| a dispatcher | `layout.commands` | one file, `zz_generated_cli.rs` |
+
+A `forge-dev.yaml` that holds both is refused by name.
+
+## A cell of commands
+
+```yaml
+name: memo
+kind: cli
+language: rust
+description: Keep one short text for each day
+generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/cli-rust-clap
+wiring:
+  specPath: ./cli.yaml
+```
+
+`name` is the name of the program and equals `binary` in the wiring document
+of hexagonal-rust. `layout.cell` names the module of the cell and defaults to
+`cli`.
+
+`cli.yaml` declares each parameter once at the top and lists the parameters
+of each command below.
+
+```yaml
+parameters:
+  configFile: { type: string, format: config-file, default: "{homeDir}/.config/memo/config.yaml", description: File that holds values for the parameters }
+  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
+  memoDir: { type: string, format: directory, default: "{homeDir}/memos", description: Directory that holds the memos }
+  text: { type: string, description: Text of the memo }
+commands:
+  write:
+    description: Write a memo into the directory
+    parameters: [text]
+    ports:
+      - { kind: writeFile, spec: { directory: memoDir } }
+  preview:
+    description: Print the changes of write and change nothing
+    preview: write
+```
+
+### Parameters
+
+One parameter becomes a flag, an environment variable, an entry of the
+config file and a typed field. The parameter `memoDir` of the program `memo`
+becomes `--memo-dir`, `MEMO_MEMO_DIR`, `memoDir` and `memo_dir`. The flag wins
+over the variable, the variable wins over the config file and the config file
+wins over the default.
+
+| Key | Meaning |
+|---|---|
+| `type` | `string`, `integer`, `boolean`, `array` or `object`, with the meaning of configgen-gen |
+| `enum` | the texts that a string accepts, the Rust type is an enum |
+| `format` | `directory`, `program`, `config-file` or `duration` |
+| `default` | a parameter without a default is required, `{homeDir}` puts the value of another parameter into a text |
+| `description` | the text of `--help`, always required |
+| `x-env` | another name for the environment variable |
+| `x-secret` | the value never appears in the output, in an error message or in a debug text |
+
+A parameter with `format: directory` or `format: program` arrives as a
+`PathBuf`. Main turns a relative directory into an absolute directory. A
+setting of a port accepts only a parameter with the format that its kind asks
+for.
+
+A command also reads the config file parameter and every parameter that a
+default needs. `cli.yaml` does not list them again.
+
+### Ports
+
+Each entry of `ports` holds a `kind` and a `spec`. The kind says what the port
+does. Each setting below `spec` names a parameter. An entry may also be the
+name of a port of another cell, such as `GreetingStore`, and the wiring
+document picks the adapter.
+
+A tool with a port that changes something gets two more parameters.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `stateDir` | `{HOME}/.local/state/NAME` | directory of the lock, the log and the list of written files |
+| `yes` | `false` | performs the changes and skips the question |
+
+### Controllers
+
+A person writes one file for each command, `controller/<command>_controller.rs`.
+
+```rust
+impl ShowController for ShowControllerImpl {
+    fn run(&self, input: &ShowInput) -> Result<String, CommandError> { .. }
+}
+
+impl WriteController for WriteControllerImpl {
+    fn run(&self, input: &WriteInput, changes: &mut WriteChanges) -> Result<(), CommandError> { .. }
+}
+```
+
+A command that only reads answers the text to print. A command that changes
+something fills the list of changes and performs nothing. `self.reads` holds
+the functions that read. `CommandError::refused` refuses with a text and
+`CommandError::failed` wraps an error with the action.
+
+### Layers
+
+| Layer | Holds | Receives |
+|---|---|---|
+| driver | reads the command line, prints the list, asks the question | traits of controllers |
+| controller | the controllers of a person, the check of the list, the run of the list, the recovery | traits of the port layer |
+| adapter | the functions that read and the run on the disk | nothing |
+
+A driver never receives a trait that an adapter implements. The generated
+controller `changes` stands between the driver and the run.
+
+### What a user sees
+
+A changing command prints its list, asks once and performs the list. A no or
+a missing answer changes nothing and returns exit code 1. A command with
+`preview` prints the list of the other command and changes nothing.
+
+```
+create /home/me/memos/today.txt
+  + buy bread
+Perform this change? [y/N]
+```
+
+The text shows the lines between the first and the last line that differ.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | the command worked |
+| 1 | the command failed or the user said no |
+| 2 | the command line names something unknown |
+
+### What it refuses
+
+- an unknown key, a key without a value and a key that appears twice
+- a parameter or a command without a description
+- an unknown name in `parameters`, in `preview` or in a setting of a port
+- a parameter that no command uses
+- a secret with a default
+- the parameter names `stateDir`, `yes` and `help`
+- the command names `serve` and `help`
+- a tool that changes something without a parameter that reads `HOME`
+- a crate that a kind needs and `Cargo.toml` misses
+
+## A dispatcher
 
 ```yaml
 kind: cli
@@ -13,10 +160,8 @@ layout:
       description: Print the greeting.
 ```
 
-The handler owns its args raw, exit codes pass through, an unknown
-command exits 2 naming itself, a missing handler fails loud. The
-`generate` tool takes the normalized forge-dev model and answers one
-dispatcher module; forge-dev core writes it and keeps the manifest,
-freshness and docs. The demo consumer in the matching golden repo pins
-the contract, and golden-e2e's clidemo-conformance stage holds all the
-cli cells to the same vectors.
+A handler receives its arguments unread and returns the exit code. An unknown
+command returns exit code 2 and prints its name. A missing handler does not
+compile. The demo program in the matching golden repository pins the behavior,
+and the stage clidemo-conformance of golden-e2e holds the command line cells of
+all languages to the same vectors.

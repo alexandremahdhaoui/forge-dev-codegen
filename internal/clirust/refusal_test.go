@@ -1,0 +1,74 @@
+package clirust_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+)
+
+const readOnlyTool = `
+parameters:
+  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory }
+  name: { type: string, default: world, description: Name to greet }
+commands:
+  greet:
+    description: Print a greeting
+    parameters: [name, homeDir]
+`
+
+func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
+	t.Parallel()
+
+	const (
+		documentKeys  = "the keys are commands, parameters"
+		commandKeys   = "the keys are description, parameters, ports, preview"
+		parameterKeys = "the keys are additionalProperties, default, description, enum, format, items, type, x-env, x-secret"
+	)
+
+	for name, test := range map[string]struct{ old, new, want string }{
+		"an unknown key of the document":           {"parameters:\n  homeDir", "version: 1\nparameters:\n  homeDir", `unknown key "version", ` + documentKeys},
+		"an unknown key of a command":              {"description: Print a greeting", "description: Print a greeting\n    alias: hi", `command "greet": unknown key "alias", ` + commandKeys},
+		"an unknown key of a parameter":            {"default: world", "default: world, x-flag: who", `parameter "name": unknown key "x-flag", ` + parameterKeys},
+		"a key without a value":                    {"description: Print a greeting", "description:", `command "greet": key "description" has no value`},
+		"a key that appears twice":                 {"commands:\n", "commands: {}\ncommands:\n", `key "commands" already set`},
+		"no command":                               {"commands:\n  greet:\n    description: Print a greeting\n    parameters: [name, homeDir]\n", "commands: {}\n", "commands is empty, a tool has at least one command"},
+		"an unknown parameter name":                {"[name, homeDir]", "[name, homeDir, nam]", `command "greet": it lists the parameter "nam", the parameters are homeDir, name`},
+		"an unused parameter":                      {"[name, homeDir]", "[name]", `parameter "homeDir": no command uses it`},
+		"a parameter listed twice":                 {"[name, homeDir]", "[name, homeDir, name]", `command "greet": it lists the parameter "name" twice`},
+		"a parameter without a description":        {", description: Name to greet", "", `parameter "name": it has no description, --help prints the description`},
+		"a command without a description":          {"    description: Print a greeting\n", "", `command "greet": it has no description, --help prints the description`},
+		"the parameter that the generator adds":    {"name: { type: string", "stateDir: { type: string, description: a }\n  name: { type: string", `parameter "stateDir": the name is reserved, the generator adds it to every tool that changes something`},
+		"the parameter that skips the question":    {"name: { type: string", "\"yes\": { type: boolean, description: a }\n  name: { type: string", `parameter "yes": the name is reserved`},
+		"the command of the servers":               {"  greet:", "  serve:", `command "serve": the name is reserved, hexagonal-rust adds it to every tool with a server`},
+		"a parameter name that is not camel case":  {"  name: {", "  a-name: {", `parameter "a-name": the name is not camel case`},
+		"a command name that is not kebab case":    {"  greet:", "  Greet:", `command "Greet": the name is not kebab case`},
+		"a secret with a default":                  {"default: world", "default: world, x-secret: true", `parameter "name": it carries x-secret and a default, git holds no secret`},
+		"a directory that is no text":              {"type: string, format: directory", "type: integer, format: directory", `parameter "homeDir": format directory needs type: string and no enum`},
+		"an unknown format":                        {"format: directory", "format: folder", `format "folder" generates nothing`},
+		"a default that names no parameter":        {"default: world", `default: "{nam}"`, `mapping key "name": default "{nam}" names "nam"`},
+		"a preview that also lists parameters":     {"parameters: [name, homeDir]", "parameters: [name, homeDir]\n    preview: write", `command "greet": it carries preview, so the parameters and the ports come from the command "write"`},
+		"a preview of a command that only prints":  {"  greet:", "  show: { description: a, preview: greet }\n  greet:", `command "show": preview names "greet", which is no command that changes something`},
+		"a preview of an unknown command":          {"  greet:", "  show: { description: a, preview: gret }\n  greet:", `command "show": preview names "gret", which is no command that changes something`},
+		"a port without a kind":                    {"[name, homeDir]", "[name, homeDir]\n    ports: [{ spec: { directory: homeDir } }]", `command "greet": port 0: the kind is "", the kinds of a command are`},
+		"an unknown key of a port":                 {"[name, homeDir]", "[name, homeDir]\n    ports: [{ kind: readFile, directory: homeDir }]", `command "greet": port 0: unknown key "directory", the keys are kind, spec`},
+		"a setting that names no parameter":        {"[name, homeDir]", "[name, homeDir]\n    ports: [{ kind: readFile, spec: { directory: dataDir } }]", `command "greet": port 0: readFile names "dataDir" as its directory, which is no parameter of the tool, the parameters are`},
+		"a change without a home directory":        {readOnlyTool, strings.Replace(readOnlyTool, "x-env: HOME, ", "", 1) + "    ports: [{ kind: writeFile, spec: { directory: homeDir } }]\n", `the tool changes something and no parameter carries x-env: HOME`},
+		"a port of another cell with a wrong name": {"[name, homeDir]", "[name, homeDir]\n    ports: [greeting-store]", `command "greet": port 0: "greeting-store" is not the name of a port of another cell, such as GreetingStore`},
+		"a port of another cell listed twice":      {"[name, homeDir]", "[name, homeDir]\n    ports: [GreetingStore, GreetingStore]", `command "greet": port 1: "GreetingStore" is listed twice`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := strings.Replace(readOnlyTool, test.old, test.new, 1)
+			if doc == readOnlyTool {
+				t.Fatalf("the case changes nothing, %q is missing", test.old)
+			}
+
+			_, err := clirust.Generate([]byte(doc), clirust.Options{Tool: "demo"})
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("got  %v\nwant %s", err, test.want)
+			}
+		})
+	}
+}
