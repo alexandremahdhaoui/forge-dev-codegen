@@ -56,11 +56,7 @@ ports:
     default: sqlite
     adapters:
       sqlite: {}
-      memory:
-        type: GreetingMemoryStore
-        module: adapter::greeting_memory
-        config:
-          capacity: { type: integer, default: 100 }
+      memory: {}
 drivers:
   rest: { enabled: true }
   grpc: { enabled: true }
@@ -70,12 +66,9 @@ drivers:
 `binary` names the binary main lands in, at
 `src/bin/zz_generated_<binary>.rs`.
 
-A candidate with no `type` is looked up by name among the adapters the
-cell manifests provide. A candidate with a `type` and a `module` is
-written by hand. Its module lives under `adapter::`, the crate's root
-adapter layer, and the generated `src/adapter/mod.rs` mounts it with one
-`mod` line. When such a candidate declares config fields, the engine
-also writes its `<Type>Config` struct.
+A candidate is the name of an adapter that a cell manifest or the crate
+root provides. A generator writes every adapter, and the wiring refuses a
+key that would name an adapter written by hand.
 
 A field carries a type among string, integer, boolean and duration, plus
 `required`, `secret`, `default` and `description`. A required driver field
@@ -96,7 +89,7 @@ answers, `id` for a TicketVerifier, as required fields, so both fields wait
 on the `ticket_verifier` choice. The crate root secret adapter marks its
 `secret` field and never the field it answers.
 The crate root secret adapter is named `<port>_secret`, the rule every
-hand port adapter follows, so a TicketVerifier reads
+adapter of a port kind follows, so a TicketVerifier reads
 `ticket_verifier_secret_secret` and `ticket_verifier_secret_id` and two
 secret ports never share a key.
 
@@ -107,7 +100,8 @@ Every refusal names the thing that broke.
 - a listed cell with no `src/<cell>/forge-dev.yaml`
 - a listed cell with no `src/<cell>/zz_generated_cell.yaml`
 - a port a controller consumes and the wiring names no candidate for
-- a candidate that declares no type and no manifest provides
+- a candidate that no manifest provides
+- a driver in a manifest that carries the key `ports`
 - a driver the wiring names and no manifest provides
 - a driver a manifest provides and the wiring never names
 - a driver that requires a controller trait no manifest provides
@@ -120,7 +114,6 @@ Every refusal names the thing that broke.
 |---|---|
 | `src/lib.rs` | one `pub mod` per root layer, the config module and every cell |
 | `src/<layer>/mod.rs` | the root layer. A controller, a port and a type open with the clippy forbid, an adapter and a driver with the clippy allow |
-| `src/adapter/zz_generated_<module>_config.rs` | the config struct of one hand written candidate |
 | `src/config/mod.rs` | mounts the loader the config generator writes |
 | `zz_generated_clippy.toml` | the functions of input and output that a controller, a port and a type may not call |
 | `zz_generated_config_spec.yaml` | the Spec schema the config generator reads |
@@ -141,8 +134,11 @@ crate root build script.
 ## The layers in Cargo.toml
 
 `src/lib.rs` mounts each layer behind a Cargo feature, so `Cargo.toml`
-declares the six features `layer-port`, `layer-controller`,
-`layer-adapter`, `layer-driver`, `layer-main` and `default`. A crate
+declares the seven features `layer-port`, `layer-controller-port`,
+`layer-controller`, `layer-adapter`, `layer-driver`, `layer-main` and
+`default`. The feature `layer-controller-port` mounts the directory
+`controller`, and the feature `layer-controller` mounts the
+implementations and the helpers inside it. A crate
 that only one layer may use is optional, and the feature of this layer
 lists the crate. The document of the engine layer-check shows the block.
 

@@ -107,8 +107,21 @@ adapter without settings has no `spec`.
 
 ## Layers of a Rust crate
 
-A Rust service is one crate with one directory for each layer. Two checks
-keep the layers apart.
+A Rust service is one crate with one directory for each layer. The
+direction of the ports is strict.
+
+- Adapter ports go into controllers. An adapter port is a trait that an
+  adapter implements, such as `AccountStore`.
+- Controller ports go into drivers. A controller port is the trait of a
+  controller, such as `AccountController`.
+- Everyone can use the types.
+- A driver never sees an adapter port, and a controller never sees a
+  driver. No exception exists.
+
+A generator writes every adapter. The engine `goldenpath-lint` refuses an
+adapter that no generator wrote.
+
+Two checks keep the layers apart.
 
 - The engine `layer-check` compiles the crate four times, and each time a
   layer sees only the layers that it may use.

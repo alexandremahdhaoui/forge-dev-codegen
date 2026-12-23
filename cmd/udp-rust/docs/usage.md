@@ -6,7 +6,7 @@ directory under `src`. The cell holds the prost message types, the codec,
 the client port trait, the controller trait with its struct and `new`,
 the listening driver and the client adapter. With a hello rpc named it
 also holds a session gate port, a broadcast port, a push enum, the peer
-table adapter and a tick driver.
+table adapter, a session controller and a tick driver.
 
 The proto service block is the handler mapping, the same shape gRPC
 uses. One rpc is one datagram kind. An rpc whose reply type is named
@@ -86,7 +86,9 @@ a controller keeps across calls lives behind such a port, never in a
 static.
 
 `<Service>ControllerError` gains one arm per held port that answers an
-error, `<Port> { id: String, source: <Port>Error }`, and the file writes
+error, `<Port> { id, source }`, where `source` is a `Box<dyn
+std::error::Error + Send + Sync>`, so the driver never sees the type of a
+port error. The `_impl` file writes
 `impl From<<Port>Error> for <Service>ControllerError`. The conversion
 fills `id` from the `subject()` every port error answers. A body reaches
 a port with `?` and writes no `map_err`. A controller that must answer a
@@ -110,7 +112,8 @@ For every `service` in the file:
 | `types/zz_generated_<service>_messages.rs` | one prost message per message reachable from the service's rpcs |
 | `types/zz_generated_context.rs` | `Context`, the session id and the peer address a handler receives |
 | `types/zz_generated_<service>_codec.rs` | the frame, the schema version, the function hash of every rpc and the prost encode and decode |
-| `controller/zz_generated_<service>_controller.rs` | trait `<Service>Controller`, the struct `<Service>ControllerImpl` with its ports and `new`, and the `mod` line of the user's impl file |
+| `controller/zz_generated_<service>_controller.rs` | trait `<Service>Controller` and its error enum |
+| `controller/zz_generated_<service>_controller_impl.rs` | the struct `<Service>ControllerImpl` with its ports and `new` |
 | `port/zz_generated_<service>_client.rs` | trait `<Service>Client`, one async method per inbound rpc, and its error enum |
 | `driver/zz_generated_<service>_udp_driver.rs` | `<Service>UdpDriver`, a socket loop forwarding each datagram to the controller it was built with |
 | `adapter/zz_generated_<service>_udp_client.rs` | `<Service>UdpClient`, one datagram out and one reply in, behind the port trait |
@@ -133,7 +136,10 @@ too.
 | `types/zz_generated_admission.rs` | `Admission`, `Admitted` or `Refused { reason }`, and `Admitted { grant }` under a client gate |
 | `types/zz_generated_<service>_push.rs` | `<Service>Push`, one variant per push rpc carrying its request message, and `kind()` |
 | `port/zz_generated_<service>_session_gate.rs` | trait `<Service>SessionGate` with `admit(session_id, &hello, peer)` answering an `Admission`, under mockall automock |
-| `port/zz_generated_<service>_peer_table.rs` | trait `<Service>PeerTable` the drivers take, with `attach`, `attached`, `admit_peer`, `follow_peer`, `peer_of`, `peers` and `deliver` |
+| `types/zz_generated_<service>_sender.rs` | `<Service>Sender`, a boxed function that sends bytes to an address |
+| `controller/zz_generated_<service>_session_controller.rs` | trait `<Service>SessionController` the drivers take, with `check_admission`, `open_session`, `follow_session`, `attach_sender` and `sender_attached`, and its error enum |
+| `controller/zz_generated_<service>_session_controller_impl.rs` | `<Service>SessionControllerImpl` holding the session gate port and the peer table port. The engine writes the whole controller |
+| `port/zz_generated_<service>_peer_table.rs` | trait `<Service>PeerTable` the session controller takes, with `attach`, `attached`, `admit_peer`, `follow_peer`, `peer_of`, `peers` and `deliver` |
 | `port/zz_generated_<service>_broadcast.rs` | trait `<Service>Broadcast` the controller takes, with `send_to(session_id, push)` and `send_all(push)` |
 | `adapter/zz_generated_<service>_udp_peer_table.rs` | `<Service>UdpPeerTable`, the peer table and the socket slot, implementing the peer table port |
 | `adapter/zz_generated_<service>_udp_broadcast.rs` | `<Service>UdpBroadcast`, encodes a push and delivers it through the peer table port it is built with, implementing the broadcast port |
@@ -147,28 +153,38 @@ rendered with `{:?}`. A push rpc gets no inbound method on the
 controller and no method on the client port. The codec still names its
 method and hash and emits `encode_push` and `decode_push`.
 
-The manifest lists the gate and the peer table under `ports` on the udp
-driver, the peer table under `ports` on the tick driver, the broadcast
-under `ports` on the controller, and two adapters under
-`provides.adapters`. `udp_peer_table` implements the peer table port
-with `max_sessions`. `udp_broadcast` implements the broadcast port and
-names the peer table under its own `ports`, so hexagonal-rust builds
-the table first and hands it to the broadcast adapter's `new`. The
-tick driver sits under `provides.drivers` as `tick` with `interval_ms`.
+The manifest lists the gate and the peer table under `ports` on the
+session controller, the broadcast under `ports` on the controller, and
+two adapters under `provides.adapters`. The udp driver and the tick
+driver list both controllers under `requires`. `udp_peer_table`
+implements the peer table port with `max_sessions`. `udp_broadcast`
+implements the broadcast port and names the peer table under its own
+`ports`, so hexagonal-rust builds the table first and hands it to the
+broadcast adapter's `new`. The tick driver sits under `provides.drivers` as `tick` with `interval_ms`.
 The wiring names an adapter for the gate. It stays silent on the peer
 table and the broadcast, because the cell provides their only adapter.
 
 ## The gate adapters
 
 `layout.gate` declares the adapter the cell emits for its gate. A gate
-carries `field`, `adapters` and `spec`. The engine refuses any other key
-by name. An adapter kind is `secret` or `client`. `spec` holds the
-`client` block, and a gate without a client adapter has no `spec`.
+carries `adapters` and `spec`. An adapter kind is `secret` or `client`.
+`spec` holds one block for each adapter, below the name of the adapter.
+The engine refuses any other key by name.
 
-The secret adapter compares the hello field `field` names to one
-configured secret. `field` without `secret` in `adapters` is refused by
-name. Under a secret gate `Admission::Admitted` carries nothing and the
-controller `hello` takes the request and the context.
+```yaml
+layout:
+  hello: Hello
+  gate:
+    adapters: [secret]
+    spec:
+      secret:
+        field: secret
+```
+
+The secret adapter compares the hello field that `field` names to one
+configured secret. A `secret` block without `secret` in `adapters` is
+refused by name. Under a secret gate `Admission::Admitted` carries
+nothing and the controller `hello` takes the request and the context.
 
 The client adapter calls a declared rpc on a client port another cell of
 the crate provides. udp-rust reads the manifest of every sibling cell
@@ -210,7 +226,10 @@ the client block does not know.
 
 ## The session flow
 
-The driver decodes a datagram, then looks at its rpc.
+The driver decodes a datagram, then looks at its rpc. The driver reaches
+the gate and the peer table through the session controller only. The
+session controller holds no state and no lock, so the lock inside the
+peer table stays the only one.
 
 On the hello rpc the gate receives the session id, the decoded hello
 and the peer. `Admitted` calls the controller. When the controller
@@ -280,9 +299,15 @@ framed with a session id it never opened.
 
 ## The driver
 
+Adapter ports go into controllers. Controller ports go into drivers.
+Everyone can use the types. A driver never sees an adapter port, and a
+controller never sees a driver.
+
 `new` takes the config, one `<Service>Controller` behind `Arc<dyn>`,
-and with a hello the gate port and the broadcast port after it. `bind`
-opens the socket and attaches it to the broadcast. `announce` prints
+and with a hello the `<Service>SessionController` after it. `bind` opens
+the socket and hands a `<Service>Sender` to `attach_sender`. A
+`<Service>Sender` is a function that sends bytes to an address, so the
+session controller knows no protocol. `announce` prints
 `LISTENING_UDP <port>` when a caller asks for it.
 
 A datagram whose session id is 16 zero bytes is the udplb health probe.

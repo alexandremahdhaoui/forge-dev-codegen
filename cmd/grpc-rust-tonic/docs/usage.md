@@ -132,7 +132,9 @@ under `requires.ports`, so the skeleton refuses when no cell provides
 one and `wiring.yaml` picks the adapter.
 
 `<Service>ControllerError` gains one arm per port,
-`<Port> { id: String, source: <Port>Error }`, and the file writes
+`<Port> { id, source }`, where `source` is a `Box<dyn std::error::Error
++ Send + Sync>`, so the driver never sees the type of a port error. The
+`_impl` file writes
 `impl From<<Port>Error> for <Service>ControllerError`. The conversion
 fills `id` from the `subject()` every port error answers. A body reaches
 a port with `?` and writes no `map_err`. A controller that must answer a
@@ -155,7 +157,8 @@ For every `service` in the file:
 | `types/zz_generated_<service>_messages.rs` | both | one plain serde struct per message reachable from the service's rpcs |
 | `port/zz_generated_<service>_client.rs` | client | trait `<Service>Client`, one method per rpc, mockable under test, and its error enum `<Service>ClientError` with one arm per taxonomy member |
 | `adapter/zz_generated_<service>_grpc_client.rs` | client | `<Service>GrpcClient`, a tonic channel behind the port trait |
-| `controller/zz_generated_<service>_controller.rs` | server | trait `<Service>Controller`, its error enum and `<Service>ControllerImpl` holding one boxed port per `layout.ports` entry |
+| `controller/zz_generated_<service>_controller.rs` | server | trait `<Service>Controller` and its error enum |
+| `controller/zz_generated_<service>_controller_impl.rs` | server | `<Service>ControllerImpl` holding one boxed port per `layout.ports` entry, its ports struct and `new` |
 | `controller/<service>_controller.rs` | server | the impl block, written once and never again |
 | `driver/zz_generated_<service>_grpc_driver.rs` | server | `<Service>GrpcDriver`, a tonic server forwarding each rpc to `Arc<dyn <Service>Controller>` |
 | `zz_generated_build.rs` | both | the build script tonic-build needs, compiling the client half, the server half or both |

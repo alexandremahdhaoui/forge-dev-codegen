@@ -88,8 +88,8 @@ An operation marked `x-auth: bearer` takes two more fields.
 
 | Field | Meaning |
 |---|---|
-| `bearer` | The token sent as `Authorization: Bearer <bearer>`. Absent means no header, and the driver answers 401 before the verifier runs. |
-| `subject` | The subject id the mocked `TicketVerifier` answers for `bearer`. Absent with a `bearer` means the verifier refuses it. |
+| `bearer` | The token sent as `Authorization: Bearer <bearer>`. Absent means no header, and the driver answers 401 before the `AuthenticationController` runs. |
+| `subject` | The subject id the mocked `AuthenticationController` answers for `bearer`. Absent with a `bearer` means the `AuthenticationController` refuses it. |
 
 A success case on a guarded operation needs both. The mocked controller
 then expects `Subject { id: subject }` as its first argument. Both fields
@@ -100,8 +100,8 @@ A 401 on a guarded operation has two meanings, so the case says which in
 
 | `expectedError` | What the test drives |
 |---|---|
-| `Unauthenticated` | The mocked verifier refuses the bearer. Its refusal embeds `expectedErrorSubstring`. The controller is armed `never`. |
-| `Authentication` | The verifier answers `subject` and the mocked controller answers `Authentication`. |
+| `Unauthenticated` | The mocked `AuthenticationController` refuses the bearer. Its refusal embeds `expectedErrorSubstring`. The controller of the operation is armed `never`. |
+| `Authentication` | The mocked `AuthenticationController` answers `subject` and the mocked controller of the operation answers `Authentication`. |
 
 A 401 on a guarded operation without `expectedError` is refused and names
 both choices. `Unauthenticated` on an operation without `x-auth` is refused

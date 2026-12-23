@@ -48,7 +48,10 @@ writes above it.
 | `port/zz_generated_<store>_store.rs` | server | trait `<Store>Store` with put, get and delete, plus its error enum. A delete of a key that holds no row answers the arm `Missing` naming the key |
 | `port/zz_generated_<event>_subscribe.rs` | server, with `x-stream` | trait `<Event>Subscribe` with `subscribe`, answering a `std::sync::mpsc::Receiver<Event>` for a key |
 | `adapter/zz_generated_<store>_sqlite.rs` | server | `<Store>SqliteStore`, `new` taking `<Store>SqliteStoreConfig`, the table and the audit table |
-| `controller/zz_generated_<name>_controller.rs` | server | trait `<Name>Controller`, its error enum, and `<Name>ControllerImpl` holding one boxed port per `x-ports` entry plus the subscribe port of each stream |
+| `controller/zz_generated_<name>_controller.rs` | server | trait `<Name>Controller` and its error enum |
+| `controller/zz_generated_<name>_controller_impl.rs` | server | `<Name>ControllerImpl` holding one boxed port per `x-ports` entry plus the subscribe port of each stream, its ports struct and `new` |
+| `controller/zz_generated_authentication_controller.rs` | server, with `x-auth` | trait `AuthenticationController` with `authenticate`, and its error enum |
+| `controller/zz_generated_authentication_controller_impl.rs` | server, with `x-auth` | `AuthenticationControllerImpl` holding the `TicketVerifier` port. The engine writes the whole controller |
 | `port/zz_generated_<port>.rs` | server | one port per declaration entry of `x-ports`, its error enum and its trait under mockall |
 | `driver/zz_generated_wire.rs` | server | one wire struct per schema, `RejectionWire`, and the mapping both ways |
 | `driver/zz_generated_http_driver.rs` | server | `HttpDriver`, `HttpDriverConfig`, the router, and one handler per operation |
@@ -76,18 +79,23 @@ token source and one verifier.
 
 ## Auth
 
-`x-auth: bearer` on an operation makes its handler read the
-`Authorization: Bearer <token>` header, call `TicketVerifier::verify`
-with the token, and hand the `Subject` it answers to the controller as
-the first argument after `self`. A missing header answers 401 with the
-type `authentication` and never calls the verifier. A `Refused` answer
-is 401 with the refusal message. A `Verify` failure is 500 with a
-generic body. The controller never runs on a refusal. An operation
-without `x-auth` changes nothing.
+`x-auth: bearer` on an operation makes its handler read the ticket from
+the `Authorization: Bearer <ticket>` header, call
+`AuthenticationController::authenticate` with the ticket, and hand the
+`Subject` it answers to the controller of the operation as the first
+argument after `self`. A missing header answers 401 with the type
+`authentication` and never calls the `AuthenticationController`. A
+`Refused` answer is 401 with the refusal message. A `Verify` failure is
+500 with a generic body. The controller of the operation never runs on a
+refusal. An operation without `x-auth` changes nothing.
 
-The `TicketVerifier` port is listed under `requires.ports` and under the
-driver's `ports`, so `wiring.yaml` names its adapter the way a store
-port is named. The driver's `new` takes it after the controllers.
+The engine writes the whole `AuthenticationController`. The controller
+holds the `TicketVerifier` port and knows nothing about HTTP. The
+manifest lists the port below this controller and under
+`requires.ports`, so `wiring.yaml` names its adapter the way a store port
+is named. The driver's `new` takes the `AuthenticationController` after
+the other controllers. An `x-controller` that would write the same file,
+such as `authentication`, is refused by name.
 
 ## Parameters
 
@@ -374,6 +382,10 @@ signature is a compile error naming what broke.
 
 ## The driver
 
+Adapter ports go into controllers. Controller ports go into drivers.
+Everyone can use the types. A driver never sees an adapter port, and a
+controller never sees a driver.
+
 `new` takes `HttpDriverConfig` and one boxed controller per trait.
 `bind` opens the listener on `config.addr`. `local_port` answers the
 port it bound. `announce` prints `LISTENING <port>`. `serve` runs axum
@@ -413,12 +425,18 @@ client error answers its operation. A crate root port error carries no
 identifier and answers its port name in snake case, such as
 `ticket_verifier`.
 
-The controller file writes `impl From<<Port>Error> for
+The `_impl` file writes `impl From<<Port>Error> for
 <Name>ControllerError` for every port the controller holds, and a port
 of another cell counts too. The conversion fills the `id` of the port
 arm from `subject()`. A body reaches a port with `?` and writes no
 `map_err`. A controller that must answer a refusal matches it before the
 question mark.
+
+The port arm holds its `source` as `Box<dyn std::error::Error + Send +
+Sync>`. The driver sees the controller error and never the type of the
+port error. The attribute `#[source]` keeps the cause, so the error chain
+of main prints every cause. A body that builds a port arm itself writes
+`source: Box::new(source)`.
 
 ## The adapters
 

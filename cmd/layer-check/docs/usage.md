@@ -6,6 +6,13 @@ Fail a Rust crate when one layer uses a layer that it must not know.
 
 A service is one crate with one directory for each layer. The Rust compiler lets every module of a crate use every other module. A controller that uses an adapter directly can no longer run against a mock in a unit test.
 
+## Direction
+
+- Adapter ports go into controllers. An adapter port is a trait that an adapter implements, such as `AccountStore`.
+- Controller ports go into drivers. A controller port is the trait of a controller, such as `AccountController`.
+- Everyone can use the types.
+- A driver never sees an adapter port, and a controller never sees a driver. No exception exists.
+
 ## Use
 
 ```yaml
@@ -24,9 +31,11 @@ The engine runs `cargo check` four times. Each run compiles one part of the crat
 | Run | Compiled layers |
 |---|---|
 | no feature | types |
-| `layer-controller` | types, port, controller |
-| `layer-adapter` | types, port, adapter |
-| `layer-driver` | types, port, controller, driver |
+| `layer-controller` | types, adapter ports, controller ports, controllers |
+| `layer-adapter` | types, adapter ports, adapters |
+| `layer-driver` | types, controller ports, drivers |
+
+The directory `controller` holds the trait and the error of a controller in one generated file. The implementation sits in other files behind the feature `layer-controller`, so the driver run does not contain it. A controller error holds the cause as `Box<dyn std::error::Error + Send + Sync>`, so the driver run needs no adapter port.
 
 A forbidden use does not compile, because the layer that it names is absent from the run. The compiler reads the code, so an alias, a macro or a relative path cannot hide a forbidden use.
 
@@ -42,10 +51,11 @@ The four runs start at the same time. Cargo locks its target directory during a 
 [features]
 default = ["layer-main"]
 layer-port = []
-layer-controller = ["layer-port"]
+layer-controller-port = []
+layer-controller = ["layer-port", "layer-controller-port"]
 layer-adapter = ["layer-port", "dep:rusqlite"]
-layer-driver = ["layer-controller", "dep:axum", "dep:tokio"]
-layer-main = ["layer-adapter", "layer-driver", "dep:tokio"]
+layer-driver = ["layer-controller-port", "dep:axum", "dep:tokio"]
+layer-main = ["layer-adapter", "layer-controller", "layer-driver", "dep:tokio"]
 ```
 
 The engine goldenpath-lint refuses other features and every dependency that no layer owns.
