@@ -1,0 +1,23 @@
+- name: a commit arrives at the branch of the remote
+  calls:
+    - given: &remote
+        - ln -s "$(command -v git)" program
+        - git init --quiet --bare --initial-branch main remote
+        - git clone --quiet remote repository 2> /dev/null
+        - git -C repository commit --quiet --allow-empty --message one
+      takes: { commit: HEAD, remote: origin, branch: main }
+      shows: [push HEAD to main on origin]
+      then:
+        - { run: "git -C remote log --format=%s main", prints: one }
+    - takes: { commit: HEAD, remote: origin, branch: main }
+      shows: [push HEAD to main on origin]
+      then:
+        - { run: "git -C remote log --format=%s main", prints: one }
+- name: a rejected push says that the files are written
+  calls:
+    - given: *remote
+      takes: { commit: HEAD, remote: origin, branch: main }
+      shows: [push HEAD to main on origin]
+    - given: ["git clone --quiet remote other", "git -C other commit --quiet --allow-empty --message two", "git -C other push --quiet", "git -C repository commit --quiet --allow-empty --message three"]
+      takes: { commit: HEAD, remote: origin, branch: main }
+      refuses: the files are written and push HEAD to main on origin failed, start the command again

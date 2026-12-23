@@ -1,0 +1,9 @@
+kind: gitClone
+undo: keep
+function: git_clone_in_{directory}
+spec:
+  directory: { type: directory }
+  program: { type: program }
+takes:
+  - { name: address, type: string }
+  - { name: path, type: string }

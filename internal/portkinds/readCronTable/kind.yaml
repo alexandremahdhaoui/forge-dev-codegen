@@ -1,0 +1,5 @@
+kind: readCronTable
+function: read_cron_table_with_{program}
+spec:
+  program: { type: program }
+answers: bytes

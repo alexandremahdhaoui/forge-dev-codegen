@@ -1,0 +1,208 @@
+{{ .Header }}
+
+use std::fs::{DirBuilder, File, OpenOptions, TryLockError};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+{{ if .Journal -}}
+use {{ .CratePath }}adapter::run_journal::{Journal, Plan{{ if .Restores }}, Restore{{ end }}};
+{{ end -}}
+use {{ .CratePath }}adapter::run_programs::Programs;
+use {{ .CratePath }}port::failure::Cause;
+use {{ .CratePath }}port::run::{CheckedRun, Run, RunError};
+use {{ .CratePath }}types::run::{Change, RunReport, ShownChange};
+{{- if .Impossibles }}
+
+pub trait Impossible: Send {
+    fn show(&self) -> ShownChange;
+    fn send(&self, programs: &Programs) -> Result<(), Cause>;
+}
+{{- end }}
+
+#[derive(Clone)]
+pub struct RunSystem {
+    state_dir: PathBuf,
+    lock: Arc<Mutex<Option<File>>>,
+}
+
+struct CheckedRunSystem {
+    run: RunSystem,
+{{- if .Journal }}
+    plan: Plan,
+{{- end }}
+{{- if .Impossibles }}
+    sends: Vec<Box<dyn Impossible>>,
+{{- end }}
+}
+
+impl RunSystem {
+    pub fn new(state_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            state_dir: state_dir.into(),
+            lock: Arc::default(),
+        }
+    }
+
+    fn take_lock(&self) -> Result<(), RunError> {
+        let mut held = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        if held.is_some() {
+            return Ok(());
+        }
+        let refused = |source| RunError::Refused { source };
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.state_dir)
+            .map_err(|error| refused(Cause::of(format!("creating {}", self.state_dir.display()), error)))?;
+        let path = self.state_dir.join("lock");
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .read(true)
+            .mode(0o600)
+            .open(&path)
+            .map_err(|error| refused(Cause::of(format!("opening {}", path.display()), error)))?;
+        match file.try_lock() {
+            Ok(()) => {
+                *held = Some(file);
+                Ok(())
+            }
+            Err(TryLockError::WouldBlock) => Err(RunError::Busy),
+            Err(TryLockError::Error(error)) => Err(refused(Cause::of(format!("locking {}", path.display()), error))),
+        }
+    }
+
+    fn programs(&self) -> Result<Programs, Cause> {
+        match &*self.lock.lock().unwrap_or_else(PoisonError::into_inner) {
+            Some(lock) => lock
+                .try_clone()
+                .map(Programs::that_hold)
+                .map_err(|error| Cause::of("sharing the lock", error)),
+            None => Ok(Programs::default()),
+        }
+    }
+}
+
+fn another_run_is_active(state_dir: &Path) -> bool {
+    File::open(state_dir.join("lock")).is_ok_and(|file| matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock)))
+}
+
+impl Run for RunSystem {
+    fn recover(&self) -> Result<RunReport, RunError> {
+        self.take_lock()?;
+{{- if .Journal }}
+        let recovered = self.programs().and_then(|programs| {
+            Journal {
+                state_dir: &self.state_dir,
+                programs: &programs,
+            }
+            .recover()
+        });
+        recovered.map_err(|source| RunError::Stopped { source })
+{{- else }}
+        Ok(RunReport::default())
+{{- end }}
+    }
+
+    fn check(&self, changes: Vec<Change>) -> Result<Box<dyn CheckedRun>, RunError> {
+{{- if .Journal }}
+        let refused = |source| RunError::Refused { source };
+{{- end }}
+{{- if .Restores }}
+        let programs = self.programs().map_err(refused)?;
+{{- end }}
+{{- if .Journal }}
+        let mut plan = Plan::new(&self.state_dir).map_err(refused)?;
+{{- end }}
+{{- if .Impossibles }}
+        let mut sends: Vec<Box<dyn Impossible>> = Vec::new();
+{{- end }}
+        for change in changes {
+            match change {
+{{- range .Keeps }}
+                Change::{{ . }}(change) => plan.keep(Box::new(change)).map_err(refused)?,
+{{- end }}
+{{- range .Restores }}
+                Change::{{ . }}(change) => change.plan(&programs, &mut plan).map_err(refused)?,
+{{- end }}
+{{- range .Impossibles }}
+                Change::{{ . }}(change) => sends.push(Box::new(change)),
+{{- end }}
+            }
+        }
+        Ok(Box::new(CheckedRunSystem {
+            run: self.clone(),
+{{- if .Journal }}
+            plan: plan.finish().map_err(refused)?,
+{{- end }}
+{{- if .Impossibles }}
+            sends,
+{{- end }}
+        }))
+    }
+
+    fn warning(&self) -> Option<String> {
+        if !self.state_dir.is_dir() || another_run_is_active(&self.state_dir) {
+            return None;
+        }
+{{- if .Journal }}
+        let programs = Programs::default();
+        let journal = Journal {
+            state_dir: &self.state_dir,
+            programs: &programs,
+        };
+        match journal.holds_a_stopped_run() {
+            Ok(true) => Some(
+                "a run stopped before its end, and the next command that changes something recovers it".to_string(),
+            ),
+            Ok(false) => None,
+            Err(cause) => Some(cause.chain()),
+        }
+{{- else }}
+        None
+{{- end }}
+    }
+}
+
+impl CheckedRun for CheckedRunSystem {
+    fn show(&self) -> Vec<ShownChange> {
+{{- if and .Journal .Impossibles }}
+        let mut shown = self.plan.shown().to_vec();
+        shown.extend(self.sends.iter().map(|send| send.show()));
+        shown
+{{- else if .Journal }}
+        self.plan.shown().to_vec()
+{{- else }}
+        self.sends.iter().map(|send| send.show()).collect()
+{{- end }}
+    }
+
+    fn perform(self: Box<Self>) -> Result<RunReport, RunError> {
+        self.run.take_lock()?;
+        let programs = self.run.programs().map_err(|source| RunError::Refused { source })?;
+{{- if .Journal }}
+        let journal = Journal {
+            state_dir: &self.run.state_dir,
+            programs: &programs,
+        };
+        if journal.holds_a_stopped_run().map_err(|source| RunError::Refused { source })? {
+            let source = Cause::new("a stopped run waits for its recovery");
+            return Err(RunError::Refused { source });
+        }
+        let report = journal.perform(&self.plan)?;
+{{- else }}
+        let report = RunReport::default();
+{{- end }}
+{{- if .Impossibles }}
+        for send in &self.sends {
+            send.send(&programs).map_err(|source| {
+                let shown = send.show();
+                let action = format!("{} {}", shown.action, shown.target);
+                RunError::NotSent { action, source }
+            })?;
+        }
+{{- end }}
+        Ok(report)
+    }
+}

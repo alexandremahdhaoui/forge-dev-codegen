@@ -1,0 +1,22 @@
+- name: a file that the tool wrote is removed
+  calls:
+    - given:
+        - mkdir directory state
+        - printf hello > directory/file
+        - chmod 0644 directory/file
+        - |
+          printf '{"version":1,"files":[{"place":{"root":"%s","name":"file"},"checksum":"0644 %s"}]}' "$PWD/directory" "$(sha256sum directory/file | cut -d ' ' -f 1)" > state/written.json
+      takes: { path: file }
+      shows: ["remove SANDBOX/directory/file: hello becomes nothing"]
+      then:
+        - { run: "ls -A directory", prints: "" }
+        - { run: "grep -c checksum state/written.json || true", prints: "0" }
+    - takes: { path: file }
+      shows: []
+- name: a file that the tool never wrote is refused
+  calls:
+    - given: ["mkdir directory", "printf mine > directory/file"]
+      takes: { path: file }
+      refuses: sample-tool did not write SANDBOX/directory/file
+      then:
+        - { run: "cat directory/file", prints: mine }

@@ -1,0 +1,4 @@
+crates:
+  system: [rustix, serde, serde_json, sha2]
+helpers: [run_cron]
+states: [CronTable]

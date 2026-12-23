@@ -1,0 +1,7 @@
+kind: readFile
+function: read_file_in_{directory}
+spec:
+  directory: { type: directory }
+takes:
+  - { name: path, type: string }
+answers: optionalFile

@@ -51,13 +51,20 @@ type Kind struct {
 	Methods  []Method           `json:"methods"`
 	Adapters map[string]Adapter `json:"adapters"`
 
-	cases     []Case
-	languages map[string]language
+	Undo     string     `json:"undo"`
+	Function string     `json:"function"`
+	Takes    []Argument `json:"takes"`
+	Answers  string     `json:"answers"`
+
+	cases         []Case
+	functionCases []FunctionCase
+	languages     map[string]language
 }
 
 type Setting struct {
 	OneProperty   string `json:"oneProperty"`
 	EveryProperty string `json:"everyProperty"`
+	Type          string `json:"type"`
 }
 
 type Method struct {
@@ -92,7 +99,9 @@ type Call struct {
 }
 
 type language struct {
-	Crates map[string][]string `json:"crates"`
+	Crates  map[string][]string `json:"crates"`
+	Helpers []string            `json:"helpers"`
+	States  []string            `json:"states"`
 
 	body *template.Template
 }
@@ -150,12 +159,8 @@ func loadKind(files fs.FS, directory string) (Kind, error) {
 		return Kind{}, fmt.Errorf("%s: %w", kindFile, err)
 	}
 
-	if err := decode(files, path.Join(directory, casesFile), &kind.cases); err != nil {
+	if err := kind.loadCases(files, path.Join(directory, casesFile)); err != nil {
 		return Kind{}, err
-	}
-
-	if err := kind.checkCases(); err != nil {
-		return Kind{}, fmt.Errorf("%s: %w", casesFile, err)
 	}
 
 	paths, err := fs.Glob(files, path.Join(directory, "*", languageFile))
@@ -179,6 +184,28 @@ func loadKind(files fs.FS, directory string) (Kind, error) {
 	return kind, nil
 }
 
+func (k *Kind) loadCases(files fs.FS, file string) error {
+	var cases interface{} = &k.cases
+	if k.IsFunction() {
+		cases = &k.functionCases
+	}
+
+	if err := decode(files, file, cases); err != nil {
+		return err
+	}
+
+	check := Kind.checkCases
+	if k.IsFunction() {
+		check = Kind.checkFunctionCases
+	}
+
+	if err := check(*k); err != nil {
+		return fmt.Errorf("%s: %w", casesFile, err)
+	}
+
+	return nil
+}
+
 func (k Kind) loadLanguage(files fs.FS, directory, name string) (language, error) {
 	bodyFile, written := bodyFiles[name]
 	if !written {
@@ -190,7 +217,11 @@ func (k Kind) loadLanguage(files fs.FS, directory, name string) (language, error
 		return language{}, err
 	}
 
-	if err := sameNames(languageFile+" crates", sortedKeys(loaded.Crates), sortedKeys(k.Adapters)); err != nil {
+	if err := sameNames(languageFile+" crates", sortedKeys(loaded.Crates), k.bodies()); err != nil {
+		return language{}, err
+	}
+
+	if err := loaded.checkFunctionKeys(k, name); err != nil {
 		return language{}, err
 	}
 
@@ -214,7 +245,7 @@ func (k Kind) loadLanguage(files fs.FS, directory, name string) (language, error
 
 	sort.Strings(defined)
 
-	if err := sameNames(bodyFile, defined, sortedKeys(k.Adapters)); err != nil {
+	if err := sameNames(bodyFile, defined, k.bodies()); err != nil {
 		return language{}, err
 	}
 
@@ -323,6 +354,14 @@ func (k Kind) check() error {
 		return errEmptySpec
 	}
 
+	if k.IsFunction() {
+		return k.checkFunction()
+	}
+
+	if k.Undo != "" || k.Answers != "" || len(k.Takes) > 0 {
+		return fmt.Errorf("it holds undo, takes or answers and no function, these keys belong to a kind with a function")
+	}
+
 	for _, name := range sortedKeys(k.Settings) {
 		if err := checkSetting(name, k.Settings[name]); err != nil {
 			return fmt.Errorf("setting %q: %w", name, err)
@@ -355,6 +394,10 @@ func (k Kind) check() error {
 func checkSetting(name string, setting Setting) error {
 	if slices.Contains(sortedKeys(rustScalars), name) || name == "port" {
 		return fmt.Errorf("the name already has another meaning in %s", kindFile)
+	}
+
+	if setting.Type != "" {
+		return fmt.Errorf("it holds a type, type belongs to a kind with a function")
 	}
 
 	if (setting.OneProperty == "") == (setting.EveryProperty == "") {
