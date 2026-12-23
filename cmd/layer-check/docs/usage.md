@@ -30,6 +30,8 @@ The engine runs `cargo check` four times. Each run compiles one part of the crat
 
 A forbidden use does not compile, because the layer that it names is absent from the run. The compiler reads the code, so an alias, a macro or a relative path cannot hide a forbidden use.
 
+A test inside a layer follows the same rule. The test of a controller uses mocks of the ports and never a driver, an adapter or `tokio`.
+
 The four runs start at the same time. Cargo locks its target directory during a build, so each run has its own directory under `layer-check` in the target directory of the crate. The first check compiles the dependencies for each run, and later checks compile only the crate.
 
 ## Features in Cargo.toml
