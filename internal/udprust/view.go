@@ -23,6 +23,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -92,17 +93,14 @@ type rpcView struct {
 }
 
 type portView struct {
-	Name               string
-	Snake              string
-	Kind               string
-	Error              string
-	Methods            []string
-	Generated          bool
-	HasMemory          bool
-	MemoryStruct       string
-	MemoryConfigStruct string
-	MemoryAdapterName  string
-	MemoryModule       string
+	Name     string
+	Snake    string
+	Error    string
+	Declared *portkinds.Port
+}
+
+func (p portView) Generated() bool {
+	return p.Declared != nil
 }
 
 func (v serviceView) HeldPorts() []portView {
@@ -506,49 +504,21 @@ func gateField(message messageView, field string) (string, error) {
 }
 
 func buildPortView(spec PortSpec) (portView, error) {
-	snake := rustname.Snake(spec.Name)
-
-	if spec.Kind == "" {
-		if spec.Adapters != nil {
-			return portView{}, fmt.Errorf("naming the controller ports: %q names adapters and no kind, adapters says how to build a port and kind says what the port is", spec.Name)
-		}
-
-		return portView{Name: spec.Name, Snake: snake, Error: spec.Name + "Error"}, nil
+	if spec.NamesAForeignPort() {
+		return portView{Name: spec.Name, Snake: rustname.Snake(spec.Name), Error: spec.Name + "Error"}, nil
 	}
 
-	if spec.Kind != CounterPortKind {
-		return portView{}, fmt.Errorf("naming the controller ports: %q is of kind %q, the declared kinds are %s, an entry with no kind names a port another cell provides", spec.Name, spec.Kind, strings.Join(PortKinds(), ", "))
+	kinds, err := portkinds.Embedded()
+	if err != nil {
+		return portView{}, fmt.Errorf("naming the controller ports: %w", err)
 	}
 
-	if spec.Adapters == nil {
-		return portView{}, fmt.Errorf("naming the controller ports: counter port %q names no adapters, adapters lists which of %s the engine emits", spec.Name, strings.Join(CounterAdapterKinds(), ", "))
+	port, err := kinds.WithoutSchemas().Resolve(portkinds.Rust, spec, nil)
+	if err != nil {
+		return portView{}, fmt.Errorf("naming the controller ports: %w", err)
 	}
 
-	if len(*spec.Adapters) == 0 {
-		return portView{}, fmt.Errorf("naming the controller ports: counter port %q names an empty adapters list, a counter nobody can build is a counter nobody can use", spec.Name)
-	}
-
-	view := portView{
-		Name:               spec.Name,
-		Snake:              snake,
-		Kind:               spec.Kind,
-		Methods:            []string{"fn next(&self) -> u64;"},
-		Generated:          true,
-		MemoryStruct:       spec.Name + "Memory",
-		MemoryConfigStruct: spec.Name + "MemoryConfig",
-		MemoryAdapterName:  snake + "_memory",
-		MemoryModule:       snake + "_memory",
-	}
-
-	for _, kind := range *spec.Adapters {
-		if kind != CounterAdapterMemory {
-			return portView{}, fmt.Errorf("naming the controller ports: counter port %q names adapter kind %q, a counter adapter is one of %s", spec.Name, kind, strings.Join(CounterAdapterKinds(), ", "))
-		}
-
-		view.HasMemory = true
-	}
-
-	return view, nil
+	return portView{Name: port.Name, Snake: port.Snake, Error: port.Error, Declared: &port}, nil
 }
 
 func isPush(name string, opts Options) bool {

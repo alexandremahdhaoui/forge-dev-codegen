@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 )
 
@@ -67,24 +68,31 @@ type declared struct {
 	datagram  func(string) bool
 	grpc      func(string) bool
 	surfaces  []string
-	rng       *CounterPort
+	rng       *SeededPort
 }
 
-func checkSeed(c VectorCase, counter *CounterPort) error {
+func checkSeed(c VectorCase, seeded *SeededPort) error {
 	if c.Seed == nil {
 		return nil
 	}
 
-	if *c.Seed < 0 {
-		return fmt.Errorf("reading vector %q: seed %d is below zero, a seed is the number the mocked counter port answers", c.Case, *c.Seed)
+	kinds, err := portkinds.Embedded()
+	if err != nil {
+		return fmt.Errorf("reading vector %q: %w", c.Case, err)
 	}
 
-	if counter == nil {
-		return fmt.Errorf("reading vector %q: it carries a seed and no cell declares a counter port, give one port of the cell kind counter", c.Case)
+	takingASeed := strings.Join(kinds.Seeded().Names(), ", ")
+
+	if *c.Seed < 0 {
+		return fmt.Errorf("reading vector %q: seed %d is below zero, a seed is the number a mocked port of the kinds %s answers", c.Case, *c.Seed, takingASeed)
+	}
+
+	if seeded == nil {
+		return fmt.Errorf("reading vector %q: it carries a seed and the cell declares no port of the kinds %s, declare one such port in the cell", c.Case, takingASeed)
 	}
 
 	if !c.IsPush() {
-		return fmt.Errorf("reading vector %q: seed belongs to a case whose controller pushes, the mocked controller draws from the counter port while it answers", c.Case)
+		return fmt.Errorf("reading vector %q: seed belongs to a case whose controller pushes, the mocked controller draws from the port %s while it answers", c.Case, seeded.Trait)
 	}
 
 	return nil

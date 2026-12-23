@@ -190,7 +190,7 @@ func TestTheSeededPortComesFromTheCounterTheCellDeclares(t *testing.T) {
 		t.Fatalf("standing up the cell: %v", err)
 	}
 
-	declaration := "layout:\n  cell: udp\n  ports:\n    - name: TickCounter\n      kind: counter\n      adapters: [memory]\n"
+	declaration := "layout:\n  cell: udp\n  ports:\n    - name: TickCounter\n      kind: countUp\n      adapters: [memory]\n"
 	if err := os.WriteFile(filepath.Join(cell, "forge-dev.yaml"), []byte(declaration), 0o644); err != nil {
 		t.Fatalf("writing the cell declaration: %v", err)
 	}
@@ -204,7 +204,7 @@ func TestTheSeededPortComesFromTheCounterTheCellDeclares(t *testing.T) {
 		t.Fatal("the counter the cell declares never became the seeded port")
 	}
 
-	want := vectorsrust.CounterPort{Trait: "TickCounter", Module: "udp::port::tick_counter", Method: "next", Returns: "u64"}
+	want := vectorsrust.SeededPort{Trait: "TickCounter", Module: "udp::port::tick_counter", Method: "next", Returns: "u64"}
 	if *port != want {
 		t.Errorf("seeded port = %+v, want %+v", *port, want)
 	}

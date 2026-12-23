@@ -36,6 +36,7 @@ func NewHandlers() Handlers {
 				Service: input.Name,
 				Cell:    layoutString(input.Layout, "cell"),
 				Side:    layoutString(input.Layout, "side"),
+				SrcDir:  input.SrcDir,
 			})
 			if err != nil {
 				return nil, fmt.Errorf("emitting the rest cell of %q: %w", input.Name, err)

@@ -33,7 +33,7 @@ func NewHandlers() Handlers {
 				return nil, fmt.Errorf("emitting for %q: grpc-rust-tonic generates rust only", input.Language)
 			}
 
-			ports, err := layoutports.Read(input.Layout, grpcrust.PortKinds())
+			ports, err := layoutports.Read(input.Layout)
 			if err != nil {
 				return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
 			}

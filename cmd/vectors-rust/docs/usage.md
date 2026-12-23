@@ -344,19 +344,21 @@ the session.
 
 ## Seeded cases
 
-A push case may carry `seed`, the number a mocked rng port answers, so a
-roll is deterministic. The vectors cell names that port under `layout.rng`.
+A push case may carry `seed`, the number a mocked port answers, so the
+test expects a fixed number. The engine reads the ports of the cell in
+its own `forge-dev.yaml` and mocks the port whose kind takes a seed. A
+kind takes a seed when its only method takes nothing, never fails and
+answers a `uint64`. Today that is `countUp`.
 
 ```yaml
 layout:
   cell: udp
   hello: Hello
   push: [Counter]
-  rng:
-    trait: TickCounter
-    module: udp::port::tick_counter
-    method: next
-    returns: u64
+  ports:
+    - name: TickCounter
+      kind: countUp
+      adapters: [memory]
 ```
 
 ```json
@@ -380,7 +382,7 @@ controller draws from it while it answers and puts the draw where the
 payload reads `<seed>`. The assertion pins the received push to the seed
 value, so the draw has to reach the wire.
 
-A seed with no `layout.rng`, a seed on a case that never pushes, a seed no
+A seed in a cell with no such port, a seed on a case that never pushes, a seed no
 payload field reads, and a `<seed>` with no seed are each refused by name.
 
 ## gRPC cases

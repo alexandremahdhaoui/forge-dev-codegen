@@ -432,9 +432,7 @@ func TestTheTickDriverTakesThePeerTableRefusesToServeUnattachedAndCallsOnTickWit
 }
 
 func counterPort() udprust.PortSpec {
-	adapters := []string{udprust.CounterAdapterMemory}
-
-	return udprust.PortSpec{Name: "TickCounter", Kind: udprust.CounterPortKind, Adapters: &adapters}
+	return udprust.PortSpec{Name: "TickCounter", Kind: "countUp", Adapters: &[]string{"memory"}}
 }
 
 func TestACounterPortKindIsEmittedAsATraitHeldByTheControllerWithItsMemoryAdapter(t *testing.T) {
@@ -564,11 +562,12 @@ func TestAControllerPortThatIsNotAPascalIdentOrAMethodThatIsNotASignatureIsRefus
 		want string
 	}{
 		{name: "a snake name", spec: udprust.PortSpec{Name: "tick_counter"}, want: `"tick_counter" is not a Pascal case Rust ident`},
-		{name: "an unknown kind", spec: udprust.PortSpec{Name: "TickCounter", Kind: "dice"}, want: `is of kind "dice", the declared kinds are counter`},
-		{name: "a kind with no adapters", spec: udprust.PortSpec{Name: "TickCounter", Kind: udprust.CounterPortKind}, want: "names no adapters"},
-		{name: "a kind with an empty adapters list", spec: udprust.PortSpec{Name: "TickCounter", Kind: udprust.CounterPortKind, Adapters: &[]string{}}, want: "names an empty adapters list"},
-		{name: "an unknown adapter kind", spec: udprust.PortSpec{Name: "TickCounter", Kind: udprust.CounterPortKind, Adapters: &[]string{"clock"}}, want: `adapter kind "clock", a counter adapter is one of memory`},
-		{name: "adapters with no kind", spec: udprust.PortSpec{Name: "TickCounter", Adapters: &[]string{"memory"}}, want: "names adapters and no kind"},
+		{name: "an unknown kind", spec: udprust.PortSpec{Name: "TickCounter", Kind: "dice"}, want: `is of kind "dice", the kinds are countUp`},
+		{name: "a kind whose keys name schemas a udp cell never holds", spec: udprust.PortSpec{Name: "Clock", Kind: "readClock", Adapters: &[]string{"system"}}, want: `is of kind "readClock", the kinds are countUp`},
+		{name: "a kind with no adapters", spec: udprust.PortSpec{Name: "TickCounter", Kind: "countUp"}, want: "names no adapters"},
+		{name: "a kind with an empty adapters list", spec: udprust.PortSpec{Name: "TickCounter", Kind: "countUp", Adapters: &[]string{}}, want: "names an empty adapters list"},
+		{name: "an unknown adapter kind", spec: udprust.PortSpec{Name: "TickCounter", Kind: "countUp", Adapters: &[]string{"clock"}}, want: `adapter kind "clock", a countUp adapter is one of memory`},
+		{name: "adapters with no kind", spec: udprust.PortSpec{Name: "TickCounter", Adapters: &[]string{"memory"}}, want: "names no kind and declares more than its name, the kinds are countUp"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := udprust.Generate([]byte(sessionProto), udprust.Options{Service: "songe-hello", Ports: []udprust.PortSpec{tc.spec}})

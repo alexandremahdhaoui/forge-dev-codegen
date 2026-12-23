@@ -1,0 +1,15 @@
+- name: a secret verifier answers the configured subject for the configured secret
+  adapter: secret
+  config: { secret: open sesame, "{subject.field}": ada }
+  calls:
+    - { method: verify, takes: { offered: open sesame }, answers: ada }
+- name: a secret verifier refuses any other string
+  adapter: secret
+  config: { secret: open sesame, "{subject.field}": ada }
+  calls:
+    - { method: verify, takes: { offered: open barley }, refuses: the offered string does not match the configured secret }
+- name: a jwks verifier refuses a string that is not a token before it fetches any key
+  adapter: jwks
+  config: { audience: a test }
+  calls:
+    - { method: verify, takes: { offered: not a token }, refuses: reading the token header }

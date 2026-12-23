@@ -15,17 +15,43 @@
 package layoutports
 
 import (
+	"encoding/json"
 	"fmt"
-	"strings"
+	"slices"
 )
 
 type Spec struct {
 	Name     string
 	Kind     string
 	Adapters *[]string
+	Keys     map[string]interface{}
 }
 
-func Read(layout map[string]interface{}, kinds []string) ([]Spec, error) {
+func SpecKeys() []string {
+	return []string{"adapters", "kind", "name"}
+}
+
+func (s Spec) NamesAForeignPort() bool {
+	return s.Kind == "" && s.Adapters == nil && len(s.Keys) == 0
+}
+
+func (s *Spec) UnmarshalJSON(raw []byte) error {
+	var entry interface{}
+	if err := json.Unmarshal(raw, &entry); err != nil {
+		return fmt.Errorf("reading a port entry: %w", err)
+	}
+
+	spec, err := readEntry(entry)
+	if err != nil {
+		return fmt.Errorf("reading a port entry: %w", err)
+	}
+
+	*s = spec
+
+	return nil
+}
+
+func Read(layout map[string]interface{}) ([]Spec, error) {
 	raw, ok := layout["ports"]
 	if !ok {
 		return nil, nil
@@ -33,13 +59,13 @@ func Read(layout map[string]interface{}, kinds []string) ([]Spec, error) {
 
 	entries, ok := raw.([]interface{})
 	if !ok {
-		return nil, fmt.Errorf("reading layout.ports: it is a list of port names or of name, kind and adapters entries, not %v", raw)
+		return nil, fmt.Errorf("reading layout.ports: it is a list whose entries are a port name or an object naming the port, not %v", raw)
 	}
 
 	specs := make([]Spec, 0, len(entries))
 
 	for i, entry := range entries {
-		spec, err := readEntry(entry, kinds)
+		spec, err := readEntry(entry)
 		if err != nil {
 			return nil, fmt.Errorf("reading layout.ports entry %d: %w", i, err)
 		}
@@ -50,27 +76,35 @@ func Read(layout map[string]interface{}, kinds []string) ([]Spec, error) {
 	return specs, nil
 }
 
-func readEntry(entry interface{}, kinds []string) (Spec, error) {
+func readEntry(entry interface{}) (Spec, error) {
 	if name, ok := entry.(string); ok && name != "" {
 		return Spec{Name: name}, nil
 	}
 
 	fields, ok := entry.(map[string]interface{})
 	if !ok {
-		return Spec{}, fmt.Errorf("it is a port name or a name, kind and adapters entry, not %v", entry)
+		return Spec{}, fmt.Errorf("it is a port name or an object naming the port, not %v", entry)
 	}
 
-	if _, spelled := fields["methods"]; spelled {
-		return Spec{}, fmt.Errorf("it declares methods, a port declares the kind it is and the engine writes the methods, the kinds are %s", declaredKinds(kinds))
+	spec := Spec{Keys: map[string]interface{}{}}
+
+	for key, value := range fields {
+		if !slices.Contains(SpecKeys(), key) {
+			spec.Keys[key] = value
+		}
 	}
 
-	name, _ := fields["name"].(string)
-	if name == "" {
-		return Spec{}, fmt.Errorf("it names no port")
+	spec.Name, _ = fields["name"].(string)
+	if spec.Name == "" {
+		return Spec{}, fmt.Errorf("it names no port, name is a string")
 	}
 
-	spec := Spec{Name: name}
-	spec.Kind, _ = fields["kind"].(string)
+	if kind, spelled := fields["kind"]; spelled {
+		spec.Kind, _ = kind.(string)
+		if spec.Kind == "" {
+			return Spec{}, fmt.Errorf("port %q names its kind as %v, a kind is a string", spec.Name, kind)
+		}
+	}
 
 	if _, spelled := fields["adapters"]; !spelled {
 		return spec, nil
@@ -78,7 +112,7 @@ func readEntry(entry interface{}, kinds []string) (Spec, error) {
 
 	adapters, err := adapterKinds(fields["adapters"])
 	if err != nil {
-		return Spec{}, err
+		return Spec{}, fmt.Errorf("port %q: %w", spec.Name, err)
 	}
 
 	spec.Adapters = &adapters
@@ -104,12 +138,4 @@ func adapterKinds(raw interface{}) ([]string, error) {
 	}
 
 	return names, nil
-}
-
-func declaredKinds(kinds []string) string {
-	if len(kinds) == 0 {
-		return "none, this cell writes no port of its own and every entry names a port another cell provides"
-	}
-
-	return strings.Join(kinds, ", ")
 }

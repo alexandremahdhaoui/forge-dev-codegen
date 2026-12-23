@@ -41,7 +41,7 @@ func NewHandlers() Handlers {
 				return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
 			}
 
-			ports, err := layoutports.Read(input.Layout, udprust.PortKinds())
+			ports, err := layoutports.Read(input.Layout)
 			if err != nil {
 				return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
 			}
@@ -64,6 +64,7 @@ func NewHandlers() Handlers {
 				Ports:   ports,
 				Gate:    gate,
 				Cells:   cells,
+				SrcDir:  input.SrcDir,
 			})
 			if err != nil {
 				return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)

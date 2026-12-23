@@ -211,15 +211,15 @@ crate, so three client cells share one token source.
 
 ## The client ticket verifier
 
-`layout.ports` declares the adapters the crate root emits for a crate
-root port. A crate root port carries `adapters` and, when `adapters`
-names `client`, `client`. Any other key is refused by name. An adapter
+`layout.ports` lists the crate root ports and the adapters the crate
+root emits for each. An entry carries `name`, `adapters` and, when
+`adapters` names `client`, `client`. Any other key is refused by name. An adapter
 kind is `secret` or `client`, and wiring.yaml picks one per node.
 
 ```yaml
 layout:
   ports:
-    TicketVerifier:
+    - name: TicketVerifier
       adapters: [secret, client]
       client:
         port: IdentityClient

@@ -228,7 +228,7 @@ func TestASeedIsRefusedWhenNoCellDeclaresACounterPortOrTheCaseNeverPushes(t *tes
 			name: "no counter port",
 			opts: callOptions(),
 			body: `{"case": "c", "operation": "grpc_Ping", "controllerReply": {}, "seed": 7}`,
-			want: `it carries a seed and no cell declares a counter port`,
+			want: `it carries a seed and the cell declares no port of the kinds countUp, declare one such port in the cell`,
 		},
 		{
 			name: "a seed below zero",

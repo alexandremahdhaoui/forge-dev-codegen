@@ -132,7 +132,7 @@ func TestGenerateRefusesTwoEmittedFilesOnOnePathNamingBothTemplatesAndThePath(t 
 
 	_, err := restrust.Generate([]byte(spec), restrust.Options{Service: "songe-hello"})
 
-	want := "emitting the rest cell: the memory_store template and the clock_memory template both write adapter/zz_generated_greeting_memory.rs, one path holds one file"
+	want := "emitting the rest cell: the memory_store template and the readClock_memory template both write adapter/zz_generated_greeting_memory.rs, one path holds one file"
 	if err == nil || err.Error() != want {
 		t.Fatalf("two files on one path were not refused by name\n got %v\nwant %s", err, want)
 	}

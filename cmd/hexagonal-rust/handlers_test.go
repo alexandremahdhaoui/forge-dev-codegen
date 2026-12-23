@@ -256,39 +256,56 @@ func generateWithRootPorts(t *testing.T, ports interface{}) error {
 	return err
 }
 
-func TestACrateRootPortCarryingAnUnknownKeyIsRefusedByName(t *testing.T) {
-	err := generateWithRootPorts(t, map[string]interface{}{
-		"TicketVerifier": map[string]interface{}{"adapters": []interface{}{"secret"}, "kind": "verifier"},
-	})
-
-	want := `reading ports entry "TicketVerifier": it carries key "kind", a crate root port carries adapters and client`
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("want a refusal naming %q, got %v", want, err)
-	}
-}
-
-func TestACrateRootPortNamingNoAdaptersIsRefusedNamingBothKeysItCarries(t *testing.T) {
-	err := generateWithRootPorts(t, map[string]interface{}{
-		"TicketVerifier": map[string]interface{}{"client": map[string]interface{}{"port": "IdentityClient"}},
-	})
-
-	want := `reading ports entry "TicketVerifier": it names no adapters, a crate root port carries adapters and, when adapters names client, client`
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("want a refusal naming %q, got %v", want, err)
-	}
-}
-
-func TestAClientBlockCarryingAnUnknownKeyIsRefusedByName(t *testing.T) {
-	err := generateWithRootPorts(t, map[string]interface{}{
-		"TicketVerifier": map[string]interface{}{
-			"adapters": []interface{}{"client"},
-			"client":   map[string]interface{}{"port": "IdentityClient", "timeout": "2s"},
+func TestARootPortDeclarationThatBreaksTheContractIsRefusedByName(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		ports interface{}
+		want  string
+	}{
+		{
+			name:  "a map in place of the list",
+			ports: map[string]interface{}{"TicketVerifier": map[string]interface{}{"adapters": []interface{}{"secret"}}},
+			want:  `reading layout.ports: it is a list whose entries are a port name or an object naming the port`,
 		},
-	})
-
-	want := `declaring the client adapter of TicketVerifier: the client block carries key "timeout", a client block carries port, rpc, request, reply`
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("want a refusal naming %q, got %v", want, err)
+		{
+			name:  "a kind, which the crate root never reads",
+			ports: []interface{}{map[string]interface{}{"name": "TicketVerifier", "adapters": []interface{}{"secret"}, "kind": "verifyToken"}},
+			want:  `reading layout.ports entry "TicketVerifier": it carries key "kind", a crate root port carries name, adapters and client`,
+		},
+		{
+			name:  "an unknown key",
+			ports: []interface{}{map[string]interface{}{"name": "TicketVerifier", "adapters": []interface{}{"secret"}, "secret": "x"}},
+			want:  `reading layout.ports entry "TicketVerifier": it carries key "secret", a crate root port carries name, adapters and client`,
+		},
+		{
+			name:  "no adapters",
+			ports: []interface{}{map[string]interface{}{"name": "TicketVerifier", "client": map[string]interface{}{"port": "IdentityClient"}}},
+			want:  `reading layout.ports entry "TicketVerifier": it names no adapters, a crate root port carries adapters and, when adapters names client, client`,
+		},
+		{
+			name: "one port listed twice",
+			ports: []interface{}{
+				map[string]interface{}{"name": "TicketVerifier", "adapters": []interface{}{"secret"}},
+				map[string]interface{}{"name": "TicketVerifier", "adapters": []interface{}{"client"}},
+			},
+			want: `reading layout.ports: "TicketVerifier" is listed twice, name a crate root port once`,
+		},
+		{
+			name: "an unknown key in the client block",
+			ports: []interface{}{map[string]interface{}{
+				"name":     "TicketVerifier",
+				"adapters": []interface{}{"client"},
+				"client":   map[string]interface{}{"port": "IdentityClient", "timeout": "2s"},
+			}},
+			want: `declaring the client adapter of TicketVerifier: the client block carries key "timeout", a client block carries port, rpc, request, reply`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := generateWithRootPorts(t, tc.ports)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want a refusal naming %q, got %v", tc.want, err)
+			}
+		})
 	}
 }
 

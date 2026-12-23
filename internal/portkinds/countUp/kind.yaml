@@ -1,0 +1,5 @@
+kind: countUp
+methods:
+  - { name: next, answers: uint64 }
+adapters:
+  memory: {}

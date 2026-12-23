@@ -28,6 +28,7 @@ type Options struct {
 	Ports   []PortSpec
 	Gate    GateSpec
 	Cells   []cellmanifest.Manifest
+	SrcDir  string
 }
 
 type GateSpec struct {
@@ -45,18 +46,6 @@ func GateAdapterKinds() []string {
 }
 
 type PortSpec = layoutports.Spec
-
-const CounterPortKind = "counter"
-
-const CounterAdapterMemory = "memory"
-
-func PortKinds() []string {
-	return []string{CounterPortKind}
-}
-
-func CounterAdapterKinds() []string {
-	return []string{CounterAdapterMemory}
-}
 
 type File struct {
 	Path    string

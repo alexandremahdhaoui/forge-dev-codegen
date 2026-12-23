@@ -1,0 +1,589 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package portkinds
+
+import (
+	"bytes"
+	"embed"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"path"
+	"reflect"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"text/template"
+
+	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+)
+
+//go:embed */kind.yaml */cases.yaml */*/language.yaml */*/body.*
+var embedded embed.FS
+
+var Embedded = sync.OnceValues(func() (Table, error) { return Load(embedded) })
+
+type Table struct {
+	kinds map[string]Kind
+}
+
+type Kind struct {
+	Kind     string             `json:"kind"`
+	Fails    bool               `json:"fails"`
+	Keys     map[string]Key     `json:"keys"`
+	Methods  []Method           `json:"methods"`
+	Adapters map[string]Adapter `json:"adapters"`
+
+	cases     []Case
+	languages map[string]language
+}
+
+type Key struct {
+	OneProperty   string `json:"oneProperty"`
+	EveryProperty string `json:"everyProperty"`
+}
+
+type Method struct {
+	Name    string     `json:"name"`
+	Takes   []Argument `json:"takes"`
+	Answers string     `json:"answers"`
+}
+
+type Argument struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+type Adapter struct {
+	Keys   map[string]string                   `json:"keys"`
+	Needs  map[string][]string                 `json:"needs"`
+	Config map[string]cellmanifest.ConfigField `json:"config"`
+}
+
+type Case struct {
+	Name    string                 `json:"name"`
+	Adapter string                 `json:"adapter"`
+	Config  map[string]interface{} `json:"config"`
+	Calls   []Call                 `json:"calls"`
+}
+
+type Call struct {
+	Method  string                 `json:"method"`
+	Takes   map[string]interface{} `json:"takes"`
+	Answers interface{}            `json:"answers"`
+	Refuses string                 `json:"refuses"`
+}
+
+type language struct {
+	Crates map[string][]string `json:"crates"`
+
+	body *template.Template
+}
+
+const (
+	kindFile     = "kind.yaml"
+	casesFile    = "cases.yaml"
+	languageFile = "language.yaml"
+)
+
+const (
+	keyString     = "string"
+	keyStringList = "stringList"
+)
+
+func propertyTypes() []string { return []string{"integer", "string"} }
+
+func adapterKeyTypes() []string { return []string{keyString, keyStringList} }
+
+func Load(files fs.FS) (Table, error) {
+	paths, err := fs.Glob(files, "*/"+kindFile)
+	if err != nil {
+		return Table{}, fmt.Errorf("listing the port kinds: %w", err)
+	}
+
+	table := Table{kinds: map[string]Kind{}}
+
+	for _, p := range paths {
+		folder := path.Dir(p)
+
+		kind, err := loadKind(files, folder)
+		if err != nil {
+			return Table{}, fmt.Errorf("reading the port kind %s: %w", folder, err)
+		}
+
+		table.kinds[folder] = kind
+	}
+
+	return table, nil
+}
+
+func loadKind(files fs.FS, folder string) (Kind, error) {
+	var kind Kind
+	if err := decode(files, path.Join(folder, kindFile), &kind); err != nil {
+		return Kind{}, err
+	}
+
+	if kind.Kind != folder {
+		return Kind{}, fmt.Errorf("%s names the kind %q, a kind carries the name of its folder %q", kindFile, kind.Kind, folder)
+	}
+
+	if err := kind.check(); err != nil {
+		return Kind{}, fmt.Errorf("%s: %w", kindFile, err)
+	}
+
+	if err := decode(files, path.Join(folder, casesFile), &kind.cases); err != nil {
+		return Kind{}, err
+	}
+
+	if err := kind.checkCases(); err != nil {
+		return Kind{}, fmt.Errorf("%s: %w", casesFile, err)
+	}
+
+	paths, err := fs.Glob(files, path.Join(folder, "*", languageFile))
+	if err != nil {
+		return Kind{}, fmt.Errorf("listing the languages: %w", err)
+	}
+
+	kind.languages = map[string]language{}
+
+	for _, p := range paths {
+		name := path.Base(path.Dir(p))
+
+		loaded, err := kind.loadLanguage(files, path.Dir(p), name)
+		if err != nil {
+			return Kind{}, fmt.Errorf("the language %s: %w", name, err)
+		}
+
+		kind.languages[name] = loaded
+	}
+
+	return kind, nil
+}
+
+func (k Kind) loadLanguage(files fs.FS, folder, name string) (language, error) {
+	bodyFile, written := bodyFiles[name]
+	if !written {
+		return language{}, fmt.Errorf("no generator writes it, the languages are %s", list(sortedKeys(bodyFiles)))
+	}
+
+	var loaded language
+	if err := decode(files, path.Join(folder, languageFile), &loaded); err != nil {
+		return language{}, err
+	}
+
+	if err := sameNames(languageFile+" crates", sortedKeys(loaded.Crates), sortedKeys(k.Adapters)); err != nil {
+		return language{}, err
+	}
+
+	source, err := fs.ReadFile(files, path.Join(folder, bodyFile))
+	if err != nil {
+		return language{}, fmt.Errorf("reading %s: %w", bodyFile, err)
+	}
+
+	body, err := template.New(bodyFile).Option("missingkey=error").Funcs(bodyFunctions).Parse(string(source))
+	if err != nil {
+		return language{}, fmt.Errorf("reading %s: %w", bodyFile, err)
+	}
+
+	defined := []string{}
+
+	for _, t := range body.Templates() {
+		if t.Name() != bodyFile {
+			defined = append(defined, t.Name())
+		}
+	}
+
+	sort.Strings(defined)
+
+	if err := sameNames(bodyFile, defined, sortedKeys(k.Adapters)); err != nil {
+		return language{}, err
+	}
+
+	loaded.body = body
+
+	return loaded, nil
+}
+
+func sameNames(where string, got, adapters []string) error {
+	if slices.Equal(got, adapters) {
+		return nil
+	}
+
+	return fmt.Errorf("%s holds the adapters %s, and %s declares %s", where, list(got), kindFile, list(adapters))
+}
+
+func decode(files fs.FS, file string, into interface{}) error {
+	name := path.Base(file)
+
+	source, err := fs.ReadFile(files, file)
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", name, err)
+	}
+
+	document, err := yaml.YAMLToJSONStrict(source)
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", name, err)
+	}
+
+	var raw interface{}
+	if err := json.Unmarshal(document, &raw); err != nil {
+		return fmt.Errorf("reading %s: %w", name, err)
+	}
+
+	if err := refuseUnknownKeys(raw, reflect.TypeOf(into).Elem()); err != nil {
+		return fmt.Errorf("reading %s: %w", name, err)
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(document))
+	decoder.UseNumber()
+
+	if err := decoder.Decode(into); err != nil {
+		return fmt.Errorf("reading %s: %w", name, err)
+	}
+
+	return nil
+}
+
+func refuseUnknownKeys(value interface{}, shape reflect.Type) error {
+	switch typed := value.(type) {
+	case nil:
+		return fmt.Errorf("it carries no value")
+	case []interface{}:
+		if shape.Kind() != reflect.Slice {
+			return nil
+		}
+
+		for i, item := range typed {
+			if err := refuseUnknownKeys(item, shape.Elem()); err != nil {
+				return fmt.Errorf("entry %d: %w", i, err)
+			}
+		}
+	case map[string]interface{}:
+		return refuseUnknownFields(typed, shape)
+	}
+
+	return nil
+}
+
+func refuseUnknownFields(fields map[string]interface{}, shape reflect.Type) error {
+	shapes := map[string]reflect.Type{}
+
+	if shape.Kind() == reflect.Struct {
+		for i := range shape.NumField() {
+			if name, _, _ := strings.Cut(shape.Field(i).Tag.Get("json"), ","); name != "" {
+				shapes[name] = shape.Field(i).Type
+			}
+		}
+	}
+
+	for _, key := range sortedKeys(fields) {
+		inner := reflect.TypeFor[interface{}]()
+
+		switch shape.Kind() {
+		case reflect.Struct:
+			known, ok := shapes[key]
+			if !ok {
+				return fmt.Errorf("it carries the key %q, the keys are %s", key, list(sortedKeys(shapes)))
+			}
+
+			inner = known
+		case reflect.Map:
+			inner = shape.Elem()
+		}
+
+		if err := refuseUnknownKeys(fields[key], inner); err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+	}
+
+	return nil
+}
+
+func (k Kind) check() error {
+	for _, name := range sortedKeys(k.Keys) {
+		if err := checkKey(name, k.Keys[name]); err != nil {
+			return fmt.Errorf("key %q: %w", name, err)
+		}
+	}
+
+	if len(k.Methods) == 0 {
+		return fmt.Errorf("it names no methods, a port without a method does nothing")
+	}
+
+	if len(k.Adapters) == 0 {
+		return fmt.Errorf("it names no adapters, a port nobody can build is a port nobody can use")
+	}
+
+	for i, method := range k.Methods {
+		if err := k.checkMethod(method); err != nil {
+			return fmt.Errorf("method %d: %w", i, err)
+		}
+	}
+
+	for _, name := range sortedKeys(k.Adapters) {
+		if err := k.checkAdapter(name, k.Adapters[name]); err != nil {
+			return fmt.Errorf("adapter %q: %w", name, err)
+		}
+	}
+
+	return nil
+}
+
+func checkKey(name string, key Key) error {
+	if slices.Contains(layoutports.SpecKeys(), name) || slices.Contains(sortedKeys(rustScalars), name) || name == "port" {
+		return fmt.Errorf("the name already has another meaning in a declaration")
+	}
+
+	if (key.OneProperty == "") == (key.EveryProperty == "") {
+		return fmt.Errorf("it names oneProperty or everyProperty, exactly one of them")
+	}
+
+	if held := key.OneProperty + key.EveryProperty; !slices.Contains(propertyTypes(), held) {
+		return fmt.Errorf("it holds %q, a property is one of %s", held, list(propertyTypes()))
+	}
+
+	return nil
+}
+
+func (k Kind) checkMethod(method Method) error {
+	if !rustname.IsSnakeIdent(method.Name) {
+		return fmt.Errorf("its name is %q, a name is lowercase letters, digits and underscores", method.Name)
+	}
+
+	for i, argument := range method.Takes {
+		if !rustname.IsSnakeIdent(argument.Name) {
+			return fmt.Errorf("argument %d of %s: its name is %q, a name is lowercase letters, digits and underscores", i, method.Name, argument.Name)
+		}
+
+		if err := k.checkType(argument.Type); err != nil {
+			return fmt.Errorf("argument %s of %s: %w", argument.Name, method.Name, err)
+		}
+	}
+
+	if err := k.checkType(method.Answers); err != nil {
+		return fmt.Errorf("the answer of %s: %w", method.Name, err)
+	}
+
+	return nil
+}
+
+func (k Kind) checkType(name string) error {
+	types := append(sortedKeys(k.Keys), sortedKeys(rustScalars)...)
+	if slices.Contains(types, name) {
+		return nil
+	}
+
+	return fmt.Errorf("its type is %q, a type is one of %s", name, list(types))
+}
+
+func (k Kind) checkAdapter(name string, adapter Adapter) error {
+	if !rustname.IsSnakeIdent(name) {
+		return fmt.Errorf("a name is lowercase letters, digits and underscores")
+	}
+
+	if _, taken := k.Keys[name]; taken && len(adapter.Keys) > 0 {
+		return fmt.Errorf("its block takes the name of the key %q", name)
+	}
+
+	for _, key := range sortedKeys(adapter.Keys) {
+		if held := adapter.Keys[key]; !slices.Contains(adapterKeyTypes(), held) {
+			return fmt.Errorf("key %q: its type is %q, a type is one of %s", key, held, list(adapterKeyTypes()))
+		}
+	}
+
+	for _, key := range sortedKeys(adapter.Needs) {
+		if k.Keys[key].EveryProperty == "" {
+			return fmt.Errorf("it needs properties of %q, which is not a key with everyProperty", key)
+		}
+
+		if len(adapter.Needs[key]) == 0 {
+			return fmt.Errorf("it needs no property of %q", key)
+		}
+	}
+
+	for _, setting := range sortedKeys(adapter.Config) {
+		field := adapter.Config[setting]
+
+		if !slices.Contains(cellmanifest.FieldTypes(), field.Type) {
+			return fmt.Errorf("config %q: its type is %q, a type is one of %s", setting, field.Type, list(cellmanifest.FieldTypes()))
+		}
+
+		if err := k.checkPlaceholders(name, setting, field); err != nil {
+			return fmt.Errorf("config %q: %w", setting, err)
+		}
+
+		if field.Description == "" {
+			return fmt.Errorf("config %q: it carries no description", setting)
+		}
+
+		if field.Required == (field.Default != nil) {
+			return fmt.Errorf("config %q: it is required or it carries a default, exactly one of them", setting)
+		}
+
+		if field.Required && field.Type != cellmanifest.FieldTypeString {
+			return fmt.Errorf("config %q: it is required and of type %s, only a %s is required", setting, field.Type, cellmanifest.FieldTypeString)
+		}
+	}
+
+	return nil
+}
+
+func (k Kind) checkCases() error {
+	names := map[string]bool{}
+	covered := map[string]bool{}
+
+	for i, c := range k.cases {
+		if c.Name == "" || names[c.Name] {
+			return fmt.Errorf("case %d carries the name %q, each case has its own name", i, c.Name)
+		}
+
+		names[c.Name] = true
+		covered[c.Adapter] = true
+
+		if err := k.checkCase(c); err != nil {
+			return fmt.Errorf("case %q: %w", c.Name, err)
+		}
+	}
+
+	for _, name := range sortedKeys(k.Adapters) {
+		if !covered[name] {
+			return fmt.Errorf("no case runs the adapter %q, each adapter has a case", name)
+		}
+	}
+
+	return nil
+}
+
+func (k Kind) checkCase(c Case) error {
+	adapter, known := k.Adapters[c.Adapter]
+	if !known {
+		return fmt.Errorf("it runs the adapter %q, the adapters are %s", c.Adapter, list(sortedKeys(k.Adapters)))
+	}
+
+	for _, setting := range sortedKeys(c.Config) {
+		if _, declared := adapter.Config[setting]; !declared {
+			return fmt.Errorf("it configures %q, the adapter %s reads %s", setting, c.Adapter, list(sortedKeys(adapter.Config)))
+		}
+	}
+
+	for _, setting := range sortedKeys(adapter.Config) {
+		if _, configured := c.Config[setting]; adapter.Config[setting].Required && !configured {
+			return fmt.Errorf("it leaves out %q, which the adapter %s requires", setting, c.Adapter)
+		}
+	}
+
+	if len(c.Calls) == 0 {
+		return fmt.Errorf("it calls no method")
+	}
+
+	for i, call := range c.Calls {
+		if err := k.checkCall(call); err != nil {
+			return fmt.Errorf("call %d: %w", i, err)
+		}
+	}
+
+	return nil
+}
+
+func (k Kind) checkCall(call Call) error {
+	names := []string{}
+
+	for _, method := range k.Methods {
+		names = append(names, method.Name)
+
+		if method.Name != call.Method {
+			continue
+		}
+
+		arguments := []string{}
+		for _, argument := range method.Takes {
+			arguments = append(arguments, argument.Name)
+		}
+
+		sort.Strings(arguments)
+
+		if got := sortedKeys(call.Takes); !slices.Equal(got, arguments) {
+			return fmt.Errorf("it passes %s, the method %s takes %s", list(got), method.Name, list(arguments))
+		}
+
+		if (call.Answers == nil) == (call.Refuses == "") {
+			return fmt.Errorf("it names answers or refuses, exactly one of them")
+		}
+
+		if call.Refuses != "" && !k.Fails {
+			return fmt.Errorf("it refuses, and %s never says that the kind fails", kindFile)
+		}
+
+		return nil
+	}
+
+	return fmt.Errorf("it calls %q, the methods are %s", call.Method, list(names))
+}
+
+func (t Table) Names() []string {
+	return sortedKeys(t.kinds)
+}
+
+func (t Table) WithoutSchemas() Table {
+	return t.where(func(kind Kind) bool { return len(kind.Keys) == 0 })
+}
+
+func (t Table) Seeded() Table {
+	return t.where(func(kind Kind) bool {
+		return !kind.Fails && len(kind.Methods) == 1 && len(kind.Methods[0].Takes) == 0 && kind.Methods[0].Answers == scalarUint64
+	})
+}
+
+func (t Table) where(holds func(Kind) bool) Table {
+	kept := Table{kinds: map[string]Kind{}}
+
+	for name, kind := range t.kinds {
+		if holds(kind) {
+			kept.kinds[name] = kind
+		}
+	}
+
+	return kept
+}
+
+func (t Table) Kind(name string) (Kind, bool) {
+	kind, known := t.kinds[name]
+
+	return kind, known
+}
+
+func list(values []string) string {
+	if len(values) == 0 {
+		return "none"
+	}
+
+	return strings.Join(values, ", ")
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+
+	sort.Strings(keys)
+
+	return keys
+}

@@ -149,7 +149,7 @@ func TestAGrpcPortEntryThatDeclaresAKindOrAdaptersIsRefusedByName(t *testing.T) 
 	}{
 		{
 			name: "a kind the engine writes no port for",
-			spec: layoutports.Spec{Name: "GreetingClock", Kind: "clock"},
+			spec: layoutports.Spec{Name: "GreetingClock", Kind: "readClock"},
 			want: "grpc-rust-tonic writes no port of its own",
 		},
 		{

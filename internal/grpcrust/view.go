@@ -63,9 +63,9 @@ func buildPortViews(specs []layoutports.Spec) ([]portView, error) {
 	seen := map[string]bool{}
 
 	for _, spec := range specs {
-		if spec.Kind != "" || spec.Adapters != nil {
+		if !spec.NamesAForeignPort() {
 			return nil, fmt.Errorf(
-				"naming the controller ports: %q declares a kind or adapters, grpc-rust-tonic writes no port of its own, so every entry names a port another cell provides",
+				"naming the controller ports: %q declares more than its name, grpc-rust-tonic writes no port of its own, so every entry names a port another cell provides",
 				spec.Name,
 			)
 		}
