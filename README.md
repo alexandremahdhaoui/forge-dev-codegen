@@ -75,8 +75,8 @@ in place. The golden repos are the reference consumers.
 
 A port is a trait through which a controller reaches the outside. A port
 kind is the ready definition of such a port. `internal/portkinds` holds
-one folder per kind, and `rest-rust`, `udp-rust` and `vectors-rust` read
-that one table. A new kind is a new folder and needs no change in any
+one directory per kind, and `rest-rust`, `udp-rust` and `vectors-rust` read
+that one table. A new kind is a new directory and needs no change in any
 engine.
 
 | File | Holds |
