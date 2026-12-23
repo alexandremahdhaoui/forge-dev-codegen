@@ -172,6 +172,10 @@ generated REST client receives its `TokenSource`. A port only such an
 adapter consumes still needs a candidate in the wiring. Two adapters
 whose ports form a cycle are refused by name.
 
+Main holds its own function `error_chain`. The function prints an error
+and every cause below the error on one line. Main needs the public crates
+`anyhow` and `tokio` and no crate of a workspace.
+
 ## One path to every port
 
 The root `src/port/mod.rs` re-exports every port any cell provides,
@@ -235,6 +239,3 @@ source, a `Subject` field left unmapped, a reply field the reply never
 declares, a `Subject` field `Subject` never declares, a reply field whose
 type is not the type of its `Subject` field and a key the client block
 does not know.
-
-The crate needs `anyhow`, `tokio` and `songe-common`, whose
-`error::chain` main uses to render a driver failure.
