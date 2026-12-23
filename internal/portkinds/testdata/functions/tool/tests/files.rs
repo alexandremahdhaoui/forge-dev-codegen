@@ -304,11 +304,11 @@ fn a_save_at_a_random_time_during_the_run_is_at_its_place_afterwards() {
 }
 
 #[test]
-fn an_edit_at_any_step_of_the_recovery_is_never_lost() {
+fn an_edit_at_any_step_of_the_recovery_is_at_its_place_afterwards() {
     let (_, _, trace) = states();
     let commit = commit_step(&trace);
     let first_flip = trace.iter().position(|line| line.contains(" exchange ")).unwrap() + 1;
-    let cases = Counts::<3>::new();
+    let cases = Counts::<2>::new();
     each(&edits_at(&[first_flip + 2, commit]), |(name, style, edit, killed)| {
         for step in 1.. {
             let sandbox = Sandbox::new();
@@ -320,18 +320,18 @@ fn an_edit_at_any_step_of_the_recovery_is_never_lost() {
             edit(&path);
             let edited = path.exists();
             if code(&go_on(child)) == STOPPED {
-                cases.add(2);
+                cases.add(1);
             }
             assert_eq!(code(&finish(sandbox.recover())), 0);
             if edited {
-                assert!(somewhere_holds_the_edit(&sandbox), "{name} {style}: {line}");
-                cases.add(usize::from(holds_the_edit(&path)));
+                assert!(holds_the_edit(&path), "{name} {style}: {line}");
+                cases.add(0);
             }
             sandbox.delete();
         }
     });
-    let [hidden, shown, opened] = cases.all();
-    println!("REPORT edit during the recovery: {}, at its place {shown}, in the hidden file {hidden}, second recovery needed {opened}", hidden + shown);
+    let [edited, opened] = cases.all();
+    println!("REPORT edit during the recovery: {edited}, every edit is at its place, second recovery needed {opened}");
 }
 
 #[test]
