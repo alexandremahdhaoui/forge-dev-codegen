@@ -500,11 +500,11 @@ func TestMainMatchesEachPortBuildsEachControllerAndGuardsEachDriver(t *testing.T
 		"if config.driver_udp {",
 		".bind()",
 		".announce()",
-		"handles.push(tokio::spawn(async move {",
-		"chain(&error)",
-		"if handles.is_empty() {",
+		"servers.spawn(async move {",
+		`.context("serving the rest driver")`,
+		"if servers.is_empty() {",
 		"enable at least one of grpc, rest, udp",
-		"for handle in handles {",
+		"while let Some(ended) = servers.join_next().await {",
 	} {
 		if !strings.Contains(main, want) {
 			t.Errorf("main lacks %q\n%s", want, main)

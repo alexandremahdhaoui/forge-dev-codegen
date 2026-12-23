@@ -843,7 +843,7 @@ async fn run() -> anyhow::Result<()> {
 {{- end }}
         }));
 {{ end }}
-    let mut handles = Vec::new();
+    let mut servers = tokio::task::JoinSet::new();
 {{ range .Drivers }}
     if config.{{ .EnabledVar }} {
         let mut {{ .Var }} = {{ .Type }}::new(
@@ -869,19 +869,20 @@ async fn run() -> anyhow::Result<()> {
             .announce()
             .context("announcing the {{ .Name }} driver")?;
 
-        handles.push(tokio::spawn(async move {
-            if let Err(error) = {{ .Var }}.serve().await {
-                eprintln!("{{ $.Binary }}: serving {{ .Name }}: {}", error_chain(&error));
-            }
-        }));
+        servers.spawn(async move {
+            {{ .Var }}
+                .serve()
+                .await
+                .context("serving the {{ .Name }} driver")
+        });
     }
 {{ end }}
-    if handles.is_empty() {
+    if servers.is_empty() {
         bail!("starting {{ .Binary }}: every driver is disabled, enable at least one of {{ range $i, $d := .Drivers }}{{ if $i }}, {{ end }}{{ $d.Name }}{{ end }}");
     }
 
-    for handle in handles {
-        handle.await.context("joining a driver")?;
+    while let Some(ended) = servers.join_next().await {
+        ended.context("joining a driver")??;
     }
 
     Ok(())
