@@ -79,7 +79,7 @@ impl IdentityController for IdentityControllerImpl {
             .verify("offered")
             .map_err(|source| IdentityControllerError::GoogleVerifier {
                 id: "offered".to_string(),
-                source,
+                source: Box::new(source),
             })
     }
 }

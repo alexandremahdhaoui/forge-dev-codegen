@@ -40,7 +40,7 @@ func TestAGrpcControllerHoldsEveryPortItsCellNamesAsABoxedFieldAndTheManifestReq
 		byPath[f.Path] = f.Content
 	}
 
-	controller := byPath["controller/zz_generated_hello_controller.rs"]
+	controller := byPath["controller/zz_generated_hello_controller_impl.rs"]
 
 	for _, want := range []string{
 		"use std::sync::Arc;",
@@ -92,7 +92,7 @@ func TestAGrpcControllerConstructorTakesOneGeneratedPortsStructHoldingEveryPortB
 	}
 
 	for _, f := range files {
-		if f.Path != "controller/zz_generated_hello_controller.rs" {
+		if f.Path != "controller/zz_generated_hello_controller_impl.rs" {
 			continue
 		}
 
@@ -122,7 +122,7 @@ func TestAGrpcCellNamingNoPortWritesAnEmptyPortsStructThatItsConstructorTakes(t 
 	}
 
 	for _, f := range files {
-		if f.Path != "controller/zz_generated_hello_controller.rs" {
+		if f.Path != "controller/zz_generated_hello_controller_impl.rs" {
 			continue
 		}
 
@@ -197,6 +197,7 @@ func TestGeneratingTheHelloProtoEmitsTheWholeFileSet(t *testing.T) {
 		"adapter/zz_generated_hello_grpc_client.rs",
 		"controller/mod.rs",
 		"controller/zz_generated_hello_controller.rs",
+		"controller/zz_generated_hello_controller_impl.rs",
 		"driver/mod.rs",
 		"driver/zz_generated_hello_grpc_driver.rs",
 		"mod.rs",
@@ -243,7 +244,8 @@ func TestGeneratingTheHelloProtoEmitsTheWholeFileSet(t *testing.T) {
 			want: []string{
 				"pub mod zz_generated_hello_controller;",
 				"mod hello_controller;",
-				"pub use zz_generated_hello_controller::{HelloController, HelloControllerError, HelloControllerImpl, HelloControllerPorts};",
+				"pub use zz_generated_hello_controller::{HelloController, HelloControllerError};",
+				"#[cfg(feature = \"layer-controller\")]\npub use zz_generated_hello_controller_impl::{HelloControllerImpl, HelloControllerPorts};",
 			},
 		},
 		{
@@ -325,7 +327,7 @@ func TestGeneratingTheHelloProtoEmitsTheWholeFileSet(t *testing.T) {
 			},
 		},
 		{
-			name: "the controller trait carries one method per rpc and the struct the user implements",
+			name: "the controller trait carries one method per rpc",
 			path: "controller/zz_generated_hello_controller.rs",
 			want: []string{
 				"use crate::grpc::types::hello_messages::{PingRequest, PingReply};",
@@ -334,6 +336,12 @@ func TestGeneratingTheHelloProtoEmitsTheWholeFileSet(t *testing.T) {
 				"    fn ping(&self, request: PingRequest) -> Result<PingReply, HelloControllerError>;",
 				"pub enum HelloControllerError {",
 				`    #[error("running {operation:?}: not implemented")]`,
+			},
+		},
+		{
+			name: "the implementation file carries the struct the user implements",
+			path: "controller/zz_generated_hello_controller_impl.rs",
+			want: []string{
 				"pub struct HelloControllerImpl {\n}",
 				"    pub fn new(ports: HelloControllerPorts) -> Self {",
 			},

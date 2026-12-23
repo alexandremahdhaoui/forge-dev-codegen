@@ -146,6 +146,11 @@ func TestParseRefusesAManifestItCannotTrust(t *testing.T) {
 			message: "parsing cell manifest",
 		},
 		{
+			name:    "a driver that lists adapter ports is refused",
+			yaml:    "version: \"1\"\ncell: rest\ngenerator: g\nprovides:\n  drivers:\n    - {name: rest, type: HttpDriver, module: \"rest::driver::http_driver\", requires: [AuthenticationController], ports: [TicketVerifier]}\n",
+			message: `unknown field "ports"`,
+		},
+		{
 			name:    "a manifest that is not yaml is refused",
 			yaml:    "\tnot yaml at all\n",
 			message: "parsing cell manifest",
@@ -217,9 +222,6 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 
 	driverWithABadType := exampleManifest()
 	driverWithABadType.Provides.Drivers[0].Type = "hello-grpc-driver"
-
-	driverWithABadPort := exampleManifest()
-	driverWithABadPort.Provides.Drivers[0].Ports = []string{"session-gate"}
 
 	adapterWithABadPort := exampleManifest()
 	adapterWithABadPort.Provides.Adapters[0].Ports = []string{"token-source"}
@@ -326,11 +328,6 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 			name:     "a manifest with an empty cell name is refused",
 			manifest: noCell,
 			message:  "cell name is empty",
-		},
-		{
-			name:     "a port a driver consumes that is not a Rust ident is refused",
-			manifest: driverWithABadPort,
-			message:  `driver "grpc" in cell "grpc" consumes port "session-gate" which is not a Rust ident`,
 		},
 		{
 			name:     "a port an adapter consumes that is not a Rust ident is refused",

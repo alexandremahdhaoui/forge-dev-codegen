@@ -1280,7 +1280,7 @@ drivers:
 	}
 }
 
-func TestADriverConsumingPortsGetsThemAfterItsControllers(t *testing.T) {
+func TestADriverGetsItsControllersInTheOrderItRequiresThemAndNoAdapterPort(t *testing.T) {
 	root := standUpCells(t, "rest")
 
 	writeWsCell(t, root, cellmanifest.Manifest{
@@ -1292,8 +1292,13 @@ func TestADriverConsumingPortsGetsThemAfterItsControllers(t *testing.T) {
 				Name:     "ws",
 				Type:     "WsDriver",
 				Module:   "ws::driver::ws_driver",
-				Requires: []string{"GreetingController"},
-				Ports:    []string{"SessionGate", "GreetingStore"},
+				Requires: []string{"GreetingController", "SessionController"},
+			}},
+			Controllers: []cellmanifest.Controller{{
+				Trait:  "SessionController",
+				Impl:   "SessionControllerImpl",
+				Module: "ws::controller",
+				Ports:  []string{"SessionGate", "GreetingStore"},
 			}},
 			Adapters: []cellmanifest.Adapter{{
 				Name:       "gate_memory",
@@ -1331,7 +1336,8 @@ drivers:
 		`"gate_memory" => Arc::new(`,
 		"use songe_hello::ws::port::session_gate::SessionGate;",
 		"let mut ws_driver = WsDriver::new(",
-		"greeting_controller.clone(),\n            session_gate.clone(),\n            greeting_store.clone(),\n        );",
+		"greeting_controller.clone(),\n            session_controller.clone(),\n        );",
+		"SessionControllerImpl::new(SessionControllerPorts {\n            session_gate: session_gate.clone(),\n            greeting_store: greeting_store.clone(),\n        }));",
 	} {
 		if !strings.Contains(main, want) {
 			t.Errorf("main lacks %q\n%s", want, main)

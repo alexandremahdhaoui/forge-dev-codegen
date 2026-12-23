@@ -61,15 +61,18 @@ func TestAUdpControllerErrorCarriesOneArmPerHeldPortAndTheDriverAnswersItAsRunti
 	byPath := sessionHolding(t, counterPort(), udprust.PortSpec{Name: "Clock"})
 
 	controllerPath := "controller/zz_generated_hello_datagram_controller.rs"
+	implementationPath := "controller/zz_generated_hello_datagram_controller_impl.rs"
 
 	for _, port := range []struct{ name, snake string }{{"HelloDatagramBroadcast", "hello_datagram_broadcast"}, {"Clock", "clock"}} {
 		carries(t, byPath, controllerPath,
-			"    #[error(\"calling the "+port.snake+" port for {id:?}\")]\n    "+port.name+" {\n        id: String,\n        #[source]\n        source: "+port.name+"Error,\n    },",
-			"impl From<"+port.name+"Error> for HelloDatagramControllerError {\n    fn from(source: "+port.name+"Error) -> Self {\n        Self::"+port.name+" {\n            id: source.subject(),\n            source,\n        }\n    }\n}",
+			"    #[error(\"calling the "+port.snake+" port for {id:?}\")]\n    "+port.name+" {\n        id: String,\n        #[source]\n        source: Box<dyn std::error::Error + Send + Sync>,\n    },",
+		)
+		carries(t, byPath, implementationPath,
+			"impl From<"+port.name+"Error> for HelloDatagramControllerError {\n    fn from(source: "+port.name+"Error) -> Self {\n        Self::"+port.name+" {\n            id: source.subject(),\n            source: Box::new(source),\n        }\n    }\n}",
 		)
 	}
 
-	controller := byPath[controllerPath]
+	controller := byPath[controllerPath] + byPath[implementationPath]
 
 	if strings.Contains(controller, "TickCounterError") || strings.Contains(controller, "    TickCounter {") {
 		t.Errorf("a counter port answers no error and still got an arm:\n%s", controller)

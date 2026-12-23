@@ -99,7 +99,7 @@ impl ProfileController for ProfileControllerImpl {
             .get(account_id)
             .map_err(|source| ProfileControllerError::ProfileStore {
                 id: account_id.to_string(),
-                source,
+                source: Box::new(source),
             })?
             .ok_or(ProfileControllerError::NotFound {
                 id: account_id.to_string(),

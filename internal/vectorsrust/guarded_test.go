@@ -199,7 +199,7 @@ impl GreetingController for GreetingControllerImpl {
             .get(id)
             .map_err(|source| GreetingControllerError::GreetingStore {
                 id: id.to_string(),
-                source,
+                source: Box::new(source),
             })?
             .ok_or(GreetingControllerError::NotFound { id: id.to_string() })
     }
@@ -221,7 +221,7 @@ impl GreetingController for GreetingControllerImpl {
             .subscribe(id)
             .map_err(|source| GreetingControllerError::GreetingEventSubscribe {
                 id: id.to_string(),
-                source,
+                source: Box::new(source),
             })
     }
 }
@@ -367,18 +367,18 @@ func TestTheEmittedTestArmsTheVerifierAndSendsTheBearerHeader(t *testing.T) {
 	content := files[0].Content
 
 	for _, want := range []string{
-		"use songe_hello::port::ticket_verifier::TicketVerifierError;",
+		"use songe_hello::rest::controller::AuthenticationControllerError;",
 		"use songe_hello::types::subject::Subject;",
-		"mockall::mock! {\n    pub TicketVerifier {}",
-		"impl songe_hello::port::ticket_verifier::TicketVerifier for TicketVerifier {",
+		"mockall::mock! {\n    pub AuthenticationController {}",
+		"impl songe_hello::rest::controller::AuthenticationController for AuthenticationController {",
 		`.with(mockall::predicate::eq("open"))`,
-		`.returning(|_token| Ok(Subject { id: "friend".to_string() }));`,
-		`.returning(|_token| Err(TicketVerifierError::Refused { reason: "refused".to_string() }));`,
-		"ticket_verifier.expect_verify().never();",
+		`.returning(|_ticket| Ok(Subject { id: "friend".to_string() }));`,
+		`.returning(|_ticket| Err(AuthenticationControllerError::Refused { reason: "refused".to_string() }));`,
+		"authentication_controller.expect_authenticate().never();",
 		"greeting_controller.expect_count_greeting().never();",
 		`.header("authorization", format!("Bearer {}", "open"))`,
 		`mockall::predicate::eq(Subject { id: "friend".to_string() }), mockall::predicate::eq("g1")`,
-		"std::sync::Arc::new(ticket_verifier));",
+		"std::sync::Arc::new(authentication_controller));",
 		"let got: serde_json::Value = first_event(&body_bytes);",
 		`Some("text/event-stream")`,
 		`#[tokio::test(flavor = "multi_thread")]`,

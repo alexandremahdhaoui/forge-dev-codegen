@@ -217,7 +217,7 @@ func TestADeclaredHelperIsMountedInTheRootControllerLayer(t *testing.T) {
 
 	controller := byPath["src/controller/mod.rs"]
 
-	if !strings.Contains(controller, "\npub mod presence;\npub mod stamps;\n") {
+	if !strings.Contains(controller, "\npub mod presence;\n#[cfg(feature = \"layer-controller\")]\npub mod stamps;\n") {
 		t.Errorf("src/controller/mod.rs never mounts the two helpers in declared order\n%s", controller)
 	}
 

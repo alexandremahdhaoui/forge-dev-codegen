@@ -295,7 +295,7 @@ func TestACaseWithoutATicketSubjectIsRefusedByTheVerifierBeforeTheDriverReadsIts
 
 	content := generatedVectors(t, guarded, vectors)
 
-	for _, want := range []string{"account_controller.expect_sign_in().never();", "ticket_verifier.expect_verify().never();"} {
+	for _, want := range []string{"account_controller.expect_sign_in().never();", "authentication_controller.expect_authenticate().never();"} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("the emitted test lacks %q:\n%s", want, content)
 		}

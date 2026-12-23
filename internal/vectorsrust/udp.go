@@ -109,6 +109,8 @@ type datagramServiceView struct {
 	HelloSilent     bool
 	GateTrait       string
 	GateError       string
+	SessionImpl     string
+	SessionPorts    string
 	BroadcastStruct string
 	BroadcastConfig string
 	PeerTableTrait  string
@@ -316,6 +318,8 @@ func buildDatagramServiceView(svc *datagramService) datagramServiceView {
 		Session:         svc.Session,
 		GateTrait:       svc.Pascal + "SessionGate",
 		GateError:       svc.Pascal + "SessionGateError",
+		SessionImpl:     svc.Pascal + "SessionControllerImpl",
+		SessionPorts:    svc.Pascal + "SessionControllerPorts",
 		BroadcastStruct: svc.Pascal + "UdpBroadcast",
 		BroadcastConfig: svc.Pascal + "UdpBroadcastConfig",
 		PeerTableTrait:  svc.Pascal + "PeerTable",

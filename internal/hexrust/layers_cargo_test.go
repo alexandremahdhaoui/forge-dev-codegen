@@ -30,10 +30,11 @@ path = "src/bin/zz_generated_songe_hello_node.rs"
 [features]
 default = ["layer-main"]
 layer-port = []
-layer-controller = ["layer-port"]
+layer-controller-port = []
+layer-controller = ["layer-port", "layer-controller-port"]
 layer-adapter = ["layer-port", "dep:reqwest", "dep:rusqlite", "dep:tokio", "dep:tonic", "dep:tonic-prost"]
-layer-driver = ["layer-controller", "dep:axum", "dep:tokio", "dep:tonic", "dep:tonic-prost"]
-layer-main = ["layer-adapter", "layer-driver", "dep:anyhow", "dep:tokio"]
+layer-driver = ["layer-controller-port", "dep:axum", "dep:tokio", "dep:tonic", "dep:tonic-prost"]
+layer-main = ["layer-adapter", "layer-controller", "layer-driver", "dep:anyhow", "dep:tokio"]
 
 [dependencies]
 anyhow = { version = "1", optional = true }
@@ -65,7 +66,21 @@ var fileOfLayer = map[string]string{
 	"controller": plantedController,
 	"adapter":    "src/rest/adapter/zz_generated_greeting_sqlite.rs",
 	"driver":     "src/rest/driver/zz_generated_http_driver.rs",
+	handDriver:   "src/rest/driver/hand_driver.rs",
 }
+
+const handDriver = "hand written driver"
+
+const handDriverSource = `use std::sync::Arc;
+
+use crate::rest::controller::GreetingController;
+
+pub struct HandDriver {
+    pub controller: Arc<dyn GreetingController + Send + Sync>,
+}
+`
+
+const heldAdapterPort = "pub struct PlantedN {\n    pub store: std::sync::Arc<dyn crate::rest::port::greeting_store::GreetingStore + Send + Sync>,\n}"
 
 type layerItem struct{ cell, layer, path string }
 
@@ -92,6 +107,11 @@ var forbiddenUses = [][2]string{
 	{"adapter", "driver"},
 	{"adapter", "adapter"},
 	{"driver", "adapter"},
+	{"driver", "port"},
+	{"driver", "controller"},
+	{handDriver, "port"},
+	{handDriver, "controller"},
+	{handDriver, "adapter"},
 }
 
 var formsOfUse = map[string]string{
@@ -165,6 +185,12 @@ func plantEveryForbiddenUse(t *testing.T, root string) []plant {
 		}
 	}
 
+	for _, layer := range []string{"driver", handDriver} {
+		text := strings.ReplaceAll(heldAdapterPort, "PlantedN", fmt.Sprintf("Planted%d", len(plants)))
+		first, last := appendTo(t, root, fileOfLayer[layer], text)
+		plants = append(plants, plant{name: layer + " that holds an adapter port", file: fileOfLayer[layer], first: first, last: last})
+	}
+
 	return plants
 }
 
@@ -176,6 +202,8 @@ func standUpTheLayeredCrate(t *testing.T) string {
 
 	write("Cargo.toml", layeredCrateManifest)
 	write(clippylist.File, generateHello(t, root, helloWiring)[clippylist.File])
+	write(fileOfLayer[handDriver], handDriverSource)
+	appendTo(t, root, "src/rest/driver/mod.rs", "pub mod hand_driver;")
 
 	if err := os.Symlink(clippylist.File, filepath.Join(root, clippylist.Link)); err != nil {
 		t.Fatal(err)

@@ -157,16 +157,16 @@ func paths(files map[string]restrust.File) []string {
 	return out
 }
 
-func TestAnXAuthOperationGuardsTheHandlerWithATicketVerifierAndHandsTheSubjectToTheController(t *testing.T) {
+func TestAnXAuthOperationGuardsTheHandlerWithTheAuthenticationControllerAndHandsTheSubjectToTheController(t *testing.T) {
 	files := generateSpec(t, guardedSpec, restrust.Options{Service: "songe-hello"})
 
 	driver := files["driver/zz_generated_http_driver.rs"].Content
 
 	for _, want := range []string{
-		"use crate::port::ticket_verifier::{TicketVerifier, TicketVerifierError};",
+		"use crate::rest::controller::{AuthenticationController, AuthenticationControllerError};",
 		"use crate::types::subject::Subject;",
-		"pub(crate) ticket_verifier: Arc<dyn TicketVerifier + Send + Sync>,",
-		"ticket_verifier: Arc<dyn TicketVerifier + Send + Sync>) -> Self {",
+		"pub(crate) authentication_controller: Arc<dyn AuthenticationController + Send + Sync>,",
+		"authentication_controller: Arc<dyn AuthenticationController + Send + Sync>) -> Self {",
 		"fn authenticate(state: &HttpState, headers: &HeaderMap) -> Result<Subject, Rejection> {",
 		`if !scheme.eq_ignore_ascii_case("bearer") {`,
 		`reject(StatusCode::UNAUTHORIZED, "authentication", error.to_string())`,
@@ -176,6 +176,27 @@ func TestAnXAuthOperationGuardsTheHandlerWithATicketVerifierAndHandsTheSubjectTo
 	} {
 		if !strings.Contains(driver, want) {
 			t.Errorf("the driver lacks %q\n%s", want, driver)
+		}
+	}
+
+	if strings.Contains(driver, "TicketVerifier") || strings.Contains(driver, "port::") {
+		t.Errorf("the driver sees an adapter port\n%s", driver)
+	}
+
+	for path, wants := range map[string][]string{
+		"controller/zz_generated_authentication_controller.rs": {
+			"fn authenticate(&self, ticket: &str) -> Result<Subject, AuthenticationControllerError>;",
+			"#[error(\"verifying the ticket: refused: {reason}\")]",
+		},
+		"controller/zz_generated_authentication_controller_impl.rs": {
+			"use crate::port::ticket_verifier::{TicketVerifier, TicketVerifierError};",
+			"pub ticket_verifier: Arc<dyn TicketVerifier + Send + Sync>,",
+		},
+	} {
+		for _, want := range wants {
+			if !strings.Contains(files[path].Content, want) {
+				t.Errorf("%s lacks %q\n%s", path, want, files[path].Content)
+			}
 		}
 	}
 
@@ -220,7 +241,7 @@ func TestAnXStreamOperationAnswersAnEventStreamFromASubscribePortTheControllerCo
 		}
 	}
 
-	controller := files["controller/zz_generated_greeting_controller.rs"].Content
+	controller := files["controller/zz_generated_greeting_controller.rs"].Content + files["controller/zz_generated_greeting_controller_impl.rs"].Content
 
 	for _, want := range []string{
 		"use crate::rest::port::greeting_event_subscribe::{GreetingEventSubscribe, GreetingEventSubscribeError};",
@@ -270,8 +291,14 @@ func TestAStreamThatDeclaresAnAdapterProvidesItsFeedInsteadOfRequiringThePort(t 
 		t.Errorf("the store consumes %q, a save must reach the feed", store.Ports)
 	}
 
-	if !reflect.DeepEqual(m.Provides.Drivers[0].Ports, []string{"TicketVerifier"}) {
-		t.Errorf("driver ports = %q", m.Provides.Drivers[0].Ports)
+	if !reflect.DeepEqual(m.Provides.Drivers[0].Requires, []string{"GreetingController", "AuthenticationController"}) {
+		t.Errorf("driver requires = %q", m.Provides.Drivers[0].Requires)
+	}
+
+	authentication := cellmanifest.Controller{Trait: "AuthenticationController", Impl: "AuthenticationControllerImpl", Module: "rest::controller", Ports: []string{"TicketVerifier"}}
+
+	if len(m.Provides.Controllers) != 2 || !reflect.DeepEqual(m.Provides.Controllers[1], authentication) {
+		t.Errorf("controllers = %+v", m.Provides.Controllers)
 	}
 
 	if !reflect.DeepEqual(m.Provides.Controllers[0].Ports, []string{"GreetingEventSubscribe", "GreetingStore"}) {
@@ -596,7 +623,7 @@ impl GreetingController for GreetingControllerImpl {
             .put(greeting.clone())
             .map_err(|source| GreetingControllerError::GreetingStore {
                 id: greeting.id.clone(),
-                source,
+                source: Box::new(source),
             })?;
 
         Ok(greeting)
@@ -607,7 +634,7 @@ impl GreetingController for GreetingControllerImpl {
             .get(id)
             .map_err(|source| GreetingControllerError::GreetingStore {
                 id: id.to_string(),
-                source,
+                source: Box::new(source),
             })?
             .ok_or(GreetingControllerError::NotFound { id: id.to_string() })
     }
@@ -629,7 +656,7 @@ impl GreetingController for GreetingControllerImpl {
             .subscribe(id)
             .map_err(|source| GreetingControllerError::GreetingEventSubscribe {
                 id: id.to_string(),
-                source,
+                source: Box::new(source),
             })
     }
 }

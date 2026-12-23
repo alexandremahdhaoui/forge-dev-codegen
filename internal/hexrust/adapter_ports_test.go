@@ -243,7 +243,8 @@ func TestAnAdapterConsumingAPortGetsItAfterItsConfigAndThatPortIsBuiltFirst(t *t
 		"use songe_hello::port::token_source::TokenSource;",
 		"use songe_hello::port::ticket_verifier::TicketVerifier;",
 		"let mut rest_driver = HttpDriver::new(",
-		"greeting_controller.clone(),\n            ticket_verifier.clone(),\n        );",
+		"greeting_controller.clone(),\n            authentication_controller.clone(),\n        );",
+		"Arc::new(AuthenticationControllerImpl::new(AuthenticationControllerPorts {\n            ticket_verifier: ticket_verifier.clone(),\n        }));",
 		"Arc::new(GreetingControllerImpl::new(GreetingControllerPorts {\n            greeting_event_subscribe: greeting_event_subscribe.clone(),\n            greeting_store: greeting_store.clone(),\n        }));",
 	} {
 		if !strings.Contains(main, want) {
@@ -403,8 +404,13 @@ func TestAdaptersThatConsumeEachOthersPortsInACycleAreRefused(t *testing.T) {
 				Name:     "ws",
 				Type:     "WsDriver",
 				Module:   "ws::driver::ws_driver",
-				Requires: []string{"GreetingController"},
-				Ports:    []string{"Left"},
+				Requires: []string{"WsController"},
+			}},
+			Controllers: []cellmanifest.Controller{{
+				Trait:  "WsController",
+				Impl:   "WsControllerImpl",
+				Module: "ws::controller",
+				Ports:  []string{"Left"},
 			}},
 			Adapters: []cellmanifest.Adapter{
 				{Name: "left_memory", Type: "LeftMemory", Module: "ws::adapter::left_memory", Implements: "Left", Ports: []string{"Right"}},

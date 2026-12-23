@@ -4,7 +4,7 @@
 pub mod adapter;
 #[cfg(feature = "layer-main")]
 pub mod config;
-#[cfg(feature = "layer-controller")]
+#[cfg(feature = "layer-controller-port")]
 pub mod controller;
 #[cfg(feature = "layer-driver")]
 pub mod driver;

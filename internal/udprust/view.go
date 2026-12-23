@@ -198,6 +198,10 @@ type serviceView struct {
 	PeerTableAdapter string
 	PeerTableName    string
 	SenderType       string
+	SenderModule     string
+	SessionTrait     string
+	SessionError     string
+	SessionSnake     string
 	PushEnum         string
 	PushModule       string
 	TickStruct       string
@@ -335,7 +339,7 @@ func applyGate(sv *serviceView, hello messageView, raw grpcrust.Message, opts Op
 	secret := containsKind(kinds, GateAdapterSecret)
 
 	if opts.Gate.Field != "" && !secret {
-		return fmt.Errorf("declaring the session gate: it names field %q and adapters names no secret, field says what the secret adapter compares", opts.Gate.Field)
+		return fmt.Errorf("declaring the session gate: spec.secret.field names %q and adapters names no secret, field says what the secret adapter compares", opts.Gate.Field)
 	}
 
 	if err := applyGateClient(sv, raw, kinds, opts); err != nil {
@@ -351,7 +355,7 @@ func applyGate(sv *serviceView, hello messageView, raw grpcrust.Message, opts Op
 	}
 
 	if opts.Gate.Field == "" {
-		return fmt.Errorf("declaring the session gate: the secret adapter names no field, field names the property of %s it compares to the configured secret", sv.HelloRpc.Request)
+		return fmt.Errorf("declaring the session gate: the secret adapter names no field, spec.secret.field names the property of %s it compares to the configured secret", sv.HelloRpc.Request)
 	}
 
 	ident, err := gateField(hello, opts.Gate.Field)
@@ -621,6 +625,10 @@ func buildServiceView(spec *grpcrust.Spec, svc grpcrust.Service, opts Options, o
 		PeerTableAdapter: snake + "_udp_peer_table",
 		PeerTableName:    peerTableName,
 		SenderType:       pascal + "Sender",
+		SenderModule:     snake + "_sender",
+		SessionTrait:     pascal + "SessionController",
+		SessionError:     pascal + "SessionControllerError",
+		SessionSnake:     snake + "_session_controller",
 		PushEnum:         pascal + "Push",
 		PushModule:       snake + "_push",
 		TickStruct:       pascal + "TickDriver",

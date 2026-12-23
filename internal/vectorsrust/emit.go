@@ -222,7 +222,7 @@ use {{ .Crate }}::{{ .RestCell }}::driver::http_driver::{HttpDriver, HttpDriverC
 use {{ $.Crate }}::{{ $.RestCell }}::controller::{{ .Pascal }}ControllerError;
 {{ end -}}
 {{ if .Auth -}}
-use {{ .Crate }}::port::ticket_verifier::TicketVerifierError;
+use {{ .Crate }}::{{ .RestCell }}::controller::AuthenticationControllerError;
 use {{ .Crate }}::types::subject::Subject;
 {{ end -}}
 {{ range .TypeImports -}}
@@ -240,6 +240,9 @@ use {{ .Crate }}::{{ .Datagram.Cell }}::adapter::{{ .Datagram.Snake }}_udp_peer_
 use {{ .Crate }}::{{ .Datagram.Cell }}::types::{{ .Datagram.Snake }}_codec as {{ .Datagram.Snake }}_codec;
 {{- end }}
 use {{ .Crate }}::{{ .Datagram.Cell }}::controller::{{ .Datagram.Pascal }}ControllerError;
+{{- if .Datagram.Session }}
+use {{ .Crate }}::{{ .Datagram.Cell }}::controller::{{ "{" }}{{ .Datagram.SessionImpl }}, {{ .Datagram.SessionPorts }}{{ "}" }};
+{{- end }}
 {{- if .HasPush }}
 use {{ .Crate }}::{{ .Datagram.Cell }}::driver::{{ .Datagram.Snake }}_tick_driver::{{ "{" }}{{ .Datagram.TickStruct }}, {{ .Datagram.TickConfig }}{{ "}" }};
 {{- end }}
@@ -358,9 +361,9 @@ mockall::mock! {
 {{ end }}
 {{- if .Auth }}
 mockall::mock! {
-    pub TicketVerifier {}
-    impl {{ .Crate }}::port::ticket_verifier::TicketVerifier for TicketVerifier {
-        fn verify(&self, token: &str) -> Result<Subject, TicketVerifierError>;
+    pub AuthenticationController {}
+    impl {{ .Crate }}::{{ .RestCell }}::controller::AuthenticationController for AuthenticationController {
+        fn authenticate(&self, ticket: &str) -> Result<Subject, AuthenticationControllerError>;
     }
 }
 {{ end }}
@@ -416,6 +419,7 @@ struct {{ .Datagram.Pascal }}Stack {
     port: u16,
     peer_table: std::sync::Arc<{{ .Datagram.PeerTableStruct }}>,
     controller: std::sync::Arc<Mock{{ .Datagram.Pascal }}Controller>,
+    session_controller: std::sync::Arc<{{ .Datagram.SessionImpl }}>,
 }
 
 fn {{ .Datagram.Snake }}_gate(admission: Admission) -> Mock{{ .Datagram.GateTrait }} {
@@ -440,13 +444,17 @@ async fn stand_up_{{ .Datagram.Snake }}(
 ) -> {{ .Datagram.Pascal }}Stack {
     let controller = std::sync::Arc::new(controller);
 
+    let session_controller = std::sync::Arc::new({{ .Datagram.SessionImpl }}::new({{ .Datagram.SessionPorts }} {
+        {{ .Datagram.Snake }}_session_gate: std::sync::Arc::new(gate),
+        {{ .Datagram.Snake }}_peer_table: peer_table.clone(),
+    }));
+
     let mut driver = {{ .Datagram.DriverStruct }}::new(
         {{ .Datagram.DriverStruct }}Config {
             addr: "127.0.0.1:0".to_string(),
         },
         controller.clone(),
-        std::sync::Arc::new(gate),
-        peer_table.clone(),
+        session_controller.clone(),
     );
 
     driver.bind().await.expect("a bound udp socket");
@@ -463,6 +471,7 @@ async fn stand_up_{{ .Datagram.Snake }}(
         port,
         peer_table,
         controller,
+        session_controller,
     }
 }
 
@@ -591,7 +600,7 @@ async fn {{ .Name }}() {
             interval_ms: {{ .TickIntervalMs }},
         },
         stack.controller.clone(),
-        stack.peer_table.clone(),
+        stack.session_controller.clone(),
     );
 
     tick.bind().await.expect("a bound tick interval");
@@ -951,19 +960,19 @@ async fn {{ .Name }}() {
 {{- end }}
 {{- if $.Auth }}
 
-    let mut ticket_verifier = MockTicketVerifier::new();
+    let mut authentication_controller = MockAuthenticationController::new();
 {{- if .HasSubject }}
-    ticket_verifier
-        .expect_verify()
+    authentication_controller
+        .expect_authenticate()
         .with(mockall::predicate::eq({{ .BearerLiteral }}))
-        .returning(|_token| Ok(Subject { id: {{ .SubjectLiteral }}.to_string() }));
+        .returning(|_ticket| Ok(Subject { id: {{ .SubjectLiteral }}.to_string() }));
 {{- else if .HasBearer }}
-    ticket_verifier
-        .expect_verify()
+    authentication_controller
+        .expect_authenticate()
         .with(mockall::predicate::eq({{ .BearerLiteral }}))
-        .returning(|_token| Err(TicketVerifierError::Refused { reason: {{ if .HasExpectedSubstring }}{{ .ExpectedSubstringLiteral }}{{ else }}"refused by vectors-rust"{{ end }}.to_string() }));
+        .returning(|_ticket| Err(AuthenticationControllerError::Refused { reason: {{ if .HasExpectedSubstring }}{{ .ExpectedSubstringLiteral }}{{ else }}"refused by vectors-rust"{{ end }}.to_string() }));
 {{- else }}
-    ticket_verifier.expect_verify().never();
+    authentication_controller.expect_authenticate().never();
 {{- end }}
 {{- end }}
 

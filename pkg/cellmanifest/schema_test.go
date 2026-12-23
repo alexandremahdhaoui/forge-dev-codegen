@@ -88,13 +88,6 @@ func TestTheSchemaAcceptsAManifestTheContractAllows(t *testing.T) {
 			manifestYAML: "version: \"1\"\ncell: udp\ngenerator: udp-rust\n",
 		},
 		{
-			name: "a driver that consumes ports validates against the schema",
-			manifestYAML: "version: \"1\"\ncell: udp\ngenerator: udp-rust\n" +
-				"provides:\n  drivers:\n    - name: udp\n      type: HelloDatagramUdpDriver\n" +
-				"      module: udp::driver::hello_datagram_udp_driver\n      requires: [HelloDatagramController]\n" +
-				"      ports: [HelloDatagramSessionGate, HelloDatagramBroadcast]\n",
-		},
-		{
 			name: "a driver with protocol TCP validates against the schema",
 			manifestYAML: "version: \"1\"\ncell: rest\ngenerator: rest-rust\n" +
 				"provides:\n  drivers:\n    - name: rest\n      type: HttpDriver\n" +
@@ -177,6 +170,13 @@ func TestTheSchemaRefusesAManifestTheContractForbids(t *testing.T) {
 				"      module: grpc::adapter::hello_grpc_client\n" +
 				"      implements: HelloClient\n      config:\n        addr: { type: float }\n",
 			named: `/$defs/configField/properties/type: enum: float does not equal any of`,
+		},
+		{
+			name: "a driver that lists adapter ports fails the schema naming ports",
+			manifestYAML: "version: \"1\"\ncell: rest\ngenerator: rest-rust\n" +
+				"provides:\n  drivers:\n    - name: rest\n      type: HttpDriver\n" +
+				"      module: rest::driver::http_driver\n      requires: [AuthenticationController]\n      ports: [TicketVerifier]\n",
+			named: `unexpected additional properties ["ports"]`,
 		},
 		{
 			name: "a driver with protocol http fails the schema",

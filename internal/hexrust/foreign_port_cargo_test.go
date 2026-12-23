@@ -36,14 +36,14 @@ impl GreetingController for GreetingControllerImpl {
             })
             .map_err(|source| GreetingControllerError::HelloClient {
                 id: body.id.clone(),
-                source,
+                source: Box::new(source),
             })?;
 
         self.greeting_store
             .put(body.clone())
             .map_err(|source| GreetingControllerError::GreetingStore {
                 id: body.id.clone(),
-                source,
+                source: Box::new(source),
             })?;
 
         Ok(Greeting {

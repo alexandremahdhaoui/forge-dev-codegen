@@ -17,6 +17,7 @@ package udprust_test
 import (
 	"fmt"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -86,6 +87,9 @@ func TestNamingAHelloRpcEmitsTheGateThePeerTableTheBroadcastThePushTheAdmissionA
 		"adapter/zz_generated_hello_datagram_udp_peer_table.rs",
 		"controller/mod.rs",
 		"controller/zz_generated_hello_datagram_controller.rs",
+		"controller/zz_generated_hello_datagram_controller_impl.rs",
+		"controller/zz_generated_hello_datagram_session_controller.rs",
+		"controller/zz_generated_hello_datagram_session_controller_impl.rs",
 		"driver/mod.rs",
 		"driver/zz_generated_hello_datagram_tick_driver.rs",
 		"driver/zz_generated_hello_datagram_udp_driver.rs",
@@ -101,6 +105,7 @@ func TestNamingAHelloRpcEmitsTheGateThePeerTableTheBroadcastThePushTheAdmissionA
 		"types/zz_generated_hello_datagram_codec.rs",
 		"types/zz_generated_hello_datagram_messages.rs",
 		"types/zz_generated_hello_datagram_push.rs",
+		"types/zz_generated_hello_datagram_sender.rs",
 		"zz_generated_cell.yaml",
 	}
 
@@ -114,7 +119,7 @@ func TestNamingAHelloRpcEmitsTheGateThePeerTableTheBroadcastThePushTheAdmissionA
 	}
 }
 
-func TestTheSessionManifestHandsTheGateAndThePeerTableToTheDriversTheBroadcastToTheControllerAndThePeerTableToTheBroadcastAdapter(t *testing.T) {
+func TestTheSessionManifestHandsTheGateAndThePeerTableToOneControllerThatBothDriversRequire(t *testing.T) {
 	files := generateSession(t)
 
 	m, err := cellmanifest.Parse([]byte(files[cellmanifest.FileName].Content))
@@ -128,11 +133,24 @@ func TestTheSessionManifestHandsTheGateAndThePeerTableToTheDriversTheBroadcastTo
 
 	udp, tick := m.Provides.Drivers[0], m.Provides.Drivers[1]
 
-	if udp.Name != "udp" || !reflect.DeepEqual(udp.Ports, []string{"HelloDatagramSessionGate", "HelloDatagramPeerTable"}) {
+	controllers := []string{"HelloDatagramController", "HelloDatagramSessionController"}
+
+	if udp.Name != "udp" || !reflect.DeepEqual(udp.Requires, controllers) {
 		t.Errorf("udp driver = %+v", udp)
 	}
 
-	if tick.Name != "tick" || tick.Type != "HelloDatagramTickDriver" || !reflect.DeepEqual(tick.Ports, []string{"HelloDatagramPeerTable"}) {
+	session := cellmanifest.Controller{
+		Trait:  "HelloDatagramSessionController",
+		Impl:   "HelloDatagramSessionControllerImpl",
+		Module: "udp::controller",
+		Ports:  []string{"HelloDatagramSessionGate", "HelloDatagramPeerTable"},
+	}
+
+	if len(m.Provides.Controllers) != 2 || !reflect.DeepEqual(m.Provides.Controllers[1], session) {
+		t.Errorf("controllers = %+v", m.Provides.Controllers)
+	}
+
+	if tick.Name != "tick" || tick.Type != "HelloDatagramTickDriver" {
 		t.Errorf("tick driver = %+v", tick)
 	}
 
@@ -144,7 +162,7 @@ func TestTheSessionManifestHandsTheGateAndThePeerTableToTheDriversTheBroadcastTo
 		t.Errorf("the tick driver carries protocol %q, want none because it listens on nothing", tick.Protocol)
 	}
 
-	if !reflect.DeepEqual(tick.Requires, []string{"HelloDatagramController"}) || fmt.Sprint(tick.Config["interval_ms"].Default) != "1000" {
+	if !reflect.DeepEqual(tick.Requires, controllers) || fmt.Sprint(tick.Config["interval_ms"].Default) != "1000" {
 		t.Errorf("tick driver = %+v", tick)
 	}
 
@@ -218,9 +236,10 @@ func TestTheDriverGatesTheHelloAdmitsThePeerAfterTheControllerAnsweredFollowsAKn
 	driver := files["driver/zz_generated_hello_datagram_udp_driver.rs"].Content
 
 	for _, want := range []string{
-		"session_gate: Arc<dyn HelloDatagramSessionGate + Send + Sync>,",
-		"peer_table: Arc<dyn HelloDatagramPeerTable + Send + Sync>,",
-		".attach(Box::new(move |datagram, peer| sender.try_send_to(datagram, peer)))",
+		"session_controller: Arc<dyn HelloDatagramSessionController + Send + Sync>,",
+		"match self.session_controller.check_admission(session_id, request, peer) {",
+		"match self.session_controller.follow_session(session_id, peer) {",
+		".attach_sender(Box::new(move |datagram, peer| sender.try_send_to(datagram, peer)))",
 		"codec::HelloDatagramRequest::Hello(request) => {\n                    if !self.gate(&session_id, &request, peer, &mut told_about_a_refusal) {",
 		"match self.controller.hello(request, &context) {\n                        Ok(reply) => {\n                            if !self.admit(&session_id, peer, &mut told_about_a_full_table) {",
 		"codec::HelloDatagramRequest::Echo(request) => {\n                    if !self.follow(&session_id, peer, &mut told_about_an_unknown_session) {",
@@ -233,8 +252,61 @@ func TestTheDriverGatesTheHelloAdmitsThePeerAfterTheControllerAnsweredFollowsAKn
 		}
 	}
 
-	if strings.Contains(driver, "HelloDatagramRequest::Counter") || strings.Contains(driver, "Broadcast") {
-		t.Errorf("the driver routes a push rpc inbound or reaches the broadcast\n%s", driver)
+	for _, unwanted := range []string{"HelloDatagramRequest::Counter", "Broadcast", "port::", "PeerTable", "SessionGate"} {
+		if strings.Contains(driver, unwanted) {
+			t.Errorf("the driver names %q, a driver never sees a push rpc or an adapter port\n%s", unwanted, driver)
+		}
+	}
+}
+
+func TestTheSessionControllerHoldsBothPortsAndBoxesTheirErrorsOutsideOfItsTraitFile(t *testing.T) {
+	files := generateSession(t)
+
+	trait := files["controller/zz_generated_hello_datagram_session_controller.rs"].Content
+	impl := files["controller/zz_generated_hello_datagram_session_controller_impl.rs"].Content
+
+	if strings.Contains(trait, "port::") {
+		t.Errorf("the trait file names an adapter port\n%s", trait)
+	}
+
+	methods := []string{}
+	for _, found := range regexp.MustCompile(`fn (\w+)`).FindAllStringSubmatch(trait, -1) {
+		methods = append(methods, found[1])
+	}
+
+	if want := []string{"attach_sender", "sender_attached", "check_admission", "open_session", "follow_session"}; !reflect.DeepEqual(methods, want) {
+		t.Errorf("methods = %q, want %q, a method names no protocol", methods, want)
+	}
+
+	for _, want := range []string{
+		"#[error(transparent)]\n    HelloDatagramPeerTable(Box<dyn std::error::Error + Send + Sync>),",
+		"fn attach_sender(&self, sender: HelloDatagramSender) -> Result<(), HelloDatagramSessionControllerError>;",
+		"fn sender_attached(&self) -> bool;",
+	} {
+		if !strings.Contains(trait, want) {
+			t.Errorf("the trait file lacks %q\n%s", want, trait)
+		}
+	}
+
+	for _, want := range []string{
+		"pub hello_datagram_session_gate: Arc<dyn HelloDatagramSessionGate + Send + Sync>,",
+		"pub hello_datagram_peer_table: Arc<dyn HelloDatagramPeerTable + Send + Sync>,",
+		"impl HelloDatagramSessionController for HelloDatagramSessionControllerImpl {",
+	} {
+		if !strings.Contains(impl, want) {
+			t.Errorf("the implementation file lacks %q\n%s", want, impl)
+		}
+	}
+}
+
+func TestTwoServicesThatWriteOneFileAreRefusedByName(t *testing.T) {
+	const twoServices = sessionProto + `
+service HelloDatagramSession { rpc Look(Echo) returns (Echo); }
+`
+
+	_, err := udprust.Generate([]byte(twoServices), sessionOptions())
+	if want := "writes controller/zz_generated_hello_datagram_session_controller.rs twice"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("want a refusal naming %q, got %v", want, err)
 	}
 }
 
@@ -259,7 +331,7 @@ func TestAFullPeerTableRefusesByNamingMaxSessionsAndNeverAnswersABareFalse(t *te
 		t.Errorf("the peer table adapter answers a bare false when full\n%s", adapter)
 	}
 
-	if !strings.Contains(driver, "match self.peer_table.admit_peer(session_id, peer) {\n            Ok(()) => true,") {
+	if !strings.Contains(driver, "match self.session_controller.open_session(session_id, peer) {\n            Ok(()) => true,") {
 		t.Errorf("the driver still reads an admission as a bool\n%s", driver)
 	}
 
@@ -269,7 +341,7 @@ func TestAFullPeerTableRefusesByNamingMaxSessionsAndNeverAnswersABareFalse(t *te
 }
 
 func TestAUdpControllerConstructorTakesOneGeneratedPortsStructHoldingTheBroadcastByName(t *testing.T) {
-	controller := generateSession(t)["controller/zz_generated_hello_datagram_controller.rs"].Content
+	controller := generateSession(t)["controller/zz_generated_hello_datagram_controller_impl.rs"].Content
 
 	for _, want := range []string{
 		"pub struct HelloDatagramControllerPorts {\n    pub hello_datagram_broadcast: Arc<dyn HelloDatagramBroadcast + Send + Sync>,\n}",
@@ -288,7 +360,7 @@ func TestAUdpControllerConstructorTakesOneGeneratedPortsStructHoldingTheBroadcas
 func TestAPushRpcHasNoInboundMethodAndTheCodecEncodesItThroughThePushEnum(t *testing.T) {
 	files := generateSession(t)
 
-	controller := files["controller/zz_generated_hello_datagram_controller.rs"].Content
+	controller := files["controller/zz_generated_hello_datagram_controller.rs"].Content + files["controller/zz_generated_hello_datagram_controller_impl.rs"].Content
 	codec := files["types/zz_generated_hello_datagram_codec.rs"].Content
 	push := files["types/zz_generated_hello_datagram_push.rs"].Content
 	client := files["port/zz_generated_hello_datagram_client.rs"].Content
@@ -301,7 +373,7 @@ func TestAPushRpcHasNoInboundMethodAndTheCodecEncodesItThroughThePushEnum(t *tes
 		"fn on_tick(&self) -> Result<(), HelloDatagramControllerError>;",
 		"pub(crate) hello_datagram_broadcast: Arc<dyn HelloDatagramBroadcast + Send + Sync>,",
 		"pub fn new(ports: HelloDatagramControllerPorts) -> Self {",
-		"HelloDatagramBroadcast {\n        id: String,\n        #[source]\n        source: HelloDatagramBroadcastError,\n    },",
+		"HelloDatagramBroadcast {\n        id: String,\n        #[source]\n        source: Box<dyn std::error::Error + Send + Sync>,\n    },",
 	} {
 		if !strings.Contains(controller, want) {
 			t.Errorf("the controller lacks %q\n%s", want, controller)
@@ -401,20 +473,20 @@ func TestOneAdapterHoldsThePeerTableAndAnotherEncodesThePushThroughIt(t *testing
 	}
 }
 
-func TestTheTickDriverTakesThePeerTableRefusesToServeUnattachedAndCallsOnTickWithNoArgument(t *testing.T) {
+func TestTheTickDriverTakesTheSessionControllerRefusesToServeUnattachedAndCallsOnTickWithNoArgument(t *testing.T) {
 	files := generateSession(t)
 
 	tick := files["driver/zz_generated_hello_datagram_tick_driver.rs"].Content
 
 	for _, want := range []string{
 		"pub struct HelloDatagramTickDriverConfig {\n    pub interval_ms: i64,\n}",
-		"peer_table: Arc<dyn HelloDatagramPeerTable + Send + Sync>,",
+		"session_controller: Arc<dyn HelloDatagramSessionController + Send + Sync>,",
 		"pub async fn bind(&mut self) -> Result<(), HelloDatagramTickDriverError> {",
 		"println!(\"TICKING {}\", self.interval_ms()?);",
 		"pub async fn serve(self) -> Result<(), HelloDatagramTickDriverError> {",
 		"const ATTACH_WAIT_INTERVALS: u32 = 10;",
 		"self.wait_for_the_socket(interval).await?;",
-		"for _ in 0..ATTACH_WAIT_INTERVALS {\n            if self.peer_table.attached() {\n                return Ok(());",
+		"for _ in 0..ATTACH_WAIT_INTERVALS {\n            if self.session_controller.sender_attached() {\n                return Ok(());",
 		"Err(HelloDatagramTickDriverError::NotAttached {\n            waited: ATTACH_WAIT_INTERVALS,",
 		"enable driver_udp so the udp driver attaches one",
 		"if let Err(error) = self.controller.on_tick() {\n                eprintln!(\n                    \"skipping a tick of the hello_datagram tick driver: {}\",\n                    error_chain(&error)",
@@ -458,7 +530,7 @@ func TestACounterPortKindIsEmittedAsATraitHeldByTheControllerWithItsMemoryAdapte
 		t.Errorf("the port layer never aliased the stub\n%s", byPath["port/mod.rs"])
 	}
 
-	controller := byPath["controller/zz_generated_hello_datagram_controller.rs"]
+	controller := byPath["controller/zz_generated_hello_datagram_controller_impl.rs"]
 
 	for _, want := range []string{
 		"use crate::udp::port::tick_counter::TickCounter;",
@@ -525,7 +597,7 @@ func TestAControllerPortWithNoKindNamesAPortAnotherCellProvidesAndTheCellWritesN
 		t.Errorf("the port layer still expects a file for a port another cell provides\n%s", byPath["port/mod.rs"])
 	}
 
-	controller := byPath["controller/zz_generated_hello_datagram_controller.rs"]
+	controller := byPath["controller/zz_generated_hello_datagram_controller_impl.rs"]
 
 	if !strings.Contains(controller, "use crate::port::clock::{Clock, ClockError};") {
 		t.Errorf("the controller never reached the port through the crate root\n%s", controller)
@@ -728,7 +800,7 @@ func TestAGateDeclarationIsRefusedWhenItBreaksTheContract(t *testing.T) {
 		gate udprust.GateSpec
 		want string
 	}{
-		{name: "a field with no adapters", gate: udprust.GateSpec{Field: "secret"}, want: `declaring the session gate: it names field "secret" and adapters names no secret, field says what the secret adapter compares`},
+		{name: "a field with no adapters", gate: udprust.GateSpec{Field: "secret"}, want: `declaring the session gate: spec.secret.field names "secret" and adapters names no secret, field says what the secret adapter compares`},
 		{name: "an empty adapters list", gate: udprust.GateSpec{Adapters: &empty}, want: "the adapters list is empty"},
 		{name: "an unknown adapter kind", gate: udprust.GateSpec{Field: "secret", Adapters: &unknown}, want: `adapter kind "oauth", a gate adapter is one of secret, client`},
 		{name: "no field", gate: udprust.GateSpec{Adapters: &secret}, want: "names no field"},

@@ -325,6 +325,7 @@ func TestTheCellEmitsFiveLayersAModFileAndAManifest(t *testing.T) {
 		"adapter/zz_generated_greeting_sqlite.rs",
 		"controller/mod.rs",
 		"controller/zz_generated_greeting_controller.rs",
+		"controller/zz_generated_greeting_controller_impl.rs",
 		"driver/mod.rs",
 		"driver/zz_generated_http_driver.rs",
 		"driver/zz_generated_wire.rs",
@@ -353,8 +354,8 @@ func TestEveryModulePathInTheCellClimbsThroughTheCellName(t *testing.T) {
 		}
 	}
 
-	if !strings.Contains(files["controller/zz_generated_greeting_controller.rs"].Content, "use crate::rest::port::greeting_store::{GreetingStore, GreetingStoreError};") {
-		t.Errorf("the controller lacks the cell scoped port import\n%s", files["controller/zz_generated_greeting_controller.rs"].Content)
+	if !strings.Contains(files["controller/zz_generated_greeting_controller_impl.rs"].Content, "use crate::rest::port::greeting_store::{GreetingStore, GreetingStoreError};") {
+		t.Errorf("the controller lacks the cell scoped port import\n%s", files["controller/zz_generated_greeting_controller_impl.rs"].Content)
 	}
 
 	if !strings.Contains(files["driver/zz_generated_http_driver.rs"].Content, "use crate::rest::controller::{GreetingController, GreetingControllerError};") {
@@ -365,8 +366,8 @@ func TestEveryModulePathInTheCellClimbsThroughTheCellName(t *testing.T) {
 func TestANamedCellRenamesEveryModulePath(t *testing.T) {
 	files := generate(t, restrust.Options{Service: "songe-hello", Cell: "http"})
 
-	if !strings.Contains(files["controller/zz_generated_greeting_controller.rs"].Content, "use crate::http::port::greeting_store::") {
-		t.Fatalf("the controller ignored the named cell\n%s", files["controller/zz_generated_greeting_controller.rs"].Content)
+	if !strings.Contains(files["controller/zz_generated_greeting_controller_impl.rs"].Content, "use crate::http::port::greeting_store::") {
+		t.Fatalf("the controller ignored the named cell\n%s", files["controller/zz_generated_greeting_controller_impl.rs"].Content)
 	}
 }
 
@@ -453,7 +454,7 @@ impl GreetingController for GreetingControllerImpl {
             .put(greeting.clone())
             .map_err(|source| GreetingControllerError::GreetingStore {
                 id: greeting.id.clone(),
-                source,
+                source: Box::new(source),
             })?;
 
         Ok(greeting)
@@ -464,7 +465,7 @@ impl GreetingController for GreetingControllerImpl {
             .get(id)
             .map_err(|source| GreetingControllerError::GreetingStore {
                 id: id.to_string(),
-                source,
+                source: Box::new(source),
             })?
             .ok_or(GreetingControllerError::NotFound { id: id.to_string() })
     }

@@ -55,9 +55,10 @@ func checkCell(name string) error {
 }
 
 type modEntry struct {
-	Module  string
-	Alias   string
-	Exports []string
+	Module         string
+	Alias          string
+	Exports        []string
+	Implementation bool
 }
 
 type layerMod struct {
@@ -99,8 +100,15 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 	}
 
 	files := []File{}
+	written := map[string]bool{}
 
 	add := func(p, name string, data any) error {
+		if written[p] {
+			return fmt.Errorf("emitting the skeleton: package %q writes %s twice, rename one of its services", spec.Package, p)
+		}
+
+		written[p] = true
+
 		content, err := render(name, data)
 		if err != nil {
 			return err
@@ -161,6 +169,9 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 				return add(path.Join("controller", "zz_generated_"+v.ControllerSnake+"_controller.rs"), "controller", v)
 			},
 			func() error {
+				return add(path.Join("controller", "zz_generated_"+v.ControllerSnake+"_controller_impl.rs"), "controller_impl", v)
+			},
+			func() error {
 				return add(path.Join("types", "zz_generated_"+v.ServiceSnake+"_codec.rs"), "codec", v)
 			},
 		}
@@ -186,6 +197,15 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 				},
 				func() error {
 					return add(path.Join("port", "zz_generated_"+v.PeerTableModule+".rs"), "peer_table", v)
+				},
+				func() error {
+					return add(path.Join("controller", "zz_generated_"+v.SessionSnake+".rs"), "session_controller", v)
+				},
+				func() error {
+					return add(path.Join("controller", "zz_generated_"+v.SessionSnake+"_impl.rs"), "session_controller_impl", v)
+				},
+				func() error {
+					return add(path.Join("types", "zz_generated_"+v.SenderModule+".rs"), "sender", v)
 				},
 				func() error {
 					return add(path.Join("types", "zz_generated_"+v.PushModule+".rs"), "push", v)
@@ -227,7 +247,12 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 		mount("types", modEntry{Module: "zz_generated_" + v.ServiceSnake + "_messages", Alias: v.ServiceSnake + "_messages"})
 		mount("controller", modEntry{
 			Module:  "zz_generated_" + v.ControllerSnake + "_controller",
-			Exports: []string{v.ControllerTrait, v.ControllerError, v.ControllerTrait + "Impl", v.ControllerTrait + "Ports"},
+			Exports: []string{v.ControllerTrait, v.ControllerError},
+		})
+		mount("controller", modEntry{
+			Module:         "zz_generated_" + v.ControllerSnake + "_controller_impl",
+			Exports:        []string{v.ControllerTrait + "Impl", v.ControllerTrait + "Ports"},
+			Implementation: true,
 		})
 		mount("types", modEntry{Module: "zz_generated_" + v.ServiceSnake + "_codec", Alias: v.ServiceSnake + "_codec"})
 		userMods["controller"] = append(userMods["controller"], v.ControllerSnake+"_controller")
@@ -240,6 +265,16 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 			mount("port", modEntry{Module: "zz_generated_" + v.BroadcastModule, Alias: v.BroadcastModule})
 			mount("port", modEntry{Module: "zz_generated_" + v.PeerTableModule, Alias: v.PeerTableModule})
 			mount("types", modEntry{Module: "zz_generated_" + v.PushModule, Alias: v.PushModule})
+			mount("types", modEntry{Module: "zz_generated_" + v.SenderModule, Alias: v.SenderModule})
+			mount("controller", modEntry{
+				Module:  "zz_generated_" + v.SessionSnake,
+				Exports: []string{v.SessionTrait, v.SessionError},
+			})
+			mount("controller", modEntry{
+				Module:         "zz_generated_" + v.SessionSnake + "_impl",
+				Exports:        []string{v.SessionTrait + "Impl", v.SessionTrait + "Ports"},
+				Implementation: true,
+			})
 
 			if v.GateSecret {
 				mount("adapter", modEntry{Module: "zz_generated_" + v.GateSecretModule, Alias: v.GateSecretModule})
@@ -311,14 +346,14 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 
 func addServiceToManifest(m *cellmanifest.Manifest, v serviceView) {
 	controllerPorts := []string{}
-	driverPorts := []string{}
+	requires := []string{v.ControllerTrait}
 
 	for _, held := range v.HeldPorts() {
 		controllerPorts = append(controllerPorts, held.Name)
 	}
 
 	if v.Session {
-		driverPorts = []string{v.GateTrait, v.PeerTableTrait}
+		requires = append(requires, v.SessionTrait)
 	}
 
 	for _, port := range v.Ports {
@@ -346,8 +381,7 @@ func addServiceToManifest(m *cellmanifest.Manifest, v serviceView) {
 		Type:     v.DriverStruct,
 		Module:   v.ModulePrefix + "driver::" + v.DriverModule,
 		Protocol: cellmanifest.ProtocolUDP,
-		Requires: []string{v.ControllerTrait},
-		Ports:    driverPorts,
+		Requires: requires,
 		Config: map[string]cellmanifest.ConfigField{
 			"addr": {
 				Type:        cellmanifest.FieldTypeString,
@@ -390,12 +424,18 @@ func addServiceToManifest(m *cellmanifest.Manifest, v serviceView) {
 		return
 	}
 
+	m.Provides.Controllers = append(m.Provides.Controllers, cellmanifest.Controller{
+		Trait:  v.SessionTrait,
+		Impl:   v.SessionTrait + "Impl",
+		Module: v.ModulePrefix + "controller",
+		Ports:  []string{v.GateTrait, v.PeerTableTrait},
+	})
+
 	m.Provides.Drivers = append(m.Provides.Drivers, cellmanifest.Driver{
 		Name:     v.TickName,
 		Type:     v.TickStruct,
 		Module:   v.ModulePrefix + "driver::" + v.TickModule,
-		Requires: []string{v.ControllerTrait},
-		Ports:    []string{v.PeerTableTrait},
+		Requires: requires,
 		Config: map[string]cellmanifest.ConfigField{
 			"interval_ms": {
 				Type:        cellmanifest.FieldTypeInteger,
@@ -487,18 +527,18 @@ var templates = template.Must(template.New("udprust").Funcs(rustlayers.TemplateF
 {{ .Header }}
 {{ lints .Layer }}
 {{ range .Entries }}
-pub mod {{ .Module }};
+{{ if .Implementation }}{{ implementation $.Layer }}{{ end }}pub mod {{ .Module }};
 {{- end }}
 {{- range .UserMods }}
 
-{{ if $.Public }}pub {{ end }}mod {{ . }};
+{{ implementation $.Layer }}{{ if $.Public }}pub {{ end }}mod {{ . }};
 {{- end }}
 {{- range .Entries }}{{ if .Alias }}
 
 pub use {{ .Module }} as {{ .Alias }};
 {{- end }}{{ if .Exports }}
 
-pub use {{ .Module }}::{{ "{" }}{{ range $i, $e := .Exports }}{{ if $i }}, {{ end }}{{ $e }}{{ end }}{{ "}" }};
+{{ if .Implementation }}{{ implementation $.Layer }}{{ end }}pub use {{ .Module }}::{{ "{" }}{{ range $i, $e := .Exports }}{{ if $i }}, {{ end }}{{ $e }}{{ end }}{{ "}" }};
 {{- end }}{{ end }}
 {{ end -}}
 
@@ -636,11 +676,154 @@ pub trait {{ .GateTrait }}: Send + Sync {
 }
 {{ end -}}
 
-{{- define "peer_table" -}}
+{{- define "sender" -}}
 {{ .Header }}
 
 pub type {{ .SenderType }} =
     Box<dyn Fn(&[u8], std::net::SocketAddr) -> std::io::Result<usize> + Send + Sync>;
+{{ end -}}
+
+{{- define "session_controller" -}}
+{{ .Header }}
+
+use {{ .CratePath }}types::admission::Admission;
+use {{ .CratePath }}types::{{ .ServiceSnake }}_messages::{{ .HelloRpc.Request }};
+use {{ .CratePath }}types::{{ .SenderModule }}::{{ .SenderType }};
+
+#[derive(Debug, thiserror::Error)]
+pub enum {{ .SessionError }} {
+    #[error(transparent)]
+    {{ .GateTrait }}(Box<dyn std::error::Error + Send + Sync>),
+    #[error(transparent)]
+    {{ .PeerTableTrait }}(Box<dyn std::error::Error + Send + Sync>),
+    #[error("admitting session {session_id:?} from {peer}: the {{ .ServiceSnake }} peer table holds its max_sessions of {max_sessions} and this session is a new one")]
+    Full {
+        max_sessions: usize,
+        session_id: [u8; 16],
+        peer: std::net::SocketAddr,
+    },
+}
+
+#[cfg_attr(test, mockall::automock)]
+pub trait {{ .SessionTrait }}: Send + Sync {
+    fn attach_sender(&self, sender: {{ .SenderType }}) -> Result<(), {{ .SessionError }}>;
+
+    fn sender_attached(&self) -> bool;
+
+    fn check_admission(
+        &self,
+        session_id: &[u8; 16],
+        request: &{{ .HelloRpc.Request }},
+        peer: std::net::SocketAddr,
+    ) -> Result<Admission, {{ .SessionError }}>;
+
+    fn open_session(
+        &self,
+        session_id: &[u8; 16],
+        peer: std::net::SocketAddr,
+    ) -> Result<(), {{ .SessionError }}>;
+
+    fn follow_session(
+        &self,
+        session_id: &[u8; 16],
+        peer: std::net::SocketAddr,
+    ) -> Result<bool, {{ .SessionError }}>;
+}
+{{ end -}}
+
+{{- define "session_controller_impl" -}}
+{{ .Header }}
+
+use std::sync::Arc;
+
+use super::{{ "{" }}{{ .SessionTrait }}, {{ .SessionError }}{{ "}" }};
+use {{ .CratePath }}port::{{ .PeerTableModule }}::{{ "{" }}{{ .PeerTableError }}, {{ .PeerTableTrait }}{{ "}" }};
+use {{ .CratePath }}port::{{ .GateModule }}::{{ "{" }}{{ .GateError }}, {{ .GateTrait }}{{ "}" }};
+use {{ .CratePath }}types::admission::Admission;
+use {{ .CratePath }}types::{{ .ServiceSnake }}_messages::{{ .HelloRpc.Request }};
+use {{ .CratePath }}types::{{ .SenderModule }}::{{ .SenderType }};
+
+impl From<{{ .GateError }}> for {{ .SessionError }} {
+    fn from(error: {{ .GateError }}) -> Self {
+        Self::{{ .GateTrait }}(Box::new(error))
+    }
+}
+
+impl From<{{ .PeerTableError }}> for {{ .SessionError }} {
+    fn from(error: {{ .PeerTableError }}) -> Self {
+        match error {
+            {{ .PeerTableError }}::Full {
+                max_sessions,
+                session_id,
+                peer,
+            } => Self::Full {
+                max_sessions,
+                session_id,
+                peer,
+            },
+            error => Self::{{ .PeerTableTrait }}(Box::new(error)),
+        }
+    }
+}
+
+pub struct {{ .SessionTrait }}Ports {
+    pub {{ .GateSnake }}: Arc<dyn {{ .GateTrait }} + Send + Sync>,
+    pub {{ .PeerTableSnake }}: Arc<dyn {{ .PeerTableTrait }} + Send + Sync>,
+}
+
+pub struct {{ .SessionTrait }}Impl {
+    {{ .GateSnake }}: Arc<dyn {{ .GateTrait }} + Send + Sync>,
+    {{ .PeerTableSnake }}: Arc<dyn {{ .PeerTableTrait }} + Send + Sync>,
+}
+
+impl {{ .SessionTrait }}Impl {
+    pub fn new(ports: {{ .SessionTrait }}Ports) -> Self {
+        let {{ .SessionTrait }}Ports { {{ .GateSnake }}, {{ .PeerTableSnake }} } = ports;
+
+        Self { {{ .GateSnake }}, {{ .PeerTableSnake }} }
+    }
+}
+
+impl {{ .SessionTrait }} for {{ .SessionTrait }}Impl {
+    fn attach_sender(&self, sender: {{ .SenderType }}) -> Result<(), {{ .SessionError }}> {
+        Ok(self.{{ .PeerTableSnake }}.attach(sender)?)
+    }
+
+    fn sender_attached(&self) -> bool {
+        self.{{ .PeerTableSnake }}.attached()
+    }
+
+    fn check_admission(
+        &self,
+        session_id: &[u8; 16],
+        request: &{{ .HelloRpc.Request }},
+        peer: std::net::SocketAddr,
+    ) -> Result<Admission, {{ .SessionError }}> {
+        Ok(self.{{ .GateSnake }}.admit(session_id, request, peer)?)
+    }
+
+    fn open_session(
+        &self,
+        session_id: &[u8; 16],
+        peer: std::net::SocketAddr,
+    ) -> Result<(), {{ .SessionError }}> {
+        Ok(self.{{ .PeerTableSnake }}.admit_peer(session_id, peer)?)
+    }
+
+    fn follow_session(
+        &self,
+        session_id: &[u8; 16],
+        peer: std::net::SocketAddr,
+    ) -> Result<bool, {{ .SessionError }}> {
+        Ok(self.{{ .PeerTableSnake }}.follow_peer(session_id, peer)?)
+    }
+}
+{{ end -}}
+
+{{- define "peer_table" -}}
+{{ .Header }}
+
+use {{ .CratePath }}types::{{ .SenderModule }}::{{ .SenderType }};
 
 #[derive(Debug, thiserror::Error)]
 pub enum {{ .PeerTableError }} {
@@ -782,15 +965,7 @@ pub trait {{ .ClientTrait }}: Send + Sync {
 
 {{- define "controller" -}}
 {{ .Header }}
-{{ if .HeldPorts }}
-use std::sync::Arc;
-{{ end }}
-{{- if .Session }}
-use {{ .CratePath }}port::{{ .BroadcastModule }}::{{ "{" }}{{ .BroadcastError }}, {{ .BroadcastTrait }}{{ "}" }};
-{{- end }}
-{{- range .Ports }}
-use {{ if .Generated }}{{ $.CratePath }}{{ else }}crate::{{ end }}port::{{ .Snake }}::{{ if .Error }}{{ "{" }}{{ .Name }}, {{ .Error }}{{ "}" }}{{ else }}{{ .Name }}{{ end }};
-{{- end }}
+
 use {{ .CratePath }}types::context::Context;
 use {{ .CratePath }}types::{{ .ServiceSnake }}_messages::{{ "{" }}{{ range $i, $t := .TraitTypes }}{{ if $i }}, {{ end }}{{ $t }}{{ end }}{{ "}" }};
 {{- if .GateClient }}
@@ -805,7 +980,7 @@ pub enum {{ .ControllerError }} {
     {{ .Name }} {
         id: String,
         #[source]
-        source: {{ .Error }},
+        source: Box<dyn std::error::Error + Send + Sync>,
     },
 {{- end }}
     #[error("validating {field:?}: {reason}")]
@@ -813,16 +988,7 @@ pub enum {{ .ControllerError }} {
     #[error("running {operation:?}: not implemented")]
     NotImplemented { operation: String },
 }
-{{ range .FailingPorts }}
-impl From<{{ .Error }}> for {{ $.ControllerError }} {
-    fn from(source: {{ .Error }}) -> Self {
-        Self::{{ .Name }} {
-            id: source.subject(),
-            source,
-        }
-    }
-}
-{{ end }}
+
 #[cfg_attr(test, mockall::automock)]
 pub trait {{ .ControllerTrait }}: Send + Sync {
 {{- range .Inbound }}
@@ -839,7 +1005,32 @@ pub trait {{ .ControllerTrait }}: Send + Sync {
     fn on_tick(&self) -> Result<(), {{ .ControllerError }}>;
 {{- end }}
 }
+{{ end -}}
 
+{{- define "controller_impl" -}}
+{{ .Header }}
+{{ if .HeldPorts }}
+use std::sync::Arc;
+{{ end }}
+{{- if .FailingPorts }}
+use super::{{ .ControllerError }};
+{{- end }}
+{{- if .Session }}
+use {{ .CratePath }}port::{{ .BroadcastModule }}::{{ "{" }}{{ .BroadcastError }}, {{ .BroadcastTrait }}{{ "}" }};
+{{- end }}
+{{- range .Ports }}
+use {{ if .Generated }}{{ $.CratePath }}{{ else }}crate::{{ end }}port::{{ .Snake }}::{{ if .Error }}{{ "{" }}{{ .Name }}, {{ .Error }}{{ "}" }}{{ else }}{{ .Name }}{{ end }};
+{{- end }}
+{{ range .FailingPorts }}
+impl From<{{ .Error }}> for {{ $.ControllerError }} {
+    fn from(source: {{ .Error }}) -> Self {
+        Self::{{ .Name }} {
+            id: source.subject(),
+            source: Box::new(source),
+        }
+    }
+}
+{{ end }}
 pub struct {{ .ControllerTrait }}Ports {
 {{- range .HeldPorts }}
     pub {{ .Snake }}: Arc<dyn {{ .Name }} + Send + Sync>,
@@ -1158,8 +1349,7 @@ use std::time::Duration;
 use {{ .CratePath }}types::{{ .ServiceSnake }}_codec as codec;
 use {{ .CratePath }}controller::{{ .ControllerTrait }};
 {{- if .Session }}
-use {{ .CratePath }}port::{{ .GateModule }}::{{ .GateTrait }};
-use {{ .CratePath }}port::{{ .PeerTableModule }}::{{ "{" }}{{ .PeerTableError }}, {{ .PeerTableTrait }}{{ "}" }};
+use {{ .CratePath }}controller::{{ "{" }}{{ .SessionTrait }}, {{ .SessionError }}{{ "}" }};
 use {{ .CratePath }}types::admission::Admission;
 {{- end }}
 use {{ .CratePath }}types::context::Context;
@@ -1228,7 +1418,7 @@ pub enum {{ .DriverError }} {
     Attach {
         address: String,
         #[source]
-        source: {{ .PeerTableError }},
+        source: {{ .SessionError }},
     },
 {{- end }}
 }
@@ -1237,8 +1427,7 @@ pub struct {{ .DriverStruct }} {
     config: {{ .DriverConfig }},
     controller: Arc<dyn {{ .ControllerTrait }} + Send + Sync>,
 {{- if .Session }}
-    session_gate: Arc<dyn {{ .GateTrait }} + Send + Sync>,
-    peer_table: Arc<dyn {{ .PeerTableTrait }} + Send + Sync>,
+    session_controller: Arc<dyn {{ .SessionTrait }} + Send + Sync>,
 {{- end }}
     socket: Option<Arc<tokio::net::UdpSocket>>,
 }
@@ -1248,16 +1437,14 @@ impl {{ .DriverStruct }} {
         config: {{ .DriverConfig }},
         controller: Arc<dyn {{ .ControllerTrait }} + Send + Sync>,
 {{- if .Session }}
-        session_gate: Arc<dyn {{ .GateTrait }} + Send + Sync>,
-        peer_table: Arc<dyn {{ .PeerTableTrait }} + Send + Sync>,
+        session_controller: Arc<dyn {{ .SessionTrait }} + Send + Sync>,
 {{- end }}
     ) -> Self {
         Self {
             config,
             controller,
 {{- if .Session }}
-            session_gate,
-            peer_table,
+            session_controller,
 {{- end }}
             socket: None,
         }
@@ -1276,8 +1463,8 @@ impl {{ .DriverStruct }} {
 
         let sender = socket.clone();
 
-        self.peer_table
-            .attach(Box::new(move |datagram, peer| sender.try_send_to(datagram, peer)))
+        self.session_controller
+            .attach_sender(Box::new(move |datagram, peer| sender.try_send_to(datagram, peer)))
             .map_err(|source| {{ .DriverError }}::Attach {
                 address: self.config.addr.clone(),
                 source,
@@ -1315,12 +1502,12 @@ impl {{ .DriverStruct }} {
 {{- if .GateClient }}
 
     fn gate(&self, session_id: &[u8; codec::SESSION_ID_LEN], request: &{{ .CratePath }}types::{{ .ServiceSnake }}_messages::{{ .HelloRpc.Request }}, peer: SocketAddr, refused: &mut Told) -> Option<{{ .GrantPath }}> {
-        match self.session_gate.admit(session_id, request, peer) {
+        match self.session_controller.check_admission(session_id, request, peer) {
             Ok(Admission::Admitted { grant }) => Some(grant),
 {{- else }}
 
     fn gate(&self, session_id: &[u8; codec::SESSION_ID_LEN], request: &{{ .CratePath }}types::{{ .ServiceSnake }}_messages::{{ .HelloRpc.Request }}, peer: SocketAddr, refused: &mut Told) -> bool {
-        match self.session_gate.admit(session_id, request, peer) {
+        match self.session_controller.check_admission(session_id, request, peer) {
             Ok(Admission::Admitted) => true,
 {{- end }}
             Ok(Admission::Refused { reason }) => {
@@ -1339,7 +1526,7 @@ impl {{ .DriverStruct }} {
     }
 
     fn admit(&self, session_id: &[u8; codec::SESSION_ID_LEN], peer: SocketAddr, full: &mut Told) -> bool {
-        match self.peer_table.admit_peer(session_id, peer) {
+        match self.session_controller.open_session(session_id, peer) {
             Ok(()) => true,
             Err(error) => {
                 if full.first_time(peer) {
@@ -1352,7 +1539,7 @@ impl {{ .DriverStruct }} {
     }
 
     fn follow(&self, session_id: &[u8; codec::SESSION_ID_LEN], peer: SocketAddr, unknown: &mut Told) -> bool {
-        match self.peer_table.follow_peer(session_id, peer) {
+        match self.session_controller.follow_session(session_id, peer) {
             Ok(true) => true,
             Ok(false) => {
                 if unknown.first_time(peer) {
@@ -1556,8 +1743,7 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 use std::sync::Arc;
 use std::time::Duration;
 
-use {{ .CratePath }}controller::{{ .ControllerTrait }};
-use {{ .CratePath }}port::{{ .PeerTableModule }}::{{ .PeerTableTrait }};
+use {{ .CratePath }}controller::{{ "{" }}{{ .ControllerTrait }}, {{ .SessionTrait }}{{ "}" }};
 
 pub struct {{ .TickConfig }} {
     pub interval_ms: i64,
@@ -1586,7 +1772,7 @@ const ATTACH_WAIT_INTERVALS: u32 = 10;
 pub struct {{ .TickStruct }} {
     config: {{ .TickConfig }},
     controller: Arc<dyn {{ .ControllerTrait }} + Send + Sync>,
-    peer_table: Arc<dyn {{ .PeerTableTrait }} + Send + Sync>,
+    session_controller: Arc<dyn {{ .SessionTrait }} + Send + Sync>,
     interval: Option<Duration>,
 }
 
@@ -1594,12 +1780,12 @@ impl {{ .TickStruct }} {
     pub fn new(
         config: {{ .TickConfig }},
         controller: Arc<dyn {{ .ControllerTrait }} + Send + Sync>,
-        peer_table: Arc<dyn {{ .PeerTableTrait }} + Send + Sync>,
+        session_controller: Arc<dyn {{ .SessionTrait }} + Send + Sync>,
     ) -> Self {
         Self {
             config,
             controller,
-            peer_table,
+            session_controller,
             interval: None,
         }
     }
@@ -1631,14 +1817,14 @@ impl {{ .TickStruct }} {
 
     async fn wait_for_the_socket(&self, interval: Duration) -> Result<(), {{ .TickError }}> {
         for _ in 0..ATTACH_WAIT_INTERVALS {
-            if self.peer_table.attached() {
+            if self.session_controller.sender_attached() {
                 return Ok(());
             }
 
             tokio::time::sleep(interval).await;
         }
 
-        if self.peer_table.attached() {
+        if self.session_controller.sender_attached() {
             return Ok(());
         }
 
@@ -1688,7 +1874,8 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use {{ .CratePath }}port::{{ .PeerTableModule }}::{{ "{" }}{{ .PeerTableError }}, {{ .PeerTableTrait }}, {{ .SenderType }}{{ "}" }};
+use {{ .CratePath }}port::{{ .PeerTableModule }}::{{ "{" }}{{ .PeerTableError }}, {{ .PeerTableTrait }}{{ "}" }};
+use {{ .CratePath }}types::{{ .SenderModule }}::{{ .SenderType }};
 
 pub struct {{ .PeerTableConfig }} {
     pub max_sessions: i64,

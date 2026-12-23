@@ -727,7 +727,7 @@ pub mod {{ . }};
 pub mod {{ .Module }};
 {{- end }}
 {{- range .Helpers }}
-pub mod {{ . }};
+{{ implementation $.Layer }}pub mod {{ . }};
 {{- end }}
 {{- range .Entries }}
 
@@ -850,9 +850,6 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 {{- end }}
             },
 {{- range .Controllers }}
-            {{ . }}.clone(),
-{{- end }}
-{{- range .PortVars }}
             {{ . }}.clone(),
 {{- end }}
         );

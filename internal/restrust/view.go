@@ -212,6 +212,7 @@ type controllerView struct {
 	Pascal      string
 	Auth        bool
 	Ports       []portView
+	PortsFail   bool
 	Ops         []opView
 	TypeImports []importView
 	Taxonomy    []taxonomy.Member
@@ -754,6 +755,7 @@ func buildControllerView(c Controller, portsByName map[string]portView, fieldsBy
 
 	for _, p := range c.Ports {
 		cv.Ports = append(cv.Ports, portsByName[p])
+		cv.PortsFail = cv.PortsFail || portsByName[p].Error != ""
 	}
 
 	for _, op := range c.Operations {

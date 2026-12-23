@@ -18,6 +18,8 @@ const (
 	Main       = "main"
 	Config     = "config"
 
+	ControllerPort = "controller-port"
+
 	disallowed = "\n    clippy::disallowed_methods,\n    clippy::disallowed_types,\n    clippy::disallowed_macros"
 )
 
@@ -30,10 +32,11 @@ type Feature struct {
 
 var Features = []Feature{
 	{Name: Name(Port), Enable: []string{}},
-	{Name: Name(Controller), Enable: []string{Name(Port)}},
+	{Name: Name(ControllerPort), Enable: []string{}},
+	{Name: Name(Controller), Enable: []string{Name(Port), Name(ControllerPort)}},
 	{Name: Name(Adapter), Enable: []string{Name(Port)}},
-	{Name: Name(Driver), Enable: []string{Name(Controller)}},
-	{Name: Name(Main), Enable: []string{Name(Adapter), Name(Driver)}},
+	{Name: Name(Driver), Enable: []string{Name(ControllerPort)}},
+	{Name: Name(Main), Enable: []string{Name(Adapter), Name(Controller), Name(Driver)}},
 }
 
 var Runs = []string{"", Name(Controller), Name(Adapter), Name(Driver)}
@@ -79,14 +82,30 @@ func Mounts(modules []string) string {
 	lines := ""
 
 	for _, module := range modules {
-		if module != Types {
-			lines += `#[cfg(feature = "` + Name(module) + `")]` + "\n"
+		switch module {
+		case Types:
+		case Controller:
+			lines += behind(ControllerPort)
+		default:
+			lines += behind(module)
 		}
 
 		lines += "pub mod " + module + ";\n"
 	}
 
 	return lines
+}
+
+func Implementation(layer string) string {
+	if layer != Controller {
+		return ""
+	}
+
+	return behind(Controller)
+}
+
+func behind(layer string) string {
+	return `#[cfg(feature = "` + Name(layer) + `")]` + "\n"
 }
 
 func Lints(module string) string {
@@ -97,4 +116,4 @@ func Lints(module string) string {
 	return "#![allow(" + disallowed + "\n)]"
 }
 
-var TemplateFunctions = template.FuncMap{"mounts": Mounts, "lints": Lints}
+var TemplateFunctions = template.FuncMap{"mounts": Mounts, "lints": Lints, "implementation": Implementation}

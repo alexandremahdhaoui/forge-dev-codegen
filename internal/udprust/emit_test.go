@@ -73,6 +73,7 @@ func TestGeneratingTheUdpProtoEmitsTheWholeFileSet(t *testing.T) {
 		"adapter/zz_generated_hello_datagram_udp_client.rs",
 		"controller/mod.rs",
 		"controller/zz_generated_hello_datagram_controller.rs",
+		"controller/zz_generated_hello_datagram_controller_impl.rs",
 		"driver/mod.rs",
 		"driver/zz_generated_hello_datagram_udp_driver.rs",
 		"mod.rs",
@@ -298,7 +299,7 @@ func TestTheCodecRefusesAMissingMagicAShortDatagramAnOversizeOneAWrongVersionAnd
 func TestAControllerMethodTakesTheRequestAndTheSessionContext(t *testing.T) {
 	files := generate(t, udprust.Options{Service: "songe-hello"})
 
-	controller := files["controller/zz_generated_hello_datagram_controller.rs"].Content
+	controller := files["controller/zz_generated_hello_datagram_controller.rs"].Content + files["controller/zz_generated_hello_datagram_controller_impl.rs"].Content
 	context := files["types/zz_generated_context.rs"].Content
 
 	for _, want := range []string{

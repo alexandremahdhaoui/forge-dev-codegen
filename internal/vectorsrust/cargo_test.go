@@ -88,7 +88,7 @@ impl GreetingController for GreetingControllerImpl {
             .put(greeting.clone())
             .map_err(|source| GreetingControllerError::GreetingStore {
                 id: greeting.id.clone(),
-                source,
+                source: Box::new(source),
             })?;
 
         Ok(greeting)
@@ -99,7 +99,7 @@ impl GreetingController for GreetingControllerImpl {
             .get(id)
             .map_err(|source| GreetingControllerError::GreetingStore {
                 id: id.to_string(),
-                source,
+                source: Box::new(source),
             })?
             .ok_or(GreetingControllerError::NotFound { id: id.to_string() })
     }

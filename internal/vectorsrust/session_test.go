@@ -170,7 +170,7 @@ func TestASessionCellGetsAGateMockAStackHelperAndOneTestPerCaseKind(t *testing.T
 		"fn hello_datagram_peer_table() -> std::sync::Arc<HelloDatagramUdpPeerTable> {",
 		"let pushing = HelloDatagramUdpBroadcast::new(HelloDatagramUdpBroadcastConfig {}, peer_table.clone());",
 		".returning(move || {",
-		"stack.peer_table.clone(),\n    );",
+		"stack.session_controller.clone(),\n    );",
 		".peer_table\n            .peer_of(",
 		"pub HelloDatagramSessionGate {}",
 		"fn admit(&self, session_id: &[u8; 16], request: &Hello, peer: std::net::SocketAddr) -> Result<Admission, HelloDatagramSessionGateError>;",

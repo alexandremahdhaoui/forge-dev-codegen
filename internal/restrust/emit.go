@@ -42,6 +42,8 @@ const DefaultStoreCapacity = 100
 
 const DefaultBaseURL = "http://127.0.0.1:8080"
 
+const AuthenticationController = "AuthenticationController"
+
 const (
 	SideServer = "server"
 	SideClient = "client"
@@ -65,9 +67,10 @@ type File struct {
 }
 
 type modEntry struct {
-	Module  string
-	Alias   string
-	Exports []string
+	Module         string
+	Alias          string
+	Exports        []string
+	Implementation bool
 }
 
 type layerMod struct {
@@ -297,18 +300,56 @@ func serverSteps(v view, add adder, write writer, mount mounter, userMods map[st
 			Exports: []string{
 				c.Pascal + "Controller",
 				c.Pascal + "ControllerError",
+			},
+		})
+		mount("controller", modEntry{
+			Module: "zz_generated_" + c.Snake + "_controller_impl",
+			Exports: []string{
 				c.Pascal + "ControllerImpl",
 				c.Pascal + "ControllerPorts",
 			},
+			Implementation: true,
 		})
 		userMods["controller"] = append(userMods["controller"], c.Snake+"_controller")
 
-		steps = append(steps, func() error {
-			return add(path.Join("controller", "zz_generated_"+c.Snake+"_controller.rs"), "controller", map[string]any{"Header": v.Header, "Controller": c, "CratePath": v.CratePath})
-		})
+		data := map[string]any{"Header": v.Header, "Controller": c, "CratePath": v.CratePath}
+
+		steps = append(steps,
+			func() error {
+				return add(path.Join("controller", "zz_generated_"+c.Snake+"_controller.rs"), "controller", data)
+			},
+			func() error {
+				return add(path.Join("controller", "zz_generated_"+c.Snake+"_controller_impl.rs"), "controller_impl", data)
+			},
+		)
+	}
+
+	if v.Auth {
+		steps = append(steps, authenticationSteps(v, add, mount)...)
 	}
 
 	return steps
+}
+
+func authenticationSteps(v view, add adder, mount mounter) []func() error {
+	mount("controller", modEntry{
+		Module:  "zz_generated_authentication_controller",
+		Exports: []string{AuthenticationController, AuthenticationController + "Error"},
+	})
+	mount("controller", modEntry{
+		Module:         "zz_generated_authentication_controller_impl",
+		Exports:        []string{AuthenticationController + "Impl", AuthenticationController + "Ports"},
+		Implementation: true,
+	})
+
+	return []func() error{
+		func() error {
+			return add(path.Join("controller", "zz_generated_authentication_controller.rs"), "authentication_controller", v)
+		},
+		func() error {
+			return add(path.Join("controller", "zz_generated_authentication_controller_impl.rs"), "authentication_controller_impl", v)
+		},
+	}
 }
 
 func driverSteps(v view, add adder, mount mounter) []func() error {
@@ -394,9 +435,15 @@ func addServerToManifest(m *cellmanifest.Manifest, v view) {
 		requires = append(requires, c.Pascal+"Controller")
 	}
 
-	driverPorts := []string{}
 	if v.Auth {
-		driverPorts = append(driverPorts, crateports.TicketVerifierPort)
+		m.Provides.Controllers = append(m.Provides.Controllers, cellmanifest.Controller{
+			Trait:  AuthenticationController,
+			Impl:   AuthenticationController + "Impl",
+			Module: v.ModulePrefix + "controller",
+			Ports:  []string{crateports.TicketVerifierPort},
+		})
+
+		requires = append(requires, AuthenticationController)
 	}
 
 	if len(v.Controllers) > 0 {
@@ -406,7 +453,6 @@ func addServerToManifest(m *cellmanifest.Manifest, v view) {
 			Module:   v.ModulePrefix + "driver::http_driver",
 			Protocol: cellmanifest.ProtocolTCP,
 			Requires: requires,
-			Ports:    driverPorts,
 			Config: map[string]cellmanifest.ConfigField{
 				"addr": {
 					Type:        cellmanifest.FieldTypeString,
@@ -556,18 +602,18 @@ var templates = template.Must(template.New("restrust").Funcs(rustlayers.Template
 {{ .Header }}
 {{ lints .Layer }}
 {{ range .Entries }}
-pub mod {{ .Module }};
+{{ if .Implementation }}{{ implementation $.Layer }}{{ end }}pub mod {{ .Module }};
 {{- end }}
 {{- range .UserMods }}
 
-mod {{ . }};
+{{ implementation $.Layer }}mod {{ . }};
 {{- end }}
 {{- range .Entries }}{{ if .Alias }}
 
 pub use {{ .Module }} as {{ .Alias }};
 {{- end }}{{ if .Exports }}
 
-pub use {{ .Module }}::{{ "{" }}{{ range $i, $e := .Exports }}{{ if $i }}, {{ end }}{{ $e }}{{ end }}{{ "}" }};
+{{ if .Implementation }}{{ implementation $.Layer }}{{ end }}pub use {{ .Module }}::{{ "{" }}{{ range $i, $e := .Exports }}{{ if $i }}, {{ end }}{{ $e }}{{ end }}{{ "}" }};
 {{- end }}{{ end }}
 {{ end -}}
 
@@ -774,13 +820,6 @@ pub trait {{ $c.Trait }}: Send + Sync {
 {{- define "controller" -}}
 {{ .Header }}
 {{ $c := .Controller }}
-{{ if $c.Ports -}}
-use std::sync::Arc;
-
-{{ end -}}
-{{ range $c.Ports -}}
-use {{ .Module }}::{{ if .Error }}{{ "{" }}{{ .Port }}, {{ .Error }}{{ "}" }}{{ else }}{{ .Port }}{{ end }};
-{{ end -}}
 {{ if $c.Auth -}}
 use crate::types::subject::Subject;
 {{ end -}}
@@ -794,7 +833,7 @@ pub enum {{ $c.Pascal }}ControllerError {
     {{ .Port }} {
         id: String,
         #[source]
-        source: {{ .Error }},
+        source: Box<dyn std::error::Error + Send + Sync>,
     },
 {{- end }}{{ end }}
 {{- range $c.Taxonomy }}
@@ -802,23 +841,102 @@ pub enum {{ $c.Pascal }}ControllerError {
     {{ .Variant }} { {{ .FieldList }} },
 {{- end }}
 }
-{{ range $c.Ports }}{{ if .Error }}
-impl From<{{ .Error }}> for {{ $c.Pascal }}ControllerError {
-    fn from(source: {{ .Error }}) -> Self {
-        Self::{{ .Port }} {
-            id: source.subject(),
-            source,
-        }
-    }
-}
-{{ end }}{{ end }}
+
 #[cfg_attr(test, mockall::automock)]
 pub trait {{ $c.Pascal }}Controller: Send + Sync {
 {{- range $c.Ops }}
     fn {{ .Ident }}(&self{{ if .TraitArgs }}, {{ .TraitArgs }}{{ end }}) -> Result<{{ .ReturnType }}, {{ $c.Pascal }}ControllerError>;
 {{- end }}
 }
+{{ end -}}
 
+{{- define "authentication_controller" -}}
+{{ .Header }}
+
+use crate::types::subject::Subject;
+
+#[derive(Debug, thiserror::Error)]
+pub enum AuthenticationControllerError {
+    #[error("verifying the ticket: refused: {reason}")]
+    Refused { reason: String },
+    #[error("verifying the ticket")]
+    Verify {
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+}
+
+#[cfg_attr(test, mockall::automock)]
+pub trait AuthenticationController: Send + Sync {
+    fn authenticate(&self, ticket: &str) -> Result<Subject, AuthenticationControllerError>;
+}
+{{ end -}}
+
+{{- define "authentication_controller_impl" -}}
+{{ .Header }}
+
+use std::sync::Arc;
+
+use super::{AuthenticationController, AuthenticationControllerError};
+use crate::port::ticket_verifier::{TicketVerifier, TicketVerifierError};
+use crate::types::subject::Subject;
+
+impl From<TicketVerifierError> for AuthenticationControllerError {
+    fn from(error: TicketVerifierError) -> Self {
+        match error {
+            TicketVerifierError::Refused { reason } => Self::Refused { reason },
+            TicketVerifierError::Verify { source } => Self::Verify { source },
+        }
+    }
+}
+
+pub struct AuthenticationControllerPorts {
+    pub ticket_verifier: Arc<dyn TicketVerifier + Send + Sync>,
+}
+
+pub struct AuthenticationControllerImpl {
+    ticket_verifier: Arc<dyn TicketVerifier + Send + Sync>,
+}
+
+impl AuthenticationControllerImpl {
+    pub fn new(ports: AuthenticationControllerPorts) -> Self {
+        let AuthenticationControllerPorts { ticket_verifier } = ports;
+
+        Self { ticket_verifier }
+    }
+}
+
+impl AuthenticationController for AuthenticationControllerImpl {
+    fn authenticate(&self, ticket: &str) -> Result<Subject, AuthenticationControllerError> {
+        Ok(self.ticket_verifier.verify(ticket)?)
+    }
+}
+{{ end -}}
+
+{{- define "controller_impl" -}}
+{{ .Header }}
+{{ $c := .Controller }}
+{{ if $c.Ports -}}
+use std::sync::Arc;
+
+{{ if $c.PortsFail -}}
+use super::{{ $c.Pascal }}ControllerError;
+{{ end -}}
+{{ range $c.Ports -}}
+use {{ .Module }}::{{ if .Error }}{{ "{" }}{{ .Port }}, {{ .Error }}{{ "}" }}{{ else }}{{ .Port }}{{ end }};
+{{ end }}
+{{ end -}}
+{{ range $c.Ports }}{{ if .Error -}}
+impl From<{{ .Error }}> for {{ $c.Pascal }}ControllerError {
+    fn from(source: {{ .Error }}) -> Self {
+        Self::{{ .Port }} {
+            id: source.subject(),
+            source: Box::new(source),
+        }
+    }
+}
+
+{{ end }}{{ end -}}
 pub struct {{ $c.Pascal }}ControllerPorts {
 {{- range $c.Ports }}
     pub {{ .PortSnake }}: Arc<dyn {{ .Port }} + Send + Sync>,
@@ -1653,7 +1771,7 @@ use axum::Router;
 use {{ $v.CratePath }}controller::{{ "{" }}{{ .Pascal }}Controller, {{ .Pascal }}ControllerError{{ "}" }};
 {{ end -}}
 {{ if .Auth -}}
-use crate::port::ticket_verifier::{TicketVerifier, TicketVerifierError};
+use {{ .CratePath }}controller::{AuthenticationController, AuthenticationControllerError};
 use crate::types::subject::Subject;
 {{ end -}}
 {{ range .Events -}}
@@ -1795,7 +1913,7 @@ pub struct HttpState {
     pub(crate) {{ .Snake }}_controller: Arc<dyn {{ .Pascal }}Controller + Send + Sync>,
 {{- end }}
 {{- if .Auth }}
-    pub(crate) ticket_verifier: Arc<dyn TicketVerifier + Send + Sync>,
+    pub(crate) authentication_controller: Arc<dyn AuthenticationController + Send + Sync>,
 {{- end }}
 }
 
@@ -1806,10 +1924,10 @@ pub struct HttpDriver {
 }
 
 impl HttpDriver {
-    pub fn new(config: HttpDriverConfig{{ range .Controllers }}, {{ .Snake }}_controller: Arc<dyn {{ .Pascal }}Controller + Send + Sync>{{ end }}{{ if .Auth }}, ticket_verifier: Arc<dyn TicketVerifier + Send + Sync>{{ end }}) -> Self {
+    pub fn new(config: HttpDriverConfig{{ range .Controllers }}, {{ .Snake }}_controller: Arc<dyn {{ .Pascal }}Controller + Send + Sync>{{ end }}{{ if .Auth }}, authentication_controller: Arc<dyn AuthenticationController + Send + Sync>{{ end }}) -> Self {
         Self {
             config,
-            state: HttpState {{ "{" }}{{ range $i, $c := .Controllers }}{{ if $i }},{{ end }} {{ $c.Snake }}_controller{{ end }}{{ if .Auth }}, ticket_verifier{{ end }} {{ "}" }},
+            state: HttpState {{ "{" }}{{ range $i, $c := .Controllers }}{{ if $i }},{{ end }} {{ $c.Snake }}_controller{{ end }}{{ if .Auth }}, authentication_controller{{ end }} {{ "}" }},
             listener: None,
         }
     }
@@ -1874,7 +1992,7 @@ impl HttpDriver {
 {{- if .Auth }}
 
 fn authenticate(state: &HttpState, headers: &HeaderMap) -> Result<Subject, Rejection> {
-    let token = bearer_token(headers).ok_or_else(|| {
+    let ticket = bearer_token(headers).ok_or_else(|| {
         reject(
             StatusCode::UNAUTHORIZED,
             "authentication",
@@ -1882,11 +2000,11 @@ fn authenticate(state: &HttpState, headers: &HeaderMap) -> Result<Subject, Rejec
         )
     })?;
 
-    state.ticket_verifier.verify(token).map_err(|error| match error {
-        TicketVerifierError::Refused { .. } => {
+    state.authentication_controller.authenticate(ticket).map_err(|error| match error {
+        AuthenticationControllerError::Refused { .. } => {
             reject(StatusCode::UNAUTHORIZED, "authentication", error.to_string())
         }
-        TicketVerifierError::Verify { .. } => {
+        AuthenticationControllerError::Verify { .. } => {
             eprintln!("{error:?}");
             reject(StatusCode::INTERNAL_SERVER_ERROR, "runtime", "internal error".to_string())
         }

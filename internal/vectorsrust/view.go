@@ -911,7 +911,7 @@ func driverArgs(controllers []controllerView, armedPascal, armedVar string, auth
 	}
 
 	if auth {
-		args = append(args, "std::sync::Arc::new(ticket_verifier)")
+		args = append(args, "std::sync::Arc::new(authentication_controller)")
 	}
 
 	return args

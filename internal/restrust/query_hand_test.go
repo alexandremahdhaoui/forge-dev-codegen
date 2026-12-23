@@ -272,10 +272,12 @@ func TestTheControllerHoldsTheDeclaredPortAsABoxedFieldAndCarriesItsErrorArm(t *
 	byPath := queriedFiles(t)
 
 	wantIn(t, byPath, "controller/zz_generated_greeting_controller.rs",
+		`#[error("calling the greeting_clock port for {id:?}")]`,
+		"GreetingClock {\n        id: String,\n        #[source]\n        source: Box<dyn std::error::Error + Send + Sync>,\n    },",
+	)
+	wantIn(t, byPath, "controller/zz_generated_greeting_controller_impl.rs",
 		"use crate::rest::port::greeting_clock::{GreetingClock, GreetingClockError};",
 		"pub(crate) greeting_clock: Arc<dyn GreetingClock + Send + Sync>,",
-		`#[error("calling the greeting_clock port for {id:?}")]`,
-		"GreetingClock {\n        id: String,\n        #[source]\n        source: GreetingClockError,\n    },",
 	)
 }
 
@@ -598,7 +600,7 @@ func TestAVerifierPortReachesTheManifestAsAPortAnAdapterAndAControllerField(t *t
 			}
 		}
 
-		controller := files["controller/zz_generated_greeting_controller.rs"]
+		controller := files["controller/zz_generated_greeting_controller_impl.rs"]
 		if !strings.Contains(controller, "pub(crate) google_verifier: Arc<dyn GoogleVerifier + Send + Sync>,") {
 			t.Errorf("the controller never held the verifier:\n%s", controller)
 		}
@@ -995,7 +997,7 @@ func TestAStringPortReachesTheManifestAsAPortAnAdapterWithOneRequiredConfigKeyAn
 		}
 	}
 
-	controller := files["controller/zz_generated_greeting_controller.rs"]
+	controller := files["controller/zz_generated_greeting_controller_impl.rs"]
 	if !strings.Contains(controller, "pub(crate) combat_address: Arc<dyn CombatAddress + Send + Sync>,") {
 		t.Errorf("the controller never held the string port:\n%s", controller)
 	}
@@ -1346,15 +1348,15 @@ func TestALookupColumnIsAnEnumSoNeitherStoreAnswersADefaultForAColumnItCannotRea
 func TestARestControllerConstructorTakesOneGeneratedPortsStructHoldingEveryPortByName(t *testing.T) {
 	files := queriedFiles(t)
 
-	wantIn(t, files, "controller/zz_generated_greeting_controller.rs",
+	wantIn(t, files, "controller/zz_generated_greeting_controller_impl.rs",
 		"pub struct GreetingControllerPorts {\n    pub greeting_clock: Arc<dyn GreetingClock + Send + Sync>,\n    pub greeting_store: Arc<dyn GreetingStore + Send + Sync>,\n}",
 		"impl GreetingControllerImpl {\n    pub fn new(ports: GreetingControllerPorts) -> Self {\n        let GreetingControllerPorts { greeting_clock, greeting_store } = ports;\n\n        Self { greeting_clock, greeting_store }\n    }\n}",
 	)
 
-	wantIn(t, files, "controller/mod.rs", "GreetingControllerImpl, GreetingControllerPorts}")
+	wantIn(t, files, "controller/mod.rs", "::{GreetingControllerImpl, GreetingControllerPorts}")
 
-	if strings.Contains(files["controller/zz_generated_greeting_controller.rs"], "too_many_arguments") {
-		t.Errorf("the controller still carries a too many arguments allow:\n%s", files["controller/zz_generated_greeting_controller.rs"])
+	if strings.Contains(files["controller/zz_generated_greeting_controller_impl.rs"], "too_many_arguments") {
+		t.Errorf("the controller still carries a too many arguments allow:\n%s", files["controller/zz_generated_greeting_controller_impl.rs"])
 	}
 }
 
@@ -1366,7 +1368,7 @@ func TestABareNameNoOperationDeclaresIsAForeignPortTheCellRequiresAndWritesNoneO
 		t.Fatalf("a bare port name was refused: %v", err)
 	}
 
-	wantIn(t, byPath, "controller/zz_generated_greeting_controller.rs",
+	wantIn(t, byPath, "controller/zz_generated_greeting_controller_impl.rs",
 		"use crate::port::authz_client::{AuthzClient, AuthzClientError};",
 		"pub(crate) authz_client: Arc<dyn AuthzClient + Send + Sync>,",
 		"pub struct GreetingControllerPorts {\n    pub authz_client: Arc<dyn AuthzClient + Send + Sync>,\n    pub greeting_clock: Arc<dyn GreetingClock + Send + Sync>,\n    pub greeting_store: Arc<dyn GreetingStore + Send + Sync>,\n}",
@@ -1466,7 +1468,7 @@ impl GreetingController for GreetingControllerImpl {
             .verify(name)
             .map_err(|source| GreetingControllerError::GoogleVerifier {
                 id: name.to_string(),
-                source,
+                source: Box::new(source),
             })?;
 
         if who.email.is_empty() {
@@ -1481,7 +1483,7 @@ impl GreetingController for GreetingControllerImpl {
             .now()
             .map_err(|source| GreetingControllerError::GreetingClock {
                 id: "now".to_string(),
-                source,
+                source: Box::new(source),
             })?;
 
         let Some(cursor) = after else {
@@ -1509,7 +1511,7 @@ impl GreetingController for GreetingControllerImpl {
             .get(id)
             .map_err(|source| GreetingControllerError::GreetingStore {
                 id: id.to_string(),
-                source,
+                source: Box::new(source),
             })?
             .ok_or(GreetingControllerError::NotFound { id: id.to_string() })
     }
@@ -1534,7 +1536,7 @@ impl GreetingController for GreetingControllerImpl {
             .now()
             .map_err(|source| GreetingControllerError::GreetingClock {
                 id: name.to_string(),
-                source,
+                source: Box::new(source),
             })?;
 
         Ok(GreetingPage {
@@ -1548,7 +1550,7 @@ impl GreetingController for GreetingControllerImpl {
             .get(id)
             .map_err(|source| GreetingControllerError::GreetingStore {
                 id: id.to_string(),
-                source,
+                source: Box::new(source),
             })?
             .ok_or(GreetingControllerError::NotFound { id: id.to_string() })
     }
@@ -1572,7 +1574,7 @@ impl GreetingController for GreetingControllerImpl {
             .now()
             .map_err(|source| GreetingControllerError::GreetingClock {
                 id: name.to_string(),
-                source,
+                source: Box::new(source),
             })?;
 
         Ok(GreetingPage {

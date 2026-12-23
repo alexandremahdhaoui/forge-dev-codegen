@@ -18,7 +18,9 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
@@ -86,7 +88,7 @@ func layoutString(layout map[string]interface{}, key string) string {
 	return v
 }
 
-var gateKeys = map[string]bool{"field": true, "adapters": true, "spec": true}
+var gateKeys = map[string]bool{"adapters": true, "spec": true}
 
 func sortedKeys(fields map[string]interface{}) []string {
 	keys := make([]string, 0, len(fields))
@@ -115,26 +117,21 @@ func layoutGate(layout map[string]interface{}) (udprust.GateSpec, error) {
 
 	fields, ok := raw.(map[string]interface{})
 	if !ok {
-		return udprust.GateSpec{}, fmt.Errorf("reading layout.gate: it is an object naming field, adapters and spec, not %v", raw)
+		return udprust.GateSpec{}, fmt.Errorf("reading layout.gate: it is an object naming adapters and spec, not %v", raw)
 	}
 
 	for _, key := range sortedKeys(fields) {
 		if !gateKeys[key] {
-			return udprust.GateSpec{}, fmt.Errorf("reading layout.gate: it carries key %q, a gate carries field, adapters and spec", key)
+			return udprust.GateSpec{}, fmt.Errorf("reading layout.gate: it carries key %q, a gate carries adapters and spec", key)
 		}
 	}
 
 	var spec udprust.GateSpec
 
-	spec.Field, _ = fields["field"].(string)
-
 	if declared, spelled := fields["spec"]; spelled {
-		client, err := gateClient(declared)
-		if err != nil {
+		if err := gateSettings(&spec, declared); err != nil {
 			return udprust.GateSpec{}, fmt.Errorf("reading layout.gate: %w", err)
 		}
-
-		spec.Client = client
 	}
 
 	if _, spelled := fields["adapters"]; spelled {
@@ -149,20 +146,52 @@ func layoutGate(layout map[string]interface{}) (udprust.GateSpec, error) {
 	return spec, nil
 }
 
-func gateClient(declared interface{}) (interface{}, error) {
+func gateSettings(spec *udprust.GateSpec, declared interface{}) error {
 	settings, _ := declared.(map[string]interface{})
+	if len(settings) == 0 {
+		return fmt.Errorf("its spec is an object that holds %s, not %v", strings.Join(udprust.GateAdapterKinds(), " or "), declared)
+	}
 
 	for _, setting := range sortedKeys(settings) {
-		if setting != udprust.GateAdapterClient {
-			return nil, fmt.Errorf("its spec holds the setting %q, the settings of a gate are %s", setting, udprust.GateAdapterClient)
+		if !slices.Contains(udprust.GateAdapterKinds(), setting) {
+			return fmt.Errorf("its spec holds the setting %q, the settings of a gate are %s", setting, strings.Join(udprust.GateAdapterKinds(), " and "))
+		}
+
+		block, isObject := settings[setting].(map[string]interface{})
+		if !isObject {
+			return fmt.Errorf("its setting %s is an object, not %v", setting, settings[setting])
+		}
+
+		if setting == udprust.GateAdapterClient {
+			spec.Client = block
+
+			continue
+		}
+
+		field, err := secretField(block)
+		if err != nil {
+			return err
+		}
+
+		spec.Field = field
+	}
+
+	return nil
+}
+
+func secretField(block map[string]interface{}) (string, error) {
+	for _, key := range sortedKeys(block) {
+		if key != "field" {
+			return "", fmt.Errorf("its setting %s holds the key %q, the only key is field", udprust.GateAdapterSecret, key)
 		}
 	}
 
-	if settings[udprust.GateAdapterClient] == nil {
-		return nil, fmt.Errorf("its spec is an object that holds %s, not %v", udprust.GateAdapterClient, declared)
+	field, isText := block["field"].(string)
+	if !isText || field == "" {
+		return "", fmt.Errorf("its setting %s names field %v, which is not a property name", udprust.GateAdapterSecret, block["field"])
 	}
 
-	return settings[udprust.GateAdapterClient], nil
+	return field, nil
 }
 
 func layoutStrings(layout map[string]interface{}, key string) ([]string, error) {

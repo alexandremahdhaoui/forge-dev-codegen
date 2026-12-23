@@ -74,7 +74,7 @@ impl AddressController for AddressControllerImpl {
             .get()
             .map_err(|source| AddressControllerError::CombatAddress {
                 id: "combat".to_string(),
-                source,
+                source: Box::new(source),
             })
     }
 }
@@ -122,7 +122,7 @@ impl AddressController for AddressControllerImpl {
             .get()
             .map_err(|source| AddressControllerError::AlphaAddress {
                 id: "alpha".to_string(),
-                source,
+                source: Box::new(source),
             })
     }
 }

@@ -41,7 +41,7 @@ impl ChatController for ChatControllerImpl {
             .subscribe(chat_id)
             .map_err(|source| ChatControllerError::ChatLineSubscribe {
                 id: chat_id.to_string(),
-                source,
+                source: Box::new(source),
             })
     }
 }

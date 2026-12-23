@@ -80,6 +80,8 @@ use songe_hello::udp::adapter::hello_datagram_udp_peer_table::{
 use songe_hello::udp::types::hello_datagram_codec as codec;
 use songe_hello::udp::controller::{
     HelloDatagramController, HelloDatagramControllerImpl, HelloDatagramControllerPorts,
+    HelloDatagramSessionController, HelloDatagramSessionControllerImpl,
+    HelloDatagramSessionControllerPorts,
 };
 use songe_hello::udp::driver::hello_datagram_tick_driver::{
     HelloDatagramTickDriver, HelloDatagramTickDriverConfig, HelloDatagramTickDriverError,
@@ -136,6 +138,15 @@ struct Stack {
     controller: Arc<dyn HelloDatagramController + Send + Sync>,
 }
 
+fn session_controller(
+    peer_table: Arc<HelloDatagramUdpPeerTable>,
+) -> Arc<dyn HelloDatagramSessionController + Send + Sync> {
+    Arc::new(HelloDatagramSessionControllerImpl::new(HelloDatagramSessionControllerPorts {
+        hello_datagram_session_gate: Arc::new(SecretGate),
+        hello_datagram_peer_table: peer_table,
+    }))
+}
+
 fn peer_table(max_sessions: i64) -> Arc<HelloDatagramUdpPeerTable> {
     Arc::new(
         HelloDatagramUdpPeerTable::new(HelloDatagramUdpPeerTableConfig { max_sessions })
@@ -161,8 +172,7 @@ async fn stand_up(max_sessions: i64) -> Stack {
             addr: "127.0.0.1:0".to_string(),
         },
         controller.clone(),
-        Arc::new(SecretGate),
-        peer_table.clone(),
+        session_controller(peer_table.clone()),
     );
 
     driver.bind().await.expect("a bound socket");
@@ -355,7 +365,7 @@ async fn the_tick_driver_pushes_the_counter_to_every_admitted_session() {
     let mut tick = HelloDatagramTickDriver::new(
         HelloDatagramTickDriverConfig { interval_ms: 10 },
         stack.controller.clone(),
-        stack.peer_table.clone(),
+        session_controller(stack.peer_table.clone()),
     );
 
     tick.bind().await.expect("a bound interval");
@@ -382,7 +392,7 @@ async fn the_tick_driver_waits_ten_intervals_for_a_socket_then_refuses_to_serve(
     let mut tick = HelloDatagramTickDriver::new(
         HelloDatagramTickDriverConfig { interval_ms: 10 },
         controller(peer_table.clone()),
-        peer_table,
+        session_controller(peer_table),
     );
 
     tick.bind().await.expect("a bound interval");
@@ -406,7 +416,7 @@ async fn the_tick_driver_serves_when_the_udp_driver_attaches_the_socket_after_it
     let mut tick = HelloDatagramTickDriver::new(
         HelloDatagramTickDriverConfig { interval_ms: 10 },
         controller(peer_table.clone()),
-        peer_table.clone(),
+        session_controller(peer_table.clone()),
     );
 
     tick.bind().await.expect("a bound interval");
@@ -443,7 +453,7 @@ async fn a_failing_on_tick_is_logged_and_the_tick_driver_keeps_serving() {
     let mut tick = HelloDatagramTickDriver::new(
         HelloDatagramTickDriverConfig { interval_ms: 10 },
         controller(peer_table.clone()),
-        peer_table,
+        session_controller(peer_table),
     );
 
     tick.bind().await.expect("a bound interval");
@@ -462,7 +472,7 @@ async fn a_tick_interval_below_one_millisecond_is_refused_at_bind() {
     let mut tick = HelloDatagramTickDriver::new(
         HelloDatagramTickDriverConfig { interval_ms: 0 },
         controller(peer_table.clone()),
-        peer_table,
+        session_controller(peer_table),
     );
 
     let error = tick.bind().await.expect_err("a refusal");
@@ -542,6 +552,127 @@ fn a_full_peer_table_still_admits_a_session_it_already_holds() {
 
     assert_eq!(peer_table.peer_of(&session).expect("a peer"), Some(moved));
 }
+
+#[test]
+fn the_session_controller_repeats_every_message_of_the_peer_table() {
+    let peer_table = peer_table(1);
+    let sessions = session_controller(peer_table.clone());
+    let peer: std::net::SocketAddr = "127.0.0.1:9".parse().expect("an address");
+    let other = codec::session_id_from(OTHER);
+
+    sessions
+        .attach_sender(Box::new(|datagram, _peer| Ok(datagram.len())))
+        .expect("an attached sender");
+    sessions
+        .open_session(&codec::session_id_from(SESSION), peer)
+        .expect("an open session");
+
+    assert_eq!(
+        sessions.open_session(&other, peer).expect_err("a refusal").to_string(),
+        peer_table.admit_peer(&other, peer).expect_err("a refusal").to_string()
+    );
+    assert_eq!(
+        sessions
+            .attach_sender(Box::new(|_datagram, _peer| Ok(0)))
+            .expect_err("a refusal")
+            .to_string(),
+        "attaching a sender to the hello_datagram peer table: one is attached already"
+    );
+}
+`
+
+const cargoAllocationTest = `use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use songe_hello::udp::adapter::hello_datagram_udp_peer_table::{
+    HelloDatagramUdpPeerTable, HelloDatagramUdpPeerTableConfig,
+};
+use songe_hello::udp::controller::{
+    HelloDatagramSessionController, HelloDatagramSessionControllerImpl,
+    HelloDatagramSessionControllerPorts,
+};
+use songe_hello::udp::port::hello_datagram_session_gate::{
+    HelloDatagramSessionGate, HelloDatagramSessionGateError,
+};
+use songe_hello::udp::types::admission::Admission;
+use songe_hello::udp::types::hello_datagram_messages::Hello;
+
+thread_local! {
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+struct Counting;
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        ALLOCATIONS.with(|count| count.set(count.get() + 1));
+        System.alloc(layout)
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        System.dealloc(pointer, layout)
+    }
+}
+
+#[global_allocator]
+static COUNTING: Counting = Counting;
+
+struct OpenGate;
+
+impl HelloDatagramSessionGate for OpenGate {
+    fn admit(
+        &self,
+        _session_id: &[u8; 16],
+        _request: &Hello,
+        _peer: SocketAddr,
+    ) -> Result<Admission, HelloDatagramSessionGateError> {
+        Ok(Admission::Admitted)
+    }
+}
+
+fn allocations_of(work: impl FnOnce()) -> usize {
+    let before = ALLOCATIONS.with(Cell::get);
+    work();
+    ALLOCATIONS.with(Cell::get) - before
+}
+
+#[test]
+fn a_datagram_costs_no_allocation_in_the_session_controller_even_when_the_table_is_full() {
+    let table = HelloDatagramUdpPeerTable::new(HelloDatagramUdpPeerTableConfig { max_sessions: 1 })
+        .expect("a peer table");
+    let sessions: Arc<dyn HelloDatagramSessionController + Send + Sync> =
+        Arc::new(HelloDatagramSessionControllerImpl::new(
+            HelloDatagramSessionControllerPorts {
+                hello_datagram_session_gate: Arc::new(OpenGate),
+                hello_datagram_peer_table: Arc::new(table),
+            },
+        ));
+
+    let hello = Hello {
+        secret: "open".to_string(),
+    };
+    let peer: SocketAddr = "127.0.0.1:9".parse().expect("an address");
+    let (known, stranger) = ([1u8; 16], [2u8; 16]);
+
+    sessions.open_session(&known, peer).expect("an open session");
+
+    let mut answers = (false, false, false, false, false);
+
+    let allocations = allocations_of(|| {
+        answers = (
+            sessions.check_admission(&known, &hello, peer).is_ok(),
+            sessions.open_session(&known, peer).is_ok(),
+            sessions.open_session(&stranger, peer).is_err(),
+            matches!(sessions.follow_session(&known, peer), Ok(true)),
+            matches!(sessions.follow_session(&stranger, peer), Ok(false)),
+        );
+    });
+
+    assert_eq!(answers, (true, true, true, true, true));
+    assert_eq!(allocations, 0);
+}
 `
 
 func standUpTheSessionCell(t *testing.T) (string, string) {
@@ -566,6 +697,7 @@ func standUpTheSessionCell(t *testing.T) (string, string) {
 	write("Cargo.toml", cargoCrateManifest+layerFeatures)
 	write("src/lib.rs", cargoCellLib)
 	write("tests/session.rs", cargoSessionTest)
+	write("tests/allocations.rs", cargoAllocationTest)
 
 	for _, f := range files {
 		if strings.HasSuffix(f.Path, ".yaml") {

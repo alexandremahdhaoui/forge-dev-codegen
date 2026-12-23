@@ -66,8 +66,11 @@ func TestAGrpcControllerErrorCarriesOneArmPerHeldPortAndTheDriverAnswersItAsInte
 
 	for _, port := range []struct{ name, snake string }{{"TicketStore", "ticket_store"}, {"GreetingClock", "greeting_clock"}} {
 		carries(t, byPath, "controller/zz_generated_hello_controller.rs",
-			"    #[error(\"calling the "+port.snake+" port for {id:?}\")]\n    "+port.name+" {\n        id: String,\n        #[source]\n        source: "+port.name+"Error,\n    },",
-			"impl From<"+port.name+"Error> for HelloControllerError {\n    fn from(source: "+port.name+"Error) -> Self {\n        Self::"+port.name+" {\n            id: source.subject(),\n            source,\n        }\n    }\n}",
+			"    #[error(\"calling the "+port.snake+" port for {id:?}\")]\n    "+port.name+" {\n        id: String,\n        #[source]\n        source: Box<dyn std::error::Error + Send + Sync>,\n    },",
+		)
+
+		carries(t, byPath, "controller/zz_generated_hello_controller_impl.rs",
+			"impl From<"+port.name+"Error> for HelloControllerError {\n    fn from(source: "+port.name+"Error) -> Self {\n        Self::"+port.name+" {\n            id: source.subject(),\n            source: Box::new(source),\n        }\n    }\n}",
 		)
 
 		carries(t, byPath, "driver/zz_generated_hello_grpc_driver.rs",

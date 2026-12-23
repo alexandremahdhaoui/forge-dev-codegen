@@ -85,7 +85,6 @@ type driverPlan struct {
 	EnabledVar  string
 	Fields      []fieldPlan
 	Controllers []string
-	PortVars    []string
 }
 
 type requiredWhen struct {
@@ -278,13 +277,6 @@ func askedBy(merged cellmanifest.Merged, required cellmanifest.RequiredPort) str
 		}
 	}
 
-	for _, name := range sortedKeys(merged.Drivers) {
-		entry := merged.Drivers[name]
-		if entry.Cell == required.Cell && holds(entry.Driver.Ports, required.Trait) {
-			askers = append(askers, fmt.Sprintf("driver %q", name))
-		}
-	}
-
 	if len(askers) == 0 {
 		return ""
 	}
@@ -345,10 +337,6 @@ func planDrivers(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map
 
 		for _, trait := range entry.Driver.Requires {
 			dp.Controllers = append(dp.Controllers, rustname.Snake(trait))
-		}
-
-		for _, trait := range entry.Driver.Ports {
-			dp.PortVars = append(dp.PortVars, rustname.Snake(trait))
 		}
 
 		p.Keys = append(p.Keys, specKey{
@@ -414,12 +402,6 @@ func planPorts(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map[s
 	for _, c := range p.Controllers {
 		for _, trait := range c.Ports {
 			consumed[trait] = append(consumed[trait], fmt.Sprintf("controller %q", c.Trait))
-		}
-	}
-
-	for _, d := range p.Drivers {
-		for _, trait := range merged.Drivers[d.Name].Driver.Ports {
-			consumed[trait] = append(consumed[trait], fmt.Sprintf("driver %q", d.Name))
 		}
 	}
 

@@ -72,7 +72,7 @@ impl GreetingController for GreetingControllerImpl {
             })
             .map_err(|source| GreetingControllerError::IdentityClient {
                 id: body.id.clone(),
-                source,
+                source: Box::new(source),
             })?;
 
         self.authz_client
@@ -83,14 +83,14 @@ impl GreetingController for GreetingControllerImpl {
             })
             .map_err(|source| GreetingControllerError::AuthzClient {
                 id: body.id.clone(),
-                source,
+                source: Box::new(source),
             })?;
 
         self.greeting_store
             .put(body.clone())
             .map_err(|source| GreetingControllerError::GreetingStore {
                 id: body.id.clone(),
-                source,
+                source: Box::new(source),
             })?;
 
         Ok(Greeting {

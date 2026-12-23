@@ -372,7 +372,7 @@ impl GreetingController for GreetingControllerImpl {
             .put(body.clone())
             .map_err(|source| GreetingControllerError::GreetingStore {
                 id: body.id.clone(),
-                source,
+                source: Box::new(source),
             })?;
 
         Ok(body)

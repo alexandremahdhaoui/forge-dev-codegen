@@ -68,9 +68,10 @@ func checkSide(side string, ports []layoutports.Spec) error {
 }
 
 type modEntry struct {
-	Module  string
-	Alias   string
-	Exports []string
+	Module         string
+	Alias          string
+	Exports        []string
+	Implementation bool
 }
 
 type layerMod struct {
@@ -179,12 +180,20 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 				func() error {
 					return add(path.Join("controller", "zz_generated_"+v.ControllerSnake+"_controller.rs"), "controller", v)
 				},
+				func() error {
+					return add(path.Join("controller", "zz_generated_"+v.ControllerSnake+"_controller_impl.rs"), "controller_impl", v)
+				},
 			)
 
 			mount("driver", modEntry{Module: "zz_generated_" + v.DriverModule, Alias: v.DriverModule})
 			mount("controller", modEntry{
 				Module:  "zz_generated_" + v.ControllerSnake + "_controller",
-				Exports: []string{v.ControllerTrait, v.ControllerError, v.ControllerTrait + "Impl", v.ControllerTrait + "Ports"},
+				Exports: []string{v.ControllerTrait, v.ControllerError},
+			})
+			mount("controller", modEntry{
+				Module:         "zz_generated_" + v.ControllerSnake + "_controller_impl",
+				Exports:        []string{v.ControllerTrait + "Impl", v.ControllerTrait + "Ports"},
+				Implementation: true,
 			})
 			userMods["controller"] = append(userMods["controller"], v.ControllerSnake+"_controller")
 			addServerToManifest(&manifest, v)
@@ -317,18 +326,18 @@ var templates = template.Must(template.New("grpcrust").Funcs(rustlayers.Template
 {{ .Header }}
 {{ lints .Layer }}
 {{ range .Entries }}
-pub mod {{ .Module }};
+{{ if .Implementation }}{{ implementation $.Layer }}{{ end }}pub mod {{ .Module }};
 {{- end }}
 {{- range .UserMods }}
 
-mod {{ . }};
+{{ implementation $.Layer }}mod {{ . }};
 {{- end }}
 {{- range .Entries }}{{ if .Alias }}
 
 pub use {{ .Module }} as {{ .Alias }};
 {{- end }}{{ if .Exports }}
 
-pub use {{ .Module }}::{{ "{" }}{{ range $i, $e := .Exports }}{{ if $i }}, {{ end }}{{ $e }}{{ end }}{{ "}" }};
+{{ if .Implementation }}{{ implementation $.Layer }}{{ end }}pub use {{ .Module }}::{{ "{" }}{{ range $i, $e := .Exports }}{{ if $i }}, {{ end }}{{ $e }}{{ end }}{{ "}" }};
 {{- end }}{{ end }}
 {{ end -}}
 
@@ -382,12 +391,7 @@ pub trait {{ .ClientTrait }}: Send + Sync {
 
 {{- define "controller" -}}
 {{ .Header }}
-{{ if .Ports }}
-use std::sync::Arc;
-{{ end }}
-{{- range .Ports }}
-use crate::port::{{ .Snake }}::{{ "{" }}{{ .Name }}, {{ .Name }}Error{{ "}" }};
-{{- end }}
+
 use {{ .CratePath }}types::{{ .ServiceSnake }}_messages::{{ "{" }}{{ range $i, $t := .TraitTypes }}{{ if $i }}, {{ end }}{{ $t }}{{ end }}{{ "}" }};
 
 #[derive(Debug, thiserror::Error)]
@@ -397,7 +401,7 @@ pub enum {{ .ControllerError }} {
     {{ .Name }} {
         id: String,
         #[source]
-        source: {{ .Name }}Error,
+        source: Box<dyn std::error::Error + Send + Sync>,
     },
 {{- end }}
     #[error("{{ .Runtime.Display }}")]
@@ -411,23 +415,35 @@ pub enum {{ .ControllerError }} {
     {{ .Variant }} { {{ .FieldList }} },
 {{- end }}
 }
-{{ range .Ports }}
-impl From<{{ .Name }}Error> for {{ $.ControllerError }} {
-    fn from(source: {{ .Name }}Error) -> Self {
-        Self::{{ .Name }} {
-            id: source.subject(),
-            source,
-        }
-    }
-}
-{{ end }}
+
 #[cfg_attr(test, mockall::automock)]
 pub trait {{ .ControllerTrait }}: Send + Sync {
 {{- range .Rpcs }}
     fn {{ .Ident }}(&self, request: {{ .Request }}) -> Result<{{ .Response }}, {{ $.ControllerError }}>;
 {{- end }}
 }
+{{ end -}}
 
+{{- define "controller_impl" -}}
+{{ .Header }}
+{{ if .Ports }}
+use std::sync::Arc;
+
+use super::{{ .ControllerError }};
+{{- range .Ports }}
+use crate::port::{{ .Snake }}::{{ "{" }}{{ .Name }}, {{ .Name }}Error{{ "}" }};
+{{- end }}
+{{ end }}
+{{- range .Ports }}
+impl From<{{ .Name }}Error> for {{ $.ControllerError }} {
+    fn from(source: {{ .Name }}Error) -> Self {
+        Self::{{ .Name }} {
+            id: source.subject(),
+            source: Box::new(source),
+        }
+    }
+}
+{{ end }}
 pub struct {{ .ControllerTrait }}Ports {
 {{- range .Ports }}
     pub {{ .Field }}: Arc<dyn {{ .Name }} + Send + Sync>,

@@ -79,17 +79,17 @@ func TestEveryHeldPortErrorConvertsIntoEachRestControllerErrorThatHoldsThePort(t
 	}
 
 	conversion := func(port, controller string) string {
-		return "impl From<" + port + "Error> for " + controller + "ControllerError {\n    fn from(source: " + port + "Error) -> Self {\n        Self::" + port + " {\n            id: source.subject(),\n            source,\n        }\n    }\n}"
+		return "impl From<" + port + "Error> for " + controller + "ControllerError {\n    fn from(source: " + port + "Error) -> Self {\n        Self::" + port + " {\n            id: source.subject(),\n            source: Box::new(source),\n        }\n    }\n}"
 	}
 
-	wantIn(t, byPath, "controller/zz_generated_greeting_controller.rs", conversion("GreetingStore", "Greeting"))
-	wantIn(t, byPath, "controller/zz_generated_lookup_controller.rs",
+	wantIn(t, byPath, "controller/zz_generated_greeting_controller_impl.rs", conversion("GreetingStore", "Greeting"))
+	wantIn(t, byPath, "controller/zz_generated_lookup_controller_impl.rs",
 		conversion("GreetingStore", "Lookup"),
 		conversion("HelloClient", "Lookup"),
 		"use crate::port::hello_client::{HelloClient, HelloClientError};",
 	)
 
-	if strings.Contains(byPath["controller/zz_generated_greeting_controller.rs"], "HelloClientError") {
-		t.Errorf("the greeting controller holds no hello client and still converts its error:\n%s", byPath["controller/zz_generated_greeting_controller.rs"])
+	if strings.Contains(byPath["controller/zz_generated_greeting_controller_impl.rs"], "HelloClientError") {
+		t.Errorf("the greeting controller holds no hello client and still converts its error:\n%s", byPath["controller/zz_generated_greeting_controller_impl.rs"])
 	}
 }

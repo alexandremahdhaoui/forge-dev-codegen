@@ -56,7 +56,7 @@ impl GreetingController for GreetingControllerImpl {
             .put(body.clone())
             .map_err(|source| GreetingControllerError::GreetingStore {
                 id: body.id.clone(),
-                source,
+                source: Box::new(source),
             })?;
 
         Ok(body)
@@ -90,48 +90,6 @@ impl HelloDatagramController for HelloDatagramControllerImpl {
             payload: request.payload,
             count: request.count + 1,
         })
-    }
-}
-`
-
-const nodeMemoryAdapter = `use std::collections::HashMap;
-use std::sync::Mutex;
-
-use crate::adapter::GreetingMemoryStoreConfig;
-use crate::rest::port::greeting_store::{GreetingStore, GreetingStoreError};
-use crate::rest::types::greeting::Greeting;
-
-pub struct GreetingMemoryStore {
-    capacity: usize,
-    rows: Mutex<HashMap<String, Greeting>>,
-}
-
-impl GreetingMemoryStore {
-    pub fn new(config: GreetingMemoryStoreConfig) -> Self {
-        Self {
-            capacity: config.capacity.unsigned_abs() as usize,
-            rows: Mutex::new(HashMap::new()),
-        }
-    }
-}
-
-impl GreetingStore for GreetingMemoryStore {
-    fn put(&self, v: Greeting) -> Result<(), GreetingStoreError> {
-        let mut rows = self.rows.lock().expect("the memory store lock");
-
-        if rows.len() >= self.capacity && !rows.contains_key(&v.id) {
-            rows.clear();
-        }
-
-        rows.insert(v.id.clone(), v);
-
-        Ok(())
-    }
-
-    fn get(&self, id: &str) -> Result<Option<Greeting>, GreetingStoreError> {
-        let rows = self.rows.lock().expect("the memory store lock");
-
-        Ok(rows.get(id).cloned())
     }
 }
 `
@@ -288,7 +246,6 @@ func standUpTheNodeCrate(t *testing.T) (string, string) {
 
 	write("Cargo.toml", nodeCrateManifest+layerFeatures)
 	write("src/config/zz_generated_config.rs", nodeConfigLoader)
-	write("src/adapter/greeting_memory.rs", nodeMemoryAdapter)
 	write("src/rest/controller/greeting_controller.rs", nodeGreetingControllerImpl)
 	write("src/grpc/controller/hello_controller.rs", nodeHelloControllerImpl)
 	write("src/udp/controller/hello_datagram_controller.rs", nodeDatagramControllerImpl)

@@ -88,22 +88,44 @@ func TestAGateThatBreaksItsFormIsRefusedNamingTheAllowedKeys(t *testing.T) {
 		value interface{}
 		want  string
 	}{
-		"an unknown key":                 {"timeout", "2s", `reading layout.gate: it carries key "timeout", a gate carries field, adapters and spec`},
-		"a client block beside adapters": {"client", block, `reading layout.gate: it carries key "client", a gate carries field, adapters and spec`},
-		"an unknown setting":             {"spec", map[string]interface{}{"client": block, "timeout": "2s"}, `reading layout.gate: its spec holds the setting "timeout", the settings of a gate are client`},
-		"an empty spec":                  {"spec", map[string]interface{}{}, "reading layout.gate: its spec is an object that holds client, not map[]"},
-		"a spec that is a text":          {"spec", "client", "reading layout.gate: its spec is an object that holds client, not client"},
-		"a client setting with no value": {"spec", map[string]interface{}{"client": nil}, "reading layout.gate: its spec is an object that holds client, not map[client:<nil>]"},
+		"an unknown key":                  {"timeout", "2s", `reading layout.gate: it carries key "timeout", a gate carries adapters and spec`},
+		"a client block beside adapters":  {"client", block, `reading layout.gate: it carries key "client", a gate carries adapters and spec`},
+		"the field at its old place":      {"field", "secret", `reading layout.gate: it carries key "field", a gate carries adapters and spec`},
+		"an unknown setting":              {"spec", map[string]interface{}{"client": block, "timeout": "2s"}, `reading layout.gate: its spec holds the setting "timeout", the settings of a gate are secret and client`},
+		"an empty spec":                   {"spec", map[string]interface{}{}, "reading layout.gate: its spec is an object that holds secret or client, not map[]"},
+		"a spec that is a text":           {"spec", "client", "reading layout.gate: its spec is an object that holds secret or client, not client"},
+		"a client setting with no value":  {"spec", map[string]interface{}{"client": nil}, "reading layout.gate: its setting client is an object, not <nil>"},
+		"a secret setting that is a text": {"spec", map[string]interface{}{"secret": "secret"}, "reading layout.gate: its setting secret is an object, not secret"},
+		"a secret with an unknown key":    {"spec", map[string]interface{}{"secret": map[string]interface{}{"field": "secret", "length": 4}}, `reading layout.gate: its setting secret holds the key "length", the only key is field`},
+		"a secret field that is a number": {"spec", map[string]interface{}{"secret": map[string]interface{}{"field": 4}}, "reading layout.gate: its setting secret names field 4, which is not a property name"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := NewHandlers().Generate(context.Background(), gatedInput(t.TempDir(), map[string]interface{}{
-				"adapters": []interface{}{"secret"}, "field": "secret", tc.key: tc.value,
+				"adapters": []interface{}{"secret"}, "spec": map[string]interface{}{"secret": map[string]interface{}{"field": "secret"}}, tc.key: tc.value,
 			}))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want a refusal naming %q, got %v", tc.want, err)
 			}
 		})
 	}
+}
+
+func TestASecretGateReadsItsFieldBelowTheNameOfItsAdapter(t *testing.T) {
+	out, err := NewHandlers().Generate(context.Background(), gatedInput(t.TempDir(), map[string]interface{}{
+		"adapters": []interface{}{"secret"},
+		"spec":     map[string]interface{}{"secret": map[string]interface{}{"field": "secret"}},
+	}))
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	for _, f := range out.Files {
+		if f.Path == "adapter/zz_generated_combat_datagram_session_gate_secret.rs" && strings.Contains(f.Content, "request.secret == self.secret") {
+			return
+		}
+	}
+
+	t.Fatal("the secret gate adapter never compares the field that the spec names")
 }
 
 func TestAClientGateReadsTheClientPortFromTheManifestOfASiblingCell(t *testing.T) {

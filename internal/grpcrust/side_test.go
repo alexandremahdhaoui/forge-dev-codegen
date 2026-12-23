@@ -201,6 +201,7 @@ func TestSideServerEmitsTheDriverTheControllerAndTheTypesAndNoClientPortOrAdapte
 		"adapter/mod.rs",
 		"controller/mod.rs",
 		"controller/zz_generated_hello_controller.rs",
+		"controller/zz_generated_hello_controller_impl.rs",
 		"driver/mod.rs",
 		"driver/zz_generated_hello_grpc_driver.rs",
 		"mod.rs",
