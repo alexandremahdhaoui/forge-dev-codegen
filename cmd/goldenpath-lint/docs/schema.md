@@ -6,6 +6,12 @@ Fails a repo when its layout departs from the hexagonal golden path for its lang
 
 ## Fields
 
+### `cratesOfEveryLayer`
+
+- **Type:** `array of string`
+- **Required:** No
+- **Description:** Rust crates without input or output that every layer may use. The crates that the generated code uses in every layer are chrono, prost, serde, serde_json, thiserror and uuid, and they need no entry
+
 ### `layout`
 
 - **Type:** `string`

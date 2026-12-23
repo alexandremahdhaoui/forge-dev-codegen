@@ -1,6 +1,8 @@
 package forgelint_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/forgelint"
@@ -13,15 +15,6 @@ func hasRule(findings []forgelint.Finding, rule string) bool {
 		}
 	}
 	return false
-}
-
-func findingFor(findings []forgelint.Finding, rule, path string) (forgelint.Finding, bool) {
-	for _, f := range findings {
-		if f.Rule == rule && f.Path == path {
-			return f, true
-		}
-	}
-	return forgelint.Finding{}, false
 }
 
 func TestCheckReturnsZeroFindingsOnACleanForgeYAML(t *testing.T) {
@@ -104,48 +97,45 @@ func TestCheckResolvesASingleHackTokenInsideAShDashCArgumentAgainstASiblingRepo(
 	}
 }
 
-func TestNoControllerAndNoDriverFileReachesAnAdapter(t *testing.T) {
-	tests := []struct {
-		name    string
-		path    string
-		message string
-	}{
-		{
-			name:    "a root controller file that names crate adapter is flagged",
-			path:    "src/controller/greeting_controller.rs",
-			message: `line 1 names "crate::adapter" which no controller or driver file may reach`,
-		},
-		{
-			name:    "a root driver file that names super adapter is flagged",
-			path:    "src/driver/zz_generated_http_driver.rs",
-			message: `line 3 names "super::adapter" which no controller or driver file may reach`,
-		},
-		{
-			name:    "a cell controller file that names the cell adapter is flagged",
-			path:    "src/rest/controller/greeting_controller.rs",
-			message: `line 2 names "crate::rest::adapter" which no controller or driver file may reach`,
-		},
-	}
+func TestACrateWithLayersNeedsAStageThatRunsTheLayerCheck(t *testing.T) {
+	const (
+		layered   = "[features]\nlayer-port = []\n"
+		stageless = "name: hello\nartifactStorePath: .forge/artifact-store.yaml\n"
+		staged    = stageless + "test:\n  - name: layers\n    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/layer-check\n"
+	)
 
-	findings, err := forgelint.Check(forgelint.Options{RootDir: "testdata/rust-adapter-out-of-reach"})
-	if err != nil {
-		t.Fatalf("checking: %v", err)
+	tests := []struct {
+		name     string
+		manifest string
+		forge    string
+		refused  bool
+	}{
+		{name: "a crate with layers and no stage is refused", manifest: layered, forge: stageless, refused: true},
+		{name: "a crate with layers and the stage passes", manifest: layered, forge: staged},
+		{name: "a crate without layers needs no stage", manifest: "[package]\n", forge: stageless},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			finding, ok := findingFor(findings, "forge-lint-adapter-out-of-reach", test.path)
-			if !ok {
-				t.Fatalf("expected a forge-lint-adapter-out-of-reach finding for %s, got %+v", test.path, findings)
+			root := t.TempDir()
+			for name, content := range map[string]string{"Cargo.toml": test.manifest, "forge.yaml": test.forge} {
+				if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if finding.Message != test.message {
-				t.Fatalf("expected message %q, got %q", test.message, finding.Message)
+
+			findings, err := forgelint.Check(forgelint.Options{RootDir: root})
+			if err != nil {
+				t.Fatalf("checking: %v", err)
+			}
+			if hasRule(findings, "forge-lint-missing-layer-check") != test.refused {
+				t.Fatalf("refused must be %v, got %+v", test.refused, findings)
 			}
 		})
 	}
 }
 
-func TestARustRepoWhoseControllerAndDriverStayOffTheAdapterPasses(t *testing.T) {
+func TestACleanRustRepoCarriesNoFinding(t *testing.T) {
 	findings, err := forgelint.Check(forgelint.Options{RootDir: "testdata/rust-clean"})
 	if err != nil {
 		t.Fatalf("checking: %v", err)

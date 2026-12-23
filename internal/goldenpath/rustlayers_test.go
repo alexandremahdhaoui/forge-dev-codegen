@@ -1,0 +1,296 @@
+package goldenpath_test
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
+)
+
+const (
+	manifestFile   = "Cargo.toml"
+	controllerFile = "src/controller/greeting_controller.rs"
+	adapterFile    = "src/adapter/zz_generated_greeting_sqlite.rs"
+	driverFile     = "src/driver/zz_generated_http_driver.rs"
+)
+
+func copyOfTheCleanCrate(t *testing.T) string {
+	t.Helper()
+
+	root := filepath.Join(t.TempDir(), "hello")
+	if err := os.CopyFS(root, os.DirFS("testdata/rust-clean")); err != nil {
+		t.Fatalf("copying the clean crate: %v", err)
+	}
+
+	return root
+}
+
+func rewrite(t *testing.T, root, file string, change func(string) string) {
+	t.Helper()
+
+	path := filepath.Join(root, file)
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	changed := change(string(content))
+	if changed == string(content) {
+		t.Fatalf("the change left %s as it was", file)
+	}
+
+	if err := os.WriteFile(path, []byte(changed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func adding(text string) func(string) string {
+	return func(content string) string { return content + "\n" + text + "\n" }
+}
+
+func replacing(old, replacement string) func(string) string {
+	return func(content string) string { return strings.Replace(content, old, replacement, 1) }
+}
+
+func TestARuleRefusesEveryWayAroundTheLayerCheck(t *testing.T) {
+	tests := []struct {
+		name    string
+		file    string
+		change  func(string) string
+		rule    string
+		message string
+	}{
+		{
+			name:    "a dependency that every layer reaches",
+			file:    manifestFile,
+			change:  replacing("[dependencies]\n", "[dependencies]\nwalkdir = \"2\"\n"),
+			rule:    "rust-dependency-without-layer",
+			message: `every layer reaches the dependency "walkdir", set optional = true and list "dep:walkdir" under the feature of its layer`,
+		},
+		{
+			name:    "a dependency under a second name",
+			file:    manifestFile,
+			change:  replacing("[dependencies]\n", "[dependencies]\nserde = { package = \"walkdir\", version = \"2\" }\n"),
+			rule:    "rust-dependency-without-layer",
+			message: `every layer reaches the dependency "walkdir", set optional = true and list "dep:serde" under the feature of its layer`,
+		},
+		{
+			name:    "a dependency of one target",
+			file:    manifestFile,
+			change:  adding("[target.'cfg(unix)'.dependencies]\nrustix = \"1\""),
+			rule:    "rust-dependency-without-layer",
+			message: `every layer reaches the dependency "rustix", set optional = true and list "dep:rustix" under the feature of its layer`,
+		},
+		{
+			name:    "a test dependency that repeats a dependency of one layer",
+			file:    manifestFile,
+			change:  adding("[dev-dependencies]\ntokio = \"1\""),
+			rule:    "rust-dependency-without-layer",
+			message: `the test dependency "tokio" repeats a dependency of one layer, every layer would reach it during the layer check`,
+		},
+		{
+			name:    "a crate under the feature of the controllers",
+			file:    manifestFile,
+			change:  replacing(`layer-controller = ["layer-port"]`, `layer-controller = ["layer-port", "dep:tokio"]`),
+			rule:    "rust-layer-feature",
+			message: `the feature "layer-controller" lists [dep:tokio], it must hold [layer-port] and no crate`,
+		},
+		{
+			name:    "a controller feature that turns the adapters on",
+			file:    manifestFile,
+			change:  replacing(`layer-controller = ["layer-port"]`, `layer-controller = ["layer-port", "layer-adapter"]`),
+			rule:    "rust-layer-feature",
+			message: `the feature "layer-controller" enables [layer-adapter, layer-port], it must hold [layer-port] and no crate`,
+		},
+		{
+			name:    "a driver feature that turns the adapters on through another feature",
+			file:    manifestFile,
+			change:  replacing(`layer-driver = ["layer-controller", `, "quiet = [\"layer-adapter\"]\nlayer-driver = [\"layer-controller\", \"quiet\", "),
+			rule:    "rust-layer-feature",
+			message: `the feature "layer-driver" enables [layer-controller, quiet], it must hold [layer-controller] and the crates of its layer`,
+		},
+		{
+			name:    "a missing feature",
+			file:    manifestFile,
+			change:  replacing("default = [\"layer-main\"]\n", ""),
+			rule:    "rust-layer-feature",
+			message: `the feature "default" is missing, it must hold [layer-main] and no crate`,
+		},
+		{
+			name:    "a cfg attribute in a controller",
+			file:    controllerFile,
+			change:  adding("#[cfg(feature = \"layer-adapter\")]\nuse crate::adapter::greeting_sqlite::GreetingSqlite;"),
+			rule:    "rust-hidden-code",
+			message: `line 12 hides code from the layer check with "cfg", a layer allows only cfg(test)`,
+		},
+		{
+			name:    "a cfg attribute in a driver",
+			file:    driverFile,
+			change:  adding("#[cfg_attr(all(), allow(dead_code))]\nfn planted() {}"),
+			rule:    "rust-hidden-code",
+			message: `line 24 hides code from the layer check with "cfg_attr", a layer allows only cfg(test)`,
+		},
+		{
+			name:    "a module with a path attribute",
+			file:    controllerFile,
+			change:  adding("#[path = \"../../hack/hidden.rs\"]\nmod hidden;"),
+			rule:    "rust-hidden-code",
+			message: `line 12 hides code from the layer check with "#[path", a layer allows only cfg(test)`,
+		},
+		{
+			name:    "an included file",
+			file:    adapterFile,
+			change:  adding("include!(\"../../hack/hidden.txt\");"),
+			rule:    "rust-hidden-code",
+			message: `line 19 hides code from the layer check with "include!", a layer allows only cfg(test)`,
+		},
+		{
+			name:    "an adapter that uses another adapter",
+			file:    adapterFile,
+			change:  adding("use crate::adapter::greeting_memory::GreetingMemory;"),
+			rule:    "rust-adapter-uses-adapter",
+			message: `line 19 names "adapter", an adapter uses only ports and types through a path that starts with crate`,
+		},
+		{
+			name:    "an adapter that uses another adapter through super",
+			file:    adapterFile,
+			change:  adding("fn planted(_: super::greeting_memory::GreetingMemory) {}"),
+			rule:    "rust-adapter-uses-adapter",
+			message: `line 19 names "super", an adapter uses only ports and types through a path that starts with crate`,
+		},
+		{
+			name:    "a crate root that gives an adapter a second path",
+			file:    "src/lib.rs",
+			change:  adding("pub use crate::adapter::greeting_sqlite::GreetingSqlite as Quiet;"),
+			rule:    "rust-module-root",
+			message: "line 17 gives a layer a second path, this file holds only mod lines",
+		},
+		{
+			name:    "an adapter inside a controller file",
+			file:    controllerFile,
+			change:  adding("struct Hand;\n\nimpl crate::port::greeting_store::GreetingStore for Hand {}"),
+			rule:    "rust-adapter-in-controller",
+			message: `line 14 implements or renames the port "GreetingStore", only an adapter implements a port`,
+		},
+		{
+			name:    "a port with a second name inside a controller file",
+			file:    controllerFile,
+			change:  adding("use crate::port::greeting_store::GreetingStore as Quiet;"),
+			rule:    "rust-adapter-in-controller",
+			message: `line 12 implements or renames the port "GreetingStore", only an adapter implements a port`,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := copyOfTheCleanCrate(t)
+			rewrite(t, root, test.file, test.change)
+
+			findings := check(t, goldenpath.LayoutRust, root)
+			if want := (goldenpath.Finding{Rule: test.rule, Path: test.file, Message: test.message}); !slices.Contains(findings, want) {
+				t.Fatalf("no finding %s says %q, got %+v", test.rule, test.message, findings)
+			}
+		})
+	}
+}
+
+func TestNoRuleRefusesHarmlessCodeThatLooksLikeAWayAroundTheLayerCheck(t *testing.T) {
+	tests := []struct {
+		name string
+		file string
+		text string
+	}{
+		{
+			name: "test code of an adapter uses the parent module and another adapter",
+			file: adapterFile,
+			text: "#[cfg(test)]\nmod tests {\n    use super::*;\n    use crate::adapter::greeting_memory::GreetingMemory;\n\n    fn brace() -> char {\n        '{'\n    }\n}",
+		},
+		{
+			name: "test code of a controller implements a port",
+			file: controllerFile,
+			text: "#[cfg(test)]\nmod tests {\n    struct Fake;\n\n    impl crate::port::greeting_store::GreetingStore for Fake {}\n}",
+		},
+		{
+			name: "comments and strings of an adapter name another adapter",
+			file: adapterFile,
+			text: "/* super /* adapter */ super */\nfn planted<'a>(_: &'a str) -> [&'static str; 3] {\n    [\"the \\\" adapter\", r#\"a \" super\"#, \"cfg\"]\n}",
+		},
+		{
+			name: "an implementation for a type that holds a port",
+			file: controllerFile,
+			text: "struct Hand<S>(S);\n\nimpl<S: crate::port::greeting_store::GreetingStore> Clone for Hand<S> {}",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := copyOfTheCleanCrate(t)
+			rewrite(t, root, test.file, adding(test.text))
+
+			if findings := check(t, goldenpath.LayoutRust, root); len(findings) != 0 {
+				t.Fatalf("harmless code was refused, got %+v", findings)
+			}
+		})
+	}
+}
+
+func TestARepositoryNamesTheCratesThatEveryLayerMayUse(t *testing.T) {
+	root := copyOfTheCleanCrate(t)
+	rewrite(t, root, manifestFile, replacing("[dependencies]\n", "[dependencies]\nregex = \"1\"\n"))
+
+	findings, err := goldenpath.Check(goldenpath.Options{Layout: goldenpath.LayoutRust, RootDir: root, CratesOfEveryLayer: []string{"regex"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(findings) != 0 {
+		t.Fatalf("the named crate was refused, got %+v", findings)
+	}
+}
+
+func TestTheClippyConfigurationIsALinkToTheGeneratedList(t *testing.T) {
+	tests := []struct {
+		name   string
+		change func(root string) error
+		path   string
+	}{
+		{
+			name:   "a removed link",
+			change: func(root string) error { return os.Remove(filepath.Join(root, "clippy.toml")) },
+			path:   "clippy.toml",
+		},
+		{
+			name: "a file in place of the link",
+			change: func(root string) error {
+				if err := os.Remove(filepath.Join(root, "clippy.toml")); err != nil {
+					return err
+				}
+
+				return os.WriteFile(filepath.Join(root, "clippy.toml"), nil, 0o644)
+			},
+			path: "clippy.toml",
+		},
+		{
+			name:   "a hidden file that clippy prefers",
+			change: func(root string) error { return os.WriteFile(filepath.Join(root, ".clippy.toml"), nil, 0o644) },
+			path:   ".clippy.toml",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := copyOfTheCleanCrate(t)
+			if err := test.change(root); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, ok := findingFor(check(t, goldenpath.LayoutRust, root), "rust-clippy-link", test.path); !ok {
+				t.Fatalf("no finding names %s", test.path)
+			}
+		})
+	}
+}

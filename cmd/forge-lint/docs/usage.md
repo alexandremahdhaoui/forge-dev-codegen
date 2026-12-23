@@ -1,15 +1,12 @@
 # forge-lint
 
 Fail a repo when its forge.yaml carries a stale engine or a missing script, or
-when a controller or a driver reaches an adapter.
+when no test stage checks the layers of its Rust crate.
 
 ## Why
 
 A stale `go://` URI or a missing `hack/` script breaks a build days after the
 edit that caused it. forge-lint catches it at review time.
-
-A controller that names an adapter loses the port that made it testable. A
-driver that names an adapter skips the controller that owns the decision.
 
 ## Use
 
@@ -19,13 +16,12 @@ test:
     runner: forge://forge-lint
 ```
 
-## The adapter stays out of reach
+## The layers of a crate are checked
 
-In a Rust repo forge-lint reads every rust file under `src/controller`,
-`src/driver` and the same two layers of every cell. A line naming
-`crate::adapter`, `super::adapter` or `crate::<cell>::adapter` is flagged as
-`forge-lint-adapter-out-of-reach`. The message names the line and the path it
-found.
+A Rust crate has layers when its `Cargo.toml` declares the feature
+`layer-port`. Such a repo needs one test stage that runs the engine
+layer-check. A repo without this stage is flagged as
+`forge-lint-missing-layer-check`.
 
 A repo counts as a Rust repo when it carries a `Cargo.toml` or a `crate` key
 under `factory`.

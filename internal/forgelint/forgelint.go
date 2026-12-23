@@ -3,10 +3,11 @@ package forgelint
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"sigs.k8s.io/yaml"
 )
 
@@ -73,116 +74,33 @@ func Check(opts Options) ([]Finding, error) {
 	if isRustRepo(rootDir, cfg) {
 		findings = append(findings, checkRustUsesGoBuild(cfg.Build)...)
 
-		adapterFindings, err := checkAdapterIsOutOfReach(rootDir)
+		layerFindings, err := checkLayersAreChecked(rootDir, cfg.Test)
 		if err != nil {
 			return nil, err
 		}
-		findings = append(findings, adapterFindings...)
+		findings = append(findings, layerFindings...)
 	}
 
 	return findings, nil
 }
 
-var adapterReachLayers = []string{"controller", "driver"}
-
-var adapterReachRe = regexp.MustCompile(`\b(?:crate|super)(?:::[A-Za-z0-9_]+)?::adapter\b`)
-
-func checkAdapterIsOutOfReach(rootDir string) ([]Finding, error) {
-	var findings []Finding
-
-	for _, dir := range adapterReachDirs(rootDir) {
-		dirFindings, err := adapterReachFindings(rootDir, dir)
-		if err != nil {
-			return nil, err
-		}
-		findings = append(findings, dirFindings...)
+func checkLayersAreChecked(rootDir string, testEntries []entry) ([]Finding, error) {
+	layered, err := rustlayers.InUse(rootDir)
+	if err != nil || !layered {
+		return nil, err
 	}
 
-	return findings, nil
-}
-
-func adapterReachDirs(rootDir string) []string {
-	var dirs []string
-
-	for _, layer := range adapterReachLayers {
-		dirs = append(dirs, filepath.Join("src", layer))
-	}
-
-	for _, cell := range cellNames(rootDir) {
-		for _, layer := range adapterReachLayers {
-			dirs = append(dirs, filepath.Join("src", cell, layer))
+	for _, e := range testEntries {
+		if path.Base(e.Runner) == "layer-check" {
+			return nil, nil
 		}
 	}
 
-	return dirs
-}
-
-func cellNames(rootDir string) []string {
-	entries, err := os.ReadDir(filepath.Join(rootDir, "src"))
-	if err != nil {
-		return nil
-	}
-
-	var cells []string
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(rootDir, "src", e.Name(), "forge-dev.yaml")); err == nil {
-			cells = append(cells, e.Name())
-		}
-	}
-
-	return cells
-}
-
-func adapterReachFindings(rootDir, dir string) ([]Finding, error) {
-	var findings []Finding
-
-	fullDir := filepath.Join(rootDir, dir)
-	info, err := os.Stat(fullDir)
-	if err != nil || !info.IsDir() {
-		return findings, nil
-	}
-
-	err = filepath.Walk(fullDir, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() || !strings.HasSuffix(path, ".rs") {
-			return nil
-		}
-
-		content, err := os.ReadFile(path)
-		if err != nil {
-			return fmt.Errorf("reading %q: %w", path, err)
-		}
-
-		rel, err := filepath.Rel(rootDir, path)
-		if err != nil {
-			return err
-		}
-
-		for index, line := range strings.Split(string(content), "\n") {
-			match := adapterReachRe.FindString(line)
-			if match == "" {
-				continue
-			}
-
-			findings = append(findings, Finding{
-				Rule:    "forge-lint-adapter-out-of-reach",
-				Path:    filepath.ToSlash(rel),
-				Message: fmt.Sprintf("line %d names %q which no controller or driver file may reach", index+1, match),
-			})
-		}
-
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("walking %q: %w", fullDir, err)
-	}
-
-	return findings, nil
+	return []Finding{{
+		Rule:    "forge-lint-missing-layer-check",
+		Path:    "forge.yaml",
+		Message: "no test stage runs the engine layer-check, so nothing keeps the layers of this crate apart",
+	}}, nil
 }
 
 func checkEngineURIs(entries []entry, section string) []Finding {

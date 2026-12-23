@@ -15,6 +15,11 @@ components:
         layout:
           type: string
           description: The golden path layout to check, either go or rust. The older spelling rust-core-app still names the rust layout
+        cratesOfEveryLayer:
+          type: array
+          items:
+            type: string
+          description: Rust crates without input or output that every layer may use. The crates that the generated code uses in every layer are chrono, prost, serde, serde_json, thiserror and uuid, and they need no entry
         rootDir:
           type: string
           description: Root directory of the repo to check (default is current directory)

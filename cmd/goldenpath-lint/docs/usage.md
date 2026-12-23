@@ -58,30 +58,31 @@ because it ends in `.rs`. Any other file is flagged as `rust-layer-stray-file`
 and the message names the file. The rule reads only the top level of `src/bin`,
 so a file inside a binary directory is never flagged.
 
-## Pure layers
+## Ways around the layer check
 
-A file under `controller`, `port` or `types`, at the root and in every cell,
-never names an io crate on a use statement or on an attribute. The banned names
-are `axum`, `hyper`, `reqwest`, `rusqlite`, `tokio`, `tonic`, `tower`,
-`std::fs`, `std::net`, `std::process` and `std::time::Instant`. The finding
-`rust-io-use` names the file, the line and the crate.
+The engine layer-check compiles each layer without the layers that it must not
+know. The rules in this table refuse the changes that would hide a use from
+that check.
 
-The scan reads a use statement whole. rustfmt spreads a grouped use over many
-lines, so the lines are joined up to the closing semicolon before matching. The
-finding reports the line the statement starts on. An attribute line such as a
-tokio test attribute is scanned the same way.
+| Finding | Refused |
+|---|---|
+| `rust-dependency-without-layer` | a dependency that is not optional, and a test dependency that repeats an optional dependency |
+| `rust-layer-feature` | a layer feature that is missing, that turns on a wrong layer, or that lists a crate for the ports or the controllers |
+| `rust-hidden-code` | a `cfg` other than `cfg(test)`, a `path` attribute and an `include!` in a layer |
+| `rust-clippy-link` | a `clippy.toml` that is not a symbolic link to `zz_generated_clippy.toml` |
+| `rust-module-root` | anything but mod lines in `src/lib.rs` and in the `mod.rs` of a cell |
+| `rust-adapter-uses-adapter` | the word `adapter` or `super` in a path of an adapter, except in test code |
+| `rust-adapter-in-controller` | an implementation or a second name of a port trait in a controller, except in test code |
 
-A use statement no semicolon closes is skipped. The join stops at a blank line,
-at the end of the file, or at a line that leaves no brace open and carries no
-semicolon. The statement is reported nowhere and the lines after it are scanned
-as usual.
+The generated code uses the crates `chrono`, `prost`, `serde`, `serde_json`,
+`thiserror` and `uuid` in every layer, so these crates are not optional. A repo
+names further crates without input or output under `cratesOfEveryLayer`.
 
-A leading `::` is read. `use ::std::fs;` names `std::fs` like `use std::fs;`
-does. A `pub`, `pub(crate)`, `pub(super)` or `pub(in path)` in front of the use
-does not hide it.
-
-Generated files are checked too. A generator that emits io into a controller is
-a bug.
+```yaml
+spec:
+  layout: rust
+  cratesOfEveryLayer: [regex]
+```
 
 ## Mounted files
 
@@ -99,12 +100,6 @@ there is ever flagged as unmounted.
 
 A file counts as generated when its name starts with `zz_generated` or its first
 line carries the generator header.
-
-## Path attributes
-
-`rust-no-path-attribute` flags any `#[path` in a rust file under `src`,
-generated or hand written. A module directory carries a real `mod.rs` beside
-its files, so `lib.rs` reads as plain `pub mod <layer>;` lines.
 
 ## Output
 

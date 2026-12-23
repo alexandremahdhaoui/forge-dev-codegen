@@ -15,8 +15,9 @@ type Finding struct {
 }
 
 type Options struct {
-	Layout  string
-	RootDir string
+	Layout             string
+	RootDir            string
+	CratesOfEveryLayer []string
 }
 
 const (
@@ -36,7 +37,7 @@ func Check(opts Options) ([]Finding, error) {
 	case LayoutGo:
 		return checkGo(rootDir)
 	case LayoutRust, LayoutRustCoreApp:
-		return checkRust(rootDir)
+		return checkRust(rootDir, opts.CratesOfEveryLayer)
 	default:
 		return nil, fmt.Errorf(
 			"unknown layout %q: must be %q, %q or %q",
@@ -146,8 +147,6 @@ var rootLayers = []string{"adapter", "bin", "config", "controller", "driver", "p
 
 var cellLayers = []string{"adapter", "controller", "driver", "port", "types"}
 
-var pureLayers = []string{"controller", "port", "types"}
-
 const cargoDiscoveredLayer = "bin"
 
 var layersCargoDoesNotDiscover = namesWithout(rootLayers, cargoDiscoveredLayer)
@@ -165,7 +164,7 @@ func namesWithout(names []string, dropped string) []string {
 	return kept
 }
 
-func checkRust(rootDir string) ([]Finding, error) {
+func checkRust(rootDir string, cratesOfEveryLayer []string) ([]Finding, error) {
 	var findings []Finding
 
 	if !fileExists(filepath.Join(rootDir, "Cargo.toml")) {
@@ -173,8 +172,14 @@ func checkRust(rootDir string) ([]Finding, error) {
 	}
 
 	if !fileExists(filepath.Join(rootDir, "src/lib.rs")) {
-		findings = append(findings, Finding{Rule: "rust-lib-rs", Path: "src/lib.rs", Message: "missing src/lib.rs"})
+		return append(findings, Finding{Rule: "rust-lib-rs", Path: "src/lib.rs", Message: "missing src/lib.rs"}), nil
 	}
+
+	manifestFindings, err := checkCargoManifest(rootDir, cratesOfEveryLayer)
+	if err != nil {
+		return nil, err
+	}
+	findings = append(findings, manifestFindings...)
 
 	if !fileExists(filepath.Join(rootDir, "forge.yaml")) {
 		findings = append(findings, Finding{Rule: "rust-forge-yaml", Path: "forge.yaml", Message: "missing forge.yaml"})
@@ -202,8 +207,11 @@ func checkRust(rootDir string) ([]Finding, error) {
 		checkCellLayout,
 		checkCellManifests,
 		checkLayersAreFlat,
-		checkPureLayers,
 		checkEveryFileIsMounted,
+		checkClippyLink,
+		checkNoCodeIsHidden,
+		checkAdaptersStandAlone,
+		checkControllersHoldNoAdapter,
 	} {
 		checkFindings, err := check(rootDir, cells)
 		if err != nil {
@@ -212,12 +220,7 @@ func checkRust(rootDir string) ([]Finding, error) {
 		findings = append(findings, checkFindings...)
 	}
 
-	pathFindings, err := checkPathAttribute(rootDir)
-	if err != nil {
-		return nil, err
-	}
-
-	return append(findings, pathFindings...), nil
+	return findings, nil
 }
 
 func cellNames(rootDir string) ([]string, error) {
@@ -425,201 +428,6 @@ func isLayerFileName(name string) bool {
 	return false
 }
 
-var bannedCrates = []string{"axum", "hyper", "reqwest", "rusqlite", "tokio", "tonic", "tower"}
-
-var bannedPaths = []string{"std::fs", "std::net", "std::process", "std::time::Instant"}
-
-var bannedNames = append(append([]string{}, bannedCrates...), bannedPaths...)
-
-var bannedNamePatterns = compileNamePatterns(bannedNames)
-
-func compileNamePatterns(names []string) map[string]*regexp.Regexp {
-	patterns := make(map[string]*regexp.Regexp, len(names))
-	for _, name := range names {
-		patterns[name] = regexp.MustCompile(`(^|[^A-Za-z0-9_:])` + regexp.QuoteMeta(name) + `(::|[;,}\s]|$)`)
-	}
-
-	return patterns
-}
-
-func checkPureLayers(rootDir string, cells []string) ([]Finding, error) {
-	var findings []Finding
-
-	for _, dir := range pureLayerDirs(cells) {
-		dirFindings, err := bannedUseFindings(rootDir, dir)
-		if err != nil {
-			return nil, err
-		}
-		findings = append(findings, dirFindings...)
-	}
-
-	return findings, nil
-}
-
-func pureLayerDirs(cells []string) []string {
-	var dirs []string
-
-	for _, layer := range pureLayers {
-		dirs = append(dirs, filepath.Join("src", layer))
-	}
-
-	for _, cell := range cells {
-		for _, layer := range pureLayers {
-			dirs = append(dirs, filepath.Join("src", cell, layer))
-		}
-	}
-
-	return dirs
-}
-
-func bannedUseFindings(rootDir, dir string) ([]Finding, error) {
-	var findings []Finding
-
-	fullDir := filepath.Join(rootDir, dir)
-	if !dirExists(fullDir) {
-		return findings, nil
-	}
-
-	err := filepath.Walk(fullDir, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() || !strings.HasSuffix(path, ".rs") {
-			return nil
-		}
-
-		content, err := os.ReadFile(path)
-		if err != nil {
-			return fmt.Errorf("reading %q: %w", path, err)
-		}
-
-		rel, err := filepath.Rel(rootDir, path)
-		if err != nil {
-			return err
-		}
-
-		for _, hit := range bannedUseHits(string(content)) {
-			findings = append(findings, Finding{
-				Rule:    "rust-io-use",
-				Path:    filepath.ToSlash(rel),
-				Message: fmt.Sprintf("line %d uses %q which no controller, port or types file may name", hit.line, hit.name),
-			})
-		}
-
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("walking %q: %w", fullDir, err)
-	}
-
-	return findings, nil
-}
-
-type useHit struct {
-	line int
-	name string
-}
-
-func bannedUseHits(content string) []useHit {
-	var hits []useHit
-
-	lines := strings.Split(content, "\n")
-
-	for index := 0; index < len(lines); index++ {
-		if isUseLine(lines[index]) {
-			statement, last, closed := joinUntilSemicolon(lines, index)
-			if closed {
-				hits = append(hits, bannedNameHits(statement, index+1)...)
-			}
-			index = last
-
-			continue
-		}
-
-		if isAttributeLine(lines[index]) {
-			hits = append(hits, bannedNameHits(lines[index], index+1)...)
-		}
-	}
-
-	return hits
-}
-
-func joinUntilSemicolon(lines []string, start int) (string, int, bool) {
-	var joined strings.Builder
-
-	openBraces := 0
-
-	for index := start; index < len(lines); index++ {
-		if index > start && strings.TrimSpace(lines[index]) == "" {
-			return "", index - 1, false
-		}
-
-		joined.WriteString(" ")
-		joined.WriteString(strings.TrimSpace(lines[index]))
-
-		if strings.Contains(lines[index], ";") {
-			return joined.String(), index, true
-		}
-
-		openBraces += braceDelta(lines[index])
-		if openBraces <= 0 {
-			return "", index, false
-		}
-	}
-
-	return "", len(lines) - 1, false
-}
-
-func braceDelta(line string) int {
-	return strings.Count(line, "{") - strings.Count(line, "}")
-}
-
-var leadingDoubleColonRe = regexp.MustCompile(`(^|\s)::`)
-
-func bannedNameHits(statement string, line int) []useHit {
-	var hits []useHit
-
-	flattened := leadingDoubleColonRe.ReplaceAllString(flattenGroupedPaths(statement), "${1}")
-
-	for _, name := range bannedNames {
-		if bannedNamePatterns[name].MatchString(flattened) {
-			hits = append(hits, useHit{line: line, name: name})
-		}
-	}
-
-	return hits
-}
-
-var groupedPathRe = regexp.MustCompile(`([A-Za-z0-9_]+(?:::[A-Za-z0-9_]+)*::)\{([^}]*)\}`)
-
-func flattenGroupedPaths(line string) string {
-	flattened := line
-
-	for _, group := range groupedPathRe.FindAllStringSubmatch(line, -1) {
-		for _, name := range strings.Split(group[2], ",") {
-			trimmed := strings.TrimSpace(name)
-			if trimmed == "" {
-				continue
-			}
-			flattened += " " + group[1] + trimmed + " "
-		}
-	}
-
-	return flattened
-}
-
-var useLineRe = regexp.MustCompile(`^\s*(?:pub(?:\([^)]*\))?\s+)?use\s`)
-
-func isUseLine(line string) bool {
-	return useLineRe.MatchString(line)
-}
-
-func isAttributeLine(line string) bool {
-	trimmed := strings.TrimSpace(line)
-
-	return strings.HasPrefix(trimmed, "#[") || strings.HasPrefix(trimmed, "#![")
-}
-
 func checkEveryFileIsMounted(rootDir string, cells []string) ([]Finding, error) {
 	var findings []Finding
 
@@ -776,51 +584,6 @@ func isGenerated(path string) (bool, error) {
 	firstLine, _, _ := strings.Cut(string(content), "\n")
 
 	return strings.Contains(firstLine, generatedMarker), nil
-}
-
-func checkPathAttribute(rootDir string) ([]Finding, error) {
-	var findings []Finding
-
-	srcDir := filepath.Join(rootDir, "src")
-	if !dirExists(srcDir) {
-		return findings, nil
-	}
-
-	err := filepath.Walk(srcDir, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		if info.IsDir() || !strings.HasSuffix(path, ".rs") {
-			return nil
-		}
-
-		content, err := os.ReadFile(path)
-		if err != nil {
-			return fmt.Errorf("reading %q: %w", path, err)
-		}
-
-		if !strings.Contains(string(content), "#[path") {
-			return nil
-		}
-
-		rel, err := filepath.Rel(rootDir, path)
-		if err != nil {
-			return err
-		}
-
-		findings = append(findings, Finding{
-			Rule:    "rust-no-path-attribute",
-			Path:    filepath.ToSlash(rel),
-			Message: "a module is mounted with a path attribute, write a real mod.rs beside the files instead",
-		})
-
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("walking %q: %w", srcDir, err)
-	}
-
-	return findings, nil
 }
 
 func treeHasRust(dir string) (bool, error) {

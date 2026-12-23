@@ -62,8 +62,9 @@ in any of the four languages, from one shared renderer
 | testenv-sqlite | testenv subengine | one sqlite file per x-store schema, seeded from vectors, exports SONGE_STORE_<UPPER>_PATH |
 | testenv-stack | testenv subengine | starts service binaries on free ports, waits for LISTENING, exports one address env per service |
 | no-comment-lint | test runner | fails on any comment in go, rust, python or typescript. license headers and generated files exempt |
-| goldenpath-lint | test runner | fails when a repo drifts from the go or rust layout, a layer is not flat, a layer holds a stray file, a file no generated mod line reaches, or a use statement or an attribute of a pure layer names an io crate or an io path |
-| forge-lint | test runner | fails on go:// URIs, an unknown engine scheme, a missing artifactStorePath, missing hack scripts, a unit stage with no runner, go-build on a Rust repo, or an adapter reached from a controller or a driver |
+| goldenpath-lint | test runner | fails when a repo drifts from the go or rust layout, a layer is not flat, a layer holds a stray file, a file no generated mod line reaches, or a crate opens a way around layer-check |
+| layer-check | test runner | fails when one layer of a Rust crate uses a layer that it must not know |
+| forge-lint | test runner | fails on go:// URIs, an unknown engine scheme, a missing artifactStorePath, missing hack scripts, a unit stage with no runner, go-build on a Rust repo, or a crate with layers and no stage that runs layer-check |
 | windows-allow | test runner | a dev machine tool, clears a locally built Windows exe past Smart App Control by restamping a copy so its hash changes until the machine allows a build |
 
 A module directory in a consuming repo is the engine cell: it holds a
@@ -82,8 +83,25 @@ engine.
 |---|---|
 | `kind.yaml` | the keys, methods, adapters and settings of the kind |
 | `cases.yaml` | calls and answers. The unit stage runs each case against the generated adapter |
-| `<language>/language.yaml` | the crates each adapter needs |
+| `<language>/language.yaml` | the crates each adapter needs, and under `owns` the functions that only this kind may call |
 | `<language>/body.rs` | the body of each adapter |
+
+## Layers of a Rust crate
+
+A Rust service is one crate with one directory for each layer. Two checks
+keep the layers apart.
+
+- The engine `layer-check` compiles the crate four times, and each time a
+  layer sees only the layers that it may use.
+- clippy refuses every function of input or output in a controller, a port
+  or a type. `hexagonal-rust` writes the list of these functions into
+  `zz_generated_clippy.toml`, and `clippy.toml` is a symbolic link to this
+  file. The list joins the key `owns` of every port kind with
+  `internal/clippylist/base.yaml`, which holds the functions that no port
+  kind owns yet.
+
+`cmd/rust-check` prints the messages of both checks as JSON. rust-analyzer
+starts this command after each save and shows the errors in the editor.
 
 ## Build and test
 
