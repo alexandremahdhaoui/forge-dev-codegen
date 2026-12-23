@@ -29,7 +29,7 @@ func TestACellThatNamesNoLanguageGetsOneGoLoaderInItsPackage(t *testing.T) {
 	}
 }
 
-func TestARefusedSpecNamesTheBinaryAndTheFolderOfTheSpec(t *testing.T) {
+func TestARefusedSpecNamesTheBinaryAndTheDirectoryOfTheSpec(t *testing.T) {
 	_, err := NewHandlers().Generate(context.Background(), GenerateInput{
 		Kind: "cli", Name: "demo", SrcDir: "/repo/cmd/demo", OpenapiSpec: strings.Replace(oneKey, "default:", "defualt:", 1),
 	})
