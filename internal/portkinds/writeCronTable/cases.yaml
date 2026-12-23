@@ -1,0 +1,17 @@
+- name: a table is replaced and a second run changes nothing
+  calls:
+    - given: &crontab
+        - |
+          printf '#!/bin/sh\ntable="${0%%/*}/table"\nif [ "$1" != -l ]; then exec cp "$1" "$table"; fi\nif [ -e "$table" ]; then exec cat "$table"; fi\necho "no crontab for sample" >&2\nexit 1\n' > program
+        - chmod +x program
+      takes: { table: "0 5 * * * backup\n" }
+      shows: ["change the cron table:  becomes 0 5 * * * backup\n"]
+      then:
+        - { run: "cat table", prints: 0 5 * * * backup }
+    - takes: { table: "0 5 * * * backup\n" }
+      shows: []
+- name: a table without a line break at its end is refused
+  calls:
+    - given: *crontab
+      takes: { table: 0 5 * * * backup }
+      refuses: the last line of the cron table has no line break

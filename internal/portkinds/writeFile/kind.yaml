@@ -1,0 +1,9 @@
+kind: writeFile
+undo: restore
+function: write_file_in_{directory}
+spec:
+  directory: { type: directory }
+takes:
+  - { name: path, type: string }
+  - { name: mode, type: mode }
+  - { name: content, type: bytes }

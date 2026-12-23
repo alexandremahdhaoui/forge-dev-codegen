@@ -1,0 +1,55 @@
+- name: a commit holds the working files and the branch and the index stay
+  calls:
+    - given: &repository
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main repository
+        - printf one > repository/file
+        - printf old > repository/removed
+        - git -C repository add .
+        - git -C repository commit --quiet --message one
+        - printf two > repository/file
+        - rm repository/removed
+        - printf run > repository/script
+        - chmod 0755 repository/script
+      takes: { parent: HEAD, content: the working directory, message: two, sign: false }
+      answers: "HASH\nfile: two\nscript with mode 0755: run\n"
+      then:
+        - { run: "git -C repository log --format=%s", prints: one }
+        - { run: "git -C repository status --short", prints: " M file\n D removed\n?? script" }
+        - { run: "ls repository/.git | grep index", prints: index }
+- name: the content of an old commit comes back for the named paths
+  calls:
+    - given: &two
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main repository
+        - printf one > repository/file
+        - printf one > repository/other
+        - git -C repository add .
+        - git -C repository commit --quiet --message one
+        - printf two > repository/file
+        - printf two > repository/other
+        - git -C repository commit --quiet --all --message two
+      takes: { parent: HEAD, content: { commit: HEAD~1, paths: [file] }, message: back, sign: false }
+      answers: "HASH\nfile: one\nother: two\n"
+- name: a path that never existed and an unknown commit are refused
+  calls:
+    - given: *two
+      takes: { parent: HEAD, content: { commit: HEAD~1, paths: [missing] }, message: back, sign: false }
+      refuses: missing exists neither now nor in HEAD~1
+    - takes: { parent: HEAD, content: { commit: nowhere, paths: [file] }, message: back, sign: false }
+      refuses: nowhere names no commit in SANDBOX/repository
+    - takes: { parent: HEAD~1, content: { commit: main, paths: [file] }, message: back, sign: false }
+      refuses: main was never part of
+- name: working files without a change answer the parent
+  calls:
+    - given: *two
+      takes: { parent: HEAD, content: the working directory, message: nothing, sign: false }
+      answers: "HASH\nfile: two\nother: two\n"
+- name: a symlink in the repository is refused
+  calls:
+    - given: *two
+      takes: { parent: HEAD, content: the working directory, message: nothing, sign: false }
+      answers: "HASH\nfile: two\nother: two\n"
+    - given: ["ln -s file repository/link"]
+      takes: { parent: HEAD, content: the working directory, message: link, sign: false }
+      refuses: link

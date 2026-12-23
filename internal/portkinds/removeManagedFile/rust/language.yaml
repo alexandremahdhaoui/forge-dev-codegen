@@ -1,0 +1,2 @@
+crates:
+  system: [rustix, serde, serde_json, sha2]

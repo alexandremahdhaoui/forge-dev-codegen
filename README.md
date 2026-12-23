@@ -104,6 +104,63 @@ adapter without settings has no `spec`.
 | `<language>/language.yaml` | the crates each adapter needs |
 | `<language>/body.rs` | the body of each adapter |
 
+### Kinds of a command
+
+A kind with the key `function` belongs to a command of a command line
+tool. The kind becomes one function, and `function` holds the pattern of
+its name. Each value below `spec` names a parameter of the tool.
+
+```yaml
+kind: writeManagedFile
+undo: restore
+function: write_managed_file_in_{directory}
+spec:
+  directory: { type: directory }
+takes:
+  - { name: path, type: string }
+  - { name: mode, type: mode }
+  - { name: content, type: bytes }
+```
+
+`undo` says how a change goes back. A kind without `undo` only reads.
+
+| `undo` | Meaning | Order in a run |
+|---|---|---|
+| `keep` | the change stays when a later change fails | first |
+| `restore` | the old state comes back when a later change fails | second |
+| `impossible` | nothing brings the old state back | last |
+
+| Kind | `undo` | What the function does |
+|---|---|---|
+| `readFile` | none | reads one file below a directory |
+| `writeFile` | `restore` | writes one file below a directory |
+| `writeManagedFile` | `restore` | writes one file, and refuses a file that somebody else wrote or edited |
+| `removeManagedFile` | `restore` | removes one file that the tool wrote |
+| `readCronTable` | none | reads the cron table of the user |
+| `writeCronTable` | `restore` | replaces the cron table of the user |
+| `gitFetch` | none | fetches one branch, and can refuse a commit without an allowed signature |
+| `gitBuildCommit` | none | builds a commit and moves no branch |
+| `gitBuildMerge` | none | merges two commits into a new one and moves no branch |
+| `gitClone` | `keep` | clones a repository once |
+| `gitMoveBranch` | `restore` | moves the branch, the index and the working files to a commit |
+| `gitPush` | `impossible` | pushes one commit to a branch of a remote |
+| `runProgram` | `impossible` | starts a program |
+
+A controller fills a list of changes. The generated run checks the whole
+list, shows it and performs it. The run writes a log to the state
+directory of the tool before the first change. When a kill, an error or a
+full disk stops a run, the next start reads the log and brings the old
+state back or finishes the run. A file that a person edited in the
+meantime stays, and the report names it. The state directory also holds
+`written.json`, the list of all managed files with their checksums.
+
+A run needs a Linux file system that can exchange two files in one step.
+Any other file system is refused by name, and every change goes back.
+
+`language.yaml` of such a kind holds two more keys. `helpers` names the
+shared modules that the body uses. `states` names the Rust structs that
+describe a state outside of files, such as a branch.
+
 ## Build and test
 
 ```sh

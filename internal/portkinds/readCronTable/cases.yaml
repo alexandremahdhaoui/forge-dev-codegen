@@ -1,0 +1,16 @@
+- name: a missing table is an empty table and a table answers its lines
+  calls:
+    - given:
+        - |
+          printf '#!/bin/sh\nif [ -e "${0%%/*}/table" ]; then exec cat "${0%%/*}/table"; fi\necho "no crontab for sample" >&2\nexit 1\n' > program
+        - chmod +x program
+      answers: ""
+    - given: ["echo '0 5 * * * backup' > table"]
+      answers: "0 5 * * * backup\n"
+- name: another failure is no empty table
+  calls:
+    - given:
+        - |
+          printf '#!/bin/sh\necho "you may not use this program" >&2\nexit 1\n' > program
+        - chmod +x program
+      refuses: "reading the cron table: SANDBOX/program ended with exit status: 1: you may not use this program"

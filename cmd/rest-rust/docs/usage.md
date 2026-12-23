@@ -150,8 +150,8 @@ of an `x-store` schema, the subscribe port of the operation's own
 stream, a port some operation declares, or a port another cell
 provides. A declaration is an object naming a `kind`. A port kind is the
 ready definition of a port. The name of a kind is the action the port
-performs. The kinds are `countUp`, `readClock`, `readConfig` and
-`verifyToken`, and `internal/portkinds` holds one directory for each.
+performs. The kinds of a server are `countUp`, `readClock`, `readConfig`
+and `verifyToken`, and `internal/portkinds` holds one directory for each.
 
 ```yaml
 x-ports:

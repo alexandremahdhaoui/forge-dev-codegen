@@ -1,0 +1,675 @@
+{{ .Header }}
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+{{ range .StateImports -}}
+use {{ $.CratePath }}adapter::{{ . }};
+{{ end -}}
+use {{ .CratePath }}adapter::run_files::{self, Found, Place};
+use {{ .CratePath }}adapter::run_programs::Programs;
+use {{ .CratePath }}port::failure::Cause;
+use {{ .CratePath }}port::run::RunError;
+use {{ .CratePath }}types::run::{RunReport, ShownChange};
+
+const TOOL: &str = "{{ .Tool }}";
+const VERSION: u32 = 1;
+const NEW: &str = "run.new";
+const STAGE: &str = "run.stage";
+const SWAP: &str = "run.swap";
+const DONE: &str = "run.done";
+const WRITTEN: &str = "written.json";
+const PRIVATE: u32 = 0o600;
+
+type Fingerprint = Option<String>;
+
+pub trait Keep: Send {
+    fn place(&self) -> Result<Place, Cause>;
+    fn show(&self) -> ShownChange;
+    fn add(&self, programs: &Programs, hidden: &Place) -> Result<(), Cause>;
+}
+
+pub trait Restore {
+    fn plan(&self, programs: &Programs, plan: &mut Plan) -> Result<(), Cause>;
+}
+
+pub trait Tracked {
+    fn name(&self) -> String;
+    fn read(&self, programs: &Programs) -> Result<Vec<u8>, Cause>;
+    fn write(&self, programs: &Programs, from: &[u8], to: &[u8], file_with_to: &Path) -> Result<(), Cause>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum State {
+{{- range .States }}
+    {{ . }}({{ . }}),
+{{- end }}
+}
+
+impl State {
+    fn tracked(&self) -> &dyn Tracked {
+        match {{ if .States }}self{{ else }}*self{{ end }} {
+{{- range .States }}
+            Self::{{ . }}(state) => state,
+{{- end }}
+        }
+    }
+}
+
+pub struct NewFile {
+    pub mode: u32,
+    pub content: Vec<u8>,
+}
+
+struct FileChange {
+    place: Place,
+    old: Fingerprint,
+    new: Option<NewFile>,
+}
+
+struct StateChange {
+    state: State,
+    old: Vec<u8>,
+    new: Vec<u8>,
+}
+
+pub struct Plan {
+    state_dir: PathBuf,
+    keeps: Vec<(Place, Box<dyn Keep>)>,
+    files: Vec<FileChange>,
+    states: Vec<StateChange>,
+    shown: Vec<ShownChange>,
+    written: BTreeMap<Place, String>,
+    recorded: BTreeMap<Place, String>,
+}
+
+impl Plan {
+    pub fn new(state_dir: &Path) -> Result<Self, Cause> {
+        let recorded = read_written_files(state_dir)?;
+        Ok(Self {
+            state_dir: state_dir.to_path_buf(),
+            keeps: Vec::new(),
+            files: Vec::new(),
+            states: Vec::new(),
+            shown: Vec::new(),
+            written: recorded.clone(),
+            recorded,
+        })
+    }
+
+    pub fn keep(&mut self, keep: Box<dyn Keep>) -> Result<(), Cause> {
+        let place = keep.place()?;
+        self.refuse_a_second_change(&place)?;
+        if !run_files::exists(&place)? {
+            self.shown.push(keep.show());
+            self.keeps.push((place, keep));
+        }
+        Ok(())
+    }
+
+    pub fn write(&mut self, place: Place, new: NewFile) -> Result<(), Cause> {
+        if new.mode > 0o777 {
+            return Err(Cause::new(format!("{:o} is no mode for {place}", new.mode)));
+        }
+        self.change_file(place, Some(new))
+    }
+
+    pub fn write_managed(&mut self, place: Place, new: NewFile) -> Result<(), Cause> {
+        let wanted = fingerprint_of(new.mode, &new.content);
+        let recorded = self.recorded.get(&place).cloned();
+        let current = current_file(&place)?.0;
+        if current.is_some() && current.as_ref() != Some(&wanted) {
+            if recorded.as_ref() == Some(&wanted) {
+                return Ok(());
+            }
+            refuse_a_file_of_somebody_else(&place, &current, &recorded)?;
+        }
+        self.written.insert(place.clone(), wanted);
+        self.write(place, new)
+    }
+
+    pub fn remove_managed(&mut self, place: Place) -> Result<(), Cause> {
+        let recorded = self.recorded.get(&place).cloned();
+        let current = current_file(&place)?.0;
+        if current.is_some() {
+            refuse_a_file_of_somebody_else(&place, &current, &recorded)?;
+        }
+        self.written.remove(&place);
+        self.change_file(place, None)
+    }
+
+    pub fn replace(&mut self, place: Place, known: Option<(bool, Vec<u8>)>, new: Option<NewFile>) -> Result<(), Cause> {
+        let current = match run_files::look(&place)? {
+            Found::File { mode, content, .. } => Some((mode & 0o100 != 0, content)),
+            Found::Nothing => None,
+            Found::Other { .. } => return Err(Cause::new(format!("{place} is not a regular file"))),
+        };
+        if current != known {
+            return Err(Cause::new(format!("{place} was edited in the meantime, start the command again")));
+        }
+        self.change_file(place, new)
+    }
+
+    pub fn change_state(&mut self, programs: &Programs, state: State, new: Vec<u8>) -> Result<bool, Cause> {
+        let old = state.tracked().read(programs)?;
+        if old == new {
+            return Ok(false);
+        }
+        if self.states.iter().any(|change| change.state == state) {
+            return Err(Cause::new(format!("two changes name {}", state.tracked().name())));
+        }
+        self.states.push(StateChange { state, old, new });
+        Ok(true)
+    }
+
+    pub fn show(&mut self, shown: ShownChange) {
+        self.shown.push(shown);
+    }
+
+    pub fn shown(&self) -> &[ShownChange] {
+        &self.shown
+    }
+
+    pub fn finish(mut self) -> Result<Self, Cause> {
+        if self.written != self.recorded {
+            let content = write_written_files(&self.written)?;
+            let shown = self.shown.len();
+            let place = Place::new(&self.state_dir, WRITTEN)?;
+            let new = NewFile { mode: PRIVATE, content };
+            if self.state_dir.is_dir() {
+                self.change_file(place, Some(new))?;
+            } else {
+                let (old, new) = (None, Some(new));
+                self.files.push(FileChange { place, old, new });
+            }
+            self.shown.truncate(shown);
+        }
+        Ok(self)
+    }
+
+    fn change_file(&mut self, place: Place, new: Option<NewFile>) -> Result<(), Cause> {
+        self.refuse_a_second_change(&place)?;
+        let (old, before) = current_file(&place)?;
+        if old == fingerprint_of_new(new.as_ref()) {
+            return Ok(());
+        }
+        let action = match (&old, &new) {
+            (None, _) => "create",
+            (_, None) => "remove",
+            _ => "change",
+        };
+        self.shown.push(ShownChange {
+            action: action.to_string(),
+            target: place.to_string(),
+            before,
+            after: new.as_ref().map(|new| new.content.clone()),
+        });
+        self.files.push(FileChange { place, old, new });
+        Ok(())
+    }
+
+    fn refuse_a_second_change(&self, place: &Place) -> Result<(), Cause> {
+        let files = self.files.iter().map(|change| &change.place);
+        if files.chain(self.keeps.iter().map(|(place, _)| place)).any(|other| other.path() == place.path()) {
+            return Err(Cause::new(format!("two changes name {place}")));
+        }
+        Ok(())
+    }
+
+    fn is_empty(&self) -> bool {
+        self.keeps.is_empty() && self.files.is_empty() && self.states.is_empty()
+    }
+
+    fn log(&self) -> Result<Log, Cause> {
+        let time = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        let places = self.keeps.iter().map(|(place, _)| place);
+        let mut directories = BTreeSet::new();
+        for place in places.clone().chain(self.files.iter().map(|change| &change.place)) {
+            for directory in place.directories_above() {
+                if run_files::exists(&directory)? {
+                    break;
+                }
+                directories.insert(directory);
+            }
+        }
+        Ok(Log {
+            version: VERSION,
+            run: format!("{TOOL}-{}", time.as_nanos()),
+            directories: directories.into_iter().collect(),
+            keeps: places.cloned().collect(),
+            files: self
+                .files
+                .iter()
+                .map(|change| LoggedFile {
+                    place: change.place.clone(),
+                    old: change.old.clone(),
+                    new: fingerprint_of_new(change.new.as_ref()),
+                })
+                .collect(),
+            states: self
+                .states
+                .iter()
+                .map(|change| LoggedState {
+                    state: change.state.clone(),
+                    old: checksum(&change.old),
+                    new: checksum(&change.new),
+                })
+                .collect(),
+        })
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Log {
+    version: u32,
+    run: String,
+    directories: Vec<Place>,
+    keeps: Vec<Place>,
+    files: Vec<LoggedFile>,
+    states: Vec<LoggedState>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoggedFile {
+    place: Place,
+    old: Fingerprint,
+    new: Fingerprint,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoggedState {
+    state: State,
+    old: String,
+    new: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenFiles {
+    version: u32,
+    files: Vec<WrittenFile>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenFile {
+    place: Place,
+    checksum: String,
+}
+
+pub struct Journal<'a> {
+    pub state_dir: &'a Path,
+    pub programs: &'a Programs,
+}
+
+impl Journal<'_> {
+    pub fn recover(&self) -> Result<RunReport, Cause> {
+        run_files::remove_if_present(&self.place(NEW)?)?;
+        if let Some(log) = self.read_log(DONE)? {
+            let kept = self.clean(&log)?;
+            let finished = log.changes(self.state_dir);
+            return Ok(RunReport { finished, kept, ..RunReport::default() });
+        }
+        if let Some(log) = self.read_log(SWAP)? {
+            let kept = self.go_back(&log)?;
+            let taken_back = log.changes(self.state_dir);
+            return Ok(RunReport { taken_back, kept, ..RunReport::default() });
+        }
+        if let Some(log) = self.read_log(STAGE)? {
+            self.discard(&log)?;
+        }
+        Ok(RunReport::default())
+    }
+
+    pub fn holds_a_stopped_run(&self) -> Result<bool, Cause> {
+        for name in [STAGE, SWAP, DONE] {
+            if run_files::exists(&self.place(name)?)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    pub fn perform(&self, plan: &Plan) -> Result<RunReport, RunError> {
+        if plan.is_empty() {
+            return Ok(RunReport::default());
+        }
+        let log = plan.log().map_err(|source| RunError::Refused { source })?;
+        let result = self
+            .write_log(&log)
+            .and_then(|()| self.stage(&log, plan))
+            .and_then(|()| self.enter_phase(STAGE, SWAP))
+            .and_then(|()| self.swap(&log, plan))
+            .and_then(|()| self.rename_log(SWAP, DONE));
+        if let Err(source) = result {
+            return Err(match self.recover() {
+                Ok(report) => RunError::WentBack { report, source },
+                Err(second) => RunError::Stopped {
+                    source: second.during(format!("{}. Going back", source.chain())),
+                },
+            });
+        }
+        self.sync_state_dir()
+            .and_then(|()| self.clean(&log))
+            .map(|kept| RunReport { kept, ..RunReport::default() })
+            .map_err(|source| RunError::Stopped { source })
+    }
+
+    fn place(&self, name: &str) -> Result<Place, Cause> {
+        Place::new(self.state_dir, name)
+    }
+
+    fn read_log(&self, name: &str) -> Result<Option<Log>, Cause> {
+        let place = self.place(name)?;
+        match run_files::look(&place)? {
+            Found::Nothing => Ok(None),
+            Found::File { content, .. } => read_versioned(&place, &content).map(Some),
+            Found::Other { .. } => Err(Cause::new(format!("{place} is not a regular file"))),
+        }
+    }
+
+    fn write_log(&self, log: &Log) -> Result<(), Cause> {
+        let text = serde_json::to_vec(log).map_err(|error| Cause::of("writing the log", error))?;
+        run_files::write_new_file(&self.place(NEW)?, PRIVATE, &text)?;
+        self.enter_phase(NEW, STAGE)
+    }
+
+    fn enter_phase(&self, from: &str, to: &str) -> Result<(), Cause> {
+        self.rename_log(from, to)?;
+        self.sync_state_dir()
+    }
+
+    fn rename_log(&self, from: &str, to: &str) -> Result<(), Cause> {
+        run_files::rename_without_replacing(&self.place(from)?, &self.place(to)?)
+    }
+
+    fn sync_state_dir(&self) -> Result<(), Cause> {
+        run_files::sync_directory(&self.place(STAGE)?.directory())
+    }
+
+    fn state_file(&self, number: usize, side: &str) -> Result<Place, Cause> {
+        self.place(&format!("run.{number}.{side}"))
+    }
+
+    fn stage(&self, log: &Log, plan: &Plan) -> Result<(), Cause> {
+        for directory in &log.directories {
+            run_files::create_directory(directory)?;
+        }
+        for (place, keep) in &plan.keeps {
+            let hidden = place.hidden(&log.run);
+            keep.add(self.programs, &hidden)?;
+            run_files::rename_without_replacing(&hidden, place)?;
+        }
+        for change in &plan.files {
+            if let Some(new) = &change.new {
+                run_files::write_new_file(&change.place.hidden(&log.run), new.mode, &new.content)?;
+            }
+        }
+        for (number, change) in plan.states.iter().enumerate() {
+            run_files::write_new_file(&self.state_file(number, "old")?, PRIVATE, &change.old)?;
+            run_files::write_new_file(&self.state_file(number, "new")?, PRIVATE, &change.new)?;
+        }
+        log.sync_directories()?;
+        if !plan.states.is_empty() {
+            self.sync_state_dir()?;
+        }
+        for file in &log.files {
+            @step "check {}", file.place
+            if fingerprint(&file.place)? != file.old {
+                return Err(edited(&file.place));
+            }
+            if fingerprint(&file.place.hidden(&log.run))? != file.new {
+                return Err(Cause::new(format!(
+                    "the file system of {} did not keep the mode or the content",
+                    file.place.directory()
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn swap(&self, log: &Log, plan: &Plan) -> Result<(), Cause> {
+        for file in &log.files {
+            let hidden = file.place.hidden(&log.run);
+            match (&file.old, &file.new) {
+                (Some(_), Some(_)) => run_files::exchange(&file.place, &hidden)?,
+                (None, _) => run_files::rename_without_replacing(&hidden, &file.place)?,
+                (Some(_), None) => run_files::rename_without_replacing(&file.place, &hidden)?,
+            }
+        }
+        for (number, change) in plan.states.iter().enumerate() {
+            let state = change.state.tracked();
+            let new = self.state_file(number, "new")?.path();
+            @step "write {}", state.name()
+            if state.read(self.programs)? != change.old {
+                return Err(edited(state.name()));
+            }
+            state.write(self.programs, &change.old, &change.new, &new)?;
+        }
+        log.sync_directories()?;
+        for file in &log.files {
+            @step "check the old file of {}", file.place
+            if fingerprint(&file.place.hidden(&log.run))? != file.old {
+                return Err(edited(&file.place));
+            }
+        }
+        Ok(())
+    }
+
+    fn clean(&self, log: &Log) -> Result<Vec<String>, Cause> {
+        let mut kept = Vec::new();
+        for file in &log.files {
+            let hidden = file.place.hidden(&log.run);
+            match fingerprint(&hidden)? {
+                None => {}
+                found if found == file.old => run_files::remove_file(&hidden)?,
+                Some(_) => kept.push(another_version(&file.place, &hidden)),
+            }
+        }
+        self.forget(log, DONE)?;
+        Ok(kept)
+    }
+
+    fn discard(&self, log: &Log) -> Result<(), Cause> {
+        for file in log.files.iter().rev() {
+            run_files::remove_if_present(&file.place.hidden(&log.run))?;
+        }
+        for place in &log.keeps {
+            run_files::remove_unfinished_directory(&place.hidden(&log.run))?;
+        }
+        log.remove_directories()?;
+        self.forget(log, STAGE)
+    }
+
+    fn go_back(&self, log: &Log) -> Result<Vec<String>, Cause> {
+        let mut kept = Vec::new();
+        for (number, change) in log.states.iter().enumerate().rev() {
+            kept.extend(self.put_state_back(number, change)?);
+        }
+        for file in log.files.iter().rev() {
+            kept.extend(put_file_back(file, &file.place.hidden(&log.run))?);
+        }
+        log.remove_directories()?;
+        self.forget(log, SWAP)?;
+        Ok(kept)
+    }
+
+    fn put_state_back(&self, number: usize, change: &LoggedState) -> Result<Option<String>, Cause> {
+        let state = change.state.tracked();
+        let current = state.read(self.programs)?;
+        if checksum(&current) == change.old {
+            return Ok(None);
+        }
+        let old = self.state_file(number, "old")?;
+        match run_files::look(&old)? {
+            Found::File { content, .. } if checksum(&current) == change.new && checksum(&content) == change.old => {
+                @step "put back {}", state.name()
+                state.write(self.programs, &current, &content, &old.path())?;
+                Ok(None)
+            }
+            _ => Ok(Some(format!("{} was edited after the stopped run and stays", state.name()))),
+        }
+    }
+
+    fn forget(&self, log: &Log, phase: &str) -> Result<(), Cause> {
+        for number in 0..log.states.len() {
+            run_files::remove_if_present(&self.state_file(number, "old")?)?;
+            run_files::remove_if_present(&self.state_file(number, "new")?)?;
+        }
+        log.sync_directories()?;
+        run_files::remove_file(&self.place(phase)?)?;
+        self.sync_state_dir()
+    }
+}
+
+impl Log {
+    fn changes(&self, state_dir: &Path) -> usize {
+        let written = state_dir.join(WRITTEN);
+        let files = self.files.iter().filter(|file| file.place.path() != written);
+        files.count() + self.states.len()
+    }
+
+    fn sync_directories(&self) -> Result<(), Cause> {
+        let files = self.files.iter().map(|file| &file.place);
+        let directories: BTreeSet<Place> = files
+            .chain(&self.directories)
+            .chain(&self.keeps)
+            .map(Place::directory)
+            .collect();
+        directories.iter().try_for_each(run_files::sync_directory)
+    }
+
+    fn remove_directories(&self) -> Result<(), Cause> {
+        self.directories.iter().rev().try_for_each(run_files::remove_directory_if_empty)
+    }
+}
+
+fn put_file_back(file: &LoggedFile, hidden: &Place) -> Result<Vec<String>, Cause> {
+    let target = &file.place;
+    let shown = fingerprint(target)?;
+    let swapped = match fingerprint(hidden)? {
+        Some(aside) => Some(aside) != file.new,
+        None => file.old.is_none() && shown == file.new,
+    };
+    if swapped && (shown.is_none() || shown == file.new) {
+        flip(target, hidden)?;
+        let aside = fingerprint(hidden)?;
+        if aside.is_some() && aside != file.new {
+            flip(target, hidden)?;
+        }
+    }
+    let shown = fingerprint(target)?;
+    let aside = fingerprint(hidden)?;
+    let mut kept = Vec::new();
+    if shown != file.old {
+        kept.push(format!("{target} was edited after the stopped run and stays"));
+    }
+    if aside.is_some() {
+        if aside == file.new || (aside == file.old && shown == file.old) {
+            run_files::remove_file(hidden)?;
+        } else {
+            kept.push(another_version(target, hidden));
+        }
+    }
+    Ok(kept)
+}
+
+fn flip(target: &Place, hidden: &Place) -> Result<(), Cause> {
+    match (run_files::exists(target)?, run_files::exists(hidden)?) {
+        (true, true) => run_files::exchange(target, hidden),
+        (true, false) => run_files::rename_without_replacing(target, hidden),
+        (false, true) => run_files::rename_without_replacing(hidden, target),
+        (false, false) => Ok(()),
+    }
+}
+
+fn another_version(target: &Place, hidden: &Place) -> String {
+    format!("another version of {target} is {hidden}")
+}
+
+fn edited(name: impl std::fmt::Display) -> Cause {
+    Cause::new(format!("{name} was edited during the run"))
+}
+
+fn refuse_a_file_of_somebody_else(place: &Place, current: &Fingerprint, recorded: &Fingerprint) -> Result<(), Cause> {
+    if recorded.is_none() {
+        return Err(Cause::new(format!("{TOOL} did not write {place}")));
+    }
+    if current != recorded {
+        return Err(Cause::new(format!("{place} was edited after {TOOL} wrote it")));
+    }
+    Ok(())
+}
+
+fn current_file(place: &Place) -> Result<(Fingerprint, Option<Vec<u8>>), Cause> {
+    match run_files::look(place)? {
+        Found::Nothing => Ok((None, None)),
+        Found::File { foreign: true, .. } => Err(Cause::new(format!("{place} belongs to another user"))),
+        Found::File { mode, content, .. } => Ok((Some(fingerprint_of(mode, &content)), Some(content))),
+        Found::Other { .. } => Err(Cause::new(format!("{place} is not a regular file"))),
+    }
+}
+
+fn fingerprint(place: &Place) -> Result<Fingerprint, Cause> {
+    Ok(match run_files::look(place)? {
+        Found::Nothing => None,
+        Found::File { mode, content, .. } => Some(fingerprint_of(mode, &content)),
+        Found::Other { number } => Some(format!("inode {number}")),
+    })
+}
+
+fn fingerprint_of_new(new: Option<&NewFile>) -> Fingerprint {
+    new.map(|new| fingerprint_of(new.mode, &new.content))
+}
+
+fn fingerprint_of(mode: u32, content: &[u8]) -> String {
+    format!("{mode:04o} {}", checksum(content))
+}
+
+fn checksum(content: &[u8]) -> String {
+    Sha256::digest(content).iter().fold(String::new(), |mut text, byte| {
+        let _ = write!(text, "{byte:02x}");
+        text
+    })
+}
+
+fn read_written_files(state_dir: &Path) -> Result<BTreeMap<Place, String>, Cause> {
+    if !state_dir.is_dir() {
+        return Ok(BTreeMap::new());
+    }
+    let place = Place::new(state_dir, WRITTEN)?;
+    let Found::File { content, .. } = run_files::look(&place)? else {
+        return Ok(BTreeMap::new());
+    };
+    let written: WrittenFiles = read_versioned(&place, &content)?;
+    Ok(written.files.into_iter().map(|file| (file.place, file.checksum)).collect())
+}
+
+fn write_written_files(written: &BTreeMap<Place, String>) -> Result<Vec<u8>, Cause> {
+    let files = written.iter().map(|(place, checksum)| WrittenFile {
+        place: place.clone(),
+        checksum: checksum.clone(),
+    });
+    serde_json::to_vec_pretty(&WrittenFiles {
+        version: VERSION,
+        files: files.collect(),
+    })
+    .map_err(|error| Cause::of("writing the list of written files", error))
+}
+
+fn read_versioned<T: for<'a> Deserialize<'a>>(place: &Place, content: &[u8]) -> Result<T, Cause> {
+    let read = |error| Cause::of(format!("{place} is damaged, nothing was changed"), error);
+    let value: serde_json::Value = serde_json::from_slice(content).map_err(read)?;
+    if value["version"] != VERSION {
+        return Err(Cause::new(format!("another version of {TOOL} wrote {place}")));
+    }
+    serde_json::from_value(value).map_err(read)
+}

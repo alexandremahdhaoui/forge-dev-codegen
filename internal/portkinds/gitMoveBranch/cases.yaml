@@ -1,0 +1,50 @@
+- name: the branch and the working files move together
+  calls:
+    - given: &built
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main repository
+        - printf one > repository/file
+        - printf old > repository/removed
+        - git -C repository add .
+        - git -C repository commit --quiet --message one
+        - git -C repository branch next
+        - git -C repository worktree add --quiet "$PWD/other" next
+        - printf two > other/file
+        - rm other/removed
+        - printf run > other/script
+        - chmod 0755 other/script
+        - git -C other add --all
+        - git -C other commit --quiet --message two
+      takes: { from: HEAD, to: next, message: move }
+      shows:
+        - "change SANDBOX/repository/file: one becomes two"
+        - "remove SANDBOX/repository/removed: old becomes nothing"
+        - "create SANDBOX/repository/script: nothing becomes run"
+        - move refs/heads/main in SANDBOX/repository to HASH
+      then:
+        - { run: "git -C repository status --short", prints: "" }
+        - { run: "git -C repository log --format=%s", prints: "two\none" }
+        - { run: "git -C repository reflog -1 --format=%gs", prints: move }
+        - { run: "stat -c %a repository/script", prints: "755" }
+    - takes: { from: HEAD, to: next, message: move }
+      shows: []
+- name: a working file that was edited is refused
+  calls:
+    - given: *built
+      takes: { from: HEAD, to: next, message: move }
+      shows:
+        - "change SANDBOX/repository/file: one becomes two"
+        - "remove SANDBOX/repository/removed: old becomes nothing"
+        - "create SANDBOX/repository/script: nothing becomes run"
+        - move refs/heads/main in SANDBOX/repository to HASH
+    - given: ["printf three > other/file", "git -C other commit --quiet --all --message three", "printf mine > repository/file"]
+      takes: { from: HEAD, to: next, message: move }
+      refuses: SANDBOX/repository/file was edited in the meantime, start the command again
+- name: a commit that forgets the branch is refused
+  calls:
+    - given: *built
+      takes: { from: next, to: main, message: move }
+      refuses: "SANDBOX/repository/file was edited in the meantime"
+    - given: ["git -C repository commit --quiet --allow-empty --message mine"]
+      takes: { from: HEAD, to: next, message: move }
+      refuses: does not contain the commit

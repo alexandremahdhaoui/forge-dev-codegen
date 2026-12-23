@@ -1,0 +1,674 @@
+mod support;
+
+use std::fs::{self, Permissions};
+use std::io::Write;
+use std::os::unix::fs::{symlink, PermissionsExt};
+use std::path::Path;
+use std::sync::Mutex;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+use support::*;
+
+type Edit = fn(&Path);
+
+const HIDDEN: &str = ".sample-tool-";
+const EDITED: [&str; 4] = [".bashrc", ".config/tmux/themes/dark.conf", ".local/bin/gone", ".local/bin/morning"];
+const EDITS: [(&str, Edit); 2] = [("in place", append), ("by rename", replace)];
+
+#[test]
+fn a_finished_run_reaches_the_wanted_state_and_a_second_run_changes_nothing() {
+    let (_, after, trace) = states();
+    assert_eq!(after[".bashrc"], (0o100444, "new bashrc".to_string()));
+    assert_eq!(after[".vimrc"], (0o100444, "same vimrc".to_string()));
+    assert_eq!(after[".config/tmux/themes/dark.conf"], (0o100444, "new theme".to_string()));
+    assert_eq!(after["cron"].1, "new cron line\n");
+    assert!(!after.contains_key(".local/bin/gone"));
+    let written: serde_json::Value = serde_json::from_str(&after["state/written.json"].1).unwrap();
+    let names: Vec<&str> = written["files"].as_array().unwrap().iter().map(|file| file["place"]["name"].as_str().unwrap()).collect();
+    assert_eq!(names, [".bashrc", ".config/tmux/themes/dark.conf", ".local/bin/morning"]);
+    assert_eq!(after.keys().filter(|name| name.starts_with("state/")).count(), 1);
+    let sandbox = Sandbox::new();
+    finish(sandbox.apply());
+    assert_eq!(steps(sandbox.apply()).len(), 0);
+    println!("REPORT steps of one run: {}, commit is step {}", trace.len(), commit_step(&trace));
+    sandbox.delete();
+}
+
+#[test]
+fn a_kill_before_each_step_ends_in_the_state_before_or_after() {
+    let (before, after, trace) = states();
+    let commit = commit_step(&trace);
+    let cases = Counts::<2>::new();
+    each(&all_steps(&trace), |&step| {
+        let sandbox = Sandbox::new();
+        kill_at(sandbox.apply(), step).unwrap();
+        let warned = text(&finish(sandbox.command(&["warning"])));
+        let done = |words: &str, name: &str| trace[..step - 1].iter().any(|line| line.contains(words) && line.ends_with(name));
+        let logged = done(" rename ", "/run.stage") && !done(" remove ", "/run.done");
+        assert_eq!(warned.contains("a run stopped before its end"), logged, "{}", trace[step - 1]);
+        let output = finish(sandbox.recover());
+        assert_eq!(code(&output), 0, "step {step}: {}", text(&output));
+        let wanted = if step <= commit { &before } else { &after };
+        assert_eq!(&sandbox.everything(), wanted, "{}", trace[step - 1]);
+        cases.add(usize::from(step > commit));
+        sandbox.delete();
+    });
+    println!("REPORT kill at each step: back to before and finished {:?}", cases.all());
+}
+
+#[test]
+fn a_kill_during_recovery_is_recovered_by_the_next_start() {
+    let (before, after, trace) = states();
+    let commit = commit_step(&trace);
+    let cases = Counts::<1>::new();
+    each(&all_steps(&trace), |&step| {
+        for second in 1.. {
+            let sandbox = Sandbox::new();
+            kill_at(sandbox.apply(), step).unwrap();
+            let killed = kill_at(sandbox.recover(), second).is_some();
+            let output = finish(sandbox.recover());
+            assert_eq!(code(&output), 0, "steps {step} {second}: {}", text(&output));
+            let wanted = if step <= commit { &before } else { &after };
+            assert_eq!(&sandbox.everything(), wanted, "steps {step} and {second}");
+            sandbox.delete();
+            if !killed {
+                break;
+            }
+            cases.add(0);
+        }
+    });
+    println!("REPORT kill of a run and kill of its recovery: {:?}", cases.all());
+}
+
+#[test]
+fn an_error_at_each_step_goes_back_at_once() {
+    let (before, after, trace) = states();
+    let commit = commit_step(&trace);
+    let cases = Counts::<2>::new();
+    each(&all_steps(&trace), |&step| {
+        let sandbox = Sandbox::new();
+        let mut command = sandbox.apply();
+        command.env("FAIL_AT", step.to_string());
+        let output = finish(command);
+        let at = &trace[step - 1];
+        assert!(text(&output).contains("injected failure"), "{at}: {}", text(&output));
+        if step <= commit {
+            assert_eq!(code(&output), WENT_BACK, "{at}: {}", text(&output));
+            assert_eq!(sandbox.everything(), before, "{at}");
+        } else {
+            assert_eq!(code(&output), STOPPED, "{at}: {}", text(&output));
+            assert_eq!(code(&finish(sandbox.recover())), 0);
+            assert_eq!(sandbox.everything(), after, "{at}");
+        }
+        cases.add(usize::from(step > commit));
+        sandbox.delete();
+    });
+    println!("REPORT error at each step: went back and finished later {:?}", cases.all());
+}
+
+#[test]
+fn a_kill_at_a_random_time_ends_in_the_state_before_or_after() {
+    let (before, after, trace) = states();
+    let sandbox = Sandbox::new();
+    let start = Instant::now();
+    finish(sandbox.apply());
+    let longest = start.elapsed().as_micros() as u64 * 4;
+    sandbox.delete();
+    let numbers: Vec<u64> = (0..2000).collect();
+    let cases = Counts::<4>::new();
+    each(&numbers, |number| {
+        let sandbox = Sandbox::new();
+        let mut child = sandbox.apply().spawn().unwrap();
+        sleep(Duration::from_micros(number * 7919 % longest));
+        let _ = child.kill();
+        child.wait().unwrap();
+        let found = sandbox.everything();
+        if found != before && found != after {
+            cases.add(2);
+        }
+        let (output, refused) = recover_when_free(&sandbox);
+        if refused > 0 {
+            cases.add(3);
+        }
+        assert_eq!(code(&output), 0, "{}", text(&output));
+        let found = sandbox.everything();
+        assert!(found == before || found == after, "case {number}: {found:?}");
+        cases.add(usize::from(found == after));
+        sandbox.delete();
+    });
+    let [back, finished, in_the_middle, waited] = cases.all();
+    assert!(in_the_middle > trace.len(), "only {in_the_middle} kills hit a run in the middle");
+    println!("REPORT random kill within {longest} microseconds: {back} before, {finished} after, {in_the_middle} hit a half finished run, {waited} waited for a started program");
+}
+
+#[test]
+fn a_crontab_program_that_outlives_the_killed_run_blocks_the_recovery_until_it_ends() {
+    let (before, after, _) = states();
+    let blocked = Counts::<1>::new();
+    let delays: Vec<u64> = (0..32).map(|number| 40 + number * 20).collect();
+    each(&delays, |delay| {
+        let sandbox = Sandbox::new();
+        let mut child = sandbox.apply().env("CRON_DELAY", "0.15").spawn().unwrap();
+        sleep(Duration::from_millis(*delay));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        if code(&finish(sandbox.recover())) == BUSY {
+            blocked.add(0);
+        }
+        let (output, _) = recover_when_free(&sandbox);
+        assert_eq!(code(&output), 0);
+        let found = sandbox.everything();
+        assert!(found == before || found == after, "{found:?}");
+        sandbox.delete();
+    });
+    let [blocked] = blocked.all();
+    assert!(blocked > 0);
+    println!("REPORT kill with a slow crontab: {}, the first recovery was refused {blocked} times", delays.len());
+}
+
+fn append(path: &Path) {
+    if save_in_place(path).is_err() {
+        replace(path);
+    }
+}
+
+fn replace(path: &Path) {
+    if path.parent().is_some_and(Path::exists) {
+        save_by_rename(path).unwrap();
+    }
+}
+
+fn save_in_place(path: &Path) -> std::io::Result<()> {
+    let permissions = fs::metadata(path)?.permissions();
+    fs::set_permissions(path, Permissions::from_mode(0o644))?;
+    let mut file = fs::OpenOptions::new().append(true).open(path)?;
+    file.write_all(b" USER EDIT")?;
+    file.set_permissions(permissions)
+}
+
+fn save_by_rename(path: &Path) -> std::io::Result<()> {
+    let new = path.with_file_name("editor-file");
+    fs::write(&new, "USER EDIT")?;
+    fs::rename(new, path)
+}
+
+fn edits_at(steps: &[usize]) -> Vec<(&'static str, &'static str, Edit, usize)> {
+    let mut cases = Vec::new();
+    for name in EDITED {
+        for (style, edit) in EDITS {
+            cases.extend(steps.iter().map(|step| (name, style, edit, *step)));
+        }
+    }
+    cases
+}
+
+fn holds_the_edit(path: &Path) -> bool {
+    fs::read_to_string(path).is_ok_and(|content| content.contains("USER EDIT"))
+}
+
+fn somewhere_holds_the_edit(sandbox: &Sandbox) -> bool {
+    sandbox.everything().values().any(|(_, content)| content.contains("USER EDIT"))
+}
+
+#[test]
+fn an_edit_between_a_kill_and_the_recovery_is_never_overwritten() {
+    let (before, after, trace) = states();
+    let cases = Counts::<1>::new();
+    each(&edits_at(&all_steps(&trace)), |(name, _, edit, step)| {
+        let sandbox = Sandbox::new();
+        kill_at(sandbox.apply(), *step).unwrap();
+        let path = sandbox.home.join(name);
+        edit(&path);
+        if !path.exists() {
+            return sandbox.delete();
+        }
+        let edited = fs::read_to_string(&path).unwrap();
+        assert!(edited.contains("USER EDIT"));
+        assert_eq!(code(&finish(sandbox.recover())), 0);
+        assert_eq!(fs::read_to_string(&path).unwrap(), edited, "{name} at {step}");
+        let mut found = sandbox.everything();
+        found.retain(|key, _| !key.contains(HIDDEN));
+        let same_as = |wanted: &Snapshot| {
+            let (mut wanted, mut found) = (wanted.clone(), found.clone());
+            for part in Path::new(name).ancestors() {
+                wanted.remove(&part.display().to_string());
+                found.remove(&part.display().to_string());
+            }
+            wanted == found
+        };
+        assert!(same_as(&before) || same_as(&after), "{name} at {step}: {found:?}");
+        cases.add(0);
+        sandbox.delete();
+    });
+    println!("REPORT edit between kill and recovery: {:?}", cases.all());
+}
+
+#[test]
+fn an_edit_at_any_step_of_the_run_is_at_its_place_afterwards() {
+    let (_, _, trace) = states();
+    let results = Counts::<6>::new();
+    let lost = Mutex::new(Vec::new());
+    each(&edits_at(&all_steps(&trace)), |(name, style, edit, step)| {
+        let sandbox = Sandbox::new();
+        let (child, line) = stop_at(sandbox.apply(), *step).unwrap();
+        let path = sandbox.home.join(name);
+        edit(&path);
+        let edited = path.exists();
+        let exit = code(&go_on(child));
+        assert_eq!(code(&finish(sandbox.recover())), 0);
+        if edited {
+            results.add(exit as usize);
+            if !holds_the_edit(&path) {
+                lost.lock().unwrap().push(format!("{name} {style}: {line}"));
+            }
+        }
+        sandbox.delete();
+    });
+    let lost = lost.into_inner().unwrap();
+    let [finished, _, back, open, ..] = results.all();
+    println!("REPORT edit during the run: {}, finished {finished}, went back {back}, open {open}, lost {}", finished + back + open, lost.len());
+    assert!(lost.is_empty(), "{lost:#?}");
+}
+
+#[test]
+fn a_save_at_a_random_time_during_the_run_is_at_its_place_afterwards() {
+    let sandbox = Sandbox::new();
+    let (child, _) = stop_at(sandbox.apply(), 1).unwrap();
+    let start = Instant::now();
+    go_on(child);
+    let longest = start.elapsed().as_micros() as u64 * 3;
+    sandbox.delete();
+    let results = Counts::<6>::new();
+    let numbers: Vec<u64> = (0..2000).collect();
+    each(&numbers, |number| {
+        let name = EDITED[*number as usize % 4];
+        let save = if number / 4 % 2 == 0 { save_in_place } else { save_by_rename };
+        let sandbox = Sandbox::new();
+        let (mut child, _) = stop_at(sandbox.apply(), 1).unwrap();
+        drop(child.stdin.take());
+        sleep(Duration::from_micros(number * 7919 % longest));
+        let path = sandbox.home.join(name);
+        let saved = save(&path).is_ok();
+        let exit = code(&child.wait_with_output().unwrap());
+        assert_eq!(code(&finish(sandbox.recover())), 0);
+        if saved {
+            assert!(holds_the_edit(&path), "{name} {number}");
+            results.add(exit as usize);
+        } else {
+            results.add(REFUSED as usize);
+        }
+        sandbox.delete();
+    });
+    let [finished, no_file, back, open, ..] = results.all();
+    println!("REPORT save at a random time within {longest} microseconds: finished {finished}, went back {back}, open {open}, the editor had no file to open {no_file}, lost 0");
+}
+
+#[test]
+fn an_edit_at_any_step_of_the_recovery_is_never_lost() {
+    let (_, _, trace) = states();
+    let commit = commit_step(&trace);
+    let first_flip = trace.iter().position(|line| line.contains(" exchange ")).unwrap() + 1;
+    let cases = Counts::<3>::new();
+    each(&edits_at(&[first_flip + 2, commit]), |(name, style, edit, killed)| {
+        for step in 1.. {
+            let sandbox = Sandbox::new();
+            kill_at(sandbox.apply(), *killed).unwrap();
+            let Some((child, line)) = stop_at(sandbox.recover(), step) else {
+                return sandbox.delete();
+            };
+            let path = sandbox.home.join(name);
+            edit(&path);
+            let edited = path.exists();
+            if code(&go_on(child)) == STOPPED {
+                cases.add(2);
+            }
+            assert_eq!(code(&finish(sandbox.recover())), 0);
+            if edited {
+                assert!(somewhere_holds_the_edit(&sandbox), "{name} {style}: {line}");
+                cases.add(usize::from(holds_the_edit(&path)));
+            }
+            sandbox.delete();
+        }
+    });
+    let [hidden, shown, opened] = cases.all();
+    println!("REPORT edit during the recovery: {}, at its place {shown}, in the hidden file {hidden}, second recovery needed {opened}", hidden + shown);
+}
+
+#[test]
+fn a_write_through_a_handle_that_was_open_before_the_run_is_lost_only_after_the_last_check() {
+    let (_, _, trace) = states();
+    let results = Counts::<3>::new();
+    let mut cases = Vec::new();
+    for name in [".bashrc", ".local/bin/gone", ".local/bin/morning"] {
+        let last_check = trace.iter().position(|line| line.contains("check the old file") && line.ends_with(name)).unwrap() + 1;
+        let hidden = format!("/.{}{HIDDEN}", name.rsplit('/').next().unwrap());
+        let removal = trace.iter().rposition(|line| line.contains(" remove ") && line.contains(&hidden)).unwrap() + 1;
+        cases.extend((1..=trace.len()).map(|step| (name, step, last_check, removal)));
+    }
+    each(&cases, |&(name, step, last_check, removal)| {
+        let sandbox = Sandbox::new();
+        let path = sandbox.home.join(name);
+        let permissions = fs::metadata(&path).unwrap().permissions();
+        fs::set_permissions(&path, Permissions::from_mode(0o644)).unwrap();
+        let mut handle = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        fs::set_permissions(&path, permissions).unwrap();
+        let (child, line) = stop_at(sandbox.apply(), step).unwrap();
+        handle.write_all(b" USER EDIT").unwrap();
+        drop(handle);
+        go_on(child);
+        assert_eq!(code(&finish(sandbox.recover())), 0);
+        let found = if holds_the_edit(&path) {
+            0
+        } else if somewhere_holds_the_edit(&sandbox) {
+            1
+        } else {
+            2
+        };
+        let wanted = if step <= last_check {
+            0
+        } else if step < removal {
+            1
+        } else {
+            2
+        };
+        assert_eq!(found, wanted, "{name}: {line}");
+        results.add(found);
+        sandbox.delete();
+    });
+    println!("REPORT write through an old handle, at its place, in the hidden file, lost after the removal of the old file: {:?}", results.all());
+}
+
+#[test]
+fn a_symlink_that_appears_during_the_run_never_leads_outside_the_home_directory() {
+    let (before, after, trace) = states();
+    let results = Counts::<7>::new();
+    let mut cases = Vec::new();
+    for directory in [".local/bin", ".local", ".config"] {
+        cases.extend((1..=trace.len()).map(|step| (directory, step)));
+    }
+    each(&cases, |&(directory, step)| {
+        let sandbox = Sandbox::new();
+        let outside = sandbox.root.join("outside");
+        for name in ["morning", "gone", "bin/morning", "bin/gone"] {
+            put(&outside.join(name), 0o644, "outside");
+        }
+        let untouched = snapshot(&outside);
+        let (child, line) = stop_at(sandbox.apply(), step).unwrap();
+        let path = sandbox.home.join(directory);
+        let aside = sandbox.root.join("aside");
+        fs::rename(&path, &aside).unwrap();
+        symlink(&outside, &path).unwrap();
+        results.add(code(&go_on(child)) as usize);
+        assert_eq!(snapshot(&outside), untouched, "{directory} {line}");
+        if code(&finish(sandbox.recover())) == STOPPED {
+            results.add(6);
+        }
+        assert_eq!(snapshot(&outside), untouched, "{directory} {line}");
+        fs::remove_file(&path).unwrap();
+        fs::rename(&aside, &path).unwrap();
+        let output = finish(sandbox.recover());
+        assert_eq!(code(&output), 0, "{directory} {line}: {}", text(&output));
+        let found = sandbox.everything();
+        assert!(found == before || found == after, "{directory} {line} {found:?}");
+        sandbox.delete();
+    });
+    let [finished, _, back, open, _, _, blocked] = results.all();
+    println!("REPORT symlink during the run: finished {finished}, went back at once {back}, open {open}, blocked until the link is gone {blocked}");
+}
+
+#[test]
+fn a_name_that_leaves_the_home_directory_is_refused() {
+    let sandbox = Sandbox::new();
+    let before = sandbox.everything();
+    for name in ["../outside", "/etc/outside", "a/../../outside", ""] {
+        for line in [format!("write\t0444\t{name}\tcontent"), format!("managed\t0444\t{name}\tcontent"), format!("remove\t{name}"), format!("clone\tremote\t{name}")] {
+            sandbox.list(&[&line]);
+            let output = finish(sandbox.apply());
+            assert_eq!(code(&output), REFUSED, "{line}: {}", text(&output));
+            assert!(text(&output).contains("does not name a file below"), "{line}: {}", text(&output));
+            assert_eq!(sandbox.everything(), before);
+        }
+    }
+    println!("REPORT names outside the root refused: 4 names in 4 kinds");
+    sandbox.delete();
+}
+
+#[test]
+fn a_directory_that_becomes_read_only_during_the_run_ends_in_the_state_before_or_after() {
+    let (before, after, trace) = states();
+    let results = Counts::<6>::new();
+    let mut cases = Vec::new();
+    for directory in [".local/bin", ".config", ""] {
+        cases.extend((1..=trace.len()).map(|step| (directory, step)));
+    }
+    each(&cases, |&(directory, step)| {
+        let sandbox = Sandbox::new();
+        let (child, line) = stop_at(sandbox.apply(), step).unwrap();
+        let path = sandbox.home.join(directory);
+        let mode = fs::metadata(&path).unwrap().permissions();
+        fs::set_permissions(&path, Permissions::from_mode(0o555)).unwrap();
+        results.add(code(&go_on(child)) as usize);
+        fs::set_permissions(&path, mode).unwrap();
+        let output = finish(sandbox.recover());
+        assert_eq!(code(&output), 0, "{line}: {}", text(&output));
+        let found = sandbox.everything();
+        assert!(found == before || found == after, "{directory} {line} {found:?}");
+        sandbox.delete();
+    });
+    let [finished, _, back, open, ..] = results.all();
+    println!("REPORT read only directory: finished {finished}, went back at once {back}, went back at the next start {open}");
+}
+
+#[test]
+fn a_second_run_is_refused_while_the_first_one_works() {
+    let (_, after, trace) = states();
+    each(&all_steps(&trace), |&step| {
+        let sandbox = Sandbox::new();
+        let (child, _) = stop_at(sandbox.apply(), step).unwrap();
+        let during = sandbox.everything();
+        assert_eq!(code(&finish(sandbox.apply())), BUSY);
+        assert_eq!(text(&finish(sandbox.command(&["warning"]))), "\n");
+        assert_eq!(sandbox.everything(), during);
+        assert_eq!(code(&go_on(child)), 0);
+        assert_eq!(sandbox.everything(), after);
+        sandbox.delete();
+    });
+    println!("REPORT second run refused: {}", trace.len());
+}
+
+#[test]
+fn a_symlink_at_the_target_or_in_a_directory_above_it_is_refused_before_any_change() {
+    for link in [".bashrc", ".config"] {
+        let sandbox = Sandbox::new();
+        let path = sandbox.home.join(link);
+        let real = sandbox.root.join("real");
+        fs::rename(&path, &real).unwrap();
+        symlink(&real, &path).unwrap();
+        let output = finish(sandbox.apply());
+        assert_eq!(code(&output), REFUSED, "{link}: {}", text(&output));
+        assert_eq!(fs::read_to_string(sandbox.home.join(".local/bin/gone")).unwrap(), "old gone");
+        assert!(!sandbox.state.join("run.stage").exists());
+        sandbox.delete();
+    }
+    println!("REPORT symlinks refused: 2");
+}
+
+#[test]
+fn a_damaged_log_stops_the_recovery_and_changes_nothing() {
+    let trace = states().2;
+    let killed = || {
+        let sandbox = Sandbox::new();
+        kill_at(sandbox.apply(), commit_step(&trace)).unwrap();
+        sandbox
+    };
+    let sandbox = killed();
+    let whole = fs::read(sandbox.state.join("run.swap")).unwrap();
+    sandbox.delete();
+    let lengths: Vec<usize> = (0..whole.len()).collect();
+    each(&lengths, |&length| {
+        if length % 100 > 0 {
+            return;
+        }
+        let sandbox = killed();
+        let log = sandbox.state.join("run.swap");
+        let whole = fs::read(&log).unwrap();
+        for length in length..(length + 100).min(whole.len()) {
+            fs::write(&log, &whole[..length]).unwrap();
+            let before = sandbox.everything();
+            assert_eq!(code(&finish(sandbox.recover())), STOPPED, "length {length}");
+            assert_eq!(sandbox.everything(), before);
+        }
+        sandbox.delete();
+    });
+    println!("REPORT cut log refused: {}", whole.len());
+    let sandbox = killed();
+    let log = sandbox.state.join("run.swap");
+    let whole = fs::read_to_string(&log).unwrap();
+    for (old, new, said) in [
+        ("\"version\":1", "\"version\":2", "another version of sample-tool wrote"),
+        (".bashrc", "../bashrc", "does not name a file below"),
+        ("\"run\"", "\"runs\"", "is damaged, nothing was changed"),
+    ] {
+        fs::write(&log, whole.replacen(old, new, 1)).unwrap();
+        let before = sandbox.everything();
+        let output = finish(sandbox.recover());
+        assert_eq!(code(&output), STOPPED);
+        assert!(text(&output).contains(said), "{}", text(&output));
+        assert_eq!(sandbox.everything(), before);
+    }
+    println!("REPORT log of another version, with a path outside and with an unknown key refused: 3");
+    sandbox.delete();
+}
+
+#[test]
+fn every_sync_happens_before_the_step_that_depends_on_it() {
+    let (_, _, trace) = states();
+    let position = |part: &str| trace.iter().position(|line| line.contains(part)).unwrap_or_else(|| panic!("{part}"));
+    let named = |name: &str| trace.iter().position(|line| line.ends_with(name)).unwrap();
+    let directory_syncs = |from: usize, to: usize| trace[from..to].iter().filter(|line| line.contains("sync directory")).count();
+    let (stage, swap, done) = (named("/run.stage"), named("/run.swap"), named("/run.done"));
+    assert!(position("sync file") < stage);
+    assert_eq!(directory_syncs(stage + 1, stage + 2), 1);
+    assert_eq!(position("create directory"), stage + 2);
+    let staged = trace[..swap].iter().rposition(|line| line.contains("sync file")).unwrap();
+    let changed = directory_syncs(staged, swap);
+    assert!(changed >= 6, "{changed}");
+    assert_eq!(directory_syncs(swap + 1, swap + 2), 1);
+    assert_eq!(position(" exchange "), swap + 2);
+    let flips: Vec<usize> = (swap + 1..done).filter(|number| trace[*number].contains(" exchange ") || trace[*number].contains(" rename ")).collect();
+    assert_eq!(flips.len(), 6);
+    assert!(directory_syncs(flips[5], done) >= 6);
+    assert_eq!(directory_syncs(done + 1, done + 2), 1);
+    println!("REPORT order of syncs holds, {} syncs", trace.iter().filter(|line| line.contains(" sync ")).count());
+}
+
+fn with_a_clone() -> Sandbox {
+    let sandbox = Sandbox::new();
+    let remote = sandbox.root.join("remote");
+    put(&remote.join("deep/file"), 0o644, "cloned");
+    sandbox.git(&remote, &["init", "--quiet", "--initial-branch", "main"]);
+    sandbox.git(&remote, &["add", "."]);
+    sandbox.git(&remote, &["commit", "--quiet", "--message", "one"]);
+    let list = fs::read_to_string(sandbox.root.join("list")).unwrap();
+    sandbox.list(&[&list, &format!("clone\t{}\tcode/copy", remote.display())]);
+    sandbox
+}
+
+fn without_the_clone(mut found: Snapshot) -> Snapshot {
+    found.retain(|name, _| !name.starts_with("code"));
+    found
+}
+
+#[test]
+fn a_kill_or_an_error_at_each_step_with_a_clone_keeps_a_whole_clone_or_none() {
+    let sandbox = with_a_clone();
+    let before = sandbox.everything();
+    let trace = steps(sandbox.apply());
+    let after = sandbox.everything();
+    assert_eq!(after["code/copy/deep/file"].1, "cloned");
+    sandbox.delete();
+    let commit = commit_step(&trace);
+    let mut cases: Vec<(usize, bool)> = all_steps(&trace).into_iter().map(|step| (step, true)).collect();
+    cases.extend(all_steps(&trace).into_iter().map(|step| (step, false)));
+    let results = Counts::<3>::new();
+    each(&cases, |&(step, kill)| {
+        let sandbox = with_a_clone();
+        if kill {
+            kill_at(sandbox.apply(), step).unwrap();
+        } else {
+            finish({
+                let mut command = sandbox.apply();
+                command.env("FAIL_AT", step.to_string());
+                command
+            });
+        }
+        let output = finish(sandbox.recover());
+        let at = &trace[step - 1];
+        assert_eq!(code(&output), 0, "{at}: {}", text(&output));
+        let found = sandbox.everything();
+        if step > commit {
+            assert_eq!(found, after, "{at}");
+            results.add(2);
+        } else if found == before {
+            results.add(0);
+        } else {
+            assert_eq!(found["code/copy/deep/file"].1, "cloned", "{at}");
+            assert_eq!(without_the_clone(found.clone()), before, "{at}");
+            assert!(!found.keys().any(|name| name.contains(HIDDEN)), "{at}: {found:?}");
+            results.add(1);
+        }
+        assert_eq!(code(&finish(sandbox.apply())), 0, "{at}");
+        assert_eq!(sandbox.everything(), after, "{at}");
+        sandbox.delete();
+    });
+    println!("REPORT kill and error with a clone, before without a clone, before with a whole clone, after: {:?}", results.all());
+}
+
+#[test]
+fn a_symlink_that_appears_during_a_clone_never_leads_outside_the_home_directory() {
+    let sandbox = with_a_clone();
+    let trace = steps(sandbox.apply());
+    sandbox.delete();
+    let first = trace.iter().position(|line| line.ends_with("/home/code")).unwrap() + 2;
+    let last = trace.iter().position(|line| line.contains(" rename ") && line.ends_with("/code/copy")).unwrap() + 1;
+    for step in first..=last {
+        let sandbox = with_a_clone();
+        let outside = sandbox.root.join("outside");
+        fs::create_dir(&outside).unwrap();
+        let (child, line) = stop_at(sandbox.apply(), step).unwrap();
+        let path = sandbox.home.join("code");
+        fs::rename(&path, sandbox.root.join("aside")).unwrap();
+        symlink(&outside, &path).unwrap();
+        assert_ne!(code(&go_on(child)), 0);
+        assert!(snapshot(&outside).is_empty(), "{line}");
+        sandbox.delete();
+    }
+    println!("REPORT symlink during a clone: {}", last + 1 - first);
+}
+
+#[test]
+fn a_program_that_has_no_undo_starts_after_the_commit_and_its_secret_is_never_shown_or_stored() {
+    let sandbox = Sandbox::new();
+    let list = fs::read_to_string(sandbox.root.join("list")).unwrap();
+    let script = "test -e \"$SAMPLE_STATE/run.done\" || printf %s \"$SECRET\" > \"$SAMPLE_HOME/said\"";
+    sandbox.list(&[&list, &format!("run\t{script}\thidden value")]);
+    let trace = steps(sandbox.apply());
+    assert!(trace.last().unwrap().ends_with("start sh"));
+    assert_eq!(fs::read_to_string(sandbox.home.join("said")).unwrap(), "hidden value");
+    sandbox.delete();
+    each(&all_steps(&trace), |&step| {
+        let sandbox = Sandbox::new();
+        let list = fs::read_to_string(sandbox.root.join("list")).unwrap();
+        sandbox.list(&[&list, "run\texit 3\thidden value"]);
+        let (child, _) = stop_at(sandbox.apply(), step).unwrap();
+        let during = format!("{:?}", snapshot(&sandbox.state));
+        let output = go_on(child);
+        assert_eq!(code(&output), NOT_SENT, "{}", text(&output));
+        for shown in [during, text(&output), format!("{:?}", sandbox.everything())] {
+            assert!(!shown.contains("hidden value"), "{shown}");
+        }
+        assert!(text(&output).contains("the files are written and start sh -c exit 3 with the variables SECRET failed, start the command again: sh ended with exit status: 3"), "{}", text(&output));
+        sandbox.delete();
+    });
+    println!("REPORT a secret is in no file and in no output at {} steps", trace.len());
+}

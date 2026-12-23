@@ -1,0 +1,41 @@
+- name: a fetched branch answers its newest commit and the working files stay
+  calls:
+    - given: &remote
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main remote
+        - printf one > remote/file
+        - git -C remote add file
+        - git -C remote commit --quiet --message one
+        - git clone --quiet remote repository
+        - printf two > remote/file
+        - git -C remote commit --quiet --all --message two
+      takes: { remote: origin, branch: main }
+      answers: HASH
+      then:
+        - { run: "cat repository/file", prints: one }
+- name: a commit without an allowed signature is refused
+  calls:
+    - given: *remote
+      takes: { remote: origin, branch: main, allowed_signers: SANDBOX/signers }
+      refuses: no allowed key signed the commit HASH of refs/remotes/origin/main
+- name: a commit with an allowed signature is accepted
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - ssh-keygen -q -t ed25519 -N "" -C sample -f key
+        - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git clone --quiet remote repository
+        - git -C remote -c gpg.format=ssh -c user.signingkey="$PWD/key" commit --quiet --allow-empty --gpg-sign --message two
+        - git -C remote rev-parse HEAD > expected
+        - git -C repository config user.email sample@example.org
+      takes: { remote: origin, branch: main, allowed_signers: SANDBOX/signers }
+      answers: HASH
+      then:
+        - { run: "git -C repository rev-parse refs/remotes/origin/main | diff - expected", prints: "" }
+- name: a remote that reads like an option is refused
+  calls:
+    - given: *remote
+      takes: { remote: --upload-pack=touch, branch: main }
+      refuses: "\"--upload-pack=touch\" names nothing in git"

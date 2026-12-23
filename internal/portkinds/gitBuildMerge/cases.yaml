@@ -1,0 +1,34 @@
+- name: two lines of history become one commit with both changes
+  calls:
+    - given: &history
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main repository
+        - printf one > repository/mine
+        - printf one > repository/theirs
+        - git -C repository add .
+        - git -C repository commit --quiet --message one
+        - git -C repository branch theirs
+        - printf two > repository/mine
+        - git -C repository commit --quiet --all --message two
+        - git -C repository worktree add --quiet other theirs
+        - git -C repository/other rm --quiet theirs
+        - git -C repository/other commit --quiet --message three
+      takes: { ours: main, theirs: theirs, message: both, sign: false }
+      answers: "HASH\nmine: two\n"
+      then:
+        - { run: "git -C repository log --format=%s", prints: "two\none" }
+- name: a history that already holds the other one is answered
+  calls:
+    - given: *history
+      takes: { ours: main, theirs: main~1, message: both, sign: false }
+      answers: "HASH\nmine: two\ntheirs: one\n"
+    - takes: { ours: main~1, theirs: main, message: both, sign: false }
+      answers: "HASH\nmine: two\ntheirs: one\n"
+- name: a conflict is refused with the name of its file
+  calls:
+    - given: *history
+      takes: { ours: main, theirs: theirs, message: both, sign: false }
+      answers: "HASH\nmine: two\n"
+    - given: ["printf three > repository/other/mine", "git -C repository/other commit --quiet --all --message four"]
+      takes: { ours: main, theirs: theirs, message: both, sign: false }
+      refuses: the merge has a conflict in mine
