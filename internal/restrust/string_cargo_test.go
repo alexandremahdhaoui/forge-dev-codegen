@@ -204,7 +204,7 @@ func writeAddressCrate(t *testing.T, spec, controllerImpl string) string {
 		}
 	}
 
-	write("Cargo.toml", combatAddressCrateManifest)
+	write("Cargo.toml", combatAddressCrateManifest+layerFeatures)
 	write("src/lib.rs", combatAddressCrateLib)
 
 	for _, f := range files {

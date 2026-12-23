@@ -173,7 +173,7 @@ func TestAHelperReturningAPortErrorIsCalledWithQuestionMarkFromARestAGrpcAndAUdp
 		}
 	}
 
-	write("Cargo.toml", nodeCrateManifest)
+	write("Cargo.toml", nodeCrateManifest+layerFeatures)
 	write("src/config/zz_generated_config.rs", helperConfigLoader)
 	write("src/controller/greeting_lookup.rs", sharedHelper)
 	write("src/rest/controller/greeting_controller.rs", helperRestControllerImpl)

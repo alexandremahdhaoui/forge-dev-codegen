@@ -12,8 +12,11 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -32,7 +35,7 @@ const CellConfigFile = "forge-dev.yaml"
 
 var Layers = []string{"adapter", "controller", "driver", "port", "types"}
 
-var allowingLayers = map[string]bool{"adapter": true, "driver": true}
+var crateModules = []string{"adapter", "config", "controller", "driver", "port", "types"}
 
 var reservedCellNames = map[string]bool{
 	"adapter": true, "bin": true, "config": true, "controller": true,
@@ -516,7 +519,9 @@ func Generate(opts Options) ([]File, error) {
 	}
 
 	steps := []func() error{
-		func() error { return add(path.Join("src", "lib.rs"), "lib", p) },
+		func() error {
+			return add(path.Join("src", "lib.rs"), "lib", map[string]any{"Header": header, "Modules": crateModules, "Cells": p.Cells})
+		},
 		func() error { return add(path.Join("src", "config", "mod.rs"), "config_mod", p) },
 		func() error {
 			return add(path.Join("src", "bin", "zz_generated_"+p.BinaryIdent+".rs"), "main", p)
@@ -566,7 +571,7 @@ func Generate(opts Options) ([]File, error) {
 
 		mod := map[string]any{
 			"Header":    header,
-			"Allow":     allowingLayers[layer],
+			"Layer":     layer,
 			"Entries":   rootEntries[layer],
 			"Helpers":   helpersOf(layer, opts.Helpers),
 			"Reexports": reexportsOf(layer, reexports),
@@ -588,7 +593,17 @@ func Generate(opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	files = append(files, File{Path: ConfigSpecFile, Content: spec})
+	kinds, err := portkinds.Embedded()
+	if err != nil {
+		return nil, fmt.Errorf("reading the port kinds: %w", err)
+	}
+
+	forbidden, err := clippylist.Content(kinds)
+	if err != nil {
+		return nil, err
+	}
+
+	files = append(files, File{Path: ConfigSpecFile, Content: spec}, File{Path: clippylist.File, Content: forbidden})
 
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 
@@ -695,26 +710,19 @@ func render(name string, data any) (string, error) {
 	return buf.String(), nil
 }
 
-var templates = template.Must(template.New("hexrust").Parse(`
+var templates = template.Must(template.New("hexrust").Funcs(rustlayers.TemplateFunctions).Parse(`
 {{- define "lib" -}}
 {{ .Header }}
 
-pub mod adapter;
-pub mod config;
-pub mod controller;
-pub mod driver;
-pub mod port;
-pub mod types;
-{{ range .Cells }}
+{{ mounts .Modules }}
+{{- range .Cells }}
 pub mod {{ . }};
 {{- end }}
 {{ end -}}
 
 {{- define "layer_mod" -}}
 {{ .Header }}
-{{- if .Allow }}
-#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
-{{- end }}
+{{ lints .Layer }}
 {{ range .Entries }}
 pub mod {{ .Module }};
 {{- end }}
@@ -733,6 +741,7 @@ pub use crate::{{ .Module }} as {{ .Alias }};
 
 {{- define "config_mod" -}}
 {{ .Header }}
+{{ lints "config" }}
 
 pub mod zz_generated_config;
 
@@ -756,6 +765,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 {{- define "main" -}}
 {{ .Header }}
+{{ lints "main" }}
 {{ if .Drivers }}
 use std::sync::Arc;
 

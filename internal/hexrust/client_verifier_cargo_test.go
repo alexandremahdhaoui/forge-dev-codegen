@@ -116,7 +116,7 @@ func TestACrateWithTheSecretAndTheClientTicketVerifierAndAnIdentityClientCellCom
 		}
 	}
 
-	write("Cargo.toml", clientVerifierCrateManifest)
+	write("Cargo.toml", clientVerifierCrateManifest+layerFeatures)
 	write("src/config/zz_generated_config.rs", clientVerifierConfigLoader)
 	write("src/rest/controller/greeting_controller.rs", guardedControllerImpl)
 

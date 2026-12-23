@@ -1,0 +1,14 @@
+name: rust-check
+kind: cli
+version: 0.1.0
+description: Checks Rust code for an editor. Every message is a cargo message in JSON.
+generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/cli-go-cobra
+openapi:
+  specPath: ./spec.openapi.yaml
+generate:
+  packageName: main
+  docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/forge-dev-codegen/refs/heads/main
+layout:
+  commands:
+    - name: file
+      description: Print the messages of clippy and of the layer check for the crate that holds the file.

@@ -93,6 +93,7 @@ type Call struct {
 
 type language struct {
 	Crates map[string][]string `json:"crates"`
+	Owns   []string            `json:"owns"`
 
 	body *template.Template
 }
@@ -192,6 +193,10 @@ func (k Kind) loadLanguage(files fs.FS, directory, name string) (language, error
 
 	if err := sameNames(languageFile+" crates", sortedKeys(loaded.Crates), sortedKeys(k.Adapters)); err != nil {
 		return language{}, err
+	}
+
+	if err := CheckOwns(loaded.Owns); err != nil {
+		return language{}, fmt.Errorf("%s %w", languageFile, err)
 	}
 
 	source, err := fs.ReadFile(files, path.Join(directory, bodyFile))

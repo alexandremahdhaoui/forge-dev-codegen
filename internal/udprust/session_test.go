@@ -85,7 +85,6 @@ func TestNamingAHelloRpcEmitsTheGateThePeerTableTheBroadcastThePushTheAdmissionA
 		"adapter/zz_generated_hello_datagram_udp_client.rs",
 		"adapter/zz_generated_hello_datagram_udp_peer_table.rs",
 		"controller/mod.rs",
-		"controller/zz_generated_hello_datagram_codec.rs",
 		"controller/zz_generated_hello_datagram_controller.rs",
 		"driver/mod.rs",
 		"driver/zz_generated_hello_datagram_tick_driver.rs",
@@ -99,6 +98,7 @@ func TestNamingAHelloRpcEmitsTheGateThePeerTableTheBroadcastThePushTheAdmissionA
 		"types/mod.rs",
 		"types/zz_generated_admission.rs",
 		"types/zz_generated_context.rs",
+		"types/zz_generated_hello_datagram_codec.rs",
 		"types/zz_generated_hello_datagram_messages.rs",
 		"types/zz_generated_hello_datagram_push.rs",
 		"zz_generated_cell.yaml",
@@ -289,7 +289,7 @@ func TestAPushRpcHasNoInboundMethodAndTheCodecEncodesItThroughThePushEnum(t *tes
 	files := generateSession(t)
 
 	controller := files["controller/zz_generated_hello_datagram_controller.rs"].Content
-	codec := files["controller/zz_generated_hello_datagram_codec.rs"].Content
+	codec := files["types/zz_generated_hello_datagram_codec.rs"].Content
 	push := files["types/zz_generated_hello_datagram_push.rs"].Content
 	client := files["port/zz_generated_hello_datagram_client.rs"].Content
 

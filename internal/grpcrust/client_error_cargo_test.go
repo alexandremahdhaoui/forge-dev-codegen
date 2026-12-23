@@ -121,7 +121,7 @@ func TestAGeneratedClientCallingAGeneratedDriverGetsBackTheArmTheControllerRefus
 	root := t.TempDir()
 	write := writerUnder(t, root)
 
-	write("Cargo.toml", cargoCheckCrateManifest)
+	write("Cargo.toml", cargoCheckCrateManifest+layerFeatures)
 	write("src/lib.rs", cargoCheckCellLib)
 	write("build.rs", cargoCheckBuildScript)
 

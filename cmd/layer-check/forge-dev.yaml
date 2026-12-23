@@ -1,0 +1,8 @@
+name: layer-check
+kind: test-runner
+version: 0.1.0
+description: Fails a Rust crate when one layer uses a layer that it must not know.
+openapi:
+  specPath: ./spec.openapi.yaml
+generate:
+  packageName: main

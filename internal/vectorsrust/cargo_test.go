@@ -301,7 +301,7 @@ func buildCargoWorkspace(t *testing.T, mangleWire func(string) string) (root str
 		}
 	}
 
-	write("Cargo.toml", cargoCrateManifest)
+	write("Cargo.toml", cargoCrateManifest+layerFeatures)
 	write("src/lib.rs", cargoCrateLib)
 
 	for _, f := range restFiles {
@@ -467,7 +467,7 @@ func TestARepeatedScalarARepeatedMessageAndAnEmptyListRoundTripThroughTheGenerat
 		}
 	}
 
-	write("Cargo.toml", cargoRosterManifest)
+	write("Cargo.toml", cargoRosterManifest+layerFeatures)
 	write("src/lib.rs", "pub mod grpc;\n")
 	write("build.rs", "include!(\"src/grpc/zz_generated_build.rs\");\n\nfn main() -> Result<(), Box<dyn std::error::Error>> {\n    build_grpc()\n}\n")
 

@@ -1,7 +1,6 @@
 package goldenpath_test
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -138,22 +137,10 @@ func TestEveryRuleFlagsTheTreeThatBreaksIt(t *testing.T) {
 			rule:    "rust-cell-manifest",
 		},
 		{
-			name:    "an io crate on a use line of a pure layer is flagged",
-			layout:  goldenpath.LayoutRust,
-			rootDir: "testdata/rust-io-use",
-			rule:    "rust-io-use",
-		},
-		{
 			name:    "a user file no generated mod line reaches is flagged",
 			layout:  goldenpath.LayoutRust,
 			rootDir: "testdata/rust-file-not-mounted",
 			rule:    "rust-file-not-mounted",
-		},
-		{
-			name:    "a path attribute under src is flagged",
-			layout:  goldenpath.LayoutRust,
-			rootDir: "testdata/rust-path-attribute",
-			rule:    "rust-no-path-attribute",
 		},
 		{
 			name:    "a subdirectory inside a layer is flagged",
@@ -180,197 +167,6 @@ func TestEveryRuleFlagsTheTreeThatBreaksIt(t *testing.T) {
 			findings := check(t, test.layout, test.rootDir)
 			if !hasRule(findings, test.rule) {
 				t.Fatalf("expected a %s finding, got %+v", test.rule, findings)
-			}
-		})
-	}
-}
-
-func TestTheIOUseRuleNamesTheFileTheLineAndTheCrate(t *testing.T) {
-	tests := []struct {
-		name    string
-		path    string
-		message string
-	}{
-		{
-			name:    "a user controller file naming tokio is flagged on its use line",
-			path:    "src/controller/greeting_controller.rs",
-			message: `line 1 uses "tokio" which no controller, port or types file may name`,
-		},
-		{
-			name:    "a generated types file naming std net is flagged too",
-			path:    "src/types/zz_generated_peer.rs",
-			message: `line 3 uses "std::net" which no controller, port or types file may name`,
-		},
-		{
-			name:    "a generated port file of a cell naming tonic is flagged too",
-			path:    "src/grpc/port/zz_generated_widget_client.rs",
-			message: `line 3 uses "tonic" which no controller, port or types file may name`,
-		},
-	}
-
-	findings := check(t, goldenpath.LayoutRust, "testdata/rust-io-use")
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			finding, ok := findingFor(findings, "rust-io-use", test.path)
-			if !ok {
-				t.Fatalf("expected a rust-io-use finding for %s, got %+v", test.path, findings)
-			}
-			if finding.Message != test.message {
-				t.Fatalf("expected message %q, got %q", test.message, finding.Message)
-			}
-		})
-	}
-}
-
-func hitsLine(findings []goldenpath.Finding, path string, line int, name string) bool {
-	want := fmt.Sprintf("line %d uses %q which no controller, port or types file may name", line, name)
-
-	for _, f := range findings {
-		if f.Rule == "rust-io-use" && f.Path == path && f.Message == want {
-			return true
-		}
-	}
-
-	return false
-}
-
-func hitsAnythingOnLine(findings []goldenpath.Finding, path string, line int) bool {
-	prefix := fmt.Sprintf("line %d uses ", line)
-
-	for _, f := range findings {
-		if f.Rule == "rust-io-use" && f.Path == path && strings.HasPrefix(f.Message, prefix) {
-			return true
-		}
-	}
-
-	return false
-}
-
-func TestEveryNameInsideAGroupedUseLineIsMatched(t *testing.T) {
-	findings := check(t, goldenpath.LayoutRust, "testdata/rust-io-use")
-	path := "src/controller/greeting_controller.rs"
-
-	for _, name := range []string{"std::fs", "std::net"} {
-		t.Run("a grouped use line naming "+name+" is banned", func(t *testing.T) {
-			if !hitsLine(findings, path, 7, name) {
-				t.Fatalf("expected line 7 to be flagged for %s, got %+v", name, findings)
-			}
-		})
-	}
-}
-
-func TestAGroupedUseSpreadOverManyLinesIsMatchedAndReportedOnItsFirstLine(t *testing.T) {
-	findings := check(t, goldenpath.LayoutRust, "testdata/rust-io-use")
-	path := "src/controller/greeting_controller.rs"
-
-	if !hitsLine(findings, path, 19, "std::process") {
-		t.Fatalf("expected the rustfmt multi line use to be flagged on line 19, got %+v", findings)
-	}
-}
-
-func TestAPathThatOnlyStartsWithABannedPathIsNeverFlagged(t *testing.T) {
-	findings := check(t, goldenpath.LayoutRust, "testdata/rust-io-use")
-
-	if hitsAnythingOnLine(findings, "src/controller/greeting_controller.rs", 9) {
-		t.Fatalf("std::netlink is not std::net and must not be flagged, got %+v", findings)
-	}
-}
-
-func TestAUseLineInsideACfgTestBlockOfAControllerIsBannedLikeAnyOther(t *testing.T) {
-	findings := check(t, goldenpath.LayoutRust, "testdata/rust-io-use")
-
-	if !hitsLine(findings, "src/controller/greeting_controller.rs", 13, "tokio") {
-		t.Fatalf("expected line 13 to be flagged for tokio, got %+v", findings)
-	}
-}
-
-func TestAnAttributeLineNamingABannedCrateIsFlagged(t *testing.T) {
-	findings := check(t, goldenpath.LayoutRust, "testdata/rust-io-use")
-
-	if !hitsLine(findings, "src/controller/greeting_controller.rs", 15, "tokio") {
-		t.Fatalf("expected line 15 to be flagged for tokio, got %+v", findings)
-	}
-}
-
-func TestALeadingDoubleColonNeverHidesABannedPath(t *testing.T) {
-	findings := check(t, goldenpath.LayoutRust, "testdata/rust-io-use")
-	path := "src/controller/greeting_controller.rs"
-
-	tests := []struct {
-		name string
-		line int
-		crat string
-	}{
-		{name: "a leading double colon on a bare path is flagged", line: 23, crat: "std::fs"},
-		{name: "a leading double colon on a deeper path is flagged", line: 25, crat: "std::process"},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			if !hitsLine(findings, path, test.line, test.crat) {
-				t.Fatalf("expected line %d to be flagged for %s, got %+v", test.line, test.crat, findings)
-			}
-		})
-	}
-}
-
-func TestAUseStatementNoSemicolonClosesIsReportedNowhereAndSwallowsNoLaterLine(t *testing.T) {
-	findings := check(t, goldenpath.LayoutRust, "testdata/rust-io-use")
-	path := "src/controller/greeting_controller.rs"
-
-	skipped := []struct {
-		name string
-		line int
-	}{
-		{name: "a bare use with no semicolon stops on its own line", line: 29},
-		{name: "a grouped use whose closing brace carries no semicolon stops there", line: 33},
-		{name: "a grouped use a blank line interrupts stops at the blank line", line: 41},
-		{name: "a grouped use the end of the file cuts stops at the end of the file", line: 48},
-	}
-
-	for _, test := range skipped {
-		t.Run(test.name, func(t *testing.T) {
-			if hitsAnythingOnLine(findings, path, test.line) {
-				t.Fatalf("a use statement no semicolon closes is reported nowhere, line %d, got %+v", test.line, findings)
-			}
-		})
-	}
-
-	reachable := []struct {
-		name string
-		line int
-		crat string
-	}{
-		{name: "the use after a bare unclosed use stays reachable", line: 31, crat: "std::fs"},
-		{name: "the use after an unclosed grouped use stays reachable", line: 37, crat: "std::process"},
-		{name: "the use after a blank line stop stays reachable", line: 46, crat: "std::fs"},
-	}
-
-	for _, test := range reachable {
-		t.Run(test.name, func(t *testing.T) {
-			if !hitsLine(findings, path, test.line, test.crat) {
-				t.Fatalf("expected line %d to stay reachable and be flagged for %s, got %+v", test.line, test.crat, findings)
-			}
-		})
-	}
-}
-
-func TestAUseStatementBehindAnyPubRestrictionIsScanned(t *testing.T) {
-	findings := check(t, goldenpath.LayoutRust, "testdata/rust-io-use")
-
-	tests := []struct {
-		name string
-		line int
-	}{
-		{name: "a pub super use is scanned", line: 27},
-		{name: "a pub in path use is scanned", line: 39},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			if !hitsLine(findings, "src/controller/greeting_controller.rs", test.line, "tokio") {
-				t.Fatalf("expected the restricted use on line %d to be flagged for tokio, got %+v", test.line, findings)
 			}
 		})
 	}
@@ -495,14 +291,6 @@ func TestAUserFileAGeneratedModFileMountsIsNeverFlagged(t *testing.T) {
 
 	if hasRule(findings, "rust-file-not-mounted") {
 		t.Fatalf("a mounted user file must not be flagged, got %+v", findings)
-	}
-}
-
-func TestAnIOCrateInAnAdapterOrADriverIsNeverFlagged(t *testing.T) {
-	findings := check(t, goldenpath.LayoutRust, "testdata/rust-clean")
-
-	if hasRule(findings, "rust-io-use") {
-		t.Fatalf("an adapter and a driver may name an io crate, got %+v", findings)
 	}
 }
 

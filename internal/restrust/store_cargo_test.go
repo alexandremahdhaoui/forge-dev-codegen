@@ -335,7 +335,7 @@ func TestBothStoreAdaptersHoldTheirContractAgainstARealSqliteFile(t *testing.T) 
 		}
 	}
 
-	write("Cargo.toml", profileCrateManifest)
+	write("Cargo.toml", profileCrateManifest+layerFeatures)
 	write("src/lib.rs", profileCrateLib)
 
 	for _, f := range files {

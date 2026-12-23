@@ -83,7 +83,7 @@ func TestTheGeneratedCellPassesClippyDenyingWarnings(t *testing.T) {
 	root := t.TempDir()
 	write := writerUnder(t, root)
 
-	write("Cargo.toml", cargoCheckCrateManifest)
+	write("Cargo.toml", cargoCheckCrateManifest+layerFeatures)
 	write("src/lib.rs", cargoCheckCellLib)
 	write("build.rs", cargoCheckBuildScript)
 
@@ -237,7 +237,7 @@ func TestACellCarryingARepeatedScalarARepeatedMessageAndAnEmptyReplyPassesClippy
 	root := t.TempDir()
 	write := writerUnder(t, root)
 
-	write("Cargo.toml", cargoCheckCrateManifest)
+	write("Cargo.toml", cargoCheckCrateManifest+layerFeatures)
 	write("src/lib.rs", cargoCheckCellLib)
 	write("build.rs", cargoCheckBuildScript)
 
@@ -412,7 +412,7 @@ func TestBothEnginesFillOneCrateAndTheCratePassesClippyDenyingWarnings(t *testin
 		writeFile(rel, content)
 	}
 
-	write("Cargo.toml", bothEnginesCrateManifest)
+	write("Cargo.toml", bothEnginesCrateManifest+layerFeatures)
 	write("build.rs", cargoCheckBuildScript)
 	write("src/lib.rs", bothEnginesCrateLib)
 

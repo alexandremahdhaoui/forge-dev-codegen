@@ -23,6 +23,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -49,8 +50,6 @@ const (
 
 var Layers = []string{"adapter", "controller", "driver", "port", "types"}
 
-var allowingLayers = map[string]bool{"adapter": true, "driver": true}
-
 type Options struct {
 	Service   string
 	Cell      string
@@ -73,7 +72,7 @@ type modEntry struct {
 
 type layerMod struct {
 	Header   string
-	Allow    bool
+	Layer    string
 	Entries  []modEntry
 	UserMods []string
 }
@@ -182,7 +181,7 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 
 		mod := layerMod{
 			Header:   v.Header,
-			Allow:    allowingLayers[layer],
+			Layer:    layer,
 			Entries:  entries[layer],
 			UserMods: userMods[layer],
 		}
@@ -546,19 +545,16 @@ func render(name string, data any) (string, error) {
 	return buf.String(), nil
 }
 
-var templates = template.Must(template.New("restrust").Parse(`
+var templates = template.Must(template.New("restrust").Funcs(rustlayers.TemplateFunctions).Parse(`
 {{- define "cell_mod" -}}
 {{ .Header }}
-{{ range .Layers }}
-pub mod {{ . }};
-{{- end }}
-{{ end -}}
+
+{{ mounts .Layers }}
+{{- end -}}
 
 {{- define "layer_mod" -}}
 {{ .Header }}
-{{- if .Allow }}
-#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
-{{- end }}
+{{ lints .Layer }}
 {{ range .Entries }}
 pub mod {{ .Module }};
 {{- end }}

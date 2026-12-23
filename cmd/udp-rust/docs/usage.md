@@ -109,7 +109,7 @@ For every `service` in the file:
 |---|---|
 | `types/zz_generated_<service>_messages.rs` | one prost message per message reachable from the service's rpcs |
 | `types/zz_generated_context.rs` | `Context`, the session id and the peer address a handler receives |
-| `controller/zz_generated_<service>_codec.rs` | the frame, the schema version, the function hash of every rpc and the prost encode and decode |
+| `types/zz_generated_<service>_codec.rs` | the frame, the schema version, the function hash of every rpc and the prost encode and decode |
 | `controller/zz_generated_<service>_controller.rs` | trait `<Service>Controller`, the struct `<Service>ControllerImpl` with its ports and `new`, and the `mod` line of the user's impl file |
 | `port/zz_generated_<service>_client.rs` | trait `<Service>Client`, one async method per inbound rpc, and its error enum |
 | `driver/zz_generated_<service>_udp_driver.rs` | `<Service>UdpDriver`, a socket loop forwarding each datagram to the controller it was built with |

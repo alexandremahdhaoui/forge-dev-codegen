@@ -59,7 +59,7 @@ func TestAKindFileThatBreaksTheContractIsRefusedNamingTheFaultAndTheAllowedValue
 		{"a case with a wrong argument", "verifyToken", "cases.yaml", "{ offered: not a token }", "{ token: not a token }", "it passes token, the method verify takes offered"},
 		{"an adapter with no case", "readClock", "cases.yaml", "adapter: system", "adapter: memory", `no case runs the adapter "system"`},
 		{"a language file that names an unknown adapter", "countUp", "rust/language.yaml", "memory: []", "disk: []", "language.yaml crates holds the adapters disk, and kind.yaml declares memory"},
-		{"a language file with an unknown key", "countUp", "rust/language.yaml", "crates:", "owns: x\ncrates:", `it carries the key "owns", the keys are crates`},
+		{"a language file with an unknown key", "countUp", "rust/language.yaml", "crates:", "holds: x\ncrates:", `it carries the key "holds", the keys are crates, owns`},
 		{"a body with no template for its adapter", "countUp", "rust/body.rs", `define "memory"`, `define "disk"`, "body.rs holds the adapters disk, and kind.yaml declares memory"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

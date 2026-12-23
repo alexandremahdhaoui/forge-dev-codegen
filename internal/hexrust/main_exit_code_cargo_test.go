@@ -277,7 +277,7 @@ func lineNode(t *testing.T) string {
 		write(f.Path, f.Content)
 	}
 
-	write("Cargo.toml", lineCrateManifest)
+	write("Cargo.toml", lineCrateManifest+layerFeatures)
 	write("src/config/zz_generated_config.rs", lineConfigLoader)
 
 	return buildCrate(t, root, "line-node")

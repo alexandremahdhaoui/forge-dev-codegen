@@ -119,9 +119,10 @@ Every refusal names the thing that broke.
 | Emitted | Holds |
 |---|---|
 | `src/lib.rs` | one `pub mod` per root layer, the config module and every cell |
-| `src/<layer>/mod.rs` | the root layer, adapter and driver opening with the clippy allow |
+| `src/<layer>/mod.rs` | the root layer. A controller, a port and a type open with the clippy forbid, an adapter and a driver with the clippy allow |
 | `src/adapter/zz_generated_<module>_config.rs` | the config struct of one hand written candidate |
 | `src/config/mod.rs` | mounts the loader the config generator writes |
+| `zz_generated_clippy.toml` | the functions of input and output that a controller, a port and a type may not call |
 | `zz_generated_config_spec.yaml` | the Spec schema the config generator reads |
 | `src/bin/zz_generated_<binary>.rs` | main |
 | `zz_generated_build.rs` | the crate root build script, when a cell manifest declares `buildScript` |
@@ -136,6 +137,20 @@ build script and writes the one `fn main`, calling each build function
 in cell name order and failing on the first error with the cell named.
 Any number of cells may declare one. No cell declaring one means no
 crate root build script.
+
+## The layers in Cargo.toml
+
+`src/lib.rs` mounts each layer behind a Cargo feature, so `Cargo.toml`
+declares the six features `layer-port`, `layer-controller`,
+`layer-adapter`, `layer-driver`, `layer-main` and `default`. A crate
+that only one layer may use is optional, and the feature of this layer
+lists the crate. The document of the engine layer-check shows the block.
+
+`clippy.toml` is a symbolic link to `zz_generated_clippy.toml`:
+
+```sh
+ln -s zz_generated_clippy.toml clippy.toml
+```
 
 ## The config keys
 

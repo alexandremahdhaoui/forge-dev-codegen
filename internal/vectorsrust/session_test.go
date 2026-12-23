@@ -378,7 +378,7 @@ func buildSessionCargoWorkspace(t *testing.T) (string, string) {
 		}
 	}
 
-	write("Cargo.toml", cargoCrateManifest)
+	write("Cargo.toml", cargoCrateManifest+layerFeatures)
 	write("src/lib.rs", cargoCrateLib)
 
 	for _, f := range restFiles {

@@ -2,3 +2,16 @@
 name = "hello"
 version = "0.1.0"
 edition = "2021"
+
+[dependencies]
+axum = { version = "0.8", optional = true }
+rusqlite = { version = "0.40", optional = true }
+tokio = { version = "1", optional = true }
+
+[features]
+default = ["layer-main"]
+layer-port = []
+layer-controller = ["layer-port"]
+layer-adapter = ["layer-port", "dep:rusqlite"]
+layer-driver = ["layer-controller", "dep:axum", "dep:tokio"]
+layer-main = ["layer-adapter", "layer-driver"]

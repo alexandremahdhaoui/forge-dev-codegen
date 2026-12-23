@@ -1,0 +1,17 @@
+std::env::join_paths
+std::env::split_paths
+std::fs::FileTimes::new
+std::io::cleanup
+std::os::unix::fs::PermissionsExt::from_mode
+std::os::unix::net::SocketAddr::from_pathname
+std::os::unix::process::ExitStatusExt::from_raw
+std::path::Path::is_absolute
+std::path::Path::new
+std::path::PathBuf::new
+std::path::PathBuf::with_capacity
+std::path::is_separator
+std::process::Stdio::inherit
+std::process::Stdio::null
+std::process::Stdio::piped
+std::thread::current
+std::thread::panicking

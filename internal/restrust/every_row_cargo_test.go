@@ -307,7 +307,7 @@ func TestAStoreOnlyCellWithAPageAllLookupCompilesAndPassesClippyAndPagesEveryRow
 		}
 	}
 
-	write("Cargo.toml", combatCrateManifest)
+	write("Cargo.toml", combatCrateManifest+layerFeatures)
 	write("src/lib.rs", "pub mod rest;\n")
 
 	for _, f := range files {

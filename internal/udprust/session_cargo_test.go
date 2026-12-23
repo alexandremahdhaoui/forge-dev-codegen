@@ -77,7 +77,7 @@ use songe_hello::udp::adapter::hello_datagram_udp_client::{
 use songe_hello::udp::adapter::hello_datagram_udp_peer_table::{
     HelloDatagramUdpPeerTable, HelloDatagramUdpPeerTableConfig,
 };
-use songe_hello::udp::controller::hello_datagram_codec as codec;
+use songe_hello::udp::types::hello_datagram_codec as codec;
 use songe_hello::udp::controller::{
     HelloDatagramController, HelloDatagramControllerImpl, HelloDatagramControllerPorts,
 };
@@ -563,7 +563,7 @@ func standUpTheSessionCell(t *testing.T) (string, string) {
 	root := t.TempDir()
 	write := writeUnder(t, root)
 
-	write("Cargo.toml", cargoCrateManifest)
+	write("Cargo.toml", cargoCrateManifest+layerFeatures)
 	write("src/lib.rs", cargoCellLib)
 	write("tests/session.rs", cargoSessionTest)
 

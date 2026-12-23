@@ -109,7 +109,7 @@ func TestADatagramCellWithNoHelloImportsNoCodecBecauseNoCaseReadsIt(t *testing.T
 		t.Fatalf("generating: %v", err)
 	}
 
-	const unwanted = "use songe_play::udp::controller::play_datagram_codec as play_datagram_codec;"
+	const unwanted = "use songe_play::udp::types::play_datagram_codec as play_datagram_codec;"
 	if strings.Contains(content, unwanted) {
 		t.Fatalf("a datagram cell with no hello imports the codec that no case reads\n%s", content)
 	}
