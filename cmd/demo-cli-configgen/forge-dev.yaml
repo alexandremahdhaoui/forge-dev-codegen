@@ -1,0 +1,14 @@
+name: demo-cli-configgen
+kind: cli
+version: 0.1.0
+description: A cli whose config loader comes from its own Spec schema through configgen-gen. The living proof of spec-driven config.
+configGenerator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/configgen-gen
+openapi:
+  specPath: ./spec.openapi.yaml
+generate:
+  packageName: main
+  docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/forge-dev-codegen/refs/heads/main
+layout:
+  commands:
+    - name: config
+      description: Resolve the config from flags and env and print the canonical JSON.

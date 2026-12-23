@@ -1,0 +1,211 @@
+package configgen
+
+import (
+	"fmt"
+	"go/format"
+	"text/template"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+)
+
+func emitGo(pkg string, b Binary) (File, error) {
+	if err := refuseRequiredWhen(LangGo, b); err != nil {
+		return File{}, err
+	}
+
+	needStrconv, needTime := false, false
+
+	for _, k := range b.Config {
+		switch k.Type {
+		case TypeInt, TypeBool:
+			needStrconv = true
+		case TypeDuration:
+			needTime = true
+		}
+	}
+
+	file, err := render(goTmpl, "zz_generated.config.go", map[string]any{
+		"Header":      header("//"),
+		"Package":     pkg,
+		"Binary":      b,
+		"NeedStrconv": needStrconv,
+		"NeedTime":    needTime,
+	})
+	if err != nil {
+		return File{}, err
+	}
+
+	formatted, err := format.Source([]byte(file.Content))
+	if err != nil {
+		return File{}, fmt.Errorf("formatting %s: %w", file.Path, err)
+	}
+
+	file.Content = string(formatted)
+
+	return file, nil
+}
+
+var goFuncs = template.FuncMap{
+	"pascal": rustname.Pascal,
+	"quote":  quote,
+	"gotype": func(t Type) string {
+		switch t {
+		case TypeInt:
+			return "int"
+		case TypeBool:
+			return "bool"
+		case TypeDuration:
+			return "time.Duration"
+		default:
+			return "string"
+		}
+	},
+}
+
+var goTmpl = template.Must(template.New("go").Funcs(goFuncs).Parse(`{{.Header}}
+package {{.Package}}
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+{{- if .NeedStrconv}}
+	"strconv"
+{{- end}}
+	"strings"
+{{- if .NeedTime}}
+	"time"
+{{- end}}
+)
+
+// ErrMissingRequired is returned when a required key has no value.
+var ErrMissingRequired = fmt.Errorf("required config key has no value")
+
+// ErrUnknownFlag is returned when argv holds a flag the spec does not declare.
+var ErrUnknownFlag = fmt.Errorf("unknown flag")
+{{with .Binary}}
+// {{pascal .Name}}Config is the config for {{.Name}}.
+type {{pascal .Name}}Config struct {
+{{- range .Config}}
+	// {{pascal .Name}} {{.Doc}}
+	{{pascal .Name}} {{gotype .Type}} ` + "`json:{{quote .Name}}`" + `
+{{- end}}
+}
+
+// Load{{pascal .Name}}Config resolves config for {{.Name}}.
+//
+// Precedence is flag then env then default.
+func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
+	var c {{pascal .Name}}Config
+
+	flags, err := parseFlags(args, map[string]bool{
+{{- range .Config}}{{if .Flag}}
+		{{quote .Flag}}: {{if eq (gotype .Type) "bool"}}true{{else}}false{{end}},
+{{- end}}{{end}}
+	})
+	if err != nil {
+		return c, fmt.Errorf("parsing flags: %w", err)
+	}
+{{range .Config}}
+	// {{.Name}}
+	{
+		raw, ok := "", false
+{{- if .Flag}}
+		if v, found := flags[{{quote .Flag}}]; found {
+			raw, ok = v, true
+		}
+{{- end}}
+{{- if .Env}}
+		if !ok {
+			if v, found := os.LookupEnv({{quote .Env}}); found {
+				raw, ok = v, true
+			}
+		}
+{{- end}}
+		if !ok {
+{{- if .Required}}
+			return c, fmt.Errorf("resolving {{.Name}}: %w", ErrMissingRequired)
+{{- else}}
+			raw = {{quote .Default}}
+{{- end}}
+		}
+{{- if eq (gotype .Type) "int"}}
+		n, err := strconv.Atoi(raw)
+		if err != nil {
+			return c, fmt.Errorf("parsing {{.Name}} %q as int: %w", raw, err)
+		}
+		c.{{pascal .Name}} = n
+{{- else if eq (gotype .Type) "bool"}}
+		b, err := strconv.ParseBool(raw)
+		if err != nil {
+			return c, fmt.Errorf("parsing {{.Name}} %q as bool: %w", raw, err)
+		}
+		c.{{pascal .Name}} = b
+{{- else if eq (gotype .Type) "time.Duration"}}
+		d, err := time.ParseDuration(raw)
+		if err != nil {
+			return c, fmt.Errorf("parsing {{.Name}} %q as duration: %w", raw, err)
+		}
+		c.{{pascal .Name}} = d
+{{- else}}
+		c.{{pascal .Name}} = raw
+{{- end}}
+	}
+{{end}}
+	return c, nil
+}
+
+// JSON renders the resolved config in the canonical cross language form.
+//
+// Durations become integer milliseconds. Every language agrees on an integer.
+func (c {{pascal .Name}}Config) JSON() (string, error) {
+	m := map[string]any{
+{{- range .Config}}
+		{{quote .Name}}: {{if eq (gotype .Type) "time.Duration"}}c.{{pascal .Name}}.Milliseconds(){{else}}c.{{pascal .Name}}{{end}},
+{{- end}}
+	}
+
+	b, err := json.Marshal(m)
+	if err != nil {
+		return "", fmt.Errorf("encoding config: %w", err)
+	}
+
+	return string(b), nil
+}
+{{end}}
+// parseFlags reads --key=value and --key value and bare --flag for bools.
+//
+// It rejects anything the spec does not declare. A silently ignored flag is
+// worse than an error because the operator thinks the value took effect.
+func parseFlags(args []string, known map[string]bool) (map[string]string, error) {
+	out := map[string]string{}
+
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if !strings.HasPrefix(a, "--") {
+			continue
+		}
+		a = strings.TrimPrefix(a, "--")
+
+		name, value, hasEq := strings.Cut(a, "=")
+		isBool, declared := known[name]
+		if !declared {
+			return nil, fmt.Errorf("checking flag %q: %w", name, ErrUnknownFlag)
+		}
+
+		switch {
+		case hasEq:
+			out[name] = value
+		case isBool:
+			out[name] = "true"
+		case i+1 < len(args):
+			i++
+			out[name] = args[i]
+		default:
+			return nil, fmt.Errorf("reading flag %q: missing value", name)
+		}
+	}
+
+	return out, nil
+}
+`))

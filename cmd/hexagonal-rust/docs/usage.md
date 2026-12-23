@@ -12,7 +12,7 @@ kind: hexagonal
 language: rust
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/hexagonal-rust
 configGenerator:
-  engine: forge://github.com/alexandremahdhaoui/golden-configgen/cmd/configgen-gen
+  engine: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/configgen-gen
   outputDir: src/config
 layout:
   cells: [rest, grpc, udp]
@@ -153,9 +153,8 @@ owner's name and the field, with no port in front. Adapter names are
 unique across the crate, so the key stays unique. Two owners that still
 spell one key are refused, naming both.
 
-configgen-gen cannot emit an enum, so the port choice travels as a
-string. Main matches it and answers an error naming the port and every
-candidate it knows.
+The schema declares the port choice as a string. Main matches it and
+answers an error naming the port and every candidate it knows.
 
 ## Main
 

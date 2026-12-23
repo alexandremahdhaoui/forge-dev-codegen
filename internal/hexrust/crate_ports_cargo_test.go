@@ -182,7 +182,7 @@ func TestTwoRestCellsShareTheCrateRootPortsAndTheCrateCompiles(t *testing.T) {
 	}
 }
 
-const configgenGen = "github.com/alexandremahdhaoui/golden-configgen/cmd/configgen-gen"
+const configgenGen = "github.com/alexandremahdhaoui/forge-dev-codegen/cmd/configgen-gen"
 
 func generateTheConfigLoader(t *testing.T, spec string) string {
 	t.Helper()
