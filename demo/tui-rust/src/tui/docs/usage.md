@@ -23,7 +23,8 @@ cargo test --manifest-path demo/tui-rust/Cargo.toml
 ```
 
 The controller tests drive `on_key`, `on_line` and `on_tick` with keys
-and check the frame. The loop tests build `TuiDriver` with the
-controller, a `MockScreen` and a `MockKeyboard`, then check what was
-drawn and that the screen was left on every exit, a quit, an error and
-a panic.
+and check the frame. The tests in `tests/terminal.rs` start `TuiDriver`
+inside a terminal and press keys. The tests check the drawn frames and
+compare the terminal settings before and after a quit, an error, a panic
+and a dropped driver. The programs `script` and `setsid` of util-linux open
+and take away the terminal.

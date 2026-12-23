@@ -37,9 +37,6 @@ edition = "2021"
 crossterm = "0.29.0"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-
-[dev-dependencies]
-mockall = "0.15"
 `
 
 const cargoCellLib = `pub mod tui;
@@ -104,6 +101,7 @@ func standUpTheCell(t *testing.T) (string, string) {
 	}
 
 	write("src/tui/controller/board_controller.rs", controller)
+	write("tests/terminal.rs", readDemoFile(t, "tests/terminal.rs"))
 
 	return cargo, root
 }
@@ -135,7 +133,7 @@ func TestTheGeneratedCellPassesCargoCheck(t *testing.T) {
 	runCargo(t, cargo, root, "check", "--workspace", "--all-targets")
 }
 
-func TestTheGeneratedDriverLoopRunsAgainstMockedScreenAndKeyboardPorts(t *testing.T) {
+func TestTheGeneratedDriverLoopRunsInsideATerminal(t *testing.T) {
 	cargo, root := standUpTheCell(t)
 
 	runCargo(t, cargo, root, "test", "--workspace")

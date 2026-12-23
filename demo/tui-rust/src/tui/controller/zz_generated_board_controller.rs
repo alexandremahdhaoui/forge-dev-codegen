@@ -16,15 +16,3 @@ pub trait BoardController: Send + Sync {
     fn on_line(&self, frame: &Frame, line: &str) -> Result<Step, BoardControllerError>;
     fn on_tick(&self, frame: &Frame) -> Result<Frame, BoardControllerError>;
 }
-
-pub struct BoardControllerPorts {}
-
-pub struct BoardControllerImpl {}
-
-impl BoardControllerImpl {
-    pub fn new(ports: BoardControllerPorts) -> Self {
-        let BoardControllerPorts {} = ports;
-
-        Self {}
-    }
-}

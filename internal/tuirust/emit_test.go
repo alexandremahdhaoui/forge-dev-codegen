@@ -54,17 +54,12 @@ func TestGeneratingTheTuiSpecEmitsTheWholeFileSet(t *testing.T) {
 	}
 
 	wantPaths := []string{
-		"adapter/mod.rs",
-		"adapter/zz_generated_crossterm_keyboard.rs",
-		"adapter/zz_generated_crossterm_screen.rs",
 		"controller/mod.rs",
 		"controller/zz_generated_board_controller.rs",
+		"controller/zz_generated_board_controller_impl.rs",
 		"driver/mod.rs",
 		"driver/zz_generated_tui_driver.rs",
 		"mod.rs",
-		"port/mod.rs",
-		"port/zz_generated_keyboard.rs",
-		"port/zz_generated_screen.rs",
 		"types/mod.rs",
 		"types/zz_generated_frame.rs",
 		"types/zz_generated_key.rs",
@@ -81,7 +76,7 @@ func TestGeneratingTheTuiSpecEmitsTheWholeFileSet(t *testing.T) {
 	}
 }
 
-func TestTheCellManifestNamesTheDriverTheTwoAdaptersTheControllerAndTheTwoPorts(t *testing.T) {
+func TestTheCellManifestNamesTheDriverAndTheControllerAndNoAdapterAndNoPort(t *testing.T) {
 	files := generate(t, boardSpec, tuirust.Options{Service: "songe-tui"})
 
 	m, err := cellmanifest.Parse([]byte(files[cellmanifest.FileName].Content))
@@ -106,25 +101,12 @@ func TestTheCellManifestNamesTheDriverTheTwoAdaptersTheControllerAndTheTwoPorts(
 		t.Errorf("driver requires = %+v", driver.Requires)
 	}
 
-	if !reflect.DeepEqual(driver.Ports, []string{"Screen", "Keyboard"}) {
-		t.Errorf("driver ports = %+v, the driver owns the terminal so it consumes both", driver.Ports)
-	}
-
 	if driver.Config["tick_ms"].Type != cellmanifest.FieldTypeDuration || fmt.Sprint(driver.Config["tick_ms"].Default) != "100" {
 		t.Errorf("driver config = %+v", driver.Config)
 	}
 
-	if len(m.Provides.Adapters) != 2 {
-		t.Fatalf("adapters = %+v", m.Provides.Adapters)
-	}
-
-	screen, keyboard := m.Provides.Adapters[0], m.Provides.Adapters[1]
-	if screen.Name != "crossterm_screen" || screen.Implements != "Screen" || screen.Type != "CrosstermScreen" || screen.Module != "tui::adapter::crossterm_screen" {
-		t.Errorf("screen adapter = %+v", screen)
-	}
-
-	if keyboard.Name != "crossterm_keyboard" || keyboard.Implements != "Keyboard" || keyboard.Type != "CrosstermKeyboard" || keyboard.Module != "tui::adapter::crossterm_keyboard" {
-		t.Errorf("keyboard adapter = %+v", keyboard)
+	if len(m.Provides.Adapters) != 0 || len(m.Provides.Ports) != 0 {
+		t.Errorf("adapters = %+v, ports = %+v, the driver talks to the terminal itself", m.Provides.Adapters, m.Provides.Ports)
 	}
 
 	if len(m.Provides.Controllers) != 1 {
@@ -139,21 +121,12 @@ func TestTheCellManifestNamesTheDriverTheTwoAdaptersTheControllerAndTheTwoPorts(
 	if len(controller.Ports) != 0 {
 		t.Errorf("controller ports = %+v, the controller decides and never touches the terminal", controller.Ports)
 	}
-
-	wantPorts := []cellmanifest.Port{
-		{Trait: "Screen", Module: "tui::port::screen"},
-		{Trait: "Keyboard", Module: "tui::port::keyboard"},
-	}
-
-	if !reflect.DeepEqual(m.Provides.Ports, wantPorts) {
-		t.Errorf("ports = %+v", m.Provides.Ports)
-	}
 }
 
 func TestTheControllerTraitHasOneMethodPerInputAndItsStructHoldsNoPort(t *testing.T) {
 	files := generate(t, boardSpec, tuirust.Options{Service: "songe-tui"})
 
-	controller := files["controller/zz_generated_board_controller.rs"].Content
+	controller := files["controller/zz_generated_board_controller.rs"].Content + files["controller/zz_generated_board_controller_impl.rs"].Content
 
 	for _, want := range []string{
 		"pub trait BoardController: Send + Sync {",
@@ -171,44 +144,17 @@ func TestTheControllerTraitHasOneMethodPerInputAndItsStructHoldsNoPort(t *testin
 
 	for _, banned := range []string{"Screen", "Keyboard", "Arc<"} {
 		if strings.Contains(controller, banned) {
-			t.Fatalf("the controller still carries %q, the driver owns the terminal ports:\n%s", banned, controller)
+			t.Fatalf("the controller still carries %q, the driver owns the terminal:\n%s", banned, controller)
 		}
 	}
 }
 
-func TestThePortsAreAutomockedTraitsThatNameNoTerminalCrate(t *testing.T) {
+func TestOnlyTheDriverNamesTheTerminalCrate(t *testing.T) {
 	files := generate(t, boardSpec, tuirust.Options{Service: "songe-tui"})
 
-	screen := files["port/zz_generated_screen.rs"].Content
-	keyboard := files["port/zz_generated_keyboard.rs"].Content
-
-	for _, want := range []string{
-		"#[cfg_attr(test, mockall::automock)]",
-		"pub trait Screen: Send + Sync {",
-		"fn enter(&self) -> Result<(), ScreenError>;",
-		"fn draw(&self, frame: &Frame, prompt: &Prompt) -> Result<(), ScreenError>;",
-		"fn leave(&self) -> Result<(), ScreenError>;",
-	} {
-		if !strings.Contains(screen, want) {
-			t.Fatalf("the screen port never carried %q:\n%s", want, screen)
-		}
-	}
-
-	for _, want := range []string{
-		"#[cfg_attr(test, mockall::automock)]",
-		"pub trait Keyboard: Send + Sync {",
-		"fn read(&self, timeout: Duration) -> Result<Option<Input>, KeyboardError>;",
-	} {
-		if !strings.Contains(keyboard, want) {
-			t.Fatalf("the keyboard port never carried %q:\n%s", want, keyboard)
-		}
-	}
-
-	for _, layer := range []string{"port", "controller", "types", "driver"} {
-		for path, file := range files {
-			if strings.HasPrefix(path, layer+"/") && strings.Contains(file.Content, "crossterm") {
-				t.Fatalf("%s names crossterm, only an adapter may", path)
-			}
+	for path, file := range files {
+		if strings.Contains(file.Content, "crossterm") != (path == "driver/zz_generated_tui_driver.rs") {
+			t.Errorf("%s breaks the rule that the driver and nothing else names crossterm", path)
 		}
 	}
 }
@@ -230,10 +176,16 @@ func TestTheDriverBindsTheGridSizeTheTickAndTheViKeysFromTheSpec(t *testing.T) {
 		"Input::Char(' ') => Some(Key::EndTurn),",
 		"Input::Char('q') => Some(Key::Quit),",
 		"matches!(input, Input::Enter)",
-		"pub fn new(\n        config: TuiDriverConfig,\n        controller: Arc<dyn BoardController + Send + Sync>,\n        screen: Arc<dyn Screen + Send + Sync>,\n        keyboard: Arc<dyn Keyboard + Send + Sync>,\n    ) -> Self {",
-		"self.screen\n            .enter()",
-		"let keyboard: &(dyn Keyboard + Send + Sync) = &*self.keyboard;",
-		"if let Err(error) = self.screen.leave() {",
+		"pub fn new(\n        config: TuiDriverConfig,\n        controller: Arc<dyn BoardController + Send + Sync>,\n    ) -> Self {",
+		"terminal::enable_raw_mode()?;",
+		"if let Err(source) = execute!(stdout(), EnterAlternateScreen, cursor::Hide) {\n        terminal::disable_raw_mode()?;",
+		"let shown = execute!(stdout(), cursor::Show, LeaveAlternateScreen);\n\n    terminal::disable_raw_mode().and(shown)",
+		"Print(text),\n            cursor::Show\n        )",
+		"Prompt::Closed => queue!(out, cursor::Hide)?,",
+		"if !event::poll(timeout)? {",
+		"Event::Key(key) if key.kind != KeyEventKind::Release => Ok(Some(input_of(key))),",
+		"key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c')",
+		"if let Err(error) = leave_the_terminal() {",
 		"pub async fn bind(&mut self) -> Result<(), TuiDriverError> {",
 		"pub fn announce(&self) -> Result<(), TuiDriverError> {",
 		"pub async fn serve(self) -> Result<(), TuiDriverError> {",
@@ -277,43 +229,10 @@ keys:
 	}
 }
 
-func TestTheAdaptersWriteToStdoutThroughCrosstermAndRestoreTheTerminal(t *testing.T) {
-	files := generate(t, boardSpec, tuirust.Options{Service: "songe-tui"})
-
-	screen := files["adapter/zz_generated_crossterm_screen.rs"].Content
-	keyboard := files["adapter/zz_generated_crossterm_keyboard.rs"].Content
-
-	for _, want := range []string{
-		"terminal::enable_raw_mode().map_err(entering)?;",
-		"if let Err(source) = execute!(stdout(), EnterAlternateScreen, cursor::Hide) {\n            terminal::disable_raw_mode().map_err(entering)?;",
-		"execute!(stdout(), cursor::Show, LeaveAlternateScreen).map_err(leaving)?;",
-		"Print(text),\n                cursor::Show\n            )",
-		"Prompt::Closed => queue!(out, cursor::Hide).map_err(&failing)?,",
-		"terminal::disable_raw_mode().map_err(leaving)",
-		"pub struct CrosstermScreenConfig {}",
-		"pub fn new(config: CrosstermScreenConfig) -> Self {",
-	} {
-		if !strings.Contains(screen, want) {
-			t.Fatalf("the screen adapter never carried %q:\n%s", want, screen)
-		}
-	}
-
-	for _, want := range []string{
-		"if !event::poll(timeout).map_err(&failing)? {",
-		"Event::Key(key) if key.kind != KeyEventKind::Release => Ok(Some(input_of(key))),",
-		"key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c')",
-		"pub struct CrosstermKeyboardConfig {}",
-	} {
-		if !strings.Contains(keyboard, want) {
-			t.Fatalf("the keyboard adapter never carried %q:\n%s", want, keyboard)
-		}
-	}
-}
-
 func TestEveryLayerAndTheCellCarryAGeneratedModFile(t *testing.T) {
 	files := generate(t, boardSpec, tuirust.Options{Service: "songe-tui"})
 
-	if !strings.Contains(files["mod.rs"].Content, rustlayers.Mounts([]string{"adapter", "controller", "driver", "port", "types"})) {
+	if !strings.Contains(files["mod.rs"].Content, rustlayers.Mounts([]string{"controller", "driver", "types"})) {
 		t.Fatalf("the cell mod file lists the wrong layers:\n%s", files["mod.rs"].Content)
 	}
 
@@ -321,17 +240,20 @@ func TestEveryLayerAndTheCellCarryAGeneratedModFile(t *testing.T) {
 		t.Fatalf("the controller mod file never mounts the user impl file:\n%s", files["controller/mod.rs"].Content)
 	}
 
-	if !strings.Contains(files["controller/mod.rs"].Content, "pub use zz_generated_board_controller::{\n    BoardController, BoardControllerError, BoardControllerImpl, BoardControllerPorts,\n};") {
-		t.Fatalf("the controller mod file never exports the trait, the error, the impl and the ports struct:\n%s", files["controller/mod.rs"].Content)
-	}
-
-	for _, layer := range []string{"adapter", "driver"} {
-		if !strings.Contains(files[layer+"/mod.rs"].Content, rustlayers.Lints(layer)) {
-			t.Fatalf("the %s mod file never allows the io lint table:\n%s", layer, files[layer+"/mod.rs"].Content)
+	for _, want := range []string{
+		"\npub use zz_generated_board_controller::{BoardController, BoardControllerError};",
+		"#[cfg(feature = \"layer-controller\")]\npub use zz_generated_board_controller_impl::{BoardControllerImpl, BoardControllerPorts};",
+	} {
+		if !strings.Contains(files["controller/mod.rs"].Content, want) {
+			t.Fatalf("the controller mod file lacks %q:\n%s", want, files["controller/mod.rs"].Content)
 		}
 	}
 
-	for _, layer := range []string{"controller", "port", "types"} {
+	if !strings.Contains(files["driver/mod.rs"].Content, rustlayers.Lints("driver")) {
+		t.Fatalf("the driver mod file never allows the io lint table:\n%s", files["driver/mod.rs"].Content)
+	}
+
+	for _, layer := range []string{"controller", "types"} {
 		if strings.Contains(files[layer+"/mod.rs"].Content, "#![allow(") {
 			t.Fatalf("the %s mod file allows the io lint table:\n%s", layer, files[layer+"/mod.rs"].Content)
 		}

@@ -32,7 +32,7 @@ const Generator = "tui-rust (forge-dev-codegen)"
 
 const DefaultCell = "tui"
 
-var Layers = []string{"adapter", "controller", "driver", "port", "types"}
+var Layers = []string{"controller", "driver", "types"}
 
 func checkCell(name string) error {
 	if rustname.IsModuleName(name) {
@@ -43,9 +43,10 @@ func checkCell(name string) error {
 }
 
 type modEntry struct {
-	Module  string
-	Alias   string
-	Exports []string
+	Module         string
+	Alias          string
+	Exports        []string
+	Implementation bool
 }
 
 type layerMod struct {
@@ -95,12 +96,9 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 		path string
 		tmpl string
 	}{
-		{path.Join("adapter", "zz_generated_"+v.ScreenModule+".rs"), "screen_adapter"},
-		{path.Join("adapter", "zz_generated_"+v.KeyboardModule+".rs"), "keyboard_adapter"},
 		{path.Join("controller", "zz_generated_"+v.ControllerModule+".rs"), "controller"},
+		{path.Join("controller", "zz_generated_"+v.ControllerModule+"_impl.rs"), "controller_impl"},
 		{path.Join("driver", "zz_generated_"+v.DriverModule+".rs"), "driver"},
-		{path.Join("port", "zz_generated_screen.rs"), "screen_port"},
-		{path.Join("port", "zz_generated_keyboard.rs"), "keyboard_port"},
 		{path.Join("types", "zz_generated_frame.rs"), "frame"},
 		{path.Join("types", "zz_generated_key.rs"), "key"},
 	}
@@ -112,22 +110,19 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 	}
 
 	entries := map[string][]modEntry{
-		"adapter": {
-			{Module: "zz_generated_" + v.ScreenModule, Alias: v.ScreenModule},
-			{Module: "zz_generated_" + v.KeyboardModule, Alias: v.KeyboardModule},
-		},
 		"controller": {
 			{
 				Module:  "zz_generated_" + v.ControllerModule,
-				Exports: []string{v.ControllerTrait, v.ControllerError, v.ControllerImpl, v.ControllerTrait + "Ports"},
+				Exports: []string{v.ControllerTrait, v.ControllerError},
+			},
+			{
+				Module:         "zz_generated_" + v.ControllerModule + "_impl",
+				Exports:        []string{v.ControllerImpl, v.ControllerTrait + "Ports"},
+				Implementation: true,
 			},
 		},
 		"driver": {
 			{Module: "zz_generated_" + v.DriverModule, Alias: v.DriverModule},
-		},
-		"port": {
-			{Module: "zz_generated_screen", Alias: "screen"},
-			{Module: "zz_generated_keyboard", Alias: "keyboard"},
 		},
 		"types": {
 			{Module: "zz_generated_frame", Alias: "frame"},
@@ -191,7 +186,6 @@ func manifestOf(v cellView) cellmanifest.Manifest {
 		Type:     v.DriverStruct,
 		Module:   v.ModulePrefix + "driver::" + v.DriverModule,
 		Requires: []string{v.ControllerTrait},
-		Ports:    []string{"Screen", "Keyboard"},
 		Config: map[string]cellmanifest.ConfigField{
 			"tick_ms": {
 				Type:        cellmanifest.FieldTypeDuration,
@@ -200,26 +194,6 @@ func manifestOf(v cellView) cellmanifest.Manifest {
 			},
 		},
 	}}
-
-	m.Provides.Ports = []cellmanifest.Port{
-		{Trait: "Screen", Module: v.ModulePrefix + "port::screen"},
-		{Trait: "Keyboard", Module: v.ModulePrefix + "port::keyboard"},
-	}
-
-	m.Provides.Adapters = []cellmanifest.Adapter{
-		{
-			Name:       v.ScreenName,
-			Type:       v.ScreenAdapter,
-			Module:     v.ModulePrefix + "adapter::" + v.ScreenModule,
-			Implements: "Screen",
-		},
-		{
-			Name:       v.KeyboardName,
-			Type:       v.KeyboardAdapter,
-			Module:     v.ModulePrefix + "adapter::" + v.KeyboardModule,
-			Implements: "Keyboard",
-		},
-	}
 
 	return m
 }
@@ -244,20 +218,18 @@ var templates = template.Must(template.New("tuirust").Funcs(rustlayers.TemplateF
 {{ .Header }}
 {{ lints .Layer }}
 {{ range .Entries }}
-pub mod {{ .Module }};
+{{ if .Implementation }}{{ implementation $.Layer }}{{ end }}pub mod {{ .Module }};
 {{- end }}
 {{- range .UserMods }}
 
-mod {{ . }};
+{{ implementation $.Layer }}mod {{ . }};
 {{- end }}
 {{- range .Entries }}{{ if .Alias }}
 
 pub use {{ .Module }} as {{ .Alias }};
 {{- end }}{{ if .Exports }}
 
-pub use {{ .Module }}::{
-    {{ range $i, $e := .Exports }}{{ if $i }}, {{ end }}{{ $e }}{{ end }},
-};
+{{ if .Implementation }}{{ implementation $.Layer }}{{ end }}pub use {{ .Module }}::{{ "{" }}{{ range $i, $e := .Exports }}{{ if $i }}, {{ end }}{{ $e }}{{ end }}{{ "}" }};
 {{- end }}{{ end }}
 {{ end -}}
 
@@ -388,63 +360,6 @@ pub enum Key {
 }
 {{ end -}}
 
-{{- define "screen_port" -}}
-{{ .Header }}
-
-use {{ .CratePath }}types::frame::{Frame, Prompt};
-
-#[derive(Debug, thiserror::Error)]
-pub enum ScreenError {
-    #[error("entering the screen")]
-    Enter {
-        #[source]
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
-    #[error("drawing a frame of {width}x{height}")]
-    Draw {
-        width: u16,
-        height: u16,
-        #[source]
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
-    #[error("leaving the screen")]
-    Leave {
-        #[source]
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
-}
-
-#[cfg_attr(test, mockall::automock)]
-pub trait Screen: Send + Sync {
-    fn enter(&self) -> Result<(), ScreenError>;
-    fn draw(&self, frame: &Frame, prompt: &Prompt) -> Result<(), ScreenError>;
-    fn leave(&self) -> Result<(), ScreenError>;
-}
-{{ end -}}
-
-{{- define "keyboard_port" -}}
-{{ .Header }}
-
-use std::time::Duration;
-
-use {{ .CratePath }}types::key::Input;
-
-#[derive(Debug, thiserror::Error)]
-pub enum KeyboardError {
-    #[error("reading a key within {timeout_ms} ms")]
-    Read {
-        timeout_ms: u64,
-        #[source]
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
-}
-
-#[cfg_attr(test, mockall::automock)]
-pub trait Keyboard: Send + Sync {
-    fn read(&self, timeout: Duration) -> Result<Option<Input>, KeyboardError>;
-}
-{{ end -}}
-
 {{- define "controller" -}}
 {{ .Header }}
 
@@ -464,6 +379,10 @@ pub trait {{ .ControllerTrait }}: Send + Sync {
     fn on_line(&self, frame: &Frame, line: &str) -> Result<Step, {{ .ControllerError }}>;
     fn on_tick(&self, frame: &Frame) -> Result<Frame, {{ .ControllerError }}>;
 }
+{{ end -}}
+
+{{- define "controller_impl" -}}
+{{ .Header }}
 
 pub struct {{ .ControllerTrait }}Ports {}
 
@@ -481,12 +400,16 @@ impl {{ .ControllerImpl }} {
 {{- define "driver" -}}
 {{ .Header }}
 
+use std::io::{stdout, Write};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crossterm::style::Print;
+use crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen};
+use crossterm::{cursor, execute, queue, terminal};
+
 use {{ .CratePath }}controller::{{ "{" }}{{ .ControllerTrait }}, {{ .ControllerError }}{{ "}" }};
-use {{ .CratePath }}port::keyboard::{Keyboard, KeyboardError};
-use {{ .CratePath }}port::screen::{Screen, ScreenError};
 use {{ .CratePath }}types::frame::{Frame, Prompt, Step};
 use {{ .CratePath }}types::key::{Input, Key};
 
@@ -511,23 +434,23 @@ pub enum {{ .DriverError }} {
     #[error("entering the terminal for the {{ .Cell }} driver")]
     Enter {
         #[source]
-        source: ScreenError,
+        source: std::io::Error,
     },
     #[error("drawing a {WIDTH}x{HEIGHT} frame for the {{ .Cell }} driver")]
     Draw {
         #[source]
-        source: ScreenError,
+        source: std::io::Error,
     },
     #[error("leaving the terminal of the {{ .Cell }} driver")]
     Leave {
         #[source]
-        source: ScreenError,
+        source: std::io::Error,
     },
     #[error("reading a key for the {{ .Cell }} driver within {tick_ms} ms")]
     Read {
         tick_ms: u64,
         #[source]
-        source: KeyboardError,
+        source: std::io::Error,
     },
     #[error("running the {{ .ControllerSnake }} controller on {input}")]
     Controller {
@@ -556,8 +479,6 @@ enum Next {
 pub struct {{ .DriverStruct }} {
     config: {{ .DriverConfig }},
     controller: Arc<dyn {{ .ControllerTrait }} + Send + Sync>,
-    screen: Arc<dyn Screen + Send + Sync>,
-    keyboard: Arc<dyn Keyboard + Send + Sync>,
     screen_open: bool,
 }
 
@@ -565,14 +486,10 @@ impl {{ .DriverStruct }} {
     pub fn new(
         config: {{ .DriverConfig }},
         controller: Arc<dyn {{ .ControllerTrait }} + Send + Sync>,
-        screen: Arc<dyn Screen + Send + Sync>,
-        keyboard: Arc<dyn Keyboard + Send + Sync>,
     ) -> Self {
         Self {
             config,
             controller,
-            screen,
-            keyboard,
             screen_open: false,
         }
     }
@@ -587,9 +504,7 @@ impl {{ .DriverStruct }} {
 
         println!("TUI {WIDTH}x{HEIGHT}");
 
-        self.screen
-            .enter()
-            .map_err(|source| {{ .DriverError }}::Enter { source })?;
+        enter_the_terminal().map_err(|source| {{ .DriverError }}::Enter { source })?;
 
         self.screen_open = true;
 
@@ -618,30 +533,22 @@ impl {{ .DriverStruct }} {
 
         driver.screen_open = false;
 
-        let left = driver
-            .screen
-            .leave()
-            .map_err(|source| {{ .DriverError }}::Leave { source });
+        let left = leave_the_terminal().map_err(|source| {{ .DriverError }}::Leave { source });
 
         outcome.and(left)
     }
 
     fn run(&self) -> Result<(), {{ .DriverError }}> {
-        let screen: &(dyn Screen + Send + Sync) = &*self.screen;
-        let keyboard: &(dyn Keyboard + Send + Sync) = &*self.keyboard;
-
         let tick_ms = self.config.tick_ms.unsigned_abs();
         let tick = Duration::from_millis(tick_ms);
 
         let mut frame = self.tick(&Frame::blank(WIDTH, HEIGHT))?;
         let mut prompt = Prompt::Closed;
 
-        draw(screen, &frame, &prompt)?;
+        show(&frame, &prompt)?;
 
         loop {
-            let input = keyboard
-                .read(tick)
-                .map_err(|source| {{ .DriverError }}::Read { tick_ms, source })?;
+            let input = read_input(tick).map_err(|source| {{ .DriverError }}::Read { tick_ms, source })?;
 
             let next = match input {
                 None => Next::Show(self.tick(&frame)?),
@@ -658,10 +565,10 @@ impl {{ .DriverStruct }} {
 
             match next {
                 Next::Skip => {}
-                Next::Redraw => draw(screen, &frame, &prompt)?,
+                Next::Redraw => show(&frame, &prompt)?,
                 Next::Show(shown) => {
                     frame = shown;
-                    draw(screen, &frame, &prompt)?;
+                    show(&frame, &prompt)?;
                 }
                 Next::Quit => return Ok(()),
             }
@@ -738,180 +645,64 @@ fn running(input: String) -> impl FnOnce({{ .ControllerError }}) -> {{ .DriverEr
     move |source| {{ .DriverError }}::Controller { input, source }
 }
 
-fn draw(
-    screen: &(dyn Screen + Send + Sync),
-    frame: &Frame,
-    prompt: &Prompt,
-) -> Result<(), {{ .DriverError }}> {
-    screen
-        .draw(frame, prompt)
-        .map_err(|source| {{ .DriverError }}::Draw { source })
+fn show(frame: &Frame, prompt: &Prompt) -> Result<(), {{ .DriverError }}> {
+    draw(frame, prompt).map_err(|source| {{ .DriverError }}::Draw { source })
 }
 
-pub fn opens_line(input: &Input) -> bool {
-    matches!(input, {{ .LinePattern }})
+fn enter_the_terminal() -> std::io::Result<()> {
+    terminal::enable_raw_mode()?;
+
+    if let Err(source) = execute!(stdout(), EnterAlternateScreen, cursor::Hide) {
+        terminal::disable_raw_mode()?;
+
+        return Err(source);
+    }
+
+    Ok(())
 }
 
-pub fn bind_key(input: &Input) -> Option<Key> {
-    match input {
-{{- range .Bindings }}
-        {{ .Pattern }}{{ if or (eq .Variant "Left") (eq .Variant "Right") (eq .Variant "Up") (eq .Variant "Down") }} | Input::{{ .Variant }}{{ end }} => Some(Key::{{ .Variant }}),
-{{- end }}
-        _ => None,
-    }
+fn leave_the_terminal() -> std::io::Result<()> {
+    let shown = execute!(stdout(), cursor::Show, LeaveAlternateScreen);
+
+    terminal::disable_raw_mode().and(shown)
 }
 
-impl Drop for {{ .DriverStruct }} {
-    fn drop(&mut self) {
-        if !self.screen_open {
-            return;
-        }
+fn draw(frame: &Frame, prompt: &Prompt) -> std::io::Result<()> {
+    let mut out = stdout();
 
-        if let Err(error) = self.screen.leave() {
-            eprintln!(
-                "leaving the terminal of the {{ .Cell }} driver dropped while its screen was open: {}",
-                error_chain(&error)
-            );
-        }
+    queue!(out, Clear(ClearType::All))?;
+
+    for y in 0..frame.grid.height() {
+        queue!(out, cursor::MoveTo(0, y), Print(frame.grid.row(y)))?;
     }
+
+    let below = frame.grid.height();
+
+    queue!(out, cursor::MoveTo(0, below), Print(&frame.status))?;
+    queue!(out, cursor::MoveTo(0, below + 1), Print(&frame.message))?;
+
+    match prompt {
+        Prompt::Open(text) => queue!(
+            out,
+            cursor::MoveTo(0, below + 2),
+            Print("> "),
+            Print(text),
+            cursor::Show
+        )?,
+        Prompt::Closed => queue!(out, cursor::Hide)?,
+    }
+
+    out.flush()
 }
 
-pub fn error_chain(error: &dyn std::error::Error) -> String {
-    let mut parts = vec![error.to_string()];
-    let mut source = error.source();
-
-    while let Some(current) = source {
-        parts.push(current.to_string());
-        source = current.source();
+fn read_input(timeout: Duration) -> std::io::Result<Option<Input>> {
+    if !event::poll(timeout)? {
+        return Ok(None);
     }
 
-    parts.join(": ")
-}
-{{ end -}}
-
-{{- define "screen_adapter" -}}
-{{ .Header }}
-
-use std::io::{stdout, Write};
-
-use crossterm::style::Print;
-use crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen};
-use crossterm::{cursor, execute, queue, terminal};
-
-use {{ .CratePath }}port::screen::{Screen, ScreenError};
-use {{ .CratePath }}types::frame::{Frame, Prompt};
-
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct {{ .ScreenConfig }} {}
-
-pub struct {{ .ScreenAdapter }};
-
-impl {{ .ScreenAdapter }} {
-    pub fn new(config: {{ .ScreenConfig }}) -> Self {
-        let _ = config;
-
-        Self
-    }
-}
-
-fn entering(source: std::io::Error) -> ScreenError {
-    ScreenError::Enter {
-        source: Box::new(source),
-    }
-}
-
-fn leaving(source: std::io::Error) -> ScreenError {
-    ScreenError::Leave {
-        source: Box::new(source),
-    }
-}
-
-fn drawing(frame: &Frame) -> impl Fn(std::io::Error) -> ScreenError + '_ {
-    move |source| ScreenError::Draw {
-        width: frame.grid.width(),
-        height: frame.grid.height(),
-        source: Box::new(source),
-    }
-}
-
-impl Screen for {{ .ScreenAdapter }} {
-    fn enter(&self) -> Result<(), ScreenError> {
-        terminal::enable_raw_mode().map_err(entering)?;
-
-        if let Err(source) = execute!(stdout(), EnterAlternateScreen, cursor::Hide) {
-            terminal::disable_raw_mode().map_err(entering)?;
-
-            return Err(entering(source));
-        }
-
-        Ok(())
-    }
-
-    fn draw(&self, frame: &Frame, prompt: &Prompt) -> Result<(), ScreenError> {
-        let failing = drawing(frame);
-        let mut out = stdout();
-
-        queue!(out, Clear(ClearType::All)).map_err(&failing)?;
-
-        for y in 0..frame.grid.height() {
-            queue!(out, cursor::MoveTo(0, y), Print(frame.grid.row(y))).map_err(&failing)?;
-        }
-
-        let below = frame.grid.height();
-
-        queue!(out, cursor::MoveTo(0, below), Print(&frame.status)).map_err(&failing)?;
-        queue!(out, cursor::MoveTo(0, below + 1), Print(&frame.message)).map_err(&failing)?;
-
-        match prompt {
-            Prompt::Open(text) => queue!(
-                out,
-                cursor::MoveTo(0, below + 2),
-                Print("> "),
-                Print(text),
-                cursor::Show
-            )
-            .map_err(&failing)?,
-            Prompt::Closed => queue!(out, cursor::Hide).map_err(&failing)?,
-        }
-
-        out.flush().map_err(&failing)
-    }
-
-    fn leave(&self) -> Result<(), ScreenError> {
-        execute!(stdout(), cursor::Show, LeaveAlternateScreen).map_err(leaving)?;
-
-        terminal::disable_raw_mode().map_err(leaving)
-    }
-}
-{{ end -}}
-
-{{- define "keyboard_adapter" -}}
-{{ .Header }}
-
-use std::time::Duration;
-
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-
-use {{ .CratePath }}port::keyboard::{Keyboard, KeyboardError};
-use {{ .CratePath }}types::key::Input;
-
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct {{ .KeyboardConfig }} {}
-
-pub struct {{ .KeyboardAdapter }};
-
-impl {{ .KeyboardAdapter }} {
-    pub fn new(config: {{ .KeyboardConfig }}) -> Self {
-        let _ = config;
-
-        Self
-    }
-}
-
-fn reading(timeout: Duration) -> impl Fn(std::io::Error) -> KeyboardError {
-    move |source| KeyboardError::Read {
-        timeout_ms: u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
-        source: Box::new(source),
+    match event::read()? {
+        Event::Key(key) if key.kind != KeyEventKind::Release => Ok(Some(input_of(key))),
+        _ => Ok(None),
     }
 }
 
@@ -933,19 +724,44 @@ pub fn input_of(key: KeyEvent) -> Input {
     }
 }
 
-impl Keyboard for {{ .KeyboardAdapter }} {
-    fn read(&self, timeout: Duration) -> Result<Option<Input>, KeyboardError> {
-        let failing = reading(timeout);
+pub fn opens_line(input: &Input) -> bool {
+    matches!(input, {{ .LinePattern }})
+}
 
-        if !event::poll(timeout).map_err(&failing)? {
-            return Ok(None);
+pub fn bind_key(input: &Input) -> Option<Key> {
+    match input {
+{{- range .Bindings }}
+        {{ .Pattern }}{{ if or (eq .Variant "Left") (eq .Variant "Right") (eq .Variant "Up") (eq .Variant "Down") }} | Input::{{ .Variant }}{{ end }} => Some(Key::{{ .Variant }}),
+{{- end }}
+        _ => None,
+    }
+}
+
+impl Drop for {{ .DriverStruct }} {
+    fn drop(&mut self) {
+        if !self.screen_open {
+            return;
         }
 
-        match event::read().map_err(&failing)? {
-            Event::Key(key) if key.kind != KeyEventKind::Release => Ok(Some(input_of(key))),
-            _ => Ok(None),
+        if let Err(error) = leave_the_terminal() {
+            eprintln!(
+                "leaving the terminal of the {{ .Cell }} driver dropped while its screen was open: {}",
+                error_chain(&error)
+            );
         }
     }
+}
+
+pub fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut parts = vec![error.to_string()];
+    let mut source = error.source();
+
+    while let Some(current) = source {
+        parts.push(current.to_string());
+        source = current.source();
+    }
+
+    parts.join(": ")
 }
 {{ end -}}
 `))

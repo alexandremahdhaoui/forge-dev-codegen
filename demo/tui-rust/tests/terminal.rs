@@ -1,0 +1,461 @@
+use std::fs::File;
+use std::io::{Read, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use demo_tui_rust::tui::controller::{
+    BoardController, BoardControllerError, BoardControllerImpl, BoardControllerPorts,
+};
+use demo_tui_rust::tui::driver::tui_driver::{
+    error_chain, TuiDriver, TuiDriverConfig, TuiDriverError,
+};
+use demo_tui_rust::tui::types::frame::{Frame, Step};
+use demo_tui_rust::tui::types::key::Key;
+
+const CHILD: &str = "a_scenario_inside_the_terminal";
+const SCENARIO: &str = "TERMINAL_SCENARIO";
+const PATIENCE: Duration = Duration::from_secs(30);
+const CLEAR: &str = "\u{1b}[2J";
+const CURSOR_STATE: &str = "\u{1b}[?25";
+const ENTER_SCREEN: &str = "\u{1b}[?1049h";
+const LEAVE_SCREEN: &str = "\u{1b}[?1049l";
+const NO_TICK: i64 = 600_000;
+const STATUS_ROW: u16 = 7;
+const MESSAGE_ROW: u16 = 8;
+const PROMPT_ROW: u16 = 9;
+
+struct Terminal {
+    script: Child,
+    keys: ChildStdin,
+    output: Receiver<Vec<u8>>,
+    seen: Vec<u8>,
+}
+
+struct Closed {
+    text: String,
+}
+
+impl Terminal {
+    fn open(scenario: &str) -> Self {
+        let test = std::env::current_exe().expect("the path of this test");
+        let command = format!(
+            "ulimit -n 256; stty -g | sed s/^/BEFORE=/; '{}' --exact {CHILD} --ignored --nocapture; stty -g | sed s/^/AFTER=/",
+            test.display()
+        );
+
+        let mut script = Command::new("script")
+            .args(["--quiet", "--command", &command, "/dev/null"])
+            .env("SHELL", "/bin/sh")
+            .env(SCENARIO, scenario)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("the program script of util-linux, it opens the terminal");
+
+        let keys = script.stdin.take().expect("the keyboard of the terminal");
+        let mut screen = script.stdout.take().expect("the screen of the terminal");
+        let (sender, output) = channel();
+
+        std::thread::spawn(move || {
+            let mut chunk = [0u8; 4096];
+            while let Ok(count) = screen.read(&mut chunk) {
+                if count == 0 || sender.send(chunk[..count].to_vec()).is_err() {
+                    return;
+                }
+            }
+        });
+
+        Self {
+            script,
+            keys,
+            output,
+            seen: Vec::new(),
+        }
+    }
+
+    fn press(&mut self, keys: &str) {
+        self.keys
+            .write_all(keys.as_bytes())
+            .and_then(|()| self.keys.flush())
+            .expect("a pressed key");
+    }
+
+    fn frame(&mut self, number: usize) -> String {
+        let deadline = Instant::now() + PATIENCE;
+
+        loop {
+            let text = String::from_utf8_lossy(&self.seen).into_owned();
+            if let Some(frame) = frames(&text).get(number - 1) {
+                return frame.clone();
+            }
+
+            self.receive(deadline, &format!("frame {number}"));
+        }
+    }
+
+    fn close(mut self) -> Closed {
+        let deadline = Instant::now() + PATIENCE;
+
+        while !String::from_utf8_lossy(&self.seen).contains("AFTER=") {
+            self.receive(deadline, "the end of the scenario");
+        }
+
+        self.script.wait().expect("the end of the terminal");
+        self.seen.extend(self.output.iter().flatten());
+
+        Closed {
+            text: String::from_utf8_lossy(&self.seen).into_owned(),
+        }
+    }
+
+    fn receive(&mut self, deadline: Instant, wanted: &str) {
+        let left = deadline.saturating_duration_since(Instant::now());
+
+        match self.output.recv_timeout(left) {
+            Ok(chunk) => self.seen.extend(chunk),
+            Err(error) => {
+                let _ = self.script.kill();
+                panic!(
+                    "waiting for {wanted}: {error}: {:?}",
+                    String::from_utf8_lossy(&self.seen)
+                );
+            }
+        }
+    }
+}
+
+impl Closed {
+    fn frames(&self) -> usize {
+        frames(&self.text).len()
+    }
+
+    fn setting(&self, name: &str) -> &str {
+        self.text
+            .split(name)
+            .nth(1)
+            .and_then(|rest| rest.lines().next())
+            .map(str::trim)
+            .expect("the settings that stty prints")
+    }
+
+    fn assert_restored(&self) {
+        assert_eq!(self.setting("BEFORE="), self.setting("AFTER="));
+        assert_eq!(self.text.matches(ENTER_SCREEN).count(), 1, "{:?}", self.text);
+        assert_eq!(self.text.matches(LEAVE_SCREEN).count(), 1, "{:?}", self.text);
+    }
+
+    fn assert_outcome(&self, outcome: &str) {
+        let printed = format!("OUTCOME={outcome}\r\n");
+        assert!(self.text.contains(&printed), "{:?}", self.text);
+    }
+}
+
+fn frames(text: &str) -> Vec<String> {
+    text.split(CLEAR)
+        .skip(1)
+        .filter(|frame| frame.contains(CURSOR_STATE))
+        .map(str::to_string)
+        .collect()
+}
+
+fn row(frame: &str, number: u16) -> String {
+    frame
+        .split(&format!("\u{1b}[{number};1H"))
+        .nth(1)
+        .and_then(|rest| rest.split('\u{1b}').next())
+        .unwrap_or_default()
+        .to_string()
+}
+
+enum Behavior {
+    RefuseKeys,
+    PanicOnKeys,
+    ExhaustFileDescriptors,
+}
+
+struct Misbehaving {
+    behavior: Behavior,
+    open_files: Mutex<Vec<File>>,
+}
+
+impl BoardController for Misbehaving {
+    fn on_key(&self, frame: &Frame, _key: Key) -> Result<Step, BoardControllerError> {
+        match self.behavior {
+            Behavior::RefuseKeys => Err(BoardControllerError::NotImplemented {
+                operation: "every key".to_string(),
+            }),
+            Behavior::PanicOnKeys => panic!("the controller exploded"),
+            Behavior::ExhaustFileDescriptors => Ok(Step::Render(frame.clone())),
+        }
+    }
+
+    fn on_line(&self, frame: &Frame, _line: &str) -> Result<Step, BoardControllerError> {
+        Ok(Step::Render(frame.clone()))
+    }
+
+    fn on_tick(&self, frame: &Frame) -> Result<Frame, BoardControllerError> {
+        if matches!(self.behavior, Behavior::ExhaustFileDescriptors) {
+            let mut open_files = self.open_files.lock().expect("the open files");
+            while let Ok(file) = File::open("/dev/null") {
+                open_files.push(file);
+            }
+        }
+
+        Ok(frame.clone())
+    }
+}
+
+fn misbehaving(behavior: Behavior) -> Arc<dyn BoardController + Send + Sync> {
+    Arc::new(Misbehaving {
+        behavior,
+        open_files: Mutex::new(Vec::new()),
+    })
+}
+
+fn board() -> Arc<dyn BoardController + Send + Sync> {
+    Arc::new(BoardControllerImpl::new(BoardControllerPorts {}))
+}
+
+async fn play(
+    tick_ms: i64,
+    controller: Arc<dyn BoardController + Send + Sync>,
+) -> Result<(), TuiDriverError> {
+    let mut driver = TuiDriver::new(TuiDriverConfig { tick_ms }, controller);
+    driver.bind().await?;
+    driver.announce()?;
+    driver.serve().await
+}
+
+async fn bind_and_drop() -> Result<(), TuiDriverError> {
+    let mut driver = TuiDriver::new(TuiDriverConfig::default(), board());
+    driver.bind().await
+}
+
+#[tokio::test]
+#[ignore = "the other tests start this one inside a terminal of its own"]
+async fn a_scenario_inside_the_terminal() {
+    let scenario = std::env::var(SCENARIO).expect("the name of a scenario");
+
+    let outcome = match scenario.as_str() {
+        "board" => play(NO_TICK, board()).await,
+        "fast tick" => play(20, board()).await,
+        "refused key" => play(NO_TICK, misbehaving(Behavior::RefuseKeys)).await,
+        "panic" => play(NO_TICK, misbehaving(Behavior::PanicOnKeys)).await,
+        "unreadable keyboard" => {
+            play(NO_TICK, misbehaving(Behavior::ExhaustFileDescriptors)).await
+        }
+        "drop" => bind_and_drop().await,
+        unknown => panic!("no scenario is named {unknown:?}"),
+    };
+
+    match outcome {
+        Ok(()) => println!("\nOUTCOME=clean exit"),
+        Err(TuiDriverError::Join { .. }) => println!("\nOUTCOME=join error"),
+        Err(error) => println!("\nOUTCOME={}", error_chain(&error)),
+    }
+}
+
+#[test]
+fn the_loop_draws_the_first_frame_moves_on_l_and_stops_on_q() {
+    let mut terminal = Terminal::open("board");
+
+    assert_eq!(row(&terminal.frame(1), 1), "@           ");
+    terminal.press("l");
+    let moved = terminal.frame(2);
+    terminal.press("q");
+    let closed = terminal.close();
+
+    assert_eq!(row(&moved, 1), " @          ");
+    assert_eq!(row(&moved, STATUS_ROW), "@ at 1,0");
+    assert_eq!(closed.frames(), 2);
+    closed.assert_outcome("clean exit");
+    closed.assert_restored();
+}
+
+#[test]
+fn a_tick_with_no_key_redraws_through_the_controller() {
+    let mut terminal = Terminal::open("fast tick");
+
+    assert_eq!(row(&terminal.frame(3), 1), "@           ");
+    terminal.press("q");
+
+    terminal.close().assert_outcome("clean exit");
+}
+
+#[test]
+fn an_arrow_key_moves_like_its_vi_letter() {
+    let mut terminal = Terminal::open("board");
+
+    terminal.frame(1);
+    terminal.press("\u{1b}[B");
+    let by_arrow = terminal.frame(2);
+    terminal.press("j");
+    let by_letter = terminal.frame(3);
+    terminal.press("q");
+    terminal.close();
+
+    assert_eq!(row(&by_arrow, STATUS_ROW), "@ at 0,1");
+    assert_eq!(row(&by_letter, STATUS_ROW), "@ at 0,2");
+}
+
+#[test]
+fn enter_opens_a_prompt_and_a_second_enter_hands_the_line_to_the_controller() {
+    let mut terminal = Terminal::open("board");
+
+    terminal.frame(1);
+    terminal.press("\r");
+    let opened = terminal.frame(2);
+    terminal.press("h");
+    let typed = terminal.frame(3);
+    terminal.press("\r");
+    let entered = terminal.frame(4);
+    terminal.press("q");
+    terminal.close();
+
+    assert_eq!(row(&opened, PROMPT_ROW), "> ");
+    assert!(opened.contains("\u{1b}[?25h"));
+    assert_eq!(row(&typed, PROMPT_ROW), "> h");
+    assert_eq!(row(&entered, PROMPT_ROW), "");
+    assert_eq!(row(&entered, MESSAGE_ROW), "h");
+    assert_eq!(row(&entered, STATUS_ROW), "@ at 0,0");
+}
+
+#[test]
+fn escape_closes_the_prompt_and_backspace_erases_one_character() {
+    let mut terminal = Terminal::open("board");
+
+    terminal.frame(1);
+    terminal.press("\r");
+    terminal.frame(2);
+    terminal.press("a");
+    let typed = terminal.frame(3);
+    terminal.press("\u{7f}");
+    let erased = terminal.frame(4);
+    terminal.press("\u{1b}");
+    let escaped = terminal.frame(5);
+    terminal.press("q");
+    terminal.close();
+
+    assert_eq!(row(&typed, PROMPT_ROW), "> a");
+    assert_eq!(row(&erased, PROMPT_ROW), "> ");
+    assert_eq!(row(&escaped, PROMPT_ROW), "");
+    assert_eq!(row(&escaped, MESSAGE_ROW), "");
+}
+
+#[test]
+fn an_unbound_key_draws_nothing() {
+    let mut terminal = Terminal::open("board");
+
+    terminal.frame(1);
+    terminal.press("zq");
+
+    assert_eq!(terminal.close().frames(), 1);
+}
+
+#[test]
+fn control_c_stops_the_loop_and_restores_the_terminal() {
+    let mut terminal = Terminal::open("board");
+
+    terminal.frame(1);
+    terminal.press("\u{3}");
+    let closed = terminal.close();
+
+    closed.assert_outcome("clean exit");
+    closed.assert_restored();
+}
+
+#[test]
+fn a_controller_error_restores_the_terminal_and_names_the_key() {
+    let mut terminal = Terminal::open("refused key");
+
+    terminal.frame(1);
+    terminal.press("l");
+    let closed = terminal.close();
+
+    closed.assert_outcome(
+        "running the board controller on key Right: running \"every key\": not implemented",
+    );
+    closed.assert_restored();
+}
+
+#[test]
+fn a_keyboard_error_restores_the_terminal_and_comes_back_as_a_read_error() {
+    let closed = Terminal::open("unreadable keyboard").close();
+
+    closed.assert_outcome(
+        "reading a key for the tui driver within 600000 ms: Failed to initialize input reader",
+    );
+    closed.assert_restored();
+}
+
+#[test]
+fn a_panic_inside_the_loop_restores_the_terminal_and_comes_back_as_a_join_error() {
+    let mut terminal = Terminal::open("panic");
+
+    terminal.frame(1);
+    terminal.press("l");
+    let closed = terminal.close();
+
+    closed.assert_outcome("join error");
+    closed.assert_restored();
+}
+
+#[test]
+fn a_driver_bound_and_dropped_without_serve_restores_the_terminal() {
+    let closed = Terminal::open("drop").close();
+
+    assert_eq!(closed.frames(), 0);
+    closed.assert_outcome("clean exit");
+    closed.assert_restored();
+}
+
+#[test]
+fn a_process_without_a_terminal_fails_bind_with_the_enter_error() {
+    let test = std::env::current_exe().expect("the path of this test");
+    let output = Command::new("setsid")
+        .arg("--wait")
+        .arg(test)
+        .args(["--exact", CHILD, "--ignored", "--nocapture"])
+        .env(SCENARIO, "board")
+        .stdin(Stdio::null())
+        .output()
+        .expect("the program setsid of util-linux, it takes the terminal away");
+    let text = String::from_utf8_lossy(&output.stdout);
+
+    assert!(
+        text.contains("OUTCOME=entering the terminal for the tui driver: "),
+        "{text:?}"
+    );
+    assert!(!text.contains(ENTER_SCREEN), "{text:?}");
+}
+
+#[tokio::test]
+async fn serving_before_bind_is_refused_by_name() {
+    let driver = TuiDriver::new(TuiDriverConfig::default(), board());
+
+    let announced = driver.announce().expect_err("a refusal");
+    let served = driver.serve().await.expect_err("a refusal");
+
+    assert_eq!(
+        announced.to_string(),
+        "using the tui driver: it is not bound yet"
+    );
+    assert_eq!(
+        served.to_string(),
+        "using the tui driver: it is not bound yet"
+    );
+}
+
+#[tokio::test]
+async fn a_tick_of_zero_is_refused_at_bind_naming_the_key() {
+    let mut driver = TuiDriver::new(TuiDriverConfig { tick_ms: 0 }, board());
+
+    let error = driver.bind().await.expect_err("a refusal");
+
+    assert_eq!(
+        error.to_string(),
+        "reading tick_ms for the tui driver: 0 is below 1 ms"
+    );
+}

@@ -41,14 +41,6 @@ type cellView struct {
 	DriverError      string
 	DriverModule     string
 	DriverName       string
-	ScreenAdapter    string
-	ScreenConfig     string
-	ScreenModule     string
-	ScreenName       string
-	KeyboardAdapter  string
-	KeyboardConfig   string
-	KeyboardModule   string
-	KeyboardName     string
 	Bindings         []bindingView
 	LinePattern      string
 }
@@ -86,14 +78,6 @@ func buildCellView(spec Spec, opts Options) (cellView, error) {
 		DriverError:      cellPascal + "DriverError",
 		DriverModule:     opts.Cell + "_driver",
 		DriverName:       opts.Cell,
-		ScreenAdapter:    "CrosstermScreen",
-		ScreenConfig:     "CrosstermScreenConfig",
-		ScreenModule:     "crossterm_screen",
-		ScreenName:       "crossterm_screen",
-		KeyboardAdapter:  "CrosstermKeyboard",
-		KeyboardConfig:   "CrosstermKeyboardConfig",
-		KeyboardModule:   "crossterm_keyboard",
-		KeyboardName:     "crossterm_keyboard",
 	}
 
 	for _, action := range Actions {

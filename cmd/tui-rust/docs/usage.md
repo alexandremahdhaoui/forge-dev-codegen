@@ -2,9 +2,8 @@
 
 A forge-dev generator that turns one small tui spec into the rust tui
 cell of a service. The cell is a module directory under `src`. It holds
-the frame and key types, a `Screen` port and a `Keyboard` port, one
-crossterm adapter for each, a controller trait the user implements, and
-a driver that owns the terminal loop.
+the frame and key types, a controller trait the user implements, and a
+driver that draws the screen, reads the keys and owns the terminal loop.
 
 The driver prints its announcement, then puts the terminal in raw mode
 on `bind`, and in `serve` runs the loop. Read a key. Call the
@@ -72,18 +71,14 @@ refused by name. The arrow keys always move, whatever the letters say.
 |---|---|
 | `types/zz_generated_frame.rs` | `Grid`, a text grid of cells. `Frame`, the grid plus a status line and a message line. `Step`, `Render(Frame)` or `Quit`. `Prompt`, `Closed` or `Open(String)` |
 | `types/zz_generated_key.rs` | `Input`, what the keyboard yields. `Key`, the typed action the controller receives |
-| `port/zz_generated_screen.rs` | trait `Screen` with `enter`, `draw` and `leave`, and `ScreenError` |
-| `port/zz_generated_keyboard.rs` | trait `Keyboard` with `read`, and `KeyboardError` |
-| `controller/zz_generated_<controller>_controller.rs` | trait `<Controller>Controller`, its error, the struct and `new` |
-| `driver/zz_generated_<cell>_driver.rs` | `<Cell>Driver` holding the controller, the `Screen` and the `Keyboard`, the loop, the key map, and the guard that restores the terminal |
-| `adapter/zz_generated_crossterm_screen.rs` | `CrosstermScreen`, raw mode, the alternate screen and the grid written to stdout |
-| `adapter/zz_generated_crossterm_keyboard.rs` | `CrosstermKeyboard`, one key event read with a tick timeout |
+| `controller/zz_generated_<controller>_controller.rs` | trait `<Controller>Controller` and its error |
+| `controller/zz_generated_<controller>_controller_impl.rs` | the struct, its ports struct and `new` |
+| `driver/zz_generated_<cell>_driver.rs` | `<Cell>Driver` holding the controller, the loop, the key map, the crossterm calls for the screen and the keyboard, and the guard that restores the terminal |
 | `zz_generated_cell.yaml` | the cell manifest hexagonal-rust reads |
 
-Each layer directory carries a `mod.rs` that mounts its generated file
-and aliases it under the logical name. The cell's own `mod.rs` lists the
-layers. Both ports carry `#[cfg_attr(test, mockall::automock)]`, so a
-crate test gets `MockScreen` and `MockKeyboard` for free.
+Each layer directory carries a `mod.rs` that mounts its generated files
+and aliases them under the logical name. The cell's own `mod.rs` lists
+the layers.
 
 ## The controller trait
 
@@ -114,14 +109,15 @@ The `line` key opens a prompt. Typed characters go to the prompt.
 Backspace erases one. Escape closes it. Enter hands the text to
 `on_line` and closes it. The prompt draws below the message line.
 
-## The ports and the driver
+## The driver
 
-The driver owns the terminal, so the manifest lists `Screen` and
-`Keyboard` under the driver's `ports`. hexagonal-rust builds the two
-adapters and hands them to the driver's `new` after its controller.
+Adapter ports go into controllers. Controller ports go into drivers.
+Everyone can use the types. A driver never sees an adapter port. Terminal
+input and output is the job of the tui driver, so the driver calls
+crossterm itself and the cell has no adapter.
 
 ```rust
-TuiDriver::new(config, controller, screen, keyboard)
+TuiDriver::new(config, controller)
 ```
 
 The controller holds no port. Its struct is empty and `new` takes an
@@ -129,18 +125,19 @@ empty `<Controller>ControllerPorts`, the one shape every controller
 constructor takes. The user never touches the terminal.
 
 `bind` refuses a `tick_ms` below 1 naming the key, prints
-`TUI <width>x<height>` while the shell still owns the screen, then calls
-`Screen::enter`. `announce` only refuses a driver that is not bound.
+`TUI <width>x<height>` while the shell still owns the screen, then turns
+raw mode on and opens the alternate screen. `announce` only refuses a
+driver that is not bound.
 `serve` moves the driver into a blocking tokio task, draws the first
 frame and loops there, so the async runtime keeps serving the other
 drivers. A controller error ends `serve` with the input named. A
-keyboard error ends it with the tick named. In every case
-`Screen::leave` runs before the error comes back. The driver's `Drop`
-runs `Screen::leave` when the screen is still open, so a panic inside
+keyboard error ends it with the tick named. In every case the driver
+restores the terminal before the error comes back. The driver's `Drop`
+restores the terminal when the screen is still open, so a panic inside
 the loop and a driver dropped after `bind` both restore the terminal.
-The crossterm screen turns raw mode off again when the alternate screen
-cannot be entered, and shows the cursor at the end of the prompt line
-while the prompt is open. `error_chain` in the driver module is public,
+The driver turns raw mode off again when the alternate screen cannot be
+opened, and shows the cursor at the end of the prompt line while the
+prompt is open. `error_chain` in the driver module is public,
 a main joins an error chain with it.
 
 ## The manifest
@@ -149,20 +146,13 @@ a main joins an error chain with it.
 cell: tui
 generator: tui-rust (forge-dev-codegen)
 provides:
-  adapters:
-  - {name: crossterm_screen, type: CrosstermScreen, module: tui::adapter::crossterm_screen, implements: Screen}
-  - {name: crossterm_keyboard, type: CrosstermKeyboard, module: tui::adapter::crossterm_keyboard, implements: Keyboard}
   controllers:
   - {trait: BoardController, impl: BoardControllerImpl, module: tui::controller}
   drivers:
-  - {name: tui, type: TuiDriver, module: tui::driver::tui_driver, requires: [BoardController], ports: [Screen, Keyboard], config: {tick_ms: {type: duration, default: 100}}}
-  ports:
-  - {trait: Screen, module: tui::port::screen}
-  - {trait: Keyboard, module: tui::port::keyboard}
+  - {name: tui, type: TuiDriver, module: tui::driver::tui_driver, requires: [BoardController], config: {tick_ms: {type: duration, default: 100}}}
 ```
 
-The wiring enables the driver. Each port has one provided adapter, so
-hexagonal-rust picks it when the wiring says nothing about the port.
+The wiring enables the driver.
 
 ```yaml
 drivers:
@@ -171,10 +161,10 @@ drivers:
 
 ## What the crate needs
 
-`crossterm`, `thiserror` and `tokio` with `rt`, plus `mockall` under
-dev. The driver's `bind` and `serve` are async so main awaits them like
-every other driver. `serve` awaits one blocking task that holds the
-loop.
+`crossterm`, `thiserror` and `tokio` with `rt`. The crates `crossterm`
+and `tokio` belong to the feature `layer-driver`. The driver's `bind` and
+`serve` are async so main awaits them like every other driver. `serve`
+awaits one blocking task that holds the loop.
 
 The consumer's own `lib.rs` mounts the cell with one plain line, which
 hexagonal-rust writes from `layout.cells`:
@@ -184,6 +174,8 @@ pub mod tui;
 ```
 
 `demo/tui-rust` in this repo is the reference consumer. Its controller
-moves an at sign with the vi keys and quits on q. Its tests drive the
-controller with keys and check the frame, and drive the loop with
-`MockScreen` and `MockKeyboard`.
+moves an at sign with the vi keys and quits on q. Its unit tests give keys
+to the controller and check the frame. `tests/terminal.rs` starts the real
+driver inside a terminal, presses keys, reads the drawn frames and compares
+the terminal settings before and after. The program `script` of util-linux
+opens this terminal.

@@ -7,9 +7,13 @@
 )]
 
 pub mod zz_generated_board_controller;
+#[cfg(feature = "layer-controller")]
+pub mod zz_generated_board_controller_impl;
 
+#[cfg(feature = "layer-controller")]
 mod board_controller;
 
-pub use zz_generated_board_controller::{
-    BoardController, BoardControllerError, BoardControllerImpl, BoardControllerPorts,
-};
+pub use zz_generated_board_controller::{BoardController, BoardControllerError};
+
+#[cfg(feature = "layer-controller")]
+pub use zz_generated_board_controller_impl::{BoardControllerImpl, BoardControllerPorts};
