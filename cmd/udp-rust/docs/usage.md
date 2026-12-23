@@ -161,8 +161,9 @@ table and the broadcast, because the cell provides their only adapter.
 ## The gate adapters
 
 `layout.gate` declares the adapter the cell emits for its gate. A gate
-carries `field`, `adapters` and `client`. Any other key is refused by
-name. An adapter kind is `secret` or `client`.
+carries `field`, `adapters` and `spec`. The engine refuses any other key
+by name. An adapter kind is `secret` or `client`. `spec` holds the
+`client` block, and a gate without a client adapter has no `spec`.
 
 The secret adapter compares the hello field `field` names to one
 configured secret. `field` without `secret` in `adapters` is refused by
@@ -178,10 +179,11 @@ layout:
   hello: Hello
   gate:
     adapters: [client]
-    client:
-      port: WorldClient
-      rpc: VerifyAdmission
-      request: { secret: secret, character_id: character_id }
+    spec:
+      client:
+        port: WorldClient
+        rpc: VerifyAdmission
+        request: { secret: secret, character_id: character_id }
 ```
 
 `request` maps every request field to a hello field of the same type.
