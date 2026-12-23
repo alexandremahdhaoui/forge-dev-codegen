@@ -211,7 +211,7 @@ func checkRust(rootDir string, cratesOfEveryLayer []string) ([]Finding, error) {
 		checkClippyLink,
 		checkNoCodeIsHidden,
 		checkAdaptersStandAlone,
-		checkControllersHoldNoAdapter,
+		checkAdaptersAreGenerated,
 	} {
 		checkFindings, err := check(rootDir, cells)
 		if err != nil {
@@ -581,9 +581,13 @@ func isGenerated(path string) (bool, error) {
 		return false, fmt.Errorf("reading %q: %w", path, err)
 	}
 
-	firstLine, _, _ := strings.Cut(string(content), "\n")
+	return carriesGeneratedHeader(string(content)), nil
+}
 
-	return strings.Contains(firstLine, generatedMarker), nil
+func carriesGeneratedHeader(content string) bool {
+	firstLine, _, _ := strings.Cut(content, "\n")
+
+	return strings.Contains(firstLine, generatedMarker)
 }
 
 func treeHasRust(dir string) (bool, error) {

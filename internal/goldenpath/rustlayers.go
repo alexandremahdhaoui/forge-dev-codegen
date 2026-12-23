@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -229,11 +230,16 @@ func layerFiles(rootDir string, cells []string) ([]rustFile, error) {
 					return nil, err
 				}
 
+				source := string(content)
+				if generated {
+					source = strings.ReplaceAll(source, strings.TrimSpace(rustlayers.Implementation(layer)), "")
+				}
+
 				files = append(files, rustFile{
 					path:      filepath.ToSlash(filepath.Join(dir, entry.Name())),
 					layer:     layer,
 					generated: generated,
-					code:      rustCode(string(content)),
+					code:      rustCode(source),
 				})
 			}
 		}
@@ -337,12 +343,39 @@ func moduleRoots(cells []string) []string {
 
 var portTraitRe = regexp.MustCompile(`\bpub\s+trait\s+(\w+)`)
 
-func checkControllersHoldNoAdapter(rootDir string, cells []string) ([]Finding, error) {
+func checkAdaptersAreGenerated(rootDir string, cells []string) ([]Finding, error) {
 	files, err := layerFiles(rootDir, cells)
 	if err != nil {
 		return nil, err
 	}
 
+	traits := portTraits(files)
+
+	written, err := handWrittenFiles(rootDir)
+	if err != nil {
+		return nil, err
+	}
+
+	var findings []Finding
+
+	for _, file := range written {
+		if slices.Contains(layerDirsOf(rustlayers.Adapter, cells), filepath.FromSlash(path.Dir(file.path))) {
+			findings = append(findings, Finding{
+				Rule:    "rust-hand-written-adapter",
+				Path:    file.path,
+				Message: "no generator wrote this file, an adapter comes from a generator of forge-dev-codegen",
+			})
+
+			continue
+		}
+
+		findings = append(findings, portImplementations(file, traits)...)
+	}
+
+	return findings, nil
+}
+
+func portTraits(files []rustFile) []string {
 	var traits []string
 
 	for _, file := range files {
@@ -355,34 +388,69 @@ func checkControllersHoldNoAdapter(rootDir string, cells []string) ([]Finding, e
 		}
 	}
 
+	return traits
+}
+
+func portImplementations(file rustFile, traits []string) []Finding {
 	if len(traits) == 0 {
-		return nil, nil
+		return nil
 	}
 
 	names := strings.Join(traits, "|")
-	adapterRe := regexp.MustCompile(`\bimpl\b[^{};]*\b(` + names + `)\s+for\b|\b(` + names + `)\s+as\s+_?[A-Za-z]`)
+	implementationRe := regexp.MustCompile(`\bimpl\b[^{};]*(\b(?:` + names + `)|\$\w+)\s+for\b|\b(` + names + `)\s+as\s+_?[A-Za-z]`)
+	code := withoutTestItems(file.code)
 
 	var findings []Finding
 
-	for _, file := range files {
-		if file.layer != rustlayers.Controller || file.generated {
-			continue
+	for _, found := range implementationRe.FindAllStringSubmatchIndex(code, -1) {
+		trait := found[2:4]
+		if trait[0] < 0 {
+			trait = found[4:6]
 		}
 
-		code := withoutTestItems(file.code)
-		for _, found := range adapterRe.FindAllStringSubmatchIndex(code, -1) {
-			trait := found[2:4]
-			if trait[0] < 0 {
-				trait = found[4:6]
-			}
-
-			findings = append(findings, Finding{
-				Rule:    "rust-adapter-in-controller",
-				Path:    file.path,
-				Message: fmt.Sprintf("line %d implements or renames the port %q, only an adapter implements a port", lineOf(code, trait[0]), code[trait[0]:trait[1]]),
-			})
-		}
+		findings = append(findings, Finding{
+			Rule:    "rust-hand-written-adapter",
+			Path:    file.path,
+			Message: fmt.Sprintf("line %d implements or renames the port %q, only a generated adapter implements a port", lineOf(code, trait[0]), code[trait[0]:trait[1]]),
+		})
 	}
 
-	return findings, nil
+	return findings
+}
+
+func handWrittenFiles(rootDir string) ([]rustFile, error) {
+	var files []rustFile
+
+	err := filepath.WalkDir(filepath.Join(rootDir, "src"), func(full string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if entry.IsDir() || filepath.Ext(full) != ".rs" || entry.Name() == "mod.rs" {
+			return nil
+		}
+
+		content, err := os.ReadFile(full)
+		if err != nil {
+			return err
+		}
+
+		if carriesGeneratedHeader(string(content)) {
+			return nil
+		}
+
+		relative, err := filepath.Rel(rootDir, full)
+		if err != nil {
+			return err
+		}
+
+		files = append(files, rustFile{path: filepath.ToSlash(relative), code: rustCode(string(content))})
+
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("looking for hand written files in %q: %w", rootDir, err)
+	}
+
+	return files, nil
 }

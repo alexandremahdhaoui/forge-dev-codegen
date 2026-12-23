@@ -72,7 +72,7 @@ that check.
 | `rust-clippy-link` | a `clippy.toml` that is not a symbolic link to `zz_generated_clippy.toml` |
 | `rust-module-root` | anything but mod lines in `src/lib.rs` and in the `mod.rs` of a cell |
 | `rust-adapter-uses-adapter` | the word `adapter` or `super` in a path of an adapter, except in test code |
-| `rust-adapter-in-controller` | an implementation or a second name of a port trait in a controller, except in test code |
+| `rust-hand-written-adapter` | an adapter file that no generator wrote, and an implementation or a second name of a port trait in any hand written file, except in test code |
 
 The generated code uses the crates `chrono`, `prost`, `serde`, `serde_json`,
 `thiserror` and `uuid` in every layer, so these crates are not optional. A repo

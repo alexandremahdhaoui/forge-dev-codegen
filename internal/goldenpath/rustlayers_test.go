@@ -95,23 +95,30 @@ func TestARuleRefusesEveryWayAroundTheLayerCheck(t *testing.T) {
 		{
 			name:    "a crate under the feature of the controllers",
 			file:    manifestFile,
-			change:  replacing(`layer-controller = ["layer-port"]`, `layer-controller = ["layer-port", "dep:tokio"]`),
+			change:  replacing(`layer-controller = ["layer-port", `, `layer-controller = ["layer-port", "dep:tokio", `),
 			rule:    "rust-layer-feature",
-			message: `the feature "layer-controller" lists [dep:tokio], it must hold [layer-port] and no crate`,
+			message: `the feature "layer-controller" lists [dep:tokio], it must hold [layer-port, layer-controller-port] and no crate`,
 		},
 		{
 			name:    "a controller feature that turns the adapters on",
 			file:    manifestFile,
-			change:  replacing(`layer-controller = ["layer-port"]`, `layer-controller = ["layer-port", "layer-adapter"]`),
+			change:  replacing(`layer-controller = ["layer-port", `, `layer-controller = ["layer-port", "layer-adapter", `),
 			rule:    "rust-layer-feature",
-			message: `the feature "layer-controller" enables [layer-adapter, layer-port], it must hold [layer-port] and no crate`,
+			message: `the feature "layer-controller" enables [layer-adapter, layer-controller-port, layer-port], it must hold [layer-port, layer-controller-port] and no crate`,
+		},
+		{
+			name:    "a driver feature that turns the adapter ports on",
+			file:    manifestFile,
+			change:  replacing(`layer-driver = ["layer-controller-port", `, `layer-driver = ["layer-controller-port", "layer-port", `),
+			rule:    "rust-layer-feature",
+			message: `the feature "layer-driver" enables [layer-controller-port, layer-port], it must hold [layer-controller-port] and the crates of its layer`,
 		},
 		{
 			name:    "a driver feature that turns the adapters on through another feature",
 			file:    manifestFile,
-			change:  replacing(`layer-driver = ["layer-controller", `, "quiet = [\"layer-adapter\"]\nlayer-driver = [\"layer-controller\", \"quiet\", "),
+			change:  replacing(`layer-driver = ["layer-controller-port", `, "quiet = [\"layer-adapter\"]\nlayer-driver = [\"layer-controller-port\", \"quiet\", "),
 			rule:    "rust-layer-feature",
-			message: `the feature "layer-driver" enables [layer-controller, quiet], it must hold [layer-controller] and the crates of its layer`,
+			message: `the feature "layer-driver" enables [layer-controller-port, quiet], it must hold [layer-controller-port] and the crates of its layer`,
 		},
 		{
 			name:    "a missing feature",
@@ -126,6 +133,20 @@ func TestARuleRefusesEveryWayAroundTheLayerCheck(t *testing.T) {
 			change:  adding("#[cfg(feature = \"layer-adapter\")]\nuse crate::adapter::greeting_sqlite::GreetingSqlite;"),
 			rule:    "rust-hidden-code",
 			message: `line 12 hides code from the layer check with "cfg", a layer allows only cfg(test)`,
+		},
+		{
+			name:    "the generated cfg attribute of an implementation in a hand written controller",
+			file:    controllerFile,
+			change:  adding("#[cfg(feature = \"layer-controller\")]\nfn planted() {}"),
+			rule:    "rust-hidden-code",
+			message: `line 12 hides code from the layer check with "cfg", a layer allows only cfg(test)`,
+		},
+		{
+			name:    "the generated cfg attribute of an implementation in a driver",
+			file:    driverFile,
+			change:  adding("#[cfg(feature = \"layer-controller\")]\nfn planted() {}"),
+			rule:    "rust-hidden-code",
+			message: `line 24 hides code from the layer check with "cfg", a layer allows only cfg(test)`,
 		},
 		{
 			name:    "a cfg attribute in a driver",
@@ -173,15 +194,29 @@ func TestARuleRefusesEveryWayAroundTheLayerCheck(t *testing.T) {
 			name:    "an adapter inside a controller file",
 			file:    controllerFile,
 			change:  adding("struct Hand;\n\nimpl crate::port::greeting_store::GreetingStore for Hand {}"),
-			rule:    "rust-adapter-in-controller",
-			message: `line 14 implements or renames the port "GreetingStore", only an adapter implements a port`,
+			rule:    "rust-hand-written-adapter",
+			message: `line 14 implements or renames the port "GreetingStore", only a generated adapter implements a port`,
 		},
 		{
 			name:    "a port with a second name inside a controller file",
 			file:    controllerFile,
 			change:  adding("use crate::port::greeting_store::GreetingStore as Quiet;"),
-			rule:    "rust-adapter-in-controller",
-			message: `line 12 implements or renames the port "GreetingStore", only an adapter implements a port`,
+			rule:    "rust-hand-written-adapter",
+			message: `line 12 implements or renames the port "GreetingStore", only a generated adapter implements a port`,
+		},
+		{
+			name:    "a macro that implements a port inside a controller file",
+			file:    controllerFile,
+			change:  adding("macro_rules! adapt {\n    ($port:path) => {\n        impl $port for Hand {}\n    };\n}"),
+			rule:    "rust-hand-written-adapter",
+			message: `line 14 implements or renames the port "$port", only a generated adapter implements a port`,
+		},
+		{
+			name:    "an adapter inside a hand written main",
+			file:    "src/bin/hello_cli.rs",
+			change:  replacing("fn main() {", "struct Hand;\n\nimpl hello::port::greeting_store::GreetingStore for Hand {}\n\nfn main() {"),
+			rule:    "rust-hand-written-adapter",
+			message: `line 3 implements or renames the port "GreetingStore", only a generated adapter implements a port`,
 		},
 	}
 
@@ -193,6 +228,30 @@ func TestARuleRefusesEveryWayAroundTheLayerCheck(t *testing.T) {
 			findings := check(t, goldenpath.LayoutRust, root)
 			if want := (goldenpath.Finding{Rule: test.rule, Path: test.file, Message: test.message}); !slices.Contains(findings, want) {
 				t.Fatalf("no finding %s says %q, got %+v", test.rule, test.message, findings)
+			}
+		})
+	}
+}
+
+func TestAnAdapterThatNoGeneratorWroteIsRefusedAlsoWhenModRsMountsIt(t *testing.T) {
+	for _, name := range []string{"hand", "zz_generated_hand"} {
+		t.Run(name, func(t *testing.T) {
+			root := copyOfTheCleanCrate(t)
+			rewrite(t, root, "src/adapter/mod.rs", adding("pub mod "+name+";"))
+
+			file := "src/adapter/" + name + ".rs"
+			if err := os.WriteFile(filepath.Join(root, file), []byte("pub struct Hand;\n\nimpl crate::port::greeting_store::GreetingStore for Hand {}\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			want := []goldenpath.Finding{{
+				Rule:    "rust-hand-written-adapter",
+				Path:    file,
+				Message: "no generator wrote this file, an adapter comes from a generator of forge-dev-codegen",
+			}}
+
+			if findings := check(t, goldenpath.LayoutRust, root); !slices.Equal(findings, want) {
+				t.Fatalf("got %+v, want %+v", findings, want)
 			}
 		})
 	}
