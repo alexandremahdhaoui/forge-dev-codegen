@@ -222,6 +222,11 @@ func TestGeneratingTheHelloProtoEmitsTheWholeFileSet(t *testing.T) {
 		t.Fatalf("emitted paths\n got %q\nwant %q", gotPaths, wantPaths)
 	}
 
+	driverLints, err := rustlayers.Lints(rustlayers.Driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	tests := []struct {
 		name string
 		path string
@@ -252,7 +257,7 @@ func TestGeneratingTheHelloProtoEmitsTheWholeFileSet(t *testing.T) {
 			name: "the adapter and the driver layers allow the io lint table",
 			path: "driver/mod.rs",
 			want: []string{
-				rustlayers.Lints(rustlayers.Driver),
+				driverLints,
 			},
 		},
 		{

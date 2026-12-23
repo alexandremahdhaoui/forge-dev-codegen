@@ -2,8 +2,6 @@ package rustlayers
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"text/template"
@@ -17,6 +15,7 @@ const (
 	Driver     = "driver"
 	Main       = "main"
 	Config     = "config"
+	Vectors    = "vectors"
 
 	ControllerPort = "controller-port"
 
@@ -24,6 +23,8 @@ const (
 )
 
 var Pure = []string{Controller, Port, Types}
+
+var withInputAndOutput = []string{Adapter, Driver, Main, Config, Vectors}
 
 type Feature struct {
 	Name   string
@@ -64,20 +65,6 @@ func CargoFeatures() string {
 	return lines
 }
 
-func InUse(crateDir string) (bool, error) {
-	manifest := filepath.Join(crateDir, "Cargo.toml")
-
-	content, err := os.ReadFile(manifest)
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("reading %q: %w", manifest, err)
-	}
-
-	return strings.Contains(string(content), "\n"+Name(Port)+" = "), nil
-}
-
 func Mounts(modules []string) string {
 	lines := ""
 
@@ -108,12 +95,16 @@ func behind(layer string) string {
 	return `#[cfg(feature = "` + Name(layer) + `")]` + "\n"
 }
 
-func Lints(module string) string {
+func Lints(module string) (string, error) {
 	if slices.Contains(Pure, module) {
-		return "#![forbid(\n    unsafe_code," + disallowed + "\n)]"
+		return "#![forbid(\n    unsafe_code," + disallowed + "\n)]", nil
 	}
 
-	return "#![allow(" + disallowed + "\n)]"
+	if slices.Contains(withInputAndOutput, module) {
+		return "#![allow(" + disallowed + "\n)]", nil
+	}
+
+	return "", fmt.Errorf("the module %q is no layer, the lints know %s", module, strings.Join(slices.Concat(Pure, withInputAndOutput), ", "))
 }
 
 var TemplateFunctions = template.FuncMap{"mounts": Mounts, "lints": Lints, "implementation": Implementation}

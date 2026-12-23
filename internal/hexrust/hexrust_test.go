@@ -442,7 +442,7 @@ func TestTheCrateRootAdapterLayerCarriesNoShellForACellProvidedAdapter(t *testin
 
 	mod := files["src/adapter/mod.rs"]
 
-	if !strings.Contains(mod, rustlayers.Lints(rustlayers.Adapter)) {
+	if lints, err := rustlayers.Lints(rustlayers.Adapter); err != nil || !strings.Contains(mod, lints) {
 		t.Errorf("src/adapter/mod.rs lost its allow line\n%s", mod)
 	}
 

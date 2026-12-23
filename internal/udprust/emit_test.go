@@ -518,7 +518,7 @@ func TestEveryLayerAndTheCellCarryAGeneratedModFile(t *testing.T) {
 		t.Fatalf("the controller mod file never mounts the user impl file:\n%s", files["controller/mod.rs"].Content)
 	}
 
-	if !strings.Contains(files["driver/mod.rs"].Content, rustlayers.Lints(rustlayers.Driver)) {
+	if lints, err := rustlayers.Lints(rustlayers.Driver); err != nil || !strings.Contains(files["driver/mod.rs"].Content, lints) {
 		t.Fatalf("the driver mod file never allows the io lint table:\n%s", files["driver/mod.rs"].Content)
 	}
 }

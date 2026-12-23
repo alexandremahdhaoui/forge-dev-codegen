@@ -19,7 +19,7 @@ pub mod types;
 	}
 }
 
-func TestAPureLayerForbidsTheListAndEveryOtherModuleAllowsIt(t *testing.T) {
+func TestAPureLayerForbidsTheListAndEveryOtherKnownModuleAllowsIt(t *testing.T) {
 	const list = "    clippy::disallowed_methods,\n    clippy::disallowed_types,\n    clippy::disallowed_macros\n)]"
 
 	for module, want := range map[string]string{
@@ -29,10 +29,19 @@ func TestAPureLayerForbidsTheListAndEveryOtherModuleAllowsIt(t *testing.T) {
 		Adapter:    "#![allow(\n",
 		Driver:     "#![allow(\n",
 		Main:       "#![allow(\n",
+		Config:     "#![allow(\n",
+		Vectors:    "#![allow(\n",
 	} {
-		if got := Lints(module); got != want+list {
-			t.Errorf("the line of %s is %s", module, got)
+		if got, err := Lints(module); err != nil || got != want+list {
+			t.Errorf("the line of %s is %s, error %v", module, got, err)
 		}
+	}
+}
+
+func TestAModuleThatIsNoLayerIsRefusedByName(t *testing.T) {
+	got, err := Lints("controllers")
+	if got != "" || err == nil || err.Error() != `the module "controllers" is no layer, the lints know controller, port, types, adapter, driver, main, config, vectors` {
+		t.Fatalf("got %q, %v", got, err)
 	}
 }
 
