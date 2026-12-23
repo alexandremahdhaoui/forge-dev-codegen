@@ -26,9 +26,9 @@ test:
 
 The generators write one Cargo feature in front of each layer. The feature `layer-adapter` stands in front of `pub mod adapter;`, for example. The types carry no feature, so every layer can use them.
 
-The engine runs `cargo check` four times. Each run compiles one part of the crate, and the test code of this part too.
+The engine compiles four parts of the crate with `cargo check`. The engine compiles each part two times. The first time includes the test code. The second time leaves the test code out, so a test module cannot hide a use in the normal code.
 
-| Run | Compiled layers |
+| Feature | Compiled layers |
 |---|---|
 | no feature | types |
 | `layer-controller` | types, adapter ports, controller ports, controllers |
@@ -37,11 +37,13 @@ The engine runs `cargo check` four times. Each run compiles one part of the crat
 
 The directory `controller` holds the trait and the error of a controller in one generated file. The implementation sits in other files behind the feature `layer-controller`, so the driver run does not contain it. A controller error holds the cause as `Box<dyn std::error::Error + Send + Sync>`, so the driver run needs no adapter port.
 
-A forbidden use does not compile, because the layer that it names is absent from the run. The compiler reads the code, so an alias, a macro or a relative path cannot hide a forbidden use.
+A forbidden use does not compile, because the layer that it names is absent. The compiler reads the code, so an alias, a macro or a relative path cannot hide a forbidden use. One gap stays. A `cfg` attribute other than `cfg(test)` removes code before the compiler checks a path. The engine goldenpath-lint reads the text of a layer and refuses such an attribute, also in a macro. The text search does not find a macro that builds the attribute from three or more separate pieces.
 
 A test inside a layer follows the same rule. The test of a controller uses mocks of the ports and never a driver, an adapter or `tokio`.
 
-The four runs start at the same time. Cargo locks its target directory during a build, so each run has its own directory under `layer-check` in the target directory of the crate. The first check compiles the dependencies for each run, and later checks compile only the crate.
+A lint such as `dead_code` or `unused_imports` never fails the check, also when the crate denies the lint. A part of a crate leaves code unused that the complete crate uses, so a lint has no meaning there. The clippy stage of the repo reports these lints for the complete crate.
+
+The four parts compile at the same time. Cargo locks its target directory during a build, so each part has its own directory. The path of this directory is `layer-check`, then the path of the crate, then the name of the feature, all below the target directory of cargo. Two crates that share one target directory do not disturb each other. The first check compiles the dependencies for each part, and later checks compile only the crate.
 
 ## Features in Cargo.toml
 
@@ -58,11 +60,11 @@ layer-driver = ["layer-controller-port", "dep:axum", "dep:tokio"]
 layer-main = ["layer-adapter", "layer-controller", "layer-driver", "dep:tokio"]
 ```
 
-The engine goldenpath-lint refuses other features and every dependency that no layer owns.
+The engine goldenpath-lint refuses every other feature that names a layer, and every dependency that no layer owns.
 
 ## Output
 
-A passing crate reports four passed runs. A failing crate reports the compiler message of every failed run.
+A passing crate reports four passed tests, one for each part. A failing crate reports the compiler message of every failed part. When cargo fails without a compiler message, the report holds the text of cargo and the exit code or the signal.
 
 ## Next
 

@@ -12,7 +12,7 @@ rust-analyzer runs `cargo check` after each save. The normal check compiles all 
 rust-check file src/rest/controller/account_controller.rs
 ```
 
-The command finds the crate of the file. Then the command runs clippy and the four runs of layer-check, and it prints each cargo message once as JSON. A crate without layers gets only the messages of clippy.
+The command finds the crate of the file. Then the command runs clippy and the check of layer-check for each layer, and it prints each cargo message once as JSON. A crate without layers gets only the messages of clippy.
 
 ## rust-analyzer
 
@@ -29,5 +29,5 @@ rust-analyzer starts the command after each save with this setting. rust-analyze
 | Code | Meaning |
 |---|---|
 | 0 | cargo ran and all messages are printed |
-| 1 | cargo did not run, and the reason is on standard error |
+| 1 | cargo did not run, a signal ended cargo, or cargo failed without an error message. The reason is on standard error |
 | 2 | the command line is wrong |

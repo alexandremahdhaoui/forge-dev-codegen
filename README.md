@@ -123,8 +123,8 @@ adapter that no generator wrote.
 
 Two checks keep the layers apart.
 
-- The engine `layer-check` compiles the crate four times, and each time a
-  layer sees only the layers that it may use.
+- The engine `layer-check` compiles four parts of the crate, with and without
+  the test code. In each part a layer sees only the layers that it may use.
 - clippy refuses every function of input or output in a controller, a port
   or a type. `hexagonal-rust` writes the list of these functions into
   `zz_generated_clippy.toml`, and `clippy.toml` is a symbolic link to this
