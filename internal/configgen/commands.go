@@ -36,6 +36,35 @@ func (b Binary) Loaders() []Loader {
 	return loaders
 }
 
+func Closure(keys []Key, wanted []string) []string {
+	queue := slices.Clone(wanted)
+
+	for _, key := range keys {
+		if key.ConfigFile {
+			queue = append(queue, key.Name)
+		}
+	}
+
+	names := []string{}
+
+	for len(queue) > 0 {
+		name := queue[0]
+		queue = queue[1:]
+
+		if slices.Contains(names, name) {
+			continue
+		}
+
+		names = append(names, name)
+		key, _ := find(keys, name)
+		queue = append(queue, key.needs()...)
+	}
+
+	slices.Sort(names)
+
+	return names
+}
+
 func checkCommands(b Binary) error {
 	taken := map[string]string{}
 

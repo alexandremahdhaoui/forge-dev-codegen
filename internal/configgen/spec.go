@@ -147,7 +147,7 @@ func specSchema(doc []byte) (schema, error) {
 	}
 
 	var spec schema
-	if err := decode(rawSpec, &spec); err != nil {
+	if err := Decode(rawSpec, &spec); err != nil {
 		return schema{}, fmt.Errorf("reading the Spec schema: %w", err)
 	}
 
@@ -160,7 +160,7 @@ func specSchema(doc []byte) (schema, error) {
 	return spec, nil
 }
 
-func decode(raw json.RawMessage, into any) error {
+func Decode(raw json.RawMessage, into any) error {
 	var present map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &present); err != nil {
 		return err
@@ -202,7 +202,7 @@ func sortedNames[T any](from map[string]T) []string {
 
 func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (Key, error) {
 	var p property
-	if err := decode(raw, &p); err != nil {
+	if err := Decode(raw, &p); err != nil {
 		return Key{}, err
 	}
 
@@ -241,7 +241,7 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 
 	if p.XRequiredWhen != nil {
 		key.RequiredWhen = &Condition{}
-		if err := decode(p.XRequiredWhen, key.RequiredWhen); err != nil {
+		if err := Decode(p.XRequiredWhen, key.RequiredWhen); err != nil {
 			return Key{}, fmt.Errorf("reading x-required-when: %w", err)
 		}
 	}
@@ -308,7 +308,7 @@ func checkEntry(raw json.RawMessage, missing, wrong string) error {
 	}
 
 	var e entry
-	if err := decode(raw, &e); err != nil {
+	if err := Decode(raw, &e); err != nil {
 		return fmt.Errorf("reading the entry type: %w", err)
 	}
 

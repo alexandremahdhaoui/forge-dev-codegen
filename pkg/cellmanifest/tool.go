@@ -2,6 +2,7 @@ package cellmanifest
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 )
@@ -29,6 +30,25 @@ var (
 	commandNamePattern   = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 	parameterNamePattern = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
 )
+
+const (
+	FormatDirectory = "directory"
+	FormatProgram   = "program"
+)
+
+func IsPath(property map[string]any) bool {
+	return property["format"] == FormatDirectory || property["format"] == FormatProgram
+}
+
+func ConfigProperty(property map[string]any) map[string]any {
+	out := maps.Clone(property)
+
+	if IsPath(property) {
+		delete(out, "format")
+	}
+
+	return out
+}
 
 func (t Tool) Command(name string) (Command, bool) {
 	at := slices.IndexFunc(t.Commands, func(c Command) bool { return c.Name == name })

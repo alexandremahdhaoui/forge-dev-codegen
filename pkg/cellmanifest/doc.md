@@ -39,7 +39,9 @@ The manifest lists what the cell provides and what it needs.
   the `message` name it holds
 - `provides.tool` the commands of a command line program. `name` is the name
   of the program. `parameters` holds one property of the config spec for each
-  parameter. Each entry of `commands` carries its `name`, its `description`,
+  parameter. A property with the format `directory` or `program` is a path in
+  Rust, and hexagonal-rust writes the property into the config spec without
+  the format. Each entry of `commands` carries its `name`, its `description`,
   every parameter that the command reads under `parameters`, the parameters of
   its input struct under `input`, the parameters of its settings struct under
   `settings` in the order of the struct, and the ports of other cells under
