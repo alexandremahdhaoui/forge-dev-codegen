@@ -1,5 +1,6 @@
 use crate::cli::controller::command_error::CommandError;
-use crate::cli::controller::write_ports::{WriteController, WriteControllerImpl};
+use crate::cli::controller::write_impl::WriteControllerImpl;
+use crate::cli::controller::write_port::WriteController;
 use crate::cli::types::input::{Mood, WriteInput};
 use crate::cli::types::run::{ReadFile, WriteFile};
 use crate::cli::types::write_ports::WriteChanges;
@@ -62,8 +63,9 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::cli::controller::changes::{ChangesController, StateController, StateControllerImpl};
-    use crate::cli::controller::write_ports::{WriteChangesControllerImpl, WriteControllerPorts};
+    use crate::cli::controller::changes::{ChangesController, StateController};
+    use crate::cli::controller::changes_run::StateControllerImpl;
+    use crate::cli::controller::write_impl::{WriteChangesControllerImpl, WriteControllerPorts};
     use crate::cli::port::failure::Cause;
     use crate::cli::port::run::{MockCheckedRun, MockRun, RunError};
     use crate::cli::port::write_reads::MockWriteReads;

@@ -509,8 +509,8 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- end }}
     };
 {{ end }}
-    let controller = Arc::new(tool::controller::{{ .Snake }}_ports::{{ .Pascal }}ControllerImpl::new(
-        tool::controller::{{ .Snake }}_ports::{{ .Pascal }}ControllerPorts {
+    let controller = Arc::new(tool::controller::{{ .Snake }}_impl::{{ .Pascal }}ControllerImpl::new(
+        tool::controller::{{ .Snake }}_impl::{{ .Pascal }}ControllerPorts {
 {{- if .Reads }}
             reads: Arc::new(tool::adapter::{{ .Snake }}_reads_system::{{ .Pascal }}ReadsSystem::new(settings{{ if .Changes }}.clone(){{ end }})),
 {{- end }}
@@ -523,10 +523,10 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- if .Warns }}
 
     let run = Arc::new(tool::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
-    let state = Arc::new(tool::controller::changes::StateControllerImpl::new(run{{ if .Changes }}.clone(){{ end }}));
+    let state = Arc::new(tool::controller::changes_run::StateControllerImpl::new(run{{ if .Changes }}.clone(){{ end }}));
 {{- end }}
 {{- if .Changes }}
-    let controller = Arc::new(tool::controller::{{ .Snake }}_ports::{{ .Pascal }}ChangesControllerImpl::new(controller, run, settings));
+    let controller = Arc::new(tool::controller::{{ .Snake }}_impl::{{ .Pascal }}ChangesControllerImpl::new(controller, run, settings));
 {{- end }}
 
     let screen = tool::driver::screen::Screen::new({{ if .Secrets }}

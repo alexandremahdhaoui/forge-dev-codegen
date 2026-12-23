@@ -109,9 +109,7 @@ impl std::fmt::Debug for {{ .Pascal }}Input {
 
 {{- define "command_error" -}}
 {{ .Header }}
-{{ if .Reads }}
-use {{ .CratePath }}port::failure::ReadError;
-{{ end }}
+
 #[derive(Debug, thiserror::Error)]
 pub enum CommandError {
     #[error("{0}")]
@@ -124,7 +122,7 @@ pub enum CommandError {
     },
 {{- if .Reads }}
     #[error(transparent)]
-    Read(#[from] ReadError),
+    Read(Box<dyn std::error::Error + Send + Sync>),
 {{- end }}
 }
 
@@ -145,25 +143,26 @@ impl CommandError {
 }
 {{ end -}}
 
-{{- define "controller" -}}
+{{- define "read_error" -}}
+{{ .Header }}
+
+use {{ .CratePath }}controller::command_error::CommandError;
+use {{ .CratePath }}port::failure::ReadError;
+
+impl From<ReadError> for CommandError {
+    fn from(error: ReadError) -> Self {
+        Self::Read(Box::new(error))
+    }
+}
+{{ end -}}
+
+{{- define "controller_port" -}}
 {{ .Cell.Header }}
-{{ $path := .Cell.CratePath }}{{ with .Command }}
-{{- if or .HasPorts .Changes }}
-use std::sync::Arc;
-{{ end }}
-{{- range .Foreign }}
-use crate::port::{{ .Snake }}::{{ .Trait }};
-{{- end }}
-{{- if .Changes }}
-use {{ $path }}controller::changes;
-{{- end }}
+
+{{ $path := .Cell.CratePath }}{{ with .Command -}}
 use {{ $path }}controller::command_error::CommandError;
-{{- if .Reads }}
-use {{ $path }}port::{{ .Snake }}_reads::{{ .Pascal }}Reads;
-{{- end }}
 {{- if .Changes }}
-use {{ $path }}port::run::Run;
-use {{ $path }}types::{{ .Snake }}_ports::{ {{- .Pascal }}Changes, {{ .Pascal }}Settings};
+use {{ $path }}types::{{ .Snake }}_ports::{{ .Pascal }}Changes;
 {{- end }}
 use {{ $path }}types::input::{{ .Pascal }}Input;
 
@@ -175,7 +174,32 @@ pub trait {{ .Pascal }}Controller: Send + Sync {
     fn run(&self, input: &{{ .Pascal }}Input) -> Result<String, CommandError>;
 {{- end }}
 }
+{{ end }}{{ end -}}
 
+{{- define "controller" -}}
+{{ .Cell.Header }}
+{{ $path := .Cell.CratePath }}{{ with .Command }}
+{{- if or .HasPorts .Changes }}
+use std::sync::Arc;
+{{ end }}
+{{- range .Foreign }}
+use crate::port::{{ .Snake }}::{{ .Trait }};
+{{- end }}
+{{- if .Changes }}
+use {{ $path }}controller::changes::{self, ChangesError};
+use {{ $path }}controller::changes_run;
+use {{ $path }}controller::{{ .Snake }}_port::{{ .Pascal }}Controller;
+{{- end }}
+{{- if .Reads }}
+use {{ $path }}port::{{ .Snake }}_reads::{{ .Pascal }}Reads;
+{{- end }}
+{{- if .Changes }}
+use {{ $path }}port::run::Run;
+use {{ $path }}types::{{ .Snake }}_ports::{ {{- .Pascal }}Changes, {{ .Pascal }}Settings};
+use {{ $path }}types::input::{{ .Pascal }}Input;
+{{- end }}
+{{ if or .HasPorts .Changes }}
+{{ end -}}
 pub struct {{ .Pascal }}ControllerPorts {
 {{- template "port_fields" . }}
 }
@@ -221,14 +245,12 @@ impl {{ .Pascal }}ChangesControllerImpl {
 }
 
 impl changes::ChangesController<{{ .Pascal }}Input> for {{ .Pascal }}ChangesControllerImpl {
-    fn check(&self, input: &{{ .Pascal }}Input) -> Result<Box<dyn changes::CheckedChanges>, changes::ChangesError> {
+    fn check(&self, input: &{{ .Pascal }}Input) -> Result<Box<dyn changes::CheckedChanges>, ChangesError> {
         let mut list = {{ .Pascal }}Changes::new(&self.settings);
 
-        self.controller
-            .run(input, &mut list)
-            .map_err(changes::ChangesError::refused)?;
+        self.controller.run(input, &mut list).map_err(ChangesError::refused)?;
 
-        changes::check(&*self.run, list.into_list())
+        changes_run::check(&*self.run, list.into_list())
     }
 }
 {{- end }}
@@ -247,18 +269,16 @@ impl changes::ChangesController<{{ .Pascal }}Input> for {{ .Pascal }}ChangesCont
 {{ .Header }}
 
 use std::error::Error;
-use std::sync::Arc;
 
-use {{ .CratePath }}port::run::{CheckedRun, Run, RunError};
-use {{ .CratePath }}types::run::{Change, RunReport, ShownChange};
+use {{ .CratePath }}types::run::{RunReport, ShownChange};
 
 #[derive(Debug, thiserror::Error)]
 #[error("{result}")]
 pub struct ChangesError {
-    result: &'static str,
+    pub result: &'static str,
     pub kept: Vec<String>,
     #[source]
-    source: Box<dyn Error + Send + Sync>,
+    pub source: Box<dyn Error + Send + Sync>,
 }
 
 #[cfg_attr(test, mockall::automock)]
@@ -278,14 +298,8 @@ pub trait CheckedChanges: Send {
     fn perform(self: Box<Self>) -> Result<RunReport, ChangesError>;
 }
 
-pub struct StateControllerImpl {
-    run: Arc<dyn Run>,
-}
-
-struct CheckedList(Box<dyn CheckedRun>);
-
 impl ChangesError {
-    pub(crate) fn refused(source: impl Error + Send + Sync + 'static) -> Self {
+    pub fn refused(source: impl Error + Send + Sync + 'static) -> Self {
         Self {
             result: "Nothing changed",
             kept: Vec::new(),
@@ -293,6 +307,22 @@ impl ChangesError {
         }
     }
 }
+{{ end -}}
+
+{{- define "changes_run" -}}
+{{ .Header }}
+
+use std::sync::Arc;
+
+use {{ .CratePath }}controller::changes::{ChangesError, CheckedChanges, StateController};
+use {{ .CratePath }}port::run::{CheckedRun, Run, RunError};
+use {{ .CratePath }}types::run::{Change, RunReport, ShownChange};
+
+pub struct StateControllerImpl {
+    run: Arc<dyn Run>,
+}
+
+struct CheckedList(Box<dyn CheckedRun>);
 
 impl From<RunError> for ChangesError {
     fn from(error: RunError) -> Self {
@@ -350,7 +380,7 @@ use std::sync::Arc;
 {{ if $changes -}}
 use {{ $path }}controller::changes;
 {{ end -}}
-use {{ $path }}controller::{{ .Snake }}_ports::{{ .Pascal }}Controller;
+use {{ $path }}controller::{{ .Snake }}_port::{{ .Pascal }}Controller;
 use {{ $path }}driver::screen::{DriverError, Screen};
 use {{ $path }}types::input::{{ .Pascal }}Input;
 

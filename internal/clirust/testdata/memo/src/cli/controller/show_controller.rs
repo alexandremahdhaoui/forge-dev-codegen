@@ -1,5 +1,6 @@
 use crate::cli::controller::command_error::CommandError;
-use crate::cli::controller::show_ports::{ShowController, ShowControllerImpl};
+use crate::cli::controller::show_impl::ShowControllerImpl;
+use crate::cli::controller::show_port::ShowController;
 use crate::cli::types::input::ShowInput;
 use crate::cli::types::run::ReadFile;
 
@@ -25,7 +26,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::cli::controller::show_ports::ShowControllerPorts;
+    use crate::cli::controller::show_impl::ShowControllerPorts;
     use crate::cli::port::show_reads::MockShowReads;
     use crate::cli::types::run::FileContent;
     use crate::port::memo_store::MockMemoStore;

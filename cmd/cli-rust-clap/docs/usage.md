@@ -114,7 +114,14 @@ the functions that read. `CommandError::refused` refuses with a text and
 | adapter | the functions that read and the run on the disk | nothing |
 
 A driver never receives a trait that an adapter implements. The generated
-controller `changes` stands between the driver and the run.
+controller `changes` stands between the driver and the run. The trait of a
+controller and its implementation live in two files, so the file that a driver
+imports names no port.
+
+| File below `controller/zz_generated_` | Holds |
+|---|---|
+| `<command>_port.rs`, `changes.rs`, `command_error.rs` | the traits and the errors that a driver sees |
+| `<command>_impl.rs`, `changes_run.rs`, `read_error.rs` | the parts that use the port layer |
 
 ### What a user sees
 

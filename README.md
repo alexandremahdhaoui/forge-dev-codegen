@@ -31,7 +31,7 @@ it fills, then the library that fills it.
 | Engine | Cell | Library |
 |---|---|---|
 | cli-go-cobra | cli x go | github.com/spf13/cobra |
-| cli-rust-clap | cli x rust | clap |
+| cli-rust-clap | cli x rust | clap, thiserror, mockall |
 | cli-python-typer | cli x python | typer |
 | cli-typescript-commander | cli x typescript | commander |
 | rest-rust-axum | rest-api x rust | axum |

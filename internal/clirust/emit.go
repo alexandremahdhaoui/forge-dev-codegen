@@ -125,8 +125,13 @@ func emit(v cellView, cell string, tool cellmanifest.Tool, portFiles []portkinds
 	if v.Changes {
 		shared = append(shared, []struct{ layer, alias, name string }{
 			{"controller", "changes", "changes_controller"},
+			{"controller", "changes_run", "changes_run"},
 			{"driver", "changes", "changes_driver"},
 		}...)
+	}
+
+	if v.Reads {
+		shared = append(shared, struct{ layer, alias, name string }{"controller", "read_error", "read_error"})
 	}
 
 	for _, file := range shared {
@@ -144,7 +149,11 @@ func emit(v cellView, cell string, tool cellmanifest.Tool, portFiles []portkinds
 	for _, c := range v.Commands {
 		data := map[string]any{"Cell": v, "Command": c}
 
-		if err := e.render("controller", c.Snake+"_ports", "controller", data); err != nil {
+		if err := e.render("controller", c.Snake+"_port", "controller_port", data); err != nil {
+			return nil, err
+		}
+
+		if err := e.render("controller", c.Snake+"_impl", "controller", data); err != nil {
 			return nil, err
 		}
 

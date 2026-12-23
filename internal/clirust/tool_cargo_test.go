@@ -259,22 +259,33 @@ func (m memo) serve(t *testing.T) string {
 func TestADriverSeesOnlyControllersAndAControllerSeesNoDriver(t *testing.T) {
 	cell := filepath.Join(memoCrate(t), "src", "cli")
 
-	for layer, hidden := range map[string][]string{
-		"driver":     {"port::", "adapter::"},
-		"controller": {"driver::", "adapter::"},
-		"port":       {"driver::", "controller::", "adapter::"},
-		"types":      {"driver::", "controller::", "adapter::", "port::"},
+	for files, hidden := range map[string][]string{
+		"driver/*.rs":                              {"port", "adapter"},
+		"controller/*.rs":                          {"driver", "adapter"},
+		"controller/zz_generated_*_port.rs":        {"driver", "adapter", "port"},
+		"controller/zz_generated_changes.rs":       {"driver", "adapter", "port"},
+		"controller/zz_generated_command_error.rs": {"driver", "adapter", "port"},
+		"port/*.rs":                                {"driver", "controller", "adapter"},
+		"types/*.rs":                               {"driver", "controller", "adapter", "port"},
 	} {
-		files, err := filepath.Glob(filepath.Join(cell, layer, "*.rs"))
-		if err != nil || len(files) < 2 {
-			t.Fatalf("listing the layer %s: %v, it holds %v", layer, err, files)
+		found, err := filepath.Glob(filepath.Join(cell, files))
+		if err != nil || len(found) == 0 {
+			t.Fatalf("listing %s: %v, found %v", files, err, found)
 		}
 
-		for _, file := range files {
-			for _, path := range hidden {
-				if strings.Contains(read(t, file), path) {
-					t.Errorf("%s names %s, the layer %s never sees it", filepath.Base(file), path, layer)
+		for _, file := range found {
+			for _, layer := range hidden {
+				if strings.Contains(read(t, file), "::"+layer+"::") {
+					t.Errorf("%s names the layer %s", file, layer)
 				}
+			}
+		}
+	}
+
+	for _, file := range []string{"zz_generated_changes.rs", "zz_generated_show_driver.rs"} {
+		for _, line := range strings.Split(read(t, filepath.Join(cell, "driver", file)), "\n") {
+			if strings.Contains(line, "::controller::") && (strings.Contains(line, "_impl") || strings.Contains(line, "_run")) {
+				t.Errorf("the driver %s uses more than the trait of a controller: %s", file, line)
 			}
 		}
 	}
