@@ -24,7 +24,7 @@ paths:
       x-controller: greeting
       x-ports:
         - GreetingStore
-        - kind: clock
+        - kind: readClock
           name: GreetingClock
           instant: Instant
           span: Span
@@ -125,7 +125,7 @@ components:
 func generatedByPath(t *testing.T, spec string) (map[string]string, error) {
 	t.Helper()
 
-	files, err := restrust.Generate([]byte(spec), restrust.Options{Service: "songe-hello", Side: restrust.SideBoth})
+	files, err := restrust.Generate([]byte(spec), restrust.Options{Service: "songe-hello", Side: restrust.SideBoth, SrcDir: crateWithManifest(t, jwksCrateManifest)})
 	if err != nil {
 		return nil, err
 	}
@@ -329,9 +329,9 @@ func TestTheControllerPortsOfTheManifestHoldTheDeclaredPortBesideTheStore(t *tes
 	}
 }
 
-const clockDeclaration = "        - kind: clock\n          name: GreetingClock\n          instant: Instant\n          span: Span\n          adapters: [memory]"
+const clockDeclaration = "        - kind: readClock\n          name: GreetingClock\n          instant: Instant\n          span: Span\n          adapters: [memory]"
 
-const verifierDeclaration = "        - kind: verifier\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [secret]"
+const verifierDeclaration = "        - kind: verifyToken\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [secret]"
 
 const googleIdentitySchema = `    GoogleIdentity:
       type: object
@@ -360,9 +360,9 @@ func specWithAGoogleVerifier(t *testing.T) string {
 	return withSchema
 }
 
-const systemClockDeclaration = "        - kind: clock\n          name: GreetingClock\n          instant: Instant\n          span: Span\n          adapters: [system]"
+const systemClockDeclaration = "        - kind: readClock\n          name: GreetingClock\n          instant: Instant\n          span: Span\n          adapters: [system]"
 
-const bothClocksDeclaration = "        - kind: clock\n          name: GreetingClock\n          instant: Instant\n          span: Span\n          adapters: [memory, system]"
+const bothClocksDeclaration = "        - kind: readClock\n          name: GreetingClock\n          instant: Instant\n          span: Span\n          adapters: [memory, system]"
 
 func TestAClockPortKindEmitsItsMemoryAdapterAndProvidesItInsteadOfRequiringThePort(t *testing.T) {
 	files := queriedFiles(t)
@@ -693,48 +693,48 @@ func TestAVerifierDeclarationIsRefusedWhenItBreaksTheContract(t *testing.T) {
 	}{
 		{
 			name:    "no subject",
-			replace: "        - kind: verifier\n          name: GoogleVerifier\n          adapters: [secret]",
+			replace: "        - kind: verifyToken\n          name: GoogleVerifier\n          adapters: [secret]",
 			want:    "names no subject",
 		},
 		{
 			name:    "a subject that is no schema",
-			replace: "        - kind: verifier\n          name: GoogleVerifier\n          subject: Person\n          adapters: [secret]",
+			replace: "        - kind: verifyToken\n          name: GoogleVerifier\n          subject: Person\n          adapters: [secret]",
 			want:    `names subject "Person", which is not a schema of components.schemas`,
 		},
 		{
 			name:    "a subject carrying something that is not a string",
-			replace: "        - kind: verifier\n          name: GoogleVerifier\n          subject: Greeting\n          adapters: [secret]",
-			want:    `whose property "count" is not a required string`,
+			replace: "        - kind: verifyToken\n          name: GoogleVerifier\n          subject: Greeting\n          adapters: [secret]",
+			want:    `whose property "count" is of type integer, subject is a schema that holds at least one property, each a required string`,
 		},
 		{
 			name:    "an unknown adapter kind",
-			replace: "        - kind: verifier\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [okta]",
-			want:    `adapter kind "okta", a verifier adapter is one of jwks, secret`,
+			replace: "        - kind: verifyToken\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [okta]",
+			want:    `adapter kind "okta", a verifyToken adapter is one of jwks, secret`,
 		},
 		{
 			name:    "no adapters",
-			replace: "        - kind: verifier\n          name: GoogleVerifier\n          subject: GoogleIdentity",
+			replace: "        - kind: verifyToken\n          name: GoogleVerifier\n          subject: GoogleIdentity",
 			want:    "names no adapters",
 		},
 		{
 			name:    "methods a verifier never declares",
-			replace: "        - kind: verifier\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [secret]\n          methods:\n            - name: verify\n              reply: GoogleIdentity",
-			want:    "declares methods, a verifier answers verify and the engine writes them",
+			replace: "        - kind: verifyToken\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [secret]\n          methods:\n            - name: verify\n              reply: GoogleIdentity",
+			want:    "declares methods, a verifyToken port declares adapters, jwks, kind, name, subject",
 		},
 		{
 			name:    "the name of a store port",
-			replace: "        - kind: verifier\n          name: GreetingStore\n          subject: GoogleIdentity\n          adapters: [secret]",
+			replace: "        - kind: verifyToken\n          name: GreetingStore\n          subject: GoogleIdentity\n          adapters: [secret]",
 			want:    "takes the name of a store or subscribe port",
 		},
 		{
 			name:    "an instant that belongs to a clock port",
-			replace: "        - kind: verifier\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          instant: Instant\n          adapters: [secret]",
-			want:    `verifier port "GoogleVerifier" declares instant, which belongs to the clock kind, a verifier port declares only subject`,
+			replace: "        - kind: verifyToken\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          instant: Instant\n          adapters: [secret]",
+			want:    `verifyToken port "GoogleVerifier" declares instant, a verifyToken port declares adapters, jwks, kind, name, subject`,
 		},
 		{
 			name:    "a value that belongs to a string port",
-			replace: "        - kind: verifier\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          value: GoogleIdentity\n          adapters: [secret]",
-			want:    `verifier port "GoogleVerifier" declares value, which belongs to the string kind, a verifier port declares only subject`,
+			replace: "        - kind: verifyToken\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          value: GoogleIdentity\n          adapters: [secret]",
+			want:    `verifyToken port "GoogleVerifier" declares value, a verifyToken port declares adapters, jwks, kind, name, subject`,
 		},
 	}
 
@@ -750,7 +750,7 @@ func TestAVerifierDeclarationIsRefusedWhenItBreaksTheContract(t *testing.T) {
 	}
 }
 
-const jwksVerifierDeclaration = "        - kind: verifier\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [jwks, secret]\n          jwks:\n            url: https://www.googleapis.com/oauth2/v3/certs\n            issuers: [https://accounts.google.com, accounts.google.com]"
+const jwksVerifierDeclaration = "        - kind: verifyToken\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [jwks, secret]\n          jwks:\n            url: https://www.googleapis.com/oauth2/v3/certs\n            issuers: [https://accounts.google.com, accounts.google.com]"
 
 func specWithAJwksVerifier(t *testing.T) string {
 	t.Helper()
@@ -865,43 +865,43 @@ func TestAJwksDeclarationIsRefusedWhenItBreaksTheContract(t *testing.T) {
 	}{
 		{
 			name:    "jwks listed with no jwks block",
-			replace: "        - kind: verifier\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [jwks]",
-			want:    `verifier port "GoogleVerifier" lists the jwks adapter and names no jwks url`,
+			replace: "        - kind: verifyToken\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [jwks]",
+			want:    `verifyToken port "GoogleVerifier" lists the jwks adapter and names no jwks issuers`,
 		},
 		{
 			name:    "jwks listed with no url",
-			replace: "        - kind: verifier\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [jwks]\n          jwks:\n            issuers: [https://accounts.google.com]",
-			want:    `verifier port "GoogleVerifier" lists the jwks adapter and names no jwks url`,
+			replace: "        - kind: verifyToken\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [jwks]\n          jwks:\n            issuers: [https://accounts.google.com]",
+			want:    `verifyToken port "GoogleVerifier" lists the jwks adapter and names no jwks url`,
 		},
 		{
 			name:    "jwks listed with no issuers",
-			replace: "        - kind: verifier\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [jwks]\n          jwks:\n            url: https://www.googleapis.com/oauth2/v3/certs",
-			want:    `verifier port "GoogleVerifier" lists the jwks adapter and names no jwks issuers`,
+			replace: "        - kind: verifyToken\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [jwks]\n          jwks:\n            url: https://www.googleapis.com/oauth2/v3/certs",
+			want:    `verifyToken port "GoogleVerifier" lists the jwks adapter and names no jwks issuers`,
 		},
 		{
 			name:    "jwks listed with an empty issuers list",
-			replace: "        - kind: verifier\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [jwks]\n          jwks:\n            url: https://www.googleapis.com/oauth2/v3/certs\n            issuers: []",
-			want:    `verifier port "GoogleVerifier" lists the jwks adapter and names no jwks issuers`,
+			replace: "        - kind: verifyToken\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [jwks]\n          jwks:\n            url: https://www.googleapis.com/oauth2/v3/certs\n            issuers: []",
+			want:    `verifyToken port "GoogleVerifier" lists the jwks adapter and names no jwks issuers`,
 		},
 		{
 			name:    "a jwks block on a port whose adapters do not list jwks",
-			replace: "        - kind: verifier\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [secret]\n          jwks:\n            url: https://www.googleapis.com/oauth2/v3/certs\n            issuers: [https://accounts.google.com]",
-			want:    `verifier port "GoogleVerifier" declares a jwks block while its adapters do not list jwks`,
+			replace: "        - kind: verifyToken\n          name: GoogleVerifier\n          subject: GoogleIdentity\n          adapters: [secret]\n          jwks:\n            url: https://www.googleapis.com/oauth2/v3/certs\n            issuers: [https://accounts.google.com]",
+			want:    `verifyToken port "GoogleVerifier" declares a jwks block while its adapters do not list jwks`,
 		},
 		{
 			name:    "a jwks verifier whose subject declares no email",
-			replace: "        - kind: verifier\n          name: GoogleVerifier\n          subject: Label\n          adapters: [jwks]\n          jwks:\n            url: https://www.googleapis.com/oauth2/v3/certs\n            issuers: [https://accounts.google.com]",
-			want:    `verifier port "GoogleVerifier" lists the jwks adapter and its subject "Label" declares no email property`,
+			replace: "        - kind: verifyToken\n          name: GoogleVerifier\n          subject: Label\n          adapters: [jwks]\n          jwks:\n            url: https://www.googleapis.com/oauth2/v3/certs\n            issuers: [https://accounts.google.com]",
+			want:    `verifyToken port "GoogleVerifier" lists the jwks adapter and its subject "Label" declares no email property`,
 		},
 		{
 			name:    "a jwks block on a string port",
-			replace: "        - kind: string\n          name: GoogleAddress\n          value: GoogleIdentity\n          adapters: [setting]\n          jwks:\n            url: https://www.googleapis.com/oauth2/v3/certs\n            issuers: [https://accounts.google.com]",
-			want:    `string port "GoogleAddress" declares jwks, which belongs to the verifier kind`,
+			replace: "        - kind: readSetting\n          name: GoogleAddress\n          value: GoogleIdentity\n          adapters: [setting]\n          jwks:\n            url: https://www.googleapis.com/oauth2/v3/certs\n            issuers: [https://accounts.google.com]",
+			want:    `readSetting port "GoogleAddress" declares jwks, a readSetting port declares adapters, kind, name, value`,
 		},
 		{
 			name:    "a jwks block on a clock port",
-			replace: "        - kind: clock\n          name: GoogleClock\n          instant: Instant\n          span: Span\n          adapters: [memory]\n          jwks:\n            url: https://www.googleapis.com/oauth2/v3/certs\n            issuers: [https://accounts.google.com]",
-			want:    `clock port "GoogleClock" declares jwks, which belongs to the verifier kind`,
+			replace: "        - kind: readClock\n          name: GoogleClock\n          instant: Instant\n          span: Span\n          adapters: [memory]\n          jwks:\n            url: https://www.googleapis.com/oauth2/v3/certs\n            issuers: [https://accounts.google.com]",
+			want:    `readClock port "GoogleClock" declares jwks, a readClock port declares adapters, instant, kind, name, span`,
 		},
 	}
 
@@ -917,7 +917,7 @@ func TestAJwksDeclarationIsRefusedWhenItBreaksTheContract(t *testing.T) {
 	}
 }
 
-const stringDeclaration = "        - kind: string\n          name: CombatAddress\n          value: Address\n          adapters: [setting]"
+const stringDeclaration = "        - kind: readSetting\n          name: CombatAddress\n          value: Address\n          adapters: [setting]"
 
 const addressSchema = `    Address:
       type: object
@@ -1036,68 +1036,68 @@ func TestAStringDeclarationIsRefusedWhenItBreaksTheContract(t *testing.T) {
 	}{
 		{
 			name:    "no value",
-			replace: "        - kind: string\n          name: CombatAddress\n          adapters: [setting]",
-			want:    `string port "CombatAddress" names no value, a string declaration names the one schema it answers`,
+			replace: "        - kind: readSetting\n          name: CombatAddress\n          adapters: [setting]",
+			want:    `readSetting port "CombatAddress" names no value, value is a schema that holds one property, a required string`,
 		},
 		{
 			name:    "a value that is no schema",
-			replace: "        - kind: string\n          name: CombatAddress\n          value: Place\n          adapters: [setting]",
-			want:    `string port "CombatAddress" names value "Place", which is not a schema of components.schemas`,
+			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Place\n          adapters: [setting]",
+			want:    `readSetting port "CombatAddress" names value "Place", which is not a schema of components.schemas`,
 		},
 		{
 			name:    "two properties",
-			replace: "        - kind: string\n          name: CombatAddress\n          value: GreetingPage\n          adapters: [setting]",
-			want:    `names value "GreetingPage", which declares 2 properties, a string port answers one string so its value carries one property`,
+			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: GreetingPage\n          adapters: [setting]",
+			want:    `names value "GreetingPage", which declares 2 properties, value is a schema that holds one property, a required string`,
 		},
 		{
 			name:    "a property that is not a required string",
-			replace: "        - kind: string\n          name: CombatAddress\n          value: Instant\n          adapters: [setting]",
-			want:    `names value "Instant", whose one property "epochMs" is of type integer, a string port reads one config string so that property is a required string`,
+			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Instant\n          adapters: [setting]",
+			want:    `names value "Instant", whose property "epochMs" is of type integer, value is a schema that holds one property, a required string`,
 		},
 		{
 			name:    "a string property that is not required",
-			replace: "        - kind: string\n          name: CombatAddress\n          value: MaybeAddress\n          adapters: [setting]",
-			want:    `reading GET /greetings: string port "CombatAddress" names value "MaybeAddress", whose one property "address" is optional and of type string, a string port reads one config string so that property is a required string`,
+			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: MaybeAddress\n          adapters: [setting]",
+			want:    `reading GET /greetings: readSetting port "CombatAddress" names value "MaybeAddress", whose property "address" is optional and of type string, value is a schema that holds one property, a required string`,
 		},
 		{
 			name:    "no adapters",
-			replace: "        - kind: string\n          name: CombatAddress\n          value: Address",
-			want:    `string port "CombatAddress" names no adapters`,
+			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Address",
+			want:    `readSetting port "CombatAddress" names no adapters`,
 		},
 		{
 			name:    "an empty adapters list",
-			replace: "        - kind: string\n          name: CombatAddress\n          value: Address\n          adapters: []",
-			want:    `string port "CombatAddress" names an empty adapters list`,
+			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Address\n          adapters: []",
+			want:    `readSetting port "CombatAddress" names an empty adapters list`,
 		},
 		{
 			name:    "an unknown adapter kind",
-			replace: "        - kind: string\n          name: CombatAddress\n          value: Address\n          adapters: [env]",
-			want:    `adapter kind "env", a string adapter is one of setting`,
+			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Address\n          adapters: [env]",
+			want:    `adapter kind "env", a readSetting adapter is one of setting`,
 		},
 		{
 			name:    "declared methods",
-			replace: "        - kind: string\n          name: CombatAddress\n          value: Address\n          adapters: [setting]\n          methods:\n            - name: get\n              reply: Address",
-			want:    "declares methods, a string answers get and the engine writes them",
+			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Address\n          adapters: [setting]\n          methods:\n            - name: get\n              reply: Address",
+			want:    "declares methods, a readSetting port declares adapters, kind, name, value",
 		},
 		{
 			name:    "the name of a store port",
-			replace: "        - kind: string\n          name: GreetingStore\n          value: Address\n          adapters: [setting]",
+			replace: "        - kind: readSetting\n          name: GreetingStore\n          value: Address\n          adapters: [setting]",
 			want:    "takes the name of a store or subscribe port",
 		},
 		{
 			name:    "an instant that belongs to a clock port",
-			replace: "        - kind: string\n          name: CombatAddress\n          value: Address\n          instant: Instant\n          adapters: [setting]",
-			want:    `reading GET /greetings: string port "CombatAddress" declares instant, which belongs to the clock kind, a string port declares only value`,
+			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Address\n          instant: Instant\n          adapters: [setting]",
+			want:    `reading GET /greetings: readSetting port "CombatAddress" declares instant, a readSetting port declares adapters, kind, name, value`,
 		},
 		{
 			name:    "a span that belongs to a clock port",
-			replace: "        - kind: string\n          name: CombatAddress\n          value: Address\n          span: Span\n          adapters: [setting]",
-			want:    `reading GET /greetings: string port "CombatAddress" declares span, which belongs to the clock kind, a string port declares only value`,
+			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Address\n          span: Span\n          adapters: [setting]",
+			want:    `reading GET /greetings: readSetting port "CombatAddress" declares span, a readSetting port declares adapters, kind, name, value`,
 		},
 		{
 			name:    "a subject that belongs to a verifier port",
-			replace: "        - kind: string\n          name: CombatAddress\n          value: Address\n          subject: Address\n          adapters: [setting]",
-			want:    `reading GET /greetings: string port "CombatAddress" declares subject, which belongs to the verifier kind, a string port declares only value`,
+			replace: "        - kind: readSetting\n          name: CombatAddress\n          value: Address\n          subject: Address\n          adapters: [setting]",
+			want:    `reading GET /greetings: readSetting port "CombatAddress" declares subject, a readSetting port declares adapters, kind, name, value`,
 		},
 	}
 
@@ -1121,68 +1121,68 @@ func TestAClockDeclarationIsRefusedWhenItBreaksTheContract(t *testing.T) {
 	}{
 		{
 			name:    "no instant",
-			replace: "        - kind: clock\n          name: GreetingClock\n          span: Span\n          adapters: [memory]",
+			replace: "        - kind: readClock\n          name: GreetingClock\n          span: Span\n          adapters: [memory]",
 			want:    "names no instant",
 		},
 		{
 			name:    "no span",
-			replace: "        - kind: clock\n          name: GreetingClock\n          instant: Instant\n          adapters: [memory]",
+			replace: "        - kind: readClock\n          name: GreetingClock\n          instant: Instant\n          adapters: [memory]",
 			want:    "names no span",
 		},
 		{
 			name:    "an instant that is no schema",
-			replace: "        - kind: clock\n          name: GreetingClock\n          instant: Moment\n          span: Span\n          adapters: [memory]",
+			replace: "        - kind: readClock\n          name: GreetingClock\n          instant: Moment\n          span: Span\n          adapters: [memory]",
 			want:    `names instant "Moment", which is not a schema of components.schemas`,
 		},
 		{
 			name:    "one schema for both",
-			replace: "        - kind: clock\n          name: GreetingClock\n          instant: Instant\n          span: Instant\n          adapters: [memory]",
+			replace: "        - kind: readClock\n          name: GreetingClock\n          instant: Instant\n          span: Instant\n          adapters: [memory]",
 			want:    "as both its instant and its span",
 		},
 		{
 			name:    "no adapters",
-			replace: "        - kind: clock\n          name: GreetingClock\n          instant: Instant\n          span: Span",
+			replace: "        - kind: readClock\n          name: GreetingClock\n          instant: Instant\n          span: Span",
 			want:    "names no adapters",
 		},
 		{
 			name:    "an unknown adapter kind",
-			replace: "        - kind: clock\n          name: GreetingClock\n          instant: Instant\n          span: Span\n          adapters: [ntp]",
-			want:    `adapter kind "ntp", a clock adapter is one of memory, system`,
+			replace: "        - kind: readClock\n          name: GreetingClock\n          instant: Instant\n          span: Span\n          adapters: [ntp]",
+			want:    `adapter kind "ntp", a readClock adapter is one of memory, system`,
 		},
 		{
 			name:    "an instant carrying more than one property",
-			replace: "        - kind: clock\n          name: GreetingClock\n          instant: Greeting\n          span: Span\n          adapters: [memory]",
+			replace: "        - kind: readClock\n          name: GreetingClock\n          instant: Greeting\n          span: Span\n          adapters: [memory]",
 			want:    `names instant "Greeting", which declares 3 properties`,
 		},
 		{
 			name:    "a span whose one property is no integer",
-			replace: "        - kind: clock\n          name: GreetingClock\n          instant: Instant\n          span: Label\n          adapters: [memory]",
-			want:    `whose one property "text" is of type string, a clock counts in whole units so that property is a required integer`,
+			replace: "        - kind: readClock\n          name: GreetingClock\n          instant: Instant\n          span: Label\n          adapters: [memory]",
+			want:    `whose property "text" is of type string, span is a schema that holds one property, a required integer`,
 		},
 		{
 			name:    "an integer property that is not required",
-			replace: "        - kind: clock\n          name: GreetingClock\n          instant: MaybeInstant\n          span: Span\n          adapters: [memory]",
-			want:    `reading GET /greetings: clock port "GreetingClock" names instant "MaybeInstant", whose one property "epochMs" is optional and of type integer, a clock counts in whole units so that property is a required integer`,
+			replace: "        - kind: readClock\n          name: GreetingClock\n          instant: MaybeInstant\n          span: Span\n          adapters: [memory]",
+			want:    `reading GET /greetings: readClock port "GreetingClock" names instant "MaybeInstant", whose property "epochMs" is optional and of type integer, instant is a schema that holds one property, a required integer`,
 		},
 		{
 			name:    "methods a clock never declares",
-			replace: "        - kind: clock\n          name: GreetingClock\n          instant: Instant\n          span: Span\n          adapters: [memory]\n          methods:\n            - name: now\n              reply: Instant",
-			want:    "declares methods, a clock answers now and elapsed",
+			replace: "        - kind: readClock\n          name: GreetingClock\n          instant: Instant\n          span: Span\n          adapters: [memory]\n          methods:\n            - name: now\n              reply: Instant",
+			want:    "declares methods, a readClock port declares adapters, instant, kind, name, span",
 		},
 		{
 			name:    "the name of a store port",
-			replace: "        - kind: clock\n          name: GreetingStore\n          instant: Instant\n          span: Span\n          adapters: [memory]",
+			replace: "        - kind: readClock\n          name: GreetingStore\n          instant: Instant\n          span: Span\n          adapters: [memory]",
 			want:    "takes the name of a store or subscribe port",
 		},
 		{
 			name:    "a value that belongs to a string port",
-			replace: "        - kind: clock\n          name: GreetingClock\n          instant: Instant\n          span: Span\n          value: Label\n          adapters: [memory]",
-			want:    `reading GET /greetings: clock port "GreetingClock" declares value, which belongs to the string kind, a clock port declares only instant, span`,
+			replace: "        - kind: readClock\n          name: GreetingClock\n          instant: Instant\n          span: Span\n          value: Label\n          adapters: [memory]",
+			want:    `reading GET /greetings: readClock port "GreetingClock" declares value, a readClock port declares adapters, instant, kind, name, span`,
 		},
 		{
 			name:    "a subject that belongs to a verifier port",
-			replace: "        - kind: clock\n          name: GreetingClock\n          instant: Instant\n          span: Span\n          subject: Label\n          adapters: [memory]",
-			want:    `reading GET /greetings: clock port "GreetingClock" declares subject, which belongs to the verifier kind, a clock port declares only instant, span`,
+			replace: "        - kind: readClock\n          name: GreetingClock\n          instant: Instant\n          span: Span\n          subject: Label\n          adapters: [memory]",
+			want:    `reading GET /greetings: readClock port "GreetingClock" declares subject, a readClock port declares adapters, instant, kind, name, span`,
 		},
 	}
 
@@ -1214,19 +1214,19 @@ func clockRefusal(t *testing.T, declaration string) string {
 	return err.Error()
 }
 
-func TestAClockNamingNoInstantIsRefusedSayingAClockDeclarationNamesTheTwoSchemasItSpeaks(t *testing.T) {
-	got := clockRefusal(t, "        - kind: clock\n          name: GreetingClock\n          span: Span\n          adapters: [memory]")
+func TestAClockNamingNoInstantIsRefusedSayingWhatAnInstantIs(t *testing.T) {
+	got := clockRefusal(t, "        - kind: readClock\n          name: GreetingClock\n          span: Span\n          adapters: [memory]")
 
-	want := `reading GET /greetings: clock port "GreetingClock" names no instant, a clock declaration names the two schemas it speaks`
+	want := `reading GET /greetings: readClock port "GreetingClock" names no instant, instant is a schema that holds one property, a required integer`
 	if got != want {
 		t.Fatalf("want the refusal\n%s\ngot\n%s", want, got)
 	}
 }
 
-func TestAClockInstantCarryingThreePropertiesIsRefusedSayingAClockReadsAndWritesOneNumber(t *testing.T) {
-	got := clockRefusal(t, "        - kind: clock\n          name: GreetingClock\n          instant: Greeting\n          span: Span\n          adapters: [memory]")
+func TestAClockInstantCarryingThreePropertiesIsRefusedSayingAnInstantHoldsOneProperty(t *testing.T) {
+	got := clockRefusal(t, "        - kind: readClock\n          name: GreetingClock\n          instant: Greeting\n          span: Span\n          adapters: [memory]")
 
-	want := `reading GET /greetings: clock port "GreetingClock" names instant "Greeting", which declares 3 properties, a clock reads and writes one number so its instant carries one property and the engine takes that property's name from the schema`
+	want := `reading GET /greetings: readClock port "GreetingClock" names instant "Greeting", which declares 3 properties, instant is a schema that holds one property, a required integer`
 	if got != want {
 		t.Fatalf("want the refusal\n%s\ngot\n%s", want, got)
 	}
@@ -1265,6 +1265,10 @@ func TestAnXPortsDeclarationOfAnyKindButTheDeclaredOnesIsRefusedByName(t *testin
 			replace: "        - kind: store\n          name: GreetingClock\n          instant: Instant\n          span: Span\n          adapters: [memory]",
 		},
 		{
+			name:    "the old spelling of a kind",
+			replace: "        - kind: clock\n          name: GreetingClock\n          instant: Instant\n          span: Span\n          adapters: [memory]",
+		},
+		{
 			name:    "the hand kind no declaration carries any more",
 			replace: "        - kind: hand\n          name: GreetingClock\n          methods:\n            - name: now\n              reply: Instant",
 		},
@@ -1279,15 +1283,15 @@ func TestAnXPortsDeclarationOfAnyKindButTheDeclaredOnesIsRefusedByName(t *testin
 			broken := strings.Replace(queriedSpec, clockDeclaration, tc.replace, 1)
 
 			_, err := restrust.Generate([]byte(broken), restrust.Options{Service: "songe-hello"})
-			if err == nil || !strings.Contains(err.Error(), "the declared kinds are clock") {
-				t.Fatalf("want the declared kinds named, got %v", err)
+			if err == nil || !strings.Contains(err.Error(), "the kinds are countUp, readClock, readSetting, verifyToken") {
+				t.Fatalf("want the kinds named, got %v", err)
 			}
 		})
 	}
 }
 
 func TestTheSamePortDeclaredTwiceWithADifferentDeclarationIsRefused(t *testing.T) {
-	twice := strings.Replace(queriedSpec, "      x-ports: [GreetingStore, GreetingClock]", "      x-ports:\n        - GreetingStore\n        - kind: clock\n          name: GreetingClock\n          instant: Span\n          span: Instant\n          adapters: [memory]", 1)
+	twice := strings.Replace(queriedSpec, "      x-ports: [GreetingStore, GreetingClock]", "      x-ports:\n        - GreetingStore\n        - kind: readClock\n          name: GreetingClock\n          instant: Span\n          span: Instant\n          adapters: [memory]", 1)
 
 	_, err := restrust.Generate([]byte(twice), restrust.Options{Service: "songe-hello"})
 	if err == nil || !strings.Contains(err.Error(), "a second time with a different declaration") {
@@ -1299,7 +1303,7 @@ func TestAnXPortsEntryThatIsNeitherANameNorADeclarationIsRefused(t *testing.T) {
 	broken := strings.Replace(queriedSpec, "      x-ports: [GreetingStore, GreetingClock]", "      x-ports: [7]", 1)
 
 	_, err := restrust.Generate([]byte(broken), restrust.Options{Service: "songe-hello"})
-	if err == nil || !strings.Contains(err.Error(), "an entry is either a port name or an object naming kind, name and what that kind needs") {
+	if err == nil || !strings.Contains(err.Error(), "it is a port name or an object naming the port, not 7") {
 		t.Fatalf("a number in x-ports was not refused: %v", err)
 	}
 }

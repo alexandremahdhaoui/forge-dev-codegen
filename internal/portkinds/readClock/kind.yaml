@@ -1,0 +1,16 @@
+kind: readClock
+fails: true
+keys:
+  instant: { oneProperty: integer }
+  span: { oneProperty: integer }
+methods:
+  - { name: now, answers: instant }
+  - { name: elapsed, takes: [{ name: request, type: instant }], answers: span }
+adapters:
+  memory:
+    config:
+      "{instant.field}":
+        type: integer
+        default: 0
+        description: The moment the {port} memory clock starts at, read as the {instant} the port answers
+  system: {}

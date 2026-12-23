@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/storeddl"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -43,7 +44,7 @@ type view struct {
 	Stores         []storeView
 	UsedStores     []storeView
 	Events         []eventView
-	HandPorts      []handPortView
+	KindPorts      []portkinds.Port
 	ForeignPorts   []string
 	Controllers    []controllerView
 	Clients        []clientView
@@ -158,51 +159,7 @@ type portView struct {
 	Snake     string
 	Module    string
 	Reaching  string
-}
-
-type handMethodView struct {
-	Ident  string
-	Args   string
-	Return string
-}
-
-type handPortView struct {
-	Name          string
-	Snake         string
-	PortSnake     string
-	Error         string
-	Kind          string
-	Instant       string
-	InstantSnake  string
-	InstantField  string
-	Span          string
-	SpanSnake     string
-	SpanField     string
-	Subject       string
-	SubjectSnake  string
-	SubjectFields []subjectFieldView
-	Value         string
-	ValueSnake    string
-	ValueField    string
-	JwksURL       string
-	JwksIssuers   string
-	Adapters      []handAdapterView
-	Imports       []importView
-	Methods       []handMethodView
-}
-
-type subjectFieldView struct {
-	Ident string
-	Name  string
-}
-
-type handAdapterView struct {
-	Kind         string
-	Template     string
-	Struct       string
-	ConfigStruct string
-	AdapterName  string
-	Module       string
+	Error     string
 }
 
 type paramView struct {
@@ -410,6 +367,7 @@ func buildView(spec *Spec, opts Options) view {
 			Snake:     sv.Snake,
 			Module:    cratePath + "port::" + sv.PortSnake,
 			Reaching:  "reaching " + sv.Snake + " store for",
+			Error:     sv.Port + "Error",
 		}
 	}
 
@@ -437,18 +395,20 @@ func buildView(spec *Spec, opts Options) view {
 			Snake:     ev.Snake,
 			Module:    cratePath + "port::" + ev.PortSnake,
 			Reaching:  "subscribing to " + ev.Snake + " events for",
+			Error:     ev.Port + "Error",
 		}
 	}
 
-	for _, h := range spec.HandPorts {
-		hv := buildHandPortView(h)
-		v.HandPorts = append(v.HandPorts, hv)
-		portsByName[hv.Name] = portView{
-			Port:      hv.Name,
-			PortSnake: hv.PortSnake,
-			Snake:     hv.Snake,
-			Module:    cratePath + "port::" + hv.PortSnake,
-			Reaching:  "calling the " + hv.Snake + " port for",
+	v.KindPorts = spec.KindPorts
+
+	for _, port := range spec.KindPorts {
+		portsByName[port.Name] = portView{
+			Port:      port.Name,
+			PortSnake: port.Snake,
+			Snake:     port.Snake,
+			Module:    cratePath + "port::" + port.Snake,
+			Reaching:  "calling the " + port.Snake + " port for",
+			Error:     port.Error,
 		}
 	}
 
@@ -465,6 +425,7 @@ func buildView(spec *Spec, opts Options) view {
 				Snake:     snake,
 				Module:    "crate::port::" + snake,
 				Reaching:  "calling the " + snake + " port for",
+				Error:     p + "Error",
 			}
 			v.ForeignPorts = union(v.ForeignPorts, []string{p})
 		}
@@ -590,15 +551,6 @@ func joinLastWithAnd(names []string) string {
 
 func rustLiteral(value string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(value, `\`, `\\`), `"`, `\"`)
-}
-
-func rustStringList(values []string) string {
-	quoted := make([]string, 0, len(values))
-	for _, value := range values {
-		quoted = append(quoted, `"`+rustLiteral(value)+`"`)
-	}
-
-	return strings.Join(quoted, ", ")
 }
 
 func adapterName(stores []TypeDef, store TypeDef, kind string) string {
@@ -795,74 +747,6 @@ func convert(expr string, ft fieldType, optional bool) (string, bool) {
 	default:
 		return expr, false
 	}
-}
-
-func buildHandPortView(h HandPort) handPortView {
-	hv := handPortView{
-		Name:         h.Name,
-		Snake:        h.Snake,
-		PortSnake:    h.Snake,
-		Error:        h.Name + "Error",
-		Kind:         h.Kind,
-		Instant:      h.Instant,
-		InstantSnake: rustname.Snake(h.Instant),
-		InstantField: h.InstantField,
-		Span:         h.Span,
-		SpanSnake:    rustname.Snake(h.Span),
-		SpanField:    h.SpanField,
-		Subject:      h.Subject,
-		SubjectSnake: rustname.Snake(h.Subject),
-		Value:        h.Value,
-		ValueSnake:   rustname.Snake(h.Value),
-		ValueField:   h.ValueField,
-		JwksURL:      h.JwksURL,
-		JwksIssuers:  rustStringList(h.JwksIssuers),
-	}
-
-	for _, field := range h.SubjectFields {
-		hv.SubjectFields = append(hv.SubjectFields, subjectFieldView{Ident: field.Ident, Name: field.Name})
-	}
-
-	for _, kind := range h.Adapters {
-		hv.Adapters = append(hv.Adapters, handAdapterView{
-			Kind:         kind,
-			Template:     h.Kind + "_" + kind,
-			Struct:       h.Name + rustname.Pascal(kind),
-			ConfigStruct: h.Name + rustname.Pascal(kind) + "Config",
-			AdapterName:  rustname.AdapterName(h.Name, kind),
-			Module:       h.Snake + "_" + kind,
-		})
-	}
-
-	imports := map[string]bool{}
-
-	for _, m := range h.Methods {
-		mv := handMethodView{Ident: m.Ident, Return: "()"}
-		args := []string{}
-
-		for _, p := range m.Params {
-			args = append(args, p.Ident+": "+p.Type)
-
-			if p.Schema {
-				imports[p.Type] = true
-			}
-		}
-
-		mv.Args = strings.Join(args, ", ")
-
-		if m.Reply != "" {
-			mv.Return = m.Reply
-			imports[m.Reply] = true
-		}
-
-		hv.Methods = append(hv.Methods, mv)
-	}
-
-	for _, name := range sortedKeys(imports) {
-		hv.Imports = append(hv.Imports, importView{Snake: rustname.Snake(name), Name: name})
-	}
-
-	return hv
 }
 
 func buildControllerView(c Controller, portsByName map[string]portView, fieldsByType map[string][]Field) controllerView {

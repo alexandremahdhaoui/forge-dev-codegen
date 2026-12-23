@@ -1,0 +1,13 @@
+kind: readSetting
+fails: true
+keys:
+  value: { oneProperty: string }
+methods:
+  - { name: get, answers: value }
+adapters:
+  setting:
+    config:
+      "{value.field}":
+        type: string
+        required: true
+        description: The {value.field} the {port} port answers, read as the {value} it returns

@@ -134,9 +134,7 @@ const sessionCases = `{
   ]
 }`
 
-var counterAdapters = []string{udprust.CounterAdapterMemory}
-
-var sessionPorts = []udprust.PortSpec{{Name: "TickCounter", Kind: udprust.CounterPortKind, Adapters: &counterAdapters}}
+var sessionPorts = []udprust.PortSpec{{Name: "TickCounter", Kind: "countUp", Adapters: &[]string{"memory"}}}
 
 func sessionOptions() vectorsrust.Options {
 	return vectorsrust.Options{
@@ -144,7 +142,7 @@ func sessionOptions() vectorsrust.Options {
 		Proto:   []byte(sessionProto),
 		Hello:   "Hello",
 		Push:    []string{"Counter"},
-		Rng: &vectorsrust.CounterPort{
+		Rng: &vectorsrust.SeededPort{
 			Trait:   "TickCounter",
 			Module:  "udp::port::tick_counter",
 			Method:  "next",

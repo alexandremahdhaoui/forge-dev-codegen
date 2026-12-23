@@ -61,10 +61,6 @@ type Options struct {
 	Ports   []layoutports.Spec
 }
 
-func PortKinds() []string {
-	return nil
-}
-
 type File struct {
 	Path    string
 	Content string

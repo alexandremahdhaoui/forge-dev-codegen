@@ -26,6 +26,8 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -79,75 +81,13 @@ type content struct {
 	Schema schema `json:"schema"`
 }
 
-type portRef struct {
-	Declared bool
-	Kind     string
-	Name     string
-	Methods  []portMethod
-	Instant  string
-	Span     string
-	Subject  string
-	Value    string
-	Jwks     *jwksBlock
-	Adapters *[]string
-}
-
-type jwksBlock struct {
-	URL     string   `json:"url"`
-	Issuers []string `json:"issuers"`
-}
-
-type portMethod struct {
-	Name    string `json:"name"`
-	Request string `json:"request"`
-	Reply   string `json:"reply"`
-}
-
-func (p *portRef) UnmarshalJSON(raw []byte) error {
-	var name string
-	if err := json.Unmarshal(raw, &name); err == nil {
-		p.Name = name
-
-		return nil
-	}
-
-	var declared struct {
-		Kind     string       `json:"kind"`
-		Name     string       `json:"name"`
-		Methods  []portMethod `json:"methods"`
-		Instant  string       `json:"instant"`
-		Span     string       `json:"span"`
-		Subject  string       `json:"subject"`
-		Value    string       `json:"value"`
-		Jwks     *jwksBlock   `json:"jwks"`
-		Adapters *[]string    `json:"adapters"`
-	}
-
-	if err := json.Unmarshal(raw, &declared); err != nil {
-		return fmt.Errorf("reading an x-ports entry: an entry is either a port name or an object naming kind, name and what that kind needs: %w", err)
-	}
-
-	p.Declared = true
-	p.Kind = declared.Kind
-	p.Name = declared.Name
-	p.Methods = declared.Methods
-	p.Instant = declared.Instant
-	p.Span = declared.Span
-	p.Subject = declared.Subject
-	p.Value = declared.Value
-	p.Jwks = declared.Jwks
-	p.Adapters = declared.Adapters
-
-	return nil
-}
-
 type operation struct {
-	OperationID string          `json:"operationId"`
-	Summary     string          `json:"summary"`
-	Controller  string          `json:"x-controller"`
-	Ports       []portRef       `json:"x-ports"`
-	Auth        string          `json:"x-auth"`
-	Stream      json.RawMessage `json:"x-stream"`
+	OperationID string             `json:"operationId"`
+	Summary     string             `json:"summary"`
+	Controller  string             `json:"x-controller"`
+	Ports       []layoutports.Spec `json:"x-ports"`
+	Auth        string             `json:"x-auth"`
+	Stream      json.RawMessage    `json:"x-stream"`
 	Parameters  []struct {
 		Name     string `json:"name"`
 		In       string `json:"in"`
@@ -214,37 +154,6 @@ type QueryParam struct {
 	Required bool
 }
 
-type HandMethod struct {
-	Name   string
-	Ident  string
-	Params []HandParam
-	Reply  string
-}
-
-type HandParam struct {
-	Ident  string
-	Type   string
-	Schema bool
-}
-
-type HandPort struct {
-	Name          string
-	Snake         string
-	Kind          string
-	Instant       string
-	InstantField  string
-	Span          string
-	SpanField     string
-	Subject       string
-	SubjectFields []Field
-	Value         string
-	ValueField    string
-	JwksURL       string
-	JwksIssuers   []string
-	Adapters      []string
-	Methods       []HandMethod
-}
-
 type Operation struct {
 	ID             string
 	Ident          string
@@ -279,7 +188,7 @@ type Spec struct {
 	Types       []TypeDef
 	Stores      []TypeDef
 	Events      []Event
-	HandPorts   []HandPort
+	KindPorts   []portkinds.Port
 	Controllers []Controller
 	Operations  []Operation
 	Auth        bool
@@ -308,40 +217,6 @@ func FeedAdapterKinds() []string {
 const StorePortSuffix = "Store"
 
 const SubscribePortSuffix = "Subscribe"
-
-const (
-	ClockPortKind    = "clock"
-	StringPortKind   = "string"
-	VerifierPortKind = "verifier"
-)
-
-const (
-	ClockAdapterMemory = "memory"
-	ClockAdapterSystem = "system"
-)
-
-const StringAdapterSetting = "setting"
-
-const (
-	VerifierAdapterJwks   = "jwks"
-	VerifierAdapterSecret = "secret"
-)
-
-func PortKinds() []string {
-	return []string{ClockPortKind, StringPortKind, VerifierPortKind}
-}
-
-func ClockAdapterKinds() []string {
-	return []string{ClockAdapterMemory, ClockAdapterSystem}
-}
-
-func StringAdapterKinds() []string {
-	return []string{StringAdapterSetting}
-}
-
-func VerifierAdapterKinds() []string {
-	return []string{VerifierAdapterJwks, VerifierAdapterSecret}
-}
 
 const (
 	LookupOne  = "one"
@@ -393,7 +268,7 @@ func Parse(doc []byte) (*Spec, error) {
 		}
 	}
 
-	operations, hands, err := parseOperations(parsed.Paths, types, stores)
+	operations, kindPorts, err := parseOperations(parsed.Paths, types, stores)
 	if err != nil {
 		return nil, err
 	}
@@ -413,7 +288,7 @@ func Parse(doc []byte) (*Spec, error) {
 		Types:       types,
 		Stores:      stores,
 		Events:      events,
-		HandPorts:   hands,
+		KindPorts:   kindPorts,
 		Controllers: groupControllers(operations),
 		Operations:  operations,
 		Auth:        auth,
@@ -903,7 +778,7 @@ func refName(ref string, schemas map[string]schema) (string, error) {
 	return name, nil
 }
 
-func parseOperations(paths map[string]map[string]json.RawMessage, types, stores []TypeDef) ([]Operation, []HandPort, error) {
+func parseOperations(paths map[string]map[string]json.RawMessage, types, stores []TypeDef) ([]Operation, []portkinds.Port, error) {
 	if len(paths) == 0 && len(stores) == 0 {
 		return nil, nil, fmt.Errorf("reading the OpenAPI paths: there are none and no schema declares x-store, a service's surface is its paths or its stores")
 	}
@@ -924,14 +799,14 @@ func parseOperations(paths map[string]map[string]json.RawMessage, types, stores 
 		storeTypes[s.Name] = s
 	}
 
-	hands, err := collectHandPorts(paths, byName, storeNames)
+	kindPorts, err := collectKindPorts(paths, types, storeNames)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	handNames := map[string]bool{}
-	for _, h := range hands {
-		handNames[h.Name] = true
+	kindNames := map[string]bool{}
+	for _, port := range kindPorts {
+		kindNames[port.Name] = true
 	}
 
 	ops := []Operation{}
@@ -943,7 +818,7 @@ func parseOperations(paths map[string]map[string]json.RawMessage, types, stores 
 				continue
 			}
 
-			op, err := parseOperation(path, method, raw, schemas, byName, storeTypes, storeNames, handNames)
+			op, err := parseOperation(path, method, raw, schemas, byName, storeTypes, storeNames, kindNames)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -960,11 +835,39 @@ func parseOperations(paths map[string]map[string]json.RawMessage, types, stores 
 		return ops[i].Method < ops[j].Method
 	})
 
-	return ops, hands, nil
+	return ops, kindPorts, nil
 }
 
-func collectHandPorts(paths map[string]map[string]json.RawMessage, byName map[string]TypeDef, storeNames map[string]bool) ([]HandPort, error) {
-	handsByName := map[string]HandPort{}
+func portSchemas(types []TypeDef) map[string]portkinds.Schema {
+	schemas := map[string]portkinds.Schema{}
+
+	for _, t := range types {
+		schema := portkinds.Schema{Name: t.Name}
+
+		for _, field := range t.Fields {
+			schema.Properties = append(schema.Properties, portkinds.Property{
+				Name:     field.Name,
+				Field:    field.Ident,
+				Type:     field.Type.Kind,
+				Optional: field.Optional,
+			})
+		}
+
+		schemas[t.Name] = schema
+	}
+
+	return schemas
+}
+
+func collectKindPorts(paths map[string]map[string]json.RawMessage, types []TypeDef, storeNames map[string]bool) ([]portkinds.Port, error) {
+	kinds, err := portkinds.Embedded()
+	if err != nil {
+		return nil, err
+	}
+
+	schemas := portSchemas(types)
+	declared := map[string]layoutports.Spec{}
+	resolved := map[string]portkinds.Port{}
 
 	for _, path := range sortedKeys(paths) {
 		for _, method := range methods {
@@ -980,318 +883,41 @@ func collectHandPorts(paths map[string]map[string]json.RawMessage, byName map[st
 				return nil, fmt.Errorf("reading %s: %w", where, err)
 			}
 
-			for _, ref := range op.Ports {
-				if !ref.Declared {
+			for _, spec := range op.Ports {
+				if spec.NamesAForeignPort() {
 					continue
 				}
 
-				hand, err := parseHandPort(where, ref, byName, storeNames)
-				if err != nil {
+				known, seen := declared[spec.Name]
+				if seen && reflect.DeepEqual(known, spec) {
+					continue
+				}
+
+				if seen {
+					return nil, fmt.Errorf("reading %s: x-ports declares port %q a second time with a different declaration, declare it once and name it by its name everywhere else", where, spec.Name)
+				}
+
+				if err := checkPortName(where, spec.Kind, spec.Name, storeNames); err != nil {
 					return nil, err
 				}
 
-				known, seen := handsByName[hand.Name]
-				if seen && !reflect.DeepEqual(known, hand) {
-					return nil, fmt.Errorf("reading %s: x-ports declares port %q a second time with a different declaration, declare it once and name it by its name everywhere else", where, hand.Name)
+				port, err := kinds.Resolve(portkinds.Rust, spec, schemas)
+				if err != nil {
+					return nil, fmt.Errorf("reading %s: %w", where, err)
 				}
 
-				handsByName[hand.Name] = hand
+				declared[spec.Name] = spec
+				resolved[spec.Name] = port
 			}
 		}
 	}
 
-	hands := make([]HandPort, 0, len(handsByName))
-	for _, name := range sortedKeys(handsByName) {
-		hands = append(hands, handsByName[name])
+	ports := make([]portkinds.Port, 0, len(resolved))
+	for _, name := range sortedKeys(resolved) {
+		ports = append(ports, resolved[name])
 	}
 
-	return hands, nil
-}
-
-func parseHandPort(where string, ref portRef, byName map[string]TypeDef, storeNames map[string]bool) (HandPort, error) {
-	switch ref.Kind {
-	case ClockPortKind:
-		return parseClockPort(where, ref, byName, storeNames)
-	case StringPortKind:
-		return parseStringPort(where, ref, byName, storeNames)
-	case VerifierPortKind:
-		return parseVerifierPort(where, ref, byName, storeNames)
-	default:
-		return HandPort{}, fmt.Errorf("reading %s: x-ports declares a port of kind %q, the declared kinds are %s, every other entry is the name of a store or subscribe port", where, ref.Kind, list(PortKinds()))
-	}
-}
-
-var portKindKeys = map[string][]string{
-	ClockPortKind:    {"instant", "span"},
-	StringPortKind:   {"value"},
-	VerifierPortKind: {"subject", "jwks"},
-}
-
-func (p portRef) kindKeys() map[string]bool {
-	return map[string]bool{
-		"instant": p.Instant != "",
-		"span":    p.Span != "",
-		"subject": p.Subject != "",
-		"value":   p.Value != "",
-		"jwks":    p.Jwks != nil,
-	}
-}
-
-func refuseAnotherKindsKey(where string, ref portRef) error {
-	declared := ref.kindKeys()
-
-	for _, kind := range PortKinds() {
-		if kind == ref.Kind {
-			continue
-		}
-
-		for _, key := range portKindKeys[kind] {
-			if declared[key] {
-				return fmt.Errorf("reading %s: %s port %q declares %s, which belongs to the %s kind, a %s port declares only %s", where, ref.Kind, ref.Name, key, kind, ref.Kind, list(portKindKeys[ref.Kind]))
-			}
-		}
-	}
-
-	return nil
-}
-
-func checkPortShape(where string, ref portRef, kinds []string, storeNames map[string]bool, writes string) error {
-	if err := checkPortName(where, ref.Kind, ref.Name, storeNames); err != nil {
-		return err
-	}
-
-	if err := refuseAnotherKindsKey(where, ref); err != nil {
-		return err
-	}
-
-	if len(ref.Methods) > 0 {
-		return fmt.Errorf("reading %s: %s port %q declares methods, a %s %s and the engine writes them", where, ref.Kind, ref.Name, ref.Kind, writes)
-	}
-
-	if ref.Adapters == nil {
-		return fmt.Errorf("reading %s: %s port %q names no adapters, adapters lists which of %s the engine emits", where, ref.Kind, ref.Name, list(kinds))
-	}
-
-	if len(*ref.Adapters) == 0 {
-		return fmt.Errorf("reading %s: %s port %q names an empty adapters list, a %s nobody can build is a %s nobody can use", where, ref.Kind, ref.Name, ref.Kind, ref.Kind)
-	}
-
-	for _, kind := range *ref.Adapters {
-		if !holds(kinds, kind) {
-			return fmt.Errorf("reading %s: %s port %q names adapter kind %q, a %s adapter is one of %s", where, ref.Kind, ref.Name, kind, ref.Kind, list(kinds))
-		}
-	}
-
-	return nil
-}
-
-func parseClockPort(where string, ref portRef, byName map[string]TypeDef, storeNames map[string]bool) (HandPort, error) {
-	if err := checkPortShape(where, ref, ClockAdapterKinds(), storeNames, "answers now and elapsed"); err != nil {
-		return HandPort{}, err
-	}
-
-	instantField, err := oneFieldOf(where, ref, "instant", ref.Instant, clockFieldRule, byName)
-	if err != nil {
-		return HandPort{}, err
-	}
-
-	spanField, err := oneFieldOf(where, ref, "span", ref.Span, clockFieldRule, byName)
-	if err != nil {
-		return HandPort{}, err
-	}
-
-	if ref.Instant == ref.Span {
-		return HandPort{}, fmt.Errorf("reading %s: clock port %q names %q as both its instant and its span, a moment and a duration are two schemas", where, ref.Name, ref.Instant)
-	}
-
-	return HandPort{
-		Name:         ref.Name,
-		Snake:        rustname.Snake(ref.Name),
-		Kind:         ClockPortKind,
-		Instant:      ref.Instant,
-		InstantField: instantField,
-		Span:         ref.Span,
-		SpanField:    spanField,
-		Adapters:     *ref.Adapters,
-		Methods: []HandMethod{
-			{Name: "now", Ident: "now", Reply: ref.Instant},
-			{
-				Name:   "elapsed",
-				Ident:  "elapsed",
-				Params: []HandParam{{Ident: "request", Type: ref.Instant, Schema: true}},
-				Reply:  ref.Span,
-			},
-		},
-	}, nil
-}
-
-func parseStringPort(where string, ref portRef, byName map[string]TypeDef, storeNames map[string]bool) (HandPort, error) {
-	if err := checkPortShape(where, ref, StringAdapterKinds(), storeNames, "answers get"); err != nil {
-		return HandPort{}, err
-	}
-
-	valueField, err := oneFieldOf(where, ref, "value", ref.Value, stringFieldRule, byName)
-	if err != nil {
-		return HandPort{}, err
-	}
-
-	return HandPort{
-		Name:       ref.Name,
-		Snake:      rustname.Snake(ref.Name),
-		Kind:       StringPortKind,
-		Value:      ref.Value,
-		ValueField: valueField,
-		Adapters:   *ref.Adapters,
-		Methods:    []HandMethod{{Name: "get", Ident: "get", Reply: ref.Value}},
-	}, nil
-}
-
-func parseVerifierPort(where string, ref portRef, byName map[string]TypeDef, storeNames map[string]bool) (HandPort, error) {
-	if err := checkPortShape(where, ref, VerifierAdapterKinds(), storeNames, "answers verify"); err != nil {
-		return HandPort{}, err
-	}
-
-	jwks, err := jwksOf(where, ref)
-	if err != nil {
-		return HandPort{}, err
-	}
-
-	if ref.Subject == "" {
-		return HandPort{}, fmt.Errorf("reading %s: verifier port %q names no subject, a verifier declares the schema it answers when it accepts an offered string", where, ref.Name)
-	}
-
-	subject, ok := byName[ref.Subject]
-	if !ok {
-		return HandPort{}, fmt.Errorf("reading %s: verifier port %q names subject %q, which is not a schema of components.schemas", where, ref.Name, ref.Subject)
-	}
-
-	if len(subject.Fields) == 0 {
-		return HandPort{}, fmt.Errorf("reading %s: verifier port %q names subject %q, which declares no properties, a verifier that answers nothing tells the controller nothing", where, ref.Name, ref.Subject)
-	}
-
-	for _, field := range subject.Fields {
-		if field.Type.Kind != "string" || field.Optional {
-			return HandPort{}, fmt.Errorf("reading %s: verifier port %q names subject %q, whose property %q is not a required string, every property of a subject is a required string because an adapter reads it off what it verified", where, ref.Name, ref.Subject, field.Name)
-		}
-	}
-
-	if holds(*ref.Adapters, VerifierAdapterJwks) && !declaresProperty(subject, JwksEmailClaim) {
-		return HandPort{}, fmt.Errorf("reading %s: verifier port %q lists the jwks adapter and its subject %q declares no %s property, a jwks verifier accepts a token only when its %s claim is present", where, ref.Name, ref.Subject, JwksEmailClaim, JwksEmailClaim)
-	}
-
-	return HandPort{
-		Name:          ref.Name,
-		Snake:         rustname.Snake(ref.Name),
-		Kind:          VerifierPortKind,
-		Subject:       ref.Subject,
-		SubjectFields: subject.Fields,
-		JwksURL:       jwks.URL,
-		JwksIssuers:   jwks.Issuers,
-		Adapters:      *ref.Adapters,
-		Methods: []HandMethod{
-			{
-				Name:   "verify",
-				Ident:  "verify",
-				Params: []HandParam{{Ident: "offered", Type: "&str"}},
-				Reply:  ref.Subject,
-			},
-		},
-	}, nil
-}
-
-const JwksEmailClaim = "email"
-
-func declaresProperty(t TypeDef, name string) bool {
-	for _, field := range t.Fields {
-		if field.Name == name {
-			return true
-		}
-	}
-
-	return false
-}
-
-func jwksOf(where string, ref portRef) (jwksBlock, error) {
-	listed := holds(*ref.Adapters, VerifierAdapterJwks)
-
-	if !listed && ref.Jwks != nil {
-		return jwksBlock{}, fmt.Errorf("reading %s: verifier port %q declares a jwks block while its adapters do not list jwks, a block no adapter reads is a declaration nobody honours", where, ref.Name)
-	}
-
-	if !listed {
-		return jwksBlock{}, nil
-	}
-
-	if ref.Jwks == nil || ref.Jwks.URL == "" {
-		return jwksBlock{}, fmt.Errorf("reading %s: verifier port %q lists the jwks adapter and names no jwks url, a jwks verifier fetches its key set from the url the spec declares", where, ref.Name)
-	}
-
-	if len(ref.Jwks.Issuers) == 0 {
-		return jwksBlock{}, fmt.Errorf("reading %s: verifier port %q lists the jwks adapter and names no jwks issuers, a jwks verifier accepts a token only from an issuer the spec declares", where, ref.Name)
-	}
-
-	return *ref.Jwks, nil
-}
-
-type oneFieldRule struct {
-	fieldKind string
-	names     string
-	carries   string
-	holds     string
-}
-
-var clockFieldRule = oneFieldRule{
-	fieldKind: "integer",
-	names:     "a clock declaration names the two schemas it speaks",
-	carries:   "a clock reads and writes one number",
-	holds:     "a clock counts in whole units",
-}
-
-var stringFieldRule = oneFieldRule{
-	fieldKind: "string",
-	names:     "a string declaration names the one schema it answers",
-	carries:   "a string port answers one string",
-	holds:     "a string port reads one config string",
-}
-
-func oneFieldOf(where string, ref portRef, label, name string, rule oneFieldRule, byName map[string]TypeDef) (string, error) {
-	if name == "" {
-		return "", fmt.Errorf("reading %s: %s port %q names no %s, %s", where, ref.Kind, ref.Name, label, rule.names)
-	}
-
-	declared, ok := byName[name]
-	if !ok {
-		return "", fmt.Errorf("reading %s: %s port %q names %s %q, which is not a schema of components.schemas", where, ref.Kind, ref.Name, label, name)
-	}
-
-	if len(declared.Fields) != 1 {
-		return "", fmt.Errorf("reading %s: %s port %q names %s %q, which declares %d properties, %s so its %s carries one property and the engine takes that property's name from the schema", where, ref.Kind, ref.Name, label, name, len(declared.Fields), rule.carries, label)
-	}
-
-	field := declared.Fields[0]
-	if field.Type.Kind != rule.fieldKind || field.Optional {
-		return "", fmt.Errorf("reading %s: %s port %q names %s %q, whose one property %q is %s, %s so that property is a required %s", where, ref.Kind, ref.Name, label, name, field.Name, describeField(field), rule.holds, rule.fieldKind)
-	}
-
-	return field.Ident, nil
-}
-
-func holds(declared []string, name string) bool {
-	for _, entry := range declared {
-		if entry == name {
-			return true
-		}
-	}
-
-	return false
-}
-
-func describeField(field Field) string {
-	if field.Optional {
-		return "optional and of type " + field.Type.Kind
-	}
-
-	return "of type " + field.Type.Kind
+	return ports, nil
 }
 
 func checkPortName(where, kind, name string, storeNames map[string]bool) error {
@@ -1306,7 +932,7 @@ func checkPortName(where, kind, name string, storeNames map[string]bool) error {
 	return nil
 }
 
-func parseOperation(path, method string, raw json.RawMessage, schemas map[string]schema, byName, storeTypes map[string]TypeDef, storeNames, handNames map[string]bool) (Operation, error) {
+func parseOperation(path, method string, raw json.RawMessage, schemas map[string]schema, byName, storeTypes map[string]TypeDef, storeNames, kindNames map[string]bool) (Operation, error) {
 	where := fmt.Sprintf("%s %s", strings.ToUpper(method), path)
 
 	var op operation
@@ -1369,7 +995,7 @@ func parseOperation(path, method string, raw json.RawMessage, schemas map[string
 		}
 	}
 
-	ports, err := parsePorts(where, op, stream, response, storeNames, handNames)
+	ports, err := parsePorts(where, op, stream, response, storeNames, kindNames)
 	if err != nil {
 		return Operation{}, err
 	}
@@ -1501,7 +1127,7 @@ func checkStreamMapping(where, event string, source TypeDef, byName map[string]T
 	return nil
 }
 
-func parsePorts(where string, op operation, stream bool, response string, storeNames, handNames map[string]bool) ([]string, error) {
+func parsePorts(where string, op operation, stream bool, response string, storeNames, kindNames map[string]bool) ([]string, error) {
 	subscribe := ""
 	if stream {
 		subscribe = response + SubscribePortSuffix
@@ -1513,7 +1139,7 @@ func parsePorts(where string, op operation, stream bool, response string, storeN
 	}
 
 	for _, port := range ports {
-		if storeNames[port] || handNames[port] || (subscribe != "" && port == subscribe) {
+		if storeNames[port] || kindNames[port] || (subscribe != "" && port == subscribe) {
 			continue
 		}
 

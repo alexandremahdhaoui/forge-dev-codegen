@@ -22,6 +22,7 @@ import (
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -194,24 +195,24 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 		}
 
 		for _, port := range v.Ports {
-			port := port
-
-			if !port.Generated {
+			if !port.Generated() {
 				continue
 			}
 
-			steps = append(steps, func() error {
-				return add(path.Join("port", "zz_generated_"+port.Snake+".rs"), "controller_port", map[string]any{"Header": header, "Port": port})
-			})
+			if err := portkinds.CheckCrates(opts.SrcDir, []portkinds.Port{*port.Declared}); err != nil {
+				return nil, err
+			}
 
-			mount("port", modEntry{Module: "zz_generated_" + port.Snake, Alias: port.Snake})
+			rendered, err := port.Declared.RustFiles(header, v.CratePath)
+			if err != nil {
+				return nil, err
+			}
 
-			if port.HasMemory {
-				steps = append(steps, func() error {
-					return add(path.Join("adapter", "zz_generated_"+port.MemoryModule+".rs"), port.Kind+"_memory", map[string]any{"Header": header, "Port": port, "CratePath": v.CratePath})
-				})
+			for _, file := range rendered {
+				module := "zz_generated_" + file.Alias
 
-				mount("adapter", modEntry{Module: "zz_generated_" + port.MemoryModule, Alias: port.MemoryModule})
+				files = append(files, File{Path: path.Join(file.Layer, module+".rs"), Content: file.Content})
+				mount(file.Layer, modEntry{Module: module, Alias: file.Alias})
 			}
 		}
 
@@ -322,30 +323,16 @@ func addServiceToManifest(m *cellmanifest.Manifest, v serviceView) {
 	}
 
 	for _, port := range v.Ports {
-		if !port.Generated {
+		if !port.Generated() {
 			m.Requires.Ports = append(m.Requires.Ports, port.Name)
 
 			continue
 		}
 
-		m.Provides.Ports = append(m.Provides.Ports, cellmanifest.Port{
-			Trait:  port.Name,
-			Module: v.ModulePrefix + "port::" + port.Snake,
-		})
+		provided, adapters := port.Declared.Provides(v.ModulePrefix)
 
-		if !port.HasMemory {
-			m.Requires.Ports = append(m.Requires.Ports, port.Name)
-
-			continue
-		}
-
-		m.Provides.Adapters = append(m.Provides.Adapters, cellmanifest.Adapter{
-			Name:       port.MemoryAdapterName,
-			Type:       port.MemoryStruct,
-			Module:     v.ModulePrefix + "adapter::" + port.MemoryModule,
-			Implements: port.Name,
-			Config:     map[string]cellmanifest.ConfigField{},
-		})
+		m.Provides.Ports = append(m.Provides.Ports, provided)
+		m.Provides.Adapters = append(m.Provides.Adapters, adapters...)
 	}
 
 	m.Provides.Controllers = append(m.Provides.Controllers, cellmanifest.Controller{
@@ -584,17 +571,6 @@ pub struct {{ .Name }} {
 {{ end -}}
 {{ end -}}
 
-{{- define "controller_port" -}}
-{{ .Header }}
-
-#[cfg_attr(test, mockall::automock)]
-pub trait {{ .Port.Name }}: Send + Sync {
-{{- range .Port.Methods }}
-    {{ . }}
-{{- end }}
-}
-{{ end -}}
-
 {{- define "gate_secret" -}}
 {{ .Header }}
 
@@ -632,37 +608,6 @@ impl {{ .GateTrait }} for {{ .GateSecretStruct }} {
         Ok(Admission::Refused {
             reason: "the offered {{ .GateSecretField }} does not open this session".to_string(),
         })
-    }
-}
-{{ end -}}
-
-{{- define "counter_memory" -}}
-{{ .Header }}
-{{ $p := .Port }}
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use {{ .CratePath }}port::{{ $p.Snake }}::{{ $p.Name }};
-
-#[derive(Default)]
-pub struct {{ $p.MemoryConfigStruct }} {}
-
-pub struct {{ $p.MemoryStruct }} {
-    count: AtomicU64,
-}
-
-impl {{ $p.MemoryStruct }} {
-    pub fn new(config: {{ $p.MemoryConfigStruct }}) -> Self {
-        let {{ $p.MemoryConfigStruct }} {} = config;
-
-        Self {
-            count: AtomicU64::new(0),
-        }
-    }
-}
-
-impl {{ $p.Name }} for {{ $p.MemoryStruct }} {
-    fn next(&self) -> u64 {
-        self.count.fetch_add(1, Ordering::Relaxed) + 1
     }
 }
 {{ end -}}

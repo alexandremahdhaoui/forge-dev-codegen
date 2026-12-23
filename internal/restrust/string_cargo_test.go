@@ -21,7 +21,7 @@ paths:
       operationId: getCombatAddress
       x-controller: address
       x-ports:
-        - kind: string
+        - kind: readSetting
           name: CombatAddress
           value: Address
           adapters: [setting]
@@ -105,10 +105,10 @@ var eightPortNames = []string{"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Fox
 func eightPortSpec() string {
 	declarations := ""
 	for _, name := range eightPortNames {
-		declarations += "        - kind: string\n          name: " + name + "Address\n          value: Address\n          adapters: [setting]\n"
+		declarations += "        - kind: readSetting\n          name: " + name + "Address\n          value: Address\n          adapters: [setting]\n"
 	}
 
-	return strings.Replace(combatAddressSpec, "        - kind: string\n          name: CombatAddress\n          value: Address\n          adapters: [setting]\n", declarations, 1)
+	return strings.Replace(combatAddressSpec, "        - kind: readSetting\n          name: CombatAddress\n          value: Address\n          adapters: [setting]\n", declarations, 1)
 }
 
 const eightPortControllerImpl = `use crate::rest::controller::{

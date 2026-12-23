@@ -1,0 +1,30 @@
+kind: verifyToken
+fails: true
+keys:
+  subject: { everyProperty: string }
+methods:
+  - { name: verify, takes: [{ name: offered, type: string }], answers: subject }
+adapters:
+  jwks:
+    keys: { url: string, issuers: stringList }
+    needs: { subject: [email] }
+    config:
+      audience:
+        type: string
+        required: true
+        description: The audience a token must name for the {port} jwks verifier to accept it
+      url:
+        type: string
+        default: "{jwks.url}"
+        description: The url the {port} jwks verifier fetches its published key set from
+  secret:
+    config:
+      secret:
+        type: string
+        required: true
+        secret: true
+        description: The one string the {port} secret verifier accepts
+      "{subject.field}":
+        type: string
+        required: true
+        description: The {subject.property} of the {subject} the {port} secret verifier answers on a match

@@ -18,25 +18,34 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 const CellConfigFile = "forge-dev.yaml"
 
 type cellConfig struct {
-	Layout struct {
-		Ports []struct {
-			Name string `json:"name"`
-			Kind string `json:"kind"`
-		} `json:"ports"`
-	} `json:"layout"`
+	Layout map[string]interface{} `json:"layout"`
 }
 
-func SeededPortOfCell(crateDir, cell string) (*CounterPort, error) {
+type SeededPort struct {
+	Trait   string
+	Module  string
+	Method  string
+	Returns string
+}
+
+func SeededPortOfCell(crateDir, cell string) (*SeededPort, error) {
+	kinds, err := portkinds.Embedded()
+	if err != nil {
+		return nil, fmt.Errorf("reading the declaration of cell %q: %w", cell, err)
+	}
+
 	path := filepath.Join(crateDir, "src", cell, CellConfigFile)
 
 	body, err := os.ReadFile(path)
@@ -53,18 +62,24 @@ func SeededPortOfCell(crateDir, cell string) (*CounterPort, error) {
 		return nil, fmt.Errorf("reading the declaration of cell %q at %q: %w", cell, path, err)
 	}
 
-	seeded := []*CounterPort{}
+	ports, err := layoutports.Read(config.Layout)
+	if err != nil {
+		return nil, fmt.Errorf("reading the declaration of cell %q at %q: %w", cell, path, err)
+	}
 
-	for _, port := range config.Layout.Ports {
-		if port.Kind != udprust.CounterPortKind {
+	seeded := []*SeededPort{}
+
+	for _, port := range ports {
+		method, takesASeed := kinds.SeededMethodOf(port.Kind)
+		if !takesASeed {
 			continue
 		}
 
-		seeded = append(seeded, &CounterPort{
+		seeded = append(seeded, &SeededPort{
 			Trait:   port.Name,
 			Module:  cell + "::port::" + rustname.Snake(port.Name),
-			Method:  "next",
-			Returns: "u64",
+			Method:  method.Name,
+			Returns: method.Answers,
 		})
 	}
 
@@ -74,8 +89,8 @@ func SeededPortOfCell(crateDir, cell string) (*CounterPort, error) {
 
 	if len(seeded) > 1 {
 		return nil, fmt.Errorf(
-			"reading the declaration of cell %q: it declares %d counter ports and a seeded vector names one, give the cell one counter",
-			cell, len(seeded),
+			"reading the declaration of cell %q: it declares %d ports of the kinds %s and a seed drives one port, give the cell one such port",
+			cell, len(seeded), strings.Join(kinds.Seeded().Names(), ", "),
 		)
 	}
 

@@ -1,0 +1,3 @@
+crates:
+  jwks: [jsonwebtoken, reqwest, serde, tokio]
+  secret: []

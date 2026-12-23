@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -397,68 +398,42 @@ func CellsFromLayout(layout map[string]interface{}) ([]string, error) {
 	return names, nil
 }
 
-var rootPortKeys = map[string]bool{"adapters": true, crateports.ClientAdapterKind: true}
-
 func PortsFromLayout(layout map[string]interface{}) (map[string]crateports.RootPort, error) {
-	raw, ok := layout["ports"]
-	if !ok {
-		return nil, nil
-	}
-
-	entries, ok := raw.(map[string]interface{})
-	if !ok {
-		return nil, fmt.Errorf("reading ports: it maps a crate root port trait to the adapters the crate root emits for it, not %v", raw)
+	specs, err := layoutports.Read(layout)
+	if err != nil || specs == nil {
+		return nil, err
 	}
 
 	ports := map[string]crateports.RootPort{}
 
-	for _, trait := range sortedKeys(entries) {
-		entry := entries[trait]
-
-		fields, ok := entry.(map[string]interface{})
-		if !ok {
-			return nil, fmt.Errorf("reading ports entry %q: it is an object naming adapters, not %v", trait, entry)
+	for _, spec := range specs {
+		if _, taken := ports[spec.Name]; taken {
+			return nil, fmt.Errorf("reading layout.ports: %q is listed twice, name a crate root port once", spec.Name)
 		}
 
-		for _, key := range sortedKeys(fields) {
-			if !rootPortKeys[key] {
-				return nil, fmt.Errorf("reading ports entry %q: it carries key %q, a crate root port carries adapters and client", trait, key)
+		if spec.Kind != "" {
+			return nil, fmt.Errorf("reading layout.ports entry %q: it carries key %q, a crate root port carries name, adapters and client", spec.Name, "kind")
+		}
+
+		for _, key := range sortedKeys(spec.Keys) {
+			if key != crateports.ClientAdapterKind {
+				return nil, fmt.Errorf("reading layout.ports entry %q: it carries key %q, a crate root port carries name, adapters and client", spec.Name, key)
 			}
 		}
 
-		var client *crateports.ClientDecl
+		if spec.Adapters == nil {
+			return nil, fmt.Errorf("reading layout.ports entry %q: it names no adapters, a crate root port carries adapters and, when adapters names client, client", spec.Name)
+		}
 
-		if block, declared := fields[crateports.ClientAdapterKind]; declared {
-			decl, err := crateports.ReadClientBlock(trait, block)
-			if err != nil {
+		port := crateports.RootPort{Adapters: *spec.Adapters}
+
+		if block, declared := spec.Keys[crateports.ClientAdapterKind]; declared {
+			if port.Client, err = crateports.ReadClientBlock(spec.Name, block); err != nil {
 				return nil, err
 			}
-
-			client = decl
 		}
 
-		raw, named := fields["adapters"]
-		if !named {
-			return nil, fmt.Errorf("reading ports entry %q: it names no adapters, a crate root port carries adapters and, when adapters names client, client", trait)
-		}
-
-		list, ok := raw.([]interface{})
-		if !ok {
-			return nil, fmt.Errorf("reading the adapters of port %q: it is a list of adapter kinds, not %v", trait, raw)
-		}
-
-		kinds := make([]string, 0, len(list))
-
-		for _, item := range list {
-			kind, ok := item.(string)
-			if !ok || kind == "" {
-				return nil, fmt.Errorf("reading the adapters of port %q: an entry is an adapter kind, not %v", trait, item)
-			}
-
-			kinds = append(kinds, kind)
-		}
-
-		ports[trait] = crateports.RootPort{Adapters: kinds, Client: client}
+		ports[spec.Name] = port
 	}
 
 	return ports, nil

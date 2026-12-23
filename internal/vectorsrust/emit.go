@@ -38,15 +38,8 @@ type Options struct {
 	GrpcProto []byte
 	Hello     string
 	Push      []string
-	Rng       *CounterPort
+	Rng       *SeededPort
 	Grant     *Grant
-}
-
-type CounterPort struct {
-	Trait   string
-	Module  string
-	Method  string
-	Returns string
 }
 
 type File struct {

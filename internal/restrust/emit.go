@@ -22,6 +22,7 @@ import (
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -54,6 +55,7 @@ type Options struct {
 	Service   string
 	Cell      string
 	Side      string
+	SrcDir    string
 	Header    string
 	Generator string
 }
@@ -124,21 +126,24 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 	files := []File{}
 	producers := map[string]string{}
 
-	add := func(p, name string, data any) error {
+	write := func(p, name, content string) error {
 		if earlier, taken := producers[p]; taken {
 			return fmt.Errorf("emitting the rest cell: the %s template and the %s template both write %s, one path holds one file", earlier, name, p)
 		}
 
 		producers[p] = name
+		files = append(files, File{Path: p, Content: content})
 
+		return nil
+	}
+
+	add := func(p, name string, data any) error {
 		content, err := render(name, data)
 		if err != nil {
 			return err
 		}
 
-		files = append(files, File{Path: p, Content: content})
-
-		return nil
+		return write(p, name, content)
 	}
 
 	entries := map[string][]modEntry{}
@@ -161,7 +166,11 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 	}
 
 	if v.Server {
-		steps = append(steps, serverSteps(v, add, mount, userMods)...)
+		if err := portkinds.CheckCrates(opts.SrcDir, v.KindPorts); err != nil {
+			return nil, fmt.Errorf("emitting the rest cell: %w", err)
+		}
+
+		steps = append(steps, serverSteps(v, add, write, mount, userMods)...)
 	}
 
 	if v.Client {
@@ -214,9 +223,11 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 
 type adder func(p, name string, data any) error
 
+type writer func(p, name, content string) error
+
 type mounter func(layer string, entry modEntry)
 
-func serverSteps(v view, add adder, mount mounter, userMods map[string][]string) []func() error {
+func serverSteps(v view, add adder, write writer, mount mounter, userMods map[string][]string) []func() error {
 	steps := driverSteps(v, add, mount)
 
 	for _, s := range v.Stores {
@@ -263,22 +274,18 @@ func serverSteps(v view, add adder, mount mounter, userMods map[string][]string)
 		}
 	}
 
-	for _, h := range v.HandPorts {
-		h := h
+	for _, port := range v.KindPorts {
+		files, err := port.RustFiles(v.Header, v.CratePath)
 
-		mount("port", modEntry{Module: "zz_generated_" + h.PortSnake, Alias: h.PortSnake})
+		steps = append(steps, func() error { return err })
 
-		steps = append(steps, func() error {
-			return add(path.Join("port", "zz_generated_"+h.PortSnake+".rs"), "hand_port", map[string]any{"Header": v.Header, "Port": h, "CratePath": v.CratePath})
-		})
+		for _, file := range files {
+			module := "zz_generated_" + file.Alias
 
-		for _, a := range h.Adapters {
-			a := a
-
-			mount("adapter", modEntry{Module: "zz_generated_" + a.Module, Alias: a.Module})
+			mount(file.Layer, modEntry{Module: module, Alias: file.Alias})
 
 			steps = append(steps, func() error {
-				return add(path.Join("adapter", "zz_generated_"+a.Module+".rs"), a.Template, map[string]any{"Header": v.Header, "Port": h, "Adapter": a, "CratePath": v.CratePath})
+				return write(path.Join(file.Layer, module+".rs"), file.Origin, file.Content)
 			})
 		}
 	}
@@ -486,75 +493,12 @@ func addServerToManifest(m *cellmanifest.Manifest, v view) {
 		})
 	}
 
-	for _, h := range v.HandPorts {
-		m.Provides.Ports = append(m.Provides.Ports, cellmanifest.Port{
-			Trait:  h.Name,
-			Module: v.ModulePrefix + "port::" + h.PortSnake,
-		})
+	for _, declared := range v.KindPorts {
+		port, adapters := declared.Provides(v.ModulePrefix)
 
-		if len(h.Adapters) == 0 {
-			m.Requires.Ports = append(m.Requires.Ports, h.Name)
-
-			continue
-		}
-
-		for _, a := range h.Adapters {
-			m.Provides.Adapters = append(m.Provides.Adapters, cellmanifest.Adapter{
-				Name:       a.AdapterName,
-				Type:       a.Struct,
-				Module:     v.ModulePrefix + "adapter::" + a.Module,
-				Implements: h.Name,
-				Config:     handAdapterConfig(h, a),
-			})
-		}
+		m.Provides.Ports = append(m.Provides.Ports, port)
+		m.Provides.Adapters = append(m.Provides.Adapters, adapters...)
 	}
-}
-
-func handAdapterConfig(h handPortView, a handAdapterView) map[string]cellmanifest.ConfigField {
-	config := map[string]cellmanifest.ConfigField{}
-
-	switch {
-	case h.Kind == ClockPortKind && a.Kind == ClockAdapterMemory:
-		config[h.InstantField] = cellmanifest.ConfigField{
-			Type:        cellmanifest.FieldTypeInteger,
-			Default:     0,
-			Description: "The moment the " + h.Snake + " memory clock starts at, read as the " + h.Instant + " the port answers",
-		}
-	case h.Kind == StringPortKind && a.Kind == StringAdapterSetting:
-		config[h.ValueField] = cellmanifest.ConfigField{
-			Type:        cellmanifest.FieldTypeString,
-			Required:    true,
-			Description: "The " + h.ValueField + " the " + h.Snake + " port answers, read as the " + h.Value + " it returns",
-		}
-	case h.Kind == VerifierPortKind && a.Kind == VerifierAdapterSecret:
-		config["secret"] = cellmanifest.ConfigField{
-			Type:        cellmanifest.FieldTypeString,
-			Required:    true,
-			Secret:      true,
-			Description: "The one string the " + h.Snake + " secret verifier accepts",
-		}
-
-		for _, field := range h.SubjectFields {
-			config[field.Ident] = cellmanifest.ConfigField{
-				Type:        cellmanifest.FieldTypeString,
-				Required:    true,
-				Description: "The " + field.Name + " of the " + h.Subject + " the " + h.Snake + " secret verifier answers on a match",
-			}
-		}
-	case h.Kind == VerifierPortKind && a.Kind == VerifierAdapterJwks:
-		config["audience"] = cellmanifest.ConfigField{
-			Type:        cellmanifest.FieldTypeString,
-			Required:    true,
-			Description: "The audience a token must name for the " + h.Snake + " jwks verifier to accept it",
-		}
-		config["url"] = cellmanifest.ConfigField{
-			Type:        cellmanifest.FieldTypeString,
-			Default:     h.JwksURL,
-			Description: "The url the " + h.Snake + " jwks verifier fetches its published key set from",
-		}
-	}
-
-	return config
 }
 
 func addClientToManifest(m *cellmanifest.Manifest, v view) {
@@ -794,40 +738,6 @@ pub trait {{ .Event.Port }}: Send + Sync {
 }
 {{ end -}}
 
-{{- define "hand_port" -}}
-{{ .Header }}
-{{ $p := .Port }}
-{{ range $p.Imports -}}
-use {{ $.CratePath }}types::{{ .Snake }}::{{ .Name }};
-{{ end }}
-#[derive(Debug, thiserror::Error)]
-pub enum {{ $p.Error }} {
-    #[error("calling {method:?} on the {{ $p.Snake }} port: refused: {reason}")]
-    Refused { method: String, reason: String },
-    #[error("calling {method:?} on the {{ $p.Snake }} port")]
-    Call {
-        method: String,
-        #[source]
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
-}
-
-impl {{ $p.Error }} {
-    pub fn subject(&self) -> String {
-        match self {
-            Self::Refused { method, .. } | Self::Call { method, .. } => method.clone(),
-        }
-    }
-}
-
-#[cfg_attr(test, mockall::automock)]
-pub trait {{ $p.Name }}: Send + Sync {
-{{- range $p.Methods }}
-    fn {{ .Ident }}(&self{{ if .Args }}, {{ .Args }}{{ end }}) -> Result<{{ .Return }}, {{ $p.Error }}>;
-{{- end }}
-}
-{{ end -}}
-
 {{- define "client_port" -}}
 {{ .Header }}
 {{ $c := .Client }}
@@ -871,7 +781,7 @@ pub trait {{ $c.Trait }}: Send + Sync {
 use std::sync::Arc;
 
 {{ range $c.Ports -}}
-use {{ .Module }}::{{ "{" }}{{ .Port }}, {{ .Port }}Error{{ "}" }};
+use {{ .Module }}::{{ if .Error }}{{ "{" }}{{ .Port }}, {{ .Error }}{{ "}" }}{{ else }}{{ .Port }}{{ end }};
 {{ end -}}
 {{ if $c.Auth -}}
 use crate::types::subject::Subject;
@@ -881,29 +791,29 @@ use {{ $.CratePath }}types::{{ .Snake }}::{{ .Name }};
 {{ end }}
 #[derive(Debug, thiserror::Error)]
 pub enum {{ $c.Pascal }}ControllerError {
-{{- range $c.Ports }}
+{{- range $c.Ports }}{{ if .Error }}
     #[error("{{ .Reaching }} {id:?}")]
     {{ .Port }} {
         id: String,
         #[source]
-        source: {{ .Port }}Error,
+        source: {{ .Error }},
     },
-{{- end }}
+{{- end }}{{ end }}
 {{- range $c.Taxonomy }}
     #[error("{{ .Display }}")]
     {{ .Variant }} { {{ .FieldList }} },
 {{- end }}
 }
-{{ range $c.Ports }}
-impl From<{{ .Port }}Error> for {{ $c.Pascal }}ControllerError {
-    fn from(source: {{ .Port }}Error) -> Self {
+{{ range $c.Ports }}{{ if .Error }}
+impl From<{{ .Error }}> for {{ $c.Pascal }}ControllerError {
+    fn from(source: {{ .Error }}) -> Self {
         Self::{{ .Port }} {
             id: source.subject(),
             source,
         }
     }
 }
-{{ end }}
+{{ end }}{{ end }}
 #[cfg_attr(test, mockall::automock)]
 pub trait {{ $c.Pascal }}Controller: Send + Sync {
 {{- range $c.Ops }}
@@ -1585,432 +1495,6 @@ fn holds_the_utc_millisecond_form(value: &str) -> bool {
 }
 {{- end -}}
 
-{{- define "clock_memory" -}}
-{{ .Header }}
-{{ $p := .Port }}{{ $a := .Adapter }}
-use std::sync::atomic::{AtomicI64, Ordering};
-
-use {{ .CratePath }}port::{{ $p.PortSnake }}::{{ "{" }}{{ $p.Name }}, {{ $p.Error }}{{ "}" }};
-use {{ .CratePath }}types::{{ $p.InstantSnake }}::{{ $p.Instant }};
-use {{ .CratePath }}types::{{ $p.SpanSnake }}::{{ $p.Span }};
-
-const STEP: i64 = 1;
-
-#[derive(Default)]
-pub struct {{ $a.ConfigStruct }} {
-    pub {{ $p.InstantField }}: i64,
-}
-
-pub struct {{ $a.Struct }} {
-    {{ $p.InstantField }}: AtomicI64,
-}
-
-impl {{ $a.Struct }} {
-    pub fn new(config: {{ $a.ConfigStruct }}) -> Self {
-        Self {
-            {{ $p.InstantField }}: AtomicI64::new(config.{{ $p.InstantField }}),
-        }
-    }
-}
-
-impl {{ $p.Name }} for {{ $a.Struct }} {
-    fn now(&self) -> Result<{{ $p.Instant }}, {{ $p.Error }}> {
-        Ok({{ $p.Instant }} {
-            {{ $p.InstantField }}: self.{{ $p.InstantField }}.fetch_add(STEP, Ordering::Relaxed),
-        })
-    }
-
-    fn elapsed(&self, request: {{ $p.Instant }}) -> Result<{{ $p.Span }}, {{ $p.Error }}> {
-        let now = self.{{ $p.InstantField }}.load(Ordering::Relaxed);
-
-        let {{ $p.SpanField }} = now
-            .checked_sub(request.{{ $p.InstantField }})
-            .filter(|{{ $p.SpanField }}| *{{ $p.SpanField }} >= 0)
-            .ok_or_else(|| {{ $p.Error }}::Refused {
-                method: "elapsed".to_string(),
-                reason: format!("{} is not a moment this clock has reached", request.{{ $p.InstantField }}),
-            })?;
-
-        Ok({{ $p.Span }} { {{ $p.SpanField }} })
-    }
-}
-{{ end -}}
-
-{{- define "clock_system" -}}
-{{ .Header }}
-{{ $p := .Port }}{{ $a := .Adapter }}
-use std::time::{SystemTime, UNIX_EPOCH};
-
-use {{ .CratePath }}port::{{ $p.PortSnake }}::{{ "{" }}{{ $p.Name }}, {{ $p.Error }}{{ "}" }};
-use {{ .CratePath }}types::{{ $p.InstantSnake }}::{{ $p.Instant }};
-use {{ .CratePath }}types::{{ $p.SpanSnake }}::{{ $p.Span }};
-
-#[derive(Default)]
-pub struct {{ $a.ConfigStruct }} {}
-
-#[derive(Default)]
-pub struct {{ $a.Struct }} {}
-
-impl {{ $a.Struct }} {
-    pub fn new(_config: {{ $a.ConfigStruct }}) -> Self {
-        Self {}
-    }
-}
-
-impl {{ $p.Name }} for {{ $a.Struct }} {
-    fn now(&self) -> Result<{{ $p.Instant }}, {{ $p.Error }}> {
-        let since_epoch = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|source| {{ $p.Error }}::Call {
-                method: "now".to_string(),
-                source: Box::new(source),
-            })?;
-
-        let {{ $p.InstantField }} = i64::try_from(since_epoch.as_millis()).map_err(|source| {{ $p.Error }}::Call {
-            method: "now".to_string(),
-            source: Box::new(source),
-        })?;
-
-        Ok({{ $p.Instant }} { {{ $p.InstantField }} })
-    }
-
-    fn elapsed(&self, request: {{ $p.Instant }}) -> Result<{{ $p.Span }}, {{ $p.Error }}> {
-        let now = self.now()?;
-
-        let {{ $p.SpanField }} = now
-            .{{ $p.InstantField }}
-            .checked_sub(request.{{ $p.InstantField }})
-            .filter(|{{ $p.SpanField }}| *{{ $p.SpanField }} >= 0)
-            .ok_or_else(|| {{ $p.Error }}::Refused {
-                method: "elapsed".to_string(),
-                reason: format!("{} is not a moment this clock has reached", request.{{ $p.InstantField }}),
-            })?;
-
-        Ok({{ $p.Span }} { {{ $p.SpanField }} })
-    }
-}
-{{ end -}}
-
-{{- define "string_setting" -}}
-{{ .Header }}
-{{ $p := .Port }}{{ $a := .Adapter }}
-use {{ .CratePath }}port::{{ $p.PortSnake }}::{{ "{" }}{{ $p.Name }}, {{ $p.Error }}{{ "}" }};
-use {{ .CratePath }}types::{{ $p.ValueSnake }}::{{ $p.Value }};
-
-#[derive(Default)]
-pub struct {{ $a.ConfigStruct }} {
-    pub {{ $p.ValueField }}: String,
-}
-
-pub struct {{ $a.Struct }} {
-    value: {{ $p.Value }},
-}
-
-impl {{ $a.Struct }} {
-    pub fn new(config: {{ $a.ConfigStruct }}) -> Self {
-        Self {
-            value: {{ $p.Value }} {
-                {{ $p.ValueField }}: config.{{ $p.ValueField }},
-            },
-        }
-    }
-}
-
-impl {{ $p.Name }} for {{ $a.Struct }} {
-    fn get(&self) -> Result<{{ $p.Value }}, {{ $p.Error }}> {
-        Ok(self.value.clone())
-    }
-}
-{{ end -}}
-
-{{- define "verifier_secret" -}}
-{{ .Header }}
-{{ $p := .Port }}{{ $a := .Adapter }}
-use {{ .CratePath }}port::{{ $p.PortSnake }}::{{ "{" }}{{ $p.Name }}, {{ $p.Error }}{{ "}" }};
-use {{ .CratePath }}types::{{ $p.SubjectSnake }}::{{ $p.Subject }};
-
-#[derive(Default)]
-pub struct {{ $a.ConfigStruct }} {
-    pub secret: String,
-{{- range $p.SubjectFields }}
-    pub {{ .Ident }}: String,
-{{- end }}
-}
-
-pub struct {{ $a.Struct }} {
-    secret: String,
-    subject: {{ $p.Subject }},
-}
-
-impl {{ $a.Struct }} {
-    pub fn new(config: {{ $a.ConfigStruct }}) -> Self {
-        Self {
-            secret: config.secret,
-            subject: {{ $p.Subject }} {
-{{- range $p.SubjectFields }}
-                {{ .Ident }}: config.{{ .Ident }},
-{{- end }}
-            },
-        }
-    }
-}
-
-impl {{ $p.Name }} for {{ $a.Struct }} {
-    fn verify(&self, offered: &str) -> Result<{{ $p.Subject }}, {{ $p.Error }}> {
-        if offered != self.secret {
-            return Err({{ $p.Error }}::Refused {
-                method: "verify".to_string(),
-                reason: "the offered string does not match the configured secret".to_string(),
-            });
-        }
-
-        Ok(self.subject.clone())
-    }
-}
-{{ end -}}
-
-{{- define "verifier_jwks" -}}
-{{ .Header }}
-{{ $p := .Port }}{{ $a := .Adapter }}
-use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard};
-use std::time::{Duration, Instant};
-
-use jsonwebtoken::errors::ErrorKind;
-use jsonwebtoken::jwk::{AlgorithmParameters, Jwk, JwkSet};
-use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
-use serde::Deserialize;
-
-use {{ .CratePath }}port::{{ $p.PortSnake }}::{{ "{" }}{{ $p.Name }}, {{ $p.Error }}{{ "}" }};
-use {{ .CratePath }}types::{{ $p.SubjectSnake }}::{{ $p.Subject }};
-
-const ISSUERS: &[&str] = &[{{ $p.JwksIssuers }}];
-
-const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
-
-const LEEWAY_SECONDS: u64 = 60;
-
-const REQUIRED_CLAIMS: &[&str] = &["exp", "iss", "aud"];
-
-pub struct {{ $a.ConfigStruct }} {
-    pub audience: String,
-    pub url: String,
-}
-
-#[derive(Deserialize)]
-struct {{ $a.Struct }}Claims {
-{{- range $p.SubjectFields }}
-    #[serde(rename = "{{ .Name }}")]
-    {{ .Ident }}: String,
-{{- end }}
-    email_verified: Option<bool>,
-}
-
-struct CachedKey {
-    jwk: Jwk,
-    expires: Instant,
-}
-
-struct KeyCache {
-    keys: HashMap<String, CachedKey>,
-    fetch_blocked_until: Instant,
-}
-
-pub struct {{ $a.Struct }} {
-    audience: String,
-    url: String,
-    client: reqwest::Client,
-    keys: Mutex<KeyCache>,
-}
-
-impl {{ $a.Struct }} {
-    pub fn new(config: {{ $a.ConfigStruct }}) -> Self {
-        Self {
-            audience: config.audience,
-            url: config.url,
-            client: reqwest::Client::new(),
-            keys: Mutex::new(KeyCache {
-                keys: HashMap::new(),
-                fetch_blocked_until: Instant::now(),
-            }),
-        }
-    }
-
-    fn block<T>(&self, future: impl std::future::Future<Output = T>) -> T {
-        tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(future))
-    }
-
-    fn cache(&self) -> Result<MutexGuard<'_, KeyCache>, {{ $p.Error }}> {
-        self.keys.lock().map_err(|_| {{ $p.Error }}::Call {
-            method: "verify".to_string(),
-            source: "locking the key cache: poisoned".into(),
-        })
-    }
-
-    fn window_open(&self) -> Result<bool, {{ $p.Error }}> {
-        Ok(Instant::now() < self.cache()?.fetch_blocked_until)
-    }
-
-    fn cached(&self, kid: &str) -> Result<Option<Jwk>, {{ $p.Error }}> {
-        let now = Instant::now();
-
-        Ok(self
-            .cache()?
-            .keys
-            .get(kid)
-            .filter(|cached| now < cached.expires)
-            .map(|cached| cached.jwk.clone()))
-    }
-
-    fn fetched(&self, kid: &str) -> Result<Option<Jwk>, {{ $p.Error }}> {
-        let fetch = self.block(self.fetch());
-        if fetch.is_err() {
-            self.cache()?.fetch_blocked_until = Instant::now() + Duration::from_secs(LEEWAY_SECONDS);
-        }
-        let (set, max_age) = fetch?;
-        let expires = Instant::now() + max_age;
-
-        let keys: HashMap<String, CachedKey> = set
-            .keys
-            .into_iter()
-            .filter_map(|jwk| Some((jwk.common.key_id.clone()?, CachedKey { jwk, expires })))
-            .collect();
-
-        let found = keys.get(kid).map(|cached| cached.jwk.clone());
-        *self.cache()? = KeyCache {
-            keys,
-            fetch_blocked_until: expires,
-        };
-
-        Ok(found)
-    }
-
-    async fn fetch(&self) -> Result<(JwkSet, Duration), {{ $p.Error }}> {
-        let call = |source: reqwest::Error| {{ $p.Error }}::Call {
-            method: "verify".to_string(),
-            source: Box::new(source),
-        };
-
-        let response = self
-            .client
-            .get(&self.url)
-            .timeout(FETCH_TIMEOUT)
-            .send()
-            .await
-            .and_then(|response| response.error_for_status())
-            .map_err(call)?;
-
-        let max_age = max_age(response.headers());
-        let set = response.json::<JwkSet>().await.map_err(call)?;
-
-        Ok((set, max_age))
-    }
-
-    fn untrusted(&self, kid: &str) -> Result<{{ $p.Error }}, {{ $p.Error }}> {
-        if self.cache()?.keys.contains_key(kid) {
-            return Ok(refused(format!("the key id {kid:?} names no key the verifier trusts now")));
-        }
-
-        Ok(refused(format!("no published key carries the key id {kid:?}")))
-    }
-
-    fn key(&self, kid: &str) -> Result<(DecodingKey, Algorithm), {{ $p.Error }}> {
-        let found = match self.cached(kid)? {
-            Some(jwk) => Some(jwk),
-            None if self.window_open()? => None,
-            None => self.fetched(kid)?,
-        };
-
-        let Some(jwk) = found else {
-            return Err(self.untrusted(kid)?);
-        };
-
-        if let AlgorithmParameters::OctetKey(_) = jwk.algorithm {
-            return Err(refused(format!(
-                "the key {kid:?} is symmetric and anyone can read a published key set"
-            )));
-        }
-
-        let named = jwk
-            .common
-            .key_algorithm
-            .ok_or_else(|| refused(format!("the key {kid:?} names no algorithm")))?;
-
-        let algorithm = Algorithm::try_from(named)
-            .map_err(|_| refused(format!("the key {kid:?} names the algorithm {named} that verifies no token")))?;
-
-        let key = DecodingKey::from_jwk(&jwk)
-            .map_err(|source| refused(format!("reading the key {kid:?}: {source}")))?;
-
-        Ok((key, algorithm))
-    }
-}
-
-fn max_age(headers: &reqwest::header::HeaderMap) -> Duration {
-    let seconds = headers
-        .get_all(reqwest::header::CACHE_CONTROL)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .find_map(|directive| directive.trim().strip_prefix("max-age=")?.parse::<u64>().ok())
-        .unwrap_or(0);
-
-    Duration::from_secs(seconds)
-}
-
-fn refused(reason: String) -> {{ $p.Error }} {
-    {{ $p.Error }}::Refused {
-        method: "verify".to_string(),
-        reason,
-    }
-}
-
-fn rejection(kind: &ErrorKind, kid: &str) -> String {
-    match kind {
-        ErrorKind::ExpiredSignature => "the token expired".to_string(),
-        ErrorKind::InvalidAudience => "the token names another audience".to_string(),
-        ErrorKind::InvalidIssuer => "the token names another issuer".to_string(),
-        ErrorKind::InvalidSignature => format!("the token signature does not match the key {kid:?}"),
-        ErrorKind::MissingRequiredClaim(claim) => format!("the token carries no {claim} claim"),
-        ErrorKind::Json(source) => format!("reading the token claims: {source}"),
-        other => format!("verifying the token against the key {kid:?}: {other:?}"),
-    }
-}
-
-impl {{ $p.Name }} for {{ $a.Struct }} {
-    fn verify(&self, offered: &str) -> Result<{{ $p.Subject }}, {{ $p.Error }}> {
-        let header = decode_header(offered)
-            .map_err(|source| refused(format!("reading the token header: {source}")))?;
-
-        let kid = header
-            .kid
-            .ok_or_else(|| refused("the token header names no key id".to_string()))?;
-
-        let (key, algorithm) = self.key(&kid)?;
-
-        let mut validation = Validation::new(algorithm);
-        validation.set_issuer(ISSUERS);
-        validation.set_audience(&[&self.audience]);
-        validation.set_required_spec_claims(REQUIRED_CLAIMS);
-        validation.leeway = LEEWAY_SECONDS;
-
-        let claims = decode::<{{ $a.Struct }}Claims>(offered, &key, &validation)
-            .map_err(|source| refused(rejection(source.kind(), &kid)))?
-            .claims;
-
-        if claims.email_verified != Some(true) {
-            return Err(refused("the token email_verified claim is not true".to_string()));
-        }
-
-        Ok({{ $p.Subject }} {
-{{- range $p.SubjectFields }}
-            {{ .Ident }}: claims.{{ .Ident }},
-{{- end }}
-        })
-    }
-}
-{{ end -}}
-
 {{- define "memory_feed" -}}
 {{ .Header }}
 {{ $e := .Event }}
@@ -2477,12 +1961,12 @@ where
 {{ range .Controllers }}{{ $c := . }}
 fn reject_{{ $c.Snake }}(error: {{ $c.Pascal }}ControllerError, invalid: StatusCode) -> Rejection {
     match error {
-{{- range $c.Ports }}
+{{- range $c.Ports }}{{ if .Error }}
         {{ $c.Pascal }}ControllerError::{{ .Port }} { .. } => {
             eprintln!("{error:?}");
             reject(StatusCode::INTERNAL_SERVER_ERROR, "runtime", "internal error".to_string())
         }
-{{- end }}
+{{- end }}{{ end }}
 {{- range $c.Taxonomy }}
         {{ $c.Pascal }}ControllerError::{{ .Variant }} { .. } => reject({{ .RestStatusExpr }}, "{{ .Wire }}", {{ .DetailExpr }}),
 {{- end }}

@@ -185,7 +185,7 @@ func queryArgType(q restrust.QueryParam) string {
 	return "Option<i64>"
 }
 
-func buildView(spec *restrust.Spec, vectors *VectorsFile, datagrams *datagramService, calls *callService, counter *CounterPort, opts Options) (view, error) {
+func buildView(spec *restrust.Spec, vectors *VectorsFile, datagrams *datagramService, calls *callService, seeded *SeededPort, opts Options) (view, error) {
 	v := view{
 		Header:    header,
 		Crate:     rustname.Snake(opts.Service),
@@ -195,14 +195,14 @@ func buildView(spec *restrust.Spec, vectors *VectorsFile, datagrams *datagramSer
 		DrawIdent: drawIdent,
 	}
 
-	if counter != nil {
+	if seeded != nil {
 		v.HasRng = true
 		v.Rng = rngPortView{
-			Trait:   counter.Trait,
-			Module:  counter.Module,
-			Method:  counter.Method,
-			Returns: counter.Returns,
-			Builder: "seeded_" + rustname.Snake(counter.Trait),
+			Trait:   seeded.Trait,
+			Module:  seeded.Module,
+			Method:  seeded.Method,
+			Returns: seeded.Returns,
+			Builder: "seeded_" + rustname.Snake(seeded.Trait),
 		}
 	}
 

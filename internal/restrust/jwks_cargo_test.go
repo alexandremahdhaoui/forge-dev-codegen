@@ -21,7 +21,7 @@ paths:
       operationId: getIdentity
       x-controller: identity
       x-ports:
-        - kind: verifier
+        - kind: verifyToken
           name: GoogleVerifier
           subject: GoogleIdentity
           adapters: [jwks, secret]
@@ -680,15 +680,38 @@ func TestTheJwksVerifierHoldsItsContractAgainstALocalKeySet(t *testing.T) {
 	}
 }
 
+func crateWithManifest(t *testing.T, manifest string) string {
+	t.Helper()
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "Cargo.toml"), []byte(manifest), 0o644); err != nil {
+		t.Fatalf("writing Cargo.toml: %v", err)
+	}
+
+	return root
+}
+
+func TestAnAdapterWhoseCrateIsMissingFromCargoTomlIsRefusedNamingTheCrateAndTheFile(t *testing.T) {
+	root := crateWithManifest(t, strings.Replace(jwksCrateManifest, "jsonwebtoken = ", "jwt = ", 1))
+
+	_, err := restrust.Generate([]byte(jwksSpec), restrust.Options{Service: "songe-identity", SrcDir: root})
+
+	want := `emitting the rest cell: verifyToken port "GoogleVerifier" lists the jwks adapter, which needs the crates jsonwebtoken, reqwest, serde, tokio, and ` +
+		filepath.Join(root, "Cargo.toml") + ` names no jsonwebtoken under [dependencies]`
+	if err == nil || err.Error() != want {
+		t.Fatalf("a missing crate was not refused by name\n got %v\nwant %s", err, want)
+	}
+}
+
 func writeJwksCrate(t *testing.T) string {
 	t.Helper()
 
-	files, err := restrust.Generate([]byte(jwksSpec), restrust.Options{Service: "songe-identity", Side: restrust.SideBoth})
+	root := crateWithManifest(t, jwksCrateManifest)
+
+	files, err := restrust.Generate([]byte(jwksSpec), restrust.Options{Service: "songe-identity", Side: restrust.SideBoth, SrcDir: root})
 	if err != nil {
 		t.Fatalf("generating: %v", err)
 	}
-
-	root := t.TempDir()
 
 	write := func(rel, content string) {
 		t.Helper()
@@ -703,7 +726,6 @@ func writeJwksCrate(t *testing.T) string {
 		}
 	}
 
-	write("Cargo.toml", jwksCrateManifest)
 	write("src/lib.rs", "pub mod rest;\n")
 
 	for _, f := range files {
