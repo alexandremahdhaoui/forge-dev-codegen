@@ -153,6 +153,34 @@ func TestARestControllerHoldingEightPortsPassesClippyDenyingWarningsWithNoAllowB
 	runCargo(t, cargo, root, "clippy", "--all-targets", "--", "-D", "warnings")
 }
 
+const portlessControllerImpl = `use crate::rest::controller::{
+    AddressController, AddressControllerError, AddressControllerImpl,
+};
+use crate::rest::types::address::Address;
+
+impl AddressController for AddressControllerImpl {
+    fn get_combat_address(&self) -> Result<Address, AddressControllerError> {
+        Ok(Address {
+            address: "fixed".to_string(),
+        })
+    }
+}
+`
+
+func TestARestControllerHoldingNoPortPassesClippyDenyingWarnings(t *testing.T) {
+	cargo, err := exec.LookPath("cargo")
+	if err != nil {
+		t.Skip("cargo is not on PATH")
+	}
+
+	spec := strings.Replace(combatAddressSpec, "      x-ports:\n        - kind: readSetting\n          name: CombatAddress\n          value: Address\n          adapters: [setting]\n", "", 1)
+	if spec == combatAddressSpec {
+		t.Fatal("the combat address declaration was never removed, the fixture moved")
+	}
+
+	runCargo(t, cargo, writeAddressCrate(t, spec, portlessControllerImpl), "clippy", "--all-targets", "--", "-D", "warnings")
+}
+
 func writeAddressCrate(t *testing.T, spec, controllerImpl string) string {
 	t.Helper()
 

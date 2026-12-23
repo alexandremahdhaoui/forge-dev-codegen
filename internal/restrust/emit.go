@@ -778,8 +778,10 @@ pub trait {{ $c.Trait }}: Send + Sync {
 {{- define "controller" -}}
 {{ .Header }}
 {{ $c := .Controller }}
+{{ if $c.Ports -}}
 use std::sync::Arc;
 
+{{ end -}}
 {{ range $c.Ports -}}
 use {{ .Module }}::{{ if .Error }}{{ "{" }}{{ .Port }}, {{ .Error }}{{ "}" }}{{ else }}{{ .Port }}{{ end }};
 {{ end -}}
