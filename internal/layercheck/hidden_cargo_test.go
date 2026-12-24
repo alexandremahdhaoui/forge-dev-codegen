@@ -71,7 +71,7 @@ func TestACargoThatFailsWithoutAWordIsAFailureThatNamesHowCargoEnded(t *testing.
 				t.Fatal(err)
 			}
 
-			if len(failures) != len(rustlayers.Runs) {
+			if len(failures) != CountOfRuns {
 				t.Fatalf("every run must fail, got %+v", failures)
 			}
 

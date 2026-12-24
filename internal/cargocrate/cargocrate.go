@@ -26,6 +26,11 @@ type Crate struct {
 	Features       map[string][]string `json:"features"`
 	Targets        []Target            `json:"targets"`
 	BuildDirectory string              `json:"-"`
+	WorkspaceRoot  string              `json:"-"`
+}
+
+func (c Crate) Directory() string {
+	return filepath.Dir(c.ManifestPath)
 }
 
 type Target struct {
@@ -45,7 +50,7 @@ func (c Crate) LibraryRoot() string {
 			continue
 		}
 
-		if relative, err := filepath.Rel(filepath.Dir(c.ManifestPath), target.Source); err == nil {
+		if relative, err := filepath.Rel(c.Directory(), target.Source); err == nil {
 			return filepath.ToSlash(relative)
 		}
 
@@ -90,6 +95,7 @@ func Read(ctx context.Context, rootDir string) (Crate, error) {
 		Packages        []Crate `json:"packages"`
 		TargetDirectory string  `json:"target_directory"`
 		BuildDirectory  string  `json:"build_directory"`
+		WorkspaceRoot   string  `json:"workspace_root"`
 	}
 	if err := json.Unmarshal(out, &metadata); err != nil {
 		return Crate{}, fmt.Errorf("parsing the answer of cargo metadata for %q: %w", rootDir, err)
@@ -100,6 +106,7 @@ func Read(ctx context.Context, rootDir string) (Crate, error) {
 	for _, found := range metadata.Packages {
 		if found.ManifestPath == filepath.Join(root, "Cargo.toml") {
 			found.BuildDirectory = buildDirectory
+			found.WorkspaceRoot = metadata.WorkspaceRoot
 
 			return found, nil
 		}

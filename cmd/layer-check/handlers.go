@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge/pkg/forge"
 	"github.com/alexandremahdhaoui/forge/pkg/mcptypes"
 	"github.com/google/uuid"
@@ -26,7 +25,7 @@ func Run(ctx context.Context, input mcptypes.RunInput, spec *Spec) (*forge.TestR
 	}
 
 	failures, err := layercheck.Check(ctx, rootDir)
-	total := len(rustlayers.Runs)
+	total := layercheck.CountOfRuns
 
 	report := &forge.TestReport{
 		ID:        uuid.New().String(),
@@ -48,7 +47,7 @@ func Run(ctx context.Context, input mcptypes.RunInput, spec *Spec) (*forge.TestR
 	if len(failures) > 0 {
 		var details strings.Builder
 		for _, failure := range failures {
-			fmt.Fprintf(&details, "the crate does not compile with %s\n\n%s\n", failure.Run, failure.Output)
+			fmt.Fprintf(&details, "the check of %s failed\n\n%s\n", failure.Run, failure.Output)
 		}
 
 		report.Status = "failed"
