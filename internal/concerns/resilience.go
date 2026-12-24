@@ -14,22 +14,6 @@
 
 package concerns
 
-// Resilience emitters.
-//
-// Timeouts and retries and a circuit breaker, driven by spec.yaml so all four
-// languages behave the same under failure.
-//
-// The rules every language follows.
-//
-//   - Retry only on a retryable outcome. 5xx and 429 and a transport error.
-//     Never retry a 4xx other than 429. Retrying a 400 just burns budget.
-//   - Backoff is deterministic: base * 2^attempt, capped. No jitter, because
-//     jitter cannot be compared across languages.
-//   - The breaker opens after N consecutive failures and rejects immediately
-//     until a cooldown passes.
-//
-// A conformance test drives these rules with a fault injecting server.
-
 var goResTmpl = mustTmpl("gores", `{{.Header}}
 package {{.Package}}
 
@@ -118,7 +102,7 @@ func (b *Breaker) Record(now time.Time, ok bool) {
 	}
 
 	b.failures++
-	if b.failures == b.policy.BreakerFailures {
+	if b.failures >= b.policy.BreakerFailures {
 		b.openedAt = now
 	}
 }
@@ -203,7 +187,7 @@ class Breaker:
             return
 
         self._failures += 1
-        if self._failures == self._policy.breaker_failures:
+        if self._failures >= self._policy.breaker_failures:
             self._opened_at_ms = now_ms
 
     @property
@@ -273,7 +257,7 @@ export class Breaker {
     }
 
     this.failureCount += 1;
-    if (this.failureCount === this.policy.breakerFailures) {
+    if (this.failureCount >= this.policy.breakerFailures) {
       this.openedAtMs = nowMs;
     }
   }
@@ -365,7 +349,7 @@ impl Breaker {
         }
 
         self.failures += 1;
-        if self.failures == self.policy.breaker_failures {
+        if self.failures >= self.policy.breaker_failures {
             self.opened_at_ms = now_ms;
         }
     }
