@@ -11,6 +11,9 @@ types:
   GoogleIdentity: { sub: string, email: string }
   Line: { chatId: string, lineId: string, text: string }
   Member: { id: string, fightId: string }
+  Order:
+    group: string
+    table: string
   Pass:
     id: string
     accountId: string
@@ -55,6 +58,15 @@ stores:
     key: id
     lookups: [{ by: [], answers: page }, { by: [fightId], answers: page }]
     adapters: [sqlite, memory]
+  OrderStore:
+    row: Order
+    key: group
+    lookups:
+      - by:
+          - table
+        answers: one
+    adapters:
+      - sqlite
   PassStore:
     row: Pass
     key: id
@@ -84,6 +96,7 @@ controllers:
       - LineStore
       - LineSubscribe
       - MemberStore
+      - OrderStore
       - PassStore
       - PassChangeSubscribe
       - ProfileStore

@@ -133,6 +133,18 @@ string of a request body, of the query and of the path as the client sent the
 string, with every space, tab and newline at its ends. A program that wants a
 text without those characters removes them in the controller.
 
+## Body of a request
+
+The driver compares a body with its schema before the controller runs. A body of
+another form answers the status of `invalid` and the type `validation`. The
+message names the place of the first wrong value, such as `homes[].street`, and
+says what the place must hold. The message never repeats a value or a name that
+the client sent, because the value can be a secret. `[]` stands for an entry of a
+list, and `.*` stands for an entry of an object with free names.
+
+A text that is no JSON answers 400. A request without the content type
+`application/json` answers 415, and a body above 2 megabytes answers 413.
+
 ## Bounds
 
 A string may declare the bounds `enum`, `minLength`, `maxLength` and `pattern`.

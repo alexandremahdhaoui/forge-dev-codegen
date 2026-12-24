@@ -16,7 +16,7 @@ Creates one sqlite file for each named store of a controllers.yaml, with the tab
 
 - **Type:** `map[string]string`
 - **Required:** No
-- **Description:** The environment variable that carries the path of each file, by the name of the store. A store without an entry uses SONGE_STORE_<UPPER>_PATH. The program that opens the file owns its config keys, so its stage gives the name.
+- **Description:** The environment variable that carries the path of each file, by the name of the store. A store without an entry uses STORE_<UPPER>_PATH. The program that opens the file owns its config keys, so its stage gives the name.
 
 ### `seed`
 

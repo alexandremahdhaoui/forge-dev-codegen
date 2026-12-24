@@ -226,7 +226,52 @@ async fn a_required_property_that_may_be_null_is_refused_by_name_when_it_is_miss
     let (status, answer) = echo(&serve(Arc::default()).await, &body).await;
 
     assert_eq!(status, 422, "{answer}");
-    assert!(answer.as_str().unwrap().contains("missing field `pinned`"), "{answer}");
+    assert_eq!(answer, json!({ "type": "validation", "message": "validating \"pinned\": the property is required" }));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_body_of_another_form_is_refused_by_its_place_and_never_repeats_what_the_client_sent() {
+    let url = serve(Arc::default()).await;
+    let sent = "hunter2-hunter2";
+    let post = || reqwest::Client::new().post(format!("{url}/slips/one"));
+    let refused = |place: &str, fault: &str| {
+        json!({ "type": "validation", "message": format!("validating {place:?}: {fault}") })
+    };
+
+    for (body, place, fault) in [
+        (json!(sent), "body", "the value is not an object"),
+        (json!([sent]), "body", "the value is not an object"),
+        (slip(&[("text", json!({ sent: sent }))]), "text", "the value is not a text"),
+        (slip(&[("text", Value::Null)]), "text", "the value is not a text"),
+        (slip(&[("count", json!(sent))]), "count", "the value is not an integer"),
+        (slip(&[("count", json!(1.5))]), "count", "the value is not an integer"),
+        (slip(&[("count", json!(u64::MAX))]), "count", "the value is not an integer"),
+        (slip(&[("tags", json!(sent))]), "tags", "the value is not a list"),
+        (slip(&[("tags", json!([null, 7]))]), "tags[]", "the value is not a text"),
+        (slip(&[("place", json!(sent))]), "place", "the value is not an object"),
+        (slip(&[("place", json!({}))]), "place.name", "the property is required"),
+        (slip(&[("mood", json!(sent))]), "mood", "the value is not one of calm, very-loud"),
+    ] {
+        assert_eq!(echo(&url, &body).await, (422, refused(place, fault)), "{body}");
+    }
+
+    for (property, value, place, fault) in [
+        ("scores", json!({ sent: sent }), "scores.*", "the value is not a number"),
+        ("placesByName", json!({ sent: { "name": 7 } }), "placesByName.*.name", "the value is not a text"),
+        ("homes", json!([{ "street": 7 }]), "homes[].street", "the value is not a text"),
+    ] {
+        let body = player(property, value);
+
+        assert_eq!(put(&format!("{url}/players/0042"), &[("cursor", "ab")], &body).await, (422, refused(place, fault)));
+    }
+
+    for (request, status, fault) in [
+        (post().header("content-type", "application/json").body(format!("{{\"text\": {sent}")), 400, "the text is no JSON"),
+        (post().body(sent), 415, "the header content-type is not application/json"),
+        (post().header("content-type", "application/json").body(vec![b' '; 3_000_000]), 413, "the text cannot be read"),
+    ] {
+        assert_eq!(answer(request).await, (status, refused("body", fault)));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
