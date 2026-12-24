@@ -183,6 +183,10 @@ func TestTheBreakerOfEveryLanguageStopsCallsAgainAfterEachPause(t *testing.T) {
 			steps: "no_0 no_0 no_0 no_900 ask999 ask1000 no_1000 no_1900 ask1999 ask2000",
 			want:  "false true false true",
 		},
+		"a success during the pause ends the pause and asks for three new failures": {
+			steps: "no_0 no_0 no_0 ok_500 ask500 no_600 no_601 ask601 no_602 ask602 ask1601 ask1602",
+			want:  "true true false false true",
+		},
 		"no failure of a parallel call gets lost": {
 			steps: "all0 ask999 ask1000",
 			want:  "40000 false true",
@@ -208,6 +212,44 @@ func TestTheBreakerOfEveryLanguageStopsCallsAgainAfterEachPause(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+const pythonProgramWithACallInsideACall = `from threading import Thread
+
+from zz_generated_resilience import Breaker, Policy
+
+breaker = Breaker(Policy(1, 1, 1, 1, 3, 1000))
+for _ in range(3):
+    breaker.record(0, False)
+
+
+class TimeThatStartsAnotherCall(int):
+    def __sub__(self, earlier):
+        self.other_call = Thread(target=lambda: breaker.failures)
+        self.other_call.start()
+        self.other_call.join(0.2)
+        self.other_call_waits = self.other_call.is_alive()
+        return int(self) - earlier
+
+
+for call in (breaker.allow, lambda now: breaker.record(now, False)):
+    now = TimeThatStartsAnotherCall(5)
+    call(now)
+    now.other_call.join()
+    print(now.other_call_waits)
+`
+
+func TestACallOfThePythonBreakerWaitsForTheRunningCall(t *testing.T) {
+	t.Parallel()
+	directory := t.TempDir()
+	writeResilience(t, concerns.LangPython, directory)
+	write(t, filepath.Join(directory, "main.py"), pythonProgramWithACallInsideACall)
+
+	printed := run(t, "", []string{"python3", filepath.Join(directory, "main.py")})
+
+	if got := strings.Join(strings.Fields(printed), " "); got != "True True" {
+		t.Errorf("the other call waited: %s and not True True", got)
 	}
 }
 
