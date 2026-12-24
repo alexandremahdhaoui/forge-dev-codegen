@@ -33,6 +33,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/tuirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorsrust"
 )
@@ -61,11 +62,30 @@ func Copy(t *testing.T, fixture string) string {
 		t.Fatal(err)
 	}
 
+	link(t, root)
+
+	return root
+}
+
+func CopyFiles(t *testing.T, program string, files ...string) string {
+	t.Helper()
+
+	root := t.TempDir()
+	for _, file := range files {
+		Write(t, root, file, Read(t, program, file))
+	}
+
+	link(t, root)
+
+	return root
+}
+
+func link(t *testing.T, root string) {
+	t.Helper()
+
 	if err := os.Symlink(clippylist.File, filepath.Join(root, clippylist.Link)); err != nil {
 		t.Fatal(err)
 	}
-
-	return root
 }
 
 func Write(t *testing.T, root, file, content string) {
@@ -139,6 +159,13 @@ func GenerateCell(t *testing.T, root, name string) (map[string]string, error) {
 		return files, err
 	case "udp":
 		emitted, err := udprust.Generate([]byte(Read(t, cellDir, c.Proto.SpecPath)), udprust.Options{SrcDir: cellDir, Layout: c.Layout})
+		for _, f := range emitted {
+			files[filepath.Join(directory, f.Path)] = f.Content
+		}
+
+		return files, err
+	case "tui":
+		emitted, err := tuirust.Generate([]byte(Read(t, cellDir, c.Wiring.SpecPath)), tuirust.Options{SrcDir: cellDir, Layout: c.Layout})
 		for _, f := range emitted {
 			files[filepath.Join(directory, f.Path)] = f.Content
 		}

@@ -16,108 +16,64 @@ package main
 
 import (
 	"context"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
-const smallSpec = `controller: board
-width: 12
-height: 6
-tickMs: 100
-`
+const document = "src/driver/tui/tui.yaml"
+
+func inputOf(t *testing.T, cell string) GenerateInput {
+	t.Helper()
+
+	root := programtest.CopyFiles(t, "../../demo/tui-rust", "Cargo.toml", "controllers.yaml", document)
+
+	return GenerateInput{
+		Name: "demo-tui-rust", Kind: "tui", Language: "rust",
+		WiringSpec: programtest.Read(t, root, document),
+		SrcDir:     filepath.Join(root, cell),
+	}
+}
 
 func TestTheEngineFillsTheTuiRustCellOnly(t *testing.T) {
-	generate := NewHandlers().Generate
+	for change, input := range map[string]func(*GenerateInput){
+		"rest": func(input *GenerateInput) { input.Kind = "rest" },
+		"go":   func(input *GenerateInput) { input.Language = "go" },
+	} {
+		refused := inputOf(t, "src/driver/tui")
+		input(&refused)
 
-	if _, err := generate(context.Background(), GenerateInput{Name: "svc", Kind: "hexagonal", WiringSpec: smallSpec}); err == nil {
-		t.Error("the hexagonal kind must be refused")
-	}
-
-	if _, err := generate(context.Background(), GenerateInput{Name: "svc", Kind: "tui", Language: "go", WiringSpec: smallSpec}); err == nil {
-		t.Error("the go language must be refused")
-	}
-
-	out, err := generate(context.Background(), GenerateInput{Name: "svc", Kind: "tui", Language: "rust", WiringSpec: smallSpec})
-	if err != nil {
-		t.Fatalf("generating: %v", err)
-	}
-
-	if len(out.Files) == 0 {
-		t.Fatal("no files answered")
+		if _, err := NewHandlers().Generate(context.Background(), refused); err == nil || !strings.Contains(err.Error(), change) {
+			t.Errorf("%s was not refused by name: %v", change, err)
+		}
 	}
 }
 
-func TestTheAnswerDeclaresThatItCarriesACellManifest(t *testing.T) {
-	out, err := NewHandlers().Generate(context.Background(), GenerateInput{
-		Name: "svc", Kind: "tui", WiringSpec: smallSpec,
-	})
+func TestTheAnswerHoldsTheFlatDriverAndItsManifest(t *testing.T) {
+	out, err := NewHandlers().Generate(context.Background(), inputOf(t, "src/driver/tui"))
 	if err != nil {
 		t.Fatalf("generating: %v", err)
 	}
 
-	if !out.Manifest {
-		t.Error("the answer does not declare a manifest")
-	}
-
+	paths := []string{}
 	for _, f := range out.Files {
-		if f.Path == "zz_generated_cell.yaml" {
-			return
-		}
+		paths = append(paths, f.Path)
 	}
 
-	t.Fatal("no cell manifest was answered")
-}
+	slices.Sort(paths)
 
-func TestEveryAnsweredPathStaysInsideTheCellDirectory(t *testing.T) {
-	out, err := NewHandlers().Generate(context.Background(), GenerateInput{
-		Name: "svc", Kind: "tui", WiringSpec: smallSpec,
-	})
-	if err != nil {
-		t.Fatalf("generating: %v", err)
-	}
-
-	for _, f := range out.Files {
-		if strings.HasPrefix(f.Path, "..") || strings.HasPrefix(f.Path, "/") {
-			t.Errorf("%s reaches above the cell directory", f.Path)
-		}
+	if want := []string{"mod.rs", "zz_generated_cell.yaml", "zz_generated_wire.rs"}; !slices.Equal(paths, want) || !out.Manifest {
+		t.Fatalf("the files are %v, want %v", paths, want)
 	}
 }
 
-func TestTheLayoutCellNamesTheModuleTheCrateMounts(t *testing.T) {
-	out, err := NewHandlers().Generate(context.Background(), GenerateInput{
-		Name: "svc", Kind: "tui", WiringSpec: smallSpec,
-		Layout: map[string]interface{}{"cell": "screen"},
-	})
-	if err != nil {
-		t.Fatalf("generating: %v", err)
-	}
-
-	for _, f := range out.Files {
-		if f.Path != "zz_generated_cell.yaml" {
-			continue
-		}
-
-		if !strings.Contains(f.Content, "cell: screen") {
-			t.Fatalf("the manifest does not name the cell\n%s", f.Content)
-		}
-
-		return
-	}
-
-	t.Fatal("no cell manifest was answered")
-}
-
-func TestASpecThatDoesNotParseIsRefusedWithTheServiceNamed(t *testing.T) {
-	_, err := NewHandlers().Generate(context.Background(), GenerateInput{
-		Name: "svc", Kind: "tui", WiringSpec: "controller: board\nwidth: 0\nheight: 6\ntickMs: 100\n",
-	})
-	if err == nil {
-		t.Fatal("a zero width was accepted")
-	}
-
-	for _, want := range []string{`emitting the tui cell of "svc"`, "width 0 is outside 1 to 200"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("the refusal %q never named %q", err, want)
+func TestACellInAnyOtherDirectoryIsRefused(t *testing.T) {
+	for _, cell := range []string{"src/tui", "src/driver/tui/v1", "src/adapter/tui", "tui"} {
+		if _, err := NewHandlers().Generate(context.Background(), inputOf(t, cell)); err == nil || !strings.Contains(err.Error(), "src/driver") {
+			t.Errorf("the cell %s was not refused with the right place: %v", cell, err)
 		}
 	}
 }

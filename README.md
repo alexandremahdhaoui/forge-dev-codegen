@@ -41,6 +41,7 @@ it fills, then the library that fills it.
 | rest-rust | rest x rust | axum for a driver, reqwest for a client |
 | grpc-rust-tonic | grpc x rust | tonic, prost, protox |
 | udp-rust | udp x rust | prost, tokio |
+| tui-rust | tui x rust | crossterm, tokio |
 | vectors-rust | vectors x rust | mockall, tower |
 
 `cmd/demo-cli-go-cobra` consumes cli-go-cobra and pins its behavior
@@ -51,6 +52,9 @@ libraries to one behavior.
 `demo/memo` consumes cli-rust-clap, rest-rust, hexagonal-rust and
 vectors-rust. The stage `demo-memo-e2e` runs its end to end cases inside
 bubblewrap, so this stage needs the program `bwrap`.
+
+`demo/tui-rust` consumes tui-rust and hexagonal-rust. The stage `demo-tui-rust`
+runs the driver inside a terminal of the program `script` of util-linux.
 
 A concern engine is named `<concern>-gen`: it fills its own custom kind
 in any of the four languages, from one shared renderer

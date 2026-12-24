@@ -1,0 +1,33 @@
+name: demo-tui-rust
+
+artifactStorePath: .forge/artifact-store.yaml
+
+build:
+  - name: gen-tui
+    src: ./src/driver/tui
+    engine: forge://forge-dev
+
+  - name: gen-demo-tui-rust
+    src: .
+    engine: forge://forge-dev
+
+test:
+  - name: lint
+    runner: forge://generic-test-runner
+    spec:
+      command: cargo
+      args: ["clippy", "--all-targets", "--", "-D", "warnings"]
+
+  - name: layers
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/layer-check
+
+  - name: goldenpath
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/goldenpath-lint
+    spec:
+      layout: rust
+
+  - name: terminal
+    runner: forge://generic-test-runner
+    spec:
+      command: cargo
+      args: ["test"]

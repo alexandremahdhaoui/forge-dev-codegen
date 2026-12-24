@@ -287,8 +287,12 @@ build:
     dest: ./build/bin
     engine: forge://go-build
 
+  - name: gen-demo-tui-rust-tui
+    src: ./demo/tui-rust/src/driver/tui
+    engine: forge://forge-dev
+
   - name: gen-demo-tui-rust
-    src: ./demo/tui-rust/src/tui
+    src: ./demo/tui-rust
     engine: forge://forge-dev
 
   - name: demo-tui-rust
@@ -377,6 +381,12 @@ test:
     runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/layer-check
     spec:
       rootDir: demo/tui-rust
+
+  - name: demo-tui-rust-goldenpath
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/goldenpath-lint
+    spec:
+      rootDir: demo/tui-rust
+      layout: rust
 
   - name: demo-tui-rust-lint
     runner: forge://generic-test-runner

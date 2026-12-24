@@ -37,10 +37,7 @@ func NewHandlers() Handlers {
 				return nil, fmt.Errorf("emitting for %q: tui-rust generates rust only", input.Language)
 			}
 
-			files, err := tuirust.Generate([]byte(input.WiringSpec), tuirust.Options{
-				Service: input.Name,
-				Cell:    layoutString(input.Layout, "cell"),
-			})
+			files, err := tuirust.Generate([]byte(input.WiringSpec), tuirust.Options{SrcDir: input.SrcDir, Layout: input.Layout})
 			if err != nil {
 				return nil, fmt.Errorf("emitting the tui cell of %q: %w", input.Name, err)
 			}
@@ -53,10 +50,4 @@ func NewHandlers() Handlers {
 			return &GenerateOutput{Files: out, Manifest: true}, nil
 		},
 	}
-}
-
-func layoutString(layout map[string]interface{}, key string) string {
-	v, _ := layout[key].(string)
-
-	return v
 }
