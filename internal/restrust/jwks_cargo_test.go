@@ -751,7 +751,7 @@ func writeJwksCrate(t *testing.T) string {
 func mustCargo(t *testing.T, cargo, root string, args ...string) string {
 	t.Helper()
 
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, args[0])
 
 	cmd := exec.Command(cargo, args...)
 	cmd.Dir = root

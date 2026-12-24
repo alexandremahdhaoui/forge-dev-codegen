@@ -189,9 +189,10 @@ func buildCrate(t *testing.T, manifest, main, config string) string {
 		"src/config.rs": config,
 	})
 
-	cargotest.ShareLibraries(t, root)
-
+	cargotest.ShareLibraries(t, root, "clippy")
 	run(t, root, nil, "cargo", "clippy", "--all-targets", "--", "-D", "warnings")
+
+	cargotest.ShareLibraries(t, root, "build")
 	run(t, root, nil, "cargo", "build")
 
 	return filepath.Join(root, "target", "debug", "demo")

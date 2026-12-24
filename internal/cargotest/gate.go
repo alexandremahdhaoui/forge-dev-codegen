@@ -22,40 +22,47 @@ import (
 	"strings"
 )
 
+const rustcWithoutThePlace = `#!/bin/bash
+if [ -z "$CARGO_PRIMARY_PACKAGE" ] && [ -n "$OUT_DIR" ]; then
+    exec "$@" --remap-path-prefix "${OUT_DIR%/build/*}=/build"
+fi
+exec "$@"
+`
+
 const gate = `#!/bin/bash
-[ -n "$CARGO_HOLDS_A_JOB" ] && exec 'CARGO' "$@"
+[ -n "$TEST_HOLDS_A_JOB" ] && exec 'PROGRAM' "$@"
 exec 3<> 'JOBS'
 until IFS= read -r -t 5 -N 1 token <&3; do kill -0 $PPID 2> /dev/null || exit 1; done
 exec 4> >(exec > /dev/null 2>&1; cat; printf %s "$token" >&3)
 exec 3>&-
-export CARGO_HOLDS_A_JOB=1
-exec 'CARGO' "$@"
+export TEST_HOLDS_A_JOB=1
+exec 'PROGRAM' "$@"
 `
 
-func writeGate(directory, cargo string) (string, error) {
-	bin := filepath.Join(directory, "bin")
-	file := filepath.Join(bin, "cargo")
-	script := strings.NewReplacer("CARGO'", cargo+"'", "JOBS'", filepath.Join(directory, "jobs")+"'").Replace(gate)
+func gateBefore(program, jobs string) string {
+	return strings.NewReplacer("'PROGRAM'", "'"+program+"'", "'JOBS'", "'"+jobs+"'").Replace(gate)
+}
 
+func writeProgram(file, script string) error {
 	written, err := os.ReadFile(file)
 	if err == nil && string(written) == script {
-		return bin, nil
+		return nil
 	}
 
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", err
+		return err
 	}
 
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		return "", err
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
 	}
 
-	unfinished, err := os.CreateTemp(bin, "unfinished-")
+	unfinished, err := os.CreateTemp(filepath.Dir(file), "unfinished-")
 	if err != nil {
-		return "", err
+		return err
 	}
 
 	_, err = unfinished.WriteString(script)
 
-	return bin, errors.Join(err, unfinished.Chmod(0o755), unfinished.Close(), os.Rename(unfinished.Name(), file))
+	return errors.Join(err, unfinished.Chmod(0o755), unfinished.Close(), os.Rename(unfinished.Name(), file))
 }

@@ -227,7 +227,7 @@ func standUpTheNodeCrate(t *testing.T) (string, string) {
 func runCargo(t *testing.T, cargo, root string, args ...string) (string, error) {
 	t.Helper()
 
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, args[0])
 
 	cmd := exec.Command(cargo, args...)
 	cmd.Dir = root

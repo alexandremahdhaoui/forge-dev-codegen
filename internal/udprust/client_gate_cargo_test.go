@@ -228,12 +228,12 @@ func TestASessionCellWithAClientGateAndAWorldClientCellCompilesAndPassesClippy(t
 	write("src/lib.rs", clientGateLib)
 	write("src/udp/controller/combat_datagram_controller.rs", clientGateControllerImpl)
 	write("tests/client_gate.rs", clientGateRustTest)
-	cargotest.ShareLibraries(t, root)
-
 	for _, args := range [][]string{
 		{"clippy", "--all-targets", "--", "-D", "warnings"},
 		{"test", "--test", "client_gate"},
 	} {
+		cargotest.ShareLibraries(t, root, args[0])
+
 		cmd := exec.Command(cargo, args...)
 		cmd.Dir = root
 

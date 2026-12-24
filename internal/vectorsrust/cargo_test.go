@@ -339,7 +339,7 @@ func buildCargoWorkspace(t *testing.T, mangleWire func(string) string) (root str
 func runCargo(t *testing.T, root, cargo string, args ...string) ([]byte, error) {
 	t.Helper()
 
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, args[0])
 
 	cmd := exec.Command(cargo, args...)
 	cmd.Dir = root

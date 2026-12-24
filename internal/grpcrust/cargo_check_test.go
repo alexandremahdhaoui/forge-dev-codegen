@@ -279,7 +279,7 @@ func writerUnder(t *testing.T, root string) func(rel, content string) {
 func runClippyDenyingWarnings(t *testing.T, cargo, root string) {
 	t.Helper()
 
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, "clippy")
 
 	cmd := exec.Command(cargo, "clippy", "--workspace", "--all-targets", "--", "-D", "warnings")
 	cmd.Dir = root

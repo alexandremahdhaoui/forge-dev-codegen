@@ -74,19 +74,19 @@ func WriteFile(t testing.TB, file, content string) {
 func RunCargo(t testing.TB, root string, args ...string) string {
 	t.Helper()
 
-	return Run(t, root, append([]string{"cargo"}, args...)...)
+	cargotest.ShareLibraries(t, root, args[0])
+
+	return run(t, root, append([]string{"cargo"}, args...)...)
 }
 
 func RunBehindTheOtherTests(t testing.TB, root string, words ...string) string {
 	t.Helper()
 
-	return Run(t, root, append([]string{"nice", "-n", "19"}, words...)...)
+	return run(t, root, append([]string{"nice", "-n", "19"}, words...)...)
 }
 
-func Run(t testing.TB, root string, words ...string) string {
+func run(t testing.TB, root string, words ...string) string {
 	t.Helper()
-
-	cargotest.ShareLibraries(t, root)
 
 	cmd := exec.Command(words[0], words[1:]...)
 	cmd.Dir = root

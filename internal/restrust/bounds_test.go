@@ -479,7 +479,7 @@ func TestTheGeneratedRouterRefusesAValueOutsideItsBoundsAsValidationAndNeverCall
 	write("src/rest/controller/account_controller.rs", boundedControllerImpl)
 	write("tests/bounds.rs", boundedRouterTest)
 
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, "test")
 
 	cmd := exec.Command(cargo, "test", "--test", "bounds")
 	cmd.Dir = root

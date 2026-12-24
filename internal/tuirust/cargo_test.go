@@ -110,7 +110,7 @@ func standUpTheCell(t *testing.T) (string, string) {
 func runCargo(t *testing.T, cargo, root string, args ...string) {
 	t.Helper()
 
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, args[0])
 
 	cmd := exec.Command(cargo, args...)
 	cmd.Dir = root
@@ -155,7 +155,7 @@ func TestDeletingTheControllerImplFailsTheBuildAndNamesTheFile(t *testing.T) {
 		t.Fatalf("removing the controller impl: %v", err)
 	}
 
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, "check")
 
 	cmd := exec.Command(cargo, "check", "--workspace")
 	cmd.Dir = root

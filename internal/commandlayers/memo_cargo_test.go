@@ -88,7 +88,7 @@ func appendTo(t *testing.T, root, file, text string) {
 func layerFailuresOf(t *testing.T, root string) string {
 	t.Helper()
 
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, "layer-check")
 
 	failures, err := layercheck.Check(context.Background(), root)
 	if err != nil {
@@ -163,7 +163,7 @@ func TestAControllerOfTheDemoToolThatWritesAFileItselfIsRefusedWithTheKindThatDo
 	root := copyOfMemo(t)
 	appendTo(t, root, "src/cli/controller/write_controller.rs", planted)
 
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, "clippy")
 
 	cmd := exec.Command("cargo", "clippy", "--all-targets", "--", "-D", "warnings")
 	cmd.Dir = root

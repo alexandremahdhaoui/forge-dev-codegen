@@ -60,6 +60,12 @@ func TestAllTestProgramsOfOneStageShareOneTokenForEachCoreAndTheNextStageStartsW
 		t.Fatalf("%d tokens wait after a cargo took one, want 4", count)
 	}
 
+	for tokens, want := range map[int]bool{4: true, 5: false} {
+		if idle, err := first.stayUnused(tokens, 3*pause); err != nil || idle != want {
+			t.Fatalf("%d of 4 tokens stay unused: %t, want %t: %v", tokens, idle, want, err)
+		}
+	}
+
 	first.leave()
 	second.leave()
 

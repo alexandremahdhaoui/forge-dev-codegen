@@ -60,7 +60,7 @@ func checkIn(t *testing.T, shared *store, root string) (string, error) {
 
 	needs, known, err := shared.needsOf("manifests")
 	if !known && err == nil {
-		needs, err = shared.everything()
+		needs, err = shared.everything("manifests")
 	}
 
 	if err != nil {
@@ -219,22 +219,29 @@ func TestEachCrateGetsABuildDirectoryOfItsOwnThatIsGoneAfterTheTest(t *testing.T
 	t.Run("two crates", func(t *testing.T) {
 		for range 2 {
 			root := crateWith(t, "", library)
-			ShareLibraries(t, root)
-			ShareLibraries(t, root)
+			ShareLibraries(t, root, "check")
 
 			if out, err := check(t, root); err != nil {
 				t.Fatalf("checking the crate: %v\n%s", err, out)
 			}
 
+			lock.Lock()
+			place := crates[root].place
+			lock.Unlock()
+
+			ShareLibraries(t, root, "check")
+			ShareLibraries(t, root, "build")
+
+			if crates[root].place != place {
+				t.Errorf("the second command of a crate builds in %s, and the first one in %s", crates[root].place, place)
+			}
+
+			used = append(used, place)
 			KeepLibraries(t, root)
 
 			if hasTurn(t.Name()) {
 				t.Error("the test keeps its turn after its libraries are kept")
 			}
-
-			lock.Lock()
-			used = append(used, places[root])
-			lock.Unlock()
 		}
 	})
 
@@ -282,6 +289,20 @@ func TestLibrariesThatTwoCratesCompiledAtTheSameTimeStillFitTogether(t *testing.
 
 		if err := shared.take(root, place, name); err != nil {
 			t.Fatal(err)
+		}
+
+		fingerprints, err := fingerprintsBelow(place)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		complete, err := shared.isComplete(fingerprints, map[string]bool{"sample": true}, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !complete {
+			t.Errorf("a library of the %s depends on the directory it was compiled in, so the store refuses it", name)
 		}
 	}
 
@@ -367,6 +388,23 @@ func TestOnlyOneTestCompilesTheLibrariesOfOneManifestAndTheTurnsAreLimited(t *te
 		t.Fatalf("%d tests compile libraries at the same time, want %d", len(held), want)
 	}
 
+	for idle, want := range map[bool]bool{true: true, false: false} {
+		shared.idle = func() (bool, error) { return idle, nil }
+
+		next, err := shared.turnFor("idle")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := next != nil; got != want {
+			t.Fatalf("one more test starts: %t, want %t, while the cores stay idle: %t", got, want, idle)
+		}
+
+		if err := next.end(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	if err := first.end(); err != nil {
 		t.Fatal(err)
 	}
@@ -411,5 +449,36 @@ func TestATestThatCompiledNoNewLibraryNeverWaitsForTheStore(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestACrateThatWasOnlyCheckedIsNotKnownForABuildAndKeepsItsVersions(t *testing.T) {
+	t.Parallel()
+
+	shared, err := openStore(t.TempDir(), limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	root, place := crateWith(t, "", library), t.TempDir()
+	if err := configure(root, place, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, err := check(t, root); err != nil {
+		t.Fatalf("checking the crate: %v\n%s", err, out)
+	}
+
+	if err := shared.take(root, place, needsOf("manifests", "check")); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, known, err := shared.needsOf(needsOf("manifests", "build")); known || err != nil {
+		t.Fatalf("a build of a crate that was only checked is known: %v", err)
+	}
+
+	needs, err := shared.everything("manifests")
+	if err != nil || !strings.Contains(needs.Lock, `name = "sample"`) {
+		t.Fatalf("the build gets no versions of the check: %v", err)
 	}
 }

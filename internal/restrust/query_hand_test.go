@@ -1632,7 +1632,7 @@ func clippyOverTheVerifierCell(t *testing.T, controllerImpl string) (string, err
 
 	write("src/rest/controller/greeting_controller.rs", controllerImpl)
 
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, "clippy")
 
 	cmd := exec.Command(cargo, "clippy", "--workspace", "--all-targets", "--", "-D", "warnings")
 	cmd.Dir = root

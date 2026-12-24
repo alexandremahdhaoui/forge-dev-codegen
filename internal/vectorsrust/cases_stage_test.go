@@ -239,7 +239,7 @@ func copyOfTheDemo(t *testing.T) demo {
 func (d demo) stage(t *testing.T) (string, int) {
 	t.Helper()
 
-	cargotest.ShareLibraries(t, d.crate)
+	cargotest.ShareLibraries(t, d.crate, "build")
 
 	return startIn(t, d.crate, append([]string{vectorcase.StageCommand}, vectorcase.StageArguments(filepath.Join(d.crate, "Cargo.toml"), d.target)...))
 }

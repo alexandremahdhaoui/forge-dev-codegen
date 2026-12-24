@@ -358,7 +358,7 @@ func TestBothStoreAdaptersHoldTheirContractAgainstARealSqliteFile(t *testing.T) 
 func runCargo(t *testing.T, cargo, root string, args ...string) {
 	t.Helper()
 
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, args[0])
 
 	cmd := exec.Command(cargo, args...)
 	cmd.Dir = root

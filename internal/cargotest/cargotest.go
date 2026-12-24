@@ -40,7 +40,7 @@ const (
 var (
 	stage     *jobs
 	libraries = sync.OnceValues(librariesOfTheRepository)
-	places    = map[string]string{}
+	crates    = map[string]*crate{}
 	turns     = map[string]turn{}
 	lock      sync.Mutex
 )
@@ -54,7 +54,13 @@ func init() {
 	}
 }
 
-func ShareLibraries(t testing.TB, root string) {
+type crate struct {
+	place    string
+	needs    string
+	commands map[string]bool
+}
+
+func ShareLibraries(t testing.TB, root, command string) {
 	t.Helper()
 
 	shared, err := libraries()
@@ -62,46 +68,71 @@ func ShareLibraries(t testing.TB, root string) {
 		t.Fatalf("opening the compiled libraries: %v", err)
 	}
 
+	lock.Lock()
+	known := crates[root]
+	ready := known != nil && known.commands[command]
+	lock.Unlock()
+
+	if ready {
+		return
+	}
+
+	if known != nil {
+		KeepLibraries(t, root)
+	} else {
+		known = newCrate(t, shared, root)
+	}
+
 	manifests, err := manifestsOf(root)
 	if err != nil {
 		t.Fatalf("reading the manifests of %s: %v", root, err)
 	}
 
-	lock.Lock()
-	place := places[root]
-	lock.Unlock()
-
-	if place != "" {
-		return
-	}
-
-	needs, err := shared.wait(t, manifests)
+	needs, err := shared.wait(t, manifests, command)
 	if err != nil {
 		t.Fatalf("waiting for the compiled libraries of %s: %v", root, err)
 	}
 
-	place, err = os.MkdirTemp(shared.directory, placeOfAProcess+strconv.Itoa(os.Getpid())+"-")
-	if err != nil {
-		t.Fatalf("creating the build directory of %s: %v", root, err)
-	}
-
-	t.Cleanup(func() {
-		lock.Lock()
-		delete(places, root)
-		lock.Unlock()
-
-		if err := errors.Join(shared.take(root, place, manifests), removeWithReadOnlyDirectories(place)); err != nil {
-			t.Errorf("keeping the compiled libraries of %s: %v", root, err)
-		}
-	})
-
-	if err := errors.Join(shared.lend(place, needs), configure(root, place, needs.Lock)); err != nil {
+	if err := errors.Join(shared.lend(known.place, needs), configure(root, known.place, needs.Lock)); err != nil {
 		t.Fatalf("sharing the compiled libraries with %s: %v", root, err)
 	}
 
 	lock.Lock()
-	places[root] = place
+	known.needs = needsOf(manifests, command)
+	known.commands[command] = true
 	lock.Unlock()
+}
+
+func newCrate(t testing.TB, shared *store, root string) *crate {
+	t.Helper()
+
+	place, err := os.MkdirTemp(shared.directory, placeOfAProcess+strconv.Itoa(os.Getpid())+"-")
+	if err != nil {
+		t.Fatalf("creating the build directory of %s: %v", root, err)
+	}
+
+	created := &crate{place: place, commands: map[string]bool{}}
+
+	lock.Lock()
+	crates[root] = created
+	lock.Unlock()
+
+	t.Cleanup(func() {
+		lock.Lock()
+		delete(crates, root)
+		lock.Unlock()
+
+		var failure error
+		if created.needs != "" {
+			failure = shared.take(root, place, created.needs)
+		}
+
+		if err := errors.Join(failure, removeWithReadOnlyDirectories(place)); err != nil {
+			t.Errorf("keeping the compiled libraries of %s: %v", root, err)
+		}
+	})
+
+	return created
 }
 
 func KeepLibraries(t testing.TB, root string) {
@@ -112,18 +143,21 @@ func KeepLibraries(t testing.TB, root string) {
 		t.Fatalf("opening the compiled libraries: %v", err)
 	}
 
-	manifests, err := manifestsOf(root)
-	if err != nil {
-		t.Fatalf("reading the manifests of %s: %v", root, err)
-	}
-
 	lock.Lock()
-	place := places[root]
+	known := crates[root]
 	lock.Unlock()
 
-	if err := errors.Join(shared.take(root, place, manifests), endTurnOf(t.Name())); err != nil {
+	if known == nil {
+		t.Fatalf("no cargo command of this test used %s", root)
+	}
+
+	if err := errors.Join(shared.take(root, known.place, known.needs), endTurnOf(t.Name())); err != nil {
 		t.Fatalf("keeping the compiled libraries of %s: %v", root, err)
 	}
+}
+
+func needsOf(manifests, command string) string {
+	return manifests + "-" + command
 }
 
 func hasTurn(test string) bool {
@@ -176,21 +210,43 @@ func (s *store) turnFor(manifests string) (turn, error) {
 		}
 	}
 
-	return nil, unlock(alone)
+	idle, err := s.coresStayIdle()
+	if idle && err == nil {
+		return turn{alone}, nil
+	}
+
+	return nil, errors.Join(err, unlock(alone))
 }
 
-func (s *store) wait(t testing.TB, manifests string) (crateNeeds, error) {
+func (s *store) coresStayIdle() (bool, error) {
+	if s.idle == nil {
+		return false, nil
+	}
+
+	watch, err := lockOf(filepath.Join(s.directory, "turn-of-the-next-idle-cores"))
+	if watch == nil || err != nil {
+		return false, err
+	}
+
+	idle, err := s.idle()
+
+	return idle, errors.Join(err, unlock(watch))
+}
+
+func (s *store) wait(t testing.TB, manifests, command string) (crateNeeds, error) {
+	name := needsOf(manifests, command)
+
 	for {
-		needs, known, err := s.needsOf(manifests)
+		needs, known, err := s.needsOf(name)
 		if known || err != nil {
 			return needs, err
 		}
 
 		if hasTurn(t.Name()) {
-			return s.everything()
+			return s.everything(manifests)
 		}
 
-		turn, err := s.turnFor(manifests)
+		turn, err := s.turnFor(name)
 		if err != nil {
 			return needs, err
 		}
@@ -201,7 +257,7 @@ func (s *store) wait(t testing.TB, manifests string) (crateNeeds, error) {
 			continue
 		}
 
-		if needs, known, err := s.needsOf(manifests); known || err != nil {
+		if needs, known, err := s.needsOf(name); known || err != nil {
 			return needs, errors.Join(err, turn.end())
 		}
 
@@ -215,7 +271,7 @@ func (s *store) wait(t testing.TB, manifests string) (crateNeeds, error) {
 			}
 		})
 
-		return s.everything()
+		return s.everything(manifests)
 	}
 }
 
@@ -303,13 +359,26 @@ func joinStage() error {
 		return err
 	}
 
-	bin, err := writeGate(directory, cargo)
+	rustc, err := exec.LookPath("rustc")
 	if err != nil {
-		return fmt.Errorf("writing the gate before cargo: %w", err)
+		return fmt.Errorf("finding the compiler of %s: %w", cargo, err)
+	}
+
+	jobs := filepath.Join(directory, "jobs")
+	bin := filepath.Join(directory, "bin")
+	wrapper := filepath.Join(directory, "rustc-without-the-place")
+
+	if err := errors.Join(
+		writeProgram(filepath.Join(bin, "cargo"), gateBefore(cargo, jobs)),
+		writeProgram(filepath.Join(bin, "rustc"), gateBefore(rustc, jobs)),
+		writeProgram(wrapper, rustcWithoutThePlace),
+	); err != nil {
+		return fmt.Errorf("writing the programs before cargo and rustc: %w", err)
 	}
 
 	return errors.Join(
-		os.Setenv("CARGO_MAKEFLAGS", "-j --jobserver-auth=fifo:"+filepath.Join(directory, "jobs")),
+		os.Setenv("CARGO_MAKEFLAGS", "-j --jobserver-auth=fifo:"+jobs),
+		os.Setenv("RUSTC_WRAPPER", wrapper),
 		os.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH")),
 	)
 }
@@ -329,6 +398,10 @@ func librariesOfTheRepository() (*store, error) {
 	opened, err := openStore(filepath.Join(root, "build", "cargo-tests"), limit)
 	if err != nil {
 		return nil, err
+	}
+
+	if stage != nil {
+		opened.idle = func() (bool, error) { return stage.stayUnused(max(1, runtime.NumCPU()/4), time.Second) }
 	}
 
 	return opened, removeDirectoriesOfEndedTests(opened.directory, placeOfAProcess)

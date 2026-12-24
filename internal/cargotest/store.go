@@ -15,6 +15,7 @@
 package cargotest
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -42,6 +43,7 @@ type store struct {
 	directory string
 	compiled  time.Time
 	users     *os.File
+	idle      func() (bool, error)
 }
 
 func (s *store) close() error {
@@ -115,10 +117,10 @@ func (s *store) locked(kind int, work func() error) error {
 	return errors.Join(work(), unlock(file))
 }
 
-func (s *store) needsOf(manifests string) (crateNeeds, bool, error) {
+func (s *store) needsOf(name string) (crateNeeds, bool, error) {
 	var needs crateNeeds
 
-	content, err := os.ReadFile(filepath.Join(s.directory, "needs", manifests))
+	content, err := os.ReadFile(filepath.Join(s.directory, "needs", name))
 	if errors.Is(err, fs.ErrNotExist) {
 		return needs, false, nil
 	}
@@ -130,7 +132,7 @@ func (s *store) needsOf(manifests string) (crateNeeds, bool, error) {
 	return needs, true, json.Unmarshal(content, &needs)
 }
 
-func (s *store) everything() (crateNeeds, error) {
+func (s *store) everything(manifests string) (crateNeeds, error) {
 	needs := crateNeeds{Areas: []string{"debug"}}
 
 	entries, err := os.ReadDir(filepath.Join(s.directory, "needs"))
@@ -146,6 +148,10 @@ func (s *store) everything() (crateNeeds, error) {
 
 		needs.Areas = append(needs.Areas, known.Areas...)
 		needs.Libraries = append(needs.Libraries, known.Libraries...)
+
+		if strings.HasPrefix(entry.Name(), needsOf(manifests, "")) {
+			needs.Lock = known.Lock
+		}
 	}
 
 	slices.Sort(needs.Areas)
@@ -175,6 +181,10 @@ func (s *store) lend(place string, needs crateNeeds) error {
 
 			for _, unit := range units {
 				if !needed[packageOf(unit.Name())] {
+					continue
+				}
+
+				if _, err := os.Stat(filepath.Join(place, area, ".fingerprint", unit.Name())); err == nil {
 					continue
 				}
 
@@ -502,22 +512,46 @@ func (s *store) holds(area string, unit unit) (held, same bool, err error) {
 			continue
 		}
 
-		compiled, err := os.Stat(filepath.Join(area, "deps", artifact))
-		if err != nil {
-			return true, false, err
-		}
-
-		stored, err := os.Stat(filepath.Join(directory, "deps", artifact))
-		if errors.Is(err, fs.ErrNotExist) || err == nil && !os.SameFile(stored, compiled) {
-			return true, false, nil
-		}
-
-		if err != nil {
+		same, err := sameContent(filepath.Join(area, "deps", artifact), filepath.Join(directory, "deps", artifact))
+		if !same || err != nil {
 			return true, false, err
 		}
 	}
 
 	return true, true, nil
+}
+
+func sameContent(compiled, stored string) (bool, error) {
+	one, err := os.Stat(compiled)
+	if err != nil {
+		return false, err
+	}
+
+	other, err := os.Stat(stored)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+
+	if err != nil {
+		return false, err
+	}
+
+	if os.SameFile(one, other) {
+		return true, nil
+	}
+
+	if one.Size() != other.Size() {
+		return false, nil
+	}
+
+	content, err := os.ReadFile(compiled)
+	if err != nil {
+		return false, err
+	}
+
+	kept, err := os.ReadFile(stored)
+
+	return bytes.Equal(content, kept), err
 }
 
 func (s *store) takeUnit(area, name string, artifacts []string) error {

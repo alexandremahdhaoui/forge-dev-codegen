@@ -151,7 +151,7 @@ func writeLayeredCrate(t *testing.T, controller, driver string) string {
 func refusedLines(t *testing.T, root, file string) map[int]string {
 	t.Helper()
 
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, "layer-check")
 
 	var out strings.Builder
 	if err := layercheck.PrintMessages(context.Background(), filepath.Join(root, file), &out); err != nil {
@@ -198,7 +198,7 @@ func TestTheGeneratedFilesOfEveryKindOfACommandPassEveryGateOfTheLayers(t *testi
 	t.Parallel()
 
 	root := writeLayeredCrate(t, "pub struct PlantedController;\n", "pub struct PlantedDriver;\n")
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, "layer-check")
 
 	failures, err := layercheck.Check(context.Background(), root)
 	if err != nil {

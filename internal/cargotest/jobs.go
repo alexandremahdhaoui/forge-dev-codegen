@@ -21,6 +21,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
+	"unsafe"
 )
 
 type jobs struct {
@@ -88,6 +90,28 @@ func (j *jobs) fill(cores int) error {
 	_, err := syscall.Write(j.pipe, bytes.Repeat([]byte("+"), cores))
 
 	return err
+}
+
+func (j *jobs) unused() (int, error) {
+	const bytesInAPipe = 0x541B
+
+	var count int32
+
+	if _, _, code := syscall.Syscall(syscall.SYS_IOCTL, uintptr(j.pipe), bytesInAPipe, uintptr(unsafe.Pointer(&count))); code != 0 {
+		return 0, fmt.Errorf("counting the unused tokens: %w", code)
+	}
+
+	return int(count), nil
+}
+
+func (j *jobs) stayUnused(tokens int, during time.Duration) (bool, error) {
+	for end := time.Now().Add(during); time.Now().Before(end); time.Sleep(pause) {
+		if count, err := j.unused(); count < tokens || err != nil {
+			return false, err
+		}
+	}
+
+	return true, nil
 }
 
 func (j *jobs) leave() {

@@ -219,7 +219,7 @@ func standUpTheLayeredCrate(t *testing.T) string {
 		t.Fatal(err)
 	}
 
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, "layer-check")
 
 	return root
 }

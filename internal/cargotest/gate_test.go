@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-func gateBefore(t *testing.T, cores int, cargo string) (string, string) {
+func gateOf(t *testing.T, cores int, cargo string) (string, string) {
 	t.Helper()
 
 	directory := t.TempDir()
@@ -30,12 +30,12 @@ func gateBefore(t *testing.T, cores int, cargo string) (string, string) {
 
 	t.Cleanup(joined.leave)
 
-	bin, err := writeGate(directory, real)
-	if err != nil {
+	gate := filepath.Join(directory, "bin", "cargo")
+	if err := writeProgram(gate, gateBefore(real, filepath.Join(directory, "jobs"))); err != nil {
 		t.Fatal(err)
 	}
 
-	return directory, filepath.Join(bin, "cargo")
+	return directory, gate
 }
 
 func waitForTokens(t *testing.T, directory string, want int) {
@@ -55,7 +55,7 @@ func waitForTokens(t *testing.T, directory string, want int) {
 func TestNeverMoreCargosRunThanTheMachineHasCoresAndEveryEndOfACargoGivesItsTokenBack(t *testing.T) {
 	t.Parallel()
 
-	directory, gate := gateBefore(t, 2, `touch "running.$$"
+	directory, gate := gateOf(t, 2, `touch "running.$$"
 ls running.* | wc -l >> counts
 case $1 in
 killed) kill -9 $$ ;;
@@ -101,7 +101,7 @@ rm "running.$$"
 func TestACargoThatStartsAnotherCargoNeverWaitsForItself(t *testing.T) {
 	t.Parallel()
 
-	directory, gate := gateBefore(t, 1, `[ "$1" = inner ] && echo reached && exit
+	directory, gate := gateOf(t, 1, `[ "$1" = inner ] && echo reached && exit
 bin/cargo inner
 `)
 
@@ -130,7 +130,7 @@ bin/cargo inner
 func TestACargoThatStillWaitsForATokenEndsAfterItsTestProgramWasKilled(t *testing.T) {
 	t.Parallel()
 
-	directory, gate := gateBefore(t, 0, "touch started\n")
+	directory, gate := gateOf(t, 0, "touch started\n")
 
 	parent := exec.Command("bash", "-c", `"$0" & echo $! > waiting; wait`, gate)
 	parent.Dir = directory

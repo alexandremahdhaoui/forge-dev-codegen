@@ -202,7 +202,7 @@ func cargo(t *testing.T, root string, args ...string) string {
 		t.Skip("cargo is not on PATH")
 	}
 
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, args[0])
 
 	cmd := exec.Command(program, args...)
 	cmd.Dir = root

@@ -514,7 +514,7 @@ func TestTheGeneratedCellCompilesOnceTheUserWritesTheControllerImpl(t *testing.T
 
 	write("src/rest/controller/greeting_controller.rs", cellGreetingControllerImpl)
 
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, "check")
 
 	cmd := exec.Command(cargo, "check", "--workspace", "--all-targets")
 	cmd.Dir = root

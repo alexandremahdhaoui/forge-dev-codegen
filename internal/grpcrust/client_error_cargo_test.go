@@ -139,7 +139,7 @@ func TestAGeneratedClientCallingAGeneratedDriverGetsBackTheArmTheControllerRefus
 	write("src/grpc/controller/hello_controller.rs", everyMemberControllerImpl())
 	write("tests/every_member.rs", everyMemberRustTest())
 
-	cargotest.ShareLibraries(t, root)
+	cargotest.ShareLibraries(t, root, "test")
 
 	cmd := exec.Command(cargo, "test", "--test", "every_member")
 	cmd.Dir = root
