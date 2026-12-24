@@ -675,9 +675,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.keep(t, "friday.txt", "call the bank\n")
 		m.run(t, "", "show", "friday").check(t, 0, "call the bank\n", "")
 
-		if got := m.run(t, "", "show", "--title=friday"); got.code != 2 || !strings.Contains(got.err, "unexpected argument '--title' found") {
-			t.Errorf("the flag of an argument gives %+v", got)
-		}
+		m.run(t, "", "show", "--title=friday").check(t, 2, "", "memo: an unknown argument is hidden, because the program reads a secret, --help lists the arguments\n")
 	})
 
 	t.Run("the flag --force takes no word and stands before or after a list", func(t *testing.T) {
@@ -699,6 +697,15 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 			{[]string{"put", "--force", "false"}, 2, "", refused},
 		} {
 			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)
+		}
+	})
+
+	t.Run("a program without a secret names the wrong word", func(t *testing.T) {
+		m := memo{binary: filepath.Join(filepath.Dir(tool.binary), "examples", "parser"), home: t.TempDir()}
+		m.run(t, "", "pu").check(t, 2, "", "keys: unknown command \"pu\", --help lists the commands\n")
+
+		if got := m.run(t, "", "put", "ada", "--extra"); got.code != 2 || !strings.Contains(got.err, "unexpected argument '--extra' found") {
+			t.Errorf("an unknown flag gives %+v", got)
 		}
 	})
 
@@ -732,20 +739,43 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.run(t, "", "--api-token", "typed-secret", "write").check(t, 2, "", misplaced)
 		m.run(t, "", "--force", "write").check(t, 2, "", "memo: --force is a flag of the command write, so put it after write\n")
 
-		if got := m.run(t, "", "show", "--api-token=typed-secret"); got.code != 2 || !strings.Contains(got.err, "unexpected argument '--api-token' found") {
-			t.Errorf("the flag of another command gives %+v", got)
-		}
-
-		m.run(t, "", "--typed-secret", "write").check(t, 2, "", "memo: an unknown argument is hidden, because the command reads a secret\n")
-		m.run(t, "", "--typed-secret").check(t, 2, "", "memo: an unknown argument is hidden, because a command of the program reads a secret\n")
 	})
 
-	t.Run("a wrong word is refused by name", func(t *testing.T) {
+	t.Run("a wrong word is never shown, because it can be a secret", func(t *testing.T) {
 		m := tool.inNewHome(t)
-		m.run(t, "", "shwo").check(t, 2, "", "memo: unknown command \"shwo\", --help lists the commands\n")
 
-		if got := m.run(t, "", "show", "today", "extra"); got.code != 2 || !strings.Contains(got.err, "unexpected argument 'extra'") {
-			t.Errorf("a stray word gives %+v", got)
+		const (
+			argument = "memo: an unknown argument is hidden, because the program reads a secret, --help lists the arguments\n"
+			command  = "memo: an unknown command is hidden, because the program reads a secret, --help lists the commands\n"
+		)
+
+		for _, test := range []struct {
+			words []string
+			want  string
+		}{
+			{[]string{"--typed-secret", "write"}, argument},
+			{[]string{"--typed-secret"}, argument},
+			{[]string{"show", "--api-token=typed-secret"}, argument},
+			{[]string{"show", "--api-tokentyped-secret"}, argument},
+			{[]string{"show", "today", "typed-secret"}, argument},
+			{[]string{"typed-secret"}, command},
+			{[]string{"--memo-dir", "near", "typed-secret", "show"}, command},
+		} {
+			m.run(t, "", test.words...).check(t, 2, "", test.want)
+		}
+	})
+
+	t.Run("an address that cannot be read is never shown, because it can be a secret", func(t *testing.T) {
+		m := tool.inNewHome(t)
+
+		const hidden = "memo: binding the rest driver: binding the http driver to an address that is hidden, because it is no IP address with a port: "
+
+		for _, words := range [][]string{{"serve", "--rest-addr=typed-secret"}, {"serve"}} {
+			if got := m.run(t, "", words...); got.code != 1 || !strings.HasPrefix(got.err, hidden) || strings.Contains(got.err, "typed-secret") {
+				t.Errorf("the words %q give %+v", words, got)
+			}
+
+			m.env = []string{"MEMO_REST_ADDR=typed-secret"}
 		}
 	})
 
@@ -944,7 +974,7 @@ func TestAToolThatOnlyReadsHidesItsSecrets(t *testing.T) {
 			{[]string{"invite", "12345678", "--", "--pin", "--"}, 0, "hidden seats for --pin and [\"--\"]\n", ""},
 			{[]string{"invite"}, 1, "", "greeter: loading the configuration: resolving pin: set it with the argument pin, GREETER_PIN or the config file\n"},
 			{[]string{"invite", "seven"}, 1, "", "greeter: loading the configuration: reading pin from the argument pin: the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word\n"},
-			{[]string{"invite", "--pin=seven"}, 2, "", "greeter: an unknown argument is hidden, because the command reads a secret\n"},
+			{[]string{"invite", "--pin=seven"}, 2, "", "greeter: an unknown argument is hidden, because the program reads a secret, --help lists the arguments\n"},
 		} {
 			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)
 		}
