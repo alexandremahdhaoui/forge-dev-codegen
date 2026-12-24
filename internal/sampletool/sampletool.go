@@ -74,14 +74,26 @@ func WriteFile(t testing.TB, file, content string) {
 func RunCargo(t testing.TB, root string, args ...string) string {
 	t.Helper()
 
+	return Run(t, root, append([]string{"cargo"}, args...)...)
+}
+
+func RunBehindTheOtherTests(t testing.TB, root string, words ...string) string {
+	t.Helper()
+
+	return Run(t, root, append([]string{"nice", "-n", "19"}, words...)...)
+}
+
+func Run(t testing.TB, root string, words ...string) string {
+	t.Helper()
+
 	cargotest.ShareLibraries(t, root)
 
-	cmd := exec.Command("cargo", args...)
+	cmd := exec.Command(words[0], words[1:]...)
 	cmd.Dir = root
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("cargo %s: %v\n%s", strings.Join(args, " "), err, out)
+		t.Fatalf("%s: %v\n%s", strings.Join(words, " "), err, out)
 	}
 
 	return string(out)

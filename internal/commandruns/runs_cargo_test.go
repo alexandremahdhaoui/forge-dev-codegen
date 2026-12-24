@@ -79,13 +79,13 @@ func TestARunNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *testing.T) {
 	sampletool.RunCargo(t, root, "test", "--no-run")
 	cargotest.KeepLibraries(t, root)
 
-	inMemory := append([]string{"test"}, cargotest.BoxesInMemory(t, "BOXES")...)
+	inMemory := append([]string{"cargo", "test"}, cargotest.BoxesInMemory(t, "BOXES")...)
 
 	for _, name := range []string{"files", "sync", "restore"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			reportOf(t, sampletool.RunCargo(t, root, slices.Concat(inMemory, []string{"--test", name, "--", "--nocapture", "--test-threads=1"})...))
+			reportOf(t, sampletool.RunBehindTheOtherTests(t, root, slices.Concat(inMemory, []string{"--test", name, "--", "--nocapture", "--test-threads=1"})...))
 		})
 	}
 
@@ -99,14 +99,7 @@ func TestARunNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *testing.T) {
 
 		sampletool.RunCargo(t, root, "test", "--no-run", "--test", "disk")
 
-		cmd := exec.Command("unshare", "-rm", "cargo", "test", "--test", "disk", "--", "--ignored", "--nocapture")
-		cmd.Dir = root
-
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("filling a small disk: %v\n%s", err, out)
-		}
-
-		reportOf(t, string(out))
+		reportOf(t, sampletool.RunBehindTheOtherTests(t, root,
+			"unshare", "-rm", "cargo", "test", "--test", "disk", "--", "--ignored", "--nocapture"))
 	})
 }
