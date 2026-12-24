@@ -163,6 +163,9 @@ func dropLicenseHeader(comments []rawComment, lines []string) []rawComment {
 
 	covered := make([]bool, headerLines+1)
 	for _, c := range comments {
+		if strings.TrimSpace(strings.Join(lines[c.startLine-1:c.endLine], "\n")) != c.text {
+			continue
+		}
 		for l := c.startLine; l <= c.endLine && l <= headerLines; l++ {
 			if l >= 1 {
 				covered[l] = true
@@ -186,125 +189,19 @@ func dropLicenseHeader(comments []rawComment, lines []string) []rawComment {
 }
 
 func extractComments(lang string, content string) []rawComment {
-	runes := []rune(content)
-	n := len(runes)
-
 	var comments []rawComment
-	line := 1
-	i := 0
 
-	inString := false
-	triple := false
-	quote := rune(0)
+	line, last := 1, 0
 
-	for i < n {
-		c := runes[i]
-
-		if c == '\n' {
-			line++
-			i++
-			continue
-		}
-
-		if inString {
-			if c == '\\' && i+1 < n {
-				i += 2
-				continue
-			}
-			if triple {
-				if i+2 < n && runes[i] == quote && runes[i+1] == quote && runes[i+2] == quote {
-					i += 3
-					inString = false
-					continue
-				}
-				i++
-				continue
-			}
-			if c == quote {
-				inString = false
-				i++
-				continue
-			}
-			i++
-			continue
-		}
-
-		if lang == "python" && c == '#' {
-			start := i
-			startLine := line
-			for i < n && runes[i] != '\n' {
-				i++
-			}
-			comments = append(comments, rawComment{
-				startLine: startLine,
-				endLine:   startLine,
-				text:      strings.TrimSpace(string(runes[start:i])),
-			})
-			continue
-		}
-
-		if lang != "python" {
-			if c == '/' && i+1 < n && runes[i+1] == '/' {
-				start := i
-				startLine := line
-				for i < n && runes[i] != '\n' {
-					i++
-				}
-				comments = append(comments, rawComment{
-					startLine: startLine,
-					endLine:   startLine,
-					text:      strings.TrimSpace(string(runes[start:i])),
-				})
-				continue
-			}
-			if c == '/' && i+1 < n && runes[i+1] == '*' {
-				start := i
-				startLine := line
-				i += 2
-				for i+1 < n && (runes[i] != '*' || runes[i+1] != '/') {
-					if runes[i] == '\n' {
-						line++
-					}
-					i++
-				}
-				end := i + 2
-				if end > n {
-					end = n
-				}
-				comments = append(comments, rawComment{
-					startLine: startLine,
-					endLine:   line,
-					text:      strings.TrimSpace(string(runes[start:end])),
-				})
-				i = end
-				continue
-			}
-		}
-
-		if lang == "python" && (c == '\'' || c == '"') {
-			if i+2 < n && runes[i+1] == c && runes[i+2] == c {
-				inString = true
-				triple = true
-				quote = c
-				i += 3
-				continue
-			}
-			inString = true
-			triple = false
-			quote = c
-			i++
-			continue
-		}
-
-		if lang != "python" && (c == '"' || c == '\'' || ((lang == "typescript" || lang == "go") && c == '`')) {
-			inString = true
-			triple = false
-			quote = c
-			i++
-			continue
-		}
-
-		i++
+	for _, found := range commentSpans(lang, content) {
+		line += strings.Count(content[last:found.from], "\n")
+		text := content[found.from:found.to]
+		comments = append(comments, rawComment{
+			startLine: line,
+			endLine:   line + strings.Count(text, "\n"),
+			text:      strings.TrimSpace(text),
+		})
+		last = found.from
 	}
 
 	return comments
