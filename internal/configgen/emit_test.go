@@ -149,3 +149,24 @@ func TestALanguageWithoutWaitingKeysRefusesOneByName(t *testing.T) {
 		})
 	}
 }
+
+func TestEveryLoaderRefusesAnEmptySecretAndOnlyASecret(t *testing.T) {
+	for language, want := range map[string]string{
+		configgen.LangGo:         `return c, fmt.Errorf("resolving token: the secret is empty")`,
+		configgen.LangPython:     `raise ConfigError("resolving token: the secret is empty")`,
+		configgen.LangRust:       `Some(v) if v.is_empty() => return Err(ConfigError::Parse("resolving token: the secret is empty".to_string())),`,
+		configgen.LangTypeScript: `throw new ConfigError("resolving token: the secret is empty");`,
+	} {
+		t.Run(language, func(t *testing.T) {
+			const required = "      required: [token]\n"
+
+			if body := emitted(t, language, specOf("token: { type: string, x-secret: true }")+required); !strings.Contains(body, want) {
+				t.Errorf("the output misses %s\n%s", want, body)
+			}
+
+			if body := emitted(t, language, specOf("token: { type: string }")+required); strings.Contains(body, "is empty") {
+				t.Errorf("a key that is no secret refuses an empty text\n%s", body)
+			}
+		})
+	}
+}

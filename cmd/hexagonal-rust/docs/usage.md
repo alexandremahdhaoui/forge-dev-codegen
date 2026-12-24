@@ -90,6 +90,13 @@ adapter of a port kind follows, so a TicketVerifier reads
 `ticket_verifier_secret_secret` and `ticket_verifier_secret_id` and two
 secret ports never share a key.
 
+The crate root secret adapter compares the offered token and the secret in
+constant time with the crate `aws-lc-rs`. A crate that lists the adapter
+declares `aws-lc-rs` in `Cargo.toml` as an optional dependency and lists
+`dep:aws-lc-rs` below the feature `layer-adapter`. The time of the
+comparison can still show the length of the secret, so use a long and
+random secret.
+
 ## What it refuses
 
 Every refusal names the thing that broke.

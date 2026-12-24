@@ -180,14 +180,14 @@ func TestTheNearestCargoTomlAboveTheCellAnswersForItsCrates(t *testing.T) {
 		t.Fatalf("making the cell: %v", err)
 	}
 
-	writeFile(t, filepath.Join(root, "Cargo.toml"), "[dependencies]\njsonwebtoken = \"11\"\nreqwest = \"0.13\"\nserde = \"1\"\n")
+	writeFile(t, filepath.Join(root, "Cargo.toml"), "[dependencies]\naws-lc-rs = \"1\"\njsonwebtoken = \"11\"\nreqwest = \"0.13\"\nserde = \"1\"\n")
 
 	err = CheckCrates(cell, []Port{s.port})
 	if err == nil || !strings.Contains(err.Error(), filepath.Join(root, "Cargo.toml")+" names no tokio under [dependencies]") {
 		t.Fatalf("want the missing crate and the file named, got %v", err)
 	}
 
-	writeFile(t, filepath.Join(root, "Cargo.toml"), "[dependencies]\njsonwebtoken = \"11\"\nreqwest = \"0.13\"\nserde = \"1\"\ntokio = \"1\"\n")
+	writeFile(t, filepath.Join(root, "Cargo.toml"), "[dependencies]\naws-lc-rs = \"1\"\njsonwebtoken = \"11\"\nreqwest = \"0.13\"\nserde = \"1\"\ntokio = \"1\"\n")
 
 	if err := CheckCrates(cell, []Port{s.port}); err != nil {
 		t.Fatalf("every crate is declared and the port was refused: %v", err)

@@ -131,6 +131,11 @@ func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 			raw = {{quote .Default}}
 {{- end}}
 		}
+{{- if and .Secret .Required}}
+		if raw == "" {
+			return c, fmt.Errorf("resolving {{.Name}}: the secret is empty")
+		}
+{{- end}}
 {{- if eq (gotype .Type) "int"}}
 		n, err := strconv.Atoi(raw)
 		if err != nil {

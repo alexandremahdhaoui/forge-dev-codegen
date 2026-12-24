@@ -26,6 +26,7 @@ path = "src/bin/zz_generated_songe_hello_node.rs"
 
 [dependencies]
 anyhow = "1"
+aws-lc-rs = "1"
 axum = "0.8"
 http-body-util = { version = "0.1", features = ["channel"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }

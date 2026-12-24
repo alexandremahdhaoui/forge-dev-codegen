@@ -16,6 +16,7 @@ package udprust_test
 
 import (
 	"fmt"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -714,6 +715,7 @@ func secretGate() udprust.GateSpec {
 func TestASecretGateAdapterComparesTheDeclaredFieldAndIsProvidedByTheCell(t *testing.T) {
 	opts := sessionOptions()
 	opts.Gate = secretGate()
+	opts.SrcDir = crateWithAwsLcRs(t)
 
 	files, err := udprust.Generate([]byte(sessionProto), opts)
 	if err != nil {
@@ -729,7 +731,8 @@ func TestASecretGateAdapterComparesTheDeclaredFieldAndIsProvidedByTheCell(t *tes
 
 	for _, want := range []string{
 		"impl HelloDatagramSessionGate for HelloDatagramSessionGateSecret {",
-		"if request.secret == self.secret {",
+		"use aws_lc_rs::constant_time::verify_slices_are_equal;",
+		"if verify_slices_are_equal(request.secret.as_bytes(), self.secret.as_bytes()).is_ok() {",
 		"return Ok(Admission::Admitted);",
 		"Ok(Admission::Refused {",
 	} {
@@ -756,6 +759,7 @@ func TestASecretGateAdapterComparesTheDeclaredFieldAndIsProvidedByTheCell(t *tes
 func TestTheSecretGateAdapterMarksItsSecretFieldSecretAndRequiredWithNoDefaultInTheCellManifest(t *testing.T) {
 	opts := sessionOptions()
 	opts.Gate = secretGate()
+	opts.SrcDir = crateWithAwsLcRs(t)
 
 	files, err := udprust.Generate([]byte(sessionProto), opts)
 	if err != nil {
@@ -815,5 +819,30 @@ func TestAGateDeclarationIsRefusedWhenItBreaksTheContract(t *testing.T) {
 				t.Fatalf("wanted a refusal naming %q, got %v", tc.want, err)
 			}
 		})
+	}
+}
+
+func crateWithAwsLcRs(t *testing.T) string {
+	t.Helper()
+
+	root := t.TempDir()
+	writeUnder(t, root)("Cargo.toml", withAwsLcRs(cargoCrateManifest))
+
+	return root
+}
+
+func TestASecretGateIsRefusedNamingTheCrateThatCargoTomlDoesNotDeclare(t *testing.T) {
+	root := t.TempDir()
+	writeUnder(t, root)("Cargo.toml", cargoCrateManifest)
+
+	opts := sessionOptions()
+	opts.Gate = secretGate()
+	opts.SrcDir = root
+
+	_, err := udprust.Generate([]byte(sessionProto), opts)
+
+	want := "the secret adapter of the hello_datagram session gate needs the crates aws-lc-rs, and " + filepath.Join(root, "Cargo.toml") + " names no aws-lc-rs under [dependencies]"
+	if err == nil || !strings.HasSuffix(err.Error(), want) {
+		t.Fatalf("got %v, want %s", err, want)
 	}
 }

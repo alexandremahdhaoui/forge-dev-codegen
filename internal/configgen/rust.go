@@ -472,6 +472,14 @@ impl {{pascal .Name}}Config {
         let named = raw_{{snake .Name}}.is_some();
 {{- end}}
         let raw_{{snake .Name}} = match raw_{{snake .Name}} {
+{{- if .Secret}}
+{{- if .Required}}
+            Some(v) if v.is_empty() => return Err(ConfigError::Parse({{quote (printf "resolving %s: the secret is empty" .Name)}}.to_string())),
+{{- end}}
+{{- with .RequiredWhen}}
+            Some(v) if v.is_empty() && {{holds $root.Binary .}} => return Err(ConfigError::Parse({{quote (printf "resolving %s when %s is %s: the secret is empty" $.Key.Name .Key .Equals)}}.to_string())),
+{{- end}}
+{{- end}}
             Some(v) => v,
 {{- if .Required}}
             None => return Err(ConfigError::MissingRequired({{quote .Name}}.to_string())),

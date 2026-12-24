@@ -46,6 +46,8 @@ const DefaultTickMs = 1000
 
 var Layers = []string{"adapter", "controller", "driver", "port", "types"}
 
+var cratesOfTheSecretGate = []string{"aws-lc-rs"}
+
 func checkCell(name string) error {
 	if rustname.IsModuleName(name) {
 		return nil
@@ -277,6 +279,11 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 			})
 
 			if v.GateSecret {
+				user := "the secret adapter of the " + v.ServiceSnake + " session gate"
+				if err := portkinds.CheckCratesOf(opts.SrcDir, user, cratesOfTheSecretGate); err != nil {
+					return nil, err
+				}
+
 				mount("adapter", modEntry{Module: "zz_generated_" + v.GateSecretModule, Alias: v.GateSecretModule})
 
 				if err := add(path.Join("adapter", "zz_generated_"+v.GateSecretModule+".rs"), "gate_secret", v); err != nil {
@@ -610,6 +617,8 @@ pub struct {{ .Name }} {
 {{- define "gate_secret" -}}
 {{ .Header }}
 
+use aws_lc_rs::constant_time::verify_slices_are_equal;
+
 use {{ .CratePath }}port::{{ .GateModule }}::{{ "{" }}{{ .GateError }}, {{ .GateTrait }}{{ "}" }};
 use {{ .CratePath }}types::admission::Admission;
 use {{ .CratePath }}types::{{ .ServiceSnake }}_messages::{{ .HelloRpc.Request }};
@@ -637,7 +646,7 @@ impl {{ .GateTrait }} for {{ .GateSecretStruct }} {
         request: &{{ .HelloRpc.Request }},
         _peer: std::net::SocketAddr,
     ) -> Result<Admission, {{ .GateError }}> {
-        if request.{{ .GateSecretField }} == self.secret {
+        if verify_slices_are_equal(request.{{ .GateSecretField }}.as_bytes(), self.secret.as_bytes()).is_ok() {
             return Ok(Admission::Admitted);
         }
 

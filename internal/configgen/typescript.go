@@ -137,6 +137,9 @@ export function load{{pascal .Name}}Config(args: readonly string[]): {{pascal .N
     raw{{pascal .Name}} = {{quote .Default}};
 {{- end}}
   }
+{{- if and .Secret .Required}}
+  if (raw{{pascal .Name}} === "") throw new ConfigError("resolving {{.Name}}: the secret is empty");
+{{- end}}
 {{- end}}
 
   return {

@@ -114,8 +114,8 @@ The Rust crate that holds such a loader needs `serde` with the feature
 ## A key that waits on a choice
 
 `x-required-when` names a choice in `key` and a value in `equals`. The
-loader resolves the choice first. The loader refuses an empty waiting key
-only while the choice holds that value.
+loader resolves the choice first. The loader refuses a waiting key with no
+value only while the choice holds that value.
 
 ```yaml
 account_sqlite_path:
@@ -129,6 +129,13 @@ The generator refuses a waiting key that sits in `required`, a choice that
 the schema does not declare, a choice that waits itself, a choice that is
 no text and no enum, and a value that the enum does not list. Only Rust
 reads `x-required-when`.
+
+## Secrets
+
+`x-secret: true` marks a key that holds a secret. The loader refuses an
+empty text for a required secret and for a waiting secret while its choice
+holds the value. An environment variable that is set to nothing is an empty
+text. An empty text for any other key stays legal.
 
 ## JSON
 

@@ -1,6 +1,8 @@
 {{- define "secret" -}}
 {{ .Header }}
 {{ $p := .Port }}{{ $a := .Adapter }}{{ $subject := .Spec.subject }}
+use aws_lc_rs::constant_time::verify_slices_are_equal;
+
 use {{ .CratePath }}port::{{ $p.Snake }}::{{ "{" }}{{ $p.Name }}, {{ $p.Error }}{{ "}" }};
 use {{ .CratePath }}types::{{ $subject.Snake }}::{{ $subject.Name }};
 
@@ -32,7 +34,7 @@ impl {{ $a.Struct }} {
 
 impl {{ $p.Name }} for {{ $a.Struct }} {
     fn verify(&self, offered: &str) -> Result<{{ $subject.Name }}, {{ $p.Error }}> {
-        if offered != self.secret {
+        if verify_slices_are_equal(offered.as_bytes(), self.secret.as_bytes()).is_err() {
             return Err({{ $p.Error }}::Refused {
                 method: "verify".to_string(),
                 reason: "the offered string does not match the configured secret".to_string(),

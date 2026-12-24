@@ -186,6 +186,16 @@ configured secret. A `secret` block without `secret` in `adapters` is
 refused by name. Under a secret gate `Admission::Admitted` carries
 nothing and the controller `hello` takes the request and the context.
 
+The secret adapter compares with
+`aws_lc_rs::constant_time::verify_slices_are_equal`. The time of the
+comparison does not show how many bytes of an offered secret are right.
+The time can still show the length of the secret, so use a long and random
+secret. The loader that configgen-gen writes refuses an empty secret at
+the start of the program. A crate with a secret gate declares `aws-lc-rs`
+in `Cargo.toml` as an optional dependency and lists `dep:aws-lc-rs` below
+the feature `layer-adapter`. udp-rust refuses the gate by name while
+`Cargo.toml` does not declare the crate.
+
 The client adapter calls a declared rpc on a client port another cell of
 the crate provides. udp-rust reads the manifest of every sibling cell
 under `src` to find that port, its rpc and the rpc's request fields.

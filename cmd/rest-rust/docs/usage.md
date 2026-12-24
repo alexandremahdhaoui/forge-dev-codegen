@@ -294,6 +294,22 @@ unmarked, so chart-gen reads only the `secret` key from a Kubernetes
 Secret. The adapter is named
 `<port>_secret`, the rule every adapter of a port kind follows.
 
+The `secret` adapter compares the two strings with
+`aws_lc_rs::constant_time::verify_slices_are_equal`. The time of the
+comparison does not show how many bytes of an offered string are right.
+The time can still show the length of the secret, so use a long and random
+secret. The loader that configgen-gen writes refuses an empty secret at
+the start of the program. The crate declares `aws-lc-rs` in `Cargo.toml` as
+an optional dependency, and only the feature `layer-adapter` lists it:
+
+```toml
+[features]
+layer-adapter = ["layer-port", "dep:aws-lc-rs"]
+
+[dependencies]
+aws-lc-rs = { version = "1", optional = true }
+```
+
 The `jwks` adapter verifies a signed token against a JSON Web Key Set,
 the public keys an issuer such as Google publishes. A port that lists
 `jwks` carries a `jwks` block below `spec` with a `url` and a list of `issuers`, and

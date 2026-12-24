@@ -151,6 +151,10 @@ class {{pascal .Name}}Config:
 {{- else}}
             raw = {{quote .Default}}
 {{- end}}
+{{- if and .Secret .Required}}
+        if raw == "":
+            raise ConfigError("resolving {{.Name}}: the secret is empty")
+{{- end}}
 {{- if eq (pytype .Type) "int"}}
 {{- if eq (printf "%s" .Type) "duration"}}
         values[{{quote .Name}}] = _parse_duration_ms(raw)

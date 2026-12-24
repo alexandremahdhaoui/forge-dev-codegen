@@ -27,21 +27,29 @@ import (
 func CheckCrates(cellDir string, ports []Port) error {
 	for _, port := range ports {
 		for _, adapter := range port.adapters {
-			needed := port.body.Crates[adapter.kind]
-			if len(needed) == 0 {
-				continue
+			user := fmt.Sprintf("%s port %q lists the %s adapter, which", port.Kind, port.Name, adapter.kind)
+			if err := CheckCratesOf(cellDir, user, port.body.Crates[adapter.kind]); err != nil {
+				return err
 			}
+		}
+	}
 
-			manifest, declared, err := cratesAbove(cellDir)
-			if err != nil {
-				return fmt.Errorf("checking that the crates %s of the %s adapter of %s port %q are declared: %w", list(needed), adapter.kind, port.Kind, port.Name, err)
-			}
+	return nil
+}
 
-			for _, name := range needed {
-				if !slices.Contains(declared, name) {
-					return fmt.Errorf("%s port %q lists the %s adapter, which needs the crates %s, and %s names no %s under [dependencies]", port.Kind, port.Name, adapter.kind, list(needed), manifest, name)
-				}
-			}
+func CheckCratesOf(cellDir, user string, needed []string) error {
+	if len(needed) == 0 {
+		return nil
+	}
+
+	manifest, declared, err := cratesAbove(cellDir)
+	if err != nil {
+		return fmt.Errorf("%s needs the crates %s: %w", user, list(needed), err)
+	}
+
+	for _, name := range needed {
+		if !slices.Contains(declared, name) {
+			return fmt.Errorf("%s needs the crates %s, and %s names no %s under [dependencies]", user, list(needed), manifest, name)
 		}
 	}
 
