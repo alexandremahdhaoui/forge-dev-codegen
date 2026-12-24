@@ -144,6 +144,61 @@ fn an_error_at_each_step_goes_back_at_once() {
     println!("REPORT error at each step: refused or went back and finished later {:?}", cases.all());
 }
 
+fn without_a_home() -> Sandbox {
+    let mut sandbox = Sandbox::empty(Sandbox::next_root());
+    fs::remove_dir(&sandbox.home).unwrap();
+    sandbox.home = sandbox.root.join("users/one");
+    sandbox.list(&["managed\t0444\t.bashrc\tnew bashrc", "write\t0600\t.config/tmux/theme\tnew theme"]);
+    sandbox
+}
+
+fn files_of(sandbox: &Sandbox) -> Snapshot {
+    let mut found = snapshot(&sandbox.root);
+    found.remove("state/lock");
+    for (_, content) in found.values_mut() {
+        *content = content.replace(&sandbox.root.display().to_string(), "ROOT");
+    }
+    found
+}
+
+#[test]
+fn a_kill_or_an_error_at_each_step_without_a_home_directory_ends_in_the_state_before_or_after() {
+    let sandbox = without_a_home();
+    let before = files_of(&sandbox);
+    let list = text(&finish(sandbox.apply()));
+    let target = format!("action: \"create the directory\", target: \"{}\"", sandbox.home.display());
+    assert_eq!(list.lines().filter(|line| line.contains(&target)).count(), 1, "{list}");
+    let after = files_of(&sandbox);
+    sandbox.delete();
+    let sandbox = without_a_home();
+    let trace = steps(sandbox.apply());
+    assert_eq!(files_of(&sandbox), after);
+    assert_eq!(after["users/one/.config/tmux/theme"].1, "new theme");
+    sandbox.delete();
+    let commit = commit_step(&trace);
+    let mut cases: Vec<(usize, bool)> = all_steps(&trace).into_iter().map(|step| (step, true)).collect();
+    cases.extend(all_steps(&trace).into_iter().map(|step| (step, false)));
+    let results = Counts::<2>::new();
+    each(&cases, |&(step, kill)| {
+        let sandbox = without_a_home();
+        if kill {
+            kill_at(sandbox.apply(), step).unwrap();
+        } else {
+            let mut command = sandbox.apply();
+            command.env("FAIL_AT", step.to_string());
+            finish(command);
+        }
+        let output = finish(sandbox.recover());
+        let at = &trace[step - 1];
+        assert_eq!(code(&output), 0, "{at}: {}", text(&output));
+        let wanted = if step <= commit { &before } else { &after };
+        assert_eq!(&files_of(&sandbox), wanted, "{at}");
+        results.add(usize::from(step > commit));
+        sandbox.delete();
+    });
+    println!("REPORT kill and error without a home directory, before and after: {:?}", results.all());
+}
+
 #[test]
 fn a_kill_at_a_random_time_ends_in_the_state_before_or_after() {
     let (before, after, trace) = states();

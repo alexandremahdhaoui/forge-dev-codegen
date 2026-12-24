@@ -1,8 +1,7 @@
 - name: a file that the tool wrote is changed again
   calls:
-    - given: ["mkdir directory"]
-      takes: { path: file, mode: "0644", content: first }
-      shows: ["create managed SANDBOX/directory/file: nothing becomes first"]
+    - takes: { path: file, mode: "0644", content: first }
+      shows: ["create the directory SANDBOX/directory", "create managed SANDBOX/directory/file: nothing becomes first"]
     - takes: { path: file, mode: "0644", content: second }
       shows: ["change managed SANDBOX/directory/file: first becomes second"]
       then:

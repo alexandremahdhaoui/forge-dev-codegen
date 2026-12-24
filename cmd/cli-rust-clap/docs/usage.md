@@ -176,6 +176,11 @@ create /home/me/memos/today.txt
 Perform this change? [y/N]
 ```
 
+A directory that a setting names can be missing, for example on a new
+machine. A command that reads there finds no file. A command that writes there
+creates the directory, and the list opens with the line
+`create the directory /home/me/memos`.
+
 The text shows only the lines that differ. The list also names a change of
 the mode, a change of the line endings and a change of the last line break.
 The comparison of two files stops at one million pairs of equal lines. Above

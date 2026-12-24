@@ -82,6 +82,18 @@ impl Place {
             .skip(1)
             .filter(|name| !name.as_os_str().is_empty())
             .map(|name| self.renamed(name.to_path_buf()))
+            .chain(self.root.ancestors().filter_map(Self::of_the_directory))
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    fn of_the_directory(path: &Path) -> Option<Self> {
+        Some(Self {
+            root: path.parent()?.to_path_buf(),
+            name: path.file_name()?.into(),
+        })
     }
 
     pub fn path(&self) -> PathBuf {
@@ -156,6 +168,10 @@ pub fn look(place: &Place) -> Result<Found, Cause> {
         content,
         foreign: facts.st_uid != rustix::process::geteuid().as_raw(),
     })
+}
+
+pub fn has_its_root(place: &Place) -> Result<bool, Cause> {
+    Ok(open_directory(&place.renamed(PathBuf::new()))?.is_some())
 }
 
 pub fn exists(place: &Place) -> Result<bool, Cause> {
@@ -279,8 +295,14 @@ fn rename_with(action: &str, from: &Place, to: &Place, flags: RenameFlags) -> Re
 }
 
 fn open_directory(directory: &Place) -> Result<Option<OwnedFd>, Cause> {
-    let mut open = rustix::fs::openat(CWD, &directory.root, DIRECTORY, Mode::empty())
-        .map_err(|error| Cause::of(format!("opening the directory {}", quoted_path(&directory.root)), error))?;
+    let mut open = match rustix::fs::openat(CWD, &directory.root, DIRECTORY, Mode::empty()) {
+        Ok(root) => root,
+        Err(Errno::NOENT) => return Ok(None),
+        Err(error) => {
+            let action = format!("opening the directory {}", quoted_path(&directory.root));
+            return Err(Cause::of(action, error));
+        }
+    };
     let mut reached = directory.renamed(PathBuf::new());
     for part in &directory.name {
         reached.name.push(part);

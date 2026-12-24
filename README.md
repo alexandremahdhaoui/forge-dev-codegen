@@ -182,7 +182,9 @@ that the controller read before its decision. The run compares `known`
 with the current content and refuses a difference. A new file has no
 known content, and the run refuses when a file appeared since the read.
 
-Each directory must be an absolute path. A program is an absolute path or
+Each directory must be an absolute path. A read in a missing directory
+finds no file. A write or a clone creates the missing directory, and the
+list names it first. A program is an absolute path or
 a name that the run finds in `PATH`. The check refuses a missing program,
 an unknown remote, an unknown commit and a commit that git refuses,
 before the first file changes. Only the push itself finds a remote that

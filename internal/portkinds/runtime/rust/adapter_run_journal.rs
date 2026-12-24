@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use {{ $.CratePath }}adapter::{{ . }};
 {{ end -}}
 use {{ .CratePath }}adapter::run_files::{self, Found, Place};
+use {{ .CratePath }}adapter::run_names::quoted_path;
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}port::run::RunError;
@@ -202,6 +203,7 @@ impl Plan {
     }
 
     pub fn finish(mut self) -> Result<Self, Cause> {
+        self.show_missing_directories()?;
         if self.written != self.recorded {
             let content = write_written_files(&self.written)?;
             let shown = self.shown.len();
@@ -212,6 +214,25 @@ impl Plan {
             self.shown.truncate(shown);
         }
         Ok(self)
+    }
+
+    fn places(&self) -> impl Iterator<Item = &Place> {
+        let keeps = self.keeps.iter().map(|(place, _)| place);
+        keeps.chain(self.files.iter().map(|change| &change.place))
+    }
+
+    fn show_missing_directories(&mut self) -> Result<(), Cause> {
+        let mut missing = BTreeSet::new();
+        for place in self.places() {
+            if !run_files::has_its_root(place)? {
+                missing.insert(quoted_path(place.root()));
+            }
+        }
+        let shown = missing
+            .into_iter()
+            .map(|directory| ShownChange::without_content("create the directory", directory));
+        self.shown.splice(0..0, shown);
+        Ok(())
     }
 
     fn change_file(&mut self, kind: &str, place: Place, old: Option<FileVersion>, new: Option<FileVersion>) {
@@ -251,21 +272,20 @@ impl Plan {
 
     fn log(&self) -> Result<Log, Cause> {
         let time = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-        let places = self.keeps.iter().map(|(place, _)| place);
-        let mut directories = BTreeSet::new();
-        for place in places.clone().chain(self.files.iter().map(|change| &change.place)) {
+        let mut directories = BTreeMap::new();
+        for place in self.places() {
             for directory in place.directories_above() {
                 if run_files::exists(&directory)? {
                     break;
                 }
-                directories.insert(directory);
+                directories.insert(directory.path(), directory);
             }
         }
         Ok(Log {
             version: VERSION,
             run: format!("{TOOL}-{}", time.as_nanos()),
-            directories: directories.into_iter().collect(),
-            keeps: places.cloned().collect(),
+            directories: directories.into_values().collect(),
+            keeps: self.keeps.iter().map(|(place, _)| place.clone()).collect(),
             files: self
                 .files
                 .iter()

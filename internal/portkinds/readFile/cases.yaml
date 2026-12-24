@@ -5,6 +5,8 @@
       answers: "0640 hello"
 - name: a missing file and a missing directory answer nothing
   calls:
+    - takes: { path: file }
+      answers: nothing
     - given: ["mkdir directory"]
       takes: { path: file }
       answers: nothing
