@@ -1,6 +1,7 @@
 types:
   Count: { total: integer, place: Place }
   Entry: { sessionId: bytes, secret: string }
+  Guest: { greeting: string }
   Listener: { sessionId: bytes }
   Measures:
     flag: boolean
@@ -31,6 +32,8 @@ controllers:
       measure: { input: Measures, answer: Measures }
       move: { input: Step }
   Session:
+    ports:
+      - { kind: verifyToken, name: EntryVerifier, adapters: [secret], spec: { subject: Guest } }
     methods:
       open: { input: Entry, answer: Welcome }
 errors:

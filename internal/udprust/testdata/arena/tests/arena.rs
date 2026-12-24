@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use arena::adapter::arena_client::{ArenaUdpClient, ArenaUdpClientConfig, ArenaUdpClientError};
+use arena::adapter::entry_verifier_secret::{EntryVerifierSecret, EntryVerifierSecretConfig};
 use arena::controller::{
     ControllerError, GameController, SessionController, SessionControllerImpl, SessionControllerPorts,
 };
@@ -125,6 +126,15 @@ fn count_of(session_id: &str, total: u64) -> Vec<u8> {
     datagram_of(session_id, 1, "Count", &CountMessage { total, place })
 }
 
+fn sessions() -> Arc<dyn SessionController> {
+    let entry_verifier = Arc::new(EntryVerifierSecret::new(EntryVerifierSecretConfig {
+        secret: "open".to_string(),
+        greeting: "welcome".to_string(),
+    }));
+
+    Arc::new(SessionControllerImpl::new(SessionControllerPorts { entry_verifier }))
+}
+
 struct Server {
     address: String,
     game: Arc<Game>,
@@ -133,7 +143,7 @@ struct Server {
 impl Server {
     async fn start(max_sessions: i64) -> Self {
         let game = Arc::new(Game::default());
-        let sessions: Arc<dyn SessionController> = Arc::new(SessionControllerImpl::new(SessionControllerPorts {}));
+        let sessions = sessions();
         let config = UdpDriverConfig {
             max_sessions,
             ..UdpDriverConfig::default()
@@ -421,7 +431,7 @@ async fn a_datagram_that_breaks_the_frame_gets_no_answer() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_driver_without_a_place_for_a_session_does_not_start() {
     let game: Arc<dyn GameController> = Arc::new(Game::default());
-    let sessions: Arc<dyn SessionController> = Arc::new(SessionControllerImpl::new(SessionControllerPorts {}));
+    let sessions = sessions();
     let config = UdpDriverConfig {
         max_sessions: 0,
         ..UdpDriverConfig::default()

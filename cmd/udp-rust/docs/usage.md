@@ -62,6 +62,40 @@ ticket. The driver also refuses a method with `changes: true`.
 decides who may enter. A session opens when the method succeeds. A session does
 not open when the method answers an error.
 
+The port kind `verifyToken` compares the secret of the hello. The adapter
+`secret` reads one fixed secret from the configuration and compares in constant
+time. The controller never compares a secret itself.
+
+```yaml
+types:
+  Entry: { sessionId: bytes, secret: string }
+  Guest: { greeting: string }
+  Welcome: { greeting: string }
+controllers:
+  Session:
+    ports:
+      - { kind: verifyToken, name: EntryVerifier, adapters: [secret], spec: { subject: Guest } }
+    methods:
+      open: { input: Entry, answer: Welcome }
+errors:
+  secretIsWrong: { kind: authentication, message: the secret is wrong }
+```
+
+```rust
+let guest = self
+    .entry_verifier
+    .verify(&input.secret)
+    .map_err(|error| match error {
+        EntryVerifierError::Refused { .. } => ControllerError::secret_is_wrong(),
+        broken => broken.into(),
+    })?;
+```
+
+`Guest` holds what the program knows about the owner of the secret, and each
+field is a required key of the configuration, here
+`entry_verifier_secret_greeting`. The secret has the key
+`entry_verifier_secret_secret`.
+
 A driver with `hello` drops every other datagram until the session is open. A
 driver without `hello` knows no sessions and answers every datagram.
 
