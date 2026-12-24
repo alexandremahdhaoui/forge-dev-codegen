@@ -21,6 +21,14 @@ impl IdentityWordClient {
 
 impl IdentityClient for IdentityWordClient {
     fn verify_ticket(&self, request: VerifyTicketRequest) -> Result<VerifyTicketReply, IdentityClientError> {
+        if request.token == "while-the-server-is-gone" {
+            return Err(IdentityClientError::Runtime {
+                operation: format!("VerifyTicket on {}", self.endpoint),
+                message: "no answer".to_string(),
+                source: Some("the connection is closed".into()),
+            });
+        }
+
         let Some(account_id) = request.token.strip_prefix("ticket-of-") else {
             return Err(IdentityClientError::Authentication {
                 operation: format!("VerifyTicket on {}", self.endpoint),

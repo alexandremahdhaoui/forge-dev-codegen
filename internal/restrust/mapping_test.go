@@ -57,6 +57,8 @@ func TestADifferenceBetweenTheDocumentAndTheControllerIsRefusedUnlessTheMappingE
 		"an unknown key of an entry":                  {"driver/rest", restCell, "{ method: Note.refuse }", "{ method: Note.refuse, answer: {} }", "answer"},
 		"a key of the old layout":                     {"driver/rest", restCell, "  calls:\n", "  side: server\n  calls:\n", "side"},
 		"another name than the directory":             {"driver/players", playersCell, "  cell: players\n", "  cell: slips\n", "slips"},
+		"a schema with the name of a request":         {"adapter/notes_client", notesFile, "    NoteEvent:\n      type: object\n      required: [id, tone]\n      properties:\n", "    FindNoteRequest:\n      type: object\n      properties:\n        id:\n          type: string\n    NoteEvent:\n      type: object\n      required:\n        - id\n        - tone\n      properties:\n        last:\n          $ref: \"#/components/schemas/FindNoteRequest\"\n", "the generator writes the message FindNoteRequest, and components.schemas has a schema with this name"},
+		"two parameters with one name in Rust":        {"driver/rest", notesFile, "{ name: limit, in: query, schema: { type: integer } }", "{ name: Author, in: query, schema: { type: integer } }", `operation listNotes: path parameter "author" and query parameter "Author" have the same name`},
 		"calls of a client":                           {"adapter/notes_client", notesClient, "  cell: notes_client\n", "  cell: notes_client\n  calls: { refuse: { method: Note.refuse } }\n", "calls"},
 	} {
 		t.Run(what, func(t *testing.T) {
