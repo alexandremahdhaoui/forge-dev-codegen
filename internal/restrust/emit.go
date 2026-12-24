@@ -333,7 +333,7 @@ const (
 	InBody  = "body property"
 )
 
-var templates = template.Must(template.New("wire").Parse(wireTemplate + driverTemplate + clientTemplate))
+var templates = template.Must(template.New("wire").Parse(wireTemplate + driverTemplate + bodyTemplate + clientTemplate))
 
 const wireTemplate = `
 {{- define "wire" -}}
