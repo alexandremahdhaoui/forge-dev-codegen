@@ -7,6 +7,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
@@ -40,6 +41,17 @@ pub fn each<T: Sync>(cases: &[T], work: impl Fn(&T) + Sync) {
             });
         }
     });
+}
+
+pub fn one_and_a_half_times_the_median_of(run: impl Fn() -> Duration + Sync) -> u64 {
+    let times = Mutex::new(Vec::new());
+    each(&[(); 200], |()| {
+        let time = run().as_micros() as u64;
+        times.lock().unwrap().push(time);
+    });
+    let mut times = times.into_inner().unwrap();
+    times.sort_unstable();
+    times[times.len() / 2] * 3 / 2
 }
 
 pub struct Counts<const N: usize>([AtomicUsize; N]);
@@ -104,8 +116,19 @@ impl Sandbox {
     }
 
     pub fn next_root() -> PathBuf {
+        match std::env::var_os("BOXES") {
+            Some(boxes) => Self::root_below(Path::new(&boxes)),
+            None => Self::root_on_the_real_disk(),
+        }
+    }
+
+    pub fn root_on_the_real_disk() -> PathBuf {
+        Self::root_below(Path::new(env!("CARGO_TARGET_TMPDIR")))
+    }
+
+    fn root_below(boxes: &Path) -> PathBuf {
         let number = NEXT.fetch_add(1, Ordering::SeqCst);
-        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("box-{}-{number}", std::process::id()))
+        boxes.join(format!("box-{}-{number}", std::process::id()))
     }
 
     pub fn new() -> Self {

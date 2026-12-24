@@ -24,7 +24,11 @@ struct Place {
 
 impl Machines {
     fn new() -> Self {
-        let sandbox = Sandbox::empty(Sandbox::next_root());
+        Self::at(Sandbox::next_root())
+    }
+
+    fn at(root: PathBuf) -> Self {
+        let sandbox = Sandbox::empty(root);
         put(&sandbox.home.join(".bashrc"), 0o444, "old bashrc");
         put(&sandbox.home.join(".vimrc"), 0o444, "same vimrc");
         put(&sandbox.cron, 0o600, "0 5 * * * old\n");
@@ -83,8 +87,19 @@ impl Machines {
     }
 }
 
+#[test]
+fn a_sync_reaches_the_same_state_and_the_same_commit_on_the_real_disk_and_in_the_boxes() {
+    let real = places_at(Sandbox::root_on_the_real_disk());
+    let boxes = places_at(Sandbox::next_root());
+    assert_eq!((real.0, real.1, real.2.len()), (boxes.0, boxes.1, boxes.2.len()));
+}
+
 fn places() -> (Place, Place, Vec<String>) {
-    let machines = Machines::new();
+    places_at(Sandbox::next_root())
+}
+
+fn places_at(root: PathBuf) -> (Place, Place, Vec<String>) {
+    let machines = Machines::at(root);
     let before = machines.local();
     let trace = steps(machines.sync());
     let after = machines.local();
@@ -132,12 +147,15 @@ fn a_signal_to_the_program_and_to_git_at_a_random_time_never_ends_in_a_mixed_sta
         command.process_group(0);
         stop_at(command, 1).unwrap().0
     };
-    let machines = Machines::new();
-    let child = at_the_first_step(&machines);
-    let start = Instant::now();
-    go_on(child);
-    let longest = start.elapsed().as_micros() as u64 * 6;
-    machines.sandbox.delete();
+    let longest = one_and_a_half_times_the_median_of(|| {
+        let machines = Machines::new();
+        let child = at_the_first_step(&machines);
+        let start = Instant::now();
+        go_on(child);
+        let time = start.elapsed();
+        machines.sandbox.delete();
+        time
+    });
     let numbers: Vec<u64> = (0..300).collect();
     for signal in ["-INT", "-KILL"] {
         let results = Counts::<3>::new();

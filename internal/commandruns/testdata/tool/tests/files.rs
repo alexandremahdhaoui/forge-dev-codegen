@@ -39,6 +39,34 @@ fn a_finished_run_reaches_the_wanted_state_and_a_second_run_changes_nothing() {
 }
 
 #[test]
+fn a_run_and_a_recovery_take_the_same_steps_to_the_same_state_on_the_real_disk_and_in_the_boxes() {
+    let [real, boxes] = [Sandbox::root_on_the_real_disk, Sandbox::next_root].map(|next_root| {
+        let finished = Sandbox::at(next_root());
+        let trace: Vec<String> = steps(finished.apply())
+            .iter()
+            .map(|line| line.replace(&finished.root.display().to_string(), "ROOT"))
+            .map(|line| line.replace(|letter: char| letter.is_ascii_digit(), ""))
+            .collect();
+        let after = finished.everything();
+        finished.delete();
+        let recovered: Vec<Snapshot> = (1..=trace.len())
+            .step_by(7)
+            .map(|step| {
+                let sandbox = Sandbox::at(next_root());
+                kill_at(sandbox.apply(), step).unwrap();
+                assert_eq!(code(&finish(sandbox.recover())), 0);
+                let found = sandbox.everything();
+                sandbox.delete();
+                found
+            })
+            .collect();
+        (trace.len(), trace, after, recovered)
+    });
+    assert_eq!(real, boxes);
+    println!("REPORT the real disk and the boxes agree on {} steps and {} recoveries", real.0, real.3.len());
+}
+
+#[test]
 fn the_record_differs_from_the_disk_only_after_an_edit_or_a_removal() {
     let sandbox = Sandbox::new();
     finish(sandbox.apply());
@@ -202,11 +230,14 @@ fn a_kill_or_an_error_at_each_step_without_a_home_directory_ends_in_the_state_be
 #[test]
 fn a_kill_at_a_random_time_ends_in_the_state_before_or_after() {
     let (before, after, trace) = states();
-    let sandbox = Sandbox::new();
-    let start = Instant::now();
-    finish(sandbox.apply());
-    let longest = start.elapsed().as_micros() as u64 * 4;
-    sandbox.delete();
+    let longest = one_and_a_half_times_the_median_of(|| {
+        let sandbox = Sandbox::new();
+        let start = Instant::now();
+        finish(sandbox.apply());
+        let time = start.elapsed();
+        sandbox.delete();
+        time
+    });
     let numbers: Vec<u64> = (0..2000).collect();
     let cases = Counts::<4>::new();
     each(&numbers, |number| {
@@ -389,12 +420,15 @@ fn an_edit_of_the_cron_table_at_any_step_of_the_run_is_in_the_table_afterwards()
 
 #[test]
 fn a_save_at_a_random_time_during_the_run_is_at_its_place_afterwards() {
-    let sandbox = Sandbox::new();
-    let (child, _) = stop_at(sandbox.apply(), 1).unwrap();
-    let start = Instant::now();
-    go_on(child);
-    let longest = start.elapsed().as_micros() as u64 * 3;
-    sandbox.delete();
+    let longest = one_and_a_half_times_the_median_of(|| {
+        let sandbox = Sandbox::new();
+        let (child, _) = stop_at(sandbox.apply(), 1).unwrap();
+        let start = Instant::now();
+        go_on(child);
+        let time = start.elapsed();
+        sandbox.delete();
+        time
+    });
     let results = Counts::<6>::new();
     let numbers: Vec<u64> = (0..2000).collect();
     each(&numbers, |number| {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/sampletool"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -345,7 +346,9 @@ func TestEveryCaseOfEveryKindOfACommandHoldsAgainstTheGeneratedRustCode(t *testi
 
 	sampletool.RunCargo(t, root, "clippy", "--all-targets", "--", "-D", "warnings")
 
-	out := sampletool.RunCargo(t, root, "test", "--test", "cases", "--", "--test-threads=1")
+	inMemory := append([]string{"test"}, cargotest.BoxesInMemory(t, "TMPDIR")...)
+
+	out := sampletool.RunCargo(t, root, append(inMemory, "--test", "cases", "--", "--test-threads=1")...)
 	if want := fmt.Sprintf("test result: ok. %d passed", count); !strings.Contains(out, want) {
 		t.Fatalf("cargo never reported %q, so some cases did not run\n%s", want, out)
 	}
