@@ -39,11 +39,11 @@ func TestACharacterThatChangesTheDirectionOfTheTextIsRefusedWithItsPlace(t *test
 	}{
 		"in a text of a document":             {input{Spec: "a:\n  b: [x, \"y \u202e z\"]\n"}, "openapiSpec.a.b[1] holds U+202E" + change},
 		"as an escape in a document":          {input{Spec: "a: { b: \"y \\u2066 z\" }\n"}, "openapiSpec.a.b holds U+2066" + change},
-		"in a name of a document":             {input{Spec: "a:\n  \"b\u200f\": 1\n"}, "a key of openapiSpec.a holds U+200F" + change},
+		"in a name of a document":             {input{Spec: "a:\n  \"b\u2069\": 1\n"}, "a key of openapiSpec.a holds U+2069" + change},
 		"in a document that is no YAML":       {input{Proto: "syntax = \"proto3\";\n// \u202d\nmessage A {}\n"}, "protoSpec holds U+202D" + change},
-		"in a list of the layout":             {input{Layout: map[string]any{"commands": []any{"a", "b\u061c"}}}, "layout.commands[1] holds U+061C" + change},
+		"in a list of the layout":             {input{Layout: map[string]any{"commands": []any{"a", "b\u202a"}}}, "layout.commands[1] holds U+202A" + change},
 		"in the name":                         {input{Name: "a\u202e"}, "name holds U+202E" + change},
-		"text of another direction is valid":  {input{Name: "a", Spec: "a: \"\u0633\u0644\u0627\u0645 \u05e9\u05dc\u05d5\u05dd\"\n"}, ""},
+		"text of another direction is valid":  {input{Name: "a", Spec: "a: \"\u0633\u0644\u0627\u0645 \u05e9\u05dc\u05d5\u05dd \u200e\u200f\u061c\"\n"}, ""},
 		"a comment reaches no generated file": {input{Spec: "a: b # \u202e\n"}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {

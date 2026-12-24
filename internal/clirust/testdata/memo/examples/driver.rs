@@ -16,8 +16,8 @@ struct FullDisk;
 #[derive(Clone)]
 struct Fixed {
     case: String,
-    before: Vec<u8>,
-    after: Vec<u8>,
+    before: Option<Vec<u8>>,
+    after: Option<Vec<u8>>,
 }
 
 fn failed(kept: &str) -> ChangesError {
@@ -57,8 +57,8 @@ impl CheckedChanges for Fixed {
         vec![ShownChange {
             action: "change".to_string(),
             target: "a.txt".to_string(),
-            before: Some(self.before.clone()),
-            after: Some(self.after.clone()),
+            before: self.before.clone(),
+            after: self.after.clone(),
             mode_before: Some(0o600),
             mode_after: Some(0o600),
         }]
@@ -102,7 +102,7 @@ fn run(command: &str, fixed: Fixed) -> Result<(), DriverError> {
 
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
-    let content = |at: usize| words.get(at).map_or_else(Vec::new, |path| std::fs::read(path).unwrap());
+    let content = |at: usize| words.get(at).and_then(|path| std::fs::read(path).ok());
     let fixed = Fixed {
         case: words[1].clone(),
         before: content(2),

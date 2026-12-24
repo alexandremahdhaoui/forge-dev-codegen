@@ -20,7 +20,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"unicode"
 
 	"sigs.k8s.io/yaml"
 )
@@ -80,7 +79,7 @@ func check(path string, value any) error {
 }
 
 func checkText(path, text string) error {
-	at := strings.IndexFunc(text, func(r rune) bool { return unicode.Is(unicode.Bidi_Control, r) })
+	at := strings.IndexAny(text, "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 	if at == -1 {
 		return nil
 	}

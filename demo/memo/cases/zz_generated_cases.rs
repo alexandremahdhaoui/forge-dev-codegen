@@ -68,7 +68,7 @@ const CASES: &[Case] = &[
         files: &[],
         run: &["write", "--api-token=blue-key", "--text=buy milk", "--tags=shop"],
         stdin: "n\n",
-        stdout: "change {memoDir}/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + buy milk\nPerform this change? [y/N] ",
+        stdout: "change {memoDir}/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + 1 line is hidden, because the command reads a secret\nPerform this change? [y/N] ",
         stderr: "memo: Nothing changed: the answer was no\n",
         exit: 1,
         changed: &[],
