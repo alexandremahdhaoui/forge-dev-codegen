@@ -472,6 +472,14 @@ func TestAWireTypeWithASecretHidesTheSecretInItsDebugText(t *testing.T) {
 	}
 }
 
+func TestASecretWithALengthThatHolds128BitsIsAccepted(t *testing.T) {
+	long := strings.Replace(passSpec, "          x-secret: true\n", "          x-secret: true\n          format: uuid\n          maxLength: 32\n", 1)
+
+	if _, err := restrust.Parse([]byte(long)); err != nil {
+		t.Fatalf("parsing: %v", err)
+	}
+}
+
 func TestAStoredSecretIsRefusedNamingTheCrateThatCargoTomlDoesNotDeclare(t *testing.T) {
 	root := crateWithManifest(t, "[dependencies]\naxum = \"0.8\"\n")
 
@@ -552,6 +560,21 @@ func TestXSecretIsRefusedByNameWhereNoStoreWouldHoldTheDigest(t *testing.T) {
 			"another store that holds the schema in a choice", "    PassChange:\n",
 			"    Wallet:\n      type: object\n      x-store: { key: id, lookups: [], adapters: [memory] }\n      required: [id]\n      properties:\n        id:\n          type: string\n        pass:\n          anyOf:\n            - $ref: \"#/components/schemas/Pass\"\n            - type: \"null\"\n    PassChange:\n",
 			`reading schema "Wallet": property "pass" holds schema "Pass", which has a secret, and the store of "Wallet" would hold the plain text`,
+		},
+		{
+			"a password", secret,
+			"        secret:\n          type: string\n          format: password\n          x-secret: true\n",
+			`reading property "secret" of schema "Pass": x-secret is declared beside format password, SHA-256 is too fast for a password, a password needs a slow function such as argon2`,
+		},
+		{
+			"an enum", secret,
+			"        secret:\n          type: string\n          enum: [open, closed]\n          x-secret: true\n",
+			`reading property "secret" of schema "Pass": x-secret is declared beside enum, a secret is a random text and nobody can list its values`,
+		},
+		{
+			"a length that cannot hold 128 bits", secret,
+			"        secret:\n          type: string\n          maxLength: 31\n          x-secret: true\n",
+			`reading property "secret" of schema "Pass": x-secret is declared beside maxLength 31, a secret holds at least 128 random bits and needs a maxLength of 32 or more`,
 		},
 		{
 			"a schema with the name of the type that a read answers", "    PassChange:\n",

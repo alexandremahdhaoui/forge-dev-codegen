@@ -1,6 +1,7 @@
 package restrust
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -10,8 +11,9 @@ import (
 )
 
 const (
-	secretKey    = "x-secret"
-	storedPrefix = "Stored"
+	secretKey      = "x-secret"
+	storedPrefix   = "Stored"
+	shortestSecret = 32
 )
 
 var cratesOfADigest = []string{"aws-lc-rs"}
@@ -75,6 +77,12 @@ func checkSecretField(f Field) error {
 		return fmt.Errorf("x-secret is declared on a property that allows null, %s", rule)
 	case f.Optional:
 		return fmt.Errorf("x-secret is declared on an optional property, %s", rule)
+	case f.Format == "password":
+		return errors.New("x-secret is declared beside format password, SHA-256 is too fast for a password, a password needs a slow function such as argon2")
+	case len(f.Type.Bounds.Enum) > 0:
+		return errors.New("x-secret is declared beside enum, a secret is a random text and nobody can list its values")
+	case f.Type.Bounds.MaxLength != nil && *f.Type.Bounds.MaxLength < shortestSecret:
+		return fmt.Errorf("x-secret is declared beside maxLength %d, a secret holds at least 128 random bits and needs a maxLength of %d or more", *f.Type.Bounds.MaxLength, shortestSecret)
 	default:
 		return nil
 	}
