@@ -56,12 +56,8 @@ impl Restore for GitMoveBranchChange {
             message: self.request.message.clone(),
         };
         if plan.change_state(programs, State::GitBranch(branch), old.clone().into_bytes(), new.clone().into_bytes())? {
-            plan.show(ShownChange {
-                action: "move".to_string(),
-                target: format!("{reference} in {} to {new}", self.repository.display()),
-                before: None,
-                after: None,
-            });
+            let target = format!("{reference} in {} to {new}", self.repository.display());
+            plan.show(ShownChange::without_content("move", target));
         }
         let (staged, tree) = (git.text(&["write-tree"])?, git.tree(&new)?);
         let index = GitIndex {

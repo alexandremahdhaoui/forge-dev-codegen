@@ -10,12 +10,8 @@ use {{ .CratePath }}types::run::{GitPushChange, ShownChange};
 impl Impossible for GitPushChange {
     fn show(&self) -> ShownChange {
         let request = &self.request;
-        ShownChange {
-            action: "push".to_string(),
-            target: format!("{} to {} on {}", request.commit, request.branch, request.remote),
-            before: None,
-            after: None,
-        }
+        let target = format!("{} to {} on {}", request.commit, request.branch, request.remote);
+        ShownChange::without_content("push", target)
     }
 
     fn send(&self, programs: &Programs) -> Result<(), Cause> {

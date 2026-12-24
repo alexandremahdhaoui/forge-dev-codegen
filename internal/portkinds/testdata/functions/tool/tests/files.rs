@@ -35,6 +35,23 @@ fn a_finished_run_reaches_the_wanted_state_and_a_second_run_changes_nothing() {
 }
 
 #[test]
+fn the_list_shows_the_old_and_the_new_mode_of_every_file() {
+    let sandbox = Sandbox::new();
+    let output = text(&finish(sandbox.apply()));
+    let modes = |name: &str| {
+        let line = output.lines().find(|line| line.starts_with("shown ") && line.contains(name)).unwrap();
+        line.split_once("mode_before: ").unwrap().1.to_string()
+    };
+    let shown = |before: Option<u32>, after: Option<u32>| format!("{before:?}, mode_after: {after:?} }}");
+    assert_eq!(modes(".bashrc"), shown(Some(0o444), Some(0o444)));
+    assert_eq!(modes(".vimrc"), shown(Some(0o644), Some(0o444)));
+    assert_eq!(modes("dark.conf"), shown(None, Some(0o444)));
+    assert_eq!(modes("gone"), shown(Some(0o555), None));
+    assert_eq!(modes("the cron table"), shown(None, None));
+    sandbox.delete();
+}
+
+#[test]
 fn a_kill_before_each_step_ends_in_the_state_before_or_after() {
     let (before, after, trace) = states();
     let commit = commit_step(&trace);

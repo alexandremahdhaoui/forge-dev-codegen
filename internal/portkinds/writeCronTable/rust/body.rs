@@ -28,10 +28,9 @@ impl Restore for WriteCronTableChange {
         };
         if plan.change_state(programs, State::CronTable(table), known.clone(), new.clone())? {
             plan.show(ShownChange {
-                action: "change".to_string(),
-                target: "the cron table".to_string(),
                 before: Some(known),
                 after: Some(new),
+                ..ShownChange::without_content("change", "the cron table")
             });
         }
         Ok(())

@@ -267,7 +267,7 @@ func changeCall(module string, kind Kind, call FunctionCall) string {
 	}
 
 	out += "    let checked = run.check(changes.into_list()).unwrap_or_else(|error| panic!(\"{}\", sandbox.chain(&error)));\n"
-	out += "    let shown: Vec<String> = checked.show().into_iter().map(|change| sandbox.shown(&change.action, &change.target, change.before, change.after)).collect();\n"
+	out += "    let shown: Vec<String> = checked.show().into_iter().map(|change| sandbox.shown(&change.action, &change.target, change.before, change.after) + &sandbox.shown_mode(change.mode_before, change.mode_after)).collect();\n"
 	out += "    let expected: &[&str] = &[" + strings.Join(shows, ", ") + "];\n"
 	out += "    assert_eq!(shown, expected);\n"
 	out += "    checked.perform().unwrap_or_else(|error| panic!(\"{}\", sandbox.chain(&error)));\n"

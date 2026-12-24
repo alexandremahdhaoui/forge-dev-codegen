@@ -211,6 +211,8 @@ impl Plan {
             target: place.to_string(),
             before: old.as_ref().map(|old| old.content.clone()),
             after: new.as_ref().map(|new| new.content.clone()),
+            mode_before: old.as_ref().map(|old| old.mode),
+            mode_after: new.as_ref().map(|new| new.mode),
         });
         let old = old.as_ref().map(FileVersion::fingerprint);
         self.files.push(FileChange { place, old, new });

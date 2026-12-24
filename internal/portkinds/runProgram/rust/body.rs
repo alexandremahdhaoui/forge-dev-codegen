@@ -15,12 +15,7 @@ impl Impossible for RunProgramChange {
             let names: Vec<&str> = self.request.environment.iter().map(|variable| variable.name.as_str()).collect();
             target += &format!(" with the variables {}", names.join(", "));
         }
-        ShownChange {
-            action: "start".to_string(),
-            target,
-            before: None,
-            after: None,
-        }
+        ShownChange::without_content("start", target)
     }
 
     fn send(&self, programs: &Programs) -> Result<(), Cause> {
