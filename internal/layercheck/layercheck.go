@@ -6,12 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -87,10 +89,12 @@ func layerRuns(crate cargocrate.Crate) []cargoRun {
 			name, directory = "the types alone", rustlayers.Name(rustlayers.Types)
 		}
 
-		arguments := []string{
+		directory = filepath.Join(crate.BuildDirectory, "layer-check", directory)
+
+		arguments := append([]string{
 			"check", "--lib", "--no-default-features", "--features", feature,
-			"--target-dir", filepath.Join(crate.TargetDirectory, "layer-check", filepath.Dir(crate.ManifestPath), directory),
-		}
+			"--target-dir", directory, "--config", "build.build-dir=" + strconv.Quote(directory),
+		}, ownArtifacts(crate)...)
 
 		runs = append(runs, cargoRun{
 			ofOneLayer: true,
@@ -102,6 +106,19 @@ func layerRuns(crate cargocrate.Crate) []cargoRun {
 	}
 
 	return runs
+}
+
+func ownArtifacts(crate cargocrate.Crate) []string {
+	place := fnv.New32a()
+	_, _ = place.Write([]byte(crate.ManifestPath))
+
+	units := strconv.FormatUint(uint64(place.Sum32()|1), 10)
+
+	return []string{
+		"--config", "profile.dev.codegen-units=" + units,
+		"--config", "profile.dev.build-override.codegen-units=" + units,
+		"--config", `profile.dev.package."*".codegen-units=256`,
+	}
 }
 
 type answer struct {
@@ -226,8 +243,8 @@ func PrintMessages(ctx context.Context, file string, out io.Writer) error {
 		runs = append(runs, layerRuns(crate)...)
 	}
 
-	if err := os.MkdirAll(crate.TargetDirectory, 0o755); err != nil {
-		return fmt.Errorf("creating the target directory of %q: %w", rootDir, err)
+	if err := os.MkdirAll(crate.BuildDirectory, 0o755); err != nil {
+		return fmt.Errorf("creating the build directory of %q: %w", rootDir, err)
 	}
 
 	printer := &printer{out: out, printed: map[string]bool{}}

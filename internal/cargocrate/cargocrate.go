@@ -1,6 +1,7 @@
 package cargocrate
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,11 +21,11 @@ type Dependency struct {
 }
 
 type Crate struct {
-	ManifestPath    string              `json:"manifest_path"`
-	Dependencies    []Dependency        `json:"dependencies"`
-	Features        map[string][]string `json:"features"`
-	Targets         []Target            `json:"targets"`
-	TargetDirectory string              `json:"-"`
+	ManifestPath   string              `json:"manifest_path"`
+	Dependencies   []Dependency        `json:"dependencies"`
+	Features       map[string][]string `json:"features"`
+	Targets        []Target            `json:"targets"`
+	BuildDirectory string              `json:"-"`
 }
 
 type Target struct {
@@ -88,18 +89,21 @@ func Read(ctx context.Context, rootDir string) (Crate, error) {
 	var metadata struct {
 		Packages        []Crate `json:"packages"`
 		TargetDirectory string  `json:"target_directory"`
+		BuildDirectory  string  `json:"build_directory"`
 	}
 	if err := json.Unmarshal(out, &metadata); err != nil {
 		return Crate{}, fmt.Errorf("parsing the answer of cargo metadata for %q: %w", rootDir, err)
 	}
 
+	buildDirectory := cmp.Or(metadata.BuildDirectory, metadata.TargetDirectory)
+
 	for _, found := range metadata.Packages {
 		if found.ManifestPath == filepath.Join(root, "Cargo.toml") {
-			found.TargetDirectory = metadata.TargetDirectory
+			found.BuildDirectory = buildDirectory
 
 			return found, nil
 		}
 	}
 
-	return Crate{TargetDirectory: metadata.TargetDirectory}, nil
+	return Crate{BuildDirectory: buildDirectory}, nil
 }
