@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -72,7 +73,7 @@ type cellView struct {
 	CratePath string
 	Enums     []enumView
 	Commands  []commandView
-	Errors    []errorView
+	Errors    []controllers.ErrorFunction
 	Changes   bool
 	Reads     bool
 	Paths     bool
@@ -80,7 +81,7 @@ type cellView struct {
 }
 
 func (v cellView) Escapes() bool {
-	return slices.ContainsFunc(v.Errors, func(e errorView) bool { return len(e.Shown) > 0 })
+	return slices.ContainsFunc(v.Errors, func(e controllers.ErrorFunction) bool { return len(e.Shown) > 0 })
 }
 
 func (v cellView) PortErrors() []string {
@@ -193,7 +194,7 @@ func viewOf(s spec, cell string, keys []configgen.Key, tool cellmanifest.Tool) c
 	v := cellView{Header: header, CratePath: "crate::" + cell + "::", Changes: tool.Changes()}
 
 	for _, declared := range s.Errors {
-		v.Errors = append(v.Errors, errorViewOf(declared))
+		v.Errors = append(v.Errors, declared.RustFunction())
 	}
 
 	inputs := []string{}

@@ -1,0 +1,225 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package controllers
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+)
+
+const (
+	StateDir = "stateDir"
+	Force    = "force"
+)
+
+var (
+	formats = []string{cellmanifest.FormatConfigFile, cellmanifest.FormatDirectory, cellmanifest.FormatDuration, cellmanifest.FormatProgram}
+
+	reservedParameters = map[string]string{
+		StateDir: "the generator adds it to every tool that changes something",
+		Force:    "the generator adds the flag --force to every command that changes something",
+		"help":   "every command has the flag --help",
+	}
+)
+
+type Parameters struct {
+	Properties map[string]map[string]any
+	Required   []string
+}
+
+type parameter struct {
+	Type                 string          `json:"type"`
+	Format               string          `json:"format"`
+	Description          string          `json:"description"`
+	Default              any             `json:"default"`
+	Enum                 []any           `json:"enum"`
+	MinLength            *int            `json:"minLength"`
+	Items                json.RawMessage `json:"items"`
+	AdditionalProperties json.RawMessage `json:"additionalProperties"`
+	XEnv                 string          `json:"x-env"`
+	XSecret              bool            `json:"x-secret"`
+}
+
+func (p *Parameters) Add(name string, raw json.RawMessage) error {
+	if !camelCase.MatchString(name) {
+		return fmt.Errorf("the name is not camel case")
+	}
+
+	if reason, reserved := reservedParameters[name]; reserved {
+		return fmt.Errorf("the name is reserved, %s", reason)
+	}
+
+	var declared parameter
+	if err := configgen.Decode(raw, &declared); err != nil {
+		return err
+	}
+
+	if err := declared.check(); err != nil {
+		return err
+	}
+
+	property := map[string]any{}
+	if err := json.Unmarshal(raw, &property); err != nil {
+		return err
+	}
+
+	if cellmanifest.IsPath(property) && (declared.Type != "string" || declared.Enum != nil) {
+		return fmt.Errorf("format %s needs type: string and no enum", declared.Format)
+	}
+
+	if declared.Default == nil {
+		p.Required = append(p.Required, name)
+	}
+
+	if p.Properties == nil {
+		p.Properties = map[string]map[string]any{}
+	}
+
+	p.Properties[name] = property
+
+	return nil
+}
+
+func (p parameter) check() error {
+	if p.Description == "" {
+		return fmt.Errorf("it has no description, --help prints the description")
+	}
+
+	if p.MinLength != nil && !p.XSecret {
+		return fmt.Errorf("minLength needs x-secret: true, the key demands a longer secret")
+	}
+
+	if p.XSecret {
+		if err := configgen.CheckSecret(p.Type, p.Format, p.Enum); err != nil {
+			return err
+		}
+
+		if p.Default != nil {
+			return fmt.Errorf("it carries x-secret and a default, git holds no secret")
+		}
+	}
+
+	if p.Format != "" && !slices.Contains(formats, p.Format) {
+		return fmt.Errorf("format %q generates nothing, the formats are %s", p.Format, strings.Join(formats, ", "))
+	}
+
+	return nil
+}
+
+func (p *Parameters) Names() string {
+	return strings.Join(slices.Sorted(maps.Keys(p.Properties)), ", ")
+}
+
+func (p *Parameters) home() string {
+	home := ""
+
+	for _, name := range slices.Sorted(maps.Keys(p.Properties)) {
+		if p.Properties[name]["x-env"] == "HOME" {
+			home = name
+		}
+	}
+
+	return home
+}
+
+func (p *Parameters) AddStateDir(tool string) error {
+	home := p.home()
+	if home == "" {
+		return fmt.Errorf("the tool changes something and no parameter carries x-env: HOME, the default of %s starts with the home directory", StateDir)
+	}
+
+	p.Properties[StateDir] = map[string]any{
+		"type":        "string",
+		"format":      cellmanifest.FormatDirectory,
+		"default":     "{" + home + "}/.local/state/" + tool,
+		"description": "Directory that holds the lock, the log and the list of written files",
+	}
+
+	return nil
+}
+
+func (p *Parameters) Keys(tool string) ([]configgen.Key, error) {
+	properties := map[string]any{}
+	for name, property := range p.Properties {
+		properties[name] = cellmanifest.ConfigProperty(property)
+	}
+
+	schema := map[string]any{"type": "object", "properties": properties}
+	if len(p.Required) > 0 {
+		schema["required"] = p.Required
+	}
+
+	doc := map[string]any{"components": map[string]any{"schemas": map[string]any{"Spec": schema}}}
+
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return nil, fmt.Errorf("writing the config spec: %w", err)
+	}
+
+	binary, err := configgen.FromOpenAPI(raw, tool)
+	if err != nil {
+		return nil, fmt.Errorf("checking the parameters: %w", err)
+	}
+
+	if err := binary.CheckRustNames(); err != nil {
+		return nil, fmt.Errorf("checking the parameters: %w", err)
+	}
+
+	return binary.Config, nil
+}
+
+func (p *Parameters) OfPorts() []portkinds.Parameter {
+	parameters := []portkinds.Parameter{}
+
+	for _, name := range slices.Sorted(maps.Keys(p.Properties)) {
+		format, _ := p.Properties[name]["format"].(string)
+		parameters = append(parameters, portkinds.Parameter{Name: name, Format: format})
+	}
+
+	return parameters
+}
+
+func (s *Spec) readSettings(d document) error {
+	for _, name := range slices.Sorted(maps.Keys(d.Settings)) {
+		if err := s.Settings.Add(name, d.Settings[name]); err != nil {
+			return fmt.Errorf("setting %q: %w", name, err)
+		}
+	}
+
+	if len(s.Settings.Properties) == 0 {
+		return nil
+	}
+
+	if _, err := s.Settings.Keys("program"); err != nil {
+		return fmt.Errorf("settings: %w", err)
+	}
+
+	return nil
+}
+
+func (s *Spec) checkHomeOfChanges() error {
+	if s.Changes() && s.Settings.home() == "" {
+		return fmt.Errorf("settings: a controller changes something and no setting carries x-env: HOME, the default of %s starts with the home directory", StateDir)
+	}
+
+	return nil
+}
