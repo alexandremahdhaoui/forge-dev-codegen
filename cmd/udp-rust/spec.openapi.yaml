@@ -14,7 +14,7 @@ components:
       properties:
         name:
           type: string
-          description: The service name. The crates are <name>-core and <name>-app.
+          description: The name of the program.
         version:
           type: string
           description: The service version.
@@ -33,20 +33,20 @@ components:
         layout:
           type: object
           additionalProperties: true
-          description: The kind's layout. cell names the module directory and defaults to udp. hello names the rpc a session opens with. push lists the rpcs the server sends to a client. ports lists the ports the controller holds, each the name of a port another cell provides or an object naming a port, its kind and its adapters.
+          description: The layout of the cell. calls names the controller method behind each rpc, and hello names the rpc that opens a session. Only a driver has these two keys. cell repeats the name of the directory and may be left out.
         runtime:
           type: object
           additionalProperties: true
           description: The runnable inputs. Unused here.
         protoSpec:
           type: string
-          description: The raw proto3 document. Its messages and its service block decide everything emitted. One rpc is one datagram kind.
+          description: The raw proto3 document. It defines the outside model, and controllers.yaml defines the types of the program. One rpc is one kind of datagram.
         checksum:
           type: string
           description: The source checksum forge-dev computed.
         srcDir:
           type: string
-          description: The cell directory. Every emitted path is relative to it.
+          description: The directory of the cell. A cell in src/driver becomes a driver and a cell in src/adapter becomes a client. Every emitted path is relative to this directory.
       required:
         - name
         - kind

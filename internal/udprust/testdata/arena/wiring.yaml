@@ -1,0 +1,3 @@
+binary: arena
+drivers:
+  udp: { enabled: true }

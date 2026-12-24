@@ -60,7 +60,7 @@ type request struct {
 func (p program) requestOf(test testView, d driver, v vector) (testView, error) {
 	r := request{vector: v, op: d.operations[v.Operation], call: d.calls[v.Operation]}
 
-	if err := r.checkForm(); err != nil {
+	if err := errors.Join(r.refuseSession(), r.checkForm()); err != nil {
 		return test, err
 	}
 
@@ -84,7 +84,7 @@ func (p program) requestOf(test testView, d driver, v vector) (testView, error) 
 			login = "None"
 		}
 
-		test.Controllers = p.controllersOf(d, r.call, controllerView{Never: true}, login)
+		test.Controllers = p.controllersOf(d, login, neverCalled(r.call))
 
 		return test, nil
 	}
@@ -103,7 +103,7 @@ func (p program) requestOf(test testView, d driver, v vector) (testView, error) 
 		login = fmt.Sprintf("Some((%s, Ok(%s)))", configgen.Quote(v.Bearer), configgen.Quote(v.Subject))
 	}
 
-	test.Controllers = p.controllersOf(d, r.call, called, login)
+	test.Controllers = p.controllersOf(d, login, called)
 
 	return test, nil
 }
@@ -298,12 +298,12 @@ func (r *request) readInput(v values, document *restrust.Spec, fields []wire.Fie
 	return err
 }
 
-func (r request) answer(p program, d driver) (controllerView, error) {
+func (r request) answer(p program, d driver) (expectation, error) {
 	if r.refused != "" {
-		return controllerView{Never: true}, r.checkRefusal()
+		return neverCalled(r.call), r.checkRefusal()
 	}
 
-	called := p.argumentsOf(r.call.Method, r.Subject, r.input)
+	called := p.calledWith(r.call, r.Subject, r.input)
 
 	if r.replies() {
 		if r.ExpectedStatus != r.op.Status {

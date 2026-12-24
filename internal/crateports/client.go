@@ -236,14 +236,6 @@ func ResolveSubject(owner string, decl ClientDecl, reply cellmanifest.Message) (
 	return assigns, nil
 }
 
-func RefuseGateReply(owner string, decl ClientDecl) error {
-	if decl.Reply == nil {
-		return nil
-	}
-
-	return clientRefusal(owner, "it declares a reply mapping, the gate hands the whole reply to the controller as its grant")
-}
-
 func SubjectFields() []Source {
 	return []Source{{Name: "id", Type: "String"}}
 }
@@ -295,14 +287,6 @@ func FieldType(field cellmanifest.Field, module string) string {
 	return element
 }
 
-func OwnedExpr(rustType, expr string) string {
-	if rustType == "String" || rustType == "Vec<u8>" {
-		return expr + ".clone()"
-	}
-
-	return expr
-}
-
 func ClientUse(module, item string) string {
 	return "crate::" + module + "::" + item
 }
@@ -340,10 +324,6 @@ func AssignFields(assigns []Assign) []string {
 
 func ClientModule(trait string) string {
 	return rustname.Snake(trait) + "_client"
-}
-
-func ClientFile(trait string) string {
-	return "zz_generated_" + ClientModule(trait) + ".rs"
 }
 
 func ClientSource(shape ClientShape, header string) string {

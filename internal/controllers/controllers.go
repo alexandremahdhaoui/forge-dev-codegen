@@ -75,15 +75,6 @@ func Read(rootDir string) (Spec, error) {
 	return Parse(doc)
 }
 
-func ReadForDriver(cellDir string) (Spec, error) {
-	root, err := RootOf(cellDir, goldenpath.DriverDirectory)
-	if err != nil {
-		return Spec{}, err
-	}
-
-	return Read(root)
-}
-
 func RootOf(cellDir, parent string) (string, error) {
 	cell, err := filepath.Abs(cellDir)
 	if err != nil {

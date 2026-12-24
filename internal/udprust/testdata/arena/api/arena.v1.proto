@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package sample.arena.v1;
+
+service Arena {
+  rpc Hello(Hello) returns (Welcome);
+  rpc Measure(Measures) returns (Measures);
+  rpc Move(Move) returns (Nothing);
+  rpc Leave(Nothing) returns (Nothing);
+  rpc Count(Count) returns (Nothing);
+}
+
+message Hello {
+  string secret = 1;
+}
+
+message Welcome {
+  string greeting = 1;
+}
+
+message Place {
+  string name = 1;
+  uint32 height = 2;
+}
+
+message Measures {
+  bool flag = 1;
+  bytes raw = 2;
+  double ratio = 3;
+  float share = 4;
+  fixed32 fixed_small = 5;
+  fixed64 fixed_large = 6;
+  int32 small = 7;
+  int64 large = 8;
+  sfixed32 signed_fixed_small = 9;
+  sfixed64 signed_fixed_large = 10;
+  sint32 signed_small = 11;
+  sint64 signed_large = 12;
+  uint32 count = 13;
+  uint64 total = 14;
+  string type = 15;
+  Place place = 16;
+}
+
+message Move {
+  string mood = 1;
+  Place place = 2;
+}
+
+message Count {
+  uint64 total = 1;
+  Place place = 2;
+}
+
+message Nothing {}

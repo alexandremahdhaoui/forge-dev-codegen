@@ -1,0 +1,41 @@
+types:
+  Count: { total: integer, place: Place }
+  Entry: { sessionId: bytes, secret: string }
+  Guest: { greeting: string }
+  Listener: { sessionId: bytes }
+  Measures:
+    flag: boolean
+    raw: bytes
+    ratio: number
+    share: number
+    fixedSmall: integer
+    fixedLarge: integer
+    small: integer
+    large: integer
+    signedFixedSmall: integer
+    signedFixedLarge: integer
+    signedSmall: integer
+    signedLarge: integer
+    count: integer
+    total: integer
+    label: string
+    place: { optional: Place }
+  Mood: { enum: [calm, very-loud] }
+  Place: { name: string, height: integer }
+  Step: { sender: bytes, mood: Mood, place: Place }
+  Welcome: { greeting: string }
+controllers:
+  Game:
+    methods:
+      count: { input: Listener, stream: Count }
+      leave: {}
+      measure: { input: Measures, answer: Measures }
+      move: { input: Step }
+  Session:
+    ports:
+      - { kind: verifyToken, name: EntryVerifier, adapters: [secret], spec: { subject: Guest } }
+    methods:
+      open: { input: Entry, answer: Welcome }
+errors:
+  placeIsClosed: { kind: semantic, message: 'the place "{name}" is closed' }
+  secretIsWrong: { kind: authentication, message: the secret is wrong }

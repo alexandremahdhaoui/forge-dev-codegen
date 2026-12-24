@@ -288,36 +288,6 @@ func Read(path string) (Manifest, error) {
 	return m, nil
 }
 
-func ReadAll(dir string) ([]Manifest, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, fmt.Errorf("reading the cell manifests under %q: %w", dir, err)
-	}
-
-	manifests := []Manifest{}
-
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-
-		path := filepath.Join(dir, entry.Name(), FileName)
-
-		if _, err := os.Stat(path); os.IsNotExist(err) {
-			continue
-		}
-
-		m, err := Read(path)
-		if err != nil {
-			return nil, fmt.Errorf("reading the cell manifests under %q: %w", dir, err)
-		}
-
-		manifests = append(manifests, m)
-	}
-
-	return manifests, nil
-}
-
 func Write(path string, m Manifest) error {
 	data, err := Marshal(m)
 	if err != nil {

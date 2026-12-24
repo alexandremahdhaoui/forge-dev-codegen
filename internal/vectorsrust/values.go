@@ -43,7 +43,7 @@ type values struct {
 }
 
 func (p program) valuesOf(d driver) values {
-	return values{program: p, messages: d.messages, defaults: d.kind == kindGrpc}
+	return values{program: p, messages: d.messages, defaults: d.kind != kindRest}
 }
 
 func refusalIn(err error) (string, bool) {

@@ -1,0 +1,205 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//	http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+package udprust_test
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
+)
+
+const (
+	program    = "testdata/arena"
+	driverCell = "src/driver/udp/forge-dev.yaml"
+	clientCell = "src/adapter/arena_client/forge-dev.yaml"
+	callsFile  = "controllers.yaml"
+	protoFile  = "api/arena.v1.proto"
+)
+
+func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
+	root := programtest.Copy(t, program)
+	programtest.Build(t, root)
+	target := t.TempDir()
+
+	programtest.MustCargo(t, root, target, "clippy", "--all-targets", "--", "-D", "warnings")
+	programtest.MustCargo(t, root, target, "test")
+	programtest.CheckLayers(t, root, target)
+
+	const driver = "src/driver/udp/mod.rs"
+
+	for name, wrong := range map[string]struct{ test, old, replacement string }{
+		"a_measure_comes_back":                                                           {"zz_generated_vectors", "flag: message.flag", "flag: !message.flag"},
+		"a_move_gives_the_session_id_to_the_controller":                                  {"zz_generated_vectors", "sender: frame.session_id.to_vec()", "sender: vec![]"},
+		"a_measure_of_an_unknown_session_is_dropped":                                     {"zz_generated_vectors", "if !opens && !self.sessions.follow", "if false && !self.sessions.follow"},
+		"a_count_reaches_its_session":                                                    {"zz_generated_vectors", "wire::COUNT_HASH, events", "wire::HELLO_HASH, events"},
+		"a_wrong_secret_opens_no_session":                                                {"zz_generated_vectors", "Err(cause) => told.drop_from(peer, cause)", "Err(_) => send(&socket, &wire::datagram_of(&frame.session_id, frame.hash, &wire::Welcome::default()).unwrap(), peer).await"},
+		"an_event_reaches_only_its_session_at_the_latest_address_of_the_session":         {"arena", "peer.address = address;", "let _ = (peer, address);"},
+		"a_second_hello_ends_the_events_of_the_first_one":                                {"arena", ".filter(|peer| peer.hellos == hellos)", ".filter(|peer| peer.hellos >= hellos)"},
+		"a_full_driver_refuses_a_new_session_and_still_accepts_a_known_one":              {"arena", " || peers.contains_key(session_id)", " || !peers.contains_key(session_id)"},
+		"a_controller_reads_the_session_id_and_a_method_without_an_answer_sends_nothing": {"arena", "Ok(None) => {}", "Ok(None) => send(&socket, datagram, peer).await"},
+		"a_datagram_that_breaks_the_frame_gets_no_answer":                                {"arena", "frame.version != wire::SCHEMA_VERSION", "frame.version == 0"},
+	} {
+		right := programtest.Read(t, root, driver)
+		programtest.Change(t, root, driver, wrong.old, wrong.replacement)
+
+		out, err := programtest.Cargo(t, root, target, "test", "--test", wrong.test, "--", "--exact", name)
+		if err == nil || !strings.Contains(out, name+" ... FAILED") {
+			t.Errorf("the test %s accepts a wrong driver: %v\n%s", name, err, out)
+		}
+
+		programtest.Write(t, root, driver, right)
+	}
+}
+
+const answerOnly = `errors: { secretIsWrong: { kind: authentication, message: the secret is wrong } }
+types:
+  Entry: { secret: string }
+  Guest: { greeting: string }
+  Welcome: { greeting: string }
+controllers:
+  Session:
+    ports: [{ kind: verifyToken, name: EntryVerifier, adapters: [secret], spec: { subject: Guest } }]
+    methods: { open: { input: Entry, answer: Welcome } }
+`
+
+func TestADriverWithoutSessionsAndAClientOfOneRpcCompile(t *testing.T) {
+	root := programtest.Copy(t, program)
+
+	for _, file := range []string{"tests", "src/controller/game_controller.rs"} {
+		if err := os.RemoveAll(root + "/" + file); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	programtest.Change(t, root, "src/controller/session_controller.rs", "String::from_utf8_lossy(&input.session_id)", "input.secret")
+	programtest.Write(t, root, callsFile, answerOnly)
+	programtest.Write(t, root, protoFile, `syntax = "proto3";
+package sample.arena.v2;
+service Arena { rpc Hello(Hello) returns (Welcome); }
+message Hello { string secret = 1; }
+message Welcome { string greeting = 1; }
+`)
+	programtest.Write(t, root, driverCell, `name: arena
+kind: udp
+proto: { specPath: ../../../api/arena.v1.proto }
+layout: { calls: { Hello: { method: Session.open } } }
+`)
+
+	built := programtest.Build(t, root)
+	if driver := built["src/driver/udp/mod.rs"]; strings.Contains(driver, "ession_id: SessionId") || strings.Contains(built["src/driver/udp/zz_generated_cell.yaml"], "max_sessions") {
+		t.Errorf("a driver without the key hello knows sessions\n%s", driver)
+	}
+
+	programtest.MustCargo(t, root, t.TempDir(), "clippy", "--all-targets", "--", "-D", "warnings")
+}
+
+func TestWhatADatagramCannotDoIsRefusedByName(t *testing.T) {
+	const (
+		move  = "    Move: { method: Game.move, request: { sender: sessionId } }\n"
+		hello = "  hello: Hello\n"
+	)
+
+	for what, tc := range map[string]struct{ cell, file, old, replacement, want string }{
+		"an rpc without an entry":                  {"driver/udp", driverCell, move, "", "the rpc Move has no entry in calls"},
+		"an entry without an rpc":                  {"driver/udp", driverCell, "    Leave: {", "    leave: {", "calls names leave, the rpcs are"},
+		"a field that no message fills":            {"driver/udp", driverCell, ", request: { sender: sessionId } }", " }", "Step.sender gets no value"},
+		"a hello that names no rpc":                {"driver/udp", driverCell, hello, "  hello: Enter\n", "layout.hello names Enter, the rpcs are Count, Hello, Leave, Measure, Move"},
+		"a hello without a name":                   {"driver/udp", driverCell, hello, "  hello: \"\"\n", "hello is the name of the rpc that opens a session"},
+		"events without a session":                 {"driver/udp", driverCell, hello, "", "rpc Count calls Game.count: the method gives a stream, and only an open session receives events, name the rpc that opens a session in layout.hello"},
+		"a hello that gives a stream":              {"driver/udp", driverCell, hello, "  hello: Count\n", "the rpc in layout.hello answers one message"},
+		"an event with an answer":                  {"driver/udp", protoFile, "rpc Count(Count) returns (Nothing)", "rpc Count(Count) returns (Welcome)", "the server sends Count, and nobody answers with Welcome"},
+		"a method that changes something":          {"driver/udp", callsFile, "  Game:\n    methods:\n      count: { input: Listener, stream: Count }\n      leave: {}", "  Game:\n    ports: [{ kind: writeFile, spec: { directory: homeDir } }]\n    methods:\n      count: { input: Listener, stream: Count }\n      leave: { changes: true }", "only a command can show the changes"},
+		"a method that needs a subject":            {"driver/udp", callsFile, "leave: {}", "leave: { subject: true }", "a datagram carries no ticket"},
+		"a reply without an answer":                {"driver/udp", callsFile, "measure: { input: Measures, answer: Measures }", "measure: { input: Measures }", "the rpc answers Measures, and the method has no answer"},
+		"a key of the old layout":                  {"driver/udp", driverCell, hello, hello + "  push: [Count]\n", `unknown key "push"`},
+		"a list in a message":                      {"driver/udp", protoFile, "  string secret = 1;", "  repeated string secret = 1;", `field "secret" of message "Hello" is repeated`},
+		"a second session id":                      {"driver/udp", protoFile, "  string secret = 1;", "  string session_id = 1;", `field "session_id" of message "Hello" repeats the session id`},
+		"a package without a version":              {"driver/udp", protoFile, "sample.arena.v1", "sample.arena", `the package "sample.arena" has no version`},
+		"two rpcs with one hash":                   {"driver/udp", protoFile, "  rpc Leave(Nothing) returns (Nothing);", "  rpc " + twinOf("Hello") + "(Nothing) returns (Nothing);", "both have the function hash"},
+		"calls of a client":                        {"adapter/arena_client", clientCell, "arena.v1.proto\n", "arena.v1.proto\nlayout: { calls: {} }\n", "a client calls no controller"},
+		"a hello of a client":                      {"adapter/arena_client", clientCell, "arena.v1.proto\n", "arena.v1.proto\nlayout: { hello: Hello }\n", "only a driver opens sessions"},
+		"a client without the crate of its wire":   {"adapter/arena_client", "Cargo.toml", "\nprost = ", "\nother-prost = ", "Cargo.toml names no prost under [dependencies]"},
+		"a driver without the crate of its socket": {"driver/udp", "Cargo.toml", "\ntokio = ", "\nother-tokio = ", "Cargo.toml names no tokio under [dependencies]"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			root := programtest.Copy(t, program)
+
+			if strings.Contains(tc.replacement, "changes: true") {
+				programtest.Change(t, root, callsFile, "types:\n", "settings:\n  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }\ntypes:\n")
+			}
+
+			if strings.Contains(tc.replacement, "subject: true") {
+				programtest.Change(t, root, callsFile, "errors:\n", "login: { adapters: [secret] }\nerrors:\n")
+			}
+
+			programtest.Change(t, root, tc.file, tc.old, tc.replacement)
+
+			_, err := programtest.GenerateCell(t, root, tc.cell)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("wanted a refusal that holds %q, got %v", tc.want, err)
+			}
+
+			t.Log(err)
+		})
+	}
+}
+
+func twinOf(rpc string) string {
+	const service = "sample.arena.v1.Arena/"
+
+	for name := "Twin"; ; name += "a" {
+		if udprust.FunctionHash(service+name) == udprust.FunctionHash(service+rpc) {
+			return name
+		}
+	}
+}
+
+func TestTheHashOfAnRpcIsTheFoldedFNVOfItsFullName(t *testing.T) {
+	for method, want := range map[string]uint8{"": 0x81 ^ 0x1c ^ 0x9d ^ 0xc5, "a": 0xe4 ^ 0x0c ^ 0x29 ^ 0x2c, "foobar": 0xbf ^ 0x9c ^ 0xf9 ^ 0x68} {
+		if got := udprust.FunctionHash(method); got != want {
+			t.Errorf("the hash of %q is %d, want %d", method, got, want)
+		}
+	}
+}
+
+func TestTheManifestsNameTheCallsOfTheDriverAndTheRpcsOfTheClient(t *testing.T) {
+	root := programtest.Copy(t, program)
+
+	for cell, wanted := range map[string][]string{
+		"driver/udp":           {"protocol: UDP", "- Game.count", "- Session.open", "type: UdpDriver", "module: driver::udp", "max_sessions:"},
+		"adapter/arena_client": {"trait: ArenaClient", "module: port::arena_client", "type: ArenaUdpClient", "name: Move", "type: Place", "module: types::arena_messages", "session_id:"},
+	} {
+		files, err := programtest.GenerateCell(t, root, cell)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		manifest := files["src/"+cell+"/zz_generated_cell.yaml"]
+
+		for _, want := range wanted {
+			if !strings.Contains(manifest, want) {
+				t.Errorf("the manifest of %s lacks %q\n%s", cell, want, manifest)
+			}
+		}
+
+		for _, old := range []string{"controllers:", "\n      requires:"} {
+			if strings.Contains(manifest, old) {
+				t.Errorf("the manifest of %s still holds %q\n%s", cell, old, manifest)
+			}
+		}
+	}
+}

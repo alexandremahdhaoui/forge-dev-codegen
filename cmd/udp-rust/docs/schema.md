@@ -1,6 +1,6 @@
 # udp-rust Configuration
 
-Emits the rust skeleton of one UDP datagram service from its proto file. It writes prost message types, a codec that frames the udplb layout, a controller trait, a listening driver and a client adapter.
+Emits a UDP driver or a UDP client of one Rust program from a proto document. A cell in src/driver becomes a server that calls the controllers of the program and sends their events to each open session. A cell in src/adapter becomes a client for another program.
 
 > Full OpenAPI specification: [spec.openapi.yaml](../spec.openapi.yaml)
 

@@ -12,26 +12,9 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
-
-const secretGateProto = `syntax = "proto3";
-package door.v1;
-
-service DoorDatagram {
-  rpc Knock(Hello) returns (Welcome);
-}
-
-message Hello {
-  string password = 1;
-}
-
-message Welcome {
-  string greeting = 1;
-}
-`
 
 func TestNoGeneratorAndNoGeneratedFileComparesASecretWithAnEqualitySign(t *testing.T) {
 	sources, secrets := generatedSecretCells(t)
@@ -166,31 +149,12 @@ func secretParameters(t *testing.T, crate string) []string {
 func generatedSecretCells(t *testing.T) (map[string]string, []string) {
 	t.Helper()
 
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "Cargo.toml"), []byte("[dependencies]\naws-lc-rs = \"1\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
 	sources := map[string]string{}
 
-	for path, content := range programtest.Build(t, programtest.Copy(t, "../internal/restrust/testdata/players")) {
-		sources["the generated program "+path] = content
-	}
-
-	adapters := []string{udprust.GateAdapterSecret}
-
-	udp, err := udprust.Generate([]byte(secretGateProto), udprust.Options{
-		Service: "door",
-		Hello:   "Knock",
-		Gate:    udprust.GateSpec{Field: "password", Adapters: &adapters},
-		SrcDir:  root,
-	})
-	if err != nil {
-		t.Fatalf("generating the udp cell: %v", err)
-	}
-
-	for _, f := range udp {
-		sources["the generated udp cell "+f.Path] = f.Content
+	for _, program := range []string{"restrust/testdata/players", "udprust/testdata/arena"} {
+		for path, content := range programtest.Build(t, programtest.Copy(t, "../internal/"+program)) {
+			sources[program+"/"+path] = content
+		}
 	}
 
 	secrets := []string{}

@@ -257,7 +257,11 @@ func TestADriverFindsTheFileAtTheRootAndRefusesAWrongPlace(t *testing.T) {
 		}
 	}
 
-	if spec, err := controllers.ReadForDriver(filepath.Join(root, "src", "driver", "rest")); err != nil || len(spec.Controllers) != 2 {
+	if got, err := controllers.RootOf(filepath.Join(root, "src", "driver", "rest"), goldenpath.DriverDirectory); err != nil || got != root {
+		t.Fatalf("the root of the driver is %s and the error is %v", got, err)
+	}
+
+	if spec, err := controllers.Read(root); err != nil || len(spec.Controllers) != 2 {
 		t.Fatalf("the driver reads %d controllers and the error is %v", len(spec.Controllers), err)
 	}
 
@@ -265,7 +269,7 @@ func TestADriverFindsTheFileAtTheRootAndRefusesAWrongPlace(t *testing.T) {
 		"src/rest":         "src/rest is not a directory of the layout, move its files to src/driver/rest",
 		"src/adapter/rest": "this generator fills a directory of src/driver and not src/adapter/rest",
 	} {
-		if _, err := controllers.ReadForDriver(filepath.Join(root, cell)); err == nil || err.Error() != want {
+		if _, err := controllers.RootOf(filepath.Join(root, cell), goldenpath.DriverDirectory); err == nil || err.Error() != want {
 			t.Errorf("the cell %s gives the error %v, want %s", cell, err, want)
 		}
 	}

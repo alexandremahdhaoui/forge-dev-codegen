@@ -186,7 +186,7 @@ func TestVectorsWithoutADriverOrInAnotherDirectoryAreRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := programtest.GenerateVectors(t, root); err == nil || !strings.Contains(err.Error(), "src/driver holds no cell of the kind rest or grpc") {
+	if _, err := programtest.GenerateVectors(t, root); err == nil || !strings.Contains(err.Error(), "src/driver holds no cell of the kind rest, grpc or udp") {
 		t.Errorf("a program without a driver was accepted: %v", err)
 	}
 }
