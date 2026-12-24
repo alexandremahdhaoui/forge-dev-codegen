@@ -304,7 +304,7 @@ async fn an_address_that_cannot_be_read_is_never_shown() {
 
     assert_eq!(
         error.to_string(),
-        "binding the hello_datagram udp driver to an address that is hidden, because it is no IP address with a port"
+        "binding the hello_datagram udp driver to an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080"
     );
 }
 

@@ -502,7 +502,7 @@ pub struct {{ .ClientConfig }} {
 
 #[derive(Debug, thiserror::Error)]
 pub enum {{ .ClientSetupError }} {
-    #[error("reading the endpoint of the {{ .ServiceSnake }} grpc client, which is hidden, because it is no URL")]
+    #[error("reading the endpoint of the {{ .ServiceSnake }} grpc client, which is hidden, because it is no URL like http://127.0.0.1:8080")]
     Endpoint {
         #[source]
         source: tonic::transport::Error,
@@ -632,7 +632,7 @@ impl Default for {{ .DriverConfig }} {
 fn readable(address: &str) -> &str {
     match address.parse::<std::net::SocketAddr>() {
         Ok(_) => address,
-        Err(_) => "an address that is hidden, because it is no IP address with a port",
+        Err(_) => "an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080",
     }
 }
 

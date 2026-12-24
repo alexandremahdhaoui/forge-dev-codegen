@@ -891,7 +891,7 @@ fn error_chain(error: &dyn std::error::Error) -> String {
         {{ .Var }}
             .bind()
             .await
-            .context("binding the {{ .Name }} driver")?;
+            .context("binding the {{ .Name }} driver{{ if .Settings }}, which reads {{ range $i, $s := .Settings }}{{ if $i }}, {{ end }}{{ $s }}{{ end }} or the config file{{ end }}")?;
 
         {{ .Var }}
             .announce()

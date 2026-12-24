@@ -765,10 +765,11 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		}
 	})
 
-	t.Run("an address that cannot be read is never shown, because it can be a secret", func(t *testing.T) {
+	t.Run("an address that cannot be read is never shown, and the message names its setting and a right address", func(t *testing.T) {
 		m := tool.inNewHome(t)
 
-		const hidden = "memo: binding the rest driver: binding the http driver to an address that is hidden, because it is no IP address with a port: "
+		const hidden = "memo: binding the rest driver, which reads --rest-addr, MEMO_REST_ADDR or the config file: " +
+			"binding the http driver to an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080: "
 
 		for _, words := range [][]string{{"serve", "--rest-addr=typed-secret"}, {"serve"}} {
 			if got := m.run(t, "", words...); got.code != 1 || !strings.HasPrefix(got.err, hidden) || strings.Contains(got.err, "typed-secret") {

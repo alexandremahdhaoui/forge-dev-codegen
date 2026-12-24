@@ -1402,7 +1402,7 @@ impl Default for {{ .DriverConfig }} {
 fn readable(address: &str) -> &str {
     match address.parse::<std::net::SocketAddr>() {
         Ok(_) => address,
-        Err(_) => "an address that is hidden, because it is no IP address with a port",
+        Err(_) => "an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080",
     }
 }
 

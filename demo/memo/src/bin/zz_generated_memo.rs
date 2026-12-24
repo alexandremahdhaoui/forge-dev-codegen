@@ -416,7 +416,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<()> {
         rest_driver
             .bind()
             .await
-            .context("binding the rest driver")?;
+            .context("binding the rest driver, which reads --rest-addr, MEMO_REST_ADDR or the config file")?;
 
         rest_driver
             .announce()

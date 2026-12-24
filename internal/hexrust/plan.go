@@ -85,6 +85,7 @@ type driverPlan struct {
 	ConfigType  string
 	EnabledVar  string
 	Fields      []fieldPlan
+	Settings    []string
 	Controllers []string
 }
 
@@ -367,6 +368,8 @@ func planDrivers(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map
 				Name: field,
 				Expr: readExpr(key, declared.Type),
 			})
+
+			dp.Settings = append(dp.Settings, "--"+FlagName(key), EnvName(p.Binary, key))
 
 			p.Keys = append(p.Keys, declaredKey(key, fmt.Sprintf("driver %q", name), declared))
 		}

@@ -429,7 +429,7 @@ func TestAServerThatCannotStartReturnsExitCodeOneAndTheWholeErrorChain(t *testin
 		t.Errorf("the program returned exit code %d, want 1\n%s", code, out)
 	}
 
-	want := "line-node: binding the line driver: listening on " + address + ": Address already in use"
+	want := "line-node: binding the line driver, which reads --line-addr, LINE_NODE_LINE_ADDR or the config file: listening on " + address + ": Address already in use"
 	if !strings.HasPrefix(string(out), want) {
 		t.Errorf("stderr\n got %q\nwant %q", out, want)
 	}

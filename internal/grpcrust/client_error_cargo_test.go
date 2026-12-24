@@ -82,7 +82,7 @@ async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
 
     assert_eq!(
         driver.bind().await.expect_err("a refused address").to_string(),
-        "binding the hello grpc driver to an address that is hidden, because it is no IP address with a port"
+        "binding the hello grpc driver to an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080"
     );
 
     let config = HelloGrpcClientConfig {
@@ -91,7 +91,7 @@ async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
 
     assert_eq!(
         HelloGrpcClient::new(config).err().expect("a refused endpoint").to_string(),
-        "reading the endpoint of the hello grpc client, which is hidden, because it is no URL"
+        "reading the endpoint of the hello grpc client, which is hidden, because it is no URL like http://127.0.0.1:8080"
     );
 }
 
