@@ -214,7 +214,7 @@ func (k Kind) checkShownWords() error {
 					return fmt.Errorf("shows: %w", err)
 				}
 
-				if slices.ContainsFunc(call.Shows, func(line string) bool { return strings.Contains(line, wanted) }) {
+				if slices.ContainsFunc(call.Shows, func(line string) bool { return strings.HasPrefix(line, wanted) }) {
 					recognized = true
 					seen[words] = true
 				}
@@ -236,14 +236,18 @@ func (k Kind) checkShownWords() error {
 }
 
 func (t Table) ShownWords(port CommandPort) []string {
+	return t.kinds[port.Kind].shownWords(port.Settings)
+}
+
+func (k Kind) shownWords(settings map[string]string) []string {
 	parameters := map[string]string{}
-	for setting, parameter := range port.Settings {
+	for setting, parameter := range settings {
 		parameters[setting] = "{" + parameter + "}"
 	}
 
 	words := []string{}
 
-	for _, pattern := range t.kinds[port.Kind].Shows {
+	for _, pattern := range k.Shows {
 		text, err := expand(pattern, parameters)
 		if err != nil {
 			continue
@@ -460,11 +464,33 @@ func (t Table) resolveCommand(language string, command Command, parameters []Par
 			return commandPorts{}, fmt.Errorf("two ports lead to the function %s, first %s and then %s, a command names each function once", function.name, other, function.describe())
 		}
 
+		if err := refuseSharedWords(resolved.functions, function); err != nil {
+			return commandPorts{}, err
+		}
+
 		entries[function.name] = function.describe()
 		resolved.functions = append(resolved.functions, function)
 	}
 
 	return resolved, nil
+}
+
+func refuseSharedWords(earlier []portFunction, function portFunction) error {
+	for _, other := range earlier {
+		for _, first := range other.shownWords() {
+			for _, second := range function.shownWords() {
+				if strings.HasPrefix(first, second) || strings.HasPrefix(second, first) {
+					return fmt.Errorf("%s shows %q and %s shows %q, so nobody can tell the two changes apart", other.describe(), first, function.describe(), second)
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+func (f portFunction) shownWords() []string {
+	return f.kind.shownWords(f.parameters)
 }
 
 func (f portFunction) describe() string {

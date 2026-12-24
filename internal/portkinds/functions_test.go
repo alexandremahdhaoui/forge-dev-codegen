@@ -1,6 +1,7 @@
 package portkinds
 
 import (
+	"maps"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -129,6 +130,67 @@ func TestTheShownWordsOfAPortNameTheParametersOfTheTool(t *testing.T) {
 		if got := strings.Join(embeddedTable(t).ShownWords(port), " | "); got != want {
 			t.Errorf("%s shows %q, want %q", port.Kind, got, want)
 		}
+	}
+}
+
+func everyChangeOfOneDirectoryAndOneProgram() []CommandPort {
+	return []CommandPort{
+		{Kind: "gitClone", Settings: map[string]string{"directory": "homeDir", "program": "crontabProgram"}},
+		{Kind: "gitMoveBranch", Settings: map[string]string{"repository": "homeDir", "program": "crontabProgram"}},
+		{Kind: "gitPush", Settings: map[string]string{"repository": "homeDir", "program": "crontabProgram"}},
+		{Kind: "removeManagedFile", Settings: map[string]string{"directory": "homeDir"}},
+		{Kind: "runProgram", Settings: map[string]string{"program": "crontabProgram"}},
+		{Kind: "writeCronTable", Settings: map[string]string{"program": "crontabProgram"}},
+		{Kind: "writeFile", Settings: map[string]string{"directory": "homeDir"}},
+		{Kind: "writeManagedFile", Settings: map[string]string{"directory": "homeDir"}},
+	}
+}
+
+func TestEveryKindOfAChangeShowsItsOwnWordsAndNamesItsTarget(t *testing.T) {
+	table := embeddedTable(t)
+	ports := everyChangeOfOneDirectoryAndOneProgram()
+	owners := map[string]string{}
+
+	for _, name := range sortedKeys(table.Functions().kinds) {
+		if table.kinds[name].Undo != "" && !slices.ContainsFunc(ports, func(port CommandPort) bool { return port.Kind == name }) {
+			t.Errorf("the kind %s changes something and is missing in this test", name)
+		}
+	}
+
+	for _, port := range ports {
+		for _, words := range table.ShownWords(port) {
+			if owner, taken := owners[words]; taken {
+				t.Errorf("%s and %s show the same words %q", owner, port.Kind, words)
+			}
+
+			owners[words] = port.Kind
+
+			if !strings.Contains(words, "{homeDir}") && !strings.Contains(words, "{crontabProgram}") {
+				t.Errorf("the words %q of %s name no target", words, port.Kind)
+			}
+		}
+	}
+
+	if _, err := table.ResolveCommands(Rust, writeFileCell(ports...)); err != nil {
+		t.Errorf("one command cannot hold every change: %v", err)
+	}
+}
+
+func TestTwoPortsOfACommandThatShowTheSameWordsAreRefused(t *testing.T) {
+	table := embeddedTable(t)
+	table.kinds = maps.Clone(table.kinds)
+	other := table.kinds["writeManagedFile"]
+	other.Shows = []string{"create"}
+	table.kinds["writeManagedFile"] = other
+
+	_, err := table.ResolveCommands(Rust, writeFileCell(
+		CommandPort{Kind: "writeFile", Settings: map[string]string{"directory": "homeDir"}},
+		CommandPort{Kind: "writeManagedFile", Settings: map[string]string{"directory": "homeDir"}},
+	))
+
+	want := `command "apply": writeFile with directory homeDir shows "create {homeDir}/" and writeManagedFile with directory homeDir shows "create", so nobody can tell the two changes apart`
+	if err == nil || err.Error() != want {
+		t.Fatalf("want %q\ngot  %v", want, err)
 	}
 }
 

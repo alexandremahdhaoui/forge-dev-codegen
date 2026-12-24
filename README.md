@@ -124,7 +124,7 @@ its name. Each value below `spec` names a parameter of the tool.
 kind: writeManagedFile
 undo: restore
 function: write_managed_file_in_{directory}
-shows: ["create {directory}/", "change {directory}/"]
+shows: ["create managed {directory}/", "change managed {directory}/"]
 spec:
   directory: { type: directory }
 takes:
@@ -133,8 +133,10 @@ takes:
   - { name: content, type: bytes }
 ```
 
-`shows` holds the words that a command prints for this change. The
-coverage linter looks for these words in the expected output of a case.
+`shows` holds the words that open the line of this change in the list of a
+command. The coverage linter looks for a line of the expected output that
+starts with these words. Each kind has its own words, and the generator
+refuses two ports of one command whose lines start with the same words.
 `undo` says how a change goes back. A kind without `undo` only reads.
 
 | `undo` | Meaning | Order in a run |

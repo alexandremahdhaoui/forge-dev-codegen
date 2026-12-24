@@ -1,7 +1,7 @@
 kind: gitClone
 undo: keep
 function: git_clone_in_{directory}
-shows: [" to {directory}/"]
+shows: ["clone into {directory}/"]
 spec:
   directory: { type: directory }
   program: { type: program }
