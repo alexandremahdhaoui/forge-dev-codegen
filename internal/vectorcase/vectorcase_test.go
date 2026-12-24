@@ -78,14 +78,80 @@ func TestACaseHoldsTheDirectoryTheCommandAndTheExpectation(t *testing.T) {
 	want := []vectorcase.Case{
 		{
 			Name: "edit_starts_the_editor", Line: 1, Run: []string{"edit", "--text=b"}, Stdin: "y\n", Stdout: "Done\n",
+			Given:   map[string][]string{"text": {"b"}},
 			Files:   []vectorcase.File{{Path: "editor", Text: "#!/bin/sh\n"}, {Path: "noteDir/a.txt", Text: "old\n"}},
 			Changed: []vectorcase.Change{{Path: "noteDir/a.txt"}, {Path: "noteDir/deep/b.txt", Text: &text}},
 			Modes:   map[string]string{"noteDir/deep/b.txt": "600"},
 		},
-		{Name: "edit_again", Line: 13, After: "edit_starts_the_editor", Run: []string{"edit"}, Stderr: "no\n", Exit: 1},
+		{Name: "edit_again", Line: 13, After: "edit_starts_the_editor", Run: []string{"edit"}, Given: map[string][]string{}, Stderr: "no\n", Exit: 1},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+func TestTheWordsOfARunAreReadLikeTheGeneratedParserReadsThem(t *testing.T) {
+	for name, test := range map[string]struct {
+		run   string
+		given map[string][]string
+		help  bool
+	}{
+		"a value after the flag":             {"--text, b", map[string][]string{"text": {"b"}}, false},
+		"a value that looks like a flag":     {"--text, --editor=vim", map[string][]string{"text": {"--editor=vim"}}, false},
+		"a value that looks like help":       {"--text, --help", map[string][]string{"text": {"--help"}}, false},
+		"a flag that appears twice":          {"--text=a, --text, b", map[string][]string{"text": {"a", "b"}}, false},
+		"a switch that takes no next word":   {"--yes, --text=b", map[string][]string{"text": {"b"}, "yes": {"true"}}, false},
+		"a switch with a value":              {"--yes=false", map[string][]string{"yes": {"false"}}, false},
+		"the long flag of the help":          {"--text=b, --help", map[string][]string{"text": {"b"}}, true},
+		"the short flag of the help":         {"-h", map[string][]string{}, true},
+		"the short flag before another word": {"-hx", map[string][]string{}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := vectorcase.Read([]byte(strings.Replace(sample, "run: [edit]", "run: [edit, "+test.run+"]", 1)), declared(t))
+			if err != nil {
+				t.Fatalf("reading the cases: %v", err)
+			}
+
+			if c := got[1]; !reflect.DeepEqual(c.Given, test.given) || c.Help != test.help {
+				t.Fatalf("got %q with help %t, want %q with help %t", c.Given, c.Help, test.given, test.help)
+			}
+		})
+	}
+}
+
+func TestARunTakesEveryFlagOfTheGeneratedLoader(t *testing.T) {
+	tool, _, err := clirust.ReadCell("../../demo/memo", "cli")
+	if err != nil {
+		t.Fatalf("reading the demo tool: %v", err)
+	}
+
+	for flag, want := range map[string]string{
+		"--sqlite-path={homeDir}/server.db": "",
+		"--memo-store=memory":               "",
+		"--memory-capacity=3":               "",
+		"--driver-rest=false":               `run holds "--driver-rest=false", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-store, --memory-capacity, --sqlite-path, --state-dir, --title`,
+	} {
+		_, err := vectorcase.Read([]byte("a:\n  run: [show, \""+flag+"\"]\n  expect: { exit: 1 }\n"), tool)
+		if (want == "" && err != nil) || (want != "" && (err == nil || !strings.HasSuffix(err.Error(), want))) {
+			t.Errorf("%s gives %v, want %q", flag, err, want)
+		}
+	}
+}
+
+func TestAFileKeepsEachOfItsBytes(t *testing.T) {
+	const every = "/wCAYUZG"
+
+	doc := strings.Replace(sample, `"old\n"`, "!!binary "+every, 1)
+	doc = strings.Replace(doc, `"new\n"`, "!!binary "+every, 1)
+
+	got, err := vectorcase.Read([]byte(doc), declared(t))
+	if err != nil {
+		t.Fatalf("reading the cases: %v", err)
+	}
+
+	const want = "\xff\x00\x80aFF"
+	if got[0].Files[1].Text != want || *got[0].Changed[1].Text != want {
+		t.Fatalf("got %q and %q, want %q", got[0].Files[1].Text, *got[0].Changed[1].Text, want)
 	}
 }
 
@@ -118,6 +184,7 @@ func TestACaseThatGeneratesNothingIsRefusedByNameAndLine(t *testing.T) {
 		"a misspelled place in an output":     {`stdout: "Done\n"`, `stdout: "{notedir}/a\n"`, `line 8: case "edit_starts_the_editor": "{notedir}/a\n" holds {notedir}, which is no place`},
 		"an example that nobody finished":     {`stdout: "Done\n"`, `stdout: "<REPLACE the output of the command>\n"`, `line 8: case "edit_starts_the_editor": "<REPLACE the output of the command>\n" still holds a part of an example, replace it`},
 		"an example of a path":                {"    noteDir/a.txt: \"old\\n\"", "    noteDir/<REPLACE name of a file>: \"old\\n\"", `line 4: case "edit_starts_the_editor": "noteDir/<REPLACE name of a file>" still holds a part of an example, replace it`},
+		"bytes in an output":                  {`stdout: "Done\n"`, "stdout: !!binary /w==", `line 8: case "edit_starts_the_editor": expect.stdout holds !!binary, only files and expect.files hold bytes`},
 		"no expectation":                      {"  expect: { stderr: \"no\\n\", exit: 1 }\n", "", `case "edit_again": it has no expect, expect holds what the command prints and changes`},
 		"an empty expectation":                {"{ stderr: \"no\\n\", exit: 1 }", "{}", `line 16: case "edit_again": expect is empty`},
 		"an exit code that is the default":    {"exit: 1", "exit: 0", `line 16: case "edit_again": expect.exit is 0, a missing key means the same, so remove it`},

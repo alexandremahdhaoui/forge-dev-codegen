@@ -27,7 +27,6 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
 const Path = "cases/cases.yaml"
@@ -38,6 +37,8 @@ type Case struct {
 	After   string
 	Files   []File
 	Run     []string
+	Given   map[string][]string
+	Help    bool
 	Stdin   string
 	Stdout  string
 	Stderr  string
@@ -57,7 +58,7 @@ type Change struct {
 }
 
 func (c Case) Succeeds() bool {
-	return c.Exit == 0
+	return c.Exit == 0 && !c.Help
 }
 
 type declaredCase struct {
@@ -76,7 +77,7 @@ type expectation struct {
 	Stdout string         `json:"stdout"`
 }
 
-const modeOfANewFile = "644"
+const ModeOfANewFile = "644"
 
 var (
 	caseName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -111,11 +112,11 @@ func Read(doc []byte, tool clirust.Declaration) ([]Case, error) {
 	names := root.Content[0].Content
 
 	for i := 0; i < len(names); i += 2 {
-		c, err := caseOf(names[i].Value, held[names[i].Value], tool)
-		if err == nil {
-			err = checkTexts(names[i+1], tool)
+		if err := checkTexts(names[i+1], tool); err != nil {
+			return nil, atItsLine(names[i], names[i+1], err)
 		}
 
+		c, err := caseOf(names[i].Value, held[names[i].Value], names[i+1], tool)
 		if err != nil {
 			return nil, atItsLine(names[i], names[i+1], err)
 		}
@@ -137,7 +138,7 @@ func atItsLine(name, held *document.Node, err error) error {
 	return fmt.Errorf("line %d: case %q: %w", lineOf(name, held, err.Error()), name.Value, err)
 }
 
-func caseOf(name string, raw json.RawMessage, tool clirust.Declaration) (Case, error) {
+func caseOf(name string, raw json.RawMessage, node *document.Node, tool clirust.Declaration) (Case, error) {
 	if !caseName.MatchString(name) {
 		return Case{}, fmt.Errorf("a name is lowercase letters, digits and underscores")
 	}
@@ -160,7 +161,8 @@ func caseOf(name string, raw json.RawMessage, tool clirust.Declaration) (Case, e
 		return Case{}, fmt.Errorf("run starts with %q, the commands are %s", d.Run[0], commandsOf(tool))
 	}
 
-	if err := checkFlags(d.Run[1:], command, tool); err != nil {
+	c := Case{Name: name, After: d.After, Run: d.Run, Stdin: d.Stdin}
+	if err := c.readWords(tool.KeysOf(command)); err != nil {
 		return Case{}, err
 	}
 
@@ -168,7 +170,12 @@ func caseOf(name string, raw json.RawMessage, tool clirust.Declaration) (Case, e
 		return Case{}, fmt.Errorf("it has no expect, expect holds what the command prints and changes")
 	}
 
-	c := Case{Name: name, After: d.After, Run: d.Run, Stdin: d.Stdin}
+	b, err := bytesOf(node)
+	if err != nil {
+		return Case{}, err
+	}
+
+	replaceTexts(d.Files, b.Files)
 
 	for _, path := range slices.Sorted(maps.Keys(d.Files)) {
 		if err := checkPath(path, tool); err != nil {
@@ -187,33 +194,63 @@ func caseOf(name string, raw json.RawMessage, tool clirust.Declaration) (Case, e
 		c.Files = append(c.Files, File{Path: path, Text: *text})
 	}
 
-	return c, c.expect(d.Expect, tool)
+	return c, c.expect(d.Expect, b.Expect.Files, tool)
 }
 
-func checkFlags(words []string, command cellmanifest.Command, tool clirust.Declaration) error {
-	flags := []string{}
+func (c *Case) readWords(keys []configgen.Key) error {
+	c.Given = map[string][]string{}
 
-	for _, key := range tool.Keys {
-		if slices.Contains(command.Parameters, key.Name) {
-			flags = append(flags, "--"+key.Flag)
-		}
-	}
+	for words := c.Run[1:]; len(words) > 0; words = words[1:] {
+		flag, value, holdsValue := strings.Cut(words[0], "=")
 
-	for _, word := range words {
-		flag, _, _ := strings.Cut(word, "=")
-		if strings.HasPrefix(flag, "--") && flag != "--help" && !slices.Contains(flags, flag) {
-			return fmt.Errorf("run holds %q, the flags of the command %s are %s", word, command.Name, strings.Join(slices.Sorted(slices.Values(flags)), ", "))
+		if flag == "--help" || strings.HasPrefix(flag, "-h") {
+			c.Help = true
+
+			continue
 		}
+
+		if !strings.HasPrefix(flag, "--") {
+			continue
+		}
+
+		at := slices.IndexFunc(keys, func(key configgen.Key) bool { return "--"+key.Flag == flag })
+		if at == -1 {
+			return fmt.Errorf("run holds %q, the flags of the command %s are %s", words[0], c.Run[0], flagsOf(keys))
+		}
+
+		switch {
+		case holdsValue:
+		case keys[at].Type == configgen.TypeBool:
+			value = "true"
+		case len(words) > 1:
+			words = words[1:]
+			value = words[0]
+		}
+
+		c.Given[keys[at].Flag] = append(c.Given[keys[at].Flag], value)
 	}
 
 	return nil
 }
 
-func (c *Case) expect(raw json.RawMessage, tool clirust.Declaration) error {
+func flagsOf(keys []configgen.Key) string {
+	flags := make([]string, 0, len(keys))
+	for _, key := range keys {
+		flags = append(flags, "--"+key.Flag)
+	}
+
+	slices.Sort(flags)
+
+	return strings.Join(flags, ", ")
+}
+
+func (c *Case) expect(raw json.RawMessage, held map[string]any, tool clirust.Declaration) error {
 	var e expectation
 	if err := configgen.Decode(raw, &e); err != nil {
 		return fmt.Errorf("expect: %w", err)
 	}
+
+	replaceTexts(e.Files, held)
 
 	if string(raw) == "{}" {
 		return fmt.Errorf("expect is empty")
@@ -282,7 +319,7 @@ func (c *Case) expectMode(path string, held any, tool clirust.Declaration) error
 			return fmt.Errorf(", and expect.files expects that the file is gone")
 		}
 
-		if *mode == modeOfANewFile {
+		if *mode == ModeOfANewFile {
 			return fmt.Errorf(" with %q, a missing entry means the same, so remove it", *mode)
 		}
 	}

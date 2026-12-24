@@ -32,6 +32,8 @@ const (
 	TypeMap      Type = "map"
 )
 
+const SpecFile = "zz_generated_config_spec.yaml"
+
 const (
 	formatConfigFile = cellmanifest.FormatConfigFile
 	formatDuration   = cellmanifest.FormatDuration

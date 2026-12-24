@@ -35,9 +35,41 @@ func OpenPart(what string) string {
 var mark = regexp.MustCompile(`\{([A-Za-z0-9_-]+)\}`)
 
 type scalar struct {
-	path string
-	text string
-	line int
+	path   string
+	text   string
+	line   int
+	binary bool
+}
+
+type fileBytes struct {
+	Files  map[string]any `yaml:"files"`
+	Expect struct {
+		Files map[string]any `yaml:"files"`
+	} `yaml:"expect"`
+}
+
+func bytesOf(node *document.Node) (fileBytes, error) {
+	for _, held := range scalarsOf(node, "") {
+		if held.binary && !strings.HasPrefix(held.path, "files.") && !strings.HasPrefix(held.path, "expect.files.") {
+			return fileBytes{}, fmt.Errorf("%s holds !!binary, only files and expect.files hold bytes", held.path)
+		}
+	}
+
+	var b fileBytes
+	if err := node.Decode(&b); err != nil {
+		return fileBytes{}, fmt.Errorf("reading the bytes of the files: %w", err)
+	}
+
+	return b, nil
+}
+
+func replaceTexts(files, held map[string]any) {
+	for path := range files {
+		_, isText := files[path].(string)
+		if bytes, holdsBytes := held[path].(string); isText && holdsBytes {
+			files[path] = bytes
+		}
+	}
 }
 
 func scalarsOf(node *document.Node, path string) []scalar {
@@ -62,7 +94,9 @@ func scalarsOf(node *document.Node, path string) []scalar {
 
 		return found
 	case document.ScalarNode:
-		return []scalar{{path: path, text: node.Value, line: node.Line}}
+		return []scalar{{path: path, text: node.Value, line: node.Line, binary: node.Tag == "!!binary"}}
+	case document.AliasNode:
+		return scalarsOf(node.Alias, path)
 	default:
 		return nil
 	}

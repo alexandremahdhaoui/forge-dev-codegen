@@ -34,6 +34,9 @@ const (
 	demoTool = "../../demo/memo"
 	commands = "src/cli/cli.yaml"
 	cases    = "cases/cases.yaml"
+	loader   = "zz_generated_config_spec.yaml"
+	writer   = "src/cli/controller/write_controller.rs"
+	shower   = "src/cli/controller/show_controller.rs"
 )
 
 type edit struct{ file, before, after string }
@@ -43,7 +46,7 @@ func toolWith(t *testing.T, edits ...edit) string {
 
 	root := t.TempDir()
 
-	for _, file := range []string{commands, cases, "src/cli/forge-dev.yaml"} {
+	for _, file := range []string{commands, cases, "src/cli/forge-dev.yaml", loader, writer, shower} {
 		content, err := os.ReadFile(filepath.Join(demoTool, file))
 		if err != nil {
 			t.Fatalf("reading %s: %v", file, err)
@@ -114,6 +117,21 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 		"a parameter that only a refusal reads": {
 			[]edit{{cases, "\\ntitle: friday\\n", "\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
 			commands + ":9:3", "no case proves the parameter title of the command show\n",
+		},
+		"a parameter of a run that only prints the help": {
+			[]edit{{cases, "\\ntitle: friday\\n", "\\n"}, {cases, "run: [show]", "run: [show, --title=friday, --help]"}},
+			commands + ":9:3", "no case proves the parameter title of the command show\n",
+		},
+		"a parameter in a config file that the run itself writes": {
+			[]edit{
+				{cases, "homeDir/.config/memo/config.yaml: \"memoStore: memory\\ntitle: friday\\n\", ", ""},
+				{cases, "{ stdout: \"call the bank\\n\" }", "{ stdout: \"call the bank\\n\", files: { homeDir/.config/memo/config.yaml: \"title: friday\\n\" } }"},
+			},
+			commands + ":9:3", "no case proves the parameter title of the command show\n",
+		},
+		"a parameter that is the value of another parameter": {
+			[]edit{{cases, "--text=call the bank, --title=friday, --yes]", "--text, --title=friday, --yes]"}},
+			commands + ":9:3", "no case proves the parameter title of the command write\n",
 		},
 		"a parameter that only another command reads": {
 			[]edit{{cases, ", --title=friday, --yes]", ", --yes]"}},
@@ -223,7 +241,7 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 				t.Fatalf("the open example gives %v", err)
 			}
 
-			example = strings.NewReplacer("<REPLACE number>", "7", "<REPLACE duration>", "7s").Replace(example)
+			example = strings.NewReplacer("<REPLACE number>", "7", "<REPLACE duration>", "7s", "<REPLACE mode of the file, or remove modes when it is 644>", "600").Replace(example)
 			example = openPart.ReplaceAllString(example, "x")
 
 			for _, finding := range gapsOf(t, with(example)) {
@@ -231,6 +249,64 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 					t.Errorf("the example does not close the gap\n%s", example)
 				}
 			}
+		})
+	}
+}
+
+func TestTheExampleNamesTheServerTheModesAndACommandThatReallyRefuses(t *testing.T) {
+	const (
+		writes  = "      - { kind: writeFile, spec: { directory: memoDir } }\n"
+		managed = writes + "      - { kind: writeManagedFile, spec: { directory: homeDir } }\n"
+		removes = writes + "      - { kind: removeManagedFile, spec: { directory: homeDir } }\n"
+		unknown = "  expect: { exit: 1, stderr: \"memo: running show: no memo has the title \\\"friday\\\"\\n\" }\n"
+		noText  = "  expect: { exit: 1, stderr: \"memo: Nothing changed: the memo \\\"today\\\" has no text\\n\" }\n"
+		silent  = "  expect: { exit: 1 }\n"
+	)
+
+	for name, test := range map[string]struct {
+		edits []edit
+		gap   string
+		want  string
+	}{
+		"a command that reads the store of the server": {
+			[]edit{{cases, "\\ntitle: friday\\n", "\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
+			"parameter title of the command show",
+			`    The command show also reads MemoStore of the server, and these flags choose and fill it:
+      --memo-store: Which MemoStore adapter to build, one of memory, sqlite
+      --memory-capacity: How many memo rows the memory store holds before it refuses a new one
+      --sqlite-path: `,
+		},
+		"a managed file": {
+			[]edit{{commands, writes, managed}}, "change writeManagedFile in homeDir",
+			"    files:\n      homeDir/<REPLACE name of a file>: \"<REPLACE text of the file>\\n\"\n    modes:\n      homeDir/<REPLACE name of a file>: \"<REPLACE mode of the file, or remove modes when it is 644>\"\n",
+		},
+		"a managed file that goes away": {
+			[]edit{{commands, writes, removes}}, "change removeManagedFile in homeDir",
+			"  after: <REPLACE the case that writes the file>\n  run: [\"write\", \"--api-token=<REPLACE text>\", \"--text=<REPLACE text>\", \"--yes\"]\n  expect:\n    stdout: \"remove managed {homeDir}/<REPLACE the rest of the list>\\nDone\\n\"\n    files:\n      homeDir/<REPLACE name of a file>:\n",
+		},
+		"an error of the command show": {
+			[]edit{{cases, unknown, silent}}, "error memoIsUnknown", "show_refuses_memo_is_unknown:\n  run: [\"show\"]\n",
+		},
+		"an error of the command write": {
+			[]edit{{cases, noText, silent}}, "error memoHasNoText", "write_refuses_memo_has_no_text:\n  run: [\"write\", ",
+		},
+		"an error that no controller returns": {
+			[]edit{{cases, unknown, silent}, {shower, "CommandError::memo_is_unknown(", "other("}}, "error memoIsUnknown",
+			"    No controller names CommandError::memo_is_unknown, so no command refuses with this error yet.\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, finding := range gapsOf(t, toolWith(t, test.edits...)) {
+				if strings.HasPrefix(finding.Message, "no case proves the "+test.gap) {
+					if !strings.Contains(finding.Message, test.want) {
+						t.Fatalf("the message is\n%s\nand holds no\n%s", finding.Message, test.want)
+					}
+
+					return
+				}
+			}
+
+			t.Fatalf("no finding is about the %s", test.gap)
 		})
 	}
 }

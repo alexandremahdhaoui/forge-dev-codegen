@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"sigs.k8s.io/yaml"
 
@@ -76,6 +77,21 @@ type Declaration struct {
 	Path        string
 	Source      []byte
 	KeepsRecord bool
+	Loader      []configgen.Key
+}
+
+func (d Declaration) KeysOf(command cellmanifest.Command) []configgen.Key {
+	keys := slices.DeleteFunc(slices.Clone(d.Keys), func(k configgen.Key) bool { return !slices.Contains(command.Parameters, k.Name) })
+
+	return append(keys, d.AddedByTheWiring(command)...)
+}
+
+func (d Declaration) AddedByTheWiring(command cellmanifest.Command) []configgen.Key {
+	return slices.DeleteFunc(slices.Clone(d.Loader), func(k configgen.Key) bool {
+		_, own := d.Tool.Parameters[k.Name]
+
+		return own || !slices.Contains(k.Commands, command.Name)
+	})
 }
 
 func (d Declaration) IsPlace(parameter string) bool {
@@ -140,5 +156,23 @@ func ReadCell(crateDir, cell string) (Declaration, bool, error) {
 
 	d.Path = filepath.ToSlash(path)
 
+	if d.Loader, err = loaderOf(crateDir, config.Name); err != nil {
+		return Declaration{}, false, err
+	}
+
 	return d, true, nil
+}
+
+func loaderOf(crateDir, tool string) ([]configgen.Key, error) {
+	doc, err := os.ReadFile(filepath.Join(crateDir, configgen.SpecFile))
+	if err != nil {
+		return nil, fmt.Errorf("reading the flags that wiring.yaml adds, generate the wiring with hexagonal-rust first: %w", err)
+	}
+
+	loader, err := configgen.FromOpenAPI(doc, tool)
+	if err != nil {
+		return nil, fmt.Errorf("reading the flags in %s: %w", configgen.SpecFile, err)
+	}
+
+	return loader.Config, nil
 }

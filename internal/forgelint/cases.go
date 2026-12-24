@@ -41,6 +41,7 @@ import (
 var valueOfAMessage = regexp.MustCompile(`\{([A-Za-z0-9]+)\}`)
 
 type coverage struct {
+	cell     string
 	tool     clirust.Declaration
 	cases    []vectorcase.Case
 	kinds    portkinds.Table
@@ -49,6 +50,7 @@ type coverage struct {
 
 type example struct {
 	name   string
+	after  string
 	words  []string
 	files  []vectorcase.File
 	stdout string
@@ -74,7 +76,7 @@ func CheckCases(rootDir string) ([]Finding, error) {
 			continue
 		}
 
-		c := coverage{tool: tool}
+		c := coverage{cell: filepath.Dir(cell), tool: tool}
 
 		if c.cases, err = casesOf(rootDir, tool); err != nil {
 			return nil, err
@@ -183,9 +185,24 @@ func (c *coverage) report(at *document.Node, what, why string, e example) {
 	c.findings = append(c.findings, Finding{
 		Rule: "forge-lint-case-missing",
 		Path: fmt.Sprintf("%s:%d:%d", c.tool.Path, at.Line, at.Column),
-		Message: fmt.Sprintf("no case proves the %s\n    %s\n    Add this case to %s and replace every %s:\n\n%s",
-			what, why, vectorcase.Path, vectorcase.OpenPart("..."), e.text()),
+		Message: fmt.Sprintf("no case proves the %s\n    %s\n%s    Add this case to %s and replace every %s:\n\n%s",
+			what, why, c.serverOf(e.words[0]), vectorcase.Path, vectorcase.OpenPart("..."), e.text()),
 	})
+}
+
+func (c *coverage) serverOf(command string) string {
+	entry, _ := c.tool.Tool.Command(command)
+	if len(entry.Ports) == 0 {
+		return ""
+	}
+
+	text := fmt.Sprintf("    The command %s also reads %s of the server, and these flags choose and fill it:\n", command, strings.Join(entry.Ports, " and "))
+
+	for _, key := range c.tool.AddedByTheWiring(entry) {
+		text += "      --" + key.Flag + ": " + key.Doc + "\n"
+	}
+
+	return text + "    A flag that names a file takes a file of the case, such as {homeDir}/server.db, and !!binary holds its bytes in base64.\n"
 }
 
 func (c *coverage) proving(command string) []vectorcase.Case {
@@ -284,6 +301,10 @@ func (c *coverage) checkChange(at *document.Node, command string, port portkinds
 			e.writes = parameter
 		}
 
+		if e.writes == parameter && strings.HasPrefix(words[0], "remove ") {
+			e.after = vectorcase.OpenPart("the case that writes the file")
+		}
+
 		if !c.tool.IsDirectory(parameter) {
 			e.files = append(e.files, c.fileOf(parameter))
 		}
@@ -378,29 +399,40 @@ func whyOf(place bool, key configgen.Key) string {
 	}
 }
 
-func (c *coverage) checkError(at field, declared clirust.DeclaredError) {
+func (c *coverage) checkError(place field, declared clirust.DeclaredError) {
 	refuses := func(o vectorcase.Case) bool { return !o.Succeeds() && declared.Matches(o.Stderr) }
 
 	if slices.ContainsFunc(c.cases, refuses) {
 		return
 	}
 
-	own := slices.IndexFunc(c.tool.Tool.Commands, func(entry cellmanifest.Command) bool { return entry.Preview == "" })
+	constructor := "CommandError::" + rustname.Snake(declared.Name)
+	own := c.commandsWhere(func(entry cellmanifest.Command) bool { return entry.Preview == "" })
+	why := "Only a run that ends with this error shows that a command refuses."
 
-	e := c.exampleOf(c.tool.Tool.Commands[own].Name, "refuses_"+rustname.Snake(declared.Name))
+	at := slices.IndexFunc(own, func(command string) bool { return c.controllerHolds(command, constructor+"(") })
+	if at == -1 {
+		at = 0
+		why += "\n    No controller names " + constructor + ", so no command refuses with this error yet."
+	}
+
+	e := c.exampleOf(own[at], "refuses_"+rustname.Snake(declared.Name))
 	e.stdout = ""
 	e.stderr = c.tool.Tool.Name + ": " + vectorcase.OpenPart("the action") + ": " +
 		valueOfAMessage.ReplaceAllString(declared.Message, vectorcase.OpenPart("$1")) + "\n"
 
-	c.report(at.key, "error "+declared.Name,
-		"Only a run that ends with this error shows that a command refuses. Pick the command that refuses.", e)
+	c.report(place.key, "error "+declared.Name, why, e)
+}
+
+func (c *coverage) controllerHolds(command, text string) bool {
+	controller, err := os.ReadFile(filepath.Join(c.cell, "controller", rustname.Snake(command)+"_controller.rs"))
+
+	return err == nil && strings.Contains(string(controller), text)
 }
 
 func (c *coverage) provesParameter(o vectorcase.Case, key configgen.Key) bool {
-	files := c.filesOf(o)
-
 	if key.ConfigFile {
-		_, held := files[c.configFileOf(o)]
+		_, held := c.filesBefore(o)[c.configFileOf(o)]
 
 		return held
 	}
@@ -408,7 +440,7 @@ func (c *coverage) provesParameter(o vectorcase.Case, key configgen.Key) bool {
 	if c.tool.IsPlace(key.Name) {
 		mark := "{" + key.Name + "}"
 
-		for path := range files {
+		for path := range c.filesAfter(o) {
 			if path == key.Name || strings.HasPrefix(path, key.Name+"/") {
 				return true
 			}
@@ -473,17 +505,23 @@ func scalarText(held any) string {
 	return fmt.Sprint(held)
 }
 
-func (c *coverage) filesOf(o vectorcase.Case) map[string]string {
+func (c *coverage) filesBefore(o vectorcase.Case) map[string]string {
 	files := map[string]string{}
 
 	if o.After != "" {
 		at := slices.IndexFunc(c.cases, func(earlier vectorcase.Case) bool { return earlier.Name == o.After })
-		files = c.filesOf(c.cases[at])
+		files = c.filesAfter(c.cases[at])
 	}
 
 	for _, file := range o.Files {
 		files[file.Path] = file.Text
 	}
+
+	return files
+}
+
+func (c *coverage) filesAfter(o vectorcase.Case) map[string]string {
+	files := c.filesBefore(o)
 
 	for _, change := range o.Changed {
 		if change.Text == nil {
@@ -497,13 +535,12 @@ func (c *coverage) filesOf(o vectorcase.Case) map[string]string {
 }
 
 func (c *coverage) valueIn(o vectorcase.Case, key configgen.Key) (string, bool) {
-	given := flagsOf(o.Run[1:], key)
-	if len(given) > 0 {
+	if given := o.Given[key.Flag]; len(given) > 0 {
 		return strings.Join(given, ","), true
 	}
 
 	var entries map[string]any
-	if err := yaml.Unmarshal([]byte(c.filesOf(o)[c.configFileOf(o)]), &entries); err != nil {
+	if err := yaml.Unmarshal([]byte(c.filesBefore(o)[c.configFileOf(o)]), &entries); err != nil {
 		return "", false
 	}
 
@@ -524,29 +561,6 @@ func (c *coverage) valueIn(o vectorcase.Case, key configgen.Key) (string, bool) 
 	}
 }
 
-func flagsOf(words []string, key configgen.Key) []string {
-	flag := "--" + key.Flag
-	given := []string{}
-
-	for i, word := range words {
-		if value, found := strings.CutPrefix(word, flag+"="); found {
-			given = append(given, value)
-		}
-
-		if word != flag {
-			continue
-		}
-
-		if key.Type == configgen.TypeBool {
-			given = append(given, "true")
-		} else if i+1 < len(words) {
-			given = append(given, words[i+1])
-		}
-	}
-
-	return given
-}
-
 func (c *coverage) configFileOf(o vectorcase.Case) string {
 	at := slices.IndexFunc(c.tool.Keys, func(k configgen.Key) bool { return k.ConfigFile })
 	if at == -1 {
@@ -554,7 +568,7 @@ func (c *coverage) configFileOf(o vectorcase.Case) string {
 	}
 
 	path := c.tool.Keys[at].Default
-	if given := flagsOf(o.Run[1:], c.tool.Keys[at]); len(given) > 0 {
+	if given := o.Given[c.tool.Keys[at].Flag]; len(given) > 0 {
 		path = given[len(given)-1]
 	}
 
@@ -640,6 +654,10 @@ func wordOf(key configgen.Key) string {
 func (e example) text() string {
 	lines := []string{e.name + ":"}
 
+	if e.after != "" {
+		lines = append(lines, "  after: "+e.after)
+	}
+
 	if len(e.files) > 0 {
 		lines = append(lines, "  files:")
 	}
@@ -663,8 +681,13 @@ func (e example) text() string {
 		lines = append(lines, "    stdout: "+configgen.Quote(e.stdout))
 	}
 
-	if e.writes != "" {
-		lines = append(lines, "    files:", "      "+fileIn(e.writes)+": "+configgen.Quote(vectorcase.OpenPart("text of the file")+"\n"))
+	switch {
+	case e.writes != "" && e.after != "":
+		lines = append(lines, "    files:", "      "+fileIn(e.writes)+":")
+	case e.writes != "":
+		lines = append(lines,
+			"    files:", "      "+fileIn(e.writes)+": "+configgen.Quote(vectorcase.OpenPart("text of the file")+"\n"),
+			"    modes:", "      "+fileIn(e.writes)+": "+configgen.Quote(vectorcase.OpenPart("mode of the file, or remove modes when it is "+vectorcase.ModeOfANewFile)))
 	}
 
 	return strings.Join(lines, "\n") + "\n"
