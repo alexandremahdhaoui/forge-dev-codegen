@@ -31,7 +31,9 @@ The manifest lists what the cell provides and what it needs.
   that rpc under `rpc` and lists that client port as its one entry under
   `ports`
 - `provides.controllers` a controller trait, its impl struct, its ports
-- `provides.ports` a port trait the cell declares. A client port lists under
+- `provides.ports` a port trait the cell declares. `infallible` marks a port
+  whose functions never fail and that has no error type, and hexagonal-rust
+  refuses a command that lists such a port. A client port lists under
   `rpcs` every rpc it serves. Each rpc carries its `name`, a `request` and a
   `reply`. Each message carries its Rust `type`, the `module` path that holds
   it and its `fields`. Each field carries its `name`, its proto `number`, its

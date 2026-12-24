@@ -87,7 +87,8 @@ default needs. `cli.yaml` does not list them again.
 Each entry of `ports` holds a `kind` and a `spec`. The kind says what the port
 does. Each setting below `spec` names a parameter. An entry may also be the
 name of a port of another cell, such as `GreetingStore`, and the wiring
-document picks the adapter.
+document picks the adapter. hexagonal-rust refuses a port without an error
+type, such as a port of the kind `countUp`, in a command.
 
 A tool with a port that changes something gets two more parameters.
 

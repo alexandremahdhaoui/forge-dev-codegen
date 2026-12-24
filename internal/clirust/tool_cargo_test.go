@@ -31,6 +31,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 )
 
@@ -748,9 +749,17 @@ func TestAnEditBetweenTheReadOfTheControllerAndTheCheckIsNeverLost(t *testing.T)
 }
 
 func TestAToolThatOnlyReadsHidesEveryKindOfSecret(t *testing.T) {
-	m := memo{binary: filepath.Join(build(t, toolCrate(t, t.TempDir(), "greeter", "Greet a guest", nil)), "greeter"), home: t.TempDir()}
+	root := toolCrate(t, t.TempDir(), "greeter", "Greet a guest", nil)
+	m := memo{binary: filepath.Join(build(t, root), "greeter"), home: t.TempDir()}
 
 	greet := []string{"greet", "--codes=abc", "--codes=abcdef", "--labels=door=blue", "--pin=1234", `--token=a"b\c`}
+
+	t.Run("a tool without a port passes the four layer runs", func(t *testing.T) {
+		failures, err := layercheck.Check(t.Context(), root)
+		if err != nil || len(failures) > 0 {
+			t.Fatalf("the layers are refused: %v\n%+v", err, failures)
+		}
+	})
 
 	t.Run("a command without a parameter needs no value", func(t *testing.T) {
 		m.run(t, "", "ping").check(t, 0, "pong\n", "")
