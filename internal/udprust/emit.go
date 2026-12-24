@@ -1399,9 +1399,16 @@ impl Default for {{ .DriverConfig }} {
     }
 }
 
+fn readable(address: &str) -> &str {
+    match address.parse::<std::net::SocketAddr>() {
+        Ok(_) => address,
+        Err(_) => "an address that is hidden, because it is no IP address with a port",
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum {{ .DriverError }} {
-    #[error("binding the {{ .ServiceSnake }} udp driver to {address:?}")]
+    #[error("binding the {{ .ServiceSnake }} udp driver to {}", readable(.address))]
     Bind {
         address: String,
         #[source]

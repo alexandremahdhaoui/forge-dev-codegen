@@ -502,9 +502,8 @@ pub struct {{ .ClientConfig }} {
 
 #[derive(Debug, thiserror::Error)]
 pub enum {{ .ClientSetupError }} {
-    #[error("reading the grpc endpoint {endpoint:?}")]
+    #[error("reading the endpoint of the {{ .ServiceSnake }} grpc client, which is hidden, because it is no URL")]
     Endpoint {
-        endpoint: String,
         #[source]
         source: tonic::transport::Error,
     },
@@ -516,13 +515,8 @@ pub struct {{ .ClientStruct }} {
 
 impl {{ .ClientStruct }} {
     pub fn new(config: {{ .ClientConfig }}) -> Result<Self, {{ .ClientSetupError }}> {
-        let endpoint = config.endpoint;
-
-        let channel = tonic::transport::Endpoint::from_shared(endpoint.clone())
-            .map_err(|source| {{ .ClientSetupError }}::Endpoint {
-                endpoint,
-                source,
-            })?
+        let channel = tonic::transport::Endpoint::from_shared(config.endpoint)
+            .map_err(|source| {{ .ClientSetupError }}::Endpoint { source })?
             .connect_lazy();
 
         Ok(Self { channel })
@@ -635,9 +629,16 @@ impl Default for {{ .DriverConfig }} {
     }
 }
 
+fn readable(address: &str) -> &str {
+    match address.parse::<std::net::SocketAddr>() {
+        Ok(_) => address,
+        Err(_) => "an address that is hidden, because it is no IP address with a port",
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum {{ .DriverError }} {
-    #[error("binding the {{ .ServiceSnake }} grpc driver to {address:?}")]
+    #[error("binding the {{ .ServiceSnake }} grpc driver to {}", readable(.address))]
     Bind {
         address: String,
         #[source]

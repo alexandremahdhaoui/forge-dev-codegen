@@ -294,6 +294,21 @@ async fn the_generated_client_round_trips_one_datagram_through_the_generated_dri
 }
 
 #[tokio::test]
+async fn an_address_that_cannot_be_read_is_never_shown() {
+    let config = HelloDatagramUdpDriverConfig {
+        addr: "typed-secret".to_string(),
+    };
+
+    let mut driver = HelloDatagramUdpDriver::new(config, Arc::new(MockController::new()));
+    let error = driver.bind().await.expect_err("a refused address");
+
+    assert_eq!(
+        error.to_string(),
+        "binding the hello_datagram udp driver to an address that is hidden, because it is no IP address with a port"
+    );
+}
+
+#[tokio::test]
 async fn the_driver_answers_the_health_probe_with_the_zeroed_session_id_it_received() {
     let mut controller = MockController::new();
     controller.expect_echo().never();

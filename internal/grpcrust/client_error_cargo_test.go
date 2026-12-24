@@ -72,6 +72,29 @@ use songe_hello::grpc::driver::hello_grpc_driver::{HelloGrpcDriver, HelloGrpcDri
 use songe_hello::grpc::port::hello_client::{HelloClient, HelloClientError};
 use songe_hello::grpc::types::hello_messages::PingRequest;
 
+#[tokio::test]
+async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
+    let config = HelloGrpcDriverConfig {
+        addr: "typed-secret".to_string(),
+    };
+
+    let mut driver = HelloGrpcDriver::new(config, Arc::new(HelloControllerImpl::new(HelloControllerPorts {})));
+
+    assert_eq!(
+        driver.bind().await.expect_err("a refused address").to_string(),
+        "binding the hello grpc driver to an address that is hidden, because it is no IP address with a port"
+    );
+
+    let config = HelloGrpcClientConfig {
+        endpoint: "typed secret".to_string(),
+    };
+
+    assert_eq!(
+        HelloGrpcClient::new(config).err().expect("a refused endpoint").to_string(),
+        "reading the endpoint of the hello grpc client, which is hidden, because it is no URL"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn ` + everyMemberTestName + `() {
     let mut driver = HelloGrpcDriver::new(
