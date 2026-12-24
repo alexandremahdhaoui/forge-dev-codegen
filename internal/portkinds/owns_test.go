@@ -13,9 +13,23 @@ func TestEachFunctionThatAKindOwnsNamesThatKind(t *testing.T) {
 	for function, want := range map[string][]string{
 		"std::time::SystemTime::now": {"readClock"},
 		"std::time::Instant::now":    {"readClock"},
+		"std::fs::read":              {"readFile"},
+		"std::fs::rename":            {"writeFile", "writeManagedFile"},
+		"std::fs::remove_file":       {"removeManagedFile"},
+		"rustix::fs::renameat_with":  {"writeFile", "writeManagedFile"},
+		"std::fs::File::try_lock":    {"gitClone", "gitMoveBranch", "removeManagedFile", "writeCronTable", "writeFile", "writeManagedFile"},
+		"std::process::Command::new": {"gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush", "readCronTable", "runProgram", "writeCronTable"},
 	} {
 		if got := owners[function]; !reflect.DeepEqual(got, want) {
 			t.Errorf("the owners of %s are %v, want %v", function, got, want)
+		}
+	}
+}
+
+func TestEveryKindOfACommandOwnsTheFunctionsThatOnlyItsPortMayCall(t *testing.T) {
+	for _, kind := range kindsOf(embeddedTable(t)) {
+		if len(kind.languages[Rust].Owns) == 0 {
+			t.Errorf("the kind %s owns no function, so clippy never names the kind", kind.Kind)
 		}
 	}
 }

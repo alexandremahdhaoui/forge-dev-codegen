@@ -1,3 +1,30 @@
 crates:
   system: [rustix]
 helpers: [run_files]
+owns:
+  - rustix::fs::access
+  - rustix::fs::accessat
+  - rustix::fs::lstat
+  - rustix::fs::open
+  - rustix::fs::openat
+  - rustix::fs::openat2
+  - rustix::fs::stat
+  - rustix::fs::statat
+  - rustix::fs::statx
+  - std::fs::File::open
+  - std::fs::exists
+  - std::fs::metadata
+  - std::fs::read
+  - std::fs::read_to_string
+  - std::fs::symlink_metadata
+  - std::path::Path::exists
+  - std::path::Path::is_file
+  - std::path::Path::metadata
+  - std::path::Path::symlink_metadata
+  - std::path::Path::try_exists
+  - tokio::fs::File::open
+  - tokio::fs::metadata
+  - tokio::fs::read
+  - tokio::fs::read_to_string
+  - tokio::fs::symlink_metadata
+  - tokio::fs::try_exists

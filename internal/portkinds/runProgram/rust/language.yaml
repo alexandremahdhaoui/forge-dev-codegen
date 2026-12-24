@@ -1,2 +1,6 @@
 crates:
   system: []
+owns:
+  - std::process::Command
+  - std::process::Command::new
+  - tokio::process::Command::new

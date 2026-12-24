@@ -1,3 +1,7 @@
 crates:
   system: []
 helpers: [run_git, run_programs]
+owns:
+  - std::process::Command
+  - std::process::Command::new
+  - tokio::process::Command::new

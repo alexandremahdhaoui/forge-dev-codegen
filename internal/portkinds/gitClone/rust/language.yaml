@@ -1,3 +1,14 @@
 crates:
   system: [rustix, serde, serde_json, sha2]
 helpers: [run_git]
+owns:
+  - rustix::fs::fcntl_lock
+  - rustix::fs::flock
+  - std::fs::File::lock
+  - std::fs::File::lock_shared
+  - std::fs::File::try_lock
+  - std::fs::File::try_lock_shared
+  - std::fs::File::unlock
+  - std::process::Command
+  - std::process::Command::new
+  - tokio::process::Command::new

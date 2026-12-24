@@ -1,2 +1,14 @@
 crates:
   system: [rustix, serde, serde_json, sha2]
+owns:
+  - rustix::fs::fcntl_lock
+  - rustix::fs::flock
+  - rustix::fs::unlink
+  - rustix::fs::unlinkat
+  - std::fs::File::lock
+  - std::fs::File::lock_shared
+  - std::fs::File::try_lock
+  - std::fs::File::try_lock_shared
+  - std::fs::File::unlock
+  - std::fs::remove_file
+  - tokio::fs::remove_file
