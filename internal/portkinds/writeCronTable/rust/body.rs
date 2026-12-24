@@ -20,8 +20,13 @@ pub struct CronTable {
 impl Restore for WriteCronTableChange {
     fn plan(&self, programs: &Programs, plan: &mut Plan) -> Result<(), Cause> {
         let (known, new) = (self.request.known.clone(), self.request.table.clone());
-        if !new.is_empty() && !new.ends_with(b"\n") {
-            return Err(Cause::new("the last line of the cron table has no line break"));
+        if has_an_open_line(&new) {
+            return Err(Cause::new("the last line of the new cron table has no line break"));
+        }
+        if has_an_open_line(&known) {
+            return Err(Cause::new(
+                "the last line of the current cron table has no line break, open the table with crontab -e and save it once",
+            ));
         }
         let table = CronTable {
             program: self.program.clone(),
@@ -35,6 +40,10 @@ impl Restore for WriteCronTableChange {
         }
         Ok(())
     }
+}
+
+fn has_an_open_line(table: &[u8]) -> bool {
+    !table.is_empty() && !table.ends_with(b"\n")
 }
 
 impl Tracked for CronTable {
