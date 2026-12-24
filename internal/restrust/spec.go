@@ -41,6 +41,7 @@ type schema struct {
 	Nullable   bool              `json:"nullable"`
 	Ref        string            `json:"$ref"`
 	Store      json.RawMessage   `json:"x-store"`
+	Secret     any               `json:"x-secret"`
 	Required   []string          `json:"required"`
 	Properties map[string]schema `json:"properties"`
 	Items      *schema           `json:"items"`
@@ -108,6 +109,7 @@ type Field struct {
 	Optional bool
 	Type     fieldType
 	Format   string
+	Secret   bool
 }
 
 type fieldType struct {
@@ -139,6 +141,7 @@ type Store struct {
 type Lookup struct {
 	By      []string
 	Idents  []string
+	Secrets []bool
 	Answers string
 }
 
@@ -254,9 +257,22 @@ func checkName(what, name string) error {
 var pathParamPattern = regexp.MustCompile(`\{([^}]+)\}`)
 
 func Parse(doc []byte) (*Spec, error) {
+	var everything map[string]any
+	if err := yaml.Unmarshal(doc, &everything); err != nil {
+		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
+	}
+
 	var parsed document
 	if err := yaml.Unmarshal(doc, &parsed); err != nil {
 		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
+	}
+
+	if err := checkSecretPlaces(everything, nil, parsed.Components.Schemas); err != nil {
+		return nil, err
+	}
+
+	if err := checkSecretsStayInTheirStore(parsed.Components.Schemas); err != nil {
+		return nil, err
 	}
 
 	types, err := parseTypes(parsed.Components.Schemas)
@@ -455,6 +471,7 @@ func parseStore(name string, raw json.RawMessage, fields []Field) (*Store, error
 
 		held := map[string]bool{}
 		idents := make([]string, 0, len(by))
+		secrets := make([]bool, 0, len(by))
 
 		for _, field := range by {
 			if err := checkStoreField(name, "x-store lookup", field, fields); err != nil {
@@ -472,6 +489,7 @@ func parseStore(name string, raw json.RawMessage, fields []Field) (*Store, error
 			held[field] = true
 
 			idents = append(idents, rustname.RustIdent(field))
+			secrets = append(secrets, fieldNamed(fields, field).Secret)
 		}
 
 		set := fieldSet(by)
@@ -492,6 +510,7 @@ func parseStore(name string, raw json.RawMessage, fields []Field) (*Store, error
 		store.Lookups = append(store.Lookups, Lookup{
 			By:      by,
 			Idents:  idents,
+			Secrets: secrets,
 			Answers: entry.Answers,
 		})
 	}
@@ -508,18 +527,16 @@ func parseStore(name string, raw json.RawMessage, fields []Field) (*Store, error
 		store.Adapters = append(store.Adapters, kind)
 	}
 
-	if declared.Order == nil {
-		return store, nil
+	if declared.Order != nil {
+		order, err := parseOrder(name, *declared.Order, store, fields)
+		if err != nil {
+			return nil, err
+		}
+
+		store.Order = order
 	}
 
-	order, err := parseOrder(name, *declared.Order, store, fields)
-	if err != nil {
-		return nil, err
-	}
-
-	store.Order = order
-
-	return store, nil
+	return store, checkSecretsOfStore(name, store, fields)
 }
 
 var (
@@ -689,14 +706,21 @@ func parseFields(typeName string, s schema, schemas map[string]schema) ([]Field,
 
 		ident := rustname.RustIdent(name)
 
-		fields = append(fields, Field{
+		field := Field{
 			Name:     name,
 			Ident:    ident,
 			Renamed:  ident != name,
 			Optional: !required[name],
 			Type:     ft,
 			Format:   s.Properties[name].Format,
-		})
+			Secret:   s.Properties[name].Secret != nil,
+		}
+
+		if err := checkSecretField(field); err != nil {
+			return nil, fmt.Errorf("reading property %q of schema %q: %w", name, typeName, err)
+		}
+
+		fields = append(fields, field)
 	}
 
 	return fields, nil
@@ -1196,6 +1220,10 @@ func checkStreamKey(where, key string, source TypeDef) error {
 		return fmt.Errorf("reading %s: %w", where, err)
 	}
 
+	if fieldNamed(source.Fields, key).Secret {
+		return fmt.Errorf("reading %s: the x-stream key names property %q of %q, which is a secret, and a stream publishes under the plain text", where, key, source.Name)
+	}
+
 	return nil
 }
 
@@ -1210,6 +1238,10 @@ func checkStreamMapping(where, event string, source TypeDef, byName map[string]T
 		held, ok := carried[f.Name]
 		if !ok {
 			return fmt.Errorf("reading %s: the stream carries %q whose property %q is not a property of %q, a saved record fills the event it publishes field by field", where, event, f.Name, from)
+		}
+
+		if held.Secret {
+			return fmt.Errorf("reading %s: the stream carries %q whose property %q is a secret of %q, and every subscriber would read it", where, event, f.Name, from)
 		}
 
 		if held.Type.Kind != f.Type.Kind {

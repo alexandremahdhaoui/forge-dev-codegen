@@ -30,6 +30,7 @@ type Store struct {
 	Uniques  [][]string
 	Pages    [][]string
 	Required []string
+	Secrets  []string
 }
 
 func Stores(doc []byte, names []string) ([]Store, error) {
@@ -86,6 +87,10 @@ func storeOfType(t restrust.TypeDef) Store {
 	for _, f := range t.Fields {
 		if !f.Optional {
 			store.Required = append(store.Required, f.Name)
+		}
+
+		if f.Secret {
+			store.Secrets = append(store.Secrets, f.Name)
 		}
 	}
 

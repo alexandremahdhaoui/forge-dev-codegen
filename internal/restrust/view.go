@@ -16,6 +16,7 @@ package restrust
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -56,12 +57,14 @@ type view struct {
 	UsesEnum       bool
 	UsesLength     bool
 	Patterns       []string
+	HasSecret      bool
 }
 
 type fieldView struct {
 	Ident    string
 	Name     string
 	Renamed  bool
+	Secret   bool
 	Serde    string
 	CoreType string
 	WireType string
@@ -74,6 +77,7 @@ type typeView struct {
 	Snake       string
 	Fields      []fieldView
 	UsesPresent bool
+	HasSecret   bool
 }
 
 type lookupView struct {
@@ -140,6 +144,12 @@ type storeView struct {
 	PageAfter          string
 	RowsAfter          string
 	PassAfter          string
+	Row                string
+	HasSecret          bool
+	Fields             []fieldView
+	HoldsDigestsSQL    string
+	RowSQL             string
+	ShowsRow           bool
 }
 
 type eventView struct {
@@ -296,6 +306,17 @@ func buildView(spec *Spec, opts Options) view {
 			MemoryConfigStruct: s.Name + "MemoryStoreConfig",
 			MemoryAdapterName:  adapterName(spec.Stores, s, "memory"),
 			MemoryModule:       s.Snake + "_memory",
+			Row:                s.Name,
+		}
+		sv.RowSQL = sv.KeySQL + " = ?1"
+
+		if tv := buildTypeView(s); tv.HasSecret {
+			sv.Row = storedPrefix + s.Name
+			sv.HasSecret = true
+			sv.Fields = tv.Fields
+			sv.HoldsDigestsSQL = rustLiteral(holdsDigestsSQL(s.Fields))
+			sv.RowSQL += " AND " + sv.HoldsDigestsSQL
+			v.HasSecret = true
 		}
 
 		for _, kind := range s.Store.Adapters {
@@ -315,6 +336,7 @@ func buildView(spec *Spec, opts Options) view {
 
 			if l.Answers == LookupOne {
 				uniques = append(uniques, l.By)
+				sv.ShowsRow = sv.ShowsRow || slices.Contains(l.Secrets, false)
 			}
 
 			if l.Answers == LookupPage {
@@ -598,14 +620,35 @@ func lookupPairs(store string, l Lookup) string {
 	pairs := make([]string, 0, len(l.By))
 
 	for i, field := range l.By {
-		pairs = append(pairs, "("+store+"Column::"+rustname.Pascal(field)+", "+l.Idents[i]+")")
+		value := l.Idents[i]
+		if l.Secrets[i] {
+			value = "digest_of(" + value + ").as_str()"
+		}
+
+		pairs = append(pairs, "("+store+"Column::"+rustname.Pascal(field)+", "+value+")")
 	}
 
 	return "&[" + strings.Join(pairs, ", ") + "]"
 }
 
 func lookupValueExpr(l Lookup) string {
-	return "[" + strings.Join(l.Idents, ", ") + `].join(", ")`
+	return joinedShown(l, func(ident string) string { return ident })
+}
+
+func joinedShown(l Lookup, read func(ident string) string) string {
+	shown := make([]string, 0, len(l.Idents))
+
+	for i, ident := range l.Idents {
+		if l.Secrets[i] {
+			shown = append(shown, `"hidden"`)
+
+			continue
+		}
+
+		shown = append(shown, read(ident))
+	}
+
+	return "[" + strings.Join(shown, ", ") + `].join(", ")`
 }
 
 func lookupReadID(snake string, l Lookup) string {
@@ -627,13 +670,7 @@ func lookupMemoryMatch(l Lookup) string {
 }
 
 func lookupValues(l Lookup) string {
-	reads := make([]string, 0, len(l.Idents))
-
-	for _, ident := range l.Idents {
-		reads = append(reads, "v."+ident+".as_str()")
-	}
-
-	return "[" + strings.Join(reads, ", ") + `].join(", ")`
+	return joinedShown(l, func(ident string) string { return "v." + ident + ".as_str()" })
 }
 
 func publishAssigns(event TypeDef) []string {
@@ -671,6 +708,7 @@ func buildTypeView(t TypeDef) typeView {
 			Ident:    f.Ident,
 			Name:     f.Name,
 			Renamed:  f.Renamed,
+			Secret:   f.Secret,
 			Serde:    serdeOf(f),
 			CoreType: wrapOptional(coreType(f.Type), f.Optional),
 			WireType: wrapOptional(wireType(f.Type), f.Optional),
@@ -678,6 +716,7 @@ func buildTypeView(t TypeDef) typeView {
 			ToWire:   toWire,
 		})
 		tv.UsesPresent = tv.UsesPresent || keepsNullApartFromAbsent(f)
+		tv.HasSecret = tv.HasSecret || f.Secret
 	}
 
 	return tv

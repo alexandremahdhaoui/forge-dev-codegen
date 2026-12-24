@@ -37,7 +37,7 @@ func (b Bounds) admits(value string) bool {
 	}
 }
 
-func unnamedBound(s schema, schemas map[string]schema, followed []string) string {
+func schemasInside(s schema) []schema {
 	inner := slices.Concat(s.AllOf, s.AnyOf, s.OneOf)
 
 	for _, name := range sortedKeys(s.Properties) {
@@ -53,7 +53,11 @@ func unnamedBound(s schema, schemas map[string]schema, followed []string) string
 		inner = append(inner, free)
 	}
 
-	for _, each := range inner {
+	return inner
+}
+
+func unnamedBound(s schema, schemas map[string]schema, followed []string) string {
+	for _, each := range schemasInside(s) {
 		reached := followed
 
 		if each.Ref != "" {
