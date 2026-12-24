@@ -222,8 +222,14 @@ A key with `x-argument-of: [write]` is a word without a flag in the command
 `write`. The loader then names the argument in its errors in place of the
 flag. Each name in `x-argument-of` also stands in `x-commands` of the key.
 
-Only Rust reads `x-commands` and `x-argument-of`. `hexagonal-rust` writes both
-keys, so nobody writes them by hand.
+A key with `x-general: true` belongs to the whole program. Every loader accepts
+the flag and refuses a wrong value. Only the loaders of the commands in
+`x-commands` need the value and have the field. `x-commands` may be missing on
+a general key. The default of a general config file can only name general keys.
+When such a key has no value, the program starts without the file.
+
+Only Rust reads `x-commands`, `x-argument-of` and `x-general`.
+`hexagonal-rust` writes all three keys, so nobody writes them by hand.
 
 ## JSON
 

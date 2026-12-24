@@ -17,12 +17,8 @@ components:
           format: config-file
           minLength: 1
           type: string
-          x-commands:
-          - preview
-          - show
-          - write
-          - serve
           x-env: MEMO_CONFIG_FILE
+          x-general: true
         driver_rest:
           default: true
           description: Whether the rest driver starts
@@ -39,8 +35,8 @@ components:
           - preview
           - show
           - write
-          - serve
           x-env: HOME
+          x-general: true
         memo_store:
           default: sqlite
           description: Which MemoStore adapter to build, one of memory, sqlite
@@ -60,6 +56,7 @@ components:
           - show
           - write
           x-env: MEMO_MEMO_DIR
+          x-general: true
         memory_capacity:
           default: 100
           description: How many memo rows the memory store holds before it refuses
@@ -109,6 +106,7 @@ components:
           - show
           - write
           x-env: MEMO_STATE_DIR
+          x-general: true
         tags:
           default: []
           description: "Words that help\nto find\rthe memo"

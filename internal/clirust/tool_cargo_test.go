@@ -652,6 +652,44 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		}
 	})
 
+	t.Run("the flag of a parameter that no command lists stands before or after the command", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		write(t, m.home, "other/friday.txt", "call the bank\n")
+		write(t, m.home, "file.yaml", "memoDir: "+m.home+"/other\n")
+
+		for _, words := range [][]string{
+			{"--memo-dir", m.home + "/other", "show", "friday"},
+			{"--memo-dir=" + m.home + "/other", "show", "friday"},
+			{"show", "friday", "--memo-dir", m.home + "/other"},
+			{"--config-file", m.home + "/file.yaml", "show", "friday"},
+			{"--home-dir=" + m.home, "show", "friday", "--config-file=" + m.home + "/file.yaml"},
+		} {
+			m.run(t, "", words...).check(t, 0, "call the bank\n", "")
+		}
+
+		m.run(t, "", "--memo-dir=near", "show", "friday", "--memo-dir=near").check(t, 2, "",
+			"memo: --memo-dir is given twice, before and after the command show, keep one of them\n")
+		m.run(t, "", "--config-file=write", "--memo-dir=near", "show", "--config-file=a").check(t, 2, "",
+			"memo: --config-file is given twice, before and after the command show, keep one of them\n")
+	})
+
+	t.Run("the flag of one command stands only after the command", func(t *testing.T) {
+		m := tool.inNewHome(t)
+
+		const misplaced = "memo: --api-token is a flag of the command write, so put it after write\n"
+
+		m.run(t, "", "--api-token=typed-secret", "write").check(t, 2, "", misplaced)
+		m.run(t, "", "--api-token", "typed-secret", "write").check(t, 2, "", misplaced)
+		m.run(t, "", "--force", "write").check(t, 2, "", "memo: --force is a flag of the command write, so put it after write\n")
+
+		if got := m.run(t, "", "show", "--api-token=typed-secret"); got.code != 2 || !strings.Contains(got.err, "unexpected argument '--api-token' found") {
+			t.Errorf("the flag of another command gives %+v", got)
+		}
+
+		m.run(t, "", "--typed-secret", "write").check(t, 2, "", "memo: an unknown argument is hidden, because the command reads a secret\n")
+		m.run(t, "", "--typed-secret").check(t, 2, "", "memo: an unknown argument is hidden, because a command of the program reads a secret\n")
+	})
+
 	t.Run("a wrong word is refused by name", func(t *testing.T) {
 		m := tool.inNewHome(t)
 		m.run(t, "", "shwo").check(t, 2, "", "memo: unknown command \"shwo\", --help lists the commands\n")
@@ -665,7 +703,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m := tool.inNewHome(t)
 		m.run(t, "", "--help").check(t, 0, memoDescription+`
 
-Usage: memo <COMMAND>
+Usage: memo [OPTIONS] <COMMAND>
 
 Commands:
   preview  Print the changes of write and change nothing
@@ -676,6 +714,12 @@ Commands:
 Options:
   -h, --help     Print help
   -V, --version  Print version
+
+General options:
+      --config-file <FILE>     File that holds values for the parameters [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]
+      --home-dir <DIRECTORY>   Home directory of the user [env: HOME] [required by the commands that use it]
+      --memo-dir <DIRECTORY>   Directory that holds the memos [env: MEMO_MEMO_DIR] [default: {homeDir}/memos]
+      --state-dir <DIRECTORY>  Directory that holds the lock, the log and the list of written files [env: MEMO_STATE_DIR] [default: {homeDir}/.local/state/memo]
 `, "")
 		m.run(t, "", "--version").check(t, 0, "memo 1.2.3\n", "")
 		m.run(t, "", "write", "--help").check(t, 0, `Write a memo into the directory
@@ -683,17 +727,19 @@ Options:
 Usage: memo write [OPTIONS]
 
 Options:
-      --api-token <TEXT>       Token that the memo carries [env: MEMO_API_TOKEN] [required]
+      --api-token <TEXT>  Token that the memo carries [env: MEMO_API_TOKEN] [required]
+      --mood <calm|loud>  Way to write the text [env: MEMO_MOOD] [default: calm]
+      --tags <TEXT>       Words that help to find the memo [repeat the flag for more entries] [env: MEMO_TAGS] [default: empty]
+      --text <TEXT>       Text of the memo [env: MEMO_TEXT] [required]
+      --title <TEXT>      Name of the memo [env: MEMO_TITLE] [default: today]
+      --force             Perform the changes without the question
+  -h, --help              Print help
+
+General options:
       --config-file <FILE>     File that holds values for the parameters [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]
-      --home-dir <DIRECTORY>   Home directory of the user [env: HOME] [required]
+      --home-dir <DIRECTORY>   Home directory of the user [env: HOME] [required by the commands that use it]
       --memo-dir <DIRECTORY>   Directory that holds the memos [env: MEMO_MEMO_DIR] [default: {homeDir}/memos]
-      --mood <calm|loud>       Way to write the text [env: MEMO_MOOD] [default: calm]
       --state-dir <DIRECTORY>  Directory that holds the lock, the log and the list of written files [env: MEMO_STATE_DIR] [default: {homeDir}/.local/state/memo]
-      --tags <TEXT>            Words that help to find the memo [repeat the flag for more entries] [env: MEMO_TAGS] [default: empty]
-      --text <TEXT>            Text of the memo [env: MEMO_TEXT] [required]
-      --title <TEXT>           Name of the memo [env: MEMO_TITLE] [default: today]
-      --force                  Perform the changes without the question
-  -h, --help                   Print help
 `, "")
 	})
 }
@@ -840,7 +886,7 @@ func TestAToolThatOnlyReadsHidesItsSecrets(t *testing.T) {
 			{[]string{"invite", "12345678", "--", "--pin", "--"}, 0, "hidden seats for --pin and [\"--\"]\n", ""},
 			{[]string{"invite"}, 1, "", "greeter: loading the configuration: resolving pin: set it with the argument pin, GREETER_PIN or the config file\n"},
 			{[]string{"invite", "seven"}, 1, "", "greeter: loading the configuration: reading pin from the argument pin: the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word\n"},
-			{[]string{"invite", "--pin=seven"}, 2,"", "greeter: an unknown argument is hidden, because the command reads a secret\n"},
+			{[]string{"invite", "--pin=seven"}, 2, "", "greeter: an unknown argument is hidden, because the command reads a secret\n"},
 		} {
 			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)
 		}
@@ -859,10 +905,24 @@ Arguments:
   [GUESTS]...  Names of the guests [each word is one more entry] [env: GREETER_GUESTS] [default: empty]
 
 Options:
+  -h, --help  Print help
+
+General options:
       --config-file <FILE>    File that holds values for the parameters [env: GREETER_CONFIG_FILE] [default: {homeDir}/greeter.yaml]
-      --home-dir <DIRECTORY>  Home directory of the user [env: HOME] [required]
-  -h, --help                  Print help
+      --home-dir <DIRECTORY>  Home directory of the user [env: HOME] [required by the commands that use it]
+      --loud[=<true|false>]   Write each answer in capital letters [env: GREETER_LOUD] [default: false]
 `, "")
+	})
+
+	t.Run("a parameter that no command and no port names reaches the input of every command", func(t *testing.T) {
+		m.run(t, "", "--loud", "ping").check(t, 0, "PONG\n", "")
+		m.run(t, "", "invite", "--loud", "12345678").check(t, 0, "hidden SEATS FOR WORLD AND []\n", "")
+	})
+
+	t.Run("a command that needs no home directory works without one", func(t *testing.T) {
+		m.env = []string{"HOME="}
+		m.run(t, "", "ping").check(t, 0, "pong\n", "")
+		m.env = nil
 	})
 
 	t.Run("a secret is hidden in the output, also as a part of a longer text", func(t *testing.T) {

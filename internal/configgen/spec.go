@@ -64,6 +64,9 @@ type Key struct {
 	Filled       bool
 	ConfigFile   bool
 	InFile       bool
+	LocatesFile  bool
+	General      bool
+	Spare        bool
 	Commands     []string
 	ArgumentOf   []string
 	Argument     bool
@@ -105,6 +108,7 @@ type property struct {
 	XRequiredWhen        json.RawMessage `json:"x-required-when"`
 	XCommands            []string        `json:"x-commands"`
 	XArgumentOf          []string        `json:"x-argument-of"`
+	XGeneral             bool            `json:"x-general"`
 }
 
 type entry struct {
@@ -408,6 +412,7 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 		ConfigFile: p.Format == formatConfigFile,
 		Commands:   p.XCommands,
 		ArgumentOf: p.XArgumentOf,
+		General:    p.XGeneral,
 	}
 
 	if key.Flag == "" {
@@ -795,7 +800,8 @@ func resolve(b Binary) (Binary, error) {
 		}
 
 		for i, key := range b.Config {
-			b.Config[i].InFile = !slices.Contains(order, key.Name)
+			b.Config[i].LocatesFile = slices.Contains(order, key.Name)
+			b.Config[i].InFile = !b.Config[i].LocatesFile
 		}
 
 		if len(order) == len(b.Config) {

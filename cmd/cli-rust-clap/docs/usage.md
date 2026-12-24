@@ -85,8 +85,28 @@ A parameter with `format: directory` or `format: program` arrives as a
 setting of a port accepts only a parameter with the format that its kind asks
 for.
 
-A command also reads the config file parameter and every parameter that a
-default needs. `cli.yaml` does not list them again.
+### General parameters
+
+A parameter that no command lists in `parameters` or `arguments` belongs to
+the whole tool. The flag of a general parameter works before and after the
+command, like in `kubectl`.
+
+```
+memo --memo-dir ./notes show friday
+memo show friday --memo-dir ./notes
+```
+
+- A flag in both places is refused, because one value has one place.
+- A flag of one command works only after its command. The error names the
+  command.
+- Every command accepts the flag, also a command that does not use the value.
+  A general parameter without a default is required only by the commands that
+  use the value.
+- A general parameter that a port or a default names stays out of the input of
+  the commands. `memoDir` in the example above belongs to the port.
+- A general parameter that no port and no default names reaches the input of
+  every command.
+- `--help` lists the general parameters below `General options`.
 
 ### Arguments
 
@@ -270,7 +290,6 @@ only the names of the variables.
 - a boolean in `arguments`, because a word does not say which value it turns on
 - a list or a map in `arguments` that does not stand in the last place
 - an argument with a default in front of an argument without a default
-- a parameter that no command uses
 - a secret with a default, and a secret that is a number, a boolean, a
   duration, a path, a list, a map or a value of `enum`
 - `minLength` below 8, and `minLength` on a parameter that is no secret

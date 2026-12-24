@@ -34,9 +34,21 @@ pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocatio
 
     let called = program.commands.iter().find_map(|command| Some((command, matches.subcommand_matches(command.name)?)));
 
+    let Some((command, words)) = called else {
+        return Ok(Invocation::default());
+    };
+
+    if let Some(flag) = program.flags.iter().find(|flag| matches.contains_id(flag.name) && words.contains_id(flag.name)) {
+        eprintln!(
+            "{}: --{} is given twice, before and after the command {}, keep one of them",
+            program.name, flag.name, command.name
+        );
+        return Err(2);
+    }
+
     let typed = arguments.windows(2).any(|pair| pair[0].strip_prefix("--") == Some(FORCE) && pair[1] == "false");
 
-    if typed && called.is_some_and(|(command, words)| command.asks && false_follows_force(command, words)) {
+    if typed && command.asks && false_follows_force(command, words) {
         eprintln!(
             "{}: --{FORCE} takes no value, so the word false behind it is unclear, leave --{FORCE} out to get the question, or put -- before false",
             program.name
@@ -44,11 +56,33 @@ pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocatio
         return Err(2);
     }
 
-    Ok(called.map_or_else(Invocation::default, |(command, words)| Invocation {
+    let general = program.flags.iter().flat_map(|flag| [given(flag.name, &matches), given(flag.name, words)].concat());
+
+    Ok(Invocation {
         command: command.name.to_string(),
-        arguments: names(command).flat_map(|name| given(name, words)).collect(),
+        arguments: general.chain(names(command).flat_map(|name| given(name, words))).collect(),
         force: command.asks && words.get_flag(FORCE),
-    }))
+    })
+}
+
+fn called(program: &'static Program, words: &[&str]) -> Option<(usize, &'static Command)> {
+    let flags = || program.flags.iter().chain(program.commands.iter().flat_map(|command| command.flags));
+    let mut at = 0;
+
+    while let Some(name) = words.get(at)?.strip_prefix("--") {
+        let takes_a_word = flags().any(|flag| flag.name == name && !flag.switch);
+        at += if takes_a_word { 2 } else { 1 };
+    }
+
+    Some((at, program.commands.iter().find(|command| command.name == words[at])?))
+}
+
+fn misplaced(program: &'static Program, words: &[&str]) -> Option<(&'static str, &'static str)> {
+    let (at, command) = called(program, words)?;
+    let mut own = command.flags.iter().map(|flag| flag.name).chain(command.asks.then_some(FORCE));
+    let names = || words[..at].iter().filter_map(|word| word.strip_prefix("--")?.split('=').next());
+
+    own.find(|flag| names().any(|name| name == *flag)).map(|flag| (flag, command.name))
 }
 
 fn false_follows_force(command: &Command, words: &clap::ArgMatches) -> bool {
@@ -74,9 +108,10 @@ fn given(name: &'static str, words: &clap::ArgMatches) -> Vec<String> {
     values.map(|value| format!("--{name}={value}")).collect()
 }
 
-fn place(program: &Program, words: &[OsString], at: usize) -> String {
-    let flags = program.commands.iter().find(|command| words[0] == command.name).map_or(&[][..], |command| command.flags);
-    let known = |name: &str| flags.iter().find(|flag| name.strip_prefix("--") == Some(flag.name));
+fn place(program: &'static Program, words: &[OsString], at: usize) -> String {
+    let texts: Vec<&str> = words.iter().map(|word| word.to_str().unwrap_or_default()).collect();
+    let own = called(program, &texts).map_or(&[][..], |(_, command)| command.flags);
+    let known = |name: &str| program.flags.iter().chain(own).find(|flag| name.strip_prefix("--") == Some(flag.name));
 
     let text = words[at].to_string_lossy();
     let own = text.split_once('=').and_then(|(name, _)| known(name));
@@ -95,7 +130,12 @@ fn tool(program: &'static Program, usage: Usage) -> clap::Command {
         .subcommand_required(true)
         .arg_required_else_help(true)
         .disable_help_subcommand(true)
-        .subcommands(program.commands.iter().map(|declared| command(declared, usage)))
+        .args(program.flags.iter().map(general))
+        .subcommands(program.commands.iter().map(|declared| command(declared, usage).args(program.flags.iter().map(general))))
+}
+
+fn general(declared: &'static Flag) -> clap::Arg {
+    flag(declared).help_heading("General options")
 }
 
 fn command(command: &'static Command, usage: Usage) -> clap::Command {
@@ -141,15 +181,24 @@ fn flag(flag: &'static Flag) -> clap::Arg {
     }
 }
 
-fn explain(program: &Program, arguments: &[String], error: &clap::Error) -> i32 {
-    let called = program
-        .commands
-        .iter()
-        .find(|command| arguments.first().is_some_and(|word| word == command.name));
+fn explain(program: &'static Program, arguments: &[String], error: &clap::Error) -> i32 {
+    let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
 
-    let reads_a_secret = called.is_some_and(|command| {
-        command.flags.iter().any(|flag| flag.secret) || command.arguments.iter().any(|argument| argument.secret)
-    });
+    let (reader, commands) = match called(program, &words) {
+        Some((_, command)) => ("the command", std::slice::from_ref(command)),
+        None => ("a command of the program", program.commands),
+    };
+
+    let reads_a_secret = program.flags.iter().chain(commands.iter().flat_map(|command| command.flags)).any(|flag| flag.secret)
+        || commands.iter().flat_map(|command| command.arguments).any(|argument| argument.secret);
+
+    if let (ErrorKind::UnknownArgument, Some((flag, command))) = (error.kind(), misplaced(program, &words)) {
+        eprintln!(
+            "{}: --{flag} is a flag of the command {command}, so put it after {command}",
+            program.name
+        );
+        return error.exit_code();
+    }
 
     match (error.kind(), error.get(ContextKind::InvalidSubcommand)) {
         (ErrorKind::InvalidSubcommand, Some(name)) => {
@@ -161,13 +210,13 @@ fn explain(program: &Program, arguments: &[String], error: &clap::Error) -> i32 
         }
         (ErrorKind::UnknownArgument, _) if reads_a_secret => {
             eprintln!(
-                "{}: an unknown argument is hidden, because the command reads a secret",
+                "{}: an unknown argument is hidden, because {reader} reads a secret",
                 program.name
             );
         }
         (ErrorKind::TooManyValues, _) if reads_a_secret => {
             eprintln!(
-                "{}: a flag without a value got a value, which is hidden, because the command reads a secret",
+                "{}: a flag without a value got a value, which is hidden, because {reader} reads a secret",
                 program.name
             );
         }

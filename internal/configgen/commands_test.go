@@ -15,16 +15,20 @@
 package configgen_test
 
 import (
+	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 )
 
 const commandProperties = `
-configFile: { type: string, format: config-file, default: "{homeDir}/config.yaml", x-commands: [write, read-all] }
+configFile: { type: string, format: config-file, minLength: 1, default: "{homeDir}/config.yaml", x-general: true }
 greeting: { type: string, x-commands: [write], x-argument-of: [write] }
-homeDir: { type: string, x-env: DEMO_HOME, x-commands: [write, read-all] }
+homeDir: { type: string, minLength: 1, x-env: DEMO_HOME, x-commands: [write], x-general: true }
+memoDir: { type: string, default: "{homeDir}/memos", x-commands: [write], x-general: true }
 mode: { type: string, enum: [fast, slow], default: fast, x-commands: [write, read-all] }
+retries: { type: integer, default: 1, x-commands: [write], x-general: true }
 type: { type: string, default: plain, x-commands: [read-all] }
 `
 
@@ -59,8 +63,30 @@ func TestEveryCommandLoadsOnlyTheKeysThatItUses(t *testing.T) {
 		{name: "a flag of another command is refused", args: []string{"read-all", "--greeting=a"}, want: `checking flag "greeting"`},
 		{name: "the file can hold a key of another command", args: []string{"read-all"}, file: "greeting: a\nmode: slow\n", want: `"mode":"slow"`},
 		{name: "a wrong value of another command in the file is refused", args: []string{"write", "--greeting=a"}, file: "mode: x\n", want: `entry "mode"`},
+		{name: "a command that uses a general key gets its value", args: []string{"write", "--greeting=a", "--memo-dir=b"}, want: `"memoDir":"b"`},
+		{name: "a command that does not use a general key takes the flag", args: []string{"read-all", "--memo-dir=b"}, want: `{"mode":"fast","type":"plain"}plain`},
+		{name: "a command that does not use a general key still refuses a wrong value", args: []string{"read-all", "--retries=b"}, want: `reading retries from --retries: parsing retries "b" as int`},
+		{name: "a missing config file that the user names is refused", args: []string{"read-all", "--config-file=/no/file.yaml"}, want: `reading config file "/no/file.yaml": No such file or directory`},
 	} {
 		t.Run(run.name, func(t *testing.T) { run.check(t, bin) })
+	}
+
+	for command, want := range map[string]string{
+		"read-all": `{"mode":"fast","type":"plain"}plain`,
+		"write":    "resolving homeDir: set it with --home-dir or DEMO_HOME",
+	} {
+		t.Run("the command "+command+" without a home directory", func(t *testing.T) {
+			run := exec.Command(bin, command, "--greeting=a")
+			if command == "read-all" {
+				run.Args = run.Args[:2]
+			}
+
+			run.Env = []string{}
+
+			if out, _ := run.CombinedOutput(); !strings.Contains(string(out), want) {
+				t.Errorf("the output misses %s\n%s", want, out)
+			}
+		})
 	}
 }
 
@@ -72,11 +98,15 @@ func TestAWrongCommandInTheSpecIsRefusedByName(t *testing.T) {
 		},
 		"a key that names no command": {
 			"addr: { type: string }", "      x-commands: [read]\n",
-			`mapping key "addr": the Spec schema and each of its keys name x-commands together, or none of them does`,
+			`mapping key "addr": it names no command in x-commands, only a key with x-general: true belongs to every command`,
 		},
 		"a key that names a command while the Spec schema names none": {
 			"addr: { type: string, x-commands: [read] }", "",
-			`mapping key "addr": the Spec schema and each of its keys name x-commands together, or none of them does`,
+			`mapping key "addr": x-commands names "read" and the Spec schema names no command`,
+		},
+		"a general config file whose default names a key of one command": {
+			"dir: { type: string, x-commands: [read] }\nfile: { type: string, format: config-file, default: \"{dir}/a\", x-general: true }\nword: { type: string, x-commands: [read] }", "      x-commands: [read]\n",
+			`mapping key "file": every command reads its default, so the key "dir" in the default needs x-general: true as well`,
 		},
 		"an argument of a command that does not read the key": {
 			"addr: { type: string, x-commands: [read], x-argument-of: [write] }", "      x-commands: [read, write]\n",

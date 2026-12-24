@@ -81,13 +81,21 @@ type Declaration struct {
 }
 
 func (d Declaration) KeysOf(command cellmanifest.Command) []configgen.Key {
-	keys := slices.DeleteFunc(slices.Clone(d.Keys), func(k configgen.Key) bool { return !slices.Contains(command.Parameters, k.Name) })
+	keys := slices.DeleteFunc(slices.Clone(d.Keys), func(k configgen.Key) bool { return !d.Accepts(command, k.Name) })
 
 	if command.Changes {
 		keys = append(keys, configgen.Key{Name: force, Flag: force, Type: configgen.TypeBool})
 	}
 
 	return append(keys, d.AddedByTheWiring(command)...)
+}
+
+func (d Declaration) Accepts(command cellmanifest.Command, parameter string) bool {
+	return d.IsGeneral(parameter) || slices.Contains(command.Parameters, parameter)
+}
+
+func (d Declaration) IsGeneral(parameter string) bool {
+	return slices.Contains(d.Tool.General, parameter)
 }
 
 func (d Declaration) AddedByTheWiring(command cellmanifest.Command) []configgen.Key {

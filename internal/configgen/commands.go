@@ -32,7 +32,7 @@ type Loader struct {
 
 func (b Binary) Loaders() []Loader {
 	if len(b.Commands) == 0 {
-		return []Loader{{Name: b.Name, Doc: b.Name, Config: b.Config, Resolved: b.Resolved}}
+		return []Loader{{Name: b.Name, Doc: b.Name, Config: keysOf("", b.Config), Resolved: keysOf("", b.Resolved)}}
 	}
 
 	loaders := make([]Loader, 0, len(b.Commands))
@@ -49,11 +49,23 @@ func (b Binary) Loaders() []Loader {
 	return loaders
 }
 
-func keysOf(command string, all []Key) []Key {
-	keys := slices.DeleteFunc(slices.Clone(all), func(k Key) bool { return !slices.Contains(k.Commands, command) })
+func (l Loader) Fields() []Key {
+	return slices.DeleteFunc(slices.Clone(l.Config), func(k Key) bool { return k.Spare })
+}
 
-	for i := range keys {
-		keys[i].Argument = slices.Contains(keys[i].ArgumentOf, command)
+func keysOf(command string, all []Key) []Key {
+	keys := []Key{}
+
+	for _, key := range all {
+		uses := slices.Contains(key.Commands, command)
+
+		if command != "" && !uses && !key.General {
+			continue
+		}
+
+		key.Spare = key.General && !uses
+		key.Argument = slices.Contains(key.ArgumentOf, command)
+		keys = append(keys, key)
 	}
 
 	return keys
@@ -61,13 +73,6 @@ func keysOf(command string, all []Key) []Key {
 
 func Closure(keys []Key, wanted []string) []string {
 	queue := slices.Clone(wanted)
-
-	for _, key := range keys {
-		if key.ConfigFile {
-			queue = append(queue, key.Name)
-		}
-	}
-
 	names := []string{}
 
 	for len(queue) > 0 {
@@ -114,8 +119,12 @@ func checkCommands(b Binary) error {
 }
 
 func checkCommandsOf(key Key, b Binary) error {
-	if (len(key.Commands) == 0) != (len(b.Commands) == 0) {
-		return fmt.Errorf("the Spec schema and each of its keys name x-commands together, or none of them does")
+	if len(b.Commands) == 0 && len(key.Commands) > 0 {
+		return fmt.Errorf("x-commands names %q and the Spec schema names no command", key.Commands[0])
+	}
+
+	if len(b.Commands) > 0 && len(key.Commands) == 0 && !key.General {
+		return fmt.Errorf("it names no command in x-commands, only a key with x-general: true belongs to every command")
 	}
 
 	for _, command := range key.ArgumentOf {
@@ -126,7 +135,15 @@ func checkCommandsOf(key Key, b Binary) error {
 
 	needed := key.needs()
 
-	if file := slices.IndexFunc(b.Config, func(k Key) bool { return k.ConfigFile }); file != -1 && key.InFile {
+	if key.General && key.LocatesFile {
+		for _, name := range needed {
+			if other, _ := find(b.Config, name); !other.General {
+				return fmt.Errorf("every command reads its default, so the key %q in the default needs x-general: true as well", name)
+			}
+		}
+	}
+
+	if file := slices.IndexFunc(b.Config, func(k Key) bool { return k.ConfigFile && !k.General }); file != -1 && key.InFile {
 		needed = append(needed, b.Config[file].Name)
 	}
 

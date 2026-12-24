@@ -4,6 +4,7 @@ parameters:
   guests: { type: array, items: { type: string }, default: [], description: Names of the guests }
   homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
   labels: { type: object, additionalProperties: { type: string }, description: Labels of the guest }
+  loud: { type: boolean, default: false, description: Write each answer in capital letters }
   name: { type: string, default: world, description: Name of the guest }
   pin: { type: string, x-secret: true, description: Secret number of the guest }
   token: { type: string, x-secret: true, description: Secret text of the guest }

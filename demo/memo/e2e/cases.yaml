@@ -45,6 +45,10 @@ show_reads_the_title_from_the_config_file:
   files: { homeDir/.config/memo/config.yaml: "memoStore: memory\ntitle: friday\n", memoDir/friday.txt: "call the bank\n" }
   run: [show]
   expect: { stdout: "call the bank\n" }
+show_takes_a_flag_of_the_whole_tool_before_the_command:
+  files: { homeDir/other/today.txt: "water the plants\n" }
+  run: ["--memo-dir={homeDir}/other", show]
+  expect: { stdout: "water the plants\n" }
 show_prints_the_memo_of_its_argument:
   files: { memoDir/friday.txt: "call the bank\n" }
   run: [show, friday]

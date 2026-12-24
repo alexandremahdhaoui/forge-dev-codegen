@@ -102,6 +102,7 @@ type specKey struct {
 	Secret       bool
 	Default      any
 	Description  string
+	General      bool
 	Commands     []string
 	ArgumentOf   []string
 	Property     map[string]any

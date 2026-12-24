@@ -59,6 +59,8 @@ func refuseRustOnly(language string, b Binary) error {
 		feature := ""
 
 		switch {
+		case k.General:
+			feature = "x-general"
 		case k.RequiredWhen != nil:
 			feature = "x-required-when"
 		case k.Filled && !k.Secret:

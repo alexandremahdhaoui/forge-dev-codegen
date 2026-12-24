@@ -88,6 +88,7 @@ func TestAWrongToolIsRefusedByName(t *testing.T) {
 		"an open argument":   {"arguments: [greeting]", "arguments: [name]", `command "write" uses parameter "name" and does not list it under parameters`},
 		"an open parameter":  {"parameters: [greeting, homeDir]\n        arguments", "parameters: [greeting, home]\n        arguments", `command "write" names parameter "home", which tool "demo" does not declare`},
 		"a hidden parameter": {"parameters: [greeting, homeDir]\n        arguments", "parameters: [homeDir]\n        arguments", `command "write" uses parameter "greeting" and does not list it under parameters`},
+		"an open general":    {"    commands:", "    general: [home]\n    commands:", `general names parameter "home", which tool "demo" does not declare`},
 		"a port name":        {"ports: [GreetingStore]\n        reads", "ports: [a-b]\n        reads", `command "write" consumes port "a-b" which is not a Rust ident`},
 		"a preview":          {"preview: write", "preview: read", `command "diff" previews "read", which is no command that changes something`},
 	} {
