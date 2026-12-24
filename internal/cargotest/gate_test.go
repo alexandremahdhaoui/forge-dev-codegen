@@ -98,6 +98,31 @@ rm "running.$$"
 	waitForTokens(t, directory, 2)
 }
 
+func TestTheCompilerWrapperOfTheUserStillStartsEveryCompiler(t *testing.T) {
+	directory := t.TempDir()
+	user, wrapper := filepath.Join(directory, "user"), filepath.Join(directory, "wrapper")
+
+	if err := os.WriteFile(user, []byte("#!/bin/bash\necho \"user starts $*\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv(wrapperOfTheUser, "")
+	t.Setenv("CARGO_PRIMARY_PACKAGE", "")
+	t.Setenv("OUT_DIR", "/place/debug/build/serde-1/out")
+	t.Setenv("RUSTC_WRAPPER", user)
+
+	for range 2 {
+		if err := wrapRustc(wrapper); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	out, err := exec.Command(os.Getenv("RUSTC_WRAPPER"), "rustc", "--crate-name", "serde").CombinedOutput()
+	if want := "user starts rustc --crate-name serde --remap-path-prefix /place/debug=/build\n"; err != nil || string(out) != want {
+		t.Fatalf("the wrapper says %q, want %q: %v", out, want, err)
+	}
+}
+
 func TestACargoThatStartsAnotherCargoNeverWaitsForItself(t *testing.T) {
 	t.Parallel()
 

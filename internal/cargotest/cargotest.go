@@ -359,19 +359,17 @@ func joinStage() error {
 
 	jobs := filepath.Join(directory, "jobs")
 	bin := filepath.Join(directory, "bin")
-	wrapper := filepath.Join(directory, "rustc-without-the-place")
 
 	if err := errors.Join(
 		writeProgram(filepath.Join(bin, "cargo"), gateBefore(cargo, jobs)),
 		writeProgram(filepath.Join(bin, "rustc"), gateBefore(rustc, jobs)),
-		writeProgram(wrapper, rustcWithoutThePlace),
+		wrapRustc(filepath.Join(directory, "rustc-without-the-place")),
 	); err != nil {
 		return fmt.Errorf("writing the programs before cargo and rustc: %w", err)
 	}
 
 	return errors.Join(
 		os.Setenv("CARGO_MAKEFLAGS", "-j --jobserver-auth=fifo:"+jobs),
-		os.Setenv("RUSTC_WRAPPER", wrapper),
 		os.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH")),
 	)
 }

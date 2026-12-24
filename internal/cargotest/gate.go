@@ -22,12 +22,25 @@ import (
 	"strings"
 )
 
+const wrapperOfTheUser = "RUSTC_WRAPPER_OF_THE_USER"
+
 const rustcWithoutThePlace = `#!/bin/bash
+[ -n "$RUSTC_WRAPPER_OF_THE_USER" ] && set -- "$RUSTC_WRAPPER_OF_THE_USER" "$@"
 if [ -z "$CARGO_PRIMARY_PACKAGE" ] && [ -n "$OUT_DIR" ]; then
     exec "$@" --remap-path-prefix "${OUT_DIR%/build/*}=/build"
 fi
 exec "$@"
 `
+
+func wrapRustc(wrapper string) error {
+	if found := os.Getenv("RUSTC_WRAPPER"); found != "" && found != wrapper {
+		if err := os.Setenv(wrapperOfTheUser, found); err != nil {
+			return err
+		}
+	}
+
+	return errors.Join(writeProgram(wrapper, rustcWithoutThePlace), os.Setenv("RUSTC_WRAPPER", wrapper))
+}
 
 const gate = `#!/bin/bash
 [ -n "$TEST_HOLDS_A_JOB" ] && exec 'PROGRAM' "$@"
