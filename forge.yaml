@@ -233,6 +233,15 @@ build:
     dest: ./build/bin
     engine: forge://go-build
 
+  - name: gen-skill-lint
+    src: ./cmd/skill-lint
+    engine: forge://forge-dev
+
+  - name: skill-lint
+    src: ./cmd/skill-lint
+    dest: ./build/bin
+    engine: forge://go-build
+
   - name: gen-forge-lint
     src: ./cmd/forge-lint
     engine: forge://forge-dev

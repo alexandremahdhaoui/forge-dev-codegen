@@ -1,0 +1,20 @@
+openapi: 3.0.3
+info:
+  title: skill-lint Spec Schema
+  version: 0.1.0
+  description: Configuration schema for skill-lint test runner
+
+components:
+  schemas:
+    Spec:
+      type: object
+      description: Configuration for skill-lint.
+      properties:
+        namesOfOtherRepositories:
+          type: array
+          items:
+            type: string
+          description: Names that the skills use and that forge-dev-codegen does not know, for example an engine of forge or a command of forge
+        rootDir:
+          type: string
+          description: Directory that holds the directory skills (default is current directory)
