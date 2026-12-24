@@ -839,6 +839,8 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 		"a recovery that failed":             {[]string{"write", "unrecovered", "old", "new"}, 1, "", "Kept: unrecovered.txt\nThe run is not complete: the disk is full\n"},
 		"a file that a complete run kept":    {[]string{"write", "kept", "old", "new"}, 0, list + "Done\n", "Kept: done.txt\n"},
 		"a file that a failed run kept":      {[]string{"write", "failed", "old", "new"}, 1, list, "Kept: failed.txt\nThe run is not complete: the disk is full\n"},
+		"a secret in a warning":              {[]string{"show", "typed-secret"}, 0, "shown\n", "a run with hidden stopped\n"},
+		"a secret in the name of a file":     {[]string{"write", "typed-secret", "old", "new"}, 0, "change a.txt\n" + oldLine + newLine + "Done\n", "Kept: hidden.txt\n"},
 		"a secret list without an entry":     {[]string{"preview", "no secret entry", "old", "new"}, 0, "change a.txt\n" + oldLine + newLine, ""},
 		"an old secret between two changes":  {[]string{"preview", "no secret entry", "around", "changed-around"}, 0, "change a.txt\n" + twoOldLines + twoNewLines, ""},
 		"an old secret in a changed line":    {[]string{"preview", "no secret entry", "json", "longer-json"}, 0, "change a.txt\n" + oldLine + twoNewLines, ""},
