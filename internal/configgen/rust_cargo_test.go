@@ -444,3 +444,34 @@ func TestTheRustLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 		t.Run(run.name, func(t *testing.T) { run.check(t, bin) })
 	}
 }
+
+func TestTheRustLoaderRefusesAnEmptySecretOnlyWhileTheKeyIsNeeded(t *testing.T) {
+	const spec = `
+always: { type: string, x-secret: true }
+note: { type: string }
+store: { type: string, default: memory }
+waiting: { type: string, x-secret: true, x-required-when: { key: store, equals: vault } }
+`
+
+	bin := buildCrate(t, emptyManifest, emptyMain, emitted(t, configgen.LangRust, specOf(spec)+"      required: [always]\n"))
+
+	for _, run := range []demoRun{
+		{name: "a missing secret", stderr: "resolving always"},
+		{name: "an empty environment variable", env: []string{"DEMO_ALWAYS="}, stderr: "resolving always: the secret is empty"},
+		{name: "an empty flag", args: []string{"--always="}, stderr: "resolving always: the secret is empty"},
+		{name: "an empty text that is no secret", args: []string{"--always=a", "--note="}, stdout: []string{`"note":""`}},
+		{name: "an empty waiting secret that nobody needs", args: []string{"--always=a", "--waiting="}, stdout: []string{`"waiting":"hidden"`}},
+		{
+			name:   "an empty waiting secret that the choice needs",
+			args:   []string{"--always=a", "--store=vault", "--waiting="},
+			stderr: "resolving waiting when store is vault: the secret is empty",
+		},
+		{
+			name:   "a waiting secret that the choice needs",
+			args:   []string{"--always=a", "--store=vault", "--waiting=b"},
+			stdout: []string{`"waiting":"hidden"`},
+		},
+	} {
+		t.Run(run.name, func(t *testing.T) { run.check(t, bin) })
+	}
+}

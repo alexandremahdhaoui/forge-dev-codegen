@@ -111,7 +111,12 @@ func TestAGateThatBreaksItsFormIsRefusedNamingTheAllowedKeys(t *testing.T) {
 }
 
 func TestASecretGateReadsItsFieldBelowTheNameOfItsAdapter(t *testing.T) {
-	out, err := NewHandlers().Generate(context.Background(), gatedInput(t.TempDir(), map[string]interface{}{
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "Cargo.toml"), []byte("[dependencies]\naws-lc-rs = \"1\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := NewHandlers().Generate(context.Background(), gatedInput(root, map[string]interface{}{
 		"adapters": []interface{}{"secret"},
 		"spec":     map[string]interface{}{"secret": map[string]interface{}{"field": "secret"}},
 	}))
@@ -120,7 +125,7 @@ func TestASecretGateReadsItsFieldBelowTheNameOfItsAdapter(t *testing.T) {
 	}
 
 	for _, f := range out.Files {
-		if f.Path == "adapter/zz_generated_combat_datagram_session_gate_secret.rs" && strings.Contains(f.Content, "request.secret == self.secret") {
+		if f.Path == "adapter/zz_generated_combat_datagram_session_gate_secret.rs" && strings.Contains(f.Content, "verify_slices_are_equal(request.secret.as_bytes(), self.secret.as_bytes())") {
 			return
 		}
 	}

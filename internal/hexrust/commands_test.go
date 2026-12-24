@@ -16,6 +16,7 @@ package hexrust_test
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,6 +97,30 @@ func TestAToolWithAServerGetsTheCommandServeAndEachCommandGetsItsOwnKeys(t *test
 					t.Errorf("main misses %s\n%s", want, f.Content)
 				}
 			}
+		}
+	}
+}
+
+func TestOnlyACommandThatReadsASecretHidesAWrongNameOfAnAdapter(t *testing.T) {
+	const (
+		hidden = `"building GreetingStore: the value names no adapter and is hidden, the adapters are sqlite"`
+		shown  = `"building GreetingStore: {other:?} names no adapter, the adapters are sqlite"`
+	)
+
+	for secret, want := range map[string]string{"": shown, "x-secret: true, ": hidden} {
+		tool := strings.Replace(greeterTool, "name: { type: string, default: world, ", "name: { type: string, "+secret, 1)
+
+		files, err := generateGreeter(t, "greeter", tool, "binary: greeter\ndrivers:\n  rest: { enabled: true }\n", "rest")
+		if err != nil {
+			t.Fatalf("generating: %v", err)
+		}
+
+		at := slices.IndexFunc(files, func(f hexrust.File) bool { return f.Path == "src/bin/zz_generated_greeter.rs" })
+		_, greet, _ := strings.Cut(files[at].Content, "fn run_greet(")
+		greet, _, _ = strings.Cut(greet, "\nfn run_")
+
+		if !strings.Contains(greet, want) {
+			t.Errorf("the command greet misses %s\n%s", want, greet)
 		}
 	}
 }

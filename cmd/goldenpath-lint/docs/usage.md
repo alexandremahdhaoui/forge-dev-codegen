@@ -99,9 +99,10 @@ should reach it.
 `src/bin` carries no `mod.rs`. Cargo discovers a binary by name, so no file
 there is ever flagged as unmounted.
 
-A file counts as generated only when its name starts with `zz_generated` and its
-first comment carries the generator header. A `mod.rs` with this header also counts
-as generated. Every other file counts as hand written, also with a copied header.
+A file counts as generated only when its name starts with `zz_generated` and a
+comment before the first code line carries the generator header. A `mod.rs` with
+this header also counts as generated. Every other file counts as hand written,
+also with a copied header.
 
 ## Output
 

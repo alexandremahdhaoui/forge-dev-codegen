@@ -374,6 +374,7 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 		{"an open mode of the list of written files", write, startOf, first(`        if let Ok(state) = std::env::var("MEMO_STATE_DIR") {
             std::fs::write(format!("{state}/written.json"), "{\"version\":1,\"files\":[]}").ok();
         }`), "FAILED  write_creates_the_memo_and_the_list\n  the mode of stateDir/written.json is 644, the case expects 600"},
+		{"a yes that nobody typed", "src/cli/driver/zz_generated_screen.rs", `"y" | "yes" => Ok(()),`, "\"n\" => Err(DriverError(\"Nothing changed: the answer was no\".to_string())),\n            answer if !answer.is_empty() => Ok(()),", "FAILED  an_answer_that_is_no_yes_keeps_the_first_memo\n  the exit code is 0"},
 		{"tags in upper case", write, `input.tags.join(" ")`, `if matches!(input.mood, Mood::Loud) { input.tags.join(" ").to_uppercase() } else { input.tags.join(" ") }`, "FAILED  preview_shows_a_loud_memo_and_changes_nothing\n  stdout is "},
 		{"a text without its spaces", write, "input.text.clone()", "input.text.trim().to_string()", "FAILED  write_keeps_the_spaces_of_the_text\n  stdout is "},
 		{"an error of the server that nobody sees", show, ".get(&input.title)?", ".get(&input.title)\n            .ok()\n            .flatten()", "FAILED  show_reports_an_error_of_the_server\n  stderr is "},

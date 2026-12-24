@@ -582,6 +582,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+aws-lc-rs = "1"
 axum = "0.8"
 http-body-util = { version = "0.1", features = ["channel"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
@@ -745,8 +746,24 @@ func WriteCrateRootPorts(t *testing.T, write func(rel, content string), header s
 	write("src/types/mod.rs", header+"\n\npub mod zz_generated_subject;\n\npub use zz_generated_subject as subject;\n")
 	write("src/types/"+crateports.SubjectFile, crateports.SubjectSource(header))
 	write("src/port/mod.rs", header+"\n\npub mod zz_generated_ticket_verifier;\npub mod zz_generated_token_source;\n\npub use zz_generated_ticket_verifier as ticket_verifier;\n\npub use zz_generated_token_source as token_source;\n")
-	write("src/port/"+crateports.TicketVerifierFile, crateports.TicketVerifierSource(header))
+	write("src/port/"+crateports.TicketVerifierFile, ticketVerifierSource(t, header))
 	write("src/port/"+crateports.TokenSourceFile, crateports.TokenSourceSource(header))
+}
+
+func ticketVerifierSource(t *testing.T, header string) string {
+	t.Helper()
+
+	port, err := crateports.TicketVerifier(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := port.RustFiles(header, "crate::")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return files[0].Content
 }
 
 func TestTheGuardedCellWithBothSidesCompilesOnceTheUserWritesTheControllerImplAndItsStreamedStorePublishesNothingOnDelete(t *testing.T) {

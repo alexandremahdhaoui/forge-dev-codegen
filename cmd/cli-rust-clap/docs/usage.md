@@ -69,6 +69,11 @@ wins over the default.
 A command hides only the secrets that it reads. A command that does not read
 a secret cannot recognize the value of the secret in a text that it prints.
 
+A secret can also land in the wrong place, for example in
+`memo write --mood=a-secret`. A tool with a secret parameter therefore never
+shows a value that it cannot read. The error names the parameter, the source
+and the word `hidden`.
+
 An empty value of a parameter with `format: directory`, `program` or
 `config-file` is refused with the name and the source of the parameter. An
 empty text of a secret is refused in the same way. An empty value of an
@@ -103,7 +108,9 @@ below `parameters` and keep the flag.
 
 A list or a map stands in the last place and takes every word that follows.
 Each word is one entry. A word that starts with a dash needs `--` in front, as
-in `memo show -- -5`.
+in `memo show -- -5`. An empty word in a list is refused. The help shows an
+argument without a default as `<TITLE>` and an argument with a default as
+`[TITLE]`.
 
 ### Ports
 
@@ -120,6 +127,12 @@ directory of the lock, the log and the list of written files. The default is
 A command that changes something gets the flag `--force`, which performs the
 changes without the question. Only the flag counts. No environment variable
 skips the question, and the entry `force` in the config file is refused.
+
+`--force` takes no value. Before, between and behind the words of a list
+`--force` stays the flag and never becomes an entry of the list. The word
+`false` directly behind `--force` is refused, because a person who types
+`--force false` probably wants the question. `--force -- false` gives the
+argument `false`.
 
 ### Controllers
 

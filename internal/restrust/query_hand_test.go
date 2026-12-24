@@ -1598,7 +1598,7 @@ func clippyOverTheVerifierCell(t *testing.T, controllerImpl string) (string, err
 		t.Skip("cargo is not on PATH")
 	}
 
-	files, err := restrust.Generate([]byte(specWithAGoogleVerifier(t)), restrust.Options{Service: "songe-hello", Side: restrust.SideBoth})
+	files, err := restrust.Generate([]byte(specWithAGoogleVerifier(t)), restrust.Options{Service: "songe-hello", Side: restrust.SideBoth, SrcDir: crateWithManifest(t, guardedCrateManifest)})
 	if err != nil {
 		t.Fatalf("generating: %v", err)
 	}

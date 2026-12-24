@@ -57,6 +57,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+aws-lc-rs = "1"
 axum = "0.8.9"
 jsonwebtoken = { version = "11.0.0", features = ["aws_lc_rs"] }
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls"] }

@@ -182,6 +182,43 @@ func TestAControllerOfTheDemoToolThatWritesAFileItselfIsRefusedWithTheKindThatDo
 	}
 }
 
+func TestAControllerOfTheDemoToolThatComparesASecretWithTheCrateOfTheAdaptersIsRefused(t *testing.T) {
+	t.Parallel()
+
+	const planted = "\npub fn planted(a: &[u8], b: &[u8]) -> bool {\n    aws_lc_rs::constant_time::verify_slices_are_equal(a, b).is_ok()\n}\n"
+
+	withCrate := func(dependency, feature string) string {
+		root := copyOfMemo(t)
+		appendTo(t, root, "src/cli/controller/write_controller.rs", planted)
+
+		manifest, err := os.ReadFile(filepath.Join(root, "Cargo.toml"))
+		if err != nil {
+			t.Fatalf("reading Cargo.toml: %v", err)
+		}
+
+		sampletool.WriteFile(t, filepath.Join(root, "Cargo.toml"), strings.NewReplacer(
+			"[dependencies]\n", "[dependencies]\n"+dependency+"\n",
+			`layer-adapter = ["layer-port", `, `layer-adapter = ["layer-port", `+feature,
+		).Replace(string(manifest)))
+
+		return root
+	}
+
+	text := layerFailuresOf(t, withCrate(`aws-lc-rs = { version = "1", optional = true }`, `"dep:aws-lc-rs", `))
+	t.Log(text)
+
+	for _, want := range []string{"the feature layer-controller\n", "src/cli/controller/write_controller.rs", "aws_lc_rs"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the layer check prints no %q", want)
+		}
+	}
+
+	const want = `every layer reaches the dependency "aws-lc-rs", set optional = true and list "dep:aws-lc-rs" under the feature of its layer`
+	if findings := layoutFindingsOf(t, withCrate(`aws-lc-rs = "1"`, "")); !strings.Contains(findings, want) {
+		t.Errorf("the layout check prints no %q\n%s", want, findings)
+	}
+}
+
 func TestAHandmadeAdapterOfTheDemoToolIsRefused(t *testing.T) {
 	t.Parallel()
 

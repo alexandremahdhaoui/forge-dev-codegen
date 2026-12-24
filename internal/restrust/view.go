@@ -41,6 +41,7 @@ type view struct {
 	Auth           bool
 	HasStream      bool
 	Types          []typeView
+	UsesPresent    bool
 	Stores         []storeView
 	UsedStores     []storeView
 	Events         []eventView
@@ -55,13 +56,16 @@ type view struct {
 	UsesJson       bool
 	UsesEnum       bool
 	UsesLength     bool
+	Patterns       []string
+	HasSecret      bool
 }
 
 type fieldView struct {
 	Ident    string
 	Name     string
 	Renamed  bool
-	Optional bool
+	Secret   bool
+	Serde    string
 	CoreType string
 	WireType string
 	ToCore   string
@@ -69,9 +73,11 @@ type fieldView struct {
 }
 
 type typeView struct {
-	Name   string
-	Snake  string
-	Fields []fieldView
+	Name        string
+	Snake       string
+	Fields      []fieldView
+	UsesPresent bool
+	HasSecret   bool
 }
 
 type lookupView struct {
@@ -138,6 +144,12 @@ type storeView struct {
 	PageAfter          string
 	RowsAfter          string
 	PassAfter          string
+	Row                string
+	HasSecret          bool
+	Fields             []fieldView
+	HoldsDigestsSQL    string
+	RowSQL             string
+	ShowsRow           bool
 }
 
 type eventView struct {
@@ -182,9 +194,7 @@ type opView struct {
 	Params            []paramView
 	HasQuery          bool
 	QueryLines        []string
-	BodyLines         []string
-	UsesEnum          bool
-	UsesLength        bool
+	CheckLines        []string
 	ClientQueryLines  []string
 	Body              string
 	Response          string
@@ -257,7 +267,9 @@ func buildView(spec *Spec, opts Options) view {
 	}
 
 	for _, t := range spec.Types {
-		v.Types = append(v.Types, buildTypeView(t))
+		tv := buildTypeView(t)
+		v.Types = append(v.Types, tv)
+		v.UsesPresent = v.UsesPresent || tv.UsesPresent
 	}
 
 	portsByName := map[string]portView{}
@@ -294,6 +306,17 @@ func buildView(spec *Spec, opts Options) view {
 			MemoryConfigStruct: s.Name + "MemoryStoreConfig",
 			MemoryAdapterName:  adapterName(spec.Stores, s, "memory"),
 			MemoryModule:       s.Snake + "_memory",
+			Row:                s.Name,
+		}
+		sv.RowSQL = sv.KeySQL + " = ?1"
+
+		if tv := buildTypeView(s); tv.HasSecret {
+			sv.Row = storedPrefix + s.Name
+			sv.HasSecret = true
+			sv.Fields = tv.Fields
+			sv.HoldsDigestsSQL = rustLiteral(holdsDigestsSQL(s.Fields))
+			sv.RowSQL += " AND " + sv.HoldsDigestsSQL
+			v.HasSecret = true
 		}
 
 		for _, kind := range s.Store.Adapters {
@@ -313,6 +336,7 @@ func buildView(spec *Spec, opts Options) view {
 
 			if l.Answers == LookupOne {
 				uniques = append(uniques, l.By)
+				sv.ShowsRow = sv.ShowsRow || slices.Contains(l.Secrets, false)
 			}
 
 			if l.Answers == LookupPage {
@@ -434,13 +458,13 @@ func buildView(spec *Spec, opts Options) view {
 
 	used := map[string]bool{}
 
-	fieldsByType := map[string][]Field{}
+	checks := &checkWriter{fieldsByType: map[string][]Field{}}
 	for _, t := range spec.Types {
-		fieldsByType[t.Name] = t.Fields
+		checks.fieldsByType[t.Name] = t.Fields
 	}
 
 	for _, c := range spec.Controllers {
-		cv := buildControllerView(c, portsByName, fieldsByType)
+		cv := buildControllerView(c, portsByName, checks)
 		v.Controllers = append(v.Controllers, cv)
 		v.Routes = append(v.Routes, cv.Ops...)
 		v.Clients = append(v.Clients, buildClientView(c, cv, opts.Cell))
@@ -488,12 +512,16 @@ func buildView(spec *Spec, opts Options) view {
 			v.UsesQuery = true
 		}
 
-		v.UsesEnum = v.UsesEnum || r.UsesEnum
-		v.UsesLength = v.UsesLength || r.UsesLength
 		v.HasStream = v.HasStream || r.Stream
 	}
 
 	v.WireImports = sortedKeys(wire)
+	v.UsesEnum = checks.usesEnum
+	v.UsesLength = checks.usesLength
+
+	for at, portable := range checks.patterns {
+		v.Patterns = append(v.Patterns, fmt.Sprintf(`static PATTERN_%d: LazyLock<Regex> = LazyLock::new(|| compiled("%s"));`, at+1, rustLiteral(portable)))
+	}
 
 	return v
 }
@@ -592,14 +620,35 @@ func lookupPairs(store string, l Lookup) string {
 	pairs := make([]string, 0, len(l.By))
 
 	for i, field := range l.By {
-		pairs = append(pairs, "("+store+"Column::"+rustname.Pascal(field)+", "+l.Idents[i]+")")
+		value := l.Idents[i]
+		if l.Secrets[i] {
+			value = "digest_of(" + value + ").as_str()"
+		}
+
+		pairs = append(pairs, "("+store+"Column::"+rustname.Pascal(field)+", "+value+")")
 	}
 
 	return "&[" + strings.Join(pairs, ", ") + "]"
 }
 
 func lookupValueExpr(l Lookup) string {
-	return "[" + strings.Join(l.Idents, ", ") + `].join(", ")`
+	return joinedShown(l, func(ident string) string { return ident })
+}
+
+func joinedShown(l Lookup, read func(ident string) string) string {
+	shown := make([]string, 0, len(l.Idents))
+
+	for i, ident := range l.Idents {
+		if l.Secrets[i] {
+			shown = append(shown, `"hidden"`)
+
+			continue
+		}
+
+		shown = append(shown, read(ident))
+	}
+
+	return "[" + strings.Join(shown, ", ") + `].join(", ")`
 }
 
 func lookupReadID(snake string, l Lookup) string {
@@ -621,13 +670,7 @@ func lookupMemoryMatch(l Lookup) string {
 }
 
 func lookupValues(l Lookup) string {
-	reads := make([]string, 0, len(l.Idents))
-
-	for _, ident := range l.Idents {
-		reads = append(reads, "v."+ident+".as_str()")
-	}
-
-	return "[" + strings.Join(reads, ", ") + `].join(", ")`
+	return joinedShown(l, func(ident string) string { return "v." + ident + ".as_str()" })
 }
 
 func publishAssigns(event TypeDef) []string {
@@ -646,10 +689,6 @@ func publishAssigns(event TypeDef) []string {
 }
 
 func isCopy(f Field) bool {
-	if f.Optional {
-		return false
-	}
-
 	switch f.Type.Kind {
 	case "integer", "number", "boolean":
 		return true
@@ -669,37 +708,58 @@ func buildTypeView(t TypeDef) typeView {
 			Ident:    f.Ident,
 			Name:     f.Name,
 			Renamed:  f.Renamed,
-			Optional: f.Optional,
+			Secret:   f.Secret,
+			Serde:    serdeOf(f),
 			CoreType: wrapOptional(coreType(f.Type), f.Optional),
 			WireType: wrapOptional(wireType(f.Type), f.Optional),
 			ToCore:   toCore,
 			ToWire:   toWire,
 		})
+		tv.UsesPresent = tv.UsesPresent || keepsNullApartFromAbsent(f)
+		tv.HasSecret = tv.HasSecret || f.Secret
 	}
 
 	return tv
 }
 
-func coreType(ft fieldType) string {
-	switch ft.Kind {
-	case "ref":
-		return "super::" + rustname.Snake(ft.Ref) + "::" + ft.Ref
-	case "array":
-		return "Vec<" + coreType(*ft.Item) + ">"
+func keepsNullApartFromAbsent(f Field) bool {
+	return f.Optional && (f.Type.Nullable || f.Type.Kind == "value")
+}
+
+func serdeOf(f Field) string {
+	const optional = `default, skip_serializing_if = "Option::is_none"`
+
+	switch {
+	case keepsNullApartFromAbsent(f):
+		return optional + `, deserialize_with = "present"`
+	case f.Optional:
+		return optional
+	case f.Type.Nullable:
+		return `deserialize_with = "serde::Deserialize::deserialize"`
 	default:
-		return scalarType(ft.Kind)
+		return ""
 	}
 }
 
+func coreType(ft fieldType) string {
+	return typeOf(ft, func(ref string) string { return "super::" + rustname.Snake(ref) + "::" + ref })
+}
+
 func wireType(ft fieldType) string {
+	return typeOf(ft, func(ref string) string { return ref + "Wire" })
+}
+
+func typeOf(ft fieldType, named func(ref string) string) string {
+	spelled := scalarType(ft.Kind)
+
 	switch ft.Kind {
 	case "ref":
-		return ft.Ref + "Wire"
+		spelled = named(ft.Ref)
 	case "array":
-		return "Vec<" + wireType(*ft.Item) + ">"
-	default:
-		return scalarType(ft.Kind)
+		spelled = "Vec<" + typeOf(*ft.Item, named) + ">"
 	}
+
+	return wrapOptional(spelled, ft.Nullable)
 }
 
 func scalarType(kind string) string {
@@ -726,7 +786,9 @@ func wrapOptional(t string, optional bool) string {
 }
 
 func convert(expr string, ft fieldType, optional bool) (string, bool) {
-	if optional {
+	if optional || ft.Nullable {
+		ft.Nullable = optional && ft.Nullable
+
 		inner, converts := convert("x", ft, false)
 		if !converts {
 			return expr, false
@@ -750,7 +812,7 @@ func convert(expr string, ft fieldType, optional bool) (string, bool) {
 	}
 }
 
-func buildControllerView(c Controller, portsByName map[string]portView, fieldsByType map[string][]Field) controllerView {
+func buildControllerView(c Controller, portsByName map[string]portView, checks *checkWriter) controllerView {
 	cv := controllerView{Name: c.Name, Snake: c.Snake, Pascal: c.Pascal}
 
 	for _, p := range c.Ports {
@@ -759,7 +821,7 @@ func buildControllerView(c Controller, portsByName map[string]portView, fieldsBy
 	}
 
 	for _, op := range c.Operations {
-		cv.Ops = append(cv.Ops, buildOpView(op, c, portsByName, fieldsByType[op.Body]))
+		cv.Ops = append(cv.Ops, buildOpView(op, c, portsByName, checks))
 		cv.Auth = cv.Auth || op.Auth
 	}
 
@@ -820,7 +882,9 @@ func buildClientView(c Controller, cv controllerView, cell string) clientView {
 	return client
 }
 
-func buildOpView(op Operation, c Controller, portsByName map[string]portView, bodyFields []Field) opView {
+func buildOpView(op Operation, c Controller, portsByName map[string]portView, checks *checkWriter) opView {
+	checks.invalid = statusExpr(op.InvalidStatus)
+
 	ov := opView{
 		ID:                op.ID,
 		Ident:             op.Ident,
@@ -911,15 +975,18 @@ func buildOpView(op Operation, c Controller, portsByName map[string]portView, bo
 		traitArgs = append(traitArgs, "body: "+op.Body)
 		clientArgs = append(clientArgs, "body: "+op.Body)
 		controllerCall = append(controllerCall, "body.into()")
-		ov.BodyLines, ov.UsesEnum, ov.UsesLength = bodyLines(bodyFields, ov.InvalidStatusExpr)
-
-		binding := "body"
-		if slices.ContainsFunc(bodyFields, IsTrimmed) {
-			binding = "mut body"
-		}
-
-		extractors = append(extractors, "Json("+binding+"): Json<"+op.Body+"Wire>")
+		extractors = append(extractors, "Json(body): Json<"+op.Body+"Wire>")
 	}
+
+	for _, p := range op.Params {
+		ov.CheckLines = append(ov.CheckLines, checks.value(fieldType{Kind: p.Kind, Bounds: p.Bounds}, false, p.Ident, p.Name, nil)...)
+	}
+
+	for _, q := range op.Query {
+		ov.CheckLines = append(ov.CheckLines, checks.value(fieldType{Kind: q.Kind, Bounds: q.Bounds}, !q.Required, q.Ident, q.Name, nil)...)
+	}
+
+	ov.CheckLines = append(ov.CheckLines, checks.fields(op.Body, "body", "", nil)...)
 
 	ov.TraitArgs = strings.Join(traitArgs, ", ")
 	ov.ClientArgs = strings.Join(clientArgs, ", ")
@@ -979,80 +1046,6 @@ func queryLine(q QueryParam, invalid string) string {
 	default:
 		return fmt.Sprintf("let %s = optional_integer(&query, %s, %s)?;", q.Ident, name, invalid)
 	}
-}
-
-func bodyLines(fields []Field, invalid string) ([]string, bool, bool) {
-	lines := []string{}
-	usesEnum := false
-	usesLength := false
-
-	for _, f := range fields {
-		if IsTrimmed(f) {
-			lines = append(lines, trimLine(f))
-		}
-
-		name := strconv.Quote(f.Name)
-		calls := []func(value string) string{}
-
-		if len(f.Enum) > 0 {
-			usesEnum = true
-
-			values := make([]string, 0, len(f.Enum))
-			for _, value := range f.Enum {
-				values = append(values, `"`+rustLiteral(value)+`"`)
-			}
-
-			allowed := "&[" + strings.Join(values, ", ") + "]"
-
-			calls = append(calls, func(value string) string {
-				return "one_of(" + name + ", " + value + ", " + allowed + ", " + invalid + ")?;"
-			})
-		}
-
-		if f.MinLength != nil || f.MaxLength != nil {
-			usesLength = true
-
-			floor := 0
-			if f.MinLength != nil {
-				floor = *f.MinLength
-			}
-
-			ceiling := "None"
-			if f.MaxLength != nil {
-				ceiling = fmt.Sprintf("Some(%d)", *f.MaxLength)
-			}
-
-			calls = append(calls, func(value string) string {
-				return fmt.Sprintf("length_within(%s, %s, %d, %s, %s)?;", name, value, floor, ceiling, invalid)
-			})
-		}
-
-		for _, call := range calls {
-			if f.Optional {
-				lines = append(lines, "if let Some(value) = &body."+f.Ident+" { "+call("value")+" }")
-
-				continue
-			}
-
-			lines = append(lines, call("&body."+f.Ident))
-		}
-	}
-
-	return lines, usesEnum, usesLength
-}
-
-func IsTrimmed(f Field) bool {
-	return f.Type.Kind == "string"
-}
-
-func trimLine(f Field) string {
-	value := "body." + f.Ident
-
-	if f.Optional {
-		return value + " = " + value + ".map(|value| value.trim().to_string());"
-	}
-
-	return value + " = " + value + ".trim().to_string();"
 }
 
 func clientQueryLines(query []QueryParam) []string {

@@ -8,6 +8,12 @@ use crate::cli::types::program::{Argument, Command, Flag, Invocation, Program};
 
 const FORCE: &str = "force";
 
+#[derive(Clone, Copy, PartialEq)]
+enum Usage {
+    Parsed,
+    Shown,
+}
+
 pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocation, i32> {
     if let Some(at) = words.iter().position(|word| word.to_str().is_none()) {
         eprintln!("{}: {} is not UTF-8 text", program.name, place(program, &words, at));
@@ -15,20 +21,45 @@ pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocatio
     }
 
     let arguments: Vec<String> = words.into_iter().filter_map(|word| word.into_string().ok()).collect();
-    let line = std::iter::once(program.name.to_string()).chain(arguments.iter().cloned());
+    let parse = |usage| {
+        let line = std::iter::once(program.name).chain(arguments.iter().map(String::as_str));
 
-    let matches = match tool(program).try_get_matches_from(line) {
+        tool(program, usage).try_get_matches_from(line)
+    };
+
+    let matches = match parse(Usage::Parsed) {
         Ok(matches) => matches,
-        Err(error) => return Err(explain(program, &arguments, &error)),
+        Err(error) => return Err(explain(program, &arguments, &parse(Usage::Shown).err().unwrap_or(error))),
     };
 
     let called = program.commands.iter().find_map(|command| Some((command, matches.subcommand_matches(command.name)?)));
+
+    let typed = arguments.windows(2).any(|pair| pair[0].strip_prefix("--") == Some(FORCE) && pair[1] == "false");
+
+    if typed && called.is_some_and(|(command, words)| command.asks && false_follows_force(command, words)) {
+        eprintln!(
+            "{}: --{FORCE} takes no value, so the word false behind it is unclear, leave --{FORCE} out to get the question, or put -- before false",
+            program.name
+        );
+        return Err(2);
+    }
 
     Ok(called.map_or_else(Invocation::default, |(command, words)| Invocation {
         command: command.name.to_string(),
         arguments: names(command).flat_map(|name| given(name, words)).collect(),
         force: command.asks && words.get_flag(FORCE),
     }))
+}
+
+fn false_follows_force(command: &Command, words: &clap::ArgMatches) -> bool {
+    let behind = words.get_flag(FORCE).then(|| words.index_of(FORCE)).flatten().map(|at| at + 1);
+
+    command.arguments.iter().any(|argument| {
+        let places = words.indices_of(argument.name).into_iter().flatten();
+        let values = words.get_many::<String>(argument.name).into_iter().flatten();
+
+        places.zip(values).any(|(at, value)| Some(at) == behind && value == "false")
+    })
 }
 
 fn names(command: &'static Command) -> impl Iterator<Item = &'static str> {
@@ -57,26 +88,29 @@ fn place(program: &Program, words: &[OsString], at: usize) -> String {
     }
 }
 
-fn tool(program: &'static Program) -> clap::Command {
+fn tool(program: &'static Program, usage: Usage) -> clap::Command {
     clap::Command::new(program.name)
         .version(program.version)
         .about(program.about)
         .subcommand_required(true)
         .arg_required_else_help(true)
         .disable_help_subcommand(true)
-        .subcommands(program.commands.iter().map(command))
+        .subcommands(program.commands.iter().map(|declared| command(declared, usage)))
 }
 
-fn command(command: &'static Command) -> clap::Command {
+fn command(command: &'static Command, usage: Usage) -> clap::Command {
     clap::Command::new(command.name)
         .about(command.about)
-        .args(command.arguments.iter().map(argument))
+        .args(command.arguments.iter().map(|declared| argument(declared, usage)))
         .args(command.flags.iter().map(flag))
         .args(command.asks.then(force))
 }
 
-fn argument(argument: &'static Argument) -> clap::Arg {
-    let word = clap::Arg::new(argument.name).value_name(argument.value).help(argument.help);
+fn argument(argument: &'static Argument, usage: Usage) -> clap::Arg {
+    let word = clap::Arg::new(argument.name)
+        .value_name(argument.value)
+        .help(argument.help)
+        .required(argument.required && usage == Usage::Shown);
 
     if argument.repeats {
         word.num_args(0..).action(clap::ArgAction::Append)
@@ -128,6 +162,12 @@ fn explain(program: &Program, arguments: &[String], error: &clap::Error) -> i32 
         (ErrorKind::UnknownArgument, _) if reads_a_secret => {
             eprintln!(
                 "{}: an unknown argument is hidden, because the command reads a secret",
+                program.name
+            );
+        }
+        (ErrorKind::TooManyValues, _) if reads_a_secret => {
+            eprintln!(
+                "{}: a flag without a value got a value, which is hidden, because the command reads a secret",
                 program.name
             );
         }

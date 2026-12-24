@@ -585,7 +585,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 	t.Run("a wrong or missing value names its parameter, its flag and its variable", func(t *testing.T) {
 		m := tool.inNewHome(t)
 		m.env = []string{"MEMO_MOOD="}
-		m.run(t, "", first...).check(t, 1, "", "memo: loading the configuration: reading mood from MEMO_MOOD: parsing mood \"\": the values are calm, loud\n")
+		m.run(t, "", first...).check(t, 1, "", "memo: loading the configuration: reading mood from MEMO_MOOD: parsing mood hidden: the values are calm, loud\n")
 		m.env = nil
 		m.run(t, "", "write").check(t, 1, "",
 			"memo: loading the configuration: resolving text: set it with --text, MEMO_TEXT or the config file\n")
@@ -649,6 +649,9 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 			{"write", "--api-tokn", "typed-secret"},
 			{"--api-token=typed-secret", "write"},
 			{"--api-token", "typed-secret", "write"},
+			{"write", "--api-token=typed-secret", "--mood=typed-secret", "--text=a"},
+			{"write", "--api-token=typed-secret", "--force=typed-secret"},
+			{"write", "--api-token=typed-secret", "--help=typed-secret"},
 			{"write", "--api-token=typed-secret", "--text=a", "--mood=wrong"},
 			{"write", "--api-token=typed-secret", "--text"},
 			{"write", "--api-token=typed-secret", "--text=a", "--title=../typed-secret"},
@@ -668,6 +671,28 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		if got := m.run(t, "", "show", "--title=friday"); got.code != 2 || !strings.Contains(got.err, "unexpected argument '--title' found") {
 			t.Errorf("the flag of an argument gives %+v", got)
+		}
+	})
+
+	t.Run("the flag --force takes no word and stands before or after a list", func(t *testing.T) {
+		m := memo{binary: filepath.Join(filepath.Dir(tool.binary), "examples", "parser"), home: t.TempDir()}
+
+		const refused = "keys: --force takes no value, so the word false behind it is unclear, leave --force out to get the question, or put -- before false\n"
+
+		for _, test := range []struct {
+			words     []string
+			code      int
+			out, errs string
+		}{
+			{[]string{"put", "ada", "a", "b"}, 0, "put [\"--owner=ada\", \"--notes=a\", \"--notes=b\"] false\n", ""},
+			{[]string{"put", "--force", "ada", "a", "b"}, 0, "put [\"--owner=ada\", \"--notes=a\", \"--notes=b\"] true\n", ""},
+			{[]string{"put", "ada", "a", "b", "--force"}, 0, "put [\"--owner=ada\", \"--notes=a\", \"--notes=b\"] true\n", ""},
+			{[]string{"put", "ada", "false", "--force"}, 0, "put [\"--owner=ada\", \"--notes=false\"] true\n", ""},
+			{[]string{"put", "ada", "--force", "--", "false"}, 0, "put [\"--owner=ada\", \"--notes=false\"] true\n", ""},
+			{[]string{"put", "ada", "a", "--force", "false"}, 2, "", refused},
+			{[]string{"put", "--force", "false"}, 2, "", refused},
+		} {
+			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)
 		}
 	})
 
@@ -859,7 +884,8 @@ func TestAToolThatOnlyReadsHidesEveryKindOfSecret(t *testing.T) {
 			out, errs string
 		}{
 			{[]string{"invite", "7"}, 0, "hidden seats for world and []\n", ""},
-			{[]string{"invite", "7", "ada", "bob", "", "c d"}, 1, "", "greeter: loading the configuration: reading guests from the argument guests: parsing guests \"bob,,c d\": an entry among the words is empty\n"},
+			{[]string{"invite", "7", "ada", "bob", "", "c d"}, 1, "", "greeter: loading the configuration: reading guests from the argument guests: parsing guests hidden as list: an entry among the words is empty\n"},
+			{[]string{"invite", "7", "ada", ""}, 1, "", "greeter: loading the configuration: reading guests from the argument guests: parsing guests hidden as list: an entry among the words is empty\n"},
 			{[]string{"invite", "7", "ada", "bob", "c d"}, 0, "hidden seats for ada and [\"bob\", \"c d\"]\n", ""},
 			{[]string{"invite", "8", "--", "--pin", "--"}, 0, "hidden seats for --pin and [\"--\"]\n", ""},
 			{[]string{"invite"}, 1, "", "greeter: loading the configuration: resolving pin: set it with the argument pin, GREETER_PIN or the config file\n"},
@@ -875,10 +901,10 @@ func TestAToolThatOnlyReadsHidesEveryKindOfSecret(t *testing.T) {
 
 		m.run(t, "", "invite", "--help").check(t, 0, `Print the seat of each guest
 
-Usage: greeter invite [OPTIONS] [PIN] [NAME] [GUESTS]...
+Usage: greeter invite [OPTIONS] <PIN> [NAME] [GUESTS]...
 
 Arguments:
-  [PIN]        Secret number of the guest [env: GREETER_PIN] [required]
+  <PIN>        Secret number of the guest [env: GREETER_PIN] [required]
   [NAME]       Name of the guest [env: GREETER_NAME] [default: world]
   [GUESTS]...  Names of the guests [each word is one more entry] [env: GREETER_GUESTS] [default: empty]
 

@@ -27,6 +27,17 @@ const (
 	driverFile     = "src/driver/planted_driver.rs"
 
 	silenced = "#[allow(dead_code, unused_must_use)]\n"
+
+	controllerWithBothPorts = `use std::sync::Arc;
+
+use crate::port::run::Run;
+use crate::port::sample_reads::SampleReads;
+
+pub struct PlantedController {
+    pub run: Arc<dyn Run>,
+    pub reads: Arc<dyn SampleReads>,
+}
+`
 )
 
 type directCall struct{ owned, call string }
@@ -111,7 +122,7 @@ func writeLayeredCrate(t *testing.T, controller, driver string) string {
 
 	root := t.TempDir()
 	mounts := map[string]string{
-		rustlayers.Controller: "pub mod planted_controller;\n",
+		rustlayers.Controller: rustlayers.Implementation(rustlayers.Controller) + "pub mod planted_controller;\n",
 		rustlayers.Driver:     "pub mod planted_driver;\n",
 	}
 
@@ -197,7 +208,7 @@ func refusedLines(t *testing.T, root, file string) map[int]string {
 func TestTheGeneratedFilesOfEveryKindOfACommandPassEveryGateOfTheLayers(t *testing.T) {
 	t.Parallel()
 
-	root := writeLayeredCrate(t, "pub struct PlantedController;\n", "pub struct PlantedDriver;\n")
+	root := writeLayeredCrate(t, controllerWithBothPorts, "pub struct PlantedDriver;\n")
 	cargotest.ShareLibraries(t, root, "layer-check")
 
 	failures, err := layercheck.Check(context.Background(), root)

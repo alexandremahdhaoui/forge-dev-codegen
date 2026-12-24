@@ -135,8 +135,8 @@ The Rust crate that holds such a loader needs `serde` with the feature
 ## A key that waits on a choice
 
 `x-required-when` names a choice in `key` and a value in `equals`. The
-loader resolves the choice first. The loader refuses an empty waiting key
-only while the choice holds that value.
+loader resolves the choice first. The loader refuses a waiting key with no
+value only while the choice holds that value.
 
 ```yaml
 account_sqlite_path:
@@ -161,8 +161,17 @@ the JSON output and every error message show the name of the key and the word
 parsing pin hidden as int
 ```
 
+A Rust loader with a secret key also hides a wrong value of every other key,
+because a secret can land in the wrong flag, variable or entry. The loaders
+of the other languages hide only the values of secret keys.
+
 The generator refuses a key without `x-secret` whose default names a secret
 key, because the visible key would print the secret.
+
+The loader refuses an empty text for a required secret and for a waiting
+secret while its choice holds the value. An environment variable that is set
+to nothing is an empty text. An empty text for any other key stays legal,
+unless the key carries `minLength: 1`.
 
 ## One loader for each command
 

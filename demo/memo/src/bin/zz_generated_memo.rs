@@ -101,6 +101,7 @@ static PROGRAM: Program = Program {
                 Argument {
                     name: "title",
                     value: "TITLE",
+                    required: false,
                     repeats: false,
                     secret: false,
                     help: "Name of the memo [env: MEMO_TITLE] [default: today]",

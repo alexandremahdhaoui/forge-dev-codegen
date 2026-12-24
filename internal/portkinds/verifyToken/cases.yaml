@@ -8,6 +8,9 @@
   config: { secret: open sesame, "{subject.field}": ada }
   calls:
     - { method: verify, takes: { offered: open barley }, refuses: the offered string does not match the configured secret }
+    - { method: verify, takes: { offered: open }, refuses: the offered string does not match the configured secret }
+    - { method: verify, takes: { offered: open sesame seed }, refuses: the offered string does not match the configured secret }
+    - { method: verify, takes: { offered: "" }, refuses: the offered string does not match the configured secret }
 - name: a jwks verifier refuses a string that is not a token before it fetches any key
   adapter: jwks
   config: { audience: a test }

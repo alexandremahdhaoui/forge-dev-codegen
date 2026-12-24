@@ -134,27 +134,101 @@ parameters:
       type: string
 ```
 
-The handler trims every whitespace character at both ends of every top
-level string property of a request body. Spaces, tabs and newlines are
-all trimmed. The trim runs before any bound check and before the
-controller call, so the controller only ever sees the trimmed value. A
-value of only whitespace becomes empty. The handler trims only top level
-string properties of a request body. A query value, a path value and a
-string inside a nested object or an array stay as sent.
+The driver never changes a text that a client sends. The controller gets
+every string of a request body, of the query and of the path as the client
+sent the string, with every space, tab and newline at its ends. A service
+that wants a text without those characters removes them in the controller.
+The driver reads the bearer token of the `Authorization` header without
+the spaces around the scheme and the token, as the HTTP standard says.
 
-A top level property of a request body may declare `enum`, `minLength`
-and `maxLength`. The handler checks each declared bound after it reads
-the query and before it calls the controller. A bound applies to the
-trimmed value, so `minLength: 1` refuses a value of only spaces. A value outside an `enum`
-or outside its length answers the operation's invalid status with the
-type `validation` and a message naming the property and the allowed
-values or bounds. A length counts characters, never bytes. An optional
-property is checked only when the body carries it. The engine refuses
-by name an `enum` or a length on a property that is not a string, an
-`enum` value that is not a string, an empty `enum`, a negative length, a
-`minLength` above the `maxLength`, and any of the three on a path or
-query parameter. `pattern` is not checked. A driver whose bodies declare
-no bound carries no bound helper.
+A string may declare the bounds `enum`, `minLength`, `maxLength` and
+`pattern`. The handler checks the bounds of every path parameter, every
+query parameter and every string of a request body before it calls the
+controller. A string inside a named schema or inside an array is checked
+too, and its name in a message is its place, such as `homes[].street`. A
+bound applies to the text as sent, so `minLength: 1` accepts a text of
+one space. A length counts characters, never bytes. An optional value is
+checked only when the request carries it, and null is never checked.
+
+A value outside a bound answers the operation's invalid status with the
+type `validation`. The message names the property and the bound. The
+message never repeats the value that the client sent.
+
+A `pattern` is a regular expression of JavaScript, as JSON Schema says.
+A pattern without `^` and `$` matches a part of the text. The driver runs
+a pattern with the crate `regex`, compiles each pattern once, and needs
+`regex` in `Cargo.toml` below the feature `layer-driver`. The engine
+translates a pattern, because Rust reads some signs differently.
+
+Declare `maxLength` beside every `pattern` of a request. The crate has no
+backtracking, but the time of a check still grows with the length of the
+text and with the size of the pattern. The driver checks the length
+first, so a text above `maxLength` never reaches the pattern. The engine
+accepts a `pattern` without `maxLength` and prints no warning.
+
+| Pattern | Meaning in the driver |
+|---|---|
+| `\d` | the ASCII digits |
+| `\w` | the ASCII letters, the ASCII digits and `_` |
+| `\s` | the white space of JavaScript |
+| `.` | every character except a line end of JavaScript |
+| `$` | the end of the text, never the place before a last line break |
+
+The engine refuses by name what the driver cannot check like JavaScript:
+
+- a look ahead, a look behind, a back reference and a word boundary
+- a group that is not `(`, `(?:` or `(?<name>`
+- `\D`, `\W` and `\S` inside a character class
+- an escape that names no character
+- a count above 1000 and more than 50 nested groups, because the crate
+  `regex` refuses a pattern that is nested too deeply
+- a bound of a request inside an object without a name
+- a bound of a request inside `allOf`, `anyOf`, `oneOf` or
+  `additionalProperties`, also beside a type and also in a named schema
+- a bound inside a schema of a request body that holds itself
+- a bound on a property that is not a string
+- an `enum` value that is not a string and an empty `enum`
+- a negative length and a `minLength` above the `maxLength`
+
+A bound on a schema that no request carries describes the text, and the
+driver runs no check for it. The generated client checks no bound. A
+driver whose requests declare no bound carries no bound helper.
+
+A parameter in a header or in a cookie, a response header and
+`parameters` directly below a path are refused by name, because the
+engine generates none of them.
+
+## Null and absent
+
+A property allows null with `type: [string, "null"]` or with
+`nullable: true`. The wire keeps null apart from an absent property.
+
+| Property | Rust type | `None` on the wire | Absent in the JSON |
+|---|---|---|---|
+| required | `T` | | refused |
+| required, allows null | `Option<T>` | `null` | refused |
+| optional | `Option<T>` | absent | `None` |
+| optional, allows null | `Option<Option<T>>` | absent, and `Some(None)` is `null` | `None` |
+| required, no single `type` | `serde_json::Value` | | refused |
+| optional, no single `type` | `Option<serde_json::Value>` | absent, and `Some(Value::Null)` is `null` | `None` |
+
+A property has no single `type` when its schema is `{}` or `anyOf`. An
+optional property with a `type` that does not allow null still reads a null as
+`None`. The items of an array may allow null and become `Option<T>`. An
+`enum` on a property that allows null lists null too. A bound is checked
+only on a value and never on null.
+
+A url cannot carry null. A path parameter and a required query parameter
+that allow null are refused by name. An optional query parameter is an
+`Option` with and without null.
+
+## Shared components
+
+A parameter, a request body and a response may be a `$ref` to
+`#/components/parameters`, `#/components/requestBodies` and
+`#/components/responses`. The engine generates the same files as for the
+inline form. A target that does not exist is refused by name. A path that
+is a `$ref` and a schema that is only a `$ref` are refused by name.
 
 ## Declared ports
 
@@ -260,6 +334,22 @@ adapter's `secret` key `secret: true` and leaves every subject key
 unmarked, so chart-gen reads only the `secret` key from a Kubernetes
 Secret. The adapter is named
 `<port>_secret`, the rule every adapter of a port kind follows.
+
+The `secret` adapter compares the two strings with
+`aws_lc_rs::constant_time::verify_slices_are_equal`. The time of the
+comparison does not show how many bytes of an offered string are right.
+The time can still show the length of the secret, so use a long and random
+secret. The loader that configgen-gen writes refuses an empty secret at
+the start of the program. The crate declares `aws-lc-rs` in `Cargo.toml` as
+an optional dependency, and only the feature `layer-adapter` lists it:
+
+```toml
+[features]
+layer-adapter = ["layer-port", "dep:aws-lc-rs"]
+
+[dependencies]
+aws-lc-rs = { version = "1", optional = true }
+```
 
 The `jwks` adapter verifies a signed token against a JSON Web Key Set,
 the public keys an issuer such as Google publishes. A port that lists
@@ -572,12 +662,95 @@ byte order and the time order the same in every service.
 The sqlite adapter writes no row, so a new sqlite file opens empty.
 testenv-sqlite seeds every database a test runs against.
 
+## A secret in a store
+
+A ticket or a refresh token opens an account, so a stolen database must
+not hold the text itself. `x-secret: true` on a property of a stored
+schema makes every store adapter hold only the SHA-256 digest of the
+text. The digest is written as `sha256:` with 64 lowercase hex characters
+behind it. The adapter accepts no other form in a row.
+
+```yaml
+Ticket:
+  type: object
+  x-store:
+    key: id
+    lookups:
+      - { by: [secret], answers: one }
+    adapters: [sqlite, memory]
+  required: [id, accountId, secret]
+  properties:
+    id: { type: string }
+    accountId: { type: string }
+    secret: { type: string, x-secret: true }
+```
+
+Use `x-secret` only for a random text with at least 128 bits, such as a
+uuid of version 4. Never use `x-secret` for a password. SHA-256 is fast,
+so a thief can try every common password against a digest. A password
+needs a slow function such as argon2.
+
+The controller always works with the plain text and never computes a
+digest. `put` takes a `Ticket` with the plain text. `get_by_secret` takes
+the plain text. The adapter computes the digest in both calls.
+
+A read answers a `StoredTicket`, which is a `Ticket` without the property
+`secret`. No controller can therefore send a digest to a client as a
+ticket. `StoredTicket::from(ticket)` builds the same value in a test. The
+port has one more method for a row that a controller read before.
+`update` takes a `StoredTicket`, replaces every other property and keeps
+the digest. `update` answers `Missing` when no row holds the key, and
+publishes a stream event like `put`.
+
+`Ticket` prints `secret: hidden` in its `Debug` text. An error of the
+store names the lookup and writes `hidden` in place of the text and of
+the digest.
+
+A row whose secret is not a digest is never found. A database from the
+time before `x-secret` therefore opens, and every old ticket is unknown.
+The player logs in once more. The engine writes no migration and deletes
+no old row. The old rows and their plain texts stay in the file until an
+operator deletes the rows or the file.
+
+An old row can block a new row, although no read finds the old row. The
+sqlite adapter keeps a unique index for every lookup that answers `one`.
+When such a lookup reads only properties without `x-secret`, an old row
+still holds its value in the index. A `put` with the same value and
+another key then answers `Duplicate` and names the lookup. A `put` with
+the key of the old row replaces the old row. An operator solves the
+`Duplicate` in one of two ways. Stop the service first in both ways,
+because a deletion is final and a running service holds the file open.
+
+- Delete the old rows, when the file also holds rows to keep. An old row
+  is a row whose secret does not start with `sha256:`. The table `audit`
+  still holds the plain texts that the older program wrote there. Such a
+  plain text finds no row any more.
+- Delete the file, when no row must stay. Delete the files with the
+  endings `-wal` and `-shm` beside it too. The next start opens an empty
+  file, and no plain text is left.
+
+The engine refuses `x-secret` by name in these places:
+
+- on a property of a schema without `x-store`, on a parameter and inside
+  a list
+- on a property that is not a required string, or that allows null
+- beside `format: password`, because SHA-256 is too fast for a password
+- beside `enum`, because a listed value is not random
+- beside a `maxLength` below 32, because 32 hex characters hold 128 bits
+- on the `key` and on the `order` of the store
+- on a property that no lookup reads, because nothing could ever use it
+- when the `key` or the event of an `x-stream` carries the property
+- when another stored schema holds the schema of the secret
+- when a schema already has the name of the generated type, such as
+  `StoredTicket`
+
 ## What the crate needs
 
 `axum`, `rusqlite` with `bundled`, `serde`, `serde_json`, `thiserror`
 and `tokio`, plus `mockall` under dev. A cell with a stream needs
 `http-body-util` with the `channel` feature under `[dependencies]`. A
-client side needs `reqwest` with `json`.
+cell with a `pattern` in a request needs `regex`. A cell with `x-secret`
+needs `aws-lc-rs` below the feature `layer-adapter`. A client side needs `reqwest` with `json`.
 
 The crate's own `lib.rs` mounts the cell with one plain line, which
 hexagonal-rust writes from `layout.cells`:

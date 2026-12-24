@@ -349,6 +349,8 @@ test:
 
   - name: unit
     runner: forge://go-test
+    spec:
+      timeout: 20m
 
   - name: demo-authz-fga
     runner: forge://generic-test-runner

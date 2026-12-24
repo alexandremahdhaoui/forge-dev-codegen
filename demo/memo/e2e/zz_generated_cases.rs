@@ -123,6 +123,18 @@ const CASES: &[Case] = &[
         modes: &[],
     },
     Case {
+        name: "an_answer_that_is_no_yes_keeps_the_first_memo",
+        after: Some("write_creates_the_memo_and_the_list"),
+        files: &[],
+        run: &["write", "--api-token=blue-key", "--text=buy milk", "--tags=shop", "--tags=food"],
+        stdin: "maybe\n",
+        stdout: "change {memoDir}/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + 1 line is hidden, because the command reads a secret\nPerform this change? [y/N] ",
+        stderr: "memo: Nothing changed: the answer was no\n",
+        exit: 1,
+        changed: &[],
+        modes: &[],
+    },
+    Case {
         name: "write_refuses_a_memo_without_a_text",
         after: None,
         files: &[],

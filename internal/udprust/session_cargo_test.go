@@ -738,6 +738,46 @@ fn a_datagram_costs_no_allocation_in_the_session_controller_even_when_the_table_
 }
 `
 
+const cargoSecretGateTest = `use songe_hello::udp::adapter::hello_datagram_session_gate_secret::{
+    HelloDatagramSessionGateSecret, HelloDatagramSessionGateSecretConfig,
+};
+use songe_hello::udp::port::hello_datagram_session_gate::HelloDatagramSessionGate;
+use songe_hello::udp::types::admission::Admission;
+use songe_hello::udp::types::hello_datagram_messages::Hello;
+
+fn admits(offered: &str) -> bool {
+    let gate = HelloDatagramSessionGateSecret::new(HelloDatagramSessionGateSecretConfig {
+        secret: "open sesame".to_string(),
+    });
+    let request = Hello {
+        secret: offered.to_string(),
+    };
+    let peer = "127.0.0.1:4000".parse().expect("a peer");
+
+    match gate.admit(&[1; 16], &request, peer).expect("an answer") {
+        Admission::Admitted => true,
+        Admission::Refused { reason } => {
+            assert_eq!(reason, "the offered secret does not open this session");
+
+            false
+        }
+    }
+}
+
+#[test]
+fn the_secret_gate_admits_the_configured_secret_and_nothing_else() {
+    assert!(admits("open sesame"));
+
+    for wrong in ["open barley", "open", "open sesame seed", ""] {
+        assert!(!admits(wrong), "{wrong:?} opened the session");
+    }
+}
+`
+
+func withAwsLcRs(manifest string) string {
+	return strings.Replace(manifest, "[dependencies]\n", "[dependencies]\naws-lc-rs = \"1\"\n", 1)
+}
+
 func standUpTheSessionCell(t *testing.T) (string, string) {
 	t.Helper()
 
@@ -746,21 +786,25 @@ func standUpTheSessionCell(t *testing.T) (string, string) {
 		t.Skip("cargo is not on PATH")
 	}
 
+	root := t.TempDir()
+	write := writeUnder(t, root)
+
+	write("Cargo.toml", withAwsLcRs(cargoCrateManifest)+layerFeatures)
+
 	opts := sessionOptions()
 	opts.Ports = []udprust.PortSpec{counterPort()}
+	opts.Gate = secretGate()
+	opts.SrcDir = root
 
 	files, err := udprust.Generate([]byte(sessionProto), opts)
 	if err != nil {
 		t.Fatalf("generating the cell: %v", err)
 	}
 
-	root := t.TempDir()
-	write := writeUnder(t, root)
-
-	write("Cargo.toml", cargoCrateManifest+layerFeatures)
 	write("src/lib.rs", cargoCellLib)
 	write("tests/session.rs", cargoSessionTest)
 	write("tests/allocations.rs", cargoAllocationTest)
+	write("tests/secret_gate.rs", cargoSecretGateTest)
 
 	for _, f := range files {
 		if strings.HasSuffix(f.Path, ".yaml") {

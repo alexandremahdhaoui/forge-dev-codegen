@@ -153,12 +153,12 @@ func TestACrateRootClientAdapterListsTheClientPortUnderItsPortsSoMainBuildsTheCl
 	}
 }
 
-func TestTheClientTicketVerifierAnswersRefusedOnADetailedClientErrorAndVerifyOnARuntimeOne(t *testing.T) {
+func TestTheClientTicketVerifierAnswersRefusedOnADetailedClientErrorAndCallOnARuntimeOne(t *testing.T) {
 	adapter := clientVerifierFiles(t)["src/adapter/zz_generated_ticket_verifier_client.rs"]
 
 	for _, want := range []string{
-		"            Err(Ok(reason)) => Err(TicketVerifierError::Refused { reason }),",
-		"            Err(Err(error)) => Err(TicketVerifierError::Verify {\n                source: Box::new(error),\n            }),",
+		"            Err(Ok(reason)) => Err(TicketVerifierError::Refused {\n                method: \"verify\".to_string(),\n                reason,\n            }),",
+		"            Err(Err(error)) => Err(TicketVerifierError::Call {\n                method: \"verify\".to_string(),\n                source: Box::new(error),\n            }),",
 		"fn reason_of(error: IdentityClientError) -> Result<String, IdentityClientError> {",
 		"        IdentityClientError::Runtime { .. } => Err(error),",
 		"        IdentityClientError::Authentication { message, .. }\n",

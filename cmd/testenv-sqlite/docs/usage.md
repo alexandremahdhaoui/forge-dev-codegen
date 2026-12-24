@@ -37,6 +37,10 @@ properties it covers. A case whose `controllerReply` is absent or null
 is an error case and seeds nothing. A create case whose reply fits no
 listed store is refused, naming the case, the operation and the stores.
 
+A property with `x-secret: true` keeps its plain text in the vectors
+file. The seed writes the SHA-256 digest of the text into the database,
+the same digest as the store adapters of rest-rust write.
+
 A seed inserts. It never replaces. Two rows sharing a key, or sharing
 the properties a `one` lookup reads, make sqlite refuse the script and
 the stage fails carrying what sqlite printed. A shared key prints

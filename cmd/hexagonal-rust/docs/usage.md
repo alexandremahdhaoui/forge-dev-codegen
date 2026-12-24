@@ -90,6 +90,13 @@ adapter of a port kind follows, so a TicketVerifier reads
 `ticket_verifier_secret_secret` and `ticket_verifier_secret_id` and two
 secret ports never share a key.
 
+The crate root secret adapter compares the offered token and the secret in
+constant time with the crate `aws-lc-rs`. A crate that lists the adapter
+declares `aws-lc-rs` in `Cargo.toml` as an optional dependency and lists
+`dep:aws-lc-rs` below the feature `layer-adapter`. The time of the
+comparison can still show the length of the secret, so use a long and
+random secret.
+
 ## What it refuses
 
 Every refusal names the thing that broke.
@@ -249,6 +256,12 @@ verifier brings `Subject` with it, in
 names one ticket verifier adapter and one token source adapter per
 crate, so three client cells share one token source.
 
+`TicketVerifier` is a port of the kind `verifyToken`, and its subject is
+the schema `Subject` with the one property `id`. The port and its adapter
+`secret` come from `internal/portkinds/verifyToken`, the same directory
+that serves a `verifyToken` port of a rest document. The trait has the
+method `verify`, and its error has the members `Refused` and `Call`.
+
 ## The client ticket verifier
 
 `layout.ports` lists the crate root ports and the adapters the crate
@@ -278,7 +291,7 @@ The adapter lands in `src/adapter/zz_generated_ticket_verifier_client.rs`
 as `TicketVerifierClient`, named `ticket_verifier_client`, and lists the
 client port under its `ports`, so main builds the client first. A
 detailed member of the client error answers `Refused` with the status
-message. `Runtime` answers `Verify`.
+message. `Runtime` answers `Call`.
 
 Every refusal starts with `declaring the client adapter of TicketVerifier:`
 and names a missing client block, a client block that `adapters` never
