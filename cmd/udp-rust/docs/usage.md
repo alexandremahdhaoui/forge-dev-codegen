@@ -62,6 +62,10 @@ ticket. The driver also refuses a method with `changes: true`.
 decides who may enter. A session opens when the method succeeds. A session does
 not open when the method answers an error.
 
+A controller never compares a secret with `==`, because the time of such a
+comparison tells an attacker how many characters are right. The port kind
+`verifyToken` with the adapter `secret` compares a secret in constant time.
+
 A driver with `hello` drops every other datagram until the session is open. A
 driver without `hello` knows no sessions and answers every datagram.
 
