@@ -1577,3 +1577,15 @@ func TestNoGeneratedFileCarriesAPathAttribute(t *testing.T) {
 		}
 	}
 }
+
+func TestTheWiringExampleOfTheUsageGuideWiresTheHelloCrate(t *testing.T) {
+	guide, err := os.ReadFile("../../cmd/hexagonal-rust/docs/usage.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, example, _ := strings.Cut(string(guide), "```yaml\nbinary:")
+	example, _, _ = strings.Cut(example, "```")
+
+	generateHello(t, standUpCells(t, "grpc", "rest", "udp"), "binary:"+example)
+}

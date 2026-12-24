@@ -2,6 +2,7 @@ package generatedfile
 
 import (
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -11,9 +12,10 @@ const (
 	moduleRoot = "mod.rs"
 )
 
+var firstCommentRe = regexp.MustCompile(`\A(?:/\*(?s:.*?)\*/|(?:(?://|#)[^\n]*\n?)+)`)
+
 func Is(path, content string) bool {
 	name := filepath.Base(path)
-	firstLine, _, _ := strings.Cut(content, "\n")
 
-	return (strings.HasPrefix(name, namePrefix) || name == moduleRoot) && strings.Contains(firstLine, marker)
+	return (strings.HasPrefix(name, namePrefix) || name == moduleRoot) && strings.Contains(firstCommentRe.FindString(content), marker)
 }

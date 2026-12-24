@@ -226,6 +226,10 @@ func PrintMessages(ctx context.Context, file string, out io.Writer) error {
 		runs = append(runs, layerRuns(crate)...)
 	}
 
+	if err := os.MkdirAll(crate.TargetDirectory, 0o755); err != nil {
+		return fmt.Errorf("creating the target directory of %q: %w", rootDir, err)
+	}
+
 	printer := &printer{out: out, printed: map[string]bool{}}
 
 	return together(runs, func(_ int, run cargoRun) error {

@@ -17,7 +17,7 @@ test:
 ## Generated files
 
 The scan skips a generated file. A file counts as generated only when its name
-starts with `zz_generated` and its first line carries the generator header. A
+starts with `zz_generated` and its first comment carries the generator header. A
 `mod.rs` with this header also counts as generated.
 
 ## Output
