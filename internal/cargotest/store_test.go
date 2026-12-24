@@ -359,26 +359,26 @@ func TestOnlyOneTestCompilesTheLibrariesOfOneManifestAndTheNextOneWaitsForIdleCo
 	}
 
 	idle := true
-	shared.idle = func() (bool, error) { return idle, nil }
+	shared.idle = func(time.Duration) (bool, error) { return idle, nil }
 
-	first, err := shared.turnFor("one")
+	first, err := shared.turnFor("one", time.Second)
 	if err != nil || first == nil {
 		t.Fatalf("the first test gets no turn: %v", err)
 	}
 
-	if second, err := shared.turnFor("one"); err != nil || second != nil {
+	if second, err := shared.turnFor("one", 0); err != nil || second != nil {
 		t.Fatalf("a second test compiles the same libraries: %v", err)
 	}
 
 	idle = false
 
-	if other, err := shared.turnFor("two"); err != nil || other != nil {
+	if other, err := shared.turnFor("two", 0); err != nil || other != nil {
 		t.Fatalf("a test compiles other libraries while every core works: %v", err)
 	}
 
 	idle = true
 
-	other, err := shared.turnFor("two")
+	other, err := shared.turnFor("two", time.Second)
 	if err != nil || other == nil {
 		t.Fatalf("no test compiles other libraries while the cores stay idle: %v", err)
 	}
@@ -387,7 +387,7 @@ func TestOnlyOneTestCompilesTheLibrariesOfOneManifestAndTheNextOneWaitsForIdleCo
 		t.Fatal(err)
 	}
 
-	if again, err := shared.turnFor("one"); err != nil || again == nil {
+	if again, err := shared.turnFor("one", time.Second); err != nil || again == nil {
 		t.Fatalf("an ended turn never comes back: %v", err)
 	}
 }
@@ -458,5 +458,40 @@ func TestACrateThatWasOnlyCheckedIsNotKnownForABuildAndKeepsItsVersions(t *testi
 	needs, err := shared.everything("manifests")
 	if err != nil || !strings.Contains(needs.Lock, `name = "sample"`) {
 		t.Fatalf("the build gets no versions of the check: %v", err)
+	}
+}
+
+func TestATestWaitsForNoOtherTestWhenTheStoreHoldsItsLibrariesForTheSameCommand(t *testing.T) {
+	t.Parallel()
+
+	shared, err := openStore(t.TempDir(), limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	needs := filepath.Join(shared.directory, "needs", needsOf("first", "layer-check"))
+	if err := os.WriteFile(needs, []byte(`{"Libraries": ["serde", "serde_json", "rand_core"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		manifest, command string
+		want              bool
+	}{
+		{"[package]\nname = \"sample\"\n", "check", true},
+		{"[dependencies]\nserde = \"1\"\n\n[dev-dependencies]\nserde_json.workspace = true\n", "layer-check", true},
+		{"[dependencies]\nserde = \"1\"\ntokio = { version = \"1\" }\n", "layer-check", false},
+		{"[target.'cfg(unix)'.dependencies]\nrustix = \"1\"\n", "layer-check", false},
+		{"[dependencies.tokio]\nversion = \"1\"\n", "layer-check", false},
+		{"[dependencies]\nserde = \"1\"\n", "check", false},
+	} {
+		got, err := shared.holdsLibraries(dependenciesOf(test.manifest), test.command)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got != test.want {
+			t.Errorf("the store holds the libraries for %s: %t, want %t\n%s", test.command, got, test.want, test.manifest)
+		}
 	}
 }

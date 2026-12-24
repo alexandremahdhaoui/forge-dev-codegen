@@ -30,6 +30,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -37,13 +38,16 @@ import (
 var (
 	hashOfAUnit    = regexp.MustCompile(`-([0-9a-f]{16})(\.|$)`)
 	nameOfAPackage = regexp.MustCompile(`(?m)^name = "([^"]+)"$`)
+	keyOfALine     = regexp.MustCompile(`(?m)^"?([\w-]+)`)
 )
 
 type store struct {
 	directory string
 	compiled  time.Time
 	users     *os.File
-	idle      func() (bool, error)
+	idle      func(during time.Duration) (bool, error)
+	reading   sync.Mutex
+	held      map[string]map[string]bool
 }
 
 func (s *store) close() error {
@@ -57,7 +61,7 @@ type crateNeeds struct {
 }
 
 func openStore(directory string, limit int64) (*store, error) {
-	opened := &store{directory: directory}
+	opened := &store{directory: directory, held: map[string]map[string]bool{}}
 
 	if err := os.MkdirAll(directory, 0o755); err != nil {
 		return nil, err
@@ -130,6 +134,65 @@ func (s *store) needsOf(name string) (crateNeeds, bool, error) {
 	}
 
 	return needs, true, json.Unmarshal(content, &needs)
+}
+
+func (s *store) holdsLibraries(names []string, command string) (bool, error) {
+	entries, err := os.ReadDir(filepath.Join(s.directory, "needs"))
+	if err != nil {
+		return false, err
+	}
+
+	s.reading.Lock()
+	defer s.reading.Unlock()
+
+	held := map[string]bool{}
+
+	for _, entry := range entries {
+		if _, kind, _ := strings.Cut(entry.Name(), "-"); kind != command {
+			continue
+		}
+
+		if s.held[entry.Name()] == nil {
+			needs, _, err := s.needsOf(entry.Name())
+			if err != nil {
+				return false, err
+			}
+
+			s.held[entry.Name()] = map[string]bool{}
+			for _, library := range needs.Libraries {
+				s.held[entry.Name()][library] = true
+			}
+		}
+
+		maps.Copy(held, s.held[entry.Name()])
+	}
+
+	return !slices.ContainsFunc(names, func(name string) bool { return !held[name] }), nil
+}
+
+func dependenciesOf(manifests string) []string {
+	var names []string
+
+	for _, section := range strings.Split("\n"+manifests, "\n[")[1:] {
+		header, lines, _ := strings.Cut(section, "]\n")
+
+		_, name, isOne := strings.Cut(header, "dependencies")
+		if !isOne {
+			continue
+		}
+
+		if name != "" {
+			names = append(names, strings.Trim(name, `."`))
+
+			continue
+		}
+
+		for _, key := range keyOfALine.FindAllStringSubmatch(lines, -1) {
+			names = append(names, key[1])
+		}
+	}
+
+	return names
 }
 
 func (s *store) everything(manifests string) (crateNeeds, error) {
