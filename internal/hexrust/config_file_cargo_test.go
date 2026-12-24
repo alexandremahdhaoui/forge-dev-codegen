@@ -131,6 +131,17 @@ func TestAServerReadsItsConfigFileAndStartsWithoutAHomeDirectory(t *testing.T) {
 	empty, filled := t.TempDir(), t.TempDir()
 	writeUnder(t, filled)(filepath.Join(".config", "quiet", "config.yaml"), "colour: red\n")
 
+	t.Run("a file below the root directory is never the usual file", func(t *testing.T) {
+		run := exec.Command("bwrap", "--unshare-all", "--die-with-parent", "--clearenv",
+			"--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+			"--ro-bind", program, "/program",
+			"--ro-bind", filepath.Join(filled, ".config"), "/.config", "/program")
+
+		if out, err := run.CombinedOutput(); err != nil {
+			t.Fatalf("a program without a home directory reads /.config/quiet/config.yaml: %v\n%s", err, out)
+		}
+	})
+
 	for name, test := range map[string]struct {
 		env, words []string
 		code       int
