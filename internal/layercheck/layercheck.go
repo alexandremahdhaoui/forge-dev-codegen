@@ -2,6 +2,7 @@ package layercheck
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -36,7 +37,11 @@ func Check(ctx context.Context, rootDir string) ([]Failure, error) {
 		return nil, fmt.Errorf("the crate %q has no layers to check, its Cargo.toml names no feature %s", rootDir, rustlayers.Name(rustlayers.Port))
 	}
 
-	runs := layerRuns(crate)
+	runs, err := layerRuns(crate)
+	if err != nil {
+		return nil, err
+	}
+
 	found := make([]*Failure, len(runs))
 
 	err = together(runs, func(index int, run cargoRun) error {
@@ -46,7 +51,7 @@ func Check(ctx context.Context, rootDir string) ([]Failure, error) {
 				return err
 			}
 
-			if output := answer.failure(crate); output != "" {
+			if output := answer.failure(run.refused); output != "" {
 				found[index] = &Failure{Run: form.name, Output: output}
 
 				return nil
@@ -70,17 +75,20 @@ func Check(ctx context.Context, rootDir string) ([]Failure, error) {
 	return failures, nil
 }
 
+var CountOfRuns = len(rustlayers.Runs) + 1
+
 type cargoRun struct {
-	ofOneLayer bool
-	forms      []cargoForm
+	forms   []cargoForm
+	refused func(read message) string
 }
 
 type cargoForm struct {
 	name      string
 	arguments []string
+	lints     []string
 }
 
-func layerRuns(crate cargocrate.Crate) []cargoRun {
+func layerRuns(crate cargocrate.Crate) ([]cargoRun, error) {
 	var runs []cargoRun
 
 	for _, feature := range rustlayers.Runs {
@@ -89,32 +97,32 @@ func layerRuns(crate cargocrate.Crate) []cargoRun {
 			name, directory = "src/util alone", rustlayers.Name(rustlayers.Util)
 		}
 
-		directory = filepath.Join(crate.BuildDirectory, "layer-check", directory)
-
-		arguments := append([]string{
-			"check", "--lib", "--no-default-features", "--features", feature,
-			"--target-dir", directory, "--config", "build.build-dir=" + strconv.Quote(directory),
-		}, ownArtifacts(crate)...)
+		arguments := append([]string{"check", "--lib", "--no-default-features", "--features", feature}, ownPlace(crate, directory)...)
 
 		runs = append(runs, cargoRun{
-			ofOneLayer: true,
 			forms: []cargoForm{
 				{name: name, arguments: append(slices.Clone(arguments), "--profile", "test")},
 				{name: name + " without test code", arguments: arguments},
 			},
+			refused: func(read message) string { return compilerError(crate, read) },
 		})
 	}
 
-	return runs
+	outside, err := outsideRun(crate)
+
+	return append(runs, outside), err
 }
 
-func ownArtifacts(crate cargocrate.Crate) []string {
+func ownPlace(crate cargocrate.Crate, name string) []string {
+	directory := filepath.Join(crate.BuildDirectory, "layer-check", name)
+
 	place := fnv.New32a()
 	_, _ = place.Write([]byte(crate.ManifestPath))
 
 	units := strconv.FormatUint(uint64(place.Sum32()|1), 10)
 
 	return []string{
+		"--target-dir", directory, "--config", "build.build-dir=" + strconv.Quote(directory),
 		"--config", "profile.dev.codegen-units=" + units,
 		"--config", "profile.dev.build-override.codegen-units=" + units,
 		"--config", `profile.dev.package."*".codegen-units=256`,
@@ -137,17 +145,30 @@ type message struct {
 	} `json:"target"`
 	Message struct {
 		Level    string `json:"level"`
+		Message  string `json:"message"`
 		Rendered string `json:"rendered"`
 		Code     *struct {
 			Code string `json:"code"`
 		} `json:"code"`
+		Spans []struct {
+			File string `json:"file_name"`
+			Line int    `json:"line_start"`
+		} `json:"spans"`
+		Children []struct {
+			Message string `json:"message"`
+		} `json:"children"`
 	} `json:"message"`
 }
 
 func (f cargoForm) start(ctx context.Context, rootDir string) (answer, error) {
 	var stdout, stderr bytes.Buffer
 
-	command := exec.CommandContext(ctx, "cargo", append(slices.Clone(f.arguments), "--message-format=json")...)
+	arguments := append(slices.Clone(f.arguments), "--message-format=json")
+	if len(f.lints) > 0 {
+		arguments = slices.Concat(arguments, []string{"--"}, f.lints)
+	}
+
+	command := exec.CommandContext(ctx, "cargo", arguments...)
 	command.Dir = rootDir
 	command.Stdout = &stdout
 	command.Stderr = &stderr
@@ -188,16 +209,20 @@ func (a answer) isUnexplained() bool {
 	return a.end != nil && (a.end.ExitCode() < 0 || !slices.ContainsFunc(a.messages, message.isError))
 }
 
-func (a answer) failure(crate cargocrate.Crate) string {
-	if a.end == nil {
+func compilerError(crate cargocrate.Crate, read message) string {
+	if !read.isError() || read.isLintOf(crate) {
 		return ""
 	}
 
+	return cmp.Or(read.Message.Rendered, read.Message.Message)
+}
+
+func (a answer) failure(refused func(read message) string) string {
 	output := ""
 
 	for _, read := range a.messages {
-		if read.isError() && !read.isLintOf(crate) {
-			output += read.Message.Rendered + "\n"
+		if text := refused(read); text != "" {
+			output += text + "\n"
 		}
 	}
 
@@ -205,11 +230,11 @@ func (a answer) failure(crate cargocrate.Crate) string {
 		output += a.stderr + "\n"
 	}
 
-	if output == "" {
-		return ""
+	if output != "" && a.end != nil {
+		output += "cargo ended with " + a.end.Error()
 	}
 
-	return output + "cargo ended with " + a.end.Error()
+	return output
 }
 
 func together(runs []cargoRun, start func(index int, run cargoRun) error) error {
@@ -240,7 +265,12 @@ func PrintMessages(ctx context.Context, file string, out io.Writer) error {
 	runs := []cargoRun{{forms: []cargoForm{{name: "clippy", arguments: []string{"clippy", "--all-targets"}}}}}
 
 	if crate.HasLayers() {
-		runs = append(runs, layerRuns(crate)...)
+		ofLayers, err := layerRuns(crate)
+		if err != nil {
+			return err
+		}
+
+		runs = append(runs, ofLayers...)
 	}
 
 	if err := os.MkdirAll(crate.BuildDirectory, 0o755); err != nil {
@@ -248,8 +278,11 @@ func PrintMessages(ctx context.Context, file string, out io.Writer) error {
 	}
 
 	printer := &printer{out: out, printed: map[string]bool{}}
+	layout := make(chan error, 1)
 
-	return together(runs, func(_ int, run cargoRun) error {
+	go func() { layout <- printer.printLayout(crate) }()
+
+	err = together(runs, func(_ int, run cargoRun) error {
 		for _, form := range run.forms {
 			answer, err := form.start(ctx, rootDir)
 			if err != nil {
@@ -257,7 +290,7 @@ func PrintMessages(ctx context.Context, file string, out io.Writer) error {
 			}
 
 			for _, read := range answer.messages {
-				if run.ofOneLayer && (!read.isError() || read.isLintOf(crate)) {
+				if run.refused != nil && run.refused(read) == "" {
 					continue
 				}
 
@@ -273,6 +306,8 @@ func PrintMessages(ctx context.Context, file string, out io.Writer) error {
 
 		return nil
 	})
+
+	return errors.Join(err, <-layout)
 }
 
 func crateOf(file string) (string, error) {
@@ -296,6 +331,21 @@ type printer struct {
 	lock    sync.Mutex
 	out     io.Writer
 	printed map[string]bool
+}
+
+func (p *printer) printLayout(crate cargocrate.Crate) error {
+	lines, err := layoutMessages(crate)
+	if err != nil {
+		return err
+	}
+
+	for _, line := range lines {
+		if err := p.print(line); err != nil {
+			return fmt.Errorf("printing a finding about the layout: %w", err)
+		}
+	}
+
+	return nil
 }
 
 func (p *printer) print(line string) error {

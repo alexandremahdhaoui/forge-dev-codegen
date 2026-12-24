@@ -1,0 +1,9 @@
+name: skill-lint
+kind: mcp-server
+profile: test-runner
+version: 0.1.0
+description: Fails when a skill names a directory, an engine, a port kind or a key that the code does not have.
+openapi:
+  specPath: ./spec.openapi.yaml
+generate:
+  packageName: main
