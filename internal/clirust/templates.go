@@ -532,6 +532,9 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
 {{- define "screen" -}}
 {{ .Header }}
 
+{{ if .Changes -}}
+use std::collections::{HashMap, HashSet};
+{{ end -}}
 use std::io::Write;
 {{ if .Changes }}
 use {{ .CratePath }}types::run::ShownChange;
@@ -601,20 +604,28 @@ impl Screen {
         let before = self.lines(change.before.as_deref());
         let after = self.lines(change.after.as_deref());
 
-        let same_start = before.iter().zip(&after).take_while(|(a, b)| a == b).count();
-        let (before, after) = (&before[same_start..], &after[same_start..]);
-        let same_end = before.iter().rev().zip(after.iter().rev()).take_while(|(a, b)| a == b).count();
+        let known: HashSet<&str> = before.iter().map(|line| line.trim()).collect();
+        let (mut old, mut new) = (0, 0);
 
-        let (removed, added) = (&before[..before.len() - same_end], &after[..after.len() - same_end]);
+        for (same_old, same_new) in same_lines(&before, &after).into_iter().chain([(before.len(), after.len())]) {
+            let removed = &before[old..same_old];
 
-        match removed.len() {
-            0 => {}
-            _ if !self.reads_a_secret => lines.extend(removed.iter().map(|line| format!("  - {line}"))),
-            1 => lines.push("  - 1 line is hidden, because the command reads a secret".to_string()),
-            count => lines.push(format!("  - {count} lines are hidden, because the command reads a secret")),
+            match removed.len() {
+                0 => {}
+                _ if !self.reads_a_secret => lines.extend(removed.iter().map(|line| format!("  - {line}"))),
+                1 => lines.push("  - 1 line is hidden, because the command reads a secret".to_string()),
+                count => lines.push(format!("  - {count} lines are hidden, because the command reads a secret")),
+            }
+
+            lines.extend(after[new..same_new].iter().map(|line| match known.contains(line.trim()) {
+                true if self.reads_a_secret => {
+                    "  + 1 line is hidden, because the old file holds it and the command reads a secret".to_string()
+                }
+                _ => format!("  + {line}"),
+            }));
+
+            (old, new) = (same_old + 1, same_new + 1);
         }
-
-        lines.extend(added.iter().map(|line| format!("  + {line}")));
 
         if let (Some(before), Some(after)) = (change.mode_before, change.mode_after) {
             if before != after {
@@ -678,6 +689,55 @@ impl Screen {
     }
 }
 {{- if .Changes }}
+
+fn same_lines(before: &[String], after: &[String]) -> Vec<(usize, usize)> {
+    let start = before.iter().zip(after).take_while(|(a, b)| a == b).count();
+    let end = before[start..]
+        .iter()
+        .rev()
+        .zip(after[start..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+
+    let mut places: HashMap<&str, Vec<usize>> = HashMap::new();
+    for new in (start..after.len() - end).rev() {
+        places.entry(&after[new]).or_default().push(new);
+    }
+
+    let mut pairs: Vec<(usize, usize, Option<usize>)> = Vec::new();
+    let mut last_of_length: Vec<usize> = Vec::new();
+
+    for (old, line) in before.iter().enumerate().take(before.len() - end).skip(start) {
+        for &new in places.get(line.as_str()).into_iter().flatten() {
+            let length = last_of_length.partition_point(|&pair| pairs[pair].1 < new);
+
+            if last_of_length.get(length).is_some_and(|&pair| pairs[pair].1 == new) {
+                continue;
+            }
+
+            pairs.push((old, new, length.checked_sub(1).map(|shorter| last_of_length[shorter])));
+
+            match last_of_length.get_mut(length) {
+                Some(last) => *last = pairs.len() - 1,
+                None => last_of_length.push(pairs.len() - 1),
+            }
+        }
+    }
+
+    let mut middle = Vec::new();
+    let mut next = last_of_length.last().copied();
+
+    while let Some(pair) = next {
+        let (old, new, earlier) = pairs[pair];
+        middle.push((old, new));
+        next = earlier;
+    }
+
+    let same_start = (0..start).map(|at| (at, at));
+    let same_end = (1..=end).rev().map(|back| (before.len() - back, after.len() - back));
+
+    same_start.chain(middle.into_iter().rev()).chain(same_end).collect()
+}
 
 fn line_break_notes(before: &[u8], after: &[u8]) -> Vec<String> {
     let (Ok(before), Ok(after)) = (std::str::from_utf8(before), std::str::from_utf8(after)) else {

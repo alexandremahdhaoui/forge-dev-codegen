@@ -596,7 +596,16 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 	write(t, m.home, "binary", "\xff\x00\xfe")
 	write(t, m.home, "other-binary", "\xff\x00\xfd")
 
-	const list = "change a.txt\n  - old\n  + new\n"
+	write(t, m.home, "around", "a\npassword: old-secret\nb\n")
+	write(t, m.home, "changed-around", "A\npassword: old-secret\nB\n")
+	write(t, m.home, "twice", "password: old-secret\na\npassword: old-secret\nb\n")
+	write(t, m.home, "three-times", "password: old-secret\nA\npassword: old-secret\nB\n  password: old-secret\n")
+
+	const (
+		list    = "change a.txt\n  - old\n  + new\n"
+		oldLine = "  - 1 line is hidden, because the command reads a secret\n"
+		newLine = "  + 1 line is hidden, because the old file holds it and the command reads a secret\n"
+	)
 
 	for name, test := range map[string]struct {
 		words     []string
@@ -611,6 +620,9 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 		"a file that a complete run kept":     {[]string{"write", "kept", "old", "new"}, 0, list + "Done\n", "Kept: done.txt\n"},
 		"a file that a failed run kept":       {[]string{"write", "failed", "old", "new"}, 1, list, "Kept: failed.txt\nThe run is not complete: the disk is full\n"},
 		"a secret list without an entry":      {[]string{"preview", "no secret entry", "old", "new"}, 0, "change a.txt\n  - 1 line is hidden, because the command reads a secret\n  + new\n", ""},
+		"an old secret between two changes":   {[]string{"preview", "no secret entry", "around", "changed-around"}, 0, "change a.txt\n" + oldLine + "  + A\n" + oldLine + "  + B\n", ""},
+		"an old secret that appears twice":    {[]string{"preview", "no secret entry", "twice", "three-times"}, 0, "change a.txt\n" + oldLine + "  + A\n" + oldLine + "  + B\n" + newLine, ""},
+		"an equal line between two changes":   {[]string{"preview", "quiet", "twice", "three-times"}, 0, "change a.txt\n  - a\n  + A\n  - b\n  + B\n  +   password: old-secret\n", ""},
 		"a control character in a file":       {[]string{"preview", "quiet", "old", "control"}, 0, "change a.txt\n  - old\n  + red \\u{1b}[31m\ttab\n", ""},
 		"a file that is no text":              {[]string{"preview", "quiet", "binary", "new"}, 0, "change a.txt\n  - 3 bytes that are no text\n  + same\n  + new\n  + same\n", ""},
 		"two files of one size without text":  {[]string{"preview", "quiet", "binary", "other-binary"}, 0, "change a.txt\n  the difference has no visible line\n", ""},
