@@ -366,6 +366,5 @@ layout:
 
 A handler receives its arguments unread and returns the exit code. An unknown
 command returns exit code 2 and prints its name. A missing handler does not
-compile. The demo program in the matching golden repository pins the behavior,
-and the stage clidemo-conformance of golden-e2e holds the command line cells of
-all languages to the same vectors.
+compile. A demo program pins the behavior, and a conformance stage holds the
+command line cells of all languages to the same vectors.

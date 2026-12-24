@@ -45,8 +45,8 @@ it fills, then the library that fills it.
 | vectors-rust | vectors x rust | mockall, tower |
 
 `cmd/demo-cli-go-cobra` consumes cli-go-cobra and pins its behavior
-against the built binary; the other cells' demos live in the matching
-golden repos, and golden-e2e's clidemo-conformance stage holds all four
+against the built binary. The demos of the other cells live in one consumer
+repository for each language, and a conformance stage holds all four
 libraries to one behavior.
 
 `demo/memo` consumes cli-rust-clap, rest-rust, hexagonal-rust and
@@ -78,7 +78,7 @@ in any of the four languages, from one shared renderer
 
 A module directory in a consuming repo is the engine cell: it holds a
 forge-dev.yaml naming the concern engine and receives the emitted files
-in place. The golden repos are the reference consumers.
+in place.
 
 Every generator refuses the characters U+202A to U+202E and U+2066 to U+2069.
 These characters change the direction of the text and can hide code from a

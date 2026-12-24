@@ -62,7 +62,7 @@ async fn put(url: &str, query: &[(&str, &str)], body: &Value) -> (u16, Value) {
 }
 
 fn player(property: &str, value: Value) -> Value {
-    let mut body = json!({ "alias": "Songe", "homes": [] });
+    let mut body = json!({ "alias": "Linus", "homes": [] });
     body[property] = value;
 
     body
@@ -73,11 +73,11 @@ async fn a_text_reaches_the_controller_only_when_its_pattern_matches() {
     let url = format!("{}/players/0042", serve(Arc::default()).await);
 
     for (property, text, admitted) in [
-        ("alias", "Songeur", true),
-        ("alias", "Songe7", false),
+        ("alias", "Dreamer", true),
+        ("alias", "Linus7", false),
         ("alias", "", false),
-        ("alias", " Songe ", false),
-        ("alias", "Songe\n", false),
+        ("alias", " Linus ", false),
+        ("alias", "Linus\n", false),
         ("alias", "Rêveur", false),
         ("part", "a b-d c", true),
         ("part", "b\nd", false),
@@ -148,7 +148,7 @@ async fn a_text_inside_an_object_or_a_list_is_checked_and_named_by_its_place() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_path_value_and_a_query_value_are_checked_like_a_property() {
     let url = serve(Arc::default()).await;
-    let body = player("alias", json!("Songe"));
+    let body = player("alias", json!("Linus"));
 
     for (tag, lang, cursor, refused) in [
         ("0042", None, "ab", None),

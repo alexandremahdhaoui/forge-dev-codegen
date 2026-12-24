@@ -56,7 +56,7 @@ const SHARED_SECRET: &[u8] = b"anyone-can-read-this";
 
 const SHARED_SECRET_BASE64: &str = "YW55b25lLWNhbi1yZWFkLXRoaXM";
 
-const AUDIENCE: &str = "songe-client";
+const AUDIENCE: &str = "greeter-client";
 
 const ISSUER: &str = "https://accounts.google.com";
 
@@ -149,7 +149,7 @@ fn claims() -> Value {
         "iss": ISSUER,
         "aud": AUDIENCE,
         "sub": "google-123",
-        "email": "player@songe.test",
+        "email": "player@greeter.test",
         "email_verified": true,
         "exp": now() + 3600,
     })
@@ -192,7 +192,7 @@ async fn a_token_signed_by_a_listed_key_for_the_configured_audience_answers_its_
         identity,
         GoogleIdentity {
             sub: "google-123".to_string(),
-            email: "player@songe.test".to_string(),
+            email: "player@greeter.test".to_string(),
         }
     );
 }
@@ -223,7 +223,7 @@ async fn an_expired_token_is_refused_naming_the_expiry() {
 async fn a_token_from_another_issuer_is_refused_naming_the_issuer() {
     let (url, _set) = serve(listed_keys(), 3600).await;
     let mut foreign = claims();
-    foreign["iss"] = json!("https://issuer.songe.test");
+    foreign["iss"] = json!("https://issuer.greeter.test");
 
     let reason = refusal(verifier(url).verify(&sign(&foreign)));
 

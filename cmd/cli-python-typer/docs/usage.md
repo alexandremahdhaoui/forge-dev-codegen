@@ -17,6 +17,5 @@ The handler owns its args raw, exit codes pass through, an unknown
 command exits 2 naming itself, a missing handler fails loud. The
 `generate` tool takes the normalized forge-dev model and answers one
 dispatcher module; forge-dev core writes it and keeps the manifest,
-freshness and docs. The demo consumer in the matching golden repo pins
-the contract, and golden-e2e's clidemo-conformance stage holds all the
-cli cells to the same vectors.
+freshness and docs. A demo consumer pins the contract, and a conformance
+stage holds all the cli cells to the same vectors.

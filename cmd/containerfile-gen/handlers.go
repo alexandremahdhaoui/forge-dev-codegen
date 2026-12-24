@@ -22,16 +22,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 )
 
-// NewHandlers wires the generate tool: one Containerfile per binary the
-// layout declares, from the shared concerns renderer.
-// Delivery is the one concern with per-repo data. Its layout carries the
-// binaries that ship:
-//
-//	layout:
-//	  repo: golden-go
-//	  binaries:
-//	    - name: golden-go-server
-//	      kind: server
 func NewHandlers() Handlers {
 	return Handlers{
 		Generate: func(_ context.Context, input GenerateInput) (*GenerateOutput, error) {
@@ -68,8 +58,6 @@ func NewHandlers() Handlers {
 	}
 }
 
-// deliveryLayout reads the repo name and the binaries to ship out of the
-// opaque layout.
 func deliveryLayout(layout map[string]interface{}) (string, []concerns.Binary, error) {
 	repo, _ := layout["repo"].(string)
 	if repo == "" {

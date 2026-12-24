@@ -24,7 +24,7 @@ import (
 const helloProto = `
 syntax = "proto3";
 
-package songe.hello.v1;
+package sample.hello.v1;
 
 service Hello {
   rpc Ping(PingRequest) returns (PingReply);
@@ -47,8 +47,8 @@ func TestParsingTheHelloProtoReadsThePackageMessagesAndService(t *testing.T) {
 		t.Fatalf("parsing: %v", err)
 	}
 
-	if spec.Package != "songe.hello.v1" {
-		t.Fatalf("package = %q, want %q", spec.Package, "songe.hello.v1")
+	if spec.Package != "sample.hello.v1" {
+		t.Fatalf("package = %q, want %q", spec.Package, "sample.hello.v1")
 	}
 
 	if len(spec.Messages) != 2 {
@@ -411,7 +411,7 @@ message Group {
 const rosterProto = `
 syntax = "proto3";
 
-package songe.roster.v1;
+package sample.roster.v1;
 
 service Roster {
   rpc List(ListRequest) returns (ListReply);
