@@ -90,6 +90,7 @@ type Rpc struct {
 	Name    string  `json:"name" yaml:"name"`
 	Request Message `json:"request" yaml:"request"`
 	Reply   Message `json:"reply" yaml:"reply"`
+	Stream  bool    `json:"stream,omitempty" yaml:"stream,omitempty"`
 }
 
 type Message struct {
@@ -103,6 +104,8 @@ type Field struct {
 	Number   int    `json:"number" yaml:"number"`
 	Kind     string `json:"kind" yaml:"kind"`
 	Repeated bool   `json:"repeated,omitempty" yaml:"repeated,omitempty"`
+	Optional bool   `json:"optional,omitempty" yaml:"optional,omitempty"`
+	Nullable bool   `json:"nullable,omitempty" yaml:"nullable,omitempty"`
 	Scalar   string `json:"scalar,omitempty" yaml:"scalar,omitempty"`
 	Message  string `json:"message,omitempty" yaml:"message,omitempty"`
 }

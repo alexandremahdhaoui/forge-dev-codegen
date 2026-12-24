@@ -1,0 +1,17 @@
+openapi: 3.1.0
+info: { title: Places API, version: 1.0.0 }
+paths:
+  /places/{name}:
+    get:
+      operationId: getPlace
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The place
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Place" }
+components:
+  schemas:
+    Place: { type: object, required: [name], properties: { name: { type: string } } }

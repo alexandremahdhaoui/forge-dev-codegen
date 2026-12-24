@@ -16,120 +16,74 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
-const smallSpec = `
-paths:
-  /greetings:
-    post:
-      operationId: createGreeting
-      x-controller: greeting
-      x-ports: [GreetingStore]
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/Greeting"
-      responses:
-        "201":
-          description: created
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Greeting"
-components:
-  schemas:
-    Greeting:
-      type: object
-      x-store:
-        key: id
-        lookups: []
-        adapters: [sqlite]
-      required: [id]
-      properties:
-        id:
-          type: string
-`
+const program = "../../internal/restrust/testdata/players"
+
+func inputOf(t *testing.T, cell string) GenerateInput {
+	t.Helper()
+
+	root := programtest.Copy(t, program)
+
+	return GenerateInput{
+		Name: "players", Kind: "rest", Language: "rust",
+		OpenapiSpec: programtest.Read(t, root, "api/places.v1.yaml"),
+		SrcDir:      filepath.Join(root, cell),
+	}
+}
 
 func TestTheEngineFillsTheRestRustCellOnly(t *testing.T) {
-	generate := NewHandlers().Generate
+	for change, input := range map[string]func(*GenerateInput){
+		"hexagonal": func(input *GenerateInput) { input.Kind = "hexagonal" },
+		"go":        func(input *GenerateInput) { input.Language = "go" },
+	} {
+		refused := inputOf(t, "src/adapter/places_client")
+		input(&refused)
 
-	if _, err := generate(context.Background(), GenerateInput{Name: "svc", Kind: "hexagonal", OpenapiSpec: smallSpec}); err == nil {
-		t.Error("the hexagonal kind must be refused")
-	}
-
-	if _, err := generate(context.Background(), GenerateInput{Name: "svc", Kind: "rest", Language: "go", OpenapiSpec: smallSpec}); err == nil {
-		t.Error("the go language must be refused")
-	}
-
-	out, err := generate(context.Background(), GenerateInput{Name: "svc", Kind: "rest", Language: "rust", OpenapiSpec: smallSpec})
-	if err != nil {
-		t.Fatalf("generating: %v", err)
-	}
-
-	if len(out.Files) == 0 {
-		t.Fatal("no files answered")
-	}
-}
-
-func TestTheAnswerDeclaresThatItCarriesACellManifest(t *testing.T) {
-	out, err := NewHandlers().Generate(context.Background(), GenerateInput{
-		Name: "svc", Kind: "rest", OpenapiSpec: smallSpec,
-	})
-	if err != nil {
-		t.Fatalf("generating: %v", err)
-	}
-
-	if !out.Manifest {
-		t.Error("the answer does not declare a manifest")
-	}
-
-	for _, f := range out.Files {
-		if f.Path == "zz_generated_cell.yaml" {
-			return
-		}
-	}
-
-	t.Fatal("no cell manifest was answered")
-}
-
-func TestEveryAnsweredPathStaysInsideTheCellDirectory(t *testing.T) {
-	out, err := NewHandlers().Generate(context.Background(), GenerateInput{
-		Name: "svc", Kind: "rest", OpenapiSpec: smallSpec,
-	})
-	if err != nil {
-		t.Fatalf("generating: %v", err)
-	}
-
-	for _, f := range out.Files {
-		if strings.HasPrefix(f.Path, "..") || strings.HasPrefix(f.Path, "/") {
-			t.Errorf("%s reaches above the cell directory", f.Path)
+		if _, err := NewHandlers().Generate(context.Background(), refused); err == nil || !strings.Contains(err.Error(), change) {
+			t.Errorf("%s was not refused by name: %v", change, err)
 		}
 	}
 }
 
-func TestTheLayoutCellNamesTheModuleTheCrateMounts(t *testing.T) {
-	out, err := NewHandlers().Generate(context.Background(), GenerateInput{
-		Name: "svc", Kind: "rest", OpenapiSpec: smallSpec,
-		Layout: map[string]interface{}{"cell": "http"},
-	})
-	if err != nil {
-		t.Fatalf("generating: %v", err)
-	}
+func TestTheDirectoryOfTheCellDecidesBetweenAClientAndADriver(t *testing.T) {
+	calls := map[string]any{"calls": map[string]any{"getPlace": map[string]any{"method": "Slip.findPlace"}}}
 
-	for _, f := range out.Files {
-		if f.Path != "zz_generated_cell.yaml" {
-			continue
+	for cell, tc := range map[string]struct {
+		layout map[string]any
+		holds  string
+	}{
+		"src/adapter/places_client": {nil, "pub struct PlacesRestClient {"},
+		"src/driver/places":         {calls, "pub struct HttpDriver {"},
+	} {
+		input := inputOf(t, cell)
+		input.Layout = tc.layout
+
+		out, err := NewHandlers().Generate(context.Background(), input)
+		if err != nil {
+			t.Fatalf("generating %s: %v", cell, err)
 		}
 
-		if !strings.Contains(f.Content, "cell: http") {
-			t.Fatalf("the manifest does not name the cell\n%s", f.Content)
+		files := map[string]string{}
+		for _, f := range out.Files {
+			files[f.Path] = f.Content
 		}
 
-		return
+		if !strings.Contains(files["mod.rs"], tc.holds) || files["zz_generated_wire.rs"] == "" || files["zz_generated_cell.yaml"] == "" || len(files) != 3 || !out.Manifest {
+			t.Errorf("%s has other files than the three of its form", cell)
+		}
 	}
+}
 
-	t.Fatal("no cell manifest was answered")
+func TestACellInAnyOtherDirectoryIsRefused(t *testing.T) {
+	for _, cell := range []string{"src/rest", "src/driver/rest/v1", "rest"} {
+		if _, err := NewHandlers().Generate(context.Background(), inputOf(t, cell)); err == nil || !strings.Contains(err.Error(), "src/driver") {
+			t.Errorf("the cell %s was not refused with the right place: %v", cell, err)
+		}
+	}
 }

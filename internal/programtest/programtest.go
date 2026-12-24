@@ -1,0 +1,250 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package programtest
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+)
+
+type cell struct {
+	Name    string         `json:"name"`
+	Kind    string         `json:"kind"`
+	OpenAPI specPath       `json:"openapi"`
+	Wiring  specPath       `json:"wiring"`
+	Layout  map[string]any `json:"layout"`
+}
+
+type specPath struct {
+	SpecPath string `json:"specPath"`
+}
+
+func Copy(t *testing.T, fixture string) string {
+	t.Helper()
+
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(clippylist.File, filepath.Join(root, clippylist.Link)); err != nil {
+		t.Fatal(err)
+	}
+
+	return root
+}
+
+func Write(t *testing.T, root, file, content string) {
+	t.Helper()
+
+	path := filepath.Join(root, file)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func Read(t *testing.T, root, file string) string {
+	t.Helper()
+
+	content, err := os.ReadFile(filepath.Join(root, file))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(content)
+}
+
+func Change(t *testing.T, root, file, old, replacement string) {
+	t.Helper()
+
+	content := Read(t, root, file)
+	if !strings.Contains(content, old) {
+		t.Fatalf("%s does not hold %q", file, old)
+	}
+
+	Write(t, root, file, strings.Replace(content, old, replacement, 1))
+}
+
+func readCell(t *testing.T, root, directory string) cell {
+	t.Helper()
+
+	var c cell
+	if err := yaml.UnmarshalStrict([]byte(Read(t, root, filepath.Join(directory, hexrust.CellConfigFile))), &c); err != nil {
+		t.Fatalf("reading the cell %q: %v", directory, err)
+	}
+
+	return c
+}
+
+func GenerateCell(t *testing.T, root, name string) (map[string]string, error) {
+	t.Helper()
+
+	directory := filepath.Join("src", name)
+	c := readCell(t, root, directory)
+	files := map[string]string{}
+
+	switch c.Kind {
+	case "rest":
+		emitted, err := restrust.Generate([]byte(Read(t, root, filepath.Join(directory, c.OpenAPI.SpecPath))), restrust.Options{
+			SrcDir: filepath.Join(root, directory), Layout: c.Layout,
+		})
+		for _, f := range emitted {
+			files[filepath.Join(directory, f.Path)] = f.Content
+		}
+
+		return files, err
+	default:
+		return files, nil
+	}
+}
+
+func GenerateRoot(t *testing.T, root string) (map[string]string, error) {
+	t.Helper()
+
+	c := readCell(t, root, "")
+
+	cells, err := hexrust.CellsFromLayout(c.Layout)
+	if err != nil {
+		return nil, err
+	}
+
+	emitted, err := hexrust.Generate(hexrust.Options{
+		Service: c.Name, SrcDir: root, Cells: cells, Wiring: []byte(Read(t, root, c.Wiring.SpecPath)),
+	})
+	files := map[string]string{}
+
+	for _, f := range emitted {
+		files[f.Path] = f.Content
+	}
+
+	return files, err
+}
+
+func Build(t *testing.T, root string) map[string]string {
+	t.Helper()
+
+	c := readCell(t, root, "")
+	built := map[string]string{}
+
+	keep := func(files map[string]string) {
+		for path, content := range files {
+			built[path] = content
+			Write(t, root, path, content)
+		}
+	}
+
+	cells, err := hexrust.CellsFromLayout(c.Layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range cells {
+		if _, err := os.Stat(filepath.Join(root, "src", name, hexrust.CellConfigFile)); err != nil {
+			continue
+		}
+
+		files, err := GenerateCell(t, root, name)
+		if err != nil {
+			t.Fatalf("generating the cell %s: %v", name, err)
+		}
+
+		keep(files)
+	}
+
+	files, err := GenerateRoot(t, root)
+	if err != nil {
+		t.Fatalf("generating the root: %v", err)
+	}
+
+	keep(files)
+
+	keys, err := configgen.FromOpenAPI([]byte(files[hexrust.ConfigSpecFile]), c.Name)
+	if err != nil {
+		t.Fatalf("reading the config spec: %v", err)
+	}
+
+	loader, err := configgen.Emit(configgen.LangRust, "config", keys)
+	if err != nil {
+		t.Fatalf("generating the config loader: %v", err)
+	}
+
+	keep(map[string]string{filepath.Join("src/config", loader.Path): loader.Content})
+
+	return built
+}
+
+func CheckLayers(t *testing.T, root, targetDir string) {
+	t.Helper()
+	t.Setenv("CARGO_TARGET_DIR", targetDir)
+
+	failures, err := layercheck.Check(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(failures) != 0 {
+		t.Fatalf("a layer uses another layer: %+v", failures)
+	}
+
+	findings, err := goldenpath.Check(goldenpath.Options{Layout: goldenpath.LayoutRust, RootDir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(findings) != 0 {
+		t.Fatalf("goldenpath-lint refuses the program: %+v", findings)
+	}
+}
+
+func Cargo(t *testing.T, root, targetDir string, arguments ...string) (string, error) {
+	t.Helper()
+
+	command := exec.Command("cargo", arguments...)
+	command.Dir = root
+	command.Env = append(slices.Clone(os.Environ()), "CARGO_TARGET_DIR="+targetDir)
+
+	out, err := command.CombinedOutput()
+
+	return string(out), err
+}
+
+func MustCargo(t *testing.T, root, targetDir string, arguments ...string) string {
+	t.Helper()
+
+	out, err := Cargo(t, root, targetDir, arguments...)
+	if err != nil {
+		t.Fatalf("cargo %s: %v\n%s", strings.Join(arguments, " "), err, out)
+	}
+
+	return out
+}

@@ -1,0 +1,744 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package restrust
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+)
+
+const clientSuffix = "_client"
+
+var cratesOfAClient = []string{"reqwest", "serde", "serde_json", "tokio"}
+
+type clientOperation struct {
+	ID         string
+	Ident      string
+	Method     string
+	URL        string
+	QueryLines []string
+	Request    string
+	UsesInput  bool
+	Body       string
+	Reply      string
+	ReplyWire  string
+	Auth       bool
+	Stream     bool
+}
+
+type clientView struct {
+	Header         string
+	Trait          string
+	Error          string
+	Struct         string
+	Port           string
+	Messages       string
+	Types          []string
+	Wires          []string
+	Operations     []clientOperation
+	DefaultBaseURL string
+	Auth           bool
+	HasStream      bool
+	HasQuery       bool
+	HasAnswer      bool
+	HasNoAnswer    bool
+	Runtime        taxonomy.Member
+	Refusals       []refusalView
+}
+
+type refusalView struct {
+	Wire    string
+	Status  string
+	Variant string
+}
+
+func refusals() []refusalView {
+	members := taxonomy.Detailed("")
+	views := make([]refusalView, 0, len(members))
+
+	for at, m := range members {
+		status := "_"
+
+		if m.Wire == taxonomy.Runtime("").Wire || slices.ContainsFunc(members[at+1:], func(later taxonomy.Member) bool { return later.Wire == m.Wire }) {
+			status = strconv.Itoa(m.RestStatus)
+		}
+
+		views = append(views, refusalView{Wire: m.Wire, Status: status, Variant: m.Variant})
+	}
+
+	return views
+}
+
+type client struct {
+	cell
+
+	module    string
+	program   controllers.Spec
+	converter *wire.Converter
+	rpcs      []cellmanifest.Rpc
+	requests  map[string]cellmanifest.Message
+}
+
+func (c cell) client(declared map[string]json.RawMessage) ([]File, cellmanifest.Manifest, error) {
+	manifest := cellmanifest.Manifest{}
+
+	if declared != nil {
+		return nil, manifest, fmt.Errorf("reading layout: unknown key \"calls\", a client calls no controller")
+	}
+
+	base, named := strings.CutSuffix(c.name, clientSuffix)
+	if !named || base == "" {
+		return nil, manifest, fmt.Errorf("the directory of a client is named after the program that the client calls, such as src/adapter/identity%s, not %s", clientSuffix, c.name)
+	}
+
+	if err := portkinds.CheckCratesOf(c.root, "a client for HTTP", cratesOfAClient); err != nil {
+		return nil, manifest, err
+	}
+
+	k := client{cell: c, module: "types::" + base + "_messages", requests: map[string]cellmanifest.Message{}}
+	if err := k.readMessages(); err != nil {
+		return nil, manifest, err
+	}
+
+	v := clientView{
+		Header: header, Trait: rustname.Pascal(c.name), Struct: rustname.Pascal(base) + "RestClient",
+		Error: rustname.Pascal(c.name) + "Error", Port: "port::" + c.name, Messages: k.module, DefaultBaseURL: DefaultBaseURL,
+		Runtime: taxonomy.Runtime(""), Refusals: refusals(),
+	}
+
+	for _, op := range c.spec.Operations {
+		if err := k.addOperation(&v, op); err != nil {
+			return nil, manifest, fmt.Errorf("operation %s: %w", op.ID, err)
+		}
+	}
+
+	return k.files(v)
+}
+
+func (k *client) readMessages() error {
+	for name, m := range k.messages {
+		t := controllers.Type{Name: rustname.Pascal(name)}
+
+		for at := range m.Fields {
+			shape := withoutValues(m.Fields[at].Shape)
+			m.Fields[at].Shape = shape
+			t.Fields = append(t.Fields, controllers.Field{Name: m.Fields[at].Name, Ident: m.Fields[at].Ident, Shape: ownShape(shape)})
+		}
+
+		k.program.Types = append(k.program.Types, t)
+	}
+
+	k.converter = &wire.Converter{Program: &k.program, Messages: k.messages, Path: k.path}
+
+	return nil
+}
+
+func (k *client) path(name string) string { return "crate::" + k.module + "::" + name }
+
+func withoutValues(s wire.Shape) wire.Shape {
+	s.Values = nil
+
+	if s.Item != nil {
+		item := withoutValues(*s.Item)
+		s.Item = &item
+	}
+
+	return s
+}
+
+func ownShape(s wire.Shape) controllers.Shape {
+	own := controllers.Shape{Kind: s.Kind, Type: rustname.Pascal(s.Type)}
+
+	if s.Item != nil {
+		item := ownShape(*s.Item)
+		own.Item = &item
+	}
+
+	return own
+}
+
+func (k *client) addOperation(v *clientView, op Operation) error {
+	o := clientOperation{ID: op.ID, Ident: op.Ident, Method: op.Method, Auth: op.Auth, Stream: op.Stream}
+	o.QueryLines = queryLines(op.Query)
+	o.URL = urlOf(op)
+
+	sources, err := k.sourcesOf(op, func(_, ident string) string { return "request." + ident })
+	if err != nil {
+		return err
+	}
+
+	request, err := k.requestOf(op, sources)
+	if err != nil {
+		return err
+	}
+
+	o.Request, o.UsesInput = request.Type, len(sources) > 0
+
+	if op.Body != "" {
+		if o.Body, err = k.bodyOf(op, request); err != nil {
+			return err
+		}
+	}
+
+	reply := cellmanifest.Message{Type: rustname.Pascal(op.ID) + "Reply", Module: k.module}
+	o.Reply = reply.Type
+
+	if op.Response == "" {
+		v.HasNoAnswer = true
+
+		if err := k.claim(reply); err != nil {
+			return err
+		}
+	} else {
+		v.HasAnswer = v.HasAnswer || !op.Stream
+		o.Reply, o.ReplyWire = rustname.Pascal(op.Response), wireName(op.Response)
+		v.Wires = append(v.Wires, o.ReplyWire)
+
+		if reply, err = k.messageOf(op.Response); err != nil {
+			return err
+		}
+
+		if _, _, err := k.converter.WholeInto("answer", op.Response, o.Reply); err != nil {
+			return err
+		}
+	}
+
+	k.rpcs = append(k.rpcs, cellmanifest.Rpc{Name: op.ID, Request: request, Reply: reply, Stream: op.Stream})
+	v.Types = append(v.Types, o.Request, o.Reply)
+	v.Auth, v.HasStream, v.HasQuery = v.Auth || op.Auth, v.HasStream || op.Stream, v.HasQuery || len(op.Query) > 0
+	v.Operations = append(v.Operations, o)
+
+	return nil
+}
+
+func (k *client) bodyOf(op Operation, request cellmanifest.Message) (string, error) {
+	if request.Type == rustname.Pascal(op.Body) {
+		code, _, err := k.converter.Whole("request", request.Type, op.Body)
+		if code == "request.into()" {
+			code = wireName(op.Body) + "::from(request)"
+		}
+
+		return code, err
+	}
+
+	fields, err := k.converter.Output("request", rustname.Pascal(op.Body), op.Body, nil, nil)
+
+	return wire.Literal(wireName(op.Body), fields), err
+}
+
+func (k *client) requestOf(op Operation, sources []wire.Source) (cellmanifest.Message, error) {
+	if op.Body != "" && len(op.Params)+len(op.Query) == 0 {
+		return k.messageOf(op.Body)
+	}
+
+	request := cellmanifest.Message{Type: rustname.Pascal(op.ID) + "Request", Module: k.module}
+
+	for _, s := range sources {
+		if err := addField(&request, s.Name, s.Shape); err != nil {
+			return request, err
+		}
+	}
+
+	return request, k.claim(request)
+}
+
+func (k *client) claim(message cellmanifest.Message) error {
+	for name := range k.messages {
+		if rustname.Pascal(name) == message.Type && k.isReached(name) {
+			return fmt.Errorf("the generator writes the message %s, and components.schemas has a schema with this name, rename the schema", message.Type)
+		}
+	}
+
+	if _, taken := k.requests[message.Type]; taken {
+		return fmt.Errorf("two operations give the message %s", message.Type)
+	}
+
+	k.requests[message.Type] = message
+
+	return nil
+}
+
+func (k *client) isReached(schema string) bool {
+	reached := map[string]bool{}
+
+	for _, op := range k.spec.Operations {
+		if op.Response != "" {
+			k.reach(wire.Shape{Kind: controllers.Named, Type: op.Response}, reached)
+		}
+
+		if op.Body != "" && len(op.Params)+len(op.Query) == 0 {
+			k.reach(wire.Shape{Kind: controllers.Named, Type: op.Body}, reached)
+		}
+
+		for _, f := range k.messages[op.Body].Fields {
+			k.reach(f.Shape, reached)
+		}
+	}
+
+	return reached[schema]
+}
+
+func (k *client) reach(s wire.Shape, reached map[string]bool) {
+	if s.Item != nil {
+		k.reach(*s.Item, reached)
+
+		return
+	}
+
+	if s.Kind != controllers.Named || reached[s.Type] {
+		return
+	}
+
+	reached[s.Type] = true
+
+	for _, f := range k.messages[s.Type].Fields {
+		k.reach(f.Shape, reached)
+	}
+}
+
+func (k *client) messageOf(schema string) (cellmanifest.Message, error) {
+	message := cellmanifest.Message{Type: rustname.Pascal(schema), Module: k.module}
+
+	for _, f := range k.messages[schema].Fields {
+		if err := addField(&message, f.Name, f.Shape); err != nil {
+			return message, fmt.Errorf("schema %s: %w", schema, err)
+		}
+	}
+
+	return message, nil
+}
+
+func addField(message *cellmanifest.Message, name string, s wire.Shape) error {
+	f := cellmanifest.Field{Name: rustname.Snake(name), Number: len(message.Fields) + 1, Kind: cellmanifest.FieldKindScalar}
+
+	declared := s
+
+	for _, layer := range []*bool{&f.Optional, &f.Nullable} {
+		if s.Kind == controllers.Optional {
+			*layer = true
+			s = *s.Item
+		}
+	}
+
+	if s.Kind == controllers.List {
+		f.Repeated = true
+		s = *s.Item
+	}
+
+	switch s.Kind {
+	case controllers.String:
+		f.Scalar = "string"
+	case controllers.Integer:
+		f.Scalar = "int64"
+	case controllers.Number:
+		f.Scalar = "double"
+	case controllers.Boolean:
+		f.Scalar = "bool"
+	case controllers.Named:
+		f.Kind, f.Message = cellmanifest.FieldKindMessage, rustname.Pascal(s.Type)
+	default:
+		return fmt.Errorf("the field %q is %s, a message of a client holds texts, numbers, booleans, messages and lists of them", name, declared)
+	}
+
+	message.Fields = append(message.Fields, f)
+
+	return nil
+}
+
+func (k *client) files(v clientView) ([]File, cellmanifest.Manifest, error) {
+	manifest := cellmanifest.Manifest{}
+	port := cellmanifest.Port{Trait: v.Trait, Module: v.Port, Rpcs: k.rpcs}
+	used := []string{}
+
+	for _, usage := range k.converter.Usages() {
+		direct := slices.ContainsFunc(k.rpcs, func(rpc cellmanifest.Rpc) bool {
+			return rpc.Request.Type == rustname.Pascal(usage.Message) || rpc.Reply.Type == rustname.Pascal(usage.Message)
+		})
+
+		used = append(used, usage.Message)
+
+		if direct || !k.isReached(usage.Message) {
+			continue
+		}
+
+		message, err := k.messageOf(usage.Message)
+		if err != nil {
+			return nil, manifest, err
+		}
+
+		port.Messages = append(port.Messages, message)
+	}
+
+	for _, op := range k.spec.Operations {
+		if op.Body != "" && slices.Contains(used, op.Body) {
+			v.Wires = append(v.Wires, wireName(op.Body))
+		}
+	}
+
+	for _, names := range []*[]string{&v.Types, &v.Wires} {
+		slices.Sort(*names)
+		*names = slices.Compact(*names)
+	}
+
+	module, err := render("rest_client", v)
+	if err != nil {
+		return nil, manifest, err
+	}
+
+	wires, err := k.wireOf(k.converter, "serde::Deserialize")
+	if err != nil {
+		return nil, manifest, err
+	}
+
+	adapter := cellmanifest.Adapter{
+		Name: k.name, Type: v.Struct, Module: "adapter::" + k.name, Implements: v.Trait,
+		Config: map[string]cellmanifest.ConfigField{
+			"base_url": {Type: cellmanifest.FieldTypeString, Default: DefaultBaseURL, Description: "The base url the " + k.name + " calls"},
+		},
+	}
+
+	if v.Auth {
+		adapter.Ports = []string{crateports.TokenSourcePort}
+		manifest.Requires.Ports = adapter.Ports
+	}
+
+	manifest.Provides.Ports = []cellmanifest.Port{port}
+	manifest.Provides.Adapters = []cellmanifest.Adapter{adapter}
+
+	return []File{{Path: modFile, Content: module}, {Path: wireFile, Content: wires}}, manifest, nil
+}
+
+func urlOf(op Operation) string {
+	arguments := []string{"self.base_url"}
+	for _, p := range op.Params {
+		arguments = append(arguments, "request."+p.Ident)
+	}
+
+	url := fmt.Sprintf("format!(\"{}%s\", %s)", pathParamPattern.ReplaceAllString(op.Path, "{}"), strings.Join(arguments, ", "))
+	if len(op.Query) > 0 {
+		return "with_query(" + url + ", query)"
+	}
+
+	return url
+}
+
+func queryLines(query []QueryParam) []string {
+	if len(query) == 0 {
+		return nil
+	}
+
+	required, optional := []string{}, []string{}
+
+	for _, q := range query {
+		name := strconv.Quote(q.Name)
+
+		if q.Required {
+			required = append(required, "("+name+", request."+q.Ident+".to_string())")
+
+			continue
+		}
+
+		optional = append(optional, fmt.Sprintf(
+			"if let Some(value) = &request.%s {\n            query.push((%s, value.to_string()));\n        }", q.Ident, name,
+		))
+	}
+
+	mutable, start := "", "vec!["+strings.Join(required, ", ")+"]"
+	if len(optional) > 0 {
+		mutable = "mut "
+	}
+
+	if len(required) == 0 {
+		start = "Vec::new()"
+	}
+
+	return append([]string{"let " + mutable + "query: Vec<(&str, String)> = " + start + ";"}, optional...)
+}
+
+const clientTemplate = `
+{{- define "rest_client" -}}
+{{ .Header }}
+{{ if .Auth }}
+use std::sync::Arc;
+{{ end }}
+{{- if or .HasAnswer .HasStream }}
+use serde::de::DeserializeOwned;
+{{ end }}
+use crate::{{ .Port }}::{{ "{" }}{{ .Trait }}, {{ .Error }}{{ "}" }};
+{{- if .Auth }}
+use crate::port::token_source::TokenSource;
+{{- end }}
+use crate::{{ .Messages }}::{ {{- range $i, $t := .Types }}{{ if $i }}, {{ end }}{{ $t }}{{ end -}} };
+
+mod zz_generated_wire;
+
+use zz_generated_wire::{ {{- range .Wires }}{{ . }}, {{ end }}RejectionWire};
+
+pub struct {{ .Struct }}Config {
+    pub base_url: String,
+}
+
+impl Default for {{ .Struct }}Config {
+    fn default() -> Self {
+        Self {
+            base_url: "{{ .DefaultBaseURL }}".to_string(),
+        }
+    }
+}
+
+pub struct {{ .Struct }} {
+    base_url: String,
+    client: reqwest::Client,
+{{- if .Auth }}
+    token_source: Arc<dyn TokenSource>,
+{{- end }}
+}
+
+impl {{ .Struct }} {
+    pub fn new(config: {{ .Struct }}Config{{ if .Auth }}, token_source: Arc<dyn TokenSource>{{ end }}) -> Self {
+        Self {
+            base_url: config.base_url.trim_end_matches('/').to_string(),
+            client: reqwest::Client::new(),
+{{- if .Auth }}
+            token_source,
+{{- end }}
+        }
+    }
+{{- if .Auth }}
+
+    fn bearer(&self, operation: &str) -> Result<String, {{ .Error }}> {
+        self.token_source
+            .token()
+            .map_err(|source| {{ .Error }}::Authentication {
+                operation: operation.to_string(),
+                message: source.to_string(),
+            })
+    }
+{{- end }}
+
+    fn block<T>(&self, future: impl std::future::Future<Output = T>) -> T {
+        tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(future))
+    }
+}
+{{ if .HasQuery }}
+fn encode_query(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+
+    for byte in value.as_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(char::from(*byte))
+            }
+            other => out.push_str(&format!("%{other:02X}")),
+        }
+    }
+
+    out
+}
+
+fn with_query(url: String, pairs: Vec<(&str, String)>) -> String {
+    if pairs.is_empty() {
+        return url;
+    }
+
+    let query = pairs
+        .iter()
+        .map(|(name, value)| format!("{}={}", encode_query(name), encode_query(value)))
+        .collect::<Vec<String>>()
+        .join("&");
+
+    format!("{url}?{query}")
+}
+
+{{ end -}}
+async fn send(operation: &str, request: reqwest::RequestBuilder) -> Result<reqwest::Response, {{ $.Error }}> {
+    let response = request
+        .send()
+        .await
+        .map_err(|source| transport(operation, source))?;
+
+    if response.status().is_success() {
+        return Ok(response);
+    }
+
+    Err(rejection(operation, response).await)
+}
+
+{{ if .HasAnswer -}}
+async fn answer<W: DeserializeOwned>(operation: &str, request: reqwest::RequestBuilder) -> Result<W, {{ $.Error }}> {
+    send(operation, request)
+        .await?
+        .json::<W>()
+        .await
+        .map_err(|source| transport(operation, source))
+}
+
+{{ end -}}
+fn transport(operation: &str, source: reqwest::Error) -> {{ $.Error }} {
+    {{ $.Error }}::Runtime {
+        operation: operation.to_string(),
+        message: "transport failure".to_string(),
+        source: Some(Box::new(source)),
+    }
+}
+
+async fn rejection(operation: &str, response: reqwest::Response) -> {{ $.Error }} {
+    let status = response.status();
+    let operation = operation.to_string();
+
+    let text = match response.text().await {
+        Ok(text) => text,
+        Err(source) => {
+            return {{ $.Error }}::Runtime {
+                operation,
+                message: format!("{status}: reading the rejection body"),
+                source: Some(Box::new(source)),
+            };
+        }
+    };
+
+    let Ok(wire) = serde_json::from_str::<RejectionWire>(&text) else {
+        return {{ $.Error }}::Runtime {
+            operation,
+            message: format!("{status}: {text}"),
+            source: None,
+        };
+    };
+
+    match (wire.r#type.as_str(), status.as_u16()) {
+{{- range .Refusals }}
+        ("{{ .Wire }}", {{ .Status }}) => {{ $.Error }}::{{ .Variant }} { operation, message: wire.message },
+{{- end }}
+        ("{{ .Runtime.Wire }}", _) => {{ .Error }}::{{ .Runtime.Variant }} {
+            operation,
+            message: wire.message,
+            source: None,
+        },
+        (other, _) => {{ $.Error }}::Runtime {
+            operation,
+            message: format!("{status}: unknown error type {other:?}: {}", wire.message),
+            source: None,
+        },
+    }
+}
+{{- if $.HasStream }}
+
+async fn stream_events<W, T>(operation: &str, request: reqwest::RequestBuilder) -> Result<std::sync::mpsc::Receiver<T>, {{ $.Error }}>
+where
+    W: DeserializeOwned + Send + 'static,
+    T: From<W> + Send + 'static,
+{
+    let response = send(operation, request).await?;
+    let (sender, receiver) = std::sync::mpsc::channel();
+
+    tokio::spawn(forward_events::<W, T>(response, sender));
+
+    Ok(receiver)
+}
+
+async fn forward_events<W, T>(mut response: reqwest::Response, sender: std::sync::mpsc::Sender<T>)
+where
+    W: DeserializeOwned + Send + 'static,
+    T: From<W> + Send + 'static,
+{
+    let mut buffer: Vec<u8> = Vec::new();
+
+    loop {
+        let chunk = match response.chunk().await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => return,
+            Err(error) => {
+                eprintln!("reading the event stream: {}", error_chain(&error));
+                return;
+            }
+        };
+
+        buffer.extend_from_slice(&chunk);
+
+        while let Some(end) = frame_end(&buffer) {
+            let frame: Vec<u8> = buffer.drain(..end + 2).collect();
+
+            for event in parse_frame::<W>(&frame) {
+                if sender.send(T::from(event)).is_err() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut parts = vec![error.to_string()];
+    let mut source = error.source();
+
+    while let Some(current) = source {
+        parts.push(current.to_string());
+        source = current.source();
+    }
+
+    parts.join(": ")
+}
+
+fn frame_end(buffer: &[u8]) -> Option<usize> {
+    buffer.windows(2).position(|pair| pair == b"\n\n")
+}
+
+fn parse_frame<W: DeserializeOwned>(frame: &[u8]) -> Vec<W> {
+    String::from_utf8_lossy(frame)
+        .lines()
+        .filter_map(|line| line.strip_prefix("data:"))
+        .filter_map(|data| serde_json::from_str::<W>(data.trim_start()).ok())
+        .collect()
+}
+{{- end }}
+
+impl {{ .Trait }} for {{ .Struct }} {
+{{- range .Operations }}
+    fn {{ .Ident }}(&self, {{ if .UsesInput }}request{{ else }}_request{{ end }}: {{ .Request }}) -> Result<{{ if .Stream }}std::sync::mpsc::Receiver<{{ .Reply }}>{{ else }}{{ .Reply }}{{ end }}, {{ $.Error }}> {
+        let operation = "{{ .ID }}";
+{{- range .QueryLines }}
+        {{ . }}
+{{- end }}
+        let call = self
+            .client
+            .request(reqwest::Method::{{ .Method }}, {{ .URL }}){{ if .Body }}
+            .json(&{{ .Body }}){{ end }}{{ if .Stream }}
+            .header("accept", "text/event-stream"){{ end }};
+{{- if .Auth }}
+        let call = call.bearer_auth(self.bearer(operation)?);
+{{- end }}
+{{ if .Stream }}
+        self.block(stream_events::<{{ .ReplyWire }}, {{ .Reply }}>(operation, call))
+{{- else if .ReplyWire }}
+        self.block(answer::<{{ .ReplyWire }}>(operation, call)).map({{ .Reply }}::from)
+{{- else }}
+        self.block(send(operation, call)).map(|_| {{ .Reply }} {})
+{{- end }}
+    }
+{{- end }}
+}
+{{ end -}}
+`

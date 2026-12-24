@@ -178,7 +178,8 @@
       "properties": {
         "name": { "$ref": "#/$defs/rustIdent" },
         "request": { "$ref": "#/$defs/message" },
-        "reply": { "$ref": "#/$defs/message" }
+        "reply": { "$ref": "#/$defs/message" },
+        "stream": { "type": "boolean" }
       }
     },
     "message": {
@@ -200,6 +201,8 @@
         "number": { "type": "integer", "minimum": 1 },
         "kind": { "type": "string", "enum": ["scalar", "message"] },
         "repeated": { "type": "boolean" },
+        "optional": { "type": "boolean" },
+        "nullable": { "type": "boolean" },
         "scalar": { "type": "string", "minLength": 1 },
         "message": { "type": "string", "minLength": 1 }
       }

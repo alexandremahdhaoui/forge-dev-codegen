@@ -1,0 +1,10 @@
+name: players
+kind: rest
+openapi:
+  specPath: ../../../api/players.v1.yaml
+layout:
+  cell: players
+  calls:
+    echoSlip: { method: Slip.echo }
+    getPlace: { method: Slip.findPlace }
+    putPlayer: { method: Player.put }

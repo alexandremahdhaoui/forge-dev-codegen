@@ -144,6 +144,7 @@ func manifestMessage(spec *Spec, name, module string) (cellmanifest.Message, err
 			Number:   f.Number,
 			Kind:     string(f.Kind),
 			Repeated: f.Repeated,
+			Optional: f.Kind == FieldMessage && !f.Repeated,
 			Scalar:   f.Scalar,
 			Message:  f.Message,
 		})

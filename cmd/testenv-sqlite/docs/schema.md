@@ -1,6 +1,6 @@
 # testenv-sqlite Configuration
 
-Creates one sqlite file per x-store schema of an OpenAPI document, with the schema the hexagonal-rust engine expects, seeded from the vectors file.
+Creates one sqlite file for each named store of a controllers.yaml, with the tables that the sqlite adapter of hexagonal-rust opens, seeded from the vectors file.
 
 > Full OpenAPI specification: [spec.openapi.yaml](../spec.openapi.yaml)
 
@@ -16,7 +16,7 @@ Creates one sqlite file per x-store schema of an OpenAPI document, with the sche
 
 - **Type:** `map[string]string`
 - **Required:** No
-- **Description:** The environment variable each store's file path is exported as, keyed by store name. A store this never names keeps the SONGE_STORE_<UPPER>_PATH default. The consumer owns the name because the binary that opens the file owns its config keys.
+- **Description:** The environment variable that carries the path of each file, by the name of the store. A store without an entry uses SONGE_STORE_<UPPER>_PATH. The program that opens the file owns its config keys, so its stage gives the name.
 
 ### `seed`
 
@@ -28,11 +28,11 @@ Creates one sqlite file per x-store schema of an OpenAPI document, with the sche
 
 - **Type:** `string`
 - **Required:** Yes
-- **Description:** Path to the OpenAPI document whose components.schemas hold the x-store schemas. Relative paths resolve against the project root.
+- **Description:** Path to the controllers.yaml whose block stores declares the stores. A relative path starts at the root of the project.
 
 ### `stores`
 
 - **Type:** `array of string`
 - **Required:** Yes
-- **Description:** Names of the x-store schemas to create a database for. Each becomes <TmpDir>/<snake>.db.
+- **Description:** Names of the stores that get a database, such as GreetingStore. Each becomes one file in the directory of the test environment, such as greeting.db.
 

@@ -21,7 +21,6 @@ import (
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -82,7 +81,12 @@ func (w *writer) addClient(port cellmanifest.Port) error {
 	messages := slices.Clone(port.Messages)
 
 	for _, rpc := range port.Rpcs {
-		v.Methods = append(v.Methods, clientMethodView{Ident: rustname.RustIdent(rpc.Name), Request: rpc.Request.Type, Reply: rpc.Reply.Type})
+		reply := rpc.Reply.Type
+		if rpc.Stream {
+			reply = "std::sync::mpsc::Receiver<" + reply + ">"
+		}
+
+		v.Methods = append(v.Methods, clientMethodView{Ident: rustname.RustIdent(rpc.Name), Request: rpc.Request.Type, Reply: reply})
 		v.Types = append(v.Types, rpc.Request.Type, rpc.Reply.Type)
 		messages = append(messages, rpc.Request, rpc.Reply)
 	}
@@ -125,21 +129,7 @@ func viewOfMessage(message cellmanifest.Message) messageView {
 	v := messageView{Name: message.Type}
 
 	for _, f := range message.Fields {
-		spelled := grpcrust.ScalarRustType(f.Scalar)
-
-		if f.Kind == cellmanifest.FieldKindMessage {
-			spelled = rustname.Pascal(f.Message)
-
-			if !f.Repeated {
-				spelled = "Option<" + spelled + ">"
-			}
-		}
-
-		if f.Repeated {
-			spelled = "Vec<" + spelled + ">"
-		}
-
-		v.Fields = append(v.Fields, messageFieldView{Ident: rustname.RustIdent(f.Name), Type: spelled})
+		v.Fields = append(v.Fields, messageFieldView{Ident: rustname.RustIdent(f.Name), Type: crateports.FieldType(f, "")})
 	}
 
 	return v

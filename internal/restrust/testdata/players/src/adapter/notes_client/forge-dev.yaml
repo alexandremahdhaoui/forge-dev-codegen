@@ -1,0 +1,6 @@
+name: players
+kind: rest
+openapi:
+  specPath: ../../../api/notes.v1.yaml
+layout:
+  cell: notes_client

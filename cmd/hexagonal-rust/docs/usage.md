@@ -117,6 +117,73 @@ port of the subscriber is the name of the event and the word `Subscribe`.
 The adapter carries the name of the store. The store `ChatStore` has the
 adapters `chat_sqlite` and `chat_memory`.
 
+The port has these methods:
+
+| Method | Answer |
+|---|---|
+| `put` | writes a row under its key, or replaces the row with the same key |
+| `get` | the row with the key, or nothing |
+| `delete` | removes the row, and `Missing` when no row has the key |
+| `get_by_reference` | one method for each lookup that answers `one` |
+| `page_by_reference` | one method for each lookup that answers `page` |
+| `page_all` | the method of the lookup by no field |
+
+A lookup by two fields such as `[alias, tag]` gives `get_by_alias_and_tag` with
+one argument for each field. A lookup that answers `one` allows one row for its
+values. A `put` with the values of another row answers `Duplicate`, and a `put`
+with the same key replaces its own row.
+
+A page starts after a cursor. Without `order` the page is sorted by the key and
+the cursor is the last key that the caller read. With `order` the cursor is a
+`ChatCursor` with the value of the order and the key, and
+`ChatCursor::from(&row)` builds the cursor. The key sorts two rows with the same
+value. The field of `order` is a required string. With `format: date-time` both
+adapters accept only `YYYY-MM-DDTHH:MM:SS.mmmZ` in UTC, because this form sorts
+by time.
+
+The memory adapter has the key `capacity` and answers `Full` for a new row above
+its capacity. The sqlite adapter opens the file in its key `path` and creates the
+table, the indexes and the table `audit`. A file that already holds two rows with
+the values of one `one` lookup is refused at the start, and the message names the
+store and the index. The generated program repairs no file on its own. A test
+starts with rows through testenv-sqlite.
+
+### Secret in a store
+
+A ticket or a refresh token opens an account, so a stolen database must not hold
+the text itself. `x-secret: true` on a field of a row makes every adapter hold
+only the SHA-256 digest of the text, written as `sha256:` and 64 hex characters.
+
+```yaml
+types:
+  Ticket: { id: string, accountId: string, secret: { type: string, x-secret: true } }
+stores:
+  TicketStore: { row: Ticket, key: id, lookups: [{ by: [secret], answers: one }], adapters: [sqlite, memory] }
+controllers:
+  Ticket: { ports: [TicketStore], methods: { find: { input: Ticket } } }
+```
+
+Use `x-secret` only for a random text with at least 128 bits, such as a uuid of
+version 4. Never use `x-secret` for a password. SHA-256 is fast, so a thief can
+try every common password. A password needs a slow function such as argon2.
+
+The controller works with the plain text and never computes a digest. `put` takes
+a `Ticket`, `get_by_secret` takes the plain text, and the adapter computes the
+digest. A read answers a `StoredTicket`, which is a `Ticket` without the secret,
+so no controller can send a digest to a client. `update` takes a `StoredTicket`,
+replaces every other field and keeps the digest. `Ticket` prints `secret: hidden`
+in its `Debug` text, and an error of the store never shows the text.
+
+A row whose secret is not a digest is never found, so an old database opens and
+every old ticket is unknown. The old rows and their plain texts stay in the file
+and in the table `audit` until an operator deletes them. An old row still holds
+its other values in a unique index, so a `put` with the same values and another
+key answers `Duplicate`. An operator stops the program and then deletes the old
+rows, or deletes the file and the files with the endings `-wal` and `-shm`.
+
+The generator refuses `x-secret` by name where no store holds the digest, and on
+a field that no lookup reads.
+
 ### Controllers and errors
 
 `ports` lists the ports of a controller. A port is a store, the subscriber of an
@@ -134,6 +201,60 @@ a controller gives, and the generator writes one function for each error, such a
 `ControllerError::chat_is_unknown(reference)`. A server turns the kind of an
 error into a status. The operator `?` turns the error of a port into a
 `ControllerError` of the kind `Runtime`, and the error keeps every cause.
+
+### Ports of a kind
+
+A port kind is the ready definition of a port, and the generator writes its trait
+and its adapters. A declaration has the keys `kind`, `name`, `adapters` and
+`spec`, and `spec` holds the settings of the kind. The directory
+`internal/portkinds` holds every kind. The kinds of a server are these four.
+
+| Kind | Port | Adapters |
+|---|---|---|
+| `countUp` | returns the next number, starts at one and never fails | `memory` |
+| `readClock` | `now` returns the current instant, and `elapsed` returns the time since an instant | `system` reads the clock of the machine, `memory` starts at a configured moment and moves one step for each call |
+| `readConfig` | returns one text of the configuration | `setting` |
+| `verifyToken` | takes an offered text and returns a subject or a refusal | `secret`, `jwks` |
+
+```yaml
+types:
+  GoogleIdentity: { sub: string, email: string }
+  Instant: { epochMillis: integer }
+  Span: { millis: integer }
+controllers:
+  Account:
+    ports:
+      - kind: readClock
+        name: AccountClock
+        adapters: [memory, system]
+        spec: { instant: Instant, span: Span }
+      - kind: verifyToken
+        name: GoogleVerifier
+        adapters: [jwks, secret]
+        spec:
+          subject: GoogleIdentity
+          jwks:
+            url: https://www.googleapis.com/oauth2/v3/certs
+            issuers: [https://accounts.google.com, accounts.google.com]
+    methods:
+      show: { answer: GoogleIdentity }
+```
+
+The types in `spec` give the names of the fields. `instant` and `span` are types
+with one required integer. `value` of `readConfig` is a type with one required
+string. `subject` of `verifyToken` is a type whose fields are required strings.
+
+The adapter `secret` accepts one configured text and returns a subject from the
+configuration, with one key for each field. The adapter `jwks` verifies a signed
+token against the public keys that an issuer publishes. The adapter accepts a
+token when the signature, the expiry, the issuer and the audience are right, the
+token carries every field of the subject, and `email_verified` is true. The
+adapter refuses a symmetric key, because everybody can read a published key. The
+adapter keeps the keys for the `max-age` of the response. A key set that cannot
+be read is a failure of the port and never a refusal.
+
+A key of the configuration is required only while the wiring picks its adapter.
+An adapter may need crates, and the generator refuses a missing crate by name.
 
 ### Login
 

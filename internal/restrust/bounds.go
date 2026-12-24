@@ -113,6 +113,10 @@ func checkReached(where string, ft fieldType, place string, inside []string, byN
 		return fmt.Errorf("reading %s: the request body property %q declares %s inside a schema without a name, and the engine checks only a named schema, move the schema to components.schemas", where, place, ft.Unnamed)
 	}
 
+	if ft.Unnamed != "" && ft.Kind == "map" {
+		return fmt.Errorf("reading %s: the request body property %q declares %s below additionalProperties, and the engine checks no value of a map", where, place, ft.Unnamed)
+	}
+
 	if ft.Unnamed != "" {
 		return fmt.Errorf("reading %s: the request body property %q %s", where, place, besideAType(ft.Unnamed))
 	}

@@ -1,0 +1,136 @@
+openapi: 3.1.0
+info: { title: Players API, version: 1.0.0 }
+paths:
+  /players/{tag}:
+    put:
+      operationId: putPlayer
+      parameters:
+        - name: tag
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^\\d{4}$"
+        - name: lang
+          in: query
+          schema:
+            type: string
+            enum: [fr, en]
+        - name: cursor
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 4
+            pattern: "^[a-z\u00e9]+$"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Player"
+      responses:
+        "200":
+          description: The player, unchanged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Player"
+        "422":
+          description: Refused
+  /slips/{state}:
+    post:
+      operationId: echoSlip
+      parameters:
+        - { name: state, in: path, required: true, schema: { type: string } }
+        - { name: lang, in: query, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Slip" }
+      responses:
+        "200":
+          description: The slip
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Slip" }
+        "422": { description: Refused }
+  /places/{name}:
+    get:
+      operationId: getPlace
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The place that another program holds
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Place" }
+components:
+  schemas:
+    Player:
+      type: object
+      required: [alias, homes]
+      properties:
+        alias:
+          type: string
+          pattern: "^[A-Za-z]+$"
+        part:
+          type: string
+          pattern: "b.d"
+        word:
+          type: string
+          pattern: "^\\w+$"
+        blank:
+          type: string
+          pattern: "^\\s$"
+        solid:
+          type: string
+          pattern: "^\\S+$"
+        punctuation:
+          type: string
+          pattern: "^[\\w.\\-\\[\\]&~\"]{1,3}$"
+        letters:
+          type: string
+          pattern: "^\\p{L}{1,1000}$"
+        remark:
+          type: [string, "null"]
+          pattern: "^(?:yes|no)$"
+          maxLength: 2
+        labels:
+          type: array
+          items:
+            type: [string, "null"]
+            pattern: "^[a-z]+$"
+        homes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Home"
+        castle:
+          $ref: "#/components/schemas/Home"
+        placesByName: { type: object, additionalProperties: { $ref: "#/components/schemas/Place" } }
+        scores: { type: object, additionalProperties: { type: number } }
+    Home:
+      type: object
+      required: [street]
+      properties:
+        street:
+          type: string
+          minLength: 2
+          pattern: "^[A-Z]"
+        kind:
+          type: string
+          enum: [house, tent]
+    Place: { type: object, required: [name], properties: { name: { type: string } } }
+    Slip:
+      type: object
+      required: [text, pinned, mood, count, tags, place]
+      properties:
+        text: { type: string }
+        pinned: { type: [string, "null"], minLength: 2 }
+        mood: { type: [string, "null"], enum: [calm, very-loud, null] }
+        count: { type: [integer, "null"] }
+        tags: { type: array, items: { type: [string, "null"] } }
+        place: { $ref: "#/components/schemas/Place", nullable: true }
+        remark: { type: [string, "null"], minLength: 2 }
+        nickname: { type: string }

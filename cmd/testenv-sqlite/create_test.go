@@ -26,30 +26,12 @@ import (
 )
 
 const helloSpec = `
-paths:
-  /ping:
-    get:
-      operationId: ping
-      x-controller: ping
-      responses:
-        "204":
-          description: Nothing
-components:
-  schemas:
-    Greeting:
-      type: object
-      x-store:
-        key: id
-        lookups: []
-        adapters: [sqlite]
-      required: [id, name, count]
-      properties:
-        id:
-          type: string
-        name:
-          type: string
-        count:
-          type: integer
+types:
+  Greeting: { id: string, name: string, count: integer }
+stores:
+  GreetingStore: { row: Greeting, key: id, lookups: [], adapters: [sqlite] }
+controllers:
+  Greeting: { ports: [GreetingStore], methods: { find: { answer: Greeting } } }
 `
 
 const helloVectors = `{"cases":[{"case":"c","operation":"createGreeting","controllerReply":{"id":"g1","name":"Songe","count":0}}]}`
@@ -71,7 +53,7 @@ func writeProject(t *testing.T) string {
 }
 
 func TestTheSpecParsesFromAForgeYamlSpecBlockAndRefusesAMissingStoresList(t *testing.T) {
-	spec, err := FromMap(map[string]any{"specPath": "a.yaml", "stores": []any{"Greeting"}, "seed": "cases.json", "keep": true})
+	spec, err := FromMap(map[string]any{"specPath": "a.yaml", "stores": []any{"GreetingStore"}, "seed": "cases.json", "keep": true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +66,7 @@ func TestTheSpecParsesFromAForgeYamlSpecBlockAndRefusesAMissingStoresList(t *tes
 		t.Error("a spec without stores must be invalid")
 	}
 
-	if out := ValidateMap(map[string]any{"stores": []any{"Greeting"}}); out.Valid {
+	if out := ValidateMap(map[string]any{"stores": []any{"GreetingStore"}}); out.Valid {
 		t.Error("a spec without specPath must be invalid")
 	}
 }
@@ -99,7 +81,7 @@ func TestCreateWritesOneSeededDatabasePerStoreAndExportsItsPath(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	input := engineframework.CreateInput{TestID: "t1", Stage: "integration", TmpDir: tmpDir, RootDir: root}
-	spec := &Spec{SpecPath: "hello.yaml", Stores: []string{"Greeting"}, Seed: "cases.json"}
+	spec := &Spec{SpecPath: "hello.yaml", Stores: []string{"GreetingStore"}, Seed: "cases.json"}
 
 	artifact, err := createWith(context.Background(), input, spec, writer)
 	if err != nil {
@@ -141,9 +123,9 @@ func TestAStoreThatNamesItsPathEnvIsExportedUnderThatNameInsteadOfTheDefault(t *
 	input := engineframework.CreateInput{TestID: "t1", Stage: "integration", TmpDir: tmpDir, RootDir: root}
 	spec := &Spec{
 		SpecPath: "hello.yaml",
-		Stores:   []string{"Greeting"},
+		Stores:   []string{"GreetingStore"},
 		Seed:     "cases.json",
-		PathEnv:  map[string]string{"Greeting": "SONGE_HELLO_NODE_GREETING_STORE_SQLITE_PATH"},
+		PathEnv:  map[string]string{"GreetingStore": "SONGE_HELLO_NODE_GREETING_STORE_SQLITE_PATH"},
 	}
 
 	artifact, err := createWith(context.Background(), input, spec, writer)
@@ -174,7 +156,7 @@ func TestAStoreThatNamesNoPathEnvKeepsTheDefaultName(t *testing.T) {
 	input := engineframework.CreateInput{TestID: "t1", Stage: "integration", TmpDir: tmpDir, RootDir: root}
 	spec := &Spec{
 		SpecPath: "hello.yaml",
-		Stores:   []string{"Greeting"},
+		Stores:   []string{"GreetingStore"},
 		Seed:     "cases.json",
 		PathEnv:  map[string]string{"Other": "SOMETHING_ELSE"},
 	}
@@ -198,7 +180,7 @@ func TestCreateWithKeepLeavesTheDatabaseOutOfTheManagedResources(t *testing.T) {
 	root := writeProject(t)
 
 	input := engineframework.CreateInput{TestID: "t1", Stage: "integration", TmpDir: t.TempDir(), RootDir: root}
-	spec := &Spec{SpecPath: filepath.Join(root, "hello.yaml"), Stores: []string{"Greeting"}, Keep: true}
+	spec := &Spec{SpecPath: filepath.Join(root, "hello.yaml"), Stores: []string{"GreetingStore"}, Keep: true}
 
 	artifact, err := createWith(context.Background(), input, spec, writer)
 	if err != nil {
@@ -219,11 +201,11 @@ func TestCreateReportsAMissingDocumentAMissingSeedAndAnUnknownStore(t *testing.T
 	root := writeProject(t)
 	input := engineframework.CreateInput{TestID: "t1", Stage: "s", TmpDir: t.TempDir(), RootDir: root}
 
-	if _, err := createWith(context.Background(), input, &Spec{SpecPath: "none.yaml", Stores: []string{"Greeting"}}, writer); err == nil {
+	if _, err := createWith(context.Background(), input, &Spec{SpecPath: "none.yaml", Stores: []string{"GreetingStore"}}, writer); err == nil {
 		t.Error("a missing document must be reported")
 	}
 
-	if _, err := createWith(context.Background(), input, &Spec{SpecPath: "hello.yaml", Stores: []string{"Greeting"}, Seed: "none.json"}, writer); err == nil {
+	if _, err := createWith(context.Background(), input, &Spec{SpecPath: "hello.yaml", Stores: []string{"GreetingStore"}, Seed: "none.json"}, writer); err == nil {
 		t.Error("a missing seed must be reported")
 	}
 
@@ -241,7 +223,7 @@ func TestCreateReportsAWriterThatFails(t *testing.T) {
 		t.Skip(err)
 	}
 
-	if _, err := createWith(context.Background(), input, &Spec{SpecPath: "hello.yaml", Stores: []string{"Greeting"}}, writer); err == nil {
+	if _, err := createWith(context.Background(), input, &Spec{SpecPath: "hello.yaml", Stores: []string{"GreetingStore"}}, writer); err == nil {
 		t.Error("a database that cannot be written must be reported")
 	}
 }

@@ -1,0 +1,809 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package restrust
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+)
+
+var (
+	localsOfAHandler = []string{"answer", "body", "error", "headers", "query", "state", "subject"}
+	cratesOfADriver  = []string{"axum", "serde", "serde_json", "thiserror", "tokio"}
+	cratesOfAStream  = []string{"http-body-util"}
+)
+
+type traitView struct {
+	Name  string
+	Ident string
+}
+
+type routeView struct {
+	Ident      string
+	Method     string
+	Path       string
+	Extractors string
+	Lines      []string
+	Return     string
+	Answer     string
+}
+
+type driverView struct {
+	Header         string
+	DefaultAddress string
+	Traits         []traitView
+	Routes         []routeView
+	WireImports    []string
+	Patterns       []string
+	Runtime        taxonomy.Member
+	Taxonomy       []taxonomy.Member
+	Auth           bool
+	HasStream      bool
+	UsesPath       bool
+	UsesQuery      bool
+	UsesInteger    bool
+	UsesRequired   bool
+	UsesOptional   bool
+	UsesEnum       bool
+	UsesLength     bool
+	UsesInvalid    bool
+}
+
+func (c cell) driver(declared map[string]json.RawMessage) ([]File, cellmanifest.Manifest, error) {
+	manifest := cellmanifest.Manifest{}
+
+	if err := portkinds.CheckCratesOf(c.root, "a driver for HTTP", cratesOfADriver); err != nil {
+		return nil, manifest, err
+	}
+
+	program, err := controllers.Read(c.root)
+	if err != nil {
+		return nil, manifest, err
+	}
+
+	surface := make([]string, 0, len(c.spec.Operations))
+	for _, op := range c.spec.Operations {
+		surface = append(surface, op.ID)
+	}
+
+	bound, called, err := wire.Bind(declared, "operation", surface, program)
+	if err != nil {
+		return nil, manifest, err
+	}
+
+	traits, err := program.Traits(called)
+	if err != nil {
+		return nil, manifest, err
+	}
+
+	v := driverView{
+		Header: header, DefaultAddress: DefaultAddress,
+		Runtime: taxonomy.Runtime(""), Taxonomy: taxonomy.Detailed(""),
+	}
+
+	for _, trait := range traits {
+		v.Traits = append(v.Traits, traitView{Name: trait, Ident: rustname.Snake(trait)})
+	}
+
+	converter := &wire.Converter{Program: &program, Messages: c.messages, Path: pathIn(program.Types)}
+
+	checks := &checkWriter{fieldsByType: map[string][]Field{}}
+	for _, t := range c.spec.Types {
+		checks.fieldsByType[t.Name] = t.Fields
+	}
+
+	for _, op := range c.spec.Operations {
+		route, err := c.route(&v, op, bound[op.ID], converter, checks)
+		if err != nil {
+			return nil, manifest, fmt.Errorf("operation %s calls %s.%s: %w", op.ID, bound[op.ID].Controller.Name, bound[op.ID].Method.Name, err)
+		}
+
+		v.Routes = append(v.Routes, route)
+	}
+
+	if err := v.finish(c, checks); err != nil {
+		return nil, manifest, err
+	}
+
+	return c.driverFiles(v, called, converter)
+}
+
+func pathIn(types []controllers.Type) func(string) string {
+	return func(name string) string {
+		at := slices.IndexFunc(types, func(t controllers.Type) bool { return t.Name == name })
+
+		return wire.RustPath(name, types[at].Snake)
+	}
+}
+
+func (v *driverView) finish(c cell, checks *checkWriter) error {
+	v.UsesEnum, v.UsesLength = checks.usesEnum, checks.usesLength
+	slices.Sort(v.WireImports)
+	v.WireImports = slices.Compact(v.WireImports)
+
+	for at, portable := range checks.patterns {
+		v.Patterns = append(v.Patterns, fmt.Sprintf(`static PATTERN_%d: LazyLock<Regex> = LazyLock::new(|| compiled("%s"));`, at+1, rustLiteral(portable)))
+	}
+
+	if v.HasStream {
+		if err := portkinds.CheckCratesOf(c.root, "an operation that answers a stream", cratesOfAStream); err != nil {
+			return err
+		}
+	}
+
+	if len(v.Patterns) == 0 {
+		return nil
+	}
+
+	return portkinds.CheckCratesOf(c.root, "the check of a pattern", cratesOfAPattern)
+}
+
+func (c cell) driverFiles(v driverView, called []string, converter *wire.Converter) ([]File, cellmanifest.Manifest, error) {
+	manifest := cellmanifest.Manifest{}
+
+	module, err := render("http_driver", v)
+	if err != nil {
+		return nil, manifest, err
+	}
+
+	wires, err := c.wireOf(converter, "serde::Serialize")
+	if err != nil {
+		return nil, manifest, err
+	}
+
+	manifest.Provides.Drivers = []cellmanifest.Driver{{
+		Name: c.name, Type: "HttpDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Calls: called,
+		Config: map[string]cellmanifest.ConfigField{
+			"addr": {Type: cellmanifest.FieldTypeString, Default: DefaultAddress, Description: "The host and port the http driver binds"},
+		},
+	}}
+
+	return []File{{Path: modFile, Content: module}, {Path: wireFile, Content: wires}}, manifest, nil
+}
+
+func checkForm(op Operation, method controllers.Method) error {
+	switch {
+	case method.Changes:
+		return fmt.Errorf("the method changes something, and only a command can show the changes and ask")
+	case method.Subject && !op.Auth:
+		return fmt.Errorf("the method needs a subject, and the operation has no x-auth")
+	case op.Auth && !method.Subject:
+		return fmt.Errorf("the operation has x-auth, and the method takes no subject, add subject: true to the method")
+	case op.Stream && method.Stream == "":
+		return fmt.Errorf("the operation answers %s, and the method has no stream", eventStreamContent)
+	case !op.Stream && method.Stream != "":
+		return fmt.Errorf("the method gives a stream, and the operation does not answer %s", eventStreamContent)
+	case op.Response != "" && method.Answer == nil && method.Stream == "":
+		return fmt.Errorf("the operation answers %s, and the method has no answer", op.Response)
+	default:
+		return nil
+	}
+}
+
+func (c cell) route(v *driverView, op Operation, call wire.BoundCall, converter *wire.Converter, checks *checkWriter) (routeView, error) {
+	if err := checkForm(op, call.Method); err != nil {
+		return routeView{}, err
+	}
+
+	invalid := statusExpr(op.InvalidStatus)
+	route := routeView{Ident: op.Ident, Method: op.MethodLower, Path: op.Path}
+
+	route.Lines = append(route.Lines, v.read(op, invalid, &route)...)
+	checks.invalid = invalid
+	route.Lines = append(route.Lines, checks.linesOf(op)...)
+
+	arguments, err := c.argumentsOf(v, op, call, converter, invalid)
+	if err != nil {
+		return routeView{}, err
+	}
+
+	called := fmt.Sprintf("state.%s.%s(%s).map_err(|error| rejection_of(error, %s))?;",
+		rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, strings.Join(arguments, ", "), invalid)
+
+	if op.Response == "" {
+		route.Return, route.Answer = "StatusCode", statusExpr(op.Status)
+		route.Lines = append(route.Lines, called)
+
+		return route, nil
+	}
+
+	route.Lines = append(route.Lines, "let answer = "+called)
+
+	return route, v.answer(op, call, converter, &route)
+}
+
+func (v *driverView) read(op Operation, invalid string, route *routeView) []string {
+	lines := []string{}
+	extractors := []string{"State(state): State<HttpState>"}
+
+	if op.Auth {
+		v.Auth = true
+		extractors = append(extractors, "headers: HeaderMap")
+		lines = append(lines, "let subject = authenticate(&state, &headers)?;")
+	}
+
+	if len(op.Params) > 0 {
+		v.UsesPath = true
+		idents, types := []string{}, []string{}
+
+		for _, p := range op.Params {
+			idents, types = append(idents, local(p.Ident)), append(types, scalarType(p.Kind))
+		}
+
+		extractor := "Path(" + strings.Join(idents, ", ") + "): Path<" + strings.Join(types, ", ") + ">"
+		if len(op.Params) > 1 {
+			extractor = "Path((" + strings.Join(idents, ", ") + ")): Path<(" + strings.Join(types, ", ") + ")>"
+		}
+
+		extractors = append(extractors, extractor)
+	}
+
+	if len(op.Query) > 0 {
+		v.UsesQuery = true
+		extractors = append(extractors, "Query(query): Query<QueryMap>")
+	}
+
+	for _, q := range op.Query {
+		lines = append(lines, v.queryLine(q, invalid))
+	}
+
+	if op.Body != "" {
+		v.WireImports = append(v.WireImports, wireName(op.Body))
+		extractors = append(extractors, "Json(body): Json<"+wireName(op.Body)+">")
+	}
+
+	route.Extractors = strings.Join(extractors, ", ")
+
+	return lines
+}
+
+func (v *driverView) queryLine(q QueryParam, invalid string) string {
+	name, line := fmt.Sprintf("%q", q.Name), ""
+
+	switch {
+	case q.Required && q.Kind == "string":
+		v.UsesRequired = true
+		line = fmt.Sprintf("required_query(&query, %s, %s)?", name, invalid)
+	case q.Required:
+		v.UsesRequired, v.UsesInteger = true, true
+		line = fmt.Sprintf("parse_integer(%s, &required_query(&query, %s, %s)?, %s)?", name, name, invalid, invalid)
+	case q.Kind == "string":
+		line = fmt.Sprintf("query.get(%s).cloned()", name)
+	default:
+		v.UsesInteger = true
+		line = fmt.Sprintf("query.get(%s).map(|raw| parse_integer(%s, raw, %s)).transpose()?", name, name, invalid)
+	}
+
+	return "let " + local(q.Ident) + " = " + line + ";"
+}
+
+func local(ident string) string {
+	if slices.Contains(localsOfAHandler, ident) {
+		return ident + "_value"
+	}
+
+	return ident
+}
+
+func (w *checkWriter) linesOf(op Operation) []string {
+	lines := []string{}
+
+	for _, p := range op.Params {
+		lines = append(lines, w.value(fieldType{Kind: p.Kind, Bounds: p.Bounds}, false, local(p.Ident), p.Name, nil)...)
+	}
+
+	for _, q := range op.Query {
+		lines = append(lines, w.value(fieldType{Kind: q.Kind, Bounds: q.Bounds}, !q.Required, local(q.Ident), q.Name, nil)...)
+	}
+
+	return append(lines, w.fields(op.Body, "body", "", nil)...)
+}
+
+func (c cell) argumentsOf(v *driverView, op Operation, call wire.BoundCall, converter *wire.Converter, invalid string) ([]string, error) {
+	arguments := []string{}
+	if call.Method.Subject {
+		arguments = append(arguments, "subject")
+	}
+
+	sources, err := c.sourcesOf(op, func(what, ident string) string {
+		if what == inBody {
+			return "body." + ident
+		}
+
+		return local(ident)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if op.Body != "" {
+		converter.Read(op.Body)
+	}
+
+	if call.Method.Input == "" {
+		if len(sources) > 0 {
+			return nil, fmt.Errorf("the request carries %s, and the method takes no input", sources[0].Place)
+		}
+
+		if len(call.Request) > 0 {
+			return nil, fmt.Errorf("request maps a field, and the method takes no input")
+		}
+
+		return arguments, nil
+	}
+
+	fault := func(place string) string {
+		v.UsesInvalid = true
+
+		return fmt.Sprintf("|cause| invalid_value(%q, cause, %s)", place, invalid)
+	}
+
+	fields, err := converter.Input(sources, call.Method.Input, call.Request, fault)
+	if err != nil {
+		return nil, err
+	}
+
+	return append(arguments, wire.Literal(converter.Path(call.Method.Input), fields)), nil
+}
+
+func (v *driverView) answer(op Operation, call wire.BoundCall, converter *wire.Converter, route *routeView) error {
+	target := wireName(op.Response)
+	v.WireImports = append(v.WireImports, target)
+
+	typeName, expr := call.Method.Stream, "event"
+	if !op.Stream {
+		expr = "answer"
+		typeName = call.Method.Answer.Type
+	}
+
+	never := func(string) string { return "|cause| internal_error(&cause)" }
+	code := expr + ".into()"
+
+	switch {
+	case !op.Stream && call.Method.Answer.Kind == controllers.List:
+		if len(call.Reply) > 0 {
+			return fmt.Errorf("reply maps a field, and the method answers a list")
+		}
+
+		fields, err := converter.OutputList(expr, *call.Method.Answer.Item, op.Response, never)
+		if err != nil {
+			return err
+		}
+
+		code = wire.Literal(target, fields)
+	case len(call.Reply) > 0:
+		fields, err := converter.Output(expr, typeName, op.Response, call.Reply, never)
+		if err != nil {
+			return err
+		}
+
+		code = wire.Literal(target, fields)
+	default:
+		if _, _, err := converter.Whole(expr, typeName, op.Response); err != nil {
+			return err
+		}
+	}
+
+	if !op.Stream {
+		route.Return = "(StatusCode, Json<" + target + ">)"
+		route.Answer = "(" + statusExpr(op.Status) + ", Json(" + code + "))"
+
+		return nil
+	}
+
+	convert := "|event| " + code
+	if code == "event.into()" {
+		convert = target + "::from"
+	}
+
+	v.HasStream = true
+	route.Return, route.Answer = "Response", "event_stream(answer, "+convert+")"
+
+	return nil
+}
+
+func statusExpr(status int) string {
+	switch status {
+	case 200:
+		return "StatusCode::OK"
+	case 201:
+		return "StatusCode::CREATED"
+	case 202:
+		return "StatusCode::ACCEPTED"
+	case 204:
+		return "StatusCode::NO_CONTENT"
+	case 400:
+		return "StatusCode::BAD_REQUEST"
+	case 404:
+		return "StatusCode::NOT_FOUND"
+	case 422:
+		return "StatusCode::UNPROCESSABLE_ENTITY"
+	default:
+		return fmt.Sprintf("StatusCode::from_u16(%d).unwrap_or(StatusCode::OK)", status)
+	}
+}
+
+const driverTemplate = `
+{{- define "http_driver" -}}
+{{ .Header }}
+
+use std::sync::{{ if .Patterns }}{Arc, LazyLock}{{ else }}Arc{{ end }};
+
+{{ if .HasStream -}}
+use axum::body::{Body, Bytes};
+{{ end -}}
+use axum::extract::{Json, {{ if .UsesPath }}Path, {{ end }}{{ if .UsesQuery }}Query, {{ end }}State};
+{{ if .Auth -}}
+use axum::http::HeaderMap;
+{{ end -}}
+use axum::http::StatusCode;
+{{ if .HasStream -}}
+use axum::http::{header, HeaderValue};
+use axum::response::Response;
+{{ end -}}
+use axum::routing;
+use axum::Router;
+{{- if .Patterns }}
+use regex::{Regex, RegexBuilder};
+{{- end }}
+
+use crate::controller::{ {{- range .Traits }}{{ .Name }}, {{ end }}ControllerError, ErrorKind};
+{{- if .Auth }}
+use crate::types::subject::Subject;
+{{- end }}
+
+mod zz_generated_wire;
+
+use zz_generated_wire::{ {{- range .WireImports }}{{ . }}, {{ end }}RejectionWire};
+
+type Rejection = (StatusCode, Json<RejectionWire>);
+
+fn reject(status: StatusCode, kind: &str, message: String) -> Rejection {
+    (
+        status,
+        Json(RejectionWire {
+            r#type: kind.to_string(),
+            message,
+        }),
+    )
+}
+
+fn internal_error(cause: &impl std::fmt::Debug) -> Rejection {
+    eprintln!("{cause:?}");
+
+    reject({{ .Runtime.RestStatusExpr }}, "{{ .Runtime.Wire }}", "internal error".to_string())
+}
+
+fn rejection_of(error: ControllerError, invalid: StatusCode) -> Rejection {
+    let (status, kind) = match error.kind() {
+        ErrorKind::{{ .Runtime.Variant }} => return internal_error(&error),
+{{- range .Taxonomy }}
+        ErrorKind::{{ .Variant }} => ({{ .RestStatusExpr }}, "{{ .Wire }}"),
+{{- end }}
+    };
+
+    reject(status, kind, error.to_string())
+}
+{{ if .UsesInvalid }}
+fn invalid_value(name: &str, cause: String, invalid: StatusCode) -> Rejection {
+    reject(invalid, "validation", format!("validating {name:?}: {cause}"))
+}
+{{ end }}
+{{- if .UsesQuery }}
+type QueryMap = std::collections::HashMap<String, String>;
+{{ end }}
+{{- if .UsesRequired }}
+fn required_query(query: &QueryMap, name: &str, invalid: StatusCode) -> Result<String, Rejection> {
+    query.get(name).cloned().ok_or_else(|| {
+        reject(
+            invalid,
+            "validation",
+            format!("validating {name:?}: the query parameter is required"),
+        )
+    })
+}
+{{ end }}
+{{- if .UsesInteger }}
+fn parse_integer(name: &str, raw: &str, invalid: StatusCode) -> Result<i64, Rejection> {
+    raw.parse().map_err(|_| {
+        reject(
+            invalid,
+            "validation",
+            format!("validating {name:?}: {raw:?} is not an integer"),
+        )
+    })
+}
+{{ end }}
+{{- if .UsesEnum }}
+fn one_of(name: &str, value: &str, allowed: &[&str], invalid: StatusCode) -> Result<(), Rejection> {
+    if allowed.contains(&value) {
+        return Ok(());
+    }
+
+    Err(reject(
+        invalid,
+        "validation",
+        format!("validating {name:?}: the value is not one of {}", allowed.join(", ")),
+    ))
+}
+{{ end }}
+{{- if .UsesLength }}
+fn length_within(
+    name: &str,
+    value: &str,
+    floor: usize,
+    ceiling: Option<usize>,
+    invalid: StatusCode,
+) -> Result<(), Rejection> {
+    let length = value.chars().count();
+
+    if length >= floor && ceiling.is_none_or(|top| length <= top) {
+        return Ok(());
+    }
+
+    let bounds = match ceiling {
+        Some(top) => format!("{floor} to {top}"),
+        None => format!("at least {floor}"),
+    };
+
+    Err(reject(
+        invalid,
+        "validation",
+        format!("validating {name:?}: the value holds {length} characters and the property takes {bounds}"),
+    ))
+}
+{{ end }}
+{{- range .Patterns }}
+{{ . }}
+{{- end }}
+{{- if .Patterns }}
+
+fn compiled(pattern: &str) -> Regex {
+    RegexBuilder::new(pattern)
+        .size_limit(usize::MAX)
+        .build()
+        .expect("rest-rust compiled the pattern at generation")
+}
+
+fn matches_pattern(
+    name: &str,
+    value: &str,
+    pattern: &Regex,
+    declared: &str,
+    invalid: StatusCode,
+) -> Result<(), Rejection> {
+    if pattern.is_match(value) {
+        return Ok(());
+    }
+
+    Err(reject(
+        invalid,
+        "validation",
+        format!("validating {name:?}: the value does not match the pattern {declared}"),
+    ))
+}
+{{ end }}
+pub struct HttpDriverConfig {
+    pub addr: String,
+}
+
+impl Default for HttpDriverConfig {
+    fn default() -> Self {
+        Self {
+            addr: "{{ .DefaultAddress }}".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum HttpDriverError {
+    #[error("binding the http driver to {address:?}")]
+    Bind {
+        address: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("reading the port the http driver bound on {address:?}")]
+    Port {
+        address: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("serving http on {address:?}")]
+    Serve {
+        address: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("using the http driver for {address:?}: it is not bound yet")]
+    NotBound { address: String },
+}
+
+#[derive(Clone)]
+struct HttpState {
+{{- range .Traits }}
+    {{ .Ident }}: Arc<dyn {{ .Name }}>,
+{{- end }}
+}
+
+pub struct HttpDriver {
+    config: HttpDriverConfig,
+    state: HttpState,
+    listener: Option<tokio::net::TcpListener>,
+}
+
+impl HttpDriver {
+    pub fn new(config: HttpDriverConfig{{ range .Traits }}, {{ .Ident }}: Arc<dyn {{ .Name }}>{{ end }}) -> Self {
+        Self {
+            config,
+            state: HttpState { {{- range $i, $t := .Traits }}{{ if $i }}, {{ end }}{{ $t.Ident }}{{ end -}} },
+            listener: None,
+        }
+    }
+
+    pub fn router(&self) -> Router {
+        Router::new()
+{{- range .Routes }}
+            .route("{{ .Path }}", routing::{{ .Method }}({{ .Ident }}))
+{{- end }}
+            .with_state(self.state.clone())
+    }
+
+    pub async fn bind(&mut self) -> Result<(), HttpDriverError> {
+        let listener = tokio::net::TcpListener::bind(&self.config.addr)
+            .await
+            .map_err(|source| HttpDriverError::Bind {
+                address: self.config.addr.clone(),
+                source,
+            })?;
+
+        self.listener = Some(listener);
+
+        Ok(())
+    }
+
+    pub fn local_port(&self) -> Result<u16, HttpDriverError> {
+        let listener = self
+            .listener
+            .as_ref()
+            .ok_or_else(|| HttpDriverError::NotBound {
+                address: self.config.addr.clone(),
+            })?;
+
+        listener
+            .local_addr()
+            .map(|addr| addr.port())
+            .map_err(|source| HttpDriverError::Port {
+                address: self.config.addr.clone(),
+                source,
+            })
+    }
+
+    pub fn announce(&self) -> Result<(), HttpDriverError> {
+        println!("LISTENING {}", self.local_port()?);
+
+        Ok(())
+    }
+
+    pub async fn serve(self) -> Result<(), HttpDriverError> {
+        let router = self.router();
+        let address = self.config.addr.clone();
+
+        let listener = self.listener.ok_or(HttpDriverError::NotBound {
+            address: address.clone(),
+        })?;
+
+        axum::serve(listener, router)
+            .await
+            .map_err(|source| HttpDriverError::Serve { address, source })
+    }
+}
+{{- if .Auth }}
+
+fn authenticate(state: &HttpState, headers: &HeaderMap) -> Result<Subject, Rejection> {
+    let ticket = bearer_token(headers).ok_or_else(|| {
+        reject(
+            StatusCode::UNAUTHORIZED,
+            "authentication",
+            "missing bearer token in the authorization header".to_string(),
+        )
+    })?;
+
+    state
+        .authentication_controller
+        .authenticate(ticket)
+        .map_err(|error| rejection_of(error, StatusCode::UNAUTHORIZED))
+}
+
+fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(axum::http::header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = value.trim().split_once(' ')?;
+
+    if !scheme.eq_ignore_ascii_case("bearer") {
+        return None;
+    }
+
+    let token = token.trim();
+
+    if token.is_empty() {
+        return None;
+    }
+
+    Some(token)
+}
+{{- end }}
+{{- if .HasStream }}
+
+const EVENT_STREAM_BUFFER: usize = 16;
+
+const EVENT_STREAM_KEEP_ALIVE: std::time::Duration = std::time::Duration::from_secs(15);
+
+fn event_frame<T, W: serde::Serialize>(events: &std::sync::mpsc::Receiver<T>, convert: fn(T) -> W) -> Option<Bytes> {
+    match events.recv_timeout(EVENT_STREAM_KEEP_ALIVE) {
+        Ok(event) => serde_json::to_string(&convert(event))
+            .ok()
+            .map(|json| Bytes::from(format!("data: {json}\n\n"))),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Some(Bytes::from_static(b": keep-alive\n\n")),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => None,
+    }
+}
+
+fn event_stream<T, W>(events: std::sync::mpsc::Receiver<T>, convert: fn(T) -> W) -> Response
+where
+    T: Send + 'static,
+    W: serde::Serialize + 'static,
+{
+    let (mut sender, body) = http_body_util::channel::Channel::<Bytes>::new(EVENT_STREAM_BUFFER);
+    let handle = tokio::runtime::Handle::current();
+
+    tokio::task::spawn_blocking(move || {
+        while let Some(frame) = event_frame(&events, convert) {
+            if handle.block_on(sender.send_data(frame)).is_err() {
+                break;
+            }
+        }
+    });
+
+    let mut response = Response::new(Body::new(body));
+    response
+        .headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+
+    response
+}
+{{- end }}
+{{ range .Routes }}
+async fn {{ .Ident }}({{ .Extractors }}) -> Result<{{ .Return }}, Rejection> {
+{{- range .Lines }}
+    {{ . }}
+{{- end }}
+
+    Ok({{ .Answer }})
+}
+{{ end -}}
+{{ end -}}
+`

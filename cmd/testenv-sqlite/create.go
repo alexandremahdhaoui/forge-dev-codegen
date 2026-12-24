@@ -38,7 +38,7 @@ func Create(ctx context.Context, input engineframework.CreateInput, spec *Spec) 
 func createWith(ctx context.Context, input engineframework.CreateInput, spec *Spec, writer testenvsqlite.Writer) (*engineframework.TestEnvArtifact, error) {
 	doc, err := os.ReadFile(resolve(input.RootDir, spec.SpecPath))
 	if err != nil {
-		return nil, fmt.Errorf("reading the OpenAPI document at %s: %w", spec.SpecPath, err)
+		return nil, fmt.Errorf("reading the controller file at %s: %w", spec.SpecPath, err)
 	}
 
 	var vectors []byte
@@ -83,9 +83,6 @@ func createWith(ctx context.Context, input engineframework.CreateInput, spec *Sp
 	return artifact, nil
 }
 
-// pathEnv answers the name a store's path is exported as. The consumer names
-// it, because the binary that opens the file is the one whose config key has
-// to match. The default keeps every stack that predates the field working.
 func pathEnv(spec *Spec, store, upper string) string {
 	if name, named := spec.PathEnv[store]; named && name != "" {
 		return name

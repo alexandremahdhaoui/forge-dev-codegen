@@ -253,15 +253,21 @@ func FieldType(field cellmanifest.Field, module string) string {
 	element := grpcrust.ScalarRustType(field.Scalar)
 
 	if field.Kind == cellmanifest.FieldKindMessage {
-		element = module + "::" + rustname.Pascal(field.Message)
+		element = rustname.Pascal(field.Message)
 
-		if !field.Repeated {
-			return "Option<" + element + ">"
+		if module != "" {
+			element = module + "::" + element
 		}
 	}
 
 	if field.Repeated {
-		return "Vec<" + element + ">"
+		element = "Vec<" + element + ">"
+	}
+
+	for _, wrapped := range []bool{field.Nullable, field.Optional} {
+		if wrapped {
+			element = "Option<" + element + ">"
+		}
 	}
 
 	return element

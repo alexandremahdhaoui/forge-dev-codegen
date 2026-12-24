@@ -22,57 +22,179 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/storeddl"
 )
 
-const pingPath = `
-paths:
-  /ping:
-    get:
-      operationId: ping
-      x-controller: ping
-      responses:
-        "204":
-          description: Nothing
+const helloSpec = `
+types:
+  Greeting: { id: string, name: string, count: integer, note: { optional: string } }
+  PlayerScore: { id: string, score: integer }
+stores:
+  GreetingStore: { row: Greeting, key: id, lookups: [], adapters: [sqlite] }
+  PlayerScoreStore: { row: PlayerScore, key: id, lookups: [], adapters: [sqlite] }
+  DraftStore: { row: Greeting, key: id, lookups: [], adapters: [memory] }
+controllers:
+  Greeting:
+    ports: [GreetingStore, PlayerScoreStore, DraftStore]
+    methods: { find: { answer: Greeting } }
 `
 
-const helloSpec = pingPath + `
-components:
-  schemas:
-    CreateGreetingRequest:
-      type: object
-      required: [name]
-      properties:
-        name:
-          type: string
-    Greeting:
-      type: object
-      x-store:
-        key: id
-        lookups: []
-        adapters: [sqlite]
-      required: [id, name, count]
-      properties:
-        id:
-          type: string
-        name:
-          type: string
-        count:
-          type: integer
-    PlayerScore:
-      type: object
-      x-store:
-        key: id
-        lookups: []
-        adapters: [sqlite]
-      required: [id, score]
-      properties:
-        id:
-          type: string
-        score:
-          type: integer
-`
+func storeSpec(row, store string) []byte {
+	return []byte("types:\n  Row: { " + row + " }\nstores:\n  RowStore: { row: Row, " + store + " }\ncontrollers:\n  Row: { ports: [RowStore], methods: { find: { answer: Row } } }\n")
+}
+
+func TestStoresFindsEveryNamedStoreWithItsSnakeAndUpperNames(t *testing.T) {
+	stores, err := Stores([]byte(helloSpec), []string{"GreetingStore", "PlayerScoreStore"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(stores) != 2 {
+		t.Fatalf("expected 2 stores, got %d", len(stores))
+	}
+
+	if stores[0].Snake != "greeting" || stores[0].Upper != "GREETING" {
+		t.Errorf("GreetingStore names: %+v", stores[0])
+	}
+
+	if stores[1].Snake != "player_score" || stores[1].Upper != "PLAYER_SCORE" {
+		t.Errorf("PlayerScoreStore names: %+v", stores[1])
+	}
+
+	if strings.Join(stores[0].Required, ",") != "id,name,count" && strings.Join(stores[0].Required, ",") != "count,id,name" {
+		t.Errorf("GreetingStore required: %v", stores[0].Required)
+	}
+}
+
+func TestAStoreThatNoFileCanHoldIsRefusedByName(t *testing.T) {
+	for name, want := range map[string]string{
+		"MissingStore": `finding store "MissingStore": controllers.yaml has no store with this name`,
+		"Greeting":     `finding store "Greeting": controllers.yaml has no store with this name`,
+		"DraftStore":   `finding store "DraftStore": it has no adapter sqlite, so no program opens its file`,
+	} {
+		if _, err := Stores([]byte(helloSpec), []string{name}); err == nil || err.Error() != want {
+			t.Errorf("wanted the refusal %q, got %v", want, err)
+		}
+	}
+}
+
+func TestAFileThatIsNoControllerFileIsRefusedNamingTheFile(t *testing.T) {
+	for _, doc := range []string{":\n  - :\n :", "paths: {}\n"} {
+		if _, err := Stores([]byte(doc), []string{"GreetingStore"}); err == nil || !strings.HasPrefix(err.Error(), "reading controllers.yaml: ") {
+			t.Errorf("the document %q was not refused: %v", doc, err)
+		}
+	}
+}
+
+func TestALookupThatAnswersOneBecomesAUniqueIndexOverEveryFieldItReads(t *testing.T) {
+	doc := storeSpec("subject: string, alias: string, tag: string", "key: subject, lookups: [{ by: [alias, tag], answers: one }, { by: [alias], answers: page }], adapters: [sqlite]")
+
+	stores, err := Stores(doc, []string{"RowStore"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := `CREATE UNIQUE INDEX IF NOT EXISTS "row_unique_by_alias_and_tag" ON "row" (json_extract(body, '$.alias'), json_extract(body, '$.tag'));`
+
+	got := storeddl.Table(storeddl.Shape{Snake: stores[0].Snake, Key: stores[0].Key, Uniques: stores[0].Uniques})
+	if !strings.Contains(got, want) {
+		t.Errorf("table:\n%s", got)
+	}
+
+	if strings.Contains(got, `row_unique_by_alias" ON`) {
+		t.Errorf("a lookup that answers page must not become a unique index:\n%s", got)
+	}
+}
+
+func TestACamelCaseKeyIsAQuotedColumnTheWriterSeeds(t *testing.T) {
+	databases, err := Plan(storeSpec("accountId: string", "key: accountId, lookups: [], adapters: [sqlite]"), []string{"RowStore"}, []byte(`{"cases":[{"case":"c","operation":"createRow","controllerReply":{"accountId":"a1"}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(databases[0].Script, `"accountId" TEXT PRIMARY KEY`) || !strings.Contains(databases[0].Script, `INSERT INTO "row" ("accountId", body) VALUES ('a1',`) {
+		t.Fatalf("the key is not a quoted column:\n%s", databases[0].Script)
+	}
+
+	writer, err := DetectWriter()
+	if err != nil {
+		t.Skip(err)
+	}
+
+	if err := writer.Write(context.Background(), filepath.Join(t.TempDir(), "row.db"), databases[0].Script); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTestenvSqliteSeedsTheSameTablesAndIndexesTheSqliteAdapterCreates(t *testing.T) {
+	root := programtest.Copy(t, "../hexrust/testdata/stores")
+
+	files, err := programtest.GenerateRoot(t, root)
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	doc := []byte(programtest.Read(t, root, "controllers.yaml"))
+	indexes := 0
+
+	for path, content := range files {
+		name, isStore := strings.CutSuffix(filepath.Base(path), "_sqlite.rs")
+		if !isStore {
+			continue
+		}
+
+		_, rest, found := strings.Cut(content, "const SCHEMA: &str = r#\"")
+		if !found {
+			t.Fatalf("%s holds no SCHEMA", path)
+		}
+
+		schema, _, _ := strings.Cut(rest, "\"#;")
+		indexes += strings.Count(schema, "INDEX")
+		store := storeOfTheFile(t, doc, strings.TrimPrefix(name, "zz_generated_"))
+
+		if got := Script(store, nil); got != schema+"\n" {
+			t.Errorf("testenv-sqlite seeds a schema the sqlite adapter does not create:\n got %q\nwant %q", got, schema+"\n")
+		}
+	}
+
+	if indexes == 0 {
+		t.Fatal("no adapter creates an index, so this proof compares nothing")
+	}
+}
+
+func storeOfTheFile(t *testing.T, doc []byte, snake string) Store {
+	t.Helper()
+
+	name := ""
+	for _, word := range strings.Split(snake, "_") {
+		name += strings.ToUpper(word[:1]) + word[1:]
+	}
+
+	stores, err := Stores(doc, []string{name + "Store"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return stores[0]
+}
+
+func TestTheSqliteTableOfALookupByNoPropertyCarriesNoExtraIndex(t *testing.T) {
+	doc := storeSpec("id: string, place: string, startedAt: { type: string, format: date-time }", "key: id, lookups: [{ by: [], answers: page }, { by: [place], answers: page }], order: startedAt, adapters: [sqlite]")
+
+	stores, err := Stores(doc, []string{"RowStore"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "CREATE TABLE IF NOT EXISTS \"row\" (\"id\" TEXT PRIMARY KEY, body TEXT NOT NULL);\n" +
+		"CREATE INDEX IF NOT EXISTS \"row_page_by_place\" ON \"row\" (json_extract(body, '$.place'), json_extract(body, '$.startedAt'), \"id\");\n" +
+		"CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);\n"
+
+	if got := Script(stores[0], nil); got != want {
+		t.Errorf("testenv-sqlite seeds:\n got %q\nwant %q", got, want)
+	}
+}
 
 const helloVectors = `{
   "cases": [
@@ -99,238 +221,8 @@ const helloVectors = `{
   ]
 }`
 
-func TestStoresFindsEveryNamedXStoreSchemaWithItsSnakeAndUpperNames(t *testing.T) {
-	stores, err := Stores([]byte(helloSpec), []string{"Greeting", "PlayerScore"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(stores) != 2 {
-		t.Fatalf("expected 2 stores, got %d", len(stores))
-	}
-
-	if stores[0].Snake != "greeting" || stores[0].Upper != "GREETING" {
-		t.Errorf("Greeting names: %+v", stores[0])
-	}
-
-	if stores[1].Snake != "player_score" || stores[1].Upper != "PLAYER_SCORE" {
-		t.Errorf("PlayerScore names: %+v", stores[1])
-	}
-
-	if strings.Join(stores[0].Required, ",") != "count,id,name" {
-		t.Errorf("Greeting required: %v", stores[0].Required)
-	}
-}
-
-func TestStoresRefusesAnUnknownSchemaAndASchemaWithoutXStore(t *testing.T) {
-	if _, err := Stores([]byte(helloSpec), []string{"Missing"}); err == nil {
-		t.Error("an unknown schema must be refused")
-	}
-
-	if _, err := Stores([]byte(helloSpec), []string{"CreateGreetingRequest"}); err == nil {
-		t.Error("a schema without x-store must be refused")
-	}
-}
-
-func TestStoresRefusesADocumentThatIsNotYaml(t *testing.T) {
-	if _, err := Stores([]byte(":\n  - :\n :"), []string{"Greeting"}); err == nil {
-		t.Error("a broken document must be refused")
-	}
-}
-
-func TestStoresRefusesANameWhoseSnakeFormIsNotAPlainTableName(t *testing.T) {
-	for name, want := range map[string]string{
-		"Bad; DROP": `reading the OpenAPI document: reading schema "Bad; DROP": its snake form "bad;_drop" is not a name Rust or SQL can spell, use letters, digits and underscores and start with a letter`,
-		"9Lives":    `reading the OpenAPI document: reading schema "9Lives": its snake form "9_lives" is not a name Rust or SQL can spell, use letters, digits and underscores and start with a letter`,
-	} {
-		doc := pingPath + "components:\n  schemas:\n    \"" + name + "\":\n      type: object\n      x-store:\n        key: id\n        lookups: []\n        adapters: [sqlite]\n      required: [id]\n      properties:\n        id:\n          type: string\n"
-
-		_, err := Stores([]byte(doc), []string{name})
-		if err == nil || err.Error() != want {
-			t.Errorf("%q was not refused as a table name:\n got %v\nwant %s", name, err, want)
-		}
-	}
-}
-
-func TestALookupThatAnswersOneBecomesAUniqueIndexOverEveryFieldItReads(t *testing.T) {
-	doc := pingPath + "components:\n  schemas:\n    Profile:\n      type: object\n      x-store:\n        key: subject\n        lookups:\n          - { by: [alias, tag], answers: one }\n          - { by: [alias], answers: page }\n        adapters: [sqlite]\n      required: [subject, alias, tag]\n      properties:\n        subject:\n          type: string\n        alias:\n          type: string\n        tag:\n          type: string\n"
-
-	stores, err := Stores([]byte(doc), []string{"Profile"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	want := `CREATE UNIQUE INDEX IF NOT EXISTS "profile_unique_by_alias_and_tag" ON "profile" (json_extract(body, '$.alias'), json_extract(body, '$.tag'));`
-
-	got := storeddl.Table(storeddl.Shape{Snake: stores[0].Snake, Key: stores[0].Key, Uniques: stores[0].Uniques})
-	if !strings.Contains(got, want) {
-		t.Errorf("table:\n%s", got)
-	}
-
-	if strings.Contains(got, `profile_unique_by_alias" ON`) {
-		t.Errorf("a lookup that answers page must not become a unique index:\n%s", got)
-	}
-}
-
-func TestTheKeyColumnIsTheDeclaredKeyAndNeverAssumedToBeId(t *testing.T) {
-	doc := pingPath + "components:\n  schemas:\n    Account:\n      type: object\n      x-store:\n        key: subject\n        lookups: []\n        adapters: [sqlite]\n      required: [subject]\n      properties:\n        subject:\n          type: string\n"
-
-	stores, err := Stores([]byte(doc), []string{"Account"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if stores[0].Key != "subject" {
-		t.Fatalf("key: %q", stores[0].Key)
-	}
-
-	table := storeddl.Table(storeddl.Shape{Snake: stores[0].Snake, Key: stores[0].Key})
-	if !strings.Contains(table, `"subject" TEXT PRIMARY KEY`) {
-		t.Errorf("table: %s", table)
-	}
-}
-
-func TestACamelCaseKeyIsAQuotedColumnTheWriterSeeds(t *testing.T) {
-	doc := pingPath + "components:\n  schemas:\n    Consent:\n      type: object\n      x-store:\n        key: accountId\n        lookups: []\n        adapters: [sqlite]\n      required: [accountId]\n      properties:\n        accountId:\n          type: string\n"
-
-	databases, err := Plan([]byte(doc), []string{"Consent"}, []byte(`{"cases":[{"case":"c","operation":"createConsent","controllerReply":{"accountId":"a1"}}]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if !strings.Contains(databases[0].Script, `"accountId" TEXT PRIMARY KEY`) || !strings.Contains(databases[0].Script, `INSERT INTO "consent" ("accountId", body) VALUES ('a1',`) {
-		t.Fatalf("the key is not a quoted column:\n%s", databases[0].Script)
-	}
-
-	writer, err := DetectWriter()
-	if err != nil {
-		t.Skip(err)
-	}
-
-	if err := writer.Write(context.Background(), filepath.Join(t.TempDir(), "consent.db"), databases[0].Script); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestTheBooleanFormOfXStoreIsRefusedNamingTheSchema(t *testing.T) {
-	doc := pingPath + "components:\n  schemas:\n    Greeting:\n      type: object\n      x-store: true\n      required: [id]\n      properties:\n        id:\n          type: string\n"
-
-	_, err := Stores([]byte(doc), []string{"Greeting"})
-	if err == nil || err.Error() != `reading the OpenAPI document: reading schema "Greeting": x-store is a boolean, it is an object naming key, lookups, order and adapters` {
-		t.Fatalf("the boolean form was not refused by name: %v", err)
-	}
-}
-
-func TestAStoreThatNamesNoKeyIsRefusedByName(t *testing.T) {
-	doc := pingPath + "components:\n  schemas:\n    Greeting:\n      type: object\n      x-store:\n        lookups: []\n        adapters: [sqlite]\n      required: [id]\n      properties:\n        id:\n          type: string\n"
-
-	_, err := Stores([]byte(doc), []string{"Greeting"})
-	if err == nil || err.Error() != `reading the OpenAPI document: reading schema "Greeting": x-store names no key, key names the required string property every row is stored under` {
-		t.Fatalf("a store with no key was not refused by name: %v", err)
-	}
-}
-
-const chatLineSpec = pingPath + `
-components:
-  schemas:
-    ChatLine:
-      type: object
-      x-store:
-        key: id
-        lookups:
-          - { by: [chatId], answers: page }
-          - { by: [accountId, chatId], answers: page }
-        order: postedAt
-        adapters: [sqlite, memory]
-      required: [id, chatId, accountId, postedAt]
-      properties:
-        id:
-          type: string
-        chatId:
-          type: string
-        accountId:
-          type: string
-        postedAt:
-          type: string
-          format: date-time
-`
-
-func TestTestenvSqliteSeedsTheSameIndexesTheSqliteAdapterCreates(t *testing.T) {
-	files, err := restrust.Generate([]byte(chatLineSpec), restrust.Options{Service: "songe-social"})
-	if err != nil {
-		t.Fatalf("generating: %v", err)
-	}
-
-	schema := ""
-
-	for _, f := range files {
-		if f.Path != "adapter/zz_generated_chat_line_sqlite.rs" {
-			continue
-		}
-
-		_, rest, found := strings.Cut(f.Content, "const SCHEMA: &str = r#\"")
-		if !found {
-			t.Fatalf("the sqlite adapter holds no SCHEMA:\n%s", f.Content)
-		}
-
-		schema, _, _ = strings.Cut(rest, "\"#;")
-	}
-
-	if !strings.Contains(schema, `CREATE INDEX IF NOT EXISTS "chat_line_page_by_chat_id"`) {
-		t.Fatalf("the sqlite adapter creates no page index, so this proof compares nothing:\n%s", schema)
-	}
-
-	stores, err := Stores([]byte(chatLineSpec), []string{"ChatLine"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if got := Script(stores[0], nil); got != schema+"\n" {
-		t.Errorf("testenv-sqlite seeds a schema the sqlite adapter does not create:\n got %q\nwant %q", got, schema+"\n")
-	}
-}
-
-const fightStoreSpec = `
-paths: {}
-components:
-  schemas:
-    Fight:
-      type: object
-      x-store:
-        key: id
-        lookups:
-          - { by: [], answers: page }
-          - { by: [place], answers: page }
-        order: startedAt
-        adapters: [sqlite]
-      required: [id, place, startedAt]
-      properties:
-        id:
-          type: string
-        place:
-          type: string
-        startedAt:
-          type: string
-          format: date-time
-`
-
-func TestTheSqliteTableOfALookupByNoPropertyCarriesNoExtraIndex(t *testing.T) {
-	stores, err := Stores([]byte(fightStoreSpec), []string{"Fight"})
-	if err != nil {
-		t.Fatalf("reading the store only document: %v", err)
-	}
-
-	want := "CREATE TABLE IF NOT EXISTS \"fight\" (\"id\" TEXT PRIMARY KEY, body TEXT NOT NULL);\n" +
-		"CREATE INDEX IF NOT EXISTS \"fight_page_by_place\" ON \"fight\" (json_extract(body, '$.place'), json_extract(body, '$.startedAt'), \"id\");\n" +
-		"CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);\n"
-
-	if got := Script(stores[0], nil); got != want {
-		t.Errorf("testenv-sqlite seeds:\n got %q\nwant %q", got, want)
-	}
-}
-
 func TestSeedsInsertsOnlyCreateVectorsThatCarryAControllerReply(t *testing.T) {
-	stores, err := Stores([]byte(helloSpec), []string{"Greeting", "PlayerScore"})
+	stores, err := Stores([]byte(helloSpec), []string{"GreetingStore", "PlayerScoreStore"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +250,7 @@ func TestSeedsInsertsOnlyCreateVectorsThatCarryAControllerReply(t *testing.T) {
 }
 
 func TestSeedsFallsBackToTheStoreWhoseRequiredKeysTheReplyCovers(t *testing.T) {
-	stores, err := Stores([]byte(helloSpec), []string{"PlayerScore"})
+	stores, err := Stores([]byte(helloSpec), []string{"PlayerScoreStore"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +268,7 @@ func TestSeedsFallsBackToTheStoreWhoseRequiredKeysTheReplyCovers(t *testing.T) {
 }
 
 func TestSeedsSkipsAnErrorCaseWhoseControllerReplyIsAbsentOrNull(t *testing.T) {
-	stores, err := Stores([]byte(helloSpec), []string{"Greeting"})
+	stores, err := Stores([]byte(helloSpec), []string{"GreetingStore"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,12 +292,12 @@ func TestPlanRefusesACreateCaseAnsweringARowOfNoDeclaredStoreNamingTheCaseTheOpe
 	for _, reply := range []string{`{"name":"no id"}`, `{"id":"x","other":true}`} {
 		vectors := `{"cases":[{"case":"stray","operation":"createOther","controllerReply":` + reply + `}]}`
 
-		_, err := Plan([]byte(helloSpec), []string{"Greeting", "PlayerScore"}, []byte(vectors))
+		_, err := Plan([]byte(helloSpec), []string{"GreetingStore", "PlayerScoreStore"}, []byte(vectors))
 		if err == nil {
 			t.Fatalf("a create case answering %s matches no store and must be refused", reply)
 		}
 
-		for _, name := range []string{`"stray"`, "createOther", "Greeting, PlayerScore"} {
+		for _, name := range []string{`"stray"`, "createOther", "GreetingStore, PlayerScoreStore"} {
 			if !strings.Contains(err.Error(), name) {
 				t.Errorf("the refusal names no %s: %v", name, err)
 			}
@@ -414,7 +306,7 @@ func TestPlanRefusesACreateCaseAnsweringARowOfNoDeclaredStoreNamingTheCaseTheOpe
 }
 
 func TestSeedsRefusesABrokenVectorsFileAndANonObjectReply(t *testing.T) {
-	stores, _ := Stores([]byte(helloSpec), []string{"Greeting"})
+	stores, _ := Stores([]byte(helloSpec), []string{"GreetingStore"})
 
 	if _, err := Seeds([]byte("{"), stores); err == nil {
 		t.Error("a broken vectors file must be refused")
@@ -442,7 +334,7 @@ func TestScriptQuotesEveryValueAndWritesOneAuditRowPerSeed(t *testing.T) {
 }
 
 func TestPlanPairsEveryStoreWithItsRowsAndScript(t *testing.T) {
-	databases, err := Plan([]byte(helloSpec), []string{"Greeting", "PlayerScore"}, []byte(helloVectors))
+	databases, err := Plan([]byte(helloSpec), []string{"GreetingStore", "PlayerScoreStore"}, []byte(helloVectors))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +349,7 @@ func TestPlanPairsEveryStoreWithItsRowsAndScript(t *testing.T) {
 }
 
 func TestPlanWithoutVectorsYieldsEmptyStores(t *testing.T) {
-	databases, err := Plan([]byte(helloSpec), []string{"Greeting"}, nil)
+	databases, err := Plan([]byte(helloSpec), []string{"GreetingStore"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +364,7 @@ func TestPlanReportsAMissingStoreAndABrokenVectorsFile(t *testing.T) {
 		t.Error("a missing store must be reported")
 	}
 
-	if _, err := Plan([]byte(helloSpec), []string{"Greeting"}, []byte("{")); err == nil {
+	if _, err := Plan([]byte(helloSpec), []string{"GreetingStore"}, []byte("{")); err == nil {
 		t.Error("a broken vectors file must be reported")
 	}
 }

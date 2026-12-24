@@ -232,7 +232,7 @@ func buildPlan(w *writer, wiring Wiring, service string, cells cells) (plan, err
 
 	imports := map[string]bool{}
 
-	if err := planDrivers(&p, w, wiring, imports); err != nil {
+	if err := planDrivers(&p, w, wiring); err != nil {
 		return plan{}, err
 	}
 
@@ -372,7 +372,7 @@ func settingsOf(fields []string, keys []configgen.Key) []string {
 	return names
 }
 
-func planDrivers(p *plan, w *writer, wiring Wiring, imports map[string]bool) error {
+func planDrivers(p *plan, w *writer, wiring Wiring) error {
 	merged := w.merged
 	provided := sortedKeys(keysOfDrivers(merged.Drivers))
 
@@ -400,11 +400,13 @@ func planDrivers(p *plan, w *writer, wiring Wiring, imports map[string]bool) err
 			}
 		}
 
+		typePath := p.Crate + "::" + entry.Driver.Module + "::" + entry.Driver.Type
+
 		dp := driverPlan{
 			Name:       name,
 			Var:        rustname.Snake(name) + "_driver",
-			Type:       entry.Driver.Type,
-			ConfigType: entry.Driver.Type + "Config",
+			Type:       typePath,
+			ConfigType: typePath + "Config",
 			EnabledVar: DriverEnabledKey(name),
 		}
 
@@ -431,8 +433,6 @@ func planDrivers(p *plan, w *writer, wiring Wiring, imports map[string]bool) err
 			Default:     wiring.Drivers[name].Enabled,
 			Description: "Whether the " + name + " driver starts",
 		})
-
-		imports[p.Crate+"::"+entry.Driver.Module+"::{"+dp.Type+", "+dp.ConfigType+"}"] = true
 
 		p.Drivers = append(p.Drivers, dp)
 	}

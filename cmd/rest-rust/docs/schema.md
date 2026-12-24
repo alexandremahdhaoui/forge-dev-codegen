@@ -1,6 +1,6 @@
 # rest-rust Configuration
 
-Emits the rust rest cell of one service from its OpenAPI document. The server side writes the wire types, the axum driver, a store port and a sqlite adapter per x-store schema, a TicketVerifier port for x-auth, a Subscribe port for x-stream, and a controller trait with the struct that carries its ports. The client side writes one client port per controller, a reqwest adapter per port and the TokenSource port it reads the bearer token from.
+Emits a REST driver or a REST client of one Rust program from an OpenAPI document. A cell in src/driver becomes a server with axum that calls the controllers of the program. A cell in src/adapter becomes a client with reqwest for another program.
 
 > Full OpenAPI specification: [spec.openapi.yaml](../spec.openapi.yaml)
 

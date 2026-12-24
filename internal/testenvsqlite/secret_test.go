@@ -8,23 +8,13 @@ import (
 	"testing"
 )
 
-const ticketSpec = pingPath + `
-components:
-  schemas:
-    Ticket:
-      type: object
-      x-store:
-        key: id
-        lookups:
-          - { by: [secret], answers: one }
-        adapters: [sqlite]
-      required: [id, secret]
-      properties:
-        id:
-          type: string
-        secret:
-          type: string
-          x-secret: true
+const ticketSpec = `
+types:
+  Pass: { id: string, secret: { type: string, x-secret: true } }
+stores:
+  TicketStore: { row: Pass, key: id, lookups: [{ by: [secret], answers: one }], adapters: [sqlite] }
+controllers:
+  Ticket: { ports: [TicketStore], methods: { forget: {} } }
 `
 
 const (
@@ -35,7 +25,7 @@ const (
 func TestASeedWritesTheDigestOfASecretAndNeverThePlainTextOfTheCaseFile(t *testing.T) {
 	vectors := `{"cases":[{"case":"c","operation":"createTicket","controllerReply":{"secret":"` + ticketSecret + `","id":"t1"}}]}`
 
-	databases, err := Plan([]byte(ticketSpec), []string{"Ticket"}, []byte(vectors))
+	databases, err := Plan([]byte(ticketSpec), []string{"TicketStore"}, []byte(vectors))
 	if err != nil {
 		t.Fatalf("planning: %v", err)
 	}
@@ -67,7 +57,7 @@ func TestASeedWritesTheDigestOfASecretAndNeverThePlainTextOfTheCaseFile(t *testi
 func TestASeedWhoseSecretIsNoTextIsRefusedNamingTheCaseAndThePropertyAndNeverTheValue(t *testing.T) {
 	vectors := `{"cases":[{"case":"c","operation":"createTicket","controllerReply":{"secret":4711,"id":"t1"}}]}`
 
-	_, err := Plan([]byte(ticketSpec), []string{"Ticket"}, []byte(vectors))
+	_, err := Plan([]byte(ticketSpec), []string{"TicketStore"}, []byte(vectors))
 	if want := `planning the seed rows: digesting property "secret" of case "c": a secret is a string`; err == nil || err.Error() != want {
 		t.Fatalf("wanted the refusal %q, got %v", want, err)
 	}

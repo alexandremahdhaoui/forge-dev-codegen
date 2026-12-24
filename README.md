@@ -37,8 +37,8 @@ it fills, then the library that fills it.
 | rest-rust-axum | rest-api x rust | axum |
 | rest-python-fastapi | rest-api x python | fastapi |
 | rest-typescript-fastify | rest-api x typescript | fastify |
-| hexagonal-rust | hexagonal x rust | thiserror, mockall |
-| rest-rust | rest x rust | axum, rusqlite, thiserror, mockall |
+| hexagonal-rust | hexagonal x rust | thiserror, mockall, rusqlite for a store |
+| rest-rust | rest x rust | axum for a driver, reqwest for a client |
 | grpc-rust-tonic | grpc x rust | tonic, prost, protox |
 | udp-rust | udp x rust | prost, tokio |
 | vectors-rust | vectors x rust | mockall, tower, http-body-util, tokio |
@@ -63,7 +63,7 @@ in any of the four languages, from one shared renderer
 | resilience-gen | `kind: resilience` | the resilience module |
 | containerfile-gen | `kind: delivery` | one `zz_generated.Containerfile` per layout binary |
 | configgen-gen | the `configGenerator` of any kind | the config loader of one binary, from the Spec schema of its OpenAPI document |
-| testenv-sqlite | testenv subengine | one sqlite file per x-store schema, seeded from vectors, exports SONGE_STORE_<UPPER>_PATH |
+| testenv-sqlite | testenv subengine | one sqlite file for each named store of controllers.yaml, seeded from vectors, exports SONGE_STORE_<UPPER>_PATH |
 | testenv-stack | testenv subengine | starts service binaries on free ports, waits for LISTENING, exports one address env per service |
 | no-comment-lint | test runner | fails on any comment in go, rust, python or typescript. license headers and generated files exempt |
 | goldenpath-lint | test runner | fails when a file of a Go or Rust repo stands in the wrong place, one driver uses another driver, a function in src/util reaches outside, or a crate opens a way around layer-check |

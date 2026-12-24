@@ -218,6 +218,7 @@ func TestAMistakeIsRefusedByName(t *testing.T) {
 		"a method that changes and answers":    {"{ input: Note, changes: true }", "{ input: Note, changes: true, answer: Note }", `method "write": it changes something and answers`},
 		"a method that changes without a port": {"dropOldRequests: {}", "dropOldRequests: { changes: true }", `method "dropOldRequests": it carries changes: true and no port of the controller changes something`},
 		"a changing port without a method":     {", changes: true", "", `controller "Note": a port changes something and no method carries changes: true`},
+		"a method with a name of Rust":         {"openChat:", "drop:", `method "drop": the name is reserved`},
 		"a method that changes for a subject":  {"{ input: Note, changes: true }", "{ input: Note, changes: true, subject: true }", `method "write": it carries subject and changes`},
 		"an error of the login":                {"chatIsUnknown", "ticketRefused", `error "ticketRefused": the name is reserved`},
 		"a type with a keyword as its file":    {"  Note: { title", "  Match: { id: string }\n  Note: { title", `type "Match": the file of the type gets the name match, which has a meaning in Rust`},

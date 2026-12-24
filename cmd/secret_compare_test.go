@@ -11,31 +11,11 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
-
-const secretVerifierSpec = `
-openapi: 3.1.0
-info: { title: Door, version: 1.0.0 }
-paths:
-  /door:
-    get:
-      operationId: openDoor
-      x-controller: door
-      x-ports:
-        - { kind: verifyToken, name: DoorVerifier, adapters: [secret], spec: { subject: Person } }
-      responses:
-        "204": { description: open }
-components:
-  schemas:
-    Person:
-      type: object
-      required: [name]
-      properties: { name: { type: string } }
-`
 
 const secretGateProto = `syntax = "proto3";
 package door.v1;
@@ -193,13 +173,8 @@ func generatedSecretCells(t *testing.T) (map[string]string, []string) {
 
 	sources := map[string]string{}
 
-	rest, err := restrust.Generate([]byte(secretVerifierSpec), restrust.Options{Service: "door", Side: restrust.SideBoth, SrcDir: root})
-	if err != nil {
-		t.Fatalf("generating the rest cell: %v", err)
-	}
-
-	for _, f := range rest {
-		sources["the generated rest cell "+f.Path] = f.Content
+	for path, content := range programtest.Build(t, programtest.Copy(t, "../internal/restrust/testdata/players")) {
+		sources["the generated program "+path] = content
 	}
 
 	adapters := []string{udprust.GateAdapterSecret}

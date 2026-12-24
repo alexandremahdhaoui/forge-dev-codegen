@@ -198,14 +198,6 @@ func All(owner string) []Member {
 	return append([]Member{Runtime(owner)}, Detailed(owner)...)
 }
 
-func WireRuntime() WireMember {
-	return wire[0]
-}
-
-func WireDetailed() []WireMember {
-	return append([]WireMember(nil), wire[1:]...)
-}
-
 func ByVariant(variant string) (Member, bool) {
 	for _, m := range All("") {
 		if m.Variant == variant {

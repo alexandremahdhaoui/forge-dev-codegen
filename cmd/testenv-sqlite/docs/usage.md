@@ -1,9 +1,9 @@
 # testenv-sqlite
 
-A testenv subengine that creates one sqlite file per `x-store` schema of
-an OpenAPI document. The file carries the schema the `hexagonal-rust`
-sqlite adapter opens, so a service under test starts against a real
-store with no migration step.
+A testenv subengine that creates one sqlite file for each named store of
+a `controllers.yaml`. The file carries the tables and the indexes that
+the sqlite adapter of `hexagonal-rust` opens, so a program under test
+starts with a real store and needs no migration step.
 
 ```yaml
 test:
@@ -12,46 +12,52 @@ test:
     testenv:
       - engine: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/testenv-sqlite
         spec:
-          specPath: .forge/spec-cache/hello.v1.yaml
-          stores: [Greeting]
+          specPath: controllers.yaml
+          stores: [GreetingStore]
           seed: .forge/spec-cache/testdata/cases.json
           keep: false
 ```
 
-For each store name `Name` the engine finds `components.schemas.Name`
-with an `x-store` object and writes `<TmpDir>/<snake>.db` holding two
-tables: `"<snake>"("<key>" TEXT PRIMARY KEY, body TEXT NOT NULL)` and
-`audit(at, table_name, key, op, before, after)`. `key` is the property
-`x-store.key` names. Every identifier is quoted, so a key named after a
-SQL keyword or spelled in camelCase still writes valid DDL. Every lookup that answers `one`
-becomes `"<snake>_unique_by_<joint>"`, a unique index over the
-properties it reads. A store with an `order` also gets one index per
-page lookup, the same indexes the rest-rust sqlite adapter creates. A
-lookup with an empty `by` list reads every row and gets no index. A
-document of stores alone, with `paths: {}`, reads the same way.
+The name of a store without the word `Store` names its file, its table
+and its environment variable. `GreetingStore` gives `greeting.db`, the
+table `greeting` and `SONGE_STORE_GREETING_PATH`. The key `pathEnv`
+gives a store another environment variable.
+
+Each file holds two tables:
+`"<snake>"("<key>" TEXT PRIMARY KEY, body TEXT NOT NULL)` and
+`audit(at, table_name, key, op, before, after)`. `<key>` is the field
+that `key` of the store names. Every identifier is quoted, so a key
+named after a SQL keyword or spelled in camelCase gives a valid table.
+
+Every lookup that answers `one` becomes `"<snake>_unique_by_<joint>"`, a
+unique index over the fields it reads. A store with an `order` gets one
+index for each page lookup. A lookup with an empty `by` list reads every
+row and gets no index.
+
+A store that no program opens as a sqlite file is refused by name. The
+adapter `sqlite` must stand in the list `adapters` of the store.
 
 `seed` names a vectors file. Every case whose `operation` starts with
 `create` and carries a `controllerReply` becomes one row keyed by the
-reply's key property. The reply goes to the store whose required
-properties it covers. A case whose `controllerReply` is absent or null
-is an error case and seeds nothing. A create case whose reply fits no
-listed store is refused, naming the case, the operation and the stores.
+key of the reply. The reply goes to the store whose required fields it
+covers. A case whose `controllerReply` is absent or null is an error
+case and seeds nothing. A create case whose reply fits no listed store
+is refused, naming the case, the operation and the stores.
 
-A property with `x-secret: true` keeps its plain text in the vectors
-file. The seed writes the SHA-256 digest of the text into the database,
-the same digest as the store adapters of rest-rust write.
+A field with `x-secret: true` keeps its plain text in the vectors file.
+The seed writes the SHA-256 digest of the text into the database, the
+same digest as the store adapters write.
 
-A seed inserts. It never replaces. Two rows sharing a key, or sharing
-the properties a `one` lookup reads, make sqlite refuse the script and
-the stage fails carrying what sqlite printed. A shared key prints
+A seed inserts. A seed never replaces a row. Two rows that share a key,
+or that share the fields a `one` lookup reads, make sqlite refuse the
+script, and the stage fails with the text of sqlite. A shared key prints
 `UNIQUE constraint failed: <snake>.<key>`, naming the table and the key
-column. A shared `one` lookup joint prints `UNIQUE constraint failed:
-index '<snake>_unique_by_<joint>'`, naming the index.
+column. A shared `one` lookup prints `UNIQUE constraint failed: index
+'<snake>_unique_by_<joint>'`, naming the index.
 
-The artifact exports `SONGE_STORE_<UPPER>_PATH` per store, lists
-`sqlite.<snake>` under files, and reports row counts in metadata. With
-`keep: false` the files are managed resources and are removed with the
-environment.
+The artifact lists `sqlite.<snake>` under files and reports row counts
+in metadata. With `keep: false` the files are managed resources and are
+removed with the environment.
 
 The engine writes the file through the `sqlite3` binary when it is on
 `PATH`, and through `python3` with its `sqlite3` module otherwise. One

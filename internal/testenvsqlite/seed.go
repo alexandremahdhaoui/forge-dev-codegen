@@ -20,6 +20,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 )
 
 type Row struct {
@@ -116,7 +118,7 @@ func storeOf(operation string, reply map[string]json.RawMessage, stores []Store)
 	named := strings.ToLower(strings.TrimPrefix(operation, "create"))
 
 	for _, s := range stores {
-		if strings.ToLower(s.Name) == named && keyed(reply, s) {
+		if strings.ToLower(strings.TrimSuffix(s.Name, controllers.StoreSuffix)) == named && keyed(reply, s) {
 			return s, true
 		}
 	}

@@ -16,8 +16,9 @@ package testenvsqlite
 
 import (
 	"fmt"
+	"slices"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -34,58 +35,49 @@ type Store struct {
 }
 
 func Stores(doc []byte, names []string) ([]Store, error) {
-	spec, err := restrust.Parse(doc)
+	spec, err := controllers.Parse(doc)
 	if err != nil {
-		return nil, fmt.Errorf("reading the OpenAPI document: %w", err)
-	}
-
-	types := map[string]restrust.TypeDef{}
-	for _, t := range spec.Types {
-		types[t.Name] = t
+		return nil, fmt.Errorf("reading %s: %w", controllers.File, err)
 	}
 
 	stores := make([]Store, 0, len(names))
 
 	for _, name := range names {
-		t, ok := types[name]
-		if !ok {
-			return nil, fmt.Errorf("finding store %q: components.schemas has no such schema", name)
+		declared, known := spec.Store(name)
+		if !known {
+			return nil, fmt.Errorf("finding store %q: %s has no store with this name", name, controllers.File)
 		}
 
-		if t.Store == nil {
-			return nil, fmt.Errorf("finding store %q: the schema is not marked x-store", name)
+		if !slices.Contains(declared.Adapters, controllers.AdapterSqlite) {
+			return nil, fmt.Errorf("finding store %q: it has no adapter %s, so no program opens its file", name, controllers.AdapterSqlite)
 		}
 
-		stores = append(stores, storeOfType(t))
+		row, _ := spec.Type(declared.Row)
+		stores = append(stores, storeFrom(declared, row))
 	}
 
 	return stores, nil
 }
 
-func storeOfType(t restrust.TypeDef) Store {
+func storeFrom(declared controllers.Store, row controllers.Type) Store {
 	store := Store{
-		Name:  t.Name,
-		Snake: t.Snake,
-		Upper: rustname.Upper(t.Name),
-		Key:   t.Store.Key,
+		Name:  declared.Name,
+		Snake: rustname.Snake(declared.Prefix()),
+		Upper: rustname.Upper(declared.Prefix()),
+		Key:   declared.Key,
+		Order: declared.Order,
 	}
 
-	if t.Store.Order != nil {
-		store.Order = t.Store.Order.Name
-	}
-
-	for _, l := range t.Store.Lookups {
-		if l.Answers == restrust.LookupOne {
+	for _, l := range declared.Lookups {
+		if l.Answers == controllers.AnswersPage {
+			store.Pages = append(store.Pages, l.By)
+		} else {
 			store.Uniques = append(store.Uniques, l.By)
 		}
-
-		if l.Answers == restrust.LookupPage {
-			store.Pages = append(store.Pages, l.By)
-		}
 	}
 
-	for _, f := range t.Fields {
-		if !f.Optional {
+	for _, f := range row.Fields {
+		if f.Shape.Kind != controllers.Optional {
 			store.Required = append(store.Required, f.Name)
 		}
 

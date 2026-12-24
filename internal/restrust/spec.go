@@ -17,7 +17,7 @@ package restrust
 import (
 	"encoding/json"
 	"fmt"
-	"reflect"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -26,8 +26,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -40,8 +39,6 @@ type schema struct {
 	Types      typeNames         `json:"type"`
 	Nullable   bool              `json:"nullable"`
 	Ref        string            `json:"$ref"`
-	Store      json.RawMessage   `json:"x-store"`
-	Secret     any               `json:"x-secret"`
 	Required   []string          `json:"required"`
 	Properties map[string]schema `json:"properties"`
 	Items      *schema           `json:"items"`
@@ -49,7 +46,6 @@ type schema struct {
 	MinLength  *int              `json:"minLength"`
 	MaxLength  *int              `json:"maxLength"`
 	Pattern    *string           `json:"pattern"`
-	Format     string            `json:"format"`
 	AllOf      []schema          `json:"allOf"`
 	AnyOf      []schema          `json:"anyOf"`
 	OneOf      []schema          `json:"oneOf"`
@@ -92,11 +88,7 @@ type content struct {
 
 type operation struct {
 	OperationID string              `json:"operationId"`
-	Summary     string              `json:"summary"`
-	Controller  string              `json:"x-controller"`
-	Ports       []layoutports.Spec  `json:"x-ports"`
 	Auth        string              `json:"x-auth"`
-	Stream      json.RawMessage     `json:"x-stream"`
 	Parameters  []parameter         `json:"parameters"`
 	RequestBody requestBody         `json:"requestBody"`
 	Responses   map[string]response `json:"responses"`
@@ -105,11 +97,8 @@ type operation struct {
 type Field struct {
 	Name     string
 	Ident    string
-	Renamed  bool
 	Optional bool
 	Type     fieldType
-	Format   string
-	Secret   bool
 }
 
 type fieldType struct {
@@ -123,26 +112,9 @@ type fieldType struct {
 
 type TypeDef struct {
 	Name   string
-	Snake  string
-	Store  *Store
 	Fields []Field
 
 	Unnamed string
-}
-
-type Store struct {
-	Key      string
-	KeyIdent string
-	Lookups  []Lookup
-	Adapters []string
-	Order    *Field
-}
-
-type Lookup struct {
-	By      []string
-	Idents  []string
-	Secrets []bool
-	Answers string
 }
 
 type Param struct {
@@ -161,105 +133,57 @@ type QueryParam struct {
 }
 
 type Operation struct {
-	ID             string
-	Ident          string
-	Summary        string
-	Method         string
-	MethodLower    string
-	Path           string
-	Params         []Param
-	Query          []QueryParam
-	Body           string
-	Response       string
-	Status         int
-	InvalidStatus  int
-	Controller     string
-	Ports          []string
-	Auth           bool
-	Stream         bool
-	StreamFrom     string
-	StreamKey      string
-	StreamAdapters []string
-}
-
-type Controller struct {
-	Name       string
-	Snake      string
-	Pascal     string
-	Ports      []string
-	Operations []Operation
+	ID            string
+	Ident         string
+	Method        string
+	MethodLower   string
+	Path          string
+	Params        []Param
+	Query         []QueryParam
+	Body          string
+	Response      string
+	Status        int
+	InvalidStatus int
+	Auth          bool
+	Stream        bool
 }
 
 type Spec struct {
-	Types       []TypeDef
-	Stores      []TypeDef
-	Events      []Event
-	KindPorts   []portkinds.Port
-	Controllers []Controller
-	Operations  []Operation
-	Auth        bool
-}
-
-type Event struct {
-	TypeDef
-
-	From     TypeDef
-	KeyIdent string
-	Adapters []string
+	Types      []TypeDef
+	Operations []Operation
 }
 
 var methods = []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"}
+
+var keysOfControllers = []string{"x-controller", "x-ports", "x-secret", "x-store", "x-stream"}
 
 const forgeDevSpecSchema = "Spec"
 
 const AuthBearer = "bearer"
 
-const FeedAdapterMemory = "memory"
-
-func FeedAdapterKinds() []string {
-	return []string{FeedAdapterMemory}
-}
-
-const StorePortSuffix = "Store"
-
-const SubscribePortSuffix = "Subscribe"
-
 const (
-	LookupOne  = "one"
-	LookupPage = "page"
+	eventStreamContent = "text/event-stream"
+	jsonContent        = "application/json"
 )
 
-const (
-	StoreAdapterSqlite = "sqlite"
-	StoreAdapterMemory = "memory"
-)
-
-func LookupWords() []string {
-	return []string{LookupOne, LookupPage}
-}
-
-func StoreAdapterKinds() []string {
-	return []string{StoreAdapterMemory, StoreAdapterSqlite}
-}
-
-const eventStreamContent = "text/event-stream"
-
-const jsonContent = "application/json"
+var pathParamPattern = regexp.MustCompile(`\{([^}]+)\}`)
 
 func checkName(what, name string) error {
 	if rustname.IsSnakeIdent(rustname.Snake(name)) {
 		return nil
 	}
 
-	return fmt.Errorf("reading %s %q: its snake form %q is not a name Rust or SQL can spell, use letters, digits and underscores and start with a letter", what, name, rustname.Snake(name))
+	return fmt.Errorf("reading %s %q: its snake form %q is not a name Rust can spell, use letters, digits and underscores and start with a letter", what, name, rustname.Snake(name))
 }
 
-var pathParamPattern = regexp.MustCompile(`\{([^}]+)\}`)
-
 func Parse(doc []byte) (*Spec, error) {
-	var everything map[string]any
+	var everything any
 	if err := yaml.Unmarshal(doc, &everything); err != nil {
 		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
+	}
+
+	if err := refuseKeysOfControllers(everything, nil); err != nil {
+		return nil, err
 	}
 
 	var parsed document
@@ -267,102 +191,46 @@ func Parse(doc []byte) (*Spec, error) {
 		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
 	}
 
-	if err := checkSecretPlaces(everything, nil, parsed.Components.Schemas); err != nil {
-		return nil, err
-	}
-
-	if err := checkSecretsStayInTheirStore(parsed.Components.Schemas); err != nil {
-		return nil, err
-	}
-
 	types, err := parseTypes(parsed.Components.Schemas)
 	if err != nil {
 		return nil, err
 	}
 
-	stores := []TypeDef{}
-	for _, t := range types {
-		if t.Store != nil {
-			stores = append(stores, t)
-		}
-	}
-
-	operations, kindPorts, err := parseOperations(parsed, types, stores)
+	operations, err := parseOperations(parsed, types)
 	if err != nil {
 		return nil, err
 	}
 
-	events, err := eventTypes(operations, types)
-	if err != nil {
-		return nil, err
-	}
-
-	auth := false
-
-	for _, op := range operations {
-		auth = auth || op.Auth
-	}
-
-	return &Spec{
-		Types:       types,
-		Stores:      stores,
-		Events:      events,
-		KindPorts:   kindPorts,
-		Controllers: groupControllers(operations),
-		Operations:  operations,
-		Auth:        auth,
-	}, nil
+	return &Spec{Types: types, Operations: operations}, nil
 }
 
-func eventTypes(operations []Operation, types []TypeDef) ([]Event, error) {
-	byName := map[string]TypeDef{}
-	for _, t := range types {
-		byName[t.Name] = t
+func refuseKeysOfControllers(value any, place []string) error {
+	switch held := value.(type) {
+	case map[string]any:
+		for _, key := range sortedKeys(held) {
+			if slices.Contains(keysOfControllers, key) {
+				return fmt.Errorf("reading %s: the API document holds %s, stores, ports, controllers and streams stand in %s, and layout.calls names the method of an operation", strings.Join(place, "."), key, controllers.File)
+			}
+
+			if err := refuseKeysOfControllers(held[key], append(slices.Clone(place), key)); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for at, item := range held {
+			if err := refuseKeysOfControllers(item, append(slices.Clone(place), fmt.Sprint(at))); err != nil {
+				return err
+			}
+		}
 	}
 
-	streamed := map[string]Operation{}
-
-	for _, op := range operations {
-		if !op.Stream {
-			continue
-		}
-
-		known, seen := streamed[op.Response]
-		if seen && known.StreamFrom != op.StreamFrom {
-			return nil, fmt.Errorf("reading the x-stream operations: %q and %q both carry %q and read it from %q and %q, one event has one source", known.ID, op.ID, op.Response, known.StreamFrom, op.StreamFrom)
-		}
-
-		if seen && known.StreamKey != op.StreamKey {
-			return nil, fmt.Errorf("reading the x-stream operations: %q and %q both carry %q and publish it under %q and %q, one event has one key", known.ID, op.ID, op.Response, known.StreamKey, op.StreamKey)
-		}
-
-		streamed[op.Response] = op
-	}
-
-	events := []Event{}
-
-	for _, t := range types {
-		op, ok := streamed[t.Name]
-		if !ok {
-			continue
-		}
-
-		events = append(events, Event{
-			TypeDef:  t,
-			From:     byName[op.StreamFrom],
-			KeyIdent: rustname.RustIdent(op.StreamKey),
-			Adapters: op.StreamAdapters,
-		})
-	}
-
-	return events, nil
+	return nil
 }
 
 func parseTypes(schemas map[string]schema) ([]TypeDef, error) {
-	names := sortedKeys(schemas)
-	types := make([]TypeDef, 0, len(names))
+	types := make([]TypeDef, 0, len(schemas))
 
-	for _, name := range names {
+	for _, name := range sortedKeys(schemas) {
 		if name == forgeDevSpecSchema {
 			continue
 		}
@@ -395,18 +263,11 @@ func parseTypes(schemas map[string]schema) ([]TypeDef, error) {
 			return nil, err
 		}
 
-		store, err := parseStore(name, s.Store, fields)
-		if err != nil {
-			return nil, err
-		}
-
 		beyondProperties := choicesOf(s)
 		beyondProperties.AdditionalProperties = s.AdditionalProperties
 
 		types = append(types, TypeDef{
 			Name:    name,
-			Snake:   rustname.Snake(name),
-			Store:   store,
 			Fields:  fields,
 			Unnamed: unnamedBound(beyondProperties, schemas, nil),
 		})
@@ -415,286 +276,10 @@ func parseTypes(schemas map[string]schema) ([]TypeDef, error) {
 	return types, nil
 }
 
-func parseStore(name string, raw json.RawMessage, fields []Field) (*Store, error) {
-	if len(raw) == 0 {
-		return nil, nil
-	}
-
-	var flag bool
-	if err := json.Unmarshal(raw, &flag); err == nil {
-		return nil, fmt.Errorf("reading schema %q: x-store is a boolean, it is an object naming %s", name, joinLastWithAnd(storeKeys))
-	}
-
-	var declared struct {
-		Key     string `json:"key"`
-		Lookups *[]struct {
-			By      json.RawMessage `json:"by"`
-			Answers string          `json:"answers"`
-		} `json:"lookups"`
-		Order    *string   `json:"order"`
-		Adapters *[]string `json:"adapters"`
-	}
-
-	if err := json.Unmarshal(raw, &declared); err != nil {
-		return nil, fmt.Errorf("reading schema %q: x-store is an object naming %s: %w", name, joinLastWithAnd(storeKeys), err)
-	}
-
-	if err := refuseUnknownStoreKeys(name, raw); err != nil {
-		return nil, err
-	}
-
-	if declared.Key == "" {
-		return nil, fmt.Errorf("reading schema %q: x-store names no key, key names the required string property every row is stored under", name)
-	}
-
-	if declared.Lookups == nil {
-		return nil, fmt.Errorf("reading schema %q: x-store names no lookups, write an empty list when the key is the only way in", name)
-	}
-
-	if declared.Adapters == nil {
-		return nil, fmt.Errorf("reading schema %q: x-store names no adapters, adapters lists which of %s the engine emits", name, list(StoreAdapterKinds()))
-	}
-
-	if err := checkStoreField(name, "x-store key", declared.Key, fields); err != nil {
-		return nil, err
-	}
-
-	store := &Store{Key: declared.Key, KeyIdent: rustname.RustIdent(declared.Key)}
-
-	seen := map[string]bool{}
-
-	for _, entry := range *declared.Lookups {
-		by, err := parseLookupBy(name, entry.By)
-		if err != nil {
-			return nil, err
-		}
-
-		held := map[string]bool{}
-		idents := make([]string, 0, len(by))
-		secrets := make([]bool, 0, len(by))
-
-		for _, field := range by {
-			if err := checkStoreField(name, "x-store lookup", field, fields); err != nil {
-				return nil, err
-			}
-
-			if field == declared.Key {
-				return nil, fmt.Errorf("reading schema %q: x-store declares a lookup by %q, which is the key and is always reachable", name, field)
-			}
-
-			if held[field] {
-				return nil, fmt.Errorf("reading schema %q: x-store declares a lookup naming %q twice in one by list, a lookup reads each property once", name, field)
-			}
-
-			held[field] = true
-
-			idents = append(idents, rustname.RustIdent(field))
-			secrets = append(secrets, fieldNamed(fields, field).Secret)
-		}
-
-		set := fieldSet(by)
-		if seen[set] {
-			return nil, fmt.Errorf("reading schema %q: x-store declares a lookup by %s twice", name, quoted(by))
-		}
-
-		seen[set] = true
-
-		if entry.Answers != LookupOne && entry.Answers != LookupPage {
-			return nil, fmt.Errorf("reading schema %q: the lookup by %s answers %q, a lookup answers one of %s", name, quoted(by), entry.Answers, list(LookupWords()))
-		}
-
-		if len(by) == 0 && entry.Answers == LookupOne {
-			return nil, fmt.Errorf("reading schema %q: x-store declares a lookup by no property answering one, a lookup by no property reads every row and answers page", name)
-		}
-
-		store.Lookups = append(store.Lookups, Lookup{
-			By:      by,
-			Idents:  idents,
-			Secrets: secrets,
-			Answers: entry.Answers,
-		})
-	}
-
-	if len(*declared.Adapters) == 0 {
-		return nil, fmt.Errorf("reading schema %q: x-store names an empty adapters list, a store nobody can build is a store nobody can use", name)
-	}
-
-	for _, kind := range *declared.Adapters {
-		if kind != StoreAdapterSqlite && kind != StoreAdapterMemory {
-			return nil, fmt.Errorf("reading schema %q: x-store names adapter kind %q, a store adapter is one of %s", name, kind, list(StoreAdapterKinds()))
-		}
-
-		store.Adapters = append(store.Adapters, kind)
-	}
-
-	if declared.Order != nil {
-		order, err := parseOrder(name, *declared.Order, store, fields)
-		if err != nil {
-			return nil, err
-		}
-
-		store.Order = order
-	}
-
-	return store, checkSecretsOfStore(name, store, fields)
-}
-
-var (
-	storeKeys  = []string{"key", "lookups", "order", "adapters"}
-	lookupKeys = []string{"by", "answers"}
-)
-
-func refuseUnknownStoreKeys(name string, raw json.RawMessage) error {
-	var keys map[string]json.RawMessage
-
-	if err := json.Unmarshal(raw, &keys); err != nil {
-		return fmt.Errorf("reading schema %q: x-store is an object naming %s: %w", name, joinLastWithAnd(storeKeys), err)
-	}
-
-	for _, key := range sortedKeys(keys) {
-		if !slices.Contains(storeKeys, key) {
-			return fmt.Errorf("reading schema %q: x-store names %q, x-store names only %s", name, key, joinLastWithAnd(storeKeys))
-		}
-	}
-
-	var entries struct {
-		Lookups []map[string]json.RawMessage `json:"lookups"`
-	}
-
-	if err := json.Unmarshal(raw, &entries); err != nil {
-		return fmt.Errorf("reading schema %q: x-store is an object naming %s: %w", name, joinLastWithAnd(storeKeys), err)
-	}
-
-	for _, entry := range entries.Lookups {
-		for _, key := range sortedKeys(entry) {
-			if !slices.Contains(lookupKeys, key) {
-				return fmt.Errorf("reading schema %q: the lookup names %q, a lookup names only %s", name, key, joinLastWithAnd(lookupKeys))
-			}
-		}
-	}
-
-	return nil
-}
-
-func parseOrder(name, order string, store *Store, fields []Field) (*Field, error) {
-	if err := checkStoreField(name, "x-store order", order, fields); err != nil {
-		return nil, err
-	}
-
-	if order == store.Key {
-		return nil, fmt.Errorf("reading schema %q: x-store orders by %q, which is the key, and a store with no order already reads every page in key order", name, order)
-	}
-
-	pages := 0
-
-	for _, l := range store.Lookups {
-		if l.Answers != LookupPage {
-			continue
-		}
-
-		pages++
-
-		if slices.Contains(l.By, order) {
-			return nil, fmt.Errorf("reading schema %q: the page lookup by %s orders by %q, every row it answers holds one value there and only the key would order them", name, quoted(l.By), order)
-		}
-	}
-
-	if pages == 0 {
-		return nil, fmt.Errorf("reading schema %q: x-store names an order and holds no page lookup, an order no lookup reads is a declaration nobody honours", name)
-	}
-
-	return fieldNamed(fields, order), nil
-}
-
-func fieldNamed(fields []Field, name string) *Field {
-	for i := range fields {
-		if fields[i].Name == name {
-			return &fields[i]
-		}
-	}
-
-	return nil
-}
-
-func parseLookupBy(name string, raw json.RawMessage) ([]string, error) {
-	if len(raw) == 0 || string(raw) == "null" {
-		return nil, fmt.Errorf("reading schema %q: x-store declares a lookup naming no by, by is a list of the properties the lookup reads", name)
-	}
-
-	var single string
-	if err := json.Unmarshal(raw, &single); err == nil {
-		return nil, fmt.Errorf("reading schema %q: x-store declares a lookup by %q as a string, by is a list, write [%s]", name, single, single)
-	}
-
-	var items []*string
-	if err := json.Unmarshal(raw, &items); err != nil {
-		return nil, fmt.Errorf("reading schema %q: x-store declares a lookup whose by is not a list of properties: %w", name, err)
-	}
-
-	by := make([]string, 0, len(items))
-
-	for position, item := range items {
-		if item == nil {
-			return nil, fmt.Errorf("reading schema %q: reading item %d of the x-store lookup by list: the item is null, a list carries values and by names properties", name, position)
-		}
-
-		by = append(by, *item)
-	}
-
-	return by, nil
-}
-
-func fieldSet(by []string) string {
-	sorted := append([]string(nil), by...)
-	sort.Strings(sorted)
-
-	return strings.Join(sorted, "\x00")
-}
-
-func quoted(by []string) string {
-	if len(by) == 0 {
-		return "no property"
-	}
-
-	parts := make([]string, 0, len(by))
-
-	for _, field := range by {
-		parts = append(parts, strconv.Quote(field))
-	}
-
-	return strings.Join(parts, ", ")
-}
-
-func checkStoreField(name, what, field string, fields []Field) error {
-	for _, f := range fields {
-		if f.Name != field {
-			continue
-		}
-
-		if f.Optional || f.Type.Nullable || f.Type.Kind != "string" {
-			return fmt.Errorf("reading schema %q: the %s names property %q, which must be a required string property", name, what, field)
-		}
-
-		return nil
-	}
-
-	return fmt.Errorf("reading schema %q: the %s names property %q, which the schema does not declare", name, what, field)
-}
-
-func list(values []string) string {
-	return strings.Join(values, ", ")
-}
-
 func parseFields(typeName string, s schema, schemas map[string]schema) ([]Field, error) {
-	required := map[string]bool{}
-	for _, r := range s.Required {
-		required[r] = true
-	}
+	fields := make([]Field, 0, len(s.Properties))
 
-	names := sortedKeys(s.Properties)
-	fields := make([]Field, 0, len(names))
-
-	for _, name := range names {
+	for _, name := range sortedKeys(s.Properties) {
 		if err := checkName("property", name); err != nil {
 			return nil, fmt.Errorf("reading schema %q: %w", typeName, err)
 		}
@@ -704,23 +289,12 @@ func parseFields(typeName string, s schema, schemas map[string]schema) ([]Field,
 			return nil, fmt.Errorf("reading property %q of schema %q: %w", name, typeName, err)
 		}
 
-		ident := rustname.RustIdent(name)
-
-		field := Field{
+		fields = append(fields, Field{
 			Name:     name,
-			Ident:    ident,
-			Renamed:  ident != name,
-			Optional: !required[name],
+			Ident:    rustname.RustIdent(name),
+			Optional: !slices.Contains(s.Required, name),
 			Type:     ft,
-			Format:   s.Properties[name].Format,
-			Secret:   s.Properties[name].Secret != nil,
-		}
-
-		if err := checkSecretField(field); err != nil {
-			return nil, fmt.Errorf("reading property %q of schema %q: %w", name, typeName, err)
-		}
-
-		fields = append(fields, field)
+		})
 	}
 
 	return fields, nil
@@ -821,7 +395,7 @@ func parseFieldType(s schema, schemas map[string]schema) (fieldType, error) {
 		return fieldType{}, err
 	}
 
-	if ft.Kind != "value" {
+	if ft.Kind != "value" && ft.Kind != "map" {
 		ft.Unnamed = unnamedBound(choicesOf(s), schemas, nil)
 	}
 
@@ -859,9 +433,27 @@ func parseShape(s schema, schemas map[string]schema) (fieldType, error) {
 		}
 
 		return fieldType{Kind: "array", Item: &item, Nullable: nullable}, nil
+	case "object":
+		return parseObject(s, nullable, schemas)
 	default:
 		return fieldType{Kind: "value", Nullable: nullable, Unnamed: unnamedBound(s, schemas, nil)}, nil
 	}
+}
+
+func parseObject(s schema, nullable bool, schemas map[string]schema) (fieldType, error) {
+	unnamed := unnamedBound(s, schemas, nil)
+
+	var values schema
+	if len(s.Properties) > 0 || len(s.AdditionalProperties) == 0 || json.Unmarshal(s.AdditionalProperties, &values) != nil {
+		return fieldType{Kind: "value", Nullable: nullable, Unnamed: unnamed}, nil
+	}
+
+	item, err := parseFieldType(values, schemas)
+	if err != nil {
+		return fieldType{}, fmt.Errorf("reading additionalProperties: %w", err)
+	}
+
+	return fieldType{Kind: "map", Item: &item, Nullable: nullable, Unnamed: unnamed}, nil
 }
 
 const schemaPrefix = "#/components/schemas/"
@@ -879,45 +471,28 @@ func refName(ref string, schemas map[string]schema) (string, error) {
 	return name, nil
 }
 
-func parseOperations(doc document, types, stores []TypeDef) ([]Operation, []portkinds.Port, error) {
-	if len(doc.Paths) == 0 && len(stores) == 0 {
-		return nil, nil, fmt.Errorf("reading the OpenAPI paths: there are none and no schema declares x-store, a service's surface is its paths or its stores")
+func parseOperations(doc document, types []TypeDef) ([]Operation, error) {
+	if len(doc.Paths) == 0 {
+		return nil, fmt.Errorf("reading the OpenAPI paths: there are none, the paths are the surface of a REST API")
 	}
 
-	schemas := doc.Components.Schemas
 	byName := map[string]TypeDef{}
-
 	for _, t := range types {
 		byName[t.Name] = t
 	}
 
-	storeNames := map[string]bool{}
-	storeTypes := map[string]TypeDef{}
-
-	for _, s := range stores {
-		storeNames[s.Name+"Store"] = true
-		storeTypes[s.Name] = s
-	}
-
-	kindPorts, err := collectKindPorts(doc.Paths, types, storeNames)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	kindNames := map[string]bool{}
-	for _, port := range kindPorts {
-		kindNames[port.Name] = true
-	}
-
 	ops := []Operation{}
+	owners := map[string]string{}
 
-	for path, item := range doc.Paths {
+	for _, path := range sortedKeys(doc.Paths) {
+		item := doc.Paths[path]
+
 		if _, refers := item["$ref"]; refers {
-			return nil, nil, fmt.Errorf("reading the path %q: it holds $ref, write each operation below the path", path)
+			return nil, fmt.Errorf("reading the path %q: it holds $ref, write each operation below the path", path)
 		}
 
 		if _, shares := item["parameters"]; shares {
-			return nil, nil, fmt.Errorf("reading the path %q: it holds parameters, write the parameters in each operation of the path", path)
+			return nil, fmt.Errorf("reading the path %q: it holds parameters, write the parameters in each operation of the path", path)
 		}
 
 		for _, method := range methods {
@@ -926,122 +501,28 @@ func parseOperations(doc document, types, stores []TypeDef) ([]Operation, []port
 				continue
 			}
 
-			op, err := parseOperation(path, method, raw, doc.Components, schemas, byName, storeTypes, storeNames, kindNames)
+			op, err := parseOperation(path, method, raw, doc.Components, byName)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 
+			if earlier, taken := owners[op.Ident]; taken {
+				return nil, fmt.Errorf("reading the operations: %q and %q both give the function %s", earlier, op.ID, op.Ident)
+			}
+
+			owners[op.Ident] = op.ID
 			ops = append(ops, op)
 		}
 	}
 
-	sort.Slice(ops, func(i, j int) bool {
-		if ops[i].Path != ops[j].Path {
-			return ops[i].Path < ops[j].Path
-		}
-
-		return ops[i].Method < ops[j].Method
+	sort.SliceStable(ops, func(i, j int) bool {
+		return ops[i].Path < ops[j].Path || ops[i].Path == ops[j].Path && ops[i].Method < ops[j].Method
 	})
 
-	return ops, kindPorts, nil
+	return ops, nil
 }
 
-func portSchemas(types []TypeDef) map[string]portkinds.Schema {
-	schemas := map[string]portkinds.Schema{}
-
-	for _, t := range types {
-		schema := portkinds.Schema{Name: t.Name}
-
-		for _, field := range t.Fields {
-			schema.Properties = append(schema.Properties, portkinds.Property{
-				Name:     field.Name,
-				Field:    field.Ident,
-				Type:     field.Type.Kind,
-				Optional: field.Optional,
-				Nullable: field.Type.Nullable,
-			})
-		}
-
-		schemas[t.Name] = schema
-	}
-
-	return schemas
-}
-
-func collectKindPorts(paths map[string]map[string]json.RawMessage, types []TypeDef, storeNames map[string]bool) ([]portkinds.Port, error) {
-	kinds, err := portkinds.Embedded()
-	if err != nil {
-		return nil, err
-	}
-
-	schemas := portSchemas(types)
-	declared := map[string]layoutports.Spec{}
-	resolved := map[string]portkinds.Port{}
-
-	for _, path := range sortedKeys(paths) {
-		for _, method := range methods {
-			raw, ok := paths[path][method]
-			if !ok {
-				continue
-			}
-
-			where := fmt.Sprintf("%s %s", strings.ToUpper(method), path)
-
-			var op operation
-			if err := json.Unmarshal(raw, &op); err != nil {
-				return nil, fmt.Errorf("reading %s: %w", where, err)
-			}
-
-			for _, spec := range op.Ports {
-				if spec.NamesAForeignPort() {
-					continue
-				}
-
-				known, seen := declared[spec.Name]
-				if seen && reflect.DeepEqual(known, spec) {
-					continue
-				}
-
-				if seen {
-					return nil, fmt.Errorf("reading %s: x-ports declares port %q a second time with a different declaration, declare it once and name it by its name everywhere else", where, spec.Name)
-				}
-
-				if err := checkPortName(where, spec.Kind, spec.Name, storeNames); err != nil {
-					return nil, err
-				}
-
-				port, err := kinds.Resolve(portkinds.Rust, spec, schemas)
-				if err != nil {
-					return nil, fmt.Errorf("reading %s: %w", where, err)
-				}
-
-				declared[spec.Name] = spec
-				resolved[spec.Name] = port
-			}
-		}
-	}
-
-	ports := make([]portkinds.Port, 0, len(resolved))
-	for _, name := range sortedKeys(resolved) {
-		ports = append(ports, resolved[name])
-	}
-
-	return ports, nil
-}
-
-func checkPortName(where, kind, name string, storeNames map[string]bool) error {
-	if !rustname.IsPascalIdent(name) {
-		return fmt.Errorf("reading %s: %s port %q is not a Pascal case Rust ident, a port name starts with an upper case letter and holds letters and digits", where, kind, name)
-	}
-
-	if storeNames[name] || strings.HasSuffix(name, SubscribePortSuffix) {
-		return fmt.Errorf("reading %s: %s port %q takes the name of a store or subscribe port the engine already emits, name it something else", where, kind, name)
-	}
-
-	return nil
-}
-
-func parseOperation(path, method string, raw json.RawMessage, declared components, schemas map[string]schema, byName, storeTypes map[string]TypeDef, storeNames, kindNames map[string]bool) (Operation, error) {
+func parseOperation(path, method string, raw json.RawMessage, declared components, byName map[string]TypeDef) (Operation, error) {
 	where := fmt.Sprintf("%s %s", strings.ToUpper(method), path)
 
 	var op operation
@@ -1054,37 +535,23 @@ func parseOperation(path, method string, raw json.RawMessage, declared component
 	}
 
 	if op.OperationID == "" {
-		return Operation{}, fmt.Errorf("reading %s: operationId is required, it names the controller method", where)
-	}
-
-	if op.Controller == "" {
-		return Operation{}, fmt.Errorf("reading %s: x-controller is required, it names the controller", where)
+		return Operation{}, fmt.Errorf("reading %s: operationId is required, layout.calls names the operation by it", where)
 	}
 
 	if err := checkName("operationId", op.OperationID); err != nil {
 		return Operation{}, fmt.Errorf("reading %s: %w", where, err)
 	}
 
-	if err := checkName("x-controller", op.Controller); err != nil {
-		return Operation{}, fmt.Errorf("reading %s: %w", where, err)
+	if op.Auth != "" && op.Auth != AuthBearer {
+		return Operation{}, fmt.Errorf("reading %s: x-auth is %q, the only value is %q", where, op.Auth, AuthBearer)
 	}
 
-	auth, err := parseAuth(where, op)
+	params, query, err := parseParams(where, path, op, declared.Schemas)
 	if err != nil {
 		return Operation{}, err
 	}
 
-	stream, source, err := parseStream(where, method, op, storeTypes)
-	if err != nil {
-		return Operation{}, err
-	}
-
-	params, query, err := parseParams(where, path, op, schemas)
-	if err != nil {
-		return Operation{}, err
-	}
-
-	body, err := parseBody(where, op, schemas)
+	body, err := parseBody(where, op, declared.Schemas)
 	if err != nil {
 		return Operation{}, err
 	}
@@ -1093,197 +560,34 @@ func parseOperation(path, method string, raw json.RawMessage, declared component
 		return Operation{}, err
 	}
 
+	response, status, stream, err := parseResponse(where, op, declared.Schemas)
+	if err != nil {
+		return Operation{}, err
+	}
+
+	if stream && method != "get" {
+		return Operation{}, fmt.Errorf("reading %s: it answers %s, and only a GET operation answers a stream", where, eventStreamContent)
+	}
+
 	if stream && body != "" {
-		return Operation{}, fmt.Errorf("reading %s: an x-stream operation takes no request body", where)
-	}
-
-	response, status, err := parseResponse(where, op, schemas, stream)
-	if err != nil {
-		return Operation{}, err
-	}
-
-	if stream && response == "" {
-		return Operation{}, fmt.Errorf("reading %s: an x-stream operation needs a 2xx response with a %s schema, it is the event type", where, eventStreamContent)
-	}
-
-	if stream {
-		if err := checkStreamMapping(where, response, source.From, byName); err != nil {
-			return Operation{}, err
-		}
-	}
-
-	ports, err := parsePorts(where, op, stream, response, storeNames, kindNames)
-	if err != nil {
-		return Operation{}, err
+		return Operation{}, fmt.Errorf("reading %s: an operation that answers a stream takes no request body", where)
 	}
 
 	return Operation{
-		ID:             op.OperationID,
-		Ident:          rustname.Snake(op.OperationID),
-		Summary:        op.Summary,
-		Method:         strings.ToUpper(method),
-		MethodLower:    method,
-		Path:           path,
-		Params:         params,
-		Query:          query,
-		Body:           body,
-		Response:       response,
-		Status:         status,
-		InvalidStatus:  invalidStatus(op),
-		Controller:     op.Controller,
-		Ports:          ports,
-		Auth:           auth,
-		Stream:         stream,
-		StreamFrom:     source.From.Name,
-		StreamKey:      source.Key,
-		StreamAdapters: source.Adapters,
+		ID:            op.OperationID,
+		Ident:         rustname.RustIdent(op.OperationID),
+		Method:        strings.ToUpper(method),
+		MethodLower:   method,
+		Path:          path,
+		Params:        params,
+		Query:         query,
+		Body:          body,
+		Response:      response,
+		Status:        status,
+		InvalidStatus: invalidStatus(op),
+		Auth:          op.Auth != "",
+		Stream:        stream,
 	}, nil
-}
-
-func parseAuth(where string, op operation) (bool, error) {
-	switch op.Auth {
-	case "":
-		return false, nil
-	case AuthBearer:
-		return true, nil
-	default:
-		return false, fmt.Errorf("reading %s: x-auth is %q, the only value is %q", where, op.Auth, AuthBearer)
-	}
-}
-
-type streamSource struct {
-	From     TypeDef
-	Key      string
-	Adapters []string
-}
-
-func parseStream(where, method string, op operation, stores map[string]TypeDef) (bool, streamSource, error) {
-	if len(op.Stream) == 0 {
-		return false, streamSource{}, nil
-	}
-
-	var word string
-	if err := json.Unmarshal(op.Stream, &word); err == nil {
-		return false, streamSource{}, fmt.Errorf("reading %s: x-stream is %q, it is an object naming from, key and adapters", where, word)
-	}
-
-	var declared struct {
-		From     string    `json:"from"`
-		Key      string    `json:"key"`
-		Adapters *[]string `json:"adapters"`
-	}
-
-	if err := json.Unmarshal(op.Stream, &declared); err != nil {
-		return false, streamSource{}, fmt.Errorf("reading %s: x-stream is an object naming from, key and adapters: %w", where, err)
-	}
-
-	if method != "get" {
-		return false, streamSource{}, fmt.Errorf("reading %s: x-stream is only allowed on a GET operation", where)
-	}
-
-	if declared.From == "" {
-		return false, streamSource{}, fmt.Errorf("reading %s: x-stream names no from, from names the x-store schema whose saves feed this stream", where)
-	}
-
-	source, stored := stores[declared.From]
-	if !stored {
-		return false, streamSource{}, fmt.Errorf("reading %s: x-stream reads from %q, which is not an x-store schema, the stores are %s", where, declared.From, list(sortedKeys(stores)))
-	}
-
-	if err := checkStreamKey(where, declared.Key, source); err != nil {
-		return false, streamSource{}, err
-	}
-
-	if declared.Adapters == nil {
-		return false, streamSource{}, fmt.Errorf("reading %s: x-stream names no adapters, adapters lists which of %s the engine emits", where, list(FeedAdapterKinds()))
-	}
-
-	if len(*declared.Adapters) == 0 {
-		return false, streamSource{}, fmt.Errorf("reading %s: x-stream names an empty adapters list, a feed nobody can build is a feed nobody can use", where)
-	}
-
-	for _, kind := range *declared.Adapters {
-		if kind != FeedAdapterMemory {
-			return false, streamSource{}, fmt.Errorf("reading %s: x-stream names adapter kind %q, a feed adapter is one of %s", where, kind, list(FeedAdapterKinds()))
-		}
-	}
-
-	return true, streamSource{From: source, Key: declared.Key, Adapters: *declared.Adapters}, nil
-}
-
-func checkStreamKey(where, key string, source TypeDef) error {
-	if key == "" {
-		return fmt.Errorf("reading %s: x-stream names no key, key names the required string property of %q whose value a saved record is published under", where, source.Name)
-	}
-
-	if err := checkStoreField(source.Name, "x-stream key", key, source.Fields); err != nil {
-		return fmt.Errorf("reading %s: %w", where, err)
-	}
-
-	if fieldNamed(source.Fields, key).Secret {
-		return fmt.Errorf("reading %s: the x-stream key names property %q of %q, which is a secret, and a stream publishes under the plain text", where, key, source.Name)
-	}
-
-	return nil
-}
-
-func checkStreamMapping(where, event string, source TypeDef, byName map[string]TypeDef) error {
-	from := source.Name
-	carried := map[string]Field{}
-	for _, f := range source.Fields {
-		carried[f.Name] = f
-	}
-
-	for _, f := range byName[event].Fields {
-		held, ok := carried[f.Name]
-		if !ok {
-			return fmt.Errorf("reading %s: the stream carries %q whose property %q is not a property of %q, a saved record fills the event it publishes field by field", where, event, f.Name, from)
-		}
-
-		if held.Secret {
-			return fmt.Errorf("reading %s: the stream carries %q whose property %q is a secret of %q, and every subscriber would read it", where, event, f.Name, from)
-		}
-
-		if held.Type.Kind != f.Type.Kind {
-			return fmt.Errorf("reading %s: the stream carries %q whose property %q is a %s and %q declares it a %s", where, event, f.Name, f.Type.Kind, from, held.Type.Kind)
-		}
-
-		if held.Optional != f.Optional || held.Type.Nullable != f.Type.Nullable {
-			return fmt.Errorf("reading %s: the stream carries %q whose property %q may be absent or null in only one of %q and %q", where, event, f.Name, event, from)
-		}
-	}
-
-	return nil
-}
-
-func parsePorts(where string, op operation, stream bool, response string, storeNames, kindNames map[string]bool) ([]string, error) {
-	subscribe := ""
-	if stream {
-		subscribe = response + SubscribePortSuffix
-	}
-
-	ports := make([]string, 0, len(op.Ports))
-	for _, ref := range op.Ports {
-		ports = append(ports, ref.Name)
-	}
-
-	for _, port := range ports {
-		if storeNames[port] || kindNames[port] || (subscribe != "" && port == subscribe) {
-			continue
-		}
-
-		if strings.HasSuffix(port, SubscribePortSuffix) {
-			return nil, fmt.Errorf("reading %s: x-ports names %q, a subscribe port is %s of an x-stream operation's response", where, port, "<Event>"+SubscribePortSuffix)
-		}
-	}
-
-	if subscribe != "" {
-		ports = union(ports, []string{subscribe})
-	}
-
-	sort.Strings(ports)
-
-	return ports, nil
 }
 
 func parseParams(where, path string, op operation, schemas map[string]schema) ([]Param, []QueryParam, error) {
@@ -1372,61 +676,67 @@ func parseParams(where, path string, op operation, schemas map[string]schema) ([
 }
 
 func parseBody(where string, op operation, schemas map[string]schema) (string, error) {
-	c, ok := op.RequestBody.Content[jsonContent]
-	if !ok {
+	if len(op.RequestBody.Content) == 0 {
 		return "", nil
 	}
 
-	if c.Schema.Ref == "" {
-		return "", fmt.Errorf("reading %s: the request body must $ref a component schema", where)
-	}
-
-	name, err := refName(c.Schema.Ref, schemas)
+	name, err := schemaOfContent(op.RequestBody.Content, jsonContent, schemas)
 	if err != nil {
-		return "", fmt.Errorf("reading %s: %w", where, err)
+		return "", fmt.Errorf("reading %s: the request body %w", where, err)
 	}
 
 	return name, nil
 }
 
-func parseResponse(where string, op operation, schemas map[string]schema, stream bool) (string, int, error) {
+func parseResponse(where string, op operation, schemas map[string]schema) (string, int, bool, error) {
 	codes := sortedKeys(op.Responses)
 
 	for _, code := range codes {
 		if headers := sortedKeys(op.Responses[code].Headers); len(headers) > 0 {
-			return "", 0, fmt.Errorf("reading %s: the %s response declares the header %q, the engine generates no response header", where, code, headers[0])
+			return "", 0, false, fmt.Errorf("reading %s: the %s response declares the header %q, the engine generates no response header", where, code, headers[0])
 		}
-	}
-
-	contentType := jsonContent
-	if stream {
-		contentType = eventStreamContent
 	}
 
 	for _, code := range codes {
-		var status int
-		if _, err := fmt.Sscanf(code, "%d", &status); err != nil || status < 200 || status > 299 {
+		status, err := strconv.Atoi(code)
+		if err != nil || status < 200 || status > 299 {
 			continue
 		}
 
-		c, ok := op.Responses[code].Content[contentType]
-		if !ok {
-			return "", status, nil
+		held := op.Responses[code].Content
+		if len(held) == 0 {
+			return "", status, false, nil
 		}
 
-		if c.Schema.Ref == "" {
-			return "", 0, fmt.Errorf("reading %s: the %s response must $ref a component schema", where, code)
+		contentType := jsonContent
+		_, stream := held[eventStreamContent]
+
+		if stream {
+			contentType = eventStreamContent
 		}
 
-		name, err := refName(c.Schema.Ref, schemas)
+		name, err := schemaOfContent(held, contentType, schemas)
 		if err != nil {
-			return "", 0, fmt.Errorf("reading %s: %w", where, err)
+			return "", 0, false, fmt.Errorf("reading %s: the %s response %w", where, code, err)
 		}
 
-		return name, status, nil
+		return name, status, stream, nil
 	}
 
-	return "", 0, fmt.Errorf("reading %s: a 2xx response is required", where)
+	return "", 0, false, fmt.Errorf("reading %s: a 2xx response is required", where)
+}
+
+func schemaOfContent(held map[string]content, contentType string, schemas map[string]schema) (string, error) {
+	if _, known := held[contentType]; !known || len(held) > 1 {
+		return "", fmt.Errorf("has the content %s, the engine writes one content, %s or the %s of a response", strings.Join(sortedKeys(held), " and "), jsonContent, eventStreamContent)
+	}
+
+	ref := held[contentType].Schema.Ref
+	if ref == "" {
+		return "", fmt.Errorf("must $ref a component schema")
+	}
+
+	return refName(ref, schemas)
 }
 
 func invalidStatus(op operation) int {
@@ -1442,53 +752,19 @@ func invalidStatus(op operation) int {
 	return 400
 }
 
-func groupControllers(ops []Operation) []Controller {
-	byName := map[string]*Controller{}
-
-	for _, op := range ops {
-		c, ok := byName[op.Controller]
-		if !ok {
-			c = &Controller{Name: op.Controller, Snake: rustname.Snake(op.Controller), Pascal: rustname.Pascal(op.Controller)}
-			byName[op.Controller] = c
-		}
-
-		c.Operations = append(c.Operations, op)
-		c.Ports = union(c.Ports, op.Ports)
-	}
-
-	controllers := make([]Controller, 0, len(byName))
-	for _, name := range sortedKeys(byName) {
-		controllers = append(controllers, *byName[name])
-	}
-
-	return controllers
-}
-
-func union(a, b []string) []string {
-	seen := map[string]bool{}
-	out := []string{}
-
-	for _, s := range append(append([]string{}, a...), b...) {
-		if seen[s] {
-			continue
-		}
-
-		seen[s] = true
-		out = append(out, s)
-	}
-
-	sort.Strings(out)
-
-	return out
-}
-
 func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
+	return slices.Sorted(maps.Keys(m))
+}
+
+func joinLastWithAnd(names []string) string {
+	last := len(names) - 1
+	if last == 0 {
+		return names[0]
 	}
 
-	sort.Strings(keys)
+	return strings.Join(names[:last], ", ") + " and " + names[last]
+}
 
-	return keys
+func rustLiteral(value string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(value, `\`, `\\`), `"`, `\"`)
 }

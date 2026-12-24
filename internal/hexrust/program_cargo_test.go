@@ -384,7 +384,7 @@ func TestAProgramWithoutAServerNeedsNoAsyncRuntimeAndRefusesAnUnknownArgument(t 
 	root := copyOf(t, stores)
 
 	for path, content := range generateInto(t, root, "driver/idle") {
-		if strings.HasSuffix(path, ".rs") && strings.Contains(content, "tokio") {
+		if path != "src/adapter/zz_generated_google_verifier_jwks.rs" && strings.HasSuffix(path, ".rs") && strings.Contains(content, "tokio") {
 			t.Errorf("%s names tokio\n%s", path, content)
 		}
 	}

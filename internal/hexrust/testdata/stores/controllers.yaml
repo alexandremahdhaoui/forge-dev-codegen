@@ -8,6 +8,7 @@ types:
     postedAt: { type: string, format: date-time }
     edits: integer
   Fight: { id: string, place: string, startedAt: { type: string, format: date-time } }
+  GoogleIdentity: { sub: string, email: string }
   Line: { chatId: string, lineId: string, text: string }
   Member: { id: string, fightId: string }
   Pass:
@@ -87,5 +88,13 @@ controllers:
       - PassChangeSubscribe
       - ProfileStore
       - VoucherStore
+      - kind: verifyToken
+        name: GoogleVerifier
+        adapters: [jwks, secret]
+        spec:
+          subject: GoogleIdentity
+          jwks:
+            url: https://www.googleapis.com/oauth2/v3/certs
+            issuers: [https://accounts.google.com, accounts.google.com]
     methods:
       rest: {}

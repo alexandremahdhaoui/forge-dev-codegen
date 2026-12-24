@@ -35,6 +35,8 @@ const (
 	language = portkinds.Rust
 )
 
+var methodsOfRust = []string{"asRef", "clone", "drop", "into", "new", "toOwned", "tryInto"}
+
 var reservedControllers = map[string]string{
 	"Authentication": "the generator writes the controller that checks a login",
 	"Changes":        "the generator writes the controller that performs a list of changes",
@@ -282,8 +284,8 @@ func (s *Spec) methodOf(name string, raw json.RawMessage, use portkinds.CommandU
 		return Method{}, err
 	}
 
-	if name == "new" {
-		return Method{}, fmt.Errorf("the name is reserved, the generator writes the function new")
+	if slices.Contains(methodsOfRust, name) {
+		return Method{}, fmt.Errorf("the name is reserved, Rust or the generator has a function with this name")
 	}
 
 	var d declaredMethod

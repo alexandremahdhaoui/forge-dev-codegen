@@ -33,20 +33,20 @@ components:
         layout:
           type: object
           additionalProperties: true
-          description: The kind's layout. cell names the module directory and defaults to rest. side is server, client or both and defaults to server. The server side is the axum driver, the controller traits and the store ports. The client side is one client port per controller, a reqwest adapter per port and the TokenSource port the adapter reads its bearer token from.
+          description: The layout of the cell. calls names the controller method that answers each operation, and only a driver has calls. cell repeats the name of the directory and may be left out.
         runtime:
           type: object
           additionalProperties: true
           description: The runnable inputs. Unused here.
         openapiSpec:
           type: string
-          description: The raw OpenAPI document. Its schemas, x-store, paths, x-controller, x-ports, x-auth and x-stream decide everything emitted.
+          description: The raw OpenAPI document. It defines the outside model, and controllers.yaml defines the types of the program.
         checksum:
           type: string
           description: The source checksum forge-dev computed.
         srcDir:
           type: string
-          description: The cell directory. Every emitted path is relative to it.
+          description: The directory of the cell. A cell in src/driver becomes a driver and a cell in src/adapter becomes a client. Every emitted path is relative to this directory.
       required:
         - name
         - kind

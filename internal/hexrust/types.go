@@ -15,6 +15,7 @@
 package hexrust
 
 import (
+	"strings"
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
@@ -44,10 +45,12 @@ type typeView struct {
 	Stored      bool
 	HasSecret   bool
 	UsesPresent bool
+	Refusal     string
 }
 
 func viewOfType(t controllers.Type, stored bool) typeView {
 	v := typeView{Name: t.Name, Snake: t.Snake, Stored: stored, HasSecret: t.HoldsSecret()}
+	v.Refusal = "the value is not one of " + strings.Join(t.Values, ", ")
 
 	for _, value := range t.Values {
 		v.Values = append(v.Values, variantView{Variant: rustname.Pascal(value), Text: value})
@@ -115,6 +118,19 @@ impl {{ .Name }} {
 {{- range .Values }}
             Self::{{ .Variant }} => {{ quote .Text }},
 {{- end }}
+        }
+    }
+}
+
+impl std::str::FromStr for {{ .Name }} {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        match text {
+{{- range .Values }}
+            {{ quote .Text }} => Ok(Self::{{ .Variant }}),
+{{- end }}
+            _ => Err({{ quote .Refusal }}.to_string()),
         }
     }
 }

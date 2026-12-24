@@ -41,7 +41,9 @@ The manifest lists what the cell provides and what it needs.
   `reply`. Each message carries its Rust `type`, the `module` path that holds
   it and its `fields`. Each field carries its `name`, its proto `number`, its
   `kind` among `scalar` and `message`, `repeated`, and the `scalar` type or
-  the `message` name it holds. `messages` lists every other message that a
+  the `message` name it holds. A field with `optional` can be absent, and a
+  field with `nullable` can be null. An rpc with `stream` answers a channel of
+  replies. `messages` lists every other message that a
   field of these messages holds. hexagonal-rust writes the port into
   `src/port` and the messages into `src/types`
 - `provides.tool` the commands of a command line program. `name` is the name

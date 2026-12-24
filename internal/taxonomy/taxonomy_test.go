@@ -21,19 +21,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 )
 
-func TestEveryMemberNamesAWireTypeTheClientEnumDeclares(t *testing.T) {
-	declared := map[string]bool{taxonomy.WireRuntime().Type: true}
-	for _, w := range taxonomy.WireDetailed() {
-		declared[w.Type] = true
-	}
-
-	for _, m := range taxonomy.All("greeting") {
-		if !declared[m.Wire] {
-			t.Errorf("member %s names wire type %q and no client variant reads it back", m.Variant, m.Wire)
-		}
-	}
-}
-
 func TestEveryMemberCarriesARestStatusAGrpcCodeAndAClientDisplay(t *testing.T) {
 	for _, m := range taxonomy.All("greeting") {
 		if m.RestStatusExpr == "" {
