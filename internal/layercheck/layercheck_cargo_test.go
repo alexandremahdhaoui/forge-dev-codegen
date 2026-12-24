@@ -2,6 +2,7 @@ package layercheck
 
 import (
 	"context"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,12 +25,13 @@ func crate(t *testing.T, features, controller string) string {
 
 	for name, content := range map[string]string{
 		"Cargo.toml":        packageOfTheCrate + features,
-		"src/lib.rs":        rustlayers.Mounts([]string{"adapter", "controller", "driver", "port", "types"}),
+		"src/lib.rs":        rustlayers.Mounts([]string{"adapter", "controller", "driver", "port", "types", "util"}),
 		"src/adapter.rs":    adapterOfTheCrate,
 		"src/controller.rs": controller,
 		"src/driver.rs":     "",
 		"src/port.rs":       "",
 		"src/types.rs":      "",
+		"src/util.rs":       "",
 	} {
 		path := filepath.Join(root, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -77,6 +79,69 @@ func TestAControllerThatUsesAnAdapterFailsEachRunThatHoldsTheControllerAndNoAdap
 
 	if !strings.Contains(failures[0].Output, "src/controller.rs:1:") {
 		t.Fatalf("the output names no line of the controller:\n%s", failures[0].Output)
+	}
+}
+
+func TestUtilIsALayerThatKnowsNoOtherLayerAndThatEveryLayerMayUse(t *testing.T) {
+	const pureFunction = "pub fn trimmed(text: &str) -> &str {\n    text.trim()\n}\n"
+
+	files := map[string]string{
+		"src/adapter.rs":    "pub struct Disk;\n",
+		"src/controller.rs": "#[cfg(feature = \"layer-controller\")]\npub struct Rules;\n",
+		"src/driver.rs":     "pub struct Server;\n",
+		"src/port.rs":       "pub trait Store {}\n",
+		"src/types.rs":      "pub struct Note;\n",
+	}
+
+	for name, test := range map[string]struct {
+		file    string
+		content string
+		refused bool
+	}{
+		"util uses a type":           {file: "src/util.rs", content: "pub fn planted(_: crate::types::Note) {}\n", refused: true},
+		"util uses a port":           {file: "src/util.rs", content: "pub fn planted(_: &dyn crate::port::Store) {}\n", refused: true},
+		"util uses a controller":     {file: "src/util.rs", content: "pub fn planted(_: crate::controller::Rules) {}\n", refused: true},
+		"util uses a driver":         {file: "src/util.rs", content: "pub fn planted(_: crate::driver::Server) {}\n", refused: true},
+		"util uses an adapter":       {file: "src/util.rs", content: "pub fn planted(_: crate::adapter::Disk) {}\n", refused: true},
+		"a type uses util":           {file: "src/types.rs", content: "pub fn used() -> &'static str {\n    crate::util::trimmed(\" a \")\n}\n"},
+		"a port uses util":           {file: "src/port.rs", content: "pub fn used() -> &'static str {\n    crate::util::trimmed(\" a \")\n}\n"},
+		"a controller uses util":     {file: "src/controller.rs", content: "pub fn used() -> &'static str {\n    crate::util::trimmed(\" a \")\n}\n"},
+		"an adapter uses util":       {file: "src/adapter.rs", content: "pub fn used() -> &'static str {\n    crate::util::trimmed(\" a \")\n}\n"},
+		"a driver uses util":         {file: "src/driver.rs", content: "pub fn used() -> &'static str {\n    crate::util::trimmed(\" a \")\n}\n"},
+		"a type uses a port":         {file: "src/types.rs", content: "pub fn planted(_: &dyn crate::port::Store) {}\n", refused: true},
+		"a type uses a controller":   {file: "src/types.rs", content: "pub fn planted(_: crate::controller::Rules) {}\n", refused: true},
+		"a controller uses the type": {file: "src/controller.rs", content: "pub fn used(_: crate::types::Note) {}\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := crate(t, rustlayers.CargoFeatures(), "")
+
+			written := maps.Clone(files)
+			written["src/util.rs"] = pureFunction
+			written[test.file] = test.content
+
+			for file, content := range written {
+				if err := os.WriteFile(filepath.Join(root, file), []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			failures, err := Check(context.Background(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !test.refused {
+				if len(failures) != 0 {
+					t.Fatalf("a right use was refused: %+v", failures)
+				}
+
+				return
+			}
+
+			if len(failures) == 0 || !strings.Contains(failures[0].Output, test.file+":1:") {
+				t.Fatalf("the wrong use passed: %+v", failures)
+			}
+		})
 	}
 }
 

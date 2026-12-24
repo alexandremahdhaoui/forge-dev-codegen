@@ -86,7 +86,7 @@ func layerRuns(crate cargocrate.Crate) []cargoRun {
 	for _, feature := range rustlayers.Runs {
 		name, directory := "the feature "+feature, feature
 		if feature == "" {
-			name, directory = "the types alone", rustlayers.Name(rustlayers.Types)
+			name, directory = "src/util alone", rustlayers.Name(rustlayers.Util)
 		}
 
 		directory = filepath.Join(crate.BuildDirectory, "layer-check", directory)

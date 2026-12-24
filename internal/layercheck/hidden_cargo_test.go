@@ -223,7 +223,7 @@ func TestTwoCopiesOfOneCrateThatShareATargetDirectoryCompileTheirLibrariesOnce(t
 		}
 	}
 
-	for _, run := range []string{"layer-types", "layer-controller", "layer-adapter", "layer-driver"} {
+	for _, run := range []string{"layer-util", "layer-types", "layer-controller", "layer-adapter", "layer-driver"} {
 		places := filepath.Join(target, "layer-check", run, "debug", ".fingerprint")
 
 		if found, err := filepath.Glob(filepath.Join(places, "shelf-*")); err != nil || len(found) != 1 {

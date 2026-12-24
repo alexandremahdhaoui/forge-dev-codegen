@@ -8,6 +8,7 @@ import (
 )
 
 const (
+	Util       = "util"
 	Types      = "types"
 	Port       = "port"
 	Controller = "controller"
@@ -22,7 +23,7 @@ const (
 	disallowed = "\n    clippy::disallowed_methods,\n    clippy::disallowed_types,\n    clippy::disallowed_macros"
 )
 
-var Pure = []string{Controller, Port, Types}
+var Pure = []string{Controller, Port, Types, Util}
 
 var withInputAndOutput = []string{Adapter, Driver, Main, Config, Vectors}
 
@@ -32,15 +33,16 @@ type Feature struct {
 }
 
 var Features = []Feature{
-	{Name: Name(Port), Enable: []string{}},
-	{Name: Name(ControllerPort), Enable: []string{}},
+	{Name: Name(Types), Enable: []string{}},
+	{Name: Name(Port), Enable: []string{Name(Types)}},
+	{Name: Name(ControllerPort), Enable: []string{Name(Types)}},
 	{Name: Name(Controller), Enable: []string{Name(Port), Name(ControllerPort)}},
 	{Name: Name(Adapter), Enable: []string{Name(Port)}},
 	{Name: Name(Driver), Enable: []string{Name(ControllerPort)}},
 	{Name: Name(Main), Enable: []string{Name(Adapter), Name(Controller), Name(Driver)}},
 }
 
-var Runs = []string{"", Name(Controller), Name(Adapter), Name(Driver)}
+var Runs = []string{"", Name(Types), Name(Controller), Name(Adapter), Name(Driver)}
 
 func Name(layer string) string {
 	if layer == Config {
@@ -70,7 +72,7 @@ func Mounts(modules []string) string {
 
 	for _, module := range modules {
 		switch module {
-		case Types:
+		case Util:
 		case Controller:
 			lines += behind(ControllerPort)
 		default:

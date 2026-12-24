@@ -5,16 +5,18 @@ import (
 	"testing"
 )
 
-func TestEveryLayerExceptTheTypesNeedsItsFeature(t *testing.T) {
+func TestEveryLayerExceptUtilNeedsItsFeature(t *testing.T) {
 	want := `#[cfg(feature = "layer-adapter")]
 pub mod adapter;
 #[cfg(feature = "layer-main")]
 pub mod config;
 #[cfg(feature = "layer-controller-port")]
 pub mod controller;
+#[cfg(feature = "layer-types")]
 pub mod types;
+pub mod util;
 `
-	if got := Mounts([]string{Adapter, Config, Controller, Types}); got != want {
+	if got := Mounts([]string{Adapter, Config, Controller, Types, Util}); got != want {
 		t.Fatalf("the module lines are\n%swant\n%s", got, want)
 	}
 }
@@ -26,6 +28,7 @@ func TestAPureLayerForbidsTheListAndEveryOtherKnownModuleAllowsIt(t *testing.T) 
 		Controller: "#![forbid(\n    unsafe_code,\n",
 		Port:       "#![forbid(\n    unsafe_code,\n",
 		Types:      "#![forbid(\n    unsafe_code,\n",
+		Util:       "#![forbid(\n    unsafe_code,\n",
 		Adapter:    "#![allow(\n",
 		Driver:     "#![allow(\n",
 		Main:       "#![allow(\n",
@@ -40,7 +43,7 @@ func TestAPureLayerForbidsTheListAndEveryOtherKnownModuleAllowsIt(t *testing.T) 
 
 func TestAModuleThatIsNoLayerIsRefusedByName(t *testing.T) {
 	got, err := Lints("controllers")
-	if got != "" || err == nil || err.Error() != `the module "controllers" is no layer, the lints know controller, port, types, adapter, driver, main, config, vectors` {
+	if got != "" || err == nil || err.Error() != `the module "controllers" is no layer, the lints know controller, port, types, util, adapter, driver, main, config, vectors` {
 		t.Fatalf("got %q, %v", got, err)
 	}
 }
@@ -48,8 +51,9 @@ func TestAModuleThatIsNoLayerIsRefusedByName(t *testing.T) {
 func TestTheCargoFeaturesTurnEveryLayerOnByDefault(t *testing.T) {
 	want := `[features]
 default = ["layer-main"]
-layer-port = []
-layer-controller-port = []
+layer-types = []
+layer-port = ["layer-types"]
+layer-controller-port = ["layer-types"]
 layer-controller = ["layer-port", "layer-controller-port"]
 layer-adapter = ["layer-port"]
 layer-driver = ["layer-controller-port"]
