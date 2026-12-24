@@ -61,6 +61,19 @@ type portAdapter struct {
 }
 
 func (t Table) Resolve(language string, spec layoutports.Spec, schemas map[string]Schema) (Port, error) {
+	port, err := t.ResolvePort(language, spec, schemas)
+	if err != nil {
+		return Port{}, err
+	}
+
+	if err := t.kinds[spec.Kind].fillAdapters(&port, spec); err != nil {
+		return Port{}, fmt.Errorf("%s port %q %w", spec.Kind, spec.Name, err)
+	}
+
+	return port, nil
+}
+
+func (t Table) ResolvePort(language string, spec layoutports.Spec, schemas map[string]Schema) (Port, error) {
 	names := list(t.ofServers().Names())
 
 	if spec.Kind == "" {
@@ -93,25 +106,19 @@ func (t Table) Resolve(language string, spec layoutports.Spec, schemas map[strin
 		port.Error = spec.Name + "Error"
 	}
 
-	if err := kind.fill(&port, spec, schemas); err != nil {
+	err := kind.checkSettings(spec)
+	if err == nil {
+		port.schemas, err = kind.schemasOf(spec, schemas)
+	}
+
+	if err != nil {
 		return Port{}, fmt.Errorf("%s port %q %w", spec.Kind, spec.Name, err)
 	}
 
 	return port, nil
 }
 
-func (k Kind) fill(port *Port, spec layoutports.Spec, schemas map[string]Schema) error {
-	if err := k.checkSettings(spec); err != nil {
-		return err
-	}
-
-	named, err := k.schemasOf(spec, schemas)
-	if err != nil {
-		return err
-	}
-
-	port.schemas = named
-
+func (k Kind) fillAdapters(port *Port, spec layoutports.Spec) error {
 	if spec.Adapters == nil {
 		return fmt.Errorf("names no adapters, adapters lists which of %s the engine emits", list(sortedKeys(k.Adapters)))
 	}

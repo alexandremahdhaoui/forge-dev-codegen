@@ -219,6 +219,12 @@ verifier brings `Subject` with it, in
 names one ticket verifier adapter and one token source adapter per
 crate, so three client cells share one token source.
 
+`TicketVerifier` is a port of the kind `verifyToken`, and its subject is
+the schema `Subject` with the one property `id`. The port and its adapter
+`secret` come from `internal/portkinds/verifyToken`, the same directory
+that serves a `verifyToken` port of a rest document. The trait has the
+method `verify`, and its error has the members `Refused` and `Call`.
+
 ## The client ticket verifier
 
 `layout.ports` lists the crate root ports and the adapters the crate
@@ -248,7 +254,7 @@ The adapter lands in `src/adapter/zz_generated_ticket_verifier_client.rs`
 as `TicketVerifierClient`, named `ticket_verifier_client`, and lists the
 client port under its `ports`, so main builds the client first. A
 detailed member of the client error answers `Refused` with the status
-message. `Runtime` answers `Verify`.
+message. `Runtime` answers `Call`.
 
 Every refusal starts with `declaring the client adapter of TicketVerifier:`
 and names a missing client block, a client block that `adapters` never

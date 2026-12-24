@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"text/template"
@@ -95,7 +96,7 @@ const crateRootCell = "crate root"
 var rootAdapterKinds = []string{crateports.SecretAdapterKind, crateports.ClientAdapterKind}
 
 type rootAdapters struct {
-	secrets []crateports.Secret
+	table   []portkinds.File
 	clients []crateports.ClientShape
 }
 
@@ -104,11 +105,10 @@ func crateRootAdapters(merged *cellmanifest.Merged, roots []crateports.Port, dec
 	provided := cellPorts(*merged)
 
 	for _, trait := range sortedKeys(declared) {
-		shape, known := crateports.SecretShapeOf(trait)
-		if !known {
+		if trait != crateports.TicketVerifierPort {
 			return rootAdapters{}, fmt.Errorf(
 				"declaring the adapters of crate root port %q: the crate root emits an adapter for %s only",
-				trait, list(secretTraits()),
+				trait, crateports.TicketVerifierPort,
 			)
 		}
 
@@ -140,22 +140,28 @@ func crateRootAdapters(merged *cellmanifest.Merged, roots []crateports.Port, dec
 			return rootAdapters{}, err
 		}
 
-		if holds(port.Adapters, crateports.SecretAdapterKind) {
-			addSecretAdapter(merged, shape)
-			out.secrets = append(out.secrets, shape)
-		}
-
 		if port.Client == nil {
 			continue
 		}
 
-		client, err := addClientAdapter(merged, shape, *port.Client, provided)
+		client, err := addClientAdapter(merged, *port.Client, provided)
 		if err != nil {
 			return rootAdapters{}, err
 		}
 
 		out.clients = append(out.clients, client)
 	}
+
+	if !named(roots, crateports.TicketVerifierPort) {
+		return out, nil
+	}
+
+	table, err := addTableAdapters(merged, declared[crateports.TicketVerifierPort].Adapters)
+	if err != nil {
+		return rootAdapters{}, fmt.Errorf("declaring the adapters of crate root port %q: %w", crateports.TicketVerifierPort, err)
+	}
+
+	out.table = table
 
 	return out, nil
 }
@@ -172,39 +178,44 @@ func cellPorts(merged cellmanifest.Merged) []cellmanifest.Port {
 	return ports
 }
 
-func addSecretAdapter(merged *cellmanifest.Merged, shape crateports.Secret) {
-	merged.Adapters = append(merged.Adapters, cellmanifest.AdapterEntry{
-		Cell: crateRootCell,
-		Adapter: cellmanifest.Adapter{
-			Name:       rustname.AdapterName(shape.Trait, crateports.SecretAdapterKind),
-			Type:       shape.Struct,
-			Module:     "adapter::" + shape.Module,
-			Implements: shape.Trait,
-			Config:     secretConfig(shape),
-		},
-	})
+func addTableAdapters(merged *cellmanifest.Merged, declared []string) ([]portkinds.File, error) {
+	ofTheTable := slices.DeleteFunc(slices.Clone(declared), func(kind string) bool { return kind == crateports.ClientAdapterKind })
+
+	port, err := crateports.TicketVerifier(ofTheTable)
+	if err != nil {
+		return nil, err
+	}
+
+	_, adapters := port.Provides("")
+	for _, adapter := range adapters {
+		merged.Adapters = append(merged.Adapters, cellmanifest.AdapterEntry{Cell: crateRootCell, Adapter: adapter})
+	}
+
+	return port.RustFiles(header, "crate::")
 }
 
-func addClientAdapter(merged *cellmanifest.Merged, shape crateports.Secret, decl crateports.ClientDecl, provided []cellmanifest.Port) (crateports.ClientShape, error) {
-	call, err := crateports.ResolveClient(shape.Trait, decl, provided, crateports.TicketVerifierSources())
+func addClientAdapter(merged *cellmanifest.Merged, decl crateports.ClientDecl, provided []cellmanifest.Port) (crateports.ClientShape, error) {
+	trait := crateports.TicketVerifierPort
+
+	call, err := crateports.ResolveClient(trait, decl, provided, crateports.TicketVerifierSources())
 	if err != nil {
 		return crateports.ClientShape{}, err
 	}
 
-	subject, err := crateports.ResolveSubject(shape.Trait, decl, call.Rpc.Reply)
+	subject, err := crateports.ResolveSubject(trait, decl, call.Rpc.Reply)
 	if err != nil {
 		return crateports.ClientShape{}, err
 	}
 
-	client := crateports.TicketVerifierClientShape(shape, call, subject)
+	client := crateports.TicketVerifierClientShape(call, subject)
 
 	merged.Adapters = append(merged.Adapters, cellmanifest.AdapterEntry{
 		Cell: crateRootCell,
 		Adapter: cellmanifest.Adapter{
-			Name:       rustname.AdapterName(shape.Trait, crateports.ClientAdapterKind),
+			Name:       rustname.AdapterName(trait, crateports.ClientAdapterKind),
 			Type:       client.Struct,
-			Module:     "adapter::" + crateports.ClientModule(shape.Trait),
-			Implements: shape.Trait,
+			Module:     "adapter::" + crateports.ClientModule(trait),
+			Implements: trait,
 			Ports:      []string{call.Port.Trait},
 			Rpc:        call.Rpc.Name,
 		},
@@ -213,34 +224,6 @@ func addClientAdapter(merged *cellmanifest.Merged, shape crateports.Secret, decl
 	merged.RequiredPorts = append(merged.RequiredPorts, cellmanifest.RequiredPort{Trait: call.Port.Trait, Cell: crateRootCell})
 
 	return client, nil
-}
-
-func secretConfig(shape crateports.Secret) map[string]cellmanifest.ConfigField {
-	config := map[string]cellmanifest.ConfigField{
-		"secret": {
-			Type:        cellmanifest.FieldTypeString,
-			Required:    true,
-			Secret:      true,
-			Description: "The one string the " + shape.Snake + " secret adapter accepts",
-		},
-	}
-
-	config[shape.Field] = cellmanifest.ConfigField{
-		Type:        cellmanifest.FieldTypeString,
-		Required:    true,
-		Description: "The " + shape.Field + " of the " + shape.Success + " the " + shape.Snake + " secret adapter answers on a match",
-	}
-
-	return config
-}
-
-func secretTraits() []string {
-	traits := []string{}
-	for _, shape := range crateports.SecretShapes() {
-		traits = append(traits, shape.Trait)
-	}
-
-	return traits
 }
 
 type reexportEntry struct {
@@ -558,6 +541,10 @@ func Generate(opts Options) ([]File, error) {
 	rootEntries := map[string][]modEntry{}
 
 	for _, root := range roots {
+		if root.Source == nil {
+			continue
+		}
+
 		files = append(files, File{Path: path.Join("src", root.Layer, root.File), Content: root.Source(header)})
 		rootEntries[root.Layer] = append(rootEntries[root.Layer], modEntry{
 			Module: strings.TrimSuffix(root.File, ".rs"),
@@ -565,15 +552,11 @@ func Generate(opts Options) ([]File, error) {
 		})
 	}
 
-	for _, shape := range adapters.secrets {
-		files = append(files, File{
-			Path:    path.Join("src", "adapter", shape.File),
-			Content: crateports.SecretSource(shape, header),
-		})
-		rootEntries["adapter"] = append(rootEntries["adapter"], modEntry{
-			Module: strings.TrimSuffix(shape.File, ".rs"),
-			Alias:  shape.Module,
-		})
+	for _, file := range adapters.table {
+		module := generatedPrefix + "_" + file.Alias
+
+		files = append(files, File{Path: path.Join("src", file.Layer, module+".rs"), Content: file.Content})
+		rootEntries[file.Layer] = append(rootEntries[file.Layer], modEntry{Module: module, Alias: file.Alias})
 	}
 
 	for _, shape := range adapters.clients {

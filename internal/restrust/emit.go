@@ -898,8 +898,8 @@ use crate::types::subject::Subject;
 impl From<TicketVerifierError> for AuthenticationControllerError {
     fn from(error: TicketVerifierError) -> Self {
         match error {
-            TicketVerifierError::Refused { reason } => Self::Refused { reason },
-            TicketVerifierError::Verify { source } => Self::Verify { source },
+            TicketVerifierError::Refused { reason, .. } => Self::Refused { reason },
+            TicketVerifierError::Call { source, .. } => Self::Verify { source },
         }
     }
 }

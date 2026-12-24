@@ -310,29 +310,6 @@ func AssignFields(assigns []Assign) []string {
 	return out
 }
 
-func TicketVerifierClientShape(shape Secret, call ClientCall, subject []Assign) ClientShape {
-	return ClientShape{
-		Implements: shape.Trait,
-		Struct:     shape.Trait + "Client",
-		Config:     shape.Trait + "ClientConfig",
-		Uses: []string{
-			ClientUse(shape.SuccessModule, shape.Success),
-			ClientUse("port::"+shape.Snake, shape.Trait),
-			ClientUse("port::"+shape.Snake, shape.Error),
-		},
-		Signature: "fn " + shape.Method + "(&self, token: &str) -> Result<" + shape.Success + ", " + shape.Error + "> {",
-		Call:      call,
-		OkBinding: "reply",
-		Success:   "Ok(" + StructLiteral(shape.Success, AssignFields(subject), "            ") + ")",
-		Refused:   "Err(" + shape.Error + "::Refused { reason })",
-		Failed:    "Err(" + StructLiteral(shape.Error+"::Verify", []string{"source: Box::new(error)"}, "            ") + ")",
-	}
-}
-
-func TicketVerifierSources() []Source {
-	return []Source{{Name: "token", Type: "String", Expr: "token.to_string()"}}
-}
-
 func ClientModule(trait string) string {
 	return rustname.Snake(trait) + "_client"
 }
