@@ -635,6 +635,14 @@ impl {{pascal .Name}}Config {
         let raw_{{snake .Name}} = raw_{{snake .Name}}.unwrap_or_default();
 {{- else}}
         let raw_{{snake .Name}} = match raw_{{snake .Name}} {
+{{- if and .Secret (not .Filled)}}
+{{- if .Required}}
+            Some(v) if v.is_empty() => return Err(ConfigError::Parse({{quote (printf "resolving %s: the secret is empty" .Name)}}.to_string())),
+{{- end}}
+{{- with .RequiredWhen}}
+            Some(v) if v.is_empty() && {{holds $root.Binary .}} => return Err(ConfigError::Parse({{quote (printf "resolving %s when %s is %s: the secret is empty" $.Key.Name .Key .Equals)}}.to_string())),
+{{- end}}
+{{- end}}
             Some(v) => v,
 {{- if .Required}}
             None => return Err(ConfigError::MissingRequired({{quote (printf "%s: set it with %s" .Name (sources .))}}.to_string())),
@@ -760,7 +768,7 @@ impl {{pascal .Binary.Name}}File {
             serde_saphyr::from_str_with_options(&text, options).map_err(refuse_text)?;
 {{range .Binary.Config}}{{if .InFile}}
 {{- if .Filled}}
-        if file.{{field .Name}}.as_deref() == Some("") {
+        if file.{{field .Name}}.as_ref().is_some_and(String::is_empty) {
             return Err(refuse("entry \"{{entry .}}\": the value is empty".to_string()));
         }
 {{end}}

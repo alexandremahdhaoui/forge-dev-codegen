@@ -147,7 +147,7 @@ func TestARequestBodyPropertyDeclaringAStringEnumIsCheckedInTheHandlerBeforeTheC
 
 	for _, want := range []string{
 		"fn one_of(name: &str, value: &str, allowed: &[&str], invalid: StatusCode) -> Result<(), Rejection> {",
-		`format!("validating {name:?}: {value:?} is not one of {}", allowed.join(", ")),`,
+		`format!("validating {name:?}: the value is not one of {}", allowed.join(", ")),`,
 	} {
 		if !strings.Contains(driver, want) {
 			t.Fatalf("the driver lacks %q:\n%s", want, driver)
@@ -177,28 +177,15 @@ func TestAnOptionalBoundedPropertyIsCheckedOnlyWhenTheBodyCarriesIt(t *testing.T
 	checkedBeforeTheController(t, driver, optionalLengthCheck)
 }
 
-func TestEveryStringPropertyOfARequestBodyIsTrimmedBeforeItsBoundsAndBeforeTheControllerRuns(t *testing.T) {
+func TestNoHandlerCanChangeTheBodyThatAClientSent(t *testing.T) {
 	driver := boundedDriver(t, boundedSpec)
 
-	checkedBeforeTheController(t, driver, "Json(mut body): Json<SignInRequestWire>")
+	checkedBeforeTheController(t, driver, "Json(body): Json<SignInRequestWire>")
 
-	for _, pair := range [][2]string{
-		{"body.id_token = body.id_token.trim().to_string();", requiredLengthCheck},
-		{"body.nickname = body.nickname.map(|value| value.trim().to_string());", optionalLengthCheck},
-		{"body.provider = body.provider.trim().to_string();", enumCheck},
-	} {
-		checkedBeforeTheController(t, driver, pair[0])
-
-		trimAt := strings.Index(driver, pair[0])
-		checkAt := strings.Index(driver, pair[1])
-
-		if checkAt < 0 || trimAt > checkAt {
-			t.Fatalf("the driver does not trim with %q before it checks with %q:\n%s", pair[0], pair[1], driver)
+	for _, unwanted := range []string{"mut body", "body.id_token =", "body.nickname =", "body.provider =", "body.count ="} {
+		if strings.Contains(driver, unwanted) {
+			t.Errorf("the driver carries %q and can change the body:\n%s", unwanted, driver)
 		}
-	}
-
-	if strings.Contains(driver, "body.count =") {
-		t.Fatalf("the driver trims the integer property count:\n%s", driver)
 	}
 }
 
@@ -267,22 +254,22 @@ func TestABoundDeclarationIsRefusedWhenItBreaksTheContract(t *testing.T) {
 			want:    `reading property "nickname" of schema "SignInRequest": minLength 7 is above maxLength 6, no value fits`,
 		},
 		{
-			name:    "an enum on a query parameter",
+			name:    "an enum on an integer query parameter",
 			find:    "        - name: lang\n          in: query\n          schema:\n            type: string\n",
-			replace: "        - name: lang\n          in: query\n          schema:\n            type: string\n            enum: [fr]\n",
-			want:    `reading GET /notes/{id}: query parameter "lang" declares enum, the engine checks enum, minLength and maxLength on a request body property only`,
+			replace: "        - name: lang\n          in: query\n          schema:\n            type: integer\n            enum: [1]\n",
+			want:    `reading GET /notes/{id}: query parameter "lang": enum is declared on a property of type integer, the engine checks an enum on a string property only`,
 		},
 		{
-			name:    "a minLength on a query parameter",
+			name:    "a minLength above the maxLength of a query parameter",
 			find:    "        - name: lang\n          in: query\n          schema:\n            type: string\n",
-			replace: "        - name: lang\n          in: query\n          schema:\n            type: string\n            minLength: 2\n",
-			want:    `reading GET /notes/{id}: query parameter "lang" declares minLength, the engine checks enum, minLength and maxLength on a request body property only`,
+			replace: "        - name: lang\n          in: query\n          schema:\n            type: string\n            minLength: 2\n            maxLength: 1\n",
+			want:    `reading GET /notes/{id}: query parameter "lang": minLength 2 is above maxLength 1, no value fits`,
 		},
 		{
-			name:    "a maxLength on a path parameter",
+			name:    "a negative maxLength on a path parameter",
 			find:    "          in: path\n          required: true\n          schema:\n            type: string\n",
-			replace: "          in: path\n          required: true\n          schema:\n            type: string\n            maxLength: 36\n",
-			want:    `reading GET /notes/{id}: path parameter "id" declares maxLength, the engine checks enum, minLength and maxLength on a request body property only`,
+			replace: "          in: path\n          required: true\n          schema:\n            type: string\n            maxLength: -1\n",
+			want:    `reading GET /notes/{id}: path parameter "id": maxLength is -1, a length counts characters and is never below zero`,
 		},
 	}
 
@@ -401,7 +388,8 @@ async fn a_value_outside_its_bounds_is_refused_as_validation_and_never_reaches_t
     for (body, property) in [
         (r#"{"provider":"apple","idToken":"token"}"#, "provider"),
         (r#"{"provider":"google","idToken":""}"#, "idToken"),
-        (r#"{"provider":"google","idToken":"   "}"#, "idToken"),
+        (r#"{"provider":" google ","idToken":"token"}"#, "provider"),
+        (r#"{"provider":"google","idToken":"token","nickname":" Songe "}"#, "nickname"),
         (r#"{"provider":"google","idToken":"token","nickname":"Al"}"#, "nickname"),
         (r#"{"provider":"google","idToken":"token","nickname":"Songeur"}"#, "nickname"),
     ] {
@@ -417,24 +405,25 @@ async fn a_value_outside_its_bounds_is_refused_as_validation_and_never_reaches_t
 }
 
 #[tokio::test]
-async fn a_padded_value_inside_its_bounds_reaches_the_controller_trimmed() {
-    let reached = Arc::new(AtomicBool::new(false));
-    let driver = HttpDriver::new(
-        HttpDriverConfig::default(),
-        Arc::new(RecordingController {
-            reached: reached.clone(),
-        }),
-    );
+async fn a_length_counts_the_spaces_that_the_client_sent() {
+    for body in [
+        r#"{"provider":"google","idToken":" ","nickname":" Rê "}"#,
+        r#"{"provider":"google","idToken":"token","nickname":"Rêveur"}"#,
+    ] {
+        let reached = Arc::new(AtomicBool::new(false));
+        let driver = HttpDriver::new(
+            HttpDriverConfig::default(),
+            Arc::new(RecordingController {
+                reached: reached.clone(),
+            }),
+        );
 
-    let (status, signed) = sign_in(
-        &driver,
-        r#"{"provider":"  google  ","idToken":" t ","nickname":" Rêveur "}"#,
-    )
-    .await;
+        let (status, signed) = sign_in(&driver, body).await;
 
-    assert_eq!(status, 200, "{signed}");
-    assert_eq!(signed["provider"], "google");
-    assert!(reached.load(Ordering::SeqCst));
+        assert_eq!(status, 200, "{body} answered {signed}");
+        assert_eq!(signed["provider"], "google");
+        assert!(reached.load(Ordering::SeqCst));
+    }
 }
 `
 
@@ -486,10 +475,64 @@ func TestTheGeneratedRouterRefusesAValueOutsideItsBoundsAsValidationAndNeverCall
 
 	for _, ran := range []string{
 		"test a_value_outside_its_bounds_is_refused_as_validation_and_never_reaches_the_controller ... ok",
-		"test a_padded_value_inside_its_bounds_reaches_the_controller_trimmed ... ok",
+		"test a_length_counts_the_spaces_that_the_client_sent ... ok",
 	} {
 		if !strings.Contains(string(out), ran) {
 			t.Fatalf("cargo never reported %q:\n%s", ran, out)
 		}
+	}
+}
+
+func TestAPatternIsCheckedInTheHandlerWhereverARequestCanCarryTheText(t *testing.T) {
+	for _, tc := range []struct{ name, find, replace, want string }{
+		{
+			"a property of a request body",
+			"          minLength: 3\n          maxLength: 6\n",
+			"          minLength: 3\n          maxLength: 6\n          pattern: \"^[a-z]+$\"\n",
+			`matches_pattern("nickname", value, &PATTERN_1, "^[a-z]+$", StatusCode::UNPROCESSABLE_ENTITY)?;`,
+		},
+		{
+			"a query parameter",
+			"        - name: lang\n          in: query\n          schema:\n            type: string\n",
+			"        - name: lang\n          in: query\n          schema:\n            type: string\n            pattern: \"^[a-z]+$\"\n",
+			`if let Some(value) = &lang { matches_pattern("lang", value, &PATTERN_1, "^[a-z]+$", StatusCode::BAD_REQUEST)?; }`,
+		},
+		{
+			"a path parameter",
+			"          in: path\n          required: true\n          schema:\n            type: string\n",
+			"          in: path\n          required: true\n          schema:\n            type: string\n            pattern: \"^[a-z]+$\"\n",
+			`matches_pattern("id", &id, &PATTERN_1, "^[a-z]+$", StatusCode::BAD_REQUEST)?;`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			declared := strings.Replace(boundedSpec, tc.find, tc.replace, 1)
+			if declared == boundedSpec {
+				t.Fatalf("%q was never found, the fixture moved", tc.find)
+			}
+
+			files, err := restrust.Generate([]byte(declared), restrust.Options{Service: "songe-bounds", SrcDir: crateWithManifest(t, playerCrateManifest)})
+			if err != nil {
+				t.Fatalf("generating: %v", err)
+			}
+
+			for _, f := range files {
+				if f.Path == "driver/zz_generated_http_driver.rs" && !strings.Contains(f.Content, tc.want) {
+					t.Errorf("the driver lacks %q:\n%s", tc.want, f.Content)
+				}
+			}
+		})
+	}
+}
+
+func TestAPatternOnASchemaThatNoRequestCarriesDescribesTheTextAndIsAccepted(t *testing.T) {
+	const signed = "    Signed:\n      type: object\n      required: [provider]\n      properties:\n        provider:\n          type: string\n"
+
+	described := strings.Replace(boundedSpec, signed, signed+"          pattern: \"^[a-z]+$\"\n", 1)
+	if described == boundedSpec {
+		t.Fatal("the schema Signed was never found, the fixture moved")
+	}
+
+	if _, err := restrust.Parse([]byte(described)); err != nil {
+		t.Fatalf("a pattern on a response was refused: %v", err)
 	}
 }

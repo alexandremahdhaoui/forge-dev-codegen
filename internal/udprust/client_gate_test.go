@@ -250,6 +250,7 @@ func TestAClientGateAnswersRefusedWithTheStatusMessageOnADetailedErrorAndTheGate
 func TestASecretGateWithNoClientKeepsTheControllerHelloAtTwoArguments(t *testing.T) {
 	opts := sessionOptions()
 	opts.Gate = secretGate()
+	opts.SrcDir = crateWithAwsLcRs(t)
 
 	files, err := udprust.Generate([]byte(sessionProto), opts)
 	if err != nil {

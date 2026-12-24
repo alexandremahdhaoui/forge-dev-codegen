@@ -25,54 +25,12 @@ type Port struct {
 
 func Known() []Port {
 	return []Port{
-		{Trait: TicketVerifierPort, Module: TicketVerifierModule, Alias: "ticket_verifier", Layer: "port", File: TicketVerifierFile, Source: TicketVerifierSource},
+		{Trait: TicketVerifierPort, Module: TicketVerifierModule, Alias: "ticket_verifier", Layer: "port", File: TicketVerifierFile},
 		{Trait: TokenSourcePort, Module: TokenSourceModule, Alias: "token_source", Layer: "port", File: TokenSourceFile, Source: TokenSourceSource},
 	}
 }
 
 const SecretAdapterKind = "secret"
-
-type Secret struct {
-	Trait         string
-	Snake         string
-	Method        string
-	Error         string
-	Success       string
-	SuccessModule string
-	Field         string
-	Struct        string
-	Config        string
-	Module        string
-	File          string
-}
-
-func SecretShapes() []Secret {
-	return []Secret{
-		{
-			Trait:         TicketVerifierPort,
-			Snake:         "ticket_verifier",
-			Method:        "verify",
-			Error:         TicketVerifierPort + "Error",
-			Success:       SubjectType,
-			SuccessModule: SubjectModule,
-			Field:         "id",
-			Struct:        TicketVerifierPort + "Secret",
-			Config:        TicketVerifierPort + "SecretConfig",
-			Module:        "ticket_verifier_secret",
-			File:          "zz_generated_ticket_verifier_secret.rs",
-		},
-	}
-}
-
-func SecretShapeOf(trait string) (Secret, bool) {
-	for _, shape := range SecretShapes() {
-		if shape.Trait == trait {
-			return shape, true
-		}
-	}
-
-	return Secret{}, false
-}
 
 func Lookup(trait string) (Port, bool) {
 	for _, port := range Known() {
@@ -98,35 +56,6 @@ pub struct Subject {
 `
 }
 
-func TicketVerifierSource(header string) string {
-	return header + `
-
-use crate::types::subject::Subject;
-
-#[derive(Debug, thiserror::Error)]
-pub enum TicketVerifierError {
-    #[error("verifying the ticket: refused: {reason}")]
-    Refused { reason: String },
-    #[error("verifying the ticket")]
-    Verify {
-        #[source]
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
-}
-
-impl TicketVerifierError {
-    pub fn subject(&self) -> String {
-        "ticket_verifier".to_string()
-    }
-}
-
-#[cfg_attr(test, mockall::automock)]
-pub trait TicketVerifier: Send + Sync {
-    fn verify(&self, token: &str) -> Result<Subject, TicketVerifierError>;
-}
-`
-}
-
 func TokenSourceSource(header string) string {
 	return header + `
 
@@ -145,49 +74,6 @@ impl TokenSourceError {
 #[cfg_attr(test, mockall::automock)]
 pub trait TokenSource: Send + Sync {
     fn token(&self) -> Result<String, TokenSourceError>;
-}
-`
-}
-
-func SecretSource(shape Secret, header string) string {
-	field := shape.Field
-
-	return header + `
-
-use crate::` + shape.SuccessModule + `::` + shape.Success + `;
-use crate::port::` + shape.Snake + `::{` + shape.Trait + `, ` + shape.Error + `};
-
-pub struct ` + shape.Config + ` {
-    pub secret: String,
-    pub ` + field + `: String,
-}
-
-pub struct ` + shape.Struct + ` {
-    secret: String,
-    ` + field + `: String,
-}
-
-impl ` + shape.Struct + ` {
-    pub fn new(config: ` + shape.Config + `) -> Self {
-        Self {
-            secret: config.secret,
-            ` + field + `: config.` + field + `,
-        }
-    }
-}
-
-impl ` + shape.Trait + ` for ` + shape.Struct + ` {
-    fn ` + shape.Method + `(&self, offered: &str) -> Result<` + shape.Success + `, ` + shape.Error + `> {
-        if offered != self.secret {
-            return Err(` + shape.Error + `::Refused {
-                reason: "the offered string does not match the configured secret".to_string(),
-            });
-        }
-
-        Ok(` + shape.Success + ` {
-            ` + field + `: self.` + field + `.clone(),
-        })
-    }
 }
 `
 }

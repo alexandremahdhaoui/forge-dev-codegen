@@ -332,8 +332,8 @@ func fillFromConfig(p *plan, tool cellmanifest.Tool) error {
 
 			c.ReadsSecret = c.ReadsSecret || key.Secret
 
-			if secret := secretExpr(key); secret != "" {
-				c.Secrets = append(c.Secrets, secret)
+			if expr := secretExpr(key); expr != "" {
+				c.Secrets = append(c.Secrets, expr)
 			}
 		}
 

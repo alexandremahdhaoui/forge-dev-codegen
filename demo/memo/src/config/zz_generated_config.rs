@@ -343,7 +343,7 @@ impl MemoFile {
         let file: Self =
             serde_saphyr::from_str_with_options(&text, options).map_err(refuse_text)?;
 
-        if file.api_token.as_deref() == Some("") {
+        if file.api_token.as_ref().is_some_and(String::is_empty) {
             return Err(refuse("entry \"apiToken\": the value is empty".to_string()));
         }
 
@@ -352,7 +352,7 @@ impl MemoFile {
                 .map_err(|error| refuse(format!("entry \"driverRest\": {error}")))?;
         }
 
-        if file.memo_dir.as_deref() == Some("") {
+        if file.memo_dir.as_ref().is_some_and(String::is_empty) {
             return Err(refuse("entry \"memoDir\": the value is empty".to_string()));
         }
 
@@ -367,7 +367,7 @@ impl MemoFile {
                 .map_err(|error| refuse(format!("entry \"mood\": {error}")))?;
         }
 
-        if file.state_dir.as_deref() == Some("") {
+        if file.state_dir.as_ref().is_some_and(String::is_empty) {
             return Err(refuse("entry \"stateDir\": the value is empty".to_string()));
         }
 

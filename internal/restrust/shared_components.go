@@ -1,0 +1,92 @@
+package restrust
+
+import (
+	"fmt"
+	"strings"
+)
+
+type components struct {
+	Schemas       map[string]schema      `json:"schemas"`
+	Parameters    map[string]parameter   `json:"parameters"`
+	RequestBodies map[string]requestBody `json:"requestBodies"`
+	Responses     map[string]response    `json:"responses"`
+}
+
+type shared struct {
+	Ref string `json:"$ref"`
+}
+
+func (s shared) reference() string {
+	return s.Ref
+}
+
+type parameter struct {
+	shared
+
+	Name     string `json:"name"`
+	In       string `json:"in"`
+	Required bool   `json:"required"`
+	Schema   schema `json:"schema"`
+}
+
+type requestBody struct {
+	shared
+
+	Content map[string]content `json:"content"`
+}
+
+type response struct {
+	shared
+
+	Headers map[string]any     `json:"headers"`
+	Content map[string]content `json:"content"`
+}
+
+func (c components) resolve(op *operation) error {
+	var err error
+
+	for i, p := range op.Parameters {
+		if op.Parameters[i], err = follow("a parameter", "parameters", p, c.Parameters); err != nil {
+			return err
+		}
+	}
+
+	if op.RequestBody, err = follow("the request body", "requestBodies", op.RequestBody, c.RequestBodies); err != nil {
+		return err
+	}
+
+	for _, code := range sortedKeys(op.Responses) {
+		if op.Responses[code], err = follow("the "+code+" response", "responses", op.Responses[code], c.Responses); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func follow[V interface{ reference() string }](what, directory string, value V, declared map[string]V) (V, error) {
+	followed := map[string]bool{}
+
+	for value.reference() != "" {
+		ref := value.reference()
+		if followed[ref] {
+			return value, fmt.Errorf("resolving %q of %s: the reference comes back to itself", ref, what)
+		}
+
+		followed[ref] = true
+
+		name, found := strings.CutPrefix(ref, "#/components/"+directory+"/")
+		if !found {
+			return value, fmt.Errorf("resolving %q of %s: only #/components/%s refs are supported", ref, what, directory)
+		}
+
+		next, known := declared[name]
+		if !known {
+			return value, fmt.Errorf("resolving %q of %s: no such component", ref, what)
+		}
+
+		value = next
+	}
+
+	return value, nil
+}

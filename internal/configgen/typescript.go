@@ -98,9 +98,9 @@ function parseFlags(args: readonly string[], known: Record<string, boolean>): Re
 
     if (!Object.hasOwn(known, name)) {
 {{- if .Secrets}}
-      const secret = [{{flags .Secrets}}].find((flag) => name.startsWith(flag));
-      if (secret !== undefined) {
-        throw new UnknownFlagError(` + "`checking flag \"${secret} hidden\"`" + `);
+      const hidden = [{{flags .Secrets}}].find((flag) => name.startsWith(flag));
+      if (hidden !== undefined) {
+        throw new UnknownFlagError(` + "`checking flag \"${hidden} hidden\"`" + `);
       }
 {{end}}
       throw new UnknownFlagError(` + "`checking flag ${JSON.stringify(name)}`" + `);
@@ -163,6 +163,9 @@ export function load{{pascal .Name}}Config(args: readonly string[]): {{pascal .N
     raw{{pascal .Name}} = {{quote .Default}};
 {{- end}}
   }
+{{- if and .Secret .Required}}
+  if (raw{{pascal .Name}} === "") throw new ConfigError("resolving {{.Name}}: the secret is empty");
+{{- end}}
 {{- end}}
 
   {{if $.Secrets}}const config: {{pascal .Name}}Config ={{else}}return{{end}} {

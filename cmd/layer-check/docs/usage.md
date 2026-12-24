@@ -39,11 +39,12 @@ The directory `controller` holds the trait and the error of a controller in one 
 
 A forbidden use does not compile, because the layer that it names is absent. The compiler reads the code, so an alias, a macro or a relative path cannot hide a forbidden use.
 
-The check stops mistakes. The check does not stop a person who changes the check itself. The engine goldenpath-lint refuses the known ways around the check, such as a `cfg` attribute other than `cfg(test)`, a library that starts in another file than `src/lib.rs` and a changed layer feature. Three gaps stay.
+The check stops mistakes. The check does not stop a person who changes the check itself. The engine goldenpath-lint refuses the known ways around the check, such as a `cfg` attribute other than `cfg(test)`, a library that starts in another file than `src/lib.rs` and a changed layer feature. Four gaps stay.
 
 - The engine goldenpath-lint reads the text of a layer and does not find a macro that builds a `cfg` attribute from three or more separate pieces.
 - A build script made by hand can print `cargo:rustc-cfg=feature="layer-port"` and turn a layer on in every part of the crate. No engine reads a build script made by hand.
-- A file made by hand counts as generated when its name starts with `zz_generated` and its first comment copies the header of a generator. Cargo builds such a file in `src/bin`, for example `src/bin/zz_generated_hand.rs`, without a `mod` line, so no engine reports an adapter in this file.
+- A macro made by hand can receive the word `impl` as a parameter, for example `hand!(@ impl; Store for HandStore)` with the arm `(@ $word:tt; $($head:tt)*) => { $word $($head)* {} }`. The engine goldenpath-lint reads the text and finds no `impl` before the port, so no engine reports this adapter.
+- A file made by hand counts as generated when its name starts with `zz_generated` and a comment before its first code line copies the header of a generator. Cargo builds such a file in `src/bin`, for example `src/bin/zz_generated_hand.rs`, without a `mod` line, so no engine reports an adapter in this file.
 
 A test inside a layer follows the same rule. The test of a controller uses mocks of the ports and never a driver, an adapter or `tokio`.
 

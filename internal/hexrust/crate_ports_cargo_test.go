@@ -26,6 +26,7 @@ path = "src/bin/zz_generated_songe_hello_node.rs"
 
 [dependencies]
 anyhow = "1"
+aws-lc-rs = "1"
 axum = "0.8"
 http-body-util = { version = "0.1", features = ["channel"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
@@ -297,7 +298,8 @@ use songe_hello::types::subject::Subject;
 struct AskingTheAccounts(#[source] std::io::Error);
 
 fn broken() -> TicketVerifierError {
-    TicketVerifierError::Verify {
+    TicketVerifierError::Call {
+        method: "verify".to_string(),
         source: Box::new(AskingTheAccounts(std::io::Error::other("the network is down"))),
     }
 }
@@ -324,7 +326,7 @@ fn the_authentication_controller_keeps_every_cause_of_a_failed_ticket_check() {
 
     let error = controller.authenticate("a ticket").err().expect("a failed check");
 
-    assert_eq!(causes(&error), causes(&broken()));
+    assert_eq!(causes(&error)[1..], causes(&broken())[1..]);
     assert_eq!(
         causes(&error),
         ["verifying the ticket", "asking the accounts", "the network is down"]

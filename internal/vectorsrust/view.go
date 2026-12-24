@@ -23,7 +23,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
@@ -210,11 +209,6 @@ func buildView(spec *restrust.Spec, vectors *VectorsFile, datagrams *datagramSer
 	controllerByName := map[string]restrust.Controller{}
 	usedTypes := map[string]bool{}
 
-	fieldsByType := map[string][]restrust.Field{}
-	for _, t := range spec.Types {
-		fieldsByType[t.Name] = t.Fields
-	}
-
 	for _, c := range spec.Controllers {
 		controllerByName[c.Name] = c
 
@@ -247,7 +241,7 @@ func buildView(spec *restrust.Spec, vectors *VectorsFile, datagrams *datagramSer
 
 		owner := controllerByName[op.Controller]
 
-		tv, err := buildTest(c, op, owner, fieldsByType[op.Body])
+		tv, err := buildTest(c, op, owner, spec)
 		if err != nil {
 			return view{}, err
 		}
@@ -357,16 +351,18 @@ func chooseArm(c VectorCase, op restrust.Operation, missingQuery, brokenBounds [
 	}
 
 	if len(brokenBounds) > 0 {
-		if err := refuseANamedErrorTheDriverNeverAnswers(c, "input breaks the declared bound of the body property "+strings.Join(brokenBounds, ", ")); err != nil {
+		breaks := "input breaks the declared bound of the " + strings.Join(brokenBounds, ", the ")
+
+		if err := refuseANamedErrorTheDriverNeverAnswers(c, breaks); err != nil {
 			return arm{}, err
 		}
 
 		if isOK {
-			return arm{}, fmt.Errorf("reading vector %q: input breaks the declared bound of the body property %s, and the driver refuses before the controller answers", c.Case, strings.Join(brokenBounds, ", "))
+			return arm{}, fmt.Errorf("reading vector %q: %s, and the driver refuses before the controller answers", c.Case, breaks)
 		}
 
 		if c.ExpectedStatus != op.InvalidStatus {
-			return arm{}, fmt.Errorf("reading vector %q: input breaks the declared bound of the body property %s, so the driver answers %d, not %d", c.Case, strings.Join(brokenBounds, ", "), op.InvalidStatus, c.ExpectedStatus)
+			return arm{}, fmt.Errorf("reading vector %q: %s, so the driver answers %d, not %d", c.Case, breaks, op.InvalidStatus, c.ExpectedStatus)
 		}
 
 		return arm{kind: armKindBrokenBound}, nil
@@ -382,7 +378,7 @@ func chooseArm(c VectorCase, op restrust.Operation, missingQuery, brokenBounds [
 
 	if c.ExpectedError == "" && c.ExpectedStatus == op.InvalidStatus {
 		return arm{}, fmt.Errorf(
-			"reading vector %q: expectedStatus %d names no expectedError, and input misses no required query parameter and breaks no declared body bound, so the driver hands it to the controller, name the controller refusal in expectedError, which is %s for %d on %q",
+			"reading vector %q: expectedStatus %d names no expectedError, and input misses no required query parameter and breaks no declared bound, so the driver hands it to the controller, name the controller refusal in expectedError, which is %s for %d on %q",
 			c.Case, c.ExpectedStatus, taxonomy.Invalid().Variant, op.InvalidStatus, op.ID,
 		)
 	}
@@ -491,7 +487,7 @@ func checkBearer(c VectorCase, op restrust.Operation) error {
 	return nil
 }
 
-func buildTest(c VectorCase, op restrust.Operation, owner restrust.Controller, bodyFields []restrust.Field) (testView, error) {
+func buildTest(c VectorCase, op restrust.Operation, owner restrust.Controller, spec *restrust.Spec) (testView, error) {
 	sig := buildOpSignature(op)
 
 	if err := checkBearer(c, op); err != nil {
@@ -503,10 +499,12 @@ func buildTest(c VectorCase, op restrust.Operation, owner restrust.Controller, b
 		return testView{}, fmt.Errorf("reading vector %q: %w", c.Case, err)
 	}
 
-	brokenBounds, err := brokenBodyBounds(bodyFields, c.Input)
+	inputMap, err := parseInput(c.Input)
 	if err != nil {
 		return testView{}, fmt.Errorf("reading vector %q: %w", c.Case, err)
 	}
+
+	brokenBounds := spec.BrokenBounds(op, inputMap)
 
 	uri, hasBody, bodyLiteral, err := buildRequest(op, c.Input)
 	if err != nil {
@@ -521,7 +519,7 @@ func buildTest(c VectorCase, op restrust.Operation, owner restrust.Controller, b
 	withPredicates := []string{}
 
 	if chosen.kind != armKindMissingQuery && chosen.kind != armKindBrokenBound {
-		withPredicates, err = buildWithPredicates(op, c, bodyFields)
+		withPredicates, err = buildWithPredicates(op, c)
 		if err != nil {
 			return testView{}, fmt.Errorf("reading vector %q: %w", c.Case, err)
 		}
@@ -608,7 +606,7 @@ func buildRequest(op restrust.Operation, input json.RawMessage) (uri string, has
 	return uri, true, strconv.Quote(compact), nil
 }
 
-func buildWithPredicates(op restrust.Operation, c VectorCase, bodyFields []restrust.Field) ([]string, error) {
+func buildWithPredicates(op restrust.Operation, c VectorCase) ([]string, error) {
 	input := c.Input
 
 	inputMap, err := parseInput(input)
@@ -645,12 +643,7 @@ func buildWithPredicates(op restrust.Operation, c VectorCase, bodyFields []restr
 	}
 
 	if op.Body != "" {
-		received, err := trimmedBody(bodyFields, input)
-		if err != nil {
-			return nil, fmt.Errorf("reading input: %w", err)
-		}
-
-		compact, err := compactJSON(received)
+		compact, err := compactJSON(input)
 		if err != nil {
 			return nil, fmt.Errorf("reading input: %w", err)
 		}
@@ -693,87 +686,6 @@ func missingRequiredQuery(op restrust.Operation, input json.RawMessage) ([]strin
 	}
 
 	return missing, nil
-}
-
-func brokenBodyBounds(fields []restrust.Field, input json.RawMessage) ([]string, error) {
-	inputMap, err := parseInput(input)
-	if err != nil {
-		return nil, err
-	}
-
-	broken := []string{}
-
-	for _, f := range fields {
-		raw, named := inputMap[f.Name]
-		if !named {
-			continue
-		}
-
-		var value string
-		if json.Unmarshal(raw, &value) != nil {
-			continue
-		}
-
-		if breaksBound(f, strings.TrimSpace(value)) {
-			broken = append(broken, strconv.Quote(f.Name))
-		}
-	}
-
-	return broken, nil
-}
-
-func trimmedBody(fields []restrust.Field, input json.RawMessage) (json.RawMessage, error) {
-	inputMap, err := parseInput(input)
-	if err != nil {
-		return nil, err
-	}
-
-	trimmed := false
-
-	for _, f := range fields {
-		raw, named := inputMap[f.Name]
-		if !named || !restrust.IsTrimmed(f) {
-			continue
-		}
-
-		var value string
-		if json.Unmarshal(raw, &value) != nil || strings.TrimSpace(value) == value {
-			continue
-		}
-
-		encoded, err := json.Marshal(strings.TrimSpace(value))
-		if err != nil {
-			return nil, fmt.Errorf("encoding the trimmed %q: %w", f.Name, err)
-		}
-
-		inputMap[f.Name] = encoded
-		trimmed = true
-	}
-
-	if !trimmed {
-		return input, nil
-	}
-
-	encoded, err := json.Marshal(inputMap)
-	if err != nil {
-		return nil, fmt.Errorf("encoding the trimmed body: %w", err)
-	}
-
-	return encoded, nil
-}
-
-func breaksBound(f restrust.Field, value string) bool {
-	length := utf8.RuneCountInString(value)
-
-	if len(f.Enum) > 0 && !slices.Contains(f.Enum, value) {
-		return true
-	}
-
-	if f.MinLength != nil && length < *f.MinLength {
-		return true
-	}
-
-	return f.MaxLength != nil && length > *f.MaxLength
 }
 
 func buildQuery(op restrust.Operation, inputMap map[string]json.RawMessage) (string, error) {

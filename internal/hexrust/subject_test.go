@@ -38,7 +38,7 @@ func TestEveryPortErrorAnswersTheIdentifierItCarriesThroughSubject(t *testing.T)
 		{
 			port: "ticket_verifier",
 			path: "src/port/zz_generated_ticket_verifier.rs",
-			want: "impl TicketVerifierError {\n    pub fn subject(&self) -> String {\n        \"ticket_verifier\".to_string()\n    }\n}",
+			want: "impl TicketVerifierError {\n    pub fn subject(&self) -> String {\n        match self {\n            Self::Refused { method, .. } | Self::Call { method, .. } => method.clone(),\n        }\n    }\n}",
 		},
 		{
 			port: "token_source",

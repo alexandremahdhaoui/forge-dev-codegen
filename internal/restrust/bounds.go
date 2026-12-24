@@ -1,0 +1,330 @@
+package restrust
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+var cratesOfAPattern = []string{"regex"}
+
+type Bounds struct {
+	Enum      []string
+	MinLength *int
+	MaxLength *int
+	Pattern   *Pattern
+}
+
+func (b Bounds) declared() bool {
+	return len(b.Enum) > 0 || b.MinLength != nil || b.MaxLength != nil || b.Pattern != nil
+}
+
+func (b Bounds) admits(value string) bool {
+	length := utf8.RuneCountInString(value)
+
+	switch {
+	case len(b.Enum) > 0 && !slices.Contains(b.Enum, value):
+		return false
+	case b.MinLength != nil && length < *b.MinLength:
+		return false
+	case b.MaxLength != nil && length > *b.MaxLength:
+		return false
+	default:
+		return b.Pattern == nil || b.Pattern.Portable.MatchString(value)
+	}
+}
+
+func unnamedBound(s schema, schemas map[string]schema, followed []string) string {
+	inner := slices.Concat(s.AllOf, s.AnyOf, s.OneOf)
+
+	for _, name := range sortedKeys(s.Properties) {
+		inner = append(inner, s.Properties[name])
+	}
+
+	if s.Items != nil {
+		inner = append(inner, *s.Items)
+	}
+
+	var free schema
+	if json.Unmarshal(s.AdditionalProperties, &free) == nil {
+		inner = append(inner, free)
+	}
+
+	for _, each := range inner {
+		reached := followed
+
+		if each.Ref != "" {
+			if slices.Contains(followed, each.Ref) {
+				continue
+			}
+
+			reached = append(slices.Clone(followed), each.Ref)
+			each = schemas[strings.TrimPrefix(each.Ref, schemaPrefix)]
+		}
+
+		if keyword := boundKeyword(each); keyword != "" {
+			return keyword
+		}
+
+		if keyword := unnamedBound(each, schemas, reached); keyword != "" {
+			return keyword
+		}
+	}
+
+	return ""
+}
+
+func boundKeyword(s schema) string {
+	switch {
+	case s.Enum != nil:
+		return "enum"
+	case s.MinLength != nil:
+		return "minLength"
+	case s.MaxLength != nil:
+		return "maxLength"
+	case s.Pattern != nil:
+		return "pattern"
+	default:
+		return ""
+	}
+}
+
+func checkBoundsAreReached(where, body string, byName map[string]TypeDef) error {
+	return checkReached(where, fieldType{Kind: "ref", Ref: body}, "", nil, byName)
+}
+
+func checkReached(where string, ft fieldType, place string, inside []string, byName map[string]TypeDef) error {
+	switch ft.Kind {
+	case "array":
+		return checkReached(where, *ft.Item, place+"[]", inside, byName)
+	case "value":
+		if ft.Unnamed != "" {
+			return fmt.Errorf("reading %s: the request body property %q declares %s inside a schema without a name, and the engine checks only a named schema, move the schema to components.schemas", where, place, ft.Unnamed)
+		}
+	case "ref":
+		if slices.Contains(inside, ft.Ref) {
+			if holdsABound(ft, nil, byName) {
+				return fmt.Errorf("reading %s: the request body property %q holds schema %q inside %q, and the engine checks no bound in a schema that holds itself", where, place, ft.Ref, inside[len(inside)-1])
+			}
+
+			return nil
+		}
+
+		for _, f := range byName[ft.Ref].Fields {
+			if err := checkReached(where, f.Type, strings.TrimPrefix(place+"."+f.Name, "."), append(slices.Clone(inside), ft.Ref), byName); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func holdsABound(ft fieldType, inside []string, byName map[string]TypeDef) bool {
+	if ft.Bounds.declared() || ft.Unnamed != "" {
+		return true
+	}
+
+	if ft.Kind == "array" {
+		return holdsABound(*ft.Item, inside, byName)
+	}
+
+	if ft.Kind != "ref" || slices.Contains(inside, ft.Ref) {
+		return false
+	}
+
+	return slices.ContainsFunc(byName[ft.Ref].Fields, func(f Field) bool {
+		return holdsABound(f.Type, append(slices.Clone(inside), ft.Ref), byName)
+	})
+}
+
+func (s Spec) BrokenBounds(op Operation, input map[string]json.RawMessage) []string {
+	broken := []string{}
+
+	for _, p := range op.Params {
+		if breaks(p.Bounds, input[p.Name]) {
+			broken = append(broken, "path parameter "+strconv.Quote(p.Name))
+		}
+	}
+
+	for _, q := range op.Query {
+		if breaks(q.Bounds, input[q.Name]) {
+			broken = append(broken, "query parameter "+strconv.Quote(q.Name))
+		}
+	}
+
+	byName := map[string]TypeDef{}
+	for _, t := range s.Types {
+		byName[t.Name] = t
+	}
+
+	if op.Body == "" {
+		return broken
+	}
+
+	body, err := json.Marshal(input)
+	if err != nil {
+		return broken
+	}
+
+	for _, place := range brokenPlaces(fieldType{Kind: "ref", Ref: op.Body}, body, "", byName) {
+		if described := "body property " + strconv.Quote(place); !slices.Contains(broken, described) {
+			broken = append(broken, described)
+		}
+	}
+
+	return broken
+}
+
+func breaks(b Bounds, raw json.RawMessage) bool {
+	var value *string
+
+	return json.Unmarshal(raw, &value) == nil && value != nil && !b.admits(*value)
+}
+
+func brokenPlaces(ft fieldType, raw json.RawMessage, place string, byName map[string]TypeDef) []string {
+	broken := []string{}
+
+	switch ft.Kind {
+	case "string":
+		if breaks(ft.Bounds, raw) {
+			broken = append(broken, place)
+		}
+	case "array":
+		var items []json.RawMessage
+		if json.Unmarshal(raw, &items) != nil {
+			return broken
+		}
+
+		for _, item := range items {
+			broken = append(broken, brokenPlaces(*ft.Item, item, place+"[]", byName)...)
+		}
+	case "ref":
+		var held map[string]json.RawMessage
+		if json.Unmarshal(raw, &held) != nil {
+			return broken
+		}
+
+		for _, f := range byName[ft.Ref].Fields {
+			if value, named := held[f.Name]; named {
+				broken = append(broken, brokenPlaces(f.Type, value, strings.TrimPrefix(place+"."+f.Name, "."), byName)...)
+			}
+		}
+	}
+
+	return broken
+}
+
+type checkWriter struct {
+	fieldsByType map[string][]Field
+	invalid      string
+	patterns     []string
+	usesEnum     bool
+	usesLength   bool
+}
+
+func (w *checkWriter) value(ft fieldType, optional bool, owner, place string, inside []string) []string {
+	if !optional && !ft.Nullable {
+		return w.present(ft, "&"+owner, owner, place, inside)
+	}
+
+	lines := w.present(ft, "value", "value", place, inside)
+	if len(lines) == 0 {
+		return nil
+	}
+
+	some := "Some(value)"
+	if optional && ft.Nullable {
+		some = "Some(Some(value))"
+	}
+
+	return []string{"if let " + some + " = &" + owner + " { " + strings.Join(lines, " ") + " }"}
+}
+
+func (w *checkWriter) present(ft fieldType, reference, owner, place string, inside []string) []string {
+	switch ft.Kind {
+	case "string":
+		return w.calls(ft.Bounds, reference, place)
+	case "array":
+		lines := w.present(*ft.Item, "value", "value", place+"[]", inside)
+		if len(lines) == 0 {
+			return nil
+		}
+
+		items := reference
+		if ft.Item.Nullable {
+			items = owner + ".iter().flatten()"
+		}
+
+		return []string{"for value in " + items + " { " + strings.Join(lines, " ") + " }"}
+	case "ref":
+		if slices.Contains(inside, ft.Ref) {
+			return nil
+		}
+
+		return w.fields(ft.Ref, owner, place, inside)
+	default:
+		return nil
+	}
+}
+
+func (w *checkWriter) fields(typeName, owner, place string, inside []string) []string {
+	lines := []string{}
+
+	for _, f := range w.fieldsByType[typeName] {
+		lines = append(lines, w.value(f.Type, f.Optional, owner+"."+f.Ident, strings.TrimPrefix(place+"."+f.Name, "."), append(slices.Clone(inside), typeName))...)
+	}
+
+	return lines
+}
+
+func (w *checkWriter) calls(b Bounds, reference, place string) []string {
+	lines := []string{}
+	name := strconv.Quote(place)
+
+	if len(b.Enum) > 0 {
+		w.usesEnum = true
+
+		allowed := make([]string, 0, len(b.Enum))
+		for _, value := range b.Enum {
+			allowed = append(allowed, `"`+rustLiteral(value)+`"`)
+		}
+
+		lines = append(lines, fmt.Sprintf("one_of(%s, %s, &[%s], %s)?;", name, reference, strings.Join(allowed, ", "), w.invalid))
+	}
+
+	if b.MinLength != nil || b.MaxLength != nil {
+		w.usesLength = true
+
+		floor := 0
+		if b.MinLength != nil {
+			floor = *b.MinLength
+		}
+
+		ceiling := "None"
+		if b.MaxLength != nil {
+			ceiling = fmt.Sprintf("Some(%d)", *b.MaxLength)
+		}
+
+		lines = append(lines, fmt.Sprintf("length_within(%s, %s, %d, %s, %s)?;", name, reference, floor, ceiling, w.invalid))
+	}
+
+	if b.Pattern != nil {
+		lines = append(lines, fmt.Sprintf(`matches_pattern(%s, %s, &PATTERN_%d, "%s", %s)?;`, name, reference, w.pattern(b.Pattern.Portable.String()), rustLiteral(b.Pattern.Declared), w.invalid))
+	}
+
+	return lines
+}
+
+func (w *checkWriter) pattern(portable string) int {
+	if at := slices.Index(w.patterns, portable); at >= 0 {
+		return at + 1
+	}
+
+	w.patterns = append(w.patterns, portable)
+
+	return len(w.patterns)
+}

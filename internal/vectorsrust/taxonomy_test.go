@@ -230,14 +230,14 @@ func TestACaseWhoseBodyBreaksADeclaredBoundArmsTheControllerWithNeverBecauseTheD
 	}
 }
 
-func TestAPaddedBodyValueIsExpectedTrimmedAtTheControllerWhileTheRequestCarriesItPadded(t *testing.T) {
-	vectors := `{"cases": [{"case": "padded", "operation": "signIn", "input": {"provider": " google ", "nickname": "  Songe  "}, "controllerReply": {"provider": "google"}, "expectedStatus": 200}]}`
+func TestABodyValueWithSpacesAtItsEndsIsExpectedAtTheControllerAsTheRequestCarriesIt(t *testing.T) {
+	vectors := `{"cases": [{"case": "padded", "operation": "signIn", "input": {"provider": "google", "nickname": " Al "},"controllerReply": {"provider": "google"}, "expectedStatus": 200}]}`
 
 	content := generatedVectors(t, boundedSpec, vectors)
 
 	for _, want := range []string{
-		`serde_json::from_str::<SignInRequest>("{\"nickname\":\"Songe\",\"provider\":\"google\"}")`,
-		`Body::from("{\"provider\":\" google \",\"nickname\":\"  Songe  \"}")`,
+		`serde_json::from_str::<SignInRequest>("{\"provider\":\"google\",\"nickname\":\" Al \"}")`,
+		`Body::from("{\"provider\":\"google\",\"nickname\":\" Al \"}")`,
 	} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("the emitted test lacks %q:\n%s", want, content)
@@ -245,13 +245,16 @@ func TestAPaddedBodyValueIsExpectedTrimmedAtTheControllerWhileTheRequestCarriesI
 	}
 }
 
-func TestABodyValueOfOnlySpacesBreaksAMinLengthBecauseTheDriverTrimsItFirst(t *testing.T) {
-	vectors := `{"cases": [{"case": "spaces", "operation": "signIn", "input": {"provider": "google", "nickname": "     "}, "expectedStatus": 422, "expectedErrorSubstring": "nickname"}]}`
+func TestTheSpacesOfABodyValueCountForItsLengthAndForItsEnum(t *testing.T) {
+	for name, input := range map[string]string{
+		"nickname": `{"provider": "google", "nickname": " Songe "}`,
+		"provider": `{"provider": " google ", "nickname": "Songe"}`,
+	} {
+		content := generatedVectors(t, boundedSpec, `{"cases": [{"case": "spaces", "operation": "signIn", "input": `+input+`, "expectedStatus": 422, "expectedErrorSubstring": "`+name+`"}]}`)
 
-	content := generatedVectors(t, boundedSpec, vectors)
-
-	if !strings.Contains(content, "account_controller.expect_sign_in().never();") {
-		t.Fatalf("the emitted test still arms the controller:\n%s", content)
+		if !strings.Contains(content, "account_controller.expect_sign_in().never();") {
+			t.Fatalf("the emitted test still arms the controller:\n%s", content)
+		}
 	}
 }
 
@@ -305,7 +308,7 @@ func TestACaseWithoutATicketSubjectIsRefusedByTheVerifierBeforeTheDriverReadsIts
 func TestAnInvalidStatusCaseWithNoExpectedErrorWhoseInputBreaksNoBoundIsRefusedByName(t *testing.T) {
 	vectors := `{"cases": [{"case": "a", "operation": "signIn", "input": {"provider": "google", "nickname": "Songe"}, "expectedStatus": 422, "expectedErrorSubstring": "nickname"}]}`
 
-	refusedVectors(t, boundedSpec, vectors, `reading vector "a": expectedStatus 422 names no expectedError, and input misses no required query parameter and breaks no declared body bound, so the driver hands it to the controller, name the controller refusal in expectedError, which is Invalid for 422 on "signIn"`)
+	refusedVectors(t, boundedSpec, vectors, `reading vector "a": expectedStatus 422 names no expectedError, and input misses no required query parameter and breaks no declared bound, so the driver hands it to the controller, name the controller refusal in expectedError, which is Invalid for 422 on "signIn"`)
 }
 
 func TestEveryNewTaxonomyStatusArmsItsOwnControllerError(t *testing.T) {
@@ -347,5 +350,22 @@ func TestEveryNewTaxonomyStatusArmsItsOwnControllerError(t *testing.T) {
 				t.Fatalf("the emitted test lacks %q:\n%s", tc.want, content)
 			}
 		})
+	}
+}
+
+func TestANullInTheBodyBreaksNoBoundSoTheCaseArmsTheController(t *testing.T) {
+	nullable := strings.Replace(boundedSpec, "        nickname:\n          type: string\n", "        nickname:\n          type: [string, \"null\"]\n", 1)
+	if nullable == boundedSpec {
+		t.Fatal("the property nickname was never found, the fixture moved")
+	}
+
+	vectors := `{"cases": [{"case": "no_nickname", "operation": "signIn", "input": {"provider": "google", "nickname": null}, "controllerReply": {"provider": "google"}, "expectedStatus": 200}]}`
+
+	content := generatedVectors(t, nullable, vectors)
+
+	for _, want := range []string{".times(1)", `{\"provider\":\"google\",\"nickname\":null}`} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("the emitted test lacks %q:\n%s", want, content)
+		}
 	}
 }

@@ -150,9 +150,7 @@ fn reject_memo(error: MemoControllerError, invalid: StatusCode) -> Rejection {
     }
 }
 
-async fn create_memo(State(state): State<HttpState>, Json(mut body): Json<MemoWire>) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
-    body.id = body.id.trim().to_string();
-    body.text = body.text.trim().to_string();
+async fn create_memo(State(state): State<HttpState>, Json(body): Json<MemoWire>) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
     let out = state
         .memo_controller
         .create_memo(body.into())
