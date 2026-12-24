@@ -22,3 +22,10 @@ pub fn refuse_a_relative_path(path: &Path) -> Result<(), Cause> {
     }
     Err(Cause::new(format!("{} is not an absolute path", quoted_path(path))))
 }
+
+pub fn is_hidden(name: &str) -> bool {
+    name.split('/').any(|part| {
+        let run = part.rsplit_once(".{{ .Tool }}-").map_or("", |(_, run)| run);
+        part.starts_with('.') && !run.is_empty() && run.bytes().all(|letter| letter.is_ascii_digit())
+    })
+}

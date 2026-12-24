@@ -5,7 +5,7 @@ use std::path::Path;
 
 use {{ .CratePath }}adapter::run_git::{Difference, Git};
 use {{ .CratePath }}adapter::run_git_commits::built;
-use {{ .CratePath }}adapter::run_names::quoted;
+use {{ .CratePath }}adapter::run_names::{is_hidden, quoted};
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}types::run::{BuiltCommit, CommitContent, GitBuildCommit};
@@ -15,9 +15,7 @@ pub fn read(program: &Path, repository: &Path, request: &GitBuildCommit) -> Resu
     let git = Git::new(programs, program, repository)?;
     let parent = git.commit(&request.parent)?;
     let tree = match &request.content {
-        CommitContent::WorkingDirectory => {
-            git.with_temporary_index(&parent, |index| index(&["add", "--all"]).map(|_| ()))?
-        }
+        CommitContent::WorkingDirectory => tree_of_the_working_directory(&git, &parent)?,
         CommitContent::OldCommit { commit, paths } => tree_with_old_content(&git, &parent, commit, paths)?,
     };
     if tree == git.tree(&parent)? {
@@ -25,6 +23,17 @@ pub fn read(program: &Path, repository: &Path, request: &GitBuildCommit) -> Resu
     }
     let commit = git.commit_tree(&tree, &[&parent], &request.message, request.sign)?;
     built(&git, commit)
+}
+
+fn tree_of_the_working_directory(git: &Git, parent: &str) -> Result<String, Cause> {
+    git.with_temporary_index(parent, |index| {
+        index(&["add", "--all"])?;
+        let names = index(&["ls-files", "-z"])?;
+        for name in String::from_utf8_lossy(&names).split('\0').filter(|name| is_hidden(name)) {
+            index(&["update-index", "--force-remove", "--", name])?;
+        }
+        Ok(())
+    })
 }
 
 fn tree_with_old_content(git: &Git, parent: &str, name: &str, paths: &[String]) -> Result<String, Cause> {
