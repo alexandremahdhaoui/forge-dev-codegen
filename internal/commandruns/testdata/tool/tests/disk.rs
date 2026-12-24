@@ -4,6 +4,7 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::process::Command;
+use std::time::{Duration, Instant};
 use support::*;
 
 type Fill = fn(&Path);
@@ -15,7 +16,11 @@ fn mount(path: &Path) {
 }
 
 fn unmount(path: &Path) {
-    assert!(Command::new("umount").arg(path).status().unwrap().success());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !Command::new("umount").arg(path).status().unwrap().success() {
+        assert!(Instant::now() < deadline, "a program still uses {}", path.display());
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 fn fill_bytes(directory: &Path) {

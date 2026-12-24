@@ -77,6 +77,7 @@ func reportOf(t *testing.T, out string) {
 func TestARunNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *testing.T) {
 	root := writeToolCrate(t)
 	sampletool.RunCargo(t, root, "test", "--no-run")
+	cargotest.KeepLibraries(t, root)
 
 	inMemory := append([]string{"test"}, cargotest.BoxesInMemory(t, "BOXES")...)
 
