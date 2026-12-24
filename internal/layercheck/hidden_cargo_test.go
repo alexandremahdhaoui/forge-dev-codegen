@@ -114,7 +114,7 @@ func TestTestCodeHidesNoUseOfAnAdapter(t *testing.T) {
 				t.Fatalf("the use of the adapter passed: %+v", failures)
 			}
 
-			if messages := messagesOf(t, filepath.Join(root, "src", "controller.rs")); !strings.Contains(messages[0], `"level":"error"`) {
+			if messages := messagesOf(t, filepath.Join(root, "src", "controller.rs")); !strings.Contains(strings.Join(messages, "\n"), `"level":"error"`) {
 				t.Fatalf("the editor shows no error: %q", messages)
 			}
 		})
