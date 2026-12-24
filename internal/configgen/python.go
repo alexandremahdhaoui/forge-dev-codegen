@@ -133,6 +133,9 @@ class {{pascal .Name}}Config:
     """Config for {{.Name}}."""
 {{range .Config}}
     {{snake .Name}}: {{pytype .Type}}
+{{- with .Doc}}
+    ""{{quote .}}""
+{{- end}}
 {{- end}}
 
     @classmethod

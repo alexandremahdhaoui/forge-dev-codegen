@@ -26,7 +26,7 @@ const hostileTextSpec = `
 greeting:
   type: string
   default: "a\rb\\c\"\t\x01"
-  description: "one\nlet x = 1;\rlet y = 2; */ export const z = 3; /*"
+  description: "one\nlet x = 1;\rlet y = 2; */ export const z = 3; /* \"\"\" \\"
 `
 
 const hostileTextJSON = `"greeting":"a\rb\\c\"\t\u0001"`
@@ -36,12 +36,17 @@ func TestATextOfTheSpecStaysATextInEveryLanguage(t *testing.T) {
 
 	t.Run(configgen.LangRust, func(t *testing.T) {
 		body := emitted(t, configgen.LangRust, spec)
-		if want := "    /// one let x = 1; let y = 2; */ export const z = 3; /*\n"; !strings.Contains(body, want) {
+		if want := "    /// one let x = 1; let y = 2; */ export const z = 3; /* \"\"\" \\\n"; !strings.Contains(body, want) {
 			t.Errorf("the output misses\n%s\n%s", want, body)
 		}
 
 		demoRun{stdout: []string{hostileTextJSON}}.check(t, buildCrate(t, emptyManifest, emptyMain, body))
 	})
+
+	const docstring = "    greeting: str\n    \"\"\"one let x = 1; let y = 2; */ export const z = 3; /* \\\"\\\"\\\" \\\\\"\"\"\n"
+	if body := emitted(t, configgen.LangPython, spec); !strings.Contains(body, docstring) {
+		t.Errorf("the Python loader misses the description\n%s\n%s", docstring, body)
+	}
 
 	root := t.TempDir()
 	bin := filepath.Join(root, "demo")

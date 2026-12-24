@@ -83,10 +83,6 @@ func errorOf(name string, raw json.RawMessage, earlier []DeclaredError) (Declare
 }
 
 func (e DeclaredError) check() error {
-	if strings.TrimSpace(e.Message) == "" {
-		return fmt.Errorf("the message is empty")
-	}
-
 	if strings.ContainsFunc(e.Message, unicode.IsControl) {
 		return fmt.Errorf("the message holds a line break or another control character")
 	}

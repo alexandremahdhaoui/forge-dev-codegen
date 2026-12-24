@@ -147,13 +147,14 @@ create /home/me/memos/today.txt
 Perform this change? [y/N]
 ```
 
-The text shows the lines between the first and the last line that differ. The
-list also names a change of the mode, a change of the line endings and a
-change of the last line break.
+The text shows only the lines that differ. The list also names a change of
+the mode, a change of the line endings and a change of the last line break.
 
 The old content of a file can hold an old secret that the command does not
-know. A command that reads a secret therefore prints no old line. The list
-says how many old lines are hidden.
+know. A command that reads a secret therefore hides each removed line and each
+new line that the old file holds too. Spaces at the start and at the end of a
+line do not count. The list says how many lines are hidden. A controller that
+writes a part of an old line into a different new line shows this part.
 
 ```
 change /home/me/memos/today.txt

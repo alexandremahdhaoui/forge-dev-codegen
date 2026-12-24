@@ -90,13 +90,17 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"an error with the name of the generator":  {"commands:", "errors: { failed: a }\ncommands:", `error "failed": the name is reserved, the generated CommandError::failed wraps the error of a port`},
 		"an error that Rust cannot name":           {"commands:", "errors: { self: a }\ncommands:", `error "self": the name gives no function of Rust`},
 		"two errors with one name in Rust":         {"commands:", "errors: { noURL: a, noUrl: b }\ncommands:", `error "noUrl": the error "noURL" already has the name no_url in Rust`},
-		"an error without a message":               {"commands:", "errors: { noName: }\ncommands:", `error "noName": the message is empty`},
+		"an error without a message":               {"commands:", "errors: { noName: }\ncommands:", `key "errors.noName" has no value`},
 		"an error with a message that is no text":  {"commands:", "errors: { noName: [a] }\ncommands:", `error "noName": the message is no text`},
 		"an error with two lines":                  {"commands:", "errors: { noName: \"a\\nb\" }\ncommands:", `error "noName": the message holds a line break or another control character`},
 		"an error that only repeats a value":       {"commands:", "errors: { noName: \"{name}\" }\ncommands:", `error "noName": the message "{name}" holds no word of its own`},
 		"an error with an open brace":              {"commands:", "errors: { noName: \"the name {name\" }\ncommands:", `error "noName": the message holds a brace that surrounds no name, a value is written as {title}`},
 		"an error with a value that is no name":    {"commands:", "errors: { noName: \"the name {a-b}\" }\ncommands:", `error "noName": the message holds a brace that surrounds no name, a value is written as {title}`},
 		"a list of errors without an entry":        {"commands:", "errors: {}\ncommands:", `errors is empty, leave the key out when no command refuses anything`},
+		"a number as a setting of a port":          {"[name, homeDir]", "[name, homeDir]\n    ports: [{ kind: readFile, spec: { directory: 5 } }]", `command "greet": port 0: key "spec.directory" holds a number, it takes a text, so put it in quotes`},
+		"a setting of a port without a value":      {"[name, homeDir]", "[name, homeDir]\n    ports: [{ kind: readFile, spec: { directory: } }]", `command "greet": port 0: key "spec.directory" has no value`},
+		"a number in the list of parameters":       {"[name, homeDir]", "[name, 5]", `command "greet": key "parameters[1]" holds a number, it takes a text, so put it in quotes`},
+		"a parameter without a declaration":        {"  name: {", "  other:\n  name: {", `key "parameters.other" has no value`},
 		"an empty default of a directory":          {"x-env: HOME, ", `x-env: HOME, default: "", `, `mapping key "homeDir": default "" is empty`},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -100,7 +100,7 @@ func TestACaseThatGeneratesNothingIsRefusedByNameAndLine(t *testing.T) {
 		"an unknown key of expect":            {"{ stderr:", "{ errors: [a], stderr:", `expect: unknown key "errors", the keys are exit, files, stderr, stdout`},
 		"no command":                          {"  run: [edit]\n", "", `line 12: case "edit_again": it has no run, run holds the command and its words`},
 		"an unknown command":                  {"run: [edit]", "run: [edti]", `run starts with "edti", the commands are edit`},
-		"a word that is a number":             {"run: [edit]", "run: [edit, 1]", `key "run" holds a number, it takes a text, so put it in quotes`},
+		"a word that is a number":             {"run: [edit]", "run: [edit, 1]", `key "run[1]" holds a number, it takes a text, so put it in quotes`},
 		"no expectation":                      {"  expect: { stderr: \"no\\n\", exit: 1 }\n", "", `case "edit_again": it has no expect, expect holds what the command prints and changes`},
 		"an empty expectation":                {"{ stderr: \"no\\n\", exit: 1 }", "{}", `case "edit_again": expect is empty`},
 		"an exit code that is the default":    {"exit: 1", "exit: 0", "expect: exit is 0, a missing key means the same, so remove it"},

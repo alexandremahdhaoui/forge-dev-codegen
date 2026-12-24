@@ -21,12 +21,17 @@ import (
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
 )
 
 func NewHandlers() Handlers {
 	return Handlers{
 		Generate: func(_ context.Context, input GenerateInput) (*GenerateOutput, error) {
+			if err := spectext.RefuseDirectionChange(input); err != nil {
+				return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
+			}
+
 			if input.Kind != "cli" {
 				return nil, fmt.Errorf("emitting %q: cli-rust-clap fills the cli cell only", input.Kind)
 			}
