@@ -130,11 +130,11 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 			commands + ":9:3", "no case proves the parameter title of the command show\n",
 		},
 		"a parameter that is the value of another parameter": {
-			[]edit{{cases, "--text=call the bank, --title=friday, --yes]", "--text, --title=friday, --yes]"}},
+			[]edit{{cases, "--text=call the bank, --title=friday, --force]", "--text, --title=friday, --force]"}},
 			commands + ":9:3", "no case proves the parameter title of the command write\n",
 		},
 		"a parameter that only another command reads": {
-			[]edit{{cases, ", --title=friday, --yes]", ", --yes]"}},
+			[]edit{{cases, ", --title=friday, --force]", ", --force]"}},
 			commands + ":9:3", "no case proves the parameter title of the command write\n",
 		},
 		"a new parameter": {
@@ -282,7 +282,7 @@ func TestTheExampleNamesTheServerTheModesAndACommandThatReallyRefuses(t *testing
 		},
 		"a managed file that goes away": {
 			[]edit{{commands, writes, removes}}, "change removeManagedFile in homeDir",
-			"  after: <REPLACE the case that writes the file>\n  run: [\"write\", \"--api-token=<REPLACE text>\", \"--text=<REPLACE text>\", \"--yes\"]\n  expect:\n    stdout: \"remove managed {homeDir}/<REPLACE the rest of the list>\\nDone\\n\"\n    files:\n      homeDir/<REPLACE name of a file>:\n",
+			"  after: <REPLACE the case that writes the file>\n  run: [\"write\", \"--api-token=<REPLACE text>\", \"--text=<REPLACE text>\", \"--force\"]\n  expect:\n    stdout: \"remove managed {homeDir}/<REPLACE the rest of the list>\\nDone\\n\"\n    files:\n      homeDir/<REPLACE name of a file>:\n",
 		},
 		"an error of the command show": {
 			[]edit{{cases, unknown, silent}}, "error memoIsUnknown", "show_refuses_memo_is_unknown:\n  run: [\"show\"]\n",

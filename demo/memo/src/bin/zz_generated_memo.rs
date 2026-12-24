@@ -90,6 +90,7 @@ static PROGRAM: Program = Program {
                     help: "Name of the memo [env: MEMO_TITLE] [default: today]",
                 },
             ],
+            asks: false,
         },
         Command {
             name: "show",
@@ -152,6 +153,7 @@ static PROGRAM: Program = Program {
                     help: "Name of the memo [env: MEMO_TITLE] [default: today]",
                 },
             ],
+            asks: false,
         },
         Command {
             name: "write",
@@ -220,14 +222,8 @@ static PROGRAM: Program = Program {
                     secret: false,
                     help: "Name of the memo [env: MEMO_TITLE] [default: today]",
                 },
-                Flag {
-                    name: "yes",
-                    value: "true|false",
-                    switch: true,
-                    secret: false,
-                    help: "Perform the changes and skip the question [env: MEMO_YES] [default: false]",
-                },
             ],
+            asks: true,
         },
         Command {
             name: "serve",
@@ -283,6 +279,7 @@ static PROGRAM: Program = Program {
                     help: "The sqlite file the memo store opens [env: MEMO_SQLITE_PATH] [default: :memory:]",
                 },
             ],
+            asks: false,
         },
     ],
 };
@@ -294,7 +291,7 @@ async fn main() {
         Err(code) => std::process::exit(code),
     };
 
-    if let Err(error) = run(&called.command, &called.arguments).await {
+    if let Err(error) = run(&called.command, &called.arguments, called.force).await {
         eprintln!("memo: {}", error_chain(&*error));
         std::process::exit(1);
     }
@@ -316,11 +313,11 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     std::path::absolute(path).with_context(|| format!("reading the parameter {parameter}"))
 }
 
-async fn run(command: &str, arguments: &[String]) -> anyhow::Result<()> {
+async fn run(command: &str, arguments: &[String], force: bool) -> anyhow::Result<()> {
     match command {
         "preview" => run_preview(arguments),
         "show" => run_show(arguments),
-        "write" => run_write(arguments),
+        "write" => run_write(arguments, force),
         "serve" => run_serve(arguments).await,
         other => bail!("running {other:?}: memo has no such command"),
     }
@@ -408,7 +405,7 @@ fn run_show(arguments: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn run_write(arguments: &[String]) -> anyhow::Result<()> {
+fn run_write(arguments: &[String], force: bool) -> anyhow::Result<()> {
     let config = memo::config::MemoWriteConfig::load(arguments).context("loading the configuration")?;
 
     let settings = tool::types::write_ports::WriteSettings {
@@ -438,7 +435,7 @@ fn run_write(arguments: &[String]) -> anyhow::Result<()> {
     };
 
     tool::driver::changes::ChangesDriver::new(controller, state, screen)
-        .perform(&input, config.yes)?;
+        .perform(&input, force)?;
 
     Ok(())
 }

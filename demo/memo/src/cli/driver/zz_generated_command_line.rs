@@ -6,6 +6,8 @@ use clap::error::{ContextKind, ErrorKind};
 
 use crate::cli::types::program::{Command, Flag, Invocation, Program};
 
+const FORCE: &str = "force";
+
 pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocation, i32> {
     if let Some(at) = words.iter().position(|word| word.to_str().is_none()) {
         eprintln!("{}: {} is not UTF-8 text", program.name, place(program, &words, at));
@@ -15,13 +17,24 @@ pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocatio
     let arguments: Vec<String> = words.into_iter().filter_map(|word| word.into_string().ok()).collect();
     let line = std::iter::once(program.name.to_string()).chain(arguments.iter().cloned());
 
-    match tool(program).try_get_matches_from(line) {
-        Ok(_) => Ok(Invocation {
-            command: arguments[0].clone(),
-            arguments: arguments[1..].to_vec(),
-        }),
-        Err(error) => Err(explain(program, &arguments, &error)),
-    }
+    let matches = match tool(program).try_get_matches_from(line) {
+        Ok(matches) => matches,
+        Err(error) => return Err(explain(program, &arguments, &error)),
+    };
+
+    let called = program.commands.iter().find_map(|command| Some((command, matches.subcommand_matches(command.name)?)));
+
+    Ok(called.map_or_else(Invocation::default, |(command, words)| Invocation {
+        command: command.name.to_string(),
+        arguments: command.flags.iter().flat_map(|flag| given(flag, words)).collect(),
+        force: command.asks && words.get_flag(FORCE),
+    }))
+}
+
+fn given(flag: &'static Flag, words: &clap::ArgMatches) -> Vec<String> {
+    let values = words.get_many::<String>(flag.name).into_iter().flatten();
+
+    values.map(|value| format!("--{}={value}", flag.name)).collect()
 }
 
 fn place(program: &Program, words: &[OsString], at: usize) -> String {
@@ -52,6 +65,14 @@ fn command(command: &'static Command) -> clap::Command {
     clap::Command::new(command.name)
         .about(command.about)
         .args(command.flags.iter().map(flag))
+        .args(command.asks.then(force))
+}
+
+fn force() -> clap::Arg {
+    clap::Arg::new(FORCE)
+        .long(FORCE)
+        .help("Perform the changes without the question")
+        .action(clap::ArgAction::SetTrue)
 }
 
 fn flag(flag: &'static Flag) -> clap::Arg {
@@ -63,7 +84,7 @@ fn flag(flag: &'static Flag) -> clap::Arg {
         .allow_hyphen_values(true);
 
     if flag.switch {
-        argument.num_args(0..=1).require_equals(true)
+        argument.num_args(0..=1).require_equals(true).default_missing_value("true")
     } else {
         argument.num_args(1)
     }

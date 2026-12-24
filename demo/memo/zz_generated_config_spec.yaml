@@ -136,13 +136,6 @@ components:
           - show
           - write
           x-env: MEMO_TITLE
-        "yes":
-          default: false
-          description: Perform the changes and skip the question
-          type: boolean
-          x-commands:
-          - write
-          x-env: MEMO_YES
       required:
       - apiToken
       - homeDir

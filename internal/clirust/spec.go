@@ -32,7 +32,7 @@ import (
 
 const (
 	stateDir = "stateDir"
-	yes      = "yes"
+	force    = "force"
 )
 
 var (
@@ -43,7 +43,7 @@ var (
 
 	reservedParameters = map[string]string{
 		stateDir: "the generator adds it to every tool that changes something",
-		yes:      "the generator adds it to every command that changes something",
+		force:    "the generator adds the flag --force to every command that changes something",
 		"help":   "every command has the flag --help",
 	}
 
@@ -282,11 +282,6 @@ func (s *spec) addStateDir() error {
 		"format":      cellmanifest.FormatDirectory,
 		"default":     "{" + home + "}/.local/state/" + s.Tool,
 		"description": "Directory that holds the lock, the log and the list of written files",
-	}
-	s.Properties[yes] = map[string]any{
-		"type":        "boolean",
-		"default":     false,
-		"description": "Perform the changes and skip the question",
 	}
 
 	return nil

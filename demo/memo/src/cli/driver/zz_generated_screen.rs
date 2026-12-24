@@ -117,7 +117,7 @@ impl Screen {
 
         if read == 0 {
             return Err(DriverError(
-                "Nothing changed: the question got no answer, --yes skips the question".to_string(),
+                "Nothing changed: the question got no answer, --force skips the question".to_string(),
             ));
         }
 

@@ -279,8 +279,6 @@ struct MemoFile {
     text: Option<String>,
     #[serde(rename = "title", deserialize_with = "present")]
     title: Option<String>,
-    #[serde(rename = "yes", deserialize_with = "present")]
-    yes: Option<String>,
 }
 
 impl MemoFile {
@@ -328,7 +326,7 @@ impl MemoFile {
             }
         }
 
-        let known = ["apiToken", "driverRest", "memoDir", "memoStore", "memoryCapacity", "mood", "restAddr", "sqlitePath", "stateDir", "tags", "text", "title", "yes"];
+        let known = ["apiToken", "driverRest", "memoDir", "memoStore", "memoryCapacity", "mood", "restAddr", "sqlitePath", "stateDir", "tags", "text", "title"];
 
         if let Some(name) = entries.keys().filter(|name| !known.contains(&name.as_str())).min() {
             return Err(refuse(format!(
@@ -367,11 +365,6 @@ impl MemoFile {
 
         if file.state_dir.as_deref() == Some("") {
             return Err(refuse("entry \"stateDir\": the value is empty".to_string()));
-        }
-
-        if let Some(raw) = &file.yes {
-            parse_bool(raw)
-                .map_err(|error| refuse(format!("entry \"yes\": {error}")))?;
         }
 
         Ok(file)
@@ -767,8 +760,6 @@ pub struct MemoWriteConfig {
     pub text: String,
     /// Name of the memo
     pub title: String,
-    /// Perform the changes and skip the question
-    pub yes: bool,
 }
 
 impl std::fmt::Debug for MemoWriteConfig {
@@ -783,7 +774,6 @@ impl std::fmt::Debug for MemoWriteConfig {
             .field("tags", &self.tags)
             .field("text", &self.text)
             .field("title", &self.title)
-            .field("yes", &self.yes)
             .finish()
     }
 }
@@ -801,7 +791,6 @@ impl MemoWriteConfig {
         known.insert("tags", false);
         known.insert("text", false);
         known.insert("title", false);
-        known.insert("yes", true);
 
         let flags = parse_flags(args, &known)?;
 
@@ -901,17 +890,6 @@ impl MemoWriteConfig {
             Some(v) => v,
             None => "today".to_string(),
         };
-        let from_yes = Source {
-            key: "yes",
-            flag: "yes",
-            variable: "MEMO_YES",
-        };
-        let raw_yes: Option<String> = from_yes.read(&flags)?
-            .or_else(|| file.yes.clone());
-        let raw_yes = match raw_yes {
-            Some(v) => v,
-            None => "false".to_string(),
-        };
 
         Ok(Self {
             api_token: raw_api_token,
@@ -924,7 +902,6 @@ impl MemoWriteConfig {
             tags: raw_tags,
             text: raw_text,
             title: raw_title,
-            yes: parse_bool(&raw_yes).map_err(|error| from_yes.refuse(&flags, error))?,
         })
     }
 
@@ -940,7 +917,6 @@ impl MemoWriteConfig {
         pairs.push(format!("{}:{}", "\"tags\"", json_list(&self.tags)));
         pairs.push(format!("{}:\"{}\"", "\"text\"", json_escape(&self.text)));
         pairs.push(format!("{}:\"{}\"", "\"title\"", json_escape(&self.title)));
-        pairs.push(format!("{}:{}", "\"yes\"", self.yes));
         pairs.sort();
 
         // Built by hand rather than with format! so the generator never has to

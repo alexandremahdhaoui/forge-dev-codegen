@@ -90,12 +90,13 @@ name of a port of another cell, such as `GreetingStore`, and the wiring
 document picks the adapter. hexagonal-rust refuses a port without an error
 type, such as a port of the kind `countUp`, in a command.
 
-A tool with a port that changes something gets two more parameters.
+A tool with a port that changes something gets the parameter `stateDir`, the
+directory of the lock, the log and the list of written files. The default is
+`{HOME}/.local/state/NAME`.
 
-| Parameter | Default | Meaning |
-|---|---|---|
-| `stateDir` | `{HOME}/.local/state/NAME` | directory of the lock, the log and the list of written files |
-| `yes` | `false` | performs the changes and skips the question |
+A command that changes something gets the flag `--force`, which performs the
+changes without the question. Only the flag counts. No environment variable
+skips the question, and the entry `force` in the config file is refused.
 
 ### Controllers
 
@@ -229,7 +230,7 @@ only the names of the variables.
 - an unknown name in `parameters`, in `preview` or in a setting of a port
 - a parameter that no command uses
 - a secret with a default
-- the parameter names `stateDir`, `yes` and `help`
+- the parameter names `stateDir`, `force` and `help`
 - the command names `serve` and `help`
 - the error name `failed`, and an error message without a word of its own
 - a tool that changes something without a parameter that reads `HOME`

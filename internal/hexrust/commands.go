@@ -75,6 +75,10 @@ func (c commandPlan) ReadsConfig() bool {
 	return c.Serve || c.Warns || len(c.Ports)+len(c.Input)+len(c.Settings)+len(c.Secrets) > 0
 }
 
+func (c commandPlan) Asks() bool { return c.Changes && !c.Preview }
+
+func (t toolPlan) Asks() bool { return slices.ContainsFunc(t.Commands, commandPlan.Asks) }
+
 func (p plan) Async() bool {
 	return len(p.Drivers) > 0 || slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return len(c.Ports) > 0 })
 }
@@ -486,6 +490,7 @@ static PROGRAM: Program = Program {
                 },
 {{- end }}
             ],
+            asks: {{ .Asks }},
         },
 {{- end }}
     ],
@@ -498,7 +503,7 @@ async {{ end }}fn main() {
         Err(code) => std::process::exit(code),
     };
 
-    if let Err(error) = run(&called.command, &called.arguments){{ if .Drivers }}.await{{ end }} {
+    if let Err(error) = run(&called.command, &called.arguments{{ if .Tool.Asks }}, called.force{{ end }}){{ if .Drivers }}.await{{ end }} {
         eprintln!("{{ .Binary }}: {}", error_chain(&*error));
         std::process::exit(1);
     }
@@ -509,17 +514,17 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     std::path::absolute(path).with_context(|| format!("reading the parameter {parameter}"))
 }
 {{ end }}
-{{ if .Drivers }}async {{ end }}fn run(command: &str, arguments: &[String]) -> anyhow::Result<()> {
+{{ if .Drivers }}async {{ end }}fn run(command: &str, arguments: &[String]{{ if .Tool.Asks }}, force: bool{{ end }}) -> anyhow::Result<()> {
     match command {
 {{- range .Tool.Commands }}
-        {{ text .Name }} => {{ .Fn }}(arguments){{ if .Serve }}.await{{ end }},
+        {{ text .Name }} => {{ .Fn }}(arguments{{ if .Asks }}, force{{ end }}){{ if .Serve }}.await{{ end }},
 {{- end }}
         other => bail!("running {other:?}: {{ .Binary }} has no such command"),
     }
 }
 {{ $plan := . }}
 {{- range .Tool.Commands }}
-{{ if .Serve }}async {{ end }}fn {{ .Fn }}(arguments: &[String]) -> anyhow::Result<()> {
+{{ if .Serve }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .Asks }}, force: bool{{ end }}) -> anyhow::Result<()> {
     {{ if .ReadsConfig }}let config = {{ end }}{{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments).context("loading the configuration")?;
 {{ if .Serve }}
 {{- template "ports" $plan }}
@@ -573,7 +578,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     };
 
     tool::driver::{{ if .Changes }}changes::Changes{{ else }}{{ .Snake }}_driver::{{ .Pascal }}{{ end }}Driver::new(controller, {{ if .Warns }}state, {{ end }}screen)
-        .{{ if .Preview }}preview(&input){{ else if .Changes }}perform(&input, config.yes){{ else }}print(&input){{ end }}?;
+        .{{ if .Preview }}preview(&input){{ else if .Changes }}perform(&input, force){{ else }}print(&input){{ end }}?;
 
     Ok(())
 {{- end -}}

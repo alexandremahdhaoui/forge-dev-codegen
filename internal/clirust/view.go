@@ -118,7 +118,7 @@ func manifestTool(s spec, description string, keys []configgen.Key, ports portki
 
 		use := ports.Command(shown.Name)
 		settings := settingsOf(use.Settings, keys)
-		reads := readBy(shown, settings, keys, ports.Changes(), c.Preview == "" && use.Changes)
+		reads := readBy(shown, settings, keys, ports.Changes())
 
 		for _, name := range reads {
 			used[name] = true
@@ -157,15 +157,11 @@ func settingsOf(fields []string, keys []configgen.Key) []string {
 	return names
 }
 
-func readBy(c command, settings []string, keys []configgen.Key, toolChanges, asks bool) []string {
+func readBy(c command, settings []string, keys []configgen.Key, toolChanges bool) []string {
 	wanted := slices.Concat(c.Listed, settings)
 
 	if toolChanges {
 		wanted = append(wanted, stateDir)
-	}
-
-	if asks {
-		wanted = append(wanted, yes)
 	}
 
 	return configgen.Closure(keys, wanted)

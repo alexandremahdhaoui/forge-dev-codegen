@@ -25,7 +25,7 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
         }
     }
 
-    pub fn perform(&self, input: &Input, yes: bool) -> Result<(), DriverError> {
+    pub fn perform(&self, input: &Input, force: bool) -> Result<(), DriverError> {
         let recovered = self.state.recover().map_err(|error| self.explain(error))?;
         self.report("The last run stopped in the middle.", &recovered);
 
@@ -36,7 +36,7 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
             return self.screen.print("Nothing to do");
         }
 
-        if !yes {
+        if !force {
             self.screen.ask(count)?;
         }
 

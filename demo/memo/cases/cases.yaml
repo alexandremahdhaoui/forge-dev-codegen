@@ -7,14 +7,14 @@ write_creates_the_memo_and_the_list:
     modes: { memoDir/list.txt: "600", memoDir/today.txt: "600" }
 write_adds_another_title_to_the_list:
   after: write_creates_the_memo_and_the_list
-  run: [write, --api-token=blue-key, --text=call the bank, --title=friday, --yes]
+  run: [write, --api-token=blue-key, --text=call the bank, --title=friday, --force]
   expect:
     stdout: "create {memoDir}/friday.txt\n  + call the bank\n  + tags: \n  + token: hidden\nchange {memoDir}/list.txt\n  + 1 line is hidden, because the command reads a secret\nDone\n"
     files: { memoDir/friday.txt: "call the bank\ntags: \ntoken: blue-key\n", memoDir/list.txt: "today\nfriday\n" }
     modes: { memoDir/friday.txt: "600", memoDir/list.txt: "600" }
 write_changes_only_the_mode_of_the_files:
   files: { memoDir/list.txt: "today\n", memoDir/today.txt: "buy bread\ntags: \ntoken: blue-key\n" }
-  run: [write, --api-token=blue-key, --text=buy bread, --yes]
+  run: [write, --api-token=blue-key, --text=buy bread, --force]
   expect:
     stdout: "change {memoDir}/today.txt\n  the mode changes from 644 to 600\nchange {memoDir}/list.txt\n  the mode changes from 644 to 600\nDone\n"
     modes: { memoDir/list.txt: "600", memoDir/today.txt: "600" }
@@ -83,7 +83,7 @@ show_refuses_a_file_that_is_no_database:
   run: [show, "--sqlite-path={homeDir}/server.db"]
   expect: { exit: 1, stderr: "memo: building the sqlite adapter of memo: creating the schema of the memo store in sqlite \"{homeDir}/server.db\": file is not a database: Error code 26: file is not a database\n" }
 write_keeps_the_spaces_of_the_text:
-  run: [write, --api-token=blue-key, "--text= buy bread ", --yes]
+  run: [write, --api-token=blue-key, "--text= buy bread ", --force]
   expect:
     stdout: "create the directory {memoDir}\ncreate {memoDir}/today.txt\n  +  buy bread \n  + tags: \n  + token: hidden\ncreate {memoDir}/list.txt\n  + today\nDone\n"
     files: { memoDir/list.txt: "today\n", memoDir/today.txt: " buy bread \ntags: \ntoken: blue-key\n" }

@@ -11,6 +11,7 @@ pub struct Command {
     pub name: &'static str,
     pub about: &'static str,
     pub flags: &'static [Flag],
+    pub asks: bool,
 }
 
 pub struct Flag {
@@ -21,7 +22,9 @@ pub struct Flag {
     pub help: &'static str,
 }
 
+#[derive(Default)]
 pub struct Invocation {
     pub command: String,
     pub arguments: Vec<String>,
+    pub force: bool,
 }

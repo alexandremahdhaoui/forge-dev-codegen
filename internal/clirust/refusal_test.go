@@ -57,7 +57,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a parameter without a description":        {", description: Name to greet", "", `parameter "name": it has no description, --help prints the description`},
 		"a command without a description":          {"    description: Print a greeting\n", "", `command "greet": it has no description, --help prints the description`},
 		"the parameter that the generator adds":    {"name: { type: string", "stateDir: { type: string, description: a }\n  name: { type: string", `parameter "stateDir": the name is reserved, the generator adds it to every tool that changes something`},
-		"the parameter that skips the question":    {"name: { type: string", "\"yes\": { type: boolean, description: a }\n  name: { type: string", `parameter "yes": the name is reserved`},
+		"the parameter that skips the question":    {"name: { type: string", "force: { type: boolean, description: a }\n  name: { type: string", `parameter "force": the name is reserved, the generator adds the flag --force to every command that changes something`},
 		"the command of the servers":               {"  greet:", "  serve:", `command "serve": the name is reserved, hexagonal-rust adds it to every tool with a server`},
 		"a parameter name that is not camel case":  {"  name: {", "  a-name: {", `parameter "a-name": the name is not camel case`},
 		"a command name that is not kebab case":    {"  greet:", "  Greet:", `command "Greet": the name is not kebab case`},

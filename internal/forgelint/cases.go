@@ -626,7 +626,7 @@ func (c *coverage) exampleOf(command, does string) example {
 	}
 
 	if entry.Changes {
-		e.words = append(e.words, "--yes")
+		e.words = append(e.words, "--force")
 	}
 
 	return e

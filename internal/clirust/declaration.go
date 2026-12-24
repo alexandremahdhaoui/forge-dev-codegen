@@ -83,6 +83,10 @@ type Declaration struct {
 func (d Declaration) KeysOf(command cellmanifest.Command) []configgen.Key {
 	keys := slices.DeleteFunc(slices.Clone(d.Keys), func(k configgen.Key) bool { return !slices.Contains(command.Parameters, k.Name) })
 
+	if command.Changes {
+		keys = append(keys, configgen.Key{Name: force, Flag: force, Type: configgen.TypeBool})
+	}
+
 	return append(keys, d.AddedByTheWiring(command)...)
 }
 
@@ -103,7 +107,7 @@ func (d Declaration) IsDirectory(parameter string) bool {
 }
 
 func (d Declaration) IsAddedByTheGenerator(parameter string) bool {
-	return parameter == stateDir || parameter == yes
+	return parameter == stateDir
 }
 
 func Read(doc []byte, tool string) (Declaration, error) {

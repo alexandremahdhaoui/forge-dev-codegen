@@ -203,7 +203,7 @@ func (m memo) inNewHome(t *testing.T) memo {
 
 	m.home = t.TempDir()
 
-	for _, directory := range []string{"memos", "near", "other"} {
+	for _, directory := range []string{"memos", "other"} {
 		if err := os.Mkdir(filepath.Join(m.home, directory), 0o755); err != nil {
 			t.Fatalf("creating a directory for the memos: %v", err)
 		}
@@ -422,7 +422,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		}
 
 		m.run(t, "", first...).check(t, 0, "Nothing to do\n", "")
-		m.run(t, "", "write", "--yes", "--mood=loud", "--text", "buy bread", "--tags", "shop").check(t, 0,
+		m.run(t, "", "write", "--force", "--mood=loud", "--text", "buy bread", "--tags", "shop").check(t, 0,
 			"change HOME/memos/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + 1 line is hidden, because the command reads a secret\nDone\n", "")
 		m.run(t, "", "show").check(t, 0, "BUY BREAD\ntags: shop\ntoken: "+memoToken+"\n", "")
 	})
@@ -430,7 +430,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 	t.Run("a no and a missing answer change nothing", func(t *testing.T) {
 		m := tool.inNewHome(t)
 		m.run(t, "n\n", first...).check(t, 1, firstList+question, "memo: Nothing changed: the answer was no\n")
-		m.run(t, "", first...).check(t, 1, firstList+question, "memo: Nothing changed: the question got no answer, --yes skips the question\n")
+		m.run(t, "", first...).check(t, 1, firstList+question, "memo: Nothing changed: the question got no answer, --force skips the question\n")
 		m.holds(t, ".local/state/memo/lock")
 	})
 
@@ -449,7 +449,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 	t.Run("a config file and a variable and a flag fill one parameter in this order", func(t *testing.T) {
 		m := tool.inNewHome(t)
 		write(t, m.home, ".config/memo/config.yaml", "text: from the file\ntags: [a, b]\nmemoDir: "+m.home+"/other\n")
-		m.run(t, "", "write", "--yes").check(t, 0,
+		m.run(t, "", "write", "--force").check(t, 0,
 			"create HOME/other/today.txt\n  + from the file\n  + tags: a b\n  + token: hidden\ncreate HOME/other/list.txt\n  + today\nDone\n", "")
 
 		m.env = []string{"MEMO_TEXT=from the variable", "MEMO_TAGS=c,d"}
@@ -482,7 +482,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		m.run(t, "", append([]string{"preview"}, words...)...).check(t, 0, list, "")
 		m.run(t, "", first...).check(t, 1, list+"Perform this change? [y/N] ",
-			"memo: Nothing changed: the question got no answer, --yes skips the question\n")
+			"memo: Nothing changed: the question got no answer, --force skips the question\n")
 	})
 
 	t.Run("the list names a change of the line endings and of the last line break", func(t *testing.T) {
@@ -538,10 +538,35 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 	t.Run("a wrong or missing value names its parameter, its flag and its variable", func(t *testing.T) {
 		m := tool.inNewHome(t)
-		m.env = []string{"MEMO_YES="}
-		m.run(t, "", first...).check(t, 1, "", "memo: loading the configuration: reading yes from MEMO_YES: parsing bool \"\"\n")
+		m.env = []string{"MEMO_MOOD="}
+		m.run(t, "", first...).check(t, 1, "", "memo: loading the configuration: reading mood from MEMO_MOOD: parsing mood \"\": the values are calm, loud\n")
+		m.env = nil
 		m.run(t, "", "write").check(t, 1, "",
 			"memo: loading the configuration: resolving text: set it with --text, MEMO_TEXT or the config file\n")
+	})
+
+	t.Run("only the flag --force skips the question", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.env = []string{"MEMO_FORCE=true", "MEMO_YES=true"}
+		m.run(t, "", first...).check(t, 1, firstList+question, "memo: Nothing changed: the question got no answer, --force skips the question\n")
+
+		for _, wrong := range []string{"--force=true", "--force=false", "--yes"} {
+			if got := m.run(t, "", append(first, wrong)...); got.code != 2 || got.out != "" {
+				t.Errorf("the flag %s gives %+v", wrong, got)
+			}
+		}
+
+		for _, name := range []string{"preview", "show"} {
+			if got := m.run(t, "", name, "--force"); got.code != 2 {
+				t.Errorf("the command %s asks nothing, and --force gives %+v", name, got)
+			}
+		}
+
+		write(t, m.home, ".config/memo/config.yaml", "force: true\n")
+
+		if got := m.run(t, "", first...); got.code != 1 || got.out != "" || !strings.Contains(got.err, `.config/memo/config.yaml": entry "force": the entries are apiToken, `) {
+			t.Errorf("the entry force of the config file gives %+v", got)
+		}
 	})
 
 	t.Run("every entry of the config file is spelled in camel case", func(t *testing.T) {
@@ -558,8 +583,8 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 	t.Run("a relative directory is read from the current directory", func(t *testing.T) {
 		m := tool.inNewHome(t)
-		m.run(t, "", "write", "--yes", "--text=a", "--memo-dir=near", "--state-dir=state").check(t, 0,
-			"create HOME/near/today.txt\n  + a\n  + tags: \n  + token: hidden\ncreate HOME/near/list.txt\n  + today\nDone\n", "")
+		m.run(t, "", "write", "--force", "--text=a", "--memo-dir=near", "--state-dir=state").check(t, 0,
+			"create the directory HOME/near\ncreate HOME/near/today.txt\n  + a\n  + tags: \n  + token: hidden\ncreate HOME/near/list.txt\n  + today\nDone\n", "")
 
 		if got := read(t, filepath.Join(m.home, "near", "list.txt")); got != "today\n" {
 			t.Fatalf("the list of the relative directory holds %q", got)
@@ -630,7 +655,7 @@ Options:
       --tags <TEXT>            Words that help to find the memo [repeat the flag for more entries] [env: MEMO_TAGS] [default: empty]
       --text <TEXT>            Text of the memo [env: MEMO_TEXT] [required]
       --title <TEXT>           Name of the memo [env: MEMO_TITLE] [default: today]
-      --yes[=<true|false>]     Perform the changes and skip the question [env: MEMO_YES] [default: false]
+      --force                  Perform the changes without the question
   -h, --help                   Print help
 `, "")
 	})

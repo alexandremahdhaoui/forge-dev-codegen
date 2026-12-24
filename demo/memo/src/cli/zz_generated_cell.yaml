@@ -51,7 +51,6 @@ provides:
       - tags
       - text
       - title
-      - "yes"
       reads: true
       settings:
       - memoDir
@@ -103,10 +102,6 @@ provides:
         default: today
         description: Name of the memo
         type: string
-      "yes":
-        default: false
-        description: Perform the changes and skip the question
-        type: boolean
 requires:
   ports:
   - MemoStore
