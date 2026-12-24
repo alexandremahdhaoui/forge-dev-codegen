@@ -65,6 +65,4 @@ provides:
         default: today
         description: Name of the memo
         type: string
-requires:
-  ports: []
 version: "1"

@@ -21,22 +21,21 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
-func cell(name string, provides cellmanifest.Provides, requires ...string) cellmanifest.Manifest {
+func cell(name string, provides cellmanifest.Provides) cellmanifest.Manifest {
 	return cellmanifest.Manifest{
 		Version:   cellmanifest.Version,
 		Cell:      name,
 		Generator: name + "-generator",
 		Provides:  provides,
-		Requires:  cellmanifest.Requires{Ports: requires},
 	}
 }
 
-func driver(name, controllerTrait string) cellmanifest.Driver {
+func driver(name string) cellmanifest.Driver {
 	return cellmanifest.Driver{
-		Name:     name,
-		Type:     "Driver",
-		Module:   "driver::" + name,
-		Requires: []string{controllerTrait},
+		Name:   name,
+		Type:   "Driver",
+		Module: "driver::" + name,
+		Calls:  []string{"Hello.greet"},
 	}
 }
 
@@ -49,42 +48,24 @@ func adapter(name, portTrait string) cellmanifest.Adapter {
 	}
 }
 
-func controller(trait, impl string) cellmanifest.Controller {
-	return cellmanifest.Controller{
-		Trait:  trait,
-		Impl:   impl,
-		Module: "controller::hello_controller",
-	}
-}
-
 func port(trait, module string) cellmanifest.Port {
 	return cellmanifest.Port{Trait: trait, Module: module}
-}
-
-func joinRequiredPorts(ports []cellmanifest.RequiredPort) string {
-	traits := make([]string, 0, len(ports))
-	for _, p := range ports {
-		traits = append(traits, p.Trait)
-	}
-
-	return strings.Join(traits, ",")
 }
 
 func TestMergeGathersWhatEveryCellProvides(t *testing.T) {
 	t.Parallel()
 
 	rest := cell("rest", cellmanifest.Provides{
-		Drivers:     []cellmanifest.Driver{driver("rest", "HelloController")},
-		Adapters:    []cellmanifest.Adapter{adapter("greeting_sqlite", "GreetingStore")},
-		Controllers: []cellmanifest.Controller{controller("HelloController", "HelloControllerImpl")},
-		Ports:       []cellmanifest.Port{port("GreetingStore", "rest::port::greeting_store")},
-	}, "Clock")
+		Drivers:  []cellmanifest.Driver{driver("rest")},
+		Adapters: []cellmanifest.Adapter{adapter("greeting_sqlite", "GreetingStore")},
+		Ports:    []cellmanifest.Port{port("GreetingStore", "rest::port::greeting_store")},
+	})
 
 	grpc := cell("grpc", cellmanifest.Provides{
-		Drivers:  []cellmanifest.Driver{driver("grpc", "HelloController")},
+		Drivers:  []cellmanifest.Driver{driver("grpc")},
 		Adapters: []cellmanifest.Adapter{adapter("hello_grpc_client", "HelloClient")},
 		Ports:    []cellmanifest.Port{port("HelloClient", "grpc::port::hello_client")},
-	}, "Clock", "Random")
+	})
 
 	merged, err := cellmanifest.Merge([]cellmanifest.Manifest{rest, grpc})
 	if err != nil {
@@ -100,18 +81,10 @@ func TestMergeGathersWhatEveryCellProvides(t *testing.T) {
 		{"both drivers are gathered", len(merged.Drivers), 2},
 		{"the rest driver belongs to the rest cell", merged.Drivers["rest"].Cell, "rest"},
 		{"the grpc driver belongs to the grpc cell", merged.Drivers["grpc"].Cell, "grpc"},
-		{"the one controller trait is gathered", len(merged.Controllers), 1},
-		{"the controller trait belongs to the rest cell", merged.Controllers["HelloController"].Cell, "rest"},
 		{"both adapters are gathered", len(merged.Adapters), 2},
 		{"the first adapter belongs to the rest cell", merged.Adapters[0].Cell, "rest"},
 		{"both ports are gathered", len(merged.Ports), 2},
 		{"the greeting store port belongs to the rest cell", merged.Ports["GreetingStore"].Cell, "rest"},
-		{"the required ports are sorted and deduplicated",
-			joinRequiredPorts(merged.RequiredPorts), "Clock,Random"},
-		{"a required port names the first cell that requires it",
-			merged.RequiredPorts[0].Cell, "rest"},
-		{"a port only the second cell requires names that cell",
-			merged.RequiredPorts[1].Cell, "grpc"},
 	}
 
 	for _, tc := range cases {
@@ -133,7 +106,7 @@ func TestMergeOfNoCellsGathersNothing(t *testing.T) {
 		t.Fatalf("merging no cell returned %v", err)
 	}
 
-	if len(merged.Cells) != 0 || len(merged.Drivers) != 0 || len(merged.RequiredPorts) != 0 {
+	if len(merged.Cells) != 0 || len(merged.Drivers) != 0 || len(merged.Adapters) != 0 {
 		t.Fatalf("got %+v, want an empty merge", merged)
 	}
 }
@@ -187,17 +160,8 @@ func TestMergeNamesBothCellsWhenTwoProvideOneThing(t *testing.T) {
 	t.Parallel()
 
 	sameDriverName := []cellmanifest.Manifest{
-		cell("rest", cellmanifest.Provides{Drivers: []cellmanifest.Driver{driver("hello", "HelloController")}}),
-		cell("grpc", cellmanifest.Provides{Drivers: []cellmanifest.Driver{driver("hello", "HelloController")}}),
-	}
-
-	sameControllerTrait := []cellmanifest.Manifest{
-		cell("rest", cellmanifest.Provides{
-			Controllers: []cellmanifest.Controller{controller("HelloController", "A")},
-		}),
-		cell("grpc", cellmanifest.Provides{
-			Controllers: []cellmanifest.Controller{controller("HelloController", "B")},
-		}),
+		cell("rest", cellmanifest.Provides{Drivers: []cellmanifest.Driver{driver("hello")}}),
+		cell("grpc", cellmanifest.Provides{Drivers: []cellmanifest.Driver{driver("hello")}}),
 	}
 
 	sameAdapterName := []cellmanifest.Manifest{
@@ -223,11 +187,6 @@ func TestMergeNamesBothCellsWhenTwoProvideOneThing(t *testing.T) {
 			name:      "two cells providing one driver name are refused by name",
 			manifests: sameDriverName,
 			message:   `driver "hello" is provided by cell "rest" and by cell "grpc"`,
-		},
-		{
-			name:      "two cells providing one controller trait are refused by name",
-			manifests: sameControllerTrait,
-			message:   `controller trait "HelloController" is provided by cell "rest" and by cell "grpc"`,
 		},
 		{
 			name:      "two cells providing one adapter name are refused by name",
@@ -281,15 +240,8 @@ func TestMergeSaysTwiceWhenOneCellProvidesOneThingTwice(t *testing.T) {
 
 	twoDrivers := []cellmanifest.Manifest{
 		cell("rest", cellmanifest.Provides{Drivers: []cellmanifest.Driver{
-			driver("hello", "HelloController"),
-			driver("hello", "HelloController"),
-		}}),
-	}
-
-	twoControllers := []cellmanifest.Manifest{
-		cell("rest", cellmanifest.Provides{Controllers: []cellmanifest.Controller{
-			controller("HelloController", "A"),
-			controller("HelloController", "B"),
+			driver("hello"),
+			driver("hello"),
 		}}),
 	}
 
@@ -328,11 +280,6 @@ func TestMergeSaysTwiceWhenOneCellProvidesOneThingTwice(t *testing.T) {
 			name:      "one cell providing one driver name twice names the cell once",
 			manifests: twoDrivers,
 			message:   `driver "hello" is provided twice by cell "rest"`,
-		},
-		{
-			name:      "one cell providing one controller trait twice names the cell once",
-			manifests: twoControllers,
-			message:   `controller trait "HelloController" is provided twice by cell "rest"`,
 		},
 		{
 			name:      "one cell providing one adapter name twice names the cell once",

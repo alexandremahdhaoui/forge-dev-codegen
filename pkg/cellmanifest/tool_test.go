@@ -43,8 +43,6 @@ provides:
         input: [greeting]
         calls: Greeting.write
         changes: true
-requires:
-  ports: []
 `
 
 func TestAToolSurvivesParseMarshalAndTheSchema(t *testing.T) {

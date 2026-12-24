@@ -281,9 +281,9 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"a cell that is not built":            {linesFile, "", "", "src/driver/lines/zz_generated_cell.yaml is missing, build the cell before the root"},
 		"a cell with another name":            {linesFile, "cell: lines", "cell: line", `its manifest names the cell "line", set layout.cell to "lines"`},
 		"a driver cell with a port":           {linesFile, "provides:\n", "provides:\n  ports: [{ trait: Clock, module: \"port::clock\" }]\n", "it provides a port or an adapter, a client is a cell of its own in src/adapter"},
-		"a driver cell with a controller":     {linesFile, "provides:\n", "provides:\n  controllers: [{ trait: A, impl: B, module: c }]\n", "it provides a controller, controllers.yaml declares every controller"},
+		"a driver cell with a controller":     {linesFile, "provides:\n", "provides:\n  controllers:\n    - trait: A\n", `unknown field "controllers"`},
 		"a client cell with a driver":         {clientFile, "provides:\n", "provides:\n  drivers: [{ name: a, type: A, module: a, calls: [Note.read] }]\n", "it provides a driver, a driver is a cell of its own in src/driver"},
-		"a driver without a call":             {linesFile, "calls: [Friend.accept, Friend.dropOldRequests, Friend.list, Friend.watch, Note.read]", "requires: [FriendController]", `wiring driver "lines": its manifest names no method under calls`},
+		"a driver without a call":             {linesFile, "calls: [Friend.accept, Friend.dropOldRequests, Friend.list, Friend.watch, Note.read]", "calls: []", `driver "lines" in cell "lines" calls no method of a controller`},
 		"a call of an unknown controller":     {linesFile, "Friend.accept", "Friends.accept", "controllers.yaml has no controller Friends, the controllers are Friend, Note"},
 		"a call of an unknown method":         {linesFile, "Friend.accept", "Friend.agree", "controller Friend has no method agree, the methods are accept, dropOldRequests, list, watch"},
 		"a server that changes files":         {linesFile, "Note.read", "Note.read, Note.write", `wiring driver "lines": it calls Note.write, which changes something, and only a command can show the changes and ask`},
@@ -295,9 +295,9 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"a port of a cell and of the spec":    {clientFile, "trait: IdentityClient", "trait: ChatStore", "controllers.yaml declares the port ChatStore and the cell identity_client provides the same name, rename one of them"},
 		"messages of a client in two modules": {clientFile, "type: Role\n          module: types::identity_messages", "type: Role\n          module: types::role_messages", "one client has one module"},
 		"a port of a client in the cell":      {clientFile, "module: port::identity_client", "module: adapter::identity_client::port", "the module of a port starts with port::"},
-		"a cell that needs an unknown port":   {clientFile, "ports: []", "ports: [Moon]", `cell "identity_client" requires port "Moon" and no cell manifest declares that port trait`},
+		"a cell that needs an unknown port":   {clientFile, "implements: IdentityClient\n", "implements: IdentityClient\n      ports:\n        - Moon\n", `adapter "identity_client" consumes port "Moon" and no cell provides an adapter for it`},
 		"adapters that need each other":       {clientFile, "implements: IdentityClient\n", "implements: IdentityClient\n      ports: [TicketVerifier]\n", "the adapters of IdentityClient, TicketVerifier consume each other in a cycle"},
-		"a token that nobody provides":        {clientFile, "implements: IdentityClient\n      config:\n        endpoint: { type: string, required: true, description: The endpoint the identity client dials }\nrequires:\n  ports: []", "implements: IdentityClient\n      ports: [TokenSource]\nrequires:\n  ports: [TokenSource]", `adapter "identity_client" consumes port "TokenSource" and no cell provides an adapter for it`},
+		"a token that nobody provides":        {clientFile, "implements: IdentityClient\n", "implements: IdentityClient\n      ports:\n        - TokenSource\n", `adapter "identity_client" consumes port "TokenSource" and no cell provides an adapter for it`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := copyOfTheProgram(t)

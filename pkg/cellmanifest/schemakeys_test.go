@@ -20,7 +20,6 @@ func TestTheDerivedKeySetHoldsEveryObjectAndArrayKeyOfTheSchema(t *testing.T) {
 		"provides.drivers":                         kindList,
 		"provides.drivers[]":                       kindMap,
 		"provides.drivers[].calls":                 kindList,
-		"provides.drivers[].requires":              kindList,
 		"provides.drivers[].config":                kindMap,
 		"provides.drivers[].config.*":              kindMap,
 		"provides.adapters":                        kindList,
@@ -28,9 +27,6 @@ func TestTheDerivedKeySetHoldsEveryObjectAndArrayKeyOfTheSchema(t *testing.T) {
 		"provides.adapters[].ports":                kindList,
 		"provides.adapters[].config":               kindMap,
 		"provides.adapters[].config.*":             kindMap,
-		"provides.controllers":                     kindList,
-		"provides.controllers[]":                   kindMap,
-		"provides.controllers[].ports":             kindList,
 		"provides.ports":                           kindList,
 		"provides.ports[]":                         kindMap,
 		"provides.ports[].messages":                kindList,
@@ -54,8 +50,6 @@ func TestTheDerivedKeySetHoldsEveryObjectAndArrayKeyOfTheSchema(t *testing.T) {
 		"provides.tool.commands[].parameters":      kindList,
 		"provides.tool.commands[].arguments":       kindList,
 		"provides.tool.commands[].input":           kindList,
-		"requires":                                 kindMap,
-		"requires.ports":                           kindList,
 	}
 
 	got := map[string]string{}

@@ -16,5 +16,3 @@ provides:
       calls: [Friend.accept, Note.read]
       config:
         addr: { type: string, default: "127.0.0.1:0" }
-requires:
-  ports: []

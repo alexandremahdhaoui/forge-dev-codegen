@@ -185,13 +185,6 @@ func TestAFileOrADirectoryInAWrongPlaceIsRefusedWithTheRightPlace(t *testing.T) 
 			want: goldenpath.Finding{Rule: "rust-cell-place", Path: "src/adapter/identity_client", Message: "the cell provides a driver, move a server to src/driver/PROTOCOL"},
 		},
 		{
-			name: "a driver cell that brings its own controller",
-			files: map[string]string{
-				"src/driver/rest/zz_generated_cell.yaml": "provides:\n  controllers: [{ trait: GreetingController }]\n",
-			},
-			want: goldenpath.Finding{Rule: "rust-cell-place", Path: "src/driver/rest", Message: "the cell provides a controller, declare the controller in controllers.yaml beside Cargo.toml"},
-		},
-		{
 			name: "a driver cell that brings its own port",
 			files: map[string]string{
 				"src/driver/rest/zz_generated_cell.yaml": "provides:\n  ports: [{ trait: GreetingStore }]\n",

@@ -8,5 +8,3 @@ provides:
       type: IdentityGrpcClient
       module: adapter::identity_client
       implements: IdentityClient
-requires:
-  ports: []

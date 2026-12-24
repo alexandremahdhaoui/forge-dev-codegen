@@ -228,10 +228,6 @@ func buildPlan(w *writer, wiring Wiring, service string, cells cells) (plan, err
 		})
 	}
 
-	if err := checkRequiredPorts(merged); err != nil {
-		return plan{}, err
-	}
-
 	imports := map[string]bool{}
 
 	if err := planDrivers(&p, w, wiring); err != nil {
@@ -298,19 +294,6 @@ func checkKeysSpelledOnce(sorted []specKey) error {
 	return nil
 }
 
-func checkRequiredPorts(merged cellmanifest.Merged) error {
-	for _, required := range merged.RequiredPorts {
-		if _, provided := merged.Ports[required.Trait]; !provided {
-			return fmt.Errorf(
-				"wiring the ports: cell %q requires port %q and no cell manifest declares that port trait",
-				required.Cell, required.Trait,
-			)
-		}
-	}
-
-	return nil
-}
-
 func checkEveryMethodIsCalled(w *writer) error {
 	called := map[string]bool{}
 
@@ -348,10 +331,6 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 				"wiring driver %q: no cell manifest provides a driver with that name, the cells provide %s",
 				name, list(provided),
 			)
-		}
-
-		if len(entry.Driver.Calls) == 0 {
-			return fmt.Errorf("wiring driver %q: its manifest names no method under calls", name)
 		}
 
 		traits, err := w.spec.Traits(entry.Driver.Calls)

@@ -371,7 +371,6 @@ func (k *client) files(v clientView) ([]File, cellmanifest.Manifest, error) {
 
 	if v.Auth {
 		adapter.Ports = []string{crateports.TokenSourcePort}
-		manifest.Requires.Ports = adapter.Ports
 	}
 
 	manifest.Provides.Ports = []cellmanifest.Port{port}
