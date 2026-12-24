@@ -40,31 +40,36 @@ In a Rust repo with a command cell of `cli-rust-clap`, forge-lint compares
 | Part | Case that proves the part |
 |---|---|
 | command | a run with exit code 0 |
-| parameter | a successful run of a command that reads the parameter, with a value that differs from the default |
-| parameter with `format: directory` or `program` | a successful run with a file in this place, or with `{memoDir}` in a word or in the output |
+| parameter of a command | a successful run of this command with a value that differs from the default |
+| parameter of a command with `format: directory` or `program` | a successful run of this command with a file in this place, or with `{memoDir}` in the output and not in `run` |
 | parameter with `format: config-file` | a successful run with this file |
-| value of `enum` | a successful run with this value, a default counts |
+| value of `enum` of a command | a successful run of this command with this value, a default counts |
 | entry of `errors` | a run that fails with this message |
-| port that changes something | a successful run of the same command that lists the change |
+| port that changes something | a successful run of the same command with a line of the output that starts with the words of the change |
 
-A value counts when it stands in `run` or in the config file of the case. The
-message names the place in `cli.yaml` and holds a case to copy.
+A case of one command proves nothing for another command. A run of a command
+with `preview` counts for the parameters of the command that it previews. A
+parameter that no command lists needs one case of any command.
+
+A value counts when it stands in `run` or in the config file of the case.
+`60m` and `1h` are the same duration, so `--wait=60m` does not differ from the
+default `1h`. The message names the place in `cli.yaml` and holds a case to
+copy. The reader of the cases refuses a case that still holds a `<REPLACE ...>`.
 
 ```
-src/cli/cli.yaml:9:3: no case proves the parameter title
+src/cli/cli.yaml:9:3: no case proves the parameter title of the command show
     Only a successful run with another value than the default shows that the command reads the parameter.
-    Add this case to cases/cases.yaml and replace every text between < and >:
+    Add this case to cases/cases.yaml and replace every <REPLACE ...>:
 
 show_reads_title:
-  run: ["show", "--title=<text>"]
+  run: ["show", "--title=<REPLACE text>"]
   expect:
-    stdout: "<the output of the command>\n"
+    stdout: "<REPLACE the output of the command>\n"
 ```
 
-A repo with cases also needs a test stage that starts `bwrap` with the program
-`examples/cases`. A missing stage is flagged as
-`forge-lint-cases-outside-of-the-sandbox`. The usage text of `vectors-rust`
-holds the stage.
+A repo with cases also needs the test stage that the usage text of
+`vectors-rust` holds. Another stage or a missing stage is flagged as
+`forge-lint-cases-outside-of-the-sandbox`.
 
 ## Output
 

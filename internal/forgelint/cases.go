@@ -21,8 +21,11 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	document "gopkg.in/yaml.v3"
 	"sigs.k8s.io/yaml"
@@ -34,6 +37,8 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
+
+var valueOfAMessage = regexp.MustCompile(`\{([A-Za-z0-9]+)\}`)
 
 type coverage struct {
 	tool     clirust.Declaration
@@ -173,9 +178,29 @@ func (c *coverage) report(at *document.Node, what, why string, e example) {
 	c.findings = append(c.findings, Finding{
 		Rule: "forge-lint-case-missing",
 		Path: fmt.Sprintf("%s:%d:%d", c.tool.Path, at.Line, at.Column),
-		Message: fmt.Sprintf("no case proves the %s\n    %s\n    Add this case to %s and replace every text between < and >:\n\n%s",
-			what, why, vectorcase.Path, e.text()),
+		Message: fmt.Sprintf("no case proves the %s\n    %s\n    Add this case to %s and replace every %s:\n\n%s",
+			what, why, vectorcase.Path, vectorcase.OpenPart("..."), e.text()),
 	})
+}
+
+func (c *coverage) proving(command string) []vectorcase.Case {
+	return slices.DeleteFunc(c.successful(""), func(o vectorcase.Case) bool {
+		entry, _ := c.tool.Tool.Command(o.Run[0])
+
+		return o.Run[0] != command && entry.Preview != command
+	})
+}
+
+func (c *coverage) commandsWhere(holds func(cellmanifest.Command) bool) []string {
+	names := []string{}
+
+	for _, entry := range c.tool.Tool.Commands {
+		if holds(entry) {
+			names = append(names, entry.Name)
+		}
+	}
+
+	return names
 }
 
 func (c *coverage) successful(command string) []vectorcase.Case {
@@ -234,7 +259,7 @@ func (c *coverage) checkChange(at *document.Node, command string, port portkinds
 	}
 
 	shows := func(o vectorcase.Case) bool {
-		return slices.ContainsFunc(words, func(text string) bool { return strings.Contains(o.Stdout, text) })
+		return slices.ContainsFunc(words, func(text string) bool { return strings.Contains("\n"+o.Stdout, "\n"+text) })
 	}
 
 	if slices.ContainsFunc(c.successful(command), shows) {
@@ -242,7 +267,7 @@ func (c *coverage) checkChange(at *document.Node, command string, port portkinds
 	}
 
 	e := c.exampleOf(command, "performs_"+rustname.Snake(port.Kind))
-	e.stdout = words[0] + "<the rest of the list>\nDone\n"
+	e.stdout = words[0] + vectorcase.OpenPart("the rest of the list") + "\nDone\n"
 
 	settings := []string{}
 
@@ -265,25 +290,35 @@ func (c *coverage) checkChange(at *document.Node, command string, port portkinds
 
 func (c *coverage) checkParameter(parameter field) {
 	name := parameter.key.Value
-	key := c.key(name)
 
-	command := ""
+	listing := c.commandsWhere(func(entry cellmanifest.Command) bool {
+		return slices.Contains(entry.Input, name) || slices.Contains(entry.Settings, name)
+	})
 
-	for _, entry := range c.tool.Tool.Commands {
-		if command == "" && slices.Contains(entry.Parameters, name) {
-			command = entry.Name
-		}
+	for _, command := range listing {
+		c.checkUse(parameter, command, " of the command "+command, c.proving(command))
 	}
 
+	if len(listing) == 0 {
+		reading := c.commandsWhere(func(entry cellmanifest.Command) bool { return slices.Contains(entry.Parameters, name) })
+
+		c.checkUse(parameter, reading[0], "", c.successful(""))
+	}
+}
+
+func (c *coverage) checkUse(parameter field, command, ofTheCommand string, runs []vectorcase.Case) {
+	name := parameter.key.Value
+	key := c.key(name)
+
+	runs = slices.DeleteFunc(runs, func(o vectorcase.Case) bool { return !c.reads(o.Run[0], name) })
+
 	if key.Type == configgen.TypeEnum {
-		c.checkValues(fieldsOf(parameter.value)["enum"].value.Content, key, command)
+		c.checkValues(fieldsOf(parameter.value)["enum"].value.Content, key, command, ofTheCommand, runs)
 
 		return
 	}
 
-	proves := func(o vectorcase.Case) bool { return c.reads(o.Run[0], name) && c.provesParameter(o, key) }
-
-	if slices.ContainsFunc(c.successful(""), proves) {
+	if slices.ContainsFunc(runs, func(o vectorcase.Case) bool { return c.provesParameter(o, key) }) {
 		return
 	}
 
@@ -297,10 +332,10 @@ func (c *coverage) checkParameter(parameter field) {
 		e.words = append(e.words, wordOf(key))
 	}
 
-	c.report(parameter.key, "parameter "+name, whyOf(c.tool.IsPlace(name), key), e)
+	c.report(parameter.key, "parameter "+name+ofTheCommand, whyOf(c.tool.IsPlace(name), key), e)
 }
 
-func (c *coverage) checkValues(values []*document.Node, key configgen.Key, command string) {
+func (c *coverage) checkValues(values []*document.Node, key configgen.Key, command, ofTheCommand string, runs []vectorcase.Case) {
 	name := key.Name
 
 	for _, value := range values {
@@ -310,17 +345,17 @@ func (c *coverage) checkValues(values []*document.Node, key configgen.Key, comma
 				used = key.Default
 			}
 
-			return c.reads(o.Run[0], name) && strings.EqualFold(used, value.Value)
+			return strings.EqualFold(used, value.Value)
 		}
 
-		if slices.ContainsFunc(c.successful(""), uses) {
+		if slices.ContainsFunc(runs, uses) {
 			continue
 		}
 
 		e := c.exampleOf(command, "reads_"+rustname.Snake(name)+"_"+rustname.Snake(value.Value))
 		e.words = append(slices.DeleteFunc(e.words, func(word string) bool { return strings.HasPrefix(word, "--"+key.Flag+"=") }), "--"+key.Flag+"="+value.Value)
 
-		c.report(value, fmt.Sprintf("value %s of the parameter %s", value.Value, name),
+		c.report(value, fmt.Sprintf("value %s of the parameter %s%s", value.Value, name, ofTheCommand),
 			"Only a successful run with this value shows what the value does.", e)
 	}
 }
@@ -349,7 +384,8 @@ func (c *coverage) checkError(at field, declared clirust.DeclaredError) {
 
 	e := c.exampleOf(c.tool.Tool.Commands[own].Name, "refuses_"+rustname.Snake(declared.Name))
 	e.stdout = ""
-	e.stderr = c.tool.Tool.Name + ": <the action>: " + strings.NewReplacer("{", "<", "}", ">").Replace(declared.Message) + "\n"
+	e.stderr = c.tool.Tool.Name + ": " + vectorcase.OpenPart("the action") + ": " +
+		valueOfAMessage.ReplaceAllString(declared.Message, vectorcase.OpenPart("$1")) + "\n"
 
 	c.report(at.key, "error "+declared.Name,
 		"Only a run that ends with this error shows that a command refuses. Pick the command that refuses.", e)
@@ -373,12 +409,35 @@ func (c *coverage) provesParameter(o vectorcase.Case, key configgen.Key) bool {
 			}
 		}
 
-		return slices.ContainsFunc(append([]string{o.Stdout}, o.Run...), func(text string) bool { return strings.Contains(text, mark) })
+		typed := slices.ContainsFunc(o.Run, func(word string) bool { return strings.Contains(word, mark) })
+
+		return !typed && strings.Contains(o.Stdout, mark)
 	}
 
 	value, given := c.valueIn(o, key)
 
-	return given && (key.Required || value != defaultOf(key))
+	return given && (key.Required || parsed(value, key.Type) != parsed(defaultOf(key), key.Type))
+}
+
+func parsed(text string, kind configgen.Type) string {
+	switch kind {
+	case configgen.TypeInt:
+		if number, err := strconv.ParseInt(text, 10, 64); err == nil {
+			return strconv.FormatInt(number, 10)
+		}
+	case configgen.TypeBool:
+		if value, err := strconv.ParseBool(strings.ToLower(text)); err == nil {
+			return strconv.FormatBool(value)
+		}
+	case configgen.TypeDuration:
+		if duration, err := time.ParseDuration(text); err == nil {
+			return duration.String()
+		}
+	case configgen.TypeMap:
+		return strings.Join(slices.Sorted(strings.SplitSeq(text, ",")), ",")
+	}
+
+	return text
 }
 
 func defaultOf(key configgen.Key) string {
@@ -395,10 +454,18 @@ func defaultOf(key configgen.Key) string {
 func textOf[V any](entries map[string]V) string {
 	parts := []string{}
 	for _, name := range slices.Sorted(maps.Keys(entries)) {
-		parts = append(parts, fmt.Sprintf("%s=%v", name, entries[name]))
+		parts = append(parts, name+"="+scalarText(entries[name]))
 	}
 
 	return strings.Join(parts, ",")
+}
+
+func scalarText(held any) string {
+	if number, isNumber := held.(float64); isNumber {
+		return strconv.FormatFloat(number, 'f', -1, 64)
+	}
+
+	return fmt.Sprint(held)
 }
 
 func (c *coverage) filesOf(o vectorcase.Case) map[string]string {
@@ -441,14 +508,14 @@ func (c *coverage) valueIn(o vectorcase.Case, key configgen.Key) (string, bool) 
 	case []any:
 		parts := make([]string, 0, len(held))
 		for _, part := range held {
-			parts = append(parts, fmt.Sprint(part))
+			parts = append(parts, scalarText(part))
 		}
 
 		return strings.Join(parts, ","), true
 	case map[string]any:
 		return textOf(held), true
 	default:
-		return fmt.Sprint(held), true
+		return scalarText(held), true
 	}
 }
 
@@ -495,23 +562,28 @@ func pathOf(text string) string {
 
 func (c *coverage) fileOf(parameter string) vectorcase.File {
 	key := c.key(parameter)
+	entry := vectorcase.OpenPart("parameter") + ": " + vectorcase.OpenPart("value") + "\n"
 
 	switch {
 	case key.ConfigFile && key.Default == "":
-		return vectorcase.File{Path: c.firstDirectory() + "/<name of a file>", Text: "<parameter>: <value>\n"}
+		return vectorcase.File{Path: fileIn(c.firstDirectory()), Text: entry}
 	case key.ConfigFile:
-		return vectorcase.File{Path: pathOf(key.Default), Text: "<parameter>: <value>\n"}
+		return vectorcase.File{Path: pathOf(key.Default), Text: entry}
 	case c.tool.IsDirectory(parameter):
-		return vectorcase.File{Path: parameter + "/<name of a file>", Text: "<text of the file>\n"}
+		return vectorcase.File{Path: fileIn(parameter), Text: vectorcase.OpenPart("text of the file") + "\n"}
 	default:
-		return vectorcase.File{Path: parameter, Text: "#!/bin/sh\n<the lines that answer like the program>\n"}
+		return vectorcase.File{Path: parameter, Text: "#!/bin/sh\n" + vectorcase.OpenPart("the lines that answer like the program") + "\n"}
 	}
+}
+
+func fileIn(directory string) string {
+	return directory + "/" + vectorcase.OpenPart("name of a file")
 }
 
 func (c *coverage) firstDirectory() string {
 	at := slices.IndexFunc(c.tool.Keys, func(k configgen.Key) bool { return c.tool.IsDirectory(k.Name) })
 	if at == -1 {
-		return "<a parameter with format: directory>"
+		return vectorcase.OpenPart("a parameter with format: directory")
 	}
 
 	return c.tool.Keys[at].Name
@@ -519,7 +591,7 @@ func (c *coverage) firstDirectory() string {
 
 func (c *coverage) exampleOf(command, does string) example {
 	entry, _ := c.tool.Tool.Command(command)
-	e := example{name: rustname.Snake(command) + "_" + does, words: []string{command}, stdout: "<the output of the command>\n"}
+	e := example{name: rustname.Snake(command) + "_" + does, words: []string{command}, stdout: vectorcase.OpenPart("the output of the command") + "\n"}
 
 	for _, name := range entry.Parameters {
 		key := c.key(name)
@@ -527,7 +599,7 @@ func (c *coverage) exampleOf(command, does string) example {
 		switch {
 		case !key.Required || c.tool.IsPlace(name):
 		case key.ConfigFile:
-			e.words = append(e.words, "--"+key.Flag+"={"+c.firstDirectory()+"}/<name of a file>")
+			e.words = append(e.words, "--"+key.Flag+"="+fileIn("{"+c.firstDirectory()+"}"))
 			e.files = append(e.files, c.fileOf(name))
 		default:
 			e.words = append(e.words, wordOf(key))
@@ -550,13 +622,13 @@ func wordOf(key configgen.Key) string {
 
 		return "--" + key.Flag + "=" + key.Values[max(other, 0)]
 	case configgen.TypeMap:
-		return "--" + key.Flag + "=<name>=<text>"
+		return "--" + key.Flag + "=" + vectorcase.OpenPart("name") + "=" + vectorcase.OpenPart("text")
 	case configgen.TypeInt:
-		return "--" + key.Flag + "=<number>"
+		return "--" + key.Flag + "=" + vectorcase.OpenPart("number")
 	case configgen.TypeDuration:
-		return "--" + key.Flag + "=<duration>"
+		return "--" + key.Flag + "=" + vectorcase.OpenPart("duration")
 	default:
-		return "--" + key.Flag + "=<text>"
+		return "--" + key.Flag + "=" + vectorcase.OpenPart("text")
 	}
 }
 
@@ -587,7 +659,7 @@ func (e example) text() string {
 	}
 
 	if e.writes != "" {
-		lines = append(lines, "    files:", "      "+e.writes+"/<name of a file>: \"<text of the file>\\n\"")
+		lines = append(lines, "    files:", "      "+fileIn(e.writes)+": "+configgen.Quote(vectorcase.OpenPart("text of the file")+"\n"))
 	}
 
 	return strings.Join(lines, "\n") + "\n"
@@ -599,12 +671,15 @@ func checkCasesRunInTheSandbox(rootDir string, tests []entry) []Finding {
 	}
 
 	for _, stage := range tests {
-		args, _ := stage.Spec["args"].([]any)
-		if stage.Spec["command"] != "bwrap" || len(args) == 0 {
-			continue
+		command, _ := stage.Spec["command"].(string)
+		held, _ := stage.Spec["args"].([]any)
+		words := make([]string, 0, len(held))
+
+		for _, word := range held {
+			words = append(words, fmt.Sprint(word))
 		}
 
-		if program, _ := args[len(args)-1].(string); strings.HasSuffix(program, "/examples/cases") {
+		if vectorcase.IsStage(command, words) {
 			return nil
 		}
 	}
@@ -612,6 +687,6 @@ func checkCasesRunInTheSandbox(rootDir string, tests []entry) []Finding {
 	return []Finding{{
 		Rule:    "forge-lint-cases-outside-of-the-sandbox",
 		Path:    vectorcase.Path,
-		Message: "no test stage of forge.yaml starts bwrap with the program examples/cases, copy the stage from docs/usage.md of vectors-rust",
+		Message: "no test stage of forge.yaml builds the cases and runs them in the documented sandbox, copy the stage from docs/usage.md of vectors-rust and change only the directory after --target-dir and before /debug",
 	}}
 }
