@@ -17,10 +17,10 @@
         - git -C other commit --quiet --message two
       takes: { from: HEAD, to: next, message: move }
       shows:
-        - "change SANDBOX/repository/file: one becomes two"
-        - "remove SANDBOX/repository/removed: old becomes nothing"
-        - "create SANDBOX/repository/script: nothing becomes run"
-        - move refs/heads/main in SANDBOX/repository to HASH
+        - "change tracked SANDBOX/repository/file: one becomes two"
+        - "remove tracked SANDBOX/repository/removed: old becomes nothing"
+        - "create tracked SANDBOX/repository/script: nothing becomes run"
+        - "move the branch in SANDBOX/repository: refs/heads/main to HASH"
       then:
         - { run: "git -C repository status --short", prints: "" }
         - { run: "git -C repository log --format=%s", prints: "two\none" }
@@ -33,10 +33,10 @@
     - given: *built
       takes: { from: HEAD, to: next, message: move }
       shows:
-        - "change SANDBOX/repository/file: one becomes two"
-        - "remove SANDBOX/repository/removed: old becomes nothing"
-        - "create SANDBOX/repository/script: nothing becomes run"
-        - move refs/heads/main in SANDBOX/repository to HASH
+        - "change tracked SANDBOX/repository/file: one becomes two"
+        - "remove tracked SANDBOX/repository/removed: old becomes nothing"
+        - "create tracked SANDBOX/repository/script: nothing becomes run"
+        - "move the branch in SANDBOX/repository: refs/heads/main to HASH"
     - given: ["printf three > other/file", "git -C other commit --quiet --all --message three", "printf mine > repository/file"]
       takes: { from: HEAD, to: next, message: move }
       refuses: SANDBOX/repository/file was edited in the meantime, start the command again
@@ -102,10 +102,10 @@
     - given: ["printf staged > repository/file", "printf new > repository/new", "git -C repository add file new", "printf one > repository/file", "rm repository/new"]
       takes: { from: HEAD, to: next, message: move }
       shows:
-        - "change SANDBOX/repository/file: one becomes two"
-        - "remove SANDBOX/repository/removed: old becomes nothing"
-        - "create SANDBOX/repository/script: nothing becomes run"
-        - move refs/heads/main in SANDBOX/repository to HASH
+        - "change tracked SANDBOX/repository/file: one becomes two"
+        - "remove tracked SANDBOX/repository/removed: old becomes nothing"
+        - "create tracked SANDBOX/repository/script: nothing becomes run"
+        - "move the branch in SANDBOX/repository: refs/heads/main to HASH"
         - "forget the staged version of file in SANDBOX/repository: staged becomes nothing"
         - "forget the staged version of new in SANDBOX/repository: new becomes nothing"
       then:
@@ -121,10 +121,10 @@
         - printf mine > repository/.notes.sample-tool-2026
       takes: { from: HEAD, to: next, message: move }
       shows:
-        - "change SANDBOX/repository/file: one becomes two"
-        - "remove SANDBOX/repository/removed: old becomes nothing"
-        - "create SANDBOX/repository/script: nothing becomes run"
-        - move refs/heads/main in SANDBOX/repository to HASH
+        - "change tracked SANDBOX/repository/file: one becomes two"
+        - "remove tracked SANDBOX/repository/removed: old becomes nothing"
+        - "create tracked SANDBOX/repository/script: nothing becomes run"
+        - "move the branch in SANDBOX/repository: refs/heads/main to HASH"
         - leave deep/.file.sample-tool-1798069249955111041 out of the commit in SANDBOX/repository
       then:
         - { run: "cat repository/deep/.file.sample-tool-1798069249955111041", prints: kept }
@@ -143,5 +143,5 @@
         - git -C other commit --quiet --message two
       takes: { from: HEAD, to: next, message: move }
       shows:
-        - "create \"SANDBOX/repository/red\\u{1b}[31m name\": nothing becomes two"
-        - move refs/heads/main in SANDBOX/repository to HASH
+        - "create tracked \"SANDBOX/repository/red\\u{1b}[31m name\": nothing becomes two"
+        - "move the branch in SANDBOX/repository: refs/heads/main to HASH"

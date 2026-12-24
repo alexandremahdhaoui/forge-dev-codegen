@@ -547,7 +547,7 @@ func Generate(opts Options) ([]File, error) {
 		},
 		func() error { return add(path.Join("src", "config", "mod.rs"), "config_mod", p) },
 		func() error {
-			return add(path.Join("src", "bin", "zz_generated_"+p.BinaryIdent+".rs"), "main", p)
+			return add(path.Join("src", "bin", "zz_generated_"+p.BinaryIdent+".rs"), p.mainTemplate(), p)
 		},
 	}
 
@@ -641,12 +641,14 @@ type specProperty struct {
 	Flag         string        `json:"x-flag,omitempty"`
 	Secret       bool          `json:"x-secret,omitempty"`
 	RequiredWhen *requiredWhen `json:"x-required-when,omitempty"`
+	Commands     []string      `json:"x-commands,omitempty"`
 }
 
 type specSchema struct {
-	Type       string                  `json:"type"`
-	Required   []string                `json:"required,omitempty"`
-	Properties map[string]specProperty `json:"properties"`
+	Type       string         `json:"type"`
+	Required   []string       `json:"required,omitempty"`
+	Properties map[string]any `json:"properties"`
+	Commands   []string       `json:"x-commands,omitempty"`
 }
 
 type specComponents struct {
@@ -681,12 +683,18 @@ func FlagName(key string) string {
 }
 
 func ConfigSpec(p plan) (string, error) {
-	properties := map[string]specProperty{}
+	properties := map[string]any{}
 	required := []string{}
 
 	for _, key := range p.Keys {
 		if key.Required {
 			required = append(required, key.Key)
+		}
+
+		if key.Property != nil {
+			properties[key.Key] = parameterProperty(key, p.Binary)
+
+			continue
 		}
 
 		property := specProperty{
@@ -696,6 +704,7 @@ func ConfigSpec(p plan) (string, error) {
 			Flag:         FlagName(key.Key),
 			Secret:       key.Secret,
 			RequiredWhen: key.RequiredWhen,
+			Commands:     key.Commands,
 		}
 
 		if key.Default != nil {
@@ -711,7 +720,7 @@ func ConfigSpec(p plan) (string, error) {
 		Info:    specInfo{Title: p.Binary + " config", Version: "0.1.0"},
 		Components: specComponents{
 			Schemas: map[string]specSchema{
-				"Spec": {Type: "object", Required: required, Properties: properties},
+				"Spec": {Type: "object", Required: required, Properties: properties, Commands: p.commandNames()},
 			},
 		},
 	}
@@ -812,7 +821,25 @@ fn main() {
         std::process::exit(1);
     }
 }
+{{ template "error_chain" }}
+{{ if .Drivers }}async {{ end }}fn run() -> anyhow::Result<()> {
+    let mut args = Vec::new();
 
+    for (at, word) in std::env::args_os().enumerate().skip(1) {
+        match word.into_string() {
+            Ok(word) => args.push(word),
+            Err(_) => return Err(anyhow::anyhow!("reading the argument {at}: it is not UTF-8 text")),
+        }
+    }
+
+    {{ if .Drivers }}let config = {{ end }}{{ .ConfigType }}::load(&args).context("loading the configuration")?;
+{{ template "ports" . }}{{ template "controllers" . }}
+{{- if .Drivers }}{{ template "serve" . }}{{ end }}
+    Ok(())
+}
+{{ end -}}
+
+{{- define "error_chain" }}
 fn error_chain(error: &dyn std::error::Error) -> String {
     let mut parts = vec![error.to_string()];
     let mut source = error.source();
@@ -824,12 +851,9 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 
     parts.join(": ")
 }
+{{ end -}}
 
-{{ if .Drivers }}async {{ end }}fn run() -> anyhow::Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-
-    {{ if .Drivers }}let config = {{ end }}{{ .ConfigType }}::load(&args).context("loading the configuration")?;
-{{ range .Ports }}
+{{- define "ports" }}{{ range .Ports }}
     let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> = match config.{{ .ConfigVar }}.as_str() {
 {{- range .Candidates }}
         "{{ .Name }}" => Arc::new(
@@ -848,19 +872,16 @@ fn error_chain(error: &dyn std::error::Error) -> String {
             "building {{ .Trait }}: {other:?} names no adapter, the adapters are {{ .Names }}"
         ),
     };
-{{ end }}
-{{- range .Controllers }}
+{{ end }}{{ end -}}
+
+{{- define "controllers" }}{{ range .Controllers }}
     let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> =
         Arc::new({{ .Impl }}::new({{ .PortsType }} {
 {{- range .PortVars }}
             {{ . }}: {{ . }}.clone(),
 {{- end }}
         }));
-{{ end }}
-{{- if .Drivers }}{{ template "serve" . }}{{ end }}
-    Ok(())
-}
-{{ end -}}
+{{ end }}{{ end -}}
 
 {{- define "serve" }}
     let mut servers = tokio::task::JoinSet::new();

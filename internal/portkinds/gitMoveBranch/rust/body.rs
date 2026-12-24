@@ -56,8 +56,8 @@ impl Restore for GitMoveBranchChange {
             message: self.request.message.clone(),
         };
         if plan.change_state(programs, State::GitBranch(branch), old.clone().into_bytes(), new.clone().into_bytes())? {
-            let target = format!("{} in {repository} to {new}", quoted(&reference));
-            plan.show(ShownChange::without_content("move", target));
+            let target = format!("{repository}: {} to {new}", quoted(&reference));
+            plan.show(ShownChange::without_content("move the branch in", target));
             for name in git.files_left_by_runs(&from)? {
                 let target = format!("{} out of the commit in {repository}", quoted(&name));
                 plan.show(ShownChange::without_content("leave", target));

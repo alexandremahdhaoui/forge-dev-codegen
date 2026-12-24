@@ -1,6 +1,7 @@
 kind: runProgram
 undo: impossible
 function: run_program_{program}
+shows: ["start {program}"]
 spec:
   program: { type: program }
 takes:

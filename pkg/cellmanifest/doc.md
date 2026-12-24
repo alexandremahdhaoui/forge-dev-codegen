@@ -1,7 +1,7 @@
 # Cell manifest
 
 The cell manifest is the contract between a transport engine and hexagonal-rust.
-One schema. Three writers. One reader. Any language.
+One schema serves every writer and every reader, in any language.
 
 A transport engine generates a cell inside a service crate. It knows what that
 cell holds. hexagonal-rust generates `lib.rs`, the root layer modules and main.
@@ -37,6 +37,18 @@ The manifest lists what the cell provides and what it needs.
   it and its `fields`. Each field carries its `name`, its proto `number`, its
   `kind` among `scalar` and `message`, `repeated`, and the `scalar` type or
   the `message` name it holds
+- `provides.tool` the commands of a command line program. `name` is the name
+  of the program. `parameters` holds one property of the config spec for each
+  parameter. A property with the format `directory` or `program` is a path in
+  Rust, and hexagonal-rust writes the property into the config spec without
+  the format. Each entry of `commands` carries its `name`, its `description`,
+  every parameter that the command reads under `parameters`, the parameters of
+  its input struct under `input`, the parameters of its settings struct under
+  `settings` in the order of the struct, and the ports of other cells under
+  `ports`. `reads` and `changes` say which functions the ports of the command
+  hold. `preview` names the command whose changes the command only prints.
+  hexagonal-rust derives the types from the name of the command, such as
+  `WriteController` and `WriteDriver`. One crate holds one tool
 - `requires.ports` a port trait the cell needs somebody else to declare
 - `buildScript` the cargo build script the cell emits, as a path relative to
   the cell. Optional. The name starts with `zz_generated`. hexagonal-rust
@@ -64,7 +76,7 @@ lose precision past that point.
 
 | Role | Who |
 |---|---|
-| writer | rest-rust, grpc-rust-tonic, udp-rust |
+| writer | rest-rust, grpc-rust-tonic, udp-rust, tui-rust, cli-rust-clap |
 | reader | hexagonal-rust, udp-rust for a client gate, vectors-rust for the grant of a client gate |
 
 `Read`, `Parse` and `Write` move the file. `ReadAll` reads the manifest of

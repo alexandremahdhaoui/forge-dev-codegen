@@ -35,7 +35,7 @@ components:
         layout:
           type: object
           additionalProperties: true
-          description: The kind's layout. commands decides the subcommands.
+          description: The kind's layout. commands decides the subcommands of a program without wiringSpec. cell names the module directory of a program with wiringSpec and defaults to cli.
         runtime:
           type: object
           additionalProperties: true
@@ -43,6 +43,9 @@ components:
         openapiSpec:
           type: string
           description: The raw OpenAPI document. Unused here; forge-dev core derives the manifest from it.
+        wiringSpec:
+          type: string
+          description: The commands, the text of the file cli.yaml that wiring.specPath names. The file carries the parameters and the commands of the program.
         checksum:
           type: string
           description: The source checksum forge-dev computed. Stamped into the emitted header.
@@ -72,5 +75,8 @@ components:
           description: The emitted files. forge-dev core writes them.
           items:
             $ref: "#/components/schemas/GeneratedFile"
+        manifest:
+          type: boolean
+          description: True when the answer carries the cell manifest zz_generated_cell.yaml.
       required:
         - files

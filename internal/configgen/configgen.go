@@ -3,10 +3,11 @@ package configgen
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 	"text/template"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 type File struct {
@@ -38,27 +39,33 @@ func Emit(language, pkg string, b Binary) (File, error) {
 }
 
 func refuseRustOnly(language string, b Binary) error {
+	if len(b.Commands) > 0 {
+		return fmt.Errorf("the Spec schema names x-commands and the %s emitter has no such rule yet", language)
+	}
+
 	for _, k := range b.Config {
 		feature := ""
 
 		switch {
 		case k.RequiredWhen != nil:
-			feature = fmt.Sprintf("is required only when %s is %s", k.RequiredWhen.Key, k.RequiredWhen.Equals)
+			feature = "x-required-when"
+		case k.Filled:
+			feature = "minLength"
 		case k.Type == TypeEnum:
-			feature = "is an enum"
+			feature = "enum"
 		case k.Type == TypeList:
-			feature = "is a list"
+			feature = "type: array"
 		case k.Type == TypeMap:
-			feature = "is a map"
+			feature = "type: object"
 		case k.ConfigFile:
-			feature = "names a config file"
+			feature = "format: " + formatConfigFile
 		case len(k.References()) > 0:
-			feature = "derives its default from another key"
+			feature = "a default that names another key"
 		default:
 			continue
 		}
 
-		return fmt.Errorf("key %q %s and the %s emitter has no such rule yet", k.Name, feature, language)
+		return fmt.Errorf("key %q carries %s and the %s emitter has no such rule yet", k.Name, feature, language)
 	}
 
 	return nil
@@ -73,12 +80,40 @@ func render(tmpl *template.Template, path string, data map[string]any) (File, er
 	return File{Path: path, Content: buf.String()}, nil
 }
 
-func fieldName(s string) string {
-	return strings.ToLower(surface.Snake(s))
+func (b Binary) Secrets() []Key {
+	return slices.DeleteFunc(slices.Clone(b.Config), func(k Key) bool { return !k.Secret })
 }
 
-func quote(s string) string {
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\t", `\t`).Replace(s) + `"`
+func fieldName(s string) string {
+	return rustname.Snake(s)
+}
+
+func OneLine(text string) string {
+	return strings.Join(strings.Fields(text), " ")
+}
+
+func Quote(text string) string {
+	var b strings.Builder
+
+	for _, r := range text {
+		switch {
+		case r == '\\' || r == '"':
+			b.WriteRune('\\')
+			b.WriteRune(r)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r < ' ' || r == 0x7f:
+			fmt.Fprintf(&b, `\x%02x`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+
+	return `"` + b.String() + `"`
 }
 
 func header(comment string) string {

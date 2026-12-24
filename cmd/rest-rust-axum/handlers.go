@@ -22,6 +22,7 @@ import (
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restspec"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 )
 
 // NewHandlers wires the generate tool: the model's OpenAPI paths decide
@@ -31,6 +32,10 @@ import (
 func NewHandlers() Handlers {
 	return Handlers{
 		Generate: func(_ context.Context, input GenerateInput) (*GenerateOutput, error) {
+			if err := spectext.RefuseDirectionChange(input); err != nil {
+				return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
+			}
+
 			if input.Kind != "rest-api" {
 				return nil, fmt.Errorf("emitting %q: rest-rust-axum fills the rest-api cell only", input.Kind)
 			}

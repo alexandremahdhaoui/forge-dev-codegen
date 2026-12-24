@@ -61,8 +61,48 @@
         "drivers": { "type": "array", "items": { "$ref": "#/$defs/driver" } },
         "adapters": { "type": "array", "items": { "$ref": "#/$defs/adapter" } },
         "controllers": { "type": "array", "items": { "$ref": "#/$defs/controller" } },
-        "ports": { "type": "array", "items": { "$ref": "#/$defs/port" } }
+        "ports": { "type": "array", "items": { "$ref": "#/$defs/port" } },
+        "tool": { "$ref": "#/$defs/tool" }
       }
+    },
+    "parameterList": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" }
+    },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description", "commands"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "parameters": {
+          "type": "object",
+          "propertyNames": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
+          "additionalProperties": { "type": "object" }
+        },
+        "commands": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/command" } }
+      }
+    },
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description"],
+      "properties": {
+        "name": { "$ref": "#/$defs/commandName" },
+        "description": { "type": "string" },
+        "parameters": { "$ref": "#/$defs/parameterList" },
+        "input": { "$ref": "#/$defs/parameterList" },
+        "settings": { "$ref": "#/$defs/parameterList" },
+        "ports": { "$ref": "#/$defs/traitList" },
+        "reads": { "type": "boolean" },
+        "changes": { "type": "boolean" },
+        "preview": { "$ref": "#/$defs/commandName" }
+      }
+    },
+    "commandName": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
     },
     "requires": {
       "type": "object",
@@ -119,6 +159,7 @@
       "properties": {
         "trait": { "$ref": "#/$defs/rustIdent" },
         "module": { "$ref": "#/$defs/modulePath" },
+        "infallible": { "type": "boolean" },
         "rpcs": { "type": "array", "items": { "$ref": "#/$defs/rpc" } }
       }
     },

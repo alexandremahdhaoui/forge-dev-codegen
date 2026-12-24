@@ -5,11 +5,16 @@ import (
 	"fmt"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/chartgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 )
 
 func NewHandlers() Handlers {
 	return Handlers{
 		Generate: func(_ context.Context, input GenerateInput) (*GenerateOutput, error) {
+			if err := spectext.RefuseDirectionChange(input); err != nil {
+				return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
+			}
+
 			if input.Kind != "chart" {
 				return nil, fmt.Errorf("emitting %q: chart-gen fills the chart cell only", input.Kind)
 			}

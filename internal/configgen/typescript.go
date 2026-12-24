@@ -1,6 +1,7 @@
 package configgen
 
 import (
+	"strings"
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
@@ -12,13 +13,21 @@ func emitTypeScript(b Binary) (File, error) {
 		return File{}, err
 	}
 
-	return render(tsTmpl, "zz_generated.config.ts", map[string]any{"Header": header("//"), "Binary": b})
+	return render(tsTmpl, "zz_generated.config.ts", map[string]any{
+		"Header":  header("//"),
+		"Binary":  b,
+		"Secrets": b.Secrets(),
+	})
 }
 
 var tsFuncs = template.FuncMap{
 	"pascal": rustname.Pascal,
 	"camel":  surface.Camel,
-	"quote":  quote,
+	"quote":  Quote,
+	"comment": func(text string) string {
+		return strings.ReplaceAll(text, "*/", `*\/`)
+	},
+	"flags": secretFlags,
 	"tstype": func(t Type) string {
 		switch t {
 		case TypeInt, TypeDuration:
@@ -88,6 +97,12 @@ function parseFlags(args: readonly string[], known: Record<string, boolean>): Re
     const name = eq === -1 ? body : body.slice(0, eq);
 
     if (!Object.hasOwn(known, name)) {
+{{- if .Secrets}}
+      const secret = [{{flags .Secrets}}].find((flag) => name.startsWith(flag));
+      if (secret !== undefined) {
+        throw new UnknownFlagError(` + "`checking flag \"${secret} hidden\"`" + `);
+      }
+{{end}}
       throw new UnknownFlagError(` + "`checking flag ${JSON.stringify(name)}`" + `);
     }
 
@@ -105,11 +120,22 @@ function parseFlags(args: readonly string[], known: Record<string, boolean>): Re
 
   return out;
 }
+{{- if .Secrets}}
+
+/** Parse a secret value and keep it out of the error message. */
+function parseSecret<T>(name: string, kind: string, parse: () => T): T {
+  try {
+    return parse();
+  } catch {
+    throw new ConfigError(` + "`parsing ${name} hidden as ${kind}`" + `);
+  }
+}
+{{- end}}
 {{with .Binary}}
 /** Config for {{.Name}}. */
 export type {{pascal .Name}}Config = {
 {{- range .Config}}
-  /** {{.Doc}} */
+  /** {{comment .Doc}} */
   readonly {{camel .Name}}: {{tstype .Type}};
 {{- end}}
 };
@@ -139,26 +165,31 @@ export function load{{pascal .Name}}Config(args: readonly string[]): {{pascal .N
   }
 {{- end}}
 
-  return {
+  {{if $.Secrets}}const config: {{pascal .Name}}Config ={{else}}return{{end}} {
 {{- range .Config}}
-{{- if eq (printf "%s" .Type) "duration"}}
-    {{camel .Name}}: parseDurationMs(raw{{pascal .Name}}),
-{{- else if eq (tstype .Type) "number"}}
-    {{camel .Name}}: parseInt10({{quote .Name}}, raw{{pascal .Name}}),
-{{- else if eq (tstype .Type) "boolean"}}
-    {{camel .Name}}: parseBool(raw{{pascal .Name}}),
+{{- if and .Secret (ne .Type "string")}}
+    {{camel .Name}}: parseSecret({{quote .Name}}, "{{.Type}}", () => {{template "parse" .}}),
 {{- else}}
-    {{camel .Name}}: raw{{pascal .Name}},
+    {{camel .Name}}: {{template "parse" .}},
 {{- end}}
 {{- end}}
   };
+{{- if $.Secrets}}
+
+  const shown = (): unknown => JSON.parse({{camel .Name}}ConfigJson(config));
+
+  return Object.defineProperties(config, {
+    toJSON: { value: shown },
+    [Symbol.for("nodejs.util.inspect.custom")]: { value: shown },
+  });
+{{- end}}
 }
 
 /** Render the resolved config in the canonical cross language form. */
 export function {{camel .Name}}ConfigJson(c: {{pascal .Name}}Config): string {
   const ordered: Record<string, unknown> = {};
 {{- range .Config}}
-  ordered[{{quote .Name}}] = c.{{camel .Name}};
+  ordered[{{quote .Name}}] = {{if .Secret}}"hidden"{{else}}c.{{camel .Name}}{{end}};
 {{- end}}
 
   const keys = Object.keys(ordered).sort();
@@ -166,4 +197,11 @@ export function {{camel .Name}}ConfigJson(c: {{pascal .Name}}Config): string {
 
   return ` + "`{${pairs.join(\",\")}}`" + `;
 }
-{{end}}`))
+{{end}}
+{{- define "parse"}}
+{{- if eq (printf "%s" .Type) "duration"}}parseDurationMs(raw{{pascal .Name}})
+{{- else if eq (tstype .Type) "number"}}parseInt10({{quote .Name}}, raw{{pascal .Name}})
+{{- else if eq (tstype .Type) "boolean"}}parseBool(raw{{pascal .Name}})
+{{- else}}raw{{pascal .Name}}
+{{- end}}
+{{- end}}`))

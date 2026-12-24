@@ -39,6 +39,22 @@ fn a_finished_run_reaches_the_wanted_state_and_a_second_run_changes_nothing() {
 }
 
 #[test]
+fn the_record_differs_from_the_disk_only_after_an_edit_or_a_removal() {
+    let sandbox = Sandbox::new();
+    finish(sandbox.apply());
+    let differing = |expected: &[&str]| {
+        let paths: Vec<String> = expected.iter().map(|name| sandbox.home.join(name).display().to_string()).collect();
+        let output = text(&finish(sandbox.command(&["differing"])));
+        assert!(output.lines().any(|line| line == format!("{paths:?}")), "{paths:?}\n{output}");
+    };
+    differing(&[]);
+    put(&sandbox.home.join(".bashrc"), 0o444, "edited");
+    fs::remove_file(sandbox.home.join(".local/bin/morning")).unwrap();
+    differing(&[".bashrc", ".local/bin/morning"]);
+    sandbox.delete();
+}
+
+#[test]
 fn the_list_shows_the_old_and_the_new_mode_of_every_file() {
     let sandbox = Sandbox::new();
     let output = text(&finish(sandbox.apply()));

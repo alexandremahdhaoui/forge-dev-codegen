@@ -392,6 +392,17 @@ func TestAProgramWhoseOnlyServerEndsWithoutAnErrorReturnsExitCodeZero(t *testing
 	}
 }
 
+func TestAnArgumentOfAServiceThatIsNotUTF8IsRefusedByItsPlaceAndNeverPrinted(t *testing.T) {
+	binary := lineNode(t)
+
+	out, err := exec.Command(binary, "--driver_spare=false", "--line_addr=typed\xff").CombinedOutput()
+
+	want := "line-node: reading the argument 2: it is not UTF-8 text\n"
+	if code := exitCode(t, err); code != 1 || string(out) != want {
+		t.Errorf("the program returned exit code %d, want 1\n got %q\nwant %q", code, out, want)
+	}
+}
+
 func TestAServerThatCannotStartReturnsExitCodeOneAndTheWholeErrorChain(t *testing.T) {
 	binary := lineNode(t)
 

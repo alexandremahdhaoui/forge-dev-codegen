@@ -7,7 +7,7 @@
         - |
           printf '{"version":1,"files":[{"place":{"root":"%s","name":"file"},"checksum":"0644 %s"}]}' "$PWD/directory" "$(sha256sum directory/file | cut -d ' ' -f 1)" > state/written.json
       takes: { path: file }
-      shows: ["remove SANDBOX/directory/file: hello becomes nothing"]
+      shows: ["remove managed SANDBOX/directory/file: hello becomes nothing"]
       then:
         - { run: "ls -A directory", prints: "" }
         - { run: "grep -c checksum state/written.json || true", prints: "0" }

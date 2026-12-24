@@ -1,6 +1,7 @@
 package portkinds
 
 import (
+	"maps"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -31,6 +32,11 @@ func TestAFunctionKindThatBreaksTheContractIsRefusedNamingTheFaultAndTheAllowedV
 		{"a case with an unknown argument", "readFile", "cases.yaml", "takes: { path: deep/file }", "takes: { name: file }", "it passes name, the kind takes path"},
 		{"a case that leaves out an argument", "readFile", "cases.yaml", "takes: { path: deep/file }", "takes: {}", "it leaves out path, the kind takes path"},
 		{"a read that shows a change", "readFile", "cases.yaml", `answers: "0640 hello"`, "shows: []", "it names answers or refuses, exactly one of them"},
+		{"a change without the words of its list", "writeFile", "kind.yaml", "shows: [\"create {directory}/\", \"change {directory}/\"]\n", "", "it changes something and has no shows, shows holds the words that a command prints for this change"},
+		{"a read that shows words", "readFile", "kind.yaml", "answers: optionalFile", "answers: optionalFile\nshows: [\"read {directory}/\"]", "it only reads, and shows belongs to a kind that changes something"},
+		{"words that no case shows", "writeFile", "kind.yaml", `"create {directory}/"`, `"create {directory}/", "make {directory}/"`, `cases.yaml: no case shows "make {directory}/", which shows of kind.yaml promises`},
+		{"a case whose words are missing", "writeFile", "kind.yaml", `"create {directory}/", `, "", "shows a change without the words change {directory}/ of kind.yaml"},
+		{"words with an unknown setting", "writeFile", "kind.yaml", "create {directory}/", "create {path}/", `shows: "create {path}/" reads {path}, a text here reads one of directory`},
 		{"a check without its text", "writeFile", "cases.yaml", ", prints: hello", "", "an entry of then names run and prints, both of them"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -112,6 +118,79 @@ func TestAKindOfACommandInAServerIsRefusedNamingTheKindsOfAServer(t *testing.T) 
 	want := `port "Files" is of kind "writeFile", which belongs to a command, the kinds of a server are countUp, readClock, readConfig, verifyToken`
 	if err == nil || err.Error() != want {
 		t.Fatalf("want the refusal %q, got %v", want, err)
+	}
+}
+
+func TestTheShownWordsOfAPortNameTheParametersOfTheTool(t *testing.T) {
+	for want, port := range map[string]CommandPort{
+		"create {homeDir}/ | change {homeDir}/": {Kind: "writeFile", Settings: map[string]string{"directory": "homeDir"}},
+		"start {editor}":                        {Kind: "runProgram", Settings: map[string]string{"program": "editor"}},
+		"":                                      {Kind: "readFile", Settings: map[string]string{"directory": "homeDir"}},
+	} {
+		if got := strings.Join(embeddedTable(t).ShownWords(port), " | "); got != want {
+			t.Errorf("%s shows %q, want %q", port.Kind, got, want)
+		}
+	}
+}
+
+func everyChangeOfOneDirectoryAndOneProgram() []CommandPort {
+	return []CommandPort{
+		{Kind: "gitClone", Settings: map[string]string{"directory": "homeDir", "program": "crontabProgram"}},
+		{Kind: "gitMoveBranch", Settings: map[string]string{"repository": "homeDir", "program": "crontabProgram"}},
+		{Kind: "gitPush", Settings: map[string]string{"repository": "homeDir", "program": "crontabProgram"}},
+		{Kind: "removeManagedFile", Settings: map[string]string{"directory": "homeDir"}},
+		{Kind: "runProgram", Settings: map[string]string{"program": "crontabProgram"}},
+		{Kind: "writeCronTable", Settings: map[string]string{"program": "crontabProgram"}},
+		{Kind: "writeFile", Settings: map[string]string{"directory": "homeDir"}},
+		{Kind: "writeManagedFile", Settings: map[string]string{"directory": "homeDir"}},
+	}
+}
+
+func TestEveryKindOfAChangeShowsItsOwnWordsAndNamesItsTarget(t *testing.T) {
+	table := embeddedTable(t)
+	ports := everyChangeOfOneDirectoryAndOneProgram()
+	owners := map[string]string{}
+
+	for _, name := range sortedKeys(table.Functions().kinds) {
+		if table.kinds[name].Undo != "" && !slices.ContainsFunc(ports, func(port CommandPort) bool { return port.Kind == name }) {
+			t.Errorf("the kind %s changes something and is missing in this test", name)
+		}
+	}
+
+	for _, port := range ports {
+		for _, words := range table.ShownWords(port) {
+			if owner, taken := owners[words]; taken {
+				t.Errorf("%s and %s show the same words %q", owner, port.Kind, words)
+			}
+
+			owners[words] = port.Kind
+
+			if !strings.Contains(words, "{homeDir}") && !strings.Contains(words, "{crontabProgram}") {
+				t.Errorf("the words %q of %s name no target", words, port.Kind)
+			}
+		}
+	}
+
+	if _, err := table.ResolveCommands(Rust, writeFileCell(ports...)); err != nil {
+		t.Errorf("one command cannot hold every change: %v", err)
+	}
+}
+
+func TestTwoPortsOfACommandThatShowTheSameWordsAreRefused(t *testing.T) {
+	table := embeddedTable(t)
+	table.kinds = maps.Clone(table.kinds)
+	other := table.kinds["writeManagedFile"]
+	other.Shows = []string{"create"}
+	table.kinds["writeManagedFile"] = other
+
+	_, err := table.ResolveCommands(Rust, writeFileCell(
+		CommandPort{Kind: "writeFile", Settings: map[string]string{"directory": "homeDir"}},
+		CommandPort{Kind: "writeManagedFile", Settings: map[string]string{"directory": "homeDir"}},
+	))
+
+	want := `command "apply": writeFile with directory homeDir shows "create {homeDir}/" and writeManagedFile with directory homeDir shows "create", so nobody can tell the two changes apart`
+	if err == nil || err.Error() != want {
+		t.Fatalf("want %q\ngot  %v", want, err)
 	}
 }
 

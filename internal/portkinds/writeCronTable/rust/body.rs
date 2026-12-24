@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use {{ .CratePath }}adapter::run_cron;
 use {{ .CratePath }}adapter::run_journal::{Plan, Restore, State, Tracked};
+use {{ .CratePath }}adapter::run_names::quoted_path;
 use {{ .CratePath }}adapter::run_programs::{self, Programs};
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}types::run::{ShownChange, WriteCronTableChange};
@@ -35,7 +36,7 @@ impl Restore for WriteCronTableChange {
             plan.show(ShownChange {
                 before: Some(known),
                 after: Some(new),
-                ..ShownChange::without_content("change", "the cron table")
+                ..ShownChange::without_content("change the cron table with", quoted_path(&self.program))
             });
         }
         Ok(())

@@ -289,6 +289,29 @@ build:
       command: cargo
       args: ["build", "--manifest-path", "demo/tui-rust/Cargo.toml"]
 
+  - name: gen-demo-memo-cli
+    src: ./demo/memo/src/cli
+    engine: forge://forge-dev
+
+  - name: gen-demo-memo-rest
+    src: ./demo/memo/src/rest
+    engine: forge://forge-dev
+
+  - name: gen-demo-memo
+    src: ./demo/memo
+    engine: forge://forge-dev
+
+  - name: gen-demo-memo-cases
+    src: ./demo/memo/cases
+    engine: forge://forge-dev
+
+  - name: demo-memo
+    src: ./demo/memo
+    engine: forge://generic-builder
+    spec:
+      command: cargo
+      args: ["build", "--manifest-path", "demo/memo/Cargo.toml", "--target-dir", "demo/memo/target", "--bins"]
+
   - name: gen-demo-authz-session
     src: ./demo/authz-gen/session
     engine: forge://forge-dev
@@ -349,6 +372,38 @@ test:
     spec:
       command: cargo
       args: ["clippy", "--manifest-path", "demo/tui-rust/Cargo.toml", "--all-targets", "--", "-D", "warnings"]
+
+  - name: demo-memo-lint
+    runner: forge://generic-test-runner
+    spec:
+      command: cargo
+      args: ["clippy", "--manifest-path", "demo/memo/Cargo.toml", "--target-dir", "demo/memo/target", "--all-targets", "--", "-D", "warnings"]
+
+  - name: demo-memo-layers
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/layer-check
+    spec:
+      rootDir: demo/memo
+
+  - name: demo-memo-goldenpath
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/goldenpath-lint
+    spec:
+      rootDir: demo/memo
+      layout: rust
+
+  - name: demo-memo-cases
+    runner: forge://generic-test-runner
+    spec:
+      command: sh
+      args:
+        - -c
+        - >-
+          umask 022 && cargo build --manifest-path demo/memo/Cargo.toml --target-dir demo/memo/target --bins --example cases &&
+          exec bwrap --unshare-all --die-with-parent --new-session --clearenv
+          --ro-bind / / --dev /dev --proc /proc
+          --tmpfs /home --tmpfs /root --tmpfs /mnt --tmpfs /run --tmpfs /tmp
+          --ro-bind demo/memo/target/debug /tmp/target
+          --remount-ro /home --remount-ro /root --remount-ro /mnt --remount-ro /run --remount-ro /dev
+          --chdir /tmp /tmp/target/examples/cases
 
   - name: demo-testenv-stack
     runner: forge://generic-test-runner

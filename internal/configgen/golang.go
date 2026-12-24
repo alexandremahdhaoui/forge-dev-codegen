@@ -30,6 +30,7 @@ func emitGo(pkg string, b Binary) (File, error) {
 		"Binary":      b,
 		"NeedStrconv": needStrconv,
 		"NeedTime":    needTime,
+		"Secrets":     b.Secrets(),
 	})
 	if err != nil {
 		return File{}, err
@@ -47,7 +48,8 @@ func emitGo(pkg string, b Binary) (File, error) {
 
 var goFuncs = template.FuncMap{
 	"pascal": rustname.Pascal,
-	"quote":  quote,
+	"quote":  Quote,
+	"flags":  secretFlags,
 	"gotype": func(t Type) string {
 		switch t {
 		case TypeInt:
@@ -90,9 +92,21 @@ var ErrUnknownFlag = fmt.Errorf("unknown flag")
 type {{pascal .Name}}Config struct {
 {{- range .Config}}
 	// {{pascal .Name}} {{.Doc}}
-	{{pascal .Name}} {{gotype .Type}} ` + "`json:{{quote .Name}}`" + `
+	{{pascal .Name}} {{gotype .Type}} ` + "`json:{{if .Secret}}\"-\"{{else}}{{quote .Name}}{{end}}`" + `
 {{- end}}
 }
+{{- if $.Secrets}}
+
+// Format prints the config and hides every secret value.
+func (c {{pascal .Name}}Config) Format(f fmt.State, _ rune) {
+	text, err := c.JSON()
+	if err != nil {
+		text = err.Error()
+	}
+
+	_, _ = fmt.Fprint(f, "{{pascal .Name}}Config", text)
+}
+{{- end}}
 
 // Load{{pascal .Name}}Config resolves config for {{.Name}}.
 //
@@ -134,19 +148,19 @@ func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 {{- if eq (gotype .Type) "int"}}
 		n, err := strconv.Atoi(raw)
 		if err != nil {
-			return c, fmt.Errorf("parsing {{.Name}} %q as int: %w", raw, err)
+			return c, {{if .Secret}}fmt.Errorf("parsing {{.Name}} hidden as int"){{else}}fmt.Errorf("parsing {{.Name}} %q as int: %w", raw, err){{end}}
 		}
 		c.{{pascal .Name}} = n
 {{- else if eq (gotype .Type) "bool"}}
 		b, err := strconv.ParseBool(raw)
 		if err != nil {
-			return c, fmt.Errorf("parsing {{.Name}} %q as bool: %w", raw, err)
+			return c, {{if .Secret}}fmt.Errorf("parsing {{.Name}} hidden as bool"){{else}}fmt.Errorf("parsing {{.Name}} %q as bool: %w", raw, err){{end}}
 		}
 		c.{{pascal .Name}} = b
 {{- else if eq (gotype .Type) "time.Duration"}}
 		d, err := time.ParseDuration(raw)
 		if err != nil {
-			return c, fmt.Errorf("parsing {{.Name}} %q as duration: %w", raw, err)
+			return c, {{if .Secret}}fmt.Errorf("parsing {{.Name}} hidden as duration"){{else}}fmt.Errorf("parsing {{.Name}} %q as duration: %w", raw, err){{end}}
 		}
 		c.{{pascal .Name}} = d
 {{- else}}
@@ -163,7 +177,7 @@ func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 func (c {{pascal .Name}}Config) JSON() (string, error) {
 	m := map[string]any{
 {{- range .Config}}
-		{{quote .Name}}: {{if eq (gotype .Type) "time.Duration"}}c.{{pascal .Name}}.Milliseconds(){{else}}c.{{pascal .Name}}{{end}},
+		{{quote .Name}}: {{if .Secret}}"hidden"{{else if eq (gotype .Type) "time.Duration"}}c.{{pascal .Name}}.Milliseconds(){{else}}c.{{pascal .Name}}{{end}},
 {{- end}}
 	}
 
@@ -192,6 +206,15 @@ func parseFlags(args []string, known map[string]bool) (map[string]string, error)
 		name, value, hasEq := strings.Cut(a, "=")
 		isBool, declared := known[name]
 		if !declared {
+{{- if .Secrets}}
+			for _, secret := range []string{ {{- flags .Secrets -}} } {
+				if strings.HasPrefix(name, secret) {
+					name = secret + " hidden"
+
+					break
+				}
+			}
+{{end}}
 			return nil, fmt.Errorf("checking flag %q: %w", name, ErrUnknownFlag)
 		}
 

@@ -27,6 +27,12 @@ type Merged struct {
 	Adapters      []AdapterEntry
 	RequiredPorts []RequiredPort
 	BuildScripts  []BuildScript
+	Tool          *ToolEntry
+}
+
+type ToolEntry struct {
+	Cell string
+	Tool Tool
 }
 
 type RequiredPort struct {
@@ -100,6 +106,15 @@ func Merge(manifests []Manifest) (Merged, error) {
 
 		if err := mergeAdapters(&merged, cellOfAdapter, m); err != nil {
 			return Merged{}, err
+		}
+
+		if m.Provides.Tool != nil {
+			if merged.Tool != nil {
+				return Merged{}, fmt.Errorf(
+					"the cells %q and %q both provide a tool, one crate holds one tool", merged.Tool.Cell, m.Cell)
+			}
+
+			merged.Tool = &ToolEntry{Cell: m.Cell, Tool: *m.Provides.Tool}
 		}
 
 		if m.BuildScript != "" {

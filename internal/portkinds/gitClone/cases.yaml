@@ -8,7 +8,7 @@
         - git -C remote commit --quiet --message one
         - mkdir directory
       takes: { address: SANDBOX/remote, path: deep/copy }
-      shows: [clone SANDBOX/remote to SANDBOX/directory/deep/copy]
+      shows: ["clone into SANDBOX/directory/deep/copy: SANDBOX/remote"]
       then:
         - { run: "cat directory/deep/copy/file", prints: one }
         - { run: "ls -A directory/deep state", prints: "directory/deep:\ncopy\n\nstate:\nlock" }
