@@ -14,6 +14,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargocrate"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/generatedfile"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 )
 
@@ -29,7 +30,24 @@ func checkCargoManifest(rootDir string, cratesOfEveryLayer []string) ([]Finding,
 		return nil, fmt.Errorf("cargo metadata names no package in %q", rootDir)
 	}
 
-	return append(dependencyFindings(manifest, append(cratesOfEveryLayer, generatedCodeCrates...)), featureFindings(manifest)...), nil
+	return slices.Concat(
+		dependencyFindings(manifest, append(cratesOfEveryLayer, generatedCodeCrates...)),
+		featureFindings(manifest),
+		libraryRootFindings(manifest),
+	), nil
+}
+
+func libraryRootFindings(manifest cargocrate.Crate) []Finding {
+	root := manifest.LibraryRoot()
+	if root == "" || root == "src/lib.rs" {
+		return nil
+	}
+
+	return []Finding{{
+		Rule:    "rust-library-root",
+		Path:    "Cargo.toml",
+		Message: fmt.Sprintf("the library starts in %s, the layer check needs src/lib.rs, remove path from [lib]", root),
+	}}
 }
 
 func dependencyFindings(manifest cargocrate.Crate, ofEveryLayer []string) []Finding {
@@ -204,7 +222,7 @@ func layerFiles(rootDir string, cells []string) ([]rustFile, error) {
 
 				source := string(content)
 
-				generated := carriesGeneratedHeader(source)
+				generated := generatedfile.Is(full, source)
 				if generated {
 					source = strings.ReplaceAll(source, strings.TrimSpace(rustlayers.Implementation(layer)), "")
 				}
@@ -235,13 +253,16 @@ var testOnlyRe = regexp.MustCompile(testAttributeRe.String() + `|#\[\s*cfg_attr\
 
 const cfgPredicate = `(?:(?:not|any|all|target_has_atomic)\s*\(|[\w:]+\s*=[^=]|(?:true|false|debug_assertions|doc|doctest|miri|overflow_checks|proc_macro|test|unix|windows)\s*[,)])`
 
+const cfgWord = `cfg(?:_attr|_select)?`
+
 var hiddenCodeRe = regexp.MustCompile(strings.Join([]string{
-	`#\s*!?\s*\[\s*(?:r#)?(cfg\w*)`,
+	`#\s*!?\s*\[\s*(?:r#)?(` + cfgWord + `)\b`,
 	`(#\s*!?\s*\[\s*path)\b`,
 	`(#\s*!?\s*\[\s*\$(?:\(|\w+\s*[^\w\]:\s]|\w+\s+\w))`,
-	`\b(cfg\w*\s*!)`,
-	`\b(cfg\w*)\s*[(\[{]\s*` + cfgPredicate,
-	`\b(?:std|core)\s*::[^;]*\b(cfg\w*)`,
+	`\b(` + cfgWord + `\s*!)`,
+	`\b(` + cfgWord + `)\s*[(\[{]\s*` + cfgPredicate,
+	`\b(?:std|core)\s*::\s*(?:r#)?(` + cfgWord + `)\b`,
+	`\buse\b[^;]*\b(?:std|core)\b[^;]*\b(` + cfgWord + `)\b`,
 	`\b(include\s*!)`,
 }, "|"))
 
@@ -443,25 +464,47 @@ func portImplementations(file rustFile, traits []string) []Finding {
 	}
 
 	names := strings.Join(traits, "|")
-	implementationRe := regexp.MustCompile(`\bimpl\b[^{};]*(\b(?:` + names + `)|\$\w+)\s+for\b|\b(` + names + `)\s+as\s+_?[A-Za-z]`)
+	implementationRe := regexp.MustCompile(`\bimpl\b[^{};]*(\b(?:` + names + `))\s+for\b|\b(` + names + `)\s+as\s+_?[A-Za-z]`)
 	code := withoutTestItems(file.code)
 
 	var findings []Finding
 
-	for _, found := range implementationRe.FindAllStringSubmatchIndex(code, -1) {
-		trait := found[2:4]
-		if trait[0] < 0 {
-			trait = found[4:6]
-		}
-
+	for _, found := range append(namedMatches(implementationRe, code), implementationsOfMacros(code)...) {
 		findings = append(findings, Finding{
 			Rule:    "rust-hand-written-adapter",
 			Path:    file.path,
-			Message: fmt.Sprintf("line %d implements or renames the port %q, only a generated adapter implements a port", lineOf(code, trait[0]), code[trait[0]:trait[1]]),
+			Message: fmt.Sprintf("line %d implements or renames the port %q, only a generated adapter implements a port", found.line, found.text),
 		})
 	}
 
 	return findings
+}
+
+var (
+	implementationHeadRe = regexp.MustCompile(`\bimpl\b((?:[^{};]|;\s*[*+?])*)`)
+	forRe                = regexp.MustCompile(`\bfor\b\s*(<?)`)
+)
+
+func implementationsOfMacros(code string) []namedMatch {
+	var matches []namedMatch
+
+	for _, head := range implementationHeadRe.FindAllStringSubmatchIndex(code, -1) {
+		text := code[head[2]:head[3]]
+
+		for _, found := range forRe.FindAllStringSubmatchIndex(text, -1) {
+			if found[2] != found[3] {
+				continue
+			}
+
+			if parameter := strings.Index(text[:found[0]], "$"); parameter >= 0 {
+				matches = append(matches, namedMatch{line: lineOf(code, head[2]+parameter), text: strings.TrimSpace(text[parameter:found[0]])})
+			}
+
+			break
+		}
+	}
+
+	return matches
 }
 
 func handWrittenFiles(rootDir string) ([]rustFile, error) {
@@ -481,7 +524,7 @@ func handWrittenFiles(rootDir string) ([]rustFile, error) {
 			return err
 		}
 
-		if carriesGeneratedHeader(string(content)) {
+		if generatedfile.Is(full, string(content)) {
 			return nil
 		}
 

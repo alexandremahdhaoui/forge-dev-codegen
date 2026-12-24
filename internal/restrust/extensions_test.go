@@ -793,3 +793,20 @@ func TestTheGuardedCellWithBothSidesCompilesOnceTheUserWritesTheControllerImplAn
 	runCargo(t, cargo, root, "clippy", "--workspace", "--all-targets", "--", "-D", "warnings")
 	runCargo(t, cargo, root, "test", "--test", "publish")
 }
+
+func TestAControllerWithTheReservedNameAuthenticationIsRefusedNamingTheKeyAndOnlyBesideALogin(t *testing.T) {
+	named := func(spec string) error {
+		_, err := restrust.Generate([]byte(strings.ReplaceAll(spec, "x-controller: greeting", "x-controller: authentication")), restrust.Options{Service: "songe-hello"})
+
+		return err
+	}
+
+	want := `emitting the rest cell: x-controller holds "authentication", which is a reserved word in a document with x-auth, because the engine writes the AuthenticationController itself, choose another name`
+	if err := named(guardedSpec); err == nil || err.Error() != want {
+		t.Errorf("want the refusal %q, got %v", want, err)
+	}
+
+	if err := named(helloSpec); err != nil {
+		t.Errorf("a document without a login refuses the name: %v", err)
+	}
+}

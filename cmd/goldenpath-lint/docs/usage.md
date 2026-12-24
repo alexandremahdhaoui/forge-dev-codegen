@@ -71,8 +71,9 @@ that check.
 | `rust-hidden-code` | a `cfg` other than `cfg(test)`, a macro that builds an attribute from pieces, a `path` attribute and an `include!` in a layer |
 | `rust-clippy-link` | a `clippy.toml` that is not a symbolic link to `zz_generated_clippy.toml` |
 | `rust-module-root` | anything but mod lines and lint attributes in `src/lib.rs` and in the `mod.rs` of a cell |
-| `rust-adapter-uses-adapter` | the word `adapter` or `super` as a part of a path in an adapter or as an argument of a macro that the crate declares, except in test code. A file with the header line of a generator is skipped, because generated adapters share generated files and the engine generated-drift refuses an edit of such a file. `pub(super)` is allowed |
-| `rust-hand-written-adapter` | an adapter file that no generator wrote, and an implementation or a second name of a port trait in any hand written file, except in test code |
+| `rust-adapter-uses-adapter` | the word `adapter` or `super` as a part of a path in an adapter or as an argument of a macro that the crate declares, except in test code. A generated file is skipped, because generated adapters share generated files and the engine generated-drift refuses an edit of such a file. `pub(super)` is allowed |
+| `rust-hand-written-adapter` | an adapter file that no generator wrote, and an implementation or a second name of a port trait in any hand written file, except in test code. A `$` of a macro between `impl` and `for` is refused too, because the text does not show which trait the macro implements |
+| `rust-library-root` | a `path` under `[lib]` that starts the library in another file than `src/lib.rs`, because this file would have no features for the layers |
 
 The generated code uses the crates `chrono`, `prost`, `serde`, `serde_json`,
 `thiserror` and `uuid` in every layer, so these crates are not optional. A repo
@@ -98,8 +99,9 @@ should reach it.
 `src/bin` carries no `mod.rs`. Cargo discovers a binary by name, so no file
 there is ever flagged as unmounted.
 
-A file counts as generated when its name starts with `zz_generated` or its first
-line carries the generator header.
+A file counts as generated only when its name starts with `zz_generated` and its
+first line carries the generator header. A `mod.rs` with this header also counts
+as generated. Every other file counts as hand written, also with a copied header.
 
 ## Output
 

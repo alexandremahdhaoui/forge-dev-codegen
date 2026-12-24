@@ -16,6 +16,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -461,6 +462,24 @@ func ReadManifests(srcDir string, cells []string) ([]cellmanifest.Manifest, erro
 	return manifests, nil
 }
 
+func checkOneLogin(manifests []cellmanifest.Manifest) error {
+	first := ""
+
+	for _, manifest := range manifests {
+		for _, controller := range manifest.Provides.Controllers {
+			switch {
+			case controller.Trait != restrust.AuthenticationController:
+			case first == "":
+				first = manifest.Cell
+			default:
+				return fmt.Errorf("the cells %q and %q both use x-auth, and one crate holds one %s, use x-auth in one rest cell only", first, manifest.Cell, restrust.AuthenticationController)
+			}
+		}
+	}
+
+	return nil
+}
+
 func Generate(opts Options) ([]File, error) {
 	if opts.Service == "" {
 		return nil, fmt.Errorf("emitting the skeleton: the service name is required")
@@ -486,6 +505,10 @@ func Generate(opts Options) ([]File, error) {
 	manifests, err := ReadManifests(opts.SrcDir, opts.Cells)
 	if err != nil {
 		return nil, err
+	}
+
+	if err := checkOneLogin(manifests); err != nil {
+		return nil, fmt.Errorf("emitting the skeleton: %w", err)
 	}
 
 	merged, err := cellmanifest.Merge(manifests)
