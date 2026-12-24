@@ -70,8 +70,9 @@ An entry with a `kind` is a port this cell writes, so the engine emits
 `port/zz_generated_<snake>.rs` holding the trait under mockall automock
 and every adapter the `adapters` list names. The manifest provides it,
 and the controller imports it from this cell. A udp cell holds no
-OpenAPI schemas, so its kinds are the ones that have no settings. Today
-that is `countUp`, whose method `next` answers the next number.
+OpenAPI schemas, so its kinds are the ones that have no settings. `countUp`
+has the method `next`, which answers the next number. `createUuid` has the
+method `create`, which answers a new uuid of version 4.
 
 An entry with no kind names a port **another cell provides**. This cell
 writes none of it. The manifest lists it under `requires.ports` only,

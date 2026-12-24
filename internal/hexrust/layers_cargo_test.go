@@ -40,7 +40,9 @@ layer-main = ["layer-adapter", "layer-controller", "layer-driver", "dep:anyhow",
 anyhow = { version = "1", optional = true }
 axum = { version = "0.8", optional = true }
 chrono = "0.4"
-uuid = { version = "1", features = ["v7"] }
+getrandom = "0.4"
+rand = "0.10"
+uuid = { version = "1", features = ["v4", "v7"] }
 prost = "0.14"
 reqwest = { version = "0.13", default-features = false, optional = true }
 rusqlite = { version = "0.40", features = ["bundled"], optional = true }
@@ -393,6 +395,11 @@ chrono::Utc::today()
 chrono::Local::now()
 chrono::Local::today()
 uuid::Uuid::now_v7()
+uuid::Uuid::new_v4()
+rand::random::<u64>()
+rand::rng()
+getrandom::fill(&mut [0u8])
+std::hash::RandomState::new()
 std::thread::sleep(std::time::Duration::ZERO)
 std::thread::spawn(|| {})
 tokio::time::Instant::now()

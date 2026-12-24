@@ -192,7 +192,8 @@ func TestTheFileNamesTheKindThatDoesTheWorkOfAForbiddenFunction(t *testing.T) {
 		`  { path = "std::time::SystemTime::now", allow-invalid = true, reason = "a port of the kind readClock does this" },` + "\n",
 		`  { path = "std::fs::write", allow-invalid = true, reason = "a port of the kind writeFile or writeManagedFile does this" },` + "\n",
 		`  { path = "std::fs::read_dir", allow-invalid = true, reason = "only an adapter does this" },` + "\n",
-		"disallowed-types = [\n" + `  { path = "reqwest::Client", `,
+		`  { path = "uuid::Uuid::new_v4", allow-invalid = true, reason = "a port of the kind createUuid does this" },` + "\n",
+		"disallowed-types = [\n" + `  { path = "aws_lc_rs::rand::SystemRandom", `,
 		"disallowed-macros = [\n" + `  { path = "std::dbg", `,
 	} {
 		if !strings.Contains(content, want) {
