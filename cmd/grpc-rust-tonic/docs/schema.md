@@ -6,9 +6,3 @@ Emits the tonic rust skeleton of one gRPC service from its proto file - a client
 
 ## Fields
 
-### `note`
-
-- **Type:** `string`
-- **Required:** No
-- **Description:** Unused. The engine has no configuration; the model it receives carries everything.
-

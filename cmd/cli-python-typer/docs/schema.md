@@ -6,9 +6,3 @@ Emits typer dispatchers in python for the cli kind - the same behavior contract 
 
 ## Fields
 
-### `note`
-
-- **Type:** `string`
-- **Required:** No
-- **Description:** Unused. The engine has no configuration; the model it receives carries everything.
-

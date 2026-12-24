@@ -6,9 +6,3 @@ Reads layout.cells, the wiring and the cell manifests of one service. Answers th
 
 ## Fields
 
-### `note`
-
-- **Type:** `string`
-- **Required:** No
-- **Description:** Unused. The engine has no configuration. The model it receives carries everything.
-

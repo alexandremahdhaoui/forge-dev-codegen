@@ -6,9 +6,3 @@ Emits the telemetry module for one language cell. One of the composable observab
 
 ## Fields
 
-### `note`
-
-- **Type:** `string`
-- **Required:** No
-- **Description:** Unused. The engine has no configuration; the model it receives carries everything.
-

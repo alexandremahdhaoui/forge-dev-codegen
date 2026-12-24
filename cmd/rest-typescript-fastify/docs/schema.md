@@ -6,9 +6,3 @@ Emits a fastify server in typescript for the rest-api kind - the paths are the s
 
 ## Fields
 
-### `note`
-
-- **Type:** `string`
-- **Required:** No
-- **Description:** Unused. The engine has no configuration; the model it receives carries everything.
-

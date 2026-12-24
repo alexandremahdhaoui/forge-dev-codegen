@@ -6,9 +6,3 @@ Emits commander dispatchers in typescript for the cli kind - the same behavior c
 
 ## Fields
 
-### `note`
-
-- **Type:** `string`
-- **Required:** No
-- **Description:** Unused. The engine has no configuration; the model it receives carries everything.
-

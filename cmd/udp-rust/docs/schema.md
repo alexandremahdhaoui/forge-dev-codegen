@@ -6,9 +6,3 @@ Emits the rust skeleton of one UDP datagram service from its proto file. It writ
 
 ## Fields
 
-### `note`
-
-- **Type:** `string`
-- **Required:** No
-- **Description:** Unused. The engine has no configuration. The model it receives carries everything.
-

@@ -6,10 +6,8 @@ components:
   schemas:
     Spec:
       type: object
-      properties:
-        note:
-          type: string
-          description: Unused. The engine has no configuration. The config schema and the cell manifests carry everything.
+      description: The engine has no configuration. The config schema and the cell manifests carry everything.
+      properties: {}
     GenerateInput:
       type: object
       description: The normalized model forge-dev hands every generator.

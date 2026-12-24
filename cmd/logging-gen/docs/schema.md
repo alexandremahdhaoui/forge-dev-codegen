@@ -6,9 +6,3 @@ Emits the logging module for one language cell. One of the composable observabil
 
 ## Fields
 
-### `note`
-
-- **Type:** `string`
-- **Required:** No
-- **Description:** Unused. The engine has no configuration; the model it receives carries everything.
-
