@@ -655,12 +655,73 @@ byte order and the time order the same in every service.
 The sqlite adapter writes no row, so a new sqlite file opens empty.
 testenv-sqlite seeds every database a test runs against.
 
+## A secret in a store
+
+A ticket or a refresh token opens an account, so a stolen database must
+not hold the text itself. `x-secret: true` on a property of a stored
+schema makes every store adapter hold only the SHA-256 digest of the
+text, in lowercase hex.
+
+```yaml
+Ticket:
+  type: object
+  x-store:
+    key: id
+    lookups:
+      - { by: [secret], answers: one }
+    adapters: [sqlite, memory]
+  required: [id, accountId, secret]
+  properties:
+    id: { type: string }
+    accountId: { type: string }
+    secret: { type: string, x-secret: true }
+```
+
+Use `x-secret` only for a random text with at least 128 bits, such as a
+uuid of version 4. Never use `x-secret` for a password. SHA-256 is fast,
+so a thief can try every common password against a digest. A password
+needs a slow function such as argon2.
+
+The controller always works with the plain text and never computes a
+digest. `put` takes a `Ticket` with the plain text. `get_by_secret` takes
+the plain text. The adapter computes the digest in both calls.
+
+A read answers a `StoredTicket`, which is a `Ticket` without the property
+`secret`. No controller can therefore send a digest to a client as a
+ticket. `StoredTicket::from(ticket)` builds the same value in a test. The
+port has one more method for a row that a controller read before.
+`update` takes a `StoredTicket`, replaces every other property and keeps
+the digest. `update` answers `Missing` when no row holds the key, and
+publishes a stream event like `put`.
+
+`Ticket` prints `secret: hidden` in its `Debug` text. An error of the
+store names the lookup and writes `hidden` in place of the text and of
+the digest.
+
+A row whose secret is not a digest is never found. A database from the
+time before `x-secret` therefore opens, and every old ticket is unknown.
+The player logs in once more. The engine writes no migration. The old
+rows stay in the file until an operator deletes the file.
+
+The engine refuses `x-secret` by name in these places:
+
+- on a property of a schema without `x-store`, on a parameter and inside
+  a list
+- on a property that is not a required string, or that allows null
+- on the `key` and on the `order` of the store
+- on a property that no lookup reads, because nothing could ever use it
+- when the `key` or the event of an `x-stream` carries the property
+- when another stored schema holds the schema of the secret
+- when a schema already has the name of the generated type, such as
+  `StoredTicket`
+
 ## What the crate needs
 
 `axum`, `rusqlite` with `bundled`, `serde`, `serde_json`, `thiserror`
 and `tokio`, plus `mockall` under dev. A cell with a stream needs
 `http-body-util` with the `channel` feature under `[dependencies]`. A
-client side needs `reqwest` with `json`.
+cell with a `pattern` in a request needs `regex`. A cell with `x-secret`
+needs `aws-lc-rs` below the feature `layer-adapter`. A client side needs `reqwest` with `json`.
 
 The crate's own `lib.rs` mounts the cell with one plain line, which
 hexagonal-rust writes from `layout.cells`:

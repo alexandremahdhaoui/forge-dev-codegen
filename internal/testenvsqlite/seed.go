@@ -16,6 +16,7 @@ package testenvsqlite
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -64,8 +65,13 @@ func Seeds(vectors []byte, stores []Store) (map[string][]Row, error) {
 			return nil, fmt.Errorf("reading the %s of case %q: %w", store.Key, v.Case, err)
 		}
 
+		row, err := digested(v, reply, store.Secrets)
+		if err != nil {
+			return nil, err
+		}
+
 		var body bytes.Buffer
-		if err := json.Compact(&body, v.ControllerReply); err != nil {
+		if err := json.Compact(&body, row); err != nil {
 			return nil, fmt.Errorf("compacting the controllerReply of case %q: %w", v.Case, err)
 		}
 
@@ -73,6 +79,23 @@ func Seeds(vectors []byte, stores []Store) (map[string][]Row, error) {
 	}
 
 	return rows, nil
+}
+
+func digested(v vector, reply map[string]json.RawMessage, secrets []string) (json.RawMessage, error) {
+	if len(secrets) == 0 {
+		return v.ControllerReply, nil
+	}
+
+	for _, property := range secrets {
+		var plain *string
+		if json.Unmarshal(reply[property], &plain) != nil || plain == nil {
+			return nil, fmt.Errorf("digesting property %q of case %q: a secret is a string", property, v.Case)
+		}
+
+		reply[property] = json.RawMessage(fmt.Sprintf(`"%x"`, sha256.Sum256([]byte(*plain))))
+	}
+
+	return json.Marshal(reply)
 }
 
 func refused(reply json.RawMessage) bool {
