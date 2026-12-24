@@ -48,6 +48,52 @@
     - given: ["git -C repository commit --quiet --allow-empty --message mine"]
       takes: { from: HEAD, to: next, message: move }
       refuses: does not contain the commit
+- name: a path inside the directory of git is refused before the list and no hook starts
+  calls:
+    - given: &hook
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main repository
+        - git -C repository commit --quiet --allow-empty --message one
+        - printf '#!/bin/sh\necho ran >> "%s/marker"\n' "$PWD" > hook
+        - |
+          for name in .git .GIT; do
+            blob=$(git -C repository hash-object -w ../hook)
+            hooks=$(printf '100755 blob %s\treference-transaction\n' "$blob" | git -C repository mktree)
+            directory=$(printf '040000 tree %s\thooks\n' "$hooks" | git -C repository mktree)
+            tree=$(printf '040000 tree %s\t%s\n' "$directory" "$name" | git -C repository mktree)
+            git -C repository branch "with$name" "$(git -C repository commit-tree "$tree" -p main -m two)"
+          done
+      takes: { from: HEAD, to: with.git, message: move }
+      refuses: "refusing the changes: git refuses the content of HASH: running git read-tree in SANDBOX/repository: SANDBOX/program ended with exit status: 128: error: invalid path '.git/hooks/reference-transaction'"
+      then:
+        - { run: "test ! -e marker && test ! -e repository/.git/hooks/reference-transaction", prints: "" }
+    - takes: { from: HEAD, to: with.GIT, message: move }
+      refuses: "invalid path '.GIT/hooks/reference-transaction'"
+      then:
+        - { run: "test ! -e marker && ls -A repository", prints: .git }
+- name: a path through a symlink is refused in the commit and in the working files
+  calls:
+    - given: *hook
+      takes: { from: HEAD, to: HEAD, message: nothing }
+      shows: []
+    - given:
+        - |
+          cd repository
+          blob=$(git hash-object -w ../hook)
+          target=$(printf .git/hooks | git hash-object -w --stdin)
+          inside=$(printf '100755 blob %s\treference-transaction\n' "$blob" | git mktree)
+          symlink=$(printf '120000 blob %s\tdeep\n' "$target" | git mktree)
+          directory=$(printf '040000 tree %s\tdeep\n' "$inside" | git mktree)
+          both=$( (git cat-file tree "$symlink"; git cat-file tree "$directory") | git hash-object -t tree -w --stdin --literally)
+          git branch both "$(git commit-tree "$both" -p main -m two)"
+          git branch plain "$(git commit-tree "$directory" -p main -m two)"
+      takes: { from: HEAD, to: both, message: move }
+      refuses: refusing the changes
+    - given: ["ln -s .git/hooks repository/deep"]
+      takes: { from: HEAD, to: plain, message: move }
+      refuses: SANDBOX/repository/deep is a symlink, and a directory is needed there, move the symlink away and start the command again
+      then:
+        - { run: "test ! -e marker && test ! -e repository/.git/hooks/reference-transaction", prints: "" }
 - name: a name with a control character is quoted
   calls:
     - given:

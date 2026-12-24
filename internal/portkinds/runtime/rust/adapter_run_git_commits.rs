@@ -13,6 +13,7 @@ struct Listed {
 }
 
 pub fn built(git: &Git, commit: String) -> Result<BuiltCommit, Cause> {
+    git.refuse_a_commit_that_git_refuses(&commit)?;
     let list = git.text(&["ls-tree", "-r", "-z", "--full-tree", &commit])?;
     let listed = list
         .split('\0')

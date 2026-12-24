@@ -108,6 +108,15 @@ impl<'a> Git<'a> {
             .map_err(|_| Cause::new(format!("{} names no remote of {}", quoted(name), quoted_path(self.repository))))
     }
 
+    pub fn refuse_a_commit_that_git_refuses(&self, commit: &str) -> Result<(), Cause> {
+        let during = |source: Cause| source.during(format!("git refuses the content of {commit}"));
+        let accepted = self.with_temporary_index(commit, |_| Ok(())).map_err(during)?;
+        if accepted == self.tree(commit)? {
+            return Ok(());
+        }
+        Err(during(Cause::new("two entries lead to one path")))
+    }
+
     pub fn tree(&self, commit: &str) -> Result<String, Cause> {
         self.text(&["rev-parse", "--verify", &format!("{commit}^{{ "{{tree}}" }}")])
     }

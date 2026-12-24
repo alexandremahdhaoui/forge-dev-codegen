@@ -46,6 +46,7 @@ impl Restore for GitMoveBranchChange {
         if !git.holds(&old, &new)? {
             return Err(Cause::new(format!("{new} does not contain the commit {old} of {reference}")));
         }
+        git.refuse_a_commit_that_git_refuses(&new)?;
         replace_files(&git, plan, &self.repository, &from, &new)?;
         let branch = GitBranch {
             program: self.program.clone(),
