@@ -167,8 +167,14 @@ func (s *spec) addParameter(name string, raw json.RawMessage) error {
 		return fmt.Errorf("it has no description, --help prints the description")
 	}
 
-	if p.XSecret && p.Default != nil {
-		return fmt.Errorf("it carries x-secret and a default, git holds no secret")
+	if p.XSecret {
+		if err := configgen.CheckSecret(p.Type, p.Format, p.Enum); err != nil {
+			return err
+		}
+
+		if p.Default != nil {
+			return fmt.Errorf("it carries x-secret and a default, git holds no secret")
+		}
 	}
 
 	if p.Format != "" && !slices.Contains(formats, p.Format) {

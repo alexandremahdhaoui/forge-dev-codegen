@@ -178,7 +178,37 @@ func TestASpecKeyThatWouldGenerateNothingIsRefusedByName(t *testing.T) {
 		{
 			"a config file with a secret path",
 			specOf("file: { type: string, format: config-file, x-secret: true }\naddr: { type: string }"),
-			`mapping key "file": format config-file and x-secret exclude each other, an error about the file shows its path`,
+			`mapping key "file": x-secret needs type: string without enum and without format, a secret is a text that nobody can guess`,
+		},
+		{
+			"a secret number",
+			specOf("pin: { type: integer, default: 1, x-secret: true }"),
+			`mapping key "pin": x-secret needs type: string without enum and without format`,
+		},
+		{
+			"a secret boolean",
+			specOf("debug: { type: boolean, default: false, x-secret: true }"),
+			`mapping key "debug": x-secret needs type: string without enum and without format`,
+		},
+		{
+			"a secret list",
+			specOf("tags: { type: array, items: { type: string }, default: [], x-secret: true }"),
+			`mapping key "tags": x-secret needs type: string without enum and without format`,
+		},
+		{
+			"a secret map",
+			specOf("labels: { type: object, additionalProperties: { type: string }, default: {}, x-secret: true }"),
+			`mapping key "labels": x-secret needs type: string without enum and without format`,
+		},
+		{
+			"a secret choice among listed values",
+			specOf("mode: { type: string, enum: [fast, slow], default: fast, x-secret: true }"),
+			`mapping key "mode": x-secret needs type: string without enum and without format`,
+		},
+		{
+			"a secret duration",
+			specOf("delay: { type: string, format: duration, default: 5s, x-secret: true }"),
+			`mapping key "delay": x-secret needs type: string without enum and without format`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

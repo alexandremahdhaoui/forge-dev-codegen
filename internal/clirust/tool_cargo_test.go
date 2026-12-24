@@ -808,11 +808,11 @@ func TestAnEditBetweenTheReadOfTheControllerAndTheCheckIsNeverLost(t *testing.T)
 	}
 }
 
-func TestAToolThatOnlyReadsHidesEveryKindOfSecret(t *testing.T) {
+func TestAToolThatOnlyReadsHidesItsSecrets(t *testing.T) {
 	root := toolCrate(t, t.TempDir(), "greeter", "Greet a guest", nil)
 	m := memo{binary: filepath.Join(build(t, root), "greeter"), home: t.TempDir()}
 
-	greet := []string{"greet", "--codes=abc", "--codes=abcdef", "--labels=door=blue", "--pin=1234", `--token=a"b\c`}
+	greet := []string{"greet", "--codes=12345678", "--codes=<1234567890>", "--codes=open", "--labels=door=1234567890", "--pin=12345678", `--token=1234567890"b\c`}
 
 	t.Run("a tool without a port passes the four layer runs", func(t *testing.T) {
 		failures, err := layercheck.Check(t.Context(), root)
@@ -831,19 +831,18 @@ func TestAToolThatOnlyReadsHidesEveryKindOfSecret(t *testing.T) {
 			code      int
 			out, errs string
 		}{
-			{[]string{"invite", "7"}, 0, "hidden seats for world and []\n", ""},
-			{[]string{"invite", "7", "ada", "bob", "", "c d"}, 1, "", "greeter: loading the configuration: reading guests from the argument guests: parsing guests hidden as list: an entry among the words is empty\n"},
-			{[]string{"invite", "7", "ada", ""}, 1, "", "greeter: loading the configuration: reading guests from the argument guests: parsing guests hidden as list: an entry among the words is empty\n"},
-			{[]string{"invite", "7", "ada", "bob", "c d"}, 0, "hidden seats for ada and [\"bob\", \"c d\"]\n", ""},
-			{[]string{"invite", "8", "--", "--pin", "--"}, 0, "hidden seats for --pin and [\"--\"]\n", ""},
+			{[]string{"invite", "12345678"}, 0, "hidden seats for world and []\n", ""},
+			{[]string{"invite", "12345678", "ada", "bob", "", "c d"}, 1, "", "greeter: loading the configuration: reading guests from the argument guests: parsing guests hidden as list: an entry among the words is empty\n"},
+			{[]string{"invite", "12345678", "ada", ""}, 1, "", "greeter: loading the configuration: reading guests from the argument guests: parsing guests hidden as list: an entry among the words is empty\n"},
+			{[]string{"invite", "12345678", "ada", "bob", "c d"}, 0, "hidden seats for ada and [\"bob\", \"c d\"]\n", ""},
+			{[]string{"invite", "12345678", "--", "--pin", "--"}, 0, "hidden seats for --pin and [\"--\"]\n", ""},
 			{[]string{"invite"}, 1, "", "greeter: loading the configuration: resolving pin: set it with the argument pin, GREETER_PIN or the config file\n"},
-			{[]string{"invite", "seven"}, 1, "", "greeter: loading the configuration: reading pin from the argument pin: parsing pin hidden as int\n"},
 			{[]string{"invite", "--pin=seven"}, 2, "", "greeter: an unknown argument is hidden, because the command reads a secret\n"},
 		} {
 			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)
 		}
 
-		m.env = []string{"GREETER_PIN=9", "GREETER_GUESTS=a,b"}
+		m.env = []string{"GREETER_PIN=87654321", "GREETER_GUESTS=a,b"}
 		m.run(t, "", "invite").check(t, 0, "hidden seats for world and [\"a\", \"b\"]\n", "")
 		m.env = nil
 
@@ -863,8 +862,8 @@ Options:
 `, "")
 	})
 
-	t.Run("a text, a list, a map and a number are hidden in the output", func(t *testing.T) {
-		m.run(t, "", greet...).check(t, 0, "hidden \"hidden\"\nhidden hidden\nhidden\n{\"door\": \"hidden\"}\n", "")
+	t.Run("a secret is hidden in the output, also as a part of a longer text", func(t *testing.T) {
+		m.run(t, "", greet...).check(t, 0, "hidden \"hidden\"\nhidden <hidden90> open\nhidden\n{\"door\": \"hidden90\"}\n", "")
 	})
 
 	t.Run("a secret with a quote and a backslash is hidden in an error", func(t *testing.T) {

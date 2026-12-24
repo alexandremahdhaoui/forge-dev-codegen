@@ -41,27 +41,26 @@ type toolPlan struct {
 }
 
 type commandPlan struct {
-	Crate       string
-	Binary      string
-	Name        string
-	About       string
-	Fn          string
-	Snake       string
-	Pascal      string
-	ConfigType  string
-	Arguments   []flagPlan
-	Flags       []flagPlan
-	Secrets     []string
-	ReadsSecret bool
-	Ports       []portPlan
-	Foreign     []string
-	Input       []fieldPlan
-	Settings    []fieldPlan
-	Reads       bool
-	Changes     bool
-	Preview     bool
-	Warns       bool
-	Serve       bool
+	Crate      string
+	Binary     string
+	Name       string
+	About      string
+	Fn         string
+	Snake      string
+	Pascal     string
+	ConfigType string
+	Arguments  []flagPlan
+	Flags      []flagPlan
+	Secrets    []string
+	Ports      []portPlan
+	Foreign    []string
+	Input      []fieldPlan
+	Settings   []fieldPlan
+	Reads      bool
+	Changes    bool
+	Preview    bool
+	Warns      bool
+	Serve      bool
 }
 
 type flagPlan struct {
@@ -82,10 +81,10 @@ func (c commandPlan) Asks() bool { return c.Changes && !c.Preview }
 
 func (t toolPlan) Asks() bool { return slices.ContainsFunc(t.Commands, commandPlan.Asks) }
 
-func (c commandPlan) HidesWrongWords() bool { return c.ReadsSecret }
+func (c commandPlan) HidesWrongWords() bool { return len(c.Secrets) > 0 }
 
 func (p plan) HidesWrongWords() bool {
-	return p.Tool != nil && slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return c.Serve && c.ReadsSecret })
+	return p.Tool != nil && slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return c.Serve && c.HidesWrongWords() })
 }
 
 func (t toolPlan) TakesArguments() bool {
@@ -337,10 +336,8 @@ func fillFromConfig(p *plan, tool cellmanifest.Tool) error {
 				c.Flags = append(c.Flags, flagOf(key, tool.Parameters[key.Name]))
 			}
 
-			c.ReadsSecret = c.ReadsSecret || key.Secret
-
-			if expr := secretExpr(key); expr != "" {
-				c.Secrets = append(c.Secrets, expr)
+			if key.Secret {
+				c.Secrets = append(c.Secrets, "config."+rustname.RustIdent(rustname.Snake(key.Name))+".clone()")
 			}
 		}
 
@@ -396,25 +393,6 @@ func valueExpr(crate string, key configgen.Key, format any) string {
 	}
 
 	return "match " + field + " { " + strings.Join(arms, ", ") + " }"
-}
-
-func secretExpr(key configgen.Key) string {
-	field := "config." + rustname.RustIdent(rustname.Snake(key.Name))
-
-	switch {
-	case !key.Secret:
-		return ""
-	case key.Type == configgen.TypeString:
-		return "vec![" + field + ".clone()]"
-	case key.Type == configgen.TypeInt:
-		return "vec![" + field + ".to_string()]"
-	case key.Type == configgen.TypeList:
-		return field + ".clone()"
-	case key.Type == configgen.TypeMap:
-		return field + ".values().cloned().collect::<Vec<String>>()"
-	default:
-		return ""
-	}
 }
 
 func flagOf(key configgen.Key, property map[string]any) flagPlan {
@@ -641,9 +619,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     let controller = Arc::new(tool::controller::{{ .Snake }}_impl::{{ .Pascal }}ChangesControllerImpl::new(controller, run, settings));
 {{- end }}
 
-    let screen = tool::driver::screen::Screen::new({{ if .Secrets }}Some(
-        [{{ range $i, $s := .Secrets }}{{ if $i }}, {{ end }}{{ $s }}{{ end }}].concat(),
-    ){{ else if .ReadsSecret }}Some(Vec::new()){{ else }}None{{ end }});
+    let screen = tool::driver::screen::Screen::new({{ if .Secrets }}Some(vec![{{ range $i, $s := .Secrets }}{{ if $i }}, {{ end }}{{ $s }}{{ end }}]){{ else }}None{{ end }});
 
     let input = tool::types::input::{{ .Pascal }}Input {
 {{- range .Input }}

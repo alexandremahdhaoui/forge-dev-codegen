@@ -117,7 +117,6 @@ output: { type: string, enum: [yaml, json], default: yaml }
 - A missing file at the default path sets nothing.
 - A missing file named by a flag or an environment variable is refused.
 - An empty path reads no file. With `minLength: 1` an empty path is refused.
-- `format: config-file` excludes `x-secret`, because an error shows the path.
 - An unknown entry is refused with the file, the line and the known entries.
 - An entry with no value and an entry written twice are refused.
 - An entry for `configFile` or `homeDir` is refused, because the path of the
@@ -157,13 +156,17 @@ reads `x-required-when`.
 the JSON output and every error message show the name of the key and the word
 `hidden`.
 
-```
-parsing pin hidden as int
-```
+Only a key with `type: string` can be a secret, without `enum` and without
+`format`. A number, a boolean, a duration and a listed value are easy to guess,
+so the generator refuses `x-secret` on them.
 
 A loader with a secret key also hides a wrong value of every other key,
 because a secret can land in the wrong flag, variable or entry. The loaders
 of all four languages follow this rule.
+
+```
+parsing retries hidden as int
+```
 
 The generator refuses a key without `x-secret` whose default names a secret
 key, because the visible key would print the secret.

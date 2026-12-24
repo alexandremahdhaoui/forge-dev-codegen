@@ -735,6 +735,13 @@ func validateConfig(owner string, config map[string]ConfigField) error {
 			)
 		}
 
+		if config[name].Secret && config[name].Type != FieldTypeString {
+			return fmt.Errorf(
+				"config field %q of %s is marked secret and has the type %q, a secret is a string that nobody can guess",
+				name, owner, config[name].Type,
+			)
+		}
+
 		if config[name].Secret && config[name].Default != nil {
 			return fmt.Errorf(
 				"config field %q of %s is marked secret and carries a default, a secret has no default because git holds no secret",

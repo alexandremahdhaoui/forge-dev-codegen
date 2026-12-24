@@ -360,8 +360,10 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 		return Key{}, fmt.Errorf("x-flag %q is no name of a flag, use letters, digits and dashes", p.XFlag)
 	}
 
-	if p.XSecret && p.Format == formatConfigFile {
-		return Key{}, fmt.Errorf("format %s and x-secret exclude each other, an error about the file shows its path", formatConfigFile)
+	if p.XSecret {
+		if err := CheckSecret(p.Type, p.Format, p.Enum); err != nil {
+			return Key{}, err
+		}
 	}
 
 	t, err := keyType(p)
@@ -413,6 +415,14 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 	}
 
 	return withDefault(key, p.Default)
+}
+
+func CheckSecret(kind, format string, enum []any) error {
+	if kind != "string" || format != "" || enum != nil {
+		return fmt.Errorf("x-secret needs type: string without enum and without format, a secret is a text that nobody can guess")
+	}
+
+	return nil
 }
 
 func keyType(p property) (Type, error) {

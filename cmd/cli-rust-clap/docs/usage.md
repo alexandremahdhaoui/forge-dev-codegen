@@ -64,7 +64,7 @@ wins over the default.
 | `default` | a parameter without a default is required, `{homeDir}` puts the value of another parameter into a text |
 | `description` | the text of `--help`, always required |
 | `x-env` | another name for the environment variable |
-| `x-secret` | a command that reads the parameter prints the word `hidden` in place of the value |
+| `x-secret` | a command that reads the parameter prints the word `hidden` in place of the value, only for `type: string` without `enum` and without `format` |
 
 A command hides only the secrets that it reads. A command that does not read
 a secret cannot recognize the value of the secret in a text that it prints.

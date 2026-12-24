@@ -349,9 +349,7 @@ fn run_preview(arguments: &[String]) -> anyhow::Result<()> {
     let state = Arc::new(tool::controller::changes_run::StateControllerImpl::new(run.clone()));
     let controller = Arc::new(tool::controller::write_impl::WriteChangesControllerImpl::new(controller, run, settings));
 
-    let screen = tool::driver::screen::Screen::new(Some(
-        [vec![config.api_token.clone()]].concat(),
-    ));
+    let screen = tool::driver::screen::Screen::new(Some(vec![config.api_token.clone()]));
 
     let input = tool::types::input::WriteInput {
         api_token: config.api_token.clone(),
@@ -431,9 +429,7 @@ fn run_write(arguments: &[String], force: bool) -> anyhow::Result<()> {
     let state = Arc::new(tool::controller::changes_run::StateControllerImpl::new(run.clone()));
     let controller = Arc::new(tool::controller::write_impl::WriteChangesControllerImpl::new(controller, run, settings));
 
-    let screen = tool::driver::screen::Screen::new(Some(
-        [vec![config.api_token.clone()]].concat(),
-    ));
+    let screen = tool::driver::screen::Screen::new(Some(vec![config.api_token.clone()]));
 
     let input = tool::types::input::WriteInput {
         api_token: config.api_token.clone(),

@@ -78,8 +78,8 @@ to start the node naming the field and the choice only while the choice
 names that adapter. A node that picks another adapter starts with the field
 unset. A field marked `secret` carries `x-secret: true` in the Spec schema,
 so chart-gen reads its value from a Kubernetes Secret and never from values.
-hexagonal-rust refuses by name a field marked `secret` that is not
-`required` or that carries a default.
+hexagonal-rust refuses by name a field marked `secret` that is no string, that
+is not `required` or that carries a default.
 
 The crate root secret adapter declares its `secret` field and the field it
 answers, `id` for a TicketVerifier, as required fields, so both fields wait

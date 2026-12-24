@@ -72,11 +72,7 @@ func ConfigProperty(property map[string]any) map[string]any {
 }
 
 func refusesAnEmptyText(property map[string]any) bool {
-	if IsPath(property) || property["format"] == FormatConfigFile {
-		return true
-	}
-
-	return property["x-secret"] == true && property["type"] == "string" && property["format"] == nil && property["enum"] == nil
+	return IsPath(property) || property["format"] == FormatConfigFile || property["x-secret"] == true
 }
 
 func (t Tool) Command(name string) (Command, bool) {

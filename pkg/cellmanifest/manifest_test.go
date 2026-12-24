@@ -301,6 +301,13 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 		Secret: true,
 	}
 
+	secretFieldThatIsNoString := exampleManifest()
+	secretFieldThatIsNoString.Provides.Drivers[0].Config["pin"] = cellmanifest.ConfigField{
+		Type:     cellmanifest.FieldTypeInteger,
+		Secret:   true,
+		Required: true,
+	}
+
 	requiredAdapterFieldThatIsNoString := exampleManifest()
 	requiredAdapterFieldThatIsNoString.Provides.Adapters[0].Config["retries"] = cellmanifest.ConfigField{
 		Type:     cellmanifest.FieldTypeInteger,
@@ -537,6 +544,12 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 			manifest: secretFieldNotRequired,
 			message: `config field "token" of driver "grpc" in cell "grpc" is marked secret and is not required, ` +
 				`a secret is required because git holds no secret to fall back on`,
+		},
+		{
+			name:     "a config field marked secret that is not a string is refused",
+			manifest: secretFieldThatIsNoString,
+			message: `config field "pin" of driver "grpc" in cell "grpc" is marked secret and has the type "integer", ` +
+				`a secret is a string that nobody can guess`,
 		},
 		{
 			name:     "a required adapter field that is not a string is refused",
