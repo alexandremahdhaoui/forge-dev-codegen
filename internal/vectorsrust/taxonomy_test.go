@@ -230,14 +230,14 @@ func TestACaseWhoseBodyBreaksADeclaredBoundArmsTheControllerWithNeverBecauseTheD
 	}
 }
 
-func TestAPaddedBodyValueIsExpectedTrimmedAtTheControllerWhileTheRequestCarriesItPadded(t *testing.T) {
-	vectors := `{"cases": [{"case": "padded", "operation": "signIn", "input": {"provider": " google ", "nickname": "  Songe  "}, "controllerReply": {"provider": "google"}, "expectedStatus": 200}]}`
+func TestABodyValueWithSpacesAtItsEndsIsExpectedAtTheControllerAsTheRequestCarriesIt(t *testing.T) {
+	vectors := `{"cases": [{"case": "padded", "operation": "signIn", "input": {"provider": "google", "nickname": " Al "},"controllerReply": {"provider": "google"}, "expectedStatus": 200}]}`
 
 	content := generatedVectors(t, boundedSpec, vectors)
 
 	for _, want := range []string{
-		`serde_json::from_str::<SignInRequest>("{\"nickname\":\"Songe\",\"provider\":\"google\"}")`,
-		`Body::from("{\"provider\":\" google \",\"nickname\":\"  Songe  \"}")`,
+		`serde_json::from_str::<SignInRequest>("{\"provider\":\"google\",\"nickname\":\" Al \"}")`,
+		`Body::from("{\"provider\":\"google\",\"nickname\":\" Al \"}")`,
 	} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("the emitted test lacks %q:\n%s", want, content)
@@ -245,13 +245,16 @@ func TestAPaddedBodyValueIsExpectedTrimmedAtTheControllerWhileTheRequestCarriesI
 	}
 }
 
-func TestABodyValueOfOnlySpacesBreaksAMinLengthBecauseTheDriverTrimsItFirst(t *testing.T) {
-	vectors := `{"cases": [{"case": "spaces", "operation": "signIn", "input": {"provider": "google", "nickname": "     "}, "expectedStatus": 422, "expectedErrorSubstring": "nickname"}]}`
+func TestTheSpacesOfABodyValueCountForItsLengthAndForItsEnum(t *testing.T) {
+	for name, input := range map[string]string{
+		"nickname": `{"provider": "google", "nickname": " Songe "}`,
+		"provider": `{"provider": " google ", "nickname": "Songe"}`,
+	} {
+		content := generatedVectors(t, boundedSpec, `{"cases": [{"case": "spaces", "operation": "signIn", "input": `+input+`, "expectedStatus": 422, "expectedErrorSubstring": "`+name+`"}]}`)
 
-	content := generatedVectors(t, boundedSpec, vectors)
-
-	if !strings.Contains(content, "account_controller.expect_sign_in().never();") {
-		t.Fatalf("the emitted test still arms the controller:\n%s", content)
+		if !strings.Contains(content, "account_controller.expect_sign_in().never();") {
+			t.Fatalf("the emitted test still arms the controller:\n%s", content)
+		}
 	}
 }
 

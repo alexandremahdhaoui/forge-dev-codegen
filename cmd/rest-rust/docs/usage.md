@@ -134,18 +134,17 @@ parameters:
       type: string
 ```
 
-The handler trims every whitespace character at both ends of every top
-level string property of a request body. Spaces, tabs and newlines are
-all trimmed. The trim runs before any bound check and before the
-controller call, so the controller only ever sees the trimmed value. A
-value of only whitespace becomes empty. The handler trims only top level
-string properties of a request body. A query value, a path value and a
-string inside a nested object or an array stay as sent.
+The driver never changes a text that a client sends. The controller gets
+every string of a request body, of the query and of the path as the client
+sent the string, with every space, tab and newline at its ends. A service
+that wants a text without those characters removes them in the controller.
+The driver reads the bearer token of the `Authorization` header without
+the spaces around the scheme and the token, as the HTTP standard says.
 
 A top level property of a request body may declare `enum`, `minLength`
 and `maxLength`. The handler checks each declared bound after it reads
 the query and before it calls the controller. A bound applies to the
-trimmed value, so `minLength: 1` refuses a value of only spaces. A value outside an `enum`
+text as sent, so `minLength: 1` accepts a text of one space. A value outside an `enum`
 or outside its length answers the operation's invalid status with the
 type `validation` and a message naming the property and the allowed
 values or bounds. A length counts characters, never bytes. An optional

@@ -227,14 +227,14 @@ impl SlipController for SlipControllerImpl {
 }
 `
 
-const slipWireTest = `use std::sync::Arc;
+const slipWireTest = `use std::sync::{Arc, Mutex};
 
 use axum::body::{to_bytes, Body};
 use axum::http::Request;
 use tower::ServiceExt;
 
 use songe_slips::rest::adapter::slip_rest_client::{SlipRestClient, SlipRestClientConfig};
-use songe_slips::rest::controller::SlipControllerImpl;
+use songe_slips::rest::controller::{SlipController, SlipControllerError, SlipControllerImpl};
 use songe_slips::rest::driver::http_driver::{HttpDriver, HttpDriverConfig};
 use songe_slips::rest::port::slip_client::SlipClient;
 use songe_slips::rest::types::slip::Slip;
@@ -301,11 +301,12 @@ async fn a_required_nullable_property_that_is_missing_is_refused_by_name() {
 }
 
 #[tokio::test]
-async fn a_nullable_value_is_trimmed_and_checked_like_every_other_value() {
+async fn a_nullable_value_is_checked_as_the_client_sent_it() {
     for (body, property) in [
-        (NULLS.replace(r#""pinned":null"#, r#""pinned":" x ""#), "pinned"),
+        (NULLS.replace(r#""pinned":null"#, r#""pinned":"x""#), "pinned"),
         (NULLS.replace(r#""mood":null"#, r#""mood":"wild""#), "mood"),
-        (NULLS.replace(r#""place":null"#, r#""place":null,"remark":" x ""#), "remark"),
+        (NULLS.replace(r#""mood":null"#, r#""mood":" calm ""#), "mood"),
+        (NULLS.replace(r#""place":null"#, r#""place":null,"remark":"x""#), "remark"),
     ] {
         let (status, answer) = echo(&body).await;
 
@@ -316,7 +317,80 @@ async fn a_nullable_value_is_trimmed_and_checked_like_every_other_value() {
     let (status, answer) = echo(&NULLS.replace(r#""place":null"#, r#""place":null,"remark":" kept ""#)).await;
 
     assert_eq!(status, 200, "{answer}");
-    assert!(answer.contains(r#""remark":"kept""#), "{answer}");
+    assert!(answer.contains(r#""remark":" kept ""#), "{answer}");
+}
+
+type EchoCall = (String, Option<String>, Slip);
+
+struct RecordingController {
+    reached: Arc<Mutex<Vec<EchoCall>>>,
+}
+
+impl SlipController for RecordingController {
+    fn echo_slip(
+        &self,
+        id: &str,
+        lang: Option<String>,
+        body: Slip,
+    ) -> Result<Slip, SlipControllerError> {
+        self.reached
+            .lock()
+            .unwrap()
+            .push((id.to_string(), lang, body.clone()));
+
+        Ok(body)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_controller_gets_every_text_byte_for_byte_as_the_client_sent_it_to_a_real_server() {
+    let reached = Arc::new(Mutex::new(Vec::new()));
+    let mut driver = HttpDriver::new(
+        HttpDriverConfig {
+            addr: "127.0.0.1:0".to_string(),
+        },
+        Arc::new(RecordingController {
+            reached: reached.clone(),
+        }),
+    );
+    driver.bind().await.unwrap();
+
+    let url = format!(
+        "http://127.0.0.1:{}/slips/%20%20hello%20%20?lang=%20%20hello%20%20",
+        driver.local_port().unwrap()
+    );
+
+    tokio::spawn(async move { driver.serve().await.unwrap() });
+
+    for sent in ["  hello  ", "\t hello \n", "\u{a0}hello\u{2003}", "    "] {
+        let body = serde_json::json!({
+            "text": sent,
+            "pinned": sent,
+            "mood": null,
+            "count": null,
+            "tags": [sent],
+            "place": { "name": sent },
+            "nickname": sent,
+            "remark": sent,
+            "choice": sent,
+        });
+
+        let response = reqwest::Client::new()
+            .post(&url)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+
+        assert_eq!(response.status().as_u16(), 200, "{sent:?}");
+        assert_eq!(response.json::<serde_json::Value>().await.unwrap(), body);
+
+        let (id, lang, slip) = reached.lock().unwrap().pop().unwrap();
+
+        assert_eq!(id, "  hello  ");
+        assert_eq!(lang.as_deref(), Some("  hello  "));
+        assert_eq!(serde_json::to_value(slip).unwrap(), body);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
