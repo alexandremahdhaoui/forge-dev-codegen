@@ -292,7 +292,7 @@ build:
     engine: forge://generic-builder
     spec:
       command: cargo
-      args: ["build", "--manifest-path", "demo/memo/Cargo.toml", "--target-dir", "demo/memo/target", "--bins", "--example", "cases"]
+      args: ["build", "--manifest-path", "demo/memo/Cargo.toml", "--target-dir", "demo/memo/target", "--bins"]
 
   - name: gen-demo-authz-session
     src: ./demo/authz-gen/session
@@ -359,35 +359,17 @@ test:
   - name: demo-memo-cases
     runner: forge://generic-test-runner
     spec:
-      command: bwrap
+      command: sh
       args:
-        - --unshare-all
-        - --die-with-parent
-        - --new-session
-        - --clearenv
-        - --ro-bind
-        - /
-        - /
-        - --dev
-        - /dev
-        - --proc
-        - /proc
-        - --tmpfs
-        - /home
-        - --tmpfs
-        - /root
-        - --tmpfs
-        - /mnt
-        - --tmpfs
-        - /run
-        - --tmpfs
-        - /tmp
-        - --ro-bind
-        - demo/memo/target/debug
-        - /tmp/target
-        - --chdir
-        - /tmp
-        - /tmp/target/examples/cases
+        - -c
+        - >-
+          umask 022 && cargo build --manifest-path demo/memo/Cargo.toml --target-dir demo/memo/target --bins --example cases &&
+          exec bwrap --unshare-all --die-with-parent --new-session --clearenv
+          --ro-bind / / --dev /dev --proc /proc
+          --tmpfs /home --tmpfs /root --tmpfs /mnt --tmpfs /run --tmpfs /tmp
+          --ro-bind demo/memo/target/debug /tmp/target
+          --remount-ro /home --remount-ro /root --remount-ro /mnt --remount-ro /run --remount-ro /dev
+          --chdir /tmp /tmp/target/examples/cases
 
   - name: demo-testenv-stack
     runner: forge://generic-test-runner

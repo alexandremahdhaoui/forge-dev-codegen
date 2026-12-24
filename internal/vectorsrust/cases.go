@@ -18,14 +18,17 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 const CasesFile = "zz_generated_cases.rs"
@@ -39,7 +42,6 @@ type casePlace struct {
 	Name      string
 	Variable  string
 	Directory bool
-	Compared  bool
 }
 
 //go:embed cases.rs.tmpl
@@ -48,7 +50,17 @@ var casesText string
 var casesTmpl = template.Must(template.New("cases").Funcs(template.FuncMap{
 	"quote": configgen.Quote,
 	"text":  func(text *string) string { return configgen.Quote(*text) },
+	"modes": modesOf,
 }).Parse(casesText))
+
+func modesOf(modes map[string]string) string {
+	entries := make([]string, 0, len(modes))
+	for _, path := range slices.Sorted(maps.Keys(modes)) {
+		entries = append(entries, fmt.Sprintf("(%s, 0o%s)", configgen.Quote(path), modes[path]))
+	}
+
+	return strings.Join(entries, ", ")
+}
 
 func GenerateCases(doc []byte, opts CasesOptions) (File, error) {
 	if opts.Cell == "" {
@@ -72,19 +84,24 @@ func GenerateCases(doc []byte, opts CasesOptions) (File, error) {
 
 	cases, err := vectorcase.Read(doc, tool)
 	if err != nil {
-		return File{}, fmt.Errorf("reading the cases: %w", err)
+		return File{}, fmt.Errorf("reading %s: %w", vectorcase.Path, err)
 	}
 
 	if err := checkCargoExample(crateDir, opts.SrcDir); err != nil {
 		return File{}, err
 	}
 
+	places, stateDir := casePlacesOf(tool)
+
 	var out bytes.Buffer
 	if err := casesTmpl.Execute(&out, map[string]any{
-		"Header": header,
-		"Tool":   tool.Tool.Name,
-		"Places": casePlacesOf(tool),
-		"Cases":  cases,
+		"Header":      header,
+		"Tool":        tool.Tool.Name,
+		"Crate":       rustname.Snake(tool.Tool.Name) + "::" + opts.Cell,
+		"Places":      places,
+		"StateDir":    stateDir,
+		"KeepsRecord": tool.KeepsRecord,
+		"Cases":       cases,
 	}); err != nil {
 		return File{}, fmt.Errorf("rendering the cases: %w", err)
 	}
@@ -92,23 +109,20 @@ func GenerateCases(doc []byte, opts CasesOptions) (File, error) {
 	return File{Path: CasesFile, Content: out.String()}, nil
 }
 
-func casePlacesOf(tool clirust.Declaration) []casePlace {
-	places := []casePlace{}
-
+func casePlacesOf(tool clirust.Declaration) (places []casePlace, stateDir string) {
 	for _, key := range tool.Keys {
 		if !tool.IsPlace(key.Name) {
 			continue
 		}
 
-		places = append(places, casePlace{
-			Name:      key.Name,
-			Variable:  key.Env,
-			Directory: tool.IsDirectory(key.Name),
-			Compared:  !tool.IsAddedByTheGenerator(key.Name),
-		})
+		if tool.IsAddedByTheGenerator(key.Name) {
+			stateDir = key.Name
+		}
+
+		places = append(places, casePlace{Name: key.Name, Variable: key.Env, Directory: tool.IsDirectory(key.Name)})
 	}
 
-	return places
+	return places, stateDir
 }
 
 func checkCargoExample(crateDir, srcDir string) error {

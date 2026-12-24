@@ -15,7 +15,6 @@
 package vectorsrust_test
 
 import (
-	"fmt"
 	"io/fs"
 	"net"
 	"os"
@@ -26,16 +25,13 @@ import (
 	"testing"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 )
 
-const (
-	repository = "../.."
-	builtTool  = "demo/memo/target/debug"
-)
+const repository = "../.."
 
-func stageOfTheCases(t *testing.T, target string) []string {
-	t.Helper()
-
+func TestTheStageOfThisRepositoryIsTheDocumentedOne(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join(repository, "forge.yaml"))
 	if err != nil {
 		t.Fatalf("reading forge.yaml: %v", err)
@@ -54,24 +50,45 @@ func stageOfTheCases(t *testing.T, target string) []string {
 		t.Fatalf("reading forge.yaml: %v", err)
 	}
 
+	want := vectorcase.StageArguments("demo/memo/Cargo.toml", "demo/memo/target")
+
 	for _, stage := range forge.Test {
 		if stage.Name != "demo-memo-cases" {
 			continue
 		}
 
-		at := slices.Index(stage.Spec.Args, builtTool)
-		if stage.Spec.Command != "bwrap" || at == -1 {
-			t.Fatalf("the stage starts %s %v, it starts bwrap and binds %s", stage.Spec.Command, stage.Spec.Args, builtTool)
+		if stage.Spec.Command != vectorcase.StageCommand || !slices.Equal(stage.Spec.Args, want) {
+			t.Fatalf("the stage starts %s %q\nwant %s %q", stage.Spec.Command, stage.Spec.Args, vectorcase.StageCommand, want)
 		}
 
-		stage.Spec.Args[at] = target
-
-		return append([]string{stage.Spec.Command}, stage.Spec.Args...)
+		return
 	}
 
 	t.Fatal("forge.yaml has no stage demo-memo-cases")
+}
 
-	return nil
+func TestTheUsageTextHoldsTheStageThatTheLinterAccepts(t *testing.T) {
+	text, err := os.ReadFile(filepath.Join(repository, "cmd", "vectors-rust", "docs", "usage.md"))
+	if err != nil {
+		t.Fatalf("reading the usage text: %v", err)
+	}
+
+	if want := vectorcase.StageArguments("", "target")[1]; !strings.Contains(strings.Join(strings.Fields(string(text)), " "), want) {
+		t.Fatalf("the usage text does not hold %q", want)
+	}
+}
+
+func sandboxOf(target string, open ...string) []string {
+	_, words, _ := strings.Cut(vectorcase.StageArguments("", target)[1], "exec ")
+	sandbox := strings.Fields(words)
+
+	return slices.Insert(sandbox, slices.Index(sandbox, "--remount-ro"), open...)
+}
+
+func insteadOfTheCases(target string, words ...string) []string {
+	sandbox := sandboxOf(target)
+
+	return append(sandbox[:len(sandbox)-1], words...)
 }
 
 func start(t *testing.T, words []string) (string, int) {
@@ -89,10 +106,6 @@ func start(t *testing.T, words []string) (string, int) {
 	return string(out), cmd.ProcessState.ExitCode()
 }
 
-func insteadOfTheCases(stage []string, words ...string) []string {
-	return append(slices.Clone(stage[:len(stage)-1]), words...)
-}
-
 func TestTheStageKeepsTheHomeTheNetworkAndWindowsOutOfReach(t *testing.T) {
 	t.Run("the real home directory", func(t *testing.T) {
 		home, err := os.UserHomeDir()
@@ -106,7 +119,7 @@ func TestTheStageKeepsTheHomeTheNetworkAndWindowsOutOfReach(t *testing.T) {
 			t.Fatalf("outside of the sandbox the home directory holds %s entries, so this test proves nothing", out)
 		}
 
-		if out, code := start(t, insteadOfTheCases(stageOfTheCases(t, t.TempDir()), words...)); code != 1 || out != "0\n" {
+		if out, code := start(t, insteadOfTheCases(targetWith(t, nil), words...)); code != 1 || out != "0\n" {
 			t.Fatalf("inside of the sandbox the home directory holds %s entries", out)
 		}
 	})
@@ -126,7 +139,7 @@ func TestTheStageKeepsTheHomeTheNetworkAndWindowsOutOfReach(t *testing.T) {
 			t.Fatalf("outside of the sandbox the server is out of reach, so this test proves nothing\n%s", out)
 		}
 
-		if out, code := start(t, insteadOfTheCases(stageOfTheCases(t, t.TempDir()), words...)); code == 0 {
+		if out, code := start(t, insteadOfTheCases(targetWith(t, nil), words...)); code == 0 {
 			t.Fatalf("inside of the sandbox the server answers\n%s", out)
 		}
 	})
@@ -137,24 +150,34 @@ func TestTheStageKeepsTheHomeTheNetworkAndWindowsOutOfReach(t *testing.T) {
 			t.Skip("this machine has no Windows program")
 		}
 
-		target := t.TempDir()
-		if err := os.WriteFile(filepath.Join(target, "cmd.exe"), content, 0o755); err != nil {
-			t.Fatalf("copying a Windows program: %v", err)
-		}
-
-		if out, code := start(t, []string{filepath.Join(target, "cmd.exe"), "/c", "exit 7"}); code != 7 {
+		target := targetWith(t, content)
+		if out, code := start(t, []string{filepath.Join(target, "debug", "cmd.exe"), "/c", "exit 7"}); code != 7 {
 			t.Fatalf("outside of the sandbox the Windows program does not run, so this test proves nothing\n%s", out)
 		}
 
-		stage := stageOfTheCases(t, target)
-		if out, code := start(t, insteadOfTheCases(stage, "/bin/sh", "-c", "/tmp/target/cmd.exe /c 'exit 7'")); code == 0 || code == 7 {
+		if out, code := start(t, insteadOfTheCases(target, "/bin/sh", "-c", "/tmp/target/cmd.exe /c 'exit 7'")); code == 0 || code == 7 {
 			t.Fatalf("inside of the sandbox the Windows program runs\n%s", out)
 		}
 
-		if out, code := start(t, insteadOfTheCases(stage, "/bin/sh", "-c", "ls /mnt/c")); code == 0 {
+		if out, code := start(t, insteadOfTheCases(target, "/bin/sh", "-c", "ls /mnt/c")); code == 0 {
 			t.Fatalf("inside of the sandbox the Windows drive is in reach\n%s", out)
 		}
 	})
+}
+
+func targetWith(t *testing.T, windowsProgram []byte) string {
+	t.Helper()
+
+	target := t.TempDir()
+	if err := os.Mkdir(filepath.Join(target, "debug"), 0o755); err != nil {
+		t.Fatalf("creating the build directory: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(target, "debug", "cmd.exe"), windowsProgram, 0o755); err != nil {
+		t.Fatalf("copying a Windows program: %v", err)
+	}
+
+	return target
 }
 
 type demo struct {
@@ -164,6 +187,10 @@ type demo struct {
 
 func copyOfTheDemo(t *testing.T) demo {
 	t.Helper()
+
+	if _, err := exec.LookPath("cargo"); err != nil {
+		t.Skip("cargo is not on PATH")
+	}
 
 	from := filepath.Join(repository, "demo", "memo")
 	root := t.TempDir()
@@ -201,20 +228,8 @@ func copyOfTheDemo(t *testing.T) demo {
 	return d
 }
 
-func (d demo) build(t *testing.T) {
-	t.Helper()
-
-	program, err := exec.LookPath("cargo")
-	if err != nil {
-		t.Skip("cargo is not on PATH")
-	}
-
-	cmd := exec.Command(program, "build", "--target-dir", d.target, "--bins", "--example", "cases")
-	cmd.Dir = d.crate
-
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("building the demo tool: %v\n%s", err, out)
-	}
+func (d demo) stage() []string {
+	return append([]string{vectorcase.StageCommand}, vectorcase.StageArguments(filepath.Join(d.crate, "Cargo.toml"), d.target)...)
 }
 
 func (d demo) replace(t *testing.T, file, before, after string) {
@@ -238,13 +253,9 @@ func (d demo) replace(t *testing.T, file, before, after string) {
 
 func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T) {
 	d := copyOfTheDemo(t)
-	d.build(t)
-
-	stage := stageOfTheCases(t, filepath.Join(d.target, "debug"))
-	cases := stage[len(stage)-1]
 
 	t.Run("every case passes inside of the sandbox", func(t *testing.T) {
-		if out, code := start(t, stage); code != 0 || !strings.HasSuffix(out, " cases, 0 failed\n") {
+		if out, code := start(t, d.stage()); code != 0 || !strings.HasSuffix(out, " cases, 0 failed\n") {
 			t.Fatalf("the stage gives the exit code %d\n%s", code, out)
 		}
 	})
@@ -265,13 +276,14 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 		open []string
 		want string
 	}{
-		"the home directory": {[]string{"--ro-bind", home, home}, "is in reach"},
-		"the network":        {[]string{"--share-net"}, "the network device"},
-		"the Windows drive":  {[]string{"--dir", "/mnt/c"}, "/mnt is in reach and leads to Windows programs"},
-		"the Windows socket": {[]string{"--dir", "/run/WSL/1_interop"}, "/run/WSL is in reach and leads to Windows programs"},
+		"the home directory":   {[]string{"--ro-bind", home, home}, "is in reach"},
+		"the network":          {[]string{"--share-net"}, "the network device"},
+		"the Windows drive":    {[]string{"--dir", "/mnt/c"}, "/mnt is in reach and leads to Windows programs"},
+		"the Windows socket":   {[]string{"--dir", "/run/WSL/1_interop"}, "/run/WSL is in reach and leads to Windows programs"},
+		"a writable directory": {[]string{"--tmpfs", "/var/tmp"}, "a run can write to /var/tmp, and no case would see the change"},
 	} {
 		t.Run("no case runs with an open door to "+name, func(t *testing.T) {
-			out, code := start(t, insteadOfTheCases(stage, append(test.open, cases)...))
+			out, code := start(t, sandboxOf(d.target, test.open...))
 			if code != 2 || !strings.HasPrefix(out, "no case ran: ") || !strings.Contains(out, test.want) {
 				t.Fatalf("the stage gives the exit code %d, want 2 and %q\n%s", code, test.want, out)
 			}
@@ -279,24 +291,73 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 	}
 
 	const (
-		write = "src/cli/controller/write_controller.rs"
-		show  = "src/cli/controller/show_controller.rs"
+		write     = "src/cli/controller/write_controller.rs"
+		show      = "src/cli/controller/show_controller.rs"
+		runner    = "cases/zz_generated_cases.rs"
+		startOf   = "        let path = "
+		inTheShow = "    fn run(&self, input: &ShowInput) -> Result<String, CommandError> {\n"
 	)
+
+	first := func(code string) string { return code + "\n" + startOf }
 
 	for _, test := range []struct{ name, file, before, after, want string }{
 		{"a wrong text", write, "input.text.to_uppercase()", "input.text.to_lowercase()", "FAILED  preview_shows_a_loud_memo_and_changes_nothing\n  stdout is "},
-		{"a wrong file", write, "list.push_str(title);", "list.push_str(title);\n        list.push(' ');", "  memoDir/list.txt is \"today \\n\"\n  the case expects \"today\\n\""},
-		{"a file that nobody expects", show, "let path = ", "std::fs::write(\"left-over\", \"\").ok();\n        let path = ", "  left-over appeared, and expect.files does not list it"},
+		{"a wrong file", write, "list.push(b'\\n');", "list.extend(b\" \\n\");", "  memoDir/list.txt is \"today \\n\"\n  the case expects \"today\\n\""},
+		{"a file that nobody expects", show, startOf, first(`std::fs::write("left-over", "").ok();`), "  left-over appeared, and expect.files does not list it"},
 		{"a missing refusal", write, "input.text.is_empty()", "input.text == \"-\"", "FAILED  write_refuses_a_memo_without_a_text\n  stdout is "},
+		{"another separator between the tags", write, `input.tags.join(" ")`, `input.tags.join("; rm ")`, "FAILED  write_creates_the_memo_and_the_list\n  stdout is "},
+		{"a title that nobody reads", write, `format!("{}.txt", input.title)`, `"today.txt".to_string()`, "FAILED  write_adds_another_title_to_the_list\n  stdout is "},
+		{"a list that loses its entries", write, "list.extend(title", "list.clear();\n        list.extend(title", "FAILED  write_adds_another_title_to_the_list\n  stdout is "},
+		{"an open mode of the memo", write, "mode: MODE,", "mode: 0o666,", "FAILED  write_creates_the_memo_and_the_list\n  the mode of memoDir/today.txt is 666, the case expects 600"},
+		{"a mode of the list that stays", write, "mode: MODE,\n            content: list_with", "mode: list.as_ref().map_or(MODE, |file| file.mode),\n            content: list_with", "FAILED  write_changes_only_the_mode_of_the_files\n  stdout is "},
+		{"an open mode of the directory", write, startOf, first(`        if let Ok(memos) = std::env::var("MEMO_MEMO_DIR") {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(memos, std::fs::Permissions::from_mode(0o777)).unwrap();
+        }`), "  the mode of memoDir changed from 755 to 777"},
+		{"a copy of the token in the state directory", write, startOf, first(`        if let Ok(state) = std::env::var("MEMO_STATE_DIR") {
+            std::fs::create_dir_all(&state).ok();
+            std::fs::write(format!("{state}/copy.txt"), &input.api_token).ok();
+        }`), "  stateDir/copy.txt appeared, and the generated code never writes this file"},
+		{"a wrong list of written files", show, startOf, first(`        if let (Ok(state), Ok(memos)) = (std::env::var("MEMO_STATE_DIR"), std::env::var("MEMO_MEMO_DIR")) {
+            let place = format!("{{\"root\":\"{memos}\",\"name\":\"friday.txt\"}}");
+            let list = format!("{{\"version\":1,\"files\":[{{\"place\":{place},\"checksum\":\"0600 0\"}}]}}");
+            std::fs::create_dir_all(&state).ok();
+            std::fs::write(format!("{state}/written.json"), list).ok();
+        }`), "FAILED  show_reads_the_title_from_the_config_file\n  stateDir/written.json does not agree with {memoDir}/friday.txt on the disk"},
+		{"a copy of the token in the home directory", write, startOf, first(`        std::fs::write("/home/leak.txt", &input.api_token).unwrap();`), "FAILED  write_creates_the_memo_and_the_list\n  the exit code is 101"},
+		{"a copy of the token in the temporary directory", write, startOf, first(`        std::fs::write("/tmp/leak.txt", &input.api_token).unwrap();`), "FAILED  write_creates_the_memo_and_the_list\n  /tmp/leak.txt appeared outside of the directory of the case"},
+		{"a copy of the token beside the case", write, startOf, first(`        std::fs::write("../leak.txt", &input.api_token).unwrap();`), "FAILED  write_creates_the_memo_and_the_list\n  /tmp/cases/leak.txt appeared outside of the directory of the case"},
+		{"a process that stays", show, inTheShow, inTheShow + `        std::process::Command::new("/bin/sh")
+            .args(["-c", "while true; do sleep 1; done"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+`, "FAILED  show_reads_the_title_from_the_config_file\n  the run left a process behind: /bin/sh -c while true; do sleep 1; done"},
+		{"another field of the memo of the server", show, "memo.text", "memo.id", "FAILED  show_reads_a_memo_of_the_server\n  stdout is \"today\\n\""},
+		{"a refusal that nobody declared", write, startOf, first(`        if input.title.len() > 20 {
+            return Err(CommandError::Refused("the title is too long".to_string()));
+        }`), "error[E0599]: no associated function or constant named `Refused` found for struct `CommandError`"},
 	} {
-		t.Run("a case fails after "+test.name, func(t *testing.T) {
+		t.Run("the stage fails after "+test.name, func(t *testing.T) {
 			d.replace(t, test.file, test.before, test.after)
 			t.Cleanup(func() { d.replace(t, test.file, test.after, test.before) })
-			d.build(t)
 
-			if out, code := start(t, stage); code != 1 || !strings.Contains(out, test.want) {
-				t.Fatal(fmt.Sprintf("the stage gives the exit code %d, want 1 and %q\n", code, test.want), out)
+			if out, code := start(t, d.stage()); code == 0 || !strings.Contains(out, test.want) {
+				t.Fatalf("the stage gives the exit code %d, want a failure and %q\n%s", code, test.want, out)
 			}
 		})
 	}
+
+	t.Run("a run that never ends fails the case", func(t *testing.T) {
+		const limit = "Duration::from_secs(60)"
+
+		d.replace(t, runner, limit, "Duration::from_secs(1)")
+		d.replace(t, show, inTheShow, inTheShow+"        while !input.title.is_empty() {\n            std::thread::yield_now();\n        }\n")
+
+		if out, code := start(t, d.stage()); code != 1 || !strings.Contains(out, "FAILED  show_reads_the_title_from_the_config_file\n  the run did not end within 1s") {
+			t.Fatalf("the stage gives the exit code %d\n%s", code, out)
+		}
+	})
 }

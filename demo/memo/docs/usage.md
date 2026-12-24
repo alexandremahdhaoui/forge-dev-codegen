@@ -22,7 +22,8 @@ forge build demo-memo
 demo/memo/target/debug/memo write --api-token a-key --text "buy bread"
 ```
 
-Run the end to end cases inside bubblewrap.
+Run the end to end cases inside bubblewrap. The stage builds the tool from its
+current files first, so an old program never passes.
 
 ```sh
 forge test run demo-memo-cases

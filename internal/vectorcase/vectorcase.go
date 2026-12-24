@@ -27,6 +27,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
 const Path = "cases/cases.yaml"
@@ -42,6 +43,7 @@ type Case struct {
 	Stderr  string
 	Exit    int
 	Changed []Change
+	Modes   map[string]string
 }
 
 type File struct {
@@ -69,11 +71,17 @@ type declaredCase struct {
 type expectation struct {
 	Exit   *int           `json:"exit"`
 	Files  map[string]any `json:"files"`
+	Modes  map[string]any `json:"modes"`
 	Stderr string         `json:"stderr"`
 	Stdout string         `json:"stdout"`
 }
 
-var caseName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+const modeOfANewFile = "644"
+
+var (
+	caseName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	fileMode = regexp.MustCompile(`^[0-7]{3}$`)
+)
 
 func Read(doc []byte, tool clirust.Declaration) ([]Case, error) {
 	raw, err := yaml.YAMLToJSONStrict(doc)
@@ -90,6 +98,10 @@ func Read(doc []byte, tool clirust.Declaration) ([]Case, error) {
 		return nil, fmt.Errorf("the document holds no case")
 	}
 
+	if err := configgen.RefuseASecondDocument(doc); err != nil {
+		return nil, err
+	}
+
 	var root document.Node
 	if err := document.Unmarshal(doc, &root); err != nil {
 		return nil, fmt.Errorf("parsing the document: %w", err)
@@ -100,21 +112,29 @@ func Read(doc []byte, tool clirust.Declaration) ([]Case, error) {
 
 	for i := 0; i < len(names); i += 2 {
 		c, err := caseOf(names[i].Value, held[names[i].Value], tool)
+		if err == nil {
+			err = checkTexts(names[i+1], tool)
+		}
+
 		if err != nil {
-			return nil, fmt.Errorf("line %d: case %q: %w", names[i].Line, names[i].Value, err)
+			return nil, atItsLine(names[i], names[i+1], err)
 		}
 
 		c.Line = names[i].Line
 		cases = append(cases, c)
 	}
 
-	for _, c := range cases {
+	for i, c := range cases {
 		if err := checkOrder(c, cases); err != nil {
-			return nil, fmt.Errorf("line %d: case %q: %w", c.Line, c.Name, err)
+			return nil, atItsLine(names[2*i], names[2*i+1], err)
 		}
 	}
 
 	return cases, nil
+}
+
+func atItsLine(name, held *document.Node, err error) error {
+	return fmt.Errorf("line %d: case %q: %w", lineOf(name, held, err.Error()), name.Value, err)
 }
 
 func caseOf(name string, raw json.RawMessage, tool clirust.Declaration) (Case, error) {
@@ -135,8 +155,13 @@ func caseOf(name string, raw json.RawMessage, tool clirust.Declaration) (Case, e
 		return Case{}, fmt.Errorf("it has no run, run holds the command and its words")
 	}
 
-	if _, declared := tool.Tool.Command(d.Run[0]); !declared {
+	command, declared := tool.Tool.Command(d.Run[0])
+	if !declared {
 		return Case{}, fmt.Errorf("run starts with %q, the commands are %s", d.Run[0], commandsOf(tool))
+	}
+
+	if err := checkFlags(d.Run[1:], command, tool); err != nil {
+		return Case{}, err
 	}
 
 	if d.Expect == nil {
@@ -165,6 +190,25 @@ func caseOf(name string, raw json.RawMessage, tool clirust.Declaration) (Case, e
 	return c, c.expect(d.Expect, tool)
 }
 
+func checkFlags(words []string, command cellmanifest.Command, tool clirust.Declaration) error {
+	flags := []string{}
+
+	for _, key := range tool.Keys {
+		if slices.Contains(command.Parameters, key.Name) {
+			flags = append(flags, "--"+key.Flag)
+		}
+	}
+
+	for _, word := range words {
+		flag, _, _ := strings.Cut(word, "=")
+		if strings.HasPrefix(flag, "--") && flag != "--help" && !slices.Contains(flags, flag) {
+			return fmt.Errorf("run holds %q, the flags of the command %s are %s", word, command.Name, strings.Join(slices.Sorted(slices.Values(flags)), ", "))
+		}
+	}
+
+	return nil
+}
+
 func (c *Case) expect(raw json.RawMessage, tool clirust.Declaration) error {
 	var e expectation
 	if err := configgen.Decode(raw, &e); err != nil {
@@ -181,11 +225,11 @@ func (c *Case) expect(raw json.RawMessage, tool clirust.Declaration) error {
 		c.Exit = *e.Exit
 
 		if c.Exit == 0 {
-			return fmt.Errorf("expect: exit is 0, a missing key means the same, so remove it")
+			return fmt.Errorf("expect.exit is 0, a missing key means the same, so remove it")
 		}
 
 		if c.Exit < 0 || c.Exit > 255 {
-			return fmt.Errorf("expect: exit is %d, an exit code is a number from 1 to 255", c.Exit)
+			return fmt.Errorf("expect.exit is %d, an exit code is a number from 1 to 255", c.Exit)
 		}
 	}
 
@@ -205,6 +249,49 @@ func (c *Case) expect(raw json.RawMessage, tool clirust.Declaration) error {
 
 		c.Changed = append(c.Changed, Change{Path: path, Text: text})
 	}
+
+	for _, path := range slices.Sorted(maps.Keys(e.Modes)) {
+		if err := c.expectMode(path, e.Modes[path], tool); err != nil {
+			return fmt.Errorf("expect.modes holds %q%w", path, err)
+		}
+	}
+
+	return nil
+}
+
+func (c *Case) expectMode(path string, held any, tool clirust.Declaration) error {
+	if err := checkPath(path, tool); err != nil {
+		return fmt.Errorf(", %w", err)
+	}
+
+	mode, err := textOf(held)
+	if err != nil {
+		return fmt.Errorf(" %w", err)
+	}
+
+	if mode == nil {
+		return fmt.Errorf(" without a mode")
+	}
+
+	if !fileMode.MatchString(*mode) {
+		return fmt.Errorf(" with %q, a mode is three digits from 0 to 7, such as \"600\"", *mode)
+	}
+
+	if at := slices.IndexFunc(c.Changed, func(change Change) bool { return change.Path == path }); at != -1 {
+		if c.Changed[at].Text == nil {
+			return fmt.Errorf(", and expect.files expects that the file is gone")
+		}
+
+		if *mode == modeOfANewFile {
+			return fmt.Errorf(" with %q, a missing entry means the same, so remove it", *mode)
+		}
+	}
+
+	if c.Modes == nil {
+		c.Modes = map[string]string{}
+	}
+
+	c.Modes[path] = *mode
 
 	return nil
 }

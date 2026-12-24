@@ -46,6 +46,7 @@ write_replaces_the_memo:
   expect:
     stdout: "change {memoDir}/today.txt\n  - buy milk\n  + buy bread\nPerform this change? [y/N] Done\n"
     files: { memoDir/today.txt: "buy bread\n" }
+    modes: { memoDir/today.txt: "600" }
 write_refuses_an_empty_text:
   after: write_replaces_the_memo
   run: [write, --text=]
@@ -63,6 +64,7 @@ write_refuses_an_empty_text:
 | `expect.stdout` and `expect.stderr` | the complete output, a missing key means no output |
 | `expect.exit` | the exit code, a missing key means 0 |
 | `expect.files` | each file that the run creates or changes with its new text, and `null` for a file that the run removes |
+| `expect.modes` | the mode of a changed file, a missing entry means `"644"` for a file in `expect.files`. A file that appears only here keeps its text and changes its mode |
 
 A path starts with a parameter that has `format: directory`, such as
 `memoDir/today.txt`. A parameter with `format: program` is a path of its own,
@@ -71,41 +73,50 @@ in `run` and in an expected text stands for the directory of the case.
 
 Each case gets its own directory. Every parameter with `format: directory` or
 `format: program` points into this directory through its environment variable.
-The run sees no other variable except `PATH`. A file that changes without an
-entry in `expect.files` fails the case. Two things are not compared. The mode
-of a file is one, and the content of `stateDir` is the other, because the
-generated code owns this directory.
+The run sees no other variable except `PATH`. Each of these events fails the
+case.
+
+- A file changes its text or its mode, and the case does not list the file.
+- A new directory has another mode than 755, or an old directory changes its
+  mode.
+- The run creates a file outside of the directory of the case.
+- `stateDir` holds a file that the generated code never writes, or the list
+  `stateDir/written.json` does not agree with the files on the disk.
+- The run does not end within 60 seconds.
+- The run leaves a process behind.
+
+Every text of `cases.yaml` is UTF-8. A binary file can stand in `files` as
+`!!binary` when all its bytes are ASCII.
 
 ### The stage
 
-The program of the cases starts no case while the home directory of the user,
-a network or a Windows program is in reach. One bubblewrap sandbox around the
-whole stage takes the three away. The stage fails when `bwrap` is missing.
+The stage builds the program and starts the cases in one bubblewrap sandbox.
+The sandbox holds no home directory of the user, no network and no Windows
+program, and a run can write only to `/tmp`. The program of the cases checks
+the sandbox and starts no case when one of these doors is open. The stage
+fails when `bwrap` is missing.
 
 ```yaml
-build:
-  - name: cases
-    src: .
-    engine: forge://generic-builder
-    spec:
-      command: cargo
-      args: [build, --target-dir, target, --bins, --example, cases]
 test:
   - name: cases
     runner: forge://generic-test-runner
     spec:
-      command: bwrap
-      args: [
-        --unshare-all, --die-with-parent, --new-session, --clearenv,
-        --ro-bind, /, /, --dev, /dev, --proc, /proc,
-        --tmpfs, /home, --tmpfs, /root, --tmpfs, /mnt, --tmpfs, /run, --tmpfs, /tmp,
-        --ro-bind, target/debug, /tmp/target, --chdir, /tmp,
-        /tmp/target/examples/cases,
-      ]
+      command: sh
+      args:
+        - -c
+        - >-
+          umask 022 && cargo build --target-dir target --bins --example cases &&
+          exec bwrap --unshare-all --die-with-parent --new-session --clearenv
+          --ro-bind / / --dev /dev --proc /proc
+          --tmpfs /home --tmpfs /root --tmpfs /mnt --tmpfs /run --tmpfs /tmp
+          --ro-bind target/debug /tmp/target
+          --remount-ro /home --remount-ro /root --remount-ro /mnt --remount-ro /run --remount-ro /dev
+          --chdir /tmp /tmp/target/examples/cases
 ```
 
-`forge-lint` reports each command, parameter, enum value, declared error and
-change without a case.
+`forge-lint` accepts only this stage. The build directory `target` can have
+another path in both places. `forge-lint` also reports each command,
+parameter, enum value, declared error and change without a case.
 
 ## Vectors of a service
 

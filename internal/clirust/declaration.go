@@ -70,11 +70,12 @@ func declarationOf(doc []byte, tool, description string) (declaration, error) {
 }
 
 type Declaration struct {
-	Tool   cellmanifest.Tool
-	Keys   []configgen.Key
-	Errors []DeclaredError
-	Path   string
-	Source []byte
+	Tool        cellmanifest.Tool
+	Keys        []configgen.Key
+	Errors      []DeclaredError
+	Path        string
+	Source      []byte
+	KeepsRecord bool
 }
 
 func (d Declaration) IsPlace(parameter string) bool {
@@ -95,7 +96,7 @@ func Read(doc []byte, tool string) (Declaration, error) {
 		return Declaration{}, err
 	}
 
-	return Declaration{Tool: d.tool, Keys: d.keys, Errors: d.spec.Errors, Source: doc}, nil
+	return Declaration{Tool: d.tool, Keys: d.keys, Errors: d.spec.Errors, Source: doc, KeepsRecord: d.ports.KeepsRecord()}, nil
 }
 
 func ReadCell(crateDir, cell string) (Declaration, bool, error) {
