@@ -376,7 +376,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		m.run(t, "", first...).check(t, 0, "Nothing to do\n", "")
 		m.run(t, "", "write", "--yes", "--mood=loud", "--text", "buy bread", "--tags", "shop").check(t, 0,
-			"change HOME/memos/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + BUY BREAD\nDone\n", "")
+			"change HOME/memos/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + 1 line is hidden, because the command reads a secret\nDone\n", "")
 		m.run(t, "", "show").check(t, 0, "BUY BREAD\ntags: shop\ntoken: "+memoToken+"\n", "")
 	})
 
@@ -406,17 +406,19 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 			"create HOME/other/today.txt\n  + from the file\n  + tags: a b\n  + token: hidden\ncreate HOME/other/list.txt\n  + today\nDone\n", "")
 
 		m.env = []string{"MEMO_TEXT=from the variable", "MEMO_TAGS=c,d"}
-		m.run(t, "", "preview").check(t, 0,
-			"change HOME/other/today.txt\n  - 2 lines are hidden, because the command reads a secret\n  + from the variable\n  + tags: c d\n", "")
-		m.run(t, "", "preview", "--text=from the flag", "--tags=c", "--tags=d").check(t, 0,
-			"change HOME/other/today.txt\n  - 2 lines are hidden, because the command reads a secret\n  + from the flag\n  + tags: c d\n", "")
+		m.run(t, "", "preview", "--title=new").check(t, 0,
+			"create HOME/other/new.txt\n  + from the variable\n  + tags: c d\n  + token: hidden\n"+
+				"change HOME/other/list.txt\n  + 1 line is hidden, because the command reads a secret\n", "")
+		m.run(t, "", "preview", "--title=new", "--text=from the flag", "--tags=c", "--tags=d").check(t, 0,
+			"create HOME/other/new.txt\n  + from the flag\n  + tags: c d\n  + token: hidden\n"+
+				"change HOME/other/list.txt\n  + 1 line is hidden, because the command reads a secret\n", "")
 	})
 
 	t.Run("the list never shows the old secret of a file", func(t *testing.T) {
 		m := tool.inNewHome(t)
 		m.keep(t, "today.txt", "buy bread\ntags: shop\ntoken: old-secret\n")
 		m.run(t, "", append([]string{"preview"}, words...)...).check(t, 0,
-			"change HOME/memos/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + token: hidden\n"+
+			"change HOME/memos/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + 1 line is hidden, because the command reads a secret\n"+
 				"create HOME/memos/list.txt\n  + today\n", "")
 	})
 
@@ -598,31 +600,54 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 
 	write(t, m.home, "around", "a\npassword: old-secret\nb\n")
 	write(t, m.home, "changed-around", "A\npassword: old-secret\nB\n")
-	write(t, m.home, "twice", "password: old-secret\na\npassword: old-secret\nb\n")
-	write(t, m.home, "three-times", "password: old-secret\nA\npassword: old-secret\nB\n  password: old-secret\n")
+	write(t, m.home, "json", "{\n  \"token\": \"old-secret\"\n}\n")
+	write(t, m.home, "longer-json", "{\n  \"token\": \"old-secret\",\n  \"mood\": \"calm\"\n}\n")
+	write(t, m.home, "twice", "1\nx\n2\nx\n3\n")
+	write(t, m.home, "once", "4\nx\n5\n")
+	write(t, m.home, "mixed", "a\r\nb\nc\n")
+	write(t, m.home, "mixed-elsewhere", "a\nb\r\nX\n")
+
+	for name, count := range map[string]int{"few": 1000, "many": 1001} {
+		repeated := strings.Repeat("x\n", count)
+		write(t, m.home, name, "a\n"+repeated+"b\n")
+		write(t, m.home, "changed-"+name, "A\n"+repeated+"B\n")
+	}
 
 	const (
 		list    = "change a.txt\n  - old\n  + new\n"
 		oldLine = "  - 1 line is hidden, because the command reads a secret\n"
-		newLine = "  + 1 line is hidden, because the old file holds it and the command reads a secret\n"
+		newLine = "  + 1 line is hidden, because the command reads a secret\n"
+		endings = "  2 equal lines get another line ending\n"
 	)
+
+	twoOldLines := strings.Replace(oldLine, "1 line is", "2 lines are", 1)
+	twoNewLines := strings.Replace(newLine, "1 line is", "2 lines are", 1)
 
 	for name, test := range map[string]struct {
 		words     []string
 		code      int
 		out, errs string
 	}{
-		"a warning before a text":             {[]string{"show", "warning"}, 0, "shown\n", "a run stopped\n"},
-		"a warning before a preview":          {[]string{"preview", "warning", "old", "new"}, 0, list, "a run stopped\n"},
-		"a preview without a warning":         {[]string{"preview", "quiet", "old", "new"}, 0, list, ""},
-		"a recovery and a file that it kept":  {[]string{"write", "recovered", "old", "new"}, 0, list + "Done\n", "The last run stopped in the middle. Taken back: 1. Finished: 2.\nKept: recovered.txt\n"},
-		"a recovery that failed":              {[]string{"write", "unrecovered", "old", "new"}, 1, "", "Kept: unrecovered.txt\nThe run is not complete: the disk is full\n"},
-		"a file that a complete run kept":     {[]string{"write", "kept", "old", "new"}, 0, list + "Done\n", "Kept: done.txt\n"},
-		"a file that a failed run kept":       {[]string{"write", "failed", "old", "new"}, 1, list, "Kept: failed.txt\nThe run is not complete: the disk is full\n"},
-		"a secret list without an entry":      {[]string{"preview", "no secret entry", "old", "new"}, 0, "change a.txt\n  - 1 line is hidden, because the command reads a secret\n  + new\n", ""},
-		"an old secret between two changes":   {[]string{"preview", "no secret entry", "around", "changed-around"}, 0, "change a.txt\n" + oldLine + "  + A\n" + oldLine + "  + B\n", ""},
-		"an old secret that appears twice":    {[]string{"preview", "no secret entry", "twice", "three-times"}, 0, "change a.txt\n" + oldLine + "  + A\n" + oldLine + "  + B\n" + newLine, ""},
-		"an equal line between two changes":   {[]string{"preview", "quiet", "twice", "three-times"}, 0, "change a.txt\n  - a\n  + A\n  - b\n  + B\n  +   password: old-secret\n", ""},
+		"a warning before a text":            {[]string{"show", "warning"}, 0, "shown\n", "a run stopped\n"},
+		"a warning before a preview":         {[]string{"preview", "warning", "old", "new"}, 0, list, "a run stopped\n"},
+		"a preview without a warning":        {[]string{"preview", "quiet", "old", "new"}, 0, list, ""},
+		"a recovery and a file that it kept": {[]string{"write", "recovered", "old", "new"}, 0, list + "Done\n", "The last run stopped in the middle. Taken back: 1. Finished: 2.\nKept: recovered.txt\n"},
+		"a recovery that failed":             {[]string{"write", "unrecovered", "old", "new"}, 1, "", "Kept: unrecovered.txt\nThe run is not complete: the disk is full\n"},
+		"a file that a complete run kept":    {[]string{"write", "kept", "old", "new"}, 0, list + "Done\n", "Kept: done.txt\n"},
+		"a file that a failed run kept":      {[]string{"write", "failed", "old", "new"}, 1, list, "Kept: failed.txt\nThe run is not complete: the disk is full\n"},
+		"a secret list without an entry":     {[]string{"preview", "no secret entry", "old", "new"}, 0, "change a.txt\n" + oldLine + newLine, ""},
+		"an old secret between two changes":  {[]string{"preview", "no secret entry", "around", "changed-around"}, 0, "change a.txt\n" + twoOldLines + twoNewLines, ""},
+		"an old secret in a changed line":    {[]string{"preview", "no secret entry", "json", "longer-json"}, 0, "change a.txt\n" + oldLine + twoNewLines, ""},
+		"a new file of a secret command":     {[]string{"preview", "no secret entry", "missing", "new"}, 0, "change a.txt\n  + same\n  + new\n  + same\n", ""},
+		"an equal line between two changes":  {[]string{"preview", "quiet", "around", "changed-around"}, 0, "change a.txt\n  - a\n  + A\n  - b\n  + B\n", ""},
+		"an old line twice and a new once":   {[]string{"preview", "quiet", "twice", "once"}, 0, "change a.txt\n  - 1\n  + 4\n  - 2\n  - x\n  - 3\n  + 5\n", ""},
+		"as many repeated lines as allowed":  {[]string{"preview", "quiet", "few", "changed-few"}, 0, "change a.txt\n  - a\n  + A\n  - b\n  + B\n", ""},
+		"more repeated lines than allowed": {
+			[]string{"preview", "quiet", "many", "changed-many"}, 0,
+			"change a.txt\n  - a\n" + strings.Repeat("  - x\n", 1001) + "  - b\n  + A\n" + strings.Repeat("  + x\n", 1001) + "  + B\n", "",
+		},
+		"equal lines with other line endings": {[]string{"preview", "quiet", "mixed", "mixed-elsewhere"}, 0, "change a.txt\n  - c\n  + X\n" + endings, ""},
+		"line endings of a secret command":    {[]string{"preview", "no secret entry", "mixed", "mixed-elsewhere"}, 0, "change a.txt\n" + oldLine + newLine + endings, ""},
 		"a control character in a file":       {[]string{"preview", "quiet", "old", "control"}, 0, "change a.txt\n  - old\n  + red \\u{1b}[31m\ttab\n", ""},
 		"a file that is no text":              {[]string{"preview", "quiet", "binary", "new"}, 0, "change a.txt\n  - 3 bytes that are no text\n  + same\n  + new\n  + same\n", ""},
 		"two files of one size without text":  {[]string{"preview", "quiet", "binary", "other-binary"}, 0, "change a.txt\n  the difference has no visible line\n", ""},

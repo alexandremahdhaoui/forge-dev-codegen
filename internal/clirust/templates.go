@@ -533,7 +533,7 @@ impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
 {{ .Header }}
 
 {{ if .Changes -}}
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 {{ end -}}
 use std::io::Write;
 {{ if .Changes }}
@@ -604,27 +604,20 @@ impl Screen {
         let before = self.lines(change.before.as_deref());
         let after = self.lines(change.after.as_deref());
 
-        let known: HashSet<&str> = before.iter().map(|line| line.trim()).collect();
-        let (mut old, mut new) = (0, 0);
+        let same = same_lines(&before, &after);
 
-        for (same_old, same_new) in same_lines(&before, &after).into_iter().chain([(before.len(), after.len())]) {
-            let removed = &before[old..same_old];
+        if self.reads_a_secret && change.before.is_some() {
+            lines.extend(hidden_lines('-', before.len() - same.len()));
+            lines.extend(hidden_lines('+', after.len() - same.len()));
+        } else {
+            let (mut old, mut new) = (0, 0);
 
-            match removed.len() {
-                0 => {}
-                _ if !self.reads_a_secret => lines.extend(removed.iter().map(|line| format!("  - {line}"))),
-                1 => lines.push("  - 1 line is hidden, because the command reads a secret".to_string()),
-                count => lines.push(format!("  - {count} lines are hidden, because the command reads a secret")),
+            for &(same_old, same_new) in same.iter().chain([&(before.len(), after.len())]) {
+                lines.extend(before[old..same_old].iter().map(|line| format!("  - {line}")));
+                lines.extend(after[new..same_new].iter().map(|line| format!("  + {line}")));
+
+                (old, new) = (same_old + 1, same_new + 1);
             }
-
-            lines.extend(after[new..same_new].iter().map(|line| match known.contains(line.trim()) {
-                true if self.reads_a_secret => {
-                    "  + 1 line is hidden, because the old file holds it and the command reads a secret".to_string()
-                }
-                _ => format!("  + {line}"),
-            }));
-
-            (old, new) = (same_old + 1, same_new + 1);
         }
 
         if let (Some(before), Some(after)) = (change.mode_before, change.mode_after) {
@@ -634,7 +627,13 @@ impl Screen {
         }
 
         if let (Some(before), Some(after)) = (&change.before, &change.after) {
-            lines.extend(line_break_notes(before, after));
+            let (old_breaks, new_breaks) = (self.line_breaks(before), self.line_breaks(after));
+            let other_breaks = same
+                .iter()
+                .filter(|&&(old, new)| matches!((old_breaks[old], new_breaks[new]), (Some(a), Some(b)) if a != b))
+                .count();
+
+            lines.extend(line_break_notes(before, after, other_breaks));
 
             if lines.len() == 1 && before != after {
                 lines.push("  the difference has no visible line".to_string());
@@ -672,6 +671,13 @@ impl Screen {
             Some(Err(_)) => vec![format!("{} bytes that are no text", content.map_or(0, <[u8]>::len))],
         }
     }
+
+    fn line_breaks(&self, content: &[u8]) -> Vec<Option<&'static str>> {
+        match std::str::from_utf8(content) {
+            Ok(text) => self.hide(text).split_inclusive('\n').map(line_endings).collect(),
+            Err(_) => vec![None],
+        }
+    }
 {{- end }}
 
     fn hide(&self, text: &str) -> String {
@@ -690,6 +696,18 @@ impl Screen {
 }
 {{- if .Changes }}
 
+const MOST_COMPARED_PAIRS: usize = 1_000_000;
+
+fn hidden_lines(sign: char, count: usize) -> Option<String> {
+    let lines = match count {
+        0 => return None,
+        1 => "1 line is".to_string(),
+        _ => format!("{count} lines are"),
+    };
+
+    Some(format!("  {sign} {lines} hidden, because the command reads a secret"))
+}
+
 fn same_lines(before: &[String], after: &[String]) -> Vec<(usize, usize)> {
     let start = before.iter().zip(after).take_while(|(a, b)| a == b).count();
     let end = before[start..]
@@ -702,6 +720,15 @@ fn same_lines(before: &[String], after: &[String]) -> Vec<(usize, usize)> {
     let mut places: HashMap<&str, Vec<usize>> = HashMap::new();
     for new in (start..after.len() - end).rev() {
         places.entry(&after[new]).or_default().push(new);
+    }
+
+    let equal_pairs: usize = before[start..before.len() - end]
+        .iter()
+        .filter_map(|line| places.get(line.as_str()).map(Vec::len))
+        .sum();
+
+    if equal_pairs > MOST_COMPARED_PAIRS {
+        places.clear();
     }
 
     let mut pairs: Vec<(usize, usize, Option<usize>)> = Vec::new();
@@ -739,7 +766,7 @@ fn same_lines(before: &[String], after: &[String]) -> Vec<(usize, usize)> {
     same_start.chain(middle.into_iter().rev()).chain(same_end).collect()
 }
 
-fn line_break_notes(before: &[u8], after: &[u8]) -> Vec<String> {
+fn line_break_notes(before: &[u8], after: &[u8], other_breaks: usize) -> Vec<String> {
     let (Ok(before), Ok(after)) = (std::str::from_utf8(before), std::str::from_utf8(after)) else {
         return Vec::new();
     };
@@ -747,8 +774,11 @@ fn line_break_notes(before: &[u8], after: &[u8]) -> Vec<String> {
     let mut notes = Vec::new();
 
     if let (Some(old), Some(new)) = (line_endings(before), line_endings(after)) {
-        if old != new {
-            notes.push(format!("  the line endings change from {old} to {new}"));
+        match other_breaks {
+            _ if old != new => notes.push(format!("  the line endings change from {old} to {new}")),
+            0 => {}
+            1 => notes.push("  1 equal line gets another line ending".to_string()),
+            count => notes.push(format!("  {count} equal lines get another line ending")),
         }
     }
 

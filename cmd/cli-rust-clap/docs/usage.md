@@ -149,18 +149,24 @@ Perform this change? [y/N]
 
 The text shows only the lines that differ. The list also names a change of
 the mode, a change of the line endings and a change of the last line break.
+The comparison of two files stops at one million pairs of equal lines. Above
+this limit the list shows everything between the first and the last difference
+as removed and added.
 
 The old content of a file can hold an old secret that the command does not
-know. A command that reads a secret therefore hides each removed line and each
-new line that the old file holds too. Spaces at the start and at the end of a
-line do not count. The list says how many lines are hidden. A controller that
-writes a part of an old line into a different new line shows this part.
+know. A command that reads a secret therefore prints no content of a file that
+already exists. The list shows the number of removed lines and the number of
+new lines.
 
 ```
 change /home/me/memos/today.txt
   - 1 line is hidden, because the command reads a secret
-  + token: hidden
+  + 2 lines are hidden, because the command reads a secret
 ```
+
+A new file shows its content, and the word `hidden` stands in place of the
+current secret. A command that copies an old secret from another file into a new
+file shows the old secret.
 
 | Exit code | Meaning |
 |---|---|
