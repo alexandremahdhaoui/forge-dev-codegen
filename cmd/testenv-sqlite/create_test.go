@@ -94,7 +94,7 @@ func TestCreateWritesOneSeededDatabasePerStoreAndExportsItsPath(t *testing.T) {
 		t.Errorf("files: %v", artifact.Files)
 	}
 
-	if artifact.Env["SONGE_STORE_GREETING_PATH"] != path {
+	if artifact.Env["STORE_GREETING_PATH"] != path {
 		t.Errorf("env: %v", artifact.Env)
 	}
 
@@ -139,7 +139,7 @@ func TestAStoreThatNamesItsPathEnvIsExportedUnderThatNameInsteadOfTheDefault(t *
 		t.Errorf("env: %v", artifact.Env)
 	}
 
-	if _, taken := artifact.Env["SONGE_STORE_GREETING_PATH"]; taken {
+	if _, taken := artifact.Env["STORE_GREETING_PATH"]; taken {
 		t.Errorf("the default name is still exported alongside the named one: %v", artifact.Env)
 	}
 }
@@ -166,7 +166,7 @@ func TestAStoreThatNamesNoPathEnvKeepsTheDefaultName(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if artifact.Env["SONGE_STORE_GREETING_PATH"] != filepath.Join(tmpDir, "greeting.db") {
+	if artifact.Env["STORE_GREETING_PATH"] != filepath.Join(tmpDir, "greeting.db") {
 		t.Errorf("env: %v", artifact.Env)
 	}
 }
