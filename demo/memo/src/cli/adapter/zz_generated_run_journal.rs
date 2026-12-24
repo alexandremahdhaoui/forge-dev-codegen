@@ -159,7 +159,11 @@ impl Plan {
             mode: mode_that_follows(current.as_ref(), executable),
             content,
         });
+        let shown = self.shown.len();
         self.change_file(" tracked", place, current, new);
+        for change in &mut self.shown[shown..] {
+            change.from_history = true;
+        }
         Ok(())
     }
 
@@ -212,6 +216,7 @@ impl Plan {
             target: place.to_string(),
             before: old.as_ref().map(|old| old.content.clone()),
             after: new.as_ref().map(|new| new.content.clone()),
+            from_history: false,
             mode_before: old.as_ref().map(|old| old.mode),
             mode_after: new.as_ref().map(|new| new.mode),
         });

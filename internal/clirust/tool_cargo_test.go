@@ -685,6 +685,8 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 		"an old secret between two changes":  {[]string{"preview", "no secret entry", "around", "changed-around"}, 0, "change a.txt\n" + twoOldLines + twoNewLines, ""},
 		"an old secret in a changed line":    {[]string{"preview", "no secret entry", "json", "longer-json"}, 0, "change a.txt\n" + oldLine + twoNewLines, ""},
 		"a new file of a secret command":     {[]string{"preview", "no secret entry", "missing", "new"}, 0, "change a.txt\n  + same\n  + new\n  + same\n", ""},
+		"a renamed file of a secret command": {[]string{"preview", "no secret entry", "missing", "json", "history"}, 0, "change a.txt\n" + strings.Replace(newLine, "1 line is", "3 lines are", 1), ""},
+		"a renamed file without a secret":    {[]string{"preview", "quiet", "missing", "new", "history"}, 0, "change a.txt\n  + same\n  + new\n  + same\n", ""},
 		"an equal line between two changes":  {[]string{"preview", "quiet", "around", "changed-around"}, 0, "change a.txt\n  - a\n  + A\n  - b\n  + B\n", ""},
 		"an old line twice and a new once":   {[]string{"preview", "quiet", "twice", "once"}, 0, "change a.txt\n  - 1\n  + 4\n  - 2\n  - x\n  - 3\n  + 5\n", ""},
 		"as many repeated lines as allowed":  {[]string{"preview", "quiet", "few", "changed-few"}, 0, "change a.txt\n  - a\n  + A\n  - b\n  + B\n", ""},

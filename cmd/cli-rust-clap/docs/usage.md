@@ -192,9 +192,14 @@ change /home/me/memos/today.txt
   + 2 lines are hidden, because the command reads a secret
 ```
 
-A new file shows its content, and the word `hidden` stands in place of the
-current secret. A command that copies an old secret from another file into a new
-file shows the old secret.
+A file that `gitMoveBranch` replaces takes its content from a commit, and an old
+commit can also hold an old secret. A command that reads a secret therefore
+prints only the numbers of lines for such a file, also when the file is new. A
+renamed file is a removed file and a new file.
+
+A new file that a controller writes shows its content, and the word `hidden`
+stands in place of the current secret. A command that copies an old secret from
+another file into a new file shows the old secret.
 
 | Exit code | Meaning |
 |---|---|

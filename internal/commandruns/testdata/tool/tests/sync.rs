@@ -336,6 +336,20 @@ fn a_file_keeps_its_permissions_and_a_new_file_follows_the_umask_of_the_user() {
 }
 
 #[test]
+fn only_a_file_that_comes_from_a_commit_is_shown_as_a_part_of_the_history() {
+    let machines = Machines::new();
+    let output = text(&finish(machines.sync()));
+    let files: Vec<&str> = output.lines().filter(|line| line.contains("mode_after: Some")).collect();
+    let tracked = |line: &&str| line.contains(" tracked\"");
+    assert!(files.iter().any(tracked) && !files.iter().all(tracked), "{output}");
+    for line in &files {
+        assert!(line.contains(&format!("from_history: {}", tracked(line))), "{line}");
+    }
+    println!("REPORT shown files with their origin: {}", files.len());
+    machines.sandbox.delete();
+}
+
+#[test]
 fn a_hidden_file_that_a_recovery_kept_never_enters_a_commit() {
     let (_, _, trace) = places();
     let step = trace.iter().position(|line| line.contains("check the old file") && line.ends_with("repository/files/.bashrc")).unwrap() + 1;

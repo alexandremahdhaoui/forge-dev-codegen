@@ -620,7 +620,7 @@ impl Screen {
 
         let same = same_lines(&before, &after);
 
-        if self.reads_a_secret && change.before.is_some() {
+        if self.reads_a_secret && (change.before.is_some() || change.from_history) {
             lines.extend(hidden_lines('-', before.len() - same.len()));
             lines.extend(hidden_lines('+', after.len() - same.len()));
         } else {

@@ -18,6 +18,7 @@ struct Fixed {
     case: String,
     before: Option<Vec<u8>>,
     after: Option<Vec<u8>>,
+    from_history: bool,
 }
 
 fn failed(kept: &str) -> ChangesError {
@@ -59,6 +60,7 @@ impl CheckedChanges for Fixed {
             target: "a.txt".to_string(),
             before: self.before.clone(),
             after: self.after.clone(),
+            from_history: self.from_history,
             mode_before: Some(0o600),
             mode_after: Some(0o600),
         }]
@@ -107,6 +109,7 @@ fn main() {
         case: words[1].clone(),
         before: content(2),
         after: content(3),
+        from_history: words.get(4).is_some_and(|word| word == "history"),
     };
 
     if let Err(error) = run(&words[0], fixed) {
