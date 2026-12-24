@@ -48,6 +48,10 @@ against the built binary; the other cells' demos live in the matching
 golden repos, and golden-e2e's clidemo-conformance stage holds all four
 libraries to one behavior.
 
+`demo/memo` consumes cli-rust-clap, rest-rust, hexagonal-rust and
+vectors-rust. The stage `demo-memo-cases` runs its end to end cases inside
+bubblewrap, so this stage needs the program `bwrap`.
+
 A concern engine is named `<concern>-gen`: it fills its own custom kind
 in any of the four languages, from one shared renderer
 (`internal/concerns`), so two cells naming one concern cannot drift.
@@ -63,7 +67,7 @@ in any of the four languages, from one shared renderer
 | testenv-stack | testenv subengine | starts service binaries on free ports, waits for LISTENING, exports one address env per service |
 | no-comment-lint | test runner | fails on any comment in go, rust, python or typescript. license headers and generated files exempt |
 | goldenpath-lint | test runner | fails when a repo drifts from the go or rust layout, a layer is not flat, a layer holds a stray file, a file no generated mod line reaches, or a use statement or an attribute of a pure layer names an io crate or an io path |
-| forge-lint | test runner | fails on go:// URIs, an unknown engine scheme, a missing artifactStorePath, missing hack scripts, a unit stage with no runner, go-build on a Rust repo, or an adapter reached from a controller or a driver |
+| forge-lint | test runner | fails on go:// URIs, an unknown engine scheme, a missing artifactStorePath, missing hack scripts, a unit stage with no runner, go-build on a Rust repo, an adapter reached from a controller or a driver, or a part of a command line tool without an end to end case |
 | windows-allow | test runner | a dev machine tool, clears a locally built Windows exe past Smart App Control by restamping a copy so its hash changes until the machine allows a build |
 
 A module directory in a consuming repo is the engine cell: it holds a

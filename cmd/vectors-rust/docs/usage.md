@@ -1,9 +1,116 @@
 # vectors-rust
 
-A forge-dev generator that turns declared behavior into rust integration
-tests. It reads the transports a service declares and a vectors document,
-and answers one file, `app/tests/zz_generated_vectors.rs`, holding one
-async tokio test per vector case.
+A forge-dev generator that turns declared behavior into rust tests. The
+generator has two forms.
+
+| Form | Declared in | Written |
+|---|---|---|
+| cases of a tool | the file `cases.yaml` that `wiring.specPath` names | `zz_generated_cases.rs`, one program that runs each case with the real binary |
+| vectors of a service | the transports of the service and a vectors document | `app/tests/zz_generated_vectors.rs`, one async tokio test per vector case |
+
+A `forge-dev.yaml` that holds both is refused by name.
+
+## Cases of a tool
+
+A tool is a program with a command cell of `cli-rust-clap`. The cell of the
+cases is the directory `cases` beside `src`.
+
+```yaml
+name: memo
+kind: vectors
+language: rust
+generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/vectors-rust
+wiring:
+  specPath: ./cases.yaml
+```
+
+`layout.cell` names the module of the command cell and defaults to `cli`. The
+crate builds the program of the cases as a cargo example. The generator
+refuses a crate without these lines in `Cargo.toml`.
+
+```toml
+[[example]]
+name = "cases"
+path = "cases/zz_generated_cases.rs"
+```
+
+### cases.yaml
+
+`cases.yaml` maps the name of a case to the case.
+
+```yaml
+write_replaces_the_memo:
+  files: { memoDir/today.txt: "buy milk\n" }
+  run: [write, "--text=buy bread"]
+  stdin: "y\n"
+  expect:
+    stdout: "change {memoDir}/today.txt\n  - buy milk\n  + buy bread\nPerform this change? [y/N] Done\n"
+    files: { memoDir/today.txt: "buy bread\n" }
+write_refuses_an_empty_text:
+  after: write_replaces_the_memo
+  run: [write, --text=]
+  expect:
+    exit: 1
+    stderr: "memo: Nothing changed: the memo \"today\" has no text\n"
+```
+
+| Key | Meaning |
+|---|---|
+| `after` | the name of a case that runs first in the same directory |
+| `files` | the files before the run, a map from a path to a text |
+| `run` | the command and its words |
+| `stdin` | the text that the user types |
+| `expect.stdout` and `expect.stderr` | the complete output, a missing key means no output |
+| `expect.exit` | the exit code, a missing key means 0 |
+| `expect.files` | each file that the run creates or changes with its new text, and `null` for a file that the run removes |
+
+A path starts with a parameter that has `format: directory`, such as
+`memoDir/today.txt`. A parameter with `format: program` is a path of its own,
+and its text is the script that answers in place of the program. `{memoDir}`
+in `run` and in an expected text stands for the directory of the case.
+
+Each case gets its own directory. Every parameter with `format: directory` or
+`format: program` points into this directory through its environment variable.
+The run sees no other variable except `PATH`. A file that changes without an
+entry in `expect.files` fails the case. Two things are not compared. The mode
+of a file is one, and the content of `stateDir` is the other, because the
+generated code owns this directory.
+
+### The stage
+
+The program of the cases starts no case while the home directory of the user,
+a network or a Windows program is in reach. One bubblewrap sandbox around the
+whole stage takes the three away. The stage fails when `bwrap` is missing.
+
+```yaml
+build:
+  - name: cases
+    src: .
+    engine: forge://generic-builder
+    spec:
+      command: cargo
+      args: [build, --target-dir, target, --bins, --example, cases]
+test:
+  - name: cases
+    runner: forge://generic-test-runner
+    spec:
+      command: bwrap
+      args: [
+        --unshare-all, --die-with-parent, --new-session, --clearenv,
+        --ro-bind, /, /, --dev, /dev, --proc, /proc,
+        --tmpfs, /home, --tmpfs, /root, --tmpfs, /mnt, --tmpfs, /run, --tmpfs, /tmp,
+        --ro-bind, target/debug, /tmp/target, --chdir, /tmp,
+        /tmp/target/examples/cases,
+      ]
+```
+
+`forge-lint` reports each command, parameter, enum value, declared error and
+change without a case.
+
+## Vectors of a service
+
+The generator reads the transports that a service declares and a vectors
+document.
 
 ## A service declares the transports it carries
 

@@ -44,6 +44,8 @@ commands:
   preview:
     description: Print the changes of write and change nothing
     preview: write
+errors:
+  memoHasNoText: the memo "{title}" has no text
 ```
 
 ### Parameters
@@ -110,8 +112,14 @@ impl WriteController for WriteControllerImpl {
 
 A command that only reads answers the text to print. A command that changes
 something fills the list of changes and performs nothing. `self.reads` holds
-the functions that read. `CommandError::refused` refuses with a text and
-`CommandError::failed` wraps an error with the action.
+the functions that read. `CommandError::failed` wraps an error with the
+action.
+
+`errors` of `cli.yaml` maps the name of an error to its message. Each entry
+becomes one function of `CommandError`, and each `{title}` in the message
+becomes an argument. The entry `memoHasNoText` becomes
+`CommandError::memo_has_no_text(title)`. A controller has no other way to
+refuse, so the end to end cases can prove every refusal.
 
 A controller that changes a file reads the file first and passes the answer as
 `known`. The command refuses the change when another program edited the file
@@ -181,6 +189,7 @@ change /home/me/memos/today.txt
 - a secret with a default
 - the parameter names `stateDir`, `yes` and `help`
 - the command names `serve` and `help`
+- the error name `failed`, and an error message without a word of its own
 - a tool that changes something without a parameter that reads `HOME`
 - a crate that a kind needs and `Cargo.toml` misses
 
