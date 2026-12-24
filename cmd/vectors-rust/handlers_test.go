@@ -96,6 +96,39 @@ func TestTheEngineFillsTheVectorsCellOnly(t *testing.T) {
 	}
 }
 
+func TestTheCasesOfAToolComeFromTheFileThatTheWiringNames(t *testing.T) {
+	const demo = "../../demo/memo/cases"
+
+	doc, err := os.ReadFile(filepath.Join(demo, "cases.yaml"))
+	if err != nil {
+		t.Fatalf("reading the cases: %v", err)
+	}
+
+	input := GenerateInput{Name: "memo", Kind: "vectors", Language: "rust", WiringSpec: string(doc), SrcDir: demo}
+
+	out, err := NewHandlers().Generate(context.Background(), input)
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	if len(out.Files) != 1 || out.Files[0].Path != "zz_generated_cases.rs" {
+		t.Fatalf("got the files %+v", out.Files)
+	}
+
+	withALayout, withASpec := input, input
+	withALayout.Layout = map[string]interface{}{"push": []interface{}{"a"}}
+	withASpec.OpenapiSpec = smallSpec
+
+	for want, wrong := range map[string]GenerateInput{
+		"layout.push has no meaning beside wiring.specPath, the only key is cell": withALayout,
+		"openapi, proto and vectors belong to the vectors of a server":            withASpec,
+	} {
+		if _, err := NewHandlers().Generate(context.Background(), wrong); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got  %v\nwant %s", err, want)
+		}
+	}
+}
+
 func TestTheCrateDirComesFromTheLayout(t *testing.T) {
 	out, err := NewHandlers().Generate(context.Background(), GenerateInput{
 		Name: "svc", Kind: "vectors", OpenapiSpec: smallSpec, Vectors: smallVectors,
