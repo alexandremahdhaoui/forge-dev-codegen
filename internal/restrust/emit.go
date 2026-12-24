@@ -1203,7 +1203,7 @@ impl {{ $s.Name }}SqliteError {
 }
 {{- if $s.HasOneLookup }}
 
-fn duplicate_of(v: &{{ $s.Name }}, source: &rusqlite::Error) -> Option<{{ $s.Name }}SqliteError> {
+fn duplicate_of({{ if $s.ShowsRow }}v: &{{ $s.Name }}, {{ end }}source: &rusqlite::Error) -> Option<{{ $s.Name }}SqliteError> {
     let rusqlite::Error::SqliteFailure(failure, Some(message)) = source else {
         return None;
     };
@@ -1319,8 +1319,7 @@ impl {{ $s.Struct }} {
     }
 {{- end }}
 
-{{- if $s.HasSecret }}
-    fn put_row(&self, v: &{{ $s.Name }}) -> Result<(), {{ $s.Name }}SqliteError> {
+{{ if $s.HasSecret }}    fn put_row(&self, v: &{{ $s.Name }}) -> Result<(), {{ $s.Name }}SqliteError> {
         self.write_row(&v.{{ $s.KeyIdent }}, |_| Ok(digested(v)))
     }
 
@@ -1340,8 +1339,7 @@ impl {{ $s.Struct }} {
 
     fn write_row(&self, id: &str, row: impl FnOnce(Option<&str>) -> Result<{{ $s.Name }}, {{ $s.Name }}SqliteError>) -> Result<(), {{ $s.Name }}SqliteError> {
         let id = id.to_string();
-{{- else }}
-    fn put_row(&self, v: &{{ $s.Name }}) -> Result<(), {{ $s.Name }}SqliteError> {
+{{- else }}    fn put_row(&self, v: &{{ $s.Name }}) -> Result<(), {{ $s.Name }}SqliteError> {
 {{- template "sqlite_stamp" $s }}
         let id = v.{{ $s.KeyIdent }}.clone();
 {{- end }}
@@ -1368,7 +1366,7 @@ impl {{ $s.Struct }} {
             (&id, &after),
         )
 {{- if $s.HasOneLookup }}
-        .map_err(|source| duplicate_of(v, &source).unwrap_or_else(|| sql(source)))?;
+        .map_err(|source| duplicate_of({{ if $s.ShowsRow }}v, {{ end }}&source).unwrap_or_else(|| sql(source)))?;
 {{- else }}
         .map_err(sql)?;
 {{- end }}
@@ -1585,8 +1583,7 @@ impl {{ $s.MemoryStruct }} {
         self.rows.lock().map_err(|_| {{ $s.Name }}MemoryError::Poisoned)
     }
 
-{{- if $s.HasSecret }}
-    fn put_row(&self, v: &{{ $s.Name }}) -> Result<(), {{ $s.Name }}MemoryError> {
+{{ if $s.HasSecret }}    fn put_row(&self, v: &{{ $s.Name }}) -> Result<(), {{ $s.Name }}MemoryError> {
         let mut rows = self.rows()?;
 
         self.write_row(&mut rows, &digested(v))
@@ -1602,8 +1599,7 @@ impl {{ $s.MemoryStruct }} {
     }
 
     fn write_row(&self, rows: &mut Rows, v: &{{ $s.Name }}) -> Result<(), {{ $s.Name }}MemoryError> {
-{{- else }}
-    fn put_row(&self, v: &{{ $s.Name }}) -> Result<(), {{ $s.Name }}MemoryError> {
+{{- else }}    fn put_row(&self, v: &{{ $s.Name }}) -> Result<(), {{ $s.Name }}MemoryError> {
 {{- end }}
 {{- if $s.Stamped }}
         if !holds_the_utc_millisecond_form(&v.{{ $s.OrderIdent }}) {

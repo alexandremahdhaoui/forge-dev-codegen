@@ -16,6 +16,7 @@ package restrust
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -148,6 +149,7 @@ type storeView struct {
 	Fields             []fieldView
 	HoldsDigestsSQL    string
 	RowSQL             string
+	ShowsRow           bool
 }
 
 type eventView struct {
@@ -334,6 +336,7 @@ func buildView(spec *Spec, opts Options) view {
 
 			if l.Answers == LookupOne {
 				uniques = append(uniques, l.By)
+				sv.ShowsRow = sv.ShowsRow || slices.Contains(l.Secrets, false)
 			}
 
 			if l.Answers == LookupPage {

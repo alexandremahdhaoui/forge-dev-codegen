@@ -76,6 +76,20 @@ components:
           type: string
         revoked:
           type: boolean
+    Voucher:
+      type: object
+      x-store:
+        key: id
+        lookups:
+          - { by: [secret], answers: one }
+        adapters: [sqlite, memory]
+      required: [id, secret]
+      properties:
+        id:
+          type: string
+        secret:
+          type: string
+          x-secret: true
 `
 
 const passCrateManifest = `[workspace]
@@ -124,7 +138,11 @@ use songe_passes::rest::adapter::pass_memory::{PassMemoryStore, PassMemoryStoreC
 use songe_passes::rest::adapter::pass_sqlite::{PassSqliteStore, PassSqliteStoreConfig};
 use songe_passes::rest::port::pass_change_subscribe::PassChangeSubscribe;
 use songe_passes::rest::port::pass_store::{PassCursor, PassStore, PassStoreError};
+use songe_passes::rest::adapter::voucher_memory::{VoucherMemoryStore, VoucherMemoryStoreConfig};
+use songe_passes::rest::adapter::voucher_sqlite::{VoucherSqliteStore, VoucherSqliteStoreConfig};
+use songe_passes::rest::port::voucher_store::VoucherStore;
 use songe_passes::rest::types::pass::{Pass, StoredPass};
+use songe_passes::rest::types::voucher::{StoredVoucher, Voucher};
 
 const SECRET: &str = "5f0c6c1e-6f0d-4c57-9a55-0a8f9f1c2d3e";
 const SECRET_DIGEST: &str = "@SECRET_DIGEST@";
@@ -298,6 +316,28 @@ fn a_second_pass_with_the_same_secret_is_refused_and_the_refusal_names_no_secret
 }
 
 #[test]
+fn a_store_whose_only_lookup_is_the_secret_finds_and_refuses_like_every_other_store() {
+    let sqlite = VoucherSqliteStore::new(VoucherSqliteStoreConfig {
+        path: sqlite_path("voucher").display().to_string(),
+    })
+    .unwrap();
+    let memory = VoucherMemoryStore::new(VoucherMemoryStoreConfig { capacity: 8 }).unwrap();
+    let voucher = |id: &str| Voucher {
+        id: id.to_string(),
+        secret: SECRET.to_string(),
+    };
+
+    for store in [&sqlite as &dyn VoucherStore, &memory] {
+        store.put(voucher("voucher-1")).unwrap();
+        store.update(StoredVoucher { id: "voucher-1".to_string() }).unwrap();
+
+        assert_eq!(store.get_by_secret(SECRET).unwrap(), Some(StoredVoucher::from(voucher("voucher-1"))));
+        assert_eq!(store.get_by_secret(SECRET_DIGEST).unwrap(), None);
+        says_no_secret(&everything_said_by(&store.put(voucher("voucher-2")).unwrap_err()));
+    }
+}
+
+#[test]
 fn a_failing_statement_names_neither_the_plain_text_nor_the_digest() {
     let path = sqlite_path("failing");
     let store = sqlite_store(&path, feed());
@@ -411,8 +451,8 @@ func TestAStoreHoldsTheDigestOfASecretAndNeverTheSecretInSqliteAndInMemory(t *te
 
 	mustCargo(t, cargo, root, "clippy", "--all-targets", "--", "-D", "warnings")
 
-	if out := mustCargo(t, cargo, root, "test", "--test", "secret_store"); !strings.Contains(out, "7 passed") {
-		t.Fatalf("the secret store contract did not run its 7 tests:\n%s", out)
+	if out := mustCargo(t, cargo, root, "test", "--test", "secret_store"); !strings.Contains(out, "8 passed") {
+		t.Fatalf("the secret store contract did not run its 8 tests:\n%s", out)
 	}
 }
 
