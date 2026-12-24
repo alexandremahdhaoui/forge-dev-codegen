@@ -2,6 +2,7 @@ package configgen
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -50,6 +51,7 @@ type Key struct {
 	Required     bool
 	RequiredWhen *Condition
 	Secret       bool
+	Filled       bool
 	ConfigFile   bool
 	InFile       bool
 	Commands     []string
@@ -81,6 +83,7 @@ type property struct {
 	Description          string          `json:"description"`
 	Default              any             `json:"default"`
 	Enum                 []any           `json:"enum"`
+	MinLength            *int            `json:"minLength"`
 	Items                json.RawMessage `json:"items"`
 	AdditionalProperties json.RawMessage `json:"additionalProperties"`
 	XEnv                 string          `json:"x-env"`
@@ -95,8 +98,10 @@ type entry struct {
 }
 
 var (
-	reference = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)\}`)
-	duration  = regexp.MustCompile(`^\d+(\.\d+)?(ns|us|ms|s|m|h)$`)
+	reference    = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+	duration     = regexp.MustCompile(`^\d+(\.\d+)?(ns|us|ms|s|m|h)$`)
+	variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	flagName     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 )
 
 func FromOpenAPI(doc []byte, binaryName string) (Binary, error) {
@@ -161,11 +166,6 @@ func specSchema(doc []byte) (schema, error) {
 }
 
 func Decode(raw json.RawMessage, into any) error {
-	var present map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &present); err != nil {
-		return err
-	}
-
 	known := []string{}
 	fields := reflect.TypeOf(into).Elem()
 
@@ -175,18 +175,86 @@ func Decode(raw json.RawMessage, into any) error {
 
 	sort.Strings(known)
 
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &present); err != nil {
+		return wrongType(err, known)
+	}
+
 	for _, name := range sortedNames(present) {
 		if !slices.Contains(known, name) {
 			return fmt.Errorf("unknown key %q, the keys are %s", name, strings.Join(known, ", "))
 		}
+	}
 
-		text := string(present[name])
-		if text == "null" || text == `""` && name != "default" {
-			return fmt.Errorf("key %q has no value", name)
+	if err := json.Unmarshal(raw, into); err != nil {
+		return wrongType(err, known)
+	}
+
+	for _, name := range sortedNames(present) {
+		if err := refuseNothing(name, present[name]); err != nil {
+			return err
 		}
 	}
 
-	return json.Unmarshal(raw, into)
+	return nil
+}
+
+func refuseNothing(name string, raw json.RawMessage) error {
+	if string(raw) == "null" {
+		return fmt.Errorf("key %q has no value", name)
+	}
+
+	if name == "default" {
+		return nil
+	}
+
+	var text string
+	if json.Unmarshal(raw, &text) == nil && strings.TrimSpace(text) == "" {
+		return fmt.Errorf("key %q has no value", name)
+	}
+
+	switch string(raw) {
+	case "false":
+		return fmt.Errorf("key %q is false, a missing key means the same, so remove it", name)
+	case "[]":
+		return fmt.Errorf("%s lists no value", name)
+	default:
+		return nil
+	}
+}
+
+func wrongType(err error, known []string) error {
+	var wrong *json.UnmarshalTypeError
+	if !errors.As(err, &wrong) {
+		return err
+	}
+
+	held := map[string]string{
+		"array": "a list", "bool": "a boolean", "object": "a map", "string": "a text",
+	}[wrong.Value]
+
+	if held == "" {
+		held = "a number"
+	}
+
+	if wrong.Field == "" {
+		return fmt.Errorf("it holds %s, it takes a map with the keys %s", held, strings.Join(known, ", "))
+	}
+
+	taken := map[reflect.Kind]string{
+		reflect.Bool: "true", reflect.Int: "a whole number", reflect.Slice: "a list",
+	}[wrong.Type.Kind()]
+
+	switch {
+	case wrong.Type.Kind() == reflect.String && (held == "a boolean" || held == "a number"):
+		taken = "a text, so put it in quotes"
+	case wrong.Type.Kind() == reflect.String:
+		taken = "a text"
+	case taken == "":
+		taken = "a map"
+	}
+
+	return fmt.Errorf("key %q holds %s, it takes %s", wrong.Field, held, taken)
 }
 
 func sortedNames[T any](from map[string]T) []string {
@@ -204,6 +272,18 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 	var p property
 	if err := Decode(raw, &p); err != nil {
 		return Key{}, err
+	}
+
+	if p.XEnv != "" && !variableName.MatchString(p.XEnv) {
+		return Key{}, fmt.Errorf("x-env %q is no name of an environment variable, use letters, digits and underscores", p.XEnv)
+	}
+
+	if p.XFlag != "" && !flagName.MatchString(p.XFlag) {
+		return Key{}, fmt.Errorf("x-flag %q is no name of a flag, use letters, digits and dashes", p.XFlag)
+	}
+
+	if p.XSecret && p.Format == formatConfigFile {
+		return Key{}, fmt.Errorf("format %s and x-secret exclude each other, an error about the file shows its path", formatConfigFile)
 	}
 
 	t, err := keyType(p)
@@ -224,9 +304,10 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 		Type:       t,
 		Flag:       p.XFlag,
 		Env:        p.XEnv,
-		Doc:        p.Description,
+		Doc:        OneLine(p.Description),
 		Required:   required,
 		Secret:     p.XSecret,
+		Filled:     p.MinLength != nil,
 		ConfigFile: p.Format == formatConfigFile,
 		Commands:   p.XCommands,
 	}
@@ -263,6 +344,7 @@ func keyType(p property) (Type, error) {
 	}{
 		{"format", p.Format != "", "string"},
 		{"enum", p.Enum != nil, "string"},
+		{"minLength", p.MinLength != nil, "string"},
 		{"items", p.Items != nil, "array"},
 		{"additionalProperties", p.AdditionalProperties != nil, "object"},
 	} {
@@ -291,6 +373,10 @@ func stringType(p property) (Type, error) {
 	switch {
 	case p.Enum != nil && p.Format != "":
 		return "", fmt.Errorf("enum and format exclude each other")
+	case p.MinLength != nil && (p.Enum != nil || p.Format == formatDuration):
+		return "", fmt.Errorf("minLength generates nothing on an enum or a duration, both refuse an empty text")
+	case p.MinLength != nil && *p.MinLength != 1:
+		return "", fmt.Errorf("minLength %d generates nothing, minLength: 1 refuses an empty text", *p.MinLength)
 	case p.Enum != nil:
 		return TypeEnum, nil
 	case p.Format == formatDuration:
@@ -320,10 +406,6 @@ func checkEntry(raw json.RawMessage, missing, wrong string) error {
 }
 
 func enumValues(raw []any) ([]string, error) {
-	if len(raw) == 0 {
-		return nil, fmt.Errorf("enum lists no value")
-	}
-
 	values, err := stringsOf("enum", raw)
 	if err != nil {
 		return nil, err
@@ -439,6 +521,10 @@ func defaultString(v any) (string, error) {
 }
 
 func checkDefault(key Key) error {
+	if key.Filled && key.Default == "" {
+		return fmt.Errorf("default %q is empty and minLength: 1 refuses an empty text", key.Default)
+	}
+
 	switch key.Type {
 	case TypeInt:
 		if _, err := strconv.ParseInt(key.Default, 10, 64); err != nil {

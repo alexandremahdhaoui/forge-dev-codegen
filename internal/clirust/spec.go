@@ -106,7 +106,7 @@ func parse(doc []byte, tool string) (spec, error) {
 		return spec{}, fmt.Errorf("commands is empty, a tool has at least one command")
 	}
 
-	s := spec{Tool: tool, Properties: map[string]map[string]any{}, Required: []string{}}
+	s := spec{Tool: tool, Properties: map[string]map[string]any{}}
 
 	for _, name := range slices.Sorted(maps.Keys(d.Parameters)) {
 		if err := s.addParameter(name, d.Parameters[name]); err != nil {
@@ -273,11 +273,12 @@ func (s *spec) keys() ([]configgen.Key, error) {
 		properties[name] = cellmanifest.ConfigProperty(property)
 	}
 
-	doc := map[string]any{
-		"components": map[string]any{"schemas": map[string]any{
-			"Spec": map[string]any{"type": "object", "required": s.Required, "properties": properties},
-		}},
+	schema := map[string]any{"type": "object", "properties": properties}
+	if len(s.Required) > 0 {
+		schema["required"] = s.Required
 	}
+
+	doc := map[string]any{"components": map[string]any{"schemas": map[string]any{"Spec": schema}}}
 
 	raw, err := json.Marshal(doc)
 	if err != nil {

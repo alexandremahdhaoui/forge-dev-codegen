@@ -248,7 +248,7 @@ fn the_loader_refuses_a_waiting_key_by_name_while_the_choice_names_its_adapter()
 
     assert_eq!(
         error.to_string(),
-        "resolving ticket_verifier_secret_id when ticket_verifier is ticket_verifier_secret"
+        "resolving ticket_verifier_secret_id when ticket_verifier is ticket_verifier_secret: set it with --ticket-verifier-secret-id or SONGE_HELLO_NODE_TICKET_VERIFIER_SECRET_ID"
     );
 }
 

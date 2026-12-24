@@ -1,6 +1,7 @@
 package configgen
 
 import (
+	"strings"
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
@@ -22,8 +23,11 @@ func emitTypeScript(b Binary) (File, error) {
 var tsFuncs = template.FuncMap{
 	"pascal": rustname.Pascal,
 	"camel":  surface.Camel,
-	"quote":  quote,
-	"flags":  secretFlags,
+	"quote":  Quote,
+	"comment": func(text string) string {
+		return strings.ReplaceAll(text, "*/", `*\/`)
+	},
+	"flags": secretFlags,
 	"tstype": func(t Type) string {
 		switch t {
 		case TypeInt, TypeDuration:
@@ -131,7 +135,7 @@ function parseSecret<T>(name: string, kind: string, parse: () => T): T {
 /** Config for {{.Name}}. */
 export type {{pascal .Name}}Config = {
 {{- range .Config}}
-  /** {{.Doc}} */
+  /** {{comment .Doc}} */
   readonly {{camel .Name}}: {{tstype .Type}};
 {{- end}}
 };

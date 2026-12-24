@@ -49,6 +49,8 @@ func refuseRustOnly(language string, b Binary) error {
 		switch {
 		case k.RequiredWhen != nil:
 			feature = fmt.Sprintf("is required only when %s is %s", k.RequiredWhen.Key, k.RequiredWhen.Equals)
+		case k.Filled:
+			feature = "refuses an empty text"
 		case k.Type == TypeEnum:
 			feature = "is an enum"
 		case k.Type == TypeList:
@@ -86,8 +88,32 @@ func fieldName(s string) string {
 	return rustname.Snake(s)
 }
 
-func quote(s string) string {
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\t", `\t`).Replace(s) + `"`
+func OneLine(text string) string {
+	return strings.Join(strings.Fields(text), " ")
+}
+
+func Quote(text string) string {
+	var b strings.Builder
+
+	for _, r := range text {
+		switch {
+		case r == '\\' || r == '"':
+			b.WriteRune('\\')
+			b.WriteRune(r)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r < ' ' || r == 0x7f:
+			fmt.Fprintf(&b, `\x%02x`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+
+	return `"` + b.String() + `"`
 }
 
 func header(comment string) string {

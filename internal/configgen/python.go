@@ -21,7 +21,7 @@ func emitPython(b Binary) (File, error) {
 var pyFuncs = template.FuncMap{
 	"pascal": rustname.Pascal,
 	"snake":  fieldName,
-	"quote":  quote,
+	"quote":  Quote,
 	"flags":  secretFlags,
 	"pytype": func(t Type) string {
 		switch t {

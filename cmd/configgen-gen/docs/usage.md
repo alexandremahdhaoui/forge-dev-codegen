@@ -19,6 +19,7 @@ Each property of the Spec schema becomes one typed key.
 | `type: string` with `format: duration` | a duration such as `1500ms`, stored as whole milliseconds | all |
 | `type: integer` | a whole number | all |
 | `type: boolean` | true or false | all |
+| `type: string` with `minLength: 1` | text, an empty text is refused | Rust |
 | `type: string` with `enum: [yaml, json]` | one of the listed values, letter case is ignored | Rust |
 | `type: array` with `items: { type: string }` | a list of texts | Rust |
 | `type: object` with `additionalProperties: { type: string }` | a map from text to text | Rust |
@@ -42,7 +43,9 @@ Every key in the Spec schema generates code, or the generator refuses the
 key by name. The generator refuses an unknown key, a key with no value, a
 key written twice, a required key with a default, a default that does not
 parse as its type, and two keys with one flag or one environment variable.
-A text that YAML reads as a number or a boolean needs quotes in a default
+The generator also refuses `false` and an empty list outside of a default,
+because a missing key means the same. The Rust emitter refuses a key such as
+`self` and an enum value such as `1st`, because Rust has no such name. A text that YAML reads as a number or a boolean needs quotes in a default
 and in an enum.
 
 ## Order of precedence
@@ -54,7 +57,13 @@ and in an enum.
 
 A higher source replaces a whole list or a whole map. The loader never
 merges two sources. The loader refuses a required key with no value and a
-flag that the Spec schema does not declare.
+flag that the Spec schema does not declare. The Rust loader names the key and
+its source in every refusal, and refuses a variable that is not UTF-8 text.
+
+```
+reading timeout from --timeout: parsing duration "5"
+resolving token: set it with --token, DEMO_TOKEN or the config file
+```
 
 ## Lists and maps
 
@@ -69,8 +78,9 @@ labels: { type: object, additionalProperties: { type: string }, default: { team:
 | environment variable | `DEMO_TAGS=a,b` | `DEMO_LABELS=team=core,tier=one` |
 | config file | `tags: [a, b]` | `labels: { team: core, tier: one }` |
 
-An empty environment variable gives an empty list or an empty map. An entry
-that contains a comma needs the flag or the config file.
+`--tags=` and `DEMO_TAGS=` both give an empty list. The same rule holds for a
+map. An empty entry beside another entry is refused. An entry that contains a
+comma needs the flag or the config file.
 
 ## A default that names another key
 
@@ -88,7 +98,8 @@ two defaults that name each other.
 ## Config file
 
 One key can carry `format: config-file`. The loader reads that file as YAML.
-The names of the entries are the names of the keys.
+Every entry is the name of a key in camel case, so the key `memo_store` is
+the entry `memoStore`.
 
 ```yaml
 homeDir: { type: string, x-env: HOME }
@@ -98,7 +109,8 @@ output: { type: string, enum: [yaml, json], default: yaml }
 
 - A missing file at the default path sets nothing.
 - A missing file named by a flag or an environment variable is refused.
-- An empty path reads no file.
+- An empty path reads no file. With `minLength: 1` an empty path is refused.
+- `format: config-file` excludes `x-secret`, because an error shows the path.
 - An unknown entry is refused with the file, the line and the known entries.
 - An entry with no value and an entry written twice are refused.
 - An entry for `configFile` or `homeDir` is refused, because the path of the

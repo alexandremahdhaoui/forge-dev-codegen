@@ -48,7 +48,7 @@ func emitGo(pkg string, b Binary) (File, error) {
 
 var goFuncs = template.FuncMap{
 	"pascal": rustname.Pascal,
-	"quote":  quote,
+	"quote":  Quote,
 	"flags":  secretFlags,
 	"gotype": func(t Type) string {
 		switch t {

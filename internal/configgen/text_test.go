@@ -1,0 +1,101 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package configgen_test
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+)
+
+const hostileTextSpec = `
+greeting:
+  type: string
+  default: "a\rb\\c\"\t\x01"
+  description: "one\nlet x = 1;\rlet y = 2; */ export const z = 3; /*"
+`
+
+const hostileTextJSON = `"greeting":"a\rb\\c\"\t\u0001"`
+
+func TestATextOfTheSpecStaysATextInEveryLanguage(t *testing.T) {
+	spec := specOf(hostileTextSpec)
+
+	t.Run(configgen.LangRust, func(t *testing.T) {
+		body := emitted(t, configgen.LangRust, spec)
+		if want := "    /// one let x = 1; let y = 2; */ export const z = 3; /*\n"; !strings.Contains(body, want) {
+			t.Errorf("the output misses\n%s\n%s", want, body)
+		}
+
+		demoRun{stdout: []string{hostileTextJSON}}.check(t, buildCrate(t, emptyManifest, emptyMain, body))
+	})
+
+	root := t.TempDir()
+	bin := filepath.Join(root, "demo")
+
+	writeFiles(t, root, map[string]string{
+		"go/go.mod":            "module demo\n\ngo 1.24\n",
+		"go/main.go":           debugGoMain,
+		"go/config.go":         strings.Replace(emitted(t, configgen.LangGo, spec), "\npackage config\n", "\npackage main\n", 1),
+		"python/config.py":     emitted(t, configgen.LangPython, spec),
+		"python/main.py":       debugPythonMain,
+		"typescript/config.ts": emitted(t, configgen.LangTypeScript, spec),
+		"typescript/main.ts":   debugTypeScriptMain,
+	})
+
+	for language, command := range map[string][]string{
+		configgen.LangGo:         {bin},
+		configgen.LangPython:     {"python3", filepath.Join(root, "python", "main.py")},
+		configgen.LangTypeScript: {"node", "--experimental-strip-types", filepath.Join(root, "typescript", "main.ts")},
+	} {
+		t.Run(language, func(t *testing.T) {
+			if language == configgen.LangGo {
+				run(t, filepath.Join(root, "go"), []string{"GOWORK=off"}, "go", "build", "-o", bin, ".")
+			}
+
+			secretRun{want: hostileTextJSON}.check(t, command...)
+		})
+	}
+}
+
+const strictSpec = `
+apiKey: { type: string, minLength: 1, x-secret: true }
+configFile: { type: string, format: config-file, minLength: 1, default: "{homeDir}/config.yaml" }
+greeting: { type: string, default: hello }
+homeDir: { type: string, minLength: 1, x-env: DEMO_HOME }
+memo_store: { type: string, default: memory }
+`
+
+func TestTheRustLoaderNamesTheKeyAndTheSourceOfAnEmptyOrMissingText(t *testing.T) {
+	bin := buildCrate(t, demoManifest, emptyMain,
+		emitted(t, configgen.LangRust, specOf(strictSpec)+"      required: [apiKey, homeDir]\n"))
+
+	key := "--api-key=a"
+
+	for _, run := range []demoRun{
+		{name: "a missing key", stderr: "resolving apiKey: set it with --api-key, DEMO_API_KEY or the config file"},
+		{name: "an empty flag", args: []string{"--api-key="}, stderr: "reading apiKey from --api-key: the value is empty"},
+		{name: "an empty variable", env: []string{"DEMO_API_KEY="}, stderr: "reading apiKey from DEMO_API_KEY: the value is empty"},
+		{name: "an empty entry", file: "apiKey: \"\"\n", stderr: `reading config file "@file": entry "apiKey": the value is empty`},
+		{name: "an empty path of the config file", args: []string{key, "--config-file="}, stderr: "reading configFile from --config-file: the value is empty"},
+		{name: "an empty home directory", args: []string{key}, env: []string{"DEMO_HOME="}, stderr: "reading homeDir from DEMO_HOME: the value is empty"},
+		{name: "an ordinary text stays valid when it is empty", args: []string{key, "--greeting="}, stdout: []string{`"greeting":""`}},
+		{name: "every entry of the file is spelled in camel case", args: []string{key}, file: "memoStore: disk\n", stdout: []string{`"memo_store":"disk"`}},
+		{name: "another spelling of an entry", args: []string{key}, file: "memo_store: disk\n", stderr: `entry "memo_store": the entries are apiKey, greeting, memoStore`},
+	} {
+		t.Run(run.name, func(t *testing.T) { run.check(t, bin) })
+	}
+}

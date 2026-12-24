@@ -8,7 +8,7 @@ import (
 )
 
 func TestASpecKeyThatWouldGenerateNothingIsRefusedByName(t *testing.T) {
-	const properties = "unknown key %s, the keys are additionalProperties, default, description, enum, format, items, type, x-commands, x-env, x-flag, x-required-when, x-secret"
+	const properties = "unknown key %s, the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-commands, x-env, x-flag, x-required-when, x-secret"
 
 	for _, tc := range []struct {
 		name string
@@ -100,6 +100,86 @@ func TestASpecKeyThatWouldGenerateNothingIsRefusedByName(t *testing.T) {
 			specOf("fooBar: { type: string, x-env: A }\nfoo_bar: { type: string, x-env: B }"),
 			`mapping key "foo_bar": the flag --foo-bar already belongs to key "fooBar"`,
 		},
+		{
+			"a description of only spaces",
+			specOf("addr: { type: string, description: \" \\n \" }"),
+			`mapping key "addr": key "description" has no value`,
+		},
+		{
+			"a key that says false",
+			specOf("addr: { type: string, x-secret: false }"),
+			`mapping key "addr": key "x-secret" is false, a missing key means the same, so remove it`,
+		},
+		{
+			"an empty list of commands",
+			specOf("addr: { type: string, x-commands: [] }"),
+			`mapping key "addr": x-commands lists no value`,
+		},
+		{
+			"a boolean where a text belongs",
+			specOf("addr: { type: string, description: true }"),
+			`mapping key "addr": key "description" holds a boolean, it takes a text, so put it in quotes`,
+		},
+		{
+			"a text where a boolean belongs",
+			specOf("addr: { type: string, x-secret: \"true\" }"),
+			`mapping key "addr": key "x-secret" holds a text, it takes true`,
+		},
+		{
+			"a text where a list belongs",
+			specOf("addr: { type: string, enum: a }"),
+			`mapping key "addr": key "enum" holds a text, it takes a list`,
+		},
+		{
+			"a number in a list of names",
+			specOf("addr: { type: string }") + "      required: [1]\n",
+			`reading the Spec schema: key "required" holds a number, it takes a text, so put it in quotes`,
+		},
+		{
+			"a text where a map belongs",
+			specOf("addr: string"),
+			`mapping key "addr": it holds a text, it takes a map with the keys additionalProperties, `,
+		},
+		{
+			"a list where the properties belong",
+			"components: { schemas: { Spec: { type: object, properties: [a] } } }",
+			`reading the Spec schema: key "properties" holds a list, it takes a map`,
+		},
+		{
+			"an environment variable that no shell can set",
+			specOf("addr: { type: string, x-env: 'A B=\"c' }"),
+			`mapping key "addr": x-env "A B=\"c" is no name of an environment variable, use letters, digits and underscores`,
+		},
+		{
+			"a flag that no command line can hold",
+			specOf("addr: { type: string, x-flag: a=b }"),
+			`mapping key "addr": x-flag "a=b" is no name of a flag, use letters, digits and dashes`,
+		},
+		{
+			"a shortest length that is not one",
+			specOf("addr: { type: string, minLength: 2 }"),
+			`mapping key "addr": minLength 2 generates nothing, minLength: 1 refuses an empty text`,
+		},
+		{
+			"a shortest length on a list",
+			specOf("tags: { type: array, items: { type: string }, default: [], minLength: 1 }"),
+			`mapping key "tags": minLength generates nothing on a key of type "array"`,
+		},
+		{
+			"a shortest length on an enum",
+			specOf("mode: { type: string, enum: [a], default: a, minLength: 1 }"),
+			`mapping key "mode": minLength generates nothing on an enum or a duration`,
+		},
+		{
+			"an empty default that the loader refuses",
+			specOf("addr: { type: string, default: \"\", minLength: 1 }"),
+			`mapping key "addr": default "" is empty and minLength: 1 refuses an empty text`,
+		},
+		{
+			"a config file with a secret path",
+			specOf("file: { type: string, format: config-file, x-secret: true }\naddr: { type: string }"),
+			`mapping key "file": format config-file and x-secret exclude each other, an error about the file shows its path`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := refusalOf(t, tc.spec); !strings.Contains(got, tc.want) {
@@ -165,6 +245,22 @@ func TestAnEnumValueThatGivesNoRustVariantIsRefusedByName(t *testing.T) {
 	}
 }
 
+func TestAKeyThatGivesNoRustNameIsRefusedByName(t *testing.T) {
+	for properties, want := range map[string]string{
+		"self: { type: string }":  `key "self": the name gives no field of a Rust struct`,
+		"Super: { type: string }": `key "Super": the name gives no field of a Rust struct`,
+		"crate: { type: string }": `key "crate": the name gives no field of a Rust struct`,
+		"1st: { type: string }":   `key "1st": the name gives no field of a Rust struct`,
+		"a1: { type: string }\na_1: { type: string, x-env: B, x-flag: b }\nfile: { type: string, format: config-file }": `key "a_1": the entry a1 of the config file already belongs to key "a1"`,
+	} {
+		_, err := emit(t, configgen.LangRust, specOf(properties))
+
+		if err == nil || err.Error() != want {
+			t.Errorf("got  %v\nwant %s", err, want)
+		}
+	}
+}
+
 func TestALanguageWithoutAFeatureRefusesItByName(t *testing.T) {
 	for _, language := range languages {
 		if language == configgen.LangRust {
@@ -177,6 +273,7 @@ func TestALanguageWithoutAFeatureRefusesItByName(t *testing.T) {
 			"tags: { type: array, items: { type: string }, default: [] }":                   `key "tags" is a list`,
 			"labels: { type: object, additionalProperties: { type: string }, default: {} }": `key "labels" is a map`,
 			"file: { type: string, format: config-file }\nname: { type: string }":           `key "file" names a config file`,
+			"name: { type: string, minLength: 1 }":                                          `key "name" refuses an empty text`,
 			"home: { type: string }\n" + `state: { type: string, default: "{home}/state" }`: `key "state" derives its default from another key`,
 		} {
 			_, err := emit(t, language, specOf(spec))

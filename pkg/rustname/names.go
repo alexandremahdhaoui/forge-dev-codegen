@@ -98,6 +98,12 @@ func IsModuleName(name string) bool {
 	return snakeIdent.MatchString(name) && !keywords[name]
 }
 
+func IsFieldName(name string) bool {
+	field := Snake(name)
+
+	return snakeIdent.MatchString(field) && field != "self" && field != "super" && field != "crate"
+}
+
 func RustIdent(name string) string {
 	ident := Snake(name)
 	if keywords[ident] {
