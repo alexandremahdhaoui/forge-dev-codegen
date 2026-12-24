@@ -1,83 +1,105 @@
 # goldenpath-lint
 
-Fail a repo when its layout departs from the golden path.
+Fail a repo when a file stands in the wrong place.
 
 ## Why
 
-A repo that drifts from the hexagonal layout hides the boundary between
-business logic and the outside world.
+A repo that drifts from the hexagonal layout hides the boundary between business logic and the outside world. Each message of the engine names the right place and the repair.
 
 ## Use
 
 ```yaml
 test:
   - name: goldenpath
-    runner: forge://goldenpath-lint
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/goldenpath-lint
     spec:
       layout: rust
 ```
 
-The `go` layout checks a Go repo. The `rust` layout checks one crate. The older
-spelling `rust-core-app` still names the `rust` layout.
+The `go` layout checks a Go repo. The `rust` layout checks one Rust crate. The older spelling `rust-core-app` still names the `rust` layout.
 
-## One crate
+The engine rust-check runs the same rules after each save in an editor, with the settings of this stage.
 
-A service is one crate. Under `src` the only directories are the layers
-`adapter`, `bin`, `config`, `controller`, `driver`, `port` and `types`, plus the
-cells. Any other directory holding rust is flagged as `rust-src-layout`.
+## Directories of a Rust crate
 
-The crate carries a `Cargo.toml`, a `forge.yaml` and a `src/lib.rs`. A crate
-that holds `zz_generated` files under `src` also carries a `forge-dev.yaml`.
+| Directory | Holds |
+|---|---|
+| `src/adapter` | one generated file for each adapter of a port kind |
+| `src/adapter/NAME` | a generated client, or the concrete functions of one adapter |
+| `src/bin` | the generated main |
+| `src/config` | the generated config loader |
+| `src/controller` | the controllers of `controllers.yaml` |
+| `src/driver` | one directory for each driver |
+| `src/driver/cli` | the commands of a program |
+| `src/driver/grpc` | a gRPC server |
+| `src/driver/lsp` | a language server |
+| `src/driver/rest` | a REST server |
+| `src/driver/timer` | the calls that a clock starts |
+| `src/driver/tui` | a terminal interface |
+| `src/driver/udp` | a UDP server |
+| `src/driver/NAME` | a driver written by a person, for an input that no generator covers |
+| `src/port` | the traits that adapters implement |
+| `src/types` | plain data |
+| `src/util` | pure functions for several places |
 
-## Cells
+The list stands in `internal/goldenpath/layout.go`. The engine skill-lint reads the same list.
 
-A directory under `src` that holds a `forge-dev.yaml` is a cell. A second
-generator fills it. `src/rest`, `src/grpc` and `src/udp` are cells like any
-other.
+Each spec file has one place.
 
-Inside a cell the only directories are the five layers `adapter`, `controller`,
-`driver`, `port` and `types`. Another directory holding rust is flagged as
-`rust-cell-layout`.
+| File | Place |
+|---|---|
+| `controllers.yaml` and `wiring.yaml` | beside `Cargo.toml` |
+| `cli.yaml` | `src/driver/cli` |
+| `lsp.yaml` | `src/driver/lsp` |
+| `timers.yaml` | `src/driver/timer` |
+| `tui.yaml` | `src/driver/tui` |
+| `cases.yaml` | `e2e` |
 
-A cell that holds `zz_generated` files also holds a `zz_generated_cell.yaml`.
-A missing manifest is flagged as `rust-cell-manifest`.
+A cell is one directory with one `forge-dev.yaml` that one generator fills. A server is a cell in `src/driver`, and a client of another service is a cell in `src/adapter`.
 
-## Flat layers
+## Rules for places
 
-A layer directory holds files only. A subdirectory inside `adapter`, `config`,
-`controller`, `driver`, `port` or `types`, at the root and in every cell, is
-flagged as `rust-layer-not-flat` and the message names the subdirectory.
+| Finding | Refused |
+|---|---|
+| `rust-src-layout` | a directory that the first table does not list, such as `src/cli` or `src/core` |
+| `rust-spec-place` | a spec file in another place than the second table says |
+| `rust-cell-place` | a `forge-dev.yaml` in a directory that is no driver and no client |
+| `rust-cell-manifest` | a cell with generated files and without `zz_generated_cell.yaml` |
+| `rust-layer-stray-file` | a file in a layer that is no Rust file and no known manifest |
+| `rust-layer-mod-rs` | a layer with a hand written file and without a generated `mod.rs` |
+| `rust-file-not-mounted` | a Rust file that no `mod` line of a generated `mod.rs` reaches |
+| `rust-cargo-toml`, `rust-lib-rs`, `rust-forge-yaml`, `rust-forge-dev-yaml` | a crate without this file |
 
-`src/bin` is exempt from the flat rule. Cargo discovers a binary at
-`src/bin/<name>.rs` and at `src/bin/<name>/main.rs`, so a binary directory
-there is legal.
+Cargo finds a program in `src/bin` by its name, so no file there needs a `mod` line.
 
-A layer holds rust files and the known manifests `forge-dev.yaml`,
-`zz_generated_cell.yaml` and `zz_generated.runnable.yaml`. `mod.rs` passes
-because it ends in `.rs`. Any other file is flagged as `rust-layer-stray-file`
-and the message names the file. The rule reads only the top level of `src/bin`,
-so a file inside a binary directory is never flagged.
+## Rules for uses
+
+| Finding | Refused |
+|---|---|
+| `rust-driver-uses-driver` | a driver that names another driver |
+| `rust-adapter-uses-adapter` | an adapter that names another adapter |
+| `rust-util-not-pure` | a function in `src/util` that names a layer, or that reads or changes something outside |
+| `rust-concrete-function` | in a hand written file of `src/adapter/NAME`: a public method on the struct of the adapter, an `impl` for a type of another directory, an `extern` block, the words `static`, `mod` and `macro_rules`, and every attribute except `derive` and `repr` |
+| `rust-hand-written-adapter` | an adapter that no generator wrote, and a hand written implementation or a second name of a port trait. Test code may implement a port |
+
+Code outside of an adapter reaches the adapter only through the functions of its port. A helper method on the struct starts with `pub(super) fn`.
 
 ## Ways around the layer check
 
-The engine layer-check compiles each layer without the layers that it must not
-know. The rules in this table refuse the changes that would hide a use from
-that check.
+The engine layer-check compiles each layer without the layers that it must not know. The rules in this table refuse the changes that would hide a use from that check.
 
 | Finding | Refused |
 |---|---|
 | `rust-dependency-without-layer` | a dependency that is not optional, and a test dependency that repeats an optional dependency |
-| `rust-layer-feature` | a layer feature that is missing, that turns on a wrong layer, or that lists a crate for the ports or the controllers, and every other feature that names a layer |
-| `rust-hidden-code` | a `cfg` other than `cfg(test)`, a macro that builds an attribute from pieces, a `path` attribute and an `include!` in a layer |
+| `rust-layer-feature` | a layer feature that is missing, that turns on a wrong layer, or that lists a crate for the types, the ports or the controllers, and every other feature that names a layer |
+| `rust-hidden-code` | a `cfg` other than `cfg(test)`, a macro that builds an attribute from pieces, a `path` attribute and an `include!` in a layer. The generated `src/adapter/mod.rs` may choose an adapter by operating system |
 | `rust-clippy-link` | a `clippy.toml` that is not a symbolic link to `zz_generated_clippy.toml` |
-| `rust-module-root` | anything but mod lines and lint attributes in `src/lib.rs` and in the `mod.rs` of a cell |
-| `rust-adapter-uses-adapter` | the word `adapter` or `super` as a part of a path in an adapter or as an argument of a macro that the crate declares, except in test code. A generated file is skipped, because generated adapters share generated files and the engine generated-drift refuses an edit of such a file. `pub(super)` is allowed |
-| `rust-hand-written-adapter` | an adapter file that no generator wrote, and an implementation or a second name of a port trait in any hand written file, except in test code. A `$` of a macro between `impl` and `for` is refused too, because the text does not show which trait the macro implements. Without a `for`, only `impl $name` with one parameter is allowed. A `$` between `<` and `>` is allowed |
+| `rust-module-root` | anything but `mod` lines and lint attributes in `src/lib.rs` and in the `mod.rs` of a layer |
 | `rust-library-root` | a `path` under `[lib]` that starts the library in another file than `src/lib.rs`, because this file would have no features for the layers |
 
-The generated code uses the crates `chrono`, `prost`, `serde`, `serde_json`,
-`thiserror` and `uuid` in every layer, so these crates are not optional. A repo
-names further crates without input or output under `cratesOfEveryLayer`.
+A macro between `impl` and `for` is refused in a hand written file, because the text does not show which trait the macro implements.
+
+The generated code uses the crates `chrono`, `prost`, `serde`, `serde_json`, `thiserror` and `uuid` in every layer, so these crates are not optional. A repo names further crates without input or output under `cratesOfEveryLayer`.
 
 ```yaml
 spec:
@@ -85,29 +107,13 @@ spec:
   cratesOfEveryLayer: [regex]
 ```
 
-## Mounted files
+## Generated files
 
-A layer directory carries a generated `mod.rs`. A layer that holds a hand
-written rust file and carries no generated `mod.rs` is flagged once as
-`rust-layer-mod-rs`. No file inside that layer is flagged.
-
-Every rust file beside a generated `mod.rs` that the generator did not write is
-reached by one `mod <name>;` line in that `mod.rs`. A file nothing reaches is
-flagged as `rust-file-not-mounted` and the message names the `mod.rs` that
-should reach it.
-
-`src/bin` carries no `mod.rs`. Cargo discovers a binary by name, so no file
-there is ever flagged as unmounted.
-
-A file counts as generated only when its name starts with `zz_generated` and a
-comment before the first code line carries the generator header. A `mod.rs` with
-this header also counts as generated. Every other file counts as hand written,
-also with a copied header.
+A file counts as generated only when its name starts with `zz_generated` and a comment before the first code line carries the header of the generator. A `mod.rs` with this header also counts as generated. Every other file counts as hand written, also with a copied header.
 
 ## Output
 
-Passing tree returns zero findings. A failing tree lists one finding per
-violation, then fails the report.
+A correct crate gives no finding. A failing crate gives one finding for each violation.
 
 ## Next
 

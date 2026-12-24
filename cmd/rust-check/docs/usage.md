@@ -1,6 +1,6 @@
 # rust-check
 
-Show the errors of clippy and of the layer check in an editor.
+Show the errors of clippy, of the layer check and of the layout check in an editor.
 
 ## Why
 
@@ -9,10 +9,18 @@ rust-analyzer runs `cargo check` after each save. The normal check compiles all 
 ## Use
 
 ```sh
-rust-check file src/rest/controller/account_controller.rs
+rust-check file src/controller/account_controller.rs
 ```
 
 The command finds the crate of the file. Then the command runs clippy and the check of layer-check for each layer, and it prints each cargo message once as JSON. A crate without layers gets only the messages of clippy.
+
+The command also runs the rules of goldenpath-lint when `forge.yaml` of the crate has a stage with this engine. The settings come from this stage. Each finding is printed as a message of cargo, with the name of the finding as the error code.
+
+| Place of the finding | Files with the message |
+|---|---|
+| a file | the file, on the line of the finding |
+| a directory | every Rust file below the directory, on line 1 |
+| a missing file | every Rust file in the directory that needs the file, or `Cargo.toml` |
 
 ## rust-analyzer
 

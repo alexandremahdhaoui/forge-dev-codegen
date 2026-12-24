@@ -66,9 +66,10 @@ in any of the four languages, from one shared renderer
 | testenv-sqlite | testenv subengine | one sqlite file per x-store schema, seeded from vectors, exports SONGE_STORE_<UPPER>_PATH |
 | testenv-stack | testenv subengine | starts service binaries on free ports, waits for LISTENING, exports one address env per service |
 | no-comment-lint | test runner | fails on any comment in go, rust, python or typescript. license headers and generated files exempt |
-| goldenpath-lint | test runner | fails when a repo drifts from the go or rust layout, a layer is not flat, a layer holds a stray file, a file no generated mod line reaches, or a crate opens a way around layer-check |
-| layer-check | test runner | fails when one layer of a Rust crate uses a layer that it must not know |
-| forge-lint | test runner | fails on go:// URIs, an unknown engine scheme, a missing artifactStorePath, missing hack scripts, a unit stage with no runner, go-build on a Rust repo, a crate with layers and no stage that runs layer-check, or a part of a command line tool without an end to end case |
+| goldenpath-lint | test runner | fails when a file of a Go or Rust repo stands in the wrong place, one driver uses another driver, a function in src/util reaches outside, or a crate opens a way around layer-check |
+| layer-check | test runner | fails when one layer of a Rust crate uses a layer that it must not know, or when a driver or a hand written adapter file does the work of a port kind |
+| skill-lint | test runner | fails when a skill names a directory, an engine, a port kind or a key that the code does not have |
+| forge-lint | test runner | fails on go:// URIs, an unknown engine scheme, a missing artifactStorePath, missing hack scripts, a unit stage with no runner, go-build on a Rust repo, a crate with layers and no stage that runs layer-check or goldenpath-lint, or a part of a command line tool without an end to end case |
 | windows-allow | test runner | a dev machine tool, clears a locally built Windows exe past Smart App Control by restamping a copy so its hash changes until the machine allows a build |
 
 A module directory in a consuming repo is the engine cell: it holds a
@@ -215,25 +216,31 @@ direction of the ports is strict.
   adapter implements, such as `AccountStore`.
 - Controller ports go into drivers. A controller port is the trait of a
   controller, such as `AccountController`.
-- Everyone can use the types.
+- Everyone except util can use the types.
+- Everyone can use `src/util`, which holds pure functions for several
+  places. `src/util` uses no other layer.
 - A driver never sees an adapter port, and a controller never sees a
   driver. No exception exists.
+- A driver uses no other driver, and an adapter uses no other adapter.
 
-A generator writes every adapter. The engine `goldenpath-lint` refuses an
-adapter that no generator wrote.
+`internal/goldenpath/layout.go` holds the one list of directories and spec
+files. The usage page of `goldenpath-lint` shows the complete table.
 
-Two checks keep the layers apart.
+Three checks keep the layers apart.
 
-- The engine `layer-check` compiles four parts of the crate, with and without
+- The engine `goldenpath-lint` refuses a file in a wrong place and an
+  adapter that no generator wrote. The message names the right place.
+- The engine `layer-check` compiles five parts of the crate, with and without
   the test code. In each part a layer sees only the layers that it may use.
-- clippy refuses every function of input or output in a controller, a port
-  or a type. `hexagonal-rust` writes the list of these functions into
+  One more run refuses a driver that does the work of a port kind.
+- clippy refuses every function of input or output in a controller, a port,
+  a type or a function of `src/util`. `hexagonal-rust` writes the list of these functions into
   `zz_generated_clippy.toml`, and `clippy.toml` is a symbolic link to this
   file. The list joins the key `owns` of every port kind with
   `internal/clippylist/base.yaml`, which holds the functions that no port
   kind owns yet.
 
-`cmd/rust-check` prints the messages of both checks as JSON. rust-analyzer
+`cmd/rust-check` prints the messages of all three checks as JSON. rust-analyzer
 starts this command after each save and shows the errors in the editor.
 
 ## Build and test

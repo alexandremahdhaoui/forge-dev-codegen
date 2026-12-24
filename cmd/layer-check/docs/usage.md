@@ -10,7 +10,8 @@ A service is one crate with one directory for each layer. The Rust compiler lets
 
 - Adapter ports go into controllers. An adapter port is a trait that an adapter implements, such as `AccountStore`.
 - Controller ports go into drivers. A controller port is the trait of a controller, such as `AccountController`.
-- Everyone can use the types.
+- Everyone except util can use the types.
+- Everyone can use util, which holds pure functions for several places. Util uses no other layer.
 - A driver never sees an adapter port, and a controller never sees a driver. No exception exists.
 
 ## Use
@@ -24,20 +25,35 @@ test:
 
 ## How the check works
 
-The generators write one Cargo feature in front of each layer. The feature `layer-adapter` stands in front of `pub mod adapter;`, for example. The types carry no feature, so every layer can use them.
+The generators write one Cargo feature in front of each layer. The feature `layer-adapter` stands in front of `pub mod adapter;`, for example. The directory `src/util` carries no feature, so every layer can use it.
 
-The engine compiles four parts of the crate with `cargo check`. The engine compiles each part two times. The first time includes the test code. The second time leaves the test code out, so a test module cannot hide a use in the normal code.
+The engine compiles five parts of the crate with `cargo check`. The engine compiles each part two times. The first time includes the test code. The second time leaves the test code out, so a test module cannot hide a use in the normal code.
 
 | Feature | Compiled layers |
 |---|---|
-| no feature | types |
-| `layer-controller` | types, adapter ports, controller ports, controllers |
-| `layer-adapter` | types, adapter ports, adapters |
-| `layer-driver` | types, controller ports, drivers |
+| no feature | util |
+| `layer-types` | util, types |
+| `layer-controller` | util, types, adapter ports, controller ports, controllers |
+| `layer-adapter` | util, types, adapter ports, adapters |
+| `layer-driver` | util, types, controller ports, drivers |
 
 The directory `controller` holds the trait and the error of a controller in one generated file. The implementation sits in other files behind the feature `layer-controller`, so the driver run does not contain it. A controller error holds the cause as `Box<dyn std::error::Error + Send + Sync>`, so the driver run needs no adapter port.
 
 A forbidden use does not compile, because the layer that it names is absent. The compiler reads the code, so an alias, a macro or a relative path cannot hide a forbidden use.
+
+## Calls that reach outside
+
+A port kind such as `readFile` owns the functions that read a file, for example `std::fs::read`. A sixth run uses clippy and refuses these functions in three places.
+
+| Place | Refused |
+|---|---|
+| `src/driver` | every function that a port kind owns |
+| a hand written file in `src/adapter` | every function that a port kind owns |
+| `src/util` | every function of the list in `zz_generated_clippy.toml` |
+
+The message names the port kind to declare in `controllers.yaml`. An `allow` line in the code does not hide the call. A crate with an adapter for Windows gets the same run for the target `x86_64-pc-windows-gnu`, because the normal run leaves the code of this adapter out.
+
+## Limits
 
 The check stops mistakes. The check does not stop a person who changes the check itself. The engine goldenpath-lint refuses the known ways around the check, such as a `cfg` attribute other than `cfg(test)`, a library that starts in another file than `src/lib.rs` and a changed layer feature. Four gaps stay.
 
@@ -50,7 +66,9 @@ A test inside a layer follows the same rule. The test of a controller uses mocks
 
 A lint such as `dead_code` or `unused_imports` never fails the check, also when the crate denies the lint. A part of a crate leaves code unused that the complete crate uses, so a lint has no meaning there. The clippy stage of the repo reports these lints for the complete crate.
 
-The four parts compile at the same time. Cargo locks its target directory during a build, so each part has its own directory. The path of this directory is `layer-check`, then the path of the crate, then the name of the feature, all below the target directory of cargo. Two crates that share one target directory do not disturb each other. The first check compiles the dependencies for each part, and later checks compile only the crate.
+## Speed
+
+All runs compile at the same time. Cargo locks its target directory during a build, so each run has its own directory. The path of this directory is `layer-check`, then the path of the crate, then the name of the feature, all below the target directory of cargo. Two crates that share one target directory do not disturb each other. The first check compiles the dependencies for each part, and later checks compile only the crate.
 
 ## Features in Cargo.toml
 
@@ -59,8 +77,9 @@ The four parts compile at the same time. Cargo locks its target directory during
 ```toml
 [features]
 default = ["layer-main"]
-layer-port = []
-layer-controller-port = []
+layer-types = []
+layer-port = ["layer-types"]
+layer-controller-port = ["layer-types"]
 layer-controller = ["layer-port", "layer-controller-port"]
 layer-adapter = ["layer-port", "dep:rusqlite"]
 layer-driver = ["layer-controller-port", "dep:axum", "dep:tokio"]
@@ -71,7 +90,7 @@ The engine goldenpath-lint refuses every other feature that names a layer, and e
 
 ## Output
 
-A passing crate reports four passed tests, one for each part. A failing crate reports the compiler message of every failed part. When cargo fails without a compiler message, the report holds the text of cargo and the exit code or the signal.
+A passing crate reports six passed tests, one for each run. A failing crate reports the compiler message of every failed run. When cargo fails without a compiler message, the report holds the text of cargo and the exit code or the signal.
 
 ## Next
 
