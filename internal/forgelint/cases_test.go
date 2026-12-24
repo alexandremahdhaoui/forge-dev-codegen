@@ -1,0 +1,243 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package forgelint_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/forgelint"
+)
+
+const (
+	demoTool = "../../demo/memo"
+	commands = "src/cli/cli.yaml"
+	cases    = "cases/cases.yaml"
+)
+
+type edit struct{ file, before, after string }
+
+func toolWith(t *testing.T, edits ...edit) string {
+	t.Helper()
+
+	root := t.TempDir()
+
+	for _, file := range []string{commands, cases, "src/cli/forge-dev.yaml"} {
+		content, err := os.ReadFile(filepath.Join(demoTool, file))
+		if err != nil {
+			t.Fatalf("reading %s: %v", file, err)
+		}
+
+		text := string(content)
+
+		for _, e := range edits {
+			if e.file != file {
+				continue
+			}
+
+			if !strings.Contains(text, e.before) {
+				t.Fatalf("%s holds no %q, so this test changes nothing", file, e.before)
+			}
+
+			text = strings.Replace(text, e.before, e.after, 1)
+		}
+
+		path := filepath.Join(root, file)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("creating the directory of %s: %v", file, err)
+		}
+
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatalf("writing %s: %v", file, err)
+		}
+	}
+
+	return root
+}
+
+func gapsOf(t *testing.T, root string) []forgelint.Finding {
+	t.Helper()
+
+	findings, err := forgelint.CheckCases(root)
+	if err != nil {
+		t.Fatalf("checking the cases: %v", err)
+	}
+
+	return findings
+}
+
+func TestTheDemoToolHasACaseForEverything(t *testing.T) {
+	if findings := gapsOf(t, demoTool); len(findings) != 0 {
+		t.Fatalf("the demo tool has gaps: %+v", findings)
+	}
+}
+
+func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.T) {
+	const noText = `  run: [write, --api-token=blue-key, --text=]
+  expect: { exit: 1, stderr: "memo: Nothing changed: the memo \"today\" has no text\n" }
+`
+
+	for name, test := range map[string]struct {
+		edits []edit
+		path  string
+		want  string
+	}{
+		"a command": {
+			[]edit{{commands, "  show:\n", "  hello:\n    description: Print one word\n  show:\n"}},
+			commands + ":14:3", "no case proves the command hello\n",
+		},
+		"a parameter that only appears with its default": {
+			[]edit{{cases, "\\ntitle: friday\\n", "\\ntitle: today\\n"}, {cases, "memoDir/friday.txt", "memoDir/today.txt"}},
+			commands + ":9:3", "no case proves the parameter title\n",
+		},
+		"a parameter that only a refusal reads": {
+			[]edit{{cases, "\\ntitle: friday\\n", "\\n"}, {cases, "memoDir/friday.txt", "memoDir/today.txt"}},
+			commands + ":9:3", "no case proves the parameter title\n",
+		},
+		"a new parameter": {
+			[]edit{{commands, "  title: {", "  short: { type: boolean, default: false, description: Print less }\n  title: {"}, {commands, "[title]", "[short, title]"}},
+			commands + ":9:3", "no case proves the parameter short\n",
+		},
+		"a parameter of a program": {
+			[]edit{
+				{commands, "  homeDir: {", "  gitPath: { type: string, format: program, default: git, description: Path of git }\n  homeDir: {"},
+				{commands, "    ports:\n", "    ports:\n      - { kind: gitFetch, spec: { program: gitPath, repository: memoDir } }\n"},
+			},
+			commands + ":4:3", "no case proves the parameter gitPath\n",
+		},
+		"the config file": {
+			[]edit{{cases, "homeDir/.config/memo/config.yaml: \"memoStore: memory\\ntitle", "homeDir/other.yaml: \"memoStore: memory\\ntitle"}, {cases, "run: [show]", "run: [show, --title=friday]"}},
+			commands + ":3:3", "no case proves the parameter configFile\n",
+		},
+		"a value of an enum": {
+			[]edit{{commands, "enum: [calm, loud]", "enum: [calm, loud, sad]"}},
+			commands + ":6:44", "no case proves the value sad of the parameter mood\n",
+		},
+		"a value of an enum that no command prints any more": {
+			[]edit{{cases, ", --mood=loud]", "]"}},
+			commands + ":6:38", "no case proves the value loud of the parameter mood\n",
+		},
+		"an error": {
+			[]edit{{cases, "write_refuses_a_memo_without_a_text:\n" + noText, ""}},
+			commands + ":27:3", "no case proves the error memoHasNoText\n",
+		},
+		"a change": {
+			[]edit{{commands, "      - { kind: writeFile, spec: { directory: memoDir } }\n", "      - { kind: writeFile, spec: { directory: memoDir } }\n      - { kind: writeFile, spec: { directory: homeDir } }\n"}},
+			commands + ":26:9", "no case proves the change writeFile in homeDir of the command write\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			findings := gapsOf(t, toolWith(t, test.edits...))
+
+			at := -1
+
+			for i, finding := range findings {
+				if finding.Path == test.path && strings.HasPrefix(finding.Message, test.want) {
+					at = i
+				}
+			}
+
+			if at == -1 {
+				t.Fatalf("no finding has the place %s and the text %q, the findings are %+v", test.path, test.want, findings)
+			}
+
+			gap := findings[at]
+			if gap.Rule != "forge-lint-case-missing" {
+				t.Errorf("the rule is %s", gap.Rule)
+			}
+
+			_, example, found := strings.Cut(gap.Message, "between < and >:\n\n")
+			if !found {
+				t.Fatalf("the message holds no example\n%s", gap.Message)
+			}
+
+			t.Logf("%s: %s", gap.Path, gap.Message)
+
+			first := strings.SplitN(string(read(t, filepath.Join(demoTool, cases))), "\n", 2)[0]
+
+			for _, finding := range gapsOf(t, toolWith(t, append(test.edits, edit{cases, first + "\n", example + first + "\n"})...)) {
+				if finding.Path == gap.Path && finding.Message == gap.Message {
+					t.Errorf("the example does not close the gap\n%s", example)
+				}
+			}
+		})
+	}
+}
+
+func read(t *testing.T, path string) []byte {
+	t.Helper()
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading %s: %v", path, err)
+	}
+
+	return content
+}
+
+func TestAToolWithoutCasesHasOneFindingForEverythingThatItDeclares(t *testing.T) {
+	root := toolWith(t)
+	if err := os.Remove(filepath.Join(root, cases)); err != nil {
+		t.Fatalf("removing the cases: %v", err)
+	}
+
+	const commandsParametersValuesErrorsAndChanges = 3 + 7 + 2 + 2 + 1
+
+	if findings := gapsOf(t, root); len(findings) != commandsParametersValuesErrorsAndChanges {
+		t.Fatalf("got %d findings, want %d\n%+v", len(findings), commandsParametersValuesErrorsAndChanges, findings)
+	}
+}
+
+func TestABrokenFileOfCasesIsAnErrorThatNamesTheFile(t *testing.T) {
+	_, err := forgelint.CheckCases(toolWith(t, edit{cases, "  run: [show]", "  walk: [show]"}))
+
+	const want = `reading cases/cases.yaml: line 22: case "show_reads_the_title_from_the_config_file": unknown key "walk"`
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got  %v\nwant %s", err, want)
+	}
+}
+
+func TestCasesThatNoStageRunsInsideBubblewrapAreReported(t *testing.T) {
+	const forge = `name: memo
+artifactStorePath: .forge/artifact-store.yaml
+test:
+  - name: cases
+    runner: forge://generic-test-runner
+    spec:
+      command: COMMAND
+      args: [--unshare-all, /tmp/target/examples/cases]
+`
+
+	for command, reported := range map[string]bool{"bwrap": false, "env": true} {
+		root := toolWith(t)
+
+		for path, content := range map[string]string{"forge.yaml": strings.Replace(forge, "COMMAND", command, 1), "Cargo.toml": "[package]\n"} {
+			if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0o644); err != nil {
+				t.Fatalf("writing %s: %v", path, err)
+			}
+		}
+
+		findings, err := forgelint.Check(forgelint.Options{RootDir: root})
+		if err != nil {
+			t.Fatalf("checking: %v", err)
+		}
+
+		if hasRule(findings, "forge-lint-cases-outside-of-the-sandbox") != reported {
+			t.Errorf("the command %s gives %+v", command, findings)
+		}
+	}
+}
