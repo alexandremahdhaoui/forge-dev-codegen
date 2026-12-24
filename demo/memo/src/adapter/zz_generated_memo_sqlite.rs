@@ -22,6 +22,12 @@ pub enum MemoSqliteError {
         #[source]
         source: rusqlite::Error,
     },
+    #[error("keeping the sqlite file {path:?} private to its owner")]
+    Mode {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
     #[error("creating the schema of the memo store in sqlite {path:?}")]
     Schema {
         path: String,
@@ -55,6 +61,57 @@ impl MemoSqliteError {
     }
 }
 
+fn keep_private(path: &str) -> std::io::Result<()> {
+    if path == ":memory:" {
+        return Ok(());
+    }
+
+    if path.starts_with("file:") {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "the path is a URI, write the plain path of the file",
+        ));
+    }
+
+    #[cfg(unix)]
+    {
+        use std::io::ErrorKind::{AlreadyExists, NotFound};
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+
+        const PRIVATE: u32 = 0o600;
+
+        let created = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(PRIVATE)
+            .open(path);
+
+        if let Err(error) = created {
+            if error.kind() != AlreadyExists {
+                return Err(error);
+            }
+        }
+
+        for suffix in ["", "-journal", "-wal", "-shm"] {
+            let place = format!("{path}{suffix}");
+            let corrected = std::fs::metadata(&place).and_then(|held| {
+                if held.permissions().mode() & 0o777 == PRIVATE {
+                    return Ok(());
+                }
+
+                std::fs::set_permissions(&place, std::fs::Permissions::from_mode(PRIVATE))
+            });
+
+            match corrected {
+                Err(error) if suffix.is_empty() || error.kind() != NotFound => return Err(error),
+                _ => {}
+            }
+        }
+    }
+
+    Ok(())
+}
+
 pub struct MemoSqliteStore {
     connection: Mutex<rusqlite::Connection>,
 }
@@ -62,6 +119,10 @@ pub struct MemoSqliteStore {
 impl MemoSqliteStore {
     pub fn new(config: MemoSqliteStoreConfig) -> Result<Self, MemoSqliteError> {
         let path = config.path;
+        keep_private(&path).map_err(|source| MemoSqliteError::Mode {
+            path: path.clone(),
+            source,
+        })?;
         let connection = rusqlite::Connection::open(&path).map_err(|source| MemoSqliteError::Open {
             path: path.clone(),
             source,
