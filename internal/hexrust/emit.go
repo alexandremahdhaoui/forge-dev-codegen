@@ -790,7 +790,14 @@ fn main() {
 }
 {{ template "error_chain" }}
 {{ if .Drivers }}async {{ end }}fn run() -> anyhow::Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args = Vec::new();
+
+    for (at, word) in std::env::args_os().enumerate().skip(1) {
+        match word.into_string() {
+            Ok(word) => args.push(word),
+            Err(_) => return Err(anyhow::anyhow!("reading the argument {at}: it is not UTF-8 text")),
+        }
+    }
 
     {{ if .Drivers }}let config = {{ end }}{{ .ConfigType }}::load(&args).context("loading the configuration")?;
 {{ template "ports" . }}{{ template "controllers" . }}
