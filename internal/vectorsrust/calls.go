@@ -15,6 +15,7 @@
 package vectorsrust
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -25,6 +26,7 @@ import (
 type serviceView struct {
 	Cell    string
 	Package string
+	Source  string
 }
 
 type callView struct {
@@ -35,10 +37,6 @@ type callView struct {
 	Type    string
 	Code    string
 	Message string
-}
-
-func (d driver) serviceView() serviceView {
-	return serviceView{Cell: d.cell, Package: d.protocol}
 }
 
 func (v vector) checkFormOfACall() error {
@@ -56,6 +54,22 @@ func (v vector) checkFormOfACall() error {
 		}
 	}
 
+	if err := v.refuseSession(); err != nil {
+		return err
+	}
+
+	return v.checkAnswer()
+}
+
+func (v vector) refuseSession() error {
+	if v.Session != "" || len(v.Hello) > 0 {
+		return errors.New("the keys hello and session belong to a driver of the kind udp")
+	}
+
+	return nil
+}
+
+func (v vector) checkAnswer() error {
 	switch {
 	case len(v.ControllerReply) == 0 && v.ExpectedError == "":
 		return errors.New("it needs controllerReply or expectedError")
@@ -71,7 +85,7 @@ func (p program) callOf(test testView, d driver, v vector) (testView, error) {
 		return test, err
 	}
 
-	rpc := d.rpcs[v.Operation[len(prefixOfAnRpc):]]
+	rpc := d.rpcOf(v.Operation)
 	call := d.calls[rpc.Name]
 	literals := p.valuesOf(d)
 
@@ -87,48 +101,43 @@ func (p program) callOf(test testView, d driver, v vector) (testView, error) {
 		return test, fmt.Errorf("input: %w", err)
 	}
 
-	input, refused, err := literals.inputOf(v, call, rpc.Request)
+	fields := d.messages[rpc.Request].Fields
+
+	held, err := fieldsHeld(v.Input, fields)
 	if err != nil {
 		return test, fmt.Errorf("input: %w", err)
 	}
 
-	if v.ExpectedError != "" {
-		return p.refusedCall(test, d, v, call, input, refused)
-	}
-
-	if refused != "" {
-		return test, fmt.Errorf("the driver refuses the input before the controller runs, because %s, drop controllerReply", refused)
-	}
-
-	if test.Call.Reply, err = literals.message(v.ControllerReply, rpc.Response); err != nil {
-		return test, fmt.Errorf("controllerReply: %w", err)
-	}
-
-	reply, err := literals.reply(v.ControllerReply, call, rpc.Response)
+	input, refused, err := literals.inputOf(held, fields, call)
 	if err != nil {
-		return test, fmt.Errorf("controllerReply: %w", err)
+		return test, fmt.Errorf("input: %w", err)
 	}
 
-	called := p.argumentsOf(call.Method, "", input)
-	called.Answer = "Ok(" + reply + ")"
-	test.Controllers = p.controllersOf(d, call, called, "None")
+	called, err := p.outcomeOf(d, v, call, rpc.Response, input, refused)
+	if err != nil {
+		return test, err
+	}
 
-	return test, nil
+	test.Controllers = p.controllersOf(d, "None", called)
+
+	if v.ExpectedError != "" {
+		kind, err := kindNamed(v.ExpectedError)
+		test.Call.Code = kind.GrpcCode
+
+		return test, err
+	}
+
+	test.Call.Reply, err = literals.message(v.ControllerReply, rpc.Response)
+
+	return test, err
 }
 
-func (l values) inputOf(v vector, call wire.BoundCall, message string) (input, refused string, err error) {
+func (v values) inputOf(held map[string]json.RawMessage, fields []wire.Field, call wire.BoundCall) (input, refused string, err error) {
 	if call.Method.Input == "" {
 		return "", "", nil
 	}
 
-	fields := l.messages[message].Fields
-
-	held, err := fieldsHeld(v.Input, fields)
-	if err != nil {
-		return "", "", err
-	}
-
-	input, err = l.record(held, fields, call.Method.Input, call.Request)
+	input, err = v.record(held, fields, call.Method.Input, call.Request)
 	if reason, stops := refusalIn(err); stops {
 		return "", reason, nil
 	}
@@ -136,30 +145,46 @@ func (l values) inputOf(v vector, call wire.BoundCall, message string) (input, r
 	return input, "", err
 }
 
-func (p program) refusedCall(test testView, d driver, v vector, call wire.BoundCall, input, refused string) (testView, error) {
-	kind, err := kindNamed(v.ExpectedError)
-	if err != nil {
-		return test, err
+func (p program) outcomeOf(d driver, v vector, call wire.BoundCall, message, input, refused string) (expectation, error) {
+	if v.ExpectedError != "" {
+		return p.refusedOutcome(v, call, input, refused)
 	}
 
-	test.Call.Code = kind.GrpcCode
+	if refused != "" {
+		return expectation{}, fmt.Errorf("the driver refuses the input before the controller runs, because %s, drop controllerReply", refused)
+	}
+
+	reply, err := p.valuesOf(d).reply(v.ControllerReply, call, message)
+	if err != nil {
+		return expectation{}, fmt.Errorf("controllerReply: %w", err)
+	}
+
+	called := p.calledWith(call, "", input)
+	called.Answer = "Ok(" + reply + ")"
+
+	if call.Method.Stream != "" {
+		called.Answer = "Ok(support::stream_of(" + reply + "))"
+	}
+
+	return called, nil
+}
+
+func (p program) refusedOutcome(v vector, call wire.BoundCall, input, refused string) (expectation, error) {
+	kind, err := kindNamed(v.ExpectedError)
+	if err != nil {
+		return expectation{}, err
+	}
 
 	if refused != "" {
 		if kind.Variant != taxonomy.Invalid().Variant {
-			return test, fmt.Errorf("the driver refuses the input before the controller runs, because %s, so expectedError is %s, not %s", refused, taxonomy.Invalid().Variant, kind.Variant)
+			return expectation{}, fmt.Errorf("the driver refuses the input before the controller runs, because %s, so expectedError is %s, not %s", refused, taxonomy.Invalid().Variant, kind.Variant)
 		}
 
-		test.Controllers = p.controllersOf(d, call, controllerView{Never: true}, "None")
-
-		return test, nil
+		return neverCalled(call), nil
 	}
 
-	called := p.argumentsOf(call.Method, "", input)
-	if called.Answer, err = p.refusalOf(kind, v.ExpectedErrorSubstring); err != nil {
-		return test, err
-	}
+	called := p.calledWith(call, "", input)
+	called.Answer, err = p.refusalOf(kind, v.ExpectedErrorSubstring)
 
-	test.Controllers = p.controllersOf(d, call, called, "None")
-
-	return test, nil
+	return called, err
 }

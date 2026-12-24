@@ -1,0 +1,238 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package udprust
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+)
+
+var cratesOfAClient = []string{"prost", "thiserror", "tokio"}
+
+type clientRpc struct {
+	Name     string
+	Ident    string
+	Hash     string
+	Request  string
+	Reply    string
+	IsSilent bool
+}
+
+type clientView struct {
+	Header           string
+	Cell             string
+	Trait            string
+	Struct           string
+	Messages         string
+	DefaultTimeoutMs int
+	Runtime          string
+	Types            []string
+	Rpcs             []clientRpc
+	Waits            bool
+}
+
+func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) {
+	manifest := cellmanifest.Manifest{}
+
+	if c.hello != "" {
+		return nil, manifest, fmt.Errorf("reading layout: unknown key %q, only a driver opens sessions", helloKey)
+	}
+
+	base, err := layout.Client()
+	if err != nil {
+		return nil, manifest, err
+	}
+
+	if err := portkinds.CheckCratesOf(c.root, "a client for UDP", cratesOfAClient); err != nil {
+		return nil, manifest, err
+	}
+
+	module := "types::" + base + "_messages"
+	v := clientView{
+		Header: header, Cell: c.name, Trait: rustname.Pascal(c.name), Struct: rustname.Pascal(base) + "UdpClient", Messages: module,
+		DefaultTimeoutMs: DefaultTimeoutMs, Runtime: taxonomy.Runtime("").Variant,
+	}
+	converter := wire.Mirror(grpcrust.MessagesIn(c.module, c.spec), func(name string) string { return "crate::" + module + "::" + name })
+
+	for _, r := range c.service.Rpcs {
+		rpc := clientRpc{
+			Name: r.Name, Ident: rustname.RustIdent(r.Name), Hash: HashConst(r),
+			Request: rustname.Pascal(r.Request), Reply: rustname.Pascal(r.Response), IsSilent: !c.hasFields(r.Response),
+		}
+
+		if _, _, err := converter.Whole("request", rpc.Request, r.Request); err != nil {
+			return nil, manifest, err
+		}
+
+		if !rpc.IsSilent {
+			if _, _, err := converter.WholeInto("reply", r.Response, rpc.Reply); err != nil {
+				return nil, manifest, err
+			}
+		}
+
+		v.Waits = v.Waits || !rpc.IsSilent
+		v.Rpcs = append(v.Rpcs, rpc)
+		v.Types = append(v.Types, rpc.Request, rpc.Reply)
+	}
+
+	slices.Sort(v.Types)
+	v.Types = slices.Compact(v.Types)
+
+	port, err := grpcrust.PortOf(c.spec, c.name, module)
+	if err != nil {
+		return nil, manifest, err
+	}
+
+	files, err := c.files("client", v, converter, wireView{})
+
+	manifest.Provides.Ports = []cellmanifest.Port{port}
+	manifest.Provides.Adapters = []cellmanifest.Adapter{{
+		Name: c.name, Type: v.Struct, Module: "adapter::" + c.name, Implements: port.Trait, Fallible: true,
+		Config: map[string]cellmanifest.ConfigField{
+			"address":    {Type: cellmanifest.FieldTypeString, Required: true, Description: "The host and port the " + c.name + " sends datagrams to"},
+			"session_id": {Type: cellmanifest.FieldTypeString, Required: true, Description: "The session id of the " + c.name + ", sixteen bytes"},
+			"timeout_ms": {Type: cellmanifest.FieldTypeDuration, Default: DefaultTimeoutMs, Description: "The time the " + c.name + " waits for one answer"},
+		},
+	}}
+
+	return files, manifest, err
+}
+
+const clientTemplate = `
+{{- define "client" -}}
+{{ .Header }}
+
+use std::io::{Error, ErrorKind};
+use std::net::UdpSocket;
+{{- if .Waits }}
+use std::time::{Duration, Instant};
+{{- end }}
+
+use crate::port::{{ .Cell }}::{ {{- .Trait }}, {{ .Trait }}Error};
+use crate::{{ .Messages }}::{ {{- range $i, $t := .Types }}{{ if $i }}, {{ end }}{{ $t }}{{ end -}} };
+
+mod zz_generated_wire;
+
+use zz_generated_wire as wire;
+
+pub struct {{ .Struct }}Config {
+    pub address: String,
+    pub session_id: String,
+    pub timeout_ms: i64,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum {{ .Struct }}Error {
+    #[error("reading the session id: it has {length} bytes, and a session id has {} bytes", wire::SESSION_ID_LEN)]
+    SessionId { length: usize },
+}
+
+pub struct {{ .Struct }} {
+    address: String,
+    session_id: [u8; wire::SESSION_ID_LEN],
+{{- if .Waits }}
+    timeout: Duration,
+{{- end }}
+}
+
+impl {{ .Struct }} {
+    pub fn new(config: {{ .Struct }}Config) -> Result<Self, {{ .Struct }}Error> {
+        let session_id = config.session_id.as_bytes().try_into().map_err(|_| {{ .Struct }}Error::SessionId {
+            length: config.session_id.len(),
+        })?;
+
+        Ok(Self {
+            address: config.address,
+            session_id,
+{{- if .Waits }}
+            timeout: Duration::from_millis(config.timeout_ms.unsigned_abs()),
+{{- end }}
+        })
+    }
+
+    fn send_datagram(&self, hash: u8, message: &impl prost::Message) -> Result<UdpSocket, Error> {
+        let datagram = wire::datagram_of(&self.session_id, hash, message).map_err(|cause| Error::new(ErrorKind::InvalidInput, cause))?;
+        let socket = UdpSocket::bind("0.0.0.0:0")?;
+        socket.connect(&self.address)?;
+        socket.send(&datagram)?;
+
+        Ok(socket)
+    }
+{{- if .Waits }}
+
+    fn wait_for_answer<M: prost::Message + Default>(&self, hash: u8, message: &impl prost::Message) -> Result<M, Error> {
+        let socket = self.send_datagram(hash, message)?;
+        let deadline = Instant::now() + self.timeout;
+        let mut buffer = [0u8; wire::MAX_DATAGRAM_LEN + 1];
+
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+
+            if left.is_zero() {
+                return Err(Error::new(ErrorKind::TimedOut, format!("no answer came within {} ms", self.timeout.as_millis())));
+            }
+
+            socket.set_read_timeout(Some(left))?;
+
+            let length = match socket.recv(&mut buffer) {
+                Ok(length) => length,
+                Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => continue,
+                Err(error) => return Err(error),
+            };
+
+            let answer = wire::frame_of(&buffer[..length])
+                .filter(|frame| (frame.version, frame.hash, frame.session_id) == (wire::SCHEMA_VERSION, hash, self.session_id));
+
+            if let Some(frame) = answer {
+                return M::decode(frame.payload).map_err(|error| Error::new(ErrorKind::InvalidData, error));
+            }
+        }
+    }
+{{- end }}
+}
+
+impl {{ .Trait }} for {{ .Struct }} {
+{{- range $i, $rpc := .Rpcs }}
+{{- if $i }}
+{{ end }}
+    fn {{ .Ident }}(&self, request: {{ .Request }}) -> Result<{{ .Reply }}, {{ $.Trait }}Error> {
+{{- if .IsSilent }}
+        self.send_datagram(wire::{{ .Hash }}, &wire::{{ .Request }}::from(request))
+            .map(|_socket| {{ .Reply }} {})
+{{- else }}
+        tokio::task::block_in_place(|| self.wait_for_answer::<wire::{{ .Reply }}>(wire::{{ .Hash }}, &wire::{{ .Request }}::from(request)))
+            .map({{ .Reply }}::from)
+{{- end }}
+            .map_err(|error| failed("{{ .Name }}", error))
+    }
+{{- end }}
+}
+
+fn failed(operation: &str, error: Error) -> {{ .Trait }}Error {
+    {{ .Trait }}Error::{{ .Runtime }} {
+        operation: operation.to_string(),
+        message: error.to_string(),
+        source: Some(Box::new(error)),
+    }
+}
+{{ end -}}
+`

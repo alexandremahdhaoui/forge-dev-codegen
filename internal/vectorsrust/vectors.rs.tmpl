@@ -43,14 +43,15 @@ mod support {
         }))
     }
 {{ end }}
-{{- if .Events }}
+{{- if .Streams }}
     pub fn stream_of<T>(event: T) -> std::sync::mpsc::Receiver<T> {
         let (sender, receiver) = std::sync::mpsc::channel();
         sender.send(event).expect("sending the event");
 
         receiver
     }
-
+{{ end }}
+{{- if .Events }}
     pub fn first_event(body: &[u8]) -> &[u8] {
         body.split(|byte| *byte == b'\n')
             .find_map(|line| line.strip_prefix(b"data:"))
@@ -104,6 +105,59 @@ mod support {
 {{ end }}
 {{- end }}
 {{- range .Services }}
+{{- if .Source }}
+    pub mod {{ .Cell }}_messages {
+        #![allow(dead_code)]
+
+{{ .Source }}
+    }
+
+    pub async fn answers_of_{{ .Cell }}(
+        mut driver: {{ $.Crate }}::driver::{{ .Cell }}::UdpDriver,
+        datagrams: Vec<Vec<u8>>,
+        hash: u8,
+        is_event: bool,
+    ) -> Vec<Vec<u8>> {
+        driver.bind().await.expect("a bound port");
+
+        let port = driver.local_port().expect("a port");
+        let probe = [b"UUID".as_slice(), &[0u8; 18]].concat();
+
+        let exchange = async {
+            let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.expect("a socket");
+            socket.connect(("127.0.0.1", port)).await.expect("a connected socket");
+
+            for datagram in datagrams.iter().chain([&probe]) {
+                socket.send(datagram).await.expect("a sent datagram");
+            }
+
+            let mut answers = vec![];
+            let mut buffer = [0u8; 1024];
+
+            loop {
+                let length = tokio::time::timeout(std::time::Duration::from_secs(20), socket.recv(&mut buffer))
+                    .await
+                    .expect("the driver sends a datagram")
+                    .expect("a datagram");
+                let answer = &buffer[..length];
+                let is_probe = answer == probe;
+
+                if !is_probe && {{ .Cell }}_messages::frame_of(answer).is_some_and(|frame| frame.hash == hash) {
+                    answers.push(answer.to_vec());
+                }
+
+                if is_probe && !is_event || is_event && !answers.is_empty() {
+                    return answers;
+                }
+            }
+        };
+
+        tokio::select! {
+            ended = driver.serve() => panic!("the driver ended: {ended:?}"),
+            answers = exchange => answers,
+        }
+    }
+{{ else }}
     pub mod {{ .Cell }}_messages {
         #![allow(dead_code)]
 
@@ -139,7 +193,8 @@ mod support {
             .await
             .map(tonic::Response::into_inner)
     }
-{{ end -}}
+{{ end }}
+{{- end -}}
 }
 {{- range .Tests }}
 {{ $driver := .Driver }}
@@ -148,20 +203,22 @@ async fn {{ .Name }}() {
 {{- range .Controllers }}
 {{- if .Login }}
     let {{ .Ident }} = support::login({{ .Login }});
-{{- else if .Never }}
-    let mut {{ .Ident }} = Mock{{ .Trait }}::new();
-    {{ .Ident }}.expect_{{ .Method }}().never();
-{{- else if .Method }}
-    let mut {{ .Ident }} = Mock{{ .Trait }}::new();
-    {{ .Ident }}.expect_{{ .Method }}().times(1).returning(|{{ .Arguments }}| {
+{{- else }}
+{{- $mock := .Ident }}
+    let {{ if .Expected }}mut {{ end }}{{ $mock }} = Mock{{ .Trait }}::new();
+{{- range .Expected }}
+{{- if .Never }}
+    {{ $mock }}.expect_{{ .Method }}().never();
+{{- else }}
+    {{ $mock }}.expect_{{ .Method }}().times(1).returning(|{{ .Arguments }}| {
 {{- range .Checks }}
         {{ . }}
 {{- end }}
 
         {{ .Answer }}
     });
-{{- else }}
-    let {{ .Ident }} = Mock{{ .Trait }}::new();
+{{- end }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{ if eq .Kind "rest" }}
@@ -200,6 +257,36 @@ async fn {{ .Name }}() {
     assert!(message.contains({{ quote .Message }}), "{message}");
 {{- else }}
     assert_eq!(String::from_utf8_lossy(&body), "", "the vector has no expectedBody");
+{{- end }}
+{{- end }}
+{{- else if eq .Kind "udp" }}
+    let driver = {{ $driver }}::UdpDriver::new(
+        {{ $driver }}::UdpDriverConfig::default(),
+{{- range .Controllers }}
+        std::sync::Arc::new({{ .Ident }}),
+{{- end }}
+    );
+{{- with .Datagram }}
+{{- $wire := .Messages }}
+    let session_id = *b{{ quote .SessionID }};
+    let datagrams = vec![
+{{- range .Sent }}
+        {{ $wire }}::datagram_of(&session_id, {{ $wire }}::{{ .Hash }}, &{{ .Message }}).expect("a datagram"),
+{{- end }}
+    ];
+    let answers = support::answers_of_{{ .Cell }}(driver, datagrams, {{ $wire }}::{{ .Hash }}, {{ .IsEvent }}).await;
+{{- if .Reply }}
+
+    assert_eq!(answers.len(), 1, "{answers:?}");
+
+    let frame = {{ $wire }}::frame_of(&answers[0]).expect("a frame");
+    let message = <{{ .Type }} as prost::Message>::decode(frame.payload).expect("a message");
+
+    assert_eq!((frame.session_id, frame.version), (session_id, {{ $wire }}::SCHEMA_VERSION));
+    assert_eq!(message, {{ .Reply }});
+{{- else }}
+
+    assert!(answers.is_empty(), "the driver answers with {answers:?}");
 {{- end }}
 {{- end }}
 {{- else }}

@@ -1,0 +1,12 @@
+name: arena
+kind: udp
+proto:
+  specPath: ../../../api/arena.v1.proto
+layout:
+  hello: Hello
+  calls:
+    Count: { method: Game.count }
+    Hello: { method: Session.open }
+    Leave: { method: Game.leave }
+    Measure: { method: Game.measure, request: { label: type }, reply: { label: type } }
+    Move: { method: Game.move, request: { sender: sessionId } }

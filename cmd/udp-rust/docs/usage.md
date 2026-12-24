@@ -1,344 +1,164 @@
 # udp-rust
 
-A forge-dev generator that turns one proto3 file into the rust skeleton
-of every UDP datagram service it declares. It fills one cell, a module
-directory under `src`. The cell holds the prost message types, the codec,
-the client port trait, the controller trait with its struct and `new`,
-the listening driver and the client adapter. With a hello rpc named it
-also holds a session gate port, a broadcast port, a push enum, the peer
-table adapter, a session controller and a tick driver.
+udp-rust is a forge-dev generator that turns one proto3 document into a driver
+or into a client of a Rust program. A driver is a UDP server that calls the
+controllers of the program and sends their events to each open session. A client
+is an adapter that calls another program.
 
-The proto service block is the handler mapping, the same shape gRPC
-uses. One rpc is one datagram kind. An rpc whose reply type is named
-`Nothing` gets no reply on the wire.
+The directory of the cell decides what the generator writes. A cell in
+`src/driver/<name>` becomes a driver. A cell in `src/adapter/<name>_client`
+becomes a client. The engine refuses a cell in any other directory.
 
-The parser is the one grpc-rust-tonic uses. It reads `package`,
-`message` with scalar and message fields, and `service` with unary
-rpcs. It refuses imports, options, enums, extend, streaming, nested
-messages, oneofs, maps and qualified type references, with a clear
-error naming what broke.
+The proto document defines the outside model, and the program has its own types
+in `controllers.yaml`. The generated code converts between the two models. No
+controller sees a network address or a datagram.
 
-The shared parser accepts a repeated field and udp-rust refuses it by
-its own rule, `RefuseRepeatedFields`, which runs before any file is
-emitted. The message names the field and the message it sits in, `field
-"payload" of message "Echo" is repeated, udp-rust does not support
-repeated fields`. The 508 byte budget and the fixed slots make a list on
-the datagram wire a shape nobody has designed.
+## Proto documents
 
-This file sits inside the cell, at `src/udp/forge-dev.yaml`. The build
-step that runs it points `src` at the cell.
+One rpc is one kind of datagram. The parser follows the rules in the guide of
+grpc-rust-tonic. udp-rust also refuses by name:
+
+- a field with `repeated`, because a datagram holds at most 508 bytes
+- a field `session_id`, because every datagram carries the session id
+- a package without a version, such as `v1` in `sample.arena.v1`
+- two rpcs with the same function hash
+
+An rpc whose reply message has no field gets no answer.
+
+## Driver
+
+The file `src/driver/udp/forge-dev.yaml` stands inside the cell, and the build
+step points `src` at the directory `src/driver/udp`.
 
 ```yaml
-name: songe-hello
+name: arena
 kind: udp
 language: rust
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/udp-rust
 proto:
-  specPath: ../../.forge/spec-cache/udp/hello.v1.proto
+  specPath: ../../../.forge/spec-cache/arena.v1.proto
 layout:
-  cell: udp
   hello: Hello
-  push: [Counter]
-  ports:
-    - name: TickCounter
-      kind: countUp
-      adapters: [memory]
+  calls:
+    Hello: { method: Session.open }
+    Move: { method: Game.move, request: { sender: sessionId } }
+    Count: { method: Game.count }
 ```
 
-The path is cell relative, so it climbs to the repo root and reads
-`.forge/spec-cache/udp/hello.v1.proto`. The resolver copies a spec under
-its own basename, and a repo resolves a REST spec, a gRPC proto and a
-UDP proto at once. The udp directory keeps the UDP proto from landing on
-the gRPC one when both are named `hello.v1.proto`.
+`calls` names the controller method behind each rpc. The keys `method`,
+`request` and `reply` and the conversion of each type are the same as in the
+guide of grpc-rust-tonic.
 
-The `generate` tool takes the normalized forge-dev model. `name` is the
-service and names the crate. `protoSpec` is the proto3 document.
-`layout.cell` names the module directory and defaults to `udp`.
-`layout.hello` names the rpc a session opens with. `layout.push` lists
-the rpcs the server sends to a client. A name in either list that is
-not an rpc of the proto ends the generation with an error naming it. A
-push with no hello is refused, because a push reaches the peers a hello
-admitted.
+A method receives the session id when its input type has the field `sessionId`
+with the type `bytes`. The key `request` gives the field another name, such as
+`sender` in the example.
 
-`layout.ports` lists the ports the controller holds beyond the ones the
-transport gives it, the way a store port serves a rest controller. An
-entry is a Pascal case trait name, or an object that carries `name`,
-`kind`, `adapters` and `spec`. `spec` holds the settings that only this
-kind understands. A kind without settings has no `spec`.
+The driver refuses a method with `subject: true`, because a datagram carries no
+ticket. The driver also refuses a method with `changes: true`.
 
-An entry with a `kind` is a port this cell writes, so the engine emits
-`port/zz_generated_<snake>.rs` holding the trait under mockall automock
-and every adapter the `adapters` list names. The manifest provides it,
-and the controller imports it from this cell. A udp cell holds no
-OpenAPI schemas, so its kinds are the ones that have no settings. Today
-that is `countUp`, whose method `next` answers the next number.
+### Sessions
 
-An entry with no kind names a port **another cell provides**. This cell
-writes none of it. The manifest lists it under `requires.ports` only,
-and the controller imports it from `crate::port::<snake>`, the one path
-the crate root re-exports every port to.
+`hello` names the rpc that opens a session. The controller method of this rpc
+decides who may enter. A session opens when the method succeeds. A session does
+not open when the method answers an error.
 
-Either way the controller struct gains one boxed field after the
-broadcast port. `new` takes one `<Service>ControllerPorts` struct holding
-the same fields under the same names, and wiring.yaml names its adapter.
-A controller holding no port takes an empty ports struct. State
-a controller keeps across calls lives behind such a port, never in a
-static.
+A driver with `hello` drops every other datagram until the session is open. A
+driver without `hello` knows no sessions and answers every datagram.
 
-`<Service>ControllerError` gains one arm per held port that answers an
-error, `<Port> { id, source }`, where `source` is a `Box<dyn
-std::error::Error + Send + Sync>`, so the driver never sees the type of a
-port error. The `_impl` file writes
-`impl From<<Port>Error> for <Service>ControllerError`. The conversion
-fills `id` from the `subject()` every port error answers. A body reaches
-a port with `?` and writes no `map_err`. A controller that must answer a
-refusal matches it before the question mark. A counter port answers no
-error, so it gets no arm. `<Service>ClientError::subject()` answers the
-full method name of its rpc.
+The driver keeps the network address of each session. A datagram from a new
+address moves the session to this address. The configuration key `max_sessions`
+limits the number of sessions and is 64 by default. A session stays open until
+the program ends.
 
-The udp driver answers every controller error the same way, a port arm
-included. It logs the error chain and drops the datagram, because the
-wire carries no refusal.
+### Events
 
-Every emitted path is relative to the cell directory. The engine never
-writes above it.
-
-## What the proto decides
-
-For every `service` in the file:
-
-| Emitted, under the cell | Holds |
-|---|---|
-| `types/zz_generated_<service>_messages.rs` | one prost message per message reachable from the service's rpcs |
-| `types/zz_generated_context.rs` | `Context`, the session id and the peer address a handler receives |
-| `types/zz_generated_<service>_codec.rs` | the frame, the schema version, the function hash of every rpc and the prost encode and decode |
-| `controller/zz_generated_<service>_controller.rs` | trait `<Service>Controller` and its error enum |
-| `controller/zz_generated_<service>_controller_impl.rs` | the struct `<Service>ControllerImpl` with its ports and `new` |
-| `port/zz_generated_<service>_client.rs` | trait `<Service>Client`, one async method per inbound rpc, and its error enum |
-| `driver/zz_generated_<service>_udp_driver.rs` | `<Service>UdpDriver`, a socket loop forwarding each datagram to the controller it was built with |
-| `adapter/zz_generated_<service>_udp_client.rs` | `<Service>UdpClient`, one datagram out and one reply in, behind the port trait |
-
-The user writes `src/<cell>/controller/<service>_controller.rs` holding
-`impl <Service>Controller for <Service>ControllerImpl`. A missing file
-is a compile error naming it.
-
-Each layer directory carries a `mod.rs` that mounts its generated file
-and aliases it under the logical name. The cell's own `mod.rs` lists
-the layers.
-
-## What a hello adds
-
-Naming `layout.hello` turns the session on. The cell then emits these
-too.
-
-| Emitted, under the cell | Holds |
-|---|---|
-| `types/zz_generated_admission.rs` | `Admission`, `Admitted` or `Refused { reason }`, and `Admitted { grant }` under a client gate |
-| `types/zz_generated_<service>_push.rs` | `<Service>Push`, one variant per push rpc carrying its request message, and `kind()` |
-| `port/zz_generated_<service>_session_gate.rs` | trait `<Service>SessionGate` with `admit(session_id, &hello, peer)` answering an `Admission`, under mockall automock |
-| `types/zz_generated_<service>_sender.rs` | `<Service>Sender`, a boxed function that sends bytes to an address |
-| `controller/zz_generated_<service>_session_controller.rs` | trait `<Service>SessionController` the drivers take, with `check_admission`, `open_session`, `follow_session`, `attach_sender` and `sender_attached`, and its error enum |
-| `controller/zz_generated_<service>_session_controller_impl.rs` | `<Service>SessionControllerImpl` holding the session gate port and the peer table port. The engine writes the whole controller |
-| `port/zz_generated_<service>_peer_table.rs` | trait `<Service>PeerTable` the session controller takes, with `attach`, `attached`, `admit_peer`, `follow_peer`, `peer_of`, `peers` and `deliver` |
-| `port/zz_generated_<service>_broadcast.rs` | trait `<Service>Broadcast` the controller takes, with `send_to(session_id, push)` and `send_all(push)` |
-| `adapter/zz_generated_<service>_udp_peer_table.rs` | `<Service>UdpPeerTable`, the peer table and the socket slot, implementing the peer table port |
-| `adapter/zz_generated_<service>_udp_broadcast.rs` | `<Service>UdpBroadcast`, encodes a push and delivers it through the peer table port it is built with, implementing the broadcast port |
-| `driver/zz_generated_<service>_tick_driver.rs` | `<Service>TickDriver`, calls `on_tick` on the controller every `interval_ms` |
-
-The controller trait gains `on_tick(&self)`. The struct gains one
-field, the broadcast port, and `new` takes it. The error enum gains the
-port arm `<Service>Broadcast { id, source }` like every other held
-port. `<Service>BroadcastError::subject()` answers the session id
-rendered with `{:?}`. A push rpc gets no inbound method on the
-controller and no method on the client port. The codec still names its
-method and hash and emits `encode_push` and `decode_push`.
-
-The manifest lists the gate and the peer table under `ports` on the
-session controller, the broadcast under `ports` on the controller, and
-two adapters under `provides.adapters`. The udp driver and the tick
-driver list both controllers under `requires`. `udp_peer_table`
-implements the peer table port with `max_sessions`. `udp_broadcast`
-implements the broadcast port and names the peer table under its own
-`ports`, so hexagonal-rust builds the table first and hands it to the
-broadcast adapter's `new`. The tick driver sits under `provides.drivers` as `tick` with `interval_ms`.
-The wiring names an adapter for the gate. It stays silent on the peer
-table and the broadcast, because the cell provides their only adapter.
-
-## The gate adapters
-
-`layout.gate` declares the adapter the cell emits for its gate. A gate
-carries `adapters` and `spec`. An adapter kind is `secret` or `client`.
-`spec` holds one block for each adapter, below the name of the adapter.
-The engine refuses any other key by name.
+An event is a message that the server sends without a request. The method of an
+event has the key `stream` in `controllers.yaml`.
 
 ```yaml
-layout:
-  hello: Hello
-  gate:
-    adapters: [secret]
-    spec:
-      secret:
-        field: secret
+controllers:
+  Game:
+    methods:
+      count: { input: Listener, stream: Count }
 ```
 
-The secret adapter compares the hello field that `field` names to one
-configured secret. A `secret` block without `secret` in `adapters` is
-refused by name. Under a secret gate `Admission::Admitted` carries
-nothing and the controller `hello` takes the request and the context.
+The driver calls the method once after each successful hello. The driver sends
+each event of the receiver as the request message of the rpc. The events end
+when the receiver ends or when the same session sends a second hello. A second
+hello calls the method again.
 
-The secret adapter compares with
-`aws_lc_rs::constant_time::verify_slices_are_equal`. The time of the
-comparison does not show how many bytes of an offered secret are right.
-The time can still show the length of the secret, so use a long and random
-secret. The loader that configgen-gen writes refuses an empty secret at
-the start of the program. A crate with a secret gate declares `aws-lc-rs`
-in `Cargo.toml` as an optional dependency and lists `dep:aws-lc-rs` below
-the feature `layer-adapter`. udp-rust refuses the gate by name while
-`Cargo.toml` does not declare the crate.
+The generator refuses an event without the key `hello` and an event whose reply
+message has a field.
 
-The client adapter calls a declared rpc on a client port another cell of
-the crate provides. udp-rust reads the manifest of every sibling cell
-under `src` to find that port, its rpc and the rpc's request fields.
+### Dropped datagrams
 
-```yaml
-layout:
-  hello: Hello
-  gate:
-    adapters: [client]
-    spec:
-      client:
-        port: WorldClient
-        rpc: VerifyAdmission
-        request: { secret: secret, character_id: character_id }
-```
+The driver sends nothing in these cases:
 
-`request` maps every request field to a hello field of the same type.
-The adapter lands in `adapter/zz_generated_<service>_session_gate_client.rs`
-as `<Service>SessionGateClient`. Its manifest entry lists the client port
-under `ports` and names the rpc under `rpc`, and the cell lists the
-client port under `requires.ports`, so hexagonal-rust builds the client
-first. The reply is the grant. `Admission::Admitted { grant }` carries
-it, the driver hands it to the controller and `hello` takes
-`grant: &<Reply>` as its third argument. A detailed member of the client
-error answers `Refused` with the status message. `Runtime` answers the
-gate error. `admit` is synchronous, so the datagram loop waits one round
-trip per hello.
+- The datagram has no valid frame, and the driver writes no log.
+- The datagram has another version or an unknown function hash.
+- The session is not open, or `max_sessions` allows no other session.
+- The type of the program cannot hold a value of the message.
+- The controller answers an error.
 
-A gate that names `secret` and `client` together is refused by name,
-because the secret adapter answers no grant and the controller `hello`
-takes one signature. Every client refusal starts with
-`declaring the client adapter of <Service>SessionGate:` and names a
-missing client block, a client block `adapters` never names, a port no
-sibling cell provides, an rpc the port never serves, a request field the
-request never declares, a request field left unmapped, a source the
-hello never declares, a source of another type, a reply mapping and a key
-the client block does not know.
+The driver writes each cause to stderr once for each network address. The whole
+chain of a controller error stands in this log.
 
-## The session flow
+`UdpDriver` has the same functions as the driver of rest-rust, and `announce`
+prints `LISTENING_UDP <port>`. A pause of 50 milliseconds follows a failure of
+the socket, and `serve` ends after 100 failures in a row.
 
-The driver decodes a datagram, then looks at its rpc. The driver reaches
-the gate and the peer table through the session controller only. The
-session controller holds no state and no lock, so the lock inside the
-peer table stays the only one.
+## Client
 
-On the hello rpc the gate receives the session id, the decoded hello
-and the peer. `Admitted` calls the controller. When the controller
-answers, the session enters the peer table with that peer and the reply
-goes out. When the controller fails, nothing enters the table. `Refused`
-drops the datagram and logs the reason once per peer. A full table
-refuses a session it does not hold and logs once per peer.
-`max_sessions` sizes it, 64 by default.
+The file `src/adapter/arena_client/forge-dev.yaml` makes a client for the
+program whose proto document it names. The cell has no key `calls` and no key
+`hello`.
 
-On any other inbound rpc a session the table does not hold is dropped
-and logged once per peer. A session it holds moves to the sender's
-address before the controller runs. The server always uses the latest
-address for a session.
+The directory `arena_client` gives the port `ArenaClient`, the adapter
+`ArenaUdpClient` and the messages in `src/types/arena_messages`.
 
-The same hello again from a new address goes through the gate again
-and, when admitted, replaces the peer. That is a reconnect.
+| Configuration key | Meaning |
+|---|---|
+| `address` | the host and the port of the other program, required |
+| `session_id` | the session id with exactly 16 bytes, required |
+| `timeout_ms` | the time that a method waits for an answer, 2000 by default |
 
-A push reaches a peer through the broadcast port. The controller sends
-`<Service>Push` to one session or to every session. The broadcast
-adapter encodes it with the codec, the method hash of the push rpc and
-the same frame as a reply, and the peer table delivers it through the
-socket the udp driver attached at bind. Before bind every send fails
-naming the unbound driver. A send to every session skips a peer the
-socket refuses and answers how many it reached.
+A method returns at once when its reply message has no field. Every failure is
+the variant `Runtime` of `ArenaClientError`, because UDP carries no kind of an
+error. A client cannot receive events.
 
-The tick driver takes `interval_ms`, refuses a value below 1 at bind,
-prints `TICKING <ms>` on announce, and calls `on_tick` on every tick.
-The controller pushes state from there and keeps any count behind a
-port from `layout.ports`. Before its loop `serve` waits up to ten
-intervals for the peer table to hold a socket, because main spawns the
-tick driver before it binds the udp driver. When none arrives it ends
-with an error naming `driver_udp`, so a tick driver enabled beside a
-disabled udp driver stops instead of failing forever. An `on_tick`
-error is logged with its chain and the next tick runs.
+A method of a client blocks its thread inside the tokio runtime with many
+threads, so a controller stays a plain function. The generated main starts this
+runtime.
 
-## The wire layout
-
-A datagram is the udplb frame.
+## Datagrams
 
 | Bytes | Field |
 |---|---|
-| 0-3 | magic `0x55554944` big endian |
-| 4-19 | session id, 16 bytes |
-| 20 | schema version |
+| 0 to 3 | magic `0x55554944` in big endian |
+| 4 to 19 | session id |
+| 20 | version |
 | 21 | function hash |
-| 22-N | payload, one prost message |
+| 22 to the end | one protobuf message with at most 486 bytes |
 
-A datagram carries at most 508 bytes, the magic counted, so a payload
-holds at most 486. A reply repeats the session id, the version and the
-function hash of the request it answers. A push carries the session id
-of the peer it reaches and the function hash of its push rpc.
+An answer repeats the session id and the function hash of its request. An event
+carries the session id of its receiver and the function hash of its rpc.
 
-The schema version is the number in the version segment of the proto
-package. `songe.hello.udp.v1` gives 1.
+The version is the number at the end of the proto package. The function hash is
+the FNV-1a hash with 32 bits of `package.Service/Method`. The exclusive or of
+its four bytes gives the one byte on the wire.
 
-The function hash is FNV-1a 32 over the full method name in the form
-`package.Service/Method`, folded to 8 bits by the xor of its four
-bytes. The engine computes every hash at generate time and emits
-`<RPC>_METHOD` and `<RPC>_HASH` in the codec. Two methods that fold to
-the same byte end the generation with an error naming both.
+A datagram whose session id has 16 zero bytes is a health probe. The driver
+sends the same bytes back.
 
-The codec refuses a datagram with no magic, one shorter than a header,
-one over 508 bytes, one that speaks another schema version, one whose
-function hash names no rpc, and one whose function hash names a push
-rpc arriving inbound. A client reading a reply also refuses a datagram
-framed with a session id it never opened.
+## Files
 
-## The driver
+| File | Holds |
+|---|---|
+| `mod.rs` | the driver or the client |
+| `zz_generated_wire.rs` | the frame, the function hashes, the proto messages and the conversions |
+| `zz_generated_cell.yaml` | the cell manifest that hexagonal-rust reads |
 
-Adapter ports go into controllers. Controller ports go into drivers.
-Everyone can use the types. A driver never sees an adapter port, and a
-controller never sees a driver.
+## Crates in Cargo.toml
 
-`new` takes the config, one `<Service>Controller` behind `Arc<dyn>`,
-and with a hello the `<Service>SessionController` after it. `bind` opens
-the socket and hands a `<Service>Sender` to `attach_sender`. A
-`<Service>Sender` is a function that sends bytes to an address, so the
-session controller knows no protocol. `announce` prints
-`LISTENING_UDP <port>` when a caller asks for it.
-
-A datagram whose session id is 16 zero bytes is the udplb health probe.
-The driver answers it verbatim before it decodes anything.
-
-A datagram that speaks another schema version is dropped and logged
-once per peer. A datagram whose function hash names no rpc is dropped
-and logged.
-
-A recv error pauses 50 milliseconds. A hundred in a row ends `serve`
-with the address and the count.
-
-## What the crate needs
-
-The crate needs `prost`, `thiserror` and `tokio` with `net` and `time`,
-plus `mockall` under dev. It needs no build script and no `protoc`,
-because the message types carry their own prost derives.
-
-The consumer's own `lib.rs` mounts the cell with one plain line, which
-hexagonal-rust writes from `layout.cells`:
-
-```rust
-pub mod udp;
-```
+A cell needs `prost`, `thiserror` and `tokio`. The generator refuses a missing
+crate by name. A cell needs no build script.

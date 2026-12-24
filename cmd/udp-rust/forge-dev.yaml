@@ -1,7 +1,7 @@
 name: udp-rust
 kind: mcp-server
 version: 0.1.0
-description: Emits the rust skeleton of one UDP datagram service from its proto file. It writes prost message types, a codec that frames the udplb layout, a controller trait, a listening driver and a client adapter.
+description: Emits a UDP driver or a UDP client of one Rust program from a proto document. A cell in src/driver becomes a server that calls the controllers of the program and sends their events to each open session. A cell in src/adapter becomes a client for another program.
 openapi:
   specPath: ./spec.openapi.yaml
 generate:
@@ -10,6 +10,6 @@ generate:
 layout:
   tools:
     - name: generate
-      description: Answer the core and app cells of one UDP datagram service from the normalized forge-dev model.
+      description: Answer the udp cell of one program from the normalized forge-dev model.
       input: GenerateInput
       output: GenerateOutput

@@ -33,6 +33,8 @@ type vector struct {
 	Case                   string          `json:"case"`
 	Operation              string          `json:"operation"`
 	Input                  json.RawMessage `json:"input"`
+	Hello                  json.RawMessage `json:"hello"`
+	Session                string          `json:"session"`
 	Bearer                 string          `json:"bearer"`
 	Subject                string          `json:"subject"`
 	ControllerReply        json.RawMessage `json:"controllerReply"`

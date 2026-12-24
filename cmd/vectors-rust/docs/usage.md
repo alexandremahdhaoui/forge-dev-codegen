@@ -169,7 +169,7 @@ cases:
 | Key | Meaning |
 |---|---|
 | `case` | the name of the test, a name that Rust accepts for a function |
-| `operation` | an `operationId` of a cell of `rest-rust`, or `grpc_` with the name of an rpc of a cell of `grpc-rust-tonic` |
+| `operation` | an `operationId` of a cell of `rest-rust`, `grpc_` with the name of an rpc of a cell of `grpc-rust-tonic`, or `udp_` with the name of an rpc of a cell of `udp-rust` in snake case |
 | `input` | the request, with the names of the API document or of the proto document. The generator puts each value into the path, the query or the body |
 | `controllerReply` | the answer of the mock, with the names of the document. `{}` stands for an answer without a field |
 | `expectedStatus` | the status of HTTP that the driver answers |
@@ -178,6 +178,8 @@ cases:
 | `expectedErrorSubstring` | a part of the message that the client reads |
 | `bearer` | the ticket in the header `authorization` |
 | `subject` | the id of the person that the ticket names |
+| `hello` | the fields of the hello that opens a session of UDP before the test |
+| `session` | `unknown` for a datagram of a session of UDP that is not open |
 
 A vector has `controllerReply` or a refusal, never both. An unknown key, an
 unknown field and a missing field are refused by name.
@@ -199,7 +201,7 @@ A driver refuses a request before the controller runs in three cases.
   that is not in the enum.
 
 The mock then expects no call. A vector for REST names the status of the
-refusal and leaves `expectedError` out. A vector for gRPC names
+refusal and leaves `expectedError` out. A vector for gRPC or for UDP names
 `expectedError: Invalid`.
 
 ### Refusals of the controller
@@ -262,6 +264,56 @@ The test starts the driver on a free port, sends the message and compares the
 reply with `controllerReply`. A missing field has the default value of proto3.
 A field of the type `bytes` holds a text in base64. A vector for gRPC has no
 `expectedStatus`, no `expectedBody` and no ticket.
+
+### UDP
+
+```yaml
+cases:
+  - case: a_hello_opens_a_session
+    operation: udp_hello
+    input: { sessionId: 0123456789abcdef, secret: open }
+    controllerReply: { greeting: welcome }
+  - case: a_wrong_secret_opens_no_session
+    operation: udp_hello
+    input: { sessionId: 0123456789abcdef, secret: wrong }
+    expectedError: Authentication
+  - case: a_move_has_no_answer
+    operation: udp_move
+    hello: { secret: open }
+    input: { sessionId: 0123456789abcdef, x: 1 }
+    controllerReply: {}
+  - case: a_move_of_an_unknown_session_is_dropped
+    operation: udp_move
+    session: unknown
+    input: { sessionId: 0123456789abcdef, x: 1 }
+  - case: a_count_reaches_its_session
+    operation: udp_count
+    hello: { secret: open }
+    input: { sessionId: 0123456789abcdef }
+    controllerReply: { total: 7 }
+```
+
+`sessionId` holds the session id of the datagram, a text with 16 characters of
+ASCII. The other fields of `input` are the fields of the message.
+
+A driver whose layout names a hello knows sessions. A vector for such a driver
+carries `hello` and opens the session with these fields, or it carries
+`session: unknown`. The operation of the hello itself has neither key.
+
+An operation whose controller method gives a stream is an event. The input of
+an event holds only `sessionId`, and `controllerReply` holds the event that the
+server sends.
+
+| Vector | The driver sends |
+|---|---|
+| `controllerReply` | one datagram with this message to this session |
+| `controllerReply: {}` for a reply message without a field | nothing |
+| `expectedError` | nothing |
+| `session: unknown` | nothing |
+
+After the datagrams of the vector the test sends a health probe. The driver
+answers the datagrams in their order, so the answer to the probe proves that
+the driver sent nothing before it.
 
 ## What the crate needs
 
