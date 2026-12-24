@@ -68,6 +68,8 @@ components:
           type: boolean
         note:
           type: string
+        label:
+          type: [string, "null"]
     PassChange:
       type: object
       required: [accountId, revoked]
@@ -90,6 +92,23 @@ components:
         secret:
           type: string
           x-secret: true
+    Badge:
+      type: object
+      x-store:
+        key: id
+        lookups:
+          - { by: [secret], answers: one }
+          - { by: [serial], answers: one }
+        adapters: [sqlite]
+      required: [id, secret, serial]
+      properties:
+        id:
+          type: string
+        secret:
+          type: string
+          x-secret: true
+        serial:
+          type: string
 `
 
 const passCrateManifest = `[workspace]
@@ -138,6 +157,9 @@ use songe_passes::rest::adapter::pass_memory::{PassMemoryStore, PassMemoryStoreC
 use songe_passes::rest::adapter::pass_sqlite::{PassSqliteStore, PassSqliteStoreConfig};
 use songe_passes::rest::port::pass_change_subscribe::PassChangeSubscribe;
 use songe_passes::rest::port::pass_store::{PassCursor, PassStore, PassStoreError};
+use songe_passes::rest::adapter::badge_sqlite::{BadgeSqliteStore, BadgeSqliteStoreConfig};
+use songe_passes::rest::port::badge_store::{BadgeStore, BadgeStoreError};
+use songe_passes::rest::types::badge::Badge;
 use songe_passes::rest::adapter::voucher_memory::{VoucherMemoryStore, VoucherMemoryStoreConfig};
 use songe_passes::rest::adapter::voucher_sqlite::{VoucherSqliteStore, VoucherSqliteStoreConfig};
 use songe_passes::rest::port::voucher_store::VoucherStore;
@@ -158,6 +180,7 @@ fn pass(id: &str, secret: &str) -> Pass {
         expires_at: "2026-12-24T12:00:00.000Z".to_string(),
         revoked: false,
         note: None,
+        label: None,
     }
 }
 
@@ -296,6 +319,56 @@ fn an_update_changes_every_other_property_and_the_secret_still_opens_the_pass() 
         assert!(matches!(missing, PassStoreError::Missing { key } if key == "pass-9"));
         assert_eq!(store.get("pass-9").unwrap(), None);
     });
+}
+
+#[test]
+fn null_and_absent_and_a_value_stay_apart_after_a_put_and_after_an_update() {
+    in_both_adapters("null", |store, _| {
+        let labels = [None, Some(None), Some(Some("gold".to_string()))];
+
+        for put in &labels {
+            let mut labelled = pass("pass-1", SECRET);
+            labelled.label = put.clone();
+            store.put(labelled).unwrap();
+
+            let held = store.get_by_secret(SECRET).unwrap().unwrap();
+            assert_eq!(&held.label, put);
+
+            for updated in &labels {
+                store.update(StoredPass { label: updated.clone(), ..held.clone() }).unwrap();
+
+                assert_eq!(&store.get("pass-1").unwrap().unwrap().label, updated);
+            }
+        }
+    });
+}
+
+#[test]
+fn an_old_row_that_nobody_finds_still_blocks_its_serial_for_another_key_and_not_for_its_own() {
+    let path = sqlite_path("blocking");
+    let store = BadgeSqliteStore::new(BadgeSqliteStoreConfig {
+        path: path.display().to_string(),
+    })
+    .unwrap();
+    let badge = |id: &str| Badge {
+        id: id.to_string(),
+        secret: SECRET.to_string(),
+        serial: "serial-1".to_string(),
+    };
+    let older = serde_json::json!({ "id": "old", "secret": INVITE, "serial": "serial-1" });
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("INSERT INTO badge (id, body) VALUES ('old', ?1)", [older.to_string()])
+        .unwrap();
+
+    assert_eq!(store.get_by_serial("serial-1").unwrap(), None);
+    assert!(matches!(
+        store.put(badge("new")),
+        Err(BadgeStoreError::Duplicate { lookup, values }) if lookup == "serial" && values == "serial-1"
+    ));
+
+    store.put(badge("old")).unwrap();
+    assert_eq!(store.get_by_serial("serial-1").unwrap().unwrap().id, "old");
 }
 
 #[test]
@@ -454,8 +527,8 @@ func TestAStoreHoldsTheDigestOfASecretAndNeverTheSecretInSqliteAndInMemory(t *te
 
 	mustCargo(t, cargo, root, "clippy", "--all-targets", "--", "-D", "warnings")
 
-	if out := mustCargo(t, cargo, root, "test", "--test", "secret_store"); !strings.Contains(out, "8 passed") {
-		t.Fatalf("the secret store contract did not run its 8 tests:\n%s", out)
+	if out := mustCargo(t, cargo, root, "test", "--test", "secret_store"); !strings.Contains(out, "10 passed") {
+		t.Fatalf("the secret store contract did not run its 10 tests:\n%s", out)
 	}
 }
 
@@ -517,6 +590,21 @@ func TestXSecretIsRefusedByNameWhereNoStoreWouldHoldTheDigest(t *testing.T) {
 			`reading property "note" of schema "Pass": x-secret is declared on an optional property, a secret is a required property of type string`,
 		},
 		{
+			"a password", secret,
+			"        secret:\n          type: string\n          format: password\n          x-secret: true\n",
+			`reading property "secret" of schema "Pass": x-secret is declared beside format password, SHA-256 is too fast for a password, a password needs a slow function such as argon2`,
+		},
+		{
+			"an enum", secret,
+			"        secret:\n          type: string\n          enum: [open, closed]\n          x-secret: true\n",
+			`reading property "secret" of schema "Pass": x-secret is declared beside enum, a secret is a random text and nobody can list its values`,
+		},
+		{
+			"a length that cannot hold 128 bits", secret,
+			"        secret:\n          type: string\n          maxLength: 31\n          x-secret: true\n",
+			`reading property "secret" of schema "Pass": x-secret is declared beside maxLength 31, a secret holds at least 128 random bits and needs a maxLength of 32 or more`,
+		},
+		{
 			"a property that no lookup reads", "          - { by: [accountId, inviteCode], answers: one }\n", "",
 			`reading schema "Pass": x-secret is declared on property "inviteCode", which no x-store lookup reads, a store never answers a secret, so nothing could ever use it`,
 		},
@@ -560,21 +648,6 @@ func TestXSecretIsRefusedByNameWhereNoStoreWouldHoldTheDigest(t *testing.T) {
 			"another store that holds the schema in a choice", "    PassChange:\n",
 			"    Wallet:\n      type: object\n      x-store: { key: id, lookups: [], adapters: [memory] }\n      required: [id]\n      properties:\n        id:\n          type: string\n        pass:\n          anyOf:\n            - $ref: \"#/components/schemas/Pass\"\n            - type: \"null\"\n    PassChange:\n",
 			`reading schema "Wallet": property "pass" holds schema "Pass", which has a secret, and the store of "Wallet" would hold the plain text`,
-		},
-		{
-			"a password", secret,
-			"        secret:\n          type: string\n          format: password\n          x-secret: true\n",
-			`reading property "secret" of schema "Pass": x-secret is declared beside format password, SHA-256 is too fast for a password, a password needs a slow function such as argon2`,
-		},
-		{
-			"an enum", secret,
-			"        secret:\n          type: string\n          enum: [open, closed]\n          x-secret: true\n",
-			`reading property "secret" of schema "Pass": x-secret is declared beside enum, a secret is a random text and nobody can list its values`,
-		},
-		{
-			"a length that cannot hold 128 bits", secret,
-			"        secret:\n          type: string\n          maxLength: 31\n          x-secret: true\n",
-			`reading property "secret" of schema "Pass": x-secret is declared beside maxLength 31, a secret holds at least 128 random bits and needs a maxLength of 32 or more`,
 		},
 		{
 			"a schema with the name of the type that a read answers", "    PassChange:\n",
