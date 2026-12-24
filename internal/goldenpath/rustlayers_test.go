@@ -587,6 +587,15 @@ func TestOnlyAGeneratedAdapterSharesAGeneratedFileOfItsOwnDirectory(t *testing.T
 	}
 }
 
+func TestAGeneratedAdapterMayHoldABlockForUnixBecauseTheCheckReadsIt(t *testing.T) {
+	root := copyOfTheCleanCrate(t)
+	rewrite(t, root, "src/adapter/zz_generated_greeting_sqlite.rs", adding("fn keep_private() {\n    #[cfg(unix)]\n    {}\n}"))
+
+	if findings := check(t, goldenpath.LayoutRust, root); len(findings) != 0 {
+		t.Fatalf("a block for Unix was refused, got %+v", findings)
+	}
+}
+
 func TestARepositoryNamesTheCratesThatEveryLayerMayUse(t *testing.T) {
 	root := copyOfTheCleanCrate(t)
 	rewrite(t, root, manifestFile, replacing("[dependencies]\n", "[dependencies]\nregex = \"1\"\n"))

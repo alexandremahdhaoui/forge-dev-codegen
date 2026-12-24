@@ -431,6 +431,27 @@ func TestALayerNamesOnlyWhatItMayUse(t *testing.T) {
 			rule:    "rust-hidden-code",
 			message: `line 12 hides code from the layer check with "cfg", a layer allows only cfg(test)`,
 		},
+		{
+			name:    "a block for Unix that a person writes",
+			file:    readFile,
+			change:  adding("fn planted() {\n    #[cfg(unix)]\n    {}\n}"),
+			rule:    "rust-hidden-code",
+			message: `line 15 hides code from the layer check with "cfg", a layer allows only cfg(test)`,
+		},
+		{
+			name:    "a block for Unix in a generated port",
+			file:    "src/port/mod.rs",
+			change:  adding("fn planted() {\n    #[cfg(unix)]\n    {}\n}"),
+			rule:    "rust-hidden-code",
+			message: `line 14 hides code from the layer check with "cfg", a layer allows only cfg(test)`,
+		},
+		{
+			name:    "a block that the check on Linux never sees",
+			file:    adapterMod,
+			change:  adding("fn planted() {\n    #[cfg(not(unix))]\n    {}\n}"),
+			rule:    "rust-hidden-code",
+			message: `line 13 hides code from the layer check with "cfg", a layer allows only cfg(test)`,
+		},
 	}
 
 	for _, test := range tests {
