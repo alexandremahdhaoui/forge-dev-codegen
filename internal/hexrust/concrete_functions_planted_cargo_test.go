@@ -11,7 +11,7 @@ import (
 
 const (
 	readFunction  = "pub fn read(adapter: &ClipboardSystem) -> Result<Option<String>, Cause> {\n"
-	countFunction = "pub fn entry_count(adapter: &DirectoryFactsLinux, path: &str) -> Result<u64, Cause> {\n"
+	countFunction = "pub fn entry_count(adapter: &DirectoryFactsLinux, path: &str) -> Result<i64, Cause> {\n"
 
 	readsHosts      = "    let _ = std::fs::read(\"/etc/hosts\");\n"
 	pasteController = "src/controller/paste_controller.rs"

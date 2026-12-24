@@ -7,7 +7,7 @@ impl PasteController for PasteControllerImpl {
     fn holds(&self, input: Typed) -> Result<Held, ControllerError> {
         Ok(Held {
             is_held: self.clipboard.read()? == Some(with_unix_line_ends(&input.text)),
-            version: i64::from(self.clipboard_version.number()?),
+            version: self.clipboard_version.number()?,
         })
     }
 }

@@ -9,6 +9,7 @@ pub fn open(config: NotebookMemoryConfig) -> Result<NotebookMemory, Cause> {
         .map_err(|error| Cause::of("reading the word limit", error))?;
 
     Ok(NotebookMemory {
+        pen: config.pen,
         word_limit,
         page: Mutex::new(Page::default()),
     })

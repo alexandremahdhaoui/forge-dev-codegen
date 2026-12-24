@@ -273,7 +273,7 @@ controllers:
         adapters: [system]
         spec:
           methods:
-            - { name: read, answers: optionalString }
+            - { name: read, answers: { optional: string } }
             - { name: write, takes: [{ name: text, type: string }] }
     methods:
       holds: { input: Typed, answer: Held }
@@ -300,17 +300,23 @@ pub fn write(adapter: &ClipboardSystem, text: &str) -> Result<(), Cause> {
 
 `Cause` from `crate::port::failure` holds one text for the action that failed.
 The generated `ClipboardError` adds the name of the method. A value that may be
-absent is an answer such as `optionalString` and no error.
+absent is an answer such as `{ optional: string }` and no error.
+
+`type` and `answers` use the words of the block `types`. The name of a type, such
+as `Place`, works too.
 
 | Type | Taken as | Answered as |
 |---|---|---|
 | `boolean` | `bool` | `bool` |
 | `bytes` | `&[u8]` | `Vec<u8>` |
-| `optionalString` | `Option<String>` | `Option<String>` |
+| `integer` | `i64` | `i64` |
+| `number` | `f64` | `f64` |
 | `string` | `&str` | `String` |
-| `stringList` | `&[String]` | `Vec<String>` |
-| `uint32` | `u32` | `u32` |
-| `uint64` | `u64` | `u64` |
+| `Place`, a type with fields | `&Place` | `Place` |
+| `Mood`, a type with `enum` | `Mood` | `Mood` |
+| `{ list: string }` | `&[String]` | `Vec<String>` |
+| `{ map: string }` | `&BTreeMap<String, String>` | `BTreeMap<String, String>` |
+| `{ optional: string }` | `Option<String>` | `Option<String>` |
 
 A block below `spec` with the name of the adapter holds its settings.
 
@@ -321,7 +327,7 @@ spec:
   linux:
     target: linux
     config:
-      root: { type: string, required: true, description: Directory that holds every path }
+      root: { type: string, description: Directory that holds every path }
 ```
 
 - `target` is `linux`, `macos` or `windows`. The adapter exists only on this
@@ -329,7 +335,12 @@ spec:
   name at its start.
 - `config` holds the values that `open` receives. The value `root` of the adapter
   `directory_facts_linux` has the flag `--directory-facts-linux-root`. A value
-  has `required: true` or a `default`. `secret: true` hides the value.
+  uses the words of the block `settings`: `type`, `format`, `default`,
+  `description` and `x-secret`. The type is `string`, `integer` or `boolean`. A
+  value without a `default` is required, and only a `string` can be required.
+- `format` is `directory` or `program`, and `open` then receives a `PathBuf`. An
+  empty value is refused, and a relative directory becomes an absolute path. A
+  default can name a setting, such as `{homeDir}/notes`.
 
 The generator checks the files before it writes anything. One message lists every
 missing file and every wrong signature together with the expected code.

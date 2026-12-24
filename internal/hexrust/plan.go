@@ -126,6 +126,7 @@ type specKey struct {
 	Secret       bool
 	Default      any
 	Description  string
+	Format       string
 	General      bool
 	Commands     []string
 	ArgumentOf   []string
@@ -152,6 +153,7 @@ func declaredKey(key, owner string, declared cellmanifest.ConfigField) specKey {
 		Secret:      declared.Secret,
 		Default:     declared.Default,
 		Description: declared.Description,
+		Format:      declared.Format,
 	}
 }
 
@@ -195,12 +197,17 @@ func specType(fieldType string) string {
 	}
 }
 
-func readExpr(configField, fieldType string) string {
-	if rustType(fieldType) == "String" {
-		return "config." + configField + ".clone()"
+func readExpr(key string, declared cellmanifest.ConfigField) string {
+	switch {
+	case declared.Format == cellmanifest.FormatDirectory:
+		return "std::path::absolute(&config." + key + ").context(" + configgen.Quote("reading the parameter "+key) + ")?"
+	case declared.Format != "":
+		return "config." + key + ".clone().into()"
+	case rustType(declared.Type) == "String":
+		return "config." + key + ".clone()"
+	default:
+		return "config." + key
 	}
-
-	return "config." + configField
 }
 
 func sortedFieldNames(config map[string]cellmanifest.ConfigField) []string {
@@ -394,7 +401,7 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 
 			dp.Fields = append(dp.Fields, fieldPlan{
 				Name: field,
-				Expr: readExpr(key, declared.Type),
+				Expr: readExpr(key, declared),
 			})
 
 			p.Keys = append(p.Keys, declaredKey(key, fmt.Sprintf("driver %q", name), declared))
@@ -746,7 +753,7 @@ func planCandidate(
 
 		cp.Fields = append(cp.Fields, fieldPlan{
 			Name: field,
-			Expr: readExpr(key, declared.Type),
+			Expr: readExpr(key, declared),
 		})
 
 		p.Keys = append(p.Keys, pickedKey(declaredKey(key, fmt.Sprintf("adapter %q", name), declared), ConfigKey(trait), name))

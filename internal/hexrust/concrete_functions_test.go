@@ -12,6 +12,7 @@ import (
 const (
 	clipboard = "src/adapter/clipboard_system/"
 	facts     = "src/adapter/directory_facts_linux/"
+	notebook  = "src/adapter/notebook_memory/"
 
 	ofTheClipboard = `runConcreteFunctions port "Clipboard": ` + clipboard
 	ofTheFacts     = `runConcreteFunctions port "DirectoryFacts": ` + facts
@@ -20,7 +21,7 @@ const (
 	openOfTheClipboard   = "pub fn open(config: ClipboardSystemConfig) -> Result<ClipboardSystem, Cause>"
 	readOfTheClipboard   = "pub fn read(adapter: &ClipboardSystem) -> Result<Option<String>, Cause>"
 	writeOfTheClipboard  = "pub fn write(adapter: &ClipboardSystem, text: &str) -> Result<(), Cause>"
-	countOfTheFacts      = "pub fn entry_count(adapter: &DirectoryFactsLinux, path: &str) -> Result<u64, Cause>"
+	countOfTheFacts      = "pub fn entry_count(adapter: &DirectoryFactsLinux, path: &str) -> Result<i64, Cause>"
 )
 
 func pasteProgram(t *testing.T) string {
@@ -72,7 +73,8 @@ func TestAFunctionWithAnotherSignatureIsRefusedBeforeTheCompiler(t *testing.T) {
 		"a private struct":         {clipboard + "adapter.rs", "pub struct", "struct", structOfTheClipboard},
 		"a private function":       {clipboard + "write.rs", "pub fn", "fn", writeOfTheClipboard},
 		"an async function":        {clipboard + "write.rs", "pub fn", "pub async fn", writeOfTheClipboard},
-		"another answer":           {facts + "entry_count.rs", "Result<u64", "Result<u32", countOfTheFacts},
+		"another answer":           {facts + "entry_count.rs", "Result<i64", "Result<u32", countOfTheFacts},
+		"another type of types":    {notebook + "places.rs", "Vec<Place>", "Vec<Mood>", "pub fn places(adapter: &NotebookMemory) -> Result<Vec<crate::types::place::Place>, Cause>"},
 		"another error":            {clipboard + "write.rs", "Result<(), Cause>", "Result<(), String>", writeOfTheClipboard},
 		"a missing parameter":      {clipboard + "write.rs", ", text: &str", "", writeOfTheClipboard},
 		"another parameter":        {clipboard + "write.rs", "text: &str", "text: String", writeOfTheClipboard},
@@ -95,8 +97,8 @@ func TestAFunctionWithAnotherSignatureIsRefusedBeforeTheCompiler(t *testing.T) {
 func TestAFunctionMaySpellItsSignatureWithOtherNamesPathsAndLines(t *testing.T) {
 	root := pasteProgram(t)
 	programtest.Change(t, root, facts+"entry_count.rs",
-		"pub fn entry_count(adapter: &DirectoryFactsLinux, path: &str) -> Result<u64, Cause> {",
-		"pub fn entry_count(\n    adapter: & super::DirectoryFactsLinux,\n    path: &str,\n) -> std::result::Result<u64, crate::port::failure::Cause>\n{")
+		"pub fn entry_count(adapter: &DirectoryFactsLinux, path: &str) -> Result<i64, Cause> {",
+		"pub fn entry_count(\n    adapter: & super::DirectoryFactsLinux,\n    path: &str,\n) -> std::result::Result<i64,crate::port::failure::Cause>\n{")
 	programtest.Change(t, root, clipboard+"open.rs", "_config:", "mut _config:")
 
 	if _, err := programtest.GenerateRoot(t, root); err != nil {

@@ -7,7 +7,7 @@ use paste::adapter::directory_facts_linux::{self, DirectoryFactsLinuxConfig};
 use paste::port::directory_facts::DirectoryFacts;
 
 fn facts() -> impl DirectoryFacts {
-    directory_facts_linux::new(DirectoryFactsLinuxConfig { root: "/proc".to_string() }).unwrap()
+    directory_facts_linux::new(DirectoryFactsLinuxConfig { root: "/proc".into() }).unwrap()
 }
 
 #[test]

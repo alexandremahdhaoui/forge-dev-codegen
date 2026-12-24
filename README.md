@@ -119,8 +119,8 @@ adapter without settings has no `spec`.
 ### Concrete functions
 
 The kind `runConcreteFunctions` has no directory in `internal/portkinds`,
-because a person writes its functions. `internal/concretefunctions` reads the
-declaration and knows no language. `hexagonal-rust` writes the Rust code
+because a person writes its functions. `internal/controllers` reads the
+declaration, which names no language. `hexagonal-rust` writes the Rust code
 around the functions, and its usage page shows an example.
 
 ### Kinds of a command

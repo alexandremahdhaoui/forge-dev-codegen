@@ -40,11 +40,14 @@ func TestTheConcreteFunctionsOfAnAdapterRunBehindTheirPort(t *testing.T) {
 	}{
 		"every type of a function": {
 			[]string{"sort", "--text=a title", "--words=two", "--words=one"}, 0,
-			"a title one two Some(\"a note\") [114, 97, 119] true 7 18446744073709551615\n",
+			"a title one two Some(\"a note\") [114, 97, 119] true 9223372036854775807 2 {\"colour\": \"red\"} Some(Calm) 0.5\n",
 		},
 		"a setting of the adapter": {
 			[]string{"sort", "--text=a", "--words=a", "--words=b", "--words=c"}, 1,
-			"paste: running sort: calling \"keep\" on the notebook port: keeping more than 2 words\n",
+			"paste: running sort: calling \"keep\" on the notebook port: keeping more than 2 words with pencil\n",
+		},
+		"a setting without a value": {
+			[]string{"sort", "--text=a", "--notebook-memory-pen="}, 1, "the value is empty",
 		},
 		"a changed setting of the adapter": {
 			[]string{"sort", "--text=a", "--words=c", "--words=b", "--words=a", "--notebook-memory-word-limit=3"}, 0,
@@ -58,13 +61,22 @@ func TestTheConcreteFunctionsOfAnAdapterRunBehindTheirPort(t *testing.T) {
 			[]string{"count", "sub", "--directory-facts-linux-root=" + place}, 0,
 			filepath.Join(place, "sub") + " holds 2 entries\n",
 		},
+		"a directory below the current one": {
+			[]string{"count", "sub", "--directory-facts-linux-root=."}, 0, filepath.Join(place, "sub") + " holds 2 entries\n",
+		},
+		"the default of a directory": {
+			[]string{"count", "sub"}, 0, filepath.Join(place, "sub") + " holds 2 entries\n",
+		},
+		"the default of a setting that the adapter names": {
+			[]string{"count", "sub", "--home-dir=" + place + "/sub/.."}, 0, filepath.Join(place, "sub") + " holds 2 entries\n",
+		},
 		"an adapter of another system": {
 			[]string{"version"}, 1, "paste: building the adapter clipboard_version_windows: it runs only on windows\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			command := exec.Command(filepath.Join(targetDir(t), "debug", "paste"), test.arguments...)
-			command.Env = []string{"HOME=" + t.TempDir()}
+			command.Env, command.Dir = []string{"HOME=" + place}, place
 
 			out, _ := command.CombinedOutput()
 			if code := command.ProcessState.ExitCode(); code != test.code || !strings.Contains(string(out), test.want) {

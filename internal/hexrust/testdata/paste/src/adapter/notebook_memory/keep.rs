@@ -9,10 +9,12 @@ pub fn keep(
     words: &[String],
     raw: &[u8],
     is_pinned: bool,
-    stamp: u64,
+    stamp: i64,
 ) -> Result<(), Cause> {
     if words.len() > adapter.word_limit {
-        return Err(Cause::new(format!("keeping more than {} words", adapter.word_limit)));
+        let (limit, pen) = (adapter.word_limit, adapter.pen.display());
+
+        return Err(Cause::new(format!("keeping more than {limit} words with {pen}")));
     }
 
     let mut page = page(adapter)?;

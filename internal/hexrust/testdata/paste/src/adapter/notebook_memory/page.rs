@@ -1,7 +1,10 @@
+use std::collections::BTreeMap;
 use std::sync::MutexGuard;
 
 use super::NotebookMemory;
 use crate::port::failure::Cause;
+use crate::types::mood::Mood;
+use crate::types::place::Place;
 
 #[derive(Default)]
 pub struct Page {
@@ -10,8 +13,11 @@ pub struct Page {
     pub words: Vec<String>,
     pub raw: Vec<u8>,
     pub is_pinned: bool,
-    pub size: u32,
-    pub stamp: u64,
+    pub stamp: i64,
+    pub places: Vec<Place>,
+    pub labels: BTreeMap<String, String>,
+    pub mood: Option<Mood>,
+    pub weight: f64,
 }
 
 pub fn page(adapter: &NotebookMemory) -> Result<MutexGuard<'_, Page>, Cause> {

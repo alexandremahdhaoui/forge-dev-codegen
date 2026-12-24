@@ -25,6 +25,7 @@ import (
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -40,11 +41,6 @@ const (
 const (
 	systemBody           = "system"
 	crateOfEveryFunction = "thiserror"
-)
-
-const (
-	FormatDirectory = "directory"
-	FormatProgram   = "program"
 )
 
 type CommandCell struct {
@@ -122,8 +118,6 @@ type Check struct {
 var toolName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 func undoValues() []string { return []string{UndoKeep, UndoRestore, UndoImpossible} }
-
-func settingFormats() []string { return []string{FormatDirectory, FormatProgram} }
 
 func runtimeHelpers(language string) []string {
 	files, _ := fs.Glob(runtimeFiles, path.Join("runtime", language, "adapter_run_*"))
@@ -270,8 +264,8 @@ func checkFunctionSetting(name string, setting Setting) error {
 		return fmt.Errorf("a name is lowercase letters, digits and underscores, and request is taken")
 	}
 
-	if !slices.Contains(settingFormats(), setting.Type) {
-		return fmt.Errorf("its type is %q, a type is one of %s", setting.Type, list(settingFormats()))
+	if !slices.Contains(cellmanifest.PathFormats(), setting.Type) {
+		return fmt.Errorf("its type is %q, a type is one of %s", setting.Type, list(cellmanifest.PathFormats()))
 	}
 
 	return nil

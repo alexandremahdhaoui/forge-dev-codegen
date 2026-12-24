@@ -83,10 +83,6 @@ func (p *Parameters) Add(name string, raw json.RawMessage) error {
 		return err
 	}
 
-	if cellmanifest.IsPath(property) && (declared.Type != "string" || declared.Enum != nil) {
-		return fmt.Errorf("format %s needs type: string and no enum", declared.Format)
-	}
-
 	if declared.Default == nil {
 		p.Required = append(p.Required, name)
 	}
@@ -121,6 +117,10 @@ func (p parameter) check() error {
 
 	if p.Format != "" && !slices.Contains(formats, p.Format) {
 		return fmt.Errorf("format %q generates nothing, the formats are %s", p.Format, strings.Join(formats, ", "))
+	}
+
+	if slices.Contains(cellmanifest.PathFormats(), p.Format) && (p.Type != "string" || p.Enum != nil) {
+		return fmt.Errorf("format %s needs type: string and no enum", p.Format)
 	}
 
 	return nil

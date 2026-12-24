@@ -25,7 +25,6 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/concretefunctions"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
@@ -37,17 +36,23 @@ import (
 
 const failurePort = "failure"
 
-type rustPair struct{ Takes, Answers string }
+func rustOfType(name string) string {
+	return "crate::types::" + rustname.Snake(name) + "::" + name
+}
 
-var rustOfConcrete = map[string]rustPair{
-	"":               {Answers: "()"},
-	"boolean":        {Takes: "bool", Answers: "bool"},
-	"bytes":          {Takes: "&[u8]", Answers: "Vec<u8>"},
-	"optionalString": {Takes: "Option<String>", Answers: "Option<String>"},
-	"string":         {Takes: "&str", Answers: "String"},
-	"stringList":     {Takes: "&[String]", Answers: "Vec<String>"},
-	"uint32":         {Takes: "u32", Answers: "u32"},
-	"uint64":         {Takes: "u64", Answers: "u64"},
+func (w *writer) takenAs(shape controllers.Shape) string {
+	switch owned := shape.Rust(rustOfType); {
+	case w.spec.IsCopy(shape) || shape.Kind == controllers.Optional:
+		return owned
+	case shape.Kind == controllers.String:
+		return "&str"
+	case shape.Kind == controllers.Bytes:
+		return "&[u8]"
+	case shape.Kind == controllers.List:
+		return "&[" + shape.Item.Rust(rustOfType) + "]"
+	default:
+		return "&" + owned
+	}
 }
 
 type concretePort struct {
@@ -79,13 +84,17 @@ type mountedDirectory struct {
 	Target string
 }
 
-func portOfConcrete(declared concretefunctions.Port) concretePort {
+func (w *writer) portOfConcrete(declared controllers.ConcretePort) concretePort {
 	port := concretePort{Header: header, Trait: declared.Name, Snake: rustname.Snake(declared.Name)}
 
 	for _, m := range declared.Methods {
-		method := concreteMethod{Name: rustname.Snake(m.Name), Const: rustname.Upper(m.Name), Answers: rustOfConcrete[m.Answers].Answers}
+		method := concreteMethod{Name: rustname.Snake(m.Name), Const: rustname.Upper(m.Name), Answers: "()"}
+		if m.Answers != nil {
+			method.Answers = m.Answers.Rust(rustOfType)
+		}
+
 		for _, argument := range m.Takes {
-			method.Takes = append(method.Takes, fieldPlan{Name: rustname.RustIdent(argument.Name), Expr: rustOfConcrete[argument.Type].Takes})
+			method.Takes = append(method.Takes, fieldPlan{Name: rustname.RustIdent(argument.Name), Expr: w.takenAs(argument.Shape)})
 		}
 
 		port.Methods = append(port.Methods, method)
@@ -98,12 +107,12 @@ func (w *writer) addConcreteFunctions() error {
 	var missing []string
 
 	for _, declared := range w.spec.ConcretePorts {
-		user := fmt.Sprintf("%s port %q", concretefunctions.Kind, declared.Name)
+		user := fmt.Sprintf("%s port %q", controllers.ConcreteKind, declared.Name)
 		if err := portkinds.CheckCratesOf(w.srcDir, user, []string{"thiserror"}); err != nil {
 			return err
 		}
 
-		port := portOfConcrete(declared)
+		port := w.portOfConcrete(declared)
 		if err := w.render(concreteTemplates, rustlayers.Port, port.Snake, "port", port); err != nil {
 			return err
 		}
@@ -145,7 +154,7 @@ func (w *writer) addFailure() error {
 	return w.addPortFiles([]portkinds.File{file})
 }
 
-func (w *writer) addConcreteAdapter(port concretePort, declared concretefunctions.Adapter) ([]string, error) {
+func (w *writer) addConcreteAdapter(port concretePort, declared controllers.ConcreteAdapter) ([]string, error) {
 	name := rustname.AdapterName(port.Trait, declared.Name)
 	a := concreteAdapter{
 		concretePort: port, Directory: goldenpath.AdapterDirectory + "/" + name, Struct: port.Trait + rustname.Pascal(declared.Name), Target: declared.Target,
@@ -158,8 +167,13 @@ func (w *writer) addConcreteAdapter(port concretePort, declared concretefunction
 	config := map[string]cellmanifest.ConfigField{}
 
 	for _, key := range sortedKeys(declared.Config) {
+		field := fieldPlan{Name: rustname.RustIdent(key), Expr: rustType(declared.Config[key].Type)}
+		if declared.Config[key].Format != "" {
+			field.Expr = "std::path::PathBuf"
+		}
+
 		config[rustname.Snake(key)] = declared.Config[key]
-		a.Config = append(a.Config, fieldPlan{Name: rustname.RustIdent(key), Expr: rustType(declared.Config[key].Type)})
+		a.Config = append(a.Config, field)
 	}
 
 	faults, err := a.faults(w.srcDir)
@@ -190,7 +204,7 @@ func (w *writer) directoriesIn(layer string, cells cells) ([]mountedDirectory, e
 
 	for _, name := range cells.mountedIn(layer) {
 		if _, taken := w.concrete[name]; taken && layer == rustlayers.Adapter {
-			return nil, fmt.Errorf("mounting cell %q: a port of the kind %s uses the same directory, rename one of them", layer+"/"+name, concretefunctions.Kind)
+			return nil, fmt.Errorf("mounting cell %q: a port of the kind %s uses the same directory, rename one of them", layer+"/"+name, controllers.ConcreteKind)
 		}
 
 		mounted = append(mounted, mountedDirectory{Name: name})
@@ -219,8 +233,8 @@ func (a concreteAdapter) faults(srcDir string) ([]string, error) {
 	fields := fmt.Sprintf("pub struct %s { .. }, and each field starts with pub(super)", a.Struct)
 
 	parts := []writtenPart{
-		{file: concretefunctions.StructFile, signature: fields, isRight: structOf.MatchString},
-		a.function(concretefunctions.Open, []fieldPlan{{Name: "config", Expr: a.Struct + "Config"}}, a.Struct),
+		{file: controllers.StructFile, signature: fields, isRight: structOf.MatchString},
+		a.function(controllers.Open, []fieldPlan{{Name: "config", Expr: a.Struct + "Config"}}, a.Struct),
 	}
 
 	for _, m := range a.Methods {

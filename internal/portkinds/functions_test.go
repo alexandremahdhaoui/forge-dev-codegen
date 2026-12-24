@@ -11,6 +11,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/kindkeys"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
 func TestAFunctionKindThatBreaksTheContractIsRefusedNamingTheFaultAndTheAllowedValues(t *testing.T) {
@@ -63,9 +64,9 @@ func writeFileCell(ports ...CommandPort) CommandCell {
 	return CommandCell{
 		Tool: "sample",
 		Parameters: []Parameter{
-			{Name: "homeDir", Format: FormatDirectory},
-			{Name: "home-dir", Format: FormatDirectory},
-			{Name: "crontabProgram", Format: FormatProgram},
+			{Name: "homeDir", Format: cellmanifest.FormatDirectory},
+			{Name: "home-dir", Format: cellmanifest.FormatDirectory},
+			{Name: "crontabProgram", Format: cellmanifest.FormatProgram},
 			{Name: "language", Format: "string"},
 		},
 		Commands: []Command{{Name: "apply", Ports: ports}},

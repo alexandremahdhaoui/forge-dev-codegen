@@ -52,8 +52,12 @@ const (
 	FormatProgram    = "program"
 )
 
+func PathFormats() []string { return []string{FormatDirectory, FormatProgram} }
+
 func IsPath(property map[string]any) bool {
-	return property["format"] == FormatDirectory || property["format"] == FormatProgram
+	format, _ := property["format"].(string)
+
+	return slices.Contains(PathFormats(), format)
 }
 
 func ConfigProperty(property map[string]any) map[string]any {
