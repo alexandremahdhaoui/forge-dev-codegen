@@ -1,0 +1,229 @@
+{{ .Header }}
+{{ lints "vectors" }}
+{{- range .Mocks }}
+
+mockall::mock! {
+    {{ .Trait }} {}
+
+    impl {{ $.Crate }}::controller::{{ .Trait }} for {{ .Trait }} {
+{{- range .Methods }}
+        {{ . }}
+{{- end }}
+    }
+}
+{{- end }}
+
+mod support {
+{{- if .Login }}
+    use std::sync::Arc;
+
+    use {{ .Crate }}::controller::{AuthenticationController, AuthenticationControllerImpl, AuthenticationControllerPorts};
+    use {{ .Crate }}::port::ticket_verifier::{TicketVerifier, TicketVerifierError};
+    use {{ .Crate }}::types::subject::Subject;
+
+    type Ticket = Option<(&'static str, Result<&'static str, &'static str>)>;
+
+    struct Tickets(Ticket);
+
+    impl TicketVerifier for Tickets {
+        fn verify(&self, offered: &str) -> Result<Subject, TicketVerifierError> {
+            let (ticket, answer) = self.0.expect("the vector sends no ticket");
+            assert_eq!(offered, ticket);
+
+            answer.map(|id| Subject { id: id.to_string() }).map_err(|reason| TicketVerifierError::Refused {
+                method: "verify".to_string(),
+                reason: reason.to_string(),
+            })
+        }
+    }
+
+    pub fn login(ticket: Ticket) -> Arc<dyn AuthenticationController> {
+        Arc::new(AuthenticationControllerImpl::new(AuthenticationControllerPorts {
+            ticket_verifier: Arc::new(Tickets(ticket)),
+        }))
+    }
+{{ end }}
+{{- if .Events }}
+    pub fn stream_of<T>(event: T) -> std::sync::mpsc::Receiver<T> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        sender.send(event).expect("sending the event");
+
+        receiver
+    }
+
+    pub fn first_event(body: &[u8]) -> &[u8] {
+        body.split(|byte| *byte == b'\n')
+            .find_map(|line| line.strip_prefix(b"data:"))
+            .expect("an event stream carries one data line")
+    }
+{{ end }}
+{{- if .Rest }}
+    pub async fn answer(router: axum::Router, request: axum::http::Request<axum::body::Body>) -> (u16, Option<String>, Vec<u8>) {
+        let response = tower::ServiceExt::oneshot(router, request).await.expect("an answer");
+        let status = response.status().as_u16();
+        let content = response
+            .headers()
+            .get(axum::http::header::CONTENT_TYPE)
+            .map(|value| value.to_str().expect("a content type").to_string());
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.expect("a body");
+
+        (status, content, body.to_vec())
+    }
+{{ end }}
+{{- if .Bodies }}
+    pub fn assert_body(body: &[u8], expected: &str) {
+        let got: serde_json::Value = serde_json::from_slice(body).expect("a JSON body");
+        let want: serde_json::Value = serde_json::from_str(expected).expect("expectedBody is JSON");
+        let (Some(got_fields), Some(want_fields)) = (got.as_object(), want.as_object()) else {
+            assert_eq!(got, want);
+
+            return;
+        };
+
+        for (name, value) in want_fields {
+{{- if .Uuids }}
+            if value == "<uuid>" {
+                assert!(got_fields.get(name).is_some_and(is_uuid), "the property {name} of the body {got} is no UUID");
+
+                continue;
+            }
+{{ end }}
+            assert_eq!(got_fields.get(name), Some(value), "the property {name} of the body {got}");
+        }
+    }
+{{ if .Uuids }}
+    fn is_uuid(value: &serde_json::Value) -> bool {
+        let text = value.as_str().unwrap_or_default();
+
+        text.len() == 36
+            && text.char_indices().all(|(at, letter)| match at {
+                8 | 13 | 18 | 23 => letter == '-',
+                _ => letter.is_ascii_hexdigit(),
+            })
+    }
+{{ end }}
+{{- end }}
+{{- range .Services }}
+    pub mod {{ .Cell }}_messages {
+        #![allow(dead_code)]
+
+        tonic::include_proto!("{{ .Cell }}/{{ .Package }}");
+    }
+
+    pub async fn call_{{ .Cell }}<Q, R>(
+        mut driver: {{ $.Crate }}::driver::{{ .Cell }}::GrpcDriver,
+        path: &'static str,
+        request: Q,
+    ) -> Result<R, tonic::Status>
+    where
+        Q: prost::Message + 'static,
+        R: prost::Message + Default + 'static,
+    {
+        driver.bind().await.expect("a bound port");
+
+        let url = format!("http://127.0.0.1:{}", driver.local_port().expect("a port"));
+
+        tokio::spawn(async move { driver.serve().await.expect("a server") });
+
+        let endpoint = tonic::transport::Endpoint::from_shared(url).expect("an address");
+        let mut client = tonic::client::Grpc::new(endpoint.connect().await.expect("a connection"));
+
+        client.ready().await.expect("a ready connection");
+
+        client
+            .unary(
+                tonic::Request::new(request),
+                tonic::codegen::http::uri::PathAndQuery::from_static(path),
+                tonic_prost::ProstCodec::default(),
+            )
+            .await
+            .map(tonic::Response::into_inner)
+    }
+{{ end -}}
+}
+{{- range .Tests }}
+{{ $driver := .Driver }}
+#[tokio::test{{ if or .Rest.Stream (eq .Kind "grpc") }}(flavor = "multi_thread"){{ end }}]
+async fn {{ .Name }}() {
+{{- range .Controllers }}
+{{- if .Login }}
+    let {{ .Ident }} = support::login({{ .Login }});
+{{- else if .Never }}
+    let mut {{ .Ident }} = Mock{{ .Trait }}::new();
+    {{ .Ident }}.expect_{{ .Method }}().never();
+{{- else if .Method }}
+    let mut {{ .Ident }} = Mock{{ .Trait }}::new();
+    {{ .Ident }}.expect_{{ .Method }}().times(1).returning(|{{ .Arguments }}| {
+{{- range .Checks }}
+        {{ . }}
+{{- end }}
+
+        {{ .Answer }}
+    });
+{{- else }}
+    let {{ .Ident }} = Mock{{ .Trait }}::new();
+{{- end }}
+{{- end }}
+{{ if eq .Kind "rest" }}
+    let driver = {{ $driver }}::HttpDriver::new(
+        {{ $driver }}::HttpDriverConfig::default(),
+{{- range .Controllers }}
+        {{ if .Login }}{{ .Ident }}{{ else }}std::sync::Arc::new({{ .Ident }}){{ end }},
+{{- end }}
+    );
+{{- with .Rest }}
+    let request = axum::http::Request::builder()
+        .method({{ quote .Method }})
+        .uri({{ quote .URI }})
+{{- if .Bearer }}
+        .header("authorization", concat!("Bearer ", {{ quote .Bearer }}))
+{{- end }}
+{{- if .Body }}
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from({{ quote .Body }}))
+{{- else }}
+        .body(axum::body::Body::empty())
+{{- end }}
+        .expect("a request");
+
+    let (status, {{ if and .Stream .Expected }}content{{ else }}_{{ end }}, body) = support::answer(driver.router(), request).await;
+
+    assert_eq!(status, {{ .Status }}, "{}", String::from_utf8_lossy(&body));
+{{- if and .Stream .Expected }}
+    assert_eq!(content.as_deref(), Some("text/event-stream"));
+    support::assert_body(support::first_event(&body), {{ quote .Expected }});
+{{- else if .Expected }}
+    support::assert_body(&body, {{ quote .Expected }});
+{{- else if .Message }}
+    let refusal: serde_json::Value = serde_json::from_slice(&body).expect("a JSON body");
+    let message = refusal["message"].as_str().expect("a message");
+    assert!(message.contains({{ quote .Message }}), "{message}");
+{{- else }}
+    assert_eq!(String::from_utf8_lossy(&body), "", "the vector has no expectedBody");
+{{- end }}
+{{- end }}
+{{- else }}
+    let driver = {{ $driver }}::GrpcDriver::new(
+        {{ $driver }}::GrpcDriverConfig::default(),
+{{- range .Controllers }}
+        std::sync::Arc::new({{ .Ident }}),
+{{- end }}
+    );
+{{- with .Call }}
+    let request = {{ .Request }};
+    let answer: Result<{{ .Type }}, tonic::Status> = support::call_{{ .Cell }}(driver, {{ quote .Path }}, request).await;
+{{- if .Code }}
+    let refusal = answer.expect_err("the vector expects a refusal");
+
+    assert_eq!(refusal.code(), tonic::Code::{{ .Code }}, "{refusal}");
+{{- if .Message }}
+    assert!(refusal.message().contains({{ quote .Message }}), "{refusal}");
+{{- end }}
+{{- else }}
+
+    assert_eq!(answer.expect("a reply"), {{ .Reply }});
+{{- end }}
+{{- end }}
+{{- end }}
+}
+{{- end }}

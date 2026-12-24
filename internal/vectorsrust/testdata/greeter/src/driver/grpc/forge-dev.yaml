@@ -1,0 +1,10 @@
+name: greeter
+kind: grpc
+proto:
+  specPath: ../../../api/greeter.v1.proto
+layout:
+  calls:
+    Close: { method: Meeting.close }
+    List: { method: Meeting.list }
+    Measure: { method: Meeting.measure, request: { label: type }, reply: { label: type } }
+    Open: { method: Meeting.open }

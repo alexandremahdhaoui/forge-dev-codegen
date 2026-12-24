@@ -1,0 +1,19 @@
+openapi: 3.1.0
+info: { title: Weather API, version: 1.0.0 }
+paths:
+  /weather:
+    get:
+      operationId: getWeather
+      responses:
+        "200":
+          description: The temperature
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Temperature" }
+components:
+  schemas:
+    Temperature:
+      type: object
+      required: [celsius]
+      properties:
+        celsius: { type: integer }

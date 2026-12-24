@@ -41,7 +41,7 @@ In a Rust repo with a command cell of `cli-rust-clap`, forge-lint compares
 | command | a run with exit code 0 |
 | parameter of a command | a successful run of this command with a value that differs from the default |
 | parameter of a command with `format: directory` or `program` | a successful run of this command with a file in this place, or with `{memoDir}` in the output and not in `run` |
-| parameter with `format: config-file` | a successful run with this file |
+| line `configFile` with another default path | a successful run with this file |
 | value of `enum` of a command | a successful run of this command with this value, a default counts |
 | entry of `errors` | a run that fails with this message |
 | port that changes something | a successful run of the same command with a line of the output that starts with the words of the change |

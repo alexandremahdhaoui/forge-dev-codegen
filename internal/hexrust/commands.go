@@ -30,7 +30,7 @@ import (
 )
 
 const (
-	serveCommand      = "serve"
+	ServeCommand      = "serve"
 	directoryCall     = "directory("
 	directoryTextCall = "directory_text("
 )
@@ -172,7 +172,7 @@ func planTool(p *plan, w *writer, wiring Wiring) error {
 	p.Tool = &toolPlan{Cell: w.merged.Tool.Cell, About: tool.Description}
 
 	for i := range p.Keys {
-		p.Keys[i].Commands = []string{serveCommand}
+		p.Keys[i].Commands = []string{ServeCommand}
 	}
 
 	imports := map[string]bool{}
@@ -192,7 +192,7 @@ func planTool(p *plan, w *writer, wiring Wiring) error {
 
 	if len(p.Drivers) > 0 {
 		p.Tool.Commands = append(p.Tool.Commands, commandPlan{
-			Name: serveCommand, Fn: "run_serve", Serve: true, About: "Start the servers",
+			Name: ServeCommand, Fn: "run_serve", Serve: true, About: "Start the servers",
 		})
 	}
 
@@ -404,12 +404,6 @@ func planSettings(p *plan, w *writer) error {
 	readers := map[string][]string{}
 	used := []string{}
 
-	for _, key := range keys {
-		if key.ConfigFile {
-			used = append(used, key.Name)
-		}
-	}
-
 	for _, c := range w.spec.Controllers {
 		used = append(used, settingsOfController(c.Name)...)
 	}
@@ -447,7 +441,7 @@ func planSettings(p *plan, w *writer) error {
 		}
 
 		for _, name := range configgen.Closure(keys, served) {
-			readers[name] = append(readers[name], serveCommand)
+			readers[name] = append(readers[name], ServeCommand)
 		}
 	}
 
@@ -466,9 +460,12 @@ func planSettings(p *plan, w *writer) error {
 	}
 
 	used = configgen.Closure(keys, used)
+	locating := configgen.Closure(keys, []string{cellmanifest.ConfigFile})
+	mayMissTheFile := !slices.ContainsFunc(locating, func(name string) bool { return slices.Contains(used, name) })
 
 	for _, name := range sortedKeys(w.spec.Settings.Properties) {
-		if !slices.Contains(used, name) {
+		locates := slices.Contains(locating, name)
+		if !locates && !slices.Contains(used, name) {
 			return fmt.Errorf("setting %q: no port and no default of another setting uses it", name)
 		}
 
@@ -477,7 +474,7 @@ func planSettings(p *plan, w *writer) error {
 			Key:      name,
 			Owner:    fmt.Sprintf("setting %q", name),
 			Required: property["default"] == nil,
-			General:  w.merged.Tool != nil,
+			General:  w.merged.Tool != nil || locates && mayMissTheFile,
 			Commands: readers[name],
 			Property: property,
 		})

@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package sample.greeter.v1;
+
+service Greeter {
+  rpc Measure(Measures) returns (Measures);
+  rpc Open(Meeting) returns (Opened);
+  rpc List(ListRequest) returns (People);
+  rpc Close(CloseRequest) returns (CloseReply);
+}
+
+message Measures {
+  bool flag = 1;
+  bytes raw = 2;
+  double ratio = 3;
+  float share = 4;
+  int32 small = 5;
+  uint64 total = 6;
+  string type = 7;
+}
+
+message Person {
+  string name = 1;
+  repeated string aliases = 2;
+}
+
+message Meeting {
+  Person host = 1;
+  Person helper = 2;
+  repeated Person guests = 3;
+  string mood = 4;
+}
+
+message Opened {
+  Person host = 1;
+}
+
+message ListRequest {}
+
+message People {
+  repeated Person people = 1;
+}
+
+message CloseRequest {}
+
+message CloseReply {}

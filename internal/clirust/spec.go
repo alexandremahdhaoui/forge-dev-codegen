@@ -100,16 +100,16 @@ func parse(doc []byte, tool string, program controllers.Spec) (spec, error) {
 	s := spec{Tool: tool}
 
 	for _, name := range slices.Sorted(maps.Keys(d.Parameters)) {
+		if name == cellmanifest.ConfigFile {
+			return spec{}, fmt.Errorf("parameter %q: the line belongs below settings in %s, because every command and every server reads the file", name, controllers.File)
+		}
+
 		if _, taken := program.Settings.Properties[name]; taken {
 			return spec{}, fmt.Errorf("parameter %q: %s declares a setting with the same name, rename one of them", name, controllers.File)
 		}
 
 		if err := s.Add(name, d.Parameters[name]); err != nil {
 			return spec{}, fmt.Errorf("parameter %q: %w", name, err)
-		}
-
-		if s.Properties[name]["format"] == cellmanifest.FormatConfigFile {
-			return spec{}, fmt.Errorf("parameter %q: format %s belongs to a setting of %s, because every command and every server reads the file", name, cellmanifest.FormatConfigFile, controllers.File)
 		}
 	}
 
@@ -253,21 +253,8 @@ func (s *spec) checkArgument(at int, d declaredCommand) error {
 }
 
 func (s *spec) keysBeside(program controllers.Spec) ([]configgen.Key, error) {
-	all := controllers.Parameters{
-		Properties: maps.Clone(program.Settings.Properties),
-		Required:   slices.Concat(program.Settings.Required, s.Required),
-	}
-
-	if all.Properties == nil {
-		all.Properties = map[string]map[string]any{}
-	}
-
-	if program.Changes() {
-		if err := all.AddStateDir(s.Tool); err != nil {
-			return nil, err
-		}
-	}
-
+	all := program.SettingsOf(s.Tool, s.Properties)
+	all.Required = append(all.Required, s.Required...)
 	maps.Copy(all.Properties, s.Properties)
 
 	keys, err := all.Keys(s.Tool)

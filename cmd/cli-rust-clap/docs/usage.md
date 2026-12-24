@@ -149,16 +149,41 @@ A secret can also land in the wrong place, for example in
 shows a value that it cannot read. The error names the parameter, the source
 and the word `hidden`.
 
-An empty value of a parameter with `format: directory`, `program` or
-`config-file` is refused with the name and the source of the parameter. An
+An empty value of `configFile` and of a parameter with `format: directory` or
+`program` is refused with the name and the source of the parameter. An
 empty text of a secret is refused in the same way. An empty value of an
 ordinary string is a valid text.
 
 A parameter of `cli.yaml` belongs to commands. A value that a port reads, such as
-a directory, is a setting of `controllers.yaml`. The config file is a setting
-with `format: config-file` too, because every command and every server reads the
-file. A default can name a setting, such as `{homeDir}/notes`. A parameter and a
-setting with one name are refused.
+a directory, is a setting of `controllers.yaml`. A default can name a setting,
+such as `{homeDir}/notes`. A parameter and a setting with one name are refused.
+
+### Config file
+
+Every program reads a config file, and no file needs a line for it. The
+generator adds two settings.
+
+| Setting | Flag | Variable | Default |
+|---|---|---|---|
+| `configFile` | `--config-file` | `MEMO_CONFIG_FILE` | `{homeDir}/.config/memo/config.yaml` |
+| `homeDir` | `--home-dir` | `HOME` | none |
+
+One line below `settings` in `controllers.yaml` chooses another default path. The
+line accepts no other key than `default`.
+
+```yaml
+settings:
+  configFile: { default: "{homeDir}/.memo.yaml" }
+```
+
+- A missing file at the default path is accepted.
+- A missing file that the user names with the flag or the variable is refused.
+- A program without a home directory, for example in a container, starts
+  without the config file.
+- The generator adds `homeDir` only when a default names `{homeDir}`. A
+  setting with another name and `x-env: HOME` takes the place of `homeDir`.
+- `configFile` and `homeDir` have no entry in the config file, because the path
+  of the file depends on both.
 
 ### General parameters
 
@@ -218,7 +243,7 @@ nothing. The guide of hexagonal-rust shows such a controller.
 
 A program with such a method gets the setting `stateDir`, the directory of the
 lock, the log and the list of written files. The default is
-`{HOME}/.local/state/NAME`. Every command of the program then warns when an
+`{homeDir}/.local/state/NAME`. Every command of the program then warns when an
 earlier run stopped before its end.
 
 A command that changes something gets the flag `--force`, which performs the
@@ -322,7 +347,9 @@ only the names of the variables.
 - a secret with a default, and a secret that is a number, a boolean, a
   duration, a path, a list, a map or a value of `enum`
 - `minLength` below 8, and `minLength` on a parameter that is no secret
-- the parameter names `stateDir`, `force` and `help`
+- the parameter names `stateDir`, `configFile`, `force` and `help`
+- a parameter `homeDir` without `x-env: HOME`
+- an argument that the path of the config file depends on
 - the command names `serve` and `help`
 
 ## A dispatcher

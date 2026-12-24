@@ -33,7 +33,10 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorsrust"
 )
+
+const testsDirectory = "tests"
 
 type cell struct {
 	Name        string         `json:"name"`
@@ -221,7 +224,26 @@ func Build(t *testing.T, root string) map[string]string {
 
 	keep(map[string]string{filepath.Join("src/config", loader.Path): loader.Content})
 
+	if _, err := os.Stat(filepath.Join(root, testsDirectory, hexrust.CellConfigFile)); err == nil {
+		vectors, err := GenerateVectors(t, root)
+		if err != nil {
+			t.Fatalf("generating the vectors: %v", err)
+		}
+
+		keep(vectors)
+	}
+
 	return built
+}
+
+func GenerateVectors(t *testing.T, root string) (map[string]string, error) {
+	t.Helper()
+
+	c := readCell(t, root, testsDirectory)
+	directory := filepath.Join(root, testsDirectory)
+	file, err := vectorsrust.Generate([]byte(Read(t, directory, c.Wiring.SpecPath)), vectorsrust.Options{Service: c.Name, SrcDir: directory})
+
+	return map[string]string{filepath.Join(testsDirectory, file.Path): file.Content}, err
 }
 
 func CheckLayers(t *testing.T, root, targetDir string) {

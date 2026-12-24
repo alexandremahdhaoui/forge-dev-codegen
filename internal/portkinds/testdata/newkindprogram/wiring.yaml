@@ -1,0 +1,3 @@
+binary: weather
+drivers:
+  rest: { enabled: true }

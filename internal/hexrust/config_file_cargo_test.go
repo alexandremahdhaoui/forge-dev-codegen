@@ -1,0 +1,104 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//	http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+package hexrust_test
+
+import (
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+)
+
+func TestEveryProgramHasAConfigFileAndOneLineChoosesAnotherPath(t *testing.T) {
+	for name, test := range map[string]struct{ settings, path string }{
+		"no line":                      {"", "{homeDir}/.config/stores/config.yaml"},
+		"another path":                 {"settings:\n  configFile: { default: \"{homeDir}/other.yaml\" }\n", "{homeDir}/other.yaml"},
+		"another name of the home":     {"settings:\n  home: { type: string, format: directory, x-env: HOME, description: Home }\n", "{home}/.config/stores/config.yaml"},
+		"a path outside of every home": {"settings:\n  configFile: { default: /etc/stores.yaml }\n", "/etc/stores.yaml"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := copyOf(t, stores)
+			change(t, root, "controllers.yaml", "types:\n", test.settings+"types:\n")
+
+			files, err := generate(t, root, "driver/idle")
+			if err != nil {
+				t.Fatalf("generating: %v", err)
+			}
+
+			program, err := configgen.FromOpenAPI([]byte(files[hexrust.ConfigSpecFile]), "stores")
+			if err != nil {
+				t.Fatalf("reading the config spec: %v", err)
+			}
+
+			for _, key := range program.Config {
+				if key.ConfigFile && (key.Env != "STORES_CONFIG_FILE" || key.Flag != "config-file" || key.Default != test.path) {
+					t.Errorf("the key of the config file is %+v, want the path %s", key, test.path)
+				}
+
+				if (key.ConfigFile || key.Env == "HOME") && !key.General {
+					t.Errorf("a program without a home directory cannot start, because %s is %+v", key.Name, key)
+				}
+			}
+
+			if !strings.Contains(files[hexrust.ConfigSpecFile], "format: config-file") {
+				t.Error("the program has no config file")
+			}
+		})
+	}
+}
+
+func TestAProgramReadsItsConfigFileAndStartsWithoutAHomeDirectory(t *testing.T) {
+	root := copyOf(t, stores)
+	generateInto(t, root, "driver/idle")
+
+	if out, err := cargo(t, root, "build"); err != nil {
+		t.Fatalf("cargo build: %v\n%s", err, out)
+	}
+
+	empty, filled := t.TempDir(), t.TempDir()
+	writeUnder(t, filled)(".config/stores/config.yaml", "colour: red\n")
+
+	for name, test := range map[string]struct {
+		environment, words []string
+		want               string
+	}{
+		"no file at the usual path":            {environment: []string{"HOME=" + empty}},
+		"no home directory":                    {environment: []string{}},
+		"an unknown entry at the usual path":   {environment: []string{"HOME=" + filled}, want: "config.yaml"},
+		"a missing file that a flag names":     {environment: []string{"HOME=" + empty}, words: []string{"--config-file=/missing.yaml"}, want: `reading config file "/missing.yaml": No such file or directory`},
+		"a missing file that a variable names": {environment: []string{"STORES_CONFIG_FILE=/missing.yaml"}, want: `reading config file "/missing.yaml": No such file or directory`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			run := exec.Command(filepath.Join(targetDir(t), "debug", "stores"), test.words...)
+			run.Env = test.environment
+
+			out, err := run.CombinedOutput()
+			if (err == nil) != (test.want == "") || !strings.Contains(string(out), test.want) {
+				t.Errorf("the program ends with %v and prints %q, want %q", err, out, test.want)
+			}
+		})
+	}
+}
+
+func TestAProgramWithoutTheCratesOfItsConfigFileIsRefusedByName(t *testing.T) {
+	root := copyOf(t, stores)
+	change(t, root, "Cargo.toml", "serde-saphyr = ", "other = ")
+
+	if _, err := generate(t, root, "driver/idle"); err == nil || !strings.Contains(err.Error(), "the config file of the program") || !strings.Contains(err.Error(), "serde-saphyr") {
+		t.Errorf("got %v", err)
+	}
+}

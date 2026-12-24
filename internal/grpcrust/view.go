@@ -46,11 +46,11 @@ var kindsOfScalars = map[string]kindOfScalar{
 	"uint64":   {kind: controllers.Integer, rust: "u64"},
 }
 
-func messagesOf(spec *Spec, module string) map[string]wire.Message {
+func MessagesIn(module string, spec *Spec) map[string]wire.Message {
 	messages := map[string]wire.Message{}
 
 	for _, m := range spec.Messages {
-		message := wire.Message{Name: m.Name, Rust: module + "::pb::" + rustname.Pascal(m.Name)}
+		message := wire.Message{Name: m.Name, Rust: module + "::" + rustname.Pascal(m.Name)}
 
 		for _, f := range m.Fields {
 			message.Fields = append(message.Fields, wire.Field{Name: f.Name, Ident: rustname.RustIdent(f.Name), Shape: shapeOf(f)})

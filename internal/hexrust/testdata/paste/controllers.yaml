@@ -1,6 +1,3 @@
-settings:
-  configFile: { type: string, format: config-file, default: "{homeDir}/.config/paste/config.yaml", description: File that holds values for the parameters }
-  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
 types:
   Counted: { entries: integer, path: string }
   Held: { isHeld: boolean, version: integer }

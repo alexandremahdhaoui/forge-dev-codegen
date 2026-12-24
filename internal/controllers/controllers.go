@@ -41,6 +41,7 @@ const (
 
 type Spec struct {
 	Settings      Parameters
+	ConfigFile    string
 	Types         []Type
 	Stores        []Store
 	Controllers   []Controller
@@ -169,7 +170,7 @@ func parse(doc []byte) (Spec, error) {
 }
 
 func (s *Spec) check() error {
-	for _, check := range []func() error{s.checkHomeOfChanges, s.checkRows, s.checkFormats, s.checkConsumers} {
+	for _, check := range []func() error{s.checkRows, s.checkFormats, s.checkConsumers} {
 		if err := check(); err != nil {
 			return err
 		}

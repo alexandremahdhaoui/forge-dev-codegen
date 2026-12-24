@@ -33,7 +33,7 @@ const (
 )
 
 var (
-	formats = []string{cellmanifest.FormatConfigFile, cellmanifest.FormatDirectory, cellmanifest.FormatDuration, cellmanifest.FormatProgram}
+	formats = []string{cellmanifest.FormatDirectory, cellmanifest.FormatDuration, cellmanifest.FormatProgram}
 
 	reservedParameters = map[string]string{
 		StateDir: "the generator adds it to every tool that changes something",
@@ -76,6 +76,10 @@ func (p *Parameters) Add(name string, raw json.RawMessage) error {
 
 	if err := declared.check(); err != nil {
 		return err
+	}
+
+	if name == cellmanifest.HomeDir && declared.XEnv != "HOME" {
+		return fmt.Errorf("it needs x-env: HOME, the usual path of the config file starts with the home directory")
 	}
 
 	property := map[string]any{}
@@ -130,32 +134,33 @@ func (p *Parameters) Names() string {
 	return strings.Join(slices.Sorted(maps.Keys(p.Properties)), ", ")
 }
 
-func (p *Parameters) home() string {
-	home := ""
+func (s *Spec) SettingsOf(program string, parameters map[string]map[string]any) Parameters {
+	all := Parameters{Properties: map[string]map[string]any{}, Required: slices.Clone(s.Settings.Required)}
+	maps.Copy(all.Properties, parameters)
+	maps.Copy(all.Properties, s.Settings.Properties)
 
-	for _, name := range slices.Sorted(maps.Keys(p.Properties)) {
-		if p.Properties[name]["x-env"] == "HOME" {
-			home = name
+	cellmanifest.AddConfigFile(all.Properties, program, s.ConfigFile)
+
+	if s.Changes() {
+		all.Properties[StateDir] = map[string]any{
+			"type":        "string",
+			"format":      cellmanifest.FormatDirectory,
+			"default":     cellmanifest.BelowHome(all.Properties, ".local/state/"+program),
+			"description": "Directory that holds the lock, the log and the list of written files",
 		}
 	}
 
-	return home
-}
-
-func (p *Parameters) AddStateDir(tool string) error {
-	home := p.home()
-	if home == "" {
-		return fmt.Errorf("the tool changes something and no parameter carries x-env: HOME, the default of %s starts with the home directory", StateDir)
+	if cellmanifest.AddHomeDir(all.Properties) {
+		all.Required = append(all.Required, cellmanifest.HomeDir)
 	}
 
-	p.Properties[StateDir] = map[string]any{
-		"type":        "string",
-		"format":      cellmanifest.FormatDirectory,
-		"default":     "{" + home + "}/.local/state/" + tool,
-		"description": "Directory that holds the lock, the log and the list of written files",
-	}
+	maps.DeleteFunc(all.Properties, func(name string, _ map[string]any) bool {
+		_, isParameter := parameters[name]
 
-	return nil
+		return isParameter
+	})
+
+	return all
 }
 
 func (p *Parameters) Keys(tool string) ([]configgen.Key, error) {
@@ -213,31 +218,39 @@ func NamesOf(fields []string, keys []configgen.Key) []string {
 
 func (s *Spec) readSettings(d document) error {
 	for _, name := range slices.Sorted(maps.Keys(d.Settings)) {
-		if err := s.Settings.Add(name, d.Settings[name]); err != nil {
+		var err error
+
+		if name == cellmanifest.ConfigFile {
+			s.ConfigFile, err = configFilePath(d.Settings[name])
+		} else {
+			err = s.Settings.Add(name, d.Settings[name])
+		}
+
+		if err != nil {
 			return fmt.Errorf("setting %q: %w", name, err)
 		}
 	}
 
-	beside := Parameters{Properties: maps.Clone(s.Settings.Properties), Required: s.Settings.Required}
-	maps.DeleteFunc(beside.Properties, func(_ string, property map[string]any) bool {
-		return property["format"] == cellmanifest.FormatConfigFile
-	})
-
-	if len(beside.Properties) == 0 {
-		return nil
-	}
-
-	if _, err := beside.Keys("program"); err != nil {
+	all := s.SettingsOf("program", nil)
+	if _, err := all.Keys("program"); err != nil {
 		return fmt.Errorf("settings: %w", err)
 	}
 
 	return nil
 }
 
-func (s *Spec) checkHomeOfChanges() error {
-	if s.Changes() && s.Settings.home() == "" {
-		return fmt.Errorf("settings: a controller changes something and no setting carries x-env: HOME, the default of %s starts with the home directory", StateDir)
+func configFilePath(raw json.RawMessage) (string, error) {
+	var line struct {
+		Default string `json:"default"`
 	}
 
-	return nil
+	if err := configgen.Decode(raw, &line); err != nil {
+		return "", err
+	}
+
+	if line.Default == "" {
+		return "", fmt.Errorf("it names no default, remove the line to keep the usual path")
+	}
+
+	return line.Default, nil
 }

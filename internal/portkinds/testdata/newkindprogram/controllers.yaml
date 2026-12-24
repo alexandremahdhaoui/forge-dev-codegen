@@ -1,0 +1,9 @@
+types:
+  Temperature: { celsius: integer }
+controllers:
+  Weather:
+    ports:
+      - { kind: readTemperature, name: Thermometer, adapters: [fixed], spec: { temperature: Temperature, fixed: { place: harbour } } }
+      - { kind: rollDice, name: Dice, adapters: [loaded] }
+    methods:
+      read: { answer: Temperature }

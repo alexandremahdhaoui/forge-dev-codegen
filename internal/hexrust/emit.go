@@ -222,10 +222,8 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 		return nil, err
 	}
 
-	if spec.Changes() {
-		if err := spec.Settings.AddStateDir(wiring.Binary); err != nil {
-			return nil, err
-		}
+	if err := portkinds.CheckCratesOf(opts.SrcDir, "the config file of the program", []string{"serde", "serde-saphyr"}); err != nil {
+		return nil, err
 	}
 
 	functions, err := spec.Functions(wiring.Binary)
@@ -242,6 +240,13 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	var parameters map[string]map[string]any
+	if merged.Tool != nil {
+		parameters = merged.Tool.Tool.Parameters
+	}
+
+	spec.Settings = spec.SettingsOf(wiring.Binary, parameters)
 
 	w := &writer{srcDir: opts.SrcDir, spec: spec, functions: functions, merged: merged, mounts: map[string][]modEntry{}, concrete: map[string]mountedDirectory{}}
 	clients := portsOf(merged)

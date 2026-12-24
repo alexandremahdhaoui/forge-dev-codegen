@@ -29,7 +29,6 @@ func outcomeOf(t *testing.T, files fs.FS, name string) string {
 	}
 
 	port, adapters := s.port.Provides("sample::")
-	seeded, takesASeed := table.SeededMethodOf(name)
 	directory := t.TempDir()
 	writeFile(t, directory+"/Cargo.toml", "[dependencies]\n")
 
@@ -41,7 +40,7 @@ func outcomeOf(t *testing.T, files fs.FS, name string) string {
 		missing += strings.ReplaceAll(fmt.Sprintln(CheckCrates(directory, []Port{alone})), directory, "")
 	}
 
-	outcome, err := json.Marshal([]interface{}{rendered, port, adapters, seeded, takesASeed, missing, s.rustCases(), table.Owners(Rust)})
+	outcome, err := json.Marshal([]interface{}{rendered, port, adapters, missing, s.rustCases(), table.Owners(Rust)})
 	if err != nil {
 		t.Fatalf("writing the outcome of %s: %v", name, err)
 	}
