@@ -17,6 +17,7 @@ package cargotest
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -51,7 +52,7 @@ func BoxesInMemory(t testing.TB, variable string) []string {
 	}
 
 	t.Cleanup(func() {
-		if err := os.RemoveAll(box); err != nil {
+		if err := removeWithReadOnlyDirectories(box); err != nil {
 			t.Errorf("removing the boxes of the cases: %v", err)
 		}
 	})
@@ -83,6 +84,18 @@ func memoryDiskAt(path string, needed uint64) error {
 	return nil
 }
 
+func removeWithReadOnlyDirectories(root string) error {
+	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			_ = os.Chmod(path, 0o700)
+		}
+
+		return nil
+	})
+
+	return os.RemoveAll(root)
+}
+
 func removeBoxesOfEndedTests(disk string) error {
 	found, err := filepath.Glob(filepath.Join(disk, boxes+"*-*"))
 	if err != nil {
@@ -96,7 +109,7 @@ func removeBoxesOfEndedTests(disk string) error {
 		}
 
 		if errors.Is(syscall.Kill(process, 0), syscall.ESRCH) {
-			if err := os.RemoveAll(box); err != nil {
+			if err := removeWithReadOnlyDirectories(box); err != nil {
 				return err
 			}
 		}
