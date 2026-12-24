@@ -85,7 +85,7 @@ func TestARunNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			reportOf(t, sampletool.RunBehindTheOtherTests(t, root, slices.Concat(inMemory, []string{"--test", name, "--", "--nocapture", "--test-threads=1"})...))
+			reportOf(t, sampletool.Run(t, root, slices.Concat(inMemory, []string{"--test", name, "--", "--nocapture", "--test-threads=1"})...))
 		})
 	}
 
@@ -99,7 +99,7 @@ func TestARunNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *testing.T) {
 
 		sampletool.RunCargo(t, root, "test", "--no-run", "--test", "disk")
 
-		reportOf(t, sampletool.RunBehindTheOtherTests(t, root,
+		reportOf(t, sampletool.Run(t, root,
 			"unshare", "-rm", "cargo", "test", "--test", "disk", "--", "--ignored", "--nocapture"))
 	})
 }
