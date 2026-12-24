@@ -1,9 +1,11 @@
 package configgen
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"regexp"
 	"slices"
@@ -11,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	goyaml "gopkg.in/yaml.v3"
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -164,6 +167,21 @@ func specSchema(doc []byte) (schema, error) {
 	}
 
 	return spec, nil
+}
+
+func RefuseASecondDocument(doc []byte) error {
+	decoder := goyaml.NewDecoder(bytes.NewReader(doc))
+
+	var first, second goyaml.Node
+	if err := decoder.Decode(&first); err != nil {
+		return fmt.Errorf("parsing the document: %w", err)
+	}
+
+	if err := decoder.Decode(&second); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("the file holds a second document after ---, one file is one document")
+	}
+
+	return nil
 }
 
 func Decode(raw json.RawMessage, into any) error {

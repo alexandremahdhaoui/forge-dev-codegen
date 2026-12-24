@@ -340,6 +340,42 @@ func TestADriverSeesOnlyControllersAndAControllerSeesNoDriver(t *testing.T) {
 	}
 }
 
+func TestAControllerRefusesOnlyWithADeclaredError(t *testing.T) {
+	root := memoCrate(t)
+	t.Setenv("CARGO_TARGET_DIR", filepath.Join(root, "target"))
+	cargo(t, root, "check", "--lib")
+
+	const (
+		controller = "src/cli/controller/show_controller.rs"
+		start      = "        let path = "
+	)
+
+	own := read(t, filepath.Join(root, controller))
+
+	for name, plant := range map[string]string{
+		"a variant with a free text":  `CommandError::Refused("the title is too long".to_string())`,
+		"a value with a free text":    `CommandError("the title is too long".to_string())`,
+		"a wrapper with a free text":  `CommandError::failed("the title is too long", std::fmt::Error)`,
+		"an error of another library": `CommandError::from(std::io::Error::other("the title is too long"))`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			write(t, root, controller, strings.Replace(own, start, "        if input.title.len() > 9 {\n            return Err("+plant+");\n        }\n\n"+start, 1))
+
+			cmd := exec.Command("cargo", "check", "--lib")
+			cmd.Dir = root
+
+			out, err := cmd.CombinedOutput()
+			if err == nil {
+				t.Fatalf("a controller refuses with a text that no case has to prove: %s", plant)
+			}
+
+			if !strings.Contains(string(out), controller) {
+				t.Fatalf("the refusal comes from another file\n%s", out)
+			}
+		})
+	}
+}
+
 func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 	tool := buildMemo(t)
 

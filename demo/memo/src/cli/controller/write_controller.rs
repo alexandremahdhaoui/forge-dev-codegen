@@ -28,7 +28,7 @@ impl WriteController for WriteControllerImpl {
         changes.write_file_in_memo_dir(WriteFile {
             path,
             mode: MODE,
-            content: list_with(list.as_ref(), &input.title)?.into_bytes(),
+            content: list_with(list.as_ref(), &input.title),
             known: list,
         });
 
@@ -36,17 +36,15 @@ impl WriteController for WriteControllerImpl {
     }
 }
 
-fn list_with(list: Option<&FileContent>, title: &str) -> Result<String, CommandError> {
-    let content = list.map_or_else(Vec::new, |file| file.content.clone());
-    let mut list =
-        String::from_utf8(content).map_err(|source| CommandError::failed("reading the list of memos", source))?;
+fn list_with(list: Option<&FileContent>, title: &str) -> Vec<u8> {
+    let mut list = list.map_or_else(Vec::new, |file| file.content.clone());
 
-    if !list.lines().any(|line| line == title) {
-        list.push_str(title);
-        list.push('\n');
+    if !list.split(|byte| *byte == b'\n').any(|line| line == title.as_bytes()) {
+        list.extend(title.bytes());
+        list.push(b'\n');
     }
 
-    Ok(list)
+    list
 }
 
 fn memo_of(input: &WriteInput) -> String {

@@ -125,43 +125,45 @@ impl std::fmt::Debug for {{ .Pascal }}Input {
 {{ .Header }}
 
 #[derive(Debug, thiserror::Error)]
-pub enum CommandError {
+#[error(transparent)]
+pub struct CommandError(Reason);
+
+#[derive(Debug, thiserror::Error)]
+enum Reason {
 {{- if .Errors }}
     #[error("{0}")]
     Refused(String),
 {{- end }}
-    #[error("{action}")]
-    Failed {
-        action: String,
-        #[source]
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
-{{- if .Reads }}
+{{- if .PortErrors }}
     #[error(transparent)]
-    Read(Box<dyn std::error::Error + Send + Sync>),
+    Port(Box<dyn std::error::Error + Send + Sync>),
 {{- end }}
 }
+{{- if .Errors }}
 
 impl CommandError {
-{{- range .Errors }}
+{{- range $i, $error := .Errors }}{{ if $i }}
+{{ end }}
     pub fn {{ .Function }}({{ range $i, $name := .Arguments }}{{ if $i }}, {{ end }}{{ $name }}: impl std::fmt::Display{{ end }}) -> Self {
 {{- if .Shown }}
-        Self::Refused(format!({{ quote .Format }}{{ range .Shown }}, escaped(&{{ . }}){{ end }}))
+        Self(Reason::Refused(format!({{ quote .Format }}{{ range .Shown }}, escaped(&{{ . }}){{ end }})))
 {{- else }}
-        Self::Refused({{ quote .Format }}.to_string())
+        Self(Reason::Refused({{ quote .Format }}.to_string()))
 {{- end }}
     }
-{{ end }}
-    pub fn failed(
-        action: impl Into<String>,
-        source: impl std::error::Error + Send + Sync + 'static,
-    ) -> Self {
-        Self::Failed {
-            action: action.into(),
-            source: Box::new(source),
-        }
+{{- end }}
+}
+{{- end }}
+{{- if .PortErrors }}
+
+pub trait PortError: std::error::Error + Send + Sync + 'static {}
+
+impl<E: PortError> From<E> for CommandError {
+    fn from(error: E) -> Self {
+        Self(Reason::Port(Box::new(error)))
     }
 }
+{{- end }}
 {{- if .Escapes }}
 
 fn escaped(value: &impl std::fmt::Display) -> String {
@@ -172,18 +174,14 @@ fn escaped(value: &impl std::fmt::Display) -> String {
 {{- end }}
 {{ end -}}
 
-{{- define "read_error" -}}
+{{- define "port_errors" -}}
 {{ .Header }}
 
-use {{ .CratePath }}controller::command_error::CommandError;
-use {{ .CratePath }}port::failure::ReadError;
-
-impl From<ReadError> for CommandError {
-    fn from(error: ReadError) -> Self {
-        Self::Read(Box::new(error))
-    }
-}
-{{ end -}}
+use {{ .CratePath }}controller::command_error::PortError;
+{{ range .PortErrors }}
+impl PortError for {{ . }} {}
+{{ end }}
+{{- end -}}
 
 {{- define "controller_port" -}}
 {{ .Cell.Header }}

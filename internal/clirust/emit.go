@@ -123,8 +123,8 @@ func emit(v cellView, cell string, tool cellmanifest.Tool, portFiles []portkinds
 		}...)
 	}
 
-	if v.Reads {
-		shared = append(shared, struct{ layer, alias, name string }{"controller", "read_error", "read_error"})
+	if len(v.PortErrors()) > 0 {
+		shared = append(shared, struct{ layer, alias, name string }{"controller", "port_errors", "port_errors"})
 	}
 
 	for _, file := range shared {

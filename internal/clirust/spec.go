@@ -101,6 +101,10 @@ func parse(doc []byte, tool string) (spec, error) {
 		return spec{}, fmt.Errorf("parsing the document: %w", err)
 	}
 
+	if err := configgen.RefuseASecondDocument(doc); err != nil {
+		return spec{}, err
+	}
+
 	var d document
 	if err := configgen.Decode(raw, &d); err != nil {
 		return spec{}, err

@@ -25,7 +25,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const wrappedFailure = "failed"
+const chainSeparator = ": "
 
 var errorValue = regexp.MustCompile(`\{([a-z][A-Za-z0-9]*)\}`)
 
@@ -46,22 +46,64 @@ func (e DeclaredError) Values() []string {
 	return names
 }
 
-func (e DeclaredError) Matches(text string) bool {
+func (e DeclaredError) Matches(stderr string) bool {
 	fixed := errorValue.Split(e.Message, -1)
 	for i := range fixed {
 		fixed[i] = regexp.QuoteMeta(fixed[i])
 	}
 
-	return regexp.MustCompile(strings.Join(fixed, ".*")).MatchString(text)
+	return regexp.MustCompile(chainSeparator + strings.Join(fixed, ".*") + `\n?$`).MatchString(stderr)
+}
+
+func (e DeclaredError) canPrintTheSameAs(other DeclaredError) bool {
+	return meet(patternOf(e.Message), patternOf(other.Message))
+}
+
+const anyText = -1
+
+func patternOf(message string) []rune {
+	pattern := []rune{}
+
+	for i, part := range errorValue.Split(message, -1) {
+		if i > 0 {
+			pattern = append(pattern, anyText)
+		}
+
+		pattern = append(pattern, []rune(part)...)
+	}
+
+	return pattern
+}
+
+func meet(a, b []rune) bool {
+	reached := make([][]bool, len(a)+1)
+	for i := range reached {
+		reached[i] = make([]bool, len(b)+1)
+	}
+
+	for i := len(a); i >= 0; i-- {
+		for j := len(b); j >= 0; j-- {
+			endA, endB := i == len(a), j == len(b)
+
+			switch {
+			case endA && endB:
+				reached[i][j] = true
+			case !endA && a[i] == anyText:
+				reached[i][j] = reached[i+1][j] || (!endB && reached[i][j+1])
+			case !endB && b[j] == anyText:
+				reached[i][j] = reached[i][j+1] || (!endA && reached[i+1][j])
+			default:
+				reached[i][j] = !endA && !endB && a[i] == b[j] && reached[i+1][j+1]
+			}
+		}
+	}
+
+	return reached[0][0]
 }
 
 func errorOf(name string, raw json.RawMessage, earlier []DeclaredError) (DeclaredError, error) {
 	if !parameterName.MatchString(name) {
 		return DeclaredError{}, fmt.Errorf("the name is not camel case")
-	}
-
-	if name == wrappedFailure {
-		return DeclaredError{}, fmt.Errorf("the name is reserved, the generated CommandError::failed wraps the error of a port")
 	}
 
 	if !rustname.IsFieldName(name) {
@@ -79,7 +121,17 @@ func errorOf(name string, raw json.RawMessage, earlier []DeclaredError) (Declare
 		return DeclaredError{}, fmt.Errorf("the message is no text")
 	}
 
-	return declared, declared.check()
+	if err := declared.check(); err != nil {
+		return DeclaredError{}, err
+	}
+
+	for _, other := range earlier {
+		if declared.canPrintTheSameAs(other) {
+			return DeclaredError{}, fmt.Errorf("the message %q and the message %q of the error %q can print the same text, so no case can tell them apart", declared.Message, other.Message, other.Name)
+		}
+	}
+
+	return declared, nil
 }
 
 func (e DeclaredError) check() error {
@@ -90,6 +142,10 @@ func (e DeclaredError) check() error {
 	fixed := errorValue.ReplaceAllString(e.Message, "")
 	if strings.ContainsAny(fixed, "{}") {
 		return fmt.Errorf("the message holds a brace that surrounds no name, a value is written as {title}")
+	}
+
+	if strings.Contains(e.Message, chainSeparator) {
+		return fmt.Errorf("the message holds %q, which separates the parts of an error chain", chainSeparator)
 	}
 
 	if !strings.ContainsFunc(fixed, unicode.IsLetter) {

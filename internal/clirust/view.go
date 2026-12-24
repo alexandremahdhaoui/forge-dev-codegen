@@ -83,6 +83,24 @@ func (v cellView) Escapes() bool {
 	return slices.ContainsFunc(v.Errors, func(e errorView) bool { return len(e.Shown) > 0 })
 }
 
+func (v cellView) PortErrors() []string {
+	errors := []string{}
+
+	if v.Reads {
+		errors = append(errors, v.CratePath+"port::failure::ReadError")
+	}
+
+	for _, c := range v.Commands {
+		for _, port := range c.Foreign {
+			errors = append(errors, "crate::port::"+port.Snake+"::"+port.Trait+"Error")
+		}
+	}
+
+	slices.Sort(errors)
+
+	return slices.Compact(errors)
+}
+
 func manifestTool(s spec, description string, keys []configgen.Key, ports portkinds.CommandPorts) (cellmanifest.Tool, error) {
 	tool := cellmanifest.Tool{Name: s.Tool, Description: configgen.OneLine(description), Parameters: s.Properties}
 	used := map[string]bool{}

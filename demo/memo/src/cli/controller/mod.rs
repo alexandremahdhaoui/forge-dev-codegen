@@ -3,7 +3,7 @@
 pub mod zz_generated_changes;
 pub mod zz_generated_changes_run;
 pub mod zz_generated_command_error;
-pub mod zz_generated_read_error;
+pub mod zz_generated_port_errors;
 pub mod zz_generated_show_impl;
 pub mod zz_generated_show_port;
 pub mod zz_generated_write_impl;
@@ -19,7 +19,7 @@ pub use zz_generated_changes_run as changes_run;
 
 pub use zz_generated_command_error as command_error;
 
-pub use zz_generated_read_error as read_error;
+pub use zz_generated_port_errors as port_errors;
 
 pub use zz_generated_show_impl as show_impl;
 

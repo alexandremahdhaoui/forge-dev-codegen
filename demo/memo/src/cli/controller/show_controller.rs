@@ -9,13 +9,11 @@ impl ShowController for ShowControllerImpl {
         let path = format!("{}.txt", input.title);
 
         if let Some(file) = self.reads.read_file_in_memo_dir(ReadFile { path })? {
-            return String::from_utf8(file.content)
-                .map_err(|source| CommandError::failed(format!("reading the memo {:?}", input.title), source));
+            return Ok(String::from_utf8_lossy(&file.content).into_owned());
         }
 
         self.memo_store
-            .get(&input.title)
-            .map_err(|source| CommandError::failed("reading the memo of the server", source))?
+            .get(&input.title)?
             .map(|memo| memo.text)
             .ok_or_else(|| CommandError::memo_is_unknown(&input.title))
     }

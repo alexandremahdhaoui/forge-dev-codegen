@@ -112,14 +112,21 @@ impl WriteController for WriteControllerImpl {
 
 A command that only reads answers the text to print. A command that changes
 something fills the list of changes and performs nothing. `self.reads` holds
-the functions that read. `CommandError::failed` wraps an error with the
-action.
+the functions that read, and `?` passes their errors on.
 
 `errors` of `cli.yaml` maps the name of an error to its message. Each entry
 becomes one function of `CommandError`, and each `{title}` in the message
 becomes an argument. The entry `memoHasNoText` becomes
-`CommandError::memo_has_no_text(title)`. A controller has no other way to
-refuse, so the end to end cases can prove every refusal.
+`CommandError::memo_has_no_text(title)`. The generator refuses two messages
+that can print the same text, because no end to end case can tell them apart.
+
+`CommandError` is closed. A controller builds one with a declared error, or
+passes the error of a port on with `?`. A text written in the controller does
+not compile as an error. Two places still carry a text that no case proves:
+
+- A value of a declared error, such as `{reason}`, holds any text.
+- The error of a port holds the text of its adapter, such as the message of
+  the system for a file that nobody can read.
 
 A controller that changes a file reads the file first and passes the answer as
 `known`. The command refuses the change when another program edited the file
@@ -141,7 +148,7 @@ imports names no port.
 | File below `controller/zz_generated_` | Holds |
 |---|---|
 | `<command>_port.rs`, `changes.rs`, `command_error.rs` | the traits and the errors that a driver sees |
-| `<command>_impl.rs`, `changes_run.rs`, `read_error.rs` | the parts that use the port layer |
+| `<command>_impl.rs`, `changes_run.rs`, `port_errors.rs` | the parts that use the port layer |
 
 ### What a user sees
 

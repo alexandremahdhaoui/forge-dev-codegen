@@ -24,7 +24,7 @@ files:
   - controller/zz_generated_changes.rs
   - controller/zz_generated_changes_run.rs
   - controller/zz_generated_command_error.rs
-  - controller/zz_generated_read_error.rs
+  - controller/zz_generated_port_errors.rs
   - controller/zz_generated_show_impl.rs
   - controller/zz_generated_show_port.rs
   - controller/zz_generated_write_impl.rs
