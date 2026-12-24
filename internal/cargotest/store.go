@@ -45,7 +45,7 @@ type store struct {
 }
 
 func (s *store) close() error {
-	return s.users.Close()
+	return unlock(s.users)
 }
 
 type crateNeeds struct {
@@ -112,7 +112,7 @@ func (s *store) locked(kind int, work func() error) error {
 		return errors.Join(err, file.Close())
 	}
 
-	return errors.Join(work(), file.Close())
+	return errors.Join(work(), unlock(file))
 }
 
 func (s *store) needsOf(manifests string) (crateNeeds, bool, error) {
@@ -263,6 +263,10 @@ func (s *store) take(root, place, manifests string) error {
 		return err
 	}
 
+	if complete, err := s.isComplete(fingerprints, own, manifests); complete || err != nil {
+		return err
+	}
+
 	return s.locked(syscall.LOCK_EX, func() error {
 		needs := crateNeeds{Libraries: slices.Sorted(maps.Keys(libraries)), Lock: string(versions)}
 
@@ -293,6 +297,37 @@ func (s *store) take(root, place, manifests string) error {
 			os.Rename(unfinished, filepath.Join(s.directory, "needs", manifests)),
 		)
 	})
+}
+
+func (s *store) isComplete(fingerprints []string, own map[string]bool, manifests string) (bool, error) {
+	if _, known, err := s.needsOf(manifests); !known || err != nil {
+		return false, err
+	}
+
+	stored, err := os.ReadDir(filepath.Join(s.directory, "units"))
+	if err != nil {
+		return false, err
+	}
+
+	kept := map[string]bool{}
+	for _, unit := range stored {
+		kept[unit.Name()] = true
+	}
+
+	for _, directory := range fingerprints {
+		units, err := os.ReadDir(directory)
+		if err != nil {
+			return false, err
+		}
+
+		for _, unit := range units {
+			if !kept[unit.Name()] && !own[packageOf(unit.Name())] {
+				return false, nil
+			}
+		}
+	}
+
+	return true, nil
 }
 
 func fingerprintsBelow(place string) ([]string, error) {

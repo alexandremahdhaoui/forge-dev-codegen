@@ -153,7 +153,7 @@ func (t turn) end() error {
 	var failures []error
 
 	for _, held := range t {
-		failures = append(failures, held.Close())
+		failures = append(failures, unlock(held))
 	}
 
 	return errors.Join(failures...)
@@ -168,7 +168,7 @@ func (s *store) turnFor(manifests string) (turn, error) {
 	for number := range max(1, runtime.NumCPU()/4) {
 		held, err := lockOf(filepath.Join(s.directory, "turn-"+strconv.Itoa(number)))
 		if err != nil {
-			return nil, errors.Join(err, alone.Close())
+			return nil, errors.Join(err, unlock(alone))
 		}
 
 		if held != nil {
@@ -176,7 +176,7 @@ func (s *store) turnFor(manifests string) (turn, error) {
 		}
 	}
 
-	return nil, alone.Close()
+	return nil, unlock(alone)
 }
 
 func (s *store) wait(t testing.TB, manifests string) (crateNeeds, error) {
@@ -217,6 +217,10 @@ func (s *store) wait(t testing.TB, manifests string) (crateNeeds, error) {
 
 		return s.everything()
 	}
+}
+
+func unlock(file *os.File) error {
+	return errors.Join(syscall.Flock(int(file.Fd()), syscall.LOCK_UN), file.Close())
 }
 
 func lockOf(path string) (*os.File, error) {

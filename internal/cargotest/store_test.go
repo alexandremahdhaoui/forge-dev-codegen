@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -347,10 +348,10 @@ func TestOnlyOneTestCompilesTheLibrariesOfOneManifestAndTheTurnsAreLimited(t *te
 		t.Fatalf("a second test compiles the same libraries: %v", err)
 	}
 
-	count := 1
+	held := []turn{first}
 
-	for ; count < 1000; count++ {
-		next, err := shared.turnFor(strconv.Itoa(count))
+	for len(held) < 1000 {
+		next, err := shared.turnFor(strconv.Itoa(len(held)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -358,10 +359,12 @@ func TestOnlyOneTestCompilesTheLibrariesOfOneManifestAndTheTurnsAreLimited(t *te
 		if next == nil {
 			break
 		}
+
+		held = append(held, next)
 	}
 
-	if want := max(1, runtime.NumCPU()/4); count != want {
-		t.Fatalf("%d tests compile libraries at the same time, want %d", count, want)
+	if want := max(1, runtime.NumCPU()/4); len(held) != want {
+		t.Fatalf("%d tests compile libraries at the same time, want %d", len(held), want)
 	}
 
 	if err := first.end(); err != nil {
@@ -370,5 +373,43 @@ func TestOnlyOneTestCompilesTheLibrariesOfOneManifestAndTheTurnsAreLimited(t *te
 
 	if again, err := shared.turnFor("one"); err != nil || again == nil {
 		t.Fatalf("an ended turn never comes back: %v", err)
+	}
+}
+
+func TestATestThatCompiledNoNewLibraryNeverWaitsForTheStore(t *testing.T) {
+	t.Parallel()
+
+	shared, err := openStore(t.TempDir(), limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	root, place := crateWith(t, "", library), t.TempDir()
+	if err := configure(root, place, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if out, err := check(t, root); err != nil {
+		t.Fatalf("checking the crate: %v\n%s", err, out)
+	}
+
+	if err := shared.take(root, place, "manifests"); err != nil {
+		t.Fatal(err)
+	}
+
+	ended := make(chan error, 1)
+
+	err = shared.locked(syscall.LOCK_EX, func() error {
+		go func() { ended <- shared.take(root, place, "manifests") }()
+
+		select {
+		case err := <-ended:
+			return err
+		case <-time.After(20 * time.Second):
+			return errors.New("the test waits for the store")
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

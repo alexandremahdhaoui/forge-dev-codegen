@@ -34,7 +34,7 @@ func joinJobs(directory string, cores int) (*jobs, error) {
 		return nil, err
 	}
 
-	defer func() { _ = door.Close() }()
+	defer func() { _ = unlock(door) }()
 
 	if err := syscall.Flock(int(door.Fd()), syscall.LOCK_EX); err != nil {
 		return nil, fmt.Errorf("waiting for %s: %w", door.Name(), err)
@@ -92,5 +92,5 @@ func (j *jobs) fill(cores int) error {
 
 func (j *jobs) leave() {
 	_ = syscall.Close(j.pipe)
-	_ = j.members.Close()
+	_ = unlock(j.members)
 }
