@@ -68,8 +68,12 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 const answerOnly = `errors: { secretIsWrong: { kind: authentication, message: the secret is wrong } }
 types:
   Entry: { secret: string }
+  Guest: { greeting: string }
   Welcome: { greeting: string }
-controllers: { Session: { methods: { open: { input: Entry, answer: Welcome } } } }
+controllers:
+  Session:
+    ports: [{ kind: verifyToken, name: EntryVerifier, adapters: [secret], spec: { subject: Guest } }]
+    methods: { open: { input: Entry, answer: Welcome } }
 `
 
 func TestADriverWithoutSessionsAndAClientOfOneRpcCompile(t *testing.T) {
