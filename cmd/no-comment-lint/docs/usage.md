@@ -14,6 +14,12 @@ test:
     runner: forge://no-comment-lint
 ```
 
+## Generated files
+
+The scan skips a generated file. A file counts as generated only when its name
+starts with `zz_generated` and its first line carries the generator header. A
+`mod.rs` with this header also counts as generated.
+
 ## Output
 
 Passing tree returns zero findings. A failing tree lists every finding with

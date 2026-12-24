@@ -10,7 +10,7 @@ Fails a repo when a hand written source file carries a comment outside its allow
 
 - **Type:** `array of string`
 - **Required:** No
-- **Description:** Glob patterns excluded from the scan (default is zz_generated*, **/zz_generated*, **/docs/**)
+- **Description:** Glob patterns excluded from the scan (default is **/docs/**). The scan always skips a generated file
 
 ### `languages`
 

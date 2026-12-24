@@ -22,4 +22,4 @@ components:
           type: array
           items:
             type: string
-          description: Glob patterns excluded from the scan (default is zz_generated*, **/zz_generated*, **/docs/**)
+          description: Glob patterns excluded from the scan (default is **/docs/**). The scan always skips a generated file

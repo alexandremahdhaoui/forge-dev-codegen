@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
@@ -22,7 +23,35 @@ type Crate struct {
 	ManifestPath    string              `json:"manifest_path"`
 	Dependencies    []Dependency        `json:"dependencies"`
 	Features        map[string][]string `json:"features"`
+	Targets         []Target            `json:"targets"`
 	TargetDirectory string              `json:"-"`
+}
+
+type Target struct {
+	Kinds  []string `json:"kind"`
+	Source string   `json:"src_path"`
+}
+
+func (t Target) isLibrary() bool {
+	return !slices.ContainsFunc(t.Kinds, func(kind string) bool {
+		return slices.Contains([]string{"bench", "bin", "custom-build", "example", "test"}, kind)
+	})
+}
+
+func (c Crate) LibraryRoot() string {
+	for _, target := range c.Targets {
+		if !target.isLibrary() {
+			continue
+		}
+
+		if relative, err := filepath.Rel(filepath.Dir(c.ManifestPath), target.Source); err == nil {
+			return filepath.ToSlash(relative)
+		}
+
+		return target.Source
+	}
+
+	return ""
 }
 
 func (c Crate) IsPackage() bool {

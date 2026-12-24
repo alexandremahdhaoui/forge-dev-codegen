@@ -37,7 +37,12 @@ The engine compiles four parts of the crate with `cargo check`. The engine compi
 
 The directory `controller` holds the trait and the error of a controller in one generated file. The implementation sits in other files behind the feature `layer-controller`, so the driver run does not contain it. A controller error holds the cause as `Box<dyn std::error::Error + Send + Sync>`, so the driver run needs no adapter port.
 
-A forbidden use does not compile, because the layer that it names is absent. The compiler reads the code, so an alias, a macro or a relative path cannot hide a forbidden use. One gap stays. A `cfg` attribute other than `cfg(test)` removes code before the compiler checks a path. The engine goldenpath-lint reads the text of a layer and refuses such an attribute, also in a macro. The text search does not find a macro that builds the attribute from three or more separate pieces.
+A forbidden use does not compile, because the layer that it names is absent. The compiler reads the code, so an alias, a macro or a relative path cannot hide a forbidden use.
+
+The check stops mistakes. The check does not stop a person who changes the check itself. The engine goldenpath-lint refuses the known ways around the check, such as a `cfg` attribute other than `cfg(test)`, a library that starts in another file than `src/lib.rs` and a changed layer feature. Two gaps stay.
+
+- The engine goldenpath-lint reads the text of a layer and does not find a macro that builds a `cfg` attribute from three or more separate pieces.
+- A build script made by hand can print `cargo:rustc-cfg=feature="layer-port"` and turn a layer on in every part of the crate. No engine reads a build script made by hand.
 
 A test inside a layer follows the same rule. The test of a controller uses mocks of the ports and never a driver, an adapter or `tokio`.
 
