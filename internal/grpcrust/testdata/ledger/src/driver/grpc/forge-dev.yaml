@@ -1,0 +1,11 @@
+name: ledger
+kind: grpc
+proto:
+  specPath: ../../../api/ledger.v1.proto
+layout:
+  calls:
+    CloseAll: { method: Account.closeAll }
+    List: { method: Account.list }
+    Measure: { method: Measure.measure, request: { label: type }, reply: { label: type } }
+    Open: { method: Account.open }
+    Refuse: { method: Account.refuse }

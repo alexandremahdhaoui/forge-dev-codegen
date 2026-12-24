@@ -15,7 +15,6 @@
 package restrust
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -29,8 +28,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
-
-const clientSuffix = "_client"
 
 var cratesOfAClient = []string{"reqwest", "serde", "serde_json", "tokio"}
 
@@ -96,22 +93,17 @@ type client struct {
 	cell
 
 	module    string
-	program   controllers.Spec
 	converter *wire.Converter
 	rpcs      []cellmanifest.Rpc
 	requests  map[string]cellmanifest.Message
 }
 
-func (c cell) client(declared map[string]json.RawMessage) ([]File, cellmanifest.Manifest, error) {
+func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) {
 	manifest := cellmanifest.Manifest{}
 
-	if declared != nil {
-		return nil, manifest, fmt.Errorf("reading layout: unknown key \"calls\", a client calls no controller")
-	}
-
-	base, named := strings.CutSuffix(c.name, clientSuffix)
-	if !named || base == "" {
-		return nil, manifest, fmt.Errorf("the directory of a client is named after the program that the client calls, such as src/adapter/identity%s, not %s", clientSuffix, c.name)
+	base, err := layout.Client()
+	if err != nil {
+		return nil, manifest, err
 	}
 
 	if err := portkinds.CheckCratesOf(c.root, "a client for HTTP", cratesOfAClient); err != nil {
@@ -119,9 +111,8 @@ func (c cell) client(declared map[string]json.RawMessage) ([]File, cellmanifest.
 	}
 
 	k := client{cell: c, module: "types::" + base + "_messages", requests: map[string]cellmanifest.Message{}}
-	if err := k.readMessages(); err != nil {
-		return nil, manifest, err
-	}
+	k.converter = wire.Mirror(c.messages, func(name string) string { return "crate::" + k.module + "::" + name })
+	k.messages = k.converter.Messages
 
 	v := clientView{
 		Header: header, Trait: rustname.Pascal(c.name), Struct: rustname.Pascal(base) + "RestClient",
@@ -136,48 +127,6 @@ func (c cell) client(declared map[string]json.RawMessage) ([]File, cellmanifest.
 	}
 
 	return k.files(v)
-}
-
-func (k *client) readMessages() error {
-	for name, m := range k.messages {
-		t := controllers.Type{Name: rustname.Pascal(name)}
-
-		for at := range m.Fields {
-			shape := withoutValues(m.Fields[at].Shape)
-			m.Fields[at].Shape = shape
-			t.Fields = append(t.Fields, controllers.Field{Name: m.Fields[at].Name, Ident: m.Fields[at].Ident, Shape: ownShape(shape)})
-		}
-
-		k.program.Types = append(k.program.Types, t)
-	}
-
-	k.converter = &wire.Converter{Program: &k.program, Messages: k.messages, Path: k.path}
-
-	return nil
-}
-
-func (k *client) path(name string) string { return "crate::" + k.module + "::" + name }
-
-func withoutValues(s wire.Shape) wire.Shape {
-	s.Values = nil
-
-	if s.Item != nil {
-		item := withoutValues(*s.Item)
-		s.Item = &item
-	}
-
-	return s
-}
-
-func ownShape(s wire.Shape) controllers.Shape {
-	own := controllers.Shape{Kind: s.Kind, Type: rustname.Pascal(s.Type)}
-
-	if s.Item != nil {
-		item := ownShape(*s.Item)
-		own.Item = &item
-	}
-
-	return own
 }
 
 func (k *client) addOperation(v *clientView, op Operation) error {

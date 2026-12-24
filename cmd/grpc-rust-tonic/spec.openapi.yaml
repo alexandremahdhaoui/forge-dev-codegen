@@ -14,7 +14,7 @@ components:
       properties:
         name:
           type: string
-          description: The service name. The crates are <name>-core and <name>-app.
+          description: The name of the program.
         version:
           type: string
           description: The service version.
@@ -33,20 +33,20 @@ components:
         layout:
           type: object
           additionalProperties: true
-          description: The kind's layout. cell names the module directory and defaults to grpc. side is server, client or both and defaults to both. The server side is the tonic driver and the controller trait. The client side is the client port and the tonic adapter. Both sides carry the message types. ports names the ports this cell's controller consumes, each one a port another cell provides, and is refused on a client cell.
+          description: The layout of the cell. calls names the controller method that answers each rpc, and only a driver has calls. cell repeats the name of the directory and may be left out.
         runtime:
           type: object
           additionalProperties: true
           description: The runnable inputs. Unused here.
         protoSpec:
           type: string
-          description: The raw proto3 document. Its package, messages and services decide everything emitted.
+          description: The raw proto3 document. It defines the outside model, and controllers.yaml defines the types of the program.
         checksum:
           type: string
           description: The source checksum forge-dev computed.
         srcDir:
           type: string
-          description: The cell directory. Every emitted path is relative to it.
+          description: The directory of the cell. A cell in src/driver becomes a driver and a cell in src/adapter becomes a client. Every emitted path is relative to this directory.
       required:
         - name
         - kind

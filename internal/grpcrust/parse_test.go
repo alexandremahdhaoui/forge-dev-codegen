@@ -407,3 +407,33 @@ message Group {
 		t.Fatalf("want a field number 0 error, got %v", err)
 	}
 }
+
+const rosterProto = `
+syntax = "proto3";
+
+package songe.roster.v1;
+
+service Roster {
+  rpc List(ListRequest) returns (ListReply);
+  rpc Forget(ForgetRequest) returns (ForgetReply);
+}
+
+message ForgetRequest {
+  string id = 1;
+}
+
+message ForgetReply {}
+
+message ListRequest {
+  repeated string ids = 1;
+}
+
+message ListReply {
+  repeated Entry entries = 1;
+}
+
+message Entry {
+  string id = 1;
+  uint64 seen = 2;
+}
+`

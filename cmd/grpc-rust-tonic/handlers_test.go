@@ -16,127 +16,87 @@ package main
 
 import (
 	"context"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
-const smallProto = `
-syntax = "proto3";
+const program = "../../internal/grpcrust/testdata/ledger"
 
-package songe.hello.v1;
+func inputOf(t *testing.T, cell string) GenerateInput {
+	t.Helper()
 
-service Hello {
-  rpc Ping(PingRequest) returns (PingReply);
+	root := programtest.Copy(t, program)
+
+	return GenerateInput{
+		Name: "ledger", Kind: "grpc", Language: "rust",
+		ProtoSpec: programtest.Read(t, root, "api/ledger.v1.proto"),
+		SrcDir:    filepath.Join(root, cell),
+	}
 }
-
-message PingRequest {
-  string message = 1;
-}
-
-message PingReply {
-  string message = 1;
-}
-`
 
 func TestTheEngineFillsTheGrpcRustCellOnly(t *testing.T) {
-	generate := NewHandlers().Generate
-
-	if _, err := generate(context.Background(), GenerateInput{Name: "svc", Kind: "rest-api", ProtoSpec: smallProto}); err == nil {
-		t.Error("the rest-api kind must be refused")
-	}
-
-	if _, err := generate(context.Background(), GenerateInput{Name: "svc", Kind: "grpc", Language: "go", ProtoSpec: smallProto}); err == nil {
-		t.Error("the go language must be refused")
-	}
-
-	out, err := generate(context.Background(), GenerateInput{Name: "svc", Kind: "grpc", Language: "rust", ProtoSpec: smallProto})
-	if err != nil {
-		t.Fatalf("generating: %v", err)
-	}
-
-	if len(out.Files) == 0 {
-		t.Fatal("no files answered")
-	}
-}
-
-func TestTheLayoutCellNamesTheModuleTheCrateMounts(t *testing.T) {
-	out, err := NewHandlers().Generate(context.Background(), GenerateInput{
-		Name: "svc", Kind: "grpc", ProtoSpec: smallProto,
-		Layout: map[string]interface{}{"cell": "wire"},
-	})
-	if err != nil {
-		t.Fatalf("generating: %v", err)
-	}
-
-	for _, f := range out.Files {
-		if f.Path != "zz_generated_build.rs" {
-			continue
-		}
-
-		if !strings.Contains(f.Content, "src/wire/proto") {
-			t.Fatalf("the build script does not read the cell name\n%s", f.Content)
-		}
-	}
-}
-
-func TestEveryAnsweredPathStaysInsideTheCellDirectory(t *testing.T) {
-	out, err := NewHandlers().Generate(context.Background(), GenerateInput{
-		Name: "svc", Kind: "grpc", ProtoSpec: smallProto,
-	})
-	if err != nil {
-		t.Fatalf("generating: %v", err)
-	}
-
-	for _, f := range out.Files {
-		if strings.HasPrefix(f.Path, "..") || strings.HasPrefix(f.Path, "/") {
-			t.Errorf("%s reaches above the cell directory", f.Path)
-		}
-	}
-}
-
-func TestTheCellHoldsOneCrateWorthOfLayersAndNoHandDirectory(t *testing.T) {
-	out, err := NewHandlers().Generate(context.Background(), GenerateInput{
-		Name: "svc", Kind: "grpc", ProtoSpec: smallProto,
-	})
-	if err != nil {
-		t.Fatalf("generating: %v", err)
-	}
-
-	got := map[string]bool{}
-	for _, f := range out.Files {
-		got[f.Path] = true
-	}
-
-	for _, path := range []string{
-		"adapter/zz_generated_hello_grpc_client.rs",
-		"controller/zz_generated_hello_controller.rs",
-		"driver/zz_generated_hello_grpc_driver.rs",
-		"port/zz_generated_hello_client.rs",
-		"types/zz_generated_hello_messages.rs",
-		"zz_generated_build.rs",
-		"zz_generated_cell.yaml",
+	for change, input := range map[string]func(*GenerateInput){
+		"rest-api": func(input *GenerateInput) { input.Kind = "rest-api" },
+		"go":       func(input *GenerateInput) { input.Language = "go" },
 	} {
-		if !got[path] {
-			t.Errorf("the cell did not answer %s", path)
-		}
-	}
+		refused := inputOf(t, "src/adapter/ledger_client")
+		input(&refused)
 
-	for _, f := range out.Files {
-		if strings.Contains(f.Path, "hand") {
-			t.Errorf("%s belongs to a hand directory, which is gone", f.Path)
+		if _, err := NewHandlers().Generate(context.Background(), refused); err == nil || !strings.Contains(err.Error(), change) {
+			t.Errorf("%s was not refused by name: %v", change, err)
 		}
 	}
 }
 
-func TestTheAnswerDeclaresThatItCarriesACellManifest(t *testing.T) {
-	out, err := NewHandlers().Generate(context.Background(), GenerateInput{
-		Name: "svc", Kind: "grpc", ProtoSpec: smallProto,
-	})
-	if err != nil {
-		t.Fatalf("generating: %v", err)
-	}
+func TestTheDirectoryOfTheCellDecidesBetweenAClientAndADriver(t *testing.T) {
+	entry := func(method string) map[string]any { return map[string]any{"method": method} }
+	renamed := map[string]any{"label": "type"}
+	calls := map[string]any{"calls": map[string]any{
+		"CloseAll": entry("Account.closeAll"), "List": entry("Account.list"), "Open": entry("Account.open"), "Refuse": entry("Account.refuse"),
+		"Measure": map[string]any{"method": "Measure.measure", "request": renamed, "reply": renamed},
+	}}
 
-	if !out.Manifest {
-		t.Error("the answer does not declare a manifest")
+	for cell, tc := range map[string]struct {
+		layout map[string]any
+		holds  string
+	}{
+		"src/adapter/ledger_client": {nil, "pub struct LedgerGrpcClient {"},
+		"src/driver/grpc":           {calls, "pub struct GrpcDriver {"},
+	} {
+		input := inputOf(t, cell)
+		input.Layout = tc.layout
+
+		out, err := NewHandlers().Generate(context.Background(), input)
+		if err != nil {
+			t.Fatalf("generating %s: %v", cell, err)
+		}
+
+		paths := []string{}
+
+		for _, f := range out.Files {
+			paths = append(paths, f.Path)
+
+			if f.Path == "mod.rs" && !strings.Contains(f.Content, tc.holds) {
+				t.Errorf("%s lacks %q\n%s", cell, tc.holds, f.Content)
+			}
+		}
+
+		slices.Sort(paths)
+
+		if want := []string{"mod.rs", "zz_generated_build.rs", "zz_generated_cell.yaml", "zz_generated_ledger.proto", "zz_generated_wire.rs"}; !slices.Equal(paths, want) || !out.Manifest {
+			t.Errorf("%s has the files %v, want %v", cell, paths, want)
+		}
+	}
+}
+
+func TestACellInAnyOtherDirectoryIsRefused(t *testing.T) {
+	for _, cell := range []string{"src/grpc", "src/driver/grpc/v1", "grpc"} {
+		if _, err := NewHandlers().Generate(context.Background(), inputOf(t, cell)); err == nil || !strings.Contains(err.Error(), "src/driver") {
+			t.Errorf("the cell %s was not refused with the right place: %v", cell, err)
+		}
 	}
 }

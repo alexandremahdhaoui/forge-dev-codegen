@@ -14,8 +14,6 @@
 
 package grpcrust
 
-import "github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
-
 type FieldKind string
 
 const (
@@ -55,10 +53,8 @@ type Spec struct {
 }
 
 type Options struct {
-	Service string
-	Cell    string
-	Side    string
-	Ports   []layoutports.Spec
+	SrcDir string
+	Layout map[string]any
 }
 
 type File struct {

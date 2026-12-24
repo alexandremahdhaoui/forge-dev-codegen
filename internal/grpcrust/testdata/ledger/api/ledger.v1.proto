@@ -1,0 +1,66 @@
+syntax = "proto3";
+
+package sample.ledger.v1;
+
+service Ledger {
+  rpc Measure(Measures) returns (Measures);
+  rpc Open(OpenRequest) returns (Account);
+  rpc List(ListRequest) returns (Accounts);
+  rpc Refuse(RefuseRequest) returns (RefuseReply);
+  rpc CloseAll(CloseAllRequest) returns (CloseAllReply);
+}
+
+message Measures {
+  bool flag = 1;
+  bytes raw = 2;
+  double ratio = 3;
+  float share = 4;
+  fixed32 fixed_small = 5;
+  fixed64 fixed_large = 6;
+  int32 small = 7;
+  int64 large = 8;
+  sfixed32 signed_fixed_small = 9;
+  sfixed64 signed_fixed_large = 10;
+  sint32 signed_small = 11;
+  sint64 signed_large = 12;
+  uint32 count = 13;
+  uint64 total = 14;
+  string type = 15;
+}
+
+message Owner {
+  string name = 1;
+  repeated string aliases = 2;
+}
+
+message OpenRequest {
+  string account_id = 1;
+  Owner owner = 2;
+  Owner deputy = 3;
+  repeated Owner heirs = 4;
+  string mood = 5;
+}
+
+message Account {
+  string account_id = 1;
+  Owner owner = 2;
+  Owner deputy = 3;
+  repeated Owner heirs = 4;
+  string mood = 5;
+}
+
+message ListRequest {}
+
+message Accounts {
+  repeated Account accounts = 1;
+}
+
+message RefuseRequest {
+  string reason = 1;
+}
+
+message RefuseReply {}
+
+message CloseAllRequest {}
+
+message CloseAllReply {}

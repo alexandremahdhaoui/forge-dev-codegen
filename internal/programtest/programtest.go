@@ -28,6 +28,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
@@ -37,6 +38,7 @@ type cell struct {
 	Name    string         `json:"name"`
 	Kind    string         `json:"kind"`
 	OpenAPI specPath       `json:"openapi"`
+	Proto   specPath       `json:"proto"`
 	Wiring  specPath       `json:"wiring"`
 	Layout  map[string]any `json:"layout"`
 }
@@ -112,19 +114,27 @@ func GenerateCell(t *testing.T, root, name string) (map[string]string, error) {
 	directory := filepath.Join("src", name)
 	c := readCell(t, root, directory)
 	files := map[string]string{}
+	cellDir := filepath.Join(root, directory)
 
 	switch c.Kind {
 	case "rest":
-		emitted, err := restrust.Generate([]byte(Read(t, root, filepath.Join(directory, c.OpenAPI.SpecPath))), restrust.Options{
-			SrcDir: filepath.Join(root, directory), Layout: c.Layout,
-		})
+		emitted, err := restrust.Generate([]byte(Read(t, cellDir, c.OpenAPI.SpecPath)), restrust.Options{SrcDir: cellDir, Layout: c.Layout})
+		for _, f := range emitted {
+			files[filepath.Join(directory, f.Path)] = f.Content
+		}
+
+		return files, err
+	case "grpc":
+		emitted, err := grpcrust.Generate([]byte(Read(t, cellDir, c.Proto.SpecPath)), grpcrust.Options{SrcDir: cellDir, Layout: c.Layout})
 		for _, f := range emitted {
 			files[filepath.Join(directory, f.Path)] = f.Content
 		}
 
 		return files, err
 	default:
-		return files, nil
+		t.Fatalf("the cell %s has the kind %q, which this helper cannot generate", name, c.Kind)
+
+		return nil, nil
 	}
 }
 

@@ -1,0 +1,175 @@
+#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
+
+use std::sync::Arc;
+
+use ledger::adapter::ledger_client::{LedgerGrpcClient, LedgerGrpcClientConfig};
+use ledger::controller::{
+    AccountControllerImpl, AccountControllerPorts, ControllerError, MeasureController, MeasureControllerImpl,
+    MeasureControllerPorts,
+};
+use ledger::driver::grpc::{GrpcDriver, GrpcDriverConfig};
+use ledger::port::ledger_client::{LedgerClient, LedgerClientError};
+use ledger::types::ledger_messages::{
+    CloseAllReply, CloseAllRequest, ListRequest, Measures as MeasuresMessage, OpenRequest, Owner, RefuseRequest,
+};
+use ledger::types::measures::Measures;
+
+struct Broken;
+
+impl MeasureController for Broken {
+    fn measure(&self, input: Measures) -> Result<Measures, ControllerError> {
+        Ok(Measures {
+            small: i64::from(i32::MAX) + 1,
+            ..input
+        })
+    }
+}
+
+async fn client_of(measures: Arc<dyn MeasureController>) -> LedgerGrpcClient {
+    let accounts = Arc::new(AccountControllerImpl::new(AccountControllerPorts {}));
+    let mut driver = GrpcDriver::new(GrpcDriverConfig::default(), accounts, measures);
+    driver.bind().await.unwrap();
+
+    let endpoint = format!("http://127.0.0.1:{}", driver.local_port().unwrap());
+
+    tokio::spawn(async move { driver.serve().await.unwrap() });
+
+    LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint }).unwrap()
+}
+
+async fn client() -> LedgerGrpcClient {
+    client_of(Arc::new(MeasureControllerImpl::new(MeasureControllerPorts {}))).await
+}
+
+fn measures() -> MeasuresMessage {
+    MeasuresMessage {
+        flag: true,
+        raw: vec![0, 255],
+        ratio: 1.5,
+        share: 0.25,
+        fixed_small: u32::MAX,
+        fixed_large: 1 << 40,
+        small: i32::MIN,
+        large: i64::MIN,
+        signed_fixed_small: i32::MAX,
+        signed_fixed_large: i64::MAX,
+        signed_small: -1,
+        signed_large: -2,
+        count: 3,
+        total: i64::MAX.unsigned_abs(),
+        r#type: " text ".to_string(),
+    }
+}
+
+fn owner(name: &str) -> Owner {
+    Owner {
+        name: name.to_string(),
+        aliases: vec!["one".to_string(), "two".to_string()],
+    }
+}
+
+fn open(owner: Option<Owner>, deputy: Option<Owner>, mood: &str) -> OpenRequest {
+    OpenRequest {
+        account_id: "one".to_string(),
+        heirs: owner.iter().cloned().collect(),
+        owner,
+        deputy,
+        mood: mood.to_string(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_scalar_comes_back_as_it_was_sent() {
+    assert_eq!(client().await.measure(measures()).unwrap(), measures());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_inside_a_message_and_a_list_of_messages_come_back() {
+    let client = client().await;
+
+    for deputy in [None, Some(owner("Bob"))] {
+        let account = client.open(open(Some(owner("Ada")), deputy.clone(), "calm")).unwrap();
+
+        assert_eq!(account.account_id, "one");
+        assert_eq!(account.owner, Some(owner("Ada")));
+        assert_eq!(account.deputy, deputy);
+        assert_eq!(account.heirs, [owner("Ada")]);
+        assert_eq!(account.mood, "calm");
+    }
+
+    let accounts = client.list(ListRequest {}).unwrap().accounts;
+    assert_eq!((accounts.len(), accounts[0].mood.as_str()), (1, "very-loud"));
+
+    assert_eq!(client.close_all(CloseAllRequest {}).unwrap(), CloseAllReply {});
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_that_the_type_of_the_program_cannot_hold_is_refused_naming_its_field() {
+    let client = client().await;
+    let invalid = |error: LedgerClientError, wanted: &str| match error {
+        LedgerClientError::Invalid { message, .. } => assert_eq!(message, wanted),
+        other => panic!("wanted an invalid request, got {other:?}"),
+    };
+
+    invalid(
+        client.open(open(None, None, "calm")).unwrap_err(),
+        r#"validating "owner": the field is missing"#,
+    );
+    invalid(
+        client.open(open(Some(owner("Ada")), None, "wild")).unwrap_err(),
+        r#"validating "mood": the value is not one of calm, very-loud"#,
+    );
+    invalid(
+        client
+            .measure(MeasuresMessage {
+                total: u64::MAX,
+                ..measures()
+            })
+            .unwrap_err(),
+        r#"validating "total": the number is out of range"#,
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_that_the_message_cannot_hold_is_an_internal_error_without_its_cause() {
+    let error = client_of(Arc::new(Broken)).await.measure(measures()).unwrap_err();
+
+    assert!(
+        matches!(&error, LedgerClientError::Runtime { operation, message, source: None } if operation == "Measure" && message == "internal error"),
+        "{error:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_reads_back_every_kind_of_an_error() {
+    let client = client().await;
+    let refuse = |reason: &str| {
+        client
+            .refuse(RefuseRequest {
+                reason: reason.to_string(),
+            })
+            .unwrap_err()
+    };
+
+    assert!(matches!(refuse("Authentication"), LedgerClientError::Authentication { .. }));
+    assert!(matches!(refuse("Authorization"), LedgerClientError::Authorization { .. }));
+    assert!(
+        matches!(refuse("NotFound"), LedgerClientError::NotFound { operation, message } if operation == "Refuse" && message == r#"no account has the id "one""#)
+    );
+    assert!(matches!(refuse("Invalid"), LedgerClientError::Invalid { .. }));
+    assert!(matches!(refuse("Semantic"), LedgerClientError::Semantic { .. }));
+    assert!(matches!(refuse("RateLimited"), LedgerClientError::RateLimited { .. }));
+    assert!(matches!(refuse("other"), LedgerClientError::NotImplemented { .. }));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_does_not_answer_is_a_runtime_error_that_keeps_its_cause() {
+    let endpoint = "http://127.0.0.1:1".to_string();
+    let client = LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint }).unwrap();
+
+    let error = client.list(ListRequest {}).unwrap_err();
+    assert!(
+        matches!(&error, LedgerClientError::Runtime { message, source: Some(_), .. } if message.starts_with("Unavailable: ")),
+        "{error:?}"
+    );
+}

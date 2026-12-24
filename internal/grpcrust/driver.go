@@ -1,0 +1,307 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package grpcrust
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+)
+
+type controllerView struct {
+	Trait string
+	Ident string
+}
+
+var cratesOfADriver = []string{"prost", "thiserror", "tokio", "tonic", "tonic-prost"}
+
+func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) {
+	manifest := cellmanifest.Manifest{}
+
+	if err := portkinds.CheckCratesOf(c.root, "a driver for gRPC", cratesOfADriver); err != nil {
+		return nil, manifest, err
+	}
+
+	program, err := controllers.Read(c.root)
+	if err != nil {
+		return nil, manifest, err
+	}
+
+	surface := make([]string, 0, len(c.service.Rpcs))
+	for _, r := range c.service.Rpcs {
+		surface = append(surface, r.Name)
+	}
+
+	bound, called, err := wire.Bind(layout.Calls, "rpc", surface, program)
+	if err != nil {
+		return nil, manifest, err
+	}
+
+	traits, err := program.Traits(called)
+	if err != nil {
+		return nil, manifest, err
+	}
+
+	converter := wire.For(program, messagesOf(c.spec, c.module))
+	view := c.protoView()
+	rpcs := make([]rpcView, 0, len(c.service.Rpcs))
+
+	for _, r := range c.service.Rpcs {
+		handler, err := c.handler(r, bound[r.Name], converter)
+		if err != nil {
+			return nil, manifest, fmt.Errorf("rpc %s calls %s.%s: %w", r.Name, bound[r.Name].Controller.Name, bound[r.Name].Method.Name, err)
+		}
+
+		view["UsesInvalid"] = view["UsesInvalid"] == true || strings.Contains(strings.Join(handler.Lines, ""), "invalid_value(")
+		rpcs = append(rpcs, handler)
+	}
+
+	declared := make([]controllerView, 0, len(traits))
+	for _, trait := range traits {
+		declared = append(declared, controllerView{Trait: trait, Ident: rustname.Snake(trait)})
+	}
+
+	view["Rpcs"], view["Controllers"], view["DefaultAddress"] = rpcs, declared, DefaultAddress
+
+	files, err := c.filesOf("driver", view, converter)
+
+	manifest.Provides.Drivers = []cellmanifest.Driver{{
+		Name: c.name, Type: "GrpcDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Calls: called,
+		Config: map[string]cellmanifest.ConfigField{
+			"addr": {Type: cellmanifest.FieldTypeString, Default: DefaultAddress, Description: "The host and port the grpc driver binds"},
+		},
+	}}
+
+	return files, manifest, err
+}
+
+func checkForm(r Rpc, method controllers.Method, reply wire.Message) error {
+	switch {
+	case method.Changes:
+		return fmt.Errorf("the method changes something, and only a command can show the changes and ask")
+	case method.Subject:
+		return fmt.Errorf("the method needs a subject, and a gRPC request carries no ticket")
+	case method.Stream != "":
+		return fmt.Errorf("the method gives a stream, and the rpc answers one message")
+	case method.Answer == nil && len(reply.Fields) > 0:
+		return fmt.Errorf("the rpc answers %s, and the method has no answer", r.Response)
+	default:
+		return nil
+	}
+}
+
+func (c cell) handler(r Rpc, call wire.BoundCall, converter *wire.Converter) (rpcView, error) {
+	request, reply := converter.Messages[r.Request], converter.Messages[r.Response]
+	if err := checkForm(r, call.Method, reply); err != nil {
+		return rpcView{}, err
+	}
+
+	handler := c.rpc(r)
+	handler.Parameter = "_request"
+
+	sources := make([]wire.Source, 0, len(request.Fields))
+	for _, f := range request.Fields {
+		sources = append(sources, wire.Source{Field: f, Place: r.Request + "." + f.Name, Expr: "message." + f.Ident})
+	}
+
+	if len(sources) > 0 {
+		handler.Parameter = "request"
+		handler.Lines = []string{"let message = request.into_inner();"}
+	}
+
+	argument, err := converter.Argument(sources, call, func(place string) string { return fmt.Sprintf("|cause| invalid_value(%q, &cause)", place) })
+	if err != nil {
+		return rpcView{}, err
+	}
+
+	called := fmt.Sprintf("self.%s.%s(%s).map_err(status_of)?;", rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, argument)
+
+	if len(reply.Fields) == 0 {
+		handler.Lines = append(handler.Lines, called)
+		handler.Answer = "pb::" + handler.Response + " {}"
+
+		return handler, nil
+	}
+
+	handler.Lines = append(handler.Lines, "let answer = "+called)
+	handler.Answer, err = converter.Answer("answer", *call.Method.Answer, call.Reply, r.Response, func(string) string { return "|cause| internal_error(&cause)" })
+
+	return handler, err
+}
+
+const driverTemplate = `
+{{- define "driver" -}}
+{{ .Header }}
+
+use std::sync::Arc;
+
+use crate::controller::{ {{- range .Controllers }}{{ .Trait }}, {{ end }}ControllerError, ErrorKind};
+{{ template "pb" . }}
+{{- if .UsesInvalid }}
+fn invalid_value(name: &str, cause: &str) -> tonic::Status {
+    tonic::Status::new(tonic::Code::InvalidArgument, format!("validating {name:?}: {cause}"))
+}
+{{ end }}
+fn internal_error(cause: &impl std::fmt::Debug) -> tonic::Status {
+    eprintln!("{cause:?}");
+
+    tonic::Status::new(tonic::Code::{{ .Runtime.GrpcCode }}, "internal error")
+}
+
+fn status_of(error: ControllerError) -> tonic::Status {
+    let code = match error.kind() {
+        ErrorKind::{{ .Runtime.Variant }} => return internal_error(&error),
+{{- range .Taxonomy }}
+        ErrorKind::{{ .Variant }} => tonic::Code::{{ .GrpcCode }},
+{{- end }}
+    };
+
+    tonic::Status::new(code, error.to_string())
+}
+
+pub struct GrpcDriverConfig {
+    pub addr: String,
+}
+
+impl Default for GrpcDriverConfig {
+    fn default() -> Self {
+        Self {
+            addr: "{{ .DefaultAddress }}".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum GrpcDriverError {
+    #[error("binding the grpc driver to {address:?}")]
+    Bind {
+        address: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("reading the port the grpc driver bound on {address:?}")]
+    Port {
+        address: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("serving grpc on {address:?}")]
+    Serve {
+        address: String,
+        #[source]
+        source: tonic::transport::Error,
+    },
+    #[error("using the grpc driver for {address:?}: it is not bound yet")]
+    NotBound { address: String },
+}
+
+#[derive(Clone)]
+struct GrpcService {
+{{- range .Controllers }}
+    {{ .Ident }}: Arc<dyn {{ .Trait }}>,
+{{- end }}
+}
+
+pub struct GrpcDriver {
+    config: GrpcDriverConfig,
+    service: GrpcService,
+    incoming: Option<tonic::transport::server::TcpIncoming>,
+}
+
+impl GrpcDriver {
+    pub fn new(config: GrpcDriverConfig{{ range .Controllers }}, {{ .Ident }}: Arc<dyn {{ .Trait }}>{{ end }}) -> Self {
+        Self {
+            config,
+            service: GrpcService {
+{{- range .Controllers }}
+                {{ .Ident }},
+{{- end }}
+            },
+            incoming: None,
+        }
+    }
+
+    pub async fn bind(&mut self) -> Result<(), GrpcDriverError> {
+        let listener = tokio::net::TcpListener::bind(&self.config.addr)
+            .await
+            .map_err(|source| GrpcDriverError::Bind {
+                address: self.config.addr.clone(),
+                source,
+            })?;
+
+        self.incoming = Some(tonic::transport::server::TcpIncoming::from(listener));
+
+        Ok(())
+    }
+
+    pub fn local_port(&self) -> Result<u16, GrpcDriverError> {
+        let incoming = self
+            .incoming
+            .as_ref()
+            .ok_or_else(|| GrpcDriverError::NotBound {
+                address: self.config.addr.clone(),
+            })?;
+
+        incoming
+            .local_addr()
+            .map(|addr| addr.port())
+            .map_err(|source| GrpcDriverError::Port {
+                address: self.config.addr.clone(),
+                source,
+            })
+    }
+
+    pub fn announce(&self) -> Result<(), GrpcDriverError> {
+        println!("LISTENING_GRPC {}", self.local_port()?);
+
+        Ok(())
+    }
+
+    pub async fn serve(self) -> Result<(), GrpcDriverError> {
+        let address = self.config.addr.clone();
+
+        let incoming = self.incoming.ok_or(GrpcDriverError::NotBound {
+            address: address.clone(),
+        })?;
+
+        tonic::transport::Server::builder()
+            .add_service(pb::{{ .ServerModule }}::{{ .Service }}Server::new(self.service))
+            .serve_with_incoming(incoming)
+            .await
+            .map_err(|source| GrpcDriverError::Serve { address, source })
+    }
+}
+
+#[tonic::async_trait]
+impl pb::{{ .ServerModule }}::{{ .Service }} for GrpcService {
+{{- range $i, $rpc := .Rpcs }}
+{{- if $i }}
+{{ end }}
+    async fn {{ .Ident }}(&self, {{ .Parameter }}: tonic::Request<pb::{{ .Request }}>) -> Result<tonic::Response<pb::{{ .Response }}>, tonic::Status> {
+{{- range .Lines }}
+        {{ . }}
+{{- end }}
+
+        Ok(tonic::Response::new({{ .Answer }}))
+    }
+{{- end }}
+}
+{{ end -}}
+`

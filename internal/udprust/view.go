@@ -243,7 +243,7 @@ func buildMessageView(m grpcrust.Message) messageView {
 	mv := messageView{Name: rustname.Pascal(m.Name)}
 
 	for _, f := range m.Fields {
-		rustType := grpcrust.ScalarRustType(f.Scalar)
+		rustType := crateports.ScalarRustType(f.Scalar)
 		if f.Kind == grpcrust.FieldMessage {
 			rustType = "Option<" + rustname.Pascal(f.Message) + ">"
 		}

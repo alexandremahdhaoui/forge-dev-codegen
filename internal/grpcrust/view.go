@@ -16,118 +16,65 @@ package grpcrust
 
 import (
 	"fmt"
-	"sort"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-type fieldView struct {
-	Ident    string
-	CoreType string
-	PbType   string
-	ToCore   string
-	ToPb     string
+type kindOfScalar struct {
+	kind controllers.Kind
+	rust string
 }
 
-type messageView struct {
-	Name    string
-	Binding string
-	Fields  []fieldView
+var kindsOfScalars = map[string]kindOfScalar{
+	"bool":     {kind: controllers.Boolean},
+	"bytes":    {kind: controllers.Bytes},
+	"double":   {kind: controllers.Number},
+	"fixed32":  {kind: controllers.Integer, rust: "u32"},
+	"fixed64":  {kind: controllers.Integer, rust: "u64"},
+	"float":    {kind: controllers.Number, rust: "f32"},
+	"int32":    {kind: controllers.Integer, rust: "i32"},
+	"int64":    {kind: controllers.Integer},
+	"sfixed32": {kind: controllers.Integer, rust: "i32"},
+	"sfixed64": {kind: controllers.Integer},
+	"sint32":   {kind: controllers.Integer, rust: "i32"},
+	"sint64":   {kind: controllers.Integer},
+	"string":   {kind: controllers.String},
+	"uint32":   {kind: controllers.Integer, rust: "u32"},
+	"uint64":   {kind: controllers.Integer, rust: "u64"},
 }
 
-const (
-	messageBinding = "v"
-	ignoredBinding = "_"
-)
+func messagesOf(spec *Spec, module string) map[string]wire.Message {
+	messages := map[string]wire.Message{}
 
-type rpcView struct {
-	Ident      string
-	Name       string
-	Request    string
-	Response   string
-	PbRequest  string
-	PbResponse string
-}
+	for _, m := range spec.Messages {
+		message := wire.Message{Name: m.Name, Rust: module + "::pb::" + rustname.Pascal(m.Name)}
 
-type portView struct {
-	Name  string
-	Snake string
-	Field string
-}
-
-func buildPortViews(specs []layoutports.Spec) ([]portView, error) {
-	views := make([]portView, 0, len(specs))
-	seen := map[string]bool{}
-
-	for _, spec := range specs {
-		if !spec.NamesAForeignPort() {
-			return nil, fmt.Errorf(
-				"naming the controller ports: %q declares more than its name, grpc-rust-tonic writes no port of its own, so every entry names a port another cell provides",
-				spec.Name,
-			)
+		for _, f := range m.Fields {
+			message.Fields = append(message.Fields, wire.Field{Name: f.Name, Ident: rustname.RustIdent(f.Name), Shape: shapeOf(f)})
 		}
 
-		if !rustname.IsPascalIdent(spec.Name) {
-			return nil, fmt.Errorf(
-				"naming the controller ports: %q is not a Pascal case Rust ident, a port name starts with an upper case letter and holds letters and digits",
-				spec.Name,
-			)
-		}
-
-		if seen[spec.Name] {
-			return nil, fmt.Errorf("naming the controller ports: %q is named twice, name a port once", spec.Name)
-		}
-
-		seen[spec.Name] = true
-
-		views = append(views, portView{
-			Name:  spec.Name,
-			Snake: rustname.Snake(spec.Name),
-			Field: rustname.Snake(spec.Name),
-		})
+		messages[m.Name] = message
 	}
 
-	return views, nil
+	return messages
 }
 
-type serviceView struct {
-	Header           string
-	Ports            []portView
-	Package          string
-	Cell             string
-	CratePath        string
-	ModulePrefix     string
-	ServicePascal    string
-	ServiceSnake     string
-	ClientTrait      string
-	ClientError      string
-	ClientStruct     string
-	ClientConfig     string
-	ClientSetupError string
-	ClientModule     string
-	ClientName       string
-	DriverStruct     string
-	DriverConfig     string
-	DriverError      string
-	DriverService    string
-	DriverModule     string
-	DriverName       string
-	DefaultAddress   string
-	ControllerSnake  string
-	ControllerTrait  string
-	ControllerError  string
-	PbClientMod      string
-	PbServerMod      string
-	Messages         []messageView
-	Rpcs             []rpcView
-	TraitTypes       []string
-	AllTypes         []string
-	Runtime          taxonomy.Member
-	Taxonomy         []taxonomy.Member
-	ManifestRpcs     []cellmanifest.Rpc
+func shapeOf(f Field) wire.Shape {
+	shape := wire.Shape{Kind: controllers.Named, Type: f.Message, Missing: !f.Repeated}
+
+	if f.Kind == FieldScalar {
+		scalar := kindsOfScalars[f.Scalar]
+		shape = wire.Shape{Kind: scalar.kind, Scalar: scalar.rust}
+	}
+
+	if f.Repeated {
+		return wire.Shape{Kind: controllers.List, Item: &shape}
+	}
+
+	return shape
 }
 
 func manifestMessage(spec *Spec, name, module string) (cellmanifest.Message, error) {
@@ -153,103 +100,12 @@ func manifestMessage(spec *Spec, name, module string) (cellmanifest.Message, err
 	return out, nil
 }
 
-func manifestRpcs(spec *Spec, svc Service, module string) ([]cellmanifest.Rpc, error) {
-	rpcs := make([]cellmanifest.Rpc, 0, len(svc.Rpcs))
-
-	for _, r := range svc.Rpcs {
-		request, err := manifestMessage(spec, r.Request, module)
-		if err != nil {
-			return nil, fmt.Errorf("building service %q: %w", svc.Name, err)
-		}
-
-		reply, err := manifestMessage(spec, r.Response, module)
-		if err != nil {
-			return nil, fmt.Errorf("building service %q: %w", svc.Name, err)
-		}
-
-		rpcs = append(rpcs, cellmanifest.Rpc{Name: r.Name, Request: request, Reply: reply})
-	}
-
-	return rpcs, nil
-}
-
-func ScalarRustType(kind string) string {
-	switch kind {
-	case "double":
-		return "f64"
-	case "float":
-		return "f32"
-	case "int32", "sint32", "sfixed32":
-		return "i32"
-	case "int64", "sint64", "sfixed64":
-		return "i64"
-	case "uint32", "fixed32":
-		return "u32"
-	case "uint64", "fixed64":
-		return "u64"
-	case "bool":
-		return "bool"
-	case "string":
-		return "String"
-	case "bytes":
-		return "Vec<u8>"
-	default:
-		return "String"
-	}
-}
-
-func buildMessageView(m Message) messageView {
-	mv := messageView{Name: rustname.Pascal(m.Name), Binding: ignoredBinding}
-
-	for _, f := range m.Fields {
-		mv.Binding = messageBinding
-		mv.Fields = append(mv.Fields, buildFieldView(f))
-	}
-
-	return mv
-}
-
-func buildFieldView(f Field) fieldView {
-	ident := rustname.RustIdent(f.Name)
-	moved := messageBinding + "." + ident
-
-	if f.Kind == FieldScalar {
-		t := ScalarRustType(f.Scalar)
-		if f.Repeated {
-			t = "Vec<" + t + ">"
-		}
-
-		return fieldView{Ident: ident, CoreType: t, PbType: t, ToCore: moved, ToPb: moved}
-	}
-
-	core := rustname.Pascal(f.Message)
-	wrapper := "Option<"
-	converted := moved + ".map(Into::into)"
-
-	if f.Repeated {
-		wrapper = "Vec<"
-		converted = moved + ".into_iter().map(Into::into).collect()"
-	}
-
-	return fieldView{
-		Ident:    ident,
-		CoreType: wrapper + core + ">",
-		PbType:   wrapper + "pb::" + core + ">",
-		ToCore:   converted,
-		ToPb:     converted,
-	}
-}
-
 func Closure(spec *Spec, roots []string) ([]Message, error) {
-	byName := map[string]Message{}
-	for _, m := range spec.Messages {
-		byName[m.Name] = m
-	}
-
 	seen := map[string]bool{}
-	order := []string{}
+	messages := []Message{}
 
 	var visit func(name string) error
+
 	visit = func(name string) error {
 		if seen[name] {
 			return nil
@@ -257,124 +113,31 @@ func Closure(spec *Spec, roots []string) ([]Message, error) {
 
 		seen[name] = true
 
-		m, ok := byName[name]
+		m, ok := messageByName(spec.Messages, name)
 		if !ok {
 			return fmt.Errorf("resolving message %q: not defined", name)
 		}
 
-		order = append(order, name)
+		messages = append(messages, m)
 
 		for _, f := range m.Fields {
-			if f.Kind == FieldMessage {
-				if err := visit(f.Message); err != nil {
-					return err
-				}
+			if f.Kind != FieldMessage {
+				continue
+			}
+
+			if err := visit(f.Message); err != nil {
+				return err
 			}
 		}
 
 		return nil
 	}
 
-	for _, r := range roots {
-		if err := visit(r); err != nil {
+	for _, root := range roots {
+		if err := visit(root); err != nil {
 			return nil, err
 		}
 	}
 
-	messages := make([]Message, 0, len(order))
-	for _, name := range order {
-		messages = append(messages, byName[name])
-	}
-
 	return messages, nil
-}
-
-func buildServiceView(spec *Spec, svc Service, opts Options, only bool) (serviceView, error) {
-	roots := []string{}
-	for _, r := range svc.Rpcs {
-		roots = append(roots, r.Request, r.Response)
-	}
-
-	sort.Strings(roots)
-
-	messages, err := Closure(spec, roots)
-	if err != nil {
-		return serviceView{}, fmt.Errorf("building service %q: %w", svc.Name, err)
-	}
-
-	ports, err := buildPortViews(opts.Ports)
-	if err != nil {
-		return serviceView{}, err
-	}
-
-	name := opts.Cell
-
-	if !only {
-		name = opts.Cell + "_" + rustname.Snake(svc.Name)
-	}
-
-	sv := serviceView{
-		Header:           header,
-		Ports:            ports,
-		Package:          spec.Package,
-		Cell:             opts.Cell,
-		CratePath:        "crate::" + opts.Cell + "::",
-		ModulePrefix:     opts.Cell + "::",
-		ServicePascal:    rustname.Pascal(svc.Name),
-		ServiceSnake:     rustname.Snake(svc.Name),
-		ClientTrait:      rustname.Pascal(svc.Name) + "Client",
-		ClientError:      rustname.Pascal(svc.Name) + "ClientError",
-		ClientStruct:     rustname.Pascal(svc.Name) + "GrpcClient",
-		ClientConfig:     rustname.Pascal(svc.Name) + "GrpcClientConfig",
-		ClientSetupError: rustname.Pascal(svc.Name) + "GrpcClientError",
-		ClientModule:     rustname.Snake(svc.Name) + "_grpc_client",
-		ClientName:       name,
-		DriverStruct:     rustname.Pascal(svc.Name) + "GrpcDriver",
-		DriverConfig:     rustname.Pascal(svc.Name) + "GrpcDriverConfig",
-		DriverError:      rustname.Pascal(svc.Name) + "GrpcDriverError",
-		DriverService:    rustname.Pascal(svc.Name) + "GrpcService",
-		DriverModule:     rustname.Snake(svc.Name) + "_grpc_driver",
-		DriverName:       name,
-		DefaultAddress:   DefaultAddress,
-		ControllerSnake:  rustname.Snake(svc.Name),
-		ControllerTrait:  rustname.Pascal(svc.Name) + "Controller",
-		ControllerError:  rustname.Pascal(svc.Name) + "ControllerError",
-		PbClientMod:      rustname.Snake(svc.Name) + "_client",
-		PbServerMod:      rustname.Snake(svc.Name) + "_server",
-		Runtime:          taxonomy.Runtime(rustname.Snake(svc.Name)),
-		Taxonomy:         taxonomy.Detailed(rustname.Snake(svc.Name)),
-	}
-
-	for _, m := range messages {
-		sv.Messages = append(sv.Messages, buildMessageView(m))
-		sv.AllTypes = append(sv.AllTypes, rustname.Pascal(m.Name))
-	}
-
-	sv.ManifestRpcs, err = manifestRpcs(spec, svc, sv.ModulePrefix+"types::"+sv.ServiceSnake+"_messages")
-	if err != nil {
-		return serviceView{}, err
-	}
-
-	seenTrait := map[string]bool{}
-
-	for _, r := range svc.Rpcs {
-		sv.Rpcs = append(sv.Rpcs, rpcView{
-			Ident:      rustname.Snake(r.Name),
-			Name:       r.Name,
-			Request:    rustname.Pascal(r.Request),
-			Response:   rustname.Pascal(r.Response),
-			PbRequest:  "pb::" + rustname.Pascal(r.Request),
-			PbResponse: "pb::" + rustname.Pascal(r.Response),
-		})
-
-		for _, t := range []string{rustname.Pascal(r.Request), rustname.Pascal(r.Response)} {
-			if !seenTrait[t] {
-				seenTrait[t] = true
-
-				sv.TraitTypes = append(sv.TraitTypes, t)
-			}
-		}
-	}
-
-	return sv, nil
 }

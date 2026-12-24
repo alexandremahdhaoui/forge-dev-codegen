@@ -17,7 +17,6 @@ package restrust
 import (
 	"bytes"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"text/template"
@@ -84,7 +83,7 @@ func generate(doc []byte, opts Options) ([]File, error) {
 	}
 
 	directory, build := goldenpath.DriverDirectory, cell.driver
-	if isClient(opts.SrcDir) {
+	if wire.IsClient(opts.SrcDir) {
 		directory, build = goldenpath.AdapterDirectory, cell.client
 	}
 
@@ -92,7 +91,7 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	files, manifest, err := build(c, layout.Calls)
+	files, manifest, err := build(c, layout)
 	if err != nil {
 		return nil, err
 	}
@@ -105,12 +104,6 @@ func generate(doc []byte, opts Options) ([]File, error) {
 	}
 
 	return append(files, File{Path: cellmanifest.FileName, Content: string(body)}), nil
-}
-
-func isClient(cellDir string) bool {
-	absolute, err := filepath.Abs(cellDir)
-
-	return err == nil && filepath.Base(filepath.Dir(absolute)) == filepath.Base(goldenpath.AdapterDirectory)
 }
 
 func render(name string, data any) (string, error) {

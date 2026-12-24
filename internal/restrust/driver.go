@@ -15,7 +15,6 @@
 package restrust
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -70,7 +69,7 @@ type driverView struct {
 	UsesInvalid    bool
 }
 
-func (c cell) driver(declared map[string]json.RawMessage) ([]File, cellmanifest.Manifest, error) {
+func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) {
 	manifest := cellmanifest.Manifest{}
 
 	if err := portkinds.CheckCratesOf(c.root, "a driver for HTTP", cratesOfADriver); err != nil {
@@ -87,7 +86,7 @@ func (c cell) driver(declared map[string]json.RawMessage) ([]File, cellmanifest.
 		surface = append(surface, op.ID)
 	}
 
-	bound, called, err := wire.Bind(declared, "operation", surface, program)
+	bound, called, err := wire.Bind(layout.Calls, "operation", surface, program)
 	if err != nil {
 		return nil, manifest, err
 	}
@@ -106,7 +105,7 @@ func (c cell) driver(declared map[string]json.RawMessage) ([]File, cellmanifest.
 		v.Traits = append(v.Traits, traitView{Name: trait, Ident: rustname.Snake(trait)})
 	}
 
-	converter := &wire.Converter{Program: &program, Messages: c.messages, Path: pathIn(program.Types)}
+	converter := wire.For(program, c.messages)
 
 	checks := &checkWriter{fieldsByType: map[string][]Field{}}
 	for _, t := range c.spec.Types {
@@ -127,14 +126,6 @@ func (c cell) driver(declared map[string]json.RawMessage) ([]File, cellmanifest.
 	}
 
 	return c.driverFiles(v, called, converter)
-}
-
-func pathIn(types []controllers.Type) func(string) string {
-	return func(name string) string {
-		at := slices.IndexFunc(types, func(t controllers.Type) bool { return t.Name == name })
-
-		return wire.RustPath(name, types[at].Snake)
-	}
 }
 
 func (v *driverView) finish(c cell, checks *checkWriter) error {
@@ -341,68 +332,30 @@ func (c cell) argumentsOf(v *driverView, op Operation, call wire.BoundCall, conv
 		converter.Read(op.Body)
 	}
 
-	if call.Method.Input == "" {
-		if len(sources) > 0 {
-			return nil, fmt.Errorf("the request carries %s, and the method takes no input", sources[0].Place)
-		}
-
-		if len(call.Request) > 0 {
-			return nil, fmt.Errorf("request maps a field, and the method takes no input")
-		}
-
-		return arguments, nil
-	}
-
-	fault := func(place string) string {
+	input, err := converter.Argument(sources, call, func(place string) string {
 		v.UsesInvalid = true
 
 		return fmt.Sprintf("|cause| invalid_value(%q, cause, %s)", place, invalid)
+	})
+	if input != "" {
+		arguments = append(arguments, input)
 	}
 
-	fields, err := converter.Input(sources, call.Method.Input, call.Request, fault)
-	if err != nil {
-		return nil, err
-	}
-
-	return append(arguments, wire.Literal(converter.Path(call.Method.Input), fields)), nil
+	return arguments, err
 }
 
 func (v *driverView) answer(op Operation, call wire.BoundCall, converter *wire.Converter, route *routeView) error {
 	target := wireName(op.Response)
 	v.WireImports = append(v.WireImports, target)
 
-	typeName, expr := call.Method.Stream, "event"
+	expr, shape := "event", controllers.Shape{Kind: controllers.Named, Type: call.Method.Stream}
 	if !op.Stream {
-		expr = "answer"
-		typeName = call.Method.Answer.Type
+		expr, shape = "answer", *call.Method.Answer
 	}
 
-	never := func(string) string { return "|cause| internal_error(&cause)" }
-	code := expr + ".into()"
-
-	switch {
-	case !op.Stream && call.Method.Answer.Kind == controllers.List:
-		if len(call.Reply) > 0 {
-			return fmt.Errorf("reply maps a field, and the method answers a list")
-		}
-
-		fields, err := converter.OutputList(expr, *call.Method.Answer.Item, op.Response, never)
-		if err != nil {
-			return err
-		}
-
-		code = wire.Literal(target, fields)
-	case len(call.Reply) > 0:
-		fields, err := converter.Output(expr, typeName, op.Response, call.Reply, never)
-		if err != nil {
-			return err
-		}
-
-		code = wire.Literal(target, fields)
-	default:
-		if _, _, err := converter.Whole(expr, typeName, op.Response); err != nil {
-			return err
-		}
+	code, err := converter.Answer(expr, shape, call.Reply, op.Response, func(string) string { return "|cause| internal_error(&cause)" })
+	if err != nil {
+		return err
 	}
 
 	if !op.Stream {

@@ -19,7 +19,6 @@ import (
 	"fmt"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 )
 
@@ -38,19 +37,9 @@ func NewHandlers() Handlers {
 				return nil, fmt.Errorf("emitting for %q: grpc-rust-tonic generates rust only", input.Language)
 			}
 
-			ports, err := layoutports.Read(input.Layout)
+			files, err := grpcrust.Generate([]byte(input.ProtoSpec), grpcrust.Options{SrcDir: input.SrcDir, Layout: input.Layout})
 			if err != nil {
-				return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
-			}
-
-			files, err := grpcrust.Generate([]byte(input.ProtoSpec), grpcrust.Options{
-				Service: input.Name,
-				Cell:    layoutString(input.Layout, "cell"),
-				Side:    layoutString(input.Layout, "side"),
-				Ports:   ports,
-			})
-			if err != nil {
-				return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
+				return nil, fmt.Errorf("emitting the grpc cell of %q: %w", input.Name, err)
 			}
 
 			out := make([]GeneratedFile, 0, len(files))
@@ -61,10 +50,4 @@ func NewHandlers() Handlers {
 			return &GenerateOutput{Files: out, Manifest: true}, nil
 		},
 	}
-}
-
-func layoutString(layout map[string]interface{}, key string) string {
-	v, _ := layout[key].(string)
-
-	return v
 }

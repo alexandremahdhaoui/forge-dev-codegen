@@ -1,7 +1,7 @@
 name: grpc-rust-tonic
 kind: mcp-server
 version: 0.1.0
-description: Emits the tonic rust skeleton of one gRPC service from its proto file - a client adapter and port trait, a server driver, and plain message types.
+description: Emits a gRPC driver or a gRPC client of one Rust program from a proto document. A cell in src/driver becomes a server with tonic that calls the controllers of the program. A cell in src/adapter becomes a client for another program.
 openapi:
   specPath: ./spec.openapi.yaml
 generate:
@@ -10,6 +10,6 @@ generate:
 layout:
   tools:
     - name: generate
-      description: Answer the core and app crates of one gRPC service from the normalized forge-dev model.
+      description: Answer the grpc cell of one program from the normalized forge-dev model.
       input: GenerateInput
       output: GenerateOutput

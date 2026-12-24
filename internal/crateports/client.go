@@ -5,7 +5,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -249,8 +248,31 @@ func SubjectFields() []Source {
 	return []Source{{Name: "id", Type: "String"}}
 }
 
+func ScalarRustType(kind string) string {
+	switch kind {
+	case "double":
+		return "f64"
+	case "float":
+		return "f32"
+	case "int32", "sint32", "sfixed32":
+		return "i32"
+	case "int64", "sint64", "sfixed64":
+		return "i64"
+	case "uint32", "fixed32":
+		return "u32"
+	case "uint64", "fixed64":
+		return "u64"
+	case "bool":
+		return "bool"
+	case "bytes":
+		return "Vec<u8>"
+	default:
+		return "String"
+	}
+}
+
 func FieldType(field cellmanifest.Field, module string) string {
-	element := grpcrust.ScalarRustType(field.Scalar)
+	element := ScalarRustType(field.Scalar)
 
 	if field.Kind == cellmanifest.FieldKindMessage {
 		element = rustname.Pascal(field.Message)

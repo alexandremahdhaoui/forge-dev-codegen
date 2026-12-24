@@ -290,9 +290,11 @@ driver starts. The configuration can change each choice.
 
 A cell can need a step before the compiler, such as a gRPC cell that reads its
 proto file. The cell names its script in the manifest under `buildScript`. The
-script has one function `build_<cell>` and no `main`. The generated
-`zz_generated_build.rs` at the root calls the function of each cell in the order
-of the names. A program without such a cell has no build script.
+script has one function `build_<cell>(out_dir: &std::path::Path)` and no `main`.
+The generated `zz_generated_build.rs` at the root calls the function of each cell
+in the order of the names, and gives each cell its own directory below `OUT_DIR`.
+Two cells with the same proto package therefore never replace the files of each
+other. A program without such a cell has no build script.
 
 ## Layers in Cargo.toml
 

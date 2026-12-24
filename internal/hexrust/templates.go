@@ -57,13 +57,22 @@ pub use zz_generated_config::*;
 
 {{- define "build" -}}
 {{ .Header }}
+
+#![allow(clippy::disallowed_methods)]
 {{ range .BuildScripts }}
 include!("{{ .Path }}");
 {{- end }}
 
+fn directory_of(cell: &str) -> Result<std::path::PathBuf, Box<dyn std::error::Error>> {
+    let directory = std::path::PathBuf::from(std::env::var("OUT_DIR")?).join(cell);
+    std::fs::create_dir_all(&directory)?;
+
+    Ok(directory)
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
 {{- range .BuildScripts }}
-    {{ .Fn }}().map_err(|source| format!("building cell {{ .Cell }}: {source}"))?;
+    {{ .Fn }}(&directory_of("{{ .Cell }}")?).map_err(|source| format!("building cell {{ .Cell }}: {source}"))?;
 {{- end }}
 
     Ok(())

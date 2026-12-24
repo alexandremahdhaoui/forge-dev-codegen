@@ -92,8 +92,6 @@ const missingField = `ok_or_else(|| "the field is missing".to_string())`
 
 var plainCall = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_:]*)\(x\)$`)
 
-func RustPath(typeName, snake string) string { return "crate::types::" + snake + "::" + typeName }
-
 func (s Shape) String() string {
 	switch s.Kind {
 	case controllers.Named:
@@ -119,7 +117,7 @@ func (c *Converter) Input(sources []Source, typeName string, renames map[string]
 
 	for _, s := range sources {
 		if !slices.ContainsFunc(t.Fields, func(f controllers.Field) bool { return from[f.Name].Name == s.Name }) {
-			return nil, fmt.Errorf("%s has no field in %s, whose fields are %s, add it to request", s.Place, t.Name, t.FieldNames())
+			return nil, fmt.Errorf("%s has no field in %s, whose fields are %s, name both alike or map a direct field with request", s.Place, t.Name, t.FieldNames())
 		}
 	}
 
@@ -128,7 +126,7 @@ func (c *Converter) Input(sources []Source, typeName string, renames map[string]
 	for _, f := range t.Fields {
 		s, known := from[f.Name]
 		if !known {
-			return nil, fmt.Errorf("%s.%s gets no value, the request carries %s, add it to request", t.Name, f.Name, namesOf(sources, func(s Source) string { return s.Name }))
+			return nil, fmt.Errorf("%s.%s gets no value, the request carries %s, name both alike or map a direct field with request", t.Name, f.Name, namesOf(sources, func(s Source) string { return s.Name }))
 		}
 
 		code, fails, err := c.convert(true, s.Expr, s.Shape, f.Shape)
@@ -168,7 +166,7 @@ func (c *Converter) Output(expr, typeName, message string, renames map[string]st
 	for _, target := range m.Fields {
 		f, known := byField[target.Name]
 		if !known {
-			return nil, fmt.Errorf("%s.%s has no field in %s, whose fields are %s, add it to reply", m.Name, target.Name, t.Name, t.FieldNames())
+			return nil, fmt.Errorf("%s.%s has no field in %s, whose fields are %s, name both alike or map a direct field with reply", m.Name, target.Name, t.Name, t.FieldNames())
 		}
 
 		code, fails, err := c.convert(false, expr+"."+f.Ident, target.Shape, f.Shape)
@@ -599,16 +597,20 @@ func (c *Converter) Usages() []Usage {
 }
 
 func (c Conversion) Rust() string {
-	fields := ""
+	fields, binding := "", "v"
+	if len(c.Fields) == 0 {
+		binding = "_"
+	}
+
 	for _, field := range c.Fields {
 		fields += "            " + field.Rust() + ",\n"
 	}
 
 	if c.Fails {
-		return "impl TryFrom<" + c.From + "> for " + c.Into + " {\n    type Error = String;\n\n    fn try_from(v: " + c.From + ") -> Result<Self, String> {\n        Ok(Self {\n" + fields + "        })\n    }\n}\n"
+		return "impl TryFrom<" + c.From + "> for " + c.Into + " {\n    type Error = String;\n\n    fn try_from(" + binding + ": " + c.From + ") -> Result<Self, String> {\n        Ok(Self {\n" + fields + "        })\n    }\n}\n"
 	}
 
-	return "impl From<" + c.From + "> for " + c.Into + " {\n    fn from(v: " + c.From + ") -> Self {\n        Self {\n" + fields + "        }\n    }\n}\n"
+	return "impl From<" + c.From + "> for " + c.Into + " {\n    fn from(" + binding + ": " + c.From + ") -> Self {\n        Self {\n" + fields + "        }\n    }\n}\n"
 }
 
 func (a Assignment) Rust() string {

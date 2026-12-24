@@ -1,0 +1,4 @@
+name: ledger
+kind: grpc
+proto:
+  specPath: ../../../api/ledger.v1.proto

@@ -1,0 +1,145 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package wire
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+)
+
+const clientSuffix = "_client"
+
+func IsClient(cellDir string) bool {
+	absolute, err := filepath.Abs(cellDir)
+
+	return err == nil && filepath.Base(filepath.Dir(absolute)) == filepath.Base(goldenpath.AdapterDirectory)
+}
+
+func (l Layout) Client() (string, error) {
+	if l.Calls != nil {
+		return "", fmt.Errorf("reading layout: unknown key \"calls\", a client calls no controller")
+	}
+
+	base, named := strings.CutSuffix(l.Cell, clientSuffix)
+	if !named || base == "" {
+		return "", fmt.Errorf("the directory of a client is named after the program that the client calls, such as src/adapter/identity%s, not %s", clientSuffix, l.Cell)
+	}
+
+	return base, nil
+}
+
+func For(program controllers.Spec, messages map[string]Message) *Converter {
+	return &Converter{Program: &program, Messages: messages, Path: func(name string) string {
+		t, _ := program.Type(name)
+
+		return "crate::types::" + t.Snake + "::" + name
+	}}
+}
+
+func Mirror(messages map[string]Message, path func(string) string) *Converter {
+	program := &controllers.Spec{}
+	mirrored := map[string]Message{}
+
+	for name, m := range messages {
+		t := controllers.Type{Name: rustname.Pascal(name)}
+		m.Fields = slices.Clone(m.Fields)
+
+		for at := range m.Fields {
+			shape := plain(m.Fields[at].Shape)
+			m.Fields[at].Shape = shape
+			t.Fields = append(t.Fields, controllers.Field{Name: m.Fields[at].Name, Ident: m.Fields[at].Ident, Shape: own(shape)})
+		}
+
+		mirrored[name] = m
+		program.Types = append(program.Types, t)
+	}
+
+	return &Converter{Program: program, Messages: mirrored, Path: path}
+}
+
+func plain(s Shape) Shape {
+	s.Values, s.Scalar = nil, ""
+
+	if s.Item != nil {
+		item := plain(*s.Item)
+		s.Item = &item
+	}
+
+	return s
+}
+
+func own(s Shape) controllers.Shape {
+	mirrored := controllers.Shape{Kind: s.Kind, Type: rustname.Pascal(s.Type)}
+
+	if s.Item != nil {
+		item := own(*s.Item)
+		mirrored.Item = &item
+	}
+
+	if s.Missing {
+		return controllers.Shape{Kind: controllers.Optional, Item: &mirrored}
+	}
+
+	return mirrored
+}
+
+func (c *Converter) Argument(sources []Source, call BoundCall, fault func(place string) string) (string, error) {
+	if call.Method.Input != "" {
+		fields, err := c.Input(sources, call.Method.Input, call.Request, fault)
+
+		return Literal(c.Path(call.Method.Input), fields), err
+	}
+
+	if len(sources) > 0 {
+		return "", fmt.Errorf("the request carries %s, and the method takes no input", sources[0].Place)
+	}
+
+	if len(call.Request) > 0 {
+		return "", fmt.Errorf("request maps a field, and the method takes no input")
+	}
+
+	return "", nil
+}
+
+func (c *Converter) Answer(expr string, answer controllers.Shape, reply map[string]string, message string, fault func(place string) string) (string, error) {
+	if answer.Kind == controllers.List {
+		if len(reply) > 0 {
+			return "", fmt.Errorf("reply maps a field, and the method answers a list")
+		}
+
+		fields, err := c.OutputList(expr, *answer.Item, message, fault)
+
+		return Literal(c.Messages[message].Rust, fields), err
+	}
+
+	if len(reply) > 0 {
+		fields, err := c.Output(expr, answer.Type, message, reply, fault)
+
+		return Literal(c.Messages[message].Rust, fields), err
+	}
+
+	code, fails, err := c.Whole(expr, answer.Type, message)
+	if fails {
+		code += ".map_err(" + fault(message) + ")?"
+	}
+
+	return code, err
+}
