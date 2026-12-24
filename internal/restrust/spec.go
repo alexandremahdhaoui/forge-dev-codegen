@@ -33,9 +33,7 @@ import (
 
 type document struct {
 	Paths      map[string]map[string]json.RawMessage `json:"paths"`
-	Components struct {
-		Schemas map[string]schema `json:"schemas"`
-	} `json:"components"`
+	Components components                            `json:"components"`
 }
 
 type schema struct {
@@ -82,24 +80,15 @@ type content struct {
 }
 
 type operation struct {
-	OperationID string             `json:"operationId"`
-	Summary     string             `json:"summary"`
-	Controller  string             `json:"x-controller"`
-	Ports       []layoutports.Spec `json:"x-ports"`
-	Auth        string             `json:"x-auth"`
-	Stream      json.RawMessage    `json:"x-stream"`
-	Parameters  []struct {
-		Name     string `json:"name"`
-		In       string `json:"in"`
-		Required bool   `json:"required"`
-		Schema   schema `json:"schema"`
-	} `json:"parameters"`
-	RequestBody struct {
-		Content map[string]content `json:"content"`
-	} `json:"requestBody"`
-	Responses map[string]struct {
-		Content map[string]content `json:"content"`
-	} `json:"responses"`
+	OperationID string              `json:"operationId"`
+	Summary     string              `json:"summary"`
+	Controller  string              `json:"x-controller"`
+	Ports       []layoutports.Spec  `json:"x-ports"`
+	Auth        string              `json:"x-auth"`
+	Stream      json.RawMessage     `json:"x-stream"`
+	Parameters  []parameter         `json:"parameters"`
+	RequestBody requestBody         `json:"requestBody"`
+	Responses   map[string]response `json:"responses"`
 }
 
 type Field struct {
@@ -268,7 +257,7 @@ func Parse(doc []byte) (*Spec, error) {
 		}
 	}
 
-	operations, kindPorts, err := parseOperations(parsed.Paths, types, stores)
+	operations, kindPorts, err := parseOperations(parsed, types, stores)
 	if err != nil {
 		return nil, err
 	}
@@ -353,6 +342,10 @@ func parseTypes(schemas map[string]schema) ([]TypeDef, error) {
 		}
 
 		s := schemas[name]
+
+		if s.Ref != "" {
+			return nil, fmt.Errorf("reading schema %q: it only refers to %q, name that schema where %q is used", name, s.Ref, name)
+		}
 
 		if s.Type != "object" && s.Type != "" {
 			return nil, fmt.Errorf("reading schema %q: only object schemas become types, got %q", name, s.Type)
@@ -778,8 +771,8 @@ func refName(ref string, schemas map[string]schema) (string, error) {
 	return name, nil
 }
 
-func parseOperations(paths map[string]map[string]json.RawMessage, types, stores []TypeDef) ([]Operation, []portkinds.Port, error) {
-	if len(paths) == 0 && len(stores) == 0 {
+func parseOperations(doc document, types, stores []TypeDef) ([]Operation, []portkinds.Port, error) {
+	if len(doc.Paths) == 0 && len(stores) == 0 {
 		return nil, nil, fmt.Errorf("reading the OpenAPI paths: there are none and no schema declares x-store, a service's surface is its paths or its stores")
 	}
 
@@ -799,7 +792,7 @@ func parseOperations(paths map[string]map[string]json.RawMessage, types, stores 
 		storeTypes[s.Name] = s
 	}
 
-	kindPorts, err := collectKindPorts(paths, types, storeNames)
+	kindPorts, err := collectKindPorts(doc.Paths, types, storeNames)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -811,14 +804,22 @@ func parseOperations(paths map[string]map[string]json.RawMessage, types, stores 
 
 	ops := []Operation{}
 
-	for path, item := range paths {
+	for path, item := range doc.Paths {
+		if _, refers := item["$ref"]; refers {
+			return nil, nil, fmt.Errorf("reading the path %q: it holds $ref, write each operation below the path", path)
+		}
+
+		if _, shares := item["parameters"]; shares {
+			return nil, nil, fmt.Errorf("reading the path %q: it holds parameters, write the parameters in each operation of the path", path)
+		}
+
 		for _, method := range methods {
 			raw, ok := item[method]
 			if !ok {
 				continue
 			}
 
-			op, err := parseOperation(path, method, raw, schemas, byName, storeTypes, storeNames, kindNames)
+			op, err := parseOperation(path, method, raw, doc.Components, schemas, byName, storeTypes, storeNames, kindNames)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -932,11 +933,15 @@ func checkPortName(where, kind, name string, storeNames map[string]bool) error {
 	return nil
 }
 
-func parseOperation(path, method string, raw json.RawMessage, schemas map[string]schema, byName, storeTypes map[string]TypeDef, storeNames, kindNames map[string]bool) (Operation, error) {
+func parseOperation(path, method string, raw json.RawMessage, declared components, schemas map[string]schema, byName, storeTypes map[string]TypeDef, storeNames, kindNames map[string]bool) (Operation, error) {
 	where := fmt.Sprintf("%s %s", strings.ToUpper(method), path)
 
 	var op operation
 	if err := json.Unmarshal(raw, &op); err != nil {
+		return Operation{}, fmt.Errorf("reading %s: %w", where, err)
+	}
+
+	if err := declared.resolve(&op); err != nil {
 		return Operation{}, fmt.Errorf("reading %s: %w", where, err)
 	}
 
@@ -1164,7 +1169,7 @@ func parseParams(where, path string, op operation) ([]Param, []QueryParam, error
 
 	for _, p := range op.Parameters {
 		if p.In != "path" && p.In != "query" {
-			continue
+			return nil, nil, fmt.Errorf("reading %s: %s parameter %q is not generated, a parameter stands in path or in query", where, p.In, p.Name)
 		}
 
 		kind := string(p.Schema.Type)
@@ -1253,6 +1258,12 @@ func parseBody(where string, op operation, schemas map[string]schema) (string, e
 
 func parseResponse(where string, op operation, schemas map[string]schema, stream bool) (string, int, error) {
 	codes := sortedKeys(op.Responses)
+
+	for _, code := range codes {
+		if headers := sortedKeys(op.Responses[code].Headers); len(headers) > 0 {
+			return "", 0, fmt.Errorf("reading %s: the %s response declares the header %q, the engine generates no response header", where, code, headers[0])
+		}
+	}
 
 	contentType := jsonContent
 	if stream {
