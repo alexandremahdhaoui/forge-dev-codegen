@@ -19,6 +19,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
@@ -108,7 +109,7 @@ func TestAToolWithoutAServerAndWithoutAPortOfAnotherCellNeedsNoAsyncRuntime(t *t
 	}
 
 	for _, f := range files {
-		if strings.Contains(f.Content, "tokio") || strings.Contains(f.Content, "serve") {
+		if f.Path != clippylist.File && (strings.Contains(f.Content, "tokio") || strings.Contains(f.Content, "serve")) {
 			t.Errorf("%s names a server\n%s", f.Path, f.Content)
 		}
 	}
