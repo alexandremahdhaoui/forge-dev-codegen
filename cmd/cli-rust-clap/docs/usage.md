@@ -202,6 +202,10 @@ A new file that a controller writes shows its content, and the word `hidden`
 stands in place of the current secret. A command that copies an old secret from
 another file into a new file shows the old secret.
 
+The kind `runProgram` prints every argument of the program that it starts. A
+secret belongs into the `environment` of the program, because the list prints
+only the names of the variables.
+
 | Exit code | Meaning |
 |---|---|
 | 0 | the command worked |
