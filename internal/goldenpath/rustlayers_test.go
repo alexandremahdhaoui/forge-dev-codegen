@@ -366,6 +366,20 @@ func TestARuleRefusesEveryWayAroundTheLayerCheck(t *testing.T) {
 			message: `line 14 implements or renames the port "$($port);*", only a generated adapter implements a port`,
 		},
 		{
+			name:    "a macro that takes the port and the type as many tokens inside a controller file",
+			file:    controllerFile,
+			change:  adding("macro_rules! hand {\n    ($($head:tt)*) => {\n        impl $($head)* {}\n    };\n}"),
+			rule:    "rust-hand-written-adapter",
+			message: `line 14 implements or renames the port "$($head)*", only a generated adapter implements a port`,
+		},
+		{
+			name:    "a macro that takes the port, the word between and the type one by one inside a controller file",
+			file:    controllerFile,
+			change:  adding("macro_rules! hand {\n    ($port:path, $word:tt, $name:ty) => {\n        impl $port $word $name {}\n    };\n}"),
+			rule:    "rust-hand-written-adapter",
+			message: `line 14 implements or renames the port "$port $word $name", only a generated adapter implements a port`,
+		},
+		{
 			name:    "a cfg macro that an import renames inside a group",
 			file:    controllerFile,
 			change:  adding("use std::{collections::HashMap, cfg as quiet};"),
@@ -460,6 +474,16 @@ func TestNoRuleRefusesHarmlessCodeThatLooksLikeAWayAroundTheLayerCheck(t *testin
 			name: "a macro that implements a trait of std for a type that it takes",
 			file: controllerFile,
 			text: "macro_rules! width {\n    ($name:ident) => {\n        impl Clone for $name {}\n    };\n}",
+		},
+		{
+			name: "a macro that converts the type that it takes into another type",
+			file: controllerFile,
+			text: "pub struct Total(u64);\n\nmacro_rules! width {\n    ($name:ty, $($more:ident),*) => {\n        impl From<$name> for Total {}\n        impl<$($more: Fn() -> Vec<$name>),*> PartialEq<Vec<$name>> for Total {}\n    };\n}",
+		},
+		{
+			name: "a macro that gives a type its own functions",
+			file: controllerFile,
+			text: "macro_rules! width {\n    ($name:ident) => {\n        impl $name {}\n        impl<'a> $name<'a> {}\n    };\n}",
 		},
 		{
 			name: "an adapter with a function for its own directory and a parameter with the name adapter",

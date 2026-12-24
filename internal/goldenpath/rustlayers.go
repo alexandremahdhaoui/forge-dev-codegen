@@ -482,29 +482,51 @@ func portImplementations(file rustFile, traits []string) []Finding {
 
 var (
 	implementationHeadRe = regexp.MustCompile(`\bimpl\b((?:[^{};]|;\s*[*+?])*)`)
-	forRe                = regexp.MustCompile(`\bfor\b\s*(<?)`)
+	forRe                = regexp.MustCompile(`\bfor\b`)
+	oneParameterRe       = regexp.MustCompile(`^\s*\$\w+\s*$`)
 )
 
 func implementationsOfMacros(code string) []namedMatch {
 	var matches []namedMatch
 
 	for _, head := range implementationHeadRe.FindAllStringSubmatchIndex(code, -1) {
-		text := code[head[2]:head[3]]
+		text := withoutGenerics(code[head[2]:head[3]])
 
-		for _, found := range forRe.FindAllStringSubmatchIndex(text, -1) {
-			if found[2] != found[3] {
-				continue
-			}
+		if found := forRe.FindStringIndex(text); found != nil {
+			text = text[:found[0]]
+		} else if oneParameterRe.MatchString(text) {
+			continue
+		}
 
-			if parameter := strings.Index(text[:found[0]], "$"); parameter >= 0 {
-				matches = append(matches, namedMatch{line: lineOf(code, head[2]+parameter), text: strings.TrimSpace(text[parameter:found[0]])})
-			}
-
-			break
+		if parameter := strings.Index(text, "$"); parameter >= 0 {
+			matches = append(matches, namedMatch{line: lineOf(code, head[2]+parameter), text: strings.TrimSpace(text[parameter:])})
 		}
 	}
 
 	return matches
+}
+
+func withoutGenerics(text string) string {
+	blanked := []byte(text)
+	depth := 0
+
+	for i, char := range blanked {
+		closes := char == '>' && (i == 0 || text[i-1] != '-')
+
+		if char == '<' {
+			depth++
+		}
+
+		if depth > 0 {
+			blanked[i] = ' '
+		}
+
+		if closes && depth > 0 {
+			depth--
+		}
+	}
+
+	return string(blanked)
 }
 
 func handWrittenFiles(rootDir string) ([]rustFile, error) {
