@@ -1,6 +1,5 @@
 settings:
-  configFile: { type: string, format: config-file, default: "{homeDir}/greeter.yaml", description: File that holds values for the parameters }
-  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
+  configFile: { default: "{homeDir}/greeter.yaml" }
 types:
   Answer: { text: string }
   Guest:

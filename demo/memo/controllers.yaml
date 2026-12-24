@@ -1,5 +1,4 @@
 settings:
-  configFile: { type: string, format: config-file, default: "{homeDir}/.config/memo/config.yaml", description: File that holds values for the parameters }
   homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
   memoDir: { type: string, format: directory, default: "{homeDir}/memos", description: Directory that holds the memos }
 types:
