@@ -41,6 +41,7 @@ type view struct {
 	Auth           bool
 	HasStream      bool
 	Types          []typeView
+	UsesPresent    bool
 	Stores         []storeView
 	UsedStores     []storeView
 	Events         []eventView
@@ -61,7 +62,7 @@ type fieldView struct {
 	Ident    string
 	Name     string
 	Renamed  bool
-	Optional bool
+	Serde    string
 	CoreType string
 	WireType string
 	ToCore   string
@@ -69,9 +70,10 @@ type fieldView struct {
 }
 
 type typeView struct {
-	Name   string
-	Snake  string
-	Fields []fieldView
+	Name        string
+	Snake       string
+	Fields      []fieldView
+	UsesPresent bool
 }
 
 type lookupView struct {
@@ -257,7 +259,9 @@ func buildView(spec *Spec, opts Options) view {
 	}
 
 	for _, t := range spec.Types {
-		v.Types = append(v.Types, buildTypeView(t))
+		tv := buildTypeView(t)
+		v.Types = append(v.Types, tv)
+		v.UsesPresent = v.UsesPresent || tv.UsesPresent
 	}
 
 	portsByName := map[string]portView{}
@@ -646,7 +650,7 @@ func publishAssigns(event TypeDef) []string {
 }
 
 func isCopy(f Field) bool {
-	if f.Optional {
+	if f.Optional || f.Type.Nullable {
 		return false
 	}
 
@@ -669,37 +673,52 @@ func buildTypeView(t TypeDef) typeView {
 			Ident:    f.Ident,
 			Name:     f.Name,
 			Renamed:  f.Renamed,
-			Optional: f.Optional,
+			Serde:    serdeOf(f),
 			CoreType: wrapOptional(coreType(f.Type), f.Optional),
 			WireType: wrapOptional(wireType(f.Type), f.Optional),
 			ToCore:   toCore,
 			ToWire:   toWire,
 		})
+		tv.UsesPresent = tv.UsesPresent || f.Optional && f.Type.Nullable
 	}
 
 	return tv
 }
 
-func coreType(ft fieldType) string {
-	switch ft.Kind {
-	case "ref":
-		return "super::" + rustname.Snake(ft.Ref) + "::" + ft.Ref
-	case "array":
-		return "Vec<" + coreType(*ft.Item) + ">"
+func serdeOf(f Field) string {
+	const optional = `default, skip_serializing_if = "Option::is_none"`
+
+	switch {
+	case f.Optional && f.Type.Nullable:
+		return optional + `, deserialize_with = "present"`
+	case f.Optional:
+		return optional
+	case f.Type.Nullable:
+		return `deserialize_with = "serde::Deserialize::deserialize"`
 	default:
-		return scalarType(ft.Kind)
+		return ""
 	}
 }
 
+func coreType(ft fieldType) string {
+	return typeOf(ft, func(ref string) string { return "super::" + rustname.Snake(ref) + "::" + ref })
+}
+
 func wireType(ft fieldType) string {
+	return typeOf(ft, func(ref string) string { return ref + "Wire" })
+}
+
+func typeOf(ft fieldType, named func(ref string) string) string {
+	spelled := scalarType(ft.Kind)
+
 	switch ft.Kind {
 	case "ref":
-		return ft.Ref + "Wire"
+		spelled = named(ft.Ref)
 	case "array":
-		return "Vec<" + wireType(*ft.Item) + ">"
-	default:
-		return scalarType(ft.Kind)
+		spelled = "Vec<" + typeOf(*ft.Item, named) + ">"
 	}
+
+	return wrapOptional(spelled, ft.Nullable)
 }
 
 func scalarType(kind string) string {
@@ -726,7 +745,9 @@ func wrapOptional(t string, optional bool) string {
 }
 
 func convert(expr string, ft fieldType, optional bool) (string, bool) {
-	if optional {
+	if optional || ft.Nullable {
+		ft.Nullable = optional && ft.Nullable
+
 		inner, converts := convert("x", ft, false)
 		if !converts {
 			return expr, false
@@ -1028,13 +1049,14 @@ func bodyLines(fields []Field, invalid string) ([]string, bool, bool) {
 		}
 
 		for _, call := range calls {
-			if f.Optional {
+			switch {
+			case f.Optional && f.Type.Nullable:
+				lines = append(lines, "if let Some(Some(value)) = &body."+f.Ident+" { "+call("value")+" }")
+			case f.Optional || f.Type.Nullable:
 				lines = append(lines, "if let Some(value) = &body."+f.Ident+" { "+call("value")+" }")
-
-				continue
+			default:
+				lines = append(lines, call("&body."+f.Ident))
 			}
-
-			lines = append(lines, call("&body."+f.Ident))
 		}
 	}
 
@@ -1048,11 +1070,14 @@ func IsTrimmed(f Field) bool {
 func trimLine(f Field) string {
 	value := "body." + f.Ident
 
-	if f.Optional {
+	switch {
+	case f.Optional && f.Type.Nullable:
+		return value + " = " + value + ".map(|value| value.map(|value| value.trim().to_string()));"
+	case f.Optional || f.Type.Nullable:
 		return value + " = " + value + ".map(|value| value.trim().to_string());"
+	default:
+		return value + " = " + value + ".trim().to_string();"
 	}
-
-	return value + " = " + value + ".trim().to_string();"
 }
 
 func clientQueryLines(query []QueryParam) []string {

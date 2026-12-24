@@ -640,13 +640,26 @@ pub struct {{ .Type.Name }} {
 {{- if .Renamed }}
     #[serde(rename = "{{ .Name }}")]
 {{- end }}
-{{- if .Optional }}
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+{{- if .Serde }}
+    #[serde({{ .Serde }})]
 {{- end }}
     pub {{ .Ident }}: {{ .CoreType }},
 {{- end }}
 }
+{{- if .Type.UsesPresent }}
+{{ template "present" }}
+{{- end }}
 {{ end -}}
+
+{{- define "present" }}
+fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+{{- end -}}
 
 {{- define "port" -}}
 {{ .Header }}
@@ -1732,8 +1745,8 @@ pub struct {{ .Name }}Wire {
 {{- if .Renamed }}
     #[serde(rename = "{{ .Name }}")]
 {{- end }}
-{{- if .Optional }}
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+{{- if .Serde }}
+    #[serde({{ .Serde }})]
 {{- end }}
     pub {{ .Ident }}: {{ .WireType }},
 {{- end }}
@@ -1758,6 +1771,9 @@ impl From<{{ .Name }}> for {{ .Name }}Wire {
         }
     }
 }
+{{- end }}
+{{- if .UsesPresent }}
+{{ template "present" }}
 {{- end }}
 {{ end -}}
 

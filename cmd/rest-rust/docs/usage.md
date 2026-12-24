@@ -156,6 +156,39 @@ by name an `enum` or a length on a property that is not a string, an
 query parameter. `pattern` is not checked. A driver whose bodies declare
 no bound carries no bound helper.
 
+A parameter in a header or in a cookie, a response header and
+`parameters` directly below a path are refused by name, because the
+engine generates none of them.
+
+## Null and absent
+
+A property allows null with `type: [string, "null"]` or with
+`nullable: true`. The wire keeps null apart from an absent property.
+
+| Property | Rust type | `None` on the wire | Absent in the JSON |
+|---|---|---|---|
+| required | `T` | | refused |
+| required, allows null | `Option<T>` | `null` | refused |
+| optional | `Option<T>` | absent | `None` |
+| optional, allows null | `Option<Option<T>>` | absent, and `Some(None)` is `null` | `None` |
+
+An optional property that does not allow null still reads a null as
+`None`. The items of an array may allow null and become `Option<T>`. An
+`enum` on a property that allows null lists null too. A bound is checked
+only on a value and never on null.
+
+A url cannot carry null. A path parameter and a required query parameter
+that allow null are refused by name. An optional query parameter is an
+`Option` with and without null.
+
+## Shared components
+
+A parameter, a request body and a response may be a `$ref` to
+`#/components/parameters`, `#/components/requestBodies` and
+`#/components/responses`. The engine generates the same files as for the
+inline form. A target that does not exist is refused by name. A path that
+is a `$ref` and a schema that is only a `$ref` are refused by name.
+
 ## Declared ports
 
 `x-ports` takes a port name or a declaration. A name is the store port

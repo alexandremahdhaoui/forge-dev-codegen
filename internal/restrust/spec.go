@@ -37,7 +37,8 @@ type document struct {
 }
 
 type schema struct {
-	Type       typeName          `json:"type"`
+	Types      typeNames         `json:"type"`
+	Nullable   bool              `json:"nullable"`
 	Ref        string            `json:"$ref"`
 	Store      json.RawMessage   `json:"x-store"`
 	Required   []string          `json:"required"`
@@ -49,12 +50,12 @@ type schema struct {
 	Format     string            `json:"format"`
 }
 
-type typeName string
+type typeNames []string
 
-func (t *typeName) UnmarshalJSON(raw []byte) error {
+func (t *typeNames) UnmarshalJSON(raw []byte) error {
 	var single string
 	if err := json.Unmarshal(raw, &single); err == nil {
-		*t = typeName(single)
+		*t = typeNames{single}
 
 		return nil
 	}
@@ -64,15 +65,18 @@ func (t *typeName) UnmarshalJSON(raw []byte) error {
 		return fmt.Errorf("reading a schema type: %w", err)
 	}
 
-	for _, name := range many {
-		if name != "null" {
-			*t = typeName(name)
-
-			return nil
-		}
-	}
+	*t = many
 
 	return nil
+}
+
+func (s schema) kind() (string, bool, error) {
+	named := slices.DeleteFunc(slices.Clone(s.Types), func(name string) bool { return name == "null" })
+	if len(named) > 1 {
+		return "", false, fmt.Errorf("type lists %s, a property holds one type and null", joinLastWithAnd(named))
+	}
+
+	return strings.Join(named, ""), s.Nullable || len(named) < len(s.Types), nil
 }
 
 type content struct {
@@ -104,9 +108,10 @@ type Field struct {
 }
 
 type fieldType struct {
-	Kind string
-	Ref  string
-	Item *fieldType
+	Kind     string
+	Ref      string
+	Item     *fieldType
+	Nullable bool
 }
 
 type TypeDef struct {
@@ -347,8 +352,17 @@ func parseTypes(schemas map[string]schema) ([]TypeDef, error) {
 			return nil, fmt.Errorf("reading schema %q: it only refers to %q, name that schema where %q is used", name, s.Ref, name)
 		}
 
-		if s.Type != "object" && s.Type != "" {
-			return nil, fmt.Errorf("reading schema %q: only object schemas become types, got %q", name, s.Type)
+		kind, nullable, err := s.kind()
+		if err != nil {
+			return nil, fmt.Errorf("reading schema %q: %w", name, err)
+		}
+
+		if kind != "object" && kind != "" {
+			return nil, fmt.Errorf("reading schema %q: only object schemas become types, got %q", name, kind)
+		}
+
+		if nullable {
+			return nil, fmt.Errorf("reading schema %q: a type is never null, allow null on the property that uses the type", name)
 		}
 
 		fields, err := parseFields(name, s, schemas)
@@ -622,7 +636,7 @@ func checkStoreField(name, what, field string, fields []Field) error {
 			continue
 		}
 
-		if f.Optional || f.Type.Kind != "string" {
+		if f.Optional || f.Type.Nullable || f.Type.Kind != "string" {
 			return fmt.Errorf("reading schema %q: the %s names property %q, which must be a required string property", name, what, field)
 		}
 
@@ -683,16 +697,19 @@ func parseBounds(s schema, ft fieldType) ([]string, error) {
 		return nil, fmt.Errorf("enum is declared on a property of type %s, the engine checks an enum on a string property only", ft.Kind)
 	}
 
-	if s.Enum != nil && len(s.Enum) == 0 {
-		return nil, fmt.Errorf("enum is an empty list, an enum lists at least one value a request may carry")
-	}
-
 	enum := make([]string, 0, len(s.Enum))
+	listsNull := false
 
 	for _, raw := range s.Enum {
 		var decoded any
 		if err := json.Unmarshal(raw, &decoded); err != nil {
 			return nil, fmt.Errorf("reading enum value %s: %w", raw, err)
+		}
+
+		if decoded == nil && ft.Nullable {
+			listsNull = true
+
+			continue
 		}
 
 		value, isString := decoded.(string)
@@ -701,6 +718,14 @@ func parseBounds(s schema, ft fieldType) ([]string, error) {
 		}
 
 		enum = append(enum, value)
+	}
+
+	if s.Enum != nil && len(enum) == 0 {
+		return nil, fmt.Errorf("enum is an empty list, an enum lists at least one value a request may carry")
+	}
+
+	if s.Enum != nil && ft.Nullable && !listsNull {
+		return nil, fmt.Errorf("the type allows null and enum does not list null, add null to enum or remove it from the type")
 	}
 
 	for _, bound := range []struct {
@@ -728,18 +753,23 @@ func parseBounds(s schema, ft fieldType) ([]string, error) {
 }
 
 func parseFieldType(s schema, schemas map[string]schema) (fieldType, error) {
+	kind, nullable, err := s.kind()
+	if err != nil {
+		return fieldType{}, err
+	}
+
 	if s.Ref != "" {
 		name, err := refName(s.Ref, schemas)
 		if err != nil {
 			return fieldType{}, err
 		}
 
-		return fieldType{Kind: "ref", Ref: name}, nil
+		return fieldType{Kind: "ref", Ref: name, Nullable: nullable}, nil
 	}
 
-	switch s.Type {
+	switch kind {
 	case "string", "integer", "number", "boolean":
-		return fieldType{Kind: string(s.Type)}, nil
+		return fieldType{Kind: kind, Nullable: nullable}, nil
 	case "array":
 		if s.Items == nil {
 			return fieldType{}, fmt.Errorf("an array needs items")
@@ -750,9 +780,9 @@ func parseFieldType(s schema, schemas map[string]schema) (fieldType, error) {
 			return fieldType{}, err
 		}
 
-		return fieldType{Kind: "array", Item: &item}, nil
+		return fieldType{Kind: "array", Item: &item, Nullable: nullable}, nil
 	default:
-		return fieldType{Kind: "value"}, nil
+		return fieldType{Kind: "value", Nullable: nullable}, nil
 	}
 }
 
@@ -850,7 +880,7 @@ func portSchemas(types []TypeDef) map[string]portkinds.Schema {
 				Name:     field.Name,
 				Field:    field.Ident,
 				Type:     field.Type.Kind,
-				Optional: field.Optional,
+				Optional: field.Optional || field.Type.Nullable,
 			})
 		}
 
@@ -1127,6 +1157,10 @@ func checkStreamMapping(where, event string, source TypeDef, byName map[string]T
 		if held.Type.Kind != f.Type.Kind {
 			return fmt.Errorf("reading %s: the stream carries %q whose property %q is a %s and %q declares it a %s", where, event, f.Name, f.Type.Kind, from, held.Type.Kind)
 		}
+
+		if held.Optional != f.Optional || held.Type.Nullable != f.Type.Nullable {
+			return fmt.Errorf("reading %s: the stream carries %q whose property %q may be absent or null in only one of %q and %q", where, event, f.Name, event, from)
+		}
 	}
 
 	return nil
@@ -1172,9 +1206,21 @@ func parseParams(where, path string, op operation) ([]Param, []QueryParam, error
 			return nil, nil, fmt.Errorf("reading %s: %s parameter %q is not generated, a parameter stands in path or in query", where, p.In, p.Name)
 		}
 
-		kind := string(p.Schema.Type)
+		kind, nullable, err := p.Schema.kind()
+		if err != nil {
+			return nil, nil, fmt.Errorf("reading %s: %s parameter %q: %w", where, p.In, p.Name, err)
+		}
+
 		if kind != "string" && kind != "integer" {
 			return nil, nil, fmt.Errorf("reading %s: %s parameter %q must be a string or an integer, got %q", where, p.In, p.Name, kind)
+		}
+
+		if nullable && p.In == "path" {
+			return nil, nil, fmt.Errorf("reading %s: path parameter %q allows null, a url cannot carry null", where, p.Name)
+		}
+
+		if nullable && p.Required {
+			return nil, nil, fmt.Errorf("reading %s: required query parameter %q allows null, a url cannot carry null, remove required and leave the parameter out instead", where, p.Name)
 		}
 
 		if keyword := boundKeyword(p.Schema); keyword != "" {

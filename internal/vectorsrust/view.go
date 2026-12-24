@@ -709,12 +709,12 @@ func brokenBodyBounds(fields []restrust.Field, input json.RawMessage) ([]string,
 			continue
 		}
 
-		var value string
-		if json.Unmarshal(raw, &value) != nil {
+		var value *string
+		if json.Unmarshal(raw, &value) != nil || value == nil {
 			continue
 		}
 
-		if breaksBound(f, strings.TrimSpace(value)) {
+		if breaksBound(f, strings.TrimSpace(*value)) {
 			broken = append(broken, strconv.Quote(f.Name))
 		}
 	}

@@ -349,3 +349,20 @@ func TestEveryNewTaxonomyStatusArmsItsOwnControllerError(t *testing.T) {
 		})
 	}
 }
+
+func TestANullInTheBodyBreaksNoBoundSoTheCaseArmsTheController(t *testing.T) {
+	nullable := strings.Replace(boundedSpec, "        nickname:\n          type: string\n", "        nickname:\n          type: [string, \"null\"]\n", 1)
+	if nullable == boundedSpec {
+		t.Fatal("the property nickname was never found, the fixture moved")
+	}
+
+	vectors := `{"cases": [{"case": "no_nickname", "operation": "signIn", "input": {"provider": "google", "nickname": null}, "controllerReply": {"provider": "google"}, "expectedStatus": 200}]}`
+
+	content := generatedVectors(t, nullable, vectors)
+
+	for _, want := range []string{".times(1)", `{\"provider\":\"google\",\"nickname\":null}`} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("the emitted test lacks %q:\n%s", want, content)
+		}
+	}
+}

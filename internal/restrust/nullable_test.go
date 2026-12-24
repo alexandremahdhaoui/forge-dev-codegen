@@ -1,0 +1,381 @@
+package restrust_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+)
+
+const slipSpec = `
+openapi: 3.1.0
+info:
+  title: Slips API
+  version: 1.0.0
+paths:
+  /slips/{id}:
+    post:
+      operationId: echoSlip
+      x-controller: slip
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: lang
+          in: query
+          schema:
+            type: [string, "null"]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Slip"
+      responses:
+        "200":
+          description: The slip, unchanged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Slip"
+        "422":
+          description: Refused
+components:
+  schemas:
+    Slip:
+      type: object
+      required: [text, pinned, mood, count, tags, place]
+      properties:
+        text:
+          type: string
+        pinned:
+          type: [string, "null"]
+          minLength: 2
+        mood:
+          type: [string, "null"]
+          enum: [calm, null]
+        count:
+          type: ["null", integer]
+        tags:
+          type: array
+          items:
+            type: [string, "null"]
+        place:
+          $ref: "#/components/schemas/Place"
+          nullable: true
+        nickname:
+          type: string
+        remark:
+          type: string
+          nullable: true
+          minLength: 2
+    Place:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+`
+
+func TestANullablePropertyIsAnOptionAndANullableOptionalPropertyKeepsNullApartFromAbsent(t *testing.T) {
+	files := map[string]string{}
+
+	generated, err := restrust.Generate([]byte(slipSpec), restrust.Options{Service: "songe-slips", Side: restrust.SideBoth})
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	for _, f := range generated {
+		files[f.Path] = f.Content
+	}
+
+	const required = "    #[serde(deserialize_with = \"serde::Deserialize::deserialize\")]\n"
+
+	wantIn(t, files, "types/zz_generated_slip.rs",
+		"    pub text: String,\n",
+		required+"    pub pinned: Option<String>,\n",
+		required+"    pub mood: Option<String>,\n",
+		required+"    pub count: Option<i64>,\n",
+		"    pub tags: Vec<Option<String>>,\n",
+		required+"    pub place: Option<super::place::Place>,\n",
+		"    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub nickname: Option<String>,\n",
+		"    #[serde(default, skip_serializing_if = \"Option::is_none\", deserialize_with = \"present\")]\n    pub remark: Option<Option<String>>,\n",
+	)
+
+	for _, wire := range []string{"driver/zz_generated_wire.rs", "adapter/zz_generated_wire.rs"} {
+		wantIn(t, files, wire,
+			required+"    pub pinned: Option<String>,\n",
+			required+"    pub place: Option<PlaceWire>,\n",
+			"    pub remark: Option<Option<String>>,\n",
+		)
+	}
+
+	if strings.Contains(files["types/zz_generated_place.rs"], "fn present") {
+		t.Error("a type with no nullable optional property carries the function present")
+	}
+}
+
+func TestANullIsRefusedByNameWhereNoValueCanBeNull(t *testing.T) {
+	for _, tc := range []struct{ name, find, replace, want string }{
+		{
+			"a path parameter",
+			"          required: true\n          schema:\n            type: string\n",
+			"          required: true\n          schema:\n            type: [string, \"null\"]\n",
+			`reading POST /slips/{id}: path parameter "id" allows null, a url cannot carry null`,
+		},
+		{
+			"a required query parameter",
+			"          in: query\n",
+			"          in: query\n          required: true\n",
+			`reading POST /slips/{id}: required query parameter "lang" allows null, a url cannot carry null, remove required and leave the parameter out instead`,
+		},
+		{
+			"an enum that does not list null",
+			"enum: [calm, null]", "enum: [calm]",
+			`reading property "mood" of schema "Slip": the type allows null and enum does not list null, add null to enum or remove it from the type`,
+		},
+		{
+			"an enum that lists only null",
+			"enum: [calm, null]", "enum: [null]",
+			`reading property "mood" of schema "Slip": enum is an empty list, an enum lists at least one value a request may carry`,
+		},
+		{
+			"a schema that becomes a type",
+			"    Place:\n      type: object\n", "    Place:\n      type: [object, \"null\"]\n",
+			`reading schema "Place": a type is never null, allow null on the property that uses the type`,
+		},
+		{
+			"a type list with two types",
+			"          type: [\"null\", integer]\n", "          type: [\"null\", integer, string]\n",
+			`reading property "count" of schema "Slip": type lists integer and string, a property holds one type and null`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			broken := strings.Replace(slipSpec, tc.find, tc.replace, 1)
+			if broken == slipSpec {
+				t.Fatalf("%q was never found, the fixture moved", tc.find)
+			}
+
+			parseRefusal(t, broken, tc.want)
+		})
+	}
+}
+
+func TestAStoreKeyThatAllowsNullIsRefusedByName(t *testing.T) {
+	broken := strings.Replace(slipSpec, "    Slip:\n      type: object\n", "    Slip:\n      type: object\n      x-store:\n        key: pinned\n        lookups: []\n        adapters: [memory]\n", 1)
+
+	parseRefusal(t, broken, `reading schema "Slip": the x-store key names property "pinned", which must be a required string property`)
+}
+
+func TestAnEventPropertyWithAnotherNullRuleThanItsStoredRecordIsRefusedByName(t *testing.T) {
+	const event = "    GreetingEvent:\n      type: object\n      required: [id, count]\n      properties:\n        id:\n          type: string\n        count:\n          type: integer\n"
+
+	broken := strings.Replace(guardedSpec, event, strings.Replace(event, "type: integer", "type: [integer, \"null\"]", 1), 1)
+	if broken == guardedSpec {
+		t.Fatal("the event schema was never found, the fixture moved")
+	}
+
+	_, err := restrust.Parse([]byte(broken))
+	if err == nil || !strings.Contains(err.Error(), `the stream carries "GreetingEvent" whose property "count" may be absent or null in only one of "GreetingEvent" and "Greeting"`) {
+		t.Fatalf("the two rules for null were not refused by name: %v", err)
+	}
+}
+
+const slipCrateManifest = `[workspace]
+
+[package]
+name = "songe-slips"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+axum = "0.8"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+
+[dev-dependencies]
+mockall = "0.15"
+tower = "0.5"
+`
+
+const slipControllerImpl = `use crate::rest::controller::{SlipController, SlipControllerError, SlipControllerImpl};
+use crate::rest::types::slip::Slip;
+
+impl SlipController for SlipControllerImpl {
+    fn echo_slip(
+        &self,
+        _id: &str,
+        _lang: Option<String>,
+        body: Slip,
+    ) -> Result<Slip, SlipControllerError> {
+        Ok(body)
+    }
+}
+`
+
+const slipWireTest = `use std::sync::Arc;
+
+use axum::body::{to_bytes, Body};
+use axum::http::Request;
+use tower::ServiceExt;
+
+use songe_slips::rest::adapter::slip_rest_client::{SlipRestClient, SlipRestClientConfig};
+use songe_slips::rest::controller::SlipControllerImpl;
+use songe_slips::rest::driver::http_driver::{HttpDriver, HttpDriverConfig};
+use songe_slips::rest::port::slip_client::SlipClient;
+use songe_slips::rest::types::slip::Slip;
+
+fn driver() -> HttpDriver {
+    HttpDriver::new(
+        HttpDriverConfig {
+            addr: "127.0.0.1:0".to_string(),
+        },
+        Arc::new(SlipControllerImpl::new(
+            songe_slips::rest::controller::SlipControllerPorts {},
+        )),
+    )
+}
+
+async fn echo(body: &str) -> (u16, String) {
+    let request = Request::builder()
+        .method("POST")
+        .uri("/slips/one")
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+
+    let response = driver().router().oneshot(request).await.unwrap();
+    let status = response.status().as_u16();
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+
+    (status, String::from_utf8(bytes.to_vec()).unwrap())
+}
+
+const NULLS: &str = r#"{"text":"a","pinned":null,"mood":null,"count":null,"tags":[null,"x"],"place":null}"#;
+
+#[tokio::test]
+async fn null_absent_and_a_value_come_back_as_they_were_sent() {
+    for body in [
+        NULLS.to_string(),
+        NULLS.replace(r#""place":null"#, r#""place":null,"remark":null"#),
+        NULLS.replace(r#""place":null"#, r#""place":null,"remark":"kept""#),
+        NULLS
+            .replace(r#""pinned":null"#, r#""pinned":"high""#)
+            .replace(r#""mood":null"#, r#""mood":"calm""#)
+            .replace(r#""count":null"#, r#""count":3"#)
+            .replace(r#""place":null"#, r#""place":{"name":"home"}"#),
+    ] {
+        let (status, answer) = echo(&body).await;
+
+        assert_eq!(status, 200, "{body} answered {answer}");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&answer).unwrap(),
+            serde_json::from_str::<serde_json::Value>(&body).unwrap()
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_required_nullable_property_that_is_missing_is_refused_by_name() {
+    let (status, answer) = echo(&NULLS.replace(r#""pinned":null,"#, "")).await;
+
+    assert_eq!(status, 422, "{answer}");
+    assert!(answer.contains("missing field"), "{answer}");
+    assert!(answer.contains("pinned"), "{answer}");
+}
+
+#[tokio::test]
+async fn a_nullable_value_is_trimmed_and_checked_like_every_other_value() {
+    for (body, property) in [
+        (NULLS.replace(r#""pinned":null"#, r#""pinned":" x ""#), "pinned"),
+        (NULLS.replace(r#""mood":null"#, r#""mood":"wild""#), "mood"),
+        (NULLS.replace(r#""place":null"#, r#""place":null,"remark":" x ""#), "remark"),
+    ] {
+        let (status, answer) = echo(&body).await;
+
+        assert_eq!(status, 422, "{body} answered {answer}");
+        assert!(answer.contains(property), "{body} answered {answer}");
+    }
+
+    let (status, answer) = echo(&NULLS.replace(r#""place":null"#, r#""place":null,"remark":" kept ""#)).await;
+
+    assert_eq!(status, 200, "{answer}");
+    assert!(answer.contains(r#""remark":"kept""#), "{answer}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_client_and_the_server_keep_null_apart_from_absent() {
+    let mut driver = driver();
+    driver.bind().await.unwrap();
+
+    let client = SlipRestClient::new(SlipRestClientConfig {
+        base_url: format!("http://127.0.0.1:{}", driver.local_port().unwrap()),
+    });
+
+    tokio::spawn(async move { driver.serve().await.unwrap() });
+
+    for remark in [None, Some(None), Some(Some("kept".to_string()))] {
+        let slip = Slip {
+            count: None,
+            mood: None,
+            nickname: None,
+            pinned: None,
+            place: None,
+            remark,
+            tags: vec![None],
+            text: "a".to_string(),
+        };
+
+        assert_eq!(client.echo_slip("one", None, slip.clone()).unwrap(), slip);
+    }
+}
+`
+
+func TestTheGeneratedServerAndClientCarryNullAbsentAndAValueApartOverTheWire(t *testing.T) {
+	cargo, err := exec.LookPath("cargo")
+	if err != nil {
+		t.Fatalf("this test drives the generated router through cargo and cargo is not on PATH: %v", err)
+	}
+
+	files, err := restrust.Generate([]byte(slipSpec), restrust.Options{Service: "songe-slips", Side: restrust.SideBoth})
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	root := t.TempDir()
+
+	write := func(rel, content string) {
+		t.Helper()
+
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("making %s: %v", filepath.Dir(p), err)
+		}
+
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatalf("writing %s: %v", p, err)
+		}
+	}
+
+	write("Cargo.toml", slipCrateManifest+layerFeatures)
+	write("src/lib.rs", "pub mod rest;\n")
+
+	for _, f := range files {
+		if strings.HasSuffix(f.Path, ".rs") {
+			write(filepath.Join("src", "rest", f.Path), f.Content)
+		}
+	}
+
+	write("src/rest/controller/slip_controller.rs", slipControllerImpl)
+	write("tests/wire.rs", slipWireTest)
+
+	runCargo(t, cargo, root, "clippy", "--all-targets", "--", "-D", "warnings")
+	runCargo(t, cargo, root, "test", "--test", "wire")
+}
