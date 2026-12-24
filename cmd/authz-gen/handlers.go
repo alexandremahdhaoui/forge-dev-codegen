@@ -19,11 +19,16 @@ import (
 	"fmt"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/authzgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 )
 
 func NewHandlers() Handlers {
 	return Handlers{
 		Generate: func(_ context.Context, input GenerateInput) (*GenerateOutput, error) {
+			if err := spectext.RefuseDirectionChange(input); err != nil {
+				return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
+			}
+
 			files, err := emit(input)
 			if err != nil {
 				return nil, err

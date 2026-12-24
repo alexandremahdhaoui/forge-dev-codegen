@@ -70,6 +70,11 @@ A module directory in a consuming repo is the engine cell: it holds a
 forge-dev.yaml naming the concern engine and receives the emitted files
 in place. The golden repos are the reference consumers.
 
+Every generator refuses a character that changes the direction of the text,
+such as U+202E, because such a character can hide code from a reader. The
+message names the place, for example
+`openapiSpec.components.schemas.Spec.properties.addr.description holds U+202E`.
+
 ## Port kinds
 
 A port is a trait through which a controller reaches the outside. A port
