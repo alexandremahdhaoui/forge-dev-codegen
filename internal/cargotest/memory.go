@@ -109,7 +109,8 @@ func removeDirectoriesOfEndedTests(directory, prefix string) error {
 		}
 
 		if errors.Is(syscall.Kill(process, 0), syscall.ESRCH) {
-			if err := removeWithReadOnlyDirectories(box); err != nil {
+			err := removeWithReadOnlyDirectories(box)
+			if err != nil && !errors.Is(err, syscall.ENOTEMPTY) && !errors.Is(err, syscall.EBUSY) {
 				return err
 			}
 		}
