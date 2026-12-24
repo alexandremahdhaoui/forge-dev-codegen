@@ -683,6 +683,16 @@ fn checksum(content: &[u8]) -> String {
     })
 }
 
+pub fn files_that_differ_from_the_record(state_dir: &Path) -> Result<Vec<String>, Cause> {
+    let mut differing = Vec::new();
+    for (place, recorded) in written_files(state_dir, read_record(state_dir)?.as_ref())? {
+        if fingerprint(&place)? != Some(recorded) {
+            differing.push(place.to_string());
+        }
+    }
+    Ok(differing)
+}
+
 fn read_record(state_dir: &Path) -> Result<Option<FileVersion>, Cause> {
     if !state_dir.is_dir() {
         return Ok(None);

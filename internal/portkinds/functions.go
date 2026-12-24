@@ -569,6 +569,10 @@ func (c CommandPorts) Changes() bool {
 	return slices.ContainsFunc(c.kinds, func(kind Kind) bool { return kind.Undo != "" })
 }
 
+func (c CommandPorts) KeepsRecord() bool {
+	return slices.ContainsFunc(c.kinds, func(kind Kind) bool { return kind.Undo == UndoKeep || kind.Undo == UndoRestore })
+}
+
 func (c CommandPorts) Command(name string) CommandUse {
 	use := CommandUse{Settings: []string{}}
 

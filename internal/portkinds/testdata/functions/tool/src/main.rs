@@ -10,6 +10,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use adapter::run_journal::files_that_differ_from_the_record;
 use adapter::run_system::RunSystem;
 use adapter::sample_reads_system::SampleReadsSystem;
 use port::run::{Run, RunError};
@@ -194,6 +195,10 @@ fn execute(arguments: &[String]) -> Result<(), Failure> {
     let run = RunSystem::new(Path::new(&controller.state));
     if arguments.first().is_some_and(|action| action == "warning") {
         println!("{}", run.warning().unwrap_or_default());
+        return Ok(());
+    }
+    if arguments.first().is_some_and(|action| action == "differing") {
+        println!("{:?}", files_that_differ_from_the_record(Path::new(&controller.state))?);
         return Ok(());
     }
     report(&run.recover()?);
