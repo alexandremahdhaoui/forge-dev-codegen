@@ -37,7 +37,8 @@ commands:
 
 	program = `
 settings:
-  configFile: { type: string, format: config-file, default: /etc/demo.yaml, description: Config file }
+  configFile: { default: /etc/demo.yaml }
+  dataDir: { type: string, format: directory, default: /srv, description: Data }
 types:
   Answer: { code: { type: string, x-secret: true }, guest: Guest, isNew: boolean, text: string, topic: { optional: string } }
   Guest: { homeDir: string, name: string }
@@ -80,6 +81,21 @@ func generateIn(t *testing.T, doc, crates, declared string) error {
 func TestTheDocumentThatTheRefusalsChangeIsRight(t *testing.T) {
 	if err := generateIn(t, readOnlyTool, cargoFile, program); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestThePathOfTheConfigFileNeedsItsHomeDirectoryAsAFlag(t *testing.T) {
+	usual := strings.Replace(program, "  configFile: { default: /etc/demo.yaml }\n", "", 1)
+
+	if err := generateIn(t, readOnlyTool, cargoFile, usual); err != nil {
+		t.Fatalf("a home directory as a flag is refused: %v", err)
+	}
+
+	err := generateIn(t, readOnlyWith("parameters: [name, homeDir]", "arguments: [homeDir, name]"), cargoFile, usual)
+
+	const want = `command "greet": arguments lists "homeDir", and the path of the config file needs "homeDir" as a flag of the whole tool`
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got  %v\nwant %s", err, want)
 	}
 }
 
@@ -133,8 +149,10 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a choice that the field does not have":     {readOnlyTool, readOnlyWith("name: {", "light: {", "default: world", "default: dark, enum: [blue, dark]", "[name", "[light", greets, "    calls: Greeting.dim\n"), `command "greet": the parameter light has the value "blue", and Light has only bright, dark`},
 		"an open field for a secret parameter":      {"default: world", "x-secret: true", `command "greet": the parameter name and Guest.name differ, x-secret: true stands on both or on none`},
 		"an open parameter for a secret field":      {greets, "    calls: Greeting.hide\n", `command "greet": the parameter name and Vault.name differ, x-secret: true stands on both or on none`},
-		"a parameter with the name of a setting":    {"  name: {", "  configFile: { type: string, description: a }\n  name: {", `parameter "configFile": controllers.yaml declares a setting with the same name, rename one of them`},
-		"a config file of the commands":             {"  name: {", "  file: { type: string, format: config-file, default: /a, description: a }\n  name: {", `parameter "file": format config-file belongs to a setting of controllers.yaml, because every command and every server reads the file`},
+		"a parameter with the name of a setting":    {"  name: {", "  dataDir: { type: string, description: a }\n  name: {", `parameter "dataDir": controllers.yaml declares a setting with the same name, rename one of them`},
+		"the path of the config file":               {"  name: {", "  configFile: { default: /a }\n  name: {", `parameter "configFile": the line belongs below settings in controllers.yaml, because every command and every server reads the file`},
+		"a home directory from another variable":    {"x-env: HOME, ", "", `parameter "homeDir": it needs x-env: HOME, the usual path of the config file starts with the home directory`},
+		"a config file of the commands":             {"  name: {", "  file: { type: string, format: config-file, default: /a, description: a }\n  name: {", `parameter "file": format "config-file" generates nothing, the formats are directory, duration, program`},
 		"an exit code that says nothing":            {greets, strings.Replace(greets, "greet", "list", 1) + "    exitCodeWhenPrinted: 0\n", `command "greet": exitCodeWhenPrinted is 0, the codes are 1 to 125, because 0 means the same as no key and a shell uses the others itself`},
 		"a preview that also lists parameters":      {greets, "    preview: write\n", `command "greet": it carries preview, so everything else than the description comes from the command "write"`},
 		"a preview that also calls a method":        {"    parameters: [name, homeDir]\n", "    preview: write\n", `command "greet": it carries preview, so everything else than the description comes from the command "write"`},
@@ -165,7 +183,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a secret that is no secret":                {"default: world", "default: world, x-secret: false", `parameter "name": key "x-secret" is false, a missing key means the same, so remove it`},
 		"a description of only spaces":              {"description: Name to greet", `description: "  "`, `parameter "name": key "description" has no value`},
 		"a boolean as a description":                {"description: Print a greeting", "description: true", `command "greet": key "description" holds a boolean, it takes a text, so put it in quotes`},
-		"a format of another generator":             {"default: world", "default: world, format: date", `parameter "name": format "date" generates nothing, the formats are config-file, directory, duration, program`},
+		"a format of another generator":             {"default: world", "default: world, format: date", `parameter "name": format "date" generates nothing, the formats are directory, duration, program`},
 		"an enum value that Rust cannot name":       {"default: world", "default: a, enum: [a, 1st]", `key "name": enum value "1st" gives no Rust variant name`},
 		"a parameter that Rust cannot name":         {"  name: {", "  self: { type: string, description: a }\n  name: {", `key "self": the name gives no field of a Rust struct`},
 		"a secret that may be too short":            {"default: world", "minLength: 7, x-secret: true", `mapping key "name": minLength 7 is too short, a config secret has at least 8 characters`},
@@ -175,7 +193,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a secret choice among listed values":       {"default: world", "enum: [a, b], x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
 		"a secret boolean":                          {"type: string, default: world", "type: boolean, x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
 		"a secret list":                             {"type: string, default: world", "type: array, items: { type: string }, x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
-		"a variable that no shell can set":          {"x-env: HOME", `x-env: 'A B="c'`, `x-env "A B=\"c" is no name of an environment variable`},
+		"a variable that no shell can set":          {"default: world", `default: world, x-env: 'A B="c'`, `x-env "A B=\"c" is no name of an environment variable`},
 		"a second document":                         {"commands:", "---\ncommands:", "the file holds a second document after ---, one file is one document"},
 		"a number in the list of parameters":        {"[name, homeDir]", "[name, 5]", `command "greet": key "parameters[1]" holds a number, it takes a text, so put it in quotes`},
 		"a parameter without a declaration":         {"  name: {", "  other:\n  name: {", `key "parameters.other" has no value`},

@@ -93,10 +93,17 @@ func lineOf(text string, answer controllers.Shape, program controllers.Spec) (*l
 	return line, nil
 }
 
-func (s *spec) addGeneral(keys []configgen.Key, own []string) []string {
+func (s *spec) addGeneral(keys []configgen.Key, own []string) ([]string, error) {
+	locating := configgen.Closure(keys, []string{cellmanifest.ConfigFile})
 	listed, named := []string{}, []string{}
 
 	for _, c := range s.Commands {
+		for _, name := range c.Arguments {
+			if slices.Contains(locating, name) {
+				return nil, fmt.Errorf("command %q: arguments lists %q, and the path of the config file needs %q as a flag of the whole tool", c.Name, name, name)
+			}
+		}
+
 		listed = append(listed, c.Listed...)
 	}
 
@@ -107,7 +114,7 @@ func (s *spec) addGeneral(keys []configgen.Key, own []string) []string {
 	general := []string{}
 
 	for _, key := range keys {
-		if slices.Contains(listed, key.Name) {
+		if slices.Contains(listed, key.Name) && !slices.Contains(locating, key.Name) {
 			continue
 		}
 
@@ -124,11 +131,15 @@ func (s *spec) addGeneral(keys []configgen.Key, own []string) []string {
 		}
 	}
 
-	return general
+	return general, nil
 }
 
 func toolOf(s *spec, description string, keys []configgen.Key, own []string, ports portkinds.CommandPorts, changes bool) (cellmanifest.Tool, error) {
-	general := s.addGeneral(keys, own)
+	general, err := s.addGeneral(keys, own)
+	if err != nil {
+		return cellmanifest.Tool{}, err
+	}
+
 	tool := cellmanifest.Tool{Name: s.Tool, Description: configgen.OneLine(description), Parameters: s.Properties, General: general}
 
 	for _, c := range s.Commands {

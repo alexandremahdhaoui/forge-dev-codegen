@@ -96,6 +96,22 @@ A setting is a value that the user of the program chooses. The configuration
 holds one key for each setting, and a port of a kind names the setting that it
 reads. A setting that nothing uses is refused.
 
+Every program reads a config file, also a server without commands. The default
+path is `{homeDir}/.config/NAME/config.yaml`, and NAME is the value of `binary`.
+The user chooses another file with `--config-file` or with the variable
+`NAME_CONFIG_FILE`. A missing file at the default path is accepted. A missing file
+that the user names is refused. One line below `settings` chooses another default
+path, and the line has no other key than `default`:
+
+```yaml
+settings:
+  configFile: { default: "{homeDir}/.social.yaml" }
+```
+
+The setting `homeDir` needs no line, because the generator adds the setting when
+a default names `{homeDir}`. `Cargo.toml` needs `serde` with the feature `derive`
+and `serde-saphyr`, and a crate that misses one of them is refused.
+
 A field is `string`, `integer`, `number`, `boolean`, `bytes` or the name of a
 type. The keys `list`, `map` and `optional` wrap a field. A field that can be
 absent and can be null has `optional` twice. A field takes the long form

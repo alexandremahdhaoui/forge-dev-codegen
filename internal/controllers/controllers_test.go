@@ -166,7 +166,11 @@ func TestAMistakeIsRefusedByName(t *testing.T) {
 		"an empty block":                       {program[strings.Index(program, "errors:"):strings.Index(program, "login:")], "errors: {}\n", `errors is empty, leave the key out`},
 		"a setting without a description":      {`, description: Directory that holds the notes`, ``, `setting "noteDir": it has no description`},
 		"a default of an unknown setting":      {`"{homeDir}/notes"`, `"{house}/notes"`, `settings: checking the parameters: `},
-		"a program that changes without HOME":  {"x-env: HOME, ", "", `settings: a controller changes something and no setting carries x-env: HOME`},
+		"a home directory without HOME":        {"x-env: HOME, ", "", `setting "homeDir": it needs x-env: HOME, the usual path of the config file starts with the home directory`},
+		"a config file with another key":       {"  homeDir: {", "  configFile: { type: string, default: a }\n  homeDir: {", `setting "configFile": unknown key "type", the keys are default`},
+		"a config file without a path":         {"  homeDir: {", "  configFile: {}\n  homeDir: {", `setting "configFile": it names no default, remove the line to keep the usual path`},
+		"a second config file":                 {"  homeDir: {", "  file: { type: string, format: config-file, description: a }\n  homeDir: {", `setting "file": format "config-file" generates nothing, the formats are directory, duration, program`},
+		"a config file below an unknown name":  {"  homeDir: {", "  configFile: { default: \"{house}/a\" }\n  homeDir: {", `settings: checking the parameters: mapping key "configFile": default "{house}/a" names "house"`},
 		"a type name in lower case":            {"  Note: { title", "  note: { title", `type "note": the name starts with an upper case letter`},
 		"a type name of the generator":         {"  Note: { title", "  Subject: { id: string }\n  Note: { title", `type "Subject": the name is reserved`},
 		"a type name of Rust":                  {"  Note: { title", "  Vec: { id: string }\n  Note: { title", `type "Vec": the name already has a meaning in Rust`},
@@ -253,7 +257,11 @@ func TestADriverFindsTheFileAtTheRootAndRefusesAWrongPlace(t *testing.T) {
 		}
 	}
 
-	if spec, err := controllers.ReadForDriver(filepath.Join(root, "src", "driver", "rest")); err != nil || len(spec.Controllers) != 2 {
+	if got, err := controllers.RootOf(filepath.Join(root, "src", "driver", "rest"), goldenpath.DriverDirectory); err != nil || got != root {
+		t.Fatalf("the root of the driver is %s and the error is %v", got, err)
+	}
+
+	if spec, err := controllers.Read(root); err != nil || len(spec.Controllers) != 2 {
 		t.Fatalf("the driver reads %d controllers and the error is %v", len(spec.Controllers), err)
 	}
 
@@ -261,7 +269,7 @@ func TestADriverFindsTheFileAtTheRootAndRefusesAWrongPlace(t *testing.T) {
 		"src/rest":         "src/rest is not a directory of the layout, move its files to src/driver/rest",
 		"src/adapter/rest": "this generator fills a directory of src/driver and not src/adapter/rest",
 	} {
-		if _, err := controllers.ReadForDriver(filepath.Join(root, cell)); err == nil || err.Error() != want {
+		if _, err := controllers.RootOf(filepath.Join(root, cell), goldenpath.DriverDirectory); err == nil || err.Error() != want {
 			t.Errorf("the cell %s gives the error %v, want %s", cell, err, want)
 		}
 	}

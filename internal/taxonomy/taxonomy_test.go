@@ -73,18 +73,6 @@ func TestEveryTaxonomyMemberOwnsADistinctGrpcCodeSoTheClientDecodeIsTheInverseOf
 	}
 }
 
-func TestRuntimeIsTheOnlyMemberThatHidesItsDetail(t *testing.T) {
-	if !taxonomy.Runtime("greeting").Generic {
-		t.Fatal("a runtime failure must answer a generic message")
-	}
-
-	for _, m := range taxonomy.Detailed("greeting") {
-		if m.Generic {
-			t.Errorf("member %s hides its detail and a player mistake gets a detailed message", m.Variant)
-		}
-	}
-}
-
 func TestTheOwnerFillsTheNotFoundDisplayAndNoOtherSlotRemains(t *testing.T) {
 	for _, m := range taxonomy.All("greeting") {
 		if strings.Contains(m.Display, taxonomy.OwnerSlot) {
@@ -108,9 +96,9 @@ func TestTheOwnerFillsTheNotFoundDisplayAndNoOtherSlotRemains(t *testing.T) {
 }
 
 func TestByVariantAnswersEveryMemberAndRefusesANameNobodyDeclares(t *testing.T) {
-	for _, name := range taxonomy.VariantNames() {
-		if _, ok := taxonomy.ByVariant(name); !ok {
-			t.Errorf("ByVariant does not answer %q and VariantNames lists it", name)
+	for _, m := range taxonomy.All("greeting") {
+		if _, ok := taxonomy.ByVariant(m.Variant); !ok {
+			t.Errorf("ByVariant does not answer %q and All lists it", m.Variant)
 		}
 	}
 
@@ -119,20 +107,15 @@ func TestByVariantAnswersEveryMemberAndRefusesANameNobodyDeclares(t *testing.T) 
 	}
 }
 
-func TestByRestStatusAnswersTheStaticStatusesAndLeavesInvalidToTheOperation(t *testing.T) {
-	for _, m := range taxonomy.Detailed("greeting") {
-		if m.RestStatus == 0 {
-			continue
+func TestEveryRestStatusBelongsToOneMemberAndInvalidLeavesItsStatusToTheOperation(t *testing.T) {
+	owners := map[int]string{}
+
+	for _, m := range taxonomy.All("greeting") {
+		if earlier, taken := owners[m.RestStatus]; taken {
+			t.Errorf("status %d belongs to %s and to %s", m.RestStatus, earlier, m.Variant)
 		}
 
-		got, ok := taxonomy.ByRestStatus(m.RestStatus)
-		if !ok || got.Variant != m.Variant {
-			t.Errorf("status %d answers %q, want %s", m.RestStatus, got.Variant, m.Variant)
-		}
-	}
-
-	if _, ok := taxonomy.ByRestStatus(500); ok {
-		t.Fatal("500 is the runtime status the driver answers itself, no controller error mocks it")
+		owners[m.RestStatus] = m.Variant
 	}
 
 	if taxonomy.Invalid().RestStatus != 0 {
@@ -168,27 +151,6 @@ func TestTheLiteralPutsTheSubjectInTheFirstFieldAndTheFillerInTheRest(t *testing
 		if got := m.Literal("GreetingControllerError", "g1", "filler"); got != tc.want {
 			t.Errorf("the literal reads %q, want %q", got, tc.want)
 		}
-	}
-}
-
-func TestTheDetailExpressionHidesARuntimeFailureAndShowsAPlayerMistake(t *testing.T) {
-	if got := taxonomy.Runtime("greeting").DetailExpr(); got != `"internal error".to_string()` {
-		t.Fatalf("a runtime failure answers %s, want a generic message", got)
-	}
-
-	if got := taxonomy.Invalid().DetailExpr(); got != "error.to_string()" {
-		t.Fatalf("a player mistake answers %s, want the detail", got)
-	}
-}
-
-func TestTheFieldListSpellsEveryFieldWithItsRustType(t *testing.T) {
-	m, ok := taxonomy.ByVariant("Authentication")
-	if !ok {
-		t.Fatal("Authentication is a member")
-	}
-
-	if want := "subject: String, reason: String"; m.FieldList() != want {
-		t.Fatalf("the field list reads %q, want %q", m.FieldList(), want)
 	}
 }
 

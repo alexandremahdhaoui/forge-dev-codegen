@@ -41,6 +41,7 @@ const (
 
 type Spec struct {
 	Settings    Parameters
+	ConfigFile  string
 	Types       []Type
 	Stores      []Store
 	Controllers []Controller
@@ -71,15 +72,6 @@ func Read(rootDir string) (Spec, error) {
 	}
 
 	return Parse(doc)
-}
-
-func ReadForDriver(cellDir string) (Spec, error) {
-	root, err := RootOf(cellDir, goldenpath.DriverDirectory)
-	if err != nil {
-		return Spec{}, err
-	}
-
-	return Read(root)
 }
 
 func RootOf(cellDir, parent string) (string, error) {
@@ -168,7 +160,7 @@ func parse(doc []byte) (Spec, error) {
 }
 
 func (s *Spec) check() error {
-	for _, check := range []func() error{s.checkHomeOfChanges, s.checkRows, s.checkFormats, s.checkConsumers} {
+	for _, check := range []func() error{s.checkRows, s.checkFormats, s.checkConsumers} {
 		if err := check(); err != nil {
 			return err
 		}

@@ -260,7 +260,6 @@ func TestAWrongValueInTheSpecIsRefusedByName(t *testing.T) {
 		{"a choice whose default names the key that waits on it", `a: { type: string, default: "{b}" }` + "\n" + `b: { type: string, x-required-when: { key: a, equals: x } }`, `ordering the keys: a needs b needs a`},
 		{"a condition on a value that the enum does not hold", "path: { type: string, x-required-when: { key: store, equals: disk } }\nstore: { type: string, enum: [memory], default: memory }", `mapping key "path": x-required-when waits for "disk", the values of store are memory`},
 		{"two config files", "a: { type: string, format: config-file }\nb: { type: string, format: config-file }\nc: { type: string }", `mapping key "b": format config-file already belongs to key "a", a binary reads one config file`},
-		{"a config file that can hold no entry", `a: { type: string, format: config-file, default: "{b}" }` + "\nb: { type: string }", `reading the Spec schema: the path of the config file depends on every key, the file can hold no entry`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := refusalOf(t, specOf(tc.spec)); !strings.Contains(got, tc.want) {

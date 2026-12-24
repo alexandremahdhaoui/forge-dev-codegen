@@ -17,12 +17,13 @@ layer-controller-port = ["layer-types"]
 layer-controller = ["layer-port", "layer-controller-port"]
 layer-adapter = ["layer-port"]
 layer-driver = ["layer-controller-port", "dep:axum", "dep:tokio"]
-layer-main = ["layer-adapter", "layer-controller", "layer-driver", "dep:anyhow", "dep:tokio"]
+layer-main = ["layer-adapter", "layer-controller", "layer-driver", "dep:anyhow", "dep:serde-saphyr", "dep:tokio"]
 
 [dependencies]
 anyhow = { version = "1", optional = true }
 axum = { version = "0.8", optional = true }
 serde = { version = "1", features = ["derive"] }
+serde-saphyr = { version = "3.1", optional = true }
 serde_json = "1"
 thiserror = "2"
 tokio = { version = "1", features = ["full"], optional = true }

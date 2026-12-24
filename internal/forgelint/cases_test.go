@@ -174,7 +174,7 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 				{program, "  homeDir: {", "  gitPath: { type: string, format: program, default: git, description: Path of git }\n  homeDir: {"},
 				{program, readsTheDirectory, withTheProgram + readsTheDirectory},
 			},
-			program + ":3:3", "no case proves the parameter gitPath of the command show\n",
+			program + ":2:3", "no case proves the parameter gitPath of the command show\n",
 		},
 		"a program that only a text names": {
 			[]edit{
@@ -183,10 +183,11 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 				{cases, "run: [show]", "run: [show, \"{gitPath}\"]"},
 				{cases, "stdout: \"call the bank\\n\"", "stdout: \"{gitPath}\\n\""},
 			},
-			program + ":3:3", "no case proves the parameter gitPath of the command show\n",
+			program + ":2:3", "no case proves the parameter gitPath of the command show\n",
 		},
 		"the config file": {
 			[]edit{
+				{program, "  homeDir: {", "  configFile: { default: \"{homeDir}/.config/memo/config.yaml\" }\n  homeDir: {"},
 				{cases, "homeDir/.config/memo/config.yaml: \"memoStore: memo_memory\\ntitle", "homeDir/other.yaml: \"memoStore: memo_memory\\ntitle"},
 				{cases, "homeDir/.config/memo/config.yaml: \"memoSqlitePath", "homeDir/other.yaml: \"memoSqlitePath"},
 				{cases, "run: [show]", "run: [show, friday]"},
@@ -203,18 +204,18 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 		},
 		"an error": {
 			[]edit{{cases, "write_refuses_a_memo_without_a_text:\n" + noText, ""}},
-			program + ":35:3", "no case proves the error memoHasNoText\n",
+			program + ":34:3", "no case proves the error memoHasNoText\n",
 		},
 		"a change": {
 			[]edit{{program, writes, writes + "      - { kind: writeFile, spec: { directory: homeDir } }\n"}},
-			program + ":32:9", "no case proves the change writeFile in homeDir of the command write\n",
+			program + ":31:9", "no case proves the change writeFile in homeDir of the command write\n",
 		},
 		"a change that only the content of a file names": {
 			[]edit{
 				{program, writes, writes + "      - { kind: writeFile, spec: { directory: homeDir } }\n"},
 				{cases, "  + buy bread", "  + create {homeDir}/"},
 			},
-			program + ":32:9", "no case proves the change writeFile in homeDir of the command write\n",
+			program + ":31:9", "no case proves the change writeFile in homeDir of the command write\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -346,7 +347,7 @@ func TestAToolWithoutCasesHasOneFindingForEverythingThatItDeclares(t *testing.T)
 		t.Fatalf("removing the cases: %v", err)
 	}
 
-	const commandsParametersValuesErrorsAndChanges = 3 + 9 + 2 + 2 + 1
+	const commandsParametersValuesErrorsAndChanges = 3 + 8 + 2 + 2 + 1
 
 	if findings := gapsOf(t, root); len(findings) != commandsParametersValuesErrorsAndChanges {
 		t.Fatalf("got %d findings, want %d\n%+v", len(findings), commandsParametersValuesErrorsAndChanges, findings)

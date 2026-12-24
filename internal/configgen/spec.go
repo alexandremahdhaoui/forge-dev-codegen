@@ -803,10 +803,6 @@ func resolve(b Binary) (Binary, error) {
 			b.Config[i].LocatesFile = slices.Contains(order, key.Name)
 			b.Config[i].InFile = !b.Config[i].LocatesFile
 		}
-
-		if len(order) == len(b.Config) {
-			return Binary{}, fmt.Errorf("reading the Spec schema: the path of the config file depends on every key, the file can hold no entry")
-		}
 	}
 
 	for _, waits := range []bool{false, true} {

@@ -3,7 +3,7 @@
 
 //! Config loaders generated from spec.yaml.
 //!
-//! Precedence is flag then env then default. Durations are integer milliseconds.
+//! Precedence is flag then env then config file then default. Durations are integer milliseconds.
 
 #![allow(dead_code)]
 
@@ -16,6 +16,7 @@ pub enum ConfigError {
     MissingRequired(String),
     UnknownFlag(String),
     Parse(String),
+    File(String),
 }
 
 impl std::fmt::Display for ConfigError {
@@ -24,6 +25,7 @@ impl std::fmt::Display for ConfigError {
             ConfigError::MissingRequired(k) => write!(f, "resolving {k}"),
             ConfigError::UnknownFlag(k) => write!(f, "checking flag {k:?}"),
             ConfigError::Parse(m) => write!(f, "{m}"),
+            ConfigError::File(m) => write!(f, "reading config file {m}"),
         }
     }
 }
@@ -53,6 +55,13 @@ impl Source {
             Err(env::VarError::NotUnicode(_)) => {
                 Err(self.refuse(flags, "the value is not UTF-8 text"))
             }
+        }
+    }
+
+    fn read_filled(&self, flags: &Flags) -> Result<Option<String>, ConfigError> {
+        match self.read(flags)? {
+            Some(text) if text.is_empty() => Err(self.refuse(flags, "the value is empty")),
+            found => Ok(found),
         }
     }
 
@@ -171,6 +180,77 @@ fn json_escape(s: &str) -> String {
     out
 }
 
+fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct DemoTuiRustFile {
+    #[serde(rename = "driverTui", deserialize_with = "present")]
+    driver_tui: Option<String>,
+    #[serde(rename = "tuiTickMs", deserialize_with = "present")]
+    tui_tick_ms: Option<String>,
+}
+
+impl DemoTuiRustFile {
+    #[allow(clippy::disallowed_methods)]
+    fn read(path: &str, named: bool) -> Result<Self, ConfigError> {
+        if path.is_empty() {
+            return Ok(Self::default());
+        }
+
+        let refuse = |cause: String| {
+            ConfigError::File(format!("{path:?}: {}", cause.trim_start_matches("error: ")))
+        };
+
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && !named => {
+                return Ok(Self::default())
+            }
+            Err(error) => return Err(refuse(error.to_string())),
+        };
+
+        let refuse_text = |error: serde_saphyr::Error| refuse(error.to_string());
+
+        let options = serde_saphyr::options! { with_snippet: true };
+        let entries: HashMap<String, serde::de::IgnoredAny> =
+            serde_saphyr::from_str_with_options(&text, options.clone()).map_err(refuse_text)?;
+
+        for (name, sources) in [
+            ("configFile", "--config-file or DEMO_TUI_RUST_CONFIG_FILE"),
+            ("homeDir", "--home-dir or HOME"),
+        ] {
+            if entries.contains_key(name) {
+                return Err(refuse(format!(
+                    "entry {name:?}: the path of this file depends on it, set it with {sources}"
+                )));
+            }
+        }
+
+        let file: Self =
+            serde_saphyr::from_str_with_options(&text, options).map_err(refuse_text)?;
+
+        if let Some(raw) = &file.driver_tui {
+            parse_bool(raw)
+                .map_err(|error| refuse(format!("entry \"driverTui\": {error}")))?;
+        }
+
+        if let Some(raw) = &file.tui_tick_ms {
+            raw.trim()
+                .parse::<i64>()
+                .map_err(|_| refuse(format!("entry \"tuiTickMs\": parsing {raw:?} as int")))?;
+        }
+
+        Ok(file)
+    }
+}
+
 /// Config for demo-tui-rust.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DemoTuiRustConfig {
@@ -181,20 +261,39 @@ pub struct DemoTuiRustConfig {
 }
 
 impl DemoTuiRustConfig {
-    /// Resolve config from flags then env then defaults.
+    /// Resolve config from flags then env then the config file then defaults.
     pub fn load(args: &[String]) -> Result<Self, ConfigError> {
         let mut known: HashMap<&str, bool> = HashMap::new();
+        known.insert("config-file", false);
         known.insert("driver-tui", true);
+        known.insert("home-dir", false);
         known.insert("tui-tick-ms", false);
 
         let flags = parse_flags(args, &known)?;
 
+        let from_home_dir = Source {
+            key: "homeDir",
+            flag: "home-dir",
+            variable: "HOME",
+        };
+        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
+        let raw_home_dir = raw_home_dir.unwrap_or_default();
+        let from_config_file = Source {
+            key: "configFile",
+            flag: "config-file",
+            variable: "DEMO_TUI_RUST_CONFIG_FILE",
+        };
+        let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
+        let named = raw_config_file.is_some();
+        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/demo-tui-rust/config.yaml"].concat() });
+        let file = DemoTuiRustFile::read(&raw_config_file, named)?;
         let from_driver_tui = Source {
             key: "driver_tui",
             flag: "driver-tui",
             variable: "DEMO_TUI_RUST_DRIVER_TUI",
         };
-        let raw_driver_tui: Option<String> = from_driver_tui.read(&flags)?;
+        let raw_driver_tui: Option<String> = from_driver_tui.read(&flags)?
+            .or_else(|| file.driver_tui.clone());
         let raw_driver_tui = match raw_driver_tui {
             Some(v) => v,
             None => "true".to_string(),
@@ -204,7 +303,8 @@ impl DemoTuiRustConfig {
             flag: "tui-tick-ms",
             variable: "DEMO_TUI_RUST_TUI_TICK_MS",
         };
-        let raw_tui_tick_ms: Option<String> = from_tui_tick_ms.read(&flags)?;
+        let raw_tui_tick_ms: Option<String> = from_tui_tick_ms.read(&flags)?
+            .or_else(|| file.tui_tick_ms.clone());
         let raw_tui_tick_ms = match raw_tui_tick_ms {
             Some(v) => v,
             None => "100".to_string(),
