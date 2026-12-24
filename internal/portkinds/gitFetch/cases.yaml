@@ -39,3 +39,10 @@
     - given: *remote
       takes: { remote: --upload-pack=touch, branch: main }
       refuses: "\"--upload-pack=touch\" names nothing in git"
+- name: a branch that reads like another update is refused
+  calls:
+    - given: *remote
+      takes: { remote: origin, branch: "main:refs/heads/other" }
+      refuses: "\"main:refs/heads/other\" names no branch"
+      then:
+        - { run: "git -C repository branch --format='%(refname)'", prints: refs/heads/main }

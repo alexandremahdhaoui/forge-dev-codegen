@@ -4,6 +4,7 @@
 use {{ .CratePath }}adapter::run_files::{self, Place};
 use {{ .CratePath }}adapter::run_git;
 use {{ .CratePath }}adapter::run_journal::Keep;
+use {{ .CratePath }}adapter::run_names::{quoted, quoted_path};
 use {{ .CratePath }}adapter::run_programs::{self, Programs};
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}types::run::{GitCloneChange, ShownChange};
@@ -17,12 +18,13 @@ impl Keep for GitCloneChange {
                 "the address for {place} holds a user name or a password, use a credential helper of git"
             )));
         }
+        run_programs::refuse_a_missing_program(&self.program, None)?;
         Ok(place)
     }
 
     fn show(&self) -> ShownChange {
         let path = self.directory.join(&self.request.path);
-        let target = format!("{} to {}", self.request.address, path.display());
+        let target = format!("{} to {}", quoted(&self.request.address), quoted_path(&path));
         ShownChange::without_content("clone", target)
     }
 
@@ -36,7 +38,7 @@ impl Keep for GitCloneChange {
         let arguments = ["clone", "--quiet", "--", &self.request.address, &path];
         run_programs::answer(run_git::clean_command(programs, &self.program, &arguments)?)
             .map(|_| ())
-            .map_err(|source| source.during(format!("cloning {}", self.request.address)))
+            .map_err(|source| source.during(format!("cloning {}", quoted(&self.request.address))))
     }
 }
 

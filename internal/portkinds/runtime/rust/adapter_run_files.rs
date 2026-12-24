@@ -14,6 +14,7 @@ use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 {{- end }}
 
+use {{ .CratePath }}adapter::run_names::{quoted_path, refuse_a_relative_path};
 use {{ .CratePath }}port::failure::Cause;
 
 const DIRECTORY: OFlags = OFlags::RDONLY.union(OFlags::DIRECTORY).union(OFlags::CLOEXEC);
@@ -51,12 +52,13 @@ impl Place {
             root: root.into(),
             name: name.into(),
         };
+        refuse_a_relative_path(&place.root)?;
         let mut parts = place.name.components().peekable();
         if parts.peek().is_none() || !parts.all(|part| matches!(part, Component::Normal(_))) {
             return Err(Cause::new(format!(
                 "{:?} does not name a file below {}",
                 place.name,
-                place.root.display()
+                quoted_path(&place.root)
             )));
         }
         Ok(place)
@@ -100,14 +102,29 @@ impl Place {
 
 impl Display for Place {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}", self.path().display())
+        formatter.write_str(&quoted_path(&self.path()))
     }
 }
 
 pub enum Found {
     Nothing,
     File { mode: u32, content: Vec<u8>, foreign: bool },
-    Other { number: u64 },
+    Other { number: u64, kind: &'static str },
+}
+
+pub fn in_the_way(place: &Place, kind: &str, needed: &str) -> Cause {
+    Cause::new(format!(
+        "{place} is a {kind}, and a {needed} is needed there, move the {kind} away and start the command again"
+    ))
+}
+
+fn kind_of(facts: &Stat) -> &'static str {
+    match FileType::from_raw_mode(facts.st_mode) {
+        FileType::RegularFile => "file",
+        FileType::Directory => "directory",
+        FileType::Symlink => "symlink",
+        _ => "special file",
+    }
 }
 
 pub fn look(place: &Place) -> Result<Found, Cause> {
@@ -115,7 +132,10 @@ pub fn look(place: &Place) -> Result<Found, Cause> {
         return Ok(Found::Nothing);
     };
     if FileType::from_raw_mode(facts.st_mode) != FileType::RegularFile {
-        return Ok(Found::Other { number: facts.st_ino });
+        return Ok(Found::Other {
+            number: facts.st_ino,
+            kind: kind_of(&facts),
+        });
     }
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
     let mut file = File::from(during(
@@ -254,16 +274,20 @@ fn rename_with(action: &str, from: &Place, to: &Place, flags: RenameFlags) -> Re
 
 fn open_directory(directory: &Place) -> Result<Option<OwnedFd>, Cause> {
     let mut open = rustix::fs::openat(CWD, &directory.root, DIRECTORY, Mode::empty())
-        .map_err(|error| Cause::of(format!("opening the directory {}", directory.root.display()), error))?;
+        .map_err(|error| Cause::of(format!("opening the directory {}", quoted_path(&directory.root)), error))?;
+    let mut reached = directory.renamed(PathBuf::new());
     for part in &directory.name {
+        reached.name.push(part);
         open = match rustix::fs::openat(&open, part, DIRECTORY | OFlags::NOFOLLOW, Mode::empty()) {
             Ok(next) => next,
             Err(Errno::NOENT) => return Ok(None),
             Err(Errno::NOTDIR | Errno::LOOP) => {
-                return Err(Cause::new(format!(
-                    "{} in {directory} is a symlink or no directory",
-                    part.display()
-                )));
+                let facts = during(
+                    rustix::fs::statat(&open, part, AtFlags::SYMLINK_NOFOLLOW),
+                    "inspecting",
+                    &reached,
+                )?;
+                return Err(in_the_way(&reached, kind_of(&facts), "directory"));
             }
             Err(error) => return Err(Cause::of(format!("opening {directory}"), error)),
         };

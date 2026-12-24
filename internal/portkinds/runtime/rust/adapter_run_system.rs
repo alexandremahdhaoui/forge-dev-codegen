@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 {{ if .Journal -}}
 use {{ .CratePath }}adapter::run_journal::{Journal, Plan{{ if .Restores }}, Restore{{ end }}};
 {{ end -}}
+use {{ .CratePath }}adapter::run_names::{quoted_path, refuse_a_relative_path};
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}port::run::{CheckedRun, Run, RunError};
@@ -15,6 +16,7 @@ use {{ .CratePath }}types::run::{Change, RunReport, ShownChange};
 {{- if .Impossibles }}
 
 pub trait Impossible: Send {
+    fn check(&self, programs: &Programs) -> Result<(), Cause>;
     fn show(&self) -> ShownChange;
     fn send(&self, programs: &Programs) -> Result<(), Cause>;
 }
@@ -50,11 +52,12 @@ impl RunSystem {
             return Ok(());
         }
         let refused = |source| RunError::Refused { source };
+        refuse_a_relative_path(&self.state_dir).map_err(refused)?;
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(&self.state_dir)
-            .map_err(|error| refused(Cause::of(format!("creating {}", self.state_dir.display()), error)))?;
+            .map_err(|error| refused(Cause::of(format!("creating {}", quoted_path(&self.state_dir)), error)))?;
         let path = self.state_dir.join("lock");
         let file = OpenOptions::new()
             .create(true)
@@ -62,14 +65,14 @@ impl RunSystem {
             .read(true)
             .mode(0o600)
             .open(&path)
-            .map_err(|error| refused(Cause::of(format!("opening {}", path.display()), error)))?;
+            .map_err(|error| refused(Cause::of(format!("opening {}", quoted_path(&path)), error)))?;
         match file.try_lock() {
             Ok(()) => {
                 *held = Some(file);
                 Ok(())
             }
             Err(TryLockError::WouldBlock) => Err(RunError::Busy),
-            Err(TryLockError::Error(error)) => Err(refused(Cause::of(format!("locking {}", path.display()), error))),
+            Err(TryLockError::Error(error)) => Err(refused(Cause::of(format!("locking {}", quoted_path(&path)), error))),
         }
     }
 
@@ -106,10 +109,9 @@ impl Run for RunSystem {
     }
 
     fn check(&self, changes: Vec<Change>) -> Result<Box<dyn CheckedRun>, RunError> {
-{{- if .Journal }}
         let refused = |source| RunError::Refused { source };
-{{- end }}
-{{- if .Restores }}
+        refuse_a_relative_path(&self.state_dir).map_err(refused)?;
+{{- if or .Restores .Impossibles }}
         let programs = self.programs().map_err(refused)?;
 {{- end }}
 {{- if .Journal }}
@@ -127,7 +129,10 @@ impl Run for RunSystem {
                 Change::{{ . }}(change) => change.plan(&programs, &mut plan).map_err(refused)?,
 {{- end }}
 {{- range .Impossibles }}
-                Change::{{ . }}(change) => sends.push(Box::new(change)),
+                Change::{{ . }}(change) => {
+                    change.check(&programs).map_err(refused)?;
+                    sends.push(Box::new(change));
+                }
 {{- end }}
             }
         }

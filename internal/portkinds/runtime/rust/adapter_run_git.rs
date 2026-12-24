@@ -4,6 +4,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use {{ .CratePath }}adapter::run_names::{quoted, quoted_path, refuse_a_relative_path};
 use {{ .CratePath }}adapter::run_programs::{self, Programs};
 use {{ .CratePath }}port::failure::Cause;
 
@@ -23,9 +24,9 @@ pub struct Difference {
 }
 
 pub struct Git<'a> {
-    pub programs: &'a Programs,
-    pub program: &'a Path,
-    pub repository: &'a Path,
+    programs: &'a Programs,
+    program: &'a Path,
+    repository: &'a Path,
 }
 
 pub fn clean_command(programs: &Programs, program: &Path, arguments: &[&str]) -> Result<Command, Cause> {
@@ -44,7 +45,16 @@ pub fn refuse_an_option(name: &str) -> Result<(), Cause> {
     Ok(())
 }
 
-impl Git<'_> {
+impl<'a> Git<'a> {
+    pub fn new(programs: &'a Programs, program: &'a Path, repository: &'a Path) -> Result<Self, Cause> {
+        refuse_a_relative_path(repository)?;
+        Ok(Self {
+            programs,
+            program,
+            repository,
+        })
+    }
+
     pub fn command(&self, arguments: &[&str]) -> Result<Command, Cause> {
         let mut command = clean_command(self.programs, self.program, &["--literal-pathspecs"])?;
         command.arg("-C").arg(self.repository).args(arguments);
@@ -74,14 +84,28 @@ impl Git<'_> {
         source.during(format!(
             "running git {} in {}",
             arguments.first().copied().unwrap_or_default(),
-            self.repository.display()
+            quoted_path(self.repository)
         ))
     }
 
     pub fn commit(&self, name: &str) -> Result<String, Cause> {
         refuse_an_option(name)?;
         self.text(&["rev-parse", "--verify", "--quiet", &format!("{name}^{{ "{{commit}}" }}")])
-            .map_err(|_| Cause::new(format!("{name} names no commit in {}", self.repository.display())))
+            .map_err(|_| Cause::new(format!("{} names no commit in {}", quoted(name), quoted_path(self.repository))))
+    }
+
+    pub fn branch(&self, name: &str) -> Result<String, Cause> {
+        let reference = format!("refs/heads/{name}");
+        self.bytes(&["check-ref-format", &reference])
+            .map_err(|_| Cause::new(format!("{name:?} names no branch")))?;
+        Ok(reference)
+    }
+
+    pub fn refuse_an_unknown_remote(&self, name: &str) -> Result<(), Cause> {
+        refuse_an_option(name)?;
+        self.bytes(&["remote", "get-url", name])
+            .map(|_| ())
+            .map_err(|_| Cause::new(format!("{} names no remote of {}", quoted(name), quoted_path(self.repository))))
     }
 
     pub fn tree(&self, commit: &str) -> Result<String, Cause> {
@@ -137,7 +161,7 @@ impl Git<'_> {
         if self.text(&["rev-parse", "--show-prefix"])?.is_empty() {
             return Ok(());
         }
-        Err(Cause::new(format!("{} is only a part of a repository", self.repository.display())))
+        Err(Cause::new(format!("{} is only a part of a repository", quoted_path(self.repository))))
     }
 
     pub fn contents(&self, blobs: &[&str]) -> Result<Vec<Vec<u8>>, Cause> {
@@ -222,6 +246,9 @@ pub fn regular(name: &str, mode: &str, blob: &str) -> Result<Option<(String, Str
     match mode {
         "000000" => Ok(None),
         "100644" | "100755" => Ok(Some((mode.to_string(), blob.to_string()))),
-        _ => Err(Cause::new(format!("{name} is not a regular file, and {{ .Tool }} commits only regular files"))),
+        _ => Err(Cause::new(format!(
+            "{} is not a regular file, and {{ .Tool }} commits only regular files",
+            quoted(name)
+        ))),
     }
 }

@@ -35,7 +35,7 @@
   calls:
     - given: *two
       takes: { parent: HEAD, content: { commit: HEAD~1, paths: [missing] }, message: back, sign: false }
-      refuses: missing exists neither now nor in HEAD~1
+      refuses: missing exists neither now nor in "HEAD~1"
     - takes: { parent: HEAD, content: { commit: nowhere, paths: [file] }, message: back, sign: false }
       refuses: nowhere names no commit in SANDBOX/repository
     - takes: { parent: HEAD~1, content: { commit: main, paths: [file] }, message: back, sign: false }

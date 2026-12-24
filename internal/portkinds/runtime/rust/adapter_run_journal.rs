@@ -387,7 +387,7 @@ impl Journal<'_> {
         match run_files::look(&place)? {
             Found::Nothing => Ok(None),
             Found::File { content, .. } => read_versioned(&place, &content).map(Some),
-            Found::Other { .. } => Err(Cause::new(format!("{place} is not a regular file"))),
+            Found::Other { kind, .. } => Err(run_files::in_the_way(&place, kind, "file")),
         }
     }
 
@@ -641,7 +641,7 @@ fn current_file(place: &Place) -> Result<Option<FileVersion>, Cause> {
         Found::Nothing => Ok(None),
         Found::File { foreign: true, .. } => Err(Cause::new(format!("{place} belongs to another user"))),
         Found::File { mode, content, .. } => Ok(Some(FileVersion { mode, content })),
-        Found::Other { .. } => Err(Cause::new(format!("{place} is not a regular file"))),
+        Found::Other { kind, .. } => Err(run_files::in_the_way(place, kind, "file")),
     }
 }
 

@@ -307,6 +307,43 @@ fn a_change_by_hand_in_the_repository_at_any_step_of_a_sync_is_never_lost_in_sil
 }
 
 #[test]
+fn a_file_that_became_a_directory_on_the_other_machine_arrives_after_the_user_moves_the_named_files() {
+    let machines = Machines::new();
+    let other = machines.sandbox.root.join("other");
+    fs::remove_file(other.join("files/.bashrc")).unwrap();
+    put(&other.join("files/.bashrc/part"), 0o644, "part");
+    machines.send_from_the_other_machine("Directory");
+    for path in [machines.repository.join("files/.bashrc"), machines.sandbox.home.join(".bashrc")] {
+        let before = machines.local();
+        let output = finish(machines.sync());
+        assert_eq!(code(&output), REFUSED, "{}", text(&output));
+        let named = format!("{} is a file, and a directory is needed there, move the file away and start the command again", path.display());
+        assert!(text(&output).contains(&named), "{}", text(&output));
+        assert_eq!(machines.local(), before);
+        fs::rename(&path, machines.sandbox.root.join("moved")).unwrap();
+    }
+    let output = finish(machines.sync());
+    assert_eq!(code(&output), 0, "{}", text(&output));
+    assert_eq!(fs::read_to_string(machines.sandbox.home.join(".bashrc/part")).unwrap(), "part");
+    println!("REPORT file that became a directory arrives after two named actions: 1");
+    machines.sandbox.delete();
+}
+
+#[test]
+fn a_repository_that_is_not_absolute_is_refused_by_name() {
+    let machines = Machines::new();
+    let before = machines.local();
+    let mut command = machines.sync();
+    command.current_dir(&machines.sandbox.root).env("SAMPLE_REPOSITORY", "repository");
+    let output = finish(command);
+    assert_eq!(code(&output), REFUSED, "{}", text(&output));
+    assert!(text(&output).contains("repository is not an absolute path"), "{}", text(&output));
+    assert_eq!(machines.local(), before);
+    println!("REPORT relative repository refused: 1");
+    machines.sandbox.delete();
+}
+
+#[test]
 fn a_merge_conflict_is_refused_before_any_change() {
     let machines = Machines::new();
     put(&machines.repository.join("files/.bashrc"), 0o644, "bashrc edited here");

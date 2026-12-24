@@ -2,11 +2,16 @@
 
 use std::ffi::OsStr;
 use std::fs::File;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
+use {{ .CratePath }}adapter::run_names::{quoted_path, refuse_a_relative_path};
 use {{ .CratePath }}port::failure::Cause;
+
+const DEFAULT_DIRECTORIES: &str = "/bin:/usr/bin";
 
 #[derive(Default)]
 pub struct Programs {
@@ -19,6 +24,9 @@ impl Programs {
     }
 
     pub fn command<S: AsRef<OsStr>>(&self, program: &Path, arguments: &[S]) -> Result<Command, Cause> {
+        if is_a_path(program) {
+            refuse_a_relative_path(program)?;
+        }
         let mut command = Command::new(program);
         command.args(arguments);
         match &self.lock {
@@ -27,6 +35,33 @@ impl Programs {
         };
         Ok(command)
     }
+}
+
+pub fn refuse_a_missing_program(program: &Path, directories: Option<&OsStr>) -> Result<(), Cause> {
+    if is_a_path(program) {
+        refuse_a_relative_path(program)?;
+        if is_a_program(program) {
+            return Ok(());
+        }
+        return Err(Cause::new(format!("{} is no file that you may start", quoted_path(program))));
+    }
+    let directories = directories
+        .map(OsStr::to_os_string)
+        .or_else(|| std::env::var_os("PATH"))
+        .unwrap_or_else(|| DEFAULT_DIRECTORIES.into());
+    if std::env::split_paths(&directories).any(|directory| is_a_program(&directory.join(program))) {
+        return Ok(());
+    }
+    Err(Cause::new(format!("{} is no program in the directories of PATH", quoted_path(program))))
+}
+
+fn is_a_path(program: &Path) -> bool {
+    program.as_os_str().as_bytes().contains(&b'/')
+}
+
+fn is_a_program(path: &Path) -> bool {
+    path.metadata()
+        .is_ok_and(|facts| facts.is_file() && facts.permissions().mode() & 0o111 != 0)
 }
 
 pub fn in_its_own_group(mut command: Command) -> Command {

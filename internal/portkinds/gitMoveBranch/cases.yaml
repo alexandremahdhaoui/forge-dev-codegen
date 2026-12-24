@@ -48,3 +48,18 @@
     - given: ["git -C repository commit --quiet --allow-empty --message mine"]
       takes: { from: HEAD, to: next, message: move }
       refuses: does not contain the commit
+- name: a name with a control character is quoted
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main repository
+        - git -C repository commit --quiet --allow-empty --message one
+        - git -C repository branch next
+        - git -C repository worktree add --quiet "$PWD/other" next
+        - printf two > "other/$(printf 'red\033[31m name')"
+        - git -C other add --all
+        - git -C other commit --quiet --message two
+      takes: { from: HEAD, to: next, message: move }
+      shows:
+        - "create \"SANDBOX/repository/red\\u{1b}[31m name\": nothing becomes two"
+        - move refs/heads/main in SANDBOX/repository to HASH

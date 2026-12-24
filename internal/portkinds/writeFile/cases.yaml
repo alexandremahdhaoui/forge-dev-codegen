@@ -55,4 +55,4 @@
   calls:
     - given: ["mkdir -p directory/file"]
       takes: { path: file, mode: "0644", content: hello }
-      refuses: SANDBOX/directory/file is not a regular file
+      refuses: SANDBOX/directory/file is a directory, and a file is needed there, move the directory away and start the command again

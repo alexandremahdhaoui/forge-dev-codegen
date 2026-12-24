@@ -10,14 +10,11 @@ use {{ .CratePath }}types::run::GitFetch;
 
 pub fn read(program: &Path, repository: &Path, request: &GitFetch) -> Result<String, Cause> {
     let programs = &Programs::default();
-    let git = Git {
-        programs,
-        program,
-        repository,
-    };
+    let git = Git::new(programs, program, repository)?;
     refuse_an_option(&request.remote)?;
+    let branch = git.branch(&request.branch)?;
     let fetched = format!("refs/remotes/{}/{}", request.remote, request.branch);
-    let update = format!("+refs/heads/{}:{fetched}", request.branch);
+    let update = format!("+{branch}:{fetched}");
     git.in_the_terminal(&["fetch", "--quiet", &request.remote, &update])?;
     if let Some(signers) = &request.allowed_signers {
         refuse_a_commit_without_a_known_signature(&git, &fetched, signers)?;

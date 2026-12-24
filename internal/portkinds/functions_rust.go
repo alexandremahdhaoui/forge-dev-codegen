@@ -304,7 +304,7 @@ func (c CommandPorts) runtimeData(header, cratePath string) runtimeData {
 }
 
 func (c CommandPorts) helpers(data runtimeData) []string {
-	names := map[string]bool{}
+	names := map[string]bool{"run_names": true}
 
 	for _, kind := range c.kinds {
 		for _, helper := range kind.languages[Rust].Helpers {

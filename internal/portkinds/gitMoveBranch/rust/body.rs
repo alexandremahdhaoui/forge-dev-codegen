@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use {{ .CratePath }}adapter::run_files::Place;
 use {{ .CratePath }}adapter::run_git::Git;
 use {{ .CratePath }}adapter::run_journal::{FileVersion, Plan, Restore, State, Tracked};
+use {{ .CratePath }}adapter::run_names::{quoted, quoted_path};
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}types::run::{GitMoveBranchChange, ShownChange};
@@ -33,22 +34,19 @@ pub struct GitIndex {
 
 impl Restore for GitMoveBranchChange {
     fn plan(&self, programs: &Programs, plan: &mut Plan) -> Result<(), Cause> {
-        let git = Git {
-            programs,
-            program: &self.program,
-            repository: &self.repository,
-        };
+        let git = Git::new(programs, &self.program, &self.repository)?;
+        let repository = quoted_path(&self.repository);
         git.refuse_a_part_of_a_repository()?;
         let reference = git
             .text(&["symbolic-ref", "--quiet", "HEAD"])
-            .map_err(|_| Cause::new(format!("no branch is checked out in {}", self.repository.display())))?;
+            .map_err(|_| Cause::new(format!("no branch is checked out in {repository}")))?;
         let old = git.commit("HEAD")?;
         let from = git.commit(&self.request.from)?;
         let new = git.commit(&self.request.to)?;
         if !git.holds(&old, &new)? {
             return Err(Cause::new(format!("{new} does not contain the commit {old} of {reference}")));
         }
-        replace_files(&git, plan, &from, &new)?;
+        replace_files(&git, plan, &self.repository, &from, &new)?;
         let branch = GitBranch {
             program: self.program.clone(),
             repository: self.repository.clone(),
@@ -56,7 +54,7 @@ impl Restore for GitMoveBranchChange {
             message: self.request.message.clone(),
         };
         if plan.change_state(programs, State::GitBranch(branch), old.clone().into_bytes(), new.clone().into_bytes())? {
-            let target = format!("{reference} in {} to {new}", self.repository.display());
+            let target = format!("{} in {repository} to {new}", quoted(&reference));
             plan.show(ShownChange::without_content("move", target));
         }
         let (staged, tree) = (git.text(&["write-tree"])?, git.tree(&new)?);
@@ -72,7 +70,7 @@ impl Restore for GitMoveBranchChange {
     }
 }
 
-fn replace_files(git: &Git, plan: &mut Plan, from: &str, to: &str) -> Result<(), Cause> {
+fn replace_files(git: &Git, plan: &mut Plan, repository: &Path, from: &str, to: &str) -> Result<(), Cause> {
     let differences = git.differences(from, to, &[])?;
     let blobs = |side: &Option<(String, String)>| side.iter().map(|(_, blob)| blob.clone()).collect::<Vec<_>>();
     let wanted: Vec<String> = differences
@@ -88,45 +86,41 @@ fn replace_files(git: &Git, plan: &mut Plan, from: &str, to: &str) -> Result<(),
             mode: if executable { 0o755 } else { 0o644 },
             content,
         });
-        plan.replace(Place::new(git.repository, difference.name)?, known, new)?;
+        plan.replace(Place::new(repository, difference.name)?, known, new)?;
     }
     Ok(())
 }
 
 impl Tracked for GitBranch {
     fn name(&self) -> String {
-        format!("{} in {}", self.reference, self.repository.display())
+        format!("{} in {}", quoted(&self.reference), quoted_path(&self.repository))
     }
 
     fn read(&self, programs: &Programs) -> Result<Vec<u8>, Cause> {
-        self.git(programs).commit(&self.reference).map(String::into_bytes)
+        self.git(programs)?.commit(&self.reference).map(String::into_bytes)
     }
 
     fn write(&self, programs: &Programs, from: &[u8], to: &[u8], _file_with_to: &Path) -> Result<(), Cause> {
         let (from, to) = (String::from_utf8_lossy(from), String::from_utf8_lossy(to));
-        self.git(programs)
+        self.git(programs)?
             .bytes(&["update-ref", "-m", &self.message, &self.reference, &to, &from])
             .map(|_| ())
     }
 }
 
 impl GitBranch {
-    fn git<'a>(&'a self, programs: &'a Programs) -> Git<'a> {
-        Git {
-            programs,
-            program: &self.program,
-            repository: &self.repository,
-        }
+    fn git<'a>(&'a self, programs: &'a Programs) -> Result<Git<'a>, Cause> {
+        Git::new(programs, &self.program, &self.repository)
     }
 }
 
 impl Tracked for GitIndex {
     fn name(&self) -> String {
-        format!("the index of {}", self.repository.display())
+        format!("the index of {}", quoted_path(&self.repository))
     }
 
     fn read(&self, programs: &Programs) -> Result<Vec<u8>, Cause> {
-        let git = self.git(programs);
+        let git = self.git(programs)?;
         let commit = git.commit(&self.reference)?;
         if commit != self.old_commit && commit != self.new_commit {
             return Ok(format!("the index of {commit}").into_bytes());
@@ -135,19 +129,15 @@ impl Tracked for GitIndex {
     }
 
     fn write(&self, programs: &Programs, _from: &[u8], to: &[u8], _file_with_to: &Path) -> Result<(), Cause> {
-        self.git(programs)
+        self.git(programs)?
             .bytes(&["read-tree", &String::from_utf8_lossy(to)])
             .map(|_| ())
     }
 }
 
 impl GitIndex {
-    fn git<'a>(&'a self, programs: &'a Programs) -> Git<'a> {
-        Git {
-            programs,
-            program: &self.program,
-            repository: &self.repository,
-        }
+    fn git<'a>(&'a self, programs: &'a Programs) -> Result<Git<'a>, Cause> {
+        Git::new(programs, &self.program, &self.repository)
     }
 }
 {{ end -}}

@@ -377,6 +377,71 @@ fn two_entries_that_name_one_place_are_refused_also_when_the_first_one_changes_n
 }
 
 #[test]
+fn a_directory_or_a_program_that_is_not_absolute_is_refused_by_name() {
+    let sandbox = Sandbox::new();
+    let before = sandbox.everything();
+    for (variable, value) in [("SAMPLE_HOME", "home"), ("SAMPLE_STATE", "state"), ("CRONTAB_PROGRAM", "./crontab")] {
+        for mut command in [sandbox.apply(), sandbox.recover()] {
+            command.current_dir(&sandbox.root).env(variable, value);
+            let output = finish(command);
+            assert_eq!(sandbox.everything(), before, "{variable}");
+            if variable == "SAMPLE_STATE" || code(&output) != 0 {
+                assert_eq!(code(&output), REFUSED, "{variable}: {}", text(&output));
+                assert!(text(&output).contains(&format!("{value} is not an absolute path")), "{}", text(&output));
+            }
+        }
+        let mut command = sandbox.apply();
+        command.current_dir(&sandbox.root).env(variable, value);
+        assert_eq!(code(&finish(command)), REFUSED, "{variable}");
+    }
+    println!("REPORT relative directories and programs refused: 3");
+    sandbox.delete();
+}
+
+#[test]
+fn a_program_that_does_not_exist_is_refused_before_any_file_is_written() {
+    let sandbox = Sandbox::new();
+    let before = sandbox.everything();
+    sandbox.list(&["managed\t0444\t.bashrc\tnew bashrc", "run\texit 0\tvalue"]);
+    let mut command = sandbox.apply();
+    command.env("PATH", "/nowhere");
+    let output = finish(command);
+    assert_eq!(code(&output), REFUSED, "{}", text(&output));
+    assert!(text(&output).contains("sh is no program in the directories of PATH"), "{}", text(&output));
+    assert_eq!(sandbox.everything(), before);
+    println!("REPORT missing program refused: 1");
+    sandbox.delete();
+}
+
+#[test]
+fn a_file_or_a_directory_or_a_symlink_in_the_way_is_named_with_the_next_action_of_the_user() {
+    let refused = |name: &str, prepare: fn(&Path)| {
+        let sandbox = Sandbox::new();
+        let path = sandbox.home.join(name);
+        if path.is_dir() {
+            fs::remove_dir_all(&path).unwrap();
+        } else {
+            fs::remove_file(&path).unwrap();
+        }
+        prepare(&path);
+        let output = finish(sandbox.apply());
+        assert_eq!(code(&output), REFUSED, "{}", text(&output));
+        let refusal = text(&output).replace(&sandbox.root.display().to_string(), "ROOT");
+        sandbox.delete();
+        refusal
+    };
+    let file = refused(".config", |path| fs::write(path, "mine").unwrap());
+    assert!(file.contains("ROOT/home/.config is a file, and a directory is needed there, move the file away and start the command again"), "{file}");
+    let directory = refused(".bashrc", |path| fs::create_dir(path).unwrap());
+    assert!(directory.contains("ROOT/home/.bashrc is a directory, and a file is needed there, move the directory away and start the command again"), "{directory}");
+    let above = refused(".config", |path| symlink("/nowhere", path).unwrap());
+    assert!(above.contains("ROOT/home/.config is a symlink, and a directory is needed there, move the symlink away and start the command again"), "{above}");
+    let target = refused(".bashrc", |path| symlink("/nowhere", path).unwrap());
+    assert!(target.contains("ROOT/home/.bashrc is a symlink, and a file is needed there, move the symlink away and start the command again"), "{target}");
+    println!("REPORT something else in the way is named: 4");
+}
+
+#[test]
 fn an_edit_at_any_step_of_the_recovery_is_at_its_place_afterwards() {
     let (_, _, trace) = states();
     let commit = commit_step(&trace);
@@ -763,7 +828,7 @@ fn a_program_that_has_no_undo_starts_after_the_commit_and_its_secret_is_never_sh
         for shown in [during, text(&output), format!("{:?}", sandbox.everything())] {
             assert!(!shown.contains("hidden value"), "{shown}");
         }
-        assert!(text(&output).contains("the files are written and start sh -c exit 3 with the variables SECRET failed, start the command again: sh ended with exit status: 3"), "{}", text(&output));
+        assert!(text(&output).contains("the files are written and start sh -c \"exit 3\", with the variables SECRET failed, start the command again: sh ended with exit status: 3"), "{}", text(&output));
         sandbox.delete();
     });
     println!("REPORT a secret is in no file and in no output at {} steps", trace.len());

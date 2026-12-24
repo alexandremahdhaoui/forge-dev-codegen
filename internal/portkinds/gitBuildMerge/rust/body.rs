@@ -5,17 +5,14 @@ use std::path::Path;
 
 use {{ .CratePath }}adapter::run_git::Git;
 use {{ .CratePath }}adapter::run_git_commits::built;
+use {{ .CratePath }}adapter::run_names::quoted;
 use {{ .CratePath }}adapter::run_programs::{self, Programs};
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}types::run::{BuiltCommit, GitBuildMerge};
 
 pub fn read(program: &Path, repository: &Path, request: &GitBuildMerge) -> Result<BuiltCommit, Cause> {
     let programs = &Programs::default();
-    let git = Git {
-        programs,
-        program,
-        repository,
-    };
+    let git = Git::new(programs, program, repository)?;
     let ours = git.commit(&request.ours)?;
     let theirs = git.commit(&request.theirs)?;
     if git.holds(&theirs, &ours)? {
@@ -39,7 +36,7 @@ fn merged_tree(git: &Git, ours: &str, theirs: &str) -> Result<String, Cause> {
         Some(0) => Ok(tree),
         Some(1) => Err(Cause::new(format!(
             "the merge has a conflict in {}",
-            words.collect::<Vec<_>>().join(", ")
+            words.map(quoted).collect::<Vec<_>>().join(", ")
         ))),
         _ => Err(git.failed(&arguments, run_programs::refusal("git", &output))),
     }
