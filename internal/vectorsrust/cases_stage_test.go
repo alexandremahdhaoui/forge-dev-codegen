@@ -267,14 +267,23 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 	t.Parallel()
 
 	d := copyOfTheDemo(t)
+	built := make(chan struct{})
 
 	t.Run("every case passes inside of the sandbox", func(t *testing.T) {
+		t.Parallel()
+
+		defer close(built)
+
 		if out, code := d.stage(t); code != 0 || !strings.HasSuffix(out, " cases, 0 failed\n") {
 			t.Fatalf("the stage gives the exit code %d\n%s", code, out)
 		}
 	})
 
 	t.Run("no case runs without bubblewrap", func(t *testing.T) {
+		t.Parallel()
+
+		<-built
+
 		out, code := start(t, []string{filepath.Join(d.target, "debug", "examples", "cases")})
 		if code != 2 || !strings.HasPrefix(out, "no case ran: ") || !strings.HasSuffix(out, "start the cases inside bubblewrap\n") {
 			t.Fatalf("the program gives the exit code %d\n%s", code, out)
@@ -297,6 +306,10 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 		"a writable directory": {[]string{"--tmpfs", "/var/tmp"}, "a run can write to /var/tmp, and no case would see the change"},
 	} {
 		t.Run("no case runs with an open door to "+name, func(t *testing.T) {
+			t.Parallel()
+
+			<-built
+
 			out, code := start(t, sandboxOf(d.target, test.open...))
 			if code != 2 || !strings.HasPrefix(out, "no case ran: ") || !strings.Contains(out, test.want) {
 				t.Fatalf("the stage gives the exit code %d, want 2 and %q\n%s", code, test.want, out)

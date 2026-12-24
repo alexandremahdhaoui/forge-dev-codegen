@@ -133,21 +133,25 @@ func TestADriverOfTheDemoToolNeverReachesAnAdapterPort(t *testing.T) {
 	t.Parallel()
 
 	for _, port := range []string{"crate::cli::port::show_reads::ShowReads", "crate::cli::port::run::Run", "crate::port::memo_store::MemoStore"} {
-		root := copyOfMemo(t)
-		appendTo(t, root, "src/cli/driver/zz_generated_show_driver.rs", "\npub type Planted = dyn "+port+";\n")
+		t.Run(port, func(t *testing.T) {
+			t.Parallel()
 
-		text := layerFailuresOf(t, root)
-		t.Log(text)
+			root := copyOfMemo(t)
+			appendTo(t, root, "src/cli/driver/zz_generated_show_driver.rs", "\npub type Planted = dyn "+port+";\n")
 
-		for _, want := range []string{"the feature layer-driver\n", "src/cli/driver/zz_generated_show_driver.rs", "configured out"} {
-			if !strings.Contains(text, want) {
-				t.Errorf("the port %s gives no %q", port, want)
+			text := layerFailuresOf(t, root)
+			t.Log(text)
+
+			for _, want := range []string{"the feature layer-driver\n", "src/cli/driver/zz_generated_show_driver.rs", "configured out"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("the port %s gives no %q", port, want)
+				}
 			}
-		}
 
-		if strings.Contains(text, "the feature layer-controller") || strings.Contains(text, "the feature layer-adapter") {
-			t.Errorf("the port %s fails another run", port)
-		}
+			if strings.Contains(text, "the feature layer-controller") || strings.Contains(text, "the feature layer-adapter") {
+				t.Errorf("the port %s fails another run", port)
+			}
+		})
 	}
 }
 
