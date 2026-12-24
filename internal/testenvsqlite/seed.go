@@ -92,7 +92,7 @@ func digested(v vector, reply map[string]json.RawMessage, secrets []string) (jso
 			return nil, fmt.Errorf("digesting property %q of case %q: a secret is a string", property, v.Case)
 		}
 
-		reply[property] = json.RawMessage(fmt.Sprintf(`"%x"`, sha256.Sum256([]byte(*plain))))
+		reply[property] = json.RawMessage(fmt.Sprintf(`"sha256:%x"`, sha256.Sum256([]byte(*plain))))
 	}
 
 	return json.Marshal(reply)

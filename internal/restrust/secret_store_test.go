@@ -265,7 +265,7 @@ fn a_pass_is_found_by_its_plain_text_and_never_by_its_digest() {
             .unwrap()
             .is_empty());
 
-        for wrong in [SECRET_DIGEST, "", INVITE] {
+        for wrong in [SECRET_DIGEST, SECRET_DIGEST.trim_start_matches("sha256:"), "", INVITE] {
             assert_eq!(store.get_by_secret(wrong).unwrap(), None);
         }
     });
@@ -378,7 +378,10 @@ fn a_row_that_an_older_program_wrote_with_its_plain_text_is_never_found() {
     let older = [
         ("half", serde_json::json!({ "secret": "another-uuid", "inviteCode": INVITE_DIGEST })),
         ("plain", serde_json::json!({ "secret": SECRET, "inviteCode": INVITE })),
-        ("upper", serde_json::json!({ "secret": SECRET_DIGEST.to_uppercase(), "inviteCode": INVITE_DIGEST })),
+        ("hex", serde_json::json!({ "secret": SECRET_DIGEST.trim_start_matches("sha256:"), "inviteCode": INVITE_DIGEST })),
+        ("upper", serde_json::json!({ "secret": SECRET_DIGEST.replace('a', "A"), "inviteCode": INVITE_DIGEST })),
+        ("short", serde_json::json!({ "secret": &SECRET_DIGEST[..70], "inviteCode": INVITE_DIGEST })),
+        ("other", serde_json::json!({ "secret": SECRET_DIGEST.replace("sha256:", "sha512:"), "inviteCode": INVITE_DIGEST })),
         ("number", serde_json::json!({ "secret": 7, "inviteCode": INVITE_DIGEST })),
         ("none", serde_json::json!({ "inviteCode": INVITE_DIGEST })),
     ];
@@ -427,8 +430,8 @@ func TestAStoreHoldsTheDigestOfASecretAndNeverTheSecretInSqliteAndInMemory(t *te
 		"src/lib.rs":                             "pub mod rest;\n",
 		"src/rest/controller/pass_controller.rs": passControllerImpl,
 		"tests/secret_store.rs": strings.NewReplacer(
-			"@SECRET_DIGEST@", "5a37ae15b1daa8dee37008a52a984b5b1e7cf100aae71209afaf8e7d7f10da50",
-			"@INVITE_DIGEST@", "9cc9ffab7375df20738d90f7b9b83649235d4e050db11d7c77dd406a2ba30b9c",
+			"@SECRET_DIGEST@", "sha256:5a37ae15b1daa8dee37008a52a984b5b1e7cf100aae71209afaf8e7d7f10da50",
+			"@INVITE_DIGEST@", "sha256:9cc9ffab7375df20738d90f7b9b83649235d4e050db11d7c77dd406a2ba30b9c",
 		).Replace(passStoreTest),
 	}
 

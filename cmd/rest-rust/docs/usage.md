@@ -667,7 +667,8 @@ testenv-sqlite seeds every database a test runs against.
 A ticket or a refresh token opens an account, so a stolen database must
 not hold the text itself. `x-secret: true` on a property of a stored
 schema makes every store adapter hold only the SHA-256 digest of the
-text, in lowercase hex.
+text. The digest is written as `sha256:` with 64 lowercase hex characters
+behind it. The adapter accepts no other form in a row.
 
 ```yaml
 Ticket:
@@ -707,14 +708,35 @@ the digest.
 
 A row whose secret is not a digest is never found. A database from the
 time before `x-secret` therefore opens, and every old ticket is unknown.
-The player logs in once more. The engine writes no migration. The old
-rows stay in the file until an operator deletes the file.
+The player logs in once more. The engine writes no migration and deletes
+no old row. The old rows and their plain texts stay in the file until an
+operator deletes the rows or the file.
+
+An old row can block a new row, although no read finds the old row. The
+sqlite adapter keeps a unique index for every lookup that answers `one`.
+When such a lookup reads only properties without `x-secret`, an old row
+still holds its value in the index. A `put` with the same value and
+another key then answers `Duplicate` and names the lookup. A `put` with
+the key of the old row replaces the old row. An operator solves the
+`Duplicate` in one of two ways. Stop the service first in both ways,
+because a deletion is final and a running service holds the file open.
+
+- Delete the old rows, when the file also holds rows to keep. An old row
+  is a row whose secret does not start with `sha256:`. The table `audit`
+  still holds the plain texts that the older program wrote there. Such a
+  plain text finds no row any more.
+- Delete the file, when no row must stay. Delete the files with the
+  endings `-wal` and `-shm` beside it too. The next start opens an empty
+  file, and no plain text is left.
 
 The engine refuses `x-secret` by name in these places:
 
 - on a property of a schema without `x-store`, on a parameter and inside
   a list
 - on a property that is not a required string, or that allows null
+- beside `format: password`, because SHA-256 is too fast for a password
+- beside `enum`, because a listed value is not random
+- beside a `maxLength` below 32, because 32 hex characters hold 128 bits
 - on the `key` and on the `order` of the store
 - on a property that no lookup reads, because nothing could ever use it
 - when the `key` or the event of an `x-stream` carries the property

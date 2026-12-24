@@ -29,7 +29,7 @@ components:
 
 const (
 	ticketSecret = "5f0c6c1e-6f0d-4c57-9a55-0a8f9f1c2d3e"
-	ticketDigest = "5a37ae15b1daa8dee37008a52a984b5b1e7cf100aae71209afaf8e7d7f10da50"
+	ticketDigest = "sha256:5a37ae15b1daa8dee37008a52a984b5b1e7cf100aae71209afaf8e7d7f10da50"
 )
 
 func TestASeedWritesTheDigestOfASecretAndNeverThePlainTextOfTheCaseFile(t *testing.T) {

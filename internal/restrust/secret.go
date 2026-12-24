@@ -172,7 +172,7 @@ func holdsDigestsSQL(fields []Field) string {
 	for _, f := range fields {
 		if f.Secret {
 			held := storeddl.Extract(f.Name)
-			clauses = append(clauses, "length("+held+") = 64 AND "+held+" NOT GLOB '*[^0-9a-f]*'")
+			clauses = append(clauses, "length("+held+") = 71 AND substr("+held+", 1, 7) = 'sha256:' AND substr("+held+", 8) NOT GLOB '*[^0-9a-f]*'")
 		}
 	}
 

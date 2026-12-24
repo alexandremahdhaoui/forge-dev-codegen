@@ -708,11 +708,13 @@ impl From<{{ .Type.Name }}> for Stored{{ .Type.Name }} {
 
 {{- define "digests" -}}
 fn digest_of(secret: &str) -> String {
-    aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, secret.as_bytes())
+    let hex: String = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, secret.as_bytes())
         .as_ref()
         .iter()
         .map(|byte| format!("{byte:02x}"))
-        .collect()
+        .collect();
+
+    format!("sha256:{hex}")
 }
 
 fn digested(v: &{{ .Name }}) -> {{ .Name }} {
