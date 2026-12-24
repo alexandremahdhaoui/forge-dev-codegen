@@ -56,7 +56,7 @@ func TestTheBoxesOfAKilledTestAreRemovedAndTheBoxesOfARunningTestStay(t *testing
 		t.Fatal(err)
 	}
 
-	if err := removeBoxesOfEndedTests(disk); err != nil {
+	if err := removeDirectoriesOfEndedTests(disk, boxes); err != nil {
 		t.Fatal(err)
 	}
 

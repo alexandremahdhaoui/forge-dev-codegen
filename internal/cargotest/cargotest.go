@@ -15,149 +15,335 @@
 package cargotest
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
-	"hash/fnv"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
 
 const (
-	directory = "build/cargo-tests"
-	limit     = 12 << 30
-	places    = 4
-	pause     = 10 * time.Millisecond
+	limit           = 8 << 30
+	pause           = 10 * time.Millisecond
+	placeOfAProcess = "place-"
 )
 
 var (
-	lock       sync.Mutex
-	shared     string
-	stage      *jobs
-	taken      = map[string]*slot{}
-	configured = map[string]bool{}
+	stage     *jobs
+	libraries = sync.OnceValues(librariesOfTheRepository)
+	places    = map[string]string{}
+	turns     = map[string]turn{}
+	lock      sync.Mutex
 )
+
+type turn []*os.File
+
+func init() {
+	if err := joinStage(); err != nil {
+		fmt.Fprintf(os.Stderr, "joining the jobs of the test stage: %v\n", err)
+		os.Exit(1)
+	}
+}
 
 func ShareLibraries(t testing.TB, root string) {
 	t.Helper()
 
-	for {
-		shares, err := share(t, root)
-		if err != nil {
-			t.Fatalf("sharing the compiled libraries with %s: %v", root, err)
-		}
+	shared, err := libraries()
+	if err != nil {
+		t.Fatalf("opening the compiled libraries: %v", err)
+	}
 
-		if shares {
-			return
-		}
+	manifests, err := manifestsOf(root)
+	if err != nil {
+		t.Fatalf("reading the manifests of %s: %v", root, err)
+	}
 
-		time.Sleep(pause)
+	lock.Lock()
+	place := places[root]
+	lock.Unlock()
+
+	if place != "" {
+		return
+	}
+
+	needs, err := shared.wait(t, manifests)
+	if err != nil {
+		t.Fatalf("waiting for the compiled libraries of %s: %v", root, err)
+	}
+
+	place, err = os.MkdirTemp(shared.directory, placeOfAProcess+strconv.Itoa(os.Getpid())+"-")
+	if err != nil {
+		t.Fatalf("creating the build directory of %s: %v", root, err)
+	}
+
+	t.Cleanup(func() {
+		lock.Lock()
+		delete(places, root)
+		lock.Unlock()
+
+		if err := errors.Join(shared.take(root, place, manifests), removeWithReadOnlyDirectories(place)); err != nil {
+			t.Errorf("keeping the compiled libraries of %s: %v", root, err)
+		}
+	})
+
+	if err := errors.Join(shared.lend(place, needs), configure(root, place, needs.Lock)); err != nil {
+		t.Fatalf("sharing the compiled libraries with %s: %v", root, err)
+	}
+
+	lock.Lock()
+	places[root] = place
+	lock.Unlock()
+}
+
+func KeepLibraries(t testing.TB, root string) {
+	t.Helper()
+
+	shared, err := libraries()
+	if err != nil {
+		t.Fatalf("opening the compiled libraries: %v", err)
+	}
+
+	manifests, err := manifestsOf(root)
+	if err != nil {
+		t.Fatalf("reading the manifests of %s: %v", root, err)
+	}
+
+	lock.Lock()
+	place := places[root]
+	lock.Unlock()
+
+	if err := errors.Join(shared.take(root, place, manifests), endTurnOf(t.Name())); err != nil {
+		t.Fatalf("keeping the compiled libraries of %s: %v", root, err)
 	}
 }
 
-func share(t testing.TB, root string) (bool, error) {
+func hasTurn(test string) bool {
 	lock.Lock()
 	defer lock.Unlock()
 
-	if configured[root] {
-		return true, nil
+	for holder := range turns {
+		if holder == test || strings.HasPrefix(test, holder+"/") {
+			return true
+		}
 	}
 
-	if err := prepare(); err != nil {
-		return false, fmt.Errorf("preparing the build directory: %w", err)
-	}
-
-	place, err := slotOf(t)
-	if place == nil || err != nil {
-		return false, err
-	}
-
-	place.crates++
-	configured[root] = true
-
-	return true, configure(root, place.path, fmt.Sprintf("%s %d", t.Name(), place.crates))
+	return false
 }
 
-func prepare() error {
-	if shared != "" {
+func endTurnOf(test string) error {
+	lock.Lock()
+	defer lock.Unlock()
+
+	turn := turns[test]
+	delete(turns, test)
+
+	return turn.end()
+}
+
+func (t turn) end() error {
+	var failures []error
+
+	for _, held := range t {
+		failures = append(failures, held.Close())
+	}
+
+	return errors.Join(failures...)
+}
+
+func (s *store) turnFor(manifests string) (turn, error) {
+	alone, err := lockOf(filepath.Join(s.directory, "turn-for-"+manifests))
+	if alone == nil || err != nil {
+		return nil, err
+	}
+
+	for number := range max(1, runtime.NumCPU()/4) {
+		held, err := lockOf(filepath.Join(s.directory, "turn-"+strconv.Itoa(number)))
+		if err != nil {
+			return nil, errors.Join(err, alone.Close())
+		}
+
+		if held != nil {
+			return turn{alone, held}, nil
+		}
+	}
+
+	return nil, alone.Close()
+}
+
+func (s *store) wait(t testing.TB, manifests string) (crateNeeds, error) {
+	for {
+		needs, known, err := s.needsOf(manifests)
+		if known || err != nil {
+			return needs, err
+		}
+
+		if hasTurn(t.Name()) {
+			return s.everything()
+		}
+
+		turn, err := s.turnFor(manifests)
+		if err != nil {
+			return needs, err
+		}
+
+		if turn == nil {
+			time.Sleep(pause)
+
+			continue
+		}
+
+		if needs, known, err := s.needsOf(manifests); known || err != nil {
+			return needs, errors.Join(err, turn.end())
+		}
+
+		lock.Lock()
+		turns[t.Name()] = turn
+		lock.Unlock()
+
+		t.Cleanup(func() {
+			if err := endTurnOf(t.Name()); err != nil {
+				t.Errorf("ending the turn of this test: %v", err)
+			}
+		})
+
+		return s.everything()
+	}
+}
+
+func lockOf(path string) (*os.File, error) {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, err
+	}
+
+	err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return nil, file.Close()
+	}
+
+	if err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+
+	return file, nil
+}
+
+func manifestsOf(root string) (string, error) {
+	content := sha256.New()
+
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		if entry.IsDir() && entry.Name() == "target" {
+			return fs.SkipDir
+		}
+
+		if entry.Name() != "Cargo.toml" {
+			return nil
+		}
+
+		manifest, err := os.ReadFile(path)
+		_, _ = content.Write(manifest)
+
+		return err
+	})
+
+	return fmt.Sprintf("%x", content.Sum(nil)), err
+}
+
+func repository() (string, error) {
+	here, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+
+	for directory := here; ; directory = filepath.Dir(directory) {
+		if _, err := os.Stat(filepath.Join(directory, "go.mod")); err == nil {
+			return directory, nil
+		}
+
+		if directory == filepath.Dir(directory) {
+			return "", fmt.Errorf("no directory above %q holds a go.mod", here)
+		}
+	}
+}
+
+func joinStage() error {
+	cargo, err := exec.LookPath("cargo")
+	if err != nil {
 		return nil
 	}
 
+	root, err := repository()
+	if err != nil {
+		return err
+	}
+
+	directory := filepath.Join(root, "build", "cargo-jobs")
+	if err := os.MkdirAll(directory, 0o755); err != nil {
+		return err
+	}
+
+	if stage, err = joinJobs(directory, runtime.NumCPU()); err != nil {
+		return err
+	}
+
+	bin, err := writeGate(directory, cargo)
+	if err != nil {
+		return fmt.Errorf("writing the gate before cargo: %w", err)
+	}
+
+	return errors.Join(
+		os.Setenv("CARGO_MAKEFLAGS", "-j --jobserver-auth=fifo:"+filepath.Join(directory, "jobs")),
+		os.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH")),
+	)
+}
+
+func librariesOfTheRepository() (*store, error) {
 	for _, variable := range []string{"CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"} {
 		if err := os.Unsetenv(variable); err != nil {
+			return nil, err
+		}
+	}
+
+	root, err := repository()
+	if err != nil {
+		return nil, err
+	}
+
+	opened, err := openStore(filepath.Join(root, "build", "cargo-tests"), limit)
+	if err != nil {
+		return nil, err
+	}
+
+	return opened, removeDirectoriesOfEndedTests(opened.directory, placeOfAProcess)
+}
+
+func configure(root, place, versions string) error {
+	file := filepath.Join(root, "Cargo.lock")
+	if _, err := os.Stat(file); errors.Is(err, fs.ErrNotExist) && versions != "" {
+		if err := os.WriteFile(file, []byte(versions), 0o644); err != nil {
 			return err
 		}
 	}
 
-	here, err := os.Getwd()
-	if err != nil {
-		return err
-	}
-
-	repository := here
-	for {
-		if _, err := os.Stat(filepath.Join(repository, "go.mod")); err == nil {
-			break
-		}
-
-		if repository == filepath.Dir(repository) {
-			return fmt.Errorf("no directory above %q holds a go.mod", here)
-		}
-
-		repository = filepath.Dir(repository)
-	}
-
-	found := filepath.Join(repository, directory)
-	if err := os.MkdirAll(found, 0o755); err != nil {
-		return err
-	}
-
-	if err := removeOldest(found, limit); err != nil {
-		return err
-	}
-
-	relative, err := filepath.Rel(repository, here)
-	if err != nil {
-		return err
-	}
-
-	if stage, err = joinJobs(found, runtime.NumCPU()); err != nil {
-		return err
-	}
-
-	if err := os.Setenv("CARGO_MAKEFLAGS", "-j --jobserver-auth=fifo:"+filepath.Join(found, "jobs")); err != nil {
-		return err
-	}
-
-	shared = filepath.Join(found, strings.ReplaceAll(filepath.ToSlash(relative), "/", "-"))
-
-	return nil
-}
-
-func configure(root, build, crate string) error {
-	place := fnv.New32a()
-	_, _ = place.Write([]byte(crate))
-
-	units := strconv.FormatUint(uint64(place.Sum32()|1), 10)
-	config := "[build]\nbuild-dir = " + strconv.Quote(build) + "\ntarget-dir = \"target\"\nincremental = false\n\n" +
-		"[profile.dev]\ndebug = false\ncodegen-units = " + units + "\n\n" +
-		"[profile.dev.build-override]\ncodegen-units = " + units + "\n\n" +
-		"[profile.dev.package.\"*\"]\ncodegen-units = 256\n"
+	config := "[build]\nbuild-dir = " + strconv.Quote(place) + "\ntarget-dir = \"target\"\nincremental = false\n\n" +
+		"[profile.dev]\ndebug = false\n\n[profile.dev.package.\"*\"]\ncodegen-units = 256\n"
 
 	if err := os.MkdirAll(filepath.Join(root, ".cargo"), 0o755); err != nil {
 		return err
 	}
 
-	now := time.Now()
-
-	return errors.Join(
-		os.MkdirAll(build, 0o755),
-		os.Chtimes(build, now, now),
-		os.WriteFile(filepath.Join(root, ".cargo", "config.toml"), []byte(config), 0o644),
-	)
+	return os.WriteFile(filepath.Join(root, ".cargo", "config.toml"), []byte(config), 0o644)
 }

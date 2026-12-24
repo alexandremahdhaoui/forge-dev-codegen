@@ -1,6 +1,7 @@
 package cargotest
 
 import (
+	"errors"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -17,7 +18,12 @@ func waitingTokens(t *testing.T, directory string) int {
 	defer func() { _ = syscall.Close(pipe) }()
 
 	tokens := make([]byte, 100)
+
 	count, err := syscall.Read(pipe, tokens)
+	if errors.Is(err, syscall.EAGAIN) {
+		return 0
+	}
+
 	if err != nil {
 		t.Fatal(err)
 	}
