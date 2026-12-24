@@ -161,6 +161,10 @@ the JSON output and every error message show the name of the key and the word
 parsing pin hidden as int
 ```
 
+A Rust loader with a secret key also hides a wrong value of every other key,
+because a secret can land in the wrong flag, variable or entry. The loaders
+of the other languages hide only the values of secret keys.
+
 The generator refuses a key without `x-secret` whose default names a secret
 key, because the visible key would print the secret.
 

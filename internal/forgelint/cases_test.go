@@ -349,7 +349,7 @@ func TestAToolWithoutCasesHasOneFindingForEverythingThatItDeclares(t *testing.T)
 func TestABrokenFileOfCasesIsAnErrorThatNamesTheFile(t *testing.T) {
 	_, err := forgelint.CheckCases(toolWith(t, edit{cases, "  run: [show]", "  walk: [show]"}))
 
-	const want = `reading e2e/cases.yaml: line 38: case "show_reads_the_title_from_the_config_file": unknown key "walk"`
+	const want = `reading e2e/cases.yaml: line 46: case "show_reads_the_title_from_the_config_file": unknown key "walk"`
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("got  %v\nwant %s", err, want)
 	}

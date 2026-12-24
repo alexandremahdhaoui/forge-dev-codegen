@@ -39,6 +39,10 @@ fn without_secret(name: &str, secrets: &[&str]) -> String {
         .map_or_else(|| name.to_string(), |secret| format!("{secret} hidden"))
 }
 
+fn hidden(name: &str, kind: &str) -> ConfigError {
+    ConfigError::Parse(format!("parsing {name} hidden as {kind}"))
+}
+
 type Flags = HashMap<String, Vec<String>>;
 
 struct Source {
@@ -73,7 +77,7 @@ impl Source {
         }
     }
 
-    fn read_entries(&self, flags: &Flags, secret: bool) -> Result<Option<Vec<String>>, ConfigError> {
+    fn read_entries(&self, flags: &Flags) -> Result<Option<Vec<String>>, ConfigError> {
         let (entries, place) = match (flags.get(self.flag), self.read_variable(flags)) {
             (Some(values), _) if self.argument => (values.clone(), "among the words"),
             (Some(values), _) => (values.clone(), "of a repeated flag"),
@@ -82,17 +86,14 @@ impl Source {
             (None, Err(error)) => return Err(error),
         };
 
-        if entries == [""] {
+        if entries == [""] && place != "among the words" {
             return Ok(Some(Vec::new()));
         }
 
         if entries.iter().any(String::is_empty) {
-            let shown = if secret { "hidden as list".to_string() } else { format!("{:?}", entries.join(",")) };
+            let cause = format!("parsing {} hidden as list: an entry {place} is empty", self.key);
 
-            return Err(self.refuse(
-                flags,
-                format!("parsing {} {shown}: an entry {place} is empty", self.key),
-            ));
+            return Err(self.refuse(flags, cause));
         }
 
         Ok(Some(entries))
@@ -249,7 +250,7 @@ impl MoodChoice {
             .find(|value| value.as_str().eq_ignore_ascii_case(raw))
             .ok_or_else(|| {
                 ConfigError::Parse(format!(
-                    "parsing mood {raw:?}: the values are {}",
+                    "parsing mood hidden: the values are {}",
                     "calm, loud"
                 ))
             })
@@ -348,7 +349,7 @@ impl MemoFile {
         }
 
         if let Some(raw) = &file.driver_rest {
-            parse_bool(raw)
+            parse_bool(raw).map_err(|_| hidden("driver_rest", "bool"))
                 .map_err(|error| refuse(format!("entry \"driverRest\": {error}")))?;
         }
 
@@ -359,7 +360,7 @@ impl MemoFile {
         if let Some(raw) = &file.memory_capacity {
             raw.trim()
                 .parse::<i64>()
-                .map_err(|_| refuse(format!("entry \"memoryCapacity\": parsing {raw:?} as int")))?;
+                .map_err(|_| refuse(format!("entry \"memoryCapacity\": {}", hidden("memory_capacity", "int"))))?;
         }
 
         if let Some(raw) = &file.mood {
@@ -508,7 +509,7 @@ impl MemoPreviewConfig {
             variable: "MEMO_TAGS",
             argument: false,
         };
-        let raw_tags = from_tags.read_entries(&flags, false)?
+        let raw_tags = from_tags.read_entries(&flags)?
             .or_else(|| file.tags.clone());
         let raw_tags = raw_tags.unwrap_or_default();
         let from_text = Source {
@@ -730,7 +731,7 @@ impl MemoShowConfig {
             memory_capacity: raw_memory_capacity
                 .trim()
                 .parse()
-                .map_err(|_| from_memory_capacity.refuse(&flags, format!("parsing memory_capacity {:?} as int", raw_memory_capacity)))?,
+                .map_err(|_| from_memory_capacity.refuse(&flags, hidden("memory_capacity", "int")))?,
             sqlite_path: raw_sqlite_path,
             state_dir: raw_state_dir,
             title: raw_title,
@@ -893,7 +894,7 @@ impl MemoWriteConfig {
             variable: "MEMO_TAGS",
             argument: false,
         };
-        let raw_tags = from_tags.read_entries(&flags, false)?
+        let raw_tags = from_tags.read_entries(&flags)?
             .or_else(|| file.tags.clone());
         let raw_tags = raw_tags.unwrap_or_default();
         let from_text = Source {
@@ -1093,13 +1094,13 @@ impl MemoServeConfig {
 
         Ok(Self {
             config_file: raw_config_file,
-            driver_rest: parse_bool(&raw_driver_rest).map_err(|error| from_driver_rest.refuse(&flags, error))?,
+            driver_rest: parse_bool(&raw_driver_rest).map_err(|_| from_driver_rest.refuse(&flags, hidden("driver_rest", "bool")))?,
             home_dir: raw_home_dir,
             memo_store: raw_memo_store,
             memory_capacity: raw_memory_capacity
                 .trim()
                 .parse()
-                .map_err(|_| from_memory_capacity.refuse(&flags, format!("parsing memory_capacity {:?} as int", raw_memory_capacity)))?,
+                .map_err(|_| from_memory_capacity.refuse(&flags, hidden("memory_capacity", "int")))?,
             rest_addr: raw_rest_addr,
             sqlite_path: raw_sqlite_path,
         })

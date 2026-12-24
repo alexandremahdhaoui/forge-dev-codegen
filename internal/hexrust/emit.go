@@ -852,9 +852,15 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 {{- end }}
         ),
 {{- end }}
+{{- if $.HidesWrongWords }}
+        _ => bail!(
+            "building {{ .Trait }}: the value names no adapter and is hidden, the adapters are {{ .Names }}"
+        ),
+{{- else }}
         other => bail!(
             "building {{ .Trait }}: {other:?} names no adapter, the adapters are {{ .Names }}"
         ),
+{{- end }}
     };
 {{ end }}{{ end -}}
 

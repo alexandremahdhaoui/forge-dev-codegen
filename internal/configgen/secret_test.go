@@ -35,8 +35,14 @@ homeDir: { type: string, x-env: DEMO_HOME }
 labels: { type: object, additionalProperties: { type: string }, default: {}, x-secret: true }
 loud: { type: boolean, default: false, x-secret: true }
 mode: { type: string, enum: [fast, slow], default: fast, x-secret: true }
+names: { type: object, additionalProperties: { type: string }, default: {} }
+pace: { type: string, enum: [calm, loud], default: calm }
+pause: { type: string, format: duration, default: 5s }
 pin: { type: integer, default: 1, x-secret: true }
+quiet: { type: boolean, default: false }
+size: { type: integer, default: 1 }
 tags: { type: array, items: { type: string }, default: [], x-secret: true }
+words: { type: array, items: { type: string }, default: [] }
 `
 
 const plainSecretSpec = `
@@ -182,6 +188,16 @@ func TestTheRustLoaderNeverPrintsASecret(t *testing.T) {
 			args: append(key, "--tags="+secretText, "--labels=a="+secretText),
 			want: `DemoConfig { api_key: hidden, config_file: "`,
 		},
+		{name: "a secret in the place of a number", args: append(key, "--size="+secretText), want: "reading size from --size: parsing size hidden as int"},
+		{name: "a secret in the variable of a choice", args: key, env: []string{"DEMO_PACE=" + secretText}, want: "reading pace from DEMO_PACE: parsing pace hidden: the values are calm, loud"},
+		{name: "a secret in the place of a boolean", args: append(key, "--quiet="+secretText), want: "parsing quiet hidden as bool"},
+		{name: "a secret in the place of a duration", args: append(key, "--pause="+secretText), want: "parsing pause hidden as duration"},
+		{name: "a secret in the place of a map", args: append(key, "--names="+secretText), want: "parsing names hidden as map"},
+		{name: "a secret beside an empty word", args: append(key, "--words="+secretText, "--words="), want: "parsing words hidden as list: an entry of a repeated flag is empty"},
+		{name: "a secret in the entry of a number", args: key, file: "size: " + secretText + "\n", want: `entry "size": parsing size hidden as int`},
+		{name: "a secret in the entry of a choice", args: key, file: "pace: " + secretText + "\n", want: `entry "pace": parsing pace hidden: the values are calm, loud`},
+		{name: "a secret in the entry of a boolean", args: key, file: "quiet: " + secretText + "\n", want: `entry "quiet": parsing quiet hidden as bool`},
+		{name: "a secret in the entry of a duration", args: key, file: "pause: " + secretText + "\n", want: `entry "pause": parsing pause hidden as duration`},
 		{name: "a wrong choice", args: append(key, "--mode="+secretText), want: "parsing mode hidden: the values are fast, slow"},
 		{name: "an empty list entry", args: key, env: []string{"DEMO_TAGS=" + secretText + ",,b"}, want: "parsing tags hidden as list"},
 		{name: "a map entry with no name", args: append(key, "--labels="+secretText), want: "parsing labels hidden as map"},
@@ -192,7 +208,7 @@ func TestTheRustLoaderNeverPrintsASecret(t *testing.T) {
 		{name: "a text where a list belongs", args: key, file: "greeting: a\ntags: " + secretText + "\n", want: "line 2 column 7: the text is hidden, because the file can hold apiKey, delay, labels, loud, mode, pin, tags"},
 		{name: "a missing space after the colon", file: "apiKey:" + secretText + "\n", want: "line 1 column 1: the text is hidden"},
 		{name: "a quote that never ends", file: "apiKey: \"" + secretText + "\n", want: "the text is hidden"},
-		{name: "an unknown entry", args: key, file: "greeting: a\napiKye: " + secretText + "\n", want: `entry "apiKye": the entries are apiKey, delay, greeting, labels, loud, mode, pin, tags`},
+		{name: "an unknown entry", args: key, file: "greeting: a\napiKye: " + secretText + "\n", want: `entry "apiKye": the entries are apiKey, delay, greeting, labels, loud, mode, names, pace, pause, pin, quiet, size, tags, words`},
 		{name: "an unknown entry that starts with a secret", args: key, file: "apiKey" + secretText + ": a\n", want: `entry "apiKey hidden"`},
 	}, secretRunsOfEveryLanguage...) {
 		t.Run(run.name, func(t *testing.T) { run.check(t, bin) })

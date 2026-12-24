@@ -18,6 +18,7 @@ pub struct Command {
 pub struct Argument {
     pub name: &'static str,
     pub value: &'static str,
+    pub required: bool,
     pub repeats: bool,
     pub secret: bool,
     pub help: &'static str,

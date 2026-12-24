@@ -65,12 +65,13 @@ type commandPlan struct {
 }
 
 type flagPlan struct {
-	Name    string
-	Value   string
-	Switch  bool
-	Repeats bool
-	Secret  bool
-	Help    string
+	Name     string
+	Value    string
+	Switch   bool
+	Required bool
+	Repeats  bool
+	Secret   bool
+	Help     string
 }
 
 func (c commandPlan) ReadsConfig() bool {
@@ -80,6 +81,12 @@ func (c commandPlan) ReadsConfig() bool {
 func (c commandPlan) Asks() bool { return c.Changes && !c.Preview }
 
 func (t toolPlan) Asks() bool { return slices.ContainsFunc(t.Commands, commandPlan.Asks) }
+
+func (c commandPlan) HidesWrongWords() bool { return c.ReadsSecret }
+
+func (p plan) HidesWrongWords() bool {
+	return p.Tool != nil && slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return c.Serve && c.ReadsSecret })
+}
 
 func (t toolPlan) TakesArguments() bool {
 	return slices.ContainsFunc(t.Commands, func(c commandPlan) bool { return len(c.Arguments) > 0 })
@@ -448,11 +455,12 @@ func argumentOf(key configgen.Key) flagPlan {
 	}
 
 	return flagPlan{
-		Name:    key.Flag,
-		Value:   strings.ToUpper(strings.ReplaceAll(key.Flag, "-", "_")),
-		Repeats: repeats(key),
-		Secret:  key.Secret,
-		Help:    helpOf(key, "[each word is one more entry]", values),
+		Name:     key.Flag,
+		Value:    strings.ToUpper(strings.ReplaceAll(key.Flag, "-", "_")),
+		Required: key.Required,
+		Repeats:  repeats(key),
+		Secret:   key.Secret,
+		Help:     helpOf(key, "[each word is one more entry]", values),
 	}
 }
 
@@ -538,6 +546,7 @@ static PROGRAM: Program = Program {
                 Argument {
                     name: {{ text .Name }},
                     value: {{ text .Value }},
+                    required: {{ .Required }},
                     repeats: {{ .Repeats }},
                     secret: {{ .Secret }},
                     help: {{ text .Help }},

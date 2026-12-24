@@ -15,6 +15,7 @@ func emitRust(b Binary) (File, error) {
 		return File{}, err
 	}
 
+	b.Config, b.Resolved = hiddenBesideASecret(b.Config), hiddenBesideASecret(b.Resolved)
 	holds := func(is func(Key) bool) bool { return slices.ContainsFunc(b.Config, is) }
 
 	return render(rsTmpl, "zz_generated_config.rs", map[string]any{
@@ -27,8 +28,18 @@ func emitRust(b Binary) (File, error) {
 		"Filled":        holds(func(k Key) bool { return k.Filled }),
 		"Arguments":     holds(func(k Key) bool { return len(k.ArgumentOf) > 0 }),
 		"Secrets":       b.Secrets(),
-		"ParsedSecrets": holds(func(k Key) bool { return k.Secret && k.Type != TypeString && k.Type != TypeEnum }),
+		"ParsedSecrets": holds(func(k Key) bool { return k.Hidden && k.Type != TypeString && k.Type != TypeEnum }),
 	})
+}
+
+func hiddenBesideASecret(all []Key) []Key {
+	keys, hidden := slices.Clone(all), slices.ContainsFunc(all, func(k Key) bool { return k.Secret })
+
+	for i := range keys {
+		keys[i].Hidden = hidden
+	}
+
+	return keys
 }
 
 func secretFlags(keys []Key) string {
@@ -309,7 +320,7 @@ impl Source {
 {{- end}}
 {{- if .Repeats}}
 
-    fn read_entries(&self, flags: &Flags, secret: bool) -> Result<Option<Vec<String>>, ConfigError> {
+    fn read_entries(&self, flags: &Flags) -> Result<Option<Vec<String>>, ConfigError> {
         let (entries, place) = match (flags.get(self.flag), self.read_variable(flags)) {
 {{- if .Arguments}}
             (Some(values), _) if self.argument => (values.clone(), "among the words"),
@@ -320,17 +331,18 @@ impl Source {
             (None, Err(error)) => return Err(error),
         };
 
-        if entries == [""] {
+        if entries == [""]{{if .Arguments}} && place != "among the words"{{end}} {
             return Ok(Some(Vec::new()));
         }
 
         if entries.iter().any(String::is_empty) {
-            let shown = if secret { "hidden as list".to_string() } else { format!("{:?}", entries.join(",")) };
+{{- if .Secrets}}
+            let cause = format!("parsing {} hidden as list: an entry {place} is empty", self.key);
+{{- else}}
+            let cause = format!("parsing {} {:?}: an entry {place} is empty", self.key, entries.join(","));
+{{- end}}
 
-            return Err(self.refuse(
-                flags,
-                format!("parsing {} {shown}: an entry {place} is empty", self.key),
-            ));
+            return Err(self.refuse(flags, cause));
         }
 
         Ok(Some(entries))
@@ -557,7 +569,7 @@ impl {{pascal .Name}}Config {
             {{field .Name}}: raw_{{snake .Name}}
                 .trim()
                 .parse()
-                .map_err(|_| from_{{snake .Name}}.refuse(&flags, {{if .Secret}}hidden({{quote .Name}}, "int"){{else}}format!("parsing {{.Name}} {:?} as int", raw_{{snake .Name}}){{end}}))?,
+                .map_err(|_| from_{{snake .Name}}.refuse(&flags, {{if .Hidden}}hidden({{quote .Name}}, "int"){{else}}format!("parsing {{.Name}} {:?} as int", raw_{{snake .Name}}){{end}}))?,
 {{- else if eq .Type "bool"}}
             {{field .Name}}: parse_bool(&raw_{{snake .Name}}){{template "refuse" .}}?,
 {{- else if eq .Type "enum"}}
@@ -600,8 +612,8 @@ impl {{pascal .Name}}Config {
     }
 }
 {{end}}{{end}}
-{{- define "hide"}}{{if .Secret}}.map_err(|_| hidden({{quote .Name}}, "{{.Type}}")){{end}}{{end}}
-{{- define "refuse"}}.map_err(|{{if .Secret}}_{{else}}error{{end}}| from_{{snake .Name}}.refuse(&flags, {{if .Secret}}hidden({{quote .Name}}, "{{.Type}}"){{else}}error{{end}})){{end}}
+{{- define "hide"}}{{if .Hidden}}.map_err(|_| hidden({{quote .Name}}, "{{.Type}}")){{end}}{{end}}
+{{- define "refuse"}}.map_err(|{{if .Hidden}}_{{else}}error{{end}}| from_{{snake .Name}}.refuse(&flags, {{if .Hidden}}hidden({{quote .Name}}, "{{.Type}}"){{else}}error{{end}})){{end}}
 {{- define "resolve"}}
 {{- $root := .Root}}
 {{- with .Key}}
@@ -614,7 +626,7 @@ impl {{pascal .Name}}Config {
 {{- end}}
         };
 {{- if or (eq .Type "list") (eq .Type "map")}}
-        let raw_{{snake .Name}} = from_{{snake .Name}}.read_entries(&flags, {{.Secret}})?
+        let raw_{{snake .Name}} = from_{{snake .Name}}.read_entries(&flags)?
 {{- if eq .Type "map"}}
             .map(|entries| parse_map({{quote .Name}}, entries))
             .transpose(){{template "refuse" .}}?
@@ -682,7 +694,7 @@ impl {{enum .}} {
             .find(|value| value.as_str().eq_ignore_ascii_case(raw))
             .ok_or_else(|| {
                 ConfigError::Parse(format!(
-                    "parsing {{.Name}} {{if .Secret}}hidden{{else}}{raw:?}{{end}}: the values are {}",
+                    "parsing {{.Name}} {{if .Hidden}}hidden{{else}}{raw:?}{{end}}: the values are {}",
                     {{quote (join .Values ", ")}}
                 ))
             })
@@ -772,7 +784,7 @@ impl {{pascal .Binary.Name}}File {
             return Err(refuse("entry \"{{entry .}}\": the value is empty".to_string()));
         }
 {{end}}
-{{- if and .Secret (eq .Type "int")}}
+{{- if and .Hidden (eq .Type "int")}}
         if let Some(raw) = &file.{{field .Name}} {
             raw.trim()
                 .parse::<i64>()

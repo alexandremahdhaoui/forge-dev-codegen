@@ -63,6 +63,7 @@ type Key struct {
 	Commands     []string
 	ArgumentOf   []string
 	Argument     bool
+	Hidden       bool
 }
 
 type Binary struct {
