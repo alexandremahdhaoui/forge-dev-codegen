@@ -1,0 +1,20 @@
+version: "1"
+cell: lines
+generator: a test
+provides:
+  drivers:
+    - name: lines
+      type: LineDriver
+      module: driver::lines
+      protocol: TCP
+      calls: [Friend.accept, Friend.dropOldRequests, Friend.list, Friend.watch, Note.read]
+      config:
+        addr: { type: string, default: "127.0.0.1:0", description: The host and port the line driver binds }
+    - name: spare
+      type: LineDriver
+      module: driver::lines
+      calls: [Friend.accept, Note.read]
+      config:
+        addr: { type: string, default: "127.0.0.1:0" }
+requires:
+  ports: []

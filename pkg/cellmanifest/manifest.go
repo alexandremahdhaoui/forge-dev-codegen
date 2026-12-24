@@ -55,6 +55,7 @@ type Driver struct {
 	Type     string                 `json:"type" yaml:"type"`
 	Module   string                 `json:"module" yaml:"module"`
 	Protocol string                 `json:"protocol,omitempty" yaml:"protocol,omitempty"`
+	Calls    []string               `json:"calls,omitempty" yaml:"calls,omitempty"`
 	Requires []string               `json:"requires,omitempty" yaml:"requires,omitempty"`
 	Config   map[string]ConfigField `json:"config,omitempty" yaml:"config,omitempty"`
 }
@@ -78,10 +79,11 @@ type Controller struct {
 }
 
 type Port struct {
-	Trait      string `json:"trait" yaml:"trait"`
-	Module     string `json:"module" yaml:"module"`
-	Infallible bool   `json:"infallible,omitempty" yaml:"infallible,omitempty"`
-	Rpcs       []Rpc  `json:"rpcs,omitempty" yaml:"rpcs,omitempty"`
+	Trait      string    `json:"trait" yaml:"trait"`
+	Module     string    `json:"module" yaml:"module"`
+	Infallible bool      `json:"infallible,omitempty" yaml:"infallible,omitempty"`
+	Rpcs       []Rpc     `json:"rpcs,omitempty" yaml:"rpcs,omitempty"`
+	Messages   []Message `json:"messages,omitempty" yaml:"messages,omitempty"`
 }
 
 type Rpc struct {
@@ -152,6 +154,7 @@ const (
 var (
 	snakeNamePattern  = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	rustIdentPattern  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	callPattern       = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*\.[a-z][A-Za-z0-9]*$`)
 	modulePathPattern = regexp.MustCompile(`^[a-z_][a-z0-9_]*(::[a-z_][a-z0-9_]*)*$`)
 )
 
@@ -458,8 +461,14 @@ func (d Driver) validate(cell string) error {
 		return fmt.Errorf("%s has protocol %q which is not TCP or UDP", owner, d.Protocol)
 	}
 
-	if len(d.Requires) == 0 {
+	if len(d.Requires) == 0 && len(d.Calls) == 0 {
 		return fmt.Errorf("driver %q in cell %q requires no controller trait", d.Name, cell)
+	}
+
+	for _, call := range d.Calls {
+		if !callPattern.MatchString(call) {
+			return fmt.Errorf("%s calls %q, a call is written Controller.method", owner, call)
+		}
 	}
 
 	for _, trait := range d.Requires {
@@ -588,6 +597,12 @@ func (p Port) validate(cell string) error {
 
 	if err := validateModule(owner, p.Module); err != nil {
 		return err
+	}
+
+	for _, message := range p.Messages {
+		if err := message.validate(fmt.Sprintf("the message %q of %s", message.Type, owner)); err != nil {
+			return err
+		}
 	}
 
 	seen := map[string]bool{}

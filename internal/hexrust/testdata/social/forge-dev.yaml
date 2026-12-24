@@ -1,0 +1,10 @@
+name: social
+kind: hexagonal
+version: 0.1.0
+description: A program with a login, two stores, a feed, a clock, files and a client
+language: rust
+generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/hexagonal-rust
+wiring:
+  specPath: ./wiring.yaml
+layout:
+  cells: [driver/lines, driver/tray, adapter/identity_client]

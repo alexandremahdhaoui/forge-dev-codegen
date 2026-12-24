@@ -33,17 +33,17 @@ components:
         layout:
           type: object
           additionalProperties: true
-          description: The kind's layout. cells lists the module directories under src, one per transport cell. helpers lists the modules of shared controller functions under src/controller.
+          description: The kind's layout. cells lists the directories of the cells below src, such as driver/rest and adapter/identity_client.
         runtime:
           type: object
           additionalProperties: true
           description: The runnable inputs. Unused here.
         openapiSpec:
           type: string
-          description: Unused. The rest cell reads the OpenAPI document, the skeleton reads the cell manifests.
+          description: Unused. The root reads controllers.yaml and the cell manifests.
         wiringSpec:
           type: string
-          description: The wiring document. It names the binary, one candidate set per port and one enabled flag per driver.
+          description: The wiring document. It names the binary, the default adapter of a port and one enabled flag per driver.
         checksum:
           type: string
           description: The source checksum forge-dev computed.

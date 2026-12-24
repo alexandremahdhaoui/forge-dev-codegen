@@ -104,6 +104,67 @@ func (s Shape) String() string {
 	}
 }
 
+func (s Shape) Rust(named func(string) string) string {
+	switch s.Kind {
+	case Integer:
+		return "i64"
+	case Number:
+		return "f64"
+	case Boolean:
+		return "bool"
+	case Bytes:
+		return "Vec<u8>"
+	case Named:
+		return named(s.Type)
+	case List:
+		return "Vec<" + s.Item.Rust(named) + ">"
+	case Map:
+		return "std::collections::BTreeMap<String, " + s.Item.Rust(named) + ">"
+	case Optional:
+		return "Option<" + s.Item.Rust(named) + ">"
+	default:
+		return "String"
+	}
+}
+
+func (s *Spec) IsCopy(shape Shape) bool {
+	switch shape.Kind {
+	case Integer, Number, Boolean:
+		return true
+	case Optional:
+		return s.IsCopy(*shape.Item)
+	case Named:
+		t, _ := s.Type(shape.Type)
+
+		return t.IsEnum()
+	default:
+		return false
+	}
+}
+
+func (s *Spec) TypesOfRows() map[string]bool {
+	held := map[string]bool{}
+
+	for _, store := range s.Stores {
+		s.addTypesInside(store.Row, held)
+	}
+
+	return held
+}
+
+func (s *Spec) addTypesInside(name string, held map[string]bool) {
+	if name == "" || held[name] {
+		return
+	}
+
+	held[name] = true
+	t, _ := s.Type(name)
+
+	for _, f := range t.Fields {
+		s.addTypesInside(f.Shape.innermost().Type, held)
+	}
+}
+
 func (s Shape) innermost() Shape {
 	for s.Item != nil {
 		s = *s.Item
@@ -189,6 +250,9 @@ func typeOf(name string, raw json.RawMessage) (Type, error) {
 	}
 
 	t := Type{Name: name, Snake: rustname.Snake(name)}
+	if !rustname.IsModuleName(t.Snake) {
+		return Type{}, fmt.Errorf("the file of the type gets the name %s, which has a meaning in Rust, choose another name", t.Snake)
+	}
 
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &fields); err != nil || len(fields) == 0 {

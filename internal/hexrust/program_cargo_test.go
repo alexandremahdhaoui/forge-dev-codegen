@@ -1,0 +1,442 @@
+package hexrust_test
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
+)
+
+const (
+	program = "testdata/social"
+
+	serverStopTimeout = 10 * time.Second
+)
+
+var cellsOfTheProgram = []string{"driver/lines", "driver/tray", "adapter/identity_client"}
+
+var (
+	sharedTargetOnce sync.Once
+	sharedTargetDir  string
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+
+	if sharedTargetDir != "" {
+		_ = os.RemoveAll(sharedTargetDir)
+	}
+
+	os.Exit(code)
+}
+
+func targetDir(t *testing.T) string {
+	t.Helper()
+
+	sharedTargetOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "hexrust-cargo-target")
+		if err != nil {
+			t.Fatalf("making the shared cargo target directory: %v", err)
+		}
+
+		sharedTargetDir = dir
+	})
+
+	return sharedTargetDir
+}
+
+func writeUnder(t *testing.T, root string) func(rel, content string) {
+	t.Helper()
+
+	return func(rel, content string) {
+		t.Helper()
+
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("making %s: %v", filepath.Dir(p), err)
+		}
+
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatalf("writing %s: %v", p, err)
+		}
+	}
+}
+
+func copyOfTheProgram(t *testing.T) string {
+	t.Helper()
+
+	return copyOf(t, program)
+}
+
+func copyOf(t *testing.T, fixture string) string {
+	t.Helper()
+
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(fixture)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(clippylist.File, filepath.Join(root, clippylist.Link)); err != nil {
+		t.Fatal(err)
+	}
+
+	return root
+}
+
+func change(t *testing.T, root, file, old, replacement string) {
+	t.Helper()
+
+	path := filepath.Join(root, file)
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(content), old) {
+		t.Fatalf("%s holds no %q", file, old)
+	}
+
+	writeUnder(t, root)(file, strings.Replace(string(content), old, replacement, 1))
+}
+
+func serviceOf(wiring []byte) string {
+	_, rest, named := strings.Cut(string(wiring), "binary: ")
+	if !named {
+		return "nameless"
+	}
+
+	binary, _, _ := strings.Cut(rest, "\n")
+
+	return binary
+}
+
+func generate(t *testing.T, root string, cells ...string) (map[string]string, error) {
+	t.Helper()
+
+	wiring, err := os.ReadFile(filepath.Join(root, "wiring.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := hexrust.Generate(hexrust.Options{Service: serviceOf(wiring), SrcDir: root, Cells: cells, Wiring: wiring})
+	byPath := map[string]string{}
+
+	for _, f := range files {
+		byPath[f.Path] = f.Content
+	}
+
+	return byPath, err
+}
+
+func generateInto(t *testing.T, root string, cells ...string) map[string]string {
+	t.Helper()
+
+	files, err := generate(t, root, cells...)
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	wiring, err := os.ReadFile(filepath.Join(root, "wiring.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keys, err := configgen.FromOpenAPI([]byte(files[hexrust.ConfigSpecFile]), serviceOf(wiring))
+	if err != nil {
+		t.Fatalf("reading the config spec: %v", err)
+	}
+
+	loader, err := configgen.Emit(configgen.LangRust, "config", keys)
+	if err != nil {
+		t.Fatalf("generating the config loader: %v", err)
+	}
+
+	write := writeUnder(t, root)
+	for path, content := range files {
+		write(path, content)
+	}
+
+	write(filepath.Join("src/config", loader.Path), loader.Content)
+
+	return files
+}
+
+func cargo(t *testing.T, root string, arguments ...string) (string, error) {
+	t.Helper()
+
+	command := exec.Command("cargo", arguments...)
+	command.Dir = root
+	command.Env = append(os.Environ(), "CARGO_TARGET_DIR="+targetDir(t))
+
+	out, err := command.CombinedOutput()
+
+	return string(out), err
+}
+
+func TestTheProgramKeepsItsLayersAndPassesItsTestsAndClippy(t *testing.T) {
+	root := copyOfTheProgram(t)
+	generateInto(t, root, cellsOfTheProgram...)
+
+	for _, arguments := range [][]string{
+		{"test"},
+		{"clippy", "--all-targets", "--", "-D", "warnings"},
+	} {
+		if out, err := cargo(t, root, arguments...); err != nil {
+			t.Fatalf("cargo %s: %v\n%s", strings.Join(arguments, " "), err, out)
+		}
+	}
+
+	t.Setenv("CARGO_TARGET_DIR", targetDir(t))
+
+	failures, err := layercheck.Check(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(failures) != 0 {
+		t.Fatalf("a layer uses another layer: %+v", failures)
+	}
+
+	findings, err := goldenpath.Check(goldenpath.Options{Layout: goldenpath.LayoutRust, RootDir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, finding := range findings {
+		t.Errorf("%s: %s", finding.Path, finding.Message)
+	}
+}
+
+type server struct {
+	command *exec.Cmd
+	port    string
+	stderr  strings.Builder
+}
+
+func start(t *testing.T, binary, home string, arguments ...string) *server {
+	t.Helper()
+
+	s := &server{command: exec.Command(binary, arguments...)}
+	s.command.Env = []string{"HOME=" + home}
+	s.command.Stderr = &s.stderr
+
+	stdout, err := s.command.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := s.command.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_ = s.command.Process.Kill()
+		_ = s.command.Wait()
+	})
+
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatalf("the program announced nothing: %v\n%s", err, s.stderr.String())
+	}
+
+	s.port = strings.TrimSpace(strings.TrimPrefix(line, "LISTENING "))
+
+	return s
+}
+
+func (s *server) ask(t *testing.T, line string) string {
+	t.Helper()
+
+	connection, err := net.Dial("tcp", "127.0.0.1:"+s.port)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = connection.Close() }()
+
+	if _, err := fmt.Fprintln(connection, line); err != nil {
+		t.Fatal(err)
+	}
+
+	answer, err := bufio.NewReader(connection).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return strings.TrimSpace(answer)
+}
+
+func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
+	root := copyOfTheProgram(t)
+	generateInto(t, root, cellsOfTheProgram...)
+
+	if out, err := cargo(t, root, "build"); err != nil {
+		t.Fatalf("cargo build: %v\n%s", err, out)
+	}
+
+	home := t.TempDir()
+	writeUnder(t, home)("notes/today", "rain\nand wind\n")
+
+	binary := filepath.Join(targetDir(t), "debug", "social")
+	running := start(t, binary, home, "--identity-client-endpoint=here", "--chat-sqlite-path="+filepath.Join(home, "chats"))
+
+	for _, exchange := range []struct{ asked, answered string }{
+		{"list", "0 chats"},
+		{"watch a", "watching"},
+		{"read today", "rain"},
+		{"read tomorrow", `NotFound: no note has the title "tomorrow"`},
+		{"accept wrong a", "Authentication: verifying the ticket: refused: the ticket is not valid"},
+		{"accept ticket-of-bob bob", "Authorization: a person cannot accept a request of the same person"},
+		{"accept ticket-of-bob a", `NotFound: no chat has the reference "a"`},
+		{"drop", `Runtime: the pass store holds no row under id "old"`},
+	} {
+		if got := running.ask(t, exchange.asked); got != exchange.answered {
+			t.Errorf("%q answers %q, want %q", exchange.asked, got, exchange.answered)
+		}
+	}
+
+	for _, refused := range []struct{ argument, want string }{
+		{"--chat-store=postgres", `building ChatStore: "postgres" names no adapter, the adapters are chat_memory, chat_sqlite`},
+		{"--ticket-verifier=ticket_verifier_secret", "resolving ticket_verifier_secret_id when ticket_verifier is ticket_verifier_secret"},
+		{"--driver-lines=false", "every driver is disabled, enable at least one of lines, spare"},
+		{"--clock=typed\xff", "social: reading the argument 2: it is not UTF-8 text\n"},
+		{"--lines-addr=127.0.0.1:" + running.port, "social: binding the lines driver: serving lines on 127.0.0.1:" + running.port + ": Address already in use"},
+	} {
+		command := exec.Command(binary, "--identity-client-endpoint=here", refused.argument)
+		command.Env = []string{"HOME=" + home}
+
+		out, err := command.CombinedOutput()
+		if err == nil || !strings.Contains(string(out), refused.want) {
+			t.Errorf("%s ends with %v and prints %q, want %q", refused.argument, err, out, refused.want)
+		}
+	}
+}
+
+func (s *server) end(t *testing.T, line string) (int, string) {
+	t.Helper()
+
+	connection, err := net.Dial("tcp", "127.0.0.1:"+s.port)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = connection.Close() }()
+
+	if _, err := fmt.Fprintln(connection, line); err != nil {
+		t.Fatal(err)
+	}
+
+	timer := time.AfterFunc(serverStopTimeout, func() { _ = s.command.Process.Kill() })
+	defer timer.Stop()
+
+	_ = s.command.Wait()
+
+	return s.command.ProcessState.ExitCode(), s.stderr.String()
+}
+
+func TestTheProgramEndsWithItsServersAndPrintsTheWholeCause(t *testing.T) {
+	root := copyOfTheProgram(t)
+	generateInto(t, root, cellsOfTheProgram...)
+
+	if out, err := cargo(t, root, "build"); err != nil {
+		t.Fatalf("cargo build: %v\n%s", err, out)
+	}
+
+	const broken = "social: serving the lines driver: serving lines on 127.0.0.1:0: the peer sent a break\n"
+
+	for name, c := range map[string]struct {
+		line      string
+		arguments []string
+		code      int
+		stderr    string
+	}{
+		"the only server ends":             {"end", nil, 0, ""},
+		"the only server fails":            {"break", nil, 1, broken},
+		"another server runs beside it":    {"break", []string{"--driver-spare=true"}, 1, broken},
+		"a server that panics is no peace": {"panic", nil, 1, "social: joining a driver: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			running := start(t, filepath.Join(targetDir(t), "debug", "social"), t.TempDir(), append(c.arguments, "--identity-client-endpoint=here")...)
+
+			code, stderr := running.end(t, c.line)
+			if code != c.code || !strings.Contains(stderr, c.stderr) || c.stderr == "" && stderr != "" {
+				t.Errorf("the program ends with %d and prints %q, want %d and %q", code, stderr, c.code, c.stderr)
+			}
+		})
+	}
+}
+
+func TestAProgramWithoutAServerNeedsNoAsyncRuntimeAndRefusesAnUnknownArgument(t *testing.T) {
+	root := copyOf(t, stores)
+
+	for path, content := range generateInto(t, root, "driver/idle") {
+		if strings.HasSuffix(path, ".rs") && strings.Contains(content, "tokio") {
+			t.Errorf("%s names tokio\n%s", path, content)
+		}
+	}
+
+	for want, arguments := range map[string][]string{"": nil, "stores: loading the configuration: ": {"--loud"}} {
+		out, err := cargo(t, root, append([]string{"run", "--quiet", "--"}, arguments...)...)
+		if (err == nil) != (want == "") || !strings.HasPrefix(out, want) {
+			t.Errorf("%v ends with %v and prints %q, want %q", arguments, err, out, want)
+		}
+	}
+}
+
+func TestAControllerFileThatDoesNotFitControllersYAMLFailsTheBuildByName(t *testing.T) {
+	const file = "src/controller/note_controller.rs"
+
+	root := copyOfTheProgram(t)
+	generateInto(t, root, cellsOfTheProgram...)
+
+	whole, err := os.ReadFile(filepath.Join(root, file))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	imports, _, _ := strings.Cut(string(whole), "impl NoteController")
+
+	for name, c := range map[string]struct {
+		content string
+		want    []string
+	}{
+		"no file":             {"", []string{"E0583", "note_controller"}},
+		"a method is missing": {imports + "impl NoteController for NoteControllerImpl {}\n", []string{"E0046", "`read`"}},
+		"no implementation":   {"\n", []string{"E0277", "NoteController"}},
+	} {
+		if err := os.Remove(filepath.Join(root, file)); err != nil {
+			t.Fatal(err)
+		}
+
+		if c.content != "" {
+			writeUnder(t, root)(file, c.content)
+		}
+
+		out, err := cargo(t, root, "check")
+		if err == nil {
+			t.Errorf("%s: the build passed", name)
+		}
+
+		for _, want := range c.want {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: the build never names %q\n%s", name, want, out)
+			}
+		}
+
+		writeUnder(t, root)(file, string(whole))
+	}
+}

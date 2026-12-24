@@ -1,7 +1,7 @@
 name: hexagonal-rust
 kind: mcp-server
 version: 0.1.0
-description: Reads layout.cells, the wiring and the cell manifests of one service. Answers the crate root, the root layer modules, the config module, the config schema and main.
+description: Reads controllers.yaml, layout.cells, the wiring and the cell manifests of one program. Answers the types, the ports, the stores, the controllers, the layer modules, the config schema and main.
 openapi:
   specPath: ./spec.openapi.yaml
 generate:
@@ -10,6 +10,6 @@ generate:
 layout:
   tools:
     - name: generate
-      description: Read layout.cells, the wiring and the cell manifests, and answer the crate root, the root layer modules, the config module, the config schema and main.
+      description: Read controllers.yaml, layout.cells, the wiring and the cell manifests, and answer the types, the ports, the stores, the controllers, the layer modules, the config schema and main.
       input: GenerateInput
       output: GenerateOutput

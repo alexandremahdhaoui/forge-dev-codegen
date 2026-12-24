@@ -1,0 +1,32 @@
+version: "1"
+cell: identity_client
+generator: a test
+provides:
+  ports:
+    - trait: IdentityClient
+      module: port::identity_client
+      rpcs:
+        - name: VerifyTicket
+          request:
+            type: VerifyTicketRequest
+            module: types::identity_messages
+            fields: [{ name: token, number: 1, kind: scalar, scalar: string }]
+          reply:
+            type: VerifyTicketReply
+            module: types::identity_messages
+            fields:
+              - { name: account_id, number: 1, kind: scalar, scalar: string }
+              - { name: roles, number: 2, kind: message, message: Role, repeated: true }
+      messages:
+        - type: Role
+          module: types::identity_messages
+          fields: [{ name: type, number: 1, kind: scalar, scalar: uint64 }]
+  adapters:
+    - name: identity_client
+      type: IdentityWordClient
+      module: adapter::identity_client
+      implements: IdentityClient
+      config:
+        endpoint: { type: string, required: true, description: The endpoint the identity client dials }
+requires:
+  ports: []

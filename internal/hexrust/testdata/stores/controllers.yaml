@@ -1,0 +1,91 @@
+types:
+  Badge: { id: string, secret: { type: string, x-secret: true }, serial: string }
+  ChatLine:
+    id: string
+    chatId: string
+    accountId: string
+    line: string
+    postedAt: { type: string, format: date-time }
+    edits: integer
+  Fight: { id: string, place: string, startedAt: { type: string, format: date-time } }
+  Line: { chatId: string, lineId: string, text: string }
+  Member: { id: string, fightId: string }
+  Pass:
+    id: string
+    accountId: string
+    secret: { type: string, x-secret: true }
+    inviteCode: { type: string, x-secret: true }
+    expiresAt: { type: string, format: date-time }
+    revoked: boolean
+    note: { optional: string }
+    label: { optional: { optional: string } }
+  PassChange: { accountId: string, revoked: boolean }
+  Profile: { accountId: string, alias: string, tag: string }
+  Voucher: { id: string, secret: { type: string, x-secret: true } }
+stores:
+  BadgeStore:
+    row: Badge
+    key: id
+    lookups: [{ by: [secret], answers: one }, { by: [serial], answers: one }]
+    adapters: [sqlite]
+  ChatLineStore:
+    row: ChatLine
+    key: id
+    lookups:
+      - { by: [chatId], answers: page }
+      - { by: [accountId, chatId], answers: page }
+      - { by: [line], answers: one }
+    order: postedAt
+    adapters: [sqlite, memory]
+  FightStore:
+    row: Fight
+    key: id
+    lookups: [{ by: [], answers: page }]
+    order: startedAt
+    adapters: [sqlite, memory]
+  LineStore:
+    row: Line
+    key: lineId
+    lookups: []
+    publishes: { event: Line, key: chatId, adapters: [memory] }
+    adapters: [sqlite, memory]
+  MemberStore:
+    row: Member
+    key: id
+    lookups: [{ by: [], answers: page }, { by: [fightId], answers: page }]
+    adapters: [sqlite, memory]
+  PassStore:
+    row: Pass
+    key: id
+    lookups:
+      - { by: [secret], answers: one }
+      - { by: [accountId, inviteCode], answers: one }
+      - { by: [accountId], answers: page }
+    order: expiresAt
+    publishes: { event: PassChange, key: accountId, adapters: [memory] }
+    adapters: [sqlite, memory]
+  ProfileStore:
+    row: Profile
+    key: accountId
+    lookups: [{ by: [alias, tag], answers: one }]
+    adapters: [sqlite, memory]
+  VoucherStore:
+    row: Voucher
+    key: id
+    lookups: [{ by: [secret], answers: one }]
+    adapters: [sqlite, memory]
+controllers:
+  Keeper:
+    ports:
+      - BadgeStore
+      - ChatLineStore
+      - FightStore
+      - LineStore
+      - LineSubscribe
+      - MemberStore
+      - PassStore
+      - PassChangeSubscribe
+      - ProfileStore
+      - VoucherStore
+    methods:
+      rest: {}

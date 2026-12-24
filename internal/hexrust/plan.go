@@ -17,9 +17,13 @@ package hexrust
 import (
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -30,7 +34,6 @@ type plan struct {
 	Binary       string
 	BinaryIdent  string
 	ConfigType   string
-	Cells        []string
 	Ports        []portPlan
 	Controllers  []controllerPlan
 	Drivers      []driverPlan
@@ -76,6 +79,13 @@ type controllerPlan struct {
 	Var       string
 	Ports     []string
 	PortVars  []string
+	Reads     *readsPlan
+}
+
+type readsPlan struct {
+	Name     string
+	Var      string
+	Settings []fieldPlan
 }
 
 type driverPlan struct {
@@ -194,17 +204,16 @@ func list(values []string) string {
 	return strings.Join(values, ", ")
 }
 
-func buildPlan(merged cellmanifest.Merged, wiring Wiring, opts Options) (plan, error) {
+func buildPlan(w *writer, wiring Wiring, service string, cells cells) (plan, error) {
+	merged := w.merged
+
 	p := plan{
 		Header:      header,
-		Crate:       rustname.Snake(opts.Service),
+		Crate:       rustname.Snake(service),
 		Binary:      wiring.Binary,
 		BinaryIdent: rustname.Snake(wiring.Binary),
-		ConfigType:  rustname.Pascal(opts.Service) + "Config",
+		ConfigType:  rustname.Pascal(service) + "Config",
 	}
-
-	p.Cells = append(p.Cells, opts.Cells...)
-	sort.Strings(p.Cells)
 
 	scripts := append([]cellmanifest.BuildScript{}, merged.BuildScripts...)
 	sort.Slice(scripts, func(i, j int) bool { return scripts[i].Cell < scripts[j].Cell })
@@ -212,7 +221,7 @@ func buildPlan(merged cellmanifest.Merged, wiring Wiring, opts Options) (plan, e
 	for _, script := range scripts {
 		p.BuildScripts = append(p.BuildScripts, buildScriptPlan{
 			Cell: script.Cell,
-			Path: path.Join("src", script.Cell, script.Path),
+			Path: path.Join("src", cells.placeOf[script.Cell], script.Path),
 			Fn:   "build_" + rustname.Snake(script.Cell),
 		})
 	}
@@ -223,12 +232,20 @@ func buildPlan(merged cellmanifest.Merged, wiring Wiring, opts Options) (plan, e
 
 	imports := map[string]bool{}
 
-	if err := planDrivers(&p, merged, wiring, imports); err != nil {
+	if err := planDrivers(&p, w, wiring, imports); err != nil {
 		return plan{}, err
 	}
 
-	if err := planControllers(&p, merged, wiring, imports); err != nil {
+	planControllers(&p, w, imports)
+
+	if err := planSettings(&p, w, wiring.Binary); err != nil {
 		return plan{}, err
+	}
+
+	if len(cells.handwritten) == 0 && merged.Tool == nil {
+		if err := checkEveryMethodIsCalled(w); err != nil {
+			return plan{}, err
+		}
 	}
 
 	if err := planPorts(&p, merged, wiring, imports); err != nil {
@@ -269,8 +286,8 @@ func checkRequiredPorts(merged cellmanifest.Merged) error {
 	for _, required := range merged.RequiredPorts {
 		if _, provided := merged.Ports[required.Trait]; !provided {
 			return fmt.Errorf(
-				"wiring the ports: cell %q requires port %q%s and no cell manifest declares that port trait",
-				required.Cell, required.Trait, askedBy(merged, required),
+				"wiring the ports: cell %q requires port %q and no cell manifest declares that port trait",
+				required.Cell, required.Trait,
 			)
 		}
 	}
@@ -278,34 +295,85 @@ func checkRequiredPorts(merged cellmanifest.Merged) error {
 	return nil
 }
 
-func askedBy(merged cellmanifest.Merged, required cellmanifest.RequiredPort) string {
-	askers := []string{}
+func checkEveryMethodIsCalled(w *writer) error {
+	called := map[string]bool{}
 
-	for _, trait := range sortedKeys(merged.Controllers) {
-		entry := merged.Controllers[trait]
-		if entry.Cell == required.Cell && holds(entry.Controller.Ports, required.Trait) {
-			askers = append(askers, fmt.Sprintf("controller %q", trait))
+	for _, entry := range w.merged.Drivers {
+		for _, call := range entry.Driver.Calls {
+			called[call] = true
 		}
 	}
 
-	if len(askers) == 0 {
-		return ""
-	}
-
-	return " for " + strings.Join(askers, " and ")
-}
-
-func holds(values []string, want string) bool {
-	for _, v := range values {
-		if v == want {
-			return true
+	for _, c := range w.spec.Controllers {
+		for _, m := range c.Methods {
+			if call := c.Name + "." + m.Name; !called[call] {
+				return fmt.Errorf("no driver calls %s, remove the method from %s or call it in a driver", call, controllers.File)
+			}
 		}
 	}
 
-	return false
+	return nil
 }
 
-func planDrivers(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map[string]bool) error {
+func planSettings(p *plan, w *writer, binary string) error {
+	settings := w.spec.Settings
+	if len(settings.Properties) == 0 {
+		return nil
+	}
+
+	keys, err := settings.Keys(binary)
+	if err != nil {
+		return err
+	}
+
+	used := []string{}
+	if w.spec.Changes() {
+		used = append(used, controllers.StateDir)
+	}
+
+	for _, c := range w.spec.Controllers {
+		used = append(used, settingsOf(w.functions.Command(c.Name).Settings, keys)...)
+	}
+
+	for _, key := range keys {
+		if key.ConfigFile {
+			used = append(used, key.Name)
+		}
+	}
+
+	used = configgen.Closure(keys, used)
+
+	for _, key := range keys {
+		if !slices.Contains(used, key.Name) {
+			return fmt.Errorf("setting %q: no port and no default of another setting uses it", key.Name)
+		}
+
+		property := settings.Properties[key.Name]
+		p.Keys = append(p.Keys, specKey{
+			Key:      key.Name,
+			Owner:    fmt.Sprintf("setting %q", key.Name),
+			Required: property["default"] == nil,
+			Property: property,
+		})
+	}
+
+	return nil
+}
+
+func settingsOf(fields []string, keys []configgen.Key) []string {
+	names := []string{}
+
+	for _, key := range keys {
+		if slices.Contains(fields, rustname.Snake(key.Name)) {
+			names = append(names, key.Name)
+		}
+	}
+
+	return names
+}
+
+func planDrivers(p *plan, w *writer, wiring Wiring, imports map[string]bool) error {
+	merged := w.merged
 	provided := sortedKeys(keysOfDrivers(merged.Drivers))
 
 	for _, name := range sortedDriverNames(wiring.Drivers) {
@@ -317,12 +385,18 @@ func planDrivers(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map
 			)
 		}
 
-		for _, trait := range entry.Driver.Requires {
-			if _, provides := merged.Controllers[trait]; !provides {
-				return fmt.Errorf(
-					"wiring driver %q: it requires controller %q and no cell manifest provides it",
-					name, trait,
-				)
+		if len(entry.Driver.Calls) == 0 {
+			return fmt.Errorf("wiring driver %q: its manifest names no method under calls", name)
+		}
+
+		traits, err := w.spec.Traits(entry.Driver.Calls)
+		if err != nil {
+			return fmt.Errorf("wiring driver %q: %w", name, err)
+		}
+
+		for _, call := range entry.Driver.Calls {
+			if _, method, _ := w.spec.Call(call); method.Changes {
+				return fmt.Errorf("wiring driver %q: it calls %s, which changes something, and only a command can show the changes and ask", name, call)
 			}
 		}
 
@@ -346,7 +420,7 @@ func planDrivers(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map
 			p.Keys = append(p.Keys, declaredKey(key, fmt.Sprintf("driver %q", name), declared))
 		}
 
-		for _, trait := range entry.Driver.Requires {
+		for _, trait := range traits {
 			dp.Controllers = append(dp.Controllers, rustname.Snake(trait))
 		}
 
@@ -375,36 +449,78 @@ func planDrivers(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map
 	return nil
 }
 
-func planControllers(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map[string]bool) error {
+func planControllers(p *plan, w *writer, imports map[string]bool) {
 	needed := map[string]bool{}
 
 	for _, d := range p.Drivers {
-		for _, entry := range merged.Drivers[d.Name].Driver.Requires {
-			needed[entry] = true
+		for _, name := range d.Controllers {
+			needed[name] = true
 		}
 	}
 
-	for _, trait := range sortedKeys(needed) {
-		entry := merged.Controllers[trait]
-
-		cp := controllerPlan{
-			Trait:     trait,
-			Impl:      entry.Controller.Impl,
-			PortsType: trait + "Ports",
-			Var:       rustname.Snake(trait),
-			Ports:     entry.Controller.Ports,
-		}
-
-		for _, port := range entry.Controller.Ports {
-			cp.PortVars = append(cp.PortVars, rustname.Snake(port))
-		}
-
-		imports[p.Crate+"::"+entry.Controller.Module+"::{"+trait+", "+entry.Controller.Impl+", "+cp.PortsType+"}"] = true
-
-		p.Controllers = append(p.Controllers, cp)
+	if needed[rustname.Snake(authenticationController)] {
+		p.addController(controllerPlan{Trait: authenticationController, Ports: []string{crateports.TicketVerifierPort}}, imports)
 	}
 
-	return nil
+	for _, c := range w.spec.Controllers {
+		if !needed[c.Snake+"_controller"] {
+			continue
+		}
+
+		cp := controllerPlan{Trait: c.Name + "Controller", Ports: c.Ports}
+
+		if use := w.functions.Command(c.Name); use.Reads {
+			cp.Reads = &readsPlan{Name: c.Name, Var: c.Snake + "_settings"}
+
+			for _, field := range use.Settings {
+				name := settingNamed(field, w.spec.Settings)
+				cp.Reads.Settings = append(cp.Reads.Settings, fieldPlan{Name: field, Expr: settingExpr(name, w.spec.Settings.Properties[name])})
+			}
+
+			imports[p.Crate+"::adapter::"+c.Snake+"_reads_system::"+c.Name+"ReadsSystem"] = true
+			imports[p.Crate+"::types::"+c.Snake+"_ports::"+c.Name+"Settings"] = true
+		}
+
+		p.addController(cp, imports)
+	}
+
+	sort.Slice(p.Controllers, func(i, j int) bool { return p.Controllers[i].Trait < p.Controllers[j].Trait })
+}
+
+func (p *plan) addController(cp controllerPlan, imports map[string]bool) {
+	cp.Impl = cp.Trait + "Impl"
+	cp.PortsType = cp.Trait + "Ports"
+	cp.Var = rustname.Snake(cp.Trait)
+
+	for _, port := range cp.Ports {
+		cp.PortVars = append(cp.PortVars, rustname.Snake(port))
+	}
+
+	imports[p.Crate+"::controller::{"+cp.Trait+", "+cp.Impl+", "+cp.PortsType+"}"] = true
+
+	p.Controllers = append(p.Controllers, cp)
+}
+
+func settingNamed(field string, settings controllers.Parameters) string {
+	names := sortedKeys(settings.Properties)
+
+	return names[slices.IndexFunc(names, func(name string) bool { return rustname.Snake(name) == field })]
+}
+
+func settingExpr(name string, property map[string]any) string {
+	field := "config." + rustname.RustIdent(name)
+
+	if property["format"] == cellmanifest.FormatDirectory {
+		return directoryCall + configgen.Quote(name) + ", &" + field + ")?"
+	}
+
+	return field + ".clone().into()"
+}
+
+func (p plan) ReadsDirectory() bool {
+	return slices.ContainsFunc(p.Controllers, func(c controllerPlan) bool {
+		return c.Reads != nil && slices.ContainsFunc(c.Reads.Settings, func(f fieldPlan) bool { return strings.HasPrefix(f.Expr, directoryCall) })
+	})
 }
 
 func planPorts(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map[string]bool) error {
@@ -418,6 +534,10 @@ func planPorts(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map[s
 
 	byName := map[string]cellmanifest.AdapterEntry{}
 	for _, entry := range merged.Adapters {
+		if earlier, taken := byName[entry.Adapter.Name]; taken {
+			return fmt.Errorf("wiring the ports: %q and %q both provide the adapter %q, rename one of them", earlier.Cell, entry.Cell, entry.Adapter.Name)
+		}
+
 		byName[entry.Adapter.Name] = entry
 	}
 

@@ -29,7 +29,11 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const language = portkinds.Rust
+const (
+	AuthenticationTrait = "AuthenticationController"
+
+	language = portkinds.Rust
+)
 
 var reservedControllers = map[string]string{
 	"Authentication": "the generator writes the controller that checks a login",
@@ -76,6 +80,27 @@ type declaredMethod struct {
 type declaredLogin struct {
 	Adapters []string       `json:"adapters"`
 	Spec     map[string]any `json:"spec"`
+}
+
+func (s *Spec) Traits(calls []string) ([]string, error) {
+	traits := []string{}
+
+	for _, call := range calls {
+		controller, method, err := s.Call(call)
+		if err != nil {
+			return nil, err
+		}
+
+		traits = append(traits, controller.Name+"Controller")
+
+		if method.Subject {
+			traits = append(traits, AuthenticationTrait)
+		}
+	}
+
+	slices.Sort(traits)
+
+	return slices.Compact(traits), nil
 }
 
 func (s *Spec) anyMethod(holds func(Method) bool) bool {
@@ -288,6 +313,8 @@ func (s *Spec) methodOf(name string, raw json.RawMessage, use portkinds.CommandU
 	}
 
 	switch {
+	case m.Subject && m.Changes:
+		return Method{}, fmt.Errorf("it carries subject and changes, only a command shows a list of changes, and a command has no ticket")
 	case m.Answer != nil && m.Stream != "":
 		return Method{}, fmt.Errorf("it carries answer and stream, a method gives one of them")
 	case m.Changes && (m.Answer != nil || m.Stream != ""):
@@ -368,6 +395,10 @@ func (s *Spec) readLogin(d document) error {
 
 	if !s.NeedsSubject() {
 		return fmt.Errorf("login: no method carries subject: true, so nothing would check a ticket")
+	}
+
+	if _, taken := find(s.Errors, func(e DeclaredError) bool { return rustname.Snake(e.Name) == "ticket_refused" }); taken {
+		return fmt.Errorf("error %q: the name is reserved, the generator writes this error for a refused ticket", "ticketRefused")
 	}
 
 	login, err := loginOf(d.Login)

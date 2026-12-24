@@ -1,0 +1,62 @@
+settings:
+  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
+  noteDir: { type: string, format: directory, default: "{homeDir}/notes", description: Directory that holds the notes }
+types:
+  AcceptRequest: { id: string }
+  Chat:
+    id: string
+    reference: string
+    openedAt: { type: string, format: date-time }
+    memberCount: integer
+    mood: Mood
+    topic: { optional: string }
+    archivedAt: { optional: { optional: string } }
+    labels: { map: { list: string } }
+    owner: { optional: Owner }
+  ChatEvent: { id: string, topic: { optional: string }, mood: Mood }
+  Friend: { accountId: string, chatId: string }
+  Instant: { millis: integer }
+  Mood: { enum: [calm, very-loud] }
+  Note: { title: string, text: string }
+  NoteTitle: { title: string }
+  Owner: { accountId: string, score: number }
+  Pass: { id: string, code: { type: string, x-secret: true } }
+  Span: { millis: integer }
+stores:
+  ChatStore:
+    row: Chat
+    key: id
+    order: openedAt
+    lookups:
+      - { by: [reference], answers: one }
+      - { by: [], answers: page }
+    publishes: { event: ChatEvent, key: id, adapters: [memory] }
+    adapters: [memory, sqlite]
+  PassStore: { row: Pass, key: id, lookups: [{ by: [code], answers: one }], adapters: [memory] }
+controllers:
+  Friend:
+    ports:
+      - ChatStore
+      - ChatEventSubscribe
+      - PassStore
+      - IdentityClient
+      - { name: Clock, kind: readClock, adapters: [system], spec: { instant: Instant, span: Span } }
+    methods:
+      accept: { subject: true, input: AcceptRequest, answer: Friend }
+      dropOldRequests: {}
+      list: { answer: { list: Chat } }
+      watch: { input: AcceptRequest, stream: ChatEvent }
+  Note:
+    ports:
+      - { kind: readFile, spec: { directory: noteDir } }
+      - { kind: writeFile, spec: { directory: noteDir } }
+    methods:
+      read: { input: NoteTitle, answer: Note }
+      write: { input: Note, changes: true }
+errors:
+  chatIsUnknown: { kind: notFound, message: 'no chat has the reference "{reference}"' }
+  noteIsUnknown: { kind: notFound, message: 'no note has the title "{title}"' }
+  requestIsYours: { kind: authorization, message: a person cannot accept a request of the same person }
+login:
+  adapters: [client, secret]
+  spec: { client: { port: IdentityClient, rpc: VerifyTicket, request: { token: token }, reply: { id: account_id } } }

@@ -17,10 +17,13 @@ Every manifest carries `version: "1"`. A reader refuses any other value.
 
 The manifest lists what the cell provides and what it needs.
 
-- `provides.drivers` a driver, the controller traits it needs, its config
-  fields, and under `protocol` the transport it listens on, `TCP` or `UDP`.
+- `provides.drivers` a driver, its config fields, under `calls` every method
+  of controllers.yaml that the driver calls, such as `Friend.openChat`, and
+  under `protocol` the transport it listens on, `TCP` or `UDP`.
   A driver that listens on nothing carries no protocol. hexagonal-rust hands
-  the controllers to `new` in manifest order. A driver never sees an adapter
+  each controller of these methods to `new` once, sorted by the name of the
+  trait. A method with `subject: true` adds the AuthenticationController. A
+  driver never sees an adapter
   port, so the key `ports` is refused there. chart-gen emits one container
   port and one service port per driver with a protocol
 - `provides.adapters` an adapter, the port it implements, whether its `new` is
@@ -38,7 +41,9 @@ The manifest lists what the cell provides and what it needs.
   `reply`. Each message carries its Rust `type`, the `module` path that holds
   it and its `fields`. Each field carries its `name`, its proto `number`, its
   `kind` among `scalar` and `message`, `repeated`, and the `scalar` type or
-  the `message` name it holds
+  the `message` name it holds. `messages` lists every other message that a
+  field of these messages holds. hexagonal-rust writes the port into
+  `src/port` and the messages into `src/types`
 - `provides.tool` the commands of a command line program. `name` is the name
   of the program. `parameters` holds one property of the config spec for each
   parameter. A property with the format `directory` or `program` is a path in

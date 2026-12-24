@@ -143,6 +143,23 @@ func TestACallFindsItsMethodOrNamesTheOnesThatExist(t *testing.T) {
 	}
 }
 
+func TestTheCallsOfADriverNameEachControllerOnceAndASubjectAddsTheLogin(t *testing.T) {
+	spec := parsed(t)
+
+	traits, err := spec.Traits([]string{"Note.check", "Friend.openChat", "Friend.accept"})
+	if err != nil || !slices.Equal(traits, []string{"AuthenticationController", "FriendController", "NoteController"}) {
+		t.Errorf("the controllers are %v and the error is %v", traits, err)
+	}
+
+	if traits, err := spec.Traits([]string{"Note.check"}); err != nil || !slices.Equal(traits, []string{"NoteController"}) {
+		t.Errorf("a driver without a login gets %v and the error is %v", traits, err)
+	}
+
+	if _, err := spec.Traits([]string{"Note.chek"}); err == nil {
+		t.Error("an unknown method is no call")
+	}
+}
+
 func TestAMistakeIsRefusedByName(t *testing.T) {
 	for name, test := range map[string]struct{ find, replace, want string }{
 		"an unknown block":                     {"errors:", "handlers: {}\nerrors:", `unknown key "handlers", the keys are controllers, errors, login, settings, stores, types`},
@@ -201,6 +218,9 @@ func TestAMistakeIsRefusedByName(t *testing.T) {
 		"a method that changes and answers":    {"{ input: Note, changes: true }", "{ input: Note, changes: true, answer: Note }", `method "write": it changes something and answers`},
 		"a method that changes without a port": {"dropOldRequests: {}", "dropOldRequests: { changes: true }", `method "dropOldRequests": it carries changes: true and no port of the controller changes something`},
 		"a changing port without a method":     {", changes: true", "", `controller "Note": a port changes something and no method carries changes: true`},
+		"a method that changes for a subject":  {"{ input: Note, changes: true }", "{ input: Note, changes: true, subject: true }", `method "write": it carries subject and changes`},
+		"an error of the login":                {"chatIsUnknown", "ticketRefused", `error "ticketRefused": the name is reserved`},
+		"a type with a keyword as its file":    {"  Note: { title", "  Match: { id: string }\n  Note: { title", `type "Match": the file of the type gets the name match, which has a meaning in Rust`},
 		"a method with false":                  {"subject: true", "subject: false", `method "accept": key "subject" is false`},
 		"an error without a kind":              {"{ kind: notFound, message", "{ message", `error "chatIsUnknown": its kind is "", a server turns the kind into a status, the kinds are authentication, authorization, notFound, invalid, semantic, rateLimited, notImplemented`},
 		"an error as a text":                   {`{ kind: notFound, message: 'no chat has the reference "{reference}"' }`, "no chat", `error "chatIsUnknown": it holds a text, it takes a map with the keys kind, message`},

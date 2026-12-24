@@ -193,6 +193,9 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 	driverWithoutController := exampleManifest()
 	driverWithoutController.Provides.Drivers[0].Requires = nil
 
+	driverWithABadCall := exampleManifest()
+	driverWithABadCall.Provides.Drivers[0].Calls = []string{"openChat"}
+
 	driverWithAnUnknownProtocol := exampleManifest()
 	driverWithAnUnknownProtocol.Provides.Drivers[0].Protocol = "http"
 
@@ -457,6 +460,11 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 			name:     "a driver that requires no controller trait is refused",
 			manifest: driverWithoutController,
 			message:  `driver "grpc" in cell "grpc" requires no controller trait`,
+		},
+		{
+			name:     "a call without a controller is refused",
+			manifest: driverWithABadCall,
+			message:  `driver "grpc" in cell "grpc" calls "openChat", a call is written Controller.method`,
 		},
 		{
 			name:     "a driver with a protocol that is not TCP or UDP is refused",

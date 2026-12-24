@@ -1,0 +1,218 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package hexrust
+
+import (
+	"text/template"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
+)
+
+var templates = template.Must(template.New("hexrust").Funcs(rustlayers.TemplateFunctions).Parse(`
+{{- define "lib" -}}
+{{ .Header }}
+
+{{ mounts .Modules }}
+{{- end -}}
+
+{{- define "layer_mod" -}}
+{{ .Header }}
+{{ lints .Layer }}
+{{ range .Cells }}
+pub mod {{ . }};
+{{- end }}
+{{- range .Entries }}
+{{ if .Implementation }}{{ implementation $.Layer }}{{ end }}pub mod {{ .Module }};
+{{- end }}
+{{- range .Handwritten }}
+
+{{ implementation $.Layer }}mod {{ . }};
+{{- end }}
+{{- range .Entries }}
+
+{{ if .Implementation }}{{ implementation $.Layer }}{{ end }}pub use {{ .Module }}{{ if .Alias }} as {{ .Alias }}{{ else }}::{{ "{" }}{{ range $i, $e := .Exports }}{{ if $i }}, {{ end }}{{ $e }}{{ end }}{{ "}" }}{{ end }};
+{{- end }}
+{{ end -}}
+
+{{- define "config_mod" -}}
+{{ .Header }}
+{{ lints "config" }}
+
+pub mod zz_generated_config;
+
+pub use zz_generated_config::*;
+{{ end -}}
+
+{{- define "build" -}}
+{{ .Header }}
+{{ range .BuildScripts }}
+include!("{{ .Path }}");
+{{- end }}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+{{- range .BuildScripts }}
+    {{ .Fn }}().map_err(|source| format!("building cell {{ .Cell }}: {source}"))?;
+{{- end }}
+
+    Ok(())
+}
+{{ end -}}
+
+{{- define "main" -}}
+{{ .Header }}
+{{ lints "main" }}
+{{ if .Drivers }}
+use std::sync::Arc;
+
+use anyhow::{bail, Context};
+{{ else }}
+use anyhow::Context;
+{{ end }}
+use {{ .Crate }}::config::{{ .ConfigType }};
+{{- range .Imports }}
+use {{ . }};
+{{- end }}
+{{ if .Drivers }}
+#[tokio::main]
+async fn main() {
+    if let Err(error) = run().await {
+{{- else }}
+fn main() {
+    if let Err(error) = run() {
+{{- end }}
+        eprintln!("{{ .Binary }}: {}", error_chain(&*error));
+        std::process::exit(1);
+    }
+}
+{{ template "error_chain" }}{{ if .ReadsDirectory }}{{ template "directory" }}{{ end }}
+{{ if .Drivers }}async {{ end }}fn run() -> anyhow::Result<()> {
+    let mut args = Vec::new();
+
+    for (at, word) in std::env::args_os().enumerate().skip(1) {
+        match word.into_string() {
+            Ok(word) => args.push(word),
+            Err(_) => return Err(anyhow::anyhow!("reading the argument {at}: it is not UTF-8 text")),
+        }
+    }
+
+    {{ if .Drivers }}let config = {{ end }}{{ .ConfigType }}::load(&args).context("loading the configuration")?;
+{{ template "ports" . }}{{ template "controllers" . }}
+{{- if .Drivers }}{{ template "serve" . }}{{ end }}
+    Ok(())
+}
+{{ end -}}
+
+{{- define "error_chain" }}
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut parts = vec![error.to_string()];
+    let mut source = error.source();
+
+    while let Some(current) = source {
+        parts.push(current.to_string());
+        source = current.source();
+    }
+
+    parts.join(": ")
+}
+{{ end -}}
+
+{{- define "directory" }}
+fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {
+    std::path::absolute(path).with_context(|| format!("reading the parameter {parameter}"))
+}
+{{ end -}}
+
+{{- define "ports" }}{{ range .Ports }}
+    let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> = match config.{{ .ConfigVar }}.as_str() {
+{{- range .Candidates }}
+        "{{ .Name }}" => Arc::new(
+            {{ .Type }}::new({{ .ConfigType }} {
+{{- range .Fields }}
+                {{ .Name }}: {{ .Expr }},
+{{- end }}
+            }{{ range .PortVars }}, {{ . }}.clone(){{ end }})
+{{- if .Fallible }}
+            .context("building the {{ .Name }} adapter of {{ $.Binary }}")?,
+{{- else }},
+{{- end }}
+        ),
+{{- end }}
+{{- if $.HidesWrongWords }}
+        _ => bail!(
+            "building {{ .Trait }}: the value names no adapter and is hidden, the adapters are {{ .Names }}"
+        ),
+{{- else }}
+        other => bail!(
+            "building {{ .Trait }}: {other:?} names no adapter, the adapters are {{ .Names }}"
+        ),
+{{- end }}
+    };
+{{ end }}{{ end -}}
+
+{{- define "controllers" }}{{ range .Controllers }}
+{{- with .Reads }}
+    let {{ .Var }} = {{ .Name }}Settings {
+{{- range .Settings }}
+        {{ .Name }}: {{ .Expr }},
+{{- end }}
+    };
+{{- end }}
+    let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> =
+        Arc::new({{ .Impl }}::new({{ .PortsType }} {
+{{- with .Reads }}
+            reads: Arc::new({{ .Name }}ReadsSystem::new({{ .Var }})),
+{{- end }}
+{{- range .PortVars }}
+            {{ . }}: {{ . }}.clone(),
+{{- end }}
+        }));
+{{ end }}{{ end -}}
+
+{{- define "serve" }}
+    let mut servers = tokio::task::JoinSet::new();
+{{ range .Drivers }}
+    if config.{{ .EnabledVar }} {
+        let mut {{ .Var }} = {{ .Type }}::new(
+            {{ .ConfigType }} {
+{{- range .Fields }}
+                {{ .Name }}: {{ .Expr }},
+{{- end }}
+            },
+{{- range .Controllers }}
+            {{ . }}.clone(),
+{{- end }}
+        );
+
+        {{ .Var }}
+            .bind()
+            .await
+            .context("binding the {{ .Name }} driver")?;
+
+        {{ .Var }}
+            .announce()
+            .context("announcing the {{ .Name }} driver")?;
+
+        servers.spawn(async move { {{ .Var }}.serve().await.context("serving the {{ .Name }} driver") });
+    }
+{{ end }}
+    if servers.is_empty() {
+        bail!("starting {{ .Binary }}: every driver is disabled, enable at least one of {{ range $i, $d := .Drivers }}{{ if $i }}, {{ end }}{{ $d.Name }}{{ end }}");
+    }
+
+    while let Some(ended) = servers.join_next().await {
+        ended.context("joining a driver")??;
+    }
+{{ end -}}
+`))

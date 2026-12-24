@@ -1,0 +1,592 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package hexrust
+
+import (
+	"fmt"
+	"slices"
+	"text/template"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+)
+
+const controllerLayer = "controller"
+
+type portView struct {
+	Trait string
+	Snake string
+}
+
+type methodView struct {
+	Name      string
+	Ident     string
+	Pascal    string
+	Signature string
+	InputType string
+	HasInput  bool
+	Changes   bool
+}
+
+type controllerView struct {
+	Name    string
+	Snake   string
+	Imports []string
+	Methods []methodView
+	Ports   []portView
+	Reads   bool
+	Changes bool
+}
+
+type errorView struct {
+	Header     string
+	Kinds      []taxonomy.Member
+	Errors     []errorFunctionView
+	Login      bool
+	PortErrors []string
+}
+
+type errorFunctionView struct {
+	controllers.ErrorFunction
+	Kind string
+}
+
+func (c controllerView) HasPorts() bool { return c.Reads || len(c.Ports) > 0 }
+
+func (e errorView) Refuses() bool { return e.Login || len(e.Errors) > 0 }
+
+func (e errorView) Escapes() bool {
+	return slices.ContainsFunc(e.Errors, func(f errorFunctionView) bool { return len(f.Shown) > 0 })
+}
+
+func (w *writer) viewOfController(c controllers.Controller) controllerView {
+	use := w.functions.Command(c.Name)
+	v := controllerView{Name: c.Name, Snake: c.Snake, Reads: use.Reads, Changes: use.Changes}
+	imports := map[string]bool{"crate::controller::ControllerError": true}
+
+	named := func(name string) string {
+		imports["crate::types::"+rustname.Snake(name)+"::"+name] = true
+
+		return name
+	}
+
+	for _, port := range c.Ports {
+		v.Ports = append(v.Ports, portView{Trait: port, Snake: rustname.Snake(port)})
+	}
+
+	for _, m := range c.Methods {
+		method := methodView{Name: m.Name, Ident: m.Ident, Pascal: rustname.Pascal(m.Name), InputType: "()", HasInput: m.Input != "", Changes: m.Changes}
+		arguments, answer := "&self", "()"
+
+		if m.Subject {
+			arguments += ", subject: " + named(controllers.SubjectType)
+		}
+
+		if m.Input != "" {
+			method.InputType = m.Input
+			arguments += ", input: " + named(m.Input)
+		}
+
+		if m.Changes {
+			arguments += ", changes: &mut " + c.Name + "Changes"
+			imports["crate::types::"+c.Snake+"_ports::"+c.Name+"Changes"] = true
+		}
+
+		if m.Answer != nil {
+			answer = m.Answer.Rust(named)
+		}
+
+		if m.Stream != "" {
+			answer = "Receiver<" + named(m.Stream) + ">"
+			imports["std::sync::mpsc::Receiver"] = true
+		}
+
+		method.Signature = "fn " + m.Ident + "(" + arguments + ") -> Result<" + answer + ", ControllerError>"
+		v.Methods = append(v.Methods, method)
+	}
+
+	v.Imports = sortedKeys(imports)
+
+	return v
+}
+
+func (w *writer) addControllers() error {
+	for _, c := range w.spec.Controllers {
+		v := w.viewOfController(c)
+		data := map[string]any{"Header": header, "Controller": v}
+
+		if err := w.renderController(c.Snake+"_controller", "controller", data, false, c.Name+"Controller"); err != nil {
+			return err
+		}
+
+		exports := []string{c.Name + "ControllerImpl", c.Name + "ControllerPorts"}
+		for _, m := range v.Methods {
+			if m.Changes {
+				exports = append(exports, changesImplementation(c.Name, m.Name))
+			}
+		}
+
+		if err := w.renderController(c.Snake+"_controller_impl", "controller_impl", data, true, exports...); err != nil {
+			return err
+		}
+
+		w.handwritten = append(w.handwritten, c.Snake+"_controller")
+	}
+
+	shared := map[string]any{"Header": header}
+
+	if w.spec.Changes() {
+		if err := w.renderController("changes", "changes_controller", shared, false); err != nil {
+			return err
+		}
+
+		if err := w.renderController("changes_run", "changes_run", shared, true); err != nil {
+			return err
+		}
+	}
+
+	if w.spec.Login != nil {
+		if err := w.renderController("authentication_controller", "authentication_controller", shared, false, authenticationController); err != nil {
+			return err
+		}
+
+		if err := w.renderController("authentication_controller_impl", "authentication_controller_impl", shared, true, authenticationController+"Impl", authenticationController+"Ports"); err != nil {
+			return err
+		}
+	}
+
+	return w.addControllerError()
+}
+
+func changesImplementation(controller, method string) string {
+	return controller + rustname.Pascal(method) + "ChangesImpl"
+}
+
+func (w *writer) addControllerError() error {
+	v := errorView{Header: header, Kinds: taxonomy.All(""), Login: w.spec.Login != nil}
+
+	for _, declared := range w.spec.Errors {
+		v.Errors = append(v.Errors, errorFunctionView{ErrorFunction: declared.RustFunction(), Kind: declared.Kind.Variant})
+	}
+
+	errors := map[string]bool{}
+
+	for _, c := range w.spec.Controllers {
+		if w.functions.Command(c.Name).Reads {
+			errors["crate::port::failure::ReadError"] = true
+		}
+
+		for _, name := range c.Ports {
+			port, provided := w.merged.Ports[name]
+			if !provided {
+				return fmt.Errorf("controller %q: port %s is not declared, and no cell of src/adapter provides it", c.Name, name)
+			}
+
+			if !port.Port.Infallible {
+				errors["crate::"+port.Port.Module+"::"+name+"Error"] = true
+			}
+		}
+	}
+
+	if v.Login {
+		errors["crate::port::ticket_verifier::"+crateports.TicketVerifierPort+"Error"] = true
+	}
+
+	v.PortErrors = sortedKeys(errors)
+
+	exports := []string{"ControllerError", "ErrorKind"}
+	if len(v.PortErrors) > 0 {
+		exports = append(exports, "PortError")
+	}
+
+	if err := w.renderController("controller_error", "controller_error", v, false, exports...); err != nil {
+		return err
+	}
+
+	if len(v.PortErrors) == 0 {
+		return nil
+	}
+
+	return w.renderController("port_errors", "port_errors", v, true)
+}
+
+func (w *writer) renderController(alias, name string, data any, implementation bool, exports ...string) error {
+	content, err := execute(controllerTemplates, name, data)
+	if err != nil {
+		return err
+	}
+
+	entry := modEntry{Module: generatedPrefix + "_" + alias, Exports: exports, Implementation: implementation}
+	if len(exports) == 0 {
+		entry.Alias = alias
+	}
+
+	return w.write(controllerLayer, entry, content)
+}
+
+var controllerTemplates = template.Must(template.New("controllers").Funcs(template.FuncMap{
+	"quote":                 configgen.Quote,
+	"changesImplementation": changesImplementation,
+	"snake":                 rustname.Snake,
+}).Parse(`
+{{- define "controller" -}}
+{{ .Header }}
+
+{{ with .Controller -}}
+{{ range .Imports -}}
+use {{ . }};
+{{ end }}
+#[cfg_attr(test, mockall::automock)]
+pub trait {{ .Name }}Controller: Send + Sync {
+{{- range .Methods }}
+    {{ .Signature }};
+{{- end }}
+}
+{{ end }}{{ end -}}
+
+{{- define "controller_impl" -}}
+{{ .Header }}
+{{ with .Controller }}
+{{- if or .HasPorts .Changes }}
+use std::sync::Arc;
+
+{{ end }}
+{{- if .Changes -}}
+use crate::controller::changes::{ChangesController, ChangesError, CheckedChanges};
+use crate::controller::{changes_run, {{ .Name }}Controller};
+{{ end }}
+{{- if .Reads -}}
+use crate::port::{{ .Snake }}_reads::{{ .Name }}Reads;
+{{ end }}
+{{- range .Ports -}}
+use crate::port::{{ .Snake }}::{{ .Trait }};
+{{ end }}
+{{- if .Changes -}}
+use crate::port::run::Run;
+use crate::types::{{ .Snake }}_ports::{ {{- .Name }}Changes, {{ .Name }}Settings};
+{{ range .Methods }}{{ if and .Changes .HasInput -}}
+use crate::types::{{ snake .InputType }}::{{ .InputType }};
+{{ end }}{{ end }}
+{{- end }}
+pub struct {{ .Name }}ControllerPorts {
+{{- if .Reads }}
+    pub reads: Arc<dyn {{ .Name }}Reads>,
+{{- end }}
+{{- range .Ports }}
+    pub {{ .Snake }}: Arc<dyn {{ .Trait }}>,
+{{- end }}
+}
+
+{{ if .HasPorts }}#[allow(dead_code)]
+{{ end }}pub struct {{ .Name }}ControllerImpl {
+{{- if .Reads }}
+    pub(crate) reads: Arc<dyn {{ .Name }}Reads>,
+{{- end }}
+{{- range .Ports }}
+    pub(crate) {{ .Snake }}: Arc<dyn {{ .Trait }}>,
+{{- end }}
+}
+
+impl {{ .Name }}ControllerImpl {
+    pub fn new({{ if .HasPorts }}ports{{ else }}_{{ end }}: {{ .Name }}ControllerPorts) -> Self {
+        Self {
+{{- if .Reads }}
+            reads: ports.reads,
+{{- end }}
+{{- range .Ports }}
+            {{ .Snake }}: ports.{{ .Snake }},
+{{- end }}
+        }
+    }
+}
+{{- $controller := . }}
+{{- range .Methods }}{{ if .Changes }}
+{{- $name := changesImplementation $controller.Name .Name }}
+
+pub struct {{ $name }} {
+    controller: Arc<dyn {{ $controller.Name }}Controller>,
+    run: Arc<dyn Run>,
+    settings: {{ $controller.Name }}Settings,
+}
+
+impl {{ $name }} {
+    pub fn new(controller: Arc<dyn {{ $controller.Name }}Controller>, run: Arc<dyn Run>, settings: {{ $controller.Name }}Settings) -> Self {
+        Self {
+            controller,
+            run,
+            settings,
+        }
+    }
+}
+
+impl ChangesController<{{ .InputType }}> for {{ $name }} {
+    fn check(&self, {{ if .HasInput }}input{{ else }}_{{ end }}: &{{ .InputType }}) -> Result<Box<dyn CheckedChanges>, ChangesError> {
+        let mut list = {{ $controller.Name }}Changes::new(&self.settings);
+
+        self.controller
+            .{{ .Ident }}({{ if .HasInput }}input.clone(), {{ end }}&mut list)
+            .map_err(ChangesError::refused)?;
+
+        changes_run::check(&*self.run, list.into_list())
+    }
+}
+{{- end }}{{ end }}
+{{ end }}{{ end -}}
+
+{{- define "controller_error" -}}
+{{ .Header }}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorKind {
+{{- range .Kinds }}
+    {{ .Variant }},
+{{- end }}
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+pub struct ControllerError(Reason);
+
+#[derive(Debug, thiserror::Error)]
+enum Reason {
+{{- if .Refuses }}
+    #[error("{message}")]
+    Refused { kind: ErrorKind, message: String },
+{{- end }}
+{{- if .PortErrors }}
+    #[error(transparent)]
+    Port(Box<dyn std::error::Error + Send + Sync>),
+{{- end }}
+}
+
+impl ControllerError {
+    pub fn kind(&self) -> ErrorKind {
+        match self.0 {
+{{- if .Refuses }}
+            Reason::Refused { kind, .. } => kind,
+{{- end }}
+{{- if .PortErrors }}
+            Reason::Port(_) => ErrorKind::Runtime,
+{{- end }}
+        }
+    }
+{{- if .Login }}
+
+    pub(super) fn ticket_refused(reason: &str) -> Self {
+        Self(Reason::Refused {
+            kind: ErrorKind::Authentication,
+            message: format!("verifying the ticket: refused: {reason}"),
+        })
+    }
+{{- end }}
+{{- range .Errors }}
+
+    pub fn {{ .Function }}({{ range $i, $name := .Arguments }}{{ if $i }}, {{ end }}{{ $name }}: impl std::fmt::Display{{ end }}) -> Self {
+        Self(Reason::Refused {
+            kind: ErrorKind::{{ .Kind }},
+{{- if .Shown }}
+            message: format!({{ quote .Format }}{{ range .Shown }}, escaped(&{{ . }}){{ end }}),
+{{- else }}
+            message: {{ quote .Format }}.to_string(),
+{{- end }}
+        })
+    }
+{{- end }}
+}
+{{- if .PortErrors }}
+
+pub trait PortError: std::error::Error + Send + Sync + 'static {}
+
+impl<E: PortError> From<E> for ControllerError {
+    fn from(error: E) -> Self {
+        Self(Reason::Port(Box::new(error)))
+    }
+}
+{{- end }}
+{{- if .Escapes }}
+
+fn escaped(value: &impl std::fmt::Display) -> String {
+    let quoted = format!("{:?}", value.to_string());
+
+    quoted[1..quoted.len() - 1].to_string()
+}
+{{- end }}
+{{ end -}}
+
+{{- define "port_errors" -}}
+{{ .Header }}
+
+use crate::controller::PortError;
+{{ range .PortErrors }}
+impl PortError for {{ . }} {}
+{{ end }}
+{{- end -}}
+
+{{- define "authentication_controller" -}}
+{{ .Header }}
+
+use crate::controller::ControllerError;
+use crate::types::subject::Subject;
+
+#[cfg_attr(test, mockall::automock)]
+pub trait AuthenticationController: Send + Sync {
+    fn authenticate(&self, ticket: &str) -> Result<Subject, ControllerError>;
+}
+{{ end -}}
+
+{{- define "authentication_controller_impl" -}}
+{{ .Header }}
+
+use std::sync::Arc;
+
+use crate::controller::{AuthenticationController, ControllerError};
+use crate::port::ticket_verifier::{TicketVerifier, TicketVerifierError};
+use crate::types::subject::Subject;
+
+pub struct AuthenticationControllerPorts {
+    pub ticket_verifier: Arc<dyn TicketVerifier>,
+}
+
+pub struct AuthenticationControllerImpl {
+    ticket_verifier: Arc<dyn TicketVerifier>,
+}
+
+impl AuthenticationControllerImpl {
+    pub fn new(ports: AuthenticationControllerPorts) -> Self {
+        Self {
+            ticket_verifier: ports.ticket_verifier,
+        }
+    }
+}
+
+impl AuthenticationController for AuthenticationControllerImpl {
+    fn authenticate(&self, ticket: &str) -> Result<Subject, ControllerError> {
+        self.ticket_verifier.verify(ticket).map_err(|error| match error {
+            TicketVerifierError::Refused { reason, .. } => ControllerError::ticket_refused(&reason),
+            error => error.into(),
+        })
+    }
+}
+{{ end -}}
+{{- define "changes_controller" -}}
+{{ .Header }}
+
+use std::error::Error;
+
+use crate::types::run::{RunReport, ShownChange};
+
+#[derive(Debug, thiserror::Error)]
+#[error("{result}")]
+pub struct ChangesError {
+    pub result: &'static str,
+    pub kept: Vec<String>,
+    #[source]
+    pub source: Box<dyn Error + Send + Sync>,
+}
+
+#[cfg_attr(test, mockall::automock)]
+pub trait StateController: Send + Sync {
+    fn warning(&self) -> Option<String>;
+    fn recover(&self) -> Result<RunReport, ChangesError>;
+}
+
+#[cfg_attr(test, mockall::automock)]
+pub trait ChangesController<Input: Send + Sync + 'static>: Send + Sync {
+    fn check(&self, input: &Input) -> Result<Box<dyn CheckedChanges>, ChangesError>;
+}
+
+#[cfg_attr(test, mockall::automock)]
+pub trait CheckedChanges: Send {
+    fn show(&self) -> Vec<ShownChange>;
+    fn perform(self: Box<Self>) -> Result<RunReport, ChangesError>;
+}
+
+impl ChangesError {
+    pub fn refused(source: impl Error + Send + Sync + 'static) -> Self {
+        Self {
+            result: "Nothing changed",
+            kept: Vec::new(),
+            source: Box::new(source),
+        }
+    }
+}
+{{ end -}}
+
+{{- define "changes_run" -}}
+{{ .Header }}
+
+use std::sync::Arc;
+
+use crate::controller::changes::{ChangesError, CheckedChanges, StateController};
+use crate::port::run::{CheckedRun, Run, RunError};
+use crate::types::run::{Change, RunReport, ShownChange};
+
+pub struct StateControllerImpl {
+    run: Arc<dyn Run>,
+}
+
+struct CheckedList(Box<dyn CheckedRun>);
+
+impl From<RunError> for ChangesError {
+    fn from(error: RunError) -> Self {
+        let (result, kept) = match &error {
+            RunError::Busy | RunError::Refused { .. } => ("Nothing changed", Vec::new()),
+            RunError::WentBack { report, .. } => ("Nothing changed", report.kept.clone()),
+            RunError::Stopped { .. } | RunError::NotSent { .. } => ("The run is not complete", Vec::new()),
+        };
+
+        Self {
+            result,
+            kept,
+            source: Box::new(error),
+        }
+    }
+}
+
+impl StateControllerImpl {
+    pub fn new(run: Arc<dyn Run>) -> Self {
+        Self { run }
+    }
+}
+
+impl StateController for StateControllerImpl {
+    fn warning(&self) -> Option<String> {
+        self.run.warning()
+    }
+
+    fn recover(&self) -> Result<RunReport, ChangesError> {
+        Ok(self.run.recover()?)
+    }
+}
+
+impl CheckedChanges for CheckedList {
+    fn show(&self) -> Vec<ShownChange> {
+        self.0.show()
+    }
+
+    fn perform(self: Box<Self>) -> Result<RunReport, ChangesError> {
+        Ok(self.0.perform()?)
+    }
+}
+
+pub(crate) fn check(run: &dyn Run, changes: Vec<Change>) -> Result<Box<dyn CheckedChanges>, ChangesError> {
+    Ok(Box::new(CheckedList(run.check(changes)?)))
+}
+{{ end -}}
+
+`))

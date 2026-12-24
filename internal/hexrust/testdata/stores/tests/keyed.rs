@@ -1,0 +1,201 @@
+#![allow(clippy::disallowed_methods)]
+
+use stores::adapter::profile_memory::{
+    ProfileMemoryStore, ProfileMemoryStoreConfig,
+};
+use stores::adapter::profile_sqlite::{ProfileSqliteStore, ProfileSqliteStoreConfig};
+use stores::port::profile_store::{ProfileStore, ProfileStoreError};
+use stores::types::profile::Profile;
+
+fn profile(account_id: &str, alias: &str, tag: &str) -> Profile {
+    Profile {
+        account_id: account_id.to_string(),
+        alias: alias.to_string(),
+        tag: tag.to_string(),
+    }
+}
+
+fn sqlite_path(name: &str) -> std::path::PathBuf {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.db"));
+    let _ = std::fs::remove_file(&path);
+
+    path
+}
+
+fn sqlite_store_at(path: &std::path::Path) -> ProfileSqliteStore {
+    ProfileSqliteStore::new(ProfileSqliteStoreConfig {
+        path: path.display().to_string(),
+    })
+    .unwrap()
+}
+
+fn sqlite_store(name: &str) -> ProfileSqliteStore {
+    sqlite_store_at(&sqlite_path(name))
+}
+
+fn memory_store() -> ProfileMemoryStore {
+    ProfileMemoryStore::new(ProfileMemoryStoreConfig { capacity: 8 }).unwrap()
+}
+
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+
+    while let Some(next) = cause {
+        text.push_str(": ");
+        text.push_str(&next.to_string());
+        cause = next.source();
+    }
+
+    text
+}
+
+fn audit_rows(path: &std::path::Path, op: &str) -> Vec<(String, Option<String>, Option<String>)> {
+    let connection = rusqlite::Connection::open(path).unwrap();
+    let mut statement = connection
+        .prepare("SELECT key, before, after FROM audit WHERE op = ?1")
+        .unwrap();
+
+    statement
+        .query_map([op], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap()
+}
+
+#[test]
+fn both_stores_delete_a_held_row_and_a_later_get_answers_none() {
+    let sqlite = sqlite_store("delete_held");
+    let memory = memory_store();
+    let stores: [&dyn ProfileStore; 2] = [&sqlite, &memory];
+
+    for store in stores {
+        store.put(profile("account-1", "kay", "0001")).unwrap();
+        store.delete("account-1").unwrap();
+
+        assert_eq!(store.get("account-1").unwrap(), None);
+    }
+}
+
+#[test]
+fn the_sqlite_store_refuses_to_delete_a_key_that_holds_no_row_with_the_port_missing_arm() {
+    let refused = sqlite_store("delete_missing").delete("account-9").unwrap_err();
+
+    assert!(matches!(&refused, ProfileStoreError::Missing { key } if key == "account-9"));
+    assert_eq!(
+        error_chain(&refused),
+        "the profile store holds no row under accountId \"account-9\""
+    );
+}
+
+#[test]
+fn the_memory_store_refuses_to_delete_a_key_that_holds_no_row_with_the_port_missing_arm() {
+    let refused = memory_store().delete("account-9").unwrap_err();
+
+    assert!(matches!(&refused, ProfileStoreError::Missing { key } if key == "account-9"));
+    assert_eq!(
+        error_chain(&refused),
+        "the profile store holds no row under accountId \"account-9\""
+    );
+}
+
+#[test]
+fn the_sqlite_store_writes_one_audit_row_with_op_delete_holding_the_deleted_row_as_before() {
+    let path = sqlite_path("delete_audit");
+    let store = sqlite_store_at(&path);
+    let held = profile("account-1", "kay", "0001");
+
+    store.put(held.clone()).unwrap();
+    store.delete("account-1").unwrap();
+
+    assert_eq!(
+        audit_rows(&path, "delete"),
+        vec![(
+            "account-1".to_string(),
+            Some(serde_json::to_string(&held).unwrap()),
+            None
+        )]
+    );
+}
+
+#[test]
+fn a_lookup_that_answers_one_no_longer_answers_a_deleted_row_in_either_store() {
+    let sqlite = sqlite_store("delete_lookup");
+    let memory = memory_store();
+    let stores: [&dyn ProfileStore; 2] = [&sqlite, &memory];
+
+    for store in stores {
+        store.put(profile("account-1", "kay", "0001")).unwrap();
+        store.delete("account-1").unwrap();
+
+        assert_eq!(store.get_by_alias_and_tag("kay", "0001").unwrap(), None);
+    }
+}
+
+#[test]
+fn a_sqlite_store_keyed_on_a_property_other_than_id_reads_back_the_row_it_wrote() {
+    let store = sqlite_store("keyed");
+
+    store.put(profile("account-1", "kay", "0001")).unwrap();
+
+    assert_eq!(
+        store.get("account-1").unwrap(),
+        Some(profile("account-1", "kay", "0001"))
+    );
+}
+
+#[test]
+fn a_sqlite_store_finds_a_row_by_every_field_of_a_composite_lookup() {
+    let store = sqlite_store("composite");
+
+    store.put(profile("account-1", "kay", "0001")).unwrap();
+    store.put(profile("account-2", "kay", "0002")).unwrap();
+
+    assert_eq!(
+        store.get_by_alias_and_tag("kay", "0002").unwrap(),
+        Some(profile("account-2", "kay", "0002"))
+    );
+    assert_eq!(store.get_by_alias_and_tag("kay", "0003").unwrap(), None);
+}
+
+fn assert_refused_as_duplicate(refused: ProfileStoreError) {
+    assert!(matches!(
+        &refused,
+        ProfileStoreError::Duplicate { lookup, values } if lookup == "alias, tag" && values == "kay, 0001"
+    ));
+    assert_eq!(
+        error_chain(&refused),
+        "the profile store already holds \"kay, 0001\" for the lookup by alias, tag, and that lookup answers one"
+    );
+}
+
+#[test]
+fn the_sqlite_store_refuses_a_second_key_holding_the_values_of_a_lookup_that_answers_one_with_the_port_duplicate_arm() {
+    let sqlite = sqlite_store("duplicate");
+
+    sqlite.put(profile("account-1", "kay", "0001")).unwrap();
+
+    assert_refused_as_duplicate(sqlite.put(profile("account-2", "kay", "0001")).unwrap_err());
+}
+
+#[test]
+fn the_memory_store_refuses_a_second_key_holding_the_values_of_a_lookup_that_answers_one_with_the_port_duplicate_arm() {
+    let memory = memory_store();
+
+    memory.put(profile("account-1", "kay", "0001")).unwrap();
+
+    assert_refused_as_duplicate(memory.put(profile("account-2", "kay", "0001")).unwrap_err());
+}
+
+#[test]
+fn both_stores_accept_a_row_that_overwrites_itself_under_its_own_key() {
+    let sqlite = sqlite_store("overwrite");
+
+    sqlite.put(profile("account-1", "kay", "0001")).unwrap();
+    sqlite.put(profile("account-1", "kay", "0001")).unwrap();
+
+    let memory = ProfileMemoryStore::new(ProfileMemoryStoreConfig { capacity: 8 }).unwrap();
+
+    memory.put(profile("account-1", "kay", "0001")).unwrap();
+    memory.put(profile("account-1", "kay", "0001")).unwrap();
+}

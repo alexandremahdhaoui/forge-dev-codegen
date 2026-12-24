@@ -23,7 +23,7 @@ generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/hexagonal
 wiring:
   specPath: ./wiring.yaml
 layout:
-  cells: [rest, grpc, udp]
+  cells: [driver/rest, driver/grpc, driver/udp]
 `
 
 const wiring = `binary: songe-hello-node
@@ -131,8 +131,8 @@ func manifests() map[string]cellmanifest.Manifest {
 		"rest": {
 			Version: cellmanifest.Version, Cell: "rest", Generator: "rest-rust (forge-dev-codegen)",
 			Provides: cellmanifest.Provides{Drivers: []cellmanifest.Driver{{
-				Name: "rest", Type: "HttpDriver", Module: "rest::driver::http_driver",
-				Protocol: cellmanifest.ProtocolTCP, Requires: []string{"GreetingController"},
+				Name: "rest", Type: "HttpDriver", Module: "driver::rest",
+				Protocol: cellmanifest.ProtocolTCP, Calls: []string{"Greeting.create"},
 				Config: addr("The host and port the http driver binds"),
 			}}},
 		},
@@ -140,8 +140,8 @@ func manifests() map[string]cellmanifest.Manifest {
 			Version: cellmanifest.Version, Cell: "grpc", Generator: "grpc-rust-tonic (forge-dev-codegen)",
 			BuildScript: "zz_generated_build.rs",
 			Provides: cellmanifest.Provides{Drivers: []cellmanifest.Driver{{
-				Name: "grpc", Type: "HelloGrpcDriver", Module: "grpc::driver::hello_grpc_driver",
-				Protocol: cellmanifest.ProtocolTCP, Requires: []string{"HelloController"},
+				Name: "grpc", Type: "HelloGrpcDriver", Module: "driver::grpc",
+				Protocol: cellmanifest.ProtocolTCP, Calls: []string{"Hello.say"},
 				Config: addr("The host and port the hello grpc driver binds"),
 			}}},
 		},
@@ -149,13 +149,13 @@ func manifests() map[string]cellmanifest.Manifest {
 			Version: cellmanifest.Version, Cell: "udp", Generator: "udp-rust (forge-dev-codegen)",
 			Provides: cellmanifest.Provides{Drivers: []cellmanifest.Driver{
 				{
-					Name: "udp", Type: "HelloDatagramUdpDriver", Module: "udp::driver::hello_datagram_udp_driver",
-					Protocol: cellmanifest.ProtocolUDP, Requires: []string{"HelloDatagramController"},
+					Name: "udp", Type: "HelloDatagramUdpDriver", Module: "driver::udp",
+					Protocol: cellmanifest.ProtocolUDP, Calls: []string{"HelloDatagram.echo"},
 					Config: addr("The host and port the hello_datagram udp driver binds"),
 				},
 				{
-					Name: "tick", Type: "HelloDatagramTickDriver", Module: "udp::driver::hello_datagram_tick_driver",
-					Requires: []string{"HelloDatagramController"},
+					Name: "tick", Type: "HelloDatagramTickDriver", Module: "driver::udp",
+					Calls: []string{"HelloDatagram.tick"},
 					Config: map[string]cellmanifest.ConfigField{
 						"interval_ms": {Type: cellmanifest.FieldTypeInteger, Default: 1000},
 					},
@@ -186,9 +186,9 @@ func crate(t *testing.T, cells map[string]cellmanifest.Manifest) string {
 	writeFile(t, filepath.Join(root, "chart", "forge-dev.yaml"), "name: songe-hello\nkind: chart\n")
 
 	for cell, m := range cells {
-		writeFile(t, filepath.Join(root, "src", cell, hexrust.CellConfigFile), "name: songe-hello\nkind: "+cell+"\n")
+		writeFile(t, filepath.Join(root, "src", "driver", cell, hexrust.CellConfigFile), "name: songe-hello\nkind: "+cell+"\n")
 
-		if err := cellmanifest.Write(filepath.Join(root, "src", cell, cellmanifest.FileName), m); err != nil {
+		if err := cellmanifest.Write(filepath.Join(root, "src", "driver", cell, cellmanifest.FileName), m); err != nil {
 			t.Fatalf("writing the %s manifest: %v", cell, err)
 		}
 	}
@@ -518,11 +518,11 @@ func TestWhenNoDriverCarriesAProtocolThereIsNoServiceFileAndNoPorts(t *testing.T
 	delete(cells, "grpc")
 
 	root := t.TempDir()
-	writeFile(t, filepath.Join(root, hexrust.CellConfigFile), strings.Replace(rootForgeDev, "[rest, grpc, udp]", "[udp]", 1))
+	writeFile(t, filepath.Join(root, hexrust.CellConfigFile), strings.Replace(rootForgeDev, "driver/rest, driver/grpc, ", "", 1))
 	writeFile(t, filepath.Join(root, "wiring.yaml"), wiring)
-	writeFile(t, filepath.Join(root, "src", "udp", hexrust.CellConfigFile), "name: songe-hello\nkind: udp\n")
+	writeFile(t, filepath.Join(root, "src", "driver", "udp", hexrust.CellConfigFile), "name: songe-hello\nkind: udp\n")
 
-	if err := cellmanifest.Write(filepath.Join(root, "src", "udp", cellmanifest.FileName), udp); err != nil {
+	if err := cellmanifest.Write(filepath.Join(root, "src", "driver", "udp", cellmanifest.FileName), udp); err != nil {
 		t.Fatalf("writing the udp manifest: %v", err)
 	}
 
@@ -628,7 +628,7 @@ func TestAListedCellWithNoManifestIsRefusedByName(t *testing.T) {
 	cells := manifests()
 	delete(cells, "grpc")
 	root := crate(t, cells)
-	writeFile(t, filepath.Join(root, "src", "grpc", hexrust.CellConfigFile), "name: songe-hello\nkind: grpc\n")
+	writeFile(t, filepath.Join(root, "src", "driver", "grpc", hexrust.CellConfigFile), "name: songe-hello\nkind: grpc\n")
 
 	_, err := chartgen.Generate(chartgen.Options{
 		OpenapiSpec: []byte(configSpec),
@@ -638,7 +638,7 @@ func TestAListedCellWithNoManifestIsRefusedByName(t *testing.T) {
 		t.Fatal("a listed cell with no manifest was accepted")
 	}
 
-	if !strings.Contains(err.Error(), `mounting cell "grpc": src/grpc/zz_generated_cell.yaml is missing`) {
+	if !strings.Contains(err.Error(), `mounting cell "driver/grpc": src/driver/grpc/zz_generated_cell.yaml is missing`) {
 		t.Errorf("got %q, want the missing manifest named", err.Error())
 	}
 }

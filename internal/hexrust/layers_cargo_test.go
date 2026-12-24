@@ -10,66 +10,21 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
 )
 
-const layeredCrateManifest = `[workspace]
-
-[package]
-name = "songe-hello"
-version = "0.1.0"
-edition = "2021"
-build = "zz_generated_build.rs"
-
-[[bin]]
-name = "songe-hello-node"
-path = "src/bin/zz_generated_songe_hello_node.rs"
-
-[features]
-default = ["layer-main"]
-layer-types = []
-layer-port = ["layer-types"]
-layer-controller-port = ["layer-types"]
-layer-controller = ["layer-port", "layer-controller-port"]
-layer-adapter = ["layer-port", "dep:reqwest", "dep:rusqlite", "dep:tokio", "dep:tonic", "dep:tonic-prost"]
-layer-driver = ["layer-controller-port", "dep:axum", "dep:tokio", "dep:tonic", "dep:tonic-prost"]
-layer-main = ["layer-adapter", "layer-controller", "layer-driver", "dep:anyhow", "dep:tokio"]
-
-[dependencies]
-anyhow = { version = "1", optional = true }
-axum = { version = "0.8", optional = true }
-chrono = "0.4"
-uuid = { version = "1", features = ["v7"] }
-prost = "0.14"
-reqwest = { version = "0.13", default-features = false, optional = true }
-rusqlite = { version = "0.40", features = ["bundled"], optional = true }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-thiserror = "2"
-tokio = { version = "1", features = ["full"], optional = true }
-tonic = { version = "0.14", optional = true }
-tonic-prost = { version = "0.14", optional = true }
-
-[dev-dependencies]
-mockall = "0.15"
-
-[build-dependencies]
-protox = "0.9"
-tonic-prost-build = "0.14"
-`
-
-const plantedController = "src/rest/controller/greeting_controller.rs"
+const plantedController = "src/controller/friend_controller.rs"
 
 var fileOfLayer = map[string]string{
-	"types":      "src/rest/types/zz_generated_greeting.rs",
-	"port":       "src/rest/port/zz_generated_greeting_store.rs",
+	"util":       "src/util/first_line.rs",
+	"types":      "src/types/zz_generated_subject.rs",
+	"port":       "src/port/zz_generated_chat_store.rs",
 	"controller": plantedController,
-	"adapter":    "src/rest/adapter/zz_generated_greeting_sqlite.rs",
-	"driver":     "src/rest/driver/zz_generated_http_driver.rs",
-	handDriver:   "src/rest/driver/hand_driver.rs",
-	handAdapter:  "src/rest/adapter/hand_adapter.rs",
+	"adapter":    "src/adapter/zz_generated_chat_sqlite.rs",
+	"driver":     "src/driver/lines/mod.rs",
+	handDriver:   "src/driver/tray/mod.rs",
+	handAdapter:  "src/adapter/identity_client/hand_adapter.rs",
 }
 
 const (
@@ -77,28 +32,26 @@ const (
 	handAdapter = "hand written adapter"
 )
 
-const handDriverSource = `use std::sync::Arc;
+const heldAdapterPort = "pub struct PlantedN {\n    pub store: std::sync::Arc<dyn crate::port::chat_store::ChatStore + Send + Sync>,\n}"
 
-use crate::rest::controller::GreetingController;
-
-pub struct HandDriver {
-    pub controller: Arc<dyn GreetingController + Send + Sync>,
-}
-`
-
-const heldAdapterPort = "pub struct PlantedN {\n    pub store: std::sync::Arc<dyn crate::rest::port::greeting_store::GreetingStore + Send + Sync>,\n}"
-
-type layerItem struct{ cell, layer, path string }
+type layerItem struct{ layer, path string }
 
 var itemOfLayer = map[string]layerItem{
-	"port":       {"rest::", "port", "greeting_store::GreetingStoreError"},
-	"controller": {"rest::", "controller", "GreetingControllerImpl"},
-	"adapter":    {"rest::", "adapter", "greeting_sqlite::GreetingSqliteStore"},
-	"driver":     {"rest::", "driver", "http_driver::HttpDriver"},
-	"config":     {"", "config", "SongeHelloConfig"},
+	"types":      {"types", "subject::Subject"},
+	"port":       {"port", "chat_store::ChatStoreError"},
+	"controller": {"controller", "FriendControllerImpl"},
+	"adapter":    {"adapter", "chat_sqlite::ChatSqliteStore"},
+	"driver":     {"driver", "tray::TrayDriver"},
+	"config":     {"config", "SocialConfig"},
 }
 
 var forbiddenUses = [][2]string{
+	{"util", "types"},
+	{"util", "port"},
+	{"util", "controller"},
+	{"util", "adapter"},
+	{"util", "driver"},
+	{"driver", "driver"},
 	{"types", "port"},
 	{"types", "controller"},
 	{"types", "adapter"},
@@ -123,15 +76,15 @@ var forbiddenUses = [][2]string{
 }
 
 var formsOfUse = map[string]string{
-	"a use line":              "use crate::CELLLAYER::ITEM as PlantedN;\nfn planted_N(_: Option<PlantedN>) {}",
-	"a path in a function":    "fn planted_N() {\n    let _: Option<crate::CELLLAYER::ITEM> = None;\n}",
+	"a use line":              "use crate::LAYER::ITEM as PlantedN;\nfn planted_N(_: Option<PlantedN>) {}",
+	"a path in a function":    "fn planted_N() {\n    let _: Option<crate::LAYER::ITEM> = None;\n}",
 	"a super path":            "fn planted_N() {\n    let _: Option<UP::LAYER::ITEM> = None;\n}",
-	"a grouped use":           "use crate::CELL{LAYER::ITEM as PlantedN};\nfn planted_N(_: Option<PlantedN>) {}",
-	"a use on many lines":     "use crate::CELL{\n    LAYER::ITEM as PlantedN,\n};\nfn planted_N(_: Option<PlantedN>) {}",
-	"a renamed crate":         "use crate as base_N;\nfn planted_N(_: Option<base_N::CELLLAYER::ITEM>) {}",
+	"a grouped use":           "use crate::{LAYER::ITEM as PlantedN};\nfn planted_N(_: Option<PlantedN>) {}",
+	"a use on many lines":     "use crate::{\n    LAYER::ITEM as PlantedN,\n};\nfn planted_N(_: Option<PlantedN>) {}",
+	"a renamed crate":         "use crate as base_N;\nfn planted_N(_: Option<base_N::LAYER::ITEM>) {}",
 	"a glob import":           "mod planted_N {\n    use super::UP::*;\n    fn planted(_: Option<LAYER::ITEM>) {}\n}",
-	"a type alias":            "type PlantedN = crate::CELLLAYER::ITEM;",
-	"a macro":                 "macro_rules! planted_N {\n    ($layer:ident) => {\n        crate::CELL$layer::ITEM\n    };\n}\nfn planted_N(_: Option<planted_N!(LAYER)>) {}",
+	"a type alias":            "type PlantedN = crate::LAYER::ITEM;",
+	"a macro":                 "macro_rules! planted_N {\n    ($layer:ident) => {\n        crate::$layer::ITEM\n    };\n}\nfn planted_N(_: Option<planted_N!(LAYER)>) {}",
 	"a re export in the root": "",
 }
 
@@ -175,16 +128,16 @@ func plantEveryForbiddenUse(t *testing.T, root string) []plant {
 		for form, text := range formsOfUse {
 			item, file := itemOfLayer[use[1]], fileOfLayer[use[0]]
 			if text == "" {
-				file, text = "src/lib.rs", "pub use crate::CELLLAYER::ITEM as PlantedN;"
+				file, text = "src/lib.rs", "pub use crate::LAYER::ITEM as PlantedN;"
 			}
 
 			up := "super::super"
-			if item.cell == "" {
+			if use[0] == handAdapter {
 				up = "super::super::super"
 			}
 
 			text = strings.NewReplacer(
-				"CELL", item.cell, "LAYER", item.layer, "ITEM", item.path, "UP", up,
+				"LAYER", item.layer, "ITEM", item.path, "UP", up,
 				"PlantedN", fmt.Sprintf("Planted%d", len(plants)), "_N", fmt.Sprintf("_%d", len(plants)),
 			).Replace(text)
 
@@ -205,20 +158,13 @@ func plantEveryForbiddenUse(t *testing.T, root string) []plant {
 func standUpTheLayeredCrate(t *testing.T) string {
 	t.Helper()
 
-	_, root := standUpTheNodeCrate(t)
-	write := writeUnder(t, root)
+	root := copyOfTheProgram(t)
+	generateInto(t, root, cellsOfTheProgram...)
 
-	write("Cargo.toml", layeredCrateManifest)
-	write(clippylist.File, generateHello(t, root, helloWiring)[clippylist.File])
-	write(fileOfLayer[handDriver], handDriverSource)
-	appendTo(t, root, "src/rest/driver/mod.rs", "pub mod hand_driver;")
-	write(fileOfLayer[handAdapter], "pub struct HandAdapter;\n")
-	appendTo(t, root, "src/rest/adapter/mod.rs", "pub mod hand_adapter;")
-
-	if err := os.Symlink(clippylist.File, filepath.Join(root, clippylist.Link)); err != nil {
-		t.Fatal(err)
-	}
-
+	change(t, root, "Cargo.toml", `dep:subtle"]`, `dep:subtle", "dep:reqwest", "dep:tokio"]`)
+	change(t, root, "Cargo.toml", "\nrusqlite = ", "\nchrono = \"0.4\"\nreqwest = { version = \"0.13\", default-features = false, optional = true }\nuuid = { version = \"1\", features = [\"v7\"] }\nrusqlite = ")
+	writeUnder(t, root)(fileOfLayer[handAdapter], "pub struct HandAdapter;\n")
+	appendTo(t, root, "src/adapter/identity_client/mod.rs", "pub mod hand_adapter;")
 	t.Setenv("CARGO_TARGET_DIR", targetDir(t))
 
 	return root
