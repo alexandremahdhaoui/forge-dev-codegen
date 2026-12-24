@@ -25,7 +25,7 @@ func TestTheListHoldsEveryDirectoryOfTheDecidedLayout(t *testing.T) {
 	want := []string{
 		"src/adapter", "src/adapter/NAME", "src/bin", "src/config", "src/controller",
 		"src/driver", "src/driver/cli", "src/driver/grpc", "src/driver/lsp", "src/driver/rest",
-		"src/driver/timer", "src/driver/tui", "src/driver/udp",
+		"src/driver/timer", "src/driver/tui", "src/driver/udp", "src/driver/NAME",
 		"src/port", "src/types", "src/util",
 	}
 
@@ -46,8 +46,9 @@ func TestTheListHoldsEveryDirectoryOfTheDecidedLayout(t *testing.T) {
 
 func TestADirectoryOfTheListIsInItsPlace(t *testing.T) {
 	for _, directory := range []string{
-		"src/adapter", "src/adapter/identity_client", "src/adapter/clipboard_system", "src/bin", "src/config",
-		"src/controller", "src/driver", "src/driver/cli", "src/driver/timer", "src/port", "src/types", "src/util",
+		".", "e2e", "src", "src/adapter", "src/adapter/identity_client", "src/adapter/clipboard_system", "src/bin", "src/config",
+		"src/controller", "src/driver", "src/driver/cli", "src/driver/timer", "src/driver/tray", "src/port", "src/types", "src/util",
+		"src/bin/server",
 	} {
 		if fault := goldenpath.DirectoryFault(directory); fault != "" {
 			t.Errorf("%s was refused: %s", directory, fault)
@@ -59,9 +60,10 @@ func TestAWrongDirectoryNamesTheRightPlace(t *testing.T) {
 	for directory, want := range map[string]string{
 		"src/cli":                "src/cli is not a directory of the layout, move its files to src/driver/cli",
 		"src/rest":               "src/rest is not a directory of the layout, move its files to src/driver/rest",
-		"src/core":               "src/core is not a directory of the layout, src holds only adapter, bin, config, controller, driver, port, types and util",
-		"src/helpers":            "src/helpers is not a directory of the layout, src holds only adapter, bin, config, controller, driver, port, types and util",
-		"src/driver/http":        "src/driver/http is not a directory of the layout, src/driver holds only cli, grpc, lsp, rest, timer, tui and udp",
+		"src/core":               "src/core is not a directory of the layout, move each file to its layer, src holds only adapter, bin, config, controller, driver, port, types and util",
+		"src/helpers":            "src/helpers is not a directory of the layout, move each file to its layer, src holds only adapter, bin, config, controller, driver, port, types and util",
+		"src/driver/controller":  "src/driver/controller is not a directory of the layout, move its files to src/controller",
+		"src/adapter/port":       "src/adapter/port is not a directory of the layout, move its files to src/port",
 		"src/driver/cli/types":   "src/driver/cli/types is not a directory of the layout, move its files to src/types",
 		"src/driver/cli/adapter": "src/driver/cli/adapter is not a directory of the layout, move its files to src/adapter",
 		"src/driver/cli/wire":    "src/driver/cli/wire is not a directory of the layout, move its files to src/driver/cli",

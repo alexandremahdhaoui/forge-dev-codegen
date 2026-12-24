@@ -1,3 +1,0 @@
-name: hello-grpc
-kind: grpc
-language: rust

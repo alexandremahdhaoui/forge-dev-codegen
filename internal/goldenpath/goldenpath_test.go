@@ -48,7 +48,7 @@ func TestACleanGoRepoAndACleanRustCrateCarryNoFinding(t *testing.T) {
 			rootDir: "testdata/go-clean",
 		},
 		{
-			name:    "a single crate with layers, a cell and one user impl file passes",
+			name:    "a crate with three drivers, a client, a generated adapter and concrete functions passes",
 			layout:  goldenpath.LayoutRust,
 			rootDir: "testdata/rust-clean",
 		},
@@ -125,28 +125,10 @@ func TestEveryRuleFlagsTheTreeThatBreaksIt(t *testing.T) {
 			rule:    "rust-src-layout",
 		},
 		{
-			name:    "a directory inside a cell that is not a layer is flagged",
-			layout:  goldenpath.LayoutRust,
-			rootDir: "testdata/rust-cell-not-a-layer",
-			rule:    "rust-cell-layout",
-		},
-		{
-			name:    "a cell holding zz_generated files with no cell manifest is flagged",
-			layout:  goldenpath.LayoutRust,
-			rootDir: "testdata/rust-missing-cell-manifest",
-			rule:    "rust-cell-manifest",
-		},
-		{
 			name:    "a user file no generated mod line reaches is flagged",
 			layout:  goldenpath.LayoutRust,
 			rootDir: "testdata/rust-file-not-mounted",
 			rule:    "rust-file-not-mounted",
-		},
-		{
-			name:    "a subdirectory inside a layer is flagged",
-			layout:  goldenpath.LayoutRust,
-			rootDir: "testdata/rust-layer-not-flat",
-			rule:    "rust-layer-not-flat",
 		},
 		{
 			name:    "a layer carrying no generated mod rs is flagged",
@@ -180,39 +162,6 @@ func TestAHandWrittenBinaryUnderSrcBinIsNeverFlagged(t *testing.T) {
 	}
 }
 
-func TestALayerHoldsNoSubdirectoryAtTheRootAndInsideACell(t *testing.T) {
-	findings := check(t, goldenpath.LayoutRust, "testdata/rust-layer-not-flat")
-
-	tests := []struct {
-		name    string
-		path    string
-		message string
-	}{
-		{
-			name:    "a subdirectory of a root layer names the directory",
-			path:    "src/controller/greeting",
-			message: `the layer src/controller holds the subdirectory "greeting", a layer directory is flat`,
-		},
-		{
-			name:    "a subdirectory of a cell layer names the directory",
-			path:    "src/rest/driver/http",
-			message: `the layer src/rest/driver holds the subdirectory "http", a layer directory is flat`,
-		},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			finding, ok := findingFor(findings, "rust-layer-not-flat", test.path)
-			if !ok {
-				t.Fatalf("expected a rust-layer-not-flat finding for %s, got %+v", test.path, findings)
-			}
-			if finding.Message != test.message {
-				t.Fatalf("expected message %q, got %q", test.message, finding.Message)
-			}
-		})
-	}
-}
-
 func TestAStrayFileInALayerNamesTheFileAndTheLayer(t *testing.T) {
 	findings := check(t, goldenpath.LayoutRust, "testdata/rust-layer-stray-file")
 
@@ -224,12 +173,12 @@ func TestAStrayFileInALayerNamesTheFileAndTheLayer(t *testing.T) {
 		{
 			name:    "a stray file under a root layer is named",
 			path:    "src/controller/notes.txt",
-			message: `the layer src/controller holds the file "notes.txt" which is neither rust nor a known manifest`,
+			message: "src/controller holds only Rust files, move notes.txt to another place",
 		},
 		{
 			name:    "a stray file under src bin is named too",
 			path:    "src/bin/notes.txt",
-			message: `the layer src/bin holds the file "notes.txt" which is neither rust nor a known manifest`,
+			message: "src/bin holds only Rust files, move notes.txt to another place",
 		},
 	}
 
@@ -246,14 +195,6 @@ func TestAStrayFileInALayerNamesTheFileAndTheLayer(t *testing.T) {
 	}
 }
 
-func TestABinaryDirectoryUnderSrcBinIsNeverFlaggedAsNotFlat(t *testing.T) {
-	findings := check(t, goldenpath.LayoutRust, "testdata/rust-clean")
-
-	if hasRule(findings, "rust-layer-not-flat") {
-		t.Fatalf("cargo discovers src/bin/<name>/main.rs, a binary directory is legal, got %+v", findings)
-	}
-}
-
 func TestALayerWithNoGeneratedModFileIsFlaggedOnceAndNeverPerFile(t *testing.T) {
 	findings := check(t, goldenpath.LayoutRust, "testdata/rust-layer-without-generated-mod")
 
@@ -262,7 +203,7 @@ func TestALayerWithNoGeneratedModFileIsFlaggedOnceAndNeverPerFile(t *testing.T) 
 		t.Fatalf("expected a rust-layer-mod-rs finding for the layer, got %+v", findings)
 	}
 
-	want := "the layer src/controller carries no generated mod.rs"
+	want := "src/controller has no generated mod.rs, so no generator knows its files"
 	if finding.Message != want {
 		t.Fatalf("expected message %q, got %q", want, finding.Message)
 	}
@@ -280,7 +221,7 @@ func TestTheMountRuleNamesTheFileAndTheModFileThatShouldReachIt(t *testing.T) {
 		t.Fatalf("expected a rust-file-not-mounted finding for the user file, got %+v", findings)
 	}
 
-	want := "no mod line in src/controller/mod.rs reaches this file"
+	want := "no mod line in src/controller/mod.rs reaches this file, run forge build --force"
 	if finding.Message != want {
 		t.Fatalf("expected message %q, got %q", want, finding.Message)
 	}
@@ -291,14 +232,6 @@ func TestAUserFileAGeneratedModFileMountsIsNeverFlagged(t *testing.T) {
 
 	if hasRule(findings, "rust-file-not-mounted") {
 		t.Fatalf("a mounted user file must not be flagged, got %+v", findings)
-	}
-}
-
-func TestTheRestCellIsACellLikeGrpcAndUdp(t *testing.T) {
-	findings := check(t, goldenpath.LayoutRust, "testdata/rust-clean")
-
-	if hasRule(findings, "rust-src-layout") || hasRule(findings, "rust-cell-layout") {
-		t.Fatalf("src/rest is a cell and must not be flagged, got %+v", findings)
 	}
 }
 

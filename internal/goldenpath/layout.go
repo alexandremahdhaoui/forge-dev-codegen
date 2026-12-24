@@ -53,6 +53,7 @@ var Directories = []Directory{
 	{Path: DriverDirectory + "/timer", Holds: "the calls that a clock starts"},
 	{Path: DriverDirectory + "/tui", Holds: "a terminal interface"},
 	{Path: DriverDirectory + "/udp", Holds: "a UDP server"},
+	{Path: DriverDirectory + "/" + AnyName, Holds: "a driver written by a person, for an input that no generator covers"},
 	{Path: PortDirectory, Holds: "the traits that adapters implement"},
 	{Path: TypesDirectory, Holds: "plain data"},
 	{Path: UtilDirectory, Holds: "pure functions for several places"},
@@ -69,44 +70,49 @@ var SpecFiles = []string{
 }
 
 func DirectoryFault(directory string) string {
-	if isDirectoryOfTheLayout(directory) {
+	if !strings.HasPrefix(directory, "src/") || isDirectoryOfTheLayout(directory) {
 		return ""
 	}
 
-	parent, name := path.Split(directory)
-	parent = strings.TrimSuffix(parent, "/")
+	parent, name := path.Dir(directory), path.Base(directory)
 	fault := directory + " is not a directory of the layout, "
 
-	if moved := DriverDirectory + "/" + name; parent == "src" && isDirectoryOfTheLayout(moved) {
-		return fault + "move its files to " + moved
+	if parent != "src" && isListed("src/"+name) {
+		return fault + "move its files to src/" + name
 	}
 
-	if layer := "src/" + name; parent != "src" && parent != DriverDirectory && isDirectoryOfTheLayout(layer) {
-		return fault + "move its files to " + layer
-	}
-
-	for parent != "src" && parent != DriverDirectory && !isDirectoryOfTheLayout(parent) && parent != "." {
+	for parent != "src" && !isDirectoryOfTheLayout(parent) {
 		parent = path.Dir(parent)
 	}
 
-	if parent == "src" || parent == DriverDirectory {
-		return fault + parent + " holds only " + inWords(namesIn(parent))
+	if parent != "src" {
+		return fault + "move its files to " + parent
 	}
 
-	return fault + "move its files to " + parent
+	if driver := DriverDirectory + "/" + name; isListed(driver) {
+		return fault + "move its files to " + driver
+	}
+
+	return fault + "move each file to its layer, src holds only " + inWords(layerNames())
 }
 
 func isDirectoryOfTheLayout(directory string) bool {
-	return strings.HasPrefix(directory, BinDirectory+"/") || slices.ContainsFunc(Directories, func(allowed Directory) bool {
-		return allowed.Path == directory || path.Base(allowed.Path) == AnyName && path.Dir(allowed.Path) == path.Dir(directory)
-	})
+	parent := path.Dir(directory)
+
+	return isListed(directory) ||
+		strings.HasPrefix(directory, BinDirectory+"/") ||
+		isListed(parent+"/"+AnyName) && !isListed("src/"+path.Base(directory))
 }
 
-func namesIn(parent string) []string {
+func isListed(directory string) bool {
+	return slices.ContainsFunc(Directories, func(allowed Directory) bool { return allowed.Path == directory })
+}
+
+func layerNames() []string {
 	var names []string
 
 	for _, allowed := range Directories {
-		if path.Dir(allowed.Path) == parent {
+		if path.Dir(allowed.Path) == "src" {
 			names = append(names, path.Base(allowed.Path))
 		}
 	}
