@@ -265,12 +265,12 @@ func PrintMessages(ctx context.Context, file string, out io.Writer) error {
 	runs := []cargoRun{{forms: []cargoForm{{name: "clippy", arguments: []string{"clippy", "--all-targets"}}}}}
 
 	if crate.HasLayers() {
-		layers, err := layerRuns(crate)
+		ofLayers, err := layerRuns(crate)
 		if err != nil {
 			return err
 		}
 
-		runs = append(runs, layers...)
+		runs = append(runs, ofLayers...)
 	}
 
 	if err := os.MkdirAll(crate.BuildDirectory, 0o755); err != nil {
@@ -278,8 +278,11 @@ func PrintMessages(ctx context.Context, file string, out io.Writer) error {
 	}
 
 	printer := &printer{out: out, printed: map[string]bool{}}
+	layout := make(chan error, 1)
 
-	return together(runs, func(_ int, run cargoRun) error {
+	go func() { layout <- printer.printLayout(crate) }()
+
+	err = together(runs, func(_ int, run cargoRun) error {
 		for _, form := range run.forms {
 			answer, err := form.start(ctx, rootDir)
 			if err != nil {
@@ -303,6 +306,8 @@ func PrintMessages(ctx context.Context, file string, out io.Writer) error {
 
 		return nil
 	})
+
+	return errors.Join(err, <-layout)
 }
 
 func crateOf(file string) (string, error) {
@@ -326,6 +331,21 @@ type printer struct {
 	lock    sync.Mutex
 	out     io.Writer
 	printed map[string]bool
+}
+
+func (p *printer) printLayout(crate cargocrate.Crate) error {
+	lines, err := layoutMessages(crate)
+	if err != nil {
+		return err
+	}
+
+	for _, line := range lines {
+		if err := p.print(line); err != nil {
+			return fmt.Errorf("printing a finding about the layout: %w", err)
+		}
+	}
+
+	return nil
 }
 
 func (p *printer) print(line string) error {

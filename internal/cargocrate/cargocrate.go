@@ -21,6 +21,7 @@ type Dependency struct {
 }
 
 type Crate struct {
+	ID             string              `json:"id"`
 	ManifestPath   string              `json:"manifest_path"`
 	Dependencies   []Dependency        `json:"dependencies"`
 	Features       map[string][]string `json:"features"`
@@ -34,8 +35,14 @@ func (c Crate) Directory() string {
 }
 
 type Target struct {
-	Kinds  []string `json:"kind"`
-	Source string   `json:"src_path"`
+	Kinds      []string `json:"kind"`
+	CrateTypes []string `json:"crate_types"`
+	Name       string   `json:"name"`
+	Source     string   `json:"src_path"`
+	Edition    string   `json:"edition"`
+	HasDocs    bool     `json:"doc"`
+	HasDocTest bool     `json:"doctest"`
+	HasTest    bool     `json:"test"`
 }
 
 func (t Target) isLibrary() bool {
@@ -44,20 +51,23 @@ func (t Target) isLibrary() bool {
 	})
 }
 
-func (c Crate) LibraryRoot() string {
-	for _, target := range c.Targets {
-		if !target.isLibrary() {
-			continue
-		}
-
-		if relative, err := filepath.Rel(c.Directory(), target.Source); err == nil {
-			return filepath.ToSlash(relative)
-		}
-
-		return target.Source
+func (c Crate) Library() Target {
+	at := slices.IndexFunc(c.Targets, Target.isLibrary)
+	if at == -1 {
+		return Target{}
 	}
 
-	return ""
+	return c.Targets[at]
+}
+
+func (c Crate) LibraryRoot() string {
+	root := c.Library().Source
+
+	if relative, err := filepath.Rel(c.Directory(), root); root != "" && err == nil {
+		return filepath.ToSlash(relative)
+	}
+
+	return root
 }
 
 func (c Crate) IsPackage() bool {
