@@ -27,7 +27,6 @@ var tsFuncs = template.FuncMap{
 	"comment": func(text string) string {
 		return strings.ReplaceAll(text, "*/", `*\/`)
 	},
-	"flags": secretFlags,
 	"tstype": func(t Type) string {
 		switch t {
 		case TypeInt, TypeDuration:
@@ -98,12 +97,11 @@ function parseFlags(args: readonly string[], known: Record<string, boolean>): Re
 
     if (!Object.hasOwn(known, name)) {
 {{- if .Secrets}}
-      const hidden = [{{flags .Secrets}}].find((flag) => name.startsWith(flag));
-      if (hidden !== undefined) {
-        throw new UnknownFlagError(` + "`checking flag \"${hidden} hidden\"`" + `);
-      }
-{{end}}
+      const flags = Object.keys(known).map((flag) => ` + "`--${flag}`" + `).sort().join(", ");
+      throw new UnknownFlagError(` + "`checking flags: the name of an unknown flag is hidden, the flags are ${flags}`" + `);
+{{- else}}
       throw new UnknownFlagError(` + "`checking flag ${JSON.stringify(name)}`" + `);
+{{- end}}
     }
 
     if (eq !== -1) {
@@ -122,8 +120,8 @@ function parseFlags(args: readonly string[], known: Record<string, boolean>): Re
 }
 {{- if .Secrets}}
 
-/** Parse a secret value and keep it out of the error message. */
-function parseSecret<T>(name: string, kind: string, parse: () => T): T {
+/** Parse a value and keep it out of the error message. */
+function parseHidden<T>(name: string, kind: string, parse: () => T): T {
   try {
     return parse();
   } catch {
@@ -166,12 +164,17 @@ export function load{{pascal .Name}}Config(args: readonly string[]): {{pascal .N
 {{- if and .Secret .Required}}
   if (raw{{pascal .Name}} === "") throw new ConfigError("resolving {{.Name}}: the secret is empty");
 {{- end}}
+{{- if .Secret}}
+  if (raw{{pascal .Name}} !== "" && [...raw{{pascal .Name}}].length < {{.Shortest}}) {
+    throw new ConfigError("resolving {{.Name}}: {{.TooShort}}");
+  }
+{{- end}}
 {{- end}}
 
   {{if $.Secrets}}const config: {{pascal .Name}}Config ={{else}}return{{end}} {
 {{- range .Config}}
-{{- if and .Secret (ne .Type "string")}}
-    {{camel .Name}}: parseSecret({{quote .Name}}, "{{.Type}}", () => {{template "parse" .}}),
+{{- if and .Hidden (ne .Type "string")}}
+    {{camel .Name}}: parseHidden({{quote .Name}}, "{{.Type}}", () => {{template "parse" .}}),
 {{- else}}
     {{camel .Name}}: {{template "parse" .}},
 {{- end}}

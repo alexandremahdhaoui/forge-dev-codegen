@@ -6,9 +6,3 @@ Emits a cobra dispatcher for the cli kind. A drop-in swap for the builtin cell -
 
 ## Fields
 
-### `note`
-
-- **Type:** `string`
-- **Required:** No
-- **Description:** Unused. The engine has no configuration; the model it receives carries everything.
-

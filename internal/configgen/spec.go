@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	goyaml "gopkg.in/yaml.v3"
 	"sigs.k8s.io/yaml"
@@ -33,6 +34,8 @@ const (
 )
 
 const SpecFile = "zz_generated_config_spec.yaml"
+
+const shortestSecret = 8
 
 const (
 	formatConfigFile = cellmanifest.FormatConfigFile
@@ -57,9 +60,13 @@ type Key struct {
 	Required     bool
 	RequiredWhen *Condition
 	Secret       bool
+	Shortest     int
 	Filled       bool
 	ConfigFile   bool
 	InFile       bool
+	LocatesFile  bool
+	General      bool
+	Spare        bool
 	Commands     []string
 	ArgumentOf   []string
 	Argument     bool
@@ -101,6 +108,7 @@ type property struct {
 	XRequiredWhen        json.RawMessage `json:"x-required-when"`
 	XCommands            []string        `json:"x-commands"`
 	XArgumentOf          []string        `json:"x-argument-of"`
+	XGeneral             bool            `json:"x-general"`
 }
 
 type entry struct {
@@ -360,8 +368,22 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 		return Key{}, fmt.Errorf("x-flag %q is no name of a flag, use letters, digits and dashes", p.XFlag)
 	}
 
-	if p.XSecret && p.Format == formatConfigFile {
-		return Key{}, fmt.Errorf("format %s and x-secret exclude each other, an error about the file shows its path", formatConfigFile)
+	shortest := 0
+
+	if p.XSecret {
+		if err := CheckSecret(p.Type, p.Format, p.Enum); err != nil {
+			return Key{}, err
+		}
+
+		shortest = shortestSecret
+
+		if p.MinLength != nil {
+			shortest = *p.MinLength
+		}
+
+		if shortest < shortestSecret {
+			return Key{}, fmt.Errorf("minLength %d is too short, a config secret has at least %d characters", shortest, shortestSecret)
+		}
 	}
 
 	t, err := keyType(p)
@@ -385,10 +407,12 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 		Doc:        OneLine(p.Description),
 		Required:   required,
 		Secret:     p.XSecret,
-		Filled:     p.MinLength != nil,
+		Shortest:   shortest,
+		Filled:     p.MinLength != nil && !p.XSecret || p.XSecret && required,
 		ConfigFile: p.Format == formatConfigFile,
 		Commands:   p.XCommands,
 		ArgumentOf: p.XArgumentOf,
+		General:    p.XGeneral,
 	}
 
 	if key.Flag == "" {
@@ -413,6 +437,14 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 	}
 
 	return withDefault(key, p.Default)
+}
+
+func CheckSecret(kind, format string, enum []any) error {
+	if kind != "string" || format != "" || enum != nil {
+		return fmt.Errorf("x-secret needs type: string without enum and without format, a config secret is a text that nobody can guess")
+	}
+
+	return nil
 }
 
 func keyType(p property) (Type, error) {
@@ -454,7 +486,7 @@ func stringType(p property) (Type, error) {
 		return "", fmt.Errorf("enum and format exclude each other")
 	case p.MinLength != nil && (p.Enum != nil || p.Format == formatDuration):
 		return "", fmt.Errorf("minLength generates nothing on an enum or a duration, both refuse an empty text")
-	case p.MinLength != nil && *p.MinLength != 1:
+	case p.MinLength != nil && *p.MinLength != 1 && !p.XSecret:
 		return "", fmt.Errorf("minLength %d generates nothing, minLength: 1 refuses an empty text", *p.MinLength)
 	case p.Enum != nil:
 		return TypeEnum, nil
@@ -602,6 +634,10 @@ func defaultString(v any) (string, error) {
 func checkDefault(key Key) error {
 	if key.Filled && key.Default == "" {
 		return fmt.Errorf("default %q is empty and minLength: 1 refuses an empty text", key.Default)
+	}
+
+	if utf8.RuneCountInString(key.Default) < key.Shortest && len(key.References()) == 0 {
+		return fmt.Errorf("the default is shorter than %d characters, which the loader refuses for a config secret", key.Shortest)
 	}
 
 	switch key.Type {
@@ -764,11 +800,8 @@ func resolve(b Binary) (Binary, error) {
 		}
 
 		for i, key := range b.Config {
-			b.Config[i].InFile = !slices.Contains(order, key.Name)
-		}
-
-		if len(order) == len(b.Config) {
-			return Binary{}, fmt.Errorf("reading the Spec schema: the path of the config file depends on every key, the file can hold no entry")
+			b.Config[i].LocatesFile = slices.Contains(order, key.Name)
+			b.Config[i].InFile = !b.Config[i].LocatesFile
 		}
 	}
 

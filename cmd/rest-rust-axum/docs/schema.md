@@ -6,9 +6,3 @@ Emits an axum server in rust for the rest-api kind - the paths are the surface, 
 
 ## Fields
 
-### `note`
-
-- **Type:** `string`
-- **Required:** No
-- **Description:** Unused. The engine has no configuration; the model it receives carries everything.
-

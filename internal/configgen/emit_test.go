@@ -154,7 +154,7 @@ func TestEveryLoaderRefusesAnEmptySecretAndOnlyASecret(t *testing.T) {
 	for language, want := range map[string]string{
 		configgen.LangGo:         `return c, fmt.Errorf("resolving token: the secret is empty")`,
 		configgen.LangPython:     `raise ConfigError("resolving token: the secret is empty")`,
-		configgen.LangRust:       `Some(v) if v.is_empty() => return Err(ConfigError::Parse("resolving token: the secret is empty".to_string())),`,
+		configgen.LangRust:       `from_token.read_filled(&flags)?`,
 		configgen.LangTypeScript: `throw new ConfigError("resolving token: the secret is empty");`,
 	} {
 		t.Run(language, func(t *testing.T) {

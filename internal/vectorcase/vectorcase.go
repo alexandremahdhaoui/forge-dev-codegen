@@ -36,6 +36,7 @@ type Case struct {
 	Line    int
 	After   string
 	Files   []File
+	Command string
 	Run     []string
 	Given   map[string][]string
 	Help    bool
@@ -156,13 +157,21 @@ func caseOf(name string, raw json.RawMessage, node *document.Node, tool clirust.
 		return Case{}, fmt.Errorf("it has no run, run holds the command and its words")
 	}
 
-	command, declared := tool.Tool.Command(d.Run[0])
-	if !declared {
-		return Case{}, fmt.Errorf("run starts with %q, the commands are %s", d.Run[0], commandsOf(tool))
+	c := Case{Name: name, After: d.After, Run: d.Run, Stdin: d.Stdin, Given: map[string][]string{}}
+
+	words, err := c.readBeforeTheCommand(tool)
+	if err != nil {
+		return Case{}, err
 	}
 
-	c := Case{Name: name, After: d.After, Run: d.Run, Stdin: d.Stdin}
-	if err := c.readWords(tool.KeysOf(command), command.Arguments); err != nil {
+	command, declared := tool.Tool.Command(words[0])
+	if !declared {
+		return Case{}, fmt.Errorf("run starts with %q, the commands are %s", words[0], commandsOf(tool))
+	}
+
+	c.Command = command.Name
+
+	if err := c.readWords(words[1:], tool.KeysOf(command), command.Arguments); err != nil {
 		return Case{}, err
 	}
 
@@ -197,8 +206,51 @@ func caseOf(name string, raw json.RawMessage, node *document.Node, tool clirust.
 	return c, c.expect(d.Expect, b.Expect.Files, tool)
 }
 
-func (c *Case) readWords(keys []configgen.Key, names []string) error {
-	c.Given = map[string][]string{}
+func (c *Case) readBeforeTheCommand(tool clirust.Declaration) ([]string, error) {
+	general := slices.DeleteFunc(slices.Clone(tool.Keys), func(key configgen.Key) bool { return !tool.IsGeneral(key.Name) })
+	words := c.Run
+
+	for len(words) > 0 && strings.HasPrefix(words[0], "-") {
+		_, rest, known := c.readFlag(words, general)
+		if !known {
+			return nil, fmt.Errorf("run holds %q before the command, the flags of the whole tool are %s", words[0], flagsOf(general))
+		}
+
+		words = rest
+	}
+
+	if len(words) == 0 {
+		return nil, fmt.Errorf("run names no command, the commands are %s", commandsOf(tool))
+	}
+
+	return words, nil
+}
+
+func (c *Case) readFlag(words []string, keys []configgen.Key) (string, []string, bool) {
+	flag, value, holdsValue := strings.Cut(words[0], "=")
+	words = words[1:]
+
+	at := slices.IndexFunc(keys, func(key configgen.Key) bool { return "--"+key.Flag == flag })
+	if at == -1 {
+		return "", nil, false
+	}
+
+	switch {
+	case holdsValue:
+	case keys[at].Type == configgen.TypeBool:
+		value = "true"
+	case len(words) > 0:
+		value, words = words[0], words[1:]
+	}
+
+	name := keys[at].Flag
+	c.Given[name] = append(c.Given[name], value)
+
+	return name, words, true
+}
+
+func (c *Case) readWords(words []string, keys []configgen.Key, names []string) error {
+	before := maps.Clone(c.Given)
 
 	arguments := make([]configgen.Key, 0, len(names))
 	for _, name := range names {
@@ -208,56 +260,55 @@ func (c *Case) readWords(keys []configgen.Key, names []string) error {
 	keys = slices.DeleteFunc(keys, func(key configgen.Key) bool { return slices.Contains(names, key.Name) })
 	onlyArguments := false
 
-	for words := c.Run[1:]; len(words) > 0; words = words[1:] {
-		if onlyArguments || words[0] == "-" || !strings.HasPrefix(words[0], "-") {
+	for len(words) > 0 {
+		word := words[0]
+
+		if onlyArguments || word == "-" || !strings.HasPrefix(word, "-") {
 			if len(arguments) == 0 {
-				return fmt.Errorf("run holds %q, %s", words[0], c.wordsWithoutAFlag(names))
+				return fmt.Errorf("run holds %q, %s", word, c.wordsWithoutAFlag(names))
 			}
 
 			next := arguments[0]
-			c.Given[next.Flag] = append(c.Given[next.Flag], words[0])
+			c.Given[next.Flag] = append(c.Given[next.Flag], word)
 
 			if next.Type != configgen.TypeList && next.Type != configgen.TypeMap {
 				arguments = arguments[1:]
 			}
 
+			words = words[1:]
+
 			continue
 		}
 
-		if words[0] == "--" {
+		if word == "--" {
 			onlyArguments = true
+			words = words[1:]
 
 			continue
 		}
 
-		flag, value, holdsValue := strings.Cut(words[0], "=")
-
-		if flag == "--help" || strings.HasPrefix(flag, "-h") {
+		if strings.HasPrefix(word, "-h") || word == "--help" || strings.HasPrefix(word, "--help=") {
 			c.Help = true
+			words = words[1:]
 
 			continue
 		}
 
-		at := slices.IndexFunc(keys, func(key configgen.Key) bool { return "--"+key.Flag == flag })
-		if at == -1 {
-			known := flagsOf(keys)
+		flag, rest, known := c.readFlag(words, keys)
+		if !known {
+			flags := flagsOf(keys)
 			if len(names) > 0 {
-				known += ", its arguments are " + strings.Join(names, ", ")
+				flags += ", its arguments are " + strings.Join(names, ", ")
 			}
 
-			return fmt.Errorf("run holds %q, the flags of the command %s are %s", words[0], c.Run[0], known)
+			return fmt.Errorf("run holds %q, the flags of the command %s are %s", word, c.Command, flags)
 		}
 
-		switch {
-		case holdsValue:
-		case keys[at].Type == configgen.TypeBool:
-			value = "true"
-		case len(words) > 1:
-			words = words[1:]
-			value = words[0]
+		if len(before[flag]) > 0 {
+			return fmt.Errorf("run holds --%s before and after the command, and the program refuses a flag in both places", flag)
 		}
 
-		c.Given[keys[at].Flag] = append(c.Given[keys[at].Flag], value)
+		words = rest
 	}
 
 	return nil
@@ -265,10 +316,10 @@ func (c *Case) readWords(keys []configgen.Key, names []string) error {
 
 func (c *Case) wordsWithoutAFlag(arguments []string) string {
 	if len(arguments) == 0 {
-		return "the command " + c.Run[0] + " takes no word without a flag"
+		return "the command " + c.Command + " takes no word without a flag"
 	}
 
-	return "the command " + c.Run[0] + " takes only the arguments " + strings.Join(arguments, ", ")
+	return "the command " + c.Command + " takes only the arguments " + strings.Join(arguments, ", ")
 }
 
 func flagsOf(keys []configgen.Key) string {

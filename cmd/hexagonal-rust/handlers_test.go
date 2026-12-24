@@ -85,6 +85,10 @@ func standUpTheRestCell(t *testing.T) string {
 		t.Fatalf("writing the cell config: %v", err)
 	}
 
+	if err := os.WriteFile(filepath.Join(root, "Cargo.toml"), []byte("[dependencies]\nserde = \"1\"\nserde-saphyr = \"3.1\"\n"), 0o644); err != nil {
+		t.Fatalf("writing Cargo.toml: %v", err)
+	}
+
 	for _, f := range files {
 		if f.Path != cellmanifest.FileName {
 			continue
@@ -129,6 +133,24 @@ func TestTheEngineFillsTheHexagonalRustCellOnly(t *testing.T) {
 
 	if len(out.Files) == 0 {
 		t.Fatal("no files answered")
+	}
+}
+
+func TestACrateWithoutTheCrateThatReadsTheConfigFileIsRefusedByName(t *testing.T) {
+	root := standUpTheRestCell(t)
+
+	if err := os.WriteFile(filepath.Join(root, "Cargo.toml"), []byte("[dependencies]\nserde = \"1\"\n"), 0o644); err != nil {
+		t.Fatalf("writing Cargo.toml: %v", err)
+	}
+
+	_, err := NewHandlers().Generate(context.Background(), GenerateInput{
+		Name: "svc", Kind: "hexagonal", SrcDir: root, WiringSpec: smallWiring,
+		Layout: map[string]interface{}{"cells": []interface{}{"rest"}},
+	})
+
+	const want = "the config file of the program needs the crates serde, serde-saphyr"
+	if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "names no serde-saphyr under [dependencies]") {
+		t.Fatalf("got  %v\nwant %s", err, want)
 	}
 }
 

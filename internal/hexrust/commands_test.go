@@ -28,8 +28,6 @@ import (
 
 const greeterTool = `
 parameters:
-  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory }
-  configFile: { type: string, format: config-file, default: "{homeDir}/config.yaml", description: Config file }
   name: { type: string, default: world, description: Name to greet }
 commands:
   greet:
@@ -140,22 +138,14 @@ func TestAToolWithoutAServerAndWithoutAPortOfAnotherCellNeedsNoAsyncRuntime(t *t
 	}
 }
 
-func TestTheScreenKnowsASecretOfEveryType(t *testing.T) {
-	for kind, want := range map[string]string{
-		"type: string":                           "Screen::new(Some([vec![config.one.clone()]].concat(),))",
-		"type: integer":                          "Screen::new(Some([vec![config.one.to_string()]].concat(),))",
-		"type: boolean":                          "Screen::new(Some(Vec::new()))",
-		"type: string, enum: [calm, loud]":       "Screen::new(Some(Vec::new()))",
-		"type: string, format: duration":         "Screen::new(Some(Vec::new()))",
-		"type: string, default: a, x-env: OTHER": "Screen::new(None)",
+func TestTheScreenKnowsEverySecretOfTheCommand(t *testing.T) {
+	for keys, want := range map[string]string{
+		"x-secret: true": "Screen::new(Some(vec![config.one.clone(), config.two.clone()]))",
+		"default: a":     "Screen::new(None)",
 	} {
-		t.Run(kind, func(t *testing.T) {
-			declared := "{ " + kind + ", x-secret: true, description: A }"
-			if strings.Contains(kind, "default") {
-				declared = "{ " + kind + ", description: A }"
-			}
-
-			tool := "parameters:\n  one: " + declared + "\ncommands:\n  greet: { description: Greet, parameters: [one] }\n"
+		t.Run(keys, func(t *testing.T) {
+			declared := "{ type: string, " + keys + ", description: A }"
+			tool := "parameters:\n  one: " + declared + "\n  two: " + declared + "\ncommands:\n  greet: { description: Greet, parameters: [one, two] }\n"
 
 			files, err := generateGreeter(t, "greeter", tool, "binary: greeter\n")
 			if err != nil {

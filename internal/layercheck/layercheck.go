@@ -18,6 +18,8 @@ import (
 	"sync"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargocrate"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 )
 
@@ -36,7 +38,11 @@ func Check(ctx context.Context, rootDir string) ([]Failure, error) {
 		return nil, fmt.Errorf("the crate %q has no layers to check, its Cargo.toml names no feature %s", rootDir, rustlayers.Name(rustlayers.Port))
 	}
 
-	runs := layerRuns(crate)
+	runs, err := layerRuns(crate)
+	if err != nil {
+		return nil, err
+	}
+
 	found := make([]*Failure, len(runs))
 
 	err = together(runs, func(index int, run cargoRun) error {
@@ -46,7 +52,7 @@ func Check(ctx context.Context, rootDir string) ([]Failure, error) {
 				return err
 			}
 
-			if output := answer.failure(crate); output != "" {
+			if output := answer.failure(form, crate); output != "" {
 				found[index] = &Failure{Run: form.name, Output: output}
 
 				return nil
@@ -76,11 +82,52 @@ type cargoRun struct {
 }
 
 type cargoForm struct {
-	name      string
-	arguments []string
+	name          string
+	arguments     []string
+	environment   []string
+	onlyForbidden bool
 }
 
-func layerRuns(crate cargocrate.Crate) []cargoRun {
+func (f cargoForm) refuses(read message, crate cargocrate.Crate) bool {
+	if f.onlyForbidden {
+		return read.isLintOf(crate) && strings.HasPrefix(read.Message.Code.Code, forbiddenLints)
+	}
+
+	return read.isError() && !read.isLintOf(crate)
+}
+
+const forbiddenLints = "clippy::disallowed_"
+
+func callsOfDrivers(directory, name string, arguments []string) (cargoForm, error) {
+	kinds, err := portkinds.Embedded()
+	if err != nil {
+		return cargoForm{}, fmt.Errorf("reading the port kinds: %w", err)
+	}
+
+	list, err := clippylist.ContentForDrivers(kinds)
+	if err != nil {
+		return cargoForm{}, err
+	}
+
+	if err := os.MkdirAll(directory, 0o755); err != nil {
+		return cargoForm{}, fmt.Errorf("creating the directory of the forbidden functions of drivers: %w", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(directory, clippylist.Link), []byte(list), 0o644); err != nil {
+		return cargoForm{}, fmt.Errorf("writing the forbidden functions of drivers: %w", err)
+	}
+
+	clippy := append([]string{"clippy", "--no-deps"}, arguments[1:]...)
+
+	return cargoForm{
+		name:          "the forbidden functions of " + name,
+		arguments:     clippy,
+		environment:   []string{"CLIPPY_CONF_DIR=" + directory},
+		onlyForbidden: true,
+	}, nil
+}
+
+func layerRuns(crate cargocrate.Crate) ([]cargoRun, error) {
 	var runs []cargoRun
 
 	for _, feature := range rustlayers.Runs {
@@ -96,16 +143,27 @@ func layerRuns(crate cargocrate.Crate) []cargoRun {
 			"--target-dir", directory, "--config", "build.build-dir=" + strconv.Quote(directory),
 		}, ownArtifacts(crate)...)
 
-		runs = append(runs, cargoRun{
+		run := cargoRun{
 			ofOneLayer: true,
 			forms: []cargoForm{
 				{name: name, arguments: append(slices.Clone(arguments), "--profile", "test")},
 				{name: name + " without test code", arguments: arguments},
 			},
-		})
+		}
+
+		if feature == rustlayers.Name(rustlayers.Driver) {
+			calls, err := callsOfDrivers(directory, name, arguments)
+			if err != nil {
+				return nil, err
+			}
+
+			run.forms = append(run.forms, calls)
+		}
+
+		runs = append(runs, run)
 	}
 
-	return runs
+	return runs, nil
 }
 
 func ownArtifacts(crate cargocrate.Crate) []string {
@@ -147,8 +205,19 @@ type message struct {
 func (f cargoForm) start(ctx context.Context, rootDir string) (answer, error) {
 	var stdout, stderr bytes.Buffer
 
-	command := exec.CommandContext(ctx, "cargo", append(slices.Clone(f.arguments), "--message-format=json")...)
+	arguments := append(slices.Clone(f.arguments), "--message-format=json")
+
+	if f.onlyForbidden {
+		arguments = append(arguments, "--")
+
+		for _, lint := range []string{"methods", "types", "macros"} {
+			arguments = append(arguments, "--force-warn", forbiddenLints+lint)
+		}
+	}
+
+	command := exec.CommandContext(ctx, "cargo", arguments...)
 	command.Dir = rootDir
+	command.Env = append(os.Environ(), f.environment...)
 	command.Stdout = &stdout
 	command.Stderr = &stderr
 
@@ -188,17 +257,17 @@ func (a answer) isUnexplained() bool {
 	return a.end != nil && (a.end.ExitCode() < 0 || !slices.ContainsFunc(a.messages, message.isError))
 }
 
-func (a answer) failure(crate cargocrate.Crate) string {
-	if a.end == nil {
-		return ""
-	}
-
+func (a answer) failure(form cargoForm, crate cargocrate.Crate) string {
 	output := ""
 
 	for _, read := range a.messages {
-		if read.isError() && !read.isLintOf(crate) {
+		if form.refuses(read, crate) {
 			output += read.Message.Rendered + "\n"
 		}
+	}
+
+	if a.end == nil {
+		return output
 	}
 
 	if a.isUnexplained() {
@@ -240,7 +309,12 @@ func PrintMessages(ctx context.Context, file string, out io.Writer) error {
 	runs := []cargoRun{{forms: []cargoForm{{name: "clippy", arguments: []string{"clippy", "--all-targets"}}}}}
 
 	if crate.HasLayers() {
-		runs = append(runs, layerRuns(crate)...)
+		ofLayers, err := layerRuns(crate)
+		if err != nil {
+			return err
+		}
+
+		runs = append(runs, ofLayers...)
 	}
 
 	if err := os.MkdirAll(crate.BuildDirectory, 0o755); err != nil {
@@ -257,7 +331,7 @@ func PrintMessages(ctx context.Context, file string, out io.Writer) error {
 			}
 
 			for _, read := range answer.messages {
-				if run.ofOneLayer && (!read.isError() || read.isLintOf(crate)) {
+				if run.ofOneLayer && !form.refuses(read, crate) {
 					continue
 				}
 

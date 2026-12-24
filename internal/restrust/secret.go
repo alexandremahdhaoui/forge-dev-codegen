@@ -66,7 +66,7 @@ func checkSecretPlace(declared any, place []string, schemas map[string]schema) e
 }
 
 func checkSecretField(f Field) error {
-	const rule = "a secret is a required property of type string"
+	const rule = "a stored secret is a required property of type string"
 
 	switch {
 	case !f.Secret:
@@ -80,9 +80,9 @@ func checkSecretField(f Field) error {
 	case f.Format == "password":
 		return errors.New("x-secret is declared beside format password, SHA-256 is too fast for a password, a password needs a slow function such as argon2")
 	case len(f.Type.Bounds.Enum) > 0:
-		return errors.New("x-secret is declared beside enum, a secret is a random text and nobody can list its values")
+		return errors.New("x-secret is declared beside enum, a stored secret is a random text and nobody can list its values")
 	case f.Type.Bounds.MaxLength != nil && *f.Type.Bounds.MaxLength < shortestSecret:
-		return fmt.Errorf("x-secret is declared beside maxLength %d, a secret holds at least 128 random bits and needs a maxLength of %d or more", *f.Type.Bounds.MaxLength, shortestSecret)
+		return fmt.Errorf("x-secret is declared beside maxLength %d, a stored secret holds at least 128 random bits and needs a maxLength of %d or more", *f.Type.Bounds.MaxLength, shortestSecret)
 	default:
 		return nil
 	}

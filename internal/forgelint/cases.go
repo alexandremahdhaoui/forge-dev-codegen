@@ -208,9 +208,9 @@ func (c *coverage) serverOf(command string) string {
 
 func (c *coverage) proving(command string) []vectorcase.Case {
 	return slices.DeleteFunc(c.successful(""), func(o vectorcase.Case) bool {
-		entry, _ := c.tool.Tool.Command(o.Run[0])
+		entry, _ := c.tool.Tool.Command(o.Command)
 
-		return o.Run[0] != command && entry.Preview != command
+		return o.Command != command && entry.Preview != command
 	})
 }
 
@@ -228,18 +228,12 @@ func (c *coverage) commandsWhere(holds func(cellmanifest.Command) bool) []string
 
 func (c *coverage) successful(command string) []vectorcase.Case {
 	return slices.DeleteFunc(slices.Clone(c.cases), func(o vectorcase.Case) bool {
-		return !o.Succeeds() || (command != "" && o.Run[0] != command)
+		return !o.Succeeds() || (command != "" && o.Command != command)
 	})
 }
 
 func (c *coverage) key(name string) configgen.Key {
 	return c.tool.Keys[slices.IndexFunc(c.tool.Keys, func(k configgen.Key) bool { return k.Name == name })]
-}
-
-func (c *coverage) reads(command, parameter string) bool {
-	entry, _ := c.tool.Tool.Command(command)
-
-	return slices.Contains(entry.Parameters, parameter)
 }
 
 func (c *coverage) checkCommand(command field) error {
@@ -327,9 +321,9 @@ func (c *coverage) checkParameter(parameter field) {
 	}
 
 	if len(listing) == 0 {
-		reading := c.commandsWhere(func(entry cellmanifest.Command) bool { return slices.Contains(entry.Parameters, name) })
+		accepting := c.commandsWhere(func(entry cellmanifest.Command) bool { return c.tool.Accepts(entry, name) })
 
-		c.checkUse(parameter, reading[0], "", c.successful(""))
+		c.checkUse(parameter, accepting[0], "", c.successful(""))
 	}
 }
 
@@ -337,7 +331,11 @@ func (c *coverage) checkUse(parameter field, command, ofTheCommand string, runs 
 	name := parameter.key.Value
 	key := c.key(name)
 
-	runs = slices.DeleteFunc(runs, func(o vectorcase.Case) bool { return !c.reads(o.Run[0], name) })
+	runs = slices.DeleteFunc(runs, func(o vectorcase.Case) bool {
+		entry, _ := c.tool.Tool.Command(o.Command)
+
+		return !c.tool.Accepts(entry, name)
+	})
 
 	if key.Type == configgen.TypeEnum {
 		c.checkValues(fieldsOf(parameter.value)["enum"].value.Content, key, command, ofTheCommand, runs)
@@ -657,6 +655,8 @@ func (c *coverage) exampleValue(key configgen.Key) string {
 		return fileIn("{" + c.firstDirectory() + "}")
 	case c.tool.IsPlace(key.Name):
 		return "{" + key.Name + "}"
+	case key.Secret:
+		return vectorcase.OpenPart(fmt.Sprintf("text with at least %d characters", key.Shortest))
 	}
 
 	switch key.Type {

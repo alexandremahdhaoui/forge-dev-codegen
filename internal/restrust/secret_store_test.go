@@ -579,17 +579,17 @@ func TestXSecretIsRefusedByNameWhereNoStoreWouldHoldTheDigest(t *testing.T) {
 		{
 			"an integer", secret,
 			"        secret:\n          type: integer\n          x-secret: true\n",
-			`reading property "secret" of schema "Pass": x-secret is declared on a property of type integer, a secret is a required property of type string`,
+			`reading property "secret" of schema "Pass": x-secret is declared on a property of type integer, a stored secret is a required property of type string`,
 		},
 		{
 			"a property that allows null", secret,
 			"        secret:\n          type: [string, \"null\"]\n          x-secret: true\n",
-			`reading property "secret" of schema "Pass": x-secret is declared on a property that allows null, a secret is a required property of type string`,
+			`reading property "secret" of schema "Pass": x-secret is declared on a property that allows null, a stored secret is a required property of type string`,
 		},
 		{
 			"an optional property", "        note:\n          type: string\n",
 			"        note:\n          type: string\n          x-secret: true\n",
-			`reading property "note" of schema "Pass": x-secret is declared on an optional property, a secret is a required property of type string`,
+			`reading property "note" of schema "Pass": x-secret is declared on an optional property, a stored secret is a required property of type string`,
 		},
 		{
 			"a password", secret,
@@ -599,12 +599,12 @@ func TestXSecretIsRefusedByNameWhereNoStoreWouldHoldTheDigest(t *testing.T) {
 		{
 			"an enum", secret,
 			"        secret:\n          type: string\n          enum: [open, closed]\n          x-secret: true\n",
-			`reading property "secret" of schema "Pass": x-secret is declared beside enum, a secret is a random text and nobody can list its values`,
+			`reading property "secret" of schema "Pass": x-secret is declared beside enum, a stored secret is a random text and nobody can list its values`,
 		},
 		{
 			"a length that cannot hold 128 bits", secret,
 			"        secret:\n          type: string\n          maxLength: 31\n          x-secret: true\n",
-			`reading property "secret" of schema "Pass": x-secret is declared beside maxLength 31, a secret holds at least 128 random bits and needs a maxLength of 32 or more`,
+			`reading property "secret" of schema "Pass": x-secret is declared beside maxLength 31, a stored secret holds at least 128 random bits and needs a maxLength of 32 or more`,
 		},
 		{
 			"a property that no lookup reads", "          - { by: [accountId, inviteCode], answers: one }\n", "",

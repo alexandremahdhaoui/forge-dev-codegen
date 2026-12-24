@@ -33,35 +33,37 @@ const (
 )
 
 type toolPlan struct {
-	Cell       string
-	About      string
-	Properties map[string]map[string]any
-	Commands   []commandPlan
-	Changes    bool
+	Cell     string
+	About    string
+	Flags    []flagPlan
+	Commands []commandPlan
+	Changes  bool
 }
 
 type commandPlan struct {
-	Crate       string
-	Binary      string
-	Name        string
-	About       string
-	Fn          string
-	Snake       string
-	Pascal      string
-	ConfigType  string
-	Arguments   []flagPlan
-	Flags       []flagPlan
-	Secrets     []string
-	ReadsSecret bool
-	Ports       []portPlan
-	Foreign     []string
-	Input       []fieldPlan
-	Settings    []fieldPlan
-	Reads       bool
-	Changes     bool
-	Preview     bool
-	Warns       bool
-	Serve       bool
+	Crate      string
+	Binary     string
+	Name       string
+	About      string
+	Fn         string
+	Snake      string
+	Pascal     string
+	ConfigType string
+	Arguments  []flagPlan
+	Flags      []flagPlan
+	Secrets    []string
+
+	HidesWrongWords bool
+
+	Ports    []portPlan
+	Foreign  []string
+	Input    []fieldPlan
+	Settings []fieldPlan
+	Reads    bool
+	Changes  bool
+	Preview  bool
+	Warns    bool
+	Serve    bool
 }
 
 type flagPlan struct {
@@ -82,10 +84,8 @@ func (c commandPlan) Asks() bool { return c.Changes && !c.Preview }
 
 func (t toolPlan) Asks() bool { return slices.ContainsFunc(t.Commands, commandPlan.Asks) }
 
-func (c commandPlan) HidesWrongWords() bool { return c.ReadsSecret }
-
 func (p plan) HidesWrongWords() bool {
-	return p.Tool != nil && slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return c.Serve && c.ReadsSecret })
+	return p.Tool != nil && slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return c.Serve && c.HidesWrongWords })
 }
 
 func (t toolPlan) TakesArguments() bool {
@@ -136,6 +136,10 @@ func parameterProperty(key specKey, binary string) map[string]any {
 		property["x-commands"] = key.Commands
 	}
 
+	if key.General {
+		property["x-general"] = true
+	}
+
 	if len(key.ArgumentOf) > 0 {
 		property["x-argument-of"] = key.ArgumentOf
 	}
@@ -152,7 +156,11 @@ func planTool(p *plan, merged cellmanifest.Merged, wiring Wiring) error {
 			merged.Tool.Cell, tool.Name, p.Binary)
 	}
 
-	p.Tool = &toolPlan{Cell: merged.Tool.Cell, About: tool.Description, Properties: tool.Parameters, Changes: tool.Changes()}
+	if wiring.ConfigFile != nil {
+		return fmt.Errorf("wiring the commands: the cell %q declares the commands, so its cli.yaml holds the line configFile", merged.Tool.Cell)
+	}
+
+	p.Tool = &toolPlan{Cell: merged.Tool.Cell, About: tool.Description, Changes: tool.Changes()}
 
 	for i := range p.Keys {
 		p.Keys[i].Commands = []string{serveCommand}
@@ -179,25 +187,17 @@ func planTool(p *plan, merged cellmanifest.Merged, wiring Wiring) error {
 	}
 
 	if len(p.Drivers) > 0 {
-		keys, err := parameterKeys(*p)
-		if err != nil {
-			return err
-		}
-
-		for _, name := range configgen.Closure(keys, nil) {
-			parameters[name] = append(parameters[name], serveCommand)
-		}
-
 		p.Tool.Commands = append(p.Tool.Commands, commandPlan{
 			Name: serveCommand, Fn: "run_serve", Serve: true, About: "Start the servers",
 		})
 	}
 
-	for _, name := range sortedKeys(parameters) {
+	for _, name := range sortedKeys(tool.Parameters) {
 		p.Keys = append(p.Keys, specKey{
 			Key:      name,
 			Owner:    fmt.Sprintf("parameter %q", name),
 			Required: tool.Parameters[name]["default"] == nil,
+			General:  slices.Contains(tool.General, name),
 			Commands: parameters[name],
 			ArgumentOf: slices.DeleteFunc(slices.Clone(parameters[name]), func(command string) bool {
 				declared, _ := tool.Command(command)
@@ -217,19 +217,6 @@ func planTool(p *plan, merged cellmanifest.Merged, wiring Wiring) error {
 	p.Imports = sortedKeys(imports)
 
 	return fillFromConfig(p, tool)
-}
-
-func parameterKeys(p plan) ([]configgen.Key, error) {
-	parameters := plan{Binary: p.Binary}
-
-	for _, name := range sortedKeys(p.Tool.Properties) {
-		property := p.Tool.Properties[name]
-		parameters.Keys = append(parameters.Keys, specKey{Key: name, Property: property, Required: property["default"] == nil})
-	}
-
-	binary, err := configOf(parameters)
-
-	return binary.Config, err
 }
 
 func configOf(p plan) (configgen.Binary, error) {
@@ -321,6 +308,12 @@ func fillFromConfig(p *plan, tool cellmanifest.Tool) error {
 		return err
 	}
 
+	for _, key := range binary.Config {
+		if key.General {
+			p.Tool.Flags = append(p.Tool.Flags, flagOf(key, tool.Parameters[key.Name]))
+		}
+	}
+
 	for i, loader := range binary.Loaders() {
 		c := &p.Tool.Commands[i]
 		c.ConfigType = strings.TrimSuffix(p.ConfigType, "Config") + rustname.Pascal(c.Name) + "Config"
@@ -333,14 +326,14 @@ func fillFromConfig(p *plan, tool cellmanifest.Tool) error {
 		}
 
 		for _, key := range loader.Config {
-			if !key.Argument {
+			if !key.Argument && !key.General {
 				c.Flags = append(c.Flags, flagOf(key, tool.Parameters[key.Name]))
 			}
 
-			c.ReadsSecret = c.ReadsSecret || key.Secret
+			c.HidesWrongWords = c.HidesWrongWords || key.Secret
 
-			if expr := secretExpr(key); expr != "" {
-				c.Secrets = append(c.Secrets, expr)
+			if key.Secret && !key.Spare {
+				c.Secrets = append(c.Secrets, "config."+rustname.RustIdent(rustname.Snake(key.Name))+".clone()")
 			}
 		}
 
@@ -396,25 +389,6 @@ func valueExpr(crate string, key configgen.Key, format any) string {
 	}
 
 	return "match " + field + " { " + strings.Join(arms, ", ") + " }"
-}
-
-func secretExpr(key configgen.Key) string {
-	field := "config." + rustname.RustIdent(rustname.Snake(key.Name))
-
-	switch {
-	case !key.Secret:
-		return ""
-	case key.Type == configgen.TypeString:
-		return "vec![" + field + ".clone()]"
-	case key.Type == configgen.TypeInt:
-		return "vec![" + field + ".to_string()]"
-	case key.Type == configgen.TypeList:
-		return field + ".clone()"
-	case key.Type == configgen.TypeMap:
-		return field + ".values().cloned().collect::<Vec<String>>()"
-	default:
-		return ""
-	}
 }
 
 func flagOf(key configgen.Key, property map[string]any) flagPlan {
@@ -485,6 +459,8 @@ func originOf(key configgen.Key) string {
 	text := key.Default
 
 	switch {
+	case key.Required && key.General:
+		return "[required by the commands that use it]"
 	case key.Required:
 		return "[required]"
 	case key.RequiredWhen != nil:
@@ -536,6 +512,11 @@ static PROGRAM: Program = Program {
     name: {{ text .Binary }},
     version: env!("CARGO_PKG_VERSION"),
     about: {{ text .Tool.About }},
+    flags: &[
+{{- range .Tool.Flags }}
+{{- template "flag" . }}
+{{- end }}
+    ],
     commands: &[
 {{- range .Tool.Commands }}
         Command {
@@ -555,13 +536,7 @@ static PROGRAM: Program = Program {
             ],
             flags: &[
 {{- range .Flags }}
-                Flag {
-                    name: {{ text .Name }},
-                    value: {{ text .Value }},
-                    switch: {{ .Switch }},
-                    secret: {{ .Secret }},
-                    help: {{ text .Help }},
-                },
+{{- template "flag" . }}
 {{- end }}
             ],
             asks: {{ .Asks }},
@@ -613,6 +588,16 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{ end }}
 {{- end -}}
 
+{{- define "flag" }}
+        Flag {
+            name: {{ text .Name }},
+            value: {{ text .Value }},
+            switch: {{ .Switch }},
+            secret: {{ .Secret }},
+            help: {{ text .Help }},
+        },
+{{- end -}}
+
 {{- define "command" }}
 {{- if or .Reads .Changes }}
     let settings = tool::types::{{ .Snake }}_ports::{{ .Pascal }}Settings {
@@ -641,9 +626,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     let controller = Arc::new(tool::controller::{{ .Snake }}_impl::{{ .Pascal }}ChangesControllerImpl::new(controller, run, settings));
 {{- end }}
 
-    let screen = tool::driver::screen::Screen::new({{ if .Secrets }}Some(
-        [{{ range $i, $s := .Secrets }}{{ if $i }}, {{ end }}{{ $s }}{{ end }}].concat(),
-    ){{ else if .ReadsSecret }}Some(Vec::new()){{ else }}None{{ end }});
+    let screen = tool::driver::screen::Screen::new({{ if .Secrets }}Some(vec![{{ range $i, $s := .Secrets }}{{ if $i }}, {{ end }}{{ $s }}{{ end }}]){{ else }}None{{ end }});
 
     let input = tool::types::input::{{ .Pascal }}Input {
 {{- range .Input }}

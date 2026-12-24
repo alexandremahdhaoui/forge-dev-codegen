@@ -8,7 +8,7 @@ import (
 )
 
 func TestASpecKeyThatWouldGenerateNothingIsRefusedByName(t *testing.T) {
-	const properties = "unknown key %s, the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-argument-of, x-commands, x-env, x-flag, x-required-when, x-secret"
+	const properties = "unknown key %s, the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-argument-of, x-commands, x-env, x-flag, x-general, x-required-when, x-secret"
 
 	for _, tc := range []struct {
 		name string
@@ -178,7 +178,47 @@ func TestASpecKeyThatWouldGenerateNothingIsRefusedByName(t *testing.T) {
 		{
 			"a config file with a secret path",
 			specOf("file: { type: string, format: config-file, x-secret: true }\naddr: { type: string }"),
-			`mapping key "file": format config-file and x-secret exclude each other, an error about the file shows its path`,
+			`mapping key "file": x-secret needs type: string without enum and without format, a config secret is a text that nobody can guess`,
+		},
+		{
+			"a secret that may be shorter than every other secret",
+			specOf("token: { type: string, minLength: 7, x-secret: true }"),
+			`mapping key "token": minLength 7 is too short, a config secret has at least 8 characters`,
+		},
+		{
+			"a short default of a secret",
+			specOf("token: { type: string, default: open, x-secret: true }"),
+			`mapping key "token": the default is shorter than 8 characters, which the loader refuses for a config secret`,
+		},
+		{
+			"a secret number",
+			specOf("pin: { type: integer, default: 1, x-secret: true }"),
+			`mapping key "pin": x-secret needs type: string without enum and without format`,
+		},
+		{
+			"a secret boolean",
+			specOf("debug: { type: boolean, default: false, x-secret: true }"),
+			`mapping key "debug": x-secret needs type: string without enum and without format`,
+		},
+		{
+			"a secret list",
+			specOf("tags: { type: array, items: { type: string }, default: [], x-secret: true }"),
+			`mapping key "tags": x-secret needs type: string without enum and without format`,
+		},
+		{
+			"a secret map",
+			specOf("labels: { type: object, additionalProperties: { type: string }, default: {}, x-secret: true }"),
+			`mapping key "labels": x-secret needs type: string without enum and without format`,
+		},
+		{
+			"a secret choice among listed values",
+			specOf("mode: { type: string, enum: [fast, slow], default: fast, x-secret: true }"),
+			`mapping key "mode": x-secret needs type: string without enum and without format`,
+		},
+		{
+			"a secret duration",
+			specOf("delay: { type: string, format: duration, default: 5s, x-secret: true }"),
+			`mapping key "delay": x-secret needs type: string without enum and without format`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -220,7 +260,6 @@ func TestAWrongValueInTheSpecIsRefusedByName(t *testing.T) {
 		{"a choice whose default names the key that waits on it", `a: { type: string, default: "{b}" }` + "\n" + `b: { type: string, x-required-when: { key: a, equals: x } }`, `ordering the keys: a needs b needs a`},
 		{"a condition on a value that the enum does not hold", "path: { type: string, x-required-when: { key: store, equals: disk } }\nstore: { type: string, enum: [memory], default: memory }", `mapping key "path": x-required-when waits for "disk", the values of store are memory`},
 		{"two config files", "a: { type: string, format: config-file }\nb: { type: string, format: config-file }\nc: { type: string }", `mapping key "b": format config-file already belongs to key "a", a binary reads one config file`},
-		{"a config file that can hold no entry", `a: { type: string, format: config-file, default: "{b}" }` + "\nb: { type: string }", `reading the Spec schema: the path of the config file depends on every key, the file can hold no entry`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := refusalOf(t, specOf(tc.spec)); !strings.Contains(got, tc.want) {

@@ -8,10 +8,8 @@ import (
 	"testing"
 )
 
-const keyThatTheSpecDocumentsAsUnused = "Note"
-
 var (
-	specStructRe = regexp.MustCompile(`(?s)\ntype Spec struct \{\n(.*?)\n\}`)
+	specStructRe = regexp.MustCompile(`\ntype Spec struct \{\n((?:\t[^\n]*\n)*)\}`)
 	specFieldRe  = regexp.MustCompile("(?m)^\t(\\w+) .*`json:")
 )
 
@@ -36,7 +34,7 @@ func TestEveryKeyOfTheSpecOfAnEngineReachesItsCode(t *testing.T) {
 
 		for _, field := range specFieldRe.FindAllSubmatch(declared[1], -1) {
 			name := string(field[1])
-			if name != keyThatTheSpecDocumentsAsUnused && !strings.Contains(code, "."+name) {
+			if !strings.Contains(code, "."+name) {
 				t.Errorf("%s accepts the key %s and no code of the engine reads it", filepath.Dir(spec), name)
 			}
 		}

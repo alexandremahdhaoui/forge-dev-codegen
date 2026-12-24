@@ -43,8 +43,10 @@ The manifest lists what the cell provides and what it needs.
   of the program. `parameters` holds one property of the config spec for each
   parameter. A property with the format `directory` or `program` is a path in
   Rust, and hexagonal-rust writes the property into the config spec without
-  the format. Each entry of `commands` carries its `name`, its `description`,
-  every parameter that the command reads under `parameters`, the parameters
+  the format. `general` lists the parameters that belong to the whole tool, so
+  their flags stand before or after the command and every command accepts
+  them. Each entry of `commands` carries its `name`, its `description`,
+  every parameter whose value the command uses under `parameters`, the parameters
   that a user types without a flag under `arguments` in the order of the words,
   the parameters of its input struct under `input`, the parameters of its
   settings struct under `settings` in the order of the struct, and the ports of

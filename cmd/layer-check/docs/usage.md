@@ -35,6 +35,13 @@ The engine compiles four parts of the crate with `cargo check`. The engine compi
 | `layer-adapter` | types, adapter ports, adapters |
 | `layer-driver` | types, controller ports, drivers |
 
+A driver changes no file, starts no program, reads no clock and creates no random value. Such a call goes through a port of a controller, so a command can show every change before it asks the user. For the feature `layer-driver` the engine therefore also runs clippy with two groups of forbidden functions.
+
+- Every function that a port kind lists under `owns`, such as `std::fs::write`, `std::process::Command::new` and `uuid::Uuid::new_v4`.
+- Every other function that reads or changes files, such as `std::fs::remove_dir_all`.
+
+A driver may still use sockets, the terminal and a pause such as `tokio::time::sleep`. An `allow` attribute in the code does not stop this clippy run. Test code of a driver may call every function.
+
 The directory `controller` holds the trait and the error of a controller in one generated file. The implementation sits in other files behind the feature `layer-controller`, so the driver run does not contain it. A controller error holds the cause as `Box<dyn std::error::Error + Send + Sync>`, so the driver run needs no adapter port.
 
 A forbidden use does not compile, because the layer that it names is absent. The compiler reads the code, so an alias, a macro or a relative path cannot hide a forbidden use.
@@ -48,7 +55,7 @@ The check stops mistakes. The check does not stop a person who changes the check
 
 A test inside a layer follows the same rule. The test of a controller uses mocks of the ports and never a driver, an adapter or `tokio`.
 
-A lint such as `dead_code` or `unused_imports` never fails the check, also when the crate denies the lint. A part of a crate leaves code unused that the complete crate uses, so a lint has no meaning there. The clippy stage of the repo reports these lints for the complete crate.
+Apart from the forbidden functions of a driver, a lint such as `dead_code` or `unused_imports` never fails the check, also when the crate denies the lint. A part of a crate leaves code unused that the complete crate uses, so a lint has no meaning there. The clippy stage of the repo reports these lints for the complete crate.
 
 The four parts compile at the same time. Cargo locks its target directory during a build, so each part has its own directory. The path of this directory is `layer-check`, then the path of the crate, then the name of the feature, all below the target directory of cargo. Two crates that share one target directory do not disturb each other. The first check compiles the dependencies for each part, and later checks compile only the crate.
 

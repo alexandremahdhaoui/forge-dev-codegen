@@ -41,7 +41,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 	const (
 		documentKeys  = "the keys are commands, errors, parameters"
 		commandKeys   = "the keys are arguments, description, parameters, ports, preview"
-		parameterKeys = "the keys are additionalProperties, default, description, enum, format, items, type, x-env, x-secret"
+		parameterKeys = "the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-env, x-secret"
 	)
 
 	for name, test := range map[string]struct{ old, new, want string }{
@@ -51,8 +51,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a key without a value":                    {"description: Print a greeting", "description:", `command "greet": key "description" has no value`},
 		"a key that appears twice":                 {"commands:\n", "commands: {}\ncommands:\n", `key "commands" already set`},
 		"no command":                               {"commands:\n  greet:\n    description: Print a greeting\n    parameters: [name, homeDir]\n", "commands: {}\n", "commands is empty, a tool has at least one command"},
-		"an unknown parameter name":                {"[name, homeDir]", "[name, homeDir, nam]", `command "greet": it lists the parameter "nam", the parameters are homeDir, name`},
-		"an unused parameter":                      {"[name, homeDir]", "[name]", `parameter "homeDir": no command uses it`},
+		"an unknown parameter name":                {"[name, homeDir]", "[name, homeDir, nam]", `command "greet": it lists the parameter "nam", the parameters are configFile, homeDir, name`},
 		"a parameter listed twice":                 {"[name, homeDir]", "[name, homeDir, name]", `command "greet": it lists the parameter "name" twice`},
 		"a parameter without a description":        {", description: Name to greet", "", `parameter "name": it has no description, --help prints the description`},
 		"a command without a description":          {"    description: Print a greeting\n", "", `command "greet": it has no description, --help prints the description`},
@@ -71,7 +70,11 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a port without a kind":                    {"[name, homeDir]", "[name, homeDir]\n    ports: [{ spec: { directory: homeDir } }]", `command "greet": port 0: the kind is "", the kinds of a command are`},
 		"an unknown key of a port":                 {"[name, homeDir]", "[name, homeDir]\n    ports: [{ kind: readFile, directory: homeDir }]", `command "greet": port 0: unknown key "directory", the keys are kind, spec`},
 		"a setting that names no parameter":        {"[name, homeDir]", "[name, homeDir]\n    ports: [{ kind: readFile, spec: { directory: dataDir } }]", `command "greet": port 0: readFile names "dataDir" as its directory, which is no parameter of the tool, the parameters are`},
-		"a change without a home directory":        {readOnlyTool, strings.Replace(readOnlyTool, "x-env: HOME, ", "", 1) + "    ports: [{ kind: writeFile, spec: { directory: homeDir } }]\n", `the tool changes something and no parameter carries x-env: HOME`},
+		"a home directory from another variable":   {"x-env: HOME, ", "", `parameter "homeDir": it needs x-env: HOME, the usual path of the config file starts with the home directory`},
+		"a home directory without a flag":          {"parameters: [name, homeDir]", "arguments: [homeDir, name]", `command "greet": arguments lists "homeDir", and the path of the config file needs --home-dir as a flag of the whole tool`},
+		"another key in the line configFile":       {"  name: {", "  configFile: { type: string, default: a }\n  name: {", `parameter "configFile": unknown key "type", the keys are default`},
+		"a line configFile without a path":         {"  name: {", "  configFile: {}\n  name: {", `parameter "configFile": it names no default, remove the line to keep the usual path`},
+		"a second config file":                     {"  name: {", "  file: { type: string, format: config-file, description: a }\n  name: {", `parameter "file": format "config-file" generates nothing, the formats are directory, duration, program`},
 		"a port of another cell with a wrong name": {"[name, homeDir]", "[name, homeDir]\n    ports: [greeting-store]", `command "greet": port 0: "greeting-store" is not the name of a port of another cell, such as GreetingStore`},
 		"a port of another cell listed twice":      {"[name, homeDir]", "[name, homeDir]\n    ports: [GreetingStore, GreetingStore]", `command "greet": port 1: "GreetingStore" is listed twice`},
 		"an empty list of ports":                   {"[name, homeDir]", "[name, homeDir]\n    ports: []", `command "greet": ports lists no value`},
@@ -79,13 +82,19 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a secret that is no secret":               {"default: world", "default: world, x-secret: false", `parameter "name": key "x-secret" is false, a missing key means the same, so remove it`},
 		"a description of only spaces":             {"description: Name to greet", `description: "  "`, `parameter "name": key "description" has no value`},
 		"a boolean as a description":               {"description: Print a greeting", "description: true", `command "greet": key "description" holds a boolean, it takes a text, so put it in quotes`},
-		"a format of another generator":            {"default: world", "default: world, format: date", `parameter "name": format "date" generates nothing, the formats are config-file, directory, duration, program`},
+		"a format of another generator":            {"default: world", "default: world, format: date", `parameter "name": format "date" generates nothing, the formats are directory, duration, program`},
 		"an enum value that Rust cannot name":      {"default: world", "default: a, enum: [a, 1st]", `key "name": enum value "1st" gives no Rust variant name`},
 		"a parameter that Rust cannot name":        {"  name: {", "  self: { type: string, description: a }\n  name: {", `key "self": the name gives no field of a Rust struct`},
 		"an enum with the name of a Rust type":     {readOnlyTool, enumNamed("string"), `parameter "string": its enum would have the name String, which the generated file already uses`},
 		"an enum with the name of a command input": {readOnlyTool, enumNamed("greetInput"), `parameter "greetInput": its enum would have the name GreetInput, which the generated file already uses`},
-		"a secret path of the config file":         {"  name: {", "  file: { type: string, format: config-file, x-secret: true, description: a }\n  name: {", `format config-file and x-secret exclude each other`},
-		"a variable that no shell can set":         {"x-env: HOME", `x-env: 'A B="c'`, `x-env "A B=\"c" is no name of an environment variable`},
+		"a secret that may be too short":           {"default: world", "minLength: 7, x-secret: true", `mapping key "name": minLength 7 is too short, a config secret has at least 8 characters`},
+		"a shortest length of an ordinary text":    {"default: world", "minLength: 9", `parameter "name": minLength needs x-secret: true, the key demands a longer secret`},
+		"a secret directory":                       {"x-env: HOME, ", "x-env: HOME, x-secret: true, ", `parameter "homeDir": x-secret needs type: string without enum and without format`},
+		"a secret duration":                        {"default: world", "format: duration, x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
+		"a secret choice among listed values":      {"default: world", "enum: [a, b], x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
+		"a secret boolean":                         {"type: string, default: world", "type: boolean, x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
+		"a secret list":                            {"type: string, default: world", "type: array, items: { type: string }, x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
+		"a variable that no shell can set":         {"default: world", `default: world, x-env: 'A B="c'`, `x-env "A B=\"c" is no name of an environment variable`},
 		"an error that is not camel case":          {"commands:", "errors: { no-name: a }\ncommands:", `error "no-name": the name is not camel case`},
 		"an error with two parts of a chain":       {"commands:", "errors: { noName: \"greeting: no name\" }\ncommands:", `error "noName": the message holds ": ", which separates the parts of an error chain`},
 		"two errors with one message":              {"commands:", "errors: { noFile: the file is broken, noName: the file is broken }\ncommands:", `error "noName": the message "the file is broken" and the message "the file is broken" of the error "noFile" can print the same text, so no case can tell them apart`},
@@ -105,7 +114,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a setting of a port without a value":      {"[name, homeDir]", "[name, homeDir]\n    ports: [{ kind: readFile, spec: { directory: } }]", `command "greet": port 0: key "spec.directory" has no value`},
 		"a number in the list of parameters":       {"[name, homeDir]", "[name, 5]", `command "greet": key "parameters[1]" holds a number, it takes a text, so put it in quotes`},
 		"a parameter without a declaration":        {"  name: {", "  other:\n  name: {", `key "parameters.other" has no value`},
-		"an argument that is no parameter":         {"[name, homeDir]", "[homeDir]\n    arguments: [nam]", `command "greet": arguments lists "nam", the parameters are homeDir, name`},
+		"an argument that is no parameter":         {"[name, homeDir]", "[homeDir]\n    arguments: [nam]", `command "greet": arguments lists "nam", the parameters are configFile, homeDir, name`},
 		"an argument listed twice":                 {"[name, homeDir]", "[homeDir]\n    arguments: [name, name]", `command "greet": arguments lists "name" twice`},
 		"an argument that is also a flag":          {"[name, homeDir]", "[name, homeDir]\n    arguments: [name]", `command "greet": parameters and arguments both list "name", one value has one spelling, so keep one of them`},
 		"a boolean as an argument":                 {readOnlyTool, strings.NewReplacer("type: string, default: world", "type: boolean, default: false", "[name, homeDir]", "[homeDir]\n    arguments: [name]").Replace(readOnlyTool), `command "greet": the argument "name" is a boolean, a word without a flag does not say which value it turns on, so list it in parameters`},

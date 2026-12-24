@@ -23,7 +23,9 @@ impl std::fmt::Display for ConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ConfigError::MissingRequired(k) => write!(f, "resolving {k}"),
-            ConfigError::UnknownFlag(k) => write!(f, "checking flag {k:?}"),
+            ConfigError::UnknownFlag(flags) => {
+                write!(f, "checking flags: the name of an unknown flag is hidden, the flags are {flags}")
+            }
             ConfigError::Parse(m) => write!(f, "{m}"),
             ConfigError::File(m) => write!(f, "reading config file {m}"),
         }
@@ -32,11 +34,14 @@ impl std::fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
-fn without_secret(name: &str, secrets: &[&str]) -> String {
-    secrets
-        .iter()
-        .find(|secret| name.len() > secret.len() && name.starts_with(**secret))
-        .map_or_else(|| name.to_string(), |secret| format!("{secret} hidden"))
+fn long_enough(secret: String, shortest: usize) -> Result<String, String> {
+    if (1..shortest).contains(&secret.chars().count()) {
+        return Err(format!(
+            "the secret is shorter than {shortest} characters, a short text is easy to guess and can stand inside an ordinary word"
+        ));
+    }
+
+    Ok(secret)
 }
 
 fn hidden(name: &str, kind: &str) -> ConfigError {
@@ -99,16 +104,18 @@ impl Source {
         Ok(Some(entries))
     }
 
-    fn refuse(&self, flags: &Flags, cause: impl std::fmt::Display) -> ConfigError {
-        let place = if self.argument && flags.contains_key(self.flag) {
+    fn place(&self, flags: &Flags) -> String {
+        if self.argument && flags.contains_key(self.flag) {
             format!("the argument {}", self.key)
         } else if flags.contains_key(self.flag) {
             format!("--{}", self.flag)
         } else {
             self.variable.to_string()
-        };
+        }
+    }
 
-        ConfigError::Parse(format!("reading {} from {place}: {cause}", self.key))
+    fn refuse(&self, flags: &Flags, cause: impl std::fmt::Display) -> ConfigError {
+        ConfigError::Parse(format!("reading {} from {}: {cause}", self.key, self.place(flags)))
     }
 }
 
@@ -169,7 +176,12 @@ fn parse_flags(
 
         let is_bool = match known.get(name.as_str()) {
             Some(b) => *b,
-            None => return Err(ConfigError::UnknownFlag(without_secret(&name, &["api-token"]))),
+            None => {
+                let mut flags: Vec<String> = known.keys().map(|flag| format!("--{flag}")).collect();
+                flags.sort();
+
+                return Err(ConfigError::UnknownFlag(flags.join(", ")));
+            }
         };
 
         match value {
@@ -288,13 +300,13 @@ struct MemoFile {
 
 impl MemoFile {
     #[allow(clippy::disallowed_methods)]
-    fn read(path: &str, named: bool) -> Result<Self, ConfigError> {
+    fn read(path: &str, named: bool, place: &str) -> Result<Self, ConfigError> {
         if path.is_empty() {
             return Ok(Self::default());
         }
 
         let refuse = |cause: String| {
-            ConfigError::File(format!("{path:?}: {}", cause.trim_start_matches("error: ")))
+            ConfigError::File(format!("{place}: {}", cause.trim_start_matches("error: ")))
         };
 
         let text = match std::fs::read_to_string(path) {
@@ -317,14 +329,14 @@ impl MemoFile {
         };
 
         let options = serde_saphyr::options! { with_snippet: false };
-        let entries: HashMap<String, serde::de::IgnoredAny> =
+        let entries: HashMap<serde_saphyr::Spanned<String>, serde::de::IgnoredAny> =
             serde_saphyr::from_str_with_options(&text, options.clone()).map_err(refuse_text)?;
 
         for (name, sources) in [
             ("configFile", "--config-file or MEMO_CONFIG_FILE"),
             ("homeDir", "--home-dir or HOME"),
         ] {
-            if entries.contains_key(name) {
+            if entries.keys().any(|entry| entry.value == name) {
                 return Err(refuse(format!(
                     "entry {name:?}: the path of this file depends on it, set it with {sources}"
                 )));
@@ -333,10 +345,12 @@ impl MemoFile {
 
         let known = ["apiToken", "driverRest", "memoDir", "memoStore", "memoryCapacity", "mood", "restAddr", "sqlitePath", "stateDir", "tags", "text", "title"];
 
-        if let Some(name) = entries.keys().filter(|name| !known.contains(&name.as_str())).min() {
+        let unknown = entries.keys().filter(|entry| !known.contains(&entry.value.as_str()));
+
+        if let Some((line, column)) = unknown.map(|entry| (entry.referenced.line(), entry.referenced.column())).min() {
             return Err(refuse(format!(
-                "entry {:?}: the entries are {}",
-                without_secret(name, &["apiToken"]),
+                "line {line} column {column}: the name of an unknown entry is hidden, because the file can hold {}: the entries are {}",
+                ["apiToken"].join(", "),
                 known.join(", ")
             )));
         }
@@ -346,6 +360,11 @@ impl MemoFile {
 
         if file.api_token.as_ref().is_some_and(String::is_empty) {
             return Err(refuse("entry \"apiToken\": the value is empty".to_string()));
+        }
+
+        if let Some(text) = &file.api_token {
+            long_enough(text.clone(), 8)
+                .map_err(|cause| refuse(format!("entry \"apiToken\": {cause}")))?;
         }
 
         if let Some(raw) = &file.driver_rest {
@@ -381,8 +400,6 @@ impl MemoFile {
 pub struct MemoPreviewConfig {
     /// Token that the memo carries
     pub api_token: String,
-    /// File that holds values for the parameters
-    pub config_file: String,
     /// Home directory of the user
     pub home_dir: String,
     /// Directory that holds the memos
@@ -403,7 +420,6 @@ impl std::fmt::Debug for MemoPreviewConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MemoPreviewConfig")
             .field("api_token", &format_args!("hidden"))
-            .field("config_file", &self.config_file)
             .field("home_dir", &self.home_dir)
             .field("memo_dir", &self.memo_dir)
             .field("mood", &self.mood)
@@ -450,11 +466,13 @@ impl MemoPreviewConfig {
         };
         let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
         let named = raw_config_file.is_some();
-        let raw_config_file = match raw_config_file {
-            Some(v) => v,
-            None => [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat(),
+        let place = if named {
+            format!("from {}", from_config_file.place(&flags))
+        } else {
+            "{homeDir}/.config/memo/config.yaml".to_string()
         };
-        let file = MemoFile::read(&raw_config_file, named)?;
+        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat() });
+        let file = MemoFile::read(&raw_config_file, named, &place)?;
         let from_api_token = Source {
             key: "apiToken",
             flag: "api-token",
@@ -462,6 +480,9 @@ impl MemoPreviewConfig {
             argument: false,
         };
         let raw_api_token: Option<String> = from_api_token.read_filled(&flags)?
+            .map(|text| long_enough(text, 8))
+            .transpose()
+            .map_err(|cause| from_api_token.refuse(&flags, cause))?
             .or_else(|| file.api_token.clone());
         let raw_api_token = match raw_api_token {
             Some(v) => v,
@@ -539,7 +560,6 @@ impl MemoPreviewConfig {
 
         Ok(Self {
             api_token: raw_api_token,
-            config_file: raw_config_file,
             home_dir: raw_home_dir,
             memo_dir: raw_memo_dir,
             mood: MoodChoice::parse(&raw_mood)
@@ -555,7 +575,6 @@ impl MemoPreviewConfig {
     pub fn json(&self) -> String {
         let mut pairs: Vec<String> = Vec::new();
         pairs.push("\"apiToken\":\"hidden\"".to_string());
-        pairs.push(format!("{}:\"{}\"", "\"configFile\"", json_escape(&self.config_file)));
         pairs.push(format!("{}:\"{}\"", "\"homeDir\"", json_escape(&self.home_dir)));
         pairs.push(format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)));
         pairs.push(format!("{}:\"{}\"", "\"mood\"", json_escape(self.mood.as_str())));
@@ -578,8 +597,6 @@ impl MemoPreviewConfig {
 /// Config for the command show of memo.
 #[derive(Clone, PartialEq)]
 pub struct MemoShowConfig {
-    /// File that holds values for the parameters
-    pub config_file: String,
     /// Home directory of the user
     pub home_dir: String,
     /// Directory that holds the memos
@@ -599,7 +616,6 @@ pub struct MemoShowConfig {
 impl std::fmt::Debug for MemoShowConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MemoShowConfig")
-            .field("config_file", &self.config_file)
             .field("home_dir", &self.home_dir)
             .field("memo_dir", &self.memo_dir)
             .field("memo_store", &self.memo_store)
@@ -645,11 +661,13 @@ impl MemoShowConfig {
         };
         let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
         let named = raw_config_file.is_some();
-        let raw_config_file = match raw_config_file {
-            Some(v) => v,
-            None => [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat(),
+        let place = if named {
+            format!("from {}", from_config_file.place(&flags))
+        } else {
+            "{homeDir}/.config/memo/config.yaml".to_string()
         };
-        let file = MemoFile::read(&raw_config_file, named)?;
+        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat() });
+        let file = MemoFile::read(&raw_config_file, named, &place)?;
         let from_memo_dir = Source {
             key: "memoDir",
             flag: "memo-dir",
@@ -724,13 +742,12 @@ impl MemoShowConfig {
         };
 
         Ok(Self {
-            config_file: raw_config_file,
             home_dir: raw_home_dir,
             memo_dir: raw_memo_dir,
             memo_store: raw_memo_store,
             memory_capacity: raw_memory_capacity
                 .trim()
-                .parse()
+                .parse::<i64>()
                 .map_err(|_| from_memory_capacity.refuse(&flags, hidden("memory_capacity", "int")))?,
             sqlite_path: raw_sqlite_path,
             state_dir: raw_state_dir,
@@ -741,7 +758,6 @@ impl MemoShowConfig {
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
         let mut pairs: Vec<String> = Vec::new();
-        pairs.push(format!("{}:\"{}\"", "\"configFile\"", json_escape(&self.config_file)));
         pairs.push(format!("{}:\"{}\"", "\"homeDir\"", json_escape(&self.home_dir)));
         pairs.push(format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)));
         pairs.push(format!("{}:\"{}\"", "\"memo_store\"", json_escape(&self.memo_store)));
@@ -766,8 +782,6 @@ impl MemoShowConfig {
 pub struct MemoWriteConfig {
     /// Token that the memo carries
     pub api_token: String,
-    /// File that holds values for the parameters
-    pub config_file: String,
     /// Home directory of the user
     pub home_dir: String,
     /// Directory that holds the memos
@@ -788,7 +802,6 @@ impl std::fmt::Debug for MemoWriteConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MemoWriteConfig")
             .field("api_token", &format_args!("hidden"))
-            .field("config_file", &self.config_file)
             .field("home_dir", &self.home_dir)
             .field("memo_dir", &self.memo_dir)
             .field("mood", &self.mood)
@@ -835,11 +848,13 @@ impl MemoWriteConfig {
         };
         let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
         let named = raw_config_file.is_some();
-        let raw_config_file = match raw_config_file {
-            Some(v) => v,
-            None => [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat(),
+        let place = if named {
+            format!("from {}", from_config_file.place(&flags))
+        } else {
+            "{homeDir}/.config/memo/config.yaml".to_string()
         };
-        let file = MemoFile::read(&raw_config_file, named)?;
+        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat() });
+        let file = MemoFile::read(&raw_config_file, named, &place)?;
         let from_api_token = Source {
             key: "apiToken",
             flag: "api-token",
@@ -847,6 +862,9 @@ impl MemoWriteConfig {
             argument: false,
         };
         let raw_api_token: Option<String> = from_api_token.read_filled(&flags)?
+            .map(|text| long_enough(text, 8))
+            .transpose()
+            .map_err(|cause| from_api_token.refuse(&flags, cause))?
             .or_else(|| file.api_token.clone());
         let raw_api_token = match raw_api_token {
             Some(v) => v,
@@ -924,7 +942,6 @@ impl MemoWriteConfig {
 
         Ok(Self {
             api_token: raw_api_token,
-            config_file: raw_config_file,
             home_dir: raw_home_dir,
             memo_dir: raw_memo_dir,
             mood: MoodChoice::parse(&raw_mood)
@@ -940,7 +957,6 @@ impl MemoWriteConfig {
     pub fn json(&self) -> String {
         let mut pairs: Vec<String> = Vec::new();
         pairs.push("\"apiToken\":\"hidden\"".to_string());
-        pairs.push(format!("{}:\"{}\"", "\"configFile\"", json_escape(&self.config_file)));
         pairs.push(format!("{}:\"{}\"", "\"homeDir\"", json_escape(&self.home_dir)));
         pairs.push(format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)));
         pairs.push(format!("{}:\"{}\"", "\"mood\"", json_escape(self.mood.as_str())));
@@ -963,12 +979,8 @@ impl MemoWriteConfig {
 /// Config for the command serve of memo.
 #[derive(Clone, PartialEq)]
 pub struct MemoServeConfig {
-    /// File that holds values for the parameters
-    pub config_file: String,
     /// Whether the rest driver starts
     pub driver_rest: bool,
-    /// Home directory of the user
-    pub home_dir: String,
     /// Which MemoStore adapter to build, one of memory, sqlite
     pub memo_store: String,
     /// How many memo rows the memory store holds before it refuses a new one
@@ -982,9 +994,7 @@ pub struct MemoServeConfig {
 impl std::fmt::Debug for MemoServeConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MemoServeConfig")
-            .field("config_file", &self.config_file)
             .field("driver_rest", &self.driver_rest)
-            .field("home_dir", &self.home_dir)
             .field("memo_store", &self.memo_store)
             .field("memory_capacity", &self.memory_capacity)
             .field("rest_addr", &self.rest_addr)
@@ -1000,10 +1010,12 @@ impl MemoServeConfig {
         known.insert("config-file", false);
         known.insert("driver-rest", true);
         known.insert("home-dir", false);
+        known.insert("memo-dir", false);
         known.insert("memo-store", false);
         known.insert("memory-capacity", false);
         known.insert("rest-addr", false);
         known.insert("sqlite-path", false);
+        known.insert("state-dir", false);
 
         let flags = parse_flags(args, &known)?;
 
@@ -1013,11 +1025,8 @@ impl MemoServeConfig {
             variable: "HOME",
             argument: false,
         };
-        let raw_home_dir: Option<String> = from_home_dir.read_filled(&flags)?;
-        let raw_home_dir = match raw_home_dir {
-            Some(v) => v,
-            None => return Err(ConfigError::MissingRequired("homeDir: set it with --home-dir or HOME".to_string())),
-        };
+        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
+        let raw_home_dir = raw_home_dir.unwrap_or_default();
         let from_config_file = Source {
             key: "configFile",
             flag: "config-file",
@@ -1026,11 +1035,13 @@ impl MemoServeConfig {
         };
         let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
         let named = raw_config_file.is_some();
-        let raw_config_file = match raw_config_file {
-            Some(v) => v,
-            None => [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat(),
+        let place = if named {
+            format!("from {}", from_config_file.place(&flags))
+        } else {
+            "{homeDir}/.config/memo/config.yaml".to_string()
         };
-        let file = MemoFile::read(&raw_config_file, named)?;
+        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat() });
+        let file = MemoFile::read(&raw_config_file, named, &place)?;
         let from_driver_rest = Source {
             key: "driver_rest",
             flag: "driver-rest",
@@ -1043,6 +1054,13 @@ impl MemoServeConfig {
             Some(v) => v,
             None => "true".to_string(),
         };
+        let from_memo_dir = Source {
+            key: "memoDir",
+            flag: "memo-dir",
+            variable: "MEMO_MEMO_DIR",
+            argument: false,
+        };
+        from_memo_dir.read(&flags)?;
         let from_memo_store = Source {
             key: "memo_store",
             flag: "memo-store",
@@ -1091,15 +1109,20 @@ impl MemoServeConfig {
             Some(v) => v,
             None => ":memory:".to_string(),
         };
+        let from_state_dir = Source {
+            key: "stateDir",
+            flag: "state-dir",
+            variable: "MEMO_STATE_DIR",
+            argument: false,
+        };
+        from_state_dir.read(&flags)?;
 
         Ok(Self {
-            config_file: raw_config_file,
             driver_rest: parse_bool(&raw_driver_rest).map_err(|_| from_driver_rest.refuse(&flags, hidden("driver_rest", "bool")))?,
-            home_dir: raw_home_dir,
             memo_store: raw_memo_store,
             memory_capacity: raw_memory_capacity
                 .trim()
-                .parse()
+                .parse::<i64>()
                 .map_err(|_| from_memory_capacity.refuse(&flags, hidden("memory_capacity", "int")))?,
             rest_addr: raw_rest_addr,
             sqlite_path: raw_sqlite_path,
@@ -1109,9 +1132,7 @@ impl MemoServeConfig {
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
         let mut pairs: Vec<String> = Vec::new();
-        pairs.push(format!("{}:\"{}\"", "\"configFile\"", json_escape(&self.config_file)));
         pairs.push(format!("{}:{}", "\"driver_rest\"", self.driver_rest));
-        pairs.push(format!("{}:\"{}\"", "\"homeDir\"", json_escape(&self.home_dir)));
         pairs.push(format!("{}:\"{}\"", "\"memo_store\"", json_escape(&self.memo_store)));
         pairs.push(format!("{}:{}", "\"memory_capacity\"", self.memory_capacity));
         pairs.push(format!("{}:\"{}\"", "\"rest_addr\"", json_escape(&self.rest_addr)));

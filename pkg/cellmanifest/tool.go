@@ -25,6 +25,7 @@ type Tool struct {
 	Name        string                    `json:"name" yaml:"name"`
 	Description string                    `json:"description" yaml:"description"`
 	Parameters  map[string]map[string]any `json:"parameters,omitempty" yaml:"parameters,omitempty"`
+	General     []string                  `json:"general,omitempty" yaml:"general,omitempty"`
 	Commands    []Command                 `json:"commands" yaml:"commands"`
 }
 
@@ -64,19 +65,11 @@ func ConfigProperty(property map[string]any) map[string]any {
 		delete(out, "format")
 	}
 
-	if refusesAnEmptyText(property) {
+	if IsPath(property) || property["format"] == FormatConfigFile {
 		out["minLength"] = 1
 	}
 
 	return out
-}
-
-func refusesAnEmptyText(property map[string]any) bool {
-	if IsPath(property) || property["format"] == FormatConfigFile {
-		return true
-	}
-
-	return property["x-secret"] == true && property["type"] == "string" && property["format"] == nil && property["enum"] == nil
 }
 
 func (t Tool) Command(name string) (Command, bool) {
@@ -104,6 +97,12 @@ func (t Tool) validate(cell string) error {
 	for _, name := range sortedKeys(t.Parameters) {
 		if !parameterNamePattern.MatchString(name) {
 			return fmt.Errorf("parameter %q of tool %q is not camel case", name, t.Name)
+		}
+	}
+
+	for _, name := range t.General {
+		if _, declared := t.Parameters[name]; !declared {
+			return fmt.Errorf("general names parameter %q, which tool %q does not declare", name, t.Name)
 		}
 	}
 

@@ -6,9 +6,3 @@ Emits the OpenFGA module of one service from its authz.yaml. It writes the modul
 
 ## Fields
 
-### `note`
-
-- **Type:** `string`
-- **Required:** No
-- **Description:** Unused. The engine has no configuration. The model it receives carries everything.
-

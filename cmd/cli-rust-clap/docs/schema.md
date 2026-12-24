@@ -6,9 +6,3 @@ Emits clap dispatchers in rust for the cli kind - the same behavior contract as 
 
 ## Fields
 
-### `note`
-
-- **Type:** `string`
-- **Required:** No
-- **Description:** Unused. The engine has no configuration; the model it receives carries everything.
-

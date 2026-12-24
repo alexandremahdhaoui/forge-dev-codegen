@@ -3,6 +3,8 @@ package configgen
 import (
 	"fmt"
 	"go/format"
+	"slices"
+	"strings"
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -49,7 +51,16 @@ func emitGo(pkg string, b Binary) (File, error) {
 var goFuncs = template.FuncMap{
 	"pascal": rustname.Pascal,
 	"quote":  Quote,
-	"flags":  secretFlags,
+	"flags": func(keys []Key) string {
+		flags := make([]string, 0, len(keys))
+		for _, key := range keys {
+			flags = append(flags, "--"+key.Flag)
+		}
+
+		slices.Sort(flags)
+
+		return strings.Join(flags, ", ")
+	},
 	"gotype": func(t Type) string {
 		switch t {
 		case TypeInt:
@@ -79,6 +90,9 @@ import (
 	"strings"
 {{- if .NeedTime}}
 	"time"
+{{- end}}
+{{- if .Secrets}}
+	"unicode/utf8"
 {{- end}}
 )
 
@@ -150,22 +164,27 @@ func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 			return c, fmt.Errorf("resolving {{.Name}}: the secret is empty")
 		}
 {{- end}}
+{{- if .Secret}}
+		if raw != "" && utf8.RuneCountInString(raw) < {{.Shortest}} {
+			return c, fmt.Errorf("resolving {{.Name}}: {{.TooShort}}")
+		}
+{{- end}}
 {{- if eq (gotype .Type) "int"}}
 		n, err := strconv.Atoi(raw)
 		if err != nil {
-			return c, {{if .Secret}}fmt.Errorf("parsing {{.Name}} hidden as int"){{else}}fmt.Errorf("parsing {{.Name}} %q as int: %w", raw, err){{end}}
+			return c, {{if .Hidden}}fmt.Errorf("parsing {{.Name}} hidden as int"){{else}}fmt.Errorf("parsing {{.Name}} %q as int: %w", raw, err){{end}}
 		}
 		c.{{pascal .Name}} = n
 {{- else if eq (gotype .Type) "bool"}}
 		b, err := strconv.ParseBool(raw)
 		if err != nil {
-			return c, {{if .Secret}}fmt.Errorf("parsing {{.Name}} hidden as bool"){{else}}fmt.Errorf("parsing {{.Name}} %q as bool: %w", raw, err){{end}}
+			return c, {{if .Hidden}}fmt.Errorf("parsing {{.Name}} hidden as bool"){{else}}fmt.Errorf("parsing {{.Name}} %q as bool: %w", raw, err){{end}}
 		}
 		c.{{pascal .Name}} = b
 {{- else if eq (gotype .Type) "time.Duration"}}
 		d, err := time.ParseDuration(raw)
 		if err != nil {
-			return c, {{if .Secret}}fmt.Errorf("parsing {{.Name}} hidden as duration"){{else}}fmt.Errorf("parsing {{.Name}} %q as duration: %w", raw, err){{end}}
+			return c, {{if .Hidden}}fmt.Errorf("parsing {{.Name}} hidden as duration"){{else}}fmt.Errorf("parsing {{.Name}} %q as duration: %w", raw, err){{end}}
 		}
 		c.{{pascal .Name}} = d
 {{- else}}
@@ -212,15 +231,10 @@ func parseFlags(args []string, known map[string]bool) (map[string]string, error)
 		isBool, declared := known[name]
 		if !declared {
 {{- if .Secrets}}
-			for _, secret := range []string{ {{- flags .Secrets -}} } {
-				if strings.HasPrefix(name, secret) {
-					name = secret + " hidden"
-
-					break
-				}
-			}
-{{end}}
+			return nil, fmt.Errorf("checking flags: the name of an unknown flag is hidden, the flags are {{flags .Binary.Config}}: %w", ErrUnknownFlag)
+{{- else}}
 			return nil, fmt.Errorf("checking flag %q: %w", name, ErrUnknownFlag)
+{{- end}}
 		}
 
 		switch {

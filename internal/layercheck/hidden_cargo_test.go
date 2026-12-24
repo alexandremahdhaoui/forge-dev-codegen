@@ -223,15 +223,19 @@ func TestTwoCopiesOfOneCrateThatShareATargetDirectoryCompileTheirLibrariesOnce(t
 		}
 	}
 
-	for _, run := range []string{"layer-types", "layer-controller", "layer-adapter", "layer-driver"} {
+	const twoCopiesInTwoForms, twoCopiesWithClippy = 4, 6
+
+	for run, want := range map[string]int{
+		"layer-types": twoCopiesInTwoForms, "layer-controller": twoCopiesInTwoForms, "layer-adapter": twoCopiesInTwoForms, "layer-driver": twoCopiesWithClippy,
+	} {
 		places := filepath.Join(target, "layer-check", run, "debug", ".fingerprint")
 
 		if found, err := filepath.Glob(filepath.Join(places, "shelf-*")); err != nil || len(found) != 1 {
 			t.Errorf("the run %s compiled the library %d times, want once: %v", run, len(found), err)
 		}
 
-		if found, err := filepath.Glob(filepath.Join(places, "hello-*")); err != nil || len(found) != 4 {
-			t.Errorf("the run %s keeps %d places for two copies in two forms, want 4: %v", run, len(found), err)
+		if found, err := filepath.Glob(filepath.Join(places, "hello-*")); err != nil || len(found) != want {
+			t.Errorf("the run %s keeps %d places for two copies, want %d: %v", run, len(found), want, err)
 		}
 	}
 }

@@ -5,9 +5,11 @@ use crate::cli::types::input::InviteInput;
 
 impl InviteController for InviteControllerImpl {
     fn run(&self, input: &InviteInput) -> Result<String, CommandError> {
-        Ok(format!(
+        let answer = format!(
             "{} seats for {} and {:?}\n",
             input.pin, input.name, input.guests
-        ))
+        );
+
+        Ok(if input.loud { answer.to_uppercase() } else { answer })
     }
 }

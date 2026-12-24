@@ -5,6 +5,7 @@ static PROGRAM: Program = Program {
     name: "keys",
     version: "1.0.0",
     about: "Keep keys",
+    flags: &[],
     commands: &[Command {
         name: "put",
         about: "Keep a key",

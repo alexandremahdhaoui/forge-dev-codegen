@@ -81,6 +81,7 @@
           "propertyNames": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
           "additionalProperties": { "type": "object" }
         },
+        "general": { "$ref": "#/$defs/parameterList" },
         "commands": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/command" } }
       }
     },

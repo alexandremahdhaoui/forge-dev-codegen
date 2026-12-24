@@ -8,7 +8,6 @@ provides:
       name: preview
       parameters:
       - apiToken
-      - configFile
       - homeDir
       - memoDir
       - mood
@@ -24,7 +23,6 @@ provides:
       - title
       name: show
       parameters:
-      - configFile
       - homeDir
       - memoDir
       - stateDir
@@ -45,7 +43,6 @@ provides:
       name: write
       parameters:
       - apiToken
-      - configFile
       - homeDir
       - memoDir
       - mood
@@ -57,6 +54,11 @@ provides:
       settings:
       - memoDir
     description: Keep one short text for each day
+    general:
+    - configFile
+    - homeDir
+    - memoDir
+    - stateDir
     name: memo
     parameters:
       apiToken:

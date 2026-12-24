@@ -23,6 +23,8 @@ const (
 )
 
 func Emit(language, pkg string, b Binary) (File, error) {
+	b.Config, b.Resolved = hiddenBesideASecret(b.Config), hiddenBesideASecret(b.Resolved)
+
 	switch language {
 	case "", LangGo:
 		return emitGo(pkg, b)
@@ -38,6 +40,16 @@ func Emit(language, pkg string, b Binary) (File, error) {
 	}
 }
 
+func hiddenBesideASecret(all []Key) []Key {
+	keys, hidden := slices.Clone(all), slices.ContainsFunc(all, func(k Key) bool { return k.Secret })
+
+	for i := range keys {
+		keys[i].Hidden = hidden
+	}
+
+	return keys
+}
+
 func refuseRustOnly(language string, b Binary) error {
 	if len(b.Commands) > 0 {
 		return fmt.Errorf("the Spec schema names x-commands and the %s emitter has no such rule yet", language)
@@ -47,9 +59,11 @@ func refuseRustOnly(language string, b Binary) error {
 		feature := ""
 
 		switch {
+		case k.General:
+			feature = "x-general"
 		case k.RequiredWhen != nil:
 			feature = "x-required-when"
-		case k.Filled:
+		case k.Filled && !k.Secret:
 			feature = "minLength"
 		case k.Type == TypeEnum:
 			feature = "enum"
@@ -78,6 +92,10 @@ func render(tmpl *template.Template, path string, data map[string]any) (File, er
 	}
 
 	return File{Path: path, Content: buf.String()}, nil
+}
+
+func (k Key) TooShort() string {
+	return fmt.Sprintf("the secret is shorter than %d characters, a short text is easy to guess and can stand inside an ordinary word", k.Shortest)
 }
 
 func (b Binary) Secrets() []Key {

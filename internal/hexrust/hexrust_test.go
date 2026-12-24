@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -619,7 +620,7 @@ func specRequired(t *testing.T, spec string) []string {
 		t.Fatalf("parsing the config spec: %v\n%s", err, spec)
 	}
 
-	return doc.Components.Schemas["Spec"].Required
+	return slices.DeleteFunc(doc.Components.Schemas["Spec"].Required, func(key string) bool { return key == cellmanifest.HomeDir })
 }
 
 type specCondition struct {

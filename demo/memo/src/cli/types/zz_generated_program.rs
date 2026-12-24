@@ -4,6 +4,7 @@ pub struct Program {
     pub name: &'static str,
     pub version: &'static str,
     pub about: &'static str,
+    pub flags: &'static [Flag],
     pub commands: &'static [Command],
 }
 

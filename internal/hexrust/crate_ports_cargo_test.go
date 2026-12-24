@@ -32,6 +32,7 @@ http-body-util = { version = "0.1", features = ["channel"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 rusqlite = { version = "0.40", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
+serde-saphyr = "3.1"
 serde_json = "1"
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
@@ -251,7 +252,7 @@ fn the_loader_refuses_a_waiting_key_by_name_while_the_choice_names_its_adapter()
 
     assert_eq!(
         error.to_string(),
-        "resolving ticket_verifier_secret_id when ticket_verifier is ticket_verifier_secret: set it with --ticket-verifier-secret-id or SONGE_HELLO_NODE_TICKET_VERIFIER_SECRET_ID"
+        "resolving ticket_verifier_secret_id when ticket_verifier is ticket_verifier_secret: set it with --ticket-verifier-secret-id, SONGE_HELLO_NODE_TICKET_VERIFIER_SECRET_ID or the config file"
     );
 }
 

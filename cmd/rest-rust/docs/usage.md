@@ -237,8 +237,8 @@ of an `x-store` schema, the subscribe port of the operation's own
 stream, a port some operation declares, or a port another cell
 provides. A declaration is an object naming a `kind`. A port kind is the
 ready definition of a port. The name of a kind is the action the port
-performs. The kinds of a server are `countUp`, `readClock`, `readConfig`
-and `verifyToken`, and `internal/portkinds` holds one directory for each.
+performs. The kinds of a server are `countUp`, `createUuid`, `readClock`,
+`readConfig` and `verifyToken`, and `internal/portkinds` holds one directory for each.
 
 ```yaml
 x-ports:
@@ -281,6 +281,24 @@ crate and the file.
 A `countUp` port answers the next number on every call and never fails,
 so its method answers a bare `u64` and the controller error gets no arm
 for it. The `memory` adapter starts at one.
+
+A `createUuid` port answers a new uuid of version 4 on every call and never
+fails. The trait carries one method, `fn create(&self) -> String`. The adapter
+`system` answers random uuids and needs the crate `uuid` with the feature
+`v4`. The adapter `memory` answers `00000000-0000-4000-8000-000000000001`
+first and then counts up, so a vector reads the same ids on every run. A
+`createUuid` port has no settings, so it has no `spec`.
+
+```yaml
+x-ports:
+  - kind: createUuid
+    name: GreetingIds
+    adapters: [memory, system]
+```
+
+Clippy refuses `Uuid::new_v4` and every other source of random values in
+types, ports and controllers, and layer-check refuses them in drivers. A
+controller creates an id only through this port.
 
 A `readClock` adapter is `memory` or `system`. The memory clock starts at the
 moment its configuration names and steps one unit per call, so a vector
@@ -728,6 +746,10 @@ because a deletion is final and a running service holds the file open.
 - Delete the file, when no row must stay. Delete the files with the
   endings `-wal` and `-shm` beside it too. The next start opens an empty
   file, and no plain text is left.
+
+A stored secret follows other rules than a config secret. A config secret is a
+value that a program reads at its start, and it has at least 8 characters. The
+guide of configgen-gen holds the rules for a config secret.
 
 The engine refuses `x-secret` by name in these places:
 

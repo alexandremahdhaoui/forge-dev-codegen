@@ -6,9 +6,3 @@ Emits a fastapi server in python for the rest-api kind - the paths are the surfa
 
 ## Fields
 
-### `note`
-
-- **Type:** `string`
-- **Required:** No
-- **Description:** Unused. The engine has no configuration; the model it receives carries everything.
-

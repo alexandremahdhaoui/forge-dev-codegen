@@ -25,7 +25,7 @@ import (
 
 const commands = `
 parameters:
-  configFile: { type: string, format: config-file, default: "{homeDir}/config.yaml", description: Values }
+  configFile: { default: "{homeDir}/config.yaml" }
   editor: { type: string, format: program, default: vi, description: Editor }
   homeDir: { type: string, format: directory, x-env: HOME, description: Home directory }
   noteDir: { type: string, format: directory, default: "{homeDir}/notes", description: Notes }
@@ -77,13 +77,13 @@ func TestACaseHoldsTheDirectoryTheCommandAndTheExpectation(t *testing.T) {
 	text := "new\n"
 	want := []vectorcase.Case{
 		{
-			Name: "edit_starts_the_editor", Line: 1, Run: []string{"edit", "--text=b"}, Stdin: "y\n", Stdout: "Done\n",
+			Name: "edit_starts_the_editor", Line: 1, Command: "edit", Run: []string{"edit", "--text=b"}, Stdin: "y\n", Stdout: "Done\n",
 			Given:   map[string][]string{"text": {"b"}},
 			Files:   []vectorcase.File{{Path: "editor", Text: "#!/bin/sh\n"}, {Path: "noteDir/a.txt", Text: "old\n"}},
 			Changed: []vectorcase.Change{{Path: "noteDir/a.txt"}, {Path: "noteDir/deep/b.txt", Text: &text}},
 			Modes:   map[string]string{"noteDir/deep/b.txt": "600"},
 		},
-		{Name: "edit_again", Line: 13, After: "edit_starts_the_editor", Run: []string{"edit"}, Given: map[string][]string{}, Stderr: "no\n", Exit: 1},
+		{Name: "edit_again", Line: 13, After: "edit_starts_the_editor", Command: "edit", Run: []string{"edit"}, Given: map[string][]string{}, Stderr: "no\n", Exit: 1},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got  %+v\nwant %+v", got, want)
@@ -114,6 +114,34 @@ func TestTheWordsOfARunAreReadLikeTheGeneratedParserReadsThem(t *testing.T) {
 
 			if c := got[1]; !reflect.DeepEqual(c.Given, test.given) || c.Help != test.help {
 				t.Fatalf("got %q with help %t, want %q with help %t", c.Given, c.Help, test.given, test.help)
+			}
+		})
+	}
+}
+
+func TestTheFlagOfTheWholeToolStandsBeforeOrAfterTheCommand(t *testing.T) {
+	for run, test := range map[string]struct {
+		given map[string][]string
+		want  string
+	}{
+		"--note-dir, edit, edit, --text=b": {map[string][]string{"note-dir": {"edit"}, "text": {"b"}}, ""},
+		"--note-dir=a, edit, --editor=vim": {map[string][]string{"note-dir": {"a"}, "editor": {"vim"}}, ""},
+		"--text=b, edit":                   {nil, `run holds "--text=b" before the command, the flags of the whole tool are --config-file, --editor, --home-dir, --note-dir, --state-dir`},
+		"--note-dir=a, edit, --note-dir=a": {nil, "run holds --note-dir before and after the command, and the program refuses a flag in both places"},
+		"--note-dir, edit":                 {nil, "run names no command, the commands are edit"},
+	} {
+		t.Run(run, func(t *testing.T) {
+			got, err := vectorcase.Read([]byte(strings.Replace(sample, "run: [edit]", "run: ["+run+"]", 1)), declared(t))
+
+			switch {
+			case test.want != "":
+				if err == nil || !strings.HasSuffix(err.Error(), test.want) {
+					t.Fatalf("got %v, want %s", err, test.want)
+				}
+			case err != nil:
+				t.Fatalf("reading the cases: %v", err)
+			case got[1].Command != "edit" || !reflect.DeepEqual(got[1].Given, test.given):
+				t.Fatalf("got the command %q with %q, want %q", got[1].Command, got[1].Given, test.given)
 			}
 		})
 	}

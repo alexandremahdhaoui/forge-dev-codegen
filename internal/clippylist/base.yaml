@@ -1,3 +1,26 @@
+files:
+  - std::fs::File
+  - std::fs::canonicalize
+  - std::fs::hard_link
+  - std::fs::read_dir
+  - std::fs::read_link
+  - std::fs::remove_dir
+  - std::fs::remove_dir_all
+  - std::fs::set_times
+  - std::fs::set_times_nofollow
+  - std::fs::soft_link
+  - std::os::unix::fs::chown
+  - std::os::unix::fs::chroot
+  - std::os::unix::fs::fchown
+  - std::os::unix::fs::lchown
+  - std::os::unix::fs::symlink
+  - tokio::fs::canonicalize
+  - tokio::fs::hard_link
+  - tokio::fs::read_dir
+  - tokio::fs::read_link
+  - tokio::fs::remove_dir
+  - tokio::fs::remove_dir_all
+  - tokio::fs::symlink
 owns:
   - reqwest::Client
   - reqwest::Client::builder
@@ -19,16 +42,6 @@ owns:
   - std::env::vars_os
   - std::eprint!
   - std::eprintln!
-  - std::fs::File
-  - std::fs::canonicalize
-  - std::fs::hard_link
-  - std::fs::read_dir
-  - std::fs::read_link
-  - std::fs::remove_dir
-  - std::fs::remove_dir_all
-  - std::fs::set_times
-  - std::fs::set_times_nofollow
-  - std::fs::soft_link
   - std::io::pipe
   - std::io::stderr
   - std::io::stdin
@@ -41,11 +54,6 @@ owns:
   - std::net::ToSocketAddrs::to_socket_addrs
   - std::net::UdpSocket
   - std::net::UdpSocket::bind
-  - std::os::unix::fs::chown
-  - std::os::unix::fs::chroot
-  - std::os::unix::fs::fchown
-  - std::os::unix::fs::lchown
-  - std::os::unix::fs::symlink
   - std::os::unix::net::UnixDatagram
   - std::os::unix::net::UnixDatagram::bind
   - std::os::unix::net::UnixDatagram::bind_addr
@@ -80,13 +88,6 @@ owns:
   - std::thread::sleep_ms
   - std::thread::spawn
   - std::thread::yield_now
-  - tokio::fs::canonicalize
-  - tokio::fs::hard_link
-  - tokio::fs::read_dir
-  - tokio::fs::read_link
-  - tokio::fs::remove_dir
-  - tokio::fs::remove_dir_all
-  - tokio::fs::symlink
   - tokio::net::TcpListener::bind
   - tokio::net::TcpStream::connect
   - tokio::net::UdpSocket::bind

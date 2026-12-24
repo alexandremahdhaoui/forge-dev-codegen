@@ -19,6 +19,7 @@ import (
 	"fmt"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 )
 
@@ -61,6 +62,10 @@ func NewHandlers() Handlers {
 				Helpers: helpers,
 			})
 			if err != nil {
+				return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
+			}
+
+			if err := portkinds.CheckCratesOf(input.SrcDir, "the config file of the program", []string{"serde", "serde-saphyr"}); err != nil {
 				return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
 			}
 

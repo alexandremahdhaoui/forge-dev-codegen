@@ -21,6 +21,36 @@ static PROGRAM: Program = Program {
     name: "memo",
     version: env!("CARGO_PKG_VERSION"),
     about: "Keep one short text for each day",
+    flags: &[
+        Flag {
+            name: "config-file",
+            value: "FILE",
+            switch: false,
+            secret: false,
+            help: "File that holds values for the parameters [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]",
+        },
+        Flag {
+            name: "home-dir",
+            value: "DIRECTORY",
+            switch: false,
+            secret: false,
+            help: "Home directory of the user [env: HOME] [required by the commands that use it]",
+        },
+        Flag {
+            name: "memo-dir",
+            value: "DIRECTORY",
+            switch: false,
+            secret: false,
+            help: "Directory that holds the memos [env: MEMO_MEMO_DIR] [default: {homeDir}/memos]",
+        },
+        Flag {
+            name: "state-dir",
+            value: "DIRECTORY",
+            switch: false,
+            secret: false,
+            help: "Directory that holds the lock, the log and the list of written files [env: MEMO_STATE_DIR] [default: {homeDir}/.local/state/memo]",
+        },
+    ],
     commands: &[
         Command {
             name: "preview",
@@ -28,69 +58,41 @@ static PROGRAM: Program = Program {
             arguments: &[
             ],
             flags: &[
-                Flag {
-                    name: "api-token",
-                    value: "TEXT",
-                    switch: false,
-                    secret: true,
-                    help: "Token that the memo carries [env: MEMO_API_TOKEN] [required]",
-                },
-                Flag {
-                    name: "config-file",
-                    value: "FILE",
-                    switch: false,
-                    secret: false,
-                    help: "File that holds values for the parameters [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]",
-                },
-                Flag {
-                    name: "home-dir",
-                    value: "DIRECTORY",
-                    switch: false,
-                    secret: false,
-                    help: "Home directory of the user [env: HOME] [required]",
-                },
-                Flag {
-                    name: "memo-dir",
-                    value: "DIRECTORY",
-                    switch: false,
-                    secret: false,
-                    help: "Directory that holds the memos [env: MEMO_MEMO_DIR] [default: {homeDir}/memos]",
-                },
-                Flag {
-                    name: "mood",
-                    value: "calm|loud",
-                    switch: false,
-                    secret: false,
-                    help: "Way to write the text [env: MEMO_MOOD] [default: calm]",
-                },
-                Flag {
-                    name: "state-dir",
-                    value: "DIRECTORY",
-                    switch: false,
-                    secret: false,
-                    help: "Directory that holds the lock, the log and the list of written files [env: MEMO_STATE_DIR] [default: {homeDir}/.local/state/memo]",
-                },
-                Flag {
-                    name: "tags",
-                    value: "TEXT",
-                    switch: false,
-                    secret: false,
-                    help: "Words that help to find the memo [repeat the flag for more entries] [env: MEMO_TAGS] [default: empty]",
-                },
-                Flag {
-                    name: "text",
-                    value: "TEXT",
-                    switch: false,
-                    secret: false,
-                    help: "Text of the memo [env: MEMO_TEXT] [required]",
-                },
-                Flag {
-                    name: "title",
-                    value: "TEXT",
-                    switch: false,
-                    secret: false,
-                    help: "Name of the memo [env: MEMO_TITLE] [default: today]",
-                },
+        Flag {
+            name: "api-token",
+            value: "TEXT",
+            switch: false,
+            secret: true,
+            help: "Token that the memo carries [env: MEMO_API_TOKEN] [required]",
+        },
+        Flag {
+            name: "mood",
+            value: "calm|loud",
+            switch: false,
+            secret: false,
+            help: "Way to write the text [env: MEMO_MOOD] [default: calm]",
+        },
+        Flag {
+            name: "tags",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "Words that help to find the memo [repeat the flag for more entries] [env: MEMO_TAGS] [default: empty]",
+        },
+        Flag {
+            name: "text",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "Text of the memo [env: MEMO_TEXT] [required]",
+        },
+        Flag {
+            name: "title",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "Name of the memo [env: MEMO_TITLE] [default: today]",
+        },
             ],
             asks: false,
         },
@@ -108,55 +110,27 @@ static PROGRAM: Program = Program {
                 },
             ],
             flags: &[
-                Flag {
-                    name: "config-file",
-                    value: "FILE",
-                    switch: false,
-                    secret: false,
-                    help: "File that holds values for the parameters [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]",
-                },
-                Flag {
-                    name: "home-dir",
-                    value: "DIRECTORY",
-                    switch: false,
-                    secret: false,
-                    help: "Home directory of the user [env: HOME] [required]",
-                },
-                Flag {
-                    name: "memo-dir",
-                    value: "DIRECTORY",
-                    switch: false,
-                    secret: false,
-                    help: "Directory that holds the memos [env: MEMO_MEMO_DIR] [default: {homeDir}/memos]",
-                },
-                Flag {
-                    name: "memo-store",
-                    value: "TEXT",
-                    switch: false,
-                    secret: false,
-                    help: "Which MemoStore adapter to build, one of memory, sqlite [env: MEMO_MEMO_STORE] [default: sqlite]",
-                },
-                Flag {
-                    name: "memory-capacity",
-                    value: "INTEGER",
-                    switch: false,
-                    secret: false,
-                    help: "How many memo rows the memory store holds before it refuses a new one [env: MEMO_MEMORY_CAPACITY] [default: 100]",
-                },
-                Flag {
-                    name: "sqlite-path",
-                    value: "TEXT",
-                    switch: false,
-                    secret: false,
-                    help: "The sqlite file the memo store opens [env: MEMO_SQLITE_PATH] [default: :memory:]",
-                },
-                Flag {
-                    name: "state-dir",
-                    value: "DIRECTORY",
-                    switch: false,
-                    secret: false,
-                    help: "Directory that holds the lock, the log and the list of written files [env: MEMO_STATE_DIR] [default: {homeDir}/.local/state/memo]",
-                },
+        Flag {
+            name: "memo-store",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "Which MemoStore adapter to build, one of memory, sqlite [env: MEMO_MEMO_STORE] [default: sqlite]",
+        },
+        Flag {
+            name: "memory-capacity",
+            value: "INTEGER",
+            switch: false,
+            secret: false,
+            help: "How many memo rows the memory store holds before it refuses a new one [env: MEMO_MEMORY_CAPACITY] [default: 100]",
+        },
+        Flag {
+            name: "sqlite-path",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "The sqlite file the memo store opens [env: MEMO_SQLITE_PATH] [default: :memory:]",
+        },
             ],
             asks: false,
         },
@@ -166,69 +140,41 @@ static PROGRAM: Program = Program {
             arguments: &[
             ],
             flags: &[
-                Flag {
-                    name: "api-token",
-                    value: "TEXT",
-                    switch: false,
-                    secret: true,
-                    help: "Token that the memo carries [env: MEMO_API_TOKEN] [required]",
-                },
-                Flag {
-                    name: "config-file",
-                    value: "FILE",
-                    switch: false,
-                    secret: false,
-                    help: "File that holds values for the parameters [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]",
-                },
-                Flag {
-                    name: "home-dir",
-                    value: "DIRECTORY",
-                    switch: false,
-                    secret: false,
-                    help: "Home directory of the user [env: HOME] [required]",
-                },
-                Flag {
-                    name: "memo-dir",
-                    value: "DIRECTORY",
-                    switch: false,
-                    secret: false,
-                    help: "Directory that holds the memos [env: MEMO_MEMO_DIR] [default: {homeDir}/memos]",
-                },
-                Flag {
-                    name: "mood",
-                    value: "calm|loud",
-                    switch: false,
-                    secret: false,
-                    help: "Way to write the text [env: MEMO_MOOD] [default: calm]",
-                },
-                Flag {
-                    name: "state-dir",
-                    value: "DIRECTORY",
-                    switch: false,
-                    secret: false,
-                    help: "Directory that holds the lock, the log and the list of written files [env: MEMO_STATE_DIR] [default: {homeDir}/.local/state/memo]",
-                },
-                Flag {
-                    name: "tags",
-                    value: "TEXT",
-                    switch: false,
-                    secret: false,
-                    help: "Words that help to find the memo [repeat the flag for more entries] [env: MEMO_TAGS] [default: empty]",
-                },
-                Flag {
-                    name: "text",
-                    value: "TEXT",
-                    switch: false,
-                    secret: false,
-                    help: "Text of the memo [env: MEMO_TEXT] [required]",
-                },
-                Flag {
-                    name: "title",
-                    value: "TEXT",
-                    switch: false,
-                    secret: false,
-                    help: "Name of the memo [env: MEMO_TITLE] [default: today]",
-                },
+        Flag {
+            name: "api-token",
+            value: "TEXT",
+            switch: false,
+            secret: true,
+            help: "Token that the memo carries [env: MEMO_API_TOKEN] [required]",
+        },
+        Flag {
+            name: "mood",
+            value: "calm|loud",
+            switch: false,
+            secret: false,
+            help: "Way to write the text [env: MEMO_MOOD] [default: calm]",
+        },
+        Flag {
+            name: "tags",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "Words that help to find the memo [repeat the flag for more entries] [env: MEMO_TAGS] [default: empty]",
+        },
+        Flag {
+            name: "text",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "Text of the memo [env: MEMO_TEXT] [required]",
+        },
+        Flag {
+            name: "title",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "Name of the memo [env: MEMO_TITLE] [default: today]",
+        },
             ],
             asks: true,
         },
@@ -238,55 +184,41 @@ static PROGRAM: Program = Program {
             arguments: &[
             ],
             flags: &[
-                Flag {
-                    name: "config-file",
-                    value: "FILE",
-                    switch: false,
-                    secret: false,
-                    help: "File that holds values for the parameters [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]",
-                },
-                Flag {
-                    name: "driver-rest",
-                    value: "true|false",
-                    switch: true,
-                    secret: false,
-                    help: "Whether the rest driver starts [env: MEMO_DRIVER_REST] [default: true]",
-                },
-                Flag {
-                    name: "home-dir",
-                    value: "DIRECTORY",
-                    switch: false,
-                    secret: false,
-                    help: "Home directory of the user [env: HOME] [required]",
-                },
-                Flag {
-                    name: "memo-store",
-                    value: "TEXT",
-                    switch: false,
-                    secret: false,
-                    help: "Which MemoStore adapter to build, one of memory, sqlite [env: MEMO_MEMO_STORE] [default: sqlite]",
-                },
-                Flag {
-                    name: "memory-capacity",
-                    value: "INTEGER",
-                    switch: false,
-                    secret: false,
-                    help: "How many memo rows the memory store holds before it refuses a new one [env: MEMO_MEMORY_CAPACITY] [default: 100]",
-                },
-                Flag {
-                    name: "rest-addr",
-                    value: "TEXT",
-                    switch: false,
-                    secret: false,
-                    help: "The host and port the http driver binds [env: MEMO_REST_ADDR] [default: 127.0.0.1:0]",
-                },
-                Flag {
-                    name: "sqlite-path",
-                    value: "TEXT",
-                    switch: false,
-                    secret: false,
-                    help: "The sqlite file the memo store opens [env: MEMO_SQLITE_PATH] [default: :memory:]",
-                },
+        Flag {
+            name: "driver-rest",
+            value: "true|false",
+            switch: true,
+            secret: false,
+            help: "Whether the rest driver starts [env: MEMO_DRIVER_REST] [default: true]",
+        },
+        Flag {
+            name: "memo-store",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "Which MemoStore adapter to build, one of memory, sqlite [env: MEMO_MEMO_STORE] [default: sqlite]",
+        },
+        Flag {
+            name: "memory-capacity",
+            value: "INTEGER",
+            switch: false,
+            secret: false,
+            help: "How many memo rows the memory store holds before it refuses a new one [env: MEMO_MEMORY_CAPACITY] [default: 100]",
+        },
+        Flag {
+            name: "rest-addr",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "The host and port the http driver binds [env: MEMO_REST_ADDR] [default: 127.0.0.1:0]",
+        },
+        Flag {
+            name: "sqlite-path",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "The sqlite file the memo store opens [env: MEMO_SQLITE_PATH] [default: :memory:]",
+        },
             ],
             asks: false,
         },
@@ -349,9 +281,7 @@ fn run_preview(arguments: &[String]) -> anyhow::Result<()> {
     let state = Arc::new(tool::controller::changes_run::StateControllerImpl::new(run.clone()));
     let controller = Arc::new(tool::controller::write_impl::WriteChangesControllerImpl::new(controller, run, settings));
 
-    let screen = tool::driver::screen::Screen::new(Some(
-        [vec![config.api_token.clone()]].concat(),
-    ));
+    let screen = tool::driver::screen::Screen::new(Some(vec![config.api_token.clone()]));
 
     let input = tool::types::input::WriteInput {
         api_token: config.api_token.clone(),
@@ -431,9 +361,7 @@ fn run_write(arguments: &[String], force: bool) -> anyhow::Result<()> {
     let state = Arc::new(tool::controller::changes_run::StateControllerImpl::new(run.clone()));
     let controller = Arc::new(tool::controller::write_impl::WriteChangesControllerImpl::new(controller, run, settings));
 
-    let screen = tool::driver::screen::Screen::new(Some(
-        [vec![config.api_token.clone()]].concat(),
-    ));
+    let screen = tool::driver::screen::Screen::new(Some(vec![config.api_token.clone()]));
 
     let input = tool::types::input::WriteInput {
         api_token: config.api_token.clone(),

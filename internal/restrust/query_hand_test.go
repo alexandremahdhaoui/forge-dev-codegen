@@ -1289,7 +1289,7 @@ func TestAnXPortsDeclarationOfAnyKindButTheDeclaredOnesIsRefusedByName(t *testin
 			broken := strings.Replace(queriedSpec, clockDeclaration, tc.replace, 1)
 
 			_, err := restrust.Generate([]byte(broken), restrust.Options{Service: "songe-hello"})
-			if err == nil || !strings.Contains(err.Error(), "the kinds are countUp, readClock, readConfig, verifyToken") {
+			if err == nil || !strings.Contains(err.Error(), "the kinds are countUp, createUuid, readClock, readConfig, verifyToken") {
 				t.Fatalf("want the kinds named, got %v", err)
 			}
 		})

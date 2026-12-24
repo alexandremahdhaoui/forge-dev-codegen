@@ -116,7 +116,7 @@ func TestAPortOfACommandThatNamesNoParameterOfTheToolIsRefusedNamingTheAllowedVa
 func TestAKindOfACommandInAServerIsRefusedNamingTheKindsOfAServer(t *testing.T) {
 	_, err := embeddedTable(t).Resolve(Rust, layoutports.Spec{Name: "Files", Kind: "writeFile", Adapters: &[]string{"system"}}, nil)
 
-	want := `port "Files" is of kind "writeFile", which belongs to a command, the kinds of a server are countUp, readClock, readConfig, verifyToken`
+	want := `port "Files" is of kind "writeFile", which belongs to a command, the kinds of a server are countUp, createUuid, readClock, readConfig, verifyToken`
 	if err == nil || err.Error() != want {
 		t.Fatalf("want the refusal %q, got %v", want, err)
 	}

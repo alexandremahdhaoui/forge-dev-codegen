@@ -24,33 +24,23 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 )
 
-const secretText = "hunter2"
-
-const secretSpec = `
-apiKey: { type: string, x-secret: true }
-configFile: { type: string, format: config-file, default: "{homeDir}/config.yaml" }
-delay: { type: string, format: duration, default: 5s, x-secret: true }
-greeting: { type: string, default: hello }
-homeDir: { type: string, x-env: DEMO_HOME }
-labels: { type: object, additionalProperties: { type: string }, default: {}, x-secret: true }
-loud: { type: boolean, default: false, x-secret: true }
-mode: { type: string, enum: [fast, slow], default: fast, x-secret: true }
-names: { type: object, additionalProperties: { type: string }, default: {} }
-pace: { type: string, enum: [calm, loud], default: calm }
-pause: { type: string, format: duration, default: 5s }
-pin: { type: integer, default: 1, x-secret: true }
-quiet: { type: boolean, default: false }
-size: { type: integer, default: 1 }
-tags: { type: array, items: { type: string }, default: [], x-secret: true }
-words: { type: array, items: { type: string }, default: [] }
-`
+const secretText = "hunter2-of-the-user"
 
 const plainSecretSpec = `
 apiKey: { type: string, x-secret: true }
-delay: { type: string, format: duration, default: 5s, x-secret: true }
 greeting: { type: string, default: hello }
-loud: { type: boolean, default: false, x-secret: true }
-pin: { type: integer, default: 1, x-secret: true }
+pause: { type: string, format: duration, default: 5s }
+quiet: { type: boolean, default: false }
+size: { type: integer, default: 1 }
+token: { type: string, minLength: 12, x-secret: true }
+`
+
+const secretSpec = plainSecretSpec + `
+configFile: { type: string, format: config-file, default: "{homeDir}/config.yaml" }
+homeDir: { type: string, x-env: DEMO_HOME }
+names: { type: object, additionalProperties: { type: string }, default: {} }
+pace: { type: string, enum: [calm, loud], default: calm }
+words: { type: array, items: { type: string }, default: [] }
 `
 
 const debugMain = `mod config;
@@ -151,28 +141,53 @@ var secretRunsOfEveryLanguage = []secretRun{
 	{
 		name: "a resolved config shows the word hidden",
 		env:  []string{"DEMO_API_KEY=" + secretText, "DEMO_GREETING=shown"},
-		want: `"delay":"hidden","greeting":"shown"`,
+		want: `"greeting":"shown"`,
 	},
 	{
-		name: "a wrong number in a flag",
-		args: []string{"--api-key=" + secretText, "--pin=" + secretText},
-		want: "parsing pin hidden as int",
+		name: "a secret in the flag of a number",
+		args: []string{"--api-key=" + secretText, "--size=" + secretText},
+		want: "parsing size hidden as int",
 	},
 	{
-		name: "a wrong boolean in an environment variable",
+		name: "a secret in the variable of a boolean",
 		args: []string{"--api-key=" + secretText},
-		env:  []string{"DEMO_LOUD=" + secretText},
-		want: "parsing loud hidden as bool",
+		env:  []string{"DEMO_QUIET=" + secretText},
+		want: "parsing quiet hidden as bool",
 	},
 	{
-		name: "a wrong duration in a flag",
-		args: []string{"--api-key=" + secretText, "--delay=" + secretText},
-		want: "parsing delay hidden as duration",
+		name: "a secret in the flag of a duration",
+		args: []string{"--api-key=" + secretText, "--pause=" + secretText},
+		want: "parsing pause hidden as duration",
 	},
 	{
 		name: "a value glued to the name of its flag",
 		args: []string{"--api-key" + secretText},
-		want: `api-key hidden`,
+		want: "checking flags: the name of an unknown flag is hidden, the flags are --api-key, ",
+	},
+	{
+		name: "a secret in the place of a flag",
+		args: []string{"--api-key=" + secretText, "--" + secretText},
+		want: "checking flags: the name of an unknown flag is hidden, the flags are --api-key, ",
+	},
+	{
+		name: "a secret with seven characters",
+		args: []string{"--api-key=1234567"},
+		want: "the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word",
+	},
+	{
+		name: "a secret with eight characters that need more bytes",
+		args: []string{"--api-key=éééééééé"},
+		want: `"apiKey":"hidden"`,
+	},
+	{
+		name: "a secret below the length that its author demands",
+		args: []string{"--api-key=" + secretText, "--token=12345678901"},
+		want: "the secret is shorter than 12 characters",
+	},
+	{
+		name: "an optional secret that is set to nothing",
+		args: []string{"--api-key=" + secretText, "--token="},
+		want: `"token":"hidden"`,
 	},
 }
 
@@ -187,31 +202,26 @@ func TestTheRustLoaderNeverPrintsASecret(t *testing.T) {
 	for _, run := range append([]secretRun{
 		{
 			name: "a debug print",
-			args: append(key, "--tags="+secretText, "--labels=a="+secretText),
+			args: append(key, "--token="+secretText),
 			want: `DemoConfig { api_key: hidden, config_file: "`,
 		},
 		{name: "a secret in the place of a number", args: append(key, "--size="+secretText), want: "reading size from --size: parsing size hidden as int"},
 		{name: "a secret in the variable of a choice", args: key, env: []string{"DEMO_PACE=" + secretText}, want: "reading pace from DEMO_PACE: parsing pace hidden: the values are calm, loud"},
-		{name: "a secret in the place of a boolean", args: append(key, "--quiet="+secretText), want: "parsing quiet hidden as bool"},
-		{name: "a secret in the place of a duration", args: append(key, "--pause="+secretText), want: "parsing pause hidden as duration"},
 		{name: "a secret in the place of a map", args: append(key, "--names="+secretText), want: "parsing names hidden as map"},
 		{name: "a secret beside an empty word", args: append(key, "--words="+secretText, "--words="), want: "parsing words hidden as list: an entry of a repeated flag is empty"},
 		{name: "a secret in the entry of a number", args: key, file: "size: " + secretText + "\n", want: `entry "size": parsing size hidden as int`},
 		{name: "a secret in the entry of a choice", args: key, file: "pace: " + secretText + "\n", want: `entry "pace": parsing pace hidden: the values are calm, loud`},
 		{name: "a secret in the entry of a boolean", args: key, file: "quiet: " + secretText + "\n", want: `entry "quiet": parsing quiet hidden as bool`},
 		{name: "a secret in the entry of a duration", args: key, file: "pause: " + secretText + "\n", want: `entry "pause": parsing pause hidden as duration`},
-		{name: "a wrong choice", args: append(key, "--mode="+secretText), want: "parsing mode hidden: the values are fast, slow"},
-		{name: "an empty list entry", args: key, env: []string{"DEMO_TAGS=" + secretText + ",,b"}, want: "parsing tags hidden as list"},
-		{name: "a map entry with no name", args: append(key, "--labels="+secretText), want: "parsing labels hidden as map"},
-		{name: "a wrong number in the file", args: key, file: "pin: " + secretText + "\n", want: `entry "pin": parsing pin hidden as int`},
-		{name: "a wrong boolean in the file", args: key, file: "loud: " + secretText + "\n", want: `entry "loud": parsing loud hidden as bool`},
-		{name: "a wrong duration in the file", args: key, file: "delay: " + secretText + "\n", want: `entry "delay": parsing delay hidden as duration`},
-		{name: "a wrong choice in the file", args: key, file: "mode: " + secretText + "\n", want: `entry "mode": parsing mode hidden: the values are fast, slow`},
-		{name: "a text where a list belongs", args: key, file: "greeting: a\ntags: " + secretText + "\n", want: "line 2 column 7: the text is hidden, because the file can hold apiKey, delay, labels, loud, mode, pin, tags"},
+		{name: "an empty list entry", args: key, env: []string{"DEMO_WORDS=" + secretText + ",,b"}, want: "parsing words hidden as list"},
+		{name: "a text where a list belongs", args: key, file: "greeting: a\nwords: " + secretText + "\n", want: "line 2 column 8: the text is hidden, because the file can hold apiKey, token"},
 		{name: "a missing space after the colon", file: "apiKey:" + secretText + "\n", want: "line 1 column 1: the text is hidden"},
 		{name: "a quote that never ends", file: "apiKey: \"" + secretText + "\n", want: "the text is hidden"},
-		{name: "an unknown entry", args: key, file: "greeting: a\napiKye: " + secretText + "\n", want: `entry "apiKye": the entries are apiKey, delay, greeting, labels, loud, mode, names, pace, pause, pin, quiet, size, tags, words`},
-		{name: "an unknown entry that starts with a secret", args: key, file: "apiKey" + secretText + ": a\n", want: `entry "apiKey hidden"`},
+		{name: "an unknown entry", args: key, file: "greeting: a\napiKye: " + secretText + "\n", want: "line 2 column 1: the name of an unknown entry is hidden, because the file can hold apiKey, token: the entries are apiKey, greeting, names, pace, pause, quiet, size, token, words"},
+		{name: "an unknown entry with the name of a secret", args: key, file: secretText + ": a\n", want: "line 1 column 1: the name of an unknown entry is hidden"},
+		{name: "a secret in the flag of the config file", args: append(key, "--config-file="+secretText), want: "reading config file from --config-file: No such file or directory"},
+		{name: "a secret in the variable of the config file", args: key, env: []string{"DEMO_CONFIG_FILE=" + secretText}, want: "reading config file from DEMO_CONFIG_FILE: No such file or directory"},
+		{name: "a wrong file at the default path", args: key, file: "size: a\n", want: `reading config file {homeDir}/config.yaml: entry "size"`},
 	}, secretRunsOfEveryLanguage...) {
 		t.Run(run.name, func(t *testing.T) { run.check(t, bin) })
 	}

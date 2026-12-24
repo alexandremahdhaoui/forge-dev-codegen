@@ -3,6 +3,7 @@ package chartgen
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -62,6 +63,7 @@ type specProperty struct {
 	Default      *any          `json:"default,omitempty"`
 	Env          string        `json:"x-env,omitempty"`
 	Secret       bool          `json:"x-secret,omitempty"`
+	General      bool          `json:"x-general,omitempty"`
 	RequiredWhen *requiredWhen `json:"x-required-when,omitempty"`
 }
 
@@ -230,6 +232,8 @@ func readProperties(doc []byte) (map[string]specProperty, error) {
 	if !ok {
 		return nil, fmt.Errorf("reading the config spec: it declares no Spec schema")
 	}
+
+	maps.DeleteFunc(schema.Properties, func(_ string, property specProperty) bool { return property.General })
 
 	return schema.Properties, nil
 }

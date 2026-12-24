@@ -31,8 +31,6 @@ of each command below.
 
 ```yaml
 parameters:
-  configFile: { type: string, format: config-file, default: "{homeDir}/.config/memo/config.yaml", description: File that holds values for the parameters }
-  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
   memoDir: { type: string, format: directory, default: "{homeDir}/memos", description: Directory that holds the memos }
   text: { type: string, description: Text of the memo }
 commands:
@@ -60,11 +58,12 @@ wins over the default.
 |---|---|
 | `type` | `string`, `integer`, `boolean`, `array` or `object`, with the meaning of configgen-gen |
 | `enum` | the texts that a string accepts, the Rust type is an enum |
-| `format` | `directory`, `program`, `config-file` or `duration` |
+| `format` | `directory`, `program` or `duration` |
 | `default` | a parameter without a default is required, `{homeDir}` puts the value of another parameter into a text |
 | `description` | the text of `--help`, always required |
 | `x-env` | another name for the environment variable |
-| `x-secret` | a command that reads the parameter prints the word `hidden` in place of the value |
+| `x-secret` | a command that reads the parameter prints the word `hidden` in place of the value, only for `type: string` without `enum` and without `format` |
+| `minLength` | only for a secret, the smallest number of characters, 8 without this key and never less than 8 |
 
 A command hides only the secrets that it reads. A command that does not read
 a secret cannot recognize the value of the secret in a text that it prints.
@@ -74,8 +73,8 @@ A secret can also land in the wrong place, for example in
 shows a value that it cannot read. The error names the parameter, the source
 and the word `hidden`.
 
-An empty value of a parameter with `format: directory`, `program` or
-`config-file` is refused with the name and the source of the parameter. An
+An empty value of `configFile` and of a parameter with `format: directory` or
+`program` is refused with the name and the source of the parameter. An
 empty text of a secret is refused in the same way. An empty value of an
 ordinary string is a valid text.
 
@@ -84,8 +83,55 @@ A parameter with `format: directory` or `format: program` arrives as a
 setting of a port accepts only a parameter with the format that its kind asks
 for.
 
-A command also reads the config file parameter and every parameter that a
-default needs. `cli.yaml` does not list them again.
+### Config file
+
+Every program reads a config file, and `cli.yaml` needs no line for it. The
+generator adds two parameters.
+
+| Parameter | Flag | Variable | Default |
+|---|---|---|---|
+| `configFile` | `--config-file` | `MEMO_CONFIG_FILE` | `{homeDir}/.config/memo/config.yaml` |
+| `homeDir` | `--home-dir` | `HOME` | none |
+
+One line below `parameters` chooses another default path. The line accepts no
+other key than `default`.
+
+```yaml
+parameters:
+  configFile: { default: "{homeDir}/.memo.yaml" }
+```
+
+- A missing file at the default path is accepted.
+- A missing file that the user names with the flag or the variable is refused.
+- A program without a home directory, for example in a container, starts
+  without the config file.
+- The generator adds `homeDir` only when a default names `{homeDir}`. A
+  parameter with another name and `x-env: HOME` takes the place of `homeDir`.
+- `configFile` and `homeDir` have no entry in the config file, because the path
+  of the file depends on both.
+
+### General parameters
+
+A parameter that no command lists in `parameters` or `arguments` belongs to
+the whole tool. The flag of a general parameter works before and after the
+command, like in `kubectl`.
+
+```
+memo --memo-dir ./notes show friday
+memo show friday --memo-dir ./notes
+```
+
+- A flag in both places is refused, because one value has one place.
+- A flag of one command works only after its command. The error names the
+  command.
+- Every command accepts the flag, also a command that does not use the value.
+  A general parameter without a default is required only by the commands that
+  use the value.
+- A general parameter that a port or a default names stays out of the input of
+  the commands. `memoDir` in the example above belongs to the port.
+- A general parameter that no port and no default names reaches the input of
+  every command.
+- `--help` lists the general parameters below `General options`.
 
 ### Arguments
 
@@ -269,12 +315,15 @@ only the names of the variables.
 - a boolean in `arguments`, because a word does not say which value it turns on
 - a list or a map in `arguments` that does not stand in the last place
 - an argument with a default in front of an argument without a default
-- a parameter that no command uses
-- a secret with a default
+- a secret with a default, and a secret that is a number, a boolean, a
+  duration, a path, a list, a map or a value of `enum`
+- `minLength` below 8, and `minLength` on a parameter that is no secret
 - the parameter names `stateDir`, `force` and `help`
 - the command names `serve` and `help`
 - the error name `failed`, and an error message without a word of its own
-- a tool that changes something without a parameter that reads `HOME`
+- a parameter `homeDir` without `x-env: HOME`
+- an argument that the path of the config file depends on
+- another key than `default` in the line `configFile`
 - a crate that a kind needs and `Cargo.toml` misses
 
 ## A dispatcher

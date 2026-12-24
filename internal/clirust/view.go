@@ -101,9 +101,51 @@ func (v cellView) PortErrors() []string {
 	return slices.Compact(errors)
 }
 
+func (s *spec) addGeneral(keys []configgen.Key, ports portkinds.CommandPorts) ([]string, error) {
+	locating := configgen.Closure(keys, []string{cellmanifest.ConfigFile})
+	listed, plumbing := []string{}, []string{cellmanifest.ConfigFile, stateDir}
+
+	for _, c := range s.Commands {
+		for _, name := range locating {
+			if slices.Contains(c.Arguments, name) {
+				at := slices.IndexFunc(keys, func(k configgen.Key) bool { return k.Name == name })
+
+				return nil, fmt.Errorf("command %q: arguments lists %q, and the path of the config file needs --%s as a flag of the whole tool", c.Name, name, keys[at].Flag)
+			}
+		}
+
+		listed = append(listed, c.Listed...)
+		plumbing = append(plumbing, settingsOf(ports.Command(c.Name).Settings, keys)...)
+	}
+
+	general := []string{}
+
+	for _, key := range keys {
+		plumbing = append(plumbing, key.References()...)
+
+		if !slices.Contains(listed, key.Name) || slices.Contains(locating, key.Name) {
+			general = append(general, key.Name)
+		}
+	}
+
+	for _, name := range general {
+		for i := range s.Commands {
+			if s.Commands[i].Preview == "" && !slices.Contains(plumbing, name) {
+				s.Commands[i].Listed = append(s.Commands[i].Listed, name)
+			}
+		}
+	}
+
+	return general, nil
+}
+
 func manifestTool(s spec, description string, keys []configgen.Key, ports portkinds.CommandPorts) (cellmanifest.Tool, error) {
-	tool := cellmanifest.Tool{Name: s.Tool, Description: configgen.OneLine(description), Parameters: s.Properties}
-	used := map[string]bool{}
+	general, err := s.addGeneral(keys, ports)
+	if err != nil {
+		return cellmanifest.Tool{}, err
+	}
+
+	tool := cellmanifest.Tool{Name: s.Tool, Description: configgen.OneLine(description), Parameters: s.Properties, General: general}
 
 	for _, c := range s.Commands {
 		shown := c
@@ -119,11 +161,6 @@ func manifestTool(s spec, description string, keys []configgen.Key, ports portki
 		use := ports.Command(shown.Name)
 		settings := settingsOf(use.Settings, keys)
 		reads := readBy(shown, settings, keys, ports.Changes())
-
-		for _, name := range reads {
-			used[name] = true
-		}
-
 		entry := cellmanifest.Command{Name: c.Name, Description: c.Description, Parameters: reads, Arguments: shown.Arguments, Preview: c.Preview}
 
 		if c.Preview == "" {
@@ -135,12 +172,6 @@ func manifestTool(s spec, description string, keys []configgen.Key, ports portki
 		}
 
 		tool.Commands = append(tool.Commands, entry)
-	}
-
-	for _, key := range keys {
-		if !used[key.Name] {
-			return cellmanifest.Tool{}, fmt.Errorf("parameter %q: no command uses it", key.Name)
-		}
 	}
 
 	return tool, nil

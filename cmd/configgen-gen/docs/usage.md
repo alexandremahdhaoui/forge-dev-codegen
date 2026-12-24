@@ -20,6 +20,7 @@ Each property of the Spec schema becomes one typed key.
 | `type: integer` | a whole number | all |
 | `type: boolean` | true or false | all |
 | `type: string` with `minLength: 1` | text, an empty text is refused | Rust |
+| `type: string` with `x-secret: true` | a secret text with at least 8 characters, `minLength` can demand more | all |
 | `type: string` with `enum: [yaml, json]` | one of the listed values, letter case is ignored | Rust |
 | `type: array` with `items: { type: string }` | a list of texts | Rust |
 | `type: object` with `additionalProperties: { type: string }` | a map from text to text | Rust |
@@ -117,7 +118,6 @@ output: { type: string, enum: [yaml, json], default: yaml }
 - A missing file at the default path sets nothing.
 - A missing file named by a flag or an environment variable is refused.
 - An empty path reads no file. With `minLength: 1` an empty path is refused.
-- `format: config-file` excludes `x-secret`, because an error shows the path.
 - An unknown entry is refused with the file, the line and the known entries.
 - An entry with no value and an entry written twice are refused.
 - An entry for `configFile` or `homeDir` is refused, because the path of the
@@ -128,6 +128,15 @@ output: { type: string, enum: [yaml, json], default: yaml }
 - A parse error shows the lines of the file only while no key carries
   `x-secret: true`. With a secret key the error shows the line, the column
   and the names of the secret keys.
+- With a secret key an error hides the path that the user gave and the name of
+  an unknown entry, because both can be the secret in the wrong place. The
+  error names the flag or the variable of the path, the line of the entry and
+  the known entries.
+
+```
+reading config file from --config-file: No such file or directory (os error 2)
+reading config file {homeDir}/.config/demo/config.yaml: line 2 column 1: the name of an unknown entry is hidden, because the file can hold apiKey: the entries are apiKey, greeting
+```
 
 The Rust crate that holds such a loader needs `serde` with the feature
 `derive` and `serde-saphyr` 3.1. A loader with no config file needs no crate.
@@ -157,21 +166,40 @@ reads `x-required-when`.
 the JSON output and every error message show the name of the key and the word
 `hidden`.
 
-```
-parsing pin hidden as int
-```
+Only a key with `type: string` can be a secret, without `enum` and without
+`format`. A number, a boolean, a duration and a listed value are easy to guess,
+so the generator refuses `x-secret` on them.
 
-A Rust loader with a secret key also hides a wrong value of every other key,
+A loader with a secret key also hides a wrong value of every other key,
 because a secret can land in the wrong flag, variable or entry. The loaders
-of the other languages hide only the values of secret keys.
+of all four languages follow this rule. An error about an unknown flag lists
+the known flags and hides the unknown one.
+
+```
+parsing retries hidden as int
+```
 
 The generator refuses a key without `x-secret` whose default names a secret
 key, because the visible key would print the secret.
 
+These rules are for a config secret, a value that a program reads at its start.
+A stored secret of a REST API follows the rules in the guide of rest-rust.
+
+A config secret has at least 8 characters. `minLength: 20` on a secret key demands 20
+characters, and the generator refuses a `minLength` below 8 and a shorter
+default. The loader refuses a shorter secret in all four languages. A short
+text is easy to guess. A tool also puts the word `hidden` in place of every
+match, so a secret with one letter would change ordinary words.
+
+```
+reading apiKey from --api-key: the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word
+```
+
 The loader refuses an empty text for a required secret and for a waiting
-secret while its choice holds the value. An environment variable that is set
-to nothing is an empty text. An empty text for any other key stays legal,
-unless the key carries `minLength: 1`.
+secret while its choice holds the value. An empty text for any other secret
+means that nobody set the secret. An environment variable that is set to
+nothing is an empty text. An empty text for any other key stays legal, unless
+the key carries `minLength: 1`.
 
 ## One loader for each command
 
@@ -197,8 +225,14 @@ A key with `x-argument-of: [write]` is a word without a flag in the command
 `write`. The loader then names the argument in its errors in place of the
 flag. Each name in `x-argument-of` also stands in `x-commands` of the key.
 
-Only Rust reads `x-commands` and `x-argument-of`. `hexagonal-rust` writes both
-keys, so nobody writes them by hand.
+A key with `x-general: true` belongs to the whole program. Every loader accepts
+the flag and refuses a wrong value. Only the loaders of the commands in
+`x-commands` need the value and have the field. `x-commands` may be missing on
+a general key. The default of a general config file can only name general keys.
+When such a key has no value, the program starts without the file.
+
+Only Rust reads `x-commands`, `x-argument-of` and `x-general`.
+`hexagonal-rust` writes all three keys, so nobody writes them by hand.
 
 ## JSON
 

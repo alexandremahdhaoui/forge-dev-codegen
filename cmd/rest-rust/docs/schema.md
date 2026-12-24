@@ -6,9 +6,3 @@ Emits the rust rest cell of one service from its OpenAPI document. The server si
 
 ## Fields
 
-### `note`
-
-- **Type:** `string`
-- **Required:** No
-- **Description:** Unused. The engine has no configuration. The model it receives carries everything.
-

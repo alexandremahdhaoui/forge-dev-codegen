@@ -171,6 +171,18 @@ const CASES: &[Case] = &[
         modes: &[],
     },
     Case {
+        name: "show_takes_a_flag_of_the_whole_tool_before_the_command",
+        after: None,
+        files: &[("homeDir/other/today.txt", b"water the plants\n")],
+        run: &["--memo-dir={homeDir}/other", "show"],
+        stdin: "",
+        stdout: "water the plants\n",
+        stderr: "",
+        exit: 0,
+        changed: &[],
+        modes: &[],
+    },
+    Case {
         name: "show_prints_the_memo_of_its_argument",
         after: None,
         files: &[("memoDir/friday.txt", b"call the bank\n")],
