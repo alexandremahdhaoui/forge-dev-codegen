@@ -186,7 +186,7 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 			commands + ":6:44", "no case proves the value sad of the parameter mood of the command write\n",
 		},
 		"a value of an enum that no command prints any more": {
-			[]edit{{cases, ", --mood=loud]", "]"}},
+			[]edit{{cases, ", --mood=loud", ""}},
 			commands + ":6:38", "no case proves the value loud of the parameter mood of the command write\n",
 		},
 		"an error": {

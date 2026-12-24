@@ -71,10 +71,18 @@ A path starts with a parameter that has `format: directory`, such as
 and its text is the script that answers in place of the program. `{memoDir}`
 in `run` and in an expected text stands for the directory of the case.
 
+`run` takes each flag of the command, also the flags that `wiring.yaml` adds,
+such as `--memo-store` and `--sqlite-path`. A file of the case can hold the
+database of the server, for example
+`run: [show, "--sqlite-path={homeDir}/server.db"]`. A run with `--help` or
+`-h` proves nothing to `forge-lint`.
+
 Each case gets its own directory. Every parameter with `format: directory` or
 `format: program` points into this directory through its environment variable.
-The run sees no other variable except `PATH`. Each of these events fails the
-case.
+Before the run only the directory of `HOME` and the directories of the
+declared files exist, as in the home directory of a new user. The run also
+sees `PATH`, and it sees `USER` and `LOGNAME` with a marked value when the
+tool does not declare them. Each of these events fails the case.
 
 - A file changes its text or its mode, and the case does not list the file.
 - A new directory has another mode than 755, or an old directory changes its
@@ -82,11 +90,13 @@ case.
 - The run creates a file outside of the directory of the case.
 - `stateDir` holds a file that the generated code never writes, or the list
   `stateDir/written.json` does not agree with the files on the disk.
+- `stateDir` has another mode than 700, or a file in `stateDir` has another
+  mode than 600.
 - The run does not end within 60 seconds.
 - The run leaves a process behind.
 
-Every text of `cases.yaml` is UTF-8. A binary file can stand in `files` as
-`!!binary` when all its bytes are ASCII.
+Every text of `cases.yaml` is UTF-8. A binary file stands in `files` or in
+`expect.files` as `!!binary` with its bytes in base64.
 
 ### The stage
 

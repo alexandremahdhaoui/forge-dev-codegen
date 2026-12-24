@@ -49,6 +49,39 @@ func TestTheCommittedCasesOfTheDemoToolAreTheGeneratedOnes(t *testing.T) {
 
 const pingCases = "ping_answers:\n  run: [ping]\n  expect: { stdout: \"pong\\n\" }\n"
 
+func TestAVariableThatTheToolDeclaresGetsNoMarkedValue(t *testing.T) {
+	source := pingerWith(t, "zz_generated_config_spec.yaml", "properties: {}", "properties: { name: { type: string, default: me, x-env: USER, x-commands: [ping] } }")
+
+	file, err := vectorsrust.GenerateCases([]byte(pingCases), vectorsrust.CasesOptions{SrcDir: source})
+	if err != nil {
+		t.Fatalf("generating the cases: %v", err)
+	}
+
+	if want := "const UNDECLARED: &[&str] = &[\"LOGNAME\"];"; !strings.Contains(file.Content, want) {
+		t.Fatalf("the cases hold no %q", want)
+	}
+}
+
+func TestAFileOfACaseKeepsEachOfItsBytesInTheGeneratedCode(t *testing.T) {
+	const words = "parameters: { homeDir: { type: string, format: directory, x-env: HOME, description: Home } }\ncommands: { ping: { description: Print, parameters: [homeDir] } }\n"
+
+	cases := strings.Replace(pingCases, "  run:", "  files: { homeDir/a: !!binary /wCAIlxh }\n  run:", 1)
+	source := pingerWith(t, "src/cli/cli.yaml", "commands:\n  ping: { description: Print one word }\n", words)
+
+	if err := os.WriteFile(filepath.Join(source, "cases.yaml"), []byte(cases), 0o644); err != nil {
+		t.Fatalf("writing the cases: %v", err)
+	}
+
+	file, err := vectorsrust.GenerateCases([]byte(cases), vectorsrust.CasesOptions{SrcDir: source})
+	if err != nil {
+		t.Fatalf("generating the cases: %v", err)
+	}
+
+	if want := `files: &[("homeDir/a", b"\xff\x00\x80\"\\a")],`; !strings.Contains(file.Content, want) {
+		t.Fatalf("the cases hold no %s\n%s", want, file.Content)
+	}
+}
+
 func TestCasesThatNothingWouldRunAreRefusedByName(t *testing.T) {
 	for name, test := range map[string]struct{ file, before, after, want string }{
 		"a cell without commands":   {"src/cli/forge-dev.yaml", "kind: cli", "kind: rest", "src/cli declares no commands, its forge-dev.yaml needs kind: cli and wiring.specPath"},
@@ -75,7 +108,10 @@ func pingerWith(t *testing.T, edited, before, after string) string {
 		"src/cli/forge-dev.yaml": "name: pinger\nkind: cli\nwiring: { specPath: ./cli.yaml }\n",
 		"src/cli/cli.yaml":       "commands:\n  ping: { description: Print one word }\n",
 		"cases/cases.yaml":       pingCases,
-		"Cargo.toml":             "[[example]]\nname = \"cases\"\npath = \"cases/zz_generated_cases.rs\"\n",
+
+		"zz_generated_config_spec.yaml": "components: { schemas: { Spec: { x-commands: [ping], properties: {} } } }\n",
+
+		"Cargo.toml": "[[example]]\nname = \"cases\"\npath = \"cases/zz_generated_cases.rs\"\n",
 	} {
 		if path == edited {
 			content = strings.Replace(content, before, after, 1)
@@ -110,19 +146,20 @@ commands:
       - { kind: gitPush, spec: { program: gitPath, repository: homeDir } }
 `
 
-	for name, commands := range map[string]string{
-		"a tool that changes nothing": "",
-		"a tool that only pushes":     pushes,
+	for name, test := range map[string]struct{ file, before, after, cases, want string }{
+		"a tool that changes nothing": {cases: pingCases, want: "const UNDECLARED: &[&str] = &[\"LOGNAME\", \"USER\"];"},
+		"a tool that only pushes":     {"src/cli/cli.yaml", "commands:\n  ping: { description: Print one word }\n", pushes, pingCases, "variable: \"HOME\""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			source := pingerWith(t, "", "", "")
-			if commands != "" {
-				source = pingerWith(t, "src/cli/cli.yaml", "commands:\n  ping: { description: Print one word }\n", commands)
-			}
+			source := pingerWith(t, test.file, test.before, test.after)
 
-			file, err := vectorsrust.GenerateCases([]byte(pingCases), vectorsrust.CasesOptions{SrcDir: source})
+			file, err := vectorsrust.GenerateCases([]byte(test.cases), vectorsrust.CasesOptions{SrcDir: source})
 			if err != nil {
 				t.Fatalf("generating the cases: %v", err)
+			}
+
+			if !strings.Contains(file.Content, test.want) {
+				t.Fatalf("the cases hold no %q\n%s", test.want, file.Content)
 			}
 
 			path := filepath.Join(source, file.Path)

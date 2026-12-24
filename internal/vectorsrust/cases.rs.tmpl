@@ -2,8 +2,10 @@
 {{ lints "vectors" }}
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Write};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
@@ -24,23 +26,29 @@ const NEW_DIRECTORY: u32 = 0o755;
 const PROGRAM: u32 = 0o755;
 const CASE_DIRECTORY: &str = "cases";
 const BUILD_DIRECTORY: &str = "target";
+const HOME: &str = "HOME";
+const UNDECLARED: &[&str] = &[{{ range $i, $name := .Undeclared }}{{ if $i }}, {{ end }}{{ quote . }}{{ end }}];
+const VALUE_OF_AN_UNDECLARED_VARIABLE: &str = "the tool never declares this variable";
+{{- if .StateDir }}
+const PRIVATE_DIRECTORY: u32 = 0o700;
+const PRIVATE_FILE: u32 = 0o600;
+{{- end }}
 
 struct Place {
     name: &'static str,
     variable: &'static str,
-    directory: bool,
 }
 
 struct Case {
     name: &'static str,
     after: Option<&'static str>,
-    files: &'static [(&'static str, &'static str)],
+    files: &'static [(&'static str, &'static [u8])],
     run: &'static [&'static str],
     stdin: &'static str,
     stdout: &'static str,
     stderr: &'static str,
     exit: i32,
-    changed: &'static [(&'static str, Option<&'static str>)],
+    changed: &'static [(&'static str, Option<&'static [u8]>)],
     modes: &'static [(&'static str, u32)],
 }
 
@@ -55,7 +63,6 @@ const PLACES: &[Place] = &[
     Place {
         name: {{ quote .Name }},
         variable: {{ quote .Variable }},
-        directory: {{ .Directory }},
     },
 {{- end }}
 ];
@@ -65,13 +72,13 @@ const CASES: &[Case] = &[
     Case {
         name: {{ quote .Name }},
         after: {{ if .After }}Some({{ quote .After }}){{ else }}None{{ end }},
-        files: &[{{ range $i, $file := .Files }}{{ if $i }}, {{ end }}({{ quote .Path }}, {{ quote .Text }}){{ end }}],
+        files: &[{{ range $i, $file := .Files }}{{ if $i }}, {{ end }}({{ quote .Path }}, {{ bytes .Text }}){{ end }}],
         run: &[{{ range $i, $word := .Run }}{{ if $i }}, {{ end }}{{ quote . }}{{ end }}],
         stdin: {{ quote .Stdin }},
         stdout: {{ quote .Stdout }},
         stderr: {{ quote .Stderr }},
         exit: {{ .Exit }},
-        changed: &[{{ range $i, $file := .Changed }}{{ if $i }}, {{ end }}({{ quote .Path }}, {{ if .Text }}Some({{ text .Text }}){{ else }}None{{ end }}){{ end }}],
+        changed: &[{{ range $i, $file := .Changed }}{{ if $i }}, {{ end }}({{ quote .Path }}, {{ if .Text }}Some({{ held .Text }}){{ else }}None{{ end }}){{ end }}],
         modes: &[{{ modes .Modes }}],
     },
 {{- end }}
@@ -256,7 +263,7 @@ fn play(case: &Case, tool: &Path, root: &Path) -> Result<(), String> {
         None => {
             create(root)?;
 
-            for place in PLACES.iter().filter(|place| place.directory) {
+            for place in PLACES.iter().filter(|place| place.variable == HOME) {
                 create(&root.join(place.name))?;
             }
         }
@@ -281,18 +288,19 @@ fn play(case: &Case, tool: &Path, root: &Path) -> Result<(), String> {
         differences.push(format!("  the exit code is {code}, the case expects {}", case.exit));
     }
 
-    compare("stdout", case.stdout, &named(root, &finished.stdout), &mut differences);
-    compare("stderr", case.stderr, &named(root, &finished.stderr), &mut differences);
+    compare("stdout", case.stdout.as_bytes(), &named(root, &finished.stdout), &mut differences);
+    compare("stderr", case.stderr.as_bytes(), &named(root, &finished.stderr), &mut differences);
     compare_files(case, root, &before, &after, &mut differences);
-{{- if .StateDir }}
-    compare_state(&after, &mut differences);
-{{- end }}
 {{- if .KeepsRecord }}
 
     for path in files_that_differ(root)?.iter().filter(|path| !differed.contains(path)) {
-        let path = named(root, path.as_bytes());
+        let path = named_text(root, path);
         differences.push(format!("  {{ .StateDir }}/written.json does not agree with {path} on the disk"));
     }
+{{- end }}
+{{- if .StateDir }}
+
+    compare_state(&after, &mut differences);
 {{- end }}
 
     if differences.is_empty() {
@@ -305,11 +313,15 @@ fn play(case: &Case, tool: &Path, root: &Path) -> Result<(), String> {
 
 fn files_that_differ(root: &Path) -> Result<Vec<String>, String> {
     files_that_differ_from_the_record(&root.join({{ quote .StateDir }}))
-        .map_err(|source| format!("  reading {{ .StateDir }}/written.json: {}", named(root, source.chain().as_bytes())))
+        .map_err(|source| format!("  reading {{ .StateDir }}/written.json: {}", named_text(root, &source.chain())))
+}
+
+fn named_text(root: &Path, text: &str) -> String {
+    String::from_utf8_lossy(&named(root, text.as_bytes())).into_owned()
 }
 {{- end }}
 
-fn put(root: &Path, path: &str, text: &str) -> io::Result<()> {
+fn put(root: &Path, path: &str, text: &[u8]) -> io::Result<()> {
     let file = root.join(path);
     let program = PLACES.iter().any(|place| place.name == path);
 
@@ -328,9 +340,10 @@ fn put(root: &Path, path: &str, text: &str) -> io::Result<()> {
 fn start(case: &Case, tool: &Path, root: &Path) -> Result<Finished, String> {
     let earlier = processes()?;
     let mut child = Command::new(tool)
-        .args(case.run.iter().map(|word| placed(root, word)))
+        .args(case.run.iter().map(|word| OsString::from_vec(placed(root, word.as_bytes()))))
         .env_clear()
         .env("PATH", SEARCH_PATH)
+        .envs(UNDECLARED.iter().map(|name| (name, VALUE_OF_AN_UNDECLARED_VARIABLE)))
         .envs(PLACES.iter().map(|place| (place.variable, root.join(place.name))))
         .current_dir(root)
         .stdin(Stdio::piped())
@@ -435,25 +448,46 @@ impl Place {
     }
 }
 
-fn placed(root: &Path, text: &str) -> String {
-    PLACES.iter().fold(text.to_string(), |text, place| {
-        text.replace(&place.mark(), &root.join(place.name).to_string_lossy())
+fn placed(root: &Path, text: &[u8]) -> Vec<u8> {
+    PLACES.iter().fold(text.to_vec(), |text, place| {
+        replaced(&text, place.mark().as_bytes(), root.join(place.name).as_os_str().as_bytes())
     })
 }
 
-fn named(root: &Path, bytes: &[u8]) -> String {
+fn named(root: &Path, text: &[u8]) -> Vec<u8> {
     let mut places: Vec<&Place> = PLACES.iter().collect();
     places.sort_by_key(|place| std::cmp::Reverse(place.name.len()));
 
-    places.iter().fold(String::from_utf8_lossy(bytes).into_owned(), |text, place| {
-        text.replace(&*root.join(place.name).to_string_lossy(), &place.mark())
+    places.iter().fold(text.to_vec(), |text, place| {
+        replaced(&text, root.join(place.name).as_os_str().as_bytes(), place.mark().as_bytes())
     })
 }
 
-fn compare(name: &str, expected: &str, got: &str, differences: &mut Vec<String>) {
-    if expected != got {
-        differences.push(format!("  {name} is {got:?}\n  the case expects {expected:?}"));
+fn replaced(text: &[u8], old: &[u8], new: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut rest = text;
+
+    while let Some((byte, next)) = rest.split_first() {
+        if let Some(after) = rest.strip_prefix(old) {
+            out.extend_from_slice(new);
+            rest = after;
+        } else {
+            out.push(*byte);
+            rest = next;
+        }
     }
+
+    out
+}
+
+fn compare(name: &str, expected: &[u8], got: &[u8], differences: &mut Vec<String>) {
+    if expected != got {
+        differences.push(format!("  {name} is {}\n  the case expects {}", quoted(got), quoted(expected)));
+    }
+}
+
+fn quoted(bytes: &[u8]) -> String {
+    std::str::from_utf8(bytes).map_or_else(|_| format!("b\"{}\"", bytes.escape_ascii()), |text| format!("{text:?}"))
 }
 
 #[derive(PartialEq)]
@@ -526,7 +560,7 @@ fn compare_files(
 fn compare_content(
     root: &Path,
     path: &str,
-    (text, mode): (&str, u32),
+    (text, mode): (&[u8], u32),
     was: Option<&Entry>,
     is: Option<&Entry>,
 ) -> Vec<String> {
@@ -609,17 +643,20 @@ fn belongs_to_the_generated_code(path: &str) -> bool {
 
 fn compare_state(after: &BTreeMap<String, Entry>, differences: &mut Vec<String>) {
     for (path, entry) in after.iter().filter(|(path, _)| belongs_to_the_generated_code(path)) {
-        let expected = match (path.as_str(), entry) {
-            ({{ quote .StateDir }}, Entry::Directory { .. }) => true,
-            ("{{ .StateDir }}/lock", Entry::File { content, .. }) => content.is_empty(),
+        let (mode, expected) = match (path.as_str(), entry) {
+            ({{ quote .StateDir }}, Entry::Directory { mode }) => (*mode, PRIVATE_DIRECTORY),
+            ("{{ .StateDir }}/lock", Entry::File { mode, content }) if content.is_empty() => (*mode, PRIVATE_FILE),
 {{- if .KeepsRecord }}
-            ("{{ .StateDir }}/written.json", Entry::File { .. }) => true,
+            ("{{ .StateDir }}/written.json", Entry::File { mode, .. }) => (*mode, PRIVATE_FILE),
 {{- end }}
-            _ => false,
+            _ => {
+                differences.push(format!("  {path} appeared, and the generated code never writes this file"));
+                continue;
+            }
         };
 
-        if !expected {
-            differences.push(format!("  {path} appeared, and the generated code never writes this file"));
+        if mode != expected {
+            differences.push(wrong_mode(path, mode, expected));
         }
     }
 }

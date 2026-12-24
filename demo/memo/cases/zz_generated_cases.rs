@@ -6,8 +6,10 @@
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Write};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
@@ -26,23 +28,27 @@ const NEW_DIRECTORY: u32 = 0o755;
 const PROGRAM: u32 = 0o755;
 const CASE_DIRECTORY: &str = "cases";
 const BUILD_DIRECTORY: &str = "target";
+const HOME: &str = "HOME";
+const UNDECLARED: &[&str] = &["LOGNAME", "USER"];
+const VALUE_OF_AN_UNDECLARED_VARIABLE: &str = "the tool never declares this variable";
+const PRIVATE_DIRECTORY: u32 = 0o700;
+const PRIVATE_FILE: u32 = 0o600;
 
 struct Place {
     name: &'static str,
     variable: &'static str,
-    directory: bool,
 }
 
 struct Case {
     name: &'static str,
     after: Option<&'static str>,
-    files: &'static [(&'static str, &'static str)],
+    files: &'static [(&'static str, &'static [u8])],
     run: &'static [&'static str],
     stdin: &'static str,
     stdout: &'static str,
     stderr: &'static str,
     exit: i32,
-    changed: &'static [(&'static str, Option<&'static str>)],
+    changed: &'static [(&'static str, Option<&'static [u8]>)],
     modes: &'static [(&'static str, u32)],
 }
 
@@ -56,17 +62,14 @@ const PLACES: &[Place] = &[
     Place {
         name: "homeDir",
         variable: "HOME",
-        directory: true,
     },
     Place {
         name: "memoDir",
         variable: "MEMO_MEMO_DIR",
-        directory: true,
     },
     Place {
         name: "stateDir",
         variable: "MEMO_STATE_DIR",
-        directory: true,
     },
 ];
 
@@ -77,10 +80,10 @@ const CASES: &[Case] = &[
         files: &[],
         run: &["write", "--api-token=blue-key", "--text=buy bread", "--tags=shop", "--tags=food"],
         stdin: "y\n",
-        stdout: "create {memoDir}/today.txt\n  + buy bread\n  + tags: shop food\n  + token: hidden\ncreate {memoDir}/list.txt\n  + today\nPerform these changes? [y/N] Done\n",
+        stdout: "create the directory {memoDir}\ncreate {memoDir}/today.txt\n  + buy bread\n  + tags: shop food\n  + token: hidden\ncreate {memoDir}/list.txt\n  + today\nPerform these changes? [y/N] Done\n",
         stderr: "",
         exit: 0,
-        changed: &[("memoDir/list.txt", Some("today\n")), ("memoDir/today.txt", Some("buy bread\ntags: shop food\ntoken: blue-key\n"))],
+        changed: &[("memoDir/list.txt", Some(b"today\n")), ("memoDir/today.txt", Some(b"buy bread\ntags: shop food\ntoken: blue-key\n"))],
         modes: &[("memoDir/list.txt", 0o600), ("memoDir/today.txt", 0o600)],
     },
     Case {
@@ -92,13 +95,13 @@ const CASES: &[Case] = &[
         stdout: "create {memoDir}/friday.txt\n  + call the bank\n  + tags: \n  + token: hidden\nchange {memoDir}/list.txt\n  + 1 line is hidden, because the command reads a secret\nDone\n",
         stderr: "",
         exit: 0,
-        changed: &[("memoDir/friday.txt", Some("call the bank\ntags: \ntoken: blue-key\n")), ("memoDir/list.txt", Some("today\nfriday\n"))],
+        changed: &[("memoDir/friday.txt", Some(b"call the bank\ntags: \ntoken: blue-key\n")), ("memoDir/list.txt", Some(b"today\nfriday\n"))],
         modes: &[("memoDir/friday.txt", 0o600), ("memoDir/list.txt", 0o600)],
     },
     Case {
         name: "write_changes_only_the_mode_of_the_files",
         after: None,
-        files: &[("memoDir/list.txt", "today\n"), ("memoDir/today.txt", "buy bread\ntags: \ntoken: blue-key\n")],
+        files: &[("memoDir/list.txt", b"today\n"), ("memoDir/today.txt", b"buy bread\ntags: \ntoken: blue-key\n")],
         run: &["write", "--api-token=blue-key", "--text=buy bread", "--yes"],
         stdin: "",
         stdout: "change {memoDir}/today.txt\n  the mode changes from 644 to 600\nchange {memoDir}/list.txt\n  the mode changes from 644 to 600\nDone\n",
@@ -134,10 +137,10 @@ const CASES: &[Case] = &[
     Case {
         name: "preview_shows_a_loud_memo_and_changes_nothing",
         after: None,
-        files: &[("memoDir/list.txt", "today\n")],
-        run: &["preview", "--api-token=blue-key", "--text=buy bread", "--mood=loud"],
+        files: &[("memoDir/list.txt", b"today\n")],
+        run: &["preview", "--api-token=blue-key", "--text=buy bread", "--mood=loud", "--tags=shop"],
         stdin: "",
-        stdout: "create {memoDir}/today.txt\n  + BUY BREAD\n  + tags: \n  + token: hidden\nchange {memoDir}/list.txt\n  the mode changes from 644 to 600\n",
+        stdout: "create {memoDir}/today.txt\n  + BUY BREAD\n  + tags: shop\n  + token: hidden\nchange {memoDir}/list.txt\n  the mode changes from 644 to 600\n",
         stderr: "",
         exit: 0,
         changed: &[],
@@ -146,7 +149,7 @@ const CASES: &[Case] = &[
     Case {
         name: "show_reads_the_title_from_the_config_file",
         after: None,
-        files: &[("homeDir/.config/memo/config.yaml", "memoStore: memory\ntitle: friday\n"), ("memoDir/friday.txt", "call the bank\n")],
+        files: &[("homeDir/.config/memo/config.yaml", b"memoStore: memory\ntitle: friday\n"), ("memoDir/friday.txt", b"call the bank\n")],
         run: &["show"],
         stdin: "",
         stdout: "call the bank\n",
@@ -158,7 +161,7 @@ const CASES: &[Case] = &[
     Case {
         name: "show_refuses_an_unknown_title",
         after: None,
-        files: &[("homeDir/.config/memo/config.yaml", "memoStore: memory\n")],
+        files: &[("homeDir/.config/memo/config.yaml", b"memoStore: memory\n")],
         run: &["show", "--title=friday"],
         stdin: "",
         stdout: "",
@@ -170,7 +173,7 @@ const CASES: &[Case] = &[
     Case {
         name: "show_reads_a_memo_of_the_server",
         after: None,
-        files: &[("homeDir/.config/memo/config.yaml", "sqlitePath: '{homeDir}/server.db'\n"), ("homeDir/server.db", "SQLite format 3\x00\x02\x00\x01\x01\x00@  \x00\x00\x00\x01\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\r\x00\x00\x00\x02\x01K\x00\x01\x7f\x01K\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x002\x02\x06\x15\x17\x17\x01Gviewauditaudit\x00CREATE VIEW audit AS SELECT 1.\x01\x06\x17\x15\x15\x01Atablememomemo\x02CREATE TABLE memo(id,body)\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\r\x00\x00\x00\x01\x01\x7f\x00\x01\x7f\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00/\x01\x03\x17[today{\"id\":\"today\",\"text\":\"from the server\"}\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")],
+        files: &[("homeDir/.config/memo/config.yaml", b"sqlitePath: '{homeDir}/server.db'\n"), ("homeDir/server.db", b"SQLite format 3\x00\x02\x00\x01\x01\x00@  \x00\x00\x00\x02\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00.zq\r\x00\x00\x00\x02\x01K\x00\x01\x7f\x01K\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x002\x02\x06\x15\x17\x17\x01Gviewauditaudit\x00CREATE VIEW audit AS SELECT 1.\x01\x06\x17\x15\x15\x01Atablememomemo\x02CREATE TABLE memo(id,body)\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\r\x00\x00\x00\x02\x01u\x00\x01\x7f\x01u\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x08\x02\x03\x15\x0ftorn{/\x01\x03\x17[today{\"id\":\"today\",\"text\":\"from the server\"}\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00")],
         run: &["show"],
         stdin: "",
         stdout: "from the server\n",
@@ -178,6 +181,54 @@ const CASES: &[Case] = &[
         exit: 0,
         changed: &[],
         modes: &[],
+    },
+    Case {
+        name: "show_reads_the_directory_before_the_server",
+        after: Some("show_reads_a_memo_of_the_server"),
+        files: &[("memoDir/today.txt", b"from the directory\n")],
+        run: &["show"],
+        stdin: "",
+        stdout: "from the directory\n",
+        stderr: "",
+        exit: 0,
+        changed: &[],
+        modes: &[],
+    },
+    Case {
+        name: "show_reports_an_error_of_the_server",
+        after: Some("show_reads_a_memo_of_the_server"),
+        files: &[],
+        run: &["show", "--title=torn"],
+        stdin: "",
+        stdout: "",
+        stderr: "memo: running show: getting memo \"torn\": encoding memo \"torn\": EOF while parsing an object at line 1 column 1\n",
+        exit: 1,
+        changed: &[],
+        modes: &[],
+    },
+    Case {
+        name: "show_refuses_a_file_that_is_no_database",
+        after: None,
+        files: &[("homeDir/server.db", b"\xff\x00\x80\xff")],
+        run: &["show", "--sqlite-path={homeDir}/server.db"],
+        stdin: "",
+        stdout: "",
+        stderr: "memo: building the sqlite adapter of memo: creating the schema of the memo store in sqlite \"{homeDir}/server.db\": file is not a database: Error code 26: file is not a database\n",
+        exit: 1,
+        changed: &[],
+        modes: &[],
+    },
+    Case {
+        name: "write_keeps_the_spaces_of_the_text",
+        after: None,
+        files: &[],
+        run: &["write", "--api-token=blue-key", "--text= buy bread ", "--yes"],
+        stdin: "",
+        stdout: "create the directory {memoDir}\ncreate {memoDir}/today.txt\n  +  buy bread \n  + tags: \n  + token: hidden\ncreate {memoDir}/list.txt\n  + today\nDone\n",
+        stderr: "",
+        exit: 0,
+        changed: &[("memoDir/list.txt", Some(b"today\n")), ("memoDir/today.txt", Some(b" buy bread \ntags: \ntoken: blue-key\n"))],
+        modes: &[("memoDir/list.txt", 0o600), ("memoDir/today.txt", 0o600)],
     },
 ];
 
@@ -360,7 +411,7 @@ fn play(case: &Case, tool: &Path, root: &Path) -> Result<(), String> {
         None => {
             create(root)?;
 
-            for place in PLACES.iter().filter(|place| place.directory) {
+            for place in PLACES.iter().filter(|place| place.variable == HOME) {
                 create(&root.join(place.name))?;
             }
         }
@@ -383,15 +434,16 @@ fn play(case: &Case, tool: &Path, root: &Path) -> Result<(), String> {
         differences.push(format!("  the exit code is {code}, the case expects {}", case.exit));
     }
 
-    compare("stdout", case.stdout, &named(root, &finished.stdout), &mut differences);
-    compare("stderr", case.stderr, &named(root, &finished.stderr), &mut differences);
+    compare("stdout", case.stdout.as_bytes(), &named(root, &finished.stdout), &mut differences);
+    compare("stderr", case.stderr.as_bytes(), &named(root, &finished.stderr), &mut differences);
     compare_files(case, root, &before, &after, &mut differences);
-    compare_state(&after, &mut differences);
 
     for path in files_that_differ(root)?.iter().filter(|path| !differed.contains(path)) {
-        let path = named(root, path.as_bytes());
+        let path = named_text(root, path);
         differences.push(format!("  stateDir/written.json does not agree with {path} on the disk"));
     }
+
+    compare_state(&after, &mut differences);
 
     if differences.is_empty() {
         Ok(())
@@ -402,10 +454,14 @@ fn play(case: &Case, tool: &Path, root: &Path) -> Result<(), String> {
 
 fn files_that_differ(root: &Path) -> Result<Vec<String>, String> {
     files_that_differ_from_the_record(&root.join("stateDir"))
-        .map_err(|source| format!("  reading stateDir/written.json: {}", named(root, source.chain().as_bytes())))
+        .map_err(|source| format!("  reading stateDir/written.json: {}", named_text(root, &source.chain())))
 }
 
-fn put(root: &Path, path: &str, text: &str) -> io::Result<()> {
+fn named_text(root: &Path, text: &str) -> String {
+    String::from_utf8_lossy(&named(root, text.as_bytes())).into_owned()
+}
+
+fn put(root: &Path, path: &str, text: &[u8]) -> io::Result<()> {
     let file = root.join(path);
     let program = PLACES.iter().any(|place| place.name == path);
 
@@ -424,9 +480,10 @@ fn put(root: &Path, path: &str, text: &str) -> io::Result<()> {
 fn start(case: &Case, tool: &Path, root: &Path) -> Result<Finished, String> {
     let earlier = processes()?;
     let mut child = Command::new(tool)
-        .args(case.run.iter().map(|word| placed(root, word)))
+        .args(case.run.iter().map(|word| OsString::from_vec(placed(root, word.as_bytes()))))
         .env_clear()
         .env("PATH", SEARCH_PATH)
+        .envs(UNDECLARED.iter().map(|name| (name, VALUE_OF_AN_UNDECLARED_VARIABLE)))
         .envs(PLACES.iter().map(|place| (place.variable, root.join(place.name))))
         .current_dir(root)
         .stdin(Stdio::piped())
@@ -531,25 +588,46 @@ impl Place {
     }
 }
 
-fn placed(root: &Path, text: &str) -> String {
-    PLACES.iter().fold(text.to_string(), |text, place| {
-        text.replace(&place.mark(), &root.join(place.name).to_string_lossy())
+fn placed(root: &Path, text: &[u8]) -> Vec<u8> {
+    PLACES.iter().fold(text.to_vec(), |text, place| {
+        replaced(&text, place.mark().as_bytes(), root.join(place.name).as_os_str().as_bytes())
     })
 }
 
-fn named(root: &Path, bytes: &[u8]) -> String {
+fn named(root: &Path, text: &[u8]) -> Vec<u8> {
     let mut places: Vec<&Place> = PLACES.iter().collect();
     places.sort_by_key(|place| std::cmp::Reverse(place.name.len()));
 
-    places.iter().fold(String::from_utf8_lossy(bytes).into_owned(), |text, place| {
-        text.replace(&*root.join(place.name).to_string_lossy(), &place.mark())
+    places.iter().fold(text.to_vec(), |text, place| {
+        replaced(&text, root.join(place.name).as_os_str().as_bytes(), place.mark().as_bytes())
     })
 }
 
-fn compare(name: &str, expected: &str, got: &str, differences: &mut Vec<String>) {
-    if expected != got {
-        differences.push(format!("  {name} is {got:?}\n  the case expects {expected:?}"));
+fn replaced(text: &[u8], old: &[u8], new: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    let mut rest = text;
+
+    while let Some((byte, next)) = rest.split_first() {
+        if let Some(after) = rest.strip_prefix(old) {
+            out.extend_from_slice(new);
+            rest = after;
+        } else {
+            out.push(*byte);
+            rest = next;
+        }
     }
+
+    out
+}
+
+fn compare(name: &str, expected: &[u8], got: &[u8], differences: &mut Vec<String>) {
+    if expected != got {
+        differences.push(format!("  {name} is {}\n  the case expects {}", quoted(got), quoted(expected)));
+    }
+}
+
+fn quoted(bytes: &[u8]) -> String {
+    std::str::from_utf8(bytes).map_or_else(|_| format!("b\"{}\"", bytes.escape_ascii()), |text| format!("{text:?}"))
 }
 
 #[derive(PartialEq)]
@@ -622,7 +700,7 @@ fn compare_files(
 fn compare_content(
     root: &Path,
     path: &str,
-    (text, mode): (&str, u32),
+    (text, mode): (&[u8], u32),
     was: Option<&Entry>,
     is: Option<&Entry>,
 ) -> Vec<String> {
@@ -704,15 +782,18 @@ fn belongs_to_the_generated_code(path: &str) -> bool {
 
 fn compare_state(after: &BTreeMap<String, Entry>, differences: &mut Vec<String>) {
     for (path, entry) in after.iter().filter(|(path, _)| belongs_to_the_generated_code(path)) {
-        let expected = match (path.as_str(), entry) {
-            ("stateDir", Entry::Directory { .. }) => true,
-            ("stateDir/lock", Entry::File { content, .. }) => content.is_empty(),
-            ("stateDir/written.json", Entry::File { .. }) => true,
-            _ => false,
+        let (mode, expected) = match (path.as_str(), entry) {
+            ("stateDir", Entry::Directory { mode }) => (*mode, PRIVATE_DIRECTORY),
+            ("stateDir/lock", Entry::File { mode, content }) if content.is_empty() => (*mode, PRIVATE_FILE),
+            ("stateDir/written.json", Entry::File { mode, .. }) => (*mode, PRIVATE_FILE),
+            _ => {
+                differences.push(format!("  {path} appeared, and the generated code never writes this file"));
+                continue;
+            }
         };
 
-        if !expected {
-            differences.push(format!("  {path} appeared, and the generated code never writes this file"));
+        if mode != expected {
+            differences.push(wrong_mode(path, mode, expected));
         }
     }
 }

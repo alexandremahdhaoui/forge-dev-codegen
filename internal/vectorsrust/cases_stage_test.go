@@ -294,11 +294,18 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 		write     = "src/cli/controller/write_controller.rs"
 		show      = "src/cli/controller/show_controller.rs"
 		runner    = "cases/zz_generated_cases.rs"
+		files     = "src/cli/adapter/zz_generated_run_files.rs"
 		startOf   = "        let path = "
 		inTheShow = "    fn run(&self, input: &ShowInput) -> Result<String, CommandError> {\n"
 	)
 
 	first := func(code string) string { return code + "\n" + startOf }
+	openMode := func(file, mode string) string {
+		return `        if let Ok(state) = std::env::var("MEMO_STATE_DIR") {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(format!("{state}` + file + `"), std::fs::Permissions::from_mode(` + mode + `)).ok();
+        }`
+	}
 
 	for _, test := range []struct{ name, file, before, after, want string }{
 		{"a wrong text", write, "input.text.to_uppercase()", "input.text.to_lowercase()", "FAILED  preview_shows_a_loud_memo_and_changes_nothing\n  stdout is "},
@@ -335,7 +342,18 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
             .spawn()
             .unwrap();
 `, "FAILED  show_reads_the_title_from_the_config_file\n  the run left a process behind: /bin/sh -c while true; do sleep 1; done"},
-		{"another field of the memo of the server", show, "memo.text", "memo.id", "FAILED  show_reads_a_memo_of_the_server\n  stdout is \"today\\n\""},
+		{"an open mode of the state directory", write, startOf, first(openMode("", "0o777")), "FAILED  write_creates_the_memo_and_the_list\n  the mode of stateDir is 777, the case expects 700"},
+		{"an open mode of the lock", write, startOf, first(openMode("/lock", "0o666")), "FAILED  write_creates_the_memo_and_the_list\n  the mode of stateDir/lock is 666, the case expects 600"},
+		{"an open mode of the list of written files", write, startOf, first(`        if let Ok(state) = std::env::var("MEMO_STATE_DIR") {
+            std::fs::write(format!("{state}/written.json"), "{\"version\":1,\"files\":[]}").ok();
+        }`), "FAILED  write_creates_the_memo_and_the_list\n  the mode of stateDir/written.json is 644, the case expects 600"},
+		{"tags in upper case", write, `input.tags.join(" ")`, `if matches!(input.mood, Mood::Loud) { input.tags.join(" ").to_uppercase() } else { input.tags.join(" ") }`, "FAILED  preview_shows_a_loud_memo_and_changes_nothing\n  stdout is "},
+		{"a text without its spaces", write, "input.text.clone()", "input.text.trim().to_string()", "FAILED  write_keeps_the_spaces_of_the_text\n  stdout is "},
+		{"an error of the server that nobody sees", show, ".get(&input.title)?", ".get(&input.title)\n            .ok()\n            .flatten()", "FAILED  show_reports_an_error_of_the_server\n  stderr is "},
+		{"the server before the directory", show, inTheShow, inTheShow + "        if let Ok(Some(memo)) = self.memo_store.get(&input.title) {\n            return Ok(memo.text);\n        }\n", "FAILED  show_reads_the_directory_before_the_server\n  stdout is \"from the server\\n\""},
+		{"a variable that nobody declared", show, `format!("{}.txt", input.title)`, `format!("{}{}.txt", std::env::var("USER").unwrap_or_default(), input.title)`, "FAILED  show_reads_the_title_from_the_config_file\n  the exit code is 1"},
+		{"a directory that nobody creates", files, "        Err(Errno::NOENT) => return Ok(None),\n        Err(error) => {", "        Err(error) => {", "FAILED  write_creates_the_memo_and_the_list\n  the exit code is 1"},
+		{"another field of the memo of the server", show,"memo.text", "memo.id", "FAILED  show_reads_a_memo_of_the_server\n  stdout is \"today\\n\""},
 		{"a refusal that nobody declared", write, startOf, first(`        if input.title.len() > 20 {
             return Err(CommandError::Refused("the title is too long".to_string()));
         }`), "error[E0599]: no associated function or constant named `Refused` found for struct `CommandError`"},

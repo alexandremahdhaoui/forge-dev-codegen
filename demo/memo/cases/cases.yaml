@@ -2,7 +2,7 @@ write_creates_the_memo_and_the_list:
   run: [write, --api-token=blue-key, --text=buy bread, --tags=shop, --tags=food]
   stdin: "y\n"
   expect:
-    stdout: "create {memoDir}/today.txt\n  + buy bread\n  + tags: shop food\n  + token: hidden\ncreate {memoDir}/list.txt\n  + today\nPerform these changes? [y/N] Done\n"
+    stdout: "create the directory {memoDir}\ncreate {memoDir}/today.txt\n  + buy bread\n  + tags: shop food\n  + token: hidden\ncreate {memoDir}/list.txt\n  + today\nPerform these changes? [y/N] Done\n"
     files: { memoDir/list.txt: "today\n", memoDir/today.txt: "buy bread\ntags: shop food\ntoken: blue-key\n" }
     modes: { memoDir/list.txt: "600", memoDir/today.txt: "600" }
 write_adds_another_title_to_the_list:
@@ -31,8 +31,8 @@ write_refuses_a_memo_without_a_text:
   expect: { exit: 1, stderr: "memo: Nothing changed: the memo \"today\" has no text\n" }
 preview_shows_a_loud_memo_and_changes_nothing:
   files: { memoDir/list.txt: "today\n" }
-  run: [preview, --api-token=blue-key, --text=buy bread, --mood=loud]
-  expect: { stdout: "create {memoDir}/today.txt\n  + BUY BREAD\n  + tags: \n  + token: hidden\nchange {memoDir}/list.txt\n  the mode changes from 644 to 600\n" }
+  run: [preview, --api-token=blue-key, --text=buy bread, --mood=loud, --tags=shop]
+  expect: { stdout: "create {memoDir}/today.txt\n  + BUY BREAD\n  + tags: shop\n  + token: hidden\nchange {memoDir}/list.txt\n  the mode changes from 644 to 600\n" }
 show_reads_the_title_from_the_config_file:
   files: { homeDir/.config/memo/config.yaml: "memoStore: memory\ntitle: friday\n", memoDir/friday.txt: "call the bank\n" }
   run: [show]
@@ -45,9 +45,9 @@ show_reads_a_memo_of_the_server:
   files:
     homeDir/.config/memo/config.yaml: "sqlitePath: '{homeDir}/server.db'\n"
     homeDir/server.db: !!binary |
-      U1FMaXRlIGZvcm1hdCAzAAIAAQEAQCAgAAAAAQAAAAIAAAAAAAAAAAAAAAEAAAAE
-      AAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB
-      AAAAAA0AAAACAUsAAX8BSwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      U1FMaXRlIGZvcm1hdCAzAAIAAQEAQCAgAAAAAgAAAAIAAAAAAAAAAAAAAAEAAAAE
+      AAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC
+      AC56cQ0AAAACAUsAAX8BSwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
@@ -55,7 +55,7 @@ show_reads_a_memo_of_the_server:
       FwFHdmlld2F1ZGl0YXVkaXQAQ1JFQVRFIFZJRVcgYXVkaXQgQVMgU0VMRUNUIDEu
       AQYXFRUBQXRhYmxlbWVtb21lbW8CQ1JFQVRFIFRBQkxFIG1lbW8oaWQsYm9keSkA
       AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-      AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANAAAAAQF/AAF/AAAAAAAA
+      AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANAAAAAgF1AAF/AXUAAAAA
       AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
@@ -63,9 +63,28 @@ show_reads_a_memo_of_the_server:
       AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-      AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC8BAxdbdG9kYXl7ImlkIjoi
+      AAAAAAAAAAAAAAAAAAAAAAAAAAAACAIDFQ90b3Juey8BAxdbdG9kYXl7ImlkIjoi
       dG9kYXkiLCJ0ZXh0IjoiZnJvbSB0aGUgc2VydmVyIn0AAAAAAAAAAAAAAAAAAAAA
       AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       AAAAAAAAAAAAAAAAAAAAAA==
   run: [show]
   expect: { stdout: "from the server\n" }
+show_reads_the_directory_before_the_server:
+  after: show_reads_a_memo_of_the_server
+  files: { memoDir/today.txt: "from the directory\n" }
+  run: [show]
+  expect: { stdout: "from the directory\n" }
+show_reports_an_error_of_the_server:
+  after: show_reads_a_memo_of_the_server
+  run: [show, --title=torn]
+  expect: { exit: 1, stderr: "memo: running show: getting memo \"torn\": encoding memo \"torn\": EOF while parsing an object at line 1 column 1\n" }
+show_refuses_a_file_that_is_no_database:
+  files: { homeDir/server.db: !!binary /wCA/w== }
+  run: [show, "--sqlite-path={homeDir}/server.db"]
+  expect: { exit: 1, stderr: "memo: building the sqlite adapter of memo: creating the schema of the memo store in sqlite \"{homeDir}/server.db\": file is not a database: Error code 26: file is not a database\n" }
+write_keeps_the_spaces_of_the_text:
+  run: [write, --api-token=blue-key, "--text= buy bread ", --yes]
+  expect:
+    stdout: "create the directory {memoDir}\ncreate {memoDir}/today.txt\n  +  buy bread \n  + tags: \n  + token: hidden\ncreate {memoDir}/list.txt\n  + today\nDone\n"
+    files: { memoDir/list.txt: "today\n", memoDir/today.txt: " buy bread \ntags: \ntoken: blue-key\n" }
+    modes: { memoDir/list.txt: "600", memoDir/today.txt: "600" }

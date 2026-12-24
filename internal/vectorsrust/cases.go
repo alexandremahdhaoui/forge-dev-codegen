@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+	"unicode/utf8"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
@@ -40,19 +41,36 @@ type CasesOptions struct {
 }
 
 type casePlace struct {
-	Name      string
-	Variable  string
-	Directory bool
+	Name     string
+	Variable string
 }
+
+var variablesOfTheSystem = []string{"LOGNAME", "USER"}
 
 //go:embed cases.rs.tmpl
 var casesText string
 
 var casesTmpl = template.Must(template.New("cases").Funcs(template.FuncMap{
 	"quote": configgen.Quote,
-	"text":  func(text *string) string { return configgen.Quote(*text) },
+	"bytes": quoteBytes,
+	"held":  func(text *string) string { return quoteBytes(*text) },
 	"modes": modesOf,
 }).Funcs(rustlayers.TemplateFunctions).Parse(casesText))
+
+func quoteBytes(text string) string {
+	var b strings.Builder
+
+	for i := range len(text) {
+		if text[i] < utf8.RuneSelf {
+			quoted := configgen.Quote(text[i : i+1])
+			b.WriteString(quoted[1 : len(quoted)-1])
+		} else {
+			fmt.Fprintf(&b, `\x%02x`, text[i])
+		}
+	}
+
+	return `b"` + b.String() + `"`
+}
 
 func modesOf(modes map[string]string) string {
 	entries := make([]string, 0, len(modes))
@@ -101,6 +119,7 @@ func GenerateCases(doc []byte, opts CasesOptions) (File, error) {
 		"Crate":       rustname.Snake(tool.Tool.Name) + "::" + opts.Cell,
 		"Places":      places,
 		"StateDir":    stateDir,
+		"Undeclared":  undeclaredBy(tool),
 		"KeepsRecord": tool.KeepsRecord,
 		"Cases":       cases,
 	}); err != nil {
@@ -120,10 +139,16 @@ func casePlacesOf(tool clirust.Declaration) (places []casePlace, stateDir string
 			stateDir = key.Name
 		}
 
-		places = append(places, casePlace{Name: key.Name, Variable: key.Env, Directory: tool.IsDirectory(key.Name)})
+		places = append(places, casePlace{Name: key.Name, Variable: key.Env})
 	}
 
 	return places, stateDir
+}
+
+func undeclaredBy(tool clirust.Declaration) []string {
+	return slices.DeleteFunc(slices.Clone(variablesOfTheSystem), func(name string) bool {
+		return slices.ContainsFunc(tool.Loader, func(k configgen.Key) bool { return k.Env == name })
+	})
 }
 
 func checkCargoExample(crateDir, srcDir string) error {
