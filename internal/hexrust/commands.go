@@ -156,6 +156,10 @@ func planTool(p *plan, merged cellmanifest.Merged, wiring Wiring) error {
 			merged.Tool.Cell, tool.Name, p.Binary)
 	}
 
+	if wiring.ConfigFile != nil {
+		return fmt.Errorf("wiring the commands: the cell %q declares the commands, so its cli.yaml holds the line configFile", merged.Tool.Cell)
+	}
+
 	p.Tool = &toolPlan{Cell: merged.Tool.Cell, About: tool.Description, Changes: tool.Changes()}
 
 	for i := range p.Keys {

@@ -25,7 +25,7 @@ import (
 
 const commands = `
 parameters:
-  configFile: { type: string, format: config-file, default: "{homeDir}/config.yaml", description: Values }
+  configFile: { default: "{homeDir}/config.yaml" }
   editor: { type: string, format: program, default: vi, description: Editor }
   homeDir: { type: string, format: directory, x-env: HOME, description: Home directory }
   noteDir: { type: string, format: directory, default: "{homeDir}/notes", description: Notes }

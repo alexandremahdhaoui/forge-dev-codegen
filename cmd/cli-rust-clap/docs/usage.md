@@ -31,8 +31,6 @@ of each command below.
 
 ```yaml
 parameters:
-  configFile: { type: string, format: config-file, default: "{homeDir}/.config/memo/config.yaml", description: File that holds values for the parameters }
-  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
   memoDir: { type: string, format: directory, default: "{homeDir}/memos", description: Directory that holds the memos }
   text: { type: string, description: Text of the memo }
 commands:
@@ -60,7 +58,7 @@ wins over the default.
 |---|---|
 | `type` | `string`, `integer`, `boolean`, `array` or `object`, with the meaning of configgen-gen |
 | `enum` | the texts that a string accepts, the Rust type is an enum |
-| `format` | `directory`, `program`, `config-file` or `duration` |
+| `format` | `directory`, `program` or `duration` |
 | `default` | a parameter without a default is required, `{homeDir}` puts the value of another parameter into a text |
 | `description` | the text of `--help`, always required |
 | `x-env` | another name for the environment variable |
@@ -75,8 +73,8 @@ A secret can also land in the wrong place, for example in
 shows a value that it cannot read. The error names the parameter, the source
 and the word `hidden`.
 
-An empty value of a parameter with `format: directory`, `program` or
-`config-file` is refused with the name and the source of the parameter. An
+An empty value of `configFile` and of a parameter with `format: directory` or
+`program` is refused with the name and the source of the parameter. An
 empty text of a secret is refused in the same way. An empty value of an
 ordinary string is a valid text.
 
@@ -84,6 +82,33 @@ A parameter with `format: directory` or `format: program` arrives as a
 `PathBuf`. Main turns a relative directory into an absolute directory. A
 setting of a port accepts only a parameter with the format that its kind asks
 for.
+
+### Config file
+
+Every program reads a config file, and `cli.yaml` needs no line for it. The
+generator adds two parameters.
+
+| Parameter | Flag | Variable | Default |
+|---|---|---|---|
+| `configFile` | `--config-file` | `MEMO_CONFIG_FILE` | `{homeDir}/.config/memo/config.yaml` |
+| `homeDir` | `--home-dir` | `HOME` | none |
+
+One line below `parameters` chooses another default path. The line accepts no
+other key than `default`.
+
+```yaml
+parameters:
+  configFile: { default: "{homeDir}/.memo.yaml" }
+```
+
+- A missing file at the default path is accepted.
+- A missing file that the user names with the flag or the variable is refused.
+- A program without a home directory, for example in a container, starts
+  without the config file.
+- The generator adds `homeDir` only when a default names `{homeDir}`. A
+  parameter with another name and `x-env: HOME` takes the place of `homeDir`.
+- `configFile` and `homeDir` have no entry in the config file, because the path
+  of the file depends on both.
 
 ### General parameters
 
@@ -296,7 +321,9 @@ only the names of the variables.
 - the parameter names `stateDir`, `force` and `help`
 - the command names `serve` and `help`
 - the error name `failed`, and an error message without a word of its own
-- a tool that changes something without a parameter that reads `HOME`
+- a parameter `homeDir` without `x-env: HOME`
+- an argument that the path of the config file depends on
+- another key than `default` in the line `configFile`
 - a crate that a kind needs and `Cargo.toml` misses
 
 ## A dispatcher

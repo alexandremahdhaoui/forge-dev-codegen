@@ -24,9 +24,14 @@ import (
 )
 
 type Wiring struct {
-	Binary  string                  `json:"binary"`
-	Ports   map[string]WiringPort   `json:"ports,omitempty"`
-	Drivers map[string]WiringDriver `json:"drivers,omitempty"`
+	Binary     string                  `json:"binary"`
+	ConfigFile *WiringConfigFile       `json:"configFile,omitempty"`
+	Ports      map[string]WiringPort   `json:"ports,omitempty"`
+	Drivers    map[string]WiringDriver `json:"drivers,omitempty"`
+}
+
+type WiringConfigFile struct {
+	Default string `json:"default"`
 }
 
 type WiringPort struct {
@@ -58,6 +63,10 @@ func (w Wiring) validate() error {
 
 	if !rustname.IsModuleName(rustname.Snake(w.Binary)) {
 		return fmt.Errorf("binary %q is not a name Rust can spell as a module", w.Binary)
+	}
+
+	if w.ConfigFile != nil && w.ConfigFile.Default == "" {
+		return fmt.Errorf("configFile names no default, remove the line to keep the usual path")
 	}
 
 	for _, trait := range sortedPortNames(w.Ports) {

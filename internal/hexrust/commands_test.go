@@ -28,8 +28,6 @@ import (
 
 const greeterTool = `
 parameters:
-  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory }
-  configFile: { type: string, format: config-file, default: "{homeDir}/config.yaml", description: Config file }
   name: { type: string, default: world, description: Name to greet }
 commands:
   greet:

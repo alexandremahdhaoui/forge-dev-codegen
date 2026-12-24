@@ -30,6 +30,10 @@ chart-gen emits these files, relative to the cell.
 | `templates/zz_generated_deployment.yaml` | one Deployment, one replica, one env entry per config key named by its `x-env`, one container port per enabled driver with a protocol |
 | `templates/zz_generated_service.yaml` | one Service with one port per enabled driver with a protocol. Absent when no driver carries one, and renders nothing when every such driver is off |
 
+A key with `x-general: true`, such as `configFile` and `homeDir`, gets no value
+and no env entry. A container has no home directory, and every value comes from
+an environment variable.
+
 A config key marked `x-secret: true` holds a secret value. The env entry
 of a secret key reads it with `valueFrom.secretKeyRef` from the Kubernetes
 Secret that `.Values.secret_name` names, under a Secret key spelled like the

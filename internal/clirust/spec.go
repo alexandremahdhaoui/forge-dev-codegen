@@ -39,7 +39,7 @@ var (
 	parameterName = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
 	commandName   = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
-	formats = []string{cellmanifest.FormatConfigFile, cellmanifest.FormatDirectory, cellmanifest.FormatDuration, cellmanifest.FormatProgram}
+	formats = []string{cellmanifest.FormatDirectory, cellmanifest.FormatDuration, cellmanifest.FormatProgram}
 
 	reservedParameters = map[string]string{
 		stateDir: "the generator adds it to every tool that changes something",
@@ -132,11 +132,24 @@ func parse(doc []byte, tool string) (spec, error) {
 		s.Errors = append(s.Errors, declared)
 	}
 
+	path := ""
+
 	for _, name := range slices.Sorted(maps.Keys(d.Parameters)) {
-		if err := s.addParameter(name, d.Parameters[name]); err != nil {
+		var err error
+
+		if name == cellmanifest.ConfigFile {
+			path, err = configFilePath(d.Parameters[name])
+		} else {
+			err = s.addParameter(name, d.Parameters[name])
+		}
+
+		if err != nil {
 			return spec{}, fmt.Errorf("parameter %q: %w", name, err)
 		}
 	}
+
+	cellmanifest.AddConfigFile(s.Properties, tool, path)
+	s.addHomeDir()
 
 	for _, name := range slices.Sorted(maps.Keys(d.Commands)) {
 		c, err := s.commandOf(name, d.Commands[name])
@@ -148,6 +161,28 @@ func parse(doc []byte, tool string) (spec, error) {
 	}
 
 	return s, nil
+}
+
+func configFilePath(raw json.RawMessage) (string, error) {
+	var line struct {
+		Default string `json:"default"`
+	}
+
+	if err := configgen.Decode(raw, &line); err != nil {
+		return "", err
+	}
+
+	if line.Default == "" {
+		return "", fmt.Errorf("it names no default, remove the line to keep the usual path")
+	}
+
+	return line.Default, nil
+}
+
+func (s *spec) addHomeDir() {
+	if cellmanifest.AddHomeDir(s.Properties) {
+		s.Required = append(s.Required, cellmanifest.HomeDir)
+	}
 }
 
 func (s *spec) addParameter(name string, raw json.RawMessage) error {
@@ -166,6 +201,10 @@ func (s *spec) addParameter(name string, raw json.RawMessage) error {
 
 	if p.Description == "" {
 		return fmt.Errorf("it has no description, --help prints the description")
+	}
+
+	if name == cellmanifest.HomeDir && p.XEnv != "HOME" {
+		return fmt.Errorf("it needs x-env: HOME, the usual path of the config file starts with the home directory")
 	}
 
 	if p.MinLength != nil && !p.XSecret {
@@ -312,27 +351,15 @@ func (s *spec) parameterNames() string {
 	return strings.Join(slices.Sorted(maps.Keys(s.Properties)), ", ")
 }
 
-func (s *spec) addStateDir() error {
-	home := ""
-
-	for _, name := range slices.Sorted(maps.Keys(s.Properties)) {
-		if s.Properties[name]["x-env"] == "HOME" {
-			home = name
-		}
-	}
-
-	if home == "" {
-		return fmt.Errorf("the tool changes something and no parameter carries x-env: HOME, the default of %s starts with the home directory", stateDir)
-	}
-
+func (s *spec) addStateDir() {
 	s.Properties[stateDir] = map[string]any{
 		"type":        "string",
 		"format":      cellmanifest.FormatDirectory,
-		"default":     "{" + home + "}/.local/state/" + s.Tool,
+		"default":     cellmanifest.BelowHome(s.Properties, ".local/state/"+s.Tool),
 		"description": "Directory that holds the lock, the log and the list of written files",
 	}
 
-	return nil
+	s.addHomeDir()
 }
 
 func (s *spec) keys() ([]configgen.Key, error) {

@@ -52,9 +52,7 @@ func declarationOf(doc []byte, tool, description string) (declaration, error) {
 	}
 
 	if ports.Changes() {
-		if err := s.addStateDir(); err != nil {
-			return declaration{}, err
-		}
+		s.addStateDir()
 	}
 
 	keys, err := s.keys()

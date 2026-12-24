@@ -237,6 +237,10 @@ func buildPlan(merged cellmanifest.Merged, wiring Wiring, opts Options) (plan, e
 
 	p.Imports = sortedKeys(imports)
 
+	if merged.Tool == nil {
+		planConfigFile(&p, wiring)
+	}
+
 	sort.SliceStable(p.Keys, func(i, j int) bool { return p.Keys[i].Key < p.Keys[j].Key })
 
 	if err := checkKeysSpelledOnce(p.Keys); err != nil {
@@ -250,6 +254,27 @@ func buildPlan(merged cellmanifest.Merged, wiring Wiring, opts Options) (plan, e
 	}
 
 	return p, nil
+}
+
+func planConfigFile(p *plan, wiring Wiring) {
+	path := ""
+	if wiring.ConfigFile != nil {
+		path = wiring.ConfigFile.Default
+	}
+
+	parameters := map[string]map[string]any{}
+	cellmanifest.AddConfigFile(parameters, p.Binary, path)
+	cellmanifest.AddHomeDir(parameters)
+
+	for _, name := range sortedKeys(parameters) {
+		p.Keys = append(p.Keys, specKey{
+			Key:      name,
+			Owner:    fmt.Sprintf("parameter %q", name),
+			Required: parameters[name]["default"] == nil,
+			General:  true,
+			Property: parameters[name],
+		})
+	}
 }
 
 func checkKeysSpelledOnce(sorted []specKey) error {

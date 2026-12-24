@@ -110,19 +110,19 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 	}{
 		"a command": {
 			[]edit{{commands, "  show:\n", "  hello:\n    description: Print one word\n  show:\n"}},
-			commands + ":14:3", "no case proves the command hello\n",
+			commands + ":13:3", "no case proves the command hello\n",
 		},
 		"a parameter that only appears with its default": {
 			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\ntitle: today\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
-			commands + ":9:3", "no case proves the parameter title of the command show\n",
+			commands + ":8:3", "no case proves the parameter title of the command show\n",
 		},
 		"a parameter that only a refusal reads": {
 			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
-			commands + ":9:3", "no case proves the parameter title of the command show\n",
+			commands + ":8:3", "no case proves the parameter title of the command show\n",
 		},
 		"a parameter of a run that only prints the help": {
 			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\n"}, {cases, "run: [show]", "run: [show, friday, --help]"}},
-			commands + ":9:3", "no case proves the parameter title of the command show\n",
+			commands + ":8:3", "no case proves the parameter title of the command show\n",
 		},
 		"a parameter in a config file that the run itself writes": {
 			[]edit{
@@ -130,19 +130,19 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 				{cases, "homeDir/.config/memo/config.yaml: \"memoStore: memory\\ntitle: friday\\n\", ", ""},
 				{cases, "{ stdout: \"call the bank\\n\" }", "{ stdout: \"call the bank\\n\", files: { homeDir/.config/memo/config.yaml: \"title: friday\\n\" } }"},
 			},
-			commands + ":9:3", "no case proves the parameter title of the command show\n",
+			commands + ":8:3", "no case proves the parameter title of the command show\n",
 		},
 		"a parameter that is the value of another parameter": {
 			[]edit{{cases, "--text=call the bank, --title=friday, --force]", "--text, --title=friday, --force]"}},
-			commands + ":9:3", "no case proves the parameter title of the command write\n",
+			commands + ":8:3", "no case proves the parameter title of the command write\n",
 		},
 		"a parameter that only another command reads": {
 			[]edit{{cases, ", --title=friday, --force]", ", --force]"}},
-			commands + ":9:3", "no case proves the parameter title of the command write\n",
+			commands + ":8:3", "no case proves the parameter title of the command write\n",
 		},
 		"a new parameter": {
 			[]edit{{commands, "  title: {", "  short: { type: boolean, default: false, description: Print less }\n  title: {"}, {commands, "arguments: [title]", "arguments: [title]\n    parameters: [short]"}},
-			commands + ":9:3", "no case proves the parameter short of the command show\n",
+			commands + ":8:3", "no case proves the parameter short of the command show\n",
 		},
 		"a duration that is the default in other words": {
 			[]edit{
@@ -150,7 +150,7 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 				{commands, "arguments: [title]", "arguments: [title]\n    parameters: [pause]"},
 				{cases, "run: [show]", "run: [show, --pause=60m]"},
 			},
-			commands + ":7:3", "no case proves the parameter pause of the command show\n",
+			commands + ":6:3", "no case proves the parameter pause of the command show\n",
 		},
 		"a number that is the default in other words": {
 			[]edit{
@@ -158,14 +158,14 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 				{commands, "arguments: [title]", "arguments: [title]\n    parameters: [most]"},
 				{cases, "\\ntitle: friday\\n", "\\ntitle: friday\\nmost: 2000000\\n"},
 			},
-			commands + ":7:3", "no case proves the parameter most of the command show\n",
+			commands + ":6:3", "no case proves the parameter most of the command show\n",
 		},
 		"a parameter of a program": {
 			[]edit{
 				{commands, "  homeDir: {", "  gitPath: { type: string, format: program, default: git, description: Path of git }\n  homeDir: {"},
 				{commands, "    ports:\n", "    ports:\n      - { kind: gitFetch, spec: { program: gitPath, repository: memoDir } }\n"},
 			},
-			commands + ":4:3", "no case proves the parameter gitPath of the command show\n",
+			commands + ":3:3", "no case proves the parameter gitPath of the command show\n",
 		},
 		"a program that only a text names": {
 			[]edit{
@@ -174,10 +174,11 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 				{cases, "run: [show]", "run: [show, \"{gitPath}\"]"},
 				{cases, "stdout: \"call the bank\\n\"", "stdout: \"{gitPath}\\n\""},
 			},
-			commands + ":4:3", "no case proves the parameter gitPath of the command show\n",
+			commands + ":3:3", "no case proves the parameter gitPath of the command show\n",
 		},
 		"the config file": {
 			[]edit{
+				{commands, "  homeDir: {", "  configFile: { default: \"{homeDir}/.config/memo/config.yaml\" }\n  homeDir: {"},
 				{cases, "homeDir/.config/memo/config.yaml: \"memoStore: memory\\ntitle", "homeDir/other.yaml: \"memoStore: memory\\ntitle"},
 				{cases, "homeDir/.config/memo/config.yaml: \"sqlitePath", "homeDir/other.yaml: \"sqlitePath"},
 				{cases, "run: [show]", "run: [show, friday]"},
@@ -186,26 +187,26 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 		},
 		"a value of an enum": {
 			[]edit{{commands, "enum: [calm, loud]", "enum: [calm, loud, sad]"}},
-			commands + ":6:44", "no case proves the value sad of the parameter mood of the command write\n",
+			commands + ":5:44", "no case proves the value sad of the parameter mood of the command write\n",
 		},
 		"a value of an enum that no command prints any more": {
 			[]edit{{cases, ", --mood=loud", ""}},
-			commands + ":6:38", "no case proves the value loud of the parameter mood of the command write\n",
+			commands + ":5:38", "no case proves the value loud of the parameter mood of the command write\n",
 		},
 		"an error": {
 			[]edit{{cases, "write_refuses_a_memo_without_a_text:\n" + noText, ""}},
-			commands + ":27:3", "no case proves the error memoHasNoText\n",
+			commands + ":26:3", "no case proves the error memoHasNoText\n",
 		},
 		"a change": {
 			[]edit{{commands, "      - { kind: writeFile, spec: { directory: memoDir } }\n", "      - { kind: writeFile, spec: { directory: memoDir } }\n      - { kind: writeFile, spec: { directory: homeDir } }\n"}},
-			commands + ":26:9", "no case proves the change writeFile in homeDir of the command write\n",
+			commands + ":25:9", "no case proves the change writeFile in homeDir of the command write\n",
 		},
 		"a change that only the content of a file names": {
 			[]edit{
 				{commands, "      - { kind: writeFile, spec: { directory: memoDir } }\n", "      - { kind: writeFile, spec: { directory: memoDir } }\n      - { kind: writeFile, spec: { directory: homeDir } }\n"},
 				{cases, "  + buy bread", "  + create {homeDir}/"},
 			},
-			commands + ":26:9", "no case proves the change writeFile in homeDir of the command write\n",
+			commands + ":25:9", "no case proves the change writeFile in homeDir of the command write\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -339,7 +340,7 @@ func TestAToolWithoutCasesHasOneFindingForEverythingThatItDeclares(t *testing.T)
 		t.Fatalf("removing the cases: %v", err)
 	}
 
-	const commandsParametersValuesErrorsAndChanges = 3 + 9 + 2 + 2 + 1
+	const commandsParametersValuesErrorsAndChanges = 3 + 8 + 2 + 2 + 1
 
 	if findings := gapsOf(t, root); len(findings) != commandsParametersValuesErrorsAndChanges {
 		t.Fatalf("got %d findings, want %d\n%+v", len(findings), commandsParametersValuesErrorsAndChanges, findings)

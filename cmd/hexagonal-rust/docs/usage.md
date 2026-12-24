@@ -113,6 +113,9 @@ Every refusal names the thing that broke.
 - two rest cells that both use `x-auth`, because one crate holds one
   `AuthenticationController`
 - two owners, a driver, a port or an adapter, that spell one config key
+- a line `configFile` without `default`, and the line in the wiring document of
+  a program that has a cell of cli-rust-clap
+- a `Cargo.toml` without `serde` or without `serde-saphyr`
 
 ## What it emits
 
@@ -172,6 +175,28 @@ spell one key are refused, naming both.
 
 The schema declares the port choice as a string. Main matches it and
 answers an error naming the port and every candidate it knows.
+
+### Config file
+
+Every program reads a config file, also a server without commands. The
+default path is `{homeDir}/.config/NAME/config.yaml`, and NAME is the value of
+`binary`. The user chooses another file with `--config-file` or with the
+variable `NAME_CONFIG_FILE`. A missing file at the default path is accepted,
+and a program without a home directory starts without the file. A missing file
+that the user names is refused.
+
+The wiring document of a server chooses another default path with one line.
+
+```yaml
+binary: songe-hello-node
+configFile: { default: "{homeDir}/.hello.yaml" }
+```
+
+A program with a cell of cli-rust-clap writes this line in `cli.yaml`, and the
+same line in the wiring document is refused.
+
+`Cargo.toml` needs `serde` with the feature `derive` and `serde-saphyr` 3.1.
+hexagonal-rust refuses a crate that misses one of them.
 
 ## Main
 

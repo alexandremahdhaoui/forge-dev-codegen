@@ -39,6 +39,18 @@ components:
   schemas:
     Spec:
       properties:
+        configFile:
+          default: '{homeDir}/.config/songe-hello-node/config.yaml'
+          description: File that holds values for the parameters
+          format: config-file
+          type: string
+          x-env: SONGE_HELLO_NODE_CONFIG_FILE
+          x-general: true
+        homeDir:
+          description: Home directory of the user
+          type: string
+          x-env: HOME
+          x-general: true
         driver_grpc:
           default: true
           description: Whether the grpc driver starts
