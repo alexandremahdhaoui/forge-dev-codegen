@@ -699,6 +699,9 @@ impl {{pascal .Name}}Config {
 {{- with .RequiredWhen}}
             None if {{holds $root.Binary .}} => return Err(ConfigError::MissingRequired({{quote (printf "%s when %s is %s: set it with %s" $.Key.Name .Key .Equals (sources $.Key))}}.to_string())),
 {{- end}}
+{{- range .Lacks}}
+            None if raw_{{snake .Name}}.is_empty() => return Err(ConfigError::MissingRequired({{quote (printf "%s: its default needs %s, set %s with %s, or set %s with %s" $.Key.Name .Name $.Key.Name (sources $.Key) .Name (sources .))}}.to_string())),
+{{- end}}
             None => {{default .}},
 {{- end}}
         };

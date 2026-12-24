@@ -25,7 +25,7 @@ import (
 const commandProperties = `
 configFile: { type: string, format: config-file, minLength: 1, default: "{homeDir}/config.yaml", x-general: true }
 greeting: { type: string, x-commands: [write], x-argument-of: [write] }
-homeDir: { type: string, minLength: 1, x-env: DEMO_HOME, x-commands: [write], x-general: true }
+homeDir: { type: string, minLength: 1, x-env: DEMO_HOME, x-general: true }
 memoDir: { type: string, default: "{homeDir}/memos", x-commands: [write], x-general: true }
 mode: { type: string, enum: [fast, slow], default: fast, x-commands: [write, read-all] }
 retries: { type: integer, default: 1, x-commands: [write], x-general: true }
@@ -73,16 +73,15 @@ func TestEveryCommandLoadsOnlyTheKeysThatItUses(t *testing.T) {
 		t.Run(run.name, func(t *testing.T) { run.check(t, bin) })
 	}
 
-	for command, want := range map[string]string{
-		"read-all": `{"mode":"fast","type":"plain"}plain`,
-		"write":    "resolving homeDir: set it with --home-dir or DEMO_HOME",
+	for words, want := range map[string]string{
+		"read-all":                                   `{"mode":"fast","type":"plain"}plain`,
+		"write --greeting=a --memo-dir=b":            `"memoDir":"b"`,
+		"write --greeting=a":                         "resolving memoDir: its default needs homeDir, set memoDir with --memo-dir, DEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or DEMO_HOME",
+		"write --greeting=a --home-dir=a":            `"memoDir":"a/memos"`,
+		"write --greeting=a --home-dir= --mode=slow": "resolving memoDir: its default needs homeDir",
 	} {
-		t.Run("the command "+command+" without a home directory", func(t *testing.T) {
-			run := exec.Command(bin, command, "--greeting=a")
-			if command == "read-all" {
-				run.Args = run.Args[:2]
-			}
-
+		t.Run("the words "+words+" without a home directory", func(t *testing.T) {
+			run := exec.Command(bin, strings.Fields(words)...)
 			run.Env = []string{}
 
 			if out, _ := run.CombinedOutput(); !strings.Contains(string(out), want) {

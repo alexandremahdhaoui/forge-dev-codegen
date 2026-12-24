@@ -195,7 +195,11 @@ func readBy(c command, settings []string, keys []configgen.Key, toolChanges bool
 		wanted = append(wanted, stateDir)
 	}
 
-	return configgen.Closure(keys, wanted)
+	locating := configgen.Closure(keys, []string{cellmanifest.ConfigFile})
+
+	return slices.DeleteFunc(configgen.Closure(keys, wanted), func(name string) bool {
+		return slices.Contains(locating, name) && !slices.Contains(wanted, name)
+	})
 }
 
 func viewOf(s spec, cell string, keys []configgen.Key, tool cellmanifest.Tool) cellView {

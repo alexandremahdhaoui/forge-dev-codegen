@@ -68,6 +68,14 @@ func keysOf(command string, all []Key) []Key {
 		keys = append(keys, key)
 	}
 
+	for i := range keys {
+		for _, name := range keys[i].References() {
+			if needed, _ := find(keys, name); needed.Spare && (needed.Required || needed.Default != "") {
+				keys[i].Lacks = append(keys[i].Lacks, needed)
+			}
+		}
+	}
+
 	return keys
 }
 
@@ -153,7 +161,7 @@ func checkCommandsOf(key Key, b Binary) error {
 		}
 
 		for _, name := range needed {
-			if other, _ := find(b.Config, name); !slices.Contains(other.Commands, command) {
+			if other, _ := find(b.Config, name); !slices.Contains(other.Commands, command) && !(other.General && other.LocatesFile) {
 				return fmt.Errorf("the command %s reads it without %q, which it depends on", command, name)
 			}
 		}

@@ -71,6 +71,7 @@ type Key struct {
 	ArgumentOf   []string
 	Argument     bool
 	Hidden       bool
+	Lacks        []Key
 }
 
 type Binary struct {

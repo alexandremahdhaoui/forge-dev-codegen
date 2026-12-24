@@ -8,7 +8,6 @@ provides:
       name: preview
       parameters:
       - apiToken
-      - homeDir
       - memoDir
       - mood
       - stateDir
@@ -23,7 +22,6 @@ provides:
       - title
       name: show
       parameters:
-      - homeDir
       - memoDir
       - stateDir
       - title
@@ -43,7 +41,6 @@ provides:
       name: write
       parameters:
       - apiToken
-      - homeDir
       - memoDir
       - mood
       - stateDir
