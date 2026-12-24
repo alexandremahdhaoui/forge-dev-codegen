@@ -94,8 +94,13 @@ holds the `TicketVerifier` port and knows nothing about HTTP. The
 manifest lists the port below this controller and under
 `requires.ports`, so `wiring.yaml` names its adapter the way a store port
 is named. The driver's `new` takes the `AuthenticationController` after
-the other controllers. An `x-controller` that would write the same file,
-such as `authentication`, is refused by name.
+the other controllers. The word `authentication` is reserved for this
+controller, so a document with `x-auth` cannot use it as the value of
+`x-controller`.
+
+One crate holds one `AuthenticationController`. Only one rest cell of a
+crate can therefore use `x-auth` on its server side. hexagonal-rust
+refuses a second cell and names both cells.
 
 ## Parameters
 

@@ -53,10 +53,7 @@ files.
 binary: songe-hello-node
 ports:
   GreetingStore:
-    default: sqlite
-    adapters:
-      sqlite: {}
-      memory: {}
+    default: greeting_sqlite
 drivers:
   rest: { enabled: true }
   grpc: { enabled: true }
@@ -106,6 +103,8 @@ Every refusal names the thing that broke.
 - a driver a manifest provides and the wiring never names
 - a driver that requires a controller trait no manifest provides
 - a key the wiring schema does not know
+- two rest cells that both use `x-auth`, because one crate holds one
+  `AuthenticationController`
 - two owners, a driver, a port or an adapter, that spell one config key
 
 ## What it emits

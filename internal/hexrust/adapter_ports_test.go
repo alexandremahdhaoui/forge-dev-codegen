@@ -584,3 +584,22 @@ drivers:
 		}
 	}
 }
+
+func TestTwoRestCellsWithALoginInOneCrateAreRefusedNamingTheCauseAndBothCells(t *testing.T) {
+	root := t.TempDir()
+	writeRestCell(t, root, "rest", guardedHelloSpec, restrust.SideServer, false)
+	writeRestCell(t, root, "admin", guardedHelloSpec, restrust.SideServer, false)
+
+	_, err := hexrust.Generate(hexrust.Options{
+		Service: "songe-hello",
+		SrcDir:  root,
+		Cells:   []string{"admin", "rest"},
+		Ports:   guardedCrateRootPorts,
+		Wiring:  []byte("binary: songe-hello-node\n"),
+	})
+
+	want := `emitting the skeleton: the cells "admin" and "rest" both use x-auth, and one crate holds one AuthenticationController, use x-auth in one rest cell only`
+	if err == nil || err.Error() != want {
+		t.Fatalf("want the refusal %q, got %v", want, err)
+	}
+}

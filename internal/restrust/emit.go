@@ -121,6 +121,10 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 
 	v := buildView(spec, opts)
 
+	if err := checkReservedController(v); err != nil {
+		return nil, fmt.Errorf("emitting the rest cell: %w", err)
+	}
+
 	if opts.Header != "" {
 		v.Header = opts.Header
 	}
@@ -221,6 +225,16 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 
 	return files, nil
+}
+
+func checkReservedController(v view) error {
+	for _, controller := range v.Controllers {
+		if v.Server && v.Auth && controller.Pascal+"Controller" == AuthenticationController {
+			return fmt.Errorf("x-controller holds %q, which is a reserved word in a document with x-auth, because the engine writes the %s itself, choose another name", controller.Snake, AuthenticationController)
+		}
+	}
+
+	return nil
 }
 
 type adder func(p, name string, data any) error
