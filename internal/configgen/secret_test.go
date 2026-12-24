@@ -162,7 +162,12 @@ var secretRunsOfEveryLanguage = []secretRun{
 	{
 		name: "a value glued to the name of its flag",
 		args: []string{"--api-key" + secretText},
-		want: `api-key hidden`,
+		want: "checking flags: the name of an unknown flag is hidden, the flags are --api-key, ",
+	},
+	{
+		name: "a secret in the place of a flag",
+		args: []string{"--api-key=" + secretText, "--" + secretText},
+		want: "checking flags: the name of an unknown flag is hidden, the flags are --api-key, ",
 	},
 	{
 		name: "a secret with seven characters",
@@ -210,8 +215,11 @@ func TestTheRustLoaderNeverPrintsASecret(t *testing.T) {
 		{name: "a text where a list belongs", args: key, file: "greeting: a\nwords: " + secretText + "\n", want: "line 2 column 8: the text is hidden, because the file can hold apiKey, token"},
 		{name: "a missing space after the colon", file: "apiKey:" + secretText + "\n", want: "line 1 column 1: the text is hidden"},
 		{name: "a quote that never ends", file: "apiKey: \"" + secretText + "\n", want: "the text is hidden"},
-		{name: "an unknown entry", args: key, file: "greeting: a\napiKye: " + secretText + "\n", want: `entry "apiKye": the entries are apiKey, greeting, names, pace, pause, quiet, size, token, words`},
-		{name: "an unknown entry that starts with a secret", args: key, file: "apiKey" + secretText + ": a\n", want: `entry "apiKey hidden"`},
+		{name: "an unknown entry", args: key, file: "greeting: a\napiKye: " + secretText + "\n", want: "line 2 column 1: the name of an unknown entry is hidden, because the file can hold apiKey, token: the entries are apiKey, greeting, names, pace, pause, quiet, size, token, words"},
+		{name: "an unknown entry with the name of a secret", args: key, file: secretText + ": a\n", want: "line 1 column 1: the name of an unknown entry is hidden"},
+		{name: "a secret in the flag of the config file", args: append(key, "--config-file="+secretText), want: "reading config file from --config-file: No such file or directory"},
+		{name: "a secret in the variable of the config file", args: key, env: []string{"DEMO_CONFIG_FILE=" + secretText}, want: "reading config file from DEMO_CONFIG_FILE: No such file or directory"},
+		{name: "a wrong file at the default path", args: key, file: "size: a\n", want: `reading config file {homeDir}/config.yaml: entry "size"`},
 	}, secretRunsOfEveryLanguage...) {
 		t.Run(run.name, func(t *testing.T) { run.check(t, bin) })
 	}

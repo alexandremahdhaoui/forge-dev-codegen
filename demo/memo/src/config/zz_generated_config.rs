@@ -23,7 +23,9 @@ impl std::fmt::Display for ConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ConfigError::MissingRequired(k) => write!(f, "resolving {k}"),
-            ConfigError::UnknownFlag(k) => write!(f, "checking flag {k:?}"),
+            ConfigError::UnknownFlag(flags) => {
+                write!(f, "checking flags: the name of an unknown flag is hidden, the flags are {flags}")
+            }
             ConfigError::Parse(m) => write!(f, "{m}"),
             ConfigError::File(m) => write!(f, "reading config file {m}"),
         }
@@ -31,13 +33,6 @@ impl std::fmt::Display for ConfigError {
 }
 
 impl std::error::Error for ConfigError {}
-
-fn without_secret(name: &str, secrets: &[&str]) -> String {
-    secrets
-        .iter()
-        .find(|secret| name.len() > secret.len() && name.starts_with(**secret))
-        .map_or_else(|| name.to_string(), |secret| format!("{secret} hidden"))
-}
 
 fn long_enough(secret: String, shortest: usize) -> Result<String, String> {
     if (1..shortest).contains(&secret.chars().count()) {
@@ -109,16 +104,18 @@ impl Source {
         Ok(Some(entries))
     }
 
-    fn refuse(&self, flags: &Flags, cause: impl std::fmt::Display) -> ConfigError {
-        let place = if self.argument && flags.contains_key(self.flag) {
+    fn place(&self, flags: &Flags) -> String {
+        if self.argument && flags.contains_key(self.flag) {
             format!("the argument {}", self.key)
         } else if flags.contains_key(self.flag) {
             format!("--{}", self.flag)
         } else {
             self.variable.to_string()
-        };
+        }
+    }
 
-        ConfigError::Parse(format!("reading {} from {place}: {cause}", self.key))
+    fn refuse(&self, flags: &Flags, cause: impl std::fmt::Display) -> ConfigError {
+        ConfigError::Parse(format!("reading {} from {}: {cause}", self.key, self.place(flags)))
     }
 }
 
@@ -179,7 +176,12 @@ fn parse_flags(
 
         let is_bool = match known.get(name.as_str()) {
             Some(b) => *b,
-            None => return Err(ConfigError::UnknownFlag(without_secret(&name, &["api-token"]))),
+            None => {
+                let mut flags: Vec<String> = known.keys().map(|flag| format!("--{flag}")).collect();
+                flags.sort();
+
+                return Err(ConfigError::UnknownFlag(flags.join(", ")));
+            }
         };
 
         match value {
@@ -298,13 +300,13 @@ struct MemoFile {
 
 impl MemoFile {
     #[allow(clippy::disallowed_methods)]
-    fn read(path: &str, named: bool) -> Result<Self, ConfigError> {
+    fn read(path: &str, named: bool, place: &str) -> Result<Self, ConfigError> {
         if path.is_empty() {
             return Ok(Self::default());
         }
 
         let refuse = |cause: String| {
-            ConfigError::File(format!("{path:?}: {}", cause.trim_start_matches("error: ")))
+            ConfigError::File(format!("{place}: {}", cause.trim_start_matches("error: ")))
         };
 
         let text = match std::fs::read_to_string(path) {
@@ -327,14 +329,14 @@ impl MemoFile {
         };
 
         let options = serde_saphyr::options! { with_snippet: false };
-        let entries: HashMap<String, serde::de::IgnoredAny> =
+        let entries: HashMap<serde_saphyr::Spanned<String>, serde::de::IgnoredAny> =
             serde_saphyr::from_str_with_options(&text, options.clone()).map_err(refuse_text)?;
 
         for (name, sources) in [
             ("configFile", "--config-file or MEMO_CONFIG_FILE"),
             ("homeDir", "--home-dir or HOME"),
         ] {
-            if entries.contains_key(name) {
+            if entries.keys().any(|entry| entry.value == name) {
                 return Err(refuse(format!(
                     "entry {name:?}: the path of this file depends on it, set it with {sources}"
                 )));
@@ -343,10 +345,12 @@ impl MemoFile {
 
         let known = ["apiToken", "driverRest", "memoDir", "memoStore", "memoryCapacity", "mood", "restAddr", "sqlitePath", "stateDir", "tags", "text", "title"];
 
-        if let Some(name) = entries.keys().filter(|name| !known.contains(&name.as_str())).min() {
+        let unknown = entries.keys().filter(|entry| !known.contains(&entry.value.as_str()));
+
+        if let Some((line, column)) = unknown.map(|entry| (entry.referenced.line(), entry.referenced.column())).min() {
             return Err(refuse(format!(
-                "entry {:?}: the entries are {}",
-                without_secret(name, &["apiToken"]),
+                "line {line} column {column}: the name of an unknown entry is hidden, because the file can hold {}: the entries are {}",
+                ["apiToken"].join(", "),
                 known.join(", ")
             )));
         }
@@ -465,11 +469,16 @@ impl MemoPreviewConfig {
         };
         let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
         let named = raw_config_file.is_some();
+        let place = if named {
+            format!("from {}", from_config_file.place(&flags))
+        } else {
+            "{homeDir}/.config/memo/config.yaml".to_string()
+        };
         let raw_config_file = match raw_config_file {
             Some(v) => v,
             None => [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat(),
         };
-        let file = MemoFile::read(&raw_config_file, named)?;
+        let file = MemoFile::read(&raw_config_file, named, &place)?;
         let from_api_token = Source {
             key: "apiToken",
             flag: "api-token",
@@ -663,11 +672,16 @@ impl MemoShowConfig {
         };
         let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
         let named = raw_config_file.is_some();
+        let place = if named {
+            format!("from {}", from_config_file.place(&flags))
+        } else {
+            "{homeDir}/.config/memo/config.yaml".to_string()
+        };
         let raw_config_file = match raw_config_file {
             Some(v) => v,
             None => [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat(),
         };
-        let file = MemoFile::read(&raw_config_file, named)?;
+        let file = MemoFile::read(&raw_config_file, named, &place)?;
         let from_memo_dir = Source {
             key: "memoDir",
             flag: "memo-dir",
@@ -853,11 +867,16 @@ impl MemoWriteConfig {
         };
         let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
         let named = raw_config_file.is_some();
+        let place = if named {
+            format!("from {}", from_config_file.place(&flags))
+        } else {
+            "{homeDir}/.config/memo/config.yaml".to_string()
+        };
         let raw_config_file = match raw_config_file {
             Some(v) => v,
             None => [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat(),
         };
-        let file = MemoFile::read(&raw_config_file, named)?;
+        let file = MemoFile::read(&raw_config_file, named, &place)?;
         let from_api_token = Source {
             key: "apiToken",
             flag: "api-token",
@@ -1047,11 +1066,16 @@ impl MemoServeConfig {
         };
         let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
         let named = raw_config_file.is_some();
+        let place = if named {
+            format!("from {}", from_config_file.place(&flags))
+        } else {
+            "{homeDir}/.config/memo/config.yaml".to_string()
+        };
         let raw_config_file = match raw_config_file {
             Some(v) => v,
             None => [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat(),
         };
-        let file = MemoFile::read(&raw_config_file, named)?;
+        let file = MemoFile::read(&raw_config_file, named, &place)?;
         let from_driver_rest = Source {
             key: "driver_rest",
             flag: "driver-rest",

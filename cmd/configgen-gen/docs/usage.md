@@ -128,6 +128,15 @@ output: { type: string, enum: [yaml, json], default: yaml }
 - A parse error shows the lines of the file only while no key carries
   `x-secret: true`. With a secret key the error shows the line, the column
   and the names of the secret keys.
+- With a secret key an error hides the path that the user gave and the name of
+  an unknown entry, because both can be the secret in the wrong place. The
+  error names the flag or the variable of the path, the line of the entry and
+  the known entries.
+
+```
+reading config file from --config-file: No such file or directory (os error 2)
+reading config file {homeDir}/.config/demo/config.yaml: line 2 column 1: the name of an unknown entry is hidden, because the file can hold apiKey: the entries are apiKey, greeting
+```
 
 The Rust crate that holds such a loader needs `serde` with the feature
 `derive` and `serde-saphyr` 3.1. A loader with no config file needs no crate.
@@ -163,7 +172,8 @@ so the generator refuses `x-secret` on them.
 
 A loader with a secret key also hides a wrong value of every other key,
 because a secret can land in the wrong flag, variable or entry. The loaders
-of all four languages follow this rule.
+of all four languages follow this rule. An error about an unknown flag lists
+the known flags and hides the unknown one.
 
 ```
 parsing retries hidden as int

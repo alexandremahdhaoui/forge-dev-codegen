@@ -22,7 +22,6 @@ var pyFuncs = template.FuncMap{
 	"pascal": rustname.Pascal,
 	"snake":  fieldName,
 	"quote":  Quote,
-	"flags":  secretFlags,
 	"pytype": func(t Type) string {
 		switch t {
 		case TypeInt, TypeDuration:
@@ -107,11 +106,11 @@ def _parse_flags(args: list[str], known: dict[str, bool]) -> dict[str, str]:
         name, sep, value = a.partition("=")
         if name not in known:
 {{- if .Secrets}}
-            for secret in ({{flags .Secrets}},):
-                if name.startswith(secret):
-                    raise UnknownFlagError(f"checking flag '{secret} hidden'")
-{{end}}
+            flags = ", ".join(sorted(f"--{flag}" for flag in known))
+            raise UnknownFlagError(f"checking flags: the name of an unknown flag is hidden, the flags are {flags}")
+{{- else}}
             raise UnknownFlagError(f"checking flag {name!r}")
+{{- end}}
 
         if sep:
             out[name] = value

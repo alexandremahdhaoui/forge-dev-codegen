@@ -31,27 +31,20 @@ func emitRust(b Binary) (File, error) {
 	})
 }
 
-func secretFlags(keys []Key) string {
-	return quotedList(keys, func(k Key) string { return k.Flag })
-}
-
 func fileKeys(keys []Key) string {
-	kept := slices.DeleteFunc(slices.Clone(keys), func(k Key) bool { return !k.InFile })
+	quoted := []string{}
 
-	return quotedList(kept, fileEntry)
+	for _, key := range keys {
+		if key.InFile {
+			quoted = append(quoted, Quote(fileEntry(key)))
+		}
+	}
+
+	return strings.Join(quoted, ", ")
 }
 
 func fileEntry(k Key) string {
 	return surface.Camel(k.Name)
-}
-
-func quotedList(keys []Key, textOf func(Key) string) string {
-	quoted := make([]string, 0, len(keys))
-	for _, key := range keys {
-		quoted = append(quoted, Quote(textOf(key)))
-	}
-
-	return strings.Join(quoted, ", ")
 }
 
 func sources(k Key) string {
@@ -201,7 +194,6 @@ var rsFuncs = template.FuncMap{
 	"default": rustDefault,
 	"holds":   rustChoiceHolds,
 	"field":   rustname.RustIdent,
-	"flags":   secretFlags,
 	"entries": fileKeys,
 	"emptied": func(k Key) bool {
 		repeats := k.Type == TypeList || k.Type == TypeMap
@@ -242,7 +234,13 @@ impl std::fmt::Display for ConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ConfigError::MissingRequired(k) => write!(f, "resolving {k}"),
+{{- if .Secrets}}
+            ConfigError::UnknownFlag(flags) => {
+                write!(f, "checking flags: the name of an unknown flag is hidden, the flags are {flags}")
+            }
+{{- else}}
             ConfigError::UnknownFlag(k) => write!(f, "checking flag {k:?}"),
+{{- end}}
             ConfigError::Parse(m) => write!(f, "{m}"),
 {{- if .File}}
             ConfigError::File(m) => write!(f, "reading config file {m}"),
@@ -253,13 +251,6 @@ impl std::fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 {{- if .Secrets}}
-
-fn without_secret(name: &str, secrets: &[&str]) -> String {
-    secrets
-        .iter()
-        .find(|secret| name.len() > secret.len() && name.starts_with(**secret))
-        .map_or_else(|| name.to_string(), |secret| format!("{secret} hidden"))
-}
 
 fn long_enough(secret: String, shortest: usize) -> Result<String, String> {
     if (1..shortest).contains(&secret.chars().count()) {
@@ -348,16 +339,18 @@ impl Source {
     }
 {{- end}}
 
-    fn refuse(&self, flags: &Flags, cause: impl std::fmt::Display) -> ConfigError {
-        let place = if {{if .Arguments}}self.argument && flags.contains_key(self.flag) {
+    fn place(&self, flags: &Flags) -> String {
+        if {{if .Arguments}}self.argument && flags.contains_key(self.flag) {
             format!("the argument {}", self.key)
         } else if {{end}}flags.contains_key(self.flag) {
             format!("--{}", self.flag)
         } else {
             self.variable.to_string()
-        };
+        }
+    }
 
-        ConfigError::Parse(format!("reading {} from {place}: {cause}", self.key))
+    fn refuse(&self, flags: &Flags, cause: impl std::fmt::Display) -> ConfigError {
+        ConfigError::Parse(format!("reading {} from {}: {cause}", self.key, self.place(flags)))
     }
 }
 {{- end}}
@@ -419,7 +412,16 @@ fn parse_flags(
 
         let is_bool = match known.get(name.as_str()) {
             Some(b) => *b,
-            None => return Err(ConfigError::UnknownFlag({{if .Secrets}}without_secret(&name, &[{{flags .Secrets}}]){{else}}name{{end}})),
+            None => {
+{{- if .Secrets}}
+                let mut flags: Vec<String> = known.keys().map(|flag| format!("--{flag}")).collect();
+                flags.sort();
+
+                return Err(ConfigError::UnknownFlag(flags.join(", ")));
+{{- else}}
+                return Err(ConfigError::UnknownFlag(name));
+{{- end}}
+            }
         };
 
         match value {
@@ -646,6 +648,13 @@ impl {{pascal .Name}}Config {
 {{- end}}
 {{- if .ConfigFile}}
         let named = raw_{{snake .Name}}.is_some();
+{{- if .Hidden}}
+        let place = if named {
+            format!("from {}", from_{{snake .Name}}.place(&flags))
+        } else {
+            {{quote .Default}}.to_string()
+        };
+{{- end}}
 {{- end}}
 {{- if emptied .}}
         let raw_{{snake .Name}} = raw_{{snake .Name}}.unwrap_or_default();
@@ -668,7 +677,7 @@ impl {{pascal .Name}}Config {
         };
 {{- end}}
 {{- if .ConfigFile}}
-        {{if $.ReadsFile}}let file = {{end}}{{pascal $root.Binary.Name}}File::read(&raw_{{snake .Name}}, named)?;
+        {{if $.ReadsFile}}let file = {{end}}{{pascal $root.Binary.Name}}File::read(&raw_{{snake .Name}}, named{{if .Hidden}}, &place{{end}})?;
 {{- end}}
 {{- end}}
 {{- end}}
@@ -714,13 +723,13 @@ struct {{pascal .Binary.Name}}File {
 
 impl {{pascal .Binary.Name}}File {
     #[allow(clippy::disallowed_methods)]
-    fn read(path: &str, named: bool) -> Result<Self, ConfigError> {
+    fn read(path: &str, named: bool{{if .Secrets}}, place: &str{{end}}) -> Result<Self, ConfigError> {
         if path.is_empty() {
             return Ok(Self::default());
         }
 
         let refuse = |cause: String| {
-            ConfigError::File(format!("{path:?}: {}", cause.trim_start_matches("error: ")))
+            ConfigError::File(format!("{{if .Secrets}}{place}{{else}}{path:?}{{end}}: {}", cause.trim_start_matches("error: ")))
         };
 
         let text = match std::fs::read_to_string(path) {
@@ -749,7 +758,7 @@ impl {{pascal .Binary.Name}}File {
 {{- end}}
 
         let options = serde_saphyr::options! { with_snippet: {{not .Secrets}} };
-        let entries: HashMap<String, serde::de::IgnoredAny> =
+        let entries: HashMap<{{if .Secrets}}serde_saphyr::Spanned<String>{{else}}String{{end}}, serde::de::IgnoredAny> =
             serde_saphyr::from_str_with_options(&text, options.clone()).map_err(refuse_text)?;
 
         for (name, sources) in [
@@ -757,7 +766,7 @@ impl {{pascal .Binary.Name}}File {
             ({{quote (entry .)}}, {{quote (sources .)}}),
 {{- end}}{{end}}
         ] {
-            if entries.contains_key(name) {
+            if {{if .Secrets}}entries.keys().any(|entry| entry.value == name){{else}}entries.contains_key(name){{end}} {
                 return Err(refuse(format!(
                     "entry {name:?}: the path of this file depends on it, set it with {sources}"
                 )));
@@ -768,10 +777,12 @@ impl {{pascal .Binary.Name}}File {
 
         let known = [{{entries .Binary.Config}}];
 
-        if let Some(name) = entries.keys().filter(|name| !known.contains(&name.as_str())).min() {
+        let unknown = entries.keys().filter(|entry| !known.contains(&entry.value.as_str()));
+
+        if let Some((line, column)) = unknown.map(|entry| (entry.referenced.line(), entry.referenced.column())).min() {
             return Err(refuse(format!(
-                "entry {:?}: the entries are {}",
-                without_secret(name, &[{{entries .Secrets}}]),
+                "line {line} column {column}: the name of an unknown entry is hidden, because the file can hold {}: the entries are {}",
+                [{{entries .Secrets}}].join(", "),
                 known.join(", ")
             )));
         }

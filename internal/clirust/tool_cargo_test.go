@@ -564,7 +564,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		write(t, m.home, ".config/memo/config.yaml", "force: true\n")
 
-		if got := m.run(t, "", first...); got.code != 1 || got.out != "" || !strings.Contains(got.err, `.config/memo/config.yaml": entry "force": the entries are apiToken, `) {
+		if got := m.run(t, "", first...); got.code != 1 || got.out != "" || !strings.Contains(got.err, "reading config file {homeDir}/.config/memo/config.yaml: line 1 column 1: the name of an unknown entry is hidden, because the file can hold apiToken: the entries are apiToken, ") {
 			t.Errorf("the entry force of the config file gives %+v", got)
 		}
 	})
@@ -576,7 +576,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		write(t, m.home, ".config/memo/config.yaml", "memo_store: disk\n")
 
-		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `entry "memo_store": the entries are apiToken, driverRest, memoDir, memoStore, memoryCapacity, mood, restAddr, sqlitePath, `) {
+		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `the entries are apiToken, driverRest, memoDir, memoStore, memoryCapacity, mood, restAddr, sqlitePath, `) {
 			t.Errorf("the other spelling gives %+v", got)
 		}
 	})
@@ -609,6 +609,8 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 			{"write", "--api-token=typed-secret", "--text=a", "--mood=wrong"},
 			{"write", "--api-token=typed-secret", "--text"},
 			{"write", "--api-token=typed-secret", "--text=a", "--title=../typed-secret"},
+			{"write", "--api-token=typed-secret", "--text=a", "--config-file=typed-secret"},
+			{"write", "--typed-secret"},
 		} {
 			if got := m.run(t, "", words...); got.code == 0 || strings.Contains(got.out+got.err, "typed-secret") {
 				t.Errorf("memo %v gives %+v", words, got)

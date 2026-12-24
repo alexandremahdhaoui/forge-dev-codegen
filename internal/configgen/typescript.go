@@ -27,7 +27,6 @@ var tsFuncs = template.FuncMap{
 	"comment": func(text string) string {
 		return strings.ReplaceAll(text, "*/", `*\/`)
 	},
-	"flags": secretFlags,
 	"tstype": func(t Type) string {
 		switch t {
 		case TypeInt, TypeDuration:
@@ -98,12 +97,11 @@ function parseFlags(args: readonly string[], known: Record<string, boolean>): Re
 
     if (!Object.hasOwn(known, name)) {
 {{- if .Secrets}}
-      const hidden = [{{flags .Secrets}}].find((flag) => name.startsWith(flag));
-      if (hidden !== undefined) {
-        throw new UnknownFlagError(` + "`checking flag \"${hidden} hidden\"`" + `);
-      }
-{{end}}
+      const flags = Object.keys(known).map((flag) => ` + "`--${flag}`" + `).sort().join(", ");
+      throw new UnknownFlagError(` + "`checking flags: the name of an unknown flag is hidden, the flags are ${flags}`" + `);
+{{- else}}
       throw new UnknownFlagError(` + "`checking flag ${JSON.stringify(name)}`" + `);
+{{- end}}
     }
 
     if (eq !== -1) {

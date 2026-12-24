@@ -3,6 +3,8 @@ package configgen
 import (
 	"fmt"
 	"go/format"
+	"slices"
+	"strings"
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -49,7 +51,16 @@ func emitGo(pkg string, b Binary) (File, error) {
 var goFuncs = template.FuncMap{
 	"pascal": rustname.Pascal,
 	"quote":  Quote,
-	"flags":  secretFlags,
+	"flags": func(keys []Key) string {
+		flags := make([]string, 0, len(keys))
+		for _, key := range keys {
+			flags = append(flags, "--"+key.Flag)
+		}
+
+		slices.Sort(flags)
+
+		return strings.Join(flags, ", ")
+	},
 	"gotype": func(t Type) string {
 		switch t {
 		case TypeInt:
@@ -220,15 +231,10 @@ func parseFlags(args []string, known map[string]bool) (map[string]string, error)
 		isBool, declared := known[name]
 		if !declared {
 {{- if .Secrets}}
-			for _, secret := range []string{ {{- flags .Secrets -}} } {
-				if strings.HasPrefix(name, secret) {
-					name = secret + " hidden"
-
-					break
-				}
-			}
-{{end}}
+			return nil, fmt.Errorf("checking flags: the name of an unknown flag is hidden, the flags are {{flags .Binary.Config}}: %w", ErrUnknownFlag)
+{{- else}}
 			return nil, fmt.Errorf("checking flag %q: %w", name, ErrUnknownFlag)
+{{- end}}
 		}
 
 		switch {
