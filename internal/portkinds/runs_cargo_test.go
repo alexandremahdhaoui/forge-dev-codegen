@@ -100,8 +100,9 @@ func TestARunNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *testing.T) {
 	}
 
 	t.Run("disk", func(t *testing.T) {
-		if err := exec.Command("unshare", "-rm", "true").Run(); err != nil {
-			t.Skipf("this machine allows no mount in a user namespace, so no small disk can be mounted: %v", err)
+		if out, err := exec.Command("unshare", "-rm", "mount", "-t", "tmpfs", "tmpfs", t.TempDir()).CombinedOutput(); err != nil {
+			t.Fatalf("the test of a full disk mounts a small disk with unshare -rm, and this machine refuses it, "+
+				"allow user namespaces and mounts for the test program: %v\n%s", err, out)
 		}
 
 		runCargo(t, root, "test", "--no-run", "--test", "disk")
