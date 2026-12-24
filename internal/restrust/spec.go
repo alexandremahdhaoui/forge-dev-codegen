@@ -48,7 +48,7 @@ type schema struct {
 	MinLength  *int              `json:"minLength"`
 	MaxLength  *int              `json:"maxLength"`
 	Pattern    *string           `json:"pattern"`
-	Format    string            `json:"format"`
+	Format     string            `json:"format"`
 }
 
 type typeNames []string
@@ -807,11 +807,10 @@ func parseOperations(doc document, types, stores []TypeDef) ([]Operation, []port
 		return nil, nil, fmt.Errorf("reading the OpenAPI paths: there are none and no schema declares x-store, a service's surface is its paths or its stores")
 	}
 
-	schemas := map[string]schema{}
+	schemas := doc.Components.Schemas
 	byName := map[string]TypeDef{}
 
 	for _, t := range types {
-		schemas[t.Name] = schema{}
 		byName[t.Name] = t
 	}
 
