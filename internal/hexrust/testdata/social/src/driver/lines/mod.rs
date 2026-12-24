@@ -29,6 +29,13 @@ pub struct LineDriver {
     listener: Option<TcpListener>,
 }
 
+fn chain(error: &dyn std::error::Error) -> String {
+    match error.source() {
+        Some(source) => format!("{error}: {}", chain(source)),
+        None => error.to_string(),
+    }
+}
+
 impl LineDriver {
     pub fn new(
         config: LineDriverConfig,
@@ -88,7 +95,7 @@ impl LineDriver {
 
                 let answer = self
                     .answer(&words)
-                    .unwrap_or_else(|error| format!("{:?}: {error}", error.kind()));
+                    .unwrap_or_else(|error| format!("{:?}: {}", error.kind(), chain(&error)));
 
                 stream
                     .write_all(format!("{answer}\n").as_bytes())

@@ -20,7 +20,7 @@ The file `src/driver/rest/forge-dev.yaml` stands inside the cell, and the build
 step points `src` at the directory `src/driver/rest`.
 
 ```yaml
-name: songe-hello
+name: greeter
 kind: rest
 language: rust
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/rest-rust
@@ -234,7 +234,7 @@ The file `src/adapter/identity_client/forge-dev.yaml` makes a client for the
 program whose document it names.
 
 ```yaml
-name: songe-hello
+name: greeter
 kind: rest
 language: rust
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/rest-rust

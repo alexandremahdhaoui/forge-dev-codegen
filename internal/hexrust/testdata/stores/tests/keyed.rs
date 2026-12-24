@@ -1,10 +1,13 @@
 #![allow(clippy::disallowed_methods)]
 
+use stores::adapter::order_sqlite::{OrderSqliteStore, OrderSqliteStoreConfig};
 use stores::adapter::profile_memory::{
     ProfileMemoryStore, ProfileMemoryStoreConfig,
 };
 use stores::adapter::profile_sqlite::{ProfileSqliteStore, ProfileSqliteStoreConfig};
+use stores::port::order_store::OrderStore;
 use stores::port::profile_store::{ProfileStore, ProfileStoreError};
+use stores::types::order::Order;
 use stores::types::profile::Profile;
 
 fn profile(account_id: &str, alias: &str, tag: &str) -> Profile {
@@ -156,6 +159,29 @@ fn a_sqlite_store_finds_a_row_by_every_field_of_a_composite_lookup() {
         Some(profile("account-2", "kay", "0002"))
     );
     assert_eq!(store.get_by_alias_and_tag("kay", "0003").unwrap(), None);
+}
+
+#[test]
+fn a_store_whose_name_key_and_lookup_are_words_of_sql_keeps_its_rows() {
+    let store = OrderSqliteStore::new(OrderSqliteStoreConfig {
+        path: sqlite_path("words_of_sql").display().to_string(),
+    })
+    .unwrap();
+    let order = |group: &str, table: &str| Order {
+        group: group.to_string(),
+        table: table.to_string(),
+    };
+
+    store.put(order("select", "from")).unwrap();
+    store.put(order("select", "where")).unwrap();
+
+    assert_eq!(store.get("select").unwrap(), Some(order("select", "where")));
+    assert_eq!(store.get_by_table("where").unwrap(), Some(order("select", "where")));
+    assert_eq!(store.get_by_table("from").unwrap(), None);
+
+    store.delete("select").unwrap();
+
+    assert_eq!(store.get("select").unwrap(), None);
 }
 
 fn assert_refused_as_duplicate(refused: ProfileStoreError) {

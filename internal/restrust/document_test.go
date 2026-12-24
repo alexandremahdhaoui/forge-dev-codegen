@@ -192,6 +192,37 @@ func TestAParameterThatNoHandlerCanReadIsRefusedByName(t *testing.T) {
 	})
 }
 
+func TestAnOperationThatTheServerCannotAnswerIsRefusedByName(t *testing.T) {
+	const (
+		found  = "              schema: { $ref: \"#/components/schemas/FoundNote\" }\n"
+		writes = "            schema: { $ref: \"#/components/schemas/WriteNoteRequest\" }\n"
+		stream = "/authors/{author}/notes/stream:\n    get:\n"
+		notes  = "        notes: { type: array, items: { $ref: \"#/components/schemas/Note\" } }\n"
+	)
+
+	content := document(t, "notes")
+
+	refuses(t, "notes", map[string]refusal{
+		"no path":                            {content[strings.Index(content, "paths:\n"):strings.Index(content, "components:\n")], "", "reading the OpenAPI paths: there are none"},
+		"an operation without a name":        {"      operationId: findNote\n", "", "reading GET /notes/{noteId}: operationId is required, layout.calls names the operation by it"},
+		"a path parameter without an entry":  {"      operationId: findNote\n      parameters:\n        - { name: noteId, in: path, required: true, schema: { type: string } }\n", "      operationId: findNote\n", `path parameter "noteId" is not declared`},
+		"a stream of a POST":                 {stream, strings.Replace(stream, "get:", "post:", 1), "it answers text/event-stream, and only a GET operation answers a stream"},
+		"a stream with a body":               {"      operationId: watchNotes\n", "      operationId: watchNotes\n      requestBody:\n        content:\n          application/json:\n            schema:\n              $ref: \"#/components/schemas/Note\"\n", "an operation that answers a stream takes no request body"},
+		"an operation without an answer":     {"        \"204\": { description: The note is gone }\n", "        \"404\": { description: No note }\n", "reading DELETE /notes/{noteId}: a 2xx response is required"},
+		"an answer without a named schema":   {found, "              schema:\n                type: string\n", "reading GET /notes/{noteId}: the 200 response must $ref a component schema"},
+		"an answer with an unknown schema":   {found, "              schema:\n                $ref: \"#/components/schemas/Missing\"\n", `resolving "#/components/schemas/Missing": no such schema`},
+		"an answer of another document":      {found, "              schema:\n                $ref: \"other.yaml#/Note\"\n", `resolving "other.yaml#/Note": only #/components/schemas refs are supported`},
+		"an answer with two contents":        {found, found + "            text/plain:\n              schema:\n                type: string\n", "the 200 response has the content application/json and text/plain, the engine writes one content"},
+		"a request body without a schema":    {writes, "            schema:\n              type: string\n", "reading POST /notes: the request body must $ref a component schema"},
+		"a list without items":               {notes, "        notes:\n          type: array\n", "an array needs items"},
+		"a schema that is no object":         {"    Spec: { type: object, properties: {} }\n", "    Tag:\n      type: string\n", `reading schema "Tag": only object schemas become types, got "string"`},
+		"a pattern with a control character": {"text: { type: string, minLength: 1 }", "text: { type: string, pattern: \"a\\u0001\" }", `a control character, write its escape such as \n`},
+		"a pattern that ends with an escape": {"text: { type: string, minLength: 1 }", "text: { type: string, pattern: 'a\\' }", `a \ at its end`},
+		"a pattern with an octal escape":     {"text: { type: string, minLength: 1 }", "text: { type: string, pattern: '\\01' }", `the escape \0 before a digit`},
+		"a pattern with a bare property":     {"text: { type: string, minLength: 1 }", "text: { type: string, pattern: '\\pL' }", `the escape \p without a name in braces`},
+	})
+}
+
 func TestAKeyThatMovedToTheControllerFileIsRefusedNamingItsNewPlace(t *testing.T) {
 	refuses(t, "notes", map[string]refusal{
 		"x-controller": {"      x-auth: bearer\n", "      x-auth: bearer\n      x-controller: note\n", "controllers.yaml"},

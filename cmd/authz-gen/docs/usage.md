@@ -16,16 +16,16 @@ The cell is one directory in the spec repo with `forge-dev.yaml` and
 `authz.yaml` side by side.
 
 ```yaml
-name: songe-session-authz
+name: session-authz
 kind: authz
 version: 0.1.0
-description: The authorization module of songe-session.
+description: The authorization module of the session service.
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/authz-gen
 wiring:
   specPath: ./authz.yaml
 generate:
   packageName: main
-  docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/songe-session-spec/refs/heads/main
+  docsBaseURL: https://raw.githubusercontent.com/example/session-spec/refs/heads/main
 ```
 
 The `generate` tool takes the normalized forge-dev model. `kind` must be
@@ -283,7 +283,7 @@ tests:
 ```
 
 `zz_generated_<module>.model.json` is the wire form. It is what a module
-travels as. songe-authz reads it, merges every saved module into one
+travels as. The authorization service reads it, merges every saved module into one
 model and writes that to the backend, so no service parses the DSL.
 `github.com/openfga/language/pkg/go` makes it from the module file, the
 same package the `fga` binary uses, so nothing here writes JSON by hand.
@@ -372,22 +372,22 @@ directory the `fga.mod` sits in. So the combine cell copies every module
 file beside its own `fga.mod`.
 
 The cell is one directory with `forge-dev.yaml` and `combine.yaml` side
-by side. It lives at a tracked path, `authz/` in `songe-authz-spec`,
+by side. It lives at a tracked path, such as `authz/` in the spec repo of the authorization service,
 never under `.forge/`, which the spec repos ignore. How that cell reaches
 another repo's module is open. Today the only answer is a path, so the
 combination of several repos waits on a decision.
 
 ```yaml
-name: songe-authz-combined
+name: authz-combined
 kind: combine
 version: 0.1.0
-description: The combined OpenFGA model of every songe module.
+description: The combined OpenFGA model of every module.
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/authz-gen
 wiring:
   specPath: ./combine.yaml
 generate:
   packageName: main
-  docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/songe-authz-spec/refs/heads/main
+  docsBaseURL: https://raw.githubusercontent.com/example/authz-spec/refs/heads/main
 ```
 
 `combine.yaml` names one manifest per module, each path relative to the
@@ -421,7 +421,7 @@ The merged test file names the `fga.mod` beside it. Every case carries
 its module, so two modules may name a case the same way.
 
 ```yaml
-name: "songe-authz-combined"
+name: "authz-combined"
 model_file: "zz_generated_fga.mod"
 tests:
   - name: "session: a member may join"

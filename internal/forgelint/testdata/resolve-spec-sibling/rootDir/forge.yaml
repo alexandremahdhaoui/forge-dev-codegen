@@ -1,4 +1,4 @@
-name: songe-hello-core
+name: greeter-core
 
 artifactStorePath: .forge/artifact-store.yaml
 
@@ -11,12 +11,15 @@ build:
       args:
         - -c
         - >-
-          sh ../songe-hello-spec/hack/resolve-spec.sh
-          github.com/alexandremahdhaoui/songe-hello-spec api/hello.v1.yaml .forge/spec-cache
+          sh ../greeter-spec/hack/resolve-spec.sh
+          github.com/example/greeter-spec api/hello.v1.yaml .forge/spec-cache
 
 test:
   - name: unit
     runner: forge://generic-test-runner
     spec:
       command: cargo
-      args: ["test", "-p", "songe-hello-core"]
+      args:
+        - test
+        - -p
+        - greeter-core

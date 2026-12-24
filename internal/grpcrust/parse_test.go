@@ -24,7 +24,7 @@ import (
 const helloProto = `
 syntax = "proto3";
 
-package songe.hello.v1;
+package sample.hello.v1;
 
 service Hello {
   rpc Ping(PingRequest) returns (PingReply);
@@ -47,8 +47,8 @@ func TestParsingTheHelloProtoReadsThePackageMessagesAndService(t *testing.T) {
 		t.Fatalf("parsing: %v", err)
 	}
 
-	if spec.Package != "songe.hello.v1" {
-		t.Fatalf("package = %q, want %q", spec.Package, "songe.hello.v1")
+	if spec.Package != "sample.hello.v1" {
+		t.Fatalf("package = %q, want %q", spec.Package, "sample.hello.v1")
 	}
 
 	if len(spec.Messages) != 2 {
@@ -312,6 +312,40 @@ message Empty {}
 	}
 }
 
+func TestABrokenProtoDocumentIsRefusedNamingTheTextThatNoRuleReads(t *testing.T) {
+	const head = "syntax = \"proto3\";\npackage demo;\nmessage Empty {}\n"
+
+	for doc, want := range map[string]string{
+		head + "?":                                                  `unexpected character "?"`,
+		head + "\"open":                                             "unterminated string literal",
+		head + "= 1;":                                               `unexpected token "=" at the top level`,
+		head + "extend":                                             "extend is not supported",
+		head + "group":                                              `unexpected top level declaration "group"`,
+		head + "message":                                            "unexpected end of input",
+		head + "message { }":                                        `expected an identifier, got "{"`,
+		head + "message Open ( )":                                   `expected "{", got "("`,
+		head + "message Open {":                                     `parsing message "Open": unterminated message body`,
+		head + "message Open { = 1; }":                              `parsing message "Open": expected a field type, got "="`,
+		head + "message Open { repeated 1 = 1; }":                   `parsing message "Open": expected a field type after repeated, got "1"`,
+		head + "message Open { enum Kind { A = 0; } }":              `parsing message "Open": nested enums are not supported`,
+		head + "message Open { reserved 1; }":                       `parsing message "Open": reserved is not supported`,
+		head + "message Open { string a = b; }":                     `parsing field "a" of message "Open": expected a field number, got "b"`,
+		head + "message Open { Missing a = 1; }":                    `reading message "Open": field "a" references undefined message "Missing"`,
+		head + "service S {":                                        `parsing service "S": unterminated service body`,
+		head + "service S { call Do(Empty) returns (Empty); }":      `parsing service "S": expected rpc, got "call"`,
+		head + "service S { rpc Do(Empty) gives (Empty); }":         `parsing rpc "Do" of service "S": expected returns, got "gives"`,
+		head + "service S { rpc Do(1) returns (Empty); }":           `parsing rpc "Do" of service "S": expected a message type, got "1"`,
+		head + "service S { rpc Do(other.Empty) returns (Empty); }": `parsing rpc "Do" of service "S": qualified type "other" is not supported`,
+		head + "service S { rpc Do(Empty) returns (Empty)":          "unexpected end of input in an rpc declaration",
+		head + "service S { rpc Do(Empty) returns (Empty) = 1; }":   `expected ; or {} after an rpc declaration, got "="`,
+		head + "service S { rpc Do(Empty) returns (Missing); }":     `reading service "S": rpc "Do" references undefined message "Missing"`,
+	} {
+		if _, err := grpcrust.Parse([]byte(doc)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q\n got %v\nwant %s", strings.TrimPrefix(doc, head), err, want)
+		}
+	}
+}
+
 func TestASelfReferencingMessageIsRefusedAsACycle(t *testing.T) {
 	const doc = `
 syntax = "proto3";
@@ -411,7 +445,7 @@ message Group {
 const rosterProto = `
 syntax = "proto3";
 
-package songe.roster.v1;
+package sample.roster.v1;
 
 service Roster {
   rpc List(ListRequest) returns (ListReply);

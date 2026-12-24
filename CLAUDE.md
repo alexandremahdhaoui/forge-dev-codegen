@@ -44,7 +44,7 @@ fill their own custom kind across all four languages. They render through
 one shared package, `internal/concerns`, so two cells naming one concern
 cannot drift: one template, one renderer. A concern engine is named
 `<concern>-gen` - no language in the name, because one engine serves
-every language cell of its concern. The golden repos consume them in
+every language cell of its concern. A repository consumes an engine in
 place: the module directory is the engine cell.
 
 ## Build and test

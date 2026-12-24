@@ -77,8 +77,8 @@ func TestMovingTheHashChangesOnlyTheTimestampByteAndLeavesTheOriginalAlone(t *te
 }
 
 func TestTheCandidateNameCarriesTheNameTheCommitAndTheHash(t *testing.T) {
-	got := candidateName("songe-hello-node", "3dd48e9-dirty", "cb14ce19")
-	want := "songe-hello-node-3dd48e9-dirty-cb14ce19.exe"
+	got := candidateName("greeter-node", "3dd48e9-dirty", "cb14ce19")
+	want := "greeter-node-3dd48e9-dirty-cb14ce19.exe"
 	if got != want {
 		t.Fatalf("expected %q, got %q", want, got)
 	}
@@ -101,7 +101,7 @@ func TestOutputWithInvalidArgumentIsBlockedAndOutputWithTheExpectIsAllowed(t *te
 
 func TestAllowStopsAtTheFirstBuildTheMachineAllowsAndWritesTheMarker(t *testing.T) {
 	dir := t.TempDir()
-	src := filepath.Join(dir, "songe-hello-node.exe")
+	src := filepath.Join(dir, "greeter-node.exe")
 	if err := os.WriteFile(src, minimalPE(0x11), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestAllowStopsAtTheFirstBuildTheMachineAllowsAndWritesTheMarker(t *testing.
 	req := Request{
 		Source:      src,
 		Destination: dest,
-		Name:        "songe-hello-node",
+		Name:        "greeter-node",
 		Commit:      "abc1234",
 		Attempts:    8,
 		Probe:       Probe{Expect: "LISTENING", TimeoutSeconds: 1},
@@ -131,7 +131,7 @@ func TestAllowStopsAtTheFirstBuildTheMachineAllowsAndWritesTheMarker(t *testing.
 	if outcome.Attempts != 3 {
 		t.Fatalf("expected three attempts, got %d", outcome.Attempts)
 	}
-	marker := filepath.Join(dest, "songe-hello-node-allowed.txt")
+	marker := filepath.Join(dest, "greeter-node-allowed.txt")
 	body, err := os.ReadFile(marker)
 	if err != nil {
 		t.Fatalf("expected the marker to exist, got %v", err)
@@ -143,7 +143,7 @@ func TestAllowStopsAtTheFirstBuildTheMachineAllowsAndWritesTheMarker(t *testing.
 
 func TestABlockedCopyIsDeletedAndOnlyTheAllowedBuildRemains(t *testing.T) {
 	dir := t.TempDir()
-	src := filepath.Join(dir, "songe-hello-node.exe")
+	src := filepath.Join(dir, "greeter-node.exe")
 	if err := os.WriteFile(src, minimalPE(0x11), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestABlockedCopyIsDeletedAndOnlyTheAllowedBuildRemains(t *testing.T) {
 		return "LISTENING 5000", nil
 	}
 
-	req := Request{Source: src, Destination: dest, Name: "songe-hello-node", Commit: "abc1234", Attempts: 8, Probe: Probe{Expect: "LISTENING", TimeoutSeconds: 1}}
+	req := Request{Source: src, Destination: dest, Name: "greeter-node", Commit: "abc1234", Attempts: 8, Probe: Probe{Expect: "LISTENING", TimeoutSeconds: 1}}
 	outcome, err := Allow(req, run)
 	if err != nil {
 		t.Fatal(err)
@@ -183,7 +183,7 @@ func TestABlockedCopyIsDeletedAndOnlyTheAllowedBuildRemains(t *testing.T) {
 
 func TestAllowFailsWhenEveryBuildIsRefusedAndNamesTheAttempts(t *testing.T) {
 	dir := t.TempDir()
-	src := filepath.Join(dir, "songe-hello-node.exe")
+	src := filepath.Join(dir, "greeter-node.exe")
 	if err := os.WriteFile(src, minimalPE(0x11), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestAllowFailsWhenEveryBuildIsRefusedAndNamesTheAttempts(t *testing.T) {
 	run := func(_ string, exe string, _ []string, _ time.Duration) (string, error) {
 		return exe + ": Invalid argument", nil
 	}
-	req := Request{Source: src, Destination: dest, Name: "songe-hello-node", Commit: "abc1234", Attempts: 4, Probe: Probe{Expect: "LISTENING", TimeoutSeconds: 1}}
+	req := Request{Source: src, Destination: dest, Name: "greeter-node", Commit: "abc1234", Attempts: 4, Probe: Probe{Expect: "LISTENING", TimeoutSeconds: 1}}
 	_, err := Allow(req, run)
 	if err == nil || !strings.Contains(err.Error(), "4 builds") {
 		t.Fatalf("expected a refusal naming four builds, got %v", err)
@@ -218,17 +218,17 @@ func seedBuild(t *testing.T, dest, file string, when time.Time) {
 func TestPruningKeepsTheAllowedBuildAndTheNewestOthersAndRemovesTheRest(t *testing.T) {
 	dest := t.TempDir()
 	names := []string{
-		"songe-hello-node-a-11111111.exe",
-		"songe-hello-node-a-22222222.exe",
-		"songe-hello-node-a-33333333.exe",
-		"songe-hello-node-a-44444444.exe",
+		"greeter-node-a-11111111.exe",
+		"greeter-node-a-22222222.exe",
+		"greeter-node-a-33333333.exe",
+		"greeter-node-a-44444444.exe",
 	}
 	base := time.Now()
 	for i, n := range names {
 		seedBuild(t, dest, n, base.Add(time.Duration(i)*time.Minute))
 	}
-	allowed := "songe-hello-node-a-44444444.exe"
-	pruned, err := pruneOldBuilds(dest, "songe-hello-node", allowed, 2)
+	allowed := "greeter-node-a-44444444.exe"
+	pruned, err := pruneOldBuilds(dest, "greeter-node", allowed, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,10 +243,10 @@ func TestPruningKeepsTheAllowedBuildAndTheNewestOthersAndRemovesTheRest(t *testi
 	if !left[allowed] {
 		t.Fatal("expected the allowed build to survive")
 	}
-	if !left["songe-hello-node-a-33333333.exe"] {
+	if !left["greeter-node-a-33333333.exe"] {
 		t.Fatal("expected the newest other build to survive")
 	}
-	if left["songe-hello-node-a-11111111.exe"] || left["songe-hello-node-a-22222222.exe"] {
+	if left["greeter-node-a-11111111.exe"] || left["greeter-node-a-22222222.exe"] {
 		t.Fatal("expected the two oldest builds to be pruned")
 	}
 }
@@ -254,13 +254,13 @@ func TestPruningKeepsTheAllowedBuildAndTheNewestOthersAndRemovesTheRest(t *testi
 func TestPruningNeverTouchesABuildOfAnotherBinaryOrProject(t *testing.T) {
 	dest := t.TempDir()
 	base := time.Now()
-	others := []string{"GameSync-abcd1234.exe", "OpenDS-5320b95-abf684ce.exe", "songe-launcher-deadbeef.exe"}
+	others := []string{"GameSync-abcd1234.exe", "OpenDS-5320b95-abf684ce.exe", "greeter-launcher-deadbeef.exe"}
 	for _, n := range others {
 		seedBuild(t, dest, n, base)
 	}
-	stale := "songe-hello-node-old-99999999.exe"
+	stale := "greeter-node-old-99999999.exe"
 	seedBuild(t, dest, stale, base)
-	if _, err := pruneOldBuilds(dest, "songe-hello-node", "songe-hello-node-new-11111111.exe", 1); err != nil {
+	if _, err := pruneOldBuilds(dest, "greeter-node", "greeter-node-new-11111111.exe", 1); err != nil {
 		t.Fatal(err)
 	}
 	entries, _ := os.ReadDir(dest)
@@ -279,23 +279,23 @@ func TestPruningNeverTouchesABuildOfAnotherBinaryOrProject(t *testing.T) {
 }
 
 func TestABuildOfThisBinaryIsToldApartFromAnother(t *testing.T) {
-	if !belongsToThisBinary("songe-hello-node-abc-1234.exe", "songe-hello-node") {
+	if !belongsToThisBinary("greeter-node-abc-1234.exe", "greeter-node") {
 		t.Fatal("expected a build of this binary to match")
 	}
-	if belongsToThisBinary("songe-launcher-1234.exe", "songe-hello-node") {
+	if belongsToThisBinary("greeter-launcher-1234.exe", "greeter-node") {
 		t.Fatal("expected another binary's build not to match")
 	}
-	if belongsToThisBinary("GameSync-1234.exe", "songe-hello-node") {
+	if belongsToThisBinary("GameSync-1234.exe", "greeter-node") {
 		t.Fatal("expected another project's build not to match")
 	}
-	if belongsToThisBinary("songe-hello-node-allowed.txt", "songe-hello-node") {
+	if belongsToThisBinary("greeter-node-allowed.txt", "greeter-node") {
 		t.Fatal("expected the marker not to match")
 	}
 }
 
 func TestAllowRefusesADestinationThatIsNotADirectory(t *testing.T) {
 	dir := t.TempDir()
-	src := filepath.Join(dir, "songe-hello-node.exe")
+	src := filepath.Join(dir, "greeter-node.exe")
 	if err := os.WriteFile(src, minimalPE(0x11), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -201,7 +201,7 @@ const helloVectors = `{
     {
       "case": "create_valid_name",
       "operation": "createGreeting",
-      "controllerReply": {"id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8", "name": "Songe", "count": 0}
+      "controllerReply": {"id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8", "name": "Linus", "count": 0}
     },
     {
       "case": "create_empty_name_refused",
@@ -211,7 +211,7 @@ const helloVectors = `{
     {
       "case": "get_existing_id",
       "operation": "getGreeting",
-      "controllerReply": {"id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8", "name": "Songe", "count": 1}
+      "controllerReply": {"id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8", "name": "Linus", "count": 1}
     },
     {
       "case": "create_score",
@@ -240,7 +240,7 @@ func TestSeedsInsertsOnlyCreateVectorsThatCarryAControllerReply(t *testing.T) {
 		t.Errorf("greeting id: %q", rows["greeting"][0].ID)
 	}
 
-	if rows["greeting"][0].Body != `{"id":"6ba7b810-9dad-11d1-80b4-00c04fd430c8","name":"Songe","count":0}` {
+	if rows["greeting"][0].Body != `{"id":"6ba7b810-9dad-11d1-80b4-00c04fd430c8","name":"Linus","count":0}` {
 		t.Errorf("greeting body: %q", rows["greeting"][0].Body)
 	}
 
@@ -403,8 +403,8 @@ func TestASeedHoldingTwoRowsThatShareOneUniqueLookupIsRefusedByTheIndexThatNames
 
 	store := Store{Snake: "profile", Key: "subject", Uniques: [][]string{{"alias", "tag"}}}
 	rows := []Row{
-		{ID: "account-one", Body: `{"subject":"account-one","alias":"songe","tag":"blue"}`},
-		{ID: "account-two", Body: `{"subject":"account-two","alias":"songe","tag":"blue"}`},
+		{ID: "account-one", Body: `{"subject":"account-one","alias":"linus","tag":"blue"}`},
+		{ID: "account-two", Body: `{"subject":"account-two","alias":"linus","tag":"blue"}`},
 	}
 
 	err = writer.Write(context.Background(), filepath.Join(t.TempDir(), "profile.db"), Script(store, rows))

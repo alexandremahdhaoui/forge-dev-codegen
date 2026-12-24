@@ -197,7 +197,7 @@ func (k Kind) schemasOf(spec layoutports.Spec, schemas map[string]Schema) (map[s
 
 		schema, known := schemas[name]
 		if !known {
-			return nil, fmt.Errorf("names %s %q, which is not a schema of components.schemas", setting, name)
+			return nil, fmt.Errorf("names %s %q, which is not a type below types", setting, name)
 		}
 
 		if err := declared.checkSchema(schema); err != nil {
@@ -205,7 +205,7 @@ func (k Kind) schemasOf(spec layoutports.Spec, schemas map[string]Schema) (map[s
 		}
 
 		if other, taken := settingOf[name]; taken {
-			return nil, fmt.Errorf("names %q as both its %s and its %s, two settings name two schemas", name, other, setting)
+			return nil, fmt.Errorf("names %q as both its %s and its %s, two settings name two types", name, other, setting)
 		}
 
 		settingOf[name] = setting
@@ -217,32 +217,32 @@ func (k Kind) schemasOf(spec layoutports.Spec, schemas map[string]Schema) (map[s
 
 func (s Setting) rule() string {
 	if s.OneProperty != "" {
-		return "a schema that holds one property, a required " + s.OneProperty
+		return "a type that holds one field, a required " + s.OneProperty
 	}
 
-	return "a schema that holds at least one property, each a required " + s.EveryProperty
+	return "a type that holds at least one field, each a required " + s.EveryProperty
 }
 
 func (s Setting) checkSchema(schema Schema) error {
 	if len(schema.Properties) == 0 {
-		return fmt.Errorf("which declares no properties")
+		return fmt.Errorf("which holds no field")
 	}
 
 	if s.OneProperty != "" && len(schema.Properties) != 1 {
-		return fmt.Errorf("which declares %d properties", len(schema.Properties))
+		return fmt.Errorf("which holds %d fields", len(schema.Properties))
 	}
 
 	for _, property := range schema.Properties {
 		if property.Optional {
-			return fmt.Errorf("whose property %q is optional and of type %s", property.Name, property.Type)
+			return fmt.Errorf("whose field %q is optional and of type %s", property.Name, property.Type)
 		}
 
 		if property.Nullable {
-			return fmt.Errorf("whose property %q allows null and is of type %s", property.Name, property.Type)
+			return fmt.Errorf("whose field %q allows null and is of type %s", property.Name, property.Type)
 		}
 
 		if property.Type != s.OneProperty+s.EveryProperty {
-			return fmt.Errorf("whose property %q is of type %s", property.Name, property.Type)
+			return fmt.Errorf("whose field %q is of type %s", property.Name, property.Type)
 		}
 	}
 
@@ -265,7 +265,7 @@ func (k Kind) adapterOf(name string, port Port, spec layoutports.Spec) (portAdap
 			holds := func(p Property) bool { return p.Name == needed }
 
 			if !slices.ContainsFunc(port.schemas[setting].Properties, holds) {
-				return portAdapter{}, fmt.Errorf("lists the %s adapter and its %s %q declares no %s property, which the adapter reads", name, setting, port.schemas[setting].Name, needed)
+				return portAdapter{}, fmt.Errorf("lists the %s adapter and its %s %q holds no field %s, which the adapter reads", name, setting, port.schemas[setting].Name, needed)
 			}
 		}
 	}

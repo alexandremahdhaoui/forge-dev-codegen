@@ -14,7 +14,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
-const rootForgeDev = `name: songe-hello
+const rootForgeDev = `name: greeter
 kind: hexagonal
 version: 0.1.0
 description: The hello service.
@@ -26,7 +26,7 @@ layout:
   cells: [driver/rest, driver/grpc, driver/udp]
 `
 
-const wiring = `binary: songe-hello-node
+const wiring = `binary: greeter-node
 drivers:
   rest: { enabled: true }
   grpc: { enabled: true }
@@ -40,11 +40,11 @@ components:
     Spec:
       properties:
         configFile:
-          default: '{homeDir}/.config/songe-hello-node/config.yaml'
+          default: '{homeDir}/.config/greeter-node/config.yaml'
           description: File that holds values for the parameters
           format: config-file
           type: string
-          x-env: SONGE_HELLO_NODE_CONFIG_FILE
+          x-env: GREETER_NODE_CONFIG_FILE
         homeDir:
           description: Home directory of the user
           format: directory
@@ -55,60 +55,60 @@ components:
           default: true
           description: Whether the grpc driver starts
           type: boolean
-          x-env: SONGE_HELLO_NODE_DRIVER_GRPC
+          x-env: GREETER_NODE_DRIVER_GRPC
           x-flag: driver-grpc
         driver_rest:
           default: true
           description: Whether the rest driver starts
           type: boolean
-          x-env: SONGE_HELLO_NODE_DRIVER_REST
+          x-env: GREETER_NODE_DRIVER_REST
           x-flag: driver-rest
         driver_udp:
           default: true
           description: Whether the udp driver starts
           type: boolean
-          x-env: SONGE_HELLO_NODE_DRIVER_UDP
+          x-env: GREETER_NODE_DRIVER_UDP
           x-flag: driver-udp
         greeting_store_memory_capacity:
           default: 100
           description: How many greeting rows the memory store holds
           type: integer
-          x-env: SONGE_HELLO_NODE_GREETING_STORE_MEMORY_CAPACITY
+          x-env: GREETER_NODE_GREETING_STORE_MEMORY_CAPACITY
           x-flag: greeting-store-memory-capacity
         greeting_store_sqlite_path:
           default: ':memory:'
           description: The sqlite file the greeting store opens
           type: string
-          x-env: SONGE_HELLO_NODE_GREETING_STORE_SQLITE_PATH
+          x-env: GREETER_NODE_GREETING_STORE_SQLITE_PATH
           x-flag: greeting-store-sqlite-path
         grpc_addr:
           default: 127.0.0.1:0
           description: The host and port the hello grpc driver binds
           type: string
-          x-env: SONGE_HELLO_NODE_GRPC_ADDR
+          x-env: GREETER_NODE_GRPC_ADDR
           x-flag: grpc-addr
         rest_addr:
           default: 127.0.0.1:0
           description: The host and port the http driver binds
           type: string
-          x-env: SONGE_HELLO_NODE_REST_ADDR
+          x-env: GREETER_NODE_REST_ADDR
           x-flag: rest-addr
         tick_interval_ms:
           default: 1000
           description: How many milliseconds the tick driver waits between two ticks
           type: integer
-          x-env: SONGE_HELLO_NODE_TICK_INTERVAL_MS
+          x-env: GREETER_NODE_TICK_INTERVAL_MS
           x-flag: tick-interval-ms
         ticket_verifier:
           default: ticket_verifier_secret
           description: Which TicketVerifier adapter to build, one of ticket_verifier_secret
           type: string
-          x-env: SONGE_HELLO_NODE_TICKET_VERIFIER
+          x-env: GREETER_NODE_TICKET_VERIFIER
           x-flag: ticket-verifier
         ticket_verifier_secret_secret:
           description: The one string the ticket_verifier secret adapter accepts
           type: string
-          x-env: SONGE_HELLO_NODE_TICKET_VERIFIER_SECRET_SECRET
+          x-env: GREETER_NODE_TICKET_VERIFIER_SECRET_SECRET
           x-flag: ticket-verifier-secret-secret
           x-required-when:
             equals: ticket_verifier_secret
@@ -118,16 +118,16 @@ components:
           default: 127.0.0.1:0
           description: The host and port the hello_datagram udp driver binds
           type: string
-          x-env: SONGE_HELLO_NODE_UDP_ADDR
+          x-env: GREETER_NODE_UDP_ADDR
           x-flag: udp-addr
         world_client_endpoint:
           description: The grpc endpoint the world client dials
           type: string
-          x-env: SONGE_HELLO_NODE_WORLD_CLIENT_ENDPOINT
+          x-env: GREETER_NODE_WORLD_CLIENT_ENDPOINT
           x-flag: world-client-endpoint
       type: object
 info:
-  title: songe-hello-node config
+  title: greeter-node config
   version: 0.1.0
 openapi: 3.0.3
 `
@@ -195,10 +195,10 @@ func crate(t *testing.T, cells map[string]cellmanifest.Manifest) string {
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, hexrust.CellConfigFile), rootForgeDev)
 	writeFile(t, filepath.Join(root, "wiring.yaml"), wiring)
-	writeFile(t, filepath.Join(root, "chart", "forge-dev.yaml"), "name: songe-hello\nkind: chart\n")
+	writeFile(t, filepath.Join(root, "chart", "forge-dev.yaml"), "name: greeter\nkind: chart\n")
 
 	for cell, m := range cells {
-		writeFile(t, filepath.Join(root, "src", "driver", cell, hexrust.CellConfigFile), "name: songe-hello\nkind: "+cell+"\n")
+		writeFile(t, filepath.Join(root, "src", "driver", cell, hexrust.CellConfigFile), "name: greeter\nkind: "+cell+"\n")
 
 		if err := cellmanifest.Write(filepath.Join(root, "src", "driver", cell, cellmanifest.FileName), m); err != nil {
 			t.Fatalf("writing the %s manifest: %v", cell, err)
@@ -253,7 +253,7 @@ func TestTheChartCarriesTheRootNameAndItsVersionAsBothChartAndAppVersion(t *test
 		t.Errorf("Chart.yaml = %+v", chart)
 	}
 
-	if chart.Name != "songe-hello" || chart.Description != "The hello service." {
+	if chart.Name != "greeter" || chart.Description != "The hello service." {
 		t.Errorf("Chart.yaml = %+v", chart)
 	}
 
@@ -271,7 +271,7 @@ func TestValuesHoldOneKeyPerPlainSpecPropertyPlusTheImageRepositoryAndTheSecretN
 	}
 
 	want := map[string]any{
-		"image":                          map[string]any{"repository": "songe-hello-node"},
+		"image":                          map[string]any{"repository": "greeter-node"},
 		"driver_grpc":                    true,
 		"driver_rest":                    true,
 		"driver_udp":                     true,
@@ -306,7 +306,7 @@ func TestValuesHoldOneKeyPerPlainSpecPropertyPlusTheImageRepositoryAndTheSecretN
 		}
 	}
 
-	if !strings.HasPrefix(strings.SplitN(files[chartgen.ValuesFile], "\n", 2)[1], "image:\n  repository: songe-hello-node\n") {
+	if !strings.HasPrefix(strings.SplitN(files[chartgen.ValuesFile], "\n", 2)[1], "image:\n  repository: greeter-node\n") {
 		t.Errorf("values.yaml does not start with the image block\n%s", files[chartgen.ValuesFile])
 	}
 }
@@ -324,7 +324,7 @@ const endpointRequired = `required "world_client_endpoint has no default, set it
 
 const secretNameRefusal = "secret_name has no default, set it in values"
 
-const secretKeyRef = "- name: SONGE_HELLO_NODE_TICKET_VERIFIER_SECRET_SECRET\n" +
+const secretKeyRef = "- name: GREETER_NODE_TICKET_VERIFIER_SECRET_SECRET\n" +
 	"              valueFrom:\n" +
 	"                secretKeyRef:\n" +
 	`                  name: {{ required "` + secretNameRefusal + `" .Values.secret_name | quote }}` + "\n" +
@@ -433,18 +433,18 @@ func TestTheDeploymentEnvNamesEveryPropertyByItsEnvInSortedOrder(t *testing.T) {
 	deployment := files[chartgen.DeploymentFile]
 
 	wantInOrder := []string{
-		"- name: SONGE_HELLO_NODE_DRIVER_GRPC\n              value: {{ .Values.driver_grpc | quote }}",
-		"- name: SONGE_HELLO_NODE_DRIVER_REST\n              value: {{ .Values.driver_rest | quote }}",
-		"- name: SONGE_HELLO_NODE_DRIVER_UDP\n              value: {{ .Values.driver_udp | quote }}",
-		"- name: SONGE_HELLO_NODE_GREETING_STORE_MEMORY_CAPACITY\n              value: {{ .Values.greeting_store_memory_capacity | quote }}",
-		"- name: SONGE_HELLO_NODE_GREETING_STORE_SQLITE_PATH\n              value: {{ .Values.greeting_store_sqlite_path | quote }}",
-		"- name: SONGE_HELLO_NODE_GRPC_ADDR\n              value: {{ .Values.grpc_addr | quote }}",
-		"- name: SONGE_HELLO_NODE_REST_ADDR\n              value: {{ .Values.rest_addr | quote }}",
-		"- name: SONGE_HELLO_NODE_TICK_INTERVAL_MS\n              value: {{ .Values.tick_interval_ms | quote }}",
-		"- name: SONGE_HELLO_NODE_TICKET_VERIFIER\n              value: {{ .Values.ticket_verifier | quote }}",
+		"- name: GREETER_NODE_DRIVER_GRPC\n              value: {{ .Values.driver_grpc | quote }}",
+		"- name: GREETER_NODE_DRIVER_REST\n              value: {{ .Values.driver_rest | quote }}",
+		"- name: GREETER_NODE_DRIVER_UDP\n              value: {{ .Values.driver_udp | quote }}",
+		"- name: GREETER_NODE_GREETING_STORE_MEMORY_CAPACITY\n              value: {{ .Values.greeting_store_memory_capacity | quote }}",
+		"- name: GREETER_NODE_GREETING_STORE_SQLITE_PATH\n              value: {{ .Values.greeting_store_sqlite_path | quote }}",
+		"- name: GREETER_NODE_GRPC_ADDR\n              value: {{ .Values.grpc_addr | quote }}",
+		"- name: GREETER_NODE_REST_ADDR\n              value: {{ .Values.rest_addr | quote }}",
+		"- name: GREETER_NODE_TICK_INTERVAL_MS\n              value: {{ .Values.tick_interval_ms | quote }}",
+		"- name: GREETER_NODE_TICKET_VERIFIER\n              value: {{ .Values.ticket_verifier | quote }}",
 		secretKeyRef,
-		"- name: SONGE_HELLO_NODE_UDP_ADDR\n              value: {{ .Values.udp_addr | quote }}",
-		"- name: SONGE_HELLO_NODE_WORLD_CLIENT_ENDPOINT\n              value: {{ " + endpointRequired + " | quote }}",
+		"- name: GREETER_NODE_UDP_ADDR\n              value: {{ .Values.udp_addr | quote }}",
+		"- name: GREETER_NODE_WORLD_CLIENT_ENDPOINT\n              value: {{ " + endpointRequired + " | quote }}",
 	}
 
 	last := -1
@@ -461,11 +461,11 @@ func TestTheDeploymentEnvNamesEveryPropertyByItsEnvInSortedOrder(t *testing.T) {
 		last = at
 	}
 
-	if strings.Count(deployment, "- name: SONGE_HELLO_NODE_") != len(wantInOrder) {
+	if strings.Count(deployment, "- name: GREETER_NODE_") != len(wantInOrder) {
 		t.Errorf("the deployment carries an env entry no property declares\n%s", deployment)
 	}
 
-	if !strings.Contains(deployment, "- name: songe-hello-node\n          image: \"{{ .Values.image.repository }}:{{ .Chart.AppVersion }}\"") {
+	if !strings.Contains(deployment, "- name: greeter-node\n          image: \"{{ .Values.image.repository }}:{{ .Chart.AppVersion }}\"") {
 		t.Errorf("the container is not named after the binary with the chart app version as its tag\n%s", deployment)
 	}
 }
@@ -532,7 +532,7 @@ func TestWhenNoDriverCarriesAProtocolThereIsNoServiceFileAndNoPorts(t *testing.T
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, hexrust.CellConfigFile), strings.Replace(rootForgeDev, "driver/rest, driver/grpc, ", "", 1))
 	writeFile(t, filepath.Join(root, "wiring.yaml"), wiring)
-	writeFile(t, filepath.Join(root, "src", "driver", "udp", hexrust.CellConfigFile), "name: songe-hello\nkind: udp\n")
+	writeFile(t, filepath.Join(root, "src", "driver", "udp", hexrust.CellConfigFile), "name: greeter\nkind: udp\n")
 
 	if err := cellmanifest.Write(filepath.Join(root, "src", "driver", "udp", cellmanifest.FileName), udp); err != nil {
 		t.Fatalf("writing the udp manifest: %v", err)
@@ -587,7 +587,7 @@ func TestAPropertyMarkedXSecretThatCarriesADefaultIsRefusedByName(t *testing.T) 
 func TestAConfigKeySpelledLikeAValuesKeyChartGenWritesIsRefusedByName(t *testing.T) {
 	for _, key := range []string{chartgen.ImageKey, chartgen.SecretNameKey} {
 		t.Run(key, func(t *testing.T) {
-			clashing := "        " + key + ":\n          type: string\n          x-env: SONGE_HELLO_NODE_CLASH\n"
+			clashing := "        " + key + ":\n          type: string\n          x-env: GREETER_NODE_CLASH\n"
 
 			_, err := chartgen.Generate(chartgen.Options{
 				OpenapiSpec: []byte(strings.Replace(configSpec, "        udp_addr:\n", clashing+"        udp_addr:\n", 1)),
@@ -640,7 +640,7 @@ func TestAListedCellWithNoManifestIsRefusedByName(t *testing.T) {
 	cells := manifests()
 	delete(cells, "grpc")
 	root := crate(t, cells)
-	writeFile(t, filepath.Join(root, "src", "driver", "grpc", hexrust.CellConfigFile), "name: songe-hello\nkind: grpc\n")
+	writeFile(t, filepath.Join(root, "src", "driver", "grpc", hexrust.CellConfigFile), "name: greeter\nkind: grpc\n")
 
 	_, err := chartgen.Generate(chartgen.Options{
 		OpenapiSpec: []byte(configSpec),
@@ -679,7 +679,7 @@ func keysOf(m map[string]string) []string {
 	return out
 }
 
-const installableValues = "secret_name=songe-hello-secrets,world_client_endpoint=http://world:9090,rest_addr=0.0.0.0:8080,grpc_addr=0.0.0.0:9090,udp_addr=0.0.0.0:7070"
+const installableValues = "secret_name=greeter-secrets,world_client_endpoint=http://world:9090,rest_addr=0.0.0.0:8080,grpc_addr=0.0.0.0:9090,udp_addr=0.0.0.0:7070"
 
 func helmTemplate(t *testing.T, set string) (string, error) {
 	t.Helper()
@@ -702,7 +702,7 @@ func helmTemplate(t *testing.T, set string) (string, error) {
 }
 
 func TestHelmTemplateRefusesARenderWithAValueNobodySetNamingTheKey(t *testing.T) {
-	out, err := helmTemplate(t, "secret_name=songe-hello-secrets,rest_addr=0.0.0.0:8080,grpc_addr=0.0.0.0:9090,udp_addr=0.0.0.0:7070")
+	out, err := helmTemplate(t, "secret_name=greeter-secrets,rest_addr=0.0.0.0:8080,grpc_addr=0.0.0.0:9090,udp_addr=0.0.0.0:7070")
 	if err == nil {
 		t.Fatalf("helm template rendered with world_client_endpoint set by nobody\n%s", out)
 	}
@@ -713,7 +713,7 @@ func TestHelmTemplateRefusesARenderWithAValueNobodySetNamingTheKey(t *testing.T)
 }
 
 func TestHelmTemplateRefusesARenderWithNoSecretNameNamingTheKey(t *testing.T) {
-	out, err := helmTemplate(t, strings.Replace(installableValues, "secret_name=songe-hello-secrets,", "", 1))
+	out, err := helmTemplate(t, strings.Replace(installableValues, "secret_name=greeter-secrets,", "", 1))
 	if err == nil {
 		t.Fatalf("helm template rendered with secret_name set by nobody\n%s", out)
 	}
@@ -729,10 +729,10 @@ func TestHelmTemplateReadsTheSecretFieldFromTheNamedSecretAndNeverRendersASecret
 		t.Fatalf("helm template: %v\n%s", err, rendered)
 	}
 
-	want := "- name: SONGE_HELLO_NODE_TICKET_VERIFIER_SECRET_SECRET\n" +
+	want := "- name: GREETER_NODE_TICKET_VERIFIER_SECRET_SECRET\n" +
 		"              valueFrom:\n" +
 		"                secretKeyRef:\n" +
-		"                  name: \"songe-hello-secrets\"\n" +
+		"                  name: \"greeter-secrets\"\n" +
 		"                  key: ticket_verifier_secret_secret\n"
 	if !strings.Contains(rendered, want) {
 		t.Errorf("the secret field is not read through secretKeyRef from the named Secret\n%s", rendered)
@@ -785,7 +785,7 @@ func TestHelmTemplateRendersNoPortOfADisabledDriverAndNeverReadsItsAddr(t *testi
 }
 
 func TestHelmTemplateRendersNoServiceWhenEveryListeningDriverIsDisabled(t *testing.T) {
-	rendered, err := helmTemplate(t, "secret_name=songe-hello-secrets,world_client_endpoint=http://world:9090,driver_rest=false,driver_grpc=false,driver_udp=false")
+	rendered, err := helmTemplate(t, "secret_name=greeter-secrets,world_client_endpoint=http://world:9090,driver_rest=false,driver_grpc=false,driver_udp=false")
 	if err != nil {
 		t.Fatalf("helm template: %v\n%s", err, rendered)
 	}
@@ -809,7 +809,7 @@ func TestHelmTemplateRendersOneDeploymentAndOneServiceFromTheEmittedChart(t *tes
 		t.Errorf("helm template rendered other than one Deployment and one Service\n%s", rendered)
 	}
 
-	if !strings.Contains(rendered, "image: \"songe-hello-node:0.1.0\"") {
+	if !strings.Contains(rendered, "image: \"greeter-node:0.1.0\"") {
 		t.Errorf("the image tag is not the app version\n%s", rendered)
 	}
 
@@ -834,18 +834,18 @@ func TestAnEnvEntryThatWaitsOnAChoiceRendersOnlyInsideAHelmIfOnThatChoice(t *tes
 }
 
 func TestHelmTemplateRendersNoSecretKeyRefAndNeedsNoSecretNameWhileTheChoiceNamesAnotherAdapter(t *testing.T) {
-	set := strings.Replace(installableValues, "secret_name=songe-hello-secrets,", "", 1) + ",ticket_verifier=ticket_verifier_jwks"
+	set := strings.Replace(installableValues, "secret_name=greeter-secrets,", "", 1) + ",ticket_verifier=ticket_verifier_jwks"
 
 	rendered, err := helmTemplate(t, set)
 	if err != nil {
 		t.Fatalf("helm template: %v\n%s", err, rendered)
 	}
 
-	if strings.Contains(rendered, "secretKeyRef") || strings.Contains(rendered, "SONGE_HELLO_NODE_TICKET_VERIFIER_SECRET_SECRET") {
+	if strings.Contains(rendered, "secretKeyRef") || strings.Contains(rendered, "GREETER_NODE_TICKET_VERIFIER_SECRET_SECRET") {
 		t.Errorf("the secret env entry rendered while the choice names another adapter\n%s", rendered)
 	}
 
-	if !strings.Contains(rendered, "- name: SONGE_HELLO_NODE_TICKET_VERIFIER\n              value: \"ticket_verifier_jwks\"") {
+	if !strings.Contains(rendered, "- name: GREETER_NODE_TICKET_VERIFIER\n              value: \"ticket_verifier_jwks\"") {
 		t.Errorf("the choice itself did not render\n%s", rendered)
 	}
 }

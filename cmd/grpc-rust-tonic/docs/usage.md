@@ -30,7 +30,7 @@ The file `src/driver/grpc/forge-dev.yaml` stands inside the cell, and the build
 step points `src` at the directory `src/driver/grpc`.
 
 ```yaml
-name: songe-hello
+name: greeter
 kind: grpc
 language: rust
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/grpc-rust-tonic
@@ -89,7 +89,7 @@ The file `src/adapter/identity_client/forge-dev.yaml` makes a client for the
 program whose proto document it names.
 
 ```yaml
-name: songe-social
+name: greeter
 kind: grpc
 language: rust
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/grpc-rust-tonic

@@ -55,6 +55,7 @@ func TestADifferenceBetweenTheProtoDocumentAndTheControllerIsRefusedUnlessTheMap
 		"a method that takes no input":              {"driver/grpc", callsFile, "refuse: { input: Refusal }", "refuse: {}", "the method takes no input"},
 		"a reply without an answer":                 {"driver/grpc", callsFile, "open: { input: Account, answer: Account }", "open: { input: Account }", "the rpc answers Account, and the method has no answer"},
 		"a method that needs a subject":             {"driver/grpc", callsFile, "refuse: { input: Refusal }\n", "refuse: { input: Refusal, subject: true }\n", "a gRPC request carries no ticket"},
+		"a method that changes something":           {"driver/grpc", callsFile, "    methods:\n      closeAll: { answer: Account }\n", "    ports:\n      - kind: writeFile\n        spec:\n          directory: homeDir\n    methods:\n      closeAll:\n        changes: true\n", "only a command can show the changes and ask"},
 		"a key of the old layout":                   {"driver/grpc", driverCell, "  calls:\n", "  side: server\n  calls:\n", `unknown key "side"`},
 		"two services in one document":              {"driver/grpc", protoFile, "message Measures {", "service Second {\n  rpc List(ListRequest) returns (Accounts);\n}\n\nmessage Measures {", "declares 2 services, one cell holds one service"},
 		"a document without a service":              {"adapter/ledger_client", protoFile, "service Ledger {\n  rpc Measure(Measures) returns (Measures);\n  rpc Open(OpenRequest) returns (Account);\n  rpc List(ListRequest) returns (Accounts);\n  rpc Refuse(RefuseRequest) returns (RefuseReply);\n  rpc CloseAll(CloseAllRequest) returns (CloseAllReply);\n}\n", "", "declares 0 services"},
@@ -67,6 +68,10 @@ func TestADifferenceBetweenTheProtoDocumentAndTheControllerIsRefusedUnlessTheMap
 			if strings.Contains(tc.replacement, "subject: true") {
 				programtest.Change(t, root, callsFile, "errors:\n", "login: { adapters: [secret] }\nerrors:\n")
 				programtest.Change(t, root, callsFile, "  ticketIsMissing", "  ticketIsAbsent")
+			}
+
+			if strings.Contains(tc.replacement, "changes: true") {
+				programtest.Change(t, root, callsFile, "types:\n", "settings:\n  homeDir:\n    type: string\n    format: directory\n    x-env: HOME\n    description: Home directory of the user\ntypes:\n")
 			}
 
 			programtest.Change(t, root, tc.file, tc.old, tc.replacement)

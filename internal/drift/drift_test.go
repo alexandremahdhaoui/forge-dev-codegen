@@ -822,7 +822,7 @@ func repositoryTagged(t *testing.T, tag string) string {
 	root := t.TempDir()
 
 	git(t, root, "init")
-	git(t, root, "-c", "user.email=probe@songe", "-c", "user.name=probe", "commit", "--allow-empty", "-m", tag)
+	git(t, root, "-c", "user.email=probe@example", "-c", "user.name=probe", "commit", "--allow-empty", "-m", tag)
 	git(t, root, "tag", "-a", tag, "-m", tag)
 
 	return root

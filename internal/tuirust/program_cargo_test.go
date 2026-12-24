@@ -149,6 +149,8 @@ func TestWhatATerminalCannotDoIsRefusedByName(t *testing.T) {
 		"a method without an answer":           {callsFile, press, "press: { input: KeyPress }", "the input key calls Board.press: the method has no answer, and the terminal needs the next step"},
 		"a method that answers a list":         {callsFile, press, "press: { input: KeyPress, answer: { list: Step } }", "the method answers a list"},
 		"a method that gives a stream":         {callsFile, press, "press: { input: KeyPress, stream: Step }", "the method gives a stream"},
+		"no key":                               {document, "keys:\n  left: [h, left]\n  down: [j, down]\n  up: [k, up]\n  right: [l, right]\n  act: [a]\n  end-turn: [space]\n" + quit, "", "keys is missing, it maps each action to its keys"},
+		"a method that changes something":      {callsFile, "    methods:\n      enter: { input: Line, answer: Step }\n      " + press + "\n", "    ports:\n      - kind: writeFile\n        spec:\n          directory: homeDir\n    methods:\n      enter:\n        input: Line\n        answer: Step\n      press:\n        input: KeyPress\n        changes: true\n", "only a command can show the changes and ask"},
 		"a method that needs a subject":        {callsFile, press, "press: { input: KeyPress, answer: Step, subject: true }", "a terminal carries no ticket"},
 		"a step that never ends":               {callsFile, "Step: { frame: Frame, ends: boolean }", "Step: { frame: Frame }", "Step.ends has no field in Step"},
 		"a line without its text":              {callsFile, "Line: { frame: Frame, text: string }", "Line: { frame: Frame }", "the text of a line has no field in Line"},
@@ -159,6 +161,10 @@ func TestWhatATerminalCannotDoIsRefusedByName(t *testing.T) {
 
 			if strings.Contains(tc.replacement, "subject: true") {
 				programtest.Change(t, root, callsFile, "errors:\n", "login: { adapters: [secret] }\nerrors:\n")
+			}
+
+			if strings.Contains(tc.replacement, "changes: true") {
+				programtest.Change(t, root, callsFile, "types:\n", "settings:\n  homeDir:\n    type: string\n    format: directory\n    x-env: HOME\n    description: Home directory of the user\ntypes:\n")
 			}
 
 			programtest.Change(t, root, tc.file, tc.old, tc.replacement)

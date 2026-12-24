@@ -106,7 +106,7 @@ func combine(t *testing.T, root string, modules ...string) map[string]string {
 	t.Helper()
 
 	files, err := authzgen.Combine(authzgen.CombineOptions{
-		Name:    "songe-authz",
+		Name:    "sample-authz",
 		SrcDir:  filepath.Join(root, "combined"),
 		Modules: modules,
 	})
@@ -126,7 +126,7 @@ func refusedCombination(t *testing.T, root string, modules []string, wants ...st
 	t.Helper()
 
 	_, err := authzgen.Combine(authzgen.CombineOptions{
-		Name:    "songe-authz",
+		Name:    "sample-authz",
 		SrcDir:  filepath.Join(root, "combined"),
 		Modules: modules,
 	})
@@ -183,7 +183,7 @@ func TestTheMergedTestFileNamesTheModFileAndPrefixesEveryCaseWithItsModule(t *te
 	got := combine(t, root, "../session/zz_generated_authz.json", "../chat/zz_generated_authz.json")["zz_generated_fga.yaml"]
 
 	for _, want := range []string{
-		"name: \"songe-authz\"\n",
+		"name: \"sample-authz\"\n",
 		"model_file: \"zz_generated_fga.mod\"\n",
 		"  - name: \"session: a member may join\"\n",
 		"  - name: \"chat: a member may post\"\n",
