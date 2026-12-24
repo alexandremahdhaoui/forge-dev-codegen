@@ -1,0 +1,136 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package wire
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+)
+
+type Parameter struct {
+	configgen.Key
+
+	Directory bool
+}
+
+func Parameters(program controllers.Spec, crate, input string, given []Parameter) ([]Assignment, error) {
+	if input == "" {
+		if len(given) > 0 {
+			return nil, fmt.Errorf("it reads the parameter %s, and the method takes no input", given[0].Name)
+		}
+
+		return nil, nil
+	}
+
+	t, _ := program.Type(input)
+	ident := func(p Parameter) string { return rustname.RustIdent(rustname.Snake(p.Name)) }
+
+	for _, p := range given {
+		if !slices.ContainsFunc(t.Fields, func(f controllers.Field) bool { return f.Ident == ident(p) }) {
+			return nil, fmt.Errorf("it reads the parameter %s, and %s has no field with this name, the fields are %s", p.Name, t.Name, t.FieldNames())
+		}
+	}
+
+	assignments := make([]Assignment, 0, len(t.Fields))
+
+	for _, f := range t.Fields {
+		at := slices.IndexFunc(given, func(p Parameter) bool { return f.Ident == ident(p) })
+		if at == -1 {
+			return nil, fmt.Errorf("%s.%s gets no value, give the command a parameter with this name", t.Name, f.Name)
+		}
+
+		code, err := given[at].valueFor(program, crate, t.Name, f)
+		if err != nil {
+			return nil, err
+		}
+
+		assignments = append(assignments, Assignment{Ident: f.Ident, Code: code})
+	}
+
+	return assignments, nil
+}
+
+func (p Parameter) shape() controllers.Shape {
+	text := controllers.Shape{Kind: controllers.String}
+
+	switch p.Type {
+	case configgen.TypeInt, configgen.TypeDuration:
+		return controllers.Shape{Kind: controllers.Integer}
+	case configgen.TypeBool:
+		return controllers.Shape{Kind: controllers.Boolean}
+	case configgen.TypeList:
+		return controllers.Shape{Kind: controllers.List, Item: &text}
+	case configgen.TypeMap:
+		return controllers.Shape{Kind: controllers.Map, Item: &text}
+	default:
+		return text
+	}
+}
+
+func (p Parameter) valueFor(program controllers.Spec, crate, typeName string, f controllers.Field) (string, error) {
+	value := "config." + rustname.RustIdent(rustname.Snake(p.Name))
+	place := typeName + "." + f.Name
+
+	if p.Secret != f.Secret {
+		return "", fmt.Errorf("the parameter %s and %s differ, x-secret: true stands on both or on none", p.Name, place)
+	}
+
+	named, _ := program.Type(f.Shape.Type)
+
+	if p.Type == configgen.TypeEnum {
+		if !named.IsEnum() {
+			return "", fmt.Errorf("the parameter %s is one of %s, and %s is %s, declare a type with enum in %s", p.Name, strings.Join(p.Values, ", "), place, f.Shape, controllers.File)
+		}
+
+		return p.choice(crate, value, named)
+	}
+
+	if named.IsEnum() {
+		return "", fmt.Errorf("the parameter %s takes any text, and %s is one of %s, give the parameter an enum", p.Name, place, strings.Join(named.Values, ", "))
+	}
+
+	if shape := p.shape(); shape.String() != f.Shape.String() {
+		return "", fmt.Errorf("the parameter %s is %s, and %s is %s", p.Name, shape, place, f.Shape)
+	}
+
+	switch {
+	case p.Directory:
+		return "directory_text(" + configgen.Quote(p.Name) + ", &" + value + ")?", nil
+	case p.Type == configgen.TypeInt || p.Type == configgen.TypeDuration || p.Type == configgen.TypeBool:
+		return value, nil
+	default:
+		return value + ".clone()", nil
+	}
+}
+
+func (p Parameter) choice(crate, value string, t controllers.Type) (string, error) {
+	arms := make([]string, 0, len(p.Values))
+
+	for _, word := range p.Values {
+		if !slices.Contains(t.Values, word) {
+			return "", fmt.Errorf("the parameter %s has the value %q, and %s has only %s", p.Name, word, t.Name, strings.Join(t.Values, ", "))
+		}
+
+		variant := rustname.Pascal(word)
+		arms = append(arms, crate+"::config::"+rustname.Pascal(p.Name)+"Choice::"+variant+" => "+crate+"::types::"+t.Snake+"::"+t.Name+"::"+variant)
+	}
+
+	return "match " + value + " { " + strings.Join(arms, ", ") + " }", nil
+}

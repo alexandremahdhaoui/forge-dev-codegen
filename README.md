@@ -31,7 +31,7 @@ it fills, then the library that fills it.
 | Engine | Cell | Library |
 |---|---|---|
 | cli-go-cobra | cli x go | github.com/spf13/cobra |
-| cli-rust-clap | cli x rust | clap, thiserror, mockall |
+| cli-rust-clap | cli x rust | clap, thiserror |
 | cli-python-typer | cli x python | typer |
 | cli-typescript-commander | cli x typescript | commander |
 | rest-rust-axum | rest-api x rust | axum |
@@ -118,9 +118,11 @@ adapter without settings has no `spec`.
 
 ### Kinds of a command
 
-A kind with the key `function` belongs to a command of a command line
-tool. The kind becomes one function, and `function` holds the pattern of
-its name. Each value below `spec` names a parameter of the tool.
+A kind with the key `function` works on files and programs of the machine.
+A controller lists the kind below `ports` in `controllers.yaml`. The kind
+becomes one function, and `function` holds the pattern of its name. Each
+value below `spec` names a setting of `controllers.yaml`. Only a command
+can call a method with a function that changes something.
 
 ```yaml
 kind: writeManagedFile

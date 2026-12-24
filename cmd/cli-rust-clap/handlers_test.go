@@ -16,10 +16,12 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -27,7 +29,17 @@ const greetingCommands = `
 parameters:
   name: { type: string, default: world, description: Name to greet }
 commands:
-  greet: { description: Print a greeting, parameters: [name] }
+  greet: { description: Print a greeting, parameters: [name], calls: Greeting.greet, print: "{text}" }
+`
+
+const greetingController = `
+types:
+  Greeting: { text: string }
+  Guest: { name: string }
+controllers:
+  Greeting:
+    methods:
+      greet: { input: Guest, answer: Greeting }
 `
 
 func layoutCommands() map[string]interface{} {
@@ -37,13 +49,17 @@ func layoutCommands() map[string]interface{} {
 }
 
 func TestAFileWithCommandsFillsTheWholeCellAndLayoutCommandsFillOneDispatcher(t *testing.T) {
+	root := t.TempDir()
+	programtest.Write(t, root, "Cargo.toml", "[package]\nname = \"demo\"\n\n[dependencies]\nclap = \"4\"\nthiserror = \"2\"\n")
+	programtest.Write(t, root, "controllers.yaml", greetingController)
+
 	for name, test := range map[string]struct {
 		input    GenerateInput
 		path     string
 		manifest bool
 	}{
 		"the file of wiring.specPath": {
-			GenerateInput{WiringSpec: greetingCommands, Layout: map[string]interface{}{"cell": "terminal"}},
+			GenerateInput{WiringSpec: greetingCommands, Layout: map[string]interface{}{"cell": "cli"}, SrcDir: filepath.Join(root, "src/driver/cli")},
 			cellmanifest.FileName, true,
 		},
 		"layout.commands": {GenerateInput{Layout: layoutCommands()}, "zz_generated_cli.rs", false},
@@ -65,8 +81,8 @@ func TestAFileWithCommandsFillsTheWholeCellAndLayoutCommandsFillOneDispatcher(t 
 			}
 
 			for _, f := range output.Files {
-				if strings.Contains(f.Content, "crate::cli::") {
-					t.Errorf("%s names the cell cli and layout.cell names terminal", f.Path)
+				if strings.Contains(f.Path, "/") {
+					t.Errorf("%s stands below the cell, and a driver has no directory of its own", f.Path)
 				}
 			}
 		})

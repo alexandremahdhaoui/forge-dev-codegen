@@ -1,13 +1,17 @@
+#![allow(clippy::disallowed_macros, clippy::disallowed_methods, clippy::disallowed_types)]
+
 use std::sync::Arc;
 
-use memo::cli::controller::changes::{ChangesController, ChangesError, CheckedChanges, StateController};
-use memo::cli::controller::command_error::CommandError;
-use memo::cli::controller::show_port::ShowController;
-use memo::cli::driver::changes::ChangesDriver;
-use memo::cli::driver::screen::{DriverError, Screen};
-use memo::cli::driver::show_driver::ShowDriver;
-use memo::cli::types::input::{Mood, ShowInput, WriteInput};
-use memo::cli::types::run::{RunReport, ShownChange};
+use memo::controller::changes::{ChangesController, ChangesError, CheckedChanges, StateController};
+use memo::controller::{ControllerError, ShowController};
+use memo::driver::cli::changes::ChangesDriver;
+use memo::driver::cli::screen::{DriverError, Screen};
+use memo::driver::cli::ShowDriver;
+use memo::types::draft::Draft;
+use memo::types::memo::Memo;
+use memo::types::mood::Mood;
+use memo::types::run::{RunReport, ShownChange};
+use memo::types::title::Title;
 
 #[derive(Debug, thiserror::Error)]
 #[error("the disk is full")]
@@ -47,8 +51,8 @@ impl StateController for Fixed {
     }
 }
 
-impl ChangesController<WriteInput> for Fixed {
-    fn check(&self, _input: &WriteInput) -> Result<Box<dyn CheckedChanges>, ChangesError> {
+impl ChangesController<Draft> for Fixed {
+    fn check(&self, _input: &Draft) -> Result<Box<dyn CheckedChanges>, ChangesError> {
         Ok(Box::new(self.clone()))
     }
 }
@@ -79,15 +83,18 @@ impl CheckedChanges for Fixed {
 }
 
 impl ShowController for Fixed {
-    fn run(&self, _input: &ShowInput) -> Result<String, CommandError> {
-        Ok("shown".to_string())
+    fn find(&self, input: Title) -> Result<Memo, ControllerError> {
+        Ok(Memo {
+            id: input.title,
+            text: "shown".to_string(),
+        })
     }
 }
 
 fn run(command: &str, fixed: Fixed) -> Result<(), DriverError> {
     let state = Arc::new(fixed.clone());
     let screen = Screen::new((fixed.case == "no secret entry").then(Vec::new));
-    let input = WriteInput {
+    let input = Draft {
         api_token: String::new(),
         mood: Mood::Calm,
         tags: Vec::new(),
@@ -96,7 +103,9 @@ fn run(command: &str, fixed: Fixed) -> Result<(), DriverError> {
     };
 
     match command {
-        "show" => ShowDriver::new(Arc::new(fixed), state, screen).print(&ShowInput { title: String::new() }),
+        "show" => ShowDriver::new(Arc::new(fixed), state, screen)
+            .run(Title { title: String::new() })
+            .map(|_| ()),
         "preview" => ChangesDriver::new(Arc::new(fixed), state, screen).preview(&input),
         _ => ChangesDriver::new(Arc::new(fixed), state, screen).perform(&input, true),
     }

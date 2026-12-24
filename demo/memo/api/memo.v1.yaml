@@ -6,8 +6,6 @@ paths:
   /memos:
     post:
       operationId: createMemo
-      x-controller: memo
-      x-ports: [MemoStore]
       requestBody:
         content:
           application/json:
@@ -28,10 +26,6 @@ components:
       properties: {}
     Memo:
       type: object
-      x-store:
-        key: id
-        lookups: []
-        adapters: [memory, sqlite]
       required: [id, text]
       properties:
         id:

@@ -24,6 +24,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 const (
@@ -198,6 +199,18 @@ func (p *Parameters) OfPorts() []portkinds.Parameter {
 	return parameters
 }
 
+func NamesOf(fields []string, keys []configgen.Key) []string {
+	names := []string{}
+
+	for _, key := range keys {
+		if slices.Contains(fields, rustname.Snake(key.Name)) {
+			names = append(names, key.Name)
+		}
+	}
+
+	return names
+}
+
 func (s *Spec) readSettings(d document) error {
 	for _, name := range slices.Sorted(maps.Keys(d.Settings)) {
 		if err := s.Settings.Add(name, d.Settings[name]); err != nil {
@@ -205,11 +218,16 @@ func (s *Spec) readSettings(d document) error {
 		}
 	}
 
-	if len(s.Settings.Properties) == 0 {
+	beside := Parameters{Properties: maps.Clone(s.Settings.Properties), Required: s.Settings.Required}
+	maps.DeleteFunc(beside.Properties, func(_ string, property map[string]any) bool {
+		return property["format"] == cellmanifest.FormatConfigFile
+	})
+
+	if len(beside.Properties) == 0 {
 		return nil
 	}
 
-	if _, err := s.Settings.Keys("program"); err != nil {
+	if _, err := beside.Keys("program"); err != nil {
 		return fmt.Errorf("settings: %w", err)
 	}
 

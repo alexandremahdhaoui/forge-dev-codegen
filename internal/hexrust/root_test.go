@@ -203,7 +203,9 @@ func TestTheRootIncludesTheBuildScriptOfEachCellFromItsNewPlace(t *testing.T) {
 		}
 	}
 
-	if strings.Count(script, "fn main()") != 1 || strings.Index(script, "build_identity_client()") > strings.Index(script, "build_lines()") {
+	first, second := strings.Index(script, "build_identity_client("), strings.Index(script, "build_lines(")
+
+	if strings.Count(script, "fn main()") != 1 || first == -1 || first > second {
 		t.Errorf("the build script calls the cells in another order\n%s", script)
 	}
 }

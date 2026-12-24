@@ -23,13 +23,16 @@ import (
 	"unicode"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 const (
-	serveCommand  = "serve"
-	directoryCall = "directory("
+	serveCommand      = "serve"
+	directoryCall     = "directory("
+	directoryTextCall = "directory_text("
 )
 
 type toolPlan struct {
@@ -37,7 +40,6 @@ type toolPlan struct {
 	About    string
 	Flags    []flagPlan
 	Commands []commandPlan
-	Changes  bool
 }
 
 type commandPlan struct {
@@ -46,7 +48,6 @@ type commandPlan struct {
 	Name       string
 	About      string
 	Fn         string
-	Snake      string
 	Pascal     string
 	ConfigType string
 	Arguments  []flagPlan
@@ -55,15 +56,13 @@ type commandPlan struct {
 
 	HidesWrongWords bool
 
-	Ports    []portPlan
-	Foreign  []string
-	Input    []fieldPlan
-	Settings []fieldPlan
-	Reads    bool
-	Changes  bool
-	Preview  bool
-	Warns    bool
-	Serve    bool
+	Ports       []portPlan
+	Controllers []controllerPlan
+	Input       string
+	Warns       bool
+	Changes     string
+	Preview     bool
+	Serve       bool
 }
 
 type flagPlan struct {
@@ -76,11 +75,13 @@ type flagPlan struct {
 	Help     string
 }
 
+func (c commandPlan) Controller() controllerPlan { return c.Controllers[0] }
+
 func (c commandPlan) ReadsConfig() bool {
-	return c.Serve || c.Warns || len(c.Ports)+len(c.Input)+len(c.Settings)+len(c.Secrets) > 0
+	return c.Serve || c.Warns || len(c.Ports)+len(c.Secrets) > 0 || strings.Contains(c.Input, "config.") || c.Controller().Settings != nil
 }
 
-func (c commandPlan) Asks() bool { return c.Changes && !c.Preview }
+func (c commandPlan) Asks() bool { return c.Changes != "" && !c.Preview }
 
 func (t toolPlan) Asks() bool { return slices.ContainsFunc(t.Commands, commandPlan.Asks) }
 
@@ -96,11 +97,13 @@ func (p plan) Async() bool {
 	return len(p.Drivers) > 0 || slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return len(c.Ports) > 0 })
 }
 
+func (t toolPlan) ReadsDirectoryText() bool {
+	return slices.ContainsFunc(t.Commands, func(c commandPlan) bool { return strings.Contains(c.Input, directoryTextCall) })
+}
+
 func (t toolPlan) ReadsDirectory() bool {
-	return t.Changes || slices.ContainsFunc(t.Commands, func(c commandPlan) bool {
-		return slices.ContainsFunc(slices.Concat(c.Input, c.Settings), func(f fieldPlan) bool {
-			return strings.HasPrefix(f.Expr, directoryCall)
-		})
+	return t.ReadsDirectoryText() || slices.ContainsFunc(t.Commands, func(c commandPlan) bool {
+		return c.Warns || slices.ContainsFunc(c.Controllers, controllerPlan.ReadsDirectory)
 	})
 }
 
@@ -147,22 +150,31 @@ func parameterProperty(key specKey, binary string) map[string]any {
 	return property
 }
 
-func planTool(p *plan, merged cellmanifest.Merged, wiring Wiring) error {
-	tool := merged.Tool.Tool
+func shownBy(tool cellmanifest.Tool, declared cellmanifest.Command) cellmanifest.Command {
+	if declared.Preview == "" {
+		return declared
+	}
+
+	shown, _ := tool.Command(declared.Preview)
+
+	return shown
+}
+
+func planTool(p *plan, w *writer, wiring Wiring) error {
+	tool := w.merged.Tool.Tool
 
 	if tool.Name != p.Binary {
 		return fmt.Errorf(
 			"wiring the commands: the cell %q names the program %q and the wiring names the binary %q, give both one name",
-			merged.Tool.Cell, tool.Name, p.Binary)
+			w.merged.Tool.Cell, tool.Name, p.Binary)
 	}
 
-	p.Tool = &toolPlan{Cell: merged.Tool.Cell, About: tool.Description, Changes: tool.Changes()}
+	p.Tool = &toolPlan{Cell: w.merged.Tool.Cell, About: tool.Description}
 
 	for i := range p.Keys {
 		p.Keys[i].Commands = []string{serveCommand}
 	}
 
-	parameters := map[string][]string{}
 	imports := map[string]bool{}
 
 	for _, name := range p.Imports {
@@ -170,13 +182,9 @@ func planTool(p *plan, merged cellmanifest.Merged, wiring Wiring) error {
 	}
 
 	for _, declared := range tool.Commands {
-		c, err := planCommand(p, declared, tool, merged, wiring, imports)
+		c, err := planCommand(p, w, declared, wiring, imports)
 		if err != nil {
-			return err
-		}
-
-		for _, name := range declared.Parameters {
-			parameters[name] = append(parameters[name], declared.Name)
+			return fmt.Errorf("wiring the command %q: %w", declared.Name, err)
 		}
 
 		p.Tool.Commands = append(p.Tool.Commands, c)
@@ -188,31 +196,35 @@ func planTool(p *plan, merged cellmanifest.Merged, wiring Wiring) error {
 		})
 	}
 
-	for _, name := range sortedKeys(tool.Parameters) {
-		p.Keys = append(p.Keys, specKey{
-			Key:      name,
-			Owner:    fmt.Sprintf("parameter %q", name),
-			Required: tool.Parameters[name]["default"] == nil,
-			General:  slices.Contains(tool.General, name),
-			Commands: parameters[name],
-			ArgumentOf: slices.DeleteFunc(slices.Clone(parameters[name]), func(command string) bool {
-				declared, _ := tool.Command(command)
-
-				return !slices.Contains(declared.Arguments, name)
-			}),
-			Property: tool.Parameters[name],
-		})
-	}
-
-	sort.SliceStable(p.Keys, func(i, j int) bool { return p.Keys[i].Key < p.Keys[j].Key })
-
-	if err := checkKeysSpelledOnce(p.Keys); err != nil {
-		return err
-	}
-
 	p.Imports = sortedKeys(imports)
 
-	return fillFromConfig(p, tool)
+	return nil
+}
+
+func planParameters(p *plan, tool cellmanifest.Tool) {
+	for _, name := range sortedKeys(tool.Parameters) {
+		reading, arguments := []string{}, []string{}
+
+		for _, c := range tool.Commands {
+			if slices.Contains(c.Parameters, name) {
+				reading = append(reading, c.Name)
+			}
+
+			if slices.Contains(c.Arguments, name) {
+				arguments = append(arguments, c.Name)
+			}
+		}
+
+		p.Keys = append(p.Keys, specKey{
+			Key:        name,
+			Owner:      fmt.Sprintf("parameter %q", name),
+			Required:   tool.Parameters[name]["default"] == nil,
+			General:    slices.Contains(tool.General, name),
+			Commands:   reading,
+			ArgumentOf: arguments,
+			Property:   tool.Parameters[name],
+		})
+	}
 }
 
 func configOf(p plan) (configgen.Binary, error) {
@@ -229,17 +241,10 @@ func configOf(p plan) (configgen.Binary, error) {
 	return binary, nil
 }
 
-func planCommand(
-	p *plan,
-	declared cellmanifest.Command,
-	tool cellmanifest.Tool,
-	merged cellmanifest.Merged,
-	wiring Wiring,
-	imports map[string]bool,
-) (commandPlan, error) {
-	run := declared
-	if declared.Preview != "" {
-		run, _ = tool.Command(declared.Preview)
+func planCommand(p *plan, w *writer, declared cellmanifest.Command, wiring Wiring, imports map[string]bool) (commandPlan, error) {
+	controller, method, err := w.spec.Call(shownBy(w.merged.Tool.Tool, declared).Calls)
+	if err != nil {
+		return commandPlan{}, err
 	}
 
 	c := commandPlan{
@@ -248,37 +253,25 @@ func planCommand(
 		Name:    declared.Name,
 		About:   declared.Description,
 		Fn:      "run_" + rustname.Snake(declared.Name),
-		Snake:   rustname.Snake(run.Name),
-		Pascal:  rustname.Pascal(run.Name),
-		Reads:   run.Reads,
-		Changes: run.Changes,
+		Pascal:  rustname.Pascal(declared.Name),
 		Preview: declared.Preview != "",
-		Warns:   tool.Changes(),
+		Warns:   w.spec.Changes(),
 	}
 
-	if len(run.Ports) == 0 {
-		return c, nil
+	if method.Changes {
+		c.Changes = changesImplementation(controller.Name, method.Name)
 	}
 
-	ports := plan{Crate: p.Crate, Controllers: []controllerPlan{{Trait: c.Pascal + "Controller", Ports: run.Ports}}}
-	if err := planPorts(&ports, merged, wiring, imports); err != nil {
-		return commandPlan{}, fmt.Errorf("wiring the command %q: %w", declared.Name, err)
+	own := plan{Crate: p.Crate}
+	planControllers(&own, w, map[string]bool{controller.Snake + "_controller": method.Changes}, imports)
+
+	if err := planPorts(&own, w.merged, wiring, imports); err != nil {
+		return commandPlan{}, err
 	}
 
-	c.Ports = ports.Ports
+	c.Controllers, c.Ports = own.Controllers, own.Ports
 
-	for _, trait := range run.Ports {
-		if merged.Ports[trait].Port.Infallible {
-			return commandPlan{}, fmt.Errorf(
-				"wiring the command %q: the port %q never fails and has no error type, only a controller of a server can use such a port, remove %s from the ports of %q",
-				run.Name, trait, trait, run.Name,
-			)
-		}
-
-		c.Foreign = append(c.Foreign, rustname.Snake(trait))
-	}
-
-	for _, key := range ports.Keys {
+	for _, key := range own.Keys {
 		addCommandKey(p, key, declared.Name)
 	}
 
@@ -298,15 +291,22 @@ func addCommandKey(p *plan, key specKey, command string) {
 	p.Keys = append(p.Keys, key)
 }
 
-func fillFromConfig(p *plan, tool cellmanifest.Tool) error {
+func fillFromConfig(p *plan, w *writer) error {
+	tool := w.merged.Tool.Tool
+
 	binary, err := configOf(*p)
 	if err != nil {
 		return err
 	}
 
+	formats := map[string]map[string]any{}
+	for _, key := range p.Keys {
+		formats[key.Key] = key.Property
+	}
+
 	for _, key := range binary.Config {
 		if key.General {
-			p.Tool.Flags = append(p.Tool.Flags, flagOf(key, tool.Parameters[key.Name]))
+			p.Tool.Flags = append(p.Tool.Flags, flagOf(key, formats[key.Name]))
 		}
 	}
 
@@ -323,7 +323,7 @@ func fillFromConfig(p *plan, tool cellmanifest.Tool) error {
 
 		for _, key := range loader.Config {
 			if !key.Argument && !key.General {
-				c.Flags = append(c.Flags, flagOf(key, tool.Parameters[key.Name]))
+				c.Flags = append(c.Flags, flagOf(key, formats[key.Name]))
 			}
 
 			c.HidesWrongWords = c.HidesWrongWords || key.Secret
@@ -337,54 +337,141 @@ func fillFromConfig(p *plan, tool cellmanifest.Tool) error {
 			continue
 		}
 
-		if declared.Preview != "" {
-			declared, _ = tool.Command(declared.Preview)
+		if c.Input, err = inputOf(p.Crate, shownBy(tool, declared), loader.Config, w); err != nil {
+			return fmt.Errorf("wiring the command %q: %w", c.Name, err)
 		}
-
-		c.Input = valuesOf(p.Crate, declared.Input, loader.Config, tool)
-		c.Settings = valuesOf(p.Crate, declared.Settings, loader.Config, tool)
 	}
 
 	return nil
 }
 
-func valuesOf(crate string, names []string, keys []configgen.Key, tool cellmanifest.Tool) []fieldPlan {
-	fields := make([]fieldPlan, 0, len(names))
+func inputOf(crate string, command cellmanifest.Command, keys []configgen.Key, w *writer) (string, error) {
+	_, method, err := w.spec.Call(command.Calls)
+	if err != nil {
+		return "", err
+	}
 
-	for _, name := range names {
-		key := keys[slices.IndexFunc(keys, func(k configgen.Key) bool { return k.Name == name })]
-		fields = append(fields, fieldPlan{
-			Name: rustname.RustIdent(rustname.Snake(name)),
-			Expr: valueExpr(crate, key, tool.Parameters[name]["format"]),
+	given := []wire.Parameter{}
+
+	for _, key := range keys {
+		if slices.Contains(command.Input, key.Name) {
+			directory := w.merged.Tool.Tool.Parameters[key.Name]["format"] == cellmanifest.FormatDirectory
+			given = append(given, wire.Parameter{Key: key, Directory: directory})
+		}
+	}
+
+	fields, err := wire.Parameters(w.spec, crate, method.Input, given)
+	if err != nil || method.Input == "" {
+		return "", err
+	}
+
+	t, _ := w.spec.Type(method.Input)
+
+	return wire.Literal(crate+"::types::"+t.Snake+"::"+t.Name, fields), nil
+}
+
+func (w *writer) keys(binary string) ([]configgen.Key, error) {
+	all := controllers.Parameters{Properties: map[string]map[string]any{}, Required: slices.Clone(w.spec.Settings.Required)}
+
+	for name, property := range w.spec.Settings.Properties {
+		all.Properties[name] = property
+	}
+
+	if w.merged.Tool != nil {
+		for name, property := range w.merged.Tool.Tool.Parameters {
+			all.Properties[name] = property
+
+			if property["default"] == nil {
+				all.Required = append(all.Required, name)
+			}
+		}
+	}
+
+	return all.Keys(binary)
+}
+
+func planSettings(p *plan, w *writer) error {
+	keys, err := w.keys(p.Binary)
+	if err != nil {
+		return err
+	}
+
+	settingsOfController := func(name string) []string { return controllers.NamesOf(w.functions.Command(name).Settings, keys) }
+	readers := map[string][]string{}
+	used := []string{}
+
+	for _, key := range keys {
+		if key.ConfigFile {
+			used = append(used, key.Name)
+		}
+	}
+
+	for _, c := range w.spec.Controllers {
+		used = append(used, settingsOfController(c.Name)...)
+	}
+
+	if w.spec.Changes() {
+		used = append(used, controllers.StateDir)
+	}
+
+	if w.merged.Tool != nil {
+		tool := w.merged.Tool.Tool
+		used = append(used, sortedKeys(tool.Parameters)...)
+
+		for _, c := range tool.Commands {
+			controller, _, err := w.spec.Call(shownBy(tool, c).Calls)
+			if err != nil {
+				return fmt.Errorf("wiring the command %q: %w", c.Name, err)
+			}
+
+			wanted := slices.Concat(c.Parameters, settingsOfController(controller.Name))
+			if w.spec.Changes() {
+				wanted = append(wanted, controllers.StateDir)
+			}
+
+			for _, name := range configgen.Closure(keys, wanted) {
+				readers[name] = append(readers[name], c.Name)
+			}
+		}
+
+		served := []string{}
+
+		for _, c := range w.spec.Controllers {
+			if slices.ContainsFunc(p.Controllers, func(cp controllerPlan) bool { return cp.Trait == c.Name+"Controller" }) {
+				served = append(served, settingsOfController(c.Name)...)
+			}
+		}
+
+		for _, name := range configgen.Closure(keys, served) {
+			readers[name] = append(readers[name], serveCommand)
+		}
+	}
+
+	used = configgen.Closure(keys, used)
+
+	for _, name := range sortedKeys(w.spec.Settings.Properties) {
+		if !slices.Contains(used, name) {
+			return fmt.Errorf("setting %q: no port and no default of another setting uses it", name)
+		}
+
+		property := w.spec.Settings.Properties[name]
+		p.Keys = append(p.Keys, specKey{
+			Key:      name,
+			Owner:    fmt.Sprintf("setting %q", name),
+			Required: property["default"] == nil,
+			General:  w.merged.Tool != nil,
+			Commands: readers[name],
+			Property: property,
 		})
 	}
 
-	return fields
+	return nil
 }
 
-func valueExpr(crate string, key configgen.Key, format any) string {
-	field := "config." + rustname.RustIdent(rustname.Snake(key.Name))
+func sortKeys(p *plan) error {
+	sort.SliceStable(p.Keys, func(i, j int) bool { return p.Keys[i].Key < p.Keys[j].Key })
 
-	switch {
-	case format == cellmanifest.FormatDirectory:
-		return directoryCall + configgen.Quote(key.Name) + ", &" + field + ")?"
-	case format == cellmanifest.FormatProgram:
-		return field + ".clone().into()"
-	case key.Type == configgen.TypeInt || key.Type == configgen.TypeDuration || key.Type == configgen.TypeBool:
-		return field
-	case key.Type != configgen.TypeEnum:
-		return field + ".clone()"
-	}
-
-	name := rustname.Pascal(key.Name)
-	arms := make([]string, 0, len(key.Values))
-
-	for _, value := range key.Values {
-		variant := rustname.Pascal(value)
-		arms = append(arms, crate+"::config::"+name+"Choice::"+variant+" => tool::types::input::"+name+"::"+variant)
-	}
-
-	return "match " + field + " { " + strings.Join(arms, ", ") + " }"
+	return checkKeysSpelledOnce(p.Keys)
 }
 
 func flagOf(key configgen.Key, property map[string]any) flagPlan {
@@ -498,8 +585,8 @@ use std::sync::Arc;
 
 use anyhow::{bail, Context};
 
-use {{ .Crate }}::{{ .Tool.Cell }} as tool;
-use {{ .Crate }}::{{ .Tool.Cell }}::types::program::{ {{- if .Tool.TakesArguments }}Argument, {{ end }}Command, Flag, Program};
+use {{ .Crate }}::driver::{{ .Tool.Cell }} as tool;
+use {{ .Crate }}::driver::{{ .Tool.Cell }}::program::{ {{- if .Tool.TakesArguments }}Argument, {{ end }}Command, Flag, Program};
 {{- range .Imports }}
 use {{ . }};
 {{- end }}
@@ -543,23 +630,29 @@ static PROGRAM: Program = Program {
 
 {{ if .Async }}#[tokio::main]
 async {{ end }}fn main() {
-    let called = match tool::driver::command_line::read(&PROGRAM, std::env::args_os().skip(1).collect()) {
+    let called = match tool::command_line::read(&PROGRAM, std::env::args_os().skip(1).collect()) {
         Ok(called) => called,
         Err(code) => std::process::exit(code),
     };
 
-    if let Err(error) = run(&called.command, &called.arguments{{ if .Tool.Asks }}, called.force{{ end }}){{ if .Drivers }}.await{{ end }} {
+    let ended = run(&called.command, &called.arguments{{ if .Tool.Asks }}, called.force{{ end }}){{ if .Drivers }}.await{{ end }};
+    let code = ended.unwrap_or_else(|error| {
         eprintln!("{{ .Binary }}: {}", error_chain(&*error));
-        std::process::exit(1);
-    }
+        1
+    });
+
+    std::process::exit(code);
 }
-{{ template "error_chain" }}
-{{- if .Tool.ReadsDirectory }}
-fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {
-    std::path::absolute(path).with_context(|| format!("reading the parameter {parameter}"))
+{{ template "error_chain" }}{{ if .Tool.ReadsDirectory }}{{ template "directory" }}{{ end }}
+{{- if .Tool.ReadsDirectoryText }}
+fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
+    directory(parameter, path)?
+        .into_os_string()
+        .into_string()
+        .map_err(|_| anyhow::anyhow!("reading the parameter {parameter}: the path of the directory is not UTF-8 text"))
 }
 {{ end }}
-{{ if .Drivers }}async {{ end }}fn run(command: &str, arguments: &[String]{{ if .Tool.Asks }}, force: bool{{ end }}) -> anyhow::Result<()> {
+{{ if .Drivers }}async {{ end }}fn run(command: &str, arguments: &[String]{{ if .Tool.Asks }}, force: bool{{ end }}) -> anyhow::Result<i32> {
     match command {
 {{- range .Tool.Commands }}
         {{ text .Name }} => {{ .Fn }}(arguments{{ if .Asks }}, force{{ end }}){{ if .Serve }}.await{{ end }},
@@ -569,15 +662,16 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 }
 {{ $plan := . }}
 {{- range .Tool.Commands }}
-{{ if .Serve }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .Asks }}, force: bool{{ end }}) -> anyhow::Result<()> {
+{{ if .Serve }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .Asks }}, force: bool{{ end }}) -> anyhow::Result<i32> {
     {{ if .ReadsConfig }}let config = {{ end }}{{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments).context("loading the configuration")?;
 {{ if .Serve }}
 {{- template "ports" $plan }}
 {{- template "controllers" $plan }}
 {{- template "serve" $plan }}
-    Ok(())
+    Ok(0)
 {{- else }}
 {{- template "ports" . }}
+{{- template "controllers" . }}
 {{- template "command" . }}
 {{- end }}
 }
@@ -595,44 +689,23 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- end -}}
 
 {{- define "command" }}
-{{- if or .Reads .Changes }}
-    let settings = tool::types::{{ .Snake }}_ports::{{ .Pascal }}Settings {
-{{- range .Settings }}
-        {{ .Name }}: {{ .Expr }},
-{{- end }}
-    };
-{{ end }}
-    let controller = Arc::new(tool::controller::{{ .Snake }}_impl::{{ .Pascal }}ControllerImpl::new(
-        tool::controller::{{ .Snake }}_impl::{{ .Pascal }}ControllerPorts {
-{{- if .Reads }}
-            reads: Arc::new(tool::adapter::{{ .Snake }}_reads_system::{{ .Pascal }}ReadsSystem::new(settings{{ if .Changes }}.clone(){{ end }})),
-{{- end }}
-{{- range .Foreign }}
-            {{ . }}: {{ . }}.clone(),
-{{- end }}
-        },
-    ));
-
 {{- if .Warns }}
-
-    let run = Arc::new(tool::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
-    let state = Arc::new(tool::controller::changes_run::StateControllerImpl::new(run{{ if .Changes }}.clone(){{ end }}));
+    let run = Arc::new({{ .Crate }}::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
+    let state = Arc::new({{ .Crate }}::controller::changes_run::StateControllerImpl::new(run{{ if .Changes }}.clone(){{ end }}));
+{{ end }}
+    let screen = tool::screen::Screen::new({{ if .Secrets }}Some(vec![{{ range $i, $s := .Secrets }}{{ if $i }}, {{ end }}{{ $s }}{{ end }}]){{ else }}None{{ end }});
+{{- if .Input }}
+    let input = {{ .Input }};
 {{- end }}
-{{- if .Changes }}
-    let controller = Arc::new(tool::controller::{{ .Snake }}_impl::{{ .Pascal }}ChangesControllerImpl::new(controller, run, settings));
+{{ if .Changes }}
+    let changes = Arc::new({{ .Crate }}::controller::{{ .Changes }}::new({{ .Controller.Var }}, run, {{ .Controller.Settings.Var }}));
+
+    tool::changes::ChangesDriver::new(changes, state, screen)
+        .{{ if .Preview }}preview{{ else }}perform{{ end }}(&{{ if .Input }}input{{ else }}(){{ end }}{{ if not .Preview }}, force{{ end }})?;
+
+    Ok(0)
+{{- else }}
+    Ok(tool::{{ .Pascal }}Driver::new({{ .Controller.Var }}, {{ if .Warns }}state, {{ end }}screen).run({{ if .Input }}input{{ end }})?)
 {{- end }}
-
-    let screen = tool::driver::screen::Screen::new({{ if .Secrets }}Some(vec![{{ range $i, $s := .Secrets }}{{ if $i }}, {{ end }}{{ $s }}{{ end }}]){{ else }}None{{ end }});
-
-    let input = tool::types::input::{{ .Pascal }}Input {
-{{- range .Input }}
-        {{ .Name }}: {{ .Expr }},
-{{- end }}
-    };
-
-    tool::driver::{{ if .Changes }}changes::Changes{{ else }}{{ .Snake }}_driver::{{ .Pascal }}{{ end }}Driver::new(controller, {{ if .Warns }}state, {{ end }}screen)
-        .{{ if .Preview }}preview(&input){{ else if .Changes }}perform(&input, force){{ else }}print(&input){{ end }}?;
-
-    Ok(())
 {{- end -}}
 `))

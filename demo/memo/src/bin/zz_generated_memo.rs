@@ -9,13 +9,18 @@ use std::sync::Arc;
 
 use anyhow::{bail, Context};
 
-use memo::cli as tool;
-use memo::cli::types::program::{Argument, Command, Flag, Program};
-use memo::rest::adapter::memo_memory::{MemoMemoryStore, MemoMemoryStoreConfig};
-use memo::rest::adapter::memo_sqlite::{MemoSqliteStore, MemoSqliteStoreConfig};
-use memo::rest::controller::{MemoController, MemoControllerImpl, MemoControllerPorts};
-use memo::rest::driver::http_driver::{HttpDriver, HttpDriverConfig};
-use memo::rest::port::memo_store::MemoStore;
+use memo::driver::cli as tool;
+use memo::driver::cli::program::{Argument, Command, Flag, Program};
+use memo::adapter::memo_memory::{MemoMemoryStore, MemoMemoryStoreConfig};
+use memo::adapter::memo_sqlite::{MemoSqliteStore, MemoSqliteStoreConfig};
+use memo::adapter::show_reads_system::ShowReadsSystem;
+use memo::adapter::write_reads_system::WriteReadsSystem;
+use memo::controller::{MemoController, MemoControllerImpl, MemoControllerPorts};
+use memo::controller::{ShowController, ShowControllerImpl, ShowControllerPorts};
+use memo::controller::{WriteController, WriteControllerImpl, WriteControllerPorts};
+use memo::port::memo_store::MemoStore;
+use memo::types::show_ports::ShowSettings;
+use memo::types::write_ports::WriteSettings;
 
 static PROGRAM: Program = Program {
     name: "memo",
@@ -111,25 +116,25 @@ static PROGRAM: Program = Program {
             ],
             flags: &[
         Flag {
+            name: "memo-memory-capacity",
+            value: "INTEGER",
+            switch: false,
+            secret: false,
+            help: "How many memo rows the memory store holds before it refuses a new one [env: MEMO_MEMO_MEMORY_CAPACITY] [default: 100]",
+        },
+        Flag {
+            name: "memo-sqlite-path",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "The sqlite file the memo store opens [env: MEMO_MEMO_SQLITE_PATH] [default: :memory:]",
+        },
+        Flag {
             name: "memo-store",
             value: "TEXT",
             switch: false,
             secret: false,
-            help: "Which MemoStore adapter to build, one of memory, sqlite [env: MEMO_MEMO_STORE] [default: sqlite]",
-        },
-        Flag {
-            name: "memory-capacity",
-            value: "INTEGER",
-            switch: false,
-            secret: false,
-            help: "How many memo rows the memory store holds before it refuses a new one [env: MEMO_MEMORY_CAPACITY] [default: 100]",
-        },
-        Flag {
-            name: "sqlite-path",
-            value: "TEXT",
-            switch: false,
-            secret: false,
-            help: "The sqlite file the memo store opens [env: MEMO_SQLITE_PATH] [default: :memory:]",
+            help: "Which MemoStore adapter to build, one of memo_memory, memo_sqlite [env: MEMO_MEMO_STORE] [default: memo_sqlite]",
         },
             ],
             asks: false,
@@ -192,18 +197,25 @@ static PROGRAM: Program = Program {
             help: "Whether the rest driver starts [env: MEMO_DRIVER_REST] [default: true]",
         },
         Flag {
+            name: "memo-memory-capacity",
+            value: "INTEGER",
+            switch: false,
+            secret: false,
+            help: "How many memo rows the memory store holds before it refuses a new one [env: MEMO_MEMO_MEMORY_CAPACITY] [default: 100]",
+        },
+        Flag {
+            name: "memo-sqlite-path",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "The sqlite file the memo store opens [env: MEMO_MEMO_SQLITE_PATH] [default: :memory:]",
+        },
+        Flag {
             name: "memo-store",
             value: "TEXT",
             switch: false,
             secret: false,
-            help: "Which MemoStore adapter to build, one of memory, sqlite [env: MEMO_MEMO_STORE] [default: sqlite]",
-        },
-        Flag {
-            name: "memory-capacity",
-            value: "INTEGER",
-            switch: false,
-            secret: false,
-            help: "How many memo rows the memory store holds before it refuses a new one [env: MEMO_MEMORY_CAPACITY] [default: 100]",
+            help: "Which MemoStore adapter to build, one of memo_memory, memo_sqlite [env: MEMO_MEMO_STORE] [default: memo_sqlite]",
         },
         Flag {
             name: "rest-addr",
@@ -211,13 +223,6 @@ static PROGRAM: Program = Program {
             switch: false,
             secret: false,
             help: "The host and port the http driver binds [env: MEMO_REST_ADDR] [default: 127.0.0.1:0]",
-        },
-        Flag {
-            name: "sqlite-path",
-            value: "TEXT",
-            switch: false,
-            secret: false,
-            help: "The sqlite file the memo store opens [env: MEMO_SQLITE_PATH] [default: :memory:]",
         },
             ],
             asks: false,
@@ -227,15 +232,18 @@ static PROGRAM: Program = Program {
 
 #[tokio::main]
 async fn main() {
-    let called = match tool::driver::command_line::read(&PROGRAM, std::env::args_os().skip(1).collect()) {
+    let called = match tool::command_line::read(&PROGRAM, std::env::args_os().skip(1).collect()) {
         Ok(called) => called,
         Err(code) => std::process::exit(code),
     };
 
-    if let Err(error) = run(&called.command, &called.arguments, called.force).await {
+    let ended = run(&called.command, &called.arguments, called.force).await;
+    let code = ended.unwrap_or_else(|error| {
         eprintln!("memo: {}", error_chain(&*error));
-        std::process::exit(1);
-    }
+        1
+    });
+
+    std::process::exit(code);
 }
 
 fn error_chain(error: &dyn std::error::Error) -> String {
@@ -254,7 +262,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     std::path::absolute(path).with_context(|| format!("reading the parameter {parameter}"))
 }
 
-async fn run(command: &str, arguments: &[String], force: bool) -> anyhow::Result<()> {
+async fn run(command: &str, arguments: &[String], force: bool) -> anyhow::Result<i32> {
     match command {
         "preview" => run_preview(arguments),
         "show" => run_show(arguments),
@@ -264,137 +272,113 @@ async fn run(command: &str, arguments: &[String], force: bool) -> anyhow::Result
     }
 }
 
-fn run_preview(arguments: &[String]) -> anyhow::Result<()> {
+fn run_preview(arguments: &[String]) -> anyhow::Result<i32> {
     let config = memo::config::MemoPreviewConfig::load(arguments).context("loading the configuration")?;
 
-    let settings = tool::types::write_ports::WriteSettings {
+    let write_settings = WriteSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,
     };
+    let write_controller: Arc<dyn WriteController + Send + Sync> =
+        Arc::new(WriteControllerImpl::new(WriteControllerPorts {
+            reads: Arc::new(WriteReadsSystem::new(write_settings.clone())),
+        }));
 
-    let controller = Arc::new(tool::controller::write_impl::WriteControllerImpl::new(
-        tool::controller::write_impl::WriteControllerPorts {
-            reads: Arc::new(tool::adapter::write_reads_system::WriteReadsSystem::new(settings.clone())),
-        },
-    ));
+    let run = Arc::new(memo::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
+    let state = Arc::new(memo::controller::changes_run::StateControllerImpl::new(run.clone()));
 
-    let run = Arc::new(tool::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
-    let state = Arc::new(tool::controller::changes_run::StateControllerImpl::new(run.clone()));
-    let controller = Arc::new(tool::controller::write_impl::WriteChangesControllerImpl::new(controller, run, settings));
+    let screen = tool::screen::Screen::new(Some(vec![config.api_token.clone()]));
+    let input = memo::types::draft::Draft { api_token: config.api_token.clone(), mood: match config.mood { memo::config::MoodChoice::Calm => memo::types::mood::Mood::Calm, memo::config::MoodChoice::Loud => memo::types::mood::Mood::Loud }, tags: config.tags.clone(), text: config.text.clone(), title: config.title.clone() };
 
-    let screen = tool::driver::screen::Screen::new(Some(vec![config.api_token.clone()]));
+    let changes = Arc::new(memo::controller::WriteSaveChangesImpl::new(write_controller, run, write_settings));
 
-    let input = tool::types::input::WriteInput {
-        api_token: config.api_token.clone(),
-        mood: match config.mood { memo::config::MoodChoice::Calm => tool::types::input::Mood::Calm, memo::config::MoodChoice::Loud => tool::types::input::Mood::Loud },
-        tags: config.tags.clone(),
-        text: config.text.clone(),
-        title: config.title.clone(),
-    };
-
-    tool::driver::changes::ChangesDriver::new(controller, state, screen)
+    tool::changes::ChangesDriver::new(changes, state, screen)
         .preview(&input)?;
 
-    Ok(())
+    Ok(0)
 }
 
-fn run_show(arguments: &[String]) -> anyhow::Result<()> {
+fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
     let config = memo::config::MemoShowConfig::load(arguments).context("loading the configuration")?;
 
     let memo_store: Arc<dyn MemoStore + Send + Sync> = match config.memo_store.as_str() {
-        "memory" => Arc::new(
+        "memo_memory" => Arc::new(
             MemoMemoryStore::new(MemoMemoryStoreConfig {
-                capacity: config.memory_capacity,
+                capacity: config.memo_memory_capacity,
             })
-            .context("building the memory adapter of memo")?,
+            .context("building the memo_memory adapter of memo")?,
         ),
-        "sqlite" => Arc::new(
+        "memo_sqlite" => Arc::new(
             MemoSqliteStore::new(MemoSqliteStoreConfig {
-                path: config.sqlite_path.clone(),
+                path: config.memo_sqlite_path.clone(),
             })
-            .context("building the sqlite adapter of memo")?,
+            .context("building the memo_sqlite adapter of memo")?,
         ),
         other => bail!(
-            "building MemoStore: {other:?} names no adapter, the adapters are memory, sqlite"
+            "building MemoStore: {other:?} names no adapter, the adapters are memo_memory, memo_sqlite"
         ),
     };
 
-    let settings = tool::types::show_ports::ShowSettings {
+    let show_settings = ShowSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,
     };
-
-    let controller = Arc::new(tool::controller::show_impl::ShowControllerImpl::new(
-        tool::controller::show_impl::ShowControllerPorts {
-            reads: Arc::new(tool::adapter::show_reads_system::ShowReadsSystem::new(settings)),
+    let show_controller: Arc<dyn ShowController + Send + Sync> =
+        Arc::new(ShowControllerImpl::new(ShowControllerPorts {
+            reads: Arc::new(ShowReadsSystem::new(show_settings)),
             memo_store: memo_store.clone(),
-        },
-    ));
+        }));
 
-    let run = Arc::new(tool::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
-    let state = Arc::new(tool::controller::changes_run::StateControllerImpl::new(run));
+    let run = Arc::new(memo::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
+    let state = Arc::new(memo::controller::changes_run::StateControllerImpl::new(run));
 
-    let screen = tool::driver::screen::Screen::new(None);
+    let screen = tool::screen::Screen::new(None);
+    let input = memo::types::title::Title { title: config.title.clone() };
 
-    let input = tool::types::input::ShowInput {
-        title: config.title.clone(),
-    };
-
-    tool::driver::show_driver::ShowDriver::new(controller, state, screen)
-        .print(&input)?;
-
-    Ok(())
+    Ok(tool::ShowDriver::new(show_controller, state, screen).run(input)?)
 }
 
-fn run_write(arguments: &[String], force: bool) -> anyhow::Result<()> {
+fn run_write(arguments: &[String], force: bool) -> anyhow::Result<i32> {
     let config = memo::config::MemoWriteConfig::load(arguments).context("loading the configuration")?;
 
-    let settings = tool::types::write_ports::WriteSettings {
+    let write_settings = WriteSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,
     };
+    let write_controller: Arc<dyn WriteController + Send + Sync> =
+        Arc::new(WriteControllerImpl::new(WriteControllerPorts {
+            reads: Arc::new(WriteReadsSystem::new(write_settings.clone())),
+        }));
 
-    let controller = Arc::new(tool::controller::write_impl::WriteControllerImpl::new(
-        tool::controller::write_impl::WriteControllerPorts {
-            reads: Arc::new(tool::adapter::write_reads_system::WriteReadsSystem::new(settings.clone())),
-        },
-    ));
+    let run = Arc::new(memo::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
+    let state = Arc::new(memo::controller::changes_run::StateControllerImpl::new(run.clone()));
 
-    let run = Arc::new(tool::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
-    let state = Arc::new(tool::controller::changes_run::StateControllerImpl::new(run.clone()));
-    let controller = Arc::new(tool::controller::write_impl::WriteChangesControllerImpl::new(controller, run, settings));
+    let screen = tool::screen::Screen::new(Some(vec![config.api_token.clone()]));
+    let input = memo::types::draft::Draft { api_token: config.api_token.clone(), mood: match config.mood { memo::config::MoodChoice::Calm => memo::types::mood::Mood::Calm, memo::config::MoodChoice::Loud => memo::types::mood::Mood::Loud }, tags: config.tags.clone(), text: config.text.clone(), title: config.title.clone() };
 
-    let screen = tool::driver::screen::Screen::new(Some(vec![config.api_token.clone()]));
+    let changes = Arc::new(memo::controller::WriteSaveChangesImpl::new(write_controller, run, write_settings));
 
-    let input = tool::types::input::WriteInput {
-        api_token: config.api_token.clone(),
-        mood: match config.mood { memo::config::MoodChoice::Calm => tool::types::input::Mood::Calm, memo::config::MoodChoice::Loud => tool::types::input::Mood::Loud },
-        tags: config.tags.clone(),
-        text: config.text.clone(),
-        title: config.title.clone(),
-    };
-
-    tool::driver::changes::ChangesDriver::new(controller, state, screen)
+    tool::changes::ChangesDriver::new(changes, state, screen)
         .perform(&input, force)?;
 
-    Ok(())
+    Ok(0)
 }
 
-async fn run_serve(arguments: &[String]) -> anyhow::Result<()> {
+async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
     let config = memo::config::MemoServeConfig::load(arguments).context("loading the configuration")?;
 
     let memo_store: Arc<dyn MemoStore + Send + Sync> = match config.memo_store.as_str() {
-        "memory" => Arc::new(
+        "memo_memory" => Arc::new(
             MemoMemoryStore::new(MemoMemoryStoreConfig {
-                capacity: config.memory_capacity,
+                capacity: config.memo_memory_capacity,
             })
-            .context("building the memory adapter of memo")?,
+            .context("building the memo_memory adapter of memo")?,
         ),
-        "sqlite" => Arc::new(
+        "memo_sqlite" => Arc::new(
             MemoSqliteStore::new(MemoSqliteStoreConfig {
-                path: config.sqlite_path.clone(),
+                path: config.memo_sqlite_path.clone(),
             })
-            .context("building the sqlite adapter of memo")?,
+            .context("building the memo_sqlite adapter of memo")?,
         ),
         other => bail!(
-            "building MemoStore: {other:?} names no adapter, the adapters are memory, sqlite"
+            "building MemoStore: {other:?} names no adapter, the adapters are memo_memory, memo_sqlite"
         ),
     };
 
@@ -406,8 +390,8 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<()> {
     let mut servers = tokio::task::JoinSet::new();
 
     if config.driver_rest {
-        let mut rest_driver = HttpDriver::new(
-            HttpDriverConfig {
+        let mut rest_driver = memo::driver::rest::HttpDriver::new(
+            memo::driver::rest::HttpDriverConfig {
                 addr: config.rest_addr.clone(),
             },
             memo_controller.clone(),
@@ -433,5 +417,5 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<()> {
         ended.context("joining a driver")??;
     }
 
-    Ok(())
+    Ok(0)
 }

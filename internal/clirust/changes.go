@@ -1,0 +1,112 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package clirust
+
+import "text/template"
+
+var _ = template.Must(templates.Parse(`
+{{- define "changes_driver" -}}
+{{ .Header }}
+
+use std::sync::Arc;
+
+use super::zz_generated_screen::{DriverError, Screen};
+use crate::controller::changes::{ChangesController, ChangesError, CheckedChanges, StateController};
+use crate::types::run::RunReport;
+
+pub struct ChangesDriver<Input: Send + Sync + 'static> {
+    controller: Arc<dyn ChangesController<Input>>,
+    state: Arc<dyn StateController>,
+    screen: Screen,
+}
+
+impl<Input: Send + Sync + 'static> ChangesDriver<Input> {
+    pub fn new(
+        controller: Arc<dyn ChangesController<Input>>,
+        state: Arc<dyn StateController>,
+        screen: Screen,
+    ) -> Self {
+        Self {
+            controller,
+            state,
+            screen,
+        }
+    }
+
+    pub fn perform(&self, input: &Input, force: bool) -> Result<(), DriverError> {
+        let recovered = self.state.recover().map_err(|error| self.explain(error))?;
+        self.report("The last run stopped in the middle.", &recovered);
+
+        let checked = self.show(input)?;
+        let count = checked.show().len();
+
+        if count == 0 {
+            return self.screen.print("Nothing to do");
+        }
+
+        if !force {
+            self.screen.ask(count)?;
+        }
+
+        let done = checked.perform().map_err(|error| self.explain(error))?;
+        self.keep(&done.kept);
+        self.screen.print("Done")
+    }
+
+    pub fn preview(&self, input: &Input) -> Result<(), DriverError> {
+        self.screen.warn(self.state.warning());
+
+        if self.show(input)?.show().is_empty() {
+            return self.screen.print("Nothing to do");
+        }
+
+        Ok(())
+    }
+
+    fn show(&self, input: &Input) -> Result<Box<dyn CheckedChanges>, DriverError> {
+        let checked = self.controller.check(input).map_err(|error| self.explain(error))?;
+
+        for change in checked.show() {
+            self.screen.show(&change)?;
+        }
+
+        Ok(checked)
+    }
+
+    fn report(&self, start: &str, report: &RunReport) {
+        if report.taken_back + report.finished > 0 {
+            self.screen.warn(Some(format!(
+                "{start} Taken back: {}. Finished: {}.",
+                report.taken_back, report.finished
+            )));
+        }
+
+        self.keep(&report.kept);
+    }
+
+    fn keep(&self, files: &[String]) {
+        for file in files {
+            self.screen.warn(Some(format!("Kept: {file}")));
+        }
+    }
+
+    fn explain(&self, error: ChangesError) -> DriverError {
+        self.keep(&error.kept);
+        self.screen.error(None, &error)
+    }
+}
+{{ end -}}
+
+`))

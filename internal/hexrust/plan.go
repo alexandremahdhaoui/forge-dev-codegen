@@ -79,13 +79,15 @@ type controllerPlan struct {
 	Var       string
 	Ports     []string
 	PortVars  []string
-	Reads     *readsPlan
+	Settings  *settingsPlan
 }
 
-type readsPlan struct {
-	Name     string
-	Var      string
-	Settings []fieldPlan
+type settingsPlan struct {
+	Name   string
+	Var    string
+	Fields []fieldPlan
+	Reads  bool
+	Kept   bool
 }
 
 type driverPlan struct {
@@ -236,13 +238,17 @@ func buildPlan(w *writer, wiring Wiring, service string, cells cells) (plan, err
 		return plan{}, err
 	}
 
-	planControllers(&p, w, imports)
+	needed := map[string]bool{}
 
-	if err := planSettings(&p, w, wiring.Binary); err != nil {
-		return plan{}, err
+	for _, d := range p.Drivers {
+		for _, name := range d.Controllers {
+			needed[name] = false
+		}
 	}
 
-	if len(cells.handwritten) == 0 && merged.Tool == nil {
+	planControllers(&p, w, needed, imports)
+
+	if len(cells.handwritten) == 0 {
 		if err := checkEveryMethodIsCalled(w); err != nil {
 			return plan{}, err
 		}
@@ -254,14 +260,24 @@ func buildPlan(w *writer, wiring Wiring, service string, cells cells) (plan, err
 
 	p.Imports = sortedKeys(imports)
 
-	sort.SliceStable(p.Keys, func(i, j int) bool { return p.Keys[i].Key < p.Keys[j].Key })
+	if merged.Tool != nil {
+		if err := planTool(&p, w, wiring); err != nil {
+			return plan{}, err
+		}
 
-	if err := checkKeysSpelledOnce(p.Keys); err != nil {
+		planParameters(&p, merged.Tool.Tool)
+	}
+
+	if err := planSettings(&p, w); err != nil {
+		return plan{}, err
+	}
+
+	if err := sortKeys(&p); err != nil {
 		return plan{}, err
 	}
 
 	if merged.Tool != nil {
-		if err := planTool(&p, merged, wiring); err != nil {
+		if err := fillFromConfig(&p, w); err != nil {
 			return plan{}, err
 		}
 	}
@@ -304,6 +320,12 @@ func checkEveryMethodIsCalled(w *writer) error {
 		}
 	}
 
+	if w.merged.Tool != nil {
+		for _, c := range w.merged.Tool.Tool.Commands {
+			called[c.Calls] = true
+		}
+	}
+
 	for _, c := range w.spec.Controllers {
 		for _, m := range c.Methods {
 			if call := c.Name + "." + m.Name; !called[call] {
@@ -313,63 +335,6 @@ func checkEveryMethodIsCalled(w *writer) error {
 	}
 
 	return nil
-}
-
-func planSettings(p *plan, w *writer, binary string) error {
-	settings := w.spec.Settings
-	if len(settings.Properties) == 0 {
-		return nil
-	}
-
-	keys, err := settings.Keys(binary)
-	if err != nil {
-		return err
-	}
-
-	used := []string{}
-	if w.spec.Changes() {
-		used = append(used, controllers.StateDir)
-	}
-
-	for _, c := range w.spec.Controllers {
-		used = append(used, settingsOf(w.functions.Command(c.Name).Settings, keys)...)
-	}
-
-	for _, key := range keys {
-		if key.ConfigFile {
-			used = append(used, key.Name)
-		}
-	}
-
-	used = configgen.Closure(keys, used)
-
-	for _, key := range keys {
-		if !slices.Contains(used, key.Name) {
-			return fmt.Errorf("setting %q: no port and no default of another setting uses it", key.Name)
-		}
-
-		property := settings.Properties[key.Name]
-		p.Keys = append(p.Keys, specKey{
-			Key:      key.Name,
-			Owner:    fmt.Sprintf("setting %q", key.Name),
-			Required: property["default"] == nil,
-			Property: property,
-		})
-	}
-
-	return nil
-}
-
-func settingsOf(fields []string, keys []configgen.Key) []string {
-	names := []string{}
-
-	for _, key := range keys {
-		if slices.Contains(fields, rustname.Snake(key.Name)) {
-			names = append(names, key.Name)
-		}
-	}
-
-	return names
 }
 
 func planDrivers(p *plan, w *writer, wiring Wiring) error {
@@ -449,35 +414,31 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 	return nil
 }
 
-func planControllers(p *plan, w *writer, imports map[string]bool) {
-	needed := map[string]bool{}
-
-	for _, d := range p.Drivers {
-		for _, name := range d.Controllers {
-			needed[name] = true
-		}
-	}
-
-	if needed[rustname.Snake(authenticationController)] {
+func planControllers(p *plan, w *writer, changesOf map[string]bool, imports map[string]bool) {
+	if _, needed := changesOf[rustname.Snake(authenticationController)]; needed {
 		p.addController(controllerPlan{Trait: authenticationController, Ports: []string{crateports.TicketVerifierPort}}, imports)
 	}
 
 	for _, c := range w.spec.Controllers {
-		if !needed[c.Snake+"_controller"] {
+		changes, needed := changesOf[c.Snake+"_controller"]
+		if !needed {
 			continue
 		}
 
 		cp := controllerPlan{Trait: c.Name + "Controller", Ports: c.Ports}
 
-		if use := w.functions.Command(c.Name); use.Reads {
-			cp.Reads = &readsPlan{Name: c.Name, Var: c.Snake + "_settings"}
+		if use := w.functions.Command(c.Name); use.Reads || changes {
+			cp.Settings = &settingsPlan{Name: c.Name, Var: c.Snake + "_settings", Reads: use.Reads, Kept: changes}
 
 			for _, field := range use.Settings {
 				name := settingNamed(field, w.spec.Settings)
-				cp.Reads.Settings = append(cp.Reads.Settings, fieldPlan{Name: field, Expr: settingExpr(name, w.spec.Settings.Properties[name])})
+				cp.Settings.Fields = append(cp.Settings.Fields, fieldPlan{Name: field, Expr: settingExpr(name, w.spec.Settings.Properties[name])})
 			}
 
-			imports[p.Crate+"::adapter::"+c.Snake+"_reads_system::"+c.Name+"ReadsSystem"] = true
+			if use.Reads {
+				imports[p.Crate+"::adapter::"+c.Snake+"_reads_system::"+c.Name+"ReadsSystem"] = true
+			}
+
 			imports[p.Crate+"::types::"+c.Snake+"_ports::"+c.Name+"Settings"] = true
 		}
 
@@ -517,10 +478,12 @@ func settingExpr(name string, property map[string]any) string {
 	return field + ".clone().into()"
 }
 
+func (c controllerPlan) ReadsDirectory() bool {
+	return c.Settings != nil && slices.ContainsFunc(c.Settings.Fields, func(f fieldPlan) bool { return strings.HasPrefix(f.Expr, directoryCall) })
+}
+
 func (p plan) ReadsDirectory() bool {
-	return slices.ContainsFunc(p.Controllers, func(c controllerPlan) bool {
-		return c.Reads != nil && slices.ContainsFunc(c.Reads.Settings, func(f fieldPlan) bool { return strings.HasPrefix(f.Expr, directoryCall) })
-	})
+	return slices.ContainsFunc(p.Controllers, controllerPlan.ReadsDirectory)
 }
 
 func planPorts(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map[string]bool) error {

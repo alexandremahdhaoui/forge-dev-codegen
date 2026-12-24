@@ -54,13 +54,11 @@ func cellFromCommands(input GenerateInput) (*GenerateOutput, error) {
 		return nil, fmt.Errorf("emitting the cli cell of %q: layout.commands and the file of wiring.specPath both declare commands, keep the file", input.Name)
 	}
 
-	cell, _ := input.Layout["cell"].(string)
-
 	files, err := clirust.Generate([]byte(input.WiringSpec), clirust.Options{
 		Tool:        input.Name,
 		Description: input.Description,
-		Cell:        cell,
 		SrcDir:      input.SrcDir,
+		Layout:      input.Layout,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("emitting the cli cell of %q: %w", input.Name, err)

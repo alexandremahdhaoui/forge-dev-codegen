@@ -1,18 +1,21 @@
+#![allow(clippy::disallowed_macros, clippy::disallowed_methods, clippy::disallowed_types)]
+
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use memo::cli::adapter::run_system::RunSystem;
-use memo::cli::adapter::write_reads_system::WriteReadsSystem;
-use memo::cli::controller::changes_run::StateControllerImpl;
-use memo::cli::controller::write_impl::{WriteChangesControllerImpl, WriteControllerImpl, WriteControllerPorts};
-use memo::cli::driver::changes::ChangesDriver;
-use memo::cli::driver::screen::Screen;
-use memo::cli::port::failure::ReadError;
-use memo::cli::port::write_reads::WriteReads;
-use memo::cli::types::input::{Mood, WriteInput};
-use memo::cli::types::run::{FileContent, ReadFile};
-use memo::cli::types::write_ports::WriteSettings;
+use memo::adapter::run_system::RunSystem;
+use memo::adapter::write_reads_system::WriteReadsSystem;
+use memo::controller::changes_run::StateControllerImpl;
+use memo::controller::{WriteControllerImpl, WriteControllerPorts, WriteSaveChangesImpl};
+use memo::driver::cli::changes::ChangesDriver;
+use memo::driver::cli::screen::Screen;
+use memo::port::failure::ReadError;
+use memo::port::write_reads::WriteReads;
+use memo::types::draft::Draft;
+use memo::types::mood::Mood;
+use memo::types::run::{FileContent, ReadFile};
+use memo::types::write_ports::WriteSettings;
 
 struct EditedAfterTheRead {
     reads: WriteReadsSystem,
@@ -55,12 +58,12 @@ fn main() {
     let controller = Arc::new(WriteControllerImpl::new(WriteControllerPorts { reads }));
 
     let driver = ChangesDriver::new(
-        Arc::new(WriteChangesControllerImpl::new(controller, run.clone(), settings)),
+        Arc::new(WriteSaveChangesImpl::new(controller, run.clone(), settings)),
         Arc::new(StateControllerImpl::new(run)),
         Screen::new(None),
     );
 
-    let input = WriteInput {
+    let input = Draft {
         api_token: "token".to_string(),
         mood: Mood::Calm,
         tags: Vec::new(),

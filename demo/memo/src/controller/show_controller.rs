@@ -1,0 +1,55 @@
+use crate::controller::{ControllerError, ShowController, ShowControllerImpl};
+use crate::types::memo::Memo;
+use crate::types::run::ReadFile;
+use crate::types::title::Title;
+
+impl ShowController for ShowControllerImpl {
+    fn find(&self, input: Title) -> Result<Memo, ControllerError> {
+        let path = format!("{}.txt", input.title);
+
+        if let Some(file) = self.reads.read_file_in_memo_dir(ReadFile { path })? {
+            return Ok(Memo {
+                id: input.title,
+                text: String::from_utf8_lossy(&file.content).into_owned(),
+            });
+        }
+
+        self.memo_store
+            .get(&input.title)?
+            .ok_or_else(|| ControllerError::memo_is_unknown(&input.title))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::controller::ShowControllerPorts;
+    use crate::port::memo_store::MockMemoStore;
+    use crate::port::show_reads::MockShowReads;
+    use crate::types::run::FileContent;
+
+    #[test]
+    fn a_memo_of_the_directory_wins_over_a_memo_of_the_server() {
+        let mut reads = MockShowReads::new();
+        reads
+            .expect_read_file_in_memo_dir()
+            .withf(|request| request.path == "today.txt")
+            .returning(|_| {
+                Ok(Some(FileContent {
+                    mode: 0o600,
+                    content: b"from the directory".to_vec(),
+                }))
+            });
+        let controller = ShowControllerImpl::new(ShowControllerPorts {
+            reads: Arc::new(reads),
+            memo_store: Arc::new(MockMemoStore::new()),
+        });
+        let input = Title {
+            title: "today".to_string(),
+        };
+
+        assert_eq!(controller.find(input).unwrap().text, "from the directory");
+    }
+}

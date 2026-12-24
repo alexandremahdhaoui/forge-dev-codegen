@@ -5,3 +5,5 @@
     clippy::disallowed_macros
 )]
 
+pub mod cli;
+pub mod rest;

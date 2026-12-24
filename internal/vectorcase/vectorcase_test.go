@@ -20,23 +20,35 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 )
 
 const commands = `
 parameters:
-  configFile: { type: string, format: config-file, default: "{homeDir}/config.yaml", description: Values }
-  editor: { type: string, format: program, default: vi, description: Editor }
-  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory }
-  noteDir: { type: string, format: directory, default: "{homeDir}/notes", description: Notes }
   text: { type: string, default: a, description: Text }
 commands:
   edit:
     description: Edit a note
     parameters: [text]
+    calls: Note.edit
+`
+
+const program = `
+settings:
+  configFile: { type: string, format: config-file, default: "{homeDir}/config.yaml", description: Values }
+  editor: { type: string, format: program, default: vi, description: Editor }
+  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory }
+  noteDir: { type: string, format: directory, default: "{homeDir}/notes", description: Notes }
+types:
+  Edit: { text: string }
+controllers:
+  Note:
     ports:
       - { kind: runProgram, spec: { program: editor } }
       - { kind: writeFile, spec: { directory: noteDir } }
+    methods:
+      edit: { input: Edit, changes: true }
 `
 
 const sample = `edit_starts_the_editor:
@@ -60,7 +72,18 @@ edit_again:
 func declared(t *testing.T) clirust.Declaration {
 	t.Helper()
 
-	d, err := clirust.Read([]byte(commands), "note")
+	return toolOf(t, commands, program)
+}
+
+func toolOf(t *testing.T, doc, declared string) clirust.Declaration {
+	t.Helper()
+
+	spec, err := controllers.Parse([]byte(declared))
+	if err != nil {
+		t.Fatalf("reading the controllers: %v", err)
+	}
+
+	d, err := clirust.Read([]byte(doc), "note", spec)
 	if err != nil {
 		t.Fatalf("reading the commands: %v", err)
 	}
@@ -151,10 +174,7 @@ func TestAWordWithoutAFlagIsTheNextArgumentOfTheCommand(t *testing.T) {
 	doc := strings.Replace(commands, "    parameters: [text]\n", "    arguments: [text, tags]\n", 1)
 	doc = strings.Replace(doc, "commands:\n", "  tags: { type: array, items: { type: string }, default: [], description: Tags }\ncommands:\n", 1)
 
-	many, err := clirust.Read([]byte(doc), "note")
-	if err != nil {
-		t.Fatalf("reading the commands: %v", err)
-	}
+	many := toolOf(t, doc, strings.Replace(program, "{ text: string }", "{ tags: { list: string }, text: string }", 1))
 
 	for name, test := range map[string]struct {
 		run   string
@@ -185,10 +205,7 @@ func TestAWordWithoutAFlagIsTheNextArgumentOfTheCommand(t *testing.T) {
 
 	one := strings.Replace(commands, "    parameters: [text]\n", "    arguments: [text]\n", 1)
 
-	single, err := clirust.Read([]byte(one), "note")
-	if err != nil {
-		t.Fatalf("reading the commands: %v", err)
-	}
+	single := toolOf(t, one, program)
 
 	const want = `run holds "b", the command edit takes only the arguments text`
 	if _, err := vectorcase.Read([]byte("again:\n  run: [edit, a, b]\n  expect: { exit: 1 }\n"), single); err == nil || !strings.HasSuffix(err.Error(), want) {
@@ -203,13 +220,13 @@ func TestARunTakesEveryFlagOfTheGeneratedLoader(t *testing.T) {
 	}
 
 	for flag, want := range map[string]string{
-		"--sqlite-path={homeDir}/server.db": "",
-		"--memo-store=memory":               "",
-		"--memory-capacity=3":               "",
-		"--driver-rest=false":               `run holds "--driver-rest=false", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-store, --memory-capacity, --sqlite-path, --state-dir, its arguments are title`,
-		"friday":                            "",
-		"--title=today":                     `run holds "--title=today", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-store, --memory-capacity, --sqlite-path, --state-dir, its arguments are title`,
-		"-x":                                `run holds "-x", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-store, --memory-capacity, --sqlite-path, --state-dir, its arguments are title`,
+		"--memo-sqlite-path={homeDir}/server.db": "",
+		"--memo-store=memo_memory":               "",
+		"--memo-memory-capacity=3":               "",
+		"--driver-rest=false":                    `run holds "--driver-rest=false", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
+		"friday":                                 "",
+		"--title=today":                          `run holds "--title=today", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
+		"-x":                                     `run holds "-x", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
 	} {
 		_, err := vectorcase.Read([]byte("a:\n  run: [show, \""+flag+"\"]\n  expect: { exit: 1 }\n"), tool)
 		if (want == "" && err != nil) || (want != "" && (err == nil || !strings.HasSuffix(err.Error(), want))) {

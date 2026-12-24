@@ -345,10 +345,11 @@ wiring names a driver.
 
 ## Tool with commands
 
-A cell of cli-rust-clap declares the commands of the program in its manifest.
-Main then holds one function for each command and picks the function by the
-first argument, so one program holds the commands and the servers. At most one
-cell declares commands, and `name` in its `forge-dev.yaml` equals `binary`.
+The driver of cli-rust-clap in `src/driver/cli` declares the commands of the
+program in its manifest. Main then holds one function for each command and picks
+the function by the first argument, so one program holds the commands and the
+servers. At most one cell declares commands, and `name` in its `forge-dev.yaml`
+equals `binary`.
 
 ```yaml
 binary: memo
@@ -365,9 +366,15 @@ drivers:
 
 Each command loads only its own keys. The config schema carries `x-commands`,
 and configgen-gen writes one loader for each command. A missing key of the
-server therefore never stops a command. A command that lists a port of another
-cell gets the adapter that the wiring picks.
+server therefore never stops a command. The flag of a setting works before and
+after each command.
+
+A command builds the controller that it calls and the ports of this controller,
+and nothing else. A program with a method that changes something also builds
+`StateController` for each command. `StateController` warns after a run that
+stopped, and the next command that changes something repairs the run.
 
 Main prints the name of the program in front of an error. A tool without a
-driver and without a port of another cell needs no `tokio`.
+server needs no `tokio` when its controllers list no store, no client and no
+port with a name.
 

@@ -35,9 +35,7 @@ type Command struct {
 	Parameters  []string `json:"parameters,omitempty" yaml:"parameters,omitempty"`
 	Arguments   []string `json:"arguments,omitempty" yaml:"arguments,omitempty"`
 	Input       []string `json:"input,omitempty" yaml:"input,omitempty"`
-	Settings    []string `json:"settings,omitempty" yaml:"settings,omitempty"`
-	Ports       []string `json:"ports,omitempty" yaml:"ports,omitempty"`
-	Reads       bool     `json:"reads,omitempty" yaml:"reads,omitempty"`
+	Calls       string   `json:"calls,omitempty" yaml:"calls,omitempty"`
 	Changes     bool     `json:"changes,omitempty" yaml:"changes,omitempty"`
 	Preview     string   `json:"preview,omitempty" yaml:"preview,omitempty"`
 }
@@ -136,19 +134,17 @@ func (c Command) validate(t Tool) error {
 		}
 	}
 
-	for _, name := range slices.Concat(c.Arguments, c.Input, c.Settings) {
+	for _, name := range slices.Concat(c.Arguments, c.Input) {
 		if !slices.Contains(c.Parameters, name) {
 			return fmt.Errorf("command %q uses parameter %q and does not list it under parameters", c.Name, name)
 		}
 	}
 
-	for _, trait := range c.Ports {
-		if !rustIdentPattern.MatchString(trait) {
-			return fmt.Errorf("command %q consumes port %q which is not a Rust ident", c.Name, trait)
-		}
-	}
-
 	if c.Preview == "" {
+		if !callPattern.MatchString(c.Calls) {
+			return fmt.Errorf("command %q calls %q, a call is written Controller.method", c.Name, c.Calls)
+		}
+
 		return nil
 	}
 

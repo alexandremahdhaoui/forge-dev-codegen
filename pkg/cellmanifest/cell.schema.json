@@ -95,13 +95,12 @@
         "parameters": { "$ref": "#/$defs/parameterList" },
         "arguments": { "$ref": "#/$defs/parameterList" },
         "input": { "$ref": "#/$defs/parameterList" },
-        "settings": { "$ref": "#/$defs/parameterList" },
-        "ports": { "$ref": "#/$defs/traitList" },
-        "reads": { "type": "boolean" },
+        "calls": { "$ref": "#/$defs/call" },
         "changes": { "type": "boolean" },
         "preview": { "$ref": "#/$defs/commandName" }
       }
     },
+    "call": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$" },
     "commandName": {
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
@@ -125,7 +124,7 @@
         "calls": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$" }
+          "items": { "$ref": "#/$defs/call" }
         },
         "requires": {
           "allOf": [{ "$ref": "#/$defs/traitList" }, { "minItems": 1 }]

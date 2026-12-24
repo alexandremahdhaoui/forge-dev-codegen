@@ -1,0 +1,92 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package clirust
+
+import (
+	"text/template"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+)
+
+var templates = template.Must(template.New("clirust").Funcs(template.FuncMap{"quote": configgen.Quote}).Parse(`
+{{- define "driver" -}}
+{{ .Header }}
+
+{{ if .Changes }}pub mod zz_generated_changes;
+{{ end }}pub mod zz_generated_command_line;
+pub mod zz_generated_program;
+pub mod zz_generated_screen;
+{{ if .Commands }}
+use std::sync::Arc;
+{{ end }}
+{{ if .Changes }}pub use zz_generated_changes as changes;
+{{ end }}pub use zz_generated_command_line as command_line;
+pub use zz_generated_program as program;
+pub use zz_generated_screen as screen;
+{{ if .Commands }}
+use zz_generated_screen::{DriverError, Screen};
+{{ end }}
+{{- $changes := .Changes }}
+{{- range .Commands }}
+pub struct {{ .Pascal }}Driver {
+    controller: Arc<dyn {{ .Controller }}>,
+{{- if $changes }}
+    state: Arc<dyn crate::controller::changes::StateController>,
+{{- end }}
+    screen: Screen,
+}
+
+impl {{ .Pascal }}Driver {
+    pub fn new(
+        controller: Arc<dyn {{ .Controller }}>,
+{{- if $changes }}
+        state: Arc<dyn crate::controller::changes::StateController>,
+{{- end }}
+        screen: Screen,
+    ) -> Self {
+        Self {
+            controller,
+{{- if $changes }}
+            state,
+{{- end }}
+            screen,
+        }
+    }
+
+    pub fn run(&self{{ if .Input }}, input: {{ .Input }}{{ end }}) -> Result<i32, DriverError> {
+{{- if $changes }}
+        self.screen.warn(self.state.warning());
+{{ end }}
+        {{ if .Print }}let answer = {{ end }}self
+            .controller
+            .{{ .Method }}({{ if .Input }}input{{ end }})
+            .map_err(|error| self.screen.error(Some("running {{ .Name }}"), &error))?;
+{{ if .List }}
+        let mut lines = String::new();
+
+        for item in &answer {
+            lines += &format!({{ quote (printf "%s\n" .Print.Format) }}{{ range .Print.Values }}, item.{{ . }}{{ end }});
+        }
+
+        self.screen.print(lines)?;
+{{ else if .Print }}
+        self.screen.print(format_args!({{ quote .Print.Format }}{{ range .Print.Values }}, answer.{{ . }}{{ end }}))?;
+{{ end }}
+        Ok({{ if .ExitCode }}if answer.is_empty() { 0 } else { {{ .ExitCode }} }{{ else }}0{{ end }})
+    }
+}
+{{ end }}
+{{- end -}}
+`))

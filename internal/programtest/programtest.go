@@ -26,6 +26,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
@@ -35,12 +36,13 @@ import (
 )
 
 type cell struct {
-	Name    string         `json:"name"`
-	Kind    string         `json:"kind"`
-	OpenAPI specPath       `json:"openapi"`
-	Proto   specPath       `json:"proto"`
-	Wiring  specPath       `json:"wiring"`
-	Layout  map[string]any `json:"layout"`
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Kind        string         `json:"kind"`
+	OpenAPI     specPath       `json:"openapi"`
+	Proto       specPath       `json:"proto"`
+	Wiring      specPath       `json:"wiring"`
+	Layout      map[string]any `json:"layout"`
 }
 
 type specPath struct {
@@ -101,7 +103,7 @@ func readCell(t *testing.T, root, directory string) cell {
 	t.Helper()
 
 	var c cell
-	if err := yaml.UnmarshalStrict([]byte(Read(t, root, filepath.Join(directory, hexrust.CellConfigFile))), &c); err != nil {
+	if err := yaml.Unmarshal([]byte(Read(t, root, filepath.Join(directory, hexrust.CellConfigFile))), &c); err != nil {
 		t.Fatalf("reading the cell %q: %v", directory, err)
 	}
 
@@ -126,6 +128,15 @@ func GenerateCell(t *testing.T, root, name string) (map[string]string, error) {
 		return files, err
 	case "grpc":
 		emitted, err := grpcrust.Generate([]byte(Read(t, cellDir, c.Proto.SpecPath)), grpcrust.Options{SrcDir: cellDir, Layout: c.Layout})
+		for _, f := range emitted {
+			files[filepath.Join(directory, f.Path)] = f.Content
+		}
+
+		return files, err
+	case "cli":
+		emitted, err := clirust.Generate([]byte(Read(t, cellDir, c.Wiring.SpecPath)), clirust.Options{
+			Tool: c.Name, Description: c.Description, SrcDir: cellDir, Layout: c.Layout,
+		})
 		for _, f := range emitted {
 			files[filepath.Join(directory, f.Path)] = f.Content
 		}

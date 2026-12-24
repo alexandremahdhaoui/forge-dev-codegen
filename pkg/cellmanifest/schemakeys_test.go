@@ -54,8 +54,6 @@ func TestTheDerivedKeySetHoldsEveryObjectAndArrayKeyOfTheSchema(t *testing.T) {
 		"provides.tool.commands[].parameters":      kindList,
 		"provides.tool.commands[].arguments":       kindList,
 		"provides.tool.commands[].input":           kindList,
-		"provides.tool.commands[].settings":        kindList,
-		"provides.tool.commands[].ports":           kindList,
 		"requires":                                 kindMap,
 		"requires.ports":                           kindList,
 	}

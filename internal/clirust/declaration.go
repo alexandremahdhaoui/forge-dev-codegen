@@ -24,9 +24,9 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 const (
@@ -36,49 +36,57 @@ const (
 
 type declaration struct {
 	spec  spec
+	own   []string
 	ports portkinds.CommandPorts
 	keys  []configgen.Key
 	tool  cellmanifest.Tool
 }
 
-func declarationOf(doc []byte, tool, description string) (declaration, error) {
-	s, err := parse(doc, tool)
+func declarationOf(doc []byte, tool, description string, program controllers.Spec) (declaration, error) {
+	s, err := parse(doc, tool, program)
 	if err != nil {
 		return declaration{}, err
 	}
 
-	ports, err := resolvePorts(s)
-	if err != nil {
+	d := declaration{own: sortedNames(s.Properties)}
+
+	if d.keys, err = s.keysBeside(program); err != nil {
 		return declaration{}, err
 	}
 
-	if ports.Changes() {
-		if err := s.AddStateDir(tool); err != nil {
-			return declaration{}, err
+	if d.ports, err = program.Functions(tool); err != nil {
+		return declaration{}, err
+	}
+
+	if d.tool, err = toolOf(&s, description, d.keys, d.own, d.ports, program.Changes()); err != nil {
+		return declaration{}, err
+	}
+
+	for _, c := range s.Commands {
+		if c.Preview != "" {
+			continue
+		}
+
+		if err := s.checkInput(c, d.keys, program); err != nil {
+			return declaration{}, fmt.Errorf("command %q: %w", c.Name, err)
 		}
 	}
 
-	keys, err := s.keys()
-	if err != nil {
-		return declaration{}, err
-	}
+	d.spec = s
 
-	declared, err := manifestTool(s, description, keys, ports)
-	if err != nil {
-		return declaration{}, err
-	}
-
-	return declaration{spec: s, ports: ports, keys: keys, tool: declared}, nil
+	return d, nil
 }
 
 type Declaration struct {
 	Tool        cellmanifest.Tool
 	Keys        []configgen.Key
-	Errors      []controllers.DeclaredError
+	Program     controllers.Spec
 	Path        string
 	Source      []byte
 	KeepsRecord bool
 	Loader      []configgen.Key
+
+	ports portkinds.CommandPorts
 }
 
 func (d Declaration) KeysOf(command cellmanifest.Command) []configgen.Key {
@@ -89,6 +97,16 @@ func (d Declaration) KeysOf(command cellmanifest.Command) []configgen.Key {
 	}
 
 	return append(keys, d.AddedByTheWiring(command)...)
+}
+
+func (d Declaration) ControllerOf(command cellmanifest.Command) controllers.Controller {
+	controller, _, _ := d.Program.Call(command.Calls)
+
+	return controller
+}
+
+func (d Declaration) SettingsOf(command cellmanifest.Command) []string {
+	return controllers.NamesOf(d.ports.Command(d.ControllerOf(command).Name).Settings, d.Keys)
 }
 
 func (d Declaration) Accepts(command cellmanifest.Command, parameter string) bool {
@@ -119,21 +137,26 @@ func (d Declaration) IsAddedByTheGenerator(parameter string) bool {
 	return parameter == stateDir
 }
 
-func Read(doc []byte, tool string) (Declaration, error) {
-	d, err := declarationOf(doc, tool, "")
+func Read(doc []byte, tool string, program controllers.Spec) (Declaration, error) {
+	d, err := declarationOf(doc, tool, "", program)
 	if err != nil {
 		return Declaration{}, err
 	}
 
-	return Declaration{Tool: d.tool, Keys: d.keys, Errors: d.spec.Errors, Source: doc, KeepsRecord: d.ports.KeepsRecord()}, nil
+	if _, err := viewOf(d.spec, program); err != nil {
+		return Declaration{}, err
+	}
+
+	return Declaration{Tool: d.tool, Keys: d.keys, Program: program, Source: doc, KeepsRecord: d.ports.KeepsRecord(), ports: d.ports}, nil
 }
 
-func ReadCell(crateDir, cell string) (Declaration, bool, error) {
-	directory := filepath.Join(crateDir, "src", cell)
+func ReadCell(crateDir, driver string) (Declaration, bool, error) {
+	place := goldenpath.DriverDirectory + "/" + driver
+	directory := filepath.Join(crateDir, place)
 
 	body, err := os.ReadFile(filepath.Join(directory, cellConfigFile))
 	if err != nil {
-		return Declaration{}, false, fmt.Errorf("reading the command cell: %w", err)
+		return Declaration{}, false, fmt.Errorf("reading the driver for commands: %w", err)
 	}
 
 	var config struct {
@@ -144,25 +167,30 @@ func ReadCell(crateDir, cell string) (Declaration, bool, error) {
 		} `json:"wiring"`
 	}
 	if err := yaml.Unmarshal(body, &config); err != nil {
-		return Declaration{}, false, fmt.Errorf("reading %s of the cell %q: %w", cellConfigFile, cell, err)
+		return Declaration{}, false, fmt.Errorf("reading %s/%s: %w", place, cellConfigFile, err)
 	}
 
 	if config.Kind != cellKind || config.Wiring.SpecPath == "" {
 		return Declaration{}, false, nil
 	}
 
-	if !rustname.IsModuleName(cell) {
-		return Declaration{}, false, fmt.Errorf("reading the command cell: %q is no name of a Rust module", cell)
+	if fault := goldenpath.DirectoryFault(place); fault != "" {
+		return Declaration{}, false, fmt.Errorf("reading the driver for commands: %s", fault)
 	}
 
-	path := filepath.Join("src", cell, config.Wiring.SpecPath)
+	program, err := controllers.Read(crateDir)
+	if err != nil {
+		return Declaration{}, false, err
+	}
+
+	path := filepath.Join(place, config.Wiring.SpecPath)
 
 	doc, err := os.ReadFile(filepath.Join(crateDir, path))
 	if err != nil {
 		return Declaration{}, false, fmt.Errorf("reading the commands: %w", err)
 	}
 
-	d, err := Read(doc, config.Name)
+	d, err := Read(doc, config.Name, program)
 	if err != nil {
 		return Declaration{}, false, fmt.Errorf("reading the commands of %s: %w", path, err)
 	}

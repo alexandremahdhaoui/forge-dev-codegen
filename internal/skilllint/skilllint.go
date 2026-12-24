@@ -45,18 +45,21 @@ type Finding struct {
 	Message string
 }
 
-var readers = map[string]func(doc []byte) error{
-	"cli.yaml": func(doc []byte) error {
-		_, err := clirust.Read(doc, "example")
+var readers = map[string]func(doc []byte, program *controllers.Spec) error{
+	"cli.yaml": func(doc []byte, program *controllers.Spec) error {
+		if _, err := clirust.Read(doc, "example", *program); err != nil {
+			return fmt.Errorf("beside the example of %s above it: %w", controllers.File, err)
+		}
+
+		return nil
+	},
+	"controllers.yaml": func(doc []byte, program *controllers.Spec) error {
+		read, err := controllers.Parse(doc)
+		*program = read
 
 		return err
 	},
-	"controllers.yaml": func(doc []byte) error {
-		_, err := controllers.Parse(doc)
-
-		return err
-	},
-	"wiring.yaml": func(doc []byte) error {
+	"wiring.yaml": func(doc []byte, _ *controllers.Spec) error {
 		_, err := hexrust.ParseWiring(doc)
 
 		return err
@@ -175,6 +178,7 @@ func namesOfTheCode() (names, error) {
 type reader struct {
 	names
 	path     string
+	program  controllers.Spec
 	findings []Finding
 	hasTree  bool
 }
@@ -275,7 +279,7 @@ func (r *reader) checkExample(line int, block []string) {
 		return
 	}
 
-	if err := read([]byte(strings.Join(block, "\n"))); err != nil {
+	if err := read([]byte(strings.Join(block, "\n")), &r.program); err != nil {
 		r.report(line, fmt.Sprintf("the example does not fit the reader of %s: %v", file, err))
 	}
 }

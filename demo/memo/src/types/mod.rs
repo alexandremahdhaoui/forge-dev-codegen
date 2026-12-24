@@ -6,3 +6,24 @@
     clippy::disallowed_macros
 )]
 
+pub mod zz_generated_draft;
+pub mod zz_generated_memo;
+pub mod zz_generated_mood;
+pub mod zz_generated_run;
+pub mod zz_generated_show_ports;
+pub mod zz_generated_title;
+pub mod zz_generated_write_ports;
+
+pub use zz_generated_draft as draft;
+
+pub use zz_generated_memo as memo;
+
+pub use zz_generated_mood as mood;
+
+pub use zz_generated_run as run;
+
+pub use zz_generated_show_ports as show_ports;
+
+pub use zz_generated_title as title;
+
+pub use zz_generated_write_ports as write_ports;

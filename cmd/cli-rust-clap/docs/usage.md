@@ -5,12 +5,15 @@ generator has two forms.
 
 | Form | Declared in | Written |
 |---|---|---|
-| a cell of commands | the file that `wiring.specPath` names | the whole cell with drivers, controllers, ports and adapters |
+| a driver for commands | the file that `wiring.specPath` names | the flat directory `src/driver/cli` |
 | a dispatcher | `layout.commands` | one file, `zz_generated_cli.rs` |
 
 A `forge-dev.yaml` that holds both is refused by name.
 
-## A cell of commands
+## A driver for commands
+
+The file `src/driver/cli/forge-dev.yaml` stands inside the cell, and the build
+step points `src` at the directory `src/driver/cli`.
 
 ```yaml
 name: memo
@@ -23,30 +26,101 @@ wiring:
 ```
 
 `name` is the name of the program and equals `binary` in the wiring document
-of hexagonal-rust. `layout.cell` names the module of the cell and defaults to
-`cli`.
-
-`cli.yaml` declares each parameter once at the top and lists the parameters
-of each command below.
+of hexagonal-rust. The document `cli.yaml` declares each parameter once at the
+top and lists the parameters of each command below.
 
 ```yaml
 parameters:
-  configFile: { type: string, format: config-file, default: "{homeDir}/.config/memo/config.yaml", description: File that holds values for the parameters }
-  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
-  memoDir: { type: string, format: directory, default: "{homeDir}/memos", description: Directory that holds the memos }
   text: { type: string, description: Text of the memo }
+  title: { type: string, default: today, description: Name of the memo }
 commands:
-  write:
-    description: Write a memo into the directory
-    parameters: [text]
-    ports:
-      - { kind: writeFile, spec: { directory: memoDir } }
   preview:
     description: Print the changes of write and change nothing
     preview: write
-errors:
-  memoHasNoText: the memo "{title}" has no text
+  show:
+    description: Print a memo
+    arguments: [title]
+    calls: Show.find
+    print: "{text}"
+  write:
+    description: Write a memo into the directory
+    parameters: [text, title]
+    calls: Write.save
 ```
+
+The commands above belong to this `controllers.yaml` at the root of the
+program.
+
+```yaml
+settings:
+  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
+  memoDir: { type: string, format: directory, default: "{homeDir}/memos", description: Directory that holds the memos }
+types:
+  Draft: { text: string, title: string }
+  Memo: { id: string, text: string }
+  Title: { title: string }
+controllers:
+  Show:
+    ports: [{ kind: readFile, spec: { directory: memoDir } }]
+    methods:
+      find: { input: Title, answer: Memo }
+  Write:
+    ports: [{ kind: writeFile, spec: { directory: memoDir } }]
+    methods:
+      save: { input: Draft, changes: true }
+errors:
+  memoHasNoText: { kind: invalid, message: 'the memo "{title}" has no text' }
+```
+
+### Calls
+
+`calls` names the controller method that a command runs. Every command without
+`preview` has this key.
+
+The parameters of the command fill the input of the method. The generator pairs
+a parameter and a field with the same name, and refuses a parameter without a
+field and a field without a parameter.
+
+| Parameter | Type of the field |
+|---|---|
+| `string`, also with `format: directory` or `format: program` | `string` |
+| `string` with `enum` | a type with `enum` that holds every value |
+| `integer` | `integer` |
+| `string` with `format: duration` | `integer`, the whole milliseconds |
+| `boolean` | `boolean` |
+| `array` | `{ list: string }` |
+| `object` | `{ map: string }` |
+
+A secret parameter needs a field with `x-secret: true`, and a secret field needs
+a secret parameter. The debug text of the type then hides the value. Main turns a
+relative directory into an absolute directory.
+
+A command has no ticket and prints one finished answer. The generator therefore
+refuses a method with `subject: true` and a method with `stream`.
+
+### Print
+
+`print` gives the line of the terminal. Each `{name}` is a field of the answer.
+A method that answers something needs `print`, and a method without an answer
+refuses the key. The controller returns the data, so a server can call the same
+method.
+
+```yaml
+commands:
+  check:
+    description: Check every resource file
+    calls: Validation.checkDirectory
+    print: "{path}:{line}: {message} [{rule}]"
+    exitCodeWhenPrinted: 1
+```
+
+- A method that answers a list prints one line for each item, and an empty list
+  prints nothing.
+- `exitCodeWhenPrinted` belongs to a list and gives the exit code of a run that
+  printed a line. The value is a number from 1 to 125, because a shell uses the
+  other numbers itself.
+- A line shows texts, numbers, booleans and values of an `enum`. A secret, a
+  list, an optional field and a field with a type of its own are refused by name.
 
 ### Parameters
 
@@ -60,7 +134,7 @@ wins over the default.
 |---|---|
 | `type` | `string`, `integer`, `boolean`, `array` or `object`, with the meaning of configgen-gen |
 | `enum` | the texts that a string accepts, the Rust type is an enum |
-| `format` | `directory`, `program`, `config-file` or `duration` |
+| `format` | `directory`, `program` or `duration` |
 | `default` | a parameter without a default is required, `{homeDir}` puts the value of another parameter into a text |
 | `description` | the text of `--help`, always required |
 | `x-env` | another name for the environment variable |
@@ -80,16 +154,17 @@ An empty value of a parameter with `format: directory`, `program` or
 empty text of a secret is refused in the same way. An empty value of an
 ordinary string is a valid text.
 
-A parameter with `format: directory` or `format: program` arrives as a
-`PathBuf`. Main turns a relative directory into an absolute directory. A
-setting of a port accepts only a parameter with the format that its kind asks
-for.
+A parameter of `cli.yaml` belongs to commands. A value that a port reads, such as
+a directory, is a setting of `controllers.yaml`. The config file is a setting
+with `format: config-file` too, because every command and every server reads the
+file. A default can name a setting, such as `{homeDir}/notes`. A parameter and a
+setting with one name are refused.
 
 ### General parameters
 
-A parameter that no command lists in `parameters` or `arguments` belongs to
-the whole tool. The flag of a general parameter works before and after the
-command, like in `kubectl`.
+Every setting of `controllers.yaml` belongs to the whole tool, and a parameter
+that no command lists in `parameters` or `arguments` does too. The flag of a
+general parameter works before and after the command, like in `kubectl`.
 
 ```
 memo --memo-dir ./notes show friday
@@ -102,10 +177,10 @@ memo show friday --memo-dir ./notes
 - Every command accepts the flag, also a command that does not use the value.
   A general parameter without a default is required only by the commands that
   use the value.
-- A general parameter that a port or a default names stays out of the input of
-  the commands. `memoDir` in the example above belongs to the port.
-- A general parameter that no port and no default names reaches the input of
-  every command.
+- A setting never reaches the input of a method. The setting `memoDir` in the
+  example above belongs to the port.
+- A parameter of `cli.yaml` that no command and no default names reaches the
+  input of every command, so every input type needs a field with this name.
 - `--help` lists the general parameters below `General options`.
 
 ### Arguments
@@ -119,6 +194,8 @@ commands:
   show:
     description: Print a memo
     arguments: [title]
+    calls: Show.find
+    print: "{text}"
 ```
 
 Each name in `arguments` is a parameter from the top of `cli.yaml`. The
@@ -133,17 +210,16 @@ in `memo show -- -5`. An empty word in a list is refused. The help shows an
 argument without a default as `<TITLE>` and an argument with a default as
 `[TITLE]`.
 
-### Ports
+### Commands that change something
 
-Each entry of `ports` holds a `kind` and a `spec`. The kind says what the port
-does. Each setting below `spec` names a parameter. An entry may also be the
-name of a port of another cell, such as `GreetingStore`, and the wiring
-document picks the adapter. hexagonal-rust refuses a port without an error
-type, such as a port of the kind `countUp`, in a command.
+A command that calls a method with `changes: true` prints the list of changes,
+asks once and performs the list. The controller fills the list and performs
+nothing. The guide of hexagonal-rust shows such a controller.
 
-A tool with a port that changes something gets the parameter `stateDir`, the
-directory of the lock, the log and the list of written files. The default is
-`{HOME}/.local/state/NAME`.
+A program with such a method gets the setting `stateDir`, the directory of the
+lock, the log and the list of written files. The default is
+`{HOME}/.local/state/NAME`. Every command of the program then warns when an
+earlier run stopped before its end.
 
 A command that changes something gets the flag `--force`, which performs the
 changes without the question. Only the flag counts. No environment variable
@@ -155,72 +231,25 @@ skips the question, and the entry `force` in the config file is refused.
 `--force false` probably wants the question. `--force -- false` gives the
 argument `false`.
 
-### Controllers
+### Files
 
-A person writes one file for each command, `controller/<command>_controller.rs`.
-
-```rust
-impl ShowController for ShowControllerImpl {
-    fn run(&self, input: &ShowInput) -> Result<String, CommandError> { .. }
-}
-
-impl WriteController for WriteControllerImpl {
-    fn run(&self, input: &WriteInput, changes: &mut WriteChanges) -> Result<(), CommandError> { .. }
-}
-```
-
-A command that only reads answers the text to print. A command that changes
-something fills the list of changes and performs nothing. `self.reads` holds
-the functions that read, and `?` passes their errors on.
-
-`errors` of `cli.yaml` maps the name of an error to its message. Each entry
-becomes one function of `CommandError`, and each `{title}` in the message
-becomes an argument. The entry `memoHasNoText` becomes
-`CommandError::memo_has_no_text(title)`. The generator refuses two messages
-that can print the same text, because no end to end case can tell them apart.
-
-`CommandError` is closed. A controller builds one with a declared error, or
-passes the error of a port on with `?`. A text written in the controller does
-not compile as an error. Two places still carry a text that no case proves:
-
-- A value of a declared error, such as `{reason}`, holds any text.
-- The error of a port holds the text of its adapter, such as the message of
-  the system for a file that nobody can read.
-
-A controller that changes a file reads the file first and passes the answer as
-`known`. The command refuses the change when another program edited the file
-after this read.
-
-### Layers
-
-| Layer | Holds | Receives |
-|---|---|---|
-| driver | reads the command line, prints the list, asks the question | traits of controllers |
-| controller | the controllers of a person, the check of the list, the run of the list, the recovery | traits of the port layer |
-| adapter | the functions that read and the run on the disk | nothing |
-
-A driver never receives a trait that an adapter implements. The generated
-controller `changes` stands between the driver and the run. The trait of a
-controller and its implementation live in two files, so the file that a driver
-imports names no port.
-
-| File below `controller/zz_generated_` | Holds |
+| File | Holds |
 |---|---|
-| `<command>_port.rs`, `changes.rs`, `command_error.rs` | the traits and the errors that a driver sees |
-| `<command>_impl.rs`, `changes_run.rs`, `port_errors.rs` | the parts that use the port layer |
+| `mod.rs` | one driver for each command that prints an answer |
+| `zz_generated_changes.rs` | the driver that lists changes, asks and performs them |
+| `zz_generated_command_line.rs` | the parser of the words |
+| `zz_generated_program.rs` | the types that describe the program to the parser |
+| `zz_generated_screen.rs` | the output, the question and the hiding of secrets |
+| `zz_generated_cell.yaml` | the cell manifest that hexagonal-rust reads |
 
-Each layer stands behind a Cargo feature, so the engine `layer-check` compiles
-each layer alone. A driver that names a port of the port layer does not
-compile in this check. `Cargo.toml` lists the crates of the command cell under
-the feature of their layer.
+A driver receives the trait of a controller and names no port and no adapter.
+hexagonal-rust writes the types, the traits, the ports, `ControllerError` and
+main. A command builds only the controller that it calls, so a command never
+opens a store that it does not need.
 
-| Feature | Crates of the command cell |
-|---|---|
-| `layer-adapter` | `rustix` and `sha2`, when a port needs them |
-| `layer-driver` | `clap` |
-| `layer-main` | `anyhow` and `serde-saphyr` |
-
-`demo/memo/Cargo.toml` is a complete example.
+The cell needs `clap` and `thiserror` in `Cargo.toml`, and the generator refuses
+a missing crate by name. `demo/memo/Cargo.toml` is a complete example with the
+features of each layer.
 
 ### What a user sees
 
@@ -275,17 +304,17 @@ only the names of the variables.
 | 0 | the command worked |
 | 1 | the command failed or the user said no |
 | 2 | the command line names something unknown or holds a word that is not UTF-8 text |
+| `exitCodeWhenPrinted` | the command worked and printed at least one line |
 
 ### What it refuses
 
 - an unknown key, a key without a value and a key that appears twice
-- a key that generates nothing, such as `ports: []` or `x-secret: false`
+- a key that generates nothing, such as `parameters: []` or `x-secret: false`
 - a format that the table of the keys does not list
 - a parameter or a command without a description
 - a parameter name or a value of `enum` that gives no Rust name
-- an `enum` parameter whose Rust type already exists in the generated file
-- an unknown name in `parameters`, in `arguments`, in `preview` or in a
-  setting of a port
+- a method that `controllers.yaml` does not declare
+- an unknown name in `parameters`, in `arguments`, in `print` or in `preview`
 - a parameter in both `parameters` and `arguments` of one command
 - a boolean in `arguments`, because a word does not say which value it turns on
 - a list or a map in `arguments` that does not stand in the last place
@@ -295,9 +324,6 @@ only the names of the variables.
 - `minLength` below 8, and `minLength` on a parameter that is no secret
 - the parameter names `stateDir`, `force` and `help`
 - the command names `serve` and `help`
-- the error name `failed`, and an error message without a word of its own
-- a tool that changes something without a parameter that reads `HOME`
-- a crate that a kind needs and `Cargo.toml` misses
 
 ## A dispatcher
 

@@ -43,11 +43,11 @@ import (
 var valueOfAMessage = regexp.MustCompile(`\{([A-Za-z0-9]+)\}`)
 
 type coverage struct {
-	controllers string
-	tool        clirust.Declaration
-	cases       []vectorcase.Case
-	kinds       portkinds.Table
-	findings    []Finding
+	root     string
+	tool     clirust.Declaration
+	cases    []vectorcase.Case
+	kinds    portkinds.Table
+	findings []Finding
 }
 
 type example struct {
@@ -79,7 +79,7 @@ func CheckCases(rootDir string) ([]Finding, error) {
 			continue
 		}
 
-		c := coverage{controllers: filepath.Join(rootDir, goldenpath.ControllerDirectory), tool: tool}
+		c := coverage{root: rootDir, tool: tool}
 
 		if c.cases, err = casesOf(rootDir, tool); err != nil {
 			return nil, err
@@ -118,26 +118,40 @@ func casesOf(rootDir string, tool clirust.Declaration) ([]vectorcase.Case, error
 }
 
 func (c *coverage) check() error {
-	var root document.Node
-	if err := document.Unmarshal(c.tool.Source, &root); err != nil {
-		return fmt.Errorf("reading the places in %s: %w", c.tool.Path, err)
+	source, err := os.ReadFile(filepath.Join(c.root, controllers.File))
+	if err != nil {
+		return fmt.Errorf("reading the places in %s: %w", controllers.File, err)
 	}
 
-	sections := fieldsOf(root.Content[0])
-
-	for _, parameter := range fieldsOf(sections["parameters"].value).inOrder() {
-		c.checkParameter(parameter)
+	commands, err := sectionsOf(c.tool.Path, c.tool.Source)
+	if err != nil {
+		return err
 	}
 
-	for _, command := range fieldsOf(sections["commands"].value).inOrder() {
-		if err := c.checkCommand(command); err != nil {
+	program, err := sectionsOf(controllers.File, source)
+	if err != nil {
+		return err
+	}
+
+	for _, declared := range []field{commands["parameters"], program["settings"]} {
+		for _, parameter := range declared.fields().inOrder() {
+			c.checkParameter(parameter)
+		}
+	}
+
+	for _, command := range commands["commands"].fields().inOrder() {
+		c.checkCommand(command)
+	}
+
+	for _, controller := range program["controllers"].fields().inOrder() {
+		if err := c.checkPorts(controller); err != nil {
 			return err
 		}
 	}
 
-	messages := fieldsOf(sections["errors"].value)
+	messages := program["errors"].fields()
 
-	for _, declared := range c.tool.Errors {
+	for _, declared := range c.tool.Program.Errors {
 		c.checkError(messages[declared.Name], declared)
 	}
 
@@ -146,7 +160,20 @@ func (c *coverage) check() error {
 	return nil
 }
 
+func sectionsOf(path string, source []byte) (fields, error) {
+	var root document.Node
+	if err := document.Unmarshal(source, &root); err != nil {
+		return nil, fmt.Errorf("reading the places in %s: %w", path, err)
+	}
+
+	return field{path: path, value: root.Content[0]}.fields(), nil
+}
+
 func comparePlaces(a, b string) int {
+	if files := strings.Compare(a[:strings.Index(a, ":")], b[:strings.Index(b, ":")]); files != 0 {
+		return files
+	}
+
 	var lineA, lineB, columnA, columnB int
 
 	_, _ = fmt.Sscanf(a[strings.Index(a, ":"):], ":%d:%d", &lineA, &columnA)
@@ -160,21 +187,22 @@ func comparePlaces(a, b string) int {
 }
 
 type field struct {
+	path  string
 	key   *document.Node
 	value *document.Node
 }
 
 type fields map[string]field
 
-func fieldsOf(node *document.Node) fields {
+func (f field) fields() fields {
 	found := fields{}
 
-	if node == nil || node.Kind != document.MappingNode {
+	if f.value == nil || f.value.Kind != document.MappingNode {
 		return found
 	}
 
-	for i := 0; i < len(node.Content); i += 2 {
-		found[node.Content[i].Value] = field{key: node.Content[i], value: node.Content[i+1]}
+	for i := 0; i < len(f.value.Content); i += 2 {
+		found[f.value.Content[i].Value] = field{path: f.path, key: f.value.Content[i], value: f.value.Content[i+1]}
 	}
 
 	return found
@@ -184,10 +212,10 @@ func (f fields) inOrder() []field {
 	return slices.SortedFunc(maps.Values(f), func(a, b field) int { return a.key.Line - b.key.Line })
 }
 
-func (c *coverage) report(at *document.Node, what, why string, e example) {
+func (c *coverage) report(path string, at *document.Node, what, why string, e example) {
 	c.findings = append(c.findings, Finding{
 		Rule: "forge-lint-case-missing",
-		Path: fmt.Sprintf("%s:%d:%d", c.tool.Path, at.Line, at.Column),
+		Path: fmt.Sprintf("%s:%d:%d", path, at.Line, at.Column),
 		Message: fmt.Sprintf("no case proves the %s\n    %s\n%s    Add this case to %s and replace every %s:\n\n%s",
 			what, why, c.serverOf(e.words[0]), vectorcase.Path, vectorcase.OpenPart("..."), e.text()),
 	})
@@ -195,11 +223,13 @@ func (c *coverage) report(at *document.Node, what, why string, e example) {
 
 func (c *coverage) serverOf(command string) string {
 	entry, _ := c.tool.Tool.Command(command)
-	if len(entry.Ports) == 0 {
+
+	ports := c.tool.ControllerOf(entry).Ports
+	if len(ports) == 0 {
 		return ""
 	}
 
-	text := fmt.Sprintf("    The command %s also reads %s of the server, and these flags choose and fill it:\n", command, strings.Join(entry.Ports, " and "))
+	text := fmt.Sprintf("    The command %s also reads %s of the server, and these flags choose and fill it:\n", command, strings.Join(ports, " and "))
 
 	for _, key := range c.tool.AddedByTheWiring(entry) {
 		text += "      --" + key.Flag + ": " + key.Doc + "\n"
@@ -238,17 +268,23 @@ func (c *coverage) key(name string) configgen.Key {
 	return c.tool.Keys[slices.IndexFunc(c.tool.Keys, func(k configgen.Key) bool { return k.Name == name })]
 }
 
-func (c *coverage) checkCommand(command field) error {
+func (c *coverage) checkCommand(command field) {
 	name := command.key.Value
 
 	if len(c.successful(name)) == 0 {
-		c.report(command.key, "command "+name,
+		c.report(command.path, command.key, "command "+name,
 			"Only a successful run of the real program shows that the command works.",
 			c.exampleOf(name, "runs"))
 	}
+}
 
-	ports := fieldsOf(command.value)["ports"].value
-	if ports == nil {
+func (c *coverage) checkPorts(controller field) error {
+	name := controller.key.Value
+
+	changing := c.commandsWhere(func(entry cellmanifest.Command) bool { return entry.Changes && c.tool.ControllerOf(entry).Name == name })
+	ports := controller.fields()["ports"].value
+
+	if len(changing) == 0 || ports == nil {
 		return nil
 	}
 
@@ -262,16 +298,16 @@ func (c *coverage) checkCommand(command field) error {
 			Spec map[string]string `yaml:"spec"`
 		}
 		if err := node.Decode(&port); err != nil {
-			return fmt.Errorf("reading a port of the command %s: %w", name, err)
+			return fmt.Errorf("reading a port of the controller %s: %w", name, err)
 		}
 
-		c.checkChange(node, name, portkinds.CommandPort{Kind: port.Kind, Settings: port.Spec})
+		c.checkChange(controller.path, node, changing, portkinds.CommandPort{Kind: port.Kind, Settings: port.Spec})
 	}
 
 	return nil
 }
 
-func (c *coverage) checkChange(at *document.Node, command string, port portkinds.CommandPort) {
+func (c *coverage) checkChange(path string, at *document.Node, changing []string, port portkinds.CommandPort) {
 	words := c.kinds.ShownWords(port)
 	if len(words) == 0 {
 		return
@@ -281,11 +317,11 @@ func (c *coverage) checkChange(at *document.Node, command string, port portkinds
 		return slices.ContainsFunc(words, func(text string) bool { return strings.Contains("\n"+o.Stdout, "\n"+text) })
 	}
 
-	if slices.ContainsFunc(c.successful(command), shows) {
+	if slices.ContainsFunc(changing, func(command string) bool { return slices.ContainsFunc(c.successful(command), shows) }) {
 		return
 	}
 
-	e := c.exampleOf(command, "performs_"+rustname.Snake(port.Kind))
+	e := c.exampleOf(changing[0], "performs_"+rustname.Snake(port.Kind))
 	e.stdout = words[0] + vectorcase.OpenPart("the rest of the list") + "\nDone\n"
 
 	settings := []string{}
@@ -307,7 +343,7 @@ func (c *coverage) checkChange(at *document.Node, command string, port portkinds
 		}
 	}
 
-	c.report(at, fmt.Sprintf("change %s in %s of the command %s", port.Kind, strings.Join(settings, " and "), command),
+	c.report(path, at, fmt.Sprintf("change %s in %s of the command %s", port.Kind, strings.Join(settings, " and "), strings.Join(changing, " or ")),
 		"Only a successful run that lists the change shows that the program performs it and changes nothing else.", e)
 }
 
@@ -315,17 +351,19 @@ func (c *coverage) checkParameter(parameter field) {
 	name := parameter.key.Value
 
 	listing := c.commandsWhere(func(entry cellmanifest.Command) bool {
-		return slices.Contains(entry.Input, name) || slices.Contains(entry.Settings, name)
+		return slices.Contains(entry.Input, name) || entry.Preview == "" && slices.Contains(c.tool.SettingsOf(entry), name)
 	})
 
 	for _, command := range listing {
 		c.checkUse(parameter, command, " of the command "+command, c.proving(command))
 	}
 
-	if len(listing) == 0 {
-		accepting := c.commandsWhere(func(entry cellmanifest.Command) bool { return c.tool.Accepts(entry, name) })
+	reading := c.commandsWhere(func(entry cellmanifest.Command) bool {
+		return c.key(name).ConfigFile || slices.Contains(entry.Parameters, name)
+	})
 
-		c.checkUse(parameter, accepting[0], "", c.successful(""))
+	if len(listing) == 0 && len(reading) > 0 {
+		c.checkUse(parameter, reading[0], "", c.successful(""))
 	}
 }
 
@@ -340,7 +378,7 @@ func (c *coverage) checkUse(parameter field, command, ofTheCommand string, runs 
 	})
 
 	if key.Type == configgen.TypeEnum {
-		c.checkValues(fieldsOf(parameter.value)["enum"].value.Content, key, command, ofTheCommand, runs)
+		c.checkValues(parameter.fields()["enum"], key, command, ofTheCommand, runs)
 
 		return
 	}
@@ -359,13 +397,13 @@ func (c *coverage) checkUse(parameter field, command, ofTheCommand string, runs 
 		c.give(&e, key, c.exampleValue(key))
 	}
 
-	c.report(parameter.key, "parameter "+name+ofTheCommand, whyOf(c.tool.IsPlace(name), key), e)
+	c.report(parameter.path, parameter.key, "parameter "+name+ofTheCommand, whyOf(c.tool.IsPlace(name), key), e)
 }
 
-func (c *coverage) checkValues(values []*document.Node, key configgen.Key, command, ofTheCommand string, runs []vectorcase.Case) {
+func (c *coverage) checkValues(values field, key configgen.Key, command, ofTheCommand string, runs []vectorcase.Case) {
 	name := key.Name
 
-	for _, value := range values {
+	for _, value := range values.value.Content {
 		uses := func(o vectorcase.Case) bool {
 			used, given := c.valueIn(o, key)
 			if !given {
@@ -382,7 +420,7 @@ func (c *coverage) checkValues(values []*document.Node, key configgen.Key, comma
 		e := c.exampleOf(command, "reads_"+rustname.Snake(name)+"_"+rustname.Snake(value.Value))
 		c.give(&e, key, value.Value)
 
-		c.report(value, fmt.Sprintf("value %s of the parameter %s%s", value.Value, name, ofTheCommand),
+		c.report(values.path, value, fmt.Sprintf("value %s of the parameter %s%s", value.Value, name, ofTheCommand),
 			"Only a successful run with this value shows what the value does.", e)
 	}
 }
@@ -407,12 +445,20 @@ func (c *coverage) checkError(place field, declared controllers.DeclaredError) {
 		return
 	}
 
-	constructor := "CommandError::" + rustname.Snake(declared.Name)
+	constructor := "ControllerError::" + rustname.Snake(declared.Name)
 	own := c.commandsWhere(func(entry cellmanifest.Command) bool { return entry.Preview == "" })
 	why := "Only a run that ends with this error shows that a command refuses."
 
-	at := slices.IndexFunc(own, func(command string) bool { return c.controllerHolds(command, constructor+"(") })
+	at := slices.IndexFunc(own, func(command string) bool {
+		entry, _ := c.tool.Tool.Command(command)
+
+		return c.controllerHolds(c.tool.ControllerOf(entry), constructor+"(")
+	})
 	if at == -1 {
+		if slices.ContainsFunc(c.tool.Program.Controllers, func(o controllers.Controller) bool { return c.controllerHolds(o, constructor+"(") }) {
+			return
+		}
+
 		at = 0
 		why += "\n    No controller names " + constructor + ", so no command refuses with this error yet."
 	}
@@ -422,13 +468,13 @@ func (c *coverage) checkError(place field, declared controllers.DeclaredError) {
 	e.stderr = c.tool.Tool.Name + ": " + vectorcase.OpenPart("the action") + ": " +
 		valueOfAMessage.ReplaceAllString(declared.Message, vectorcase.OpenPart("$1")) + "\n"
 
-	c.report(place.key, "error "+declared.Name, why, e)
+	c.report(place.path, place.key, "error "+declared.Name, why, e)
 }
 
-func (c *coverage) controllerHolds(command, text string) bool {
-	controller, err := os.ReadFile(filepath.Join(c.controllers, rustname.Snake(command)+"_controller.rs"))
+func (c *coverage) controllerHolds(controller controllers.Controller, text string) bool {
+	source, err := os.ReadFile(filepath.Join(c.root, goldenpath.ControllerDirectory, controller.Snake+"_controller.rs"))
 
-	return err == nil && strings.Contains(string(controller), text)
+	return err == nil && strings.Contains(string(source), text)
 }
 
 func (c *coverage) provesParameter(o vectorcase.Case, key configgen.Key) bool {

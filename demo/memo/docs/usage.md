@@ -8,10 +8,11 @@ A person writes these files. Every other file is generated.
 
 | File | Holds |
 |---|---|
-| `src/cli/cli.yaml` | the parameters, the commands and the errors |
-| `src/cli/controller/*_controller.rs` | the decisions of the commands |
-| `src/rest/controller/memo_controller.rs` | the decisions of the server |
-| `api/memo.v1.yaml` | the server and its store |
+| `controllers.yaml` | the settings, the types, the store, the controllers and the errors |
+| `src/controller/*_controller.rs` | the decisions of the commands and of the server |
+| `src/driver/cli/cli.yaml` | the parameters and the commands |
+| `src/driver/*/forge-dev.yaml` | the generator of each driver, and the methods that the server calls |
+| `api/memo.v1.yaml` | the messages of the server |
 | `wiring.yaml` | the adapter of each port |
 | `e2e/cases.yaml` | the end to end cases of the commands |
 | `Cargo.toml` | the crates, each one under the feature of its layer |

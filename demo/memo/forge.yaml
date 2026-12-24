@@ -4,11 +4,11 @@ artifactStorePath: .forge/artifact-store.yaml
 
 build:
   - name: gen-cli
-    src: ./src/cli
+    src: ./src/driver/cli
     engine: forge://forge-dev
 
   - name: gen-rest
-    src: ./src/rest
+    src: ./src/driver/rest
     engine: forge://forge-dev
 
   - name: gen-memo

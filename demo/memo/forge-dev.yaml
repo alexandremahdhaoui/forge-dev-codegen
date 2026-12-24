@@ -1,7 +1,7 @@
 name: memo
 kind: hexagonal
 version: 0.1.0
-description: The demo tool memo. One program with three commands and one server, wired from wiring.yaml and the manifests of its cells.
+description: The demo tool memo. One program with three commands and one server, written from controllers.yaml, wiring.yaml and the manifests of its drivers.
 language: rust
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/hexagonal-rust
 configGenerator:
@@ -13,4 +13,4 @@ generate:
   packageName: main
   docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/forge-dev-codegen/refs/heads/main
 layout:
-  cells: [cli, rest]
+  cells: [driver/cli, driver/rest]

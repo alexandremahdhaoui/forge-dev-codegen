@@ -22,112 +22,104 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-type enumView struct {
-	Name   string
-	Values []enumValue
-}
-
-type enumValue struct {
-	Variant string
-	Text    string
-}
-
-type fieldView struct {
-	Name   string
-	Shown  string
-	Type   string
-	Doc    string
-	Secret bool
-}
-
-type foreignPort struct {
-	Trait string
-	Snake string
+type lineView struct {
+	Format string
+	Values []string
 }
 
 type commandView struct {
-	Name        string
-	Pascal      string
-	Snake       string
-	Description string
-	Fields      []fieldView
-	Foreign     []foreignPort
-	Reads       bool
-	Changes     bool
-}
-
-func (c commandView) HasPorts() bool {
-	return c.Reads || len(c.Foreign) > 0
-}
-
-func (c commandView) Secret() bool {
-	return slices.ContainsFunc(c.Fields, func(f fieldView) bool { return f.Secret })
+	Name       string
+	Pascal     string
+	Controller string
+	Method     string
+	Input      string
+	Print      *lineView
+	List       bool
+	ExitCode   int
 }
 
 type cellView struct {
-	Header    string
-	CratePath string
-	Enums     []enumView
-	Commands  []commandView
-	Errors    []controllers.ErrorFunction
-	Changes   bool
-	Reads     bool
-	Paths     bool
-	Maps      bool
+	Header   string
+	Changes  bool
+	Commands []commandView
 }
 
-func (v cellView) Escapes() bool {
-	return slices.ContainsFunc(v.Errors, func(e controllers.ErrorFunction) bool { return len(e.Shown) > 0 })
-}
-
-func (v cellView) PortErrors() []string {
-	errors := []string{}
-
-	if v.Reads {
-		errors = append(errors, v.CratePath+"port::failure::ReadError")
+func itemOf(program controllers.Spec, answer controllers.Shape) controllers.Type {
+	if answer.Kind == controllers.List {
+		answer = *answer.Item
 	}
 
-	for _, c := range v.Commands {
-		for _, port := range c.Foreign {
-			errors = append(errors, "crate::port::"+port.Snake+"::"+port.Trait+"Error")
+	t, _ := program.Type(answer.Type)
+
+	return t
+}
+
+func lineOf(text string, answer controllers.Shape, program controllers.Spec) (*lineView, error) {
+	format, names, err := controllers.ReadPattern("print", text)
+	if err != nil {
+		return nil, err
+	}
+
+	t := itemOf(program, answer)
+	line := &lineView{Format: format}
+
+	for _, name := range names {
+		f, known := t.Field(name)
+		if !known {
+			return nil, fmt.Errorf("print names {%s}, the fields of %s are %s", name, t.Name, t.FieldNames())
+		}
+
+		if f.Secret {
+			return nil, fmt.Errorf("print names {%s}, and %s.%s is a secret", name, t.Name, name)
+		}
+
+		named, _ := program.Type(f.Shape.Type)
+
+		switch {
+		case named.IsEnum():
+			line.Values = append(line.Values, f.Ident+".as_str()")
+		case slices.Contains([]controllers.Kind{controllers.String, controllers.Integer, controllers.Number, controllers.Boolean}, f.Shape.Kind):
+			line.Values = append(line.Values, f.Ident)
+		default:
+			return nil, fmt.Errorf("print names {%s}, and %s.%s is %s, a line shows a text, a number, a boolean or an enum", name, t.Name, name, f.Shape)
 		}
 	}
 
-	slices.Sort(errors)
-
-	return slices.Compact(errors)
+	return line, nil
 }
 
-func (s *spec) addGeneral(keys []configgen.Key, ports portkinds.CommandPorts) []string {
-	listed, plumbing := []string{}, []string{stateDir}
+func (s *spec) addGeneral(keys []configgen.Key, own []string) []string {
+	listed, named := []string{}, []string{}
 
 	for _, c := range s.Commands {
 		listed = append(listed, c.Listed...)
-		plumbing = append(plumbing, settingsOf(ports.Command(c.Name).Settings, keys)...)
+	}
+
+	for _, key := range keys {
+		named = append(named, key.References()...)
 	}
 
 	general := []string{}
 
 	for _, key := range keys {
-		plumbing = append(plumbing, key.References()...)
-
-		if key.ConfigFile {
-			plumbing = append(plumbing, key.Name)
+		if slices.Contains(listed, key.Name) {
+			continue
 		}
 
-		if !slices.Contains(listed, key.Name) {
-			general = append(general, key.Name)
-		}
-	}
+		general = append(general, key.Name)
 
-	for _, name := range general {
+		if !slices.Contains(own, key.Name) || slices.Contains(named, key.Name) {
+			continue
+		}
+
 		for i := range s.Commands {
-			if s.Commands[i].Preview == "" && !slices.Contains(plumbing, name) {
-				s.Commands[i].Listed = append(s.Commands[i].Listed, name)
+			if s.Commands[i].Preview == "" {
+				s.Commands[i].Listed = append(s.Commands[i].Listed, key.Name)
 			}
 		}
 	}
@@ -135,32 +127,34 @@ func (s *spec) addGeneral(keys []configgen.Key, ports portkinds.CommandPorts) []
 	return general
 }
 
-func manifestTool(s spec, description string, keys []configgen.Key, ports portkinds.CommandPorts) (cellmanifest.Tool, error) {
-	general := s.addGeneral(keys, ports)
+func toolOf(s *spec, description string, keys []configgen.Key, own []string, ports portkinds.CommandPorts, changes bool) (cellmanifest.Tool, error) {
+	general := s.addGeneral(keys, own)
 	tool := cellmanifest.Tool{Name: s.Tool, Description: configgen.OneLine(description), Parameters: s.Properties, General: general}
 
 	for _, c := range s.Commands {
 		shown := c
 		if c.Preview != "" {
 			at := slices.IndexFunc(s.Commands, func(o command) bool { return o.Name == c.Preview })
-			if at == -1 || !ports.Command(c.Preview).Changes {
+			if at == -1 || !s.Commands[at].Method.Changes {
 				return cellmanifest.Tool{}, fmt.Errorf("command %q: preview names %q, which is no command that changes something", c.Name, c.Preview)
 			}
 
 			shown = s.Commands[at]
 		}
 
-		use := ports.Command(shown.Name)
-		settings := settingsOf(use.Settings, keys)
-		reads := readBy(shown, settings, keys, ports.Changes())
-		entry := cellmanifest.Command{Name: c.Name, Description: c.Description, Parameters: reads, Arguments: shown.Arguments, Preview: c.Preview}
+		wanted := slices.Concat(shown.Listed, controllers.NamesOf(ports.Command(shown.Controller.Name).Settings, keys))
+		if changes {
+			wanted = append(wanted, stateDir)
+		}
+
+		entry := cellmanifest.Command{
+			Name: c.Name, Description: c.Description, Parameters: configgen.Closure(keys, wanted), Arguments: shown.Arguments, Preview: c.Preview,
+		}
 
 		if c.Preview == "" {
+			entry.Calls = c.Calls
 			entry.Input = c.Listed
-			entry.Settings = settings
-			entry.Ports = c.Foreign
-			entry.Reads = use.Reads
-			entry.Changes = use.Changes
+			entry.Changes = c.Method.Changes
 		}
 
 		tool.Commands = append(tool.Commands, entry)
@@ -169,106 +163,70 @@ func manifestTool(s spec, description string, keys []configgen.Key, ports portki
 	return tool, nil
 }
 
-func settingsOf(fields []string, keys []configgen.Key) []string {
-	names := make([]string, 0, len(fields))
-
-	for _, field := range fields {
-		at := slices.IndexFunc(keys, func(k configgen.Key) bool { return rustname.Snake(k.Name) == field })
-		names = append(names, keys[at].Name)
+func withoutSettings(tool cellmanifest.Tool, own []string) cellmanifest.Tool {
+	keep := func(names []string) []string {
+		return slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !slices.Contains(own, name) })
 	}
 
-	return names
+	parameters := map[string]map[string]any{}
+	for _, name := range own {
+		parameters[name] = tool.Parameters[name]
+	}
+
+	tool.Parameters, tool.General, tool.Commands = parameters, keep(tool.General), slices.Clone(tool.Commands)
+
+	for i := range tool.Commands {
+		tool.Commands[i].Parameters = keep(tool.Commands[i].Parameters)
+	}
+
+	return tool
 }
 
-func readBy(c command, settings []string, keys []configgen.Key, toolChanges bool) []string {
-	wanted := slices.Concat(c.Listed, settings)
-
-	if toolChanges {
-		wanted = append(wanted, stateDir)
-	}
-
-	return configgen.Closure(keys, wanted)
-}
-
-func viewOf(s spec, cell string, keys []configgen.Key, tool cellmanifest.Tool) cellView {
-	v := cellView{Header: header, CratePath: "crate::" + cell + "::", Changes: tool.Changes()}
-
-	for _, declared := range s.Errors {
-		v.Errors = append(v.Errors, declared.RustFunction())
-	}
-
-	inputs := []string{}
-
-	for _, c := range tool.Commands {
-		if c.Preview != "" {
-			continue
-		}
-
-		command := commandView{
-			Name:        c.Name,
-			Pascal:      rustname.Pascal(c.Name),
-			Snake:       rustname.Snake(c.Name),
-			Description: c.Description,
-			Reads:       c.Reads,
-			Changes:     c.Changes,
-		}
-
-		for _, name := range c.Input {
-			field := fieldOf(keys[slices.IndexFunc(keys, func(k configgen.Key) bool { return k.Name == name })], cellmanifest.IsPath(s.Properties[name]))
-			command.Fields = append(command.Fields, field)
-			v.Paths = v.Paths || field.Type == "PathBuf"
-			v.Maps = v.Maps || strings.HasPrefix(field.Type, "BTreeMap")
-			inputs = append(inputs, name)
-		}
-
-		for _, trait := range c.Ports {
-			command.Foreign = append(command.Foreign, foreignPort{Trait: trait, Snake: rustname.Snake(trait)})
-		}
-
-		v.Reads = v.Reads || c.Reads
-		v.Commands = append(v.Commands, command)
-	}
+func (s *spec) checkInput(c command, keys []configgen.Key, program controllers.Spec) error {
+	given := make([]wire.Parameter, 0, len(c.Listed))
 
 	for _, key := range keys {
-		if key.Type != configgen.TypeEnum || !slices.Contains(inputs, key.Name) {
+		if slices.Contains(c.Listed, key.Name) {
+			given = append(given, wire.Parameter{Key: key, Directory: s.Properties[key.Name]["format"] == cellmanifest.FormatDirectory})
+		}
+	}
+
+	_, err := wire.Parameters(program, "crate", c.Method.Input, given)
+
+	return err
+}
+
+func viewOf(s spec, program controllers.Spec) (cellView, error) {
+	v := cellView{Header: header, Changes: program.Changes()}
+
+	for _, c := range s.Commands {
+		if c.Preview != "" || c.Method.Changes {
 			continue
 		}
 
-		enum := enumView{Name: rustname.Pascal(key.Name)}
-		for _, value := range key.Values {
-			enum.Values = append(enum.Values, enumValue{Variant: rustname.Pascal(value), Text: value})
+		view := commandView{
+			Name:       c.Name,
+			Pascal:     rustname.Pascal(c.Name),
+			Controller: "crate::controller::" + c.Controller.Name + "Controller",
+			Method:     c.Method.Ident,
+			ExitCode:   c.ExitCode,
 		}
 
-		v.Enums = append(v.Enums, enum)
+		if t, takes := program.Type(c.Method.Input); takes {
+			view.Input = strings.Join([]string{"crate", "types", t.Snake, t.Name}, "::")
+		}
+
+		if c.Method.Answer != nil {
+			line, err := lineOf(c.Print, *c.Method.Answer, program)
+			if err != nil {
+				return cellView{}, fmt.Errorf("command %q: %w", c.Name, err)
+			}
+
+			view.Print, view.List = line, c.Method.Answer.Kind == controllers.List
+		}
+
+		v.Commands = append(v.Commands, view)
 	}
 
-	return v
-}
-
-func fieldOf(key configgen.Key, path bool) fieldView {
-	field := fieldView{
-		Name:   rustname.RustIdent(rustname.Snake(key.Name)),
-		Shown:  rustname.Snake(key.Name),
-		Doc:    key.Doc,
-		Secret: key.Secret,
-	}
-
-	switch {
-	case path:
-		field.Type = "PathBuf"
-	case key.Type == configgen.TypeInt || key.Type == configgen.TypeDuration:
-		field.Type = "i64"
-	case key.Type == configgen.TypeBool:
-		field.Type = "bool"
-	case key.Type == configgen.TypeList:
-		field.Type = "Vec<String>"
-	case key.Type == configgen.TypeMap:
-		field.Type = "BTreeMap<String, String>"
-	case key.Type == configgen.TypeEnum:
-		field.Type = rustname.Pascal(key.Name)
-	default:
-		field.Type = "String"
-	}
-
-	return field
+	return v, nil
 }

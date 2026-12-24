@@ -1,0 +1,5 @@
+name: greeter
+description: Greet a guest
+kind: cli
+wiring:
+  specPath: ./cli.yaml

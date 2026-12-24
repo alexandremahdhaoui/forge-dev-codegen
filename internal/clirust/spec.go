@@ -25,13 +25,13 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
 const (
-	stateDir = controllers.StateDir
-	force    = controllers.Force
+	stateDir        = controllers.StateDir
+	force           = controllers.Force
+	largestExitCode = 125
 )
 
 var (
@@ -46,15 +46,16 @@ var (
 type document struct {
 	Parameters map[string]json.RawMessage `json:"parameters"`
 	Commands   map[string]json.RawMessage `json:"commands"`
-	Errors     map[string]json.RawMessage `json:"errors"`
 }
 
 type declaredCommand struct {
-	Description string            `json:"description"`
-	Parameters  []string          `json:"parameters"`
-	Arguments   []string          `json:"arguments"`
-	Ports       []json.RawMessage `json:"ports"`
-	Preview     string            `json:"preview"`
+	Description string   `json:"description"`
+	Parameters  []string `json:"parameters"`
+	Arguments   []string `json:"arguments"`
+	Calls       string   `json:"calls"`
+	Print       string   `json:"print"`
+	ExitCode    *int     `json:"exitCodeWhenPrinted"`
+	Preview     string   `json:"preview"`
 }
 
 type command struct {
@@ -62,8 +63,11 @@ type command struct {
 	Description string
 	Listed      []string
 	Arguments   []string
-	Kinds       []portkinds.CommandPort
-	Foreign     []string
+	Calls       string
+	Controller  controllers.Controller
+	Method      controllers.Method
+	Print       string
+	ExitCode    int
 	Preview     string
 }
 
@@ -72,10 +76,9 @@ type spec struct {
 
 	Tool     string
 	Commands []command
-	Errors   []controllers.DeclaredError
 }
 
-func parse(doc []byte, tool string) (spec, error) {
+func parse(doc []byte, tool string, program controllers.Spec) (spec, error) {
 	raw, err := yaml.YAMLToJSONStrict(doc)
 	if err != nil {
 		return spec{}, fmt.Errorf("parsing the document: %w", err)
@@ -94,33 +97,24 @@ func parse(doc []byte, tool string) (spec, error) {
 		return spec{}, fmt.Errorf("commands is empty, a tool has at least one command")
 	}
 
-	if d.Errors != nil && len(d.Errors) == 0 {
-		return spec{}, fmt.Errorf("errors is empty, leave the key out when no command refuses anything")
-	}
-
 	s := spec{Tool: tool}
 
-	for _, name := range slices.Sorted(maps.Keys(d.Errors)) {
-		declared := controllers.DeclaredError{Name: name}
-		if err := json.Unmarshal(d.Errors[name], &declared.Message); err != nil {
-			return spec{}, fmt.Errorf("error %q: the message is no text", name)
-		}
-
-		if err := declared.CheckBeside(s.Errors); err != nil {
-			return spec{}, fmt.Errorf("error %q: %w", name, err)
-		}
-
-		s.Errors = append(s.Errors, declared)
-	}
-
 	for _, name := range slices.Sorted(maps.Keys(d.Parameters)) {
+		if _, taken := program.Settings.Properties[name]; taken {
+			return spec{}, fmt.Errorf("parameter %q: %s declares a setting with the same name, rename one of them", name, controllers.File)
+		}
+
 		if err := s.Add(name, d.Parameters[name]); err != nil {
 			return spec{}, fmt.Errorf("parameter %q: %w", name, err)
+		}
+
+		if s.Properties[name]["format"] == cellmanifest.FormatConfigFile {
+			return spec{}, fmt.Errorf("parameter %q: format %s belongs to a setting of %s, because every command and every server reads the file", name, cellmanifest.FormatConfigFile, controllers.File)
 		}
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(d.Commands)) {
-		c, err := s.commandOf(name, d.Commands[name])
+		c, err := s.commandOf(name, d.Commands[name], program)
 		if err != nil {
 			return spec{}, fmt.Errorf("command %q: %w", name, err)
 		}
@@ -131,7 +125,7 @@ func parse(doc []byte, tool string) (spec, error) {
 	return s, nil
 }
 
-func (s *spec) commandOf(name string, raw json.RawMessage) (command, error) {
+func (s *spec) commandOf(name string, raw json.RawMessage, program controllers.Spec) (command, error) {
 	if !commandName.MatchString(name) {
 		return command{}, fmt.Errorf("the name is not kebab case")
 	}
@@ -149,16 +143,22 @@ func (s *spec) commandOf(name string, raw json.RawMessage) (command, error) {
 		return command{}, fmt.Errorf("it has no description, --help prints the description")
 	}
 
-	if d.Preview != "" && (d.Parameters != nil || d.Arguments != nil || d.Ports != nil) {
-		return command{}, fmt.Errorf("it carries preview, so the parameters, the arguments and the ports come from the command %q", d.Preview)
-	}
-
 	c := command{
 		Name:        name,
 		Description: configgen.OneLine(d.Description),
 		Listed:      slices.Concat(d.Parameters, d.Arguments),
 		Arguments:   d.Arguments,
+		Calls:       d.Calls,
+		Print:       d.Print,
 		Preview:     d.Preview,
+	}
+
+	if d.Preview != "" {
+		if len(c.Listed) > 0 || d.Calls != "" || d.Print != "" || d.ExitCode != nil {
+			return command{}, fmt.Errorf("it carries preview, so everything else than the description comes from the command %q", d.Preview)
+		}
+
+		return c, nil
 	}
 
 	for i, listed := range d.Parameters {
@@ -177,13 +177,56 @@ func (s *spec) commandOf(name string, raw json.RawMessage) (command, error) {
 		}
 	}
 
-	for i, port := range d.Ports {
-		if err := addPort(&c, port); err != nil {
-			return command{}, fmt.Errorf("port %d: %w", i, err)
+	if d.ExitCode != nil {
+		if c.ExitCode = *d.ExitCode; c.ExitCode < 1 || c.ExitCode > largestExitCode {
+			return command{}, fmt.Errorf("exitCodeWhenPrinted is %d, the codes are 1 to %d, because 0 means the same as no key and a shell uses the others itself", c.ExitCode, largestExitCode)
 		}
 	}
 
-	return c, nil
+	return c, c.bind(program)
+}
+
+func (c *command) bind(program controllers.Spec) error {
+	if c.Calls == "" {
+		return fmt.Errorf("calls is missing, name the method that the command runs, such as calls: Controller.method")
+	}
+
+	controller, method, err := program.Call(c.Calls)
+	if err != nil {
+		return fmt.Errorf("calls: %w", err)
+	}
+
+	c.Controller, c.Method = controller, method
+
+	switch {
+	case method.Subject:
+		return fmt.Errorf("%s needs a subject, and a command has no ticket", c.Calls)
+	case method.Stream != "":
+		return fmt.Errorf("%s answers a stream, and a command prints one finished answer", c.Calls)
+	case method.Answer == nil && c.Print != "":
+		return fmt.Errorf("it carries print, and %s answers nothing", c.Calls)
+	case method.Answer != nil && c.Print == "":
+		return fmt.Errorf("print is missing, %s answers %s, and print gives the line of the terminal, such as print: %q", c.Calls, method.Answer, exampleLine(program, *method.Answer))
+	case c.ExitCode > 0 && (method.Answer == nil || method.Answer.Kind != controllers.List):
+		return fmt.Errorf("it carries exitCodeWhenPrinted, and only a method that answers a list can print nothing")
+	default:
+		return nil
+	}
+}
+
+func exampleLine(program controllers.Spec, answer controllers.Shape) string {
+	for _, f := range itemOf(program, answer).Fields {
+		line := "{" + f.Name + "}"
+		if _, err := lineOf(line, answer, program); err == nil {
+			return line
+		}
+	}
+
+	return "done"
+}
+
+func sortedNames(properties map[string]map[string]any) []string {
+	return slices.Sorted(maps.Keys(properties))
 }
 
 func (s *spec) checkArgument(at int, d declaredCommand) error {
@@ -209,48 +252,26 @@ func (s *spec) checkArgument(at int, d declaredCommand) error {
 	}
 }
 
-func addPort(c *command, raw json.RawMessage) error {
-	var trait string
-	if json.Unmarshal(raw, &trait) == nil {
-		if !rustname.IsPascalIdent(trait) {
-			return fmt.Errorf("%q is not the name of a port of another cell, such as GreetingStore", trait)
-		}
-
-		if slices.Contains(c.Foreign, trait) {
-			return fmt.Errorf("%q is listed twice", trait)
-		}
-
-		c.Foreign = append(c.Foreign, trait)
-
-		return nil
+func (s *spec) keysBeside(program controllers.Spec) ([]configgen.Key, error) {
+	all := controllers.Parameters{
+		Properties: maps.Clone(program.Settings.Properties),
+		Required:   slices.Concat(program.Settings.Required, s.Required),
 	}
 
-	var port portkinds.CommandPort
-	if err := configgen.Decode(raw, &port); err != nil {
-		return err
+	if all.Properties == nil {
+		all.Properties = map[string]map[string]any{}
 	}
 
-	c.Kinds = append(c.Kinds, port)
-
-	return nil
-}
-
-func (s *spec) keys() ([]configgen.Key, error) {
-	keys, err := s.Keys(s.Tool)
-	if err != nil {
-		return nil, err
-	}
-
-	taken := []string{"BTreeMap", "PathBuf", "String", "Vec"}
-	for _, c := range s.Commands {
-		taken = append(taken, rustname.Pascal(c.Name)+"Input")
-	}
-
-	for _, key := range keys {
-		if name := rustname.Pascal(key.Name); key.Type == configgen.TypeEnum && slices.Contains(taken, name) {
-			return nil, fmt.Errorf("parameter %q: its enum would have the name %s, which the generated file already uses", key.Name, name)
+	if program.Changes() {
+		if err := all.AddStateDir(s.Tool); err != nil {
+			return nil, err
 		}
 	}
 
-	return keys, nil
+	maps.Copy(all.Properties, s.Properties)
+
+	keys, err := all.Keys(s.Tool)
+	s.Parameters = all
+
+	return keys, err
 }

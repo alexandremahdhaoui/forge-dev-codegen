@@ -37,9 +37,28 @@ components:
           - write
           x-env: HOME
           x-general: true
+        memo_memory_capacity:
+          default: 100
+          description: How many memo rows the memory store holds before it refuses
+            a new one
+          type: integer
+          x-commands:
+          - serve
+          - show
+          x-env: MEMO_MEMO_MEMORY_CAPACITY
+          x-flag: memo-memory-capacity
+        memo_sqlite_path:
+          default: ':memory:'
+          description: The sqlite file the memo store opens
+          type: string
+          x-commands:
+          - serve
+          - show
+          x-env: MEMO_MEMO_SQLITE_PATH
+          x-flag: memo-sqlite-path
         memo_store:
-          default: sqlite
-          description: Which MemoStore adapter to build, one of memory, sqlite
+          default: memo_sqlite
+          description: Which MemoStore adapter to build, one of memo_memory, memo_sqlite
           type: string
           x-commands:
           - serve
@@ -57,16 +76,6 @@ components:
           - write
           x-env: MEMO_MEMO_DIR
           x-general: true
-        memory_capacity:
-          default: 100
-          description: How many memo rows the memory store holds before it refuses
-            a new one
-          type: integer
-          x-commands:
-          - serve
-          - show
-          x-env: MEMO_MEMORY_CAPACITY
-          x-flag: memory-capacity
         mood:
           default: calm
           description: Way to write the text
@@ -86,15 +95,6 @@ components:
           - serve
           x-env: MEMO_REST_ADDR
           x-flag: rest-addr
-        sqlite_path:
-          default: ':memory:'
-          description: The sqlite file the memo store opens
-          type: string
-          x-commands:
-          - serve
-          - show
-          x-env: MEMO_SQLITE_PATH
-          x-flag: sqlite-path
         stateDir:
           default: '{homeDir}/.local/state/memo'
           description: Directory that holds the lock, the log and the list of written

@@ -42,7 +42,7 @@ preview_shows_a_loud_memo_and_changes_nothing:
   run: [preview, --api-token=blue-key, --text=buy bread, --mood=loud, --tags=shop]
   expect: { stdout: "create {memoDir}/today.txt\n  + BUY BREAD\n  + tags: shop\n  + token: hidden\nchange {memoDir}/list.txt\n  the mode changes from 644 to 600\n" }
 show_reads_the_title_from_the_config_file:
-  files: { homeDir/.config/memo/config.yaml: "memoStore: memory\ntitle: friday\n", memoDir/friday.txt: "call the bank\n" }
+  files: { homeDir/.config/memo/config.yaml: "memoStore: memo_memory\ntitle: friday\n", memoDir/friday.txt: "call the bank\n" }
   run: [show]
   expect: { stdout: "call the bank\n" }
 show_takes_a_flag_of_the_whole_tool_before_the_command:
@@ -54,12 +54,12 @@ show_prints_the_memo_of_its_argument:
   run: [show, friday]
   expect: { stdout: "call the bank\n" }
 show_refuses_an_unknown_title:
-  files: { homeDir/.config/memo/config.yaml: "memoStore: memory\n" }
+  files: { homeDir/.config/memo/config.yaml: "memoStore: memo_memory\n" }
   run: [show, friday]
   expect: { exit: 1, stderr: "memo: running show: no memo has the title \"friday\"\n" }
 show_reads_a_memo_of_the_server:
   files:
-    homeDir/.config/memo/config.yaml: "sqlitePath: '{homeDir}/server.db'\n"
+    homeDir/.config/memo/config.yaml: "memoSqlitePath: '{homeDir}/server.db'\n"
     homeDir/server.db: !!binary |
       U1FMaXRlIGZvcm1hdCAzAAIAAQEAQCAgAAAAAgAAAAIAAAAAAAAAAAAAAAEAAAAE
       AAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC
@@ -96,8 +96,8 @@ show_reports_an_error_of_the_server:
   expect: { exit: 1, stderr: "memo: running show: getting memo \"torn\": encoding memo \"torn\": EOF while parsing an object at line 1 column 1\n" }
 show_refuses_a_file_that_is_no_database:
   files: { homeDir/server.db: !!binary /wCA/w== }
-  run: [show, "--sqlite-path={homeDir}/server.db"]
-  expect: { exit: 1, stderr: "memo: building the sqlite adapter of memo: creating the schema of the memo store in sqlite \"{homeDir}/server.db\": file is not a database: Error code 26: file is not a database\n" }
+  run: [show, "--memo-sqlite-path={homeDir}/server.db"]
+  expect: { exit: 1, stderr: "memo: building the memo_sqlite adapter of memo: creating the schema of the memo store in sqlite \"{homeDir}/server.db\": file is not a database: Error code 26: file is not a database\n" }
 write_keeps_the_spaces_of_the_text:
   run: [write, --api-token=blue-key, "--text= buy bread ", --force]
   expect:

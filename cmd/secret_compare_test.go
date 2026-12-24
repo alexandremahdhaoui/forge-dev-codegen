@@ -76,7 +76,7 @@ func TestNoGeneratorAndNoGeneratedFileComparesASecretWithAnEqualitySign(t *testi
 func TestTheSecretRuleFindsACommandThatComparesItsSecret(t *testing.T) {
 	const check = "if input.text.is_empty() {"
 
-	content, err := os.ReadFile("../demo/memo/src/cli/controller/write_controller.rs")
+	content, err := os.ReadFile("../demo/memo/src/controller/write_controller.rs")
 	if err != nil {
 		t.Fatalf("reading the controller: %v", err)
 	}

@@ -15,13 +15,15 @@
 package clirust_test
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 )
 
-const readOnlyTool = `
+const (
+	readOnlyTool = `
 parameters:
   homeDir: { type: string, format: directory, x-env: HOME, description: Home directory }
   name: { type: string, default: world, description: Name to greet }
@@ -29,97 +31,162 @@ commands:
   greet:
     description: Print a greeting
     parameters: [name, homeDir]
+    calls: Greeting.greet
+    print: "{text}"
 `
 
-func enumNamed(name string) string {
-	return strings.NewReplacer("  name:", "  "+name+":", "[name", "["+name, "default: world", "enum: [a], default: a").Replace(readOnlyTool)
+	program = `
+settings:
+  configFile: { type: string, format: config-file, default: /etc/demo.yaml, description: Config file }
+types:
+  Answer: { code: { type: string, x-secret: true }, guest: Guest, isNew: boolean, text: string, topic: { optional: string } }
+  Guest: { homeDir: string, name: string }
+  Light: { enum: [bright, dark] }
+  Room: { homeDir: string, light: Light }
+  Vault: { homeDir: string, name: { type: string, x-secret: true } }
+controllers:
+  Greeting:
+    methods:
+      dim: { input: Room }
+      greet: { input: Guest, answer: Answer }
+      hide: { input: Vault }
+      list: { input: Guest, answer: { list: Answer } }
+      mine: { subject: true, answer: Answer }
+      ping: { answer: Answer }
+      say: { input: Guest }
+      watch: { stream: Answer }
+login: { adapters: [secret] }
+`
+
+	greets    = "    calls: Greeting.greet\n    print: \"{text}\"\n"
+	cargoFile = "[package]\nname = \"demo\"\n\n[dependencies]\nclap = \"4\"\nthiserror = \"2\"\n"
+)
+
+func readOnlyWith(pairs ...string) string { return strings.NewReplacer(pairs...).Replace(readOnlyTool) }
+
+func generateIn(t *testing.T, doc, crates, declared string) error {
+	t.Helper()
+
+	root := t.TempDir()
+	write(t, root, "Cargo.toml", crates)
+	write(t, root, "controllers.yaml", declared)
+	write(t, root, "src/driver/cli/cli.yaml", doc)
+
+	_, err := clirust.Generate([]byte(doc), clirust.Options{Tool: "demo", SrcDir: filepath.Join(root, "src/driver/cli")})
+
+	return err
+}
+
+func TestTheDocumentThatTheRefusalsChangeIsRight(t *testing.T) {
+	if err := generateIn(t, readOnlyTool, cargoFile, program); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestADriverForCommandsNeedsItsCratesAndItsPlace(t *testing.T) {
+	err := generateIn(t, readOnlyTool, strings.Replace(cargoFile, "clap = \"4\"\n", "", 1), program)
+	if err == nil || !strings.Contains(err.Error(), "a driver for commands needs the crates clap, thiserror") {
+		t.Errorf("a missing crate gives %v", err)
+	}
+
+	root := t.TempDir()
+	write(t, root, "Cargo.toml", cargoFile)
+	write(t, root, "controllers.yaml", program)
+
+	_, err = clirust.Generate([]byte(readOnlyTool), clirust.Options{Tool: "demo", SrcDir: filepath.Join(root, "src/cli")})
+	if err == nil || !strings.Contains(err.Error(), "src/driver") {
+		t.Errorf("a wrong directory gives %v", err)
+	}
 }
 
 func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 	t.Parallel()
 
 	const (
-		documentKeys  = "the keys are commands, errors, parameters"
-		commandKeys   = "the keys are arguments, description, parameters, ports, preview"
+		documentKeys  = "the keys are commands, parameters"
+		commandKeys   = "the keys are arguments, calls, description, exitCodeWhenPrinted, parameters, preview, print"
 		parameterKeys = "the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-env, x-secret"
 	)
 
 	for name, test := range map[string]struct{ old, new, want string }{
-		"an unknown key of the document":           {"parameters:\n  homeDir", "version: 1\nparameters:\n  homeDir", `unknown key "version", ` + documentKeys},
-		"an unknown key of a command":              {"description: Print a greeting", "description: Print a greeting\n    alias: hi", `command "greet": unknown key "alias", ` + commandKeys},
-		"an unknown key of a parameter":            {"default: world", "default: world, x-flag: who", `parameter "name": unknown key "x-flag", ` + parameterKeys},
-		"a key without a value":                    {"description: Print a greeting", "description:", `command "greet": key "description" has no value`},
-		"a key that appears twice":                 {"commands:\n", "commands: {}\ncommands:\n", `key "commands" already set`},
-		"no command":                               {"commands:\n  greet:\n    description: Print a greeting\n    parameters: [name, homeDir]\n", "commands: {}\n", "commands is empty, a tool has at least one command"},
-		"an unknown parameter name":                {"[name, homeDir]", "[name, homeDir, nam]", `command "greet": it lists the parameter "nam", the parameters are homeDir, name`},
-		"a parameter listed twice":                 {"[name, homeDir]", "[name, homeDir, name]", `command "greet": it lists the parameter "name" twice`},
-		"a parameter without a description":        {", description: Name to greet", "", `parameter "name": it has no description, --help prints the description`},
-		"a command without a description":          {"    description: Print a greeting\n", "", `command "greet": it has no description, --help prints the description`},
-		"the parameter that the generator adds":    {"name: { type: string", "stateDir: { type: string, description: a }\n  name: { type: string", `parameter "stateDir": the name is reserved, the generator adds it to every tool that changes something`},
-		"the parameter that skips the question":    {"name: { type: string", "force: { type: boolean, description: a }\n  name: { type: string", `parameter "force": the name is reserved, the generator adds the flag --force to every command that changes something`},
-		"the command of the servers":               {"  greet:", "  serve:", `command "serve": the name is reserved, hexagonal-rust adds it to every tool with a server`},
-		"a parameter name that is not camel case":  {"  name: {", "  a-name: {", `parameter "a-name": the name is not camel case`},
-		"a command name that is not kebab case":    {"  greet:", "  Greet:", `command "Greet": the name is not kebab case`},
-		"a secret with a default":                  {"default: world", "default: world, x-secret: true", `parameter "name": it carries x-secret and a default, git holds no secret`},
-		"a directory that is no text":              {"type: string, format: directory", "type: integer, format: directory", `parameter "homeDir": format directory needs type: string and no enum`},
-		"an unknown format":                        {"format: directory", "format: folder", `format "folder" generates nothing`},
-		"a default that names no parameter":        {"default: world", `default: "{nam}"`, `mapping key "name": default "{nam}" names "nam"`},
-		"a preview that also lists parameters":     {"parameters: [name, homeDir]", "parameters: [name, homeDir]\n    preview: write", `command "greet": it carries preview, so the parameters, the arguments and the ports come from the command "write"`},
-		"a preview of a command that only prints":  {"  greet:", "  show: { description: a, preview: greet }\n  greet:", `command "show": preview names "greet", which is no command that changes something`},
-		"a preview of an unknown command":          {"  greet:", "  show: { description: a, preview: gret }\n  greet:", `command "show": preview names "gret", which is no command that changes something`},
-		"a port without a kind":                    {"[name, homeDir]", "[name, homeDir]\n    ports: [{ spec: { directory: homeDir } }]", `command "greet": port 0: the kind is "", the kinds of a command are`},
-		"an unknown key of a port":                 {"[name, homeDir]", "[name, homeDir]\n    ports: [{ kind: readFile, directory: homeDir }]", `command "greet": port 0: unknown key "directory", the keys are kind, spec`},
-		"a setting that names no parameter":        {"[name, homeDir]", "[name, homeDir]\n    ports: [{ kind: readFile, spec: { directory: dataDir } }]", `command "greet": port 0: readFile names "dataDir" as its directory, which is no parameter of the tool, the parameters are`},
-		"a change without a home directory":        {readOnlyTool, strings.Replace(readOnlyTool, "x-env: HOME, ", "", 1) + "    ports: [{ kind: writeFile, spec: { directory: homeDir } }]\n", `the tool changes something and no parameter carries x-env: HOME`},
-		"a port of another cell with a wrong name": {"[name, homeDir]", "[name, homeDir]\n    ports: [greeting-store]", `command "greet": port 0: "greeting-store" is not the name of a port of another cell, such as GreetingStore`},
-		"a port of another cell listed twice":      {"[name, homeDir]", "[name, homeDir]\n    ports: [GreetingStore, GreetingStore]", `command "greet": port 1: "GreetingStore" is listed twice`},
-		"an empty list of ports":                   {"[name, homeDir]", "[name, homeDir]\n    ports: []", `command "greet": ports lists no value`},
-		"an empty list of parameters":              {"  greet:", "  ping: { description: a, parameters: [] }\n  greet:", `command "ping": parameters lists no value`},
-		"a secret that is no secret":               {"default: world", "default: world, x-secret: false", `parameter "name": key "x-secret" is false, a missing key means the same, so remove it`},
-		"a description of only spaces":             {"description: Name to greet", `description: "  "`, `parameter "name": key "description" has no value`},
-		"a boolean as a description":               {"description: Print a greeting", "description: true", `command "greet": key "description" holds a boolean, it takes a text, so put it in quotes`},
-		"a format of another generator":            {"default: world", "default: world, format: date", `parameter "name": format "date" generates nothing, the formats are config-file, directory, duration, program`},
-		"an enum value that Rust cannot name":      {"default: world", "default: a, enum: [a, 1st]", `key "name": enum value "1st" gives no Rust variant name`},
-		"a parameter that Rust cannot name":        {"  name: {", "  self: { type: string, description: a }\n  name: {", `key "self": the name gives no field of a Rust struct`},
-		"an enum with the name of a Rust type":     {readOnlyTool, enumNamed("string"), `parameter "string": its enum would have the name String, which the generated file already uses`},
-		"an enum with the name of a command input": {readOnlyTool, enumNamed("greetInput"), `parameter "greetInput": its enum would have the name GreetInput, which the generated file already uses`},
-		"a secret path of the config file":         {"  name: {", "  file: { type: string, format: config-file, x-secret: true, description: a }\n  name: {", `parameter "file": x-secret needs type: string without enum and without format, a config secret is a text that nobody can guess`},
-		"a secret that may be too short":           {"default: world", "minLength: 7, x-secret: true", `mapping key "name": minLength 7 is too short, a config secret has at least 8 characters`},
-		"a shortest length of an ordinary text":    {"default: world", "minLength: 9", `parameter "name": minLength needs x-secret: true, the key demands a longer secret`},
-		"a secret directory":                       {"x-env: HOME, ", "x-env: HOME, x-secret: true, ", `parameter "homeDir": x-secret needs type: string without enum and without format`},
-		"a secret duration":                        {"default: world", "format: duration, x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
-		"a secret choice among listed values":      {"default: world", "enum: [a, b], x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
-		"a secret boolean":                         {"type: string, default: world", "type: boolean, x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
-		"a secret list":                            {"type: string, default: world", "type: array, items: { type: string }, x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
-		"a variable that no shell can set":         {"x-env: HOME", `x-env: 'A B="c'`, `x-env "A B=\"c" is no name of an environment variable`},
-		"an error that is not camel case":          {"commands:", "errors: { no-name: a }\ncommands:", `error "no-name": the name is not camel case`},
-		"an error with two parts of a chain":       {"commands:", "errors: { noName: \"greeting: no name\" }\ncommands:", `error "noName": the message holds ": ", which separates the parts of an error chain`},
-		"two errors with one message":              {"commands:", "errors: { noFile: the file is broken, noName: the file is broken }\ncommands:", `error "noName": the message "the file is broken" and the message "the file is broken" of the error "noFile" can print the same text, so no case can tell them apart`},
-		"a message that another one can print":     {"commands:", "errors: { noFile: \"the {thing} is {state}\", noName: the file is broken }\ncommands:", `the message "the {thing} is {state}" of the error "noFile" can print the same text`},
-		"two messages with crossed values":         {"commands:", "errors: { noFile: \"{thing} is broken\", noName: \"the file {name}\" }\ncommands:", `the message "{thing} is broken" of the error "noFile" can print the same text`},
-		"a second document":                        {"commands:", "---\ncommands:", "the file holds a second document after ---, one file is one document"},
-		"an error that Rust cannot name":           {"commands:", "errors: { self: a }\ncommands:", `error "self": the name gives no function of Rust`},
-		"two errors with one name in Rust":         {"commands:", "errors: { noURL: a, noUrl: b }\ncommands:", `error "noUrl": the error "noURL" already has the name no_url in Rust`},
-		"an error without a message":               {"commands:", "errors: { noName: }\ncommands:", `key "errors.noName" has no value`},
-		"an error with a message that is no text":  {"commands:", "errors: { noName: [a] }\ncommands:", `error "noName": the message is no text`},
-		"an error with two lines":                  {"commands:", "errors: { noName: \"a\\nb\" }\ncommands:", `error "noName": the message holds a line break or another control character`},
-		"an error that only repeats a value":       {"commands:", "errors: { noName: \"{name}\" }\ncommands:", `error "noName": the message "{name}" holds no word of its own`},
-		"an error with an open brace":              {"commands:", "errors: { noName: \"the name {name\" }\ncommands:", `error "noName": the message holds a brace that surrounds no name, a value is written as {title}`},
-		"an error with a value that is no name":    {"commands:", "errors: { noName: \"the name {a-b}\" }\ncommands:", `error "noName": the message holds a brace that surrounds no name, a value is written as {title}`},
-		"a list of errors without an entry":        {"commands:", "errors: {}\ncommands:", `errors is empty, leave the key out when no command refuses anything`},
-		"a number as a setting of a port":          {"[name, homeDir]", "[name, homeDir]\n    ports: [{ kind: readFile, spec: { directory: 5 } }]", `command "greet": port 0: key "spec.directory" holds a number, it takes a text, so put it in quotes`},
-		"a setting of a port without a value":      {"[name, homeDir]", "[name, homeDir]\n    ports: [{ kind: readFile, spec: { directory: } }]", `command "greet": port 0: key "spec.directory" has no value`},
-		"a number in the list of parameters":       {"[name, homeDir]", "[name, 5]", `command "greet": key "parameters[1]" holds a number, it takes a text, so put it in quotes`},
-		"a parameter without a declaration":        {"  name: {", "  other:\n  name: {", `key "parameters.other" has no value`},
-		"an argument that is no parameter":         {"[name, homeDir]", "[homeDir]\n    arguments: [nam]", `command "greet": arguments lists "nam", the parameters are homeDir, name`},
-		"an argument listed twice":                 {"[name, homeDir]", "[homeDir]\n    arguments: [name, name]", `command "greet": arguments lists "name" twice`},
-		"an argument that is also a flag":          {"[name, homeDir]", "[name, homeDir]\n    arguments: [name]", `command "greet": parameters and arguments both list "name", one value has one spelling, so keep one of them`},
-		"a boolean as an argument":                 {readOnlyTool, strings.NewReplacer("type: string, default: world", "type: boolean, default: false", "[name, homeDir]", "[homeDir]\n    arguments: [name]").Replace(readOnlyTool), `command "greet": the argument "name" is a boolean, a word without a flag does not say which value it turns on, so list it in parameters`},
-		"a list before another argument":           {readOnlyTool, strings.NewReplacer("type: string, default: world", "type: array, items: { type: string }", "parameters: [name, homeDir]", "arguments: [name, homeDir]").Replace(readOnlyTool), `command "greet": the argument "name" takes every word that follows, so it stands in the last place`},
-		"a map before another argument":            {readOnlyTool, strings.NewReplacer("type: string, default: world", "type: object, additionalProperties: { type: string }", "parameters: [name, homeDir]", "arguments: [name, homeDir]").Replace(readOnlyTool), `command "greet": the argument "name" takes every word that follows, so it stands in the last place`},
-		"an optional argument before a required":   {"parameters: [name, homeDir]", "arguments: [name, homeDir]", `command "greet": the argument "name" has a default and "homeDir" has none, so put "homeDir" first`},
-		"a preview that also lists arguments":      {"parameters: [name, homeDir]", "arguments: [name]\n    preview: write", `command "greet": it carries preview, so the parameters, the arguments and the ports come from the command "write"`},
-		"an empty default of a directory":          {"x-env: HOME, ", `x-env: HOME, default: "", `, `mapping key "homeDir": default "" is empty`},
+		"a command without a method":                {"    calls: Greeting.greet\n", "", `command "greet": calls is missing, name the method that the command runs, such as calls: Controller.method`},
+		"a method that does not exist":              {"Greeting.greet", "Greeting.gret", `command "greet": calls: controller Greeting has no method gret, the methods are dim, greet, hide, list, mine, ping, say, watch`},
+		"a controller that does not exist":          {"Greeting.greet", "Greting.greet", `command "greet": calls: controllers.yaml has no controller Greting, the controllers are Greeting`},
+		"a method that needs a subject":             {"Greeting.greet", "Greeting.mine", `command "greet": Greeting.mine needs a subject, and a command has no ticket`},
+		"a method that answers a stream":            {"Greeting.greet", "Greeting.watch", `command "greet": Greeting.watch answers a stream, and a command prints one finished answer`},
+		"an answer that nobody prints":              {"    print: \"{text}\"\n", "", `command "greet": print is missing, Greeting.greet answers Answer, and print gives the line of the terminal, such as print: "{isNew}"`},
+		"a line for a method without an answer":     {"Greeting.greet", "Greeting.say", `command "greet": it carries print, and Greeting.say answers nothing`},
+		"a line with an unknown field":              {"{text}", "{txt}", `command "greet": print names {txt}, the fields of Answer are code, guest, isNew, text, topic`},
+		"a line with a secret":                      {"{text}", "{code}", `command "greet": print names {code}, and Answer.code is a secret`},
+		"a line with a type":                        {"{text}", "{guest}", `command "greet": print names {guest}, and Answer.guest is Guest, a line shows a text, a number, a boolean or an enum`},
+		"a line with a field that may be missing":   {"{text}", "{topic}", `command "greet": print names {topic}, and Answer.topic is optional of string, a line shows a text, a number, a boolean or an enum`},
+		"a line with an open brace":                 {"{text}", "{text", `command "greet": the print holds a brace that surrounds no name, a value is written as {title}`},
+		"a line with two lines":                     {"{text}", `{text}\n`, `command "greet": the print holds a line break or another control character`},
+		"an exit code without a list":               {greets, greets + "    exitCodeWhenPrinted: 1\n", `command "greet": it carries exitCodeWhenPrinted, and only a method that answers a list can print nothing`},
+		"an exit code that a shell uses":            {greets, strings.Replace(greets, "greet", "list", 1) + "    exitCodeWhenPrinted: 126\n", `command "greet": exitCodeWhenPrinted is 126, the codes are 1 to 125, because 0 means the same as no key and a shell uses the others itself`},
+		"a parameter without a field":               {readOnlyTool, readOnlyWith("name: {", "short: { type: string, description: a }\n  name: {", "[name", "[short, name"), `command "greet": it reads the parameter short, and Guest has no field with this name, the fields are homeDir, name`},
+		"a field without a parameter":               {readOnlyTool, readOnlyWith("  name: { type: string, default: world, description: Name to greet }\n", "", "[name, homeDir]", "[homeDir]"), `command "greet": Guest.name gets no value, give the command a parameter with this name`},
+		"a parameter for a method without an input": {"Greeting.greet", "Greeting.ping", `command "greet": it reads the parameter homeDir, and the method takes no input`},
+		"a parameter of another type":               {"type: string, default: world", "type: integer, default: 1", `command "greet": the parameter name is integer, and Guest.name is string`},
+		"a choice for a field with any text":        {"default: world", "default: a, enum: [a, b]", `command "greet": the parameter name is one of a, b, and Guest.name is string, declare a type with enum in controllers.yaml`},
+		"any text for a field with a choice":        {readOnlyTool, readOnlyWith("name: {", "light: {", "[name", "[light", greets, "    calls: Greeting.dim\n"), `command "greet": the parameter light takes any text, and Room.light is one of bright, dark, give the parameter an enum`},
+		"a choice that the field does not have":     {readOnlyTool, readOnlyWith("name: {", "light: {", "default: world", "default: dark, enum: [blue, dark]", "[name", "[light", greets, "    calls: Greeting.dim\n"), `command "greet": the parameter light has the value "blue", and Light has only bright, dark`},
+		"an open field for a secret parameter":      {"default: world", "x-secret: true", `command "greet": the parameter name and Guest.name differ, x-secret: true stands on both or on none`},
+		"an open parameter for a secret field":      {greets, "    calls: Greeting.hide\n", `command "greet": the parameter name and Vault.name differ, x-secret: true stands on both or on none`},
+		"a parameter with the name of a setting":    {"  name: {", "  configFile: { type: string, description: a }\n  name: {", `parameter "configFile": controllers.yaml declares a setting with the same name, rename one of them`},
+		"a config file of the commands":             {"  name: {", "  file: { type: string, format: config-file, default: /a, description: a }\n  name: {", `parameter "file": format config-file belongs to a setting of controllers.yaml, because every command and every server reads the file`},
+		"an exit code that says nothing":            {greets, strings.Replace(greets, "greet", "list", 1) + "    exitCodeWhenPrinted: 0\n", `command "greet": exitCodeWhenPrinted is 0, the codes are 1 to 125, because 0 means the same as no key and a shell uses the others itself`},
+		"a preview that also lists parameters":      {greets, "    preview: write\n", `command "greet": it carries preview, so everything else than the description comes from the command "write"`},
+		"a preview that also calls a method":        {"    parameters: [name, homeDir]\n", "    preview: write\n", `command "greet": it carries preview, so everything else than the description comes from the command "write"`},
+		"a port of a command":                       {"[name, homeDir]", "[name, homeDir]\n    ports: [GreetingStore]", `command "greet": unknown key "ports", ` + commandKeys},
+		"an error of the commands":                  {"commands:", "errors: { noName: a }\ncommands:", `unknown key "errors", ` + documentKeys},
+		"an unknown key of the document":            {"parameters:\n  homeDir", "version: 1\nparameters:\n  homeDir", `unknown key "version", ` + documentKeys},
+		"an unknown key of a command":               {"description: Print a greeting", "description: Print a greeting\n    alias: hi", `command "greet": unknown key "alias", ` + commandKeys},
+		"an unknown key of a parameter":             {"default: world", "default: world, x-flag: who", `parameter "name": unknown key "x-flag", ` + parameterKeys},
+		"a key without a value":                     {"description: Print a greeting", "description:", `command "greet": key "description" has no value`},
+		"a key that appears twice":                  {"commands:\n", "commands: {}\ncommands:\n", `key "commands" already set`},
+		"no command":                                {"commands:\n  greet:\n    description: Print a greeting\n    parameters: [name, homeDir]\n" + greets, "commands: {}\n", "commands is empty, a tool has at least one command"},
+		"an unknown parameter name":                 {"[name, homeDir]", "[name, homeDir, nam]", `command "greet": it lists the parameter "nam", the parameters are homeDir, name`},
+		"a parameter listed twice":                  {"[name, homeDir]", "[name, homeDir, name]", `command "greet": it lists the parameter "name" twice`},
+		"a parameter without a description":         {", description: Name to greet", "", `parameter "name": it has no description, --help prints the description`},
+		"a command without a description":           {"    description: Print a greeting\n", "", `command "greet": it has no description, --help prints the description`},
+		"the parameter that the generator adds":     {"name: { type: string", "stateDir: { type: string, description: a }\n  name: { type: string", `parameter "stateDir": the name is reserved, the generator adds it to every tool that changes something`},
+		"the parameter that skips the question":     {"name: { type: string", "force: { type: boolean, description: a }\n  name: { type: string", `parameter "force": the name is reserved, the generator adds the flag --force to every command that changes something`},
+		"the command of the servers":                {"  greet:", "  serve:", `command "serve": the name is reserved, hexagonal-rust adds it to every tool with a server`},
+		"a parameter name that is not camel case":   {"  name: {", "  a-name: {", `parameter "a-name": the name is not camel case`},
+		"a command name that is not kebab case":     {"  greet:", "  Greet:", `command "Greet": the name is not kebab case`},
+		"a secret with a default":                   {"default: world", "default: world, x-secret: true", `parameter "name": it carries x-secret and a default, git holds no secret`},
+		"a directory that is no text":               {"type: string, format: directory", "type: integer, format: directory", `parameter "homeDir": format directory needs type: string and no enum`},
+		"an unknown format":                         {"format: directory", "format: folder", `format "folder" generates nothing`},
+		"a default that names no parameter":         {"default: world", `default: "{nam}"`, `mapping key "name": default "{nam}" names "nam"`},
+		"a preview of a command that only prints":   {"  greet:", "  show: { description: a, preview: greet }\n  greet:", `command "show": preview names "greet", which is no command that changes something`},
+		"a preview of an unknown command":           {"  greet:", "  show: { description: a, preview: gret }\n  greet:", `command "show": preview names "gret", which is no command that changes something`},
+		"an empty list of parameters":               {"  greet:", "  ping: { description: a, parameters: [] }\n  greet:", `command "ping": parameters lists no value`},
+		"a secret that is no secret":                {"default: world", "default: world, x-secret: false", `parameter "name": key "x-secret" is false, a missing key means the same, so remove it`},
+		"a description of only spaces":              {"description: Name to greet", `description: "  "`, `parameter "name": key "description" has no value`},
+		"a boolean as a description":                {"description: Print a greeting", "description: true", `command "greet": key "description" holds a boolean, it takes a text, so put it in quotes`},
+		"a format of another generator":             {"default: world", "default: world, format: date", `parameter "name": format "date" generates nothing, the formats are config-file, directory, duration, program`},
+		"an enum value that Rust cannot name":       {"default: world", "default: a, enum: [a, 1st]", `key "name": enum value "1st" gives no Rust variant name`},
+		"a parameter that Rust cannot name":         {"  name: {", "  self: { type: string, description: a }\n  name: {", `key "self": the name gives no field of a Rust struct`},
+		"a secret that may be too short":            {"default: world", "minLength: 7, x-secret: true", `mapping key "name": minLength 7 is too short, a config secret has at least 8 characters`},
+		"a shortest length of an ordinary text":     {"default: world", "minLength: 9", `parameter "name": minLength needs x-secret: true, the key demands a longer secret`},
+		"a secret directory":                        {"x-env: HOME, ", "x-env: HOME, x-secret: true, ", `parameter "homeDir": x-secret needs type: string without enum and without format`},
+		"a secret duration":                         {"default: world", "format: duration, x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
+		"a secret choice among listed values":       {"default: world", "enum: [a, b], x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
+		"a secret boolean":                          {"type: string, default: world", "type: boolean, x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
+		"a secret list":                             {"type: string, default: world", "type: array, items: { type: string }, x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
+		"a variable that no shell can set":          {"x-env: HOME", `x-env: 'A B="c'`, `x-env "A B=\"c" is no name of an environment variable`},
+		"a second document":                         {"commands:", "---\ncommands:", "the file holds a second document after ---, one file is one document"},
+		"a number in the list of parameters":        {"[name, homeDir]", "[name, 5]", `command "greet": key "parameters[1]" holds a number, it takes a text, so put it in quotes`},
+		"a parameter without a declaration":         {"  name: {", "  other:\n  name: {", `key "parameters.other" has no value`},
+		"an argument that is no parameter":          {"[name, homeDir]", "[homeDir]\n    arguments: [nam]", `command "greet": arguments lists "nam", the parameters are homeDir, name`},
+		"an argument listed twice":                  {"[name, homeDir]", "[homeDir]\n    arguments: [name, name]", `command "greet": arguments lists "name" twice`},
+		"an argument that is also a flag":           {"[name, homeDir]", "[name, homeDir]\n    arguments: [name]", `command "greet": parameters and arguments both list "name", one value has one spelling, so keep one of them`},
+		"a boolean as an argument":                  {readOnlyTool, strings.NewReplacer("type: string, default: world", "type: boolean, default: false", "[name, homeDir]", "[homeDir]\n    arguments: [name]").Replace(readOnlyTool), `command "greet": the argument "name" is a boolean, a word without a flag does not say which value it turns on, so list it in parameters`},
+		"a list before another argument":            {readOnlyTool, strings.NewReplacer("type: string, default: world", "type: array, items: { type: string }", "parameters: [name, homeDir]", "arguments: [name, homeDir]").Replace(readOnlyTool), `command "greet": the argument "name" takes every word that follows, so it stands in the last place`},
+		"a map before another argument":             {readOnlyTool, strings.NewReplacer("type: string, default: world", "type: object, additionalProperties: { type: string }", "parameters: [name, homeDir]", "arguments: [name, homeDir]").Replace(readOnlyTool), `command "greet": the argument "name" takes every word that follows, so it stands in the last place`},
+		"an optional argument before a required":    {"parameters: [name, homeDir]", "arguments: [name, homeDir]", `command "greet": the argument "name" has a default and "homeDir" has none, so put "homeDir" first`},
+		"an empty default of a directory":           {"x-env: HOME, ", `x-env: HOME, default: "", `, `mapping key "homeDir": default "" is empty`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -129,7 +196,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 				t.Fatalf("the case changes nothing, %q is missing", test.old)
 			}
 
-			_, err := clirust.Generate([]byte(doc), clirust.Options{Tool: "demo"})
+			err := generateIn(t, doc, cargoFile, program)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("got  %v\nwant %s", err, test.want)
 			}

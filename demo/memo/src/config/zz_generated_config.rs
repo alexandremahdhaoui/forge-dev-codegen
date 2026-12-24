@@ -278,16 +278,16 @@ struct MemoFile {
     driver_rest: Option<String>,
     #[serde(rename = "memoDir", deserialize_with = "present")]
     memo_dir: Option<String>,
+    #[serde(rename = "memoMemoryCapacity", deserialize_with = "present")]
+    memo_memory_capacity: Option<String>,
+    #[serde(rename = "memoSqlitePath", deserialize_with = "present")]
+    memo_sqlite_path: Option<String>,
     #[serde(rename = "memoStore", deserialize_with = "present")]
     memo_store: Option<String>,
-    #[serde(rename = "memoryCapacity", deserialize_with = "present")]
-    memory_capacity: Option<String>,
     #[serde(rename = "mood", deserialize_with = "present")]
     mood: Option<String>,
     #[serde(rename = "restAddr", deserialize_with = "present")]
     rest_addr: Option<String>,
-    #[serde(rename = "sqlitePath", deserialize_with = "present")]
-    sqlite_path: Option<String>,
     #[serde(rename = "stateDir", deserialize_with = "present")]
     state_dir: Option<String>,
     #[serde(rename = "tags", deserialize_with = "present")]
@@ -343,7 +343,7 @@ impl MemoFile {
             }
         }
 
-        let known = ["apiToken", "driverRest", "memoDir", "memoStore", "memoryCapacity", "mood", "restAddr", "sqlitePath", "stateDir", "tags", "text", "title"];
+        let known = ["apiToken", "driverRest", "memoDir", "memoMemoryCapacity", "memoSqlitePath", "memoStore", "mood", "restAddr", "stateDir", "tags", "text", "title"];
 
         let unknown = entries.keys().filter(|entry| !known.contains(&entry.value.as_str()));
 
@@ -376,10 +376,10 @@ impl MemoFile {
             return Err(refuse("entry \"memoDir\": the value is empty".to_string()));
         }
 
-        if let Some(raw) = &file.memory_capacity {
+        if let Some(raw) = &file.memo_memory_capacity {
             raw.trim()
                 .parse::<i64>()
-                .map_err(|_| refuse(format!("entry \"memoryCapacity\": {}", hidden("memory_capacity", "int"))))?;
+                .map_err(|_| refuse(format!("entry \"memoMemoryCapacity\": {}", hidden("memo_memory_capacity", "int"))))?;
         }
 
         if let Some(raw) = &file.mood {
@@ -601,12 +601,12 @@ pub struct MemoShowConfig {
     pub home_dir: String,
     /// Directory that holds the memos
     pub memo_dir: String,
-    /// Which MemoStore adapter to build, one of memory, sqlite
-    pub memo_store: String,
     /// How many memo rows the memory store holds before it refuses a new one
-    pub memory_capacity: i64,
+    pub memo_memory_capacity: i64,
     /// The sqlite file the memo store opens
-    pub sqlite_path: String,
+    pub memo_sqlite_path: String,
+    /// Which MemoStore adapter to build, one of memo_memory, memo_sqlite
+    pub memo_store: String,
     /// Directory that holds the lock, the log and the list of written files
     pub state_dir: String,
     /// Name of the memo
@@ -618,9 +618,9 @@ impl std::fmt::Debug for MemoShowConfig {
         f.debug_struct("MemoShowConfig")
             .field("home_dir", &self.home_dir)
             .field("memo_dir", &self.memo_dir)
+            .field("memo_memory_capacity", &self.memo_memory_capacity)
+            .field("memo_sqlite_path", &self.memo_sqlite_path)
             .field("memo_store", &self.memo_store)
-            .field("memory_capacity", &self.memory_capacity)
-            .field("sqlite_path", &self.sqlite_path)
             .field("state_dir", &self.state_dir)
             .field("title", &self.title)
             .finish()
@@ -634,9 +634,9 @@ impl MemoShowConfig {
         known.insert("config-file", false);
         known.insert("home-dir", false);
         known.insert("memo-dir", false);
+        known.insert("memo-memory-capacity", false);
+        known.insert("memo-sqlite-path", false);
         known.insert("memo-store", false);
-        known.insert("memory-capacity", false);
-        known.insert("sqlite-path", false);
         known.insert("state-dir", false);
         known.insert("title", false);
 
@@ -680,6 +680,30 @@ impl MemoShowConfig {
             Some(v) => v,
             None => [raw_home_dir.as_str(), "/memos"].concat(),
         };
+        let from_memo_memory_capacity = Source {
+            key: "memo_memory_capacity",
+            flag: "memo-memory-capacity",
+            variable: "MEMO_MEMO_MEMORY_CAPACITY",
+            argument: false,
+        };
+        let raw_memo_memory_capacity: Option<String> = from_memo_memory_capacity.read(&flags)?
+            .or_else(|| file.memo_memory_capacity.clone());
+        let raw_memo_memory_capacity = match raw_memo_memory_capacity {
+            Some(v) => v,
+            None => "100".to_string(),
+        };
+        let from_memo_sqlite_path = Source {
+            key: "memo_sqlite_path",
+            flag: "memo-sqlite-path",
+            variable: "MEMO_MEMO_SQLITE_PATH",
+            argument: false,
+        };
+        let raw_memo_sqlite_path: Option<String> = from_memo_sqlite_path.read(&flags)?
+            .or_else(|| file.memo_sqlite_path.clone());
+        let raw_memo_sqlite_path = match raw_memo_sqlite_path {
+            Some(v) => v,
+            None => ":memory:".to_string(),
+        };
         let from_memo_store = Source {
             key: "memo_store",
             flag: "memo-store",
@@ -690,31 +714,7 @@ impl MemoShowConfig {
             .or_else(|| file.memo_store.clone());
         let raw_memo_store = match raw_memo_store {
             Some(v) => v,
-            None => "sqlite".to_string(),
-        };
-        let from_memory_capacity = Source {
-            key: "memory_capacity",
-            flag: "memory-capacity",
-            variable: "MEMO_MEMORY_CAPACITY",
-            argument: false,
-        };
-        let raw_memory_capacity: Option<String> = from_memory_capacity.read(&flags)?
-            .or_else(|| file.memory_capacity.clone());
-        let raw_memory_capacity = match raw_memory_capacity {
-            Some(v) => v,
-            None => "100".to_string(),
-        };
-        let from_sqlite_path = Source {
-            key: "sqlite_path",
-            flag: "sqlite-path",
-            variable: "MEMO_SQLITE_PATH",
-            argument: false,
-        };
-        let raw_sqlite_path: Option<String> = from_sqlite_path.read(&flags)?
-            .or_else(|| file.sqlite_path.clone());
-        let raw_sqlite_path = match raw_sqlite_path {
-            Some(v) => v,
-            None => ":memory:".to_string(),
+            None => "memo_sqlite".to_string(),
         };
         let from_state_dir = Source {
             key: "stateDir",
@@ -744,12 +744,12 @@ impl MemoShowConfig {
         Ok(Self {
             home_dir: raw_home_dir,
             memo_dir: raw_memo_dir,
-            memo_store: raw_memo_store,
-            memory_capacity: raw_memory_capacity
+            memo_memory_capacity: raw_memo_memory_capacity
                 .trim()
                 .parse::<i64>()
-                .map_err(|_| from_memory_capacity.refuse(&flags, hidden("memory_capacity", "int")))?,
-            sqlite_path: raw_sqlite_path,
+                .map_err(|_| from_memo_memory_capacity.refuse(&flags, hidden("memo_memory_capacity", "int")))?,
+            memo_sqlite_path: raw_memo_sqlite_path,
+            memo_store: raw_memo_store,
             state_dir: raw_state_dir,
             title: raw_title,
         })
@@ -760,9 +760,9 @@ impl MemoShowConfig {
         let mut pairs: Vec<String> = Vec::new();
         pairs.push(format!("{}:\"{}\"", "\"homeDir\"", json_escape(&self.home_dir)));
         pairs.push(format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)));
+        pairs.push(format!("{}:{}", "\"memo_memory_capacity\"", self.memo_memory_capacity));
+        pairs.push(format!("{}:\"{}\"", "\"memo_sqlite_path\"", json_escape(&self.memo_sqlite_path)));
         pairs.push(format!("{}:\"{}\"", "\"memo_store\"", json_escape(&self.memo_store)));
-        pairs.push(format!("{}:{}", "\"memory_capacity\"", self.memory_capacity));
-        pairs.push(format!("{}:\"{}\"", "\"sqlite_path\"", json_escape(&self.sqlite_path)));
         pairs.push(format!("{}:\"{}\"", "\"stateDir\"", json_escape(&self.state_dir)));
         pairs.push(format!("{}:\"{}\"", "\"title\"", json_escape(&self.title)));
         pairs.sort();
@@ -981,24 +981,24 @@ impl MemoWriteConfig {
 pub struct MemoServeConfig {
     /// Whether the rest driver starts
     pub driver_rest: bool,
-    /// Which MemoStore adapter to build, one of memory, sqlite
-    pub memo_store: String,
     /// How many memo rows the memory store holds before it refuses a new one
-    pub memory_capacity: i64,
+    pub memo_memory_capacity: i64,
+    /// The sqlite file the memo store opens
+    pub memo_sqlite_path: String,
+    /// Which MemoStore adapter to build, one of memo_memory, memo_sqlite
+    pub memo_store: String,
     /// The host and port the http driver binds
     pub rest_addr: String,
-    /// The sqlite file the memo store opens
-    pub sqlite_path: String,
 }
 
 impl std::fmt::Debug for MemoServeConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MemoServeConfig")
             .field("driver_rest", &self.driver_rest)
+            .field("memo_memory_capacity", &self.memo_memory_capacity)
+            .field("memo_sqlite_path", &self.memo_sqlite_path)
             .field("memo_store", &self.memo_store)
-            .field("memory_capacity", &self.memory_capacity)
             .field("rest_addr", &self.rest_addr)
-            .field("sqlite_path", &self.sqlite_path)
             .finish()
     }
 }
@@ -1011,10 +1011,10 @@ impl MemoServeConfig {
         known.insert("driver-rest", true);
         known.insert("home-dir", false);
         known.insert("memo-dir", false);
+        known.insert("memo-memory-capacity", false);
+        known.insert("memo-sqlite-path", false);
         known.insert("memo-store", false);
-        known.insert("memory-capacity", false);
         known.insert("rest-addr", false);
-        known.insert("sqlite-path", false);
         known.insert("state-dir", false);
 
         let flags = parse_flags(args, &known)?;
@@ -1061,6 +1061,30 @@ impl MemoServeConfig {
             argument: false,
         };
         from_memo_dir.read(&flags)?;
+        let from_memo_memory_capacity = Source {
+            key: "memo_memory_capacity",
+            flag: "memo-memory-capacity",
+            variable: "MEMO_MEMO_MEMORY_CAPACITY",
+            argument: false,
+        };
+        let raw_memo_memory_capacity: Option<String> = from_memo_memory_capacity.read(&flags)?
+            .or_else(|| file.memo_memory_capacity.clone());
+        let raw_memo_memory_capacity = match raw_memo_memory_capacity {
+            Some(v) => v,
+            None => "100".to_string(),
+        };
+        let from_memo_sqlite_path = Source {
+            key: "memo_sqlite_path",
+            flag: "memo-sqlite-path",
+            variable: "MEMO_MEMO_SQLITE_PATH",
+            argument: false,
+        };
+        let raw_memo_sqlite_path: Option<String> = from_memo_sqlite_path.read(&flags)?
+            .or_else(|| file.memo_sqlite_path.clone());
+        let raw_memo_sqlite_path = match raw_memo_sqlite_path {
+            Some(v) => v,
+            None => ":memory:".to_string(),
+        };
         let from_memo_store = Source {
             key: "memo_store",
             flag: "memo-store",
@@ -1071,19 +1095,7 @@ impl MemoServeConfig {
             .or_else(|| file.memo_store.clone());
         let raw_memo_store = match raw_memo_store {
             Some(v) => v,
-            None => "sqlite".to_string(),
-        };
-        let from_memory_capacity = Source {
-            key: "memory_capacity",
-            flag: "memory-capacity",
-            variable: "MEMO_MEMORY_CAPACITY",
-            argument: false,
-        };
-        let raw_memory_capacity: Option<String> = from_memory_capacity.read(&flags)?
-            .or_else(|| file.memory_capacity.clone());
-        let raw_memory_capacity = match raw_memory_capacity {
-            Some(v) => v,
-            None => "100".to_string(),
+            None => "memo_sqlite".to_string(),
         };
         let from_rest_addr = Source {
             key: "rest_addr",
@@ -1097,18 +1109,6 @@ impl MemoServeConfig {
             Some(v) => v,
             None => "127.0.0.1:0".to_string(),
         };
-        let from_sqlite_path = Source {
-            key: "sqlite_path",
-            flag: "sqlite-path",
-            variable: "MEMO_SQLITE_PATH",
-            argument: false,
-        };
-        let raw_sqlite_path: Option<String> = from_sqlite_path.read(&flags)?
-            .or_else(|| file.sqlite_path.clone());
-        let raw_sqlite_path = match raw_sqlite_path {
-            Some(v) => v,
-            None => ":memory:".to_string(),
-        };
         let from_state_dir = Source {
             key: "stateDir",
             flag: "state-dir",
@@ -1119,13 +1119,13 @@ impl MemoServeConfig {
 
         Ok(Self {
             driver_rest: parse_bool(&raw_driver_rest).map_err(|_| from_driver_rest.refuse(&flags, hidden("driver_rest", "bool")))?,
-            memo_store: raw_memo_store,
-            memory_capacity: raw_memory_capacity
+            memo_memory_capacity: raw_memo_memory_capacity
                 .trim()
                 .parse::<i64>()
-                .map_err(|_| from_memory_capacity.refuse(&flags, hidden("memory_capacity", "int")))?,
+                .map_err(|_| from_memo_memory_capacity.refuse(&flags, hidden("memo_memory_capacity", "int")))?,
+            memo_sqlite_path: raw_memo_sqlite_path,
+            memo_store: raw_memo_store,
             rest_addr: raw_rest_addr,
-            sqlite_path: raw_sqlite_path,
         })
     }
 
@@ -1133,10 +1133,10 @@ impl MemoServeConfig {
     pub fn json(&self) -> String {
         let mut pairs: Vec<String> = Vec::new();
         pairs.push(format!("{}:{}", "\"driver_rest\"", self.driver_rest));
+        pairs.push(format!("{}:{}", "\"memo_memory_capacity\"", self.memo_memory_capacity));
+        pairs.push(format!("{}:\"{}\"", "\"memo_sqlite_path\"", json_escape(&self.memo_sqlite_path)));
         pairs.push(format!("{}:\"{}\"", "\"memo_store\"", json_escape(&self.memo_store)));
-        pairs.push(format!("{}:{}", "\"memory_capacity\"", self.memory_capacity));
         pairs.push(format!("{}:\"{}\"", "\"rest_addr\"", json_escape(&self.rest_addr)));
-        pairs.push(format!("{}:\"{}\"", "\"sqlite_path\"", json_escape(&self.sqlite_path)));
         pairs.sort();
 
         // Built by hand rather than with format! so the generator never has to

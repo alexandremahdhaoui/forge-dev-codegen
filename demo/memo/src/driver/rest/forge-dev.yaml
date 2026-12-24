@@ -1,0 +1,14 @@
+name: memo
+kind: rest
+version: 0.1.0
+description: The server of the demo tool memo. The server stores a memo and the command show reads the memo.
+language: rust
+generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/rest-rust
+openapi:
+  specPath: ../../../api/memo.v1.yaml
+generate:
+  packageName: main
+  docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/forge-dev-codegen/refs/heads/main
+layout:
+  calls:
+    createMemo: { method: Memo.create }

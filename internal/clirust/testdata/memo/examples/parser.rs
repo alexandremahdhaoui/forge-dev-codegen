@@ -1,5 +1,7 @@
-use memo::cli::driver::command_line;
-use memo::cli::types::program::{Argument, Command, Program};
+#![allow(clippy::disallowed_macros, clippy::disallowed_methods, clippy::disallowed_types)]
+
+use memo::driver::cli::command_line;
+use memo::driver::cli::program::{Argument, Command, Program};
 
 static PROGRAM: Program = Program {
     name: "keys",

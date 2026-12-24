@@ -125,14 +125,14 @@ func TestTheDemoToolPassesTheFourLayerRunsAndTheLayoutCheck(t *testing.T) {
 }
 
 func TestADriverOfTheDemoToolNeverReachesAnAdapterPort(t *testing.T) {
-	for _, port := range []string{"crate::cli::port::show_reads::ShowReads", "crate::cli::port::run::Run", "crate::port::memo_store::MemoStore"} {
+	for _, port := range []string{"crate::port::show_reads::ShowReads", "crate::port::run::Run", "crate::port::memo_store::MemoStore"} {
 		root := copyOfMemo(t)
-		appendTo(t, root, "src/cli/driver/zz_generated_show_driver.rs", "\npub type Planted = dyn "+port+";\n")
+		appendTo(t, root, "src/driver/cli/mod.rs", "\npub type Planted = dyn "+port+";\n")
 
 		text := layerFailuresOf(t, root)
 		t.Log(text)
 
-		for _, want := range []string{"the feature layer-driver\n", "src/cli/driver/zz_generated_show_driver.rs", "configured out"} {
+		for _, want := range []string{"the feature layer-driver\n", "src/driver/cli/mod.rs", "configured out"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("the port %s gives no %q", port, want)
 			}
@@ -148,7 +148,7 @@ func TestAControllerOfTheDemoToolThatWritesAFileItselfIsRefusedWithTheKindThatDo
 	const planted = "\npub fn planted() -> std::io::Result<()> {\n    std::fs::write(\"planted\", \"\")\n}\n"
 
 	root := copyOfMemo(t)
-	appendTo(t, root, "src/cli/controller/write_controller.rs", planted)
+	appendTo(t, root, "src/controller/write_controller.rs", planted)
 
 	cmd := exec.Command("cargo", "clippy", "--all-targets", "--", "-D", "warnings")
 	cmd.Dir = root
@@ -172,7 +172,7 @@ func TestAControllerOfTheDemoToolThatComparesASecretWithTheCrateOfTheAdaptersIsR
 
 	withCrate := func(dependency, feature string) string {
 		root := copyOfMemo(t)
-		appendTo(t, root, "src/cli/controller/write_controller.rs", planted)
+		appendTo(t, root, "src/controller/write_controller.rs", planted)
 
 		manifest, err := os.ReadFile(filepath.Join(root, "Cargo.toml"))
 		if err != nil {
@@ -190,7 +190,7 @@ func TestAControllerOfTheDemoToolThatComparesASecretWithTheCrateOfTheAdaptersIsR
 	text := layerFailuresOf(t, withCrate(`aws-lc-rs = { version = "1", optional = true }`, `"dep:aws-lc-rs", `))
 	t.Log(text)
 
-	for _, want := range []string{"the feature layer-controller\n", "src/cli/controller/write_controller.rs", "aws_lc_rs"} {
+	for _, want := range []string{"the feature layer-controller\n", "src/controller/write_controller.rs", "aws_lc_rs"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the layer check prints no %q", want)
 		}
@@ -203,9 +203,9 @@ func TestAControllerOfTheDemoToolThatComparesASecretWithTheCrateOfTheAdaptersIsR
 }
 
 func TestAHandmadeAdapterOfTheDemoToolIsRefused(t *testing.T) {
-	const adapter = `use crate::cli::port::failure::ReadError;
-use crate::cli::port::show_reads::ShowReads;
-use crate::cli::types::run::{FileContent, ReadFile};
+	const adapter = `use crate::port::failure::ReadError;
+use crate::port::show_reads::ShowReads;
+use crate::types::run::{FileContent, ReadFile};
 
 pub struct Planted;
 
@@ -217,10 +217,9 @@ impl ShowReads for Planted {
 `
 
 	for file, wants := range map[string][]string{
-		"src/cli/adapter/planted.rs":             {"rust-hand-written-adapter src/cli/adapter/planted.rs", "rust-file-not-mounted"},
-		"src/adapter/planted.rs":                 {"rust-hand-written-adapter src/adapter/planted.rs", "rust-file-not-mounted"},
-		"src/cli/controller/show_controller.rs":  {"rust-hand-written-adapter src/cli/controller/show_controller.rs"},
-		"src/cli/controller/write_controller.rs": {"rust-hand-written-adapter src/cli/controller/write_controller.rs"},
+		"src/adapter/planted.rs":             {"rust-hand-written-adapter src/adapter/planted.rs", "rust-file-not-mounted"},
+		"src/controller/show_controller.rs":  {"rust-hand-written-adapter src/controller/show_controller.rs"},
+		"src/controller/write_controller.rs": {"rust-hand-written-adapter src/controller/write_controller.rs"},
 	} {
 		t.Run(file, func(t *testing.T) {
 			root := copyOfMemo(t)

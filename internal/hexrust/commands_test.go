@@ -1,0 +1,200 @@
+package hexrust_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+)
+
+const (
+	mainOfTheTool = "src/bin/zz_generated_memo.rs"
+	commands      = "src/driver/cli/cli.yaml"
+)
+
+func toolWith(t *testing.T, changes ...[3]string) (map[string]string, error) {
+	t.Helper()
+
+	root := t.TempDir()
+
+	for _, file := range []string{
+		"Cargo.toml", "controllers.yaml", "wiring.yaml", "forge-dev.yaml", "api/memo.v1.yaml",
+		"src/driver/cli/forge-dev.yaml", commands, "src/driver/rest/forge-dev.yaml",
+	} {
+		programtest.Write(t, root, file, programtest.Read(t, "../../demo/memo", file))
+	}
+
+	for _, change := range changes {
+		programtest.Change(t, root, change[0], change[1], change[2])
+	}
+
+	for _, cell := range []string{"driver/cli", "driver/rest"} {
+		files, err := programtest.GenerateCell(t, root, cell)
+		if err != nil {
+			t.Fatalf("generating %s: %v", cell, err)
+		}
+
+		for path, content := range files {
+			programtest.Write(t, root, path, content)
+		}
+	}
+
+	return programtest.GenerateRoot(t, root)
+}
+
+func functionOf(t *testing.T, files map[string]string, command string) string {
+	t.Helper()
+
+	_, body, found := strings.Cut(files[mainOfTheTool], "fn run_"+command+"(")
+	if !found {
+		t.Fatalf("main has no function for the command %s\n%s", command, files[mainOfTheTool])
+	}
+
+	body, _, _ = strings.Cut(body, "\n}\n")
+
+	return body
+}
+
+func TestAToolWithAServerGetsTheCommandServeAndEachCommandGetsItsOwnKeys(t *testing.T) {
+	files, err := toolWith(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []string{
+		"      x-commands:\n      - preview\n      - show\n      - write\n      - serve\n",
+		"        memoDir:\n          default: '{homeDir}/memos'\n          description: Directory that holds the memos\n          minLength: 1\n          type: string\n" +
+			"          x-commands:\n          - preview\n          - show\n          - write\n          x-env: MEMO_MEMO_DIR\n          x-general: true\n",
+		"        text:\n          description: Text of the memo\n          type: string\n          x-commands:\n          - preview\n          - write\n",
+		"        rest_addr:\n",
+	} {
+		if !strings.Contains(files[hexrust.ConfigSpecFile], want) {
+			t.Errorf("the config spec misses\n%s\n%s", want, files[hexrust.ConfigSpecFile])
+		}
+	}
+
+	for _, want := range []string{`"show" => run_show(arguments),`, `"serve" => run_serve(arguments).await,`, `memo::config::MemoShowConfig::load(arguments)`} {
+		if !strings.Contains(files[mainOfTheTool], want) {
+			t.Errorf("main misses %s\n%s", want, files[mainOfTheTool])
+		}
+	}
+}
+
+func TestACommandBuildsOnlyTheControllerThatItCalls(t *testing.T) {
+	files, err := toolWith(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for command, test := range map[string]struct{ has, lacks []string }{
+		"show":    {[]string{"ShowControllerImpl", "MemoSqlite", "StateControllerImpl"}, []string{"WriteControllerImpl", "MemoControllerImpl"}},
+		"write":   {[]string{"WriteControllerImpl", "WriteSaveChangesImpl", ".perform(&input, force)"}, []string{"MemoSqlite", "ShowControllerImpl"}},
+		"preview": {[]string{"WriteControllerImpl", ".preview(&input)"}, []string{"force", "MemoSqlite"}},
+		"serve":   {[]string{"MemoControllerImpl"}, []string{"ShowControllerImpl", "WriteControllerImpl", "StateControllerImpl", "memo_dir"}},
+	} {
+		body := functionOf(t, files, command)
+
+		for _, want := range test.has {
+			if !strings.Contains(body, want) {
+				t.Errorf("the command %s misses %s\n%s", command, want, body)
+			}
+		}
+
+		for _, unwanted := range test.lacks {
+			if strings.Contains(body, unwanted) {
+				t.Errorf("the command %s holds %s\n%s", command, unwanted, body)
+			}
+		}
+	}
+}
+
+func TestOnlyACommandThatReadsASecretHidesAWrongNameOfAnAdapterAndTellsItsSecretToTheScreen(t *testing.T) {
+	const (
+		hidden = `"building MemoStore: the value names no adapter and is hidden, the adapters are memo_memory, memo_sqlite"`
+		shown  = `"building MemoStore: {other:?} names no adapter, the adapters are memo_memory, memo_sqlite"`
+	)
+
+	secret := [][3]string{
+		{commands, "title: { type: string, default: today,", "title: { type: string, x-secret: true,"},
+		{"controllers.yaml", "Title: { title: string }", "Title: { title: { type: string, x-secret: true } }"},
+		{"controllers.yaml", "    title: string\n", "    title: { type: string, x-secret: true }\n"},
+	}
+
+	for name, test := range map[string]struct {
+		changes [][3]string
+		wants   []string
+	}{
+		"an open title":  {nil, []string{shown, "Screen::new(None)"}},
+		"a secret title": {secret, []string{hidden, "Screen::new(Some(vec![config.title.clone()]))"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files, err := toolWith(t, test.changes...)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			body := functionOf(t, files, "show")
+
+			for _, want := range test.wants {
+				if !strings.Contains(body, want) {
+					t.Errorf("the command misses %s\n%s", want, body)
+				}
+			}
+		})
+	}
+
+	files, err := toolWith(t, secret...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := "Screen::new(Some(vec![config.api_token.clone(), config.title.clone()]))"; !strings.Contains(functionOf(t, files, "write"), want) {
+		t.Errorf("the screen of a command with two secrets misses one of them\n%s", functionOf(t, files, "write"))
+	}
+}
+
+func TestAToolWithoutAServerAndWithoutAPortOfAStoreNeedsNoAsyncRuntime(t *testing.T) {
+	root := programtest.Copy(t, "../clirust/testdata/greeter")
+
+	for path, content := range programtest.Build(t, root) {
+		if strings.HasSuffix(path, ".rs") && (strings.Contains(content, "tokio") || strings.Contains(content, "serve")) {
+			t.Errorf("%s names a server\n%s", path, content)
+		}
+	}
+}
+
+func TestAToolThatDoesNotFitItsProgramIsRefusedByName(t *testing.T) {
+	for name, test := range map[string]struct {
+		changes [][3]string
+		want    string
+	}{
+		"two names for one program": {
+			[][3]string{{"src/driver/cli/forge-dev.yaml", "name: memo\n", "name: memos\n"}},
+			`wiring the commands: the cell "cli" names the program "memos" and the wiring names the binary "memo", give both one name`,
+		},
+		"a method that no command and no server calls": {
+			[][3]string{{commands, "  show:\n    description: \"Print a memo of the directory\\r\\nor of the server\"\n    arguments: [title]\n    calls: Show.find\n    print: \"{text}\"\n", ""}},
+			"no driver calls Show.find, remove the method from controllers.yaml or call it in a driver",
+		},
+		"a setting that nobody uses": {
+			[][3]string{{"controllers.yaml", "  homeDir: {", "  cacheDir: { type: string, format: directory, default: /a, description: a }\n  homeDir: {"}},
+			`setting "cacheDir": no port and no default of another setting uses it`,
+		},
+		"a parameter with the key of an adapter": {
+			[][3]string{
+				{commands, "  mood: {", "  memoStore: { type: string, default: a, description: a }\n  mood: {"},
+				{commands, "arguments: [title]", "arguments: [title, memoStore]"},
+				{"controllers.yaml", "Title: {", "Title: { memoStore: string,"},
+			},
+			`the environment variable MEMO_MEMO_STORE already belongs to key "memoStore"`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := toolWith(t, test.changes...)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("got  %v\nwant %s", err, test.want)
+			}
+		})
+	}
+}

@@ -37,16 +37,14 @@ const (
 	loader   = "zz_generated_config_spec.yaml"
 	writer   = "src/controller/write_controller.rs"
 	shower   = "src/controller/show_controller.rs"
+	program  = "controllers.yaml"
+
+	readsTheDirectory = "      - { kind: readFile, spec: { directory: memoDir } }\n"
+	writes            = "      - { kind: writeFile, spec: { directory: memoDir } }\n"
+	withTheProgram    = "      - { kind: gitFetch, spec: { program: gitPath, repository: memoDir } }\n"
 )
 
-var placesInTheDemo = map[string]string{
-	commands:                        "src/cli/cli.yaml",
-	cases:                           cases,
-	"src/driver/cli/forge-dev.yaml": "src/cli/forge-dev.yaml",
-	loader:                          loader,
-	writer:                          "src/cli/controller/write_controller.rs",
-	shower:                          "src/cli/controller/show_controller.rs",
-}
+var filesOfTheDemo = []string{program, commands, cases, "src/driver/cli/forge-dev.yaml", loader, writer, shower}
 
 type edit struct{ file, before, after string }
 
@@ -57,8 +55,8 @@ func toolWith(t *testing.T, edits ...edit) string {
 
 	root := t.TempDir()
 
-	for file, place := range placesInTheDemo {
-		content, err := os.ReadFile(filepath.Join(demoTool, place))
+	for _, file := range filesOfTheDemo {
+		content, err := os.ReadFile(filepath.Join(demoTool, file))
 		if err != nil {
 			t.Fatalf("reading %s: %v", file, err)
 		}
@@ -118,103 +116,105 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 		want  string
 	}{
 		"a command": {
-			[]edit{{commands, "  show:\n", "  hello:\n    description: Print one word\n  show:\n"}},
-			commands + ":14:3", "no case proves the command hello\n",
+			[]edit{{commands, "  show:\n", "  hello:\n    description: Print one word\n    arguments: [title]\n    calls: Show.find\n    print: \"{text}\"\n  show:\n"}},
+			commands + ":11:3", "no case proves the command hello\n",
 		},
 		"a parameter that only appears with its default": {
 			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\ntitle: today\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
-			commands + ":9:3", "no case proves the parameter title of the command show\n",
+			commands + ":6:3", "no case proves the parameter title of the command show\n",
 		},
 		"a parameter that only a refusal reads": {
 			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
-			commands + ":9:3", "no case proves the parameter title of the command show\n",
+			commands + ":6:3", "no case proves the parameter title of the command show\n",
 		},
 		"a parameter of a run that only prints the help": {
 			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\n"}, {cases, "run: [show]", "run: [show, friday, --help]"}},
-			commands + ":9:3", "no case proves the parameter title of the command show\n",
+			commands + ":6:3", "no case proves the parameter title of the command show\n",
 		},
 		"a parameter in a config file that the run itself writes": {
 			[]edit{
 				withoutTheArgument,
-				{cases, "homeDir/.config/memo/config.yaml: \"memoStore: memory\\ntitle: friday\\n\", ", ""},
+				{cases, "homeDir/.config/memo/config.yaml: \"memoStore: memo_memory\\ntitle: friday\\n\", ", ""},
 				{cases, "{ stdout: \"call the bank\\n\" }", "{ stdout: \"call the bank\\n\", files: { homeDir/.config/memo/config.yaml: \"title: friday\\n\" } }"},
 			},
-			commands + ":9:3", "no case proves the parameter title of the command show\n",
+			commands + ":6:3", "no case proves the parameter title of the command show\n",
 		},
 		"a parameter that is the value of another parameter": {
 			[]edit{{cases, "--text=call the bank, --title=friday, --force]", "--text, --title=friday, --force]"}},
-			commands + ":9:3", "no case proves the parameter title of the command write\n",
+			commands + ":6:3", "no case proves the parameter title of the command write\n",
 		},
 		"a parameter that only another command reads": {
 			[]edit{{cases, ", --title=friday, --force]", ", --force]"}},
-			commands + ":9:3", "no case proves the parameter title of the command write\n",
+			commands + ":6:3", "no case proves the parameter title of the command write\n",
 		},
 		"a new parameter": {
-			[]edit{{commands, "  title: {", "  short: { type: boolean, default: false, description: Print less }\n  title: {"}, {commands, "arguments: [title]", "arguments: [title]\n    parameters: [short]"}},
-			commands + ":9:3", "no case proves the parameter short of the command show\n",
+			[]edit{{commands, "  title: {", "  short: { type: boolean, default: false, description: Print less }\n  title: {"}, {commands, "arguments: [title]", "arguments: [title]\n    parameters: [short]"}, {program, "Title: {", "Title: { short: boolean,"}},
+			commands + ":6:3", "no case proves the parameter short of the command show\n",
 		},
 		"a duration that is the default in other words": {
 			[]edit{
 				{commands, "  tags: {", "  pause: { type: string, format: duration, default: 1h, description: Time to wait }\n  tags: {"},
 				{commands, "arguments: [title]", "arguments: [title]\n    parameters: [pause]"},
 				{cases, "run: [show]", "run: [show, --pause=60m]"},
+				{program, "Title: {", "Title: { pause: integer,"},
 			},
-			commands + ":7:3", "no case proves the parameter pause of the command show\n",
+			commands + ":4:3", "no case proves the parameter pause of the command show\n",
 		},
 		"a number that is the default in other words": {
 			[]edit{
 				{commands, "  tags: {", "  most: { type: integer, default: 2000000, description: Longest text }\n  tags: {"},
 				{commands, "arguments: [title]", "arguments: [title]\n    parameters: [most]"},
 				{cases, "\\ntitle: friday\\n", "\\ntitle: friday\\nmost: 2000000\\n"},
+				{program, "Title: {", "Title: { most: integer,"},
 			},
-			commands + ":7:3", "no case proves the parameter most of the command show\n",
+			commands + ":4:3", "no case proves the parameter most of the command show\n",
 		},
 		"a parameter of a program": {
 			[]edit{
-				{commands, "  homeDir: {", "  gitPath: { type: string, format: program, default: git, description: Path of git }\n  homeDir: {"},
-				{commands, "    ports:\n", "    ports:\n      - { kind: gitFetch, spec: { program: gitPath, repository: memoDir } }\n"},
+				{program, "  homeDir: {", "  gitPath: { type: string, format: program, default: git, description: Path of git }\n  homeDir: {"},
+				{program, readsTheDirectory, withTheProgram + readsTheDirectory},
 			},
-			commands + ":4:3", "no case proves the parameter gitPath of the command show\n",
+			program + ":3:3", "no case proves the parameter gitPath of the command show\n",
 		},
 		"a program that only a text names": {
 			[]edit{
-				{commands, "  homeDir: {", "  gitPath: { type: string, format: program, default: git, description: Path of git }\n  homeDir: {"},
-				{commands, "    ports:\n", "    ports:\n      - { kind: gitFetch, spec: { program: gitPath, repository: memoDir } }\n"},
+				{program, "  homeDir: {", "  gitPath: { type: string, format: program, default: git, description: Path of git }\n  homeDir: {"},
+				{program, readsTheDirectory, withTheProgram + readsTheDirectory},
 				{cases, "run: [show]", "run: [show, \"{gitPath}\"]"},
 				{cases, "stdout: \"call the bank\\n\"", "stdout: \"{gitPath}\\n\""},
 			},
-			commands + ":4:3", "no case proves the parameter gitPath of the command show\n",
+			program + ":3:3", "no case proves the parameter gitPath of the command show\n",
 		},
 		"the config file": {
 			[]edit{
-				{cases, "homeDir/.config/memo/config.yaml: \"memoStore: memory\\ntitle", "homeDir/other.yaml: \"memoStore: memory\\ntitle"},
-				{cases, "homeDir/.config/memo/config.yaml: \"sqlitePath", "homeDir/other.yaml: \"sqlitePath"},
+				{cases, "homeDir/.config/memo/config.yaml: \"memoStore: memo_memory\\ntitle", "homeDir/other.yaml: \"memoStore: memo_memory\\ntitle"},
+				{cases, "homeDir/.config/memo/config.yaml: \"memoSqlitePath", "homeDir/other.yaml: \"memoSqlitePath"},
 				{cases, "run: [show]", "run: [show, friday]"},
 			},
-			commands + ":3:3", "no case proves the parameter configFile\n",
+			program + ":2:3", "no case proves the parameter configFile\n",
 		},
 		"a value of an enum": {
-			[]edit{{commands, "enum: [calm, loud]", "enum: [calm, loud, sad]"}},
-			commands + ":6:44", "no case proves the value sad of the parameter mood of the command write\n",
+			[]edit{{commands, "enum: [calm, loud]", "enum: [calm, loud, sad]"}, {program, "enum: [calm, loud]", "enum: [calm, loud, sad]"}},
+			commands + ":3:44", "no case proves the value sad of the parameter mood of the command write\n",
 		},
 		"a value of an enum that no command prints any more": {
 			[]edit{{cases, ", --mood=loud", ""}},
-			commands + ":6:38", "no case proves the value loud of the parameter mood of the command write\n",
+			commands + ":3:38", "no case proves the value loud of the parameter mood of the command write\n",
 		},
 		"an error": {
 			[]edit{{cases, "write_refuses_a_memo_without_a_text:\n" + noText, ""}},
-			commands + ":27:3", "no case proves the error memoHasNoText\n",
+			program + ":35:3", "no case proves the error memoHasNoText\n",
 		},
 		"a change": {
-			[]edit{{commands, "      - { kind: writeFile, spec: { directory: memoDir } }\n", "      - { kind: writeFile, spec: { directory: memoDir } }\n      - { kind: writeFile, spec: { directory: homeDir } }\n"}},
-			commands + ":26:9", "no case proves the change writeFile in homeDir of the command write\n",
+			[]edit{{program, writes, writes + "      - { kind: writeFile, spec: { directory: homeDir } }\n"}},
+			program + ":32:9", "no case proves the change writeFile in homeDir of the command write\n",
 		},
 		"a change that only the content of a file names": {
 			[]edit{
-				{commands, "      - { kind: writeFile, spec: { directory: memoDir } }\n", "      - { kind: writeFile, spec: { directory: memoDir } }\n      - { kind: writeFile, spec: { directory: homeDir } }\n"},
+				{program, writes, writes + "      - { kind: writeFile, spec: { directory: homeDir } }\n"},
 				{cases, "  + buy bread", "  + create {homeDir}/"},
 			},
-			commands + ":26:9", "no case proves the change writeFile in homeDir of the command write\n",
+			program + ":32:9", "no case proves the change writeFile in homeDir of the command write\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -267,7 +267,6 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 
 func TestTheExampleNamesTheServerTheModesAndACommandThatReallyRefuses(t *testing.T) {
 	const (
-		writes  = "      - { kind: writeFile, spec: { directory: memoDir } }\n"
 		managed = writes + "      - { kind: writeManagedFile, spec: { directory: homeDir } }\n"
 		removes = writes + "      - { kind: removeManagedFile, spec: { directory: homeDir } }\n"
 		unknown = "  expect: { exit: 1, stderr: \"memo: running show: no memo has the title \\\"friday\\\"\\n\" }\n"
@@ -284,24 +283,23 @@ func TestTheExampleNamesTheServerTheModesAndACommandThatReallyRefuses(t *testing
 			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
 			"parameter title of the command show",
 			`    The command show also reads MemoStore of the server, and these flags choose and fill it:
-      --memo-store: Which MemoStore adapter to build, one of memory, sqlite
-      --memory-capacity: How many memo rows the memory store holds before it refuses a new one
-      --sqlite-path: `,
+      --memo-memory-capacity: How many memo rows the memory store holds before it refuses a new one
+      --memo-sqlite-path: `,
 		},
 		"an argument": {
 			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
 			"parameter title of the command show", "show_reads_title:\n  run: [\"show\", \"<REPLACE text>\"]\n",
 		},
 		"an argument behind another argument": {
-			[]edit{{commands, "arguments: [title]", "arguments: [title, mood]"}},
+			[]edit{{commands, "arguments: [title]", "arguments: [title, mood]"}, {program, "Title: {", "Title: { mood: Mood,"}},
 			"value loud of the parameter mood of the command show", "show_reads_mood_loud:\n  run: [\"show\", \"<REPLACE text>\", \"loud\"]\n",
 		},
 		"a managed file": {
-			[]edit{{commands, writes, managed}}, "change writeManagedFile in homeDir",
+			[]edit{{program, writes, managed}}, "change writeManagedFile in homeDir",
 			"    files:\n      homeDir/<REPLACE name of a file>: \"<REPLACE text of the file>\\n\"\n    modes:\n      homeDir/<REPLACE name of a file>: \"<REPLACE mode of the file, or remove modes when it is 644>\"\n",
 		},
 		"a managed file that goes away": {
-			[]edit{{commands, writes, removes}}, "change removeManagedFile in homeDir",
+			[]edit{{program, writes, removes}}, "change removeManagedFile in homeDir",
 			"  after: <REPLACE the case that writes the file>\n  run: [\"write\", \"--api-token=<REPLACE text with at least 8 characters>\", \"--text=<REPLACE text>\", \"--force\"]\n  expect:\n    stdout: \"remove managed {homeDir}/<REPLACE the rest of the list>\\nDone\\n\"\n    files:\n      homeDir/<REPLACE name of a file>:\n",
 		},
 		"an error of the command show": {
@@ -311,8 +309,8 @@ func TestTheExampleNamesTheServerTheModesAndACommandThatReallyRefuses(t *testing
 			[]edit{{cases, noText, silent}}, "error memoHasNoText", "write_refuses_memo_has_no_text:\n  run: [\"write\", ",
 		},
 		"an error that no controller returns": {
-			[]edit{{cases, unknown, silent}, {shower, "CommandError::memo_is_unknown(", "other("}}, "error memoIsUnknown",
-			"    No controller names CommandError::memo_is_unknown, so no command refuses with this error yet.\n",
+			[]edit{{cases, unknown, silent}, {shower, "ControllerError::memo_is_unknown(", "other("}}, "error memoIsUnknown",
+			"    No controller names ControllerError::memo_is_unknown, so no command refuses with this error yet.\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

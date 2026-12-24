@@ -191,20 +191,15 @@ func (e DeclaredError) CheckBeside(earlier []DeclaredError) error {
 }
 
 func (e DeclaredError) check() error {
-	if strings.ContainsFunc(e.Message, unicode.IsControl) {
-		return fmt.Errorf("the message holds a line break or another control character")
-	}
-
-	fixed := errorValue.ReplaceAllString(e.Message, "")
-	if strings.ContainsAny(fixed, "{}") {
-		return fmt.Errorf("the message holds a brace that surrounds no name, a value is written as {title}")
+	if _, _, err := ReadPattern("message", e.Message); err != nil {
+		return err
 	}
 
 	if strings.Contains(e.Message, chainSeparator) {
 		return fmt.Errorf("the message holds %q, which separates the parts of an error chain", chainSeparator)
 	}
 
-	if !strings.ContainsFunc(fixed, unicode.IsLetter) {
+	if !strings.ContainsFunc(errorValue.ReplaceAllString(e.Message, ""), unicode.IsLetter) {
 		return fmt.Errorf("the message %q holds no word of its own", e.Message)
 	}
 

@@ -171,18 +171,18 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{ end }}{{ end -}}
 
 {{- define "controllers" }}{{ range .Controllers }}
-{{- with .Reads }}
+{{- with .Settings }}
     let {{ .Var }} = {{ .Name }}Settings {
-{{- range .Settings }}
+{{- range .Fields }}
         {{ .Name }}: {{ .Expr }},
 {{- end }}
     };
 {{- end }}
     let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> =
         Arc::new({{ .Impl }}::new({{ .PortsType }} {
-{{- with .Reads }}
-            reads: Arc::new({{ .Name }}ReadsSystem::new({{ .Var }})),
-{{- end }}
+{{- with .Settings }}{{ if .Reads }}
+            reads: Arc::new({{ .Name }}ReadsSystem::new({{ .Var }}{{ if .Kept }}.clone(){{ end }})),
+{{- end }}{{ end }}
 {{- range .PortVars }}
             {{ . }}: {{ . }}.clone(),
 {{- end }}
