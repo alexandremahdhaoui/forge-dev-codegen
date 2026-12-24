@@ -208,6 +208,8 @@ file, starts a program or reads the clock, and its adapter is generated.
 
 A method has the keys `input`, `answer`, `stream`, `subject` and `changes`. A
 method with `subject: true` gets the person who logged in as its first argument.
+An answer is a name below `types`, a list of one or `boolean`. Only the event
+`match` of lsp-rust calls a method with the answer `boolean`.
 A method with `changes: true` returns a list of changes, and only a command can
 show this list and ask before anything changes. Every method needs a driver that
 calls the method.

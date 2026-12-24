@@ -30,7 +30,14 @@ controllers:
         spec:
           directory: menuDir
     methods:
-      checkDocument:
+      checkPrices:
+        input: Document
+        answer:
+          list: Finding
+      isCopy:
+        input: Document
+        answer: boolean
+      warnInCopy:
         input: Document
         answer:
           list: Finding

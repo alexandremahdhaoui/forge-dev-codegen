@@ -51,6 +51,9 @@ controllers:
       dim: { input: Room }
       greet: { input: Guest, answer: Answer }
       hide: { input: Vault }
+      isNew:
+        input: Guest
+        answer: boolean
       list: { input: Guest, answer: { list: Answer } }
       mine: { subject: true, answer: Answer }
       ping: { answer: Answer }
@@ -126,10 +129,11 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 
 	for name, test := range map[string]struct{ old, new, want string }{
 		"a command without a method":                {"    calls: Greeting.greet\n", "", `command "greet": calls is missing, name the method that the command runs, such as calls: Controller.method`},
-		"a method that does not exist":              {"Greeting.greet", "Greeting.gret", `command "greet": calls: controller Greeting has no method gret, the methods are dim, greet, hide, list, mine, ping, say, watch`},
+		"a method that does not exist":              {"Greeting.greet", "Greeting.gret", `command "greet": calls: controller Greeting has no method gret, the methods are dim, greet, hide, isNew, list, mine, ping, say, watch`},
 		"a controller that does not exist":          {"Greeting.greet", "Greting.greet", `command "greet": calls: controllers.yaml has no controller Greting, the controllers are Greeting`},
 		"a method that needs a subject":             {"Greeting.greet", "Greeting.mine", `command "greet": Greeting.mine needs a subject, and a command has no ticket`},
 		"a method that answers a stream":            {"Greeting.greet", "Greeting.watch", `command "greet": Greeting.watch answers a stream, and a command prints one finished answer`},
+		"a method that answers a boolean":           {"Greeting.greet", "Greeting.isNew", `command "greet": Greeting.isNew answers boolean, and print shows the fields of an answer, answer a name below types`},
 		"an answer that nobody prints":              {"    print: \"{text}\"\n", "", `command "greet": print is missing, Greeting.greet answers Answer, and print gives the line of the terminal, such as print: "{isNew}"`},
 		"a line for a method without an answer":     {"Greeting.greet", "Greeting.say", `command "greet": it carries print, and Greeting.say answers nothing`},
 		"a line with an unknown field":              {"{text}", "{txt}", `command "greet": print names {txt}, the fields of Answer are code, guest, isNew, text, topic`},

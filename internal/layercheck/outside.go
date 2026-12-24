@@ -96,8 +96,8 @@ func wrongCall(crate cargocrate.Crate, read message) string {
 	isWorkOfAPort := strings.HasPrefix(reason, workOfAPort)
 
 	if !isIn(goldenpath.UtilDirectory) &&
-		!(isWorkOfAPort && isIn(goldenpath.DriverDirectory)) &&
-		!(isWorkOfAPort && isIn(goldenpath.AdapterDirectory) && !isGenerated(crate, file)) {
+		(!isWorkOfAPort || !isIn(goldenpath.DriverDirectory)) &&
+		(!isWorkOfAPort || !isIn(goldenpath.AdapterDirectory) || isGenerated(crate, file)) {
 		return ""
 	}
 

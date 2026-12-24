@@ -96,7 +96,7 @@ use std::sync::Arc;
 
 use rust_lsp_common::controller::LanguageController;
 use rust_lsp_common::driver::{CallError, ControllerCalls, ServeError};
-use rust_lsp_common::types::document::{ {{- if .Described }}DescribedBy, {{ end }}Document, FileKind{{ range .Events }}, {{ .Answer }}{{ end }}};
+use rust_lsp_common::types::document::{ {{- if .Described }}DescribedBy, {{ end }}Document, FileKind{{ if .Answers "Findings" }}, Finding{{ end }}{{ if .Answers "Names" }}, Name{{ end }}};
 
 use crate::controller::{ {{- range $i, $c := .Controllers }}{{ if $i }}, {{ end }}{{ $c.Trait }}{{ end }}};
 
@@ -160,6 +160,17 @@ impl ControllerCalls for Calls {
 {{- range $i, $event := .Events }}
 {{- if $i }}
 {{ end }}
+{{- if not .Answer }}
+    fn {{ .Function }}(&self, document: &Document) -> Result<Option<String>, CallError> {
+{{- range .Calls }}
+        if {{ .Call }}? {
+            return Ok(Some({{ quote .Kind }}.to_string()));
+        }
+{{ end }}
+        Ok(None)
+    }
+{{- continue }}
+{{- end }}
     fn {{ .Function }}(&self, kind: &str, document: &Document) -> Result<Vec<{{ .Answer }}>, CallError> {
         let answer = match kind {
 {{- range .Calls }}

@@ -63,25 +63,29 @@ func checkRefusals(t *testing.T, changes map[string]change) {
 func TestAWrongSpecIsRefusedByName(t *testing.T) {
 	const (
 		menu  = "      - menu.yaml\n"
-		check = "      check: Menu.checkDocument\n"
+		check = "      checkOnSave: Menu.checkPrices\n"
+		match = "      match: Menu.isCopy\n"
 	)
 
 	checkRefusals(t, map[string]change{
 		"an unknown key of the file":          {document, "documents:", "old: {}\ndocuments:", `unknown key "old", the keys are documents`},
 		"an unknown key of a document":        {document, "schema: Menu", "shema: Menu", `unknown key "shema"`},
-		"a document without files":            {document, "    files:\n" + menu, "", "documents.menu: files is missing"},
+		"a document that fits no file":        {document, match, "", "documents.copy: files and calls.match are missing, so no file belongs to this kind, write patterns such as menu.yaml or weeks/*.yaml below files"},
 		"an absolute pattern":                 {document, menu, "      - /menu.yaml\n", `documents.menu: files names "/menu.yaml", a pattern is a path below the root`},
 		"a pattern above the project":         {document, menu, "      - ../menu.yaml\n", "a pattern is a path below the root"},
 		"a pattern for all directories":       {document, menu, "      - \"**/menu.yaml\"\n", "* stands for text inside one name"},
 		"one pattern for two documents":       {document, menu, "      - weeks/*.yaml\n", `documents.week: files names "weeks/*.yaml", and documents.menu names the same pattern`},
 		"an unknown schema":                   {document, "schema: Menu", "schema: Menus", "documents.menu: schema is Menus, the schemas of the OpenAPI document are Dish, Menu, Spec, Week"},
 		"a schema without an OpenAPI file":    {cellFile, "openapi:\n  specPath: ../../../api/menu.v1.yaml\n", "", "forge-dev.yaml names no document with schemas below openapi.specPath"},
-		"a document that checks nothing":      {document, "    schema: Menu\n    calls:\n" + check, "", "documents.menu: schema and calls are missing"},
-		"an unknown event":                    {document, "check: Menu", "chek: Menu", "documents.menu.calls names the unknown event chek, the events are check, names"},
-		"an unknown controller":               {document, "Menu.checkDocument", "Menus.checkDocument", "documents.menu.calls.check: controllers.yaml has no controller Menus, the controllers are Menu"},
-		"an unknown method":                   {document, "Menu.checkDocument", "Menu.checkDocumnt", "controller Menu has no method checkDocumnt, the methods are checkDocument, guests, listGuests"},
-		"a method with the wrong answer":      {document, "Menu.checkDocument", "Menu.guests", "documents.menu.calls.check: the type Name has not every field that the editor needs"},
-		"a method without an input":           {document, "Menu.checkDocument", "Menu.listGuests", "Menu.listGuests takes no input, and the event hands over a document with path and text"},
+		"a document that checks nothing":      {document, "    schema: Menu\n    calls:\n" + check, "", "documents.menu: schema, calls.check and calls.checkOnSave are missing, so the server would check nothing"},
+		"a copy that checks nothing":          {document, "      check: Menu.warnInCopy\n", "", "documents.copy: schema, calls.check and calls.checkOnSave are missing, so the server would check nothing"},
+		"an unknown event":                    {document, "checkOnSave: Menu", "checkOnSav: Menu", "documents.menu.calls names the unknown event checkOnSav, the events are match, check, checkOnSave, names"},
+		"an unknown controller":               {document, "Menu.checkPrices", "Menus.checkPrices", "documents.menu.calls.checkOnSave: controllers.yaml has no controller Menus, the controllers are Menu"},
+		"an unknown method":                   {document, "Menu.checkPrices", "Menu.checkPrizes", "controller Menu has no method checkPrizes, the methods are checkPrices, guests, isCopy, listGuests, warnInCopy"},
+		"a method with the wrong answer":      {document, "Menu.checkPrices", "Menu.guests", "documents.menu.calls.checkOnSave: the type Name has not every field that the editor needs"},
+		"a question with a list as answer":    {document, "match: Menu.isCopy", "match: Menu.guests", "documents.copy.calls.match: Menu.guests answers list of Name, and the event needs the answer boolean"},
+		"a check with a boolean as answer":    {document, "check: Menu.warnInCopy", "check: Menu.isCopy", "documents.copy.calls.check: Menu.isCopy answers boolean, and the event needs the answer list of Finding"},
+		"a method without an input":           {document, "Menu.checkPrices", "Menu.listGuests", "Menu.listGuests takes no input, and the event hands over a document with path and text"},
 		"a finding without its line and rule": {callsFile, "    line: integer\n    column: integer\n    endColumn: integer\n    rule: string\n", "    column: integer\n    endColumn: integer\n", "add these lines below types in controllers.yaml:\n  Finding:\n    line: integer\n    rule: string"},
 		"a document without its text":         {callsFile, "    path: string\n    text: string\n", "    path: string\n", "add these lines below types in controllers.yaml:\n  Document:\n    text: string"},
 		"a line that is a text":               {callsFile, "    line: integer\n", "    line: string\n", "in controllers.yaml it is string"},
@@ -98,7 +102,7 @@ func TestTheManifestNamesTheCommandAndTheMethodsOfTheServer(t *testing.T) {
 
 	manifest := files["src/driver/lsp/zz_generated_cell.yaml"]
 
-	for _, want := range []string{"- Menu.checkDocument", "- Menu.guests", "type: LspDriver", "module: driver::lsp", "command: lsp"} {
+	for _, want := range []string{"- Menu.checkPrices", "- Menu.guests", "- Menu.isCopy", "- Menu.warnInCopy", "type: LspDriver", "module: driver::lsp", "command: lsp"} {
 		if !strings.Contains(manifest, want) {
 			t.Errorf("the manifest lacks %q\n%s", want, manifest)
 		}

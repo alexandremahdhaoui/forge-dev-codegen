@@ -129,8 +129,8 @@ func schemasOf(described []byte) ([]string, error) {
 }
 
 func (k fileKind) check(name string, schemas []string, ownerOf map[string]string) error {
-	if len(k.Files) == 0 {
-		return errors.New("files is missing, it lists patterns for file names, such as menu.yaml or weeks/*.yaml")
+	if len(k.Files) == 0 && k.Calls[matchEvent] == "" {
+		return errors.New("files and calls.match are missing, so no file belongs to this kind, write patterns such as menu.yaml or weeks/*.yaml below files")
 	}
 
 	for _, pattern := range k.Files {
@@ -146,8 +146,8 @@ func (k fileKind) check(name string, schemas []string, ownerOf map[string]string
 	}
 
 	switch {
-	case k.Schema == "" && len(k.Calls) == 0:
-		return errors.New("schema and calls are missing, so the server would check nothing")
+	case k.Schema == "" && k.Calls[checkEvent] == "" && k.Calls[checkOnSaveEvent] == "":
+		return errors.New("schema, calls.check and calls.checkOnSave are missing, so the server would check nothing")
 	case k.Schema == "":
 		return nil
 	case len(schemas) == 0:

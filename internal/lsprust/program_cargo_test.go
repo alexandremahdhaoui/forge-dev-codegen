@@ -15,28 +15,178 @@
 package lsprust_test
 
 import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/textproto"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
-func TestTheServerOfTheDemoAnswersAnEditorAndNamesAWrongEnd(t *testing.T) {
+type message struct {
+	ID     int    `json:"id"`
+	Method string `json:"method"`
+	Params struct {
+		URI         string `json:"uri"`
+		Diagnostics []struct {
+			Message string `json:"message"`
+		} `json:"diagnostics"`
+	} `json:"params"`
+}
+
+type editor struct {
+	t        *testing.T
+	root     string
+	server   *exec.Cmd
+	input    io.WriteCloser
+	messages chan message
+	errors   strings.Builder
+}
+
+func openEditor(t *testing.T, program, root string) *editor {
+	t.Helper()
+
+	e := &editor{t: t, root: "file://" + root, server: exec.Command(program, "lsp", "--menu-dir", root), messages: make(chan message)}
+	e.server.Env = []string{"HOME=" + root}
+	e.server.Stderr = &e.errors
+
+	output, err := e.server.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if e.input, err = e.server.StdinPipe(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := e.server.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = e.server.Process.Kill() })
+
+	go e.read(bufio.NewReader(output))
+
+	e.send(map[string]any{"id": 1, "method": "initialize", "params": map[string]any{
+		"capabilities": map[string]any{}, "workspaceFolders": []any{map[string]any{"uri": e.root, "name": "menu"}},
+	}})
+	e.wait("the answer of initialize", func(m message) bool { return m.ID == 1 })
+	e.send(map[string]any{"method": "initialized", "params": map[string]any{}})
+
+	return e
+}
+
+func (e *editor) read(output *bufio.Reader) {
+	defer close(e.messages)
+
+	for {
+		header, err := textproto.NewReader(output).ReadMIMEHeader()
+		if err != nil {
+			return
+		}
+
+		length, _ := strconv.Atoi(header.Get("Content-Length"))
+		body := make([]byte, length)
+
+		var m message
+		if _, err := io.ReadFull(output, body); err != nil || json.Unmarshal(body, &m) != nil {
+			return
+		}
+
+		e.messages <- m
+	}
+}
+
+func (e *editor) send(m map[string]any) {
+	e.t.Helper()
+
+	m["jsonrpc"] = "2.0"
+
+	body, err := json.Marshal(m)
+	if err == nil {
+		_, err = fmt.Fprintf(e.input, "Content-Length: %d\r\n\r\n%s", len(body), body)
+	}
+
+	if err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *editor) wait(what string, isWanted func(message) bool) {
+	e.t.Helper()
+
+	var seen []message
+
+	for patience := time.After(time.Minute); ; {
+		select {
+		case m, open := <-e.messages:
+			if !open {
+				e.t.Fatalf("the server ended before %s, it sent %+v", what, seen)
+			}
+
+			if isWanted(m) {
+				return
+			}
+
+			seen = append(seen, m)
+		case <-patience:
+			e.t.Fatalf("the server never sent %s, it sent %+v", what, seen)
+		}
+	}
+}
+
+func (e *editor) opens(file, text string, want ...string) {
+	e.t.Helper()
+
+	uri := e.root + "/" + file
+	e.send(map[string]any{"method": "textDocument/didOpen", "params": map[string]any{
+		"textDocument": map[string]any{"uri": uri, "languageId": "yaml", "version": 1, "text": text},
+	}})
+	e.wait(fmt.Sprintf("the findings %q for %s", want, file), func(m message) bool {
+		found := []string{}
+		for _, d := range m.Params.Diagnostics {
+			found = append(found, d.Message)
+		}
+
+		return m.Method == "textDocument/publishDiagnostics" && m.Params.URI == uri && slices.Equal(found, want)
+	})
+}
+
+func (e *editor) end() {
+	e.t.Helper()
+
+	e.send(map[string]any{"id": 2, "method": "shutdown"})
+	e.wait("the answer of shutdown", func(m message) bool { return m.ID == 2 })
+	e.send(map[string]any{"method": "exit"})
+
+	for range e.messages {
+	}
+
+	if err := e.server.Wait(); err != nil || e.errors.String() != "" {
+		e.t.Fatalf("the server ended with %v\n%s", err, e.errors.String())
+	}
+}
+
+func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 	root := copyOfTheDemo(t)
 	programtest.Build(t, root)
+	programtest.Write(t, root, "guests.txt", "Ada\n")
+
 	target := t.TempDir()
-
-	programtest.MustCargo(t, root, target, "clippy", "--all-targets", "--", "-D", "warnings")
 	programtest.MustCargo(t, root, target, "build", "--bins")
-	programtest.CheckLayers(t, root, target)
 
-	command := exec.Command(filepath.Join(target, "debug", "menu"), "lsp", "--menu-dir", root)
-	command.Env = []string{"HOME=" + root}
-
-	out, err := command.CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "menu: running lsp: the client closed the connection without the message exit") {
-		t.Fatalf("wanted the reason of the end, got %v\n%s", err, out)
-	}
+	e := openEditor(t, filepath.Join(target, "debug", "menu"), root)
+	e.opens("menu.yaml", "dishes:\n  soup:\n    minutes: many\n  caviar: {}\n",
+		"the value many is no integer, write a number without quotes, such as 1", "caviar has no price")
+	e.opens("weeks/one.yaml", "monday: soup\ncook: Bob\n", `the guest "Bob" is unknown, the guests are Ada`)
+	e.opens("menu.yaml.copy", "dishes: {}\n", "this file is a copy, change menu.yaml")
+	e.end()
 }

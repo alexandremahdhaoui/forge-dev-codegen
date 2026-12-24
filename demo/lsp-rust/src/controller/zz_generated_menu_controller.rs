@@ -8,7 +8,9 @@ use crate::types::name::Name;
 
 #[cfg_attr(test, mockall::automock)]
 pub trait MenuController: Send + Sync {
-    fn check_document(&self, input: Document) -> Result<Vec<Finding>, ControllerError>;
+    fn check_prices(&self, input: Document) -> Result<Vec<Finding>, ControllerError>;
     fn guests(&self, input: Document) -> Result<Vec<Name>, ControllerError>;
+    fn is_copy(&self, input: Document) -> Result<bool, ControllerError>;
     fn list_guests(&self) -> Result<Vec<Guest>, ControllerError>;
+    fn warn_in_copy(&self, input: Document) -> Result<Vec<Finding>, ControllerError>;
 }

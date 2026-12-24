@@ -411,7 +411,7 @@ func checkEveryFileIsMounted(rootDir string, directories []layerDirectory) ([]Fi
 		isGeneratedRoot := generatedfile.Is(root, string(content))
 		isWrittenDriver := directory.layer == rustlayers.Driver && directory.own != "" && !directory.isCell
 
-		if !isGeneratedRoot && !(isWrittenDriver && content != nil) {
+		if !isGeneratedRoot && (!isWrittenDriver || content == nil) {
 			if len(written) > 0 || directory.own != "" {
 				findings = append(findings, Finding{
 					Rule:    "rust-layer-mod-rs",

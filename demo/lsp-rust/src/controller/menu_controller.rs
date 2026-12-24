@@ -8,7 +8,22 @@ use crate::types::run::ReadFile;
 const GUESTS: &str = "guests.txt";
 
 impl MenuController for MenuControllerImpl {
-    fn check_document(&self, input: Document) -> Result<Vec<Finding>, ControllerError> {
+    fn is_copy(&self, input: Document) -> Result<bool, ControllerError> {
+        Ok(input.path.ends_with(".copy"))
+    }
+
+    fn warn_in_copy(&self, input: Document) -> Result<Vec<Finding>, ControllerError> {
+        Ok(vec![Finding {
+            path: input.path,
+            line: 1,
+            column: 1,
+            end_column: 1,
+            rule: "copy".to_string(),
+            message: "this file is a copy, change menu.yaml".to_string(),
+        }])
+    }
+
+    fn check_prices(&self, input: Document) -> Result<Vec<Finding>, ControllerError> {
         Ok(places_of("caviar", &input.text)
             .map(|(line, column)| Finding {
                 path: input.path.clone(),

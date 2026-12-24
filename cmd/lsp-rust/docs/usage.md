@@ -35,13 +35,17 @@ documents:
       - menu.yaml
     schema: Menu
     calls:
-      check: Menu.checkDocument
+      checkOnSave: Menu.checkPrices
   week:
     files:
       - weeks/*.yaml
     schema: Week
     calls:
       names: Menu.guests
+  copy:
+    calls:
+      match: Menu.isCopy
+      check: Menu.warnInCopy
 ```
 
 | Key | Meaning |
@@ -51,9 +55,15 @@ documents:
 | `schema` | the schema of the OpenAPI document that describes the files |
 | `calls` | the controller method behind each event of the editor |
 
+A kind of file needs `files` or the event `match`. A kind of file without
+`schema` needs the event `check` or `checkOnSave`, because the server would check
+nothing without them.
+
 | Event | When the server calls the method | Answer |
 |---|---|---|
+| `match` | after a file opens and no pattern in `files` fits | `boolean`, and `true` means that the file belongs to this kind |
 | `check` | after a file opens or changes | a list with the fields `path`, `line`, `column`, `endColumn`, `rule` and `message` |
+| `checkOnSave` | after a file opens or gets saved. The check runs in the background, so a slow check never stops the editor | the same list as for `check` |
 | `names` | when the server needs names that no file of the project defines | a list with the fields `set`, `name`, `path`, `line`, `column` and `endColumn` |
 
 Every method takes a document with the fields `path` and `text`. A line and a
@@ -79,7 +89,10 @@ types:
 controllers:
   Menu:
     methods:
-      checkDocument:
+      isCopy:
+        input: Document
+        answer: boolean
+      warnInCopy:
         input: Document
         answer:
           list: Finding

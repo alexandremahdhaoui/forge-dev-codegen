@@ -120,6 +120,10 @@ func (c *Converter) Argument(sources []Source, call BoundCall, fault func(place 
 }
 
 func (c *Converter) Answer(expr string, answer controllers.Shape, reply map[string]string, message string, fault func(place string) string) (string, error) {
+	if answer.Kind == controllers.Boolean {
+		return "", fmt.Errorf("the method answers boolean, and this driver needs an answer with fields, answer a name below types")
+	}
+
 	if answer.Kind == controllers.List {
 		if len(reply) > 0 {
 			return "", fmt.Errorf("reply maps a field, and the method answers a list")

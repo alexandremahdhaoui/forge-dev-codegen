@@ -4,8 +4,10 @@ generator: lsp-rust (forge-dev-codegen)
 provides:
   drivers:
   - calls:
-    - Menu.checkDocument
+    - Menu.checkPrices
     - Menu.guests
+    - Menu.isCopy
+    - Menu.warnInCopy
     command: lsp
     module: driver::lsp
     name: lsp

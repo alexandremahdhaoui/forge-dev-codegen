@@ -4,10 +4,14 @@ documents:
       - menu.yaml
     schema: Menu
     calls:
-      check: Menu.checkDocument
+      checkOnSave: Menu.checkPrices
   week:
     files:
       - weeks/*.yaml
     schema: Week
     calls:
       names: Menu.guests
+  copy:
+    calls:
+      match: Menu.isCopy
+      check: Menu.warnInCopy

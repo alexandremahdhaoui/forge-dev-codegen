@@ -68,6 +68,11 @@ components:
 pub fn file_kinds() -> Vec<FileKind> {
     vec![
         FileKind {
+            name: "copy".to_string(),
+            files: vec![],
+            described_by: None,
+        },
+        FileKind {
             name: "menu".to_string(),
             files: vec!["menu.yaml".to_string()],
             described_by: Some(DescribedBy {
@@ -114,12 +119,33 @@ struct Calls {
 }
 
 impl ControllerCalls for Calls {
+    fn kind(&self, document: &Document) -> Result<Option<String>, CallError> {
+        if self.menu_controller.is_copy(crate::types::document::Document { path: document.path.clone(), text: document.text.clone() })? {
+            return Ok(Some("copy".to_string()));
+        }
+
+        Ok(None)
+    }
+
     fn check(&self, kind: &str, document: &Document) -> Result<Vec<Finding>, CallError> {
         let answer = match kind {
-            "menu" => {
-                let answer = self.menu_controller.check_document(crate::types::document::Document { path: document.path.clone(), text: document.text.clone() })?;
+            "copy" => {
+                let answer = self.menu_controller.warn_in_copy(crate::types::document::Document { path: document.path.clone(), text: document.text.clone() })?;
 
-                crate::driver::lsp::zz_generated_wire::Findings { entries: answer.into_iter().map(crate::driver::lsp::zz_generated_wire::Finding::try_from).collect::<Result<_, String>>().map_err(|cause| format!("reading the answer of Menu.checkDocument: {cause}"))? }
+                crate::driver::lsp::zz_generated_wire::Findings { entries: answer.into_iter().map(crate::driver::lsp::zz_generated_wire::Finding::try_from).collect::<Result<_, String>>().map_err(|cause| format!("reading the answer of Menu.warnInCopy: {cause}"))? }
+            }
+            _ => return Ok(Vec::new()),
+        };
+
+        Ok(answer.entries.into_iter().map(Finding::from).collect())
+    }
+
+    fn check_on_save(&self, kind: &str, document: &Document) -> Result<Vec<Finding>, CallError> {
+        let answer = match kind {
+            "menu" => {
+                let answer = self.menu_controller.check_prices(crate::types::document::Document { path: document.path.clone(), text: document.text.clone() })?;
+
+                crate::driver::lsp::zz_generated_wire::Findings { entries: answer.into_iter().map(crate::driver::lsp::zz_generated_wire::Finding::try_from).collect::<Result<_, String>>().map_err(|cause| format!("reading the answer of Menu.checkPrices: {cause}"))? }
             }
             _ => return Ok(Vec::new()),
         };

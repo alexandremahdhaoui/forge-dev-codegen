@@ -30,8 +30,10 @@ const (
 	wireModule = "zz_generated_wire"
 	unsigned   = "usize"
 
-	checkEvent = "check"
-	namesEvent = "names"
+	matchEvent       = "match"
+	checkEvent       = "check"
+	checkOnSaveEvent = "checkOnSave"
+	namesEvent       = "names"
 
 	findings = "Findings"
 	names    = "Names"
@@ -46,7 +48,9 @@ type event struct {
 
 var (
 	events = []event{
+		{name: matchEvent, function: "kind"},
 		{name: checkEvent, function: "check", answer: "Finding", message: findings},
+		{name: checkOnSaveEvent, function: "check_on_save", answer: "Finding", message: findings},
 		{name: namesEvent, function: "names", answer: "Name", message: names},
 	}
 
@@ -59,6 +63,14 @@ var (
 	}
 )
 
+func (e event) needs() controllers.Shape {
+	if e.answer == "" {
+		return controllers.Shape{Kind: controllers.Boolean}
+	}
+
+	return controllers.Shape{Kind: controllers.List, Item: &controllers.Shape{Kind: controllers.Named, Type: e.answer}}
+}
+
 type eventView struct {
 	Function string
 	Answer   string
@@ -69,7 +81,6 @@ type eventView struct {
 type callView struct {
 	Kind   string
 	Call   string
-	Method string
 	Answer string
 }
 
@@ -94,6 +105,10 @@ func messagesIn(module string) map[string]wire.Message {
 	add("Name", slices.Concat([]wire.Field{word("set"), word("name"), word("path")}, place)...)
 
 	for _, e := range events {
+		if e.answer == "" {
+			continue
+		}
+
 		add(e.message, field("entries", wire.Shape{Kind: controllers.List, Item: &wire.Shape{Kind: controllers.Named, Type: e.answer}}))
 	}
 
@@ -173,11 +188,6 @@ func callOf(e event, name string, program controllers.Spec, converter *wire.Conv
 		return callView{}, err
 	}
 
-	answer, _ := program.Type(method.Answer.Item.Type)
-	if err := checkFields(answer, converter.Messages[e.answer].Fields); err != nil {
-		return callView{}, err
-	}
-
 	fault := func(string) string { return `|cause| format!("reading the answer of ` + name + `: {cause}")` }
 
 	argument, err := converter.Argument(document, wire.BoundCall{Controller: controller, Method: method}, fault)
@@ -185,16 +195,19 @@ func callOf(e event, name string, program controllers.Spec, converter *wire.Conv
 		return callView{}, err
 	}
 
-	read, err := converter.Answer("answer", *method.Answer, nil, e.message, fault)
-	if err != nil {
+	call := callView{Call: fmt.Sprintf("self.%s.%s(%s)", rustname.Snake(controller.Name+"Controller"), method.Ident, argument)}
+	if e.answer == "" {
+		return call, nil
+	}
+
+	answer, _ := program.Type(method.Answer.Item.Type)
+	if err := checkFields(answer, converter.Messages[e.answer].Fields); err != nil {
 		return callView{}, err
 	}
 
-	return callView{
-		Call:   fmt.Sprintf("self.%s.%s(%s)", rustname.Snake(controller.Name+"Controller"), method.Ident, argument),
-		Answer: read,
-		Method: name,
-	}, nil
+	call.Answer, err = converter.Answer("answer", *method.Answer, nil, e.message, fault)
+
+	return call, err
 }
 
 func checkForm(e event, name string, method controllers.Method) error {
@@ -204,13 +217,13 @@ func checkForm(e event, name string, method controllers.Method) error {
 	case method.Subject:
 		return fmt.Errorf("%s needs a subject, and an editor carries no ticket", name)
 	case method.Stream != "":
-		return fmt.Errorf("%s gives a stream, and the editor needs the answer list of %s", name, e.answer)
+		return fmt.Errorf("%s gives a stream, and the event needs the answer %s", name, e.needs())
 	case method.Input == "":
 		return fmt.Errorf("%s takes no input, and the event hands over a document with path and text", name)
 	case method.Answer == nil:
-		return fmt.Errorf("%s has no answer, and the event needs the answer list of %s", name, e.answer)
-	case method.Answer.Kind != controllers.List || method.Answer.Item.Kind != controllers.Named:
-		return fmt.Errorf("%s answers %s, and the event needs the answer list of %s", name, method.Answer, e.answer)
+		return fmt.Errorf("%s has no answer, and the event needs the answer %s", name, e.needs())
+	case method.Answer.Kind != e.needs().Kind:
+		return fmt.Errorf("%s answers %s, and the event needs the answer %s", name, method.Answer, e.needs())
 	default:
 		return nil
 	}
