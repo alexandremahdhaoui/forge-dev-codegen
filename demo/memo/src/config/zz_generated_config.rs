@@ -45,6 +45,7 @@ struct Source {
     key: &'static str,
     flag: &'static str,
     variable: &'static str,
+    argument: bool,
 }
 
 impl Source {
@@ -74,6 +75,7 @@ impl Source {
 
     fn read_entries(&self, flags: &Flags, secret: bool) -> Result<Option<Vec<String>>, ConfigError> {
         let (entries, place) = match (flags.get(self.flag), self.read_variable(flags)) {
+            (Some(values), _) if self.argument => (values.clone(), "among the words"),
             (Some(values), _) => (values.clone(), "of a repeated flag"),
             (None, Ok(Some(raw))) => (raw.split(',').map(str::to_string).collect(), "between two commas"),
             (None, Ok(None)) => return Ok(None),
@@ -97,7 +99,9 @@ impl Source {
     }
 
     fn refuse(&self, flags: &Flags, cause: impl std::fmt::Display) -> ConfigError {
-        let place = if flags.contains_key(self.flag) {
+        let place = if self.argument && flags.contains_key(self.flag) {
+            format!("the argument {}", self.key)
+        } else if flags.contains_key(self.flag) {
             format!("--{}", self.flag)
         } else {
             self.variable.to_string()
@@ -430,6 +434,7 @@ impl MemoPreviewConfig {
             key: "homeDir",
             flag: "home-dir",
             variable: "HOME",
+            argument: false,
         };
         let raw_home_dir: Option<String> = from_home_dir.read_filled(&flags)?;
         let raw_home_dir = match raw_home_dir {
@@ -440,6 +445,7 @@ impl MemoPreviewConfig {
             key: "configFile",
             flag: "config-file",
             variable: "MEMO_CONFIG_FILE",
+            argument: false,
         };
         let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
         let named = raw_config_file.is_some();
@@ -452,6 +458,7 @@ impl MemoPreviewConfig {
             key: "apiToken",
             flag: "api-token",
             variable: "MEMO_API_TOKEN",
+            argument: false,
         };
         let raw_api_token: Option<String> = from_api_token.read_filled(&flags)?
             .or_else(|| file.api_token.clone());
@@ -463,6 +470,7 @@ impl MemoPreviewConfig {
             key: "memoDir",
             flag: "memo-dir",
             variable: "MEMO_MEMO_DIR",
+            argument: false,
         };
         let raw_memo_dir: Option<String> = from_memo_dir.read_filled(&flags)?
             .or_else(|| file.memo_dir.clone());
@@ -474,6 +482,7 @@ impl MemoPreviewConfig {
             key: "mood",
             flag: "mood",
             variable: "MEMO_MOOD",
+            argument: false,
         };
         let raw_mood: Option<String> = from_mood.read(&flags)?
             .or_else(|| file.mood.clone());
@@ -485,6 +494,7 @@ impl MemoPreviewConfig {
             key: "stateDir",
             flag: "state-dir",
             variable: "MEMO_STATE_DIR",
+            argument: false,
         };
         let raw_state_dir: Option<String> = from_state_dir.read_filled(&flags)?
             .or_else(|| file.state_dir.clone());
@@ -496,6 +506,7 @@ impl MemoPreviewConfig {
             key: "tags",
             flag: "tags",
             variable: "MEMO_TAGS",
+            argument: false,
         };
         let raw_tags = from_tags.read_entries(&flags, false)?
             .or_else(|| file.tags.clone());
@@ -504,6 +515,7 @@ impl MemoPreviewConfig {
             key: "text",
             flag: "text",
             variable: "MEMO_TEXT",
+            argument: false,
         };
         let raw_text: Option<String> = from_text.read(&flags)?
             .or_else(|| file.text.clone());
@@ -515,6 +527,7 @@ impl MemoPreviewConfig {
             key: "title",
             flag: "title",
             variable: "MEMO_TITLE",
+            argument: false,
         };
         let raw_title: Option<String> = from_title.read(&flags)?
             .or_else(|| file.title.clone());
@@ -616,6 +629,7 @@ impl MemoShowConfig {
             key: "homeDir",
             flag: "home-dir",
             variable: "HOME",
+            argument: false,
         };
         let raw_home_dir: Option<String> = from_home_dir.read_filled(&flags)?;
         let raw_home_dir = match raw_home_dir {
@@ -626,6 +640,7 @@ impl MemoShowConfig {
             key: "configFile",
             flag: "config-file",
             variable: "MEMO_CONFIG_FILE",
+            argument: false,
         };
         let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
         let named = raw_config_file.is_some();
@@ -638,6 +653,7 @@ impl MemoShowConfig {
             key: "memoDir",
             flag: "memo-dir",
             variable: "MEMO_MEMO_DIR",
+            argument: false,
         };
         let raw_memo_dir: Option<String> = from_memo_dir.read_filled(&flags)?
             .or_else(|| file.memo_dir.clone());
@@ -649,6 +665,7 @@ impl MemoShowConfig {
             key: "memo_store",
             flag: "memo-store",
             variable: "MEMO_MEMO_STORE",
+            argument: false,
         };
         let raw_memo_store: Option<String> = from_memo_store.read(&flags)?
             .or_else(|| file.memo_store.clone());
@@ -660,6 +677,7 @@ impl MemoShowConfig {
             key: "memory_capacity",
             flag: "memory-capacity",
             variable: "MEMO_MEMORY_CAPACITY",
+            argument: false,
         };
         let raw_memory_capacity: Option<String> = from_memory_capacity.read(&flags)?
             .or_else(|| file.memory_capacity.clone());
@@ -671,6 +689,7 @@ impl MemoShowConfig {
             key: "sqlite_path",
             flag: "sqlite-path",
             variable: "MEMO_SQLITE_PATH",
+            argument: false,
         };
         let raw_sqlite_path: Option<String> = from_sqlite_path.read(&flags)?
             .or_else(|| file.sqlite_path.clone());
@@ -682,6 +701,7 @@ impl MemoShowConfig {
             key: "stateDir",
             flag: "state-dir",
             variable: "MEMO_STATE_DIR",
+            argument: false,
         };
         let raw_state_dir: Option<String> = from_state_dir.read_filled(&flags)?
             .or_else(|| file.state_dir.clone());
@@ -693,6 +713,7 @@ impl MemoShowConfig {
             key: "title",
             flag: "title",
             variable: "MEMO_TITLE",
+            argument: true,
         };
         let raw_title: Option<String> = from_title.read(&flags)?
             .or_else(|| file.title.clone());
@@ -798,6 +819,7 @@ impl MemoWriteConfig {
             key: "homeDir",
             flag: "home-dir",
             variable: "HOME",
+            argument: false,
         };
         let raw_home_dir: Option<String> = from_home_dir.read_filled(&flags)?;
         let raw_home_dir = match raw_home_dir {
@@ -808,6 +830,7 @@ impl MemoWriteConfig {
             key: "configFile",
             flag: "config-file",
             variable: "MEMO_CONFIG_FILE",
+            argument: false,
         };
         let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
         let named = raw_config_file.is_some();
@@ -820,6 +843,7 @@ impl MemoWriteConfig {
             key: "apiToken",
             flag: "api-token",
             variable: "MEMO_API_TOKEN",
+            argument: false,
         };
         let raw_api_token: Option<String> = from_api_token.read_filled(&flags)?
             .or_else(|| file.api_token.clone());
@@ -831,6 +855,7 @@ impl MemoWriteConfig {
             key: "memoDir",
             flag: "memo-dir",
             variable: "MEMO_MEMO_DIR",
+            argument: false,
         };
         let raw_memo_dir: Option<String> = from_memo_dir.read_filled(&flags)?
             .or_else(|| file.memo_dir.clone());
@@ -842,6 +867,7 @@ impl MemoWriteConfig {
             key: "mood",
             flag: "mood",
             variable: "MEMO_MOOD",
+            argument: false,
         };
         let raw_mood: Option<String> = from_mood.read(&flags)?
             .or_else(|| file.mood.clone());
@@ -853,6 +879,7 @@ impl MemoWriteConfig {
             key: "stateDir",
             flag: "state-dir",
             variable: "MEMO_STATE_DIR",
+            argument: false,
         };
         let raw_state_dir: Option<String> = from_state_dir.read_filled(&flags)?
             .or_else(|| file.state_dir.clone());
@@ -864,6 +891,7 @@ impl MemoWriteConfig {
             key: "tags",
             flag: "tags",
             variable: "MEMO_TAGS",
+            argument: false,
         };
         let raw_tags = from_tags.read_entries(&flags, false)?
             .or_else(|| file.tags.clone());
@@ -872,6 +900,7 @@ impl MemoWriteConfig {
             key: "text",
             flag: "text",
             variable: "MEMO_TEXT",
+            argument: false,
         };
         let raw_text: Option<String> = from_text.read(&flags)?
             .or_else(|| file.text.clone());
@@ -883,6 +912,7 @@ impl MemoWriteConfig {
             key: "title",
             flag: "title",
             variable: "MEMO_TITLE",
+            argument: false,
         };
         let raw_title: Option<String> = from_title.read(&flags)?
             .or_else(|| file.title.clone());
@@ -980,6 +1010,7 @@ impl MemoServeConfig {
             key: "homeDir",
             flag: "home-dir",
             variable: "HOME",
+            argument: false,
         };
         let raw_home_dir: Option<String> = from_home_dir.read_filled(&flags)?;
         let raw_home_dir = match raw_home_dir {
@@ -990,6 +1021,7 @@ impl MemoServeConfig {
             key: "configFile",
             flag: "config-file",
             variable: "MEMO_CONFIG_FILE",
+            argument: false,
         };
         let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
         let named = raw_config_file.is_some();
@@ -1002,6 +1034,7 @@ impl MemoServeConfig {
             key: "driver_rest",
             flag: "driver-rest",
             variable: "MEMO_DRIVER_REST",
+            argument: false,
         };
         let raw_driver_rest: Option<String> = from_driver_rest.read(&flags)?
             .or_else(|| file.driver_rest.clone());
@@ -1013,6 +1046,7 @@ impl MemoServeConfig {
             key: "memo_store",
             flag: "memo-store",
             variable: "MEMO_MEMO_STORE",
+            argument: false,
         };
         let raw_memo_store: Option<String> = from_memo_store.read(&flags)?
             .or_else(|| file.memo_store.clone());
@@ -1024,6 +1058,7 @@ impl MemoServeConfig {
             key: "memory_capacity",
             flag: "memory-capacity",
             variable: "MEMO_MEMORY_CAPACITY",
+            argument: false,
         };
         let raw_memory_capacity: Option<String> = from_memory_capacity.read(&flags)?
             .or_else(|| file.memory_capacity.clone());
@@ -1035,6 +1070,7 @@ impl MemoServeConfig {
             key: "rest_addr",
             flag: "rest-addr",
             variable: "MEMO_REST_ADDR",
+            argument: false,
         };
         let raw_rest_addr: Option<String> = from_rest_addr.read(&flags)?
             .or_else(|| file.rest_addr.clone());
@@ -1046,6 +1082,7 @@ impl MemoServeConfig {
             key: "sqlite_path",
             flag: "sqlite-path",
             variable: "MEMO_SQLITE_PATH",
+            argument: false,
         };
         let raw_sqlite_path: Option<String> = from_sqlite_path.read(&flags)?
             .or_else(|| file.sqlite_path.clone());

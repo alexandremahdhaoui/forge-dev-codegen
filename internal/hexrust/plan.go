@@ -103,6 +103,7 @@ type specKey struct {
 	Default      any
 	Description  string
 	Commands     []string
+	ArgumentOf   []string
 	Property     map[string]any
 }
 

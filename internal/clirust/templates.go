@@ -56,8 +56,17 @@ pub struct Program {
 pub struct Command {
     pub name: &'static str,
     pub about: &'static str,
+    pub arguments: &'static [Argument],
     pub flags: &'static [Flag],
     pub asks: bool,
+}
+
+pub struct Argument {
+    pub name: &'static str,
+    pub value: &'static str,
+    pub repeats: bool,
+    pub secret: bool,
+    pub help: &'static str,
 }
 
 pub struct Flag {
@@ -846,7 +855,7 @@ use std::ffi::OsString;
 
 use clap::error::{ContextKind, ErrorKind};
 
-use {{ .CratePath }}types::program::{Command, Flag, Invocation, Program};
+use {{ .CratePath }}types::program::{Argument, Command, Flag, Invocation, Program};
 
 const FORCE: &str = "force";
 
@@ -868,15 +877,21 @@ pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocatio
 
     Ok(called.map_or_else(Invocation::default, |(command, words)| Invocation {
         command: command.name.to_string(),
-        arguments: command.flags.iter().flat_map(|flag| given(flag, words)).collect(),
+        arguments: names(command).flat_map(|name| given(name, words)).collect(),
         force: command.asks && words.get_flag(FORCE),
     }))
 }
 
-fn given(flag: &'static Flag, words: &clap::ArgMatches) -> Vec<String> {
-    let values = words.get_many::<String>(flag.name).into_iter().flatten();
+fn names(command: &'static Command) -> impl Iterator<Item = &'static str> {
+    let flags = command.flags.iter().map(|flag| flag.name);
 
-    values.map(|value| format!("--{}={value}", flag.name)).collect()
+    flags.chain(command.arguments.iter().map(|argument| argument.name))
+}
+
+fn given(name: &'static str, words: &clap::ArgMatches) -> Vec<String> {
+    let values = words.get_many::<String>(name).into_iter().flatten();
+
+    values.map(|value| format!("--{name}={value}")).collect()
 }
 
 fn place(program: &Program, words: &[OsString], at: usize) -> String {
@@ -906,8 +921,19 @@ fn tool(program: &'static Program) -> clap::Command {
 fn command(command: &'static Command) -> clap::Command {
     clap::Command::new(command.name)
         .about(command.about)
+        .args(command.arguments.iter().map(argument))
         .args(command.flags.iter().map(flag))
         .args(command.asks.then(force))
+}
+
+fn argument(argument: &'static Argument) -> clap::Arg {
+    let word = clap::Arg::new(argument.name).value_name(argument.value).help(argument.help);
+
+    if argument.repeats {
+        word.num_args(0..).action(clap::ArgAction::Append)
+    } else {
+        word
+    }
 }
 
 fn force() -> clap::Arg {
@@ -938,20 +964,22 @@ fn explain(program: &Program, arguments: &[String], error: &clap::Error) -> i32 
         .iter()
         .find(|command| arguments.first().is_some_and(|word| word == command.name));
 
-    let secret = called.and_then(|command| command.flags.iter().find(|flag| flag.secret));
+    let reads_a_secret = called.is_some_and(|command| {
+        command.flags.iter().any(|flag| flag.secret) || command.arguments.iter().any(|argument| argument.secret)
+    });
 
-    match (error.kind(), error.get(ContextKind::InvalidSubcommand), secret) {
-        (ErrorKind::InvalidSubcommand, Some(name), _) => {
+    match (error.kind(), error.get(ContextKind::InvalidSubcommand)) {
+        (ErrorKind::InvalidSubcommand, Some(name)) => {
             eprintln!(
                 "{}: unknown command {:?}, --help lists the commands",
                 program.name,
                 name.to_string()
             );
         }
-        (ErrorKind::UnknownArgument, _, Some(flag)) => {
+        (ErrorKind::UnknownArgument, _) if reads_a_secret => {
             eprintln!(
-                "{}: an unknown argument is hidden, because the command reads the secret --{}",
-                program.name, flag.name
+                "{}: an unknown argument is hidden, because the command reads a secret",
+                program.name
             );
         }
         _ => {

@@ -182,8 +182,14 @@ Spec:
 A binary named `demo` gets `DemoWriteConfig` and `DemoReadConfig`. The
 command `read` works without `greeting` and refuses the flag `--greeting`.
 All commands read one config file. A key can only name a command that also
-reads every key of its default. Only Rust reads `x-commands`.
-`hexagonal-rust` writes `x-commands`, so nobody writes the key by hand.
+reads every key of its default.
+
+A key with `x-argument-of: [write]` is a word without a flag in the command
+`write`. The loader then names the argument in its errors in place of the
+flag. Each name in `x-argument-of` also stands in `x-commands` of the key.
+
+Only Rust reads `x-commands` and `x-argument-of`. `hexagonal-rust` writes both
+keys, so nobody writes them by hand.
 
 ## JSON
 

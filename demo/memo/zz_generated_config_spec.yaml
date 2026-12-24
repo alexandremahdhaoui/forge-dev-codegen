@@ -131,6 +131,8 @@ components:
           default: today
           description: Name of the memo
           type: string
+          x-argument-of:
+          - show
           x-commands:
           - preview
           - show

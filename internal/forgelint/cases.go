@@ -49,13 +49,14 @@ type coverage struct {
 }
 
 type example struct {
-	name   string
-	after  string
-	words  []string
-	files  []vectorcase.File
-	stdout string
-	stderr string
-	writes string
+	name      string
+	after     string
+	words     []string
+	arguments []string
+	files     []vectorcase.File
+	stdout    string
+	stderr    string
+	writes    string
 }
 
 func CheckCases(rootDir string) ([]Finding, error) {
@@ -355,7 +356,7 @@ func (c *coverage) checkUse(parameter field, command, ofTheCommand string, runs 
 	case c.tool.IsPlace(name) || key.ConfigFile:
 		e.files = append(e.files, c.fileOf(name))
 	case !key.Required:
-		e.words = append(e.words, wordOf(key))
+		c.give(&e, key, c.exampleValue(key))
 	}
 
 	c.report(parameter.key, "parameter "+name+ofTheCommand, whyOf(c.tool.IsPlace(name), key), e)
@@ -379,7 +380,7 @@ func (c *coverage) checkValues(values []*document.Node, key configgen.Key, comma
 		}
 
 		e := c.exampleOf(command, "reads_"+rustname.Snake(name)+"_"+rustname.Snake(value.Value))
-		e.words = append(slices.DeleteFunc(e.words, func(word string) bool { return strings.HasPrefix(word, "--"+key.Flag+"=") }), "--"+key.Flag+"="+value.Value)
+		c.give(&e, key, value.Value)
 
 		c.report(value, fmt.Sprintf("value %s of the parameter %s%s", value.Value, name, ofTheCommand),
 			"Only a successful run with this value shows what the value does.", e)
@@ -618,10 +619,10 @@ func (c *coverage) exampleOf(command, does string) example {
 		switch {
 		case !key.Required || c.tool.IsPlace(name):
 		case key.ConfigFile:
-			e.words = append(e.words, "--"+key.Flag+"="+fileIn("{"+c.firstDirectory()+"}"))
+			c.give(&e, key, c.exampleValue(key))
 			e.files = append(e.files, c.fileOf(name))
 		default:
-			e.words = append(e.words, wordOf(key))
+			c.give(&e, key, c.exampleValue(key))
 		}
 	}
 
@@ -632,22 +633,47 @@ func (c *coverage) exampleOf(command, does string) example {
 	return e
 }
 
-func wordOf(key configgen.Key) string {
+func (c *coverage) give(e *example, key configgen.Key, value string) {
+	entry, _ := c.tool.Tool.Command(e.words[0])
+
+	at := slices.Index(entry.Arguments, key.Name)
+	if at == -1 {
+		flag := "--" + key.Flag + "="
+		e.words = append(slices.DeleteFunc(e.words, func(word string) bool { return strings.HasPrefix(word, flag) }), flag+value)
+
+		return
+	}
+
+	for len(e.arguments) <= at {
+		e.arguments = append(e.arguments, c.exampleValue(c.key(entry.Arguments[len(e.arguments)])))
+	}
+
+	e.arguments[at] = value
+}
+
+func (c *coverage) exampleValue(key configgen.Key) string {
+	switch {
+	case key.ConfigFile:
+		return fileIn("{" + c.firstDirectory() + "}")
+	case c.tool.IsPlace(key.Name):
+		return "{" + key.Name + "}"
+	}
+
 	switch key.Type {
 	case configgen.TypeBool:
-		return fmt.Sprintf("--%s=%t", key.Flag, key.Default != "true")
+		return strconv.FormatBool(key.Default != "true")
 	case configgen.TypeEnum:
 		other := slices.IndexFunc(key.Values, func(value string) bool { return value != key.Default })
 
-		return "--" + key.Flag + "=" + key.Values[max(other, 0)]
+		return key.Values[max(other, 0)]
 	case configgen.TypeMap:
-		return "--" + key.Flag + "=" + vectorcase.OpenPart("name") + "=" + vectorcase.OpenPart("text")
+		return vectorcase.OpenPart("name") + "=" + vectorcase.OpenPart("text")
 	case configgen.TypeInt:
-		return "--" + key.Flag + "=" + vectorcase.OpenPart("number")
+		return vectorcase.OpenPart("number")
 	case configgen.TypeDuration:
-		return "--" + key.Flag + "=" + vectorcase.OpenPart("duration")
+		return vectorcase.OpenPart("duration")
 	default:
-		return "--" + key.Flag + "=" + vectorcase.OpenPart("text")
+		return vectorcase.OpenPart("text")
 	}
 }
 
@@ -666,8 +692,8 @@ func (e example) text() string {
 		lines = append(lines, "    "+file.Path+": "+configgen.Quote(file.Text))
 	}
 
-	words := make([]string, 0, len(e.words))
-	for _, word := range e.words {
+	words := make([]string, 0, len(e.words)+len(e.arguments))
+	for _, word := range slices.Concat(e.words, e.arguments) {
 		words = append(words, configgen.Quote(word))
 	}
 

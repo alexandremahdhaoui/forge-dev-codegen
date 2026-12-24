@@ -162,7 +162,7 @@ func caseOf(name string, raw json.RawMessage, node *document.Node, tool clirust.
 	}
 
 	c := Case{Name: name, After: d.After, Run: d.Run, Stdin: d.Stdin}
-	if err := c.readWords(tool.KeysOf(command)); err != nil {
+	if err := c.readWords(tool.KeysOf(command), command.Arguments); err != nil {
 		return Case{}, err
 	}
 
@@ -197,10 +197,39 @@ func caseOf(name string, raw json.RawMessage, node *document.Node, tool clirust.
 	return c, c.expect(d.Expect, b.Expect.Files, tool)
 }
 
-func (c *Case) readWords(keys []configgen.Key) error {
+func (c *Case) readWords(keys []configgen.Key, names []string) error {
 	c.Given = map[string][]string{}
 
+	arguments := make([]configgen.Key, 0, len(names))
+	for _, name := range names {
+		arguments = append(arguments, keys[slices.IndexFunc(keys, func(key configgen.Key) bool { return key.Name == name })])
+	}
+
+	keys = slices.DeleteFunc(keys, func(key configgen.Key) bool { return slices.Contains(names, key.Name) })
+	onlyArguments := false
+
 	for words := c.Run[1:]; len(words) > 0; words = words[1:] {
+		if onlyArguments || words[0] == "-" || !strings.HasPrefix(words[0], "-") {
+			if len(arguments) == 0 {
+				return fmt.Errorf("run holds %q, %s", words[0], c.wordsWithoutAFlag(names))
+			}
+
+			next := arguments[0]
+			c.Given[next.Flag] = append(c.Given[next.Flag], words[0])
+
+			if next.Type != configgen.TypeList && next.Type != configgen.TypeMap {
+				arguments = arguments[1:]
+			}
+
+			continue
+		}
+
+		if words[0] == "--" {
+			onlyArguments = true
+
+			continue
+		}
+
 		flag, value, holdsValue := strings.Cut(words[0], "=")
 
 		if flag == "--help" || strings.HasPrefix(flag, "-h") {
@@ -209,13 +238,14 @@ func (c *Case) readWords(keys []configgen.Key) error {
 			continue
 		}
 
-		if !strings.HasPrefix(flag, "--") {
-			continue
-		}
-
 		at := slices.IndexFunc(keys, func(key configgen.Key) bool { return "--"+key.Flag == flag })
 		if at == -1 {
-			return fmt.Errorf("run holds %q, the flags of the command %s are %s", words[0], c.Run[0], flagsOf(keys))
+			known := flagsOf(keys)
+			if len(names) > 0 {
+				known += ", its arguments are " + strings.Join(names, ", ")
+			}
+
+			return fmt.Errorf("run holds %q, the flags of the command %s are %s", words[0], c.Run[0], known)
 		}
 
 		switch {
@@ -231,6 +261,14 @@ func (c *Case) readWords(keys []configgen.Key) error {
 	}
 
 	return nil
+}
+
+func (c *Case) wordsWithoutAFlag(arguments []string) string {
+	if len(arguments) == 0 {
+		return "the command " + c.Run[0] + " takes no word without a flag"
+	}
+
+	return "the command " + c.Run[0] + " takes only the arguments " + strings.Join(arguments, ", ")
 }
 
 func flagsOf(keys []configgen.Key) string {

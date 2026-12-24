@@ -124,7 +124,7 @@ func manifestTool(s spec, description string, keys []configgen.Key, ports portki
 			used[name] = true
 		}
 
-		entry := cellmanifest.Command{Name: c.Name, Description: c.Description, Parameters: reads, Preview: c.Preview}
+		entry := cellmanifest.Command{Name: c.Name, Description: c.Description, Parameters: reads, Arguments: shown.Arguments, Preview: c.Preview}
 
 		if c.Preview == "" {
 			entry.Input = c.Listed

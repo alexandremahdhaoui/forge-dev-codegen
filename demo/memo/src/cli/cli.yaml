@@ -13,7 +13,7 @@ commands:
     preview: write
   show:
     description: "Print a memo of the directory\r\nor of the server"
-    parameters: [title]
+    arguments: [title]
     ports:
       - { kind: readFile, spec: { directory: memoDir } }
       - MemoStore

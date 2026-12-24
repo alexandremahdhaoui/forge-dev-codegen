@@ -119,6 +119,55 @@ func TestTheWordsOfARunAreReadLikeTheGeneratedParserReadsThem(t *testing.T) {
 	}
 }
 
+func TestAWordWithoutAFlagIsTheNextArgumentOfTheCommand(t *testing.T) {
+	doc := strings.Replace(commands, "    parameters: [text]\n", "    arguments: [text, tags]\n", 1)
+	doc = strings.Replace(doc, "commands:\n", "  tags: { type: array, items: { type: string }, default: [], description: Tags }\ncommands:\n", 1)
+
+	many, err := clirust.Read([]byte(doc), "note")
+	if err != nil {
+		t.Fatalf("reading the commands: %v", err)
+	}
+
+	for name, test := range map[string]struct {
+		run   string
+		tool  clirust.Declaration
+		given map[string][]string
+		want  string
+	}{
+		"the words in their order":       {"a, --editor=vim, b, c", many, map[string][]string{"editor": {"vim"}, "tags": {"b", "c"}, "text": {"a"}}, ""},
+		"a word that looks like a flag":  {"--, --editor=vim, -h", many, map[string][]string{"tags": {"-h"}, "text": {"--editor=vim"}}, ""},
+		"a word without an argument":     {"b", declared(t), nil, `run holds "b", the command edit takes no word without a flag`},
+		"a flag that is an argument now": {"--text=b", many, nil, `run holds "--text=b", the flags of the command edit are --config-file, --editor, --force, --home-dir, --note-dir, --state-dir, its arguments are text, tags`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := vectorcase.Read([]byte("again:\n  run: [edit, "+test.run+"]\n  expect: { exit: 1 }\n"), test.tool)
+
+			switch {
+			case test.want != "":
+				if err == nil || !strings.HasSuffix(err.Error(), test.want) {
+					t.Fatalf("got %v, want %s", err, test.want)
+				}
+			case err != nil:
+				t.Fatalf("reading the cases: %v", err)
+			case !reflect.DeepEqual(got[0].Given, test.given):
+				t.Fatalf("got %q, want %q", got[0].Given, test.given)
+			}
+		})
+	}
+
+	one := strings.Replace(commands, "    parameters: [text]\n", "    arguments: [text]\n", 1)
+
+	single, err := clirust.Read([]byte(one), "note")
+	if err != nil {
+		t.Fatalf("reading the commands: %v", err)
+	}
+
+	const want = `run holds "b", the command edit takes only the arguments text`
+	if _, err := vectorcase.Read([]byte("again:\n  run: [edit, a, b]\n  expect: { exit: 1 }\n"), single); err == nil || !strings.HasSuffix(err.Error(), want) {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+}
+
 func TestARunTakesEveryFlagOfTheGeneratedLoader(t *testing.T) {
 	tool, _, err := clirust.ReadCell("../../demo/memo", "cli")
 	if err != nil {
@@ -129,7 +178,10 @@ func TestARunTakesEveryFlagOfTheGeneratedLoader(t *testing.T) {
 		"--sqlite-path={homeDir}/server.db": "",
 		"--memo-store=memory":               "",
 		"--memory-capacity=3":               "",
-		"--driver-rest=false":               `run holds "--driver-rest=false", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-store, --memory-capacity, --sqlite-path, --state-dir, --title`,
+		"--driver-rest=false":               `run holds "--driver-rest=false", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-store, --memory-capacity, --sqlite-path, --state-dir, its arguments are title`,
+		"friday":                            "",
+		"--title=today":                     `run holds "--title=today", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-store, --memory-capacity, --sqlite-path, --state-dir, its arguments are title`,
+		"-x":                                `run holds "-x", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-store, --memory-capacity, --sqlite-path, --state-dir, its arguments are title`,
 	} {
 		_, err := vectorcase.Read([]byte("a:\n  run: [show, \""+flag+"\"]\n  expect: { exit: 1 }\n"), tool)
 		if (want == "" && err != nil) || (want != "" && (err == nil || !strings.HasSuffix(err.Error(), want))) {

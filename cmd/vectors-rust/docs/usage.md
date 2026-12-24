@@ -71,9 +71,10 @@ A path starts with a parameter that has `format: directory`, such as
 and its text is the script that answers in place of the program. `{memoDir}`
 in `run` and in an expected text stands for the directory of the case.
 
-`run` takes each flag of the command, also the flags that `wiring.yaml` adds,
-such as `--memo-store` and `--sqlite-path`. A file of the case can hold the
-database of the server, for example
+`run` takes the arguments of the command as words without a flag, such as
+`run: [show, friday]`. `run` also takes each flag of the command and the flags
+that `wiring.yaml` adds, such as `--memo-store` and `--sqlite-path`. A file of
+the case can hold the database of the server, for example
 `run: [show, "--sqlite-path={homeDir}/server.db"]`. A run with `--help` or
 `-h` proves nothing to `forge-lint`.
 

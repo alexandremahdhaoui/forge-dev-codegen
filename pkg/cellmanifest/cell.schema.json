@@ -92,6 +92,7 @@
         "name": { "$ref": "#/$defs/commandName" },
         "description": { "type": "string" },
         "parameters": { "$ref": "#/$defs/parameterList" },
+        "arguments": { "$ref": "#/$defs/parameterList" },
         "input": { "$ref": "#/$defs/parameterList" },
         "settings": { "$ref": "#/$defs/parameterList" },
         "ports": { "$ref": "#/$defs/traitList" },

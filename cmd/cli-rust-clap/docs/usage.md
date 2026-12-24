@@ -82,6 +82,29 @@ for.
 A command also reads the config file parameter and every parameter that a
 default needs. `cli.yaml` does not list them again.
 
+### Arguments
+
+An argument is a word without a flag, such as `friday` in `memo show friday`.
+A command lists its arguments below the key `arguments` in the order of the
+words.
+
+```yaml
+commands:
+  show:
+    description: Print a memo
+    arguments: [title]
+```
+
+Each name in `arguments` is a parameter from the top of `cli.yaml`. The
+parameter `title` still reads `MEMO_TITLE`, the config file and its default
+when the word is missing. The flag `--title` does not exist for the command
+`show`, because one value has one spelling. Another command can list `title`
+below `parameters` and keep the flag.
+
+A list or a map stands in the last place and takes every word that follows.
+Each word is one entry. A word that starts with a dash needs `--` in front, as
+in `memo show -- -5`.
+
 ### Ports
 
 Each entry of `ports` holds a `kind` and a `spec`. The kind says what the port
@@ -227,7 +250,12 @@ only the names of the variables.
 - a parameter or a command without a description
 - a parameter name or a value of `enum` that gives no Rust name
 - an `enum` parameter whose Rust type already exists in the generated file
-- an unknown name in `parameters`, in `preview` or in a setting of a port
+- an unknown name in `parameters`, in `arguments`, in `preview` or in a
+  setting of a port
+- a parameter in both `parameters` and `arguments` of one command
+- a boolean in `arguments`, because a word does not say which value it turns on
+- a list or a map in `arguments` that does not stand in the last place
+- an argument with a default in front of an argument without a default
 - a parameter that no command uses
 - a secret with a default
 - the parameter names `stateDir`, `force` and `help`

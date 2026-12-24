@@ -25,6 +25,7 @@ func emitRust(b Binary) (File, error) {
 		"Lists":         holds(func(k Key) bool { return k.Type == TypeList }),
 		"Maps":          holds(func(k Key) bool { return k.Type == TypeMap }),
 		"Filled":        holds(func(k Key) bool { return k.Filled }),
+		"Arguments":     holds(func(k Key) bool { return len(k.ArgumentOf) > 0 }),
 		"Secrets":       b.Secrets(),
 		"ParsedSecrets": holds(func(k Key) bool { return k.Secret && k.Type != TypeString && k.Type != TypeEnum }),
 	})
@@ -54,11 +55,16 @@ func quotedList(keys []Key, textOf func(Key) string) string {
 }
 
 func sources(k Key) string {
-	if k.InFile {
-		return "--" + k.Flag + ", " + k.Env + " or the config file"
+	word := "--" + k.Flag
+	if k.Argument {
+		word = "the argument " + k.Name
 	}
 
-	return "--" + k.Flag + " or " + k.Env
+	if k.InFile {
+		return word + ", " + k.Env + " or the config file"
+	}
+
+	return word + " or " + k.Env
 }
 
 func (b Binary) CheckRustNames() error {
@@ -270,6 +276,9 @@ struct Source {
     key: &'static str,
     flag: &'static str,
     variable: &'static str,
+{{- if .Arguments}}
+    argument: bool,
+{{- end}}
 }
 
 impl Source {
@@ -302,6 +311,9 @@ impl Source {
 
     fn read_entries(&self, flags: &Flags, secret: bool) -> Result<Option<Vec<String>>, ConfigError> {
         let (entries, place) = match (flags.get(self.flag), self.read_variable(flags)) {
+{{- if .Arguments}}
+            (Some(values), _) if self.argument => (values.clone(), "among the words"),
+{{- end}}
             (Some(values), _) => (values.clone(), "of a repeated flag"),
             (None, Ok(Some(raw))) => (raw.split(',').map(str::to_string).collect(), "between two commas"),
             (None, Ok(None)) => return Ok(None),
@@ -326,7 +338,9 @@ impl Source {
 {{- end}}
 
     fn refuse(&self, flags: &Flags, cause: impl std::fmt::Display) -> ConfigError {
-        let place = if flags.contains_key(self.flag) {
+        let place = if {{if .Arguments}}self.argument && flags.contains_key(self.flag) {
+            format!("the argument {}", self.key)
+        } else if {{end}}flags.contains_key(self.flag) {
             format!("--{}", self.flag)
         } else {
             self.variable.to_string()
@@ -595,6 +609,9 @@ impl {{pascal .Name}}Config {
             key: {{quote .Name}},
             flag: {{quote .Flag}},
             variable: {{quote .Env}},
+{{- if $root.Arguments}}
+            argument: {{.Argument}},
+{{- end}}
         };
 {{- if or (eq .Type "list") (eq .Type "map")}}
         let raw_{{snake .Name}} = from_{{snake .Name}}.read_entries(&flags, {{.Secret}})?

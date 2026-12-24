@@ -10,7 +10,7 @@ use std::sync::Arc;
 use anyhow::{bail, Context};
 
 use memo::cli as tool;
-use memo::cli::types::program::{Command, Flag, Program};
+use memo::cli::types::program::{Argument, Command, Flag, Program};
 use memo::rest::adapter::memo_memory::{MemoMemoryStore, MemoMemoryStoreConfig};
 use memo::rest::adapter::memo_sqlite::{MemoSqliteStore, MemoSqliteStoreConfig};
 use memo::rest::controller::{MemoController, MemoControllerImpl, MemoControllerPorts};
@@ -25,6 +25,8 @@ static PROGRAM: Program = Program {
         Command {
             name: "preview",
             about: "Print the changes of write and change nothing",
+            arguments: &[
+            ],
             flags: &[
                 Flag {
                     name: "api-token",
@@ -95,6 +97,15 @@ static PROGRAM: Program = Program {
         Command {
             name: "show",
             about: "Print a memo of the directory or of the server",
+            arguments: &[
+                Argument {
+                    name: "title",
+                    value: "TITLE",
+                    repeats: false,
+                    secret: false,
+                    help: "Name of the memo [env: MEMO_TITLE] [default: today]",
+                },
+            ],
             flags: &[
                 Flag {
                     name: "config-file",
@@ -145,19 +156,14 @@ static PROGRAM: Program = Program {
                     secret: false,
                     help: "Directory that holds the lock, the log and the list of written files [env: MEMO_STATE_DIR] [default: {homeDir}/.local/state/memo]",
                 },
-                Flag {
-                    name: "title",
-                    value: "TEXT",
-                    switch: false,
-                    secret: false,
-                    help: "Name of the memo [env: MEMO_TITLE] [default: today]",
-                },
             ],
             asks: false,
         },
         Command {
             name: "write",
             about: "Write a memo into the directory",
+            arguments: &[
+            ],
             flags: &[
                 Flag {
                     name: "api-token",
@@ -228,6 +234,8 @@ static PROGRAM: Program = Program {
         Command {
             name: "serve",
             about: "Start the servers",
+            arguments: &[
+            ],
             flags: &[
                 Flag {
                     name: "config-file",

@@ -10,8 +10,17 @@ pub struct Program {
 pub struct Command {
     pub name: &'static str,
     pub about: &'static str,
+    pub arguments: &'static [Argument],
     pub flags: &'static [Flag],
     pub asks: bool,
+}
+
+pub struct Argument {
+    pub name: &'static str,
+    pub value: &'static str,
+    pub repeats: bool,
+    pub secret: bool,
+    pub help: &'static str,
 }
 
 pub struct Flag {

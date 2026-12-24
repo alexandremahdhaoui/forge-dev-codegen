@@ -41,6 +41,8 @@ const (
 
 type edit struct{ file, before, after string }
 
+var withoutTheArgument = edit{cases, "  run: [show, friday]\n  expect: { stdout: \"call the bank\\n\" }", "  run: [show, friday]\n  expect: { exit: 1 }"}
+
 func toolWith(t *testing.T, edits ...edit) string {
 	t.Helper()
 
@@ -111,19 +113,20 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 			commands + ":14:3", "no case proves the command hello\n",
 		},
 		"a parameter that only appears with its default": {
-			[]edit{{cases, "\\ntitle: friday\\n", "\\ntitle: today\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
+			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\ntitle: today\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
 			commands + ":9:3", "no case proves the parameter title of the command show\n",
 		},
 		"a parameter that only a refusal reads": {
-			[]edit{{cases, "\\ntitle: friday\\n", "\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
+			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
 			commands + ":9:3", "no case proves the parameter title of the command show\n",
 		},
 		"a parameter of a run that only prints the help": {
-			[]edit{{cases, "\\ntitle: friday\\n", "\\n"}, {cases, "run: [show]", "run: [show, --title=friday, --help]"}},
+			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\n"}, {cases, "run: [show]", "run: [show, friday, --help]"}},
 			commands + ":9:3", "no case proves the parameter title of the command show\n",
 		},
 		"a parameter in a config file that the run itself writes": {
 			[]edit{
+				withoutTheArgument,
 				{cases, "homeDir/.config/memo/config.yaml: \"memoStore: memory\\ntitle: friday\\n\", ", ""},
 				{cases, "{ stdout: \"call the bank\\n\" }", "{ stdout: \"call the bank\\n\", files: { homeDir/.config/memo/config.yaml: \"title: friday\\n\" } }"},
 			},
@@ -138,13 +141,13 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 			commands + ":9:3", "no case proves the parameter title of the command write\n",
 		},
 		"a new parameter": {
-			[]edit{{commands, "  title: {", "  short: { type: boolean, default: false, description: Print less }\n  title: {"}, {commands, "[title]", "[short, title]"}},
+			[]edit{{commands, "  title: {", "  short: { type: boolean, default: false, description: Print less }\n  title: {"}, {commands, "arguments: [title]", "arguments: [title]\n    parameters: [short]"}},
 			commands + ":9:3", "no case proves the parameter short of the command show\n",
 		},
 		"a duration that is the default in other words": {
 			[]edit{
 				{commands, "  tags: {", "  pause: { type: string, format: duration, default: 1h, description: Time to wait }\n  tags: {"},
-				{commands, "[title]", "[pause, title]"},
+				{commands, "arguments: [title]", "arguments: [title]\n    parameters: [pause]"},
 				{cases, "run: [show]", "run: [show, --pause=60m]"},
 			},
 			commands + ":7:3", "no case proves the parameter pause of the command show\n",
@@ -152,7 +155,7 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 		"a number that is the default in other words": {
 			[]edit{
 				{commands, "  tags: {", "  most: { type: integer, default: 2000000, description: Longest text }\n  tags: {"},
-				{commands, "[title]", "[most, title]"},
+				{commands, "arguments: [title]", "arguments: [title]\n    parameters: [most]"},
 				{cases, "\\ntitle: friday\\n", "\\ntitle: friday\\nmost: 2000000\\n"},
 			},
 			commands + ":7:3", "no case proves the parameter most of the command show\n",
@@ -168,7 +171,7 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 			[]edit{
 				{commands, "  homeDir: {", "  gitPath: { type: string, format: program, default: git, description: Path of git }\n  homeDir: {"},
 				{commands, "    ports:\n", "    ports:\n      - { kind: gitFetch, spec: { program: gitPath, repository: memoDir } }\n"},
-				{cases, "run: [show]", "run: [show, \"--title={gitPath}\"]"},
+				{cases, "run: [show]", "run: [show, \"{gitPath}\"]"},
 				{cases, "stdout: \"call the bank\\n\"", "stdout: \"{gitPath}\\n\""},
 			},
 			commands + ":4:3", "no case proves the parameter gitPath of the command show\n",
@@ -177,7 +180,7 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 			[]edit{
 				{cases, "homeDir/.config/memo/config.yaml: \"memoStore: memory\\ntitle", "homeDir/other.yaml: \"memoStore: memory\\ntitle"},
 				{cases, "homeDir/.config/memo/config.yaml: \"sqlitePath", "homeDir/other.yaml: \"sqlitePath"},
-				{cases, "run: [show]", "run: [show, --title=friday]"},
+				{cases, "run: [show]", "run: [show, friday]"},
 			},
 			commands + ":3:3", "no case proves the parameter configFile\n",
 		},
@@ -269,12 +272,20 @@ func TestTheExampleNamesTheServerTheModesAndACommandThatReallyRefuses(t *testing
 		want  string
 	}{
 		"a command that reads the store of the server": {
-			[]edit{{cases, "\\ntitle: friday\\n", "\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
+			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
 			"parameter title of the command show",
 			`    The command show also reads MemoStore of the server, and these flags choose and fill it:
       --memo-store: Which MemoStore adapter to build, one of memory, sqlite
       --memory-capacity: How many memo rows the memory store holds before it refuses a new one
       --sqlite-path: `,
+		},
+		"an argument": {
+			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
+			"parameter title of the command show", "show_reads_title:\n  run: [\"show\", \"<REPLACE text>\"]\n",
+		},
+		"an argument behind another argument": {
+			[]edit{{commands, "arguments: [title]", "arguments: [title, mood]"}},
+			"value loud of the parameter mood of the command show", "show_reads_mood_loud:\n  run: [\"show\", \"<REPLACE text>\", \"loud\"]\n",
 		},
 		"a managed file": {
 			[]edit{{commands, writes, managed}}, "change writeManagedFile in homeDir",

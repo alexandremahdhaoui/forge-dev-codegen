@@ -61,6 +61,8 @@ type Key struct {
 	ConfigFile   bool
 	InFile       bool
 	Commands     []string
+	ArgumentOf   []string
+	Argument     bool
 }
 
 type Binary struct {
@@ -97,6 +99,7 @@ type property struct {
 	XSecret              bool            `json:"x-secret"`
 	XRequiredWhen        json.RawMessage `json:"x-required-when"`
 	XCommands            []string        `json:"x-commands"`
+	XArgumentOf          []string        `json:"x-argument-of"`
 }
 
 type entry struct {
@@ -384,6 +387,7 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 		Filled:     p.MinLength != nil,
 		ConfigFile: p.Format == formatConfigFile,
 		Commands:   p.XCommands,
+		ArgumentOf: p.XArgumentOf,
 	}
 
 	if key.Flag == "" {

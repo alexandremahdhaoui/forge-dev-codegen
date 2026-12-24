@@ -17,7 +17,9 @@ provides:
       - text
       - title
       preview: write
-    - description: Print a memo of the directory or of the server
+    - arguments:
+      - title
+      description: Print a memo of the directory or of the server
       input:
       - title
       name: show

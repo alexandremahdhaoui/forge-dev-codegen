@@ -615,11 +615,21 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.holds(t, ".local/state/memo/lock")
 	})
 
+	t.Run("a command takes a word without a flag, and the flag of this word does not exist", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.keep(t, "friday.txt", "call the bank\n")
+		m.run(t, "", "show", "friday").check(t, 0, "call the bank\n", "")
+
+		if got := m.run(t, "", "show", "--title=friday"); got.code != 2 || !strings.Contains(got.err, "unexpected argument '--title' found") {
+			t.Errorf("the flag of an argument gives %+v", got)
+		}
+	})
+
 	t.Run("a wrong word is refused by name", func(t *testing.T) {
 		m := tool.inNewHome(t)
 		m.run(t, "", "shwo").check(t, 2, "", "memo: unknown command \"shwo\", --help lists the commands\n")
 
-		if got := m.run(t, "", "show", "extra"); got.code != 2 || !strings.Contains(got.err, "unexpected argument 'extra'") {
+		if got := m.run(t, "", "show", "today", "extra"); got.code != 2 || !strings.Contains(got.err, "unexpected argument 'extra'") {
 			t.Errorf("a stray word gives %+v", got)
 		}
 	})
@@ -788,6 +798,43 @@ func TestAToolThatOnlyReadsHidesEveryKindOfSecret(t *testing.T) {
 
 	t.Run("a command without a parameter needs no value", func(t *testing.T) {
 		m.run(t, "", "ping").check(t, 0, "pong\n", "")
+	})
+
+	t.Run("a command takes its arguments without a flag and in their order", func(t *testing.T) {
+		for _, test := range []struct {
+			words     []string
+			code      int
+			out, errs string
+		}{
+			{[]string{"invite", "7"}, 0, "hidden seats for world and []\n", ""},
+			{[]string{"invite", "7", "ada", "bob", "", "c d"}, 1, "", "greeter: loading the configuration: reading guests from the argument guests: parsing guests \"bob,,c d\": an entry among the words is empty\n"},
+			{[]string{"invite", "7", "ada", "bob", "c d"}, 0, "hidden seats for ada and [\"bob\", \"c d\"]\n", ""},
+			{[]string{"invite", "8", "--", "--pin", "--"}, 0, "hidden seats for --pin and [\"--\"]\n", ""},
+			{[]string{"invite"}, 1, "", "greeter: loading the configuration: resolving pin: set it with the argument pin, GREETER_PIN or the config file\n"},
+			{[]string{"invite", "seven"}, 1, "", "greeter: loading the configuration: reading pin from the argument pin: parsing pin hidden as int\n"},
+			{[]string{"invite", "--pin=seven"}, 2, "", "greeter: an unknown argument is hidden, because the command reads a secret\n"},
+		} {
+			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)
+		}
+
+		m.env = []string{"GREETER_PIN=9", "GREETER_GUESTS=a,b"}
+		m.run(t, "", "invite").check(t, 0, "hidden seats for world and [\"a\", \"b\"]\n", "")
+		m.env = nil
+
+		m.run(t, "", "invite", "--help").check(t, 0, `Print the seat of each guest
+
+Usage: greeter invite [OPTIONS] [PIN] [NAME] [GUESTS]...
+
+Arguments:
+  [PIN]        Secret number of the guest [env: GREETER_PIN] [required]
+  [NAME]       Name of the guest [env: GREETER_NAME] [default: world]
+  [GUESTS]...  Names of the guests [each word is one more entry] [env: GREETER_GUESTS] [default: empty]
+
+Options:
+      --config-file <FILE>    File that holds values for the parameters [env: GREETER_CONFIG_FILE] [default: {homeDir}/greeter.yaml]
+      --home-dir <DIRECTORY>  Home directory of the user [env: HOME] [required]
+  -h, --help                  Print help
+`, "")
 	})
 
 	t.Run("a text, a list, a map and a number are hidden in the output", func(t *testing.T) {

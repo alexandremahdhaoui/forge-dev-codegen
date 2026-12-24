@@ -49,6 +49,7 @@ type commandPlan struct {
 	Snake       string
 	Pascal      string
 	ConfigType  string
+	Arguments   []flagPlan
 	Flags       []flagPlan
 	Secrets     []string
 	ReadsSecret bool
@@ -64,11 +65,12 @@ type commandPlan struct {
 }
 
 type flagPlan struct {
-	Name   string
-	Value  string
-	Switch bool
-	Secret bool
-	Help   string
+	Name    string
+	Value   string
+	Switch  bool
+	Repeats bool
+	Secret  bool
+	Help    string
 }
 
 func (c commandPlan) ReadsConfig() bool {
@@ -78,6 +80,10 @@ func (c commandPlan) ReadsConfig() bool {
 func (c commandPlan) Asks() bool { return c.Changes && !c.Preview }
 
 func (t toolPlan) Asks() bool { return slices.ContainsFunc(t.Commands, commandPlan.Asks) }
+
+func (t toolPlan) TakesArguments() bool {
+	return slices.ContainsFunc(t.Commands, func(c commandPlan) bool { return len(c.Arguments) > 0 })
+}
 
 func (p plan) Async() bool {
 	return len(p.Drivers) > 0 || slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return len(c.Ports) > 0 })
@@ -121,6 +127,10 @@ func parameterProperty(key specKey, binary string) map[string]any {
 
 	if len(key.Commands) > 0 {
 		property["x-commands"] = key.Commands
+	}
+
+	if len(key.ArgumentOf) > 0 {
+		property["x-argument-of"] = key.ArgumentOf
 	}
 
 	return property
@@ -182,6 +192,11 @@ func planTool(p *plan, merged cellmanifest.Merged, wiring Wiring) error {
 			Owner:    fmt.Sprintf("parameter %q", name),
 			Required: tool.Parameters[name]["default"] == nil,
 			Commands: parameters[name],
+			ArgumentOf: slices.DeleteFunc(slices.Clone(parameters[name]), func(command string) bool {
+				declared, _ := tool.Command(command)
+
+				return !slices.Contains(declared.Arguments, name)
+			}),
 			Property: tool.Parameters[name],
 		})
 	}
@@ -303,8 +318,18 @@ func fillFromConfig(p *plan, tool cellmanifest.Tool) error {
 		c := &p.Tool.Commands[i]
 		c.ConfigType = strings.TrimSuffix(p.ConfigType, "Config") + rustname.Pascal(c.Name) + "Config"
 
+		declared, _ := tool.Command(c.Name)
+
+		for _, name := range declared.Arguments {
+			at := slices.IndexFunc(loader.Config, func(k configgen.Key) bool { return k.Name == name })
+			c.Arguments = append(c.Arguments, argumentOf(loader.Config[at]))
+		}
+
 		for _, key := range loader.Config {
-			c.Flags = append(c.Flags, flagOf(key, tool.Parameters[key.Name]))
+			if !key.Argument {
+				c.Flags = append(c.Flags, flagOf(key, tool.Parameters[key.Name]))
+			}
+
 			c.ReadsSecret = c.ReadsSecret || key.Secret
 
 			if secret := secretExpr(key); secret != "" {
@@ -316,7 +341,6 @@ func fillFromConfig(p *plan, tool cellmanifest.Tool) error {
 			continue
 		}
 
-		declared, _ := tool.Command(c.Name)
 		if declared.Preview != "" {
 			declared, _ = tool.Command(declared.Preview)
 		}
@@ -404,19 +428,49 @@ func flagOf(key configgen.Key, property map[string]any) flagPlan {
 		value = "TEXT"
 	}
 
-	help := []string{key.Doc}
-
-	if key.Type == configgen.TypeList || key.Type == configgen.TypeMap {
-		help = append(help, "[repeat the flag for more entries]")
-	}
-
 	return flagPlan{
 		Name:   key.Flag,
 		Value:  value,
 		Switch: key.Type == configgen.TypeBool,
 		Secret: key.Secret,
-		Help:   withoutControls(strings.Join(append(help, "[env: "+key.Env+"]", originOf(key)), " ")),
+		Help:   helpOf(key, "[repeat the flag for more entries]"),
 	}
+}
+
+func argumentOf(key configgen.Key) flagPlan {
+	values := ""
+
+	switch key.Type {
+	case configgen.TypeEnum:
+		values = "[one of " + strings.Join(key.Values, ", ") + "]"
+	case configgen.TypeMap:
+		values = "[NAME=TEXT]"
+	}
+
+	return flagPlan{
+		Name:    key.Flag,
+		Value:   strings.ToUpper(strings.ReplaceAll(key.Flag, "-", "_")),
+		Repeats: repeats(key),
+		Secret:  key.Secret,
+		Help:    helpOf(key, "[each word is one more entry]", values),
+	}
+}
+
+func repeats(key configgen.Key) bool {
+	return key.Type == configgen.TypeList || key.Type == configgen.TypeMap
+}
+
+func helpOf(key configgen.Key, howToRepeat string, more ...string) string {
+	help := []string{key.Doc}
+
+	if repeats(key) {
+		help = append(help, howToRepeat)
+	}
+
+	help = append(help, more...)
+	help = append(help, "[env: "+key.Env+"]", originOf(key))
+
+	return withoutControls(strings.Join(slices.DeleteFunc(help, func(part string) bool { return part == "" }), " "))
 }
 
 func originOf(key configgen.Key) string {
@@ -465,7 +519,7 @@ use std::sync::Arc;
 use anyhow::{bail, Context};
 
 use {{ .Crate }}::{{ .Tool.Cell }} as tool;
-use {{ .Crate }}::{{ .Tool.Cell }}::types::program::{Command, Flag, Program};
+use {{ .Crate }}::{{ .Tool.Cell }}::types::program::{ {{- if .Tool.TakesArguments }}Argument, {{ end }}Command, Flag, Program};
 {{- range .Imports }}
 use {{ . }};
 {{- end }}
@@ -479,6 +533,17 @@ static PROGRAM: Program = Program {
         Command {
             name: {{ text .Name }},
             about: {{ text .About }},
+            arguments: &[
+{{- range .Arguments }}
+                Argument {
+                    name: {{ text .Name }},
+                    value: {{ text .Value }},
+                    repeats: {{ .Repeats }},
+                    secret: {{ .Secret }},
+                    help: {{ text .Help }},
+                },
+{{- end }}
+            ],
             flags: &[
 {{- range .Flags }}
                 Flag {

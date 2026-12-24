@@ -22,7 +22,7 @@ import (
 
 const commandProperties = `
 configFile: { type: string, format: config-file, default: "{homeDir}/config.yaml", x-commands: [write, read-all] }
-greeting: { type: string, x-commands: [write] }
+greeting: { type: string, x-commands: [write], x-argument-of: [write] }
 homeDir: { type: string, x-env: DEMO_HOME, x-commands: [write, read-all] }
 mode: { type: string, enum: [fast, slow], default: fast, x-commands: [write, read-all] }
 type: { type: string, default: plain, x-commands: [read-all] }
@@ -54,7 +54,7 @@ func TestEveryCommandLoadsOnlyTheKeysThatItUses(t *testing.T) {
 	bin := buildCrate(t, demoManifest, commandMain, emitted(t, configgen.LangRust, specOf(commandProperties)+commandSpec))
 
 	for _, run := range []secretRun{
-		{name: "a command needs its own required key", args: []string{"write"}, want: "resolving greeting"},
+		{name: "a command needs its own required key", args: []string{"write"}, want: "resolving greeting: set it with the argument greeting, DEMO_GREETING or the config file"},
 		{name: "a command works without the required key of another command", args: []string{"read-all"}, want: `"mode":"fast","type":"plain"}plain`},
 		{name: "a flag of another command is refused", args: []string{"read-all", "--greeting=a"}, want: `checking flag "greeting"`},
 		{name: "the file can hold a key of another command", args: []string{"read-all"}, file: "greeting: a\nmode: slow\n", want: `"mode":"slow"`},
@@ -77,6 +77,14 @@ func TestAWrongCommandInTheSpecIsRefusedByName(t *testing.T) {
 		"a key that names a command while the Spec schema names none": {
 			"addr: { type: string, x-commands: [read] }", "",
 			`mapping key "addr": the Spec schema and each of its keys name x-commands together, or none of them does`,
+		},
+		"an argument of a command that does not read the key": {
+			"addr: { type: string, x-commands: [read], x-argument-of: [write] }", "      x-commands: [read, write]\n",
+			`mapping key "addr": x-argument-of names "write", the commands that read the key are read`,
+		},
+		"an argument of a program without commands": {
+			"addr: { type: string, x-argument-of: [write] }", "",
+			`mapping key "addr": x-argument-of names "write", the commands that read the key are none`,
 		},
 		"a default that names a key of another command": {
 			"addr: { type: string, x-commands: [write] }\nurl: { type: string, default: \"http://{addr}\", x-commands: [read, write] }",

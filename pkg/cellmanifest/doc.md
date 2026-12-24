@@ -44,10 +44,11 @@ The manifest lists what the cell provides and what it needs.
   parameter. A property with the format `directory` or `program` is a path in
   Rust, and hexagonal-rust writes the property into the config spec without
   the format. Each entry of `commands` carries its `name`, its `description`,
-  every parameter that the command reads under `parameters`, the parameters of
-  its input struct under `input`, the parameters of its settings struct under
-  `settings` in the order of the struct, and the ports of other cells under
-  `ports`. `reads` and `changes` say which functions the ports of the command
+  every parameter that the command reads under `parameters`, the parameters
+  that a user types without a flag under `arguments` in the order of the words,
+  the parameters of its input struct under `input`, the parameters of its
+  settings struct under `settings` in the order of the struct, and the ports of
+  other cells under `ports`. `reads` and `changes` say which functions the ports of the command
   hold. `preview` names the command whose changes the command only prints.
   hexagonal-rust derives the types from the name of the command, such as
   `WriteController` and `WriteDriver`. One crate holds one tool

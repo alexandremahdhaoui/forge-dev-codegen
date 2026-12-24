@@ -15,6 +15,7 @@
 package configgen
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -37,17 +38,25 @@ func (b Binary) Loaders() []Loader {
 	loaders := make([]Loader, 0, len(b.Commands))
 
 	for _, command := range b.Commands {
-		unused := func(k Key) bool { return !slices.Contains(k.Commands, command) }
-
 		loaders = append(loaders, Loader{
 			Name:     b.Name + "-" + command,
 			Doc:      "the command " + command + " of " + b.Name,
-			Config:   slices.DeleteFunc(slices.Clone(b.Config), unused),
-			Resolved: slices.DeleteFunc(slices.Clone(b.Resolved), unused),
+			Config:   keysOf(command, b.Config),
+			Resolved: keysOf(command, b.Resolved),
 		})
 	}
 
 	return loaders
+}
+
+func keysOf(command string, all []Key) []Key {
+	keys := slices.DeleteFunc(slices.Clone(all), func(k Key) bool { return !slices.Contains(k.Commands, command) })
+
+	for i := range keys {
+		keys[i].Argument = slices.Contains(keys[i].ArgumentOf, command)
+	}
+
+	return keys
 }
 
 func Closure(keys []Key, wanted []string) []string {
@@ -107,6 +116,12 @@ func checkCommands(b Binary) error {
 func checkCommandsOf(key Key, b Binary) error {
 	if (len(key.Commands) == 0) != (len(b.Commands) == 0) {
 		return fmt.Errorf("the Spec schema and each of its keys name x-commands together, or none of them does")
+	}
+
+	for _, command := range key.ArgumentOf {
+		if !slices.Contains(key.Commands, command) {
+			return fmt.Errorf("x-argument-of names %q, the commands that read the key are %s", command, cmp.Or(strings.Join(key.Commands, ", "), "none"))
+		}
 	}
 
 	needed := key.needs()

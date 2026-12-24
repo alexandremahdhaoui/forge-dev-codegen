@@ -353,7 +353,7 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 		{"the server before the directory", show, inTheShow, inTheShow + "        if let Ok(Some(memo)) = self.memo_store.get(&input.title) {\n            return Ok(memo.text);\n        }\n", "FAILED  show_reads_the_directory_before_the_server\n  stdout is \"from the server\\n\""},
 		{"a variable that nobody declared", show, `format!("{}.txt", input.title)`, `format!("{}{}.txt", std::env::var("USER").unwrap_or_default(), input.title)`, "FAILED  show_reads_the_title_from_the_config_file\n  the exit code is 1"},
 		{"a directory that nobody creates", files, "        Err(Errno::NOENT) => return Ok(None),\n        Err(error) => {", "        Err(error) => {", "FAILED  write_creates_the_memo_and_the_list\n  the exit code is 1"},
-		{"another field of the memo of the server", show,"memo.text", "memo.id", "FAILED  show_reads_a_memo_of_the_server\n  stdout is \"today\\n\""},
+		{"another field of the memo of the server", show, "memo.text", "memo.id", "FAILED  show_reads_a_memo_of_the_server\n  stdout is \"today\\n\""},
 		{"a refusal that nobody declared", write, startOf, first(`        if input.title.len() > 20 {
             return Err(CommandError::Refused("the title is too long".to_string()));
         }`), "error[E0599]: no associated function or constant named `Refused` found for struct `CommandError`"},

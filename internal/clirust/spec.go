@@ -74,6 +74,7 @@ type parameter struct {
 type declaredCommand struct {
 	Description string            `json:"description"`
 	Parameters  []string          `json:"parameters"`
+	Arguments   []string          `json:"arguments"`
 	Ports       []json.RawMessage `json:"ports"`
 	Preview     string            `json:"preview"`
 }
@@ -82,6 +83,7 @@ type command struct {
 	Name        string
 	Description string
 	Listed      []string
+	Arguments   []string
 	Kinds       []portkinds.CommandPort
 	Foreign     []string
 	Preview     string
@@ -209,11 +211,17 @@ func (s *spec) commandOf(name string, raw json.RawMessage) (command, error) {
 		return command{}, fmt.Errorf("it has no description, --help prints the description")
 	}
 
-	if d.Preview != "" && (d.Parameters != nil || d.Ports != nil) {
-		return command{}, fmt.Errorf("it carries preview, so the parameters and the ports come from the command %q", d.Preview)
+	if d.Preview != "" && (d.Parameters != nil || d.Arguments != nil || d.Ports != nil) {
+		return command{}, fmt.Errorf("it carries preview, so the parameters, the arguments and the ports come from the command %q", d.Preview)
 	}
 
-	c := command{Name: name, Description: configgen.OneLine(d.Description), Listed: d.Parameters, Preview: d.Preview}
+	c := command{
+		Name:        name,
+		Description: configgen.OneLine(d.Description),
+		Listed:      slices.Concat(d.Parameters, d.Arguments),
+		Arguments:   d.Arguments,
+		Preview:     d.Preview,
+	}
 
 	for i, listed := range d.Parameters {
 		if _, declared := s.Properties[listed]; !declared {
@@ -225,6 +233,12 @@ func (s *spec) commandOf(name string, raw json.RawMessage) (command, error) {
 		}
 	}
 
+	for i := range d.Arguments {
+		if err := s.checkArgument(i, d); err != nil {
+			return command{}, err
+		}
+	}
+
 	for i, port := range d.Ports {
 		if err := addPort(&c, port); err != nil {
 			return command{}, fmt.Errorf("port %d: %w", i, err)
@@ -232,6 +246,29 @@ func (s *spec) commandOf(name string, raw json.RawMessage) (command, error) {
 	}
 
 	return c, nil
+}
+
+func (s *spec) checkArgument(at int, d declaredCommand) error {
+	name := d.Arguments[at]
+	property, declared := s.Properties[name]
+	repeats := property["type"] == "array" || property["type"] == "object"
+
+	switch {
+	case !declared:
+		return fmt.Errorf("arguments lists %q, the parameters are %s", name, s.parameterNames())
+	case slices.Contains(d.Arguments[:at], name):
+		return fmt.Errorf("arguments lists %q twice", name)
+	case slices.Contains(d.Parameters, name):
+		return fmt.Errorf("parameters and arguments both list %q, one value has one spelling, so keep one of them", name)
+	case property["type"] == "boolean":
+		return fmt.Errorf("the argument %q is a boolean, a word without a flag does not say which value it turns on, so list it in parameters", name)
+	case repeats && at < len(d.Arguments)-1:
+		return fmt.Errorf("the argument %q takes every word that follows, so it stands in the last place", name)
+	case at > 0 && slices.Contains(s.Required, name) && !slices.Contains(s.Required, d.Arguments[at-1]):
+		return fmt.Errorf("the argument %q has a default and %q has none, so put %q first", d.Arguments[at-1], name, name)
+	default:
+		return nil
+	}
 }
 
 func addPort(c *command, raw json.RawMessage) error {

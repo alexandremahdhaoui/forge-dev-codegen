@@ -39,6 +39,7 @@ provides:
       - name: write
         description: Write the greeting
         parameters: [greeting, homeDir]
+        arguments: [greeting]
         input: [greeting]
         settings: [homeDir]
         ports: [GreetingStore]
@@ -84,8 +85,9 @@ func TestAWrongToolIsRefusedByName(t *testing.T) {
 		"a parameter name":   {"homeDir: {", "home_dir: {", `parameter "home_dir" of tool "demo" is not camel case`},
 		"a command name":     {"name: write", "name: Write", `command name "Write" of tool "demo" is not kebab case`},
 		"two commands":       {"name: diff", "name: write", `tool "demo" has command "write" twice`},
-		"an open parameter":  {"parameters: [greeting, homeDir]\n        input", "parameters: [greeting, home]\n        input", `command "write" names parameter "home", which tool "demo" does not declare`},
-		"a hidden parameter": {"parameters: [greeting, homeDir]\n        input", "parameters: [homeDir]\n        input", `command "write" uses parameter "greeting" and does not list it under parameters`},
+		"an open argument":   {"arguments: [greeting]", "arguments: [name]", `command "write" uses parameter "name" and does not list it under parameters`},
+		"an open parameter":  {"parameters: [greeting, homeDir]\n        arguments", "parameters: [greeting, home]\n        arguments", `command "write" names parameter "home", which tool "demo" does not declare`},
+		"a hidden parameter": {"parameters: [greeting, homeDir]\n        arguments", "parameters: [homeDir]\n        arguments", `command "write" uses parameter "greeting" and does not list it under parameters`},
 		"a port name":        {"ports: [GreetingStore]\n        reads", "ports: [a-b]\n        reads", `command "write" consumes port "a-b" which is not a Rust ident`},
 		"a preview":          {"preview: write", "preview: read", `command "diff" previews "read", which is no command that changes something`},
 	} {

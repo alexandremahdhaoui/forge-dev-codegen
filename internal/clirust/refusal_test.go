@@ -40,7 +40,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 
 	const (
 		documentKeys  = "the keys are commands, errors, parameters"
-		commandKeys   = "the keys are description, parameters, ports, preview"
+		commandKeys   = "the keys are arguments, description, parameters, ports, preview"
 		parameterKeys = "the keys are additionalProperties, default, description, enum, format, items, type, x-env, x-secret"
 	)
 
@@ -65,7 +65,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a directory that is no text":              {"type: string, format: directory", "type: integer, format: directory", `parameter "homeDir": format directory needs type: string and no enum`},
 		"an unknown format":                        {"format: directory", "format: folder", `format "folder" generates nothing`},
 		"a default that names no parameter":        {"default: world", `default: "{nam}"`, `mapping key "name": default "{nam}" names "nam"`},
-		"a preview that also lists parameters":     {"parameters: [name, homeDir]", "parameters: [name, homeDir]\n    preview: write", `command "greet": it carries preview, so the parameters and the ports come from the command "write"`},
+		"a preview that also lists parameters":     {"parameters: [name, homeDir]", "parameters: [name, homeDir]\n    preview: write", `command "greet": it carries preview, so the parameters, the arguments and the ports come from the command "write"`},
 		"a preview of a command that only prints":  {"  greet:", "  show: { description: a, preview: greet }\n  greet:", `command "show": preview names "greet", which is no command that changes something`},
 		"a preview of an unknown command":          {"  greet:", "  show: { description: a, preview: gret }\n  greet:", `command "show": preview names "gret", which is no command that changes something`},
 		"a port without a kind":                    {"[name, homeDir]", "[name, homeDir]\n    ports: [{ spec: { directory: homeDir } }]", `command "greet": port 0: the kind is "", the kinds of a command are`},
@@ -105,6 +105,14 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a setting of a port without a value":      {"[name, homeDir]", "[name, homeDir]\n    ports: [{ kind: readFile, spec: { directory: } }]", `command "greet": port 0: key "spec.directory" has no value`},
 		"a number in the list of parameters":       {"[name, homeDir]", "[name, 5]", `command "greet": key "parameters[1]" holds a number, it takes a text, so put it in quotes`},
 		"a parameter without a declaration":        {"  name: {", "  other:\n  name: {", `key "parameters.other" has no value`},
+		"an argument that is no parameter":         {"[name, homeDir]", "[homeDir]\n    arguments: [nam]", `command "greet": arguments lists "nam", the parameters are homeDir, name`},
+		"an argument listed twice":                 {"[name, homeDir]", "[homeDir]\n    arguments: [name, name]", `command "greet": arguments lists "name" twice`},
+		"an argument that is also a flag":          {"[name, homeDir]", "[name, homeDir]\n    arguments: [name]", `command "greet": parameters and arguments both list "name", one value has one spelling, so keep one of them`},
+		"a boolean as an argument":                 {readOnlyTool, strings.NewReplacer("type: string, default: world", "type: boolean, default: false", "[name, homeDir]", "[homeDir]\n    arguments: [name]").Replace(readOnlyTool), `command "greet": the argument "name" is a boolean, a word without a flag does not say which value it turns on, so list it in parameters`},
+		"a list before another argument":           {readOnlyTool, strings.NewReplacer("type: string, default: world", "type: array, items: { type: string }", "parameters: [name, homeDir]", "arguments: [name, homeDir]").Replace(readOnlyTool), `command "greet": the argument "name" takes every word that follows, so it stands in the last place`},
+		"a map before another argument":            {readOnlyTool, strings.NewReplacer("type: string, default: world", "type: object, additionalProperties: { type: string }", "parameters: [name, homeDir]", "arguments: [name, homeDir]").Replace(readOnlyTool), `command "greet": the argument "name" takes every word that follows, so it stands in the last place`},
+		"an optional argument before a required":   {"parameters: [name, homeDir]", "arguments: [name, homeDir]", `command "greet": the argument "name" has a default and "homeDir" has none, so put "homeDir" first`},
+		"a preview that also lists arguments":      {"parameters: [name, homeDir]", "arguments: [name]\n    preview: write", `command "greet": it carries preview, so the parameters, the arguments and the ports come from the command "write"`},
 		"an empty default of a directory":          {"x-env: HOME, ", `x-env: HOME, default: "", `, `mapping key "homeDir": default "" is empty`},
 	} {
 		t.Run(name, func(t *testing.T) {

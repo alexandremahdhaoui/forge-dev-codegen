@@ -32,6 +32,7 @@ type Command struct {
 	Name        string   `json:"name" yaml:"name"`
 	Description string   `json:"description" yaml:"description"`
 	Parameters  []string `json:"parameters,omitempty" yaml:"parameters,omitempty"`
+	Arguments   []string `json:"arguments,omitempty" yaml:"arguments,omitempty"`
 	Input       []string `json:"input,omitempty" yaml:"input,omitempty"`
 	Settings    []string `json:"settings,omitempty" yaml:"settings,omitempty"`
 	Ports       []string `json:"ports,omitempty" yaml:"ports,omitempty"`
@@ -136,7 +137,7 @@ func (c Command) validate(t Tool) error {
 		}
 	}
 
-	for _, name := range slices.Concat(c.Input, c.Settings) {
+	for _, name := range slices.Concat(c.Arguments, c.Input, c.Settings) {
 		if !slices.Contains(c.Parameters, name) {
 			return fmt.Errorf("command %q uses parameter %q and does not list it under parameters", c.Name, name)
 		}

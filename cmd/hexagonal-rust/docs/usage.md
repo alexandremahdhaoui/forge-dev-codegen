@@ -204,6 +204,7 @@ drivers:
 | Call | Meaning |
 |---|---|
 | `memo write` | runs one command of `cli.yaml` |
+| `memo show friday` | gives the command `show` the argument `friday` |
 | `memo serve` | starts the servers, and exists only when the wiring names a driver |
 | `memo --help` | lists the commands |
 
