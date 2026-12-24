@@ -323,8 +323,6 @@ func checkCells(rootDir string, directories []layerDirectory) ([]Finding, error)
 }
 
 func cellFaults(layer string, provides cellmanifest.Provides) []string {
-	const declare = "declare the %s in controllers.yaml beside Cargo.toml"
-
 	isDriver := layer == rustlayers.Driver
 
 	var faults []string
@@ -337,12 +335,8 @@ func cellFaults(layer string, provides cellmanifest.Provides) []string {
 		faults = append(faults, "a driver, move a server to "+DriverDirectory+"/PROTOCOL")
 	}
 
-	if len(provides.Controllers) > 0 {
-		faults = append(faults, "a controller, "+fmt.Sprintf(declare, "controller"))
-	}
-
 	if isDriver && len(provides.Ports) > 0 {
-		faults = append(faults, "a port, "+fmt.Sprintf(declare, "port"))
+		faults = append(faults, "a port, declare the port in controllers.yaml beside Cargo.toml")
 	}
 
 	return faults

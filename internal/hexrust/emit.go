@@ -20,6 +20,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"text/template"
@@ -175,22 +176,17 @@ func (w *writer) addFunctions() error {
 }
 
 func (w *writer) addTokenSource() error {
-	for _, required := range w.merged.RequiredPorts {
-		root, known := crateports.Lookup(required.Trait)
-		if !known || root.Source == nil {
-			continue
-		}
-
-		if err := w.add(root.Layer, root.Alias, root.Source(header)); err != nil {
-			return err
-		}
-
-		if err := w.provide(cellmanifest.Port{Trait: root.Trait, Module: root.Module}); err != nil {
-			return err
-		}
+	if !slices.ContainsFunc(w.merged.Adapters, func(a cellmanifest.AdapterEntry) bool {
+		return slices.Contains(a.Adapter.Ports, crateports.TokenSourcePort)
+	}) {
+		return nil
 	}
 
-	return nil
+	if err := w.add("port", "token_source", crateports.TokenSourceSource(header)); err != nil {
+		return err
+	}
+
+	return w.provide(cellmanifest.Port{Trait: crateports.TokenSourcePort, Module: crateports.TokenSourceModule})
 }
 
 func Generate(opts Options) ([]File, error) {

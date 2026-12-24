@@ -18,26 +18,24 @@ provides:
     - name: grpc
       type: HelloGrpcDriver
       module: grpc::driver::hello_grpc_driver
-      requires: [HelloController]
+      calls:
+        - Hello.greet
       config:
-        addr: { type: string, default: "127.0.0.1:0" }
+        addr:
+          type: string
+          default: "127.0.0.1:0"
   adapters:
     - name: hello_grpc_client
       type: HelloGrpcClient
       module: grpc::adapter::hello_grpc_client
       implements: HelloClient
       config:
-        addr: { type: string, required: true }
-  controllers:
-    - trait: HelloController
-      impl: HelloControllerImpl
-      module: grpc::controller::hello_controller
-      ports: []
+        addr:
+          type: string
+          required: true
   ports:
     - trait: GreetingStore
       module: rest::port::greeting_store
-requires:
-  ports: []
 `
 
 func exampleManifest() cellmanifest.Manifest {
@@ -48,10 +46,10 @@ func exampleManifest() cellmanifest.Manifest {
 		BuildScript: "zz_generated_build.rs",
 		Provides: cellmanifest.Provides{
 			Drivers: []cellmanifest.Driver{{
-				Name:     "grpc",
-				Type:     "HelloGrpcDriver",
-				Module:   "grpc::driver::hello_grpc_driver",
-				Requires: []string{"HelloController"},
+				Name:   "grpc",
+				Type:   "HelloGrpcDriver",
+				Module: "grpc::driver::hello_grpc_driver",
+				Calls:  []string{"Hello.greet"},
 				Config: map[string]cellmanifest.ConfigField{
 					"addr": {Type: cellmanifest.FieldTypeString, Default: "127.0.0.1:0"},
 				},
@@ -65,18 +63,11 @@ func exampleManifest() cellmanifest.Manifest {
 					"addr": {Type: cellmanifest.FieldTypeString, Required: true},
 				},
 			}},
-			Controllers: []cellmanifest.Controller{{
-				Trait:  "HelloController",
-				Impl:   "HelloControllerImpl",
-				Module: "grpc::controller::hello_controller",
-				Ports:  []string{},
-			}},
 			Ports: []cellmanifest.Port{{
 				Trait:  "GreetingStore",
 				Module: "rest::port::greeting_store",
 			}},
 		},
-		Requires: cellmanifest.Requires{Ports: []string{}},
 	}
 }
 
@@ -104,7 +95,7 @@ func TestParseReadsEveryFieldOfTheGrpcCellExample(t *testing.T) {
 			m.Provides.Drivers[0].Module,
 			"grpc::driver::hello_grpc_driver",
 		},
-		{"the driver requires HelloController", m.Provides.Drivers[0].Requires[0], "HelloController"},
+		{"the driver calls greet of the controller Hello", m.Provides.Drivers[0].Calls[0], "Hello.greet"},
 		{"the driver addr field is a string", m.Provides.Drivers[0].Config["addr"].Type, "string"},
 		{
 			"the driver addr field defaults to the loopback address",
@@ -114,11 +105,8 @@ func TestParseReadsEveryFieldOfTheGrpcCellExample(t *testing.T) {
 		{"one adapter is provided", len(m.Provides.Adapters), 1},
 		{"the adapter implements HelloClient", m.Provides.Adapters[0].Implements, "HelloClient"},
 		{"the adapter addr field is required", m.Provides.Adapters[0].Config["addr"].Required, true},
-		{"one controller is provided", len(m.Provides.Controllers), 1},
-		{"the controller impl is HelloControllerImpl", m.Provides.Controllers[0].Impl, "HelloControllerImpl"},
 		{"one port is provided", len(m.Provides.Ports), 1},
 		{"the port trait is GreetingStore", m.Provides.Ports[0].Trait, "GreetingStore"},
-		{"the cell requires no port", len(m.Requires.Ports), 0},
 	}
 
 	for _, tc := range cases {
@@ -147,8 +135,18 @@ func TestParseRefusesAManifestItCannotTrust(t *testing.T) {
 		},
 		{
 			name:    "a driver that lists adapter ports is refused",
-			yaml:    "version: \"1\"\ncell: rest\ngenerator: g\nprovides:\n  drivers:\n    - {name: rest, type: HttpDriver, module: \"rest::driver::http_driver\", requires: [AuthenticationController], ports: [TicketVerifier]}\n",
+			yaml:    "version: \"1\"\ncell: rest\ngenerator: g\nprovides:\n  drivers:\n    - name: rest\n      type: HttpDriver\n      module: rest::driver::http_driver\n      calls:\n        - Token.show\n      ports:\n        - TicketVerifier\n",
 			message: `unknown field "ports"`,
+		},
+		{
+			name:    "a cell that provides a controller is refused",
+			yaml:    "version: \"1\"\ncell: rest\ngenerator: g\nprovides:\n  controllers:\n    - trait: GreetingController\n",
+			message: `unknown field "controllers"`,
+		},
+		{
+			name:    "a cell that lists the ports it requires is refused",
+			yaml:    "version: \"1\"\ncell: rest\ngenerator: g\nrequires:\n  ports: []\n",
+			message: `unknown field "requires"`,
 		},
 		{
 			name:    "a manifest that is not yaml is refused",
@@ -190,8 +188,8 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 	noGenerator := exampleManifest()
 	noGenerator.Generator = ""
 
-	driverWithoutController := exampleManifest()
-	driverWithoutController.Provides.Drivers[0].Requires = nil
+	driverWithoutACall := exampleManifest()
+	driverWithoutACall.Provides.Drivers[0].Calls = nil
 
 	driverWithABadCall := exampleManifest()
 	driverWithABadCall.Provides.Drivers[0].Calls = []string{"openChat"}
@@ -244,18 +242,6 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 	adapterWithoutModule := exampleManifest()
 	adapterWithoutModule.Provides.Adapters[0].Module = ""
 
-	controllerWithoutTrait := exampleManifest()
-	controllerWithoutTrait.Provides.Controllers[0].Trait = ""
-
-	controllerWithoutImpl := exampleManifest()
-	controllerWithoutImpl.Provides.Controllers[0].Impl = ""
-
-	controllerWithABadImpl := exampleManifest()
-	controllerWithABadImpl.Provides.Controllers[0].Impl = "hello controller impl"
-
-	controllerWithoutModule := exampleManifest()
-	controllerWithoutModule.Provides.Controllers[0].Module = ""
-
 	portWithoutTrait := exampleManifest()
 	portWithoutTrait.Provides.Ports[0].Trait = ""
 
@@ -268,23 +254,11 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 	driverWithABadName := exampleManifest()
 	driverWithABadName.Provides.Drivers[0].Name = "GrpcDriver"
 
-	driverWithABadRequiredTrait := exampleManifest()
-	driverWithABadRequiredTrait.Provides.Drivers[0].Requires = []string{"hello-controller"}
-
 	adapterWithABadName := exampleManifest()
 	adapterWithABadName.Provides.Adapters[0].Name = "HelloGrpcClient"
 
 	adapterWithABadImplements := exampleManifest()
 	adapterWithABadImplements.Provides.Adapters[0].Implements = "hello-client"
-
-	controllerWithABadTrait := exampleManifest()
-	controllerWithABadTrait.Provides.Controllers[0].Trait = "hello-controller"
-
-	controllerWithABadPort := exampleManifest()
-	controllerWithABadPort.Provides.Controllers[0].Ports = []string{"greeting-store"}
-
-	cellRequiringABadPort := exampleManifest()
-	cellRequiringABadPort.Requires.Ports = []string{"greeting-store"}
 
 	configFieldWithABadName := exampleManifest()
 	configFieldWithABadName.Provides.Drivers[0].Config["Addr"] = cellmanifest.ConfigField{
@@ -421,27 +395,6 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 			message:  `adapter "hello_grpc_client" in cell "grpc" names no module`,
 		},
 		{
-			name:     "a controller with no trait is refused",
-			manifest: controllerWithoutTrait,
-			message:  `cell "grpc" provides a controller with no trait`,
-		},
-		{
-			name:     "a controller with no impl is refused",
-			manifest: controllerWithoutImpl,
-			message:  `controller "HelloController" in cell "grpc" names no impl`,
-		},
-		{
-			name:     "a controller impl that is not a Rust ident is refused",
-			manifest: controllerWithABadImpl,
-			message: `controller "HelloController" in cell "grpc" has impl "hello controller impl" ` +
-				`which is not a Rust ident`,
-		},
-		{
-			name:     "a controller with no module is refused",
-			manifest: controllerWithoutModule,
-			message:  `controller "HelloController" in cell "grpc" names no module`,
-		},
-		{
 			name:     "a port with no trait is refused",
 			manifest: portWithoutTrait,
 			message:  `cell "grpc" provides a port with no trait`,
@@ -457,9 +410,9 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 			message:  `port "GreetingStore" in cell "grpc" names no module`,
 		},
 		{
-			name:     "a driver that requires no controller trait is refused",
-			manifest: driverWithoutController,
-			message:  `driver "grpc" in cell "grpc" requires no controller trait`,
+			name:     "a driver that calls no method is refused",
+			manifest: driverWithoutACall,
+			message:  `driver "grpc" in cell "grpc" calls no method of a controller`,
 		},
 		{
 			name:     "a call without a controller is refused",
@@ -504,12 +457,6 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 			message:  `driver name "GrpcDriver" in cell "grpc" is not snake case`,
 		},
 		{
-			name:     "a controller trait a driver requires that is not a Rust ident is refused",
-			manifest: driverWithABadRequiredTrait,
-			message: `driver "grpc" in cell "grpc" requires "hello-controller" ` +
-				`which is not a Rust ident`,
-		},
-		{
 			name:     "an adapter name that is not snake case is refused",
 			manifest: adapterWithABadName,
 			message:  `adapter name "HelloGrpcClient" in cell "grpc" is not snake case`,
@@ -519,22 +466,6 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 			manifest: adapterWithABadImplements,
 			message: `adapter "hello_grpc_client" in cell "grpc" implements "hello-client" ` +
 				`which is not a Rust ident`,
-		},
-		{
-			name:     "a controller trait that is not a Rust ident is refused",
-			manifest: controllerWithABadTrait,
-			message:  `controller trait "hello-controller" in cell "grpc" is not a Rust ident`,
-		},
-		{
-			name:     "a port a controller consumes that is not a Rust ident is refused",
-			manifest: controllerWithABadPort,
-			message: `controller "HelloController" in cell "grpc" consumes port "greeting-store" ` +
-				`which is not a Rust ident`,
-		},
-		{
-			name:     "a port a cell requires that is not a Rust ident is refused",
-			manifest: cellRequiringABadPort,
-			message:  `cell "grpc" requires port "greeting-store" which is not a Rust ident`,
 		},
 		{
 			name:     "a config field name that is not snake case is refused",

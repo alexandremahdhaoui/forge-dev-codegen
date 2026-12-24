@@ -28,5 +28,3 @@ provides:
       implements: IdentityClient
       config:
         endpoint: { type: string, required: true, description: The endpoint the identity client dials }
-requires:
-  ports: []

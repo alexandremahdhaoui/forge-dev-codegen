@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -91,13 +92,13 @@ func TestTheSchemaAcceptsAManifestTheContractAllows(t *testing.T) {
 			name: "a driver with protocol TCP validates against the schema",
 			manifestYAML: "version: \"1\"\ncell: rest\ngenerator: rest-rust\n" +
 				"provides:\n  drivers:\n    - name: rest\n      type: HttpDriver\n" +
-				"      module: rest::driver::http_driver\n      protocol: TCP\n      requires: [GreetingController]\n",
+				"      module: rest::driver::http_driver\n      protocol: TCP\n      calls:\n        - Greeting.greet\n",
 		},
 		{
 			name: "a driver with protocol UDP validates against the schema",
 			manifestYAML: "version: \"1\"\ncell: udp\ngenerator: udp-rust\n" +
 				"provides:\n  drivers:\n    - name: udp\n      type: HelloDatagramUdpDriver\n" +
-				"      module: udp::driver::hello_datagram_udp_driver\n      protocol: UDP\n      requires: [HelloDatagramController]\n",
+				"      module: udp::driver::hello_datagram_udp_driver\n      protocol: UDP\n      calls:\n        - Hello.greet\n",
 		},
 		{
 			name: "a build script under a directory of the cell validates against the schema",
@@ -175,14 +176,14 @@ func TestTheSchemaRefusesAManifestTheContractForbids(t *testing.T) {
 			name: "a driver that lists adapter ports fails the schema naming ports",
 			manifestYAML: "version: \"1\"\ncell: rest\ngenerator: rest-rust\n" +
 				"provides:\n  drivers:\n    - name: rest\n      type: HttpDriver\n" +
-				"      module: rest::driver::http_driver\n      requires: [AuthenticationController]\n      ports: [TicketVerifier]\n",
+				"      module: rest::driver::http_driver\n      calls:\n        - Token.show\n      ports:\n        - TicketVerifier\n",
 			named: `unexpected additional properties ["ports"]`,
 		},
 		{
 			name: "a driver with protocol http fails the schema",
 			manifestYAML: "version: \"1\"\ncell: rest\ngenerator: rest-rust\n" +
 				"provides:\n  drivers:\n    - name: rest\n      type: HttpDriver\n" +
-				"      module: rest::driver::http_driver\n      protocol: http\n      requires: [GreetingController]\n",
+				"      module: rest::driver::http_driver\n      protocol: http\n      calls:\n        - Greeting.greet\n",
 			named: `/$defs/driver/properties/protocol: enum: http does not equal any of`,
 		},
 		{
@@ -216,11 +217,18 @@ func TestTheSchemaRefusesAManifestTheContractForbids(t *testing.T) {
 			named:        `/properties/cell: validating /$defs/snakeName: pattern: "GrpcCell"`,
 		},
 		{
-			name: "a driver that requires no controller trait fails the schema",
+			name: "a driver with an empty list of calls fails the schema",
 			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
 				"provides:\n  drivers:\n    - name: grpc\n      type: HelloGrpcDriver\n" +
-				"      module: grpc::driver::hello_grpc_driver\n      requires: []\n",
-			named: `/$defs/driver/properties/requires/allOf/1: minItems: array length 0 is less than 1`,
+				"      module: grpc::driver::hello_grpc_driver\n      calls: []\n",
+			named: `/$defs/driver/properties/calls: minItems: array length 0 is less than 1`,
+		},
+		{
+			name: "a driver without calls fails the schema",
+			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
+				"provides:\n  drivers:\n    - name: grpc\n      type: HelloGrpcDriver\n" +
+				"      module: grpc::driver::hello_grpc_driver\n",
+			named: `/$defs/driver: required: missing properties: ["calls"]`,
 		},
 		{
 			name: "an adapter that implements no port fails the schema",
@@ -233,7 +241,7 @@ func TestTheSchemaRefusesAManifestTheContractForbids(t *testing.T) {
 			name: "a driver with no module fails the schema",
 			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
 				"provides:\n  drivers:\n    - name: grpc\n      type: HelloGrpcDriver\n" +
-				"      requires: [HelloController]\n",
+				"      calls:\n        - Hello.greet\n",
 			named: `/$defs/driver: required: missing properties: ["module"]`,
 		},
 		{
@@ -244,10 +252,15 @@ func TestTheSchemaRefusesAManifestTheContractForbids(t *testing.T) {
 			named: `/$defs/adapter: required: missing properties: ["module"]`,
 		},
 		{
-			name: "a controller with no module fails the schema",
+			name: "a cell that provides a controller fails the schema",
 			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
-				"provides:\n  controllers:\n    - trait: HelloController\n      impl: HelloControllerImpl\n",
-			named: `/$defs/controller: required: missing properties: ["module"]`,
+				"provides:\n  controllers:\n    - trait: HelloController\n",
+			named: `unexpected additional properties ["controllers"]`,
+		},
+		{
+			name:         "a cell that lists the ports it requires fails the schema",
+			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\nrequires:\n  ports: []\n",
+			named:        `unexpected additional properties ["requires"]`,
 		},
 		{
 			name: "a port with no module fails the schema",
@@ -270,16 +283,15 @@ func TestTheSchemaRefusesAManifestTheContractForbids(t *testing.T) {
 			name: "a driver name that is not snake case fails the schema",
 			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
 				"provides:\n  drivers:\n    - name: GrpcDriver\n      type: HelloGrpcDriver\n" +
-				"      module: grpc::driver::hello_grpc_driver\n      requires: [HelloController]\n",
+				"      module: grpc::driver::hello_grpc_driver\n      calls:\n        - Hello.greet\n",
 			named: `/$defs/driver/properties/name: validating /$defs/snakeName: pattern: "GrpcDriver"`,
 		},
 		{
-			name: "a controller trait a driver requires that is not a Rust ident fails the schema",
+			name: "a call without a method fails the schema",
 			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
 				"provides:\n  drivers:\n    - name: grpc\n      type: HelloGrpcDriver\n" +
-				"      module: grpc::driver::hello_grpc_driver\n      requires: [hello-controller]\n",
-			named: `/$defs/driver/properties/requires/allOf/0: validating /$defs/traitList: ` +
-				`validating /$defs/traitList/items: validating /$defs/rustIdent: pattern: "hello-controller"`,
+				"      module: grpc::driver::hello_grpc_driver\n      calls:\n        - HelloController\n",
+			named: `/$defs/driver/properties/calls/items: validating /$defs/call: pattern: "HelloController"`,
 		},
 		{
 			name: "an adapter name that is not snake case fails the schema",
@@ -299,7 +311,7 @@ func TestTheSchemaRefusesAManifestTheContractForbids(t *testing.T) {
 			name: "a driver type that is not a Rust ident fails the schema",
 			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
 				"provides:\n  drivers:\n    - name: grpc\n      type: hello-grpc-driver\n" +
-				"      module: grpc::driver::hello_grpc_driver\n      requires: [HelloController]\n",
+				"      module: grpc::driver::hello_grpc_driver\n      calls:\n        - Hello.greet\n",
 			named: `/$defs/driver/properties/type: validating /$defs/rustIdent: pattern: "hello-grpc-driver"`,
 		},
 		{
@@ -310,39 +322,18 @@ func TestTheSchemaRefusesAManifestTheContractForbids(t *testing.T) {
 			named: `/$defs/adapter/properties/type: validating /$defs/rustIdent: pattern: "hello-grpc-client"`,
 		},
 		{
-			name: "a controller impl that is not a Rust ident fails the schema",
-			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
-				"provides:\n  controllers:\n    - trait: HelloController\n" +
-				"      impl: hello-controller-impl\n      module: grpc::controller::hello_controller\n",
-			named: `/$defs/controller/properties/impl: validating /$defs/rustIdent: pattern: "hello-controller-impl"`,
-		},
-		{
 			name: "a port trait that is not a Rust ident fails the schema",
 			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
 				"provides:\n  ports:\n    - trait: greeting-store\n      module: rest::port::greeting_store\n",
 			named: `/$defs/port/properties/trait: validating /$defs/rustIdent: pattern: "greeting-store"`,
 		},
 		{
-			name: "a controller trait that is not a Rust ident fails the schema",
+			name: "a port an adapter consumes that is not a Rust ident fails the schema",
 			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
-				"provides:\n  controllers:\n    - trait: hello-controller\n" +
-				"      impl: HelloControllerImpl\n      module: grpc::controller::hello_controller\n",
-			named: `/$defs/controller/properties/trait: validating /$defs/rustIdent: pattern: "hello-controller"`,
-		},
-		{
-			name: "a port a controller consumes that is not a Rust ident fails the schema",
-			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
-				"provides:\n  controllers:\n    - trait: HelloController\n" +
-				"      impl: HelloControllerImpl\n      module: grpc::controller::hello_controller\n" +
-				"      ports: [greeting-store]\n",
-			named: `/$defs/controller/properties/ports: validating /$defs/traitList: ` +
-				`validating /$defs/traitList/items: validating /$defs/rustIdent: pattern: "greeting-store"`,
-		},
-		{
-			name: "a port a cell requires that is not a Rust ident fails the schema",
-			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
-				"requires:\n  ports: [greeting-store]\n",
-			named: `/$defs/requires/properties/ports: validating /$defs/traitList: ` +
+				"provides:\n  adapters:\n    - name: hello_grpc_client\n      type: HelloGrpcClient\n" +
+				"      module: grpc::adapter::hello_grpc_client\n      implements: HelloClient\n" +
+				"      ports:\n        - greeting-store\n",
+			named: `/$defs/adapter/properties/ports: validating /$defs/traitList: ` +
 				`validating /$defs/traitList/items: validating /$defs/rustIdent: pattern: "greeting-store"`,
 		},
 		{
@@ -450,8 +441,8 @@ func TestAManifestWithNilSlicesStillValidatesAgainstTheSchema(t *testing.T) {
 	t.Parallel()
 
 	m := exampleManifest()
-	m.Requires.Ports = nil
-	m.Provides.Controllers[0].Ports = nil
+	m.Provides.Ports = nil
+	m.Provides.Adapters = nil
 
 	written := writtenManifest(t, m)
 
@@ -470,8 +461,8 @@ func TestAManifestWithNilSlicesStillValidatesAgainstTheSchema(t *testing.T) {
 		t.Fatalf("parsing back a manifest written from nil slices returned %v", err)
 	}
 
-	if len(back.Requires.Ports) != 0 || len(back.Provides.Controllers[0].Ports) != 0 {
-		t.Fatalf("got %+v, want empty port lists", back)
+	if len(back.Provides.Ports) != 0 || len(back.Provides.Adapters) != 0 {
+		t.Fatalf("got %+v, want no port and no adapter", back)
 	}
 }
 
@@ -488,19 +479,9 @@ func TestParseAndTheSchemaBothRefuseAnExplicitNull(t *testing.T) {
 		message      string
 	}{
 		{
-			name:         "a requires key with no value is refused",
-			manifestYAML: nullCaseHeader + "requires:\n",
-			message:      `key "requires" is null, write an empty map`,
-		},
-		{
 			name:         "a provides key with no value is refused",
 			manifestYAML: nullCaseHeader + "provides:\n",
 			message:      `key "provides" is null, write an empty map`,
-		},
-		{
-			name:         "a required ports key with no value is refused",
-			manifestYAML: nullCaseHeader + "requires:\n  ports:\n",
-			message:      `key "requires.ports" is null, write an empty list`,
 		},
 		{
 			name:         "a provided drivers key with no value is refused",
@@ -513,27 +494,22 @@ func TestParseAndTheSchemaBothRefuseAnExplicitNull(t *testing.T) {
 			message:      `key "provides.adapters" is null, write an empty list`,
 		},
 		{
-			name:         "a provided controllers key with no value is refused",
-			manifestYAML: nullCaseHeader + "provides:\n  controllers:\n",
-			message:      `key "provides.controllers" is null, write an empty list`,
-		},
-		{
 			name:         "a provided ports key with no value is refused",
 			manifestYAML: nullCaseHeader + "provides:\n  ports:\n",
 			message:      `key "provides.ports" is null, write an empty list`,
 		},
 		{
-			name: "a driver requires key with no value is refused",
+			name: "a driver calls key with no value is refused",
 			manifestYAML: nullCaseHeader +
 				"provides:\n  drivers:\n    - name: grpc\n      type: HelloGrpcDriver\n" +
-				"      module: grpc::driver::hello_grpc_driver\n      requires:\n",
-			message: `key "provides.drivers[0].requires" is null, write an empty list`,
+				"      module: grpc::driver::hello_grpc_driver\n      calls:\n",
+			message: `key "provides.drivers[0].calls" is null, write an empty list`,
 		},
 		{
 			name: "a driver config key with no value is refused",
 			manifestYAML: nullCaseHeader +
 				"provides:\n  drivers:\n    - name: grpc\n      type: HelloGrpcDriver\n" +
-				"      module: grpc::driver::hello_grpc_driver\n      requires: [HelloController]\n" +
+				"      module: grpc::driver::hello_grpc_driver\n      calls:\n        - Hello.greet\n" +
 				"      config:\n",
 			message: `key "provides.drivers[0].config" is null, write an empty map`,
 		},
@@ -541,7 +517,7 @@ func TestParseAndTheSchemaBothRefuseAnExplicitNull(t *testing.T) {
 			name: "a driver config field with no value is refused",
 			manifestYAML: nullCaseHeader +
 				"provides:\n  drivers:\n    - name: grpc\n      type: HelloGrpcDriver\n" +
-				"      module: grpc::driver::hello_grpc_driver\n      requires: [HelloController]\n" +
+				"      module: grpc::driver::hello_grpc_driver\n      calls:\n        - Hello.greet\n" +
 				"      config:\n        addr:\n",
 			message: `key "provides.drivers[0].config.addr" is null, write an empty map`,
 		},
@@ -557,7 +533,7 @@ func TestParseAndTheSchemaBothRefuseAnExplicitNull(t *testing.T) {
 			name: "a driver config field required key with no value is refused",
 			manifestYAML: nullCaseHeader +
 				"provides:\n  drivers:\n    - name: grpc\n      type: HelloGrpcDriver\n" +
-				"      module: grpc::driver::hello_grpc_driver\n      requires: [HelloController]\n" +
+				"      module: grpc::driver::hello_grpc_driver\n      calls:\n        - Hello.greet\n" +
 				"      config:\n        addr:\n          type: string\n          required:\n",
 			message: `key "provides.drivers[0].config.addr.required" is null, write a value`,
 		},
@@ -575,12 +551,12 @@ func TestParseAndTheSchemaBothRefuseAnExplicitNull(t *testing.T) {
 			message:      `key "cell" is null, write a value`,
 		},
 		{
-			name: "a controller ports key with no value is refused",
+			name: "an adapter ports key with no value is refused",
 			manifestYAML: nullCaseHeader +
-				"provides:\n  controllers:\n    - trait: HelloController\n" +
-				"      impl: HelloControllerImpl\n      module: grpc::controller::hello_controller\n" +
+				"provides:\n  adapters:\n    - name: hello_grpc_client\n      type: HelloGrpcClient\n" +
+				"      module: grpc::adapter::hello_grpc_client\n      implements: HelloClient\n" +
 				"      ports:\n",
-			message: `key "provides.controllers[0].ports" is null, write an empty list`,
+			message: `key "provides.adapters[0].ports" is null, write an empty list`,
 		},
 	}
 
@@ -626,13 +602,12 @@ func TestMarshalLeavesTheManifestItWasGivenAlone(t *testing.T) {
 	t.Parallel()
 
 	m := exampleManifest()
-	m.Requires.Ports = nil
 
 	if _, err := cellmanifest.Marshal(m); err != nil {
 		t.Fatalf("marshalling the example returned %v", err)
 	}
 
-	if m.Requires.Ports != nil {
-		t.Fatalf("got %v, want the required ports to stay nil", m.Requires.Ports)
+	if !reflect.DeepEqual(m, exampleManifest()) {
+		t.Fatalf("got %+v, want the example without a change", m)
 	}
 }

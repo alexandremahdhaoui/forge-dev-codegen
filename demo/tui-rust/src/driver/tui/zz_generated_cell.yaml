@@ -16,6 +16,4 @@ provides:
     module: driver::tui
     name: tui
     type: TuiDriver
-requires:
-  ports: []
 version: "1"

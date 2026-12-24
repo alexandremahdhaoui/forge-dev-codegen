@@ -7,5 +7,5 @@ provides:
     - name: http
       type: HttpDriver
       module: driver::rest
-requires:
-  ports: []
+      calls:
+        - Greeting.greet
