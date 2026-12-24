@@ -540,6 +540,13 @@ func Generate(opts Options) ([]File, error) {
 
 	rootEntries := map[string][]modEntry{}
 
+	for _, file := range adapters.table {
+		module := generatedPrefix + "_" + file.Alias
+
+		files = append(files, File{Path: path.Join("src", file.Layer, module+".rs"), Content: file.Content})
+		rootEntries[file.Layer] = append(rootEntries[file.Layer], modEntry{Module: module, Alias: file.Alias})
+	}
+
 	for _, root := range roots {
 		if root.Source == nil {
 			continue
@@ -550,13 +557,6 @@ func Generate(opts Options) ([]File, error) {
 			Module: strings.TrimSuffix(root.File, ".rs"),
 			Alias:  root.Alias,
 		})
-	}
-
-	for _, file := range adapters.table {
-		module := generatedPrefix + "_" + file.Alias
-
-		files = append(files, File{Path: path.Join("src", file.Layer, module+".rs"), Content: file.Content})
-		rootEntries[file.Layer] = append(rootEntries[file.Layer], modEntry{Module: module, Alias: file.Alias})
 	}
 
 	for _, shape := range adapters.clients {
