@@ -32,6 +32,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -41,11 +42,11 @@ import (
 var valueOfAMessage = regexp.MustCompile(`\{([A-Za-z0-9]+)\}`)
 
 type coverage struct {
-	cell     string
-	tool     clirust.Declaration
-	cases    []vectorcase.Case
-	kinds    portkinds.Table
-	findings []Finding
+	controllers string
+	tool        clirust.Declaration
+	cases       []vectorcase.Case
+	kinds       portkinds.Table
+	findings    []Finding
 }
 
 type example struct {
@@ -62,9 +63,9 @@ type example struct {
 func CheckCases(rootDir string) ([]Finding, error) {
 	findings := []Finding{}
 
-	cells, err := filepath.Glob(filepath.Join(rootDir, "src", "*", "forge-dev.yaml"))
+	cells, err := filepath.Glob(filepath.Join(rootDir, goldenpath.DriverDirectory, "*", "forge-dev.yaml"))
 	if err != nil {
-		return nil, fmt.Errorf("listing the cells of %q: %w", rootDir, err)
+		return nil, fmt.Errorf("listing the drivers of %q: %w", rootDir, err)
 	}
 
 	for _, cell := range cells {
@@ -77,7 +78,7 @@ func CheckCases(rootDir string) ([]Finding, error) {
 			continue
 		}
 
-		c := coverage{cell: filepath.Dir(cell), tool: tool}
+		c := coverage{controllers: filepath.Join(rootDir, goldenpath.ControllerDirectory), tool: tool}
 
 		if c.cases, err = casesOf(rootDir, tool); err != nil {
 			return nil, err
@@ -424,7 +425,7 @@ func (c *coverage) checkError(place field, declared clirust.DeclaredError) {
 }
 
 func (c *coverage) controllerHolds(command, text string) bool {
-	controller, err := os.ReadFile(filepath.Join(c.cell, "controller", rustname.Snake(command)+"_controller.rs"))
+	controller, err := os.ReadFile(filepath.Join(c.controllers, rustname.Snake(command)+"_controller.rs"))
 
 	return err == nil && strings.Contains(string(controller), text)
 }

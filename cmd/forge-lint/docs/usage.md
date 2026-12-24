@@ -1,7 +1,7 @@
 # forge-lint
 
 Fail a repo when its forge.yaml carries a stale engine or a missing script, when
-no test stage checks the layers of its Rust crate, or when a part of a command
+no test stage checks the layout and the layers of its Rust crate, or when a part of a command
 line tool has no end to end case.
 
 ## Why
@@ -17,12 +17,15 @@ test:
     runner: forge://forge-lint
 ```
 
-## The layers of a crate are checked
+## The layout and the layers of a crate are checked
 
 A Rust crate has layers when its `Cargo.toml` declares the feature
-`layer-port`. Such a repo needs one test stage that runs the engine
-layer-check. A repo without this stage is flagged as
-`forge-lint-missing-layer-check`.
+`layer-port`. Such a repo needs two test stages.
+
+| Stage runs | Finding without the stage |
+|---|---|
+| the engine `layer-check` | `forge-lint-missing-layer-check` |
+| the engine `goldenpath-lint` | `forge-lint-missing-goldenpath` |
 
 A repo counts as a Rust repo when it carries a `Cargo.toml` or a `crate` key
 under `factory`.
@@ -53,7 +56,7 @@ default `1h`. The message names the place in `cli.yaml` and holds a case to
 copy. The reader of the cases refuses a case that still holds a `<REPLACE ...>`.
 
 ```
-src/cli/cli.yaml:9:3: no case proves the parameter title of the command show
+src/driver/cli/cli.yaml:9:3: no case proves the parameter title of the command show
     Only a successful run with another value than the default shows that the command reads the parameter.
     Add this case to e2e/cases.yaml and replace every <REPLACE ...>:
 

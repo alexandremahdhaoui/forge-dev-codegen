@@ -110,20 +110,27 @@ func checkLayersAreChecked(rootDir string, cfg forgeConfig) ([]Finding, error) {
 		return nil, err
 	}
 
-	for _, e := range cfg.Test {
-		if runsLayerCheck(e.Runner, cfg.Engines) {
-			return nil, nil
+	var findings []Finding
+
+	for _, needed := range []struct{ engine, rule, without string }{
+		{"layer-check", "forge-lint-missing-layer-check", "nothing keeps the layers of this crate apart"},
+		{"goldenpath-lint", "forge-lint-missing-goldenpath", "nothing keeps the files of this crate in the directories of the layout"},
+	} {
+		if slices.ContainsFunc(cfg.Test, func(stage entry) bool { return runsEngine(needed.engine, stage.Runner, cfg.Engines) }) {
+			continue
 		}
+
+		findings = append(findings, Finding{
+			Rule:    needed.rule,
+			Path:    "forge.yaml",
+			Message: fmt.Sprintf("no test stage runs the engine %s, so %s", needed.engine, needed.without),
+		})
 	}
 
-	return []Finding{{
-		Rule:    "forge-lint-missing-layer-check",
-		Path:    "forge.yaml",
-		Message: "no test stage runs the engine layer-check, so nothing keeps the layers of this crate apart",
-	}}, nil
+	return findings, nil
 }
 
-func runsLayerCheck(uri string, aliases []alias) bool {
+func runsEngine(engine, uri string, aliases []alias) bool {
 	scheme, name, _ := strings.Cut(uri, "://")
 
 	for index, declared := range aliases {
@@ -133,11 +140,11 @@ func runsLayerCheck(uri string, aliases []alias) bool {
 
 		others := slices.Delete(slices.Clone(aliases), index, index+1)
 
-		return declared.Engine != "" && runsLayerCheck(declared.Engine, others) ||
-			slices.ContainsFunc(declared.TestRunner, func(one entry) bool { return runsLayerCheck(one.Engine, others) })
+		return declared.Engine != "" && runsEngine(engine, declared.Engine, others) ||
+			slices.ContainsFunc(declared.TestRunner, func(one entry) bool { return runsEngine(engine, one.Engine, others) })
 	}
 
-	return scheme != "alias" && path.Base(uri) == "layer-check"
+	return scheme != "alias" && path.Base(uri) == engine
 }
 
 func checkEngineURIs(entries []entry, section string) []Finding {
