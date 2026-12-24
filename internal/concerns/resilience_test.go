@@ -29,6 +29,7 @@ const goBreakerProgram = `package main
 import (
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	"breaker/resilience"
@@ -40,9 +41,24 @@ func main() {
 		var milliseconds int64
 		fmt.Sscanf(step[3:], "%d", &milliseconds)
 		now := time.UnixMilli(milliseconds)
-		if step[:3] == "ask" {
+		switch step[:3] {
+		case "ask":
 			fmt.Println(breaker.Allow(now))
-		} else {
+		case "all":
+			var workers sync.WaitGroup
+			for range 8 {
+				workers.Add(1)
+				go func() {
+					defer workers.Done()
+					for range 5000 {
+						breaker.Allow(now)
+						breaker.Record(now, false)
+					}
+				}()
+			}
+			workers.Wait()
+			fmt.Println(breaker.Failures())
+		default:
 			breaker.Record(now, step[:3] == "ok_")
 		}
 	}
@@ -53,7 +69,7 @@ const rustBreakerProgram = `mod zz_generated_resilience;
 use zz_generated_resilience::{Breaker, Policy};
 
 fn main() {
-    let mut breaker = Breaker::new(Policy {
+    let breaker = Breaker::new(Policy {
         timeout_ms: 1,
         max_attempts: 1,
         backoff_base_ms: 1,
@@ -65,6 +81,18 @@ fn main() {
         let now: i64 = step[3..].parse().unwrap();
         if &step[..3] == "ask" {
             println!("{}", breaker.allow(now));
+        } else if &step[..3] == "all" {
+            std::thread::scope(|workers| {
+                for _ in 0..8 {
+                    workers.spawn(|| {
+                        for _ in 0..5000 {
+                            breaker.allow(now);
+                            breaker.record(now, false);
+                        }
+                    });
+                }
+            });
+            println!("{}", breaker.failures());
         } else {
             breaker.record(now, &step[..3] == "ok_");
         }
@@ -73,14 +101,31 @@ fn main() {
 `
 
 const pythonBreakerProgram = `import sys
+from threading import Thread
 
 from zz_generated_resilience import Breaker, Policy
 
+sys.setswitchinterval(1e-6)
 breaker = Breaker(Policy(1, 1, 1, 1, 3, 1000))
+
+
+def fail_often(now):
+    for _ in range(5000):
+        breaker.allow(now)
+        breaker.record(now, False)
+
+
 for step in sys.argv[1:]:
     now = int(step[3:])
     if step[:3] == "ask":
         print(str(breaker.allow(now)).lower())
+    elif step[:3] == "all":
+        workers = [Thread(target=fail_often, args=(now,)) for _ in range(8)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        print(breaker.failures)
     else:
         breaker.record(now, step[:3] == "ok_")
 `
@@ -99,6 +144,16 @@ for (const step of process.argv.slice(2)) {
   const now = Number(step.slice(3));
   if (step.startsWith("ask")) {
     console.log(breaker.allow(now));
+  } else if (step.startsWith("all")) {
+    const failOften = async () => {
+      for (let i = 0; i < 5000; i += 1) {
+        breaker.allow(now);
+        await null;
+        breaker.record(now, false);
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, failOften));
+    console.log(breaker.failures);
   } else {
     breaker.record(now, step.startsWith("ok_"));
   }
@@ -123,6 +178,14 @@ func TestTheBreakerOfEveryLanguageStopsCallsAgainAfterEachPause(t *testing.T) {
 		"a success after a pause asks for three new failures": {
 			steps: "no_0 no_0 no_0 ok_1000 no_1001 no_1002 ask1002 no_1003 ask1003 ask2002 ask2003",
 			want:  "true false false true",
+		},
+		"a slow call that fails during the pause does not extend the pause": {
+			steps: "no_0 no_0 no_0 no_900 ask999 ask1000 no_1000 no_1900 ask1999 ask2000",
+			want:  "false true false true",
+		},
+		"no failure of a parallel call gets lost": {
+			steps: "all0 ask999 ask1000",
+			want:  "40000 false true",
 		},
 	}
 
@@ -154,7 +217,7 @@ func buildGoBreaker(t *testing.T, directory string) []string {
 	write(t, filepath.Join(directory, "go.mod"), "module breaker\n\ngo 1.24\n")
 	write(t, filepath.Join(directory, "main.go"), goBreakerProgram)
 	program := filepath.Join(directory, "breaker")
-	run(t, directory, []string{"go", "build", "-o", program, "."})
+	run(t, directory, []string{"go", "build", "-race", "-o", program, "."})
 
 	return []string{program}
 }

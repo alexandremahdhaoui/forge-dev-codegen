@@ -19,6 +19,7 @@ package {{.Package}}
 
 import (
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -77,6 +78,7 @@ func BackoffFor(p Policy, attempt int) time.Duration {
 // Breaker counts consecutive failures and opens after the threshold.
 type Breaker struct {
 	policy   Policy
+	lock     sync.Mutex
 	failures int
 	openedAt time.Time
 }
@@ -86,29 +88,41 @@ func NewBreaker(p Policy) *Breaker { return &Breaker{policy: p} }
 
 // Allow reports whether a call may proceed at time now.
 func (b *Breaker) Allow(now time.Time) bool {
-	if b.failures < b.policy.BreakerFailures {
-		return true
-	}
+	b.lock.Lock()
+	defer b.lock.Unlock()
 
-	return now.Sub(b.openedAt) >= b.policy.BreakerCooldown
+	return !b.isPaused(now)
+}
+
+func (b *Breaker) isPaused(now time.Time) bool {
+	return b.failures >= b.policy.BreakerFailures && now.Sub(b.openedAt) < b.policy.BreakerCooldown
 }
 
 // Record updates the breaker with the outcome of a call.
 func (b *Breaker) Record(now time.Time, ok bool) {
+	b.lock.Lock()
+	defer b.lock.Unlock()
+
 	if ok {
 		b.failures = 0
 
 		return
 	}
 
+	wasPaused := b.isPaused(now)
 	b.failures++
-	if b.failures >= b.policy.BreakerFailures {
+	if !wasPaused && b.failures >= b.policy.BreakerFailures {
 		b.openedAt = now
 	}
 }
 
 // Failures reports the consecutive failure count.
-func (b *Breaker) Failures() int { return b.failures }
+func (b *Breaker) Failures() int {
+	b.lock.Lock()
+	defer b.lock.Unlock()
+
+	return b.failures
+}
 `)
 
 var pyResTmpl = mustTmpl("pyres", `{{.Header}}
@@ -120,6 +134,7 @@ Timeouts and retries and a circuit breaker. Durations are milliseconds.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from threading import Lock
 
 
 class BreakerOpenError(Exception):
@@ -172,28 +187,36 @@ class Breaker:
         self._policy = policy
         self._failures = 0
         self._opened_at_ms = 0
+        self._lock = Lock()
 
     def allow(self, now_ms: int) -> bool:
         """Report whether a call may proceed."""
-        if self._failures < self._policy.breaker_failures:
-            return True
-
-        return now_ms - self._opened_at_ms >= self._policy.breaker_cooldown_ms
+        with self._lock:
+            return not self._is_paused(now_ms)
 
     def record(self, now_ms: int, ok: bool) -> None:
         """Update the breaker with the outcome of a call."""
-        if ok:
-            self._failures = 0
-            return
+        with self._lock:
+            if ok:
+                self._failures = 0
+                return
 
-        self._failures += 1
-        if self._failures >= self._policy.breaker_failures:
-            self._opened_at_ms = now_ms
+            was_paused = self._is_paused(now_ms)
+            self._failures += 1
+            if not was_paused and self._failures >= self._policy.breaker_failures:
+                self._opened_at_ms = now_ms
 
     @property
     def failures(self) -> int:
         """Consecutive failure count."""
-        return self._failures
+        with self._lock:
+            return self._failures
+
+    def _is_paused(self, now_ms: int) -> bool:
+        return (
+            self._failures >= self._policy.breaker_failures
+            and now_ms - self._opened_at_ms < self._policy.breaker_cooldown_ms
+        )
 `)
 
 var tsResTmpl = mustTmpl("tsres", `{{.Header}}
@@ -244,9 +267,7 @@ export class Breaker {
   constructor(private readonly policy: Policy) {}
 
   allow(nowMs: number): boolean {
-    if (this.failureCount < this.policy.breakerFailures) return true;
-
-    return nowMs - this.openedAtMs >= this.policy.breakerCooldownMs;
+    return !this.isPaused(nowMs);
   }
 
   record(nowMs: number, ok: boolean): void {
@@ -256,14 +277,22 @@ export class Breaker {
       return;
     }
 
+    const wasPaused = this.isPaused(nowMs);
     this.failureCount += 1;
-    if (this.failureCount >= this.policy.breakerFailures) {
+    if (!wasPaused && this.failureCount >= this.policy.breakerFailures) {
       this.openedAtMs = nowMs;
     }
   }
 
   get failures(): number {
     return this.failureCount;
+  }
+
+  private isPaused(nowMs: number): boolean {
+    return (
+      this.failureCount >= this.policy.breakerFailures &&
+      nowMs - this.openedAtMs < this.policy.breakerCooldownMs
+    );
   }
 }
 `)
@@ -274,6 +303,8 @@ var rsResTmpl = mustTmpl("rsres", `{{.Header}}
 //! Timeouts and retries and a circuit breaker. Durations are milliseconds.
 
 #![allow(dead_code)]
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// Resilience policy for a client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -319,43 +350,58 @@ pub fn backoff_for(p: &Policy, attempt: i64) -> i64 {
 /// Counts consecutive failures and opens after the threshold.
 pub struct Breaker {
     policy: Policy,
+    counts: Mutex<Counts>,
+}
+
+struct Counts {
     failures: i64,
     opened_at_ms: i64,
+}
+
+impl Counts {
+    fn is_paused(&self, policy: &Policy, now_ms: i64) -> bool {
+        self.failures >= policy.breaker_failures
+            && now_ms - self.opened_at_ms < policy.breaker_cooldown_ms
+    }
 }
 
 impl Breaker {
     pub fn new(policy: Policy) -> Self {
         Self {
             policy,
-            failures: 0,
-            opened_at_ms: 0,
+            counts: Mutex::new(Counts {
+                failures: 0,
+                opened_at_ms: 0,
+            }),
         }
     }
 
     /// Report whether a call may proceed.
     pub fn allow(&self, now_ms: i64) -> bool {
-        if self.failures < self.policy.breaker_failures {
-            return true;
-        }
-
-        now_ms - self.opened_at_ms >= self.policy.breaker_cooldown_ms
+        !self.counts().is_paused(&self.policy, now_ms)
     }
 
     /// Update the breaker with the outcome of a call.
-    pub fn record(&mut self, now_ms: i64, ok: bool) {
+    pub fn record(&self, now_ms: i64, ok: bool) {
+        let mut counts = self.counts();
         if ok {
-            self.failures = 0;
+            counts.failures = 0;
             return;
         }
 
-        self.failures += 1;
-        if self.failures >= self.policy.breaker_failures {
-            self.opened_at_ms = now_ms;
+        let was_paused = counts.is_paused(&self.policy, now_ms);
+        counts.failures += 1;
+        if !was_paused && counts.failures >= self.policy.breaker_failures {
+            counts.opened_at_ms = now_ms;
         }
     }
 
     pub fn failures(&self) -> i64 {
-        self.failures
+        self.counts().failures
+    }
+
+    fn counts(&self) -> MutexGuard<'_, Counts> {
+        self.counts.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 `)
