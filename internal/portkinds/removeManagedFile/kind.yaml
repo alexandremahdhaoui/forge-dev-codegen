@@ -1,6 +1,7 @@
 kind: removeManagedFile
 undo: restore
 function: remove_managed_file_in_{directory}
+shows: ["remove {directory}/"]
 spec:
   directory: { type: directory }
 takes:

@@ -39,9 +39,9 @@ func TestTheProgramCarriesFourKindsForServersAndThirteenForCommandsAndEachIsName
 
 func TestAKindFileThatBreaksTheContractIsRefusedNamingTheFaultAndTheAllowedValues(t *testing.T) {
 	for _, tc := range []struct{ name, kind, file, old, new, want string }{
-		{"an unknown key", "countUp", "kind.yaml", "methods:", "redo: keep\nmethods:", `kind.yaml: it carries the key "redo", the keys are adapters, answers, fails, function, kind, methods, spec, takes, undo`},
-		{"the old name of spec", "readConfig", "kind.yaml", "spec:", "keys:", `kind.yaml: it carries the key "keys", the keys are adapters, answers, fails, function, kind, methods, spec, takes, undo`},
-		{"an undo on a kind of a server", "countUp", "kind.yaml", "methods:", "undo: keep\nmethods:", "it holds undo, takes or answers and no function, these keys belong to a kind with a function"},
+		{"an unknown key", "countUp", "kind.yaml", "methods:", "redo: keep\nmethods:", `kind.yaml: it carries the key "redo", the keys are adapters, answers, fails, function, kind, methods, shows, spec, takes, undo`},
+		{"the old name of spec", "readConfig", "kind.yaml", "spec:", "keys:", `kind.yaml: it carries the key "keys", the keys are adapters, answers, fails, function, kind, methods, shows, spec, takes, undo`},
+		{"an undo on a kind of a server", "countUp", "kind.yaml", "methods:", "undo: keep\nmethods:", "it holds undo, takes, answers or shows and no function, these keys belong to a kind with a function"},
 		{"a setting type on a kind of a server", "readClock", "kind.yaml", "span: { oneProperty: integer }", "span: { oneProperty: integer, type: directory }", "it holds a type, type belongs to a kind with a function"},
 		{"a helper on a kind of a server", "countUp", "rust/language.yaml", "crates:", "helpers: [run_files]\ncrates:", "helpers and states belong to a kind with a function"},
 		{"a spec with no setting", "readConfig", "kind.yaml", "spec:\n  value: { oneProperty: string }", "spec: {}", "its spec holds no setting, leave spec out when there is no setting"},

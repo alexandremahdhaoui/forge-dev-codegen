@@ -1,6 +1,7 @@
 kind: gitPush
 undo: impossible
 function: git_push_in_{repository}
+shows: ["push "]
 spec:
   program: { type: program }
   repository: { type: directory }

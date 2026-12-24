@@ -31,6 +31,11 @@ func TestAFunctionKindThatBreaksTheContractIsRefusedNamingTheFaultAndTheAllowedV
 		{"a case with an unknown argument", "readFile", "cases.yaml", "takes: { path: deep/file }", "takes: { name: file }", "it passes name, the kind takes path"},
 		{"a case that leaves out an argument", "readFile", "cases.yaml", "takes: { path: deep/file }", "takes: {}", "it leaves out path, the kind takes path"},
 		{"a read that shows a change", "readFile", "cases.yaml", `answers: "0640 hello"`, "shows: []", "it names answers or refuses, exactly one of them"},
+		{"a change without the words of its list", "writeFile", "kind.yaml", "shows: [\"create {directory}/\", \"change {directory}/\"]\n", "", "it changes something and has no shows, shows holds the words that a command prints for this change"},
+		{"a read that shows words", "readFile", "kind.yaml", "answers: optionalFile", "answers: optionalFile\nshows: [\"read {directory}/\"]", "it only reads, and shows belongs to a kind that changes something"},
+		{"words that no case shows", "writeFile", "kind.yaml", `"create {directory}/"`, `"create {directory}/", "make {directory}/"`, `cases.yaml: no case shows "make {directory}/", which shows of kind.yaml promises`},
+		{"a case whose words are missing", "writeFile", "kind.yaml", `"create {directory}/", `, "", "shows a change without the words change {directory}/ of kind.yaml"},
+		{"words with an unknown setting", "writeFile", "kind.yaml", "create {directory}/", "create {path}/", `shows: "create {path}/" reads {path}, a text here reads one of directory`},
 		{"a check without its text", "writeFile", "cases.yaml", ", prints: hello", "", "an entry of then names run and prints, both of them"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -112,6 +117,18 @@ func TestAKindOfACommandInAServerIsRefusedNamingTheKindsOfAServer(t *testing.T) 
 	want := `port "Files" is of kind "writeFile", which belongs to a command, the kinds of a server are countUp, readClock, readConfig, verifyToken`
 	if err == nil || err.Error() != want {
 		t.Fatalf("want the refusal %q, got %v", want, err)
+	}
+}
+
+func TestTheShownWordsOfAPortNameTheParametersOfTheTool(t *testing.T) {
+	for want, port := range map[string]CommandPort{
+		"create {homeDir}/ | change {homeDir}/": {Kind: "writeFile", Settings: map[string]string{"directory": "homeDir"}},
+		"start {editor}":                        {Kind: "runProgram", Settings: map[string]string{"program": "editor"}},
+		"":                                      {Kind: "readFile", Settings: map[string]string{"directory": "homeDir"}},
+	} {
+		if got := strings.Join(embeddedTable(t).ShownWords(port), " | "); got != want {
+			t.Errorf("%s shows %q, want %q", port.Kind, got, want)
+		}
 	}
 }
 

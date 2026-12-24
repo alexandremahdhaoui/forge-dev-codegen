@@ -179,7 +179,80 @@ func (k Kind) checkFunction() error {
 		return fmt.Errorf("its function is %q, a function is lowercase letters, digits and underscores with at least one setting in braces", k.Function)
 	}
 
+	if k.Undo != "" && len(k.Shows) == 0 {
+		return fmt.Errorf("it changes something and has no shows, shows holds the words that a command prints for this change")
+	}
+
+	if k.Undo == "" && k.Shows != nil {
+		return fmt.Errorf("it only reads, and shows belongs to a kind that changes something")
+	}
+
+	for _, words := range k.Shows {
+		if _, err := expand(words, names); err != nil {
+			return fmt.Errorf("shows: %w", err)
+		}
+	}
+
 	return k.checkFunctionTypes()
+}
+
+func (k Kind) checkShownWords() error {
+	places := map[string]string{}
+	for name := range k.Settings {
+		places[name] = "SANDBOX/" + name
+	}
+
+	seen := map[string]bool{}
+
+	for _, c := range k.functionCases {
+		for _, call := range c.Calls {
+			recognized := len(call.Shows) == 0
+
+			for _, words := range k.Shows {
+				wanted, err := expand(words, places)
+				if err != nil {
+					return fmt.Errorf("shows: %w", err)
+				}
+
+				if slices.ContainsFunc(call.Shows, func(line string) bool { return strings.Contains(line, wanted) }) {
+					recognized = true
+					seen[words] = true
+				}
+			}
+
+			if !recognized {
+				return fmt.Errorf("case %q shows a change without the words %s of %s", c.Name, list(k.Shows), kindFile)
+			}
+		}
+	}
+
+	for _, words := range k.Shows {
+		if !seen[words] {
+			return fmt.Errorf("no case shows %q, which shows of %s promises", words, kindFile)
+		}
+	}
+
+	return nil
+}
+
+func (t Table) ShownWords(port CommandPort) []string {
+	parameters := map[string]string{}
+	for setting, parameter := range port.Settings {
+		parameters[setting] = "{" + parameter + "}"
+	}
+
+	words := []string{}
+
+	for _, pattern := range t.kinds[port.Kind].Shows {
+		text, err := expand(pattern, parameters)
+		if err != nil {
+			continue
+		}
+
+		words = append(words, text)
+	}
+
+	return words
 }
 
 func checkFunctionSetting(name string, setting Setting) error {
@@ -253,7 +326,7 @@ func (k Kind) checkFunctionCases() error {
 		}
 	}
 
-	return nil
+	return k.checkShownWords()
 }
 
 func (k Kind) checkFunctionCall(call FunctionCall) error {
