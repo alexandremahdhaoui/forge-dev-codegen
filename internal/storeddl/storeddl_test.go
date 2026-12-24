@@ -61,6 +61,16 @@ func TestEveryPageLookupOfAStoreWithAnOrderBecomesOneIndexOverItsByPropertiesIts
 	}
 }
 
+func TestAPageLookupOfAStoreWithNoOrderBecomesOneIndexOverItsByPropertiesAndTheKey(t *testing.T) {
+	want := `CREATE INDEX IF NOT EXISTS "member_page_by_fight_id" ON "member" (json_extract(body, '$.fightId'), "id");`
+
+	got := storeddl.Table(storeddl.Shape{Snake: "member", Key: "id", Pages: [][]string{{}, {"fightId"}}})
+
+	if !strings.Contains(got, want) || strings.Count(got, "CREATE INDEX") != 1 {
+		t.Errorf("table:\n%s\nwants only the index %s", got, want)
+	}
+}
+
 func TestTheSqliteTableOfALookupByNoPropertyCarriesNoExtraIndex(t *testing.T) {
 	want := "CREATE TABLE IF NOT EXISTS \"fight\" (\"id\" TEXT PRIMARY KEY, body TEXT NOT NULL);\n" +
 		"CREATE INDEX IF NOT EXISTS \"fight_page_by_place\" ON \"fight\" (json_extract(body, '$.place'), json_extract(body, '$.startedAt'), \"id\");\n" +
