@@ -19,7 +19,7 @@ paths:
       operationId: listGreetings
       parameters:
         - { name: name, in: query, required: true, schema: { type: string } }
-        - { name: after, in: query, schema: { type: string } }
+        - { name: after, in: query, schema: { type: string, maxLength: 4 } }
         - { name: limit, in: query, schema: { type: integer } }
       responses:
         "200":
@@ -33,9 +33,10 @@ paths:
       operationId: dropGreeting
       x-auth: bearer
       parameters:
-        - { name: greetingId, in: path, required: true, schema: { type: string } }
+        - { name: greetingId, in: path, required: true, schema: { type: string, maxLength: 4 } }
       responses:
         "204": { description: The greeting is gone }
+        "400": { description: Refused }
   /greetings/{greetingId}/count:
     post:
       operationId: countGreeting
@@ -82,6 +83,8 @@ components:
         place: { $ref: "#/components/schemas/Place" }
         scores: { type: object, additionalProperties: { type: number } }
         tags: { type: array, items: { type: string, maxLength: 5 } }
+        nicknames: { type: array, items: { type: [string, "null"] } }
+        guests: { type: array, items: { $ref: "#/components/schemas/Guest" } }
     CreatedGreeting:
       type: object
       required: [greetingId, name]
@@ -107,6 +110,11 @@ components:
       required: [greetings]
       properties:
         greetings: { type: array, items: { $ref: "#/components/schemas/Greeting" } }
+    Guest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 2 }
     Place:
       type: object
       required: [name, heights]

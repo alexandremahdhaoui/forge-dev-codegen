@@ -7,9 +7,12 @@ types:
     place: { optional: Place }
     scores: { optional: { map: number } }
     tags: { list: string }
+    nicknames: { optional: { list: { optional: string } } }
+    guests: { optional: { list: Guest } }
   FindGreeting: { id: string }
   Greeting: { id: string, name: string, mood: Mood, count: integer, place: { optional: Place }, tags: { list: string } }
   GreetingEvent: { id: string, count: integer }
+  Guest: { name: string }
   ListGreetings: { name: string, after: { optional: string }, limit: { optional: integer } }
   Measures: { flag: boolean, raw: bytes, ratio: number, share: number, small: integer, total: integer, label: string }
   Meeting: { host: Person, helper: { optional: Person }, guests: { list: Person }, mood: Mood }

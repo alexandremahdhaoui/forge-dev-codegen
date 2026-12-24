@@ -142,6 +142,10 @@ func (r request) checkForm() error {
 		return fmt.Errorf("%s reads a ticket, so it needs bearer and subject, the id of the person that the ticket names", r.op.ID)
 	case r.replies() && r.op.Stream && len(r.ExpectedBody) == 0:
 		return errors.New("it needs expectedBody, the first event of the stream")
+	case r.ExpectedError != "" && !r.isRefusedTicket():
+		_, err := kindNamed(r.ExpectedError)
+
+		return err
 	default:
 		return nil
 	}
