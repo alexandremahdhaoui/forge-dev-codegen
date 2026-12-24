@@ -12,7 +12,7 @@ use support::*;
 type Edit = fn(&Path);
 
 const HIDDEN: &str = ".sample-tool-";
-const EDITED: [&str; 4] = [".bashrc", ".config/tmux/themes/dark.conf", ".local/bin/gone", ".local/bin/morning"];
+const EDITED: [&str; 5] = [".bashrc", ".config/tmux/themes/dark.conf", ".local/bin/gone", ".local/bin/morning", ".vimrc"];
 const EDITS: [(&str, Edit); 2] = [("in place", append), ("by rename", replace)];
 
 #[test]
@@ -29,8 +29,11 @@ fn a_finished_run_reaches_the_wanted_state_and_a_second_run_changes_nothing() {
     assert_eq!(after.keys().filter(|name| name.starts_with("state/")).count(), 1);
     let sandbox = Sandbox::new();
     finish(sandbox.apply());
-    assert_eq!(steps(sandbox.apply()).len(), 0);
-    println!("REPORT steps of one run: {}, commit is step {}", trace.len(), commit_step(&trace));
+    let second = steps(sandbox.apply());
+    assert!(second.iter().all(|step| belongs_to_the_check(step)), "{second:#?}");
+    let checks = trace.iter().filter(|step| belongs_to_the_check(step)).count();
+    assert!(checks > 0);
+    println!("REPORT steps of one run: {}, {checks} of them belong to the check, commit is step {}", trace.len(), commit_step(&trace));
     sandbox.delete();
 }
 
@@ -110,7 +113,8 @@ fn an_error_at_each_step_goes_back_at_once() {
         let at = &trace[step - 1];
         assert!(text(&output).contains("injected failure"), "{at}: {}", text(&output));
         if step <= commit {
-            assert_eq!(code(&output), WENT_BACK, "{at}: {}", text(&output));
+            let exit = if belongs_to_the_check(at) { REFUSED } else { WENT_BACK };
+            assert_eq!(code(&output), exit, "{at}: {}", text(&output));
             assert_eq!(sandbox.everything(), before, "{at}");
         } else {
             assert_eq!(code(&output), STOPPED, "{at}: {}", text(&output));
@@ -120,7 +124,7 @@ fn an_error_at_each_step_goes_back_at_once() {
         cases.add(usize::from(step > commit));
         sandbox.delete();
     });
-    println!("REPORT error at each step: went back and finished later {:?}", cases.all());
+    println!("REPORT error at each step: refused or went back and finished later {:?}", cases.all());
 }
 
 #[test]
@@ -282,8 +286,32 @@ fn an_edit_at_any_step_of_the_run_is_at_its_place_afterwards() {
         sandbox.delete();
     });
     let lost = lost.into_inner().unwrap();
-    let [finished, _, back, open, ..] = results.all();
-    println!("REPORT edit during the run: {}, finished {finished}, went back {back}, open {open}, lost {}", finished + back + open, lost.len());
+    let [finished, refused, back, open, ..] = results.all();
+    let edits = finished + refused + back + open;
+    println!("REPORT edit during the run: {edits}, refused {refused}, finished {finished}, went back {back}, open {open}, lost {}", lost.len());
+    assert!(lost.is_empty(), "{lost:#?}");
+}
+
+#[test]
+fn an_edit_of_the_cron_table_at_any_step_of_the_run_is_in_the_table_afterwards() {
+    let (_, _, trace) = states();
+    let results = Counts::<6>::new();
+    let lost = Mutex::new(Vec::new());
+    each(&all_steps(&trace), |&step| {
+        let sandbox = Sandbox::new();
+        let (child, line) = stop_at(sandbox.apply(), step).unwrap();
+        let table = fs::read_to_string(&sandbox.cron).unwrap();
+        fs::write(&sandbox.cron, table + "0 2 * * * USER EDIT\n").unwrap();
+        results.add(code(&go_on(child)) as usize);
+        assert_eq!(code(&finish(sandbox.recover())), 0);
+        if !holds_the_edit(&sandbox.cron) {
+            lost.lock().unwrap().push(line);
+        }
+        sandbox.delete();
+    });
+    let lost = lost.into_inner().unwrap();
+    let [finished, refused, back, open, ..] = results.all();
+    println!("REPORT edit of the cron table during the run: {}, refused {refused}, finished {finished}, went back {back}, open {open}, lost {}", trace.len(), lost.len());
     assert!(lost.is_empty(), "{lost:#?}");
 }
 
@@ -298,8 +326,8 @@ fn a_save_at_a_random_time_during_the_run_is_at_its_place_afterwards() {
     let results = Counts::<6>::new();
     let numbers: Vec<u64> = (0..2000).collect();
     each(&numbers, |number| {
-        let name = EDITED[*number as usize % 4];
-        let save = if number / 4 % 2 == 0 { save_in_place } else { save_by_rename };
+        let name = EDITED[*number as usize % EDITED.len()];
+        let save = if number / 5 % 2 == 0 { save_in_place } else { save_by_rename };
         let sandbox = Sandbox::new();
         let (mut child, _) = stop_at(sandbox.apply(), 1).unwrap();
         drop(child.stdin.take());
@@ -312,12 +340,40 @@ fn a_save_at_a_random_time_during_the_run_is_at_its_place_afterwards() {
             assert!(holds_the_edit(&path), "{name} {number}");
             results.add(exit as usize);
         } else {
-            results.add(REFUSED as usize);
+            results.add(5);
         }
         sandbox.delete();
     });
-    let [finished, no_file, back, open, ..] = results.all();
-    println!("REPORT save at a random time within {longest} microseconds: finished {finished}, went back {back}, open {open}, the editor had no file to open {no_file}, lost 0");
+    let [finished, refused, back, open, _, no_file] = results.all();
+    println!("REPORT save at a random time within {longest} microseconds: refused {refused}, finished {finished}, went back {back}, open {open}, the editor had no file to open {no_file}, lost 0");
+}
+
+#[test]
+fn two_entries_that_name_one_place_are_refused_also_when_the_first_one_changes_nothing() {
+    let sandbox = Sandbox::new();
+    let before = sandbox.everything();
+    let same = "managed\t0444\t.bashrc\told bashrc";
+    let pairs = [
+        (same, "managed\t0444\t.bashrc\tother bashrc", "/home/.bashrc"),
+        (same, "remove\t.bashrc", "/home/.bashrc"),
+        ("write\t0644\t.vimrc\tsame vimrc", "write\t0644\t.vimrc\tother vimrc", "/home/.vimrc"),
+        ("remove\t.config/none", "managed\t0444\t.config/none\tnew", "/home/.config/none"),
+        ("clone\tremote\t.config", "managed\t0444\t.config\tnew", "/home/.config"),
+        ("cron\told cron line", "cron\tother cron line", "the cron table"),
+    ];
+    for (first, second, name) in pairs {
+        for list in [[first, second], [second, first]] {
+            sandbox.list(&list);
+            let output = finish(sandbox.apply());
+            assert_eq!(code(&output), REFUSED, "{list:?}: {}", text(&output));
+            assert_eq!(sandbox.everything(), before, "{list:?}");
+        }
+        sandbox.list(&[first, second]);
+        let refusal = text(&finish(sandbox.apply()));
+        assert!(refusal.contains("two changes name ") && refusal.trim_end().ends_with(name), "{refusal}");
+    }
+    println!("REPORT two entries for one place refused: {}", pairs.len());
+    sandbox.delete();
 }
 
 #[test]
@@ -639,6 +695,29 @@ fn a_kill_or_an_error_at_each_step_with_a_clone_keeps_a_whole_clone_or_none() {
         sandbox.delete();
     });
     println!("REPORT kill and error with a clone, before without a clone, before with a whole clone, after: {:?}", results.all());
+}
+
+#[test]
+fn a_directory_that_appears_at_the_place_of_a_clone_is_never_replaced() {
+    let sandbox = with_a_clone();
+    let trace = steps(sandbox.apply());
+    sandbox.delete();
+    let cases = Counts::<1>::new();
+    each(&all_steps(&trace), |&step| {
+        let sandbox = with_a_clone();
+        let (child, line) = stop_at(sandbox.apply(), step).unwrap();
+        let path = sandbox.home.join("code/copy");
+        if !path.exists() {
+            put(&path.join("mine"), 0o644, "USER EDIT");
+            cases.add(0);
+        }
+        let mine = path.join("mine").exists();
+        go_on(child);
+        assert_eq!(code(&finish(sandbox.recover())), 0, "{line}");
+        assert_eq!(holds_the_edit(&path.join("mine")), mine, "{line}");
+        sandbox.delete();
+    });
+    println!("REPORT directory at the place of a clone: {:?}, lost 0", cases.all());
 }
 
 #[test]

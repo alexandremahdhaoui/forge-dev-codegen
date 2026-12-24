@@ -204,6 +204,7 @@ fn an_error_at_each_step_of_a_sync_goes_back_or_leaves_only_the_push() {
         let wanted = if step <= commit { &before } else { &after };
         assert_eq!(&machines.local(), wanted, "{}", trace[step - 1]);
         let expected = match step {
+            step if belongs_to_the_check(&trace[step - 1]) => REFUSED,
             step if step <= commit => WENT_BACK,
             step if step == trace.len() => NOT_SENT,
             _ => STOPPED,
@@ -251,6 +252,58 @@ fn a_commit_made_after_a_kill_is_never_removed() {
         machines.sandbox.delete();
     });
     println!("REPORT commit by hand after a kill: {commit}, not reported and reported as kept {:?}", kept.all());
+}
+
+fn save_the_changed_file(machines: &Machines) {
+    put(&machines.repository.join("files/.bashrc"), 0o644, "USER EDIT");
+}
+
+fn save_the_removed_file(machines: &Machines) {
+    put(&machines.repository.join("resources/old.yaml"), 0o644, "USER EDIT");
+}
+
+fn commit_by_hand(machines: &Machines) {
+    machines.sandbox.git(&machines.repository, &["commit", "--quiet", "--allow-empty", "-m", "USER EDIT"]);
+}
+
+fn read_in_the_repository(machines: &Machines, name: &str) -> String {
+    fs::read_to_string(machines.repository.join(name)).unwrap_or_default()
+}
+
+#[test]
+fn a_change_by_hand_in_the_repository_at_any_step_of_a_sync_is_never_lost_in_silence() {
+    type Change = fn(&Machines);
+    type Kept = fn(&Machines, &str) -> bool;
+    let changes: [(&str, Change, Kept); 3] = [
+        ("a changed file", save_the_changed_file, |machines, _| read_in_the_repository(machines, "files/.bashrc") == "USER EDIT"),
+        ("a removed file", save_the_removed_file, |machines, _| read_in_the_repository(machines, "resources/old.yaml") == "USER EDIT"),
+        ("a commit", commit_by_hand, |machines, _| {
+            machines.sandbox.git(&machines.repository, &["log", "--format=%s", "HEAD"]).contains("USER EDIT")
+        }),
+    ];
+    let (_, _, trace) = places();
+    let mut cases = Vec::new();
+    for change in &changes {
+        cases.extend(all_steps(&trace).into_iter().map(|step| (change, step)));
+    }
+    let results = Counts::<6>::new();
+    let lost = Mutex::new(Vec::new());
+    each(&cases, |&((name, change, kept), step)| {
+        let machines = Machines::new();
+        let (child, line) = stop_at(machines.sync(), step).unwrap();
+        change(&machines);
+        let output = go_on(child);
+        results.add(code(&output) as usize);
+        assert_eq!(code(&finish(machines.sandbox.recover())), 0, "{name}: {line}");
+        if !kept(&machines, &text(&output)) {
+            lost.lock().unwrap().push(format!("{name}: {line}"));
+        }
+        machines.sandbox.delete();
+    });
+    let lost = lost.into_inner().unwrap();
+    let [finished, refused, back, open, _, unsent] = results.all();
+    println!("REPORT change by hand during a sync: {}, refused {refused}, finished {finished}, went back {back}, open {open}, not sent {unsent}, lost {}", cases.len(), lost.len());
+    assert!(lost.is_empty(), "{lost:#?}");
 }
 
 #[test]

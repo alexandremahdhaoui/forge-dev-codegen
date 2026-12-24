@@ -85,27 +85,33 @@ pub struct Plan {
     files: Vec<FileChange>,
     states: Vec<StateChange>,
     shown: Vec<ShownChange>,
+    named: BTreeSet<String>,
     written: BTreeMap<Place, String>,
     recorded: BTreeMap<Place, String>,
+    record: Option<FileVersion>,
 }
 
 impl Plan {
     pub fn new(state_dir: &Path) -> Result<Self, Cause> {
-        let recorded = read_written_files(state_dir)?;
+        let record = read_record(state_dir)?;
+        let recorded = written_files(state_dir, record.as_ref())?;
         Ok(Self {
             state_dir: state_dir.to_path_buf(),
             keeps: Vec::new(),
             files: Vec::new(),
             states: Vec::new(),
             shown: Vec::new(),
+            named: BTreeSet::new(),
             written: recorded.clone(),
             recorded,
+            record,
         })
     }
 
     pub fn keep(&mut self, keep: Box<dyn Keep>) -> Result<(), Cause> {
         let place = keep.place()?;
         self.refuse_a_second_change(&place)?;
+        @step read {place}
         if !run_files::exists(&place)? {
             self.shown.push(keep.show());
             self.keeps.push((place, keep));
@@ -114,63 +120,66 @@ impl Plan {
     }
 
     pub fn write(&mut self, place: Place, known: Option<FileVersion>, new: FileVersion) -> Result<(), Cause> {
+        self.refuse_a_second_change(&place)?;
         refuse_a_mode_that_no_file_needs(&place, &new)?;
         let current = current_file(&place)?;
         if current != known {
             return Err(edited_since_the_read(&place));
         }
-        self.change_file(place, current, Some(new))
+        self.change_file(place, current, Some(new));
+        Ok(())
     }
 
     pub fn write_managed(&mut self, place: Place, new: FileVersion) -> Result<(), Cause> {
+        self.refuse_a_second_change(&place)?;
         refuse_a_mode_that_no_file_needs(&place, &new)?;
         let wanted = new.fingerprint();
-        let recorded = self.recorded.get(&place).cloned();
-        let current = fingerprint(&place)?;
-        if current.is_some() && current.as_ref() != Some(&wanted) {
-            if recorded.as_ref() == Some(&wanted) {
+        let recorded = self.recorded.get(&place);
+        let current = current_file(&place)?;
+        if let Some(current) = current.as_ref().map(FileVersion::fingerprint).filter(|current| *current != wanted) {
+            if recorded == Some(&wanted) {
                 return Ok(());
             }
-            refuse_a_file_of_somebody_else(&place, &current, &recorded)?;
+            refuse_a_file_of_somebody_else(&place, &current, recorded)?;
         }
         self.written.insert(place.clone(), wanted);
-        let current = current_file(&place)?;
-        self.change_file(place, current, Some(new))
+        self.change_file(place, current, Some(new));
+        Ok(())
     }
 
     pub fn remove_managed(&mut self, place: Place) -> Result<(), Cause> {
-        let recorded = self.recorded.get(&place).cloned();
-        let current = fingerprint(&place)?;
-        if current.is_some() {
-            refuse_a_file_of_somebody_else(&place, &current, &recorded)?;
+        self.refuse_a_second_change(&place)?;
+        let current = current_file(&place)?;
+        if let Some(current) = &current {
+            refuse_a_file_of_somebody_else(&place, &current.fingerprint(), self.recorded.get(&place))?;
         }
         self.written.remove(&place);
-        let current = current_file(&place)?;
-        self.change_file(place, current, None)
+        self.change_file(place, current, None);
+        Ok(())
     }
 
     pub fn replace(&mut self, place: Place, known: Option<(bool, Vec<u8>)>, new: Option<FileVersion>) -> Result<(), Cause> {
-        let current = match run_files::look(&place)? {
-            Found::File { mode, content, .. } => Some((mode & 0o100 != 0, content)),
-            Found::Nothing => None,
-            Found::Other { .. } => return Err(Cause::new(format!("{place} is not a regular file"))),
-        };
-        if current != known {
+        self.refuse_a_second_change(&place)?;
+        let current = current_file(&place)?;
+        let as_known = |current: &FileVersion| (current.is_executable(), current.content.clone());
+        if current.as_ref().map(as_known) != known {
             return Err(edited_since_the_read(&place));
         }
-        let current = current_file(&place)?;
-        self.change_file(place, current, new)
+        self.change_file(place, current, new);
+        Ok(())
     }
 
     pub fn change_state(&mut self, programs: &Programs, state: State, known: Vec<u8>, new: Vec<u8>) -> Result<bool, Cause> {
-        if state.tracked().read(programs)? != known {
-            return Err(edited_since_the_read(state.tracked().name()));
+        let name = state.tracked().name();
+        self.refuse_a_second_change(&name)?;
+        @step read {name}
+        let current = state.tracked().read(programs)?;
+        @step compare {name}
+        if current != known {
+            return Err(edited_since_the_read(&name));
         }
         if known == new {
             return Ok(false);
-        }
-        if self.states.iter().any(|change| change.state == state) {
-            return Err(Cause::new(format!("two changes name {}", state.tracked().name())));
         }
         self.states.push(StateChange { state, old: known, new });
         Ok(true)
@@ -189,17 +198,17 @@ impl Plan {
             let content = write_written_files(&self.written)?;
             let shown = self.shown.len();
             let place = Place::new(&self.state_dir, WRITTEN)?;
-            let old = if self.state_dir.is_dir() { current_file(&place)? } else { None };
-            self.change_file(place, old, Some(FileVersion { mode: PRIVATE, content }))?;
+            self.refuse_a_second_change(&place)?;
+            let old = self.record.take();
+            self.change_file(place, old, Some(FileVersion { mode: PRIVATE, content }));
             self.shown.truncate(shown);
         }
         Ok(self)
     }
 
-    fn change_file(&mut self, place: Place, old: Option<FileVersion>, new: Option<FileVersion>) -> Result<(), Cause> {
-        self.refuse_a_second_change(&place)?;
+    fn change_file(&mut self, place: Place, old: Option<FileVersion>, new: Option<FileVersion>) {
         if old == new {
-            return Ok(());
+            return;
         }
         let action = match (&old, &new) {
             (None, _) => "create",
@@ -216,14 +225,14 @@ impl Plan {
         });
         let old = old.as_ref().map(FileVersion::fingerprint);
         self.files.push(FileChange { place, old, new });
-        Ok(())
     }
 
-    fn refuse_a_second_change(&self, place: &Place) -> Result<(), Cause> {
-        let files = self.files.iter().map(|change| &change.place);
-        if files.chain(self.keeps.iter().map(|(place, _)| place)).any(|other| other.path() == place.path()) {
-            return Err(Cause::new(format!("two changes name {place}")));
+    fn refuse_a_second_change(&mut self, name: &impl ToString) -> Result<(), Cause> {
+        let name = name.to_string();
+        if self.named.contains(&name) {
+            return Err(Cause::new(format!("two changes name {name}")));
         }
+        self.named.insert(name);
         Ok(())
     }
 
@@ -609,6 +618,14 @@ fn edited_since_the_read(name: impl std::fmt::Display) -> Cause {
     Cause::new(format!("{name} was edited in the meantime, start the command again"))
 }
 
+fn refuse_a_file_of_somebody_else(place: &Place, current: &str, recorded: Option<&String>) -> Result<(), Cause> {
+    match recorded {
+        None => Err(Cause::new(format!("{TOOL} did not write {place}"))),
+        Some(recorded) if recorded != current => Err(Cause::new(format!("{place} was edited after {TOOL} wrote it"))),
+        Some(_) => Ok(()),
+    }
+}
+
 fn refuse_a_mode_that_no_file_needs(place: &Place, new: &FileVersion) -> Result<(), Cause> {
     if new.mode > 0o777 {
         return Err(Cause::new(format!("{:o} is no mode for {place}", new.mode)));
@@ -616,18 +633,11 @@ fn refuse_a_mode_that_no_file_needs(place: &Place, new: &FileVersion) -> Result<
     Ok(())
 }
 
-fn refuse_a_file_of_somebody_else(place: &Place, current: &Fingerprint, recorded: &Fingerprint) -> Result<(), Cause> {
-    if recorded.is_none() {
-        return Err(Cause::new(format!("{TOOL} did not write {place}")));
-    }
-    if current != recorded {
-        return Err(Cause::new(format!("{place} was edited after {TOOL} wrote it")));
-    }
-    Ok(())
-}
-
 fn current_file(place: &Place) -> Result<Option<FileVersion>, Cause> {
-    match run_files::look(place)? {
+    @step read {place}
+    let found = run_files::look(place)?;
+    @step compare {place}
+    match found {
         Found::Nothing => Ok(None),
         Found::File { foreign: true, .. } => Err(Cause::new(format!("{place} belongs to another user"))),
         Found::File { mode, content, .. } => Ok(Some(FileVersion { mode, content })),
@@ -639,13 +649,17 @@ fn fingerprint(place: &Place) -> Result<Fingerprint, Cause> {
     Ok(match run_files::look(place)? {
         Found::Nothing => None,
         Found::File { mode, content, .. } => Some(FileVersion { mode, content }.fingerprint()),
-        Found::Other { number } => Some(format!("inode {number}")),
+        Found::Other { number, .. } => Some(format!("inode {number}")),
     })
 }
 
 impl FileVersion {
     fn fingerprint(&self) -> String {
         format!("{:04o} {}", self.mode, checksum(&self.content))
+    }
+
+    fn is_executable(&self) -> bool {
+        self.mode & 0o100 != 0
     }
 }
 
@@ -656,15 +670,18 @@ fn checksum(content: &[u8]) -> String {
     })
 }
 
-fn read_written_files(state_dir: &Path) -> Result<BTreeMap<Place, String>, Cause> {
+fn read_record(state_dir: &Path) -> Result<Option<FileVersion>, Cause> {
     if !state_dir.is_dir() {
-        return Ok(BTreeMap::new());
+        return Ok(None);
     }
-    let place = Place::new(state_dir, WRITTEN)?;
-    let Found::File { content, .. } = run_files::look(&place)? else {
+    current_file(&Place::new(state_dir, WRITTEN)?)
+}
+
+fn written_files(state_dir: &Path, record: Option<&FileVersion>) -> Result<BTreeMap<Place, String>, Cause> {
+    let Some(record) = record else {
         return Ok(BTreeMap::new());
     };
-    let written: WrittenFiles = read_versioned(&place, &content)?;
+    let written: WrittenFiles = read_versioned(&Place::new(state_dir, WRITTEN)?, &record.content)?;
     Ok(written.files.into_iter().map(|file| (file.place, file.checksum)).collect())
 }
 
