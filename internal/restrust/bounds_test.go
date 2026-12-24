@@ -481,3 +481,48 @@ func TestTheGeneratedRouterRefusesAValueOutsideItsBoundsAsValidationAndNeverCall
 		}
 	}
 }
+
+func TestAPatternIsRefusedByNameWhereARequestCanCarryTheTextBecauseNothingChecksIt(t *testing.T) {
+	for _, tc := range []struct{ name, find, replace, want string }{
+		{
+			"a property of a request body",
+			"          minLength: 3\n          maxLength: 6\n",
+			"          minLength: 3\n          maxLength: 6\n          pattern: \"^[a-z]+$\"\n",
+			`reading POST /sign-in: property "nickname" of the request body "SignInRequest" declares pattern, the engine checks enum, minLength and maxLength only, check the pattern in the controller and remove the key`,
+		},
+		{
+			"a query parameter",
+			"        - name: lang\n          in: query\n          schema:\n            type: string\n",
+			"        - name: lang\n          in: query\n          schema:\n            type: string\n            pattern: \"^[a-z]+$\"\n",
+			`reading GET /notes/{id}: query parameter "lang" declares pattern, the engine checks enum, minLength and maxLength on a request body property only`,
+		},
+		{
+			"a path parameter",
+			"          in: path\n          required: true\n          schema:\n            type: string\n",
+			"          in: path\n          required: true\n          schema:\n            type: string\n            pattern: \"^[a-z]+$\"\n",
+			`reading GET /notes/{id}: path parameter "id" declares pattern, the engine checks enum, minLength and maxLength on a request body property only`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			broken := strings.Replace(boundedSpec, tc.find, tc.replace, 1)
+			if broken == boundedSpec {
+				t.Fatalf("%q was never found, the fixture moved", tc.find)
+			}
+
+			parseRefusal(t, broken, tc.want)
+		})
+	}
+}
+
+func TestAPatternOnASchemaThatNoRequestCarriesDescribesTheTextAndIsAccepted(t *testing.T) {
+	const signed = "    Signed:\n      type: object\n      required: [provider]\n      properties:\n        provider:\n          type: string\n"
+
+	described := strings.Replace(boundedSpec, signed, signed+"          pattern: \"^[a-z]+$\"\n", 1)
+	if described == boundedSpec {
+		t.Fatal("the schema Signed was never found, the fixture moved")
+	}
+
+	if _, err := restrust.Parse([]byte(described)); err != nil {
+		t.Fatalf("a pattern on a response was refused: %v", err)
+	}
+}

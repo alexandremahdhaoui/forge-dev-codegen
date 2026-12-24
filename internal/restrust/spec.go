@@ -47,7 +47,8 @@ type schema struct {
 	Enum       []json.RawMessage `json:"enum"`
 	MinLength  *int              `json:"minLength"`
 	MaxLength  *int              `json:"maxLength"`
-	Format     string            `json:"format"`
+	Pattern    *string           `json:"pattern"`
+	Format    string            `json:"format"`
 }
 
 type typeNames []string
@@ -1284,6 +1285,8 @@ func boundKeyword(s schema) string {
 		return "minLength"
 	case s.MaxLength != nil:
 		return "maxLength"
+	case s.Pattern != nil:
+		return "pattern"
 	default:
 		return ""
 	}
@@ -1302,6 +1305,12 @@ func parseBody(where string, op operation, schemas map[string]schema) (string, e
 	name, err := refName(c.Schema.Ref, schemas)
 	if err != nil {
 		return "", fmt.Errorf("reading %s: %w", where, err)
+	}
+
+	for _, property := range sortedKeys(schemas[name].Properties) {
+		if schemas[name].Properties[property].Pattern != nil {
+			return "", fmt.Errorf("reading %s: property %q of the request body %q declares pattern, the engine checks enum, minLength and maxLength only, check the pattern in the controller and remove the key", where, property, name)
+		}
 	}
 
 	return name, nil

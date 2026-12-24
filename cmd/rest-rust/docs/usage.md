@@ -152,7 +152,10 @@ property is checked only when the body carries it. The engine refuses
 by name an `enum` or a length on a property that is not a string, an
 `enum` value that is not a string, an empty `enum`, a negative length, a
 `minLength` above the `maxLength`, and any of the three on a path or
-query parameter. `pattern` is not checked. A driver whose bodies declare
+query parameter. The engine generates no check for `pattern`, so a
+`pattern` on a top level property of a request body, on a path parameter
+and on a query parameter is refused by name. A `pattern` on a property
+that no request carries describes the text and is accepted. A driver whose bodies declare
 no bound carries no bound helper.
 
 A parameter in a header or in a cookie, a response header and
