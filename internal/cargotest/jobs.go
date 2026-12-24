@@ -131,15 +131,13 @@ func (j *jobs) unused() (int, error) {
 }
 
 func (j *jobs) stayUnused(tokens int, during time.Duration) (bool, error) {
-	for end := time.Now().Add(during); ; time.Sleep(pause) {
+	for end := time.Now().Add(during); time.Now().Before(end); time.Sleep(pause) {
 		if count, err := j.unused(); count < tokens || err != nil {
 			return false, err
 		}
-
-		if !time.Now().Before(end) {
-			return true, nil
-		}
 	}
+
+	return true, nil
 }
 
 func (j *jobs) leave() {

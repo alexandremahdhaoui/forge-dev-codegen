@@ -81,12 +81,12 @@ func ShareLibraries(t testing.TB, root, command string) {
 		known = newCrate(t, shared, root)
 	}
 
-	manifests, dependencies, err := manifestsOf(root)
+	manifests, err := manifestsOf(root)
 	if err != nil {
 		t.Fatalf("reading the manifests of %s: %v", root, err)
 	}
 
-	needs, err := shared.wait(t, manifests, command, dependencies)
+	needs, err := shared.wait(t, manifests, command)
 	if err != nil {
 		t.Fatalf("waiting for the compiled libraries of %s: %v", root, err)
 	}
@@ -185,35 +185,31 @@ func endTurnOf(test string) error {
 	return unlock(turn)
 }
 
-func (s *store) turnFor(manifests string, during time.Duration) (*os.File, error) {
+func (s *store) turnFor(manifests string) (*os.File, error) {
 	alone, err := lockOf(filepath.Join(s.directory, "turn-for-"+manifests))
 	if alone == nil || err != nil {
 		return nil, err
 	}
 
-	if idle, err := s.coresStayIdle(during); !idle || err != nil {
+	if idle, err := s.coresStayIdle(); !idle || err != nil {
 		return nil, errors.Join(err, unlock(alone))
 	}
 
 	return alone, nil
 }
 
-func (s *store) coresStayIdle(during time.Duration) (bool, error) {
-	if during == 0 {
-		return s.idle(during)
-	}
-
+func (s *store) coresStayIdle() (bool, error) {
 	watch, err := lockOf(filepath.Join(s.directory, "turn-of-the-next-idle-cores"))
 	if watch == nil || err != nil {
 		return false, err
 	}
 
-	idle, err := s.idle(during)
+	idle, err := s.idle()
 
 	return idle, errors.Join(err, unlock(watch))
 }
 
-func (s *store) wait(t testing.TB, manifests, command string, dependencies []string) (crateNeeds, error) {
+func (s *store) wait(t testing.TB, manifests, command string) (crateNeeds, error) {
 	name := needsOf(manifests, command)
 
 	for {
@@ -226,23 +222,13 @@ func (s *store) wait(t testing.TB, manifests, command string, dependencies []str
 			return s.everything(manifests)
 		}
 
-		held, err := s.holdsLibraries(dependencies, command)
-		if err != nil {
-			return needs, err
-		}
-
-		during := time.Second
-		if held {
-			during = 0
-		}
-
-		turn, err := s.turnFor(name, during)
+		turn, err := s.turnFor(name)
 		if err != nil {
 			return needs, err
 		}
 
 		if turn == nil {
-			time.Sleep(5 * pause)
+			time.Sleep(pause)
 
 			continue
 		}
@@ -287,9 +273,7 @@ func lockOf(path string) (*os.File, error) {
 	return file, nil
 }
 
-func manifestsOf(root string) (string, []string, error) {
-	var dependencies []string
-
+func manifestsOf(root string) (string, error) {
 	content := sha256.New()
 
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -307,12 +291,11 @@ func manifestsOf(root string) (string, []string, error) {
 
 		manifest, err := os.ReadFile(path)
 		_, _ = content.Write(manifest)
-		dependencies = append(dependencies, dependenciesOf(string(manifest))...)
 
 		return err
 	})
 
-	return fmt.Sprintf("%x", content.Sum(nil)), dependencies, err
+	return fmt.Sprintf("%x", content.Sum(nil)), err
 }
 
 func repository() (string, error) {
@@ -393,9 +376,7 @@ func librariesOfTheRepository() (*store, error) {
 	}
 
 	if stage != nil {
-		opened.idle = func(during time.Duration) (bool, error) {
-			return stage.stayUnused(max(1, runtime.NumCPU()/4), during)
-		}
+		opened.idle = func() (bool, error) { return stage.stayUnused(max(1, runtime.NumCPU()/4), time.Second) }
 	}
 
 	return opened, removeDirectoriesOfEndedTests(opened.directory, placeOfAProcess)
