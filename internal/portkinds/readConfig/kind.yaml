@@ -1,13 +1,9 @@
 kind: readConfig
-fails: true
 spec:
-  value: { oneProperty: string }
-methods:
-  - { name: get, answers: value }
-adapters:
   setting:
-    config:
-      "{value.field}":
-        type: string
-        required: true
-        description: The {value.field} the {port} port answers, read as the {value} it returns
+    type: setting
+methods:
+  - name: get
+    answers: setting
+adapters:
+  setting: {}

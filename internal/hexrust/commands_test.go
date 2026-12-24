@@ -109,6 +109,27 @@ func TestACommandBuildsOnlyTheControllerThatItCalls(t *testing.T) {
 	}
 }
 
+func TestASettingThatAControllerReadsIsAKeyOfItsCommandsOnly(t *testing.T) {
+	files, err := toolWith(t,
+		[3]string{"controllers.yaml", "types:\n", "  memoLimit:\n    type: integer\n    default: 80\n    description: Characters of a memo\ntypes:\n"},
+		[3]string{"controllers.yaml", "      - MemoStore\n", "      - MemoStore\n      - name: MemoLimit\n        kind: readConfig\n        adapters:\n          - setting\n        spec:\n          setting: memoLimit\n"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "        memoLimit:\n          default: 80\n          description: Characters of a memo\n          type: integer\n          x-commands:\n          - show\n          x-env: MEMO_MEMO_LIMIT\n          x-general: true\n"
+	if !strings.Contains(files[hexrust.ConfigSpecFile], want) {
+		t.Errorf("the config spec misses\n%s\n%s", want, files[hexrust.ConfigSpecFile])
+	}
+
+	for command, reads := range map[string]bool{"show": true, "write": false, "serve": false} {
+		if body := functionOf(t, files, command); strings.Contains(body, "setting: config.memo_limit") != reads {
+			t.Errorf("the command %s must read the setting: %v\n%s", command, reads, body)
+		}
+	}
+}
+
 func TestOnlyACommandThatReadsASecretHidesAWrongNameOfAnAdapterAndTellsItsSecretToTheScreen(t *testing.T) {
 	const (
 		hidden = `"building MemoStore: the value names no adapter and is hidden, the adapters are memo_memory, memo_sqlite"`

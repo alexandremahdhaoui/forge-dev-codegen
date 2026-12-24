@@ -156,7 +156,7 @@ func (s *Spec) readControllers(d document) error {
 	schemas := s.schemas()
 
 	for _, name := range slices.Sorted(maps.Keys(declared)) {
-		port, err := kinds.Resolve(language, declared[name], schemas)
+		port, err := kinds.Resolve(language, declared[name], s.Settings.OfPorts(), schemas)
 		if err != nil {
 			return err
 		}

@@ -1,6 +1,9 @@
 - name: a setting answers its configured value on every call
   adapter: setting
-  config: { "{value.field}": "service.test:7000" }
+  config:
+    setting: "service.test:7000"
   calls:
-    - { method: get, answers: "service.test:7000" }
-    - { method: get, answers: "service.test:7000" }
+    - method: get
+      answers: "service.test:7000"
+    - method: get
+      answers: "service.test:7000"

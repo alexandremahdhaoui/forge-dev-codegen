@@ -67,8 +67,11 @@ func sampleOf(table Table, name string) (sample, error) {
 	adapters := sortedKeys(kind.Adapters)
 	spec := layoutports.Spec{Name: "SamplePort", Kind: name, Adapters: &adapters, Settings: map[string]interface{}{}}
 
-	for setting := range kind.Settings {
+	for setting, declared := range kind.Settings {
 		spec.Settings[setting] = "Sample" + rustname.Pascal(setting)
+		if declared.Type == settingOfTheProgram {
+			spec.Settings[setting] = "sample" + rustname.Pascal(setting)
+		}
 	}
 
 	for _, adapter := range adapters {
@@ -86,7 +89,12 @@ func sampleOf(table Table, name string) (sample, error) {
 		}
 	}
 
-	port, err := table.Resolve(Rust, spec, sampleSchemas(kind))
+	program := []Parameter{}
+	for setting := range kind.Settings {
+		program = append(program, Parameter{Name: "sample" + rustname.Pascal(setting), Type: "string"})
+	}
+
+	port, err := table.Resolve(Rust, spec, program, sampleSchemas(kind))
 	if err != nil {
 		return sample{}, err
 	}
@@ -144,6 +152,10 @@ func rustLiteral(value interface{}, rustType string) string {
 
 func (s sample) valueOf(typeName string, value interface{}, argument bool) string {
 	schema, held := s.port.schemas[typeName]
+	if setting, given := s.port.settings[typeName]; given {
+		return rustLiteral(value, setting.Rust)
+	}
+
 	if !held {
 		scalar := rustScalars[typeName]
 		if argument {
@@ -180,6 +192,10 @@ func (s sample) configOf(c Case, config map[string]cellmanifest.ConfigField) str
 	}
 
 	fields := []string{}
+
+	for _, setting := range sortedKeys(s.port.settings) {
+		fields = append(fields, setting+": "+rustLiteral(given[setting], s.port.settings[setting].Rust))
+	}
 
 	for _, name := range sortedKeys(config) {
 		value, configured := given[name]

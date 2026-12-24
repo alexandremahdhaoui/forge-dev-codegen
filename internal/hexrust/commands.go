@@ -396,12 +396,12 @@ func planSettings(p *plan, w *writer) error {
 		return err
 	}
 
-	settingsOfController := func(name string) []string { return controllers.NamesOf(w.functions.Command(name).Settings, keys) }
+	settingsOf := func(c controllers.Controller) []string { return w.spec.SettingsReadBy(c, w.functions, keys) }
 	readers := map[string][]string{}
 	used := []string{}
 
 	for _, c := range w.spec.Controllers {
-		used = append(used, settingsOfController(c.Name)...)
+		used = append(used, settingsOf(c)...)
 	}
 
 	if w.spec.Changes() {
@@ -418,7 +418,7 @@ func planSettings(p *plan, w *writer) error {
 				return fmt.Errorf("wiring the command %q: %w", c.Name, err)
 			}
 
-			wanted := slices.Concat(c.Parameters, settingsOfController(controller.Name))
+			wanted := slices.Concat(c.Parameters, settingsOf(controller))
 			if w.spec.Changes() {
 				wanted = append(wanted, controllers.StateDir)
 			}
@@ -432,7 +432,7 @@ func planSettings(p *plan, w *writer) error {
 
 		for _, c := range w.spec.Controllers {
 			if slices.ContainsFunc(p.Controllers, func(cp controllerPlan) bool { return cp.Trait == c.Name+"Controller" }) {
-				served = append(served, settingsOfController(c.Name)...)
+				served = append(served, settingsOf(c)...)
 			}
 		}
 

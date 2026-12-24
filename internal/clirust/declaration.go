@@ -58,7 +58,7 @@ func declarationOf(doc []byte, tool, description string, program controllers.Spe
 		return declaration{}, err
 	}
 
-	if d.tool, err = toolOf(&s, description, d.keys, d.own, d.ports, program.Changes()); err != nil {
+	if d.tool, err = toolOf(&s, description, d.keys, d.own, d.ports, program); err != nil {
 		return declaration{}, err
 	}
 
@@ -106,7 +106,7 @@ func (d Declaration) ControllerOf(command cellmanifest.Command) controllers.Cont
 }
 
 func (d Declaration) SettingsOf(command cellmanifest.Command) []string {
-	return controllers.NamesOf(d.ports.Command(d.ControllerOf(command).Name).Settings, d.Keys)
+	return d.Program.SettingsReadBy(d.ControllerOf(command), d.ports, d.Keys)
 }
 
 func (d Declaration) Accepts(command cellmanifest.Command, parameter string) bool {

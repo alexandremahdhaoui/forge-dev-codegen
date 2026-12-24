@@ -144,6 +144,15 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{ end -}}
 
 {{- define "ports" }}{{ range .Ports }}
+{{- if .ReadsSetting }}
+    let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> =
+{{- range .Candidates }} Arc::new({{ .Type }}::new({{ .ConfigType }} {
+{{- range .Fields }}
+        {{ .Name }}: {{ .Expr }},
+{{- end }}
+    }));
+{{ end }}
+{{- else }}
     let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> = match config.{{ .ConfigVar }}.as_str() {
 {{- range .Candidates }}
         "{{ .Name }}" => Arc::new(
@@ -168,7 +177,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
         ),
 {{- end }}
     };
-{{ end }}{{ end -}}
+{{ end }}{{ end }}{{ end -}}
 
 {{- define "controllers" }}{{ range .Controllers }}
 {{- with .Settings }}

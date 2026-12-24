@@ -1,6 +1,30 @@
 settings:
   homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
   noteDir: { type: string, format: directory, default: "{homeDir}/notes", description: Directory that holds the notes }
+  noteEnd:
+    type: string
+    default: ""
+    description: Text behind each note
+  noteIsLoud:
+    type: boolean
+    default: false
+    description: Writes each note in capital letters
+  noteLimit:
+    type: integer
+    default: 80
+    description: Number of characters that a reader gets
+  notePause:
+    type: string
+    format: duration
+    default: 2s
+    description: Pause that a timed note names
+  noteStyle:
+    type: string
+    enum:
+      - plain
+      - very-timed
+    default: plain
+    description: Form of a note
 types:
   AcceptRequest: { id: string }
   Chat:
@@ -50,6 +74,36 @@ controllers:
     ports:
       - { kind: readFile, spec: { directory: noteDir } }
       - { kind: writeFile, spec: { directory: noteDir } }
+      - name: NoteEnd
+        kind: readConfig
+        adapters:
+          - setting
+        spec:
+          setting: noteEnd
+      - name: NoteIsLoud
+        kind: readConfig
+        adapters:
+          - setting
+        spec:
+          setting: noteIsLoud
+      - name: NoteLimit
+        kind: readConfig
+        adapters:
+          - setting
+        spec:
+          setting: noteLimit
+      - name: NotePause
+        kind: readConfig
+        adapters:
+          - setting
+        spec:
+          setting: notePause
+      - name: NoteStyle
+        kind: readConfig
+        adapters:
+          - setting
+        spec:
+          setting: noteStyle
     methods:
       read: { input: NoteTitle, answer: Note }
       write: { input: Note, changes: true }
