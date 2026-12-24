@@ -594,6 +594,7 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 		"a recovery that failed":              {[]string{"write", "unrecovered", "old", "new"}, 1, "", "Kept: unrecovered.txt\nThe run is not complete: the disk is full\n"},
 		"a file that a complete run kept":     {[]string{"write", "kept", "old", "new"}, 0, list + "Done\n", "Kept: done.txt\n"},
 		"a file that a failed run kept":       {[]string{"write", "failed", "old", "new"}, 1, list, "Kept: failed.txt\nThe run is not complete: the disk is full\n"},
+		"a secret list without an entry":      {[]string{"preview", "no secret entry", "old", "new"}, 0, "change a.txt\n  - 1 line is hidden, because the command reads a secret\n  + new\n", ""},
 		"a control character in a file":       {[]string{"preview", "quiet", "old", "control"}, 0, "change a.txt\n  - old\n  + red \\u{1b}[31m\ttab\n", ""},
 		"a file that is no text":              {[]string{"preview", "quiet", "binary", "new"}, 0, "change a.txt\n  - 3 bytes that are no text\n  + same\n  + new\n  + same\n", ""},
 		"two files of one size without text":  {[]string{"preview", "quiet", "binary", "other-binary"}, 0, "change a.txt\n  the difference has no visible line\n", ""},

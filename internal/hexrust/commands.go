@@ -41,25 +41,26 @@ type toolPlan struct {
 }
 
 type commandPlan struct {
-	Crate      string
-	Binary     string
-	Name       string
-	About      string
-	Fn         string
-	Snake      string
-	Pascal     string
-	ConfigType string
-	Flags      []flagPlan
-	Secrets    []string
-	Ports      []portPlan
-	Foreign    []string
-	Input      []fieldPlan
-	Settings   []fieldPlan
-	Reads      bool
-	Changes    bool
-	Preview    bool
-	Warns      bool
-	Serve      bool
+	Crate       string
+	Binary      string
+	Name        string
+	About       string
+	Fn          string
+	Snake       string
+	Pascal      string
+	ConfigType  string
+	Flags       []flagPlan
+	Secrets     []string
+	ReadsSecret bool
+	Ports       []portPlan
+	Foreign     []string
+	Input       []fieldPlan
+	Settings    []fieldPlan
+	Reads       bool
+	Changes     bool
+	Preview     bool
+	Warns       bool
+	Serve       bool
 }
 
 type flagPlan struct {
@@ -293,6 +294,7 @@ func fillFromConfig(p *plan, tool cellmanifest.Tool) error {
 
 		for _, key := range loader.Config {
 			c.Flags = append(c.Flags, flagOf(key, tool.Parameters[key.Name]))
+			c.ReadsSecret = c.ReadsSecret || key.Secret
 
 			if secret := secretExpr(key); secret != "" {
 				c.Secrets = append(c.Secrets, secret)
@@ -552,9 +554,9 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     let controller = Arc::new(tool::controller::{{ .Snake }}_impl::{{ .Pascal }}ChangesControllerImpl::new(controller, run, settings));
 {{- end }}
 
-    let screen = tool::driver::screen::Screen::new({{ if .Secrets }}
+    let screen = tool::driver::screen::Screen::new({{ if .Secrets }}Some(
         [{{ range $i, $s := .Secrets }}{{ if $i }}, {{ end }}{{ $s }}{{ end }}].concat(),
-    {{ else }}Vec::new(){{ end }});
+    ){{ else if .ReadsSecret }}Some(Vec::new()){{ else }}None{{ end }});
 
     let input = tool::types::input::{{ .Pascal }}Input {
 {{- range .Input }}

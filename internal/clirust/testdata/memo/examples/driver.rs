@@ -82,7 +82,7 @@ impl ShowController for Fixed {
 
 fn run(command: &str, fixed: Fixed) -> Result<(), DriverError> {
     let state = Arc::new(fixed.clone());
-    let screen = Screen::new(Vec::new());
+    let screen = Screen::new((fixed.case == "no secret entry").then(Vec::new));
     let input = WriteInput {
         api_token: String::new(),
         mood: Mood::Calm,

@@ -542,10 +542,17 @@ pub struct DriverError(String);
 
 pub struct Screen {
     secrets: Vec<String>,
+{{- if .Changes }}
+    reads_a_secret: bool,
+{{- end }}
 }
 
 impl Screen {
-    pub fn new(mut secrets: Vec<String>) -> Self {
+    pub fn new(read: Option<Vec<String>>) -> Self {
+{{- if .Changes }}
+        let reads_a_secret = read.is_some();
+{{- end }}
+        let mut secrets = read.unwrap_or_default();
         secrets.retain(|secret| !secret.is_empty());
 
         for at in 0..secrets.len() {
@@ -555,7 +562,12 @@ impl Screen {
 
         secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
 
-        Self { secrets }
+        Self {
+            secrets,
+{{- if .Changes }}
+            reads_a_secret,
+{{- end }}
+        }
     }
 
     pub fn print(&self, text: &str) -> Result<(), DriverError> {
@@ -597,7 +609,7 @@ impl Screen {
 
         match removed.len() {
             0 => {}
-            _ if self.secrets.is_empty() => lines.extend(removed.iter().map(|line| format!("  - {line}"))),
+            _ if !self.reads_a_secret => lines.extend(removed.iter().map(|line| format!("  - {line}"))),
             1 => lines.push("  - 1 line is hidden, because the command reads a secret".to_string()),
             count => lines.push(format!("  - {count} lines are hidden, because the command reads a secret")),
         }
