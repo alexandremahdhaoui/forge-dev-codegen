@@ -14,6 +14,11 @@ files:
   - std::os::unix::fs::fchown
   - std::os::unix::fs::lchown
   - std::os::unix::fs::symlink
+  - std::path::Path::canonicalize
+  - std::path::Path::is_dir
+  - std::path::Path::is_symlink
+  - std::path::Path::read_dir
+  - std::path::Path::read_link
   - tokio::fs::canonicalize
   - tokio::fs::hard_link
   - tokio::fs::read_dir
@@ -67,11 +72,6 @@ owns:
   - std::os::unix::net::UnixStream::connect_addr
   - std::os::unix::net::UnixStream::pair
   - std::os::unix::process::parent_id
-  - std::path::Path::canonicalize
-  - std::path::Path::is_dir
-  - std::path::Path::is_symlink
-  - std::path::Path::read_dir
-  - std::path::Path::read_link
   - std::path::absolute
   - std::print!
   - std::println!
