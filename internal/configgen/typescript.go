@@ -122,8 +122,8 @@ function parseFlags(args: readonly string[], known: Record<string, boolean>): Re
 }
 {{- if .Secrets}}
 
-/** Parse a secret value and keep it out of the error message. */
-function parseSecret<T>(name: string, kind: string, parse: () => T): T {
+/** Parse a value and keep it out of the error message. */
+function parseHidden<T>(name: string, kind: string, parse: () => T): T {
   try {
     return parse();
   } catch {
@@ -170,8 +170,8 @@ export function load{{pascal .Name}}Config(args: readonly string[]): {{pascal .N
 
   {{if $.Secrets}}const config: {{pascal .Name}}Config ={{else}}return{{end}} {
 {{- range .Config}}
-{{- if and .Secret (ne .Type "string")}}
-    {{camel .Name}}: parseSecret({{quote .Name}}, "{{.Type}}", () => {{template "parse" .}}),
+{{- if and .Hidden (ne .Type "string")}}
+    {{camel .Name}}: parseHidden({{quote .Name}}, "{{.Type}}", () => {{template "parse" .}}),
 {{- else}}
     {{camel .Name}}: {{template "parse" .}},
 {{- end}}

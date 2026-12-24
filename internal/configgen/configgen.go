@@ -23,6 +23,8 @@ const (
 )
 
 func Emit(language, pkg string, b Binary) (File, error) {
+	b.Config, b.Resolved = hiddenBesideASecret(b.Config), hiddenBesideASecret(b.Resolved)
+
 	switch language {
 	case "", LangGo:
 		return emitGo(pkg, b)
@@ -36,6 +38,16 @@ func Emit(language, pkg string, b Binary) (File, error) {
 		return File{}, fmt.Errorf(
 			"no emitter for language %q, the languages are go, python, rust and typescript", language)
 	}
+}
+
+func hiddenBesideASecret(all []Key) []Key {
+	keys, hidden := slices.Clone(all), slices.ContainsFunc(all, func(k Key) bool { return k.Secret })
+
+	for i := range keys {
+		keys[i].Hidden = hidden
+	}
+
+	return keys
 }
 
 func refuseRustOnly(language string, b Binary) error {

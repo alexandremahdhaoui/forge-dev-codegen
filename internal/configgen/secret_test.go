@@ -50,7 +50,10 @@ apiKey: { type: string, x-secret: true }
 delay: { type: string, format: duration, default: 5s, x-secret: true }
 greeting: { type: string, default: hello }
 loud: { type: boolean, default: false, x-secret: true }
+pause: { type: string, format: duration, default: 5s }
 pin: { type: integer, default: 1, x-secret: true }
+quiet: { type: boolean, default: false }
+size: { type: integer, default: 1 }
 `
 
 const debugMain = `mod config;
@@ -168,6 +171,22 @@ var secretRunsOfEveryLanguage = []secretRun{
 		name: "a wrong duration in a flag",
 		args: []string{"--api-key=" + secretText, "--delay=" + secretText},
 		want: "parsing delay hidden as duration",
+	},
+	{
+		name: "a secret in the flag of a number",
+		args: []string{"--api-key=" + secretText, "--size=" + secretText},
+		want: "parsing size hidden as int",
+	},
+	{
+		name: "a secret in the variable of a boolean",
+		args: []string{"--api-key=" + secretText},
+		env:  []string{"DEMO_QUIET=" + secretText},
+		want: "parsing quiet hidden as bool",
+	},
+	{
+		name: "a secret in the flag of a duration",
+		args: []string{"--api-key=" + secretText, "--pause=" + secretText},
+		want: "parsing pause hidden as duration",
 	},
 	{
 		name: "a value glued to the name of its flag",

@@ -153,19 +153,19 @@ func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 {{- if eq (gotype .Type) "int"}}
 		n, err := strconv.Atoi(raw)
 		if err != nil {
-			return c, {{if .Secret}}fmt.Errorf("parsing {{.Name}} hidden as int"){{else}}fmt.Errorf("parsing {{.Name}} %q as int: %w", raw, err){{end}}
+			return c, {{if .Hidden}}fmt.Errorf("parsing {{.Name}} hidden as int"){{else}}fmt.Errorf("parsing {{.Name}} %q as int: %w", raw, err){{end}}
 		}
 		c.{{pascal .Name}} = n
 {{- else if eq (gotype .Type) "bool"}}
 		b, err := strconv.ParseBool(raw)
 		if err != nil {
-			return c, {{if .Secret}}fmt.Errorf("parsing {{.Name}} hidden as bool"){{else}}fmt.Errorf("parsing {{.Name}} %q as bool: %w", raw, err){{end}}
+			return c, {{if .Hidden}}fmt.Errorf("parsing {{.Name}} hidden as bool"){{else}}fmt.Errorf("parsing {{.Name}} %q as bool: %w", raw, err){{end}}
 		}
 		c.{{pascal .Name}} = b
 {{- else if eq (gotype .Type) "time.Duration"}}
 		d, err := time.ParseDuration(raw)
 		if err != nil {
-			return c, {{if .Secret}}fmt.Errorf("parsing {{.Name}} hidden as duration"){{else}}fmt.Errorf("parsing {{.Name}} %q as duration: %w", raw, err){{end}}
+			return c, {{if .Hidden}}fmt.Errorf("parsing {{.Name}} hidden as duration"){{else}}fmt.Errorf("parsing {{.Name}} %q as duration: %w", raw, err){{end}}
 		}
 		c.{{pascal .Name}} = d
 {{- else}}

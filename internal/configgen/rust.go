@@ -15,7 +15,6 @@ func emitRust(b Binary) (File, error) {
 		return File{}, err
 	}
 
-	b.Config, b.Resolved = hiddenBesideASecret(b.Config), hiddenBesideASecret(b.Resolved)
 	holds := func(is func(Key) bool) bool { return slices.ContainsFunc(b.Config, is) }
 
 	return render(rsTmpl, "zz_generated_config.rs", map[string]any{
@@ -30,16 +29,6 @@ func emitRust(b Binary) (File, error) {
 		"Secrets":       b.Secrets(),
 		"ParsedSecrets": holds(func(k Key) bool { return k.Hidden && k.Type != TypeString && k.Type != TypeEnum }),
 	})
-}
-
-func hiddenBesideASecret(all []Key) []Key {
-	keys, hidden := slices.Clone(all), slices.ContainsFunc(all, func(k Key) bool { return k.Secret })
-
-	for i := range keys {
-		keys[i].Hidden = hidden
-	}
-
-	return keys
 }
 
 func secretFlags(keys []Key) string {
