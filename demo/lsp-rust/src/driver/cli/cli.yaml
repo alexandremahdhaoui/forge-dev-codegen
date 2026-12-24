@@ -1,0 +1,5 @@
+commands:
+  guests:
+    description: Print the guests of the file guests.txt
+    calls: Menu.listGuests
+    print: "{name}"

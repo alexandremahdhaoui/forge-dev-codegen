@@ -1,0 +1,106 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package lsprust_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+)
+
+const (
+	demo      = "../../demo/lsp-rust"
+	callsFile = "controllers.yaml"
+	document  = "src/driver/lsp/lsp.yaml"
+	cellFile  = "src/driver/lsp/forge-dev.yaml"
+	schemas   = "api/menu.v1.yaml"
+	bodies    = "src/controller/menu_controller.rs"
+	server    = "driver/lsp"
+)
+
+func copyOfTheDemo(t *testing.T) string {
+	t.Helper()
+
+	root := programtest.CopyFiles(t, demo, "Cargo.toml", "forge.yaml", "forge-dev.yaml", "wiring.yaml", "src/driver/cli/cli.yaml", "src/driver/cli/forge-dev.yaml", callsFile, document, cellFile, schemas, bodies)
+	programtest.Change(t, root, "Cargo.toml", "[[example]]\nname = \"cases\"\npath = \"e2e/zz_generated_cases.rs\"\n", "")
+
+	return root
+}
+
+type change struct{ file, old, replacement, want string }
+
+func checkRefusals(t *testing.T, changes map[string]change) {
+	t.Helper()
+
+	for what, tc := range changes {
+		t.Run(what, func(t *testing.T) {
+			root := copyOfTheDemo(t)
+			programtest.Change(t, root, tc.file, tc.old, tc.replacement)
+
+			_, err := programtest.GenerateCell(t, root, server)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("wanted a refusal that holds %q, got %v", tc.want, err)
+			}
+
+			t.Log(err)
+		})
+	}
+}
+
+func TestAWrongSpecIsRefusedByName(t *testing.T) {
+	const (
+		menu  = "      - menu.yaml\n"
+		check = "      check: Menu.checkDocument\n"
+	)
+
+	checkRefusals(t, map[string]change{
+		"an unknown key of the file":          {document, "documents:", "old: {}\ndocuments:", `unknown key "old", the keys are documents`},
+		"an unknown key of a document":        {document, "schema: Menu", "shema: Menu", `unknown key "shema"`},
+		"a document without files":            {document, "    files:\n" + menu, "", "documents.menu: files is missing"},
+		"an absolute pattern":                 {document, menu, "      - /menu.yaml\n", `documents.menu: files names "/menu.yaml", a pattern is a path below the root`},
+		"a pattern above the project":         {document, menu, "      - ../menu.yaml\n", "a pattern is a path below the root"},
+		"a pattern for all directories":       {document, menu, "      - \"**/menu.yaml\"\n", "* stands for text inside one name"},
+		"one pattern for two documents":       {document, menu, "      - weeks/*.yaml\n", `documents.week: files names "weeks/*.yaml", and documents.menu names the same pattern`},
+		"an unknown schema":                   {document, "schema: Menu", "schema: Menus", "documents.menu: schema is Menus, the schemas of the OpenAPI document are Dish, Menu, Spec, Week"},
+		"a schema without an OpenAPI file":    {cellFile, "openapi:\n  specPath: ../../../api/menu.v1.yaml\n", "", "forge-dev.yaml names no document with schemas below openapi.specPath"},
+		"a document that checks nothing":      {document, "    schema: Menu\n    calls:\n" + check, "", "documents.menu: schema and calls are missing"},
+		"an unknown event":                    {document, "check: Menu", "chek: Menu", "documents.menu.calls names the unknown event chek, the events are check, names"},
+		"an unknown controller":               {document, "Menu.checkDocument", "Menus.checkDocument", "documents.menu.calls.check: controllers.yaml has no controller Menus, the controllers are Menu"},
+		"an unknown method":                   {document, "Menu.checkDocument", "Menu.checkDocumnt", "controller Menu has no method checkDocumnt, the methods are checkDocument, guests, listGuests"},
+		"a method with the wrong answer":      {document, "Menu.checkDocument", "Menu.guests", "documents.menu.calls.check: the type Name has not every field that the editor needs"},
+		"a method without an input":           {document, "Menu.checkDocument", "Menu.listGuests", "Menu.listGuests takes no input, and the event hands over a document with path and text"},
+		"a finding without its line and rule": {callsFile, "    line: integer\n    column: integer\n    endColumn: integer\n    rule: string\n", "    column: integer\n    endColumn: integer\n", "add these lines below types in controllers.yaml:\n  Finding:\n    line: integer\n    rule: string"},
+		"a document without its text":         {callsFile, "    path: string\n    text: string\n", "    path: string\n", "add these lines below types in controllers.yaml:\n  Document:\n    text: string"},
+		"a line that is a text":               {callsFile, "    line: integer\n", "    line: string\n", "in controllers.yaml it is string"},
+		"calls in the layout":                 {cellFile, "generate:\n", "layout:\n  calls:\n    check: {}\ngenerate:\n", "calls stands in lsp.yaml"},
+		"a crate that is missing":             {"Cargo.toml", "\nrust-lsp-common = ", "\nother-common = ", "Cargo.toml names no rust-lsp-common under [dependencies]"},
+	})
+}
+
+func TestTheManifestNamesTheCommandAndTheMethodsOfTheServer(t *testing.T) {
+	files, err := programtest.GenerateCell(t, copyOfTheDemo(t), server)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	manifest := files["src/driver/lsp/zz_generated_cell.yaml"]
+
+	for _, want := range []string{"- Menu.checkDocument", "- Menu.guests", "type: LspDriver", "module: driver::lsp", "command: lsp"} {
+		if !strings.Contains(manifest, want) {
+			t.Errorf("the manifest lacks %q\n%s", want, manifest)
+		}
+	}
+}

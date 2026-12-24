@@ -1,0 +1,115 @@
+# lsp-rust
+
+lsp-rust is a forge-dev generator that writes the language server of a Rust
+program. A language server is a program that shows mistakes and suggestions in
+an editor. The crate `rust-lsp-common` holds the server, and lsp-rust writes the
+code that connects the server with the controllers of the program.
+
+A person writes `lsp.yaml` and the controllers. The keys of the files stand in
+an OpenAPI document. The server marks an unknown key, offers the allowed keys
+and jumps to the definition of a name without any code of the program.
+
+## Cell
+
+The file `src/driver/lsp/forge-dev.yaml` stands inside the cell.
+`wiring.specPath` names `lsp.yaml`, and `openapi.specPath` names the OpenAPI
+document that describes the files.
+
+```yaml
+name: menu
+kind: lsp
+language: rust
+generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/lsp-rust
+openapi:
+  specPath: ../../../api/menu.v1.yaml
+wiring:
+  specPath: ./lsp.yaml
+```
+
+## Document lsp.yaml
+
+```yaml
+documents:
+  menu:
+    files:
+      - menu.yaml
+    schema: Menu
+    calls:
+      check: Menu.checkDocument
+  week:
+    files:
+      - weeks/*.yaml
+    schema: Week
+    calls:
+      names: Menu.guests
+```
+
+| Key | Meaning |
+|---|---|
+| `documents` | the kinds of files that the server handles, each with its name |
+| `files` | patterns for file names below the root of the project. `*` stands for any text inside one name |
+| `schema` | the schema of the OpenAPI document that describes the files |
+| `calls` | the controller method behind each event of the editor |
+
+| Event | When the server calls the method | Answer |
+|---|---|---|
+| `check` | after a file opens or changes | a list with the fields `path`, `line`, `column`, `endColumn`, `rule` and `message` |
+| `names` | when the server needs names that no file of the project defines | a list with the fields `set`, `name`, `path`, `line`, `column` and `endColumn` |
+
+Every method takes a document with the fields `path` and `text`. A line and a
+column start at 1, and a column counts characters. `endColumn` is the first
+column after the marked word.
+
+The program declares the types in `controllers.yaml` under any name, and the
+driver converts them. When a type lacks a field, the refusal of the generator
+shows the missing lines.
+
+```yaml
+types:
+  Document:
+    path: string
+    text: string
+  Finding:
+    path: string
+    line: integer
+    column: integer
+    endColumn: integer
+    rule: string
+    message: string
+controllers:
+  Menu:
+    methods:
+      checkDocument:
+        input: Document
+        answer:
+          list: Finding
+```
+
+A method with `subject: true`, a method with `changes: true` and a method with
+`stream` are refused.
+
+## Start of the server
+
+The program needs a cell for commands, such as the cell of cli-rust-clap.
+hexagonal-rust adds the command `lsp`, and an editor starts the program with
+this command. `wiring.yaml` does not name the driver, because nothing can switch
+the driver off.
+
+hexagonal-rust writes two adapters for the server. `ProjectDirectory` reads the
+other files of the project. `EmbeddedDocuments` holds the OpenAPI document.
+
+## Files
+
+| File | Holds |
+|---|---|
+| `mod.rs` | the driver, the kinds of files and the OpenAPI document |
+| `zz_generated_wire.rs` | the conversions between the types of the program and the types of the server |
+| `zz_generated_cell.yaml` | the cell manifest that hexagonal-rust reads |
+
+## Crates in Cargo.toml
+
+The features `layer-adapter` and `layer-driver` need `rust-lsp-common`, and
+`layer-driver` also turns on its feature `server`. The generator refuses a
+missing crate by name. The controllers of the program never see this crate.
+
+`demo/lsp-rust` in this repository is a complete program.

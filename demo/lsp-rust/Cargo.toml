@@ -1,0 +1,42 @@
+[workspace]
+
+[package]
+name = "menu"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Check the dishes and the weeks of a menu. Consumes the cells that lsp-rust, cli-rust-clap and hexagonal-rust write."
+
+[[bin]]
+name = "menu"
+path = "src/bin/zz_generated_menu.rs"
+
+[[example]]
+name = "cases"
+path = "e2e/zz_generated_cases.rs"
+
+[features]
+default = ["layer-main"]
+layer-types = []
+layer-port = ["layer-types"]
+layer-controller-port = ["layer-types"]
+layer-controller = ["layer-port", "layer-controller-port"]
+layer-adapter = ["layer-port", "dep:rust-lsp-common", "dep:rustix"]
+layer-driver = ["layer-controller-port", "dep:clap", "dep:rust-lsp-common", "rust-lsp-common/server"]
+layer-main = ["layer-adapter", "layer-controller", "layer-driver", "dep:anyhow", "dep:serde-saphyr"]
+
+[dependencies]
+anyhow = { version = "1", optional = true }
+clap = { version = "4", optional = true }
+rust-lsp-common = { git = "https://github.com/alexandremahdhaoui/rust-lsp-common", rev = "a15bdcd", optional = true }
+rustix = { version = "1.1", features = ["fs", "process"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde-saphyr = { version = "3.1", optional = true }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+mockall = "0.15"
+
+[lints.rust]
+warnings = "deny"

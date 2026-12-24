@@ -49,6 +49,7 @@ type Driver struct {
 	Type     string                 `json:"type" yaml:"type"`
 	Module   string                 `json:"module" yaml:"module"`
 	Protocol string                 `json:"protocol,omitempty" yaml:"protocol,omitempty"`
+	Command  string                 `json:"command,omitempty" yaml:"command,omitempty"`
 	Calls    []string               `json:"calls" yaml:"calls"`
 	Config   map[string]ConfigField `json:"config,omitempty" yaml:"config,omitempty"`
 }
@@ -139,6 +140,8 @@ const (
 	ProtocolTCP = "TCP"
 	ProtocolUDP = "UDP"
 )
+
+const CommandLsp = "lsp"
 
 var (
 	snakeNamePattern  = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -379,6 +382,10 @@ func (d Driver) validate(cell string) error {
 
 	if d.Protocol != "" && d.Protocol != ProtocolTCP && d.Protocol != ProtocolUDP {
 		return fmt.Errorf("%s has protocol %q which is not TCP or UDP", owner, d.Protocol)
+	}
+
+	if d.Command != "" && d.Command != CommandLsp {
+		return fmt.Errorf("%s has command %q, the only command of a driver is %s", owner, d.Command, CommandLsp)
 	}
 
 	if len(d.Calls) == 0 {

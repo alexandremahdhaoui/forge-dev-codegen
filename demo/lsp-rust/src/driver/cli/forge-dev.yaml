@@ -1,0 +1,11 @@
+name: menu
+kind: cli
+version: 0.1.0
+description: Check the dishes and the weeks of a menu
+language: rust
+generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/cli-rust-clap
+wiring:
+  specPath: ./cli.yaml
+generate:
+  packageName: main
+  docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/forge-dev-codegen/refs/heads/main

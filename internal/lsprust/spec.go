@@ -1,0 +1,173 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package lsprust
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+
+	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+)
+
+type spec struct {
+	Documents map[string]fileKind
+}
+
+type declared struct {
+	Documents map[string]json.RawMessage `json:"documents"`
+}
+
+type fileKind struct {
+	Files  []string          `json:"files"`
+	Schema string            `json:"schema"`
+	Calls  map[string]string `json:"calls"`
+}
+
+type openapi struct {
+	Components struct {
+		Schemas map[string]any `json:"schemas"`
+	} `json:"components"`
+}
+
+var documentName = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
+
+func parseSpec(doc, described []byte) (spec, error) {
+	s, err := decode(doc)
+	if err == nil {
+		err = s.check(described)
+	}
+
+	if err != nil {
+		return spec{}, fmt.Errorf("reading lsp.yaml: %w", err)
+	}
+
+	return s, nil
+}
+
+func decode(doc []byte) (spec, error) {
+	raw, err := yaml.YAMLToJSONStrict(doc)
+	if err != nil {
+		return spec{}, fmt.Errorf("parsing the document: %w", err)
+	}
+
+	if err := configgen.RefuseASecondDocument(doc); err != nil {
+		return spec{}, err
+	}
+
+	d := declared{}
+	if err := configgen.Decode(raw, &d); err != nil {
+		return spec{}, err
+	}
+
+	s := spec{Documents: map[string]fileKind{}}
+
+	for _, name := range slices.Sorted(maps.Keys(d.Documents)) {
+		if !documentName.MatchString(name) {
+			return spec{}, fmt.Errorf("documents.%s: the name is not camel case", name)
+		}
+
+		kind := fileKind{}
+		if err := configgen.Decode(d.Documents[name], &kind); err != nil {
+			return spec{}, fmt.Errorf("documents.%s: %w", name, err)
+		}
+
+		s.Documents[name] = kind
+	}
+
+	return s, nil
+}
+
+func (s spec) names() []string { return slices.Sorted(maps.Keys(s.Documents)) }
+
+func (s spec) check(described []byte) error {
+	if len(s.Documents) == 0 {
+		return errors.New("documents is missing, it names each kind of file that the server handles")
+	}
+
+	schemas, err := schemasOf(described)
+	if err != nil {
+		return err
+	}
+
+	ownerOf := map[string]string{}
+
+	for _, name := range s.names() {
+		if err := s.Documents[name].check(name, schemas, ownerOf); err != nil {
+			return fmt.Errorf("documents.%s: %w", name, err)
+		}
+	}
+
+	return nil
+}
+
+func schemasOf(described []byte) ([]string, error) {
+	var document openapi
+	if err := yaml.Unmarshal(described, &document); err != nil {
+		return nil, fmt.Errorf("parsing the document that openapi.specPath names: %w", err)
+	}
+
+	return slices.Sorted(maps.Keys(document.Components.Schemas)), nil
+}
+
+func (k fileKind) check(name string, schemas []string, ownerOf map[string]string) error {
+	if len(k.Files) == 0 {
+		return errors.New("files is missing, it lists patterns for file names, such as menu.yaml or weeks/*.yaml")
+	}
+
+	for _, pattern := range k.Files {
+		if err := checkPattern(pattern); err != nil {
+			return fmt.Errorf("files names %q, %w", pattern, err)
+		}
+
+		if owner, taken := ownerOf[pattern]; taken {
+			return fmt.Errorf("files names %q, and documents.%s names the same pattern", pattern, owner)
+		}
+
+		ownerOf[pattern] = name
+	}
+
+	switch {
+	case k.Schema == "" && len(k.Calls) == 0:
+		return errors.New("schema and calls are missing, so the server would check nothing")
+	case k.Schema == "":
+		return nil
+	case len(schemas) == 0:
+		return fmt.Errorf("schema is %s, and forge-dev.yaml names no document with schemas below openapi.specPath", k.Schema)
+	case !slices.Contains(schemas, k.Schema):
+		return fmt.Errorf("schema is %s, the schemas of the OpenAPI document are %s", k.Schema, strings.Join(schemas, ", "))
+	default:
+		return nil
+	}
+}
+
+func checkPattern(pattern string) error {
+	for _, part := range strings.Split(pattern, "/") {
+		switch part {
+		case "", ".", "..":
+			return errors.New("a pattern is a path below the root of the project, such as weeks/*.yaml")
+		case "**":
+			return errors.New("* stands for text inside one name, so name each directory")
+		}
+	}
+
+	return nil
+}

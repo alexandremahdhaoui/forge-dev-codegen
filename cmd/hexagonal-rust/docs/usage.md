@@ -380,6 +380,11 @@ drivers:
 | `memo serve` | starts the servers, and exists only when the wiring names a driver |
 | `memo --help` | lists the commands |
 
+The language server of lsp-rust in `src/driver/lsp` adds the command `lsp`,
+such as `menu lsp`. An editor starts this command. `wiring.yaml` does not name the
+driver, because the command starts the server. A program with a language server
+needs a cell with commands.
+
 Each command loads only its own keys. The config schema carries `x-commands`,
 and configgen-gen writes one loader for each command. A missing key of the
 server therefore never stops a command. The flag of a setting works before and

@@ -42,6 +42,7 @@ it fills, then the library that fills it.
 | grpc-rust-tonic | grpc x rust | tonic, prost, protox |
 | udp-rust | udp x rust | prost, tokio |
 | tui-rust | tui x rust | crossterm, tokio |
+| lsp-rust | lsp x rust | rust-lsp-common |
 | vectors-rust | vectors x rust | mockall, tower |
 
 `cmd/demo-cli-go-cobra` consumes cli-go-cobra and pins its behavior
@@ -55,6 +56,10 @@ bubblewrap, so this stage needs the program `bwrap`.
 
 `demo/tui-rust` consumes tui-rust and hexagonal-rust. The stage `demo-tui-rust`
 runs the driver inside a terminal of the program `script` of util-linux.
+
+`demo/lsp-rust` consumes lsp-rust, cli-rust-clap, hexagonal-rust and
+vectors-rust. The stage `demo-lsp-rust-e2e` runs the language server of the demo
+inside bubblewrap.
 
 A concern engine is named `<concern>-gen`: it fills its own custom kind
 in any of the four languages, from one shared renderer

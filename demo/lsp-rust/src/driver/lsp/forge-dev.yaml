@@ -1,0 +1,13 @@
+name: menu
+kind: lsp
+version: 0.1.0
+description: The language server of the demo tool menu. An editor starts the server with the command lsp.
+language: rust
+generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/lsp-rust
+openapi:
+  specPath: ../../../api/menu.v1.yaml
+wiring:
+  specPath: ./lsp.yaml
+generate:
+  packageName: main
+  docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/forge-dev-codegen/refs/heads/main

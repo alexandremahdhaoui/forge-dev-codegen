@@ -201,7 +201,34 @@ func ReadCell(crateDir, driver string) (Declaration, bool, error) {
 		return Declaration{}, false, err
 	}
 
-	return d, true, nil
+	servers, err := commandsOfDrivers(crateDir)
+	d.Tool.Commands = append(d.Tool.Commands, servers...)
+
+	return d, true, err
+}
+
+func commandsOfDrivers(crateDir string) ([]cellmanifest.Command, error) {
+	manifests, err := filepath.Glob(filepath.Join(crateDir, goldenpath.DriverDirectory, "*", cellmanifest.FileName))
+	if err != nil {
+		return nil, fmt.Errorf("listing the drivers of %q: %w", crateDir, err)
+	}
+
+	commands := []cellmanifest.Command{}
+
+	for _, path := range manifests {
+		manifest, err := cellmanifest.Read(path)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, driver := range manifest.Provides.Drivers {
+			if driver.Command != "" {
+				commands = append(commands, cellmanifest.Command{Name: driver.Command})
+			}
+		}
+	}
+
+	return commands, nil
 }
 
 func loaderOf(crateDir, tool string) ([]configgen.Key, error) {

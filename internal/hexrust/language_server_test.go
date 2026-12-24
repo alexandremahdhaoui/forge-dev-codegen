@@ -1,0 +1,102 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package hexrust_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+)
+
+const menuServer = "src/driver/lsp/forge-dev.yaml"
+
+func menuWith(t *testing.T, changes ...[3]string) (map[string]string, error) {
+	t.Helper()
+
+	root := programtest.CopyFiles(t, "../../demo/lsp-rust",
+		"Cargo.toml", "controllers.yaml", "wiring.yaml", "forge-dev.yaml", "api/menu.v1.yaml",
+		"src/driver/cli/forge-dev.yaml", commands, menuServer, "src/driver/lsp/lsp.yaml",
+	)
+
+	for _, change := range changes {
+		programtest.Change(t, root, change[0], change[1], change[2])
+	}
+
+	for _, cell := range []string{"driver/cli", "driver/lsp"} {
+		files, err := programtest.GenerateCell(t, root, cell)
+		if err != nil {
+			t.Fatalf("generating %s: %v", cell, err)
+		}
+
+		for path, content := range files {
+			programtest.Write(t, root, path, content)
+		}
+	}
+
+	return programtest.GenerateRoot(t, root)
+}
+
+func TestTheCommandLspBuildsTheControllersOfItsEventsAndHandsThemToTheServer(t *testing.T) {
+	files, err := menuWith(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	source := files["src/bin/zz_generated_menu.rs"]
+	for _, want := range []string{
+		`"lsp" => run_lsp(arguments),`,
+		"menu::config::MenuLspConfig::load(arguments)",
+		"menu::driver::lsp::LspDriver::new(language_controller, menu_controller)",
+	} {
+		if !strings.Contains(source, want) {
+			t.Errorf("main misses %s\n%s", want, source)
+		}
+	}
+
+	if strings.Contains(source, "tokio") {
+		t.Errorf("a language server needs no async runtime\n%s", source)
+	}
+
+	for _, adapter := range []string{"project_directory", "embedded_documents"} {
+		if files["src/adapter/zz_generated_"+adapter+".rs"] == "" {
+			t.Errorf("the adapter %s is missing", adapter)
+		}
+	}
+}
+
+func TestAWrongLanguageServerIsRefusedByName(t *testing.T) {
+	for name, test := range map[string]struct {
+		changes [][3]string
+		want    string
+	}{
+		"an entry in the wiring": {
+			[][3]string{{"wiring.yaml", "binary: menu\n", "binary: menu\ndrivers:\n  lsp:\n    enabled: true\n"}},
+			`wiring driver "lsp": the command lsp starts this driver and nothing can switch it off, remove the entry`,
+		},
+		"a program without commands": {
+			[][3]string{{"forge-dev.yaml", "    - driver/cli\n", ""}},
+			`wiring driver "lsp": a command starts this driver, and the program has no commands, add the cell driver/cli`,
+		},
+		"a command with the same name": {
+			[][3]string{{commands, "  guests:\n", "  lsp:\n"}},
+			`wiring driver "lsp": the command lsp exists already, rename the command in cli.yaml or keep only one driver with this command`,
+		},
+	} {
+		if _, err := menuWith(t, test.changes...); err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Errorf("%s: the error is %v, want %s", name, err, test.want)
+		}
+	}
+}

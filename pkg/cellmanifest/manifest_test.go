@@ -197,6 +197,9 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 	driverWithAnUnknownProtocol := exampleManifest()
 	driverWithAnUnknownProtocol.Provides.Drivers[0].Protocol = "http"
 
+	driverWithAnUnknownCommand := exampleManifest()
+	driverWithAnUnknownCommand.Provides.Drivers[0].Command = "serve"
+
 	driverWithoutName := exampleManifest()
 	driverWithoutName.Provides.Drivers[0].Name = ""
 
@@ -423,6 +426,11 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 			name:     "a driver with a protocol that is not TCP or UDP is refused",
 			manifest: driverWithAnUnknownProtocol,
 			message:  `driver "grpc" in cell "grpc" has protocol "http" which is not TCP or UDP`,
+		},
+		{
+			name:     "a driver with a command that is not lsp is refused",
+			manifest: driverWithAnUnknownCommand,
+			message:  `driver "grpc" in cell "grpc" has command "serve", the only command of a driver is lsp`,
 		},
 		{
 			name:     "a driver with no name is refused",

@@ -1,0 +1,15 @@
+name: lsp-rust
+kind: mcp-server
+version: 0.1.0
+description: Emits the language server driver of one Rust program from the document lsp.yaml. The driver answers an editor through the crate rust-lsp-common and calls the controllers of the program.
+openapi:
+  specPath: ./spec.openapi.yaml
+generate:
+  packageName: main
+  docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/forge-dev-codegen/refs/heads/main
+layout:
+  tools:
+    - name: generate
+      description: Answer the lsp cell of one program from the normalized forge-dev model.
+      input: GenerateInput
+      output: GenerateOutput

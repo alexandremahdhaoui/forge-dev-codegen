@@ -1,0 +1,81 @@
+openapi: 3.0.3
+info:
+  title: lsp-rust Spec Schema
+  version: 0.1.0
+components:
+  schemas:
+    Spec:
+      type: object
+      description: The engine has no configuration. The model it receives carries everything.
+      properties: {}
+    GenerateInput:
+      type: object
+      description: The normalized model forge-dev hands every generator.
+      properties:
+        name:
+          type: string
+          description: The name of the program. The server and the source of each finding carry the name.
+        version:
+          type: string
+          description: The service version.
+        description:
+          type: string
+          description: The service description.
+        kind:
+          type: string
+          description: What the program is. This engine fills the lsp kind only.
+        language:
+          type: string
+          description: The cell's language. This engine emits rust only.
+        packageName:
+          type: string
+          description: Unused here.
+        layout:
+          type: object
+          additionalProperties: true
+          description: The layout of the cell. cell repeats the name of the directory and may be left out.
+        runtime:
+          type: object
+          additionalProperties: true
+          description: The runnable inputs. Unused here.
+        openapiSpec:
+          type: string
+          description: The text of the OpenAPI document that openapi.specPath names. The document describes the keys of the files. Only a file kind with schema needs the document.
+        wiringSpec:
+          type: string
+          description: The text of lsp.yaml, the file that wiring.specPath names. The file lists the kinds of files, their patterns, their schema and the controller method behind each event.
+        checksum:
+          type: string
+          description: The source checksum forge-dev computed.
+        srcDir:
+          type: string
+          description: The directory of the cell in src/driver. Every emitted path is relative to this directory.
+      required:
+        - name
+        - kind
+        - wiringSpec
+    GeneratedFile:
+      type: object
+      properties:
+        path:
+          type: string
+          description: The file path, relative to the engine source directory.
+        content:
+          type: string
+          description: The file content.
+      required:
+        - path
+        - content
+    GenerateOutput:
+      type: object
+      properties:
+        files:
+          type: array
+          description: The emitted files. forge-dev core writes them.
+          items:
+            $ref: "#/components/schemas/GeneratedFile"
+        manifest:
+          type: boolean
+          description: True when the answer carries the cell manifest zz_generated_cell.yaml.
+      required:
+        - files

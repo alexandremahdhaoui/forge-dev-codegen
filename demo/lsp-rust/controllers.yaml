@@ -1,0 +1,43 @@
+settings:
+  menuDir:
+    type: string
+    format: directory
+    description: Directory that holds the file guests.txt
+types:
+  Document:
+    path: string
+    text: string
+  Finding:
+    path: string
+    line: integer
+    column: integer
+    endColumn: integer
+    rule: string
+    message: string
+  Guest:
+    name: string
+  Name:
+    set: string
+    name: string
+    path: string
+    line: integer
+    column: integer
+    endColumn: integer
+controllers:
+  Menu:
+    ports:
+      - kind: readFile
+        spec:
+          directory: menuDir
+    methods:
+      checkDocument:
+        input: Document
+        answer:
+          list: Finding
+      guests:
+        input: Document
+        answer:
+          list: Name
+      listGuests:
+        answer:
+          list: Guest

@@ -15,6 +15,8 @@
 package goldenpath
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -25,6 +27,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargocrate"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 )
@@ -67,7 +70,12 @@ func checkModuleRoots(rootDir string, _ []layerDirectory) ([]Finding, error) {
 	return findings, nil
 }
 
-func checkCellsStandAlone(_ string, files []rustFile) ([]Finding, error) {
+func checkCellsStandAlone(rootDir string, files []rustFile) ([]Finding, error) {
+	manifest, err := cargocrate.Read(context.Background(), rootDir)
+	if err != nil {
+		return nil, err
+	}
+
 	var macros []string
 
 	for _, file := range files {
@@ -75,6 +83,8 @@ func checkCellsStandAlone(_ string, files []rustFile) ([]Finding, error) {
 			macros = append(macros, found.text)
 		}
 	}
+
+	crates := cratesWithOneMeaning(manifest, files, macros)
 
 	var findings []Finding
 
@@ -99,7 +109,7 @@ func checkCellsStandAlone(_ string, files []rustFile) ([]Finding, error) {
 			file.code = withoutTestItems(file.code)
 		}
 
-		file.code = blankOut(visibilityRe, file.code)
+		file.code = withoutLayersOfCrates(blankOut(visibilityRe, file.code), file.layer, crates)
 
 		for _, found := range slices.Concat(supersThatLeave(file), layersThatLeave(file, macros)) {
 			findings = append(findings, Finding{Rule: rule, Path: file.path, Message: fmt.Sprintf("line %d names %q, %s", found.line, found.text, repair)})
@@ -107,6 +117,53 @@ func checkCellsStandAlone(_ string, files []rustFile) ([]Finding, error) {
 	}
 
 	return findings, nil
+}
+
+var renameByMacroRe = regexp.MustCompile(`\b(?:as|mod)\s+(?:\$|\[\s*<)`)
+
+func cratesWithOneMeaning(manifest cargocrate.Crate, files []rustFile, macros []string) []string {
+	if slices.ContainsFunc(files, func(file rustFile) bool { return renameByMacroRe.MatchString(file.code) }) {
+		return nil
+	}
+
+	var names []string
+
+	for _, dependency := range manifest.Dependencies {
+		name := strings.ReplaceAll(cmp.Or(dependency.Rename, dependency.Name), "-", "_")
+		nameRe := regexp.MustCompile(`\b` + name + `\b`)
+		renameRe := regexp.MustCompile(`\b(?:as|mod)\s+(?:r#)?` + name + `\b`)
+
+		hasOtherMeaning := func(file rustFile) bool {
+			return renameRe.MatchString(file.code) || slices.ContainsFunc(nameRe.FindAllStringIndex(file.code, -1), func(at []int) bool {
+				return isInsideAMacroCall(file.code, at[0], macros)
+			})
+		}
+
+		if dependency.Kind == "" && !slices.ContainsFunc(files, hasOtherMeaning) {
+			names = append(names, name)
+		}
+	}
+
+	return names
+}
+
+var pathBeforeGroupRe = regexp.MustCompile(`::\s*\{`)
+
+func withoutLayersOfCrates(code, layer string, crates []string) string {
+	masked := []byte(code)
+
+	for _, name := range crates {
+		pathRe := regexp.MustCompile(`\b(?:r#)?` + name + `\s*::\s*(?:r#)?` + layer + `\b`)
+
+		for _, at := range pathRe.FindAllStringIndex(code, -1) {
+			isBelowAPath := strings.HasSuffix(strings.TrimSpace(code[:at[0]]), "::") || pathBeforeGroupRe.MatchString(importBefore(code, at[0]))
+			if !isBelowAPath {
+				copy(masked[at[0]:at[1]], blankOut(pathRe, code[at[0]:at[1]]))
+			}
+		}
+	}
+
+	return string(masked)
 }
 
 var visibilityRe = regexp.MustCompile(`\bpub\s*\(\s*(?:crate|self|super|in\s[\w:\s]+)\s*\)`)

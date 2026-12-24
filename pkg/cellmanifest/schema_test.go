@@ -101,6 +101,12 @@ func TestTheSchemaAcceptsAManifestTheContractAllows(t *testing.T) {
 				"      module: udp::driver::hello_datagram_udp_driver\n      protocol: UDP\n      calls:\n        - Hello.greet\n",
 		},
 		{
+			name: "a driver with the command lsp validates against the schema",
+			manifestYAML: "version: \"1\"\ncell: lsp\ngenerator: lsp-rust\n" +
+				"provides:\n  drivers:\n    - name: lsp\n      type: LspDriver\n" +
+				"      module: driver::lsp\n      command: lsp\n      calls:\n        - Menu.checkDocument\n",
+		},
+		{
 			name: "a build script under a directory of the cell validates against the schema",
 			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
 				"buildScript: build/zz_generated_build.rs\n",
@@ -185,6 +191,13 @@ func TestTheSchemaRefusesAManifestTheContractForbids(t *testing.T) {
 				"provides:\n  drivers:\n    - name: rest\n      type: HttpDriver\n" +
 				"      module: rest::driver::http_driver\n      protocol: http\n      calls:\n        - Greeting.greet\n",
 			named: `/$defs/driver/properties/protocol: enum: http does not equal any of`,
+		},
+		{
+			name: "a driver with the command serve fails the schema",
+			manifestYAML: "version: \"1\"\ncell: lsp\ngenerator: lsp-rust\n" +
+				"provides:\n  drivers:\n    - name: lsp\n      type: LspDriver\n" +
+				"      module: driver::lsp\n      command: serve\n      calls:\n        - Menu.checkDocument\n",
+			named: `/$defs/driver/properties/command: enum: serve does not equal any of`,
 		},
 		{
 			name:         "a manifest with no cell name fails the schema",

@@ -1,0 +1,13 @@
+documents:
+  menu:
+    files:
+      - menu.yaml
+    schema: Menu
+    calls:
+      check: Menu.checkDocument
+  week:
+    files:
+      - weeks/*.yaml
+    schema: Week
+    calls:
+      names: Menu.guests
