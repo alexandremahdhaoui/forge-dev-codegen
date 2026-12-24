@@ -41,11 +41,9 @@ var (
 	stage     *jobs
 	libraries = sync.OnceValues(librariesOfTheRepository)
 	crates    = map[string]*crate{}
-	turns     = map[string]turn{}
+	turns     = map[string]*os.File{}
 	lock      sync.Mutex
 )
-
-type turn []*os.File
 
 func init() {
 	if err := joinStage(); err != nil {
@@ -180,49 +178,27 @@ func endTurnOf(test string) error {
 	turn := turns[test]
 	delete(turns, test)
 
-	return turn.end()
-}
-
-func (t turn) end() error {
-	var failures []error
-
-	for _, held := range t {
-		failures = append(failures, unlock(held))
+	if turn == nil {
+		return nil
 	}
 
-	return errors.Join(failures...)
+	return unlock(turn)
 }
 
-func (s *store) turnFor(manifests string) (turn, error) {
+func (s *store) turnFor(manifests string) (*os.File, error) {
 	alone, err := lockOf(filepath.Join(s.directory, "turn-for-"+manifests))
 	if alone == nil || err != nil {
 		return nil, err
 	}
 
-	for number := range max(1, runtime.NumCPU()/4) {
-		held, err := lockOf(filepath.Join(s.directory, "turn-"+strconv.Itoa(number)))
-		if err != nil {
-			return nil, errors.Join(err, unlock(alone))
-		}
-
-		if held != nil {
-			return turn{alone, held}, nil
-		}
+	if idle, err := s.coresStayIdle(); !idle || err != nil {
+		return nil, errors.Join(err, unlock(alone))
 	}
 
-	idle, err := s.coresStayIdle()
-	if idle && err == nil {
-		return turn{alone}, nil
-	}
-
-	return nil, errors.Join(err, unlock(alone))
+	return alone, nil
 }
 
 func (s *store) coresStayIdle() (bool, error) {
-	if s.idle == nil {
-		return false, nil
-	}
-
 	watch, err := lockOf(filepath.Join(s.directory, "turn-of-the-next-idle-cores"))
 	if watch == nil || err != nil {
 		return false, err
@@ -258,7 +234,7 @@ func (s *store) wait(t testing.TB, manifests, command string) (crateNeeds, error
 		}
 
 		if needs, known, err := s.needsOf(name); known || err != nil {
-			return needs, errors.Join(err, turn.end())
+			return needs, errors.Join(err, unlock(turn))
 		}
 
 		lock.Lock()

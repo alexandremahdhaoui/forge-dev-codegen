@@ -5,8 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -352,13 +350,16 @@ func TestAStoreThatAnotherTestProgramUsesIsNeverEmptiedAndTheDirectoriesOfTheTes
 	}
 }
 
-func TestOnlyOneTestCompilesTheLibrariesOfOneManifestAndTheTurnsAreLimited(t *testing.T) {
+func TestOnlyOneTestCompilesTheLibrariesOfOneManifestAndTheNextOneWaitsForIdleCores(t *testing.T) {
 	t.Parallel()
 
 	shared, err := openStore(t.TempDir(), limit)
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	idle := true
+	shared.idle = func() (bool, error) { return idle, nil }
 
 	first, err := shared.turnFor("one")
 	if err != nil || first == nil {
@@ -369,43 +370,20 @@ func TestOnlyOneTestCompilesTheLibrariesOfOneManifestAndTheTurnsAreLimited(t *te
 		t.Fatalf("a second test compiles the same libraries: %v", err)
 	}
 
-	held := []turn{first}
+	idle = false
 
-	for len(held) < 1000 {
-		next, err := shared.turnFor(strconv.Itoa(len(held)))
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if next == nil {
-			break
-		}
-
-		held = append(held, next)
+	if other, err := shared.turnFor("two"); err != nil || other != nil {
+		t.Fatalf("a test compiles other libraries while every core works: %v", err)
 	}
 
-	if want := max(1, runtime.NumCPU()/4); len(held) != want {
-		t.Fatalf("%d tests compile libraries at the same time, want %d", len(held), want)
+	idle = true
+
+	other, err := shared.turnFor("two")
+	if err != nil || other == nil {
+		t.Fatalf("no test compiles other libraries while the cores stay idle: %v", err)
 	}
 
-	for idle, want := range map[bool]bool{true: true, false: false} {
-		shared.idle = func() (bool, error) { return idle, nil }
-
-		next, err := shared.turnFor("idle")
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if got := next != nil; got != want {
-			t.Fatalf("one more test starts: %t, want %t, while the cores stay idle: %t", got, want, idle)
-		}
-
-		if err := next.end(); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	if err := first.end(); err != nil {
+	if err := errors.Join(unlock(first), unlock(other)); err != nil {
 		t.Fatal(err)
 	}
 
