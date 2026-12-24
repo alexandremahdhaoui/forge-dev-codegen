@@ -382,7 +382,7 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 		}
 
 		if shortest < shortestSecret {
-			return Key{}, fmt.Errorf("minLength %d is too short for a secret, a secret has at least %d characters", shortest, shortestSecret)
+			return Key{}, fmt.Errorf("minLength %d is too short, a config secret has at least %d characters", shortest, shortestSecret)
 		}
 	}
 
@@ -441,7 +441,7 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 
 func CheckSecret(kind, format string, enum []any) error {
 	if kind != "string" || format != "" || enum != nil {
-		return fmt.Errorf("x-secret needs type: string without enum and without format, a secret is a text that nobody can guess")
+		return fmt.Errorf("x-secret needs type: string without enum and without format, a config secret is a text that nobody can guess")
 	}
 
 	return nil
@@ -637,7 +637,7 @@ func checkDefault(key Key) error {
 	}
 
 	if utf8.RuneCountInString(key.Default) < key.Shortest && len(key.References()) == 0 {
-		return fmt.Errorf("the default is shorter than %d characters, which the loader refuses for a secret", key.Shortest)
+		return fmt.Errorf("the default is shorter than %d characters, which the loader refuses for a config secret", key.Shortest)
 	}
 
 	switch key.Type {

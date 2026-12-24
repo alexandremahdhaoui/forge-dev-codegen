@@ -729,6 +729,10 @@ because a deletion is final and a running service holds the file open.
   endings `-wal` and `-shm` beside it too. The next start opens an empty
   file, and no plain text is left.
 
+A stored secret follows other rules than a config secret. A config secret is a
+value that a program reads at its start, and it has at least 8 characters. The
+guide of configgen-gen holds the rules for a config secret.
+
 The engine refuses `x-secret` by name in these places:
 
 - on a property of a schema without `x-store`, on a parameter and inside

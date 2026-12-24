@@ -182,7 +182,10 @@ parsing retries hidden as int
 The generator refuses a key without `x-secret` whose default names a secret
 key, because the visible key would print the secret.
 
-A secret has at least 8 characters. `minLength: 20` on a secret key demands 20
+These rules are for a config secret, a value that a program reads at its start.
+A stored secret of a REST API follows the rules in the guide of rest-rust.
+
+A config secret has at least 8 characters. `minLength: 20` on a secret key demands 20
 characters, and the generator refuses a `minLength` below 8 and a shorter
 default. The loader refuses a shorter secret in all four languages. A short
 text is easy to guess. A tool also puts the word `hidden` in place of every
