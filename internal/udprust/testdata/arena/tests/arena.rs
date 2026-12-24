@@ -60,6 +60,10 @@ impl GameController for Game {
         Ok(counts)
     }
 
+    fn end(&self, _input: Listener) -> Result<(), ControllerError> {
+        Ok(())
+    }
+
     fn leave(&self) -> Result<(), ControllerError> {
         Ok(())
     }
@@ -170,6 +174,7 @@ impl Server {
             address: self.address.clone(),
             session_id: session_id.to_string(),
             timeout_ms: 20_000,
+            max_idle_ms: 60_000,
         })
         .unwrap()
     }
@@ -270,6 +275,7 @@ async fn a_client_that_gets_no_answer_fails_after_its_time() {
         address: server.address.clone(),
         session_id: ADA.to_string(),
         timeout_ms: 50,
+        max_idle_ms: 60_000,
     })
     .unwrap();
     let error = client.hello(Hello { secret: "wrong".to_string() }).unwrap_err();
@@ -287,6 +293,7 @@ fn a_client_refuses_a_session_id_of_another_length() {
             address: "127.0.0.1:1".to_string(),
             session_id: session_id.to_string(),
             timeout_ms: 1,
+            max_idle_ms: 60_000,
         };
 
         assert!(

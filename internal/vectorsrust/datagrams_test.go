@@ -92,7 +92,7 @@ func TestADriverWithoutSessionsTakesAVectorWithoutHello(t *testing.T) {
 		rpc    = "  rpc Count(Count) returns (Nothing);\n"
 	)
 
-	changes := []string{udpCell, "  hello: Hello\n", "", udpCell, count, "", "api/arena.v1.proto", rpc, ""}
+	changes := []string{udpCell, "  hello: Hello\n  goodbye: Goodbye\n", "", udpCell, count, "", "api/arena.v1.proto", rpc, ""}
 
 	content, err := datagramsOf(t, vector+" }", changes...)
 	if err != nil || strings.Contains(content, "HELLO_HASH, &") {

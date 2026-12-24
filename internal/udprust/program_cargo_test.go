@@ -39,9 +39,21 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 	programtest.MustCargo(t, root, target, "test")
 	programtest.CheckLayers(t, root, target)
 
-	const driver = "src/driver/udp/mod.rs"
+	const (
+		driver = "src/driver/udp/mod.rs"
+		client = "src/adapter/arena_client/mod.rs"
+	)
 
 	for name, wrong := range map[string]struct{ test, old, replacement string }{
+		"a_goodbye_ends_the_session_once":                                                {"zz_generated_vectors", "if self.sessions.close(&frame.session_id) {", "if self.sessions.close(&frame.session_id) || true {"},
+		"sixty_four_silent_sessions_end_and_a_new_player_enters":                         {"sessions", "ended.push(*session_id);", "if ended.is_empty() { ended.push(*session_id); }"},
+		"a_client_without_heartbeats_keeps_its_session_with_any_valid_datagram":          {"sessions", "peer.silent_ticks = 0;", "let _ = peer;"},
+		"a_stranger_neither_closes_nor_extends_a_session":                                {"sessions", "peer.address = address;", "peer.address = address;\n        peer.silent_ticks = 0;"},
+		"a_client_that_starts_again_with_its_session_id_gets_only_the_new_events":        {"sessions", "hellos += 1;", "hellos = hellos.max(1);"},
+		"a_session_survives_two_lost_heartbeats_and_ends_after_three":                    {"sessions", " + TICKS_FOR_THE_NETWORK", " + 0 * TICKS_FOR_THE_NETWORK"},
+		"a_busy_client_sends_no_heartbeat":                                               {"sessions", "sent.send_replace(());", "let _ = sent;"},
+		"a_client_follows_the_idle_time_in_its_configuration":                            {"sessions", "max_idle / HEARTBEATS_IN_THE_IDLE_TIME", "max_idle.max(Duration::from_secs(60)) / HEARTBEATS_IN_THE_IDLE_TIME"},
+		"the_heartbeat_ends_with_the_session_and_with_the_client":                        {"sessions", "*self.heartbeat() = None;", ""},
 		"a_measure_comes_back":                                                           {"zz_generated_vectors", "flag: message.flag", "flag: !message.flag"},
 		"a_move_gives_the_session_id_to_the_controller":                                  {"zz_generated_vectors", "sender: frame.session_id.to_vec()", "sender: vec![]"},
 		"a_measure_of_an_unknown_session_is_dropped":                                     {"zz_generated_vectors", "if !opens && !self.sessions.follow", "if false && !self.sessions.follow"},
@@ -53,15 +65,20 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"a_controller_reads_the_session_id_and_a_method_without_an_answer_sends_nothing": {"arena", "Ok(None) => {}", "Ok(None) => send(&socket, datagram, peer).await"},
 		"a_datagram_that_breaks_the_frame_gets_no_answer":                                {"arena", "frame.version != wire::SCHEMA_VERSION", "frame.version == 0"},
 	} {
-		right := programtest.Read(t, root, driver)
-		programtest.Change(t, root, driver, wrong.old, wrong.replacement)
+		file := driver
+		if !strings.Contains(programtest.Read(t, root, driver), wrong.old) {
+			file = client
+		}
+
+		right := programtest.Read(t, root, file)
+		programtest.Change(t, root, file, wrong.old, wrong.replacement)
 
 		out, err := programtest.Cargo(t, root, target, "test", "--test", wrong.test, "--", "--exact", name)
 		if err == nil || !strings.Contains(out, name+" ... FAILED") {
 			t.Errorf("the test %s accepts a wrong driver: %v\n%s", name, err, out)
 		}
 
-		programtest.Write(t, root, driver, right)
+		programtest.Write(t, root, file, right)
 	}
 }
 
@@ -93,36 +110,65 @@ service Arena { rpc Hello(Hello) returns (Welcome); }
 message Hello { string secret = 1; }
 message Welcome { string greeting = 1; }
 `)
-	programtest.Write(t, root, driverCell, `name: arena
-kind: udp
-proto: { specPath: ../../../api/arena.v1.proto }
-layout: { calls: { Hello: { method: Session.open } } }
+	programtest.Write(t, root, driverCell, udpCell+`
+layout:
+  calls:
+    Hello:
+      method: Session.open
 `)
+	programtest.Write(t, root, clientCell, udpCell+"\n")
 
 	built := programtest.Build(t, root)
 	if driver := built["src/driver/udp/mod.rs"]; strings.Contains(driver, "ession_id: SessionId") || strings.Contains(built["src/driver/udp/zz_generated_cell.yaml"], "max_sessions") {
 		t.Errorf("a driver without the key hello knows sessions\n%s", driver)
 	}
 
-	programtest.MustCargo(t, root, t.TempDir(), "clippy", "--all-targets", "--", "-D", "warnings")
+	target := t.TempDir()
+	programtest.MustCargo(t, root, target, "clippy", "--all-targets", "--", "-D", "warnings")
+
+	const hello = `
+layout:
+  hello: Hello
+`
+
+	programtest.Write(t, root, driverCell, udpCell+hello+"  calls:\n    Hello:\n      method: Session.open\n")
+	programtest.Write(t, root, clientCell, udpCell+hello)
+	programtest.Build(t, root)
+	programtest.MustCargo(t, root, target, "clippy", "--all-targets", "--", "-D", "warnings")
 }
+
+const udpCell = `name: arena
+kind: udp
+proto:
+  specPath: ../../../api/arena.v1.proto`
 
 func TestWhatADatagramCannotDoIsRefusedByName(t *testing.T) {
 	const (
-		move  = "    Move: { method: Game.move, request: { sender: sessionId } }\n"
-		hello = "  hello: Hello\n"
+		move    = "    Move: { method: Game.move, request: { sender: sessionId } }\n"
+		hello   = "  hello: Hello\n"
+		goodbye = "  goodbye: Goodbye\n"
 	)
 
 	for what, tc := range map[string]struct{ cell, file, old, replacement, want string }{
 		"an rpc without an entry":                  {"driver/udp", driverCell, move, "", "the rpc Move has no entry in calls"},
 		"an entry without an rpc":                  {"driver/udp", driverCell, "    Leave: {", "    leave: {", "calls names leave, the rpcs are"},
 		"a field that no message fills":            {"driver/udp", driverCell, ", request: { sender: sessionId } }", " }", "Step.sender gets no value"},
-		"a hello that names no rpc":                {"driver/udp", driverCell, hello, "  hello: Enter\n", "layout.hello names Enter, the rpcs are Count, Hello, Leave, Measure, Move"},
+		"a hello that names no rpc":                {"driver/udp", driverCell, hello, "  hello: Enter\n", "layout.hello names Enter, the rpcs are Count, Goodbye, Hello, Leave, Measure, Move"},
+		"a goodbye that names no rpc":              {"driver/udp", driverCell, goodbye, "  goodbye: Exit\n", "layout.goodbye names Exit, the rpcs are Count, Goodbye, Hello, Leave, Measure, Move"},
+		"a goodbye without a name":                 {"driver/udp", driverCell, goodbye, "  goodbye: \"\"\n", "goodbye is the name of the rpc that closes a session"},
+		"a goodbye without a hello":                {"driver/udp", driverCell, hello, "", "layout.goodbye names Goodbye, and no session opens without layout.hello"},
+		"a goodbye that is the hello":              {"driver/udp", driverCell, goodbye, "  goodbye: Hello\n", "layout.hello and layout.goodbye both name Hello"},
+		"a goodbye with a field":                   {"driver/udp", driverCell, goodbye, "  goodbye: Move\n", "layout.goodbye names Move, and its messages hold fields, a silent session ends without a message, so let the rpc take and return a message without a field"},
+		"a goodbye that gives a stream":            {"driver/udp", callsFile, "        input: Listener\n", "        input: Listener\n        stream: Count\n", "the method gives a stream, and the rpc in layout.goodbye ends every stream"},
+		"a goodbye without the session id":         {"driver/udp", driverCell, "      method: Game.end\n", "      method: Game.leave\n", "the input of the method has no field sessionId, so the controller does not learn which session ended"},
+		"an rpc with the hash of the heartbeat":    {"driver/udp", protoFile, "rpc Leave(", "rpc " + twinOf("Heartbeat") + "(", "has the function hash of the heartbeat, rename the rpc"},
+		"an rpc with the name of the heartbeat":    {"driver/udp", protoFile, "rpc Leave(", "rpc Heartbeat(", "the rpc Heartbeat has the function hash of the heartbeat, rename the rpc"},
+		"a hello of a client that names no rpc":    {"adapter/arena_client", clientCell, hello, "  hello: Enter\n", "layout.hello names Enter, the rpcs are"},
 		"a hello without a name":                   {"driver/udp", driverCell, hello, "  hello: \"\"\n", "hello is the name of the rpc that opens a session"},
-		"events without a session":                 {"driver/udp", driverCell, hello, "", "rpc Count calls Game.count: the method gives a stream, and only an open session receives events, name the rpc that opens a session in layout.hello"},
+		"events without a session":                 {"driver/udp", driverCell, hello + goodbye, "", "rpc Count calls Game.count: the method gives a stream, and only an open session receives events, name the rpc that opens a session in layout.hello"},
 		"a hello that gives a stream":              {"driver/udp", driverCell, hello, "  hello: Count\n", "the rpc in layout.hello answers one message"},
 		"an event with an answer":                  {"driver/udp", protoFile, "rpc Count(Count) returns (Nothing)", "rpc Count(Count) returns (Welcome)", "the server sends Count, and nobody answers with Welcome"},
-		"a method that changes something":          {"driver/udp", callsFile, "  Game:\n    methods:\n      count: { input: Listener, stream: Count }\n      leave: {}", "  Game:\n    ports: [{ kind: writeFile, spec: { directory: homeDir } }]\n    methods:\n      count: { input: Listener, stream: Count }\n      leave: { changes: true }", "only a command can show the changes"},
+		"a method that changes something":          {"driver/udp", callsFile, "  Game:\n    methods:\n      count: { input: Listener, stream: Count }\n      end:\n        input: Listener\n      leave: {}", "  Game:\n    ports: [{ kind: writeFile, spec: { directory: homeDir } }]\n    methods:\n      count: { input: Listener, stream: Count }\n      end:\n        input: Listener\n      leave: { changes: true }", "only a command can show the changes"},
 		"a method that needs a subject":            {"driver/udp", callsFile, "leave: {}", "leave: { subject: true }", "a datagram carries no ticket"},
 		"a reply without an answer":                {"driver/udp", callsFile, "measure: { input: Measures, answer: Measures }", "measure: { input: Measures }", "the rpc answers Measures, and the method has no answer"},
 		"a key of the old layout":                  {"driver/udp", driverCell, hello, hello + "  push: [Count]\n", `unknown key "push"`},
@@ -130,8 +176,7 @@ func TestWhatADatagramCannotDoIsRefusedByName(t *testing.T) {
 		"a second session id":                      {"driver/udp", protoFile, "  string secret = 1;", "  string session_id = 1;", `field "session_id" of message "Hello" repeats the session id`},
 		"a package without a version":              {"driver/udp", protoFile, "sample.arena.v1", "sample.arena", `the package "sample.arena" has no version`},
 		"two rpcs with one hash":                   {"driver/udp", protoFile, "  rpc Leave(Nothing) returns (Nothing);", "  rpc " + twinOf("Hello") + "(Nothing) returns (Nothing);", "both have the function hash"},
-		"calls of a client":                        {"adapter/arena_client", clientCell, "arena.v1.proto\n", "arena.v1.proto\nlayout: { calls: {} }\n", "a client calls no controller"},
-		"a hello of a client":                      {"adapter/arena_client", clientCell, "arena.v1.proto\n", "arena.v1.proto\nlayout: { hello: Hello }\n", "only a driver opens sessions"},
+		"calls of a client":                        {"adapter/arena_client", clientCell, hello, hello + "  calls: {}\n", "a client calls no controller"},
 		"a client without the crate of its wire":   {"adapter/arena_client", "Cargo.toml", "\nprost = ", "\nother-prost = ", "Cargo.toml names no prost under [dependencies]"},
 		"a driver without the crate of its socket": {"driver/udp", "Cargo.toml", "\ntokio = ", "\nother-tokio = ", "Cargo.toml names no tokio under [dependencies]"},
 	} {
@@ -180,8 +225,8 @@ func TestTheManifestsNameTheCallsOfTheDriverAndTheRpcsOfTheClient(t *testing.T) 
 	root := programtest.Copy(t, program)
 
 	for cell, wanted := range map[string][]string{
-		"driver/udp":           {"protocol: UDP", "- Game.count", "- Session.open", "type: UdpDriver", "module: driver::udp", "max_sessions:"},
-		"adapter/arena_client": {"trait: ArenaClient", "module: port::arena_client", "type: ArenaUdpClient", "name: Move", "type: Place", "module: types::arena_messages", "session_id:"},
+		"driver/udp":           {"protocol: UDP", "- Game.count", "- Session.open", "type: UdpDriver", "module: driver::udp", "max_sessions:", "max_idle_ms:\n        default: 60000"},
+		"adapter/arena_client": {"trait: ArenaClient", "module: port::arena_client", "type: ArenaUdpClient", "name: Move", "type: Place", "module: types::arena_messages", "session_id:", "max_idle_ms:\n        default: 60000"},
 	} {
 		files, err := programtest.GenerateCell(t, root, cell)
 		if err != nil {

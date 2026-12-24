@@ -28,6 +28,8 @@ controllers:
   Game:
     methods:
       count: { input: Listener, stream: Count }
+      end:
+        input: Listener
       leave: {}
       measure: { input: Measures, answer: Measures }
       move: { input: Step }

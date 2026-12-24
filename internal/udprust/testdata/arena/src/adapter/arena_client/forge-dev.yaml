@@ -2,3 +2,6 @@ name: arena
 kind: udp
 proto:
   specPath: ../../../api/arena.v1.proto
+layout:
+  hello: Hello
+  goodbye: Goodbye
