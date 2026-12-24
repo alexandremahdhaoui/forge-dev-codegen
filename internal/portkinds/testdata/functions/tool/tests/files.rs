@@ -12,7 +12,7 @@ use support::*;
 type Edit = fn(&Path);
 
 const HIDDEN: &str = ".sample-tool-";
-const EDITED: [&str; 4] = [".bashrc", ".config/tmux/themes/dark.conf", ".local/bin/gone", ".local/bin/morning"];
+const EDITED: [&str; 5] = [".bashrc", ".config/tmux/themes/dark.conf", ".local/bin/gone", ".local/bin/morning", ".vimrc"];
 const EDITS: [(&str, Edit); 2] = [("in place", append), ("by rename", replace)];
 
 #[test]
@@ -29,8 +29,28 @@ fn a_finished_run_reaches_the_wanted_state_and_a_second_run_changes_nothing() {
     assert_eq!(after.keys().filter(|name| name.starts_with("state/")).count(), 1);
     let sandbox = Sandbox::new();
     finish(sandbox.apply());
-    assert_eq!(steps(sandbox.apply()).len(), 0);
-    println!("REPORT steps of one run: {}, commit is step {}", trace.len(), commit_step(&trace));
+    let second = steps(sandbox.apply());
+    assert!(second.iter().all(|step| belongs_to_the_check(step)), "{second:#?}");
+    let checks = trace.iter().filter(|step| belongs_to_the_check(step)).count();
+    assert!(checks > 0);
+    println!("REPORT steps of one run: {}, {checks} of them belong to the check, commit is step {}", trace.len(), commit_step(&trace));
+    sandbox.delete();
+}
+
+#[test]
+fn the_list_shows_the_old_and_the_new_mode_of_every_file() {
+    let sandbox = Sandbox::new();
+    let output = text(&finish(sandbox.apply()));
+    let modes = |name: &str| {
+        let line = output.lines().find(|line| line.starts_with("shown ") && line.contains(name)).unwrap();
+        line.split_once("mode_before: ").unwrap().1.to_string()
+    };
+    let shown = |before: Option<u32>, after: Option<u32>| format!("{before:?}, mode_after: {after:?} }}");
+    assert_eq!(modes(".bashrc"), shown(Some(0o444), Some(0o444)));
+    assert_eq!(modes(".vimrc"), shown(Some(0o644), Some(0o444)));
+    assert_eq!(modes("dark.conf"), shown(None, Some(0o444)));
+    assert_eq!(modes("gone"), shown(Some(0o555), None));
+    assert_eq!(modes("the cron table"), shown(None, None));
     sandbox.delete();
 }
 
@@ -93,7 +113,8 @@ fn an_error_at_each_step_goes_back_at_once() {
         let at = &trace[step - 1];
         assert!(text(&output).contains("injected failure"), "{at}: {}", text(&output));
         if step <= commit {
-            assert_eq!(code(&output), WENT_BACK, "{at}: {}", text(&output));
+            let exit = if belongs_to_the_check(at) { REFUSED } else { WENT_BACK };
+            assert_eq!(code(&output), exit, "{at}: {}", text(&output));
             assert_eq!(sandbox.everything(), before, "{at}");
         } else {
             assert_eq!(code(&output), STOPPED, "{at}: {}", text(&output));
@@ -103,7 +124,7 @@ fn an_error_at_each_step_goes_back_at_once() {
         cases.add(usize::from(step > commit));
         sandbox.delete();
     });
-    println!("REPORT error at each step: went back and finished later {:?}", cases.all());
+    println!("REPORT error at each step: refused or went back and finished later {:?}", cases.all());
 }
 
 #[test]
@@ -265,8 +286,32 @@ fn an_edit_at_any_step_of_the_run_is_at_its_place_afterwards() {
         sandbox.delete();
     });
     let lost = lost.into_inner().unwrap();
-    let [finished, _, back, open, ..] = results.all();
-    println!("REPORT edit during the run: {}, finished {finished}, went back {back}, open {open}, lost {}", finished + back + open, lost.len());
+    let [finished, refused, back, open, ..] = results.all();
+    let edits = finished + refused + back + open;
+    println!("REPORT edit during the run: {edits}, refused {refused}, finished {finished}, went back {back}, open {open}, lost {}", lost.len());
+    assert!(lost.is_empty(), "{lost:#?}");
+}
+
+#[test]
+fn an_edit_of_the_cron_table_at_any_step_of_the_run_is_in_the_table_afterwards() {
+    let (_, _, trace) = states();
+    let results = Counts::<6>::new();
+    let lost = Mutex::new(Vec::new());
+    each(&all_steps(&trace), |&step| {
+        let sandbox = Sandbox::new();
+        let (child, line) = stop_at(sandbox.apply(), step).unwrap();
+        let table = fs::read_to_string(&sandbox.cron).unwrap();
+        fs::write(&sandbox.cron, table + "0 2 * * * USER EDIT\n").unwrap();
+        results.add(code(&go_on(child)) as usize);
+        assert_eq!(code(&finish(sandbox.recover())), 0);
+        if !holds_the_edit(&sandbox.cron) {
+            lost.lock().unwrap().push(line);
+        }
+        sandbox.delete();
+    });
+    let lost = lost.into_inner().unwrap();
+    let [finished, refused, back, open, ..] = results.all();
+    println!("REPORT edit of the cron table during the run: {}, refused {refused}, finished {finished}, went back {back}, open {open}, lost {}", trace.len(), lost.len());
     assert!(lost.is_empty(), "{lost:#?}");
 }
 
@@ -281,8 +326,8 @@ fn a_save_at_a_random_time_during_the_run_is_at_its_place_afterwards() {
     let results = Counts::<6>::new();
     let numbers: Vec<u64> = (0..2000).collect();
     each(&numbers, |number| {
-        let name = EDITED[*number as usize % 4];
-        let save = if number / 4 % 2 == 0 { save_in_place } else { save_by_rename };
+        let name = EDITED[*number as usize % EDITED.len()];
+        let save = if number / 5 % 2 == 0 { save_in_place } else { save_by_rename };
         let sandbox = Sandbox::new();
         let (mut child, _) = stop_at(sandbox.apply(), 1).unwrap();
         drop(child.stdin.take());
@@ -295,20 +340,113 @@ fn a_save_at_a_random_time_during_the_run_is_at_its_place_afterwards() {
             assert!(holds_the_edit(&path), "{name} {number}");
             results.add(exit as usize);
         } else {
-            results.add(REFUSED as usize);
+            results.add(5);
         }
         sandbox.delete();
     });
-    let [finished, no_file, back, open, ..] = results.all();
-    println!("REPORT save at a random time within {longest} microseconds: finished {finished}, went back {back}, open {open}, the editor had no file to open {no_file}, lost 0");
+    let [finished, refused, back, open, _, no_file] = results.all();
+    println!("REPORT save at a random time within {longest} microseconds: refused {refused}, finished {finished}, went back {back}, open {open}, the editor had no file to open {no_file}, lost 0");
 }
 
 #[test]
-fn an_edit_at_any_step_of_the_recovery_is_never_lost() {
+fn two_entries_that_name_one_place_are_refused_also_when_the_first_one_changes_nothing() {
+    let sandbox = Sandbox::new();
+    let before = sandbox.everything();
+    let same = "managed\t0444\t.bashrc\told bashrc";
+    let pairs = [
+        (same, "managed\t0444\t.bashrc\tother bashrc", "/home/.bashrc"),
+        (same, "remove\t.bashrc", "/home/.bashrc"),
+        ("write\t0644\t.vimrc\tsame vimrc", "write\t0644\t.vimrc\tother vimrc", "/home/.vimrc"),
+        ("remove\t.config/none", "managed\t0444\t.config/none\tnew", "/home/.config/none"),
+        ("clone\tremote\t.config", "managed\t0444\t.config\tnew", "/home/.config"),
+        ("cron\told cron line", "cron\tother cron line", "the cron table"),
+    ];
+    for (first, second, name) in pairs {
+        for list in [[first, second], [second, first]] {
+            sandbox.list(&list);
+            let output = finish(sandbox.apply());
+            assert_eq!(code(&output), REFUSED, "{list:?}: {}", text(&output));
+            assert_eq!(sandbox.everything(), before, "{list:?}");
+        }
+        sandbox.list(&[first, second]);
+        let refusal = text(&finish(sandbox.apply()));
+        assert!(refusal.contains("two changes name ") && refusal.trim_end().ends_with(name), "{refusal}");
+    }
+    println!("REPORT two entries for one place refused: {}", pairs.len());
+    sandbox.delete();
+}
+
+#[test]
+fn a_directory_or_a_program_that_is_not_absolute_is_refused_by_name() {
+    let sandbox = Sandbox::new();
+    let before = sandbox.everything();
+    for (variable, value) in [("SAMPLE_HOME", "home"), ("SAMPLE_STATE", "state"), ("CRONTAB_PROGRAM", "./crontab")] {
+        for mut command in [sandbox.apply(), sandbox.recover()] {
+            command.current_dir(&sandbox.root).env(variable, value);
+            let output = finish(command);
+            assert_eq!(sandbox.everything(), before, "{variable}");
+            if variable == "SAMPLE_STATE" || code(&output) != 0 {
+                assert_eq!(code(&output), REFUSED, "{variable}: {}", text(&output));
+                assert!(text(&output).contains(&format!("{value} is not an absolute path")), "{}", text(&output));
+            }
+        }
+        let mut command = sandbox.apply();
+        command.current_dir(&sandbox.root).env(variable, value);
+        assert_eq!(code(&finish(command)), REFUSED, "{variable}");
+    }
+    println!("REPORT relative directories and programs refused: 3");
+    sandbox.delete();
+}
+
+#[test]
+fn a_program_that_does_not_exist_is_refused_before_any_file_is_written() {
+    let sandbox = Sandbox::new();
+    let before = sandbox.everything();
+    sandbox.list(&["managed\t0444\t.bashrc\tnew bashrc", "run\texit 0\tvalue"]);
+    let mut command = sandbox.apply();
+    command.env("PATH", "/nowhere");
+    let output = finish(command);
+    assert_eq!(code(&output), REFUSED, "{}", text(&output));
+    assert!(text(&output).contains("sh is no program in the directories of PATH"), "{}", text(&output));
+    assert_eq!(sandbox.everything(), before);
+    println!("REPORT missing program refused: 1");
+    sandbox.delete();
+}
+
+#[test]
+fn a_file_or_a_directory_or_a_symlink_in_the_way_is_named_with_the_next_action_of_the_user() {
+    let refused = |name: &str, prepare: fn(&Path)| {
+        let sandbox = Sandbox::new();
+        let path = sandbox.home.join(name);
+        if path.is_dir() {
+            fs::remove_dir_all(&path).unwrap();
+        } else {
+            fs::remove_file(&path).unwrap();
+        }
+        prepare(&path);
+        let output = finish(sandbox.apply());
+        assert_eq!(code(&output), REFUSED, "{}", text(&output));
+        let refusal = text(&output).replace(&sandbox.root.display().to_string(), "ROOT");
+        sandbox.delete();
+        refusal
+    };
+    let file = refused(".config", |path| fs::write(path, "mine").unwrap());
+    assert!(file.contains("ROOT/home/.config is a file, and a directory is needed there, move the file away and start the command again"), "{file}");
+    let directory = refused(".bashrc", |path| fs::create_dir(path).unwrap());
+    assert!(directory.contains("ROOT/home/.bashrc is a directory, and a file is needed there, move the directory away and start the command again"), "{directory}");
+    let above = refused(".config", |path| symlink("/nowhere", path).unwrap());
+    assert!(above.contains("ROOT/home/.config is a symlink, and a directory is needed there, move the symlink away and start the command again"), "{above}");
+    let target = refused(".bashrc", |path| symlink("/nowhere", path).unwrap());
+    assert!(target.contains("ROOT/home/.bashrc is a symlink, and a file is needed there, move the symlink away and start the command again"), "{target}");
+    println!("REPORT something else in the way is named: 4");
+}
+
+#[test]
+fn an_edit_at_any_step_of_the_recovery_is_at_its_place_afterwards() {
     let (_, _, trace) = states();
     let commit = commit_step(&trace);
     let first_flip = trace.iter().position(|line| line.contains(" exchange ")).unwrap() + 1;
-    let cases = Counts::<3>::new();
+    let cases = Counts::<2>::new();
     each(&edits_at(&[first_flip + 2, commit]), |(name, style, edit, killed)| {
         for step in 1.. {
             let sandbox = Sandbox::new();
@@ -320,18 +458,18 @@ fn an_edit_at_any_step_of_the_recovery_is_never_lost() {
             edit(&path);
             let edited = path.exists();
             if code(&go_on(child)) == STOPPED {
-                cases.add(2);
+                cases.add(1);
             }
             assert_eq!(code(&finish(sandbox.recover())), 0);
             if edited {
-                assert!(somewhere_holds_the_edit(&sandbox), "{name} {style}: {line}");
-                cases.add(usize::from(holds_the_edit(&path)));
+                assert!(holds_the_edit(&path), "{name} {style}: {line}");
+                cases.add(0);
             }
             sandbox.delete();
         }
     });
-    let [hidden, shown, opened] = cases.all();
-    println!("REPORT edit during the recovery: {}, at its place {shown}, in the hidden file {hidden}, second recovery needed {opened}", hidden + shown);
+    let [edited, opened] = cases.all();
+    println!("REPORT edit during the recovery: {edited}, every edit is at its place, second recovery needed {opened}");
 }
 
 #[test]
@@ -625,6 +763,29 @@ fn a_kill_or_an_error_at_each_step_with_a_clone_keeps_a_whole_clone_or_none() {
 }
 
 #[test]
+fn a_directory_that_appears_at_the_place_of_a_clone_is_never_replaced() {
+    let sandbox = with_a_clone();
+    let trace = steps(sandbox.apply());
+    sandbox.delete();
+    let cases = Counts::<1>::new();
+    each(&all_steps(&trace), |&step| {
+        let sandbox = with_a_clone();
+        let (child, line) = stop_at(sandbox.apply(), step).unwrap();
+        let path = sandbox.home.join("code/copy");
+        if !path.exists() {
+            put(&path.join("mine"), 0o644, "USER EDIT");
+            cases.add(0);
+        }
+        let mine = path.join("mine").exists();
+        go_on(child);
+        assert_eq!(code(&finish(sandbox.recover())), 0, "{line}");
+        assert_eq!(holds_the_edit(&path.join("mine")), mine, "{line}");
+        sandbox.delete();
+    });
+    println!("REPORT directory at the place of a clone: {:?}, lost 0", cases.all());
+}
+
+#[test]
 fn a_symlink_that_appears_during_a_clone_never_leads_outside_the_home_directory() {
     let sandbox = with_a_clone();
     let trace = steps(sandbox.apply());
@@ -667,7 +828,7 @@ fn a_program_that_has_no_undo_starts_after_the_commit_and_its_secret_is_never_sh
         for shown in [during, text(&output), format!("{:?}", sandbox.everything())] {
             assert!(!shown.contains("hidden value"), "{shown}");
         }
-        assert!(text(&output).contains("the files are written and start sh -c exit 3 with the variables SECRET failed, start the command again: sh ended with exit status: 3"), "{}", text(&output));
+        assert!(text(&output).contains("the files are written and start sh -c \"exit 3\", with the variables SECRET failed, start the command again: sh ended with exit status: 3"), "{}", text(&output));
         sandbox.delete();
     });
     println!("REPORT a secret is in no file and in no output at {} steps", trace.len());

@@ -154,6 +154,23 @@ state back or finishes the run. A file that a person edited in the
 meantime stays, and the report names it. The state directory also holds
 `written.json`, the list of all managed files with their checksums.
 
+`writeFile` and `writeCronTable` take the argument `known`, the content
+that the controller read before its decision. The run compares `known`
+with the current content and refuses a difference. A new file has no
+known content, and the run refuses when a file appeared since the read.
+
+Each directory must be an absolute path. A program is an absolute path or
+a name that the run finds in `PATH`. The check refuses a missing program,
+an unknown remote, an unknown commit and a commit that git refuses,
+before the first file changes. Only the push itself finds a remote that
+does not answer.
+
+`gitFetch` accepts only signatures of SSH keys from its list of allowed
+signers. A signature of any other format is refused by name.
+
+A new file from git follows the umask of the user, and an existing file
+keeps its permission bits. A commit never holds a hidden file of a run.
+
 A run needs a Linux file system that can exchange two files in one step.
 Any other file system is refused by name, and every change goes back.
 

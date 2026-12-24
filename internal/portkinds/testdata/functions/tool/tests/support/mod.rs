@@ -303,6 +303,10 @@ pub fn commit_step(trace: &[String]) -> usize {
     trace.iter().position(|line| line.ends_with("/run.done") && line.contains(" rename ")).unwrap() + 1
 }
 
+pub fn belongs_to_the_check(step: &str) -> bool {
+    [" read ", " compare "].iter().any(|word| step.contains(word))
+}
+
 pub fn all_steps(trace: &[String]) -> Vec<usize> {
     (1..=trace.len()).collect()
 }

@@ -36,7 +36,7 @@ var rustTypes = map[string]rustType{
 	"bytes":          {Spelled: "Vec<u8>"},
 	"commitContent":  {Spelled: "CommitContent", Declares: "CommitContent"},
 	"mode":           {Spelled: "u32"},
-	"optionalFile":   {Spelled: "Option<FileContent>", Declares: "FileContent"},
+	"optionalFile":   {Spelled: "Option<FileContent>", Declares: "FileContent", Optional: true},
 	"optionalString": {Spelled: "Option<String>", Optional: true},
 	"string":         {Spelled: "String"},
 	"stringList":     {Spelled: "Vec<String>"},
@@ -304,7 +304,7 @@ func (c CommandPorts) runtimeData(header, cratePath string) runtimeData {
 }
 
 func (c CommandPorts) helpers(data runtimeData) []string {
-	names := map[string]bool{}
+	names := map[string]bool{"run_names": true}
 
 	for _, kind := range c.kinds {
 		for _, helper := range kind.languages[Rust].Helpers {

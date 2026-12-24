@@ -10,12 +10,42 @@
 - name: a file that somebody else wrote is replaced and a second run changes nothing
   calls:
     - given: ["mkdir directory", "printf old > directory/file", "chmod 0644 directory/file"]
-      takes: { path: file, mode: "0644", content: new }
+      takes: { path: file, mode: "0644", content: new, known: { mode: "0644", content: old } }
       shows: ["change SANDBOX/directory/file: old becomes new"]
       then:
         - { run: "cat directory/file", prints: new }
-    - takes: { path: file, mode: "0644", content: new }
+    - takes: { path: file, mode: "0644", content: new, known: { mode: "0644", content: new } }
       shows: []
+- name: a change of the mode alone is a part of the list
+  calls:
+    - given: ["mkdir directory", "printf same > directory/file", "chmod 0644 directory/file"]
+      takes: { path: file, mode: "0600", content: same, known: { mode: "0644", content: same } }
+      shows: ["change SANDBOX/directory/file: same becomes same, mode 0644 becomes 0600"]
+      then:
+        - { run: "stat -c %a directory/file", prints: "600" }
+- name: a file that differs from the known file is refused
+  calls:
+    - given: ["mkdir directory", "printf edited > directory/file", "chmod 0644 directory/file"]
+      takes: { path: file, mode: "0644", content: new, known: { mode: "0644", content: old } }
+      refuses: SANDBOX/directory/file was edited in the meantime, start the command again
+    - takes: { path: file, mode: "0644", content: new, known: { mode: "0600", content: edited } }
+      refuses: SANDBOX/directory/file was edited in the meantime, start the command again
+    - takes: { path: file, mode: "0644", content: new }
+      refuses: SANDBOX/directory/file was edited in the meantime, start the command again
+    - takes: { path: missing, mode: "0644", content: new, known: { mode: "0644", content: old } }
+      refuses: SANDBOX/directory/missing was edited in the meantime, start the command again
+      then:
+        - { run: "cat directory/file", prints: edited }
+- name: a file that appeared after the read is refused
+  calls:
+    - given: ["mkdir directory"]
+      takes: { path: other, mode: "0644", content: other }
+      shows: ["create SANDBOX/directory/other: nothing becomes other"]
+    - given: ["printf appeared > directory/file"]
+      takes: { path: file, mode: "0644", content: new }
+      refuses: SANDBOX/directory/file was edited in the meantime, start the command again
+      then:
+        - { run: "cat directory/file", prints: appeared }
 - name: a mode with a bit that no file needs is refused
   calls:
     - given: ["mkdir directory"]
@@ -25,4 +55,4 @@
   calls:
     - given: ["mkdir -p directory/file"]
       takes: { path: file, mode: "0644", content: hello }
-      refuses: SANDBOX/directory/file is not a regular file
+      refuses: SANDBOX/directory/file is a directory, and a file is needed there, move the directory away and start the command again

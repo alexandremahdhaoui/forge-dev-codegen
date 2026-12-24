@@ -5,3 +5,4 @@ spec:
   program: { type: program }
 takes:
   - { name: table, type: bytes }
+  - { name: known, type: bytes }

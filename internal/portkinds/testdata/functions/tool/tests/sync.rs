@@ -1,6 +1,7 @@
 mod support;
 
-use std::fs;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
@@ -204,6 +205,7 @@ fn an_error_at_each_step_of_a_sync_goes_back_or_leaves_only_the_push() {
         let wanted = if step <= commit { &before } else { &after };
         assert_eq!(&machines.local(), wanted, "{}", trace[step - 1]);
         let expected = match step {
+            step if belongs_to_the_check(&trace[step - 1]) => REFUSED,
             step if step <= commit => WENT_BACK,
             step if step == trace.len() => NOT_SENT,
             _ => STOPPED,
@@ -251,6 +253,144 @@ fn a_commit_made_after_a_kill_is_never_removed() {
         machines.sandbox.delete();
     });
     println!("REPORT commit by hand after a kill: {commit}, not reported and reported as kept {:?}", kept.all());
+}
+
+fn save_the_changed_file(machines: &Machines) {
+    put(&machines.repository.join("files/.bashrc"), 0o644, "USER EDIT");
+}
+
+fn save_the_removed_file(machines: &Machines) {
+    put(&machines.repository.join("resources/old.yaml"), 0o644, "USER EDIT");
+}
+
+fn commit_by_hand(machines: &Machines) {
+    machines.sandbox.git(&machines.repository, &["commit", "--quiet", "--allow-empty", "-m", "USER EDIT"]);
+}
+
+fn stage_by_hand(machines: &Machines) {
+    let path = machines.repository.join("files/.vimrc");
+    put(&path, 0o644, "USER EDIT");
+    machines.sandbox.git(&machines.repository, &["add", "files/.vimrc"]);
+    put(&path, 0o644, "vimrc edited here");
+}
+
+fn read_in_the_repository(machines: &Machines, name: &str) -> String {
+    fs::read_to_string(machines.repository.join(name)).unwrap_or_default()
+}
+
+#[test]
+fn a_change_by_hand_in_the_repository_at_any_step_of_a_sync_is_never_lost_in_silence() {
+    type Change = fn(&Machines);
+    type Kept = fn(&Machines, &str) -> bool;
+    let changes: [(&str, Change, Kept); 4] = [
+        ("a changed file", save_the_changed_file, |machines, _| read_in_the_repository(machines, "files/.bashrc") == "USER EDIT"),
+        ("a removed file", save_the_removed_file, |machines, _| read_in_the_repository(machines, "resources/old.yaml") == "USER EDIT"),
+        ("a commit", commit_by_hand, |machines, _| {
+            machines.sandbox.git(&machines.repository, &["log", "--format=%s", "HEAD"]).contains("USER EDIT")
+        }),
+        ("a staged version", stage_by_hand, |machines, shown| {
+            let staged = machines.sandbox.git(&machines.repository, &["show", ":files/.vimrc"]);
+            staged == "USER EDIT" || shown.contains("the staged version of files/.vimrc in ")
+        }),
+    ];
+    let (_, _, trace) = places();
+    let mut cases = Vec::new();
+    for change in &changes {
+        cases.extend(all_steps(&trace).into_iter().map(|step| (change, step)));
+    }
+    let results = Counts::<6>::new();
+    let lost = Mutex::new(Vec::new());
+    each(&cases, |&((name, change, kept), step)| {
+        let machines = Machines::new();
+        let (child, line) = stop_at(machines.sync(), step).unwrap();
+        change(&machines);
+        let output = go_on(child);
+        results.add(code(&output) as usize);
+        assert_eq!(code(&finish(machines.sandbox.recover())), 0, "{name}: {line}");
+        if !kept(&machines, &text(&output)) {
+            lost.lock().unwrap().push(format!("{name}: {line}"));
+        }
+        machines.sandbox.delete();
+    });
+    let lost = lost.into_inner().unwrap();
+    let [finished, refused, back, open, _, unsent] = results.all();
+    println!("REPORT change by hand during a sync: {}, refused {refused}, finished {finished}, went back {back}, open {open}, not sent {unsent}, lost {}", cases.len(), lost.len());
+    assert!(lost.is_empty(), "{lost:#?}");
+}
+
+#[test]
+fn a_file_keeps_its_permissions_and_a_new_file_follows_the_umask_of_the_user() {
+    let machines = Machines::new();
+    let mode = |name: &str| fs::metadata(machines.repository.join(name)).unwrap().permissions().mode() & 0o777;
+    fs::set_permissions(machines.repository.join("files/.bashrc"), Permissions::from_mode(0o600)).unwrap();
+    let sync = machines.sync();
+    let mut command = Command::new("sh");
+    command.args(["-c", "umask 077; exec \"$0\" sync"]).arg(sync.get_program());
+    command.envs(sync.get_envs().filter_map(|(name, value)| Some((name, value?))));
+    let output = finish(command);
+    assert_eq!(code(&output), 0, "{}", text(&output));
+    assert_eq!(fs::read_to_string(machines.repository.join("files/.bashrc")).unwrap(), "bashrc from the other machine");
+    assert_eq!((mode("files/.bashrc"), mode("files/.config/tmux.conf")), (0o600, 0o600));
+    println!("REPORT permissions kept: 2");
+    machines.sandbox.delete();
+}
+
+#[test]
+fn a_hidden_file_that_a_recovery_kept_never_enters_a_commit() {
+    let (_, _, trace) = places();
+    let step = trace.iter().position(|line| line.contains("check the old file") && line.ends_with("repository/files/.bashrc")).unwrap() + 1;
+    let machines = Machines::new();
+    kill_at(machines.sync(), step).unwrap();
+    put(&machines.repository.join("notes/mine.md"), 0o644, "written by hand");
+    fs::write(machines.repository.join("files/.bashrc"), "bashrc by hand").unwrap();
+    let output = finish(machines.sandbox.recover());
+    assert!(text(&output).contains("another version of "), "{}", text(&output));
+    let hidden = |names: String| names.contains(".sample-tool-");
+    assert!(hidden(machines.sandbox.git(&machines.repository, &["status", "--porcelain"])));
+    fs::write(machines.repository.join("files/.bashrc"), "bashrc from the other machine").unwrap();
+    let output = finish(machines.sync());
+    assert_eq!(code(&output), 0, "{}", text(&output));
+    let sent = machines.sandbox.git(&machines.remote, &["ls-tree", "-r", "--name-only", "main"]);
+    assert!(sent.contains("notes/mine.md") && !hidden(sent.clone()), "{sent}");
+    println!("REPORT kept hidden file left out of the commit: 1");
+    machines.sandbox.delete();
+}
+
+#[test]
+fn a_file_that_became_a_directory_on_the_other_machine_arrives_after_the_user_moves_the_named_files() {
+    let machines = Machines::new();
+    let other = machines.sandbox.root.join("other");
+    fs::remove_file(other.join("files/.bashrc")).unwrap();
+    put(&other.join("files/.bashrc/part"), 0o644, "part");
+    machines.send_from_the_other_machine("Directory");
+    for path in [machines.repository.join("files/.bashrc"), machines.sandbox.home.join(".bashrc")] {
+        let before = machines.local();
+        let output = finish(machines.sync());
+        assert_eq!(code(&output), REFUSED, "{}", text(&output));
+        let named = format!("{} is a file, and a directory is needed there, move the file away and start the command again", path.display());
+        assert!(text(&output).contains(&named), "{}", text(&output));
+        assert_eq!(machines.local(), before);
+        fs::rename(&path, machines.sandbox.root.join("moved")).unwrap();
+    }
+    let output = finish(machines.sync());
+    assert_eq!(code(&output), 0, "{}", text(&output));
+    assert_eq!(fs::read_to_string(machines.sandbox.home.join(".bashrc/part")).unwrap(), "part");
+    println!("REPORT file that became a directory arrives after two named actions: 1");
+    machines.sandbox.delete();
+}
+
+#[test]
+fn a_repository_that_is_not_absolute_is_refused_by_name() {
+    let machines = Machines::new();
+    let before = machines.local();
+    let mut command = machines.sync();
+    command.current_dir(&machines.sandbox.root).env("SAMPLE_REPOSITORY", "repository");
+    let output = finish(command);
+    assert_eq!(code(&output), REFUSED, "{}", text(&output));
+    assert!(text(&output).contains("repository is not an absolute path"), "{}", text(&output));
+    assert_eq!(machines.local(), before);
+    println!("REPORT relative repository refused: 1");
+    machines.sandbox.delete();
 }
 
 #[test]

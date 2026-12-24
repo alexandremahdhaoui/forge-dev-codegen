@@ -31,3 +31,8 @@
     - given: *remote
       takes: { address: --upload-pack=touch, path: copy }
       refuses: names nothing in git
+- name: a missing program is refused before any change
+  calls:
+    - given: ["mkdir directory"]
+      takes: { address: SANDBOX/remote, path: copy }
+      refuses: "refusing the changes: SANDBOX/program is no file that you may start"

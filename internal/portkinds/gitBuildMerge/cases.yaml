@@ -32,3 +32,17 @@
     - given: ["printf three > repository/other/mine", "git -C repository/other commit --quiet --all --message four"]
       takes: { ours: main, theirs: theirs, message: both, sign: false }
       refuses: the merge has a conflict in mine
+- name: a commit with a path inside the directory of git is refused
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main repository
+        - git -C repository commit --quiet --allow-empty --message one
+        - |
+          cd repository
+          blob=$(printf hook | git hash-object -w --stdin)
+          directory=$(printf '100755 blob %s\tconfig\n' "$blob" | git mktree)
+          tree=$(printf '040000 tree %s\t.git\n' "$directory" | git mktree)
+          git branch theirs "$(git commit-tree "$tree" -p main -m two)"
+      takes: { ours: main, theirs: theirs, message: both, sign: false }
+      refuses: "invalid path '.git/config'"

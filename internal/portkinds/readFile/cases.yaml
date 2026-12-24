@@ -19,6 +19,6 @@
   calls:
     - given: ["mkdir directory other", "printf secret > other/file", "ln -s ../other/file directory/file", "ln -s ../other directory/deep"]
       takes: { path: file }
-      refuses: SANDBOX/directory/file is not a regular file
+      refuses: SANDBOX/directory/file is a symlink, and a file is needed there, move the symlink away and start the command again
     - takes: { path: deep/file }
-      refuses: deep in SANDBOX/directory/deep is a symlink or no directory
+      refuses: SANDBOX/directory/deep is a symlink, and a directory is needed there, move the symlink away and start the command again

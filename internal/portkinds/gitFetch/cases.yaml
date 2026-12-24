@@ -39,3 +39,51 @@
     - given: *remote
       takes: { remote: --upload-pack=touch, branch: main }
       refuses: "\"--upload-pack=touch\" names nothing in git"
+- name: a commit with an unknown ssh key is refused
+  calls:
+    - given: &keys
+        - ln -s "$(command -v git)" program
+        - ssh-keygen -q -t ed25519 -N "" -C sample -f key
+        - ssh-keygen -q -t ed25519 -N "" -C stranger -f stranger
+        - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git clone --quiet remote repository
+        - git -C remote -c gpg.format=ssh -c user.signingkey="$PWD/stranger" commit --quiet --allow-empty --gpg-sign --message two
+      takes: { remote: origin, branch: main, allowed_signers: SANDBOX/signers }
+      refuses: no allowed key signed the commit HASH of refs/remotes/origin/main
+- name: a signature of another format than ssh is refused by name also when its program accepts the signature
+  calls:
+    - given: &keyring
+        - ln -s "$(command -v git)" program
+        - ssh-keygen -q -t ed25519 -N "" -C sample -f key
+        - printf 'sample@example.org %s\n' "$(cut -d ' ' -f 1,2 key.pub)" > signers
+        - |
+          for format in 'gpg PGP SIGNATURE' 'gpgsm SIGNED MESSAGE'; do
+            printf '#!/bin/sh\ncat > /dev/null\ncase "$*" in\n*--verify*) printf "\\n[GNUPG:] GOODSIG 0 sample\\n[GNUPG:] TRUST_ULTIMATE\\n" ;;\n*) printf "\\n[GNUPG:] SIG_CREATED \\n" >&2; printf -- "-----BEGIN %s-----\\n\\nc2FtcGxl\\n-----END %s-----\\n" ;;\nesac\n' "${format#* }" "${format#* }" > "${format%% *}"
+            chmod +x "${format%% *}"
+          done
+        - git init --quiet --initial-branch main remote
+        - git -C remote commit --quiet --allow-empty --message one
+        - git clone --quiet remote repository
+        - git -C repository config gpg.program "$PWD/gpg"
+        - git -C repository config gpg.openpgp.program "$PWD/gpg"
+        - git -C repository config gpg.x509.program "$PWD/gpgsm"
+        - git -C remote -c gpg.program="$PWD/gpg" -c user.signingkey=sample commit --quiet --allow-empty --gpg-sign --message two
+        - git -C repository fetch --quiet
+        - git -C repository verify-commit origin/main
+      takes: { remote: origin, branch: main, allowed_signers: SANDBOX/signers }
+      refuses: "no allowed key signed the commit HASH of refs/remotes/origin/main: the commit carries a PGP SIGNATURE, and only an SSH SIGNATURE counts"
+    - given:
+        - git -C remote -c gpg.format=x509 -c gpg.x509.program="$PWD/gpgsm" -c user.signingkey=sample commit --quiet --allow-empty --gpg-sign --message three
+        - git -C repository fetch --quiet
+        - git -C repository verify-commit origin/main
+      takes: { remote: origin, branch: main, allowed_signers: SANDBOX/signers }
+      refuses: the commit carries a SIGNED MESSAGE, and only an SSH SIGNATURE counts
+- name: a branch that reads like another update is refused
+  calls:
+    - given: *remote
+      takes: { remote: origin, branch: "main:refs/heads/other" }
+      refuses: "\"main:refs/heads/other\" names no branch"
+      then:
+        - { run: "git -C repository branch --format='%(refname)'", prints: refs/heads/main }

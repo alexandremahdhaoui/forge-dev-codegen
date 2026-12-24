@@ -12,7 +12,7 @@ pub fn read(directory: &Path, request: &ReadFile) -> Result<Option<FileContent>,
     match run_files::look(&place)? {
         Found::Nothing => Ok(None),
         Found::File { mode, content, .. } => Ok(Some(FileContent { mode, content })),
-        Found::Other { .. } => Err(Cause::new(format!("{place} is not a regular file"))),
+        Found::Other { kind, .. } => Err(run_files::in_the_way(&place, kind, "file")),
     }
 }
 {{ end -}}

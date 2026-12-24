@@ -35,7 +35,7 @@
   calls:
     - given: *two
       takes: { parent: HEAD, content: { commit: HEAD~1, paths: [missing] }, message: back, sign: false }
-      refuses: missing exists neither now nor in HEAD~1
+      refuses: missing exists neither now nor in "HEAD~1"
     - takes: { parent: HEAD, content: { commit: nowhere, paths: [file] }, message: back, sign: false }
       refuses: nowhere names no commit in SANDBOX/repository
     - takes: { parent: HEAD~1, content: { commit: main, paths: [file] }, message: back, sign: false }
@@ -53,3 +53,16 @@
     - given: ["ln -s file repository/link"]
       takes: { parent: HEAD, content: the working directory, message: link, sign: false }
       refuses: link
+- name: a hidden file of the tool stays out of the commit
+  calls:
+    - given: *two
+      takes: { parent: HEAD, content: the working directory, message: nothing, sign: false }
+      answers: "HASH\nfile: two\nother: two\n"
+    - given:
+        - mkdir -p repository/deep/.copy.sample-tool-12
+        - printf kept > repository/.file.sample-tool-1798069249955111041
+        - printf kept > repository/deep/.copy.sample-tool-12/inside
+        - printf mine > repository/.file.sample-tool-notes
+        - printf mine > repository/file.sample-tool-1
+      takes: { parent: HEAD, content: the working directory, message: mine, sign: false }
+      answers: "HASH\n.file.sample-tool-notes: mine\nfile: two\nfile.sample-tool-1: mine\nother: two\n"

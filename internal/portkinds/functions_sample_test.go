@@ -121,6 +121,13 @@ func requestValue(module, typeName string, value interface{}) string {
 		return sandboxText(value) + ".into_bytes()"
 	case "mode":
 		return "0o" + fmt.Sprint(value)
+	case "optionalFile":
+		held, known := value.(map[string]interface{})
+		if !known {
+			return "None"
+		}
+
+		return "Some(" + types + "FileContent { mode: 0o" + fmt.Sprint(held["mode"]) + ", content: " + sandboxText(held["content"]) + ".into_bytes() })"
 	case "optionalString":
 		if value == nil {
 			return "None"
@@ -260,7 +267,7 @@ func changeCall(module string, kind Kind, call FunctionCall) string {
 	}
 
 	out += "    let checked = run.check(changes.into_list()).unwrap_or_else(|error| panic!(\"{}\", sandbox.chain(&error)));\n"
-	out += "    let shown: Vec<String> = checked.show().into_iter().map(|change| sandbox.shown(&change.action, &change.target, change.before, change.after)).collect();\n"
+	out += "    let shown: Vec<String> = checked.show().into_iter().map(|change| sandbox.shown(&change.action, &change.target, change.before, change.after) + &sandbox.shown_mode(change.mode_before, change.mode_after)).collect();\n"
 	out += "    let expected: &[&str] = &[" + strings.Join(shows, ", ") + "];\n"
 	out += "    assert_eq!(shown, expected);\n"
 	out += "    checked.perform().unwrap_or_else(|error| panic!(\"{}\", sandbox.chain(&error)));\n"

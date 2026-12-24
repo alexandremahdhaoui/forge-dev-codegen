@@ -13,7 +13,7 @@ pub struct Cause {
 impl Cause {
     pub fn new(action: impl Into<String>) -> Self {
         Self {
-            action: action.into(),
+            action: printable(&action.into()),
             source: None,
         }
     }
@@ -24,7 +24,7 @@ impl Cause {
 
     pub fn during(self, action: impl Into<String>) -> Self {
         Self {
-            action: action.into(),
+            action: printable(&action.into()),
             source: Some(Box::new(self)),
         }
     }
@@ -35,6 +35,17 @@ impl Cause {
             None => self.action.clone(),
         }
     }
+}
+
+fn printable(text: &str) -> String {
+    let shown = |letter: char| {
+        if letter.is_control() && letter != '\n' {
+            letter.escape_default().to_string()
+        } else {
+            letter.to_string()
+        }
+    };
+    text.chars().map(shown).collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

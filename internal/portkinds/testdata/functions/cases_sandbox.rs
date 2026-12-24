@@ -57,6 +57,13 @@ impl Sandbox {
         self.hidden(&format!("{action} {target}: {} becomes {}", side(before), side(after)))
     }
 
+    pub fn shown_mode(&self, before: Option<u32>, after: Option<u32>) -> String {
+        match (before, after) {
+            (Some(before), Some(after)) if before != after => format!(", mode {before:04o} becomes {after:04o}"),
+            _ => String::new(),
+        }
+    }
+
     pub fn chain(&self, error: &dyn std::error::Error) -> String {
         let mut text = error.to_string();
         let mut next = error.source();

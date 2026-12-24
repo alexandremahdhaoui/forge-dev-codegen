@@ -40,6 +40,21 @@ pub struct ShownChange {
     pub target: String,
     pub before: Option<Vec<u8>>,
     pub after: Option<Vec<u8>>,
+    pub mode_before: Option<u32>,
+    pub mode_after: Option<u32>,
+}
+
+impl ShownChange {
+    pub fn without_content(action: impl Into<String>, target: impl Into<String>) -> Self {
+        Self {
+            action: action.into(),
+            target: target.into(),
+            before: None,
+            after: None,
+            mode_before: None,
+            mode_after: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
