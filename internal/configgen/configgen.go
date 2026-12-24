@@ -48,24 +48,24 @@ func refuseRustOnly(language string, b Binary) error {
 
 		switch {
 		case k.RequiredWhen != nil:
-			feature = fmt.Sprintf("is required only when %s is %s", k.RequiredWhen.Key, k.RequiredWhen.Equals)
+			feature = "x-required-when"
 		case k.Filled:
-			feature = "refuses an empty text"
+			feature = "minLength"
 		case k.Type == TypeEnum:
-			feature = "is an enum"
+			feature = "enum"
 		case k.Type == TypeList:
-			feature = "is a list"
+			feature = "type: array"
 		case k.Type == TypeMap:
-			feature = "is a map"
+			feature = "type: object"
 		case k.ConfigFile:
-			feature = "names a config file"
+			feature = "format: " + formatConfigFile
 		case len(k.References()) > 0:
-			feature = "derives its default from another key"
+			feature = "a default that names another key"
 		default:
 			continue
 		}
 
-		return fmt.Errorf("key %q %s and the %s emitter has no such rule yet", k.Name, feature, language)
+		return fmt.Errorf("key %q carries %s and the %s emitter has no such rule yet", k.Name, feature, language)
 	}
 
 	return nil

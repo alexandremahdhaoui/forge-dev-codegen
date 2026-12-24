@@ -142,7 +142,7 @@ func TestALanguageWithoutWaitingKeysRefusesOneByName(t *testing.T) {
 		t.Run(language, func(t *testing.T) {
 			_, err := emit(t, language, specOf(waitingKey))
 
-			want := `key "path" is required only when store is sqlite and the ` + language + ` emitter has no such rule yet`
+			want := `key "path" carries x-required-when and the ` + language + ` emitter has no such rule yet`
 			if err == nil || err.Error() != want {
 				t.Fatalf("got %v, want %s", err, want)
 			}

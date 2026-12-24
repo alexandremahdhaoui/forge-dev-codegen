@@ -178,7 +178,7 @@ func Decode(raw json.RawMessage, into any) error {
 
 	var present map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &present); err != nil {
-		return wrongType(err, known)
+		return wrongType("", err, known)
 	}
 
 	for _, name := range sortedNames(present) {
@@ -187,8 +187,15 @@ func Decode(raw json.RawMessage, into any) error {
 		}
 	}
 
-	if err := json.Unmarshal(raw, into); err != nil {
-		return wrongType(err, known)
+	for i := range fields.NumField() {
+		field := fields.Field(i)
+		name := field.Tag.Get("json")
+
+		if held, given := present[name]; given {
+			if err := checkType(name, held, field.Type); err != nil {
+				return err
+			}
+		}
 	}
 
 	for _, name := range sortedNames(present) {
@@ -197,21 +204,67 @@ func Decode(raw json.RawMessage, into any) error {
 		}
 	}
 
+	return json.Unmarshal(raw, into)
+}
+
+func checkType(path string, raw json.RawMessage, wanted reflect.Type) error {
+	switch {
+	case wanted.Kind() == reflect.Map:
+		var entries map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &entries); err != nil {
+			return wrongType(path, err, nil)
+		}
+
+		for _, name := range sortedNames(entries) {
+			if err := checkEntryOf(path+"."+name, entries[name], wanted.Elem()); err != nil {
+				return err
+			}
+		}
+	case wanted.Kind() == reflect.Slice && wanted != reflect.TypeFor[json.RawMessage]():
+		var entries []json.RawMessage
+		if err := json.Unmarshal(raw, &entries); err != nil {
+			return wrongType(path, err, nil)
+		}
+
+		for i, entry := range entries {
+			if err := checkEntryOf(fmt.Sprintf("%s[%d]", path, i), entry, wanted.Elem()); err != nil {
+				return err
+			}
+		}
+	default:
+		if err := json.Unmarshal(raw, reflect.New(wanted).Interface()); err != nil {
+			return wrongType(path, err, nil)
+		}
+	}
+
 	return nil
 }
 
+func checkEntryOf(path string, raw json.RawMessage, wanted reflect.Type) error {
+	if wanted.Kind() == reflect.Interface {
+		return nil
+	}
+
+	if holdsNothing(raw) {
+		return fmt.Errorf("key %q has no value", path)
+	}
+
+	return checkType(path, raw, wanted)
+}
+
+func holdsNothing(raw json.RawMessage) bool {
+	var text string
+
+	return json.Unmarshal(raw, &text) == nil && strings.TrimSpace(text) == ""
+}
+
 func refuseNothing(name string, raw json.RawMessage) error {
-	if string(raw) == "null" {
+	if holdsNothing(raw) && (name != "default" || string(raw) == "null") {
 		return fmt.Errorf("key %q has no value", name)
 	}
 
 	if name == "default" {
 		return nil
-	}
-
-	var text string
-	if json.Unmarshal(raw, &text) == nil && strings.TrimSpace(text) == "" {
-		return fmt.Errorf("key %q has no value", name)
 	}
 
 	switch string(raw) {
@@ -224,7 +277,7 @@ func refuseNothing(name string, raw json.RawMessage) error {
 	}
 }
 
-func wrongType(err error, known []string) error {
+func wrongType(path string, err error, known []string) error {
 	var wrong *json.UnmarshalTypeError
 	if !errors.As(err, &wrong) {
 		return err
@@ -238,7 +291,7 @@ func wrongType(err error, known []string) error {
 		held = "a number"
 	}
 
-	if wrong.Field == "" {
+	if path == "" {
 		return fmt.Errorf("it holds %s, it takes a map with the keys %s", held, strings.Join(known, ", "))
 	}
 
@@ -255,7 +308,7 @@ func wrongType(err error, known []string) error {
 		taken = "a map"
 	}
 
-	return fmt.Errorf("key %q holds %s, it takes %s", wrong.Field, held, taken)
+	return fmt.Errorf("key %q holds %s, it takes %s", path, held, taken)
 }
 
 func sortedNames[T any](from map[string]T) []string {

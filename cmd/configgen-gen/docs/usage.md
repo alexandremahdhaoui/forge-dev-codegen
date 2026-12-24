@@ -34,8 +34,15 @@ Python, `HomeDir` in Go and `homeDir` in TypeScript.
 A Spec schema with no properties gives a loader with no keys. Such a loader
 still refuses every flag. A document with no Spec schema is refused.
 
-The emitters for Go, Python and TypeScript refuse a key of a Rust only kind
-by name.
+The emitters for Go, Python and TypeScript refuse a key of a Rust only kind.
+The message names the key and the word that only Rust reads.
+
+```
+key "name" carries minLength and the go emitter has no such rule yet
+```
+
+`description` becomes a comment above the field in Go, in Rust and in
+TypeScript. The Python loader writes a docstring below the field.
 
 ## Refused specs
 

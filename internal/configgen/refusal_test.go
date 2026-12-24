@@ -133,7 +133,7 @@ func TestASpecKeyThatWouldGenerateNothingIsRefusedByName(t *testing.T) {
 		{
 			"a number in a list of names",
 			specOf("addr: { type: string }") + "      required: [1]\n",
-			`reading the Spec schema: key "required" holds a number, it takes a text, so put it in quotes`,
+			`reading the Spec schema: key "required[0]" holds a number, it takes a text, so put it in quotes`,
 		},
 		{
 			"a text where a map belongs",
@@ -268,13 +268,13 @@ func TestALanguageWithoutAFeatureRefusesItByName(t *testing.T) {
 		}
 
 		for spec, feature := range map[string]string{
-			waitingKey: `key "path" is required only when store is sqlite`,
-			"output: { type: string, enum: [a], default: a }":                               `key "output" is an enum`,
-			"tags: { type: array, items: { type: string }, default: [] }":                   `key "tags" is a list`,
-			"labels: { type: object, additionalProperties: { type: string }, default: {} }": `key "labels" is a map`,
-			"file: { type: string, format: config-file }\nname: { type: string }":           `key "file" names a config file`,
-			"name: { type: string, minLength: 1 }":                                          `key "name" refuses an empty text`,
-			"home: { type: string }\n" + `state: { type: string, default: "{home}/state" }`: `key "state" derives its default from another key`,
+			waitingKey: `key "path" carries x-required-when`,
+			"output: { type: string, enum: [a], default: a }":                               `key "output" carries enum`,
+			"tags: { type: array, items: { type: string }, default: [] }":                   `key "tags" carries type: array`,
+			"labels: { type: object, additionalProperties: { type: string }, default: {} }": `key "labels" carries type: object`,
+			"file: { type: string, format: config-file }\nname: { type: string }":           `key "file" carries format: config-file`,
+			"name: { type: string, minLength: 1 }":                                          `key "name" carries minLength`,
+			"home: { type: string }\n" + `state: { type: string, default: "{home}/state" }`: `key "state" carries a default that names another key`,
 		} {
 			_, err := emit(t, language, specOf(spec))
 
