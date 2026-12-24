@@ -1,0 +1,76 @@
+settings:
+  configFile: { type: string, format: config-file, default: "{homeDir}/.config/paste/config.yaml", description: File that holds values for the parameters }
+  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
+types:
+  Counted: { entries: integer, path: string }
+  Held: { isHeld: boolean, version: integer }
+  Number: { value: integer }
+  Place: { path: string }
+  Typed: { text: string }
+  Words: { text: string, words: { list: string } }
+controllers:
+  Notebook:
+    ports:
+      - kind: runConcreteFunctions
+        name: Notebook
+        adapters: [memory]
+        spec:
+          methods:
+            - name: keep
+              takes:
+                - { name: title, type: string }
+                - { name: note, type: optionalString }
+                - { name: words, type: stringList }
+                - { name: raw, type: bytes }
+                - { name: isPinned, type: boolean }
+                - { name: stamp, type: uint64 }
+            - { name: resize, takes: [{ name: size, type: uint32 }] }
+            - { name: isPinned, answers: boolean }
+            - { name: note, answers: optionalString }
+            - { name: raw, answers: bytes }
+            - { name: size, answers: uint32 }
+            - { name: stamp, answers: uint64 }
+            - { name: title, answers: string }
+            - { name: words, answers: stringList }
+          memory:
+            config:
+              wordLimit: { type: integer, default: 2, description: How many words the notebook keeps }
+    methods:
+      sort: { input: Words, answer: Typed }
+  Paste:
+    ports:
+      - kind: runConcreteFunctions
+        name: Clipboard
+        adapters: [system]
+        spec:
+          methods:
+            - { name: read, answers: optionalString }
+            - { name: write, takes: [{ name: text, type: string }] }
+      - kind: runConcreteFunctions
+        name: ClipboardVersion
+        adapters: [windows]
+        spec:
+          methods:
+            - { name: number, answers: uint32 }
+          windows: { target: windows }
+    methods:
+      holds: { input: Typed, answer: Held }
+  Place:
+    ports:
+      - kind: runConcreteFunctions
+        name: DirectoryFacts
+        adapters: [linux]
+        spec:
+          methods:
+            - { name: canonical, takes: [{ name: path, type: string }], answers: string }
+            - { name: entryCount, takes: [{ name: path, type: string }], answers: uint64 }
+          linux:
+            target: linux
+            config:
+              root: { type: string, required: true, description: Directory that holds every path }
+    methods:
+      count: { input: Place, answer: Counted }
+  Version:
+    ports: [ClipboardVersion]
+    methods:
+      show: { answer: Number }

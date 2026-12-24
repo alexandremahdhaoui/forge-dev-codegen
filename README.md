@@ -116,6 +116,13 @@ adapter without settings has no `spec`.
 | `<language>/language.yaml` | the crates each adapter needs, and under `owns` the functions that only this kind may call |
 | `<language>/body.rs` | the body of each adapter |
 
+### Concrete functions
+
+The kind `runConcreteFunctions` has no directory in `internal/portkinds`,
+because a person writes its functions. `internal/concretefunctions` reads the
+declaration and knows no language. `hexagonal-rust` writes the Rust code
+around the functions, and its usage page shows an example.
+
 ### Kinds of a command
 
 A kind with the key `function` works on files and programs of the machine.

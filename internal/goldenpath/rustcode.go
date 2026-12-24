@@ -8,17 +8,7 @@ import (
 )
 
 func rustCode(source string) string {
-	masked := []byte(source)
-
-	for _, span := range rusttext.Spans(source) {
-		for index := span.From; index < span.To; index++ {
-			if masked[index] != '\n' {
-				masked[index] = ' '
-			}
-		}
-	}
-
-	return string(masked)
+	return rusttext.Code(source)
 }
 
 var testAttributeRe = regexp.MustCompile(`#\[\s*cfg\s*\(\s*test\s*\)\s*\]`)

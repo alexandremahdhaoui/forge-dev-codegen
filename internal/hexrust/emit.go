@@ -78,6 +78,7 @@ type writer struct {
 	merged      cellmanifest.Merged
 	files       []File
 	mounts      map[string][]modEntry
+	concrete    map[string]mountedDirectory
 	handwritten []string
 }
 
@@ -242,11 +243,11 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 		return nil, err
 	}
 
-	w := &writer{srcDir: opts.SrcDir, spec: spec, functions: functions, merged: merged, mounts: map[string][]modEntry{}}
+	w := &writer{srcDir: opts.SrcDir, spec: spec, functions: functions, merged: merged, mounts: map[string][]modEntry{}, concrete: map[string]mountedDirectory{}}
 	clients := portsOf(merged)
 
 	for _, step := range []func() error{
-		w.addTypes, w.addStores, w.addKindPorts, w.addFunctions, w.addClients, w.addTokenSource,
+		w.addTypes, w.addStores, w.addKindPorts, w.addFunctions, w.addConcreteFunctions, w.addClients, w.addTokenSource,
 		func() error { return w.addLogin(clients) },
 		w.addControllers,
 	} {
@@ -272,9 +273,15 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 func (w *writer) addRoot(p plan, cells cells) error {
 	modules := crateModules
 
-	helpers, err := utilModules(w.srcDir)
+	helpers := []mountedDirectory{}
+
+	names, err := modulesOf(w.srcDir, utilDirectory)
 	if err != nil {
 		return err
+	}
+
+	for _, name := range names {
+		helpers = append(helpers, mountedDirectory{Name: name})
 	}
 
 	place := func(target, name string, data any) error {
@@ -298,7 +305,12 @@ func (w *writer) addRoot(p plan, cells cells) error {
 		mounts := w.mounts[layer]
 		sort.Slice(mounts, func(i, j int) bool { return mounts[i].Module < mounts[j].Module })
 
-		mod := map[string]any{"Header": header, "Layer": layer, "Entries": mounts, "Cells": cells.mountedIn(layer)}
+		directories, err := w.directoriesIn(layer, cells)
+		if err != nil {
+			return err
+		}
+
+		mod := map[string]any{"Header": header, "Layer": layer, "Entries": mounts, "Cells": directories}
 		if layer == rustlayers.Controller {
 			sort.Strings(w.handwritten)
 			mod["Handwritten"] = w.handwritten
@@ -347,14 +359,14 @@ func (w *writer) addRoot(p plan, cells cells) error {
 	return nil
 }
 
-func utilModules(srcDir string) ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(srcDir, utilDirectory))
+func modulesOf(srcDir, directory string) ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(srcDir, directory))
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("reading the directory %s: %w", utilDirectory, err)
+		return nil, fmt.Errorf("reading the directory %s: %w", directory, err)
 	}
 
 	modules := []string{}
@@ -366,7 +378,7 @@ func utilModules(srcDir string) ([]string, error) {
 		}
 
 		if !rustname.IsModuleName(module) {
-			return nil, fmt.Errorf("mounting %s/%s: the name is no module of Rust, use lowercase letters, digits and underscores", utilDirectory, entry.Name())
+			return nil, fmt.Errorf("mounting %s/%s: the name is no module of Rust, use lowercase letters, digits and underscores", directory, entry.Name())
 		}
 
 		modules = append(modules, module)

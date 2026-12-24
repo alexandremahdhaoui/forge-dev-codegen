@@ -27,6 +27,20 @@ type Span struct {
 
 var rawStringRe = regexp.MustCompile(`^(?:b|c)?r(#*)"`)
 
+func Code(source string) string {
+	masked := []byte(source)
+
+	for _, span := range Spans(source) {
+		for index := span.From; index < span.To; index++ {
+			if masked[index] != '\n' {
+				masked[index] = ' '
+			}
+		}
+	}
+
+	return string(masked)
+}
+
 func Spans(source string) []Span {
 	var spans []Span
 

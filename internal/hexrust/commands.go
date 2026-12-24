@@ -262,7 +262,7 @@ func planCommand(p *plan, w *writer, declared cellmanifest.Command, wiring Wirin
 		c.Changes = changesImplementation(controller.Name, method.Name)
 	}
 
-	own := plan{Crate: p.Crate}
+	own := plan{Crate: p.Crate, concrete: w.concrete}
 	planControllers(&own, w, map[string]bool{controller.Snake + "_controller": method.Changes}, imports)
 
 	if err := planPorts(&own, w.merged, wiring, imports); err != nil {
@@ -643,7 +643,7 @@ async {{ end }}fn main() {
 
     std::process::exit(code);
 }
-{{ template "error_chain" }}{{ if .Tool.ReadsDirectory }}{{ template "directory" }}{{ end }}
+{{ template "error_chain" }}{{ if .Tool.ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
 {{- if .Tool.ReadsDirectoryText }}
 fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
     directory(parameter, path)?

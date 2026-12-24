@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/concretefunctions"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
@@ -156,6 +157,26 @@ func (s *Spec) readControllers(d document) error {
 	schemas := s.schemas()
 
 	for _, name := range slices.Sorted(maps.Keys(declared)) {
+		kind := declared[name].Kind
+
+		if kind == concretefunctions.Kind {
+			port, err := concretePort(declared[name])
+			if err != nil {
+				return err
+			}
+
+			s.ConcretePorts = append(s.ConcretePorts, port)
+
+			continue
+		}
+
+		if _, known := kinds.Kind(kind); !known && kind != "" {
+			names := append(kinds.Names(), concretefunctions.Kind)
+			slices.Sort(names)
+
+			return fmt.Errorf("port %q is of kind %q, the kinds are %s", name, kind, list(names))
+		}
+
 		port, err := kinds.Resolve(language, declared[name], schemas)
 		if err != nil {
 			return err
@@ -165,6 +186,41 @@ func (s *Spec) readControllers(d document) error {
 	}
 
 	return nil
+}
+
+func concretePort(declared layoutports.Spec) (concretefunctions.Port, error) {
+	port, err := concretefunctions.Read(declared)
+	if err != nil {
+		return port, err
+	}
+
+	for _, method := range port.Methods {
+		if slices.Contains(methodsOfRust, method.Name) || !rustname.IsModuleName(rustname.Snake(method.Name)) {
+			return port, fmt.Errorf("%s port %q: the method %q is reserved, Rust has a meaning for this name", concretefunctions.Kind, port.Name, method.Name)
+		}
+
+		for _, argument := range method.Takes {
+			if err := checkCamelCase(argument.Name); err != nil {
+				return port, fmt.Errorf("%s port %q: argument %q of %s: %w", concretefunctions.Kind, port.Name, argument.Name, method.Name, err)
+			}
+		}
+	}
+
+	for _, adapter := range port.Adapters {
+		names := slices.Sorted(maps.Keys(adapter.Config))
+
+		for _, name := range names {
+			if err := checkCamelCase(name); err != nil {
+				return port, fmt.Errorf("%s port %q: adapter %q: config %q: %w", concretefunctions.Kind, port.Name, adapter.Name, name, err)
+			}
+		}
+
+		if err := refuseEqualNames(names); err != nil {
+			return port, fmt.Errorf("%s port %q: adapter %q: config: %w", concretefunctions.Kind, port.Name, adapter.Name, err)
+		}
+	}
+
+	return port, nil
 }
 
 func (s *Spec) controllerOf(name string, raw json.RawMessage, kinds portkinds.Table, declared map[string]layoutports.Spec) (Controller, error) {
@@ -457,6 +513,7 @@ func (s *Spec) declaresPort(name string) bool {
 	}
 
 	return slices.ContainsFunc(s.Stores, ofAStore) ||
+		slices.ContainsFunc(s.ConcretePorts, func(port concretefunctions.Port) bool { return port.Name == name }) ||
 		slices.ContainsFunc(s.KindPorts, func(port portkinds.Port) bool { return port.Name == name })
 }
 

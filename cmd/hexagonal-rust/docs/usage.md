@@ -36,6 +36,7 @@ is a directory in `src/driver` with a `mod.rs` and without a `forge-dev.yaml`.
 | `src/adapter` | the stores, the ports of a kind and the login | hexagonal-rust |
 | `src/controller/zz_generated_*` | the trait, the struct and the ports of each controller | hexagonal-rust |
 | `src/adapter/<name>` | one client | the generator of the client |
+| `src/adapter/<port>_<adapter>` | one adapter with concrete functions | hexagonal-rust writes `mod.rs`, a person writes the struct and one file for each function |
 | `src/driver/<name>` | one server or the command line | the generator of the driver |
 
 An adapter port goes into a controller. A controller goes into a driver. Every
@@ -255,6 +256,98 @@ be read is a failure of the port and never a refusal.
 
 A key of the configuration is required only while the wiring picks its adapter.
 An adapter may need crates, and the generator refuses a missing crate by name.
+
+### Concrete functions of an adapter
+
+Some adapters call a library or a function of Windows that no port kind covers.
+The kind `runConcreteFunctions` generates such an adapter around the functions
+of a person. A concrete function is the Rust code that does the work of one
+declared method.
+
+```yaml
+controllers:
+  Paste:
+    ports:
+      - kind: runConcreteFunctions
+        name: Clipboard
+        adapters: [system]
+        spec:
+          methods:
+            - { name: read, answers: optionalString }
+            - { name: write, takes: [{ name: text, type: string }] }
+    methods:
+      holds: { input: Typed, answer: Held }
+```
+
+The adapter `system` of the port `Clipboard` stands in the directory
+`src/adapter/clipboard_system`.
+
+| File | Written by | Holds |
+|---|---|---|
+| `mod.rs` | hexagonal-rust | the config, the errors and the implementation of the port |
+| `adapter.rs` | a person | `pub struct ClipboardSystem`, and each field starts with `pub(super)` |
+| `open.rs` | a person | `open`, which takes the config and returns the struct once at the start |
+| `read.rs` and `write.rs` | a person | one declared method each |
+| any other name | a person | a helper function that only this directory uses |
+
+```rust
+pub fn write(adapter: &ClipboardSystem, text: &str) -> Result<(), Cause> {
+    locked(adapter)?
+        .set_text(text)
+        .map_err(|error| Cause::of("writing the clipboard", error))
+}
+```
+
+`Cause` from `crate::port::failure` holds one text for the action that failed.
+The generated `ClipboardError` adds the name of the method. A value that may be
+absent is an answer such as `optionalString` and no error.
+
+| Type | Taken as | Answered as |
+|---|---|---|
+| `boolean` | `bool` | `bool` |
+| `bytes` | `&[u8]` | `Vec<u8>` |
+| `optionalString` | `Option<String>` | `Option<String>` |
+| `string` | `&str` | `String` |
+| `stringList` | `&[String]` | `Vec<String>` |
+| `uint32` | `u32` | `u32` |
+| `uint64` | `u64` | `u64` |
+
+A block below `spec` with the name of the adapter holds its settings.
+
+```yaml
+spec:
+  methods:
+    - { name: canonical, takes: [{ name: path, type: string }], answers: string }
+  linux:
+    target: linux
+    config:
+      root: { type: string, required: true, description: Directory that holds every path }
+```
+
+- `target` is `linux`, `macos` or `windows`. The adapter exists only on this
+  system. A program for another system still compiles, and refuses the adapter by
+  name at its start.
+- `config` holds the values that `open` receives. The value `root` of the adapter
+  `directory_facts_linux` has the flag `--directory-facts-linux-root`. A value
+  has `required: true` or a `default`. `secret: true` hides the value.
+
+The generator checks the files before it writes anything. One message lists every
+missing file and every wrong signature together with the expected code.
+
+```
+runConcreteFunctions port "Clipboard": src/adapter/clipboard_system/write.rs is missing, create the file with pub fn write(adapter: &ClipboardSystem, text: &str) -> Result<(), Cause>
+```
+
+- `Cargo.toml` is the only file that names a library. The library is optional and
+  stands in the feature `layer-adapter`.
+- A concrete function may contain `unsafe` code and may call Windows. The layer
+  check refuses the work of a port kind there, such as `std::fs::read`, and names
+  the kind.
+- Other code sees only the port. A function that nobody calls does not compile.
+- After a new helper file, delete the generated `mod.rs` of the directory and run
+  `forge build`. forge notices the missing `mod.rs` and does not notice a new file.
+- A program tests its adapter through the port in `tests`, and a controller uses
+  the generated mock, such as `MockClipboard`.
 
 ### Login
 

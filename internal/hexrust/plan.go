@@ -41,6 +41,17 @@ type plan struct {
 	Keys         []specKey
 	BuildScripts []buildScriptPlan
 	Tool         *toolPlan
+
+	concrete map[string]mountedDirectory
+}
+
+func (p plan) HasTargets() bool {
+	hasTarget := func(port portPlan) bool {
+		return slices.ContainsFunc(port.Candidates, func(c candidatePlan) bool { return c.Target != "" })
+	}
+
+	return slices.ContainsFunc(p.Ports, hasTarget) ||
+		p.Tool != nil && slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return slices.ContainsFunc(c.Ports, hasTarget) })
 }
 
 type buildScriptPlan struct {
@@ -59,8 +70,9 @@ type portPlan struct {
 
 type candidatePlan struct {
 	Name       string
-	Type       string
+	New        string
 	ConfigType string
+	Target     string
 	Fallible   bool
 	Fields     []fieldPlan
 	Ports      []string
@@ -215,6 +227,7 @@ func buildPlan(w *writer, wiring Wiring, service string, cells cells) (plan, err
 		Binary:      wiring.Binary,
 		BinaryIdent: rustname.Snake(wiring.Binary),
 		ConfigType:  rustname.Pascal(service) + "Config",
+		concrete:    w.concrete,
 	}
 
 	scripts := append([]cellmanifest.BuildScript{}, merged.BuildScripts...)
@@ -709,7 +722,7 @@ func planCandidate(
 
 	cp := candidatePlan{
 		Name:       name,
-		Type:       entry.Adapter.Type,
+		New:        entry.Adapter.Type + "::new",
 		ConfigType: entry.Adapter.Type + "Config",
 		Fallible:   entry.Adapter.Fallible,
 		Ports:      append([]string{}, entry.Adapter.Ports...),
@@ -719,7 +732,13 @@ func planCandidate(
 		cp.PortVars = append(cp.PortVars, rustname.Snake(port))
 	}
 
-	imports[p.Crate+"::"+entry.Adapter.Module+"::{"+cp.Type+", "+cp.ConfigType+"}"] = true
+	module := p.Crate + "::" + entry.Adapter.Module
+
+	if directory, isConcrete := p.concrete[name]; isConcrete {
+		cp.New, cp.ConfigType, cp.Target = module+"::new", module+"::"+cp.ConfigType, directory.Target
+	} else {
+		imports[module+"::{"+entry.Adapter.Type+", "+cp.ConfigType+"}"] = true
+	}
 
 	for _, field := range sortedFieldNames(entry.Adapter.Config) {
 		declared := entry.Adapter.Config[field]

@@ -1,0 +1,75 @@
+package hexrust_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+)
+
+const programWithConcreteFunctions = "testdata/paste"
+
+func TestTheConcreteFunctionsOfAnAdapterRunBehindTheirPort(t *testing.T) {
+	root := programtest.Copy(t, programWithConcreteFunctions)
+	programtest.Build(t, root)
+
+	for _, arguments := range [][]string{
+		{"test"},
+		{"clippy", "--all-targets", "--", "-D", "warnings"},
+		{"clippy", "--target", "x86_64-pc-windows-gnu", "--", "-D", "warnings"},
+	} {
+		if out, err := cargo(t, root, arguments...); err != nil {
+			t.Fatalf("cargo %s: %v\n%s", strings.Join(arguments, " "), err, out)
+		}
+	}
+
+	programtest.CheckLayers(t, root, targetDir(t))
+
+	place := t.TempDir()
+	if err := os.CopyFS(filepath.Join(place, "sub"), os.DirFS("testdata/paste/src/driver/cli")); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, test := range map[string]struct {
+		arguments []string
+		code      int
+		want      string
+	}{
+		"every type of a function": {
+			[]string{"sort", "--text=a title", "--words=two", "--words=one"}, 0,
+			"a title one two Some(\"a note\") [114, 97, 119] true 7 18446744073709551615\n",
+		},
+		"a setting of the adapter": {
+			[]string{"sort", "--text=a", "--words=a", "--words=b", "--words=c"}, 1,
+			"paste: running sort: calling \"keep\" on the notebook port: keeping more than 2 words\n",
+		},
+		"a changed setting of the adapter": {
+			[]string{"sort", "--text=a", "--words=c", "--words=b", "--words=a", "--notebook-memory-word-limit=3"}, 0,
+			"a a b c ",
+		},
+		"a setting that open refuses": {
+			[]string{"sort", "--text=a", "--notebook-memory-word-limit=-1"}, 1,
+			"paste: building the notebook_memory adapter of paste: calling \"open\" on the notebook port: reading the word limit: ",
+		},
+		"an adapter of this system": {
+			[]string{"count", "sub", "--directory-facts-linux-root=" + place}, 0,
+			filepath.Join(place, "sub") + " holds 2 entries\n",
+		},
+		"an adapter of another system": {
+			[]string{"version"}, 1, "paste: building the adapter clipboard_version_windows: it runs only on windows\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			command := exec.Command(filepath.Join(targetDir(t), "debug", "paste"), test.arguments...)
+			command.Env = []string{"HOME=" + t.TempDir()}
+
+			out, _ := command.CombinedOutput()
+			if code := command.ProcessState.ExitCode(); code != test.code || !strings.Contains(string(out), test.want) {
+				t.Fatalf("the program ends with %d, want %d and the text %q\n%s", code, test.code, test.want, out)
+			}
+		})
+	}
+}

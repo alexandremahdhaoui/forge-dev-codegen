@@ -28,6 +28,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/concretefunctions"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
@@ -40,13 +41,14 @@ const (
 )
 
 type Spec struct {
-	Settings    Parameters
-	Types       []Type
-	Stores      []Store
-	Controllers []Controller
-	KindPorts   []portkinds.Port
-	Errors      []DeclaredError
-	Login       *Login
+	Settings      Parameters
+	Types         []Type
+	Stores        []Store
+	Controllers   []Controller
+	KindPorts     []portkinds.Port
+	ConcretePorts []concretefunctions.Port
+	Errors        []DeclaredError
+	Login         *Login
 }
 
 type document struct {
