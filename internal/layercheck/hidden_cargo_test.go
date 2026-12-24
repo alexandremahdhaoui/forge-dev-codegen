@@ -195,3 +195,12 @@ func TestTwoCopiesOfOneCrateThatShareATargetDirectoryHideNoError(t *testing.T) {
 		t.Fatalf("the planted copy passed: %v %+v", err, failures)
 	}
 }
+
+func TestTheTargetDirectoryExistsBeforeTheRunsOfTheEditorStartTogether(t *testing.T) {
+	root := crate(t, rustlayers.CargoFeatures(), "")
+	cargoThatEndsWith(t, `test -d "$CARGO_TARGET_DIR" || { echo "one cargo replaces the directory of another cargo" >&2; exit 101; }`)
+
+	if err := PrintMessages(context.Background(), filepath.Join(root, "src", "lib.rs"), &strings.Builder{}); err != nil {
+		t.Fatal(err)
+	}
+}
