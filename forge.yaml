@@ -299,11 +299,11 @@ build:
       args: ["build", "--manifest-path", "demo/tui-rust/Cargo.toml"]
 
   - name: gen-demo-memo-cli
-    src: ./demo/memo/src/cli
+    src: ./demo/memo/src/driver/cli
     engine: forge://forge-dev
 
   - name: gen-demo-memo-rest
-    src: ./demo/memo/src/rest
+    src: ./demo/memo/src/driver/rest
     engine: forge://forge-dev
 
   - name: gen-demo-memo
