@@ -2,8 +2,9 @@
 
 use std::fs::{DirBuilder, File, OpenOptions, TryLockError};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 {{ if .Journal -}}
 use {{ .CratePath }}adapter::run_journal::{Journal, Plan{{ if .Restores }}, Restore{{ end }}};
@@ -21,6 +22,9 @@ pub trait Impossible: Send {
     fn send(&self, programs: &Programs) -> Result<(), Cause>;
 }
 {{- end }}
+
+const LONGEST_PREVIEW: Duration = Duration::from_millis(500);
+const PAUSE: Duration = Duration::from_millis(5);
 
 #[derive(Clone)]
 pub struct RunSystem {
@@ -66,7 +70,7 @@ impl RunSystem {
             .mode(0o600)
             .open(&path)
             .map_err(|error| refused(Cause::of(format!("opening {}", quoted_path(&path)), error)))?;
-        match file.try_lock() {
+        match lock_when_no_preview_reads(&file) {
             Ok(()) => {
                 *held = Some(file);
                 Ok(())
@@ -87,8 +91,14 @@ impl RunSystem {
     }
 }
 
-fn another_run_is_active(state_dir: &Path) -> bool {
-    File::open(state_dir.join("lock")).is_ok_and(|file| matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock)))
+fn lock_when_no_preview_reads(file: &File) -> Result<(), TryLockError> {
+    let deadline = Instant::now() + LONGEST_PREVIEW;
+    loop {
+        match file.try_lock() {
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => std::thread::sleep(PAUSE),
+            result => return result,
+        }
+    }
 }
 
 impl Run for RunSystem {
@@ -148,7 +158,9 @@ impl Run for RunSystem {
     }
 
     fn warning(&self) -> Option<String> {
-        if !self.state_dir.is_dir() || another_run_is_active(&self.state_dir) {
+        let lock = File::open(self.state_dir.join("lock"));
+        let is_held = |lock: &File| matches!(lock.try_lock_shared(), Err(TryLockError::WouldBlock));
+        if !self.state_dir.is_dir() || lock.as_ref().is_ok_and(is_held) {
             return None;
         }
 {{- if .Journal }}

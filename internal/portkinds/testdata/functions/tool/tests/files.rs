@@ -4,6 +4,7 @@ use std::fs::{self, Permissions};
 use std::io::Write;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -166,10 +167,10 @@ fn a_kill_at_a_random_time_ends_in_the_state_before_or_after() {
 fn a_crontab_program_that_outlives_the_killed_run_blocks_the_recovery_until_it_ends() {
     let (before, after, _) = states();
     let blocked = Counts::<1>::new();
-    let delays: Vec<u64> = (0..32).map(|number| 40 + number * 20).collect();
+    let delays: Vec<u64> = (0..32).map(|number| 400 + number * 200).collect();
     each(&delays, |delay| {
         let sandbox = Sandbox::new();
-        let mut child = sandbox.apply().env("CRON_DELAY", "0.15").spawn().unwrap();
+        let mut child = sandbox.apply().env("CRON_DELAY", "1.5").spawn().unwrap();
         sleep(Duration::from_millis(*delay));
         child.kill().unwrap();
         child.wait().unwrap();
@@ -612,6 +613,52 @@ fn a_second_run_is_refused_while_the_first_one_works() {
         sandbox.delete();
     });
     println!("REPORT second run refused: {}", trace.len());
+}
+
+#[test]
+fn a_run_waits_for_the_short_lock_of_a_preview() {
+    let sandbox = Sandbox::new();
+    let lock = fs::File::create(sandbox.state.join("lock")).unwrap();
+    lock.try_lock_shared().unwrap();
+    let run = sandbox.apply().spawn().unwrap();
+    sleep(Duration::from_millis(200));
+    drop(lock);
+    let output = run.wait_with_output().unwrap();
+    assert_eq!(code(&output), 0, "{}", text(&output));
+    sandbox.delete();
+}
+
+#[test]
+fn previews_in_a_loop_never_stop_a_run_and_never_report_a_working_run_as_stopped() {
+    let sandbox = Sandbox::new();
+    let working = AtomicBool::new(true);
+    let previews = Counts::<1>::new();
+    let wrong = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..3 {
+            scope.spawn(|| {
+                while working.load(Ordering::SeqCst) {
+                    let shown = text(&finish(sandbox.command(&["warning"])));
+                    previews.add(0);
+                    if shown != "\n" {
+                        wrong.lock().unwrap().push(shown);
+                    }
+                }
+            });
+        }
+        for number in 0..400 {
+            sandbox.list(&[&format!("managed\t0444\t.bashrc\tbashrc {number}")]);
+            let output = finish(sandbox.apply());
+            if code(&output) != 0 {
+                wrong.lock().unwrap().push(text(&output));
+            }
+        }
+        working.store(false, Ordering::SeqCst);
+    });
+    let wrong = wrong.into_inner().unwrap();
+    println!("REPORT runs with previews in a loop: 400 runs, {:?} previews, wrong {}", previews.all(), wrong.len());
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    sandbox.delete();
 }
 
 #[test]
