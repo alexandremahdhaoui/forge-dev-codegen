@@ -109,6 +109,45 @@ func TestAToolWithoutAServerAndWithoutAPortOfAnotherCellNeedsNoAsyncRuntime(t *t
 	}
 }
 
+func TestTheScreenKnowsASecretOfEveryType(t *testing.T) {
+	for kind, want := range map[string]string{
+		"type: string":                           "Screen::new(Some([vec![config.one.clone()]].concat(),))",
+		"type: integer":                          "Screen::new(Some([vec![config.one.to_string()]].concat(),))",
+		"type: boolean":                          "Screen::new(Some(Vec::new()))",
+		"type: string, enum: [calm, loud]":       "Screen::new(Some(Vec::new()))",
+		"type: string, format: duration":         "Screen::new(Some(Vec::new()))",
+		"type: string, default: a, x-env: OTHER": "Screen::new(None)",
+	} {
+		t.Run(kind, func(t *testing.T) {
+			declared := "{ " + kind + ", x-secret: true, description: A }"
+			if strings.Contains(kind, "default") {
+				declared = "{ " + kind + ", description: A }"
+			}
+
+			tool := "parameters:\n  one: " + declared + "\ncommands:\n  greet: { description: Greet, parameters: [one] }\n"
+
+			files, err := generateGreeter(t, "greeter", tool, "binary: greeter\n")
+			if err != nil {
+				t.Fatalf("generating: %v", err)
+			}
+
+			for _, f := range files {
+				if f.Path != "src/bin/zz_generated_greeter.rs" {
+					continue
+				}
+
+				if joined := strings.Join(strings.Fields(f.Content), ""); !strings.Contains(joined, strings.ReplaceAll(want, " ", "")) {
+					t.Errorf("main misses %s\n%s", want, f.Content)
+				}
+
+				return
+			}
+
+			t.Fatal("the generator wrote no main")
+		})
+	}
+}
+
 func TestAToolThatDoesNotFitTheWiringIsRefusedByName(t *testing.T) {
 	for name, test := range map[string]struct {
 		program, wiring, want string
