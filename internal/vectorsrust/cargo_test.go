@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
@@ -338,6 +339,8 @@ func buildCargoWorkspace(t *testing.T, mangleWire func(string) string) (root str
 func runCargo(t *testing.T, root, cargo string, args ...string) ([]byte, error) {
 	t.Helper()
 
+	cargotest.ShareLibraries(t, root)
+
 	cmd := exec.Command(cargo, args...)
 	cmd.Dir = root
 
@@ -356,6 +359,8 @@ func cargoOnPath(t *testing.T) string {
 }
 
 func TestTheGeneratedVectorsPassAgainstTheGeneratedDriverAndAMockedController(t *testing.T) {
+	t.Parallel()
+
 	root, cargo := buildCargoWorkspace(t, nil)
 
 	out, err := runCargo(t, root, cargo, "test", "--workspace")
@@ -369,6 +374,8 @@ func TestTheGeneratedVectorsPassAgainstTheGeneratedDriverAndAMockedController(t 
 }
 
 func TestAGeneratedTestCrateHoldingANoContentCasePassesClippyWithWarningsDenied(t *testing.T) {
+	t.Parallel()
+
 	root, cargo := buildCargoWorkspace(t, nil)
 
 	out, err := runCargo(t, root, cargo, "clippy", "--workspace", "--all-targets", "--", "-D", "warnings")
@@ -436,6 +443,8 @@ const cargoRosterVectors = `{
 }`
 
 func TestARepeatedScalarARepeatedMessageAndAnEmptyListRoundTripThroughTheGeneratedGrpcClientAndDriver(t *testing.T) {
+	t.Parallel()
+
 	cargo := cargoOnPath(t)
 
 	cellFiles, err := grpcrust.Generate([]byte(rosterProto), grpcrust.Options{Service: "songe-roster"})
@@ -498,6 +507,8 @@ func TestARepeatedScalarARepeatedMessageAndAnEmptyListRoundTripThroughTheGenerat
 }
 
 func TestAMangledRequestBodyMappingMakesTheWithPredicateFailTheGeneratedTest(t *testing.T) {
+	t.Parallel()
+
 	mangle := func(content string) string {
 		const original = `impl From<CreateGreetingRequestWire> for CreateGreetingRequest {
     fn from(w: CreateGreetingRequestWire) -> Self {

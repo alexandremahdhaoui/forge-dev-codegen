@@ -408,6 +408,8 @@ func buildSessionCargoWorkspace(t *testing.T) (string, string) {
 }
 
 func TestTheSessionVectorsPassAgainstTheGeneratedSessionCellAndAMockedGate(t *testing.T) {
+	t.Parallel()
+
 	root, cargo := buildSessionCargoWorkspace(t)
 
 	out, err := runCargo(t, root, cargo, "test", "--workspace")

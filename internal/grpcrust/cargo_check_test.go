@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 )
@@ -70,6 +71,8 @@ impl HelloController for HelloControllerImpl {
 `
 
 func TestTheGeneratedCellPassesClippyDenyingWarnings(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Skip("cargo is not on PATH")
@@ -224,6 +227,8 @@ func TestAMessageWithNoFieldsConvertsWithoutAnUnusedBinding(t *testing.T) {
 }
 
 func TestACellCarryingARepeatedScalarARepeatedMessageAndAnEmptyReplyPassesClippyDenyingWarnings(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Skip("cargo is not on PATH")
@@ -273,6 +278,8 @@ func writerUnder(t *testing.T, root string) func(rel, content string) {
 
 func runClippyDenyingWarnings(t *testing.T, cargo, root string) {
 	t.Helper()
+
+	cargotest.ShareLibraries(t, root)
 
 	cmd := exec.Command(cargo, "clippy", "--workspace", "--all-targets", "--", "-D", "warnings")
 	cmd.Dir = root
@@ -381,6 +388,8 @@ impl GreetingController for GreetingControllerImpl {
 `
 
 func TestBothEnginesFillOneCrateAndTheCratePassesClippyDenyingWarnings(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Skip("cargo is not on PATH")

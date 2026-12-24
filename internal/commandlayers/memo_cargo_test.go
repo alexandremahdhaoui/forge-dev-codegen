@@ -23,6 +23,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/sampletool"
@@ -87,6 +88,8 @@ func appendTo(t *testing.T, root, file, text string) {
 func layerFailuresOf(t *testing.T, root string) string {
 	t.Helper()
 
+	cargotest.ShareLibraries(t, root)
+
 	failures, err := layercheck.Check(context.Background(), root)
 	if err != nil {
 		t.Fatalf("checking the layers: %v", err)
@@ -117,6 +120,8 @@ func layoutFindingsOf(t *testing.T, root string) string {
 }
 
 func TestTheDemoToolPassesTheFourLayerRunsAndTheLayoutCheck(t *testing.T) {
+	t.Parallel()
+
 	root := copyOfMemo(t)
 
 	if text := layerFailuresOf(t, root) + layoutFindingsOf(t, root); text != "" {
@@ -125,6 +130,8 @@ func TestTheDemoToolPassesTheFourLayerRunsAndTheLayoutCheck(t *testing.T) {
 }
 
 func TestADriverOfTheDemoToolNeverReachesAnAdapterPort(t *testing.T) {
+	t.Parallel()
+
 	for _, port := range []string{"crate::cli::port::show_reads::ShowReads", "crate::cli::port::run::Run", "crate::port::memo_store::MemoStore"} {
 		root := copyOfMemo(t)
 		appendTo(t, root, "src/cli/driver/zz_generated_show_driver.rs", "\npub type Planted = dyn "+port+";\n")
@@ -145,10 +152,14 @@ func TestADriverOfTheDemoToolNeverReachesAnAdapterPort(t *testing.T) {
 }
 
 func TestAControllerOfTheDemoToolThatWritesAFileItselfIsRefusedWithTheKindThatDoesTheWork(t *testing.T) {
+	t.Parallel()
+
 	const planted = "\npub fn planted() -> std::io::Result<()> {\n    std::fs::write(\"planted\", \"\")\n}\n"
 
 	root := copyOfMemo(t)
 	appendTo(t, root, "src/cli/controller/write_controller.rs", planted)
+
+	cargotest.ShareLibraries(t, root)
 
 	cmd := exec.Command("cargo", "clippy", "--all-targets", "--", "-D", "warnings")
 	cmd.Dir = root
@@ -168,6 +179,8 @@ func TestAControllerOfTheDemoToolThatWritesAFileItselfIsRefusedWithTheKindThatDo
 }
 
 func TestAHandmadeAdapterOfTheDemoToolIsRefused(t *testing.T) {
+	t.Parallel()
+
 	const adapter = `use crate::cli::port::failure::ReadError;
 use crate::cli::port::show_reads::ShowReads;
 use crate::cli::types::run::{FileContent, ReadFile};

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
@@ -150,6 +151,8 @@ func writeLayeredCrate(t *testing.T, controller, driver string) string {
 func refusedLines(t *testing.T, root, file string) map[int]string {
 	t.Helper()
 
+	cargotest.ShareLibraries(t, root)
+
 	var out strings.Builder
 	if err := layercheck.PrintMessages(context.Background(), filepath.Join(root, file), &out); err != nil {
 		t.Fatalf("checking the crate: %v", err)
@@ -192,7 +195,10 @@ func refusedLines(t *testing.T, root, file string) map[int]string {
 }
 
 func TestTheGeneratedFilesOfEveryKindOfACommandPassEveryGateOfTheLayers(t *testing.T) {
+	t.Parallel()
+
 	root := writeLayeredCrate(t, "pub struct PlantedController;\n", "pub struct PlantedDriver;\n")
+	cargotest.ShareLibraries(t, root)
 
 	failures, err := layercheck.Check(context.Background(), root)
 	if err != nil {
@@ -216,6 +222,8 @@ func TestTheGeneratedFilesOfEveryKindOfACommandPassEveryGateOfTheLayers(t *testi
 }
 
 func TestClippyRefusesInAControllerTheWorkOfEveryKindOfACommandAndNamesTheKind(t *testing.T) {
+	t.Parallel()
+
 	kinds := kindsOfTheTool(t)
 	owners := embeddedTable(t).Owners(portkinds.Rust)
 	controller := silenced + "fn planted(file: &std::fs::File) {\n"
@@ -244,6 +252,8 @@ func TestClippyRefusesInAControllerTheWorkOfEveryKindOfACommandAndNamesTheKind(t
 }
 
 func TestTheLayerCheckRefusesTheAdapterAndTheCratesOfEveryKindOfACommandInADriverAndInAController(t *testing.T) {
+	t.Parallel()
+
 	var uses []string
 	for index, kind := range kindsOfTheTool(t) {
 		uses = append(uses, fmt.Sprintf("use crate::adapter::%s as planted_%d;", rustname.Snake(kind), index))

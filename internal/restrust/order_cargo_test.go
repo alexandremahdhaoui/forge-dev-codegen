@@ -284,6 +284,8 @@ fn both_stores_refuse_a_date_time_order_value_not_in_the_fixed_millisecond_form(
 const orderRustTestCount = "test result: ok. 7 passed"
 
 func TestBothStoreAdaptersReadAPageInTheDeclaredOrderAgainstARealSqliteFile(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Fatalf("finding cargo, which this contract runs through and never skips: %v", err)

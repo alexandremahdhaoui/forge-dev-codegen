@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 )
 
 func writeSampleCrate(t *testing.T, table Table) (string, int) {
@@ -63,6 +65,8 @@ func writeSampleCrate(t *testing.T, table Table) (string, int) {
 func runCargo(t *testing.T, root string, args ...string) string {
 	t.Helper()
 
+	cargotest.ShareLibraries(t, root)
+
 	cmd := exec.Command("cargo", args...)
 	cmd.Dir = root
 
@@ -75,6 +79,8 @@ func runCargo(t *testing.T, root string, args ...string) string {
 }
 
 func TestEveryCaseOfEveryKindOfAServerHoldsAgainstTheGeneratedRustAdapter(t *testing.T) {
+	t.Parallel()
+
 	embedded, err := Embedded()
 	if err != nil {
 		t.Fatalf("reading the embedded table: %v", err)

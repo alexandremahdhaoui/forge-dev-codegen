@@ -83,6 +83,8 @@ impl CombatDatagramController for CombatDatagramControllerImpl {
 `
 
 func TestTheClientGateVectorsPassAgainstTheGeneratedSessionCellAndAMockedGate(t *testing.T) {
+	t.Parallel()
+
 	cargo := cargoOnPath(t)
 	root := standUpClientGateCrate(t, worldProto)
 

@@ -169,6 +169,8 @@ func writeGrpcCell(t *testing.T, root, cell, proto, side string) {
 }
 
 func TestARestControllerCallingTwoClientCellsBesideTheCratesOwnGrpcServerCellCompilesAndPassesClippy(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Skip("cargo is not on PATH")

@@ -32,6 +32,8 @@ greeting:
 const hostileTextJSON = `"greeting":"a\rb\\c\"\t\u0001"`
 
 func TestATextOfTheSpecStaysATextInEveryLanguage(t *testing.T) {
+	t.Parallel()
+
 	spec := specOf(hostileTextSpec)
 
 	t.Run(configgen.LangRust, func(t *testing.T) {
@@ -85,6 +87,8 @@ memo_store: { type: string, default: memory }
 `
 
 func TestTheRustLoaderNamesTheKeyAndTheSourceOfAnEmptyOrMissingText(t *testing.T) {
+	t.Parallel()
+
 	bin := buildCrate(t, demoManifest, emptyMain,
 		emitted(t, configgen.LangRust, specOf(strictSpec)+"      required: [apiKey, homeDir]\n"))
 

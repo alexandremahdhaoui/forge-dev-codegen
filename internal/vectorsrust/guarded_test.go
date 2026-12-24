@@ -2,7 +2,6 @@ package vectorsrust_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -238,6 +237,8 @@ func writeCrateRootPorts(write func(rel, content string)) {
 }
 
 func TestTheGeneratedVectorsCarryTheBearerAndReadTheStreamAgainstTheGuardedDriver(t *testing.T) {
+	t.Parallel()
+
 	cargo := cargoOnPath(t)
 
 	restFiles, err := restrust.Generate([]byte(guardedSpec), restrust.Options{Service: "songe-hello"})
@@ -282,10 +283,7 @@ func TestTheGeneratedVectorsCarryTheBearerAndReadTheStreamAgainstTheGuardedDrive
 
 	write("src/rest/controller/greeting_controller.rs", guardedControllerImpl)
 
-	cmd := exec.Command(cargo, "test", "--workspace")
-	cmd.Dir = root
-
-	out, err := cmd.CombinedOutput()
+	out, err := runCargo(t, root, cargo, "test", "--workspace")
 	if err != nil {
 		t.Fatalf("cargo test: %v\n%s", err, out)
 	}

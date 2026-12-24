@@ -153,6 +153,8 @@ func overlayOfTheNewKinds(t *testing.T) string {
 }
 
 func TestANewKindDirectoryReachesTheRestTheUdpAndTheVectorsGeneratorWithNoOtherChange(t *testing.T) {
+	t.Parallel()
+
 	crate := t.TempDir()
 
 	writeFile(t, filepath.Join(crate, "Cargo.toml"), newKindManifest+rustlayers.CargoFeatures())

@@ -750,6 +750,8 @@ func WriteCrateRootPorts(t *testing.T, write func(rel, content string), header s
 }
 
 func TestTheGuardedCellWithBothSidesCompilesOnceTheUserWritesTheControllerImplAndItsStreamedStorePublishesNothingOnDelete(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Skip("cargo is not on PATH")

@@ -73,6 +73,8 @@ impl QuietToolConfig {
 `
 
 func TestACrateWithNoServerBuildsWithoutAnAsyncRuntimeAndReturnsACorrectExitCode(t *testing.T) {
+	t.Parallel()
+
 	root := t.TempDir()
 	write := writeUnder(t, root)
 

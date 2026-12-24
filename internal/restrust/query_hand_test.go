@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -669,6 +670,8 @@ func TestOnlyTheSecretFieldOfTheSecretVerifierAdapterIsMarkedSecretInTheManifest
 }
 
 func TestAControllerHoldingAPortNoBodyReadsYetStillCompiles(t *testing.T) {
+	t.Parallel()
+
 	out, err := clippyOverTheVerifierCell(t, controllerImplLeavingTheVerifierUnread)
 	if err != nil {
 		t.Fatalf("a port the body has not reached yet failed the build, so a crate could never go green until every feature exists: %v\n%s", err, out)
@@ -676,6 +679,8 @@ func TestAControllerHoldingAPortNoBodyReadsYetStillCompiles(t *testing.T) {
 }
 
 func TestAControllerMissingAMethodStillFailsTheBuildSoTheAllowSilencesNothingThatMatters(t *testing.T) {
+	t.Parallel()
+
 	out, err := clippyOverTheVerifierCell(t, controllerImplMissingAMethod)
 	if err == nil {
 		t.Fatalf("a controller missing a method built cleanly, so the allow silenced something that matters:\n%s", out)
@@ -1627,6 +1632,8 @@ func clippyOverTheVerifierCell(t *testing.T, controllerImpl string) (string, err
 
 	write("src/rest/controller/greeting_controller.rs", controllerImpl)
 
+	cargotest.ShareLibraries(t, root)
+
 	cmd := exec.Command(cargo, "clippy", "--workspace", "--all-targets", "--", "-D", "warnings")
 	cmd.Dir = root
 
@@ -1643,6 +1650,8 @@ func clippyOverTheVerifierCell(t *testing.T, controllerImpl string) (string, err
 }
 
 func TestTheQueriedCellWithADeclaredPortCompilesOnceTheUserWritesTheControllerImpl(t *testing.T) {
+	t.Parallel()
+
 	out, err := clippyOverTheVerifierCell(t, queriedGreetingControllerImpl)
 	if err != nil {
 		t.Fatalf("cargo clippy: %v\n%s", err, out)

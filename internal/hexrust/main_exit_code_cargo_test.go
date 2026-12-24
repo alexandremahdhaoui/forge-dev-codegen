@@ -247,7 +247,7 @@ func buildCrate(t *testing.T, root, binary string) string {
 		t.Fatalf("cargo build: %v\n%s", err, out)
 	}
 
-	return filepath.Join(targetDir(t), "debug", binary)
+	return filepath.Join(root, "target", "debug", binary)
 }
 
 func lineNode(t *testing.T) string {
@@ -345,6 +345,8 @@ func sendToTheFirstServer(t *testing.T, binary, line string, args ...string) (in
 }
 
 func TestAServerThatFailsWhileRunningStopsTheProgramWithExitCodeOneAndTheWholeErrorChain(t *testing.T) {
+	t.Parallel()
+
 	binary := lineNode(t)
 
 	servers := map[string][]string{
@@ -369,6 +371,8 @@ func TestAServerThatFailsWhileRunningStopsTheProgramWithExitCodeOneAndTheWholeEr
 }
 
 func TestAServerThatPanicsStopsTheProgramWithExitCodeOne(t *testing.T) {
+	t.Parallel()
+
 	binary := lineNode(t)
 
 	code, stderr := sendToTheFirstServer(t, binary, "panic")
@@ -383,6 +387,8 @@ func TestAServerThatPanicsStopsTheProgramWithExitCodeOne(t *testing.T) {
 }
 
 func TestAProgramWhoseOnlyServerEndsWithoutAnErrorReturnsExitCodeZero(t *testing.T) {
+	t.Parallel()
+
 	binary := lineNode(t)
 
 	code, stderr := sendToTheFirstServer(t, binary, "end", "--driver_spare=false")
@@ -393,6 +399,8 @@ func TestAProgramWhoseOnlyServerEndsWithoutAnErrorReturnsExitCodeZero(t *testing
 }
 
 func TestAnArgumentOfAServiceThatIsNotUTF8IsRefusedByItsPlaceAndNeverPrinted(t *testing.T) {
+	t.Parallel()
+
 	binary := lineNode(t)
 
 	out, err := exec.Command(binary, "--driver_spare=false", "--line_addr=typed\xff").CombinedOutput()
@@ -404,6 +412,8 @@ func TestAnArgumentOfAServiceThatIsNotUTF8IsRefusedByItsPlaceAndNeverPrinted(t *
 }
 
 func TestAServerThatCannotStartReturnsExitCodeOneAndTheWholeErrorChain(t *testing.T) {
+	t.Parallel()
+
 	binary := lineNode(t)
 
 	taken, err := net.Listen("tcp", "127.0.0.1:0")

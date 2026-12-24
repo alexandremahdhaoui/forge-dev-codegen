@@ -25,9 +25,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
@@ -64,7 +66,49 @@ func read(t *testing.T, path string) string {
 	return string(content)
 }
 
+var builtMemo struct {
+	once    sync.Once
+	root    string
+	program string
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+
+	if builtMemo.root != "" {
+		_ = os.RemoveAll(builtMemo.root)
+	}
+
+	os.Exit(code)
+}
+
+func programsOfMemo(t *testing.T) string {
+	t.Helper()
+
+	builtMemo.once.Do(func() {
+		root, err := os.MkdirTemp("", "memo")
+		if err != nil {
+			t.Fatalf("creating the directory of the test tool: %v", err)
+		}
+
+		builtMemo.root = root
+		builtMemo.program = build(t, memoCrateIn(t, root))
+	})
+
+	if builtMemo.program == "" {
+		t.Fatal("the test tool does not build, another test holds the reason")
+	}
+
+	return builtMemo.program
+}
+
 func memoCrate(t *testing.T) string {
+	t.Helper()
+
+	return memoCrateIn(t, t.TempDir())
+}
+
+func memoCrateIn(t *testing.T, root string) string {
 	t.Helper()
 
 	const demo = "../../demo/memo"
@@ -73,8 +117,6 @@ func memoCrate(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("generating the server cell: %v", err)
 	}
-
-	root := t.TempDir()
 
 	for _, path := range []string{
 		"Cargo.toml", "wiring.yaml", "src/cli/cli.yaml", "e2e/zz_generated_cases.rs", "src/cli/controller/show_controller.rs",
@@ -160,6 +202,8 @@ func cargo(t *testing.T, root string, args ...string) string {
 		t.Skip("cargo is not on PATH")
 	}
 
+	cargotest.ShareLibraries(t, root)
+
 	cmd := exec.Command(program, args...)
 	cmd.Dir = root
 
@@ -180,13 +224,12 @@ type memo struct {
 func buildMemo(t *testing.T) memo {
 	t.Helper()
 
-	return memo{binary: filepath.Join(build(t, memoCrate(t)), "memo")}
+	return memo{binary: filepath.Join(programsOfMemo(t), "memo")}
 }
 
 func build(t *testing.T, root string) string {
 	t.Helper()
 
-	t.Setenv("CARGO_TARGET_DIR", filepath.Join(root, "target"))
 	cargo(t, root, "clippy", "--all-targets", "--", "-D", "warnings")
 
 	if out := cargo(t, root, "build"); strings.Contains(out, "warning") {
@@ -342,8 +385,9 @@ func TestADriverSeesOnlyControllersAndAControllerSeesNoDriver(t *testing.T) {
 }
 
 func TestAControllerRefusesOnlyWithADeclaredError(t *testing.T) {
+	t.Parallel()
+
 	root := memoCrate(t)
-	t.Setenv("CARGO_TARGET_DIR", filepath.Join(root, "target"))
 	cargo(t, root, "check", "--lib")
 
 	const (
@@ -378,6 +422,8 @@ func TestAControllerRefusesOnlyWithADeclaredError(t *testing.T) {
 }
 
 func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
+	t.Parallel()
+
 	tool := buildMemo(t)
 
 	t.Run("a command reads what the server stored", func(t *testing.T) {
@@ -672,7 +718,9 @@ Options:
 }
 
 func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
-	m := memo{binary: filepath.Join(build(t, memoCrate(t)), "examples", "driver"), home: t.TempDir()}
+	t.Parallel()
+
+	m := memo{binary: filepath.Join(programsOfMemo(t), "examples", "driver"), home: t.TempDir()}
 
 	write(t, m.home, "old", "same\nold\nsame\n")
 	write(t, m.home, "new", "same\nnew\nsame\n")
@@ -750,7 +798,9 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 }
 
 func TestAnEditBetweenTheReadOfTheControllerAndTheCheckIsNeverLost(t *testing.T) {
-	binary := filepath.Join(build(t, memoCrate(t)), "examples", "edited_meanwhile")
+	t.Parallel()
+
+	binary := filepath.Join(programsOfMemo(t), "examples", "edited_meanwhile")
 
 	const line = "written by another program\n"
 
@@ -784,6 +834,8 @@ func TestAnEditBetweenTheReadOfTheControllerAndTheCheckIsNeverLost(t *testing.T)
 }
 
 func TestAToolThatOnlyReadsHidesEveryKindOfSecret(t *testing.T) {
+	t.Parallel()
+
 	root := toolCrate(t, t.TempDir(), "greeter", "Greet a guest", nil)
 	m := memo{binary: filepath.Join(build(t, root), "greeter"), home: t.TempDir()}
 

@@ -109,6 +109,8 @@ fn the_memory_store_publishes_a_put_line_under_its_chat_id_and_never_under_its_l
 const feedRustTestCount = "2 passed"
 
 func TestAChatLineStoredByLineIdIsPublishedUnderItsChatIdThroughBothStoreAdapters(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Fatalf("finding cargo, which this contract runs through and never skips: %v", err)

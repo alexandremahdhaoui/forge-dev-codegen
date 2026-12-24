@@ -776,6 +776,8 @@ func standUpTheSessionCell(t *testing.T) (string, string) {
 }
 
 func TestTheGeneratedSessionCellGatesAHelloFollowsThePeerAndPushesOnTick(t *testing.T) {
+	t.Parallel()
+
 	cargo, root := standUpTheSessionCell(t)
 
 	runCargo(t, cargo, root, "test", "--workspace")

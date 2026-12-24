@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 )
 
@@ -439,6 +440,8 @@ async fn a_padded_value_inside_its_bounds_reaches_the_controller_trimmed() {
 `
 
 func TestTheGeneratedRouterRefusesAValueOutsideItsBoundsAsValidationAndNeverCallsTheController(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Fatalf("this test drives the generated router through cargo and cargo is not on PATH: %v", err)
@@ -475,6 +478,8 @@ func TestTheGeneratedRouterRefusesAValueOutsideItsBoundsAsValidationAndNeverCall
 
 	write("src/rest/controller/account_controller.rs", boundedControllerImpl)
 	write("tests/bounds.rs", boundedRouterTest)
+
+	cargotest.ShareLibraries(t, root)
 
 	cmd := exec.Command(cargo, "test", "--test", "bounds")
 	cmd.Dir = root

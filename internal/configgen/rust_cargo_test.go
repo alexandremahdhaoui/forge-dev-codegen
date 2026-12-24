@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 )
 
@@ -112,6 +113,8 @@ func main() {
 `
 
 func TestASpecWithNoKeyGivesALoaderThatStillRefusesAnUnknownFlag(t *testing.T) {
+	t.Parallel()
+
 	for name, spec := range map[string]string{
 		"no properties":    "components:\n  schemas:\n    Spec:\n      type: object\n",
 		"empty properties": "components:\n  schemas:\n    Spec:\n      type: object\n      properties: {}\n",
@@ -186,13 +189,12 @@ func buildCrate(t *testing.T, manifest, main, config string) string {
 		"src/config.rs": config,
 	})
 
-	target := filepath.Join(root, "target")
-	env := []string{"CARGO_TARGET_DIR=" + target}
+	cargotest.ShareLibraries(t, root)
 
-	run(t, root, env, "cargo", "clippy", "--all-targets", "--", "-D", "warnings")
-	run(t, root, env, "cargo", "build")
+	run(t, root, nil, "cargo", "clippy", "--all-targets", "--", "-D", "warnings")
+	run(t, root, nil, "cargo", "build")
 
-	return filepath.Join(target, "debug", "demo")
+	return filepath.Join(root, "target", "debug", "demo")
 }
 
 type demoRun struct {
@@ -253,6 +255,8 @@ func (r demoRun) check(t *testing.T, bin string) {
 }
 
 func TestTheRustLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
+	t.Parallel()
+
 	bin := buildDemo(t)
 
 	for _, run := range []demoRun{

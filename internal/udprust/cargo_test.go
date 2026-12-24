@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 )
 
@@ -407,6 +408,8 @@ func standUpTheCell(t *testing.T) (string, string) {
 func runCargo(t *testing.T, cargo, root string, args ...string) {
 	t.Helper()
 
+	cargotest.ShareLibraries(t, root)
+
 	cmd := exec.Command(cargo, args...)
 	cmd.Dir = root
 
@@ -426,23 +429,31 @@ func runCargo(t *testing.T, cargo, root string, args ...string) {
 }
 
 func TestTheGeneratedCellPassesCargoCheck(t *testing.T) {
+	t.Parallel()
+
 	cargo, root := standUpTheCell(t)
 
 	runCargo(t, cargo, root, "check", "--workspace", "--all-targets")
 }
 
 func TestTheGeneratedDriverAndClientRoundTripOneDatagramOverALoopbackSocket(t *testing.T) {
+	t.Parallel()
+
 	cargo, root := standUpTheCell(t)
 
 	runCargo(t, cargo, root, "test", "--workspace")
 }
 
 func TestDeletingTheControllerImplFailsTheBuildAndNamesTheFile(t *testing.T) {
+	t.Parallel()
+
 	cargo, root := standUpTheCell(t)
 
 	if err := os.Remove(filepath.Join(root, "src", "udp", "controller", "hello_datagram_controller.rs")); err != nil {
 		t.Fatalf("removing the controller impl: %v", err)
 	}
+
+	cargotest.ShareLibraries(t, root)
 
 	cmd := exec.Command(cargo, "check", "--workspace")
 	cmd.Dir = root

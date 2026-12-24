@@ -22,6 +22,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -473,6 +474,8 @@ impl GreetingController for GreetingControllerImpl {
 `
 
 func TestTheGeneratedCellCompilesOnceTheUserWritesTheControllerImpl(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Skip("cargo is not on PATH")
@@ -510,6 +513,8 @@ func TestTheGeneratedCellCompilesOnceTheUserWritesTheControllerImpl(t *testing.T
 	}
 
 	write("src/rest/controller/greeting_controller.rs", cellGreetingControllerImpl)
+
+	cargotest.ShareLibraries(t, root)
 
 	cmd := exec.Command(cargo, "check", "--workspace", "--all-targets")
 	cmd.Dir = root

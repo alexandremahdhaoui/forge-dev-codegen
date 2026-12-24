@@ -94,6 +94,8 @@ impl SongeHelloConfig {
 `
 
 func TestACrateWithTheSecretAndTheClientTicketVerifierAndAnIdentityClientCellCompilesAndPassesClippy(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Fatalf("this proof runs cargo and never skips, and cargo is not on PATH: %v", err)

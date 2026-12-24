@@ -6,10 +6,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 )
 
 const nodeCrateManifest = `[workspace]
@@ -185,36 +186,6 @@ fn parse_boolean(key: &str, value: &str) -> Result<bool, ConfigError> {
 }
 `
 
-var (
-	sharedTargetOnce sync.Once
-	sharedTargetDir  string
-)
-
-func TestMain(m *testing.M) {
-	code := m.Run()
-
-	if sharedTargetDir != "" {
-		_ = os.RemoveAll(sharedTargetDir)
-	}
-
-	os.Exit(code)
-}
-
-func targetDir(t *testing.T) string {
-	t.Helper()
-
-	sharedTargetOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "hexrust-cargo-target")
-		if err != nil {
-			t.Fatalf("making the shared cargo target directory: %v", err)
-		}
-
-		sharedTargetDir = dir
-	})
-
-	return sharedTargetDir
-}
-
 func standUpTheNodeCrate(t *testing.T) (string, string) {
 	t.Helper()
 
@@ -256,9 +227,10 @@ func standUpTheNodeCrate(t *testing.T) (string, string) {
 func runCargo(t *testing.T, cargo, root string, args ...string) (string, error) {
 	t.Helper()
 
+	cargotest.ShareLibraries(t, root)
+
 	cmd := exec.Command(cargo, args...)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+targetDir(t))
 
 	out, err := cmd.CombinedOutput()
 
@@ -277,6 +249,8 @@ func skipOnNetwork(t *testing.T, out string, err error) {
 }
 
 func TestTheGeneratedNodeCrateCompilesOnceTheUserWritesItsFourFiles(t *testing.T) {
+	t.Parallel()
+
 	cargo, root := standUpTheNodeCrate(t)
 
 	out, err := runCargo(t, cargo, root, "build", "--workspace", "--all-targets")
@@ -287,6 +261,8 @@ func TestTheGeneratedNodeCrateCompilesOnceTheUserWritesItsFourFiles(t *testing.T
 }
 
 func TestDeletingTheControllerImplFailsTheBuildWithE0583NamingTheFile(t *testing.T) {
+	t.Parallel()
+
 	cargo, root := standUpTheNodeCrate(t)
 
 	if err := os.Remove(filepath.Join(root, "src", "rest", "controller", "greeting_controller.rs")); err != nil {
@@ -308,6 +284,8 @@ func TestDeletingTheControllerImplFailsTheBuildWithE0583NamingTheFile(t *testing
 }
 
 func TestRemovingOneControllerMethodFailsTheBuildWithE0046(t *testing.T) {
+	t.Parallel()
+
 	cargo, root := standUpTheNodeCrate(t)
 
 	stripped := `use crate::udp::controller::{
@@ -342,6 +320,8 @@ fn unused(request: Echo, context: &Context) -> Result<Echo, HelloDatagramControl
 }
 
 func TestAUserFileWithNoImplBlockFailsTheBuildNamingTheTrait(t *testing.T) {
+	t.Parallel()
+
 	cargo, root := standUpTheNodeCrate(t)
 
 	empty := `use crate::rest::controller::{
@@ -386,10 +366,12 @@ func nodeBinary(t *testing.T, cargo, root string) string {
 		t.Fatalf("cargo build: %v\n%s", err, out)
 	}
 
-	return filepath.Join(targetDir(t), "debug", "songe-hello-node")
+	return filepath.Join(root, "target", "debug", "songe-hello-node")
 }
 
 func TestAnUnknownPortValueFailsAtRunTimeNamingEveryCandidate(t *testing.T) {
+	t.Parallel()
+
 	cargo, root := standUpTheNodeCrate(t)
 	binary := nodeBinary(t, cargo, root)
 
@@ -409,6 +391,8 @@ func TestAnUnknownPortValueFailsAtRunTimeNamingEveryCandidate(t *testing.T) {
 }
 
 func TestADisabledUdpDriverStartsTheNodeWithNoUdpSocket(t *testing.T) {
+	t.Parallel()
+
 	cargo, root := standUpTheNodeCrate(t)
 	binary := nodeBinary(t, cargo, root)
 

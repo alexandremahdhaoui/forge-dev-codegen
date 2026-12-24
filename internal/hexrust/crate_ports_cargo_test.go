@@ -166,6 +166,8 @@ drivers:
 }
 
 func TestTwoRestCellsShareTheCrateRootPortsAndTheCrateCompiles(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Skip("cargo is not on PATH")
@@ -263,6 +265,8 @@ fn the_loader_loads_with_every_waiting_key_unset_while_the_choice_names_another_
 `
 
 func TestTheGeneratedRustLoaderRefusesAWaitingKeyOnlyWhileItsPortChoiceNamesItsAdapter(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Fatalf("this proof runs cargo and never skips, and cargo is not on PATH: %v", err)
@@ -333,6 +337,8 @@ fn the_authentication_controller_keeps_every_cause_of_a_failed_ticket_check() {
 `
 
 func TestTheAuthenticationControllerOfARestCellKeepsEveryCauseOfAFailedTicketCheck(t *testing.T) {
+	t.Parallel()
+
 	root, spec := standUpTwoRestCellCrate(t)
 	write := writeUnder(t, root)
 

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 )
@@ -108,6 +109,8 @@ async fn ` + everyMemberTestName + `() {
 }
 
 func TestAGeneratedClientCallingAGeneratedDriverGetsBackTheArmTheControllerRefusedWithForEveryMember(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Fatalf("this proof runs cargo and never skips, and cargo is not on PATH: %v", err)
@@ -135,6 +138,8 @@ func TestAGeneratedClientCallingAGeneratedDriverGetsBackTheArmTheControllerRefus
 
 	write("src/grpc/controller/hello_controller.rs", everyMemberControllerImpl())
 	write("tests/every_member.rs", everyMemberRustTest())
+
+	cargotest.ShareLibraries(t, root)
 
 	cmd := exec.Command(cargo, "test", "--test", "every_member")
 	cmd.Dir = root

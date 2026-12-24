@@ -51,6 +51,8 @@ fn main() {
 `
 
 func TestEveryCommandLoadsOnlyTheKeysThatItUses(t *testing.T) {
+	t.Parallel()
+
 	bin := buildCrate(t, demoManifest, commandMain, emitted(t, configgen.LangRust, specOf(commandProperties)+commandSpec))
 
 	for _, run := range []secretRun{

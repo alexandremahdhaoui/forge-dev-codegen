@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 )
 
@@ -646,6 +647,8 @@ async fn a_rejection_whose_body_cannot_be_read_fails_by_name_and_never_answers_a
 `
 
 func TestAClientRejectionWhoseBodyCannotBeReadFailsByNameAndNeverAnswersAnEmptyString(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Fatalf("finding cargo, which this contract runs through and never skips: %v", err)
@@ -666,6 +669,8 @@ func TestAClientRejectionWhoseBodyCannotBeReadFailsByNameAndNeverAnswersAnEmptyS
 }
 
 func TestTheJwksVerifierHoldsItsContractAgainstALocalKeySet(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Fatalf("finding cargo, which this contract runs through and never skips: %v", err)
@@ -745,6 +750,8 @@ func writeJwksCrate(t *testing.T) string {
 
 func mustCargo(t *testing.T, cargo, root string, args ...string) string {
 	t.Helper()
+
+	cargotest.ShareLibraries(t, root)
 
 	cmd := exec.Command(cargo, args...)
 	cmd.Dir = root

@@ -101,6 +101,8 @@ impl SongeHelloConfig {
 `
 
 func TestARestControllerHoldingTheGrpcCellsClientPortCompilesAndPassesClippy(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Skip("cargo is not on PATH")

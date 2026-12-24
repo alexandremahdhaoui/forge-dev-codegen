@@ -118,6 +118,8 @@ impl SongeHelloConfig {
 `
 
 func TestAHelperReturningAPortErrorIsCalledWithQuestionMarkFromARestAGrpcAndAUdpControllerAndPassesClippy(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Fatalf("this proof runs cargo clippy and never skips, and cargo is not on PATH: %v", err)

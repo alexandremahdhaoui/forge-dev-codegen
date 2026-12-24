@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 )
 
@@ -310,6 +311,8 @@ fn both_stores_accept_a_row_that_overwrites_itself_under_its_own_key() {
 `
 
 func TestBothStoreAdaptersHoldTheirContractAgainstARealSqliteFile(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Skip("cargo is not on PATH")
@@ -354,6 +357,8 @@ func TestBothStoreAdaptersHoldTheirContractAgainstARealSqliteFile(t *testing.T) 
 
 func runCargo(t *testing.T, cargo, root string, args ...string) {
 	t.Helper()
+
+	cargotest.ShareLibraries(t, root)
 
 	cmd := exec.Command(cargo, args...)
 	cmd.Dir = root

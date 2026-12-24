@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
@@ -218,7 +219,7 @@ func standUpTheLayeredCrate(t *testing.T) string {
 		t.Fatal(err)
 	}
 
-	t.Setenv("CARGO_TARGET_DIR", targetDir(t))
+	cargotest.ShareLibraries(t, root)
 
 	return root
 }
@@ -262,6 +263,8 @@ func errorsOfTheEditorCommand(t *testing.T, root string) []cargoError {
 }
 
 func TestTheGeneratedCrateKeepsItsLayersApart(t *testing.T) {
+	t.Parallel()
+
 	root := standUpTheLayeredCrate(t)
 
 	failures, err := layercheck.Check(context.Background(), root)
@@ -279,6 +282,8 @@ func TestTheGeneratedCrateKeepsItsLayersApart(t *testing.T) {
 }
 
 func TestNoFormOfAForbiddenUseBetweenTwoLayersPasses(t *testing.T) {
+	t.Parallel()
+
 	root := standUpTheLayeredCrate(t)
 	plants := plantEveryForbiddenUse(t, root)
 
@@ -409,6 +414,8 @@ std::io::pipe()
 println!("x")`
 
 func TestClippyRefusesEveryForbiddenCallInAController(t *testing.T) {
+	t.Parallel()
+
 	root := standUpTheLayeredCrate(t)
 	calls := strings.Split(forbiddenCalls, "\n")
 

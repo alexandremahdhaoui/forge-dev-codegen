@@ -282,6 +282,8 @@ fn a_failed_sqlite_page_of_every_fight_names_the_fight_store_in_every_error_of_i
 const everyRowRustTestCount = "test result: ok. 7 passed"
 
 func TestAStoreOnlyCellWithAPageAllLookupCompilesAndPassesClippyAndPagesEveryRowInSqliteAndMemory(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Fatalf("finding cargo, which this contract runs through and never skips: %v", err)

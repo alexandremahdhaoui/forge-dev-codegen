@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -195,6 +196,8 @@ fn a_runtime_world_error_is_the_gate_error() {
 `
 
 func TestASessionCellWithAClientGateAndAWorldClientCellCompilesAndPassesClippy(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Fatalf("this proof runs cargo and never skips, and cargo is not on PATH: %v", err)
@@ -225,6 +228,7 @@ func TestASessionCellWithAClientGateAndAWorldClientCellCompilesAndPassesClippy(t
 	write("src/lib.rs", clientGateLib)
 	write("src/udp/controller/combat_datagram_controller.rs", clientGateControllerImpl)
 	write("tests/client_gate.rs", clientGateRustTest)
+	cargotest.ShareLibraries(t, root)
 
 	for _, args := range [][]string{
 		{"clippy", "--all-targets", "--", "-D", "warnings"},

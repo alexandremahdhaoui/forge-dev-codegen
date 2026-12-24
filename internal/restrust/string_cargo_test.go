@@ -129,6 +129,8 @@ impl AddressController for AddressControllerImpl {
 `
 
 func TestARestControllerHoldingEightPortsPassesClippyDenyingWarningsWithNoAllowBecauseItsConstructorTakesOnePortsStruct(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Skip("cargo is not on PATH")
@@ -168,6 +170,8 @@ impl AddressController for AddressControllerImpl {
 `
 
 func TestARestControllerHoldingNoPortPassesClippyDenyingWarnings(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Skip("cargo is not on PATH")
@@ -221,6 +225,8 @@ func writeAddressCrate(t *testing.T, spec, controllerImpl string) string {
 }
 
 func TestTheSettingStringAdapterAnswersTheValueItsConfigurationNamed(t *testing.T) {
+	t.Parallel()
+
 	cargo, err := exec.LookPath("cargo")
 	if err != nil {
 		t.Skip("cargo is not on PATH")
