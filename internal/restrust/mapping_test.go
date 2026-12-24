@@ -75,10 +75,11 @@ func TestADifferenceBetweenTheDocumentAndTheControllerIsRefusedUnlessTheMappingE
 
 func TestAMethodThatChangesSomethingIsRefusedInADriver(t *testing.T) {
 	root := programtest.Copy(t, program)
-	programtest.Change(t, root, callsFile, "    methods:\n      put: { input: PutPlayer, answer: Player }", "    ports: [{ kind: writeFile, name: PlayerFile, changes: true }]\n    methods:\n      put: { input: PutPlayer, changes: true }")
+	programtest.Change(t, root, callsFile, "    methods:\n      put: { input: PutPlayer, answer: Player }", "    ports: [{ kind: writeFile, spec: { directory: homeDir } }]\n    methods:\n      put: { input: PutPlayer, changes: true }")
+	programtest.Change(t, root, callsFile, "types:\n", "settings:\n  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }\ntypes:\n")
 
 	_, err := programtest.GenerateCell(t, root, "driver/players")
-	if err == nil || !strings.Contains(err.Error(), "changes") {
+	if err == nil || !strings.Contains(err.Error(), "only a command can show the changes") {
 		t.Fatalf("a method that changes something was accepted: %v", err)
 	}
 }

@@ -42,12 +42,12 @@ func TestTheDocumentDecidesBetweenTheVectorsOfAServiceAndTheCasesOfATool(t *test
 
 func TestEveryInputThatTheGeneratorDoesNotReadIsRefusedByName(t *testing.T) {
 	for want, change := range map[string]func(*GenerateInput){
-		"vectors-rust fills the vectors cell only":           func(input *GenerateInput) { input.Kind = "hexagonal" },
-		"vectors-rust generates rust only":                   func(input *GenerateInput) { input.Language = "go" },
-		"wiring.specPath names no file":                      func(input *GenerateInput) { input.WiringSpec = "" },
-		"each driver names its own document":                 func(input *GenerateInput) { input.OpenapiSpec = "openapi: 3.1.0" },
-		"proto have no meaning here":                         func(input *GenerateInput) { input.ProtoSpec = "syntax = \"proto3\";" },
-		"layout.crateDir has no meaning here":                func(input *GenerateInput) { input.Layout = map[string]interface{}{"restCell": "rest", "crateDir": "."} },
+		"vectors-rust fills the vectors cell only":                         func(input *GenerateInput) { input.Kind = "hexagonal" },
+		"vectors-rust generates rust only":                                 func(input *GenerateInput) { input.Language = "go" },
+		"wiring.specPath names no file":                                    func(input *GenerateInput) { input.WiringSpec = "" },
+		"each driver names its own document":                               func(input *GenerateInput) { input.OpenapiSpec = "openapi: 3.1.0" },
+		"proto have no meaning here":                                       func(input *GenerateInput) { input.ProtoSpec = "syntax = \"proto3\";" },
+		"layout.crateDir has no meaning here":                              func(input *GenerateInput) { input.Layout = map[string]interface{}{"restCell": "rest", "crateDir": "."} },
 		"holds U+202E, a character that changes the direction of the text": func(input *GenerateInput) { input.Name = "a\u202eb" },
 	} {
 		input := inputOf(t, "greeter", service, "vectors.yaml")

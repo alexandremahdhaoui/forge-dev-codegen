@@ -33,6 +33,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorsrust"
 )
 
@@ -131,6 +132,13 @@ func GenerateCell(t *testing.T, root, name string) (map[string]string, error) {
 		return files, err
 	case "grpc":
 		emitted, err := grpcrust.Generate([]byte(Read(t, cellDir, c.Proto.SpecPath)), grpcrust.Options{SrcDir: cellDir, Layout: c.Layout})
+		for _, f := range emitted {
+			files[filepath.Join(directory, f.Path)] = f.Content
+		}
+
+		return files, err
+	case "udp":
+		emitted, err := udprust.Generate([]byte(Read(t, cellDir, c.Proto.SpecPath)), udprust.Options{SrcDir: cellDir, Layout: c.Layout})
 		for _, f := range emitted {
 			files[filepath.Join(directory, f.Path)] = f.Content
 		}

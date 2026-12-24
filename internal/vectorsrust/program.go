@@ -31,6 +31,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -38,10 +39,12 @@ import (
 const (
 	kindRest = "rest"
 	kindGrpc = "grpc"
+	kindUdp  = "udp"
 
-	prefixOfAnRpc  = "grpc_"
-	cellConfigFile = "forge-dev.yaml"
-	filler         = "a vector"
+	prefixOfAnRpc     = "grpc_"
+	prefixOfADatagram = "udp_"
+	cellConfigFile    = "forge-dev.yaml"
+	filler            = "a vector"
 )
 
 type cellConfig struct {
@@ -66,6 +69,8 @@ type driver struct {
 	service    *grpcrust.Service
 	protocol   string
 	rpcs       map[string]grpcrust.Rpc
+	hello      string
+	source     string
 }
 
 type program struct {
@@ -109,7 +114,7 @@ func readProgram(root, service string) (program, error) {
 	}
 
 	if len(p.drivers) == 0 {
-		return program{}, fmt.Errorf("%s holds no cell of the kind %s or %s, so no vector can run", goldenpath.DriverDirectory, kindRest, kindGrpc)
+		return program{}, fmt.Errorf("%s holds no cell of the kind %s, %s or %s, so no vector can run", goldenpath.DriverDirectory, kindRest, kindGrpc, kindUdp)
 	}
 
 	return p, nil
@@ -126,13 +131,15 @@ func (p program) readDriver(directory string) (driver, bool, error) {
 		return driver{}, false, fmt.Errorf("parsing %s: %w", cellConfigFile, err)
 	}
 
-	d := driver{kind: config.Kind, cell: filepath.Base(directory)}
+	d, layout := driver{kind: config.Kind, cell: filepath.Base(directory)}, wire.Layout{}
 
 	switch config.Kind {
 	case kindRest:
 		err = d.readOperations(filepath.Join(directory, config.OpenAPI.SpecPath))
 	case kindGrpc:
-		err = d.readRpcs(filepath.Join(directory, config.Proto.SpecPath))
+		err = d.readRpcs(filepath.Join(directory, config.Proto.SpecPath), grpcrust.Parse)
+	case kindUdp:
+		err = d.readRpcs(filepath.Join(directory, config.Proto.SpecPath), d.parseDatagrams)
 	default:
 		return driver{}, false, nil
 	}
@@ -141,7 +148,12 @@ func (p program) readDriver(directory string) (driver, bool, error) {
 		return driver{}, false, err
 	}
 
-	layout, err := wire.ReadLayout(config.Layout, directory)
+	if config.Kind == kindUdp {
+		d.hello, layout, err = udprust.ReadLayout(config.Layout, directory)
+	} else {
+		layout, err = wire.ReadLayout(config.Layout, directory)
+	}
+
 	if err != nil {
 		return driver{}, false, err
 	}
@@ -175,13 +187,24 @@ func (d *driver) readOperations(file string) error {
 	return nil
 }
 
-func (d *driver) readRpcs(file string) error {
+func (d *driver) parseDatagrams(document []byte) (*grpcrust.Spec, error) {
+	spec, err := udprust.Parse(document)
+	if err != nil {
+		return nil, err
+	}
+
+	d.source, err = udprust.WireOf(spec)
+
+	return spec, err
+}
+
+func (d *driver) readRpcs(file string, parse func([]byte) (*grpcrust.Spec, error)) error {
 	source, err := os.ReadFile(file)
 	if err != nil {
 		return fmt.Errorf("reading the proto document: %w", err)
 	}
 
-	spec, err := grpcrust.Parse(source)
+	spec, err := parse(source)
 	if err != nil {
 		return err
 	}
@@ -203,20 +226,38 @@ func (d *driver) readRpcs(file string) error {
 func (d driver) module() string { return "support::" + d.cell + "_messages" }
 
 func (d driver) surface() []string {
-	if d.kind == kindGrpc {
-		return slices.Sorted(maps.Keys(d.rpcs))
+	if d.kind == kindRest {
+		return slices.Sorted(maps.Keys(d.operations))
 	}
 
-	return slices.Sorted(maps.Keys(d.operations))
+	return slices.Sorted(maps.Keys(d.rpcs))
+}
+
+func (d driver) operationOf(name string) string {
+	switch d.kind {
+	case kindGrpc:
+		return prefixOfAnRpc + name
+	case kindUdp:
+		return prefixOfADatagram + rustname.Snake(name)
+	default:
+		return name
+	}
+}
+
+func (d driver) rpcOf(operation string) grpcrust.Rpc {
+	for name, rpc := range d.rpcs {
+		if d.operationOf(name) == operation {
+			return rpc
+		}
+	}
+
+	return grpcrust.Rpc{}
 }
 
 func (d driver) vectorNames() []string {
 	names := d.surface()
-
-	if d.kind == kindGrpc {
-		for i := range names {
-			names[i] = prefixOfAnRpc + names[i]
-		}
+	for i := range names {
+		names[i] = d.operationOf(names[i])
 	}
 
 	return names
@@ -248,24 +289,29 @@ func (p program) driverOf(operation string) (driver, error) {
 func (p program) testOf(d driver, v vector) (testView, error) {
 	test := testView{Name: v.Case, Kind: d.kind, Driver: p.crate + "::driver::" + d.cell}
 
-	if d.kind == kindGrpc {
+	switch d.kind {
+	case kindGrpc:
 		return p.callOf(test, d, v)
+	case kindUdp:
+		return p.datagramOf(test, d, v)
+	default:
+		return p.requestOf(test, d, v)
 	}
-
-	return p.requestOf(test, d, v)
 }
 
-func (p program) controllersOf(d driver, call wire.BoundCall, called controllerView, login string) []controllerView {
+func (p program) controllersOf(d driver, login string, expected ...expectation) []controllerView {
 	views := make([]controllerView, 0, len(d.traits))
 
 	for _, trait := range d.traits {
 		v := controllerView{Trait: trait, Ident: rustname.Snake(trait)}
-
-		switch trait {
-		case call.Controller.Name + "Controller":
-			v.Method, v.Arguments, v.Checks, v.Answer, v.Never = call.Method.Ident, called.Arguments, called.Checks, called.Answer, called.Never
-		case controllers.AuthenticationTrait:
+		if trait == controllers.AuthenticationTrait {
 			v.Login = login
+		}
+
+		for _, e := range expected {
+			if e.Trait == trait {
+				v.Expected = append(v.Expected, e)
+			}
 		}
 
 		views = append(views, v)
@@ -323,23 +369,23 @@ func (p program) typePath(name string) string {
 	return p.crate + "::types::" + rustname.Snake(name) + "::" + name
 }
 
-func (p program) argumentsOf(m controllers.Method, subject, input string) controllerView {
-	v := controllerView{}
+func (p program) calledWith(call wire.BoundCall, subject, input string) expectation {
+	e := expectationOf(call)
 	names := []string{}
 
-	if m.Subject {
+	if call.Method.Subject {
 		names = append(names, "subject")
-		v.Checks = append(v.Checks, "assert_eq!(subject.id, "+configgen.Quote(subject)+");")
+		e.Checks = append(e.Checks, "assert_eq!(subject.id, "+configgen.Quote(subject)+");")
 	}
 
-	if m.Input != "" {
+	if call.Method.Input != "" {
 		names = append(names, "input")
-		v.Checks = append(v.Checks, "assert_eq!(input, "+input+");")
+		e.Checks = append(e.Checks, "assert_eq!(input, "+input+");")
 	}
 
-	v.Arguments = strings.Join(names, ", ")
+	e.Arguments = strings.Join(names, ", ")
 
-	return v
+	return e
 }
 
 func (p program) refusalOf(kind taxonomy.Member, text string) (string, error) {

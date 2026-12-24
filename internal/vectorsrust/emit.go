@@ -54,6 +54,7 @@ type view struct {
 	Rest     bool
 	Bodies   bool
 	Events   bool
+	Streams  bool
 	Uuids    bool
 	Services []serviceView
 	Mocks    []mockView
@@ -67,17 +68,23 @@ type testView struct {
 	Controllers []controllerView
 	Rest        restView
 	Call        callView
+	Datagram    datagramView
 }
 
 type controllerView struct {
-	Ident     string
+	Ident    string
+	Trait    string
+	Login    string
+	Expected []expectation
+}
+
+type expectation struct {
 	Trait     string
 	Method    string
 	Arguments string
 	Checks    []string
 	Answer    string
 	Never     bool
-	Login     string
 }
 
 //go:embed vectors.rs.tmpl
@@ -136,8 +143,8 @@ func generate(document []byte, opts Options) (string, error) {
 
 	for _, cell := range slices.Sorted(maps.Keys(used)) {
 		traits = append(traits, used[cell].traits...)
-		if used[cell].service != nil {
-			v.Services = append(v.Services, used[cell].serviceView())
+		if d := used[cell]; d.service != nil {
+			v.Services = append(v.Services, serviceView{Cell: d.cell, Package: d.protocol, Source: d.source})
 		}
 	}
 
@@ -156,6 +163,7 @@ func (v *view) add(test testView) {
 	v.Rest = v.Rest || test.Kind == kindRest
 	v.Bodies = v.Bodies || test.Rest.Expected != ""
 	v.Events = v.Events || test.Rest.Expected != "" && test.Rest.Stream
+	v.Streams = v.Events || v.Streams || test.Datagram.IsEvent
 	v.Uuids = v.Uuids || strings.Contains(test.Rest.Expected, uuidPlaceholder)
 	v.Login = v.Login || slices.ContainsFunc(test.Controllers, func(c controllerView) bool { return c.Login != "" })
 }

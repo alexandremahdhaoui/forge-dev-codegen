@@ -1,0 +1,4 @@
+name: arena
+kind: vectors
+wiring:
+  specPath: ./vectors.yaml
