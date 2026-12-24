@@ -157,9 +157,14 @@ message never repeats the value that the client sent.
 A `pattern` is a regular expression of JavaScript, as JSON Schema says.
 A pattern without `^` and `$` matches a part of the text. The driver runs
 a pattern with the crate `regex`, compiles each pattern once, and needs
-`regex` in `Cargo.toml` below the feature `layer-driver`. The crate has no
-backtracking, so a hostile text cannot block the server. The engine
+`regex` in `Cargo.toml` below the feature `layer-driver`. The engine
 translates a pattern, because Rust reads some signs differently.
+
+Declare `maxLength` beside every `pattern` of a request. The crate has no
+backtracking, but the time of a check still grows with the length of the
+text and with the size of the pattern. The driver checks the length
+first, so a text above `maxLength` never reaches the pattern. The engine
+accepts a `pattern` without `maxLength` and prints no warning.
 
 | Pattern | Meaning in the driver |
 |---|---|
@@ -175,9 +180,11 @@ The engine refuses by name what the driver cannot check like JavaScript:
 - a group that is not `(`, `(?:` or `(?<name>`
 - `\D`, `\W` and `\S` inside a character class
 - an escape that names no character
-- a count above 1000
-- a bound inside an object without a name, a choice such as `anyOf` or
-  free keys of a request body, because only a named schema is checked
+- a count above 1000 and more than 50 nested groups, because the crate
+  `regex` refuses a pattern that is nested too deeply
+- a bound of a request inside an object without a name
+- a bound of a request inside `allOf`, `anyOf`, `oneOf` or
+  `additionalProperties`, also beside a type and also in a named schema
 - a bound inside a schema of a request body that holds itself
 - a bound on a property that is not a string
 - an `enum` value that is not a string and an empty `enum`

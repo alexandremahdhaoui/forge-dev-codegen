@@ -126,6 +126,8 @@ type TypeDef struct {
 	Snake  string
 	Store  *Store
 	Fields []Field
+
+	Unnamed string
 }
 
 type Store struct {
@@ -398,7 +400,16 @@ func parseTypes(schemas map[string]schema) ([]TypeDef, error) {
 			return nil, err
 		}
 
-		types = append(types, TypeDef{Name: name, Snake: rustname.Snake(name), Store: store, Fields: fields})
+		beyondProperties := choicesOf(s)
+		beyondProperties.AdditionalProperties = s.AdditionalProperties
+
+		types = append(types, TypeDef{
+			Name:    name,
+			Snake:   rustname.Snake(name),
+			Store:   store,
+			Fields:  fields,
+			Unnamed: unnamedBound(beyondProperties, schemas, nil),
+		})
 	}
 
 	return types, nil
@@ -810,6 +821,10 @@ func parseFieldType(s schema, schemas map[string]schema) (fieldType, error) {
 		return fieldType{}, err
 	}
 
+	if ft.Kind != "value" {
+		ft.Unnamed = unnamedBound(choicesOf(s), schemas, nil)
+	}
+
 	ft.Bounds, err = parseBounds(s, ft)
 
 	return ft, err
@@ -1064,7 +1079,7 @@ func parseOperation(path, method string, raw json.RawMessage, declared component
 		return Operation{}, err
 	}
 
-	params, query, err := parseParams(where, path, op)
+	params, query, err := parseParams(where, path, op, schemas)
 	if err != nil {
 		return Operation{}, err
 	}
@@ -1271,7 +1286,7 @@ func parsePorts(where string, op operation, stream bool, response string, storeN
 	return ports, nil
 }
 
-func parseParams(where, path string, op operation) ([]Param, []QueryParam, error) {
+func parseParams(where, path string, op operation, schemas map[string]schema) ([]Param, []QueryParam, error) {
 	declared := map[string]Param{}
 	query := []QueryParam{}
 	seenQuery := map[string]bool{}
@@ -1301,6 +1316,10 @@ func parseParams(where, path string, op operation) ([]Param, []QueryParam, error
 		bounds, err := parseBounds(p.Schema, fieldType{Kind: kind, Nullable: nullable})
 		if err != nil {
 			return nil, nil, fmt.Errorf("reading %s: %s parameter %q: %w", where, p.In, p.Name, err)
+		}
+
+		if keyword := unnamedBound(choicesOf(p.Schema), schemas, nil); keyword != "" {
+			return nil, nil, fmt.Errorf("reading %s: %s parameter %q %s", where, p.In, p.Name, besideAType(keyword))
 		}
 
 		if err := checkName(p.In+" parameter", p.Name); err != nil {
