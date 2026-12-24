@@ -13,6 +13,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -29,8 +30,8 @@ const (
 )
 
 const (
-	formatConfigFile = "config-file"
-	formatDuration   = "duration"
+	formatConfigFile = cellmanifest.FormatConfigFile
+	formatDuration   = cellmanifest.FormatDuration
 )
 
 type Condition struct {

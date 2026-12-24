@@ -66,14 +66,25 @@ func read(t *testing.T, path string) string {
 func memoCrate(t *testing.T) string {
 	t.Helper()
 
+	server, err := restrust.Generate([]byte(read(t, "testdata/memo/api.yaml")), restrust.Options{Service: "memo"})
+	if err != nil {
+		t.Fatalf("generating the server cell: %v", err)
+	}
+
+	return toolCrate(t, "memo", strings.Replace(memoDescription, " ", "\n", 1), server)
+}
+
+func toolCrate(t *testing.T, name, description string, server []restrust.File) string {
+	t.Helper()
+
 	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("testdata/memo")); err != nil {
+	if err := os.CopyFS(root, os.DirFS(filepath.Join("testdata", name))); err != nil {
 		t.Fatalf("copying the test tool: %v", err)
 	}
 
-	commands, err := clirust.Generate([]byte(read(t, "testdata/memo/cli.yaml")), clirust.Options{
-		Tool:        "memo",
-		Description: memoDescription,
+	commands, err := clirust.Generate([]byte(read(t, filepath.Join(root, "cli.yaml"))), clirust.Options{
+		Tool:        name,
+		Description: description,
 		SrcDir:      filepath.Join(root, "src", "cli"),
 	})
 	if err != nil {
@@ -84,24 +95,24 @@ func memoCrate(t *testing.T) string {
 		write(t, root, filepath.Join("src", "cli", f.Path), f.Content)
 	}
 
-	server, err := restrust.Generate([]byte(read(t, "testdata/memo/api.yaml")), restrust.Options{Service: "memo"})
-	if err != nil {
-		t.Fatalf("generating the server cell: %v", err)
-	}
-
 	for _, f := range server {
 		write(t, root, filepath.Join("src", "rest", f.Path), f.Content)
 	}
 
-	for _, cell := range []string{"cli", "rest"} {
-		write(t, root, filepath.Join("src", cell, hexrust.CellConfigFile), "name: memo\n")
+	cells := []string{"cli"}
+	if server != nil {
+		cells = append(cells, "rest")
+	}
+
+	for _, cell := range cells {
+		write(t, root, filepath.Join("src", cell, hexrust.CellConfigFile), "name: "+name+"\n")
 	}
 
 	skeleton, err := hexrust.Generate(hexrust.Options{
-		Service: "memo",
+		Service: name,
 		SrcDir:  root,
-		Cells:   []string{"cli", "rest"},
-		Wiring:  []byte(read(t, "testdata/memo/wiring.yaml")),
+		Cells:   cells,
+		Wiring:  []byte(read(t, filepath.Join(root, "wiring.yaml"))),
 	})
 	if err != nil {
 		t.Fatalf("generating main: %v", err)
@@ -114,7 +125,7 @@ func memoCrate(t *testing.T) string {
 			continue
 		}
 
-		keys, err := configgen.FromOpenAPI([]byte(f.Content), "memo")
+		keys, err := configgen.FromOpenAPI([]byte(f.Content), name)
 		if err != nil {
 			t.Fatalf("reading the config spec: %v\n%s", err, f.Content)
 		}
@@ -158,7 +169,11 @@ type memo struct {
 func buildMemo(t *testing.T) memo {
 	t.Helper()
 
-	root := memoCrate(t)
+	return memo{binary: filepath.Join(build(t, memoCrate(t)), "memo")}
+}
+
+func build(t *testing.T, root string) string {
+	t.Helper()
 
 	t.Setenv("CARGO_TARGET_DIR", filepath.Join(root, "target"))
 	cargo(t, root, "clippy", "--all-targets", "--", "-D", "warnings")
@@ -169,7 +184,7 @@ func buildMemo(t *testing.T) memo {
 
 	cargo(t, root, "test")
 
-	return memo{binary: filepath.Join(root, "target", "debug", "memo")}
+	return filepath.Join(root, "target", "debug")
 }
 
 func (m memo) inNewHome(t *testing.T) memo {
@@ -184,6 +199,16 @@ func (m memo) inNewHome(t *testing.T) memo {
 	}
 
 	return m
+}
+
+func (m memo) keep(t *testing.T, name, content string) {
+	t.Helper()
+
+	write(t, m.home, filepath.Join("memos", name), content)
+
+	if err := os.Chmod(filepath.Join(m.home, "memos", name), 0o600); err != nil {
+		t.Fatalf("setting the mode of %s: %v", name, err)
+	}
 }
 
 func (m memo) command(args ...string) *exec.Cmd {
@@ -351,7 +376,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		m.run(t, "", first...).check(t, 0, "Nothing to do\n", "")
 		m.run(t, "", "write", "--yes", "--mood=loud", "--text", "buy bread", "--tags", "shop").check(t, 0,
-			"change HOME/memos/today.txt\n  - buy bread\n  + BUY BREAD\nDone\n", "")
+			"change HOME/memos/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + BUY BREAD\nDone\n", "")
 		m.run(t, "", "show").check(t, 0, "BUY BREAD\ntags: shop\ntoken: "+memoToken+"\n", "")
 	})
 
@@ -382,9 +407,88 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		m.env = []string{"MEMO_TEXT=from the variable", "MEMO_TAGS=c,d"}
 		m.run(t, "", "preview").check(t, 0,
-			"change HOME/other/today.txt\n  - from the file\n  - tags: a b\n  + from the variable\n  + tags: c d\n", "")
+			"change HOME/other/today.txt\n  - 2 lines are hidden, because the command reads a secret\n  + from the variable\n  + tags: c d\n", "")
 		m.run(t, "", "preview", "--text=from the flag", "--tags=c", "--tags=d").check(t, 0,
-			"change HOME/other/today.txt\n  - from the file\n  - tags: a b\n  + from the flag\n  + tags: c d\n", "")
+			"change HOME/other/today.txt\n  - 2 lines are hidden, because the command reads a secret\n  + from the flag\n  + tags: c d\n", "")
+	})
+
+	t.Run("the list never shows the old secret of a file", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.keep(t, "today.txt", "buy bread\ntags: shop\ntoken: old-secret\n")
+		m.run(t, "", append([]string{"preview"}, words...)...).check(t, 0,
+			"change HOME/memos/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + token: hidden\n"+
+				"create HOME/memos/list.txt\n  + today\n", "")
+	})
+
+	t.Run("the list names a change of the line endings and of the last line break", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.keep(t, "list.txt", "today\n")
+
+		for content, want := range map[string]string{
+			"buy bread\r\ntags: shop\r\ntoken: " + memoToken + "\r\n": "  the line endings change from CRLF to LF\n",
+			"buy bread\r\ntags: shop\ntoken: " + memoToken + "\n":     "  the line endings change from a mix of CRLF and LF to LF\n",
+			"buy bread\ntags: shop\ntoken: " + memoToken:              "  the last line gets a line break\n",
+		} {
+			m.keep(t, "today.txt", content)
+
+			if got := m.run(t, "", append([]string{"preview"}, words...)...); got.out != "change HOME/memos/today.txt\n"+want {
+				t.Errorf("got\n%s\nwant\n%s", got.out, want)
+			}
+		}
+	})
+
+	t.Run("a stopped run warns before a memo and before a preview", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		write(t, m.home, "memos/today.txt", "a\n")
+		write(t, m.home, ".local/state/memo/run.swap", "{}")
+
+		const warning = "a run stopped before its end, and the next command that changes something recovers it\n"
+
+		m.run(t, "", "show").check(t, 0, "a\n", warning)
+
+		if got := m.run(t, "", append([]string{"preview"}, words...)...); got.code != 0 || got.err != warning {
+			t.Errorf("the preview gives %+v", got)
+		}
+	})
+
+	t.Run("a word that is not UTF-8 is refused by name and never printed", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.run(t, "", "write", "--api-token=typed-secret\xff").check(t, 2, "", "memo: the value of --api-token is not UTF-8 text\n")
+		m.run(t, "", "write", "--api-token", "typed-secret\xff").check(t, 2, "", "memo: the value of --api-token is not UTF-8 text\n")
+		m.run(t, "", "write", "typed-secret\xff").check(t, 2, "", "memo: the argument 2 is not UTF-8 text\n")
+
+		m.env = []string{"MEMO_API_TOKEN=typed-secret\xff"}
+		m.run(t, "", first...).check(t, 1, "", "memo: loading the configuration: reading apiToken from MEMO_API_TOKEN: the value is not UTF-8 text\n")
+	})
+
+	t.Run("an empty directory and an empty secret are refused by name", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.run(t, "", "write", "--api-token=").check(t, 1, "",
+			"memo: loading the configuration: reading apiToken from --api-token: the value is empty\n")
+
+		m.env = []string{"HOME="}
+		m.run(t, "", "show").check(t, 1, "",
+			"memo: loading the configuration: reading homeDir from HOME: the value is empty\n")
+	})
+
+	t.Run("a wrong or missing value names its parameter, its flag and its variable", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.env = []string{"MEMO_YES="}
+		m.run(t, "", first...).check(t, 1, "", "memo: loading the configuration: reading yes from MEMO_YES: parsing bool \"\"\n")
+		m.run(t, "", "write").check(t, 1, "",
+			"memo: loading the configuration: resolving text: set it with --text, MEMO_TEXT or the config file\n")
+	})
+
+	t.Run("every entry of the config file is spelled in camel case", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		write(t, m.home, ".config/memo/config.yaml", "memoDir: "+m.home+"/other\nmemoStore: disk\n")
+		m.run(t, "", "show").check(t, 1, "", "memo: building MemoStore: \"disk\" names no adapter, the adapters are sqlite\n")
+
+		write(t, m.home, ".config/memo/config.yaml", "memo_store: disk\n")
+
+		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `entry "memo_store": the entries are apiToken, driverRest, memoDir, memoStore, mood, restAddr, sqlitePath, `) {
+			t.Errorf("the other spelling gives %+v", got)
+		}
 	})
 
 	t.Run("a relative directory is read from the current directory", func(t *testing.T) {
@@ -397,7 +501,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		}
 
 		m.run(t, "", "preview", "--text=a", "--memo-dir=").check(t, 1, "",
-			"memo: reading the parameter memoDir: cannot make an empty path absolute\n")
+			"memo: loading the configuration: reading memoDir from --memo-dir: the value is empty\n")
 	})
 
 	t.Run("no wrong word prints the secret", func(t *testing.T) {
@@ -464,6 +568,60 @@ Options:
       --yes[=<true|false>]     Perform the changes and skip the question [env: MEMO_YES] [default: false]
   -h, --help                   Print help
 `, "")
+	})
+}
+
+func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
+	m := memo{binary: filepath.Join(build(t, memoCrate(t)), "examples", "driver"), home: t.TempDir()}
+
+	write(t, m.home, "old", "same\nold\nsame\n")
+	write(t, m.home, "new", "same\nnew\nsame\n")
+	write(t, m.home, "control", "same\nred \x1b[31m\ttab\nsame\n")
+	write(t, m.home, "binary", "\xff\x00\xfe")
+	write(t, m.home, "other-binary", "\xff\x00\xfd")
+
+	const list = "change a.txt\n  - old\n  + new\n"
+
+	for name, test := range map[string]struct {
+		words     []string
+		code      int
+		out, errs string
+	}{
+		"a warning before a text":             {[]string{"show", "warning"}, 0, "shown\n", "a run stopped\n"},
+		"a warning before a preview":          {[]string{"preview", "warning", "old", "new"}, 0, list, "a run stopped\n"},
+		"a preview without a warning":         {[]string{"preview", "quiet", "old", "new"}, 0, list, ""},
+		"a recovery and a file that it kept":  {[]string{"write", "recovered", "old", "new"}, 0, list + "Done\n", "The last run stopped in the middle. Taken back: 1. Finished: 2.\nKept: recovered.txt\n"},
+		"a recovery that failed":              {[]string{"write", "unrecovered", "old", "new"}, 1, "", "Kept: unrecovered.txt\nThe run is not complete: the disk is full\n"},
+		"a file that a complete run kept":     {[]string{"write", "kept", "old", "new"}, 0, list + "Done\n", "Kept: done.txt\n"},
+		"a file that a failed run kept":       {[]string{"write", "failed", "old", "new"}, 1, list, "Kept: failed.txt\nThe run is not complete: the disk is full\n"},
+		"a control character in a file":       {[]string{"preview", "quiet", "old", "control"}, 0, "change a.txt\n  - old\n  + red \\u{1b}[31m\ttab\n", ""},
+		"a file that is no text":              {[]string{"preview", "quiet", "binary", "new"}, 0, "change a.txt\n  - 3 bytes that are no text\n  + same\n  + new\n  + same\n", ""},
+		"two files of one size without text":  {[]string{"preview", "quiet", "binary", "other-binary"}, 0, "change a.txt\n  the difference has no visible line\n", ""},
+		"a last line that loses its line end": {[]string{"preview", "quiet", "old", "short"}, 0, "change a.txt\n  the last line loses its line break\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			write(t, m.home, "short", "same\nold\nsame")
+			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)
+		})
+	}
+}
+
+func TestAToolThatOnlyReadsHidesEveryKindOfSecret(t *testing.T) {
+	m := memo{binary: filepath.Join(build(t, toolCrate(t, "greeter", "Greet a guest", nil)), "greeter"), home: t.TempDir()}
+
+	greet := []string{"greet", "--codes=abc", "--codes=abcdef", "--labels=door=blue", "--pin=1234", `--token=a"b\c`}
+
+	t.Run("a command without a parameter needs no value", func(t *testing.T) {
+		m.run(t, "", "ping").check(t, 0, "pong\n", "")
+	})
+
+	t.Run("a text, a list, a map and a number are hidden in the output", func(t *testing.T) {
+		m.run(t, "", greet...).check(t, 0, "hidden \"hidden\"\nhidden hidden\nhidden\n{\"door\": \"hidden\"}\n", "")
+	})
+
+	t.Run("a secret with a quote and a backslash is hidden in an error", func(t *testing.T) {
+		m.run(t, "", append(greet, "--name=")...).check(t, 1, "",
+			"greeter: running greet: the guest with the token \"hidden\" has no name\n")
 	})
 }
 

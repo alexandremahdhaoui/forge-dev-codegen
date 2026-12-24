@@ -1,0 +1,23 @@
+[workspace]
+
+[package]
+name = "greeter"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "greeter"
+path = "src/bin/zz_generated_greeter.rs"
+
+[dependencies]
+anyhow = "1"
+clap = "4"
+serde = { version = "1", features = ["derive"] }
+serde-saphyr = "3.1"
+thiserror = "2"
+
+[dev-dependencies]
+mockall = "0.15"
+
+[lints.rust]
+warnings = "deny"

@@ -202,7 +202,11 @@ var rsFuncs = template.FuncMap{
 
 		return repeats && !k.Required && k.RequiredWhen == nil && len(k.DefaultList)+len(k.DefaultMap) == 0
 	},
-	"scope": func(root map[string]any, k Key) map[string]any { return map[string]any{"Root": root, "Key": k} },
+	"scope": func(root map[string]any, l Loader, k Key) map[string]any {
+		readsFile := slices.ContainsFunc(l.Config, func(k Key) bool { return k.InFile })
+
+		return map[string]any{"Root": root, "Key": k, "ReadsFile": readsFile}
+	},
 }
 
 var rsTmpl = template.Must(template.New("rs").Funcs(rsFuncs).Parse(`{{.Header}}
@@ -529,7 +533,7 @@ impl {{pascal .Name}}Config {
 {{- else}}
         parse_flags(args, &HashMap::new())?;
 {{- end}}
-{{range .Resolved}}{{template "resolve" scope $ .}}{{end}}
+{{$loader := .}}{{range .Resolved}}{{template "resolve" scope $ $loader .}}{{end}}
 
         Ok(Self {
 {{- range .Config}}
@@ -626,7 +630,7 @@ impl {{pascal .Name}}Config {
         };
 {{- end}}
 {{- if .ConfigFile}}
-        let file = {{pascal $root.Binary.Name}}File::read(&raw_{{snake .Name}}, named)?;
+        {{if $.ReadsFile}}let file = {{end}}{{pascal $root.Binary.Name}}File::read(&raw_{{snake .Name}}, named)?;
 {{- end}}
 {{- end}}
 {{- end}}

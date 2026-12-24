@@ -62,7 +62,15 @@ wins over the default.
 | `default` | a parameter without a default is required, `{homeDir}` puts the value of another parameter into a text |
 | `description` | the text of `--help`, always required |
 | `x-env` | another name for the environment variable |
-| `x-secret` | the value never appears in the output, in an error message or in a debug text |
+| `x-secret` | a command that reads the parameter prints the word `hidden` in place of the value |
+
+A command hides only the secrets that it reads. A command that does not read
+a secret cannot recognize the value of the secret in a text that it prints.
+
+An empty value of a parameter with `format: directory`, `program` or
+`config-file` is refused with the name and the source of the parameter. An
+empty text of a secret is refused in the same way. An empty value of an
+ordinary string is a valid text.
 
 A parameter with `format: directory` or `format: program` arrives as a
 `PathBuf`. Main turns a relative directory into an absolute directory. A
@@ -135,18 +143,34 @@ create /home/me/memos/today.txt
 Perform this change? [y/N]
 ```
 
-The text shows the lines between the first and the last line that differ.
+The text shows the lines between the first and the last line that differ. The
+list also names a change of the line endings and a change of the last line
+break.
+
+The old content of a file can hold an old secret that the command does not
+know. A command that reads a secret therefore prints no old line. The list
+says how many old lines are hidden.
+
+```
+change /home/me/memos/today.txt
+  - 1 line is hidden, because the command reads a secret
+  + token: hidden
+```
 
 | Exit code | Meaning |
 |---|---|
 | 0 | the command worked |
 | 1 | the command failed or the user said no |
-| 2 | the command line names something unknown |
+| 2 | the command line names something unknown or holds a word that is not UTF-8 text |
 
 ### What it refuses
 
 - an unknown key, a key without a value and a key that appears twice
+- a key that generates nothing, such as `ports: []` or `x-secret: false`
+- a format that the table of the keys does not list
 - a parameter or a command without a description
+- a parameter name or a value of `enum` that gives no Rust name
+- an `enum` parameter whose Rust type already exists in the generated file
 - an unknown name in `parameters`, in `preview` or in a setting of a port
 - a parameter that no command uses
 - a secret with a default

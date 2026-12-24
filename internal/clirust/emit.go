@@ -20,9 +20,9 @@ import (
 	"path"
 	"slices"
 	"sort"
-	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -247,9 +247,4 @@ func render(name string, data any) (string, error) {
 	return buf.String(), nil
 }
 
-var functions = template.FuncMap{
-	"quote": func(text string) string {
-		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\t", `\t`).Replace(text) + `"`
-	},
-	"oneLine": func(text string) string { return strings.Join(strings.Fields(text), " ") },
-}
+var functions = template.FuncMap{"quote": configgen.Quote}

@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"text/template"
+	"unicode"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -67,6 +68,10 @@ type flagPlan struct {
 	Switch bool
 	Secret bool
 	Help   string
+}
+
+func (c commandPlan) ReadsConfig() bool {
+	return c.Serve || c.Warns || len(c.Ports)+len(c.Input)+len(c.Settings)+len(c.Secrets) > 0
 }
 
 func (p plan) Async() bool {
@@ -329,7 +334,7 @@ func valueExpr(crate string, key configgen.Key, format any) string {
 
 	switch {
 	case format == cellmanifest.FormatDirectory:
-		return directoryCall + rustText(key.Name) + ", &" + field + ")?"
+		return directoryCall + configgen.Quote(key.Name) + ", &" + field + ")?"
 	case format == cellmanifest.FormatProgram:
 		return field + ".clone().into()"
 	case key.Type == configgen.TypeInt || key.Type == configgen.TypeDuration || key.Type == configgen.TypeBool:
@@ -386,7 +391,7 @@ func flagOf(key configgen.Key, property map[string]any) flagPlan {
 		value = "TEXT"
 	}
 
-	help := []string{strings.Join(strings.Fields(key.Doc), " ")}
+	help := []string{key.Doc}
 
 	if key.Type == configgen.TypeList || key.Type == configgen.TypeMap {
 		help = append(help, "[repeat the flag for more entries]")
@@ -397,7 +402,7 @@ func flagOf(key configgen.Key, property map[string]any) flagPlan {
 		Value:  value,
 		Switch: key.Type == configgen.TypeBool,
 		Secret: key.Secret,
-		Help:   strings.Join(append(help, "[env: "+key.Env+"]", originOf(key)), " "),
+		Help:   withoutControls(strings.Join(append(help, "[env: "+key.Env+"]", originOf(key)), " ")),
 	}
 }
 
@@ -427,11 +432,17 @@ func originOf(key configgen.Key) string {
 	return "[default: " + text + "]"
 }
 
-func rustText(text string) string {
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", " ").Replace(text) + `"`
+func withoutControls(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+
+		return r
+	}, text)
 }
 
-var _ = template.Must(templates.Funcs(template.FuncMap{"text": rustText}).Parse(`
+var _ = template.Must(templates.Funcs(template.FuncMap{"text": configgen.Quote}).Parse(`
 {{- define "tool_main" -}}
 {{ .Header }}
 
@@ -472,9 +483,7 @@ static PROGRAM: Program = Program {
 
 {{ if .Async }}#[tokio::main]
 async {{ end }}fn main() {
-    let arguments: Vec<String> = std::env::args().skip(1).collect();
-
-    let called = match tool::driver::command_line::read(&PROGRAM, &arguments) {
+    let called = match tool::driver::command_line::read(&PROGRAM, std::env::args_os().skip(1).collect()) {
         Ok(called) => called,
         Err(code) => std::process::exit(code),
     };
@@ -501,7 +510,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{ $plan := . }}
 {{- range .Tool.Commands }}
 {{ if .Serve }}async {{ end }}fn {{ .Fn }}(arguments: &[String]) -> anyhow::Result<()> {
-    let config = {{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments).context("loading the configuration")?;
+    {{ if .ReadsConfig }}let config = {{ end }}{{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments).context("loading the configuration")?;
 {{ if .Serve }}
 {{- template "ports" $plan }}
 {{- template "controllers" $plan }}

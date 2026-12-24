@@ -547,6 +547,12 @@ pub struct Screen {
 impl Screen {
     pub fn new(mut secrets: Vec<String>) -> Self {
         secrets.retain(|secret| !secret.is_empty());
+
+        for at in 0..secrets.len() {
+            let quoted = format!("{:?}", secrets[at]);
+            secrets.push(quoted[1..quoted.len() - 1].to_string());
+        }
+
         secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
 
         Self { secrets }
@@ -587,9 +593,22 @@ impl Screen {
         let (before, after) = (&before[same_start..], &after[same_start..]);
         let same_end = before.iter().rev().zip(after.iter().rev()).take_while(|(a, b)| a == b).count();
 
-        for (mark, side) in [("-", before), ("+", after)] {
-            for line in &side[..side.len() - same_end] {
-                lines.push(format!("  {mark} {line}"));
+        let (removed, added) = (&before[..before.len() - same_end], &after[..after.len() - same_end]);
+
+        match removed.len() {
+            0 => {}
+            _ if self.secrets.is_empty() => lines.extend(removed.iter().map(|line| format!("  - {line}"))),
+            1 => lines.push("  - 1 line is hidden, because the command reads a secret".to_string()),
+            count => lines.push(format!("  - {count} lines are hidden, because the command reads a secret")),
+        }
+
+        lines.extend(added.iter().map(|line| format!("  + {line}")));
+
+        if let (Some(before), Some(after)) = (&change.before, &change.after) {
+            lines.extend(line_break_notes(before, after));
+
+            if lines.len() == 1 && before != after {
+                lines.push("  the difference has no visible line".to_string());
             }
         }
 
@@ -642,6 +661,41 @@ impl Screen {
 }
 {{- if .Changes }}
 
+fn line_break_notes(before: &[u8], after: &[u8]) -> Vec<String> {
+    let (Ok(before), Ok(after)) = (std::str::from_utf8(before), std::str::from_utf8(after)) else {
+        return Vec::new();
+    };
+
+    let mut notes = Vec::new();
+
+    if let (Some(old), Some(new)) = (line_endings(before), line_endings(after)) {
+        if old != new {
+            notes.push(format!("  the line endings change from {old} to {new}"));
+        }
+    }
+
+    if !before.is_empty() && !after.is_empty() {
+        match (before.ends_with('\n'), after.ends_with('\n')) {
+            (false, true) => notes.push("  the last line gets a line break".to_string()),
+            (true, false) => notes.push("  the last line loses its line break".to_string()),
+            _ => {}
+        }
+    }
+
+    notes
+}
+
+fn line_endings(text: &str) -> Option<&'static str> {
+    let windows = text.matches("\r\n").count();
+
+    match text.matches('\n').count() {
+        0 => None,
+        all if all == windows => Some("CRLF"),
+        _ if windows == 0 => Some("LF"),
+        _ => Some("a mix of CRLF and LF"),
+    }
+}
+
 fn printable(text: &str) -> String {
     text.chars()
         .map(|c| match c {
@@ -657,19 +711,41 @@ fn printable(text: &str) -> String {
 {{- define "command_line" -}}
 {{ .Header }}
 
+use std::ffi::OsString;
+
 use clap::error::{ContextKind, ErrorKind};
 
 use {{ .CratePath }}types::program::{Command, Flag, Invocation, Program};
 
-pub fn read(program: &'static Program, arguments: &[String]) -> Result<Invocation, i32> {
-    let words = std::iter::once(program.name.to_string()).chain(arguments.iter().cloned());
+pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocation, i32> {
+    if let Some(at) = words.iter().position(|word| word.to_str().is_none()) {
+        eprintln!("{}: {} is not UTF-8 text", program.name, place(program, &words, at));
+        return Err(2);
+    }
 
-    match tool(program).try_get_matches_from(words) {
+    let arguments: Vec<String> = words.into_iter().filter_map(|word| word.into_string().ok()).collect();
+    let line = std::iter::once(program.name.to_string()).chain(arguments.iter().cloned());
+
+    match tool(program).try_get_matches_from(line) {
         Ok(_) => Ok(Invocation {
             command: arguments[0].clone(),
             arguments: arguments[1..].to_vec(),
         }),
-        Err(error) => Err(explain(program, arguments, &error)),
+        Err(error) => Err(explain(program, &arguments, &error)),
+    }
+}
+
+fn place(program: &Program, words: &[OsString], at: usize) -> String {
+    let flags = program.commands.iter().find(|command| words[0] == command.name).map_or(&[][..], |command| command.flags);
+    let known = |name: &str| flags.iter().find(|flag| name.strip_prefix("--") == Some(flag.name));
+
+    let text = words[at].to_string_lossy();
+    let own = text.split_once('=').and_then(|(name, _)| known(name));
+    let before = at.checked_sub(1).and_then(|before| words[before].to_str()).and_then(known);
+
+    match own.or(before.filter(|flag| !flag.switch)) {
+        Some(flag) => format!("the value of --{}", flag.name),
+        None => format!("the argument {}", at + 1),
     }
 }
 

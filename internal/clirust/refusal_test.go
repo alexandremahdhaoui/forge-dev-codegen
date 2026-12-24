@@ -31,6 +31,10 @@ commands:
     parameters: [name, homeDir]
 `
 
+func enumNamed(name string) string {
+	return strings.NewReplacer("  name:", "  "+name+":", "[name", "["+name, "default: world", "enum: [a], default: a").Replace(readOnlyTool)
+}
+
 func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 	t.Parallel()
 
@@ -70,6 +74,19 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a change without a home directory":        {readOnlyTool, strings.Replace(readOnlyTool, "x-env: HOME, ", "", 1) + "    ports: [{ kind: writeFile, spec: { directory: homeDir } }]\n", `the tool changes something and no parameter carries x-env: HOME`},
 		"a port of another cell with a wrong name": {"[name, homeDir]", "[name, homeDir]\n    ports: [greeting-store]", `command "greet": port 0: "greeting-store" is not the name of a port of another cell, such as GreetingStore`},
 		"a port of another cell listed twice":      {"[name, homeDir]", "[name, homeDir]\n    ports: [GreetingStore, GreetingStore]", `command "greet": port 1: "GreetingStore" is listed twice`},
+		"an empty list of ports":                   {"[name, homeDir]", "[name, homeDir]\n    ports: []", `command "greet": ports lists no value`},
+		"an empty list of parameters":              {"  greet:", "  ping: { description: a, parameters: [] }\n  greet:", `command "ping": parameters lists no value`},
+		"a secret that is no secret":               {"default: world", "default: world, x-secret: false", `parameter "name": key "x-secret" is false, a missing key means the same, so remove it`},
+		"a description of only spaces":             {"description: Name to greet", `description: "  "`, `parameter "name": key "description" has no value`},
+		"a boolean as a description":               {"description: Print a greeting", "description: true", `command "greet": key "description" holds a boolean, it takes a text, so put it in quotes`},
+		"a format of another generator":            {"default: world", "default: world, format: date", `parameter "name": format "date" generates nothing, the formats are config-file, directory, duration, program`},
+		"an enum value that Rust cannot name":      {"default: world", "default: a, enum: [a, 1st]", `key "name": enum value "1st" gives no Rust variant name`},
+		"a parameter that Rust cannot name":        {"  name: {", "  self: { type: string, description: a }\n  name: {", `key "self": the name gives no field of a Rust struct`},
+		"an enum with the name of a Rust type":     {readOnlyTool, enumNamed("string"), `parameter "string": its enum would have the name String, which the generated file already uses`},
+		"an enum with the name of a command input": {readOnlyTool, enumNamed("greetInput"), `parameter "greetInput": its enum would have the name GreetInput, which the generated file already uses`},
+		"a secret path of the config file":         {"  name: {", "  file: { type: string, format: config-file, x-secret: true, description: a }\n  name: {", `format config-file and x-secret exclude each other`},
+		"a variable that no shell can set":         {"x-env: HOME", `x-env: 'A B="c'`, `x-env "A B=\"c" is no name of an environment variable`},
+		"an empty default of a directory":          {"x-env: HOME, ", `x-env: HOME, default: "", `, `mapping key "homeDir": default "" is empty`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

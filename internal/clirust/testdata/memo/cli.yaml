@@ -4,7 +4,7 @@ parameters:
   homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
   memoDir: { type: string, format: directory, default: "{homeDir}/memos", description: Directory that holds the memos }
   mood: { type: string, enum: [calm, loud], default: calm, description: Way to write the text }
-  tags: { type: array, items: { type: string }, default: [], description: Words that help to find the memo }
+  tags: { type: array, items: { type: string }, default: [], description: "Words that help\nto find\rthe memo" }
   text: { type: string, description: Text of the memo }
   title: { type: string, default: today, description: Name of the memo }
 commands:
@@ -12,7 +12,7 @@ commands:
     description: Print the changes of write and change nothing
     preview: write
   show:
-    description: Print a memo of the directory or of the server
+    description: "Print a memo of the directory\r\nor of the server"
     parameters: [title]
     ports:
       - { kind: readFile, spec: { directory: memoDir } }

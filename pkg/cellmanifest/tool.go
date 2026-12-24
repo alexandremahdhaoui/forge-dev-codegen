@@ -46,8 +46,10 @@ var (
 )
 
 const (
-	FormatDirectory = "directory"
-	FormatProgram   = "program"
+	FormatConfigFile = "config-file"
+	FormatDirectory  = "directory"
+	FormatDuration   = "duration"
+	FormatProgram    = "program"
 )
 
 func IsPath(property map[string]any) bool {
@@ -61,7 +63,19 @@ func ConfigProperty(property map[string]any) map[string]any {
 		delete(out, "format")
 	}
 
+	if refusesAnEmptyText(property) {
+		out["minLength"] = 1
+	}
+
 	return out
+}
+
+func refusesAnEmptyText(property map[string]any) bool {
+	if IsPath(property) || property["format"] == FormatConfigFile {
+		return true
+	}
+
+	return property["x-secret"] == true && property["type"] == "string" && property["format"] == nil && property["enum"] == nil
 }
 
 func (t Tool) Command(name string) (Command, bool) {

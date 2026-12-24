@@ -39,6 +39,8 @@ var (
 	parameterName = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
 	commandName   = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
+	formats = []string{cellmanifest.FormatConfigFile, cellmanifest.FormatDirectory, cellmanifest.FormatDuration, cellmanifest.FormatProgram}
+
 	reservedParameters = map[string]string{
 		stateDir: "the generator adds it to every tool that changes something",
 		yes:      "the generator adds it to every command that changes something",
@@ -148,6 +150,10 @@ func (s *spec) addParameter(name string, raw json.RawMessage) error {
 		return fmt.Errorf("it carries x-secret and a default, git holds no secret")
 	}
 
+	if p.Format != "" && !slices.Contains(formats, p.Format) {
+		return fmt.Errorf("format %q generates nothing, the formats are %s", p.Format, strings.Join(formats, ", "))
+	}
+
 	property := map[string]any{}
 	if err := json.Unmarshal(raw, &property); err != nil {
 		return err
@@ -188,7 +194,7 @@ func (s *spec) commandOf(name string, raw json.RawMessage) (command, error) {
 		return command{}, fmt.Errorf("it carries preview, so the parameters and the ports come from the command %q", d.Preview)
 	}
 
-	c := command{Name: name, Description: d.Description, Listed: d.Parameters, Preview: d.Preview}
+	c := command{Name: name, Description: configgen.OneLine(d.Description), Listed: d.Parameters, Preview: d.Preview}
 
 	for i, listed := range d.Parameters {
 		if _, declared := s.Properties[listed]; !declared {
@@ -288,6 +294,21 @@ func (s *spec) keys() ([]configgen.Key, error) {
 	binary, err := configgen.FromOpenAPI(raw, s.Tool)
 	if err != nil {
 		return nil, fmt.Errorf("checking the parameters: %w", err)
+	}
+
+	if err := binary.CheckRustNames(); err != nil {
+		return nil, fmt.Errorf("checking the parameters: %w", err)
+	}
+
+	taken := []string{"BTreeMap", "PathBuf", "String", "Vec"}
+	for _, c := range s.Commands {
+		taken = append(taken, rustname.Pascal(c.Name)+"Input")
+	}
+
+	for _, key := range binary.Config {
+		if name := rustname.Pascal(key.Name); key.Type == configgen.TypeEnum && slices.Contains(taken, name) {
+			return nil, fmt.Errorf("parameter %q: its enum would have the name %s, which the generated file already uses", key.Name, name)
+		}
 	}
 
 	return binary.Config, nil

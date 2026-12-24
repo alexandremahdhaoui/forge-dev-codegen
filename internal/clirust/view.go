@@ -79,7 +79,7 @@ type cellView struct {
 }
 
 func manifestTool(s spec, description string, keys []configgen.Key, ports portkinds.CommandPorts) (cellmanifest.Tool, error) {
-	tool := cellmanifest.Tool{Name: s.Tool, Description: description, Parameters: s.Properties}
+	tool := cellmanifest.Tool{Name: s.Tool, Description: configgen.OneLine(description), Parameters: s.Properties}
 	used := map[string]bool{}
 
 	for _, c := range s.Commands {
