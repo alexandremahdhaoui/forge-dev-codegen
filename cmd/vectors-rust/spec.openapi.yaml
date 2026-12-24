@@ -14,7 +14,7 @@ components:
       properties:
         name:
           type: string
-          description: The service name. It names the core and app crates, songe_<name>_core and songe_<name>_app style, that the generated tests import.
+          description: The name of the crate that the generated tests import.
         version:
           type: string
           description: The service version. Unused here.
@@ -36,26 +36,23 @@ components:
           description: The runnable inputs. Unused here.
         openapiSpec:
           type: string
-          description: The raw OpenAPI document. Its paths, x-controller, x-ports and schemas decide which controller trait and types each test imports and mocks.
+          description: Refused, because each driver in src/driver names its own document.
         protoSpec:
           type: string
-          description: The raw proto3 document of the datagram service. Absent means the vectors carry no datagram case. Its service block names every rpc a udp_<rpc> case may exercise.
-        vectors:
-          type: string
-          description: The vectors document, inline. A JSON object with one "cases" array, each case naming an operationId, a udp_<rpc> or a grpc_<Rpc>, an input, either a controllerReply or an expectedErrorSubstring, an expectedStatus and an optional expectedBody. A push case adds expectPush, a seeded case adds seed. An operation the engine cannot map is refused by name. Absent means the engine reads the file that layout.vectors names.
+          description: Refused, because each driver in src/driver names its own document.
         wiringSpec:
           type: string
-          description: The end to end cases of a command line tool, the text of the file cases.yaml that wiring.specPath names. The answer is the program zz_generated_cases.rs. The vectors document and every key of layout except cell are refused.
+          description: The text of the file that wiring.specPath names. A document with the list cases holds the vectors of a service, and the answer is zz_generated_vectors.rs. Every other document holds the end to end cases of a command line tool, and the answer is zz_generated_cases.rs.
         checksum:
           type: string
           description: The source checksum forge-dev computed. Unused here.
         srcDir:
           type: string
-          description: The engine source directory. The path in layout.vectors resolves against it.
+          description: The directory of the cell, which is tests or e2e beside src.
         layout:
           type: object
           additionalProperties: true
-          description: The kind's layout. crateDir names the crate root relative to srcDir and defaults to srcDir itself, vectors names the vectors document relative to srcDir, cell names the udp module directory, which defaults to udp, restCell names the rest module directory, which defaults to rest, grpcCell names the grpc module directory, which defaults to grpc, grpcProto names the proto3 document of the grpc service relative to srcDir, hello names the rpc a udp session opens with and push lists the rpcs the udp server sends to a client, both as the udp cell names them, and rng names the port a seeded case draws from with trait, module, method and returns. With wiringSpec, cell names the module directory of the commands and defaults to cli.
+          description: Every key is refused, because the drivers in src/driver say everything.
       required:
         - name
         - kind

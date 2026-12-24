@@ -41,7 +41,7 @@ it fills, then the library that fills it.
 | rest-rust | rest x rust | axum for a driver, reqwest for a client |
 | grpc-rust-tonic | grpc x rust | tonic, prost, protox |
 | udp-rust | udp x rust | prost, tokio |
-| vectors-rust | vectors x rust | mockall, tower, http-body-util, tokio |
+| vectors-rust | vectors x rust | mockall, tower |
 
 `cmd/demo-cli-go-cobra` consumes cli-go-cobra and pins its behavior
 against the built binary; the other cells' demos live in the matching
@@ -86,8 +86,8 @@ for example
 
 A port is a trait through which a controller reaches the outside. A port
 kind is the ready definition of such a port. `internal/portkinds` holds
-one directory per kind, and `rest-rust`, `udp-rust` and `vectors-rust`
-read that one table. A new kind is a new directory and needs no change in
+one directory per kind, and every engine that reads `controllers.yaml`
+reads that one table. A new kind is a new directory and needs no change in
 any engine.
 
 Every port entry has the same outer form. `name` is the name of the

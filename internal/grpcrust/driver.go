@@ -59,7 +59,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		return nil, manifest, err
 	}
 
-	converter := wire.For(program, messagesOf(c.spec, c.module))
+	converter := wire.For(program, MessagesIn(c.module+"::pb", c.spec))
 	view := c.protoView()
 	rpcs := make([]rpcView, 0, len(c.service.Rpcs))
 

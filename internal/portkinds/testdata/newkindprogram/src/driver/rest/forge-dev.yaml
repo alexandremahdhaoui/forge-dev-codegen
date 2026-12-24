@@ -1,0 +1,7 @@
+name: weather
+kind: rest
+openapi:
+  specPath: ../../../api/weather.v1.yaml
+layout:
+  calls:
+    getWeather: { method: Weather.read }

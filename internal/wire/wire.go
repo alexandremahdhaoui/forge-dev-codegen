@@ -148,7 +148,7 @@ func (c *Converter) Output(expr, typeName, message string, renames map[string]st
 	t, _ := c.Program.Type(typeName)
 	m := c.Messages[message]
 
-	from, err := pairUp(m.Fields, func(f Field) Field { return f }, t, renames)
+	from, err := Pairs(m.Fields, t, renames)
 	if err != nil {
 		return nil, err
 	}
@@ -214,6 +214,10 @@ func (c *Converter) Whole(expr, typeName, message string) (string, bool, error) 
 
 func (c *Converter) WholeInto(expr, message, typeName string) (string, bool, error) {
 	return c.convert(true, expr, Shape{Kind: controllers.Named, Type: message}, controllers.Shape{Kind: controllers.Named, Type: typeName})
+}
+
+func Pairs(fields []Field, t controllers.Type, renames map[string]string) (map[string]Field, error) {
+	return pairUp(fields, func(f Field) Field { return f }, t, renames)
 }
 
 func pairUp[T any](fields []T, field func(T) Field, t controllers.Type, renames map[string]string) (map[string]T, error) {

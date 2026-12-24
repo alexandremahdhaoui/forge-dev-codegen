@@ -77,7 +77,7 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	c := cell{name: layout.Cell, spec: spec, types: map[string]TypeDef{}, messages: messagesOf(spec)}
+	c := cell{name: layout.Cell, spec: spec, types: map[string]TypeDef{}, messages: spec.Messages()}
 	for _, t := range spec.Types {
 		c.types[t.Name] = t
 	}
@@ -240,10 +240,10 @@ func wrapOptional(t string, optional bool) string {
 
 func wireName(schema string) string { return rustname.Pascal(schema) + "Wire" }
 
-func messagesOf(spec *Spec) map[string]wire.Message {
+func (s *Spec) Messages() map[string]wire.Message {
 	messages := map[string]wire.Message{}
 
-	for _, t := range spec.Types {
+	for _, t := range s.Types {
 		m := wire.Message{Name: t.Name, Rust: wireName(t.Name)}
 		for _, f := range t.Fields {
 			m.Fields = append(m.Fields, wire.Field{Name: f.Name, Ident: f.Ident, Shape: shapeOf(f.Type, f.Optional)})
@@ -289,7 +289,7 @@ func shapeOf(ft fieldType, optional bool) wire.Shape {
 	return shape
 }
 
-func (c cell) sourcesOf(op Operation, exprOf func(what, ident string) string) ([]wire.Source, error) {
+func (s *Spec) Sources(op Operation, exprOf func(what, ident string) string) ([]wire.Source, error) {
 	sources := []wire.Source{}
 
 	add := func(what, name, ident string, shape wire.Shape) error {
@@ -318,8 +318,8 @@ func (c cell) sourcesOf(op Operation, exprOf func(what, ident string) string) ([
 		}
 	}
 
-	for _, f := range c.messages[op.Body].Fields {
-		if err := add(inBody, f.Name, f.Ident, f.Shape); err != nil {
+	for _, f := range s.Messages()[op.Body].Fields {
+		if err := add(InBody, f.Name, f.Ident, f.Shape); err != nil {
 			return nil, err
 		}
 	}
@@ -330,7 +330,7 @@ func (c cell) sourcesOf(op Operation, exprOf func(what, ident string) string) ([
 const (
 	inPath  = "path parameter"
 	inQuery = "query parameter"
-	inBody  = "body property"
+	InBody  = "body property"
 )
 
 var templates = template.Must(template.New("wire").Parse(wireTemplate + driverTemplate + clientTemplate))

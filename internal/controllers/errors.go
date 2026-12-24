@@ -107,6 +107,10 @@ func (e DeclaredError) Values() []string {
 	return names
 }
 
+func (e DeclaredError) With(value string) string {
+	return errorValue.ReplaceAllLiteralString(e.Message, value)
+}
+
 func (e DeclaredError) Matches(stderr string) bool {
 	fixed := errorValue.Split(e.Message, -1)
 	for i := range fixed {

@@ -89,7 +89,7 @@ lose precision past that point.
 | Role | Who |
 |---|---|
 | writer | rest-rust, grpc-rust-tonic, udp-rust, tui-rust, cli-rust-clap |
-| reader | hexagonal-rust, udp-rust for a client gate, vectors-rust for the grant of a client gate |
+| reader | hexagonal-rust |
 
 `Read`, `Parse` and `Write` move the file. `ReadAll` reads the manifest of
 every cell directory under one directory and passes over a directory that

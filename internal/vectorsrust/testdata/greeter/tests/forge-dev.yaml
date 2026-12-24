@@ -1,0 +1,4 @@
+name: greeter
+kind: vectors
+wiring:
+  specPath: ./vectors.yaml

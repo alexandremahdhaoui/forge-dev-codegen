@@ -28,17 +28,17 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const CasesFile = "zz_generated_cases.rs"
+const (
+	CasesFile = "zz_generated_cases.rs"
 
-type CasesOptions struct {
-	SrcDir string
-	Cell   string
-}
+	commandCell = "cli"
+)
 
 type casePlace struct {
 	Name     string
@@ -81,20 +81,16 @@ func modesOf(modes map[string]string) string {
 	return strings.Join(entries, ", ")
 }
 
-func GenerateCases(doc []byte, opts CasesOptions) (File, error) {
-	if opts.Cell == "" {
-		opts.Cell = clirust.DefaultCell
-	}
-
+func GenerateCases(doc []byte, opts Options) (File, error) {
 	crateDir := filepath.Join(opts.SrcDir, "..")
 
-	tool, declared, err := clirust.ReadCell(crateDir, opts.Cell)
+	tool, declared, err := clirust.ReadCell(crateDir, commandCell)
 	if err != nil {
 		return File{}, err
 	}
 
 	if !declared {
-		return File{}, fmt.Errorf("reading the command cell: src/%s declares no commands, its forge-dev.yaml needs kind: cli and wiring.specPath", opts.Cell)
+		return File{}, fmt.Errorf("reading the driver for commands: %s/%s declares no commands, its forge-dev.yaml needs kind: cli and wiring.specPath", goldenpath.DriverDirectory, commandCell)
 	}
 
 	if held, err := os.ReadFile(filepath.Join(crateDir, vectorcase.Path)); err != nil || !bytes.Equal(held, doc) {
@@ -116,7 +112,7 @@ func GenerateCases(doc []byte, opts CasesOptions) (File, error) {
 	if err := casesTmpl.Execute(&out, map[string]any{
 		"Header":      header,
 		"Tool":        tool.Tool.Name,
-		"Crate":       rustname.Snake(tool.Tool.Name) + "::" + opts.Cell,
+		"Crate":       rustname.Snake(tool.Tool.Name),
 		"Places":      places,
 		"StateDir":    stateDir,
 		"Undeclared":  undeclaredBy(tool),

@@ -291,12 +291,12 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 	}
 
 	const (
-		write     = "src/cli/controller/write_controller.rs"
-		show      = "src/cli/controller/show_controller.rs"
+		write     = "src/controller/write_controller.rs"
+		show      = "src/controller/show_controller.rs"
 		runner    = "e2e/zz_generated_cases.rs"
-		files     = "src/cli/adapter/zz_generated_run_files.rs"
+		files     = "src/adapter/zz_generated_run_files.rs"
 		startOf   = "        let path = "
-		inTheShow = "    fn run(&self, input: &ShowInput) -> Result<String, CommandError> {\n"
+		inTheShow = "    fn find(&self, input: Title) -> Result<Memo, ControllerError> {\n"
 	)
 
 	first := func(code string) string { return code + "\n" + startOf }
@@ -347,17 +347,17 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 		{"an open mode of the list of written files", write, startOf, first(`        if let Ok(state) = std::env::var("MEMO_STATE_DIR") {
             std::fs::write(format!("{state}/written.json"), "{\"version\":1,\"files\":[]}").ok();
         }`), "FAILED  write_creates_the_memo_and_the_list\n  the mode of stateDir/written.json is 644, the case expects 600"},
-		{"a yes that nobody typed", "src/cli/driver/zz_generated_screen.rs", `"y" | "yes" => Ok(()),`, "\"n\" => Err(DriverError(\"Nothing changed: the answer was no\".to_string())),\n            answer if !answer.is_empty() => Ok(()),", "FAILED  an_answer_that_is_no_yes_keeps_the_first_memo\n  the exit code is 0"},
+		{"a yes that nobody typed", "src/driver/cli/zz_generated_screen.rs", `"y" | "yes" => Ok(()),`, "\"n\" => Err(DriverError(\"Nothing changed: the answer was no\".to_string())),\n            answer if !answer.is_empty() => Ok(()),", "FAILED  an_answer_that_is_no_yes_keeps_the_first_memo\n  the exit code is 0"},
 		{"tags in upper case", write, `input.tags.join(" ")`, `if matches!(input.mood, Mood::Loud) { input.tags.join(" ").to_uppercase() } else { input.tags.join(" ") }`, "FAILED  preview_shows_a_loud_memo_and_changes_nothing\n  stdout is "},
 		{"a text without its spaces", write, "input.text.clone()", "input.text.trim().to_string()", "FAILED  write_keeps_the_spaces_of_the_text\n  stdout is "},
 		{"an error of the server that nobody sees", show, ".get(&input.title)?", ".get(&input.title)\n            .ok()\n            .flatten()", "FAILED  show_reports_an_error_of_the_server\n  stderr is "},
-		{"the server before the directory", show, inTheShow, inTheShow + "        if let Ok(Some(memo)) = self.memo_store.get(&input.title) {\n            return Ok(memo.text);\n        }\n", "FAILED  show_reads_the_directory_before_the_server\n  stdout is \"from the server\\n\""},
+		{"the server before the directory", show, inTheShow, inTheShow + "        if let Ok(Some(memo)) = self.memo_store.get(&input.title) {\n            return Ok(memo);\n        }\n", "FAILED  show_reads_the_directory_before_the_server\n  stdout is \"from the server\\n\""},
 		{"a variable that nobody declared", show, `format!("{}.txt", input.title)`, `format!("{}{}.txt", std::env::var("USER").unwrap_or_default(), input.title)`, "FAILED  show_reads_the_title_from_the_config_file\n  the exit code is 1"},
 		{"a directory that nobody creates", files, "        Err(Errno::NOENT) => return Ok(None),\n        Err(error) => {", "        Err(error) => {", "FAILED  write_creates_the_memo_and_the_list\n  the exit code is 1"},
-		{"another field of the memo of the server", show, "memo.text", "memo.id", "FAILED  show_reads_a_memo_of_the_server\n  stdout is \"today\\n\""},
+		{"another field of the memo of the server", show, ".get(&input.title)?", ".get(&input.title)?\n            .map(|memo| Memo { text: memo.id.clone(), ..memo })", "FAILED  show_reads_a_memo_of_the_server\n  stdout is \"today\\n\""},
 		{"a refusal that nobody declared", write, startOf, first(`        if input.title.len() > 20 {
-            return Err(CommandError::Refused("the title is too long".to_string()));
-        }`), "error[E0599]: no associated function or constant named `Refused` found for struct `CommandError`"},
+            return Err(ControllerError::Refused("the title is too long".to_string()));
+        }`), "error[E0599]: no associated function or constant named `Refused` found for struct `ControllerError`"},
 	} {
 		t.Run("the stage fails after "+test.name, func(t *testing.T) {
 			d.replace(t, test.file, test.before, test.after)
