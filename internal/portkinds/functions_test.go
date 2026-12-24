@@ -192,7 +192,7 @@ func TestACrateEntersCargoTomlOnlyWhenAUsedKindNeedsItAndTheRefusalPrintsTheLine
 	}
 
 	err := files.CheckCrates(root)
-	want := "the port kinds readFile need the crate rustix, add this line to " + manifest + ` under [dependencies]: rustix = { version = "1.1", features = ["fs", "process"] }`
+	want := "the port kinds readFile need the crate rustix, add this line to " + manifest + ` under [dependencies]: rustix = { version = "1.1", features = ["fs", "process"], optional = true }, and list "dep:rustix" under the feature layer-adapter`
 
 	if err == nil || err.Error() != want {
 		t.Errorf("want the refusal %q, got %v", want, err)

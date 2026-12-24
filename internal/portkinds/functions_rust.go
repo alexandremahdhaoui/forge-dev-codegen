@@ -83,10 +83,10 @@ impl std::fmt::Debug for Variable {
 }
 
 var rustCrates = map[string]Crate{
-	"rustix":     {Name: "rustix", Version: "1.1", Features: []string{"fs", "process"}},
+	"rustix":     {Name: "rustix", Version: "1.1", Features: []string{"fs", "process"}, Optional: true},
 	"serde":      {Name: "serde", Version: "1", Features: []string{"derive"}},
 	"serde_json": {Name: "serde_json", Version: "1"},
-	"sha2":       {Name: "sha2", Version: "0.11"},
+	"sha2":       {Name: "sha2", Version: "0.11", Optional: true},
 	"thiserror":  {Name: "thiserror", Version: "2"},
 }
 
@@ -190,6 +190,12 @@ func (c CommandPorts) RustFiles(header, cratePath string) ([]File, error) {
 	}
 
 	return files, nil
+}
+
+func (c CommandPorts) WithSteps() CommandPorts {
+	c.withSteps = true
+
+	return c
 }
 
 func (c CommandPorts) commandFiles(command commandPorts, data runtimeData) ([]File, error) {

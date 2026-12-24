@@ -24,6 +24,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -77,6 +78,7 @@ type Crate struct {
 	Name     string
 	Version  string
 	Features []string
+	Optional bool
 }
 
 type CommandPorts struct {
@@ -523,11 +525,21 @@ func (c CommandPorts) Crates() []Crate {
 }
 
 func (c Crate) Line() string {
-	if len(c.Features) == 0 {
+	keys := []string{fmt.Sprintf("version = %q", c.Version)}
+
+	if len(c.Features) > 0 {
+		keys = append(keys, "features = ["+rustStrings(c.Features)+"]")
+	}
+
+	if c.Optional {
+		keys = append(keys, "optional = true")
+	}
+
+	if len(keys) == 1 {
 		return fmt.Sprintf("%s = %q", c.Name, c.Version)
 	}
 
-	return fmt.Sprintf("%s = { version = %q, features = [%s] }", c.Name, c.Version, rustStrings(c.Features))
+	return c.Name + " = { " + strings.Join(keys, ", ") + " }"
 }
 
 func (c CommandPorts) CheckCrates(cellDir string) error {
@@ -546,7 +558,12 @@ func (c CommandPorts) CheckCrates(cellDir string) error {
 			continue
 		}
 
-		return fmt.Errorf("the port kinds %s need the crate %s, add this line to %s under [dependencies]: %s", list(c.kindsThatNeed(needed.Name)), needed.Name, manifest, needed.Line())
+		remedy := needed.Line()
+		if needed.Optional {
+			remedy += fmt.Sprintf(", and list %q under the feature %s", "dep:"+needed.Name, rustlayers.Name(rustlayers.Adapter))
+		}
+
+		return fmt.Errorf("the port kinds %s need the crate %s, add this line to %s under [dependencies]: %s", list(c.kindsThatNeed(needed.Name)), needed.Name, manifest, remedy)
 	}
 
 	return nil

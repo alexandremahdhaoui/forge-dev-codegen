@@ -88,7 +88,7 @@ func outcomeOfFunction(t *testing.T, table Table, name string) string {
 		return "refused: " + err.Error()
 	}
 
-	outcome, err := json.Marshal([]interface{}{files, ports.Crates(), ports.Command("sample"), functionCases(kind)})
+	outcome, err := json.Marshal([]interface{}{files, ports.Crates(), ports.Command("sample"), functionCases(kind), table.Owners(Rust)})
 	if err != nil {
 		t.Fatalf("writing the outcome of %s: %v", name, err)
 	}
@@ -278,6 +278,7 @@ func changeCall(module string, kind Kind, call FunctionCall) string {
 func functionManifest(ports CommandPorts) string {
 	manifest := "[workspace]\n\n[package]\nname = \"sample-crate\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\n"
 	for _, crate := range ports.Crates() {
+		crate.Optional = false
 		manifest += crate.Line() + "\n"
 	}
 
