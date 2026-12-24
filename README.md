@@ -154,6 +154,13 @@ state back or finishes the run. A file that a person edited in the
 meantime stays, and the report names it. The state directory also holds
 `written.json`, the list of all managed files with their checksums.
 
+Close open editors before a run, because a write through an old file
+handle can be lost after the last check. A file handle is old when a
+program opened the file before the run replaced it.
+
+A run cannot install a program and start it in the same run, because the
+check refuses a program that does not exist yet.
+
 `writeFile` and `writeCronTable` take the argument `known`, the content
 that the controller read before its decision. The run compares `known`
 with the current content and refuses a difference. A new file has no
