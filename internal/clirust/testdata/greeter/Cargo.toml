@@ -11,8 +11,9 @@ path = "src/bin/zz_generated_greeter.rs"
 
 [features]
 default = ["layer-main"]
-layer-port = []
-layer-controller-port = []
+layer-types = []
+layer-port = ["layer-types"]
+layer-controller-port = ["layer-types"]
 layer-controller = ["layer-port", "layer-controller-port"]
 layer-adapter = ["layer-port"]
 layer-driver = ["layer-controller-port", "dep:clap"]

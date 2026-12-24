@@ -29,8 +29,9 @@ path = "src/bin/zz_generated_songe_hello_node.rs"
 
 [features]
 default = ["layer-main"]
-layer-port = []
-layer-controller-port = []
+layer-types = []
+layer-port = ["layer-types"]
+layer-controller-port = ["layer-types"]
 layer-controller = ["layer-port", "layer-controller-port"]
 layer-adapter = ["layer-port", "dep:reqwest", "dep:rusqlite", "dep:tokio", "dep:tonic", "dep:tonic-prost"]
 layer-driver = ["layer-controller-port", "dep:axum", "dep:tokio", "dep:tonic", "dep:tonic-prost"]

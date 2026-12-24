@@ -20,32 +20,22 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strings"
 
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 const (
-	stateDir = "stateDir"
-	force    = "force"
+	stateDir = controllers.StateDir
+	force    = controllers.Force
 )
 
 var (
-	parameterName = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
-	commandName   = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
-
-	formats = []string{cellmanifest.FormatConfigFile, cellmanifest.FormatDirectory, cellmanifest.FormatDuration, cellmanifest.FormatProgram}
-
-	reservedParameters = map[string]string{
-		stateDir: "the generator adds it to every tool that changes something",
-		force:    "the generator adds the flag --force to every command that changes something",
-		"help":   "every command has the flag --help",
-	}
+	commandName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
 	reservedCommands = map[string]string{
 		"serve": "hexagonal-rust adds it to every tool with a server",
@@ -57,19 +47,6 @@ type document struct {
 	Parameters map[string]json.RawMessage `json:"parameters"`
 	Commands   map[string]json.RawMessage `json:"commands"`
 	Errors     map[string]json.RawMessage `json:"errors"`
-}
-
-type parameter struct {
-	Type                 string          `json:"type"`
-	Format               string          `json:"format"`
-	Description          string          `json:"description"`
-	Default              any             `json:"default"`
-	Enum                 []any           `json:"enum"`
-	MinLength            *int            `json:"minLength"`
-	Items                json.RawMessage `json:"items"`
-	AdditionalProperties json.RawMessage `json:"additionalProperties"`
-	XEnv                 string          `json:"x-env"`
-	XSecret              bool            `json:"x-secret"`
 }
 
 type declaredCommand struct {
@@ -91,11 +68,11 @@ type command struct {
 }
 
 type spec struct {
-	Tool       string
-	Properties map[string]map[string]any
-	Required   []string
-	Commands   []command
-	Errors     []DeclaredError
+	controllers.Parameters
+
+	Tool     string
+	Commands []command
+	Errors   []controllers.DeclaredError
 }
 
 func parse(doc []byte, tool string) (spec, error) {
@@ -121,11 +98,15 @@ func parse(doc []byte, tool string) (spec, error) {
 		return spec{}, fmt.Errorf("errors is empty, leave the key out when no command refuses anything")
 	}
 
-	s := spec{Tool: tool, Properties: map[string]map[string]any{}}
+	s := spec{Tool: tool}
 
 	for _, name := range slices.Sorted(maps.Keys(d.Errors)) {
-		declared, err := errorOf(name, d.Errors[name], s.Errors)
-		if err != nil {
+		declared := controllers.DeclaredError{Name: name}
+		if err := json.Unmarshal(d.Errors[name], &declared.Message); err != nil {
+			return spec{}, fmt.Errorf("error %q: the message is no text", name)
+		}
+
+		if err := declared.CheckBeside(s.Errors); err != nil {
 			return spec{}, fmt.Errorf("error %q: %w", name, err)
 		}
 
@@ -133,7 +114,7 @@ func parse(doc []byte, tool string) (spec, error) {
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(d.Parameters)) {
-		if err := s.addParameter(name, d.Parameters[name]); err != nil {
+		if err := s.Add(name, d.Parameters[name]); err != nil {
 			return spec{}, fmt.Errorf("parameter %q: %w", name, err)
 		}
 	}
@@ -148,60 +129,6 @@ func parse(doc []byte, tool string) (spec, error) {
 	}
 
 	return s, nil
-}
-
-func (s *spec) addParameter(name string, raw json.RawMessage) error {
-	if !parameterName.MatchString(name) {
-		return fmt.Errorf("the name is not camel case")
-	}
-
-	if reason, reserved := reservedParameters[name]; reserved {
-		return fmt.Errorf("the name is reserved, %s", reason)
-	}
-
-	var p parameter
-	if err := configgen.Decode(raw, &p); err != nil {
-		return err
-	}
-
-	if p.Description == "" {
-		return fmt.Errorf("it has no description, --help prints the description")
-	}
-
-	if p.MinLength != nil && !p.XSecret {
-		return fmt.Errorf("minLength needs x-secret: true, the key demands a longer secret")
-	}
-
-	if p.XSecret {
-		if err := configgen.CheckSecret(p.Type, p.Format, p.Enum); err != nil {
-			return err
-		}
-
-		if p.Default != nil {
-			return fmt.Errorf("it carries x-secret and a default, git holds no secret")
-		}
-	}
-
-	if p.Format != "" && !slices.Contains(formats, p.Format) {
-		return fmt.Errorf("format %q generates nothing, the formats are %s", p.Format, strings.Join(formats, ", "))
-	}
-
-	property := map[string]any{}
-	if err := json.Unmarshal(raw, &property); err != nil {
-		return err
-	}
-
-	if cellmanifest.IsPath(property) && (p.Type != "string" || p.Enum != nil) {
-		return fmt.Errorf("format %s needs type: string and no enum", p.Format)
-	}
-
-	if p.Default == nil {
-		s.Required = append(s.Required, name)
-	}
-
-	s.Properties[name] = property
-
-	return nil
 }
 
 func (s *spec) commandOf(name string, raw json.RawMessage) (command, error) {
@@ -236,7 +163,7 @@ func (s *spec) commandOf(name string, raw json.RawMessage) (command, error) {
 
 	for i, listed := range d.Parameters {
 		if _, declared := s.Properties[listed]; !declared {
-			return command{}, fmt.Errorf("it lists the parameter %q, the parameters are %s", listed, s.parameterNames())
+			return command{}, fmt.Errorf("it lists the parameter %q, the parameters are %s", listed, s.Names())
 		}
 
 		if slices.Contains(d.Parameters[:i], listed) {
@@ -266,7 +193,7 @@ func (s *spec) checkArgument(at int, d declaredCommand) error {
 
 	switch {
 	case !declared:
-		return fmt.Errorf("arguments lists %q, the parameters are %s", name, s.parameterNames())
+		return fmt.Errorf("arguments lists %q, the parameters are %s", name, s.Names())
 	case slices.Contains(d.Arguments[:at], name):
 		return fmt.Errorf("arguments lists %q twice", name)
 	case slices.Contains(d.Parameters, name):
@@ -308,58 +235,10 @@ func addPort(c *command, raw json.RawMessage) error {
 	return nil
 }
 
-func (s *spec) parameterNames() string {
-	return strings.Join(slices.Sorted(maps.Keys(s.Properties)), ", ")
-}
-
-func (s *spec) addStateDir() error {
-	home := ""
-
-	for _, name := range slices.Sorted(maps.Keys(s.Properties)) {
-		if s.Properties[name]["x-env"] == "HOME" {
-			home = name
-		}
-	}
-
-	if home == "" {
-		return fmt.Errorf("the tool changes something and no parameter carries x-env: HOME, the default of %s starts with the home directory", stateDir)
-	}
-
-	s.Properties[stateDir] = map[string]any{
-		"type":        "string",
-		"format":      cellmanifest.FormatDirectory,
-		"default":     "{" + home + "}/.local/state/" + s.Tool,
-		"description": "Directory that holds the lock, the log and the list of written files",
-	}
-
-	return nil
-}
-
 func (s *spec) keys() ([]configgen.Key, error) {
-	properties := map[string]any{}
-	for name, property := range s.Properties {
-		properties[name] = cellmanifest.ConfigProperty(property)
-	}
-
-	schema := map[string]any{"type": "object", "properties": properties}
-	if len(s.Required) > 0 {
-		schema["required"] = s.Required
-	}
-
-	doc := map[string]any{"components": map[string]any{"schemas": map[string]any{"Spec": schema}}}
-
-	raw, err := json.Marshal(doc)
+	keys, err := s.Keys(s.Tool)
 	if err != nil {
-		return nil, fmt.Errorf("writing the config spec: %w", err)
-	}
-
-	binary, err := configgen.FromOpenAPI(raw, s.Tool)
-	if err != nil {
-		return nil, fmt.Errorf("checking the parameters: %w", err)
-	}
-
-	if err := binary.CheckRustNames(); err != nil {
-		return nil, fmt.Errorf("checking the parameters: %w", err)
+		return nil, err
 	}
 
 	taken := []string{"BTreeMap", "PathBuf", "String", "Vec"}
@@ -367,11 +246,11 @@ func (s *spec) keys() ([]configgen.Key, error) {
 		taken = append(taken, rustname.Pascal(c.Name)+"Input")
 	}
 
-	for _, key := range binary.Config {
+	for _, key := range keys {
 		if name := rustname.Pascal(key.Name); key.Type == configgen.TypeEnum && slices.Contains(taken, name) {
 			return nil, fmt.Errorf("parameter %q: its enum would have the name %s, which the generated file already uses", key.Name, name)
 		}
 	}
 
-	return binary.Config, nil
+	return keys, nil
 }

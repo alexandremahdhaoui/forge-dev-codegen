@@ -1,0 +1,454 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package controllers
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+)
+
+const language = portkinds.Rust
+
+var reservedControllers = map[string]string{
+	"Authentication": "the generator writes the controller that checks a login",
+	"Changes":        "the generator writes the controller that performs a list of changes",
+	"State":          "the generator writes the controller that repairs a stopped run",
+}
+
+type Controller struct {
+	Name      string
+	Snake     string
+	Ports     []string
+	Functions []portkinds.CommandPort
+	Methods   []Method
+}
+
+type Method struct {
+	Name    string
+	Ident   string
+	Subject bool
+	Input   string
+	Answer  *Shape
+	Stream  string
+	Changes bool
+}
+
+type Login struct {
+	Adapters []string
+	Client   *crateports.ClientDecl
+}
+
+type declaredController struct {
+	Ports   []json.RawMessage          `json:"ports"`
+	Methods map[string]json.RawMessage `json:"methods"`
+}
+
+type declaredMethod struct {
+	Subject bool            `json:"subject"`
+	Input   string          `json:"input"`
+	Answer  json.RawMessage `json:"answer"`
+	Stream  string          `json:"stream"`
+	Changes bool            `json:"changes"`
+}
+
+type declaredLogin struct {
+	Adapters []string       `json:"adapters"`
+	Spec     map[string]any `json:"spec"`
+}
+
+func (s *Spec) anyMethod(holds func(Method) bool) bool {
+	return slices.ContainsFunc(s.Controllers, func(c Controller) bool { return slices.ContainsFunc(c.Methods, holds) })
+}
+
+func (s *Spec) NeedsSubject() bool {
+	return s.anyMethod(func(m Method) bool { return m.Subject })
+}
+
+func (s *Spec) Changes() bool {
+	return s.anyMethod(func(m Method) bool { return m.Changes })
+}
+
+func (s *Spec) Functions(tool string) (portkinds.CommandPorts, error) {
+	kinds, err := portkinds.Embedded()
+	if err != nil {
+		return portkinds.CommandPorts{}, fmt.Errorf("loading the port kinds: %w", err)
+	}
+
+	cell := portkinds.CommandCell{Tool: tool, Parameters: s.Settings.OfPorts()}
+	for _, c := range s.Controllers {
+		cell.Commands = append(cell.Commands, portkinds.Command{Name: c.Name, Ports: c.Functions})
+	}
+
+	return kinds.ResolveCommands(language, cell)
+}
+
+func (s *Spec) readControllers(d document) error {
+	kinds, err := portkinds.Embedded()
+	if err != nil {
+		return fmt.Errorf("loading the port kinds: %w", err)
+	}
+
+	names := slices.Sorted(maps.Keys(d.Controllers))
+	declared := map[string]layoutports.Spec{}
+
+	for _, name := range names {
+		c, err := s.controllerOf(name, d.Controllers[name], kinds, declared)
+		if err != nil {
+			return fmt.Errorf("controller %q: %w", name, err)
+		}
+
+		s.Controllers = append(s.Controllers, c)
+	}
+
+	if err := refuseEqualNames(names); err != nil {
+		return fmt.Errorf("controllers: %w", err)
+	}
+
+	schemas := s.schemas()
+
+	for _, name := range slices.Sorted(maps.Keys(declared)) {
+		port, err := kinds.Resolve(language, declared[name], schemas)
+		if err != nil {
+			return err
+		}
+
+		s.KindPorts = append(s.KindPorts, port)
+	}
+
+	return nil
+}
+
+func (s *Spec) controllerOf(name string, raw json.RawMessage, kinds portkinds.Table, declared map[string]layoutports.Spec) (Controller, error) {
+	if err := checkPascalCase(name); err != nil {
+		return Controller{}, err
+	}
+
+	if reason, reserved := reservedControllers[name]; reserved {
+		return Controller{}, fmt.Errorf("the name is reserved, %s", reason)
+	}
+
+	if strings.HasSuffix(name, "Controller") {
+		return Controller{}, fmt.Errorf("the generator adds the word Controller, so remove it from the name")
+	}
+
+	var d declaredController
+	if err := configgen.Decode(raw, &d); err != nil {
+		return Controller{}, err
+	}
+
+	c := Controller{Name: name, Snake: rustname.Snake(name)}
+
+	for i, port := range d.Ports {
+		if err := c.addPort(port, kinds, declared); err != nil {
+			return Controller{}, fmt.Errorf("port %d: %w", i, err)
+		}
+	}
+
+	use, err := kinds.UseOf(language, c.Functions, s.Settings.OfPorts())
+	if err != nil {
+		return Controller{}, err
+	}
+
+	if len(d.Methods) == 0 {
+		return Controller{}, fmt.Errorf("it has no methods, a controller has at least one method")
+	}
+
+	names := slices.Sorted(maps.Keys(d.Methods))
+
+	for _, method := range names {
+		m, err := s.methodOf(method, d.Methods[method], use)
+		if err != nil {
+			return Controller{}, fmt.Errorf("method %q: %w", method, err)
+		}
+
+		c.Methods = append(c.Methods, m)
+	}
+
+	if use.Changes && !slices.ContainsFunc(c.Methods, func(m Method) bool { return m.Changes }) {
+		return Controller{}, fmt.Errorf("a port changes something and no method carries changes: true")
+	}
+
+	return c, refuseEqualNames(names)
+}
+
+func (c *Controller) addPort(raw json.RawMessage, kinds portkinds.Table, declared map[string]layoutports.Spec) error {
+	if kind, _ := kinds.Kind(kindOf(raw)); kind.IsFunction() {
+		var port portkinds.CommandPort
+		if err := configgen.Decode(raw, &port); err != nil {
+			return err
+		}
+
+		c.Functions = append(c.Functions, port)
+
+		return nil
+	}
+
+	var port layoutports.Spec
+	if err := json.Unmarshal(raw, &port); err != nil {
+		return err
+	}
+
+	if err := checkPascalCase(port.Name); err != nil {
+		return fmt.Errorf("%q: %w", port.Name, err)
+	}
+
+	if slices.Contains(c.Ports, port.Name) {
+		return fmt.Errorf("%s is listed twice", port.Name)
+	}
+
+	c.Ports = append(c.Ports, port.Name)
+
+	if port.NamesAForeignPort() {
+		return nil
+	}
+
+	if endsLikeAStorePort(port.Name) {
+		return fmt.Errorf("%s ends like a port of a store, choose another name", port.Name)
+	}
+
+	if known, seen := declared[port.Name]; seen && !reflect.DeepEqual(known, port) {
+		return fmt.Errorf("%s is declared a second time with other settings, declare it once and list only its name in the other controllers", port.Name)
+	}
+
+	declared[port.Name] = port
+
+	return nil
+}
+
+func kindOf(raw json.RawMessage) string {
+	var entry map[string]any
+	if json.Unmarshal(raw, &entry) != nil {
+		return ""
+	}
+
+	kind, _ := entry["kind"].(string)
+
+	return kind
+}
+
+func endsLikeAStorePort(name string) bool {
+	return strings.HasSuffix(name, StoreSuffix) || strings.HasSuffix(name, SubscribeSuffix)
+}
+
+func (s *Spec) methodOf(name string, raw json.RawMessage, use portkinds.CommandUse) (Method, error) {
+	if err := checkCamelCase(name); err != nil {
+		return Method{}, err
+	}
+
+	if name == "new" {
+		return Method{}, fmt.Errorf("the name is reserved, the generator writes the function new")
+	}
+
+	var d declaredMethod
+	if err := configgen.Decode(raw, &d); err != nil {
+		return Method{}, err
+	}
+
+	m := Method{Name: name, Ident: rustname.RustIdent(name), Subject: d.Subject, Input: d.Input, Stream: d.Stream, Changes: d.Changes}
+
+	for _, message := range []struct{ key, name string }{{"input", d.Input}, {"stream", d.Stream}} {
+		if message.name == "" {
+			continue
+		}
+
+		if err := s.checkMessage(message.key, message.name); err != nil {
+			return Method{}, err
+		}
+	}
+
+	if d.Answer != nil {
+		answer, err := s.answerOf(d.Answer)
+		if err != nil {
+			return Method{}, err
+		}
+
+		m.Answer = &answer
+	}
+
+	switch {
+	case m.Answer != nil && m.Stream != "":
+		return Method{}, fmt.Errorf("it carries answer and stream, a method gives one of them")
+	case m.Changes && (m.Answer != nil || m.Stream != ""):
+		return Method{}, fmt.Errorf("it changes something and answers, the driver prints the list of changes instead of an answer")
+	case m.Changes && !use.Changes:
+		return Method{}, fmt.Errorf("it carries changes: true and no port of the controller changes something")
+	default:
+		return m, nil
+	}
+}
+
+func (s *Spec) checkMessage(key, name string) error {
+	t, known := s.Type(name)
+	if !known {
+		return fmt.Errorf("%s %s is not a type, the types are %s", key, name, s.typeNames())
+	}
+
+	if t.IsEnum() {
+		return fmt.Errorf("%s %s is an enum, a method takes and gives a type with fields", key, name)
+	}
+
+	return nil
+}
+
+func (s *Spec) answerOf(raw json.RawMessage) (Shape, error) {
+	shape, err := shapeOf(raw)
+	if err != nil {
+		return Shape{}, fmt.Errorf("answer: %w", err)
+	}
+
+	message := shape
+	if shape.Kind == List {
+		message = *shape.Item
+	}
+
+	if message.Kind != Named {
+		return Shape{}, fmt.Errorf("answer is %s, a method answers a name below types or a list of one", shape)
+	}
+
+	return shape, s.checkMessage("answer", message.Type)
+}
+
+func (s *Spec) schemas() map[string]portkinds.Schema {
+	schemas := map[string]portkinds.Schema{}
+
+	for _, t := range s.Types {
+		if t.IsEnum() {
+			continue
+		}
+
+		schema := portkinds.Schema{Name: t.Name}
+
+		for _, f := range t.Fields {
+			shape, optional := f.Shape, f.Shape.Kind == Optional
+			for shape.Kind == Optional {
+				shape = *shape.Item
+			}
+
+			schema.Properties = append(schema.Properties, portkinds.Property{
+				Name: f.Name, Field: f.Ident, Type: string(shape.Kind), Optional: optional,
+			})
+		}
+
+		schemas[t.Name] = schema
+	}
+
+	return schemas
+}
+
+func (s *Spec) readLogin(d document) error {
+	if d.Login == nil {
+		if s.NeedsSubject() {
+			return fmt.Errorf("a method carries subject: true and login is missing, login names the adapters that check a ticket")
+		}
+
+		return nil
+	}
+
+	if !s.NeedsSubject() {
+		return fmt.Errorf("login: no method carries subject: true, so nothing would check a ticket")
+	}
+
+	login, err := loginOf(d.Login)
+	if err != nil {
+		return fmt.Errorf("login: %w", err)
+	}
+
+	s.Login = login
+
+	return nil
+}
+
+func loginOf(raw json.RawMessage) (*Login, error) {
+	kinds := []string{crateports.ClientAdapterKind, crateports.SecretAdapterKind}
+
+	var d declaredLogin
+	if err := configgen.Decode(raw, &d); err != nil {
+		return nil, err
+	}
+
+	if len(d.Adapters) == 0 {
+		return nil, fmt.Errorf("it names no adapters, adapters is a list of %s", list(kinds))
+	}
+
+	if err := checkAdapters(d.Adapters, kinds); err != nil {
+		return nil, err
+	}
+
+	login := &Login{Adapters: d.Adapters}
+
+	for _, setting := range slices.Sorted(maps.Keys(d.Spec)) {
+		if setting != crateports.ClientAdapterKind {
+			return nil, fmt.Errorf("its spec holds the setting %q, the only setting is %s", setting, crateports.ClientAdapterKind)
+		}
+
+		client, err := crateports.ReadClientBlock(crateports.TicketVerifierPort, d.Spec[setting])
+		if err != nil {
+			return nil, err
+		}
+
+		login.Client = client
+	}
+
+	return login, crateports.CheckClientKinds(crateports.TicketVerifierPort, login.Adapters, login.Client)
+}
+
+func (s *Spec) PortsOfClients(c Controller) []string {
+	return slices.DeleteFunc(slices.Clone(c.Ports), s.declaresPort)
+}
+
+func (s *Spec) declaresPort(name string) bool {
+	ofAStore := func(store Store) bool {
+		return store.Name == name || store.Publishes != nil && store.Publishes.Port() == name
+	}
+
+	return slices.ContainsFunc(s.Stores, ofAStore) ||
+		slices.ContainsFunc(s.KindPorts, func(port portkinds.Port) bool { return port.Name == name })
+}
+
+func (s *Spec) checkConsumers() error {
+	consumed := []string{}
+
+	for _, c := range s.Controllers {
+		consumed = append(consumed, c.Ports...)
+
+		for _, port := range s.PortsOfClients(c) {
+			if endsLikeAStorePort(port) {
+				return fmt.Errorf("controller %q: port %s is not declared, the stores are %s", c.Name, port, namesOf(s.Stores, func(store Store) string { return store.Name }))
+			}
+		}
+	}
+
+	for _, store := range s.Stores {
+		if !slices.Contains(consumed, store.Name) {
+			return fmt.Errorf("store %q: no controller lists it below ports", store.Name)
+		}
+
+		if store.Publishes != nil && !slices.Contains(consumed, store.Publishes.Port()) {
+			return fmt.Errorf("store %q: it publishes %s and no controller lists the port %s", store.Name, store.Publishes.Event, store.Publishes.Port())
+		}
+	}
+
+	return nil
+}

@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -52,7 +53,7 @@ func declarationOf(doc []byte, tool, description string) (declaration, error) {
 	}
 
 	if ports.Changes() {
-		if err := s.addStateDir(); err != nil {
+		if err := s.AddStateDir(tool); err != nil {
 			return declaration{}, err
 		}
 	}
@@ -73,7 +74,7 @@ func declarationOf(doc []byte, tool, description string) (declaration, error) {
 type Declaration struct {
 	Tool        cellmanifest.Tool
 	Keys        []configgen.Key
-	Errors      []DeclaredError
+	Errors      []controllers.DeclaredError
 	Path        string
 	Source      []byte
 	KeepsRecord bool

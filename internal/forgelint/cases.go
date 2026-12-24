@@ -32,6 +32,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
@@ -399,7 +400,7 @@ func whyOf(place bool, key configgen.Key) string {
 	}
 }
 
-func (c *coverage) checkError(place field, declared clirust.DeclaredError) {
+func (c *coverage) checkError(place field, declared controllers.DeclaredError) {
 	refuses := func(o vectorcase.Case) bool { return !o.Succeeds() && declared.Matches(o.Stderr) }
 
 	if slices.ContainsFunc(c.cases, refuses) {

@@ -12,16 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package clirust
+package controllers
 
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -32,6 +35,64 @@ var errorValue = regexp.MustCompile(`\{([a-z][A-Za-z0-9]*)\}`)
 type DeclaredError struct {
 	Name    string
 	Message string
+	Kind    taxonomy.Member
+}
+
+type declaredError struct {
+	Kind    string `json:"kind"`
+	Message string `json:"message"`
+}
+
+func ErrorKinds() []string {
+	kinds := []string{}
+	for _, member := range taxonomy.Detailed("") {
+		kinds = append(kinds, errorKind(member))
+	}
+
+	return kinds
+}
+
+func errorKind(member taxonomy.Member) string {
+	return strings.ToLower(member.Variant[:1]) + member.Variant[1:]
+}
+
+func (s *Spec) readErrors(d document) error {
+	for _, name := range slices.Sorted(maps.Keys(d.Errors)) {
+		declared, err := errorOf(name, d.Errors[name])
+		if err == nil {
+			err = declared.CheckBeside(s.Errors)
+		}
+
+		if err != nil {
+			return fmt.Errorf("error %q: %w", name, err)
+		}
+
+		s.Errors = append(s.Errors, declared)
+	}
+
+	return nil
+}
+
+func errorOf(name string, raw json.RawMessage) (DeclaredError, error) {
+	if name == "kind" {
+		return DeclaredError{}, fmt.Errorf("the name is reserved, the generator writes the function kind")
+	}
+
+	var d declaredError
+	if err := configgen.Decode(raw, &d); err != nil {
+		return DeclaredError{}, err
+	}
+
+	if d.Message == "" {
+		return DeclaredError{}, fmt.Errorf("it has no message, a person reads the message")
+	}
+
+	kind, known := find(taxonomy.Detailed(""), func(m taxonomy.Member) bool { return errorKind(m) == d.Kind })
+	if !known {
+		return DeclaredError{}, fmt.Errorf("its kind is %q, a server turns the kind into a status, the kinds are %s", d.Kind, list(ErrorKinds()))
+	}
+
+	return DeclaredError{Name: name, Message: d.Message, Kind: kind}, nil
 }
 
 func (e DeclaredError) Values() []string {
@@ -101,37 +162,32 @@ func meet(a, b []rune) bool {
 	return reached[0][0]
 }
 
-func errorOf(name string, raw json.RawMessage, earlier []DeclaredError) (DeclaredError, error) {
-	if !parameterName.MatchString(name) {
-		return DeclaredError{}, fmt.Errorf("the name is not camel case")
+func (e DeclaredError) CheckBeside(earlier []DeclaredError) error {
+	if !camelCase.MatchString(e.Name) {
+		return fmt.Errorf("the name is not camel case")
 	}
 
-	if !rustname.IsFieldName(name) {
-		return DeclaredError{}, fmt.Errorf("the name gives no function of Rust")
-	}
-
-	for _, other := range earlier {
-		if rustname.Snake(other.Name) == rustname.Snake(name) {
-			return DeclaredError{}, fmt.Errorf("the error %q already has the name %s in Rust", other.Name, rustname.Snake(name))
-		}
-	}
-
-	declared := DeclaredError{Name: name}
-	if err := json.Unmarshal(raw, &declared.Message); err != nil {
-		return DeclaredError{}, fmt.Errorf("the message is no text")
-	}
-
-	if err := declared.check(); err != nil {
-		return DeclaredError{}, err
+	if !rustname.IsFieldName(e.Name) {
+		return fmt.Errorf("the name gives no function of Rust")
 	}
 
 	for _, other := range earlier {
-		if declared.canPrintTheSameAs(other) {
-			return DeclaredError{}, fmt.Errorf("the message %q and the message %q of the error %q can print the same text, so no case can tell them apart", declared.Message, other.Message, other.Name)
+		if rustname.Snake(other.Name) == rustname.Snake(e.Name) {
+			return fmt.Errorf("the error %q already has the name %s in Rust", other.Name, rustname.Snake(e.Name))
 		}
 	}
 
-	return declared, nil
+	if err := e.check(); err != nil {
+		return err
+	}
+
+	for _, other := range earlier {
+		if e.canPrintTheSameAs(other) {
+			return fmt.Errorf("the message %q and the message %q of the error %q can print the same text, so no case can tell them apart", e.Message, other.Message, other.Name)
+		}
+	}
+
+	return nil
 }
 
 func (e DeclaredError) check() error {
@@ -161,15 +217,15 @@ func (e DeclaredError) check() error {
 	return nil
 }
 
-type errorView struct {
+type ErrorFunction struct {
 	Function  string
 	Arguments []string
 	Format    string
 	Shown     []string
 }
 
-func errorViewOf(e DeclaredError) errorView {
-	view := errorView{Function: rustname.RustIdent(e.Name), Format: errorValue.ReplaceAllString(e.Message, "{}")}
+func (e DeclaredError) RustFunction() ErrorFunction {
+	view := ErrorFunction{Function: rustname.RustIdent(e.Name), Format: errorValue.ReplaceAllString(e.Message, "{}")}
 
 	for _, value := range e.Values() {
 		view.Arguments = append(view.Arguments, rustname.RustIdent(value))

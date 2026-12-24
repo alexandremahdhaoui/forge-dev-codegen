@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package clirust_test
+package controllers_test
 
 import (
 	"testing"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 )
 
 func TestADeclaredErrorMatchesOnlyTheCompleteLastPartOfTheChain(t *testing.T) {
@@ -36,7 +36,7 @@ func TestADeclaredErrorMatchesOnlyTheCompleteLastPartOfTheChain(t *testing.T) {
 		"a text without the tool first": {"the file is broken", "the file is broken\n", false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := (clirust.DeclaredError{Name: "a", Message: test.message}).Matches(test.stderr); got != test.matches {
+			if got := (controllers.DeclaredError{Name: "a", Message: test.message}).Matches(test.stderr); got != test.matches {
 				t.Fatalf("%q matches %q: %t, want %t", test.message, test.stderr, got, test.matches)
 			}
 		})

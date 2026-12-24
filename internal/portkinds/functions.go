@@ -452,6 +452,15 @@ func (t Table) ResolveCommands(language string, cell CommandCell) (CommandPorts,
 	return resolved, nil
 }
 
+func (t Table) UseOf(language string, ports []CommandPort, parameters []Parameter) (CommandUse, error) {
+	resolved, err := t.resolveCommand(language, Command{Ports: ports}, parameters)
+	if err != nil {
+		return CommandUse{}, err
+	}
+
+	return resolved.use(), nil
+}
+
 func (t Table) resolveCommand(language string, command Command, parameters []Parameter) (commandPorts, error) {
 	resolved := commandPorts{name: command.Name}
 	entries := map[string]string{}
@@ -576,19 +585,21 @@ func (c CommandPorts) KeepsRecord() bool {
 }
 
 func (c CommandPorts) Command(name string) CommandUse {
-	use := CommandUse{Settings: []string{}}
-
 	for _, command := range c.commands {
-		if command.name != name {
-			continue
+		if command.name == name {
+			return command.use()
 		}
+	}
 
-		use.Settings = command.settings()
+	return CommandUse{Settings: []string{}}
+}
 
-		for _, function := range command.functions {
-			use.Reads = use.Reads || function.kind.Undo == ""
-			use.Changes = use.Changes || function.kind.Undo != ""
-		}
+func (c commandPorts) use() CommandUse {
+	use := CommandUse{Settings: c.settings()}
+
+	for _, function := range c.functions {
+		use.Reads = use.Reads || function.kind.Undo == ""
+		use.Changes = use.Changes || function.kind.Undo != ""
 	}
 
 	return use
