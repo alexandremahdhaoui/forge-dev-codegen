@@ -22,15 +22,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
 )
 
-// Delivery emitter: Containerfiles.
-//
-// One Containerfile per binary the surface declares, so a new binary gets a
-// container with no extra work. Every image is multi stage, runs as a non
-// root user, and a server declares a healthcheck.
-//
-// It deliberately emits no per-repo CI workflow. A lone checkout has no
-// sibling repos and no workspace manifests; the pipeline is the CI.
-
 func renderDelivery(tmpl *template.Template, data map[string]any, what string) (string, error) {
 	var buf bytes.Buffer
 	if err := tmpl.Execute(&buf, data); err != nil {
@@ -40,8 +31,6 @@ func renderDelivery(tmpl *template.Template, data map[string]any, what string) (
 	return buf.String(), nil
 }
 
-// EmitDelivery answers one Containerfile per binary with engine-local
-// paths.
 func EmitDelivery(lang Language, repo string, binaries []Binary) ([]File, error) {
 	out := make([]File, 0, len(binaries))
 
@@ -120,17 +109,12 @@ var deliveryBase = map[Language]baseImages{
 		steps: func(_, _ string) []string {
 			return []string{"RUN corepack enable pnpm && pnpm install --frozen-lockfile && pnpm run build"}
 		},
-		// tsc writes camelCase filenames, not the hyphenated binary name.
-		// Getting this wrong makes the container exit immediately.
 		entry: func(_, bin string) []string {
 			return []string{"node", "/app/dist/cmd/" + surface.Camel(bin) + ".js"}
 		},
 	},
 }
 
-// shortName strips the repo prefix from a binary name.
-//
-// golden-python-server becomes server, which is the module name in cmd.
 func shortName(bin string) string {
 	parts := splitLast(bin, "-")
 

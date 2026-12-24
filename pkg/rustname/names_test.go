@@ -30,7 +30,7 @@ func TestNamesFollowRustCasing(t *testing.T) {
 		{"createGreeting", "create_greeting", "CreateGreeting", "CREATE_GREETING"},
 		{"GreetingStore", "greeting_store", "GreetingStore", "GREETING_STORE"},
 		{"player-session", "player_session", "PlayerSession", "PLAYER_SESSION"},
-		{"songe-hello", "songe_hello", "SongeHello", "SONGE_HELLO"},
+		{"sample-hello", "sample_hello", "SampleHello", "SAMPLE_HELLO"},
 		{"HTTPServer", "httpserver", "HTTPServer", "HTTPSERVER"},
 	}
 

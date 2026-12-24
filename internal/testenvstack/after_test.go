@@ -56,7 +56,7 @@ func TestRunAfterCapturesTheValueTheRegexGroupNamesOutOfStdout(t *testing.T) {
 func TestRunAfterCapturesTheValueTheJsonPathNamesOutOfStdout(t *testing.T) {
 	value, err := RunAfter(context.Background(), t.TempDir(), nil, Placeholders{}, After{
 		Command:  "printf",
-		Args:     []string{`{"store":{"id":"01STORE","name":"songe"}}`},
+		Args:     []string{`{"store":{"id":"01STORE","name":"greeter"}}`},
 		Export:   "STORE_ID",
 		JSONPath: "store.id",
 	})
@@ -131,7 +131,7 @@ func TestRunAfterReportsAnAnswerThatIsNotJsonAndAPathThatNamesNothing(t *testing
 	}
 
 	_, err = RunAfter(context.Background(), t.TempDir(), nil, Placeholders{}, After{
-		Command: "printf", Args: []string{`{"store":{"name":"songe"}}`}, Export: "ID", JSONPath: "store.id",
+		Command: "printf", Args: []string{`{"store":{"name":"greeter"}}`}, Export: "ID", JSONPath: "store.id",
 	})
 	if err == nil || !strings.Contains(err.Error(), `the json path "store.id": "id" names nothing; the keys are name`) {
 		t.Errorf("got %v", err)

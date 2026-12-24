@@ -7,7 +7,7 @@ chart is spelled by hand.
 The chart is a cell at `<crate>/chart` with its own `forge-dev.yaml`.
 
 ```yaml
-name: songe-hello
+name: greeter
 kind: chart
 version: 0.1.0
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/chart-gen

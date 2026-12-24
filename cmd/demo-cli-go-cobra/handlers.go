@@ -21,10 +21,6 @@ import (
 	"strconv"
 )
 
-// NewCLIHandlers is byte-for-byte the handlers file the builtin cli cell
-// would take: the dispatcher around it comes from cli-go-cobra instead, and
-// nothing here knows or cares. greet prints the canonical JSON every cli
-// demo prints, so golden-e2e can compare the four languages' cells.
 func NewCLIHandlers() CLIHandlers {
 	return CLIHandlers{
 		Greet: func(args []string) int {
