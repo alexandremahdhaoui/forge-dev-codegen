@@ -12,10 +12,16 @@ const (
 	moduleRoot = "mod.rs"
 )
 
-var firstCommentRe = regexp.MustCompile(`\A(?:/\*(?s:.*?)\*/|(?:(?://|#)[^\n]*\n?)+)`)
+const (
+	blockComment = `/\*(?s:.*?)\*/`
+	slashComment = `//[^\n]*`
+	hashComment  = `#!?(?:[^!\[\n][^\n]*)?(?:\n|\z)`
+)
+
+var commentsBeforeCodeRe = regexp.MustCompile(`\A(?:\s+|` + blockComment + `|` + slashComment + `|` + hashComment + `)*`)
 
 func Is(path, content string) bool {
 	name := filepath.Base(path)
 
-	return (strings.HasPrefix(name, namePrefix) || name == moduleRoot) && strings.Contains(firstCommentRe.FindString(content), marker)
+	return (strings.HasPrefix(name, namePrefix) || name == moduleRoot) && strings.Contains(commentsBeforeCodeRe.FindString(content), marker)
 }
