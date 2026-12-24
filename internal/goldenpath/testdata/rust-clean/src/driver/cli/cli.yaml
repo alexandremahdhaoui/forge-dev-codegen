@@ -1,0 +1,4 @@
+commands:
+  greet:
+    description: Greet a person
+    calls: Greeting.greet

@@ -32,12 +32,21 @@ var openPart = regexp.MustCompile(`<REPLACE [^>]*>`)
 
 const (
 	demoTool = "../../demo/memo"
-	commands = "src/cli/cli.yaml"
+	commands = "src/driver/cli/cli.yaml"
 	cases    = "e2e/cases.yaml"
 	loader   = "zz_generated_config_spec.yaml"
-	writer   = "src/cli/controller/write_controller.rs"
-	shower   = "src/cli/controller/show_controller.rs"
+	writer   = "src/controller/write_controller.rs"
+	shower   = "src/controller/show_controller.rs"
 )
+
+var placesInTheDemo = map[string]string{
+	commands:                        "src/cli/cli.yaml",
+	cases:                           cases,
+	"src/driver/cli/forge-dev.yaml": "src/cli/forge-dev.yaml",
+	loader:                          loader,
+	writer:                          "src/cli/controller/write_controller.rs",
+	shower:                          "src/cli/controller/show_controller.rs",
+}
 
 type edit struct{ file, before, after string }
 
@@ -48,8 +57,8 @@ func toolWith(t *testing.T, edits ...edit) string {
 
 	root := t.TempDir()
 
-	for _, file := range []string{commands, cases, "src/cli/forge-dev.yaml", loader, writer, shower} {
-		content, err := os.ReadFile(filepath.Join(demoTool, file))
+	for file, place := range placesInTheDemo {
+		content, err := os.ReadFile(filepath.Join(demoTool, place))
 		if err != nil {
 			t.Fatalf("reading %s: %v", file, err)
 		}
@@ -93,7 +102,7 @@ func gapsOf(t *testing.T, root string) []forgelint.Finding {
 }
 
 func TestTheDemoToolHasACaseForEverything(t *testing.T) {
-	if findings := gapsOf(t, demoTool); len(findings) != 0 {
+	if findings := gapsOf(t, toolWith(t)); len(findings) != 0 {
 		t.Fatalf("the demo tool has gaps: %+v", findings)
 	}
 }

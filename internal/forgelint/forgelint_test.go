@@ -98,14 +98,25 @@ func TestCheckResolvesASingleHackTokenInsideAShDashCArgumentAgainstASiblingRepo(
 	}
 }
 
-func TestACrateWithLayersNeedsAStageThatRunsTheLayerCheck(t *testing.T) {
+func TestACrateWithLayersNeedsAStageThatRunsTheLayerCheckAndAStageThatRunsGoldenpathLint(t *testing.T) {
+	for engine, rule := range map[string]string{
+		"layer-check":     "forge-lint-missing-layer-check",
+		"goldenpath-lint": "forge-lint-missing-goldenpath",
+	} {
+		t.Run(engine, func(t *testing.T) { checkThatACrateNeedsAStageWith(t, engine, rule) })
+	}
+}
+
+func checkThatACrateNeedsAStageWith(t *testing.T, engine, rule string) {
+	t.Helper()
+
 	const (
 		layerless = "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"
 		layered   = layerless + "\n[features]\nlayer-port = []\n"
 		compact   = layerless + "\n[features]\nlayer-port=[]\n"
 		commented = layerless + "\ndescription = \"\"\"\nlayer-port = []\n\"\"\"\n"
 		stageless = "name: hello\nartifactStorePath: .forge/artifact-store.yaml\n"
-		staged    = stageless + "test:\n  - name: layers\n    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/layer-check\n"
+		staged    = stageless + "test:\n  - name: layers\n    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/"
 		aliased   = stageless + "test:\n  - name: layers\n    runner: alias://layers\nengines:\n  - alias: layers\n"
 		composed  = aliased + "    type: test-runner\n    testRunner:\n      - engine: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/"
 	)
@@ -117,14 +128,15 @@ func TestACrateWithLayersNeedsAStageThatRunsTheLayerCheck(t *testing.T) {
 		refused  bool
 	}{
 		{name: "a crate with layers and no stage is refused", manifest: layered, forge: stageless, refused: true},
-		{name: "a crate with layers and the stage passes", manifest: layered, forge: staged},
+		{name: "a crate with layers and the stage passes", manifest: layered, forge: staged + engine + "\n"},
+		{name: "a crate with layers and a stage of another engine is refused", manifest: layered, forge: staged + "no-comment-lint\n", refused: true},
 		{name: "a crate without layers needs no stage", manifest: layerless, forge: stageless},
 		{name: "a crate that writes its features without spaces is refused", manifest: compact, forge: stageless, refused: true},
 		{name: "a crate that names a feature inside a string has no layers", manifest: commented, forge: stageless},
-		{name: "a stage behind an alias that composes the engine passes", manifest: layered, forge: composed + "layer-check\n"},
+		{name: "a stage behind an alias that composes the engine passes", manifest: layered, forge: composed + engine + "\n"},
 		{name: "a stage behind an alias that composes another engine is refused", manifest: layered, forge: composed + "no-comment-lint\n", refused: true},
-		{name: "a stage behind an alias that names the engine passes", manifest: layered, forge: strings.Replace(aliased, "alias://", "forge://", 1) + "    engine: ../forge-dev-codegen/cmd/layer-check\n"},
-		{name: "a stage behind an alias that no engine declares is refused", manifest: layered, forge: stageless + "test:\n  - name: layers\n    runner: alias://layer-check\n", refused: true},
+		{name: "a stage behind an alias that names the engine passes", manifest: layered, forge: strings.Replace(aliased, "alias://", "forge://", 1) + "    engine: ../forge-dev-codegen/cmd/" + engine + "\n"},
+		{name: "a stage behind an alias that no engine declares is refused", manifest: layered, forge: stageless + "test:\n  - name: layers\n    runner: alias://" + engine + "\n", refused: true},
 		{name: "a stage behind an alias that names itself is refused", manifest: layered, forge: aliased + "    engine: alias://layers\n", refused: true},
 	}
 
@@ -145,7 +157,7 @@ func TestACrateWithLayersNeedsAStageThatRunsTheLayerCheck(t *testing.T) {
 			if err != nil {
 				t.Fatalf("checking: %v", err)
 			}
-			if hasRule(findings, "forge-lint-missing-layer-check") != test.refused {
+			if hasRule(findings, rule) != test.refused {
 				t.Fatalf("refused must be %v, got %+v", test.refused, findings)
 			}
 		})

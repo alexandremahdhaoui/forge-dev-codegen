@@ -2,4 +2,4 @@ name: hello
 kind: hexagonal
 language: rust
 layout:
-  cells: [rest]
+  cells: [driver/rest, driver/cli, adapter/identity_client]

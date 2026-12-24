@@ -171,7 +171,7 @@ func featureFinding(feature rustlayers.Feature, problem string) Finding {
 	}
 }
 
-func checkClippyLink(rootDir string, _ []string) ([]Finding, error) {
+func checkClippyLink(rootDir string, _ []layerDirectory) ([]Finding, error) {
 	if fileExists(filepath.Join(rootDir, "."+clippylist.Link)) {
 		return []Finding{{
 			Rule:    "rust-clippy-link",
@@ -194,59 +194,56 @@ func checkClippyLink(rootDir string, _ []string) ([]Finding, error) {
 type rustFile struct {
 	path      string
 	layer     string
+	own       string
+	isCell    bool
 	generated bool
 	code      string
 }
 
-func layerFiles(rootDir string, cells []string) ([]rustFile, error) {
+func layerFiles(rootDir string, directories []layerDirectory) ([]rustFile, error) {
 	var files []rustFile
 
-	for _, layer := range cellLayers {
-		for _, dir := range layerDirsOf(layer, cells) {
-			entries, err := layerEntries(rootDir, dir)
+	for _, directory := range directories {
+		if directory.layer == rustlayers.Config {
+			continue
+		}
+
+		entries, err := entriesOf(rootDir, directory.path)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".rs") {
+				continue
+			}
+
+			full := filepath.Join(rootDir, directory.path, entry.Name())
+
+			content, err := os.ReadFile(full)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("reading %q: %w", full, err)
 			}
 
-			for _, entry := range entries {
-				if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".rs") {
-					continue
-				}
+			source := string(content)
 
-				full := filepath.Join(rootDir, dir, entry.Name())
-
-				content, err := os.ReadFile(full)
-				if err != nil {
-					return nil, fmt.Errorf("reading %q: %w", full, err)
-				}
-
-				source := string(content)
-
-				generated := generatedfile.Is(full, source)
-				if generated {
-					source = strings.ReplaceAll(source, strings.TrimSpace(rustlayers.Implementation(layer)), "")
-				}
-
-				files = append(files, rustFile{
-					path:      filepath.ToSlash(filepath.Join(dir, entry.Name())),
-					layer:     layer,
-					generated: generated,
-					code:      rustCode(source),
-				})
+			generated := generatedfile.Is(full, source)
+			if generated {
+				source = strings.ReplaceAll(source, strings.TrimSpace(rustlayers.Implementation(directory.layer)), "")
 			}
+
+			files = append(files, rustFile{
+				path:      path.Join(directory.path, entry.Name()),
+				layer:     directory.layer,
+				own:       directory.own,
+				isCell:    directory.isCell,
+				generated: generated,
+				code:      rustCode(source),
+			})
 		}
 	}
 
 	return files, nil
-}
-
-func layerDirsOf(layer string, cells []string) []string {
-	dirs := []string{filepath.Join("src", layer)}
-	for _, cell := range cells {
-		dirs = append(dirs, filepath.Join("src", cell, layer))
-	}
-
-	return dirs
 }
 
 var testOnlyRe = regexp.MustCompile(testAttributeRe.String() + `|#\[\s*cfg_attr\s*\(\s*test\s*,`)
@@ -266,16 +263,17 @@ var hiddenCodeRe = regexp.MustCompile(strings.Join([]string{
 	`\b(include\s*!)`,
 }, "|"))
 
-func checkNoCodeIsHidden(rootDir string, cells []string) ([]Finding, error) {
-	files, err := layerFiles(rootDir, cells)
-	if err != nil {
-		return nil, err
-	}
+var moduleOfOneTargetRe = regexp.MustCompile(`#\[\s*cfg\s*\(\s*target_os\s*=\s*\)\s*\]\s*(?:pub\s+)?mod\s+\w+\s*;`)
 
+func checkNoCodeIsHidden(_ string, files []rustFile) ([]Finding, error) {
 	var findings []Finding
 
 	for _, file := range files {
-		code := testOnlyRe.ReplaceAllString(file.code, "")
+		code := blankOut(testOnlyRe, file.code)
+		if file.generated && file.path == AdapterDirectory+"/"+moduleFile {
+			code = blankOut(moduleOfOneTargetRe, code)
+		}
+
 		for _, found := range namedMatches(hiddenCodeRe, code) {
 			findings = append(findings, Finding{
 				Rule:    "rust-hidden-code",
@@ -307,115 +305,9 @@ func namedMatches(expression *regexp.Regexp, code string) []namedMatch {
 	return matches
 }
 
-var visibilityRe = regexp.MustCompile(`\bpub\s*\(\s*(?:crate|self|super|in\s[\w:\s]+)\s*\)`)
-
-var otherAdapterRe = regexp.MustCompile(`\b(adapter|super)\s*::|::\s*(?:r#)?(adapter|super)\b|\buse\b[^;]*[{,]\s*(?:r#)?(adapter|super)\b`)
-
-var moduleLineRe = regexp.MustCompile(`#!\[\s*(?:allow|deny|forbid|warn)\s*\([^)]*\)\s*\]|(?:#\[\s*cfg\s*\(\s*(?:test|feature\s*=\s*)\)\s*\]\s*)?(?:pub\s+)?mod\s+\w+\s*;`)
-
-var reexportRe = regexp.MustCompile(`\b(?:use|type|macro_rules|path)\b`)
-
-var (
-	macroNameRe   = regexp.MustCompile(`\bmacro_rules\s*!\s*(\w+)`)
-	macroCallRe   = regexp.MustCompile(`\b(\w+)\s*!\s*[({\[]`)
-	adapterWordRe = regexp.MustCompile(`\b(adapter|super)\b`)
-)
-
-func adaptersHandedToMacros(code string, macros []string) []namedMatch {
-	var matches []namedMatch
-
-	for _, call := range macroCallRe.FindAllStringSubmatchIndex(code, -1) {
-		if !slices.Contains(macros, code[call[2]:call[3]]) {
-			continue
-		}
-
-		start := call[1] - 1
-		for _, found := range namedMatches(adapterWordRe, blankOut(otherAdapterRe, code[start:endOfGroup(code, start)])) {
-			matches = append(matches, namedMatch{line: lineOf(code, start) + found.line - 1, text: found.text})
-		}
-	}
-
-	return matches
-}
-
-func checkAdaptersStandAlone(rootDir string, cells []string) ([]Finding, error) {
-	files, err := layerFiles(rootDir, cells)
-	if err != nil {
-		return nil, err
-	}
-
-	var macros []string
-	for _, file := range files {
-		for _, found := range namedMatches(macroNameRe, file.code) {
-			macros = append(macros, found.text)
-		}
-	}
-
-	var findings []Finding
-
-	for _, file := range files {
-		if file.layer != rustlayers.Adapter || file.generated || filepath.Base(file.path) == "mod.rs" {
-			continue
-		}
-
-		code := blankOut(visibilityRe, withoutTestItems(file.code))
-		for _, found := range append(namedMatches(otherAdapterRe, code), adaptersHandedToMacros(code, macros)...) {
-			findings = append(findings, Finding{
-				Rule:    "rust-adapter-uses-adapter",
-				Path:    file.path,
-				Message: fmt.Sprintf("line %d names %q, an adapter uses only ports and types through a path that starts with crate", found.line, found.text),
-			})
-		}
-	}
-
-	for _, root := range moduleRoots(cells) {
-		content, err := os.ReadFile(filepath.Join(rootDir, root))
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("reading %q: %w", root, err)
-		}
-
-		rest := blankOut(moduleLineRe, rustCode(string(content)))
-		for index, line := range strings.Split(rest, "\n") {
-			if strings.TrimSpace(line) == "" {
-				continue
-			}
-
-			problem := "holds other code"
-			if reexportRe.MatchString(line) {
-				problem = "gives a layer a second path"
-			}
-
-			findings = append(findings, Finding{
-				Rule:    "rust-module-root",
-				Path:    filepath.ToSlash(root),
-				Message: fmt.Sprintf("line %d %s, this file holds only mod lines", index+1, problem),
-			})
-		}
-	}
-
-	return findings, nil
-}
-
-func moduleRoots(cells []string) []string {
-	roots := []string{filepath.Join("src", "lib.rs")}
-	for _, cell := range cells {
-		roots = append(roots, filepath.Join("src", cell, "mod.rs"))
-	}
-
-	return roots
-}
-
 var portTraitRe = regexp.MustCompile(`\bpub\s+trait\s+(\w+)`)
 
-func checkAdaptersAreGenerated(rootDir string, cells []string) ([]Finding, error) {
-	files, err := layerFiles(rootDir, cells)
-	if err != nil {
-		return nil, err
-	}
-
+func checkAdaptersAreGenerated(rootDir string, files []rustFile) ([]Finding, error) {
 	traits := portTraits(files)
 
 	written, err := handWrittenFiles(rootDir)
@@ -426,11 +318,14 @@ func checkAdaptersAreGenerated(rootDir string, cells []string) ([]Finding, error
 	var findings []Finding
 
 	for _, file := range written {
-		if slices.Contains(layerDirsOf(rustlayers.Adapter, cells), filepath.FromSlash(path.Dir(file.path))) {
+		directory := path.Dir(file.path)
+		isInAClient := path.Dir(directory) == AdapterDirectory && fileExists(filepath.Join(rootDir, directory, cellMarker))
+
+		if directory == AdapterDirectory || isInAClient {
 			findings = append(findings, Finding{
 				Rule:    "rust-hand-written-adapter",
 				Path:    file.path,
-				Message: "no generator wrote this file, an adapter comes from a generator of forge-dev-codegen",
+				Message: "no generator wrote this file, an adapter comes from a generator of forge-dev-codegen, and a person writes only its concrete functions in " + AdapterDirectory + "/" + AnyName,
 			})
 
 			continue
@@ -537,7 +432,7 @@ func handWrittenFiles(rootDir string) ([]rustFile, error) {
 			return err
 		}
 
-		if entry.IsDir() || filepath.Ext(full) != ".rs" || entry.Name() == "mod.rs" {
+		if entry.IsDir() || filepath.Ext(full) != ".rs" {
 			return nil
 		}
 

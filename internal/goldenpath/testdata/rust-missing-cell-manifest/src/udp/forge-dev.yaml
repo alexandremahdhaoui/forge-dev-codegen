@@ -1,3 +1,0 @@
-name: hello-udp
-kind: udp
-language: rust

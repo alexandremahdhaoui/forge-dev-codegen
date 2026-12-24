@@ -1,0 +1,5 @@
+controllers:
+  Greeting:
+    ports: [GreetingStore]
+    methods:
+      greet: { input: Name, answer: Greeting }

@@ -10,6 +10,6 @@ pub mod controller;
 pub mod driver;
 #[cfg(feature = "layer-port")]
 pub mod port;
+#[cfg(feature = "layer-types")]
 pub mod types;
-
-pub mod rest;
+pub mod util;
