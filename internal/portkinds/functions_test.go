@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/kindkeys"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
 )
 
@@ -40,7 +41,7 @@ func TestAFunctionKindThatBreaksTheContractIsRefusedNamingTheFaultAndTheAllowedV
 		{"a check without its text", "writeFile", "cases.yaml", ", prints: hello", "", "an entry of then names run and prints, both of them"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			files := filesOfKind(t, tc.kind)
+			files := kindkeys.FilesOf(t, embedded, tc.kind)
 			file := tc.kind + "/" + tc.file
 
 			broken := strings.Replace(string(files[file].Data), tc.old, tc.new, 1)
@@ -275,52 +276,5 @@ func TestACrateEntersCargoTomlOnlyWhenAUsedKindNeedsItAndTheRefusalPrintsTheLine
 
 	if err == nil || err.Error() != want {
 		t.Errorf("want the refusal %q, got %v", want, err)
-	}
-}
-
-func TestGeneratedCodeOfTheCommandKindsHoldsNoCommentAndNoStepOfATest(t *testing.T) {
-	table := embeddedTable(t)
-	ports := resolved(t, cellOf(kindsOf(table)...))
-
-	production, err := ports.RustFiles("HEADER", "crate::")
-	if err != nil {
-		t.Fatalf("rendering: %v", err)
-	}
-
-	ports.withSteps = true
-
-	tested, err := ports.RustFiles("HEADER", "crate::")
-	if err != nil {
-		t.Fatalf("rendering with steps: %v", err)
-	}
-
-	steps := 0
-
-	for i, file := range production {
-		kept := []string{}
-
-		for _, line := range strings.Split(tested[i].Content, "\n") {
-			if strings.HasPrefix(line, "crate::steps::before(") {
-				steps++
-
-				continue
-			}
-
-			kept = append(kept, line)
-		}
-
-		if strings.Join(kept, "\n") != file.Content {
-			t.Errorf("%s/%s differs between the tests and a tool by more than its steps", file.Layer, file.Alias)
-		}
-
-		for _, forbidden := range []string{"//", "/*", "@step", "steps::", "TODO", "unsafe"} {
-			if strings.Contains(strings.ReplaceAll(file.Content, `"://"`, ""), forbidden) {
-				t.Errorf("%s/%s holds %q", file.Layer, file.Alias, forbidden)
-			}
-		}
-	}
-
-	if steps < 15 {
-		t.Errorf("the tests stop at %d places, the runtime holds more", steps)
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/kindkeys"
 )
 
 func TestEachFunctionThatAKindOwnsNamesThatKind(t *testing.T) {
@@ -27,7 +29,7 @@ func TestEachFunctionThatAKindOwnsNamesThatKind(t *testing.T) {
 }
 
 func TestEveryKindOfACommandOwnsTheFunctionsThatOnlyItsPortMayCall(t *testing.T) {
-	for _, kind := range kindsOf(embeddedTable(t)) {
+	for _, kind := range embeddedTable(t).Functions().kinds {
 		if len(kind.languages[Rust].Owns) == 0 {
 			t.Errorf("the kind %s owns no function, so clippy never names the kind", kind.Kind)
 		}
@@ -41,7 +43,7 @@ func TestAnOwnedFunctionThatIsNoFullPathOrIsListedTwiceIsRefusedByName(t *testin
 		{"a function listed twice", "owns: [std::fs::write, std::fs::write]", `owns names "std::fs::write" twice`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			files := filesOfKind(t, "countUp")
+			files := kindkeys.FilesOf(t, embedded, "countUp")
 			files["countUp/rust/language.yaml"] = &fstest.MapFile{Data: []byte("crates:\n  memory: []\n" + tc.owns + "\n")}
 
 			_, err := Load(files)

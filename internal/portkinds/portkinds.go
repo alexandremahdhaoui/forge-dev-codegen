@@ -628,6 +628,8 @@ func (t Table) Kind(name string) (Kind, bool) {
 	return kind, known
 }
 
+func (k Kind) FunctionCases() []FunctionCase { return k.functionCases }
+
 func list(values []string) string {
 	if len(values) == 0 {
 		return "none"

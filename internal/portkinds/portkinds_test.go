@@ -8,6 +8,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/kindkeys"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
 )
 
@@ -74,7 +75,7 @@ func TestAKindFileThatBreaksTheContractIsRefusedNamingTheFaultAndTheAllowedValue
 		{"a body with no template for its adapter", "countUp", "rust/body.rs", `define "memory"`, `define "disk"`, "body.rs holds the adapters disk, and kind.yaml declares memory"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			files := filesOfKind(t, tc.kind)
+			files := kindkeys.FilesOf(t, embedded, tc.kind)
 			file := tc.kind + "/" + tc.file
 
 			broken := strings.Replace(string(files[file].Data), tc.old, tc.new, 1)
@@ -97,7 +98,7 @@ func TestAMissingFileOfAKindIsRefusedNamingTheFile(t *testing.T) {
 		"countUp/cases.yaml":   "reading cases.yaml",
 		"countUp/rust/body.rs": "the language rust: reading body.rs",
 	} {
-		files := filesOfKind(t, "countUp")
+		files := kindkeys.FilesOf(t, embedded, "countUp")
 		delete(files, file)
 
 		_, err := Load(files)
@@ -108,7 +109,7 @@ func TestAMissingFileOfAKindIsRefusedNamingTheFile(t *testing.T) {
 }
 
 func TestALanguageNoGeneratorWritesIsRefusedNamingTheLanguages(t *testing.T) {
-	files := filesOfKind(t, "countUp")
+	files := kindkeys.FilesOf(t, embedded, "countUp")
 	files["countUp/cobol/language.yaml"] = files["countUp/rust/language.yaml"]
 
 	_, err := Load(files)
