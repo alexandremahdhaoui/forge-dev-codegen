@@ -3,6 +3,7 @@ package clippylist
 import (
 	_ "embed"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -23,31 +24,34 @@ const (
 var base []byte
 
 type entry struct {
-	Path   string
-	Reason string
+	Path        string
+	Reason      string
+	DriverMayDo bool
 }
 
 func entriesOf(baseList []byte, owners map[string][]string) ([]entry, error) {
 	var document struct {
-		Owns []string `json:"owns"`
+		Files []string `json:"files"`
+		Owns  []string `json:"owns"`
 	}
 
 	if err := yaml.UnmarshalStrict(baseList, &document); err != nil {
 		return nil, fmt.Errorf("reading base.yaml: %w", err)
 	}
 
-	if err := portkinds.CheckOwns(document.Owns); err != nil {
+	names := slices.Concat(document.Files, document.Owns)
+	if err := portkinds.CheckOwns(names); err != nil {
 		return nil, fmt.Errorf("base.yaml %w", err)
 	}
 
 	entries := []entry{}
 
-	for _, name := range document.Owns {
+	for _, name := range names {
 		if kinds, owned := owners[name]; owned {
 			return nil, fmt.Errorf("base.yaml names %s, which the port kind %s owns, remove it from base.yaml", name, strings.Join(kinds, " or "))
 		}
 
-		entries = append(entries, entry{Path: name, Reason: "only an adapter does this"})
+		entries = append(entries, entry{Path: name, Reason: "only an adapter does this", DriverMayDo: !slices.Contains(document.Files, name)})
 	}
 
 	for name, kinds := range owners {
@@ -73,10 +77,20 @@ func listOf(path string) string {
 }
 
 func Content(kinds portkinds.Table) (string, error) {
+	return contentOf(kinds, func(entry) bool { return true })
+}
+
+func ContentForDrivers(kinds portkinds.Table) (string, error) {
+	return contentOf(kinds, func(one entry) bool { return !one.DriverMayDo })
+}
+
+func contentOf(kinds portkinds.Table, forbids func(entry) bool) (string, error) {
 	entries, err := entriesOf(base, kinds.Owners(portkinds.Rust))
 	if err != nil {
 		return "", fmt.Errorf("joining the forbidden functions: %w", err)
 	}
+
+	entries = slices.DeleteFunc(entries, func(one entry) bool { return !forbids(one) })
 
 	lists := map[string]string{}
 	for _, one := range entries {
