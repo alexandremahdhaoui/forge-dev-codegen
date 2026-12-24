@@ -257,7 +257,7 @@ func TestACargoNeverStartsWithATokenFromBeforeTheLastRefill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pipe.Close()
+	defer func() { _ = pipe.Close() }()
 
 	valid := make([]byte, 1)
 	if _, err := pipe.Read(valid); err != nil {
