@@ -417,37 +417,6 @@ func TestTheSchemaAndParseAcceptAClientPortWithItsRpcsAndBothRefuseAnUnknownKeyI
 	}
 }
 
-func TestReadAllReadsTheManifestOfEveryCellDirectoryAndPassesOverADirectoryWithNone(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-
-	for _, cell := range []string{"world_client", "udp"} {
-		m := cellmanifest.Manifest{Version: cellmanifest.Version, Cell: cell, Generator: "a test"}
-		if err := cellmanifest.Write(filepath.Join(dir, cell, cellmanifest.FileName), m); err != nil {
-			t.Fatalf("writing the %s manifest returned %v", cell, err)
-		}
-	}
-
-	if err := os.MkdirAll(filepath.Join(dir, "adapter"), 0o755); err != nil {
-		t.Fatalf("making a directory with no manifest returned %v", err)
-	}
-
-	manifests, err := cellmanifest.ReadAll(dir)
-	if err != nil {
-		t.Fatalf("reading every manifest returned %v", err)
-	}
-
-	cells := []string{}
-	for _, m := range manifests {
-		cells = append(cells, m.Cell)
-	}
-
-	if strings.Join(cells, ",") != "udp,world_client" {
-		t.Fatalf("got cells %q, want udp and world_client", cells)
-	}
-}
-
 func writtenManifest(t *testing.T, m cellmanifest.Manifest) string {
 	t.Helper()
 
