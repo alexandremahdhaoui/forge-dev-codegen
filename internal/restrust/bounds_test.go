@@ -147,7 +147,7 @@ func TestARequestBodyPropertyDeclaringAStringEnumIsCheckedInTheHandlerBeforeTheC
 
 	for _, want := range []string{
 		"fn one_of(name: &str, value: &str, allowed: &[&str], invalid: StatusCode) -> Result<(), Rejection> {",
-		`format!("validating {name:?}: {value:?} is not one of {}", allowed.join(", ")),`,
+		`format!("validating {name:?}: the value is not one of {}", allowed.join(", ")),`,
 	} {
 		if !strings.Contains(driver, want) {
 			t.Fatalf("the driver lacks %q:\n%s", want, driver)
@@ -254,22 +254,22 @@ func TestABoundDeclarationIsRefusedWhenItBreaksTheContract(t *testing.T) {
 			want:    `reading property "nickname" of schema "SignInRequest": minLength 7 is above maxLength 6, no value fits`,
 		},
 		{
-			name:    "an enum on a query parameter",
+			name:    "an enum on an integer query parameter",
 			find:    "        - name: lang\n          in: query\n          schema:\n            type: string\n",
-			replace: "        - name: lang\n          in: query\n          schema:\n            type: string\n            enum: [fr]\n",
-			want:    `reading GET /notes/{id}: query parameter "lang" declares enum, the engine checks enum, minLength and maxLength on a request body property only`,
+			replace: "        - name: lang\n          in: query\n          schema:\n            type: integer\n            enum: [1]\n",
+			want:    `reading GET /notes/{id}: query parameter "lang": enum is declared on a property of type integer, the engine checks an enum on a string property only`,
 		},
 		{
-			name:    "a minLength on a query parameter",
+			name:    "a minLength above the maxLength of a query parameter",
 			find:    "        - name: lang\n          in: query\n          schema:\n            type: string\n",
-			replace: "        - name: lang\n          in: query\n          schema:\n            type: string\n            minLength: 2\n",
-			want:    `reading GET /notes/{id}: query parameter "lang" declares minLength, the engine checks enum, minLength and maxLength on a request body property only`,
+			replace: "        - name: lang\n          in: query\n          schema:\n            type: string\n            minLength: 2\n            maxLength: 1\n",
+			want:    `reading GET /notes/{id}: query parameter "lang": minLength 2 is above maxLength 1, no value fits`,
 		},
 		{
-			name:    "a maxLength on a path parameter",
+			name:    "a negative maxLength on a path parameter",
 			find:    "          in: path\n          required: true\n          schema:\n            type: string\n",
-			replace: "          in: path\n          required: true\n          schema:\n            type: string\n            maxLength: 36\n",
-			want:    `reading GET /notes/{id}: path parameter "id" declares maxLength, the engine checks enum, minLength and maxLength on a request body property only`,
+			replace: "          in: path\n          required: true\n          schema:\n            type: string\n            maxLength: -1\n",
+			want:    `reading GET /notes/{id}: path parameter "id": maxLength is -1, a length counts characters and is never below zero`,
 		},
 	}
 
@@ -406,23 +406,24 @@ async fn a_value_outside_its_bounds_is_refused_as_validation_and_never_reaches_t
 
 #[tokio::test]
 async fn a_length_counts_the_spaces_that_the_client_sent() {
-    let reached = Arc::new(AtomicBool::new(false));
-    let driver = HttpDriver::new(
-        HttpDriverConfig::default(),
-        Arc::new(RecordingController {
-            reached: reached.clone(),
-        }),
-    );
-
-    let (status, signed) = sign_in(
-        &driver,
+    for body in [
         r#"{"provider":"google","idToken":" ","nickname":" Rê "}"#,
-    )
-    .await;
+        r#"{"provider":"google","idToken":"token","nickname":"Rêveur"}"#,
+    ] {
+        let reached = Arc::new(AtomicBool::new(false));
+        let driver = HttpDriver::new(
+            HttpDriverConfig::default(),
+            Arc::new(RecordingController {
+                reached: reached.clone(),
+            }),
+        );
 
-    assert_eq!(status, 200, "{signed}");
-    assert_eq!(signed["provider"], "google");
-    assert!(reached.load(Ordering::SeqCst));
+        let (status, signed) = sign_in(&driver, body).await;
+
+        assert_eq!(status, 200, "{body} answered {signed}");
+        assert_eq!(signed["provider"], "google");
+        assert!(reached.load(Ordering::SeqCst));
+    }
 }
 `
 
@@ -482,34 +483,43 @@ func TestTheGeneratedRouterRefusesAValueOutsideItsBoundsAsValidationAndNeverCall
 	}
 }
 
-func TestAPatternIsRefusedByNameWhereARequestCanCarryTheTextBecauseNothingChecksIt(t *testing.T) {
+func TestAPatternIsCheckedInTheHandlerWhereverARequestCanCarryTheText(t *testing.T) {
 	for _, tc := range []struct{ name, find, replace, want string }{
 		{
 			"a property of a request body",
 			"          minLength: 3\n          maxLength: 6\n",
 			"          minLength: 3\n          maxLength: 6\n          pattern: \"^[a-z]+$\"\n",
-			`reading POST /sign-in: property "nickname" of the request body "SignInRequest" declares pattern, the engine checks enum, minLength and maxLength only, check the pattern in the controller and remove the key`,
+			`matches_pattern("nickname", value, &PATTERN_1, "^[a-z]+$", StatusCode::UNPROCESSABLE_ENTITY)?;`,
 		},
 		{
 			"a query parameter",
 			"        - name: lang\n          in: query\n          schema:\n            type: string\n",
 			"        - name: lang\n          in: query\n          schema:\n            type: string\n            pattern: \"^[a-z]+$\"\n",
-			`reading GET /notes/{id}: query parameter "lang" declares pattern, the engine checks enum, minLength and maxLength on a request body property only`,
+			`if let Some(value) = &lang { matches_pattern("lang", value, &PATTERN_1, "^[a-z]+$", StatusCode::BAD_REQUEST)?; }`,
 		},
 		{
 			"a path parameter",
 			"          in: path\n          required: true\n          schema:\n            type: string\n",
 			"          in: path\n          required: true\n          schema:\n            type: string\n            pattern: \"^[a-z]+$\"\n",
-			`reading GET /notes/{id}: path parameter "id" declares pattern, the engine checks enum, minLength and maxLength on a request body property only`,
+			`matches_pattern("id", &id, &PATTERN_1, "^[a-z]+$", StatusCode::BAD_REQUEST)?;`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			broken := strings.Replace(boundedSpec, tc.find, tc.replace, 1)
-			if broken == boundedSpec {
+			declared := strings.Replace(boundedSpec, tc.find, tc.replace, 1)
+			if declared == boundedSpec {
 				t.Fatalf("%q was never found, the fixture moved", tc.find)
 			}
 
-			parseRefusal(t, broken, tc.want)
+			files, err := restrust.Generate([]byte(declared), restrust.Options{Service: "songe-bounds", SrcDir: crateWithManifest(t, playerCrateManifest)})
+			if err != nil {
+				t.Fatalf("generating: %v", err)
+			}
+
+			for _, f := range files {
+				if f.Path == "driver/zz_generated_http_driver.rs" && !strings.Contains(f.Content, tc.want) {
+					t.Errorf("the driver lacks %q:\n%s", tc.want, f.Content)
+				}
+			}
 		})
 	}
 }

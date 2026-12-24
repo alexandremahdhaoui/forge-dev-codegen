@@ -176,6 +176,12 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 			return nil, fmt.Errorf("emitting the rest cell: %w", err)
 		}
 
+		if len(v.Patterns) > 0 {
+			if err := portkinds.CheckCratesOf(opts.SrcDir, "the check of a pattern", cratesOfAPattern); err != nil {
+				return nil, fmt.Errorf("emitting the rest cell: %w", err)
+			}
+		}
+
 		steps = append(steps, serverSteps(v, add, write, mount, userMods)...)
 	}
 
@@ -1780,7 +1786,7 @@ impl From<{{ .Name }}> for {{ .Name }}Wire {
 {{- define "http_driver" -}}
 {{ .Header }}
 {{ $v := . }}
-use std::sync::Arc;
+use std::sync::{{ if .Patterns }}{Arc, LazyLock}{{ else }}Arc{{ end }};
 
 {{ if .HasStream -}}
 use axum::body::{Body, Bytes};
@@ -1796,6 +1802,9 @@ use axum::response::Response;
 {{ end -}}
 use axum::routing;
 use axum::Router;
+{{- if .Patterns }}
+use regex::{Regex, RegexBuilder};
+{{- end }}
 
 {{ range .Controllers -}}
 use {{ $v.CratePath }}controller::{{ "{" }}{{ .Pascal }}Controller, {{ .Pascal }}ControllerError{{ "}" }};
@@ -1871,7 +1880,7 @@ fn one_of(name: &str, value: &str, allowed: &[&str], invalid: StatusCode) -> Res
     Err(reject(
         invalid,
         "validation",
-        format!("validating {name:?}: {value:?} is not one of {}", allowed.join(", ")),
+        format!("validating {name:?}: the value is not one of {}", allowed.join(", ")),
     ))
 }
 {{ end }}
@@ -1898,6 +1907,36 @@ fn length_within(
         invalid,
         "validation",
         format!("validating {name:?}: the value holds {length} characters and the property takes {bounds}"),
+    ))
+}
+{{ end }}
+{{- range .Patterns }}
+{{ . }}
+{{- end }}
+{{- if .Patterns }}
+
+fn compiled(pattern: &str) -> Regex {
+    RegexBuilder::new(pattern)
+        .size_limit(usize::MAX)
+        .build()
+        .expect("rest-rust compiled the pattern at generation")
+}
+
+fn matches_pattern(
+    name: &str,
+    value: &str,
+    pattern: &Regex,
+    declared: &str,
+    invalid: StatusCode,
+) -> Result<(), Rejection> {
+    if pattern.is_match(value) {
+        return Ok(());
+    }
+
+    Err(reject(
+        invalid,
+        "validation",
+        format!("validating {name:?}: the value does not match the pattern {declared}"),
     ))
 }
 {{ end }}
@@ -2127,7 +2166,7 @@ async fn {{ .Ident }}({{ .Extractors }}) -> {{ .HandlerReturn }} {
 {{- range .QueryLines }}
     {{ . }}
 {{- end }}
-{{- range .BodyLines }}
+{{- range .CheckLines }}
     {{ . }}
 {{- end }}
 {{- if .Stream }}

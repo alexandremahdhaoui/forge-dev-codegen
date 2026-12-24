@@ -55,6 +55,7 @@ type view struct {
 	UsesJson       bool
 	UsesEnum       bool
 	UsesLength     bool
+	Patterns       []string
 }
 
 type fieldView struct {
@@ -183,9 +184,7 @@ type opView struct {
 	Params            []paramView
 	HasQuery          bool
 	QueryLines        []string
-	BodyLines         []string
-	UsesEnum          bool
-	UsesLength        bool
+	CheckLines        []string
 	ClientQueryLines  []string
 	Body              string
 	Response          string
@@ -437,13 +436,13 @@ func buildView(spec *Spec, opts Options) view {
 
 	used := map[string]bool{}
 
-	fieldsByType := map[string][]Field{}
+	checks := &checkWriter{fieldsByType: map[string][]Field{}}
 	for _, t := range spec.Types {
-		fieldsByType[t.Name] = t.Fields
+		checks.fieldsByType[t.Name] = t.Fields
 	}
 
 	for _, c := range spec.Controllers {
-		cv := buildControllerView(c, portsByName, fieldsByType)
+		cv := buildControllerView(c, portsByName, checks)
 		v.Controllers = append(v.Controllers, cv)
 		v.Routes = append(v.Routes, cv.Ops...)
 		v.Clients = append(v.Clients, buildClientView(c, cv, opts.Cell))
@@ -491,12 +490,16 @@ func buildView(spec *Spec, opts Options) view {
 			v.UsesQuery = true
 		}
 
-		v.UsesEnum = v.UsesEnum || r.UsesEnum
-		v.UsesLength = v.UsesLength || r.UsesLength
 		v.HasStream = v.HasStream || r.Stream
 	}
 
 	v.WireImports = sortedKeys(wire)
+	v.UsesEnum = checks.usesEnum
+	v.UsesLength = checks.usesLength
+
+	for at, portable := range checks.patterns {
+		v.Patterns = append(v.Patterns, fmt.Sprintf(`static PATTERN_%d: LazyLock<Regex> = LazyLock::new(|| compiled("%s"));`, at+1, rustLiteral(portable)))
+	}
 
 	return v
 }
@@ -770,7 +773,7 @@ func convert(expr string, ft fieldType, optional bool) (string, bool) {
 	}
 }
 
-func buildControllerView(c Controller, portsByName map[string]portView, fieldsByType map[string][]Field) controllerView {
+func buildControllerView(c Controller, portsByName map[string]portView, checks *checkWriter) controllerView {
 	cv := controllerView{Name: c.Name, Snake: c.Snake, Pascal: c.Pascal}
 
 	for _, p := range c.Ports {
@@ -779,7 +782,7 @@ func buildControllerView(c Controller, portsByName map[string]portView, fieldsBy
 	}
 
 	for _, op := range c.Operations {
-		cv.Ops = append(cv.Ops, buildOpView(op, c, portsByName, fieldsByType[op.Body]))
+		cv.Ops = append(cv.Ops, buildOpView(op, c, portsByName, checks))
 		cv.Auth = cv.Auth || op.Auth
 	}
 
@@ -840,7 +843,9 @@ func buildClientView(c Controller, cv controllerView, cell string) clientView {
 	return client
 }
 
-func buildOpView(op Operation, c Controller, portsByName map[string]portView, bodyFields []Field) opView {
+func buildOpView(op Operation, c Controller, portsByName map[string]portView, checks *checkWriter) opView {
+	checks.invalid = statusExpr(op.InvalidStatus)
+
 	ov := opView{
 		ID:                op.ID,
 		Ident:             op.Ident,
@@ -931,9 +936,18 @@ func buildOpView(op Operation, c Controller, portsByName map[string]portView, bo
 		traitArgs = append(traitArgs, "body: "+op.Body)
 		clientArgs = append(clientArgs, "body: "+op.Body)
 		controllerCall = append(controllerCall, "body.into()")
-		ov.BodyLines, ov.UsesEnum, ov.UsesLength = bodyLines(bodyFields, ov.InvalidStatusExpr)
 		extractors = append(extractors, "Json(body): Json<"+op.Body+"Wire>")
 	}
+
+	for _, p := range op.Params {
+		ov.CheckLines = append(ov.CheckLines, checks.value(fieldType{Kind: p.Kind, Bounds: p.Bounds}, false, p.Ident, p.Name, nil)...)
+	}
+
+	for _, q := range op.Query {
+		ov.CheckLines = append(ov.CheckLines, checks.value(fieldType{Kind: q.Kind, Bounds: q.Bounds}, !q.Required, q.Ident, q.Name, nil)...)
+	}
+
+	ov.CheckLines = append(ov.CheckLines, checks.fields(op.Body, "body", "", nil)...)
 
 	ov.TraitArgs = strings.Join(traitArgs, ", ")
 	ov.ClientArgs = strings.Join(clientArgs, ", ")
@@ -993,63 +1007,6 @@ func queryLine(q QueryParam, invalid string) string {
 	default:
 		return fmt.Sprintf("let %s = optional_integer(&query, %s, %s)?;", q.Ident, name, invalid)
 	}
-}
-
-func bodyLines(fields []Field, invalid string) ([]string, bool, bool) {
-	lines := []string{}
-	usesEnum := false
-	usesLength := false
-
-	for _, f := range fields {
-		name := strconv.Quote(f.Name)
-		calls := []func(value string) string{}
-
-		if len(f.Enum) > 0 {
-			usesEnum = true
-
-			values := make([]string, 0, len(f.Enum))
-			for _, value := range f.Enum {
-				values = append(values, `"`+rustLiteral(value)+`"`)
-			}
-
-			allowed := "&[" + strings.Join(values, ", ") + "]"
-
-			calls = append(calls, func(value string) string {
-				return "one_of(" + name + ", " + value + ", " + allowed + ", " + invalid + ")?;"
-			})
-		}
-
-		if f.MinLength != nil || f.MaxLength != nil {
-			usesLength = true
-
-			floor := 0
-			if f.MinLength != nil {
-				floor = *f.MinLength
-			}
-
-			ceiling := "None"
-			if f.MaxLength != nil {
-				ceiling = fmt.Sprintf("Some(%d)", *f.MaxLength)
-			}
-
-			calls = append(calls, func(value string) string {
-				return fmt.Sprintf("length_within(%s, %s, %d, %s, %s)?;", name, value, floor, ceiling, invalid)
-			})
-		}
-
-		for _, call := range calls {
-			switch {
-			case f.Optional && f.Type.Nullable:
-				lines = append(lines, "if let Some(Some(value)) = &body."+f.Ident+" { "+call("value")+" }")
-			case f.Optional || f.Type.Nullable:
-				lines = append(lines, "if let Some(value) = &body."+f.Ident+" { "+call("value")+" }")
-			default:
-				lines = append(lines, call("&body."+f.Ident))
-			}
-		}
-	}
-
-	return lines, usesEnum, usesLength
 }
 
 func clientQueryLines(query []QueryParam) []string {

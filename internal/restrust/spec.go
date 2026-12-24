@@ -49,6 +49,11 @@ type schema struct {
 	MaxLength  *int              `json:"maxLength"`
 	Pattern    *string           `json:"pattern"`
 	Format     string            `json:"format"`
+	AllOf      []schema          `json:"allOf"`
+	AnyOf      []schema          `json:"anyOf"`
+	OneOf      []schema          `json:"oneOf"`
+
+	AdditionalProperties json.RawMessage `json:"additionalProperties"`
 }
 
 type typeNames []string
@@ -97,15 +102,12 @@ type operation struct {
 }
 
 type Field struct {
-	Name      string
-	Ident     string
-	Renamed   bool
-	Optional  bool
-	Type      fieldType
-	Enum      []string
-	MinLength *int
-	MaxLength *int
-	Format    string
+	Name     string
+	Ident    string
+	Renamed  bool
+	Optional bool
+	Type     fieldType
+	Format   string
 }
 
 type fieldType struct {
@@ -113,6 +115,8 @@ type fieldType struct {
 	Ref      string
 	Item     *fieldType
 	Nullable bool
+	Bounds   Bounds
+	Unnamed  string
 }
 
 type TypeDef struct {
@@ -137,9 +141,10 @@ type Lookup struct {
 }
 
 type Param struct {
-	Name  string
-	Ident string
-	Kind  string
+	Name   string
+	Ident  string
+	Kind   string
+	Bounds Bounds
 }
 
 type QueryParam struct {
@@ -147,6 +152,7 @@ type QueryParam struct {
 	Ident    string
 	Kind     string
 	Required bool
+	Bounds   Bounds
 }
 
 type Operation struct {
@@ -670,30 +676,47 @@ func parseFields(typeName string, s schema, schemas map[string]schema) ([]Field,
 			return nil, fmt.Errorf("reading property %q of schema %q: %w", name, typeName, err)
 		}
 
-		enum, err := parseBounds(s.Properties[name], ft)
-		if err != nil {
-			return nil, fmt.Errorf("reading property %q of schema %q: %w", name, typeName, err)
-		}
-
 		ident := rustname.RustIdent(name)
 
 		fields = append(fields, Field{
-			Name:      name,
-			Ident:     ident,
-			Renamed:   ident != name,
-			Optional:  !required[name],
-			Type:      ft,
-			Enum:      enum,
-			MinLength: s.Properties[name].MinLength,
-			MaxLength: s.Properties[name].MaxLength,
-			Format:    s.Properties[name].Format,
+			Name:     name,
+			Ident:    ident,
+			Renamed:  ident != name,
+			Optional: !required[name],
+			Type:     ft,
+			Format:   s.Properties[name].Format,
 		})
 	}
 
 	return fields, nil
 }
 
-func parseBounds(s schema, ft fieldType) ([]string, error) {
+func parseBounds(s schema, ft fieldType) (Bounds, error) {
+	enum, err := parseEnum(s, ft)
+	if err != nil {
+		return Bounds{}, err
+	}
+
+	bounds := Bounds{Enum: enum, MinLength: s.MinLength, MaxLength: s.MaxLength}
+
+	if err := checkLengths(s, ft); err != nil {
+		return Bounds{}, err
+	}
+
+	if s.Pattern == nil {
+		return bounds, nil
+	}
+
+	if ft.Kind != "string" {
+		return Bounds{}, fmt.Errorf("pattern is declared on a property of type %s, a pattern bounds a string property only", ft.Kind)
+	}
+
+	bounds.Pattern, err = parsePattern(*s.Pattern)
+
+	return bounds, err
+}
+
+func parseEnum(s schema, ft fieldType) ([]string, error) {
 	if s.Enum != nil && ft.Kind != "string" {
 		return nil, fmt.Errorf("enum is declared on a property of type %s, the engine checks an enum on a string property only", ft.Kind)
 	}
@@ -729,6 +752,10 @@ func parseBounds(s schema, ft fieldType) ([]string, error) {
 		return nil, fmt.Errorf("the type allows null and enum does not list null, add null to enum or remove it from the type")
 	}
 
+	return enum, nil
+}
+
+func checkLengths(s schema, ft fieldType) error {
 	for _, bound := range []struct {
 		keyword string
 		value   *int
@@ -738,22 +765,33 @@ func parseBounds(s schema, ft fieldType) ([]string, error) {
 		}
 
 		if ft.Kind != "string" {
-			return nil, fmt.Errorf("%s is declared on a property of type %s, a length bounds a string property only", bound.keyword, ft.Kind)
+			return fmt.Errorf("%s is declared on a property of type %s, a length bounds a string property only", bound.keyword, ft.Kind)
 		}
 
 		if *bound.value < 0 {
-			return nil, fmt.Errorf("%s is %d, a length counts characters and is never below zero", bound.keyword, *bound.value)
+			return fmt.Errorf("%s is %d, a length counts characters and is never below zero", bound.keyword, *bound.value)
 		}
 	}
 
 	if s.MinLength != nil && s.MaxLength != nil && *s.MinLength > *s.MaxLength {
-		return nil, fmt.Errorf("minLength %d is above maxLength %d, no value fits", *s.MinLength, *s.MaxLength)
+		return fmt.Errorf("minLength %d is above maxLength %d, no value fits", *s.MinLength, *s.MaxLength)
 	}
 
-	return enum, nil
+	return nil
 }
 
 func parseFieldType(s schema, schemas map[string]schema) (fieldType, error) {
+	ft, err := parseShape(s, schemas)
+	if err != nil {
+		return fieldType{}, err
+	}
+
+	ft.Bounds, err = parseBounds(s, ft)
+
+	return ft, err
+}
+
+func parseShape(s schema, schemas map[string]schema) (fieldType, error) {
 	kind, nullable, err := s.kind()
 	if err != nil {
 		return fieldType{}, err
@@ -783,18 +821,18 @@ func parseFieldType(s schema, schemas map[string]schema) (fieldType, error) {
 
 		return fieldType{Kind: "array", Item: &item, Nullable: nullable}, nil
 	default:
-		return fieldType{Kind: "value", Nullable: nullable}, nil
+		return fieldType{Kind: "value", Nullable: nullable, Unnamed: unnamedBound(s, schemas, nil)}, nil
 	}
 }
 
-func refName(ref string, schemas map[string]schema) (string, error) {
-	const prefix = "#/components/schemas/"
+const schemaPrefix = "#/components/schemas/"
 
-	if !strings.HasPrefix(ref, prefix) {
+func refName(ref string, schemas map[string]schema) (string, error) {
+	if !strings.HasPrefix(ref, schemaPrefix) {
 		return "", fmt.Errorf("resolving %q: only #/components/schemas refs are supported", ref)
 	}
 
-	name := strings.TrimPrefix(ref, prefix)
+	name := strings.TrimPrefix(ref, schemaPrefix)
 	if _, ok := schemas[name]; !ok {
 		return "", fmt.Errorf("resolving %q: no such schema", ref)
 	}
@@ -1012,6 +1050,10 @@ func parseOperation(path, method string, raw json.RawMessage, declared component
 		return Operation{}, err
 	}
 
+	if err := checkBoundsAreReached(where, body, byName); err != nil {
+		return Operation{}, err
+	}
+
 	if stream && body != "" {
 		return Operation{}, fmt.Errorf("reading %s: an x-stream operation takes no request body", where)
 	}
@@ -1224,8 +1266,9 @@ func parseParams(where, path string, op operation) ([]Param, []QueryParam, error
 			return nil, nil, fmt.Errorf("reading %s: required query parameter %q allows null, a url cannot carry null, remove required and leave the parameter out instead", where, p.Name)
 		}
 
-		if keyword := boundKeyword(p.Schema); keyword != "" {
-			return nil, nil, fmt.Errorf("reading %s: %s parameter %q declares %s, the engine checks enum, minLength and maxLength on a request body property only", where, p.In, p.Name, keyword)
+		bounds, err := parseBounds(p.Schema, fieldType{Kind: kind, Nullable: nullable})
+		if err != nil {
+			return nil, nil, fmt.Errorf("reading %s: %s parameter %q: %w", where, p.In, p.Name, err)
 		}
 
 		if err := checkName(p.In+" parameter", p.Name); err != nil {
@@ -1237,7 +1280,7 @@ func parseParams(where, path string, op operation) ([]Param, []QueryParam, error
 				return nil, nil, fmt.Errorf("reading %s: path parameter %q is declared twice", where, p.Name)
 			}
 
-			declared[p.Name] = Param{Name: p.Name, Ident: rustname.Snake(p.Name), Kind: kind}
+			declared[p.Name] = Param{Name: p.Name, Ident: rustname.Snake(p.Name), Kind: kind, Bounds: bounds}
 
 			continue
 		}
@@ -1253,6 +1296,7 @@ func parseParams(where, path string, op operation) ([]Param, []QueryParam, error
 			Ident:    rustname.Snake(p.Name),
 			Kind:     kind,
 			Required: p.Required,
+			Bounds:   bounds,
 		})
 	}
 
@@ -1276,21 +1320,6 @@ func parseParams(where, path string, op operation) ([]Param, []QueryParam, error
 	return params, query, nil
 }
 
-func boundKeyword(s schema) string {
-	switch {
-	case s.Enum != nil:
-		return "enum"
-	case s.MinLength != nil:
-		return "minLength"
-	case s.MaxLength != nil:
-		return "maxLength"
-	case s.Pattern != nil:
-		return "pattern"
-	default:
-		return ""
-	}
-}
-
 func parseBody(where string, op operation, schemas map[string]schema) (string, error) {
 	c, ok := op.RequestBody.Content[jsonContent]
 	if !ok {
@@ -1304,12 +1333,6 @@ func parseBody(where string, op operation, schemas map[string]schema) (string, e
 	name, err := refName(c.Schema.Ref, schemas)
 	if err != nil {
 		return "", fmt.Errorf("reading %s: %w", where, err)
-	}
-
-	for _, property := range sortedKeys(schemas[name].Properties) {
-		if schemas[name].Properties[property].Pattern != nil {
-			return "", fmt.Errorf("reading %s: property %q of the request body %q declares pattern, the engine checks enum, minLength and maxLength only, check the pattern in the controller and remove the key", where, property, name)
-		}
 	}
 
 	return name, nil
