@@ -390,6 +390,22 @@ fn a_keyboard_error_restores_the_terminal_and_comes_back_as_a_read_error() {
     closed.assert_restored();
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("flushing the output")]
+struct Flushing(#[source] std::io::Error);
+
+#[test]
+fn a_driver_error_prints_every_cause_down_to_the_last_one() {
+    let error = TuiDriverError::Draw {
+        source: std::io::Error::other(Flushing(std::io::Error::other("the terminal is gone"))),
+    };
+
+    assert_eq!(
+        error_chain(&error),
+        "drawing a 12x6 frame for the tui driver: flushing the output: the terminal is gone"
+    );
+}
+
 #[test]
 fn a_panic_inside_the_loop_restores_the_terminal_and_comes_back_as_a_join_error() {
     let mut terminal = Terminal::open("panic");
