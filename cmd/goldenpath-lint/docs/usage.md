@@ -71,7 +71,7 @@ that check.
 | `rust-hidden-code` | a `cfg` other than `cfg(test)`, a macro that builds an attribute from pieces, a `path` attribute and an `include!` in a layer |
 | `rust-clippy-link` | a `clippy.toml` that is not a symbolic link to `zz_generated_clippy.toml` |
 | `rust-module-root` | anything but mod lines and lint attributes in `src/lib.rs` and in the `mod.rs` of a cell |
-| `rust-adapter-uses-adapter` | the word `adapter` or `super` as a part of a path in an adapter, except in test code. `pub(super)` is allowed |
+| `rust-adapter-uses-adapter` | the word `adapter` or `super` as a part of a path in an adapter or as an argument of a macro that the crate declares, except in test code. `pub(super)` is allowed |
 | `rust-hand-written-adapter` | an adapter file that no generator wrote, and an implementation or a second name of a port trait in any hand written file, except in test code |
 
 The generated code uses the crates `chrono`, `prost`, `serde`, `serde_json`,

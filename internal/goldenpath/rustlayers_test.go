@@ -296,6 +296,13 @@ func TestARuleRefusesEveryWayAroundTheLayerCheck(t *testing.T) {
 			message: `line 18 implements or renames the port "GreetingStore", only a generated adapter implements a port`,
 		},
 		{
+			name:    "an adapter that hands the word adapter to a macro of the crate",
+			file:    adapterFile,
+			change:  adding("macro_rules! path_to {\n    ($layer:ident) => {\n        crate::$layer::greeting_memory::GreetingMemory\n    };\n}\nfn planted(_: path_to!(adapter)) {}"),
+			rule:    "rust-adapter-uses-adapter",
+			message: `line 24 names "adapter", an adapter uses only ports and types through a path that starts with crate`,
+		},
+		{
 			name:    "an adapter that imports another adapter in a group",
 			file:    adapterFile,
 			change:  adding("use crate::{adapter as quiet, port};"),
@@ -398,7 +405,7 @@ func TestNoRuleRefusesHarmlessCodeThatLooksLikeAWayAroundTheLayerCheck(t *testin
 		{
 			name: "an adapter with a function for its own directory and a parameter with the name adapter",
 			file: adapterFile,
-			text: "pub(super) fn width_of(adapter: u16) -> u16 {\n    adapter\n}\n\npub(in crate::adapter) fn height() {}",
+			text: "pub(super) fn width_of(adapter: u16) -> u16 {\n    adapter\n}\n\npub(in crate::adapter) fn height() {}\n\nfn show(adapter: u16) {\n    println!(\"{}\", adapter)\n}",
 		},
 		{
 			name: "test items with commas between angle brackets",

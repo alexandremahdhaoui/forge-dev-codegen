@@ -297,10 +297,40 @@ var moduleLineRe = regexp.MustCompile(`#!\[\s*(?:allow|deny|forbid|warn)\s*\([^)
 
 var reexportRe = regexp.MustCompile(`\b(?:use|type|macro_rules|path)\b`)
 
+var (
+	macroNameRe   = regexp.MustCompile(`\bmacro_rules\s*!\s*(\w+)`)
+	macroCallRe   = regexp.MustCompile(`\b(\w+)\s*!\s*[({\[]`)
+	adapterWordRe = regexp.MustCompile(`\b(adapter|super)\b`)
+)
+
+func adaptersHandedToMacros(code string, macros []string) []namedMatch {
+	var matches []namedMatch
+
+	for _, call := range macroCallRe.FindAllStringSubmatchIndex(code, -1) {
+		if !slices.Contains(macros, code[call[2]:call[3]]) {
+			continue
+		}
+
+		start := call[1] - 1
+		for _, found := range namedMatches(adapterWordRe, blankOut(otherAdapterRe, code[start:endOfGroup(code, start)])) {
+			matches = append(matches, namedMatch{line: lineOf(code, start) + found.line - 1, text: found.text})
+		}
+	}
+
+	return matches
+}
+
 func checkAdaptersStandAlone(rootDir string, cells []string) ([]Finding, error) {
 	files, err := layerFiles(rootDir, cells)
 	if err != nil {
 		return nil, err
+	}
+
+	var macros []string
+	for _, file := range files {
+		for _, found := range namedMatches(macroNameRe, file.code) {
+			macros = append(macros, found.text)
+		}
 	}
 
 	var findings []Finding
@@ -310,7 +340,8 @@ func checkAdaptersStandAlone(rootDir string, cells []string) ([]Finding, error) 
 			continue
 		}
 
-		for _, found := range namedMatches(otherAdapterRe, blankOut(visibilityRe, withoutTestItems(file.code))) {
+		code := blankOut(visibilityRe, withoutTestItems(file.code))
+		for _, found := range append(namedMatches(otherAdapterRe, code), adaptersHandedToMacros(code, macros)...) {
 			findings = append(findings, Finding{
 				Rule:    "rust-adapter-uses-adapter",
 				Path:    file.path,

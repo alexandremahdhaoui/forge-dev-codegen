@@ -112,7 +112,8 @@ func withoutTestItems(code string) string {
 	kept := []byte(code)
 
 	for _, attribute := range testAttributeRe.FindAllStringIndex(code, -1) {
-		for index := attribute[0]; index < endOfItem(code, attribute[1]); index++ {
+		end := endOfItem(code, attribute[1])
+		for index := attribute[0]; index < end; index++ {
 			if kept[index] != '\n' {
 				kept[index] = ' '
 			}
@@ -131,7 +132,7 @@ var (
 
 func endOfItem(code string, start int) int {
 	for furtherAttributeRe.MatchString(code[start:]) {
-		start = endOfAttribute(code, start)
+		start = endOfGroup(code, start)
 	}
 
 	if itemRe.MatchString(code[start:]) {
@@ -141,14 +142,14 @@ func endOfItem(code string, start int) int {
 	return endOfPart(code, start)
 }
 
-func endOfAttribute(code string, start int) int {
+func endOfGroup(code string, start int) int {
 	depth := 0
 
 	for index := start; index < len(code); index++ {
 		switch code[index] {
-		case '[':
+		case '{', '(', '[':
 			depth++
-		case ']':
+		case ')', ']', '}':
 			depth--
 			if depth == 0 {
 				return index + 1
