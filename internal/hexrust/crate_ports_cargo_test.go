@@ -283,3 +283,68 @@ func TestTheGeneratedRustLoaderRefusesAWaitingKeyOnlyWhileItsPortChoiceNamesItsA
 		t.Fatalf("cargo test did not run both loader proofs\n%s", out)
 	}
 }
+
+const ticketCheckTest = `use std::sync::Arc;
+
+use songe_hello::port::ticket_verifier::{TicketVerifier, TicketVerifierError};
+use songe_hello::rest::controller::{
+    AuthenticationController, AuthenticationControllerImpl, AuthenticationControllerPorts,
+};
+use songe_hello::types::subject::Subject;
+
+#[derive(Debug, thiserror::Error)]
+#[error("asking the accounts")]
+struct AskingTheAccounts(#[source] std::io::Error);
+
+fn broken() -> TicketVerifierError {
+    TicketVerifierError::Verify {
+        source: Box::new(AskingTheAccounts(std::io::Error::other("the network is down"))),
+    }
+}
+
+struct Broken;
+
+impl TicketVerifier for Broken {
+    fn verify(&self, _token: &str) -> Result<Subject, TicketVerifierError> {
+        Err(broken())
+    }
+}
+
+fn causes(error: &dyn std::error::Error) -> Vec<String> {
+    std::iter::successors(Some(error), |cause| cause.source())
+        .map(|cause| cause.to_string())
+        .collect()
+}
+
+#[test]
+fn the_authentication_controller_keeps_every_cause_of_a_failed_ticket_check() {
+    let controller = AuthenticationControllerImpl::new(AuthenticationControllerPorts {
+        ticket_verifier: Arc::new(Broken),
+    });
+
+    let error = controller.authenticate("a ticket").err().expect("a failed check");
+
+    assert_eq!(causes(&error), causes(&broken()));
+    assert_eq!(
+        causes(&error),
+        ["verifying the ticket", "asking the accounts", "the network is down"]
+    );
+}
+`
+
+func TestTheAuthenticationControllerOfARestCellKeepsEveryCauseOfAFailedTicketCheck(t *testing.T) {
+	root, spec := standUpTwoRestCellCrate(t)
+	write := writeUnder(t, root)
+
+	write("src/config/zz_generated_config.rs", generateTheConfigLoader(t, spec))
+	write("tests/ticket_check.rs", ticketCheckTest)
+
+	out, err := runCargo(t, "cargo", root, "test", "--test", "ticket_check")
+	if err != nil {
+		t.Fatalf("cargo test: %v\n%s", err, out)
+	}
+
+	if !strings.Contains(out, "test result: ok. 1 passed") {
+		t.Fatalf("cargo test did not run the proof\n%s", out)
+	}
+}

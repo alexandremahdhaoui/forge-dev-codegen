@@ -80,8 +80,8 @@ use songe_hello::udp::adapter::hello_datagram_udp_peer_table::{
 use songe_hello::udp::types::hello_datagram_codec as codec;
 use songe_hello::udp::controller::{
     HelloDatagramController, HelloDatagramControllerImpl, HelloDatagramControllerPorts,
-    HelloDatagramSessionController, HelloDatagramSessionControllerImpl,
-    HelloDatagramSessionControllerPorts,
+    HelloDatagramSessionController, HelloDatagramSessionControllerError,
+    HelloDatagramSessionControllerImpl, HelloDatagramSessionControllerPorts,
 };
 use songe_hello::udp::driver::hello_datagram_tick_driver::{
     HelloDatagramTickDriver, HelloDatagramTickDriverConfig, HelloDatagramTickDriverError,
@@ -91,7 +91,9 @@ use songe_hello::udp::driver::hello_datagram_udp_driver::{
 };
 use songe_hello::udp::port::hello_datagram_broadcast::HelloDatagramBroadcast;
 use songe_hello::udp::port::hello_datagram_client::HelloDatagramClient;
-use songe_hello::udp::port::hello_datagram_peer_table::HelloDatagramPeerTable;
+use songe_hello::udp::port::hello_datagram_peer_table::{
+    HelloDatagramPeerTable, HelloDatagramPeerTableError,
+};
 use songe_hello::udp::port::hello_datagram_session_gate::{
     HelloDatagramSessionGate, HelloDatagramSessionGateError,
 };
@@ -578,6 +580,67 @@ fn the_session_controller_repeats_every_message_of_the_peer_table() {
             .to_string(),
         "attaching a sender to the hello_datagram peer table: one is attached already"
     );
+}
+
+struct BrokenGate;
+
+fn broken_gate_error(peer: std::net::SocketAddr) -> HelloDatagramSessionGateError {
+    let reset = std::io::Error::new(std::io::ErrorKind::ConnectionReset, "the peer hung up");
+
+    HelloDatagramSessionGateError::Admit {
+        session_id: codec::session_id_from(SESSION),
+        peer,
+        source: Box::new(std::io::Error::other(AskingTheAccounts(reset))),
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("asking the accounts")]
+struct AskingTheAccounts(#[source] std::io::Error);
+
+impl HelloDatagramSessionGate for BrokenGate {
+    fn admit(
+        &self,
+        _session_id: &[u8; 16],
+        _request: &Hello,
+        peer: std::net::SocketAddr,
+    ) -> Result<Admission, HelloDatagramSessionGateError> {
+        Err(broken_gate_error(peer))
+    }
+}
+
+fn causes(error: &dyn std::error::Error) -> Vec<String> {
+    std::iter::successors(Some(error), |cause| cause.source())
+        .map(|cause| cause.to_string())
+        .collect()
+}
+
+#[test]
+fn the_session_controller_keeps_every_cause_of_a_failed_gate_and_of_a_failed_peer_table() {
+    let peer: std::net::SocketAddr = "127.0.0.1:9".parse().expect("an address");
+    let sessions = HelloDatagramSessionControllerImpl::new(HelloDatagramSessionControllerPorts {
+        hello_datagram_session_gate: Arc::new(BrokenGate),
+        hello_datagram_peer_table: peer_table(1),
+    });
+
+    let of_the_gate = causes(
+        &sessions
+            .check_admission(&codec::session_id_from(SESSION), &hello("open"), peer)
+            .expect_err("a failed gate"),
+    );
+
+    assert_eq!(of_the_gate, causes(&broken_gate_error(peer)));
+    assert_eq!(of_the_gate.last().map(String::as_str), Some("the peer hung up"));
+
+    let unsent = || HelloDatagramPeerTableError::Send {
+        length: 4,
+        peer,
+        source: std::io::Error::other("the network is down"),
+    };
+    let of_the_table = causes(&HelloDatagramSessionControllerError::from(unsent()));
+
+    assert_eq!(of_the_table, causes(&unsent()));
+    assert_eq!(of_the_table.last().map(String::as_str), Some("the network is down"));
 }
 `
 
