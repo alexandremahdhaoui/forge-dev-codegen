@@ -47,6 +47,15 @@ func TestTheBoxesOfAKilledTestAreRemovedAndTheBoxesOfARunningTestStay(t *testing
 		}
 	}
 
+	readOnly := filepath.Join(killed, "box")
+	if err := os.WriteFile(filepath.Join(readOnly, "file"), nil, 0o444); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chmod(readOnly, 0o555); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := removeBoxesOfEndedTests(disk); err != nil {
 		t.Fatal(err)
 	}
