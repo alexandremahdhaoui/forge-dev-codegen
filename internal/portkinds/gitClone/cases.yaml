@@ -1,0 +1,38 @@
+- name: a repository is cloned once
+  calls:
+    - given: &remote
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main remote
+        - printf one > remote/file
+        - git -C remote add file
+        - git -C remote commit --quiet --message one
+        - mkdir directory
+      takes: { address: SANDBOX/remote, path: deep/copy }
+      shows: [clone SANDBOX/remote to SANDBOX/directory/deep/copy]
+      then:
+        - { run: "cat directory/deep/copy/file", prints: one }
+        - { run: "ls -A directory/deep state", prints: "directory/deep:\ncopy\n\nstate:\nlock" }
+    - takes: { address: SANDBOX/remote, path: deep/copy }
+      shows: []
+- name: a failed clone leaves nothing behind
+  calls:
+    - given: *remote
+      takes: { address: SANDBOX/missing, path: deep/copy }
+      refuses: "the run failed and every change was taken back: cloning SANDBOX/missing"
+      then:
+        - { run: "ls -A directory state", prints: "directory:\n\nstate:\nlock" }
+- name: an address with a password is refused without its text
+  calls:
+    - given: *remote
+      takes: { address: "https://somebody:hidden@example.org/repository", path: copy }
+      refuses: the address for SANDBOX/directory/copy holds a user name or a password, use a credential helper of git
+- name: an address that reads like an option is refused
+  calls:
+    - given: *remote
+      takes: { address: --upload-pack=touch, path: copy }
+      refuses: names nothing in git
+- name: a missing program is refused before any change
+  calls:
+    - given: ["mkdir directory"]
+      takes: { address: SANDBOX/remote, path: copy }
+      refuses: "refusing the changes: SANDBOX/program is no file that you may start"

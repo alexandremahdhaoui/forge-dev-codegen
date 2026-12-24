@@ -22,17 +22,28 @@ func embeddedTable(t *testing.T) Table {
 	return table
 }
 
-func TestTheProgramCarriesFourKindsAndEachIsNamedAfterAnAction(t *testing.T) {
-	want := []string{"countUp", "readClock", "readConfig", "verifyToken"}
-	if got := embeddedTable(t).Names(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("the kinds are %v, want %v", got, want)
+func TestTheProgramCarriesFourKindsForServersAndThirteenForCommandsAndEachIsNamedAfterAnAction(t *testing.T) {
+	ofServers := []string{"countUp", "readClock", "readConfig", "verifyToken"}
+	if got := embeddedTable(t).ofServers().Names(); !reflect.DeepEqual(got, ofServers) {
+		t.Errorf("the kinds of servers are %v, want %v", got, ofServers)
+	}
+
+	ofCommands := []string{
+		"gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush", "readCronTable",
+		"readFile", "removeManagedFile", "runProgram", "writeCronTable", "writeFile", "writeManagedFile",
+	}
+	if got := embeddedTable(t).Functions().Names(); !reflect.DeepEqual(got, ofCommands) {
+		t.Errorf("the kinds of commands are %v, want %v", got, ofCommands)
 	}
 }
 
 func TestAKindFileThatBreaksTheContractIsRefusedNamingTheFaultAndTheAllowedValues(t *testing.T) {
 	for _, tc := range []struct{ name, kind, file, old, new, want string }{
-		{"an unknown key", "countUp", "kind.yaml", "methods:", "undo: keep\nmethods:", `kind.yaml: it carries the key "undo", the keys are adapters, fails, kind, methods, spec`},
-		{"the old name of spec", "readConfig", "kind.yaml", "spec:", "keys:", `kind.yaml: it carries the key "keys", the keys are adapters, fails, kind, methods, spec`},
+		{"an unknown key", "countUp", "kind.yaml", "methods:", "redo: keep\nmethods:", `kind.yaml: it carries the key "redo", the keys are adapters, answers, fails, function, kind, methods, spec, takes, undo`},
+		{"the old name of spec", "readConfig", "kind.yaml", "spec:", "keys:", `kind.yaml: it carries the key "keys", the keys are adapters, answers, fails, function, kind, methods, spec, takes, undo`},
+		{"an undo on a kind of a server", "countUp", "kind.yaml", "methods:", "undo: keep\nmethods:", "it holds undo, takes or answers and no function, these keys belong to a kind with a function"},
+		{"a setting type on a kind of a server", "readClock", "kind.yaml", "span: { oneProperty: integer }", "span: { oneProperty: integer, type: directory }", "it holds a type, type belongs to a kind with a function"},
+		{"a helper on a kind of a server", "countUp", "rust/language.yaml", "crates:", "helpers: [run_files]\ncrates:", "helpers and states belong to a kind with a function"},
 		{"a spec with no setting", "readConfig", "kind.yaml", "spec:\n  value: { oneProperty: string }", "spec: {}", "its spec holds no setting, leave spec out when there is no setting"},
 		{"an adapter spec with no setting", "readClock", "kind.yaml", "system: {}", "system: { spec: {} }", `adapter "system": its spec holds no setting`},
 		{"an unknown key of a method", "countUp", "kind.yaml", "answers: uint64", "answers: uint64, slow: true", `methods: entry 0: it carries the key "slow", the keys are answers, name, takes`},
@@ -59,7 +70,7 @@ func TestAKindFileThatBreaksTheContractIsRefusedNamingTheFaultAndTheAllowedValue
 		{"a case with a wrong argument", "verifyToken", "cases.yaml", "{ offered: not a token }", "{ token: not a token }", "it passes token, the method verify takes offered"},
 		{"an adapter with no case", "readClock", "cases.yaml", "adapter: system", "adapter: memory", `no case runs the adapter "system"`},
 		{"a language file that names an unknown adapter", "countUp", "rust/language.yaml", "memory: []", "disk: []", "language.yaml crates holds the adapters disk, and kind.yaml declares memory"},
-		{"a language file with an unknown key", "countUp", "rust/language.yaml", "crates:", "holds: x\ncrates:", `it carries the key "holds", the keys are crates, owns`},
+		{"a language file with an unknown key", "countUp", "rust/language.yaml", "crates:", "holds: x\ncrates:", `it carries the key "holds", the keys are crates, helpers, owns, states`},
 		{"a body with no template for its adapter", "countUp", "rust/body.rs", `define "memory"`, `define "disk"`, "body.rs holds the adapters disk, and kind.yaml declares memory"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

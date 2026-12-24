@@ -74,14 +74,14 @@ func runCargo(t *testing.T, root string, args ...string) string {
 	return string(out)
 }
 
-func TestEveryCaseOfEveryKindHoldsAgainstTheGeneratedRustAdapter(t *testing.T) {
+func TestEveryCaseOfEveryKindOfAServerHoldsAgainstTheGeneratedRustAdapter(t *testing.T) {
 	embedded, err := Embedded()
 	if err != nil {
 		t.Fatalf("reading the embedded table: %v", err)
 	}
 
 	for name, table := range map[string]Table{
-		"the kinds of the program":        embedded,
+		"the kinds of the program":        embedded.ofServers(),
 		"the kinds of the test directory": loaded(t, os.DirFS("testdata/newkind")),
 	} {
 		t.Run(name, func(t *testing.T) {

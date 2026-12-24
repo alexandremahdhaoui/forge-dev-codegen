@@ -1,0 +1,24 @@
+- name: a file answers its mode and its content
+  calls:
+    - given: ["mkdir -p directory/deep", "printf hello > directory/deep/file", "chmod 0640 directory/deep/file"]
+      takes: { path: deep/file }
+      answers: "0640 hello"
+- name: a missing file and a missing directory answer nothing
+  calls:
+    - given: ["mkdir directory"]
+      takes: { path: file }
+      answers: nothing
+    - takes: { path: deep/file }
+      answers: nothing
+- name: a path that leaves the directory is refused
+  calls:
+    - given: ["mkdir directory", "printf secret > outside"]
+      takes: { path: ../outside }
+      refuses: "\"../outside\" does not name a file below SANDBOX/directory"
+- name: a symlink is refused at the end and in the middle of a path
+  calls:
+    - given: ["mkdir directory other", "printf secret > other/file", "ln -s ../other/file directory/file", "ln -s ../other directory/deep"]
+      takes: { path: file }
+      refuses: SANDBOX/directory/file is a symlink, and a file is needed there, move the symlink away and start the command again
+    - takes: { path: deep/file }
+      refuses: SANDBOX/directory/deep is a symlink, and a directory is needed there, move the symlink away and start the command again

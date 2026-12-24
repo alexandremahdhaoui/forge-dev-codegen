@@ -1,0 +1,10 @@
+kind: gitFetch
+function: git_fetch_in_{repository}
+spec:
+  program: { type: program }
+  repository: { type: directory }
+takes:
+  - { name: remote, type: string }
+  - { name: branch, type: string }
+  - { name: allowed_signers, type: optionalString }
+answers: string

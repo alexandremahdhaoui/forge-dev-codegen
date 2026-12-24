@@ -1,0 +1,10 @@
+kind: gitMoveBranch
+undo: restore
+function: git_move_branch_in_{repository}
+spec:
+  program: { type: program }
+  repository: { type: directory }
+takes:
+  - { name: from, type: string }
+  - { name: to, type: string }
+  - { name: message, type: string }

@@ -1,0 +1,37 @@
+- name: a table is replaced and a second run changes nothing
+  calls:
+    - given: &crontab
+        - |
+          printf '#!/bin/sh\ntable="${0%%/*}/table"\nif [ "$1" != -l ]; then exec cp "$1" "$table"; fi\nif [ -e "$table" ]; then exec cat "$table"; fi\necho "no crontab for sample" >&2\nexit 1\n' > program
+        - chmod +x program
+      takes: { table: "0 5 * * * backup\n", known: "" }
+      shows: ["change the cron table:  becomes 0 5 * * * backup\n"]
+      then:
+        - { run: "cat table", prints: 0 5 * * * backup }
+    - takes: { table: "0 5 * * * backup\n", known: "0 5 * * * backup\n" }
+      shows: []
+- name: a table without a line break at its end is refused
+  calls:
+    - given: *crontab
+      takes: { table: 0 5 * * * backup, known: "" }
+      refuses: the last line of the new cron table has no line break
+- name: a table that differs from the known table is refused
+  calls:
+    - given: *crontab
+      takes: { table: "0 5 * * * backup\n", known: "" }
+      shows: ["change the cron table:  becomes 0 5 * * * backup\n"]
+    - given: ["echo '0 6 * * * by hand' >> table"]
+      takes: { table: "0 7 * * * other\n", known: "0 5 * * * backup\n" }
+      refuses: the cron table was edited in the meantime, start the command again
+      then:
+        - { run: "cat table", prints: "0 5 * * * backup\n0 6 * * * by hand" }
+- name: a current table that a failed run could not bring back is refused
+  calls:
+    - given: *crontab
+      takes: { table: "", known: "" }
+      shows: []
+    - given: ["printf '0 5 * * * backup' > table"]
+      takes: { table: "0 7 * * * other\n", known: 0 5 * * * backup }
+      refuses: the last line of the current cron table has no line break, open the table with crontab -e and save it once
+      then:
+        - { run: "cat table", prints: 0 5 * * * backup }

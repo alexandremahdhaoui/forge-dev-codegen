@@ -42,6 +42,10 @@ func outcomeOf(t *testing.T, files fs.FS, name string) string {
 		return "refused: " + err.Error()
 	}
 
+	if len(table.Functions().Names()) > 0 {
+		return outcomeOfFunction(t, table, name)
+	}
+
 	s, err := sampleOf(table, name)
 	if err != nil {
 		return "refused: " + err.Error()

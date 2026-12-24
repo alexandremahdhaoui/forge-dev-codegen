@@ -61,13 +61,19 @@ type portAdapter struct {
 }
 
 func (t Table) Resolve(language string, spec layoutports.Spec, schemas map[string]Schema) (Port, error) {
+	names := list(t.ofServers().Names())
+
 	if spec.Kind == "" {
-		return Port{}, fmt.Errorf("port %q names no kind and declares more than its name, the kinds are %s, an entry with a name alone is a port that another cell provides", spec.Name, list(t.Names()))
+		return Port{}, fmt.Errorf("port %q names no kind and declares more than its name, the kinds are %s, an entry with a name alone is a port that another cell provides", spec.Name, names)
 	}
 
 	kind, known := t.kinds[spec.Kind]
+	if kind.IsFunction() {
+		return Port{}, fmt.Errorf("port %q is of kind %q, which belongs to a command, the kinds of a server are %s", spec.Name, spec.Kind, names)
+	}
+
 	if !known {
-		return Port{}, fmt.Errorf("port %q is of kind %q, the kinds are %s", spec.Name, spec.Kind, list(t.Names()))
+		return Port{}, fmt.Errorf("port %q is of kind %q, the kinds are %s", spec.Name, spec.Kind, names)
 	}
 
 	body, written := kind.languages[language]

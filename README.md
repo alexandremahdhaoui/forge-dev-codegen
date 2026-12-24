@@ -105,6 +105,90 @@ adapter without settings has no `spec`.
 | `<language>/language.yaml` | the crates each adapter needs, and under `owns` the functions that only this kind may call |
 | `<language>/body.rs` | the body of each adapter |
 
+### Kinds of a command
+
+A kind with the key `function` belongs to a command of a command line
+tool. The kind becomes one function, and `function` holds the pattern of
+its name. Each value below `spec` names a parameter of the tool.
+
+```yaml
+kind: writeManagedFile
+undo: restore
+function: write_managed_file_in_{directory}
+spec:
+  directory: { type: directory }
+takes:
+  - { name: path, type: string }
+  - { name: mode, type: mode }
+  - { name: content, type: bytes }
+```
+
+`undo` says how a change goes back. A kind without `undo` only reads.
+
+| `undo` | Meaning | Order in a run |
+|---|---|---|
+| `keep` | the change stays when a later change fails | first |
+| `restore` | the old state comes back when a later change fails | second |
+| `impossible` | nothing brings the old state back | last |
+
+| Kind | `undo` | What the function does |
+|---|---|---|
+| `readFile` | none | reads one file below a directory |
+| `writeFile` | `restore` | writes one file below a directory |
+| `writeManagedFile` | `restore` | writes one file, and refuses a file that somebody else wrote or edited |
+| `removeManagedFile` | `restore` | removes one file that the tool wrote |
+| `readCronTable` | none | reads the cron table of the user |
+| `writeCronTable` | `restore` | replaces the cron table of the user |
+| `gitFetch` | none | fetches one branch, and can refuse a commit without an allowed signature |
+| `gitBuildCommit` | none | builds a commit and moves no branch |
+| `gitBuildMerge` | none | merges two commits into a new one and moves no branch |
+| `gitClone` | `keep` | clones a repository once |
+| `gitMoveBranch` | `restore` | moves the branch, the index and the working files to a commit |
+| `gitPush` | `impossible` | pushes one commit to a branch of a remote |
+| `runProgram` | `impossible` | starts a program |
+
+A controller fills a list of changes. The generated run checks the whole
+list, shows it and performs it. The run writes a log to the state
+directory of the tool before the first change. When a kill, an error or a
+full disk stops a run, the next start reads the log and brings the old
+state back or finishes the run. A file that a person edited in the
+meantime stays, and the report names it. The state directory also holds
+`written.json`, the list of all managed files with their checksums.
+
+Close open editors before a run, because a write through an old file
+handle can be lost after the last check. A file handle is old when a
+program opened the file before the run replaced it.
+
+A run cannot install a program and start it in the same run, because the
+check refuses a program that does not exist yet.
+
+`writeFile` and `writeCronTable` take the argument `known`, the content
+that the controller read before its decision. The run compares `known`
+with the current content and refuses a difference. A new file has no
+known content, and the run refuses when a file appeared since the read.
+
+Each directory must be an absolute path. A program is an absolute path or
+a name that the run finds in `PATH`. The check refuses a missing program,
+an unknown remote, an unknown commit and a commit that git refuses,
+before the first file changes. Only the push itself finds a remote that
+does not answer.
+
+`gitFetch` accepts only signatures of SSH keys from its list of allowed
+signers. A signature of any other format is refused by name.
+
+A new file from git follows the umask of the user, and an existing file
+keeps its permission bits. A stopped run can leave a file with a hidden
+name such as `.file.TOOL-1798069249955111041`. `gitBuildCommit` leaves
+this file out of the commit, and the list of `gitMoveBranch` names it. A
+file that the parent commit already holds always stays in the commit.
+
+A run needs a Linux file system that can exchange two files in one step.
+Any other file system is refused by name, and every change goes back.
+
+`language.yaml` of such a kind holds two more keys. `helpers` names the
+shared modules that the body uses. `states` names the Rust structs that
+describe a state outside of files, such as a branch.
+
 ## Layers of a Rust crate
 
 A Rust service is one crate with one directory for each layer. The

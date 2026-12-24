@@ -1,0 +1,377 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package portkinds
+
+import (
+	"bytes"
+	"fmt"
+	"slices"
+	"strings"
+	"text/template"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+)
+
+type rustType struct {
+	Spelled  string
+	Declares string
+	Optional bool
+}
+
+var rustTypes = map[string]rustType{
+	"boolean":        {Spelled: "bool"},
+	"builtCommit":    {Spelled: "BuiltCommit", Declares: "BuiltCommit"},
+	"bytes":          {Spelled: "Vec<u8>"},
+	"commitContent":  {Spelled: "CommitContent", Declares: "CommitContent"},
+	"mode":           {Spelled: "u32"},
+	"optionalFile":   {Spelled: "Option<FileContent>", Declares: "FileContent", Optional: true},
+	"optionalString": {Spelled: "Option<String>", Optional: true},
+	"string":         {Spelled: "String"},
+	"stringList":     {Spelled: "Vec<String>"},
+	"variables":      {Spelled: "Vec<Variable>", Declares: "Variable"},
+}
+
+var rustDeclarations = map[string]string{
+	"BuiltCommit": `#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommittedFile {
+    pub executable: bool,
+    pub content: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuiltCommit {
+    pub commit: String,
+    pub files: BTreeMap<String, CommittedFile>,
+}
+`,
+	"CommitContent": `#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommitContent {
+    WorkingDirectory,
+    OldCommit { commit: String, paths: Vec<String> },
+}
+`,
+	"FileContent": `#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileContent {
+    pub mode: u32,
+    pub content: Vec<u8>,
+}
+`,
+	"Variable": `#[derive(Clone, PartialEq, Eq)]
+pub struct Variable {
+    pub name: String,
+    pub value: String,
+}
+
+impl std::fmt::Debug for Variable {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Variable({} with a hidden value)", self.name)
+    }
+}
+`,
+}
+
+var rustCrates = map[string]Crate{
+	"rustix":     {Name: "rustix", Version: "1.1", Features: []string{"fs", "process"}},
+	"serde":      {Name: "serde", Version: "1", Features: []string{"derive"}},
+	"serde_json": {Name: "serde_json", Version: "1"},
+	"sha2":       {Name: "sha2", Version: "0.11"},
+	"thiserror":  {Name: "thiserror", Version: "2"},
+}
+
+var rustRuntime = parseRuntime(Rust)
+
+type runtimeData struct {
+	Header       string
+	CratePath    string
+	Tool         string
+	Imports      []string
+	Types        []string
+	Kinds        []runtimeKind
+	Changes      []string
+	Keeps        []string
+	Restores     []string
+	Impossibles  []string
+	States       []string
+	StateImports []string
+	Journal      bool
+	Command      runtimeCommand
+}
+
+type runtimeKind struct {
+	Name     string
+	Undo     string
+	Settings []string
+	Takes    []Argument
+}
+
+type runtimeCommand struct {
+	Name          string
+	Module        string
+	Settings      []string
+	Changes       []runtimeFunction
+	Reads         []runtimeFunction
+	ChangeImports string
+	ReadImports   string
+	ReadModules   []string
+}
+
+type runtimeFunction struct {
+	Function string
+	Kind     string
+	Module   string
+	Takes    bool
+	Answers  string
+	Settings []runtimeSetting
+}
+
+type runtimeSetting struct {
+	Name      string
+	Parameter string
+}
+
+func (c CommandPorts) RustFiles(header, cratePath string) ([]File, error) {
+	if len(c.kinds) == 0 {
+		return nil, nil
+	}
+
+	data := c.runtimeData(header, cratePath)
+
+	files := []File{
+		{Layer: "types", Alias: "run"},
+		{Layer: "port", Alias: "failure"},
+	}
+
+	if len(data.Changes) > 0 {
+		files = append(files, File{Layer: "port", Alias: "run"}, File{Layer: "adapter", Alias: "run_system"})
+	}
+
+	if data.Journal {
+		files = append(files, File{Layer: "adapter", Alias: "run_journal"})
+	}
+
+	for _, helper := range c.helpers(data) {
+		files = append(files, File{Layer: "adapter", Alias: helper})
+	}
+
+	for i := range files {
+		if err := c.render(rustRuntime, files[i].Layer+"_"+files[i].Alias+".rs", data, &files[i]); err != nil {
+			return nil, err
+		}
+	}
+
+	for _, kind := range c.kinds {
+		file := File{Layer: "adapter", Alias: rustname.Snake(kind.Kind)}
+		if err := c.render(kind.languages[Rust].body, systemBody, data, &file); err != nil {
+			return nil, err
+		}
+
+		files = append(files, file)
+	}
+
+	for _, command := range c.commands {
+		rendered, err := c.commandFiles(command, data)
+		if err != nil {
+			return nil, err
+		}
+
+		files = append(files, rendered...)
+	}
+
+	return files, nil
+}
+
+func (c CommandPorts) commandFiles(command commandPorts, data runtimeData) ([]File, error) {
+	if len(command.functions) == 0 {
+		return nil, nil
+	}
+
+	data.Command = command.runtimeCommand()
+	module := data.Command.Module
+
+	files := []File{{Layer: "types", Alias: module + "_ports"}}
+	templates := []string{"types_ports.rs"}
+
+	if len(data.Command.Reads) > 0 {
+		files = append(files, File{Layer: "port", Alias: module + "_reads"}, File{Layer: "adapter", Alias: module + "_reads_system"})
+		templates = append(templates, "port_reads.rs", "adapter_reads_system.rs")
+	}
+
+	for i := range files {
+		if err := c.render(rustRuntime, templates[i], data, &files[i]); err != nil {
+			return nil, err
+		}
+	}
+
+	return files, nil
+}
+
+func (c CommandPorts) render(source *template.Template, name string, data runtimeData, file *File) error {
+	var buffer bytes.Buffer
+	if err := source.ExecuteTemplate(&buffer, name, data); err != nil {
+		return fmt.Errorf("rendering the %s %s of the commands: %w", file.Layer, file.Alias, err)
+	}
+
+	file.Origin = file.Layer + "_" + file.Alias
+	file.Content = c.steps(buffer.String())
+
+	return nil
+}
+
+func (c CommandPorts) steps(content string) string {
+	kept := []string{}
+
+	for _, line := range strings.Split(content, "\n") {
+		text, marked := strings.CutPrefix(strings.TrimSpace(line), "@step ")
+
+		switch {
+		case !marked:
+			kept = append(kept, line)
+		case !c.withSteps:
+		case strings.HasPrefix(text, `"`):
+			kept = append(kept, "crate::steps::before(&format!("+text+"))?;")
+		default:
+			kept = append(kept, `crate::steps::before(&format!("`+text+`"))?;`)
+		}
+	}
+
+	return strings.Join(kept, "\n")
+}
+
+func (c CommandPorts) runtimeData(header, cratePath string) runtimeData {
+	data := runtimeData{Header: header, CratePath: cratePath, Tool: c.tool}
+	declared := map[string]bool{}
+
+	for _, kind := range c.kinds {
+		name := rustname.Pascal(kind.Kind)
+		held := runtimeKind{Name: name, Undo: kind.Undo, Settings: sortedKeys(kind.Settings)}
+
+		for _, argument := range kind.Takes {
+			spelled := rustTypes[argument.Type]
+			held.Takes = append(held.Takes, Argument{Name: argument.Name, Type: spelled.Spelled})
+			declared[spelled.Declares] = true
+		}
+
+		declared[rustTypes[kind.Answers].Declares] = true
+		data.Kinds = append(data.Kinds, held)
+
+		for _, state := range kind.languages[Rust].States {
+			data.States = append(data.States, state)
+			data.StateImports = append(data.StateImports, rustname.Snake(kind.Kind)+"::"+state)
+		}
+
+		switch kind.Undo {
+		case UndoKeep:
+			data.Keeps = append(data.Keeps, name)
+		case UndoRestore:
+			data.Restores = append(data.Restores, name)
+		case UndoImpossible:
+			data.Impossibles = append(data.Impossibles, name)
+		}
+	}
+
+	data.Changes = slices.Concat(data.Keeps, data.Restores, data.Impossibles)
+	data.Journal = len(data.Keeps)+len(data.Restores) > 0
+
+	slices.Sort(data.Changes)
+
+	if declared["BuiltCommit"] {
+		data.Imports = append(data.Imports, "std::collections::BTreeMap")
+	}
+
+	if len(data.Changes) > 0 {
+		data.Imports = append(data.Imports, "std::path::PathBuf")
+	}
+
+	for _, name := range sortedKeys(declared) {
+		if name != "" {
+			data.Types = append(data.Types, rustDeclarations[name])
+		}
+	}
+
+	return data
+}
+
+func (c CommandPorts) helpers(data runtimeData) []string {
+	names := map[string]bool{"run_names": true}
+
+	for _, kind := range c.kinds {
+		for _, helper := range kind.languages[Rust].Helpers {
+			names[helper] = true
+		}
+	}
+
+	if len(data.Changes) > 0 {
+		names["run_programs"] = true
+	}
+
+	if data.Journal {
+		names["run_files"] = true
+	}
+
+	return sortedKeys(names)
+}
+
+func (c commandPorts) runtimeCommand() runtimeCommand {
+	held := runtimeCommand{Name: rustname.Pascal(c.name), Module: rustname.Snake(c.name), Settings: c.settings()}
+	changes, reads, modules := map[string]bool{"Change": true}, map[string]bool{}, map[string]bool{}
+
+	for _, function := range c.functions {
+		kind := rustname.Pascal(function.kind.Kind)
+
+		entry := runtimeFunction{
+			Function: function.name,
+			Kind:     kind,
+			Module:   rustname.Snake(function.kind.Kind),
+			Takes:    len(function.kind.Takes) > 0,
+			Answers:  rustTypes[function.kind.Answers].Spelled,
+		}
+
+		for _, setting := range sortedKeys(function.kind.Settings) {
+			entry.Settings = append(entry.Settings, runtimeSetting{Name: setting, Parameter: rustname.Snake(function.parameters[setting])})
+		}
+
+		if function.kind.Undo != "" {
+			changes[kind], changes[kind+"Change"] = true, true
+			held.Changes = append(held.Changes, entry)
+
+			continue
+		}
+
+		modules[entry.Module] = true
+		held.Reads = append(held.Reads, entry)
+
+		if entry.Takes {
+			reads[kind] = true
+		}
+
+		if declared := rustTypes[function.kind.Answers].Declares; declared != "" {
+			reads[declared] = true
+		}
+	}
+
+	held.ChangeImports = rustImports(sortedKeys(changes))
+	held.ReadImports = rustImports(sortedKeys(reads))
+	held.ReadModules = sortedKeys(modules)
+
+	return held
+}
+
+func rustImports(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+
+	return "{" + strings.Join(names, ", ") + "}"
+}
