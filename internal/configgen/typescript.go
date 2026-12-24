@@ -166,6 +166,11 @@ export function load{{pascal .Name}}Config(args: readonly string[]): {{pascal .N
 {{- if and .Secret .Required}}
   if (raw{{pascal .Name}} === "") throw new ConfigError("resolving {{.Name}}: the secret is empty");
 {{- end}}
+{{- if .Secret}}
+  if (raw{{pascal .Name}} !== "" && [...raw{{pascal .Name}}].length < {{.Shortest}}) {
+    throw new ConfigError("resolving {{.Name}}: {{.TooShort}}");
+  }
+{{- end}}
 {{- end}}
 
   {{if $.Secrets}}const config: {{pascal .Name}}Config ={{else}}return{{end}} {

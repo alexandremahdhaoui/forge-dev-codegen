@@ -20,6 +20,7 @@ Each property of the Spec schema becomes one typed key.
 | `type: integer` | a whole number | all |
 | `type: boolean` | true or false | all |
 | `type: string` with `minLength: 1` | text, an empty text is refused | Rust |
+| `type: string` with `x-secret: true` | a secret text with at least 8 characters, `minLength` can demand more | all |
 | `type: string` with `enum: [yaml, json]` | one of the listed values, letter case is ignored | Rust |
 | `type: array` with `items: { type: string }` | a list of texts | Rust |
 | `type: object` with `additionalProperties: { type: string }` | a map from text to text | Rust |
@@ -171,10 +172,21 @@ parsing retries hidden as int
 The generator refuses a key without `x-secret` whose default names a secret
 key, because the visible key would print the secret.
 
+A secret has at least 8 characters. `minLength: 20` on a secret key demands 20
+characters, and the generator refuses a `minLength` below 8 and a shorter
+default. The loader refuses a shorter secret in all four languages. A short
+text is easy to guess. A tool also puts the word `hidden` in place of every
+match, so a secret with one letter would change ordinary words.
+
+```
+reading apiKey from --api-key: the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word
+```
+
 The loader refuses an empty text for a required secret and for a waiting
-secret while its choice holds the value. An environment variable that is set
-to nothing is an empty text. An empty text for any other key stays legal,
-unless the key carries `minLength: 1`.
+secret while its choice holds the value. An empty text for any other secret
+means that nobody set the secret. An environment variable that is set to
+nothing is an empty text. An empty text for any other key stays legal, unless
+the key carries `minLength: 1`.
 
 ## One loader for each command
 

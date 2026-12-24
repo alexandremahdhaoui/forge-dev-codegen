@@ -41,7 +41,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 	const (
 		documentKeys  = "the keys are commands, errors, parameters"
 		commandKeys   = "the keys are arguments, description, parameters, ports, preview"
-		parameterKeys = "the keys are additionalProperties, default, description, enum, format, items, type, x-env, x-secret"
+		parameterKeys = "the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-env, x-secret"
 	)
 
 	for name, test := range map[string]struct{ old, new, want string }{
@@ -85,6 +85,8 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"an enum with the name of a Rust type":     {readOnlyTool, enumNamed("string"), `parameter "string": its enum would have the name String, which the generated file already uses`},
 		"an enum with the name of a command input": {readOnlyTool, enumNamed("greetInput"), `parameter "greetInput": its enum would have the name GreetInput, which the generated file already uses`},
 		"a secret path of the config file":         {"  name: {", "  file: { type: string, format: config-file, x-secret: true, description: a }\n  name: {", `parameter "file": x-secret needs type: string without enum and without format, a secret is a text that nobody can guess`},
+		"a secret that may be too short":           {"default: world", "minLength: 7, x-secret: true", `mapping key "name": minLength 7 is too short for a secret, a secret has at least 8 characters`},
+		"a shortest length of an ordinary text":    {"default: world", "minLength: 9", `parameter "name": minLength needs x-secret: true, the key demands a longer secret`},
 		"a secret directory":                       {"x-env: HOME, ", "x-env: HOME, x-secret: true, ", `parameter "homeDir": x-secret needs type: string without enum and without format`},
 		"a secret duration":                        {"default: world", "format: duration, x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
 		"a secret choice among listed values":      {"default: world", "enum: [a, b], x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},

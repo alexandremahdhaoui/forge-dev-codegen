@@ -77,7 +77,7 @@ func TestATextOfTheSpecStaysATextInEveryLanguage(t *testing.T) {
 }
 
 const strictSpec = `
-apiKey: { type: string, minLength: 1, x-secret: true }
+apiKey: { type: string, x-secret: true }
 configFile: { type: string, format: config-file, minLength: 1, default: "{homeDir}/config.yaml" }
 greeting: { type: string, default: hello }
 homeDir: { type: string, minLength: 1, x-env: DEMO_HOME }
@@ -88,13 +88,18 @@ func TestTheRustLoaderNamesTheKeyAndTheSourceOfAnEmptyOrMissingText(t *testing.T
 	bin := buildCrate(t, demoManifest, emptyMain,
 		emitted(t, configgen.LangRust, specOf(strictSpec)+"      required: [apiKey, homeDir]\n"))
 
-	key := "--api-key=a"
+	const short = "the secret is shorter than 8 characters"
+
+	key := "--api-key=12345678"
 
 	for _, run := range []demoRun{
 		{name: "a missing key", stderr: "resolving apiKey: set it with --api-key, DEMO_API_KEY or the config file"},
 		{name: "an empty flag", args: []string{"--api-key="}, stderr: "reading apiKey from --api-key: the value is empty"},
 		{name: "an empty variable", env: []string{"DEMO_API_KEY="}, stderr: "reading apiKey from DEMO_API_KEY: the value is empty"},
 		{name: "an empty entry", file: "apiKey: \"\"\n", stderr: `reading config file "@file": entry "apiKey": the value is empty`},
+		{name: "a short secret in a flag", args: []string{"--api-key=1234567"}, stderr: "reading apiKey from --api-key: " + short},
+		{name: "a short secret in a variable", env: []string{"DEMO_API_KEY=1234567"}, stderr: "reading apiKey from DEMO_API_KEY: " + short},
+		{name: "a short secret in the file", file: "apiKey: \"1234567\"\n", stderr: `entry "apiKey": ` + short},
 		{name: "an empty path of the config file", args: []string{key, "--config-file="}, stderr: "reading configFile from --config-file: the value is empty"},
 		{name: "an empty home directory", args: []string{key}, env: []string{"DEMO_HOME="}, stderr: "reading homeDir from DEMO_HOME: the value is empty"},
 		{name: "an ordinary text stays valid when it is empty", args: []string{key, "--greeting="}, stdout: []string{`"greeting":""`}},

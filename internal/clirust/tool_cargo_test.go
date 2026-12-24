@@ -837,7 +837,8 @@ func TestAToolThatOnlyReadsHidesItsSecrets(t *testing.T) {
 			{[]string{"invite", "12345678", "ada", "bob", "c d"}, 0, "hidden seats for ada and [\"bob\", \"c d\"]\n", ""},
 			{[]string{"invite", "12345678", "--", "--pin", "--"}, 0, "hidden seats for --pin and [\"--\"]\n", ""},
 			{[]string{"invite"}, 1, "", "greeter: loading the configuration: resolving pin: set it with the argument pin, GREETER_PIN or the config file\n"},
-			{[]string{"invite", "--pin=seven"}, 2, "", "greeter: an unknown argument is hidden, because the command reads a secret\n"},
+			{[]string{"invite", "seven"}, 1, "", "greeter: loading the configuration: reading pin from the argument pin: the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word\n"},
+			{[]string{"invite", "--pin=seven"}, 2,"", "greeter: an unknown argument is hidden, because the command reads a secret\n"},
 		} {
 			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)
 		}

@@ -39,6 +39,16 @@ fn without_secret(name: &str, secrets: &[&str]) -> String {
         .map_or_else(|| name.to_string(), |secret| format!("{secret} hidden"))
 }
 
+fn long_enough(secret: String, shortest: usize) -> Result<String, String> {
+    if (1..shortest).contains(&secret.chars().count()) {
+        return Err(format!(
+            "the secret is shorter than {shortest} characters, a short text is easy to guess and can stand inside an ordinary word"
+        ));
+    }
+
+    Ok(secret)
+}
+
 fn hidden(name: &str, kind: &str) -> ConfigError {
     ConfigError::Parse(format!("parsing {name} hidden as {kind}"))
 }
@@ -348,6 +358,11 @@ impl MemoFile {
             return Err(refuse("entry \"apiToken\": the value is empty".to_string()));
         }
 
+        if let Some(text) = &file.api_token {
+            long_enough(text.clone(), 8)
+                .map_err(|cause| refuse(format!("entry \"apiToken\": {cause}")))?;
+        }
+
         if let Some(raw) = &file.driver_rest {
             parse_bool(raw).map_err(|_| hidden("driver_rest", "bool"))
                 .map_err(|error| refuse(format!("entry \"driverRest\": {error}")))?;
@@ -462,6 +477,9 @@ impl MemoPreviewConfig {
             argument: false,
         };
         let raw_api_token: Option<String> = from_api_token.read_filled(&flags)?
+            .map(|text| long_enough(text, 8))
+            .transpose()
+            .map_err(|cause| from_api_token.refuse(&flags, cause))?
             .or_else(|| file.api_token.clone());
         let raw_api_token = match raw_api_token {
             Some(v) => v,
@@ -847,6 +865,9 @@ impl MemoWriteConfig {
             argument: false,
         };
         let raw_api_token: Option<String> = from_api_token.read_filled(&flags)?
+            .map(|text| long_enough(text, 8))
+            .transpose()
+            .map_err(|cause| from_api_token.refuse(&flags, cause))?
             .or_else(|| file.api_token.clone());
         let raw_api_token = match raw_api_token {
             Some(v) => v,

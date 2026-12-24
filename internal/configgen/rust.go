@@ -260,6 +260,16 @@ fn without_secret(name: &str, secrets: &[&str]) -> String {
         .find(|secret| name.len() > secret.len() && name.starts_with(**secret))
         .map_or_else(|| name.to_string(), |secret| format!("{secret} hidden"))
 }
+
+fn long_enough(secret: String, shortest: usize) -> Result<String, String> {
+    if (1..shortest).contains(&secret.chars().count()) {
+        return Err(format!(
+            "the secret is shorter than {shortest} characters, a short text is easy to guess and can stand inside an ordinary word"
+        ));
+    }
+
+    Ok(secret)
+}
 {{- end}}
 {{- if .ParsedSecrets}}
 
@@ -625,6 +635,11 @@ impl {{pascal .Name}}Config {
 {{- end}};
 {{- else}}
         let raw_{{snake .Name}}: Option<String> = from_{{snake .Name}}.read{{if .Filled}}_filled{{end}}(&flags)?
+{{- if .Secret}}
+            .map(|text| long_enough(text, {{.Shortest}}))
+            .transpose()
+            .map_err(|cause| from_{{snake .Name}}.refuse(&flags, cause))?
+{{- end}}
 {{- if .InFile}}
             .or_else(|| file.{{field .Name}}.clone())
 {{- end}};
@@ -636,10 +651,7 @@ impl {{pascal .Name}}Config {
         let raw_{{snake .Name}} = raw_{{snake .Name}}.unwrap_or_default();
 {{- else}}
         let raw_{{snake .Name}} = match raw_{{snake .Name}} {
-{{- if and .Secret (not .Filled)}}
-{{- if .Required}}
-            Some(v) if v.is_empty() => return Err(ConfigError::Parse({{quote (printf "resolving %s: the secret is empty" .Name)}}.to_string())),
-{{- end}}
+{{- if .Secret}}
 {{- with .RequiredWhen}}
             Some(v) if v.is_empty() && {{holds $root.Binary .}} => return Err(ConfigError::Parse({{quote (printf "resolving %s when %s is %s: the secret is empty" $.Key.Name .Key .Equals)}}.to_string())),
 {{- end}}
@@ -771,6 +783,12 @@ impl {{pascal .Binary.Name}}File {
 {{- if .Filled}}
         if file.{{field .Name}}.as_ref().is_some_and(String::is_empty) {
             return Err(refuse("entry \"{{entry .}}\": the value is empty".to_string()));
+        }
+{{end}}
+{{- if .Secret}}
+        if let Some(text) = &file.{{field .Name}} {
+            long_enough(text.clone(), {{.Shortest}})
+                .map_err(|cause| refuse(format!("entry \"{{entry .}}\": {cause}")))?;
         }
 {{end}}
 {{- if and .Hidden (eq .Type "int")}}

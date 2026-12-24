@@ -181,6 +181,16 @@ func TestASpecKeyThatWouldGenerateNothingIsRefusedByName(t *testing.T) {
 			`mapping key "file": x-secret needs type: string without enum and without format, a secret is a text that nobody can guess`,
 		},
 		{
+			"a secret that may be shorter than every other secret",
+			specOf("token: { type: string, minLength: 7, x-secret: true }"),
+			`mapping key "token": minLength 7 is too short for a secret, a secret has at least 8 characters`,
+		},
+		{
+			"a short default of a secret",
+			specOf("token: { type: string, default: open, x-secret: true }"),
+			`mapping key "token": the default is shorter than 8 characters, which the loader refuses for a secret`,
+		},
+		{
 			"a secret number",
 			specOf("pin: { type: integer, default: 1, x-secret: true }"),
 			`mapping key "pin": x-secret needs type: string without enum and without format`,

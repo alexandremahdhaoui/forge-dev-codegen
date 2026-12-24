@@ -95,7 +95,7 @@ constant time with the crate `aws-lc-rs`. A crate that lists the adapter
 declares `aws-lc-rs` in `Cargo.toml` as an optional dependency and lists
 `dep:aws-lc-rs` below the feature `layer-adapter`. The time of the
 comparison can still show the length of the secret, so use a long and
-random secret.
+random secret. The program refuses a secret below 8 characters at the start.
 
 ## What it refuses
 

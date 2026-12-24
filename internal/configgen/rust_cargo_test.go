@@ -452,18 +452,23 @@ waiting: { type: string, x-secret: true, x-required-when: { key: store, equals: 
 
 	for _, run := range []demoRun{
 		{name: "a missing secret", stderr: "resolving always"},
-		{name: "an empty environment variable", env: []string{"DEMO_ALWAYS="}, stderr: "resolving always: the secret is empty"},
-		{name: "an empty flag", args: []string{"--always="}, stderr: "resolving always: the secret is empty"},
-		{name: "an empty text that is no secret", args: []string{"--always=a", "--note="}, stdout: []string{`"note":""`}},
-		{name: "an empty waiting secret that nobody needs", args: []string{"--always=a", "--waiting="}, stdout: []string{`"waiting":"hidden"`}},
+		{name: "an empty environment variable", env: []string{"DEMO_ALWAYS="}, stderr: "reading always from DEMO_ALWAYS: the value is empty"},
+		{name: "an empty flag", args: []string{"--always="}, stderr: "reading always from --always: the value is empty"},
+		{name: "an empty text that is no secret", args: []string{"--always=12345678", "--note="}, stdout: []string{`"note":""`}},
+		{name: "an empty waiting secret that nobody needs", args: []string{"--always=12345678", "--waiting="}, stdout: []string{`"waiting":"hidden"`}},
+		{
+			name:   "a short waiting secret that nobody needs",
+			args:   []string{"--always=12345678", "--waiting=b"},
+			stderr: "reading waiting from --waiting: the secret is shorter than 8 characters",
+		},
 		{
 			name:   "an empty waiting secret that the choice needs",
-			args:   []string{"--always=a", "--store=vault", "--waiting="},
+			args:   []string{"--always=12345678", "--store=vault", "--waiting="},
 			stderr: "resolving waiting when store is vault: the secret is empty",
 		},
 		{
 			name:   "a waiting secret that the choice needs",
-			args:   []string{"--always=a", "--store=vault", "--waiting=b"},
+			args:   []string{"--always=12345678", "--store=vault", "--waiting=87654321"},
 			stdout: []string{`"waiting":"hidden"`},
 		},
 	} {

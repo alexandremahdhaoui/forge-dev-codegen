@@ -61,7 +61,7 @@ func refuseRustOnly(language string, b Binary) error {
 		switch {
 		case k.RequiredWhen != nil:
 			feature = "x-required-when"
-		case k.Filled:
+		case k.Filled && !k.Secret:
 			feature = "minLength"
 		case k.Type == TypeEnum:
 			feature = "enum"
@@ -90,6 +90,10 @@ func render(tmpl *template.Template, path string, data map[string]any) (File, er
 	}
 
 	return File{Path: path, Content: buf.String()}, nil
+}
+
+func (k Key) TooShort() string {
+	return fmt.Sprintf("the secret is shorter than %d characters, a short text is easy to guess and can stand inside an ordinary word", k.Shortest)
 }
 
 func (b Binary) Secrets() []Key {

@@ -32,7 +32,7 @@ greeting: { type: string, default: hello }
 pause: { type: string, format: duration, default: 5s }
 quiet: { type: boolean, default: false }
 size: { type: integer, default: 1 }
-token: { type: string, x-secret: true }
+token: { type: string, minLength: 12, x-secret: true }
 `
 
 const secretSpec = plainSecretSpec + `
@@ -163,6 +163,26 @@ var secretRunsOfEveryLanguage = []secretRun{
 		name: "a value glued to the name of its flag",
 		args: []string{"--api-key" + secretText},
 		want: `api-key hidden`,
+	},
+	{
+		name: "a secret with seven characters",
+		args: []string{"--api-key=1234567"},
+		want: "the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word",
+	},
+	{
+		name: "a secret with eight characters that need more bytes",
+		args: []string{"--api-key=éééééééé"},
+		want: `"apiKey":"hidden"`,
+	},
+	{
+		name: "a secret below the length that its author demands",
+		args: []string{"--api-key=" + secretText, "--token=12345678901"},
+		want: "the secret is shorter than 12 characters",
+	},
+	{
+		name: "an optional secret that is set to nothing",
+		args: []string{"--api-key=" + secretText, "--token="},
+		want: `"token":"hidden"`,
 	},
 }
 

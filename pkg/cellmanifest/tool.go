@@ -64,15 +64,11 @@ func ConfigProperty(property map[string]any) map[string]any {
 		delete(out, "format")
 	}
 
-	if refusesAnEmptyText(property) {
+	if IsPath(property) || property["format"] == FormatConfigFile {
 		out["minLength"] = 1
 	}
 
 	return out
-}
-
-func refusesAnEmptyText(property map[string]any) bool {
-	return IsPath(property) || property["format"] == FormatConfigFile || property["x-secret"] == true
 }
 
 func (t Tool) Command(name string) (Command, bool) {

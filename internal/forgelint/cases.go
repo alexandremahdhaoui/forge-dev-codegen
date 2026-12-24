@@ -657,6 +657,8 @@ func (c *coverage) exampleValue(key configgen.Key) string {
 		return fileIn("{" + c.firstDirectory() + "}")
 	case c.tool.IsPlace(key.Name):
 		return "{" + key.Name + "}"
+	case key.Secret:
+		return vectorcase.OpenPart(fmt.Sprintf("text with at least %d characters", key.Shortest))
 	}
 
 	switch key.Type {

@@ -80,6 +80,9 @@ import (
 {{- if .NeedTime}}
 	"time"
 {{- end}}
+{{- if .Secrets}}
+	"unicode/utf8"
+{{- end}}
 )
 
 // ErrMissingRequired is returned when a required key has no value.
@@ -148,6 +151,11 @@ func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 {{- if and .Secret .Required}}
 		if raw == "" {
 			return c, fmt.Errorf("resolving {{.Name}}: the secret is empty")
+		}
+{{- end}}
+{{- if .Secret}}
+		if raw != "" && utf8.RuneCountInString(raw) < {{.Shortest}} {
+			return c, fmt.Errorf("resolving {{.Name}}: {{.TooShort}}")
 		}
 {{- end}}
 {{- if eq (gotype .Type) "int"}}

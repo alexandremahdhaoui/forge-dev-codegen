@@ -65,6 +65,7 @@ wins over the default.
 | `description` | the text of `--help`, always required |
 | `x-env` | another name for the environment variable |
 | `x-secret` | a command that reads the parameter prints the word `hidden` in place of the value, only for `type: string` without `enum` and without `format` |
+| `minLength` | only for a secret, the smallest number of characters, 8 without this key and never less than 8 |
 
 A command hides only the secrets that it reads. A command that does not read
 a secret cannot recognize the value of the secret in a text that it prints.
@@ -270,7 +271,9 @@ only the names of the variables.
 - a list or a map in `arguments` that does not stand in the last place
 - an argument with a default in front of an argument without a default
 - a parameter that no command uses
-- a secret with a default
+- a secret with a default, and a secret that is a number, a boolean, a
+  duration, a path, a list, a map or a value of `enum`
+- `minLength` below 8, and `minLength` on a parameter that is no secret
 - the parameter names `stateDir`, `force` and `help`
 - the command names `serve` and `help`
 - the error name `failed`, and an error message without a word of its own

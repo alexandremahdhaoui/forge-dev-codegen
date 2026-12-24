@@ -65,6 +65,7 @@ type parameter struct {
 	Description          string          `json:"description"`
 	Default              any             `json:"default"`
 	Enum                 []any           `json:"enum"`
+	MinLength            *int            `json:"minLength"`
 	Items                json.RawMessage `json:"items"`
 	AdditionalProperties json.RawMessage `json:"additionalProperties"`
 	XEnv                 string          `json:"x-env"`
@@ -165,6 +166,10 @@ func (s *spec) addParameter(name string, raw json.RawMessage) error {
 
 	if p.Description == "" {
 		return fmt.Errorf("it has no description, --help prints the description")
+	}
+
+	if p.MinLength != nil && !p.XSecret {
+		return fmt.Errorf("minLength needs x-secret: true, the key demands a longer secret")
 	}
 
 	if p.XSecret {

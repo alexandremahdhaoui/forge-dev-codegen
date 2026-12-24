@@ -293,7 +293,7 @@ func TestTheExampleNamesTheServerTheModesAndACommandThatReallyRefuses(t *testing
 		},
 		"a managed file that goes away": {
 			[]edit{{commands, writes, removes}}, "change removeManagedFile in homeDir",
-			"  after: <REPLACE the case that writes the file>\n  run: [\"write\", \"--api-token=<REPLACE text>\", \"--text=<REPLACE text>\", \"--force\"]\n  expect:\n    stdout: \"remove managed {homeDir}/<REPLACE the rest of the list>\\nDone\\n\"\n    files:\n      homeDir/<REPLACE name of a file>:\n",
+			"  after: <REPLACE the case that writes the file>\n  run: [\"write\", \"--api-token=<REPLACE text with at least 8 characters>\", \"--text=<REPLACE text>\", \"--force\"]\n  expect:\n    stdout: \"remove managed {homeDir}/<REPLACE the rest of the list>\\nDone\\n\"\n    files:\n      homeDir/<REPLACE name of a file>:\n",
 		},
 		"an error of the command show": {
 			[]edit{{cases, unknown, silent}}, "error memoIsUnknown", "show_refuses_memo_is_unknown:\n  run: [\"show\"]\n",

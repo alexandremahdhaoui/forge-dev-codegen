@@ -168,6 +168,10 @@ class {{pascal .Name}}Config:
         if raw == "":
             raise ConfigError("resolving {{.Name}}: the secret is empty")
 {{- end}}
+{{- if .Secret}}
+        if 0 < len(raw) < {{.Shortest}}:
+            raise ConfigError("resolving {{.Name}}: {{.TooShort}}")
+{{- end}}
 {{- if and .Hidden (ne .Type "string")}}
         try:
             values[{{quote .Name}}] = {{if eq .Type "duration"}}_parse_duration_ms{{else if eq .Type "bool"}}_parse_bool{{else}}int{{end}}(raw)
