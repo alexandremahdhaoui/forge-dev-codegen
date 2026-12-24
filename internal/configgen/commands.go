@@ -161,7 +161,7 @@ func checkCommandsOf(key Key, b Binary) error {
 		}
 
 		for _, name := range needed {
-			if other, _ := find(b.Config, name); !slices.Contains(other.Commands, command) && !(other.General && other.LocatesFile) {
+			if other, _ := find(b.Config, name); !slices.Contains(other.Commands, command) && (!other.General || !other.LocatesFile) {
 				return fmt.Errorf("the command %s reads it without %q, which it depends on", command, name)
 			}
 		}
