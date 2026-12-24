@@ -59,6 +59,8 @@ impl CheckedChanges for Fixed {
             target: "a.txt".to_string(),
             before: Some(self.before.clone()),
             after: Some(self.after.clone()),
+            mode_before: Some(0o600),
+            mode_after: Some(0o600),
         }]
     }
 

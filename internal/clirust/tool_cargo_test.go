@@ -392,14 +392,14 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.run(t, "", "write", "--text=").check(t, 1, "", "memo: Nothing changed: the memo \"today\" has no text\n")
 
 		escape := m.run(t, "", "write", "--text=a", "--title=../../escape")
-		if escape.code != 1 || escape.out != "" || !strings.HasPrefix(escape.err, "memo: Nothing changed: refusing the changes: ") {
+		if escape.code != 1 || escape.out != "" || !strings.HasPrefix(escape.err, "memo: Nothing changed: calling read_file_in_memo_dir: ") {
 			t.Fatalf("a path outside of the directory gives %+v", escape)
 		}
 
 		m.holds(t, ".local/state/memo/lock")
 	})
 
-	t.Run("a config file, a variable and a flag fill one parameter in this order", func(t *testing.T) {
+	t.Run("a config file and a variable and a flag fill one parameter in this order", func(t *testing.T) {
 		m := tool.inNewHome(t)
 		write(t, m.home, ".config/memo/config.yaml", "text: from the file\ntags: [a, b]\nmemoDir: "+m.home+"/other\n")
 		m.run(t, "", "write", "--yes").check(t, 0,
@@ -418,6 +418,22 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.run(t, "", append([]string{"preview"}, words...)...).check(t, 0,
 			"change HOME/memos/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + token: hidden\n"+
 				"create HOME/memos/list.txt\n  + today\n", "")
+	})
+
+	t.Run("the list names a change of the mode", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.keep(t, "list.txt", "today\n")
+		m.keep(t, "today.txt", "buy bread\ntags: shop\ntoken: "+memoToken+"\n")
+
+		if err := os.Chmod(filepath.Join(m.home, "memos", "today.txt"), 0o644); err != nil {
+			t.Fatalf("setting the mode: %v", err)
+		}
+
+		const list = "change HOME/memos/today.txt\n  the mode changes from 644 to 600\n"
+
+		m.run(t, "", append([]string{"preview"}, words...)...).check(t, 0, list, "")
+		m.run(t, "", first...).check(t, 1, list+"Perform this change? [y/N] ",
+			"memo: Nothing changed: the question got no answer, --yes skips the question\n")
 	})
 
 	t.Run("the list names a change of the line endings and of the last line break", func(t *testing.T) {
@@ -604,6 +620,40 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 			write(t, m.home, "short", "same\nold\nsame")
 			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)
 		})
+	}
+}
+
+func TestAnEditBetweenTheReadOfTheControllerAndTheCheckIsNeverLost(t *testing.T) {
+	binary := filepath.Join(build(t, memoCrate(t)), "examples", "edited_meanwhile")
+
+	const line = "written by another program\n"
+
+	for _, command := range []string{"write", "preview"} {
+		for file, before := range map[string]string{"list.txt": "yesterday\n", "today.txt": "old memo\n", "new list.txt": ""} {
+			t.Run(command+" "+file, func(t *testing.T) {
+				m := memo{binary: binary, home: t.TempDir()}
+				file = strings.TrimPrefix(file, "new ")
+
+				if err := os.MkdirAll(filepath.Join(m.home, "memos"), 0o700); err != nil {
+					t.Fatalf("creating the directory: %v", err)
+				}
+
+				if before != "" {
+					write(t, m.home, "memos/"+file, before)
+				}
+
+				got := m.run(t, "", command, file)
+				if got.code != 1 || got.out != "" || !strings.HasPrefix(got.err, "Nothing changed: ") ||
+					!strings.Contains(got.err, file) || !strings.Contains(got.err, "was edited in the meantime, start the command again") {
+					t.Errorf("the command gives %+v", got)
+				}
+
+				content, err := os.ReadFile(filepath.Join(m.home, "memos", file))
+				if err != nil || string(content) != before+line {
+					t.Errorf("the file holds %q, want %q, %v", content, before+line, err)
+				}
+			})
+		}
 	}
 }
 

@@ -2,7 +2,7 @@ use crate::cli::controller::command_error::CommandError;
 use crate::cli::controller::write_impl::WriteControllerImpl;
 use crate::cli::controller::write_port::WriteController;
 use crate::cli::types::input::{Mood, WriteInput};
-use crate::cli::types::run::{ReadFile, WriteFile};
+use crate::cli::types::run::{FileContent, ReadFile, WriteFile};
 use crate::cli::types::write_ports::WriteChanges;
 
 const LIST: &str = "list.txt";
@@ -14,38 +14,39 @@ impl WriteController for WriteControllerImpl {
             return Err(CommandError::refused(format!("the memo {:?} has no text", input.title)));
         }
 
+        let path = format!("{}.txt", input.title);
+        let memo = self.reads.read_file_in_memo_dir(ReadFile { path: path.clone() })?;
         changes.write_file_in_memo_dir(WriteFile {
-            path: format!("{}.txt", input.title),
+            path,
             mode: MODE,
             content: memo_of(input).into_bytes(),
+            known: memo,
         });
+
+        let path = LIST.to_string();
+        let list = self.reads.read_file_in_memo_dir(ReadFile { path: path.clone() })?;
         changes.write_file_in_memo_dir(WriteFile {
-            path: LIST.to_string(),
+            path,
             mode: MODE,
-            content: self.list_with(&input.title)?.into_bytes(),
+            content: list_with(list.as_ref(), &input.title)?.into_bytes(),
+            known: list,
         });
 
         Ok(())
     }
 }
 
-impl WriteControllerImpl {
-    fn list_with(&self, title: &str) -> Result<String, CommandError> {
-        let path = LIST.to_string();
-        let list = self.reads.read_file_in_memo_dir(ReadFile { path })?;
-        let mut list = match list {
-            None => String::new(),
-            Some(file) => String::from_utf8(file.content)
-                .map_err(|source| CommandError::failed("reading the list of memos", source))?,
-        };
+fn list_with(list: Option<&FileContent>, title: &str) -> Result<String, CommandError> {
+    let content = list.map_or_else(Vec::new, |file| file.content.clone());
+    let mut list =
+        String::from_utf8(content).map_err(|source| CommandError::failed("reading the list of memos", source))?;
 
-        if !list.lines().any(|line| line == title) {
-            list.push_str(title);
-            list.push('\n');
-        }
-
-        Ok(list)
+    if !list.lines().any(|line| line == title) {
+        list.push_str(title);
+        list.push('\n');
     }
+
+    Ok(list)
 }
 
 fn memo_of(input: &WriteInput) -> String {

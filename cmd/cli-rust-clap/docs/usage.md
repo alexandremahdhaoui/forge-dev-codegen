@@ -113,6 +113,10 @@ something fills the list of changes and performs nothing. `self.reads` holds
 the functions that read. `CommandError::refused` refuses with a text and
 `CommandError::failed` wraps an error with the action.
 
+A controller that changes a file reads the file first and passes the answer as
+`known`. The command refuses the change when another program edited the file
+after this read.
+
 ### Layers
 
 | Layer | Holds | Receives |
@@ -144,8 +148,8 @@ Perform this change? [y/N]
 ```
 
 The text shows the lines between the first and the last line that differ. The
-list also names a change of the line endings and a change of the last line
-break.
+list also names a change of the mode, a change of the line endings and a
+change of the last line break.
 
 The old content of a file can hold an old secret that the command does not
 know. A command that reads a secret therefore prints no old line. The list

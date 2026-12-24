@@ -616,6 +616,12 @@ impl Screen {
 
         lines.extend(added.iter().map(|line| format!("  + {line}")));
 
+        if let (Some(before), Some(after)) = (change.mode_before, change.mode_after) {
+            if before != after {
+                lines.push(format!("  the mode changes from {before:03o} to {after:03o}"));
+            }
+        }
+
         if let (Some(before), Some(after)) = (&change.before, &change.after) {
             lines.extend(line_break_notes(before, after));
 
