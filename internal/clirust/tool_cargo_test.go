@@ -66,23 +66,33 @@ func read(t *testing.T, path string) string {
 func memoCrate(t *testing.T) string {
 	t.Helper()
 
-	server, err := restrust.Generate([]byte(read(t, "testdata/memo/api.yaml")), restrust.Options{Service: "memo"})
+	const demo = "../../demo/memo"
+
+	server, err := restrust.Generate([]byte(read(t, filepath.Join(demo, "api", "memo.v1.yaml"))), restrust.Options{Service: "memo"})
 	if err != nil {
 		t.Fatalf("generating the server cell: %v", err)
 	}
 
-	return toolCrate(t, "memo", strings.Replace(memoDescription, " ", "\n", 1), server)
+	root := t.TempDir()
+
+	for _, path := range []string{
+		"Cargo.toml", "wiring.yaml", "src/cli/cli.yaml", "cases/zz_generated_cases.rs", "src/cli/controller/show_controller.rs",
+		"src/cli/controller/write_controller.rs", "src/rest/controller/memo_controller.rs",
+	} {
+		write(t, root, path, read(t, filepath.Join(demo, path)))
+	}
+
+	return toolCrate(t, root, "memo", strings.Replace(memoDescription, " ", "\n", 1), server)
 }
 
-func toolCrate(t *testing.T, name, description string, server []restrust.File) string {
+func toolCrate(t *testing.T, root, name, description string, server []restrust.File) string {
 	t.Helper()
 
-	root := t.TempDir()
 	if err := os.CopyFS(root, os.DirFS(filepath.Join("testdata", name))); err != nil {
 		t.Fatalf("copying the test tool: %v", err)
 	}
 
-	commands, err := clirust.Generate([]byte(read(t, filepath.Join(root, "cli.yaml"))), clirust.Options{
+	commands, err := clirust.Generate([]byte(read(t, filepath.Join(root, "src", "cli", "cli.yaml"))), clirust.Options{
 		Tool:        name,
 		Description: description,
 		SrcDir:      filepath.Join(root, "src", "cli"),
@@ -498,11 +508,11 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 	t.Run("every entry of the config file is spelled in camel case", func(t *testing.T) {
 		m := tool.inNewHome(t)
 		write(t, m.home, ".config/memo/config.yaml", "memoDir: "+m.home+"/other\nmemoStore: disk\n")
-		m.run(t, "", "show").check(t, 1, "", "memo: building MemoStore: \"disk\" names no adapter, the adapters are sqlite\n")
+		m.run(t, "", "show").check(t, 1, "", "memo: building MemoStore: \"disk\" names no adapter, the adapters are memory, sqlite\n")
 
 		write(t, m.home, ".config/memo/config.yaml", "memo_store: disk\n")
 
-		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `entry "memo_store": the entries are apiToken, driverRest, memoDir, memoStore, mood, restAddr, sqlitePath, `) {
+		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `entry "memo_store": the entries are apiToken, driverRest, memoDir, memoStore, memoryCapacity, mood, restAddr, sqlitePath, `) {
 			t.Errorf("the other spelling gives %+v", got)
 		}
 	})
@@ -658,7 +668,7 @@ func TestAnEditBetweenTheReadOfTheControllerAndTheCheckIsNeverLost(t *testing.T)
 }
 
 func TestAToolThatOnlyReadsHidesEveryKindOfSecret(t *testing.T) {
-	m := memo{binary: filepath.Join(build(t, toolCrate(t, "greeter", "Greet a guest", nil)), "greeter"), home: t.TempDir()}
+	m := memo{binary: filepath.Join(build(t, toolCrate(t, t.TempDir(), "greeter", "Greet a guest", nil)), "greeter"), home: t.TempDir()}
 
 	greet := []string{"greet", "--codes=abc", "--codes=abcdef", "--labels=door=blue", "--pin=1234", `--token=a"b\c`}
 

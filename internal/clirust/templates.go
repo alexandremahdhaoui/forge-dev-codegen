@@ -126,8 +126,10 @@ impl std::fmt::Debug for {{ .Pascal }}Input {
 
 #[derive(Debug, thiserror::Error)]
 pub enum CommandError {
+{{- if .Errors }}
     #[error("{0}")]
     Refused(String),
+{{- end }}
     #[error("{action}")]
     Failed {
         action: String,
@@ -141,10 +143,15 @@ pub enum CommandError {
 }
 
 impl CommandError {
-    pub fn refused(reason: impl Into<String>) -> Self {
-        Self::Refused(reason.into())
+{{- range .Errors }}
+    pub fn {{ .Function }}({{ range $i, $name := .Arguments }}{{ if $i }}, {{ end }}{{ $name }}: impl std::fmt::Display{{ end }}) -> Self {
+{{- if .Shown }}
+        Self::Refused(format!({{ quote .Format }}{{ range .Shown }}, escaped(&{{ . }}){{ end }}))
+{{- else }}
+        Self::Refused({{ quote .Format }}.to_string())
+{{- end }}
     }
-
+{{ end }}
     pub fn failed(
         action: impl Into<String>,
         source: impl std::error::Error + Send + Sync + 'static,
@@ -155,6 +162,14 @@ impl CommandError {
         }
     }
 }
+{{- if .Escapes }}
+
+fn escaped(value: &impl std::fmt::Display) -> String {
+    let quoted = format!("{:?}", value.to_string());
+
+    quoted[1..quoted.len() - 1].to_string()
+}
+{{- end }}
 {{ end -}}
 
 {{- define "read_error" -}}

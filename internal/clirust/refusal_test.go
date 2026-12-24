@@ -39,7 +39,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 	t.Parallel()
 
 	const (
-		documentKeys  = "the keys are commands, parameters"
+		documentKeys  = "the keys are commands, errors, parameters"
 		commandKeys   = "the keys are description, parameters, ports, preview"
 		parameterKeys = "the keys are additionalProperties, default, description, enum, format, items, type, x-env, x-secret"
 	)
@@ -86,6 +86,17 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"an enum with the name of a command input": {readOnlyTool, enumNamed("greetInput"), `parameter "greetInput": its enum would have the name GreetInput, which the generated file already uses`},
 		"a secret path of the config file":         {"  name: {", "  file: { type: string, format: config-file, x-secret: true, description: a }\n  name: {", `format config-file and x-secret exclude each other`},
 		"a variable that no shell can set":         {"x-env: HOME", `x-env: 'A B="c'`, `x-env "A B=\"c" is no name of an environment variable`},
+		"an error that is not camel case":          {"commands:", "errors: { no-name: a }\ncommands:", `error "no-name": the name is not camel case`},
+		"an error with the name of the generator":  {"commands:", "errors: { failed: a }\ncommands:", `error "failed": the name is reserved, the generated CommandError::failed wraps the error of a port`},
+		"an error that Rust cannot name":           {"commands:", "errors: { self: a }\ncommands:", `error "self": the name gives no function of Rust`},
+		"two errors with one name in Rust":         {"commands:", "errors: { noURL: a, noUrl: b }\ncommands:", `error "noUrl": the error "noURL" already has the name no_url in Rust`},
+		"an error without a message":               {"commands:", "errors: { noName: }\ncommands:", `error "noName": the message is empty`},
+		"an error with a message that is no text":  {"commands:", "errors: { noName: [a] }\ncommands:", `error "noName": the message is no text`},
+		"an error with two lines":                  {"commands:", "errors: { noName: \"a\\nb\" }\ncommands:", `error "noName": the message holds a line break or another control character`},
+		"an error that only repeats a value":       {"commands:", "errors: { noName: \"{name}\" }\ncommands:", `error "noName": the message "{name}" holds no word of its own`},
+		"an error with an open brace":              {"commands:", "errors: { noName: \"the name {name\" }\ncommands:", `error "noName": the message holds a brace that surrounds no name, a value is written as {title}`},
+		"an error with a value that is no name":    {"commands:", "errors: { noName: \"the name {a-b}\" }\ncommands:", `error "noName": the message holds a brace that surrounds no name, a value is written as {title}`},
+		"a list of errors without an entry":        {"commands:", "errors: {}\ncommands:", `errors is empty, leave the key out when no command refuses anything`},
 		"an empty default of a directory":          {"x-env: HOME, ", `x-env: HOME, default: "", `, `mapping key "homeDir": default "" is empty`},
 	} {
 		t.Run(name, func(t *testing.T) {

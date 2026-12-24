@@ -56,6 +56,7 @@ var (
 type document struct {
 	Parameters map[string]json.RawMessage `json:"parameters"`
 	Commands   map[string]json.RawMessage `json:"commands"`
+	Errors     map[string]json.RawMessage `json:"errors"`
 }
 
 type parameter struct {
@@ -91,6 +92,7 @@ type spec struct {
 	Properties map[string]map[string]any
 	Required   []string
 	Commands   []command
+	Errors     []DeclaredError
 }
 
 func parse(doc []byte, tool string) (spec, error) {
@@ -108,7 +110,20 @@ func parse(doc []byte, tool string) (spec, error) {
 		return spec{}, fmt.Errorf("commands is empty, a tool has at least one command")
 	}
 
+	if d.Errors != nil && len(d.Errors) == 0 {
+		return spec{}, fmt.Errorf("errors is empty, leave the key out when no command refuses anything")
+	}
+
 	s := spec{Tool: tool, Properties: map[string]map[string]any{}}
+
+	for _, name := range slices.Sorted(maps.Keys(d.Errors)) {
+		declared, err := errorOf(name, d.Errors[name], s.Errors)
+		if err != nil {
+			return spec{}, fmt.Errorf("error %q: %w", name, err)
+		}
+
+		s.Errors = append(s.Errors, declared)
+	}
 
 	for _, name := range slices.Sorted(maps.Keys(d.Parameters)) {
 		if err := s.addParameter(name, d.Parameters[name]); err != nil {

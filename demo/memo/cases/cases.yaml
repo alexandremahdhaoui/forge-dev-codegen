@@ -1,0 +1,29 @@
+write_creates_the_memo_and_the_list:
+  run: [write, --api-token=blue-key, --text=buy bread, --tags=shop]
+  stdin: "y\n"
+  expect:
+    stdout: "create {memoDir}/today.txt\n  + buy bread\n  + tags: shop\n  + token: hidden\ncreate {memoDir}/list.txt\n  + today\nPerform these changes? [y/N] Done\n"
+    files: { memoDir/list.txt: "today\n", memoDir/today.txt: "buy bread\ntags: shop\ntoken: blue-key\n" }
+a_no_keeps_the_first_memo:
+  after: write_creates_the_memo_and_the_list
+  run: [write, --api-token=blue-key, --text=buy milk, --tags=shop]
+  stdin: "n\n"
+  expect:
+    exit: 1
+    stdout: "change {memoDir}/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + buy milk\nPerform this change? [y/N] "
+    stderr: "memo: Nothing changed: the answer was no\n"
+write_refuses_a_memo_without_a_text:
+  run: [write, --api-token=blue-key, --text=]
+  expect: { exit: 1, stderr: "memo: Nothing changed: the memo \"today\" has no text\n" }
+preview_shows_a_loud_memo_and_changes_nothing:
+  files: { memoDir/list.txt: "today\n" }
+  run: [preview, --api-token=blue-key, --text=buy bread, --mood=loud]
+  expect: { stdout: "create {memoDir}/today.txt\n  + BUY BREAD\n  + tags: \n  + token: hidden\nchange {memoDir}/list.txt\n  the mode changes from 644 to 600\n" }
+show_reads_the_title_from_the_config_file:
+  files: { homeDir/.config/memo/config.yaml: "memoStore: memory\ntitle: friday\n", memoDir/friday.txt: "call the bank\n" }
+  run: [show]
+  expect: { stdout: "call the bank\n" }
+show_refuses_an_unknown_title:
+  files: { homeDir/.config/memo/config.yaml: "memoStore: memory\n" }
+  run: [show, --title=friday]
+  expect: { exit: 1, stderr: "memo: running show: no memo has the title \"friday\"\n" }

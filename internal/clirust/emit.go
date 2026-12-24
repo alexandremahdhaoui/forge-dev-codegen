@@ -65,42 +65,21 @@ func Generate(doc []byte, opts Options) ([]File, error) {
 		return nil, fmt.Errorf("emitting the cell: %q is no name of a Rust module", opts.Cell)
 	}
 
-	s, err := parse(doc, opts.Tool)
+	d, err := declarationOf(doc, opts.Tool, opts.Description)
 	if err != nil {
 		return nil, fmt.Errorf("reading the commands: %w", err)
 	}
 
-	ports, err := resolvePorts(s)
-	if err != nil {
-		return nil, fmt.Errorf("reading the commands: %w", err)
-	}
-
-	if ports.Changes() {
-		if err := s.addStateDir(); err != nil {
-			return nil, fmt.Errorf("reading the commands: %w", err)
-		}
-	}
-
-	keys, err := s.keys()
-	if err != nil {
-		return nil, fmt.Errorf("reading the commands: %w", err)
-	}
-
-	tool, err := manifestTool(s, opts.Description, keys, ports)
-	if err != nil {
-		return nil, fmt.Errorf("reading the commands: %w", err)
-	}
-
-	if err := ports.CheckCrates(opts.SrcDir); err != nil {
+	if err := d.ports.CheckCrates(opts.SrcDir); err != nil {
 		return nil, fmt.Errorf("emitting the cell: %w", err)
 	}
 
-	portFiles, err := ports.RustFiles(header, "crate::"+opts.Cell+"::")
+	portFiles, err := d.ports.RustFiles(header, "crate::"+opts.Cell+"::")
 	if err != nil {
 		return nil, fmt.Errorf("emitting the cell: %w", err)
 	}
 
-	return emit(viewOf(s, opts.Cell, keys, tool), opts.Cell, tool, portFiles)
+	return emit(viewOf(d.spec, opts.Cell, d.keys, d.tool), opts.Cell, d.tool, portFiles)
 }
 
 type emitter struct {

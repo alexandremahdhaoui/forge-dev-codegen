@@ -6,7 +6,7 @@ use crate::cli::types::input::GreetInput;
 impl GreetController for GreetControllerImpl {
     fn run(&self, input: &GreetInput) -> Result<String, CommandError> {
         if input.name.is_empty() {
-            return Err(CommandError::refused(format!("the guest with the token {:?} has no name", input.token)));
+            return Err(CommandError::guest_has_no_name(&input.token));
         }
 
         Ok(format!(

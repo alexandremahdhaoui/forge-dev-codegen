@@ -72,10 +72,15 @@ type cellView struct {
 	CratePath string
 	Enums     []enumView
 	Commands  []commandView
+	Errors    []errorView
 	Changes   bool
 	Reads     bool
 	Paths     bool
 	Maps      bool
+}
+
+func (v cellView) Escapes() bool {
+	return slices.ContainsFunc(v.Errors, func(e errorView) bool { return len(e.Shown) > 0 })
 }
 
 func manifestTool(s spec, description string, keys []configgen.Key, ports portkinds.CommandPorts) (cellmanifest.Tool, error) {
@@ -150,6 +155,10 @@ func readBy(c command, settings []string, keys []configgen.Key, toolChanges, ask
 
 func viewOf(s spec, cell string, keys []configgen.Key, tool cellmanifest.Tool) cellView {
 	v := cellView{Header: header, CratePath: "crate::" + cell + "::", Changes: tool.Changes()}
+
+	for _, declared := range s.Errors {
+		v.Errors = append(v.Errors, errorViewOf(declared))
+	}
 
 	inputs := []string{}
 

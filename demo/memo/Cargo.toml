@@ -1,0 +1,35 @@
+[workspace]
+
+[package]
+name = "memo"
+version = "1.2.3"
+edition = "2021"
+license = "Apache-2.0"
+description = "Keep one short text for each day. Consumes the cells that cli-rust-clap, rest-rust and hexagonal-rust write."
+
+[[bin]]
+name = "memo"
+path = "src/bin/zz_generated_memo.rs"
+
+[[example]]
+name = "cases"
+path = "cases/zz_generated_cases.rs"
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+clap = "4"
+rusqlite = { version = "0.40", features = ["bundled"] }
+rustix = { version = "1.1", features = ["fs", "process"] }
+serde = { version = "1", features = ["derive"] }
+serde-saphyr = "3.1"
+serde_json = "1"
+sha2 = "0.11"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+
+[dev-dependencies]
+mockall = "0.15"
+
+[lints.rust]
+warnings = "deny"

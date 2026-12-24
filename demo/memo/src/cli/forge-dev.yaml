@@ -1,0 +1,11 @@
+name: memo
+kind: cli
+version: 0.1.0
+description: Keep one short text for each day
+language: rust
+generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/cli-rust-clap
+wiring:
+  specPath: ./cli.yaml
+generate:
+  packageName: main
+  docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/forge-dev-codegen/refs/heads/main
