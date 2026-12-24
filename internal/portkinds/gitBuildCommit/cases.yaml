@@ -59,10 +59,26 @@
       takes: { parent: HEAD, content: the working directory, message: nothing, sign: false }
       answers: "HASH\nfile: two\nother: two\n"
     - given:
-        - mkdir -p repository/deep/.copy.sample-tool-12
+        - mkdir -p repository/deep/.copy.sample-tool-1798069249955111042
         - printf kept > repository/.file.sample-tool-1798069249955111041
-        - printf kept > repository/deep/.copy.sample-tool-12/inside
+        - printf kept > repository/deep/.copy.sample-tool-1798069249955111042/inside
         - printf mine > repository/.file.sample-tool-notes
         - printf mine > repository/file.sample-tool-1
       takes: { parent: HEAD, content: the working directory, message: mine, sign: false }
       answers: "HASH\n.file.sample-tool-notes: mine\nfile: two\nfile.sample-tool-1: mine\nother: two\n"
+- name: a file of the user with a name like a hidden file stays in the commit
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main repository
+        - printf one > repository/.notes.sample-tool-2026
+        - printf one > repository/.file.sample-tool-1798069249955111041
+        - git -C repository add .
+        - git -C repository commit --quiet --message one
+        - printf two > repository/.file.sample-tool-1798069249955111041
+        - printf new > repository/.new.sample-tool-2026
+        - printf new > repository/..sample-tool-1798069249955111041
+        - printf new > repository/.long.sample-tool-17980692499551110411
+        - printf kept > repository/.left.sample-tool-1798069249955111041
+      takes: { parent: HEAD, content: the working directory, message: two, sign: false }
+      answers: "HASH\n..sample-tool-1798069249955111041: new\n.file.sample-tool-1798069249955111041: two\n.long.sample-tool-17980692499551110411: new\n.new.sample-tool-2026: new\n.notes.sample-tool-2026: one\n"

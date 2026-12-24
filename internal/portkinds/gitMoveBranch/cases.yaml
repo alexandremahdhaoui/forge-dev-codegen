@@ -110,6 +110,26 @@
         - "forget the staged version of new in SANDBOX/repository: new becomes nothing"
       then:
         - { run: "git -C repository status --short", prints: "" }
+- name: a hidden file of a run that stays out of the commit is a part of the list
+  calls:
+    - given: *built
+      takes: { from: HEAD, to: HEAD, message: nothing }
+      shows: []
+    - given:
+        - mkdir repository/deep
+        - printf kept > repository/deep/.file.sample-tool-1798069249955111041
+        - printf mine > repository/.notes.sample-tool-2026
+      takes: { from: HEAD, to: next, message: move }
+      shows:
+        - "change SANDBOX/repository/file: one becomes two"
+        - "remove SANDBOX/repository/removed: old becomes nothing"
+        - "create SANDBOX/repository/script: nothing becomes run"
+        - move refs/heads/main in SANDBOX/repository to HASH
+        - leave deep/.file.sample-tool-1798069249955111041 out of the commit in SANDBOX/repository
+      then:
+        - { run: "cat repository/deep/.file.sample-tool-1798069249955111041", prints: kept }
+    - takes: { from: HEAD, to: next, message: move }
+      shows: []
 - name: a name with a control character is quoted
   calls:
     - given:

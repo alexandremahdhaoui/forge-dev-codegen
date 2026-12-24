@@ -169,7 +169,10 @@ does not answer.
 signers. A signature of any other format is refused by name.
 
 A new file from git follows the umask of the user, and an existing file
-keeps its permission bits. A commit never holds a hidden file of a run.
+keeps its permission bits. A stopped run can leave a file with a hidden
+name such as `.file.TOOL-1798069249955111041`. `gitBuildCommit` leaves
+this file out of the commit, and the list of `gitMoveBranch` names it. A
+file that the parent commit already holds always stays in the commit.
 
 A run needs a Linux file system that can exchange two files in one step.
 Any other file system is refused by name, and every change goes back.

@@ -23,9 +23,13 @@ pub fn refuse_a_relative_path(path: &Path) -> Result<(), Cause> {
     Err(Cause::new(format!("{} is not an absolute path", quoted_path(path))))
 }
 
-pub fn is_hidden(name: &str) -> bool {
-    name.split('/').any(|part| {
-        let run = part.rsplit_once(".{{ .Tool }}-").map_or("", |(_, run)| run);
-        part.starts_with('.') && !run.is_empty() && run.bytes().all(|letter| letter.is_ascii_digit())
+const DIGITS_OF_A_RUN: usize = 19;
+
+pub fn has_the_name_of_a_run(path: &str) -> bool {
+    path.split('/').any(|part| {
+        let parts = part.strip_prefix('.').and_then(|part| part.rsplit_once(".{{ .Tool }}-"));
+        parts.is_some_and(|(name, run)| {
+            !name.is_empty() && run.len() == DIGITS_OF_A_RUN && run.bytes().all(|letter| letter.is_ascii_digit())
+        })
     })
 }

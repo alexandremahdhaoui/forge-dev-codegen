@@ -58,6 +58,10 @@ impl Restore for GitMoveBranchChange {
         if plan.change_state(programs, State::GitBranch(branch), old.clone().into_bytes(), new.clone().into_bytes())? {
             let target = format!("{} in {repository} to {new}", quoted(&reference));
             plan.show(ShownChange::without_content("move", target));
+            for name in git.files_left_by_runs(&from)? {
+                let target = format!("{} out of the commit in {repository}", quoted(&name));
+                plan.show(ShownChange::without_content("leave", target));
+            }
         }
         let (staged, tree) = (git.text(&["write-tree"])?, git.tree(&new)?);
         for (name, version) in versions_only_in_the_index(&git, &staged, [&old, &from, &new])? {

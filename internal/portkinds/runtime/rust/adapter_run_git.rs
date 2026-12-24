@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use {{ .CratePath }}adapter::run_names::{quoted, quoted_path, refuse_a_relative_path};
+use {{ .CratePath }}adapter::run_names::{has_the_name_of_a_run, quoted, quoted_path, refuse_a_relative_path};
 use {{ .CratePath }}adapter::run_programs::{self, Programs};
 use {{ .CratePath }}port::failure::Cause;
 
@@ -196,10 +196,22 @@ impl<'a> Git<'a> {
             .collect()
     }
 
+    pub fn files_left_by_runs(&self, commit: &str) -> Result<Vec<String>, Cause> {
+        let arguments = ["ls-files", "--others", "--exclude-standard", "-z"];
+        let mut names = Vec::new();
+        self.with_temporary_index(commit, |index| {
+            names = index(&arguments)?;
+            Ok(())
+        })?;
+        let names = self.read(&arguments, names)?;
+        let left = names.split('\0').filter(|name| has_the_name_of_a_run(name));
+        Ok(left.map(|name| name.trim_end_matches('/').to_string()).collect())
+    }
+
     pub fn with_temporary_index(
         &self,
         commit: &str,
-        change: impl Fn(&dyn Fn(&[&str]) -> Result<Vec<u8>, Cause>) -> Result<(), Cause>,
+        change: impl FnOnce(&dyn Fn(&[&str]) -> Result<Vec<u8>, Cause>) -> Result<(), Cause>,
     ) -> Result<String, Cause> {
         self.refuse_a_part_of_a_repository()?;
         let directory = self.text(&["rev-parse", "--absolute-git-dir"])?;

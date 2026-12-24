@@ -350,9 +350,33 @@ fn a_hidden_file_that_a_recovery_kept_never_enters_a_commit() {
     fs::write(machines.repository.join("files/.bashrc"), "bashrc from the other machine").unwrap();
     let output = finish(machines.sync());
     assert_eq!(code(&output), 0, "{}", text(&output));
+    assert!(text(&output).contains("action: \"leave\", target: \"files/..bashrc.sample-tool-"), "{}", text(&output));
     let sent = machines.sandbox.git(&machines.remote, &["ls-tree", "-r", "--name-only", "main"]);
     assert!(sent.contains("notes/mine.md") && !hidden(sent.clone()), "{sent}");
     println!("REPORT kept hidden file left out of the commit: 1");
+    machines.sandbox.delete();
+}
+
+#[test]
+fn a_file_of_the_user_with_a_name_like_a_hidden_file_survives_every_sync() {
+    let machines = Machines::new();
+    let names = [".notes.sample-tool-2026", ".notes.sample-tool-1798069249955111041"];
+    for name in names {
+        put(&machines.sandbox.root.join("other/files").join(name), 0o644, "notes of the user");
+    }
+    machines.send_from_the_other_machine("Notes");
+    for _ in 0..2 {
+        put(&machines.repository.join("notes/todo.md"), 0o644, "another edit");
+        let output = finish(machines.sync());
+        assert_eq!(code(&output), 0, "{}", text(&output));
+        assert!(!text(&output).contains("\"leave\""), "{}", text(&output));
+        let sent = machines.sandbox.git(&machines.remote, &["ls-tree", "-r", "--name-only", "main"]);
+        for name in names {
+            assert!(sent.contains(&format!("files/{name}")), "{sent}");
+            assert_eq!(fs::read_to_string(machines.sandbox.home.join(name)).unwrap(), "notes of the user");
+        }
+    }
+    println!("REPORT files of the user with a name like a hidden file kept: {}", names.len());
     machines.sandbox.delete();
 }
 
