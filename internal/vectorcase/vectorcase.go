@@ -250,7 +250,7 @@ func checkPath(path string, tool clirust.Declaration) error {
 
 	for _, part := range strings.Split(rest, "/") {
 		if part == "" || part == "." || part == ".." {
-			return fmt.Errorf("a path holds no empty part, no . and no ..")
+			return fmt.Errorf("a path holds no empty part and no . or .. as a part")
 		}
 	}
 

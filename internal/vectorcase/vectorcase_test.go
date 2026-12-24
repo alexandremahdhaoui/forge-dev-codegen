@@ -110,7 +110,7 @@ func TestACaseThatGeneratesNothingIsRefusedByNameAndLine(t *testing.T) {
 		"a file in an unknown place":          {"    noteDir/a.txt: \"old\\n\"", "    notes/a.txt: \"old\\n\"", `files holds "notes/a.txt", a path starts with one of homeDir, noteDir or is one of editor`},
 		"a file below a program":              {"    editor:", "    editor/a:", `files holds "editor/a", and editor is a program, so the path ends after the name`},
 		"a directory as a file":               {"    noteDir/a.txt: \"old\\n\"", "    noteDir: \"old\\n\"", `files holds "noteDir", and noteDir is a directory, so the name of a file follows`},
-		"a file outside of its place":         {"    noteDir/a.txt: \"old\\n\"", "    noteDir/../a.txt: \"old\\n\"", `files holds "noteDir/../a.txt", a path holds no empty part, no . and no ..`},
+		"a file outside of its place":         {"    noteDir/a.txt: \"old\\n\"", "    noteDir/../a.txt: \"old\\n\"", `files holds "noteDir/../a.txt", a path holds no empty part and no . or .. as a part`},
 		"a file of the generator":             {"      noteDir/a.txt:\n", "      stateDir/lock:\n", `expect.files holds "stateDir/lock", the generated code owns stateDir and no case compares it`},
 		"a file without a text":               {"    noteDir/a.txt: \"old\\n\"", "    noteDir/a.txt:", `files holds "noteDir/a.txt" without a text`},
 		"a file that holds a number":          {"    noteDir/a.txt: \"old\\n\"", "    noteDir/a.txt: 5", `files holds "noteDir/a.txt" with a value that is no text, so put it in quotes`},
