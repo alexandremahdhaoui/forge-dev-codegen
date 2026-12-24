@@ -40,9 +40,9 @@ func outcomeOf(t *testing.T, files fs.FS, name string) string {
 }
 
 func TestRemovingAnyKeyOfAnyKindFileOfACommandChangesTheGeneratedCodeOrIsRefused(t *testing.T) {
-	kindkeys.CheckThatEachKeyMatters(t, os.DirFS("../portkinds"), embeddedTable(t).Functions().Names(), func(files fs.FS, name string) string {
-		return outcomeOf(t, files, name)
-	})
+	t.Parallel()
+
+	kindkeys.CheckThatEachKeyMatters(t, os.DirFS("../portkinds"), embeddedTable(t).Functions().Names(), outcomeOf)
 }
 
 func TestGeneratedCodeOfTheCommandKindsHoldsNoCommentAndNoStepOfATest(t *testing.T) {

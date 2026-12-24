@@ -50,7 +50,7 @@ func outcomeOf(t *testing.T, files fs.FS, name string) string {
 }
 
 func TestRemovingAnyKeyOfAnyKindFileOfAServerChangesTheGeneratedCodeOrIsRefused(t *testing.T) {
-	kindkeys.CheckThatEachKeyMatters(t, embedded, embeddedTable(t).ofServers().Names(), func(files fs.FS, name string) string {
-		return outcomeOf(t, files, name)
-	})
+	t.Parallel()
+
+	kindkeys.CheckThatEachKeyMatters(t, embedded, embeddedTable(t).ofServers().Names(), outcomeOf)
 }

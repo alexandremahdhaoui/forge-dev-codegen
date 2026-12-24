@@ -106,7 +106,7 @@ func without(value interface{}, place []interface{}) interface{} {
 	return value
 }
 
-func CheckThatEachKeyMatters(t testing.TB, kinds fs.FS, names []string, outcomeOf func(files fs.FS, name string) string) {
+func CheckThatEachKeyMatters(t *testing.T, kinds fs.FS, names []string, outcomeOf func(t *testing.T, files fs.FS, name string) string) {
 	t.Helper()
 
 	if len(names) == 0 {
@@ -114,45 +114,53 @@ func CheckThatEachKeyMatters(t testing.TB, kinds fs.FS, names []string, outcomeO
 	}
 
 	for _, name := range names {
-		files := FilesOf(t, kinds, name)
-
-		for file := range files {
+		for file, held := range FilesOf(t, kinds, name) {
 			if path.Ext(file) != ".yaml" {
 				continue
 			}
 
-			var document interface{}
-			if err := yaml.Unmarshal(files[file].Data, &document); err != nil {
-				t.Fatalf("reading %s: %v", file, err)
-			}
+			t.Run(file, func(t *testing.T) {
+				t.Parallel()
 
-			outcomeWith := func(held interface{}) string {
-				content, err := yaml.Marshal(held)
-				if err != nil {
-					t.Fatalf("writing %s: %v", file, err)
-				}
+				checkThatEachKeyOfAFileMatters(t, kinds, name, file, held.Data, outcomeOf)
+			})
+		}
+	}
+}
 
-				changed := FilesOf(t, kinds, name)
-				changed[file] = &fstest.MapFile{Data: content}
+func checkThatEachKeyOfAFileMatters(t *testing.T, kinds fs.FS, name, file string, data []byte, outcomeOf func(t *testing.T, files fs.FS, name string) string) {
+	t.Helper()
 
-				return outcomeOf(changed, name)
-			}
+	var document interface{}
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		t.Fatalf("reading %s: %v", file, err)
+	}
 
-			untouched := outcomeWith(document)
-			if strings.HasPrefix(untouched, Refused) {
-				t.Fatalf("the kind %s is %s before any key is removed", name, untouched)
-			}
+	outcomeWith := func(held interface{}) string {
+		content, err := yaml.Marshal(held)
+		if err != nil {
+			t.Fatalf("writing %s: %v", file, err)
+		}
 
-			places := placesIn(document, nil)
-			if len(places) == 0 {
-				t.Fatalf("%s holds no key to remove", file)
-			}
+		changed := FilesOf(t, kinds, name)
+		changed[file] = &fstest.MapFile{Data: content}
 
-			for _, place := range places {
-				if outcomeWith(without(document, place)) == untouched {
-					t.Errorf("%s without %v generates the same code, so nothing reads that key", file, place)
-				}
-			}
+		return outcomeOf(t, changed, name)
+	}
+
+	untouched := outcomeWith(document)
+	if strings.HasPrefix(untouched, Refused) {
+		t.Fatalf("the kind %s is %s before any key is removed", name, untouched)
+	}
+
+	places := placesIn(document, nil)
+	if len(places) == 0 {
+		t.Fatalf("%s holds no key to remove", file)
+	}
+
+	for _, place := range places {
+		if outcomeWith(without(document, place)) == untouched {
+			t.Errorf("%s without %v generates the same code, so nothing reads that key", file, place)
 		}
 	}
 }
