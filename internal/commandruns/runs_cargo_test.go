@@ -4,9 +4,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/sampletool"
 )
@@ -74,14 +76,21 @@ func reportOf(t *testing.T, out string) {
 
 func TestARunNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *testing.T) {
 	root := writeToolCrate(t)
+	sampletool.RunCargo(t, root, "test", "--no-run")
+
+	inMemory := append([]string{"test"}, cargotest.BoxesInMemory(t, "BOXES")...)
 
 	for _, name := range []string{"files", "sync", "restore"} {
 		t.Run(name, func(t *testing.T) {
-			reportOf(t, sampletool.RunCargo(t, root, "test", "--test", name, "--", "--nocapture", "--test-threads=1"))
+			t.Parallel()
+
+			reportOf(t, sampletool.RunCargo(t, root, slices.Concat(inMemory, []string{"--test", name, "--", "--nocapture", "--test-threads=1"})...))
 		})
 	}
 
 	t.Run("disk", func(t *testing.T) {
+		t.Parallel()
+
 		if out, err := exec.Command("unshare", "-rm", "mount", "-t", "tmpfs", "tmpfs", t.TempDir()).CombinedOutput(); err != nil {
 			t.Fatalf("the test of a full disk mounts a small disk with unshare -rm, and this machine refuses it, "+
 				"allow user namespaces and mounts for the test program: %v\n%s", err, out)
