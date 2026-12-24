@@ -53,7 +53,7 @@ files.
 binary: songe-hello-node
 ports:
   GreetingStore:
-    default: greeting_sqlite
+    default: sqlite
 drivers:
   rest: { enabled: true }
   grpc: { enabled: true }
