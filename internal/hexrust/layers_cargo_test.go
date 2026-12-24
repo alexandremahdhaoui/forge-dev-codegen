@@ -68,9 +68,13 @@ var fileOfLayer = map[string]string{
 	"adapter":    "src/rest/adapter/zz_generated_greeting_sqlite.rs",
 	"driver":     "src/rest/driver/zz_generated_http_driver.rs",
 	handDriver:   "src/rest/driver/hand_driver.rs",
+	handAdapter:  "src/rest/adapter/hand_adapter.rs",
 }
 
-const handDriver = "hand written driver"
+const (
+	handDriver  = "hand written driver"
+	handAdapter = "hand written adapter"
+)
 
 const handDriverSource = `use std::sync::Arc;
 
@@ -106,7 +110,9 @@ var forbiddenUses = [][2]string{
 	{"controller", "config"},
 	{"adapter", "controller"},
 	{"adapter", "driver"},
-	{"adapter", "adapter"},
+	{handAdapter, "adapter"},
+	{handAdapter, "controller"},
+	{handAdapter, "driver"},
 	{"driver", "adapter"},
 	{"driver", "port"},
 	{"driver", "controller"},
@@ -205,6 +211,8 @@ func standUpTheLayeredCrate(t *testing.T) string {
 	write(clippylist.File, generateHello(t, root, helloWiring)[clippylist.File])
 	write(fileOfLayer[handDriver], handDriverSource)
 	appendTo(t, root, "src/rest/driver/mod.rs", "pub mod hand_driver;")
+	write(fileOfLayer[handAdapter], "pub struct HandAdapter;\n")
+	appendTo(t, root, "src/rest/adapter/mod.rs", "pub mod hand_adapter;")
 
 	if err := os.Symlink(clippylist.File, filepath.Join(root, clippylist.Link)); err != nil {
 		t.Fatal(err)

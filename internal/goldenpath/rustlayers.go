@@ -202,12 +202,9 @@ func layerFiles(rootDir string, cells []string) ([]rustFile, error) {
 					return nil, fmt.Errorf("reading %q: %w", full, err)
 				}
 
-				generated, err := isGenerated(full)
-				if err != nil {
-					return nil, err
-				}
-
 				source := string(content)
+
+				generated := carriesGeneratedHeader(source)
 				if generated {
 					source = strings.ReplaceAll(source, strings.TrimSpace(rustlayers.Implementation(layer)), "")
 				}
@@ -336,7 +333,7 @@ func checkAdaptersStandAlone(rootDir string, cells []string) ([]Finding, error) 
 	var findings []Finding
 
 	for _, file := range files {
-		if file.layer != rustlayers.Adapter || filepath.Base(file.path) == "mod.rs" {
+		if file.layer != rustlayers.Adapter || file.generated || filepath.Base(file.path) == "mod.rs" {
 			continue
 		}
 
