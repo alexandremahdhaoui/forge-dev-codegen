@@ -92,18 +92,30 @@ func boundKeyword(s schema) string {
 	}
 }
 
+func choicesOf(s schema) schema {
+	return schema{AllOf: s.AllOf, AnyOf: s.AnyOf, OneOf: s.OneOf}
+}
+
+func besideAType(keyword string) string {
+	return "declares " + keyword + " inside allOf, anyOf or oneOf beside a type, and the engine reads only the bound that stands beside the type, move the bound there"
+}
+
 func checkBoundsAreReached(where, body string, byName map[string]TypeDef) error {
 	return checkReached(where, fieldType{Kind: "ref", Ref: body}, "", nil, byName)
 }
 
 func checkReached(where string, ft fieldType, place string, inside []string, byName map[string]TypeDef) error {
+	if ft.Unnamed != "" && ft.Kind == "value" {
+		return fmt.Errorf("reading %s: the request body property %q declares %s inside a schema without a name, and the engine checks only a named schema, move the schema to components.schemas", where, place, ft.Unnamed)
+	}
+
+	if ft.Unnamed != "" {
+		return fmt.Errorf("reading %s: the request body property %q %s", where, place, besideAType(ft.Unnamed))
+	}
+
 	switch ft.Kind {
 	case "array":
 		return checkReached(where, *ft.Item, place+"[]", inside, byName)
-	case "value":
-		if ft.Unnamed != "" {
-			return fmt.Errorf("reading %s: the request body property %q declares %s inside a schema without a name, and the engine checks only a named schema, move the schema to components.schemas", where, place, ft.Unnamed)
-		}
 	case "ref":
 		if slices.Contains(inside, ft.Ref) {
 			if holdsABound(ft, nil, byName) {
@@ -111,6 +123,10 @@ func checkReached(where string, ft fieldType, place string, inside []string, byN
 			}
 
 			return nil
+		}
+
+		if keyword := byName[ft.Ref].Unnamed; keyword != "" {
+			return fmt.Errorf("reading %s: the request body holds schema %q, which declares %s below additionalProperties, allOf, anyOf or oneOf, and the engine checks only the properties of a schema, move the bound to a property", where, ft.Ref, keyword)
 		}
 
 		for _, f := range byName[ft.Ref].Fields {
@@ -136,7 +152,7 @@ func holdsABound(ft fieldType, inside []string, byName map[string]TypeDef) bool 
 		return false
 	}
 
-	return slices.ContainsFunc(byName[ft.Ref].Fields, func(f Field) bool {
+	return byName[ft.Ref].Unnamed != "" || slices.ContainsFunc(byName[ft.Ref].Fields, func(f Field) bool {
 		return holdsABound(f.Type, append(slices.Clone(inside), ft.Ref), byName)
 	})
 }

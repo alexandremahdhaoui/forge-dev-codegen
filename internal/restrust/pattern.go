@@ -13,6 +13,8 @@ type Pattern struct {
 	Portable *regexp.Regexp
 }
 
+const nestedGroups = 50
+
 const (
 	digits      = `0-9`
 	wordLetters = `0-9A-Za-z_`
@@ -60,11 +62,23 @@ func portablePattern(declared string) (string, error) {
 
 	out := strings.Builder{}
 	rest := declared
+	nested := 0
 
 	for rest != "" {
 		written, left, err := portableStep(rest)
 		if err != nil {
 			return "", err
+		}
+
+		switch rest[0] {
+		case '(':
+			nested++
+		case ')':
+			nested--
+		}
+
+		if nested > nestedGroups {
+			return "", fmt.Errorf("more than %d nested groups, and the crate regex refuses a pattern that is nested too deeply", nestedGroups)
 		}
 
 		out.WriteString(written)
