@@ -25,13 +25,16 @@ Go, Rust, Python and TypeScript behave the same under failure. The test in
 - **Retry.** Only a transport error, a 5xx or a 429 deserves another attempt.
   A transport error has the status 0. Any other 4xx is never retried, because
   the same request fails again and only burns the budget.
-- **Backoff.** The first attempt waits 0. The wait before attempt `n` is
-  `base * 2^(n-1)`, limited by the maximum. The wait has no random part,
-  because a random wait cannot be compared across languages.
+- **Backoff.** Attempts count from zero, so attempt 0 is the first call and
+  waits 0. Attempt 1 is the first retry and waits `base`. The wait before
+  attempt `n` is `base * 2^(n-1)` for every `n` above 0, limited by the
+  maximum. The wait has no random part, because a random wait cannot be
+  compared across languages.
 - **Circuit breaker.** A circuit breaker stops calls to a service that fails.
   The breaker opens after N consecutive failures and refuses every call until
   the pause ends. After the pause, calls pass until one of them fails, and
-  this failure starts the next pause. One success sets the count to 0.
+  this failure starts the next pause. One success sets the count to 0, also
+  during the pause, and the pause ends at once.
 - **Slow calls.** A call that started earlier and fails during the pause counts
   as a failure, but does not extend the pause.
 - **Parallel calls.** One breaker serves many parallel calls. Go, Rust and
