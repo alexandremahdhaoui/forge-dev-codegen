@@ -64,7 +64,7 @@ func check(t *testing.T, text string, others ...string) []skilllint.Finding {
 }
 
 func TestASkillThatNamesOnlyThingsThatExistPasses(t *testing.T) {
-	text := tree() + "Run `goldenpath-lint` and `forge test-all`. The kind `readFile` needs `controllers.yaml`.\n" +
+	text := tree() + "The factory writes `go.work`, `go.mod` and `Cargo.toml`. Run `goldenpath-lint` and `forge test-all`. The kind `readFile` needs `controllers.yaml`.\n" +
 		"The key `layout.cells` lists `driver/rest`. A person writes `src/controller/friend_controller.rs` and `src/adapter/<name>/read.rs`.\n" +
 		"The feature `layer-types` stands before `is_blocked`, `mockall::automock` and `Arc<dyn Port + Send + Sync>`.\n" +
 		"The finding `rust-driver-uses-driver` names a driver. See `forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/rest-rust`.\n" +

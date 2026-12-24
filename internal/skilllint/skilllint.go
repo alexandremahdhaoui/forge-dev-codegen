@@ -316,7 +316,7 @@ var (
 	keysRe  = regexp.MustCompile(`^[a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+$`)
 )
 
-var extensions = []string{"json", "lock", "md", "rs", "toml", "yaml"}
+var extensions = []string{"go", "json", "lock", "md", "mod", "rs", "toml", "work", "yaml"}
 
 func (r *reader) checkName(line int, word string) {
 	const repair = ", correct the name or list it under namesOfOtherRepositories"
