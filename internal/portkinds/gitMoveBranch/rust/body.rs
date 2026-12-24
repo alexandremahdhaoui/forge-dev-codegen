@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use {{ .CratePath }}adapter::run_files::Place;
 use {{ .CratePath }}adapter::run_git::Git;
-use {{ .CratePath }}adapter::run_journal::{NewFile, Plan, Restore, State, Tracked};
+use {{ .CratePath }}adapter::run_journal::{FileVersion, Plan, Restore, State, Tracked};
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}types::run::{GitMoveBranchChange, ShownChange};
@@ -55,7 +55,7 @@ impl Restore for GitMoveBranchChange {
             reference: reference.clone(),
             message: self.request.message.clone(),
         };
-        if plan.change_state(programs, State::GitBranch(branch), new.clone().into_bytes())? {
+        if plan.change_state(programs, State::GitBranch(branch), old.clone().into_bytes(), new.clone().into_bytes())? {
             plan.show(ShownChange {
                 action: "move".to_string(),
                 target: format!("{reference} in {} to {new}", self.repository.display()),
@@ -63,7 +63,7 @@ impl Restore for GitMoveBranchChange {
                 after: None,
             });
         }
-        let tree = git.tree(&new)?;
+        let (staged, tree) = (git.text(&["write-tree"])?, git.tree(&new)?);
         let index = GitIndex {
             program: self.program.clone(),
             repository: self.repository.clone(),
@@ -71,7 +71,7 @@ impl Restore for GitMoveBranchChange {
             old_commit: old,
             new_commit: new,
         };
-        plan.change_state(programs, State::GitIndex(index), tree.into_bytes())?;
+        plan.change_state(programs, State::GitIndex(index), staged.into_bytes(), tree.into_bytes())?;
         Ok(())
     }
 }
@@ -88,7 +88,7 @@ fn replace_files(git: &Git, plan: &mut Plan, from: &str, to: &str) -> Result<(),
     for difference in differences {
         let mut side = |facts: Option<(String, String)>| facts.and_then(|(mode, _)| Some((mode == "100755", contents.next()?)));
         let known = side(difference.before);
-        let new = side(difference.after).map(|(executable, content)| NewFile {
+        let new = side(difference.after).map(|(executable, content)| FileVersion {
             mode: if executable { 0o755 } else { 0o644 },
             content,
         });

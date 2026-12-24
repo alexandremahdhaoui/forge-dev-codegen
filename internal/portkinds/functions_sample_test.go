@@ -121,6 +121,13 @@ func requestValue(module, typeName string, value interface{}) string {
 		return sandboxText(value) + ".into_bytes()"
 	case "mode":
 		return "0o" + fmt.Sprint(value)
+	case "optionalFile":
+		held, known := value.(map[string]interface{})
+		if !known {
+			return "None"
+		}
+
+		return "Some(" + types + "FileContent { mode: 0o" + fmt.Sprint(held["mode"]) + ", content: " + sandboxText(held["content"]) + ".into_bytes() })"
 	case "optionalString":
 		if value == nil {
 			return "None"

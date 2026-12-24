@@ -154,6 +154,11 @@ state back or finishes the run. A file that a person edited in the
 meantime stays, and the report names it. The state directory also holds
 `written.json`, the list of all managed files with their checksums.
 
+`writeFile` and `writeCronTable` take the argument `known`, the content
+that the controller read before its decision. The run compares `known`
+with the current content and refuses a difference. A new file has no
+known content, and the run refuses when a file appeared since the read.
+
 A run needs a Linux file system that can exchange two files in one step.
 Any other file system is refused by name, and every change goes back.
 

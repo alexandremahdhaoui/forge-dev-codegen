@@ -15,8 +15,9 @@ use adapter::sample_reads_system::SampleReadsSystem;
 use port::run::{Run, RunError};
 use port::sample_reads::SampleReads;
 use types::run::{
-    BuiltCommit, CommitContent, CommittedFile, GitBuildCommit, GitBuildMerge, GitClone, GitFetch, GitMoveBranch,
-    GitPush, RemoveManagedFile, RunProgram, RunReport, Variable, WriteCronTable, WriteFile, WriteManagedFile,
+    BuiltCommit, CommitContent, CommittedFile, FileContent, GitBuildCommit, GitBuildMerge, GitClone, GitFetch,
+    GitMoveBranch, GitPush, ReadFile, RemoveManagedFile, RunProgram, RunReport, Variable, WriteCronTable, WriteFile,
+    WriteManagedFile,
 };
 use types::sample_ports::{SampleChanges, SampleSettings};
 
@@ -56,6 +57,7 @@ impl Controller {
                     path: path.to_string(),
                     mode: u32::from_str_radix(mode, 8)?,
                     content: content.as_bytes().to_vec(),
+                    known: self.known_file(path),
                 }),
                 ["managed", mode, path, content] => changes.write_managed_file_in_home_dir(WriteManagedFile {
                     path: path.to_string(),
@@ -65,6 +67,7 @@ impl Controller {
                 ["remove", path] => changes.remove_managed_file_in_home_dir(RemoveManagedFile { path: path.to_string() }),
                 ["cron", table] => changes.write_cron_table_with_crontab_program(WriteCronTable {
                     table: format!("{table}\n").into_bytes(),
+                    known: self.reads.read_cron_table_with_crontab_program()?,
                 }),
                 ["clone", address, path] => changes.git_clone_in_home_dir(GitClone {
                     address: address.to_string(),
@@ -81,6 +84,11 @@ impl Controller {
             }
         }
         Ok(changes)
+    }
+
+    fn known_file(&self, path: &str) -> Option<FileContent> {
+        let path = path.to_string();
+        self.reads.read_file_in_home_dir(ReadFile { path }).ok().flatten()
     }
 
     fn local_edits(&self) -> Result<BuiltCommit, Failure> {
@@ -155,6 +163,7 @@ impl Controller {
             let table = new.files.get("cron").map(|CommittedFile { content, .. }| content.clone());
             changes.write_cron_table_with_crontab_program(WriteCronTable {
                 table: table.unwrap_or_default(),
+                known: self.reads.read_cron_table_with_crontab_program()?,
             });
         }
         Ok(changes)

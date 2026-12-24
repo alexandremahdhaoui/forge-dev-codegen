@@ -23,6 +23,8 @@ func toolCell() CommandCell {
 			{Name: "shellProgram", Format: FormatProgram},
 		},
 		Commands: []Command{{Name: "sample", Ports: []CommandPort{
+			{Kind: "readFile", Settings: home},
+			{Kind: "readCronTable", Settings: crontab},
 			{Kind: "writeFile", Settings: home},
 			{Kind: "writeManagedFile", Settings: home},
 			{Kind: "removeManagedFile", Settings: home},

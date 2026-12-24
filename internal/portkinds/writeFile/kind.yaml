@@ -7,3 +7,4 @@ takes:
   - { name: path, type: string }
   - { name: mode, type: mode }
   - { name: content, type: bytes }
+  - { name: known, type: optionalFile }
