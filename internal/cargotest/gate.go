@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 )
 
 const wrapperOfTheUser = "RUSTC_WRAPPER_OF_THE_USER"
@@ -44,19 +45,39 @@ func wrapRustc(wrapper string) error {
 
 const gate = `#!/bin/bash
 [ -n "$TEST_HOLDS_A_JOB" ] && exec 'PROGRAM' "$@"
-exec 3<> 'JOBS'
-until IFS= read -r -t 5 -N 1 token <&3; do kill -0 $PPID 2> /dev/null || exit 1; done
-exec 4> >(exec > /dev/null 2>&1; cat; printf %s "$token" >&3)
+exec 3<> 'JOBS/jobs' 5>> 'JOBS/jobs.running'
+while :; do
+    read -r before < 'JOBS/jobs.token'
+    IFS= read -r -t 5 -N 1 token <&3 || { kill -0 $PPID 2> /dev/null || exit 1; continue; }
+    flock -s 5
+    read -r now < 'JOBS/jobs.token'
+    [ "$token" = "$now" ] && break
+    [ "$token$before" = "+$now" ] && break
+    flock -u 5
+done
+end() {
+    local children=$(pgrep -P "$1")
+    kill -KILL "$1"
+    for child in $children; do [ "$child" = "$BASHPID" ] || end "$child"; done
+}
+exec 4> >(
+    exec > /dev/null 2>&1 4>&-
+    while read -r -t 2 || [ $? -gt 128 ]; do kill -0 $PPID || end $$; done
+    printf %s "$token" >&3
+)
 exec 3>&-
 export TEST_HOLDS_A_JOB=1
 exec 'PROGRAM' "$@"
 `
 
-func gateBefore(program, jobs string) string {
-	return strings.NewReplacer("'PROGRAM'", "'"+program+"'", "'JOBS'", "'"+jobs+"'").Replace(gate)
+func gateBefore(program, directory string) string {
+	return strings.NewReplacer("'PROGRAM'", "'"+program+"'", "'JOBS/", "'"+directory+"/").Replace(gate)
 }
 
 func writeProgram(file, script string) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+
 	written, err := os.ReadFile(file)
 	if err == nil && string(written) == script {
 		return nil

@@ -19,7 +19,7 @@ func gateOf(t *testing.T, cores int, cargo string) (string, string) {
 	directory := t.TempDir()
 	real := filepath.Join(directory, "real-cargo")
 
-	if err := os.WriteFile(real, []byte("#!/bin/bash\ncd "+directory+"\n"+cargo), 0o755); err != nil {
+	if err := writeProgram(real, "#!/bin/bash\ncd "+directory+"\n"+cargo); err != nil {
 		t.Fatal(err)
 	}
 
@@ -31,7 +31,7 @@ func gateOf(t *testing.T, cores int, cargo string) (string, string) {
 	t.Cleanup(joined.leave)
 
 	gate := filepath.Join(directory, "bin", "cargo")
-	if err := writeProgram(gate, gateBefore(real, filepath.Join(directory, "jobs"))); err != nil {
+	if err := writeProgram(gate, gateBefore(real, directory)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -152,37 +152,139 @@ bin/cargo inner
 	waitForTokens(t, directory, 1)
 }
 
-func TestACargoThatStillWaitsForATokenEndsAfterItsTestProgramWasKilled(t *testing.T) {
+func TestEveryProcessOfACargoEndsAfterItsTestProgramWasKilled(t *testing.T) {
 	t.Parallel()
 
-	directory, gate := gateOf(t, 0, "touch started\n")
+	for name, test := range map[string]struct {
+		cores   int
+		process string
+	}{
+		"a cargo that waits for a token":     {0, "waiting"},
+		"a cargo that runs":                  {1, "waiting"},
+		"a program that a test of it starts": {1, "started"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	parent := exec.Command("bash", "-c", `"$0" & echo $! > waiting; wait`, gate)
-	parent.Dir = directory
+			directory, gate := gateOf(t, test.cores, "bash -c 'sleep 300 & echo $! > started; wait'\nexit\n")
 
-	if err := parent.Start(); err != nil {
+			parent := exec.Command("bash", "-c", `"$0" & echo $! > waiting; wait`, gate)
+			parent.Dir = directory
+
+			if err := parent.Start(); err != nil {
+				t.Fatal(err)
+			}
+
+			number := 0
+
+			for deadline := time.Now().Add(20 * time.Second); number == 0 && time.Now().Before(deadline); time.Sleep(pause) {
+				content, _ := os.ReadFile(filepath.Join(directory, test.process))
+				number, _ = strconv.Atoi(strings.TrimSpace(string(content)))
+			}
+
+			if number == 0 {
+				t.Fatal("no process started")
+			}
+
+			if err := parent.Process.Kill(); err != nil {
+				t.Fatal(err)
+			}
+
+			_ = parent.Wait()
+
+			for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(pause) {
+				if errors.Is(syscall.Kill(number, 0), syscall.ESRCH) {
+					return
+				}
+			}
+
+			t.Fatalf("the process %d still runs", number)
+		})
+	}
+}
+
+func TestTheTokenOfARunningCargoIsNeverTakenForALostOne(t *testing.T) {
+	t.Parallel()
+
+	directory, gate := gateOf(t, 1, "touch started\nread -r\n")
+
+	cargo := exec.Command(gate)
+
+	input, err := cargo.StdinPipe()
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	waiting := filepath.Join(directory, "waiting")
-	number := 0
-
-	for deadline := time.Now().Add(20 * time.Second); number == 0 && time.Now().Before(deadline); time.Sleep(pause) {
-		content, _ := os.ReadFile(waiting)
-		number, _ = strconv.Atoi(strings.TrimSpace(string(content)))
-	}
-
-	if err := parent.Process.Kill(); err != nil {
+	if err := cargo.Start(); err != nil {
 		t.Fatal(err)
 	}
 
-	_ = parent.Wait()
-
+	started := filepath.Join(directory, "started")
 	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(pause) {
-		if errors.Is(syscall.Kill(number, 0), syscall.ESRCH) {
-			return
+		if _, err := os.Stat(started); err == nil {
+			break
 		}
 	}
 
-	t.Fatalf("the process %d still waits for a token", number)
+	second, err := joinJobs(directory, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.leave()
+
+	if count := waitingTokens(t, directory); count != 0 {
+		t.Errorf("%d tokens wait while a cargo holds the only one", count)
+	}
+
+	if _, err := input.Write([]byte("\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cargo.Wait(); err != nil {
+		t.Fatal(err)
+	}
+
+	waitForTokens(t, directory, 1)
+}
+
+func TestACargoNeverStartsWithATokenFromBeforeTheLastRefill(t *testing.T) {
+	t.Parallel()
+
+	directory, gate := gateOf(t, 1, "touch started\n")
+	started := filepath.Join(directory, "started")
+
+	pipe, err := os.OpenFile(filepath.Join(directory, "jobs"), os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pipe.Close()
+
+	valid := make([]byte, 1)
+	if _, err := pipe.Read(valid); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := pipe.WriteString("?"); err != nil {
+		t.Fatal(err)
+	}
+
+	cargo := exec.Command(gate)
+	if err := cargo.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	waitForTokens(t, directory, 0)
+	time.Sleep(50 * pause)
+
+	if _, err := os.Stat(started); err == nil {
+		t.Fatal("a cargo starts with a token that a refill has replaced already")
+	}
+
+	if _, err := pipe.Write(valid); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := cargo.Wait(); err != nil {
+		t.Fatal(err)
+	}
 }

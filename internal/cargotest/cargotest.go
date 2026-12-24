@@ -357,19 +357,20 @@ func joinStage() error {
 		return fmt.Errorf("finding the compiler of %s: %w", cargo, err)
 	}
 
-	jobs := filepath.Join(directory, "jobs")
+	go stage.refillAfterEachKill(runtime.NumCPU())
+
 	bin := filepath.Join(directory, "bin")
 
 	if err := errors.Join(
-		writeProgram(filepath.Join(bin, "cargo"), gateBefore(cargo, jobs)),
-		writeProgram(filepath.Join(bin, "rustc"), gateBefore(rustc, jobs)),
+		writeProgram(filepath.Join(bin, "cargo"), gateBefore(cargo, directory)),
+		writeProgram(filepath.Join(bin, "rustc"), gateBefore(rustc, directory)),
 		wrapRustc(filepath.Join(directory, "rustc-without-the-place")),
 	); err != nil {
 		return fmt.Errorf("writing the programs before cargo and rustc: %w", err)
 	}
 
 	return errors.Join(
-		os.Setenv("CARGO_MAKEFLAGS", "-j --jobserver-auth=fifo:"+jobs),
+		os.Setenv("CARGO_MAKEFLAGS", "-j --jobserver-auth=fifo:"+filepath.Join(directory, pipeOfTokens)),
 		os.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH")),
 	)
 }

@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -25,24 +26,19 @@ import (
 	"unsafe"
 )
 
+const (
+	pipeOfTokens  = "jobs"
+	lockOfCargos  = "jobs.running"
+	tokenOfRefill = "jobs.token"
+)
+
 type jobs struct {
-	pipe    int
-	members *os.File
+	directory string
+	pipe      int
 }
 
 func joinJobs(directory string, cores int) (*jobs, error) {
-	door, err := os.OpenFile(filepath.Join(directory, "jobs.door"), os.O_CREATE|os.O_RDWR, 0o644)
-	if err != nil {
-		return nil, err
-	}
-
-	defer func() { _ = unlock(door) }()
-
-	if err := syscall.Flock(int(door.Fd()), syscall.LOCK_EX); err != nil {
-		return nil, fmt.Errorf("waiting for %s: %w", door.Name(), err)
-	}
-
-	path := filepath.Join(directory, "jobs")
+	path := filepath.Join(directory, pipeOfTokens)
 	if err := syscall.Mkfifo(path, 0o644); err != nil && !errors.Is(err, syscall.EEXIST) {
 		return nil, fmt.Errorf("creating the pipe %s: %w", path, err)
 	}
@@ -52,28 +48,42 @@ func joinJobs(directory string, cores int) (*jobs, error) {
 		return nil, fmt.Errorf("opening the pipe %s: %w", path, err)
 	}
 
-	members, err := os.OpenFile(filepath.Join(directory, "jobs.members"), os.O_CREATE|os.O_RDWR, 0o644)
-	if err != nil {
-		return nil, errors.Join(err, syscall.Close(pipe))
-	}
+	joined := &jobs{directory: directory, pipe: pipe}
 
-	joined := &jobs{pipe: pipe, members: members}
-
-	if syscall.Flock(int(members.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
-		if err := joined.fill(cores); err != nil {
-			joined.leave()
-
-			return nil, fmt.Errorf("filling the pipe %s: %w", path, err)
-		}
-	}
-
-	if err := syscall.Flock(int(members.Fd()), syscall.LOCK_SH); err != nil {
+	if _, err := joined.refill(cores); err != nil {
 		joined.leave()
 
-		return nil, fmt.Errorf("joining the jobs of %s: %w", path, err)
+		return nil, fmt.Errorf("filling the pipe %s: %w", path, err)
 	}
 
 	return joined, nil
+}
+
+func (j *jobs) refill(cores int) (int, error) {
+	running, err := lockOf(filepath.Join(j.directory, lockOfCargos))
+	if running == nil || err != nil {
+		return 0, err
+	}
+
+	count, err := j.unused()
+	if err == nil && count != cores {
+		err = j.fill(cores)
+	}
+
+	return cores - count, errors.Join(err, unlock(running))
+}
+
+func (j *jobs) refillAfterEachKill(cores int) {
+	for range time.Tick(time.Second) {
+		lost, err := j.refill(cores)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "filling the tokens of the cargo tests: %v\n", err)
+		}
+
+		if lost > 0 {
+			fmt.Fprintf(os.Stderr, "%d of %d tokens of the cargo tests were gone although no cargo ran, a killed test run can lose them, all of them are back\n", lost, cores)
+		}
+	}
 }
 
 func (j *jobs) fill(cores int) error {
@@ -87,7 +97,23 @@ func (j *jobs) fill(cores int) error {
 		}
 	}
 
-	_, err := syscall.Write(j.pipe, bytes.Repeat([]byte("+"), cores))
+	file := filepath.Join(j.directory, tokenOfRefill)
+
+	last, err := os.ReadFile(file)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+
+	token := []byte("a")
+	if len(last) > 0 && last[0] < 'z' {
+		token[0] = last[0] + 1
+	}
+
+	if err := errors.Join(os.WriteFile(file+".new", append(token, '\n'), 0o644), os.Rename(file+".new", file)); err != nil {
+		return err
+	}
+
+	_, err = syscall.Write(j.pipe, bytes.Repeat(token[:1], cores))
 
 	return err
 }
@@ -118,5 +144,4 @@ func (j *jobs) stayUnused(tokens int, during time.Duration) (bool, error) {
 
 func (j *jobs) leave() {
 	_ = syscall.Close(j.pipe)
-	_ = unlock(j.members)
 }

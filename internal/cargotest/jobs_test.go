@@ -2,6 +2,7 @@ package cargotest
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -77,6 +78,49 @@ func TestAllTestProgramsOfOneStageShareOneTokenForEachCoreAndTheNextStageStartsW
 
 	if count := waitingTokens(t, directory); count != 5 {
 		t.Fatalf("the next stage starts with %d tokens, want 5", count)
+	}
+}
+
+func TestTheTokensOfAKilledRunComeBackAsSoonAsNoCargoRuns(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+
+	joined, err := joinJobs(directory, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer joined.leave()
+
+	for range 3 {
+		killedCargoKeepsATokenOf(t, directory)
+	}
+
+	running, err := os.OpenFile(filepath.Join(directory, "jobs.running"), os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := syscall.Flock(int(running.Fd()), syscall.LOCK_SH); err != nil {
+		t.Fatal(err)
+	}
+
+	if lost, err := joined.refill(5); lost != 0 || err != nil {
+		t.Fatalf("%d tokens come back while a cargo runs, and it can still hold them: %v", lost, err)
+	}
+
+	if err := unlock(running); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, want := range []int{3, 0} {
+		if lost, err := joined.refill(5); lost != want || err != nil {
+			t.Fatalf("%d tokens come back, want %d: %v", lost, want, err)
+		}
+
+		if count := waitingTokens(t, directory); count != 5 {
+			t.Fatalf("the pipe holds %d tokens, want 5", count)
+		}
 	}
 }
 
