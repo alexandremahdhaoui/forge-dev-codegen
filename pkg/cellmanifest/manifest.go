@@ -43,6 +43,7 @@ type Provides struct {
 	Adapters    []Adapter    `json:"adapters,omitempty" yaml:"adapters,omitempty"`
 	Controllers []Controller `json:"controllers,omitempty" yaml:"controllers,omitempty"`
 	Ports       []Port       `json:"ports,omitempty" yaml:"ports,omitempty"`
+	Tool        *Tool        `json:"tool,omitempty" yaml:"tool,omitempty"`
 }
 
 type Requires struct {
@@ -77,9 +78,10 @@ type Controller struct {
 }
 
 type Port struct {
-	Trait  string `json:"trait" yaml:"trait"`
-	Module string `json:"module" yaml:"module"`
-	Rpcs   []Rpc  `json:"rpcs,omitempty" yaml:"rpcs,omitempty"`
+	Trait      string `json:"trait" yaml:"trait"`
+	Module     string `json:"module" yaml:"module"`
+	Infallible bool   `json:"infallible,omitempty" yaml:"infallible,omitempty"`
+	Rpcs       []Rpc  `json:"rpcs,omitempty" yaml:"rpcs,omitempty"`
 }
 
 type Rpc struct {
@@ -414,6 +416,12 @@ func (m Manifest) Validate() error {
 
 	for _, port := range m.Provides.Ports {
 		if err := port.validate(m.Cell); err != nil {
+			return err
+		}
+	}
+
+	if m.Provides.Tool != nil {
+		if err := m.Provides.Tool.validate(m.Cell); err != nil {
 			return err
 		}
 	}

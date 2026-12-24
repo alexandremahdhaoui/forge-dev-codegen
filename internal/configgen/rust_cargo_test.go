@@ -54,7 +54,7 @@ fn main() {
 
     match DemoConfig::load(&args) {
         Ok(config) => {
-            let home: &str = &config.homedir;
+            let home: &str = &config.home_dir;
             let tags: &Vec<String> = &config.tags;
             let team: Option<&String> = config.labels.get("team");
             assert!(!home.is_empty() && tags.len() < 9 && team.is_none_or(|t| !t.is_empty()));
@@ -389,10 +389,46 @@ func TestTheRustLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 			stderr: `parsing tags "a,,b": an entry between two commas is empty`,
 		},
 		{
+			name:   "an empty flag empties a list and a map",
+			args:   []string{"--labels=", "--tags="},
+			stdout: []string{`"labels":{}`, `"tags":[]`},
+		},
+		{
+			name:   "an empty flag beside another flag of the same list is refused",
+			args:   []string{"--tags=a", "--tags="},
+			stderr: `reading tags from --tags: parsing tags "a,": an entry of a repeated flag is empty`,
+		},
+		{
+			name:   "a wrong duration names its key and its flag",
+			args:   []string{"--timeout=5"},
+			env:    []string{"DEMO_TIMEOUT=5s"},
+			stderr: `reading timeout from --timeout: parsing duration "5"`,
+		},
+		{
+			name:   "a wrong boolean names its key and its variable",
+			env:    []string{"DEMO_VERBOSE="},
+			stderr: `reading verbose from DEMO_VERBOSE: parsing bool ""`,
+		},
+		{
+			name:   "a wrong number names its key and its variable",
+			env:    []string{"DEMO_COUNT=many"},
+			stderr: `reading count from DEMO_COUNT: parsing count "many" as int`,
+		},
+		{
+			name:   "a text that is not UTF-8 is refused",
+			env:    []string{"DEMO_GREETING=a\xff"},
+			stderr: "reading greeting from DEMO_GREETING: the value is not UTF-8 text",
+		},
+		{
+			name:   "a list that is not UTF-8 is refused",
+			env:    []string{"DEMO_TAGS=a\xff"},
+			stderr: "reading tags from DEMO_TAGS: the value is not UTF-8 text",
+		},
+		{
 			name:   "a required key with no value is refused",
 			args:   []string{"--config-file="},
 			env:    []string{"DEMO_OUTPUT=JSON"},
-			stderr: "resolving token when output is json",
+			stderr: "resolving token when output is json: set it with --token, DEMO_TOKEN or the config file",
 		},
 		{
 			name:   "an unknown flag is refused",
@@ -419,7 +455,7 @@ waiting: { type: string, x-secret: true, x-required-when: { key: store, equals: 
 		{name: "an empty environment variable", env: []string{"DEMO_ALWAYS="}, stderr: "resolving always: the secret is empty"},
 		{name: "an empty flag", args: []string{"--always="}, stderr: "resolving always: the secret is empty"},
 		{name: "an empty text that is no secret", args: []string{"--always=a", "--note="}, stdout: []string{`"note":""`}},
-		{name: "an empty waiting secret that nobody needs", args: []string{"--always=a", "--waiting="}, stdout: []string{`"waiting":""`}},
+		{name: "an empty waiting secret that nobody needs", args: []string{"--always=a", "--waiting="}, stdout: []string{`"waiting":"hidden"`}},
 		{
 			name:   "an empty waiting secret that the choice needs",
 			args:   []string{"--always=a", "--store=vault", "--waiting="},
@@ -428,7 +464,7 @@ waiting: { type: string, x-secret: true, x-required-when: { key: store, equals: 
 		{
 			name:   "a waiting secret that the choice needs",
 			args:   []string{"--always=a", "--store=vault", "--waiting=b"},
-			stdout: []string{`"waiting":"b"`},
+			stdout: []string{`"waiting":"hidden"`},
 		},
 	} {
 		t.Run(run.name, func(t *testing.T) { run.check(t, bin) })

@@ -2,7 +2,7 @@
 {{ .Header }}
 
 use {{ .CratePath }}adapter::run_git::Git;
-use {{ .CratePath }}adapter::run_names::quoted;
+use {{ .CratePath }}adapter::run_names::{quoted, quoted_path};
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}adapter::run_system::Impossible;
 use {{ .CratePath }}port::failure::Cause;
@@ -26,12 +26,13 @@ impl Impossible for GitPushChange {
     fn show(&self) -> ShownChange {
         let request = &self.request;
         let target = format!(
-            "{} to {} on {}",
+            "{}: {} to {} on {}",
+            quoted_path(&self.repository),
             quoted(&request.commit),
             quoted(&request.branch),
             quoted(&request.remote)
         );
-        ShownChange::without_content("push", target)
+        ShownChange::without_content("push from", target)
     }
 
     fn send(&self, programs: &Programs) -> Result<(), Cause> {

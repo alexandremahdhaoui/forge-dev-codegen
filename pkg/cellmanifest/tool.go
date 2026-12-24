@@ -1,0 +1,161 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package cellmanifest
+
+import (
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+)
+
+type Tool struct {
+	Name        string                    `json:"name" yaml:"name"`
+	Description string                    `json:"description" yaml:"description"`
+	Parameters  map[string]map[string]any `json:"parameters,omitempty" yaml:"parameters,omitempty"`
+	Commands    []Command                 `json:"commands" yaml:"commands"`
+}
+
+type Command struct {
+	Name        string   `json:"name" yaml:"name"`
+	Description string   `json:"description" yaml:"description"`
+	Parameters  []string `json:"parameters,omitempty" yaml:"parameters,omitempty"`
+	Arguments   []string `json:"arguments,omitempty" yaml:"arguments,omitempty"`
+	Input       []string `json:"input,omitempty" yaml:"input,omitempty"`
+	Settings    []string `json:"settings,omitempty" yaml:"settings,omitempty"`
+	Ports       []string `json:"ports,omitempty" yaml:"ports,omitempty"`
+	Reads       bool     `json:"reads,omitempty" yaml:"reads,omitempty"`
+	Changes     bool     `json:"changes,omitempty" yaml:"changes,omitempty"`
+	Preview     string   `json:"preview,omitempty" yaml:"preview,omitempty"`
+}
+
+var (
+	commandNamePattern   = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
+	parameterNamePattern = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
+)
+
+const (
+	FormatConfigFile = "config-file"
+	FormatDirectory  = "directory"
+	FormatDuration   = "duration"
+	FormatProgram    = "program"
+)
+
+func IsPath(property map[string]any) bool {
+	return property["format"] == FormatDirectory || property["format"] == FormatProgram
+}
+
+func ConfigProperty(property map[string]any) map[string]any {
+	out := maps.Clone(property)
+
+	if IsPath(property) {
+		delete(out, "format")
+	}
+
+	if refusesAnEmptyText(property) {
+		out["minLength"] = 1
+	}
+
+	return out
+}
+
+func refusesAnEmptyText(property map[string]any) bool {
+	if IsPath(property) || property["format"] == FormatConfigFile {
+		return true
+	}
+
+	return property["x-secret"] == true && property["type"] == "string" && property["format"] == nil && property["enum"] == nil
+}
+
+func (t Tool) Command(name string) (Command, bool) {
+	at := slices.IndexFunc(t.Commands, func(c Command) bool { return c.Name == name })
+	if at == -1 {
+		return Command{}, false
+	}
+
+	return t.Commands[at], true
+}
+
+func (t Tool) Changes() bool {
+	return slices.ContainsFunc(t.Commands, func(c Command) bool { return c.Changes })
+}
+
+func (t Tool) validate(cell string) error {
+	if t.Name == "" {
+		return fmt.Errorf("cell %q provides a tool with no name", cell)
+	}
+
+	if len(t.Commands) == 0 {
+		return fmt.Errorf("tool %q in cell %q has no command", t.Name, cell)
+	}
+
+	for _, name := range sortedKeys(t.Parameters) {
+		if !parameterNamePattern.MatchString(name) {
+			return fmt.Errorf("parameter %q of tool %q is not camel case", name, t.Name)
+		}
+	}
+
+	seen := map[string]bool{}
+
+	for _, command := range t.Commands {
+		if seen[command.Name] {
+			return fmt.Errorf("tool %q has command %q twice", t.Name, command.Name)
+		}
+
+		seen[command.Name] = true
+
+		if !commandNamePattern.MatchString(command.Name) {
+			return fmt.Errorf("command name %q of tool %q is not kebab case", command.Name, t.Name)
+		}
+	}
+
+	for _, command := range t.Commands {
+		if err := command.validate(t); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (c Command) validate(t Tool) error {
+	for _, name := range c.Parameters {
+		if _, declared := t.Parameters[name]; !declared {
+			return fmt.Errorf("command %q names parameter %q, which tool %q does not declare", c.Name, name, t.Name)
+		}
+	}
+
+	for _, name := range slices.Concat(c.Arguments, c.Input, c.Settings) {
+		if !slices.Contains(c.Parameters, name) {
+			return fmt.Errorf("command %q uses parameter %q and does not list it under parameters", c.Name, name)
+		}
+	}
+
+	for _, trait := range c.Ports {
+		if !rustIdentPattern.MatchString(trait) {
+			return fmt.Errorf("command %q consumes port %q which is not a Rust ident", c.Name, trait)
+		}
+	}
+
+	if c.Preview == "" {
+		return nil
+	}
+
+	if shown, _ := t.Command(c.Preview); !shown.Changes {
+		return fmt.Errorf("command %q previews %q, which is no command that changes something", c.Name, c.Preview)
+	}
+
+	return nil
+}

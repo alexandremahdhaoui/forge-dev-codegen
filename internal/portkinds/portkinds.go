@@ -55,6 +55,7 @@ type Kind struct {
 	Function string     `json:"function"`
 	Takes    []Argument `json:"takes"`
 	Answers  string     `json:"answers"`
+	Shows    []string   `json:"shows"`
 
 	cases         []Case
 	functionCases []FunctionCase
@@ -363,8 +364,8 @@ func (k Kind) check() error {
 		return k.checkFunction()
 	}
 
-	if k.Undo != "" || k.Answers != "" || len(k.Takes) > 0 {
-		return fmt.Errorf("it holds undo, takes or answers and no function, these keys belong to a kind with a function")
+	if k.Undo != "" || k.Answers != "" || k.Shows != nil || len(k.Takes) > 0 {
+		return fmt.Errorf("it holds undo, takes, answers or shows and no function, these keys belong to a kind with a function")
 	}
 
 	for _, name := range sortedKeys(k.Settings) {
@@ -626,6 +627,8 @@ func (t Table) Kind(name string) (Kind, bool) {
 
 	return kind, known
 }
+
+func (k Kind) FunctionCases() []FunctionCase { return k.functionCases }
 
 func list(values []string) string {
 	if len(values) == 0 {

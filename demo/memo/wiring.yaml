@@ -1,0 +1,6 @@
+binary: memo
+ports:
+  MemoStore:
+    default: sqlite
+drivers:
+  rest: { enabled: true }

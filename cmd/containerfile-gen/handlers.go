@@ -19,6 +19,7 @@ import (
 	"fmt"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/concerns"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 )
 
 // NewHandlers wires the generate tool: one Containerfile per binary the
@@ -34,6 +35,10 @@ import (
 func NewHandlers() Handlers {
 	return Handlers{
 		Generate: func(_ context.Context, input GenerateInput) (*GenerateOutput, error) {
+			if err := spectext.RefuseDirectionChange(input); err != nil {
+				return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
+			}
+
 			if input.Kind != "delivery" {
 				return nil, fmt.Errorf("emitting %q: containerfile-gen fills the delivery cell only", input.Kind)
 			}

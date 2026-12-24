@@ -8,7 +8,7 @@
         - git -C remote commit --quiet --message one
         - mkdir directory
       takes: { address: SANDBOX/remote, path: deep/copy }
-      shows: [clone SANDBOX/remote to SANDBOX/directory/deep/copy]
+      shows: ["clone into SANDBOX/directory/deep/copy: SANDBOX/remote"]
       then:
         - { run: "cat directory/deep/copy/file", prints: one }
         - { run: "ls -A directory/deep state", prints: "directory/deep:\ncopy\n\nstate:\nlock" }
@@ -21,6 +21,20 @@
       refuses: "the run failed and every change was taken back: cloning SANDBOX/missing"
       then:
         - { run: "ls -A directory state", prints: "directory:\n\nstate:\nlock" }
+- name: a missing directory of the setting is a part of the list and goes away after a failed clone
+  calls:
+    - given: *remote
+      takes: { address: SANDBOX/remote, path: deep/copy }
+      shows: ["clone into SANDBOX/directory/deep/copy: SANDBOX/remote"]
+    - given: ["rm -rf directory"]
+      takes: { address: SANDBOX/missing, path: deep/copy }
+      refuses: "the run failed and every change was taken back: cloning SANDBOX/missing"
+      then:
+        - { run: "ls -A state; ls -d directory || true", prints: lock }
+    - takes: { address: SANDBOX/remote, path: deep/copy }
+      shows: ["create the directory SANDBOX/directory", "clone into SANDBOX/directory/deep/copy: SANDBOX/remote"]
+      then:
+        - { run: "cat directory/deep/copy/file", prints: one }
 - name: an address with a password is refused without its text
   calls:
     - given: *remote

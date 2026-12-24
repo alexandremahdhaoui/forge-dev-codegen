@@ -24,7 +24,11 @@ struct Place {
 
 impl Machines {
     fn new() -> Self {
-        let sandbox = Sandbox::empty(Sandbox::next_root());
+        Self::at(Sandbox::next_root())
+    }
+
+    fn at(root: PathBuf) -> Self {
+        let sandbox = Sandbox::empty(root);
         put(&sandbox.home.join(".bashrc"), 0o444, "old bashrc");
         put(&sandbox.home.join(".vimrc"), 0o444, "same vimrc");
         put(&sandbox.cron, 0o600, "0 5 * * * old\n");
@@ -83,8 +87,19 @@ impl Machines {
     }
 }
 
+#[test]
+fn a_sync_reaches_the_same_state_and_the_same_commit_on_the_real_disk_and_in_the_boxes() {
+    let real = places_at(Sandbox::root_on_the_real_disk());
+    let boxes = places_at(Sandbox::next_root());
+    assert_eq!((real.0, real.1, real.2.len()), (boxes.0, boxes.1, boxes.2.len()));
+}
+
 fn places() -> (Place, Place, Vec<String>) {
-    let machines = Machines::new();
+    places_at(Sandbox::next_root())
+}
+
+fn places_at(root: PathBuf) -> (Place, Place, Vec<String>) {
+    let machines = Machines::at(root);
     let before = machines.local();
     let trace = steps(machines.sync());
     let after = machines.local();
@@ -132,12 +147,15 @@ fn a_signal_to_the_program_and_to_git_at_a_random_time_never_ends_in_a_mixed_sta
         command.process_group(0);
         stop_at(command, 1).unwrap().0
     };
-    let machines = Machines::new();
-    let child = at_the_first_step(&machines);
-    let start = Instant::now();
-    go_on(child);
-    let longest = start.elapsed().as_micros() as u64 * 6;
-    machines.sandbox.delete();
+    let longest = one_and_a_half_times_the_median_of(|| {
+        let machines = Machines::new();
+        let child = at_the_first_step(&machines);
+        let start = Instant::now();
+        go_on(child);
+        let time = start.elapsed();
+        machines.sandbox.delete();
+        time
+    });
     let numbers: Vec<u64> = (0..300).collect();
     for signal in ["-INT", "-KILL"] {
         let results = Counts::<3>::new();
@@ -332,6 +350,20 @@ fn a_file_keeps_its_permissions_and_a_new_file_follows_the_umask_of_the_user() {
     assert_eq!(fs::read_to_string(machines.repository.join("files/.bashrc")).unwrap(), "bashrc from the other machine");
     assert_eq!((mode("files/.bashrc"), mode("files/.config/tmux.conf")), (0o600, 0o600));
     println!("REPORT permissions kept: 2");
+    machines.sandbox.delete();
+}
+
+#[test]
+fn only_a_file_that_comes_from_a_commit_is_shown_as_a_part_of_the_history() {
+    let machines = Machines::new();
+    let output = text(&finish(machines.sync()));
+    let files: Vec<&str> = output.lines().filter(|line| line.contains("mode_after: Some")).collect();
+    let tracked = |line: &&str| line.contains(" tracked\"");
+    assert!(files.iter().any(tracked) && !files.iter().all(tracked), "{output}");
+    for line in &files {
+        assert!(line.contains(&format!("from_history: {}", tracked(line))), "{line}");
+    }
+    println!("REPORT shown files with their origin: {}", files.len());
     machines.sandbox.delete();
 }
 

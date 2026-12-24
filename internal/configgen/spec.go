@@ -1,8 +1,11 @@
 package configgen
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"regexp"
 	"slices"
@@ -10,8 +13,10 @@ import (
 	"strconv"
 	"strings"
 
+	goyaml "gopkg.in/yaml.v3"
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -27,9 +32,11 @@ const (
 	TypeMap      Type = "map"
 )
 
+const SpecFile = "zz_generated_config_spec.yaml"
+
 const (
-	formatConfigFile = "config-file"
-	formatDuration   = "duration"
+	formatConfigFile = cellmanifest.FormatConfigFile
+	formatDuration   = cellmanifest.FormatDuration
 )
 
 type Condition struct {
@@ -50,12 +57,18 @@ type Key struct {
 	Required     bool
 	RequiredWhen *Condition
 	Secret       bool
+	Filled       bool
 	ConfigFile   bool
 	InFile       bool
+	Commands     []string
+	ArgumentOf   []string
+	Argument     bool
+	Hidden       bool
 }
 
 type Binary struct {
 	Name     string
+	Commands []string
 	Config   []Key
 	Resolved []Key
 }
@@ -70,6 +83,7 @@ type schema struct {
 	Type       string                     `json:"type"`
 	Properties map[string]json.RawMessage `json:"properties"`
 	Required   []string                   `json:"required"`
+	XCommands  []string                   `json:"x-commands"`
 }
 
 type property struct {
@@ -78,12 +92,15 @@ type property struct {
 	Description          string          `json:"description"`
 	Default              any             `json:"default"`
 	Enum                 []any           `json:"enum"`
+	MinLength            *int            `json:"minLength"`
 	Items                json.RawMessage `json:"items"`
 	AdditionalProperties json.RawMessage `json:"additionalProperties"`
 	XEnv                 string          `json:"x-env"`
 	XFlag                string          `json:"x-flag"`
 	XSecret              bool            `json:"x-secret"`
 	XRequiredWhen        json.RawMessage `json:"x-required-when"`
+	XCommands            []string        `json:"x-commands"`
+	XArgumentOf          []string        `json:"x-argument-of"`
 }
 
 type entry struct {
@@ -91,8 +108,10 @@ type entry struct {
 }
 
 var (
-	reference = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)\}`)
-	duration  = regexp.MustCompile(`^\d+(\.\d+)?(ns|us|ms|s|m|h)$`)
+	reference    = regexp.MustCompile(`\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+	duration     = regexp.MustCompile(`^\d+(\.\d+)?(ns|us|ms|s|m|h)$`)
+	variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	flagName     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 )
 
 func FromOpenAPI(doc []byte, binaryName string) (Binary, error) {
@@ -118,7 +137,12 @@ func FromOpenAPI(doc []byte, binaryName string) (Binary, error) {
 		}
 	}
 
-	return resolve(Binary{Name: binaryName, Config: keys})
+	b, err := resolve(Binary{Name: binaryName, Commands: spec.XCommands, Config: keys})
+	if err != nil {
+		return Binary{}, err
+	}
+
+	return b, checkCommands(b)
 }
 
 func specSchema(doc []byte) (schema, error) {
@@ -138,7 +162,7 @@ func specSchema(doc []byte) (schema, error) {
 	}
 
 	var spec schema
-	if err := decode(rawSpec, &spec); err != nil {
+	if err := Decode(rawSpec, &spec); err != nil {
 		return schema{}, fmt.Errorf("reading the Spec schema: %w", err)
 	}
 
@@ -151,12 +175,22 @@ func specSchema(doc []byte) (schema, error) {
 	return spec, nil
 }
 
-func decode(raw json.RawMessage, into any) error {
-	var present map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &present); err != nil {
-		return err
+func RefuseASecondDocument(doc []byte) error {
+	decoder := goyaml.NewDecoder(bytes.NewReader(doc))
+
+	var first, second goyaml.Node
+	if err := decoder.Decode(&first); err != nil {
+		return fmt.Errorf("parsing the document: %w", err)
 	}
 
+	if err := decoder.Decode(&second); !errors.Is(err, io.EOF) {
+		return fmt.Errorf("the file holds a second document after ---, one file is one document")
+	}
+
+	return nil
+}
+
+func Decode(raw json.RawMessage, into any) error {
 	known := []string{}
 	fields := reflect.TypeOf(into).Elem()
 
@@ -166,18 +200,139 @@ func decode(raw json.RawMessage, into any) error {
 
 	sort.Strings(known)
 
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &present); err != nil {
+		return wrongType("", err, known)
+	}
+
 	for _, name := range sortedNames(present) {
 		if !slices.Contains(known, name) {
 			return fmt.Errorf("unknown key %q, the keys are %s", name, strings.Join(known, ", "))
 		}
+	}
 
-		text := string(present[name])
-		if text == "null" || text == `""` && name != "default" {
-			return fmt.Errorf("key %q has no value", name)
+	for i := range fields.NumField() {
+		field := fields.Field(i)
+		name := field.Tag.Get("json")
+
+		if held, given := present[name]; given {
+			if err := checkType(name, held, field.Type); err != nil {
+				return err
+			}
+		}
+	}
+
+	for _, name := range sortedNames(present) {
+		if err := refuseNothing(name, present[name]); err != nil {
+			return err
 		}
 	}
 
 	return json.Unmarshal(raw, into)
+}
+
+func checkType(path string, raw json.RawMessage, wanted reflect.Type) error {
+	switch {
+	case wanted.Kind() == reflect.Map:
+		var entries map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &entries); err != nil {
+			return wrongType(path, err, nil)
+		}
+
+		for _, name := range sortedNames(entries) {
+			if err := checkEntryOf(path+"."+name, entries[name], wanted.Elem()); err != nil {
+				return err
+			}
+		}
+	case wanted.Kind() == reflect.Slice && wanted != reflect.TypeFor[json.RawMessage]():
+		var entries []json.RawMessage
+		if err := json.Unmarshal(raw, &entries); err != nil {
+			return wrongType(path, err, nil)
+		}
+
+		for i, entry := range entries {
+			if err := checkEntryOf(fmt.Sprintf("%s[%d]", path, i), entry, wanted.Elem()); err != nil {
+				return err
+			}
+		}
+	default:
+		if err := json.Unmarshal(raw, reflect.New(wanted).Interface()); err != nil {
+			return wrongType(path, err, nil)
+		}
+	}
+
+	return nil
+}
+
+func checkEntryOf(path string, raw json.RawMessage, wanted reflect.Type) error {
+	if wanted.Kind() == reflect.Interface {
+		return nil
+	}
+
+	if holdsNothing(raw) {
+		return fmt.Errorf("key %q has no value", path)
+	}
+
+	return checkType(path, raw, wanted)
+}
+
+func holdsNothing(raw json.RawMessage) bool {
+	var text string
+
+	return json.Unmarshal(raw, &text) == nil && strings.TrimSpace(text) == ""
+}
+
+func refuseNothing(name string, raw json.RawMessage) error {
+	if holdsNothing(raw) && (name != "default" || string(raw) == "null") {
+		return fmt.Errorf("key %q has no value", name)
+	}
+
+	if name == "default" {
+		return nil
+	}
+
+	switch string(raw) {
+	case "false":
+		return fmt.Errorf("key %q is false, a missing key means the same, so remove it", name)
+	case "[]":
+		return fmt.Errorf("%s lists no value", name)
+	default:
+		return nil
+	}
+}
+
+func wrongType(path string, err error, known []string) error {
+	var wrong *json.UnmarshalTypeError
+	if !errors.As(err, &wrong) {
+		return err
+	}
+
+	held := map[string]string{
+		"array": "a list", "bool": "a boolean", "object": "a map", "string": "a text",
+	}[wrong.Value]
+
+	if held == "" {
+		held = "a number"
+	}
+
+	if path == "" {
+		return fmt.Errorf("it holds %s, it takes a map with the keys %s", held, strings.Join(known, ", "))
+	}
+
+	taken := map[reflect.Kind]string{
+		reflect.Bool: "true", reflect.Int: "a whole number", reflect.Slice: "a list",
+	}[wrong.Type.Kind()]
+
+	switch {
+	case wrong.Type.Kind() == reflect.String && (held == "a boolean" || held == "a number"):
+		taken = "a text, so put it in quotes"
+	case wrong.Type.Kind() == reflect.String:
+		taken = "a text"
+	case taken == "":
+		taken = "a map"
+	}
+
+	return fmt.Errorf("key %q holds %s, it takes %s", path, held, taken)
 }
 
 func sortedNames[T any](from map[string]T) []string {
@@ -193,8 +348,20 @@ func sortedNames[T any](from map[string]T) []string {
 
 func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (Key, error) {
 	var p property
-	if err := decode(raw, &p); err != nil {
+	if err := Decode(raw, &p); err != nil {
 		return Key{}, err
+	}
+
+	if p.XEnv != "" && !variableName.MatchString(p.XEnv) {
+		return Key{}, fmt.Errorf("x-env %q is no name of an environment variable, use letters, digits and underscores", p.XEnv)
+	}
+
+	if p.XFlag != "" && !flagName.MatchString(p.XFlag) {
+		return Key{}, fmt.Errorf("x-flag %q is no name of a flag, use letters, digits and dashes", p.XFlag)
+	}
+
+	if p.XSecret && p.Format == formatConfigFile {
+		return Key{}, fmt.Errorf("format %s and x-secret exclude each other, an error about the file shows its path", formatConfigFile)
 	}
 
 	t, err := keyType(p)
@@ -215,10 +382,13 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 		Type:       t,
 		Flag:       p.XFlag,
 		Env:        p.XEnv,
-		Doc:        p.Description,
+		Doc:        OneLine(p.Description),
 		Required:   required,
 		Secret:     p.XSecret,
+		Filled:     p.MinLength != nil,
 		ConfigFile: p.Format == formatConfigFile,
+		Commands:   p.XCommands,
+		ArgumentOf: p.XArgumentOf,
 	}
 
 	if key.Flag == "" {
@@ -231,7 +401,7 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 
 	if p.XRequiredWhen != nil {
 		key.RequiredWhen = &Condition{}
-		if err := decode(p.XRequiredWhen, key.RequiredWhen); err != nil {
+		if err := Decode(p.XRequiredWhen, key.RequiredWhen); err != nil {
 			return Key{}, fmt.Errorf("reading x-required-when: %w", err)
 		}
 	}
@@ -253,6 +423,7 @@ func keyType(p property) (Type, error) {
 	}{
 		{"format", p.Format != "", "string"},
 		{"enum", p.Enum != nil, "string"},
+		{"minLength", p.MinLength != nil, "string"},
 		{"items", p.Items != nil, "array"},
 		{"additionalProperties", p.AdditionalProperties != nil, "object"},
 	} {
@@ -281,6 +452,10 @@ func stringType(p property) (Type, error) {
 	switch {
 	case p.Enum != nil && p.Format != "":
 		return "", fmt.Errorf("enum and format exclude each other")
+	case p.MinLength != nil && (p.Enum != nil || p.Format == formatDuration):
+		return "", fmt.Errorf("minLength generates nothing on an enum or a duration, both refuse an empty text")
+	case p.MinLength != nil && *p.MinLength != 1:
+		return "", fmt.Errorf("minLength %d generates nothing, minLength: 1 refuses an empty text", *p.MinLength)
 	case p.Enum != nil:
 		return TypeEnum, nil
 	case p.Format == formatDuration:
@@ -298,7 +473,7 @@ func checkEntry(raw json.RawMessage, missing, wrong string) error {
 	}
 
 	var e entry
-	if err := decode(raw, &e); err != nil {
+	if err := Decode(raw, &e); err != nil {
 		return fmt.Errorf("reading the entry type: %w", err)
 	}
 
@@ -310,10 +485,6 @@ func checkEntry(raw json.RawMessage, missing, wrong string) error {
 }
 
 func enumValues(raw []any) ([]string, error) {
-	if len(raw) == 0 {
-		return nil, fmt.Errorf("enum lists no value")
-	}
-
 	values, err := stringsOf("enum", raw)
 	if err != nil {
 		return nil, err
@@ -429,6 +600,10 @@ func defaultString(v any) (string, error) {
 }
 
 func checkDefault(key Key) error {
+	if key.Filled && key.Default == "" {
+		return fmt.Errorf("default %q is empty and minLength: 1 refuses an empty text", key.Default)
+	}
+
 	switch key.Type {
 	case TypeInt:
 		if _, err := strconv.ParseInt(key.Default, 10, 64); err != nil {
@@ -461,6 +636,10 @@ func checkAmong(key Key, earlier, all []Key) error {
 			return fmt.Errorf("the flag --%s already belongs to key %q", key.Flag, other.Name)
 		}
 
+		if fieldName(other.Name) == fieldName(key.Name) {
+			return fmt.Errorf("the field %s already belongs to key %q", fieldName(key.Name), other.Name)
+		}
+
 		if other.ConfigFile && key.ConfigFile {
 			return fmt.Errorf("format %s already belongs to key %q, a binary reads one config file", formatConfigFile, other.Name)
 		}
@@ -474,6 +653,10 @@ func checkAmong(key Key, earlier, all []Key) error {
 
 		if named.Type != TypeString {
 			return fmt.Errorf("default %q names %q, which is a key of type %s, a default names string keys only", key.Default, name, named.Type)
+		}
+
+		if named.Secret && !key.Secret {
+			return fmt.Errorf("default %q names %q, which carries x-secret, so this key needs x-secret as well", key.Default, name)
 		}
 	}
 

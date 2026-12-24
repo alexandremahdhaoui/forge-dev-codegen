@@ -1,0 +1,20 @@
+parameters:
+  codes: { type: array, items: { type: string }, x-secret: true, description: Secret codes of the guest }
+  configFile: { type: string, format: config-file, default: "{homeDir}/greeter.yaml", description: File that holds values for the parameters }
+  guests: { type: array, items: { type: string }, default: [], description: Names of the guests }
+  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
+  labels: { type: object, additionalProperties: { type: string }, x-secret: true, description: Secret labels of the guest }
+  name: { type: string, default: world, description: Name of the guest }
+  pin: { type: integer, x-secret: true, description: Secret number of the guest }
+  token: { type: string, x-secret: true, description: Secret text of the guest }
+commands:
+  greet:
+    description: Print everything about a guest
+    parameters: [codes, labels, name, pin, token]
+  invite:
+    description: Print the seat of each guest
+    arguments: [pin, name, guests]
+  ping:
+    description: Print one word
+errors:
+  guestHasNoName: the guest with the token "{token}" has no name

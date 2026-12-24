@@ -166,7 +166,7 @@ func (p Port) Provides(modulePrefix string) (cellmanifest.Port, []cellmanifest.A
 		})
 	}
 
-	return cellmanifest.Port{Trait: p.Name, Module: modulePrefix + "port::" + p.Snake}, adapters
+	return cellmanifest.Port{Trait: p.Name, Module: modulePrefix + "port::" + p.Snake, Infallible: p.Error == ""}, adapters
 }
 
 type SeededMethod struct {

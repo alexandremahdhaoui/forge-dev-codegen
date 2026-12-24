@@ -37,7 +37,18 @@ func TestAPackageAnswersItsLayersAndItsTargetDirectory(t *testing.T) {
 	t.Setenv("CARGO_TARGET_DIR", filepath.Join(root, "target"))
 
 	crate, err := Read(context.Background(), root)
-	if err != nil || !crate.IsPackage() || !crate.HasLayers() || crate.TargetDirectory != filepath.Join(root, "target") {
+	if err != nil || !crate.IsPackage() || !crate.HasLayers() || crate.BuildDirectory != filepath.Join(root, "target") {
+		t.Fatalf("got %+v, %v", crate, err)
+	}
+}
+
+func TestAPackageAnswersTheBuildDirectoryOfItsSettingsAndNotItsTargetDirectory(t *testing.T) {
+	root := manifest(t, "[workspace]\n\n[package]\nname = \"hello\"\n")
+	t.Setenv("CARGO_TARGET_DIR", filepath.Join(root, "target"))
+	t.Setenv("CARGO_BUILD_BUILD_DIR", filepath.Join(root, "build"))
+
+	crate, err := Read(context.Background(), root)
+	if err != nil || crate.BuildDirectory != filepath.Join(root, "build") {
 		t.Fatalf("got %+v, %v", crate, err)
 	}
 }

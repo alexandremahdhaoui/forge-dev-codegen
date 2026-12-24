@@ -39,6 +39,50 @@ fn a_finished_run_reaches_the_wanted_state_and_a_second_run_changes_nothing() {
 }
 
 #[test]
+fn a_run_and_a_recovery_take_the_same_steps_to_the_same_state_on_the_real_disk_and_in_the_boxes() {
+    let [real, boxes] = [Sandbox::root_on_the_real_disk, Sandbox::next_root].map(|next_root| {
+        let finished = Sandbox::at(next_root());
+        let trace: Vec<String> = steps(finished.apply())
+            .iter()
+            .map(|line| line.replace(&finished.root.display().to_string(), "ROOT"))
+            .map(|line| line.replace(|letter: char| letter.is_ascii_digit(), ""))
+            .collect();
+        let after = finished.everything();
+        finished.delete();
+        let recovered: Vec<Snapshot> = (1..=trace.len())
+            .step_by(7)
+            .map(|step| {
+                let sandbox = Sandbox::at(next_root());
+                kill_at(sandbox.apply(), step).unwrap();
+                assert_eq!(code(&finish(sandbox.recover())), 0);
+                let found = sandbox.everything();
+                sandbox.delete();
+                found
+            })
+            .collect();
+        (trace.len(), trace, after, recovered)
+    });
+    assert_eq!(real, boxes);
+    println!("REPORT the real disk and the boxes agree on {} steps and {} recoveries", real.0, real.3.len());
+}
+
+#[test]
+fn the_record_differs_from_the_disk_only_after_an_edit_or_a_removal() {
+    let sandbox = Sandbox::new();
+    finish(sandbox.apply());
+    let differing = |expected: &[&str]| {
+        let paths: Vec<String> = expected.iter().map(|name| sandbox.home.join(name).display().to_string()).collect();
+        let output = text(&finish(sandbox.command(&["differing"])));
+        assert!(output.lines().any(|line| line == format!("{paths:?}")), "{paths:?}\n{output}");
+    };
+    differing(&[]);
+    put(&sandbox.home.join(".bashrc"), 0o444, "edited");
+    fs::remove_file(sandbox.home.join(".local/bin/morning")).unwrap();
+    differing(&[".bashrc", ".local/bin/morning"]);
+    sandbox.delete();
+}
+
+#[test]
 fn the_list_shows_the_old_and_the_new_mode_of_every_file() {
     let sandbox = Sandbox::new();
     let output = text(&finish(sandbox.apply()));
@@ -128,14 +172,72 @@ fn an_error_at_each_step_goes_back_at_once() {
     println!("REPORT error at each step: refused or went back and finished later {:?}", cases.all());
 }
 
+fn without_a_home() -> Sandbox {
+    let mut sandbox = Sandbox::empty(Sandbox::next_root());
+    fs::remove_dir(&sandbox.home).unwrap();
+    sandbox.home = sandbox.root.join("users/one");
+    sandbox.list(&["managed\t0444\t.bashrc\tnew bashrc", "write\t0600\t.config/tmux/theme\tnew theme"]);
+    sandbox
+}
+
+fn files_of(sandbox: &Sandbox) -> Snapshot {
+    let mut found = snapshot(&sandbox.root);
+    found.remove("state/lock");
+    for (_, content) in found.values_mut() {
+        *content = content.replace(&sandbox.root.display().to_string(), "ROOT");
+    }
+    found
+}
+
+#[test]
+fn a_kill_or_an_error_at_each_step_without_a_home_directory_ends_in_the_state_before_or_after() {
+    let sandbox = without_a_home();
+    let before = files_of(&sandbox);
+    let list = text(&finish(sandbox.apply()));
+    let target = format!("action: \"create the directory\", target: \"{}\"", sandbox.home.display());
+    assert_eq!(list.lines().filter(|line| line.contains(&target)).count(), 1, "{list}");
+    let after = files_of(&sandbox);
+    sandbox.delete();
+    let sandbox = without_a_home();
+    let trace = steps(sandbox.apply());
+    assert_eq!(files_of(&sandbox), after);
+    assert_eq!(after["users/one/.config/tmux/theme"].1, "new theme");
+    sandbox.delete();
+    let commit = commit_step(&trace);
+    let mut cases: Vec<(usize, bool)> = all_steps(&trace).into_iter().map(|step| (step, true)).collect();
+    cases.extend(all_steps(&trace).into_iter().map(|step| (step, false)));
+    let results = Counts::<2>::new();
+    each(&cases, |&(step, kill)| {
+        let sandbox = without_a_home();
+        if kill {
+            kill_at(sandbox.apply(), step).unwrap();
+        } else {
+            let mut command = sandbox.apply();
+            command.env("FAIL_AT", step.to_string());
+            finish(command);
+        }
+        let output = finish(sandbox.recover());
+        let at = &trace[step - 1];
+        assert_eq!(code(&output), 0, "{at}: {}", text(&output));
+        let wanted = if step <= commit { &before } else { &after };
+        assert_eq!(&files_of(&sandbox), wanted, "{at}");
+        results.add(usize::from(step > commit));
+        sandbox.delete();
+    });
+    println!("REPORT kill and error without a home directory, before and after: {:?}", results.all());
+}
+
 #[test]
 fn a_kill_at_a_random_time_ends_in_the_state_before_or_after() {
     let (before, after, trace) = states();
-    let sandbox = Sandbox::new();
-    let start = Instant::now();
-    finish(sandbox.apply());
-    let longest = start.elapsed().as_micros() as u64 * 4;
-    sandbox.delete();
+    let longest = one_and_a_half_times_the_median_of(|| {
+        let sandbox = Sandbox::new();
+        let start = Instant::now();
+        finish(sandbox.apply());
+        let time = start.elapsed();
+        sandbox.delete();
+        time
+    });
     let numbers: Vec<u64> = (0..2000).collect();
     let cases = Counts::<4>::new();
     each(&numbers, |number| {
@@ -318,12 +420,15 @@ fn an_edit_of_the_cron_table_at_any_step_of_the_run_is_in_the_table_afterwards()
 
 #[test]
 fn a_save_at_a_random_time_during_the_run_is_at_its_place_afterwards() {
-    let sandbox = Sandbox::new();
-    let (child, _) = stop_at(sandbox.apply(), 1).unwrap();
-    let start = Instant::now();
-    go_on(child);
-    let longest = start.elapsed().as_micros() as u64 * 3;
-    sandbox.delete();
+    let longest = one_and_a_half_times_the_median_of(|| {
+        let sandbox = Sandbox::new();
+        let (child, _) = stop_at(sandbox.apply(), 1).unwrap();
+        let start = Instant::now();
+        go_on(child);
+        let time = start.elapsed();
+        sandbox.delete();
+        time
+    });
     let results = Counts::<6>::new();
     let numbers: Vec<u64> = (0..2000).collect();
     each(&numbers, |number| {

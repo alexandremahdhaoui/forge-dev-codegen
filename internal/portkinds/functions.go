@@ -181,7 +181,84 @@ func (k Kind) checkFunction() error {
 		return fmt.Errorf("its function is %q, a function is lowercase letters, digits and underscores with at least one setting in braces", k.Function)
 	}
 
+	if k.Undo != "" && len(k.Shows) == 0 {
+		return fmt.Errorf("it changes something and has no shows, shows holds the words that a command prints for this change")
+	}
+
+	if k.Undo == "" && k.Shows != nil {
+		return fmt.Errorf("it only reads, and shows belongs to a kind that changes something")
+	}
+
+	for _, words := range k.Shows {
+		if _, err := expand(words, names); err != nil {
+			return fmt.Errorf("shows: %w", err)
+		}
+	}
+
 	return k.checkFunctionTypes()
+}
+
+func (k Kind) checkShownWords() error {
+	places := map[string]string{}
+	for name := range k.Settings {
+		places[name] = "SANDBOX/" + name
+	}
+
+	seen := map[string]bool{}
+
+	for _, c := range k.functionCases {
+		for _, call := range c.Calls {
+			recognized := len(call.Shows) == 0
+
+			for _, words := range k.Shows {
+				wanted, err := expand(words, places)
+				if err != nil {
+					return fmt.Errorf("shows: %w", err)
+				}
+
+				if slices.ContainsFunc(call.Shows, func(line string) bool { return strings.HasPrefix(line, wanted) }) {
+					recognized = true
+					seen[words] = true
+				}
+			}
+
+			if !recognized {
+				return fmt.Errorf("case %q shows a change without the words %s of %s", c.Name, list(k.Shows), kindFile)
+			}
+		}
+	}
+
+	for _, words := range k.Shows {
+		if !seen[words] {
+			return fmt.Errorf("no case shows %q, which shows of %s promises", words, kindFile)
+		}
+	}
+
+	return nil
+}
+
+func (t Table) ShownWords(port CommandPort) []string {
+	return t.kinds[port.Kind].shownWords(port.Settings)
+}
+
+func (k Kind) shownWords(settings map[string]string) []string {
+	parameters := map[string]string{}
+	for setting, parameter := range settings {
+		parameters[setting] = "{" + parameter + "}"
+	}
+
+	words := []string{}
+
+	for _, pattern := range k.Shows {
+		text, err := expand(pattern, parameters)
+		if err != nil {
+			continue
+		}
+
+		words = append(words, text)
+	}
+
+	return words
 }
 
 func checkFunctionSetting(name string, setting Setting) error {
@@ -255,7 +332,7 @@ func (k Kind) checkFunctionCases() error {
 		}
 	}
 
-	return nil
+	return k.checkShownWords()
 }
 
 func (k Kind) checkFunctionCall(call FunctionCall) error {
@@ -389,11 +466,33 @@ func (t Table) resolveCommand(language string, command Command, parameters []Par
 			return commandPorts{}, fmt.Errorf("two ports lead to the function %s, first %s and then %s, a command names each function once", function.name, other, function.describe())
 		}
 
+		if err := refuseSharedWords(resolved.functions, function); err != nil {
+			return commandPorts{}, err
+		}
+
 		entries[function.name] = function.describe()
 		resolved.functions = append(resolved.functions, function)
 	}
 
 	return resolved, nil
+}
+
+func refuseSharedWords(earlier []portFunction, function portFunction) error {
+	for _, other := range earlier {
+		for _, first := range other.shownWords() {
+			for _, second := range function.shownWords() {
+				if strings.HasPrefix(first, second) || strings.HasPrefix(second, first) {
+					return fmt.Errorf("%s shows %q and %s shows %q, so nobody can tell the two changes apart", other.describe(), first, function.describe(), second)
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+func (f portFunction) shownWords() []string {
+	return f.kind.shownWords(f.parameters)
 }
 
 func (f portFunction) describe() string {
@@ -470,6 +569,10 @@ func checkParameter(port CommandPort, setting, format string, parameters []Param
 
 func (c CommandPorts) Changes() bool {
 	return slices.ContainsFunc(c.kinds, func(kind Kind) bool { return kind.Undo != "" })
+}
+
+func (c CommandPorts) KeepsRecord() bool {
+	return slices.ContainsFunc(c.kinds, func(kind Kind) bool { return kind.Undo == UndoKeep || kind.Undo == UndoRestore })
 }
 
 func (c CommandPorts) Command(name string) CommandUse {

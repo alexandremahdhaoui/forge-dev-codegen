@@ -1,10 +1,9 @@
 - name: a file that the tool wrote is changed again
   calls:
-    - given: ["mkdir directory"]
-      takes: { path: file, mode: "0644", content: first }
-      shows: ["create SANDBOX/directory/file: nothing becomes first"]
+    - takes: { path: file, mode: "0644", content: first }
+      shows: ["create the directory SANDBOX/directory", "create managed SANDBOX/directory/file: nothing becomes first"]
     - takes: { path: file, mode: "0644", content: second }
-      shows: ["change SANDBOX/directory/file: first becomes second"]
+      shows: ["change managed SANDBOX/directory/file: first becomes second"]
       then:
         - { run: "cat directory/file", prints: second }
         - { run: "stat -c %a state/written.json", prints: "600" }
@@ -21,12 +20,12 @@
       takes: { path: file, mode: "0644", content: same }
       shows: []
     - takes: { path: file, mode: "0644", content: new }
-      shows: ["change SANDBOX/directory/file: same becomes new"]
+      shows: ["change managed SANDBOX/directory/file: same becomes new"]
 - name: an edited file stays while the wanted content is the same and is refused when it changes
   calls:
     - given: ["mkdir directory"]
       takes: { path: file, mode: "0644", content: first }
-      shows: ["create SANDBOX/directory/file: nothing becomes first"]
+      shows: ["create managed SANDBOX/directory/file: nothing becomes first"]
     - given: ["printf edited > directory/file"]
       takes: { path: file, mode: "0644", content: first }
       shows: []

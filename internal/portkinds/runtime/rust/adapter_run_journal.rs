@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use {{ $.CratePath }}adapter::{{ . }};
 {{ end -}}
 use {{ .CratePath }}adapter::run_files::{self, Found, Place};
+use {{ .CratePath }}adapter::run_names::quoted_path;
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}port::run::RunError;
@@ -126,7 +127,7 @@ impl Plan {
         if current != known {
             return Err(edited_since_the_read(&place));
         }
-        self.change_file(place, current, Some(new));
+        self.change_file("", place, current, Some(new));
         Ok(())
     }
 
@@ -143,7 +144,7 @@ impl Plan {
             refuse_a_file_of_somebody_else(&place, &current, recorded)?;
         }
         self.written.insert(place.clone(), wanted);
-        self.change_file(place, current, Some(new));
+        self.change_file(" managed", place, current, Some(new));
         Ok(())
     }
 
@@ -154,7 +155,7 @@ impl Plan {
             refuse_a_file_of_somebody_else(&place, &current.fingerprint(), self.recorded.get(&place))?;
         }
         self.written.remove(&place);
-        self.change_file(place, current, None);
+        self.change_file(" managed", place, current, None);
         Ok(())
     }
 
@@ -169,7 +170,11 @@ impl Plan {
             mode: mode_that_follows(current.as_ref(), executable),
             content,
         });
-        self.change_file(place, current, new);
+        let shown = self.shown.len();
+        self.change_file(" tracked", place, current, new);
+        for change in &mut self.shown[shown..] {
+            change.from_history = true;
+        }
         Ok(())
     }
 
@@ -198,19 +203,39 @@ impl Plan {
     }
 
     pub fn finish(mut self) -> Result<Self, Cause> {
+        self.show_missing_directories()?;
         if self.written != self.recorded {
             let content = write_written_files(&self.written)?;
             let shown = self.shown.len();
             let place = Place::new(&self.state_dir, WRITTEN)?;
             self.refuse_a_second_change(&place)?;
             let old = self.record.take();
-            self.change_file(place, old, Some(FileVersion { mode: PRIVATE, content }));
+            self.change_file("", place, old, Some(FileVersion { mode: PRIVATE, content }));
             self.shown.truncate(shown);
         }
         Ok(self)
     }
 
-    fn change_file(&mut self, place: Place, old: Option<FileVersion>, new: Option<FileVersion>) {
+    fn places(&self) -> impl Iterator<Item = &Place> {
+        let keeps = self.keeps.iter().map(|(place, _)| place);
+        keeps.chain(self.files.iter().map(|change| &change.place))
+    }
+
+    fn show_missing_directories(&mut self) -> Result<(), Cause> {
+        let mut missing = BTreeSet::new();
+        for place in self.places() {
+            if !run_files::has_its_root(place)? {
+                missing.insert(quoted_path(place.root()));
+            }
+        }
+        let shown = missing
+            .into_iter()
+            .map(|directory| ShownChange::without_content("create the directory", directory));
+        self.shown.splice(0..0, shown);
+        Ok(())
+    }
+
+    fn change_file(&mut self, kind: &str, place: Place, old: Option<FileVersion>, new: Option<FileVersion>) {
         if old == new {
             return;
         }
@@ -220,10 +245,11 @@ impl Plan {
             _ => "change",
         };
         self.shown.push(ShownChange {
-            action: action.to_string(),
+            action: format!("{action}{kind}"),
             target: place.to_string(),
             before: old.as_ref().map(|old| old.content.clone()),
             after: new.as_ref().map(|new| new.content.clone()),
+            from_history: false,
             mode_before: old.as_ref().map(|old| old.mode),
             mode_after: new.as_ref().map(|new| new.mode),
         });
@@ -246,21 +272,20 @@ impl Plan {
 
     fn log(&self) -> Result<Log, Cause> {
         let time = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-        let places = self.keeps.iter().map(|(place, _)| place);
-        let mut directories = BTreeSet::new();
-        for place in places.clone().chain(self.files.iter().map(|change| &change.place)) {
+        let mut directories = BTreeMap::new();
+        for place in self.places() {
             for directory in place.directories_above() {
                 if run_files::exists(&directory)? {
                     break;
                 }
-                directories.insert(directory);
+                directories.insert(directory.path(), directory);
             }
         }
         Ok(Log {
             version: VERSION,
             run: format!("{TOOL}-{}", time.as_nanos()),
-            directories: directories.into_iter().collect(),
-            keeps: places.cloned().collect(),
+            directories: directories.into_values().collect(),
+            keeps: self.keeps.iter().map(|(place, _)| place.clone()).collect(),
             files: self
                 .files
                 .iter()
@@ -681,6 +706,16 @@ fn checksum(content: &[u8]) -> String {
         let _ = write!(text, "{byte:02x}");
         text
     })
+}
+
+pub fn files_that_differ_from_the_record(state_dir: &Path) -> Result<Vec<String>, Cause> {
+    let mut differing = Vec::new();
+    for (place, recorded) in written_files(state_dir, read_record(state_dir)?.as_ref())? {
+        if fingerprint(&place)? != Some(recorded) {
+            differing.push(place.to_string());
+        }
+    }
+    Ok(differing)
 }
 
 fn read_record(state_dir: &Path) -> Result<Option<FileVersion>, Cause> {

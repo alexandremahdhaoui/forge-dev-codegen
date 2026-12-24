@@ -114,7 +114,7 @@ func TestTestCodeHidesNoUseOfAnAdapter(t *testing.T) {
 				t.Fatalf("the use of the adapter passed: %+v", failures)
 			}
 
-			if messages := messagesOf(t, filepath.Join(root, "src", "controller.rs")); !strings.Contains(messages[0], `"level":"error"`) {
+			if messages := messagesOf(t, filepath.Join(root, "src", "controller.rs")); !strings.Contains(strings.Join(messages, "\n"), `"level":"error"`) {
 				t.Fatalf("the editor shows no error: %q", messages)
 			}
 		})
@@ -186,6 +186,65 @@ func TestTheFeaturesAreReadAsTOMLAndNotAsText(t *testing.T) {
 func TestTwoCopiesOfOneCrateThatShareATargetDirectoryHideNoError(t *testing.T) {
 	planted := crate(t, rustlayers.CargoFeatures(), useOfTheAdapter)
 	clean := crate(t, rustlayers.CargoFeatures(), "")
+
+	if failures, err := Check(context.Background(), clean); err != nil || len(failures) != 0 {
+		t.Fatalf("the clean copy failed: %v %+v", err, failures)
+	}
+
+	if failures, err := Check(context.Background(), planted); err != nil || len(failures) == 0 {
+		t.Fatalf("the planted copy passed: %v %+v", err, failures)
+	}
+}
+
+func TestTwoCopiesOfOneCrateThatShareATargetDirectoryCompileTheirLibrariesOnce(t *testing.T) {
+	library := t.TempDir()
+	for name, content := range map[string]string{
+		"Cargo.toml": strings.Replace(packageOfTheCrate, "hello", "shelf", 1),
+		"src/lib.rs": "pub struct Shelf;\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(library, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(library, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	features := fmt.Sprintf("\n[dependencies]\nshelf = { path = %q }\n", library) + rustlayers.CargoFeatures()
+	copies := []string{
+		crate(t, features, "pub fn first(_: shelf::Shelf) {}\n"),
+		crate(t, features, "pub fn second(_: shelf::Shelf) {}\n"),
+	}
+	target := os.Getenv("CARGO_TARGET_DIR")
+
+	for _, root := range copies {
+		if failures, err := Check(context.Background(), root); err != nil || len(failures) != 0 {
+			t.Fatalf("a clean copy failed: %v %+v", err, failures)
+		}
+	}
+
+	for _, run := range []string{"layer-types", "layer-controller", "layer-adapter", "layer-driver"} {
+		places := filepath.Join(target, "layer-check", run, "debug", ".fingerprint")
+
+		if found, err := filepath.Glob(filepath.Join(places, "shelf-*")); err != nil || len(found) != 1 {
+			t.Errorf("the run %s compiled the library %d times, want once: %v", run, len(found), err)
+		}
+
+		if found, err := filepath.Glob(filepath.Join(places, "hello-*")); err != nil || len(found) != 4 {
+			t.Errorf("the run %s keeps %d places for two copies in two forms, want 4: %v", run, len(found), err)
+		}
+	}
+}
+
+func TestTwoCopiesOfOneBuildScriptThatShareATargetDirectoryHideNoError(t *testing.T) {
+	planted := crate(t, rustlayers.CargoFeatures(), "")
+	clean := crate(t, rustlayers.CargoFeatures(), "")
+
+	for root, script := range map[string]string{planted: "fn main() {\n    planted\n}\n", clean: "fn main() {}\n"} {
+		if err := os.WriteFile(filepath.Join(root, "build.rs"), []byte(script), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	if failures, err := Check(context.Background(), clean); err != nil || len(failures) != 0 {
 		t.Fatalf("the clean copy failed: %v %+v", err, failures)

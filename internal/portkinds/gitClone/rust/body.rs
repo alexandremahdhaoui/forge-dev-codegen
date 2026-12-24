@@ -24,8 +24,8 @@ impl Keep for GitCloneChange {
 
     fn show(&self) -> ShownChange {
         let path = self.directory.join(&self.request.path);
-        let target = format!("{} to {}", quoted(&self.request.address), quoted_path(&path));
-        ShownChange::without_content("clone", target)
+        let target = format!("{}: {}", quoted_path(&path), quoted(&self.request.address));
+        ShownChange::without_content("clone into", target)
     }
 
     fn add(&self, programs: &Programs, hidden: &Place) -> Result<(), Cause> {

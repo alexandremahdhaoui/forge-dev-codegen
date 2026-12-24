@@ -40,6 +40,7 @@ pub struct ShownChange {
     pub target: String,
     pub before: Option<Vec<u8>>,
     pub after: Option<Vec<u8>>,
+    pub from_history: bool,
     pub mode_before: Option<u32>,
     pub mode_after: Option<u32>,
 }
@@ -51,6 +52,7 @@ impl ShownChange {
             target: target.into(),
             before: None,
             after: None,
+            from_history: false,
             mode_before: None,
             mode_after: None,
         }

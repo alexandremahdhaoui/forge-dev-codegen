@@ -7,6 +7,15 @@
         - { run: "cat directory/deep/file", prints: hello }
         - { run: "stat -c %a directory/deep/file", prints: "600" }
         - { run: "ls -A state directory/deep", prints: "directory/deep:\nfile\n\nstate:\nlock" }
+- name: a missing directory of the setting is a part of the list
+  calls:
+    - takes: { path: deep/file, mode: "0600", content: hello }
+      shows: ["create the directory SANDBOX/directory", "create SANDBOX/directory/deep/file: nothing becomes hello"]
+      then:
+        - { run: "cat directory/deep/file", prints: hello }
+        - { run: "stat -c %F directory", prints: directory }
+    - takes: { path: deep/file, mode: "0600", content: hello, known: { mode: "0600", content: hello } }
+      shows: []
 - name: a file that somebody else wrote is replaced and a second run changes nothing
   calls:
     - given: ["mkdir directory", "printf old > directory/file", "chmod 0644 directory/file"]

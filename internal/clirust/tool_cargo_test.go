@@ -1,0 +1,895 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package clirust_test
+
+import (
+	"bufio"
+	"bytes"
+	"errors"
+	"io/fs"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+)
+
+const (
+	memoDescription = "Keep one short text for each day"
+	memoToken       = "a-token-of-the-test"
+)
+
+func write(t *testing.T, root, path, content string) {
+	t.Helper()
+
+	file := filepath.Join(root, path)
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatalf("creating the directory of %s: %v", path, err)
+	}
+
+	if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+		t.Fatalf("writing %s: %v", path, err)
+	}
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading %s: %v", path, err)
+	}
+
+	return string(content)
+}
+
+func memoCrate(t *testing.T) string {
+	t.Helper()
+
+	const demo = "../../demo/memo"
+
+	server, err := restrust.Generate([]byte(read(t, filepath.Join(demo, "api", "memo.v1.yaml"))), restrust.Options{Service: "memo"})
+	if err != nil {
+		t.Fatalf("generating the server cell: %v", err)
+	}
+
+	root := t.TempDir()
+
+	for _, path := range []string{
+		"Cargo.toml", "wiring.yaml", "src/cli/cli.yaml", "e2e/zz_generated_cases.rs", "src/cli/controller/show_controller.rs",
+		"src/cli/controller/write_controller.rs", "src/rest/controller/memo_controller.rs",
+	} {
+		write(t, root, path, read(t, filepath.Join(demo, path)))
+	}
+
+	return toolCrate(t, root, "memo", strings.Replace(memoDescription, " ", "\n", 1), server)
+}
+
+func toolCrate(t *testing.T, root, name, description string, server []restrust.File) string {
+	t.Helper()
+
+	if err := os.CopyFS(root, os.DirFS(filepath.Join("testdata", name))); err != nil {
+		t.Fatalf("copying the test tool: %v", err)
+	}
+
+	commands, err := clirust.Generate([]byte(read(t, filepath.Join(root, "src", "cli", "cli.yaml"))), clirust.Options{
+		Tool:        name,
+		Description: description,
+		SrcDir:      filepath.Join(root, "src", "cli"),
+	})
+	if err != nil {
+		t.Fatalf("generating the command cell: %v", err)
+	}
+
+	for _, f := range commands {
+		write(t, root, filepath.Join("src", "cli", f.Path), f.Content)
+	}
+
+	for _, f := range server {
+		write(t, root, filepath.Join("src", "rest", f.Path), f.Content)
+	}
+
+	cells := []string{"cli"}
+	if server != nil {
+		cells = append(cells, "rest")
+	}
+
+	for _, cell := range cells {
+		write(t, root, filepath.Join("src", cell, hexrust.CellConfigFile), "name: "+name+"\n")
+	}
+
+	skeleton, err := hexrust.Generate(hexrust.Options{
+		Service: name,
+		SrcDir:  root,
+		Cells:   cells,
+		Wiring:  []byte(read(t, filepath.Join(root, "wiring.yaml"))),
+	})
+	if err != nil {
+		t.Fatalf("generating main: %v", err)
+	}
+
+	for _, f := range skeleton {
+		write(t, root, f.Path, f.Content)
+
+		if f.Path != hexrust.ConfigSpecFile {
+			continue
+		}
+
+		keys, err := configgen.FromOpenAPI([]byte(f.Content), name)
+		if err != nil {
+			t.Fatalf("reading the config spec: %v\n%s", err, f.Content)
+		}
+
+		loader, err := configgen.Emit(configgen.LangRust, "config", keys)
+		if err != nil {
+			t.Fatalf("generating the config loader: %v", err)
+		}
+
+		write(t, root, filepath.Join("src", "config", loader.Path), loader.Content)
+	}
+
+	return root
+}
+
+func cargo(t *testing.T, root string, args ...string) string {
+	t.Helper()
+
+	program, err := exec.LookPath("cargo")
+	if err != nil {
+		t.Skip("cargo is not on PATH")
+	}
+
+	cmd := exec.Command(program, args...)
+	cmd.Dir = root
+
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("cargo %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+
+	return string(out)
+}
+
+type memo struct {
+	binary string
+	home   string
+	env    []string
+}
+
+func buildMemo(t *testing.T) memo {
+	t.Helper()
+
+	return memo{binary: filepath.Join(build(t, memoCrate(t)), "memo")}
+}
+
+func build(t *testing.T, root string) string {
+	t.Helper()
+
+	t.Setenv("CARGO_TARGET_DIR", filepath.Join(root, "target"))
+	cargo(t, root, "clippy", "--all-targets", "--", "-D", "warnings")
+
+	if out := cargo(t, root, "build"); strings.Contains(out, "warning") {
+		t.Fatalf("the test tool builds with a warning\n%s", out)
+	}
+
+	cargo(t, root, "test")
+
+	return filepath.Join(root, "target", "debug")
+}
+
+func (m memo) inNewHome(t *testing.T) memo {
+	t.Helper()
+
+	m.home = t.TempDir()
+
+	for _, directory := range []string{"memos", "other"} {
+		if err := os.Mkdir(filepath.Join(m.home, directory), 0o755); err != nil {
+			t.Fatalf("creating a directory for the memos: %v", err)
+		}
+	}
+
+	return m
+}
+
+func (m memo) keep(t *testing.T, name, content string) {
+	t.Helper()
+
+	write(t, m.home, filepath.Join("memos", name), content)
+
+	if err := os.Chmod(filepath.Join(m.home, "memos", name), 0o600); err != nil {
+		t.Fatalf("setting the mode of %s: %v", name, err)
+	}
+}
+
+func (m memo) command(args ...string) *exec.Cmd {
+	cmd := exec.Command(m.binary, args...)
+	cmd.Dir = m.home
+	cmd.Env = append([]string{
+		"HOME=" + m.home,
+		"PATH=" + os.Getenv("PATH"),
+		"MEMO_API_TOKEN=" + memoToken,
+		"MEMO_SQLITE_PATH=" + filepath.Join(m.home, "memo.db"),
+	}, m.env...)
+
+	return cmd
+}
+
+type result struct {
+	out  string
+	err  string
+	code int
+}
+
+func (m memo) run(t *testing.T, answer string, args ...string) result {
+	t.Helper()
+
+	cmd := m.command(args...)
+	cmd.Stdin = strings.NewReader(answer)
+
+	var out, errs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errs
+
+	err := cmd.Run()
+
+	var exited *exec.ExitError
+	if err != nil && !errors.As(err, &exited) {
+		t.Fatalf("starting memo %v: %v", args, err)
+	}
+
+	t.Logf("$ memo %s\n%s%s[exit code %d]", strings.Join(args, " "), out.String(), errs.String(), cmd.ProcessState.ExitCode())
+
+	return result{
+		out:  strings.ReplaceAll(out.String(), m.home, "HOME"),
+		err:  strings.ReplaceAll(errs.String(), m.home, "HOME"),
+		code: cmd.ProcessState.ExitCode(),
+	}
+}
+
+func (r result) check(t *testing.T, code int, out, errs string) {
+	t.Helper()
+
+	if r.code != code || r.out != out || r.err != errs {
+		t.Fatalf("exit code %d, want %d\nstdout\n%s\nwant\n%s\nstderr\n%s\nwant\n%s", r.code, code, r.out, out, r.err, errs)
+	}
+}
+
+func (m memo) serve(t *testing.T) string {
+	t.Helper()
+
+	cmd := m.command("serve", "--rest-addr", "127.0.0.1:0")
+	cmd.Stderr = os.Stderr
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("reading the output of the server: %v", err)
+	}
+
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("starting the server: %v", err)
+	}
+
+	stop := time.AfterFunc(time.Minute, func() { _ = cmd.Process.Kill() })
+
+	t.Cleanup(func() {
+		stop.Stop()
+
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+
+	line, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil {
+		t.Fatalf("waiting for the address of the server: %v", err)
+	}
+
+	return "127.0.0.1:" + strings.TrimSpace(strings.TrimPrefix(line, "LISTENING "))
+}
+
+func TestADriverSeesOnlyControllersAndAControllerSeesNoDriver(t *testing.T) {
+	cell := filepath.Join(memoCrate(t), "src", "cli")
+
+	for files, hidden := range map[string][]string{
+		"driver/*.rs":                              {"port", "adapter"},
+		"controller/*.rs":                          {"driver", "adapter"},
+		"controller/zz_generated_*_port.rs":        {"driver", "adapter", "port"},
+		"controller/zz_generated_changes.rs":       {"driver", "adapter", "port"},
+		"controller/zz_generated_command_error.rs": {"driver", "adapter", "port"},
+		"port/*.rs":                                {"driver", "controller", "adapter"},
+		"types/*.rs":                               {"driver", "controller", "adapter", "port"},
+	} {
+		found, err := filepath.Glob(filepath.Join(cell, files))
+		if err != nil || len(found) == 0 {
+			t.Fatalf("listing %s: %v, found %v", files, err, found)
+		}
+
+		for _, file := range found {
+			for _, layer := range hidden {
+				if strings.Contains(read(t, file), "::"+layer+"::") {
+					t.Errorf("%s names the layer %s", file, layer)
+				}
+			}
+		}
+	}
+
+	for _, file := range []string{"zz_generated_changes.rs", "zz_generated_show_driver.rs"} {
+		for _, line := range strings.Split(read(t, filepath.Join(cell, "driver", file)), "\n") {
+			if strings.Contains(line, "::controller::") && (strings.Contains(line, "_impl") || strings.Contains(line, "_run")) {
+				t.Errorf("the driver %s uses more than the trait of a controller: %s", file, line)
+			}
+		}
+	}
+}
+
+func TestAControllerRefusesOnlyWithADeclaredError(t *testing.T) {
+	root := memoCrate(t)
+	t.Setenv("CARGO_TARGET_DIR", filepath.Join(root, "target"))
+	cargo(t, root, "check", "--lib")
+
+	const (
+		controller = "src/cli/controller/show_controller.rs"
+		start      = "        let path = "
+	)
+
+	own := read(t, filepath.Join(root, controller))
+
+	for name, plant := range map[string]string{
+		"a variant with a free text":  `CommandError::Refused("the title is too long".to_string())`,
+		"a value with a free text":    `CommandError("the title is too long".to_string())`,
+		"a wrapper with a free text":  `CommandError::failed("the title is too long", std::fmt::Error)`,
+		"an error of another library": `CommandError::from(std::io::Error::other("the title is too long"))`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			write(t, root, controller, strings.Replace(own, start, "        if input.title.len() > 9 {\n            return Err("+plant+");\n        }\n\n"+start, 1))
+
+			cmd := exec.Command("cargo", "check", "--lib")
+			cmd.Dir = root
+
+			out, err := cmd.CombinedOutput()
+			if err == nil {
+				t.Fatalf("a controller refuses with a text that no case has to prove: %s", plant)
+			}
+
+			if !strings.Contains(string(out), controller) {
+				t.Fatalf("the refusal comes from another file\n%s", out)
+			}
+		})
+	}
+}
+
+func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
+	tool := buildMemo(t)
+
+	t.Run("a command reads what the server stored", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		address := m.serve(t)
+
+		answer, err := http.Post("http://"+address+"/memos", "application/json", strings.NewReader(`{"id":"today","text":"from the server"}`))
+		if err != nil {
+			t.Fatalf("calling the server: %v", err)
+		}
+
+		_ = answer.Body.Close()
+
+		if answer.StatusCode != http.StatusCreated {
+			t.Fatalf("the server answered %s", answer.Status)
+		}
+
+		m.run(t, "", "show").check(t, 0, "from the server\n", "")
+	})
+
+	const (
+		firstList = "create HOME/memos/today.txt\n  + buy bread\n  + tags: shop\n  + token: hidden\n" +
+			"create HOME/memos/list.txt\n  + today\n"
+		question = "Perform these changes? [y/N] "
+	)
+
+	words := []string{"--text", "buy bread", "--tags", "shop"}
+	first := append([]string{"write"}, words...)
+
+	t.Run("a preview prints the list and changes nothing", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.run(t, "", append([]string{"preview"}, words...)...).check(t, 0, firstList, "")
+		m.holds(t)
+	})
+
+	t.Run("a yes performs the list, a second run finds nothing to do and a change shows its lines", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.run(t, "y\n", first...).check(t, 0, firstList+question+"Done\n", "")
+
+		if got := read(t, filepath.Join(m.home, "memos", "today.txt")); got != "buy bread\ntags: shop\ntoken: "+memoToken+"\n" {
+			t.Fatalf("the memo holds %q", got)
+		}
+
+		m.run(t, "", first...).check(t, 0, "Nothing to do\n", "")
+		m.run(t, "", "write", "--force", "--mood=loud", "--text", "buy bread", "--tags", "shop").check(t, 0,
+			"change HOME/memos/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + 1 line is hidden, because the command reads a secret\nDone\n", "")
+		m.run(t, "", "show").check(t, 0, "BUY BREAD\ntags: shop\ntoken: "+memoToken+"\n", "")
+	})
+
+	t.Run("a no and a missing answer change nothing", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.run(t, "n\n", first...).check(t, 1, firstList+question, "memo: Nothing changed: the answer was no\n")
+		m.run(t, "", first...).check(t, 1, firstList+question, "memo: Nothing changed: the question got no answer, --force skips the question\n")
+		m.holds(t, ".local/state/memo/lock")
+	})
+
+	t.Run("a controller and a port refuse before the question", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.run(t, "", "write", "--text=").check(t, 1, "", "memo: Nothing changed: the memo \"today\" has no text\n")
+
+		escape := m.run(t, "", "write", "--text=a", "--title=../../escape")
+		if escape.code != 1 || escape.out != "" || !strings.HasPrefix(escape.err, "memo: Nothing changed: calling read_file_in_memo_dir: ") {
+			t.Fatalf("a path outside of the directory gives %+v", escape)
+		}
+
+		m.holds(t, ".local/state/memo/lock")
+	})
+
+	t.Run("a config file and a variable and a flag fill one parameter in this order", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		write(t, m.home, ".config/memo/config.yaml", "text: from the file\ntags: [a, b]\nmemoDir: "+m.home+"/other\n")
+		m.run(t, "", "write", "--force").check(t, 0,
+			"create HOME/other/today.txt\n  + from the file\n  + tags: a b\n  + token: hidden\ncreate HOME/other/list.txt\n  + today\nDone\n", "")
+
+		m.env = []string{"MEMO_TEXT=from the variable", "MEMO_TAGS=c,d"}
+		m.run(t, "", "preview", "--title=new").check(t, 0,
+			"create HOME/other/new.txt\n  + from the variable\n  + tags: c d\n  + token: hidden\n"+
+				"change HOME/other/list.txt\n  + 1 line is hidden, because the command reads a secret\n", "")
+		m.run(t, "", "preview", "--title=new", "--text=from the flag", "--tags=c", "--tags=d").check(t, 0,
+			"create HOME/other/new.txt\n  + from the flag\n  + tags: c d\n  + token: hidden\n"+
+				"change HOME/other/list.txt\n  + 1 line is hidden, because the command reads a secret\n", "")
+	})
+
+	t.Run("the list never shows the old secret of a file", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.keep(t, "today.txt", "buy bread\ntags: shop\ntoken: old-secret\n")
+		m.run(t, "", append([]string{"preview"}, words...)...).check(t, 0,
+			"change HOME/memos/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + 1 line is hidden, because the command reads a secret\n"+
+				"create HOME/memos/list.txt\n  + today\n", "")
+	})
+
+	t.Run("the list names a change of the mode", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.keep(t, "list.txt", "today\n")
+		m.keep(t, "today.txt", "buy bread\ntags: shop\ntoken: "+memoToken+"\n")
+
+		if err := os.Chmod(filepath.Join(m.home, "memos", "today.txt"), 0o644); err != nil {
+			t.Fatalf("setting the mode: %v", err)
+		}
+
+		const list = "change HOME/memos/today.txt\n  the mode changes from 644 to 600\n"
+
+		m.run(t, "", append([]string{"preview"}, words...)...).check(t, 0, list, "")
+		m.run(t, "", first...).check(t, 1, list+"Perform this change? [y/N] ",
+			"memo: Nothing changed: the question got no answer, --force skips the question\n")
+	})
+
+	t.Run("the list names a change of the line endings and of the last line break", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.keep(t, "list.txt", "today\n")
+
+		for content, want := range map[string]string{
+			"buy bread\r\ntags: shop\r\ntoken: " + memoToken + "\r\n": "  the line endings change from CRLF to LF\n",
+			"buy bread\r\ntags: shop\ntoken: " + memoToken + "\n":     "  the line endings change from a mix of CRLF and LF to LF\n",
+			"buy bread\ntags: shop\ntoken: " + memoToken:              "  the last line gets a line break\n",
+		} {
+			m.keep(t, "today.txt", content)
+
+			if got := m.run(t, "", append([]string{"preview"}, words...)...); got.out != "change HOME/memos/today.txt\n"+want {
+				t.Errorf("got\n%s\nwant\n%s", got.out, want)
+			}
+		}
+	})
+
+	t.Run("a stopped run warns before a memo and before a preview", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		write(t, m.home, "memos/today.txt", "a\n")
+		write(t, m.home, ".local/state/memo/run.swap", "{}")
+
+		const warning = "a run stopped before its end, and the next command that changes something recovers it\n"
+
+		m.run(t, "", "show").check(t, 0, "a\n", warning)
+
+		if got := m.run(t, "", append([]string{"preview"}, words...)...); got.code != 0 || got.err != warning {
+			t.Errorf("the preview gives %+v", got)
+		}
+	})
+
+	t.Run("a word that is not UTF-8 is refused by name and never printed", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.run(t, "", "write", "--api-token=typed-secret\xff").check(t, 2, "", "memo: the value of --api-token is not UTF-8 text\n")
+		m.run(t, "", "write", "--api-token", "typed-secret\xff").check(t, 2, "", "memo: the value of --api-token is not UTF-8 text\n")
+		m.run(t, "", "write", "typed-secret\xff").check(t, 2, "", "memo: the argument 2 is not UTF-8 text\n")
+
+		m.env = []string{"MEMO_API_TOKEN=typed-secret\xff"}
+		m.run(t, "", first...).check(t, 1, "", "memo: loading the configuration: reading apiToken from MEMO_API_TOKEN: the value is not UTF-8 text\n")
+	})
+
+	t.Run("an empty directory and an empty secret are refused by name", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.run(t, "", "write", "--api-token=").check(t, 1, "",
+			"memo: loading the configuration: reading apiToken from --api-token: the value is empty\n")
+
+		m.env = []string{"HOME="}
+		m.run(t, "", "show").check(t, 1, "",
+			"memo: loading the configuration: reading homeDir from HOME: the value is empty\n")
+	})
+
+	t.Run("a wrong or missing value names its parameter, its flag and its variable", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.env = []string{"MEMO_MOOD="}
+		m.run(t, "", first...).check(t, 1, "", "memo: loading the configuration: reading mood from MEMO_MOOD: parsing mood hidden: the values are calm, loud\n")
+		m.env = nil
+		m.run(t, "", "write").check(t, 1, "",
+			"memo: loading the configuration: resolving text: set it with --text, MEMO_TEXT or the config file\n")
+	})
+
+	t.Run("only the flag --force skips the question", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.env = []string{"MEMO_FORCE=true", "MEMO_YES=true"}
+		m.run(t, "", first...).check(t, 1, firstList+question, "memo: Nothing changed: the question got no answer, --force skips the question\n")
+
+		for _, wrong := range []string{"--force=true", "--force=false", "--yes"} {
+			if got := m.run(t, "", append(first, wrong)...); got.code != 2 || got.out != "" {
+				t.Errorf("the flag %s gives %+v", wrong, got)
+			}
+		}
+
+		for _, name := range []string{"preview", "show"} {
+			if got := m.run(t, "", name, "--force"); got.code != 2 {
+				t.Errorf("the command %s asks nothing, and --force gives %+v", name, got)
+			}
+		}
+
+		write(t, m.home, ".config/memo/config.yaml", "force: true\n")
+
+		if got := m.run(t, "", first...); got.code != 1 || got.out != "" || !strings.Contains(got.err, `.config/memo/config.yaml": entry "force": the entries are apiToken, `) {
+			t.Errorf("the entry force of the config file gives %+v", got)
+		}
+	})
+
+	t.Run("every entry of the config file is spelled in camel case", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		write(t, m.home, ".config/memo/config.yaml", "memoDir: "+m.home+"/other\nmemoStore: disk\n")
+		m.run(t, "", "show").check(t, 1, "", "memo: building MemoStore: \"disk\" names no adapter, the adapters are memory, sqlite\n")
+
+		write(t, m.home, ".config/memo/config.yaml", "memo_store: disk\n")
+
+		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `entry "memo_store": the entries are apiToken, driverRest, memoDir, memoStore, memoryCapacity, mood, restAddr, sqlitePath, `) {
+			t.Errorf("the other spelling gives %+v", got)
+		}
+	})
+
+	t.Run("a relative directory is read from the current directory", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.run(t, "", "write", "--force", "--text=a", "--memo-dir=near", "--state-dir=state").check(t, 0,
+			"create the directory HOME/near\ncreate HOME/near/today.txt\n  + a\n  + tags: \n  + token: hidden\ncreate HOME/near/list.txt\n  + today\nDone\n", "")
+
+		if got := read(t, filepath.Join(m.home, "near", "list.txt")); got != "today\n" {
+			t.Fatalf("the list of the relative directory holds %q", got)
+		}
+
+		m.run(t, "", "preview", "--text=a", "--memo-dir=").check(t, 1, "",
+			"memo: loading the configuration: reading memoDir from --memo-dir: the value is empty\n")
+	})
+
+	t.Run("no wrong word prints the secret", func(t *testing.T) {
+		m := tool.inNewHome(t)
+
+		for _, words := range [][]string{
+			{"write", "--api-token", "typed-secret", "typed-secret"},
+			{"write", "--api-tokn=typed-secret"},
+			{"write", "--api-tokn", "typed-secret"},
+			{"--api-token=typed-secret", "write"},
+			{"--api-token", "typed-secret", "write"},
+			{"write", "--api-token=typed-secret", "--mood=typed-secret", "--text=a"},
+			{"write", "--api-token=typed-secret", "--force=typed-secret"},
+			{"write", "--api-token=typed-secret", "--help=typed-secret"},
+			{"write", "--api-token=typed-secret", "--text=a", "--mood=wrong"},
+			{"write", "--api-token=typed-secret", "--text"},
+			{"write", "--api-token=typed-secret", "--text=a", "--title=../typed-secret"},
+		} {
+			if got := m.run(t, "", words...); got.code == 0 || strings.Contains(got.out+got.err, "typed-secret") {
+				t.Errorf("memo %v gives %+v", words, got)
+			}
+		}
+
+		m.holds(t, ".local/state/memo/lock")
+	})
+
+	t.Run("a command takes a word without a flag, and the flag of this word does not exist", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.keep(t, "friday.txt", "call the bank\n")
+		m.run(t, "", "show", "friday").check(t, 0, "call the bank\n", "")
+
+		if got := m.run(t, "", "show", "--title=friday"); got.code != 2 || !strings.Contains(got.err, "unexpected argument '--title' found") {
+			t.Errorf("the flag of an argument gives %+v", got)
+		}
+	})
+
+	t.Run("the flag --force takes no word and stands before or after a list", func(t *testing.T) {
+		m := memo{binary: filepath.Join(filepath.Dir(tool.binary), "examples", "parser"), home: t.TempDir()}
+
+		const refused = "keys: --force takes no value, so the word false behind it is unclear, leave --force out to get the question, or put -- before false\n"
+
+		for _, test := range []struct {
+			words     []string
+			code      int
+			out, errs string
+		}{
+			{[]string{"put", "ada", "a", "b"}, 0, "put [\"--owner=ada\", \"--notes=a\", \"--notes=b\"] false\n", ""},
+			{[]string{"put", "--force", "ada", "a", "b"}, 0, "put [\"--owner=ada\", \"--notes=a\", \"--notes=b\"] true\n", ""},
+			{[]string{"put", "ada", "a", "b", "--force"}, 0, "put [\"--owner=ada\", \"--notes=a\", \"--notes=b\"] true\n", ""},
+			{[]string{"put", "ada", "false", "--force"}, 0, "put [\"--owner=ada\", \"--notes=false\"] true\n", ""},
+			{[]string{"put", "ada", "--force", "--", "false"}, 0, "put [\"--owner=ada\", \"--notes=false\"] true\n", ""},
+			{[]string{"put", "ada", "a", "--force", "false"}, 2, "", refused},
+			{[]string{"put", "--force", "false"}, 2, "", refused},
+		} {
+			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)
+		}
+	})
+
+	t.Run("a wrong word is refused by name", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.run(t, "", "shwo").check(t, 2, "", "memo: unknown command \"shwo\", --help lists the commands\n")
+
+		if got := m.run(t, "", "show", "today", "extra"); got.code != 2 || !strings.Contains(got.err, "unexpected argument 'extra'") {
+			t.Errorf("a stray word gives %+v", got)
+		}
+	})
+
+	t.Run("the help names every command, parameter, variable and default", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.run(t, "", "--help").check(t, 0, memoDescription+`
+
+Usage: memo <COMMAND>
+
+Commands:
+  preview  Print the changes of write and change nothing
+  show     Print a memo of the directory or of the server
+  write    Write a memo into the directory
+  serve    Start the servers
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version
+`, "")
+		m.run(t, "", "--version").check(t, 0, "memo 1.2.3\n", "")
+		m.run(t, "", "write", "--help").check(t, 0, `Write a memo into the directory
+
+Usage: memo write [OPTIONS]
+
+Options:
+      --api-token <TEXT>       Token that the memo carries [env: MEMO_API_TOKEN] [required]
+      --config-file <FILE>     File that holds values for the parameters [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]
+      --home-dir <DIRECTORY>   Home directory of the user [env: HOME] [required]
+      --memo-dir <DIRECTORY>   Directory that holds the memos [env: MEMO_MEMO_DIR] [default: {homeDir}/memos]
+      --mood <calm|loud>       Way to write the text [env: MEMO_MOOD] [default: calm]
+      --state-dir <DIRECTORY>  Directory that holds the lock, the log and the list of written files [env: MEMO_STATE_DIR] [default: {homeDir}/.local/state/memo]
+      --tags <TEXT>            Words that help to find the memo [repeat the flag for more entries] [env: MEMO_TAGS] [default: empty]
+      --text <TEXT>            Text of the memo [env: MEMO_TEXT] [required]
+      --title <TEXT>           Name of the memo [env: MEMO_TITLE] [default: today]
+      --force                  Perform the changes without the question
+  -h, --help                   Print help
+`, "")
+	})
+}
+
+func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
+	m := memo{binary: filepath.Join(build(t, memoCrate(t)), "examples", "driver"), home: t.TempDir()}
+
+	write(t, m.home, "old", "same\nold\nsame\n")
+	write(t, m.home, "new", "same\nnew\nsame\n")
+	write(t, m.home, "control", "same\nred \x1b[31m\ttab\nsame\n")
+	write(t, m.home, "binary", "\xff\x00\xfe")
+	write(t, m.home, "other-binary", "\xff\x00\xfd")
+
+	write(t, m.home, "around", "a\npassword: old-secret\nb\n")
+	write(t, m.home, "changed-around", "A\npassword: old-secret\nB\n")
+	write(t, m.home, "json", "{\n  \"token\": \"old-secret\"\n}\n")
+	write(t, m.home, "longer-json", "{\n  \"token\": \"old-secret\",\n  \"mood\": \"calm\"\n}\n")
+	write(t, m.home, "twice", "1\nx\n2\nx\n3\n")
+	write(t, m.home, "once", "4\nx\n5\n")
+	write(t, m.home, "mixed", "a\r\nb\nc\n")
+	write(t, m.home, "mixed-elsewhere", "a\nb\r\nX\n")
+
+	for name, count := range map[string]int{"few": 1000, "many": 1001} {
+		repeated := strings.Repeat("x\n", count)
+		write(t, m.home, name, "a\n"+repeated+"b\n")
+		write(t, m.home, "changed-"+name, "A\n"+repeated+"B\n")
+	}
+
+	const (
+		list    = "change a.txt\n  - old\n  + new\n"
+		oldLine = "  - 1 line is hidden, because the command reads a secret\n"
+		newLine = "  + 1 line is hidden, because the command reads a secret\n"
+		inexact = "  the file has too many repeated lines for an exact comparison\n"
+		endings = "  2 equal lines get another line ending\n"
+	)
+
+	twoOldLines := strings.Replace(oldLine, "1 line is", "2 lines are", 1)
+	twoNewLines := strings.Replace(newLine, "1 line is", "2 lines are", 1)
+
+	for name, test := range map[string]struct {
+		words     []string
+		code      int
+		out, errs string
+	}{
+		"a warning before a text":            {[]string{"show", "warning"}, 0, "shown\n", "a run stopped\n"},
+		"a warning before a preview":         {[]string{"preview", "warning", "old", "new"}, 0, list, "a run stopped\n"},
+		"a preview without a warning":        {[]string{"preview", "quiet", "old", "new"}, 0, list, ""},
+		"a recovery and a file that it kept": {[]string{"write", "recovered", "old", "new"}, 0, list + "Done\n", "The last run stopped in the middle. Taken back: 1. Finished: 2.\nKept: recovered.txt\n"},
+		"a recovery that failed":             {[]string{"write", "unrecovered", "old", "new"}, 1, "", "Kept: unrecovered.txt\nThe run is not complete: the disk is full\n"},
+		"a file that a complete run kept":    {[]string{"write", "kept", "old", "new"}, 0, list + "Done\n", "Kept: done.txt\n"},
+		"a file that a failed run kept":      {[]string{"write", "failed", "old", "new"}, 1, list, "Kept: failed.txt\nThe run is not complete: the disk is full\n"},
+		"a secret list without an entry":     {[]string{"preview", "no secret entry", "old", "new"}, 0, "change a.txt\n" + oldLine + newLine, ""},
+		"an old secret between two changes":  {[]string{"preview", "no secret entry", "around", "changed-around"}, 0, "change a.txt\n" + twoOldLines + twoNewLines, ""},
+		"an old secret in a changed line":    {[]string{"preview", "no secret entry", "json", "longer-json"}, 0, "change a.txt\n" + oldLine + twoNewLines, ""},
+		"a new file of a secret command":     {[]string{"preview", "no secret entry", "missing", "new"}, 0, "change a.txt\n  + same\n  + new\n  + same\n", ""},
+		"a renamed file of a secret command": {[]string{"preview", "no secret entry", "missing", "json", "history"}, 0, "change a.txt\n" + strings.Replace(newLine, "1 line is", "3 lines are", 1), ""},
+		"a renamed file without a secret":    {[]string{"preview", "quiet", "missing", "new", "history"}, 0, "change a.txt\n  + same\n  + new\n  + same\n", ""},
+		"an equal line between two changes":  {[]string{"preview", "quiet", "around", "changed-around"}, 0, "change a.txt\n  - a\n  + A\n  - b\n  + B\n", ""},
+		"an old line twice and a new once":   {[]string{"preview", "quiet", "twice", "once"}, 0, "change a.txt\n  - 1\n  + 4\n  - 2\n  - x\n  - 3\n  + 5\n", ""},
+		"as many repeated lines as allowed":  {[]string{"preview", "quiet", "few", "changed-few"}, 0, "change a.txt\n  - a\n  + A\n  - b\n  + B\n", ""},
+		"more repeated lines than allowed": {
+			[]string{"preview", "quiet", "many", "changed-many"}, 0,
+			"change a.txt\n" + inexact + "  - a\n" + strings.Repeat("  - x\n", 1001) + "  - b\n  + A\n" + strings.Repeat("  + x\n", 1001) + "  + B\n", "",
+		},
+		"more repeated lines than allowed in a secret command": {
+			[]string{"preview", "no secret entry", "many", "changed-many"}, 0,
+			"change a.txt\n" + inexact + strings.Replace(oldLine+newLine, "1 line is", "1003 lines are", 2), "",
+		},
+		"equal lines with other line endings": {[]string{"preview", "quiet", "mixed", "mixed-elsewhere"}, 0, "change a.txt\n  - c\n  + X\n" + endings, ""},
+		"line endings of a secret command":    {[]string{"preview", "no secret entry", "mixed", "mixed-elsewhere"}, 0, "change a.txt\n" + oldLine + newLine + endings, ""},
+		"a control character in a file":       {[]string{"preview", "quiet", "old", "control"}, 0, "change a.txt\n  - old\n  + red \\u{1b}[31m\ttab\n", ""},
+		"a file that is no text":              {[]string{"preview", "quiet", "binary", "new"}, 0, "change a.txt\n  - 3 bytes that are no text\n  + same\n  + new\n  + same\n", ""},
+		"two files of one size without text":  {[]string{"preview", "quiet", "binary", "other-binary"}, 0, "change a.txt\n  the difference has no visible line\n", ""},
+		"a last line that loses its line end": {[]string{"preview", "quiet", "old", "short"}, 0, "change a.txt\n  the last line loses its line break\n", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			write(t, m.home, "short", "same\nold\nsame")
+			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)
+		})
+	}
+}
+
+func TestAnEditBetweenTheReadOfTheControllerAndTheCheckIsNeverLost(t *testing.T) {
+	binary := filepath.Join(build(t, memoCrate(t)), "examples", "edited_meanwhile")
+
+	const line = "written by another program\n"
+
+	for _, command := range []string{"write", "preview"} {
+		for file, before := range map[string]string{"list.txt": "yesterday\n", "today.txt": "old memo\n", "new list.txt": ""} {
+			t.Run(command+" "+file, func(t *testing.T) {
+				m := memo{binary: binary, home: t.TempDir()}
+				file = strings.TrimPrefix(file, "new ")
+
+				if err := os.MkdirAll(filepath.Join(m.home, "memos"), 0o700); err != nil {
+					t.Fatalf("creating the directory: %v", err)
+				}
+
+				if before != "" {
+					write(t, m.home, "memos/"+file, before)
+				}
+
+				got := m.run(t, "", command, file)
+				if got.code != 1 || got.out != "" || !strings.HasPrefix(got.err, "Nothing changed: ") ||
+					!strings.Contains(got.err, file) || !strings.Contains(got.err, "was edited in the meantime, start the command again") {
+					t.Errorf("the command gives %+v", got)
+				}
+
+				content, err := os.ReadFile(filepath.Join(m.home, "memos", file))
+				if err != nil || string(content) != before+line {
+					t.Errorf("the file holds %q, want %q, %v", content, before+line, err)
+				}
+			})
+		}
+	}
+}
+
+func TestAToolThatOnlyReadsHidesEveryKindOfSecret(t *testing.T) {
+	root := toolCrate(t, t.TempDir(), "greeter", "Greet a guest", nil)
+	m := memo{binary: filepath.Join(build(t, root), "greeter"), home: t.TempDir()}
+
+	greet := []string{"greet", "--codes=abc", "--codes=abcdef", "--labels=door=blue", "--pin=1234", `--token=a"b\c`}
+
+	t.Run("a tool without a port passes the four layer runs", func(t *testing.T) {
+		failures, err := layercheck.Check(t.Context(), root)
+		if err != nil || len(failures) > 0 {
+			t.Fatalf("the layers are refused: %v\n%+v", err, failures)
+		}
+	})
+
+	t.Run("a command without a parameter needs no value", func(t *testing.T) {
+		m.run(t, "", "ping").check(t, 0, "pong\n", "")
+	})
+
+	t.Run("a command takes its arguments without a flag and in their order", func(t *testing.T) {
+		for _, test := range []struct {
+			words     []string
+			code      int
+			out, errs string
+		}{
+			{[]string{"invite", "7"}, 0, "hidden seats for world and []\n", ""},
+			{[]string{"invite", "7", "ada", "bob", "", "c d"}, 1, "", "greeter: loading the configuration: reading guests from the argument guests: parsing guests hidden as list: an entry among the words is empty\n"},
+			{[]string{"invite", "7", "ada", ""}, 1, "", "greeter: loading the configuration: reading guests from the argument guests: parsing guests hidden as list: an entry among the words is empty\n"},
+			{[]string{"invite", "7", "ada", "bob", "c d"}, 0, "hidden seats for ada and [\"bob\", \"c d\"]\n", ""},
+			{[]string{"invite", "8", "--", "--pin", "--"}, 0, "hidden seats for --pin and [\"--\"]\n", ""},
+			{[]string{"invite"}, 1, "", "greeter: loading the configuration: resolving pin: set it with the argument pin, GREETER_PIN or the config file\n"},
+			{[]string{"invite", "seven"}, 1, "", "greeter: loading the configuration: reading pin from the argument pin: parsing pin hidden as int\n"},
+			{[]string{"invite", "--pin=seven"}, 2, "", "greeter: an unknown argument is hidden, because the command reads a secret\n"},
+		} {
+			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)
+		}
+
+		m.env = []string{"GREETER_PIN=9", "GREETER_GUESTS=a,b"}
+		m.run(t, "", "invite").check(t, 0, "hidden seats for world and [\"a\", \"b\"]\n", "")
+		m.env = nil
+
+		m.run(t, "", "invite", "--help").check(t, 0, `Print the seat of each guest
+
+Usage: greeter invite [OPTIONS] <PIN> [NAME] [GUESTS]...
+
+Arguments:
+  <PIN>        Secret number of the guest [env: GREETER_PIN] [required]
+  [NAME]       Name of the guest [env: GREETER_NAME] [default: world]
+  [GUESTS]...  Names of the guests [each word is one more entry] [env: GREETER_GUESTS] [default: empty]
+
+Options:
+      --config-file <FILE>    File that holds values for the parameters [env: GREETER_CONFIG_FILE] [default: {homeDir}/greeter.yaml]
+      --home-dir <DIRECTORY>  Home directory of the user [env: HOME] [required]
+  -h, --help                  Print help
+`, "")
+	})
+
+	t.Run("a text, a list, a map and a number are hidden in the output", func(t *testing.T) {
+		m.run(t, "", greet...).check(t, 0, "hidden \"hidden\"\nhidden hidden\nhidden\n{\"door\": \"hidden\"}\n", "")
+	})
+
+	t.Run("a secret with a quote and a backslash is hidden in an error", func(t *testing.T) {
+		m.run(t, "", append(greet, "--name=")...).check(t, 1, "",
+			"greeter: running greet: the guest with the token \"hidden\" has no name\n")
+	})
+}
+
+func (m memo) holds(t *testing.T, want ...string) {
+	t.Helper()
+
+	got := []string{}
+
+	err := fs.WalkDir(os.DirFS(m.home), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			got = append(got, path)
+		}
+
+		return err
+	})
+	if err != nil {
+		t.Fatalf("listing the files of the home directory: %v", err)
+	}
+
+	if !slices.Equal(got, append([]string{}, want...)) {
+		t.Fatalf("the home directory holds %v, want %v", got, want)
+	}
+}

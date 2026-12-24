@@ -31,7 +31,7 @@ it fills, then the library that fills it.
 | Engine | Cell | Library |
 |---|---|---|
 | cli-go-cobra | cli x go | github.com/spf13/cobra |
-| cli-rust-clap | cli x rust | clap |
+| cli-rust-clap | cli x rust | clap, thiserror, mockall |
 | cli-python-typer | cli x python | typer |
 | cli-typescript-commander | cli x typescript | commander |
 | rest-rust-axum | rest-api x rust | axum |
@@ -47,6 +47,10 @@ it fills, then the library that fills it.
 against the built binary; the other cells' demos live in the matching
 golden repos, and golden-e2e's clidemo-conformance stage holds all four
 libraries to one behavior.
+
+`demo/memo` consumes cli-rust-clap, rest-rust, hexagonal-rust and
+vectors-rust. The stage `demo-memo-e2e` runs its end to end cases inside
+bubblewrap, so this stage needs the program `bwrap`.
 
 A concern engine is named `<concern>-gen`: it fills its own custom kind
 in any of the four languages, from one shared renderer
@@ -64,12 +68,18 @@ in any of the four languages, from one shared renderer
 | no-comment-lint | test runner | fails on any comment in go, rust, python or typescript. license headers and generated files exempt |
 | goldenpath-lint | test runner | fails when a repo drifts from the go or rust layout, a layer is not flat, a layer holds a stray file, a file no generated mod line reaches, or a crate opens a way around layer-check |
 | layer-check | test runner | fails when one layer of a Rust crate uses a layer that it must not know |
-| forge-lint | test runner | fails on go:// URIs, an unknown engine scheme, a missing artifactStorePath, missing hack scripts, a unit stage with no runner, go-build on a Rust repo, or a crate with layers and no stage that runs layer-check |
+| forge-lint | test runner | fails on go:// URIs, an unknown engine scheme, a missing artifactStorePath, missing hack scripts, a unit stage with no runner, go-build on a Rust repo, a crate with layers and no stage that runs layer-check, or a part of a command line tool without an end to end case |
 | windows-allow | test runner | a dev machine tool, clears a locally built Windows exe past Smart App Control by restamping a copy so its hash changes until the machine allows a build |
 
 A module directory in a consuming repo is the engine cell: it holds a
 forge-dev.yaml naming the concern engine and receives the emitted files
 in place. The golden repos are the reference consumers.
+
+Every generator refuses the characters U+202A to U+202E and U+2066 to U+2069.
+These characters change the direction of the text and can hide code from a
+reader. Text in Arabic and in Hebrew stays valid. The message names the place,
+for example
+`openapiSpec.components.schemas.Spec.properties.addr.description holds U+202E`.
 
 ## Port kinds
 
@@ -115,6 +125,7 @@ its name. Each value below `spec` names a parameter of the tool.
 kind: writeManagedFile
 undo: restore
 function: write_managed_file_in_{directory}
+shows: ["create managed {directory}/", "change managed {directory}/"]
 spec:
   directory: { type: directory }
 takes:
@@ -123,6 +134,10 @@ takes:
   - { name: content, type: bytes }
 ```
 
+`shows` holds the words that open the line of this change in the list of a
+command. The coverage linter looks for a line of the expected output that
+starts with these words. Each kind has its own words, and the generator
+refuses two ports of one command whose lines start with the same words.
 `undo` says how a change goes back. A kind without `undo` only reads.
 
 | `undo` | Meaning | Order in a run |
@@ -167,7 +182,9 @@ that the controller read before its decision. The run compares `known`
 with the current content and refuses a difference. A new file has no
 known content, and the run refuses when a file appeared since the read.
 
-Each directory must be an absolute path. A program is an absolute path or
+Each directory must be an absolute path. A read in a missing directory
+finds no file. A write or a clone creates the missing directory, and the
+list names it first. A program is an absolute path or
 a name that the run finds in `PATH`. The check refuses a missing program,
 an unknown remote, an unknown commit and a commit that git refuses,
 before the first file changes. Only the push itself finds a remote that

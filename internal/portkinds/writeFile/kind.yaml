@@ -1,6 +1,7 @@
 kind: writeFile
 undo: restore
 function: write_file_in_{directory}
+shows: ["create {directory}/", "change {directory}/"]
 spec:
   directory: { type: directory }
 takes:

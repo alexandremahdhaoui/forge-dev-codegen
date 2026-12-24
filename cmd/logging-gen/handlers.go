@@ -19,6 +19,7 @@ import (
 	"fmt"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/concerns"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 )
 
 // NewHandlers wires the generate tool: one concern, four languages, the
@@ -26,6 +27,10 @@ import (
 func NewHandlers() Handlers {
 	return Handlers{
 		Generate: func(_ context.Context, input GenerateInput) (*GenerateOutput, error) {
+			if err := spectext.RefuseDirectionChange(input); err != nil {
+				return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
+			}
+
 			if input.Kind != "logging" {
 				return nil, fmt.Errorf("emitting %q: logging-gen fills the logging cell only", input.Kind)
 			}

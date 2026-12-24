@@ -9,10 +9,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 const secretVerifierSpec = `
@@ -70,6 +72,13 @@ func TestNoGeneratorAndNoGeneratedFileComparesASecretWithAnEqualitySign(t *testi
 		t.Fatal("no adapter declares a secret, so this test checks nothing")
 	}
 
+	parameters := secretParameters(t, "../demo/memo")
+	if len(parameters) == 0 {
+		t.Fatal("the demo tool declares no secret parameter, so this test checks no command")
+	}
+
+	secrets = append(secrets, parameters...)
+
 	for path, source := range repositorySources(t) {
 		sources[path] = source
 	}
@@ -81,6 +90,22 @@ func TestNoGeneratorAndNoGeneratedFileComparesASecretWithAnEqualitySign(t *testi
 		for _, found := range comparison.FindAllString(source, -1) {
 			t.Errorf("%s compares a secret with %q, use the constant time function of the language", path, strings.TrimSpace(found))
 		}
+	}
+}
+
+func TestTheSecretRuleFindsACommandThatComparesItsSecret(t *testing.T) {
+	const check = "if input.text.is_empty() {"
+
+	content, err := os.ReadFile("../demo/memo/src/cli/controller/write_controller.rs")
+	if err != nil {
+		t.Fatalf("reading the controller: %v", err)
+	}
+
+	comparison := secretComparison(secretParameters(t, "../demo/memo"))
+	planted := strings.Replace(string(content), check, `if input.api_token == input.text {`, 1)
+
+	if comparison.MatchString(string(content)) || !comparison.MatchString(planted) {
+		t.Fatal("the rule refuses the controller of memo or misses the comparison of its secret")
 	}
 }
 
@@ -133,6 +158,25 @@ func secretFields(config map[string]cellmanifest.ConfigField) []string {
 	for name, field := range config {
 		if field.Secret {
 			fields = append(fields, regexp.QuoteMeta(name))
+		}
+	}
+
+	return fields
+}
+
+func secretParameters(t *testing.T, crate string) []string {
+	t.Helper()
+
+	declaration, declared, err := clirust.ReadCell(crate, "cli")
+	if err != nil || !declared {
+		t.Fatalf("reading the commands of %s: declared is %t, %v", crate, declared, err)
+	}
+
+	fields := []string{}
+
+	for name, property := range declaration.Tool.Parameters {
+		if property["x-secret"] == true {
+			fields = append(fields, regexp.QuoteMeta(rustname.Snake(name)))
 		}
 	}
 

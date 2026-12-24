@@ -88,6 +88,13 @@ func Check(opts Options) ([]Finding, error) {
 			return nil, err
 		}
 		findings = append(findings, layerFindings...)
+
+		caseFindings, err := CheckCases(rootDir)
+		if err != nil {
+			return nil, err
+		}
+		findings = append(findings, caseFindings...)
+		findings = append(findings, checkCasesRunInTheSandbox(rootDir, cfg.Test)...)
 	}
 
 	return findings, nil
