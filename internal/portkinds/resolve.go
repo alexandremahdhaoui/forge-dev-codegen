@@ -36,6 +36,7 @@ type Property struct {
 	Field    string
 	Type     string
 	Optional bool
+	Nullable bool
 }
 
 func (s Schema) Snake() string { return rustname.Snake(s.Name) }
@@ -234,6 +235,10 @@ func (s Setting) checkSchema(schema Schema) error {
 	for _, property := range schema.Properties {
 		if property.Optional {
 			return fmt.Errorf("whose property %q is optional and of type %s", property.Name, property.Type)
+		}
+
+		if property.Nullable {
+			return fmt.Errorf("whose property %q allows null and is of type %s", property.Name, property.Type)
 		}
 
 		if property.Type != s.OneProperty+s.EveryProperty {

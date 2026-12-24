@@ -650,10 +650,6 @@ func publishAssigns(event TypeDef) []string {
 }
 
 func isCopy(f Field) bool {
-	if f.Optional || f.Type.Nullable {
-		return false
-	}
-
 	switch f.Type.Kind {
 	case "integer", "number", "boolean":
 		return true
@@ -679,17 +675,21 @@ func buildTypeView(t TypeDef) typeView {
 			ToCore:   toCore,
 			ToWire:   toWire,
 		})
-		tv.UsesPresent = tv.UsesPresent || f.Optional && f.Type.Nullable
+		tv.UsesPresent = tv.UsesPresent || keepsNullApartFromAbsent(f)
 	}
 
 	return tv
+}
+
+func keepsNullApartFromAbsent(f Field) bool {
+	return f.Optional && (f.Type.Nullable || f.Type.Kind == "value")
 }
 
 func serdeOf(f Field) string {
 	const optional = `default, skip_serializing_if = "Option::is_none"`
 
 	switch {
-	case f.Optional && f.Type.Nullable:
+	case keepsNullApartFromAbsent(f):
 		return optional + `, deserialize_with = "present"`
 	case f.Optional:
 		return optional

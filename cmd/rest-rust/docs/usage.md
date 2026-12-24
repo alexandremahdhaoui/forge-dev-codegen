@@ -171,8 +171,11 @@ A property allows null with `type: [string, "null"]` or with
 | required, allows null | `Option<T>` | `null` | refused |
 | optional | `Option<T>` | absent | `None` |
 | optional, allows null | `Option<Option<T>>` | absent, and `Some(None)` is `null` | `None` |
+| required, no single `type` | `serde_json::Value` | | refused |
+| optional, no single `type` | `Option<serde_json::Value>` | absent, and `Some(Value::Null)` is `null` | `None` |
 
-An optional property that does not allow null still reads a null as
+A property has no single `type` when its schema is `{}` or `anyOf`. An
+optional property with a `type` that does not allow null still reads a null as
 `None`. The items of an array may allow null and become `Option<T>`. An
 `enum` on a property that allows null lists null too. A bound is checked
 only on a value and never on null.

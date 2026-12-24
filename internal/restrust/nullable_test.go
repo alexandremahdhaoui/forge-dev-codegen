@@ -73,6 +73,11 @@ components:
           type: string
           nullable: true
           minLength: 2
+        extra: {}
+        choice:
+          anyOf:
+            - type: string
+            - type: "null"
     Place:
       type: object
       required: [name]
@@ -104,6 +109,8 @@ func TestANullablePropertyIsAnOptionAndANullableOptionalPropertyKeepsNullApartFr
 		required+"    pub place: Option<super::place::Place>,\n",
 		"    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub nickname: Option<String>,\n",
 		"    #[serde(default, skip_serializing_if = \"Option::is_none\", deserialize_with = \"present\")]\n    pub remark: Option<Option<String>>,\n",
+		"    #[serde(default, skip_serializing_if = \"Option::is_none\", deserialize_with = \"present\")]\n    pub extra: Option<serde_json::Value>,\n",
+		"    #[serde(default, skip_serializing_if = \"Option::is_none\", deserialize_with = \"present\")]\n    pub choice: Option<serde_json::Value>,\n",
 	)
 
 	for _, wire := range []string{"driver/zz_generated_wire.rs", "adapter/zz_generated_wire.rs"} {
@@ -266,6 +273,8 @@ async fn null_absent_and_a_value_come_back_as_they_were_sent() {
         NULLS.to_string(),
         NULLS.replace(r#""place":null"#, r#""place":null,"remark":null"#),
         NULLS.replace(r#""place":null"#, r#""place":null,"remark":"kept""#),
+        NULLS.replace(r#""place":null"#, r#""place":null,"extra":null,"choice":null"#),
+        NULLS.replace(r#""place":null"#, r#""place":null,"extra":{"deep":[null]},"choice":"kept""#),
         NULLS
             .replace(r#""pinned":null"#, r#""pinned":"high""#)
             .replace(r#""mood":null"#, r#""mood":"calm""#)
@@ -321,9 +330,15 @@ async fn the_client_and_the_server_keep_null_apart_from_absent() {
 
     tokio::spawn(async move { driver.serve().await.unwrap() });
 
-    for remark in [None, Some(None), Some(Some("kept".to_string()))] {
+    for (remark, extra) in [
+        (None, None),
+        (Some(None), Some(serde_json::Value::Null)),
+        (Some(Some("kept".to_string())), Some(serde_json::json!(["kept"]))),
+    ] {
         let slip = Slip {
+            choice: extra.clone(),
             count: None,
+            extra,
             mood: None,
             nickname: None,
             pinned: None,
@@ -378,4 +393,137 @@ func TestTheGeneratedServerAndClientCarryNullAbsentAndAValueApartOverTheWire(t *
 
 	runCargo(t, cargo, root, "clippy", "--all-targets", "--", "-D", "warnings")
 	runCargo(t, cargo, root, "test", "--test", "wire")
+}
+
+const lineSpec = `
+openapi: 3.1.0
+info:
+  title: Lines API
+  version: 1.0.0
+paths:
+  /chats/{chatId}/lines:
+    get:
+      operationId: streamChatLines
+      x-controller: chat
+      x-ports: [ChatLineStore]
+      x-stream:
+        from: ChatLine
+        key: chatId
+        adapters: [memory]
+      parameters:
+        - name: chatId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The lines of one chat
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/LineEvent"
+components:
+  schemas:
+    ChatLine:
+      type: object
+      x-store:
+        key: lineId
+        lookups: []
+        adapters: [sqlite, memory]
+      required: [lineId, chatId, count, flag]
+      properties:
+        lineId:
+          type: string
+        chatId:
+          type: string
+        count:
+          type: [integer, "null"]
+        flag:
+          type: [boolean, "null"]
+        maybe:
+          type: [integer, "null"]
+        plain:
+          type: integer
+        remark:
+          type: [string, "null"]
+    LineEvent:
+      type: object
+      required: [chatId, count, flag]
+      properties:
+        chatId:
+          type: string
+        count:
+          type: [integer, "null"]
+        flag:
+          type: [boolean, "null"]
+        maybe:
+          type: [integer, "null"]
+        plain:
+          type: integer
+        remark:
+          type: [string, "null"]
+`
+
+func TestAStreamedEventWithNumbersAndBooleansThatMayBeNullOrAbsentPassesClippy(t *testing.T) {
+	cargo, err := exec.LookPath("cargo")
+	if err != nil {
+		t.Fatalf("this test compiles the generated stores through cargo and cargo is not on PATH: %v", err)
+	}
+
+	files, err := restrust.Generate([]byte(lineSpec), restrust.Options{Service: "songe-hello", Side: restrust.SideServer})
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	root := t.TempDir()
+	content := map[string]string{
+		"Cargo.toml":                             guardedCrateManifest + layerFeatures,
+		"src/lib.rs":                             "pub mod rest;\n",
+		"src/rest/controller/chat_controller.rs": "",
+	}
+
+	for _, f := range files {
+		if strings.HasSuffix(f.Path, ".rs") {
+			content[filepath.Join("src", "rest", f.Path)] = f.Content
+		}
+	}
+
+	for rel, text := range content {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("making %s: %v", filepath.Dir(p), err)
+		}
+
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatalf("writing %s: %v", p, err)
+		}
+	}
+
+	runCargo(t, cargo, root, "clippy", "--all-targets", "--", "-D", "warnings")
+}
+
+func TestAPathParameterDeclaredTwiceIsRefusedByName(t *testing.T) {
+	const declared = "        - name: id\n          in: path\n          required: true\n          schema:\n            type: string\n"
+
+	twice := strings.Replace(slipSpec, declared, declared+strings.Replace(declared, "type: string", "type: integer", 1), 1)
+	if twice == slipSpec {
+		t.Fatal("the path parameter was never found, the fixture moved")
+	}
+
+	parseRefusal(t, twice, `reading POST /slips/{id}: path parameter "id" is declared twice`)
+}
+
+func TestAVerifierSubjectWithAPropertyThatAllowsNullIsRefusedNamingNullAndNotOptional(t *testing.T) {
+	spec := specWithAGoogleVerifier(t)
+
+	broken := strings.Replace(spec, "        email:\n          type: string\n", "        email:\n          type: [string, \"null\"]\n", 1)
+	if broken == spec {
+		t.Fatal("the property email was never found, the fixture moved")
+	}
+
+	_, err := restrust.Parse([]byte(broken))
+	if err == nil || !strings.Contains(err.Error(), `verifyToken port "GoogleVerifier" names subject "GoogleIdentity", whose property "email" allows null and is of type string, subject is a schema that holds at least one property, each a required string`) {
+		t.Fatalf("a subject property that allows null was not refused by its reason: %v", err)
+	}
 }

@@ -880,7 +880,8 @@ func portSchemas(types []TypeDef) map[string]portkinds.Schema {
 				Name:     field.Name,
 				Field:    field.Ident,
 				Type:     field.Type.Kind,
-				Optional: field.Optional || field.Type.Nullable,
+				Optional: field.Optional,
+				Nullable: field.Type.Nullable,
 			})
 		}
 
@@ -1232,6 +1233,10 @@ func parseParams(where, path string, op operation) ([]Param, []QueryParam, error
 		}
 
 		if p.In == "path" {
+			if _, twice := declared[p.Name]; twice {
+				return nil, nil, fmt.Errorf("reading %s: path parameter %q is declared twice", where, p.Name)
+			}
+
 			declared[p.Name] = Param{Name: p.Name, Ident: rustname.Snake(p.Name), Kind: kind}
 
 			continue
