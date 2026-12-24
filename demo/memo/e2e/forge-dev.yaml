@@ -1,7 +1,7 @@
 name: memo
 kind: vectors
 version: 0.1.0
-description: The end to end cases of the demo tool memo. The stage demo-memo-cases runs the generated program inside bubblewrap.
+description: The end to end cases of the demo tool memo. The stage demo-memo-e2e runs the generated program inside bubblewrap.
 language: rust
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/vectors-rust
 wiring:

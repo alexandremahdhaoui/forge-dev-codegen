@@ -13,7 +13,7 @@ A `forge-dev.yaml` that holds both is refused by name.
 ## Cases of a tool
 
 A tool is a program with a command cell of `cli-rust-clap`. The cell of the
-cases is the directory `cases` beside `src`.
+cases is the directory `e2e` beside `src`.
 
 ```yaml
 name: memo
@@ -31,7 +31,7 @@ refuses a crate without these lines in `Cargo.toml`.
 ```toml
 [[example]]
 name = "cases"
-path = "cases/zz_generated_cases.rs"
+path = "e2e/zz_generated_cases.rs"
 ```
 
 ### cases.yaml
@@ -109,7 +109,7 @@ fails when `bwrap` is missing.
 
 ```yaml
 test:
-  - name: cases
+  - name: e2e
     runner: forge://generic-test-runner
     spec:
       command: sh

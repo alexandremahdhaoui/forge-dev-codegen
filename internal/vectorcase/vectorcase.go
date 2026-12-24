@@ -29,7 +29,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 )
 
-const Path = "cases/cases.yaml"
+const Path = "e2e/cases.yaml"
 
 type Case struct {
 	Name    string

@@ -15,8 +15,8 @@ build:
     src: .
     engine: forge://forge-dev
 
-  - name: gen-cases
-    src: ./cases
+  - name: gen-e2e
+    src: ./e2e
     engine: forge://forge-dev
 
 test:
@@ -34,7 +34,7 @@ test:
     spec:
       layout: rust
 
-  - name: cases
+  - name: e2e
     runner: forge://generic-test-runner
     spec:
       command: sh

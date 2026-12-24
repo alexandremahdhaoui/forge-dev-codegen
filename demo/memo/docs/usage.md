@@ -13,7 +13,7 @@ A person writes these files. Every other file is generated.
 | `src/rest/controller/memo_controller.rs` | the decisions of the server |
 | `api/memo.v1.yaml` | the server and its store |
 | `wiring.yaml` | the adapter of each port |
-| `cases/cases.yaml` | the end to end cases of the commands |
+| `e2e/cases.yaml` | the end to end cases of the commands |
 | `Cargo.toml` | the crates, each one under the feature of its layer |
 | `forge.yaml` | the build steps and the test stages |
 
@@ -30,7 +30,7 @@ Run the end to end cases inside bubblewrap. The stage builds the tool from its
 current files first, so an old program never passes.
 
 ```sh
-forge test run demo-memo-cases
+forge test run demo-memo-e2e
 ```
 
 Check that no layer uses a layer that it may not see, and that every file has

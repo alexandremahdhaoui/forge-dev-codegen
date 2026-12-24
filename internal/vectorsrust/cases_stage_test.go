@@ -53,7 +53,7 @@ func TestTheStageOfThisRepositoryIsTheDocumentedOne(t *testing.T) {
 	want := vectorcase.StageArguments("demo/memo/Cargo.toml", "demo/memo/target")
 
 	for _, stage := range forge.Test {
-		if stage.Name != "demo-memo-cases" {
+		if stage.Name != "demo-memo-e2e" {
 			continue
 		}
 
@@ -64,7 +64,7 @@ func TestTheStageOfThisRepositoryIsTheDocumentedOne(t *testing.T) {
 		return
 	}
 
-	t.Fatal("forge.yaml has no stage demo-memo-cases")
+	t.Fatal("forge.yaml has no stage demo-memo-e2e")
 }
 
 func TestTheUsageTextHoldsTheStageThatTheLinterAccepts(t *testing.T) {
@@ -293,7 +293,7 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 	const (
 		write     = "src/cli/controller/write_controller.rs"
 		show      = "src/cli/controller/show_controller.rs"
-		runner    = "cases/zz_generated_cases.rs"
+		runner    = "e2e/zz_generated_cases.rs"
 		files     = "src/cli/adapter/zz_generated_run_files.rs"
 		startOf   = "        let path = "
 		inTheShow = "    fn run(&self, input: &ShowInput) -> Result<String, CommandError> {\n"

@@ -97,7 +97,7 @@ func TestTheEngineFillsTheVectorsCellOnly(t *testing.T) {
 }
 
 func TestTheCasesOfAToolComeFromTheFileThatTheWiringNames(t *testing.T) {
-	const demo = "../../demo/memo/cases"
+	const demo = "../../demo/memo/e2e"
 
 	doc, err := os.ReadFile(filepath.Join(demo, "cases.yaml"))
 	if err != nil {

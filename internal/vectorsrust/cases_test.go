@@ -25,7 +25,7 @@ import (
 )
 
 func TestTheCommittedCasesOfTheDemoToolAreTheGeneratedOnes(t *testing.T) {
-	source := filepath.Join(repository, "demo", "memo", "cases")
+	source := filepath.Join(repository, "demo", "memo", "e2e")
 
 	doc, err := os.ReadFile(filepath.Join(source, "cases.yaml"))
 	if err != nil {
@@ -43,7 +43,7 @@ func TestTheCommittedCasesOfTheDemoToolAreTheGeneratedOnes(t *testing.T) {
 	}
 
 	if string(committed) != file.Content {
-		t.Fatalf("%s is stale, run forge build gen-demo-memo-cases", file.Path)
+		t.Fatalf("%s is stale, run forge build gen-demo-memo-e2e", file.Path)
 	}
 }
 
@@ -85,8 +85,8 @@ func TestAFileOfACaseKeepsEachOfItsBytesInTheGeneratedCode(t *testing.T) {
 func TestCasesThatNothingWouldRunAreRefusedByName(t *testing.T) {
 	for name, test := range map[string]struct{ file, before, after, want string }{
 		"a cell without commands":   {"src/cli/forge-dev.yaml", "kind: cli", "kind: rest", "src/cli declares no commands, its forge-dev.yaml needs kind: cli and wiring.specPath"},
-		"an example without a path": {"Cargo.toml", "cases/zz_generated_cases.rs", "other.rs", "add these lines to Cargo.toml:\n[[example]]\nname = \"cases\"\npath = \"cases/zz_generated_cases.rs\""},
-		"cases in another file":     {"cases/cases.yaml", "ping_answers", "other_case", "wiring.specPath names another file than cases/cases.yaml, and the coverage linter reads only this file"},
+		"an example without a path": {"Cargo.toml", "e2e/zz_generated_cases.rs", "other.rs", "add these lines to Cargo.toml:\n[[example]]\nname = \"cases\"\npath = \"e2e/zz_generated_cases.rs\""},
+		"cases in another file":     {"e2e/cases.yaml", "ping_answers", "other_case", "wiring.specPath names another file than e2e/cases.yaml, and the coverage linter reads only this file"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			source := pingerWith(t, test.file, test.before, test.after)
@@ -107,11 +107,11 @@ func pingerWith(t *testing.T, edited, before, after string) string {
 	for path, content := range map[string]string{
 		"src/cli/forge-dev.yaml": "name: pinger\nkind: cli\nwiring: { specPath: ./cli.yaml }\n",
 		"src/cli/cli.yaml":       "commands:\n  ping: { description: Print one word }\n",
-		"cases/cases.yaml":       pingCases,
+		"e2e/cases.yaml":         pingCases,
 
 		"zz_generated_config_spec.yaml": "components: { schemas: { Spec: { x-commands: [ping], properties: {} } } }\n",
 
-		"Cargo.toml": "[[example]]\nname = \"cases\"\npath = \"cases/zz_generated_cases.rs\"\n",
+		"Cargo.toml": "[[example]]\nname = \"cases\"\npath = \"e2e/zz_generated_cases.rs\"\n",
 	} {
 		if path == edited {
 			content = strings.Replace(content, before, after, 1)
@@ -127,7 +127,7 @@ func pingerWith(t *testing.T, edited, before, after string) string {
 		}
 	}
 
-	return filepath.Join(root, "cases")
+	return filepath.Join(root, "e2e")
 }
 
 func TestTheCasesOfAToolWithoutARecordCompileWithoutTheAdapterOfARun(t *testing.T) {

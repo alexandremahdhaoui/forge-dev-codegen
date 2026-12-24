@@ -49,7 +49,7 @@ golden repos, and golden-e2e's clidemo-conformance stage holds all four
 libraries to one behavior.
 
 `demo/memo` consumes cli-rust-clap, rest-rust, hexagonal-rust and
-vectors-rust. The stage `demo-memo-cases` runs its end to end cases inside
+vectors-rust. The stage `demo-memo-e2e` runs its end to end cases inside
 bubblewrap, so this stage needs the program `bwrap`.
 
 A concern engine is named `<concern>-gen`: it fills its own custom kind

@@ -30,7 +30,7 @@ under `factory`.
 ## Every part of a tool has a case
 
 In a Rust repo with a command cell of `cli-rust-clap`, forge-lint compares
-`cli.yaml` with `cases/cases.yaml`. A part without a case is flagged as
+`cli.yaml` with `e2e/cases.yaml`. A part without a case is flagged as
 `forge-lint-case-missing`. No list of exceptions exists.
 
 | Part | Case that proves the part |
@@ -55,7 +55,7 @@ copy. The reader of the cases refuses a case that still holds a `<REPLACE ...>`.
 ```
 src/cli/cli.yaml:9:3: no case proves the parameter title of the command show
     Only a successful run with another value than the default shows that the command reads the parameter.
-    Add this case to cases/cases.yaml and replace every <REPLACE ...>:
+    Add this case to e2e/cases.yaml and replace every <REPLACE ...>:
 
 show_reads_title:
   run: ["show", "<REPLACE text>"]

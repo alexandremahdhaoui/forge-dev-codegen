@@ -77,7 +77,7 @@ func memoCrate(t *testing.T) string {
 	root := t.TempDir()
 
 	for _, path := range []string{
-		"Cargo.toml", "wiring.yaml", "src/cli/cli.yaml", "cases/zz_generated_cases.rs", "src/cli/controller/show_controller.rs",
+		"Cargo.toml", "wiring.yaml", "src/cli/cli.yaml", "e2e/zz_generated_cases.rs", "src/cli/controller/show_controller.rs",
 		"src/cli/controller/write_controller.rs", "src/rest/controller/memo_controller.rs",
 	} {
 		write(t, root, path, read(t, filepath.Join(demo, path)))

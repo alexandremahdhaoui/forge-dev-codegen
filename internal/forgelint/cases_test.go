@@ -33,7 +33,7 @@ var openPart = regexp.MustCompile(`<REPLACE [^>]*>`)
 const (
 	demoTool = "../../demo/memo"
 	commands = "src/cli/cli.yaml"
-	cases    = "cases/cases.yaml"
+	cases    = "e2e/cases.yaml"
 	loader   = "zz_generated_config_spec.yaml"
 	writer   = "src/cli/controller/write_controller.rs"
 	shower   = "src/cli/controller/show_controller.rs"
@@ -349,7 +349,7 @@ func TestAToolWithoutCasesHasOneFindingForEverythingThatItDeclares(t *testing.T)
 func TestABrokenFileOfCasesIsAnErrorThatNamesTheFile(t *testing.T) {
 	_, err := forgelint.CheckCases(toolWith(t, edit{cases, "  run: [show]", "  walk: [show]"}))
 
-	const want = `reading cases/cases.yaml: line 38: case "show_reads_the_title_from_the_config_file": unknown key "walk"`
+	const want = `reading e2e/cases.yaml: line 38: case "show_reads_the_title_from_the_config_file": unknown key "walk"`
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("got  %v\nwant %s", err, want)
 	}
@@ -383,7 +383,7 @@ func TestCasesThatNoStageRunsInsideBubblewrapAreReported(t *testing.T) {
 				"name":              "memo",
 				"artifactStorePath": ".forge/artifact-store.yaml",
 				"test": []any{map[string]any{
-					"name":   "cases",
+					"name":   "e2e",
 					"runner": "forge://generic-test-runner",
 					"spec":   map[string]any{"command": test.command, "args": test.words},
 				}},

@@ -301,8 +301,8 @@ build:
     src: ./demo/memo
     engine: forge://forge-dev
 
-  - name: gen-demo-memo-cases
-    src: ./demo/memo/cases
+  - name: gen-demo-memo-e2e
+    src: ./demo/memo/e2e
     engine: forge://forge-dev
 
   - name: demo-memo
@@ -390,7 +390,7 @@ test:
       rootDir: demo/memo
       layout: rust
 
-  - name: demo-memo-cases
+  - name: demo-memo-e2e
     runner: forge://generic-test-runner
     spec:
       command: sh

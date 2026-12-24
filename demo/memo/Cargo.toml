@@ -13,7 +13,7 @@ path = "src/bin/zz_generated_memo.rs"
 
 [[example]]
 name = "cases"
-path = "cases/zz_generated_cases.rs"
+path = "e2e/zz_generated_cases.rs"
 
 [features]
 default = ["layer-main"]
