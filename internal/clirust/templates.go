@@ -618,7 +618,11 @@ impl Screen {
         let before = self.lines(change.before.as_deref());
         let after = self.lines(change.after.as_deref());
 
-        let same = same_lines(&before, &after);
+        let (same, exact) = same_lines(&before, &after);
+
+        if !exact {
+            lines.push("  the file has too many repeated lines for an exact comparison".to_string());
+        }
 
         if self.reads_a_secret && (change.before.is_some() || change.from_history) {
             lines.extend(hidden_lines('-', before.len() - same.len()));
@@ -722,7 +726,7 @@ fn hidden_lines(sign: char, count: usize) -> Option<String> {
     Some(format!("  {sign} {lines} hidden, because the command reads a secret"))
 }
 
-fn same_lines(before: &[String], after: &[String]) -> Vec<(usize, usize)> {
+fn same_lines(before: &[String], after: &[String]) -> (Vec<(usize, usize)>, bool) {
     let start = before.iter().zip(after).take_while(|(a, b)| a == b).count();
     let end = before[start..]
         .iter()
@@ -741,7 +745,9 @@ fn same_lines(before: &[String], after: &[String]) -> Vec<(usize, usize)> {
         .filter_map(|line| places.get(line.as_str()).map(Vec::len))
         .sum();
 
-    if equal_pairs > MOST_COMPARED_PAIRS {
+    let exact = equal_pairs <= MOST_COMPARED_PAIRS;
+
+    if !exact {
         places.clear();
     }
 
@@ -777,7 +783,7 @@ fn same_lines(before: &[String], after: &[String]) -> Vec<(usize, usize)> {
     let same_start = (0..start).map(|at| (at, at));
     let same_end = (1..=end).rev().map(|back| (before.len() - back, after.len() - back));
 
-    same_start.chain(middle.into_iter().rev()).chain(same_end).collect()
+    (same_start.chain(middle.into_iter().rev()).chain(same_end).collect(), exact)
 }
 
 fn line_break_notes(before: &[u8], after: &[u8], other_breaks: usize) -> Vec<String> {

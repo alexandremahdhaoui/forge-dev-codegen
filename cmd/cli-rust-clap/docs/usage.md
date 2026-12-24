@@ -179,7 +179,8 @@ The text shows only the lines that differ. The list also names a change of
 the mode, a change of the line endings and a change of the last line break.
 The comparison of two files stops at one million pairs of equal lines. Above
 this limit the list shows everything between the first and the last difference
-as removed and added.
+as removed and added, and one line says that the file has too many repeated
+lines for an exact comparison.
 
 The old content of a file can hold an old secret that the command does not
 know. A command that reads a secret therefore prints no content of a file that

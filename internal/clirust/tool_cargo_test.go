@@ -663,6 +663,7 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 		list    = "change a.txt\n  - old\n  + new\n"
 		oldLine = "  - 1 line is hidden, because the command reads a secret\n"
 		newLine = "  + 1 line is hidden, because the command reads a secret\n"
+		inexact = "  the file has too many repeated lines for an exact comparison\n"
 		endings = "  2 equal lines get another line ending\n"
 	)
 
@@ -692,7 +693,11 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 		"as many repeated lines as allowed":  {[]string{"preview", "quiet", "few", "changed-few"}, 0, "change a.txt\n  - a\n  + A\n  - b\n  + B\n", ""},
 		"more repeated lines than allowed": {
 			[]string{"preview", "quiet", "many", "changed-many"}, 0,
-			"change a.txt\n  - a\n" + strings.Repeat("  - x\n", 1001) + "  - b\n  + A\n" + strings.Repeat("  + x\n", 1001) + "  + B\n", "",
+			"change a.txt\n" + inexact + "  - a\n" + strings.Repeat("  - x\n", 1001) + "  - b\n  + A\n" + strings.Repeat("  + x\n", 1001) + "  + B\n", "",
+		},
+		"more repeated lines than allowed in a secret command": {
+			[]string{"preview", "no secret entry", "many", "changed-many"}, 0,
+			"change a.txt\n" + inexact + strings.Replace(oldLine+newLine, "1 line is", "1003 lines are", 2), "",
 		},
 		"equal lines with other line endings": {[]string{"preview", "quiet", "mixed", "mixed-elsewhere"}, 0, "change a.txt\n  - c\n  + X\n" + endings, ""},
 		"line endings of a secret command":    {[]string{"preview", "no secret entry", "mixed", "mixed-elsewhere"}, 0, "change a.txt\n" + oldLine + newLine + endings, ""},
