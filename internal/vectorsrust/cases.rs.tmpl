@@ -1,0 +1,353 @@
+{{ .Header }}
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{self, Write};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+
+const TOOL: &str = {{ quote .Tool }};
+const SEARCH_PATH: &str = "/usr/bin:/bin";
+
+struct Place {
+    name: &'static str,
+    variable: &'static str,
+    directory: bool,
+    compared: bool,
+}
+
+struct Case {
+    name: &'static str,
+    after: Option<&'static str>,
+    files: &'static [(&'static str, &'static str)],
+    run: &'static [&'static str],
+    stdin: &'static str,
+    stdout: &'static str,
+    stderr: &'static str,
+    exit: i32,
+    changed: &'static [(&'static str, Option<&'static str>)],
+}
+
+const PLACES: &[Place] = &[
+{{- range .Places }}
+    Place {
+        name: {{ quote .Name }},
+        variable: {{ quote .Variable }},
+        directory: {{ .Directory }},
+        compared: {{ .Compared }},
+    },
+{{- end }}
+];
+
+const CASES: &[Case] = &[
+{{- range .Cases }}
+    Case {
+        name: {{ quote .Name }},
+        after: {{ if .After }}Some({{ quote .After }}){{ else }}None{{ end }},
+        files: &[{{ range $i, $file := .Files }}{{ if $i }}, {{ end }}({{ quote .Path }}, {{ quote .Text }}){{ end }}],
+        run: &[{{ range $i, $word := .Run }}{{ if $i }}, {{ end }}{{ quote . }}{{ end }}],
+        stdin: {{ quote .Stdin }},
+        stdout: {{ quote .Stdout }},
+        stderr: {{ quote .Stderr }},
+        exit: {{ .Exit }},
+        changed: &[{{ range $i, $file := .Changed }}{{ if $i }}, {{ end }}({{ quote .Path }}, {{ if .Text }}Some({{ text .Text }}){{ else }}None{{ end }}){{ end }}],
+    },
+{{- end }}
+];
+
+fn main() -> ExitCode {
+    let start = check_sandbox().and_then(|()| Ok((tool()?, directory_of_the_cases()?)));
+    let (tool, directory) = match start {
+        Ok(found) => found,
+        Err(reason) => {
+            eprintln!("no case ran: {reason}");
+            return ExitCode::from(2);
+        }
+    };
+
+    let mut failed = 0;
+
+    for case in CASES {
+        match play(case, &tool, &directory.join(case.name)) {
+            Ok(()) => println!("ok      {}", case.name),
+            Err(reason) => {
+                failed += 1;
+                println!("FAILED  {}\n{reason}", case.name);
+            }
+        }
+    }
+
+    println!("{} cases, {failed} failed", CASES.len());
+
+    ExitCode::from(u8::from(failed > 0))
+}
+
+fn check_sandbox() -> Result<(), String> {
+    for home in homes()? {
+        if fs::read_dir(&home).is_ok_and(|mut entries| entries.next().is_some()) {
+            return Err(format!("the directory {} is in reach, start the cases inside bubblewrap", home.display()));
+        }
+    }
+
+    let devices = read("/proc/net/dev")?;
+    for line in devices.lines().skip(2) {
+        let device = line.split(':').next().unwrap_or_default().trim();
+        if device != "lo" {
+            return Err(format!("the network device {device} is in reach, start the cases inside bubblewrap"));
+        }
+    }
+
+    for place in ["/mnt", "/run/WSL"] {
+        if fs::read_dir(place).is_ok_and(|mut entries| entries.next().is_some()) {
+            return Err(format!("{place} is in reach and leads to Windows programs, start the cases inside bubblewrap"));
+        }
+    }
+
+    Ok(())
+}
+
+fn homes() -> Result<Vec<PathBuf>, String> {
+    let user = fs::metadata("/proc/self")
+        .map_err(|source| format!("reading the user of this process: {source}"))?
+        .uid()
+        .to_string();
+    let users = read("/etc/passwd")?;
+    let own = users
+        .lines()
+        .map(|line| line.split(':').collect::<Vec<_>>())
+        .filter(|fields| fields.get(2) == Some(&user.as_str()))
+        .filter_map(|fields| fields.get(5).map(PathBuf::from));
+
+    Ok(["/home", "/root"].into_iter().map(PathBuf::from).chain(own).collect())
+}
+
+fn read(path: &str) -> Result<String, String> {
+    fs::read_to_string(path).map_err(|source| format!("reading {path}: {source}"))
+}
+
+fn tool() -> Result<PathBuf, String> {
+    let program = std::env::current_exe().map_err(|source| format!("finding the program of the cases: {source}"))?;
+    let tool = program
+        .ancestors()
+        .nth(2)
+        .map(|directory| directory.join(TOOL))
+        .ok_or_else(|| format!("{} lies in no build directory", program.display()))?;
+
+    if tool.is_file() {
+        Ok(tool)
+    } else {
+        Err(format!("{} is missing, build the tool first", tool.display()))
+    }
+}
+
+fn directory_of_the_cases() -> Result<PathBuf, String> {
+    let directory = std::env::temp_dir().join("cases");
+
+    create(&directory)?;
+
+    Ok(directory)
+}
+
+fn create(directory: &Path) -> Result<(), String> {
+    fs::create_dir(directory).map_err(|source| format!("creating {}: {source}", directory.display()))
+}
+
+fn play(case: &Case, tool: &Path, root: &Path) -> Result<(), String> {
+    match case.after {
+        Some(earlier) => {
+            let first = CASES
+                .iter()
+                .find(|other| other.name == earlier)
+                .ok_or_else(|| format!("  no case has the name {earlier}"))?;
+
+            play(first, tool, root).map_err(|reason| format!("  the case {earlier} runs first and fails\n{reason}"))?;
+        }
+        None => {
+            create(root)?;
+
+            for place in PLACES.iter().filter(|place| place.directory) {
+                create(&root.join(place.name))?;
+            }
+        }
+    }
+
+    for (path, text) in case.files {
+        put(root, path, text).map_err(|source| format!("  writing {path}: {source}"))?;
+    }
+
+    let before = snapshot(root).map_err(|source| format!("  reading the directory of the case: {source}"))?;
+    let output = start(case, tool, root).map_err(|source| format!("  starting {TOOL}: {source}"))?;
+    let after = snapshot(root).map_err(|source| format!("  reading the directory of the case: {source}"))?;
+
+    let mut differences = Vec::new();
+    let code = output.status.code();
+
+    if code != Some(case.exit) {
+        let code = code.map_or_else(|| output.status.to_string(), |code| code.to_string());
+        differences.push(format!("  the exit code is {code}, the case expects {}", case.exit));
+    }
+
+    compare("stdout", case.stdout, &named(root, &output.stdout), &mut differences);
+    compare("stderr", case.stderr, &named(root, &output.stderr), &mut differences);
+    compare_files(case, root, &before, &after, &mut differences);
+
+    if differences.is_empty() {
+        Ok(())
+    } else {
+        Err(differences.join("\n"))
+    }
+}
+
+fn put(root: &Path, path: &str, text: &str) -> io::Result<()> {
+    let file = root.join(path);
+    let program = PLACES.iter().any(|place| place.name == path);
+
+    if let Some(directory) = file.parent() {
+        fs::create_dir_all(directory)?;
+    }
+
+    if file.symlink_metadata().is_ok() {
+        fs::remove_file(&file)?;
+    }
+
+    fs::write(&file, placed(root, text))?;
+    fs::set_permissions(&file, fs::Permissions::from_mode(if program { 0o755 } else { 0o644 }))
+}
+
+fn start(case: &Case, tool: &Path, root: &Path) -> io::Result<std::process::Output> {
+    let mut child = Command::new(tool)
+        .args(case.run.iter().map(|word| placed(root, word)))
+        .env_clear()
+        .env("PATH", SEARCH_PATH)
+        .envs(PLACES.iter().map(|place| (place.variable, root.join(place.name))))
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        match stdin.write_all(case.stdin.as_bytes()) {
+            Err(source) if source.kind() != io::ErrorKind::BrokenPipe => return Err(source),
+            _ => {}
+        }
+    }
+
+    child.wait_with_output()
+}
+
+impl Place {
+    fn mark(&self) -> String {
+        ["{", self.name, "}"].concat()
+    }
+}
+
+fn placed(root: &Path, text: &str) -> String {
+    PLACES.iter().fold(text.to_string(), |text, place| {
+        text.replace(&place.mark(), &root.join(place.name).to_string_lossy())
+    })
+}
+
+fn named(root: &Path, bytes: &[u8]) -> String {
+    let mut places: Vec<&Place> = PLACES.iter().collect();
+    places.sort_by_key(|place| std::cmp::Reverse(place.name.len()));
+
+    places.iter().fold(String::from_utf8_lossy(bytes).into_owned(), |text, place| {
+        text.replace(&*root.join(place.name).to_string_lossy(), &place.mark())
+    })
+}
+
+fn compare(name: &str, expected: &str, got: &str, differences: &mut Vec<String>) {
+    if expected != got {
+        differences.push(format!("  {name} is {got:?}\n  the case expects {expected:?}"));
+    }
+}
+
+#[derive(PartialEq)]
+enum Entry {
+    Directory,
+    File { mode: u32, content: Vec<u8> },
+    Other(String),
+}
+
+fn snapshot(root: &Path) -> io::Result<BTreeMap<String, Entry>> {
+    let mut entries = BTreeMap::new();
+    let mut waiting = vec![root.to_path_buf()];
+
+    while let Some(directory) = waiting.pop() {
+        for entry in fs::read_dir(&directory)? {
+            let path = entry?.path();
+            let name = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().into_owned();
+            let data = fs::symlink_metadata(&path)?;
+
+            if PLACES.iter().any(|place| !place.compared && place.name == name) {
+                continue;
+            }
+
+            let entry = if data.is_dir() {
+                waiting.push(path);
+                Entry::Directory
+            } else if data.is_file() {
+                Entry::File {
+                    mode: data.permissions().mode() & 0o7777,
+                    content: fs::read(&path)?,
+                }
+            } else {
+                Entry::Other(format!("{:?} {:?}", data.file_type(), fs::read_link(&path).ok()))
+            };
+
+            entries.insert(name, entry);
+        }
+    }
+
+    Ok(entries)
+}
+
+fn compare_files(
+    case: &Case,
+    root: &Path,
+    before: &BTreeMap<String, Entry>,
+    after: &BTreeMap<String, Entry>,
+    differences: &mut Vec<String>,
+) {
+    for (path, expected) in case.changed {
+        let was = before.get(*path);
+
+        match (after.get(*path), expected) {
+            (Some(entry), Some(_)) if was == Some(entry) => {
+                differences.push(format!("  {path} did not change, leave it out of expect.files"));
+            }
+            (Some(Entry::File { content, .. }), Some(text)) => {
+                compare(path, text, &named(root, content), differences);
+            }
+            (Some(_), Some(_)) => differences.push(format!("  {path} is no file, the case expects a file")),
+            (Some(_), None) => differences.push(format!("  {path} is still there, the case expects that it is gone")),
+            (None, Some(_)) => differences.push(format!("  {path} is missing, the case expects the file")),
+            (None, None) if was.is_none() => {
+                differences.push(format!("  {path} never existed, leave it out of expect.files"));
+            }
+            (None, None) => {}
+        }
+    }
+
+    let paths: std::collections::BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+
+    for path in paths {
+        let below = [path, "/"].concat();
+        let expected = case
+            .changed
+            .iter()
+            .any(|(changed, _)| changed == path || changed.starts_with(&below));
+
+        if expected || before.get(path) == after.get(path) {
+            continue;
+        }
+
+        differences.push(match (before.get(path), after.get(path)) {
+            (None, _) => format!("  {path} appeared, and expect.files does not list it"),
+            (_, None) => format!("  {path} is gone, and expect.files does not list it"),
+            _ => format!("  the content or the mode of {path} changed, and expect.files does not list it"),
+        });
+    }
+}

@@ -34,6 +34,10 @@ func NewHandlers() Handlers {
 				return nil, fmt.Errorf("emitting for %q: vectors-rust generates rust only", input.Language)
 			}
 
+			if input.WiringSpec != "" {
+				return casesOfATool(input)
+			}
+
 			vectors, err := readVectors(input)
 			if err != nil {
 				return nil, err
@@ -84,6 +88,28 @@ func NewHandlers() Handlers {
 			return &GenerateOutput{Files: out}, nil
 		},
 	}
+}
+
+func casesOfATool(input GenerateInput) (*GenerateOutput, error) {
+	for key := range input.Layout {
+		if key != "cell" {
+			return nil, fmt.Errorf("emitting the cases of %q: layout.%s has no meaning beside wiring.specPath, the only key is cell", input.Name, key)
+		}
+	}
+
+	if input.OpenapiSpec != "" || input.ProtoSpec != "" || input.Vectors != "" {
+		return nil, fmt.Errorf("emitting the cases of %q: wiring.specPath names the cases of a command line tool, and openapi, proto and vectors belong to the vectors of a server", input.Name)
+	}
+
+	file, err := vectorsrust.GenerateCases([]byte(input.WiringSpec), vectorsrust.CasesOptions{
+		SrcDir: input.SrcDir,
+		Cell:   layoutString(input.Layout, "cell"),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("emitting the cases of %q: %w", input.Name, err)
+	}
+
+	return &GenerateOutput{Files: []GeneratedFile{{Path: file.Path, Content: file.Content}}}, nil
 }
 
 func readVectors(input GenerateInput) ([]byte, error) {
