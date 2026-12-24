@@ -158,13 +158,17 @@ impl Plan {
         Ok(())
     }
 
-    pub fn replace(&mut self, place: Place, known: Option<(bool, Vec<u8>)>, new: Option<FileVersion>) -> Result<(), Cause> {
+    pub fn replace(&mut self, place: Place, known: Option<(bool, Vec<u8>)>, new: Option<(bool, Vec<u8>)>) -> Result<(), Cause> {
         self.refuse_a_second_change(&place)?;
         let current = current_file(&place)?;
         let as_known = |current: &FileVersion| (current.is_executable(), current.content.clone());
         if current.as_ref().map(as_known) != known {
             return Err(edited_since_the_read(&place));
         }
+        let new = new.map(|(executable, content)| FileVersion {
+            mode: mode_that_follows(current.as_ref(), executable),
+            content,
+        });
         self.change_file(place, current, new);
         Ok(())
     }
@@ -631,6 +635,15 @@ fn refuse_a_mode_that_no_file_needs(place: &Place, new: &FileVersion) -> Result<
         return Err(Cause::new(format!("{:o} is no mode for {place}", new.mode)));
     }
     Ok(())
+}
+
+fn mode_that_follows(current: Option<&FileVersion>, executable: bool) -> u32 {
+    let mode = current.map_or_else(run_files::mode_of_new_files, |current| current.mode);
+    match (mode & 0o100 != 0, executable) {
+        (false, true) => mode | (mode & 0o444) >> 2,
+        (true, false) => mode & !0o111,
+        _ => mode,
+    }
 }
 
 fn current_file(place: &Place) -> Result<Option<FileVersion>, Cause> {

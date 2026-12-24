@@ -127,6 +127,12 @@ fn kind_of(facts: &Stat) -> &'static str {
     }
 }
 
+pub fn mode_of_new_files() -> u32 {
+    let mask = rustix::process::umask(Mode::RWXG | Mode::RWXO);
+    rustix::process::umask(mask);
+    0o666 & !mask.as_raw_mode()
+}
+
 pub fn look(place: &Place) -> Result<Found, Cause> {
     let Some((directory, facts)) = inspect(place)? else {
         return Ok(Found::Nothing);

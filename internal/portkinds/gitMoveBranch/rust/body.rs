@@ -1,13 +1,14 @@
 {{- define "system" -}}
 {{ .Header }}
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use {{ .CratePath }}adapter::run_files::Place;
-use {{ .CratePath }}adapter::run_git::Git;
-use {{ .CratePath }}adapter::run_journal::{FileVersion, Plan, Restore, State, Tracked};
+use {{ .CratePath }}adapter::run_git::{Difference, Git};
+use {{ .CratePath }}adapter::run_journal::{Plan, Restore, State, Tracked};
 use {{ .CratePath }}adapter::run_names::{quoted, quoted_path};
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
@@ -59,6 +60,14 @@ impl Restore for GitMoveBranchChange {
             plan.show(ShownChange::without_content("move", target));
         }
         let (staged, tree) = (git.text(&["write-tree"])?, git.tree(&new)?);
+        for (name, version) in versions_only_in_the_index(&git, &staged, [&old, &from, &new])? {
+            let kind = if version.is_some() { "version" } else { "removal" };
+            let target = format!("the staged {kind} of {} in {repository}", quoted(&name));
+            plan.show(ShownChange {
+                before: version,
+                ..ShownChange::without_content("forget", target)
+            });
+        }
         let index = GitIndex {
             program: self.program.clone(),
             repository: self.repository.clone(),
@@ -69,6 +78,25 @@ impl Restore for GitMoveBranchChange {
         plan.change_state(programs, State::GitIndex(index), staged.into_bytes(), tree.into_bytes())?;
         Ok(())
     }
+}
+
+type Version = Option<Vec<u8>>;
+
+fn versions_only_in_the_index(git: &Git, staged: &str, commits: [&str; 3]) -> Result<Vec<(String, Version)>, Cause> {
+    let [first, others @ ..] = commits;
+    let mut lost = git.differences(first, staged, &[])?;
+    for commit in others {
+        let differences = git.differences(commit, staged, &[])?;
+        let names: BTreeSet<String> = differences.into_iter().map(|difference| difference.name).collect();
+        lost.retain(|difference| names.contains(&difference.name));
+    }
+    let blobs: Vec<&str> = lost.iter().filter_map(|Difference { after, .. }| Some(after.as_ref()?.1.as_str())).collect();
+    let mut contents = git.contents(&blobs)?.into_iter();
+    let versions = lost.iter().map(|Difference { name, after, .. }| {
+        let version = after.as_ref().and_then(|_| contents.next());
+        (name.clone(), version)
+    });
+    Ok(versions.collect())
 }
 
 fn replace_files(git: &Git, plan: &mut Plan, repository: &Path, from: &str, to: &str) -> Result<(), Cause> {
@@ -83,10 +111,7 @@ fn replace_files(git: &Git, plan: &mut Plan, repository: &Path, from: &str, to: 
     for difference in differences {
         let mut side = |facts: Option<(String, String)>| facts.and_then(|(mode, _)| Some((mode == "100755", contents.next()?)));
         let known = side(difference.before);
-        let new = side(difference.after).map(|(executable, content)| FileVersion {
-            mode: if executable { 0o755 } else { 0o644 },
-            content,
-        });
+        let new = side(difference.after);
         plan.replace(Place::new(repository, difference.name)?, known, new)?;
     }
     Ok(())

@@ -94,6 +94,22 @@
       refuses: SANDBOX/repository/deep is a symlink, and a directory is needed there, move the symlink away and start the command again
       then:
         - { run: "test ! -e marker && test ! -e repository/.git/hooks/reference-transaction", prints: "" }
+- name: a version that only the index holds is a part of the list
+  calls:
+    - given: *built
+      takes: { from: HEAD, to: HEAD, message: nothing }
+      shows: []
+    - given: ["printf staged > repository/file", "printf new > repository/new", "git -C repository add file new", "printf one > repository/file", "rm repository/new"]
+      takes: { from: HEAD, to: next, message: move }
+      shows:
+        - "change SANDBOX/repository/file: one becomes two"
+        - "remove SANDBOX/repository/removed: old becomes nothing"
+        - "create SANDBOX/repository/script: nothing becomes run"
+        - move refs/heads/main in SANDBOX/repository to HASH
+        - "forget the staged version of file in SANDBOX/repository: staged becomes nothing"
+        - "forget the staged version of new in SANDBOX/repository: new becomes nothing"
+      then:
+        - { run: "git -C repository status --short", prints: "" }
 - name: a name with a control character is quoted
   calls:
     - given:
