@@ -582,6 +582,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+aws-lc-rs = "1"
 axum = "0.8"
 http-body-util = { version = "0.1", features = ["channel"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
