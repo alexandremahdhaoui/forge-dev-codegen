@@ -253,7 +253,7 @@ func (p program) datagramInput(d driver, call wire.BoundCall, message, sessionID
 		return "", "", err
 	}
 
-	if udprust.ReadsTheSession(&p.spec, call) {
+	if _, reads := wire.FieldFor(&p.spec, call, udprust.SessionField); reads {
 		fields = append(fields, udprust.SessionField)
 		if held[udprust.SessionField.Name], err = json.Marshal([]byte(sessionID)); err != nil {
 			return "", "", err

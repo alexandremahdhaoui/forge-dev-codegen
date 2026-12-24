@@ -1,6 +1,6 @@
 # tui-rust Configuration
 
-Emits the rust tui cell of one service from its tui spec. It writes the frame and key types, a controller trait with its struct, and a driver that draws the screen, reads the keys and owns the terminal loop.
+Emits the terminal driver of one Rust program from a terminal document. The driver draws the frames, reads the keys, runs the loop and calls the controllers of the program.
 
 > Full OpenAPI specification: [spec.openapi.yaml](../spec.openapi.yaml)
 

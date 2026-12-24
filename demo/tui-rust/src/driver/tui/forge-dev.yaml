@@ -1,0 +1,11 @@
+name: demo-tui-rust
+kind: tui
+version: 0.1.0
+description: The terminal driver of the demo. It shows the board, reads the keys and calls the board controller.
+language: rust
+generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/tui-rust
+wiring:
+  specPath: ./tui.yaml
+generate:
+  packageName: main
+  docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/forge-dev-codegen/refs/heads/main

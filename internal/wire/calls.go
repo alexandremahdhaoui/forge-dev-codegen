@@ -70,6 +70,21 @@ func ReadLayout(layout map[string]any, cellDir string) (Layout, error) {
 	return read, nil
 }
 
+func FieldFor(program Program, call BoundCall, offered Field) (controllers.Field, bool) {
+	input, _ := program.Type(call.Method.Input)
+
+	at := slices.IndexFunc(input.Fields, func(f controllers.Field) bool {
+		renamed, isRenamed := call.Request[f.Name]
+
+		return renamed == offered.Name || !isRenamed && f.Ident == offered.Ident
+	})
+	if at == -1 {
+		return controllers.Field{}, false
+	}
+
+	return input.Fields[at], true
+}
+
 func Bind(calls map[string]json.RawMessage, what string, surface []string, program controllers.Spec) (map[string]BoundCall, []string, error) {
 	bound := map[string]BoundCall{}
 	called := []string{}

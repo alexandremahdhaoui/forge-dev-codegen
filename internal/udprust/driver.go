@@ -234,21 +234,11 @@ func (c cell) event(r grpcrust.Rpc, call wire.BoundCall, converter *wire.Convert
 }
 
 func argumentOf(converter *wire.Converter, call wire.BoundCall, sources []wire.Source, sessionID string) (string, error) {
-	if ReadsTheSession(converter.Program, call) {
+	if _, reads := wire.FieldFor(converter.Program, call, SessionField); reads {
 		sources = append(sources, wire.Source{Field: SessionField, Place: "the session id of the datagram", Expr: sessionID})
 	}
 
 	return converter.Argument(sources, call, faultAt("validating"))
-}
-
-func ReadsTheSession(program wire.Program, call wire.BoundCall) bool {
-	input, _ := program.Type(call.Method.Input)
-
-	return slices.ContainsFunc(input.Fields, func(f controllers.Field) bool {
-		renamed, isRenamed := call.Request[f.Name]
-
-		return renamed == SessionField.Name || !isRenamed && f.Ident == SessionField.Ident
-	})
 }
 
 func faultAt(action string) func(place string) string {

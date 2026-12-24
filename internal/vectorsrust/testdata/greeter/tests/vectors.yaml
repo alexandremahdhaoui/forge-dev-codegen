@@ -1,7 +1,7 @@
 cases:
   - case: a_greeting_with_every_field_reaches_the_controller
     operation: createGreeting
-    input: { name: Ada, mood: very-loud, remark: "a \"b\"\n\u00fc", place: { name: Hill, heights: [1, 2.5] }, scores: { a: 1, b: 0.5 }, tags: [one, two] }
+    input: { name: Ada, mood: very-loud, remark: "a \"b\"\n\u00fc", place: { name: Hill, heights: [1, 2.5] }, scores: { a: 1, b: 0.5 }, tags: [one, " a "], nicknames: [ad, null], guests: [{ name: Bob }] }
     controllerReply: { greetingId: g1, name: Ada, place: { name: Hill, heights: [] } }
     expectedStatus: 201
     expectedBody: { greetingId: g1, name: Ada, place: { name: Hill, heights: [] } }
@@ -16,6 +16,26 @@ cases:
     input: { name: A, mood: calm, tags: [] }
     expectedStatus: 422
     expectedErrorSubstring: name
+  - case: a_guest_with_a_short_name_is_refused_before_the_controller_runs
+    operation: createGreeting
+    input: { name: Ada, mood: calm, tags: [], guests: [{ name: Bob }, { name: C }] }
+    expectedStatus: 422
+    expectedErrorSubstring: guests
+  - case: the_spaces_of_a_tag_count_for_its_length
+    operation: createGreeting
+    input: { name: Ada, mood: calm, tags: ["  one "] }
+    expectedStatus: 422
+    expectedErrorSubstring: tags
+  - case: a_mood_with_a_space_is_refused_before_the_controller_runs
+    operation: createGreeting
+    input: { name: Ada, mood: " calm", tags: [] }
+    expectedStatus: 422
+    expectedErrorSubstring: calm, very-loud
+  - case: a_caller_that_the_controller_does_not_know_is_refused_without_a_ticket
+    operation: createGreeting
+    input: { name: Ada, mood: calm, tags: [] }
+    expectedStatus: 401
+    expectedErrorSubstring: nobody knows the caller
   - case: a_mood_that_the_program_lacks_is_refused_before_the_controller_runs
     operation: createGreeting
     input: { name: Ada, mood: wild, tags: [] }
@@ -49,6 +69,11 @@ cases:
     input: { limit: 10 }
     expectedStatus: 422
     expectedErrorSubstring: name
+  - case: a_page_after_a_long_id_is_refused_before_the_controller_runs
+    operation: listGreetings
+    input: { name: Ada, after: g1000 }
+    expectedStatus: 422
+    expectedErrorSubstring: after
   - case: a_ticket_gives_its_subject_to_the_controller
     operation: countGreeting
     input: { greetingId: g1, step: -9223372036854775808 }
@@ -85,6 +110,21 @@ cases:
     subject: friend
     controllerReply: {}
     expectedStatus: 204
+  - case: a_long_id_in_the_path_is_refused_with_the_status_of_the_operation
+    operation: dropGreeting
+    input: { greetingId: g1000 }
+    bearer: open
+    subject: friend
+    expectedStatus: 400
+    expectedErrorSubstring: greetingId
+  - case: an_invalid_error_of_the_controller_has_the_status_of_the_operation
+    operation: dropGreeting
+    input: { greetingId: g1 }
+    bearer: open
+    subject: friend
+    expectedStatus: 400
+    expectedError: Invalid
+    expectedErrorSubstring: refused
   - case: a_greeting_of_another_person_is_forbidden
     operation: dropGreeting
     input: { greetingId: g1 }
