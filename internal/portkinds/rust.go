@@ -169,22 +169,6 @@ func (p Port) Provides(modulePrefix string) (cellmanifest.Port, []cellmanifest.A
 	return cellmanifest.Port{Trait: p.Name, Module: modulePrefix + "port::" + p.Snake, Infallible: p.Error == ""}, adapters
 }
 
-type SeededMethod struct {
-	Name    string
-	Answers string
-}
-
-func (t Table) SeededMethodOf(kind string) (SeededMethod, bool) {
-	seeded, known := t.Seeded().kinds[kind]
-	if !known {
-		return SeededMethod{}, false
-	}
-
-	method := seeded.Methods[0]
-
-	return SeededMethod{Name: method.Name, Answers: rustScalars[method.Answers].Answers}, true
-}
-
 func execute(body *template.Template, name string, data bodyData) (string, error) {
 	var buffer bytes.Buffer
 	if err := body.ExecuteTemplate(&buffer, name, data); err != nil {

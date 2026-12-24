@@ -38,7 +38,7 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	}
 
 	module := "types::" + base + "_messages"
-	converter := wire.Mirror(messagesOf(c.spec, c.module), func(name string) string { return "crate::" + module + "::" + name })
+	converter := wire.Mirror(MessagesIn(c.module+"::pb", c.spec), func(name string) string { return "crate::" + module + "::" + name })
 	view := c.protoView()
 	rpcs := make([]rpcView, 0, len(c.service.Rpcs))
 	roots := []string{}
@@ -56,7 +56,7 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		roots = append(roots, r.Request, r.Response)
 	}
 
-	port, err := c.port(module, roots)
+	port, err := PortOf(c.spec, c.name, module)
 	if err != nil {
 		return nil, manifest, err
 	}
@@ -84,24 +84,26 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	return files, manifest, err
 }
 
-func (c cell) port(module string, roots []string) (cellmanifest.Port, error) {
-	port := cellmanifest.Port{Trait: rustname.Pascal(c.name), Module: "port::" + c.name}
+func PortOf(spec *Spec, cell, module string) (cellmanifest.Port, error) {
+	port := cellmanifest.Port{Trait: rustname.Pascal(cell), Module: "port::" + cell}
+	roots := []string{}
 
-	for _, r := range c.service.Rpcs {
-		request, err := manifestMessage(c.spec, r.Request, module)
+	for _, r := range spec.Services[0].Rpcs {
+		request, err := manifestMessage(spec, r.Request, module)
 		if err != nil {
 			return port, err
 		}
 
-		reply, err := manifestMessage(c.spec, r.Response, module)
+		reply, err := manifestMessage(spec, r.Response, module)
 		if err != nil {
 			return port, err
 		}
 
 		port.Rpcs = append(port.Rpcs, cellmanifest.Rpc{Name: r.Name, Request: request, Reply: reply})
+		roots = append(roots, r.Request, r.Response)
 	}
 
-	reached, err := Closure(c.spec, roots)
+	reached, err := Closure(spec, roots)
 	if err != nil {
 		return port, err
 	}
@@ -111,7 +113,7 @@ func (c cell) port(module string, roots []string) (cellmanifest.Port, error) {
 			continue
 		}
 
-		message, err := manifestMessage(c.spec, m.Name, module)
+		message, err := manifestMessage(spec, m.Name, module)
 		if err != nil {
 			return port, err
 		}

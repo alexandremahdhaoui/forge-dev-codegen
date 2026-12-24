@@ -317,8 +317,8 @@ func (c cell) argumentsOf(v *driverView, op Operation, call wire.BoundCall, conv
 		arguments = append(arguments, "subject")
 	}
 
-	sources, err := c.sourcesOf(op, func(what, ident string) string {
-		if what == inBody {
+	sources, err := c.spec.Sources(op, func(what, ident string) string {
+		if what == InBody {
 			return "body." + ident
 		}
 

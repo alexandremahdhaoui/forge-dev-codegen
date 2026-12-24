@@ -1,0 +1,46 @@
+[workspace]
+
+[package]
+name = "greeter"
+version = "0.1.0"
+edition = "2021"
+build = "zz_generated_build.rs"
+
+[[bin]]
+name = "greeter"
+path = "src/bin/zz_generated_greeter.rs"
+
+[features]
+default = ["layer-main"]
+layer-types = []
+layer-port = ["layer-types"]
+layer-controller-port = ["layer-types"]
+layer-controller = ["layer-port", "layer-controller-port"]
+layer-adapter = ["layer-port", "dep:aws-lc-rs"]
+layer-driver = ["layer-controller-port", "dep:axum", "dep:http-body-util", "dep:prost", "dep:regex", "dep:tokio", "dep:tonic", "dep:tonic-prost"]
+layer-main = ["layer-adapter", "layer-controller", "layer-driver", "dep:anyhow", "dep:tokio"]
+
+[dependencies]
+anyhow = { version = "1", optional = true }
+aws-lc-rs = { version = "1", optional = true }
+axum = { version = "0.8", optional = true }
+http-body-util = { version = "0.1.5", features = ["channel"], optional = true }
+prost = { version = "0.14", optional = true }
+regex = { version = "1", optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["full"], optional = true }
+tonic = { version = "0.14", optional = true }
+tonic-prost = { version = "0.14", optional = true }
+
+[build-dependencies]
+protox = "0.9"
+tonic-prost-build = "0.14"
+
+[dev-dependencies]
+mockall = "0.15"
+tower = "0.5"
+
+[lints.rust]
+warnings = "deny"

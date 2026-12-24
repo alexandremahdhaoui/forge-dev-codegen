@@ -1,0 +1,4 @@
+name: weather
+kind: vectors
+wiring:
+  specPath: ./vectors.yaml

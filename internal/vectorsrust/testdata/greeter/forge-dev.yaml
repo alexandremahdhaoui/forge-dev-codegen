@@ -1,0 +1,6 @@
+name: greeter
+kind: hexagonal
+wiring:
+  specPath: ./wiring.yaml
+layout:
+  cells: [driver/grpc, driver/rest]

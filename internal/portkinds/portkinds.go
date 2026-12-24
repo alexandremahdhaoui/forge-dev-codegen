@@ -604,12 +604,6 @@ func (t Table) WithoutSchemas() Table {
 	return t.where(func(kind Kind) bool { return len(kind.Settings) == 0 })
 }
 
-func (t Table) Seeded() Table {
-	return t.where(func(kind Kind) bool {
-		return !kind.Fails && len(kind.Methods) == 1 && len(kind.Methods[0].Takes) == 0 && kind.Methods[0].Answers == scalarUint64
-	})
-}
-
 func (t Table) where(holds func(Kind) bool) Table {
 	kept := Table{kinds: map[string]Kind{}}
 

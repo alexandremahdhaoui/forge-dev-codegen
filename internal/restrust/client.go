@@ -134,7 +134,7 @@ func (k *client) addOperation(v *clientView, op Operation) error {
 	o.QueryLines = queryLines(op.Query)
 	o.URL = urlOf(op)
 
-	sources, err := k.sourcesOf(op, func(_, ident string) string { return "request." + ident })
+	sources, err := k.spec.Sources(op, func(_, ident string) string { return "request." + ident })
 	if err != nil {
 		return err
 	}
