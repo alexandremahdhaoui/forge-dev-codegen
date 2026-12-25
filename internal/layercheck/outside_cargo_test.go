@@ -87,6 +87,18 @@ func TestAnAdapterReachesOutsideAndACleanCratePasses(t *testing.T) {
 	}
 }
 
+func TestABuildScriptAndTheCodeThatItWritesMayReadFiles(t *testing.T) {
+	failures, err := Check(context.Background(), crateWithDirectories(t, map[string]string{
+		"build.rs": "fn main() {\n    let code = \"pub fn made() -> bool {\\n    std::fs::read(\\\"/etc/hosts\\\").is_ok()\\n}\\n\";\n" +
+			"    let place = std::path::Path::new(&std::env::var(\"OUT_DIR\").unwrap()).join(\"made.rs\");\n" +
+			"    std::fs::write(&place, code).unwrap();\n    std::fs::read(&place).unwrap();\n}\n",
+		"src/driver/tray/mod.rs": "use std::include as part;\n\npart!(concat!(env!(\"OUT_DIR\"), \"/made.rs\"));\n",
+	}))
+	if err != nil || len(failures) != 0 {
+		t.Fatalf("the code of a build script is refused: %v %+v", err, failures)
+	}
+}
+
 func TestOnlyAPortReadsAFileOrStartsAProgram(t *testing.T) {
 	const (
 		reads  = "pub fn planted() -> bool {\n    std::fs::read(\"/etc/hosts\").is_ok()\n}\n"
@@ -130,17 +142,92 @@ func TestOnlyAPortReadsAFileOrStartsAProgram(t *testing.T) {
 			file: "src/util/text.rs", content: "pub fn planted() -> bool {\n    std::fs::read_dir(\"/\").is_ok()\n}\n",
 			want: "src/util/text.rs:2: std::fs::read_dir, only an adapter does this, declare",
 		},
+		"a loaded file outside of src that reads a file": {
+			file: "shared/menu.txt", content: reads,
+			want: "shared/menu.txt:2: std::fs::read, a port of the kind readFile does this, declare",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root := crateWithDirectories(t, map[string]string{test.file: test.content})
+			files := map[string]string{test.file: test.content}
+			if strings.HasPrefix(test.file, "shared/") {
+				files[driver] = "use std::include as part;\n\npart!(\"../../../" + test.file + "\");\n"
+			}
 
-			failures, err := Check(context.Background(), root)
+			failures, err := Check(context.Background(), crateWithDirectories(t, files))
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			if len(failures) != 1 || failures[0].Run != "the calls that reach outside" || !strings.Contains(failures[0].Output, test.want) {
 				t.Fatalf("want one failure with %q, got %+v", test.want, failures)
+			}
+		})
+	}
+}
+
+func TestACallOutOfAMacroOfADependencyFollowsTheRuleOfTheLayerThatUsesTheMacro(t *testing.T) {
+	const (
+		macros = "#[macro_export]\nmacro_rules! pause {\n    () => {\n        std::thread::sleep(std::time::Duration::ZERO)\n    };\n}\n\n" +
+			"#[macro_export]\nmacro_rules! reads {\n    () => {\n        std::fs::read(\"/etc/hosts\").is_ok()\n    };\n}\n"
+		pauses = "pub fn planted() {\n    helper::pause!()\n}\n"
+		reads  = "pub fn planted() -> bool {\n    helper::reads!()\n}\n"
+		sleep  = "  { path = \"std::thread::sleep\", allow-invalid = true, reason = \"only an adapter does this\" },\n"
+	)
+
+	for name, test := range map[string]struct{ file, content, want string }{
+		"a driver that pauses":                {file: "src/driver/tray/mod.rs", content: pauses},
+		"a generated adapter that reads":      {file: "src/adapter/zz_generated_disk.rs", content: generated + reads},
+		"a driver that reads a file":          {file: "src/driver/tray/mod.rs", content: reads, want: "src/driver/tray/mod.rs:2: std::fs::read, "},
+		"a pure function that reads a file":   {file: "src/util/text.rs", content: reads, want: "src/util/text.rs:2: std::fs::read, "},
+		"a function by hand that reads":       {file: "src/adapter/facts_linux/count.rs", content: reads, want: "src/adapter/facts_linux/count.rs:2: std::fs::read, "},
+		"a pure function that pauses the run": {file: "src/util/text.rs", content: pauses, want: "src/util/text.rs:2: std::thread::sleep, "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			failures, err := Check(context.Background(), crateWithDirectories(t, map[string]string{
+				"Cargo.toml":        packageOfTheCrate + rustlayers.CargoFeatures() + "\n[dependencies]\nhelper = { path = \"helper\" }\n",
+				"clippy.toml":       strings.Replace(forbiddenCalls, "disallowed-methods = [\n", "disallowed-methods = [\n"+sleep, 1),
+				"helper/Cargo.toml": "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"lib.rs\"\n",
+				"helper/lib.rs":     macros,
+				test.file:           test.content,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if test.want == "" && len(failures) != 0 {
+				t.Fatalf("an allowed call is refused: %+v", failures)
+			}
+
+			if test.want != "" && (len(failures) != 1 || !strings.Contains(failures[0].Output, test.want)) {
+				t.Fatalf("want one failure with %q, got %+v", test.want, failures)
+			}
+		})
+	}
+}
+
+func TestAFlagThatHidesEveryCallIsRefusedByName(t *testing.T) {
+	const flags = "[build]\nrustflags = [\"--cap-lints\", \"allow\"]\n"
+
+	for name, test := range map[string]struct{ variable, file, want string }{
+		"a variable":          {variable: "RUSTFLAGS", want: "the variable RUSTFLAGS sets --cap-lints to allow"},
+		"a file of the crate": {file: ".cargo/config.toml", want: ".cargo/config.toml sets --cap-lints to allow"},
+		"a file above":        {file: "../.cargo/config.toml", want: ".cargo/config.toml sets --cap-lints to allow"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{"src/util/text.rs": "pub fn planted() -> bool {\n    std::fs::read(\"/etc/hosts\").is_ok()\n}\n"}
+			if test.file != "" {
+				files[test.file] = flags
+			}
+
+			root := crateWithDirectories(t, files)
+
+			if test.variable != "" {
+				t.Setenv(test.variable, "--cap-lints=allow")
+			}
+
+			failures, err := Check(context.Background(), root)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("want an error with %q, got %v and %+v", test.want, err, failures)
 			}
 		})
 	}
@@ -181,6 +268,13 @@ func TestAFileThatTheCompilerLoadsHidesNoCodeOfALayer(t *testing.T) {
 			files: map[string]string{
 				"src/driver/tray/mod.rs": "use std::include as part;\n\npub fn click() -> usize {\n    part!(\"the menu.txt\")\n}\n",
 				menu:                     "{\n    let text = crate::util::text::trimmed(\" a\");\n    text.len()\n}\n",
+			},
+			want: menu + `:2: the compiler loads this file and it holds "crate::", no check reads its code`,
+		},
+		"a value that starts with a block": {
+			files: map[string]string{
+				"src/driver/tray/mod.rs": "use std::include as part;\n\npub fn click() -> usize {\n    part!(\"the menu.txt\")\n}\n",
+				menu:                     "{ 1 } + {\n    crate::util::text::trimmed(\" a\").len()\n}\n",
 			},
 			want: menu + `:2: the compiler loads this file and it holds "crate::", no check reads its code`,
 		},

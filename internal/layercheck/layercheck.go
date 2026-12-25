@@ -172,14 +172,19 @@ type message struct {
 		Code     *struct {
 			Code string `json:"code"`
 		} `json:"code"`
-		Spans []struct {
-			File string `json:"file_name"`
-			Line int    `json:"line_start"`
-		} `json:"spans"`
+		Spans    []readSpan `json:"spans"`
 		Children []struct {
 			Message string `json:"message"`
 		} `json:"children"`
 	} `json:"message"`
+}
+
+type readSpan struct {
+	File  string `json:"file_name"`
+	Line  int    `json:"line_start"`
+	Macro *struct {
+		Call readSpan `json:"span"`
+	} `json:"expansion"`
 }
 
 func (f cargoForm) start(ctx context.Context, rootDir string) (answer, error) {

@@ -464,7 +464,7 @@ func planSettings(p *plan, w *writer) error {
 				}
 			}
 
-			for _, name := range configgen.Closure(keys, wanted) {
+			for _, name := range configgen.ClosureOfACommand(keys, wanted) {
 				readers[name] = append(readers[name], server.Command, cellmanifest.CommandCheck)
 			}
 		}

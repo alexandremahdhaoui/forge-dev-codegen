@@ -130,9 +130,13 @@ func parsesAsRust(crate cargocrate.Crate, text string) (bool, error) {
 
 	defer func() { _ = os.RemoveAll(output) }()
 
-	const items, statements = "mod items", "fn statements()"
+	const (
+		items      = "mod items {\n%s\n}\n"
+		statements = "fn statements() {\n%s\n}\n"
+		value      = "fn value() {\nlet _ =\n%s\n;\n}\n"
+	)
 
-	parse := func(place, text string) error { return parse(crate, output, place, text) }
+	parse := func(place, text string) error { return parse(crate, output, fmt.Sprintf(place, text)) }
 
 	text = strings.TrimPrefix(text, "\uFEFF")
 	readings := []string{text}
@@ -142,7 +146,7 @@ func parsesAsRust(crate cargocrate.Crate, text string) (bool, error) {
 	}
 
 	for _, reading := range readings {
-		if parse(items, reading) == nil || parse(statements, reading) == nil {
+		if parse(items, reading) == nil || parse(statements, reading) == nil || parse(value, reading) == nil {
 			return true, nil
 		}
 	}
@@ -154,10 +158,10 @@ func parsesAsRust(crate cargocrate.Crate, text string) (bool, error) {
 	return false, nil
 }
 
-func parse(crate cargocrate.Crate, output, place, text string) error {
+func parse(crate cargocrate.Crate, output, code string) error {
 	command := exec.Command("rustc", "--edition", crate.Library().Edition, "--crate-type", "lib", "--crate-name", "loaded", "--emit", "metadata", "--out-dir", output, "-")
 	command.Dir = crate.Directory()
-	command.Stdin = strings.NewReader("#[cfg(any())]\n" + place + " {\n" + text + "\n}\n")
+	command.Stdin = strings.NewReader("#[cfg(any())]\n" + code)
 
 	if answer, err := command.CombinedOutput(); err != nil {
 		return fmt.Errorf("running rustc: %w: %s", err, strings.TrimSpace(string(answer)))
