@@ -121,6 +121,8 @@ types:
   Note:
     id: string
     author: string
+    links:
+      map: string
     text: string
     pages: integer
     tone: Mood
@@ -141,6 +143,8 @@ types:
   WatchNotes:
     author: string
   WriteNote:
+    links:
+      map: string
     text: string
     pages:
       optional: integer

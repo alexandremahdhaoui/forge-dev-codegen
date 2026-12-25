@@ -182,6 +182,10 @@ screen. `serve` runs the loop in a blocking task of tokio, so the other drivers
 of the program continue. The driver restores the terminal after a normal end,
 after an error, after a panic and when a bound driver is dropped.
 
+`stop_with` takes the receiver of a channel. After a message on this channel the
+driver ends within 100 ms like after Control C, unless a controller still works.
+The main of hexagonal-rust sends this message after the signal SIGTERM.
+
 An error of a controller ends `serve`, and the error names the input.
 
 ## Files

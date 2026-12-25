@@ -302,8 +302,8 @@ func addField(message *cellmanifest.Message, name string, s wire.Shape) error {
 		}
 	}
 
-	if s.Kind == controllers.List {
-		f.Repeated = true
+	if s.Kind == controllers.List || s.Kind == controllers.Map {
+		f.Repeated, f.Keyed = s.Kind == controllers.List, s.Kind == controllers.Map
 		s = *s.Item
 	}
 
@@ -319,7 +319,7 @@ func addField(message *cellmanifest.Message, name string, s wire.Shape) error {
 	case controllers.Named:
 		f.Kind, f.Message = cellmanifest.FieldKindMessage, rustname.Pascal(s.Type)
 	default:
-		return fmt.Errorf("the field %q is %s, a message of a client holds texts, numbers, booleans, messages and lists of them", name, declared)
+		return fmt.Errorf("the field %q is %s, a message of a client holds texts, numbers, booleans, messages and lists and maps of them", name, declared)
 	}
 
 	message.Fields = append(message.Fields, f)

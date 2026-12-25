@@ -21,12 +21,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 
 	"github.com/alexandremahdhaoui/forge/pkg/engineframework"
 	"github.com/alexandremahdhaoui/forge/pkg/mcpserver"
 	"github.com/alexandremahdhaoui/forge/pkg/mcptypes"
-	"github.com/alexandremahdhaoui/forge/pkg/mcputil"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // CreateFunc is the signature for the create operation with typed Spec.
@@ -35,7 +34,8 @@ type CreateFunc func(ctx context.Context, input engineframework.CreateInput, s *
 
 // DeleteFunc is the signature for the delete operation with typed Spec.
 // This is the function that engine authors implement.
-// Note: Spec may be nil for delete operations if metadata is sufficient.
+// The input holds what the create of the engine received, also after a failed create.
+// Spec is nil when the recorded environment holds no spec.
 type DeleteFunc func(ctx context.Context, input engineframework.DeleteInput, s *Spec) error
 
 // SetupMCPServer creates and configures the MCP server with all required tools.
@@ -54,11 +54,11 @@ func SetupMCPServer(name string, version string, createFn CreateFunc, deleteFn D
 		return nil, fmt.Errorf("failed to register testenv subengine tools: %w", err)
 	}
 
-	// Register config-validate tool
-	mcpserver.RegisterTool(server, &mcp.Tool{
-		Name:        "config-validate",
-		Description: fmt.Sprintf("Validate %s engine-specific spec configuration from forge.yaml testenv[].spec entries.", name),
-	}, handleConfigValidate)
+	engineframework.RegisterDescriptionTools(server, engineframework.Description{
+		Name:     name,
+		Kind:     "mcp-server",
+		Document: openAPIDocument,
+	})
 
 	return server, nil
 }
@@ -199,44 +199,18 @@ func ValidateMap(spec map[string]interface{}) *mcptypes.ConfigValidateOutput {
 	return engineframework.ValidateSpec(openAPIDocument, spec)
 }
 
-// wrapDeleteFunc wraps a typed DeleteFunc into an engineframework.DeleteFunc.
-// It handles parsing the Spec from metadata if available.
-// Note: For delete operations, the Spec may be nil if the engine only needs
-// metadata to perform cleanup.
 func wrapDeleteFunc(fn DeleteFunc) engineframework.DeleteFunc {
 	return func(ctx context.Context, input engineframework.DeleteInput) error {
-		// For delete operations, Spec is not typically available in DeleteInput.
-		// The engine should use Metadata to get any information it needs.
-		// We pass nil Spec to the typed function.
-		// If an engine needs Spec during delete, it should store relevant data
-		// in Metadata during create.
-		var spec *Spec
+		if len(input.Spec) == 0 {
+			return fn(ctx, input, nil)
+		}
 
-		// Call the typed delete function with nil spec
+		spec, err := FromMap(input.Spec)
+		if err != nil {
+			log.Printf("deleting %s without its spec, because the recorded spec does not fit this version: %v", input.TestID, err)
+			return fn(ctx, input, nil)
+		}
+
 		return fn(ctx, input, spec)
 	}
-}
-
-// handleConfigValidate handles the config-validate MCP tool.
-func handleConfigValidate(
-	_ context.Context,
-	_ *mcp.CallToolRequest,
-	input mcptypes.ConfigValidateInput,
-) (*mcp.CallToolResult, any, error) {
-	output := ValidateMap(input.Spec)
-	output.Kind = "mcp-server"
-
-	if output.Valid {
-		result, artifact := mcputil.SuccessResultWithArtifact(
-			"Configuration is valid",
-			output,
-		)
-		return result, artifact, nil
-	}
-
-	result, artifact := mcputil.SuccessResultWithArtifact(
-		fmt.Sprintf("Configuration validation failed with %d error(s)", len(output.Errors)),
-		output,
-	)
-	return result, artifact, nil
 }

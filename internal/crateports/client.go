@@ -292,6 +292,10 @@ func FieldType(field cellmanifest.Field, module string) string {
 		element = "Vec<" + element + ">"
 	}
 
+	if field.Keyed {
+		element = "std::collections::BTreeMap<String, " + element + ">"
+	}
+
 	for _, wrapped := range []bool{field.Nullable, field.Optional} {
 		if wrapped {
 			element = "Option<" + element + ">"

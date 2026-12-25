@@ -150,7 +150,7 @@ func GenerateInputFromMap(m map[string]interface{}) (*GenerateInput, error) {
 		if mapVal, ok := v.(map[string]interface{}); ok {
 			s.Layout = make(map[string]interface{}, len(mapVal))
 			for key, val := range mapVal {
-				s.Layout[key] = val.(interface{})
+				s.Layout[key] = val
 			}
 		} else {
 			return nil, fmt.Errorf("field layout: expected map, got %T", v)
@@ -177,7 +177,7 @@ func GenerateInputFromMap(m map[string]interface{}) (*GenerateInput, error) {
 		if mapVal, ok := v.(map[string]interface{}); ok {
 			s.Runtime = make(map[string]interface{}, len(mapVal))
 			for key, val := range mapVal {
-				s.Runtime[key] = val.(interface{})
+				s.Runtime[key] = val
 			}
 		} else {
 			return nil, fmt.Errorf("field runtime: expected map, got %T", v)

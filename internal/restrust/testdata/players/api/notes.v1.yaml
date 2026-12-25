@@ -112,9 +112,14 @@ components:
     WriteNoteRequest:
       type: object
       required:
+        - links
         - text
         - tone
       properties:
+        links:
+          type: object
+          additionalProperties:
+            type: string
         text:
           type: string
           minLength: 1
@@ -130,10 +135,15 @@ components:
       required:
         - id
         - author
+        - links
         - text
         - pages
         - tone
       properties:
+        links:
+          type: object
+          additionalProperties:
+            type: string
         id:
           type: string
         author:

@@ -1,5 +1,5 @@
-github.com/alexandremahdhaoui/forge v0.55.0 h1:ciraKhxjmj3vtACVMT5n09GmKZtlOZbP7SwVzcHIYvg=
-github.com/alexandremahdhaoui/forge v0.55.0/go.mod h1:ocFJEGSm8Xp4CQC4n5IURCYPJZnOyWeboUrJDEbn8E8=
+github.com/alexandremahdhaoui/forge v0.57.0 h1:PPbOFDoZOpMjdtFC9exkcWG7JvHbV4i/wHXYGXQGBjg=
+github.com/alexandremahdhaoui/forge v0.57.0/go.mod h1:+uw6W0kk9GAKpuawmZRXSY9eOI3VmYEsm1TNl6QScMg=
 github.com/antlr4-go/antlr/v4 v4.13.1 h1:SqQKkuVZ+zWkMMNkjy5FZe5mr5WURWnlpmOuzYWrPrQ=
 github.com/antlr4-go/antlr/v4 v4.13.1/go.mod h1:GKmUxMtwp6ZgGwZSva4eWPC5mS6vUAmOABFgjdkM7Nw=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=

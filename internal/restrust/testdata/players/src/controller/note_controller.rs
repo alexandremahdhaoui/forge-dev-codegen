@@ -50,6 +50,7 @@ impl NoteController for NoteControllerImpl {
         let note = Note {
             id: format!("{}-{}", subject.id, input.text),
             author: subject.id,
+            links: input.links,
             text: input.text,
             pages: input.pages.unwrap_or(1),
             tone: input.tone,
