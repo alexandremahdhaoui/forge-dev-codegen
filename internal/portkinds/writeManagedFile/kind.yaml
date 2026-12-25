@@ -1,10 +1,16 @@
 kind: writeManagedFile
 undo: restore
 function: write_managed_file_in_{directory}
-shows: ["create managed {directory}/", "change managed {directory}/"]
+shows:
+  - "create managed {directory}/"
+  - "change managed {directory}/"
 spec:
-  directory: { type: directory }
+  directory:
+    type: directory
 takes:
-  - { name: path, type: string }
-  - { name: mode, type: mode }
-  - { name: content, type: bytes }
+  - name: path
+    type: string
+  - name: mode
+    type: mode
+  - name: content
+    type: bytes

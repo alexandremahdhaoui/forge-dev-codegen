@@ -1,7 +1,11 @@
 binary: social
 ports:
-  ChatStore: { default: chat_sqlite }
-  TicketVerifier: { default: ticket_verifier_client }
+  ChatStore:
+    default: chat_sqlite
+  TicketVerifier:
+    default: ticket_verifier_client
 drivers:
-  lines: { enabled: true }
-  spare: { enabled: false }
+  lines:
+    enabled: true
+  spare:
+    enabled: false

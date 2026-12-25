@@ -9,7 +9,11 @@ components:
     Spec:
       type: object
       description: Configuration for windows-allow. A dev machine tool that clears a locally built Windows exe past Smart App Control by relinking the hash until the machine allows a build. Never a release step.
-      required: [source, destination, name, probeExpect]
+      required:
+        - source
+        - destination
+        - name
+        - probeExpect
       properties:
         rootDir:
           type: string

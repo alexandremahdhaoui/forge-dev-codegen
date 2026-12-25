@@ -1,9 +1,11 @@
 kind: readConfig
 fails: true
 spec:
-  value: { oneProperty: string }
+  value:
+    oneProperty: string
 methods:
-  - { name: get, answers: value }
+  - name: get
+    answers: value
 adapters:
   setting:
     config:

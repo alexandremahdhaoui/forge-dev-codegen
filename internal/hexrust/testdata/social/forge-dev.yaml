@@ -7,4 +7,7 @@ generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/hexagonal
 wiring:
   specPath: ./wiring.yaml
 layout:
-  cells: [driver/lines, driver/tray, adapter/identity_client]
+  cells:
+    - driver/lines
+    - driver/tray
+    - adapter/identity_client

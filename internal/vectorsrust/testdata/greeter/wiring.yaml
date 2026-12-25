@@ -1,4 +1,6 @@
 binary: greeter
 drivers:
-  grpc: { enabled: true }
-  rest: { enabled: true }
+  grpc:
+    enabled: true
+  rest:
+    enabled: true

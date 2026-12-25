@@ -1,96 +1,225 @@
 types:
-  Home: { street: string, kind: { optional: HomeKind } }
-  HomeKind: { enum: [house, tent] }
+  Home:
+    street: string
+    kind:
+      optional: HomeKind
+  HomeKind:
+    enum:
+      - house
+      - tent
   Player:
     alias: string
-    part: { optional: string }
-    word: { optional: string }
-    blank: { optional: string }
-    solid: { optional: string }
-    punctuation: { optional: string }
-    letters: { optional: string }
-    remark: { optional: { optional: string } }
-    labels: { optional: { list: { optional: string } } }
-    homes: { list: Home }
-    castle: { optional: Home }
-    placesByName: { optional: { map: Place } }
-    scores: { optional: { map: number } }
+    part:
+      optional: string
+    word:
+      optional: string
+    blank:
+      optional: string
+    solid:
+      optional: string
+    punctuation:
+      optional: string
+    letters:
+      optional: string
+    remark:
+      optional:
+        optional: string
+    labels:
+      optional:
+        list:
+          optional: string
+    homes:
+      list: Home
+    castle:
+      optional: Home
+    placesByName:
+      optional:
+        map: Place
+    scores:
+      optional:
+        map: number
   PutPlayer:
     tag: string
-    lang: { optional: string }
+    lang:
+      optional: string
     cursor: string
     alias: string
-    part: { optional: string }
-    word: { optional: string }
-    blank: { optional: string }
-    solid: { optional: string }
-    punctuation: { optional: string }
-    letters: { optional: string }
-    remark: { optional: { optional: string } }
-    labels: { optional: { list: { optional: string } } }
-    homes: { list: Home }
-    castle: { optional: Home }
-    placesByName: { optional: { map: Place } }
-    scores: { optional: { map: number } }
-  Mood: { enum: [calm, very-loud] }
-  Place: { name: string }
+    part:
+      optional: string
+    word:
+      optional: string
+    blank:
+      optional: string
+    solid:
+      optional: string
+    punctuation:
+      optional: string
+    letters:
+      optional: string
+    remark:
+      optional:
+        optional: string
+    labels:
+      optional:
+        list:
+          optional: string
+    homes:
+      list: Home
+    castle:
+      optional: Home
+    placesByName:
+      optional:
+        map: Place
+    scores:
+      optional:
+        map: number
+  Mood:
+    enum:
+      - calm
+      - very-loud
+  Place:
+    name: string
   Slip:
     text: string
-    pinned: { optional: string }
-    mood: { optional: Mood }
-    count: { optional: integer }
-    tags: { list: { optional: string } }
-    place: { optional: Place }
-    remark: { optional: { optional: string } }
-    nickname: { optional: string }
+    pinned:
+      optional: string
+    mood:
+      optional: Mood
+    count:
+      optional: integer
+    tags:
+      list:
+        optional: string
+    place:
+      optional: Place
+    remark:
+      optional:
+        optional: string
+    nickname:
+      optional: string
   EchoSlip:
     state: string
-    lang: { optional: string }
+    lang:
+      optional: string
     text: string
-    pinned: { optional: string }
-    mood: { optional: Mood }
-    count: { optional: integer }
-    tags: { list: { optional: string } }
-    place: { optional: Place }
-    remark: { optional: { optional: string } }
-    nickname: { optional: string }
-  Note: { id: string, author: string, text: string, pages: integer, tone: Mood }
-  NoteEvent: { id: string, author: string, tone: Mood }
-  FindNote: { id: string }
-  ListNotes: { author: string, after: { optional: string }, limit: { optional: integer } }
-  Refusal: { reason: string }
-  WatchNotes: { author: string }
-  WriteNote: { text: string, pages: { optional: integer }, tone: Mood }
+    pinned:
+      optional: string
+    mood:
+      optional: Mood
+    count:
+      optional: integer
+    tags:
+      list:
+        optional: string
+    place:
+      optional: Place
+    remark:
+      optional:
+        optional: string
+    nickname:
+      optional: string
+  Note:
+    id: string
+    author: string
+    text: string
+    pages: integer
+    tone: Mood
+  NoteEvent:
+    id: string
+    author: string
+    tone: Mood
+  FindNote:
+    id: string
+  ListNotes:
+    author: string
+    after:
+      optional: string
+    limit:
+      optional: integer
+  Refusal:
+    reason: string
+  WatchNotes:
+    author: string
+  WriteNote:
+    text: string
+    pages:
+      optional: integer
+    tone: Mood
 stores:
   NoteStore:
     row: Note
     key: id
-    lookups: [{ by: [author], answers: page }]
-    publishes: { event: NoteEvent, key: author, adapters: [memory] }
-    adapters: [memory]
+    lookups:
+      - by:
+          - author
+        answers: page
+    publishes:
+      event: NoteEvent
+      key: author
+      adapters:
+        - memory
+    adapters:
+      - memory
 controllers:
   Note:
-    ports: [NoteStore, NoteEventSubscribe]
+    ports:
+      - NoteStore
+      - NoteEventSubscribe
     methods:
-      remove: { subject: true, input: FindNote }
-      find: { input: FindNote, answer: Note }
-      list: { input: ListNotes, answer: { list: Note } }
-      refuse: { input: Refusal }
-      watch: { subject: true, input: WatchNotes, stream: NoteEvent }
-      write: { subject: true, input: WriteNote, answer: Note }
+      remove:
+        subject: true
+        input: FindNote
+      find:
+        input: FindNote
+        answer: Note
+      list:
+        input: ListNotes
+        answer:
+          list: Note
+      refuse:
+        input: Refusal
+      watch:
+        subject: true
+        input: WatchNotes
+        stream: NoteEvent
+      write:
+        subject: true
+        input: WriteNote
+        answer: Note
   Player:
     methods:
-      put: { input: PutPlayer, answer: Player }
+      put:
+        input: PutPlayer
+        answer: Player
   Slip:
-    ports: [PlacesClient]
+    ports:
+      - PlacesClient
     methods:
-      echo: { input: EchoSlip, answer: Slip }
-      findPlace: { input: Place, answer: Place }
+      echo:
+        input: EchoSlip
+        answer: Slip
+      findPlace:
+        input: Place
+        answer: Place
 errors:
-  noteIsUnknown: { kind: notFound, message: 'no note has the id "{id}"' }
-  noteIsOfAnother: { kind: authorization, message: the note belongs to another person }
-  reasonIsInvalid: { kind: invalid, message: the reason is invalid }
-  reasonIsStale: { kind: semantic, message: the reason is stale }
-  reasonsAreTooMany: { kind: rateLimited, message: too many reasons }
-  reasonIsMissing: { kind: notImplemented, message: no code handles the reason }
-login: { adapters: [secret] }
+  noteIsUnknown:
+    kind: notFound
+    message: 'no note has the id "{id}"'
+  noteIsOfAnother:
+    kind: authorization
+    message: the note belongs to another person
+  reasonIsInvalid:
+    kind: invalid
+    message: the reason is invalid
+  reasonIsStale:
+    kind: semantic
+    message: the reason is stale
+  reasonsAreTooMany:
+    kind: rateLimited
+    message: too many reasons
+  reasonIsMissing:
+    kind: notImplemented
+    message: no code handles the reason
+login:
+  adapters:
+    - secret

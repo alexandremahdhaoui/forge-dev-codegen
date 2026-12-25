@@ -1,6 +1,8 @@
 crates:
-  system: [rustix]
-helpers: [run_files]
+  system:
+    - rustix
+helpers:
+  - run_files
 owns:
   - rustix::fs::access
   - rustix::fs::accessat

@@ -13,24 +13,47 @@
         - git -C repository worktree add --quiet other theirs
         - git -C repository/other rm --quiet theirs
         - git -C repository/other commit --quiet --message three
-      takes: { ours: main, theirs: theirs, message: both, sign: false }
+      takes:
+        ours: main
+        theirs: theirs
+        message: both
+        sign: false
       answers: "HASH\nmine: two\n"
       then:
-        - { run: "git -C repository log --format=%s", prints: "two\none" }
+        - run: "git -C repository log --format=%s"
+          prints: "two\none"
 - name: a history that already holds the other one is answered
   calls:
     - given: *history
-      takes: { ours: main, theirs: main~1, message: both, sign: false }
+      takes:
+        ours: main
+        theirs: main~1
+        message: both
+        sign: false
       answers: "HASH\nmine: two\ntheirs: one\n"
-    - takes: { ours: main~1, theirs: main, message: both, sign: false }
+    - takes:
+        ours: main~1
+        theirs: main
+        message: both
+        sign: false
       answers: "HASH\nmine: two\ntheirs: one\n"
 - name: a conflict is refused with the name of its file
   calls:
     - given: *history
-      takes: { ours: main, theirs: theirs, message: both, sign: false }
+      takes:
+        ours: main
+        theirs: theirs
+        message: both
+        sign: false
       answers: "HASH\nmine: two\n"
-    - given: ["printf three > repository/other/mine", "git -C repository/other commit --quiet --all --message four"]
-      takes: { ours: main, theirs: theirs, message: both, sign: false }
+    - given:
+        - "printf three > repository/other/mine"
+        - "git -C repository/other commit --quiet --all --message four"
+      takes:
+        ours: main
+        theirs: theirs
+        message: both
+        sign: false
       refuses: the merge has a conflict in mine
 - name: a commit with a path inside the directory of git is refused
   calls:
@@ -44,5 +67,9 @@
           directory=$(printf '100755 blob %s\tconfig\n' "$blob" | git mktree)
           tree=$(printf '040000 tree %s\t.git\n' "$directory" | git mktree)
           git branch theirs "$(git commit-tree "$tree" -p main -m two)"
-      takes: { ours: main, theirs: theirs, message: both, sign: false }
+      takes:
+        ours: main
+        theirs: theirs
+        message: both
+        sign: false
       refuses: "invalid path '.git/config'"

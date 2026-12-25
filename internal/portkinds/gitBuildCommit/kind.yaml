@@ -1,11 +1,17 @@
 kind: gitBuildCommit
 function: git_build_commit_in_{repository}
 spec:
-  program: { type: program }
-  repository: { type: directory }
+  program:
+    type: program
+  repository:
+    type: directory
 takes:
-  - { name: parent, type: string }
-  - { name: content, type: commitContent }
-  - { name: message, type: string }
-  - { name: sign, type: boolean }
+  - name: parent
+    type: string
+  - name: content
+    type: commitContent
+  - name: message
+    type: string
+  - name: sign
+    type: boolean
 answers: builtCommit

@@ -5,28 +5,58 @@
         - git init --quiet --bare --initial-branch main remote
         - git clone --quiet remote repository 2> /dev/null
         - git -C repository commit --quiet --allow-empty --message one
-      takes: { commit: HEAD, remote: origin, branch: main }
-      shows: ["push from SANDBOX/repository: HEAD to main on origin"]
+      takes:
+        commit: HEAD
+        remote: origin
+        branch: main
+      shows:
+        - "push from SANDBOX/repository: HEAD to main on origin"
       then:
-        - { run: "git -C remote log --format=%s main", prints: one }
-    - takes: { commit: HEAD, remote: origin, branch: main }
-      shows: ["push from SANDBOX/repository: HEAD to main on origin"]
+        - run: "git -C remote log --format=%s main"
+          prints: one
+    - takes:
+        commit: HEAD
+        remote: origin
+        branch: main
+      shows:
+        - "push from SANDBOX/repository: HEAD to main on origin"
       then:
-        - { run: "git -C remote log --format=%s main", prints: one }
+        - run: "git -C remote log --format=%s main"
+          prints: one
 - name: a rejected push says that the files are written
   calls:
     - given: *remote
-      takes: { commit: HEAD, remote: origin, branch: main }
-      shows: ["push from SANDBOX/repository: HEAD to main on origin"]
-    - given: ["git clone --quiet remote other", "git -C other commit --quiet --allow-empty --message two", "git -C other push --quiet", "git -C repository commit --quiet --allow-empty --message three"]
-      takes: { commit: HEAD, remote: origin, branch: main }
+      takes:
+        commit: HEAD
+        remote: origin
+        branch: main
+      shows:
+        - "push from SANDBOX/repository: HEAD to main on origin"
+    - given:
+        - "git clone --quiet remote other"
+        - "git -C other commit --quiet --allow-empty --message two"
+        - "git -C other push --quiet"
+        - "git -C repository commit --quiet --allow-empty --message three"
+      takes:
+        commit: HEAD
+        remote: origin
+        branch: main
       refuses: "the files are written and push from SANDBOX/repository: HEAD to main on origin failed, start the command again"
 - name: an unknown remote and an unknown commit and a bad branch are refused before any change
   calls:
     - given: *remote
-      takes: { commit: HEAD, remote: nowhere, branch: main }
+      takes:
+        commit: HEAD
+        remote: nowhere
+        branch: main
       refuses: "refusing the changes: nowhere names no remote of SANDBOX/repository"
-    - takes: { commit: missing, remote: origin, branch: main }
+    - takes:
+        commit: missing
+        remote: origin
+        branch: main
       refuses: "refusing the changes: missing names no commit in SANDBOX/repository"
-    - takes: { commit: HEAD, remote: origin, branch: "a b" }
+    - takes:
+        commit: HEAD
+        remote: origin
+        branch: "a b"
       refuses: "refusing the changes: \"a b\" names no branch"

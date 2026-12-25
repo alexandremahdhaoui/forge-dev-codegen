@@ -1,6 +1,11 @@
 crates:
-  system: [rustix, serde, serde_json, sha2]
-helpers: [run_git]
+  system:
+    - rustix
+    - serde
+    - serde_json
+    - sha2
+helpers:
+  - run_git
 owns:
   - rustix::fs::fcntl_lock
   - rustix::fs::flock

@@ -1,19 +1,32 @@
 - name: a memory clock starts at the configured moment and moves one step with each reading
   adapter: memory
-  config: { "{instant.field}": 41 }
+  config:
+    "{instant.field}": 41
   calls:
-    - { method: now, answers: 41 }
-    - { method: now, answers: 42 }
-    - { method: elapsed, takes: { request: 41 }, answers: 2 }
+    - method: now
+      answers: 41
+    - method: now
+      answers: 42
+    - method: elapsed
+      takes:
+        request: 41
+      answers: 2
 - name: a memory clock with no configured moment starts at zero
   adapter: memory
   calls:
-    - { method: now, answers: 0 }
+    - method: now
+      answers: 0
 - name: a memory clock refuses a moment it has not reached
   adapter: memory
   calls:
-    - { method: elapsed, takes: { request: 9 }, refuses: 9 is not a moment this clock has reached }
+    - method: elapsed
+      takes:
+        request: 9
+      refuses: 9 is not a moment this clock has reached
 - name: a system clock refuses a moment after the end of every calendar
   adapter: system
   calls:
-    - { method: elapsed, takes: { request: 9223372036854775807 }, refuses: 9223372036854775807 is not a moment this clock has reached }
+    - method: elapsed
+      takes:
+        request: 9223372036854775807
+      refuses: 9223372036854775807 is not a moment this clock has reached

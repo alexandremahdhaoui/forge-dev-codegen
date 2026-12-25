@@ -4,14 +4,17 @@ references:
     types:
       - name: character
       - name: session
-        relations: [member, host]
+        relations:
+          - member
+          - host
 extends:
   - module: session
     types:
       - name: session
         relations:
           - name: turn_owner
-            subjects: [character]
+            subjects:
+              - character
           - name: move
             expression: turn_owner and member
           - name: end_turn
@@ -20,9 +23,11 @@ types:
   - name: monster
     relations:
       - name: session
-        subjects: [session]
+        subjects:
+          - session
       - name: alive
-        subjects: ["character:*"]
+        subjects:
+          - "character:*"
         condition: monster_alive
       - name: attack
         expression: alive and turn_owner from session and member from session

@@ -1,10 +1,15 @@
 kind: gitClone
 undo: keep
 function: git_clone_in_{directory}
-shows: ["clone into {directory}/"]
+shows:
+  - "clone into {directory}/"
 spec:
-  directory: { type: directory }
-  program: { type: program }
+  directory:
+    type: directory
+  program:
+    type: program
 takes:
-  - { name: address, type: string }
-  - { name: path, type: string }
+  - name: address
+    type: string
+  - name: path
+    type: string

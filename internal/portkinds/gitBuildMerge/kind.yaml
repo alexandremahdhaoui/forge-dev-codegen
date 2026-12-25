@@ -1,11 +1,17 @@
 kind: gitBuildMerge
 function: git_build_merge_in_{repository}
 spec:
-  program: { type: program }
-  repository: { type: directory }
+  program:
+    type: program
+  repository:
+    type: directory
 takes:
-  - { name: ours, type: string }
-  - { name: theirs, type: string }
-  - { name: message, type: string }
-  - { name: sign, type: boolean }
+  - name: ours
+    type: string
+  - name: theirs
+    type: string
+  - name: message
+    type: string
+  - name: sign
+    type: boolean
 answers: builtCommit

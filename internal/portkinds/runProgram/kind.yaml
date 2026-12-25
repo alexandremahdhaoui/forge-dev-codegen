@@ -1,9 +1,13 @@
 kind: runProgram
 undo: impossible
 function: run_program_{program}
-shows: ["start {program}"]
+shows:
+  - "start {program}"
 spec:
-  program: { type: program }
+  program:
+    type: program
 takes:
-  - { name: arguments, type: stringList }
-  - { name: environment, type: variables }
+  - name: arguments
+    type: stringList
+  - name: environment
+    type: variables

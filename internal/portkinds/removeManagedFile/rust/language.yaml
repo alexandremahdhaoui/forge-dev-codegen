@@ -1,5 +1,9 @@
 crates:
-  system: [rustix, serde, serde_json, sha2]
+  system:
+    - rustix
+    - serde
+    - serde_json
+    - sha2
 owns:
   - rustix::fs::fcntl_lock
   - rustix::fs::flock

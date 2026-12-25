@@ -13,4 +13,6 @@ generate:
   packageName: main
   docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/forge-dev-codegen/refs/heads/main
 layout:
-  cells: [driver/cli, driver/rest]
+  cells:
+    - driver/cli
+    - driver/rest
