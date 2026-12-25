@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use players::controller::{
-    ControllerError, PlayerController, PlayerControllerImpl, PlayerControllerPorts, SlipController,
+    ControllerError, PlayerController, PlayerControllerPorts, PlayerControllerWithPorts, SlipController,
 };
 use players::driver::players::{HttpDriver, HttpDriverConfig};
 use players::types::echo_slip::EchoSlip;
@@ -38,7 +38,7 @@ impl SlipController for RecordingController {
 }
 
 async fn serve(slips: Arc<RecordingController>) -> String {
-    let players: Arc<dyn PlayerController> = Arc::new(PlayerControllerImpl::new(PlayerControllerPorts {}));
+    let players: Arc<dyn PlayerController> = Arc::new(PlayerControllerWithPorts::new(PlayerControllerPorts {}));
     let mut driver = HttpDriver::new(HttpDriverConfig::default(), players, slips);
     driver.bind().await.unwrap();
 

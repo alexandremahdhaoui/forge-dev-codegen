@@ -104,7 +104,7 @@ func (w *writer) addInjection(wiring Wiring) error {
 		}
 	}
 
-	view := map[string]any{"Header": header, "Ports": w.injected}
+	view := map[string]any{"Header": header, "Ports": w.injected, "HasStores": len(w.spec.Stores) > 0}
 
 	for _, layer := range []string{rustlayers.Types, rustlayers.Adapter} {
 		if err := w.render(injectionTemplates, layer, injectionModule, layer, view); err != nil {
@@ -513,9 +513,10 @@ impl Drop for PutBack {
 {{ .Header }}
 
 use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{ {{- if .HasStores }}Arc, {{ end }}Mutex, PoisonError};
 
-use crate::types::injection::{current, When};
+{{ if .HasStores }}use crate::port::transaction::{Transaction, Transactional};
+{{ end }}use crate::types::injection::{current, When};
 
 #[derive(Debug, thiserror::Error)]
 #[error("the test {wish:?} injects this error into {call}")]
@@ -569,6 +570,30 @@ impl Injection {
         *number
     }
 }
+{{- if .HasStores }}
+
+pub struct InjectedStore<Store: ?Sized> {
+    real: Arc<dyn Transactional<Store>>,
+    injection: Arc<Injection>,
+    inject: fn(Arc<Store>, Arc<Injection>) -> Arc<Store>,
+}
+
+impl<Store: ?Sized> InjectedStore<Store> {
+    pub fn new(
+        real: Arc<dyn Transactional<Store>>,
+        injection: Arc<Injection>,
+        inject: fn(Arc<Store>, Arc<Injection>) -> Arc<Store>,
+    ) -> Self {
+        Self { real, injection, inject }
+    }
+}
+
+impl<Store: ?Sized> Transactional<Store> for InjectedStore<Store> {
+    fn in_transaction(&self, transaction: &Arc<Transaction>) -> Arc<Store> {
+        (self.inject)(self.real.in_transaction(transaction), self.injection.clone())
+    }
+}
+{{- end }}
 {{ end -}}
 
 {{- define "driver" -}}

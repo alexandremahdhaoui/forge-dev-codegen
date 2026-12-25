@@ -1,34 +1,34 @@
 use std::collections::BTreeMap;
 
-use crate::controller::{ControllerError, NotebookController, NotebookControllerImpl};
+use crate::controller::{ControllerError, NotebookControllerImpl, NotebookMethods, NotebookPorts};
 use crate::types::mood::Mood;
 use crate::types::place::Place;
 use crate::types::typed::Typed;
 use crate::types::words::Words;
 
-impl NotebookController for NotebookControllerImpl {
-    fn sort(&self, input: Words) -> Result<Typed, ControllerError> {
+impl NotebookMethods for NotebookControllerImpl {
+    fn sort(&self, ports: &NotebookPorts, input: Words) -> Result<Typed, ControllerError> {
         let place = Place { path: "here".to_string() };
         let labels = BTreeMap::from([("colour".to_string(), "red".to_string())]);
 
-        self.notebook.keep(&input.text, Some("a note".to_string()), &input.words, b"raw", true, i64::MAX)?;
-        self.notebook.mark(&place, std::slice::from_ref(&place), &labels, Mood::Calm, 0.5)?;
+        ports.notebook.keep(&input.text, Some("a note".to_string()), &input.words, b"raw", true, i64::MAX)?;
+        ports.notebook.mark(&place, std::slice::from_ref(&place), &labels, Mood::Calm, 0.5)?;
 
-        let mut words = self.notebook.words()?;
+        let mut words = ports.notebook.words()?;
         words.sort();
 
         let text = format!(
             "{} {} {:?} {:?} {} {} {} {:?} {:?} {}",
-            self.notebook.title()?,
+            ports.notebook.title()?,
             words.join(" "),
-            self.notebook.note()?,
-            self.notebook.raw()?,
-            self.notebook.is_pinned()?,
-            self.notebook.stamp()?,
-            self.notebook.places()?.len(),
-            self.notebook.labels()?,
-            self.notebook.mood()?,
-            self.notebook.weight()?,
+            ports.notebook.note()?,
+            ports.notebook.raw()?,
+            ports.notebook.is_pinned()?,
+            ports.notebook.stamp()?,
+            ports.notebook.places()?.len(),
+            ports.notebook.labels()?,
+            ports.notebook.mood()?,
+            ports.notebook.weight()?,
         );
 
         Ok(Typed { text })

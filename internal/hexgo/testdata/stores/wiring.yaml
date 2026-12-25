@@ -18,6 +18,8 @@ ports:
     default: chat_line_sqlite
   FightStore:
     default: fight_sqlite
+  GuestStore:
+    default: guest_sqlite
   LineStore:
     default: line_sqlite
   MemberStore:
@@ -26,5 +28,7 @@ ports:
     default: pass_sqlite
   ProfileStore:
     default: profile_sqlite
+  StayStore:
+    default: stay_sqlite
   VoucherStore:
     default: voucher_sqlite

@@ -80,10 +80,10 @@ components:
 	return document.String()
 }
 
-const depthController = `use crate::controller::{ControllerError, DepthController, DepthControllerImpl};
+const depthController = `use crate::controller::{ControllerError, DepthControllerImpl, DepthMethods};
 use crate::types::depths::Depths;
 
-impl DepthController for DepthControllerImpl {
+impl DepthMethods for DepthControllerImpl {
     fn check(&self, input: Depths) -> Result<Depths, ControllerError> {
         Ok(input)
     }
@@ -94,14 +94,14 @@ const depthTest = `#![allow(clippy::disallowed_methods, clippy::disallowed_types
 
 use std::sync::Arc;
 
-use players::controller::{DepthControllerImpl, DepthControllerPorts};
+use players::controller::{DepthControllerPorts, DepthControllerWithPorts};
 use players::driver::depth::{HttpDriver, HttpDriverConfig};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn every_pattern_at_the_deepest_level_compiles_and_answers() {
     let mut driver = HttpDriver::new(
         HttpDriverConfig::default(),
-        Arc::new(DepthControllerImpl::new(DepthControllerPorts {})),
+        Arc::new(DepthControllerWithPorts::new(DepthControllerPorts {})),
     );
     driver.bind().await.unwrap();
     let url = format!("http://127.0.0.1:{}/depths", driver.local_port().unwrap());

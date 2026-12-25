@@ -120,8 +120,8 @@ func (r *running) stop(t *testing.T) (int, time.Duration) {
 func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 	root := programtest.Copy(t, program)
 	programtest.Change(t, root, "src/controller/note_controller.rs",
-		"fn find(&self, input: FindNote) -> Result<Note, ControllerError> {",
-		"fn find(&self, input: FindNote) -> Result<Note, ControllerError> {\n        std::thread::sleep(std::time::Duration::from_secs(100));\n")
+		"fn find(&self, ports: &NotePorts, input: FindNote) -> Result<Note, ControllerError> {",
+		"fn find(&self, ports: &NotePorts, input: FindNote) -> Result<Note, ControllerError> {\n        std::thread::sleep(std::time::Duration::from_secs(100));\n")
 	programtest.Build(t, root)
 	target := t.TempDir()
 	programtest.MustCargo(t, root, target, "build")

@@ -434,15 +434,15 @@ func TestAControllerFileThatDoesNotFitControllersYAMLFailsTheBuildByName(t *test
 		t.Fatal(err)
 	}
 
-	imports, _, _ := strings.Cut(string(whole), "impl NoteController")
+	imports, _, _ := strings.Cut(string(whole), "impl NoteMethods")
 
 	for name, c := range map[string]struct {
 		content string
 		want    []string
 	}{
 		"no file":             {"", []string{"E0583", "note_controller"}},
-		"a method is missing": {imports + "impl NoteController for NoteControllerImpl {}\n", []string{"E0046", "`read`"}},
-		"no implementation":   {"\n", []string{"E0277", "NoteController"}},
+		"a method is missing": {imports + "impl NoteMethods for NoteControllerImpl {}\n", []string{"E0046", "`read`"}},
+		"no implementation":   {"\n", []string{"E0277", "NoteMethods"}},
 	} {
 		if err := os.Remove(filepath.Join(root, file)); err != nil {
 			t.Fatal(err)

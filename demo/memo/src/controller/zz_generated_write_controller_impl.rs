@@ -16,27 +16,49 @@
 
 use std::sync::Arc;
 
-use crate::controller::changes::{ChangesController, ChangesError, CheckedChanges};
-use crate::controller::{changes_run, WriteController};
-use crate::port::write_reads::WriteReads;
-use crate::port::run::Run;
-use crate::types::write_ports::{WriteChanges, WriteSettings};
+use crate::controller::ControllerError;
 use crate::types::draft::Draft;
+use crate::types::write_ports::WriteChanges;
+use crate::controller::changes::{ChangesController, ChangesError, CheckedChanges};
+use crate::controller::changes_run;
+use crate::port::run::Run;
+use crate::types::write_ports::WriteSettings;
+use crate::controller::WriteController;
+use crate::port::write_reads::WriteReads;
+
+pub struct WritePorts<'a> {
+    pub reads: &'a dyn WriteReads,
+}
+
+pub trait WriteMethods {
+    fn save(&self, ports: &WritePorts, input: Draft, changes: &mut WriteChanges) -> Result<(), ControllerError>;
+}
+
+pub struct WriteControllerImpl;
 
 pub struct WriteControllerPorts {
     pub reads: Arc<dyn WriteReads>,
 }
 
-#[allow(dead_code)]
-pub struct WriteControllerImpl {
-    pub(crate) reads: Arc<dyn WriteReads>,
+pub struct WriteControllerWithPorts {
+    ports: WriteControllerPorts,
 }
 
-impl WriteControllerImpl {
+impl WriteControllerWithPorts {
     pub fn new(ports: WriteControllerPorts) -> Self {
-        Self {
-            reads: ports.reads,
-        }
+        Self { ports }
+    }
+
+    fn call<T>(&self, method: impl FnOnce(&WritePorts) -> Result<T, ControllerError>) -> Result<T, ControllerError> {
+        method(&WritePorts {
+            reads: &*self.ports.reads,
+        })
+    }
+}
+
+impl WriteController for WriteControllerWithPorts {
+    fn save(&self, input: Draft, changes: &mut WriteChanges) -> Result<(), ControllerError> {
+        self.call(|ports| WriteMethods::save(&WriteControllerImpl, ports, input, changes))
     }
 }
 

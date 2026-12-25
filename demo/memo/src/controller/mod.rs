@@ -59,7 +59,7 @@ pub use zz_generated_hidden_secrets::{HiddenSecrets, MemoControllerWithHiddenSec
 pub use zz_generated_memo_controller::{MemoController};
 
 #[cfg(feature = "layer-controller")]
-pub use zz_generated_memo_controller_impl::{MemoControllerImpl, MemoControllerPorts};
+pub use zz_generated_memo_controller_impl::{MemoControllerImpl, MemoControllerPorts, MemoControllerWithPorts, MemoMethods, MemoPorts};
 
 #[cfg(feature = "layer-controller")]
 pub use zz_generated_port_errors as port_errors;
@@ -67,9 +67,9 @@ pub use zz_generated_port_errors as port_errors;
 pub use zz_generated_show_controller::{ShowController};
 
 #[cfg(feature = "layer-controller")]
-pub use zz_generated_show_controller_impl::{ShowControllerImpl, ShowControllerPorts};
+pub use zz_generated_show_controller_impl::{ShowControllerImpl, ShowControllerPorts, ShowControllerWithPorts, ShowMethods, ShowPorts};
 
 pub use zz_generated_write_controller::{WriteController};
 
 #[cfg(feature = "layer-controller")]
-pub use zz_generated_write_controller_impl::{WriteControllerImpl, WriteControllerPorts, WriteSaveChangesImpl};
+pub use zz_generated_write_controller_impl::{WriteControllerImpl, WriteControllerPorts, WriteControllerWithPorts, WriteMethods, WritePorts, WriteSaveChangesImpl};

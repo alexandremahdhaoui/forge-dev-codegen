@@ -12,7 +12,29 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+parameters:
+  guestId:
+    type: string
+    description: Id of the guest
+  guestName:
+    type: string
+    description: Name of the guest
+  room:
+    type: string
+    description: Number of the room
+  stayId:
+    type: string
+    description: Id of the stay
 commands:
+  book:
+    description: Book a room for a guest
+    arguments:
+      - guestId
+      - guestName
+      - room
+      - stayId
+    calls: FrontDesk.book
+    print: "{guestId} stays in {room}"
   rest:
     description: Open every store and put one line
     calls: Keeper.rest

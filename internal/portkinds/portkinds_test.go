@@ -184,9 +184,40 @@ func TestAPropertyThatTakesTheNameOfAConfigKeyIsRefusedInsteadOfReplacingTheConf
 func TestACrateIsFoundInEveryFormCargoWritesADependency(t *testing.T) {
 	manifest := "[package]\nname = \"sample\"\n\n[dependencies]\nserde = \"1\"\ntokio.workspace = true\n\"quoted\" = \"1\"\n\n[dependencies.reqwest]\nversion = \"0.13\"\n\n[dev-dependencies]\nmockall = \"0.15.0\"\n"
 
-	want := []string{"serde", "tokio", "quoted", "reqwest"}
-	if got := dependenciesOf(manifest); !reflect.DeepEqual(got, want) {
+	want := []string{"quoted", "reqwest", "serde", "tokio"}
+	if got := sortedKeys(dependenciesOf(manifest)); !reflect.DeepEqual(got, want) {
 		t.Fatalf("the crates are %v, want %v", got, want)
+	}
+}
+
+func TestSerdeJsonNeedsTheFeatureThatReadsEveryNumberExactly(t *testing.T) {
+	root := t.TempDir()
+	manifest := filepath.Join(root, "Cargo.toml")
+	want := `the test needs the feature "float_roundtrip" of the crate serde_json, because serde_json changes the last digit of some numbers without this feature. Change the line in ` + manifest + ` under [dependencies], for example to serde_json = { version = "1", features = ["float_roundtrip"] } or serde_json = { workspace = true, features = ["float_roundtrip"] }`
+
+	for dependency, accepted := range map[string]bool{
+		"[dependencies]\nserde_json = \"1\"\n":                                                                          false,
+		"[dependencies]\nserde_json.workspace = true\n":                                                                 false,
+		"[dependencies]\nserde_json = { version = \"1\", features = [\"raw_value\"] }\n":                                false,
+		"[dependencies]\nserde_json = \"1\"\nother = { version = \"1\", features = [\"float_roundtrip\"] }\n":           false,
+		"[dependencies]\nserde_json = \"1\"\n\n[dev-dependencies]\nserde_json = { features = [\"float_roundtrip\"] }\n": false,
+		"[dependencies]\nserde_json = \"1\"\n# serde_json = { features = [\"float_roundtrip\"] }\n":                     false,
+		"[dependencies]\nserde_json = { version = \"1\", features = [\"float_roundtrip\"] }\n":                          true,
+		"[dependencies]\nserde_json = { workspace = true, features = [\"raw_value\", \"float_roundtrip\"] }\n":          true,
+		"[dependencies]\nserde_json = { version = \"1\", features = [\n    \"float_roundtrip\",\n] }\nserde = \"1\"\n":  true,
+		"[dependencies]\nserde_json.workspace = true\nserde_json.features = [\"float_roundtrip\"]\n":                    true,
+		"[dependencies.serde_json]\nversion = \"1\"\nfeatures = [\"float_roundtrip\"]\n":                                true,
+	} {
+		writeFile(t, manifest, dependency)
+
+		err := CheckCratesOf(root, "the test", []string{"serde_json"})
+		if accepted && err != nil {
+			t.Errorf("%q has the feature and is refused: %v", dependency, err)
+		}
+
+		if !accepted && (err == nil || err.Error() != want) {
+			t.Errorf("%q lacks the feature, want the refusal %q, got %v", dependency, want, err)
+		}
 	}
 }
 

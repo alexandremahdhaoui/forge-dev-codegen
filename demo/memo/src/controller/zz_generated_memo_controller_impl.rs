@@ -16,21 +16,47 @@
 
 use std::sync::Arc;
 
+use crate::controller::ControllerError;
+use crate::types::memo::Memo;
+use crate::controller::MemoController;
+use crate::port::transaction::{Transaction, Transactional};
 use crate::port::memo_store::MemoStore;
 
+pub struct MemoPorts<'a> {
+    pub memo_store: &'a dyn MemoStore,
+}
+
+pub trait MemoMethods {
+    fn create(&self, ports: &MemoPorts, input: Memo) -> Result<Memo, ControllerError>;
+}
+
+pub struct MemoControllerImpl;
+
 pub struct MemoControllerPorts {
-    pub memo_store: Arc<dyn MemoStore>,
+    pub memo_store: Arc<dyn Transactional<dyn MemoStore>>,
 }
 
-#[allow(dead_code)]
-pub struct MemoControllerImpl {
-    pub(crate) memo_store: Arc<dyn MemoStore>,
+pub struct MemoControllerWithPorts {
+    ports: MemoControllerPorts,
 }
 
-impl MemoControllerImpl {
+impl MemoControllerWithPorts {
     pub fn new(ports: MemoControllerPorts) -> Self {
-        Self {
-            memo_store: ports.memo_store,
-        }
+        Self { ports }
+    }
+
+    fn call<T>(&self, method: impl FnOnce(&MemoPorts) -> Result<T, ControllerError>) -> Result<T, ControllerError> {
+        let transaction = Arc::new(Transaction::default());
+        let memo_store = self.ports.memo_store.in_transaction(&transaction);
+
+        transaction.end(method(&MemoPorts {
+            memo_store: &*memo_store,
+        }))
+    }
+}
+
+impl MemoController for MemoControllerWithPorts {
+    fn create(&self, input: Memo) -> Result<Memo, ControllerError> {
+        self.call(|ports| MemoMethods::create(&MemoControllerImpl, ports, input))
     }
 }

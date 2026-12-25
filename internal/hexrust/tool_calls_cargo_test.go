@@ -47,7 +47,7 @@ func TestAToolCallKeepsItsContract(t *testing.T) {
 
 func TestAToolPortWithoutItsCrateIsRefusedByName(t *testing.T) {
 	root := copyOf(t, tools)
-	change(t, root, "Cargo.toml", "serde_json = \"1\"\n", "")
+	change(t, root, "Cargo.toml", "serde_json = { version = \"1\", features = [\"float_roundtrip\"] }\n", "")
 
 	const want = "names no serde_json under [dependencies]"
 	if _, err := generate(t, root, "driver/idle"); err == nil || !strings.Contains(err.Error(), want) {

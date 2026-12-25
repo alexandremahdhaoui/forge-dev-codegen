@@ -86,6 +86,7 @@ type writer struct {
 	files       []File
 	mounts      map[string][]modEntry
 	concrete    map[string]mountedDirectory
+	databases   map[string]string
 	handwritten []string
 	errors      errorView
 	injected    []injectedPort
@@ -269,11 +270,11 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 
 	spec.Settings = spec.SettingsOf(wiring.Binary, parameters)
 
-	w := &writer{srcDir: opts.SrcDir, spec: spec, functions: functions, merged: merged, mounts: map[string][]modEntry{}, concrete: map[string]mountedDirectory{}}
+	w := &writer{srcDir: opts.SrcDir, spec: spec, functions: functions, merged: merged, mounts: map[string][]modEntry{}, concrete: map[string]mountedDirectory{}, databases: map[string]string{}}
 	clients := portsOf(merged)
 
 	for _, step := range []func() error{
-		w.addTypes, w.addStores, w.addKindPorts, w.addFunctions, w.addConcreteFunctions,
+		w.addTypes, w.addTransaction, w.addStores, w.addKindPorts, w.addFunctions, w.addConcreteFunctions,
 		func() error { return w.addToolPorts(wiring.Binary) },
 		w.addClients, w.addTokenSource, w.addLanguageAdapters, w.addFormatting,
 		func() error { return w.addLogin(clients) },

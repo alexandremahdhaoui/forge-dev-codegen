@@ -30,10 +30,11 @@ use memo::adapter::memo_memory::{MemoMemoryStore, MemoMemoryStoreConfig};
 use memo::adapter::memo_sqlite::{MemoSqliteStore, MemoSqliteStoreConfig};
 use memo::adapter::show_reads_system::ShowReadsSystem;
 use memo::adapter::write_reads_system::WriteReadsSystem;
-use memo::controller::{MemoController, MemoControllerImpl, MemoControllerPorts};
-use memo::controller::{ShowController, ShowControllerImpl, ShowControllerPorts};
-use memo::controller::{WriteController, WriteControllerImpl, WriteControllerPorts};
+use memo::controller::{MemoController, MemoControllerWithPorts, MemoControllerPorts};
+use memo::controller::{ShowController, ShowControllerWithPorts, ShowControllerPorts};
+use memo::controller::{WriteController, WriteControllerWithPorts, WriteControllerPorts};
 use memo::port::memo_store::MemoStore;
+use memo::port::transaction::Transactional;
 use memo::types::show_ports::ShowSettings;
 use memo::types::write_ports::WriteSettings;
 
@@ -368,7 +369,7 @@ fn run_preview(arguments: &[String], secrets: &mut memo::controller::HiddenSecre
         memo_dir: directory("memoDir", &config.memo_dir)?,
     };
     let write_controller: Arc<dyn WriteController + Send + Sync> =
-        Arc::new(WriteControllerImpl::new(WriteControllerPorts {
+        Arc::new(WriteControllerWithPorts::new(WriteControllerPorts {
             reads: Arc::new(WriteReadsSystem::new(write_settings.clone())),
         }));
     let write_controller: Arc<dyn WriteController + Send + Sync> =
@@ -397,17 +398,21 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
         Arc::new(memo::adapter::injection::Injection::default())
     });
 
-    let memo_store: Arc<dyn MemoStore + Send + Sync> = match config.memo_store.as_str() {
+    let memory_database = memo::adapter::memory::MemoryDatabase::default();
+
+    let sqlite_database = memo::adapter::sqlite::SqliteDatabases::default();
+
+    let memo_store: Arc<dyn Transactional<dyn MemoStore> + Send + Sync> = match config.memo_store.as_str() {
         "memo_memory" => Arc::new(
             MemoMemoryStore::new(MemoMemoryStoreConfig {
                 capacity: config.memo_memory_capacity,
-            })
+            }, &memory_database)
             .context("building the memo_memory adapter of memo")?,
         ),
         "memo_sqlite" => Arc::new(
             MemoSqliteStore::new(MemoSqliteStoreConfig {
                 path: config.memo_sqlite_path.clone(),
-            })
+            }, &sqlite_database)
             .context("building the memo_sqlite adapter of memo")?,
         ),
         _ => bail!(
@@ -415,8 +420,10 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
         ),
     };
 
-    let memo_store: Arc<dyn MemoStore + Send + Sync> = match &injection {
-        Some(injection) => Arc::new(memo::adapter::memo_store_injected::MemoStoreInjected::new(memo_store, injection.clone())),
+    let memo_store: Arc<dyn Transactional<dyn MemoStore> + Send + Sync> = match &injection {
+        Some(injection) => Arc::new(memo::adapter::injection::InjectedStore::new(memo_store, injection.clone(), |real, injection| {
+            Arc::new(memo::adapter::memo_store_injected::MemoStoreInjected::new(real, injection))
+        })),
         None => memo_store,
     };
 
@@ -432,7 +439,7 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
         memo_dir: directory("memoDir", &config.memo_dir)?,
     };
     let show_controller: Arc<dyn ShowController + Send + Sync> =
-        Arc::new(ShowControllerImpl::new(ShowControllerPorts {
+        Arc::new(ShowControllerWithPorts::new(ShowControllerPorts {
             reads: Arc::new(ShowReadsSystem::new(show_settings)),
             memo_store: memo_store.clone(),
         }));
@@ -454,7 +461,7 @@ fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::
         memo_dir: directory("memoDir", &config.memo_dir)?,
     };
     let write_controller: Arc<dyn WriteController + Send + Sync> =
-        Arc::new(WriteControllerImpl::new(WriteControllerPorts {
+        Arc::new(WriteControllerWithPorts::new(WriteControllerPorts {
             reads: Arc::new(WriteReadsSystem::new(write_settings.clone())),
         }));
     let write_controller: Arc<dyn WriteController + Send + Sync> =
@@ -486,17 +493,21 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
         Arc::new(memo::adapter::injection::Injection::default())
     });
 
-    let memo_store: Arc<dyn MemoStore + Send + Sync> = match config.memo_store.as_str() {
+    let memory_database = memo::adapter::memory::MemoryDatabase::default();
+
+    let sqlite_database = memo::adapter::sqlite::SqliteDatabases::default();
+
+    let memo_store: Arc<dyn Transactional<dyn MemoStore> + Send + Sync> = match config.memo_store.as_str() {
         "memo_memory" => Arc::new(
             MemoMemoryStore::new(MemoMemoryStoreConfig {
                 capacity: config.memo_memory_capacity,
-            })
+            }, &memory_database)
             .context("building the memo_memory adapter of memo")?,
         ),
         "memo_sqlite" => Arc::new(
             MemoSqliteStore::new(MemoSqliteStoreConfig {
                 path: config.memo_sqlite_path.clone(),
-            })
+            }, &sqlite_database)
             .context("building the memo_sqlite adapter of memo")?,
         ),
         _ => bail!(
@@ -504,13 +515,15 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
         ),
     };
 
-    let memo_store: Arc<dyn MemoStore + Send + Sync> = match &injection {
-        Some(injection) => Arc::new(memo::adapter::memo_store_injected::MemoStoreInjected::new(memo_store, injection.clone())),
+    let memo_store: Arc<dyn Transactional<dyn MemoStore> + Send + Sync> = match &injection {
+        Some(injection) => Arc::new(memo::adapter::injection::InjectedStore::new(memo_store, injection.clone(), |real, injection| {
+            Arc::new(memo::adapter::memo_store_injected::MemoStoreInjected::new(real, injection))
+        })),
         None => memo_store,
     };
 
     let memo_controller: Arc<dyn MemoController + Send + Sync> =
-        Arc::new(MemoControllerImpl::new(MemoControllerPorts {
+        Arc::new(MemoControllerWithPorts::new(MemoControllerPorts {
             memo_store: memo_store.clone(),
         }));
 

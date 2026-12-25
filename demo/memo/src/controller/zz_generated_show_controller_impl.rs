@@ -16,25 +16,52 @@
 
 use std::sync::Arc;
 
+use crate::controller::ControllerError;
+use crate::types::memo::Memo;
+use crate::types::title::Title;
+use crate::controller::ShowController;
 use crate::port::show_reads::ShowReads;
+use crate::port::transaction::{Transaction, Transactional};
 use crate::port::memo_store::MemoStore;
+
+pub struct ShowPorts<'a> {
+    pub reads: &'a dyn ShowReads,
+    pub memo_store: &'a dyn MemoStore,
+}
+
+pub trait ShowMethods {
+    fn find(&self, ports: &ShowPorts, input: Title) -> Result<Memo, ControllerError>;
+}
+
+pub struct ShowControllerImpl;
 
 pub struct ShowControllerPorts {
     pub reads: Arc<dyn ShowReads>,
-    pub memo_store: Arc<dyn MemoStore>,
+    pub memo_store: Arc<dyn Transactional<dyn MemoStore>>,
 }
 
-#[allow(dead_code)]
-pub struct ShowControllerImpl {
-    pub(crate) reads: Arc<dyn ShowReads>,
-    pub(crate) memo_store: Arc<dyn MemoStore>,
+pub struct ShowControllerWithPorts {
+    ports: ShowControllerPorts,
 }
 
-impl ShowControllerImpl {
+impl ShowControllerWithPorts {
     pub fn new(ports: ShowControllerPorts) -> Self {
-        Self {
-            reads: ports.reads,
-            memo_store: ports.memo_store,
-        }
+        Self { ports }
+    }
+
+    fn call<T>(&self, method: impl FnOnce(&ShowPorts) -> Result<T, ControllerError>) -> Result<T, ControllerError> {
+        let transaction = Arc::new(Transaction::default());
+        let memo_store = self.ports.memo_store.in_transaction(&transaction);
+
+        transaction.end(method(&ShowPorts {
+            reads: &*self.ports.reads,
+            memo_store: &*memo_store,
+        }))
+    }
+}
+
+impl ShowController for ShowControllerWithPorts {
+    fn find(&self, input: Title) -> Result<Memo, ControllerError> {
+        self.call(|ports| ShowMethods::find(&ShowControllerImpl, ports, input))
     }
 }

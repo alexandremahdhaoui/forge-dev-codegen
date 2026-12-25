@@ -1,10 +1,10 @@
-use crate::controller::{ControllerError, GreetingController, GreetingControllerImpl};
+use crate::controller::{ControllerError, GreetingControllerImpl, GreetingMethods};
 use crate::types::answer::Answer;
 use crate::types::guest::Guest;
 use crate::types::invitation::Invitation;
 use crate::types::volume::Volume;
 
-impl GreetingController for GreetingControllerImpl {
+impl GreetingMethods for GreetingControllerImpl {
     fn close(&self, input: Volume) -> Result<(), ControllerError> {
         if input.loud {
             return Err(ControllerError::room_is_closed());
