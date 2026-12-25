@@ -84,7 +84,7 @@ type flagPlan struct {
 func (c commandPlan) Controller() controllerPlan { return c.Controllers[0] }
 
 func (c commandPlan) ReadsConfig() bool {
-	return c.Serve || c.Warns || len(c.Ports)+len(c.Secrets) > 0 || strings.Contains(c.Input, "config.") || c.Controller().Settings != nil
+	return c.Serve || c.Server != "" || c.Warns || len(c.Ports)+len(c.Secrets) > 0 || strings.Contains(c.Input, "config.") || c.Controller().Settings != nil
 }
 
 func (c commandPlan) Asks() bool { return c.Changes != "" && !c.Preview }

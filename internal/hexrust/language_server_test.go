@@ -80,6 +80,25 @@ func TestTheCommandLspBuildsTheControllersOfItsEventsAndHandsThemToTheServer(t *
 	}
 }
 
+func TestAServerWhoseControllerHasNoPortsStillReadsItsOwnParameters(t *testing.T) {
+	const (
+		setting = "  menuDir:\n    type: string\n    format: directory\n    description: Directory that holds the file guests.txt\n"
+		ports   = "    ports:\n      - kind: readFile\n        spec:\n          directory: menuDir\n"
+	)
+
+	files, err := menuWith(t, [3]string{"controllers.yaml", setting, ""}, [3]string{"controllers.yaml", ports, ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	source := files["src/bin/zz_generated_menu.rs"]
+	for _, want := range []string{"let config = menu::config::MenuLspConfig::load(arguments)", "let config = menu::config::MenuLintConfig::load(arguments)"} {
+		if !strings.Contains(source, want) {
+			t.Errorf("main misses %s\n%s", want, source)
+		}
+	}
+}
+
 func TestAWrongLanguageServerIsRefusedByName(t *testing.T) {
 	for name, test := range map[string]struct {
 		changes [][3]string
