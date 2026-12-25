@@ -21,18 +21,16 @@ import (
 	"maps"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
-	nodes "gopkg.in/yaml.v3"
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 type spec struct {
 	Documents map[string]fileKind
-	source    []byte
 }
 
 type declared struct {
@@ -65,9 +63,8 @@ type openapi struct {
 }
 
 var (
-	documentName    = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
-	typeOfNeovim    = regexp.MustCompile(`^[a-z0-9_-]+$`)
-	wordsOfAMessage = regexp.MustCompile(`[A-Za-z0-9_-]+`)
+	documentName = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
+	typeOfNeovim = regexp.MustCompile(`^[a-z0-9_-]+$`)
 )
 
 func parseSpec(doc, described []byte) (spec, error) {
@@ -77,7 +74,7 @@ func parseSpec(doc, described []byte) (spec, error) {
 	}
 
 	if err != nil {
-		return spec{}, spec{source: doc}.located(err)
+		return spec{}, fmt.Errorf("reading lsp.yaml: %w", err)
 	}
 
 	return s, nil
@@ -99,22 +96,23 @@ func decode(doc []byte) (spec, error) {
 	}
 
 	if len(d.Documents) == 0 {
-		return spec{}, errors.New("documents is missing, it names each kind of file that the server handles")
+		return spec{}, refusal.At(errors.New("documents is missing, it names each kind of file that the server handles"), "documents")
 	}
 
-	s := spec{Documents: map[string]fileKind{}, source: doc}
+	s := spec{Documents: map[string]fileKind{}}
+	mistakes := []error{}
 
 	for _, name := range slices.Sorted(maps.Keys(d.Documents)) {
-		if !documentName.MatchString(name) {
-			return spec{}, fmt.Errorf("documents.%s: the name is not camel case", name)
-		}
-
-		kind, err := decodeKind(d.Documents[name])
+		kind, err := decodeKind("documents."+name, name, d.Documents[name])
 		if err != nil {
-			return spec{}, fmt.Errorf("documents.%s%w", name, err)
+			mistakes = append(mistakes, refusal.At(err, "documents", name))
 		}
 
 		s.Documents[name] = kind
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return spec{}, err
 	}
 
 	return s, nil
@@ -136,50 +134,62 @@ func KindsOf(doc []byte) (map[string]FileKind, error) {
 	return kinds, err
 }
 
-func decodeKind(raw json.RawMessage) (fileKind, error) {
+func decodeKind(owner, name string, raw json.RawMessage) (fileKind, error) {
+	if !documentName.MatchString(name) {
+		return fileKind{}, fmt.Errorf("%s: the name is not camel case", owner)
+	}
+
 	kind := fileKind{Actions: map[string]declaredAction{}}
 	if err := configgen.Decode(raw, &kind.declaredKind); err != nil {
-		return fileKind{}, fmt.Errorf(": %w", err)
+		return fileKind{}, fmt.Errorf("%s: %w", owner, err)
 	}
+
+	mistakes := []error{refusal.At(checkEvents(owner, kind.Calls), "calls")}
 
 	if kind.Calls != nil && len(kind.Calls) == 0 {
-		return fileKind{}, errors.New(": calls is empty, remove the key")
-	}
-
-	if err := checkEvents(kind.Calls); err != nil {
-		return fileKind{}, fmt.Errorf(".calls %w", err)
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("%s: calls is empty, remove the key", owner), "calls"))
 	}
 
 	if kind.FileType != "" && !typeOfNeovim.MatchString(kind.FileType) {
-		return fileKind{}, fmt.Errorf(": fileType is %q, a type of Neovim holds small letters, digits, - and _", kind.FileType)
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("%s: fileType is %q, a type of Neovim holds small letters, digits, - and _", owner, kind.FileType), "fileType"))
 	}
 
 	if kind.Declared != nil && len(kind.Declared) == 0 {
-		return fileKind{}, errors.New(": actions is empty, remove the key")
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("%s: actions is empty, remove the key", owner), "actions"))
 	}
 
-	for _, name := range slices.Sorted(maps.Keys(kind.Declared)) {
-		if !documentName.MatchString(name) {
-			return fileKind{}, fmt.Errorf(".actions.%s: the name is not camel case", name)
+	for _, action := range slices.Sorted(maps.Keys(kind.Declared)) {
+		a, err := decodeAction(action, kind.Declared[action])
+		if err != nil {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("%s.actions.%s: %w", owner, action, err), "actions", action))
 		}
 
-		a := declaredAction{}
-		if err := configgen.Decode(kind.Declared[name], &a); err != nil {
-			return fileKind{}, fmt.Errorf(".actions.%s: %w", name, err)
-		}
-
-		if a.Description == "" {
-			return fileKind{}, fmt.Errorf(".actions.%s: description is missing, the editor shows this text in its menu", name)
-		}
-
-		if a.Calls == "" {
-			return fileKind{}, fmt.Errorf(".actions.%s: calls is missing, name the method that answers the place to open, such as calls: Menu.sourceOfCopy", name)
-		}
-
-		kind.Actions[name] = a
+		kind.Actions[action] = a
 	}
 
-	return kind, nil
+	return kind, errors.Join(mistakes...)
+}
+
+func decodeAction(name string, raw json.RawMessage) (declaredAction, error) {
+	a := declaredAction{}
+
+	if !documentName.MatchString(name) {
+		return a, errors.New("the name is not camel case")
+	}
+
+	if err := configgen.Decode(raw, &a); err != nil {
+		return a, err
+	}
+
+	if a.Description == "" {
+		return a, errors.New("description is missing, the editor shows this text in its menu")
+	}
+
+	if a.Calls == "" {
+		return a, errors.New("calls is missing, name the method that answers the place to open, such as calls: Menu.sourceOfCopy")
+	}
+
+	return a, nil
 }
 
 func (s spec) names() []string { return slices.Sorted(maps.Keys(s.Documents)) }
@@ -192,22 +202,24 @@ func (s spec) check(described []byte) error {
 
 	ownerOf := map[string]string{}
 	ownerOfAction := map[string]string{}
+	mistakes := []error{}
 
 	for _, name := range s.names() {
 		if err := s.Documents[name].check(name, schemas, ownerOf); err != nil {
-			return fmt.Errorf("documents.%s: %w", name, err)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("documents.%s: %w", name, err), "documents", name))
 		}
 
 		for _, action := range slices.Sorted(maps.Keys(s.Documents[name].Actions)) {
 			if owner, taken := ownerOfAction[action]; taken {
-				return fmt.Errorf("documents.%s.actions.%s: documents.%s declares the same action, give each action its own name", name, action, owner)
+				same := fmt.Errorf("documents.%s.actions.%s: documents.%s declares the same action, give each action its own name", name, action, owner)
+				mistakes = append(mistakes, refusal.At(same, "documents", name, "actions", action))
 			}
 
 			ownerOfAction[action] = name
 		}
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func schemasOf(described []byte) ([]string, error) {
@@ -224,14 +236,14 @@ func (k fileKind) check(name string, schemas []string, ownerOf map[string]string
 		return errors.New("files and calls.match are missing, so no file belongs to this kind, write patterns such as menu.yaml or weeks/*.yaml below files")
 	}
 
-	for _, pattern := range k.Files {
+	for i, pattern := range k.Files {
 		if err := checkPattern(pattern); err != nil {
-			return fmt.Errorf("files names %q, %w", pattern, err)
+			return refusal.At(fmt.Errorf("files names %q, %w", pattern, err), "files", i)
 		}
 
 		for _, other := range slices.Sorted(maps.Keys(ownerOf)) {
 			if (ownerOf[other] != name || other == pattern) && oneFileFitsBoth(pattern, other) {
-				return fmt.Errorf("files names %q, and documents.%s names %q, so one file can fit both, give each file one document", pattern, ownerOf[other], other)
+				return refusal.At(fmt.Errorf("files names %q, and documents.%s names %q, so one file can fit both, give each file one document", pattern, ownerOf[other], other), "files", i)
 			}
 		}
 
@@ -242,53 +254,14 @@ func (k fileKind) check(name string, schemas []string, ownerOf map[string]string
 	case k.Schema == "" && k.Calls[CheckEvent] == "" && k.Calls[CheckOnSaveEvent] == "" && len(k.Actions) == 0:
 		return errors.New("schema, calls.check, calls.checkOnSave and actions are missing, so the server would do nothing")
 	case k.Schema == "" && k.Calls[NamesEvent] != "":
-		return errors.New("calls.names needs schema, because only a schema refers to a name")
+		return refusal.At(errors.New("calls.names needs schema, because only a schema refers to a name"), "calls", NamesEvent)
 	case k.Schema == "":
 		return nil
 	case len(schemas) == 0:
-		return fmt.Errorf("schema is %s, and forge-dev.yaml names no document with schemas below openapi.specPath", k.Schema)
+		return refusal.At(fmt.Errorf("schema is %s, and forge-dev.yaml names no document with schemas below openapi.specPath", k.Schema), "schema")
 	case !slices.Contains(schemas, k.Schema):
-		return fmt.Errorf("schema is %s, the schemas of the OpenAPI document are %s", k.Schema, strings.Join(schemas, ", "))
+		return refusal.At(fmt.Errorf("schema is %s, the schemas of the OpenAPI document are %s", k.Schema, strings.Join(schemas, ", ")), "schema")
 	default:
 		return nil
 	}
-}
-
-func (s spec) located(err error) error {
-	var root nodes.Node
-	if nodes.Unmarshal(s.source, &root) != nil || len(root.Content) == 0 {
-		return fmt.Errorf("reading lsp.yaml: %w", err)
-	}
-
-	line, held := root.Content[0].Line, root.Content[0]
-
-	for _, word := range wordsOfAMessage.FindAllString(err.Error(), -1) {
-		if key, value := entryOf(held, word); key != nil {
-			line, held = key.Line, value
-		}
-	}
-
-	if held.Kind == nodes.SequenceNode {
-		for _, item := range held.Content {
-			if strings.Contains(err.Error(), "names "+strconv.Quote(item.Value)+",") {
-				line = item.Line
-			}
-		}
-	}
-
-	return fmt.Errorf("reading lsp.yaml: line %d: %w", line, err)
-}
-
-func entryOf(node *nodes.Node, name string) (*nodes.Node, *nodes.Node) {
-	if node.Kind != nodes.MappingNode {
-		return nil, nil
-	}
-
-	for i := 0; i < len(node.Content); i += 2 {
-		if node.Content[i].Value == name {
-			return node.Content[i], node.Content[i+1]
-		}
-	}
-
-	return nil, nil
 }

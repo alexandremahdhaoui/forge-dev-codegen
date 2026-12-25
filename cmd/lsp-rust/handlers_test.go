@@ -22,6 +22,8 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusaltest"
 )
 
 func inputOf(t *testing.T, cell string) GenerateInput {
@@ -47,9 +49,98 @@ func TestTheEngineFillsTheLspRustCellOnly(t *testing.T) {
 		refused := inputOf(t, "src/driver/lsp")
 		input(&refused)
 
-		if _, err := NewHandlers().Generate(context.Background(), refused); err == nil || !strings.Contains(err.Error(), change) {
+		if _, err := generate(refused); err == nil || !strings.Contains(err.Error(), change) {
 			t.Errorf("%s was not refused by name: %v", change, err)
 		}
+	}
+}
+
+func TestEachMistakeInTheDocumentsIsRefusedOnItsLineAndTheBuildSaysTheSame(t *testing.T) {
+	const wrongKeys = `
+documents:
+  menu:
+    files:
+      - menu.yaml
+    schema: Menu
+    calls:
+      checkOnSav: Menu.checkPrices
+  copy:
+    fileType: menu copy
+    calls:
+      match: Menu.isCopy
+    actions:
+      openSource:
+        calls: Menu.sourceOfCopy
+`
+
+	const wrongPatterns = `
+documents:
+  menu:
+    files:
+      - weeks/one.yaml
+      - men?.yaml
+    schema: Menu
+  week:
+    files:
+      - weeks/*.yaml
+    schema: Weeks
+`
+
+	const wrongMethods = `
+documents:
+  menu:
+    files:
+      - menu.yaml
+    schema: Menu
+    calls:
+      checkOnSave: Menu.checkPrizes
+      names: Menu.listGuests
+  copy:
+    calls:
+      match: Menu.isCopy
+    actions:
+      openSource:
+        description: Open the source file
+        calls: Menu.guests
+`
+
+	for name, test := range map[string]struct {
+		wiring, language string
+		want             []string
+	}{
+		"three keys in two documents": {wrongKeys, "rust", []string{
+			`wiring:10: documents.copy: fileType is "menu copy", a type of Neovim holds small letters, digits, - and _`,
+			`wiring:14: documents.copy.actions.openSource: description is missing, the editor shows this text in its menu`,
+			`wiring:8: documents.menu.calls names the unknown event checkOnSav, the events are match, check, checkOnSave, names`,
+		}},
+		"the plugin of Neovim": {wrongKeys, "lua", []string{
+			`wiring:10: documents.copy: fileType is "menu copy", a type of Neovim holds small letters, digits, - and _`,
+			`wiring:14: documents.copy.actions.openSource: description is missing, the editor shows this text in its menu`,
+			`wiring:8: documents.menu.calls names the unknown event checkOnSav, the events are match, check, checkOnSave, names`,
+		}},
+		"two patterns": {wrongPatterns, "rust", []string{
+			`wiring:6: files names "men?.yaml", and ? has no meaning in a pattern, only * stands for other text, so name each file or directory`,
+			`wiring:10: files names "weeks/*.yaml", and documents.menu names "weeks/one.yaml", so one file can fit both, give each file one document`,
+		}},
+		"three methods": {wrongMethods, "rust", []string{
+			`wiring:8: reading lsp.yaml: documents.menu.calls.checkOnSave: controller Menu has no method checkPrizes, the methods are checkPrices, guests, isCopy, listGuests, sourceOfCopy, warnInCopy`,
+			`wiring:9: reading lsp.yaml: documents.menu.calls.names: Menu.listGuests takes no input, and the event hands over a document with path and text`,
+			`wiring:16: reading lsp.yaml: documents.copy.actions.openSource.calls: Menu.guests answers list of Name, and the event needs the answer Target`,
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			input := inputOf(t, "src/driver/lsp")
+			input.WiringSpec, input.Language = test.wiring, test.language
+
+			_, build := generate(input)
+
+			answer, err := NewHandlers().Generate(context.Background(), input)
+			if err != nil {
+				t.Fatalf("the check answers no refusal: %v", err)
+			}
+
+			refusaltest.CheckAgainstTheBuild(t, map[string]string{refusal.Wiring: test.wiring}, build, answer.Refusals, test.want...)
+		})
 	}
 }
 

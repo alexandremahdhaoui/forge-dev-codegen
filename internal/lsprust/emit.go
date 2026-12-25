@@ -26,6 +26,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -105,7 +106,7 @@ func generate(doc []byte, opts Options) ([]File, error) {
 	}
 
 	if len(layout.Calls) > 0 {
-		return nil, errors.New("reading layout: calls stands in lsp.yaml, the file that wiring.specPath names")
+		return nil, wire.InLayout(errors.New("reading layout: calls stands in lsp.yaml, the file that wiring.specPath names"), "calls")
 	}
 
 	root, err := controllers.RootOf(opts.SrcDir, goldenpath.DriverDirectory)
@@ -154,19 +155,16 @@ func generate(doc []byte, opts Options) ([]File, error) {
 func viewOf(s spec, cell string, program controllers.Spec, opts Options) (driverView, []string, error) {
 	converter := wire.For(program, messagesIn("crate::driver::"+cell+"::"+wireModule))
 
-	events, called, err := eventsOf(s, program, converter)
-	if err != nil {
-		return driverView{}, nil, err
-	}
+	events, called, wrongEvents := eventsOf(s, program, converter)
+	actions, acting, wrongActions := actionsOf(s, program, converter)
 
-	actions, acting, err := actionsOf(s, program, converter)
-	if err != nil {
+	if err := errors.Join(wrongEvents, wrongActions); err != nil {
 		return driverView{}, nil, err
 	}
 
 	called = slices.Concat(called, acting)
 	if len(called) == 0 {
-		return driverView{}, nil, errors.New("reading lsp.yaml: no document names a method, add check or names below calls of one document")
+		return driverView{}, nil, refusal.At(errors.New("reading lsp.yaml: no document names a method, add check or names below calls of one document"), "documents")
 	}
 
 	slices.Sort(called)
