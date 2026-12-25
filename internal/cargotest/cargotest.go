@@ -433,6 +433,15 @@ func configure(root, place, versions string) error {
 		}
 	}
 
+	finished := filepath.Join(place, "finished")
+	if err := os.MkdirAll(finished, 0o755); err != nil {
+		return err
+	}
+
+	if err := os.Symlink(finished, filepath.Join(root, "target")); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+
 	config := "[build]\nbuild-dir = " + strconv.Quote(place) + "\ntarget-dir = \"target\"\nincremental = false\n\n" +
 		"[profile.dev]\ndebug = false\n\n[profile.dev.package.\"*\"]\ncodegen-units = 256\n"
 

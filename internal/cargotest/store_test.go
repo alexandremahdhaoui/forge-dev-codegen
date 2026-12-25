@@ -689,6 +689,34 @@ func TestTheStoreStartsEmptyAgainAfterItPassedItsLimit(t *testing.T) {
 	}
 }
 
+func TestTheFinishedProgramsStandOnTheDiskOfTheBuildDirectorySoThatCargoNeverWritesOverARunningOne(t *testing.T) {
+	t.Parallel()
+
+	root, place := t.TempDir(), t.TempDir()
+
+	for range 2 {
+		if err := configure(root, place, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	finished, err := filepath.EvalSymlinks(filepath.Join(root, "target"))
+	if err != nil || filepath.Dir(finished) != place {
+		t.Fatalf("cargo finishes its programs in %q, want a directory below %q: %v", finished, place, err)
+	}
+
+	other := t.TempDir()
+	writeBelow(t, other, map[string]string{"target/debug/program": "old"})
+
+	if err := configure(other, place, ""); err != nil {
+		t.Fatalf("a crate that already has a build directory: %v", err)
+	}
+
+	if content, err := os.ReadFile(filepath.Join(other, "target", "debug", "program")); err != nil || string(content) != "old" {
+		t.Fatalf("the programs of a crate are gone: %q, %v", content, err)
+	}
+}
+
 func TestEachCrateGetsABuildDirectoryOfItsOwnThatIsGoneAfterTheTest(t *testing.T) {
 	t.Parallel()
 
