@@ -198,7 +198,7 @@ a_misspelled_place:
 
 func TestAnUnsavedChangeOfTheCasesGivesTheCasesOfTheNewText(t *testing.T) {
 	input := inputOf(t, "memo", demo, "cases.yaml")
-	input.WiringSpec += "\na_case_that_nobody_saved:\n  run:\n    - show\n"
+	input.WiringSpec += "\na_case_that_nobody_saved:\n  run:\n    - show\n  expect:\n    exit: 1\n"
 
 	out, err := NewHandlers().Generate(context.Background(), input)
 	if err != nil {
