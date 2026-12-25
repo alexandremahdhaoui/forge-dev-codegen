@@ -299,7 +299,7 @@ func checkCells(rootDir string, directories []layerDirectory) ([]Finding, error)
 				findings = append(findings, Finding{
 					Rule:    "rust-cell-manifest",
 					Path:    manifest,
-					Message: "missing zz_generated_cell.yaml although the cell holds generated files, run forge build --force",
+					Message: "missing zz_generated_cell.yaml although the cell holds generated files, run forge build",
 				})
 			}
 
@@ -441,7 +441,7 @@ func checkEveryFileIsMounted(rootDir string, directories []layerDirectory) ([]Fi
 			findings = append(findings, Finding{
 				Rule:    "rust-file-not-mounted",
 				Path:    part,
-				Message: fmt.Sprintf("no mod line in %s reaches this %s, run forge build --force", root, what),
+				Message: fmt.Sprintf("no mod line in %s reaches this %s, run forge build", root, what),
 			})
 		}
 	}
