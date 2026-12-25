@@ -17,6 +17,7 @@ package portkinds
 import (
 	"bytes"
 	"fmt"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -43,7 +44,7 @@ var rustScalars = map[string]rustScalar{
 	scalarUint64: {Takes: "u64", Answers: "u64"},
 }
 
-var bodyFunctions = template.FuncMap{"rustStrings": rustStrings}
+var bodyFunctions = template.FuncMap{"quote": strconv.Quote, "rustStrings": rustStrings}
 
 func rustStrings(values []string) string {
 	quoted := make([]string, 0, len(values))

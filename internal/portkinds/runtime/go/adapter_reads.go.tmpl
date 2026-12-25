@@ -4,7 +4,6 @@ package runadapter
 
 import (
 	"context"
-	"fmt"
 
 	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
 )
@@ -23,11 +22,6 @@ func New{{ .Command.Name }}Reads(settings runtypes.{{ .Command.Name }}Settings) 
 {{ $command := .Command.Name }}
 {{- range .Command.Reads }}
 func (r *readsOf{{ $command }}) {{ .Function }}(ctx context.Context, request runtypes.{{ .Kind }}) ({{ .Answers }}, error) {
-	answer, err := {{ .Body }}(ctx, {{ range .Settings }}r.settings.{{ .Parameter }}, {{ end }}request)
-	if err != nil {
-		return answer, fmt.Errorf("calling {{ .Function }}: %w", err)
-	}
-
-	return answer, nil
+	return {{ .Body }}(ctx, {{ range .Settings }}r.settings.{{ .Parameter }}, {{ end }}request)
 }
 {{ end }}

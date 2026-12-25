@@ -18,8 +18,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
+	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 
+	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/reconcilergo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -30,6 +37,11 @@ const (
 	commandCell     = "driver/clidriver"
 	reconcilerCell  = "controller/" + reconcilergo.PackageName
 	exampleOfCells  = "cells is a list of directories below internal, such as " + commandCell
+)
+
+var (
+	driverCell     = regexp.MustCompile(`^driver/[a-z][a-z0-9]*driver$`)
+	cellsOfTheRoot = []string{"driver/healthdriver", "driver/operatordriver"}
 )
 
 func CellsFromLayout(layout map[string]any) ([]string, error) {
@@ -51,11 +63,8 @@ func CellsFromLayout(layout map[string]any) ([]string, error) {
 	for i, entry := range entries {
 		name, isText := entry.(string)
 
-		switch {
-		case !isText || name != commandCell && name != reconcilerCell:
-			mistakes = append(mistakes, wire.InLayout(fmt.Errorf("reading cells entry %d: it is %v, and the generated cells of a Go program are %s and %s", i, entry, commandCell, reconcilerCell), "cells", i))
-		case i > 0:
-			mistakes = append(mistakes, wire.InLayout(fmt.Errorf("reading cells entry %d: a Go program has one generated cell, either %s or %s", i, commandCell, reconcilerCell), "cells", i))
+		if fault := faultOfACell(name, isText, names); fault != "" {
+			mistakes = append(mistakes, wire.InLayout(fmt.Errorf("invalid cell %v: %s", entry, fault), "cells", i))
 		}
 
 		names = append(names, name)
@@ -64,21 +73,83 @@ func CellsFromLayout(layout map[string]any) ([]string, error) {
 	return names, errors.Join(mistakes...)
 }
 
-func toolOf(srcDir string) (cellmanifest.Tool, error) {
-	place := filepath.Join(layersDirectory, commandCell, cellmanifest.FileName)
+func faultOfACell(name string, isText bool, earlier []string) string {
+	switch {
+	case isText && slices.Contains(earlier, name):
+		return "it is listed twice"
+	case isText && slices.Contains(cellsOfTheRoot, name):
+		return "the name is reserved for a driver that hexagonal-go writes itself"
+	case name != commandCell && name != reconcilerCell && !driverCell.MatchString(name):
+		return fmt.Sprintf("use %s, %s or a server such as driver/restdriver", commandCell, reconcilerCell)
+	case len(earlier) > 0 && (name == reconcilerCell || slices.Contains(earlier, reconcilerCell)):
+		return "a program with " + reconcilerCell + " cannot have other cells"
+	default:
+		return ""
+	}
+}
+
+func manifestOf(srcDir, cell string) (cellmanifest.Manifest, error) {
+	place := filepath.Join(layersDirectory, filepath.FromSlash(cell), cellmanifest.FileName)
 
 	manifest, err := cellmanifest.Read(filepath.Join(srcDir, place))
 	if errors.Is(err, fs.ErrNotExist) {
-		return cellmanifest.Tool{}, fmt.Errorf("%s is missing, build the cell before the root", filepath.ToSlash(place))
+		return cellmanifest.Manifest{}, fmt.Errorf("%s is missing, build the cell before the root", filepath.ToSlash(place))
 	}
 
+	return manifest, err
+}
+
+func (w *writer) readCells(cells []string) (cellmanifest.Tool, error) {
+	tool := cellmanifest.Tool{}
+
+	for _, cell := range cells {
+		manifest, err := manifestOf(w.srcDir, cell)
+		if err != nil {
+			return tool, err
+		}
+
+		if cell != commandCell {
+			if len(manifest.Provides.Drivers) != 1 {
+				return tool, fmt.Errorf("cell %s has no driver, generate it with rest-go", cell)
+			}
+
+			if err := w.checkNameOf(cell); err != nil {
+				return tool, err
+			}
+
+			w.drivers = append(w.drivers, manifest.Provides.Drivers[0])
+
+			continue
+		}
+
+		if manifest.Provides.Tool == nil {
+			return tool, fmt.Errorf("cell %s has no commands, generate it with cli-go", cell)
+		}
+
+		tool = *manifest.Provides.Tool
+	}
+
+	return tool, nil
+}
+
+func (w *writer) checkNameOf(cell string) error {
+	place := path.Join(layersDirectory, cell, hexrust.CellConfigFile)
+
+	source, err := os.ReadFile(filepath.Join(w.srcDir, filepath.FromSlash(place)))
 	if err != nil {
-		return cellmanifest.Tool{}, err
+		return fmt.Errorf("reading the name of the cell %s: %w", cell, err)
 	}
 
-	if manifest.Provides.Tool == nil {
-		return cellmanifest.Tool{}, fmt.Errorf("%s provides no commands, build the cell with cli-go", filepath.ToSlash(place))
+	config := struct {
+		Name string `json:"name"`
+	}{}
+	if err := yaml.Unmarshal(source, &config); err != nil {
+		return fmt.Errorf("reading %s: %w", place, err)
 	}
 
-	return *manifest.Provides.Tool, nil
+	if config.Name != w.binary {
+		return fmt.Errorf("name in %s is %q, but binary in the wiring is %q, use the same name", place, config.Name, w.binary)
+	}
+
+	return nil
 }

@@ -73,7 +73,9 @@ func sampleSchemas(kind Kind) map[string]Schema {
 	return schemas
 }
 
-func sampleOf(table Table, name string) (sample, error) {
+func sampleOf(table Table, name string) (sample, error) { return sampleIn(Rust, table, name) }
+
+func sampleIn(language string, table Table, name string) (sample, error) {
 	kind, known := table.Kind(name)
 	if !known {
 		return sample{}, fmt.Errorf("the table holds no kind %s", name)
@@ -109,7 +111,7 @@ func sampleOf(table Table, name string) (sample, error) {
 		program = append(program, Parameter{Name: "sample" + rustname.Pascal(setting), Type: "string"})
 	}
 
-	port, err := table.Resolve(Rust, spec, program, sampleSchemas(kind))
+	port, err := table.Resolve(language, spec, program, sampleSchemas(kind))
 	if err != nil {
 		return sample{}, err
 	}

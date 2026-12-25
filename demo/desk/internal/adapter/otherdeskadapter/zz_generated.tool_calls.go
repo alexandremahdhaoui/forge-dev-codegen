@@ -32,12 +32,10 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode"
-	"unicode/utf16"
-	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 
+	"example.org/desk/internal/util/jsonvalues"
 	"example.org/desk/internal/util/texts"
 )
 
@@ -47,19 +45,15 @@ const (
 	timeToEnd        = 2 * time.Second
 	largestAnswer    = 10_000_000
 	longestQuote     = 2_000
-	longestBeginning = 200
 	waitingQuestions = 1_000
-	notEscaped       = -1
 	noReason         = "the program gives no reason"
 )
 
 var errTooSlow = errors.New("the time is over")
 
-type jsonObject map[string]json.RawMessage
-
 type toolAnswer struct {
 	tool   string
-	fields jsonObject
+	fields jsonvalues.Object
 }
 
 type outputLine struct {
@@ -110,7 +104,7 @@ func callTool(ctx context.Context, program, tool string, input map[string]any) (
 		case "true":
 			reason = answer.reason()
 		default:
-			return toolAnswer{}, answer.wrong(fmt.Errorf("isError is %s, and only true or false is right", startOf(mark, longestBeginning)))
+			return toolAnswer{}, answer.wrong(fmt.Errorf("isError is %s, and only true or false is right", jsonvalues.StartOf(mark, jsonvalues.LongestBeginning)))
 		}
 	}
 
@@ -118,7 +112,7 @@ func callTool(ctx context.Context, program, tool string, input map[string]any) (
 		return toolAnswer{}, c.failed(OtherDeskNoTool, fmt.Errorf("%s has no tool %s, update %s", server, tool, c.program))
 	}
 
-	return toolAnswer{}, c.failed(OtherDeskRefused, errors.New(startOf(reason, longestQuote)))
+	return toolAnswer{}, c.failed(OtherDeskRefused, errors.New(jsonvalues.StartOf(reason, longestQuote)))
 }
 
 func startProgram(ctx context.Context, program, tool string) (*conversation, error) {
@@ -191,10 +185,10 @@ func (c *conversation) greet(ctx context.Context) (string, error) {
 	}
 
 	if reason != "" {
-		return "", c.failed(OtherDeskNotStarted, fmt.Errorf("starting %s: %s", c.program, startOf(reason, longestQuote)))
+		return "", c.failed(OtherDeskNotStarted, fmt.Errorf("starting %s: %s", c.program, jsonvalues.StartOf(reason, longestQuote)))
 	}
 
-	server, _ := objectOf(answer["serverInfo"])
+	server, _ := jsonvalues.ObjectOf(answer["serverInfo"])
 
 	return strings.TrimSpace(textIn(server["name"]) + " " + textIn(server["version"])), c.send(ctx, map[string]any{"method": "notifications/initialized"})
 }
@@ -215,7 +209,7 @@ func (c *conversation) send(ctx context.Context, message map[string]any) error {
 	}
 }
 
-func (c *conversation) ask(ctx context.Context, method string, input map[string]any) (jsonObject, string, error) {
+func (c *conversation) ask(ctx context.Context, method string, input map[string]any) (jsonvalues.Object, string, error) {
 	c.asked++
 
 	if err := c.send(ctx, map[string]any{"id": c.asked, "method": method, "params": input}); err != nil {
@@ -228,8 +222,8 @@ func (c *conversation) ask(ctx context.Context, method string, input map[string]
 			return nil, "", err
 		}
 
-		refusal, isRefused := objectOf(message["error"])
-		isAboutAnUnreadableQuestion := isNothing(message["id"]) && isRefused
+		refusal, isRefused := jsonvalues.ObjectOf(message["error"])
+		isAboutAnUnreadableQuestion := jsonvalues.IsNothing(message["id"]) && isRefused
 
 		switch {
 		case textIn(message["method"]) != "":
@@ -237,12 +231,12 @@ func (c *conversation) ask(ctx context.Context, method string, input map[string]
 				return nil, "", err
 			}
 		case string(message["id"]) != strconv.FormatInt(c.asked, 10) && !isAboutAnUnreadableQuestion:
-		case !isNothing(message["error"]):
+		case !jsonvalues.IsNothing(message["error"]):
 			return nil, cmp.Or(textIn(refusal["message"]), noReason), nil
 		default:
-			result, isAnObject := objectOf(message["result"])
+			result, isAnObject := jsonvalues.ObjectOf(message["result"])
 			if !isAnObject {
-				given := cmp.Or(startOf(string(message["result"]), longestBeginning), "null")
+				given := cmp.Or(jsonvalues.StartOf(string(message["result"]), jsonvalues.LongestBeginning), "null")
 				return nil, "", c.failed(OtherDeskWrongAnswer, fmt.Errorf("%s answered %s with %s, and an object is right", c.program, method, given))
 			}
 
@@ -251,9 +245,9 @@ func (c *conversation) ask(ctx context.Context, method string, input map[string]
 	}
 }
 
-func (c *conversation) reply(ctx context.Context, question jsonObject) error {
+func (c *conversation) reply(ctx context.Context, question jsonvalues.Object) error {
 	switch id := question["id"]; {
-	case isNothing(id):
+	case jsonvalues.IsNothing(id):
 		return nil
 	case textIn(question["method"]) == "ping":
 		return c.send(ctx, map[string]any{"id": id, "result": map[string]any{}})
@@ -262,7 +256,7 @@ func (c *conversation) reply(ctx context.Context, question jsonObject) error {
 	}
 }
 
-func (c *conversation) nextMessage(ctx context.Context) (jsonObject, error) {
+func (c *conversation) nextMessage(ctx context.Context) (jsonvalues.Object, error) {
 	select {
 	case <-ctx.Done():
 		return nil, c.stoppedWaiting(ctx)
@@ -279,50 +273,14 @@ func (c *conversation) nextMessage(ctx context.Context) (jsonObject, error) {
 			return nil, c.failed(OtherDeskWrongAnswer, fmt.Errorf("the output of %s is larger than %d bytes", c.program, largestAnswer))
 		}
 
-		message, isAnObject := objectOf(line.text)
-		if !isAnObject || textIn(message["jsonrpc"]) != "2.0" || !utf8.Valid(line.text) || holdsHalfALetter(line.text) {
-			shown := startOf(strings.ToValidUTF8(string(line.text), "\uFFFD"), longestBeginning)
+		message, isAnObject := jsonvalues.ObjectOf(line.text)
+		if !isAnObject || textIn(message["jsonrpc"]) != "2.0" || !jsonvalues.IsText(line.text) {
+			shown := jsonvalues.StartOf(strings.ToValidUTF8(string(line.text), "\uFFFD"), jsonvalues.LongestBeginning)
 			return nil, c.failed(OtherDeskWrongAnswer, fmt.Errorf("%s printed a line that is no message of MCP: %s", c.program, shown))
 		}
 
 		return message, nil
 	}
-}
-
-func holdsHalfALetter(line []byte) bool {
-	const escaped, pair = len(`\ud83d`), len(`\ud83d\ude00`)
-
-	for at := 0; at < len(line); at++ {
-		if line[at] != '\\' {
-			continue
-		}
-
-		switch unit := escapedUnit(line[at:]); {
-		case unit == notEscaped:
-			at++
-		case !utf16.IsSurrogate(unit):
-			at += escaped - 1
-		case utf16.DecodeRune(unit, escapedUnit(line[at+escaped:])) == unicode.ReplacementChar:
-			return true
-		default:
-			at += pair - 1
-		}
-	}
-
-	return false
-}
-
-func escapedUnit(text []byte) rune {
-	if len(text) < len(`\ud83d`) || text[0] != '\\' || text[1] != 'u' {
-		return notEscaped
-	}
-
-	unit, err := strconv.ParseUint(string(text[2:6]), 16, 16)
-	if err != nil {
-		return notEscaped
-	}
-
-	return rune(unit)
 }
 
 func (c *conversation) stoppedWaiting(ctx context.Context) error {
@@ -335,7 +293,7 @@ func (c *conversation) stoppedWaiting(ctx context.Context) error {
 
 func (c *conversation) lacksTheTool(ctx context.Context) bool {
 	list, reason, err := c.ask(ctx, "tools/list", map[string]any{})
-	if err != nil || reason != "" || !isNothing(list["nextCursor"]) {
+	if err != nil || reason != "" || !jsonvalues.IsNothing(list["nextCursor"]) {
 		return false
 	}
 
@@ -345,7 +303,7 @@ func (c *conversation) lacksTheTool(ctx context.Context) bool {
 	}
 
 	for _, entry := range tools {
-		if known, _ := objectOf(entry); textIn(known["name"]) == c.tool {
+		if known, _ := jsonvalues.ObjectOf(entry); textIn(known["name"]) == c.tool {
 			return false
 		}
 	}
@@ -481,7 +439,7 @@ func (a toolAnswer) wrong(cause error) error {
 }
 
 func (a toolAnswer) parts() (joined string, all, others int) {
-	var parts []jsonObject
+	var parts []jsonvalues.Object
 
 	_ = json.Unmarshal(a.fields["content"], &parts)
 	lines := []string{}
@@ -503,7 +461,7 @@ func (a toolAnswer) parts() (joined string, all, others int) {
 func (a toolAnswer) reason() string {
 	joined, _, _ := a.parts()
 
-	if content := a.fields["structuredContent"]; joined == "" && !isNothing(content) {
+	if content := a.fields["structuredContent"]; joined == "" && !jsonvalues.IsNothing(content) {
 		return string(content)
 	}
 
@@ -527,12 +485,12 @@ func typedAnswer[T any](answer toolAnswer, read func(json.RawMessage) (T, error)
 	var none T
 
 	content := answer.fields["structuredContent"]
-	if isNothing(content) {
+	if jsonvalues.IsNothing(content) {
 		joined, _, _ := answer.parts()
 		content = json.RawMessage(joined)
 	}
 
-	if _, isAnObject := objectOf(content); !isAnObject || holdsHalfALetter(content) {
+	if _, isAnObject := jsonvalues.ObjectOf(content); !isAnObject || jsonvalues.HoldsHalfALetter(content) {
 		return none, answer.wrong(errors.New("it holds no structured content, and its text is no JSON object"))
 	}
 
@@ -544,179 +502,10 @@ func typedAnswer[T any](answer toolAnswer, read func(json.RawMessage) (T, error)
 	return value, nil
 }
 
-func isNothing(raw json.RawMessage) bool { return len(raw) == 0 || string(raw) == "null" }
-
-func objectOf(raw json.RawMessage) (jsonObject, bool) {
-	var fields jsonObject
-
-	err := json.Unmarshal(raw, &fields)
-
-	return fields, err == nil && fields != nil
-}
-
 func textIn(raw json.RawMessage) string {
 	var text string
 
 	_ = json.Unmarshal(raw, &text)
 
 	return text
-}
-
-func startOf(text string, letters int) string {
-	for at := range text {
-		if letters == 0 {
-			return text[:at]
-		}
-
-		letters--
-	}
-
-	return text
-}
-
-func readObject(raw json.RawMessage) (jsonObject, error) {
-	fields, isAnObject := objectOf(raw)
-	if !isAnObject {
-		return nil, mismatch(raw, "object")
-	}
-
-	return fields, nil
-}
-
-func mismatch(raw json.RawMessage, wanted string) error {
-	return fmt.Errorf("it is %s, and the type is %s", startOf(string(raw), longestBeginning), wanted)
-}
-
-func readValue[T any](wanted string) func(json.RawMessage) (T, error) {
-	return func(raw json.RawMessage) (T, error) {
-		var value T
-		if isNothing(raw) || json.Unmarshal(raw, &value) != nil {
-			var none T
-
-			return none, mismatch(raw, wanted)
-		}
-
-		return value, nil
-	}
-}
-
-func readOneOf[T ~string](values ...T) func(json.RawMessage) (T, error) {
-	return func(raw json.RawMessage) (T, error) {
-		text, err := readValue[string]("string")(raw)
-		if err != nil {
-			return "", err
-		}
-
-		for _, value := range values {
-			if string(value) == text {
-				return value, nil
-			}
-		}
-
-		return "", fmt.Errorf("it is %q, and the values are %q", startOf(text, longestBeginning), values)
-	}
-}
-
-func readList[T any](read func(json.RawMessage) (T, error)) func(json.RawMessage) ([]T, error) {
-	return func(raw json.RawMessage) ([]T, error) {
-		entries, err := readValue[[]json.RawMessage]("list")(raw)
-		if err != nil {
-			return nil, err
-		}
-
-		list := make([]T, len(entries))
-
-		for i, entry := range entries {
-			if list[i], err = read(entry); err != nil {
-				return nil, fmt.Errorf("entry %d: %w", i+1, err)
-			}
-		}
-
-		return list, nil
-	}
-}
-
-func readMap[T any](read func(json.RawMessage) (T, error)) func(json.RawMessage) (map[string]T, error) {
-	return func(raw json.RawMessage) (map[string]T, error) {
-		entries, err := readValue[jsonObject]("map")(raw)
-		if err != nil {
-			return nil, err
-		}
-
-		values := make(map[string]T, len(entries))
-
-		for name, entry := range entries {
-			if values[name], err = read(entry); err != nil {
-				return nil, fmt.Errorf("entry %q: %w", name, err)
-			}
-		}
-
-		return values, nil
-	}
-}
-
-func readOptional[T any](read func(json.RawMessage) (T, error)) func(json.RawMessage) (*T, error) {
-	return func(raw json.RawMessage) (*T, error) {
-		if isNothing(raw) {
-			return nil, nil
-		}
-
-		value, err := read(raw)
-
-		return &value, err
-	}
-}
-
-func readPresent[T any](read func(json.RawMessage) (T, error)) func(json.RawMessage) (*T, error) {
-	return func(raw json.RawMessage) (*T, error) {
-		if raw == nil {
-			return nil, nil
-		}
-
-		value, err := read(raw)
-
-		return &value, err
-	}
-}
-
-func readField[T any](fields jsonObject, name string, isOptional bool, read func(json.RawMessage) (T, error), target *T) error {
-	raw, isPresent := fields[name]
-	if !isPresent && !isOptional {
-		return fmt.Errorf("the field %s is missing", name)
-	}
-
-	value, err := read(raw)
-	if err != nil {
-		return fmt.Errorf("the field %s: %w", name, err)
-	}
-
-	*target = value
-
-	return nil
-}
-
-func writeList[T any](values []T, write func(T) any) any {
-	list := make([]any, len(values))
-	for i, value := range values {
-		list[i] = write(value)
-	}
-
-	return list
-}
-
-func writeMap[T any](values map[string]T, write func(T) any) any {
-	entries := make(map[string]any, len(values))
-	for name, value := range values {
-		entries[name] = write(value)
-	}
-
-	return entries
-}
-
-func writeOptional[T any](value *T, write func(T) any) any {
-	if value == nil {
-		return nil
-	}
-
-	return write(*value)
 }

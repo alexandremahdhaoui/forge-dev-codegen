@@ -56,6 +56,7 @@ files:
   - internal/types/runtypes/zz_generated.mail_ports.go
   - internal/types/runtypes/zz_generated.note_ports.go
   - internal/types/runtypes/zz_generated.run.go
+  - internal/util/jsonvalues/zz_generated.jsonvalues.go
   - internal/util/texts/zz_generated.texts.go
   - zz_generated_config_spec.yaml
   - cmd/desk/zz_generated.config.go
