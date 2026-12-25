@@ -76,8 +76,10 @@ fn keep_private(path: &str) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::io::ErrorKind::{AlreadyExists, NotFound};
+        use std::io::Read;
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
+        const DATABASE: &[u8] = b"SQLite format 3\0";
         const PRIVATE: u32 = 0o600;
 
         let created = std::fs::OpenOptions::new()
@@ -94,9 +96,30 @@ fn keep_private(path: &str) -> std::io::Result<()> {
 
         for suffix in ["", "-journal", "-wal", "-shm"] {
             let place = format!("{path}{suffix}");
+            let refusal = |cause: &str| {
+                let message = format!("{place:?} keeps its mode, because {cause}");
+
+                Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, message))
+            };
+
             let corrected = std::fs::metadata(&place).and_then(|held| {
+                if !held.is_file() {
+                    return refusal("it is no regular file");
+                }
+
                 if held.permissions().mode() & 0o777 == PRIVATE {
                     return Ok(());
+                }
+
+                if suffix.is_empty() && held.len() > 0 {
+                    let mut start = Vec::new();
+                    std::fs::File::open(&place)?
+                        .take(DATABASE.len() as u64)
+                        .read_to_end(&mut start)?;
+
+                    if start != DATABASE {
+                        return refusal("it is no SQLite database");
+                    }
                 }
 
                 std::fs::set_permissions(&place, std::fs::Permissions::from_mode(PRIVATE))

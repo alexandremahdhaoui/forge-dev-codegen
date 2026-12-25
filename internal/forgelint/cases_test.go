@@ -347,7 +347,7 @@ func TestAToolWithoutCasesHasOneFindingForEverythingThatItDeclares(t *testing.T)
 		t.Fatalf("removing the cases: %v", err)
 	}
 
-	const commandsParametersValuesErrorsAndChanges = 3 + 8 + 2 + 2 + 1
+	const commandsParametersValuesErrorsAndChanges = 3 + 7 + 2 + 2 + 1
 
 	if findings := gapsOf(t, root); len(findings) != commandsParametersValuesErrorsAndChanges {
 		t.Fatalf("got %d findings, want %d\n%+v", len(findings), commandsParametersValuesErrorsAndChanges, findings)

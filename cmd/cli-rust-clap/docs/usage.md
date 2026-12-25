@@ -179,7 +179,8 @@ settings:
 - A missing file at the default path is accepted.
 - A missing file that the user names with the flag or the variable is refused.
 - A program without a home directory, for example in a container, starts
-  without the config file.
+  without the config file. A command refuses to start only when one of its
+  values keeps a default that names `{homeDir}`.
 - The generator adds `homeDir` only when a default names `{homeDir}`. A
   setting with another name and `x-env: HOME` takes the place of `homeDir`.
 - `configFile` and `homeDir` have no entry in the config file, because the path

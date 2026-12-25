@@ -184,13 +184,9 @@ fn flag(flag: &'static Flag) -> clap::Arg {
 fn explain(program: &'static Program, arguments: &[String], error: &clap::Error) -> i32 {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
 
-    let (reader, commands) = match called(program, &words) {
-        Some((_, command)) => ("the command", std::slice::from_ref(command)),
-        None => ("a command of the program", program.commands),
-    };
-
-    let reads_a_secret = program.flags.iter().chain(commands.iter().flat_map(|command| command.flags)).any(|flag| flag.secret)
-        || commands.iter().flat_map(|command| command.arguments).any(|argument| argument.secret);
+    let mut flags = program.flags.iter().chain(program.commands.iter().flat_map(|command| command.flags));
+    let mut own_words = program.commands.iter().flat_map(|command| command.arguments);
+    let reads_a_secret = flags.any(|flag| flag.secret) || own_words.any(|argument| argument.secret);
 
     if let (ErrorKind::UnknownArgument, Some((flag, command))) = (error.kind(), misplaced(program, &words)) {
         eprintln!(
@@ -201,6 +197,12 @@ fn explain(program: &'static Program, arguments: &[String], error: &clap::Error)
     }
 
     match (error.kind(), error.get(ContextKind::InvalidSubcommand)) {
+        (ErrorKind::InvalidSubcommand, _) if reads_a_secret => {
+            eprintln!(
+                "{}: an unknown command is hidden, because the program reads a secret, --help lists the commands",
+                program.name
+            );
+        }
         (ErrorKind::InvalidSubcommand, Some(name)) => {
             eprintln!(
                 "{}: unknown command {:?}, --help lists the commands",
@@ -210,13 +212,13 @@ fn explain(program: &'static Program, arguments: &[String], error: &clap::Error)
         }
         (ErrorKind::UnknownArgument, _) if reads_a_secret => {
             eprintln!(
-                "{}: an unknown argument is hidden, because {reader} reads a secret",
+                "{}: an unknown argument is hidden, because the program reads a secret, --help lists the arguments",
                 program.name
             );
         }
         (ErrorKind::TooManyValues, _) if reads_a_secret => {
             eprintln!(
-                "{}: a flag without a value got a value, which is hidden, because {reader} reads a secret",
+                "{}: a flag without a value got a value, which is hidden, because the program reads a secret",
                 program.name
             );
         }

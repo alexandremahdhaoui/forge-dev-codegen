@@ -61,7 +61,7 @@ func TestEveryVectorOfAProgramPassesAndAWrongDriverFailsItsVector(t *testing.T) 
 		t.Fatalf("%d of %d vectors passed\n%s", passed, cases, out)
 	}
 
-	programtest.CheckLayers(t, root, target)
+	programtest.CheckLayers(t, root)
 
 	for name, wrong := range map[string]struct{ file, old, replacement string }{
 		"a_greeting_with_every_field_reaches_the_controller":        {"src/driver/rest/mod.rs", "tags: body.tags", "tags: Vec::new()"},

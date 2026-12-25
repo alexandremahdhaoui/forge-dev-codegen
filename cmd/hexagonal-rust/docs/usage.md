@@ -168,7 +168,8 @@ Only the user who runs the program can read a sqlite file. The adapter creates
 the file with the mode 0600. The adapter also gives this mode to an existing file
 and to the files with the endings `-journal`, `-wal` and `-shm` at each start. A
 file that belongs to another user and has another mode stops the start with a
-message that names the file. On Windows the adapter changes no permission, and
+message that names the file. A directory and a file that is no SQLite database
+keep their mode, and the adapter refuses them by name. On Windows the adapter changes no permission, and
 the directory decides who can read the file. The key `path` holds a plain path or
 `:memory:`, and a URI that starts with `file:` is refused.
 
@@ -231,11 +232,12 @@ error into a status. The operator `?` turns the error of a port into a
 A port kind is the ready definition of a port, and the generator writes its trait
 and its adapters. A declaration has the keys `kind`, `name`, `adapters` and
 `spec`, and `spec` holds the settings of the kind. The directory
-`internal/portkinds` holds every kind. The kinds of a server are these four.
+`internal/portkinds` holds every kind. The kinds of a server are these five.
 
 | Kind | Port | Adapters |
 |---|---|---|
 | `countUp` | returns the next number, starts at one and never fails | `memory` |
+| `createUuid` | `create` returns a new uuid of version 4 as a text and never fails | `system` returns random uuids and needs the crate `uuid` with the feature `v4`, `memory` returns `00000000-0000-4000-8000-000000000001` first and counts up |
 | `readClock` | `now` returns the current instant, and `elapsed` returns the time since an instant | `system` reads the clock of the machine, `memory` starts at a configured moment and moves one step for each call |
 | `readConfig` | `get` returns the value of one entry of the block `settings` and never fails | `setting` |
 | `verifyToken` | takes an offered text and returns a subject or a refusal | `secret`, `jwks` |
@@ -287,6 +289,8 @@ controllers:
           - setting
         spec:
           setting: renewalGraceMs
+    methods:
+      renew: {}
 ```
 
 The controller calls `self.renewal_grace.get()`. The operator changes the value

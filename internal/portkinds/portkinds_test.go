@@ -23,8 +23,8 @@ func embeddedTable(t *testing.T) Table {
 	return table
 }
 
-func TestTheProgramCarriesFourKindsForServersAndThirteenForCommandsAndEachIsNamedAfterAnAction(t *testing.T) {
-	ofServers := []string{"countUp", "readClock", "readConfig", "verifyToken"}
+func TestTheProgramCarriesFiveKindsForServersAndThirteenForCommandsAndEachIsNamedAfterAnAction(t *testing.T) {
+	ofServers := []string{"countUp", "createUuid", "readClock", "readConfig", "verifyToken"}
 	if got := embeddedTable(t).ofServers().Names(); !reflect.DeepEqual(got, ofServers) {
 		t.Errorf("the kinds of servers are %v, want %v", got, ofServers)
 	}
@@ -66,6 +66,8 @@ func TestAKindFileThatBreaksTheContractIsRefusedNamingTheFaultAndTheAllowedValue
 		{"a case for an unknown adapter", "countUp", "cases.yaml", "adapter: memory", "adapter: disk", `it runs the adapter "disk", the adapters are memory`},
 		{"a case for an unknown method", "countUp", "cases.yaml", "method: next, answers: 1", "method: previous, answers: 1", `it calls "previous", the methods are next`},
 		{"a case with an unknown config key", "countUp", "cases.yaml", "adapter: memory", "adapter: memory\n  config: { start: 1 }", `it configures "start", the adapter memory reads none`},
+		{"a case that expects a random number", "countUp", "cases.yaml", "answers: 1", `random: "#"`, "it expects a random text, and the method next answers uint64"},
+		{"a case with two expectations", "createUuid", "cases.yaml", "random:", "answers: a, random:", "it names answers, random or refuses, exactly one of them"},
 		{"a case that expects a refusal of a kind that never fails", "countUp", "cases.yaml", "answers: 1", "refuses: a sample reason", "kind.yaml never says that the kind fails"},
 		{"a case that leaves out a required config key", "readConfig", "cases.yaml", "  config:\n    setting: \"service.test:7000\"\n", "", `it leaves out "setting", which the adapter setting requires`},
 		{"a method that takes an entry below settings", "readConfig", "kind.yaml", "    answers: setting", "    answers: setting\n    takes:\n      - name: held\n        type: setting", "argument held of get: its type is an entry below settings, a method only answers it"},

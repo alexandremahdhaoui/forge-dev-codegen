@@ -400,8 +400,6 @@ impl MemoFile {
 pub struct MemoPreviewConfig {
     /// Token that the memo carries
     pub api_token: String,
-    /// Home directory of the user
-    pub home_dir: String,
     /// Directory that holds the memos
     pub memo_dir: String,
     /// Way to write the text
@@ -420,7 +418,6 @@ impl std::fmt::Debug for MemoPreviewConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MemoPreviewConfig")
             .field("api_token", &format_args!("hidden"))
-            .field("home_dir", &self.home_dir)
             .field("memo_dir", &self.memo_dir)
             .field("mood", &self.mood)
             .field("state_dir", &self.state_dir)
@@ -453,11 +450,8 @@ impl MemoPreviewConfig {
             variable: "HOME",
             argument: false,
         };
-        let raw_home_dir: Option<String> = from_home_dir.read_filled(&flags)?;
-        let raw_home_dir = match raw_home_dir {
-            Some(v) => v,
-            None => return Err(ConfigError::MissingRequired("homeDir: set it with --home-dir or HOME".to_string())),
-        };
+        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
+        let raw_home_dir = raw_home_dir.unwrap_or_default();
         let from_config_file = Source {
             key: "configFile",
             flag: "config-file",
@@ -498,6 +492,7 @@ impl MemoPreviewConfig {
             .or_else(|| file.memo_dir.clone());
         let raw_memo_dir = match raw_memo_dir {
             Some(v) => v,
+            None if raw_home_dir.is_empty() => return Err(ConfigError::MissingRequired("memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
             None => [raw_home_dir.as_str(), "/memos"].concat(),
         };
         let from_mood = Source {
@@ -522,6 +517,7 @@ impl MemoPreviewConfig {
             .or_else(|| file.state_dir.clone());
         let raw_state_dir = match raw_state_dir {
             Some(v) => v,
+            None if raw_home_dir.is_empty() => return Err(ConfigError::MissingRequired("stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
             None => [raw_home_dir.as_str(), "/.local/state/memo"].concat(),
         };
         let from_tags = Source {
@@ -560,7 +556,6 @@ impl MemoPreviewConfig {
 
         Ok(Self {
             api_token: raw_api_token,
-            home_dir: raw_home_dir,
             memo_dir: raw_memo_dir,
             mood: MoodChoice::parse(&raw_mood)
                 .map_err(|error| from_mood.refuse(&flags, error))?,
@@ -575,7 +570,6 @@ impl MemoPreviewConfig {
     pub fn json(&self) -> String {
         let mut pairs: Vec<String> = Vec::new();
         pairs.push("\"apiToken\":\"hidden\"".to_string());
-        pairs.push(format!("{}:\"{}\"", "\"homeDir\"", json_escape(&self.home_dir)));
         pairs.push(format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)));
         pairs.push(format!("{}:\"{}\"", "\"mood\"", json_escape(self.mood.as_str())));
         pairs.push(format!("{}:\"{}\"", "\"stateDir\"", json_escape(&self.state_dir)));
@@ -597,8 +591,6 @@ impl MemoPreviewConfig {
 /// Config for the command show of memo.
 #[derive(Clone, PartialEq)]
 pub struct MemoShowConfig {
-    /// Home directory of the user
-    pub home_dir: String,
     /// Directory that holds the memos
     pub memo_dir: String,
     /// How many memo rows the memory store holds before it refuses a new one
@@ -616,7 +608,6 @@ pub struct MemoShowConfig {
 impl std::fmt::Debug for MemoShowConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MemoShowConfig")
-            .field("home_dir", &self.home_dir)
             .field("memo_dir", &self.memo_dir)
             .field("memo_memory_capacity", &self.memo_memory_capacity)
             .field("memo_sqlite_path", &self.memo_sqlite_path)
@@ -648,11 +639,8 @@ impl MemoShowConfig {
             variable: "HOME",
             argument: false,
         };
-        let raw_home_dir: Option<String> = from_home_dir.read_filled(&flags)?;
-        let raw_home_dir = match raw_home_dir {
-            Some(v) => v,
-            None => return Err(ConfigError::MissingRequired("homeDir: set it with --home-dir or HOME".to_string())),
-        };
+        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
+        let raw_home_dir = raw_home_dir.unwrap_or_default();
         let from_config_file = Source {
             key: "configFile",
             flag: "config-file",
@@ -678,6 +666,7 @@ impl MemoShowConfig {
             .or_else(|| file.memo_dir.clone());
         let raw_memo_dir = match raw_memo_dir {
             Some(v) => v,
+            None if raw_home_dir.is_empty() => return Err(ConfigError::MissingRequired("memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
             None => [raw_home_dir.as_str(), "/memos"].concat(),
         };
         let from_memo_memory_capacity = Source {
@@ -726,6 +715,7 @@ impl MemoShowConfig {
             .or_else(|| file.state_dir.clone());
         let raw_state_dir = match raw_state_dir {
             Some(v) => v,
+            None if raw_home_dir.is_empty() => return Err(ConfigError::MissingRequired("stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
             None => [raw_home_dir.as_str(), "/.local/state/memo"].concat(),
         };
         let from_title = Source {
@@ -742,7 +732,6 @@ impl MemoShowConfig {
         };
 
         Ok(Self {
-            home_dir: raw_home_dir,
             memo_dir: raw_memo_dir,
             memo_memory_capacity: raw_memo_memory_capacity
                 .trim()
@@ -758,7 +747,6 @@ impl MemoShowConfig {
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
         let mut pairs: Vec<String> = Vec::new();
-        pairs.push(format!("{}:\"{}\"", "\"homeDir\"", json_escape(&self.home_dir)));
         pairs.push(format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)));
         pairs.push(format!("{}:{}", "\"memo_memory_capacity\"", self.memo_memory_capacity));
         pairs.push(format!("{}:\"{}\"", "\"memo_sqlite_path\"", json_escape(&self.memo_sqlite_path)));
@@ -782,8 +770,6 @@ impl MemoShowConfig {
 pub struct MemoWriteConfig {
     /// Token that the memo carries
     pub api_token: String,
-    /// Home directory of the user
-    pub home_dir: String,
     /// Directory that holds the memos
     pub memo_dir: String,
     /// Way to write the text
@@ -802,7 +788,6 @@ impl std::fmt::Debug for MemoWriteConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MemoWriteConfig")
             .field("api_token", &format_args!("hidden"))
-            .field("home_dir", &self.home_dir)
             .field("memo_dir", &self.memo_dir)
             .field("mood", &self.mood)
             .field("state_dir", &self.state_dir)
@@ -835,11 +820,8 @@ impl MemoWriteConfig {
             variable: "HOME",
             argument: false,
         };
-        let raw_home_dir: Option<String> = from_home_dir.read_filled(&flags)?;
-        let raw_home_dir = match raw_home_dir {
-            Some(v) => v,
-            None => return Err(ConfigError::MissingRequired("homeDir: set it with --home-dir or HOME".to_string())),
-        };
+        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
+        let raw_home_dir = raw_home_dir.unwrap_or_default();
         let from_config_file = Source {
             key: "configFile",
             flag: "config-file",
@@ -880,6 +862,7 @@ impl MemoWriteConfig {
             .or_else(|| file.memo_dir.clone());
         let raw_memo_dir = match raw_memo_dir {
             Some(v) => v,
+            None if raw_home_dir.is_empty() => return Err(ConfigError::MissingRequired("memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
             None => [raw_home_dir.as_str(), "/memos"].concat(),
         };
         let from_mood = Source {
@@ -904,6 +887,7 @@ impl MemoWriteConfig {
             .or_else(|| file.state_dir.clone());
         let raw_state_dir = match raw_state_dir {
             Some(v) => v,
+            None if raw_home_dir.is_empty() => return Err(ConfigError::MissingRequired("stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME".to_string())),
             None => [raw_home_dir.as_str(), "/.local/state/memo"].concat(),
         };
         let from_tags = Source {
@@ -942,7 +926,6 @@ impl MemoWriteConfig {
 
         Ok(Self {
             api_token: raw_api_token,
-            home_dir: raw_home_dir,
             memo_dir: raw_memo_dir,
             mood: MoodChoice::parse(&raw_mood)
                 .map_err(|error| from_mood.refuse(&flags, error))?,
@@ -957,7 +940,6 @@ impl MemoWriteConfig {
     pub fn json(&self) -> String {
         let mut pairs: Vec<String> = Vec::new();
         pairs.push("\"apiToken\":\"hidden\"".to_string());
-        pairs.push(format!("{}:\"{}\"", "\"homeDir\"", json_escape(&self.home_dir)));
         pairs.push(format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)));
         pairs.push(format!("{}:\"{}\"", "\"mood\"", json_escape(self.mood.as_str())));
         pairs.push(format!("{}:\"{}\"", "\"stateDir\"", json_escape(&self.state_dir)));

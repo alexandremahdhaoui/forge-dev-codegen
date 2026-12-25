@@ -37,7 +37,7 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 
 	programtest.MustCargo(t, root, target, "clippy", "--all-targets", "--", "-D", "warnings")
 	programtest.MustCargo(t, root, target, "test")
-	programtest.CheckLayers(t, root, target)
+	programtest.CheckLayers(t, root)
 
 	const driver = "src/driver/udp/mod.rs"
 

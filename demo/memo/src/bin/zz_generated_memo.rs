@@ -313,8 +313,8 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
             })
             .context("building the memo_sqlite adapter of memo")?,
         ),
-        other => bail!(
-            "building MemoStore: {other:?} names no adapter, the adapters are memo_memory, memo_sqlite"
+        _ => bail!(
+            "building MemoStore: the value names no adapter and is hidden, the adapters are memo_memory, memo_sqlite"
         ),
     };
 
@@ -377,8 +377,8 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
             })
             .context("building the memo_sqlite adapter of memo")?,
         ),
-        other => bail!(
-            "building MemoStore: {other:?} names no adapter, the adapters are memo_memory, memo_sqlite"
+        _ => bail!(
+            "building MemoStore: the value names no adapter and is hidden, the adapters are memo_memory, memo_sqlite"
         ),
     };
 
@@ -400,7 +400,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
         rest_driver
             .bind()
             .await
-            .context("binding the rest driver")?;
+            .context("binding the rest driver, which reads --rest-addr, MEMO_REST_ADDR or the config file")?;
 
         rest_driver
             .announce()

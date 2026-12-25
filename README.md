@@ -116,7 +116,7 @@ adapter without settings has no `spec`.
 | File | Holds |
 |---|---|
 | `kind.yaml` | the settings, methods and adapters of the kind, and the config keys of each adapter |
-| `cases.yaml` | calls and answers. The unit stage runs each case against the generated adapter |
+| `cases.yaml` | calls and answers. A call names `answers`, `refuses` or `random`. `random` holds a pattern in which `#` stands for one hex digit, and no two calls may answer the same text. The unit stage runs each case against the generated adapter |
 | `<language>/language.yaml` | the crates each adapter needs, and under `owns` the functions that only this kind may call |
 | `<language>/body.rs` | the body of each adapter |
 

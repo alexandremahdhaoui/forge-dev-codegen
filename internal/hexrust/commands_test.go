@@ -130,7 +130,7 @@ func TestASettingThatAControllerReadsIsAKeyOfItsCommandsOnly(t *testing.T) {
 	}
 }
 
-func TestOnlyACommandThatReadsASecretHidesAWrongNameOfAnAdapterAndTellsItsSecretToTheScreen(t *testing.T) {
+func TestEveryCommandOfAProgramWithASecretHidesAWrongNameOfAnAdapterAndTellsItsOwnSecretToTheScreen(t *testing.T) {
 	const (
 		hidden = `"building MemoStore: the value names no adapter and is hidden, the adapters are memo_memory, memo_sqlite"`
 		shown  = `"building MemoStore: {other:?} names no adapter, the adapters are memo_memory, memo_sqlite"`
@@ -142,12 +142,20 @@ func TestOnlyACommandThatReadsASecretHidesAWrongNameOfAnAdapterAndTellsItsSecret
 		{"controllers.yaml", "    title: string\n", "    title: { type: string, x-secret: true }\n"},
 	}
 
+	open := [][3]string{
+		{commands, "apiToken: { type: string, x-secret: true,", "apiToken: { type: string,"},
+		{"controllers.yaml", "apiToken: { type: string, x-secret: true }", "apiToken: string"},
+	}
+
 	for name, test := range map[string]struct {
 		changes [][3]string
+		command string
 		wants   []string
 	}{
-		"an open title":  {nil, []string{shown, "Screen::new(None)"}},
-		"a secret title": {secret, []string{hidden, "Screen::new(Some(vec![config.title.clone()]))"}},
+		"a program without a secret":           {open, "show", []string{shown, "Screen::new(None)"}},
+		"a command beside a secret of another": {nil, "show", []string{hidden, "Screen::new(None)"}},
+		"the server beside a secret":           {nil, "serve", []string{hidden}},
+		"a command with a secret":              {secret, "show", []string{hidden, "Screen::new(Some(vec![config.title.clone()]))"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files, err := toolWith(t, test.changes...)
@@ -155,7 +163,7 @@ func TestOnlyACommandThatReadsASecretHidesAWrongNameOfAnAdapterAndTellsItsSecret
 				t.Fatal(err)
 			}
 
-			body := functionOf(t, files, "show")
+			body := functionOf(t, files, test.command)
 
 			for _, want := range test.wants {
 				if !strings.Contains(body, want) {

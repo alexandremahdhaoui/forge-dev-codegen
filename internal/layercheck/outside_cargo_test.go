@@ -101,6 +101,10 @@ func TestOnlyAPortReadsAFileOrStartsAProgram(t *testing.T) {
 			file: driver, content: "pub fn planted() -> bool {\n    std::process::Command::new(\"df\").output().is_ok()\n}\n",
 			want: "src/driver/tray/mod.rs:2: std::process::Command, a port of the kind runProgram or gitFetch does this, declare",
 		},
+		"a driver that lists a directory": {
+			file: driver, content: "pub fn planted() -> bool {\n    std::fs::read_dir(\"/\").is_ok()\n}\n",
+			want: "src/driver/tray/mod.rs:2: std::fs::read_dir, only an adapter does this, declare",
+		},
 		"a driver that reads a file behind an allow line and another name": {
 			file: driver, content: "use std::fs as files;\n\n#[allow(clippy::disallowed_methods)]\npub fn planted() -> bool {\n    files::read(\"/etc/hosts\").is_ok()\n}\n",
 			want: "src/driver/tray/mod.rs:5: std::fs::read, a port of the kind readFile does this",

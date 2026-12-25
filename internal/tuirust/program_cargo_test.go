@@ -43,7 +43,7 @@ func TestTheDriverRunsInsideATerminalAndAWrongDriverFailsItsTest(t *testing.T) {
 
 	programtest.MustCargo(t, root, target, "clippy", "--all-targets", "--", "-D", "warnings")
 	programtest.MustCargo(t, root, target, "test")
-	programtest.CheckLayers(t, root, target)
+	programtest.CheckLayers(t, root)
 
 	for name, wrong := range map[string]struct{ old, replacement string }{
 		"the_loop_draws_the_first_frame_moves_on_l_and_stops_on_q":                 {"while !step.ends", "while !step.ends || step.frame.rows.is_empty() == false"},

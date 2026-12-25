@@ -99,6 +99,7 @@ type driverPlan struct {
 	ConfigType  string
 	EnabledVar  string
 	Fields      []fieldPlan
+	Settings    []string
 	Controllers []string
 }
 
@@ -364,6 +365,8 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 				Name: field,
 				Expr: readExpr(key, declared.Type),
 			})
+
+			dp.Settings = append(dp.Settings, "--"+FlagName(key), EnvName(p.Binary, key))
 
 			p.Keys = append(p.Keys, declaredKey(key, fmt.Sprintf("driver %q", name), declared))
 		}

@@ -441,3 +441,17 @@ async fn a_driver_without_a_place_for_a_session_does_not_start() {
     assert!(matches!(driver.local_port(), Err(UdpDriverError::NotBound { .. })));
     assert!(matches!(driver.bind().await, Err(UdpDriverError::MaxSessions { max_sessions: 0 })));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_address_that_cannot_be_read_is_never_shown() {
+    let config = UdpDriverConfig {
+        addr: "typed-secret".to_string(),
+        ..UdpDriverConfig::default()
+    };
+    let mut driver = UdpDriver::new(config, Arc::new(Game::default()), sessions());
+
+    assert_eq!(
+        driver.bind().await.unwrap_err().to_string(),
+        "binding the udp driver to an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080"
+    );
+}

@@ -15,6 +15,9 @@ func TestEachFunctionThatAKindOwnsNamesThatKind(t *testing.T) {
 	for function, want := range map[string][]string{
 		"std::time::SystemTime::now": {"readClock"},
 		"std::time::Instant::now":    {"readClock"},
+		"uuid::Uuid::new_v4":         {"createUuid"},
+		"uuid::Uuid::now_v7":         {"createUuid", "readClock"},
+		"rand::random":               {"createUuid"},
 		"std::fs::read":              {"readFile"},
 		"std::fs::rename":            {"writeFile", "writeManagedFile"},
 		"std::fs::remove_file":       {"removeManagedFile"},

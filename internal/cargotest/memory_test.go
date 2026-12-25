@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -56,7 +57,7 @@ func TestTheBoxesOfAKilledTestAreRemovedAndTheBoxesOfARunningTestStay(t *testing
 		t.Fatal(err)
 	}
 
-	if err := removeBoxesOfEndedTests(disk); err != nil {
+	if err := removeDirectoriesOfEndedTests(disk, boxes); err != nil {
 		t.Fatal(err)
 	}
 
@@ -69,4 +70,35 @@ func TestTheBoxesOfAKilledTestAreRemovedAndTheBoxesOfARunningTestStay(t *testing
 			t.Errorf("%s is gone: %v", kept, err)
 		}
 	}
+}
+
+func TestADirectoryThatAnEndingProgramStillFillsIsLeftForTheNextRun(t *testing.T) {
+	t.Parallel()
+
+	disk := t.TempDir()
+	box := filepath.Join(disk, boxes+strconv.Itoa(1<<30)+"-1")
+
+	var programs sync.WaitGroup
+
+	for writer := range 4 {
+		programs.Go(func() {
+			for number := range 1000 {
+				_ = os.MkdirAll(filepath.Join(box, strconv.Itoa(writer), strconv.Itoa(number)), 0o755)
+			}
+		})
+	}
+
+	for range 4 {
+		programs.Go(func() {
+			for range 10 {
+				if err := removeDirectoriesOfEndedTests(disk, boxes); err != nil {
+					t.Errorf("the next run stops: %v", err)
+
+					return
+				}
+			}
+		})
+	}
+
+	programs.Wait()
 }

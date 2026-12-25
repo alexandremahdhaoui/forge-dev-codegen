@@ -86,7 +86,7 @@ func (c commandPlan) Asks() bool { return c.Changes != "" && !c.Preview }
 func (t toolPlan) Asks() bool { return slices.ContainsFunc(t.Commands, commandPlan.Asks) }
 
 func (p plan) HidesWrongWords() bool {
-	return p.Tool != nil && slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return c.Serve && c.HidesWrongWords })
+	return slices.ContainsFunc(p.Keys, func(k specKey) bool { return k.Secret || k.Property["x-secret"] == true })
 }
 
 func (t toolPlan) TakesArguments() bool {
@@ -313,6 +313,7 @@ func fillFromConfig(p *plan, w *writer) error {
 	for i, loader := range binary.Loaders() {
 		c := &p.Tool.Commands[i]
 		c.ConfigType = strings.TrimSuffix(p.ConfigType, "Config") + rustname.Pascal(c.Name) + "Config"
+		c.HidesWrongWords = p.HidesWrongWords()
 
 		declared, _ := tool.Command(c.Name)
 
@@ -325,8 +326,6 @@ func fillFromConfig(p *plan, w *writer) error {
 			if !key.Argument && !key.General {
 				c.Flags = append(c.Flags, flagOf(key, formats[key.Name]))
 			}
-
-			c.HidesWrongWords = c.HidesWrongWords || key.Secret
 
 			if key.Secret && !key.Spare {
 				c.Secrets = append(c.Secrets, "config."+rustname.RustIdent(rustname.Snake(key.Name))+".clone()")
@@ -423,7 +422,7 @@ func planSettings(p *plan, w *writer) error {
 				wanted = append(wanted, controllers.StateDir)
 			}
 
-			for _, name := range configgen.Closure(keys, wanted) {
+			for _, name := range configgen.ClosureOfACommand(keys, wanted) {
 				readers[name] = append(readers[name], c.Name)
 			}
 		}
@@ -436,7 +435,7 @@ func planSettings(p *plan, w *writer) error {
 			}
 		}
 
-		for _, name := range configgen.Closure(keys, served) {
+		for _, name := range configgen.ClosureOfACommand(keys, served) {
 			readers[name] = append(readers[name], ServeCommand)
 		}
 	}

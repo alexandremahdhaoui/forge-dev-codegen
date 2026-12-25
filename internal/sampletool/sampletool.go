@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 )
 
@@ -73,12 +74,20 @@ func WriteFile(t testing.TB, file, content string) {
 func RunCargo(t testing.TB, root string, args ...string) string {
 	t.Helper()
 
-	cmd := exec.Command("cargo", args...)
+	cargotest.ShareLibraries(t, root, args[0])
+
+	return Run(t, root, append([]string{"cargo"}, args...)...)
+}
+
+func Run(t testing.TB, root string, words ...string) string {
+	t.Helper()
+
+	cmd := exec.Command(words[0], words[1:]...)
 	cmd.Dir = root
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("cargo %s: %v\n%s", strings.Join(args, " "), err, out)
+		t.Fatalf("%s: %v\n%s", strings.Join(words, " "), err, out)
 	}
 
 	return string(out)

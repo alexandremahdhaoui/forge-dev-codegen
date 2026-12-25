@@ -72,6 +72,17 @@ func TestAProgramReadsItsConfigFileAndStartsWithoutAHomeDirectory(t *testing.T) 
 	empty, filled := t.TempDir(), t.TempDir()
 	writeUnder(t, filled)(".config/stores/config.yaml", "colour: red\n")
 
+	t.Run("a file below the root directory is never the usual file", func(t *testing.T) {
+		run := exec.Command("bwrap", "--unshare-all", "--die-with-parent", "--clearenv",
+			"--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+			"--ro-bind", builtBinary(root, "stores"), "/program",
+			"--ro-bind", filepath.Join(filled, ".config"), "/.config", "/program")
+
+		if out, err := run.CombinedOutput(); err != nil {
+			t.Errorf("a program without a home directory reads /.config/stores/config.yaml: %v\n%s", err, out)
+		}
+	})
+
 	for name, test := range map[string]struct {
 		environment, words []string
 		want               string
@@ -83,7 +94,7 @@ func TestAProgramReadsItsConfigFileAndStartsWithoutAHomeDirectory(t *testing.T) 
 		"a missing file that a variable names": {environment: []string{"STORES_CONFIG_FILE=/missing.yaml"}, want: `reading config file "/missing.yaml": No such file or directory`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			run := exec.Command(filepath.Join(targetDir(t), "debug", "stores"), test.words...)
+			run := exec.Command(builtBinary(root, "stores"), test.words...)
 			run.Env = test.environment
 
 			out, err := run.CombinedOutput()

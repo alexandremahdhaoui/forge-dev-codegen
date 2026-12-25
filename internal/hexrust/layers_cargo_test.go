@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
 )
@@ -162,10 +163,10 @@ func standUpTheLayeredCrate(t *testing.T) string {
 	generateInto(t, root, cellsOfTheProgram...)
 
 	change(t, root, "Cargo.toml", `dep:subtle"]`, `dep:subtle", "dep:reqwest", "dep:tokio"]`)
-	change(t, root, "Cargo.toml", "\nrusqlite = ", "\nchrono = \"0.4\"\nreqwest = { version = \"0.13\", default-features = false, optional = true }\nuuid = { version = \"1\", features = [\"v7\"] }\nrusqlite = ")
+	change(t, root, "Cargo.toml", "\nrusqlite = ", "\nchrono = \"0.4\"\nreqwest = { version = \"0.13\", default-features = false, optional = true }\ngetrandom = \"0.4\"\nrand = \"0.10\"\nuuid = { version = \"1\", features = [\"v4\", \"v7\"] }\nrusqlite = ")
 	writeUnder(t, root)(fileOfLayer[handAdapter], "pub struct HandAdapter;\n")
 	appendTo(t, root, "src/adapter/identity_client/mod.rs", "pub mod hand_adapter;")
-	t.Setenv("CARGO_TARGET_DIR", targetDir(t))
+	cargotest.ShareLibraries(t, root, "layer-check")
 
 	return root
 }
@@ -209,6 +210,8 @@ func errorsOfTheEditorCommand(t *testing.T, root string) []cargoError {
 }
 
 func TestTheGeneratedCrateKeepsItsLayersApart(t *testing.T) {
+	t.Parallel()
+
 	root := standUpTheLayeredCrate(t)
 
 	failures, err := layercheck.Check(context.Background(), root)
@@ -226,6 +229,8 @@ func TestTheGeneratedCrateKeepsItsLayersApart(t *testing.T) {
 }
 
 func TestNoFormOfAForbiddenUseBetweenTwoLayersPasses(t *testing.T) {
+	t.Parallel()
+
 	root := standUpTheLayeredCrate(t)
 	plants := plantEveryForbiddenUse(t, root)
 
@@ -340,6 +345,11 @@ chrono::Utc::today()
 chrono::Local::now()
 chrono::Local::today()
 uuid::Uuid::now_v7()
+uuid::Uuid::new_v4()
+rand::random::<u64>()
+rand::rng()
+getrandom::fill(&mut [0u8])
+std::hash::RandomState::new()
 std::thread::sleep(std::time::Duration::ZERO)
 std::thread::spawn(|| {})
 tokio::time::Instant::now()
@@ -356,6 +366,8 @@ std::io::pipe()
 println!("x")`
 
 func TestClippyRefusesEveryForbiddenCallInAController(t *testing.T) {
+	t.Parallel()
+
 	root := standUpTheLayeredCrate(t)
 	calls := strings.Split(forbiddenCalls, "\n")
 

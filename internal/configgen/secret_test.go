@@ -192,6 +192,8 @@ var secretRunsOfEveryLanguage = []secretRun{
 }
 
 func TestTheRustLoaderNeverPrintsASecret(t *testing.T) {
+	t.Parallel()
+
 	bin := buildCrate(t, demoManifest, debugMain,
 		emitted(t, configgen.LangRust, specOf(secretSpec)+"      required: [apiKey, homeDir]\n"))
 
@@ -226,6 +228,8 @@ func TestTheRustLoaderNeverPrintsASecret(t *testing.T) {
 }
 
 func TestTheOtherLoadersNeverPrintASecret(t *testing.T) {
+	t.Parallel()
+
 	spec := specOf(plainSecretSpec) + "      required: [apiKey]\n"
 	root := t.TempDir()
 

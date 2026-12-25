@@ -96,6 +96,37 @@ fn a_store_in_memory_writes_no_file() {
 }
 
 #[test]
+fn a_place_that_holds_no_sqlite_database_keeps_its_mode_and_is_refused_by_name() {
+    let directory = beside(&free_path("directory"), "-directory");
+    std::fs::create_dir_all(&directory).unwrap();
+
+    let short = free_path("short");
+    std::fs::write(&short, "SQLite").unwrap();
+
+    let script = free_path("script");
+    std::fs::write(&script, "#!/bin/sh\necho a script of the user\n").unwrap();
+
+    let beside_a_directory = free_path("beside_a_directory");
+    let journal = beside(&beside_a_directory, "-journal");
+    std::fs::create_dir_all(&journal).unwrap();
+
+    for (path, place, cause) in [
+        (&directory, &directory, "it is no regular file"),
+        (&short, &short, "it is no SQLite database"),
+        (&script, &script, "it is no SQLite database"),
+        (&beside_a_directory, &journal, "it is no regular file"),
+    ] {
+        std::fs::set_permissions(place, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let error = open(path.to_str().unwrap()).err().unwrap();
+        let source = std::error::Error::source(&error).unwrap();
+
+        assert_eq!(source.to_string(), format!("{place:?} keeps its mode, because {cause}"));
+        assert_eq!(mode_of(place), 0o755, "{place:?}");
+    }
+}
+
+#[test]
 fn a_path_that_no_private_file_can_have_is_refused_by_name() {
     let missing = format!("{}/no-directory/profile.db", env!("CARGO_TARGET_TMPDIR"));
 

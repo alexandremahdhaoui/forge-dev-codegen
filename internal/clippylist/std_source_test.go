@@ -19,6 +19,7 @@ const (
 var sourcesOfModule = map[string][]string{
 	"std::env":               {"env.rs"},
 	"std::fs":                {"fs.rs"},
+	"std::hash":              {"hash/random.rs"},
 	"std::io":                {"io/stdio.rs", "io/pipe.rs"},
 	"std::net":               {"net/mod.rs", "net/socket_addr.rs", "net/tcp.rs", "net/udp.rs"},
 	"std::os::unix::fs":      {"os/unix/fs.rs"},

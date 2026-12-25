@@ -57,10 +57,12 @@ A UDP controller never sees a network address. The controller answers a type or 
 ## Behavior that changed
 
 - A REST driver never repeats a sent value in its answer. The answer to a wrong body has the type `validation` and names the place of the first wrong value.
-- A SQLite file of a store and its journal files have the mode 0600 on Unix. The program changes the mode of an existing file at the start. The start fails when the file belongs to another user and has another mode.
+- A SQLite file of a store and its journal files have the mode 0600 on Unix. The program changes the mode of an existing file at the start. The start fails when the file belongs to another user and has another mode. A directory and a file that is no SQLite database keep their mode, and the program refuses them.
 - The path of a SQLite file is a plain path or `:memory:`. The program refuses a URI.
 - The program creates an index for each page lookup of a store at the next start.
 - `testenv-sqlite` reads the stores from `controllers.yaml` and exports a variable such as `STORE_GREETING_PATH`.
+- A program with a secret never prints a wrong command, a wrong argument or a wrong name of an adapter. An address that the program cannot read stays hidden in every program.
+- A driver may not call a function that reads or changes files, that starts a program or that creates a random value. A controller does this work through a port, for example a port of the kind `createUuid`.
 - Some configuration keys have a new name, because an adapter takes the name of its store or its port. Compare `zz_generated_config_spec.yaml` before and after the upgrade.
 
 ## Checks

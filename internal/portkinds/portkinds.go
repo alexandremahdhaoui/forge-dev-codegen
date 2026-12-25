@@ -96,6 +96,7 @@ type Call struct {
 	Method  string                 `json:"method"`
 	Takes   map[string]interface{} `json:"takes"`
 	Answers interface{}            `json:"answers"`
+	Random  string                 `json:"random"`
 	Refuses string                 `json:"refuses"`
 }
 
@@ -609,8 +610,20 @@ func (k Kind) checkCall(call Call) error {
 			return fmt.Errorf("it passes %s, the method %s takes %s", list(got), method.Name, list(arguments))
 		}
 
-		if (call.Answers == nil) == (call.Refuses == "") {
-			return fmt.Errorf("it names answers or refuses, exactly one of them")
+		expectations := 0
+
+		for _, named := range []bool{call.Answers != nil, call.Random != "", call.Refuses != ""} {
+			if named {
+				expectations++
+			}
+		}
+
+		if expectations != 1 {
+			return fmt.Errorf("it names answers, random or refuses, exactly one of them")
+		}
+
+		if call.Random != "" && (method.Answers != scalarString || k.Fails) {
+			return fmt.Errorf("it expects a random text, and the method %s answers %s", method.Name, method.Answers)
 		}
 
 		if call.Refuses != "" && !k.Fails {

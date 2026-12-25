@@ -93,7 +93,7 @@ func TestThePathOfTheConfigFileNeedsItsHomeDirectoryAsAFlag(t *testing.T) {
 
 	err := generateIn(t, readOnlyWith("parameters: [name, homeDir]", "arguments: [homeDir, name]"), cargoFile, usual)
 
-	const want = `command "greet": arguments lists "homeDir", and the path of the config file needs "homeDir" as a flag of the whole tool`
+	const want = `command "greet": arguments lists "homeDir", and the path of the config file needs --home-dir as a flag of the whole tool`
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("got  %v\nwant %s", err, want)
 	}

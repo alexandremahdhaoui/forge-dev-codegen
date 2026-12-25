@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -55,10 +56,50 @@ func read(t *testing.T, path string) string {
 	return programtest.Read(t, filepath.Dir(path), filepath.Base(path))
 }
 
+var builtMemo struct {
+	once    sync.Once
+	root    string
+	program string
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+
+	if builtMemo.root != "" {
+		_ = os.RemoveAll(builtMemo.root)
+	}
+
+	os.Exit(code)
+}
+
+func programsOfMemo(t *testing.T) string {
+	t.Helper()
+
+	builtMemo.once.Do(func() {
+		root, err := os.MkdirTemp("", "memo")
+		if err != nil {
+			t.Fatalf("creating the directory of the test tool: %v", err)
+		}
+
+		builtMemo.root = root
+		builtMemo.program = build(t, memoCrateIn(t, root))
+	})
+
+	if builtMemo.program == "" {
+		t.Fatal("the test tool does not build, another test holds the reason")
+	}
+
+	return builtMemo.program
+}
+
 func memoCrate(t *testing.T) string {
 	t.Helper()
 
-	root := t.TempDir()
+	return memoCrateIn(t, t.TempDir())
+}
+
+func memoCrateIn(t *testing.T, root string) string {
+	t.Helper()
 
 	for _, file := range filesOfAPerson {
 		write(t, root, file, programtest.Read(t, demo, file))
@@ -89,7 +130,7 @@ type memo struct {
 func buildMemo(t *testing.T) memo {
 	t.Helper()
 
-	return memo{binary: filepath.Join(build(t, memoCrate(t)), "memo")}
+	return memo{binary: filepath.Join(programsOfMemo(t), "memo")}
 }
 
 func build(t *testing.T, root string) string {
@@ -231,10 +272,12 @@ func TestADriverSeesOnlyControllersAndOnlyItsOwnCell(t *testing.T) {
 		}
 	}
 
-	programtest.CheckLayers(t, root, filepath.Join(root, "target"))
+	programtest.CheckLayers(t, root)
 }
 
 func TestAControllerRefusesOnlyWithADeclaredError(t *testing.T) {
+	t.Parallel()
+
 	root := memoCrate(t)
 	target := filepath.Join(root, "target")
 	programtest.MustCargo(t, root, target, "check", "--lib")
@@ -268,6 +311,8 @@ func TestAControllerRefusesOnlyWithADeclaredError(t *testing.T) {
 }
 
 func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
+	t.Parallel()
+
 	tool := buildMemo(t)
 
 	t.Run("a command reads what the server stored", func(t *testing.T) {
@@ -423,7 +468,11 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		m.env = []string{"HOME="}
 		m.run(t, "", "show").check(t, 1, "",
-			"memo: loading the configuration: reading homeDir from HOME: the value is empty\n")
+			"memo: loading the configuration: resolving memoDir: its default needs homeDir, set memoDir with --memo-dir, MEMO_MEMO_DIR or the config file, or set homeDir with --home-dir or HOME\n")
+		m.run(t, "", "write", "--memo-dir=near").check(t, 1, "",
+			"memo: loading the configuration: resolving stateDir: its default needs homeDir, set stateDir with --state-dir, MEMO_STATE_DIR or the config file, or set homeDir with --home-dir or HOME\n")
+		m.run(t, "", "write", "--force", "--text=a", "--memo-dir=near", "--state-dir=state").check(t, 0,
+			"create the directory HOME/near\ncreate HOME/near/today.txt\n  + a\n  + tags: \n  + token: hidden\ncreate HOME/near/list.txt\n  + today\nDone\n", "")
 	})
 
 	t.Run("a wrong or missing value names its parameter, its flag and its variable", func(t *testing.T) {
@@ -462,7 +511,12 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 	t.Run("every entry of the config file is spelled in camel case", func(t *testing.T) {
 		m := tool.inNewHome(t)
 		write(t, m.home, ".config/memo/config.yaml", "memoDir: "+m.home+"/other\nmemoStore: disk\n")
-		m.run(t, "", "show").check(t, 1, "", "memo: building MemoStore: \"disk\" names no adapter, the adapters are memo_memory, memo_sqlite\n")
+
+		const hidden = "memo: building MemoStore: the value names no adapter and is hidden, the adapters are memo_memory, memo_sqlite\n"
+
+		m.run(t, "", "show").check(t, 1, "", hidden)
+		m.run(t, "", "show", "--memo-store=typed-secret").check(t, 1, "", hidden)
+		m.run(t, "", "serve", "--memo-store=typed-secret").check(t, 1, "", hidden)
 
 		write(t, m.home, ".config/memo/config.yaml", "memo_store: disk\n")
 
@@ -515,9 +569,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.keep(t, "friday.txt", "call the bank\n")
 		m.run(t, "", "show", "friday").check(t, 0, "call the bank\n", "")
 
-		if got := m.run(t, "", "show", "--title=friday"); got.code != 2 || !strings.Contains(got.err, "unexpected argument '--title' found") {
-			t.Errorf("the flag of an argument gives %+v", got)
-		}
+		m.run(t, "", "show", "--title=friday").check(t, 2, "", "memo: an unknown argument is hidden, because the program reads a secret, --help lists the arguments\n")
 	})
 
 	t.Run("the flag --force takes no word and stands before or after a list", func(t *testing.T) {
@@ -539,6 +591,15 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 			{[]string{"put", "--force", "false"}, 2, "", refused},
 		} {
 			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)
+		}
+	})
+
+	t.Run("a program without a secret names the wrong word", func(t *testing.T) {
+		m := memo{binary: filepath.Join(filepath.Dir(tool.binary), "examples", "parser"), home: t.TempDir()}
+		m.run(t, "", "pu").check(t, 2, "", "keys: unknown command \"pu\", --help lists the commands\n")
+
+		if got := m.run(t, "", "put", "ada", "--extra"); got.code != 2 || !strings.Contains(got.err, "unexpected argument '--extra' found") {
+			t.Errorf("an unknown flag gives %+v", got)
 		}
 	})
 
@@ -572,20 +633,44 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.run(t, "", "--api-token", "typed-secret", "write").check(t, 2, "", misplaced)
 		m.run(t, "", "--force", "write").check(t, 2, "", "memo: --force is a flag of the command write, so put it after write\n")
 
-		if got := m.run(t, "", "show", "--api-token=typed-secret"); got.code != 2 || !strings.Contains(got.err, "unexpected argument '--api-token' found") {
-			t.Errorf("the flag of another command gives %+v", got)
-		}
-
-		m.run(t, "", "--typed-secret", "write").check(t, 2, "", "memo: an unknown argument is hidden, because the command reads a secret\n")
-		m.run(t, "", "--typed-secret").check(t, 2, "", "memo: an unknown argument is hidden, because a command of the program reads a secret\n")
 	})
 
-	t.Run("a wrong word is refused by name", func(t *testing.T) {
+	t.Run("a wrong word is never shown, because it can be a secret", func(t *testing.T) {
 		m := tool.inNewHome(t)
-		m.run(t, "", "shwo").check(t, 2, "", "memo: unknown command \"shwo\", --help lists the commands\n")
 
-		if got := m.run(t, "", "show", "today", "extra"); got.code != 2 || !strings.Contains(got.err, "unexpected argument 'extra'") {
-			t.Errorf("a stray word gives %+v", got)
+		const (
+			argument = "memo: an unknown argument is hidden, because the program reads a secret, --help lists the arguments\n"
+			command  = "memo: an unknown command is hidden, because the program reads a secret, --help lists the commands\n"
+		)
+
+		for _, test := range []struct {
+			words []string
+			want  string
+		}{
+			{[]string{"--typed-secret", "write"}, argument},
+			{[]string{"--typed-secret"}, argument},
+			{[]string{"show", "--api-token=typed-secret"}, argument},
+			{[]string{"show", "--api-tokentyped-secret"}, argument},
+			{[]string{"show", "today", "typed-secret"}, argument},
+			{[]string{"typed-secret"}, command},
+			{[]string{"--memo-dir", "near", "typed-secret", "show"}, command},
+		} {
+			m.run(t, "", test.words...).check(t, 2, "", test.want)
+		}
+	})
+
+	t.Run("an address that cannot be read is never shown, and the message names its setting and a right address", func(t *testing.T) {
+		m := tool.inNewHome(t)
+
+		const hidden = "memo: binding the rest driver, which reads --rest-addr, MEMO_REST_ADDR or the config file: " +
+			"binding the http driver to an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080: "
+
+		for _, words := range [][]string{{"serve", "--rest-addr=typed-secret"}, {"serve"}} {
+			if got := m.run(t, "", words...); got.code != 1 || !strings.HasPrefix(got.err, hidden) || strings.Contains(got.err, "typed-secret") {
+				t.Errorf("the words %q give %+v", words, got)
+			}
+
+			m.env = []string{"MEMO_REST_ADDR=typed-secret"}
 		}
 	})
 
@@ -635,7 +720,9 @@ General options:
 }
 
 func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
-	m := memo{binary: filepath.Join(build(t, memoCrate(t)), "examples", "driver"), home: t.TempDir()}
+	t.Parallel()
+
+	m := memo{binary: filepath.Join(programsOfMemo(t), "examples", "driver"), home: t.TempDir()}
 
 	write(t, m.home, "old", "same\nold\nsame\n")
 	write(t, m.home, "new", "same\nnew\nsame\n")
@@ -681,6 +768,8 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 		"a recovery that failed":             {[]string{"write", "unrecovered", "old", "new"}, 1, "", "Kept: unrecovered.txt\nThe run is not complete: the disk is full\n"},
 		"a file that a complete run kept":    {[]string{"write", "kept", "old", "new"}, 0, list + "Done\n", "Kept: done.txt\n"},
 		"a file that a failed run kept":      {[]string{"write", "failed", "old", "new"}, 1, list, "Kept: failed.txt\nThe run is not complete: the disk is full\n"},
+		"a secret in a warning":              {[]string{"show", "typed-secret"}, 0, "shown\n", "a run with hidden stopped\n"},
+		"a secret in the name of a file":     {[]string{"write", "typed-secret", "old", "new"}, 0, "change a.txt\n" + oldLine + newLine + "Done\n", "Kept: hidden.txt\n"},
 		"a secret list without an entry":     {[]string{"preview", "no secret entry", "old", "new"}, 0, "change a.txt\n" + oldLine + newLine, ""},
 		"an old secret between two changes":  {[]string{"preview", "no secret entry", "around", "changed-around"}, 0, "change a.txt\n" + twoOldLines + twoNewLines, ""},
 		"an old secret in a changed line":    {[]string{"preview", "no secret entry", "json", "longer-json"}, 0, "change a.txt\n" + oldLine + twoNewLines, ""},
@@ -713,7 +802,9 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 }
 
 func TestAnEditBetweenTheReadOfTheControllerAndTheCheckIsNeverLost(t *testing.T) {
-	binary := filepath.Join(build(t, memoCrate(t)), "examples", "edited_meanwhile")
+	t.Parallel()
+
+	binary := filepath.Join(programsOfMemo(t), "examples", "edited_meanwhile")
 
 	const line = "written by another program\n"
 
@@ -755,7 +846,7 @@ func TestAToolThatOnlyReadsHidesItsSecrets(t *testing.T) {
 	greet := []string{"greet", "--codes=12345678", "--codes=<1234567890>", "--codes=open", "--labels=door=1234567890", "--pin=12345678", `--token=1234567890"b\c`}
 
 	t.Run("a tool without a port passes the four layer runs", func(t *testing.T) {
-		programtest.CheckLayers(t, root, filepath.Join(root, "target"))
+		programtest.CheckLayers(t, root)
 	})
 
 	t.Run("a command prints one line for each item, and its exit code says whether a line was printed", func(t *testing.T) {
@@ -787,7 +878,7 @@ func TestAToolThatOnlyReadsHidesItsSecrets(t *testing.T) {
 			{[]string{"invite", "12345678", "--", "--pin", "--"}, 0, "hidden seats for --pin and [\"--\"]\n", ""},
 			{[]string{"invite"}, 1, "", "greeter: loading the configuration: resolving pin: set it with the argument pin, GREETER_PIN or the config file\n"},
 			{[]string{"invite", "seven"}, 1, "", "greeter: loading the configuration: reading pin from the argument pin: the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word\n"},
-			{[]string{"invite", "--pin=seven"}, 2, "", "greeter: an unknown argument is hidden, because the command reads a secret\n"},
+			{[]string{"invite", "--pin=seven"}, 2, "", "greeter: an unknown argument is hidden, because the program reads a secret, --help lists the arguments\n"},
 		} {
 			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)
 		}

@@ -249,10 +249,10 @@ const CASES: &[Case] = &[
         run: &["show", "--memo-sqlite-path={homeDir}/server.db"],
         stdin: "",
         stdout: "",
-        stderr: "memo: building the memo_sqlite adapter of memo: creating the schema of the memo store in sqlite \"{homeDir}/server.db\": file is not a database: Error code 26: file is not a database\n",
+        stderr: "memo: building the memo_sqlite adapter of memo: keeping the sqlite file \"{homeDir}/server.db\" private to its owner: \"{homeDir}/server.db\" keeps its mode, because it is no SQLite database\n",
         exit: 1,
         changed: &[],
-        modes: &[("homeDir/server.db", 0o600)],
+        modes: &[],
     },
     Case {
         name: "write_keeps_the_spaces_of_the_text",

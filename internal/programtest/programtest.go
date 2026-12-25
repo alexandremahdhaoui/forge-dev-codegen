@@ -25,6 +25,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
@@ -288,9 +289,10 @@ func GenerateVectors(t *testing.T, root string) (map[string]string, error) {
 	return map[string]string{filepath.Join(testsDirectory, file.Path): file.Content}, err
 }
 
-func CheckLayers(t *testing.T, root, targetDir string) {
+func CheckLayers(t *testing.T, root string) {
 	t.Helper()
-	t.Setenv("CARGO_TARGET_DIR", targetDir)
+
+	cargotest.ShareLibraries(t, root, "layer-check")
 
 	failures, err := layercheck.Check(context.Background(), root)
 	if err != nil {
@@ -313,6 +315,8 @@ func CheckLayers(t *testing.T, root, targetDir string) {
 
 func Cargo(t *testing.T, root, targetDir string, arguments ...string) (string, error) {
 	t.Helper()
+
+	cargotest.ShareLibraries(t, root, arguments[0])
 
 	command := exec.Command("cargo", arguments...)
 	command.Dir = root
