@@ -102,6 +102,15 @@ build:
     dest: ./build/bin
     engine: forge://go-build
 
+  - name: gen-reconciler-go
+    src: ./cmd/reconciler-go
+    engine: forge://forge-dev
+
+  - name: reconciler-go
+    src: ./cmd/reconciler-go
+    dest: ./build/bin
+    engine: forge://go-build
+
   - name: gen-tui-rust
     src: ./cmd/tui-rust
     engine: forge://forge-dev
@@ -325,6 +334,45 @@ build:
       command: cargo
       args: ["build", "--manifest-path", "demo/memo/Cargo.toml", "--target-dir", "demo/memo/target", "--bins"]
 
+  - name: gen-demo-parking-controller
+    src: ./demo/parking/src/controller
+    engine: forge://forge-dev
+
+  - name: gen-demo-website-types
+    src: ./demo/website/src/types
+    engine: forge://generic-builder
+    spec:
+      command: go
+      args:
+        - -C
+        - demo/website
+        - tool
+        - controller-gen
+        - object
+        - crd
+        - paths=./src/types
+      env:
+        GOWORK: "off"
+
+  - name: gen-demo-website-controller
+    src: ./demo/website/src/controller
+    engine: forge://forge-dev
+
+  - name: gen-demo-website-role
+    src: ./demo/website/src/controller
+    engine: forge://generic-builder
+    spec:
+      command: go
+      args:
+        - -C
+        - demo/website
+        - tool
+        - controller-gen
+        - rbac:roleName=website
+        - paths=./src/controller
+      env:
+        GOWORK: "off"
+
   - name: gen-demo-authz-session
     src: ./demo/authz-gen/session
     engine: forge://forge-dev
@@ -425,6 +473,32 @@ test:
           --ro-bind demo/memo/target/debug /tmp/target
           --remount-ro /home --remount-ro /root --remount-ro /mnt --remount-ro /run --remount-ro /dev
           --chdir /tmp /tmp/target/examples/cases
+
+  - name: demo-parking
+    runner: forge://generic-test-runner
+    spec:
+      command: go
+      args:
+        - -C
+        - demo/parking
+        - test
+        - -race
+        - ./...
+      env:
+        GOWORK: "off"
+
+  - name: demo-website
+    runner: forge://generic-test-runner
+    spec:
+      command: sh
+      args:
+        - -c
+        - >-
+          KUBEBUILDER_ASSETS="$(go -C demo/website tool setup-envtest use 1.38.0 --bin-dir "$PWD/build/envtest" -p path)" &&
+          export KUBEBUILDER_ASSETS &&
+          exec go -C demo/website test -race ./...
+      env:
+        GOWORK: "off"
 
   - name: demo-testenv-stack
     runner: forge://generic-test-runner
