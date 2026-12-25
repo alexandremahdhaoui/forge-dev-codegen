@@ -15,6 +15,7 @@
 package refusaltest
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"slices"
@@ -22,6 +23,7 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+	config "sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
@@ -61,6 +63,26 @@ func CheckAgainstTheBuild[E entry](t testing.TB, documents map[string]string, bu
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("the check says\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
+}
+
+func CheckInput[I, O any, E entry](
+	t testing.TB, input I, documents map[string]string,
+	build func(I) (*O, error), check func(context.Context, I) (*O, error), refusals func(*O) []E, want ...string,
+) {
+	t.Helper()
+
+	if err := config.Unmarshal([]byte(documents[refusal.Config]), &input); err != nil {
+		t.Fatalf("reading the config: %v", err)
+	}
+
+	_, failed := build(input)
+
+	answer, err := check(context.Background(), input)
+	if err != nil {
+		t.Fatalf("the check answers no refusal: %v", err)
+	}
+
+	CheckAgainstTheBuild(t, documents, failed, refusals(answer), want...)
 }
 
 func lineOf(t testing.TB, found Refusal, document string) int {
