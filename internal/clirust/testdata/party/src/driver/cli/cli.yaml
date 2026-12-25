@@ -7,6 +7,12 @@ parameters:
       - endless
     default: some
     description: Guests that come
+  cardNames:
+    type: array
+    items:
+      type: string
+    default: []
+    description: Names on the cards
   password:
     type: string
     x-secret: true
@@ -25,6 +31,22 @@ commands:
         - name
         - table
         - yaml
+  cards:
+    description: Print the cards with these names, without a name every card
+    arguments:
+      - cardNames
+    calls: Party.cards
+    formatting:
+      default: table
+      selectedBy: cardNames
+      formats:
+        - json
+        - name
+        - table
+        - yaml
+      columns:
+        - name: NAME
+          value: person.name
   guests:
     description: Print the guests
     parameters:

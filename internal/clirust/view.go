@@ -38,6 +38,7 @@ type commandView struct {
 	List       bool
 	ExitCode   int
 	Formats    bool
+	SelectedBy *controllers.Field
 }
 
 type cellView struct {
@@ -74,6 +75,11 @@ func viewOf(declared []commands.Command, program controllers.Spec) cellView {
 
 		if t, takes := program.Type(c.Method.Input); takes {
 			view.Input = strings.Join([]string{"crate", "types", t.Snake, t.Name}, "::")
+
+			if c.Formatting != nil && c.Formatting.SelectedBy != "" {
+				selecting, _ := t.Field(c.Formatting.SelectedBy)
+				view.SelectedBy = &selecting
+			}
 		}
 
 		v.Commands = append(v.Commands, view)

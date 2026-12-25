@@ -82,6 +82,13 @@ impl Data {
         }
     }
 
+    pub fn at(&self, place: &[&str]) -> Option<&Self> {
+        place.iter().try_fold(self, |holder, name| match holder {
+            Self::Record(fields) => fields.get(*name),
+            _ => None,
+        })
+    }
+
     pub fn in_one_line(&self) -> Option<String> {
         self.written().map(|text| visible(&text))
     }

@@ -222,6 +222,11 @@ the values of one `one` lookup is refused at the start, and the message names th
 store and the index. The generated program changes no row on its own. A test
 starts with rows through testenv-sqlite.
 
+Several stores and several programs can write to the same sqlite file. Each write
+asks for the write lock at its start and waits up to 5 seconds for another write
+to finish. After 5 seconds the write fails with `database is locked` and has
+changed nothing.
+
 Only the user who runs the program can read a sqlite file. The adapter creates
 the file with the mode 0600. The adapter also gives this mode to an existing file
 and to the files with the endings `-journal`, `-wal` and `-shm` at each start. A

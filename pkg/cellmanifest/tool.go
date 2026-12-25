@@ -45,9 +45,18 @@ type Command struct {
 }
 
 type Formatting struct {
-	Default string   `json:"default" yaml:"default"`
-	Formats []string `json:"formats" yaml:"formats"`
-	Columns []Column `json:"columns,omitempty" yaml:"columns,omitempty"`
+	Default    string   `json:"default" yaml:"default"`
+	Formats    []string `json:"formats" yaml:"formats"`
+	Columns    []Column `json:"columns,omitempty" yaml:"columns,omitempty"`
+	SelectedBy string   `json:"selectedBy,omitempty" yaml:"selectedBy,omitempty"`
+}
+
+func (f Formatting) ColumnOfTheName() Column {
+	if at := slices.IndexFunc(f.Columns, func(c Column) bool { return c.Name == titleOfTheName }); at != -1 {
+		return f.Columns[at]
+	}
+
+	return Column{Name: titleOfTheName, Value: FormatName}
 }
 
 type Column struct {
@@ -64,6 +73,8 @@ const (
 	FormatName  = "name"
 	FormatTable = "table"
 	FormatYAML  = "yaml"
+
+	titleOfTheName = "NAME"
 )
 
 func Formats() []string { return []string{FormatJSON, FormatName, FormatTable, FormatYAML} }

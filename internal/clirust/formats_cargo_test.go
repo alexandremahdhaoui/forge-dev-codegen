@@ -159,6 +159,37 @@ func TestACommandPrintsItsAnswerInTheFormatThatTheUserChooses(t *testing.T) {
 		}
 	})
 
+	t.Run("one typed value of the selecting argument gives one object, and every other number gives a list", func(t *testing.T) {
+		const (
+			ada = "- person:\n    name: ada\n"
+			bob = "- person:\n    name: bob\n"
+			eve = "- person:\n    name: eve\n"
+		)
+
+		party.run(t, "", "cards", "-o", "yaml").check(t, 0, ada+bob+bob+eve, "")
+		party.run(t, "", "cards", "ada", "-o", "yaml").check(t, 0, "person:\n  name: ada\n", "")
+		party.run(t, "", "cards", "ada", "eve", "-o", "yaml").check(t, 0, ada+eve, "")
+		party.run(t, "", "cards", "ada", "nobody", "-o", "yaml").check(t, 0, ada, "")
+		party.run(t, "", "cards", "ada", "-o", "json").check(t, 0, "{\n  \"person\": {\n    \"name\": \"ada\"\n  }\n}\n", "")
+
+		for name, count := range map[string]string{"bob": "2", "nobody": "0"} {
+			party.run(t, "", "cards", name, "-o", "json").check(t, 1, "",
+				"party: running cards: one value in cardNames selects one item, and the answer holds "+count+"\n")
+		}
+	})
+
+	t.Run("a value of the variable selects like a typed value", func(t *testing.T) {
+		party.env = []string{"PARTY_CARD_NAMES=eve"}
+		party.run(t, "", "cards", "-o", "yaml").check(t, 0, "person:\n  name: eve\n", "")
+		party.env = nil
+	})
+
+	t.Run("the format name prints the place of the column NAME", func(t *testing.T) {
+		party.run(t, "", "cards", "-o", "name").check(t, 0, "ada\nbob\nbob\neve\n", "")
+		party.run(t, "", "cards", "ada", "-o", "name").check(t, 0, "ada\n", "")
+		party.run(t, "", "cards", "ada").check(t, 0, "NAME\nada\n", "")
+	})
+
 	t.Run("JSON refuses an infinite number, and YAML shows the number", func(t *testing.T) {
 		party.run(t, "", "guests", "--crowd=endless", "-o", "json").check(t, 1, "",
 			"party: running guests: writing JSON: JSON has no form for an infinite number and for NaN\n")

@@ -160,12 +160,19 @@ func TestTheStageKeepsTheHomeTheNetworkAndWindowsOutOfReach(t *testing.T) {
 		}
 
 		target := targetWith(t, content)
-		if out, code := start(t, []string{filepath.Join(target, "debug", "cmd.exe"), "/c", "exit 7"}); code != 7 {
+		windowsProgram := []string{filepath.Join(target, "debug", "cmd.exe"), "/c", "exit 7"}
+
+		out, code := start(t, windowsProgram)
+		for tries := 1; tries < 6 && strings.Contains(out, "accept4 failed 110"); tries++ {
+			out, code = start(t, windowsProgram)
+		}
+
+		if code != 7 {
 			t.Fatalf("outside of the sandbox the Windows program does not run, so this test proves nothing\n%s", out)
 		}
 
-		if out, code := start(t, insteadOfTheCases(target, "/bin/sh", "-c", "/tmp/target/cmd.exe /c 'exit 7'")); code == 0 || code == 7 {
-			t.Fatalf("inside of the sandbox the Windows program runs\n%s", out)
+		if out, code := start(t, insteadOfTheCases(target, "/bin/sh", "-c", "/tmp/target/cmd.exe /c 'exit 7'")); code == 0 || code == 7 || strings.Contains(out, "accept4 failed") {
+			t.Fatalf("the sandbox did not block the Windows program\n%s", out)
 		}
 
 		if out, code := start(t, insteadOfTheCases(target, "/bin/sh", "-c", "ls /mnt/c")); code == 0 {

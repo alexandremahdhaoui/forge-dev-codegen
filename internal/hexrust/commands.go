@@ -810,6 +810,7 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
     let formatting = Arc::new({{ .Crate }}::controller::FormattingControllerImpl::new({{ .Crate }}::controller::FormattingControllerPorts {
 {{- $crate := .Crate }}
 {{- $columns := .Formatting.Columns }}
+{{- $name := .Formatting.ColumnOfTheName }}
 {{- range .Formatters }}
 {{- if and $columns .HasColumns }}
         {{ .Name }}: Arc::new({{ $crate }}::adapter::{{ .Name }}_formatter::{{ .Variant }}Formatter::new(vec![
@@ -820,6 +821,8 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
             },
 {{- end }}
         ])),
+{{- else if .HasAPlace }}
+        {{ .Name }}: Arc::new({{ $crate }}::adapter::{{ .Name }}_formatter::{{ .Variant }}Formatter::new(&[{{ range $i, $part := $name.Place }}{{ if $i }}, {{ end }}{{ text $part }}{{ end }}])),
 {{- else }}
         {{ .Name }}: Arc::new({{ $crate }}::adapter::{{ .Name }}_formatter::{{ .Variant }}Formatter{{ if .HasColumns }}::default(){{ end }}),
 {{- end }}
