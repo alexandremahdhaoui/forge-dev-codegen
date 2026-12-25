@@ -23,46 +23,44 @@ import (
 )
 
 func scriptIn(explanation string) string {
-	lines := []string{}
-	isScript := false
+	var script strings.Builder
 
-	for line := range strings.Lines(explanation) {
-		switch {
-		case strings.HasPrefix(line, "   by hand"):
-			isScript = true
-		case isScript && strings.HasPrefix(line, "     "):
-			lines = append(lines, line)
-		default:
-			isScript = false
-		}
+	for _, part := range strings.Split(explanation, "   by hand, without the sandbox:\n")[1:] {
+		commands, _, _ := strings.Cut(part, "\n\n")
+		script.WriteString(commands + "\n")
 	}
 
-	return strings.Join(lines, "")
+	return script.String()
 }
 
 func TestThePrintedCommandsRepeatTheCaseByHand(t *testing.T) {
-	const tool = `od -An -tx1 "$HOME/bytes" >&2; cat "$HOME/note"; echo "$1|$2|$USER"; read -r answer; echo "$answer" >> "$HOME/note"; $PAGER`
+	const (
+		endOfTheRun = "the end of the run\n"
+		directory   = `
+find . -mindepth 1 -printf '%p %y %m\n' | sort
+find . -type f | sort | while read -r file; do echo "$file"; cat -A "$file"; done
+`
+		tool = `echo "$1|$2|$USER"; $PAGER` + directory + `rm -f left; cat > typed; cksum typed; echo old > left; chmod 400 left` + directory + `echo 'the end of the run'`
+	)
 
 	first := vectorcase.Case{
-		Name:   "first",
-		Files:  []vectorcase.File{{Path: "homeDir/note", Text: "-it's 100% \\ {noteDir}\t€\x00\n"}, {Path: "homeDir/bytes", Text: "\xff\x00"}, {Path: "pager", Text: "#!/bin/sh\necho page\n"}},
-		Run:    []string{"{noteDir}/it's {homeDir}", ""},
-		Stderr: " ff 00\n",
-		Stdin:  "y\n",
-		Stdout: "-it's 100% \\ {noteDir}\t€\x00\n{noteDir}/it's {homeDir}||the tool never declares this variable\npage\n",
-		Changed: []vectorcase.Change{
-			{Path: "homeDir/note", Text: text("-it's 100% \\ {noteDir}\t€\x00\ny\n")},
-		},
+		Name:  "first",
+		Files: []vectorcase.File{{Path: "homeDir/a/note", Text: "-it's 100% \\ {noteDir}\t€\x00\n"}, {Path: "homeDir/bytes", Text: "\xff\x007"}, {Path: "pager", Text: "#!/bin/sh\necho page\n"}},
+		Run:   []string{"{noteDir}/it's {homeDir}", ""},
+		Stdin: "{noteDir} 5% \\n\n",
 	}
-	second := first
-	second.Name, second.After, second.Files, second.Stdin = "second", "first", nil, ""
-	second.Stdout = strings.Replace(first.Stdout, "\n{", "\ny\n{", 1)
-	second.Changed = []vectorcase.Change{{Path: "homeDir/note", Text: text("-it's 100% \\ {noteDir}\t€\x00\ny\n\n")}}
+	second := vectorcase.Case{
+		Name:  "second",
+		After: "first",
+		Files: []vectorcase.File{{Path: "left", Text: "new\n"}, {Path: "nothing", Text: ""}},
+		Run:   []string{"$HOME `id` *", "two\nlines"},
+	}
+	first.Changed = []vectorcase.Change{{Path: "left", Text: text("old\n")}, {Path: "typed", Text: text(first.Stdin)}}
+	second.Changed = []vectorcase.Change{{Path: "left", Text: text("old\n")}, {Path: "typed", Text: text("")}}
+	first.Modes = map[string]string{"left": "400"}
+	second.Modes = first.Modes
 
 	s := stageWith(t, tool, first, second)
-	if got := reasonsOf(t, s); got != "" {
-		t.Fatalf("the second case fails, so this test proves nothing\n%s", got)
-	}
 
 	explained, isThere, err := s.Explain("second")
 	if err != nil || !isThere {
@@ -70,27 +68,32 @@ func TestThePrintedCommandsRepeatTheCaseByHand(t *testing.T) {
 	}
 
 	script := scriptIn(explained)
-	command := exec.Command("sh", "-c", "set -e\n"+script+"\necho\necho \"$PWD\"")
-	command.Env = append(command.Environ(), "TMPDIR="+t.TempDir())
 
-	var stderr strings.Builder
+	for _, ownUmask := range []string{"002", "022", "077"} {
+		t.Run("the shell has the umask "+ownUmask, func(t *testing.T) {
+			command := exec.Command("sh", "-c", "umask "+ownUmask+"\nset -e\n"+script+"\npwd")
+			command.Env = append(command.Environ(), "TMPDIR="+t.TempDir())
 
-	command.Stderr = &stderr
+			var stderr strings.Builder
 
-	output, err := command.Output()
-	if err != nil || stderr.String() != first.Stderr+second.Stderr {
-		t.Fatalf("running by hand: %v\n%s\n%s%s", err, script, output, stderr.String())
-	}
+			command.Stderr = &stderr
 
-	got, directory, _ := strings.Cut(strings.TrimSuffix(string(output), "\n"), "\n\n")
+			output, err := command.Output()
+			runs := strings.Split(string(output), endOfTheRun)
 
-	want := first.Stdout + second.Stdout
-	for _, place := range s.Places {
-		want = strings.ReplaceAll(want, "{"+place.Name+"}", directory+"/"+place.Name)
-	}
+			if err != nil || stderr.String() != "" || len(runs) != 3 {
+				t.Fatalf("running by hand: %v\n%s\n%s%s", err, script, output, stderr.String())
+			}
 
-	if got+"\n" != want {
-		t.Errorf("by hand the case prints\n%q\nwant\n%q\n%s", got, want, script)
+			for i := range s.Cases {
+				s.Cases[i].Stdout = strings.ReplaceAll(runs[i], strings.TrimSpace(runs[2])+"/noteDir", "{noteDir}") + endOfTheRun
+				s.Cases[i].Stdout = strings.ReplaceAll(s.Cases[i].Stdout, strings.TrimSpace(runs[2])+"/homeDir", "{homeDir}")
+			}
+
+			if got := reasonsOf(t, s); got != "" {
+				t.Errorf("the runner and the printed commands differ\n%s\n%s", got, script)
+			}
+		})
 	}
 }
 
@@ -111,7 +114,7 @@ func TestAnExplanationNamesEveryPartOfTheCase(t *testing.T) {
 
 	for name, wants := range map[string][]string{
 		"plain": {
-			"plain\n\n1. the run of the case plain\n   writes homeDir/a with \"old\" and the mode 644\n   starts " + s.Tool + " in a sandbox without a network and with an empty home directory\n     word 1  show\n     word 2  --dir={noteDir}\n     variable PATH=/usr/bin:/bin\n",
+			"plain\n\n1. the run of the case plain\n   writes homeDir/a with \"old\" and the mode 644\n   starts " + s.Tool + " in a sandbox without a network and with an empty home directory\n     word 1  \"show\"\n     word 2  \"--dir={noteDir}\"\n     variable PATH=/usr/bin:/bin\n",
 			"     variable HOME={homeDir}\n", "   types \"y\\n\"\n   stops after 20s\n   expects the exit code 3\n   expects stdout \"a\\n\"\n   expects stderr \"b\\n\"\n",
 			"   expects that homeDir/a is gone\n   expects homeDir/b with \"new\"\n   expects the mode 600 of homeDir/b\n   expects the mode 644 of every other new file and no other change\n",
 		},

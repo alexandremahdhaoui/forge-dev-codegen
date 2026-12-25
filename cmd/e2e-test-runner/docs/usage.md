@@ -86,10 +86,12 @@ e2e-test-runner explain CASE
 The command `explain` prints what the runner does for one case, and starts
 nothing. Run the command in the directory of `forge.yaml`. The output names the
 files, the words, the variables, the input and every expected result with its
-value, also a value that comes from `expect.default`.
+value, also a value that comes from `expect.default`. When two stages play the
+case, the output holds both stages with their names.
 
 The output ends with commands of the shell that repeat the case by hand. The
-commands work in a new temporary directory. They do not use the sandbox, so the
+commands work in a new temporary directory, with the same files, modes, words,
+variables and input as the runner. The commands do not use the sandbox, so the
 program can reach your network and your files. A case with `editor` has no such
 commands, because the runner answers the messages of the server.
 

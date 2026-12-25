@@ -19,27 +19,38 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/enginealias"
 	"github.com/alexandremahdhaoui/forge/pkg/engineframework"
 	"github.com/alexandremahdhaoui/forge/pkg/forge"
 )
 
-const (
-	explain        = "explain"
-	usageOfExplain = "usage: e2e-test-runner explain CASE, in the directory of forge.yaml"
-)
+const help = `e2e-test-runner plays the end to end cases of a command line tool.
+forge starts this program for a test stage with the runner e2e-test-runner.
+
+  e2e-test-runner explain CASE    print what the runner does for one case, in the directory of forge.yaml
+  e2e-test-runner docs list       list the documents of this engine
+  e2e-test-runner version         print the version
+  e2e-test-runner --mcp           serve forge
+`
 
 func init() {
-	if len(os.Args) < 2 || os.Args[1] != explain {
+	if len(os.Args) < 2 {
 		return
 	}
 
-	if err := runExplain(os.Args[2:], ".", os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "e2e-test-runner: "+err.Error())
-		os.Exit(1)
+	switch os.Args[1] {
+	case "help", "--help", "-h":
+		fmt.Print(help)
+	case "explain":
+		if err := runExplain(os.Args[2:], ".", os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "e2e-test-runner: "+err.Error())
+			os.Exit(1)
+		}
+	default:
+		return
 	}
 
 	os.Exit(0)
@@ -47,7 +58,7 @@ func init() {
 
 func runExplain(names []string, rootDir string, out io.Writer) error {
 	if len(names) != 1 {
-		return errors.New(usageOfExplain)
+		return errors.New("explain takes the name of one case")
 	}
 
 	config, err := forge.ReadSpecFromPath(filepath.Join(rootDir, forge.ConfigPath))
@@ -55,10 +66,15 @@ func runExplain(names []string, rootDir string, out io.Writer) error {
 		return fmt.Errorf("reading the stages: %w", err)
 	}
 
-	files := []string{}
+	aliases := make([]enginealias.Alias, 0, len(config.Engines))
+	for _, engine := range config.Engines {
+		aliases = append(aliases, enginealias.Alias{Alias: engine.Alias, Engine: engine.Engine})
+	}
+
+	files, texts := []string{}, []string{}
 
 	for _, stage := range config.Test {
-		if !playsCases(stage.Runner, config.Engines) {
+		if !enginealias.Runs(Name, stage.Runner, aliases) {
 			continue
 		}
 
@@ -68,9 +84,7 @@ func runExplain(names []string, rootDir string, out io.Writer) error {
 		}
 
 		if isThere {
-			_, err := io.WriteString(out, text)
-
-			return err
+			texts = append(texts, text)
 		}
 
 		files = append(files, fmt.Sprint(stage.Spec["cases"]))
@@ -80,7 +94,13 @@ func runExplain(names []string, rootDir string, out io.Writer) error {
 		return errors.New("no stage of forge.yaml uses the runner e2e-test-runner")
 	}
 
-	return fmt.Errorf("no case has the name %s in %s", names[0], strings.Join(files, " and "))
+	if len(texts) == 0 {
+		return fmt.Errorf("no case has the name %s in %s", names[0], strings.Join(files, " and "))
+	}
+
+	_, err = io.WriteString(out, strings.Join(texts, "\n"))
+
+	return err
 }
 
 func explained(name, rootDir string, stage forge.TestSpec) (text string, isThere bool, err error) {
@@ -100,15 +120,5 @@ func explained(name, rootDir string, stage forge.TestSpec) (text string, isThere
 
 	text, isThere, err = read.Explain(name)
 
-	return spec.Cases + ": " + text, isThere, err
-}
-
-func playsCases(runner string, engines []forge.EngineConfig) bool {
-	for _, engine := range engines {
-		if runner == "alias://"+engine.Alias {
-			runner = engine.Engine
-		}
-	}
-
-	return path.Base(runner) == Name
+	return fmt.Sprintf("the stage %s plays a case of %s: %s", stage.Name, spec.Cases, text), isThere, err
 }

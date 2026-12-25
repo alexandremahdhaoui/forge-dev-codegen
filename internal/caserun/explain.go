@@ -18,7 +18,6 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
-	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -70,21 +69,24 @@ func (e *explanation) explain(number int, r run) {
 	}
 
 	for _, given := range r.Files {
-		e.line("   writes %s with %s and the mode %o", given.Path, shown(given.Text), e.modeOfTheGiven(given.Path))
+		w := e.writeOf(given)
+		e.line("   writes %s with %s and the mode %o", w.Path, shown(w.Text), w.Mode)
 	}
+
+	planned := e.programOf(r)
 
 	e.line("   starts %s in a sandbox without a network and with an empty home directory", e.tool)
 
-	for i, word := range r.Words {
-		e.line("     word %d  %s", i+1, word)
+	for i, word := range planned.Words {
+		e.line("     word %d  %q", i+1, word)
 	}
 
-	for _, variable := range e.variables() {
+	for _, variable := range planned.Variables {
 		e.line("     variable %s", variable)
 	}
 
-	if r.Stdin != "" {
-		e.line("   types %q", r.Stdin)
+	if planned.Stdin != "" {
+		e.line("   types %q", planned.Stdin)
 	}
 
 	if len(r.Editor) > 0 {
@@ -157,92 +159,61 @@ func shown(content []byte) string {
 	return strconv.Quote(string(content))
 }
 
-func (e *explanation) variables() []string {
-	variables := []string{"PATH=" + searchPath}
-
-	for _, name := range e.Undeclared {
-		variables = append(variables, name+"="+valueOfAnUndeclaredVariable)
-	}
-
-	for _, place := range e.Places {
-		variables = append(variables, place.Variable+"={"+place.Name+"}")
-	}
-
-	return variables
-}
-
 func (e *explanation) script(number int, r run) string {
 	lines := []string{}
 
 	if number == 1 {
-		lines = append(lines, `cd "$(mktemp -d)"`)
+		lines = append(lines, `cd "$(mktemp -d)"`, fmt.Sprintf("umask %03o", umask))
 
-		for _, place := range e.Places {
-			if place.Variable == home {
-				lines = append(lines, "mkdir "+place.Name)
-			}
+		for _, directory := range e.directoriesBeforeTheFirstRun() {
+			lines = append(lines, "mkdir "+quotedWord(directory))
 		}
 	}
 
 	for _, given := range r.Files {
-		if directory := path.Dir(given.Path); directory != "." {
-			lines = append(lines, "mkdir -p "+e.word(directory))
+		w := e.writeOf(given)
+		file := quotedWord(w.Path)
+
+		if w.Directory != "." {
+			lines = append(lines, "mkdir -p "+quotedWord(w.Directory))
 		}
 
-		lines = append(lines, fmt.Sprintf("printf -- %s > %s", e.shell(string(given.Text), formatOf), e.word(given.Path)))
-
-		if e.modeOfTheGiven(given.Path) == modeOfAProgram {
-			lines = append(lines, "chmod 755 "+e.word(given.Path))
-		}
+		lines = append(lines,
+			"rm -fd "+file,
+			fmt.Sprintf("printf -- %s > %s", e.shell(string(w.Text), formatOf), file),
+			fmt.Sprintf("chmod %o %s", w.Mode, file))
 	}
+
+	planned := e.programOf(r)
 
 	words := []string{"env", "-i"}
-	for _, word := range slices.Concat(e.variables(), []string{e.tool}, r.Words) {
-		words = append(words, e.word(word))
+	for _, word := range slices.Concat(planned.Variables, []string{e.tool}, planned.Words) {
+		words = append(words, e.shell(word, quotedWord))
 	}
 
-	command := strings.Join(words, " ")
-	if r.Stdin == "" {
-		lines = append(lines, command+" < /dev/null")
-	} else {
-		lines = append(lines, fmt.Sprintf("printf -- %s | %s", e.shell(r.Stdin, formatOf), command))
-	}
+	lines = append(lines, fmt.Sprintf("printf -- %s | %s", formatOf(planned.Stdin), strings.Join(words, " ")))
 
 	return "     " + strings.Join(lines, "\n     ")
 }
 
-func (e *explanation) word(text string) string {
-	return e.shell(text, func(part string) string {
-		if wordWithoutQuotes.MatchString(part) {
-			return part
-		}
+func quotedWord(text string) string {
+	if wordWithoutQuotes.MatchString(text) {
+		return text
+	}
 
-		return "'" + strings.ReplaceAll(part, "'", `'\''`) + "'"
-	})
+	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }
 
 func (e *explanation) shell(text string, quoted func(string) string) string {
 	var written strings.Builder
 
-	for text != "" {
-		at, next := len(text), vectorcase.Place{}
-
-		for _, place := range e.Places {
-			if found := strings.Index(text, "{"+place.Name+"}"); found != -1 && found < at {
-				at, next = found, place
-			}
+	for _, one := range e.piecesOf(text) {
+		if one.Place != "" {
+			written.WriteString(`"$PWD/` + one.Place + `"`)
+			continue
 		}
 
-		if at > 0 {
-			written.WriteString(quoted(text[:at]))
-		}
-
-		if at == len(text) {
-			break
-		}
-
-		written.WriteString(`"$PWD/` + next.Name + `"`)
-		text = text[at+len(next.Name)+len("{}"):]
+		written.WriteString(quoted(one.Text))
 	}
 
 	return cmp.Or(written.String(), "''")
