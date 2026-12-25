@@ -148,7 +148,9 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 
 	w.functions = functions
 
-	for _, step := range []func() error{w.addTexts, w.addTypes, w.addConcretePorts, w.addFunctions, w.addControllers} {
+	addToolPorts := func() error { return w.addToolPorts(opts.Version) }
+
+	for _, step := range []func() error{w.addTexts, w.addTypes, w.addConcretePorts, addToolPorts, w.addFunctions, w.addControllers} {
 		if err := step(); err != nil {
 			return err
 		}

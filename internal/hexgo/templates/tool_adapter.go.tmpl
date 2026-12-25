@@ -1,0 +1,90 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+{{- if .ReadsFields }}
+	"cmp"
+{{- end }}
+	"context"
+{{- if .Reads }}
+	"encoding/json"
+{{- end }}
+{{- if .ReadsTypes }}
+
+	{{ quote .Types }}
+{{- end }}
+)
+
+type portOf{{ .Adapter.Exported }} struct{ program string }
+
+func New{{ .Adapter.Exported }}(_ context.Context, config {{ .Adapter.Exported }}Config) ({{ .Port }}, error) {
+	return &portOf{{ .Adapter.Exported }}{program: config.{{ .Program }}}, nil
+}
+{{- $adapter := .Adapter.Exported }}
+{{ range .Calls }}
+func (port *portOf{{ $adapter }}) {{ .Signature }} {
+	input := map[string]any{
+{{- range .Inputs }}{{ if not .IsOptional }}
+		{{ quote .JSON }}: {{ .Value }},
+{{- end }}{{ end }}
+	}
+{{- range .Inputs }}{{ if .IsOptional }}
+
+	if {{ .Name }} != nil {
+		input[{{ quote .JSON }}] = {{ .Value }}
+	}
+{{- end }}{{ end }}
+{{ if not .Answer }}
+	_, err := callTool(ctx, port.program, {{ quote .Declared }}, input)
+
+	return err
+{{- else }}
+	answer, err := callTool(ctx, port.program, {{ quote .Declared }}, input)
+	if err != nil {
+		var none {{ .Answer }}
+
+		return none, err
+	}
+
+	return {{ .Read }}
+{{- end }}
+}
+{{ end }}
+{{- range .Writes }}
+func writeType{{ .Name }}(value {{ .Type }}) any {
+	fields := map[string]any{
+{{- range .Fields }}{{ if not .IsOptional }}
+		{{ quote .JSON }}: {{ .Value }},
+{{- end }}{{ end }}
+	}
+{{- range .Fields }}{{ if .IsOptional }}
+
+	if {{ .Name }} != nil {
+		fields[{{ quote .JSON }}] = {{ .Value }}
+	}
+{{- end }}{{ end }}
+
+	return fields
+}
+{{ end }}
+{{- range .Reads }}
+func readType{{ .Name }}(raw json.RawMessage) ({{ .Type }}, error) {
+	var value {{ .Type }}
+
+	fields, err := readObject(raw)
+	if err != nil {
+		return value, err
+	}
+{{ if .Fields }}
+	err = cmp.Or(
+{{- range .Fields }}
+		readField(fields, {{ quote .JSON }}, {{ .IsOptional }}, {{ .Value }}, &{{ .Name }}),
+{{- end }}
+	)
+{{ else }}
+	_ = fields
+{{ end }}
+	return value, err
+}
+{{ end -}}

@@ -20,6 +20,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goprogramtest"
 )
 
@@ -41,12 +42,39 @@ func TestAnOperatorGetsItsDriverItsMainAndItsConfig(t *testing.T) {
 	}
 }
 
+func TestTheVariablesOfAnOperatorStartWithTheDeclaredPrefix(t *testing.T) {
+	for prefix, wiring := range map[string]string{"WEBSITE": "", "SITES": "envPrefix: SITES\n"} {
+		root := goprogramtest.Copy(t, website)
+		goprogramtest.Change(t, root, "wiring.yaml", "binary: website\n", "binary: website\n"+wiring)
+
+		files, err := goprogramtest.GenerateRoot(t, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		settings, err := configgen.FromOpenAPI([]byte(files[configgen.SpecFile]), "website")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		names := []string{}
+		for _, key := range settings.Config {
+			names = append(names, key.Env)
+		}
+
+		want := []string{prefix + "_HEALTH_ADDR", prefix + "_LEADER_ELECTION", prefix + "_METRICS_ADDR", prefix + "_NAMESPACE"}
+		if !slices.Equal(names, want) {
+			t.Errorf("got  %q\nwant %q", names, want)
+		}
+	}
+}
+
 func TestWhatAnOperatorCannotUseIsRefusedByName(t *testing.T) {
 	const typeOfNobody = "types:\n  Reading:\n    place: string\nreconcilers:\n"
 
 	for name, test := range map[string]struct{ file, old, new, want string }{
 		"a type that nothing uses":     {"controllers.yaml", "reconcilers:\n", typeOfNobody, "types: a reconciler declares no port yet"},
-		"a port in the wiring":         {"wiring.yaml", "binary: website\n", "binary: website\nports:\n  Clock:\n    default: clock_system\n", "holds only the key binary"},
+		"a port in the wiring":         {"wiring.yaml", "binary: website\n", "binary: website\nports:\n  Clock:\n    default: clock_system\n", "holds only the keys binary and envPrefix"},
 		"a kind without a definition":  {"controllers.yaml", "object: Website", "object: Shop", "config/crd holds no CustomResourceDefinition of the kind Shop"},
 		"a missing library":            {"go.mod", "\tsigs.k8s.io/controller-runtime v", "\tsigs.k8s.io/another v", "the operator driver needs the library sigs.k8s.io/controller-runtime"},
 		"commands beside a reconciler": {"forge-dev.yaml", "controller/reconcilercontroller", "driver/clidriver", "a program has either commands or reconcilers"},

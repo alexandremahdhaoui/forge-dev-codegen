@@ -65,6 +65,12 @@ commands:
       - title
     calls: Mail.ask
     print: "{text}"
+  borrow:
+    description: Print each line of a note that another desk keeps
+    arguments:
+      - title
+    calls: Neighbor.borrow
+    print: "{line}: {text}"
   lines:
     description: Print each line of a note
     arguments:

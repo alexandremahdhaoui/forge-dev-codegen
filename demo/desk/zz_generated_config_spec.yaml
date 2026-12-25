@@ -127,6 +127,23 @@ components:
           - write
           x-env: DESK_NOTE_DIR
           x-general: true
+        other_desk:
+          default: other_desk_system
+          description: Which OtherDesk adapter to build, one of other_desk_system
+          type: string
+          x-commands:
+          - borrow
+          x-env: DESK_OTHER_DESK
+          x-flag: other-desk
+        other_desk_system_desk:
+          default: desk
+          description: Program of the other desk
+          minLength: 1
+          type: string
+          x-commands:
+          - borrow
+          x-env: DESK_OTHER_DESK_SYSTEM_DESK
+          x-flag: other-desk-system-desk
         pin:
           description: Secret number of the note
           type: string
@@ -152,6 +169,7 @@ components:
           type: string
           x-commands:
           - ask
+          - borrow
           - lines
           - open
           - preview
@@ -182,6 +200,7 @@ components:
           type: string
           x-argument-of:
           - ask
+          - borrow
           - lines
           - open
           - preview
@@ -189,6 +208,7 @@ components:
           - write
           x-commands:
           - ask
+          - borrow
           - lines
           - open
           - preview
@@ -203,6 +223,7 @@ components:
       type: object
       x-commands:
       - ask
+      - borrow
       - lines
       - open
       - preview

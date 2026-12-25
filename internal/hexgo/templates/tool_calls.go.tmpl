@@ -1,0 +1,708 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"bufio"
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"golang.org/x/sys/unix"
+
+	{{ quote .Texts }}
+)
+
+const (
+	protocolOfTools  = "2025-06-18"
+	timeForAnAnswer  = 25 * time.Second
+	timeToEnd        = 2 * time.Second
+	largestAnswer    = 10_000_000
+	longestQuote     = 2_000
+	longestBeginning = 200
+	waitingQuestions = 1_000
+	notEscaped       = -1
+	noReason         = "the program gives no reason"
+)
+
+var errTooSlow = errors.New("the time is over")
+
+type jsonObject map[string]json.RawMessage
+
+type toolAnswer struct {
+	tool   string
+	fields jsonObject
+}
+
+type outputLine struct {
+	text       []byte
+	isTooLarge bool
+}
+
+type conversation struct {
+	program   string
+	tool      string
+	command   *exec.Cmd
+	stdout    io.Closer
+	stderr    io.Closer
+	questions chan []byte
+	lines     <-chan outputLine
+	lastWords <-chan string
+	asked     int64
+	isStopped bool
+}
+
+func callTool(ctx context.Context, program, tool string, input map[string]any) (toolAnswer, error) {
+	limited, stop := context.WithTimeoutCause(ctx, timeForAnAnswer, errTooSlow)
+	defer stop()
+
+	c, err := startProgram(limited, program, tool)
+	if err != nil {
+		return toolAnswer{}, err
+	}
+
+	defer c.close()
+
+	server, err := c.greet(limited)
+	if err != nil {
+		return toolAnswer{}, err
+	}
+
+	result, reason, err := c.ask(limited, "tools/call", map[string]any{"name": tool, "arguments": input})
+	if err != nil {
+		return toolAnswer{}, err
+	}
+
+	if reason == "" {
+		answer := toolAnswer{tool: tool, fields: result}
+
+		switch mark := string(result["isError"]); mark {
+		case "", "null", "false":
+			return answer, nil
+		case "true":
+			reason = answer.reason()
+		default:
+			return toolAnswer{}, answer.wrong(fmt.Errorf("isError is %s, and only true or false is right", startOf(mark, longestBeginning)))
+		}
+	}
+
+	if c.lacksTheTool(limited) {
+		return toolAnswer{}, c.failed({{ .Port }}NoTool, fmt.Errorf("%s has no tool %s, update %s", server, tool, c.program))
+	}
+
+	return toolAnswer{}, c.failed({{ .Port }}Refused, errors.New(startOf(reason, longestQuote)))
+}
+
+func startProgram(ctx context.Context, program, tool string) (*conversation, error) {
+	c := &conversation{program: texts.Quoted(program), tool: tool, questions: make(chan []byte, waitingQuestions)}
+
+	if err := refuseAMissingProgram(program); err != nil {
+		return nil, c.failed({{ .Port }}NotStarted, err)
+	}
+
+	c.command = exec.Command(program, "--mcp")
+	c.command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+
+	stdin, errOfInput := c.command.StdinPipe()
+	stdout, errOfOutput := c.command.StdoutPipe()
+	stderr, errOfWords := c.command.StderrPipe()
+
+	err := errors.Join(errOfInput, errOfOutput, errOfWords)
+	if err == nil {
+		err = c.command.Start()
+	}
+
+	if err != nil {
+		return nil, c.failed({{ .Port }}NotStarted, fmt.Errorf("starting %s: %w", c.program, err))
+	}
+
+	c.stdout, c.stderr = stdout, stderr
+	c.lines, c.lastWords = linesOf(ctx, stdout), lastWordsOf(stderr)
+
+	go sendQuestions(stdin, c.questions)
+
+	return c, nil
+}
+
+func refuseAMissingProgram(program string) error {
+	isAPath := strings.Contains(program, "/")
+	if isAPath && !filepath.IsAbs(program) {
+		return fmt.Errorf("%s is not an absolute path", texts.Quoted(program))
+	}
+
+	_, err := exec.LookPath(program)
+
+	switch {
+	case err == nil:
+		return nil
+	case isAPath:
+		return fmt.Errorf("%s is no file that you may start", texts.Quoted(program))
+	default:
+		return fmt.Errorf("%s is no program in the directories of PATH", texts.Quoted(program))
+	}
+}
+
+func (c *conversation) failed(failure {{ .Port }}Failure, cause error) error {
+	return &{{ .Port }}Error{Failure: failure, Tool: c.tool, Cause: cause}
+}
+
+func (c *conversation) greet(ctx context.Context) (string, error) {
+	answer, reason, err := c.ask(ctx, "initialize", map[string]any{
+		"protocolVersion": protocolOfTools,
+		"capabilities":    map[string]any{},
+		"clientInfo":      map[string]any{"name": {{ quote .Client }}, "version": {{ quote .Version }}},
+	})
+
+	var early *{{ .Port }}Error
+	if errors.As(err, &early) && early.Failure == {{ .Port }}Ended {
+		return "", c.failed({{ .Port }}NotStarted, fmt.Errorf("starting %s: %w", c.program, early.Cause))
+	}
+
+	if err != nil {
+		return "", err
+	}
+
+	if reason != "" {
+		return "", c.failed({{ .Port }}NotStarted, fmt.Errorf("starting %s: %s", c.program, startOf(reason, longestQuote)))
+	}
+
+	server, _ := objectOf(answer["serverInfo"])
+
+	return strings.TrimSpace(textIn(server["name"]) + " " + textIn(server["version"])), c.send(ctx, map[string]any{"method": "notifications/initialized"})
+}
+
+func (c *conversation) send(ctx context.Context, message map[string]any) error {
+	message["jsonrpc"] = "2.0"
+
+	line, err := json.Marshal(message)
+	if err != nil {
+		return c.failed({{ .Port }}Refused, fmt.Errorf("writing the question for %s: %w", c.program, err))
+	}
+
+	select {
+	case c.questions <- append(line, '\n'):
+		return nil
+	case <-ctx.Done():
+		return c.stoppedWaiting(ctx)
+	}
+}
+
+func (c *conversation) ask(ctx context.Context, method string, input map[string]any) (jsonObject, string, error) {
+	c.asked++
+
+	if err := c.send(ctx, map[string]any{"id": c.asked, "method": method, "params": input}); err != nil {
+		return nil, "", err
+	}
+
+	for {
+		message, err := c.nextMessage(ctx)
+		if err != nil {
+			return nil, "", err
+		}
+
+		refusal, isRefused := objectOf(message["error"])
+		isAboutAnUnreadableQuestion := isNothing(message["id"]) && isRefused
+
+		switch {
+		case textIn(message["method"]) != "":
+			if err := c.reply(ctx, message); err != nil {
+				return nil, "", err
+			}
+		case string(message["id"]) != strconv.FormatInt(c.asked, 10) && !isAboutAnUnreadableQuestion:
+		case !isNothing(message["error"]):
+			return nil, cmp.Or(textIn(refusal["message"]), noReason), nil
+		default:
+			result, isAnObject := objectOf(message["result"])
+			if !isAnObject {
+				given := cmp.Or(startOf(string(message["result"]), longestBeginning), "null")
+				return nil, "", c.failed({{ .Port }}WrongAnswer, fmt.Errorf("%s answered %s with %s, and an object is right", c.program, method, given))
+			}
+
+			return result, "", nil
+		}
+	}
+}
+
+func (c *conversation) reply(ctx context.Context, question jsonObject) error {
+	switch id := question["id"]; {
+	case isNothing(id):
+		return nil
+	case textIn(question["method"]) == "ping":
+		return c.send(ctx, map[string]any{"id": id, "result": map[string]any{}})
+	default:
+		return c.send(ctx, map[string]any{"id": id, "error": map[string]any{"code": -32601, "message": "this client answers only ping"}})
+	}
+}
+
+func (c *conversation) nextMessage(ctx context.Context) (jsonObject, error) {
+	select {
+	case <-ctx.Done():
+		return nil, c.stoppedWaiting(ctx)
+	case line, isOpen := <-c.lines:
+		if !isOpen {
+			if ctx.Err() != nil {
+				return nil, c.stoppedWaiting(ctx)
+			}
+
+			return nil, c.ended()
+		}
+
+		if line.isTooLarge {
+			return nil, c.failed({{ .Port }}WrongAnswer, fmt.Errorf("the output of %s is larger than %d bytes", c.program, largestAnswer))
+		}
+
+		message, isAnObject := objectOf(line.text)
+		if !isAnObject || textIn(message["jsonrpc"]) != "2.0" || !utf8.Valid(line.text) || holdsHalfALetter(line.text) {
+			shown := startOf(strings.ToValidUTF8(string(line.text), "\uFFFD"), longestBeginning)
+			return nil, c.failed({{ .Port }}WrongAnswer, fmt.Errorf("%s printed a line that is no message of MCP: %s", c.program, shown))
+		}
+
+		return message, nil
+	}
+}
+
+func holdsHalfALetter(line []byte) bool {
+	const escaped, pair = len(`\ud83d`), len(`\ud83d\ude00`)
+
+	for at := 0; at < len(line); at++ {
+		if line[at] != '\\' {
+			continue
+		}
+
+		switch unit := escapedUnit(line[at:]); {
+		case unit == notEscaped:
+			at++
+		case !utf16.IsSurrogate(unit):
+			at += escaped - 1
+		case utf16.DecodeRune(unit, escapedUnit(line[at+escaped:])) == unicode.ReplacementChar:
+			return true
+		default:
+			at += pair - 1
+		}
+	}
+
+	return false
+}
+
+func escapedUnit(text []byte) rune {
+	if len(text) < len(`\ud83d`) || text[0] != '\\' || text[1] != 'u' {
+		return notEscaped
+	}
+
+	unit, err := strconv.ParseUint(string(text[2:6]), 16, 16)
+	if err != nil {
+		return notEscaped
+	}
+
+	return rune(unit)
+}
+
+func (c *conversation) stoppedWaiting(ctx context.Context) error {
+	if errors.Is(context.Cause(ctx), errTooSlow) {
+		return c.failed({{ .Port }}TooSlow, fmt.Errorf("%s gave no answer within %d seconds", c.program, int(timeForAnAnswer.Seconds())))
+	}
+
+	return c.failed({{ .Port }}Ended, fmt.Errorf("waiting for the answer of %s: %w", c.program, ctx.Err()))
+}
+
+func (c *conversation) lacksTheTool(ctx context.Context) bool {
+	list, reason, err := c.ask(ctx, "tools/list", map[string]any{})
+	if err != nil || reason != "" || !isNothing(list["nextCursor"]) {
+		return false
+	}
+
+	var tools []json.RawMessage
+	if json.Unmarshal(list["tools"], &tools) != nil || tools == nil {
+		return false
+	}
+
+	for _, entry := range tools {
+		if known, _ := objectOf(entry); textIn(known["name"]) == c.tool {
+			return false
+		}
+	}
+
+	return true
+}
+
+func (c *conversation) ended() error {
+	how := c.program + " closed its output before the answer"
+	if state := c.stop(); state != nil {
+		how = c.program + " ended with " + endOf(state) + " before the answer"
+	}
+
+	select {
+	case words := <-c.lastWords:
+		if words != "" {
+			return c.failed({{ .Port }}Ended, fmt.Errorf("%s: %s", how, words))
+		}
+	case <-time.After(timeToEnd):
+	}
+
+	return c.failed({{ .Port }}Ended, errors.New(how))
+}
+
+func endOf(state *os.ProcessState) string {
+	if status, isStatus := state.Sys().(syscall.WaitStatus); isStatus && status.Signaled() {
+		return fmt.Sprintf("signal: %d (%s)", status.Signal(), unix.SignalName(status.Signal()))
+	}
+
+	return fmt.Sprintf("exit status: %d", state.ExitCode())
+}
+
+func (c *conversation) stop() *os.ProcessState {
+	if c.isStopped {
+		return nil
+	}
+
+	c.isStopped = true
+	close(c.questions)
+
+	ended := make(chan *os.ProcessState, 1)
+
+	go func() {
+		state, _ := c.command.Process.Wait()
+		ended <- state
+	}()
+
+	killTheGroup := func() { _ = syscall.Kill(-c.command.Process.Pid, syscall.SIGKILL) }
+
+	select {
+	case state := <-ended:
+		killTheGroup()
+
+		return state
+	case <-time.After(timeToEnd):
+		killTheGroup()
+		<-ended
+
+		return nil
+	}
+}
+
+func (c *conversation) close() {
+	c.stop()
+
+	_, _ = c.stdout.Close(), c.stderr.Close()
+}
+
+func sendQuestions(stdin io.WriteCloser, questions <-chan []byte) {
+	defer func() { _ = stdin.Close() }()
+
+	for question := range questions {
+		if _, err := stdin.Write(question); err != nil {
+			return
+		}
+	}
+}
+
+func linesOf(ctx context.Context, stdout io.Reader) <-chan outputLine {
+	lines := make(chan outputLine)
+
+	go func() {
+		defer close(lines)
+
+		reader, size := bufio.NewReader(io.LimitReader(stdout, largestAnswer+1)), 0
+
+		for {
+			text, err := reader.ReadBytes('\n')
+			size += len(text)
+			line := outputLine{text: bytes.TrimSpace(text), isTooLarge: size > largestAnswer}
+
+			if len(line.text) > 0 || line.isTooLarge {
+				select {
+				case lines <- line:
+				case <-ctx.Done():
+					return
+				}
+			}
+
+			if err != nil || line.isTooLarge {
+				return
+			}
+		}
+	}()
+
+	return lines
+}
+
+func lastWordsOf(stderr io.Reader) <-chan string {
+	words := make(chan string, 1)
+
+	go func() {
+		kept, part := []byte{}, make([]byte, 4096)
+
+		for {
+			size, err := stderr.Read(part)
+			kept = append(kept, part[:size]...)
+			kept = kept[max(0, len(kept)-longestQuote):]
+
+			if err != nil {
+				words <- strings.TrimSpace(strings.ToValidUTF8(string(kept), ""))
+
+				return
+			}
+		}
+	}()
+
+	return words
+}
+
+func (a toolAnswer) wrong(cause error) error {
+	return &{{ .Port }}Error{Failure: {{ .Port }}WrongAnswer, Tool: a.tool, Cause: fmt.Errorf("reading the answer of the tool %s: %w", a.tool, cause)}
+}
+
+func (a toolAnswer) parts() (joined string, all, others int) {
+	var parts []jsonObject
+
+	_ = json.Unmarshal(a.fields["content"], &parts)
+	lines := []string{}
+
+	for _, part := range parts {
+		var line *string
+		if json.Unmarshal(part["text"], &line) != nil || line == nil {
+			others++
+
+			continue
+		}
+
+		lines = append(lines, *line)
+	}
+
+	return strings.Join(lines, "\n"), len(parts), others
+}
+
+func (a toolAnswer) reason() string {
+	joined, _, _ := a.parts()
+
+	if content := a.fields["structuredContent"]; joined == "" && !isNothing(content) {
+		return string(content)
+	}
+
+	return cmp.Or(joined, noReason)
+}
+
+func (a toolAnswer) text() (string, error) {
+	joined, all, others := a.parts()
+
+	switch {
+	case all == 0:
+		return "", a.wrong(errors.New("it holds no text"))
+	case others > 0:
+		return "", a.wrong(fmt.Errorf("%d of its %d parts are no text", others, all))
+	default:
+		return joined, nil
+	}
+}
+
+func typedAnswer[T any](answer toolAnswer, read func(json.RawMessage) (T, error)) (T, error) {
+	var none T
+
+	content := answer.fields["structuredContent"]
+	if isNothing(content) {
+		joined, _, _ := answer.parts()
+		content = json.RawMessage(joined)
+	}
+
+	if _, isAnObject := objectOf(content); !isAnObject {
+		return none, answer.wrong(errors.New("it holds no structured content, and its text is no JSON object"))
+	}
+
+	value, err := read(content)
+	if err != nil {
+		return none, answer.wrong(err)
+	}
+
+	return value, nil
+}
+
+func isNothing(raw json.RawMessage) bool { return len(raw) == 0 || string(raw) == "null" }
+
+func objectOf(raw json.RawMessage) (jsonObject, bool) {
+	var fields jsonObject
+
+	err := json.Unmarshal(raw, &fields)
+
+	return fields, err == nil && fields != nil
+}
+
+func textIn(raw json.RawMessage) string {
+	var text string
+
+	_ = json.Unmarshal(raw, &text)
+
+	return text
+}
+
+func startOf(text string, letters int) string {
+	for at := range text {
+		if letters == 0 {
+			return text[:at]
+		}
+
+		letters--
+	}
+
+	return text
+}
+
+func readObject(raw json.RawMessage) (jsonObject, error) {
+	fields, isAnObject := objectOf(raw)
+	if !isAnObject {
+		return nil, mismatch(raw, "object")
+	}
+
+	return fields, nil
+}
+
+func mismatch(raw json.RawMessage, wanted string) error {
+	return fmt.Errorf("it is %s, and the type is %s", startOf(string(raw), longestBeginning), wanted)
+}
+
+func readValue[T any](wanted string) func(json.RawMessage) (T, error) {
+	return func(raw json.RawMessage) (T, error) {
+		var value T
+		if isNothing(raw) || json.Unmarshal(raw, &value) != nil {
+			var none T
+
+			return none, mismatch(raw, wanted)
+		}
+
+		return value, nil
+	}
+}
+
+func readOneOf[T ~string](values ...T) func(json.RawMessage) (T, error) {
+	return func(raw json.RawMessage) (T, error) {
+		text, err := readValue[string]("string")(raw)
+		if err != nil {
+			return "", err
+		}
+
+		for _, value := range values {
+			if string(value) == text {
+				return value, nil
+			}
+		}
+
+		return "", fmt.Errorf("it is %q, and the values are %q", startOf(text, longestBeginning), values)
+	}
+}
+
+func readList[T any](read func(json.RawMessage) (T, error)) func(json.RawMessage) ([]T, error) {
+	return func(raw json.RawMessage) ([]T, error) {
+		entries, err := readValue[[]json.RawMessage]("list")(raw)
+		if err != nil {
+			return nil, err
+		}
+
+		list := make([]T, len(entries))
+
+		for i, entry := range entries {
+			if list[i], err = read(entry); err != nil {
+				return nil, fmt.Errorf("entry %d: %w", i+1, err)
+			}
+		}
+
+		return list, nil
+	}
+}
+
+func readMap[T any](read func(json.RawMessage) (T, error)) func(json.RawMessage) (map[string]T, error) {
+	return func(raw json.RawMessage) (map[string]T, error) {
+		entries, err := readValue[jsonObject]("map")(raw)
+		if err != nil {
+			return nil, err
+		}
+
+		values := make(map[string]T, len(entries))
+
+		for name, entry := range entries {
+			if values[name], err = read(entry); err != nil {
+				return nil, fmt.Errorf("entry %q: %w", name, err)
+			}
+		}
+
+		return values, nil
+	}
+}
+
+func readOptional[T any](read func(json.RawMessage) (T, error)) func(json.RawMessage) (*T, error) {
+	return func(raw json.RawMessage) (*T, error) {
+		if isNothing(raw) {
+			return nil, nil
+		}
+
+		value, err := read(raw)
+
+		return &value, err
+	}
+}
+
+func readPresent[T any](read func(json.RawMessage) (T, error)) func(json.RawMessage) (*T, error) {
+	return func(raw json.RawMessage) (*T, error) {
+		if raw == nil {
+			return nil, nil
+		}
+
+		value, err := read(raw)
+
+		return &value, err
+	}
+}
+
+func readField[T any](fields jsonObject, name string, isOptional bool, read func(json.RawMessage) (T, error), target *T) error {
+	raw, isPresent := fields[name]
+	if !isPresent && !isOptional {
+		return fmt.Errorf("the field %s is missing", name)
+	}
+
+	value, err := read(raw)
+	if err != nil {
+		return fmt.Errorf("the field %s: %w", name, err)
+	}
+
+	*target = value
+
+	return nil
+}
+
+func writeList[T any](values []T, write func(T) any) any {
+	list := make([]any, len(values))
+	for i, value := range values {
+		list[i] = write(value)
+	}
+
+	return list
+}
+
+func writeMap[T any](values map[string]T, write func(T) any) any {
+	entries := make(map[string]any, len(values))
+	for name, value := range values {
+		entries[name] = write(value)
+	}
+
+	return entries
+}
+
+func writeOptional[T any](value *T, write func(T) any) any {
+	if value == nil {
+		return nil
+	}
+
+	return write(*value)
+}

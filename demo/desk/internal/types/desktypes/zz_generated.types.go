@@ -51,6 +51,10 @@ type Line struct {
 	Text string
 }
 
+type Lines struct {
+	Items []Line
+}
+
 type Mood string
 
 const (
