@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -61,25 +62,50 @@ func post(t *testing.T, address, id, wish string) (int, string) {
 	return answer.StatusCode, string(body)
 }
 
+func newFile(t *testing.T) *os.File {
+	t.Helper()
+
+	file, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = file.Close() })
+
+	return file
+}
+
+func contentOf(t *testing.T, file *os.File) string {
+	t.Helper()
+
+	content, err := os.ReadFile(file.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return string(content)
+}
+
 func TestAWishMakesExactlyItsOwnCallFail(t *testing.T) {
 	const failure = `{"port": "MemoStore.put", "error": "failure", "when": "beforeCall", "calls": "every"}`
 
 	m := buildMemo(t).inNewHome(t)
-	m.stderr = &strings.Builder{}
+	withoutSwitch, withSwitch := newFile(t), newFile(t)
+	m.stderr = withoutSwitch
 
 	if code, body := post(t, m.serve(t), "a", wish("off", failure)); code != http.StatusCreated {
 		t.Errorf("a program without the switch answers a wish with %d %s", code, body)
 	}
 
-	if got := fmt.Sprint(m.stderr); got != "" {
+	if got := contentOf(t, withoutSwitch); got != "" {
 		t.Errorf("a program without the switch prints %q", got)
 	}
 
 	m.env = []string{"MEMO_INJECT_ERRORS=true"}
-	m.stderr = &strings.Builder{}
+	m.stderr = withSwitch
 	address := m.serve(t)
 
-	if got := fmt.Sprint(m.stderr); got != warningOfTheInjection {
+	if got := contentOf(t, withSwitch); got != warningOfTheInjection {
 		t.Errorf("a program with the switch prints %q", got)
 	}
 
