@@ -30,7 +30,7 @@ import (
 )
 
 var (
-	localsOfAHandler = []string{"answer", "body", "error", "headers", "query", "state", "subject"}
+	localsOfAHandler = []string{"answer", "body", "connection", "error", "headers", "query", "state", "subject"}
 	cratesOfADriver  = []string{"axum", "serde", "serde_json", "thiserror", "tokio"}
 	cratesOfAStream  = []string{"http-body-util"}
 )
@@ -166,6 +166,11 @@ func (c cell) driverFiles(v driverView, called []string, converter *wire.Convert
 		return nil, manifest, err
 	}
 
+	connection, err := render("connection", v)
+	if err != nil {
+		return nil, manifest, err
+	}
+
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
 		Name: c.name, Type: "HttpDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Traces: true, Wraps: true, Calls: called,
 		Config: map[string]cellmanifest.ConfigField{
@@ -173,7 +178,7 @@ func (c cell) driverFiles(v driverView, called []string, converter *wire.Convert
 		},
 	}}
 
-	return []File{{Path: modFile, Content: module}, {Path: wireFile, Content: wires}}, manifest, nil
+	return []File{{Path: modFile, Content: module}, {Path: connectionFile, Content: connection}, {Path: wireFile, Content: wires}}, manifest, nil
 }
 
 func (c cell) route(v *driverView, op restapi.Operation, call wire.BoundCall, converter *wire.Converter, checks *checkWriter) (routeView, error) {
@@ -224,7 +229,7 @@ func (c cell) route(v *driverView, op restapi.Operation, call wire.BoundCall, co
 
 func (v *driverView) read(op restapi.Operation, invalid string, route *routeView, fieldsByType map[string][]restapi.Field) []string {
 	lines := []string{}
-	extractors := []string{"State(state): State<HttpState>"}
+	extractors := []string{"State(state): State<HttpState>", "connection: zz_generated_connection::OfTheRequest"}
 
 	if op.Auth {
 		v.Auth = true
@@ -435,6 +440,7 @@ use crate::controller::{ {{- range .Traits }}{{ .Name }}, {{ end }}ControllerErr
 use crate::types::subject::Subject;
 {{- end }}
 
+mod zz_generated_connection;
 mod zz_generated_wire;
 
 use zz_generated_wire::{ {{- range .WireImports }}{{ . }}, {{ end }}RejectionWire};
@@ -777,7 +783,10 @@ impl HttpDriver {
             address: address.clone(),
         })?;
 
-        let server = axum::serve(listener, router);
+        let server = axum::serve(
+            zz_generated_connection::Clients(listener),
+            router.into_make_service_with_connect_info::<zz_generated_connection::Connection>(),
+        );
         let ended = match self.stop.clone() {
             Some(mut stop) => {
                 server
@@ -873,6 +882,7 @@ where
 {{- end }}
 {{ range .Routes }}
 async fn {{ .Ident }}({{ .Extractors }}) -> Result<{{ .Return }}, Rejection> {
+    let _connection = zz_generated_connection::keep_open(connection);
     let _place = state.places.acquire().await.map_err(|closed| internal_error(&closed))?;
 {{- range .Lines }}
     {{ . }}

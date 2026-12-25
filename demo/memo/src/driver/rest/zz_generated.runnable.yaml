@@ -25,5 +25,6 @@ inputs:
   spec: []
 files:
   - mod.rs
+  - zz_generated_connection.rs
   - zz_generated_wire.rs
   - zz_generated_cell.yaml

@@ -52,11 +52,12 @@ The generator pairs two fields with the same name. `greetingId` and
 fields with different names.
 
 The driver needs `controllers.yaml` beside `Cargo.toml`. The generator writes
-three files into the cell.
+four files into the cell.
 
 | File | Holds |
 |---|---|
 | `mod.rs` | `HttpDriver`, `HttpDriverConfig`, the router and one handler for each operation |
+| `zz_generated_connection.rs` | the connection that stays open until the method has ended |
 | `zz_generated_wire.rs` | one struct for each schema and the conversions to the types of the program |
 | `zz_generated_cell.yaml` | the cell manifest that hexagonal-rust reads |
 
@@ -303,17 +304,21 @@ responses:
 ## Many requests at the same time
 
 A program runs at most 256 methods at the same time. All its REST and gRPC servers
-share this limit. More requests wait, and a waiting request ends when its client
-leaves. An open event stream does not count. The health checks do not count
-either, so they answer when all 256 methods run.
+share this limit. More requests wait. An open event stream does not count. The
+health checks do not count either, so they answer when all 256 methods run.
+
+A request that arrived completely runs to its end, also when its client closes the
+connection. The server keeps the connection open until the method has ended. A
+request that arrived only in part never runs.
 
 A generated client has no time limit. When a server behind the program accepts a
 call and never answers, the method never ends. After 256 such calls the program
 answers only the health checks.
 
 The number of waiting requests has no limit of its own. Only the limit of open
-files of the process ends the growth, because each request has its own
-connection.
+files of the process, `ulimit -n`, ends the growth. Each waiting request keeps its
+own connection open, also when its client closed the connection. When the limit is
+reached, the server accepts no new connection until a method ends.
 
 The program keeps every event in memory until the client of the stream reads it.
 A client that opens a stream and never reads makes the program use more memory
