@@ -140,6 +140,11 @@ cases:
 			`wiring:6: vector 2 has no case, the key case names the test`,
 			`wiring:7: vector "A Vector": the name gives no function of Rust, use lowercase letters, digits and underscores`,
 		}},
+		"values of another type": {"cases:\n  - case: 5\n  - case: a_text_as_a_status\n    operation: createGreeting\n    expectedStatus: a\n  - a\n", "", []string{
+			`wiring:2: key "case" holds a number, it takes a text, so put it in quotes`,
+			`wiring:5: key "expectedStatus" holds a text, it takes a whole number`,
+			`wiring:6: vector 3 has no case, the key case names the test`,
+		}},
 		"four vectors": {wrongCases, "", []string{
 			`wiring:4: no driver serves greet, the operations are countGreeting, createGreeting, dropGreeting, grpc_Close, grpc_List, grpc_Measure, grpc_Open, listGreetings, watchGreeting`,
 			`wiring:10: input: no field has the name "nam", the fields are guests, mood, name, nicknames, place, remark, scores, tags`,

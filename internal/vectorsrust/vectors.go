@@ -98,7 +98,12 @@ func parseVector(at int, held json.RawMessage, named map[string]bool) (vector, e
 		Case string `json:"case"`
 	}
 
-	if err := json.Unmarshal(held, &name); err != nil || name.Case == "" {
+	err := configgen.DecodeKnownKeys(held, &name)
+	if refusal.IsPlaced(err) {
+		return vector{}, fmt.Errorf("vector %d: %w", at+1, err)
+	}
+
+	if err != nil || name.Case == "" {
 		return vector{}, fmt.Errorf("vector %d has no case, the key case names the test", at+1)
 	}
 
@@ -124,6 +129,10 @@ func below(key string, err error) error {
 }
 
 func decode(raw []byte, into any) error {
+	if err := configgen.DecodeKnownKeys(raw, into); err != nil {
+		return err
+	}
+
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 
@@ -132,9 +141,7 @@ func decode(raw []byte, into any) error {
 		return nil
 	}
 
-	if name, unknown := strings.CutPrefix(err.Error(), "json: unknown field "); unknown {
-		return refusal.At(fmt.Errorf("unknown key %s", name), strings.Trim(name, `"`))
-	}
+	name := strings.TrimPrefix(err.Error(), "json: unknown field ")
 
-	return err
+	return refusal.At(fmt.Errorf("unknown key %s", name), strings.Trim(name, `"`))
 }
