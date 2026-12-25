@@ -182,6 +182,28 @@ commands:
     calls: Greeting.leave
 `
 
+	const wrongColumns = `
+parameters:
+  name:
+    type: string
+    description: Name to greet
+commands:
+  greet:
+    description: Print a greeting
+    parameters:
+      - name
+    calls: Greeting.greet
+    formatting:
+      default: table
+      formats:
+        - table
+      columns:
+        - name: TEXT
+          value: txt
+        - name: LETTER
+          value: text.first
+`
+
 	const wrongLayout = `
 name: demo
 kind: cli
@@ -201,6 +223,10 @@ layout:
 			`wiring:12: it lists the parameter "nam", the parameters are name`,
 			`wiring:14: print names {txt}, the fields of Greeting are text`,
 			`wiring:18: unknown key "loud", the keys are arguments, calls, description, exitCodeWhenPrinted, formatting, parameters, preview, print`,
+		}},
+		"two columns of a table with a wrong place": {wrongColumns, "", []string{
+			`wiring:18: the column TEXT reads txt, and Greeting has no field "txt", the fields are text`,
+			`wiring:20: the column LETTER reads text.first, and Greeting.text has the type string, which has no field "first"`,
 		}},
 		"a parameter and a command": {wrongParameter, "", []string{
 			`wiring:8: format "folder" generates nothing, the formats are directory, duration, program`,

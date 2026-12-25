@@ -81,10 +81,13 @@ func (c *Command) bindFormatting(raw json.RawMessage, program controllers.Spec) 
 		return err
 	}
 
+	mistakes := []error{}
 	for i, column := range formatting.Columns {
-		if err := checkPlace(item, column, program); err != nil {
-			return refusal.At(err, "columns", i, "value")
-		}
+		mistakes = append(mistakes, refusal.At(checkPlace(item, column, program), "columns", i, "value"))
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return err
 	}
 
 	if c.Formatted, err = typesBelow(item, program, nil); err != nil {
