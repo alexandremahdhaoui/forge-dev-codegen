@@ -66,7 +66,7 @@ type commandPlan struct {
 	Preview     bool
 	Serve       bool
 	Server      string
-	Checks      bool
+	Lints       bool
 }
 
 type flagPlan struct {
@@ -473,7 +473,7 @@ func planSettings(p *plan, w *writer) error {
 			}
 
 			for _, name := range configgen.ClosureOfACommand(keys, wanted) {
-				readers[name] = append(readers[name], server.Command, cellmanifest.CommandCheck)
+				readers[name] = append(readers[name], server.Command, cellmanifest.CommandLint)
 			}
 		}
 

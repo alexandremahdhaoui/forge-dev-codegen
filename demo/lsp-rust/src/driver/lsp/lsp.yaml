@@ -29,7 +29,7 @@ documents:
     fileType: menu-copy
     calls:
       match: Menu.isCopy
-      check: Menu.warnInCopy
+      lint: Menu.warnInCopy
     actions:
       openSource:
         description: Open the source file

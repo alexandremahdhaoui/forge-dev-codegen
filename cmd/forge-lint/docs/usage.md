@@ -95,7 +95,7 @@ only for the kind of file that the step opened.
 | Part of `lsp.yaml` | Step that proves the part |
 |---|---|
 | `match` | `open` with a file that fits no pattern in `files` |
-| `check` | `open` or `change` with a finding of the method |
+| `lint` | `open` or `change` with a finding of the method |
 | `checkOnSave` | `save` with a finding of the method |
 | `names` | an unknown name, an offer or a jump |
 | action | `act` with the name of the action and with `opens` |

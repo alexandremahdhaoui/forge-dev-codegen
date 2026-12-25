@@ -33,7 +33,7 @@ const (
 	unsigned   = "usize"
 
 	MatchEvent       = "match"
-	CheckEvent       = "check"
+	LintEvent        = "lint"
 	CheckOnSaveEvent = "checkOnSave"
 	NamesEvent       = "names"
 
@@ -51,7 +51,7 @@ type event struct {
 var (
 	events = []event{
 		{name: MatchEvent, function: "kind"},
-		{name: CheckEvent, function: "check", answer: "Finding", message: findings},
+		{name: LintEvent, function: "check", answer: "Finding", message: findings},
 		{name: CheckOnSaveEvent, function: "check_on_save", answer: "Finding", message: findings},
 		{name: NamesEvent, function: "names", answer: "Name", message: names},
 	}

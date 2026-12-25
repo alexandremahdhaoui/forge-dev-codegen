@@ -223,12 +223,12 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 
 	programtest.Write(t, root, "menu.yaml", "dishes:\n  soup: {}\n")
 
-	if out, code := run("check", root); code != 0 || out != "" {
+	if out, code := run("lint", root); code != 0 || out != "" {
 		t.Errorf("a correct project prints nothing, got %q and the exit code %d", out, code)
 	}
 
 	for want, arguments := range map[string][]string{
-		"":       {"check", "--menu-dir", root, root},
+		"":       {"lint", "--menu-dir", root, root},
 		"menu\n": {"lsp", "--menu-dir", root, "--handles", root + "/menu.yaml"},
 	} {
 		command := exec.Command(program, arguments...)
@@ -243,7 +243,7 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 
 	wanted := root + "/menu.yaml:3:5: the key \"minuts\" is unknown, the keys are course, hot, minutes, write minutes\n" +
 		root + "/menu.yaml:4:3: caviar has no price\n"
-	if out, code := run("check", root); code != 1 || out != wanted {
+	if out, code := run("lint", root); code != 1 || out != wanted {
 		t.Errorf("wanted both findings, got %q and the exit code %d", out, code)
 	}
 
