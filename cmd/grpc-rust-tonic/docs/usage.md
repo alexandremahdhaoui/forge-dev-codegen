@@ -101,6 +101,10 @@ limit and what happens when a server behind the program never answers. A test th
 starts the driver needs `#[tokio::test(flavor = "multi_thread")]`, because the
 driver runs each method with `tokio::task::block_in_place`.
 
+A method that has started runs to its end, also when the client cancels the call or
+closes the connection. The server may drop a canceled call before its method has
+started.
+
 ## Client
 
 The file `src/adapter/identity_client/forge-dev.yaml` makes a client for the

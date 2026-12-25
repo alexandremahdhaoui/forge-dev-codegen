@@ -24,6 +24,7 @@ use axum::Router;
 
 use crate::controller::{MemoController, ControllerError, ErrorKind};
 
+mod zz_generated_connection;
 mod zz_generated_wire;
 
 use zz_generated_wire::{MemoWire, RejectionWire};
@@ -390,7 +391,10 @@ impl HttpDriver {
             address: address.clone(),
         })?;
 
-        let server = axum::serve(listener, router);
+        let server = axum::serve(
+            zz_generated_connection::Clients(listener),
+            router.into_make_service_with_connect_info::<zz_generated_connection::Connection>(),
+        );
         let ended = match self.stop.clone() {
             Some(mut stop) => {
                 server
@@ -406,7 +410,8 @@ impl HttpDriver {
     }
 }
 
-async fn create_memo(State(state): State<HttpState>, body: Result<Json<serde_json::Value>, JsonRejection>) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
+async fn create_memo(State(state): State<HttpState>, connection: zz_generated_connection::OfTheRequest, body: Result<Json<serde_json::Value>, JsonRejection>) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
+    let _connection = zz_generated_connection::keep_open(connection);
     let _place = state.places.acquire().await.map_err(|closed| internal_error(&closed))?;
     let body: MemoWire = read_body(body, &Shape::Object(&MEMO_BODY), StatusCode::BAD_REQUEST)?;
     let input = crate::types::memo::Memo { id: body.id, text: body.text };
