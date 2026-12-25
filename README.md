@@ -150,6 +150,15 @@ because a person writes its functions. `internal/controllers` reads the
 declaration, which names no language. `hexagonal-rust` writes the Rust code
 around the functions, and its usage page shows an example.
 
+### Tools of another program
+
+The kind `callTool` calls the tools of a program that speaks MCP, the Model
+Context Protocol. A port names its own tools, so `internal/controllers` reads
+the declaration and `hexagonal-rust` writes the port and the adapter. The file
+`runtime/rust/adapter_tool_calls.rs` in `internal/portkinds` holds the code that
+starts the program and talks to it. `hexagonal-rust` is the only generator that
+writes this kind.
+
 ### Kinds of a command
 
 A kind with the key `function` works on files and programs of the machine.

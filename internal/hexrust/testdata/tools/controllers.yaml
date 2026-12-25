@@ -1,0 +1,63 @@
+types:
+  Finding:
+    endColumn:
+      optional: integer
+    level: Level
+    line: integer
+    message: string
+  Level:
+    enum:
+      - high
+      - very-low
+  LintAnswer:
+    findings:
+      list: Finding
+    warnings:
+      optional:
+        list: string
+  Place:
+    directory: string
+    levels:
+      list: Level
+controllers:
+  Helper:
+    ports:
+      - kind: callTool
+        name: HelperProgram
+        adapters:
+          - system
+        spec:
+          methods:
+            - name: lint
+              takes:
+                - name: path
+                  type: string
+                - name: text
+                  type:
+                    optional: string
+              answers: LintAnswer
+            - name: say-hello
+              takes:
+                - name: call
+                  type: integer
+                - name: failed
+                  type: Place
+                - name: isLoud
+                  type: boolean
+                - name: names
+                  type:
+                    list: string
+              answers: string
+            - name: forget
+          system:
+            program: helper
+            config:
+              helper:
+                type: string
+                format: program
+                default: helper
+                description: Program that answers the questions
+    methods:
+      findings:
+        input: Place
+        answer: LintAnswer

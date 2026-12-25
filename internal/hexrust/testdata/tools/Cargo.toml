@@ -1,0 +1,34 @@
+[workspace]
+
+[package]
+name = "tools"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "tools"
+path = "src/bin/zz_generated_tools.rs"
+
+[features]
+default = ["layer-main"]
+layer-types = []
+layer-port = ["layer-types"]
+layer-controller-port = ["layer-types"]
+layer-controller = ["layer-port", "layer-controller-port"]
+layer-adapter = ["layer-port", "dep:rustix"]
+layer-driver = ["layer-controller-port"]
+layer-main = ["layer-adapter", "layer-controller", "layer-driver", "dep:anyhow", "dep:serde-saphyr"]
+
+[dependencies]
+anyhow = { version = "1", optional = true }
+rustix = { version = "1.1", features = ["process"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde-saphyr = { version = "3.1", optional = true }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+mockall = "0.15"
+
+[lints.rust]
+warnings = "deny"
