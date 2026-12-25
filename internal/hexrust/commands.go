@@ -695,7 +695,7 @@ async {{ end }}fn main() {
 
     std::process::exit(code);
 }
-{{ template "error_chain" }}{{ if .Tool.ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
+{{ template "error_chain" }}{{ if .Drivers }}{{ template "stop" . }}{{ end }}{{ if .Tool.ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
 {{- if .Tool.ReadsDirectoryText }}
 fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
     directory(parameter, path)?

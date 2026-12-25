@@ -617,6 +617,10 @@ the error with every cause and returns exit code 1 when the configuration, an
 adapter or a driver fails. The first driver that fails stops the whole program, so
 a supervisor such as Kubernetes starts the program again.
 
+Main stops after the signal SIGTERM or after Ctrl-C and returns exit code 0. A
+driver of rest-rust or grpc-rust-tonic first answers its open requests, and main
+waits at most 5 seconds for them. Every other driver ends at once.
+
 Main needs the public crate `anyhow`. Main needs the crate `tokio` when the wiring
 names a driver, and when a command builds a store, a client or a port with a name.
 The generator refuses a `Cargo.toml` that misses a crate of main.

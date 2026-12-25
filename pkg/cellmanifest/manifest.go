@@ -64,6 +64,8 @@ type Driver struct {
 	Module   string                 `json:"module" yaml:"module"`
 	Protocol string                 `json:"protocol,omitempty" yaml:"protocol,omitempty"`
 	Command  string                 `json:"command,omitempty" yaml:"command,omitempty"`
+	Drains   bool                   `json:"drains,omitempty" yaml:"drains,omitempty"`
+	Traces   bool                   `json:"traces,omitempty" yaml:"traces,omitempty"`
 	Calls    []string               `json:"calls" yaml:"calls"`
 	Config   map[string]ConfigField `json:"config,omitempty" yaml:"config,omitempty"`
 }

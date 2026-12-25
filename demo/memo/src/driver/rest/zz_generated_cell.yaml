@@ -25,8 +25,10 @@ provides:
         default: 127.0.0.1:0
         description: The host and port the http driver binds
         type: string
+    drains: true
     module: driver::rest
     name: rest
     protocol: TCP
+    traces: true
     type: HttpDriver
 version: "1"

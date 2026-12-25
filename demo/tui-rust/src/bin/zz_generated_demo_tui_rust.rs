@@ -49,6 +49,29 @@ fn error_chain(error: &dyn std::error::Error) -> String {
     parts.join(": ")
 }
 
+async fn every_server_ended(servers: &mut tokio::task::JoinSet<anyhow::Result<()>>) -> anyhow::Result<()> {
+    while let Some(ended) = servers.join_next().await {
+        ended.context("joining a driver")??;
+    }
+
+    Ok(())
+}
+
+#[cfg(unix)]
+async fn stop_signal() -> std::io::Result<()> {
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+
+    tokio::select! {
+        interrupted = tokio::signal::ctrl_c() => interrupted,
+        _ = terminate.recv() => Ok(()),
+    }
+}
+
+#[cfg(not(unix))]
+async fn stop_signal() -> std::io::Result<()> {
+    tokio::signal::ctrl_c().await
+}
+
 fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {
     std::path::absolute(path).with_context(|| format!("reading the parameter {parameter}"))
 }
@@ -99,8 +122,11 @@ async fn run() -> anyhow::Result<()> {
         bail!("starting demo-tui-rust: every driver is disabled, enable at least one of tui");
     }
 
-    while let Some(ended) = servers.join_next().await {
-        ended.context("joining a driver")??;
+    tokio::select! {
+        ended = every_server_ended(&mut servers) => ended?,
+        stopping = stop_signal() => {
+            stopping.context("waiting for the signal that stops demo-tui-rust")?;
+        }
     }
 
     Ok(())

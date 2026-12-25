@@ -65,6 +65,16 @@ three files into the cell.
 `LISTENING <port>`. `serve` runs until the server stops. hexagonal-rust writes
 the main that calls these functions.
 
+`stop_with` takes the receiver of a channel. After a message on this channel the
+server accepts no new connection, answers every open request and ends. The key
+`drains: true` in the cell manifest tells main that the driver has this function.
+
+`trace_with` takes a function that returns a random number. Each answer then
+carries the header `traceparent` of W3C Trace Context. The server keeps the trace
+id of the client and gives its answer a new span id. A request without a valid
+header starts a new trace. The key `traces: true` in the cell manifest tells main
+that the driver has this function.
+
 ### Differences between the two models
 
 The generator refuses each difference that `request` or `reply` does not

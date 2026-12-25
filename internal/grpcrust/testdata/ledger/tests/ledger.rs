@@ -183,6 +183,20 @@ async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_stops_ends_without_an_error() {
+    let accounts = Arc::new(AccountControllerImpl::new(AccountControllerPorts {}));
+    let mut driver = GrpcDriver::new(GrpcDriverConfig::default(), accounts, Arc::new(Broken));
+    driver.bind().await.unwrap();
+    let (stop, stopped) = tokio::sync::watch::channel(());
+    driver.stop_with(stopped);
+    let server = tokio::spawn(driver.serve());
+
+    stop.send(()).unwrap();
+
+    tokio::time::timeout(std::time::Duration::from_secs(5), server).await.unwrap().unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_does_not_answer_is_a_runtime_error_that_keeps_its_cause() {
     let endpoint = "http://127.0.0.1:1".to_string();
     let client = LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint }).unwrap();

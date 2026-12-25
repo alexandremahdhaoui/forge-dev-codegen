@@ -83,7 +83,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	files, err := c.filesOf("driver", view, converter)
 
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
-		Name: c.name, Type: "GrpcDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Calls: called,
+		Name: c.name, Type: "GrpcDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Calls: called,
 		Config: map[string]cellmanifest.ConfigField{
 			"addr": {Type: cellmanifest.FieldTypeString, Default: DefaultAddress, Description: "The host and port the grpc driver binds"},
 		},
@@ -230,6 +230,7 @@ pub struct GrpcDriver {
     config: GrpcDriverConfig,
     service: GrpcService,
     incoming: Option<tonic::transport::server::TcpIncoming>,
+    stop: Option<tokio::sync::watch::Receiver<()>>,
 }
 
 impl GrpcDriver {
@@ -242,7 +243,12 @@ impl GrpcDriver {
 {{- end }}
             },
             incoming: None,
+            stop: None,
         }
+    }
+
+    pub fn stop_with(&mut self, stop: tokio::sync::watch::Receiver<()>) {
+        self.stop = Some(stop);
     }
 
     pub async fn bind(&mut self) -> Result<(), GrpcDriverError> {
@@ -288,11 +294,20 @@ impl GrpcDriver {
             address: address.clone(),
         })?;
 
-        tonic::transport::Server::builder()
-            .add_service(pb::{{ .ServerModule }}::{{ .Service }}Server::new(self.service))
-            .serve_with_incoming(incoming)
-            .await
-            .map_err(|source| GrpcDriverError::Serve { address, source })
+        let server = tonic::transport::Server::builder()
+            .add_service(pb::{{ .ServerModule }}::{{ .Service }}Server::new(self.service));
+        let ended = match self.stop.clone() {
+            Some(mut stop) => {
+                server
+                    .serve_with_incoming_shutdown(incoming, async move {
+                        let _ = stop.changed().await;
+                    })
+                    .await
+            }
+            None => server.serve_with_incoming(incoming).await,
+        };
+
+        ended.map_err(|source| GrpcDriverError::Serve { address, source })
     }
 }
 

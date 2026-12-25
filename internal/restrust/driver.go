@@ -165,7 +165,7 @@ func (c cell) driverFiles(v driverView, called []string, converter *wire.Convert
 	}
 
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
-		Name: c.name, Type: "HttpDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Calls: called,
+		Name: c.name, Type: "HttpDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Traces: true, Calls: called,
 		Config: map[string]cellmanifest.ConfigField{
 			"addr": {Type: cellmanifest.FieldTypeString, Default: DefaultAddress, Description: "The host and port the http driver binds"},
 		},
@@ -624,6 +624,56 @@ pub struct HttpDriver {
     config: HttpDriverConfig,
     state: HttpState,
     listener: Option<tokio::net::TcpListener>,
+    stop: Option<tokio::sync::watch::Receiver<()>>,
+    random_number: Option<fn() -> u64>,
+}
+
+const TRACE_HEADER: &str = "traceparent";
+
+struct Trace {
+    id: String,
+    flags: String,
+}
+
+fn trace_of(sent: &str) -> Option<Trace> {
+    let parts: Vec<&str> = sent.split('-').collect();
+    let [version, id, span, flags] = parts[..] else {
+        return None;
+    };
+
+    let is_hex = |text: &str, length: usize| {
+        text.len() == length && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    };
+    let is_id = |text: &str, length: usize| is_hex(text, length) && text.bytes().any(|byte| byte != b'0');
+
+    (version == "00" && is_id(id, 32) && is_id(span, 16) && is_hex(flags, 2)).then(|| Trace {
+        id: id.to_string(),
+        flags: flags.to_string(),
+    })
+}
+
+async fn with_trace(
+    random_number: fn() -> u64,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let trace = request
+        .headers()
+        .get(TRACE_HEADER)
+        .and_then(|sent| sent.to_str().ok())
+        .and_then(trace_of)
+        .unwrap_or_else(|| Trace {
+            id: format!("{:016x}{:016x}", random_number() | 1, random_number()),
+            flags: "01".to_string(),
+        });
+
+    let mut response = next.run(request).await;
+
+    if let Ok(answer) = format!("00-{}-{:016x}-{}", trace.id, random_number() | 1, trace.flags).parse() {
+        response.headers_mut().insert(TRACE_HEADER, answer);
+    }
+
+    response
 }
 
 impl HttpDriver {
@@ -632,7 +682,17 @@ impl HttpDriver {
             config,
             state: HttpState { {{- range $i, $t := .Traits }}{{ if $i }}, {{ end }}{{ $t.Ident }}{{ end -}} },
             listener: None,
+            stop: None,
+            random_number: None,
         }
+    }
+
+    pub fn stop_with(&mut self, stop: tokio::sync::watch::Receiver<()>) {
+        self.stop = Some(stop);
+    }
+
+    pub fn trace_with(&mut self, random_number: fn() -> u64) {
+        self.random_number = Some(random_number);
     }
 
     pub fn router(&self) -> Router {
@@ -680,16 +740,32 @@ impl HttpDriver {
     }
 
     pub async fn serve(self) -> Result<(), HttpDriverError> {
-        let router = self.router();
+        let mut router = self.router();
         let address = self.config.addr.clone();
+
+        if let Some(random_number) = self.random_number {
+            router = router.layer(axum::middleware::from_fn(move |request, next| {
+                with_trace(random_number, request, next)
+            }));
+        }
 
         let listener = self.listener.ok_or(HttpDriverError::NotBound {
             address: address.clone(),
         })?;
 
-        axum::serve(listener, router)
-            .await
-            .map_err(|source| HttpDriverError::Serve { address, source })
+        let server = axum::serve(listener, router);
+        let ended = match self.stop.clone() {
+            Some(mut stop) => {
+                server
+                    .with_graceful_shutdown(async move {
+                        let _ = stop.changed().await;
+                    })
+                    .await
+            }
+            None => server.await,
+        };
+
+        ended.map_err(|source| HttpDriverError::Serve { address, source })
     }
 }
 {{- if .Auth }}

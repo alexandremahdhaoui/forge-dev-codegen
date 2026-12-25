@@ -273,6 +273,35 @@ fn error_chain(error: &dyn std::error::Error) -> String {
     parts.join(": ")
 }
 
+const STOP_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+fn random_number() -> u64 {
+    std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), ())
+}
+
+async fn every_server_ended(servers: &mut tokio::task::JoinSet<anyhow::Result<()>>) -> anyhow::Result<()> {
+    while let Some(ended) = servers.join_next().await {
+        ended.context("joining a driver")??;
+    }
+
+    Ok(())
+}
+
+#[cfg(unix)]
+async fn stop_signal() -> std::io::Result<()> {
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+
+    tokio::select! {
+        interrupted = tokio::signal::ctrl_c() => interrupted,
+        _ = terminate.recv() => Ok(()),
+    }
+}
+
+#[cfg(not(unix))]
+async fn stop_signal() -> std::io::Result<()> {
+    tokio::signal::ctrl_c().await
+}
+
 fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {
     std::path::absolute(path).with_context(|| format!("reading the parameter {parameter}"))
 }
@@ -402,6 +431,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
             memo_store: memo_store.clone(),
         }));
 
+    let (stop, stopped) = tokio::sync::watch::channel(());
     let mut servers = tokio::task::JoinSet::new();
 
     if config.driver_rest {
@@ -421,6 +451,9 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
             .announce()
             .context("announcing the rest driver")?;
 
+        rest_driver.stop_with(stopped.clone());
+        rest_driver.trace_with(random_number);
+
         servers.spawn(async move { rest_driver.serve().await.context("serving the rest driver") });
     }
 
@@ -428,8 +461,17 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
         bail!("starting memo: every driver is disabled, enable at least one of rest");
     }
 
-    while let Some(ended) = servers.join_next().await {
-        ended.context("joining a driver")??;
+    drop(stopped);
+
+    tokio::select! {
+        ended = every_server_ended(&mut servers) => ended?,
+        stopping = stop_signal() => {
+            stopping.context("waiting for the signal that stops memo")?;
+
+            if stop.send(()).is_ok() {
+                let _ = tokio::time::timeout(STOP_LIMIT, stop.closed()).await;
+            }
+        }
     }
 
     Ok(0)

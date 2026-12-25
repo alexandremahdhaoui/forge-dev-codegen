@@ -113,6 +113,16 @@ type driverPlan struct {
 	Fields      []fieldPlan
 	Settings    []string
 	Controllers []string
+	Drains      bool
+	Traces      bool
+}
+
+func (p plan) Drains() bool {
+	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.Drains })
+}
+
+func (p plan) Traces() bool {
+	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.Traces })
 }
 
 type requiredWhen struct {
@@ -383,6 +393,8 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 			Type:       typePath,
 			ConfigType: typePath + "Config",
 			EnabledVar: DriverEnabledKey(name),
+			Drains:     entry.Driver.Drains,
+			Traces:     entry.Driver.Traces,
 		}
 
 		for _, field := range sortedFieldNames(entry.Driver.Config) {
