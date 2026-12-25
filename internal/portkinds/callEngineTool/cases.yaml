@@ -31,7 +31,7 @@
                 answer "{\"content\":[],\"structuredContent\":{\"place\":\"${PWD##*/}\"}}"
                 ;;
               *'"name":"say"'*'"word":"hello"'*)
-                answer '{"content":[{"type":"text","text":"the word is hello"}]}'
+                answer '{"content":[{"type":"text","text":"the word is hello"}],"structuredContent":null}'
                 ;;
               *'"name":"refuse"'*)
                 answer '{"content":[{"type":"text","text":"the field word is missing"}],"isError":true}'

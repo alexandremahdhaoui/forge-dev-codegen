@@ -97,13 +97,18 @@ func contentOf(answer *mcp.CallToolResult) ([]byte, error) {
 		}
 	}
 
+	structured, err := json.Marshal(answer.StructuredContent)
+	if err != nil {
+		return nil, err
+	}
+
 	text := strings.Join(lines, "\n")
 
 	switch {
 	case answer.IsError && text != "":
 		return []byte(text), nil
-	case answer.StructuredContent != nil:
-		return json.Marshal(answer.StructuredContent)
+	case string(structured) != "null":
+		return structured, nil
 	case others > 0:
 		return nil, fmt.Errorf("%d parts of the answer are no text, and this port reads only text and structured content", others)
 	default:
