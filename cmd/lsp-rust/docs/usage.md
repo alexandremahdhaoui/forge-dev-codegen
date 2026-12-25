@@ -154,9 +154,12 @@ cannot run is an error, for example when a program is not installed.
 
 A search with `**` skips hidden directories, links to directories and cache
 directories. A cache directory contains the file `CACHEDIR.TAG`, like the
-directory `target` of cargo. A directory that cannot be read is a warning, and
-the command checks the other files. The command then reports no unknown name,
-because the directory can define the name.
+directory `target` of cargo.
+
+A directory that cannot be read is a warning. A file that cannot be read is an
+error for this file. The command checks all other files in both cases. An unknown
+name is then a warning, because the name may be defined in the part that cannot
+be read.
 
 The command does not read a kind of file that has only `match`, because no pattern
 finds such a file. `cli.yaml` cannot declare a command with the name `lint` or

@@ -23,7 +23,7 @@ layer-main = ["layer-adapter", "layer-controller", "layer-driver", "dep:anyhow",
 anyhow = { version = "1", optional = true }
 axum = { version = "0.8", optional = true }
 clap = { version = "4", optional = true }
-rust-lsp-common = { git = "https://github.com/alexandremahdhaoui/rust-lsp-common", rev = "06c78ee", optional = true }
+rust-lsp-common = { git = "https://github.com/alexandremahdhaoui/rust-lsp-common", rev = "dac17ae", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = { version = "3.1", optional = true }
 serde_json = "1"

@@ -176,7 +176,7 @@ func TestAToolWithoutTypedDocumentsReadsNoDocument(t *testing.T) {
 }
 
 func TestTheCrateOfTypedDocumentsNamesItsRevision(t *testing.T) {
-	want := `rust-lsp-common = { git = "https://github.com/alexandremahdhaoui/rust-lsp-common", rev = "06c78ee", optional = true }`
+	want := `rust-lsp-common = { git = "https://github.com/alexandremahdhaoui/rust-lsp-common", rev = "dac17ae", optional = true }`
 	if got := portsOfDocuments(t, "Menu").Crates()[0].Line(); got != want {
 		t.Errorf("the line for Cargo.toml is %s, want %s", got, want)
 	}
