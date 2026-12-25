@@ -88,8 +88,16 @@ struct {{ $a.Struct }}Claims {
 }
 
 struct KeyCache {
-    keys: Result<HashMap<String, Jwk>, Arc<reqwest::Error>>,
+    keys: Result<HashMap<String, Jwk>, FetchError>,
     next_fetch: Instant,
+}
+
+#[derive(Clone, Debug, thiserror::Error)]
+#[error("fetching the key set from the address in {setting}")]
+struct FetchError {
+    setting: &'static str,
+    #[source]
+    source: Arc<reqwest::Error>,
 }
 
 pub struct {{ $a.Struct }} {
@@ -123,7 +131,10 @@ impl {{ $a.Struct }} {
             let pause = fetched.as_ref().map_or(PAUSE_BETWEEN_FETCHES, |(_, lifetime)| *lifetime);
 
             *cache = KeyCache {
-                keys: fetched.map(|(keys, _)| keys).map_err(Arc::new),
+                keys: fetched.map(|(keys, _)| keys).map_err(|source| FetchError {
+                    setting: "{{ camel (printf "%s_jwks_url" $p.Snake) }}",
+                    source: Arc::new(source.without_url()),
+                }),
                 next_fetch: Instant::now() + pause,
             };
         }
