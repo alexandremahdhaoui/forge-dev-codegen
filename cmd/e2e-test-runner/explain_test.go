@@ -102,8 +102,8 @@ func TestExplainNamesWhatIsMissing(t *testing.T) {
 		names []string
 	}{
 		"explain takes the name of one case": {"../..", nil},
-		"no case has the name nobody in demo/lsp-rust/e2e/cases.yaml and demo/memo/e2e/cases.yaml": {"../..", []string{"nobody"}},
-		"no stage of forge.yaml uses the runner e2e-test-runner":                                   {projectWith(t, ""), []string{"nobody"}},
+		"no case has the name nobody in demo/lsp-rust/e2e/cases.yaml and demo/desk/e2e/cases.yaml and demo/memo/e2e/cases.yaml": {"../..", []string{"nobody"}},
+		"no stage of forge.yaml uses the runner e2e-test-runner":                                                                {projectWith(t, ""), []string{"nobody"}},
 		"reading the stages: ": {"docs", []string{"nobody"}},
 	} {
 		err := runExplain(test.names, test.root, &strings.Builder{})
