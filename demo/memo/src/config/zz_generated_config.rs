@@ -582,14 +582,15 @@ impl MemoPreviewConfig {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: Vec<String> = Vec::new();
-        pairs.push("\"apiToken\":\"hidden\"".to_string());
-        pairs.push(format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)));
-        pairs.push(format!("{}:\"{}\"", "\"mood\"", json_escape(self.mood.as_str())));
-        pairs.push(format!("{}:\"{}\"", "\"stateDir\"", json_escape(&self.state_dir)));
-        pairs.push(format!("{}:{}", "\"tags\"", json_list(&self.tags)));
-        pairs.push(format!("{}:\"{}\"", "\"text\"", json_escape(&self.text)));
-        pairs.push(format!("{}:\"{}\"", "\"title\"", json_escape(&self.title)));
+        let mut pairs: [String; 7] = [
+            "\"apiToken\":\"hidden\"".to_string(),
+            format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)),
+            format!("{}:\"{}\"", "\"mood\"", json_escape(self.mood.as_str())),
+            format!("{}:\"{}\"", "\"stateDir\"", json_escape(&self.state_dir)),
+            format!("{}:{}", "\"tags\"", json_list(&self.tags)),
+            format!("{}:\"{}\"", "\"text\"", json_escape(&self.text)),
+            format!("{}:\"{}\"", "\"title\"", json_escape(&self.title)),
+        ];
         pairs.sort();
 
         // Built by hand rather than with format! so the generator never has to
@@ -760,13 +761,14 @@ impl MemoShowConfig {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: Vec<String> = Vec::new();
-        pairs.push(format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)));
-        pairs.push(format!("{}:{}", "\"memo_memory_capacity\"", self.memo_memory_capacity));
-        pairs.push(format!("{}:\"{}\"", "\"memo_sqlite_path\"", json_escape(&self.memo_sqlite_path)));
-        pairs.push(format!("{}:\"{}\"", "\"memo_store\"", json_escape(&self.memo_store)));
-        pairs.push(format!("{}:\"{}\"", "\"stateDir\"", json_escape(&self.state_dir)));
-        pairs.push(format!("{}:\"{}\"", "\"title\"", json_escape(&self.title)));
+        let mut pairs: [String; 6] = [
+            format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)),
+            format!("{}:{}", "\"memo_memory_capacity\"", self.memo_memory_capacity),
+            format!("{}:\"{}\"", "\"memo_sqlite_path\"", json_escape(&self.memo_sqlite_path)),
+            format!("{}:\"{}\"", "\"memo_store\"", json_escape(&self.memo_store)),
+            format!("{}:\"{}\"", "\"stateDir\"", json_escape(&self.state_dir)),
+            format!("{}:\"{}\"", "\"title\"", json_escape(&self.title)),
+        ];
         pairs.sort();
 
         // Built by hand rather than with format! so the generator never has to
@@ -952,14 +954,15 @@ impl MemoWriteConfig {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: Vec<String> = Vec::new();
-        pairs.push("\"apiToken\":\"hidden\"".to_string());
-        pairs.push(format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)));
-        pairs.push(format!("{}:\"{}\"", "\"mood\"", json_escape(self.mood.as_str())));
-        pairs.push(format!("{}:\"{}\"", "\"stateDir\"", json_escape(&self.state_dir)));
-        pairs.push(format!("{}:{}", "\"tags\"", json_list(&self.tags)));
-        pairs.push(format!("{}:\"{}\"", "\"text\"", json_escape(&self.text)));
-        pairs.push(format!("{}:\"{}\"", "\"title\"", json_escape(&self.title)));
+        let mut pairs: [String; 7] = [
+            "\"apiToken\":\"hidden\"".to_string(),
+            format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)),
+            format!("{}:\"{}\"", "\"mood\"", json_escape(self.mood.as_str())),
+            format!("{}:\"{}\"", "\"stateDir\"", json_escape(&self.state_dir)),
+            format!("{}:{}", "\"tags\"", json_list(&self.tags)),
+            format!("{}:\"{}\"", "\"text\"", json_escape(&self.text)),
+            format!("{}:\"{}\"", "\"title\"", json_escape(&self.title)),
+        ];
         pairs.sort();
 
         // Built by hand rather than with format! so the generator never has to
@@ -1127,12 +1130,13 @@ impl MemoServeConfig {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: Vec<String> = Vec::new();
-        pairs.push(format!("{}:{}", "\"driver_rest\"", self.driver_rest));
-        pairs.push(format!("{}:{}", "\"memo_memory_capacity\"", self.memo_memory_capacity));
-        pairs.push(format!("{}:\"{}\"", "\"memo_sqlite_path\"", json_escape(&self.memo_sqlite_path)));
-        pairs.push(format!("{}:\"{}\"", "\"memo_store\"", json_escape(&self.memo_store)));
-        pairs.push(format!("{}:\"{}\"", "\"rest_addr\"", json_escape(&self.rest_addr)));
+        let mut pairs: [String; 5] = [
+            format!("{}:{}", "\"driver_rest\"", self.driver_rest),
+            format!("{}:{}", "\"memo_memory_capacity\"", self.memo_memory_capacity),
+            format!("{}:\"{}\"", "\"memo_sqlite_path\"", json_escape(&self.memo_sqlite_path)),
+            format!("{}:\"{}\"", "\"memo_store\"", json_escape(&self.memo_store)),
+            format!("{}:\"{}\"", "\"rest_addr\"", json_escape(&self.rest_addr)),
+        ];
         pairs.sort();
 
         // Built by hand rather than with format! so the generator never has to

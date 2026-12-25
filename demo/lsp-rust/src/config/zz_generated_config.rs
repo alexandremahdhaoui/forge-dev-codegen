@@ -340,8 +340,9 @@ impl MenuDishesConfig {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: Vec<String> = Vec::new();
-        pairs.push(format!("{}:\"{}\"", "\"archiveDir\"", json_escape(&self.archive_dir)));
+        let mut pairs: [String; 1] = [
+            format!("{}:\"{}\"", "\"archiveDir\"", json_escape(&self.archive_dir)),
+        ];
         pairs.sort();
 
         // Built by hand rather than with format! so the generator never has to
@@ -417,8 +418,9 @@ impl MenuGuestsConfig {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: Vec<String> = Vec::new();
-        pairs.push(format!("{}:\"{}\"", "\"menuDir\"", json_escape(&self.menu_dir)));
+        let mut pairs: [String; 1] = [
+            format!("{}:\"{}\"", "\"menuDir\"", json_escape(&self.menu_dir)),
+        ];
         pairs.sort();
 
         // Built by hand rather than with format! so the generator never has to
@@ -510,9 +512,10 @@ impl MenuLspConfig {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: Vec<String> = Vec::new();
-        pairs.push(format!("{}:\"{}\"", "\"handles\"", json_escape(&self.handles)));
-        pairs.push(format!("{}:\"{}\"", "\"menuDir\"", json_escape(&self.menu_dir)));
+        let mut pairs: [String; 2] = [
+            format!("{}:\"{}\"", "\"handles\"", json_escape(&self.handles)),
+            format!("{}:\"{}\"", "\"menuDir\"", json_escape(&self.menu_dir)),
+        ];
         pairs.sort();
 
         // Built by hand rather than with format! so the generator never has to
@@ -604,9 +607,10 @@ impl MenuLintConfig {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: Vec<String> = Vec::new();
-        pairs.push(format!("{}:\"{}\"", "\"menuDir\"", json_escape(&self.menu_dir)));
-        pairs.push(format!("{}:\"{}\"", "\"projectDir\"", json_escape(&self.project_dir)));
+        let mut pairs: [String; 2] = [
+            format!("{}:\"{}\"", "\"menuDir\"", json_escape(&self.menu_dir)),
+            format!("{}:\"{}\"", "\"projectDir\"", json_escape(&self.project_dir)),
+        ];
         pairs.sort();
 
         // Built by hand rather than with format! so the generator never has to

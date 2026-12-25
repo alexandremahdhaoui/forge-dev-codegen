@@ -44,6 +44,7 @@ func Cell() portkinds.CommandCell {
 			{Kind: "readFile", Settings: home},
 			{Kind: "readTypedDocuments", Settings: map[string]string{"directory": "homeDir", "schema": Schema}},
 			{Kind: "readCronTable", Settings: crontab},
+			{Kind: "readProgramOutput", Settings: map[string]string{"program": "shellProgram"}},
 			{Kind: "writeFile", Settings: home},
 			{Kind: "writeManagedFile", Settings: home},
 			{Kind: "removeManagedFile", Settings: home},
