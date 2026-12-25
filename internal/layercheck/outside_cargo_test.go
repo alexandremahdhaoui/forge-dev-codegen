@@ -87,6 +87,18 @@ func TestAnAdapterReachesOutsideAndACleanCratePasses(t *testing.T) {
 	}
 }
 
+func TestABuildScriptAndTheCodeThatItWritesMayReadFiles(t *testing.T) {
+	failures, err := Check(context.Background(), crateWithDirectories(t, map[string]string{
+		"build.rs": "fn main() {\n    let code = \"pub fn made() -> bool {\\n    std::fs::read(\\\"/etc/hosts\\\").is_ok()\\n}\\n\";\n" +
+			"    let place = std::path::Path::new(&std::env::var(\"OUT_DIR\").unwrap()).join(\"made.rs\");\n" +
+			"    std::fs::write(&place, code).unwrap();\n    std::fs::read(&place).unwrap();\n}\n",
+		"src/driver/tray/mod.rs": "use std::include as part;\n\npart!(concat!(env!(\"OUT_DIR\"), \"/made.rs\"));\n",
+	}))
+	if err != nil || len(failures) != 0 {
+		t.Fatalf("the code of a build script is refused: %v %+v", err, failures)
+	}
+}
+
 func TestOnlyAPortReadsAFileOrStartsAProgram(t *testing.T) {
 	const (
 		reads  = "pub fn planted() -> bool {\n    std::fs::read(\"/etc/hosts\").is_ok()\n}\n"
@@ -199,6 +211,7 @@ func TestAFlagThatHidesEveryCallIsRefusedByName(t *testing.T) {
 	for name, test := range map[string]struct{ variable, file, want string }{
 		"a variable":          {variable: "RUSTFLAGS", want: "the variable RUSTFLAGS sets --cap-lints to allow"},
 		"a file of the crate": {file: ".cargo/config.toml", want: ".cargo/config.toml sets --cap-lints to allow"},
+		"a file above":        {file: "../.cargo/config.toml", want: ".cargo/config.toml sets --cap-lints to allow"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := map[string]string{"src/util/text.rs": "pub fn planted() -> bool {\n    std::fs::read(\"/etc/hosts\").is_ok()\n}\n"}

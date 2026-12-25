@@ -127,8 +127,8 @@ func outsideRun(crate cargocrate.Crate) (cargoRun, error) {
 	return run, nil
 }
 
-func (m message) isOf(lint string) bool {
-	return m.Message.Code != nil && strings.HasPrefix(m.Message.Code.Code, lint) && len(m.Message.Spans) > 0
+func (m message) isOf(crate cargocrate.Crate, lint string) bool {
+	return m.isLintOf(crate) && strings.HasPrefix(m.Message.Code.Code, lint) && len(m.Message.Spans) > 0
 }
 
 func (s readSpan) fileIn(crate cargocrate.Crate) string {
@@ -153,7 +153,7 @@ func (s readSpan) inTheSourceOf(crate cargocrate.Crate) readSpan {
 }
 
 func restOfALoadedFile(crate cargocrate.Crate, read message) string {
-	if !read.isOf(ignoredRest) {
+	if !read.isOf(crate, ignoredRest) {
 		return ""
 	}
 
@@ -163,7 +163,7 @@ func restOfALoadedFile(crate cargocrate.Crate, read message) string {
 }
 
 func wrongCall(crate cargocrate.Crate, read message, ofFiles []string) string {
-	if !read.isOf(disallowed) {
+	if !read.isOf(crate, disallowed) {
 		return ""
 	}
 
