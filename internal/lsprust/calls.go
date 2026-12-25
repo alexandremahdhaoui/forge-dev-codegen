@@ -15,7 +15,7 @@
 package lsprust
 
 import (
-	"errors"
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -54,6 +54,8 @@ var (
 		{name: namesEvent, function: "names", answer: "Name", message: names},
 	}
 
+	action = event{answer: "Target"}
+
 	text  = wire.Shape{Kind: controllers.String}
 	place = []wire.Field{number("line"), number("column"), number("endColumn")}
 
@@ -64,11 +66,16 @@ var (
 )
 
 func (e event) needs() controllers.Shape {
-	if e.answer == "" {
-		return controllers.Shape{Kind: controllers.Boolean}
-	}
+	one := controllers.Shape{Kind: controllers.Named, Type: e.answer}
 
-	return controllers.Shape{Kind: controllers.List, Item: &controllers.Shape{Kind: controllers.Named, Type: e.answer}}
+	switch {
+	case e.answer == "":
+		return controllers.Shape{Kind: controllers.Boolean}
+	case e.message == "":
+		return one
+	default:
+		return controllers.Shape{Kind: controllers.List, Item: &one}
+	}
 }
 
 type eventView struct {
@@ -76,6 +83,13 @@ type eventView struct {
 	Answer   string
 	Message  string
 	Calls    []callView
+}
+
+type actionView struct {
+	callView
+
+	Name        string
+	Description string
 }
 
 type callView struct {
@@ -103,6 +117,7 @@ func messagesIn(module string) map[string]wire.Message {
 
 	add("Finding", slices.Concat([]wire.Field{word("path")}, place, []wire.Field{word("rule"), word("message")})...)
 	add("Name", slices.Concat([]wire.Field{word("set"), word("name"), word("path")}, place)...)
+	add("Target", slices.Concat([]wire.Field{word("path")}, place)...)
 
 	for _, e := range events {
 		if e.answer == "" {
@@ -149,13 +164,29 @@ func eventsOf(s spec, program controllers.Spec, converter *wire.Converter) ([]ev
 		}
 	}
 
-	if len(called) == 0 {
-		return nil, nil, errors.New("reading lsp.yaml: no document names a method below calls, add check or names to one of them")
+	return views, called, nil
+}
+
+func actionsOf(s spec, program controllers.Spec, converter *wire.Converter) ([]actionView, []string, error) {
+	called := []string{}
+	views := []actionView{}
+
+	for _, kind := range s.names() {
+		actions := s.Documents[kind].Actions
+
+		for _, name := range slices.Sorted(maps.Keys(actions)) {
+			call, err := callOf(action, actions[name].Calls, program, converter)
+			if err != nil {
+				return nil, nil, fmt.Errorf("reading lsp.yaml: documents.%s.actions.%s.calls: %w", kind, name, err)
+			}
+
+			call.Kind = kind
+			views = append(views, actionView{callView: call, Name: name, Description: actions[name].Description})
+			called = append(called, actions[name].Calls)
+		}
 	}
 
-	slices.Sort(called)
-
-	return views, slices.Compact(called), nil
+	return views, called, nil
 }
 
 func checkEvents(calls map[string]string) error {
@@ -200,12 +231,17 @@ func callOf(e event, name string, program controllers.Spec, converter *wire.Conv
 		return call, nil
 	}
 
-	answer, _ := program.Type(method.Answer.Item.Type)
+	item := method.Answer
+	if item.Kind == controllers.List {
+		item = item.Item
+	}
+
+	answer, _ := program.Type(item.Type)
 	if err := checkFields(answer, converter.Messages[e.answer].Fields); err != nil {
 		return callView{}, err
 	}
 
-	call.Answer, err = converter.Answer("answer", *method.Answer, nil, e.message, fault)
+	call.Answer, err = converter.Answer("answer", *method.Answer, nil, cmp.Or(e.message, e.answer), fault)
 
 	return call, err
 }

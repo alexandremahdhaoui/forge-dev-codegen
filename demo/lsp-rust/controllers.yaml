@@ -23,6 +23,11 @@ types:
     line: integer
     column: integer
     endColumn: integer
+  Target:
+    path: string
+    line: integer
+    column: integer
+    endColumn: integer
 controllers:
   Menu:
     ports:
@@ -37,6 +42,9 @@ controllers:
       isCopy:
         input: Document
         answer: boolean
+      sourceOfCopy:
+        input: Document
+        answer: Target
       warnInCopy:
         input: Document
         answer:

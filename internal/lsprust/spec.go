@@ -37,9 +37,22 @@ type declared struct {
 }
 
 type fileKind struct {
-	Files  []string          `json:"files"`
-	Schema string            `json:"schema"`
-	Calls  map[string]string `json:"calls"`
+	declaredKind
+
+	Actions map[string]declaredAction
+}
+
+type declaredKind struct {
+	Files    []string                   `json:"files"`
+	FileType string                     `json:"fileType"`
+	Schema   string                     `json:"schema"`
+	Calls    map[string]string          `json:"calls"`
+	Declared map[string]json.RawMessage `json:"actions"`
+}
+
+type declaredAction struct {
+	Description string `json:"description"`
+	Calls       string `json:"calls"`
 }
 
 type openapi struct {
@@ -48,7 +61,10 @@ type openapi struct {
 	} `json:"components"`
 }
 
-var documentName = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
+var (
+	documentName = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
+	typeOfNeovim = regexp.MustCompile(`^[a-z0-9_-]+$`)
+)
 
 func parseSpec(doc, described []byte) (spec, error) {
 	s, err := decode(doc)
@@ -85,15 +101,49 @@ func decode(doc []byte) (spec, error) {
 			return spec{}, fmt.Errorf("documents.%s: the name is not camel case", name)
 		}
 
-		kind := fileKind{}
-		if err := configgen.Decode(d.Documents[name], &kind); err != nil {
-			return spec{}, fmt.Errorf("documents.%s: %w", name, err)
+		kind, err := decodeKind(d.Documents[name])
+		if err != nil {
+			return spec{}, fmt.Errorf("documents.%s%w", name, err)
 		}
 
 		s.Documents[name] = kind
 	}
 
 	return s, nil
+}
+
+func decodeKind(raw json.RawMessage) (fileKind, error) {
+	kind := fileKind{Actions: map[string]declaredAction{}}
+	if err := configgen.Decode(raw, &kind.declaredKind); err != nil {
+		return fileKind{}, fmt.Errorf(": %w", err)
+	}
+
+	if kind.Declared != nil && len(kind.Declared) == 0 {
+		return fileKind{}, errors.New(": actions is empty, remove the key")
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(kind.Declared)) {
+		if !documentName.MatchString(name) {
+			return fileKind{}, fmt.Errorf(".actions.%s: the name is not camel case", name)
+		}
+
+		a := declaredAction{}
+		if err := configgen.Decode(kind.Declared[name], &a); err != nil {
+			return fileKind{}, fmt.Errorf(".actions.%s: %w", name, err)
+		}
+
+		if a.Description == "" {
+			return fileKind{}, fmt.Errorf(".actions.%s: description is missing, the editor shows this text in its menu", name)
+		}
+
+		if a.Calls == "" {
+			return fileKind{}, fmt.Errorf(".actions.%s: calls is missing, name the method that answers the place to open, such as calls: Menu.sourceOfCopy", name)
+		}
+
+		kind.Actions[name] = a
+	}
+
+	return kind, nil
 }
 
 func (s spec) names() []string { return slices.Sorted(maps.Keys(s.Documents)) }
@@ -109,10 +159,19 @@ func (s spec) check(described []byte) error {
 	}
 
 	ownerOf := map[string]string{}
+	ownerOfAction := map[string]string{}
 
 	for _, name := range s.names() {
 		if err := s.Documents[name].check(name, schemas, ownerOf); err != nil {
 			return fmt.Errorf("documents.%s: %w", name, err)
+		}
+
+		for _, action := range slices.Sorted(maps.Keys(s.Documents[name].Actions)) {
+			if owner, taken := ownerOfAction[action]; taken {
+				return fmt.Errorf("documents.%s.actions.%s: documents.%s declares the same action, give each action its own name", name, action, owner)
+			}
+
+			ownerOfAction[action] = name
 		}
 	}
 
@@ -146,8 +205,10 @@ func (k fileKind) check(name string, schemas []string, ownerOf map[string]string
 	}
 
 	switch {
-	case k.Schema == "" && k.Calls[checkEvent] == "" && k.Calls[checkOnSaveEvent] == "":
-		return errors.New("schema, calls.check and calls.checkOnSave are missing, so the server would check nothing")
+	case k.FileType != "" && !typeOfNeovim.MatchString(k.FileType):
+		return fmt.Errorf("fileType is %q, a type of Neovim holds small letters, digits, - and _", k.FileType)
+	case k.Schema == "" && k.Calls[checkEvent] == "" && k.Calls[checkOnSaveEvent] == "" && len(k.Actions) == 0:
+		return errors.New("schema, calls.check, calls.checkOnSave and actions are missing, so the server would do nothing")
 	case k.Schema == "":
 		return nil
 	case len(schemas) == 0:

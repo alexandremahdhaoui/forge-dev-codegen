@@ -46,6 +46,10 @@ documents:
     calls:
       match: Menu.isCopy
       check: Menu.warnInCopy
+    actions:
+      openSource:
+        description: Open the source file
+        calls: Menu.sourceOfCopy
 ```
 
 | Key | Meaning |
@@ -54,10 +58,13 @@ documents:
 | `files` | patterns for file names below the root of the project. `*` stands for any text inside one name |
 | `schema` | the schema of the OpenAPI document that describes the files |
 | `calls` | the controller method behind each event of the editor |
+| `actions` | the commands that the editor offers in its menu for a file. `description` is the text in the menu, and `calls` names the method |
 
 A kind of file needs `files` or the event `match`. A kind of file without
-`schema` needs the event `check` or `checkOnSave`, because the server would check
-nothing without them.
+`schema` needs the event `check`, the event `checkOnSave` or an action, because
+the server would do nothing without them. Each action has its own name in the
+whole document. The method of an action answers one place with the fields `path`,
+`line`, `column` and `endColumn`, and the editor opens this place.
 
 | Event | When the server calls the method | Answer |
 |---|---|---|

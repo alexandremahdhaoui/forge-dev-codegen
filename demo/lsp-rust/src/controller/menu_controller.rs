@@ -4,6 +4,7 @@ use crate::types::finding::Finding;
 use crate::types::guest::Guest;
 use crate::types::name::Name;
 use crate::types::run::ReadFile;
+use crate::types::target::Target;
 
 const GUESTS: &str = "guests.txt";
 
@@ -21,6 +22,15 @@ impl MenuController for MenuControllerImpl {
             rule: "copy".to_string(),
             message: "this file is a copy, change menu.yaml".to_string(),
         }])
+    }
+
+    fn source_of_copy(&self, input: Document) -> Result<Target, ControllerError> {
+        Ok(Target {
+            path: input.path.trim_end_matches(".copy").to_string(),
+            line: 1,
+            column: 1,
+            end_column: 1,
+        })
     }
 
     fn check_prices(&self, input: Document) -> Result<Vec<Finding>, ControllerError> {

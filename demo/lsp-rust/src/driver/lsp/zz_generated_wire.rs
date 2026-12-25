@@ -61,6 +61,26 @@ impl From<Name> for document::Name {
     }
 }
 
+pub struct Target {
+    pub path: String,
+    pub line: usize,
+    pub column: usize,
+    pub end_column: usize,
+}
+
+impl From<Target> for document::Target {
+    fn from(v: Target) -> Self {
+        Self {
+            path: v.path,
+            place: document::Place {
+                line: v.line,
+                column: v.column,
+                end_column: v.end_column,
+            },
+        }
+    }
+}
+
 impl TryFrom<crate::types::finding::Finding> for crate::driver::lsp::zz_generated_wire::Finding {
     type Error = String;
 
@@ -84,6 +104,20 @@ impl TryFrom<crate::types::name::Name> for crate::driver::lsp::zz_generated_wire
         Ok(Self {
             set: v.set,
             name: v.name,
+            path: v.path,
+            line: usize::try_from(v.line).map_err(|_| "the number is out of range".to_string()).map_err(|cause| format!("line: {cause}"))?,
+            column: usize::try_from(v.column).map_err(|_| "the number is out of range".to_string()).map_err(|cause| format!("column: {cause}"))?,
+            end_column: usize::try_from(v.end_column).map_err(|_| "the number is out of range".to_string()).map_err(|cause| format!("endColumn: {cause}"))?,
+        })
+    }
+}
+
+
+impl TryFrom<crate::types::target::Target> for crate::driver::lsp::zz_generated_wire::Target {
+    type Error = String;
+
+    fn try_from(v: crate::types::target::Target) -> Result<Self, String> {
+        Ok(Self {
             path: v.path,
             line: usize::try_from(v.line).map_err(|_| "the number is out of range".to_string()).map_err(|cause| format!("line: {cause}"))?,
             column: usize::try_from(v.column).map_err(|_| "the number is out of range".to_string()).map_err(|cause| format!("column: {cause}"))?,

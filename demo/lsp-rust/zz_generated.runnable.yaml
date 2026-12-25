@@ -36,6 +36,7 @@ files:
   - src/types/zz_generated_menu_ports.rs
   - src/types/zz_generated_name.rs
   - src/types/zz_generated_run.rs
+  - src/types/zz_generated_target.rs
   - zz_generated_clippy.toml
   - zz_generated_config_spec.yaml
   - src/config/zz_generated_config.rs

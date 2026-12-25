@@ -188,5 +188,11 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 		"the value many is no integer, write a number without quotes, such as 1", "caviar has no price")
 	e.opens("weeks/one.yaml", "monday: soup\ncook: Bob\n", `the guest "Bob" is unknown, the guests are Ada`)
 	e.opens("menu.yaml.copy", "dishes: {}\n", "this file is a copy, change menu.yaml")
+	e.send(map[string]any{"id": 3, "method": "workspace/executeCommand", "params": map[string]any{
+		"command": "openSource", "arguments": []any{e.root + "/menu.yaml.copy"},
+	}})
+	e.wait("the source of the copy", func(m message) bool {
+		return m.Method == "window/showDocument" && m.Params.URI == e.root+"/menu.yaml"
+	})
 	e.end()
 }
