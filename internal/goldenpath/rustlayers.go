@@ -275,6 +275,7 @@ var hiddenCodeRe = regexp.MustCompile(strings.Join([]string{
 	`\b(?:std|core)\s*::\s*(?:r#)?(` + cfgWord + `)\b`,
 	`\buse\b[^;]*\b(?:std|core)\b[^;]*\b(` + cfgWord + `)\b`,
 	`\b(include\s*!)`,
+	`\b(incomplete_include)\b`,
 	`\buse\s+[^;]*\b(include)\b`,
 	`\b((?:std|core)\s+as)\b`,
 }, "|"))

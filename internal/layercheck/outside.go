@@ -35,6 +35,7 @@ const (
 	workOfAPort           = "a port of the kind "
 	windowsTarget         = "x86_64-pc-windows-gnu"
 	disallowed            = "clippy::disallowed_"
+	ignoredRest           = "incomplete_include"
 )
 
 var (
@@ -54,6 +55,7 @@ func outsideRun(crate cargocrate.Crate) (cargoRun, error) {
 			"clippy", "--lib", "--no-default-features",
 			"--features", rustlayers.Name(rustlayers.Adapter) + "," + rustlayers.Name(rustlayers.Driver),
 		}, ownPlace(crate, "outside")...),
+		lints: []string{"--force-warn", ignoredRest},
 	}
 
 	for _, list := range []string{"methods", "types", "macros"} {
@@ -66,7 +68,7 @@ func outsideRun(crate cargocrate.Crate) (cargoRun, error) {
 	}
 
 	run := cargoRun{forms: []cargoForm{form}, refused: func(read message) string {
-		return cmp.Or(compilerError(crate, read), wrongCall(crate, read, ofFiles))
+		return cmp.Or(compilerError(crate, read), restOfALoadedFile(crate, read), wrongCall(crate, read, ofFiles))
 	}}
 
 	if windowsModuleRe.Match(adapters) {
@@ -77,19 +79,38 @@ func outsideRun(crate cargocrate.Crate) (cargoRun, error) {
 	return run, nil
 }
 
+func (m message) placeOf(crate cargocrate.Crate, lint string) (string, int) {
+	if m.Message.Code == nil || !strings.HasPrefix(m.Message.Code.Code, lint) || len(m.Message.Spans) == 0 {
+		return "", 0
+	}
+
+	file := m.Message.Spans[0].File
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(crate.WorkspaceRoot, file)
+	}
+
+	if relative, err := filepath.Rel(crate.Directory(), file); err == nil {
+		file = relative
+	}
+
+	return filepath.ToSlash(file), m.Message.Spans[0].Line
+}
+
+func restOfALoadedFile(crate cargocrate.Crate, read message) string {
+	file, line := read.placeOf(crate, ignoredRest)
+	if file == "" {
+		return ""
+	}
+
+	return fmt.Sprintf("%s:%d: the compiler loads this file and ignores the rest after the first value, remove the rest", file, line)
+}
+
 func wrongCall(crate cargocrate.Crate, read message, ofFiles []string) string {
-	if read.Message.Code == nil || !strings.HasPrefix(read.Message.Code.Code, disallowed) || len(read.Message.Spans) == 0 {
+	file, line := read.placeOf(crate, disallowed)
+	if file == "" {
 		return ""
 	}
 
-	span := read.Message.Spans[0]
-
-	file, err := filepath.Rel(crate.Directory(), filepath.Join(crate.WorkspaceRoot, span.File))
-	if err != nil {
-		return ""
-	}
-
-	file = filepath.ToSlash(file)
 	reason := ""
 
 	for _, note := range read.Message.Children {
@@ -117,7 +138,7 @@ func wrongCall(crate cargocrate.Crate, read message, ofFiles []string) string {
 		return read.Message.Rendered
 	}
 
-	return fmt.Sprintf("%s:%d: %s, %s, declare the port in controllers.yaml and call it in a controller", file, span.Line, name, reason)
+	return fmt.Sprintf("%s:%d: %s, %s, declare the port in controllers.yaml and call it in a controller", file, line, name, reason)
 }
 
 func isGenerated(crate cargocrate.Crate, file string) bool {

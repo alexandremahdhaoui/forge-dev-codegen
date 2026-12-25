@@ -119,15 +119,23 @@ func TestAProgramWithoutACrateOfItsMainIsRefusedByName(t *testing.T) {
 }
 
 func TestAToolWithAStoreAndWithoutAServerNeedsTokio(t *testing.T) {
-	root := copyOfTheTool(t, [3]string{"wiring.yaml", "enabled: true", "enabled: false"})
+	root := copyOfTheTool(t)
+	change(t, root, "wiring.yaml", "drivers:\n  rest:\n    enabled: true\n", "")
+	change(t, root, "forge-dev.yaml", "    - driver/rest\n", "")
+	change(t, root, "controllers.yaml", "  Memo:\n    ports:\n      - MemoStore\n    methods:\n      create:\n        input: Memo\n        answer: Memo\n", "")
 
-	if _, err := programtest.GenerateRoot(t, root); err != nil {
+	files, err := programtest.GenerateRoot(t, root)
+	if err != nil {
 		t.Fatal(err)
+	}
+
+	if main := files[mainOfTheTool]; !strings.Contains(main, "MemoSqlite") || strings.Contains(main, "run_serve") {
+		t.Fatalf("the tool needs a store and no server\n%s", main)
 	}
 
 	change(t, root, "Cargo.toml", "\ntokio = ", "\nother = ")
 
-	_, err := programtest.GenerateRoot(t, root)
+	_, err = programtest.GenerateRoot(t, root)
 	if err == nil || !strings.Contains(err.Error(), "main needs the crates anyhow, tokio, and ") || !strings.Contains(err.Error(), "names no tokio") {
 		t.Errorf("without tokio: got %v", err)
 	}

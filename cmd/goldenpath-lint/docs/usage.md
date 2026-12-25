@@ -92,7 +92,7 @@ The engine layer-check compiles each layer without the layers that it must not k
 |---|---|
 | `rust-dependency-without-layer` | a dependency that is not optional, and a test dependency that repeats an optional dependency |
 | `rust-layer-feature` | a layer feature that is missing, that turns on a wrong layer, or that lists a crate for the types, the ports or the controllers, and every other feature that names a layer |
-| `rust-hidden-code` | a `cfg` other than `cfg(test)`, a macro that builds an attribute from pieces, a `path` attribute, an `include!`, an import of `include` and another name for `std` or `core` in a layer. The generated `src/adapter/mod.rs` may choose an adapter by operating system. A generated adapter may hold a block with `cfg(unix)`, because the check runs on Linux and reads this block |
+| `rust-hidden-code` | a `cfg` other than `cfg(test)`, a macro that builds an attribute from pieces, a `path` attribute, an `include!`, an import of `include`, the name of the lint `incomplete_include` and another name for `std` or `core` in a layer. The generated `src/adapter/mod.rs` may choose an adapter by operating system. A generated adapter may hold a block with `cfg(unix)`, because the check runs on Linux and reads this block |
 | `rust-clippy-link` | a `clippy.toml` that is not a symbolic link to `zz_generated_clippy.toml` |
 | `rust-module-root` | anything but `mod` lines and lint attributes in `src/lib.rs` and in the `mod.rs` of a layer |
 | `rust-library-root` | a `path` under `[lib]` that starts the library in another file than `src/lib.rs`, because this file would have no features for the layers |

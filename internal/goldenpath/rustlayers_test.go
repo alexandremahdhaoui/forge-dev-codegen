@@ -212,6 +212,13 @@ func TestARuleRefusesEveryWayAroundTheLayerCheck(t *testing.T) {
 			message: `line 19 hides code from the layer check with "include", a layer allows only cfg(test)`,
 		},
 		{
+			name:    "an included file with a rest that the compiler ignores",
+			file:    adapterFile,
+			change:  adding("#[allow(incomplete_include)]\npub fn quiet() {}"),
+			rule:    "rust-hidden-code",
+			message: `line 19 hides code from the layer check with "incomplete_include", a layer allows only cfg(test)`,
+		},
+		{
 			name:    "another name of the standard library",
 			file:    adapterFile,
 			change:  adding("use std as quiet;"),
