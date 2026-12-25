@@ -14,10 +14,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::port::failure::ReadError;
+use crate::port::failure::Cause;
 use crate::types::run::TypedDocument;
 
 #[cfg_attr(test, mockall::automock)]
 pub trait ArchiveReads: Send + Sync {
-    fn read_typed_documents_in_archive_dir(&self) -> Result<Vec<TypedDocument<crate::types::menu::Menu>>, ReadError>;
+    fn read_typed_documents_in_archive_dir(&self) -> Result<Vec<TypedDocument<crate::types::menu::Menu>>, Cause>;
 }

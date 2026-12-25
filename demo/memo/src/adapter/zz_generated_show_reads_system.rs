@@ -16,7 +16,7 @@
 
 use crate::adapter::read_file;
 use crate::port::show_reads::ShowReads;
-use crate::port::failure::ReadError;
+use crate::port::failure::Cause;
 use crate::types::show_ports::ShowSettings;
 use crate::types::run::{FileContent, ReadFile};
 
@@ -31,10 +31,7 @@ impl ShowReadsSystem {
 }
 
 impl ShowReads for ShowReadsSystem {
-    fn read_file_in_memo_dir(&self, request: ReadFile) -> Result<Option<FileContent>, ReadError> {
-        read_file::read(&self.settings.memo_dir, &request).map_err(|source| ReadError {
-            function: "read_file_in_memo_dir".to_string(),
-            source,
-        })
+    fn read_file_in_memo_dir(&self, request: ReadFile) -> Result<Option<FileContent>, Cause> {
+        read_file::read(&self.settings.memo_dir, &request)
     }
 }

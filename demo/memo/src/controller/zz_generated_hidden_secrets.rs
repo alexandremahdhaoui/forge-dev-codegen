@@ -25,6 +25,8 @@ use crate::types::memo::Memo;
 use crate::types::title::Title;
 use crate::types::write_ports::WriteChanges;
 
+use super::zz_generated_controller_error::escaped;
+
 const SHORTEST_LINE: usize = 8;
 
 #[derive(Clone, Default)]
@@ -41,6 +43,7 @@ impl HiddenSecrets {
                 let quoted = format!("{part:?}");
 
                 texts.push(quoted[1..quoted.len() - 1].to_string());
+                texts.push(escaped(part));
                 texts.push(printable(part));
                 texts.push(part.to_string());
             }

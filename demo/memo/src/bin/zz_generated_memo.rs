@@ -47,14 +47,14 @@ static PROGRAM: Program = Program {
             value: "FILE",
             switch: false,
             secret: false,
-            help: "File that holds values for the parameters [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]",
+            help: "Path to the config file [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]",
         },
         Flag {
             name: "home-dir",
             value: "DIRECTORY",
             switch: false,
             secret: false,
-            help: "Home directory of the user [env: HOME] [required by the commands that use it]",
+            help: "Home directory of the user [env: HOME] [required by some commands]",
         },
         Flag {
             name: "memo-dir",
@@ -97,7 +97,7 @@ static PROGRAM: Program = Program {
             value: "TEXT",
             switch: false,
             secret: false,
-            help: "Words that help to find the memo [repeat the flag for more entries] [env: MEMO_TAGS] [default: empty]",
+            help: "Words that help to find the memo [can be repeated] [env: MEMO_TAGS]",
         },
         Flag {
             name: "text",
@@ -186,7 +186,7 @@ static PROGRAM: Program = Program {
             value: "TEXT",
             switch: false,
             secret: false,
-            help: "Words that help to find the memo [repeat the flag for more entries] [env: MEMO_TAGS] [default: empty]",
+            help: "Words that help to find the memo [can be repeated] [env: MEMO_TAGS]",
         },
         Flag {
             name: "text",

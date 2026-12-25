@@ -42,7 +42,7 @@ func AddConfigFile(parameters map[string]map[string]any, program, path string) {
 		"type":        "string",
 		"format":      FormatConfigFile,
 		"default":     path,
-		"description": "File that holds values for the parameters",
+		"description": "Path to the config file",
 	}
 }
 

@@ -276,7 +276,7 @@ impl DemoTuiRustFile {
 pub struct DemoTuiRustConfig {
     /// Directory that holds the first board in the file first.txt
     pub board_dir: String,
-    /// File that holds values for the parameters
+    /// Path to the config file
     pub config_file: String,
     /// Whether the tui driver starts
     pub driver_tui: bool,

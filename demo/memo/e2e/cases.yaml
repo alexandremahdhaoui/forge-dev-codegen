@@ -136,6 +136,15 @@ show_refuses_an_unknown_title:
   expect:
     exit: 1
     stderr: "memo: running show: no memo has the title \"friday\"\n"
+show_prints_a_quote_unchanged_and_escapes_a_control_character:
+  files:
+    homeDir/.config/memo/config.yaml: "memoStore: memo_memory\n"
+  run:
+    - show
+    - "it's \"new\"\e[31m"
+  expect:
+    exit: 1
+    stderr: "memo: running show: no memo has the title \"it's \"new\"\\u{1b}[31m\"\n"
 show_reads_a_memo_of_the_server:
   files:
     homeDir/.config/memo/config.yaml: "memoSqlitePath: '{homeDir}/server.db'\n"
