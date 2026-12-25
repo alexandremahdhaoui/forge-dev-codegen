@@ -444,11 +444,12 @@ func TestTheStoreNeverKeepsACrateWithoutASourceAlsoAfterItLeftTheVersions(t *tes
 		compiledUnit{name: "sample", number: 8, needs: []byte{2, 6}},
 		compiledUnit{name: "part", number: 7, needs: []byte{2}},
 		compiledUnit{name: "renamed", number: 6, needs: []byte{2}},
+		compiledUnit{name: "twice", number: 5, needs: []byte{2}},
 		far)
 
 	root := t.TempDir()
 	writeBelow(t, root, map[string]string{
-		"Cargo.lock": "[[package]]\nname = \"sample\"\n\n[[package]]\nname = \"renamed\"\n\n[[package]]\nname = \"far\"\nsource = \"registry\"\n",
+		"Cargo.lock": "[[package]]\nname = \"sample\"\n\n[[package]]\nname = \"renamed\"\n\n[[package]]\nname = \"far\"\nsource = \"registry\"\n\n[[package]]\nname = \"twice\"\n\n[[package]]\nname = \"twice\"\nsource = \"registry\"\n",
 	})
 
 	if err := shared.take(root, place, name); err != nil {
