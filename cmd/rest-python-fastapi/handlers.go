@@ -16,59 +16,56 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restspec"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 )
 
-// NewHandlers wires the generate tool: the model's OpenAPI paths decide
-// the routes, fastapi serves them. Same contract as forge-dev's builtin
-// go cell - the paths are the surface, one handler per operation, a
-// LISTENING line on bind, a missing handler answers 501.
 func NewHandlers() Handlers {
-	return Handlers{
-		Generate: func(_ context.Context, input GenerateInput) (*GenerateOutput, error) {
-			if err := spectext.RefuseDirectionChange(input); err != nil {
-				return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
-			}
-
-			if input.Kind != "rest-api" {
-				return nil, fmt.Errorf("emitting %q: rest-python-fastapi fills the rest-api cell only", input.Kind)
-			}
-
-			if input.Language != "python" {
-				return nil, fmt.Errorf("emitting for %q: rest-python-fastapi generates python only", input.Language)
-			}
-
-			operations, err := restspec.Operations([]byte(input.OpenapiSpec))
-			if err != nil {
-				return nil, fmt.Errorf("reading the paths for %q: %w", input.Name, err)
-			}
-
-			var buf bytes.Buffer
-			if err := fastapiTmpl.Execute(&buf, map[string]any{
-				"Name":       input.Name,
-				"Version":    input.Version,
-				"EnvPrefix":  envPrefix(input.Name),
-				"Checksum":   input.Checksum,
-				"Operations": operations,
-			}); err != nil {
-				return nil, fmt.Errorf("rendering the fastapi server for %q: %w", input.Name, err)
-			}
-
-			return &GenerateOutput{
-				Files: []GeneratedFile{{Path: "zz_generated_rest.py", Content: buf.String()}},
-				Reads: []string{},
-			}, nil
-		},
-	}
+	return Handlers{Generate: refusal.Handler(refusal.OpenAPI, generate, func(refusals []Refusal) *GenerateOutput {
+		return &GenerateOutput{Refusals: refusals, Reads: []string{}}
+	})}
 }
 
-// envPrefix turns rest-demo into REST_DEMO.
+func generate(input GenerateInput) (*GenerateOutput, error) {
+	if err := spectext.RefuseDirectionChange(input); err != nil {
+		return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
+	}
+
+	if input.Kind != "rest-api" {
+		return nil, refusal.In(refusal.Config, fmt.Errorf("emitting %q: rest-python-fastapi fills the rest-api cell only", input.Kind), "kind")
+	}
+
+	if input.Language != "python" {
+		return nil, refusal.In(refusal.Config, fmt.Errorf("emitting for %q: rest-python-fastapi generates python only", input.Language), "language")
+	}
+
+	operations, err := restspec.Operations([]byte(input.OpenapiSpec))
+	if err != nil {
+		return nil, fmt.Errorf("reading the paths for %q: %w", input.Name, err)
+	}
+
+	var buf bytes.Buffer
+	if err := fastapiTmpl.Execute(&buf, map[string]any{
+		"Name":       input.Name,
+		"Version":    input.Version,
+		"EnvPrefix":  envPrefix(input.Name),
+		"Checksum":   input.Checksum,
+		"Operations": operations,
+	}); err != nil {
+		return nil, fmt.Errorf("rendering the fastapi server for %q: %w", input.Name, err)
+	}
+
+	return &GenerateOutput{
+		Files: []GeneratedFile{{Path: "zz_generated_rest.py", Content: buf.String()}},
+		Reads: []string{},
+	}, nil
+}
+
 func envPrefix(name string) string {
 	return strings.ToUpper(strings.NewReplacer("-", "_", ".", "_").Replace(name))
 }
