@@ -1,8 +1,10 @@
 #![allow(clippy::disallowed_methods)]
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::TryRecvError;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Barrier};
+use std::time::Duration;
 
 use stores::adapter::guest_memory::{GuestMemoryStore, GuestMemoryStoreConfig};
 use stores::adapter::guest_sqlite::{GuestSqliteStore, GuestSqliteStoreConfig};
@@ -16,7 +18,7 @@ use stores::controller::{
 };
 use stores::port::guest_store::GuestStore;
 use stores::port::stay_store::StayStore;
-use stores::port::stay_subscribe::StaySubscribe;
+use stores::port::stay_subscribe::{StaySubscribe, StaySubscribeError};
 use stores::port::transaction::{Transaction, TransactionError, Transactional};
 use stores::adapter::profile_sqlite::{ProfileSqliteStore, ProfileSqliteStoreConfig};
 use stores::port::profile_store::ProfileStore;
@@ -30,7 +32,33 @@ struct Hotel {
     guests: Arc<dyn GuestStore>,
     stays: Arc<dyn StayStore>,
     stays_in_transaction: Arc<dyn Transactional<dyn StayStore>>,
-    feed: Arc<StayMemoryFeed>,
+    feed: Arc<FeedWithPauses>,
+}
+
+struct FeedWithPauses {
+    feed: StayMemoryFeed,
+    published: AtomicUsize,
+}
+
+impl StaySubscribe for FeedWithPauses {
+    fn subscribe(&self, key: &str) -> Result<Receiver<Stay>, StaySubscribeError> {
+        self.feed.subscribe(key)
+    }
+
+    fn publish(&self, key: &str, event: Stay) -> Result<(), StaySubscribeError> {
+        if self.published.fetch_add(1, Ordering::SeqCst) % 47 == 0 {
+            std::thread::sleep(Duration::from_millis(40));
+        }
+
+        self.feed.publish(key, event)
+    }
+}
+
+fn new_feed() -> Arc<FeedWithPauses> {
+    Arc::new(FeedWithPauses {
+        feed: StayMemoryFeed::new(StayMemoryFeedConfig {}),
+        published: AtomicUsize::new(0),
+    })
 }
 
 fn free_path(name: &str) -> PathBuf {
@@ -40,7 +68,7 @@ fn free_path(name: &str) -> PathBuf {
     path
 }
 
-fn hotel<Guests, Stays>(guests: Arc<Guests>, stays: Arc<Stays>, feed: Arc<StayMemoryFeed>) -> Hotel
+fn hotel<Guests, Stays>(guests: Arc<Guests>, stays: Arc<Stays>, feed: Arc<FeedWithPauses>) -> Hotel
 where
     Guests: GuestStore + Transactional<dyn GuestStore> + 'static,
     Stays: StayStore + Transactional<dyn StayStore> + 'static,
@@ -63,7 +91,7 @@ where
 fn hotel_in_sqlite(path: &Path) -> Hotel {
     let path = path.display().to_string();
     let databases = SqliteDatabases::default();
-    let feed = Arc::new(StayMemoryFeed::new(StayMemoryFeedConfig {}));
+    let feed = new_feed();
     let guests = GuestSqliteStore::new(GuestSqliteStoreConfig { path: path.clone() }, &databases).unwrap();
     let stays = StaySqliteStore::new(StaySqliteStoreConfig { path }, &databases, feed.clone()).unwrap();
 
@@ -72,7 +100,7 @@ fn hotel_in_sqlite(path: &Path) -> Hotel {
 
 fn hotel_in_memory() -> Hotel {
     let database = MemoryDatabase::default();
-    let feed = Arc::new(StayMemoryFeed::new(StayMemoryFeedConfig {}));
+    let feed = new_feed();
     let guests = GuestMemoryStore::new(GuestMemoryStoreConfig { capacity: 1000 }, &database).unwrap();
     let stays = StayMemoryStore::new(StayMemoryStoreConfig { capacity: 1000 }, &database, feed.clone()).unwrap();
 
@@ -126,6 +154,59 @@ fn a_method_that_succeeds_saves_both_rows_and_then_sends_its_event() {
         assert_eq!(stays_in(&hotel, "101"), vec![ada.clone()]);
         assert_eq!(events.try_recv().unwrap(), ada);
         assert_eq!(events.try_recv().unwrap_err(), TryRecvError::Empty);
+    }
+}
+
+fn same_stay_of(guest: usize) -> Stay {
+    Stay {
+        guest_id: guest.to_string(),
+        id: "stay".to_string(),
+        room: "101".to_string(),
+    }
+}
+
+#[test]
+fn the_last_event_is_the_saved_row_when_many_methods_write_the_row_at_once() {
+    const WRITERS: usize = 8;
+
+    for hotel in [hotel_in_memory(), hotel_in_sqlite(&free_path("event_order"))] {
+        let events = hotel.feed.subscribe("101").unwrap();
+
+        for round in 0..300 {
+            std::thread::scope(|scope| {
+                for writer in 0..WRITERS {
+                    let stays = &hotel.stays;
+                    scope.spawn(move || stays.put(same_stay_of(writer)).unwrap());
+                }
+            });
+
+            let last = events.try_iter().last().unwrap();
+
+            assert_eq!(stays_in(&hotel, "101"), vec![last], "round {round}");
+        }
+    }
+}
+
+#[test]
+fn a_listener_that_never_reads_stops_no_write_and_no_other_listener() {
+    for hotel in [hotel_in_sqlite(&free_path("silent_listener")), hotel_in_memory()] {
+        let _silent = hotel.feed.subscribe("101").unwrap();
+        let events = hotel.feed.subscribe("101").unwrap();
+        let (finished, all_written) = std::sync::mpsc::channel();
+        let stays = hotel.stays.clone();
+
+        std::thread::spawn(move || {
+            for count in 0..500 {
+                stays.put(same_stay_of(count)).unwrap();
+            }
+
+            finished.send(()).unwrap();
+        });
+
+        all_written.recv_timeout(Duration::from_secs(60)).unwrap();
+
+        let expected: Vec<Stay> = (0..500).map(same_stay_of).collect();
+        assert_eq!(events.try_iter().collect::<Vec<Stay>>(), expected);
     }
 }
 

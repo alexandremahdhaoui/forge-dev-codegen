@@ -17,10 +17,12 @@ package frontdeskcontroller_test
 import (
 	"cmp"
 	"context"
+	"math/rand/v2"
 	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -80,10 +82,20 @@ func freePath(t *testing.T) string {
 	return filepath.Join(t.TempDir(), "hotel.db")
 }
 
+type feedWithPauses struct{ staysubscribeadapter.StaySubscribe }
+
+func (f feedWithPauses) Publish(ctx context.Context, key string, event storestypes.Stay) error {
+	if rand.N(50) == 0 {
+		time.Sleep(40 * time.Millisecond)
+	}
+
+	return f.StaySubscribe.Publish(ctx, key, event)
+}
+
 func newFeed(t *testing.T) staysubscribeadapter.StaySubscribe {
 	t.Helper()
 
-	return must[staysubscribeadapter.StaySubscribe](t)(staysubscribeadapter.NewMemory(t.Context(), staysubscribeadapter.MemoryConfig{}))
+	return feedWithPauses{must[staysubscribeadapter.StaySubscribe](t)(staysubscribeadapter.NewMemory(t.Context(), staysubscribeadapter.MemoryConfig{}))}
 }
 
 func hotelWith(guests storeadapter.TransactionalGuestStore, stays storeadapter.TransactionalStayStore, feed staysubscribeadapter.StaySubscribe) hotel {
@@ -180,6 +192,72 @@ func TestAMethodThatSucceedsSavesBothRowsAndThenSendsItsEvent(t *testing.T) {
 		same(t, staysIn(t, hotel, "101"), []storestypes.Stay{ada})
 		same(t, <-events, ada)
 		noEvent(t, events)
+	})
+}
+
+func TestTheLastEventIsTheSavedRowWhenManyMethodsWriteTheRowAtOnce(t *testing.T) {
+	const writers = 8
+
+	inBothHotels(t, func(t *testing.T, hotel hotel) {
+		events := must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
+
+		for round := range 300 {
+			var running sync.WaitGroup
+
+			for writer := range writers {
+				running.Go(func() {
+					if err := hotel.stays.Put(t.Context(), storestypes.Stay{Id: "stay", GuestId: strconv.Itoa(writer), Room: "101"}); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+
+			running.Wait()
+
+			if t.Failed() {
+				return
+			}
+
+			last := storestypes.Stay{}
+			for range writers {
+				last = <-events
+			}
+
+			if saved := staysIn(t, hotel, "101"); !reflect.DeepEqual(saved, []storestypes.Stay{last}) {
+				t.Fatalf("round %d: the last event is %+v, and the saved row is %+v", round, last, saved)
+			}
+		}
+	})
+}
+
+func TestAListenerThatNeverReadsStopsNoWriteAndNoOtherListener(t *testing.T) {
+	inBothHotels(t, func(t *testing.T, hotel hotel) {
+		_ = must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
+		events := must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
+		written := make(chan error, 1)
+
+		go func() {
+			for count := range 500 {
+				if err := hotel.stays.Put(t.Context(), storestypes.Stay{Id: "stay", GuestId: strconv.Itoa(count), Room: "101"}); err != nil {
+					written <- err
+
+					return
+				}
+			}
+
+			written <- nil
+		}()
+
+		select {
+		case err := <-written:
+			done(t, err)
+		case <-time.After(time.Minute):
+			t.Fatal("the writes wait for the listener that never reads")
+		}
+
+		for count := range 500 {
+			same(t, (<-events).GuestId, strconv.Itoa(count))
+		}
 	})
 }
 

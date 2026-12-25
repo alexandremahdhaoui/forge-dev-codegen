@@ -22,7 +22,7 @@ var (
 
 type part interface {
 	commit() error
-	undo()
+	end()
 	canFail() bool
 }
 
@@ -40,7 +40,7 @@ type Transaction struct {
 
 func InTransaction[T any](work func(transaction *Transaction) (T, error)) (T, error) {
 	transaction := &Transaction{}
-	defer transaction.undo()
+	defer transaction.end()
 
 	answer, err := work(transaction)
 	if err != nil {
@@ -56,12 +56,12 @@ func InTransaction[T any](work func(transaction *Transaction) (T, error)) (T, er
 	return answer, nil
 }
 
-func (t *Transaction) undo() {
+func (t *Transaction) end() {
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 
 	for _, open := range t.parts {
-		open.part.undo()
+		open.part.end()
 	}
 
 	t.parts, t.isOver = nil, true
@@ -104,11 +104,8 @@ func (t *Transaction) commitParts() error {
 		}
 	})
 
-	for len(t.parts) > 0 {
-		first := t.parts[0].part
-		t.parts = t.parts[1:]
-
-		if err := first.commit(); err != nil {
+	for _, open := range t.parts {
+		if err := open.part.commit(); err != nil {
 			return fmt.Errorf("committing the transaction: %w", err)
 		}
 	}

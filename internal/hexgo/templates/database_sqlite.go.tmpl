@@ -184,23 +184,13 @@ func (c *sqliteChanges) canFail() bool { return true }
 
 func (c *sqliteChanges) commit() error {
 	if c.isUndone {
-		c.undo()
-
 		return errUndone
 	}
 
-	if err := c.Commit(); err != nil {
-		c.undo()
-
-		return err
-	}
-
-	_ = c.connection.Close()
-
-	return nil
+	return c.Commit()
 }
 
-func (c *sqliteChanges) undo() {
+func (c *sqliteChanges) end() {
 	_ = c.Rollback()
 	_ = c.connection.Close()
 }

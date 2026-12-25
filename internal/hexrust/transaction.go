@@ -177,11 +177,12 @@ impl Transaction {
         let answer = answer?;
         parts.sort_by_key(|(_, part)| !part.commit_can_fail());
 
-        for (_, mut part) in parts {
+        for (_, part) in &mut parts {
             part.commit().map_err(TransactionError::Commit)?;
         }
 
         let failed: Vec<Cause> = events.into_iter().filter_map(|event| event().err()).collect();
+        drop(parts);
 
         match failed.into_iter().next() {
             Some(cause) => Err(TransactionError::Event(cause).into()),
