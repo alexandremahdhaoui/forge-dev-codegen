@@ -209,6 +209,7 @@ func projectWithAnUnreadFileAndDirectory(t *testing.T) string {
 func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 	root := copyOfTheDemo(t)
 	programtest.Change(t, root, callsFile, "    format: directory\n", "    format: directory\n    default: \"{homeDir}/menus\"\n")
+	programtest.Change(t, root, document, "      - seasons/**/week.yaml\n", "      - seasons/**/week.yaml\n      - \"**/parties/today.yaml\"\n")
 	programtest.Build(t, root)
 	programtest.Write(t, root, "guests.txt", "Ada\n")
 
@@ -283,6 +284,32 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 	if out, code := run("lint", unread); code != 1 || out != wanted {
 		t.Errorf("an unread file is an error and the rest is linted, got %q and the exit code %d", out, code)
 	}
+
+	parties := filepath.Join(t.TempDir(), "parties")
+	programtest.Write(t, parties, "today.yaml", "monday: pizza\n")
+
+	unknownDish := `unknown dish "pizza", no dish is defined`
+
+	for _, written := range []string{parties, parties + "/", parties + "/../parties"} {
+		if out, code := run("lint", written); code != 1 || out != parties+"/today.yaml:1:9: "+unknownDish+"\n" {
+			t.Errorf("two stars also stand for the directories above the root %s, got %q and the exit code %d", written, out, code)
+		}
+	}
+
+	inParties := openEditor(t, program, parties)
+	inParties.opens("today.yaml", "monday: pizza\n", unknownDish)
+	inParties.end()
+
+	empty := t.TempDir()
+	noFile := empty + ":1:1: warning: no file to lint, no file matches menu.yaml, weeks/*.yaml, seasons/**/week.yaml or **/parties/today.yaml\n"
+
+	if out, code := run("lint", empty); code != 0 || out != noFile {
+		t.Errorf("a directory without a file to lint gives a warning, got %q and the exit code %d", out, code)
+	}
+
+	inEmpty := openEditor(t, program, empty)
+	inEmpty.opens("weeks/one.yaml", "monday: pizza\n", unknownDish)
+	inEmpty.end()
 
 	e := openEditor(t, program, root)
 	e.opens("menu.yaml", "dishes:\n  soup:\n    minutes: many\n  caviar: {}\n  lobster: {}\n",

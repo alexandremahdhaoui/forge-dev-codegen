@@ -56,7 +56,7 @@ documents:
 | Key | Meaning |
 |---|---|
 | `documents` | the kinds of files that the server handles, each with its name |
-| `files` | patterns for file names below the root of the project. `*` stands for any text inside one name, and `**/` stands for any number of directories, such as `**/menu.yaml`. No other character has a special meaning. The generator refuses two documents when one file can fit both |
+| `files` | patterns for file names below the root of the project. `*` stands for any text inside one name, and `**/` stands for any number of directories, such as `**/menu.yaml`. A pattern that starts with `**/` is compared with the absolute path of a file, so `**/e2e/cases.yaml` also finds `cases.yaml` when the root is the directory `e2e`. No other character has a special meaning. The generator refuses two documents when one file can fit both |
 | `schema` | the schema of the OpenAPI document that describes the files |
 | `calls` | the controller method behind each event of the editor |
 | `fileType` | the type that Neovim gives a file of this kind when Neovim knows no type for the file. Neovim starts a server only for a file with a type |
@@ -139,7 +139,8 @@ and ends with exit code 1 when the server does not handle the file.
 hexagonal-rust also adds the command `lint`. `menu lint DIRECTORY` prints each
 finding of the schema and of the methods behind `lint`, `lintOnSave` and
 `names`. The directory is the root of the project, and the patterns below `files`
-start there. A finding is one line with the file, the line, the column and the
+start there. Only a pattern with `**/` at its start also counts the directories
+above the root. A finding is one line with the file, the line, the column and the
 message:
 
 ```
@@ -150,7 +151,8 @@ message:
 
 The exit code is 1 if there is an error or if the directory does not exist.
 Messages with `warning` or `info` do not change the exit code. A lint that
-cannot run is an error, for example when a program is not installed.
+cannot run is an error, for example when a program is not installed. A directory
+without a file to lint gives a warning with the patterns below `files`.
 
 A search with `**` skips hidden directories, links to directories and cache
 directories. A cache directory contains the file `CACHEDIR.TAG`, like the
