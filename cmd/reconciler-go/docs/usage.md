@@ -107,9 +107,16 @@ The generated code compares, creates, updates and deletes. One run writes at
 most one change, and the change starts the next run. The reconciler never
 touches an object that belongs to somebody else.
 
-The type `Website` needs the field `Status.Conditions`. The reconciler writes
-the condition `Ready` there, with the state as the reason. A write to the status
-starts no run.
+A child object always gets the namespace of its owner. The run ends with an error
+and writes no child when a function returns two objects with the same name, an
+object without a name or an object with another namespace.
+
+The type `Website` needs the field `Status.Conditions` and the marker
+`+kubebuilder:subresource:status`. The reconciler writes the condition `Ready`
+there, with the state as the reason. Conditions of other programs stay. When
+another program changes the object during the run, the API server refuses the
+write to the status and the reconciler runs again. A write to the status starts
+no run.
 
 The generated markers `+kubebuilder:rbac` carry the access rights, and
 controller-gen turns the markers into a ClusterRole.
@@ -149,20 +156,32 @@ A program without Kubernetes writes the metric in the text format of Prometheus
 with `WriteMetrics`. A program with Kubernetes uses the metrics server of
 controller-runtime.
 
+## Every state is handled
+
+The generated code handles each state in one `switch`. The linter `exhaustive`
+names a state that the `switch` forgets. forge-lint refuses a program with a
+reconciler that has no test stage for this linter, and the document of
+[forge-lint](../../forge-lint/docs/usage.md) shows the setting.
+
 ## Refusals
 
-Each message starts with the file, the line and the column, and ends with the
-repair. reconciler-go reports all mistakes of `controllers.yaml` in one answer.
+Each message about `controllers.yaml` starts with the file, the line and the
+column, and ends with the repair. reconciler-go reports all mistakes of
+`controllers.yaml` in one answer.
 
 - an unknown key, a key written twice or a missing key
 - a kind that does not fit, such as `labels` in a program without Kubernetes
-- two reconcilers for one object, or both forms in one program
+- two reconcilers for one object, in one cell or in two cells of the program
+- both forms in one file
+- an input with the name of its reconciler
+- a child kind that stands outside of every namespace, such as `ClusterRole`
 - a pattern that matches only a part of a label
 - a pattern with a dot that has no backslash
 - a pattern that matches no valid label
 - a pattern that owns labels without a domain, labels of Kubernetes itself or labels of several domains
 - a pattern that Go and Rust read in different ways
-- an own kind without a CustomResourceDefinition, with several versions or with the scope `Cluster`
+- a pattern that repeats another pattern of the same list or lies inside another one
+- an own kind without a CustomResourceDefinition, without the subresource `status`, with several versions or with the scope `Cluster`
 
 The Go compiler reports a child kind that does not exist, because the generated
 code imports the kind.

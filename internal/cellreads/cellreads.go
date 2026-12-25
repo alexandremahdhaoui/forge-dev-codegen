@@ -26,6 +26,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/reconcilergo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -46,6 +47,20 @@ func OfCell(srcDir string) ([]string, error) {
 			return []string{}, nil
 		}
 	}
+}
+
+func OfReconcilers(srcDir string) ([]string, error) {
+	absolute, err := filepath.Abs(srcDir)
+	if err != nil {
+		return nil, fmt.Errorf("listing the files that the cell %q reads: %w", srcDir, err)
+	}
+
+	files, err := reconcilergo.FilesOf(absolute)
+	if err != nil {
+		return nil, fmt.Errorf("listing the files that the cell %q reads: %w", srcDir, err)
+	}
+
+	return existing(absolute, files...)
 }
 
 func OfRoot(srcDir string, cells []string) ([]string, error) {

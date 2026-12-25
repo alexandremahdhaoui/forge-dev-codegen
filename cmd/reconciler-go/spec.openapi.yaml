@@ -89,5 +89,11 @@ components:
         manifest:
           type: boolean
           description: Always false. No other generator reads this cell yet.
+        reads:
+          type: array
+          description: The files that the generator opened by itself, relative to the cell. A change in one of them builds the cell again.
+          items:
+            type: string
       required:
         - files
+        - reads

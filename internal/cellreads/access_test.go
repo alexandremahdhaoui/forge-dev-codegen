@@ -34,10 +34,10 @@ var accessesOfAFile = []string{
 
 var packagesOfTheGenerators = []string{
 	"cmd/authz-gen", "cmd/chart-gen", "cmd/cli-rust-clap", "cmd/grpc-rust-tonic", "cmd/hexagonal-rust",
-	"cmd/lsp-rust", "cmd/rest-rust", "cmd/tui-rust", "cmd/udp-rust", "cmd/vectors-rust",
+	"cmd/lsp-rust", "cmd/reconciler-go", "cmd/rest-rust", "cmd/tui-rust", "cmd/udp-rust", "cmd/vectors-rust",
 	"internal/authzgen", "internal/chartgen", "internal/clippylist", "internal/clirust", "internal/configgen",
-	"internal/controllers", "internal/grpcrust", "internal/hexrust", "internal/lsprust", "internal/portkinds",
-	"internal/restrust", "internal/restspec", "internal/spectext", "internal/surface", "internal/tuirust",
+	"internal/controllers", "internal/grpcrust", "internal/hexrust", "internal/labelkeys", "internal/lsprust",
+	"internal/portkinds", "internal/reconcilergo", "internal/restrust", "internal/restspec", "internal/spectext", "internal/surface", "internal/tuirust",
 	"internal/udprust", "internal/vectorcase", "internal/vectorsrust", "internal/wire", "pkg/cellmanifest",
 }
 
@@ -53,6 +53,11 @@ var knownAccesses = map[string]int{
 	"internal/hexrust/cells.go: missing: os.Stat":                       1,
 	"internal/hexrust/emit.go: utilModules: os.ReadDir":                 1,
 	"internal/portkinds/crates.go: cratesAbove: os.ReadFile":            1,
+	"internal/reconcilergo/cells.go: cellsOf: filepath.Glob":            1,
+	"internal/reconcilergo/cells.go: readCell: os.ReadFile":             2,
+	"internal/reconcilergo/program.go: definitionFiles: filepath.Glob":  1,
+	"internal/reconcilergo/program.go: moduleOf: os.ReadFile":           1,
+	"internal/reconcilergo/program.go: ownKinds: os.ReadFile":           1,
 	"internal/vectorsrust/cases.go: GenerateCases: os.ReadFile":         1,
 	"internal/vectorsrust/cases.go: checkCargoExample: os.ReadFile":     1,
 	"internal/vectorsrust/program.go: readDriver: os.ReadFile":          1,

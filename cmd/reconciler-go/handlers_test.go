@@ -18,6 +18,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -51,6 +52,10 @@ func TestTheEngineAnswersTheFilesOfTheCell(t *testing.T) {
 
 	if len(out.Files) != 2 || out.Manifest {
 		t.Fatalf("got %d files and the manifest %v", len(out.Files), out.Manifest)
+	}
+
+	if !slices.Equal(out.Reads, []string{"../../../go.mod"}) {
+		t.Fatalf("got the list %q", out.Reads)
 	}
 }
 
