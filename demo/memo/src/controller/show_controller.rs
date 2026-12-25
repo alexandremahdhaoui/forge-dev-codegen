@@ -55,9 +55,10 @@ mod tests {
                     content: b"from the directory".to_vec(),
                 }))
             });
+        let memo_store = MockMemoStore::new();
         let ports = ShowReadOnlyPorts {
             reads: &reads,
-            memo_store: MemoStoreReadOnly::new(&MockMemoStore::new()),
+            memo_store: MemoStoreReadOnly::new(&memo_store),
         };
         let input = Title {
             title: "today".to_string(),
