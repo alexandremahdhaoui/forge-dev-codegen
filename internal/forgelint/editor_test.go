@@ -79,7 +79,7 @@ func TestAnEventOrAnActionWithoutACaseIsReportedWithACaseThatClosesTheGap(t *tes
 			"src/driver/lsp/lsp.yaml:34:7", "action openSource of the document copy",
 		},
 		"a check whose finding is missing": {
-			"        - '1:1-1 copy: this file is a copy, change menu.yaml'\n", "        - '1:1-1 syntax: the text is broken'\n",
+			"        - '1:1-1 copy: this file is a copy, change menu.yaml'\n", "        - '1:1-1 lint-failed: the lint failed'\n",
 			"src/driver/lsp/lsp.yaml:32:7", "event lint of the document copy",
 		},
 		"a slow check that never runs after saving": {

@@ -53,6 +53,14 @@ func TestALanguageServerNeedsNoCommandOfItsOwn(t *testing.T) {
 		t.Fatalf("the missing cases of the server are %+v, %v", findings, err)
 	}
 
+	for rule, left := range map[string]int{"unknown-key": 0, "lint-failed": 1} {
+		programtest.Write(t, root, "e2e/cases.yaml", "a:\n  files:\n    homeDir/forge.yaml: a\n  run:\n    - lsp\n  editor:\n    - open: homeDir/forge.yaml\n      findings: []\n    - save: true\n      findings:\n        - '1:1-2 "+rule+": a'\n")
+
+		if findings, err := forgelint.CheckCases(root); err != nil || len(findings) != left {
+			t.Fatalf("a finding with the rule %s leaves the gaps %+v, %v", rule, findings, err)
+		}
+	}
+
 	project := t.TempDir()
 	programtest.Write(t, project, "forge.yaml", "name: a\n")
 	programtest.Write(t, project, "helper", "#!/bin/sh\nread -r _\necho '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"serverInfo\":{\"name\":\"helper\",\"version\":\"1\"}}}'\n"+
