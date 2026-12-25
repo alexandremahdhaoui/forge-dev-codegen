@@ -62,7 +62,7 @@ func report(ctx context.Context, c client.Client, object client.Object, conditio
 		return result, err
 	}
 
-	if refused := c.Status().Patch(ctx, object, client.MergeFrom(before)); client.IgnoreNotFound(refused) != nil {
+	if refused := c.Status().Patch(ctx, object, client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})); refused != nil {
 		return ctrl.Result{}, errors.Join(err, fmt.Errorf("writing the status: %w", refused))
 	}
 

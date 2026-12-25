@@ -54,7 +54,7 @@ func schemeOfTheProgram(t *testing.T) *runtime.Scheme {
 	return scheme
 }
 
-func startServerAndProgram(t *testing.T) client.Client {
+func startServerAndProgram(t *testing.T) (admin, program client.Client) {
 	t.Helper()
 
 	environment := &envtest.Environment{
@@ -62,14 +62,14 @@ func startServerAndProgram(t *testing.T) client.Client {
 		CRDDirectoryPaths:     []string{"../../../config/crd"},
 		ErrorIfCRDPathMissing: true,
 	}
-	admin, err := environment.Start()
+	access, err := environment.Start()
 	must(t, err)
 	t.Cleanup(func() { must(t, environment.Stop()) })
 
 	scheme := schemeOfTheProgram(t)
-	c, err := client.New(admin, client.Options{Scheme: scheme})
+	admin, err = client.New(access, client.Options{Scheme: scheme})
 	must(t, err)
-	grantTheGeneratedRole(t, c)
+	grantTheGeneratedRole(t, admin)
 
 	user, err := environment.AddUser(envtest.User{Name: programRole}, nil)
 	must(t, err)
@@ -79,7 +79,9 @@ func startServerAndProgram(t *testing.T) client.Client {
 
 	manager, err := ctrl.NewManager(config, ctrl.Options{Scheme: scheme, Logger: logr.Discard(), Metrics: metricsserver.Options{BindAddress: "0"}})
 	must(t, err)
-	must(t, (&WebsiteReconciler{Log: logr.Discard()}).SetupWithManager(manager))
+
+	reconciler := &WebsiteReconciler{Log: logr.Discard()}
+	must(t, reconciler.SetupWithManager(manager))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan error, 1)
@@ -91,7 +93,7 @@ func startServerAndProgram(t *testing.T) client.Client {
 		must(t, <-stopped)
 	})
 
-	return c
+	return admin, reconciler.Client
 }
 
 func grantTheGeneratedRole(t *testing.T, c client.Client) {

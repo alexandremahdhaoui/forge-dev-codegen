@@ -12,28 +12,19 @@ import (
 
 func reconcileChildren[Wanted runtime.ApplyConfiguration](ctx context.Context, c client.Client, owner client.Object, ownerKind schema.GroupVersionKind, wanted []Wanted, existing []client.Object) (State, error) {
 	fieldOwner := client.FieldOwner(ownerKind.Group + "/" + ownerKind.Kind)
-	controls := true
-	reference := metav1.OwnerReference{APIVersion: ownerKind.GroupVersion().String(), Kind: ownerKind.Kind, Name: owner.GetName(), UID: owner.GetUID(), Controller: &controls}
+
+	children, err := childrenOf(owner, ownerKind, wanted)
+	if err != nil {
+		return Unknown, err
+	}
 
 	rest := map[string]client.Object{}
 	for _, one := range existing {
 		rest[one.GetName()] = one
 	}
 
-	for _, one := range wanted {
-		fields, err := runtime.DefaultUnstructuredConverter.ToUnstructured(one)
-		if err != nil {
-			return Unknown, fmt.Errorf("reading a wanted child: %w", err)
-		}
-
-		child := &unstructured.Unstructured{Object: fields}
-		if child.GetName() == "" {
-			return Unknown, fmt.Errorf("a wanted %s has no name", child.GetKind())
-		}
-
-		child.SetNamespace(owner.GetNamespace())
-		child.SetOwnerReferences([]metav1.OwnerReference{reference})
-
+	for i, one := range wanted {
+		child := children[i]
 		current, found := rest[child.GetName()]
 		delete(rest, child.GetName())
 
@@ -83,6 +74,44 @@ func reconcileChildren[Wanted runtime.ApplyConfiguration](ctx context.Context, c
 	}
 
 	return Correct, nil
+}
+
+func childrenOf[Wanted runtime.ApplyConfiguration](owner client.Object, ownerKind schema.GroupVersionKind, wanted []Wanted) ([]*unstructured.Unstructured, error) {
+	controls := true
+	reference := metav1.OwnerReference{APIVersion: ownerKind.GroupVersion().String(), Kind: ownerKind.Kind, Name: owner.GetName(), UID: owner.GetUID(), Controller: &controls}
+
+	children, names := make([]*unstructured.Unstructured, 0, len(wanted)), map[string]bool{}
+
+	for _, one := range wanted {
+		fields, err := runtime.DefaultUnstructuredConverter.ToUnstructured(one)
+		if err != nil {
+			return nil, fmt.Errorf("reading a wanted child: %w", err)
+		}
+
+		child := &unstructured.Unstructured{Object: fields}
+		name, namespace := child.GetName(), child.GetNamespace()
+
+		if name == "" {
+			return nil, fmt.Errorf("a wanted %s has no name", child.GetKind())
+		}
+
+		if names[name] {
+			return nil, fmt.Errorf("two wanted objects have the name %s and the kind %s", name, child.GetKind())
+		}
+
+		if namespace != "" && namespace != owner.GetNamespace() {
+			return nil, fmt.Errorf("the wanted %s %s has the namespace %s, and its owner has the namespace %s", child.GetKind(), name, namespace, owner.GetNamespace())
+		}
+
+		names[name] = true
+
+		child.SetNamespace(owner.GetNamespace())
+		child.SetOwnerReferences([]metav1.OwnerReference{reference})
+
+		children = append(children, child)
+	}
+
+	return children, nil
 }
 
 func applyChangesNothing(ctx context.Context, c client.Client, fieldOwner client.FieldOwner, wanted *unstructured.Unstructured, current client.Object) (bool, error) {

@@ -95,7 +95,41 @@ func noRunFollows(t *testing.T) {
 }
 
 func TestTheReconcilerOnAnAPIServer(t *testing.T) {
-	c := startServerAndProgram(t)
+	c, program := startServerAndProgram(t)
+
+	t.Run("a write to the status starts no run", func(t *testing.T) {
+		website := closedWebsite("status")
+		must(t, c.Create(t.Context(), website))
+		until(t, "Correct", func() bool { return readyOf(t, c, website).Reason == string(Correct) })
+		noRunFollows(t)
+
+		before := runs()
+
+		meta.SetStatusCondition(&website.Status.Conditions, metav1.Condition{Type: "CertificateReady", Status: metav1.ConditionTrue, Reason: "Issued"})
+		must(t, c.Status().Update(t.Context(), website))
+		time.Sleep(2 * time.Second)
+
+		if after := runs(); after != before {
+			t.Fatalf("the write started a run, %v runs and then %v", before, after)
+		}
+	})
+
+	t.Run("the program reads its own write at once", func(t *testing.T) {
+		website := closedWebsite("own-write")
+		must(t, c.Create(t.Context(), website))
+		until(t, "the program knows the website", func() bool { return program.Get(t.Context(), client.ObjectKeyFromObject(website), website) == nil })
+
+		for i := range 50 {
+			merge(t, program, website, fmt.Sprintf(`{"metadata":{"labels":{"foreign":"write-%d"}}}`, i))
+
+			read := &websitetypes.Website{}
+			must(t, program.Get(t.Context(), client.ObjectKeyFromObject(website), read))
+
+			if want := fmt.Sprintf("write-%d", i); read.Labels["foreign"] != want {
+				t.Fatalf("read %q after the write of %q", read.Labels["foreign"], want)
+			}
+		}
+	})
 
 	t.Run("a foreign label stays and an own label goes", func(t *testing.T) {
 		website := websiteNamed("labels", websitetypes.WebsiteSpec{Image: "nginx:1", Tiers: []string{"gold"}})

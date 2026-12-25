@@ -58,23 +58,29 @@ type running struct {
 	closure chan parkingtypes.Closure
 	log     *strings.Builder
 	stop    func()
+
+	reconciler *ParkingReconciler
+	cancel     func()
+	stopped    chan struct{}
 }
 
 func startWith(b *slowBoard) running {
 	r := running{sensor: make(chan parkingtypes.Reading), closure: make(chan parkingtypes.Closure), log: &strings.Builder{}}
-	reconciler := &ParkingReconciler{Parking: NewParking(b), Sensor: r.sensor, Closure: r.closure, Log: slog.New(slog.NewTextHandler(r.log, nil))}
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan struct{})
+	r.reconciler = &ParkingReconciler{Parking: NewParking(b), Sensor: r.sensor, Closure: r.closure, Log: slog.New(slog.NewTextHandler(r.log, nil))}
+	r.stopped = make(chan struct{})
 	b.start = time.Now()
 
+	ctx, cancel := context.WithCancel(context.Background())
+	r.cancel = cancel
+
 	go func() {
-		reconciler.Start(ctx)
-		close(stopped)
+		r.reconciler.Start(ctx)
+		close(r.stopped)
 	}()
 
 	r.stop = func() {
 		cancel()
-		<-stopped
+		<-r.stopped
 	}
 
 	return r
@@ -144,6 +150,62 @@ func TestTheProgramWaitsForTheFirstReading(t *testing.T) {
 			t.Error(metrics)
 		}
 	})
+}
+
+func TestTheTimeOfWaitDecidesTheNextRun(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := startWith(&slowBoard{})
+
+		time.Sleep(10*time.Minute + 30*time.Second)
+		r.stop()
+
+		if got := strings.Count(r.log.String(), "state=Waiting"); got != 11 {
+			t.Errorf("got %d runs in ten minutes with a wait of one minute, want 11", got)
+		}
+	})
+}
+
+func TestASuccessSetsTheWaitAfterAnErrorBackToFiveMilliseconds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &slowBoard{refusals: 3}
+		r := startWith(b)
+
+		r.sensor <- parkingtypes.Reading{Level: "north", Place: "1"}
+
+		time.Sleep(time.Minute)
+		synctest.Wait()
+
+		b.refusals = 1
+		r.sensor <- parkingtypes.Reading{Level: "north", Place: "1", Taken: true}
+
+		time.Sleep(time.Minute)
+		r.stop()
+
+		if len(b.started) != 6 {
+			t.Fatalf("the board got %d writes, want 6", len(b.started))
+		}
+
+		if got := b.started[5] - b.started[4]; got != 5*time.Millisecond {
+			t.Errorf("the wait is %s, want 5ms", got)
+		}
+	})
+}
+
+func TestAStopWaitsForAnInputThatStillRuns(t *testing.T) {
+	r := startWith(&slowBoard{})
+
+	r.reconciler.mu.Lock()
+	r.sensor <- parkingtypes.Reading{Level: "north", Place: "1"}
+	r.cancel()
+
+	select {
+	case <-r.stopped:
+		t.Error("Start returned while an input still ran")
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	r.reconciler.mu.Unlock()
+	<-r.stopped
 }
 
 func TestTheWaitDoublesFromFiveMillisecondsToThousandSeconds(t *testing.T) {
