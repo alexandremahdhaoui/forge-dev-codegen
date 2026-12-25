@@ -5,7 +5,7 @@ module github.com/alexandremahdhaoui/forge-dev-codegen
 go 1.26.5
 
 require (
-	github.com/alexandremahdhaoui/forge v0.58.2-0.20261225131620-9d4f4f9b7f67
+	github.com/alexandremahdhaoui/forge v0.58.2-0.20261225133957-4d54e3454dfa
 	github.com/google/jsonschema-go v0.4.3
 	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
