@@ -145,7 +145,7 @@ func TestAWrongFormattingIsRefusedByName(t *testing.T) {
 		"a secret in a type below":        {"Guests.list", "Guests.ticket", "a format shows every field of the answer, and Holder.code is a secret"},
 		"bytes in the answer":             {"Guests.list", "Guests.picture", "a format shows every field of the answer, and Picture.content is bytes, which no format can show"},
 		"a name that does not exist":      {"Guests.list", "Guests.room", "the format name prints the field name, and Room has no field name of the type string"},
-		"a preview beside the formats":    {calls, "    preview: guests\n", `it carries preview, so everything else than the description comes from the command "guests"`},
+		"a preview beside the formats":    {calls, "    preview: guests\n", `it carries preview, so everything else than the description and mcp comes from the command "guests"`},
 		"a parameter with the same name":  {"\ncommands:\n", "\nparameters:\n  output:\n    type: string\n    default: a\n    description: Place\ncommands:\n", `parameter "output": the name is reserved, the generator adds the flag --output to every command with formatting`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -231,7 +231,11 @@ func TestATypeWithoutAFieldOfOneValueGetsATableWhenTheColumnsNameTheirPlaces(t *
 	}
 }
 
-func shelf(t *testing.T, value string) ([]commands.Command, error) {
+func columnOf(value string) string {
+	return "    formatting:\n      default: table\n      formats:\n        - table\n      columns:\n        - name: HEAD\n          value: " + value + "\n"
+}
+
+func shelf(t *testing.T, output string) ([]commands.Command, error) {
 	t.Helper()
 
 	const program = "settings:\n  shelfDir:\n    type: string\n    format: directory\n    description: Directory of the files\ncontrollers:\n  Library:\n    ports:\n      - kind: readTypedDocuments\n        spec:\n          directory: shelfDir\n          schema: Medium\n    methods:\n      list:\n        answer:\n          list: Medium\n"
@@ -251,14 +255,14 @@ func shelf(t *testing.T, value string) ([]commands.Command, error) {
 		t.Fatal(err)
 	}
 
-	doc := "commands:\n  media:\n    description: Print the media\n    calls: Library.list\n    formatting:\n      default: table\n      formats:\n        - table\n      columns:\n        - name: HEAD\n          value: " + value + "\n"
+	doc := "commands:\n  media:\n    description: Print the media\n    calls: Library.list\n" + output
 	found, _, err := commands.OfCell([]byte(doc), "library", "Shows media", spec)
 
 	return found, err
 }
 
 func TestAColumnReadsAPlaceThatEachChoiceOfASchemaHas(t *testing.T) {
-	found, err := shelf(t, "head.name")
+	found, err := shelf(t, columnOf("head.name"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,8 +277,18 @@ func TestAColumnReadsAPlaceThatEachChoiceOfASchemaHas(t *testing.T) {
 	}
 
 	want := `the column HEAD reads pages, and Film has no field "pages", the fields are head, kind`
-	if _, err := shelf(t, "pages"); err == nil || !strings.Contains(err.Error(), want) {
+	if _, err := shelf(t, columnOf("pages")); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("want a refusal with %q, got %v", want, err)
+	}
+}
+
+func TestAnAnswerWithSeveralFormsAsksForFormattingAndNeverForALine(t *testing.T) {
+	want := "formatting is missing, Library.list answers list of Medium, which has several forms, and only a format such as yaml shows each form"
+
+	for _, output := range []string{"", "    print: \"done\"\n"} {
+		if _, err := shelf(t, output); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want a refusal with %q, got %v", want, err)
+		}
 	}
 }
 

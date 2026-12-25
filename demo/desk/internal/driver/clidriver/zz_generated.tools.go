@@ -20,8 +20,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -34,6 +36,7 @@ type Tool struct {
 	name        string
 	description string
 	schema      string
+	hints       mcp.ToolAnnotations
 	call        func(ctx context.Context, arguments []string) (any, error)
 }
 
@@ -42,7 +45,34 @@ func ToolOfLines(call func(ctx context.Context, arguments []string) (any, error)
 		name:        "lines",
 		description: "Print each line of a note",
 		schema:      "{\"additionalProperties\":false,\"properties\":{\"title\":{\"description\":\"Title of the note\",\"type\":\"string\",\"x-flag\":\"title\"}},\"required\":[\"title\"],\"type\":\"object\"}",
-		call:        call,
+		hints: mcp.ToolAnnotations{
+			ReadOnlyHint: true, DestructiveHint: new(false), IdempotentHint: true, OpenWorldHint: new(true),
+		},
+		call: call,
+	}
+}
+
+func ToolOfOpen(call func(ctx context.Context, arguments []string) (any, error)) Tool {
+	return Tool{
+		name:        "open",
+		description: "Open a note in the editor",
+		schema:      "{\"additionalProperties\":false,\"properties\":{\"title\":{\"description\":\"Title of the note\",\"type\":\"string\",\"x-flag\":\"title\"}},\"required\":[\"title\"],\"type\":\"object\"}",
+		hints: mcp.ToolAnnotations{
+			ReadOnlyHint: false, DestructiveHint: new(true), IdempotentHint: false, OpenWorldHint: new(true),
+		},
+		call: call,
+	}
+}
+
+func ToolOfPreview(call func(ctx context.Context, arguments []string) (any, error)) Tool {
+	return Tool{
+		name:        "preview",
+		description: "Print the changes of write and change nothing",
+		schema:      "{\"additionalProperties\":false,\"properties\":{\"importance\":{\"default\":1,\"description\":\"Importance of the note\",\"type\":\"integer\",\"x-flag\":\"importance\"},\"labels\":{\"additionalProperties\":{\"type\":\"string\"},\"default\":{},\"description\":\"Names with a value\",\"type\":\"object\",\"x-flag\":\"labels\"},\"mood\":{\"default\":\"calm\",\"description\":\"Way to write the text\",\"enum\":[\"calm\",\"very-loud\"],\"type\":\"string\",\"x-flag\":\"mood\"},\"remindAfter\":{\"default\":\"90s\",\"description\":\"Time until the reminder\",\"type\":\"string\",\"x-flag\":\"remind-after\"},\"tags\":{\"default\":[],\"description\":\"Words that help to find the note\",\"items\":{\"type\":\"string\"},\"type\":\"array\",\"x-flag\":\"tags\"},\"text\":{\"default\":\"\",\"description\":\"Text of the note\",\"type\":\"string\",\"x-flag\":\"text\"},\"title\":{\"description\":\"Title of the note\",\"type\":\"string\",\"x-flag\":\"title\"}},\"required\":[\"title\"],\"type\":\"object\"}",
+		hints: mcp.ToolAnnotations{
+			ReadOnlyHint: true, DestructiveHint: new(false), IdempotentHint: true, OpenWorldHint: new(true),
+		},
+		call: call,
 	}
 }
 
@@ -51,7 +81,22 @@ func ToolOfShow(call func(ctx context.Context, arguments []string) (any, error))
 		name:        "show",
 		description: "Print the facts of a note",
 		schema:      "{\"additionalProperties\":false,\"properties\":{\"title\":{\"description\":\"Title of the note\",\"type\":\"string\",\"x-flag\":\"title\"}},\"required\":[\"title\"],\"type\":\"object\"}",
-		call:        call,
+		hints: mcp.ToolAnnotations{
+			ReadOnlyHint: true, DestructiveHint: new(false), IdempotentHint: true, OpenWorldHint: new(true),
+		},
+		call: call,
+	}
+}
+
+func ToolOfWrite(call func(ctx context.Context, arguments []string) (any, error)) Tool {
+	return Tool{
+		name:        "write",
+		description: "Write a note",
+		schema:      "{\"additionalProperties\":false,\"properties\":{\"importance\":{\"default\":1,\"description\":\"Importance of the note\",\"type\":\"integer\",\"x-flag\":\"importance\"},\"labels\":{\"additionalProperties\":{\"type\":\"string\"},\"default\":{},\"description\":\"Names with a value\",\"type\":\"object\",\"x-flag\":\"labels\"},\"mood\":{\"default\":\"calm\",\"description\":\"Way to write the text\",\"enum\":[\"calm\",\"very-loud\"],\"type\":\"string\",\"x-flag\":\"mood\"},\"remindAfter\":{\"default\":\"90s\",\"description\":\"Time until the reminder\",\"type\":\"string\",\"x-flag\":\"remind-after\"},\"tags\":{\"default\":[],\"description\":\"Words that help to find the note\",\"items\":{\"type\":\"string\"},\"type\":\"array\",\"x-flag\":\"tags\"},\"text\":{\"default\":\"\",\"description\":\"Text of the note\",\"type\":\"string\",\"x-flag\":\"text\"},\"title\":{\"description\":\"Title of the note\",\"type\":\"string\",\"x-flag\":\"title\"}},\"required\":[\"title\"],\"type\":\"object\"}",
+		hints: mcp.ToolAnnotations{
+			ReadOnlyHint: false, DestructiveHint: new(true), IdempotentHint: false, OpenWorldHint: new(true),
+		},
+		call: call,
 	}
 }
 
@@ -59,14 +104,40 @@ func Serve(ctx context.Context, program Program, tools []Tool) error {
 	server := mcp.NewServer(&mcp.Implementation{Name: program.Name, Version: program.Version}, nil)
 
 	for _, tool := range tools {
-		server.AddTool(&mcp.Tool{Name: tool.name, Description: tool.description, InputSchema: json.RawMessage(tool.schema)}, tool.answer)
+		server.AddTool(&mcp.Tool{Name: tool.name, Description: tool.description, InputSchema: json.RawMessage(tool.schema), Annotations: &tool.hints}, tool.answer)
 	}
 
-	if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
+	transport := &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout}
+	os.Stdout = os.Stderr
+
+	if err := server.Run(ctx, transport); err != nil && ctx.Err() == nil {
 		return fmt.Errorf("serving the tools: %w", err)
 	}
 
 	return nil
+}
+
+func (d *DriverOfChanges[Input]) Answer(ctx context.Context, input Input) (any, error) {
+	return d.screen.recorded(func() error { return d.Perform(ctx, input, true) })
+}
+
+func (d *DriverOfChanges[Input]) AnswerPreview(ctx context.Context, input Input) (any, error) {
+	return d.screen.recorded(func() error { return d.Preview(ctx, input) })
+}
+
+func (s *Screen) recorded(run func() error) (any, error) {
+	s.record = &record{Changes: []string{}, Warnings: []string{}}
+
+	if err := run(); err != nil {
+		lines := []string{err.Error()}
+		if s.isUnfinished && len(s.record.Changes) > 0 {
+			lines = append(append(lines, "The run stopped inside of this list of changes:"), s.record.Changes...)
+		}
+
+		return nil, errors.New(strings.Join(append(lines, s.record.Warnings...), "\n"))
+	}
+
+	return s.record, nil
 }
 
 func (t Tool) answer(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {

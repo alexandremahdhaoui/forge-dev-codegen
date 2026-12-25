@@ -36,7 +36,9 @@ const (
 
 var fileAtTheRoot = map[Language]string{Rust: cargoFile, Go: gomodule.File}
 
-func (l Language) Read(rootDir string) (Spec, error) {
+func (l Language) Read(rootDir string) (Spec, error) { return l.ReadBeside(rootDir, nil) }
+
+func (l Language) ReadBeside(rootDir string, documentOfTheCell []byte) (Spec, error) {
 	doc, err := os.ReadFile(filepath.Join(rootDir, File))
 	if errors.Is(err, fs.ErrNotExist) {
 		return Spec{}, fmt.Errorf("%s has no %s, the file stands beside %s", rootDir, File, fileAtTheRoot[l])
@@ -46,17 +48,15 @@ func (l Language) Read(rootDir string) (Spec, error) {
 		return Spec{}, fmt.Errorf("reading %s: %w", File, err)
 	}
 
-	return l.read(doc, func() (string, error) { return openAPIOf(rootDir) })
+	return l.read(doc, documents{rootDir: rootDir, ofTheCell: documentOfTheCell})
 }
 
-func (l Language) Parse(doc []byte) (Spec, error) {
-	return l.read(doc, func() (string, error) { return "", nil })
-}
+func (l Language) Parse(doc []byte) (Spec, error) { return l.read(doc, documents{}) }
 
-func (l Language) read(doc []byte, openAPI func() (string, error)) (Spec, error) {
+func (l Language) read(doc []byte, d documents) (Spec, error) {
 	s, err := l.parse(doc)
 	if err == nil {
-		err = s.readDocumentTypes(openAPI)
+		err = s.readDocumentTypes(d)
 	}
 
 	if err != nil {

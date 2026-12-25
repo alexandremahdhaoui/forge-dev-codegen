@@ -104,6 +104,7 @@ func (d *DriverOfChanges[Input]) keep(files []string) {
 func (d *DriverOfChanges[Input]) explain(err error) error {
 	var failed *changescontroller.Error
 	if errors.As(err, &failed) {
+		d.screen.isUnfinished = failed.IsUnfinished
 		d.keep(failed.Kept)
 	}
 

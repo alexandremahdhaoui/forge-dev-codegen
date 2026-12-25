@@ -86,8 +86,8 @@ func generate(doc []byte, opts Options) ([]File, error) {
 	}
 
 	for _, c := range declared {
-		if c.Tool {
-			return nil, refusal.At(fmt.Errorf("command %q: it carries tool, and cli-rust-clap writes no tool for agents, remove tool", c.Name), "commands", c.Name, "tool")
+		if c.MCP != nil && c.MCP.Enabled {
+			return nil, refusal.At(fmt.Errorf("command %q: mcp says enabled: true, and cli-rust-clap writes no tool for agents yet, write enabled: false", c.Name), "commands", c.Name, "mcp", "enabled")
 		}
 	}
 

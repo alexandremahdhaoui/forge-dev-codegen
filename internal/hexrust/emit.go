@@ -227,7 +227,7 @@ func Generate(opts Options) ([]File, error) {
 }
 
 func generate(opts Options, wiring Wiring) ([]File, error) {
-	spec, err := controllers.Read(opts.SrcDir)
+	spec, err := controllers.Rust.ReadBeside(opts.SrcDir, opts.OpenAPI)
 	if err != nil {
 		return nil, err
 	}

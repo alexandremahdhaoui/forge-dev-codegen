@@ -23,4 +23,6 @@ commands:
       - name
     calls: Greeting.greet
     print: "hello {name}, this is {host}"
-    tool: true
+    mcp:
+      enabled: true
+      readOnly: true

@@ -59,6 +59,33 @@ func TestTheEngineFillsTheRestRustCellOnly(t *testing.T) {
 	}
 }
 
+func TestAMistakeInTheDocumentOfTheProgramNamesItsFileAndNoPlaceInTheDocumentOfTheServer(t *testing.T) {
+	const memo = "../../demo/memo"
+
+	root := programtest.CopyFiles(t, memo, "Cargo.toml", "controllers.yaml", "forge-dev.yaml")
+	programtest.Change(t, root, "forge-dev.yaml", "wiring:\n", "openapi:\n  specPath: ./api/note.v1.yaml\nwiring:\n")
+	programtest.Change(t, root, "controllers.yaml", "controllers:\n", "controllers:\n  Archive:\n    ports:\n      - kind: readTypedDocuments\n        spec:\n          directory: memoDir\n          schema: Note\n    methods:\n      listNotes:\n        answer:\n          list: Note\n")
+	programtest.Write(t, root, "api/note.v1.yaml", "openapi: 3.0.3\ncomponents:\n  schemas:\n    Note:\n      type: object\n      properties:\n        size:\n          type: integer\n          format: int64\n")
+
+	input := GenerateInput{
+		Name: "memo", Kind: "rest", Language: "rust",
+		OpenapiSpec: programtest.Read(t, memo, "api/memo.v1.yaml"),
+		SrcDir:      filepath.Join(root, "src/driver/rest"),
+		Layout:      map[string]interface{}{"calls": map[string]interface{}{"createMemo": map[string]interface{}{"method": "Memo.create"}}},
+	}
+
+	answer, err := NewHandlers().Generate(context.Background(), input)
+	if answer != nil || err == nil || !strings.Contains(err.Error(), `reading api/note.v1.yaml: a method answers the schema Note: schema "Note"`) || !strings.Contains(err.Error(), `unknown key "format"`) {
+		t.Fatalf("got %+v and %v, want an error that names api/note.v1.yaml and format", answer, err)
+	}
+
+	programtest.Change(t, root, "api/note.v1.yaml", "          format: int64\n", "")
+
+	if _, err := generate(input); err != nil {
+		t.Fatalf("the program without the mistake: %v", err)
+	}
+}
+
 func TestEachMistakeInTheDocumentsIsRefusedOnItsLineAndTheBuildSaysTheSame(t *testing.T) {
 	const rightDocument = `
 paths:
