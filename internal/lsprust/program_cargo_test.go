@@ -190,6 +190,7 @@ func (e *editor) end() {
 
 func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 	root := copyOfTheDemo(t)
+	programtest.Change(t, root, callsFile, "    format: directory\n", "    format: directory\n    default: \"{homeDir}/menus\"\n")
 	programtest.Build(t, root)
 	programtest.Write(t, root, "guests.txt", "Ada\n")
 
@@ -224,6 +225,18 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 
 	if out, code := run("check", root); code != 0 || out != "" {
 		t.Errorf("a correct project prints nothing, got %q and the exit code %d", out, code)
+	}
+
+	for want, arguments := range map[string][]string{
+		"":       {"check", "--menu-dir", root, root},
+		"menu\n": {"lsp", "--menu-dir", root, "--handles", root + "/menu.yaml"},
+	} {
+		command := exec.Command(program, arguments...)
+		command.Env = []string{"PATH=/usr/bin"}
+
+		if out, err := command.CombinedOutput(); err != nil || string(out) != want {
+			t.Errorf("%s needs no home directory when a flag names the directory, got %q and %v", arguments[0], out, err)
+		}
 	}
 
 	programtest.Write(t, root, "menu.yaml", "dishes:\n  soup:\n    minuts: 20\n  caviar: {}\n")
