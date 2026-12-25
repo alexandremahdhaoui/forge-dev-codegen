@@ -24,7 +24,35 @@ import (
 const (
 	listOfTexts = "\n  type: array\n  items:\n    type: string"
 	mapOfTexts  = "\n  type: object\n  additionalProperties:\n    type: string"
+
+	listOfRepositories = "\n  type: array\n  items:\n    type: object\n    required:\n      - address\n      - namespace\n    properties:\n      address:\n        type: string\n      namespace:\n        type: string"
 )
+
+func TestAListOfObjectsThatNoLoaderCanReadIsRefusedByName(t *testing.T) {
+	const (
+		file  = "file:\n  type: string\n  format: config-file\n"
+		items = file + "all:\n  type: array\n  default: []\n  items:\n    type: object\n"
+	)
+
+	for _, tc := range []struct{ name, spec, want string }{
+		{"no config file", "all:" + listOfRepositories + "\n  default: []", `mapping key "all": only the config file can set a list of objects, so declare a key with format: config-file`},
+		{"an environment variable", file + "all:" + listOfRepositories + "\n  default: []\n  x-env: ALL", `mapping key "all": x-env is not allowed on a list of objects, only the config file can set such a list`},
+		{"a flag", file + "all:" + listOfRepositories + "\n  default: []\n  x-flag: all", `mapping key "all": x-flag is not allowed on a list of objects, only the config file can set such a list`},
+		{"a default with an entry", file + "all:" + listOfRepositories + "\n  default:\n    - address: a\n      namespace: b", `mapping key "all": the default of a list of objects must be []`},
+		{"no default and not required", file + "all:" + listOfRepositories, `mapping key "all": a key of type records needs required: true or a default`},
+		{"no properties", items, `mapping key "all": the items have type: object, so they need the key properties`},
+		{"a number", items + "    required:\n      - port\n    properties:\n      port:\n        type: integer", `mapping key "all": the property "port" has the type "integer", only type: string is supported in a list of objects`},
+		{"an optional property", items + "    properties:\n      address:\n        type: string", `mapping key "all": the property "address" is not in required, optional properties are not supported in a list of objects`},
+		{"a required name without a property", items + "    required:\n      - address\n      - adress\n    properties:\n      address:\n        type: string", `mapping key "all": required names "adress", which properties does not declare`},
+		{"a name with a dash", items + "    required:\n      - a-b\n    properties:\n      a-b:\n        type: string", `mapping key "all": the property "a-b" needs a name in camel case`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := refusalOf(t, specOf(tc.spec)); !strings.Contains(got, tc.want) {
+				t.Fatalf("got  %s\nwant %s", got, tc.want)
+			}
+		})
+	}
+}
 
 func TestASpecKeyThatWouldGenerateNothingIsRefusedByName(t *testing.T) {
 	const properties = "unknown key %s, the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-argument-of, x-commands, x-env, x-flag, x-general, x-listen-protocol, x-required-when, x-secret"

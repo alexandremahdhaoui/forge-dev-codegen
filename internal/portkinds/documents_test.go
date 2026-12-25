@@ -76,12 +76,12 @@ func TestTwoPortsWithTwoSchemasShareTheTypesThatBothReach(t *testing.T) {
 
 	for file, wanted := range map[string][]string{
 		"port/apply_reads": {
-			"fn read_typed_documents_in_home_dir(&self) -> Result<Vec<TypedDocument<crate::types::menu::Menu>>, Cause>;",
-			"fn read_typed_documents_in_home2_dir(&self) -> Result<Vec<TypedDocument<crate::types::dish::Dish>>, Cause>;",
+			"fn read_typed_documents_in_home_dir(&self, request: ReadTypedDocuments) -> Result<Vec<TypedDocument<crate::types::menu::Menu>>, Cause>;",
+			"fn read_typed_documents_in_home2_dir(&self, request: ReadTypedDocuments) -> Result<Vec<TypedDocument<crate::types::dish::Dish>>, Cause>;",
 		},
 		"adapter/apply_reads_system": {
-			`read_typed_documents::read(&self.settings.home_dir, "Menu")`,
-			`read_typed_documents::read(&self.settings.home2_dir, "Dish")`,
+			`read_typed_documents::read(&self.settings.home_dir, "Menu", &request)`,
+			`read_typed_documents::read(&self.settings.home2_dir, "Dish", &request)`,
 		},
 		"types/dish": {"    pub minutes: Option<i64>,"},
 		"types/menu": {"    pub first: Option<super::dish::Dish>,"},

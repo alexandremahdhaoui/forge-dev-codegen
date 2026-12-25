@@ -153,6 +153,16 @@ func (c mainCommand) readsAPath() bool {
 	return slices.ContainsFunc(c.Input, assignment.isAPath) || c.Controller.readsAPath() || slices.ContainsFunc(c.Ports, mainPort.readsAPath)
 }
 
+func refuseListsOfObjects(keys []configgen.Key) error {
+	for _, key := range keys {
+		if key.HoldsRecords() {
+			return fmt.Errorf("the parameter %s is a list of objects, which only a Rust program supports", key.Name)
+		}
+	}
+
+	return nil
+}
+
 func secretsOf(keys []configgen.Key) []string {
 	secrets := []string{}
 
@@ -201,6 +211,10 @@ func (w *writer) commandOf(planned hexrust.ProgramCommand, tool cellmanifest.Too
 		c.InputType = w.typesPackage() + "." + method.Input
 		imports[w.packageOf(w.typesPlace())] = true
 		c.Input = w.inputOf(planned, tool, method.Input)
+	}
+
+	if err := refuseListsOfObjects(planned.Keys); err != nil {
+		return mainCommand{}, err
 	}
 
 	c.Secrets = secretsOf(planned.Keys)

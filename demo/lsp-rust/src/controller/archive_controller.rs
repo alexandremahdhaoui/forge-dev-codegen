@@ -14,11 +14,12 @@
 
 use crate::controller::{ArchiveControllerImpl, ArchiveMethods, ArchivePorts, ControllerError};
 use crate::types::menu::Menu;
+use crate::types::run::ReadTypedDocuments;
 use crate::types::served_dish::ServedDish;
 
 impl ArchiveMethods for ArchiveControllerImpl {
     fn list_dishes(&self, ports: &ArchivePorts) -> Result<Vec<ServedDish>, ControllerError> {
-        let menus = ports.reads.read_typed_documents_in_archive_dir()?;
+        let menus = ports.reads.read_typed_documents_in_archive_dir(every_menu())?;
 
         Ok(menus
             .into_iter()
@@ -37,8 +38,12 @@ impl ArchiveMethods for ArchiveControllerImpl {
     }
 
     fn list_menus(&self, ports: &ArchivePorts) -> Result<Vec<Menu>, ControllerError> {
-        let menus = ports.reads.read_typed_documents_in_archive_dir()?;
+        let menus = ports.reads.read_typed_documents_in_archive_dir(every_menu())?;
 
         Ok(menus.into_iter().map(|menu| menu.document).collect())
     }
+}
+
+fn every_menu() -> ReadTypedDocuments {
+    ReadTypedDocuments { path: String::new() }
 }

@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -47,6 +48,7 @@ const (
 	TypeEnum     Type = "enum"
 	TypeList     Type = "list"
 	TypeMap      Type = "map"
+	TypeRecords  Type = "records"
 )
 
 const SpecFile = "zz_generated_config_spec.yaml"
@@ -75,6 +77,7 @@ type Key struct {
 	DefaultList  []string
 	DefaultMap   map[string]string
 	Values       []string
+	Fields       []string
 	Doc          string
 	Required     bool
 	RequiredWhen *Condition
@@ -136,6 +139,17 @@ type property struct {
 
 type entry struct {
 	Type string `json:"type"`
+}
+
+type record struct {
+	Type       string           `json:"type"`
+	Properties map[string]Entry `json:"properties"`
+	Required   []string         `json:"required"`
+}
+
+type recordField struct {
+	Type        string `json:"type"`
+	Description string `json:"description"`
 }
 
 var (
@@ -569,6 +583,16 @@ func keyOf(name string, declared Entry, binaryName string, required bool) (Key, 
 		ListenProtocol: p.XListenProtocol,
 	}
 
+	if t == TypeRecords {
+		if err := checkRecords(p); err != nil {
+			return Key{}, err
+		}
+
+		key.Fields, err = recordFields(p.Items)
+
+		return key, refusal.At(err, "items")
+	}
+
 	if key.Flag == "" {
 		key.Flag = strings.ReplaceAll(rustname.Snake(name), "_", "-")
 	}
@@ -593,6 +617,78 @@ func keyOf(name string, declared Entry, binaryName string, required bool) (Key, 
 	key, err = withDefault(key, p.Default)
 
 	return key, refusal.At(err, "default")
+}
+
+func checkRecords(p property) error {
+	for _, misplaced := range []struct {
+		key     string
+		present bool
+	}{
+		{"x-env", p.XEnv != ""},
+		{"x-flag", p.XFlag != ""},
+		{"x-argument-of", len(p.XArgumentOf) > 0},
+		{"x-required-when", p.XRequiredWhen != nil},
+	} {
+		if misplaced.present {
+			return refusal.At(fmt.Errorf("%s is not allowed on a list of objects, only the config file can set such a list", misplaced.key), misplaced.key)
+		}
+	}
+
+	if list, isList := p.Default.([]any); p.Default != nil && (!isList || len(list) > 0) {
+		return refusal.At(fmt.Errorf("the default of a list of objects must be []"), "default")
+	}
+
+	return nil
+}
+
+func recordFields(raw json.RawMessage) ([]string, error) {
+	var declared record
+	if err := Decode(raw, &declared); err != nil {
+		return nil, fmt.Errorf("reading the items: %w", err)
+	}
+
+	if len(declared.Properties) == 0 {
+		return nil, fmt.Errorf("the items have type: object, so they need the key properties")
+	}
+
+	mistakes := []error{}
+
+	for i, name := range declared.Required {
+		if _, isDeclared := declared.Properties[name]; !isDeclared {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("required names %q, which properties does not declare", name), "required", i))
+		}
+	}
+
+	names := sortedNames(declared.Properties)
+
+	for i, name := range names {
+		err := checkRecordField(name, declared.Properties[name], slices.Contains(declared.Required, name), names[:i])
+		mistakes = append(mistakes, refusal.At(err, "properties", name))
+	}
+
+	return names, errors.Join(mistakes...)
+}
+
+func checkRecordField(name string, raw Entry, required bool, earlier []string) error {
+	var field recordField
+	if err := raw.Decode(&field); err != nil {
+		return fmt.Errorf("reading the property %q: %w", name, err)
+	}
+
+	same := slices.IndexFunc(earlier, func(other string) bool { return fieldName(other) == fieldName(name) })
+
+	switch {
+	case field.Type != "string":
+		return refusal.At(fmt.Errorf("the property %q has the type %q, only type: string is supported in a list of objects", name, field.Type), "type")
+	case !required:
+		return fmt.Errorf("the property %q is not in required, optional properties are not supported in a list of objects", name)
+	case !rustname.IsFieldName(name) || surface.Camel(name) != name:
+		return fmt.Errorf("the property %q needs a name in camel case", name)
+	case same != -1:
+		return fmt.Errorf("the properties %q and %q both give the field %s", earlier[same], name, fieldName(name))
+	default:
+		return nil
+	}
 }
 
 func checkListenProtocol(p property) error {
@@ -649,10 +745,20 @@ func keyType(p property) (Type, error) {
 	case "boolean":
 		return TypeBool, nil
 	case "array":
+		if holdsObjects(p.Items) {
+			return TypeRecords, nil
+		}
+
 		return TypeList, refusal.At(checkEntry(p.Items, "a list needs the key items with type: string below", "a list holds strings only, its items have"), "items")
 	default:
 		return TypeMap, refusal.At(checkEntry(p.AdditionalProperties, "a map needs the key additionalProperties with type: string below", "a map holds strings only, its entries have"), "additionalProperties")
 	}
+}
+
+func holdsObjects(items json.RawMessage) bool {
+	var held entry
+
+	return json.Unmarshal(items, &held) == nil && held.Type == "object"
 }
 
 func stringType(p property) (Type, error) {
@@ -843,11 +949,11 @@ func checkDefault(key Key) error {
 
 func checkAmong(key Key, earlier, all []Key) error {
 	for _, other := range earlier {
-		if other.Env == key.Env {
+		if other.Env == key.Env && key.Env != "" {
 			return fmt.Errorf("the environment variable %s already belongs to key %q", key.Env, other.Name)
 		}
 
-		if other.Flag == key.Flag {
+		if other.Flag == key.Flag && key.Flag != "" {
 			return fmt.Errorf("the flag --%s already belongs to key %q", key.Flag, other.Name)
 		}
 
@@ -858,6 +964,10 @@ func checkAmong(key Key, earlier, all []Key) error {
 		if other.ConfigFile && key.ConfigFile {
 			return fmt.Errorf("format %s already belongs to key %q, a binary reads one config file", formatConfigFile, other.Name)
 		}
+	}
+
+	if key.Type == TypeRecords && !slices.ContainsFunc(all, func(k Key) bool { return k.ConfigFile }) {
+		return fmt.Errorf("only the config file can set a list of objects, so declare a key with format: %s", formatConfigFile)
 	}
 
 	if err := checkReferences(key, all); err != nil {

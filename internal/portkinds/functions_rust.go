@@ -82,6 +82,7 @@ pub struct ProgramOutput {
 	"TypedDocument": `#[derive(Debug, Clone, PartialEq)]
 pub struct TypedDocument<T> {
     pub path: String,
+    pub text: std::sync::Arc<str>,
     pub document: T,
 }
 `,

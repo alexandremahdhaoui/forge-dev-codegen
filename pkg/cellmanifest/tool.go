@@ -100,6 +100,12 @@ func IsPath(property map[string]any) bool {
 	return slices.Contains(PathFormats(), format)
 }
 
+func IsListOfObjects(property map[string]any) bool {
+	items, _ := property["items"].(map[string]any)
+
+	return property["type"] == "array" && items["type"] == "object"
+}
+
 func ConfigProperty(property map[string]any) map[string]any {
 	out := maps.Clone(property)
 
