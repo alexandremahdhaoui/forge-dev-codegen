@@ -102,6 +102,9 @@ func buildGo(t *testing.T) *program {
 		t.Errorf("the layers of the program: %v and the error %v", findings, err)
 	}
 
+	pause := fmt.Sprintf("pauseBetweenFetches = %d * time.Second", pauseBetweenFetches/time.Second)
+	goprogramtest.Change(t, root, "internal/adapter/googleverifieradapter/zz_generated.jwks.go", "pauseBetweenFetches = 60 * time.Second", pause)
+
 	bin := filepath.Join(t.TempDir(), "players")
 	goprogramtest.Go(t, root, "build", "-race", "-o", bin, "./cmd/players")
 
@@ -114,6 +117,9 @@ func buildRust(t *testing.T) *program {
 	root := programtest.Copy(t, "testdata/rust")
 	goprogramtest.DeclarePlayers(t, root)
 	programtest.Build(t, root)
+
+	pause := fmt.Sprintf("PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(%d)", pauseBetweenFetches/time.Second)
+	programtest.Change(t, root, "src/adapter/zz_generated_google_verifier_jwks.rs", "PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(60)", pause)
 
 	target := t.TempDir()
 	programtest.MustCargo(t, root, target, "build")

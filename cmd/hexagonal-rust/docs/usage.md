@@ -491,7 +491,10 @@ adapter keeps the keys for the `max-age` of the response, at least 60 seconds an
 at most 365 days. Without a `max-age`, the adapter keeps the keys for 60 seconds.
 The adapter loads the keys only once in this time, also when a token has an
 unknown key id. After a failed load, the adapter waits 60 seconds before the next
-one. A key set that cannot be read is a failure of the port and never a refusal.
+one. Until a load works again, each login fails with the text
+`the login server is not available, try again` and the kind `unavailable`. A REST
+server answers 503 and never 401, because 401 tells a client that its token is
+wrong.
 
 A key of the configuration is required only while the wiring picks its adapter.
 An adapter may need crates, and the generator refuses a missing crate by name.

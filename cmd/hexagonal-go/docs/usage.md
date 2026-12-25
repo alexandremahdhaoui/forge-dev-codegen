@@ -176,8 +176,9 @@ The port kind `verifyToken` checks the token of another service, for example of 
 Google account. The guide of `hexagonal-rust` describes the kind and its adapters
 `secret` and `jwks`. The rules are the same in Go. The package of the port has an
 error type, and `Refusal` holds the reason when the token is not valid. `Cause` is
-set when the check itself failed, for example because the keys could not be
-loaded.
+set when the check itself failed. When the keys of the login server cannot be
+loaded, `Outage` contains the text `the login server is not available, try again`,
+and a REST server answers 503 with this text.
 
 Go and Rust accept and reject the same tokens, except for these unusual ones. Only
 the owner of the signing key can create such a token:

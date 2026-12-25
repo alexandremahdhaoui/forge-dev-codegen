@@ -105,7 +105,8 @@ refused, because a server cannot show the changes and ask a person.
 
 A controller returns `ControllerError`, and the kind of the error decides the
 status. A failure of an adapter becomes 500 with the text `internal error`. The
-driver prints the whole cause of such a failure and of a busy database to stderr.
+driver prints the whole cause of such a failure to stderr, and also the cause when
+the database is busy or the login server is not available.
 
 | Kind in controllers.yaml | Status | Type in the body |
 |---|---|---|
@@ -116,7 +117,9 @@ driver prints the whole cause of such a failure and of a busy database to stderr
 | `invalid` | 422 when the operation declares 422, 400 otherwise | `validation` |
 | `semantic` | 409 | `semantic` |
 | `rateLimited` | 429 | `rateLimiting` |
-| `unavailable`, or a database that is busy for more than 5 seconds | 503 | `unavailable` |
+| `unavailable` | 503 | `unavailable` |
+| none, the database is busy for more than 5 seconds | 503 | `unavailable` |
+| none, the adapter `jwks` cannot load the keys of the login server | 503 | `unavailable` |
 | `notImplemented` | 501 | `runtime` |
 
 ## Login

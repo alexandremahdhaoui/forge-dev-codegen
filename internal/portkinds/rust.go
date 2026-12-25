@@ -219,12 +219,19 @@ pub enum {{ .Port.Error }} {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
+    #[error("calling {method:?} on the {{ .Port.Snake }} port: {reason}")]
+    Unavailable {
+        method: String,
+        reason: &'static str,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
 }
 
 impl {{ .Port.Error }} {
     pub fn subject(&self) -> String {
         match self {
-            Self::Refused { method, .. } | Self::Call { method, .. } => method.clone(),
+            Self::Refused { method, .. } | Self::Call { method, .. } | Self::Unavailable { method, .. } => method.clone(),
         }
     }
 }
