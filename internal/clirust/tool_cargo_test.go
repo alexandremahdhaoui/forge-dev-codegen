@@ -622,7 +622,12 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 	t.Run("every entry of the config file is spelled in camel case", func(t *testing.T) {
 		m := tool.inNewHome(t)
 		write(t, m.home, ".config/memo/config.yaml", "memoDir: "+m.home+"/other\nmemoStore: disk\n")
-		m.run(t, "", "show").check(t, 1, "", "memo: building MemoStore: \"disk\" names no adapter, the adapters are memory, sqlite\n")
+
+		const hidden = "memo: building MemoStore: the value names no adapter and is hidden, the adapters are memory, sqlite\n"
+
+		m.run(t, "", "show").check(t, 1, "", hidden)
+		m.run(t, "", "show", "--memo-store=typed-secret").check(t, 1, "", hidden)
+		m.run(t, "", "serve", "--memo-store=typed-secret").check(t, 1, "", hidden)
 
 		write(t, m.home, ".config/memo/config.yaml", "memo_store: disk\n")
 

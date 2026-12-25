@@ -24,6 +24,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
 const greeterTool = `
@@ -99,14 +100,16 @@ func TestAToolWithAServerGetsTheCommandServeAndEachCommandGetsItsOwnKeys(t *test
 	}
 }
 
-func TestOnlyACommandThatReadsASecretHidesAWrongNameOfAnAdapter(t *testing.T) {
-	const (
-		hidden = `"building GreetingStore: the value names no adapter and is hidden, the adapters are sqlite"`
-		shown  = `"building GreetingStore: {other:?} names no adapter, the adapters are sqlite"`
-	)
+const (
+	hiddenAdapter = `"building GreetingStore: the value names no adapter and is hidden, the adapters are `
+	shownAdapter  = `"building GreetingStore: {other:?} names no adapter, the adapters are `
+)
 
-	for secret, want := range map[string]string{"": shown, "x-secret: true, ": hidden} {
-		tool := strings.Replace(greeterTool, "name: { type: string, default: world, ", "name: { type: string, "+secret, 1)
+func TestEveryCommandHidesAWrongNameOfAnAdapterWhenOneCommandReadsASecret(t *testing.T) {
+	for secret, want := range map[string]string{"": shownAdapter, "x-secret: true, ": hiddenAdapter} {
+		tool := strings.Replace(greeterTool, "  hello:\n    description: Print a greeting without a store\n    parameters: [name]\n",
+			"  hello:\n    description: Print a greeting without a store\n    parameters: [key]\n", 1)
+		tool = strings.Replace(tool, "commands:\n", "  key: { type: string, "+secret+"description: Key }\ncommands:\n", 1)
 
 		files, err := generateGreeter(t, "greeter", tool, "binary: greeter\ndrivers:\n  rest: { enabled: true }\n", "rest")
 		if err != nil {
@@ -114,12 +117,38 @@ func TestOnlyACommandThatReadsASecretHidesAWrongNameOfAnAdapter(t *testing.T) {
 		}
 
 		at := slices.IndexFunc(files, func(f hexrust.File) bool { return f.Path == "src/bin/zz_generated_greeter.rs" })
-		_, greet, _ := strings.Cut(files[at].Content, "fn run_greet(")
-		greet, _, _ = strings.Cut(greet, "\nfn run_")
 
-		if !strings.Contains(greet, want) {
-			t.Errorf("the command greet misses %s\n%s", want, greet)
+		if count := strings.Count(files[at].Content, want); count != 2 {
+			t.Errorf("%d of the commands greet and serve hold %s\n%s", count, want, files[at].Content)
 		}
+	}
+}
+
+func TestAServerWithASecretHidesAWrongNameOfAnAdapter(t *testing.T) {
+	root := standUpCells(t, "rest")
+
+	writeCell(t, root, "vault", cellmanifest.Manifest{
+		Version:   cellmanifest.Version,
+		Cell:      "vault",
+		Generator: "a test",
+		Provides: cellmanifest.Provides{
+			Adapters: []cellmanifest.Adapter{{
+				Name:       "vault",
+				Type:       "VaultStore",
+				Module:     "vault::adapter::vault",
+				Implements: "GreetingStore",
+				Config: map[string]cellmanifest.ConfigField{
+					"token": {Type: cellmanifest.FieldTypeString, Required: true, Secret: true},
+				},
+			}},
+		},
+	})
+
+	main := generateHello(t, root, "binary: hello\nports:\n  GreetingStore:\n    default: vault\ndrivers:\n  rest: { enabled: true }\n",
+		"rest", "vault")["src/bin/zz_generated_hello.rs"]
+
+	if !strings.Contains(main, hiddenAdapter) || strings.Contains(main, shownAdapter) {
+		t.Errorf("the server shows a wrong name\n%s", main)
 	}
 }
 

@@ -85,7 +85,7 @@ func (c commandPlan) Asks() bool { return c.Changes && !c.Preview }
 func (t toolPlan) Asks() bool { return slices.ContainsFunc(t.Commands, commandPlan.Asks) }
 
 func (p plan) HidesWrongWords() bool {
-	return p.Tool != nil && slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return c.Serve && c.HidesWrongWords })
+	return slices.ContainsFunc(p.Keys, func(k specKey) bool { return k.Secret || k.Property["x-secret"] == true })
 }
 
 func (t toolPlan) TakesArguments() bool {
@@ -317,6 +317,7 @@ func fillFromConfig(p *plan, tool cellmanifest.Tool) error {
 	for i, loader := range binary.Loaders() {
 		c := &p.Tool.Commands[i]
 		c.ConfigType = strings.TrimSuffix(p.ConfigType, "Config") + rustname.Pascal(c.Name) + "Config"
+		c.HidesWrongWords = p.HidesWrongWords()
 
 		declared, _ := tool.Command(c.Name)
 
@@ -329,8 +330,6 @@ func fillFromConfig(p *plan, tool cellmanifest.Tool) error {
 			if !key.Argument && !key.General {
 				c.Flags = append(c.Flags, flagOf(key, tool.Parameters[key.Name]))
 			}
-
-			c.HidesWrongWords = c.HidesWrongWords || key.Secret
 
 			if key.Secret && !key.Spare {
 				c.Secrets = append(c.Secrets, "config."+rustname.RustIdent(rustname.Snake(key.Name))+".clone()")
