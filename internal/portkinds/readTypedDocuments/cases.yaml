@@ -65,7 +65,12 @@
       answers: "one/deep/laptop.yaml Profile(Profile { kind: \"Profile\", metadata: Metadata { labels: None, name: \"laptop\" }, refs: [] })"
     - takes:
         path: one/missing
-      answers: ""
+      refuses: "the directory SANDBOX/directory/one/missing does not exist, add the directory and start the command again"
+    - given:
+        - "ln -s nowhere directory/broken"
+      takes:
+        path: broken
+      refuses: "the directory SANDBOX/directory/broken does not exist, add the directory and start the command again"
     - takes:
         path: ../directory
       refuses: "\"../directory\" does not name a file below SANDBOX/directory"
@@ -88,7 +93,7 @@
       takes:
         path: shared
       refuses: "SANDBOX/directory/shared/other.yaml is a symlink, and a file is needed there, move the symlink away and start the command again"
-- name: a missing directory and an empty directory answer an empty list
+- name: a missing directory of the setting and an empty directory answer an empty list
   calls:
     - takes:
         path: ""

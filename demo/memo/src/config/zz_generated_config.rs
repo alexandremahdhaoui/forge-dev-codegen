@@ -35,18 +35,45 @@ pub enum ConfigError {
 
 impl std::fmt::Display for ConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ConfigError::MissingRequired(k) => write!(f, "resolving {k}"),
+        let text = match self {
+            ConfigError::MissingRequired(k) => format!("resolving {k}"),
             ConfigError::UnknownFlag(flags) => {
-                write!(f, "checking flags: the name of an unknown flag is hidden, the flags are {flags}")
+                format!("checking flags: the name of an unknown flag is hidden, the flags are {flags}")
             }
-            ConfigError::Parse(m) => write!(f, "{m}"),
-            ConfigError::File(m) => write!(f, "reading config file {m}"),
-        }
+            ConfigError::Parse(m) => m.clone(),
+            ConfigError::File(m) => format!("reading config file {m}"),
+        };
+
+        f.write_str(&without_logins(&text))
     }
 }
 
 impl std::error::Error for ConfigError {}
+
+fn without_logins(text: &str) -> String {
+    let mut shown = String::new();
+    let mut rest = text;
+
+    while let Some((before, address)) = rest.split_once("://") {
+        let end = address.find([' ', '\t', '\r', '\n']).unwrap_or(address.len());
+        let login = address[..end].rfind('@');
+        let start = login.unwrap_or(0);
+        let query = address[start..end].find(['?', '#']).map_or(end, |at| start + at);
+
+        shown.push_str(before);
+        shown.push_str(if login.is_some() { "://***" } else { "://" });
+        shown.push_str(&address[start..query]);
+        rest = &address[query..];
+
+        if query < end {
+            shown.push_str("?***");
+            let behind = address[query..end].find(['"', '\'', '\u{60}']);
+            rest = &address[behind.map_or(end, |at| query + at)..];
+        }
+    }
+
+    shown + rest
+}
 
 fn long_enough(secret: String, shortest: usize) -> Result<String, String> {
     if (1..shortest).contains(&secret.chars().count()) {
@@ -316,6 +343,33 @@ struct MemoFile {
     title: Option<String>,
 }
 
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct MemoFileStrings {
+    #[serde(rename = "apiToken", deserialize_with = "present")]
+    api_token: Option<String>,
+    #[serde(rename = "healthAddr", deserialize_with = "present")]
+    health_addr: Option<String>,
+    #[serde(rename = "memoDir", deserialize_with = "present")]
+    memo_dir: Option<String>,
+    #[serde(rename = "memoSqlitePath", deserialize_with = "present")]
+    memo_sqlite_path: Option<String>,
+    #[serde(rename = "memoStore", deserialize_with = "present")]
+    memo_store: Option<String>,
+    #[serde(rename = "mood", deserialize_with = "present")]
+    mood: Option<String>,
+    #[serde(rename = "restAddr", deserialize_with = "present")]
+    rest_addr: Option<String>,
+    #[serde(rename = "stateDir", deserialize_with = "present")]
+    state_dir: Option<String>,
+    #[serde(rename = "tags", deserialize_with = "present")]
+    tags: Option<Vec<String>>,
+    #[serde(rename = "text", deserialize_with = "present")]
+    text: Option<String>,
+    #[serde(rename = "title", deserialize_with = "present")]
+    title: Option<String>,
+}
+
 impl MemoFile {
     #[allow(clippy::disallowed_methods, clippy::single_element_loop)]
     fn read(path: &str, named: bool, place: &str) -> Result<Self, ConfigError> {
@@ -324,7 +378,7 @@ impl MemoFile {
         }
 
         let refuse = |cause: String| {
-            ConfigError::File(format!("{place}: {}", cause.trim_start_matches("error: ")))
+            ConfigError::File(format!("{place}: {cause}"))
         };
 
         let text = match std::fs::read_to_string(path) {
@@ -374,6 +428,10 @@ impl MemoFile {
         }
 
         let file: Self =
+            serde_saphyr::from_str_with_options(&text, options).map_err(refuse_text)?;
+
+        let options = serde_saphyr::options! { with_snippet: false, no_schema: true };
+        let _: MemoFileStrings =
             serde_saphyr::from_str_with_options(&text, options).map_err(refuse_text)?;
 
         if file.api_token.as_ref().is_some_and(String::is_empty) {

@@ -124,7 +124,14 @@ import { readFileSync } from "node:fs";
 import { type Document, isAlias, isMap, isScalar, isSeq, LineCounter, type Node, parseDocument } from "yaml";
 {{- end}}
 
-export class ConfigError extends Error {}
+const LOGIN = /:\/\/[^ \t\r\n]*@/g;
+const QUERY = /(:\/\/[^ \t\r\n?#]*)[?#][^ \t\r\n"'\x60]*/g;
+
+export class ConfigError extends Error {
+  constructor(text: string) {
+    super(text.replace(LOGIN, "://***@").replace(QUERY, "$1?***"));
+  }
+}
 export class MissingRequiredError extends ConfigError {}
 export class UnknownFlagError extends ConfigError {}
 
@@ -490,6 +497,18 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
 
     return value;
   };
+{{- $strings := false}}{{range .InFile}}{{if .HoldsStrings}}{{$strings = true}}{{end}}{{end}}
+{{- if $strings}}
+
+  const stringOf = (node: Node): string => {
+    const [held, value] = [heldBy(node), textOf(node)];
+    if (isScalar(held) && held.type === "PLAIN" && held.tag === undefined && /^(` + numberOrBoolean + `)$/.test(value)) {
+      throw at(offsetOf(node), ` + "`expected a string but found ${value}, add quotes: \"${value}\"`" + `);
+    }
+
+    return value;
+  };
+{{- end}}
 
   const entriesOf = (node: Node): Map<string, [Node, Node]> => {
     const held = heldBy(node);
@@ -515,7 +534,7 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
     const held = heldBy(node);
     if (!isSeq<Node>(held)) throw at(offsetOf(node), "a list belongs here");
 
-    return held.items.map(textOf);
+    return held.items.map(stringOf);
   };
 {{- end}}
 {{- if .Records}}
@@ -536,7 +555,7 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
         const pair = found.get(field);
         if (pair === undefined) throw at(offsetOf(entry), ` + "`the entry ${JSON.stringify(field)} is missing`" + `);
 
-        return [field, textOf(pair[1])];
+        return [field, stringOf(pair[1])];
       });
 
       return Object.fromEntries(pairs) as Record<T, string>;
@@ -555,11 +574,11 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
 {{- if eq .Type "list"}}
         file.lists.set(name, listOf(value));
 {{- else if eq .Type "map"}}
-        file.maps.set(name, Object.fromEntries([...entriesOf(value)].map(([entry, [, held]]) => [entry, textOf(held)])));
+        file.maps.set(name, Object.fromEntries([...entriesOf(value).values()].map(([entry, held]) => [stringOf(entry), stringOf(held)])));
 {{- else if .HoldsRecords}}
         file.{{camel .Name}}Entries = recordsOf(value, [{{quoted .Fields ", "}}]);
 {{- else}}
-        file.texts.set(name, textOf(value));
+        file.texts.set(name, {{if .IsString}}string{{else}}text{{end}}Of(value));
 {{- end}}
         break;
 {{- end}}

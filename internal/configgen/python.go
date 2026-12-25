@@ -124,8 +124,15 @@ import yaml
 {{- end}}
 
 
+_LOGIN = re.compile(r"://[^ \t\r\n]*@")
+_QUERY = re.compile(r"(://[^ \t\r\n?#]*)[?#][^ \t\r\n\"'\x60]*")
+
+
 class ConfigError(Exception):
     """Raised when config cannot be resolved."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(_QUERY.sub(r"\1?***", _LOGIN.sub("://***@", text)))
 
 
 class MissingRequiredError(ConfigError):
@@ -274,10 +281,12 @@ def _parse_map(place: str, name: str, entries: list[str]) -> dict[str, str]:
 
 _MISSING = "missing"
 _MERGE = "merge"
+_UNQUOTED = "unquoted"
+_NUMBER_OR_BOOLEAN = re.compile(r"` + numberOrBoolean + `")
 
 
 class _TextLoader(yaml.BaseLoader):
-    """Reads every scalar as a text and marks a missing value and a merge key."""
+    """Reads every scalar as a text and marks a missing value, a merge key and an unquoted number or boolean."""
 
     def resolve(self, kind: Any, value: Any, implicit: Any) -> str:
         if kind is yaml.ScalarNode and implicit[0]:
@@ -285,6 +294,8 @@ class _TextLoader(yaml.BaseLoader):
                 return _MISSING
             if value == "<<":
                 return _MERGE
+            if _NUMBER_OR_BOOLEAN.fullmatch(value):
+                return _UNQUOTED
 
         return super().resolve(kind, value, implicit)
 
@@ -308,13 +319,20 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
             raise at(node.start_mark, "a text belongs here")
         if node.tag == _MISSING:
             raise at(node.start_mark, "the value is missing")
-        if node.tag not in (_MERGE, "tag:yaml.org,2002:str"):
+        if node.tag not in (_MERGE, _UNQUOTED, "tag:yaml.org,2002:str"):
             raise at(node.start_mark, "the loader reads no YAML tag")
 
         try:
             return node.value.encode("utf-16", "surrogatepass").decode("utf-16")
         except UnicodeDecodeError:
             raise at(node.start_mark, "the text holds one half of a character") from None
+
+    def string_of(node: Any) -> str:
+        text = text_of(node)
+        if node.tag == _UNQUOTED:
+            raise at(node.start_mark, f'expected a string but found {text}, add quotes: "{text}"')
+
+        return text
 
     def entries_of(node: Any) -> dict[str, tuple[Any, Any]]:
         if not isinstance(node, yaml.MappingNode):
@@ -337,7 +355,7 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
         if not isinstance(node, yaml.SequenceNode):
             raise at(node.start_mark, "a list belongs here")
 
-        return [text_of(entry) for entry in node.value]
+        return [string_of(entry) for entry in node.value]
 {{- end}}
 {{- if .Records}}
 
@@ -352,7 +370,7 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
                 if name not in fields:
                     raise at(key.start_mark, f"unknown entry {_shown(name)}, the entries are {', '.join(fields)}")
 
-                record[name] = text_of(value)
+                record[name] = string_of(value)
 
             for field in fields:
                 if field not in record:
@@ -392,7 +410,7 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
 
     readers = {
 {{- range .InFile}}
-        {{quote (entry .)}}: {{if eq .Type "list"}}list_of{{else if eq .Type "map"}}lambda node: {name: text_of(value) for name, (_, value) in entries_of(node).items()}{{else if .HoldsRecords}}lambda node: records_of(node, ({{range .Fields}}{{quote .}}, {{end}})){{else}}text_of{{end}},
+        {{quote (entry .)}}: {{if eq .Type "list"}}list_of{{else if eq .Type "map"}}lambda node: {string_of(key): string_of(value) for key, value in entries_of(node).values()}{{else if .HoldsRecords}}lambda node: records_of(node, ({{range .Fields}}{{quote .}}, {{end}})){{else if .IsString}}string_of{{else}}text_of{{end}},
 {{- end}}
     }
 

@@ -354,7 +354,7 @@ func TestEveryLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 		},
 		{
 			name: "a file entry wins over the default",
-			file: "count: 7\ngreeting: 1.10\nlabels:\n  a: 0444\noutput: json\nstateDir: /srv\ntags:\n  - no\ntimeout: 2m\ntoken: t\nverbose: true\n",
+			file: "count: 7\ngreeting: '1.10'\nlabels:\n  a: \"0444\"\noutput: json\nstateDir: /srv\ntags:\n  - 'no'\ntimeout: 2m\ntoken: t\nverbose: true\n",
 			stdout: []string{
 				`"count":7,"greeting":"1.10"`, `"labels":{"a":"0444"},"output":"json","stateDir":"/srv","tags":["no"],"timeout":120000,"token":"t","verbose":true`,
 			},
@@ -429,12 +429,12 @@ func TestEveryLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 		{
 			name:   "an entry with no value is refused",
 			file:   "greeting:\n",
-			stderr: "reading config file \"@file\": line 1 column 9: cannot deserialize null into string", library: " column",
+			stderr: "reading config file \"@file\": line 1 column 9: the value is missing", library: " column",
 		},
 		{
 			name:   "an entry with the word null is refused",
 			file:   "count: 1\ngreeting: Null\n",
-			stderr: inFile + "line 2 column 11: cannot deserialize null into string", library: "column 11: ",
+			stderr: inFile + "line 2 column 11: the value is missing", library: "column 11: ",
 		},
 		{
 			name:   "a quoted null is a text",
@@ -444,7 +444,7 @@ func TestEveryLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 		{
 			name:   "a list entry with no value is refused",
 			file:   "tags:\n  - a\n  -\n",
-			stderr: inFile + "line 3 column 4: cannot deserialize null into string", library: "column 4: ",
+			stderr: inFile + "line 3 column 4: the value is missing", library: "column 4: ",
 		},
 		{
 			name:   "a map name with no value is refused",
@@ -454,12 +454,12 @@ func TestEveryLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 		{
 			name:   "an entry written twice is refused",
 			file:   "greeting: a\ngreeting: b\n",
-			stderr: `reading config file "@file": line 2 column 1: duplicate mapping key: greeting`, library: "column 1: ",
+			stderr: inFile + "line 2 column 1: duplicate mapping key `greeting` is not allowed here", library: "column 1: ",
 		},
 		{
 			name:   "a map name written twice in the file is refused",
 			file:   "labels:\n  a: b\n  a: c\n",
-			stderr: inFile + "line 3 column 3: duplicate mapping key: a", library: "column 3: ",
+			stderr: inFile + "line 3 column 3: duplicate mapping key `a` is not allowed here", library: "column 3: ",
 		},
 		{
 			name:   "a list where a text belongs is refused",
@@ -494,7 +494,7 @@ func TestEveryLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 		{
 			name:   "a file with two documents is refused",
 			file:   "greeting: a\n---\ngreeting: b\n",
-			stderr: inFile + "line 3 column 1: multiple YAML documents", library: `": `,
+			stderr: inFile + "line 3 column 1: only single YAML document expected but multiple found", library: `": `,
 		},
 		{
 			name:   "a file that is no YAML is refused",
@@ -523,13 +523,53 @@ func TestEveryLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 		},
 		{
 			name:   "a text in the file stays as written",
-			file:   "greeting: 0x1F\nlabels:\n  1: 2001-01-01\n  true: 1:30\n  __proto__: 1e3\n  é: \"\\u00e9\\n\"\ntags:\n  - 'a,b'\n  - ''\n  - |\n    c\n    d\n",
+			file:   "greeting: '0x1F'\nlabels:\n  '1': 2001-01-01\n  \"true\": 1:30\n  __proto__: '1e3'\n  é: \"\\u00e9\\n\"\ntags:\n  - 'a,b'\n  - ''\n  - |\n    c\n    d\n",
 			stdout: []string{`"greeting":"0x1F"`, `"1":"2001-01-01","__proto__":"1e3","true":"1:30","é":"é\n"`, `"tags":["a,b","","c\nd\n"]`},
+		},
+		{
+			name:   "an unquoted number in the place of a string is refused",
+			file:   "greeting: 1.10\n",
+			stderr: inFile + `line 1 column 11: expected a string but found 1.10, add quotes: "1.10"`,
+		},
+		{
+			name:   "an unquoted hexadecimal number in the place of a string is refused",
+			file:   "greeting: 0x1F\n",
+			stderr: inFile + `line 1 column 11: expected a string but found 0x1F, add quotes: "0x1F"`,
+		},
+		{
+			name:   "an unquoted boolean in the place of a string is refused",
+			file:   "greeting: True\n",
+			stderr: inFile + `line 1 column 11: expected a string but found True, add quotes: "True"`,
+		},
+		{
+			name:   "an unquoted word that older YAML reads as a boolean is refused",
+			file:   "tags:\n  - a\n  - no\n",
+			stderr: inFile + `line 3 column 5: expected a string but found no, add quotes: "no"`,
+		},
+		{
+			name:   "an unquoted number in the place of a value in a map is refused",
+			file:   "labels:\n  a: 0444\n",
+			stderr: inFile + `line 2 column 6: expected a string but found 0444, add quotes: "0444"`,
+		},
+		{
+			name:   "an unquoted number in the place of a name in a map is refused",
+			file:   "labels:\n  1: a\n",
+			stderr: inFile + `line 2 column 3: expected a string but found 1, add quotes: "1"`,
+		},
+		{
+			name:   "an unquoted number in the place of a choice is refused",
+			file:   "output: 5\n",
+			stderr: inFile + `line 1 column 9: expected a string but found 5, add quotes: "5"`,
+		},
+		{
+			name:   "an unquoted text that only starts like a number stays a string",
+			file:   "greeting: 1.2.3\ntags:\n  - 5s\n  - 1:30\n  - 2001-01-01\n  - none\n",
+			stdout: []string{`"greeting":"1.2.3"`, `"tags":["5s","1:30","2001-01-01","none"]`},
 		},
 		{
 			name:   "a tilde is an entry with no value",
 			file:   "greeting: ~\n",
-			stderr: inFile + "line 1 column 11: cannot deserialize null into string", library: "column 11: ",
+			stderr: inFile + "line 1 column 11: the value is missing", library: "column 11: ",
 		},
 		{
 			name:   "the text of a merge key is a text in the place of a value",
@@ -782,9 +822,10 @@ func TestEveryLoaderReadsAListOfObjectsFromTheConfigFileOnly(t *testing.T) {
 	for _, run := range []demoRun{
 		{
 			name:   "two entries in the order of the file",
-			file:   "repositories:\n  - namespace: b\n    address: \"x\\\"y\"\n  - address: 1.10\n    namespace: a\n",
+			file:   "repositories:\n  - namespace: b\n    address: \"x\\\"y\"\n  - address: \"1.10\"\n    namespace: a\n",
 			stdout: []string{`"repositories":[{"address":"x\"y","namespace":"b"},{"address":"1.10","namespace":"a"}]`},
 		},
+		{name: "an unquoted number", file: "repositories:\n  - namespace: 5\n    address: b\n", stderr: inFile + `line 2 column 16: expected a string but found 5, add quotes: "5"`},
 		{name: "an empty list", file: "repositories: []\n", stdout: []string{`"repositories":[]`}},
 		{name: "a file without the required list", file: "# empty\n", stderr: "resolving repositories: set it with the config file", library: "repositories"},
 		{name: "an unknown key", file: "repositories:\n" + complete + "    adress: c\n", stderr: inFile + "line 4 column 5: unknown field `adress`", library: "column 5: "},
@@ -798,6 +839,31 @@ func TestEveryLoaderReadsAListOfObjectsFromTheConfigFileOnly(t *testing.T) {
 		t.Run(run.name, func(t *testing.T) {
 			run.env = []string{"DEMO_FILE=@file"}
 			run.check(t, bin, others)
+		})
+	}
+
+	for _, spelling := range strings.Fields(`
+		0 -0 +7 007 -007 08 1_000 1__0 1_ _1 -_1 0x1F 0X1F -0x1f 0x 0xg 0x1_f 0x_1 0o17 0O17 0o8 0b101 0B1 0b2
+		1.5 1. .5 -.5 +.5 . 1.5.2 1e3 1E3 1e+3 1e-3 1e 1e3.5 .5e3 1.e3 1_0.5 1.5_0 1e1_0 1e999 -1e999 0x1p3
+		.inf -.inf +.INF .Inf .iNf .nan .NaN .NAN .nAn -.nan +.nan inf nan Infinity NaN
+		true True tRuE FALSE yes Yes no NO y Y n N on ON off oFF t f nope 1:30 2001-01-01 1,000 +1-2 5s ٣ 1٣ ſ offſ
+		340282366920938463463374607431768211456 0xffffffffffffffffffffffffffffffff 170141183460469231731687303715884105728
+	`) {
+		t.Run("every language answers the same for "+spelling, func(t *testing.T) {
+			run := demoRun{env: []string{"DEMO_FILE=@file"}}
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			place := strings.NewReplacer("@file", path)
+
+			if err := os.WriteFile(path, []byte("repositories:\n  - namespace: "+spelling+"\n    address: b\n"), 0o600); err != nil {
+				t.Fatalf("writing the config file: %v", err)
+			}
+
+			rust := run.answerOf(t, place, "DEMO_HOME=/", bin)
+			for language, command := range others {
+				if other := run.answerOf(t, place, "DEMO_HOME=/", command...); other != rust {
+					t.Errorf("the answers differ\nrust %+v\n%s %+v", rust, language, other)
+				}
+			}
 		})
 	}
 }

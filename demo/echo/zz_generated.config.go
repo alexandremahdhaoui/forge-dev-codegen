@@ -25,6 +25,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,6 +39,21 @@ var ErrMissingRequired = fmt.Errorf("required config key has no value")
 
 // ErrUnknownFlag is returned when argv holds a flag the spec does not declare.
 var ErrUnknownFlag = fmt.Errorf("unknown flag")
+
+var (
+	loginInText = regexp.MustCompile("://[^ \\t\\r\\n]*@")
+	queryInText = regexp.MustCompile("(://[^ \\t\\r\\n?#]*)[?#][^ \\t\\r\\n\"'\\x60]*")
+)
+
+type configError struct{ cause error }
+
+func (e configError) Error() string {
+	shown := loginInText.ReplaceAllString(e.cause.Error(), "://***@")
+
+	return queryInText.ReplaceAllString(shown, "${1}?***")
+}
+
+func (e configError) Unwrap() error { return e.cause }
 
 // EchoConfig is the config for echo.
 type EchoConfig struct {
@@ -76,7 +92,13 @@ func (c EchoConfig) Format(f fmt.State, _ rune) {
 // LoadEchoConfig resolves config for echo.
 //
 // Precedence is flag then env then config file then default.
-func LoadEchoConfig(args []string) (EchoConfig, error) {
+func LoadEchoConfig(args []string) (_ EchoConfig, refused error) {
+	defer func() {
+		if refused != nil {
+			refused = configError{cause: refused}
+		}
+	}()
+
 	var c EchoConfig
 	var file echoFile
 
@@ -409,10 +431,20 @@ func readEchoFile(path string, named bool, place string) (echoFile, error) {
 			return file, refuse("entry \"homeDir\": the path of this file depends on it, set it with --home-dir or HOME")
 		case "blocked":
 			file.lists[name], err = readList(nodes[2*i+1], at)
+		case "gameAddr":
+			file.texts[name], err = readString(nodes[2*i+1], at)
+		case "greeting":
+			file.texts[name], err = readString(nodes[2*i+1], at)
+		case "healthAddr":
+			file.texts[name], err = readString(nodes[2*i+1], at)
+		case "longestDatagram":
+			file.texts[name], err = readText(nodes[2*i+1], at)
+		case "roomKey":
+			file.texts[name], err = readString(nodes[2*i+1], at)
 		case "titles":
 			file.maps[name], err = readTexts(nodes[2*i+1], at)
-		case "gameAddr", "greeting", "healthAddr", "longestDatagram", "roomKey", "voice":
-			file.texts[name], err = readText(nodes[2*i+1], at)
+		case "voice":
+			file.texts[name], err = readString(nodes[2*i+1], at)
 		default:
 			return file, refuse(fmt.Sprintf("line %d column %d: the name of an unknown entry is hidden, because the file can hold %s: the entries are %s", nodes[2*i].Line, nodes[2*i].Column, "roomKey", "blocked, gameAddr, greeting, healthAddr, longestDatagram, roomKey, titles, voice"))
 		}
@@ -497,6 +529,21 @@ func readText(node *yaml.Node, at func(*yaml.Node, string) error) (string, error
 	}
 }
 
+var numberOrBoolean = regexp.MustCompile("^([-+]?(0[xX][0-9a-fA-F]+(_[0-9a-fA-F]+)*|0[oO][0-7]+(_[0-7]+)*|0[bB][01]+(_[01]+)*|[0-9]+(_[0-9]+)*|([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?|[.](inf|Inf|INF))|[.](nan|NaN|NAN)|[tT][rR][uU][eE]|[fF][aA][lL][sS][eE]|[yY]([eE][sS])?|[nN][oO]?|[oO][nN]|[oO][fF][fF])$")
+
+func readString(node *yaml.Node, at func(*yaml.Node, string) error) (string, error) {
+	held := node
+	if node.Kind == yaml.AliasNode {
+		held = node.Alias
+	}
+
+	if held.Kind == yaml.ScalarNode && held.Style == 0 && numberOrBoolean.MatchString(held.Value) {
+		return "", at(node, fmt.Sprintf("expected a string but found %s, add quotes: \"%s\"", held.Value, held.Value))
+	}
+
+	return readText(node, at)
+}
+
 func readList(node *yaml.Node, at func(*yaml.Node, string) error) ([]string, error) {
 	held := node
 	if node.Kind == yaml.AliasNode {
@@ -510,7 +557,7 @@ func readList(node *yaml.Node, at func(*yaml.Node, string) error) ([]string, err
 	texts := []string{}
 
 	for _, entry := range held.Content {
-		text, err := readText(entry, at)
+		text, err := readString(entry, at)
 		if err != nil {
 			return nil, err
 		}
@@ -530,7 +577,11 @@ func readTexts(node *yaml.Node, at func(*yaml.Node, string) error) (map[string]s
 	texts := map[string]string{}
 
 	for i, name := range names {
-		texts[name], err = readText(nodes[2*i+1], at)
+		if _, err := readString(nodes[2*i], at); err != nil {
+			return nil, err
+		}
+
+		texts[name], err = readString(nodes[2*i+1], at)
 		if err != nil {
 			return nil, err
 		}

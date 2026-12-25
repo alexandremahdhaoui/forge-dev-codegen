@@ -268,6 +268,44 @@ func TestNoLoaderPrintsASecret(t *testing.T) {
 	}
 }
 
+func TestNoLoaderPrintsTheLoginOfAnAddress(t *testing.T) {
+	t.Parallel()
+
+	const (
+		settings = "configFile:\n  type: string\n  format: config-file\n  default: \"{homeDir}/config.yaml\"\n" +
+			"homeDir:\n  type: string\n  x-env: DEMO_HOME\nsize:\n  type: integer\n  default: 1\nrepositories:" + listOfRepositories + "\n  default: []\n"
+		address = "https://user:" + secretText + "@evil.com/x"
+		inFile  = "reading config file "
+	)
+
+	spec := specOf(settings) + "      required:\n        - homeDir\n"
+	loaders := otherLoaders(t, spec, plainMains)
+	loaders[configgen.LangRust] = []string{buildCrate(t, demoManifest, emptyMain, emitted(t, configgen.LangRust, spec))}
+
+	for language, command := range loaders {
+		quote := `"`
+		if language == configgen.LangPython {
+			quote = `'`
+		}
+
+		for _, run := range []secretRun{
+			{name: "a mistake beside the address", file: "repositories:\n  - namespace: a\n    address: " + address + "\n    adress: b\n", want: "line 4 column 5: "},
+			{name: "an address in the place of the list", file: "repositories: " + address + "\n", want: inFile},
+			{name: "an address in the place of an entry", file: "repositories:\n  - " + address + "\n", want: inFile},
+			{name: "an address in the place of a name", file: address + ": a\n", want: "https://***@evil.com/x"},
+			{name: "an address in the place of a name in an entry", file: "repositories:\n  - namespace: a\n    " + address + ": b\n", want: "https://***@evil.com/x"},
+			{name: "an address in the place of a number", args: []string{"--size=" + address}, want: "https://***@evil.com/x"},
+			{name: "an address in the place of a flag", args: []string{"--" + address, "a"}, want: "https://***@evil.com/x"},
+			{name: "a token in the query", args: []string{"--size=https://evil.com/x?token=" + secretText}, want: "https://evil.com/x?***" + quote},
+			{name: "a token in the fragment", args: []string{"--size=https://evil.com/x#" + secretText}, want: "https://evil.com/x?***" + quote},
+			{name: "a password with a quote", args: []string{"--size=https://user:a'b" + secretText + "@evil.com/x"}, want: "https://***@evil.com/x"},
+			{name: "an address without a login", args: []string{"--size=https://evil.com/x"}, want: quote + "https://evil.com/x" + quote},
+		} {
+			t.Run(run.name+" in "+language, func(t *testing.T) { run.check(t, command...) })
+		}
+	}
+}
+
 func TestALoaderWithoutASecretDerivesItsDebugOutput(t *testing.T) {
 	body := emitted(t, configgen.LangRust, specOf("addr:\n  type: string"))
 

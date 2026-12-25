@@ -93,7 +93,6 @@ var goFuncs = template.FuncMap{
 	},
 	"defaultentries": goEntries,
 	"names":          fileNames,
-	"texts":          textKeys,
 	"parser": func(k Key) string {
 		return map[Type]string{TypeInt: "strconv.Atoi", TypeBool: "strconv.ParseBool", TypeDuration: "time.ParseDuration"}[k.Type]
 	},
@@ -146,6 +145,7 @@ import (
 {{- if .Binary.Config}}
 	"os"
 {{- end}}
+	"regexp"
 {{- if or .Repeats .Records}}
 	"slices"
 {{- end}}
@@ -170,6 +170,21 @@ var ErrMissingRequired = fmt.Errorf("required config key has no value")
 
 // ErrUnknownFlag is returned when argv holds a flag the spec does not declare.
 var ErrUnknownFlag = fmt.Errorf("unknown flag")
+
+var (
+	loginInText = regexp.MustCompile("://[^ \\t\\r\\n]*@")
+	queryInText = regexp.MustCompile("(://[^ \\t\\r\\n?#]*)[?#][^ \\t\\r\\n\"'\\x60]*")
+)
+
+type configError struct{ cause error }
+
+func (e configError) Error() string {
+	shown := loginInText.ReplaceAllString(e.cause.Error(), "://***@")
+
+	return queryInText.ReplaceAllString(shown, "${1}?***")
+}
+
+func (e configError) Unwrap() error { return e.cause }
 {{range .Binary.Config}}{{if .HoldsRecords}}
 // {{.Record}} is one entry of {{.Name}}.
 type {{.Record}} struct {
@@ -202,7 +217,13 @@ func (c {{pascal .Name}}Config) Format(f fmt.State, _ rune) {
 // Load{{pascal .Name}}Config resolves config for {{.Doc}}.
 //
 // Precedence is flag then env then {{if $.File}}config file then {{end}}default.
-func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
+func Load{{pascal .Name}}Config(args []string) (_ {{pascal .Name}}Config, refused error) {
+	defer func() {
+		if refused != nil {
+			refused = configError{cause: refused}
+		}
+	}()
+
 	var c {{pascal .Name}}Config
 {{- if .ReadsFile}}
 	var file {{camel $.Binary.Name}}File
@@ -630,11 +651,10 @@ func read{{pascal .Binary.Name}}File(path string, named bool{{if .Secrets}}, pla
 {{- end}}
 				})
 			}
+{{- else}}
+		case {{quote (entry .)}}:
+			file.texts[name], err = read{{if .IsString}}String{{else}}Text{{end}}(nodes[2*i+1], at)
 {{- end}}
-{{- end}}
-{{- with texts .InFile}}
-		case {{.}}:
-			file.texts[name], err = readText(nodes[2*i+1], at)
 {{- end}}
 		default:
 {{- if .Secrets}}
@@ -729,6 +749,24 @@ func readText(node *yaml.Node, at func(*yaml.Node, string) error) (string, error
 		return held.Value, nil
 	}
 }
+{{- $strings := false}}{{range .InFile}}{{if .HoldsStrings}}{{$strings = true}}{{end}}{{end}}
+{{- if $strings}}
+
+var numberOrBoolean = regexp.MustCompile("^(` + numberOrBoolean + `)$")
+
+func readString(node *yaml.Node, at func(*yaml.Node, string) error) (string, error) {
+	held := node
+	if node.Kind == yaml.AliasNode {
+		held = node.Alias
+	}
+
+	if held.Kind == yaml.ScalarNode && held.Style == 0 && numberOrBoolean.MatchString(held.Value) {
+		return "", at(node, fmt.Sprintf("expected a string but found %s, add quotes: \"%s\"", held.Value, held.Value))
+	}
+
+	return readText(node, at)
+}
+{{- end}}
 {{- if .Lists}}
 
 func readList(node *yaml.Node, at func(*yaml.Node, string) error) ([]string, error) {
@@ -744,7 +782,7 @@ func readList(node *yaml.Node, at func(*yaml.Node, string) error) ([]string, err
 	texts := []string{}
 
 	for _, entry := range held.Content {
-		text, err := readText(entry, at)
+		text, err := readString(entry, at)
 		if err != nil {
 			return nil, err
 		}
@@ -782,7 +820,7 @@ func readRecords(node *yaml.Node, at func(*yaml.Node, string) error, fields ...s
 				return nil, at(nodes[2*i], fmt.Sprintf("unknown entry %q, the entries are %s", name, strings.Join(fields, ", ")))
 			}
 
-			record[name], err = readText(nodes[2*i+1], at)
+			record[name], err = readString(nodes[2*i+1], at)
 			if err != nil {
 				return nil, err
 			}
@@ -811,7 +849,11 @@ func readTexts(node *yaml.Node, at func(*yaml.Node, string) error) (map[string]s
 	texts := map[string]string{}
 
 	for i, name := range names {
-		texts[name], err = readText(nodes[2*i+1], at)
+		if _, err := readString(nodes[2*i], at); err != nil {
+			return nil, err
+		}
+
+		texts[name], err = readString(nodes[2*i+1], at)
 		if err != nil {
 			return nil, err
 		}

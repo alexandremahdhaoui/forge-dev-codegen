@@ -454,8 +454,9 @@ A `TypedDocument` has three fields:
 | `document` | the struct |
 
 The list has the order of the paths. A file with several YAML documents gives one entry for each
-document. A directory that does not exist and a directory without a YAML file
-give an empty list.
+document. A directory without a YAML file gives an empty list. A missing
+`archiveDir` also gives an empty list, because a new program has no files yet. The
+adapter refuses a `path` that does not exist and prints the missing directory.
 
 The generator writes one file below `src/types` for each object that the schema
 reaches.
