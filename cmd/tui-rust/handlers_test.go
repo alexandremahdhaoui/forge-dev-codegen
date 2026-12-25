@@ -21,7 +21,11 @@ import (
 	"strings"
 	"testing"
 
+	"sigs.k8s.io/yaml"
+
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusaltest"
 )
 
 const document = "src/driver/tui/tui.yaml"
@@ -46,9 +50,95 @@ func TestTheEngineFillsTheTuiRustCellOnly(t *testing.T) {
 		refused := inputOf(t, "src/driver/tui")
 		input(&refused)
 
-		if _, err := NewHandlers().Generate(context.Background(), refused); err == nil || !strings.Contains(err.Error(), change) {
+		if _, err := generate(refused); err == nil || !strings.Contains(err.Error(), change) {
 			t.Errorf("%s was not refused by name: %v", change, err)
 		}
+	}
+}
+
+func TestEachMistakeInTheDocumentsIsRefusedOnItsLineAndTheBuildSaysTheSame(t *testing.T) {
+	const wrongKeys = `
+width: 12
+height: 600
+tickMs: 100
+prompt: enter
+keys:
+  left:
+    - h
+    - lefft
+  quit:
+    - q
+    - h
+calls:
+  key:
+    method: Board.press
+`
+
+	const wrongCalls = `
+width: 12
+height: 6
+tickMs: 100
+prompt: enter
+keys:
+  left:
+    - h
+  down:
+    - j
+  up:
+    - k
+  right:
+    - l
+  act:
+    - a
+  quit:
+    - q
+calls:
+  key:
+    method: Board.press
+  line:
+    method: Board.enter
+    reply:
+      end: ends
+  tick:
+    method: Board.press
+`
+
+	for name, test := range map[string]struct {
+		wiring, config string
+		want           []string
+	}{
+		"a side and two keys": {wrongKeys, "", []string{
+			`wiring:3: height is 600, and it is a number from 1 to 200`,
+			`wiring:9: keys.left: "lefft" is no key, a key is one character or one of backspace, down, enter, escape, left, right, space, up`,
+			`wiring:12: keys.left and keys.quit both hold the key "h"`,
+		}},
+		"an action without a key and two calls": {wrongCalls, "", []string{
+			`wiring:6: reading the terminal document: keys gives no key to end-turn, a value of Key in controllers.yaml`,
+			`wiring:25: the mapping names "end", the fields of Step are ends, frame`,
+			`wiring:26: the input tick calls Board.press: KeyPress.key gets no value, the request carries frame, name both alike or map a direct field with request`,
+		}},
+		"the layout": {wrongCalls, "layout:\n  cell: gui\n", []string{
+			`config:2: reading layout: cell is "gui" and the directory of the cell is tui`,
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			input := inputOf(t, "src/driver/tui")
+			input.WiringSpec = test.wiring
+
+			if err := yaml.Unmarshal([]byte(test.config), &input); err != nil {
+				t.Fatalf("reading the config: %v", err)
+			}
+
+			_, build := generate(input)
+
+			answer, err := NewHandlers().Generate(context.Background(), input)
+			if err != nil {
+				t.Fatalf("the check answers no refusal: %v", err)
+			}
+
+			documents := map[string]string{refusal.Wiring: test.wiring, refusal.Config: test.config}
+			refusaltest.CheckAgainstTheBuild(t, documents, build, answer.Refusals, test.want...)
+		})
 	}
 }
 

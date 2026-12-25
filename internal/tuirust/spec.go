@@ -16,6 +16,7 @@ package tuirust
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -25,6 +26,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 const (
@@ -75,44 +77,46 @@ func parseSpec(doc []byte) (spec, error) {
 }
 
 func (s spec) check() error {
+	mistakes := []error{}
+
 	for _, number := range []struct {
 		name       string
 		value, max int
 	}{{"width", s.Width, MaxSide}, {"height", s.Height, MaxSide}, {"tickMs", s.TickMs, MaxTickMs}} {
 		if number.value < 1 || number.value > number.max {
-			return fmt.Errorf("%s is %d, and it is a number from 1 to %d", number.name, number.value, number.max)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("%s is %d, and it is a number from 1 to %d", number.name, number.value, number.max), number.name))
 		}
 	}
 
 	if len(s.Keys) == 0 {
-		return fmt.Errorf("keys is missing, it maps each action to its keys")
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("keys is missing, it maps each action to its keys"), "keys"))
 	}
 
 	if _, err := patternOf(s.Prompt); err != nil {
-		return fmt.Errorf("prompt: %w", err)
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("prompt: %w", err), "prompt"))
 	}
 
 	places := map[string]string{s.Prompt: "prompt"}
 
 	for _, action := range s.actions() {
 		if len(s.Keys[action]) == 0 {
-			return fmt.Errorf("keys.%s holds no key", action)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("keys.%s holds no key", action), "keys", action))
 		}
 
-		for _, key := range s.Keys[action] {
+		for i, key := range s.Keys[action] {
 			if _, err := patternOf(key); err != nil {
-				return fmt.Errorf("keys.%s: %w", action, err)
+				mistakes = append(mistakes, refusal.At(fmt.Errorf("keys.%s: %w", action, err), "keys", action, i))
 			}
 
 			if other, taken := places[key]; taken {
-				return fmt.Errorf("%s and keys.%s both hold the key %q", other, action, key)
+				mistakes = append(mistakes, refusal.At(fmt.Errorf("%s and keys.%s both hold the key %q", other, action, key), "keys", action, i))
 			}
 
 			places[key] = "keys." + action
 		}
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func (s spec) actions() []string { return slices.Sorted(maps.Keys(s.Keys)) }
