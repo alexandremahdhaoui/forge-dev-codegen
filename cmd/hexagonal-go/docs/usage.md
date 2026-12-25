@@ -179,6 +179,19 @@ error type, and `Refusal` holds the reason when the token is not valid. `Cause` 
 set when the check itself failed, for example because the keys could not be
 loaded.
 
+Go and Rust accept and reject the same tokens, except for these unusual ones. Only
+the owner of the signing key can create such a token:
+
+| Token or key set | Go | Rust |
+|---|---|---|
+| `kid`, `alg`, `sub` or `exp` appears twice | accepted, the last value counts | rejected |
+| `typ` or `cty` is a number | accepted | rejected |
+| A claim that the program does not read contains half of a surrogate pair, such as `\ud800` | rejected | accepted |
+| A claim that the program does not read is `1e400` or 20,000 lists deep | rejected | accepted |
+| `exp` is 18446744073709551615 | rejected | accepted |
+| The list of keys contains `null`, or `keys` and `kid` are in capital letters | accepted | error |
+| The key set is larger than 10 MB | error | accepted |
+
 ## Adapter
 
 The kind `runConcreteFunctions` declares the functions of an adapter. The
