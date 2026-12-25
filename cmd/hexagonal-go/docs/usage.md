@@ -440,6 +440,9 @@ The package `ticketstoreadapter` gets the interface `TicketStore`:
   `Subscribe` of the feed answers. The channel closes when the context of the
   subscriber ends.
 
+Each write is saved on its own. When a method writes into two stores and then
+returns an error, the rows from before the error stay. A Rust program undoes them.
+
 The adapter `sqlite` needs the library `modernc.org/sqlite` in `go.mod`. The
 library is written in Go, so the program needs no compiler for C.
 

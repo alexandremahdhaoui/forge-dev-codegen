@@ -390,22 +390,39 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 	}
 
 	t.Run("many tokens at the same time", func(t *testing.T) {
-		set := &keySet{status: http.StatusOK, body: listed, delay: 500 * time.Millisecond}
+		set := &keySet{status: http.StatusOK, body: listed, delay: 4 * time.Second}
 		startWithKeys(t, set, inGo, inRust)
 
-		var running sync.WaitGroup
-
 		for _, p := range []*program{inGo, inRust} {
-			for range 20 {
+			var running sync.WaitGroup
+
+			started := time.Now()
+
+			for range 600 {
 				running.Go(func() {
 					if answer := send(t, p.players, request("POST", "/tokens", `{"token":"`+good+`"}`)); !strings.HasPrefix(answer, accepted) {
 						t.Errorf("%s answers %s", p.language, answer)
 					}
 				})
 			}
+
+			time.Sleep(2 * time.Second)
+
+			for _, path := range []string{"/healthz", "/readyz"} {
+				if answer := send(t, p.health, request("GET", path, "")); !strings.HasPrefix(answer, accepted) || time.Since(started) > set.delay {
+					t.Errorf("%s answers %s to %s after %s", p.language, answer, path, time.Since(started))
+				}
+			}
+
+			answer := send(t, p.notes, request("GET", "/notes/nobody", ""))
+			if hasWaited := time.Since(started) >= set.delay; !strings.HasPrefix(answer, "404 ") || hasWaited != (p.language == "Rust") {
+				t.Errorf("the other server of the %s program answers %s after %s", p.language, answer, time.Since(started))
+			}
+
+			running.Wait()
+			t.Logf("%s answers 600 logins in %s", p.language, time.Since(started).Round(10*time.Millisecond))
 		}
 
-		running.Wait()
 		set.fetchedOnce(t)
 	})
 

@@ -229,8 +229,11 @@ pub enum HttpDriverError {
     NotBound { address: String },
 }
 
+const METHODS_AT_THE_SAME_TIME: usize = 256;
+
 #[derive(Clone)]
 struct HttpState {
+    places: Arc<tokio::sync::Semaphore>,
     memo_controller: Arc<dyn MemoController>,
 }
 
@@ -295,7 +298,10 @@ impl HttpDriver {
     pub fn new(config: HttpDriverConfig, memo_controller: Arc<dyn MemoController>) -> Self {
         Self {
             config,
-            state: HttpState {memo_controller},
+            state: HttpState {
+                places: Arc::new(tokio::sync::Semaphore::new(METHODS_AT_THE_SAME_TIME)),
+                memo_controller,
+            },
             listener: None,
             stop: None,
             random_number: None,
@@ -305,6 +311,10 @@ impl HttpDriver {
 
     pub fn stop_with(&mut self, stop: tokio::sync::watch::Receiver<()>) {
         self.stop = Some(stop);
+    }
+
+    pub fn share_places(&mut self, places: Arc<tokio::sync::Semaphore>) {
+        self.state.places = places;
     }
 
     pub fn trace_with(&mut self, random_number: fn() -> u64) {
@@ -392,6 +402,7 @@ impl HttpDriver {
 }
 
 async fn create_memo(State(state): State<HttpState>, body: Result<Json<serde_json::Value>, JsonRejection>) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
+    let _place = state.places.acquire().await.map_err(|closed| internal_error(&closed))?;
     let body: MemoWire = read_body(body, &Shape::Object(&MEMO_BODY), StatusCode::BAD_REQUEST)?;
     let answer = state.memo_controller.create(crate::types::memo::Memo { id: body.id, text: body.text }).map_err(|error| rejection_of(error, StatusCode::BAD_REQUEST))?;
 

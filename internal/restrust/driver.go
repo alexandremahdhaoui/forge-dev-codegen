@@ -606,8 +606,11 @@ pub enum HttpDriverError {
     NotBound { address: String },
 }
 
+const METHODS_AT_THE_SAME_TIME: usize = ` + wire.MethodsAtTheSameTime + `;
+
 #[derive(Clone)]
 struct HttpState {
+    places: Arc<tokio::sync::Semaphore>,
 {{- range .Traits }}
     {{ .Ident }}: Arc<dyn {{ .Name }}>,
 {{- end }}
@@ -674,7 +677,12 @@ impl HttpDriver {
     pub fn new(config: HttpDriverConfig{{ range .Traits }}, {{ .Ident }}: Arc<dyn {{ .Name }}>{{ end }}) -> Self {
         Self {
             config,
-            state: HttpState { {{- range $i, $t := .Traits }}{{ if $i }}, {{ end }}{{ $t.Ident }}{{ end -}} },
+            state: HttpState {
+                places: Arc::new(tokio::sync::Semaphore::new(METHODS_AT_THE_SAME_TIME)),
+{{- range .Traits }}
+                {{ .Ident }},
+{{- end }}
+            },
             listener: None,
             stop: None,
             random_number: None,
@@ -684,6 +692,10 @@ impl HttpDriver {
 
     pub fn stop_with(&mut self, stop: tokio::sync::watch::Receiver<()>) {
         self.stop = Some(stop);
+    }
+
+    pub fn share_places(&mut self, places: Arc<tokio::sync::Semaphore>) {
+        self.state.places = places;
     }
 
     pub fn trace_with(&mut self, random_number: fn() -> u64) {
@@ -829,13 +841,17 @@ where
     let (mut sender, body) = http_body_util::channel::Channel::<Bytes>::new(EVENT_STREAM_BUFFER);
     let handle = tokio::runtime::Handle::current();
 
-    tokio::task::spawn_blocking(move || {
+    let started = std::thread::Builder::new().spawn(move || {
         while let Some(frame) = event_frame(&events, convert) {
             if handle.block_on(sender.send_data(frame)).is_err() {
                 break;
             }
         }
     });
+
+    if let Err(error) = started {
+        eprintln!("ending an event stream, because no thread can start: {error}");
+    }
 
     let mut response = Response::new(Body::new(body));
     response
@@ -850,6 +866,7 @@ where
 {{- end }}
 {{ range .Routes }}
 async fn {{ .Ident }}({{ .Extractors }}) -> Result<{{ .Return }}, Rejection> {
+    let _place = state.places.acquire().await.map_err(|closed| internal_error(&closed))?;
 {{- range .Lines }}
     {{ . }}
 {{- end }}
