@@ -175,11 +175,36 @@ commands:
 | `json` | the whole answer as JSON |
 | `yaml` | the whole answer as YAML |
 | `name` | the field `name` of each item, one line for each item |
-| `table` | one line for each item and one column for each field with one value |
+| `table` | one line for each item, with the columns of `columns` or with one column for each field with one value |
 
-- The table sorts its columns by the name of the field. A field without a value
-  shows `<none>`, and a field without a value in every line gets no column. A
-  list, a map and a field with a type of its own get no column.
+`columns` names the columns of the table and the place of each value. A place is
+the name of a field, or the names of nested fields with a dot between them. The
+other formats still show the whole answer.
+
+```yaml
+commands:
+  get:
+    description: Print the resources
+    calls: Resource.list
+    formatting:
+      default: table
+      formats:
+        - table
+        - yaml
+      columns:
+        - name: NAME
+          value: metadata.name
+        - name: NAMESPACE
+          value: metadata.namespace
+```
+
+- A table with `columns` shows every column in the declared order. A place
+  without a value shows `<none>`.
+- The generator refuses a place that does not exist in the type of the answer, and
+  a place that holds a list, a map or a type with fields.
+- A table without `columns` sorts its columns by the name of the field. A field
+  without a value shows `<none>`, and a field without a value in every line gets
+  no column. A list, a map and a field with a type of its own get no column.
 - A table is for people. The text `<none>` in a field looks like a missing value,
   and a line break looks like the two letters `\n`. A script reads `json`.
 - The value of a secret parameter becomes the word `hidden` before the program
@@ -192,7 +217,7 @@ commands:
 - The generator refuses an answer with a secret or with bytes, because a format
   shows every field.
 - The format `name` needs a field `name` with the type `string`. The format
-  `table` needs at least one field with one value.
+  `table` without `columns` needs at least one field with one value.
 - `exitCodeWhenPrinted` and `formatting` never stand in one command.
 
 The format `json` needs the crates `serde` and `serde_json`, and the format

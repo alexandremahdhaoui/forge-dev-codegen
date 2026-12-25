@@ -147,6 +147,12 @@ func TestACommandPrintsItsAnswerInTheFormatThatTheUserChooses(t *testing.T) {
 		}
 	})
 
+	t.Run("a table with columns shows only the values at their places in the declared order", func(t *testing.T) {
+		party.run(t, "", "seats").check(t, 0, "SEAT ROW   SIDE     GUEST\n2          <none>   ada\n<none>     <none>   8080\n", "")
+		party.run(t, "", "seats", "--crowd=none").check(t, 0, "", "")
+		party.run(t, "", "seats", "-o", "name").check(t, 0, "ada\n8080\n", "")
+	})
+
 	t.Run("an empty list has a form in each format", func(t *testing.T) {
 		for format, out := range map[string]string{"json": "[]\n", "yaml": "[]\n", "table": "", "name": ""} {
 			party.run(t, "", "guests", "--crowd=none", "--output="+format).check(t, 0, out, "")

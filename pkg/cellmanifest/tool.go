@@ -19,6 +19,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 type Tool struct {
@@ -45,7 +46,15 @@ type Command struct {
 type Formatting struct {
 	Default string   `json:"default" yaml:"default"`
 	Formats []string `json:"formats" yaml:"formats"`
+	Columns []Column `json:"columns,omitempty" yaml:"columns,omitempty"`
 }
+
+type Column struct {
+	Name  string `json:"name" yaml:"name"`
+	Value string `json:"value" yaml:"value"`
+}
+
+func (c Column) Place() []string { return strings.Split(c.Value, ".") }
 
 const (
 	OutputFlag = "output"
