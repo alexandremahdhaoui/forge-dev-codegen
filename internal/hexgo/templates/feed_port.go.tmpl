@@ -1,0 +1,34 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"context"
+
+	{{ quote .Types }}
+	{{ quote .Texts }}
+)
+
+type {{ .Port }} interface {
+	Subscribe(ctx context.Context, key string) (<-chan {{ .Event }}, error)
+	Publish(ctx context.Context, key string, event {{ .Event }}) error
+}
+
+type {{ .Port }}Failure string
+
+const (
+	{{ .Port }}Subscribe {{ .Port }}Failure = "subscribing to {{ .Snake }} events"
+	{{ .Port }}Publish {{ .Port }}Failure = "publishing a {{ .Snake }} event"
+)
+
+type {{ .Port }}Error struct {
+	Failure {{ .Port }}Failure
+	Subject string
+	Cause   error
+}
+
+func (e *{{ .Port }}Error) Error() string {
+	return string(e.Failure) + ` for "` + texts.Escape(e.Subject) + `": ` + e.Cause.Error()
+}
+
+func (e *{{ .Port }}Error) Unwrap() error { return e.Cause }

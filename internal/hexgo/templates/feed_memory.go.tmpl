@@ -1,0 +1,115 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"sync"
+
+	{{ quote .Types }}
+	{{ quote .JSONValues }}
+)
+
+type MemoryConfig struct{}
+
+type memoryFeed struct {
+	mutex     sync.Mutex
+	listeners map[string][]*listener
+}
+
+type listener struct {
+	arrives chan {{ .Event }}
+	ends    <-chan struct{}
+}
+
+func NewMemory(context.Context, MemoryConfig) ({{ .Port }}, error) {
+	return &memoryFeed{listeners: map[string][]*listener{}}, nil
+}
+
+func (f *memoryFeed) Subscribe(ctx context.Context, key string) (<-chan {{ .Event }}, error) {
+	if key == "" {
+		return nil, &{{ .Port }}Error{Failure: {{ .Port }}Subscribe, Cause: errors.New("opening the {{ .Snake }} memory feed: the key is empty")}
+	}
+
+	added := &listener{arrives: make(chan {{ .Event }}), ends: ctx.Done()}
+	events := make(chan {{ .Event }})
+
+	go added.forward(events)
+
+	f.mutex.Lock()
+	f.listeners[key] = append(f.listeners[key], added)
+	f.mutex.Unlock()
+
+	context.AfterFunc(ctx, func() { f.remove(key, added) })
+
+	return events, nil
+}
+
+func (f *memoryFeed) remove(key string, ended *listener) {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+
+	f.listeners[key] = slices.DeleteFunc(f.listeners[key], func(l *listener) bool { return l == ended })
+	if len(f.listeners[key]) == 0 {
+		delete(f.listeners, key)
+	}
+}
+
+func (l *listener) forward(events chan<- {{ .Event }}) {
+	defer close(events)
+
+	waiting := []{{ .Event }}{}
+
+	for {
+		var (
+			next  {{ .Event }}
+			ready chan<- {{ .Event }}
+		)
+
+		if len(waiting) > 0 {
+			next, ready = waiting[0], events
+		}
+
+		select {
+		case <-l.ends:
+			return
+		case event := <-l.arrives:
+			waiting = append(waiting, event)
+		case ready <- next:
+			waiting = waiting[1:]
+		}
+	}
+}
+
+func (f *memoryFeed) Publish(_ context.Context, key string, event {{ .Event }}) error {
+	f.mutex.Lock()
+	defer f.mutex.Unlock()
+
+	for _, l := range f.listeners[key] {
+		own, err := copied(event)
+		if err != nil {
+			return &{{ .Port }}Error{Failure: {{ .Port }}Publish, Subject: key, Cause: err}
+		}
+
+		select {
+		case l.arrives <- own:
+		case <-l.ends:
+		}
+	}
+
+	return nil
+}
+
+func copied(event {{ .Event }}) ({{ .Event }}, error) {
+	body, err := jsonvalues.Text({{ .Write }})
+	if err != nil {
+		return event, err
+	}
+
+	return jsonvalues.Read(body, {{ .Read }})
+}
+{{ template "json_types" .JSON }}

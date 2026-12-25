@@ -67,6 +67,8 @@ func TestAMistakeIsRefusedByName(t *testing.T) {
 		"a field that is a number":              {"types/Note/title", "7", `type "Note": field "title": it holds 7, a type is a name or a map with one of the keys list, map, optional`},
 		"a type with a keyword as its file":     {"types/Match", "id: string", `type "Match": the file of the type gets the name match, which has a meaning in Rust`},
 		"a store without the word Store":        {passes, "=> Passes", `store "Passes": the name of a store ends with Store`},
+		"a store with the table of all changes": {passes, "=> AuditStore", `store "AuditStore": table name "audit" is reserved, rename the store`},
+		"a store with a name of SQLite":         {passes, "=> SqliteBadgeStore", `store "SqliteBadgeStore": table name "sqlite_badge" is reserved, rename the store`},
 		"a store with an unknown row":           {passes + "/row", "Pas", `store "PassStore": its row Pas is not a type with fields`},
 		"a store with an enum as its row":       {passes + "/row", "Mood", `store "PassStore": its row Mood is not a type with fields`},
 		"a store with an unknown key field":     {passes + "/key", "number", `store "PassStore": its key names "number", the fields of Pass are code, id`},

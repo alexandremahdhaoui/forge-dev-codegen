@@ -20,6 +20,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 const (
@@ -84,6 +86,10 @@ func (s *Spec) storeOf(name string, raw json.RawMessage) (Store, error) {
 
 	if !strings.HasSuffix(name, StoreSuffix) || name == StoreSuffix {
 		return Store{}, fmt.Errorf("the name of a store ends with %s, such as Chat%s", StoreSuffix, StoreSuffix)
+	}
+
+	if table := rustname.Snake(strings.TrimSuffix(name, StoreSuffix)); table == "audit" || strings.HasPrefix(table, "sqlite_") {
+		return Store{}, fmt.Errorf("table name %q is reserved, rename the store", table)
 	}
 
 	held, err := keysOf(raw, "adapters", "key", "lookups", "order", "publishes", "row")

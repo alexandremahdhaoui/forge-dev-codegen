@@ -20,6 +20,7 @@ import (
 	"slices"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 )
@@ -29,6 +30,7 @@ type typeView struct {
 	Fields      []typeField
 	Values      []enumValue
 	HoldsSecret bool
+	StoredFrom  string
 }
 
 type typeField struct {
@@ -72,12 +74,29 @@ func (w *writer) addTypes() error {
 		places["ErrorKind"+kind.Variant] = "a kind of error"
 	}
 
-	for _, declared := range w.spec.Types {
+	storedFrom := w.addStoredTypes()
+	declaredTypes := w.spec.Types
+
+	if w.spec.Login != nil {
+		subject := controllers.Type{Name: controllers.SubjectType}
+		for _, field := range crateports.SubjectFields() {
+			subject.Fields = append(subject.Fields, controllers.Field{Name: field.Name, Shape: controllers.Shape{Kind: controllers.String}})
+		}
+
+		declaredTypes = append(slices.Clone(declaredTypes), subject)
+	}
+
+	for _, declared := range declaredTypes {
 		if err := take(declared.Name, "the type "+declared.Name); err != nil {
 			return err
 		}
 
-		t := typeView{Name: declared.Name, HoldsSecret: declared.HoldsSecret()}
+		t := typeView{Name: declared.Name, HoldsSecret: declared.HoldsSecret(), StoredFrom: storedFrom[declared.Name]}
+		if t.StoredFrom != "" {
+			if err := take(declared.Name+"Of", "the function that makes "+declared.Name); err != nil {
+				return err
+			}
+		}
 
 		for _, field := range declared.Fields {
 			t.Fields = append(t.Fields, typeField{Name: goname.Exported(field.Name), Type: field.Shape.Go(""), Secret: field.Secret})

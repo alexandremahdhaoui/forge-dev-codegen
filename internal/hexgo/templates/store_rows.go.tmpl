@@ -1,0 +1,97 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"cmp"
+{{- if .HasSecret }}
+	"crypto/sha256"
+	"encoding/hex"
+{{- end }}
+	"encoding/json"
+{{- if .Stamped }}
+	"errors"
+{{- end }}
+{{- if .Publishes }}
+	"context"
+{{- end }}
+	"fmt"
+
+	{{ quote .Types }}
+	{{ quote .JSONValues }}
+{{- if .Stamped }}
+	{{ quote .Texts }}
+{{- end }}
+)
+
+func decoded(body string) ({{ .Row }}, error) { return jsonvalues.Read(body, {{ .ReadRow }}) }
+
+func encoded(row {{ .Held }}) (string, {{ .Held }}, error) {
+	body, err := jsonvalues.Text({{ .WriteHeld }})
+	if err != nil {
+		return "", row, err
+	}
+
+	held, err := {{ if .HasSecret }}jsonvalues.Read(body, {{ .ReadHeld }}){{ else }}decoded(body){{ end }}
+
+	return body, held, err
+}
+
+func unreadable(key string, cause error) error {
+	return fmt.Errorf("encoding {{ .Snake }} %s: %w", quoted(key), cause)
+}
+{{- if .HasSecret }}
+
+func digestOf(secret string) string {
+	digest := sha256.Sum256([]byte(secret))
+
+	return "sha256:" + hex.EncodeToString(digest[:])
+}
+
+func digested(row {{ .Held }}) {{ .Held }} {
+{{- range .Secrets }}
+	row.{{ . }} = digestOf(row.{{ . }})
+{{- end }}
+
+	return row
+}
+
+func rejoined(row {{ .Row }}, held {{ .Held }}) {{ .Held }} {
+{{- range .PlainFields }}
+	held.{{ . }} = row.{{ . }}
+{{- end }}
+
+	return held
+}
+{{- end }}
+{{- if .Stamped }}
+
+func refuseAnotherStamp(kind, stamp string) error {
+	const form = "0000-00-00T00:00:00.000Z"
+
+	fits := len(stamp) == len(form)
+	for at := 0; fits && at < len(form); at++ {
+		isDigit := stamp[at] >= '0' && stamp[at] <= '9'
+		fits = form[at] == '0' && isDigit || form[at] != '0' && form[at] == stamp[at]
+	}
+
+	if fits {
+		return nil
+	}
+
+	return errors.New("the {{ .Snake }} " + kind + " store refuses {{ .Order }} \"" + texts.Escape(stamp) + "\", a date-time order value is written in the UTC millisecond form YYYY-MM-DDTHH:MM:SS.mmmZ")
+}
+{{- end }}
+{{- if .Publishes }}
+
+func publish(ctx context.Context, send {{ .Publishes.Function }}, row {{ .Held }}) error {
+	event := {{ .Publishes.Event }}{ {{- template "assignments" .Publishes.Fields }}}
+
+	if err := send(ctx, row.{{ .Publishes.KeyField }}, event); err != nil {
+		return failed({{ .Port }}Put, row.{{ .KeyField }}, err)
+	}
+
+	return nil
+}
+{{- end }}
+{{ template "json_types" .JSON }}

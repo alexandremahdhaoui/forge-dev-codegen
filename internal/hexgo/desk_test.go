@@ -29,7 +29,7 @@ import (
 const (
 	desk      = "../../demo/desk"
 	secretPin = "4711-secret-4711"
-	time      = "2026-01-02T03:04:05Z"
+	fixedTime = "2026-01-02T03:04:05Z"
 )
 
 type step struct {
@@ -48,7 +48,7 @@ func TestTheDemoDeskChangesFilesOnlyAfterAYes(t *testing.T) {
 	write := "write a --clock=clock_fixed --text=hello --pin=" + secretPin + " --tags=x --tags=y --labels=b=2 --labels=a=1 --mood=Very-Loud --importance=7"
 
 	const created = "create the directory HOME/notes\ncreate HOME/notes/a.txt\n" +
-		"  + written: " + time + "\n  + mood: very-loud\n  + importance: 7\n  + remind: 90000\n  + pin: hidden\n  + tags: x y\n  + a=1\n  + b=2\n  + hello\n"
+		"  + written: " + fixedTime + "\n  + mood: very-loud\n  + importance: 7\n  + remind: 90000\n  + pin: hidden\n  + tags: x y\n  + a=1\n  + b=2\n  + hello\n"
 
 	for _, s := range []step{
 		{words: "write a --pin=" + secretPin, stderr: "desk: Nothing changed: the note \"a\" has no text in 100% of its lines\n", code: 1},
@@ -65,10 +65,10 @@ func TestTheDemoDeskChangesFilesOnlyAfterAYes(t *testing.T) {
 			stdout: "change HOME/notes/a.txt\n  - 6 lines are hidden, because the command reads a secret\n  + 4 lines are hidden, because the command reads a secret\nDone\n",
 		},
 		{words: "show a", stdout: "a is calm with 1\n"},
-		{words: "lines a", stdout: "1: written: " + time + "\n2: mood: calm\n3: importance: 1\n4: remind: 90000\n5: pin: " + secretPin + "\n6: tags: \n7: bye\n", code: 3},
+		{words: "lines a", stdout: "1: written: " + fixedTime + "\n2: mood: calm\n3: importance: 1\n4: remind: 90000\n5: pin: " + secretPin + "\n6: tags: \n7: bye\n", code: 3},
 		{
 			words:  "open a --force",
-			stdout: "start cat -n notes/a.txt, with the variables DESK_NOTE\n     1\twritten: " + time,
+			stdout: "start cat -n notes/a.txt, with the variables DESK_NOTE\n     1\twritten: " + fixedTime,
 		},
 		{words: "open a --force --editor-program=missing-program", stderr: "desk: Nothing changed: refusing the changes: cannot run missing-program: program not found in PATH\n", code: 1},
 		{words: "write ../a --force --text=b --pin=" + secretPin, stderr: `"../a.txt" does not name a file below HOME/notes`, code: 1},
@@ -105,8 +105,8 @@ func TestTheDemoDeskChangesFilesOnlyAfterAYes(t *testing.T) {
 	session := connect(t, bin, home, nil)
 
 	for tool, want := range map[string]string{
-		"show":  `{"byMood":{"now":"calm"},"hint":"bye","importance":1,"mood":"calm","pin":"hidden","related":[{"title":"other"}],"tags":[],"title":"a","writtenAt":"` + time + `"}`,
-		"lines": `{"items":[{"line":1,"text":"written: ` + time + `"},`,
+		"show":  `{"byMood":{"now":"calm"},"hint":"bye","importance":1,"mood":"calm","pin":"hidden","related":[{"title":"other"}],"tags":[],"title":"a","writtenAt":"` + fixedTime + `"}`,
+		"lines": `{"items":[{"line":1,"text":"written: ` + fixedTime + `"},`,
 	} {
 		result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: tool, Arguments: map[string]any{"title": "a"}})
 		if err != nil {
@@ -126,7 +126,7 @@ func TestAToolThatChangesFilesWritesAtOnceAndAnswersItsListOfChanges(t *testing.
 	home := t.TempDir()
 	note := home + "/notes/a.txt"
 
-	const created = `{"changes":["create the directory HOME/notes","create HOME/notes/a.txt\n  + written: ` + time +
+	const created = `{"changes":["create the directory HOME/notes","create HOME/notes/a.txt\n  + written: ` + fixedTime +
 		`\n  + mood: calm\n  + importance: 1\n  + remind: 90000\n  + pin: hidden\n  + tags: \n  + hello"],"warnings":[]}`
 
 	const notComplete = "The run is not complete: the files are written and start false -n notes/a.txt, with the variables DESK_NOTE failed, " +

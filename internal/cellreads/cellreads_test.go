@@ -38,6 +38,7 @@ const (
 	paste   = "../hexrust/testdata/paste"
 	website = "../../demo/website"
 	desk    = "../../demo/desk"
+	players = "../restgo/testdata/go"
 )
 
 type generator struct {
@@ -45,7 +46,42 @@ type generator struct {
 	cell     string
 	reads    func(srcDir string) ([]string, error)
 	recorded []string
+	prepare  func(t *testing.T, root string)
 	generate func(t *testing.T, root string) (map[string]string, error)
+}
+
+func (g generator) copyOfTheProgram(t *testing.T) string {
+	t.Helper()
+
+	root := programtest.CopyFiles(t, g.program, filesOf(t, g.program, ".yaml", ".toml", ".proto", ".rs", ".mod", ".go")...)
+	if g.prepare != nil {
+		g.prepare(t, root)
+	}
+
+	return root
+}
+
+func goRootOf(program string, cells ...string) generator {
+	return generator{
+		program:  program,
+		reads:    func(srcDir string) ([]string, error) { return cellreads.OfGoRoot(srcDir, cells) },
+		recorded: []string{"wiring.yaml"},
+		generate: goprogramtest.GenerateRoot,
+	}
+}
+
+func buildThePlayers(t *testing.T, root string) {
+	t.Helper()
+
+	goprogramtest.DeclarePlayers(t, root)
+	goprogramtest.Build(t, root)
+}
+
+func rootOfTheServers() generator {
+	root := goRootOf(players, "driver/playersdriver", "driver/restdriver")
+	root.prepare = buildThePlayers
+
+	return root
 }
 
 func cellOf(program, name string, recorded ...string) generator {
@@ -100,10 +136,18 @@ func generators() map[string]generator {
 			},
 		},
 		"the commands of a Go program": {
-			program: desk, cell: cligo.Place, reads: cellreads.OfGoCommands, recorded: []string{"cli.yaml"}, generate: goprogramtest.GenerateCommands,
+			program: desk, cell: cligo.Place, reads: cellreads.OfGoCell, recorded: []string{"cli.yaml"}, generate: goprogramtest.GenerateCommands,
 		},
-		"the root of a Go program":            {program: desk, reads: cellreads.OfGoRoot, recorded: []string{"wiring.yaml"}, generate: goprogramtest.GenerateRoot},
-		"the root of an operator":             {program: website, reads: cellreads.OfGoRoot, recorded: []string{"wiring.yaml"}, generate: goprogramtest.GenerateRoot},
+		"a server of a Go program": {
+			program: players, cell: "internal/driver/playersdriver", reads: cellreads.OfGoCell, recorded: []string{"../../../api/players.v1.yaml"},
+			prepare: goprogramtest.DeclarePlayers,
+			generate: func(t *testing.T, root string) (map[string]string, error) {
+				return goprogramtest.GenerateServer(t, root, "internal/driver/playersdriver")
+			},
+		},
+		"the root of a Go program":            goRootOf(desk, "driver/clidriver"),
+		"the root of a Go program of servers": rootOfTheServers(),
+		"the root of an operator":             goRootOf(website, "controller/reconcilercontroller"),
 		"the root of a program with a client": rootOf(social, "driver/lines", "driver/tray", "adapter/identity_client"),
 	}
 }
@@ -140,7 +184,7 @@ func filesOf(t *testing.T, root string, extensions ...string) []string {
 func TestEveryFileThatChangesTheOutputOfAGeneratorIsInItsList(t *testing.T) {
 	for name, g := range generators() {
 		t.Run(name, func(t *testing.T) {
-			root := programtest.CopyFiles(t, g.program, filesOf(t, g.program, ".yaml", ".toml", ".proto", ".rs", ".mod", ".go")...)
+			root := g.copyOfTheProgram(t)
 			directory := filepath.Join(root, g.cell)
 
 			reads, err := g.reads(directory)
@@ -228,7 +272,7 @@ func TestTheCasesReadTheDocumentThatOnlyTheProgramNames(t *testing.T) {
 func TestTheListHoldsOnlyFilesThatExistRelativeToTheCell(t *testing.T) {
 	for name, g := range generators() {
 		t.Run(name, func(t *testing.T) {
-			root := programtest.CopyFiles(t, g.program, filesOf(t, g.program, ".yaml", ".toml", ".proto", ".rs", ".mod", ".go")...)
+			root := g.copyOfTheProgram(t)
 			directory := filepath.Join(root, g.cell)
 
 			reads, err := g.reads(directory)

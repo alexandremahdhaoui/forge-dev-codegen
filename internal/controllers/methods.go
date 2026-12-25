@@ -29,15 +29,18 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const AuthenticationTrait = "AuthenticationController"
+const (
+	Authentication      = "Authentication"
+	AuthenticationTrait = Authentication + "Controller"
+)
 
 var methodsOfRust = []string{"asRef", "clone", "drop", "into", "new", "toOwned", "tryInto"}
 
 var reservedControllers = map[string]string{
-	"Authentication": "the generator writes the controller that checks a login",
-	"Changes":        "the generator writes the controller that performs a list of changes",
-	"Formatting":     "the generator writes the controller that chooses the format of an answer",
-	"State":          "the generator writes the controller that repairs a stopped run",
+	Authentication: "the generator writes the controller that checks a login",
+	"Changes":      "the generator writes the controller that performs a list of changes",
+	"Formatting":   "the generator writes the controller that chooses the format of an answer",
+	"State":        "the generator writes the controller that repairs a stopped run",
 }
 
 type Controller struct {

@@ -77,6 +77,7 @@ type builtAdapter struct {
 	New     string
 	Config  map[string]cellmanifest.ConfigField
 	Fields  map[string]string
+	Needs   []string
 }
 
 func (m concreteMethod) Signature() string {
