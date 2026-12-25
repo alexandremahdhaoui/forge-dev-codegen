@@ -16,7 +16,6 @@ package grpcrust_test
 
 import (
 	"bufio"
-	"bytes"
 	"io"
 	"net/http"
 	"os/exec"
@@ -31,9 +30,6 @@ import (
 
 func TestTheProgramAnswersAnOpenCallAfterTheSignal(t *testing.T) {
 	root := programtest.Copy(t, program)
-	programtest.Change(t, root, "src/controller/account_controller.rs",
-		"fn list(&self) -> Result<Vec<Account>, ControllerError> {",
-		"fn list(&self) -> Result<Vec<Account>, ControllerError> {\n        std::thread::sleep(std::time::Duration::from_secs(2));\n")
 	programtest.Build(t, root)
 	target := t.TempDir()
 	programtest.MustCargo(t, root, target, "build")
@@ -57,15 +53,27 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	time.AfterFunc(time.Second, func() { _ = command.Process.Signal(syscall.SIGTERM) })
-
-	emptyMessage := bytes.NewReader(make([]byte, 5))
 	url := "http://127.0.0.1:" + strings.TrimSpace(strings.TrimPrefix(line, "LISTENING_GRPC ")) + "/sample.ledger.v1.Ledger/List"
+	body, message := io.Pipe()
 
-	request, err := http.NewRequest(http.MethodPost, url, emptyMessage)
+	request, err := http.NewRequest(http.MethodPost, url, body)
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	go func() {
+		empty := make([]byte, 5)
+		_, _ = message.Write(empty[:1])
+
+		time.Sleep(time.Second)
+
+		_ = command.Process.Signal(syscall.SIGTERM)
+
+		time.Sleep(time.Second)
+
+		_, _ = message.Write(empty[1:])
+		_ = message.Close()
+	}()
 
 	request.Header.Set("Content-Type", "application/grpc")
 	request.Header.Set("TE", "trailers")
