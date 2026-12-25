@@ -34,12 +34,27 @@ func emitted(t *testing.T, language, spec string) string {
 
 func TestEveryLanguageEmitsOneGeneratedFileThatCarriesEveryKey(t *testing.T) {
 	spec := specOf(`
-addr: { type: string, default: "127.0.0.1:0", x-env: ADDR }
-retries: { type: integer, default: 3, x-env: RETRIES }
-timeout: { type: string, format: duration, default: 30s, x-env: TIMEOUT }
-token: { type: string, x-env: TOKEN }
-verbose: { type: boolean, default: false, x-env: VERBOSE }
-`) + "      required: [token]\n"
+addr:
+  type: string
+  default: "127.0.0.1:0"
+  x-env: ADDR
+retries:
+  type: integer
+  default: 3
+  x-env: RETRIES
+timeout:
+  type: string
+  format: duration
+  default: 30s
+  x-env: TIMEOUT
+token:
+  type: string
+  x-env: TOKEN
+verbose:
+  type: boolean
+  default: false
+  x-env: VERBOSE
+`) + tokenIsRequired
 
 	for language, path := range map[string]string{
 		configgen.LangGo:         "zz_generated.config.go",
@@ -72,7 +87,7 @@ verbose: { type: boolean, default: false, x-env: VERBOSE }
 }
 
 func TestTheGoLoaderLeavesTheGeneratorFormatted(t *testing.T) {
-	body := emitted(t, configgen.LangGo, specOf("addr: { type: string, default: x }\nverbose: { type: boolean, default: false }"))
+	body := emitted(t, configgen.LangGo, specOf("addr:\n  type: string\n  default: x\nverbose:\n  type: boolean\n  default: false"))
 
 	formatted, err := format.Source([]byte(body))
 	if err != nil {
@@ -85,7 +100,7 @@ func TestTheGoLoaderLeavesTheGeneratorFormatted(t *testing.T) {
 }
 
 func TestAnUnknownLanguageIsRefusedByName(t *testing.T) {
-	_, err := emit(t, "cobol", specOf("addr: { type: string }"))
+	_, err := emit(t, "cobol", specOf("addr:\n  type: string"))
 
 	want := `no emitter for language "cobol", the languages are go, python, rust and typescript`
 	if err == nil || err.Error() != want {
@@ -113,12 +128,9 @@ func TestTheRustLoaderResolvesAChoiceBeforeTheKeyThatWaitsOnIt(t *testing.T) {
 }
 
 func TestTheRustLoaderShowsTheLinesOfAWrongFileOnlyWhileNoKeyIsSecret(t *testing.T) {
-	const spec = "file: { type: string, format: config-file }\ntoken: { type: string }"
+	const spec = "file:\n  type: string\n  format: config-file\ntoken:\n  type: string"
 
-	for shown, text := range map[string]string{
-		"true":  spec,
-		"false": strings.Replace(spec, "token: { type: string }", "token: { type: string, x-secret: true }", 1),
-	} {
+	for shown, text := range map[string]string{"true": spec, "false": spec + "\n  x-secret: true"} {
 		if body := emitted(t, configgen.LangRust, specOf(text)); !strings.Contains(body, "with_snippet: "+shown+" ") {
 			t.Errorf("the output misses with_snippet: %s\n%s", shown, body)
 		}
@@ -126,7 +138,7 @@ func TestTheRustLoaderShowsTheLinesOfAWrongFileOnlyWhileNoKeyIsSecret(t *testing
 }
 
 func TestTheRustLoaderNeedsNoCrateWhileTheSpecNamesNoConfigFile(t *testing.T) {
-	body := emitted(t, configgen.LangRust, specOf("tags: { type: array, items: { type: string }, default: [] }"))
+	body := emitted(t, configgen.LangRust, specOf("tags:\n  type: array\n  items:\n    type: string\n  default: []"))
 
 	if strings.Contains(body, "serde") {
 		t.Fatalf("the output uses serde\n%s", body)
@@ -158,13 +170,11 @@ func TestEveryLoaderRefusesAnEmptySecretAndOnlyASecret(t *testing.T) {
 		configgen.LangTypeScript: `throw new ConfigError("resolving token: the secret is empty");`,
 	} {
 		t.Run(language, func(t *testing.T) {
-			const required = "      required: [token]\n"
-
-			if body := emitted(t, language, specOf("token: { type: string, x-secret: true }")+required); !strings.Contains(body, want) {
+			if body := emitted(t, language, specOf("token:\n  type: string\n  x-secret: true")+tokenIsRequired); !strings.Contains(body, want) {
 				t.Errorf("the output misses %s\n%s", want, body)
 			}
 
-			if body := emitted(t, language, specOf("token: { type: string }")+required); strings.Contains(body, "is empty") {
+			if body := emitted(t, language, specOf("token:\n  type: string")+tokenIsRequired); strings.Contains(body, "is empty") {
 				t.Errorf("a key that is no secret refuses an empty text\n%s", body)
 			}
 		})

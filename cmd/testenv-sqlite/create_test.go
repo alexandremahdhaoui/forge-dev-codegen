@@ -27,11 +27,24 @@ import (
 
 const helloSpec = `
 types:
-  Greeting: { id: string, name: string, count: integer }
+  Greeting:
+    id: string
+    name: string
+    count: integer
 stores:
-  GreetingStore: { row: Greeting, key: id, lookups: [], adapters: [sqlite] }
+  GreetingStore:
+    row: Greeting
+    key: id
+    lookups: []
+    adapters:
+      - sqlite
 controllers:
-  Greeting: { ports: [GreetingStore], methods: { find: { answer: Greeting } } }
+  Greeting:
+    ports:
+      - GreetingStore
+    methods:
+      find:
+        answer: Greeting
 `
 
 const helloVectors = `{"cases":[{"case":"c","operation":"createGreeting","controllerReply":{"id":"g1","name":"Linus","count":0}}]}`

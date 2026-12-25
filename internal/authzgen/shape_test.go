@@ -22,13 +22,15 @@ types:
   account: {}
   character:
     relations:
-      owner: [account]
+      owner:
+        - account
 `, "authz.yaml types: expected a list of types, got a mapping")
 }
 
 func TestExtendsWrittenAsAListOfModuleNamesIsRefusedNamingTheEntryAndTheShape(t *testing.T) {
 	refused(t, `module: play
-extends: [session]
+extends:
+  - session
 `, "authz.yaml extends[0]: expected a mapping naming a module and the types it extends, got a string")
 }
 
@@ -91,7 +93,7 @@ func TestAnExpectedThatIsNotABooleanIsRefusedNamingTheCaseAndTheCheck(t *testing
 }
 
 func TestAModuleNameWrittenAsAListIsRefusedNamingTheKey(t *testing.T) {
-	refused(t, "module: [session]\n", "authz.yaml module: expected a module name, got a list")
+	refused(t, "module:\n  - session\n", "authz.yaml module: expected a module name, got a list")
 }
 
 func TestAnUnknownKeyIsRefusedNamingItsPathAndTheKeysThatBelongThere(t *testing.T) {
@@ -100,7 +102,8 @@ types:
   - name: session
     relation:
       - name: member
-        subjects: [session]
+        subjects:
+          - session
 `, "authz.yaml types.session.relation: unknown key, write one of name, relations")
 }
 
@@ -125,7 +128,8 @@ func TestATupleContextWrittenAsAListIsRefusedNamingTheTuple(t *testing.T) {
         object: session:s1
         condition:
           name: code_matches
-          context: [BOARRR]
+          context:
+            - BOARRR
     checks:
       - user: character:alice
         relation: join

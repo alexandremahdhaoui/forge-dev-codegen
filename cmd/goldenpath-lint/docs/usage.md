@@ -104,7 +104,8 @@ The generated code uses the crates `chrono`, `prost`, `serde`, `serde_json`, `th
 ```yaml
 spec:
   layout: rust
-  cratesOfEveryLayer: [regex]
+  cratesOfEveryLayer:
+    - regex
 ```
 
 ## Generated files

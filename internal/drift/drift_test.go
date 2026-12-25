@@ -644,7 +644,7 @@ func TestCheckRefusesAnArtifactStoreCopyAnInterruptedRunLeftBehindAndNamesBothPa
 
 	store := filepath.Join(root, ".forge", "artifact-store.yaml")
 	aside := store + ".aside"
-	orphan := "artifacts: [saved by a run that died]\n"
+	orphan := "artifacts:\n  - saved by a run that died\n"
 
 	write(t, aside, orphan)
 
@@ -693,12 +693,12 @@ func TestCheckWrapsAnArtifactStoreCopyItCannotLookForWithItsPath(t *testing.T) {
 
 func TestTwoChecksOnOneRepositoryRunOneAtATimeAndLeaveTheArtifactStoreTheyFound(t *testing.T) {
 	root := repoWithStubbedWorkspaceForge(t, `mkdir .forge/building || { echo two builds at once >&2; exit 1; }
-printf 'artifacts: [rebuilt]\n' > .forge/artifact-store.yaml
+printf 'artifacts:\n  - rebuilt\n' > .forge/artifact-store.yaml
 sleep 1
 rmdir .forge/building`)
 
 	store := filepath.Join(root, ".forge", "artifact-store.yaml")
-	found := "artifacts: [found]\n"
+	found := "artifacts:\n  - found\n"
 
 	write(t, store, found)
 

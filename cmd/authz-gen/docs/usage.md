@@ -97,7 +97,8 @@ types:
   - name: character
     relations:
       - name: owner
-        subjects: [account]
+        subjects:
+          - account
       - name: create_session
         expression: owner
       - name: delete_character
@@ -105,9 +106,11 @@ types:
   - name: session
     relations:
       - name: host
-        subjects: [character]
+        subjects:
+          - character
       - name: member
-        subjects: [character]
+        subjects:
+          - character
       - name: join
         expression: member
       - name: leave
@@ -139,12 +142,15 @@ references:
     types:
       - name: character
       - name: session
-        relations: [member, host]
+        relations:
+          - member
+          - host
 types:
   - name: channel
     relations:
       - name: session
-        subjects: [session]
+        subjects:
+          - session
       - name: member
         expression: member from session
       - name: post
@@ -179,23 +185,28 @@ references:
     types:
       - name: character
       - name: session
-        relations: [member, host]
+        relations:
+          - member
+          - host
 extends:
   - module: session
     types:
       - name: session
         relations:
           - name: turn_owner
-            subjects: [character]
+            subjects:
+              - character
           - name: end_turn
             expression: turn_owner
 types:
   - name: monster
     relations:
       - name: session
-        subjects: [session]
+        subjects:
+          - session
       - name: alive
-        subjects: ["character:*"]
+        subjects:
+          - "character:*"
         condition: monster_alive
       - name: attack
         expression: alive and turn_owner from session and member from session

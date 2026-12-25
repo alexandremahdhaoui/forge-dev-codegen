@@ -50,12 +50,14 @@ references:
     types:
       - name: character
       - name: session
-        relations: [member]
+        relations:
+          - member
 types:
   - name: channel
     relations:
       - name: session
-        subjects: [session]
+        subjects:
+          - session
       - name: member
         expression: member from session
       - name: post

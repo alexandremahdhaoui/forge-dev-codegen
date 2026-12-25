@@ -21,9 +21,9 @@ Each property of the Spec schema becomes one typed key.
 | `type: boolean` | true or false | all |
 | `type: string` with `minLength: 1` | text, an empty text is refused | Rust |
 | `type: string` with `x-secret: true` | a secret text with at least 8 characters, `minLength` can demand more | all |
-| `type: string` with `enum: [yaml, json]` | one of the listed values, letter case is ignored | Rust |
-| `type: array` with `items: { type: string }` | a list of texts | Rust |
-| `type: object` with `additionalProperties: { type: string }` | a map from text to text | Rust |
+| `type: string` with the list `enum` | one of the listed values, letter case is ignored | Rust |
+| `type: array` with `type: string` below `items` | a list of texts | Rust |
+| `type: object` with `type: string` below `additionalProperties` | a map from text to text | Rust |
 | `type: string` with `format: config-file` | the path of the config file | Rust |
 
 The flag is the key in kebab case. The environment variable is the name of
@@ -76,15 +76,34 @@ resolving token: set it with --token, DEMO_TOKEN or the config file
 ## Lists and maps
 
 ```yaml
-tags: { type: array, items: { type: string }, default: [] }
-labels: { type: object, additionalProperties: { type: string }, default: { team: core } }
+tags:
+  type: array
+  items:
+    type: string
+  default: []
+labels:
+  type: object
+  additionalProperties:
+    type: string
+  default:
+    team: core
 ```
 
 | Source | List | Map |
 |---|---|---|
 | flag | `--tags a --tags b` | `--labels team=core --labels tier=one` |
 | environment variable | `DEMO_TAGS=a,b` | `DEMO_LABELS=team=core,tier=one` |
-| config file | `tags: [a, b]` | `labels: { team: core, tier: one }` |
+
+A config file gives the same values as a YAML list and a YAML map.
+
+```yaml
+tags:
+  - a
+  - b
+labels:
+  team: core
+  tier: one
+```
 
 `--tags=` and `DEMO_TAGS=` both give an empty list. The same rule holds for a
 map. An empty entry beside another entry is refused. An entry that contains a
@@ -96,8 +115,12 @@ The default of a text key can name other text keys in braces. The loader
 resolves the named keys first.
 
 ```yaml
-homeDir: { type: string, x-env: HOME }
-stateDir: { type: string, default: "{homeDir}/.local/state/demo" }
+homeDir:
+  type: string
+  x-env: HOME
+stateDir:
+  type: string
+  default: "{homeDir}/.local/state/demo"
 ```
 
 The generator refuses an unknown name, a name of a key that is not text and
@@ -110,9 +133,19 @@ Every entry is the name of a key in camel case, so the key `memo_store` is
 the entry `memoStore`.
 
 ```yaml
-homeDir: { type: string, x-env: HOME }
-configFile: { type: string, format: config-file, default: "{homeDir}/.config/demo/config.yaml" }
-output: { type: string, enum: [yaml, json], default: yaml }
+homeDir:
+  type: string
+  x-env: HOME
+configFile:
+  type: string
+  format: config-file
+  default: "{homeDir}/.config/demo/config.yaml"
+output:
+  type: string
+  enum:
+    - yaml
+    - json
+  default: yaml
 ```
 
 - A missing file at the default path sets nothing.
@@ -209,11 +242,22 @@ key.
 
 ```yaml
 Spec:
-  x-commands: [write, read]
-  required: [greeting]
+  x-commands:
+    - write
+    - read
+  required:
+    - greeting
   properties:
-    greeting: { type: string, x-commands: [write] }
-    mode: { type: string, default: fast, x-commands: [write, read] }
+    greeting:
+      type: string
+      x-commands:
+        - write
+    mode:
+      type: string
+      default: fast
+      x-commands:
+        - write
+        - read
 ```
 
 A binary named `demo` gets `DemoWriteConfig` and `DemoReadConfig`. The
@@ -221,7 +265,7 @@ command `read` works without `greeting` and refuses the flag `--greeting`.
 All commands read one config file. A key can only name a command that also
 reads every key of its default.
 
-A key with `x-argument-of: [write]` is a word without a flag in the command
+A key that lists `write` in `x-argument-of` is a word without a flag in the command
 `write`. The loader then names the argument in its errors in place of the
 flag. Each name in `x-argument-of` also stands in `x-commands` of the key.
 

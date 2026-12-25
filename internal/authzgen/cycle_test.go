@@ -57,7 +57,8 @@ types:
   - name: session
     relations:
       - name: host
-        subjects: [character]
+        subjects:
+          - character
       - name: entry
         expression: b
       - name: b
@@ -74,7 +75,8 @@ types:
   - name: session
     relations:
       - name: host
-        subjects: [character]
+        subjects:
+          - character
       - name: a
         expression: host or (host and a)
 `, `relation "a" is computed from itself`, "the cycle is a -> a")
@@ -87,7 +89,8 @@ references:
     types:
       - name: character
       - name: session
-        relations: [member]
+        relations:
+          - member
 extends:
   - module: session
     types:
@@ -107,7 +110,8 @@ types:
   - name: session
     relations:
       - name: host
-        subjects: [character]
+        subjects:
+          - character
       - name: a
         expression: b
       - name: b
@@ -124,12 +128,14 @@ references:
     types:
       - name: character
       - name: session
-        relations: [member]
+        relations:
+          - member
 types:
   - name: channel
     relations:
       - name: session
-        subjects: [session]
+        subjects:
+          - session
       - name: member
         expression: member from session
       - name: post
@@ -144,7 +150,8 @@ types:
   - name: session
     relations:
       - name: host
-        subjects: [character]
+        subjects:
+          - character
       - name: banned
         expression: a
       - name: a

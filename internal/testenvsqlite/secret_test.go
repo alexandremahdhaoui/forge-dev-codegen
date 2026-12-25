@@ -10,11 +10,27 @@ import (
 
 const ticketSpec = `
 types:
-  Pass: { id: string, secret: { type: string, x-secret: true } }
+  Pass:
+    id: string
+    secret:
+      type: string
+      x-secret: true
 stores:
-  TicketStore: { row: Pass, key: id, lookups: [{ by: [secret], answers: one }], adapters: [sqlite] }
+  TicketStore:
+    row: Pass
+    key: id
+    lookups:
+      - by:
+          - secret
+        answers: one
+    adapters:
+      - sqlite
 controllers:
-  Ticket: { ports: [TicketStore], methods: { forget: {} } }
+  Ticket:
+    ports:
+      - TicketStore
+    methods:
+      forget: {}
 `
 
 const (

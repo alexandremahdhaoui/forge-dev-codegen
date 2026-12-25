@@ -9,6 +9,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorsrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yamltest"
 )
 
 func TestTheCommittedCasesOfTheDemoToolAreTheGeneratedOnes(t *testing.T) {
@@ -34,7 +35,41 @@ func TestTheCommittedCasesOfTheDemoToolAreTheGeneratedOnes(t *testing.T) {
 	}
 }
 
-const pingCases = "ping_answers:\n  run: [ping]\n  expect: { stdout: \"pong\\n\" }\n"
+const (
+	pingCases = `ping_answers:
+  run:
+    - ping
+  expect:
+    stdout: "pong\n"
+`
+	pingCell = `name: pinger
+kind: cli
+wiring:
+  specPath: ./cli.yaml
+`
+	pingCommand = `commands:
+  ping:
+    description: Print one word
+    calls: Ping.ping
+    print: "{text}"
+`
+	pingProgram = `types:
+  Word:
+    text: string
+controllers:
+  Ping:
+    methods:
+      ping:
+        answer: Word
+`
+	pingConfig = `components:
+  schemas:
+    Spec:
+      x-commands:
+        - ping
+      properties: {}
+`
+)
 
 func casesOf(t *testing.T, cases string, changed map[string]string) (string, vectorsrust.File, error) {
 	t.Helper()
@@ -42,11 +77,11 @@ func casesOf(t *testing.T, cases string, changed map[string]string) (string, vec
 	root := t.TempDir()
 
 	for path, content := range map[string]string{
-		"src/driver/cli/forge-dev.yaml": "name: pinger\nkind: cli\nwiring: { specPath: ./cli.yaml }\n",
-		"src/driver/cli/cli.yaml":       "commands:\n  ping: { description: Print one word, calls: Ping.ping, print: \"{text}\" }\n",
-		"controllers.yaml":              "types: { Word: { text: string } }\ncontrollers: { Ping: { methods: { ping: { answer: Word } } } }\n",
+		"src/driver/cli/forge-dev.yaml": pingCell,
+		"src/driver/cli/cli.yaml":       pingCommand,
+		"controllers.yaml":              pingProgram,
 		"e2e/cases.yaml":                cases,
-		"zz_generated_config_spec.yaml": "components: { schemas: { Spec: { x-commands: [ping], properties: {} } } }\n",
+		"zz_generated_config_spec.yaml": pingConfig,
 		"Cargo.toml":                    "[[example]]\nname = \"cases\"\npath = \"e2e/zz_generated_cases.rs\"\n",
 	} {
 		if replacement, isChanged := changed[path]; isChanged {
@@ -64,7 +99,7 @@ func casesOf(t *testing.T, cases string, changed map[string]string) (string, vec
 
 func TestAVariableThatTheToolDeclaresGetsNoMarkedValue(t *testing.T) {
 	_, file, err := casesOf(t, pingCases, map[string]string{
-		"zz_generated_config_spec.yaml": "components: { schemas: { Spec: { x-commands: [ping], properties: { name: { type: string, default: me, x-env: USER, x-commands: [ping] } } } } }\n",
+		"zz_generated_config_spec.yaml": yamltest.Change(t, pingConfig, "components/schemas/Spec/properties/name", "type: string\ndefault: me\nx-env: USER\nx-commands:\n  - ping"),
 	})
 	if err != nil {
 		t.Fatalf("generating the cases: %v", err)
@@ -76,12 +111,15 @@ func TestAVariableThatTheToolDeclaresGetsNoMarkedValue(t *testing.T) {
 }
 
 func TestAFileOfACaseKeepsEachOfItsBytesInTheGeneratedCode(t *testing.T) {
-	cases := strings.Replace(pingCases, "  run:", "  files: { homeDir/a: !!binary /wCAIlxh }\n  run:", 1)
+	cases := strings.Replace(pingCases, "  run:", "  files:\n    homeDir/a: !!binary /wCAIlxh\n  run:", 1)
 
-	_, file, err := casesOf(t, cases, map[string]string{
-		"src/driver/cli/cli.yaml": "parameters: { homeDir: { type: string, format: directory, x-env: HOME, description: Home } }\ncommands: { ping: { description: Print, parameters: [homeDir], calls: Ping.ping, print: \"{text}\" } }\n",
-		"controllers.yaml":        "types: { Home: { homeDir: string }, Word: { text: string } }\ncontrollers: { Ping: { methods: { ping: { input: Home, answer: Word } } } }\n",
-	})
+	command := yamltest.Change(t, pingCommand, "parameters", "homeDir:\n  type: string\n  format: directory\n  x-env: HOME\n  description: Home")
+	command = yamltest.Change(t, command, "commands/ping/parameters", "- homeDir")
+
+	program := yamltest.Change(t, pingProgram, "types/Home", "homeDir: string")
+	program = yamltest.Change(t, program, "controllers/Ping/methods/ping/input", "Home")
+
+	_, file, err := casesOf(t, cases, map[string]string{"src/driver/cli/cli.yaml": command, "controllers.yaml": program})
 	if err != nil {
 		t.Fatalf("generating the cases: %v", err)
 	}
@@ -113,13 +151,26 @@ func TestTheCasesOfAToolWithoutARecordCompileWithoutTheAdapterOfARun(t *testing.
 	}
 
 	const pushes = `settings:
-  gitPath: { type: string, format: program, default: git, description: Path of git }
-  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
+  gitPath:
+    type: string
+    format: program
+    default: git
+    description: Path of git
+  homeDir:
+    type: string
+    format: directory
+    x-env: HOME
+    description: Home directory of the user
 controllers:
   Ping:
     ports:
-      - { kind: gitPush, spec: { program: gitPath, repository: homeDir } }
-    methods: { ping: { changes: true } }
+      - kind: gitPush
+        spec:
+          program: gitPath
+          repository: homeDir
+    methods:
+      ping:
+        changes: true
 `
 
 	for name, test := range map[string]struct {
@@ -129,7 +180,7 @@ controllers:
 		"a tool that changes nothing": {nil, "const UNDECLARED: &[&str] = &[\"LOGNAME\", \"USER\"];"},
 		"a tool that only pushes": {map[string]string{
 			"controllers.yaml":        pushes,
-			"src/driver/cli/cli.yaml": "commands:\n  ping: { description: Push one word, calls: Ping.ping }\n",
+			"src/driver/cli/cli.yaml": "commands:\n  ping:\n    description: Push one word\n    calls: Ping.ping\n",
 		}, "variable: \"HOME\""},
 	} {
 		t.Run(name, func(t *testing.T) {

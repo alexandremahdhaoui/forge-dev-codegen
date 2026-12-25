@@ -68,26 +68,67 @@ func TestAControllerWithItsOwnNamesAndWithoutAFrameCompiles(t *testing.T) {
 	root := programtest.CopyFiles(t, demo, "Cargo.toml", "forge.yaml", "forge-dev.yaml", "wiring.yaml", cellFile)
 
 	programtest.Write(t, root, callsFile, `types:
-  Action: { enum: [stop] }
-  Command: { action: Action }
-  Words: { words: string }
-  Picture: { lines: { list: string }, top: string, bottom: string }
-  Next: { picture: Picture, isLast: boolean }
+  Action:
+    enum:
+      - stop
+  Command:
+    action: Action
+  Words:
+    words: string
+  Picture:
+    lines:
+      list: string
+    top: string
+    bottom: string
+  Next:
+    picture: Picture
+    isLast: boolean
 controllers:
-  Word: { methods: { say: { input: Words, answer: Next } } }
-  Screen: { methods: { act: { input: Command, answer: Next }, refresh: { answer: Next } } }
+  Word:
+    methods:
+      say:
+        input: Words
+        answer: Next
+  Screen:
+    methods:
+      act:
+        input: Command
+        answer: Next
+      refresh:
+        answer: Next
 errors:
-  wordIsUnknown: { kind: notFound, message: the word is unknown }
+  wordIsUnknown:
+    kind: notFound
+    message: the word is unknown
 `)
 	programtest.Write(t, root, document, `width: 1
 height: 1
 tickMs: 1
 prompt: ":"
-keys: { stop: ["'", "\\"] }
+keys:
+  stop:
+    - "'"
+    - "\\"
 calls:
-  key: { method: Screen.act, request: { action: key }, reply: { picture: frame, isLast: ends } }
-  line: { method: Word.say, request: { words: text }, reply: { picture: frame, isLast: ends } }
-  tick: { method: Screen.refresh, reply: { picture: frame, isLast: ends } }
+  key:
+    method: Screen.act
+    request:
+      action: key
+    reply:
+      picture: frame
+      isLast: ends
+  line:
+    method: Word.say
+    request:
+      words: text
+    reply:
+      picture: frame
+      isLast: ends
+  tick:
+    method: Screen.refresh
+    reply:
+      picture: frame
+      isLast: ends
 `)
 
 	_, err := programtest.GenerateCell(t, root, "driver/tui")
@@ -95,7 +136,7 @@ calls:
 		t.Fatalf("the fields of the picture have other names than the fields of a frame, and the generator accepts them: %v", err)
 	}
 
-	programtest.Change(t, root, callsFile, "lines: { list: string }, top: string, bottom: string", "rows: { list: string }, status: string, message: string")
+	programtest.Set(t, root, callsFile, "types Picture", "rows:\n  list: string\nstatus: string\nmessage: string")
 	programtest.Write(t, root, "src/controller/word_controller.rs", `use crate::controller::{ControllerError, WordController, WordControllerImpl};
 use crate::types::next::Next;
 use crate::types::words::Words;
@@ -125,49 +166,45 @@ impl ScreenController for ScreenControllerImpl {
 }
 
 func TestWhatATerminalCannotDoIsRefusedByName(t *testing.T) {
-	const (
-		tick  = "  tick: { method: Board.tick }"
-		press = "press: { input: KeyPress, answer: Step }"
-		quit  = "  quit: [q]\n"
-	)
+	const press = "controllers Board methods press"
 
-	for what, tc := range map[string]struct{ file, old, replacement, want string }{
-		"a width of zero":                      {document, "width: 12", "width: 0", "width is 0, and it is a number from 1 to 200"},
-		"a height above the limit":             {document, "height: 6", "height: 201", "height is 201"},
-		"no tick":                              {document, "tickMs: 100\n", "", "tickMs is 0, and it is a number from 1 to 60000"},
-		"no prompt":                            {document, "prompt: enter\n", "", `prompt: "" is no key`},
-		"a key that no keyboard has":           {document, quit, "  quit: [quit]\n", `keys.quit: "quit" is no key, a key is one character or one of backspace, down, enter, escape, left, right, space, up`},
-		"one key for two actions":              {document, quit, "  quit: [h]\n", `keys.left and keys.quit both hold the key "h"`},
-		"the key of the prompt for an action":  {document, quit, "  quit: [enter]\n", `prompt and keys.quit both hold the key "enter"`},
-		"an action without a key":              {document, quit, "  quit: []\n", "keys.quit"},
-		"an action that the program lacks":     {document, quit, quit + "  jump: [x]\n", `outside it can be "jump", and Key has only`},
-		"a value of the program without a key": {document, quit, "", "keys gives no key to quit, a value of Key in controllers.yaml"},
-		"the key of the old document":          {document, "width: 12", "controller: board\nwidth: 12", `unknown key "controller"`},
-		"an input without a method":            {document, tick, "", "the input tick has no entry in calls"},
-		"an unknown input":                     {document, tick, tick + "\n  mouse: { method: Board.tick }", "calls names mouse, the inputs are key, line, tick"},
-		"calls in the layout":                  {cellFile, "generate:\n", "layout: { calls: { tick: { method: Board.tick } } }\ngenerate:\n", "calls stands in the terminal document"},
-		"a method without an answer":           {callsFile, press, "press: { input: KeyPress }", "the input key calls Board.press: the method has no answer, and the terminal needs the next step"},
-		"a method that answers a list":         {callsFile, press, "press: { input: KeyPress, answer: { list: Step } }", "the method answers a list"},
-		"a method that gives a stream":         {callsFile, press, "press: { input: KeyPress, stream: Step }", "the method gives a stream"},
-		"no key":                               {document, "keys:\n  left: [h, left]\n  down: [j, down]\n  up: [k, up]\n  right: [l, right]\n  act: [a]\n  end-turn: [space]\n" + quit, "", "keys is missing, it maps each action to its keys"},
-		"a method that changes something":      {callsFile, "    methods:\n      enter: { input: Line, answer: Step }\n      " + press + "\n", "    ports:\n      - kind: writeFile\n        spec:\n          directory: homeDir\n    methods:\n      enter:\n        input: Line\n        answer: Step\n      press:\n        input: KeyPress\n        changes: true\n", "only a command can show the changes and ask"},
-		"a method that needs a subject":        {callsFile, press, "press: { input: KeyPress, answer: Step, subject: true }", "a terminal carries no ticket"},
-		"a step that never ends":               {callsFile, "Step: { frame: Frame, ends: boolean }", "Step: { frame: Frame }", "Step.ends has no field in Step"},
-		"a line without its text":              {callsFile, "Line: { frame: Frame, text: string }", "Line: { frame: Frame }", "the text of a line has no field in Line"},
-		"a crate that is missing":              {"Cargo.toml", "\ncrossterm = ", "\nother-crossterm = ", "Cargo.toml names no crossterm under [dependencies]"},
+	for what, tc := range map[string]struct{ file, at, to, want string }{
+		"a width of zero":                      {document, "width", "0", "width is 0, and it is a number from 1 to 200"},
+		"a height above the limit":             {document, "height", "201", "height is 201"},
+		"no tick":                              {document, "tickMs", "", "tickMs is 0, and it is a number from 1 to 60000"},
+		"no prompt":                            {document, "prompt", "", `prompt: "" is no key`},
+		"a key that no keyboard has":           {document, "keys quit", "- quit", `keys.quit: "quit" is no key, a key is one character or one of backspace, down, enter, escape, left, right, space, up`},
+		"one key for two actions":              {document, "keys quit", "- h", `keys.left and keys.quit both hold the key "h"`},
+		"the key of the prompt for an action":  {document, "keys quit", "- enter", `prompt and keys.quit both hold the key "enter"`},
+		"an action without a key":              {document, "keys quit", "[]", "keys.quit"},
+		"an action that the program lacks":     {document, "keys jump", "- x", `outside it can be "jump", and Key has only`},
+		"a value of the program without a key": {document, "keys quit", "", "keys gives no key to quit, a value of Key in controllers.yaml"},
+		"the key of the old document":          {document, "controller", "board", `unknown key "controller"`},
+		"an input without a method":            {document, "calls tick", "", "the input tick has no entry in calls"},
+		"an unknown input":                     {document, "calls mouse", "method: Board.tick", "calls names mouse, the inputs are key, line, tick"},
+		"calls in the layout":                  {cellFile, "layout", "calls:\n  tick:\n    method: Board.tick", "calls stands in the terminal document"},
+		"a method without an answer":           {callsFile, press + " answer", "", "the input key calls Board.press: the method has no answer, and the terminal needs the next step"},
+		"a method that answers a list":         {callsFile, press + " answer", "list: Step", "the method answers a list"},
+		"a method that gives a stream":         {callsFile, press + " answer", "=> stream", "the method gives a stream"},
+		"no key":                               {document, "keys", "", "keys is missing, it maps each action to its keys"},
+		"a method that changes something":      {callsFile, press, "input: KeyPress\nchanges: true", "only a command can show the changes and ask"},
+		"a method that needs a subject":        {callsFile, press + " subject", "true", "a terminal carries no ticket"},
+		"a step that never ends":               {callsFile, "types Step ends", "", "Step.ends has no field in Step"},
+		"a line without its text":              {callsFile, "types Line text", "", "the text of a line has no field in Line"},
 	} {
 		t.Run(what, func(t *testing.T) {
 			root := copyOfTheDemo(t)
 
-			if strings.Contains(tc.replacement, "subject: true") {
-				programtest.Change(t, root, callsFile, "errors:\n", "login: { adapters: [secret] }\nerrors:\n")
+			if strings.HasSuffix(tc.at, "subject") {
+				programtest.Set(t, root, callsFile, "login", "adapters:\n  - secret")
 			}
 
-			if strings.Contains(tc.replacement, "changes: true") {
-				programtest.Change(t, root, callsFile, "types:\n", "settings:\n  homeDir:\n    type: string\n    format: directory\n    x-env: HOME\n    description: Home directory of the user\ntypes:\n")
+			if strings.HasSuffix(tc.to, "changes: true") {
+				programtest.Set(t, root, callsFile, "settings", "homeDir:\n  type: string\n  format: directory\n  x-env: HOME\n  description: Home directory of the user")
+				programtest.Set(t, root, callsFile, "controllers Board ports", "- kind: writeFile\n  spec:\n    directory: homeDir")
 			}
 
-			programtest.Change(t, root, tc.file, tc.old, tc.replacement)
+			programtest.Set(t, root, tc.file, tc.at, tc.to)
 
 			_, err := programtest.GenerateCell(t, root, "driver/tui")
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -176,6 +213,15 @@ func TestWhatATerminalCannotDoIsRefusedByName(t *testing.T) {
 
 			t.Log(err)
 		})
+	}
+}
+
+func TestACrateThatCargoTomlLacksIsRefusedByName(t *testing.T) {
+	root := copyOfTheDemo(t)
+	programtest.Change(t, root, "Cargo.toml", "\ncrossterm = ", "\nother-crossterm = ")
+
+	if _, err := programtest.GenerateCell(t, root, "driver/tui"); err == nil || !strings.Contains(err.Error(), "Cargo.toml names no crossterm under [dependencies]") {
+		t.Fatalf("the missing crate was not refused by name: %v", err)
 	}
 }
 

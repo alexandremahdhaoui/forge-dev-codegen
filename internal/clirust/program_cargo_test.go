@@ -338,7 +338,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 	t.Run("a config file and a variable and a flag fill one parameter in this order", func(t *testing.T) {
 		m := tool.inNewHome(t)
-		write(t, m.home, ".config/memo/config.yaml", "text: from the file\ntags: [a, b]\nmemoDir: "+m.home+"/other\n")
+		write(t, m.home, ".config/memo/config.yaml", "text: from the file\ntags:\n  - a\n  - b\nmemoDir: "+m.home+"/other\n")
 		m.run(t, "", "write", "--force").check(t, 0,
 			"create HOME/other/today.txt\n  + from the file\n  + tags: a b\n  + token: hidden\ncreate HOME/other/list.txt\n  + today\nDone\n", "")
 

@@ -42,39 +42,42 @@ func TestTheProgramAnswersOverGRPCAsItsProtoDocumentSays(t *testing.T) {
 }
 
 func TestADifferenceBetweenTheProtoDocumentAndTheControllerIsRefusedUnlessTheMappingExplainsIt(t *testing.T) {
-	const measure = "Measure: { method: Measure.measure, request: { label: type }, reply: { label: type } }"
-
-	for what, tc := range map[string]struct{ cell, file, old, replacement, want string }{
-		"an rpc without an entry":                   {"driver/grpc", driverCell, "    List: { method: Account.list }\n", "", "the rpc List has no entry in calls"},
-		"an entry without an rpc":                   {"driver/grpc", driverCell, "    List: {", "    list: {", "calls names list, the rpcs are"},
-		"a field that the controller lacks":         {"driver/grpc", driverCell, measure, "Measure: { method: Measure.measure }", "Measures.type has no field in Measures"},
-		"a field of a reply without a mapping":      {"driver/grpc", driverCell, measure, "Measure: { method: Measure.measure, request: { label: type } }", "map a direct field with reply"},
-		"a field that no message fills":             {"driver/grpc", callsFile, "  Refusal: { reason: string }", "  Refusal: { reason: string, code: string }", "Refusal.code gets no value"},
-		"another type of a field":                   {"driver/grpc", callsFile, "    count: integer\n", "    count: string\n", "count"},
-		"an optional number":                        {"driver/grpc", callsFile, "    count: integer\n", "    count: { optional: integer }\n", "count"},
-		"a method that takes no input":              {"driver/grpc", callsFile, "refuse: { input: Refusal }", "refuse: {}", "the method takes no input"},
-		"a reply without an answer":                 {"driver/grpc", callsFile, "open: { input: Account, answer: Account }", "open: { input: Account }", "the rpc answers Account, and the method has no answer"},
-		"a method that needs a subject":             {"driver/grpc", callsFile, "refuse: { input: Refusal }\n", "refuse: { input: Refusal, subject: true }\n", "a gRPC request carries no ticket"},
-		"a method that changes something":           {"driver/grpc", callsFile, "    methods:\n      closeAll: { answer: Account }\n", "    ports:\n      - kind: writeFile\n        spec:\n          directory: homeDir\n    methods:\n      closeAll:\n        changes: true\n", "only a command can show the changes and ask"},
-		"a key of the old layout":                   {"driver/grpc", driverCell, "  calls:\n", "  side: server\n  calls:\n", `unknown key "side"`},
+	for what, tc := range map[string]struct{ cell, file, at, to, want string }{
+		"an rpc without an entry":                   {"driver/grpc", driverCell, "layout calls List", "", "the rpc List has no entry in calls"},
+		"an entry without an rpc":                   {"driver/grpc", driverCell, "layout calls List", "=> list", "calls names list, the rpcs are"},
+		"a field that the controller lacks":         {"driver/grpc", driverCell, "layout calls Measure", "method: Measure.measure", "Measures.type has no field in Measures"},
+		"a field of a reply without a mapping":      {"driver/grpc", driverCell, "layout calls Measure reply", "", "map a direct field with reply"},
+		"a field that no message fills":             {"driver/grpc", callsFile, "types Refusal code", "string", "Refusal.code gets no value"},
+		"another type of a field":                   {"driver/grpc", callsFile, "types Measures count", "string", "count"},
+		"an optional number":                        {"driver/grpc", callsFile, "types Measures count", "optional: integer", "count"},
+		"a method that takes no input":              {"driver/grpc", callsFile, "controllers Account methods refuse", "{}", "the method takes no input"},
+		"a reply without an answer":                 {"driver/grpc", callsFile, "controllers Account methods open answer", "", "the rpc answers Account, and the method has no answer"},
+		"a method that needs a subject":             {"driver/grpc", callsFile, "controllers Account methods refuse subject", "true", "a gRPC request carries no ticket"},
+		"a method that changes something":           {"driver/grpc", callsFile, "controllers Account methods closeAll", "changes: true", "only a command can show the changes and ask"},
+		"a key of the old layout":                   {"driver/grpc", driverCell, "layout side", "server", `unknown key "side"`},
 		"two services in one document":              {"driver/grpc", protoFile, "message Measures {", "service Second {\n  rpc List(ListRequest) returns (Accounts);\n}\n\nmessage Measures {", "declares 2 services, one cell holds one service"},
 		"a document without a service":              {"adapter/ledger_client", protoFile, "service Ledger {\n  rpc Measure(Measures) returns (Measures);\n  rpc Open(OpenRequest) returns (Account);\n  rpc List(ListRequest) returns (Accounts);\n  rpc Refuse(RefuseRequest) returns (RefuseReply);\n  rpc CloseAll(CloseAllRequest) returns (CloseAllReply);\n}\n", "", "declares 0 services"},
-		"another name than the directory of a cell": {"adapter/ledger_client", clientCell, "  specPath: ../../../api/ledger.v1.proto\n", "  specPath: ../../../api/ledger.v1.proto\nlayout: { cell: ledger }\n", `cell is "ledger"`},
-		"calls of a client":                         {"adapter/ledger_client", clientCell, "  specPath: ../../../api/ledger.v1.proto\n", "  specPath: ../../../api/ledger.v1.proto\nlayout: { calls: {} }\n", "a client calls no controller"},
+		"another name than the directory of a cell": {"adapter/ledger_client", clientCell, "layout", "cell: ledger", `cell is "ledger"`},
+		"calls of a client":                         {"adapter/ledger_client", clientCell, "layout", "calls: {}", "a client calls no controller"},
 	} {
 		t.Run(what, func(t *testing.T) {
 			root := programtest.Copy(t, program)
 
-			if strings.Contains(tc.replacement, "subject: true") {
-				programtest.Change(t, root, callsFile, "errors:\n", "login: { adapters: [secret] }\nerrors:\n")
-				programtest.Change(t, root, callsFile, "  ticketIsMissing", "  ticketIsAbsent")
+			if strings.HasSuffix(tc.at, "subject") {
+				programtest.Set(t, root, callsFile, "login", "adapters:\n  - secret")
+				programtest.Set(t, root, callsFile, "errors ticketIsMissing", "=> ticketIsAbsent")
 			}
 
-			if strings.Contains(tc.replacement, "changes: true") {
-				programtest.Change(t, root, callsFile, "types:\n", "settings:\n  homeDir:\n    type: string\n    format: directory\n    x-env: HOME\n    description: Home directory of the user\ntypes:\n")
+			if tc.to == "changes: true" {
+				programtest.Set(t, root, callsFile, "settings", "homeDir:\n  type: string\n  format: directory\n  x-env: HOME\n  description: Home directory of the user")
+				programtest.Set(t, root, callsFile, "controllers Account ports", "- kind: writeFile\n  spec:\n    directory: homeDir")
 			}
 
-			programtest.Change(t, root, tc.file, tc.old, tc.replacement)
+			if tc.file == protoFile {
+				programtest.Change(t, root, tc.file, tc.at, tc.to)
+			} else {
+				programtest.Set(t, root, tc.file, tc.at, tc.to)
+			}
 
 			_, err := programtest.GenerateCell(t, root, tc.cell)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -88,7 +91,7 @@ func TestADifferenceBetweenTheProtoDocumentAndTheControllerIsRefusedUnlessTheMap
 
 func TestAMethodWithAStreamIsRefusedInAnRpc(t *testing.T) {
 	root := programtest.Copy(t, program)
-	programtest.Change(t, root, callsFile, "list: { answer: { list: Account } }", "list: { stream: Account }")
+	programtest.Set(t, root, callsFile, "controllers Account methods list", "stream: Account")
 
 	_, err := programtest.GenerateCell(t, root, "driver/grpc")
 	if err == nil || !strings.Contains(err.Error(), "rpc List calls Account.list: the method gives a stream, and the rpc answers one message") {

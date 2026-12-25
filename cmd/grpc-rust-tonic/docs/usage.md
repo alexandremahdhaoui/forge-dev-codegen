@@ -38,8 +38,14 @@ proto:
   specPath: ../../../.forge/spec-cache/hello.v1.proto
 layout:
   calls:
-    CreateGreeting: { method: Greeting.create }
-    FindGreeting: { method: Greeting.find, request: { id: greeting_id }, reply: { id: greeting_id } }
+    CreateGreeting:
+      method: Greeting.create
+    FindGreeting:
+      method: Greeting.find
+      request:
+        id: greeting_id
+      reply:
+        id: greeting_id
 ```
 
 `calls` names the controller method that answers each rpc. The keys `method`,

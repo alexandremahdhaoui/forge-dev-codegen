@@ -12,7 +12,9 @@ components:
     Spec:
       type: object
       properties:
-        addr: { type: string, default: "127.0.0.1:0" }
+        addr:
+          type: string
+          default: "127.0.0.1:0"
 `
 
 func TestACellThatNamesNoLanguageGetsOneGoLoaderInItsPackage(t *testing.T) {

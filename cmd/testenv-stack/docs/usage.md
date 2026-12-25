@@ -69,7 +69,11 @@ captures one value out of its stdout and exports it.
 ```yaml
 after:
   - command: seed
-    args: [store, create, --api-url, "http://127.0.0.1:@port.http@"]
+    args:
+      - store
+      - create
+      - --api-url
+      - "http://127.0.0.1:@port.http@"
     export: STORE_ID
     jsonPath: store.id
 ```

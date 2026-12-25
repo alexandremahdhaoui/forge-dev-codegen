@@ -93,12 +93,14 @@ tests:
     check:
       - user: "character:alice"
         object: "monster:boar"
-        context: {"hp":3}
+        context:
+          hp: 3
         assertions:
           "attack": true
       - user: "character:bob"
         object: "monster:boar"
-        context: {"hp":3}
+        context:
+          hp: 3
         assertions:
           "attack": false
   - name: "play: a dead monster refuses attack"
@@ -120,7 +122,8 @@ tests:
     check:
       - user: "character:alice"
         object: "monster:boar"
-        context: {"hp":0}
+        context:
+          hp: 0
         assertions:
           "attack": false
   - name: "play: only the turn owner may move and end the turn"

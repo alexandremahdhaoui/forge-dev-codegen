@@ -169,7 +169,7 @@ func TestTheSchemaRefusesAManifestTheContractForbids(t *testing.T) {
 			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
 				"provides:\n  adapters:\n    - name: hello_grpc_client\n      type: HelloGrpcClient\n" +
 				"      module: grpc::adapter::hello_grpc_client\n" +
-				"      implements: HelloClient\n      config:\n        addr: { type: float }\n",
+				"      implements: HelloClient\n      config:\n        addr:\n          type: float\n",
 			named: `/$defs/configField/properties/type: enum: float does not equal any of`,
 		},
 		{
@@ -341,7 +341,7 @@ func TestTheSchemaRefusesAManifestTheContractForbids(t *testing.T) {
 			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
 				"provides:\n  adapters:\n    - name: hello_grpc_client\n      type: HelloGrpcClient\n" +
 				"      module: grpc::adapter::hello_grpc_client\n      implements: HelloClient\n" +
-				"      config:\n        Addr: { type: string }\n",
+				"      config:\n        Addr:\n          type: string\n",
 			named: `/$defs/config/propertyNames: validating /$defs/snakeName: pattern: "Addr"`,
 		},
 	}
@@ -371,10 +371,10 @@ func clientPortManifest(rpcExtra string) string {
 		"provides:\n  ports:\n    - trait: WorldClient\n      module: world_client::port::world_client\n" +
 		"      rpcs:\n        - name: VerifyAdmission\n" + rpcExtra +
 		"          request:\n            type: VerifyAdmissionRequest\n            module: world_client::types::world_messages\n" +
-		"            fields:\n              - { name: secret, number: 1, kind: scalar, scalar: string }\n" +
+		"            fields:\n              - name: secret\n                number: 1\n                kind: scalar\n                scalar: string\n" +
 		"          reply:\n            type: VerifyAdmissionReply\n            module: world_client::types::world_messages\n" +
-		"            fields:\n              - { name: place, number: 2, kind: message, message: Place }\n" +
-		"              - { name: tags, number: 3, kind: scalar, repeated: true, scalar: string }\n"
+		"            fields:\n              - name: place\n                number: 2\n                kind: message\n                message: Place\n" +
+		"              - name: tags\n                number: 3\n                kind: scalar\n                repeated: true\n                scalar: string\n"
 }
 
 func TestTheSchemaAndParseAcceptAClientPortWithItsRpcsAndBothRefuseAnUnknownKeyInsideAnRpc(t *testing.T) {

@@ -51,12 +51,24 @@ func refusalOf(t *testing.T, spec string) string {
 
 func TestEveryPropertyOfTheSpecSchemaBecomesOneTypedKey(t *testing.T) {
 	keys := keysOf(t, specOf(`
-count: { type: integer, default: 2 }
-greeting: { type: string, default: hello, description: The greeting. }
-shutdownTimeout: { type: string, format: duration, default: 1500ms }
-token: { type: string, description: The required value. }
-verbose: { type: boolean, default: false }
-`)+"      required: [token]\n", "demo-cli")
+count:
+  type: integer
+  default: 2
+greeting:
+  type: string
+  default: hello
+  description: The greeting.
+shutdownTimeout:
+  type: string
+  format: duration
+  default: 1500ms
+token:
+  type: string
+  description: The required value.
+verbose:
+  type: boolean
+  default: false
+`)+tokenIsRequired, "demo-cli")
 
 	want := map[string]configgen.Key{
 		"count":           {Name: "count", Type: configgen.TypeInt, Flag: "count", Env: "DEMO_CLI_COUNT", Default: "2"},
@@ -73,8 +85,15 @@ verbose: { type: boolean, default: false }
 
 func TestAnExplicitEnvAndFlagOverrideTheDerivedNames(t *testing.T) {
 	keys := keysOf(t, specOf(`
-addr: { type: string, x-env: ADDR, x-flag: listen }
-shutdown_timeout: { type: string, format: duration, default: 5s, x-env: SHUTDOWN }
+addr:
+  type: string
+  x-env: ADDR
+  x-flag: listen
+shutdown_timeout:
+  type: string
+  format: duration
+  default: 5s
+  x-env: SHUTDOWN
 `), "demo-server")
 
 	if k := keys["shutdown_timeout"]; k.Env != "SHUTDOWN" || k.Flag != "shutdown-timeout" {
@@ -99,17 +118,17 @@ func TestASpecTheGeneratorCannotEmitIsRefusedByName(t *testing.T) {
 		},
 		{
 			"a type with no config form",
-			specOf("blob: { type: number }"),
+			specOf("blob:\n  type: number"),
 			`mapping key "blob": type "number" is not a config type`,
 		},
 		{
 			"a typed key with no value",
-			specOf("count: { type: integer }"),
+			specOf("count:\n  type: integer"),
 			`mapping key "count": a key of type int needs required: true or a default`,
 		},
 		{
 			"a waiting key that is also required",
-			specOf(waitingKey) + "      required: [path]\n",
+			specOf(waitingKey) + "      required:\n        - path\n",
 			`mapping key "path": it sits in required and carries x-required-when, a key is required always or only when a choice picks it`,
 		},
 		{
@@ -119,12 +138,12 @@ func TestASpecTheGeneratorCannotEmitIsRefusedByName(t *testing.T) {
 		},
 		{
 			"a waiting key on a choice that waits",
-			specOf(strings.Replace(waitingKey, "default: sqlite", "default: sqlite, x-required-when: { key: path, equals: memory }", 1)),
+			specOf(strings.Replace(waitingKey, "default: sqlite", "default: sqlite\n  x-required-when:\n    key: path\n    equals: memory", 1)),
 			`mapping key "path": x-required-when names "store", which itself carries x-required-when, a choice resolves before every key that waits on it`,
 		},
 		{
 			"a waiting key on a choice that is no string",
-			specOf(strings.Replace(waitingKey, "default: sqlite", "format: duration, default: 5s", 1)),
+			specOf(strings.Replace(waitingKey, "default: sqlite", "format: duration\n  default: 5s", 1)),
 			`mapping key "path": x-required-when names "store", which is a duration key, a choice is a string`,
 		},
 		{
@@ -141,7 +160,16 @@ func TestASpecTheGeneratorCannotEmitIsRefusedByName(t *testing.T) {
 	}
 }
 
-const waitingKey = `
-path: { type: string, x-required-when: { key: store, equals: sqlite } }
-store: { type: string, default: sqlite }
+const (
+	tokenIsRequired = "      required:\n        - token\n"
+	waitingKey      = `
+path:
+  type: string
+  x-required-when:
+    key: store
+    equals: sqlite
+store:
+  type: string
+  default: sqlite
 `
+)

@@ -36,6 +36,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/tuirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorsrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yamltest"
 )
 
 const testsDirectory = "tests"
@@ -121,6 +122,12 @@ func Change(t *testing.T, root, file, old, replacement string) {
 	}
 
 	Write(t, root, file, strings.Replace(content, old, replacement, 1))
+}
+
+func Set(t *testing.T, root, file, path, value string) {
+	t.Helper()
+
+	Write(t, root, file, yamltest.ChangeAt(t, Read(t, root, file), strings.Fields(path), value))
 }
 
 func readCell(t *testing.T, root, directory string) cell {

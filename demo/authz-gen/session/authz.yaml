@@ -4,7 +4,8 @@ types:
   - name: character
     relations:
       - name: owner
-        subjects: [account]
+        subjects:
+          - account
       - name: create_session
         expression: owner
       - name: delete_character
@@ -12,9 +13,11 @@ types:
   - name: session
     relations:
       - name: host
-        subjects: [character]
+        subjects:
+          - character
       - name: member
-        subjects: [character]
+        subjects:
+          - character
       - name: join
         expression: member
       - name: leave

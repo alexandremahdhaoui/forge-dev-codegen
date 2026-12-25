@@ -375,7 +375,8 @@ types:
   - name: character
     relations:
       - name: seller
-        subjects: [character]
+        subjects:
+          - character
 vectors:
   - name: a character sells
     tuples:
@@ -408,7 +409,8 @@ types:
   - name: monster
     relations:
       - name: alive
-        subjects: ["character:*"]
+        subjects:
+          - "character:*"
         condition: monster_alive
 conditions:
   - name: monster_alive
