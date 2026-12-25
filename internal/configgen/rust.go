@@ -31,20 +31,12 @@ func emitRust(b Binary) (File, error) {
 		return File{}, refusal.At(err, "properties")
 	}
 
-	holds := func(is func(Key) bool) bool { return slices.ContainsFunc(b.Config, is) }
+	view := viewOf(b, "//")
+	view["Filled"] = b.holds(func(k Key) bool { return k.Filled })
+	view["Arguments"] = b.holds(func(k Key) bool { return len(k.ArgumentOf) > 0 })
+	view["ParsedSecrets"] = b.holds(func(k Key) bool { return k.Hidden && k.Type != TypeString && k.Type != TypeEnum })
 
-	return render(rsTmpl, "zz_generated_config.rs", map[string]any{
-		"Header":        header("//"),
-		"Binary":        b,
-		"File":          holds(func(k Key) bool { return k.ConfigFile }),
-		"Repeats":       holds(func(k Key) bool { return k.Type == TypeList || k.Type == TypeMap }),
-		"Lists":         holds(func(k Key) bool { return k.Type == TypeList }),
-		"Maps":          holds(func(k Key) bool { return k.Type == TypeMap }),
-		"Filled":        holds(func(k Key) bool { return k.Filled }),
-		"Arguments":     holds(func(k Key) bool { return len(k.ArgumentOf) > 0 }),
-		"Secrets":       b.Secrets(),
-		"ParsedSecrets": holds(func(k Key) bool { return k.Hidden && k.Type != TypeString && k.Type != TypeEnum }),
-	})
+	return render(rsTmpl, "zz_generated_config.rs", view)
 }
 
 func fileKeys(keys []Key) string {
@@ -77,7 +69,6 @@ func sources(k Key) string {
 }
 
 func (b Binary) CheckRustNames() error {
-	entries := map[string]string{}
 	mistakes := []error{}
 
 	for _, key := range b.Config {
@@ -85,15 +76,7 @@ func (b Binary) CheckRustNames() error {
 			mistakes = append(mistakes, refusal.At(fmt.Errorf("key %q: the name gives no field of a Rust struct", key.Name), key.Name))
 		}
 
-		if key.InFile {
-			if earlier, taken := entries[fileEntry(key)]; taken {
-				mistakes = append(mistakes, refusal.At(fmt.Errorf("key %q: the entry %s of the config file already belongs to key %q", key.Name, fileEntry(key), earlier), key.Name))
-			}
-
-			entries[fileEntry(key)] = key.Name
-		}
-
-		mistakes = append(mistakes, refusal.At(checkVariants(key), key.Name, "enum"))
+		mistakes = append(mistakes, refusal.At(checkFileEntry(key, b.Config), key.Name), refusal.At(checkVariants(key), key.Name, "enum"))
 	}
 
 	return errors.Join(mistakes...)

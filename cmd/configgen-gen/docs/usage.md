@@ -13,18 +13,22 @@ configGenerator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/con
 
 Each property of the Spec schema becomes one typed key.
 
-| Declaration | Key | Languages |
-|---|---|---|
-| `type: string` | text | all |
-| `type: string` with `format: duration` | a duration such as `1500ms`, stored as whole milliseconds | all |
-| `type: integer` | a whole number | all |
-| `type: boolean` | true or false | all |
-| `type: string` with `minLength: 1` | text, an empty text is refused | Rust |
-| `type: string` with `x-secret: true` | a secret text with at least 8 characters, `minLength` can demand more | all |
-| `type: string` with the list `enum` | one of the listed values, letter case is ignored | Rust |
-| `type: array` with `type: string` below `items` | a list of texts | Rust |
-| `type: object` with `type: string` below `additionalProperties` | a map from text to text | Rust |
-| `type: string` with `format: config-file` | the path of the config file | Rust |
+| Declaration | Key |
+|---|---|
+| `type: string` | text |
+| `type: string` with `format: duration` | a duration such as `1500ms`, stored as whole milliseconds |
+| `type: integer` | a whole number |
+| `type: boolean` | true or false |
+| `type: string` with `minLength: 1` | text, an empty text is refused |
+| `type: string` with `x-secret: true` | a secret text with at least 8 characters, `minLength` can demand more |
+| `type: string` with the list `enum` | one of the listed values, the case of the letters from A to Z is ignored |
+| `type: array` with `type: string` below `items` | a list of texts |
+| `type: object` with `type: string` below `additionalProperties` | a map from text to text |
+| `type: string` with `format: config-file` | the path of the config file |
+
+Go, Rust, Python and TypeScript read every kind of key in this table. A key
+with an `enum` is an enum in Rust, a `Literal` in Python, a union of texts in
+TypeScript and a `string` in Go.
 
 The flag is the key in kebab case. The environment variable is the name of
 the binary and the key in upper case. `x-flag` and `x-env` replace the
@@ -35,11 +39,11 @@ Python, `HomeDir` in Go and `homeDir` in TypeScript.
 A Spec schema with no properties gives a loader with no keys. Such a loader
 still refuses every flag. A document with no Spec schema is refused.
 
-The emitters for Go, Python and TypeScript refuse a key of a Rust only kind.
-The message names the key and the word that only Rust reads.
+The emitters for Go, Python and TypeScript refuse the words `x-commands` and
+`x-general`. The message names the key and the word that only Rust reads.
 
 ```
-key "name" carries minLength and the go emitter has no such rule yet
+key "name" carries x-general and the go emitter has no such rule yet
 ```
 
 `description` becomes a comment above the field in Go, in Rust and in
@@ -72,6 +76,12 @@ its source in every refusal, and refuses a variable that is not UTF-8 text.
 reading timeout from --timeout: parsing duration "5"
 resolving token: set it with --token, DEMO_TOKEN or the config file
 ```
+
+The loaders of Go, Python and TypeScript name the flag or the variable in
+every refusal of a list, a map, an enum, an empty text with `minLength: 1` and
+a key that waits on a choice. Their refusal of a wrong number, boolean or
+duration, of a secret and of a missing required key does not name the flag or
+the variable.
 
 ## Lists and maps
 
@@ -158,9 +168,11 @@ output:
   variable to use.
 - A text in the file stays as written, so `version: 1.10` gives `1.10`.
 - A wrong value in the file is refused even when a flag replaces the value.
-- A parse error shows the lines of the file only while no key carries
-  `x-secret: true`. With a secret key the error shows the line, the column
-  and the names of the secret keys.
+- A parse error of the Rust loader shows the lines of the file only while no
+  key carries `x-secret: true`. With a secret key the error of every loader
+  hides the text and shows the names of the secret keys.
+- The YAML reader of Go gives no column for a syntax error, and for some errors
+  no line.
 - With a secret key an error hides the path that the user gave and the name of
   an unknown entry, because both can be the secret in the wrong place. The
   error names the flag or the variable of the path, the line of the entry and
@@ -171,8 +183,18 @@ reading config file from --config-file: No such file or directory (os error 2)
 reading config file {homeDir}/.config/demo/config.yaml: line 2 column 1: the name of an unknown entry is hidden, because the file can hold apiKey: the entries are apiKey, greeting
 ```
 
-The Rust crate that holds such a loader needs `serde` with the feature
-`derive` and `serde-saphyr` 3.1. A loader with no config file needs no crate.
+A program that holds such a loader needs a YAML reader. A loader with no config
+file needs none.
+
+| Language | Dependency |
+|---|---|
+| Rust | `serde` with the feature `derive` and `serde-saphyr` 3.1 |
+| Go | `gopkg.in/yaml.v3` 3.0.1 |
+| Python | `pyyaml` 6 |
+| TypeScript | `yaml` 2.9 |
+
+Only the Rust loader reads the YAML merge key `<<` and a YAML tag such as
+`!!binary`. The loaders of Go, Python and TypeScript refuse both.
 
 ## A key that waits on a choice
 
@@ -190,8 +212,7 @@ account_sqlite_path:
 
 The generator refuses a waiting key that sits in `required`, a choice that
 the schema does not declare, a choice that waits itself, a choice that is
-no text and no enum, and a value that the enum does not list. Only Rust
-reads `x-required-when`.
+no text and no enum, and a value that the enum does not list.
 
 ## Address on which the program listens
 
