@@ -2,7 +2,7 @@
 
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use arena::adapter::arena_client::{ArenaUdpClient, ArenaUdpClientConfig, ArenaUdpClientError};
 use arena::adapter::entry_verifier_secret::{EntryVerifierSecret, EntryVerifierSecretConfig};
@@ -70,7 +70,7 @@ impl GameController for Game {
     }
 
     fn measure(&self, input: Measures) -> Result<Measures, ControllerError> {
-        tokio::task::block_in_place(|| std::thread::sleep(self.pause));
+        std::thread::sleep(self.pause);
 
         Ok(input)
     }
@@ -300,6 +300,23 @@ async fn a_server_answers_after_six_hundred_slow_requests_at_once() {
     };
 
     tokio::time::timeout(PATIENCE, last).await.expect("an answer to the last request");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_method_that_waits_does_not_stop_the_other_work_of_the_program() {
+    let pause = Duration::from_secs(4);
+    let server = Server::start_with(64, Game { pause, ..Game::default() }).await;
+    let peer = server.peer().await;
+
+    peer.enter(ADA).await;
+    peer.send(&measure_with(1)).await;
+    std::thread::sleep(Duration::from_millis(500));
+
+    let asked = Instant::now();
+    tokio::spawn(tokio::time::sleep(Duration::from_millis(1))).await.unwrap();
+
+    assert!(asked.elapsed() < Duration::from_secs(1), "{:?}", asked.elapsed());
+    assert_eq!(peer.receive().await, measure_with(1));
 }
 
 #[tokio::test(flavor = "multi_thread")]

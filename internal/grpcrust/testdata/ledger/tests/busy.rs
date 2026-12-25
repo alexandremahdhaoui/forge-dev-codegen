@@ -30,7 +30,7 @@ struct Slow {
 impl MeasureController for Slow {
     fn measure(&self, input: Measures) -> Result<Measures, ControllerError> {
         self.most.fetch_max(self.running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
-        tokio::task::block_in_place(|| std::thread::sleep(PAUSE));
+        std::thread::sleep(PAUSE);
         self.running.fetch_sub(1, Ordering::SeqCst);
 
         Ok(input)
