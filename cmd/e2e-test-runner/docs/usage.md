@@ -46,6 +46,10 @@ test:
 | `stepLimit.default` | the time for one run, or for one step of `editor` |
 | `expect.default` | the result of a case that leaves the key out of `expect` |
 
+The runner never builds the program. `forge test-all` builds the program before
+the stage. `forge test run e2e` alone plays the program that stands at `binary`
+already, so run `forge build memo` first after a change of the source.
+
 Every key is required. The stage therefore shows each default, and the runner
 adds none. A case that writes the value of a default gets refused, because the
 line says nothing new.
@@ -72,6 +76,22 @@ The program sees only `PATH`, one variable for each parameter with
 
 A case with `after` plays the earlier cases first, in the same sandbox. The
 stage fails when `bwrap` is missing.
+
+## Explain a case
+
+```
+e2e-test-runner explain CASE
+```
+
+The command `explain` prints what the runner does for one case, and starts
+nothing. Run the command in the directory of `forge.yaml`. The output names the
+files, the words, the variables, the input and every expected result with its
+value, also a value that comes from `expect.default`.
+
+The output ends with commands of the shell that repeat the case by hand. The
+commands work in a new temporary directory. They do not use the sandbox, so the
+program can reach your network and your files. A case with `editor` has no such
+commands, because the runner answers the messages of the server.
 
 ## Result
 

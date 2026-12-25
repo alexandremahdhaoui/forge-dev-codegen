@@ -429,14 +429,16 @@ func TestTheStageOfTheRunnerNamesTheCasesOfTheCoverage(t *testing.T) {
 		t.Fatalf("the demo tool has the error %v and the gaps %+v", err, findings)
 	}
 
-	forgeWith(t, root, stageOfTheRunner("e2e/other.yaml", "0"))
+	withOneCase := toolWith(t)
+	moveCases(t, withOneCase, "e2e/other.yaml")
+	forgeWith(t, withOneCase, stageOfTheRunner("e2e/none.yaml", "0"))
 
-	findings, err = forgelint.Check(forgelint.Options{RootDir: root})
+	findings, err = forgelint.Check(forgelint.Options{RootDir: withOneCase})
 	if err != nil {
 		t.Fatalf("checking: %v", err)
 	}
 
-	if !hasRule(findings, "forge-lint-case-missing") || !strings.Contains(findings[0].Message, "Add this case to e2e/other.yaml") {
+	if !hasRule(findings, "forge-lint-case-missing") || !strings.Contains(findings[0].Message, "Add this case to e2e/none.yaml") {
 		t.Errorf("a file without a case gives %+v", findings)
 	}
 
@@ -445,6 +447,61 @@ func TestTheStageOfTheRunnerNamesTheCasesOfTheCoverage(t *testing.T) {
 	findings, err = forgelint.Check(forgelint.Options{RootDir: root})
 	if err != nil || !hasRule(findings, "forge-lint-cases-outside-of-the-sandbox") {
 		t.Errorf("the cases of another project give the error %v and %+v", err, findings)
+	}
+}
+
+func moveCases(t *testing.T, root, path string) {
+	t.Helper()
+
+	if err := os.Rename(filepath.Join(root, cases), filepath.Join(root, path)); err != nil {
+		t.Fatalf("moving the cases: %v", err)
+	}
+}
+
+func TestEachStageOfTheRunnerCountsForTheCoverage(t *testing.T) {
+	root := toolWith(t)
+	moveCases(t, root, "e2e/other.yaml")
+
+	if err := os.WriteFile(filepath.Join(root, "e2e/more.yaml"), []byte(refusesNoText), 0o644); err != nil {
+		t.Fatalf("writing the second file: %v", err)
+	}
+
+	forgeWith(t, root, stageOfTheRunner("e2e/more.yaml", "0")+stageOfTheRunner("./e2e/other.yaml", "0"))
+
+	findings, err := forgelint.Check(forgelint.Options{RootDir: root})
+	if err != nil || len(findings) != 0 {
+		t.Fatalf("two files of cases give the error %v and the gaps %+v", err, findings)
+	}
+
+	if err := os.WriteFile(filepath.Join(root, "e2e/other.yaml"), []byte("a: [\n"), 0o644); err != nil {
+		t.Fatalf("damaging the second file: %v", err)
+	}
+
+	if _, err := forgelint.Check(forgelint.Options{RootDir: root}); err == nil || !strings.Contains(err.Error(), "reading e2e/other.yaml: ") {
+		t.Errorf("a damaged file of the second stage gives %v", err)
+	}
+}
+
+func TestCasesThatNoStageOfTheRunnerPlaysAreReported(t *testing.T) {
+	root := toolWith(t)
+
+	if err := os.WriteFile(filepath.Join(root, "e2e/other.yaml"), []byte(refusesNoText), 0o644); err != nil {
+		t.Fatalf("writing the other file: %v", err)
+	}
+
+	forgeWith(t, root, stageOfTheRunner("e2e/other.yaml", "0"))
+
+	findings, err := forgelint.Check(forgelint.Options{RootDir: root})
+	if err != nil || !hasRule(findings, "forge-lint-cases-outside-of-the-sandbox") {
+		t.Errorf("cases without a stage give the error %v and %+v", err, findings)
+	}
+
+	if err := os.WriteFile(filepath.Join(root, cases), []byte("a: [\n"), 0o644); err != nil {
+		t.Fatalf("damaging the cases: %v", err)
+	}
+
+	if _, err := forgelint.Check(forgelint.Options{RootDir: root}); err == nil || !strings.Contains(err.Error(), "reading e2e/cases.yaml: ") {
+		t.Errorf("damaged cases without a stage give %v", err)
 	}
 }
 

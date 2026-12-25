@@ -59,8 +59,17 @@ func Run(ctx context.Context, input mcptypes.RunInput, spec *Spec) (*forge.TestR
 }
 
 func play(ctx context.Context, input mcptypes.RunInput, spec *Spec) ([]caserun.Result, error) {
-	stage, err := caserun.Read(caserun.Options{
-		RootDir:   input.RootDir,
+	stage, err := stageOf(input.RootDir, spec)
+	if err != nil {
+		return nil, err
+	}
+
+	return stage.Play(ctx)
+}
+
+func stageOf(rootDir string, spec *Spec) (caserun.Stage, error) {
+	return caserun.Read(caserun.Options{
+		RootDir:   rootDir,
 		Cases:     spec.Cases,
 		Binary:    spec.Binary,
 		StepLimit: spec.StepLimit.Default,
@@ -71,11 +80,6 @@ func play(ctx context.Context, input mcptypes.RunInput, spec *Spec) ([]caserun.R
 			Mode:   spec.Expect.Default.Mode,
 		},
 	})
-	if err != nil {
-		return nil, err
-	}
-
-	return stage.Play(ctx)
 }
 
 func statsOf(results []caserun.Result) forge.TestStats {

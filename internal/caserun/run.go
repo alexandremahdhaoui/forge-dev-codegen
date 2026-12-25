@@ -208,12 +208,15 @@ func (p player) put(given file) error {
 		return err
 	}
 
-	mode := os.FileMode(modeOfAGivenFile)
-	if slices.ContainsFunc(p.Places, func(place vectorcase.Place) bool { return place.Name == given.Path }) {
-		mode = modeOfAProgram
+	return os.WriteFile(path, p.placed(given.Text), p.modeOfTheGiven(given.Path))
+}
+
+func (j job) modeOfTheGiven(path string) os.FileMode {
+	if slices.ContainsFunc(j.Places, func(place vectorcase.Place) bool { return place.Name == path }) {
+		return modeOfAProgram
 	}
 
-	return os.WriteFile(path, p.placed(given.Text), mode)
+	return modeOfAGivenFile
 }
 
 func (p player) start(r run, before snapshot) (finished, error) {

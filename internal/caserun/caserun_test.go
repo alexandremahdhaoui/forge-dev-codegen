@@ -142,6 +142,7 @@ func TestARunThatBreaksAPromiseFailsWithTheReason(t *testing.T) {
 		"a record of another version":          {`umask 077; mkdir $STATE; echo '{"version":2,"files":[]}' > $STATE/written.json`, vectorcase.Case{}, "  reading stateDir/written.json: the record has the version 2, and the runner reads the version 1"},
 		"a process that stays":                 {"sleep 30 > /dev/null 2>&1 &", vectorcase.Case{}, "  the run left a process behind: sleep 30"},
 		"a process that keeps the output open": {"sleep 30 &", vectorcase.Case{}, "  the run left a process behind: sleep 30"},
+		"a lock with a text":                   {"umask 077; mkdir $STATE; echo a > $STATE/lock", vectorcase.Case{}, "  stateDir/lock appeared, and the generated code never writes this file"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

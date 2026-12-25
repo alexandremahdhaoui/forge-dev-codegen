@@ -127,7 +127,8 @@ show_reads_title:
 
 A repo with cases also needs a test stage that plays them in a sandbox. The
 stage with the engine `e2e-test-runner` is one way, and `forge-lint` then reads
-the path of the cases and the defaults from this stage. The stage in the usage
+the path of the cases and the defaults from this stage. Two stages of
+`e2e-test-runner` with two files count together. The stage in the usage
 text of `vectors-rust` is the other way. Another stage or a missing stage is
 flagged as `forge-lint-cases-outside-of-the-sandbox`.
 

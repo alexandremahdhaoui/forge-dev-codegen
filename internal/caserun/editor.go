@@ -18,7 +18,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/url"
 	"os"
@@ -44,13 +43,14 @@ type openFile struct {
 type editor struct {
 	player
 
-	input    io.Writer
+	input    *os.File
 	output   <-chan received
 	requests int
 	open     map[string]*openFile
 	shown    []string
 	progress string
 	before   snapshot
+	deadline time.Time
 }
 
 func (p player) edit(r run, before snapshot, earlier []int) (finished, error) {
@@ -59,17 +59,24 @@ func (p player) edit(r run, before snapshot, earlier []int) (finished, error) {
 	command := p.command(r)
 	command.Stderr = &stderr
 
-	input, err := command.StdinPipe()
+	read, input, err := os.Pipe()
 	if err != nil {
 		return finished{}, fmt.Errorf("  opening the input of the server: %w", err)
 	}
+
+	command.Stdin = read
 
 	output, err := command.StdoutPipe()
 	if err != nil {
 		return finished{}, fmt.Errorf("  opening the output of the server: %w", err)
 	}
 
-	if err := command.Start(); err != nil {
+	err = command.Start()
+	_ = read.Close()
+
+	if err != nil {
+		_ = input.Close()
+
 		return finished{}, fmt.Errorf("  starting the tool: %w", err)
 	}
 
@@ -98,16 +105,26 @@ func (p player) edit(r run, before snapshot, earlier []int) (finished, error) {
 	return finished{state: command.ProcessState, stderr: stderr.Bytes()}, nil
 }
 
+func (e *editor) startTheTimeOfAStep() {
+	e.deadline = time.Now().Add(e.StepLimit)
+}
+
 func (e *editor) play(steps []vectorcase.Step) error {
+	e.startTheTimeOfAStep()
+
 	if err := e.greet(steps); err != nil {
 		return fmt.Errorf("  starting the editor: %w", err)
 	}
 
 	for i, step := range steps {
+		e.startTheTimeOfAStep()
+
 		if err := e.step(step); err != nil {
 			return fmt.Errorf("  step %d of editor, %s in %s: %w", i+1, step.Title(), step.File, err)
 		}
 	}
+
+	e.startTheTimeOfAStep()
 
 	err := e.ask("shutdown", nil, nil)
 	if err == nil {
@@ -200,13 +217,15 @@ func (e *editor) settle(step vectorcase.Step, earlier map[string]*report) error 
 		return err
 	}
 
-	for deadline := time.Now().Add(e.StepLimit); e.progress != "" || e.waitsForTheReportOf(step); {
-		m, err := e.next(deadline)
-		if errors.Is(err, errOverdue) {
-			break
-		}
+	for e.progress != "" || e.waitsForTheReportOf(step) {
+		m, err := e.next()
 
-		if err != nil {
+		switch {
+		case errors.Is(err, errOverdue) && e.progress != "":
+			return fmt.Errorf("the server still checks after %s", e.StepLimit)
+		case errors.Is(err, errOverdue):
+			return e.compare(step, earlier)
+		case err != nil:
 			return err
 		}
 
@@ -215,14 +234,14 @@ func (e *editor) settle(step vectorcase.Step, earlier map[string]*report) error 
 		}
 	}
 
-	if e.progress != "" {
-		return fmt.Errorf("the server still checks after %s", e.StepLimit)
-	}
-
 	if err := e.waitUntilTheServerReadEverything(step.File); err != nil {
 		return err
 	}
 
+	return e.compare(step, earlier)
+}
+
+func (e *editor) compare(step vectorcase.Step, earlier map[string]*report) error {
 	if differences := e.differences(step, earlier); len(differences) > 0 {
 		return errors.New(strings.Join(differences, "\n  "))
 	}
@@ -417,8 +436,8 @@ func (e *editor) choose(step vectorcase.Step) ([]string, error) {
 		return nil, err
 	}
 
-	for deadline := time.Now().Add(e.StepLimit); len(e.shown) == 0; {
-		m, err := e.next(deadline)
+	for len(e.shown) == 0 {
+		m, err := e.next()
 		if errors.Is(err, errOverdue) {
 			return nil, fmt.Errorf("the editor shows nothing within %s", e.StepLimit)
 		}
@@ -480,19 +499,28 @@ func (e *editor) uri(path string) string {
 }
 
 func (e *editor) path(uri string) (string, error) {
-	address, err := url.Parse(uri)
-	if err != nil || address.Scheme != "file" {
+	written, isFile := strings.CutPrefix(uri, "file://")
+
+	path, err := url.PathUnescape(written)
+	if err != nil || !isFile || !filepath.IsAbs(path) {
 		return "", fmt.Errorf("the server names %q, and this is no address of a file", uri)
 	}
 
-	return strings.TrimPrefix(address.Path, e.root+"/"), nil
+	return strings.TrimPrefix(path, e.root+"/"), nil
 }
 
 func placeIn(text string, at textRange) string {
 	column := func(p position) int {
-		line, _ := lineIn(text, p.Line)
+		line, _ := lineIn(text, int(p.Line))
+		characters := 0
 
-		return 1 + len([]rune(line[:min(p.Character, len(line))]))
+		for at := range line {
+			if at < int(p.Character) {
+				characters++
+			}
+		}
+
+		return 1 + characters
 	}
 
 	return fmt.Sprintf("%d:%d-%d", at.Start.Line+1, column(at.Start), column(at.End))
