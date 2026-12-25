@@ -280,7 +280,7 @@ var hiddenCodeRe = regexp.MustCompile(strings.Join([]string{
 	`\b((?:std|core)\s+as)\b`,
 }, "|"))
 
-var pathOfTheCrateRe = regexp.MustCompile(`\b((?:crate|super)\s*::)`)
+var pathOfTheCrateRe = regexp.MustCompile(`\b((?:crate|super)(?:\s*::|\s+as\b)|crate\s+self\b)`)
 
 func CodeOfALayer(text string) (string, int) {
 	code := rustCode(text)
