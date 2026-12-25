@@ -723,8 +723,8 @@ Options:
   -V, --version  Print version
 
 General options:
-      --config-file <FILE>     File that holds values for the parameters [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]
-      --home-dir <DIRECTORY>   Home directory of the user [env: HOME] [required by the commands that use it]
+      --config-file <FILE>     Path to the config file [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]
+      --home-dir <DIRECTORY>   Home directory of the user [env: HOME] [required by some commands]
       --memo-dir <DIRECTORY>   Directory that holds the memos [env: MEMO_MEMO_DIR] [default: {homeDir}/memos]
       --state-dir <DIRECTORY>  Directory that holds the lock, the log and the list of written files [env: MEMO_STATE_DIR] [default: {homeDir}/.local/state/memo]
 `, "")
@@ -736,15 +736,15 @@ Usage: memo write [OPTIONS]
 Options:
       --api-token <TEXT>  Token that the memo carries [env: MEMO_API_TOKEN] [required]
       --mood <calm|loud>  Way to write the text [env: MEMO_MOOD] [default: calm]
-      --tags <TEXT>       Words that help to find the memo [repeat the flag for more entries] [env: MEMO_TAGS] [default: empty]
+      --tags <TEXT>       Words that help to find the memo [can be repeated] [env: MEMO_TAGS]
       --text <TEXT>       Text of the memo [env: MEMO_TEXT] [required]
       --title <TEXT>      Name of the memo [env: MEMO_TITLE] [default: today]
       --force             Perform the changes without the question
   -h, --help              Print help
 
 General options:
-      --config-file <FILE>     File that holds values for the parameters [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]
-      --home-dir <DIRECTORY>   Home directory of the user [env: HOME] [required by the commands that use it]
+      --config-file <FILE>     Path to the config file [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]
+      --home-dir <DIRECTORY>   Home directory of the user [env: HOME] [required by some commands]
       --memo-dir <DIRECTORY>   Directory that holds the memos [env: MEMO_MEMO_DIR] [default: {homeDir}/memos]
       --state-dir <DIRECTORY>  Directory that holds the lock, the log and the list of written files [env: MEMO_STATE_DIR] [default: {homeDir}/.local/state/memo]
 `, "")
@@ -928,14 +928,14 @@ Usage: greeter invite [OPTIONS] <PIN> [NAME] [GUESTS]...
 Arguments:
   <PIN>        Secret number of the guest [env: GREETER_PIN] [required]
   [NAME]       Name of the guest [env: GREETER_NAME] [default: world]
-  [GUESTS]...  Names of the guests [each word is one more entry] [env: GREETER_GUESTS] [default: empty]
+  [GUESTS]...  Names of the guests [env: GREETER_GUESTS]
 
 Options:
   -h, --help  Print help
 
 General options:
-      --config-file <FILE>    File that holds values for the parameters [env: GREETER_CONFIG_FILE] [default: {homeDir}/greeter.yaml]
-      --home-dir <DIRECTORY>  Home directory of the user [env: HOME] [required by the commands that use it]
+      --config-file <FILE>    Path to the config file [env: GREETER_CONFIG_FILE] [default: {homeDir}/greeter.yaml]
+      --home-dir <DIRECTORY>  Home directory of the user [env: HOME] [required by some commands]
       --loud[=<true|false>]   Write each answer in capital letters [env: GREETER_LOUD] [default: false]
 `, "")
 	})
