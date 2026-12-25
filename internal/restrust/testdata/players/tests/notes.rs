@@ -281,5 +281,8 @@ async fn a_client_repeats_a_failed_call_that_only_reads_and_no_other_call() {
 
         bob.drop_note(DropNoteRequest { note_id: "1".to_string() }).unwrap_err();
         assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 2, "a deletion ran twice after {answer:?}");
+
+        bob.watch_notes(WatchNotesRequest { author: "bob".to_string() }).unwrap_err();
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 3, "a stream started twice after {answer:?}");
     }
 }

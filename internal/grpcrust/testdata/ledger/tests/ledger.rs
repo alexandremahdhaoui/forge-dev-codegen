@@ -257,3 +257,42 @@ async fn a_client_repeats_only_an_rpc_that_the_proto_document_marks_as_reading()
     assert!(matches!(client.close_all(CloseAllRequest {}).unwrap_err(), LedgerClientError::RateLimited { .. }));
     assert_eq!(busy.closings.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
+
+async fn server_that_answers(code: tonic::Code) -> (LedgerGrpcClient, Arc<std::sync::atomic::AtomicUsize>) {
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = asked.clone();
+    let answers = tonic::service::AxumRouter::new().fallback(move || {
+        counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+
+        async move { tonic::Status::new(code, "no").into_http::<tonic::service::AxumBody>() }
+    });
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+
+    tokio::spawn(
+        tonic::transport::Server::builder()
+            .add_routes(answers.into())
+            .serve_with_incoming(tonic::transport::server::TcpIncoming::from(listener)),
+    );
+
+    (LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint }).unwrap(), asked)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_repeats_a_read_after_each_code_that_can_pass_and_after_no_other_code() {
+    for code in (1..=16).map(tonic::Code::from) {
+        let (client, asked) = server_that_answers(code).await;
+        let tries = match code {
+            tonic::Code::Unavailable
+            | tonic::Code::DeadlineExceeded
+            | tonic::Code::ResourceExhausted
+            | tonic::Code::Internal
+            | tonic::Code::Unknown => 3,
+            _ => 1,
+        };
+
+        client.list(ListRequest {}).unwrap_err();
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), tries, "{code:?}");
+    }
+}
