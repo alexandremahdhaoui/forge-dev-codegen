@@ -15,6 +15,7 @@
 package portkinds
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -143,6 +144,22 @@ func TestADocumentThatTheProgramWouldRefuseAtItsStartIsRefusedByTheGenerator(t *
 				t.Fatalf("want the refusal %q, got %v", tc.want, err)
 			}
 		})
+	}
+}
+
+func TestAPlainBraceInAPatternIsRefusedAndEveryOtherBraceIsAccepted(t *testing.T) {
+	for pattern, isRight := range map[string]bool{
+		`{`: false, `{name}`: false, `^a{name}$`: false, `a{,3}`: false, `a{3`: false, `[{]{name}`: false, `\b{start}`: false, `[]a]{b}`: false,
+		`\{name}`: true, `a{3}`: true, `a{3,}`: true, `a{3,5}`: true, `[{}]+`: true, `[]{]`: true, `[^]{]`: true, `[\]{]`: true, `[[:alpha:]{]`: true,
+		`\p{Greek}{2}`: true, `\P{Greek}`: true, `\x{41}`: true, `\\\{`: true, `a}`: true,
+	} {
+		document := strings.Replace(menus, "      type: string\n", "      type: string\n      pattern: '"+pattern+"'\n", 1)
+		_, err := portsOfDocuments(t, "Menu").Described([]byte(document))
+
+		want := `the document that openapi.specPath names: schema "Mood": the pattern ` + strconv.Quote(pattern) + ` holds a plain brace that Rust cannot read, write \{ for this brace`
+		if isRight && err != nil || !isRight && (err == nil || err.Error() != want) {
+			t.Errorf("the pattern %s gives %v, right: %t", pattern, err, isRight)
+		}
 	}
 }
 

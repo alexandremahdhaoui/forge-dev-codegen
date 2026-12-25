@@ -17,6 +17,7 @@ package portkinds
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"text/template"
@@ -36,7 +37,11 @@ const (
 	placeOfTheSchema = "{schema}"
 )
 
-var runtimeFunctions = template.FuncMap{"quote": configgen.Quote}
+var (
+	runtimeFunctions = template.FuncMap{"quote": configgen.Quote}
+
+	everyBraceWithAMeaning = regexp.MustCompile(`\\[pPx]\{[^}]*\}|\\.|\[\^?\]?(\\.|\[:\^?\w+:\]|[^\]\\])*\]|\{\d+(,\d*)?\}`)
+)
 
 func (k Kind) checkTypedDocuments() error {
 	schemas := 0
@@ -144,8 +149,8 @@ func refuseWhatTheProgramRefuses(openAPI string) error {
 	}
 
 	for _, name := range sortedKeys(document.Schemas) {
-		if negative := negativeLengthIn(document.Schemas[name], map[*forgetypes.Schema]bool{}); negative != nil {
-			wrong := fmt.Errorf("the document that openapi.specPath names: schema %q: %w", name, negative)
+		if refused := refusedOnlyByRust(document.Schemas[name], map[*forgetypes.Schema]bool{}); refused != nil {
+			wrong := fmt.Errorf("the document that openapi.specPath names: schema %q: %w", name, refused)
 			mistakes = append(mistakes, refusal.In(refusal.OpenAPI, wrong, "components", "schemas", name))
 		}
 	}
@@ -153,7 +158,7 @@ func refuseWhatTheProgramRefuses(openAPI string) error {
 	return errors.Join(mistakes...)
 }
 
-func negativeLengthIn(schema *forgetypes.Schema, seen map[*forgetypes.Schema]bool) error {
+func refusedOnlyByRust(schema *forgetypes.Schema, seen map[*forgetypes.Schema]bool) error {
 	if schema == nil || seen[schema] {
 		return nil
 	}
@@ -170,13 +175,17 @@ func negativeLengthIn(schema *forgetypes.Schema, seen map[*forgetypes.Schema]boo
 		}
 	}
 
+	if strings.Contains(everyBraceWithAMeaning.ReplaceAllString(schema.Pattern, ""), "{") {
+		return fmt.Errorf("the pattern %q holds a plain brace that Rust cannot read, write \\{ for this brace", schema.Pattern)
+	}
+
 	parts := slices.Concat(schema.AllOf, schema.OneOf, []*forgetypes.Schema{schema.Items, schema.AdditionalProperties})
 	for _, property := range schema.Properties {
 		parts = append(parts, property.Schema)
 	}
 
 	for _, part := range parts {
-		if err := negativeLengthIn(part, seen); err != nil {
+		if err := refusedOnlyByRust(part, seen); err != nil {
 			return err
 		}
 	}
