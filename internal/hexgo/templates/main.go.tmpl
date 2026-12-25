@@ -150,6 +150,9 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 
 {{- define "ports" }}
 {{- $building := . }}
+{{- range .Databases }}
+	{{ .Var }} := storeadapter.{{ .New }}()
+{{- end }}
 {{- range $port := .Ports }}
 	var {{ .Var }} {{ .Type }}
 
@@ -172,7 +175,7 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 {{- if .NeedsSettings }}
 	{{ .SettingsVar }} := runtypes.{{ .Name }}Settings{ {{- template "assignments" .Settings }}}
 {{- end }}
-	{{ .Var }} := {{ .Package }}.New({{ .Package }}.Ports{ {{- template "assignments" .Ports }}})
+	{{ .Var }} := {{ .Package }}.New({{ .Package }}.ControllerPorts{ {{- template "assignments" .Ports }}})
 {{- end }}
 
 {{- define "assignments" }}{{ range $i, $a := . }}{{ if $i }}, {{ end }}{{ .Name }}: {{ .Value }}{{ end }}{{ end }}

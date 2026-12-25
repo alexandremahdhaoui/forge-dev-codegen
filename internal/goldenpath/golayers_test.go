@@ -131,7 +131,7 @@ func TestEachWrongFileOfAGoProgramIsOneFinding(t *testing.T) {
 			controllerOfADesk, controllersPackage + "import _ \"example.org/desk/internal/controller/testdata\"\n", "go-import-outside-layout",
 		},
 		"a driver that builds a controller": {
-			driverOfADesk, driversPackage + "import \"example.org/desk/internal/controller/notecontroller\"\n\nvar _ = notecontroller.New(notecontroller.Ports{})\n", "go-driver-builds-controller",
+			driverOfADesk, driversPackage + "import \"example.org/desk/internal/controller/notecontroller\"\n\nvar _ = notecontroller.New(notecontroller.ControllerPorts{})\n", "go-driver-builds-controller",
 		},
 		"a controller that reads a file": {
 			controllerOfADesk, controllersPackage + "import \"os\"\n\nvar _, _ = os.ReadFile(\"a\")\n", "go-outside-of-adapter",

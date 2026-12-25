@@ -18,7 +18,7 @@ import (
 	"strings"
 	"testing"
 
-	"example.org/stores/internal/adapter/chatlinestoreadapter"
+	"example.org/stores/internal/adapter/storeadapter"
 	"example.org/stores/internal/types/storestypes"
 )
 
@@ -26,16 +26,18 @@ func chatLine(id, chat, postedAt string) storestypes.ChatLine {
 	return storestypes.ChatLine{Id: id, ChatId: chat, AccountId: "account-1", Line: "line " + id, PostedAt: postedAt}
 }
 
-func inBothChatStores(t *testing.T, play func(t *testing.T, store chatlinestoreadapter.ChatLineStore, kind string)) {
+func inBothChatStores(t *testing.T, play func(t *testing.T, store storeadapter.ChatLineStore, kind string)) {
 	t.Helper()
 
-	opened := must[chatlinestoreadapter.ChatLineStore](t)
+	opened := must[storeadapter.ChatLineStore](t)
 
 	t.Run("sqlite", func(t *testing.T) {
-		play(t, opened(chatlinestoreadapter.NewSqlite(t.Context(), chatlinestoreadapter.SqliteConfig{Path: freePath(t)})), "sqlite")
+		config := storeadapter.ChatLineStoreSqliteConfig{Path: freePath(t)}
+		play(t, opened(storeadapter.NewChatLineStoreSqlite(t.Context(), config, storeadapter.NewSqliteDatabases())), "sqlite")
 	})
 	t.Run("memory", func(t *testing.T) {
-		play(t, opened(chatlinestoreadapter.NewMemory(t.Context(), chatlinestoreadapter.MemoryConfig{Capacity: 64})), "memory")
+		config := storeadapter.ChatLineStoreMemoryConfig{Capacity: 64}
+		play(t, opened(storeadapter.NewChatLineStoreMemory(t.Context(), config, storeadapter.NewMemoryDatabase())), "memory")
 	})
 }
 
@@ -48,7 +50,7 @@ func idsOfLines(rows []storestypes.ChatLine) string {
 	return strings.Join(ids, " ")
 }
 
-func putLines(t *testing.T, store chatlinestoreadapter.ChatLineStore, rows ...storestypes.ChatLine) {
+func putLines(t *testing.T, store storeadapter.ChatLineStore, rows ...storestypes.ChatLine) {
 	t.Helper()
 
 	for _, row := range rows {
@@ -57,7 +59,7 @@ func putLines(t *testing.T, store chatlinestoreadapter.ChatLineStore, rows ...st
 }
 
 func TestBothStoresAnswerAPageInTheDeclaredOrderAndNotInKeyOrder(t *testing.T) {
-	inBothChatStores(t, func(t *testing.T, store chatlinestoreadapter.ChatLineStore, _ string) {
+	inBothChatStores(t, func(t *testing.T, store storeadapter.ChatLineStore, _ string) {
 		putLines(t, store,
 			chatLine("line-a", "chat-1", "2026-10-30T12:00:03.000Z"), chatLine("line-b", "chat-1", "2026-10-30T12:00:01.000Z"),
 			chatLine("line-c", "chat-1", "2026-10-30T12:00:02.000Z"), chatLine("line-d", "chat-2", "2026-10-30T12:00:00.000Z"))
@@ -67,14 +69,14 @@ func TestBothStoresAnswerAPageInTheDeclaredOrderAndNotInKeyOrder(t *testing.T) {
 }
 
 func TestBothStoresResumeAfterACursorWhoseRowWasDeletedBetweenPages(t *testing.T) {
-	inBothChatStores(t, func(t *testing.T, store chatlinestoreadapter.ChatLineStore, _ string) {
+	inBothChatStores(t, func(t *testing.T, store storeadapter.ChatLineStore, _ string) {
 		putLines(t, store,
 			chatLine("line-d", "chat-1", "2026-10-30T12:00:01.000Z"), chatLine("line-c", "chat-1", "2026-10-30T12:00:02.000Z"),
 			chatLine("line-b", "chat-1", "2026-10-30T12:00:03.000Z"), chatLine("line-a", "chat-1", "2026-10-30T12:00:04.000Z"))
 
 		page := must[[]storestypes.ChatLine](t)
 		first := page(store.PageByChatId(t.Context(), "chat-1", nil, new(int64(2))))
-		cursor := chatlinestoreadapter.ChatLineCursorOf(first[1])
+		cursor := storeadapter.ChatLineCursorOf(first[1])
 		done(t, store.Delete(t.Context(), "line-c"))
 
 		same(t, idsOfLines(first), "line-d line-c")
@@ -83,14 +85,14 @@ func TestBothStoresResumeAfterACursorWhoseRowWasDeletedBetweenPages(t *testing.T
 }
 
 func TestBothStoresAnswerTheSamePagesForTheSameRowsAndCursors(t *testing.T) {
-	inBothChatStores(t, func(t *testing.T, store chatlinestoreadapter.ChatLineStore, _ string) {
+	inBothChatStores(t, func(t *testing.T, store storeadapter.ChatLineStore, _ string) {
 		putLines(t, store,
 			chatLine("line-f", "chat-1", "2026-10-30T12:00:02.000Z"), chatLine("line-e", "chat-1", "2026-10-30T12:00:01.000Z"),
 			chatLine("line-d", "chat-1", "2026-10-30T12:00:02.000Z"), chatLine("line-c", "chat-1", "2026-10-30T11:59:59.999Z"),
 			chatLine("line-b", "chat-1", "2026-10-30T12:00:01.000Z"), chatLine("line-a", "chat-1", "2026-10-30T12:00:03.000Z"),
 			chatLine("line-g", "chat-2", "2026-10-30T12:00:00.000Z"))
 
-		var after *chatlinestoreadapter.ChatLineCursor
+		var after *storeadapter.ChatLineCursor
 
 		walked := []string{}
 
@@ -101,7 +103,7 @@ func TestBothStoresAnswerTheSamePagesForTheSameRowsAndCursors(t *testing.T) {
 			}
 
 			walked = append(walked, idsOfLines(page))
-			after = new(chatlinestoreadapter.ChatLineCursorOf(page[len(page)-1]))
+			after = new(storeadapter.ChatLineCursorOf(page[len(page)-1]))
 		}
 
 		same(t, walked, []string{"line-c line-b", "line-e line-d", "line-f line-a"})
@@ -109,12 +111,12 @@ func TestBothStoresAnswerTheSamePagesForTheSameRowsAndCursors(t *testing.T) {
 }
 
 func TestTheCursorOfARowCarriesItsOrderValueAndItsKey(t *testing.T) {
-	same(t, chatlinestoreadapter.ChatLineCursorOf(chatLine("line-a", "chat-1", "2026-10-30T12:00:01.000Z")),
-		chatlinestoreadapter.ChatLineCursor{Order: "2026-10-30T12:00:01.000Z", Key: "line-a"})
+	same(t, storeadapter.ChatLineCursorOf(chatLine("line-a", "chat-1", "2026-10-30T12:00:01.000Z")),
+		storeadapter.ChatLineCursor{Order: "2026-10-30T12:00:01.000Z", Key: "line-a"})
 }
 
 func TestBothStoresRefuseADateTimeOrderValueNotInTheFixedMillisecondForm(t *testing.T) {
-	inBothChatStores(t, func(t *testing.T, store chatlinestoreadapter.ChatLineStore, kind string) {
+	inBothChatStores(t, func(t *testing.T, store storeadapter.ChatLineStore, kind string) {
 		for _, stamp := range []string{
 			"2026-10-30T12:00:01Z", "2026-10-30T12:00:01.000+00:00", "2026-10-30T12:00:01.000000Z", "2026-10-30 12:00:01.000Z", "2026-10-30T12:00:01.000Z7",
 		} {

@@ -25,13 +25,13 @@ import (
 
 const secondsForAnAnswer = 30
 
-func (c *controller) Ask(ctx context.Context, input desktypes.Question) (desktypes.Answer, error) {
+func (c *controller) Ask(ctx context.Context, ports Ports, input desktypes.Question) (desktypes.Answer, error) {
 	question, err := json.Marshal(map[string]string{"title": input.Title})
 	if err != nil {
 		return desktypes.Answer{}, fmt.Errorf("writing the question: %w", err)
 	}
 
-	answer, err := c.reads.CallEngineToolInEngineDir(ctx, runtypes.CallEngineTool{
+	answer, err := ports.Reads.CallEngineToolInEngineDir(ctx, runtypes.CallEngineTool{
 		Program: input.Engine, Arguments: []string{"--mcp"}, Tool: "show", Input: question, TimeLimit: secondsForAnAnswer,
 	})
 	if err != nil {

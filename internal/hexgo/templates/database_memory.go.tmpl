@@ -1,0 +1,67 @@
+{{ .Header }}
+
+package storeadapter
+
+import (
+	"slices"
+	"time"
+)
+
+type MemoryDatabase struct{ lock chan struct{} }
+
+func NewMemoryDatabase() *MemoryDatabase { return &MemoryDatabase{lock: make(chan struct{}, 1)} }
+
+type memoryChanges struct {
+	database *MemoryDatabase
+	undoing  []func()
+}
+
+func (d *MemoryDatabase) run(open *Transaction, work func(transaction *Transaction, changes *memoryChanges) error) error {
+	return within(open, d, d.begin, work)
+}
+
+func (d *MemoryDatabase) begin() (*memoryChanges, error) {
+	limit := time.NewTimer(longestWait)
+	defer limit.Stop()
+
+	select {
+	case d.lock <- struct{}{}:
+		return &memoryChanges{database: d}, nil
+	case <-limit.C:
+		return nil, errLocked
+	}
+}
+
+func (c *memoryChanges) canFail() bool { return false }
+
+func (c *memoryChanges) commit() error {
+	<-c.database.lock
+
+	return nil
+}
+
+func (c *memoryChanges) undo() {
+	for _, undo := range slices.Backward(c.undoing) {
+		undo()
+	}
+
+	<-c.database.lock
+}
+
+func write[Row any](changes *memoryChanges, rows map[string]Row, key string, row *Row) {
+	before, isKnown := rows[key]
+
+	changes.undoing = append(changes.undoing, func() {
+		if isKnown {
+			rows[key] = before
+		} else {
+			delete(rows, key)
+		}
+	})
+
+	if row == nil {
+		delete(rows, key)
+	} else {
+		rows[key] = *row
+	}
+}

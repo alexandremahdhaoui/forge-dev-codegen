@@ -18,9 +18,15 @@ import (
 	"testing"
 	"time"
 
-	"example.org/stores/internal/adapter/voucherstoreadapter"
+	"example.org/stores/internal/adapter/storeadapter"
 	"example.org/stores/internal/types/storestypes"
 )
+
+func vouchersAt(t *testing.T, path string) storeadapter.VoucherStore {
+	t.Helper()
+
+	return must[storeadapter.VoucherStore](t)(storeadapter.NewVoucherStoreSqlite(t.Context(), storeadapter.VoucherStoreSqliteConfig{Path: path}, storeadapter.NewSqliteDatabases()))
+}
 
 func whileAnotherConnectionWrites(t *testing.T, path string, write func() error) {
 	t.Helper()
@@ -57,7 +63,7 @@ func TestAPutAndADeleteWaitUntilAnotherConnectionHasSavedItsWrite(t *testing.T) 
 
 func TestAPutAndAnUpdateOfARowWithASecretWaitForAnotherConnection(t *testing.T) {
 	path := freePath(t)
-	store := must[voucherstoreadapter.VoucherStore](t)(voucherstoreadapter.NewSqlite(t.Context(), voucherstoreadapter.SqliteConfig{Path: path}))
+	store := vouchersAt(t, path)
 	held := storestypes.StoredVoucher{Id: "voucher-1"}
 
 	whileAnotherConnectionWrites(t, path, func() error {

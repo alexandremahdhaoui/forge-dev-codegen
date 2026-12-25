@@ -23,10 +23,8 @@ import (
 	"testing"
 	"time"
 
-	"example.org/stores/internal/adapter/badgestoreadapter"
 	"example.org/stores/internal/adapter/passchangesubscribeadapter"
-	"example.org/stores/internal/adapter/passstoreadapter"
-	"example.org/stores/internal/adapter/voucherstoreadapter"
+	"example.org/stores/internal/adapter/storeadapter"
 	"example.org/stores/internal/types/storestypes"
 )
 
@@ -50,13 +48,13 @@ func newChanges(t *testing.T) passchangesubscribeadapter.PassChangeSubscribe {
 	return must[passchangesubscribeadapter.PassChangeSubscribe](t)(passchangesubscribeadapter.NewMemory(t.Context(), passchangesubscribeadapter.MemoryConfig{}))
 }
 
-func passesAt(t *testing.T, path string, feed passchangesubscribeadapter.PassChangeSubscribe) passstoreadapter.PassStore {
+func passesAt(t *testing.T, path string, feed passchangesubscribeadapter.PassChangeSubscribe) storeadapter.PassStore {
 	t.Helper()
 
-	return must[passstoreadapter.PassStore](t)(passstoreadapter.NewSqlite(t.Context(), passstoreadapter.SqliteConfig{Path: path}, feed.Publish))
+	return must[storeadapter.PassStore](t)(storeadapter.NewPassStoreSqlite(t.Context(), storeadapter.PassStoreSqliteConfig{Path: path}, storeadapter.NewSqliteDatabases(), feed.Publish))
 }
 
-func inBothPassStores(t *testing.T, play func(t *testing.T, store passstoreadapter.PassStore, feed passchangesubscribeadapter.PassChangeSubscribe)) {
+func inBothPassStores(t *testing.T, play func(t *testing.T, store storeadapter.PassStore, feed passchangesubscribeadapter.PassChangeSubscribe)) {
 	t.Helper()
 
 	t.Run("sqlite", func(t *testing.T) {
@@ -65,7 +63,8 @@ func inBothPassStores(t *testing.T, play func(t *testing.T, store passstoreadapt
 	})
 	t.Run("memory", func(t *testing.T) {
 		feed := newChanges(t)
-		play(t, must[passstoreadapter.PassStore](t)(passstoreadapter.NewMemory(t.Context(), passstoreadapter.MemoryConfig{Capacity: 8}, feed.Publish)), feed)
+		config := storeadapter.PassStoreMemoryConfig{Capacity: 8}
+		play(t, must[storeadapter.PassStore](t)(storeadapter.NewPassStoreMemory(t.Context(), config, storeadapter.NewMemoryDatabase(), feed.Publish)), feed)
 	})
 }
 
@@ -85,9 +84,9 @@ func saysNoSecret(t *testing.T, said any) {
 }
 
 func isMissing(err error) bool {
-	var failed *passstoreadapter.PassStoreError
+	var failed *storeadapter.PassStoreError
 
-	return errors.As(err, &failed) && failed.Failure == passstoreadapter.PassStoreMissing
+	return errors.As(err, &failed) && failed.Failure == storeadapter.PassStoreMissing
 }
 
 func TestThePlainTextStandsNowhereInTheSqliteFileNorInItsWriteAheadLog(t *testing.T) {
@@ -125,7 +124,7 @@ func TestThePlainTextStandsNowhereInTheSqliteFileNorInItsWriteAheadLog(t *testin
 }
 
 func TestAPassIsFoundByItsPlainTextAndNeverByItsDigest(t *testing.T) {
-	inBothPassStores(t, func(t *testing.T, store passstoreadapter.PassStore, _ passchangesubscribeadapter.PassChangeSubscribe) {
+	inBothPassStores(t, func(t *testing.T, store storeadapter.PassStore, _ passchangesubscribeadapter.PassChangeSubscribe) {
 		done(t, store.Put(t.Context(), pass("pass-1", secret)))
 
 		found, page := must[*storestypes.StoredPass](t), must[[]storestypes.StoredPass](t)
@@ -135,7 +134,7 @@ func TestAPassIsFoundByItsPlainTextAndNeverByItsDigest(t *testing.T) {
 		same(t, found(store.Get(t.Context(), "pass-1")), &held)
 		same(t, found(store.GetByAccountIdAndInviteCode(t.Context(), "account-1", invite)), &held)
 		same(t, page(store.PageByAccountId(t.Context(), "account-1", nil, nil)), []storestypes.StoredPass{held})
-		same(t, len(page(store.PageByAccountId(t.Context(), "account-1", new(passstoreadapter.PassCursorOf(held)), nil))), 0)
+		same(t, len(page(store.PageByAccountId(t.Context(), "account-1", new(storeadapter.PassCursorOf(held)), nil))), 0)
 
 		for _, wrong := range []string{secretDigest, strings.TrimPrefix(secretDigest, "sha256:"), "", invite} {
 			same(t, found(store.GetBySecret(t.Context(), wrong)), (*storestypes.StoredPass)(nil))
@@ -144,7 +143,7 @@ func TestAPassIsFoundByItsPlainTextAndNeverByItsDigest(t *testing.T) {
 }
 
 func TestAnUpdateChangesEveryOtherPropertyAndTheSecretStillOpensThePass(t *testing.T) {
-	inBothPassStores(t, func(t *testing.T, store passstoreadapter.PassStore, feed passchangesubscribeadapter.PassChangeSubscribe) {
+	inBothPassStores(t, func(t *testing.T, store storeadapter.PassStore, feed passchangesubscribeadapter.PassChangeSubscribe) {
 		done(t, store.Put(t.Context(), pass("pass-1", secret)))
 
 		changes := must[<-chan storestypes.PassChange](t)(feed.Subscribe(t.Context(), "account-1"))
@@ -174,7 +173,7 @@ func TestAnUpdateChangesEveryOtherPropertyAndTheSecretStillOpensThePass(t *testi
 }
 
 func TestNullAndAbsentAndAValueStayApartAfterAPutAndAfterAnUpdate(t *testing.T) {
-	inBothPassStores(t, func(t *testing.T, store passstoreadapter.PassStore, _ passchangesubscribeadapter.PassChangeSubscribe) {
+	inBothPassStores(t, func(t *testing.T, store storeadapter.PassStore, _ passchangesubscribeadapter.PassChangeSubscribe) {
 		labels := []**string{nil, new((*string)(nil)), new(new("gold"))}
 		found := must[*storestypes.StoredPass](t)
 
@@ -197,7 +196,7 @@ func TestNullAndAbsentAndAValueStayApartAfterAPutAndAfterAnUpdate(t *testing.T) 
 
 func TestAnOldRowThatNobodyFindsStillBlocksItsSerialForAnotherKeyAndNotForItsOwn(t *testing.T) {
 	path := freePath(t)
-	store := must[badgestoreadapter.BadgeStore](t)(badgestoreadapter.NewSqlite(t.Context(), badgestoreadapter.SqliteConfig{Path: path}))
+	store := must[storeadapter.BadgeStore](t)(storeadapter.NewBadgeStoreSqlite(t.Context(), storeadapter.BadgeStoreSqliteConfig{Path: path}, storeadapter.NewSqliteDatabases()))
 	run(t, otherProgram(t, path), "INSERT INTO badge (id, body) VALUES ('old', ?1)", `{"id":"old","secret":"`+invite+`","serial":"serial-1"}`)
 
 	found := must[*storestypes.StoredBadge](t)
@@ -210,7 +209,7 @@ func TestAnOldRowThatNobodyFindsStillBlocksItsSerialForAnotherKeyAndNotForItsOwn
 }
 
 func TestASecondPassWithTheSameSecretIsRefusedAndTheRefusalNamesNoSecret(t *testing.T) {
-	inBothPassStores(t, func(t *testing.T, store passstoreadapter.PassStore, _ passchangesubscribeadapter.PassChangeSubscribe) {
+	inBothPassStores(t, func(t *testing.T, store storeadapter.PassStore, _ passchangesubscribeadapter.PassChangeSubscribe) {
 		done(t, store.Put(t.Context(), pass("pass-1", secret)))
 
 		bySecret := store.Put(t.Context(), pass("pass-2", secret))
@@ -226,11 +225,11 @@ func TestASecondPassWithTheSameSecretIsRefusedAndTheRefusalNamesNoSecret(t *test
 }
 
 func TestAStoreWhoseOnlyLookupIsTheSecretFindsAndRefusesLikeEveryOtherStore(t *testing.T) {
-	opened, found := must[voucherstoreadapter.VoucherStore](t), must[*storestypes.StoredVoucher](t)
+	opened, found := must[storeadapter.VoucherStore](t), must[*storestypes.StoredVoucher](t)
 
-	for _, store := range []voucherstoreadapter.VoucherStore{
-		opened(voucherstoreadapter.NewSqlite(t.Context(), voucherstoreadapter.SqliteConfig{Path: freePath(t)})),
-		opened(voucherstoreadapter.NewMemory(t.Context(), voucherstoreadapter.MemoryConfig{Capacity: 8})),
+	for _, store := range []storeadapter.VoucherStore{
+		vouchersAt(t, freePath(t)),
+		opened(storeadapter.NewVoucherStoreMemory(t.Context(), storeadapter.VoucherStoreMemoryConfig{Capacity: 8}, storeadapter.NewMemoryDatabase())),
 	} {
 		done(t, store.Put(t.Context(), storestypes.Voucher{Id: "voucher-1", Secret: secret}))
 		done(t, store.Update(t.Context(), storestypes.StoredVoucher{Id: "voucher-1"}))

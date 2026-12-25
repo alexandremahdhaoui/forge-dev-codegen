@@ -78,12 +78,12 @@ controllers:
 ```
 
 The package `greetingcontroller` gets the interface `Controller`, the struct
-`controller` with the field `machine` and the function `New`. A person writes
-the method in a file of any name:
+`controller`, the struct `Ports` and the function `New`. A person writes the
+method in a file of any name. The method gets the ports as its second argument:
 
 ```go
-func (c *controller) Greet(ctx context.Context, input hellotypes.Guest) (hellotypes.Greeting, error) {
-	host, err := c.machine.HostName(ctx)
+func (c *controller) Greet(ctx context.Context, ports Ports, input hellotypes.Guest) (hellotypes.Greeting, error) {
+	host, err := ports.Machine.HostName(ctx)
 	if err != nil {
 		return hellotypes.Greeting{}, fmt.Errorf("naming the machine: %w", err)
 	}
@@ -92,7 +92,9 @@ func (c *controller) Greet(ctx context.Context, input hellotypes.Guest) (helloty
 }
 ```
 
-`New` returns the interface, so a missing method does not compile.
+A missing method does not compile. A controller without ports has no struct
+`Ports`, and its methods get no argument `ports`. A test calls `New` with the
+struct `ControllerPorts`.
 
 A method with `changes: true` gets the argument `changes`. The method adds each
 change to the list, and the generated code performs the list after the answer
@@ -142,7 +144,7 @@ A program with a server answers health checks over HTTP on the setting
 A method with the key `stream` returns a channel of events:
 
 ```go
-func (c *controller) Watch(ctx context.Context, input chattypes.Room) (<-chan chattypes.Line, error)
+func (c *controller) Watch(ctx context.Context, ports Ports, input chattypes.Room) (<-chan chattypes.Line, error)
 ```
 
 The method closes the channel after the last event. The server cancels `ctx` when
@@ -414,7 +416,8 @@ controllers:
         input: Ticket
 ```
 
-The package `ticketstoreadapter` gets the interface `TicketStore`:
+All stores of a program are in the package `storeadapter`. The package gets the
+interface `TicketStore`:
 
 | Method | Answer |
 |---|---|
@@ -439,6 +442,19 @@ The package `ticketstoreadapter` gets the interface `TicketStore`:
   the key. A controller reads the events from the channel that the method
   `Subscribe` of the feed answers. The channel closes when the context of the
   subscriber ends.
+
+Each method of a controller runs in one transaction with the same rules as in
+Rust, and the guide of `hexagonal-rust` describes them. When the method returns an
+error or panics, no write is saved and no event goes out. When the method returns
+no error, every write is saved, and then the events go out. A method that waits
+for its own event therefore waits forever.
+
+A transaction does not end when the client disconnects. The method decides with
+`ctx` whether it stops. A store call after the end of the method returns the error
+`transaction already ended`, for example a call from a goroutine that sends events.
+
+A test outside of a controller makes the databases itself. Stores that get the same
+`storeadapter.NewSqliteDatabases()` share one connection for each file.
 
 The adapter `sqlite` needs the library `modernc.org/sqlite` in `go.mod`. The
 library is written in Go, so the program needs no compiler for C.

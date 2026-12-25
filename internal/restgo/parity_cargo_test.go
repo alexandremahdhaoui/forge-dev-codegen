@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -202,6 +203,34 @@ func firstEvents(t *testing.T, p *program) string {
 	return shown
 }
 
+func missingNotesOfClientsThatLeft(t *testing.T, p *program) string {
+	t.Helper()
+
+	waiting := []string{}
+
+	for i := range 20 {
+		text := fmt.Sprintf("left-%d", i)
+		waiting = append(waiting, "/notes/guest-"+text)
+
+		connection, err := net.Dial("tcp", p.notes)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := io.WriteString(connection, request("POST", "/notes", `{"links":{},"text":"`+text+`","tone":"calm"}`)); err != nil {
+			t.Fatal(err)
+		}
+
+		_ = connection.Close()
+	}
+
+	for end := time.Now().Add(longestAnswer); len(waiting) > 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		waiting = slices.DeleteFunc(waiting, func(note string) bool { return strings.HasPrefix(send(t, p.notes, request("GET", note, "")), "200 ") })
+	}
+
+	return strings.Join(waiting, " ")
+}
+
 type comparison struct{ differences int }
 
 func (c *comparison) check(t *testing.T, what, fromGo, fromRust string) {
@@ -234,6 +263,12 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 		}
 
 		compared.check(t, "the stream", firstEvents(t, inGo), firstEvents(t, inRust))
+
+		for _, p := range []*program{inGo, inRust} {
+			if missing := missingNotesOfClientsThatLeft(t, p); missing != "" {
+				t.Errorf("%s does not save the notes of clients that left: %s", p.language, missing)
+			}
+		}
 	})
 
 	t.Run("tokens", func(t *testing.T) { compareTokens(t, inGo, inRust) })

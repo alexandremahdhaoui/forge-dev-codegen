@@ -19,8 +19,7 @@ import (
 	"errors"
 	"testing"
 
-	"example.org/stores/internal/adapter/orderstoreadapter"
-	"example.org/stores/internal/adapter/profilestoreadapter"
+	"example.org/stores/internal/adapter/storeadapter"
 	"example.org/stores/internal/types/storestypes"
 )
 
@@ -30,23 +29,27 @@ var (
 	kayAgain = storestypes.Profile{AccountId: "account-2", Alias: "kay", Tag: "0001"}
 )
 
-func profilesAt(t *testing.T, path string) profilestoreadapter.ProfileStore {
+func profilesAt(t *testing.T, path string) storeadapter.TransactionalProfileStore {
 	t.Helper()
 
-	return must[profilestoreadapter.ProfileStore](t)(profilestoreadapter.NewSqlite(t.Context(), profilestoreadapter.SqliteConfig{Path: path}))
+	return must[storeadapter.TransactionalProfileStore](t)(storeadapter.NewProfileStoreSqlite(t.Context(), storeadapter.ProfileStoreSqliteConfig{Path: path}, storeadapter.NewSqliteDatabases()))
 }
 
-func inBothProfileStores(t *testing.T, play func(t *testing.T, store profilestoreadapter.ProfileStore)) {
+func profilesInMemory(t *testing.T, capacity int64) storeadapter.ProfileStore {
+	t.Helper()
+
+	return must[storeadapter.ProfileStore](t)(storeadapter.NewProfileStoreMemory(t.Context(), storeadapter.ProfileStoreMemoryConfig{Capacity: capacity}, storeadapter.NewMemoryDatabase()))
+}
+
+func inBothProfileStores(t *testing.T, play func(t *testing.T, store storeadapter.ProfileStore)) {
 	t.Helper()
 
 	t.Run("sqlite", func(t *testing.T) { play(t, profilesAt(t, freePath(t))) })
-	t.Run("memory", func(t *testing.T) {
-		play(t, must[profilestoreadapter.ProfileStore](t)(profilestoreadapter.NewMemory(t.Context(), profilestoreadapter.MemoryConfig{Capacity: 8})))
-	})
+	t.Run("memory", func(t *testing.T) { play(t, profilesInMemory(t, 8)) })
 }
 
 func TestBothStoresDeleteAHeldRowAndNoLookupAnswersItAgain(t *testing.T) {
-	inBothProfileStores(t, func(t *testing.T, store profilestoreadapter.ProfileStore) {
+	inBothProfileStores(t, func(t *testing.T, store storeadapter.ProfileStore) {
 		done(t, store.Put(t.Context(), kayOne))
 		done(t, store.Delete(t.Context(), "account-1"))
 
@@ -57,12 +60,12 @@ func TestBothStoresDeleteAHeldRowAndNoLookupAnswersItAgain(t *testing.T) {
 }
 
 func TestBothStoresRefuseToDeleteAKeyThatHoldsNoRow(t *testing.T) {
-	inBothProfileStores(t, func(t *testing.T, store profilestoreadapter.ProfileStore) {
+	inBothProfileStores(t, func(t *testing.T, store storeadapter.ProfileStore) {
 		err := store.Delete(t.Context(), "account-9")
 		refused(t, err, `the profile store holds no row under accountId "account-9"`)
 
-		var missing *profilestoreadapter.ProfileStoreError
-		if !errors.As(err, &missing) || missing.Failure != profilestoreadapter.ProfileStoreMissing || missing.Subject != "account-9" {
+		var missing *storeadapter.ProfileStoreError
+		if !errors.As(err, &missing) || missing.Failure != storeadapter.ProfileStoreMissing || missing.Subject != "account-9" {
 			t.Errorf("got %#v", err)
 		}
 	})
@@ -108,7 +111,7 @@ func TestTheSqliteStoreWritesOneAuditRowForEachChange(t *testing.T) {
 }
 
 func TestBothStoresFindARowByEveryFieldOfACompositeLookup(t *testing.T) {
-	inBothProfileStores(t, func(t *testing.T, store profilestoreadapter.ProfileStore) {
+	inBothProfileStores(t, func(t *testing.T, store storeadapter.ProfileStore) {
 		done(t, store.Put(t.Context(), kayOne))
 		done(t, store.Put(t.Context(), kayTwo))
 
@@ -120,7 +123,8 @@ func TestBothStoresFindARowByEveryFieldOfACompositeLookup(t *testing.T) {
 }
 
 func TestAStoreWhoseNameKeyAndLookupAreWordsOfSqlKeepsItsRows(t *testing.T) {
-	store := must[orderstoreadapter.OrderStore](t)(orderstoreadapter.NewSqlite(t.Context(), orderstoreadapter.SqliteConfig{Path: freePath(t)}))
+	config := storeadapter.OrderStoreSqliteConfig{Path: freePath(t)}
+	store := must[storeadapter.OrderStore](t)(storeadapter.NewOrderStoreSqlite(t.Context(), config, storeadapter.NewSqliteDatabases()))
 	found := must[*storestypes.Order](t)
 
 	done(t, store.Put(t.Context(), storestypes.Order{Group: "select", Table: "from"}))
@@ -132,28 +136,28 @@ func TestAStoreWhoseNameKeyAndLookupAreWordsOfSqlKeepsItsRows(t *testing.T) {
 }
 
 func TestBothStoresRefuseASecondKeyWithTheValuesOfALookupThatAnswersOne(t *testing.T) {
-	inBothProfileStores(t, func(t *testing.T, store profilestoreadapter.ProfileStore) {
+	inBothProfileStores(t, func(t *testing.T, store storeadapter.ProfileStore) {
 		done(t, store.Put(t.Context(), kayOne))
 		done(t, store.Put(t.Context(), kayOne))
 
 		err := store.Put(t.Context(), kayAgain)
 		refused(t, err, `the profile store already holds "kay, 0001" for the lookup by alias, tag, and that lookup answers one`)
 
-		var twice *profilestoreadapter.ProfileStoreError
-		if !errors.As(err, &twice) || twice.Failure != profilestoreadapter.ProfileStoreDuplicate || twice.By != "alias, tag" || twice.Subject != "kay, 0001" {
+		var twice *storeadapter.ProfileStoreError
+		if !errors.As(err, &twice) || twice.Failure != storeadapter.ProfileStoreDuplicate || twice.By != "alias, tag" || twice.Subject != "kay, 0001" {
 			t.Errorf("got %#v", err)
 		}
 	})
 }
 
 func TestAFullMemoryStoreRefusesANewRowAndStillReplacesAnOldOne(t *testing.T) {
-	store := must[profilestoreadapter.ProfileStore](t)(profilestoreadapter.NewMemory(t.Context(), profilestoreadapter.MemoryConfig{Capacity: 1}))
+	store := profilesInMemory(t, 1)
 
 	done(t, store.Put(t.Context(), kayOne))
 	done(t, store.Put(t.Context(), kayOne))
 	refused(t, store.Put(t.Context(), kayTwo),
 		`putting profile "account-2": the profile memory store holds its capacity of 1 rows and accountId "account-2" is a new one`)
 
-	_, err := profilestoreadapter.NewMemory(t.Context(), profilestoreadapter.MemoryConfig{})
+	_, err := storeadapter.NewProfileStoreMemory(t.Context(), storeadapter.ProfileStoreMemoryConfig{}, storeadapter.NewMemoryDatabase())
 	refused(t, err, "sizing the profile memory store: capacity 0 is below 1")
 }

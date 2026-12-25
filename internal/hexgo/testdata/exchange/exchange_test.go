@@ -22,10 +22,8 @@ import (
 	"strings"
 	"testing"
 
-	"example.org/stores/internal/adapter/chatlinestoreadapter"
 	"example.org/stores/internal/adapter/passchangesubscribeadapter"
-	"example.org/stores/internal/adapter/passstoreadapter"
-	"example.org/stores/internal/adapter/profilestoreadapter"
+	"example.org/stores/internal/adapter/storeadapter"
 	"example.org/stores/internal/types/storestypes"
 )
 
@@ -58,9 +56,9 @@ var weights = []float64{
 }
 
 type opened struct {
-	passes   passstoreadapter.PassStore
-	lines    chatlinestoreadapter.ChatLineStore
-	profiles profilestoreadapter.ProfileStore
+	passes   storeadapter.PassStore
+	lines    storeadapter.ChatLineStore
+	profiles storeadapter.ProfileStore
 }
 
 func must[T any](t *testing.T) func(value T, err error) T {
@@ -87,10 +85,12 @@ func open(t *testing.T, path string) opened {
 
 	feed := must[passchangesubscribeadapter.PassChangeSubscribe](t)(passchangesubscribeadapter.NewMemory(t.Context(), passchangesubscribeadapter.MemoryConfig{}))
 
+	databases := storeadapter.NewSqliteDatabases()
+
 	return opened{
-		passes:   must[passstoreadapter.PassStore](t)(passstoreadapter.NewSqlite(t.Context(), passstoreadapter.SqliteConfig{Path: path}, feed.Publish)),
-		lines:    must[chatlinestoreadapter.ChatLineStore](t)(chatlinestoreadapter.NewSqlite(t.Context(), chatlinestoreadapter.SqliteConfig{Path: path})),
-		profiles: must[profilestoreadapter.ProfileStore](t)(profilestoreadapter.NewSqlite(t.Context(), profilestoreadapter.SqliteConfig{Path: path})),
+		passes:   must[storeadapter.PassStore](t)(storeadapter.NewPassStoreSqlite(t.Context(), storeadapter.PassStoreSqliteConfig{Path: path}, databases, feed.Publish)),
+		lines:    must[storeadapter.ChatLineStore](t)(storeadapter.NewChatLineStoreSqlite(t.Context(), storeadapter.ChatLineStoreSqliteConfig{Path: path}, databases)),
+		profiles: must[storeadapter.ProfileStore](t)(storeadapter.NewProfileStoreSqlite(t.Context(), storeadapter.ProfileStoreSqliteConfig{Path: path}, databases)),
 	}
 }
 
@@ -180,7 +180,7 @@ func goOn(t *testing.T, stores opened) string {
 	answers = append(answers, shownPass(foundPass(stores.passes.GetByAccountIdAndInviteCode(t.Context(), "account-1", "invite of pass-2"))))
 
 	first := page(stores.lines.PageByChatId(t.Context(), "chat-1", nil, new(int64(4))))
-	after := chatlinestoreadapter.ChatLineCursorOf(first[len(first)-1])
+	after := storeadapter.ChatLineCursorOf(first[len(first)-1])
 	answers = append(answers, shownLines(first), shownLines(page(stores.lines.PageByChatId(t.Context(), "chat-1", &after, nil))))
 
 	for _, text := range texts {
@@ -228,9 +228,9 @@ func TestBothLanguagesUseOneFile(t *testing.T) {
 }
 
 func TestARowThatRustCannotReadIsRefused(t *testing.T) {
-	memory := must[chatlinestoreadapter.ChatLineStore](t)(chatlinestoreadapter.NewMemory(t.Context(), chatlinestoreadapter.MemoryConfig{Capacity: 9}))
+	memory := must[storeadapter.ChatLineStore](t)(storeadapter.NewChatLineStoreMemory(t.Context(), storeadapter.ChatLineStoreMemoryConfig{Capacity: 9}, storeadapter.NewMemoryDatabase()))
 
-	for name, lines := range map[string]chatlinestoreadapter.ChatLineStore{"sqlite": open(t, os.Getenv("EXCHANGED_FILE")).lines, "memory": memory} {
+	for name, lines := range map[string]storeadapter.ChatLineStore{"sqlite": open(t, os.Getenv("EXCHANGED_FILE")).lines, "memory": memory} {
 		withoutAMood, wrongKey, wrongName := line("line-1", "text", 1), line("k\xff", "text", 1), line("line-2", "text", 1)
 		wrongText := line("line-3", "a\u2028\xff", 1)
 		withoutAMood.Mood = ""
