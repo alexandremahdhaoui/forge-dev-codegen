@@ -15,7 +15,7 @@ use tools::types::place::Place;
 
 const LIST: &str = r#"answer '{"tools":[{"name":"lint"},{"name":"say-hello"},{"name":"forget"}]}'"#;
 const GREETING: &str = r#"answer '{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"helper","version":"1.2"}}'"#;
-const NOTHING_FOUND: &str = r#"answer '{"structuredContent":{"findings":[]}}'"#;
+const NOTHING_FOUND: &str = r#"answer '{"structuredContent":{"findings":[]},"isError":false}'"#;
 
 struct Helper {
     directory: PathBuf,
