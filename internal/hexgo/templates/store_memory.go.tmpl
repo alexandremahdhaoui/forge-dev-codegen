@@ -8,6 +8,9 @@ import (
 {{- end }}
 	"context"
 	"fmt"
+{{- if .HasOneLookup }}
+	"maps"
+{{- end }}
 {{- if .Lookups }}
 	"slices"
 {{- end }}
@@ -97,14 +100,16 @@ func (s *memoryStore) write(row {{ .Held }}) error {
 {{- end }}
 
 	if _, isKnown := s.rows[key]; !isKnown && int64(len(s.rows)) >= s.capacity {
-		return failed({{ .Port }}Put, key, fmt.Errorf("the {{ .Snake }} memory store holds its capacity of %d rows and {{ .Key }} %q is a new one", s.capacity, key))
+		return failed({{ .Port }}Put, key, fmt.Errorf("the {{ .Snake }} memory store holds its capacity of %d rows and {{ .Key }} %s is a new one", s.capacity, quoted(key)))
 	}
 {{- if .HasOneLookup }}
 
-	for held, other := range s.rows {
+	for _, held := range slices.Sorted(maps.Keys(s.rows)) {
 		if held == key {
 			continue
 		}
+
+		other := s.rows[held]
 {{- range .Lookups }}{{ if not .Page }}
 
 		if {{ .Equal "other" "row" }} {
@@ -114,7 +119,7 @@ func (s *memoryStore) write(row {{ .Held }}) error {
 	}
 {{- end }}
 
-	row, err := copied(row)
+	_, row, err := encoded(row)
 	if err != nil {
 		return failed({{ .Port }}Put, key, unreadable(key, err))
 	}
@@ -125,7 +130,7 @@ func (s *memoryStore) write(row {{ .Held }}) error {
 }
 
 func answered(row {{ .Held }}) ({{ .Row }}, error) {
-	body, err := encoded(row)
+	body, _, err := encoded(row)
 	if err != nil {
 		return {{ .Row }}{}, unreadable(row.{{ .KeyField }}, err)
 	}

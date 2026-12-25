@@ -24,21 +24,21 @@ import (
 {{- end }}
 )
 
-func encoded(row {{ .Held }}) (string, error) { return jsonvalues.Text({{ .WriteHeld }}) }
-
 func decoded(body string) ({{ .Row }}, error) { return jsonvalues.Read(body, {{ .ReadRow }}) }
 
-func copied(row {{ .Held }}) ({{ .Held }}, error) {
-	body, err := encoded(row)
+func encoded(row {{ .Held }}) (string, {{ .Held }}, error) {
+	body, err := jsonvalues.Text({{ .WriteHeld }})
 	if err != nil {
-		return row, err
+		return "", row, err
 	}
 
-	return {{ if .HasSecret }}jsonvalues.Read(body, {{ .ReadHeld }}){{ else }}decoded(body){{ end }}
+	held, err := {{ if .HasSecret }}jsonvalues.Read(body, {{ .ReadHeld }}){{ else }}decoded(body){{ end }}
+
+	return body, held, err
 }
 
 func unreadable(key string, cause error) error {
-	return fmt.Errorf("encoding {{ .Snake }} %q: %w", key, cause)
+	return fmt.Errorf("encoding {{ .Snake }} %s: %w", quoted(key), cause)
 }
 {{- if .HasSecret }}
 

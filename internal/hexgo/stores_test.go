@@ -31,6 +31,18 @@ const (
 	storesInRust   = "../hexrust/testdata/stores"
 	portOfALogin   = "      - kind: verifyToken\n"
 	methodsOfStore = "    methods:\n"
+
+	fieldsOfEveryShape = `    edits: integer
+    mood: Mood
+    moods:
+      map: Mood
+    weights:
+      list: number
+  Mood:
+    enum:
+      - calm
+      - very-loud
+`
 )
 
 func copyOfTheStores(t *testing.T) string {
@@ -111,12 +123,17 @@ func TestGoAndRustReadAndWriteTheSameDatabaseFile(t *testing.T) {
 	)
 
 	e := exchange{goRoot: copyOfTheStores(t), rustRoot: programtest.Copy(t, storesInRust), directory: t.TempDir()}
+	for _, root := range []string{e.goRoot, e.rustRoot} {
+		goprogramtest.Change(t, root, "controllers.yaml", "    edits: integer\n", fieldsOfEveryShape)
+	}
+
 	goprogramtest.Build(t, e.goRoot)
 	goprogramtest.Write(t, e.goRoot, "internal/adapter/exchangeadapter/exchange_test.go", goprogramtest.Read(t, "testdata/exchange", "exchange_test.go"))
 	programtest.Build(t, e.rustRoot)
 	programtest.Write(t, e.rustRoot, "tests/exchange.rs", programtest.Read(t, "testdata/exchange", "exchange.rs"))
 	programtest.MustCargo(t, e.rustRoot, filepath.Join(e.rustRoot, "target"), "test", "--no-run", "--test", "exchange")
 
+	e.run(t, "go", "TestARowThatRustCannotReadIsRefused", "refused.db", "")
 	e.run(t, "go", steps, "from-go.db", "")
 	e.run(t, "rust", steps, "from-rust.db", "")
 

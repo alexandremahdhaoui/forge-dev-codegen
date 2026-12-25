@@ -49,6 +49,8 @@ const (
 {{- end }}
 )
 
+func quoted(text string) string { return `"` + texts.Escape(text) + `"` }
+
 type {{ .Port }}Error struct {
 	Failure {{ .Port }}Failure
 	By      string
@@ -57,7 +59,7 @@ type {{ .Port }}Error struct {
 }
 
 func (e *{{ .Port }}Error) Error() string {
-	subject := `"` + texts.Escape(e.Subject) + `"`
+	subject := quoted(e.Subject)
 
 	switch e.Failure {
 	case {{ .Port }}Missing:

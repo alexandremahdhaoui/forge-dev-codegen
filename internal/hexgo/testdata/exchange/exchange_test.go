@@ -38,6 +38,25 @@ var texts = []string{
 	"{\"json\":[1,null]} '; DROP TABLE pass; --",
 }
 
+var weights = []float64{
+	0,
+	math.Copysign(0, -1),
+	0.1,
+	-1.5,
+	100,
+	1e-5,
+	0.00001234,
+	1e-6,
+	math.SmallestNonzeroFloat64,
+	2.2250738585072014e-308,
+	999999999999999,
+	1e15,
+	1e16,
+	-1.2345678901234568e17,
+	1e22,
+	math.MaxFloat64,
+}
+
 type opened struct {
 	passes   passstoreadapter.PassStore
 	lines    chatlinestoreadapter.ChatLineStore
@@ -80,7 +99,10 @@ func pass(id, secret string) storestypes.Pass {
 }
 
 func line(id, text string, edits int64) storestypes.ChatLine {
-	return storestypes.ChatLine{Id: id, ChatId: "chat-1", AccountId: "account-1", Line: text, PostedAt: "2026-10-30T12:00:01.000Z", Edits: edits}
+	return storestypes.ChatLine{
+		Id: id, ChatId: "chat-1", AccountId: "account-1", Line: text, PostedAt: "2026-10-30T12:00:01.000Z", Edits: edits, Mood: storestypes.MoodVeryLoud,
+		Moods: map[string]storestypes.Mood{"ä": storestypes.MoodCalm, "": storestypes.MoodVeryLoud, "Z": storestypes.MoodCalm}, Weights: weights,
+	}
 }
 
 func profile(account, tag string) storestypes.Profile {
@@ -203,6 +225,30 @@ func TestBothLanguagesUseOneFile(t *testing.T) {
 	}
 
 	writeRows(t, stores)
+}
+
+func TestARowThatRustCannotReadIsRefused(t *testing.T) {
+	memory := must[chatlinestoreadapter.ChatLineStore](t)(chatlinestoreadapter.NewMemory(t.Context(), chatlinestoreadapter.MemoryConfig{Capacity: 9}))
+
+	for name, lines := range map[string]chatlinestoreadapter.ChatLineStore{"sqlite": open(t, os.Getenv("EXCHANGED_FILE")).lines, "memory": memory} {
+		withoutAMood, wrongKey, wrongName := line("line-1", "text", 1), line("k\xff", "text", 1), line("line-2", "text", 1)
+		withoutAMood.Mood = ""
+		wrongName.Moods = map[string]storestypes.Mood{"\xff": storestypes.MoodCalm}
+
+		for want, row := range map[string]storestypes.ChatLine{
+			`putting chat_line "line-1": encoding chat_line "line-1": the field mood: it is "", and the values are ["calm" "very-loud"]`: withoutAMood,
+			`encoding chat_line "k` + "\ufffd" + `": invalid UTF-8 in a text`:                                                            wrongKey,
+			`encoding chat_line "line-2": invalid UTF-8 in a text`:                                                                       wrongName,
+		} {
+			if err := lines.Put(t.Context(), row); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s\ngot  %v\nwant %s", name, err, want)
+			}
+		}
+
+		if rows := must[[]storestypes.ChatLine](t)(lines.PageByChatId(t.Context(), "chat-1", nil, nil)); len(rows) != 0 {
+			t.Errorf("%s keeps the refused rows %v", name, rows)
+		}
+	}
 }
 
 func TestEveryTableAsText(t *testing.T) {

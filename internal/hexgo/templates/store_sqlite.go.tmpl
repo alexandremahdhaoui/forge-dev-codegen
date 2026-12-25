@@ -46,16 +46,16 @@ type sqliteStore struct {
 
 func NewSqlite(ctx context.Context, config SqliteConfig{{ if .Publishes }}, send {{ .Publishes.Function }}{{ end }}) ({{ .Port }}, error) {
 	if err := keepPrivate(config.Path); err != nil {
-		return nil, fmt.Errorf("keeping the sqlite file %q private to its owner: %w", config.Path, err)
+		return nil, fmt.Errorf("keeping the sqlite file %s private to its owner: %w", quoted(config.Path), err)
 	}
 
 	database, err := openDatabase(ctx, config.Path)
 	if err != nil {
-		return nil, fmt.Errorf("opening sqlite %q: %w", config.Path, err)
+		return nil, fmt.Errorf("opening sqlite %s: %w", quoted(config.Path), err)
 	}
 
 	if _, err := database.ExecContext(ctx, schema); err != nil {
-		return nil, errors.Join(fmt.Errorf("{{ .SchemaError }}: %w", config.Path, err), database.Close())
+		return nil, errors.Join(fmt.Errorf("{{ .SchemaError }}: %w", quoted(config.Path), err), database.Close())
 	}
 
 	return &sqliteStore{database: database{{ if .Publishes }}, send: send{{ end }}}, nil
@@ -73,7 +73,7 @@ func openDatabase(ctx context.Context, path string) (*sql.DB, error) {
 		place = "file:///" + strings.TrimPrefix((&url.URL{Path: filepath.ToSlash(absolute)}).EscapedPath(), "/")
 	}
 
-	database, err := sql.Open("sqlite", place+"?_pragma=busy_timeout(5000)")
+	database, err := sql.Open("sqlite", place+"?_pragma=busy_timeout(5000)&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +121,7 @@ func makePrivate(place string, isTheDatabase bool) error {
 	}
 
 	if !held.Mode().IsRegular() {
-		return fmt.Errorf("%q keeps its mode, because it is no regular file", place)
+		return fmt.Errorf("%s keeps its mode, because it is no regular file", quoted(place))
 	}
 
 	if held.Mode().Perm() == modeOfTheOwner {
@@ -140,7 +140,7 @@ func makePrivate(place string, isTheDatabase bool) error {
 		}
 
 		if string(start) != startOfADatabase {
-			return fmt.Errorf("%q keeps its mode, because it is no SQLite database", place)
+			return fmt.Errorf("%s keeps its mode, because it is no SQLite database", quoted(place))
 		}
 	}
 
@@ -148,7 +148,7 @@ func makePrivate(place string, isTheDatabase bool) error {
 }
 
 func failedStatement(key string, cause error) error {
-	return fmt.Errorf("running sql for {{ .Snake }} %q: %w", key, cause)
+	return fmt.Errorf("running sql for {{ .Snake }} %s: %w", quoted(key), cause)
 }
 {{- if .HasOneLookup }}
 
@@ -214,7 +214,7 @@ func (s *sqliteStore) write(ctx context.Context, tx *sql.Tx, before *string, row
 	}
 {{- end }}
 
-	after, err := encoded(row)
+	after, _, err := encoded(row)
 	if err != nil {
 		return unreadable(key, err)
 	}

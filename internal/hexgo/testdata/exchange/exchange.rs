@@ -9,6 +9,7 @@ use stores::port::chat_line_store::{ChatLineCursor, ChatLineStore};
 use stores::port::pass_store::PassStore;
 use stores::port::profile_store::ProfileStore;
 use stores::types::chat_line::ChatLine;
+use stores::types::mood::Mood;
 use stores::types::pass::{Pass, StoredPass};
 use stores::types::profile::Profile;
 
@@ -19,6 +20,25 @@ const TEXTS: [&str; 6] = [
     "line\nreturn\rtab\tbell\u{7}back\u{8}feed\u{c}zero\u{0}delete\u{7f}",
     "ä 語 🎉 \u{2028}\u{2029} \\u2028 \u{fffd}",
     "{\"json\":[1,null]} '; DROP TABLE pass; --",
+];
+
+const WEIGHTS: [f64; 16] = [
+    0.0,
+    -0.0,
+    0.1,
+    -1.5,
+    100.0,
+    1e-5,
+    0.00001234,
+    1e-6,
+    5e-324,
+    2.2250738585072014e-308,
+    999999999999999.0,
+    1e15,
+    1e16,
+    -1.2345678901234568e17,
+    1e22,
+    f64::MAX,
 ];
 
 struct Opened {
@@ -58,6 +78,11 @@ fn line(id: &str, text: &str, edits: i64) -> ChatLine {
         line: text.to_string(),
         posted_at: "2026-10-30T12:00:01.000Z".to_string(),
         edits,
+        mood: Mood::VeryLoud,
+        moods: [("ä", Mood::Calm), ("", Mood::VeryLoud), ("Z", Mood::Calm)]
+            .map(|(name, mood)| (name.to_string(), mood))
+            .into(),
+        weights: WEIGHTS.to_vec(),
     }
 }
 

@@ -268,7 +268,7 @@ func (w *writer) viewOfStore(store controllers.Store) storeView {
 		Held: w.goType(named(row.Name)), Row: w.goType(named(answered)), HasSecret: row.HoldsSecret(),
 		Key: store.Key, KeyField: goname.Exported(store.Key), KeyArgument: goname.Argument(store.Key), JSON: w.newJSONTypes(),
 	}
-	v.SchemaError = v.CreatingTheSchema("%q")
+	v.SchemaError = v.CreatingTheSchema("%s")
 	v.MissingText = "the " + v.Snake + " store holds no row under " + store.Key + " "
 	v.WriteHeld, v.ReadHeld, v.ReadRow = v.JSON.write("row", named(row.Name)), v.JSON.read(named(row.Name)), v.JSON.read(named(answered))
 
