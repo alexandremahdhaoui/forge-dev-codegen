@@ -232,6 +232,7 @@ func TestARowThatRustCannotReadIsRefused(t *testing.T) {
 
 	for name, lines := range map[string]chatlinestoreadapter.ChatLineStore{"sqlite": open(t, os.Getenv("EXCHANGED_FILE")).lines, "memory": memory} {
 		withoutAMood, wrongKey, wrongName := line("line-1", "text", 1), line("k\xff", "text", 1), line("line-2", "text", 1)
+		wrongText := line("line-3", "a\u2028\xff", 1)
 		withoutAMood.Mood = ""
 		wrongName.Moods = map[string]storestypes.Mood{"\xff": storestypes.MoodCalm}
 
@@ -239,6 +240,7 @@ func TestARowThatRustCannotReadIsRefused(t *testing.T) {
 			`putting chat_line "line-1": encoding chat_line "line-1": the field mood: it is "", and the values are ["calm" "very-loud"]`: withoutAMood,
 			`encoding chat_line "k` + "\ufffd" + `": invalid UTF-8 in a text`:                                                            wrongKey,
 			`encoding chat_line "line-2": invalid UTF-8 in a text`:                                                                       wrongName,
+			`encoding chat_line "line-3": invalid UTF-8 in a text`:                                                                       wrongText,
 		} {
 			if err := lines.Put(t.Context(), row); err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("%s\ngot  %v\nwant %s", name, err, want)

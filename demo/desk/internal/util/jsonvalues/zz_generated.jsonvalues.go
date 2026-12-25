@@ -22,6 +22,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -32,8 +34,7 @@ import (
 const (
 	LongestBeginning = 200
 
-	notEscaped       = -1
-	signOfWrongBytes = `\ufffd`
+	notEscaped = -1
 )
 
 var (
@@ -75,7 +76,30 @@ func (n Number) MarshalJSON() ([]byte, error) {
 	return []byte(text), nil
 }
 
+func holdsWrongBytes(value any) bool {
+	switch held := value.(type) {
+	case []any:
+		return slices.ContainsFunc(held, holdsWrongBytes)
+	case map[string]any:
+		for name, entry := range held {
+			if !utf8.ValidString(name) || holdsWrongBytes(entry) {
+				return true
+			}
+		}
+
+		return false
+	default:
+		text := reflect.ValueOf(value)
+
+		return text.Kind() == reflect.String && !utf8.ValidString(text.String())
+	}
+}
+
 func Text(value any) (string, error) {
+	if holdsWrongBytes(value) {
+		return "", errWrongBytes
+	}
+
 	var text bytes.Buffer
 
 	encoder := json.NewEncoder(&text)
@@ -83,10 +107,6 @@ func Text(value any) (string, error) {
 
 	if err := encoder.Encode(value); err != nil {
 		return "", err
-	}
-
-	if strings.Contains(strings.ReplaceAll(text.String(), `\\`, ""), signOfWrongBytes) {
-		return "", errWrongBytes
 	}
 
 	return withPlainSeparators.Replace(strings.TrimSuffix(text.String(), "\n")), nil
