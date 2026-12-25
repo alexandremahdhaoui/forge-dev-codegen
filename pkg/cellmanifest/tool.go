@@ -40,6 +40,7 @@ type Command struct {
 	Changes     bool     `json:"changes,omitempty" yaml:"changes,omitempty"`
 	Preview     string   `json:"preview,omitempty" yaml:"preview,omitempty"`
 	MCP         bool     `json:"mcp,omitempty" yaml:"mcp,omitempty"`
+	ReadOnly    bool     `json:"readOnly,omitempty" yaml:"readOnly,omitempty"`
 
 	Formatting *Formatting `json:"formatting,omitempty" yaml:"formatting,omitempty"`
 }

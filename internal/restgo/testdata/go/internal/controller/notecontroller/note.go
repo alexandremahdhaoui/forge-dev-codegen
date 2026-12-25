@@ -6,8 +6,8 @@ import (
 	"example.org/players/internal/types/playerstypes"
 )
 
-func (c *controller) Remove(ctx context.Context, subject playerstypes.Subject, input playerstypes.FindNote) error {
-	note, err := c.Find(ctx, input)
+func (c *controller) Remove(ctx context.Context, ports Ports, subject playerstypes.Subject, input playerstypes.FindNote) error {
+	note, err := c.Find(ctx, ports, input)
 	if err != nil {
 		return err
 	}
@@ -16,11 +16,11 @@ func (c *controller) Remove(ctx context.Context, subject playerstypes.Subject, i
 		return playerstypes.NewNoteIsOfAnother()
 	}
 
-	return c.noteStore.Delete(ctx, input.Id)
+	return ports.NoteStore.Delete(ctx, input.Id)
 }
 
-func (c *controller) Find(ctx context.Context, input playerstypes.FindNote) (playerstypes.Note, error) {
-	note, err := c.noteStore.Get(ctx, input.Id)
+func (c *controller) Find(ctx context.Context, ports Ports, input playerstypes.FindNote) (playerstypes.Note, error) {
+	note, err := ports.NoteStore.Get(ctx, input.Id)
 	if err != nil {
 		return playerstypes.Note{}, err
 	}
@@ -32,11 +32,11 @@ func (c *controller) Find(ctx context.Context, input playerstypes.FindNote) (pla
 	return *note, nil
 }
 
-func (c *controller) List(ctx context.Context, input playerstypes.ListNotes) ([]playerstypes.Note, error) {
-	return c.noteStore.PageByAuthor(ctx, input.Author, input.After, input.Limit)
+func (c *controller) List(ctx context.Context, ports Ports, input playerstypes.ListNotes) ([]playerstypes.Note, error) {
+	return ports.NoteStore.PageByAuthor(ctx, input.Author, input.After, input.Limit)
 }
 
-func (c *controller) Refuse(_ context.Context, input playerstypes.Refusal) error {
+func (c *controller) Refuse(_ context.Context, _ Ports, input playerstypes.Refusal) error {
 	switch input.Reason {
 	case "invalid":
 		return playerstypes.NewReasonIsInvalid()
@@ -51,15 +51,15 @@ func (c *controller) Refuse(_ context.Context, input playerstypes.Refusal) error
 	}
 }
 
-func (c *controller) Watch(ctx context.Context, _ playerstypes.Subject, input playerstypes.WatchNotes) (<-chan playerstypes.NoteEvent, error) {
-	return c.noteEventSubscribe.Subscribe(ctx, input.Author)
+func (c *controller) Watch(ctx context.Context, ports Ports, _ playerstypes.Subject, input playerstypes.WatchNotes) (<-chan playerstypes.NoteEvent, error) {
+	return ports.NoteEventSubscribe.Subscribe(ctx, input.Author)
 }
 
-func (c *controller) Write(ctx context.Context, subject playerstypes.Subject, input playerstypes.WriteNote) (playerstypes.Note, error) {
+func (c *controller) Write(ctx context.Context, ports Ports, subject playerstypes.Subject, input playerstypes.WriteNote) (playerstypes.Note, error) {
 	note := playerstypes.Note{Id: subject.Id + "-" + input.Text, Author: subject.Id, Links: input.Links, Text: input.Text, Pages: 1, Tone: input.Tone}
 	if input.Pages != nil {
 		note.Pages = *input.Pages
 	}
 
-	return note, c.noteStore.Put(ctx, note)
+	return note, ports.NoteStore.Put(ctx, note)
 }

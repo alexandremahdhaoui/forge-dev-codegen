@@ -65,7 +65,7 @@ ticket from the header `Authorization: Bearer TICKET`, checks the ticket and
 passes the `Subject` of the ticket to the method:
 
 ```go
-func (c *controller) Write(ctx context.Context, subject notetypes.Subject, input notetypes.WriteNote) (notetypes.Note, error)
+func (c *controller) Write(ctx context.Context, ports Ports, subject notetypes.Subject, input notetypes.WriteNote) (notetypes.Note, error)
 ```
 
 The method needs `subject: true` in `controllers.yaml`. A request without a valid

@@ -35,7 +35,7 @@ func controllerWith(t *testing.T) (notecontroller.Controller, *runadaptermock.Mo
 
 	reads, clock := runadaptermock.NewMockNoteReads(t), clockadaptermock.NewMockClock(t)
 
-	return notecontroller.New(notecontroller.Ports{Reads: reads, Clock: clock}), reads, clock
+	return notecontroller.New(notecontroller.ControllerPorts{Reads: reads, Clock: clock}), reads, clock
 }
 
 func TestANoteWithoutATextIsRefusedBeforeAnyRead(t *testing.T) {

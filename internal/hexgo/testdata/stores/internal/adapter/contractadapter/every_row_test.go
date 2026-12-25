@@ -19,34 +19,38 @@ import (
 	"strings"
 	"testing"
 
-	"example.org/stores/internal/adapter/fightstoreadapter"
-	"example.org/stores/internal/adapter/memberstoreadapter"
+	"example.org/stores/internal/adapter/storeadapter"
 	"example.org/stores/internal/types/storestypes"
 )
 
-func inBothFightStores(t *testing.T, play func(t *testing.T, store fightstoreadapter.FightStore)) {
+func fightsAt(t *testing.T, path string) storeadapter.FightStore {
 	t.Helper()
 
-	opened := must[fightstoreadapter.FightStore](t)
+	return must[storeadapter.FightStore](t)(storeadapter.NewFightStoreSqlite(t.Context(), storeadapter.FightStoreSqliteConfig{Path: path}, storeadapter.NewSqliteDatabases()))
+}
 
-	t.Run("sqlite", func(t *testing.T) {
-		play(t, opened(fightstoreadapter.NewSqlite(t.Context(), fightstoreadapter.SqliteConfig{Path: freePath(t)})))
-	})
+func inBothFightStores(t *testing.T, play func(t *testing.T, store storeadapter.FightStore)) {
+	t.Helper()
+
+	opened := must[storeadapter.FightStore](t)
+
+	t.Run("sqlite", func(t *testing.T) { play(t, fightsAt(t, freePath(t))) })
 	t.Run("memory", func(t *testing.T) {
-		play(t, opened(fightstoreadapter.NewMemory(t.Context(), fightstoreadapter.MemoryConfig{Capacity: 64})))
+		play(t, opened(storeadapter.NewFightStoreMemory(t.Context(), storeadapter.FightStoreMemoryConfig{Capacity: 64}, storeadapter.NewMemoryDatabase())))
 	})
 }
 
-func inBothMemberStores(t *testing.T, play func(t *testing.T, store memberstoreadapter.MemberStore)) {
+func inBothMemberStores(t *testing.T, play func(t *testing.T, store storeadapter.MemberStore)) {
 	t.Helper()
 
-	opened := must[memberstoreadapter.MemberStore](t)
+	opened := must[storeadapter.MemberStore](t)
 
 	t.Run("sqlite", func(t *testing.T) {
-		play(t, opened(memberstoreadapter.NewSqlite(t.Context(), memberstoreadapter.SqliteConfig{Path: freePath(t)})))
+		config := storeadapter.MemberStoreSqliteConfig{Path: freePath(t)}
+		play(t, opened(storeadapter.NewMemberStoreSqlite(t.Context(), config, storeadapter.NewSqliteDatabases())))
 	})
 	t.Run("memory", func(t *testing.T) {
-		play(t, opened(memberstoreadapter.NewMemory(t.Context(), memberstoreadapter.MemoryConfig{Capacity: 64})))
+		play(t, opened(storeadapter.NewMemberStoreMemory(t.Context(), storeadapter.MemberStoreMemoryConfig{Capacity: 64}, storeadapter.NewMemoryDatabase())))
 	})
 }
 
@@ -68,7 +72,7 @@ func idsOfMembers(rows []storestypes.Member) string {
 	return strings.Join(ids, " ")
 }
 
-func putFourFights(t *testing.T, store fightstoreadapter.FightStore) {
+func putFourFights(t *testing.T, store storeadapter.FightStore) {
 	t.Helper()
 
 	for _, row := range []storestypes.Fight{
@@ -82,7 +86,7 @@ func putFourFights(t *testing.T, store fightstoreadapter.FightStore) {
 }
 
 func TestBothStoresPageEveryFightInStartOrderAndThenKeyOrder(t *testing.T) {
-	inBothFightStores(t, func(t *testing.T, store fightstoreadapter.FightStore) {
+	inBothFightStores(t, func(t *testing.T, store storeadapter.FightStore) {
 		putFourFights(t, store)
 
 		same(t, idsOfFights(must[[]storestypes.Fight](t)(store.PageAll(t.Context(), nil, nil))), "fight-d fight-a fight-b fight-c")
@@ -90,20 +94,20 @@ func TestBothStoresPageEveryFightInStartOrderAndThenKeyOrder(t *testing.T) {
 }
 
 func TestBothStoresWalkEveryFightPageByPageThroughTheCursor(t *testing.T) {
-	inBothFightStores(t, func(t *testing.T, store fightstoreadapter.FightStore) {
+	inBothFightStores(t, func(t *testing.T, store storeadapter.FightStore) {
 		putFourFights(t, store)
 
 		page := must[[]storestypes.Fight](t)
 		first := page(store.PageAll(t.Context(), nil, new(int64(2))))
-		second := page(store.PageAll(t.Context(), new(fightstoreadapter.FightCursorOf(first[1])), new(int64(2))))
-		third := page(store.PageAll(t.Context(), new(fightstoreadapter.FightCursorOf(second[1])), new(int64(2))))
+		second := page(store.PageAll(t.Context(), new(storeadapter.FightCursorOf(first[1])), new(int64(2))))
+		third := page(store.PageAll(t.Context(), new(storeadapter.FightCursorOf(second[1])), new(int64(2))))
 
 		same(t, []string{idsOfFights(first), idsOfFights(second), idsOfFights(third)}, []string{"fight-d fight-a", "fight-b fight-c", ""})
 	})
 }
 
 func TestALimitOfZeroGivesNoRowAndANegativeLimitGivesEveryRow(t *testing.T) {
-	inBothFightStores(t, func(t *testing.T, store fightstoreadapter.FightStore) {
+	inBothFightStores(t, func(t *testing.T, store storeadapter.FightStore) {
 		putFourFights(t, store)
 
 		page := must[[]storestypes.Fight](t)
@@ -113,7 +117,7 @@ func TestALimitOfZeroGivesNoRowAndANegativeLimitGivesEveryRow(t *testing.T) {
 }
 
 func TestBothStoresPageEveryMemberInKeyOrderWhateverItsFight(t *testing.T) {
-	inBothMemberStores(t, func(t *testing.T, store memberstoreadapter.MemberStore) {
+	inBothMemberStores(t, func(t *testing.T, store storeadapter.MemberStore) {
 		for _, row := range []storestypes.Member{{Id: "member-c", FightId: "fight-1"}, {Id: "member-a", FightId: "fight-2"}, {Id: "member-b", FightId: "fight-1"}} {
 			done(t, store.Put(t.Context(), row))
 		}
@@ -126,17 +130,17 @@ func TestBothStoresPageEveryMemberInKeyOrderWhateverItsFight(t *testing.T) {
 }
 
 func TestBothStoresAnswerAnEmptyPageWhenTheyHoldNoRow(t *testing.T) {
-	inBothFightStores(t, func(t *testing.T, store fightstoreadapter.FightStore) {
+	inBothFightStores(t, func(t *testing.T, store storeadapter.FightStore) {
 		same(t, must[[]storestypes.Fight](t)(store.PageAll(t.Context(), nil, nil)), []storestypes.Fight{})
 	})
-	inBothMemberStores(t, func(t *testing.T, store memberstoreadapter.MemberStore) {
+	inBothMemberStores(t, func(t *testing.T, store storeadapter.MemberStore) {
 		same(t, must[[]storestypes.Member](t)(store.PageAll(t.Context(), nil, nil)), []storestypes.Member{})
 	})
 }
 
 func TestTheSqliteFightTableCarriesNoIndexForTheLookupByNoProperty(t *testing.T) {
 	path := freePath(t)
-	must[fightstoreadapter.FightStore](t)(fightstoreadapter.NewSqlite(t.Context(), fightstoreadapter.SqliteConfig{Path: path}))
+	fightsAt(t, path)
 
 	var count int
 
@@ -148,13 +152,13 @@ func TestTheSqliteFightTableCarriesNoIndexForTheLookupByNoProperty(t *testing.T)
 
 func TestAFailedSqlitePageOfEveryFightNamesTheFightStoreInEveryErrorOfItsChain(t *testing.T) {
 	path := freePath(t)
-	store := must[fightstoreadapter.FightStore](t)(fightstoreadapter.NewSqlite(t.Context(), fightstoreadapter.SqliteConfig{Path: path}))
+	store := fightsAt(t, path)
 	run(t, otherProgram(t, path), "DROP TABLE fight")
 
 	_, err := store.PageAll(t.Context(), nil, nil)
 
-	var failed *fightstoreadapter.FightStoreError
-	if !errors.As(err, &failed) || failed.Failure != fightstoreadapter.FightStorePageAll || failed.Subject != "fight" {
+	var failed *storeadapter.FightStoreError
+	if !errors.As(err, &failed) || failed.Failure != storeadapter.FightStorePageAll || failed.Subject != "fight" {
 		t.Fatalf("got %#v", err)
 	}
 

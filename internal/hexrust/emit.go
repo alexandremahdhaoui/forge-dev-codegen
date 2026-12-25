@@ -90,6 +90,7 @@ type writer struct {
 	handwritten []string
 	errors      errorView
 	injected    []injectedPort
+	described   map[string]injectedPort
 	ownDrivers  []string
 }
 
@@ -270,7 +271,7 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 
 	spec.Settings = spec.SettingsOf(wiring.Binary, parameters)
 
-	w := &writer{srcDir: opts.SrcDir, spec: spec, functions: functions, merged: merged, mounts: map[string][]modEntry{}, concrete: map[string]mountedDirectory{}, databases: map[string]string{}}
+	w := &writer{srcDir: opts.SrcDir, spec: spec, functions: functions, merged: merged, mounts: map[string][]modEntry{}, concrete: map[string]mountedDirectory{}, databases: map[string]string{}, described: map[string]injectedPort{}}
 	clients := portsOf(merged)
 
 	for _, step := range []func() error{

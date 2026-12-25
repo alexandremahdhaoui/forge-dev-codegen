@@ -96,6 +96,8 @@ type Rpc struct {
 	Request Message `json:"request" yaml:"request"`
 	Reply   Message `json:"reply" yaml:"reply"`
 	Stream  bool    `json:"stream,omitempty" yaml:"stream,omitempty"`
+
+	ReadOnly bool `json:"readOnly,omitempty" yaml:"readOnly,omitempty"`
 }
 
 type Message struct {

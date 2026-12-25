@@ -258,7 +258,7 @@ func buildAsk(_ context.Context, arguments []string) (*clidriver.AskDriver, desk
 	paths := &pathReader{}
 
 	mailSettings := runtypes.MailSettings{EngineDir: paths.directory("engineDir", config.EngineDir)}
-	mailController := mailcontroller.New(mailcontroller.Ports{Reads: runadapter.NewMailReads(mailSettings)})
+	mailController := mailcontroller.New(mailcontroller.ControllerPorts{Reads: runadapter.NewMailReads(mailSettings)})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
 	input = desktypes.Question{Engine: config.Engine, Title: config.Title}
@@ -303,7 +303,7 @@ func buildBorrow(ctx context.Context, arguments []string) (*clidriver.BorrowDriv
 		return nil, input, screen.Explain(fmt.Errorf("building OtherDesk: %w", err))
 	}
 
-	neighborController := neighborcontroller.New(neighborcontroller.Ports{OtherDesk: otherDeskPort})
+	neighborController := neighborcontroller.New(neighborcontroller.ControllerPorts{OtherDesk: otherDeskPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
 	input = desktypes.Title{Title: config.Title}
@@ -351,7 +351,7 @@ func buildLines(ctx context.Context, arguments []string) (*clidriver.LinesDriver
 	}
 
 	noteSettings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
-	noteController := notecontroller.New(notecontroller.Ports{Reads: runadapter.NewNoteReads(noteSettings), Clock: clockPort})
+	noteController := notecontroller.New(notecontroller.ControllerPorts{Reads: runadapter.NewNoteReads(noteSettings), Clock: clockPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
 	input = desktypes.Title{Title: config.Title}
@@ -399,7 +399,7 @@ func buildOpen(ctx context.Context, arguments []string) (*clidriver.DriverOfChan
 	}
 
 	noteSettings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
-	noteController := notecontroller.New(notecontroller.Ports{Reads: runadapter.NewNoteReads(noteSettings), Clock: clockPort})
+	noteController := notecontroller.New(notecontroller.ControllerPorts{Reads: runadapter.NewNoteReads(noteSettings), Clock: clockPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
 	input = desktypes.Title{Title: config.Title}
@@ -447,7 +447,7 @@ func buildPreview(ctx context.Context, arguments []string) (*clidriver.DriverOfC
 	}
 
 	noteSettings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
-	noteController := notecontroller.New(notecontroller.Ports{Reads: runadapter.NewNoteReads(noteSettings), Clock: clockPort})
+	noteController := notecontroller.New(notecontroller.ControllerPorts{Reads: runadapter.NewNoteReads(noteSettings), Clock: clockPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
 	input = desktypes.Draft{Importance: int64(config.Importance), Labels: config.Labels, Mood: desktypes.Mood(config.Mood), Pin: config.Pin, RemindAfter: config.RemindAfter.Milliseconds(), Tags: config.Tags, Text: config.Text, Title: config.Title}
@@ -495,7 +495,7 @@ func buildShow(ctx context.Context, arguments []string) (*clidriver.ShowDriver, 
 	}
 
 	noteSettings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
-	noteController := notecontroller.New(notecontroller.Ports{Reads: runadapter.NewNoteReads(noteSettings), Clock: clockPort})
+	noteController := notecontroller.New(notecontroller.ControllerPorts{Reads: runadapter.NewNoteReads(noteSettings), Clock: clockPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
 	input = desktypes.Title{Title: config.Title}
@@ -543,7 +543,7 @@ func buildWrite(ctx context.Context, arguments []string) (*clidriver.DriverOfCha
 	}
 
 	noteSettings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
-	noteController := notecontroller.New(notecontroller.Ports{Reads: runadapter.NewNoteReads(noteSettings), Clock: clockPort})
+	noteController := notecontroller.New(notecontroller.ControllerPorts{Reads: runadapter.NewNoteReads(noteSettings), Clock: clockPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
 	input = desktypes.Draft{Importance: int64(config.Importance), Labels: config.Labels, Mood: desktypes.Mood(config.Mood), Pin: config.Pin, RemindAfter: config.RemindAfter.Milliseconds(), Tags: config.Tags, Text: config.Text, Title: config.Title}

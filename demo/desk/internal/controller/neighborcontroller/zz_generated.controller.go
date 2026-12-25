@@ -27,14 +27,27 @@ type Controller interface {
 	Borrow(ctx context.Context, input desktypes.Title) ([]desktypes.Line, error)
 }
 
+type ControllerPorts struct {
+	OtherDesk otherdeskadapter.OtherDesk
+}
+
+type controller struct{}
+
 type Ports struct {
 	OtherDesk otherdeskadapter.OtherDesk
 }
 
-type controller struct {
-	otherDesk otherdeskadapter.OtherDesk
+var _ interface {
+	Borrow(ctx context.Context, ports Ports, input desktypes.Title) ([]desktypes.Line, error)
+} = &controller{}
+
+type controllerWithPorts struct {
+	controller controller
+	ports      ControllerPorts
 }
 
-func New(ports Ports) Controller {
-	return &controller{otherDesk: ports.OtherDesk}
+func New(ports ControllerPorts) Controller { return &controllerWithPorts{ports: ports} }
+
+func (c *controllerWithPorts) Borrow(ctx context.Context, input desktypes.Title) ([]desktypes.Line, error) {
+	return c.controller.Borrow(ctx, Ports(c.ports), input)
 }
