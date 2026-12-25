@@ -413,6 +413,39 @@ func (c commandPorts) runtimeCommand(cratePath string) runtimeCommand {
 	return held
 }
 
+type ReadingFunction struct {
+	RustMethod
+
+	Kind string
+}
+
+func (c CommandPorts) RustReads(name, cratePath string) ([]ReadingFunction, string) {
+	functions := []ReadingFunction{}
+
+	for _, command := range c.commands {
+		if command.name != name {
+			continue
+		}
+
+		for _, function := range command.functions {
+			if function.kind.Undo != "" {
+				continue
+			}
+
+			method := RustMethod{Name: function.name, Answers: function.answers(cratePath)}
+			if len(function.kind.Takes) > 0 {
+				method.Args = "request: " + rustname.Pascal(function.kind.Kind)
+			}
+
+			functions = append(functions, ReadingFunction{RustMethod: method, Kind: function.kind.Kind})
+		}
+
+		return functions, command.runtimeCommand(cratePath).ReadImports
+	}
+
+	return nil, ""
+}
+
 func rustImports(names []string) string {
 	if len(names) < 2 {
 		return strings.Join(names, "")

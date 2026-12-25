@@ -56,9 +56,21 @@ pub trait Part: Any + Send {
 pub struct Transaction {
     parts: Mutex<Vec<(usize, Box<dyn Part>)>>,
     events: Mutex<Vec<Event>>,
+    only_reads: bool,
 }
 
 impl Transaction {
+    pub fn read_only() -> Self {
+        Self {
+            only_reads: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn only_reads(&self) -> bool {
+        self.only_reads
+    }
+
     pub fn run<T, E: From<TransactionError>>(
         open: Option<&Transaction>,
         work: impl FnOnce(&Transaction) -> Result<T, E>,

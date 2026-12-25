@@ -160,6 +160,12 @@ func factsOf(kind string) factsOfAPort {
 	return unknownPort
 }
 
+func OnlyReads(kind string) bool {
+	facts := factsOf(kind)
+
+	return !facts.needsChanges && !facts.replaces
+}
+
 func factsOfANamedPort(name string, program controllers.Spec) factsOfAPort {
 	at := slices.IndexFunc(program.KindPorts, func(port portkinds.Port) bool { return port.Name == name })
 	if at >= 0 {

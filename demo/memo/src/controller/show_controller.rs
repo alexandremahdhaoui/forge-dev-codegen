@@ -12,13 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::controller::{ControllerError, ShowControllerImpl, ShowMethods, ShowPorts};
+use crate::controller::{ControllerError, ShowControllerImpl, ShowMethods, ShowReadOnlyPorts};
 use crate::types::memo::Memo;
 use crate::types::run::ReadFile;
 use crate::types::title::Title;
 
 impl ShowMethods for ShowControllerImpl {
-    fn find(&self, ports: &ShowPorts, input: Title) -> Result<Memo, ControllerError> {
+    fn find(&self, ports: &ShowReadOnlyPorts, input: Title) -> Result<Memo, ControllerError> {
         let path = format!("{}.txt", input.title);
 
         if let Some(file) = ports.reads.read_file_in_memo_dir(ReadFile { path })? {
@@ -39,6 +39,7 @@ impl ShowMethods for ShowControllerImpl {
 mod tests {
     use super::*;
     use crate::port::memo_store::MockMemoStore;
+    use crate::port::memo_store_read_only::MemoStoreReadOnly;
     use crate::port::show_reads::MockShowReads;
     use crate::types::run::FileContent;
 
@@ -54,9 +55,9 @@ mod tests {
                     content: b"from the directory".to_vec(),
                 }))
             });
-        let ports = ShowPorts {
+        let ports = ShowReadOnlyPorts {
             reads: &reads,
-            memo_store: &MockMemoStore::new(),
+            memo_store: MemoStoreReadOnly(&MockMemoStore::new()),
         };
         let input = Title {
             title: "today".to_string(),

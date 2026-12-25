@@ -38,9 +38,10 @@ type messageFieldView struct {
 }
 
 type clientMethodView struct {
-	Ident   string
-	Request string
-	Reply   string
+	Ident    string
+	Request  string
+	Reply    string
+	ReadOnly bool
 }
 
 type clientView struct {
@@ -87,7 +88,7 @@ func (w *writer) addClient(port cellmanifest.Port) error {
 			reply = "std::sync::mpsc::Receiver<" + reply + ">"
 		}
 
-		v.Methods = append(v.Methods, clientMethodView{Ident: rustname.RustIdent(rpc.Name), Request: rpc.Request.Type, Reply: reply})
+		v.Methods = append(v.Methods, clientMethodView{Ident: rustname.RustIdent(rpc.Name), Request: rpc.Request.Type, Reply: reply, ReadOnly: rpc.ReadOnly})
 		v.Types = append(v.Types, rpc.Request.Type, rpc.Reply.Type)
 		messages = append(messages, rpc.Request, rpc.Reply)
 	}

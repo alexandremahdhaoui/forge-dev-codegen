@@ -37,6 +37,7 @@ provides:
       name: show
       parameters:
       - title
+      readOnly: true
     - calls: Write.save
       changes: true
       description: Write a memo into the directory

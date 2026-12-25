@@ -101,7 +101,7 @@ func PortOf(spec *Spec, cell, module string) (cellmanifest.Port, error) {
 			return port, err
 		}
 
-		port.Rpcs = append(port.Rpcs, cellmanifest.Rpc{Name: r.Name, Request: request, Reply: reply})
+		port.Rpcs = append(port.Rpcs, cellmanifest.Rpc{Name: r.Name, Request: request, Reply: reply, ReadOnly: r.OnlyReads})
 		roots = append(roots, r.Request, r.Response)
 	}
 
