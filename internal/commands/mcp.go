@@ -101,7 +101,7 @@ var factsOfKinds = map[string]factsOfAPort{
 	"gitBuildCommit":     {},
 	"gitBuildMerge":      {},
 	"gitClone":           {needsChanges: true, isOutside: true},
-	"gitFetch":           {isOutside: true},
+	"gitFetch":           {replaces: true, isOutside: true},
 	"gitMoveBranch":      {needsChanges: true, replaces: true},
 	"gitPush":            {needsChanges: true, replaces: true, isOutside: true},
 	"readClock":          {},

@@ -102,14 +102,19 @@ changes something. The person who writes `readOnly: true` promises both.
   question. The permissions of the agent decide if the agent may call the tool.
   The answer holds each change below the key `changes`, with the same text as in
   the terminal. The key `warnings` holds each file that an earlier or a failed
-  run kept.
+  run kept. The error of a run that stopped in the middle also holds the list of
+  changes. An error that begins with `Nothing changed` holds no list.
+- Two changes at the same time do not wait long for each other. The second one can
+  answer `Nothing changed: another run is active`, and the agent can call the tool
+  again.
 - A command with `preview` answers the same list and changes nothing.
 - The input of a tool never names a secret parameter. The program reads the
   secret from its variable or from the config file, and a missing secret gives
   an error with the name of the variable. Every answer and every error show the
   text `hidden` in place of the secret.
 - A program that a tool starts prints to the error output, because the normal
-  output belongs to the protocol.
+  output belongs to the protocol. The generated code does not hide a secret that
+  a started program prints.
 - The program needs the library `github.com/modelcontextprotocol/go-sdk` in
   `go.mod`. The generator names the library when the line is missing.
 

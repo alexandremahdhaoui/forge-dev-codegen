@@ -31,9 +31,10 @@ const (
 )
 
 type Error struct {
-	Result string
-	Kept   []string
-	Cause  error
+	Result       string
+	IsUnfinished bool
+	Kept         []string
+	Cause        error
 }
 
 type State interface {
@@ -97,7 +98,7 @@ func explained(err error) error {
 
 	var failed *runadapter.RunError
 	if errors.As(err, &failed) && failed.IsUnfinished {
-		return &Error{Result: notComplete, Cause: err}
+		return &Error{Result: notComplete, IsUnfinished: true, Cause: err}
 	}
 
 	if failed != nil {

@@ -72,7 +72,12 @@ func (s *Screen) recorded(run func() error) (any, error) {
 	s.record = &record{Changes: []string{}, Warnings: []string{}}
 
 	if err := run(); err != nil {
-		return nil, errors.New(strings.Join(append([]string{err.Error()}, s.record.Warnings...), "\n"))
+		lines := []string{err.Error()}
+		if s.isUnfinished && len(s.record.Changes) > 0 {
+			lines = append(append(lines, "The run stopped inside of this list of changes:"), s.record.Changes...)
+		}
+
+		return nil, errors.New(strings.Join(append(lines, s.record.Warnings...), "\n"))
 	}
 
 	return s.record, nil

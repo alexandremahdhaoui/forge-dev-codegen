@@ -129,7 +129,11 @@ func TestAToolThatChangesFilesWritesAtOnceAndAnswersItsListOfChanges(t *testing.
 	const created = `{"changes":["create the directory HOME/notes","create HOME/notes/a.txt\n  + written: ` + time +
 		`\n  + mood: calm\n  + importance: 1\n  + remind: 90000\n  + pin: hidden\n  + tags: \n  + hello"],"warnings":[]}`
 
+	const notComplete = "The run is not complete: the files are written and start false -n notes/a.txt, with the variables DESK_NOTE failed, " +
+		"start the command again: false ended with exit status: 1\nThe run stopped inside of this list of changes:\nstart false -n notes/a.txt, with the variables DESK_NOTE"
+
 	withPin, withoutPin := connect(t, bin, home, []string{"DESK_PIN=" + secretPin, "DESK_CLOCK=clock_fixed"}), connect(t, bin, home, nil)
+	withAWrongEditor := connect(t, bin, home, []string{"DESK_EDITOR_PROGRAM=false"})
 
 	for _, call := range []struct {
 		session *mcp.ClientSession
@@ -146,6 +150,7 @@ func TestAToolThatChangesFilesWritesAtOnceAndAnswersItsListOfChanges(t *testing.
 		{withPin, "write", map[string]any{"title": "a", "text": "hello"}, created, false, true},
 		{withPin, "write", map[string]any{"title": "a", "text": "hello"}, `{"changes":[],"warnings":[]}`, false, true},
 		{withPin, "open", map[string]any{"title": "a"}, `{"changes":["start cat -n notes/a.txt, with the variables DESK_NOTE"],"warnings":[]}`, false, true},
+		{withAWrongEditor, "open", map[string]any{"title": "a"}, notComplete, true, true},
 		{withPin, "show", map[string]any{"title": "a"}, `"title":"a"`, false, true},
 	} {
 		result, err := call.session.CallTool(context.Background(), &mcp.CallToolParams{Name: call.tool, Arguments: call.input})

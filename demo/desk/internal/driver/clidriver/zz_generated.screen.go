@@ -29,6 +29,7 @@ import (
 type Screen struct {
 	secrets      []string
 	readsASecret bool
+	isUnfinished bool
 	record       *record
 }
 
