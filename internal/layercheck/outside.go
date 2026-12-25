@@ -41,9 +41,57 @@ const (
 var (
 	windowsModuleRe = regexp.MustCompile(`target_os\s*=\s*"windows"`)
 	quotedNameRe    = regexp.MustCompile("`([^`]*)`")
+	hidesEveryLint  = regexp.MustCompile(`--cap-lints[\s="',\x1f]+allow\b`)
 )
 
+func refuseFlagsThatHideEveryLint(crate cargocrate.Crate) error {
+	refusal := func(place string) error {
+		return fmt.Errorf("%s sets --cap-lints to allow, and this flag hides every forbidden call, remove the flag", place)
+	}
+
+	for _, variable := range os.Environ() {
+		if name, value, _ := strings.Cut(variable, "="); strings.HasSuffix(name, "RUSTFLAGS") && hidesEveryLint.MatchString(value) {
+			return refusal("the variable " + name)
+		}
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return fmt.Errorf("looking for the settings of cargo: %w", err)
+	}
+
+	directories := []string{cmp.Or(os.Getenv("CARGO_HOME"), filepath.Join(home, ".cargo"))}
+	for directory := crate.Directory(); ; directory = filepath.Dir(directory) {
+		directories = append(directories, filepath.Join(directory, ".cargo"))
+
+		if directory == filepath.Dir(directory) {
+			break
+		}
+	}
+
+	for _, directory := range directories {
+		for _, name := range []string{"config.toml", "config"} {
+			file := filepath.Join(directory, name)
+
+			content, err := os.ReadFile(file)
+			if err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("reading the settings of cargo: %w", err)
+			}
+
+			if hidesEveryLint.Match(content) {
+				return refusal(file)
+			}
+		}
+	}
+
+	return nil
+}
+
 func outsideRun(crate cargocrate.Crate) (cargoRun, error) {
+	if err := refuseFlagsThatHideEveryLint(crate); err != nil {
+		return cargoRun{}, err
+	}
+
 	adapters, err := os.ReadFile(filepath.Join(crate.Directory(), goldenpath.AdapterDirectory, "mod.rs"))
 	if err != nil && !os.IsNotExist(err) {
 		return cargoRun{}, fmt.Errorf("looking for the adapters of Windows: %w", err)
@@ -79,12 +127,12 @@ func outsideRun(crate cargocrate.Crate) (cargoRun, error) {
 	return run, nil
 }
 
-func (m message) placeOf(crate cargocrate.Crate, lint string) (string, int) {
-	if m.Message.Code == nil || !strings.HasPrefix(m.Message.Code.Code, lint) || len(m.Message.Spans) == 0 {
-		return "", 0
-	}
+func (m message) isOf(crate cargocrate.Crate, lint string) bool {
+	return m.isLintOf(crate) && strings.HasPrefix(m.Message.Code.Code, lint) && len(m.Message.Spans) > 0
+}
 
-	file := m.Message.Spans[0].File
+func (s readSpan) fileIn(crate cargocrate.Crate) string {
+	file := s.File
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(crate.WorkspaceRoot, file)
 	}
@@ -93,24 +141,34 @@ func (m message) placeOf(crate cargocrate.Crate, lint string) (string, int) {
 		file = relative
 	}
 
-	return filepath.ToSlash(file), m.Message.Spans[0].Line
+	return filepath.ToSlash(file)
+}
+
+func (s readSpan) inTheSourceOf(crate cargocrate.Crate) readSpan {
+	for s.Macro != nil && !strings.HasPrefix(s.fileIn(crate), "src/") {
+		s = s.Macro.Call
+	}
+
+	return s
 }
 
 func restOfALoadedFile(crate cargocrate.Crate, read message) string {
-	file, line := read.placeOf(crate, ignoredRest)
-	if file == "" {
+	if !read.isOf(crate, ignoredRest) {
 		return ""
 	}
 
-	return fmt.Sprintf("%s:%d: the compiler loads this file and ignores the rest after the first value, remove the rest", file, line)
+	place := read.Message.Spans[0]
+
+	return fmt.Sprintf("%s:%d: the compiler loads this file and ignores the rest after the first value, remove the rest", place.fileIn(crate), place.Line)
 }
 
 func wrongCall(crate cargocrate.Crate, read message, ofFiles []string) string {
-	file, line := read.placeOf(crate, disallowed)
-	if file == "" {
+	if !read.isOf(crate, disallowed) {
 		return ""
 	}
 
+	place := read.Message.Spans[0].inTheSourceOf(crate)
+	file := place.fileIn(crate)
 	reason := ""
 
 	for _, note := range read.Message.Children {
@@ -127,7 +185,10 @@ func wrongCall(crate cargocrate.Crate, read message, ofFiles []string) string {
 		name = quoted[1]
 	}
 
-	isRefused := isIn(goldenpath.UtilDirectory) ||
+	built, err := filepath.Rel(crate.Directory(), crate.BuildDirectory)
+	isLoadedFromOutside := !isIn("src") && (err != nil || !isIn(filepath.ToSlash(built)))
+
+	isRefused := isLoadedFromOutside || isIn(goldenpath.UtilDirectory) ||
 		isIn(goldenpath.DriverDirectory) && (isWorkOfAPort || slices.Contains(ofFiles, name)) ||
 		isIn(goldenpath.AdapterDirectory) && isWorkOfAPort && !isGenerated(crate, file)
 	if !isRefused {
@@ -138,7 +199,7 @@ func wrongCall(crate cargocrate.Crate, read message, ofFiles []string) string {
 		return read.Message.Rendered
 	}
 
-	return fmt.Sprintf("%s:%d: %s, %s, declare the port in controllers.yaml and call it in a controller", file, line, name, reason)
+	return fmt.Sprintf("%s:%d: %s, %s, declare the port in controllers.yaml and call it in a controller", file, place.Line, name, reason)
 }
 
 func isGenerated(crate cargocrate.Crate, file string) bool {

@@ -51,7 +51,7 @@ A port kind such as `readFile` owns the functions that read a file, for example 
 | a hand written file in `src/adapter` | every function that a port kind owns |
 | `src/util` | every function of the list in `zz_generated_clippy.toml` |
 
-The message names the port kind to declare in `controllers.yaml`. An `allow` line in the code does not hide the call. A driver may still use sockets, the terminal and a pause such as `tokio::time::sleep`. Test code may call every function. A crate with an adapter for Windows gets the same run for the target `x86_64-pc-windows-gnu`, because the normal run leaves the code of this adapter out.
+The message names the port kind to declare in `controllers.yaml`. An `allow` line in the code does not hide the call. The compiler flag `--cap-lints=allow` would hide every call, so the check refuses this flag by name in a variable such as `RUSTFLAGS` and in each `.cargo/config.toml` that cargo reads. A loaded file outside of `src` follows the strict rule of `src/util`. A call that comes out of a macro of a dependency follows the rule of the layer that uses the macro. A driver may still use sockets, the terminal and a pause such as `tokio::time::sleep`. Test code may call every function. A crate with an adapter for Windows gets the same run for the target `x86_64-pc-windows-gnu`, because the normal run leaves the code of this adapter out.
 
 ## Files that the compiler loads
 
