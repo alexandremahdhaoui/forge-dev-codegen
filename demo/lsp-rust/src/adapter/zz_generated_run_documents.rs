@@ -21,7 +21,7 @@ use rust_lsp_common::types::node::Node;
 use rust_lsp_common::types::schema::Kind;
 use rust_lsp_common::util::wording;
 
-pub const OPENAPI: &str = "# Copyright 2026 Alexandre Mahdhaoui\n#\n# Licensed under the Apache License, Version 2.0 (the \"License\");\n# you may not use this file except in compliance with the License.\n# You may obtain a copy of the License at\n#\n#     http://www.apache.org/licenses/LICENSE-2.0\n#\n# Unless required by applicable law or agreed to in writing, software\n# distributed under the License is distributed on an \"AS IS\" BASIS,\n# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n# See the License for the specific language governing permissions and\n# limitations under the License.\n\nopenapi: 3.0.3\ninfo:\n  title: Files of the demo tool menu\n  version: 1.0.0\npaths: {}\ncomponents:\n  schemas:\n    Spec:\n      type: object\n      description: The empty engine configuration that forge-dev reads from each document. No part of the menu.\n      properties: {}\n    Menu:\n      type: object\n      required:\n        - dishes\n      properties:\n        dishes:\n          type: object\n          description: All dishes by their name\n          x-defines: dish\n          additionalProperties:\n            $ref: \"#/components/schemas/Dish\"\n    Dish:\n      type: object\n      properties:\n        minutes:\n          type: integer\n          minimum: 1\n          description: Time to cook the dish\n        course:\n          type: string\n          enum:\n            - starter\n            - main\n            - dessert\n          description: Place in the meal\n        hot:\n          type: boolean\n          description: Served hot\n    Week:\n      type: object\n      properties:\n        monday:\n          type: string\n          x-refers: dish\n          description: Dish of the first day\n        cook:\n          type: string\n          x-refers: guest\n          description: Guest who cooks\n";
+pub const OPENAPI: &str = "# Copyright 2026 Alexandre Mahdhaoui\n#\n# Licensed under the Apache License, Version 2.0 (the \"License\");\n# you may not use this file except in compliance with the License.\n# You may obtain a copy of the License at\n#\n#     http://www.apache.org/licenses/LICENSE-2.0\n#\n# Unless required by applicable law or agreed to in writing, software\n# distributed under the License is distributed on an \"AS IS\" BASIS,\n# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n# See the License for the specific language governing permissions and\n# limitations under the License.\n\nopenapi: 3.0.3\ninfo:\n  title: Files of the demo tool menu\n  version: 1.0.0\npaths: {}\ncomponents:\n  schemas:\n    Spec:\n      type: object\n      description: The empty engine configuration that forge-dev reads from each document. No part of the menu.\n      properties: {}\n    Menu:\n      type: object\n      required:\n        - dishes\n      properties:\n        dishes:\n          type: object\n          description: All dishes by their name\n          x-defines: dish\n          additionalProperties:\n            $ref: \"#/components/schemas/Dish\"\n        drinks:\n          type: array\n          description: Drinks in the order of the menu\n          items:\n            $ref: \"#/components/schemas/Drink\"\n    Drink:\n      description: One drink. The key kind picks the schema.\n      oneOf:\n        - $ref: \"#/components/schemas/Juice\"\n        - $ref: \"#/components/schemas/Tea\"\n      discriminator:\n        propertyName: kind\n    Juice:\n      type: object\n      required:\n        - kind\n        - fruit\n      properties:\n        kind:\n          type: string\n          description: Kind of the drink\n        fruit:\n          type: string\n          description: Fruit of the juice\n    Tea:\n      type: object\n      required:\n        - kind\n        - minutes\n      properties:\n        kind:\n          type: string\n          description: Kind of the drink\n        minutes:\n          type: integer\n          description: Time in the hot water\n    Dish:\n      type: object\n      properties:\n        minutes:\n          type: integer\n          minimum: 1\n          description: Time to cook the dish\n        course:\n          type: string\n          enum:\n            - starter\n            - main\n            - dessert\n          description: Place in the meal\n        hot:\n          type: boolean\n          description: Served hot\n    Week:\n      type: object\n      properties:\n        monday:\n          type: string\n          x-refers: dish\n          description: Dish of the first day\n        cook:\n          type: string\n          x-refers: guest\n          description: Guest who cooks\n";
 
 pub struct WrongValue {
     pub place: Place,
@@ -153,10 +153,39 @@ impl FromNode for crate::types::dish::Dish {
     }
 }
 
+impl FromNode for crate::types::drink::Drink {
+    fn from_node(node: &Node) -> Result<Self, WrongValue> {
+        match node.get("kind").and_then(Node::text) {
+            Some("Juice") => FromNode::from_node(node).map(Self::Juice),
+            Some("Tea") => FromNode::from_node(node).map(Self::Tea),
+            _ => Err(wrong(node, wording::missing_key("kind"))),
+        }
+    }
+}
+
+impl FromNode for crate::types::juice::Juice {
+    fn from_node(node: &Node) -> Result<Self, WrongValue> {
+        Ok(Self {
+            fruit: field(node, "fruit")?,
+            kind: field(node, "kind")?,
+        })
+    }
+}
+
 impl FromNode for crate::types::menu::Menu {
     fn from_node(node: &Node) -> Result<Self, WrongValue> {
         Ok(Self {
             dishes: field(node, "dishes")?,
+            drinks: field(node, "drinks")?,
+        })
+    }
+}
+
+impl FromNode for crate::types::tea::Tea {
+    fn from_node(node: &Node) -> Result<Self, WrongValue> {
+        Ok(Self {
+            kind: field(node, "kind")?,
+            minutes: field(node, "minutes")?,
         })
     }
 }

@@ -467,6 +467,30 @@ and `x-refers` work across all files of the directory, so a name that no file
 defines is refused. The generator also checks every other schema of the document,
 because the program holds the complete document.
 
+A method can answer the schema that a port of its controller reads. A command can
+then print the content of the files, and nobody describes the fields a second
+time below `types`.
+
+```yaml
+controllers:
+  Archive:
+    ports:
+      - kind: readTypedDocuments
+        spec:
+          directory: archiveDir
+          schema: Menu
+    methods:
+      listMenus:
+        answer:
+          list: Menu
+```
+
+The generator refuses every other schema of the OpenAPI document by name, because
+a program has its own types and shares no type of an API. The input of a method
+and a field of a type below `types` never name a schema. A command with a
+`oneOf` as its answer needs `formatting`, and each place in `columns` must exist
+in every choice.
+
 The crate `rust-lsp-common` checks the files. The language server of `lsp-rust`
 uses the same crate, so an editor and the program show the same message for the
 same content. The two programs differ before the content check. The language

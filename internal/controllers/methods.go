@@ -320,7 +320,7 @@ func (s *Spec) methodOf(name string, raw json.RawMessage, use portkinds.CommandU
 	}
 
 	if d.Answer != nil {
-		answer, err := s.answerOf(d.Answer)
+		answer, err := s.answerOf(d.Answer, use.Schemas)
 		if err != nil {
 			return Method{}, err
 		}
@@ -355,7 +355,7 @@ func (s *Spec) checkMessage(key, name string) error {
 	return nil
 }
 
-func (s *Spec) answerOf(raw json.RawMessage) (Shape, error) {
+func (s *Spec) answerOf(raw json.RawMessage, schemas []string) (Shape, error) {
 	shape, err := shapeOf(raw)
 	if err != nil {
 		return Shape{}, fmt.Errorf("answer: %w", err)
@@ -374,7 +374,16 @@ func (s *Spec) answerOf(raw json.RawMessage) (Shape, error) {
 		return Shape{}, fmt.Errorf("answer is %s, a method answers a name below types, a list of one or boolean", shape)
 	}
 
-	return shape, s.checkMessage("answer", message.Type)
+	if _, own := s.Type(message.Type); own || len(schemas) == 0 {
+		return shape, s.checkMessage("answer", message.Type)
+	}
+
+	if !slices.Contains(schemas, message.Type) {
+		return Shape{}, fmt.Errorf("answer %s is not a type, the types are %s, and the only schemas that a method answers are those that its controller reads from files, here %s",
+			message.Type, s.typeNames(), list(schemas))
+	}
+
+	return shape, nil
 }
 
 func (s *Spec) schemas() map[string]portkinds.Schema {

@@ -60,6 +60,9 @@ controllers:
       listDishes:
         answer:
           list: ServedDish
+      listMenus:
+        answer:
+          list: Menu
   Menu:
     ports:
       - kind: readFile

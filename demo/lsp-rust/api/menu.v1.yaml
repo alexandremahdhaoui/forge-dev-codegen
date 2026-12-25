@@ -34,6 +34,42 @@ components:
           x-defines: dish
           additionalProperties:
             $ref: "#/components/schemas/Dish"
+        drinks:
+          type: array
+          description: Drinks in the order of the menu
+          items:
+            $ref: "#/components/schemas/Drink"
+    Drink:
+      description: One drink. The key kind picks the schema.
+      oneOf:
+        - $ref: "#/components/schemas/Juice"
+        - $ref: "#/components/schemas/Tea"
+      discriminator:
+        propertyName: kind
+    Juice:
+      type: object
+      required:
+        - kind
+        - fruit
+      properties:
+        kind:
+          type: string
+          description: Kind of the drink
+        fruit:
+          type: string
+          description: Fruit of the juice
+    Tea:
+      type: object
+      required:
+        - kind
+        - minutes
+      properties:
+        kind:
+          type: string
+          description: Kind of the drink
+        minutes:
+          type: integer
+          description: Time in the hot water
     Dish:
       type: object
       properties:

@@ -71,6 +71,7 @@ type CommandUse struct {
 	Reads    bool
 	Changes  bool
 	Settings []string
+	Schemas  []string
 }
 
 type Crate struct {
@@ -625,6 +626,10 @@ func (c commandPorts) use() CommandUse {
 	for _, function := range c.functions {
 		use.Reads = use.Reads || function.kind.Undo == ""
 		use.Changes = use.Changes || function.kind.Undo != ""
+
+		if schema := function.schema(); schema != "" {
+			use.Schemas = append(use.Schemas, schema)
+		}
 	}
 
 	return use

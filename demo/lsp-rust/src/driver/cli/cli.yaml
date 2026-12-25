@@ -27,3 +27,11 @@ commands:
     description: Print the guests of the file guests.txt
     calls: Menu.listGuests
     print: "{name}"
+  menus:
+    description: Print the complete earlier menus
+    calls: Archive.listMenus
+    formatting:
+      default: yaml
+      formats:
+        - json
+        - yaml

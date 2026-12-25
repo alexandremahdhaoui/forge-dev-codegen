@@ -32,6 +32,14 @@ provides:
     - calls: Menu.listGuests
       description: Print the guests of the file guests.txt
       name: guests
+    - calls: Archive.listMenus
+      description: Print the complete earlier menus
+      formatting:
+        default: yaml
+        formats:
+        - json
+        - yaml
+      name: menus
     description: Check the dishes and the weeks of a menu
     name: menu
 version: "1"

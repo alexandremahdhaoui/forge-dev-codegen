@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use crate::controller::{ArchiveController, ArchiveControllerImpl, ControllerError};
+use crate::types::menu::Menu;
 use crate::types::served_dish::ServedDish;
 
 impl ArchiveController for ArchiveControllerImpl {
@@ -33,5 +34,11 @@ impl ArchiveController for ArchiveControllerImpl {
                     })
             })
             .collect())
+    }
+
+    fn list_menus(&self) -> Result<Vec<Menu>, ControllerError> {
+        let menus = self.reads.read_typed_documents_in_archive_dir()?;
+
+        Ok(menus.into_iter().map(|menu| menu.document).collect())
     }
 }

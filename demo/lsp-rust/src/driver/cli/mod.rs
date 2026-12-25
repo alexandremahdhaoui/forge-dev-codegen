@@ -96,3 +96,39 @@ impl GuestsDriver {
         Ok(0)
     }
 }
+
+pub struct MenusDriver {
+    controller: Arc<dyn crate::controller::ArchiveController>,
+    formatting: Arc<dyn crate::controller::FormattingController>,
+    screen: Screen,
+}
+
+impl MenusDriver {
+    pub fn new(
+        controller: Arc<dyn crate::controller::ArchiveController>,
+        formatting: Arc<dyn crate::controller::FormattingController>,
+        screen: Screen,
+    ) -> Self {
+        Self {
+            controller,
+            formatting,
+            screen,
+        }
+    }
+
+    pub fn run(&self, format: crate::types::formatting::Format) -> Result<i32, DriverError> {
+        let answer = self
+            .controller
+            .list_menus()
+            .map_err(|error| self.screen.error(Some("running menus"), &error))?;
+
+        let text = self
+            .formatting
+            .formatted(self.screen.without_secrets(answer.into()), format)
+            .map_err(|error| self.screen.error(Some("running menus"), &error))?;
+
+        self.screen.print_formatted(&text)?;
+
+        Ok(0)
+    }
+}

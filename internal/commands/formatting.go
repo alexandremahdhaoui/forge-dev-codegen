@@ -174,41 +174,51 @@ func checkColumns(f cellmanifest.Formatting) error {
 }
 
 func checkPlace(item controllers.Type, column cellmanifest.Column, program controllers.Spec) error {
-	refused := func(format string, values ...any) error {
-		return fmt.Errorf("the column %s reads %s, and %s", column.Name, column.Value, fmt.Sprintf(format, values...))
-	}
-
-	place := column.Place()
-	holder := item
-
-	for i, name := range place {
-		field, exists := holder.Field(name)
-		if !exists {
-			return refused("%s has no field %q, the fields are %s", holder.Name, name, holder.FieldNames())
-		}
-
-		if i == len(place)-1 {
-			if !hasOneValue(field.Shape, program) {
-				return refused("%s.%s has the type %s, a column shows one value", holder.Name, name, field.Shape)
-			}
-
-			return nil
-		}
-
-		shape := field.Shape
-		for shape.Kind == controllers.Optional {
-			shape = *shape.Item
-		}
-
-		below, _ := program.Type(shape.Type)
-		if shape.Kind != controllers.Named || below.IsEnum() {
-			return refused("%s.%s has the type %s, which has no field %q", holder.Name, name, field.Shape, place[i+1])
-		}
-
-		holder = below
+	if err := checkField(item, column.Place(), program); err != nil {
+		return fmt.Errorf("the column %s reads %s, and %w", column.Name, column.Value, err)
 	}
 
 	return nil
+}
+
+func checkField(holder controllers.Type, place []string, program controllers.Spec) error {
+	for _, choice := range holder.Choices {
+		chosen, _ := program.Type(choice.Type)
+		if err := checkField(chosen, place, program); err != nil {
+			return err
+		}
+	}
+
+	if len(holder.Choices) > 0 {
+		return nil
+	}
+
+	name := place[0]
+
+	field, exists := holder.Field(name)
+	if !exists {
+		return fmt.Errorf("%s has no field %q, the fields are %s", holder.Name, name, holder.FieldNames())
+	}
+
+	if len(place) == 1 {
+		if !hasOneValue(field.Shape, program) {
+			return fmt.Errorf("%s.%s has the type %s, a column shows one value", holder.Name, name, field.Shape)
+		}
+
+		return nil
+	}
+
+	shape := field.Shape
+	for shape.Kind == controllers.Optional {
+		shape = *shape.Item
+	}
+
+	below, _ := program.Type(shape.Type)
+	if shape.Kind != controllers.Named || below.IsEnum() {
+		return fmt.Errorf("%s.%s has the type %s, which has no field %q", holder.Name, name, field.Shape, place[1])
+	}
+
+	return checkField(below, place[1:], program)
 }
 
 func exampleDefault(formats []string) string {
@@ -250,6 +260,15 @@ func typesBelow(t controllers.Type, program controllers.Spec, found []controller
 	}
 
 	found = append(found, t)
+
+	for _, choice := range t.Choices {
+		chosen, _ := program.Type(choice.Type)
+
+		var err error
+		if found, err = typesBelow(chosen, program, found); err != nil {
+			return nil, err
+		}
+	}
 
 	for _, f := range t.Fields {
 		if f.Secret {

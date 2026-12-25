@@ -112,10 +112,17 @@ impl {{ .Pascal }}Driver {
 
 use crate::types::formatting::Data;
 {{ range .Formatted }}
-impl From<crate::types::{{ .Snake }}::{{ .Name }}> for Data {
-    fn from(value: crate::types::{{ .Snake }}::{{ .Name }}) -> Self {
+{{- $type := printf "crate::types::%s::%s" .Snake .Name }}
+impl From<{{ $type }}> for Data {
+    fn from(value: {{ $type }}) -> Self {
 {{- if .IsEnum }}
         Self::Text(value.as_str().to_string())
+{{- else if .Choices }}
+        match value {
+{{- range .Choices }}
+            {{ $type }}::{{ .Variant }}(chosen) => chosen.into(),
+{{- end }}
+        }
 {{- else }}
         Self::record([
 {{- range .Fields }}

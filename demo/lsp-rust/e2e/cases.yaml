@@ -86,6 +86,46 @@ dishes_prints_only_the_names:
       soup
       stew
       salad
+menus_prints_the_type_that_the_program_reads_with_each_kind_of_drink:
+  files:
+    archiveDir/june.yaml: |
+      dishes:
+        soup:
+          hot: true
+      drinks:
+        - kind: Tea
+          minutes: 4
+        - kind: Juice
+          fruit: apple
+  run:
+    - menus
+  expect:
+    stdout: |
+      - dishes:
+          soup:
+            hot: true
+        drinks:
+        - kind: Tea
+          minutes: 4
+        - fruit: apple
+          kind: Juice
+menus_prints_json_and_leaves_out_a_key_without_a_value:
+  files:
+    archiveDir/june.yaml: |
+      dishes:
+        soup: {}
+  run:
+    - menus
+    - --output=json
+  expect:
+    stdout: |
+      [
+        {
+          "dishes": {
+            "soup": {}
+          }
+        }
+      ]
 dishes_refuses_a_wrong_menu_before_the_controller_runs:
   files:
     archiveDir/menu.yaml: |

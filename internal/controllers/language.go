@@ -46,11 +46,19 @@ func (l Language) Read(rootDir string) (Spec, error) {
 		return Spec{}, fmt.Errorf("reading %s: %w", File, err)
 	}
 
-	return l.Parse(doc)
+	return l.read(doc, func() (string, error) { return openAPIOf(rootDir) })
 }
 
 func (l Language) Parse(doc []byte) (Spec, error) {
+	return l.read(doc, func() (string, error) { return "", nil })
+}
+
+func (l Language) read(doc []byte, openAPI func() (string, error)) (Spec, error) {
 	s, err := l.parse(doc)
+	if err == nil {
+		err = s.readDocumentTypes(openAPI)
+	}
+
 	if err != nil {
 		return Spec{}, refusal.In(refusal.Controllers, fmt.Errorf("reading %s: %w", File, err))
 	}
