@@ -444,9 +444,6 @@ interface `TicketStore`:
   subscriber ends. The feed keeps every event in memory until the subscriber
   reads it, without a limit.
 
-Each write is saved on its own. When a method writes into two stores and then
-returns an error, the rows from before the error stay. A Rust program undoes them.
-
 Each method of a controller runs in one transaction with the same rules as in
 Rust, and the guide of `hexagonal-rust` describes them. When the method returns an
 error or panics, no write is saved and no event goes out. When the method returns
