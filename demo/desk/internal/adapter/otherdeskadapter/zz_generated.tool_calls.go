@@ -532,7 +532,7 @@ func typedAnswer[T any](answer toolAnswer, read func(json.RawMessage) (T, error)
 		content = json.RawMessage(joined)
 	}
 
-	if _, isAnObject := objectOf(content); !isAnObject {
+	if _, isAnObject := objectOf(content); !isAnObject || holdsHalfALetter(content) {
 		return none, answer.wrong(errors.New("it holds no structured content, and its text is no JSON object"))
 	}
 
