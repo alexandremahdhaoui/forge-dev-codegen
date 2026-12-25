@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
@@ -78,12 +79,12 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	d, err := declarationOf(doc, opts.Tool, opts.Description, program)
+	declared, tool, err := commands.OfCell(doc, opts.Tool, opts.Description, program)
 	if err != nil {
 		return nil, fmt.Errorf("reading the commands: %w", err)
 	}
 
-	return emit(viewOf(d.spec, program), layout.Cell, withoutSettings(d.tool, d.own))
+	return emit(viewOf(declared, program), layout.Cell, tool)
 }
 
 func emit(v cellView, cell string, tool cellmanifest.Tool) ([]File, error) {

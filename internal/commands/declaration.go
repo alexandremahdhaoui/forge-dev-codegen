@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package clirust
+package commands
 
 import (
 	"errors"
@@ -77,6 +77,15 @@ func declarationOf(doc []byte, tool, description string, program controllers.Spe
 	d.spec = s
 
 	return d, nil
+}
+
+func OfCell(doc []byte, tool, description string, program controllers.Spec) ([]Command, cellmanifest.Tool, error) {
+	d, err := declarationOf(doc, tool, description, program)
+	if err != nil {
+		return nil, cellmanifest.Tool{}, err
+	}
+
+	return d.spec.Commands, withoutSettings(d.tool, d.own), nil
 }
 
 type Declaration struct {

@@ -23,7 +23,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -90,7 +90,7 @@ func startsTheLanguageServer(command cellmanifest.Command) bool {
 	return command.Name == cellmanifest.CommandLsp && command.Calls == "" && command.Preview == ""
 }
 
-func (c *Case) readEditor(d declaredCase, command cellmanifest.Command, tool clirust.Declaration) error {
+func (c *Case) readEditor(d declaredCase, command cellmanifest.Command, tool commands.Declaration) error {
 	switch {
 	case !startsTheLanguageServer(command):
 		return fmt.Errorf("editor holds steps, and the command %s starts no language server", command.Name)
@@ -119,7 +119,7 @@ func (c *Case) readEditor(d declaredCase, command cellmanifest.Command, tool cli
 	return nil
 }
 
-func stepOf(raw json.RawMessage, tool clirust.Declaration) (Step, error) {
+func stepOf(raw json.RawMessage, tool commands.Declaration) (Step, error) {
 	d, given, err := decodeStep(raw)
 	if err != nil {
 		return Step{}, err
@@ -219,7 +219,7 @@ func checkAnswerKeys(action string, given map[string]bool) error {
 	}
 }
 
-func (s Step) checkForms(tool clirust.Declaration) error {
+func (s Step) checkForms(tool commands.Declaration) error {
 	if s.File != "" {
 		if err := checkPath(s.File, tool); err != nil {
 			return fmt.Errorf("open holds %q, %w", s.File, err)
@@ -265,7 +265,7 @@ func checkFindings(key string, findings []string) error {
 	return nil
 }
 
-func checkTarget(key, target string, tool clirust.Declaration) error {
+func checkTarget(key, target string, tool commands.Declaration) error {
 	found := targetForm.FindStringSubmatch(target)
 	if found == nil {
 		return fmt.Errorf("%s holds %q, a target has the form FILE:LINE:COLUMN-COLUMN, such as \"menuDir/menu.yaml:3:3-7\"", key, target)

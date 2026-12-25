@@ -23,7 +23,7 @@ import (
 
 	document "gopkg.in/yaml.v3"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 )
 
 const openPart = "<REPLACE "
@@ -112,7 +112,7 @@ func scalarsOf(node *document.Node, path string, at place) []scalar {
 	}
 }
 
-func checkTexts(node *document.Node, tool clirust.Declaration) error {
+func checkTexts(node *document.Node, tool commands.Declaration) error {
 	places := []string{}
 
 	for _, key := range tool.Keys {
