@@ -82,7 +82,7 @@ func TestAWrongSpecIsRefusedByName(t *testing.T) {
 		"a pattern for all directories":       {document, menu, "      - \"**/menu.yaml\"\n", "* stands for text inside one name"},
 		"one pattern for two documents":       {document, menu, "      - weeks/*.yaml\n", `documents.week: files names "weeks/*.yaml", and documents.menu names "weeks/*.yaml", so one file can fit both, give each file one document`},
 		"a pattern that covers another one":   {document, menu, "      - weeks/one.yaml\n", `documents.week: files names "weeks/*.yaml", and documents.menu names "weeks/one.yaml", so one file can fit both`},
-		"a pattern with a question mark":      {document, menu, "      - men?.yaml\n", `line 4: documents.menu: files names "men?.yaml", and ? has no meaning in a pattern, only * stands for other text`},
+		"a pattern with a question mark":      {document, menu, "      - men?.yaml\n", `line 18: documents.menu: files names "men?.yaml", and ? has no meaning in a pattern, only * stands for other text`},
 		"a pattern with a list of letters":    {document, menu, "      - men[u].yaml\n", "and [ has no meaning in a pattern"},
 		"a pattern with a list of names":      {document, menu, "      - \"{menu,dish}.yaml\"\n", "and { has no meaning in a pattern"},
 		"a pattern of Windows":                {document, menu, "      - weeks\\a.yaml\n", `and \ has no meaning in a pattern`},
