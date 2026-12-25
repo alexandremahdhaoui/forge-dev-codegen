@@ -219,6 +219,11 @@ wins over the default.
 | `x-secret` | a command that reads the parameter prints the word `hidden` in place of the value, only for `type: string` without `enum` and without `format` |
 | `minLength` | only for a secret, the smallest number of characters, 8 without this key and never less than 8 |
 
+This generator does not read `wiring.yaml`. A name in `x-env` that equals the
+program name and another parameter is therefore refused, for example
+`MEMO_TITLE` beside the parameter `title`, also when `envPrefix` gives the other
+parameter another variable.
+
 A command hides only the secrets that it reads. A command that does not read
 a secret cannot recognize the value of the secret in a text that it prints.
 
