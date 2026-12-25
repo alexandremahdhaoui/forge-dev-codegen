@@ -40,6 +40,11 @@ type story struct {
 	secrets  secrets
 }
 
+type failure struct {
+	title   string
+	reasons []string
+}
+
 type attempt struct {
 	reasons  []string
 	returned values
@@ -53,13 +58,12 @@ func (s Stage) playStory(ctx context.Context, c vectorcase.Case, env map[string]
 
 	defer t.close()
 
-	reasons := []string{}
+	failures := []failure{}
 
 	for i, step := range c.Steps {
 		if found := t.play(ctx, step); len(found) > 0 {
-			reasons = append(reasons, titled(fmt.Sprintf("step %d", i+1), step, s.targetOf(step)))
-			reasons = append(reasons, found...)
-			reasons = append(reasons, laterSteps(i+2, len(c.Steps))...)
+			failures = append(failures, failure{title: titled(fmt.Sprintf("step %d", i+1), step, s.targetOf(step)), reasons: found})
+			failures = append(failures, laterSteps(i+2, len(c.Steps))...)
 
 			break
 		}
@@ -71,17 +75,32 @@ func (s Stage) playStory(ctx context.Context, c vectorcase.Case, env map[string]
 		title := fmt.Sprintf("step %d of cleanup", i+1)
 
 		if missing := t.missing(step); len(missing) > 0 {
-			reasons = append(reasons, titled(title, step, "")+fmt.Sprintf(" did not run, because no step returned {%s}", strings.Join(missing, "} and {")))
+			failures = append(failures, failure{title: titled(title, step, "") + fmt.Sprintf(" did not run, because no step returned {%s}", strings.Join(missing, "} and {"))})
 			continue
 		}
 
 		if found := t.play(ctx, step); len(found) > 0 {
-			reasons = append(reasons, titled(title, step, s.targetOf(step)))
-			reasons = append(reasons, found...)
+			failures = append(failures, failure{title: titled(title, step, s.targetOf(step)), reasons: found})
 		}
 	}
 
-	return t.secrets.hideAll(reasons)
+	return t.report(failures)
+}
+
+func (t *story) report(failures []failure) []string {
+	lines := []string{}
+
+	for _, f := range failures {
+		lines = append(lines, f.title)
+
+		for _, reason := range f.reasons {
+			for line := range strings.SplitSeq(t.secrets.hide(reason), "\n") {
+				lines = append(lines, "    "+strings.TrimPrefix(line, "  "))
+			}
+		}
+	}
+
+	return lines
 }
 
 func titled(title string, step vectorcase.StoryStep, target string) string {
@@ -93,14 +112,14 @@ func titled(title string, step vectorcase.StoryStep, target string) string {
 	return text
 }
 
-func laterSteps(first, last int) []string {
+func laterSteps(first, last int) []failure {
 	switch {
 	case first > last:
 		return nil
 	case first == last:
-		return []string{fmt.Sprintf("  step %d did not run", first)}
+		return []failure{{title: fmt.Sprintf("  step %d did not run", first)}}
 	default:
-		return []string{fmt.Sprintf("  the steps %d to %d did not run", first, last)}
+		return []failure{{title: fmt.Sprintf("  the steps %d to %d did not run", first, last)}}
 	}
 }
 
@@ -144,20 +163,8 @@ func (t *story) play(ctx context.Context, step vectorcase.StoryStep) []string {
 			tried.reasons = append([]string{fmt.Sprintf("%d tries within %s, and the last one gives", tries, step.Within)}, tried.reasons...)
 		}
 
-		return indented(t.secrets.hideAll(tried.reasons))
+		return tried.reasons
 	}
-}
-
-func indented(reasons []string) []string {
-	lines := []string{}
-
-	for _, reason := range reasons {
-		for line := range strings.SplitSeq(reason, "\n") {
-			lines = append(lines, "    "+strings.TrimPrefix(line, "  "))
-		}
-	}
-
-	return lines
 }
 
 func (t *story) try(ctx context.Context, step vectorcase.StoryStep) attempt {

@@ -451,6 +451,88 @@ func TestASecretInsideOfAListStaysHiddenInALaterStep(t *testing.T) {
 	}
 }
 
+func operationOf(t *testing.T, text, name string) apidocument.Operation {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), "api.yaml")
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	d, err := apidocument.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return d.Operations[slices.IndexFunc(d.Operations, func(o apidocument.Operation) bool { return o.Name == name })]
+}
+
+func TestAnAnswerThatTheCaseDoesNotExpectShowsNoSecret(t *testing.T) {
+	withoutSecrets := strings.ReplaceAll(notesDocument, "x-secret: true", "nullable: true")
+
+	for name, test := range map[string]struct {
+		document string
+		status   int
+		text     string
+		want     string
+	}{
+		"a status that the document does not declare": {notesDocument, 500, `{"id":"1","key":"fresh-key"}`, `{"id":"1","key":"a hidden value"}`},
+		"a field that belongs to another answer":      {notesDocument, 422, `{"title":"a","key":"fresh-key"}`, `{"key":"a hidden value","title":"a"}`},
+		"a value deep in an unknown field":            {notesDocument, 500, `{"more":[{"token":{"now":"fresh-key"}}]}`, `{"more":[{"token":"a hidden value"}]}`},
+		"a text beside a document with secrets":       {notesDocument, 500, `fresh-key is wrong`, "a text of 18 bytes, which stays hidden because the document has secrets"},
+		"a text beside a document without secrets":    {withoutSecrets, 500, `the note is wrong`, `"the note is wrong"`},
+		"no text": {notesDocument, 500, "", "empty"},
+	} {
+		s := &story{values: values{}}
+
+		tried := s.compare(&vectorcase.Call{Status: 201}, operationOf(t, test.document, "createNote"), test.status, []byte(test.text))
+		if got := tried.reasons[len(tried.reasons)-1]; got != "the answer is "+test.want {
+			t.Errorf("%s: got %s", name, got)
+		}
+	}
+}
+
+func TestASecretNumberAndAPartOfASecretStayHidden(t *testing.T) {
+	document := strings.Replace(notesDocument, "        keys:\n", "        pins:\n          type: array\n          x-secret: true\n        keys:\n", 1)
+	o := operationOf(t, document, "createNote")
+
+	want := expectedBody(t, "key: \"blue-<any:part>\"\n")
+	s := &story{values: values{}}
+
+	tried := s.compare(&vectorcase.Call{Status: 201, Body: want}, o, 201, []byte(`{"key":"blue-key","pins":[{"now":4711}]}`))
+	if len(tried.reasons) != 0 || tried.returned["part"] != "key" {
+		t.Fatalf("the step returns %v and says %v", tried.returned, tried.reasons)
+	}
+
+	if got := s.secrets.hide("the key 4711 is blue-key"); got != "the a hidden value a hidden value is a hidden value" {
+		t.Errorf("got %s", got)
+	}
+}
+
+func TestALongAnswerNeverEndsInsideOfASecret(t *testing.T) {
+	s := &story{secrets: secrets{"blue-key"}}
+
+	for length := range 20 {
+		if got := s.shortened(strings.Repeat("a", largestQuote-length) + "blue-key"); strings.Contains(got, "ab") {
+			t.Fatalf("the answer ends with %s", got[largestQuote-20:])
+		}
+	}
+}
+
+func TestAReportHidesASecretThatOnlyALaterStepShows(t *testing.T) {
+	s, _, env := storyStage(t, oneStep("program:\n  - echo\n  - blue-key\nexpect:\n  stdout: a")+`  cleanup:
+    - call: createNote
+      input:
+        text: bread
+      expect:
+        status: 201
+`)
+
+	if got := playedStory(t, s, env); !strings.Contains(got, "stdout is \"a hidden value\\n\"") || strings.Contains(got, "blue-key") {
+		t.Fatalf("got\n%s", got)
+	}
+}
+
 func TestASecretIsHiddenInEveryFormOfAText(t *testing.T) {
 	s := secrets{"a", "a \"b\"<\n/é"}
 
@@ -584,19 +666,8 @@ func TestEachValueOfTheInputTravelsInOnePlace(t *testing.T) {
 }
 
 func TestANameOfThePathAndOfTheBodyGetsTheValueInBothPlaces(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "api.yaml")
 	text := strings.Replace(notesDocument, "    get:\n", "    put:\n      operationId: putNote\n      requestBody:\n        content:\n          application/json:\n            schema:\n              $ref: \"#/components/schemas/Note\"\n    get:\n", 1)
-
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	d, err := apidocument.Read(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	put := d.Operations[slices.IndexFunc(d.Operations, func(o apidocument.Operation) bool { return o.Name == "putNote" })]
+	put := operationOf(t, text, "putNote")
 
 	r, err := requestOf(&vectorcase.Call{Input: map[string]any{"id": "a", "text": "bread"}}, put, values{})
 	if got, want := r.path+" "+string(r.body), `/notes/a {"id":"a","text":"bread"}`; got != want || err != nil {

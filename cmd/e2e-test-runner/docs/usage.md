@@ -237,6 +237,12 @@ remembers the value of each marked field, in a request and in an answer, and
 writes "a hidden value" in its place everywhere in the report. The report
 therefore also hides the value in the output of a program and in an address.
 
+A mark hides every value below the marked field. The name of a marked field
+stays secret in the whole document, so a field with the same name is hidden in an
+answer that the document does not declare. When a document has a mark, the runner
+reports only the size of an answer that is no JSON. The runner also hides the
+part of a secret that a mark such as `Bearer <any:token>` returns.
+
 The runner does not know which values of the test environment are secrets. Do not
 print such a value in a step.
 

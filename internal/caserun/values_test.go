@@ -65,13 +65,19 @@ func TestAnInputKeepsTheTypeOfItsValue(t *testing.T) {
 	}
 }
 
-func comparedWith(t *testing.T, want, got string) (values, string) {
+func expectedBody(t *testing.T, text string) *document.Node {
 	t.Helper()
 
 	var root document.Node
-	if err := document.Unmarshal([]byte(want), &root); err != nil {
+	if err := document.Unmarshal([]byte(text), &root); err != nil {
 		t.Fatal(err)
 	}
+
+	return root.Content[0]
+}
+
+func comparedWith(t *testing.T, want, got string) (values, string) {
+	t.Helper()
 
 	decoder := json.NewDecoder(strings.NewReader(got))
 	decoder.UseNumber()
@@ -82,15 +88,16 @@ func comparedWith(t *testing.T, want, got string) (values, string) {
 	}
 
 	b := body{known: values{"id": "a5", "count": json.Number("5")}, returned: values{}}
-	b.compare("body", root.Content[0], held, apidocument.Schema{})
+	b.compare("body", expectedBody(t, want), held, apidocument.Schema{})
 
 	return b.returned, strings.Join(b.differences, "\n")
 }
 
 func TestABodyComparesOnlyTheNamedFieldsAndKeepsTheirTypes(t *testing.T) {
-	const answer = `{"big":9007199254740993,"half":0.5,"id":"a5","list":[1,"b"],"no":null,"text":"5","yes":true,"deep":{"uuid":"` + aUUID + `"}}`
+	const answer = `{"big":9007199254740993,"five":5,"half":0.5,"id":"a5","list":[1,"b"],"no":null,"text":"5","yes":true,"deep":{"uuid":"` + aUUID + `"}}`
 
 	returned, differences := comparedWith(t, `big: 9007199254740993
+five: 5.0
 half: 0.50
 id: "{id}"
 list:
@@ -118,7 +125,7 @@ deep:
 		`line 1: body.no is null, the case expects "<any>"`:                       "no: <any>",
 		`line 1: body.text is "5", the case expects "a5"`:                         `text: "{id}"`,
 		`line 2: body.text is "5", the case expects 5`:                            "yes: true\ntext: \"{count}\"",
-		"line 1: body.title is missing, the answer holds big, deep, half, id,":    "title: a",
+		"line 1: body.title is missing, the answer holds big, deep, five, half,":  "title: a",
 		"line 2: body.list holds 2 values, the case expects 1":                    "list:\n  - 1",
 		`line 2: body.id is "a5", the case expects a list`:                        "id:\n  - 1",
 		`line 2: body.id is "a5", the case expects an object`:                     "id:\n  a: 1",

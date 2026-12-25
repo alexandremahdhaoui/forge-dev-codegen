@@ -39,25 +39,17 @@ func (s *secrets) remember(held any, schema apidocument.Schema) {
 		for name, entry := range typed {
 			s.remember(entry, schema.Field(name))
 		}
-	}
-
-	if schema.IsSecret() {
-		s.add(held)
+	default:
+		if schema.IsSecret() {
+			s.add(held)
+		}
 	}
 }
 
 func (s *secrets) add(held any) {
-	switch typed := held.(type) {
-	case []any:
-		for _, entry := range typed {
-			s.add(entry)
-		}
-	case map[string]any:
-		for _, entry := range typed {
-			s.add(entry)
-		}
+	switch held.(type) {
 	case string, json.Number:
-		if text := fmt.Sprint(typed); text != "" && !slices.Contains(*s, text) {
+		if text := fmt.Sprint(held); text != "" && !slices.Contains(*s, text) {
 			*s = append(*s, text)
 		}
 	}
@@ -93,13 +85,4 @@ func (s *secrets) hide(text string) string {
 	}
 
 	return strings.NewReplacer(pairs...).Replace(text)
-}
-
-func (s *secrets) hideAll(reasons []string) []string {
-	hidden := make([]string, 0, len(reasons))
-	for _, reason := range reasons {
-		hidden = append(hidden, s.hide(reason))
-	}
-
-	return hidden
 }

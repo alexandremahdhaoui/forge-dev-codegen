@@ -39,6 +39,8 @@ type Operation struct {
 	Parameters []Parameter
 	Body       *Schema
 	Answers    []Answer
+
+	reader *reader
 }
 
 type Parameter struct {
@@ -55,8 +57,9 @@ type Answer struct {
 }
 
 type Schema struct {
-	reader *reader
-	nodes  []*yaml.Node
+	reader   *reader
+	nodes    []*yaml.Node
+	isSecret bool
 }
 
 const anyOtherStatus = "default"
@@ -64,8 +67,10 @@ const anyOtherStatus = "default"
 var methods = []string{"delete", "get", "head", "options", "patch", "post", "put", "trace"}
 
 type reader struct {
-	root     *yaml.Node
-	mistakes []error
+	root         *yaml.Node
+	mistakes     []error
+	secretNames  []string
+	holdsSecrets bool
 }
 
 func Read(path string) (Document, error) {
@@ -84,7 +89,7 @@ func Read(path string) (Document, error) {
 	if len(root.Content) > 0 {
 		r := &reader{root: root.Content[0]}
 		d.Operations = r.operations()
-		r.checkReferences(r.root)
+		r.visit(r.root)
 
 		if err := errors.Join(r.mistakes...); err != nil {
 			return Document{}, fmt.Errorf("reading the API document %s: %w", path, err)
@@ -135,7 +140,7 @@ func (r *reader) operations() []Operation {
 }
 
 func (r *reader) operation(method pair, item *yaml.Node) Operation {
-	o := Operation{Name: textOf(entry(method.value, "operationId")), Method: strings.ToUpper(method.key.Value), Line: method.key.Line}
+	o := Operation{reader: r, Name: textOf(entry(method.value, "operationId")), Method: strings.ToUpper(method.key.Value), Line: method.key.Line}
 
 	for _, list := range []*yaml.Node{entry(item, "parameters"), entry(method.value, "parameters")} {
 		if list == nil {
@@ -145,7 +150,12 @@ func (r *reader) operation(method pair, item *yaml.Node) Operation {
 		for _, declared := range list.Content {
 			declared = r.resolved(declared)
 			schema := Schema{reader: r, nodes: []*yaml.Node{declared, entry(declared, "schema")}}
-			o.Parameters = append(o.Parameters, Parameter{Name: textOf(entry(declared, "name")), In: textOf(entry(declared, "in")), IsSecret: schema.IsSecret()})
+			parameter := Parameter{Name: textOf(entry(declared, "name")), In: textOf(entry(declared, "in")), IsSecret: schema.IsSecret()}
+			o.Parameters = append(o.Parameters, parameter)
+
+			if parameter.IsSecret {
+				r.secretNames = append(r.secretNames, parameter.Name)
+			}
 		}
 	}
 
@@ -171,11 +181,19 @@ func (r *reader) bodyOf(holder *yaml.Node) *Schema {
 	return nil
 }
 
-func (r *reader) checkReferences(node *yaml.Node) {
+func (r *reader) visit(node *yaml.Node) {
 	r.resolved(node)
 
+	r.holdsSecrets = r.holdsSecrets || isMarkedAsSecret(node)
+
+	for _, field := range entriesOf(entry(node, "properties")) {
+		if (Schema{reader: r, nodes: []*yaml.Node{field.value}}).IsSecret() {
+			r.secretNames = append(r.secretNames, field.key.Value)
+		}
+	}
+
 	for _, below := range node.Content {
-		r.checkReferences(below)
+		r.visit(below)
 	}
 }
 
@@ -253,6 +271,16 @@ func (o Operation) AnswerOf(status int) (Answer, bool) {
 	return Answer{}, false
 }
 
+func (o Operation) SchemaOf(status int) Schema {
+	if answer, isDeclared := o.AnswerOf(status); isDeclared && answer.Body != nil {
+		return *answer.Body
+	}
+
+	return Schema{reader: o.reader}
+}
+
+func (o Operation) MayTextHoldASecret() bool { return o.reader != nil && o.reader.holdsSecrets }
+
 func (o Operation) FieldsOfTheBody() []string {
 	if o.Body == nil {
 		return nil
@@ -291,7 +319,7 @@ func (s Schema) parts() []*yaml.Node {
 }
 
 func (s Schema) below(find func(part *yaml.Node) *yaml.Node) Schema {
-	found := Schema{reader: s.reader}
+	found := Schema{reader: s.reader, isSecret: s.IsSecret()}
 
 	for _, part := range s.parts() {
 		if node := find(part); node != nil {
@@ -332,12 +360,14 @@ func (s Schema) Required() []string {
 }
 
 func (s Schema) Field(name string) Schema {
-	declared := s.below(func(part *yaml.Node) *yaml.Node { return entry(entry(part, "properties"), name) })
-	if len(declared.nodes) > 0 {
-		return declared
+	field := s.below(func(part *yaml.Node) *yaml.Node { return entry(entry(part, "properties"), name) })
+	if len(field.nodes) == 0 {
+		field = s.below(func(part *yaml.Node) *yaml.Node { return entry(part, "additionalProperties") })
 	}
 
-	return s.below(func(part *yaml.Node) *yaml.Node { return entry(part, "additionalProperties") })
+	field.isSecret = field.isSecret || s.reader != nil && slices.Contains(s.reader.secretNames, name)
+
+	return field
 }
 
 func (s Schema) Item() Schema {
@@ -345,8 +375,10 @@ func (s Schema) Item() Schema {
 }
 
 func (s Schema) IsSecret() bool {
-	return slices.ContainsFunc(s.parts(), func(part *yaml.Node) bool { return textOf(entry(part, "x-secret")) == "true" })
+	return s.isSecret || slices.ContainsFunc(s.parts(), isMarkedAsSecret)
 }
+
+func isMarkedAsSecret(node *yaml.Node) bool { return textOf(entry(node, "x-secret")) == "true" }
 
 type pair struct{ key, value *yaml.Node }
 

@@ -219,7 +219,7 @@ func checkInput(input map[string]any, o apidocument.Operation) error {
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(input)) {
-		if slices.Contains(fields, name) || !slices.Contains(known, name) {
+		if !slices.Contains(known, name) {
 			if err := checkValue("input."+name, input[name], o.Body.Field(name)); err != nil {
 				return err
 			}

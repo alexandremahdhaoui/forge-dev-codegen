@@ -35,6 +35,7 @@ const hiddenValue = "a hidden value"
 type body struct {
 	known       values
 	returned    values
+	secrets     *secrets
 	differences []string
 }
 
@@ -53,6 +54,12 @@ func (b *body) compare(at string, want *document.Node, got any, schema apidocume
 	default:
 		if !b.holds(want, got) {
 			b.differs(want, "%s is %s, the case expects %s", at, shownValue(got, schema), b.shownExpectation(want))
+		}
+
+		if schema.IsSecret() {
+			for _, mark := range vectorcase.Mark.FindAllStringSubmatch(want.Value, -1) {
+				b.secrets.add(b.returned[mark[2]])
+			}
 		}
 	}
 }

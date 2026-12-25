@@ -174,13 +174,7 @@ func (t *story) failed(ctx context.Context, err error) error {
 }
 
 func (t *story) compare(call *vectorcase.Call, o apidocument.Operation, status int, text []byte) attempt {
-	answer, isDeclared := o.AnswerOf(status)
-
-	schema := apidocument.Schema{}
-	if answer.Body != nil {
-		schema = *answer.Body
-	}
-
+	schema := o.SchemaOf(status)
 	decoder := json.NewDecoder(bytes.NewReader(text))
 	decoder.UseNumber()
 
@@ -189,37 +183,44 @@ func (t *story) compare(call *vectorcase.Call, o apidocument.Operation, status i
 	isJSON := decoder.Decode(&held) == nil && !decoder.More()
 	t.secrets.remember(held, schema)
 
-	b := body{known: t.values, returned: values{}}
+	b := body{known: t.values, returned: values{}, secrets: &t.secrets}
 	if isJSON && call.Body != nil {
 		b.compare("body", call.Body, held, schema)
+	}
+
+	shown := t.shownText(text, o)
+	if isJSON {
+		shown = t.shortened(shownValue(held, schema))
 	}
 
 	switch {
 	case status != call.Status:
 		return attempt{returned: b.returned, reasons: []string{
-			fmt.Sprintf("the status is %d, the case expects %d", status, call.Status),
-			"the answer is " + t.shownAnswer(text, held, isJSON && isDeclared, schema),
+			fmt.Sprintf("the status is %d, the case expects %d", status, call.Status), "the answer is " + shown,
 		}}
 	case call.Body != nil && !isJSON:
-		return attempt{reasons: []string{fmt.Sprintf("line %d: the answer is no JSON, it is %s", call.Body.Line, t.shownAnswer(text, nil, false, schema))}}
+		return attempt{reasons: []string{fmt.Sprintf("line %d: the answer is no JSON, it is %s", call.Body.Line, shown)}}
 	default:
 		return attempt{reasons: b.differences, returned: b.returned}
 	}
 }
 
-func (t *story) shownAnswer(text []byte, held any, isUnderstood bool, schema apidocument.Schema) string {
-	shown := shownJSON(string(text))
-
+func (t *story) shownText(text []byte, o apidocument.Operation) string {
 	switch {
 	case len(text) == 0:
 		return "empty"
-	case isUnderstood:
-		shown = shownValue(held, schema)
+	case o.MayTextHoldASecret():
+		return fmt.Sprintf("a text of %d bytes, which stays hidden because the document has secrets", len(text))
+	default:
+		return t.shortened(shownJSON(string(text)))
 	}
+}
 
-	if letters := []rune(t.secrets.hide(shown)); len(letters) > largestQuote {
+func (t *story) shortened(shown string) string {
+	letters := []rune(t.secrets.hide(shown))
+	if len(letters) > largestQuote {
 		return string(letters[:largestQuote]) + " and more"
 	}
 
-	return shown
+	return string(letters)
 }
