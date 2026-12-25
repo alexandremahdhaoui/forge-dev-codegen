@@ -265,6 +265,8 @@ var hiddenCodeRe = regexp.MustCompile(strings.Join([]string{
 
 var moduleOfOneTargetRe = regexp.MustCompile(`#\[\s*cfg\s*\(\s*target_os\s*=\s*\)\s*\]\s*(?:pub\s+)?mod\s+\w+\s*;`)
 
+var blockOfTheCheckedTargetRe = regexp.MustCompile(`#\[\s*cfg\s*\(\s*unix\s*\)\s*\]\s*\{`)
+
 func checkNoCodeIsHidden(_ string, files []rustFile) ([]Finding, error) {
 	var findings []Finding
 
@@ -272,6 +274,10 @@ func checkNoCodeIsHidden(_ string, files []rustFile) ([]Finding, error) {
 		code := blankOut(testOnlyRe, file.code)
 		if file.generated && file.path == AdapterDirectory+"/"+moduleFile {
 			code = blankOut(moduleOfOneTargetRe, code)
+		}
+
+		if file.generated && file.layer == rustlayers.Adapter {
+			code = blankOut(blockOfTheCheckedTargetRe, code)
 		}
 
 		for _, found := range namedMatches(hiddenCodeRe, code) {

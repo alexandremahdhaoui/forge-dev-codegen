@@ -55,7 +55,9 @@ type CommandCell struct {
 
 type Parameter struct {
 	Name   string
+	Type   string
 	Format string
+	Enum   bool
 }
 
 type Command struct {

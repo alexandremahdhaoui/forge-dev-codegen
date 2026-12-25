@@ -55,6 +55,8 @@ type portPlan struct {
 	ConfigVar  string
 	Candidates []candidatePlan
 	Names      string
+
+	ReadsSetting bool
 }
 
 type candidatePlan struct {
@@ -572,6 +574,11 @@ func planPort(
 		}
 
 		pp.Candidates = append(pp.Candidates, cp)
+		pp.ReadsSetting = len(byName[name].Adapter.Settings) > 0
+	}
+
+	if pp.ReadsSetting {
+		return pp, nil
 	}
 
 	p.Keys = append(p.Keys, specKey{
@@ -722,6 +729,10 @@ func planCandidate(
 		})
 
 		p.Keys = append(p.Keys, pickedKey(declaredKey(key, fmt.Sprintf("adapter %q", name), declared), ConfigKey(trait), name))
+	}
+
+	for _, field := range sortedKeys(entry.Adapter.Settings) {
+		cp.Fields = append(cp.Fields, fieldPlan{Name: field, Expr: entry.Adapter.Settings[field]})
 	}
 
 	return cp, nil

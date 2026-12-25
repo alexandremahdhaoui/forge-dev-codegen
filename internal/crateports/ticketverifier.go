@@ -37,7 +37,7 @@ func TicketVerifier(adapters []string) (portkinds.Port, error) {
 		resolve = kinds.ResolvePort
 	}
 
-	return resolve(portkinds.Rust, spec, map[string]portkinds.Schema{SubjectType: subject})
+	return resolve(portkinds.Rust, spec, nil, map[string]portkinds.Schema{SubjectType: subject})
 }
 
 func TicketVerifierClientShape(call ClientCall, subject []Assign) ClientShape {

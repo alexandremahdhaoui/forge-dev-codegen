@@ -325,9 +325,12 @@ func TestAPortOfAServerThatBreaksItsKindIsRefusedByName(t *testing.T) {
 		"a clock with a setting of another":    {"{ name: Clock, kind: readClock, adapters: [system], spec: { instant: Instant, span: Span, value: Note } }", `holds the setting value in its spec, the settings of readClock are instant, span`},
 		"a clock with methods":                 {"{ name: Clock, kind: readClock, adapters: [system], methods: [], spec: { instant: Instant, span: Span } }", `"methods"`},
 		"settings without a kind":              {"{ name: Clock, adapters: [system] }", `port "Clock" names no kind and declares more than its name`},
-		"a config value of two fields":         {"{ name: Place, kind: readConfig, adapters: [setting], spec: { value: Note } }", `readConfig port "Place" names value "Note", which holds 2 fields, value is a type that holds one field, a required string`},
-		"a config value that is optional":      {"{ name: Place, kind: readConfig, adapters: [setting], spec: { value: Topic } }", `names value "Topic", whose field "topic" is optional and of type string`},
-		"a config value that is a number":      {"{ name: Place, kind: readConfig, adapters: [setting], spec: { value: Instant } }", `names value "Instant", whose field "millis" is of type integer`},
+		"a text that is optional":              {"{ name: Tokens, kind: verifyToken, adapters: [secret], spec: { subject: Topic } }", `names subject "Topic", whose field "topic" is optional and of type string`},
+		"a setting without a name":             {"{ name: Place, kind: readConfig, adapters: [setting] }", `readConfig port "Place" names no setting in its spec, setting is the name of an entry below settings`},
+		"a setting that nobody declares":       {"{ name: Place, kind: readConfig, adapters: [setting], spec: { setting: place } }", `readConfig port "Place" names setting "place", which is not an entry below settings, the entries are homeDir, noteDir, tags`},
+		"a setting that is a directory":        {"{ name: Place, kind: readConfig, adapters: [setting], spec: { setting: noteDir } }", `names setting "noteDir", which is the path of a directory, a kind with a function such as readFile reads a path`},
+		"a setting that is a list":             {"{ name: Place, kind: readConfig, adapters: [setting], spec: { setting: tags } }", `names setting "tags", which is of type array, a port answers a string, an integer or a boolean`},
+		"the old value of a config port":       {"{ name: Place, kind: readConfig, adapters: [setting], spec: { value: Note } }", `readConfig port "Place" holds the setting value in its spec, the settings of readConfig are setting`},
 		"a verifier without a subject":         {"{ name: Tokens, kind: verifyToken, adapters: [secret] }", `verifyToken port "Tokens" names no subject in its spec, subject is a type that holds at least one field, each a required string`},
 		"a verifier with a number":             {"{ name: Tokens, kind: verifyToken, adapters: [secret], spec: { subject: Span } }", `names subject "Span", whose field "millis" is of type integer`},
 		"a verifier without its key set":       {"{ name: Tokens, kind: verifyToken, adapters: [jwks], spec: { subject: Mail } }", `lists the jwks adapter and names no jwks issuers, issuers is a list of at least one string`},
@@ -340,6 +343,7 @@ func TestAPortOfAServerThatBreaksItsKindIsRefusedByName(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			changed := strings.Replace(program, clock, test.port, 1)
 			changed = strings.Replace(changed, "types:\n", "types:\n  Mail: { email: string }\n  Topic: { topic: { optional: string } }\n", 1)
+			changed = strings.Replace(changed, "settings:\n", "settings:\n  tags:\n    type: array\n    items:\n      type: string\n    default: []\n    description: Tags of a note\n", 1)
 
 			if _, err := controllers.Parse([]byte(changed)); changed == program || err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("the error is %v, want %s", err, test.want)

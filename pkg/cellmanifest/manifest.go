@@ -63,6 +63,7 @@ type Adapter struct {
 	Ports      []string               `json:"ports,omitempty" yaml:"ports,omitempty"`
 	Rpc        string                 `json:"rpc,omitempty" yaml:"rpc,omitempty"`
 	Config     map[string]ConfigField `json:"config,omitempty" yaml:"config,omitempty"`
+	Settings   map[string]string      `json:"-" yaml:"-"`
 }
 
 type Port struct {

@@ -1,31 +1,27 @@
 {{- define "setting" -}}
 {{ .Header }}
-{{ $p := .Port }}{{ $a := .Adapter }}{{ $value := .Spec.value }}
-use {{ .CratePath }}port::{{ $p.Snake }}::{{ "{" }}{{ $p.Name }}, {{ $p.Error }}{{ "}" }};
-use {{ .CratePath }}types::{{ $value.Snake }}::{{ $value.Name }};
+{{ $p := .Port }}{{ $a := .Adapter }}{{ $setting := .Spec.setting }}
+use {{ .CratePath }}port::{{ $p.Snake }}::{{ $p.Name }};
 
-#[derive(Default)]
 pub struct {{ $a.Config }} {
-    pub {{ $value.Field }}: String,
+    pub setting: {{ $setting.Rust }},
 }
 
 pub struct {{ $a.Struct }} {
-    value: {{ $value.Name }},
+    setting: {{ $setting.Rust }},
 }
 
 impl {{ $a.Struct }} {
     pub fn new(config: {{ $a.Config }}) -> Self {
         Self {
-            value: {{ $value.Name }} {
-                {{ $value.Field }}: config.{{ $value.Field }},
-            },
+            setting: config.setting,
         }
     }
 }
 
 impl {{ $p.Name }} for {{ $a.Struct }} {
-    fn get(&self) -> Result<{{ $value.Name }}, {{ $p.Error }}> {
-        Ok(self.value.clone())
+    fn get(&self) -> {{ $setting.Rust }} {
+        self.setting{{ if not $setting.Copy }}.clone(){{ end }}
     }
 }
 {{ end -}}

@@ -197,11 +197,26 @@ func (p *Parameters) OfPorts() []portkinds.Parameter {
 	parameters := []portkinds.Parameter{}
 
 	for _, name := range slices.Sorted(maps.Keys(p.Properties)) {
-		format, _ := p.Properties[name]["format"].(string)
-		parameters = append(parameters, portkinds.Parameter{Name: name, Format: format})
+		property := p.Properties[name]
+		kind, _ := property["type"].(string)
+		format, _ := property["format"].(string)
+
+		parameters = append(parameters, portkinds.Parameter{Name: name, Type: kind, Format: format, Enum: property["enum"] != nil})
 	}
 
 	return parameters
+}
+
+func (s *Spec) SettingsReadBy(controller Controller, functions portkinds.CommandPorts, keys []configgen.Key) []string {
+	names := NamesOf(functions.Command(controller.Name).Settings, keys)
+
+	for _, port := range s.KindPorts {
+		if slices.Contains(controller.Ports, port.Name) {
+			names = append(names, port.SettingNames()...)
+		}
+	}
+
+	return names
 }
 
 func NamesOf(fields []string, keys []configgen.Key) []string {

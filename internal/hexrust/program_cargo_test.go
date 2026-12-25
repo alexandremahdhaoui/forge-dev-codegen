@@ -310,7 +310,15 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 		}
 	}
 
+	changed := start(t, binary, home, "--identity-client-endpoint=here", "--note-limit=3", "--note-is-loud=true",
+		"--note-pause=1500ms", "--note-style=very-timed", "--note-end=!")
+
+	if got, want := changed.ask(t, "read today"), "RAI after 1500 milliseconds!"; got != want {
+		t.Errorf("a controller that reads other settings answers %q, want %q", got, want)
+	}
+
 	for _, refused := range []struct{ argument, want string }{
+		{"--note-limit=many", "note-limit"},
 		{"--chat-store=postgres", `building ChatStore: "postgres" names no adapter, the adapters are chat_memory, chat_sqlite`},
 		{"--ticket-verifier=ticket_verifier_secret", "resolving ticket_verifier_secret_id when ticket_verifier is ticket_verifier_secret"},
 		{"--driver-lines=false", "every driver is disabled, enable at least one of lines, spare"},

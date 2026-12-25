@@ -134,7 +134,7 @@ func (s *spec) addGeneral(keys []configgen.Key, own []string) ([]string, error) 
 	return general, nil
 }
 
-func toolOf(s *spec, description string, keys []configgen.Key, own []string, ports portkinds.CommandPorts, changes bool) (cellmanifest.Tool, error) {
+func toolOf(s *spec, description string, keys []configgen.Key, own []string, ports portkinds.CommandPorts, program controllers.Spec) (cellmanifest.Tool, error) {
 	general, err := s.addGeneral(keys, own)
 	if err != nil {
 		return cellmanifest.Tool{}, err
@@ -153,8 +153,8 @@ func toolOf(s *spec, description string, keys []configgen.Key, own []string, por
 			shown = s.Commands[at]
 		}
 
-		wanted := slices.Concat(shown.Listed, controllers.NamesOf(ports.Command(shown.Controller.Name).Settings, keys))
-		if changes {
+		wanted := slices.Concat(shown.Listed, program.SettingsReadBy(shown.Controller, ports, keys))
+		if program.Changes() {
 			wanted = append(wanted, stateDir)
 		}
 
