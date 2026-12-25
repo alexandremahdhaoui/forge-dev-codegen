@@ -764,19 +764,19 @@ program. Without the key, `binary` in capital letters starts each name. Two
 programs with the same prefix read the same variables:
 
 ```yaml
-binary: golden-rust
-envPrefix: GOLDEN
+binary: memo
+envPrefix: NOTES
 drivers:
   rest:
     enabled: true
 ```
 
-| Name | Without `envPrefix` | With `envPrefix: GOLDEN` |
+| Name | Without `envPrefix` | With `envPrefix: NOTES` |
 |---|---|---|
-| variable of the address | `GOLDEN_RUST_REST_ADDR` | `GOLDEN_REST_ADDR` |
+| variable of the address | `MEMO_REST_ADDR` | `NOTES_REST_ADDR` |
 | flag of the address | `--rest-addr` | `--rest-addr` |
-| program | `golden-rust` | `golden-rust` |
-| config file | `{homeDir}/.config/golden-rust/config.yaml` | `{homeDir}/.config/golden-rust/config.yaml` |
+| program | `memo` | `memo` |
+| config file | `{homeDir}/.config/memo/config.yaml` | `{homeDir}/.config/memo/config.yaml` |
 
 A prefix holds capital letters, digits and underscores, and the first character
 is no digit. The generator adds the underscore between the prefix and the
