@@ -30,6 +30,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/apidocument"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/livecall"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 )
@@ -134,6 +135,8 @@ func (n *notes) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id = fmt.Sprintf("0b0f4b3e-1c1d-4f7e-9a51-%012d", len(n.held)+1)
 		n.held[id] = sent.Text
 		answer(w, 201, fmt.Sprintf(`{"id":%q,"text":%q,"size":%d,"key":"blue-key"}`, id, sent.Text, len(sent.Text)))
+	case id == "moved":
+		http.Redirect(w, r, "/notes/unknown", http.StatusFound)
 	case n.held[id] == "":
 		answer(w, 404, `{"title":"no such note"}`)
 	case r.Method == http.MethodDelete:
@@ -342,6 +345,13 @@ func TestAStepSaysWhyItFails(t *testing.T) {
 			"call: createNote\ninput:\n  text: bread\nexpect:\n  status: 201\n  body:\n    key: red-key",
 			"    line 9: body.key is \"a hidden value\", the case expects \"red-key\"",
 		},
+		"a value in the place of null": {
+			"call: createNote\ninput:\n  text: bread\nexpect:\n  status: 201\n  body:\n    text: null",
+			"    line 9: body.text is \"bread\", the case expects null",
+		},
+		"an answer that names another address": {
+			"call: getNote\ninput:\n  id: moved\nexpect:\n  status: 404", "    the status is 302, the case expects 404",
+		},
 		"a body where the server sends none": {
 			"call: getNote\ninput:\n  id: a\nexpect:\n  status: 404\n  body:\n    title: gone",
 			"    line 9: body.title is \"no such note\", the case expects \"gone\"",
@@ -374,6 +384,20 @@ func TestAStepSaysWhyItFails(t *testing.T) {
 }
 
 func portIn(address string) string { return address[strings.LastIndex(address, ":")+1:] }
+
+func TestEachValueOfTheInputTravelsInOnePlace(t *testing.T) {
+	o := apidocument.Operation{Method: http.MethodPut, Path: "/notes/{id}", Parameters: []apidocument.Parameter{{Name: "id", In: "path"}}, Body: &apidocument.Schema{}}
+	call := &vectorcase.Call{Input: map[string]any{"id": "a/b?c", "text": "bread"}}
+
+	r, err := requestOf(call, o, values{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := r.address("here:1")+" "+string(r.body), `http://here:1/notes/a%2Fb%3Fc {"text":"bread"}`; got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
 
 func TestAnAddressMayStartWithItsScheme(t *testing.T) {
 	s, _, env := storyStage(t, oneStep("call: getNote\ninput:\n  id: a\nexpect:\n  status: 404"))

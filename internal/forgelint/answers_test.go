@@ -250,6 +250,23 @@ func TestTwoStagesWithOneDocumentCountTogether(t *testing.T) {
 	if findings := findingsIn(t, root); len(findings) != 0 {
 		t.Fatalf("the second stage proves nothing: %+v", findings)
 	}
+
+	if err := os.WriteFile(filepath.Join(root, "go/cases.yaml"), []byte("a:\n  steps:\n"+strings.Replace(lastStepOfTheStory, "404", "200", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if findings := findingsIn(t, root); len(findings) != 1 {
+		t.Fatalf("one missing answer of a document of two stages gives %+v", findings)
+	}
+}
+
+func TestTheProposedStepFollowsTheLastUseInTheStory(t *testing.T) {
+	const firstRead = "        id: a\n      expect:\n        status: 200\n"
+
+	findings := findingsIn(t, serverWith(t, edit{cases, lastStepOfTheStory, ""}, edit{cases, firstRead, firstRead + "    - call: getNote\n      input:\n" + firstRead}))
+	if len(findings) != 1 || !strings.Contains(findings[0].Message, "Add this step to the story a_note in e2e/cases.yaml after the step at line 13,") {
+		t.Fatalf("got %+v", findings)
+	}
 }
 
 func TestAWrongCallStopsTheLinterWithItsPlace(t *testing.T) {
