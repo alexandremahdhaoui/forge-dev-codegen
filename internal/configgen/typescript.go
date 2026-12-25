@@ -78,6 +78,8 @@ var tsFuncs = template.FuncMap{
 			return "readonly string[]"
 		case TypeMap:
 			return "Readonly<Record<string, string>>"
+		case TypeRecords:
+			return "readonly Readonly<Record<" + quoted(k.Fields, " | ") + ", string>>[]"
 		case TypeInt, TypeDuration:
 			return "number"
 		case TypeBool:
@@ -287,7 +289,9 @@ export function load{{pascal .Name}}Config(args: readonly string[]): {{pascal .N
   });
 
 {{range .Resolved}}
-{{- if .Repeats}}
+{{- if .HoldsRecords}}
+  let raw{{pascal .Name}} = file.{{camel .Name}}Entries;
+{{- else if .Repeats}}
 {{- if eq .Type "list"}}
   let raw{{pascal .Name}} = readEntries({{quote .Name}}, {{quote .Flag}}, {{quote .Env}}, flags);
 {{- else}}
@@ -331,7 +335,7 @@ export function load{{pascal .Name}}Config(args: readonly string[]): {{pascal .N
       throw new MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Waits (sources .))}});
     }
 {{- end}}
-    raw{{pascal .Name}} = {{default .}};
+    raw{{pascal .Name}} = {{if .HoldsRecords}}[]{{else}}{{default .}}{{end}};
 {{- end}}
   }
 {{- if eq .Type "enum"}}
@@ -414,6 +418,9 @@ type ConfigFile = {
   readonly texts: Map<string, string>;
   readonly lists: Map<string, string[]>;
   readonly maps: Map<string, Record<string, string>>;
+{{- range .InFile}}{{if .HoldsRecords}}
+  {{camel .Name}}Entries?: Record<{{quoted .Fields " | "}}, string>[];
+{{- end}}{{end}}
 };
 
 function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: string{{end}}): ConfigFile {
@@ -511,6 +518,31 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
     return held.items.map(textOf);
   };
 {{- end}}
+{{- if .Records}}
+
+  const recordsOf = <T extends string>(node: Node, fields: readonly T[]): Record<T, string>[] => {
+    const held = heldBy(node);
+    if (!isSeq<Node>(held)) throw at(offsetOf(node), "a list belongs here");
+
+    return held.items.map((entry) => {
+      const found = entriesOf(entry);
+      for (const [name, [key]] of found) {
+        if (!fields.some((field) => field === name)) {
+          throw at(offsetOf(key), ` + "`unknown entry ${JSON.stringify(name)}, the entries are ${fields.join(\", \")}`" + `);
+        }
+      }
+
+      const pairs = fields.map((field) => {
+        const pair = found.get(field);
+        if (pair === undefined) throw at(offsetOf(entry), ` + "`the entry ${JSON.stringify(field)} is missing`" + `);
+
+        return [field, textOf(pair[1])];
+      });
+
+      return Object.fromEntries(pairs) as Record<T, string>;
+    });
+  };
+{{- end}}
 
   for (const [name, [key, value]] of entriesOf(document.contents)) {
     switch (name) {
@@ -524,6 +556,8 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
         file.lists.set(name, listOf(value));
 {{- else if eq .Type "map"}}
         file.maps.set(name, Object.fromEntries([...entriesOf(value)].map(([entry, [, held]]) => [entry, textOf(held)])));
+{{- else if .HoldsRecords}}
+        file.{{camel .Name}}Entries = recordsOf(value, [{{quoted .Fields ", "}}]);
 {{- else}}
         file.texts.set(name, textOf(value));
 {{- end}}

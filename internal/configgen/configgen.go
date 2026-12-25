@@ -118,6 +118,7 @@ func viewOf(b Binary, comment string) map[string]any {
 		"Choices": b.holds(func(k Key) bool { return k.Type == TypeEnum }),
 		"Lists":   b.holds(func(k Key) bool { return k.Type == TypeList }),
 		"Maps":    b.holds(func(k Key) bool { return k.Type == TypeMap }),
+		"Records": b.holds(Key.HoldsRecords),
 		"Repeats": b.holds(Key.Repeats),
 		"Places": b.holds(func(k Key) bool {
 			return k.Type == TypeEnum || k.Repeats() || k.RefusesNothing() || k.ConfigFile && k.Hidden
@@ -126,6 +127,10 @@ func viewOf(b Binary, comment string) map[string]any {
 }
 
 func (k Key) Repeats() bool { return k.Type == TypeList || k.Type == TypeMap }
+
+func (k Key) HoldsRecords() bool { return k.Type == TypeRecords }
+
+func (k Key) Record() string { return rustname.Pascal(k.Name) + "Entry" }
 
 func (k Key) RefusesNothing() bool { return k.Filled && !k.Secret }
 
@@ -152,7 +157,7 @@ func fileNames(keys []Key) string {
 }
 
 func textKeys(keys []Key) string {
-	return fileKeys(slices.DeleteFunc(slices.Clone(keys), Key.Repeats))
+	return fileKeys(slices.DeleteFunc(slices.Clone(keys), func(k Key) bool { return k.Repeats() || k.HoldsRecords() }))
 }
 
 type part struct {

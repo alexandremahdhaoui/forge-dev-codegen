@@ -56,6 +56,10 @@ func fileEntry(k Key) string {
 }
 
 func sources(k Key) string {
+	if k.HoldsRecords() {
+		return "the config file"
+	}
+
 	word := "--" + k.Flag
 	if k.Argument {
 		word = "the argument " + k.Name
@@ -125,6 +129,8 @@ func rustRawType(k Key) string {
 		return "Vec<String>"
 	case TypeMap:
 		return "BTreeMap<String, String>"
+	case TypeRecords:
+		return "Vec<" + k.Record() + ">"
 	default:
 		return "String"
 	}
@@ -546,7 +552,7 @@ where
 }
 {{- end}}
 {{with .Binary}}
-{{- range .Config}}{{if .Values}}{{template "enum" .}}{{end}}{{end}}
+{{- range .Config}}{{if .Values}}{{template "enum" .}}{{else if .HoldsRecords}}{{template "record" .}}{{end}}{{end}}
 {{- if $.File}}{{template "file" $}}{{end}}
 {{- range .Loaders}}
 /// Config for {{.Doc}}.
@@ -577,9 +583,9 @@ impl {{pascal .Name}}Config {
     pub fn load(args: &[String]) -> Result<Self, ConfigError> {
 {{- if .Config}}
         let mut known: HashMap<&str, bool> = HashMap::new();
-{{- range .Config}}
+{{- range .Config}}{{if .Flag}}
         known.insert({{quote .Flag}}, {{eq (type .) "bool"}});
-{{- end}}
+{{- end}}{{end}}
 
         let flags = parse_flags(args, &known)?;
 {{- else}}
@@ -608,6 +614,8 @@ impl {{pascal .Name}}Config {
             format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, json_list(&self.{{field .Name}})),
 {{- else if eq .Type "map"}}
             format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, json_map(&self.{{field .Name}})),
+{{- else if .HoldsRecords}}
+            format!("{}:[{}]", {{quote (printf "\"%s\"" .Name)}}, self.{{field .Name}}.iter().map({{.Record}}::json).collect::<Vec<_>>().join(",")),
 {{- else}}
             format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, self.{{field .Name}}),
 {{- end}}
@@ -655,6 +663,14 @@ impl {{pascal .Name}}Config {
 {{- define "resolve"}}
 {{- $root := .Root}}
 {{- with .Key}}
+{{- if .HoldsRecords}}
+{{- if not .Spare}}
+        let raw_{{snake .Name}} = file.{{field .Name}}.clone()
+{{- if .Required}}.ok_or_else(|| ConfigError::MissingRequired({{quote (printf "%s: set it with %s" .Name (sources .))}}.to_string()))?;
+{{- else}}.unwrap_or_default();
+{{- end}}
+{{- end}}
+{{- else}}
         let from_{{snake .Name}} = Source {
             key: {{quote .Name}},
             flag: {{quote .Flag}},
@@ -720,6 +736,29 @@ impl {{pascal .Name}}Config {
 {{- end}}
 {{- end}}
 {{- end}}
+{{- end}}
+{{- define "record"}}
+#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct {{.Record}} {
+{{- range .Fields}}
+    #[serde(rename = {{quote .}})]
+    pub {{field .}}: String,
+{{- end}}
+}
+
+impl {{.Record}} {
+    fn json(&self) -> String {
+        let pairs = [
+{{- range .Fields}}
+            format!("{}:\"{}\"", {{quote (printf "\"%s\"" .)}}, json_escape(&self.{{field .}})),
+{{- end}}
+        ];
+
+        ["{", &pairs.join(","), "}"].concat()
+    }
+}
+{{end}}
 {{- define "enum"}}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum {{enum .}} {
@@ -761,7 +800,7 @@ struct {{pascal .Binary.Name}}File {
 }
 
 impl {{pascal .Binary.Name}}File {
-    #[allow(clippy::disallowed_methods)]
+    #[allow(clippy::disallowed_methods, clippy::single_element_loop)]
     fn read(path: &str, named: bool{{if .Secrets}}, place: &str{{end}}) -> Result<Self, ConfigError> {
         if path.is_empty() {
             return Ok(Self::default());

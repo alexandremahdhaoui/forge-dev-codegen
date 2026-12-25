@@ -77,6 +77,8 @@ var pyFuncs = template.FuncMap{
 			return "list[str]"
 		case TypeMap:
 			return "dict[str, str]"
+		case TypeRecords:
+			return "list[dict[str, str]]"
 		case TypeInt, TypeDuration:
 			return "int"
 		case TypeBool:
@@ -337,6 +339,29 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
 
         return [text_of(entry) for entry in node.value]
 {{- end}}
+{{- if .Records}}
+
+    def records_of(node: Any, fields: tuple[str, ...]) -> list[dict[str, str]]:
+        if not isinstance(node, yaml.SequenceNode):
+            raise at(node.start_mark, "a list belongs here")
+
+        records = []
+        for entry in node.value:
+            record: dict[str, str] = {}
+            for name, (key, value) in entries_of(entry).items():
+                if name not in fields:
+                    raise at(key.start_mark, f"unknown entry {_shown(name)}, the entries are {', '.join(fields)}")
+
+                record[name] = text_of(value)
+
+            for field in fields:
+                if field not in record:
+                    raise at(entry.start_mark, f"the entry {_shown(field)} is missing")
+
+            records.append(record)
+
+        return records
+{{- end}}
 
     try:
         with open(path, "rb") as opened:
@@ -367,7 +392,7 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
 
     readers = {
 {{- range .InFile}}
-        {{quote (entry .)}}: {{if eq .Type "list"}}list_of{{else if eq .Type "map"}}lambda node: {name: text_of(value) for name, (_, value) in entries_of(node).items()}{{else}}text_of{{end}},
+        {{quote (entry .)}}: {{if eq .Type "list"}}list_of{{else if eq .Type "map"}}lambda node: {name: text_of(value) for name, (_, value) in entries_of(node).items()}{{else if .HoldsRecords}}lambda node: records_of(node, ({{range .Fields}}{{quote .}}, {{end}})){{else}}text_of{{end}},
 {{- end}}
     }
 
@@ -431,7 +456,16 @@ class {{pascal .Name}}Config:
 
         values: dict[str, object] = {}
 {{range .Resolved}}
-{{- if .Repeats}}
+{{- if .HoldsRecords}}
+        records = file.get({{quote (entry .)}})
+        if records is None:
+{{- if .Required}}
+{{- template "missing" .}}
+{{- else}}
+            records = []
+{{- end}}
+        values[{{quote .Name}}] = records
+{{else if .Repeats}}
         {{if eq .Type "list"}}texts{{else}}entries{{end}} = _read_entries({{quote .Name}}, {{quote .Flag}}, {{quote .Env}}, flags)
 {{- if eq .Type "map"}}
         names = None if entries is None else _parse_map(_place_of(flags, {{quote .Flag}}, {{quote .Env}}), {{quote .Name}}, entries)

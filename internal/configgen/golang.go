@@ -100,7 +100,9 @@ var goFuncs = template.FuncMap{
 	"flags": func(keys []Key) string {
 		flags := make([]string, 0, len(keys))
 		for _, key := range keys {
-			flags = append(flags, "--"+key.Flag)
+			if key.Flag != "" {
+				flags = append(flags, "--"+key.Flag)
+			}
 		}
 
 		slices.Sort(flags)
@@ -144,7 +146,7 @@ import (
 {{- if .Binary.Config}}
 	"os"
 {{- end}}
-{{- if .Repeats}}
+{{- if or .Repeats .Records}}
 	"slices"
 {{- end}}
 {{- if .NeedStrconv}}
@@ -168,12 +170,20 @@ var ErrMissingRequired = fmt.Errorf("required config key has no value")
 
 // ErrUnknownFlag is returned when argv holds a flag the spec does not declare.
 var ErrUnknownFlag = fmt.Errorf("unknown flag")
-{{range $loader := .Binary.Loaders}}
+{{range .Binary.Config}}{{if .HoldsRecords}}
+// {{.Record}} is one entry of {{.Name}}.
+type {{.Record}} struct {
+{{- range .Fields}}
+	{{pascal .}} string ` + "`json:{{quote .}}`" + `
+{{- end}}
+}
+{{end}}{{end}}
+{{- range $loader := .Binary.Loaders}}
 // {{pascal .Name}}Config is the config for {{.Doc}}.
 type {{pascal .Name}}Config struct {
 {{- range .Config}}
 	// {{field .}} {{if .Spare}}belongs to other commands, and this command only checks its value.{{else}}{{.Doc}}{{end}}
-	{{field .}} {{gotype .Type}} ` + "`json:{{if or .Secret .Spare}}\"-\"{{else}}{{quote .Name}}{{end}}`" + `
+	{{field .}} {{if .HoldsRecords}}[]{{.Record}}{{else}}{{gotype .Type}}{{end}} ` + "`json:{{if or .Secret .Spare}}\"-\"{{else}}{{quote .Name}}{{end}}`" + `
 {{- end}}
 }
 {{- if $.Secrets}}
@@ -206,10 +216,19 @@ func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 	if err != nil {
 		return c, fmt.Errorf("parsing flags: %w", err)
 	}
-{{range .Resolved}}
+{{range .Resolved}}{{if not (and .HoldsRecords .Spare)}}
 	// {{.Name}}
 	{
-{{- if .Repeats}}
+{{- if .HoldsRecords}}
+		c.{{field .}} = file.{{field .}}
+		if c.{{field .}} == nil {
+{{- if .Required}}
+{{- template "missing" .}}
+{{- else}}
+			c.{{field .}} = []{{.Record}}{}
+{{- end}}
+		}
+{{- else if .Repeats}}
 		entries, ok, err := readEntries({{quote .Name}}, {{quote .Flag}}, {{quote .Env}}, flags)
 		if err != nil {
 			return c, err
@@ -346,7 +365,7 @@ func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 {{- end}}
 {{- end}}
 	}
-{{end}}
+{{end}}{{end}}
 	return c, nil
 }
 
@@ -509,6 +528,9 @@ type {{camel .Binary.Name}}File struct {
 	texts map[string]string
 	lists map[string][]string
 	maps  map[string]map[string]string
+{{- range .InFile}}{{if .HoldsRecords}}
+	{{field .}} []{{.Record}}
+{{- end}}{{end}}
 }
 
 func read{{pascal .Binary.Name}}File(path string, named bool{{if .Secrets}}, place string{{end}}) ({{camel .Binary.Name}}File, error) {
@@ -594,6 +616,20 @@ func read{{pascal .Binary.Name}}File(path string, named bool{{if .Secrets}}, pla
 {{- else if eq .Type "map"}}
 		case {{quote (entry .)}}:
 			file.maps[name], err = readTexts(nodes[2*i+1], at)
+{{- else if .HoldsRecords}}
+		case {{quote (entry .)}}:
+			var records []map[string]string
+
+			records, err = readRecords(nodes[2*i+1], at, {{quoted .Fields ", "}})
+			file.{{field .}} = []{{.Record}}{}
+
+			for _, record := range records {
+				file.{{field .}} = append(file.{{field .}}, {{.Record}}{
+{{- range .Fields}}
+					{{pascal .}}: record[{{quote .}}],
+{{- end}}
+				})
+			}
 {{- end}}
 {{- end}}
 {{- with texts .InFile}}
@@ -717,6 +753,51 @@ func readList(node *yaml.Node, at func(*yaml.Node, string) error) ([]string, err
 	}
 
 	return texts, nil
+}
+{{- end}}
+{{- if .Records}}
+
+func readRecords(node *yaml.Node, at func(*yaml.Node, string) error, fields ...string) ([]map[string]string, error) {
+	held := node
+	if node.Kind == yaml.AliasNode {
+		held = node.Alias
+	}
+
+	if held.Kind != yaml.SequenceNode {
+		return nil, at(node, "a list belongs here")
+	}
+
+	records := []map[string]string{}
+
+	for _, entry := range held.Content {
+		names, nodes, err := readMap(entry, at)
+		if err != nil {
+			return nil, err
+		}
+
+		record := map[string]string{}
+
+		for i, name := range names {
+			if !slices.Contains(fields, name) {
+				return nil, at(nodes[2*i], fmt.Sprintf("unknown entry %q, the entries are %s", name, strings.Join(fields, ", ")))
+			}
+
+			record[name], err = readText(nodes[2*i+1], at)
+			if err != nil {
+				return nil, err
+			}
+		}
+
+		for _, field := range fields {
+			if _, found := record[field]; !found {
+				return nil, at(entry, fmt.Sprintf("the entry %q is missing", field))
+			}
+		}
+
+		records = append(records, record)
+	}
+
+	return records, nil
 }
 {{- end}}
 {{- if .Maps}}

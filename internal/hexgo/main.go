@@ -158,6 +158,10 @@ func (w *writer) commandOf(planned hexrust.ProgramCommand, tool cellmanifest.Too
 	}
 
 	for _, key := range planned.Keys {
+		if key.HoldsRecords() {
+			return mainCommand{}, fmt.Errorf("the parameter %s is a list of objects, which only a Rust program supports", key.Name)
+		}
+
 		if key.Secret {
 			c.Secrets = append(c.Secrets, "config."+goname.Exported(key.Name))
 		}

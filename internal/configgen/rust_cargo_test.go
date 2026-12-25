@@ -765,6 +765,43 @@ zones:`+mapOfTexts+`
 	}
 }
 
+func TestEveryLoaderReadsAListOfObjectsFromTheConfigFileOnly(t *testing.T) {
+	t.Parallel()
+
+	const (
+		repositories = "configFile:\n  type: string\n  format: config-file\n  x-env: DEMO_FILE\nrepositories:" + listOfRepositories
+		required     = "      required:\n        - configFile\n        - repositories\n"
+		inFile       = `reading config file "@file": `
+		complete     = "  - namespace: a\n    address: b\n"
+	)
+
+	spec := specOf(repositories) + required
+	bin := buildCrate(t, demoManifest, emptyMain, emitted(t, configgen.LangRust, spec))
+	others := otherLoaders(t, spec, plainMains)
+
+	for _, run := range []demoRun{
+		{
+			name:   "two entries in the order of the file",
+			file:   "repositories:\n  - namespace: b\n    address: \"x\\\"y\"\n  - address: 1.10\n    namespace: a\n",
+			stdout: []string{`"repositories":[{"address":"x\"y","namespace":"b"},{"address":"1.10","namespace":"a"}]`},
+		},
+		{name: "an empty list", file: "repositories: []\n", stdout: []string{`"repositories":[]`}},
+		{name: "a file without the required list", file: "# empty\n", stderr: "resolving repositories: set it with the config file", library: "repositories"},
+		{name: "an unknown key", file: "repositories:\n" + complete + "    adress: c\n", stderr: inFile + "line 4 column 5: unknown field `adress`", library: "column 5: "},
+		{name: "a missing key", file: "repositories:\n  - namespace: a\n", stderr: "missing field `address`", library: `": `},
+		{name: "a key without a value", file: "repositories:\n  - namespace: a\n    address:\n", stderr: inFile + "line 3 column", library: " column"},
+		{name: "a key written twice", file: "repositories:\n" + complete + "    address: c\n", stderr: inFile + "line 4 column 5: duplicate", library: "column 5: "},
+		{name: "a text in place of the list", file: "repositories: a\n", stderr: inFile + "line 1 column 15: ", library: "column 15: "},
+		{name: "a text in place of an entry", file: "repositories:\n  - a\n", stderr: inFile + "line 2 column 5: ", library: "column 5: "},
+		{name: "a flag", args: []string{"--repositories=a"}, stderr: `checking flag "repositories"`, ownWords: true},
+	} {
+		t.Run(run.name, func(t *testing.T) {
+			run.env = []string{"DEMO_FILE=@file"}
+			run.check(t, bin, others)
+		})
+	}
+}
+
 func TestClippyAcceptsALoaderWhoseOnlyKeyIsASecret(t *testing.T) {
 	t.Parallel()
 
