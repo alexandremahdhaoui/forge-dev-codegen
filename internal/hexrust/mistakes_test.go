@@ -75,6 +75,7 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"an adapter described in the wiring":  {wiringFile, "ports ChatStore adapters", "{}", `reading the wiring: unknown key "adapters", the keys are binary, drivers and ports, an entry of ports has the key default`},
 		"a wiring without a binary":           {wiringFile, "binary", "", "binary is empty, it names the binary main lands in"},
 		"a driver that no cell provides":      {wiringFile, "drivers web", "enabled: true", `wiring driver "web": no cell manifest provides a driver with that name, the cells provide lines, spare`},
+		"a driver with the name health":       {wiringFile, "drivers health", "enabled: true", `wiring driver "health": hexagonal-rust writes the driver health itself, it answers /healthz and /readyz, so choose another name`},
 		"a driver that the wiring forgets":    {wiringFile, "drivers lines", "", `cell "lines" provides driver "lines" and the wiring never names it`},
 		"a cell without a generator":          {"src/adapter/identity_client/forge-dev.yaml", "", "", "src/adapter/identity_client/forge-dev.yaml is missing, a listed cell owns its own generator"},
 		"a cell that is not built":            {linesFile, "", "", "src/driver/lines/zz_generated_cell.yaml is missing, build the cell before the root"},

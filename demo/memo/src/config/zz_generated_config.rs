@@ -290,6 +290,8 @@ struct MemoFile {
     api_token: Option<String>,
     #[serde(rename = "driverRest", deserialize_with = "present")]
     driver_rest: Option<String>,
+    #[serde(rename = "healthAddr", deserialize_with = "present")]
+    health_addr: Option<String>,
     #[serde(rename = "memoDir", deserialize_with = "present")]
     memo_dir: Option<String>,
     #[serde(rename = "memoMemoryCapacity", deserialize_with = "present")]
@@ -357,7 +359,7 @@ impl MemoFile {
             }
         }
 
-        let known = ["apiToken", "driverRest", "memoDir", "memoMemoryCapacity", "memoSqlitePath", "memoStore", "mood", "restAddr", "stateDir", "tags", "text", "title"];
+        let known = ["apiToken", "driverRest", "healthAddr", "memoDir", "memoMemoryCapacity", "memoSqlitePath", "memoStore", "mood", "restAddr", "stateDir", "tags", "text", "title"];
 
         let unknown = entries.keys().filter(|entry| !known.contains(&entry.value.as_str()));
 
@@ -980,6 +982,8 @@ impl MemoWriteConfig {
 pub struct MemoServeConfig {
     /// Whether the rest driver starts
     pub driver_rest: bool,
+    /// Address of the health checks /healthz and /readyz
+    pub health_addr: String,
     /// How many memo rows the memory store holds before it refuses a new one
     pub memo_memory_capacity: i64,
     /// The sqlite file the memo store opens
@@ -994,6 +998,7 @@ impl std::fmt::Debug for MemoServeConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MemoServeConfig")
             .field("driver_rest", &self.driver_rest)
+            .field("health_addr", &self.health_addr)
             .field("memo_memory_capacity", &self.memo_memory_capacity)
             .field("memo_sqlite_path", &self.memo_sqlite_path)
             .field("memo_store", &self.memo_store)
@@ -1008,6 +1013,7 @@ impl MemoServeConfig {
         let mut known: HashMap<&str, bool> = HashMap::new();
         known.insert("config-file", false);
         known.insert("driver-rest", true);
+        known.insert("health-addr", false);
         known.insert("home-dir", false);
         known.insert("memo-dir", false);
         known.insert("memo-memory-capacity", false);
@@ -1052,6 +1058,18 @@ impl MemoServeConfig {
         let raw_driver_rest = match raw_driver_rest {
             Some(v) => v,
             None => "true".to_string(),
+        };
+        let from_health_addr = Source {
+            key: "healthAddr",
+            flag: "health-addr",
+            variable: "MEMO_HEALTH_ADDR",
+            argument: false,
+        };
+        let raw_health_addr: Option<String> = from_health_addr.read(&flags)?
+            .or_else(|| file.health_addr.clone());
+        let raw_health_addr = match raw_health_addr {
+            Some(v) => v,
+            None => "0.0.0.0:8081".to_string(),
         };
         let from_memo_dir = Source {
             key: "memoDir",
@@ -1118,6 +1136,7 @@ impl MemoServeConfig {
 
         Ok(Self {
             driver_rest: parse_bool(&raw_driver_rest).map_err(|_| from_driver_rest.refuse(&flags, hidden("driver_rest", "bool")))?,
+            health_addr: raw_health_addr,
             memo_memory_capacity: raw_memo_memory_capacity
                 .trim()
                 .parse::<i64>()
@@ -1130,8 +1149,9 @@ impl MemoServeConfig {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: [String; 5] = [
+        let mut pairs: [String; 6] = [
             format!("{}:{}", "\"driver_rest\"", self.driver_rest),
+            format!("{}:\"{}\"", "\"healthAddr\"", json_escape(&self.health_addr)),
             format!("{}:{}", "\"memo_memory_capacity\"", self.memo_memory_capacity),
             format!("{}:\"{}\"", "\"memo_sqlite_path\"", json_escape(&self.memo_sqlite_path)),
             format!("{}:\"{}\"", "\"memo_store\"", json_escape(&self.memo_store)),

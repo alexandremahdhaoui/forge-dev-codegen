@@ -20,6 +20,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restspec"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
@@ -60,6 +61,10 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		"EnvPrefix":  envPrefix(input.Name),
 		"Checksum":   input.Checksum,
 		"Operations": operations,
+
+		"Health":        healthchecks.RustDriver,
+		"HealthAddress": healthchecks.Address,
+		"Stop":          healthchecks.RustStop,
 	}); err != nil {
 		return nil, fmt.Errorf("rendering the axum server for %q: %w", input.Name, err)
 	}
@@ -103,9 +108,18 @@ fn answer(pair: (u16, String)) -> (axum::http::StatusCode, String) {
     (status, pair.1)
 }
 
+mod health {
+{{ .Health }}}
+
+{{ .Stop }}
 /// serve binds {{ .EnvPrefix }}_ADDR (default 127.0.0.1:0), prints
-/// LISTENING <port> once bound, and serves the declared routes.
+/// LISTENING <port> once bound, and serves the declared routes. It answers
+/// /healthz and /readyz on {{ .EnvPrefix }}_HEALTH_ADDR (default {{ .HealthAddress }}).
 pub async fn serve(handlers: RESTHandlers) {
+    let health_addr = std::env::var("{{ .EnvPrefix }}_HEALTH_ADDR").unwrap_or_else(|_| "{{ .HealthAddress }}".to_string());
+    let health = health::HealthDriver::start(&health_addr)
+        .unwrap_or_else(|e| panic!("{{ .Name }}: starting the health checks on {{ .EnvPrefix }}_HEALTH_ADDR: {e}"));
+
     let router = axum::Router::new(){{ range .Operations }}
         .route("{{ .Path }}", {
             let handler = handlers.{{ .SnakeName }};
@@ -127,7 +141,13 @@ pub async fn serve(handlers: RESTHandlers) {
 
     println!("LISTENING {port}");
 
+    let mut stopped = stop_after_a_signal().expect("{{ .Name }}: preparing the signals that stop the server");
+    health.ready_until(stopped.clone());
+
     axum::serve(listener, router)
+        .with_graceful_shutdown(async move {
+            let _ = stopped.changed().await;
+        })
         .await
         .expect("{{ .Name }}: serving");
 }

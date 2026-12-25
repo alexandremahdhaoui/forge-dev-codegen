@@ -227,7 +227,7 @@ func (r result) check(t *testing.T, code int, out, errs string) {
 func (m memo) serve(t *testing.T) string {
 	t.Helper()
 
-	cmd := m.command("serve", "--rest-addr", "127.0.0.1:0")
+	cmd := m.command("serve", "--rest-addr", "127.0.0.1:0", "--health-addr", "127.0.0.1:0")
 	cmd.Stderr = os.Stderr
 
 	stdout, err := cmd.StdoutPipe()

@@ -30,6 +30,12 @@ The Helm chart of the demo server echo, generated from the document of its confi
 - **Required:** No
 - **Description:** Word at the start of each answer.
 
+### `healthAddr`
+
+- **Type:** `string`
+- **Required:** No
+- **Description:** Address of the health checks /healthz and /readyz.
+
 ### `homeDir`
 
 - **Type:** `string`

@@ -82,6 +82,13 @@ components:
           x-env: GREETER_NODE_GRPC_ADDR
           x-flag: grpc-addr
           x-listen-protocol: TCP
+        healthAddr:
+          default: 0.0.0.0:8081
+          description: Address of the health checks /healthz and /readyz
+          type: string
+          x-env: GREETER_NODE_HEALTH_ADDR
+          x-flag: health-addr
+          x-listen-protocol: TCP
         rest_addr:
           default: 127.0.0.1:0
           description: The host and port the http driver binds
@@ -233,6 +240,7 @@ func TestValuesHoldOneKeyPerPlainSpecPropertyPlusTheImageRepositoryAndTheSecretN
 		"greeting_store_memory_capacity": float64(100),
 		"greeting_store_sqlite_path":     ":memory:",
 		"grpc_addr":                      "127.0.0.1:0",
+		"healthAddr":                     "0.0.0.0:8081",
 		"rest_addr":                      "127.0.0.1:0",
 		"tick_interval_ms":               float64(1000),
 		"ticket_verifier":                "ticket_verifier_secret",
@@ -406,6 +414,7 @@ func TestTheDeploymentEnvNamesEveryPropertyByItsEnvInSortedOrder(t *testing.T) {
 		"- name: GREETER_NODE_GREETING_STORE_MEMORY_CAPACITY\n              value: " + numberRead("greeting_store_memory_capacity"),
 		"- name: GREETER_NODE_GREETING_STORE_SQLITE_PATH\n              value: " + textRead("greeting_store_sqlite_path", ".Values.greeting_store_sqlite_path"),
 		"- name: GREETER_NODE_GRPC_ADDR\n              value: " + textRead("grpc_addr", ".Values.grpc_addr"),
+		"- name: GREETER_NODE_HEALTH_ADDR\n              value: " + strings.ReplaceAll(textRead("health_addr", ".Values.healthAddr"), "health_addr holds", "healthAddr holds"),
 		"- name: GREETER_NODE_REST_ADDR\n              value: " + textRead("rest_addr", ".Values.rest_addr"),
 		"- name: GREETER_NODE_TICK_INTERVAL_MS\n              value: " + numberRead("tick_interval_ms"),
 		"- name: GREETER_NODE_TICKET_VERIFIER\n              value: " + textRead("ticket_verifier", ".Values.ticket_verifier"),
@@ -466,8 +475,53 @@ func TestRestAndGrpcGetTcpPortsUdpGetsAUdpPortAndTickGetsNone(t *testing.T) {
 		t.Errorf("the tick driver got a port and it listens on nothing\n%s\n%s", deployment, service)
 	}
 
-	if strings.Count(deployment, "containerPort:") != 3 || strings.Count(service, "targetPort:") != 3 {
-		t.Errorf("want exactly three ports\n%s\n%s", deployment, service)
+	if strings.Count(deployment, "containerPort:") != 4 || strings.Count(service, "targetPort:") != 3 {
+		t.Errorf("want exactly three ports and the port of the health checks in the container\n%s\n%s", deployment, service)
+	}
+}
+
+func TestKubernetesAsksBothHealthChecksOnTheirOwnPortAndTheServiceHidesThisPort(t *testing.T) {
+	files := generateHello(t)
+	deployment := files[chartgen.DeploymentFile]
+
+	const probes = "          livenessProbe:\n            httpGet:\n              path: /healthz\n              port: health\n" +
+		"          readinessProbe:\n            httpGet:\n              path: /readyz\n              port: health\n"
+	if !strings.HasSuffix(deployment, probes) || !strings.Contains(deployment, "\n            - name: health\n              containerPort: ") {
+		t.Errorf("the container has no health checks or no port for them\n%s", deployment)
+	}
+
+	if strings.Contains(files[chartgen.ServiceFile], "health") {
+		t.Errorf("the service shows the health checks\n%s", files[chartgen.ServiceFile])
+	}
+}
+
+func TestAProgramThatListensWithoutUsableHealthChecksIsRefusedByName(t *testing.T) {
+	const health = "          x-env: GREETER_NODE_HEALTH_ADDR\n          x-flag: health-addr\n          x-listen-protocol: TCP\n"
+
+	for name, test := range map[string]struct{ old, replacement, want string }{
+		"no setting": {
+			"        healthAddr:\n", "        lifeAddr:\n",
+			"the program listens on an address and has no setting healthAddr, Kubernetes asks /healthz and /readyz there, so add the setting with the default 0.0.0.0:8081 and x-listen-protocol: TCP, and answer both paths",
+		},
+		"UDP":         {health, strings.Replace(health, "TCP", "UDP", 1), `config key "healthAddr" needs x-listen-protocol: TCP`},
+		"no protocol": {health, strings.Replace(health, "          x-listen-protocol: TCP\n", "", 1), `config key "healthAddr" needs x-listen-protocol: TCP`},
+		"no default":  {"          default: 0.0.0.0:8081\n", "", `config key "healthAddr" can miss its value or its switch can be off`},
+		"a switch":    {"        driver_udp:\n", "        driver_health:\n", `config key "healthAddr" can miss its value or its switch can be off`},
+	} {
+		if got := refusalOf(t, changed(t, test.old, test.replacement)); !strings.Contains(got, test.want) {
+			t.Errorf("%s: got %q, want it to contain %q", name, got, test.want)
+		}
+	}
+}
+
+func TestAProgramWithoutAnotherAddressHasHealthChecksAndNoService(t *testing.T) {
+	const health = "          x-flag: health-addr\n"
+
+	document := strings.ReplaceAll(strings.ReplaceAll(configSpec, "          x-listen-protocol: TCP\n", ""), "          x-listen-protocol: UDP\n", "")
+	files := generate(t, "greeter", strings.Replace(document, health, health+"          x-listen-protocol: TCP\n", 1))
+
+	if _, given := files[chartgen.ServiceFile]; given || !strings.Contains(files[chartgen.DeploymentFile], "path: /readyz") {
+		t.Errorf("the chart has a service, or no health checks\n%s", files[chartgen.DeploymentFile])
 	}
 }
 
@@ -491,14 +545,14 @@ func TestEveryObjectCarriesTheAppNameLabelAndTheServiceSelectsOnIt(t *testing.T)
 
 func TestWhenNoSettingIsAnAddressOnWhichTheProgramListensThereIsNoServiceFileAndNoPorts(t *testing.T) {
 	document := strings.ReplaceAll(strings.ReplaceAll(configSpec, "          x-listen-protocol: TCP\n", ""), "          x-listen-protocol: UDP\n", "")
-	files := generate(t, "greeter", document)
+	files := generate(t, "greeter", strings.Replace(document, "        healthAddr:\n", "        lifeAddr:\n", 1))
 
 	if _, ok := files[chartgen.ServiceFile]; ok {
 		t.Errorf("a service was emitted with no setting listening\n%s", files[chartgen.ServiceFile])
 	}
 
-	if strings.Contains(files[chartgen.DeploymentFile], "ports:") {
-		t.Errorf("the deployment carries ports with no setting listening\n%s", files[chartgen.DeploymentFile])
+	if deployment := files[chartgen.DeploymentFile]; strings.Contains(deployment, "ports:") || strings.Contains(deployment, "Probe:") {
+		t.Errorf("the deployment carries ports or health checks with no setting listening\n%s", files[chartgen.DeploymentFile])
 	}
 
 	if !strings.Contains(files[chartgen.DeploymentFile], "- name: GREETER_NODE_REST_ADDR\n") {
@@ -688,8 +742,8 @@ func TestHelmTemplateRendersNoPortOfADisabledDriverAndNeverReadsItsAddr(t *testi
 		t.Errorf("a port of the disabled rest driver rendered\n%s", rendered)
 	}
 
-	if strings.Count(rendered, "containerPort:") != 2 || strings.Count(rendered, "targetPort:") != 2 {
-		t.Errorf("want the grpc and udp ports only\n%s", rendered)
+	if strings.Count(rendered, "containerPort:") != 3 || strings.Count(rendered, "targetPort:") != 2 {
+		t.Errorf("want the grpc and udp ports only, and the port of the health checks in the container\n%s", rendered)
 	}
 }
 
@@ -699,8 +753,8 @@ func TestHelmTemplateRendersNoServiceWhenEveryListeningDriverIsDisabled(t *testi
 		t.Fatalf("helm template: %v\n%s", err, rendered)
 	}
 
-	if strings.Contains(rendered, "\nkind: Service\n") || strings.Contains(rendered, "containerPort:") {
-		t.Errorf("a service or a port rendered with every listening driver disabled\n%s", rendered)
+	if strings.Contains(rendered, "\nkind: Service\n") || strings.Count(rendered, "containerPort:") != 1 {
+		t.Errorf("a service or a port beside the one of the health checks rendered with every listening driver disabled\n%s", rendered)
 	}
 
 	if strings.Count(rendered, "\nkind: Deployment\n") != 1 {

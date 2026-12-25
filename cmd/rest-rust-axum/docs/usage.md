@@ -18,6 +18,12 @@ the server cannot drift from the spec; main binds <NAME>_ADDR (default
 pins the behavior, and a conformance stage holds all four cells to one
 answer.
 
+The server answers `/healthz` and `/readyz` on `<NAME>_HEALTH_ADDR`, and the
+default is `0.0.0.0:8081`. `/healthz` gives 200 while the program lives.
+`/readyz` gives 200 while the server takes requests, and 500 before the server
+listens and after SIGTERM or Ctrl-C. After the signal the server finishes its
+open requests, and the process ends at most 5 seconds later.
+
 A handler gets every parameter of the path as unchecked text. The engine
 therefore refuses by name each part of an operation that no handler gets: a
 request body, a parameter outside the path, a parameter with a type other than

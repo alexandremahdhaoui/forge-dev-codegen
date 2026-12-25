@@ -51,7 +51,7 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 
 const STOP_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-fn stop_after_a_signal() -> anyhow::Result<tokio::sync::watch::Receiver<()>> {
+fn stop_after_a_signal() -> std::io::Result<tokio::sync::watch::Receiver<()>> {
     let (stop, stopped) = tokio::sync::watch::channel(());
     let (ready, prepared) = std::sync::mpsc::channel();
 
@@ -79,7 +79,7 @@ fn stop_after_a_signal() -> anyhow::Result<tokio::sync::watch::Receiver<()>> {
         }
     });
 
-    prepared.recv()??;
+    prepared.recv().map_err(std::io::Error::other)??;
 
     Ok(stopped)
 }

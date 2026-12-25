@@ -30,6 +30,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/generatedfile"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -86,6 +87,8 @@ type writer struct {
 	mounts      map[string][]modEntry
 	concrete    map[string]mountedDirectory
 	handwritten []string
+
+	answersHealth bool
 }
 
 func (w *writer) write(layer string, entry modEntry, content string) error {
@@ -270,6 +273,11 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 	p, err := buildPlan(w, wiring, opts.Service, cells)
 	if err != nil {
 		return nil, err
+	}
+
+	if p.Listens() {
+		w.answersHealth = true
+		w.files = append(w.files, File{Path: path.Join("src", rustlayers.Driver, healthDriver, "mod.rs"), Content: header + "\n\n" + healthchecks.RustDriver})
 	}
 
 	p.Version, p.Description = opts.Version, opts.Description

@@ -35,7 +35,8 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignal(t *testing.T) {
 	programtest.MustCargo(t, root, target, "build")
 
 	command := exec.Command(filepath.Join(target, "debug", "ledger"))
-	command.Env = []string{"HOME=" + t.TempDir()}
+	health := programtest.FreeAddress(t)
+	command.Env = []string{"HOME=" + t.TempDir(), "LEDGER_HEALTH_ADDR=" + health}
 
 	stdout, err := command.StdoutPipe()
 	if err != nil {
@@ -55,6 +56,9 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignal(t *testing.T) {
 
 	url := "http://127.0.0.1:" + strings.TrimSpace(strings.TrimPrefix(line, "LISTENING_GRPC ")) + "/sample.ledger.v1.Ledger/List"
 	body, message := io.Pipe()
+
+	programtest.AwaitHealth(t, health, "/healthz", programtest.HealthyAnswer)
+	programtest.AwaitHealth(t, health, "/readyz", programtest.HealthyAnswer)
 
 	request, err := http.NewRequest(http.MethodPost, url, body)
 	if err != nil {

@@ -41,6 +41,7 @@ is a directory in `src/driver` with a `mod.rs` and without a `forge-dev.yaml`.
 | `src/adapter/<name>` | one client | the generator of the client |
 | `src/adapter/<port>_<adapter>` | one adapter with concrete functions | hexagonal-rust writes `mod.rs`, a person writes the struct and one file for each function |
 | `src/driver/<name>` | one server or the command line | the generator of the driver |
+| `src/driver/health` | the health checks of a program that listens on an address | hexagonal-rust |
 
 An adapter port goes into a controller. A controller goes into a driver. Every
 layer may use the types. A file in `src/util` uses no layer.
@@ -681,6 +682,7 @@ writes the loader from this file.
 | `<adapter>_<field>` | one field of an adapter |
 | `driver_<driver>` | whether the driver starts |
 | `<driver>_<field>` | one field of a driver |
+| `healthAddr` | address of the health checks, with the default `0.0.0.0:8081` |
 
 Two owners that give the same key are refused by name. A required field of an
 adapter is required only while the configuration picks this adapter. A field with
@@ -713,6 +715,26 @@ exit code 1.
 Main needs the public crate `anyhow`. Main needs the crate `tokio` when the wiring
 names a driver, and when a command builds a store, a client or a port with a name.
 The generator refuses a `Cargo.toml` that misses a crate of main.
+
+## Health checks
+
+A program whose driver declares `protocol` in its cell manifest answers two paths
+over HTTP on the setting `healthAddr`. The drivers of rest-rust, grpc-rust-tonic
+and udp-rust declare the key. A command line, a language server and a terminal
+interface have no health checks.
+
+| Moment | `/healthz` | `/readyz` |
+|---|---|---|
+| main builds the adapters and opens the ports | 200 `ok` | 500 `not ready` |
+| every enabled driver listens | 200 `ok` | 200 `ok` |
+| after SIGTERM or Ctrl-C, while open requests end | 200 `ok` | 500 `not ready` |
+
+The health checks have their own thread, so a controller that blocks every thread
+of the servers does not stop the answers. An answer never holds the cause of a no.
+The program ends with an error when another program uses the address. Two servers
+on one machine therefore need two addresses, for example
+`MEMO_HEALTH_ADDR=127.0.0.1:0` for a free port. The name `health` is not free for
+an own driver.
 
 ## Tool with commands
 

@@ -25,12 +25,18 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const addressField = "addr"
+const (
+	addressField = "addr"
+	healthDriver = "health"
+)
+
+var errHealthIsTaken = errors.New("hexagonal-rust writes the driver health itself, it answers /healthz and /readyz, so choose another name")
 
 type plan struct {
 	Header       string
@@ -121,6 +127,11 @@ type driverPlan struct {
 	Controllers []string
 	Drains      bool
 	Traces      bool
+	Listens     bool
+}
+
+func (p plan) Listens() bool {
+	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.Listens })
 }
 
 func (p plan) Traces() bool {
@@ -392,10 +403,29 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 		}
 	}
 
+	if p.Listens() {
+		p.Keys = append(p.Keys, specKey{
+			Key:            healthchecks.Setting,
+			Owner:          "the health checks",
+			Type:           "string",
+			Default:        healthchecks.Address,
+			Description:    "Address of the health checks /healthz and /readyz",
+			ListenProtocol: "TCP",
+		})
+	}
+
 	return errors.Join(mistakes...)
 }
 
+func (p plan) HealthSources() string {
+	return "--" + FlagName(healthchecks.Setting) + ", " + EnvName(p.Binary, healthchecks.Setting)
+}
+
 func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []string) error {
+	if name == healthDriver {
+		return errHealthIsTaken
+	}
+
 	entry, taken := w.merged.Drivers[name]
 	if !taken {
 		return fmt.Errorf("no cell manifest provides a driver with that name, the cells provide %s", list(provided))
@@ -430,6 +460,7 @@ func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []
 		EnabledVar: DriverEnabledKey(name),
 		Drains:     entry.Driver.Drains,
 		Traces:     entry.Driver.Traces,
+		Listens:    entry.Driver.Protocol != "",
 	}
 
 	for _, field := range sortedFieldNames(entry.Driver.Config) {

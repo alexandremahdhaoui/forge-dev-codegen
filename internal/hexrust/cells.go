@@ -105,6 +105,10 @@ func checkCell(at int, listed []string) error {
 		return errors.New(fault)
 	}
 
+	if cell == rustlayers.Driver+"/"+healthDriver {
+		return errHealthIsTaken
+	}
+
 	if slices.Contains(listed[:at], cell) {
 		return errors.New("it is listed twice")
 	}

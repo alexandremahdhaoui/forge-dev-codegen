@@ -743,6 +743,7 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
 {{ if .Serve }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .Asks }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}) -> anyhow::Result<i32> {
     {{ if .ReadsConfig }}let config = {{ end }}{{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments).context("loading the configuration")?;
 {{ if .Serve }}
+{{- template "health" $plan }}
 {{- template "ports" $plan }}
 {{- template "controllers" $plan }}
 {{- template "serve" $plan }}

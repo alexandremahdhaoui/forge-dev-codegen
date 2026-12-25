@@ -15,6 +15,8 @@ package udprust_test
 
 import (
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -30,6 +32,37 @@ const (
 	protoFile  = "api/arena.v1.proto"
 )
 
+func checkHealthOverHTTP(t *testing.T, binary string) {
+	t.Helper()
+
+	var complaints strings.Builder
+
+	address := programtest.FreeAddress(t)
+	server := exec.Command(binary)
+	server.Env = []string{
+		"HOME=" + t.TempDir(),
+		"ARENA_HEALTH_ADDR=" + address,
+		"ARENA_ENTRY_VERIFIER_SECRET_GREETING=welcome",
+		"ARENA_ENTRY_VERIFIER_SECRET_SECRET=only-for-this-test",
+	}
+	server.Stderr = &complaints
+
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{"/healthz", "/readyz"} {
+		programtest.AwaitHealth(t, address, path, programtest.HealthyAnswer)
+	}
+
+	_ = server.Process.Kill()
+	_ = server.Wait()
+
+	if t.Failed() {
+		t.Fatalf("the program prints %q", complaints.String())
+	}
+}
+
 func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 	root := programtest.Copy(t, program)
 	programtest.Build(t, root)
@@ -38,6 +71,7 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 	programtest.MustCargo(t, root, target, "clippy", "--all-targets", "--", "-D", "warnings")
 	programtest.MustCargo(t, root, target, "test")
 	programtest.CheckLayers(t, root)
+	checkHealthOverHTTP(t, filepath.Join(target, "debug", "arena"))
 
 	const (
 		driver = "src/driver/udp/mod.rs"

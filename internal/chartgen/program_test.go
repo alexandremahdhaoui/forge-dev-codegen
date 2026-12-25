@@ -54,6 +54,10 @@ components:
           type: string
           default: ":7777"
           x-listen-protocol: UDP
+        healthAddr:
+          type: string
+          default: 0.0.0.0:8081
+          x-listen-protocol: TCP
         homeDir:
           type: string
           x-env: HOME
@@ -206,16 +210,17 @@ func TestADocumentWrittenByHandGivesAChartWithEveryParameterInTheFormThatTheLoad
 	deployment, service := rendered(t, handWrittenSpec, neededValues)
 
 	want := map[string]string{
-		"ARENA_API_KEY":    "secret arena-secrets apiKey",
-		"ARENA_BACKUP_KEY": "secret arena-secrets backupKey",
-		"ARENA_CAPACITY":   "1000000",
-		"ARENA_GAME_ADDR":  ":7777",
-		"ARENA_LABELS":     "stage=test,team=core",
-		"ARENA_MODE":       "fast",
-		"ARENA_REGION":     "north",
-		"ARENA_TAGS":       "a,b",
-		"ARENA_TIMEOUT":    "1500ms",
-		"ARENA_VERBOSE":    "false",
+		"ARENA_API_KEY":     "secret arena-secrets apiKey",
+		"ARENA_BACKUP_KEY":  "secret arena-secrets backupKey",
+		"ARENA_CAPACITY":    "1000000",
+		"ARENA_GAME_ADDR":   ":7777",
+		"ARENA_HEALTH_ADDR": "0.0.0.0:8081",
+		"ARENA_LABELS":      "stage=test,team=core",
+		"ARENA_MODE":        "fast",
+		"ARENA_REGION":      "north",
+		"ARENA_TAGS":        "a,b",
+		"ARENA_TIMEOUT":     "1500ms",
+		"ARENA_VERBOSE":     "false",
 	}
 	if got := envOf(deployment); !maps.Equal(got, want) {
 		t.Errorf("got the variables\n%s\nwant\n%s", yamlOf(got), yamlOf(want))
@@ -226,7 +231,7 @@ func TestADocumentWrittenByHandGivesAChartWithEveryParameterInTheFormThatTheLoad
 		t.Errorf("got the container %q with the image %q", container.Name, container.Image)
 	}
 
-	if got, want := portsOf(container.Ports), yamlOf(port{Name: "game", Protocol: "UDP", ContainerPort: 7777}); got != want {
+	if got, want := portsOf(container.Ports), yamlOf(port{Name: "game", Protocol: "UDP", ContainerPort: 7777})+yamlOf(port{Name: "health", Protocol: "TCP", ContainerPort: 8081}); got != want {
 		t.Errorf("got the container ports\n%s\nwant\n%s", got, want)
 	}
 
@@ -400,6 +405,10 @@ components:
       required:
         - "off"
       properties:
+        healthAddr:
+          type: string
+          default: 0.0.0.0:8081
+          x-listen-protocol: TCP
         "off":
           type: string
           x-secret: true
@@ -600,6 +609,7 @@ func TestTheChartOfAToolHoldsOnlyTheParametersOfTheCommandThatStartsTheServers(t
 
 	want := map[string]string{
 		"MEMO_DRIVER_REST":          "true",
+		"MEMO_HEALTH_ADDR":          "0.0.0.0:8081",
 		"MEMO_MEMO_MEMORY_CAPACITY": "100",
 		"MEMO_MEMO_SQLITE_PATH":     ":memory:",
 		"MEMO_MEMO_STORE":           "memo_sqlite",

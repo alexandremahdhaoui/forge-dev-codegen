@@ -91,6 +91,7 @@ type templateData struct {
 	SecretName   string
 	Env          []envEntry
 	Ports        []portEntry
+	Served       []portEntry
 	AlwaysServes bool
 }
 
@@ -124,13 +125,16 @@ func Generate(opts Options) ([]File, error) {
 		return nil, fmt.Errorf("emitting the chart: %w", err)
 	}
 
+	served := slices.DeleteFunc(slices.Clone(ports), func(p portEntry) bool { return p.Name == healthPort })
+
 	data := templateData{
 		Container:    about.Title,
 		Image:        valueOf(ImageKey) + ".repository",
 		SecretName:   requiredValueOf(SecretNameKey),
 		Env:          env,
 		Ports:        ports,
-		AlwaysServes: slices.ContainsFunc(ports, func(p portEntry) bool { return p.When == "" }),
+		Served:       served,
+		AlwaysServes: slices.ContainsFunc(served, func(p portEntry) bool { return p.When == "" }),
 	}
 
 	deployment, err := render("deployment", data)
@@ -144,7 +148,7 @@ func Generate(opts Options) ([]File, error) {
 		{Path: DeploymentFile, Content: deployment},
 	}
 
-	if len(ports) == 0 {
+	if len(served) == 0 {
 		return files, nil
 	}
 
@@ -294,11 +298,19 @@ spec:
             {{- end }}
 [[- end ]]
 [[- end ]]
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: health
 [[- end ]]
 [[ end ]]
 [[- define "service" -]]
 [[- if not .AlwaysServes -]]
-{{- if or[[ range .Ports ]] ([[ .When ]])[[ end ]] }}
+{{- if or[[ range .Served ]] ([[ .When ]])[[ end ]] }}
 [[ end -]]
 apiVersion: v1
 kind: Service
@@ -310,7 +322,7 @@ spec:
   selector:
     app.kubernetes.io/name: {{ .Chart.Name | quote }}
   ports:
-[[- range .Ports ]]
+[[- range .Served ]]
 [[- if .When ]]
     {{- if [[ .When ]] }}
 [[- end ]]

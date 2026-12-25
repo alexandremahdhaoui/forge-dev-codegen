@@ -22,6 +22,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
@@ -43,8 +44,8 @@ func TestTheConfigSpecNamesTheProgramAndEveryAddressOnWhichADriverListens(t *tes
 	root := copyOfTheProgram(t)
 
 	for protocol, want := range map[string]map[string]string{
-		"TCP": {"lines_addr": "TCP"},
-		"UDP": {"lines_addr": "UDP"},
+		"TCP": {"healthAddr": "TCP", "lines_addr": "TCP"},
+		"UDP": {"healthAddr": "TCP", "lines_addr": "UDP"},
 	} {
 		programtest.Set(t, root, linesFile, "provides drivers 0 protocol", protocol)
 
@@ -115,6 +116,7 @@ func TestEveryFileOfTheRootHasItsPlace(t *testing.T) {
 		"src/controller/zz_generated_friend_controller.rs",
 		"src/controller/zz_generated_friend_controller_impl.rs",
 		"src/controller/zz_generated_port_errors.rs",
+		"src/driver/health/mod.rs",
 		"src/driver/mod.rs",
 		"src/lib.rs",
 		"src/port/mod.rs",
@@ -154,7 +156,7 @@ func TestTheRootMountsTheLayersAndEachLayerMountsItsCells(t *testing.T) {
 
 	for path, want := range map[string]string{
 		"src/lib.rs":            "#[cfg(feature = \"layer-types\")]\npub mod types;\npub mod util;\n",
-		"src/driver/mod.rs":     "\npub mod lines;\npub mod tray;\n",
+		"src/driver/mod.rs":     "\npub mod health;\npub mod lines;\npub mod tray;\n",
 		"src/adapter/mod.rs":    "\npub mod identity_client;\npub mod zz_generated_chat_event_memory_feed;\n",
 		"src/util/mod.rs":       "\npub mod first_line;\n",
 		"src/controller/mod.rs": "#[cfg(feature = \"layer-controller\")]\nmod friend_controller;\n",
@@ -232,6 +234,7 @@ func TestEveryKeyOfTheConfigNamesItsProgramAndItsOwner(t *testing.T) {
 		"driver_lines":     {Default: true, Env: "SOCIAL_DRIVER_LINES", Flag: "driver-lines"},
 		"lines_addr":       {Default: "127.0.0.1:0", Env: "SOCIAL_LINES_ADDR", Flag: "lines-addr"},
 		"noteDir":          {Default: "{homeDir}/notes", Env: "SOCIAL_NOTE_DIR"},
+		"healthAddr":       {Default: "0.0.0.0:8081", Env: "SOCIAL_HEALTH_ADDR", Flag: "health-addr"},
 		"homeDir":          {Env: "HOME"},
 		"stateDir":         {Default: "{homeDir}/.local/state/social", Env: "SOCIAL_STATE_DIR"},
 	} {
@@ -289,6 +292,7 @@ func TestAProgramWithoutALoginAndWithoutAClientHasNoneOfTheirFiles(t *testing.T)
 		"src/controller/zz_generated_authentication_controller.rs",
 		"src/controller/zz_generated_changes.rs",
 		"src/controller/zz_generated_port_errors.rs",
+		"src/driver/health/mod.rs",
 		"src/port/zz_generated_ticket_verifier.rs",
 		"src/port/zz_generated_token_source.rs",
 		"src/types/zz_generated_run.rs",
@@ -298,6 +302,10 @@ func TestAProgramWithoutALoginAndWithoutAClientHasNoneOfTheirFiles(t *testing.T)
 		if _, given := files[unwanted]; given {
 			t.Errorf("the root holds %s", unwanted)
 		}
+	}
+
+	if strings.Contains(files[hexrust.ConfigSpecFile], healthchecks.Setting) || strings.Contains(files["src/bin/zz_generated_plain.rs"], "health") {
+		t.Error("a program that listens on no address has health checks")
 	}
 
 	if strings.Contains(files["src/types/zz_generated_word.rs"], "serde") {
@@ -314,6 +322,7 @@ func TestAWrongListOfCellsIsRefusedByName(t *testing.T) {
 		"a cell in a cell":            {[]string{"driver/lines/deep"}, "a cell is a directory of src/driver or src/adapter"},
 		"a name that is no module":    {[]string{"driver/my-lines"}, `"my-lines" is not a name Rust can spell as a module`},
 		"a cell that is listed twice": {[]string{"driver/tray", "driver/tray"}, `mounting cell "driver/tray": it is listed twice`},
+		"the name of the health":      {[]string{"driver/health"}, `mounting cell "driver/health": hexagonal-rust writes the driver health itself, it answers /healthz and /readyz, so choose another name`},
 		"a driver without a mod.rs":   {[]string{"driver/web"}, "src/driver/web/forge-dev.yaml is missing, a listed cell owns its own generator"},
 		"a method that nobody calls":  {[]string{"driver/lines", "adapter/identity_client"}, "no driver calls Note.write, remove the method from controllers.yaml or call it in a driver"},
 	} {

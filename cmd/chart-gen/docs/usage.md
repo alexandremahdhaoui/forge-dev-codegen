@@ -38,6 +38,10 @@ components:
           type: string
           default: ":7777"
           x-listen-protocol: UDP
+        healthAddr:
+          type: string
+          default: 0.0.0.0:8081
+          x-listen-protocol: TCP
         region:
           type: string
 ```
@@ -98,6 +102,7 @@ point `["arena", "serve"]`.
 
 `x-listen-protocol` marks an address on which the program listens. The value is
 `TCP` or `UDP`. The address becomes a port of the container and of the Service.
+The address of the health checks becomes a port of the container only.
 A setting without the key gets no port.
 
 The port is the number after the last colon of the address. Helm refuses an
@@ -113,6 +118,19 @@ address whose default names another key.
 A driver of a Rust program has the address `<driver>_addr` and the switch
 `driver_<driver>`. The port of such an address exists only while the switch is
 on. The Service disappears when no port is left.
+
+## Health checks
+
+Kubernetes asks the program on the setting `healthAddr`. The path `/healthz`
+says whether the program lives, and `/readyz` says whether the program takes
+requests. The status 200 means yes. Kubernetes starts a program again that gives
+no good answer on `/healthz` three times.
+
+`hexagonal-rust` writes the setting and both answers. In a document that a
+person writes, the setting looks as in the example above, and the program
+answers both paths. `chart-gen` refuses a program that listens on an address and
+has no `healthAddr`. The port `health` belongs to the container and not to the
+Service, because Kubernetes asks each container directly.
 
 ## Secrets
 

@@ -20,6 +20,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restspec"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
@@ -56,6 +57,8 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		"EnvPrefix":  envPrefix(input.Name),
 		"Checksum":   input.Checksum,
 		"Operations": operations,
+
+		"HealthAddress": healthchecks.Address,
 	}); err != nil {
 		return nil, fmt.Errorf("rendering the fastify server for %q: %w", input.Name, err)
 	}
@@ -78,7 +81,10 @@ var fastifyTmpl = template.Must(template.New("fastify").Parse(`// Code generated
 // The author writes newRESTHandlers() in handlers.ts beside this module;
 // the routes derive from the OpenAPI paths verbatim, so the server cannot
 // drift from the spec. Binds {{ .EnvPrefix }}_ADDR (default 127.0.0.1:0)
-// and prints LISTENING <port> once bound.
+// and prints LISTENING <port> once bound. Answers /healthz and /readyz on
+// {{ .EnvPrefix }}_HEALTH_ADDR (default {{ .HealthAddress }}).
+
+import { createServer } from "node:http";
 
 import Fastify from "fastify";
 
@@ -99,7 +105,46 @@ export interface RESTHandlers {
 {{- end }}
 }
 
+const stopLimit = 5000;
+const longestWait = 1000;
+
+async function startHealthChecks(isReady: () => boolean): Promise<void> {
+  const answerOf = (path: string): [number, string] => {
+    if (path === "/healthz" || (path === "/readyz" && isReady())) {
+      return [200, "ok"];
+    }
+
+    return path === "/readyz" ? [500, "not ready"] : [404, "not found"];
+  };
+
+  const checks = createServer(
+    { connectionsCheckingInterval: longestWait, headersTimeout: longestWait, requestTimeout: longestWait },
+    (request, reply) => {
+      const [status, text] = answerOf((request.url ?? "").split("?")[0] ?? "");
+      reply.writeHead(status, {
+        "connection": "close",
+        "content-length": text.length,
+        "content-type": "text/plain; charset=utf-8",
+      });
+      reply.end(text);
+    },
+  );
+
+  const addr = process.env.{{ .EnvPrefix }}_HEALTH_ADDR ?? "{{ .HealthAddress }}";
+  const at = addr.lastIndexOf(":");
+
+  await new Promise<void>((resolve, reject) => {
+    checks.once("error", reject);
+    checks.listen(Number(addr.slice(at + 1)), addr.slice(0, at), resolve);
+  }).catch((cause: unknown) => {
+    throw new Error("{{ .Name }}: starting the health checks on {{ .EnvPrefix }}_HEALTH_ADDR", { cause });
+  });
+}
+
 async function main(): Promise<void> {
+  let ready = false;
+  await startHealthChecks(() => ready);
+
   const handlers = newRESTHandlers();
   const app = Fastify({ logger: false });
 {{ range .Operations }}
@@ -120,6 +165,16 @@ async function main(): Promise<void> {
   const bound = app.server.address();
   const port = typeof bound === "object" && bound !== null ? bound.port : 0;
   process.stdout.write(` + "`LISTENING ${port}\\n`" + `);
+
+  const stop = (): void => {
+    ready = false;
+    setTimeout(() => process.exit(0), stopLimit);
+    void app.close().finally(() => process.exit(0));
+  };
+
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  ready = true;
 }
 
 void main();

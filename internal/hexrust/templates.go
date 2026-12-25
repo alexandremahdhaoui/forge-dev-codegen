@@ -17,10 +17,13 @@ package hexrust
 import (
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 )
 
-var templates = template.Must(template.New("hexrust").Funcs(rustlayers.TemplateFunctions).Parse(`
+var functions = template.FuncMap{"stopSource": func() string { return healthchecks.RustStop }}
+
+var templates = template.Must(template.New("hexrust").Funcs(rustlayers.TemplateFunctions).Funcs(functions).Parse(`
 {{- define "lib" -}}
 {{ .Header }}
 
@@ -118,7 +121,7 @@ fn main() {
     }
 
     {{ if .Drivers }}let config = {{ end }}{{ .ConfigType }}::load(&args).context("loading the configuration")?;
-{{ template "ports" . }}{{ template "controllers" . }}
+{{ template "health" . }}{{ template "ports" . }}{{ template "controllers" . }}
 {{- if .Drivers }}{{ template "serve" . }}{{ end }}
     Ok(())
 }
@@ -139,69 +142,18 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 {{ end -}}
 
 {{- define "stop" }}
-const STOP_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
-{{ if .Traces }}
+{{ stopSource }}
+{{- if .Traces }}
 fn random_number() -> u64 {
     std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), ())
 }
 {{ end }}
-fn stop_after_a_signal() -> anyhow::Result<tokio::sync::watch::Receiver<()>> {
-    let (stop, stopped) = tokio::sync::watch::channel(());
-    let (ready, prepared) = std::sync::mpsc::channel();
+{{- end -}}
 
-    std::thread::spawn(move || {
-        let waiting = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .and_then(|runtime| {
-                let signal = runtime.block_on(async { stop_signal() })?;
-
-                Ok((runtime, signal))
-            });
-
-        match waiting {
-            Ok((runtime, signal)) => {
-                let _ = ready.send(Ok(()));
-                runtime.block_on(signal);
-                let _ = stop.send(());
-                std::thread::sleep(STOP_LIMIT);
-                std::process::exit(0);
-            }
-            Err(error) => {
-                let _ = ready.send(Err(error));
-            }
-        }
-    });
-
-    prepared.recv()??;
-
-    Ok(stopped)
-}
-
-#[cfg(unix)]
-fn stop_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
-    use tokio::signal::unix::{signal, SignalKind};
-
-    let mut interrupt = signal(SignalKind::interrupt())?;
-    let mut terminate = signal(SignalKind::terminate())?;
-
-    Ok(async move {
-        tokio::select! {
-            _ = interrupt.recv() => {}
-            _ = terminate.recv() => {}
-        }
-    })
-}
-
-#[cfg(windows)]
-fn stop_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
-    let mut interrupt = tokio::signal::windows::ctrl_c()?;
-
-    Ok(async move {
-        interrupt.recv().await;
-    })
-}
-{{ end -}}
+{{- define "health" }}{{ if .Listens }}
+    let health = {{ .Crate }}::driver::health::HealthDriver::start(&config.health_addr)
+        .context("starting the health checks, which read {{ .HealthSources }} or the config file")?;
+{{ end }}{{ end -}}
 
 {{- define "runs_only_on" }}
 #[allow(dead_code)]
@@ -328,6 +280,11 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     if servers.is_empty() {
         bail!("starting {{ .Binary }}: every driver is disabled, enable at least one of {{ range $i, $d := .Drivers }}{{ if $i }}, {{ end }}{{ $d.Name }}{{ end }}");
     }
+
+{{- if .Listens }}
+
+    health.ready_until(stopped);
+{{- end }}
 
     while let Some(ended) = servers.join_next().await {
         ended.context("joining a driver")??;
