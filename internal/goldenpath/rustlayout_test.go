@@ -158,17 +158,17 @@ func TestAFileOrADirectoryInAWrongPlaceIsRefusedWithTheRightPlace(t *testing.T) 
 		{
 			name:  "a helper file that mod.rs does not name",
 			files: map[string]string{"src/adapter/clipboard_system/late.rs": planted},
-			want:  goldenpath.Finding{Rule: "rust-file-not-mounted", Path: "src/adapter/clipboard_system/late.rs", Message: "no mod line in src/adapter/clipboard_system/mod.rs reaches this file, run forge build --force"},
+			want:  goldenpath.Finding{Rule: "rust-file-not-mounted", Path: "src/adapter/clipboard_system/late.rs", Message: "no mod line in src/adapter/clipboard_system/mod.rs reaches this file, run forge build"},
 		},
 		{
 			name:  "a pure function that mod.rs does not name",
 			files: map[string]string{"src/util/late.rs": planted},
-			want:  goldenpath.Finding{Rule: "rust-file-not-mounted", Path: "src/util/late.rs", Message: "no mod line in src/util/mod.rs reaches this file, run forge build --force"},
+			want:  goldenpath.Finding{Rule: "rust-file-not-mounted", Path: "src/util/late.rs", Message: "no mod line in src/util/mod.rs reaches this file, run forge build"},
 		},
 		{
 			name:  "a driver that no mod line reaches",
 			files: map[string]string{"src/driver/pad/mod.rs": planted},
-			want:  goldenpath.Finding{Rule: "rust-file-not-mounted", Path: "src/driver/pad", Message: "no mod line in src/driver/mod.rs reaches this directory, run forge build --force"},
+			want:  goldenpath.Finding{Rule: "rust-file-not-mounted", Path: "src/driver/pad", Message: "no mod line in src/driver/mod.rs reaches this directory, run forge build"},
 		},
 		{
 			name: "a client cell below the drivers",
