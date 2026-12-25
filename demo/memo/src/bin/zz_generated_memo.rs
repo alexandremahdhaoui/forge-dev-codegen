@@ -313,8 +313,8 @@ fn run_show(arguments: &[String]) -> anyhow::Result<()> {
             })
             .context("building the sqlite adapter of memo")?,
         ),
-        other => bail!(
-            "building MemoStore: {other:?} names no adapter, the adapters are memory, sqlite"
+        _ => bail!(
+            "building MemoStore: the value names no adapter and is hidden, the adapters are memory, sqlite"
         ),
     };
 
@@ -393,8 +393,8 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<()> {
             })
             .context("building the sqlite adapter of memo")?,
         ),
-        other => bail!(
-            "building MemoStore: {other:?} names no adapter, the adapters are memory, sqlite"
+        _ => bail!(
+            "building MemoStore: the value names no adapter and is hidden, the adapters are memory, sqlite"
         ),
     };
 
