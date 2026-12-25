@@ -44,6 +44,8 @@ func shownFile(file *runtypes.FileContent) string {
 }
 `
 
+const outputInGo = `fmt.Sprintf("exit code %d\nstdout: %s\nstderr: %s", answer.ExitCode, answer.Stdout, answer.Stderr)`
+
 const changedInGo = `
 func shownChanges(changes []runtypes.ShownChange) []string {
 	lines := []string{}
@@ -176,7 +178,7 @@ func goCases(kind portkinds.Kind) string {
 				out += "\t\tchanges := runtypes.NewSampleChanges(settings)\n\t\tchanges." + function + "(" + request + ")\n\t\tanswer, err := performed(s, changes.List())\n"
 			}
 
-			shown := map[string]string{"optionalFile": "shownFile(answer)", "bytes": "string(answer)"}[kind.Answers]
+			shown := map[string]string{"optionalFile": "shownFile(answer)", "bytes": "string(answer)", "programOutput": outputInGo}[kind.Answers]
 
 			switch {
 			case call.Refuses != "":

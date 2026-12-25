@@ -17,6 +17,7 @@ package portkinds
 import (
 	"bytes"
 	"fmt"
+	"go/token"
 	"path"
 	"slices"
 	"strings"
@@ -41,6 +42,7 @@ var goTypes = map[string]string{
 	"mode":           "uint32",
 	"optionalFile":   "*FileContent",
 	"optionalString": "*string",
+	"programOutput":  "*ProgramOutput",
 	"seconds":        "int64",
 	"string":         "string",
 	"stringList":     "[]string",
@@ -70,6 +72,7 @@ type goData struct {
 type goKind struct {
 	Name     string
 	Undo     string
+	Answers  string
 	Settings []runtimeSetting
 	Takes    []Argument
 }
@@ -224,7 +227,7 @@ func (c CommandPorts) goData(program GoProgram) goData {
 	data := goData{GoProgram: program, Tool: c.tool}
 
 	for _, kind := range c.kinds {
-		held := goKind{Name: rustname.Pascal(kind.Kind), Undo: kind.Undo}
+		held := goKind{Name: rustname.Pascal(kind.Kind), Undo: kind.Undo, Answers: goTypes[kind.Answers]}
 
 		for _, setting := range sortedKeys(kind.Settings) {
 			held.Settings = append(held.Settings, runtimeSetting{Name: rustname.Pascal(setting)})
@@ -262,7 +265,11 @@ func (c commandPorts) goCommand() goCommand {
 			Function: rustname.Pascal(function.name),
 			Kind:     rustname.Pascal(function.kind.Kind),
 			Body:     function.kind.Kind,
-			Answers:  strings.Replace(goTypes[function.kind.Answers], "*F", "*"+typesInAdapters+"F", 1),
+			Answers:  goTypes[function.kind.Answers],
+		}
+
+		if name, isPointer := strings.CutPrefix(entry.Answers, "*"); isPointer && token.IsExported(name) {
+			entry.Answers = "*" + typesInAdapters + name
 		}
 
 		for _, setting := range sortedKeys(function.kind.Settings) {

@@ -201,6 +201,13 @@
         arguments: []
         tool: place
         input: "{}"
+        time_limit: 10000000000
+      refuses: "the time limit of the tool place is 10000000000 seconds, and the largest limit is 9223372036 seconds"
+    - takes:
+        program: SANDBOX/engine
+        arguments: []
+        tool: place
+        input: "{}"
         time_limit: 0
       refuses: "the time limit of the tool place is 0 seconds, and an engine needs at least 1 second"
       then:

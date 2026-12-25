@@ -24,6 +24,12 @@ type {{ .Name }} struct {
 	{{ .Name }} {{ .Type }}
 {{- end }}
 }
+{{ end }}{{ if eq .Answers "*ProgramOutput" }}
+type ProgramOutput struct {
+	ExitCode int
+	Stdout   []byte
+	Stderr   []byte
+}
 {{ end }}{{ if .Undo }}
 type {{ .Name }}Change struct {
 {{- range .Settings }}

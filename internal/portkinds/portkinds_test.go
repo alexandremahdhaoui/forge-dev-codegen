@@ -37,7 +37,7 @@ func embeddedTable(t *testing.T) Table {
 	return table
 }
 
-func TestTheProgramCarriesFiveKindsForServersAndFourteenForCommandsAndEachIsNamedAfterAnAction(t *testing.T) {
+func TestTheProgramCarriesFiveKindsForServersAndFifteenForCommandsAndEachIsNamedAfterAnAction(t *testing.T) {
 	ofServers := []string{"countUp", "createUuid", "readClock", "readConfig", "verifyToken"}
 	if got := embeddedTable(t).ofServers().Names(); !reflect.DeepEqual(got, ofServers) {
 		t.Errorf("the kinds of servers are %v, want %v", got, ofServers)
@@ -45,13 +45,13 @@ func TestTheProgramCarriesFiveKindsForServersAndFourteenForCommandsAndEachIsName
 
 	ofCommands := []string{
 		"callEngineTool", "gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush", "readCronTable",
-		"readFile", "removeManagedFile", "runProgram", "writeCronTable", "writeFile", "writeManagedFile",
+		"readFile", "readProgramOutput", "removeManagedFile", "runProgram", "writeCronTable", "writeFile", "writeManagedFile",
 	}
 	if got := embeddedTable(t).Functions().Names(); !reflect.DeepEqual(got, ofCommands) {
 		t.Errorf("the kinds of commands are %v, want %v", got, ofCommands)
 	}
 
-	inGo := []string{"callEngineTool", "readFile", "runProgram", "writeFile"}
+	inGo := []string{"callEngineTool", "readFile", "readProgramOutput", "runProgram", "writeFile"}
 	if got := embeddedTable(t).WrittenIn(Go).Names(); !reflect.DeepEqual(got, inGo) {
 		t.Errorf("the kinds with a body in Go are %v, want %v", got, inGo)
 	}

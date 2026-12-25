@@ -1,0 +1,101 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+- name: a program answers its exit code and both outputs apart
+  calls:
+    - given:
+        - |
+          printf '#!/bin/sh\necho "$1 $GREETING"\necho "a warning" >&2\n' > program
+        - chmod +x program
+      takes:
+        arguments:
+          - first word
+        environment:
+          GREETING: hello
+      answers: "exit code 0\nstdout: first word hello\n\nstderr: a warning\n"
+- name: a program that fails answers its exit code and is no error
+  calls:
+    - given:
+        - |
+          printf '#!/bin/sh\necho "line 3 is wrong"\nexit 3\n' > program
+        - chmod +x program
+      takes:
+        arguments: []
+        environment: {}
+      answers: "exit code 3\nstdout: line 3 is wrong\n\nstderr: "
+- name: a program that waits for input gets the end of the input at once
+  calls:
+    - given:
+        - |
+          printf '#!/bin/sh\nread -r word || echo "no input"\n' > program
+        - chmod +x program
+      takes:
+        arguments: []
+        environment: {}
+      answers: "exit code 0\nstdout: no input\n\nstderr: "
+- name: an endless output is refused and the program is stopped
+  calls:
+    - given:
+        - |
+          printf '#!/bin/sh\necho $$ > "${0%%/*}/process"\nhead -c 1000000 /dev/zero >&2\nexec yes\n' > program
+        - chmod +x program
+      takes:
+        arguments: []
+        environment: {}
+      refuses: "the stdout of SANDBOX/program is larger than 10000000 bytes, and the program was stopped"
+      then:
+        - run: "grep -qs 'State:.[RSD]' /proc/$(cat process)/status || echo stopped"
+          prints: stopped
+    - given:
+        - |
+          printf '#!/bin/sh\nhead -c 1000000 /dev/zero\nexec yes >&2\n' > program
+      takes:
+        arguments: []
+        environment: {}
+      refuses: "the stderr of SANDBOX/program is larger than 10000000 bytes, and the program was stopped"
+- name: a program that never ends is stopped after the time limit with every program that it started
+  calls:
+    - given:
+        - |
+          printf '#!/bin/sh\nsleep 1000 &\necho $! > "${0%%/*}/process"\nwait\n' > program
+        - chmod +x program
+      takes:
+        arguments: []
+        environment: {}
+      refuses: "SANDBOX/program gave no complete answer within 10 seconds, and the program was stopped"
+      then:
+        - run: "sleep 1; grep -qs 'State:.[RSD]' /proc/$(cat process)/status || echo stopped"
+          prints: stopped
+- name: a program that is stopped by a signal is an error
+  calls:
+    - given:
+        - |
+          printf '#!/bin/sh\nkill -9 $$\n' > program
+        - chmod +x program
+      takes:
+        arguments: []
+        environment: {}
+      refuses: "SANDBOX/program ended with signal: 9 (SIGKILL)"
+- name: a program that is missing or that nobody may start is refused
+  calls:
+    - takes:
+        arguments: []
+        environment: {}
+      refuses: "SANDBOX/program is no file that you may start"
+    - given:
+        - "printf text > program"
+      takes:
+        arguments: []
+        environment: {}
+      refuses: "SANDBOX/program is no file that you may start"

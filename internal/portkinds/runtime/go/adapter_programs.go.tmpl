@@ -7,8 +7,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+{{- if .HidesVariables }}
+	"slices"
+{{- end }}
 	"strings"
-
+{{ if .HidesVariables }}
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+{{- end }}
 	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
 )
 
@@ -36,6 +41,27 @@ func refuseAMissingProgram(program, directories string) error {
 	return fmt.Errorf("%s is no program in the directories of PATH", texts.Quoted(program))
 }
 
+{{ if .HidesVariables -}}
+func directoriesOf(environment []runtypes.Variable) string {
+	for _, variable := range slices.Backward(environment) {
+		if variable.Name == "PATH" {
+			return variable.Value
+		}
+	}
+
+	return ""
+}
+
+func environmentWith(variables []runtypes.Variable) []string {
+	environment := os.Environ()
+	for _, variable := range variables {
+		environment = append(environment, variable.Name+"="+variable.Value)
+	}
+
+	return environment
+}
+
+{{ end -}}
 func isAProgram(path string) bool {
 	facts, err := os.Stat(path)
 

@@ -123,6 +123,7 @@ A port kind is an adapter that the generator writes completely.
 |---|---|---|
 | `readFile` | `directory` | reads one file below the directory |
 | `writeFile` | `directory` | writes one file below the directory, or none after a failure |
+| `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
 | `runProgram` | `program` | starts the program after the files are written |
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
 
@@ -161,9 +162,14 @@ request to end with SIGTERM goes on to the started program, so an editor has the
 time to save.
 
 `callEngineTool` takes the field `TimeLimit` in seconds with every call. An
-engine without an answer in this time gets stopped.
+engine without an answer in this time gets stopped. An engine that ignores the
+request to end lives up to 10 seconds longer.
 
-`readFile` and `writeFile` need the library `golang.org/x/sys`, and
+`readProgramOutput` starts the program at once, and no list of changes shows the
+start. An exit code above 0 is an answer and no error. The port stops the program
+after 10 seconds or after 10000000 bytes of one output, and answers an error.
+
+`readFile`, `writeFile` and `readProgramOutput` need the library `golang.org/x/sys`, and
 `callEngineTool` needs `github.com/modelcontextprotocol/go-sdk`. Every program
 needs `gopkg.in/yaml.v3` for its config file. The generator names a missing
 library of a port kind.

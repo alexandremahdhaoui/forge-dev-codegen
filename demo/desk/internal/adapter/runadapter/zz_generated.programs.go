@@ -21,8 +21,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
+	"example.org/desk/internal/types/runtypes"
 	"example.org/desk/internal/util/texts"
 )
 
@@ -48,6 +50,25 @@ func refuseAMissingProgram(program, directories string) error {
 	}
 
 	return fmt.Errorf("%s is no program in the directories of PATH", texts.Quoted(program))
+}
+
+func directoriesOf(environment []runtypes.Variable) string {
+	for _, variable := range slices.Backward(environment) {
+		if variable.Name == "PATH" {
+			return variable.Value
+		}
+	}
+
+	return ""
+}
+
+func environmentWith(variables []runtypes.Variable) []string {
+	environment := os.Environ()
+	for _, variable := range variables {
+		environment = append(environment, variable.Name+"="+variable.Value)
+	}
+
+	return environment
 }
 
 func isAProgram(path string) bool {

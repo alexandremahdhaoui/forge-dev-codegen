@@ -21,6 +21,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"strings"
@@ -31,6 +32,8 @@ import (
 	"example.org/desk/internal/types/runtypes"
 	"example.org/desk/internal/util/texts"
 )
+
+const longestTimeLimit = math.MaxInt64 / int64(time.Second)
 
 func callEngineTool(ctx context.Context, directory string, request runtypes.CallEngineTool) ([]byte, error) {
 	var input map[string]json.RawMessage
@@ -44,6 +47,10 @@ func callEngineTool(ctx context.Context, directory string, request runtypes.Call
 
 	if request.TimeLimit < 1 {
 		return nil, fmt.Errorf("the time limit of the tool %s is %d seconds, and an engine needs at least 1 second", request.Tool, request.TimeLimit)
+	}
+
+	if request.TimeLimit > longestTimeLimit {
+		return nil, fmt.Errorf("the time limit of the tool %s is %d seconds, and the largest limit is %d seconds", request.Tool, request.TimeLimit, longestTimeLimit)
 	}
 
 	limited, stop := context.WithTimeout(ctx, time.Duration(request.TimeLimit)*time.Second)

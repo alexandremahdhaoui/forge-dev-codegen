@@ -23,7 +23,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"slices"
 	"strings"
 	"syscall"
 
@@ -34,16 +33,7 @@ import (
 type sendRunProgram struct{ runtypes.RunProgramChange }
 
 func (s sendRunProgram) check() error {
-	directories := ""
-
-	for _, variable := range slices.Backward(s.Request.Environment) {
-		if variable.Name == "PATH" {
-			directories = variable.Value
-			break
-		}
-	}
-
-	return refuseAMissingProgram(s.Program, directories)
+	return refuseAMissingProgram(s.Program, directoriesOf(s.Request.Environment))
 }
 
 func (s sendRunProgram) show() runtypes.ShownChange {
@@ -74,11 +64,7 @@ func (s sendRunProgram) send(ctx context.Context, lock *os.File) error {
 
 	command := exec.CommandContext(context.WithoutCancel(ctx), s.Program, s.Request.Arguments...)
 	command.Stdin, command.Stdout, command.Stderr = lock, os.Stdout, os.Stderr
-	command.Env = os.Environ()
-
-	for _, variable := range s.Request.Environment {
-		command.Env = append(command.Env, variable.Name+"="+variable.Value)
-	}
+	command.Env = environmentWith(s.Request.Environment)
 
 	err := runWithoutStoppingIt(command)
 
