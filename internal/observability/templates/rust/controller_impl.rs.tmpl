@@ -1,0 +1,102 @@
+{{ .Header }}
+
+use std::sync::Arc;
+
+use crate::controller::ObservabilityController;
+use crate::port::observability::{Observability, ObservabilityError};
+use crate::types::observability::{
+    AttributeValue, Attributes, Instrument, Measurement, Request, Span,
+};
+
+const FIRST_STATUS_OF_A_SERVER_ERROR: u16 = 500;
+
+pub struct ObservabilityControllerPorts {
+    pub observability: Arc<dyn Observability>,
+}
+
+pub struct ObservabilityControllerImpl {
+    observability: Arc<dyn Observability>,
+}
+
+impl ObservabilityControllerImpl {
+    pub fn new(ports: ObservabilityControllerPorts) -> Self {
+        Self {
+            observability: ports.observability,
+        }
+    }
+}
+
+impl ObservabilityController for ObservabilityControllerImpl {
+    fn record(&self, request: &Request) -> Result<(), ObservabilityError> {
+        let attributes = attributes_of(request);
+
+        let measured = self.observability.measure(&Measurement {
+            time: request.started_at,
+            name: "http.server.request.duration",
+            instrument: Instrument::Histogram,
+            unit: "s",
+            value: request.duration.as_secs_f64(),
+            attributes: attributes.clone(),
+        });
+        let traced = self.observability.trace(&Span {
+            started_at: request.started_at,
+            duration: request.duration,
+            name: name_of_the_span(request),
+            trace_id: request.trace_id.clone(),
+            span_id: request.span_id.clone(),
+            parent_span_id: request.parent_span_id.clone(),
+            attributes,
+        });
+
+        measured.and(traced)
+    }
+}
+
+fn attributes_of(request: &Request) -> Attributes {
+    let text = |value: &str| AttributeValue::Text(value.to_string());
+    let method = if is_known(&request.method) {
+        &request.method
+    } else {
+        "_OTHER"
+    };
+
+    let mut attributes = Attributes::from([
+        ("operation", text(request.operation.unwrap_or("unknown"))),
+        ("http.request.method", text(method)),
+        (
+            "http.response.status_code",
+            AttributeValue::Integer(request.status.into()),
+        ),
+        ("url.scheme", text("http")),
+    ]);
+
+    if let Some(route) = request.route {
+        attributes.insert("http.route", text(route));
+    }
+
+    if request.status >= FIRST_STATUS_OF_A_SERVER_ERROR {
+        attributes.insert("error.type", text(&request.status.to_string()));
+    }
+
+    attributes
+}
+
+fn name_of_the_span(request: &Request) -> String {
+    let method = if is_known(&request.method) {
+        &request.method
+    } else {
+        "HTTP"
+    };
+
+    match request.route {
+        Some(route) => format!("{method} {route}"),
+        None => method.to_string(),
+    }
+}
+
+fn is_known(method: &str) -> bool {
+    [
+        "CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE",
+    ]
+    .contains(&method)
+}

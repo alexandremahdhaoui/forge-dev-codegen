@@ -1,0 +1,97 @@
+{{ .Header }}
+
+package observabilitycontroller
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+
+	"{{ .Module }}/internal/adapter/observabilityadapter"
+	"{{ .Module }}/internal/types/observabilitytypes"
+)
+
+const firstStatusOfAServerError = 500
+
+type Controller interface {
+	Record(ctx context.Context, request observabilitytypes.Request) error
+}
+
+type Ports struct {
+	Observability observabilityadapter.Observability
+}
+
+type controller struct {
+	observability observabilityadapter.Observability
+}
+
+func New(ports Ports) Controller { return &controller{observability: ports.Observability} }
+
+func (c *controller) Record(ctx context.Context, request observabilitytypes.Request) error {
+	attributes := attributesOf(request)
+
+	return errors.Join(
+		c.observability.Measure(ctx, observabilitytypes.Measurement{
+			Time:       request.StartedAt,
+			Name:       "http.server.request.duration",
+			Instrument: observabilitytypes.Histogram,
+			Unit:       "s",
+			Value:      request.Duration.Seconds(),
+			Attributes: attributes,
+		}),
+		c.observability.Trace(ctx, observabilitytypes.Span{
+			StartedAt:    request.StartedAt,
+			Duration:     request.Duration,
+			Name:         nameOfTheSpan(request),
+			TraceID:      request.TraceID,
+			SpanID:       request.SpanID,
+			ParentSpanID: request.ParentSpanID,
+			Attributes:   attributes,
+		}),
+	)
+}
+
+func attributesOf(request observabilitytypes.Request) observabilitytypes.Attributes {
+	attributes := observabilitytypes.Attributes{
+		"operation":                 observabilitytypes.Text("unknown"),
+		"http.request.method":       observabilitytypes.Text("_OTHER"),
+		"http.response.status_code": observabilitytypes.Integer(request.Status),
+		"url.scheme":                observabilitytypes.Text("http"),
+	}
+
+	if request.Operation != "" {
+		attributes["operation"] = observabilitytypes.Text(request.Operation)
+	}
+
+	if isKnown(request.Method) {
+		attributes["http.request.method"] = observabilitytypes.Text(request.Method)
+	}
+
+	if request.Route != "" {
+		attributes["http.route"] = observabilitytypes.Text(request.Route)
+	}
+
+	if request.Status >= firstStatusOfAServerError {
+		attributes["error.type"] = observabilitytypes.Text(strconv.Itoa(request.Status))
+	}
+
+	return attributes
+}
+
+func nameOfTheSpan(request observabilitytypes.Request) string {
+	name := "HTTP"
+	if isKnown(request.Method) {
+		name = request.Method
+	}
+
+	if request.Route != "" {
+		name += " " + request.Route
+	}
+
+	return name
+}
+
+func isKnown(method string) bool {
+	return slices.Contains([]string{"CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE"}, method)
+}

@@ -12,13 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sample::adapter::observability_directory::{
     ObservabilityDirectory, ObservabilityDirectoryConfig,
 };
+use sample::controller::{
+    ObservabilityController, ObservabilityControllerImpl, ObservabilityControllerPorts,
+};
 use sample::port::observability::Observability;
-use sample::types::observability::{AttributeValue, Attributes, Instrument, Measurement, Span};
+use sample::types::observability::{
+    AttributeValue, Attributes, Instrument, Measurement, Request, Span,
+};
 
 fn at(milliseconds: u64) -> SystemTime {
     UNIX_EPOCH + Duration::from_millis(milliseconds)
@@ -58,7 +64,32 @@ fn span(parent_span_id: Option<String>, attributes: Attributes) -> Span {
     }
 }
 
-fn run(case: &str, port: &dyn Observability) -> Result<(), Box<dyn std::error::Error>> {
+fn request(
+    operation: Option<&'static str>,
+    method: &str,
+    route: Option<&'static str>,
+    status: u16,
+) -> Request {
+    Request {
+        started_at: at(1_766_685_600_123),
+        duration: Duration::from_millis(48),
+        operation,
+        method: method.to_string(),
+        route,
+        status,
+        trace_id: "4bf92f3577b34da6a3ce929d0e0e4736".to_string(),
+        span_id: "00f067aa0ba902b7".to_string(),
+        parent_span_id: Some("b7ad6b7169203331".to_string()),
+    }
+}
+
+fn controller(port: &Arc<dyn Observability>) -> ObservabilityControllerImpl {
+    ObservabilityControllerImpl::new(ObservabilityControllerPorts {
+        observability: Arc::clone(port),
+    })
+}
+
+fn run(case: &str, port: &Arc<dyn Observability>) -> Result<(), Box<dyn std::error::Error>> {
     match case {
         "values" => {
             port.measure(&duration(at(1_766_685_600_123), 0.048))?;
@@ -99,6 +130,20 @@ fn run(case: &str, port: &dyn Observability) -> Result<(), Box<dyn std::error::E
             started_at: UNIX_EPOCH - Duration::from_secs(1),
             ..span(None, Attributes::new())
         })?,
+        "empty parent" => port.trace(&span(Some(String::new()), Attributes::new()))?,
+        "requests" => {
+            for request in [
+                request(Some("checkOut"), "POST", Some("/stays/{id}/checkout"), 200),
+                request(None, "a method of a client", None, 404),
+                request(Some("find"), "GET", Some("/stays/{id}"), 500),
+            ] {
+                controller(port).record(&request)?;
+            }
+        }
+        "early request" => controller(port).record(&Request {
+            started_at: UNIX_EPOCH - Duration::from_secs(1),
+            ..request(Some("find"), "GET", Some("/stays/{id}"), 200)
+        })?,
         _ => {}
     }
 
@@ -114,7 +159,11 @@ fn main() {
     };
     let finished = ObservabilityDirectory::new(config)
         .map_err(Into::into)
-        .and_then(|port| run(&arguments[1], &port));
+        .and_then(|port| {
+            let port: Arc<dyn Observability> = Arc::new(port);
+
+            run(&arguments[1], &port)
+        });
 
     if let Err(error) = finished {
         let mut text = error.to_string();
