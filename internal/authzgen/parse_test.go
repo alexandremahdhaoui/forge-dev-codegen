@@ -27,13 +27,16 @@ types:
   - name: character
     relations:
       - name: owner
-        subjects: [account]
+        subjects:
+          - account
   - name: session
     relations:
       - name: host
-        subjects: [character]
+        subjects:
+          - character
       - name: member
-        subjects: [character]
+        subjects:
+          - character
       - name: join
         expression: member
 `
@@ -87,7 +90,8 @@ types:
   - name: session
     relations:
       - name: member
-        subjects: [player]
+        subjects:
+          - player
 `, `subject "player" names unknown type "player"`, "declare it under types or name its module under references")
 }
 
@@ -185,7 +189,8 @@ types:
   - name: monster
     relations:
       - name: alive
-        subjects: [character]
+        subjects:
+          - character
         condition: breathing
 `, `names unknown condition "breathing"`, "declare it under conditions")
 }
@@ -203,7 +208,8 @@ types:
   - name: monster
     relations:
       - name: owner
-        subjects: [character]
+        subjects:
+          - character
       - name: attack
         expression: owner
         condition: alive
@@ -297,14 +303,16 @@ references:
     types:
       - name: character
       - name: session
-        relations: [member]
+        relations:
+          - member
 extends:
   - module: session
     types:
       - name: session
         relations:
           - name: member
-            subjects: [character]
+            subjects:
+              - character
 `, `type "session" relation "member" is already a relation of the referenced type`)
 }
 
@@ -318,7 +326,8 @@ extends:
       - name: session
         relations:
           - name: turn_owner
-            subjects: [session]
+            subjects:
+              - session
 `, `type "session" is declared in this module, an extended type lives in another module`)
 }
 
@@ -346,12 +355,14 @@ references:
   - module: session
     types:
       - name: session
-        relations: [member]
+        relations:
+          - member
 types:
   - name: channel
     relations:
       - name: session
-        subjects: [session]
+        subjects:
+          - session
       - name: parent
         expression: session
       - name: member
@@ -365,12 +376,14 @@ references:
   - module: session
     types:
       - name: session
-        relations: [member]
+        relations:
+          - member
 types:
   - name: channel
     relations:
       - name: session
-        subjects: [session]
+        subjects:
+          - session
       - name: writer
         expression: writer from session
 `, `reads "writer" from "session" but no subject type of "session" has relation "writer"`)
@@ -383,12 +396,14 @@ references:
     types:
       - name: character
       - name: session
-        relations: [member]
+        relations:
+          - member
 types:
   - name: channel
     relations:
       - name: session
-        subjects: [session]
+        subjects:
+          - session
       - name: member
         expression: member from session
 `))
@@ -404,7 +419,8 @@ types:
   - name: channel
     relations:
       - name: member
-        subjects: ["team#member"]
+        subjects:
+          - "team#member"
 `, `subject "team#member" names unknown relation "member" on type "team"`)
 }
 

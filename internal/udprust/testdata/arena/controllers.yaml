@@ -46,6 +46,8 @@ controllers:
       count:
         input: Listener
         stream: Count
+      end:
+        input: Listener
       leave: {}
       measure:
         input: Measures

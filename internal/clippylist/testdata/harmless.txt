@@ -1,5 +1,6 @@
 std::env::join_paths
 std::env::split_paths
+std::hash::DefaultHasher::new
 std::fs::FileTimes::new
 std::io::cleanup
 std::os::unix::fs::PermissionsExt::from_mode

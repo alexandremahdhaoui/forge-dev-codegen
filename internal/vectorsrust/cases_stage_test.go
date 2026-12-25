@@ -26,6 +26,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 )
 
@@ -94,7 +95,14 @@ func insteadOfTheCases(target string, words ...string) []string {
 func start(t *testing.T, words []string) (string, int) {
 	t.Helper()
 
+	return startIn(t, "", words)
+}
+
+func startIn(t *testing.T, directory string, words []string) (string, int) {
+	t.Helper()
+
 	cmd := exec.Command(words[0], words[1:]...)
+	cmd.Dir = directory
 
 	out, err := cmd.CombinedOutput()
 	if cmd.ProcessState == nil {
@@ -228,8 +236,12 @@ func copyOfTheDemo(t *testing.T) demo {
 	return d
 }
 
-func (d demo) stage() []string {
-	return append([]string{vectorcase.StageCommand}, vectorcase.StageArguments(filepath.Join(d.crate, "Cargo.toml"), d.target)...)
+func (d demo) stage(t *testing.T) (string, int) {
+	t.Helper()
+
+	cargotest.ShareLibraries(t, d.crate, "build")
+
+	return startIn(t, d.crate, append([]string{vectorcase.StageCommand}, vectorcase.StageArguments(filepath.Join(d.crate, "Cargo.toml"), d.target)...))
 }
 
 func (d demo) replace(t *testing.T, file, before, after string) {
@@ -252,15 +264,26 @@ func (d demo) replace(t *testing.T, file, before, after string) {
 }
 
 func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T) {
+	t.Parallel()
+
 	d := copyOfTheDemo(t)
+	built := make(chan struct{})
 
 	t.Run("every case passes inside of the sandbox", func(t *testing.T) {
-		if out, code := start(t, d.stage()); code != 0 || !strings.HasSuffix(out, " cases, 0 failed\n") {
+		t.Parallel()
+
+		defer close(built)
+
+		if out, code := d.stage(t); code != 0 || !strings.HasSuffix(out, " cases, 0 failed\n") {
 			t.Fatalf("the stage gives the exit code %d\n%s", code, out)
 		}
 	})
 
 	t.Run("no case runs without bubblewrap", func(t *testing.T) {
+		t.Parallel()
+
+		<-built
+
 		out, code := start(t, []string{filepath.Join(d.target, "debug", "examples", "cases")})
 		if code != 2 || !strings.HasPrefix(out, "no case ran: ") || !strings.HasSuffix(out, "start the cases inside bubblewrap\n") {
 			t.Fatalf("the program gives the exit code %d\n%s", code, out)
@@ -283,6 +306,10 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 		"a writable directory": {[]string{"--tmpfs", "/var/tmp"}, "a run can write to /var/tmp, and no case would see the change"},
 	} {
 		t.Run("no case runs with an open door to "+name, func(t *testing.T) {
+			t.Parallel()
+
+			<-built
+
 			out, code := start(t, sandboxOf(d.target, test.open...))
 			if code != 2 || !strings.HasPrefix(out, "no case ran: ") || !strings.Contains(out, test.want) {
 				t.Fatalf("the stage gives the exit code %d, want 2 and %q\n%s", code, test.want, out)
@@ -360,22 +387,27 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
         }`), "error[E0599]: no associated function or constant named `Refused` found for struct `ControllerError`"},
 	} {
 		t.Run("the stage fails after "+test.name, func(t *testing.T) {
-			d.replace(t, test.file, test.before, test.after)
-			t.Cleanup(func() { d.replace(t, test.file, test.after, test.before) })
+			t.Parallel()
 
-			if out, code := start(t, d.stage()); code == 0 || !strings.Contains(out, test.want) {
+			d := copyOfTheDemo(t)
+			d.replace(t, test.file, test.before, test.after)
+
+			if out, code := d.stage(t); code == 0 || !strings.Contains(out, test.want) {
 				t.Fatalf("the stage gives the exit code %d, want a failure and %q\n%s", code, test.want, out)
 			}
 		})
 	}
 
 	t.Run("a run that never ends fails the case", func(t *testing.T) {
+		t.Parallel()
+
 		const limit = "Duration::from_secs(60)"
 
+		d := copyOfTheDemo(t)
 		d.replace(t, runner, limit, "Duration::from_secs(1)")
 		d.replace(t, show, inTheShow, inTheShow+"        while !input.title.is_empty() {\n            std::thread::yield_now();\n        }\n")
 
-		if out, code := start(t, d.stage()); code != 1 || !strings.Contains(out, "FAILED  show_reads_the_title_from_the_config_file\n  the run did not end within 1s") {
+		if out, code := d.stage(t); code != 1 || !strings.Contains(out, "FAILED  show_reads_the_title_from_the_config_file\n  the run did not end within 1s") {
 			t.Fatalf("the stage gives the exit code %d\n%s", code, out)
 		}
 	})

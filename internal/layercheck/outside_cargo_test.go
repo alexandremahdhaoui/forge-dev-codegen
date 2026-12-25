@@ -18,6 +18,7 @@ import (
 	"context"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -101,6 +102,10 @@ func TestOnlyAPortReadsAFileOrStartsAProgram(t *testing.T) {
 			file: driver, content: "pub fn planted() -> bool {\n    std::process::Command::new(\"df\").output().is_ok()\n}\n",
 			want: "src/driver/tray/mod.rs:2: std::process::Command, a port of the kind runProgram or gitFetch does this, declare",
 		},
+		"a driver that lists a directory": {
+			file: driver, content: "pub fn planted() -> bool {\n    std::fs::read_dir(\"/\").is_ok()\n}\n",
+			want: "src/driver/tray/mod.rs:2: std::fs::read_dir, only an adapter does this, declare",
+		},
 		"a driver that reads a file behind an allow line and another name": {
 			file: driver, content: "use std::fs as files;\n\n#[allow(clippy::disallowed_methods)]\npub fn planted() -> bool {\n    files::read(\"/etc/hosts\").is_ok()\n}\n",
 			want: "src/driver/tray/mod.rs:5: std::fs::read, a port of the kind readFile does this",
@@ -137,7 +142,153 @@ func TestOnlyAPortReadsAFileOrStartsAProgram(t *testing.T) {
 			if len(failures) != 1 || failures[0].Run != "the calls that reach outside" || !strings.Contains(failures[0].Output, test.want) {
 				t.Fatalf("want one failure with %q, got %+v", test.want, failures)
 			}
+		})
+	}
+}
 
+func TestAFileThatTheCompilerLoadsHidesNoCodeOfALayer(t *testing.T) {
+	const (
+		menu     = "src/driver/tray/the menu.txt"
+		included = "use std::include as part;\n\npart!(\"the menu.txt\");\n"
+	)
+
+	for name, test := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"a text and a picture": {files: map[string]string{
+			"src/driver/tray/mod.rs":   "pub const HELP: &str = include_str!(\"help.txt\");\npub const ICON: &[u8] = include_bytes!(\"icon.png\");\n",
+			"src/driver/tray/help.txt": "To use this tool, include the path of a file.\nThe core as a base prints std as text, see super::help, and don't close it.\n",
+			"src/driver/tray/icon.png": "\x89PNG\xff\xfe crate::adapter",
+		}},
+		"code of another layer": {
+			files: map[string]string{
+				"src/driver/tray/mod.rs": included,
+				menu:                     "pub fn click() {}\n\n#[cfg(feature = \"layer-port\")]\npub fn planted() {}\n",
+			},
+			want: menu + `:3: the compiler loads this file and it holds "cfg", no check reads its code`,
+		},
+		"a path into the crate": {
+			files: map[string]string{
+				"src/driver/tray/mod.rs": included,
+				menu:                     "pub use crate::util::text::trimmed;\n",
+			},
+			want: menu + `:1: the compiler loads this file and it holds "crate::", no check reads its code`,
+		},
+		"statements with a path into the crate": {
+			files: map[string]string{
+				"src/driver/tray/mod.rs": "use std::include as part;\n\npub fn click() -> usize {\n    part!(\"the menu.txt\")\n}\n",
+				menu:                     "{\n    let text = crate::util::text::trimmed(\" a\");\n    text.len()\n}\n",
+			},
+			want: menu + `:2: the compiler loads this file and it holds "crate::", no check reads its code`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			failures, err := Check(context.Background(), crateWithDirectories(t, test.files))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if test.want == "" && len(failures) != 0 {
+				t.Fatalf("a file without code is refused: %+v", failures)
+			}
+
+			if test.want != "" && (len(failures) == 0 || !strings.Contains(failures[0].Output, test.want)) {
+				t.Fatalf("want a failure with %q, got %+v", test.want, failures)
+			}
+		})
+	}
+}
+
+func TestALoadedFileIsReadAsTheCompilerReadsIt(t *testing.T) {
+	const (
+		menu = "src/driver/tray/menu.txt"
+		code = "pub fn planted() -> usize {\n    crate::util::text::trimmed(\" a\").len()\n}\n"
+	)
+
+	for name, test := range map[string]struct{ code, want string }{
+		"a byte order mark": {"\uFEFF" + code, menu + ":2:"},
+		"a shebang line":    {"#!/usr/bin/env x\n" + code, menu + ":3:"},
+		"both":              {"\uFEFF#!/usr/bin/env x\n" + code, menu + ":3:"},
+		"an attribute of the file": {
+			"#![allow(dead_code)]\n" + code,
+			menu + ":3:",
+		},
+		"a form of the edition 2024": {
+			"pub fn planted() -> bool {\n    let text = Some(crate::util::text::trimmed(\" a\"));\n    if let Some(a) = text && a.len() > 1 { true } else { false }\n}\n",
+			menu + ":2:",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := crateWithDirectories(t, map[string]string{
+				"src/driver/tray/mod.rs": "#[path = \"menu.txt\"]\npub mod menu;\n",
+				menu:                     test.code,
+			})
+
+			manifest := filepath.Join(root, "Cargo.toml")
+
+			content, err := os.ReadFile(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(manifest, []byte(strings.Replace(string(content), `edition = "2021"`, `edition = "2024"`, 1)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			failures, err := Check(context.Background(), root)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(failures) == 0 || !strings.Contains(failures[0].Output, test.want+` the compiler loads this file and it holds "crate::"`) {
+				t.Fatalf("want a failure at %s, got %+v", test.want, failures)
+			}
+		})
+	}
+}
+
+func TestALoadedFileIsNeverAcceptedWithoutAnAnswerOfRustc(t *testing.T) {
+	const text = "src/driver/tray/help.txt"
+
+	compiler, err := exec.Command("rustc", "--print", "sysroot").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	toolchain := filepath.Join(strings.TrimSpace(string(compiler)), "bin")
+
+	for name, test := range map[string]struct{ rustc, want string }{
+		"no rustc":                          {"", `exec: "rustc": executable file not found`},
+		"a rustc that refuses every source": {"#!/bin/sh\necho no toolchain >&2\nexit 1\n", "exit status 1: no toolchain"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := crateWithDirectories(t, map[string]string{
+				"src/driver/tray/mod.rs": "pub const HELP: &str = include_str!(\"help.txt\");\n",
+				text:                     "To use this tool, include the path of a file.\n",
+			})
+
+			bin := t.TempDir()
+
+			for _, program := range []string{"cargo", "cargo-clippy", "clippy-driver"} {
+				if err := os.Symlink(filepath.Join(toolchain, program), filepath.Join(bin, program)); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			if test.rustc != "" {
+				if err := os.WriteFile(filepath.Join(bin, "rustc"), []byte(test.rustc), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			t.Setenv("RUSTC", filepath.Join(toolchain, "rustc"))
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+
+			_, err := Check(context.Background(), root)
+			if err == nil || !strings.Contains(err.Error(), "checking "+text) || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("want an error with %q, got %v", test.want, err)
+			}
 		})
 	}
 }

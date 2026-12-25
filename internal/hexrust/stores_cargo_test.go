@@ -18,16 +18,18 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
 const stores = "testdata/stores"
 
-func storeFiles(t *testing.T, old, replacement string) (map[string]string, error) {
+func storeFiles(t *testing.T, at, to string) (map[string]string, error) {
 	t.Helper()
 
 	root := copyOf(t, stores)
-	if old != "" {
-		change(t, root, specFile, old, replacement)
+	if at != "" {
+		programtest.Set(t, root, specFile, at, to)
 	}
 
 	return generate(t, root, "driver/idle")
@@ -52,7 +54,7 @@ func TestTheStoresKeepTheirContractInSqliteAndInMemory(t *testing.T) {
 		t.Fatalf("cargo test: %v\n%s", err, out)
 	}
 
-	for name, count := range map[string]string{"every_row": "7", "feed": "2", "keyed": "11", "order": "7", "secret": "10", "verifier": "26"} {
+	for name, count := range map[string]string{"every_row": "7", "feed": "2", "keyed": "11", "order": "7", "private": "5", "secret": "10", "verifier": "26"} {
 		_, rest, _ := strings.Cut(out, "Running tests/"+name+".rs")
 		if summary, _, _ := strings.Cut(rest, "Running "); !strings.Contains(summary, "test result: ok. "+count+" passed") {
 			t.Errorf("the contract %s did not run its %s tests\n%s", name, count, summary)
@@ -88,7 +90,7 @@ func TestAStoreWithAnOrderHasOneIndexForEachPageAndACursor(t *testing.T) {
 }
 
 func TestAFailedSchemaNamesItsStoreAndEveryUniqueIndexAndNoCause(t *testing.T) {
-	files, err := storeFiles(t, "    lookups: [{ by: [alias, tag], answers: one }]\n", "    lookups:\n      - by:\n          - alias\n        answers: one\n      - by:\n          - tag\n        answers: one\n      - by:\n          - alias\n          - tag\n        answers: one\n")
+	files, err := storeFiles(t, "stores ProfileStore lookups", "- by:\n    - alias\n  answers: one\n- by:\n    - tag\n  answers: one\n- by:\n    - alias\n    - tag\n  answers: one")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +106,7 @@ func TestAFailedSchemaNamesItsStoreAndEveryUniqueIndexAndNoCause(t *testing.T) {
 }
 
 func TestAnOrderWithoutAFormatChecksNoInstant(t *testing.T) {
-	files, err := storeFiles(t, "postedAt: { type: string, format: date-time }", "postedAt: string")
+	files, err := storeFiles(t, "types ChatLine postedAt", "string")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,8 +141,8 @@ func TestAStoreWithoutAnOrderSortsByItsKeyAndHasNoCursor(t *testing.T) {
 
 func TestTheNameOfAStoreAndNotOfItsRowNamesItsTableItsFilesAndItsKeys(t *testing.T) {
 	root := copyOf(t, stores)
-	change(t, root, specFile, "  VoucherStore:\n    row: Voucher\n", "  ArchiveStore:\n    row: Voucher\n    key: id\n    lookups: [{ by: [secret], answers: one }]\n    adapters: [sqlite]\n  VoucherStore:\n    row: Voucher\n")
-	change(t, root, specFile, "      - BadgeStore\n", "      - ArchiveStore\n      - BadgeStore\n")
+	programtest.Set(t, root, specFile, "stores ArchiveStore", "row: Voucher\nkey: id\nlookups:\n  - by:\n      - secret\n    answers: one\nadapters:\n  - sqlite")
+	programtest.Set(t, root, specFile, "controllers Keeper ports 11", "ArchiveStore")
 
 	files := generateInto(t, root, "driver/idle")
 

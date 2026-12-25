@@ -29,18 +29,27 @@ provides:
     name: demo
     description: Demo of a tool
     parameters:
-      greeting: { type: string }
-      homeDir: { type: string, x-env: HOME }
+      greeting:
+        type: string
+      homeDir:
+        type: string
+        x-env: HOME
     commands:
       - name: diff
         description: Print what write would change
-        parameters: [greeting, homeDir]
+        parameters:
+          - greeting
+          - homeDir
         preview: write
       - name: write
         description: Write the greeting
-        parameters: [greeting, homeDir]
-        arguments: [greeting]
-        input: [greeting]
+        parameters:
+          - greeting
+          - homeDir
+        arguments:
+          - greeting
+        input:
+          - greeting
         calls: Greeting.write
         changes: true
 `
@@ -78,13 +87,13 @@ func TestAWrongToolIsRefusedByName(t *testing.T) {
 
 	for name, test := range map[string]struct{ old, new, want string }{
 		"no name":            {"name: demo", `name: ""`, `cell "cli" provides a tool with no name`},
-		"a parameter name":   {"homeDir: {", "home_dir: {", `parameter "home_dir" of tool "demo" is not camel case`},
+		"a parameter name":   {"homeDir:", "home_dir:", `parameter "home_dir" of tool "demo" is not camel case`},
 		"a command name":     {"name: write", "name: Write", `command name "Write" of tool "demo" is not kebab case`},
 		"two commands":       {"name: diff", "name: write", `tool "demo" has command "write" twice`},
-		"an open argument":   {"arguments: [greeting]", "arguments: [name]", `command "write" uses parameter "name" and does not list it under parameters`},
-		"an open parameter":  {"parameters: [greeting, homeDir]\n        arguments", "parameters: [greeting, home]\n        arguments", `command "write" names parameter "home", which tool "demo" does not declare`},
-		"a hidden parameter": {"parameters: [greeting, homeDir]\n        arguments", "parameters: [homeDir]\n        arguments", `command "write" uses parameter "greeting" and does not list it under parameters`},
-		"an open general":    {"    commands:", "    general: [home]\n    commands:", `general names parameter "home", which tool "demo" does not declare`},
+		"an open argument":   {"arguments:\n          - greeting", "arguments:\n          - name", `command "write" uses parameter "name" and does not list it under parameters`},
+		"an open parameter":  {"          - homeDir\n        arguments", "          - home\n        arguments", `command "write" names parameter "home", which tool "demo" does not declare`},
+		"a hidden parameter": {"          - greeting\n          - homeDir\n        arguments", "          - homeDir\n        arguments", `command "write" uses parameter "greeting" and does not list it under parameters`},
+		"an open general":    {"    commands:", "    general:\n      - home\n    commands:", `general names parameter "home", which tool "demo" does not declare`},
 		"a call":             {"calls: Greeting.write", "calls: write", `command "write" calls "write", a call is written Controller.method`},
 		"a missing call":     {"        calls: Greeting.write\n", "", `command "write" calls "", a call is written Controller.method`},
 		"a preview":          {"preview: write", "preview: read", `command "diff" previews "read", which is no command that changes something`},

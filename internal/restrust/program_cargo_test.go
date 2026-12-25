@@ -30,5 +30,5 @@ func TestTheProgramAnswersOverHTTPAsItsDocumentsSay(t *testing.T) {
 
 	programtest.MustCargo(t, root, target, "clippy", "--all-targets", "--", "-D", "warnings")
 	programtest.MustCargo(t, root, target, "test")
-	programtest.CheckLayers(t, root, target)
+	programtest.CheckLayers(t, root)
 }

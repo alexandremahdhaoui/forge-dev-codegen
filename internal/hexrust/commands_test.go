@@ -1,3 +1,17 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package hexrust_test
 
 import (
@@ -14,6 +28,12 @@ const (
 )
 
 func toolWith(t *testing.T, changes ...[3]string) (map[string]string, error) {
+	t.Helper()
+
+	return programtest.GenerateRoot(t, copyOfTheTool(t, changes...))
+}
+
+func copyOfTheTool(t *testing.T, changes ...[3]string) string {
 	t.Helper()
 
 	root := t.TempDir()
@@ -40,7 +60,7 @@ func toolWith(t *testing.T, changes ...[3]string) (map[string]string, error) {
 		}
 	}
 
-	return programtest.GenerateRoot(t, root)
+	return root
 }
 
 func functionOf(t *testing.T, files map[string]string, command string) string {
@@ -109,24 +129,53 @@ func TestACommandBuildsOnlyTheControllerThatItCalls(t *testing.T) {
 	}
 }
 
-func TestOnlyACommandThatReadsASecretHidesAWrongNameOfAnAdapterAndTellsItsSecretToTheScreen(t *testing.T) {
+func TestASettingThatAControllerReadsIsAKeyOfItsCommandsOnly(t *testing.T) {
+	files, err := toolWith(t,
+		[3]string{"controllers.yaml", "types:\n", "  memoLimit:\n    type: integer\n    default: 80\n    description: Characters of a memo\ntypes:\n"},
+		[3]string{"controllers.yaml", "          directory: memoDir\n      - MemoStore\n", "          directory: memoDir\n      - MemoStore\n      - name: MemoLimit\n        kind: readConfig\n        adapters:\n          - setting\n        spec:\n          setting: memoLimit\n"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "        memoLimit:\n          default: 80\n          description: Characters of a memo\n          type: integer\n          x-commands:\n          - show\n          x-env: MEMO_MEMO_LIMIT\n          x-general: true\n"
+	if !strings.Contains(files[hexrust.ConfigSpecFile], want) {
+		t.Errorf("the config spec misses\n%s\n%s", want, files[hexrust.ConfigSpecFile])
+	}
+
+	for command, reads := range map[string]bool{"show": true, "write": false, "serve": false} {
+		if body := functionOf(t, files, command); strings.Contains(body, "setting: config.memo_limit") != reads {
+			t.Errorf("the command %s must read the setting: %v\n%s", command, reads, body)
+		}
+	}
+}
+
+func TestEveryCommandOfAProgramWithASecretHidesAWrongNameOfAnAdapterAndTellsItsOwnSecretToTheScreen(t *testing.T) {
 	const (
 		hidden = `"building MemoStore: the value names no adapter and is hidden, the adapters are memo_memory, memo_sqlite"`
 		shown  = `"building MemoStore: {other:?} names no adapter, the adapters are memo_memory, memo_sqlite"`
 	)
 
 	secret := [][3]string{
-		{commands, "title: { type: string, default: today,", "title: { type: string, x-secret: true,"},
-		{"controllers.yaml", "Title: { title: string }", "Title: { title: { type: string, x-secret: true } }"},
-		{"controllers.yaml", "    title: string\n", "    title: { type: string, x-secret: true }\n"},
+		{commands, "    default: today\n", "    x-secret: true\n"},
+		{"controllers.yaml", "  Title:\n    title: string\n", "  Title:\n    title:\n      type: string\n      x-secret: true\n"},
+		{"controllers.yaml", "    title: string\n", "    title:\n      type: string\n      x-secret: true\n"},
+	}
+
+	open := [][3]string{
+		{commands, "    x-secret: true\n", ""},
+		{"controllers.yaml", "    apiToken:\n      type: string\n      x-secret: true\n", "    apiToken: string\n"},
 	}
 
 	for name, test := range map[string]struct {
 		changes [][3]string
+		command string
 		wants   []string
 	}{
-		"an open title":  {nil, []string{shown, "Screen::new(None)"}},
-		"a secret title": {secret, []string{hidden, "Screen::new(Some(vec![config.title.clone()]))"}},
+		"a program without a secret":           {open, "show", []string{shown, "Screen::new(None)"}},
+		"a command beside a secret of another": {nil, "show", []string{hidden, "Screen::new(None)"}},
+		"the server beside a secret":           {nil, "serve", []string{hidden}},
+		"a command with a secret":              {secret, "show", []string{hidden, "Screen::new(Some(vec![config.title.clone()]))"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files, err := toolWith(t, test.changes...)
@@ -134,7 +183,7 @@ func TestOnlyACommandThatReadsASecretHidesAWrongNameOfAnAdapterAndTellsItsSecret
 				t.Fatal(err)
 			}
 
-			body := functionOf(t, files, "show")
+			body := functionOf(t, files, test.command)
 
 			for _, want := range test.wants {
 				if !strings.Contains(body, want) {
@@ -174,18 +223,18 @@ func TestAToolThatDoesNotFitItsProgramIsRefusedByName(t *testing.T) {
 			`wiring the commands: the cell "cli" names the program "memos" and the wiring names the binary "memo", give both one name`,
 		},
 		"a method that no command and no server calls": {
-			[][3]string{{commands, "  show:\n    description: \"Print a memo of the directory\\r\\nor of the server\"\n    arguments: [title]\n    calls: Show.find\n    print: \"{text}\"\n", ""}},
+			[][3]string{{commands, "  show:\n    description: \"Print a memo of the directory\\r\\nor of the server\"\n    arguments:\n      - title\n    calls: Show.find\n    print: \"{text}\"\n", ""}},
 			"no driver calls Show.find, remove the method from controllers.yaml or call it in a driver",
 		},
 		"a setting that nobody uses": {
-			[][3]string{{"controllers.yaml", "  homeDir: {", "  cacheDir: { type: string, format: directory, default: /a, description: a }\n  homeDir: {"}},
+			[][3]string{{"controllers.yaml", "settings:\n", "settings:\n  cacheDir:\n    type: string\n    format: directory\n    default: /a\n    description: a\n"}},
 			`setting "cacheDir": no port and no default of another setting uses it`,
 		},
 		"a parameter with the key of an adapter": {
 			[][3]string{
-				{commands, "  mood: {", "  memoStore: { type: string, default: a, description: a }\n  mood: {"},
-				{commands, "arguments: [title]", "arguments: [title, memoStore]"},
-				{"controllers.yaml", "Title: {", "Title: { memoStore: string,"},
+				{commands, "  mood:\n", "  memoStore:\n    type: string\n    default: a\n    description: a\n  mood:\n"},
+				{commands, "    arguments:\n      - title\n", "    arguments:\n      - title\n      - memoStore\n"},
+				{"controllers.yaml", "  Title:\n", "  Title:\n    memoStore: string\n"},
 			},
 			`the environment variable MEMO_MEMO_STORE already belongs to key "memoStore"`,
 		},

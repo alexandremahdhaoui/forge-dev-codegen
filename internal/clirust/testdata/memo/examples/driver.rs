@@ -13,6 +13,8 @@ use memo::types::mood::Mood;
 use memo::types::run::{RunReport, ShownChange};
 use memo::types::title::Title;
 
+const SECRET: &str = "typed-secret";
+
 #[derive(Debug, thiserror::Error)]
 #[error("the disk is full")]
 struct FullDisk;
@@ -35,7 +37,11 @@ fn failed(kept: &str) -> ChangesError {
 
 impl StateController for Fixed {
     fn warning(&self) -> Option<String> {
-        (self.case == "warning").then(|| "a run stopped".to_string())
+        match self.case.as_str() {
+            "warning" => Some("a run stopped".to_string()),
+            SECRET => Some(format!("a run with {SECRET} stopped")),
+            _ => None,
+        }
     }
 
     fn recover(&self) -> Result<RunReport, ChangesError> {
@@ -76,6 +82,10 @@ impl CheckedChanges for Fixed {
                 kept: vec!["done.txt".to_string()],
                 ..RunReport::default()
             }),
+            SECRET => Ok(RunReport {
+                kept: vec![format!("{SECRET}.txt")],
+                ..RunReport::default()
+            }),
             "failed" => Err(failed("failed.txt")),
             _ => Ok(RunReport::default()),
         }
@@ -93,7 +103,11 @@ impl ShowController for Fixed {
 
 fn run(command: &str, fixed: Fixed) -> Result<(), DriverError> {
     let state = Arc::new(fixed.clone());
-    let screen = Screen::new((fixed.case == "no secret entry").then(Vec::new));
+    let screen = Screen::new(match fixed.case.as_str() {
+        "no secret entry" => Some(Vec::new()),
+        SECRET => Some(vec![SECRET.to_string()]),
+        _ => None,
+    });
     let input = Draft {
         api_token: String::new(),
         mood: Mood::Calm,

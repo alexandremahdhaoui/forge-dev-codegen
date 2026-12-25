@@ -1,3 +1,17 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package cellmanifest_test
 
 import (
@@ -169,7 +183,7 @@ func TestTheSchemaRefusesAManifestTheContractForbids(t *testing.T) {
 			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
 				"provides:\n  adapters:\n    - name: hello_grpc_client\n      type: HelloGrpcClient\n" +
 				"      module: grpc::adapter::hello_grpc_client\n" +
-				"      implements: HelloClient\n      config:\n        addr: { type: float }\n",
+				"      implements: HelloClient\n      config:\n        addr:\n          type: float\n",
 			named: `/$defs/configField/properties/type: enum: float does not equal any of`,
 		},
 		{
@@ -341,7 +355,7 @@ func TestTheSchemaRefusesAManifestTheContractForbids(t *testing.T) {
 			manifestYAML: "version: \"1\"\ncell: grpc\ngenerator: grpc-rust-tonic\n" +
 				"provides:\n  adapters:\n    - name: hello_grpc_client\n      type: HelloGrpcClient\n" +
 				"      module: grpc::adapter::hello_grpc_client\n      implements: HelloClient\n" +
-				"      config:\n        Addr: { type: string }\n",
+				"      config:\n        Addr:\n          type: string\n",
 			named: `/$defs/config/propertyNames: validating /$defs/snakeName: pattern: "Addr"`,
 		},
 	}
@@ -371,10 +385,10 @@ func clientPortManifest(rpcExtra string) string {
 		"provides:\n  ports:\n    - trait: WorldClient\n      module: world_client::port::world_client\n" +
 		"      rpcs:\n        - name: VerifyAdmission\n" + rpcExtra +
 		"          request:\n            type: VerifyAdmissionRequest\n            module: world_client::types::world_messages\n" +
-		"            fields:\n              - { name: secret, number: 1, kind: scalar, scalar: string }\n" +
+		"            fields:\n              - name: secret\n                number: 1\n                kind: scalar\n                scalar: string\n" +
 		"          reply:\n            type: VerifyAdmissionReply\n            module: world_client::types::world_messages\n" +
-		"            fields:\n              - { name: place, number: 2, kind: message, message: Place }\n" +
-		"              - { name: tags, number: 3, kind: scalar, repeated: true, scalar: string }\n"
+		"            fields:\n              - name: place\n                number: 2\n                kind: message\n                message: Place\n" +
+		"              - name: tags\n                number: 3\n                kind: scalar\n                repeated: true\n                scalar: string\n"
 }
 
 func TestTheSchemaAndParseAcceptAClientPortWithItsRpcsAndBothRefuseAnUnknownKeyInsideAnRpc(t *testing.T) {

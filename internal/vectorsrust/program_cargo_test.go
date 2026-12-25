@@ -1,8 +1,23 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package vectorsrust_test
 
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -18,6 +33,35 @@ const (
 	restDocument = "api/greeter.v1.yaml"
 )
 
+const (
+	greet     = "operation: createGreeting\ninput:\n  name: Ada\n  mood: calm"
+	create    = greet + "\n  tags: []"
+	list      = "operation: listGreetings"
+	count     = "operation: countGreeting\ninput:\n  greetingId: g1\n  step: 1"
+	greeted   = "controllerReply:\n  greetingId: g1\n  name: Ada"
+	noneFound = "controllerReply:\n  greetings: []"
+	host      = "operation: grpc_Open\ninput:\n  host:\n    name: Ada"
+	open      = host + "\n  mood: calm"
+	opened    = "controllerReply:\n  host:\n    name: Ada"
+	closes    = "operation: grpc_Close\ncontrollerReply: {}"
+	noReply   = "controllerReply: {}"
+	anyText   = "expectedErrorSubstring: x"
+	friend    = "bearer: open\nsubject: friend"
+)
+
+func vector(parts ...string) string {
+	return "case: a\n" + strings.Join(parts, "\n")
+}
+
+func casesList(vectors ...string) string {
+	list := "cases:\n"
+	for _, vector := range vectors {
+		list += "  - " + strings.ReplaceAll(vector, "\n", "\n    ") + "\n"
+	}
+
+	return list
+}
+
 func TestEveryVectorOfAProgramPassesAndAWrongDriverFailsItsVector(t *testing.T) {
 	root := programtest.Copy(t, greeter)
 	programtest.Build(t, root)
@@ -32,10 +76,11 @@ func TestEveryVectorOfAProgramPassesAndAWrongDriverFailsItsVector(t *testing.T) 
 		t.Fatalf("%d of %d vectors passed\n%s", passed, cases, out)
 	}
 
-	programtest.CheckLayers(t, root, target)
+	programtest.CheckLayers(t, root)
 
 	for name, wrong := range map[string]struct{ file, old, replacement string }{
 		"a_greeting_with_every_field_reaches_the_controller":        {"src/driver/rest/mod.rs", "tags: body.tags", "tags: Vec::new()"},
+		"a_wrong_input_without_a_ticket_is_refused_for_the_ticket":  {"src/driver/rest/mod.rs", "    let subject = authenticate(&state, &headers)?;\n    let body: CountGreetingRequestWire = read_body(body, &Shape::Object(&COUNT_GREETING_REQUEST_BODY), StatusCode::UNPROCESSABLE_ENTITY)?;\n", "    let body: CountGreetingRequestWire = read_body(body, &Shape::Object(&COUNT_GREETING_REQUEST_BODY), StatusCode::UNPROCESSABLE_ENTITY)?;\n    let subject = authenticate(&state, &headers)?;\n"},
 		"a_page_holds_each_greeting":                                {"src/driver/rest/mod.rs", `query.get("after")`, `query.get("before")`},
 		"a_ticket_gives_its_subject_to_the_controller":              {"src/driver/rest/mod.rs", "Some(token)", `Some("other")`},
 		"a_greeting_with_the_smallest_input_reaches_the_controller": {"tests/zz_generated_vectors.rs", "9d0d5c6a-4f1e-4b2f-8a3d-7c5e1b2a9f40", "9d0d5c6a-4f1e-4b2f-8a3d-7c5e1b2a9f4g"},
@@ -54,12 +99,12 @@ func TestEveryVectorOfAProgramPassesAndAWrongDriverFailsItsVector(t *testing.T) 
 	}
 
 	for _, vector := range []string{
-		"{ case: a, operation: grpc_Close, controllerReply: {} }",
-		"{ case: a, operation: grpc_Open, input: { host: { name: Ada }, mood: calm }, expectedError: NotFound }",
-		"{ case: a, operation: createGreeting, input: { name: Ada, mood: calm, tags: [] }, expectedStatus: 409, expectedErrorSubstring: Ada }",
-		"{ case: a, operation: countGreeting, input: { greetingId: g1, step: 1 }, expectedStatus: 401, expectedError: Unauthenticated, expectedErrorSubstring: bearer }",
+		vector(closes),
+		vector(open, "expectedError: NotFound"),
+		vector(create, "expectedStatus: 409", "expectedErrorSubstring: Ada"),
+		vector(count, "expectedStatus: 401", "expectedError: Unauthenticated", "expectedErrorSubstring: bearer"),
 	} {
-		programtest.Write(t, root, vectorsFile, "cases:\n  - "+vector+"\n")
+		programtest.Write(t, root, vectorsFile, casesList(vector))
 
 		files, err := programtest.GenerateVectors(t, root)
 		if err != nil {
@@ -79,15 +124,11 @@ func TestEveryVectorOfAProgramPassesAndAWrongDriverFailsItsVector(t *testing.T) 
 	}
 }
 
-func vectorsOf(t *testing.T, cases string, changes ...string) (string, error) {
+func vectorsOf(t *testing.T, vectors ...string) (string, error) {
 	t.Helper()
 
 	root := programtest.Copy(t, greeter)
-	programtest.Write(t, root, vectorsFile, "cases:\n  - "+cases+"\n")
-
-	for i := 0; i < len(changes); i += 3 {
-		programtest.Change(t, root, changes[i], changes[i+1], changes[i+2])
-	}
+	programtest.Write(t, root, vectorsFile, casesList(vectors...))
 
 	files, err := programtest.GenerateVectors(t, root)
 
@@ -95,65 +136,57 @@ func vectorsOf(t *testing.T, cases string, changes ...string) (string, error) {
 }
 
 func TestAVectorThatCannotHappenIsRefusedByName(t *testing.T) {
-	const (
-		create = "operation: createGreeting, input: { name: Ada, mood: calm, tags: [] }"
-		list   = "operation: listGreetings"
-		count  = "operation: countGreeting, input: { greetingId: g1, step: 1 }"
-		reply  = "controllerReply: { greetingId: g1, name: Ada }"
-		open   = "operation: grpc_Open, input: { host: { name: Ada }, mood: calm }"
-	)
-
 	for what, tc := range map[string]struct{ vector, want string }{
-		"no name":                                        {"{ " + create + " }", "vector 1 has no case, the key case names the test"},
-		"a name that Rust cannot spell":                  {"{ case: a-b, " + create + " }", `vector "a-b": the name gives no function of Rust`},
-		"an unknown key":                                 {"{ case: a, " + create + ", seed: 1 }", `vector "a": unknown key "seed"`},
-		"no operation":                                   {"{ case: a }", `vector "a": it has no operation`},
-		"an operation that no driver serves":             {"{ case: a, operation: grpc_Fly }", `vector "a": no driver serves grpc_Fly, the operations are countGreeting, createGreeting, dropGreeting, grpc_Close, grpc_List, grpc_Measure, grpc_Open, listGreetings, watchGreeting`},
-		"no status":                                      {"{ case: a, " + create + ", " + reply + " }", "it needs expectedStatus"},
-		"no answer and no error":                         {"{ case: a, " + create + ", expectedStatus: 409 }", "it needs controllerReply, or expectedErrorSubstring for a refusal"},
-		"a reply with the status of a refusal":           {"{ case: a, " + create + ", " + reply + ", expectedStatus: 409 }", "controllerReply is present and expectedStatus is 409"},
-		"a reply with another status of success":         {"{ case: a, " + create + ", " + reply + ", expectedStatus: 200 }", "createGreeting answers 201, not 200"},
-		"a refusal with the status of a success":         {"{ case: a, " + create + ", expectedStatus: 201, expectedErrorSubstring: x }", "expectedStatus is 201 and the case has no controllerReply"},
-		"a status without an error":                      {"{ case: a, " + create + ", expectedStatus: 418, expectedErrorSubstring: x }", "expectedStatus 418 belongs to no kind of an error"},
-		"an unknown error":                               {"{ case: a, " + create + ", expectedStatus: 409, expectedError: Conflict, expectedErrorSubstring: x }", `expectedError "Conflict" is no kind of an error`},
-		"an error with another status":                   {"{ case: a, " + create + ", expectedStatus: 409, expectedError: NotFound, expectedErrorSubstring: x }", "expectedError NotFound answers 404 and expectedStatus is 409"},
-		"a reply beside an error":                        {"{ case: a, " + create + ", " + reply + ", expectedStatus: 201, expectedError: NotFound }", "controllerReply and expectedError exclude each other"},
-		"an invalid input that the driver accepts":       {"{ case: a, " + create + ", expectedStatus: 422, expectedErrorSubstring: name }", "the driver accepts the input, so the controller refuses it, add expectedError: Invalid"},
-		"an error after a refusal of the driver":         {"{ case: a, " + list + ", expectedStatus: 422, expectedError: Invalid, expectedErrorSubstring: name }", `the driver refuses the input before the controller runs, because the query parameter "name" is missing, drop expectedError`},
-		"a reply after a refusal of the driver":          {"{ case: a, " + list + ", controllerReply: { greetings: [] }, expectedStatus: 200 }", `the driver refuses the input before the controller runs, because the query parameter "name" is missing, drop controllerReply`},
-		"another status after a refusal of the driver":   {"{ case: a, " + list + ", expectedStatus: 404, expectedErrorSubstring: name }", "so expectedStatus is 422, not 404"},
-		"a text that no error of the kind can print":     {"{ case: a, " + create + ", expectedStatus: 403, expectedErrorSubstring: closed }", `controllers.yaml has no error of the kind authorization whose message can hold "closed", its messages are "the greeting belongs to another person"`},
-		"a kind that no error has":                       {"{ case: a, " + create + ", expectedStatus: 501, expectedErrorSubstring: closed }", "controllers.yaml has no error of the kind notImplemented"},
-		"a ticket on an open operation":                  {"{ case: a, " + create + ", bearer: open, " + reply + ", expectedStatus: 201 }", "createGreeting reads no ticket"},
-		"a subject without a ticket":                     {"{ case: a, " + count + ", subject: friend, expectedStatus: 401, expectedErrorSubstring: x }", "subject belongs to the ticket in bearer, and bearer is missing"},
-		"a reply without a subject":                      {"{ case: a, " + count + ", bearer: open, controllerReply: { id: g1, name: Ada, count: 1 }, expectedStatus: 200 }", "it needs bearer and subject"},
-		"a 401 that has two reasons":                     {"{ case: a, " + count + ", bearer: open, expectedStatus: 401, expectedErrorSubstring: x }", "name one in expectedError: Unauthenticated when the ticket is refused, Authentication when the controller refuses"},
-		"a refused ticket with a subject":                {"{ case: a, " + count + ", bearer: open, subject: friend, expectedStatus: 401, expectedError: Unauthenticated, expectedErrorSubstring: x }", "a refused ticket has no subject"},
-		"a refused ticket on an open operation":          {"{ case: a, " + create + ", expectedStatus: 401, expectedError: Unauthenticated, expectedErrorSubstring: x }", "createGreeting reads no ticket"},
-		"a stream without its event":                     {"{ case: a, operation: watchGreeting, input: { greetingId: g1 }, bearer: open, subject: friend, controllerReply: { id: g1, count: 1 }, expectedStatus: 200 }", "it needs expectedBody, the first event of the stream"},
-		"a field that the input lacks":                   {"{ case: a, operation: createGreeting, input: { name: Ada, tags: [] }, " + reply + ", expectedStatus: 201 }", `input: the field "mood" has no value`},
-		"a field that the document lacks":                {"{ case: a, operation: createGreeting, input: { name: Ada, mood: calm, tags: [], age: 3 }, " + reply + ", expectedStatus: 201 }", `input: no field has the name "age", the fields are guests, mood, name, nicknames, place, remark, scores, tags`},
-		"a field inside a field that the document lacks": {"{ case: a, " + strings.Replace(create, "tags: []", "tags: [], place: { size: 1 }", 1) + ", " + reply + ", expectedStatus: 201 }", `input: place: no field has the name "size", the fields are heights, name`},
-		"a text in place of a number":                    {"{ case: a, operation: listGreetings, input: { name: Ada, limit: ten }, controllerReply: { greetings: [] }, expectedStatus: 200 }", "input: limit: it is no integer"},
-		"a number in place of a text":                    {"{ case: a, operation: createGreeting, input: { name: 7, mood: calm, tags: [] }, " + reply + ", expectedStatus: 201 }", "input: name: it is no string"},
-		"a reply without a field":                        {"{ case: a, " + create + ", controllerReply: { name: Ada }, expectedStatus: 201 }", `controllerReply: the field "greetingId" has no value`},
-		"a null that the document lacks":                 {"{ case: a, operation: createGreeting, input: { name: Ada, mood: calm, tags: null }, " + reply + ", expectedStatus: 201 }", "input: tags: it is null"},
-		"a status of an rpc":                             {"{ case: a, " + open + ", controllerReply: { host: { name: Ada } }, expectedStatus: 200 }", "an rpc has no expectedStatus"},
-		"a body of an rpc":                               {"{ case: a, " + open + ", controllerReply: { host: { name: Ada } }, expectedBody: {} }", "an rpc has no expectedBody, the test compares the reply with controllerReply"},
-		"a ticket of an rpc":                             {"{ case: a, " + open + ", controllerReply: { host: { name: Ada } }, bearer: open }", "an rpc has no bearer"},
-		"no answer of an rpc":                            {"{ case: a, " + open + " }", "it needs controllerReply or expectedError"},
-		"both answers of an rpc":                         {"{ case: a, " + open + ", controllerReply: { host: { name: Ada } }, expectedError: NotFound }", "controllerReply and expectedError exclude each other"},
-		"another error after a refusal of the driver":    {"{ case: a, operation: grpc_Open, input: { mood: calm }, expectedError: NotFound }", `the driver refuses the input before the controller runs, because host: the message is missing, so expectedError is Invalid, not NotFound`},
-		"an unknown error beside a wrong input":          {"{ case: a, " + list + ", expectedStatus: 422, expectedError: Conflict, expectedErrorSubstring: name }", `expectedError "Conflict" is no kind of an error, the kinds are`},
-		"a text in place of a list":                      {"{ case: a, operation: createGreeting, input: { name: Ada, mood: calm, tags: one }, " + reply + ", expectedStatus: 201 }", "input: tags: it is no list"},
-		"a number in a list of texts":                    {"{ case: a, operation: createGreeting, input: { name: Ada, mood: calm, tags: [one, 7] }, " + reply + ", expectedStatus: 201 }", "input: tags: entry 2: it is no string"},
-		"a null in a list of texts":                      {"{ case: a, operation: createGreeting, input: { name: Ada, mood: calm, tags: [null] }, " + reply + ", expectedStatus: 201 }", "input: tags: entry 1: it is null"},
-		"a text in place of an object":                   {"{ case: a, operation: createGreeting, input: { name: Ada, mood: calm, tags: [], place: Hill }, " + reply + ", expectedStatus: 201 }", "input: place: it is no object"},
-		"a message in place of a list in an rpc":         {"{ case: a, operation: grpc_Open, input: { host: { name: Ada }, guests: { name: Bob } }, controllerReply: {} }", "input: guests: it is no list"},
-		"a text in a list of messages in an rpc":         {"{ case: a, operation: grpc_Open, input: { host: { name: Ada }, guests: [Bob] }, controllerReply: {} }", "input: guests: entry 1: it is no object"},
-		"a null in a list of an rpc":                     {"{ case: a, operation: grpc_Open, input: { host: { name: Ada }, guests: [null] }, controllerReply: {} }", "input: guests: entry 1: it is null"},
-		"a text in place of a message in an rpc":         {"{ case: a, operation: grpc_Open, input: { host: Ada }, controllerReply: {} }", "input: host: it is no object"},
-		"a number that a field of an rpc cannot hold":    {"{ case: a, operation: grpc_Measure, input: { small: 2147483648 }, controllerReply: {} }", "input: small: it does not fit into i32"},
+		"no name":                                        {create, "vector 1 has no case, the key case names the test"},
+		"a name that Rust cannot spell":                  {"case: a-b\n" + create, `vector "a-b": the name gives no function of Rust`},
+		"an unknown key":                                 {vector(create, "seed: 1"), `vector "a": unknown key "seed"`},
+		"no operation":                                   {"case: a", `vector "a": it has no operation`},
+		"an operation that no driver serves":             {vector("operation: grpc_Fly"), `vector "a": no driver serves grpc_Fly, the operations are countGreeting, createGreeting, dropGreeting, grpc_Close, grpc_List, grpc_Measure, grpc_Open, listGreetings, watchGreeting`},
+		"no status":                                      {vector(create, greeted), "it needs expectedStatus"},
+		"no answer and no error":                         {vector(create, "expectedStatus: 409"), "it needs controllerReply, or expectedErrorSubstring for a refusal"},
+		"a reply with the status of a refusal":           {vector(create, greeted, "expectedStatus: 409"), "controllerReply is present and expectedStatus is 409"},
+		"a reply with another status of success":         {vector(create, greeted, "expectedStatus: 200"), "createGreeting answers 201, not 200"},
+		"a refusal with the status of a success":         {vector(create, "expectedStatus: 201", anyText), "expectedStatus is 201 and the case has no controllerReply"},
+		"a status without an error":                      {vector(create, "expectedStatus: 418", anyText), "expectedStatus 418 belongs to no kind of an error"},
+		"an unknown error":                               {vector(create, "expectedStatus: 409", "expectedError: Conflict", anyText), `expectedError "Conflict" is no kind of an error`},
+		"an error with another status":                   {vector(create, "expectedStatus: 409", "expectedError: NotFound", anyText), "expectedError NotFound answers 404 and expectedStatus is 409"},
+		"a reply beside an error":                        {vector(create, greeted, "expectedStatus: 201", "expectedError: NotFound"), "controllerReply and expectedError exclude each other"},
+		"an invalid input that the driver accepts":       {vector(create, "expectedStatus: 422", "expectedErrorSubstring: name"), "the driver accepts the input, so the controller refuses it, add expectedError: Invalid"},
+		"an error after a refusal of the driver":         {vector(list, "expectedStatus: 422", "expectedError: Invalid", "expectedErrorSubstring: name"), `the driver refuses the input before the controller runs, because the query parameter "name" is missing, drop expectedError`},
+		"a reply after a refusal of the driver":          {vector(list, noneFound, "expectedStatus: 200"), `the driver refuses the input before the controller runs, because the query parameter "name" is missing, drop controllerReply`},
+		"another status after a refusal of the driver":   {vector(list, "expectedStatus: 404", "expectedErrorSubstring: name"), "so expectedStatus is 422, not 404"},
+		"a text that no error of the kind can print":     {vector(create, "expectedStatus: 403", "expectedErrorSubstring: closed"), `controllers.yaml has no error of the kind authorization whose message can hold "closed", its messages are "the greeting belongs to another person"`},
+		"a kind that no error has":                       {vector(create, "expectedStatus: 501", "expectedErrorSubstring: closed"), "controllers.yaml has no error of the kind notImplemented"},
+		"a ticket on an open operation":                  {vector(create, "bearer: open", greeted, "expectedStatus: 201"), "createGreeting reads no ticket"},
+		"a subject without a ticket":                     {vector(count, "subject: friend", "expectedStatus: 401", anyText), "subject belongs to the ticket in bearer, and bearer is missing"},
+		"a reply without a subject":                      {vector(count, "bearer: open", "controllerReply:\n  id: g1\n  name: Ada\n  count: 1", "expectedStatus: 200"), "it needs bearer and subject"},
+		"a 401 that has two reasons":                     {vector(count, "bearer: open", "expectedStatus: 401", anyText), "name one in expectedError: Unauthenticated when the ticket is refused, Authentication when the controller refuses"},
+		"a refused ticket with a subject":                {vector(count, friend, "expectedStatus: 401", "expectedError: Unauthenticated", anyText), "a refused ticket has no subject"},
+		"a refused ticket on an open operation":          {vector(create, "expectedStatus: 401", "expectedError: Unauthenticated", anyText), "createGreeting reads no ticket"},
+		"a stream without its event":                     {vector("operation: watchGreeting\ninput:\n  greetingId: g1", friend, "controllerReply:\n  id: g1\n  count: 1", "expectedStatus: 200"), "it needs expectedBody, the first event of the stream"},
+		"a field that the input lacks":                   {vector("operation: createGreeting\ninput:\n  name: Ada\n  tags: []", greeted, "expectedStatus: 201"), `input: the field "mood" has no value`},
+		"a field that the document lacks":                {vector(create, "  age: 3", greeted, "expectedStatus: 201"), `input: no field has the name "age", the fields are guests, mood, name, nicknames, place, remark, scores, tags`},
+		"a field inside a field that the document lacks": {vector(create, "  place:\n    size: 1", greeted, "expectedStatus: 201"), `input: place: no field has the name "size", the fields are heights, name`},
+		"a text in place of a number":                    {vector(list, "input:\n  name: Ada\n  limit: ten", noneFound, "expectedStatus: 200"), "input: limit: it is no integer"},
+		"a number in place of a text":                    {vector("operation: createGreeting\ninput:\n  name: 7\n  mood: calm\n  tags: []", greeted, "expectedStatus: 201"), "input: name: it is no string"},
+		"a reply without a field":                        {vector(create, "controllerReply:\n  name: Ada", "expectedStatus: 201"), `controllerReply: the field "greetingId" has no value`},
+		"a null that the document lacks":                 {vector(greet, "  tags: null", greeted, "expectedStatus: 201"), "input: tags: it is null"},
+		"a status of an rpc":                             {vector(open, opened, "expectedStatus: 200"), "an rpc has no expectedStatus"},
+		"a body of an rpc":                               {vector(open, opened, "expectedBody: {}"), "an rpc has no expectedBody, the test compares the reply with controllerReply"},
+		"a ticket of an rpc":                             {vector(open, opened, "bearer: open"), "an rpc has no bearer"},
+		"no answer of an rpc":                            {vector(open), "it needs controllerReply or expectedError"},
+		"both answers of an rpc":                         {vector(open, opened, "expectedError: NotFound"), "controllerReply and expectedError exclude each other"},
+		"another error after a refusal of the driver":    {vector("operation: grpc_Open\ninput:\n  mood: calm", "expectedError: NotFound"), `the driver refuses the input before the controller runs, because host: the message is missing, so expectedError is Invalid, not NotFound`},
+		"an unknown error beside a wrong input":          {vector(list, "expectedStatus: 422", "expectedError: Conflict", "expectedErrorSubstring: name"), `expectedError "Conflict" is no kind of an error, the kinds are`},
+		"a text in place of a list":                      {vector(greet, "  tags: one", greeted, "expectedStatus: 201"), "input: tags: it is no list"},
+		"a number in a list of texts":                    {vector(greet, "  tags:\n    - one\n    - 7", greeted, "expectedStatus: 201"), "input: tags: entry 2: it is no string"},
+		"a null in a list of texts":                      {vector(greet, "  tags:\n    - null", greeted, "expectedStatus: 201"), "input: tags: entry 1: it is null"},
+		"a text in place of an object":                   {vector(create, "  place: Hill", greeted, "expectedStatus: 201"), "input: place: it is no object"},
+		"a message in place of a list in an rpc":         {vector(host, "  guests:\n    name: Bob", noReply), "input: guests: it is no list"},
+		"a text in a list of messages in an rpc":         {vector(host, "  guests:\n    - Bob", noReply), "input: guests: entry 1: it is no object"},
+		"a null in a list of an rpc":                     {vector(host, "  guests:\n    - null", noReply), "input: guests: entry 1: it is null"},
+		"a text in place of a message in an rpc":         {vector("operation: grpc_Open\ninput:\n  host: Ada", noReply), "input: host: it is no object"},
+		"a number that a field of an rpc cannot hold":    {vector("operation: grpc_Measure\ninput:\n  small: 2147483648", noReply), "input: small: it does not fit into i32"},
 	} {
 		t.Run(what, func(t *testing.T) {
 			content, err := vectorsOf(t, tc.vector)
@@ -169,40 +202,38 @@ func TestAVectorThatCannotHappenIsRefusedByName(t *testing.T) {
 func TestEachBoundOfTheDocumentStopsAVectorBeforeTheController(t *testing.T) {
 	type operation struct{ request, method, refusal, success string }
 
-	create := operation{"operation: createGreeting", "create", "expectedStatus: 422", "controllerReply: { greetingId: g1, name: Ada }, expectedStatus: 201"}
-	list := operation{"operation: listGreetings", "list", "expectedStatus: 422", "controllerReply: { greetings: [] }, expectedStatus: 200"}
-	drop := operation{"operation: dropGreeting, bearer: open, subject: friend", "remove", "expectedStatus: 400", "controllerReply: {}, expectedStatus: 204"}
+	creates := operation{"operation: createGreeting\ninput:", "create", "expectedStatus: 422", greeted + "\nexpectedStatus: 201"}
+	lists := operation{list + "\ninput:", "list", "expectedStatus: 422", noneFound + "\nexpectedStatus: 200"}
+	drops := operation{friend + "\noperation: dropGreeting\ninput:", "remove", "expectedStatus: 400", noReply + "\nexpectedStatus: 204"}
 
 	for _, tc := range []struct {
 		operation
 		input, broken string
 	}{
-		{create, "{ name: A, mood: calm, tags: [] }", `the bound of the body property "name" is broken`},
-		{create, "{ name: ada, mood: calm, tags: [] }", `the bound of the body property "name" is broken`},
-		{create, "{ name: Ada, mood: calm, tags: [one, longer] }", `the bound of the body property "tags[]" is broken`},
-		{create, "{ name: Ada, mood: calm, tags: [' one  '] }", `the bound of the body property "tags[]" is broken`},
-		{create, "{ name: Ada, mood: calm, tags: [], guests: [{ name: Bob }, { name: C }] }", `the bound of the body property "guests[].name" is broken`},
-		{create, "{ name: A, mood: calm, tags: [longer] }", `the bound of the body property "name" is broken and the bound of the body property "tags[]" is broken`},
-		{create, "{ name: Ada, mood: wild, tags: [] }", "mood: the value is not one of calm, very-loud"},
-		{create, "{ name: Ada, mood: 'calm ', tags: [] }", "mood: the value is not one of calm, very-loud"},
-		{list, "{ name: Ada, after: g1000 }", `the bound of the query parameter "after" is broken`},
-		{drop, "{ greetingId: g1000 }", `the bound of the path parameter "greetingId" is broken`},
+		{creates, "  name: A\n  mood: calm\n  tags: []", `the bound of the body property "name" is broken`},
+		{creates, "  name: ada\n  mood: calm\n  tags: []", `the bound of the body property "name" is broken`},
+		{creates, "  name: Ada\n  mood: calm\n  tags:\n    - one\n    - longer", `the bound of the body property "tags[]" is broken`},
+		{creates, "  name: Ada\n  mood: calm\n  tags:\n    - ' one  '", `the bound of the body property "tags[]" is broken`},
+		{creates, "  name: Ada\n  mood: calm\n  tags: []\n  guests:\n    - name: Bob\n    - name: C", `the bound of the body property "guests[].name" is broken`},
+		{creates, "  name: A\n  mood: calm\n  tags:\n    - longer", `the bound of the body property "name" is broken and the bound of the body property "tags[]" is broken`},
+		{creates, "  name: Ada\n  mood: wild\n  tags: []", "mood: the value is not one of calm, very-loud"},
+		{creates, "  name: Ada\n  mood: 'calm '\n  tags: []", "mood: the value is not one of calm, very-loud"},
+		{lists, "  name: Ada\n  after: g1000", `the bound of the query parameter "after" is broken`},
+		{drops, "  greetingId: g1000", `the bound of the path parameter "greetingId" is broken`},
 	} {
-		refused, err := vectorsOf(t, "{ case: a, "+tc.request+", input: "+tc.input+", "+tc.refusal+", expectedErrorSubstring: x }")
+		refused, err := vectorsOf(t, vector(tc.request, tc.input, tc.refusal, anyText))
 		if err != nil || !strings.Contains(refused, ".expect_"+tc.method+"().never();") {
 			t.Errorf("the controller still runs for %s: %v\n%s", tc.input, err, refused)
 		}
 
-		if _, err := vectorsOf(t, "{ case: a, "+tc.request+", input: "+tc.input+", "+tc.success+" }"); err == nil || !strings.Contains(err.Error(), tc.broken) {
+		if _, err := vectorsOf(t, vector(tc.request, tc.input, tc.success)); err == nil || !strings.Contains(err.Error(), tc.broken) {
 			t.Errorf("got  %v\nwant %s", err, tc.broken)
 		}
 	}
 }
 
 func TestTwoVectorsWithOneNameAreRefused(t *testing.T) {
-	const vector = "{ case: a, operation: grpc_Close, controllerReply: {} }"
-
-	if _, err := vectorsOf(t, vector+"\n  - "+vector); err == nil || !strings.Contains(err.Error(), `vector "a": another vector has the same name`) {
+	if _, err := vectorsOf(t, vector(closes), vector(closes)); err == nil || !strings.Contains(err.Error(), `vector "a": another vector has the same name`) {
 		t.Fatalf("the second name was accepted: %v", err)
 	}
 }
@@ -228,6 +259,10 @@ func TestVectorsWithoutADriverOrInAnotherDirectoryAreRefused(t *testing.T) {
 
 	document := []byte(programtest.Read(t, root, vectorsFile))
 
+	if _, err := vectorsrust.Generate(append(slices.Clone(document), "---\nplant: true\n"...), vectorsrust.Options{Service: "greeter", SrcDir: filepath.Join(root, "tests")}); err == nil || !strings.Contains(err.Error(), "a second document after ---") {
+		t.Errorf("a second document was accepted: %v", err)
+	}
+
 	if _, err := vectorsrust.Generate(document, vectorsrust.Options{Service: "greeter", SrcDir: filepath.Join(root, "api")}); err == nil || !strings.Contains(err.Error(), "the cell of the vectors is the directory tests beside src, not api, because cargo builds the tests of this directory") {
 		t.Errorf("another directory was accepted: %v", err)
 	}
@@ -242,15 +277,14 @@ func TestVectorsWithoutADriverOrInAnotherDirectoryAreRefused(t *testing.T) {
 }
 
 func TestAMalformedFileAndAWrongNameOfTheServiceAreRefused(t *testing.T) {
-	const right = "cases: [{ case: a, operation: grpc_Close, controllerReply: {} }]"
-
+	right := casesList(vector(closes))
 	directory := filepath.Join(programtest.Copy(t, greeter), "tests")
 
 	for what, tc := range map[string]struct{ document, service, want string }{
 		"no YAML":               {"cases: [", "greeter", "parsing the vectors"},
-		"a key twice":           {right + "\n" + right, "greeter", "parsing the vectors"},
-		"another key":           {right + "\nseeds: []", "greeter", `reading the vectors: unknown key "seeds"`},
-		"no list":               {"cases: { a: b }", "greeter", "reading the vectors"},
+		"a key twice":           {right + right, "greeter", "parsing the vectors"},
+		"another key":           {right + "seeds: []", "greeter", `reading the vectors: unknown key "seeds"`},
+		"no list":               {"cases:\n  a: b", "greeter", "reading the vectors"},
 		"no name of a service":  {right, "", `the name "" gives no crate of Rust`},
 		"a name with a slash":   {right, "a/b", `the name "a/b" gives no crate of Rust`},
 		"a word with a meaning": {right, "crate", `the name "crate" gives no crate of Rust`},
@@ -263,9 +297,7 @@ func TestAMalformedFileAndAWrongNameOfTheServiceAreRefused(t *testing.T) {
 }
 
 func TestOnlyTheVectorsOfAnOperationWithoutATicketLeaveTheLoginOut(t *testing.T) {
-	const vector = "{ case: a, operation: grpc_Close, controllerReply: {} }"
-
-	content, err := vectorsOf(t, vector)
+	content, err := vectorsOf(t, vector(closes))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -50,6 +50,7 @@ type Port struct {
 	Error string
 
 	schemas  map[string]Schema
+	settings map[string]givenSetting
 	methods  []Method
 	adapters []portAdapter
 	body     language
@@ -61,8 +62,8 @@ type portAdapter struct {
 	config   map[string]cellmanifest.ConfigField
 }
 
-func (t Table) Resolve(language string, spec layoutports.Spec, schemas map[string]Schema) (Port, error) {
-	port, err := t.ResolvePort(language, spec, schemas)
+func (t Table) Resolve(language string, spec layoutports.Spec, program []Parameter, schemas map[string]Schema) (Port, error) {
+	port, err := t.ResolvePort(language, spec, program, schemas)
 	if err != nil {
 		return Port{}, err
 	}
@@ -74,7 +75,7 @@ func (t Table) Resolve(language string, spec layoutports.Spec, schemas map[strin
 	return port, nil
 }
 
-func (t Table) ResolvePort(language string, spec layoutports.Spec, schemas map[string]Schema) (Port, error) {
+func (t Table) ResolvePort(language string, spec layoutports.Spec, program []Parameter, schemas map[string]Schema) (Port, error) {
 	names := list(t.ofServers().Names())
 
 	if spec.Kind == "" {
@@ -110,6 +111,10 @@ func (t Table) ResolvePort(language string, spec layoutports.Spec, schemas map[s
 	err := kind.checkSettings(spec)
 	if err == nil {
 		port.schemas, err = kind.schemasOf(spec, schemas)
+	}
+
+	if err == nil {
+		port.settings, err = kind.settingsOf(spec.Settings, program)
 	}
 
 	if err != nil {
@@ -189,6 +194,10 @@ func (k Kind) schemasOf(spec layoutports.Spec, schemas map[string]Schema) (map[s
 
 	for _, setting := range sortedKeys(k.Settings) {
 		declared := k.Settings[setting]
+		if declared.Type == settingOfTheProgram {
+			continue
+		}
+
 		name, _ := spec.Settings[setting].(string)
 
 		if name == "" {
@@ -368,6 +377,10 @@ func (k Kind) configOf(adapter string, port Port, settings map[string]interface{
 	values := map[string]string{"port": port.Snake}
 	for setting, schema := range port.schemas {
 		values[setting] = schema.Name
+	}
+
+	for setting, held := range port.settings {
+		values[setting] = held.Name
 	}
 
 	for setting, value := range settings {

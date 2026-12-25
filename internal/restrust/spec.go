@@ -26,6 +26,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -180,6 +181,10 @@ func Parse(doc []byte) (*Spec, error) {
 	var everything any
 	if err := yaml.Unmarshal(doc, &everything); err != nil {
 		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
+	}
+
+	if err := configgen.RefuseASecondDocument(doc); err != nil {
+		return nil, fmt.Errorf("reading the OpenAPI document: %w", err)
 	}
 
 	if err := refuseKeysOfControllers(everything, nil); err != nil {

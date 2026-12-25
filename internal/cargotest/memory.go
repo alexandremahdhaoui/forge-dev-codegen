@@ -42,7 +42,7 @@ func BoxesInMemory(t testing.TB, variable string) []string {
 		return nil
 	}
 
-	if err := removeBoxesOfEndedTests(memoryDisk); err != nil {
+	if err := removeDirectoriesOfEndedTests(memoryDisk, boxes); err != nil {
 		t.Fatalf("removing the boxes of an ended test: %v", err)
 	}
 
@@ -96,20 +96,21 @@ func removeWithReadOnlyDirectories(root string) error {
 	return os.RemoveAll(root)
 }
 
-func removeBoxesOfEndedTests(disk string) error {
-	found, err := filepath.Glob(filepath.Join(disk, boxes+"*-*"))
+func removeDirectoriesOfEndedTests(directory, prefix string) error {
+	found, err := filepath.Glob(filepath.Join(directory, prefix+"*-*"))
 	if err != nil {
 		return err
 	}
 
 	for _, box := range found {
 		var process int
-		if _, err := fmt.Sscanf(filepath.Base(box), boxes+"%d-", &process); err != nil {
+		if _, err := fmt.Sscanf(filepath.Base(box), prefix+"%d-", &process); err != nil {
 			continue
 		}
 
 		if errors.Is(syscall.Kill(process, 0), syscall.ESRCH) {
-			if err := removeWithReadOnlyDirectories(box); err != nil {
+			err := removeWithReadOnlyDirectories(box)
+			if err != nil && !errors.Is(err, syscall.ENOTEMPTY) && !errors.Is(err, syscall.EBUSY) {
 				return err
 			}
 		}

@@ -31,13 +31,21 @@ height: 6
 tickMs: 100
 prompt: enter
 keys:
-  left: [h, left]
-  right: [l, right]
-  quit: [q]
+  left:
+    - h
+    - left
+  right:
+    - l
+    - right
+  quit:
+    - q
 calls:
-  key: { method: Board.press }
-  line: { method: Board.enter }
-  tick: { method: Board.tick }
+  key:
+    method: Board.press
+  line:
+    method: Board.enter
+  tick:
+    method: Board.tick
 ```
 
 | Key | Meaning |
@@ -56,18 +64,39 @@ key of the table above is required, so the document shows the complete key map.
 
 ```yaml
 types:
-  Frame: { rows: { list: string }, status: string, message: string }
-  Key: { enum: [left, right, quit] }
-  KeyPress: { frame: Frame, key: Key }
-  Line: { frame: Frame, text: string }
-  Step: { frame: Frame, ends: boolean }
-  Tick: { frame: Frame }
+  Frame:
+    rows:
+      list: string
+    status: string
+    message: string
+  Key:
+    enum:
+      - left
+      - right
+      - quit
+  KeyPress:
+    frame: Frame
+    key: Key
+  Line:
+    frame: Frame
+    text: string
+  Step:
+    frame: Frame
+    ends: boolean
+  Tick:
+    frame: Frame
 controllers:
   Board:
     methods:
-      enter: { input: Line, answer: Step }
-      press: { input: KeyPress, answer: Step }
-      tick: { input: Tick, answer: Step }
+      enter:
+        input: Line
+        answer: Step
+      press:
+        input: KeyPress
+        answer: Step
+      tick:
+        input: Tick
+        answer: Step
 ```
 
 The driver calls one method for each input.
@@ -130,7 +159,8 @@ The wiring turns the driver on.
 
 ```yaml
 drivers:
-  tui: { enabled: true }
+  tui:
+    enabled: true
 ```
 
 ## Crates in Cargo.toml

@@ -110,12 +110,15 @@ setting of one adapter sits below the name of that adapter.
 ```yaml
 kind: verifyToken
 name: GoogleVerifier
-adapters: [jwks, secret]
+adapters:
+  - jwks
+  - secret
 spec:
   subject: GoogleIdentity
   jwks:
     url: https://www.googleapis.com/oauth2/v3/certs
-    issuers: [https://accounts.google.com]
+    issuers:
+      - https://accounts.google.com
 ```
 
 `kind.yaml` declares these settings below `spec` too. A kind or an
@@ -124,9 +127,13 @@ adapter without settings has no `spec`.
 | File | Holds |
 |---|---|
 | `kind.yaml` | the settings, methods and adapters of the kind, and the config keys of each adapter |
-| `cases.yaml` | calls and answers. The unit stage runs each case against the generated adapter |
+| `cases.yaml` | calls and answers. A call names `answers`, `refuses` or `random`. `random` holds a pattern in which `#` stands for one hex digit, and no two calls may answer the same text. The unit stage runs each case against the generated adapter |
 | `<language>/language.yaml` | the crates each adapter needs, and under `owns` the functions that only this kind may call |
 | `<language>/body.rs` | the body of each adapter |
+
+A `body.rs` and a file in `runtime/rust` carry no license header, because the
+generator copies the text into every program and the header would name the wrong
+owner there. The file `LICENSE` covers these templates.
 
 ### Kinds of a command
 
@@ -140,13 +147,19 @@ can call a method with a function that changes something.
 kind: writeManagedFile
 undo: restore
 function: write_managed_file_in_{directory}
-shows: ["create managed {directory}/", "change managed {directory}/"]
+shows:
+  - create managed {directory}/
+  - change managed {directory}/
 spec:
-  directory: { type: directory }
+  directory:
+    type: directory
 takes:
-  - { name: path, type: string }
-  - { name: mode, type: mode }
-  - { name: content, type: bytes }
+  - name: path
+    type: string
+  - name: mode
+    type: mode
+  - name: content
+    type: bytes
 ```
 
 `shows` holds the words that open the line of this change in the list of a
@@ -224,7 +237,9 @@ describe a state outside of files, such as a branch.
 ## Layers of a Rust crate
 
 A Rust service is one crate with one directory for each layer. The
-direction of the ports is strict.
+direction of the ports is strict. The guide
+[docs/upgrade-to-controllers-yaml.md](docs/upgrade-to-controllers-yaml.md)
+moves a program of the old layout to these directories.
 
 - Adapter ports go into controllers. An adapter port is a trait that an
   adapter implements, such as `AccountStore`.

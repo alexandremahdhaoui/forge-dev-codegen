@@ -1,23 +1,34 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package hexrust_test
 
 import (
 	"bufio"
-	"context"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
 const (
@@ -28,34 +39,8 @@ const (
 
 var cellsOfTheProgram = []string{"driver/lines", "driver/tray", "adapter/identity_client"}
 
-var (
-	sharedTargetOnce sync.Once
-	sharedTargetDir  string
-)
-
-func TestMain(m *testing.M) {
-	code := m.Run()
-
-	if sharedTargetDir != "" {
-		_ = os.RemoveAll(sharedTargetDir)
-	}
-
-	os.Exit(code)
-}
-
-func targetDir(t *testing.T) string {
-	t.Helper()
-
-	sharedTargetOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "hexrust-cargo-target")
-		if err != nil {
-			t.Fatalf("making the shared cargo target directory: %v", err)
-		}
-
-		sharedTargetDir = dir
-	})
-
-	return sharedTargetDir
+func builtBinary(root, name string) string {
+	return filepath.Join(root, "target", "debug", name)
 }
 
 func writeUnder(t *testing.T, root string) func(rel, content string) {
@@ -178,13 +163,7 @@ func generateInto(t *testing.T, root string, cells ...string) map[string]string 
 func cargo(t *testing.T, root string, arguments ...string) (string, error) {
 	t.Helper()
 
-	command := exec.Command("cargo", arguments...)
-	command.Dir = root
-	command.Env = append(os.Environ(), "CARGO_TARGET_DIR="+targetDir(t))
-
-	out, err := command.CombinedOutput()
-
-	return string(out), err
+	return programtest.Cargo(t, root, filepath.Join(root, "target"), arguments...)
 }
 
 func TestTheProgramKeepsItsLayersAndPassesItsTestsAndClippy(t *testing.T) {
@@ -200,25 +179,7 @@ func TestTheProgramKeepsItsLayersAndPassesItsTestsAndClippy(t *testing.T) {
 		}
 	}
 
-	t.Setenv("CARGO_TARGET_DIR", targetDir(t))
-
-	failures, err := layercheck.Check(context.Background(), root)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if len(failures) != 0 {
-		t.Fatalf("a layer uses another layer: %+v", failures)
-	}
-
-	findings, err := goldenpath.Check(goldenpath.Options{Layout: goldenpath.LayoutRust, RootDir: root})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, finding := range findings {
-		t.Errorf("%s: %s", finding.Path, finding.Message)
-	}
+	programtest.CheckLayers(t, root)
 }
 
 type server struct {
@@ -291,7 +252,7 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 	home := t.TempDir()
 	writeUnder(t, home)("notes/today", "rain\nand wind\n")
 
-	binary := filepath.Join(targetDir(t), "debug", "social")
+	binary := builtBinary(root, "social")
 	running := start(t, binary, home, "--identity-client-endpoint=here", "--chat-sqlite-path="+filepath.Join(home, "chats"))
 
 	for _, exchange := range []struct{ asked, answered string }{
@@ -310,12 +271,20 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 		}
 	}
 
+	changed := start(t, binary, home, "--identity-client-endpoint=here", "--note-limit=3", "--note-is-loud=true",
+		"--note-pause=1500ms", "--note-style=very-timed", "--note-end=!")
+
+	if got, want := changed.ask(t, "read today"), "RAI after 1500 milliseconds!"; got != want {
+		t.Errorf("a controller that reads other settings answers %q, want %q", got, want)
+	}
+
 	for _, refused := range []struct{ argument, want string }{
-		{"--chat-store=postgres", `building ChatStore: "postgres" names no adapter, the adapters are chat_memory, chat_sqlite`},
+		{"--note-limit=many", "note-limit"},
+		{"--chat-store=postgres", "building ChatStore: the value names no adapter and is hidden, the adapters are chat_memory, chat_sqlite"},
 		{"--ticket-verifier=ticket_verifier_secret", "resolving ticket_verifier_secret_id when ticket_verifier is ticket_verifier_secret"},
 		{"--driver-lines=false", "every driver is disabled, enable at least one of lines, spare"},
 		{"--clock=typed\xff", "social: reading the argument 2: it is not UTF-8 text\n"},
-		{"--lines-addr=127.0.0.1:" + running.port, "social: binding the lines driver: serving lines on 127.0.0.1:" + running.port + ": Address already in use"},
+		{"--lines-addr=127.0.0.1:" + running.port, "social: binding the lines driver, which reads --lines-addr, SOCIAL_LINES_ADDR or the config file: serving lines on 127.0.0.1:" + running.port + ": Address already in use"},
 	} {
 		command := exec.Command(binary, "--identity-client-endpoint=here", refused.argument)
 		command.Env = []string{"HOME=" + home}
@@ -371,7 +340,7 @@ func TestTheProgramEndsWithItsServersAndPrintsTheWholeCause(t *testing.T) {
 		"a server that panics is no peace": {"panic", nil, 1, "social: joining a driver: "},
 	} {
 		t.Run(name, func(t *testing.T) {
-			running := start(t, filepath.Join(targetDir(t), "debug", "social"), t.TempDir(), append(c.arguments, "--identity-client-endpoint=here")...)
+			running := start(t, builtBinary(root, "social"), t.TempDir(), append(c.arguments, "--identity-client-endpoint=here")...)
 
 			code, stderr := running.end(t, c.line)
 			if code != c.code || !strings.Contains(stderr, c.stderr) || c.stderr == "" && stderr != "" {

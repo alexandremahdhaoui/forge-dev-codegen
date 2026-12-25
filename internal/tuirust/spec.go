@@ -58,6 +58,10 @@ func parseSpec(doc []byte) (spec, error) {
 		return spec{}, fmt.Errorf("reading the terminal document: %w", err)
 	}
 
+	if err := configgen.RefuseASecondDocument(doc); err != nil {
+		return spec{}, fmt.Errorf("reading the terminal document: %w", err)
+	}
+
 	s := spec{}
 	if err := configgen.Decode(raw, &s); err != nil {
 		return spec{}, fmt.Errorf("reading the terminal document: %w", err)

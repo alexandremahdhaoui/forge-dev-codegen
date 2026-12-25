@@ -14,7 +14,10 @@ configGenerator:
   engine: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/configgen-gen
   outputDir: src/config
 layout:
-  cells: [driver/rest, driver/grpc, adapter/identity_client]
+  cells:
+    - driver/rest
+    - driver/grpc
+    - adapter/identity_client
 wiring:
   specPath: ./wiring.yaml
 ```
@@ -49,45 +52,96 @@ messages into the types of this file.
 
 ```yaml
 settings:
-  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
-  noteDir: { type: string, format: directory, default: "{homeDir}/notes", description: Directory of the notes }
+  noteDir:
+    type: string
+    format: directory
+    default: "{homeDir}/notes"
+    description: Directory of the notes
 types:
-  AcceptRequest: { id: string }
+  AcceptRequest:
+    id: string
   Chat:
     id: string
     reference: string
-    openedAt: { type: string, format: date-time }
+    openedAt:
+      type: string
+      format: date-time
     mood: Mood
-    topic: { optional: string }
-    labels: { map: { list: string } }
-  ChatEvent: { id: string }
-  Mood: { enum: [calm, loud] }
-  Note: { title: string, text: string }
+    topic:
+      optional: string
+    labels:
+      map:
+        list: string
+  ChatEvent:
+    id: string
+  Mood:
+    enum:
+      - calm
+      - loud
+  Note:
+    title: string
+    text: string
 stores:
   ChatStore:
     row: Chat
     key: id
-    lookups: [{ by: [reference], answers: one }, { by: [], answers: page }]
+    lookups:
+      - by:
+          - reference
+        answers: one
+      - by: []
+        answers: page
     order: openedAt
-    publishes: { event: ChatEvent, key: id, adapters: [memory] }
-    adapters: [sqlite, memory]
+    publishes:
+      event: ChatEvent
+      key: id
+      adapters:
+        - memory
+    adapters:
+      - sqlite
+      - memory
 controllers:
   Friend:
-    ports: [ChatStore, ChatEventSubscribe, IdentityClient]
+    ports:
+      - ChatStore
+      - ChatEventSubscribe
+      - IdentityClient
     methods:
-      accept: { subject: true, input: AcceptRequest, answer: Chat }
-      list: { answer: { list: Chat } }
-      watch: { input: AcceptRequest, stream: ChatEvent }
+      accept:
+        subject: true
+        input: AcceptRequest
+        answer: Chat
+      list:
+        answer:
+          list: Chat
+      watch:
+        input: AcceptRequest
+        stream: ChatEvent
   Note:
     ports:
-      - { kind: writeFile, spec: { directory: noteDir } }
+      - kind: writeFile
+        spec:
+          directory: noteDir
     methods:
-      write: { input: Note, changes: true }
+      write:
+        input: Note
+        changes: true
 errors:
-  chatIsUnknown: { kind: notFound, message: 'no chat has the reference "{reference}"' }
+  chatIsUnknown:
+    kind: notFound
+    message: no chat has the reference "{reference}"
 login:
-  adapters: [client, secret]
-  spec: { client: { port: IdentityClient, rpc: VerifyTicket, request: { token: token }, reply: { id: account_id } } }
+  adapters:
+    - client
+    - secret
+  spec:
+    client:
+      port: IdentityClient
+      rpc: VerifyTicket
+      request:
+        token: token
+      reply:
+        id: account_id
 ```
 
 ### Settings and types
@@ -105,19 +159,20 @@ path, and the line has no other key than `default`:
 
 ```yaml
 settings:
-  configFile: { default: "{homeDir}/.social.yaml" }
+  configFile:
+    default: "{homeDir}/.social.yaml"
 ```
 
-The setting `homeDir` needs no line, because the generator adds the setting when
-a default names `{homeDir}`. `Cargo.toml` needs `serde` with the feature `derive`
+The generator adds the setting `homeDir` when a default names `{homeDir}`, and
+refuses a line that declares the same setting again. `Cargo.toml` needs `serde` with the feature `derive`
 and `serde-saphyr`, and a crate that misses one of them is refused.
 
 A field is `string`, `integer`, `number`, `boolean`, `bytes` or the name of a
 type. The keys `list`, `map` and `optional` wrap a field. A field that can be
-absent and can be null has `optional` twice. A field takes the long form
-`{ type: string, x-secret: true }` for a secret of a store and
-`{ type: string, format: date-time }` for the order of a store. A type with
-`enum` is a list of values.
+absent and can be null has `optional` twice. A secret of a store has the two keys
+`type: string` and `x-secret: true`. The field for the order of a store has the
+two keys `type: string` and `format: date-time`. A type with `enum` is a list of
+values.
 
 ### Stores
 
@@ -161,8 +216,17 @@ The memory adapter has the key `capacity` and answers `Full` for a new row above
 its capacity. The sqlite adapter opens the file in its key `path` and creates the
 table, the indexes and the table `audit`. A file that already holds two rows with
 the values of one `one` lookup is refused at the start, and the message names the
-store and the index. The generated program repairs no file on its own. A test
+store and the index. The generated program changes no row on its own. A test
 starts with rows through testenv-sqlite.
+
+Only the user who runs the program can read a sqlite file. The adapter creates
+the file with the mode 0600. The adapter also gives this mode to an existing file
+and to the files with the endings `-journal`, `-wal` and `-shm` at each start. A
+file that belongs to another user and has another mode stops the start with a
+message that names the file. A directory and a file that is no SQLite database
+keep their mode, and the adapter refuses them by name. On Windows the adapter changes no permission, and
+the directory decides who can read the file. The key `path` holds a plain path or
+`:memory:`, and a URI that starts with `file:` is refused.
 
 ### Secret in a store
 
@@ -172,11 +236,30 @@ only the SHA-256 digest of the text, written as `sha256:` and 64 hex characters.
 
 ```yaml
 types:
-  Ticket: { id: string, accountId: string, secret: { type: string, x-secret: true } }
+  Ticket:
+    id: string
+    accountId: string
+    secret:
+      type: string
+      x-secret: true
 stores:
-  TicketStore: { row: Ticket, key: id, lookups: [{ by: [secret], answers: one }], adapters: [sqlite, memory] }
+  TicketStore:
+    row: Ticket
+    key: id
+    lookups:
+      - by:
+          - secret
+        answers: one
+    adapters:
+      - sqlite
+      - memory
 controllers:
-  Ticket: { ports: [TicketStore], methods: { find: { input: Ticket } } }
+  Ticket:
+    ports:
+      - TicketStore
+    methods:
+      find:
+        input: Ticket
 ```
 
 Use `x-secret` only for a random text with at least 128 bits, such as a uuid of
@@ -223,42 +306,85 @@ error into a status. The operator `?` turns the error of a port into a
 A port kind is the ready definition of a port, and the generator writes its trait
 and its adapters. A declaration has the keys `kind`, `name`, `adapters` and
 `spec`, and `spec` holds the settings of the kind. The directory
-`internal/portkinds` holds every kind. The kinds of a server are these four.
+`internal/portkinds` holds every kind. The kinds of a server are these five.
 
 | Kind | Port | Adapters |
 |---|---|---|
 | `countUp` | returns the next number, starts at one and never fails | `memory` |
+| `createUuid` | `create` returns a new uuid of version 4 as a text and never fails | `system` returns random uuids and needs the crate `uuid` with the feature `v4`, `memory` returns `00000000-0000-4000-8000-000000000001` first and counts up |
 | `readClock` | `now` returns the current instant, and `elapsed` returns the time since an instant | `system` reads the clock of the machine, `memory` starts at a configured moment and moves one step for each call |
-| `readConfig` | returns one text of the configuration | `setting` |
+| `readConfig` | `get` returns the value of one entry of the block `settings` and never fails | `setting` |
 | `verifyToken` | takes an offered text and returns a subject or a refusal | `secret`, `jwks` |
 
 ```yaml
 types:
-  GoogleIdentity: { sub: string, email: string }
-  Instant: { epochMillis: integer }
-  Span: { millis: integer }
+  GoogleIdentity:
+    sub: string
+    email: string
+  Instant:
+    epochMillis: integer
+  Span:
+    millis: integer
 controllers:
   Account:
     ports:
       - kind: readClock
         name: AccountClock
-        adapters: [memory, system]
-        spec: { instant: Instant, span: Span }
+        adapters:
+          - memory
+          - system
+        spec:
+          instant: Instant
+          span: Span
       - kind: verifyToken
         name: GoogleVerifier
-        adapters: [jwks, secret]
+        adapters:
+          - jwks
+          - secret
         spec:
           subject: GoogleIdentity
           jwks:
             url: https://www.googleapis.com/oauth2/v3/certs
-            issuers: [https://accounts.google.com, accounts.google.com]
+            issuers:
+              - https://accounts.google.com
+              - accounts.google.com
     methods:
-      show: { answer: GoogleIdentity }
+      show:
+        answer: GoogleIdentity
 ```
 
 The types in `spec` give the names of the fields. `instant` and `span` are types
-with one required integer. `value` of `readConfig` is a type with one required
-string. `subject` of `verifyToken` is a type whose fields are required strings.
+with one required integer. `subject` of `verifyToken` is a type whose fields are
+required strings.
+
+A controller reads a value that an operator can change through `readConfig`. The
+key `setting` names the entry of `settings`, and this entry holds the type, the
+default and the description.
+
+```yaml
+settings:
+  renewalGraceMs:
+    type: integer
+    default: 10000
+    description: Milliseconds in which the last refresh token works again
+controllers:
+  Session:
+    ports:
+      - name: RenewalGrace
+        kind: readConfig
+        adapters:
+          - setting
+        spec:
+          setting: renewalGraceMs
+    methods:
+      renew: {}
+```
+
+The controller calls `self.renewal_grace.get()`. The operator changes the value
+through the key `renewalGraceMs`, and the port adds no other key. A string and an
+`enum` arrive as `String`, an integer as `i64` and a boolean as `bool`. A string
+with `format: duration` arrives as `i64` in milliseconds. A list, a map and the
+path of a directory or of a program are refused by name.
 
 The adapter `secret` accepts one configured text and returns a subject from the
 configuration, with one key for each field. The adapter `jwks` verifies a signed
@@ -290,17 +416,23 @@ at the start.
 ```yaml
 binary: hello
 ports:
-  ChatStore: { default: chat_sqlite }
-  TicketVerifier: { default: ticket_verifier_client }
+  ChatStore:
+    default: chat_sqlite
+  TicketVerifier:
+    default: ticket_verifier_client
 drivers:
-  rest: { enabled: true }
-  grpc: { enabled: false }
+  rest:
+    enabled: true
+  grpc:
+    enabled: false
 ```
 
 `binary` is the name of the program, and main is
 `src/bin/zz_generated_<binary>.rs`. `ports` picks the adapter of each port that
-has more than one adapter. `drivers` names every driver and tells whether the
-driver starts. The configuration can change each choice.
+has more than one adapter. The generator refuses an entry for a port that no
+controller uses and an entry for a port with one adapter. `drivers` names every
+driver and tells whether the driver starts. The configuration can change each
+choice.
 
 ## Build script
 
@@ -356,8 +488,9 @@ the error with every cause and returns exit code 1 when the configuration, an
 adapter or a driver fails. The first driver that fails stops the whole program, so
 a supervisor such as Kubernetes starts the program again.
 
-Main needs the public crate `anyhow`. Main needs the crate `tokio` only when the
-wiring names a driver.
+Main needs the public crate `anyhow`. Main needs the crate `tokio` when the wiring
+names a driver, and when a command builds a store, a client or a port with a name.
+The generator refuses a `Cargo.toml` that misses a crate of main.
 
 ## Tool with commands
 
@@ -370,7 +503,8 @@ equals `binary`.
 ```yaml
 binary: memo
 drivers:
-  rest: { enabled: true }
+  rest:
+    enabled: true
 ```
 
 | Call | Meaning |

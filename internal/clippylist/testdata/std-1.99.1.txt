@@ -83,6 +83,8 @@ std::fs::set_times_nofollow starts from nothing
 std::fs::soft_link starts from nothing
 std::fs::symlink_metadata starts from nothing
 std::fs::write starts from nothing
+std::hash::DefaultHasher::new starts from nothing
+std::hash::RandomState::new starts from nothing
 std::io::IsTerminal::is_terminal needs a value
 std::io::PipeReader::try_clone needs a value
 std::io::PipeWriter::try_clone needs a value

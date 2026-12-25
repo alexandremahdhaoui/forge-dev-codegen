@@ -27,21 +27,25 @@ references:
     types:
       - name: character
       - name: session
-        relations: [member]
+        relations:
+          - member
 extends:
   - module: session
     types:
       - name: session
         relations:
           - name: turn_owner
-            subjects: [character]
+            subjects:
+              - character
 types:
   - name: monster
     relations:
       - name: session
-        subjects: [session]
+        subjects:
+          - session
       - name: alive
-        subjects: ["character:*"]
+        subjects:
+          - "character:*"
         condition: monster_alive
       - name: attack
         expression: alive and turn_owner from session
@@ -104,7 +108,8 @@ tests:
     check:
       - user: "character:alice"
         object: "monster:boar"
-        context: {"hp":3}
+        context:
+          hp: 3
         assertions:
           "attack": true
       - user: "character:bob"
@@ -215,9 +220,12 @@ types:
   - name: document
     relations:
       - name: owner
-        subjects: [user]
+        subjects:
+          - user
       - name: viewer
-        subjects: [user, "user:*"]
+        subjects:
+          - user
+          - "user:*"
         expression: owner
 `)["zz_generated_docs.fga"]
 
@@ -233,11 +241,14 @@ types:
   - name: document
     relations:
       - name: owner
-        subjects: [user]
+        subjects:
+          - user
       - name: editor
-        subjects: [user]
+        subjects:
+          - user
       - name: viewer
-        subjects: [user]
+        subjects:
+          - user
         expression: owner and editor
 `)["zz_generated_docs.fga"]
 
@@ -246,7 +257,7 @@ types:
 	}
 }
 
-func TestATupleContextRendersAsAFlowMappingUnderTheCondition(t *testing.T) {
+func TestATupleContextRendersOneLineForEachKeyUnderTheCondition(t *testing.T) {
 	got := generate(t, `module: docs
 conditions:
   - name: fresh
@@ -261,7 +272,8 @@ types:
   - name: document
     relations:
       - name: viewer
-        subjects: [user]
+        subjects:
+          - user
         condition: fresh
 vectors:
   - name: a fresh grant views
@@ -283,8 +295,8 @@ vectors:
 `)["zz_generated_docs.fga.yaml"]
 
 	for _, want := range []string{
-		"        condition:\n          name: \"fresh\"\n          context: {\"grant_time\":\"2026-01-01T00:00:00Z\"}\n",
-		"        context: {\"now\":\"2026-01-01T00:05:00Z\"}\n",
+		"        condition:\n          name: \"fresh\"\n          context:\n            grant_time: \"2026-01-01T00:00:00Z\"\n",
+		"        context:\n          now: \"2026-01-01T00:05:00Z\"\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("tests\n%s\nnever held\n%s", got, want)

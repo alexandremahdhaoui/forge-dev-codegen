@@ -20,6 +20,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"sigs.k8s.io/yaml"
 )
 
 const (
@@ -287,12 +289,9 @@ func writeTuple(b *strings.Builder, t testTuple) error {
 		return nil
 	}
 
-	context, err := flow(t.Condition.Context)
-	if err != nil {
+	if err := writeContext(b, "          ", t.Condition.Context); err != nil {
 		return fmt.Errorf("encoding the context of tuple %s %s %s: %w", t.User, t.Relation, t.Object, err)
 	}
-
-	fmt.Fprintf(b, "          context: %s\n", context)
 
 	return nil
 }
@@ -302,12 +301,9 @@ func writeCheck(b *strings.Builder, ch testCheck) error {
 	fmt.Fprintf(b, "        object: %s\n", quote(ch.Object))
 
 	if len(ch.Context) > 0 {
-		context, err := flow(ch.Context)
-		if err != nil {
+		if err := writeContext(b, "        ", ch.Context); err != nil {
 			return fmt.Errorf("encoding the context of check %s %s: %w", ch.User, ch.Object, err)
 		}
-
-		fmt.Fprintf(b, "        context: %s\n", context)
 	}
 
 	b.WriteString("        assertions:\n")
@@ -334,13 +330,17 @@ func quote(s string) string {
 	return strconv.Quote(s)
 }
 
-func flow(value map[string]any) (string, error) {
-	encoded, err := json.Marshal(value)
+func writeContext(b *strings.Builder, margin string, value map[string]any) error {
+	encoded, err := yaml.Marshal(map[string]any{"context": value})
 	if err != nil {
-		return "", err
+		return err
 	}
 
-	return string(encoded), nil
+	for line := range strings.Lines(string(encoded)) {
+		b.WriteString(margin + line)
+	}
+
+	return nil
 }
 
 type manifest struct {

@@ -27,11 +27,24 @@ import (
 
 const helloSpec = `
 types:
-  Greeting: { id: string, name: string, count: integer }
+  Greeting:
+    id: string
+    name: string
+    count: integer
 stores:
-  GreetingStore: { row: Greeting, key: id, lookups: [], adapters: [sqlite] }
+  GreetingStore:
+    row: Greeting
+    key: id
+    lookups: []
+    adapters:
+      - sqlite
 controllers:
-  Greeting: { ports: [GreetingStore], methods: { find: { answer: Greeting } } }
+  Greeting:
+    ports:
+      - GreetingStore
+    methods:
+      find:
+        answer: Greeting
 `
 
 const helloVectors = `{"cases":[{"case":"c","operation":"createGreeting","controllerReply":{"id":"g1","name":"Linus","count":0}}]}`
@@ -89,6 +102,10 @@ func TestCreateWritesOneSeededDatabasePerStoreAndExportsItsPath(t *testing.T) {
 	}
 
 	path := filepath.Join(tmpDir, "greeting.db")
+
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the database is not private to its owner: %v, %v", info, err)
+	}
 
 	if artifact.Files["sqlite.greeting"] != "greeting.db" {
 		t.Errorf("files: %v", artifact.Files)

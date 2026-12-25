@@ -60,6 +60,10 @@ impl GameController for Game {
         Ok(counts)
     }
 
+    fn end(&self, _input: Listener) -> Result<(), ControllerError> {
+        Ok(())
+    }
+
     fn leave(&self) -> Result<(), ControllerError> {
         Ok(())
     }
@@ -170,6 +174,7 @@ impl Server {
             address: self.address.clone(),
             session_id: session_id.to_string(),
             timeout_ms: 20_000,
+            max_idle_ms: 60_000,
         })
         .unwrap()
     }
@@ -270,6 +275,7 @@ async fn a_client_that_gets_no_answer_fails_after_its_time() {
         address: server.address.clone(),
         session_id: ADA.to_string(),
         timeout_ms: 50,
+        max_idle_ms: 60_000,
     })
     .unwrap();
     let error = client.hello(Hello { secret: "wrong".to_string() }).unwrap_err();
@@ -287,6 +293,7 @@ fn a_client_refuses_a_session_id_of_another_length() {
             address: "127.0.0.1:1".to_string(),
             session_id: session_id.to_string(),
             timeout_ms: 1,
+            max_idle_ms: 60_000,
         };
 
         assert!(
@@ -440,4 +447,18 @@ async fn a_driver_without_a_place_for_a_session_does_not_start() {
 
     assert!(matches!(driver.local_port(), Err(UdpDriverError::NotBound { .. })));
     assert!(matches!(driver.bind().await, Err(UdpDriverError::MaxSessions { max_sessions: 0 })));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_address_that_cannot_be_read_is_never_shown() {
+    let config = UdpDriverConfig {
+        addr: "typed-secret".to_string(),
+        ..UdpDriverConfig::default()
+    };
+    let mut driver = UdpDriver::new(config, Arc::new(Game::default()), sessions());
+
+    assert_eq!(
+        driver.bind().await.unwrap_err().to_string(),
+        "binding the udp driver to an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080"
+    );
 }

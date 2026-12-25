@@ -96,6 +96,7 @@ type Call struct {
 	Method  string                 `json:"method"`
 	Takes   map[string]interface{} `json:"takes"`
 	Answers interface{}            `json:"answers"`
+	Random  string                 `json:"random"`
 	Refuses string                 `json:"refuses"`
 }
 
@@ -402,12 +403,24 @@ func checkSetting(name string, setting Setting) error {
 		return fmt.Errorf("the name already has another meaning in %s", kindFile)
 	}
 
-	if setting.Type != "" {
-		return fmt.Errorf("it holds a type, type belongs to a kind with a function")
+	named := 0
+
+	for _, value := range []string{setting.OneProperty, setting.EveryProperty, setting.Type} {
+		if value != "" {
+			named++
+		}
 	}
 
-	if (setting.OneProperty == "") == (setting.EveryProperty == "") {
-		return fmt.Errorf("it names oneProperty or everyProperty, exactly one of them")
+	if named != 1 {
+		return fmt.Errorf("it names oneProperty, everyProperty or type, exactly one of them")
+	}
+
+	if setting.Type == settingOfTheProgram {
+		return nil
+	}
+
+	if setting.Type != "" {
+		return fmt.Errorf("its type is %q, the only type of a kind without a function is %s", setting.Type, settingOfTheProgram)
 	}
 
 	if held := setting.OneProperty + setting.EveryProperty; !slices.Contains(propertyTypes(), held) {
@@ -429,6 +442,10 @@ func (k Kind) checkMethod(method Method) error {
 
 		if err := k.checkType(argument.Type); err != nil {
 			return fmt.Errorf("argument %s of %s: %w", argument.Name, method.Name, err)
+		}
+
+		if k.Settings[argument.Type].Type == settingOfTheProgram {
+			return fmt.Errorf("argument %s of %s: its type is an entry below settings, a method only answers it", argument.Name, method.Name)
 		}
 	}
 
@@ -536,14 +553,25 @@ func (k Kind) checkCase(c Case) error {
 		return fmt.Errorf("it runs the adapter %q, the adapters are %s", c.Adapter, list(sortedKeys(k.Adapters)))
 	}
 
-	for _, setting := range sortedKeys(c.Config) {
-		if _, declared := adapter.Config[setting]; !declared {
-			return fmt.Errorf("it configures %q, the adapter %s reads %s", setting, c.Adapter, list(sortedKeys(adapter.Config)))
+	required := map[string]bool{}
+	for name, field := range adapter.Config {
+		required[name] = field.Required
+	}
+
+	for name, setting := range k.Settings {
+		if setting.Type == settingOfTheProgram {
+			required[name] = true
 		}
 	}
 
-	for _, setting := range sortedKeys(adapter.Config) {
-		if _, configured := c.Config[setting]; adapter.Config[setting].Required && !configured {
+	for _, setting := range sortedKeys(c.Config) {
+		if _, declared := required[setting]; !declared {
+			return fmt.Errorf("it configures %q, the adapter %s reads %s", setting, c.Adapter, list(sortedKeys(required)))
+		}
+	}
+
+	for _, setting := range sortedKeys(required) {
+		if _, configured := c.Config[setting]; required[setting] && !configured {
 			return fmt.Errorf("it leaves out %q, which the adapter %s requires", setting, c.Adapter)
 		}
 	}
@@ -582,8 +610,20 @@ func (k Kind) checkCall(call Call) error {
 			return fmt.Errorf("it passes %s, the method %s takes %s", list(got), method.Name, list(arguments))
 		}
 
-		if (call.Answers == nil) == (call.Refuses == "") {
-			return fmt.Errorf("it names answers or refuses, exactly one of them")
+		expectations := 0
+
+		for _, named := range []bool{call.Answers != nil, call.Random != "", call.Refuses != ""} {
+			if named {
+				expectations++
+			}
+		}
+
+		if expectations != 1 {
+			return fmt.Errorf("it names answers, random or refuses, exactly one of them")
+		}
+
+		if call.Random != "" && (method.Answers != scalarString || k.Fails) {
+			return fmt.Errorf("it expects a random text, and the method %s answers %s", method.Name, method.Answers)
 		}
 
 		if call.Refuses != "" && !k.Fails {
@@ -598,10 +638,6 @@ func (k Kind) checkCall(call Call) error {
 
 func (t Table) Names() []string {
 	return sortedKeys(t.kinds)
-}
-
-func (t Table) WithoutSchemas() Table {
-	return t.where(func(kind Kind) bool { return len(kind.Settings) == 0 })
 }
 
 func (t Table) where(holds func(Kind) bool) Table {
