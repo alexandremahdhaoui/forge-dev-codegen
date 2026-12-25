@@ -150,7 +150,8 @@ func (p program) readDriver(directory string) (driver, bool, error) {
 	}
 
 	if config.Kind == kindUdp {
-		sessions := udprust.Sessions{}
+		var sessions udprust.Sessions
+
 		sessions, layout, err = udprust.ReadLayout(config.Layout, directory)
 		d.hello, d.goodbye = sessions.Hello, sessions.Goodbye
 	} else {
