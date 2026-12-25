@@ -263,7 +263,9 @@ no write is saved.
 All memory stores of a program share one transaction in the same way, and they
 save their rows after the sqlite files. Two different sqlite files get one
 transaction each. When the second commit fails or the program crashes before it,
-only the first file has the new rows.
+only the first file has the new rows. A second try after `the database is busy,
+try again` then writes the rows of the first file again, so such a method must
+give the same result when it runs twice.
 
 An event that cannot be sent makes the method return an error, but the rows are
 saved. A store that a test calls outside of a controller uses one transaction for

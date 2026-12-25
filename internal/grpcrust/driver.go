@@ -182,6 +182,10 @@ fn status_of(error: ControllerError) -> tonic::Status {
 {{- end }}
     };
 
+    if std::error::Error::source(&error).is_some() {
+        eprintln!("{error:?}");
+    }
+
     tonic::Status::new(code, error.to_string())
 }
 

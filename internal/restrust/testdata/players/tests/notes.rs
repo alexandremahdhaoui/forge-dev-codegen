@@ -12,7 +12,6 @@ use players::controller::{
     NoteControllerWithPorts,
 };
 use players::driver::rest::{HttpDriver, HttpDriverConfig};
-use players::port::note_store::NoteStore;
 use players::port::transaction::{Transaction, Transactional};
 use players::port::ticket_verifier::{TicketVerifier, TicketVerifierError};
 use players::port::notes_client::{NotesClient, NotesClientError};

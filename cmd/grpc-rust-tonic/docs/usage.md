@@ -91,7 +91,8 @@ prints `LISTENING_GRPC <port>`.
 | `notImplemented` | `Unimplemented` |
 
 The status carries the message of the error. The failure of an adapter carries
-the text `internal error`, and the driver prints the whole cause to stderr.
+the text `internal error`. The driver prints the whole cause of such a failure and
+of a busy database to stderr.
 
 ## Client
 

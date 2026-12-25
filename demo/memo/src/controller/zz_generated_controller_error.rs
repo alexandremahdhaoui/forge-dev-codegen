@@ -76,20 +76,18 @@ impl ControllerError {
     }
 }
 
-pub trait PortError: std::error::Error + Send + Sync + 'static {}
+pub trait PortError: std::error::Error + Send + Sync + 'static {
+    fn is_busy(&self) -> bool;
+}
 
 impl<E: PortError> From<E> for ControllerError {
     fn from(error: E) -> Self {
-        if is_busy(&error) {
+        if error.is_busy() {
             return Self(Reason::Busy(Box::new(error)));
         }
 
         Self(Reason::Port(Box::new(error)))
     }
-}
-
-fn is_busy(error: &(dyn std::error::Error + 'static)) -> bool {
-    std::iter::successors(Some(error), |error| error.source()).any(|error| error.is::<crate::port::transaction::Busy>())
 }
 
 pub(super) fn escaped(value: &(impl std::fmt::Display + ?Sized)) -> String {

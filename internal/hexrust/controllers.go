@@ -519,24 +519,22 @@ impl ControllerError {
 }
 {{- if .PortErrors }}
 
-pub trait PortError: std::error::Error + Send + Sync + 'static {}
+pub trait PortError: std::error::Error + Send + Sync + 'static {
+{{- if .HasStores }}
+    fn is_busy(&self) -> bool;
+{{ end -}}
+}
 
 impl<E: PortError> From<E> for ControllerError {
     fn from(error: E) -> Self {
 {{- if .HasStores }}
-        if is_busy(&error) {
+        if error.is_busy() {
             return Self(Reason::Busy(Box::new(error)));
         }
 {{ end }}
         Self(Reason::Port(Box::new(error)))
     }
 }
-{{- if .HasStores }}
-
-fn is_busy(error: &(dyn std::error::Error + 'static)) -> bool {
-    std::iter::successors(Some(error), |error| error.source()).any(|error| error.is::<crate::port::transaction::Busy>())
-}
-{{- end }}
 {{- end }}
 {{- if or .Escapes .HidesSecrets }}
 
@@ -557,8 +555,24 @@ fn is_busy(error: &(dyn std::error::Error + 'static)) -> bool {
 {{ .Header }}
 
 use crate::controller::PortError;
+{{- if .HasStores }}
+use crate::port::transaction::Busy;
+{{- end }}
 {{ range .PortErrors }}
+{{- if $.HasStores }}
+impl PortError for {{ . }} {
+    fn is_busy(&self) -> bool {
+        is_busy(self)
+    }
+}
+{{ else }}
 impl PortError for {{ . }} {}
+{{ end }}
+{{- end }}
+{{- if .HasStores }}
+fn is_busy(error: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |error| error.source()).any(|error| error.is::<Busy>())
+}
 {{ end }}
 {{- end -}}
 

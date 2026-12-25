@@ -59,6 +59,10 @@ fn rejection_of(error: ControllerError, invalid: StatusCode) -> Rejection {
         ErrorKind::NotImplemented => (StatusCode::NOT_IMPLEMENTED, "runtime"),
     };
 
+    if std::error::Error::source(&error).is_some() {
+        eprintln!("{error:?}");
+    }
+
     reject(status, kind, error.to_string())
 }
 
