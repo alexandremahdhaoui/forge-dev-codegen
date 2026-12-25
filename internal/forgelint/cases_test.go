@@ -81,6 +81,9 @@ func toolWith(t *testing.T, edits ...edit) string {
 		}
 
 		text := string(content)
+		if _, withoutTheLicense, licensed := strings.Cut(text, "\n# limitations under the License.\n\n"); licensed {
+			text = withoutTheLicense
+		}
 
 		for _, e := range edits {
 			if e.file != file {
@@ -264,7 +267,7 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 
 			t.Logf("%s: %s", gap.Path, gap.Message)
 
-			first := strings.SplitN(string(read(t, filepath.Join(demoTool, cases))), "\n", 2)[0]
+			first := strings.SplitN(string(read(t, filepath.Join(toolWith(t), cases))), "\n", 2)[0]
 			with := func(example string) string {
 				return toolWith(t, append(slices.Clone(test.edits), edit{cases, first + "\n", example + first + "\n"})...)
 			}
