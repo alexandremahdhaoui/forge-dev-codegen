@@ -137,16 +137,19 @@ func (w *writer) addConcreteFunctions() error {
 		return errors.New(strings.Join(missing, "\n"))
 	}
 
-	return w.addFailure()
-}
-
-func (w *writer) addFailure() error {
-	isFailure := func(entry modEntry) bool { return entry.Alias == failurePort }
-	if len(w.spec.ConcretePorts) == 0 || slices.ContainsFunc(w.mounts[rustlayers.Port], isFailure) {
+	if len(w.spec.ConcretePorts) == 0 {
 		return nil
 	}
 
-	file, err := portkinds.FailureFile(header)
+	return w.addRuntime("", rustlayers.Port, failurePort)
+}
+
+func (w *writer) addRuntime(tool, layer, alias string) error {
+	if slices.ContainsFunc(w.mounts[layer], func(entry modEntry) bool { return entry.Alias == alias }) {
+		return nil
+	}
+
+	file, err := portkinds.RuntimeFile(header, tool, layer, alias)
 	if err != nil {
 		return err
 	}

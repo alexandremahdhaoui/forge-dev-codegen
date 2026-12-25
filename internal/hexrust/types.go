@@ -81,10 +81,10 @@ func viewOfType(t controllers.Type, stored bool) typeView {
 }
 
 func (w *writer) addTypes() error {
-	stored := w.spec.TypesOfRows()
+	stored, sent := w.spec.TypesOfRows(), w.spec.TypesOfTools()
 
 	for _, t := range w.spec.Types {
-		v := viewOfType(t, stored[t.Name])
+		v := viewOfType(t, stored[t.Name] || sent[t.Name])
 
 		if err := w.render(typeTemplates, "types", v.Snake, "type", map[string]any{"Header": header, "Type": v}); err != nil {
 			return err

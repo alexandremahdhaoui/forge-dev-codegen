@@ -150,6 +150,31 @@ func (s *Spec) concretePort(declared layoutports.Spec) (ConcretePort, error) {
 }
 
 func (s *Spec) concreteMethods(raw json.RawMessage) ([]ConcreteMethod, error) {
+	methods, err := s.methodsNamedLike(nameForm{like: camelCase, rule: "a name is camel case"}, raw)
+	if err != nil {
+		return nil, err
+	}
+
+	for i, method := range methods {
+		if method.Name == Open || method.Name == StructFile {
+			return nil, fmt.Errorf("method %d: the name %q is reserved for a file that every adapter has", i, method.Name)
+		}
+
+		at := slices.IndexFunc(method.Takes, func(a ConcreteArgument) bool { return a.Name == StructFile })
+		if at != -1 {
+			return nil, fmt.Errorf("method %d: %s: argument %d: the name %q is reserved for the first parameter of every function", i, method.Name, at, StructFile)
+		}
+	}
+
+	return methods, nil
+}
+
+type nameForm struct {
+	like *regexp.Regexp
+	rule string
+}
+
+func (s *Spec) methodsNamedLike(form nameForm, raw json.RawMessage) ([]ConcreteMethod, error) {
 	var entries []json.RawMessage
 	if json.Unmarshal(raw, &entries) != nil || len(entries) == 0 {
 		return nil, fmt.Errorf("its spec names no methods, methods is a list, and each entry has the key name")
@@ -159,7 +184,7 @@ func (s *Spec) concreteMethods(raw json.RawMessage) ([]ConcreteMethod, error) {
 	seen := map[string]bool{}
 
 	for i, entry := range entries {
-		method, err := s.concreteMethodOf(entry)
+		method, err := s.methodNamedLike(form, entry)
 		if err != nil {
 			return nil, fmt.Errorf("method %d: %w", i, err)
 		}
@@ -175,18 +200,14 @@ func (s *Spec) concreteMethods(raw json.RawMessage) ([]ConcreteMethod, error) {
 	return methods, nil
 }
 
-func (s *Spec) concreteMethodOf(raw json.RawMessage) (ConcreteMethod, error) {
+func (s *Spec) methodNamedLike(form nameForm, raw json.RawMessage) (ConcreteMethod, error) {
 	var d declaredFunction
 	if err := configgen.Decode(raw, &d); err != nil {
 		return ConcreteMethod{}, err
 	}
 
-	if !camelCase.MatchString(d.Name) {
-		return ConcreteMethod{}, fmt.Errorf("its name is %q, a name is camel case", d.Name)
-	}
-
-	if d.Name == Open || d.Name == StructFile {
-		return ConcreteMethod{}, fmt.Errorf("the name %q is reserved for a file that every adapter has", d.Name)
+	if !form.like.MatchString(d.Name) {
+		return ConcreteMethod{}, fmt.Errorf("its name is %q, %s", d.Name, form.rule)
 	}
 
 	method := ConcreteMethod{Name: d.Name}
@@ -209,8 +230,6 @@ func (s *Spec) concreteMethodOf(raw json.RawMessage) (ConcreteMethod, error) {
 		switch {
 		case !camelCase.MatchString(argument.Name):
 			return ConcreteMethod{}, fmt.Errorf("%s: argument %d: its name is %q, a name is camel case", d.Name, i, argument.Name)
-		case argument.Name == StructFile:
-			return ConcreteMethod{}, fmt.Errorf("%s: argument %d: the name %q is reserved for the first parameter of every function", d.Name, i, argument.Name)
 		case slices.ContainsFunc(method.Takes, func(a ConcreteArgument) bool { return strings.EqualFold(a.Name, argument.Name) }):
 			return ConcreteMethod{}, fmt.Errorf("%s: argument %d: the name %q appears twice", d.Name, i, argument.Name)
 		case argument.Type == nil:

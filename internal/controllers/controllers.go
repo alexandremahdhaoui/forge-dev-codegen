@@ -48,6 +48,7 @@ type Spec struct {
 	Controllers   []Controller
 	KindPorts     []portkinds.Port
 	ConcretePorts []ConcretePort
+	ToolPorts     []ToolPort
 	Errors        []DeclaredError
 	Login         *Login
 }

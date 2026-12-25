@@ -220,9 +220,9 @@ func (c CommandPorts) RustFiles(header, cratePath string) ([]File, error) {
 	return files, nil
 }
 
-func FailureFile(header string) (File, error) {
-	file := File{Layer: "port", Alias: "failure"}
-	err := CommandPorts{}.render(rustRuntime, "port_failure.rs", runtimeData{Header: header}, &file)
+func RuntimeFile(header, tool, layer, alias string) (File, error) {
+	file := File{Layer: layer, Alias: alias}
+	err := CommandPorts{}.render(rustRuntime, layer+"_"+alias+".rs", runtimeData{Header: header, CratePath: "crate::", Tool: tool}, &file)
 
 	return file, err
 }

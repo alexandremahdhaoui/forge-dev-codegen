@@ -159,8 +159,8 @@ func (s *Spec) readControllers(d document) error {
 	for _, name := range slices.Sorted(maps.Keys(declared)) {
 		kind := declared[name].Kind
 
-		if kind == ConcreteKind {
-			if err := s.addConcretePort(declared[name]); err != nil {
+		if add, isOwn := map[string]func(layoutports.Spec) error{ConcreteKind: s.addConcretePort, ToolKind: s.addToolPort}[kind]; isOwn {
+			if err := add(declared[name]); err != nil {
 				return err
 			}
 
@@ -168,7 +168,7 @@ func (s *Spec) readControllers(d document) error {
 		}
 
 		if _, known := kinds.Kind(kind); !known && kind != "" {
-			names := append(kinds.Names(), ConcreteKind)
+			names := append(kinds.Names(), ConcreteKind, ToolKind)
 			slices.Sort(names)
 
 			return fmt.Errorf("port %q is of kind %q, the kinds are %s", name, kind, list(names))
@@ -480,6 +480,7 @@ func (s *Spec) declaresPort(name string) bool {
 
 	return slices.ContainsFunc(s.Stores, ofAStore) ||
 		slices.ContainsFunc(s.ConcretePorts, func(port ConcretePort) bool { return port.Name == name }) ||
+		slices.ContainsFunc(s.ToolPorts, func(port ToolPort) bool { return port.Name == name }) ||
 		slices.ContainsFunc(s.KindPorts, func(port portkinds.Port) bool { return port.Name == name })
 }
 

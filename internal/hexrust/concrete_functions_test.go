@@ -154,7 +154,7 @@ func TestAnAdapterThatDoesNotFitItsProgramIsRefusedByName(t *testing.T) {
 		},
 		"a kind with a wrong name": {
 			"controllers.yaml", "kind: runConcreteFunctions\n        name: Clipboard\n", "kind: runConcreteFunction\n        name: Clipboard\n",
-			`port "Clipboard" is of kind "runConcreteFunction", the kinds are countUp,`,
+			`port "Clipboard" is of kind "runConcreteFunction", the kinds are callTool, countUp,`,
 		},
 		"a crate that Cargo.toml misses": {
 			"Cargo.toml", "thiserror = \"2\"\n", "", "names no thiserror under [dependencies]",

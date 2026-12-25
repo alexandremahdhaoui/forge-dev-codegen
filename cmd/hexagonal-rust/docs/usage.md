@@ -611,6 +611,87 @@ runConcreteFunctions port "Clipboard": src/adapter/clipboard_system/write.rs is 
 - A program tests its adapter through the port in `tests`, and a controller uses
   the generated mock, such as `MockClipboard`.
 
+### Tools of another program
+
+The kind `callTool` calls the tools of a program that speaks MCP, the Model
+Context Protocol, over its input and output. The generator writes the port and
+the adapter, and a person writes no code for either.
+
+```yaml
+types:
+  Finding:
+    line: integer
+    message: string
+  LintAnswer:
+    findings:
+      list: Finding
+controllers:
+  Files:
+    ports:
+      - kind: callTool
+        name: ForgeProgram
+        adapters:
+          - system
+        spec:
+          methods:
+            - name: lint
+              takes:
+                - name: path
+                  type: string
+                - name: text
+                  type:
+                    optional: string
+              answers: LintAnswer
+          system:
+            program: forge
+            config:
+              forge:
+                type: string
+                format: program
+                default: forge
+                description: Program forge that answers the questions
+    methods:
+      mistakes:
+        input: File
+        answer: LintAnswer
+```
+
+- `methods` lists the tools. A name such as `create-test-env` becomes the
+  function `create_test_env`, and the program receives the name as written.
+- `takes` lists the input of the tool with the types of the table above. An
+  absent value of an `optional` input is not sent.
+- `answers` is a type with fields or `string`. A type with fields comes from the
+  structured content of the answer, or from its text when the text is a JSON
+  object. `string` is the text of the answer. A tool without `answers` only
+  succeeds or fails.
+- `program` names the one entry of `config` that holds the program. The flag of
+  this example is `--forge-program-system-forge`.
+- A key that the answer holds and the type does not declare is ignored, so a
+  newer program keeps working.
+
+Each call starts the program with the argument `--mcp` in the current directory,
+asks one question and ends the program. The adapter closes the input first and
+waits 2 seconds. After this time the adapter kills the program. The adapter also
+kills every process that is still in the process group of the program, so a
+normal child never stays. The adapter does not reach a child that moved into its
+own process group, so such a child must end by itself.
+
+The generated `ForgeProgramError` has one variant for each kind of failure, so a
+controller can treat each one in its own way.
+
+| Variant | Meaning |
+|---|---|
+| `NotStarted` | the program is missing, did not start or ended before its first answer |
+| `NoTool` | the program runs and does not have the tool, so the program is too old |
+| `Refused` | the tool answered with an error, and the error holds the first 2,000 letters of the text |
+| `TooSlow` | no answer came within 25 seconds |
+| `Ended` | the program ended before the answer, and the error holds its exit status and the last 2,000 bytes of its error output |
+| `WrongAnswer` | the output holds a line that is no message of MCP, is larger than 10,000,000 bytes or does not fit the declared type |
+
+The crates `rustix` with the feature `process`, `serde` with the feature
+`derive`, `serde_json` and `thiserror` stand in `Cargo.toml`. A controller tests
+its decisions with the generated mock, such as `MockForgeProgram`.
+
 ### Login
 
 `login` belongs to a program with a method that has `subject: true`. The adapter
