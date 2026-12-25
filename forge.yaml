@@ -451,7 +451,7 @@ build:
         - -C
         - demo/desk
         - run
-        - github.com/vektra/mockery/v3@v3.7.2
+        - github.com/vektra/mockery/v3@v3.7.3
       env:
         GOWORK: "off"
 
@@ -747,7 +747,7 @@ test:
         - -C
         - demo/desk
         - run
-        - github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.6.0
+        - github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
         - run
       env:
         GOWORK: "off"
@@ -812,7 +812,7 @@ test:
         - -C
         - demo/parking
         - run
-        - github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.6.0
+        - github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
         - run
       env:
         GOWORK: "off"
@@ -844,7 +844,7 @@ test:
         - -C
         - demo/website
         - run
-        - github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.6.0
+        - github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
         - run
       env:
         GOWORK: "off"
