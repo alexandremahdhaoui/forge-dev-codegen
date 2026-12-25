@@ -60,7 +60,7 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignal(t *testing.T) {
 	time.AfterFunc(time.Second, func() { _ = command.Process.Signal(syscall.SIGTERM) })
 
 	emptyMessage := bytes.NewReader(make([]byte, 5))
-	url := "http://127.0.0.1:" + strings.TrimSpace(strings.TrimPrefix(line, "LISTENING ")) + "/sample.ledger.v1.Ledger/List"
+	url := "http://127.0.0.1:" + strings.TrimSpace(strings.TrimPrefix(line, "LISTENING_GRPC ")) + "/sample.ledger.v1.Ledger/List"
 
 	request, err := http.NewRequest(http.MethodPost, url, emptyMessage)
 	if err != nil {
