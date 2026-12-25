@@ -440,9 +440,12 @@ controllers:
           list: ServedDish
 ```
 
-The controller calls `self.reads.read_typed_documents_in_archive_dir()` and gets a
-list of `TypedDocument<Menu>`. The field `path` holds the path of the file below
-the directory, and the field `document` holds the struct. The list has the order
+The controller calls
+`self.reads.read_typed_documents_in_archive_dir(ReadTypedDocuments { path })` and
+gets a list of `TypedDocument<Menu>`. The `path` of the request is a directory below
+`archiveDir`. An empty `path` reads all files below `archiveDir`. The field `path` of
+a `TypedDocument` is the path of the file below `archiveDir`, and the field
+`document` contains the struct. The list has the order
 of the paths. A file with several YAML documents gives one entry for each
 document. A directory that does not exist and a directory without a YAML file
 give an empty list.

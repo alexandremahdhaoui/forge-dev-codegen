@@ -6,6 +6,7 @@ mod sandbox;
 use sample_crate::interrupted::adapter::sample_reads_system::SampleReadsSystem;
 use sample_crate::interrupted::port::sample_reads::SampleReads;
 use sample_crate::interrupted::types::resource::Resource;
+use sample_crate::interrupted::types::run::ReadTypedDocuments;
 use sample_crate::interrupted::types::sample_ports::SampleSettings;
 use sample_crate::steps;
 
@@ -16,6 +17,10 @@ fn reads(sandbox: &sandbox::Sandbox) -> SampleReadsSystem {
     SampleReadsSystem::new(SampleSettings {
         directory: sandbox.path("directory"),
     })
+}
+
+fn every_file() -> ReadTypedDocuments {
+    ReadTypedDocuments { path: String::new() }
 }
 
 fn write_a_thousand_files(sandbox: &sandbox::Sandbox) {
@@ -31,7 +36,7 @@ fn a_thousand_files_arrive_in_the_order_of_their_paths() {
     let reads = reads(&sandbox);
     write_a_thousand_files(&sandbox);
 
-    let documents = reads.read_typed_documents_in_directory().expect("reading the files");
+    let documents = reads.read_typed_documents_in_directory(every_file()).expect("reading the files");
 
     assert_eq!(documents.len(), 1000);
     for (number, held) in documents.iter().enumerate() {
@@ -53,7 +58,7 @@ fn every_wrong_file_of_a_thousand_is_named_in_one_refusal() {
         std::fs::write(path, PROFILE.replace("laptop", "8080")).expect("writing a wrong file");
     }
 
-    let refusal = sandbox.chain(&reads.read_typed_documents_in_directory().expect_err("the wrong files were accepted"));
+    let refusal = sandbox.chain(&reads.read_typed_documents_in_directory(every_file()).expect_err("the wrong files were accepted"));
 
     let message = "the value 8080 is no string, write a text, in quotes when it looks like a number";
     assert_eq!(
@@ -77,7 +82,7 @@ fn a_file_that_disappears_between_the_list_and_the_read_is_refused() {
         }
     });
 
-    let refusal = sandbox.chain(&reads.read_typed_documents_in_directory().expect_err("the lost file was accepted"));
+    let refusal = sandbox.chain(&reads.read_typed_documents_in_directory(every_file()).expect_err("the lost file was accepted"));
 
     assert_eq!(
         refusal,
@@ -97,7 +102,7 @@ fn a_directory_that_disappears_between_two_lists_is_refused() {
         }
     });
 
-    let refusal = sandbox.chain(&reads.read_typed_documents_in_directory().expect_err("the lost directory was accepted"));
+    let refusal = sandbox.chain(&reads.read_typed_documents_in_directory(every_file()).expect_err("the lost directory was accepted"));
 
     assert_eq!(
         refusal,
@@ -120,7 +125,7 @@ fn a_file_that_becomes_a_symlink_after_the_list_is_refused() {
         }
     });
 
-    let refusal = sandbox.chain(&reads.read_typed_documents_in_directory().expect_err("the symlink was accepted"));
+    let refusal = sandbox.chain(&reads.read_typed_documents_in_directory(every_file()).expect_err("the symlink was accepted"));
 
     assert_eq!(
         refusal,

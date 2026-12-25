@@ -15,7 +15,7 @@ use {{ .CratePath }}adapter::run_documents::{FromNode, OPENAPI};
 use {{ .CratePath }}adapter::run_files::{self, Found, Place};
 use {{ .CratePath }}adapter::run_names::quoted_path;
 use {{ .CratePath }}port::failure::Cause;
-use {{ .CratePath }}types::run::TypedDocument;
+use {{ .CratePath }}types::run::{ReadTypedDocuments, TypedDocument};
 
 const ADDRESS: &str = "openapi";
 
@@ -35,11 +35,19 @@ impl ProjectFiles for Saved {
     }
 }
 
-pub fn read<T: FromNode>(directory: &Path, schema: &str) -> Result<Vec<TypedDocument<T>>, Cause> {
+pub fn read<T: FromNode>(
+    directory: &Path,
+    schema: &str,
+    request: &ReadTypedDocuments,
+) -> Result<Vec<TypedDocument<T>>, Cause> {
+    let first = Path::new(&request.path);
+    if !request.path.is_empty() {
+        Place::new(directory, first)?;
+    }
     let mut wrong = Vec::new();
     let mut names = Vec::new();
     let mut saved = Vec::new();
-    for path in yaml_files_below(directory)? {
+    for path in yaml_files_below(directory, first)? {
         match document_of(&Place::new(directory, &path)?)? {
             Ok(document) => {
                 names.push(name_of(directory, &path)?);
@@ -67,15 +75,15 @@ pub fn read<T: FromNode>(directory: &Path, schema: &str) -> Result<Vec<TypedDocu
     Ok(typed)
 }
 
-fn yaml_files_below(root: &Path) -> Result<Vec<PathBuf>, Cause> {
+fn yaml_files_below(root: &Path, first: &Path) -> Result<Vec<PathBuf>, Cause> {
     let mut found = Vec::new();
-    let mut directories = vec![PathBuf::new()];
+    let mut directories = vec![first.to_path_buf()];
     while let Some(directory) = directories.pop() {
         let listed: PathBuf = root.iter().chain(directory.iter()).collect();
         let failed = |error: std::io::Error| Cause::of(format!("listing the directory {}", quoted_path(&listed)), error);
         @step "list {}", quoted_path(&listed)
         let entries = match std::fs::read_dir(&listed) {
-            Err(error) if error.kind() == ErrorKind::NotFound && directory.as_os_str().is_empty() => return Ok(found),
+            Err(error) if error.kind() == ErrorKind::NotFound && directory == first => return Ok(found),
             Err(error) if error.kind() == ErrorKind::NotFound => return Err(disappeared(&quoted_path(&listed))),
             entries => entries.map_err(failed)?,
         };
