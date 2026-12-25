@@ -86,6 +86,7 @@ type writer struct {
 	mounts      map[string][]modEntry
 	concrete    map[string]mountedDirectory
 	handwritten []string
+	errors      errorView
 }
 
 func (w *writer) write(layer string, entry modEntry, content string) error {
@@ -273,6 +274,16 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 	}
 
 	p.Version, p.Description = opts.Version, opts.Description
+
+	if err := w.renderControllerError(p.HidesSecrets()); err != nil {
+		return nil, err
+	}
+
+	if p.HidesSecrets() {
+		if err := w.addHiddenSecrets(); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := portkinds.CheckCratesOf(opts.SrcDir, "main", p.cratesOfMain()); err != nil {
 		return nil, err

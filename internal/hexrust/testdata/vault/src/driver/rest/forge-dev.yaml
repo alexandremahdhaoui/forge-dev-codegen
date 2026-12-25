@@ -1,0 +1,10 @@
+name: vault
+kind: rest
+version: 0.1.0
+description: The server of the vault
+openapi:
+  specPath: ../../../api/vault.v1.yaml
+layout:
+  calls:
+    showEntry:
+      method: Vault.show

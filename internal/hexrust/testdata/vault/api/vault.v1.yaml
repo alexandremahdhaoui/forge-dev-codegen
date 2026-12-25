@@ -1,0 +1,29 @@
+openapi: 3.0.3
+info:
+  title: Vault API
+  version: 1.0.0
+paths:
+  /entries:
+    post:
+      operationId: showEntry
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Entry"
+      responses:
+        "200":
+          description: The entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Entry"
+components:
+  schemas:
+    Entry:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string

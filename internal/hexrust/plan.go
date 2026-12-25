@@ -43,6 +43,7 @@ type plan struct {
 	Drivers      []driverPlan
 	Imports      []string
 	Keys         []specKey
+	Secrets      []string
 	BuildScripts []buildScriptPlan
 	Tool         *toolPlan
 	Version      string
@@ -317,6 +318,13 @@ func buildPlan(w *writer, wiring Wiring, service string, cells cells) (plan, err
 		if err := fillFromConfig(&p, w); err != nil {
 			return plan{}, err
 		}
+	} else if len(p.Drivers) > 0 {
+		binary, err := configOf(p)
+		if err != nil {
+			return plan{}, err
+		}
+
+		p.Secrets = secretsOf(binary.Config)
 	}
 
 	return p, nil

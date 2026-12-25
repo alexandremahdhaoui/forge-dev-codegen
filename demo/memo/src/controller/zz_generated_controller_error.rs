@@ -46,6 +46,16 @@ impl ControllerError {
         }
     }
 
+    pub(super) fn with_hidden(self, secrets: &crate::controller::HiddenSecrets) -> Self {
+        match self.0 {
+            Reason::Refused { kind, message } => Self(Reason::Refused {
+                kind,
+                message: secrets.in_text(&message),
+            }),
+            Reason::Port(error) => Self(Reason::Port(secrets.in_error(&*error).into())),
+        }
+    }
+
     pub fn memo_has_no_text(title: impl std::fmt::Display) -> Self {
         Self(Reason::Refused {
             kind: ErrorKind::Invalid,

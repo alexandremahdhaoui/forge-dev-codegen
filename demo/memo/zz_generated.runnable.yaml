@@ -42,6 +42,7 @@ files:
   - src/controller/zz_generated_changes.rs
   - src/controller/zz_generated_changes_run.rs
   - src/controller/zz_generated_controller_error.rs
+  - src/controller/zz_generated_hidden_secrets.rs
   - src/controller/zz_generated_memo_controller.rs
   - src/controller/zz_generated_memo_controller_impl.rs
   - src/controller/zz_generated_port_errors.rs

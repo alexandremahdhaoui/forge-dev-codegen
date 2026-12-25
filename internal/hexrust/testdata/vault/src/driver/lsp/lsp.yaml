@@ -1,0 +1,7 @@
+documents:
+  entry:
+    files:
+      - entry.yaml
+    schema: Entry
+    calls:
+      lint: Vault.lint

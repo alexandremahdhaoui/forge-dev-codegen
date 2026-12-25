@@ -175,7 +175,7 @@ func TestEveryCommandOfAProgramWithASecretHidesAWrongNameOfAnAdapterAndTellsItsO
 		"a program without a secret":           {open, "show", []string{shown, "Screen::new(None)"}},
 		"a command beside a secret of another": {nil, "show", []string{hidden, "Screen::new(None)"}},
 		"the server beside a secret":           {nil, "serve", []string{hidden}},
-		"a command with a secret":              {secret, "show", []string{hidden, "Screen::new(Some(vec![config.title.clone()]))"}},
+		"a command with a secret":              {secret, "show", []string{hidden, "HiddenSecrets::new(vec![config.title.clone()]);", "Screen::new(Some(secrets.texts()))"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files, err := toolWith(t, test.changes...)
@@ -198,7 +198,7 @@ func TestEveryCommandOfAProgramWithASecretHidesAWrongNameOfAnAdapterAndTellsItsO
 		t.Fatal(err)
 	}
 
-	if want := "Screen::new(Some(vec![config.api_token.clone(), config.title.clone()]))"; !strings.Contains(functionOf(t, files, "write"), want) {
+	if want := "HiddenSecrets::new(vec![config.api_token.clone(), config.title.clone()]);"; !strings.Contains(functionOf(t, files, "write"), want) {
 		t.Errorf("the screen of a command with two secrets misses one of them\n%s", functionOf(t, files, "write"))
 	}
 }

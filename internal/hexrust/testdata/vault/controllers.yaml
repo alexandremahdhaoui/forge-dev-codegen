@@ -1,0 +1,41 @@
+types:
+  Document:
+    path: string
+    text: string
+  Entry:
+    name: string
+  Finding:
+    path: string
+    line: integer
+    column: integer
+    endColumn: integer
+    rule: string
+    message: string
+controllers:
+  Vault:
+    ports:
+      - kind: runConcreteFunctions
+        name: Vault
+        adapters:
+          - remote
+        spec:
+          methods:
+            - name: read
+              takes:
+                - name: name
+                  type: string
+              answers: string
+          remote:
+            config:
+              token:
+                type: string
+                x-secret: true
+                description: Token of the remote vault
+    methods:
+      lint:
+        input: Document
+        answer:
+          list: Finding
+      show:
+        input: Entry
+        answer: Entry

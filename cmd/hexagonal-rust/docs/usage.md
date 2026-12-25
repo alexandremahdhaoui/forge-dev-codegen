@@ -702,6 +702,16 @@ the error with every cause and returns exit code 1 when the configuration, an
 adapter or a driver fails. The first driver that fails stops the whole program, so
 a supervisor such as Kubernetes starts the program again.
 
+A program with an `x-secret` setting prints the word `hidden` in place of the
+value in every error of main and of a controller. The rule also covers the log
+of a server and an error that an adapter written by hand gives. The rule does
+not cover a panic, a secret in another encoding such as base64 or the percent
+encoding of a URL, and a secret that arrives in a request.
+
+A client that sends the exact text of a secret can read `hidden` in a refusal
+that repeats the text. A client can therefore test a guess, so use a long and
+random secret.
+
 Main stops after the signal SIGTERM or after Ctrl-C and returns exit code 0. A
 driver of rest-rust or grpc-rust-tonic first answers its open requests, and a driver
 of tui-rust restores the terminal. Main drops every other driver at its next await.

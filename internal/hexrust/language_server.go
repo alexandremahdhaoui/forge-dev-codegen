@@ -144,7 +144,7 @@ var _ = template.Must(templates.Parse(`
 
     let findings = driver.lint(&project.to_string_lossy()).context("running {{ .Name }}")?;
 
-    tool::screen::Screen::new(None).print(findings.concat())?;
+    {{ template "screen" . }}.print(findings.concat())?;
 
     Ok(i32::from(!findings.is_empty()))
 {{- else }}

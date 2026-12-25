@@ -252,25 +252,14 @@ async fn main() {
         Err(code) => std::process::exit(code),
     };
 
-    let ended = run(&called.command, &called.arguments, called.force).await;
+    let mut secrets = memo::controller::HiddenSecrets::default();
+    let ended = run(&called.command, &called.arguments, called.force, &mut secrets).await;
     let code = ended.unwrap_or_else(|error| {
-        eprintln!("memo: {}", error_chain(&*error));
+        eprintln!("memo: {}", secrets.in_error(&*error));
         1
     });
 
     std::process::exit(code);
-}
-
-fn error_chain(error: &dyn std::error::Error) -> String {
-    let mut parts = vec![error.to_string()];
-    let mut source = error.source();
-
-    while let Some(current) = source {
-        parts.push(current.to_string());
-        source = current.source();
-    }
-
-    parts.join(": ")
 }
 
 const STOP_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
@@ -340,18 +329,19 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     std::path::absolute(path).with_context(|| format!("reading the parameter {parameter}"))
 }
 
-async fn run(command: &str, arguments: &[String], force: bool) -> anyhow::Result<i32> {
+async fn run(command: &str, arguments: &[String], force: bool, secrets: &mut memo::controller::HiddenSecrets) -> anyhow::Result<i32> {
     match command {
-        "preview" => run_preview(arguments),
+        "preview" => run_preview(arguments, secrets),
         "show" => run_show(arguments),
-        "write" => run_write(arguments, force),
+        "write" => run_write(arguments, force, secrets),
         "serve" => run_serve(arguments).await,
         other => bail!("running {other:?}: memo has no such command"),
     }
 }
 
-fn run_preview(arguments: &[String]) -> anyhow::Result<i32> {
+fn run_preview(arguments: &[String], secrets: &mut memo::controller::HiddenSecrets) -> anyhow::Result<i32> {
     let config = memo::config::MemoPreviewConfig::load(arguments).context("loading the configuration")?;
+    *secrets = memo::controller::HiddenSecrets::new(vec![config.api_token.clone()]);
 
     let write_settings = WriteSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,
@@ -360,11 +350,13 @@ fn run_preview(arguments: &[String]) -> anyhow::Result<i32> {
         Arc::new(WriteControllerImpl::new(WriteControllerPorts {
             reads: Arc::new(WriteReadsSystem::new(write_settings.clone())),
         }));
+    let write_controller: Arc<dyn WriteController + Send + Sync> =
+        Arc::new(memo::controller::WriteControllerWithHiddenSecrets::new(write_controller, secrets.clone()));
 
     let run = Arc::new(memo::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
     let state = Arc::new(memo::controller::changes_run::StateControllerImpl::new(run.clone()));
 
-    let screen = tool::screen::Screen::new(Some(vec![config.api_token.clone()]));
+    let screen = tool::screen::Screen::new(Some(secrets.texts()));
     let input = memo::types::draft::Draft { api_token: config.api_token.clone(), mood: match config.mood { memo::config::MoodChoice::Calm => memo::types::mood::Mood::Calm, memo::config::MoodChoice::Loud => memo::types::mood::Mood::Loud }, tags: config.tags.clone(), text: config.text.clone(), title: config.title.clone() };
 
     let changes = Arc::new(memo::controller::WriteSaveChangesImpl::new(write_controller, run, write_settings));
@@ -414,8 +406,9 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
     Ok(tool::ShowDriver::new(show_controller, state, screen).run(input)?)
 }
 
-fn run_write(arguments: &[String], force: bool) -> anyhow::Result<i32> {
+fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::HiddenSecrets) -> anyhow::Result<i32> {
     let config = memo::config::MemoWriteConfig::load(arguments).context("loading the configuration")?;
+    *secrets = memo::controller::HiddenSecrets::new(vec![config.api_token.clone()]);
 
     let write_settings = WriteSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,
@@ -424,11 +417,13 @@ fn run_write(arguments: &[String], force: bool) -> anyhow::Result<i32> {
         Arc::new(WriteControllerImpl::new(WriteControllerPorts {
             reads: Arc::new(WriteReadsSystem::new(write_settings.clone())),
         }));
+    let write_controller: Arc<dyn WriteController + Send + Sync> =
+        Arc::new(memo::controller::WriteControllerWithHiddenSecrets::new(write_controller, secrets.clone()));
 
     let run = Arc::new(memo::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
     let state = Arc::new(memo::controller::changes_run::StateControllerImpl::new(run.clone()));
 
-    let screen = tool::screen::Screen::new(Some(vec![config.api_token.clone()]));
+    let screen = tool::screen::Screen::new(Some(secrets.texts()));
     let input = memo::types::draft::Draft { api_token: config.api_token.clone(), mood: match config.mood { memo::config::MoodChoice::Calm => memo::types::mood::Mood::Calm, memo::config::MoodChoice::Loud => memo::types::mood::Mood::Loud }, tags: config.tags.clone(), text: config.text.clone(), title: config.title.clone() };
 
     let changes = Arc::new(memo::controller::WriteSaveChangesImpl::new(write_controller, run, write_settings));
