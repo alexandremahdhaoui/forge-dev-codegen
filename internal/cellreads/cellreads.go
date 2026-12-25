@@ -17,13 +17,12 @@ package cellreads
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cligo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
@@ -36,16 +35,20 @@ import (
 
 const cargoFile = "Cargo.toml"
 
-func OfCell(srcDir string) ([]string, error) {
+func OfCell(srcDir string) ([]string, error) { return ofCellBelow(cargoFile, srcDir) }
+
+func OfGoCell(srcDir string) ([]string, error) { return ofCellBelow(gomodule.File, srcDir) }
+
+func ofCellBelow(fileAtTheRoot, srcDir string) ([]string, error) {
 	absolute, err := filepath.Abs(srcDir)
 	if err != nil {
 		return nil, fmt.Errorf("listing the files that the cell %q reads: %w", srcDir, err)
 	}
 
 	for root := absolute; ; root = filepath.Dir(root) {
-		if exists(filepath.Join(root, cargoFile)) {
+		if exists(filepath.Join(root, fileAtTheRoot)) {
 			config := filepath.Join(root, hexrust.CellConfigFile)
-			files := []string{filepath.Join(root, cargoFile), filepath.Join(root, controllers.File), config}
+			files := []string{filepath.Join(root, fileAtTheRoot), filepath.Join(root, controllers.File), config}
 
 			if exists(config) {
 				documents, err := documentsOf(config)
@@ -101,13 +104,7 @@ func OfRoot(srcDir string, cells []string) ([]string, error) {
 	return existing(srcDir, files...)
 }
 
-func OfGoCommands(srcDir string) ([]string, error) {
-	root := strings.TrimSuffix(filepath.Clean(srcDir), filepath.FromSlash("/"+cligo.Place))
-
-	return existing(srcDir, filepath.Join(root, gomodule.File), filepath.Join(root, controllers.File))
-}
-
-func OfGoRoot(srcDir string) ([]string, error) {
+func OfGoRoot(srcDir string, cells []string) ([]string, error) {
 	spec, err := controllers.Go.Read(srcDir)
 	if err != nil {
 		return nil, fmt.Errorf("listing the files of concrete functions: %w", err)
@@ -122,8 +119,12 @@ func OfGoRoot(srcDir string) ([]string, error) {
 		return existing(srcDir, append(files, filepath.Join(srcDir, controllers.File))...)
 	}
 
-	files := []string{gomodule.File, controllers.File, cligo.Place + "/" + cellmanifest.FileName}
+	files := []string{gomodule.File, controllers.File}
 	files = append(files, hexgo.FilesOfConcreteFunctions(&spec)...)
+
+	for _, cell := range cells {
+		files = append(files, path.Join("internal", cell, cellmanifest.FileName), path.Join("internal", cell, hexrust.CellConfigFile))
+	}
 
 	for i := range files {
 		files[i] = filepath.Join(srcDir, filepath.FromSlash(files[i]))

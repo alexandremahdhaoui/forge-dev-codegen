@@ -37,6 +37,7 @@ type mainView struct {
 	Imports      []string
 	Flags        []hexrust.ProgramFlag
 	Commands     []mainCommand
+	Server       *mainServer
 	HasTools     bool
 	HasChanges   bool
 	ReadsAnyPath bool
@@ -85,6 +86,9 @@ type mainController struct {
 	Ports    []assignment
 	Settings []assignment
 	Reads    bool
+
+	NeedsSettings bool
+	SettingsVar   string
 }
 
 type assignment struct {
@@ -92,15 +96,16 @@ type assignment struct {
 	Value string
 }
 
-func (c mainCommand) NeedsSettings() bool { return c.Controller.Reads || c.Changes != "" }
-
 func (w *writer) addMain(program hexrust.Program, version string, tool cellmanifest.Tool) error {
 	view := mainView{
 		Header: header, Binary: w.binary, Version: version, About: program.About, Types: w.typesPackage(),
 		Flags: program.Flags, HasChanges: w.spec.Changes(),
 	}
 
-	imports := map[string]bool{w.packageOf("internal/driver/clidriver"): true}
+	imports := map[string]bool{}
+	if tool.Name != "" {
+		imports[w.packageOf("internal/driver/clidriver")] = true
+	}
 
 	for _, planned := range program.Commands {
 		command, err := w.commandOf(planned, tool, imports)
@@ -116,18 +121,53 @@ func (w *writer) addMain(program hexrust.Program, version string, tool cellmanif
 		imports[w.packageOf(changesPlace)], imports[w.packageOf(runPlace)] = true, true
 	}
 
-	view.Imports = slices.Sorted(maps.Keys(imports))
-	view.ReadsAnyPath = view.HasChanges || slices.ContainsFunc(view.Commands, mainCommand.readsAPath)
+	if len(w.drivers) > 0 {
+		view.Server = w.serverOf(*program.Server, tool, imports)
+	}
 
-	return w.render(path.Join("cmd", w.binary, filePrefix+"main.go"), "main.go.tmpl", view)
+	view.Imports = slices.Sorted(maps.Keys(imports))
+	view.ReadsAnyPath = view.HasChanges || slices.ContainsFunc(view.Commands, mainCommand.readsAPath) || view.Server != nil && view.Server.readsAPath()
+
+	name := "main.go.tmpl"
+	if tool.Name == "" {
+		name = "server_main.go.tmpl"
+	}
+
+	return w.render(path.Join("cmd", w.binary, filePrefix+"main.go"), name, view)
 }
 
-func (c mainCommand) readsAPath() bool {
-	isAPath := func(a assignment) bool { return strings.HasPrefix(a.Value, "paths.") }
-	ofAnAdapter := func(a mainAdapter) bool { return slices.ContainsFunc(a.Fields, isAPath) }
+func (a assignment) isAPath() bool { return strings.HasPrefix(a.Value, "paths.") }
 
-	return slices.ContainsFunc(c.Input, isAPath) || slices.ContainsFunc(c.Controller.Settings, isAPath) ||
-		slices.ContainsFunc(c.Ports, func(p mainPort) bool { return slices.ContainsFunc(p.Adapters, ofAnAdapter) })
+func (p mainPort) readsAPath() bool {
+	return slices.ContainsFunc(p.Adapters, func(a mainAdapter) bool { return slices.ContainsFunc(a.Fields, assignment.isAPath) })
+}
+
+func (c mainController) readsAPath() bool { return slices.ContainsFunc(c.Settings, assignment.isAPath) }
+
+func (c mainCommand) readsAPath() bool {
+	return slices.ContainsFunc(c.Input, assignment.isAPath) || c.Controller.readsAPath() || slices.ContainsFunc(c.Ports, mainPort.readsAPath)
+}
+
+func secretsOf(keys []configgen.Key) []string {
+	secrets := []string{}
+
+	for _, key := range keys {
+		if key.Secret {
+			secrets = append(secrets, "config."+goname.Exported(key.Name))
+		}
+	}
+
+	return secrets
+}
+
+func (w *writer) importRunsOf(c mainController, imports map[string]bool) {
+	if c.NeedsSettings {
+		imports[w.packageOf(runTypes)] = true
+	}
+
+	if c.Reads {
+		imports[w.packageOf(runPlace)] = true
+	}
 }
 
 func (w *writer) commandOf(planned hexrust.ProgramCommand, tool cellmanifest.Tool, imports map[string]bool) (mainCommand, error) {
@@ -158,27 +198,17 @@ func (w *writer) commandOf(planned hexrust.ProgramCommand, tool cellmanifest.Too
 		c.Input = w.inputOf(planned, tool, method.Input)
 	}
 
-	for _, key := range planned.Keys {
-		if key.Secret {
-			c.Secrets = append(c.Secrets, "config."+goname.Exported(key.Name))
-		}
-	}
+	c.Secrets = secretsOf(planned.Keys)
 
 	for _, port := range planned.Ports {
 		c.Ports = append(c.Ports, w.mainPortOf(port, imports))
 	}
 
 	c.Controller = w.mainControllerOf(controller, tool, imports)
+	c.Controller.NeedsSettings = c.Controller.Reads || c.Changes != ""
+	w.importRunsOf(c.Controller, imports)
 
-	if c.NeedsSettings() {
-		imports[w.packageOf(runTypes)] = true
-	}
-
-	if c.Controller.Reads {
-		imports[w.packageOf(runPlace)] = true
-	}
-
-	c.ReadsConfig = len(c.Input)+len(c.Secrets)+len(c.Ports) > 0 || c.NeedsSettings() || w.spec.Changes()
+	c.ReadsConfig = len(c.Input)+len(c.Secrets)+len(c.Ports) > 0 || c.Controller.NeedsSettings || w.spec.Changes()
 
 	return c, nil
 }
@@ -253,16 +283,19 @@ func (w *writer) mainPortOf(name string, imports map[string]bool) mainPort {
 	return port
 }
 
+func controllerVar(name string) string { return goname.Unexported(name) + "Controller" }
+
 func (w *writer) mainControllerOf(declared controllers.Controller, tool cellmanifest.Tool, imports map[string]bool) mainController {
 	use := w.functions.Command(declared.Name)
 	c := mainController{
-		Name: declared.Name, Var: goname.Unexported(declared.Name) + "Controller", Package: controllerPackage(declared.Name), Reads: use.Reads,
+		Name: declared.Name, Var: controllerVar(declared.Name), Package: controllerPackage(declared.Name),
+		Reads: use.Reads, NeedsSettings: use.Reads, SettingsVar: goname.Unexported(declared.Name) + "Settings",
 	}
 
 	imports[w.packageOf(controllerPlace(declared.Name))] = true
 
 	if use.Reads {
-		c.Ports = append(c.Ports, assignment{Name: "Reads", Value: "runadapter.New" + declared.Name + "Reads(settings)"})
+		c.Ports = append(c.Ports, assignment{Name: "Reads", Value: "runadapter.New" + declared.Name + "Reads(" + c.SettingsVar + ")"})
 	}
 
 	for _, port := range declared.Ports {

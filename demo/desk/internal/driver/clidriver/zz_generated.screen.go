@@ -17,17 +17,15 @@
 package clidriver
 
 import (
-	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 
 	"example.org/desk/internal/util/texts"
 )
 
 type Screen struct {
-	secrets      []string
+	secrets      texts.Secrets
 	readsASecret bool
 	isUnfinished bool
 	record       *record
@@ -39,26 +37,10 @@ type record struct {
 }
 
 func NewScreen(readsASecret bool, secrets ...string) *Screen {
-	screen := &Screen{readsASecret: readsASecret}
-
-	for _, secret := range secrets {
-		if len(secret) > 0 {
-			screen.secrets = append(screen.secrets, secret, texts.Escape(secret))
-		}
-	}
-
-	slices.SortStableFunc(screen.secrets, func(a, b string) int { return len(b) - len(a) })
-
-	return screen
+	return &Screen{readsASecret: readsASecret, secrets: texts.NewSecrets(secrets...)}
 }
 
-func (s *Screen) hide(text string) string {
-	for _, secret := range s.secrets {
-		text = strings.ReplaceAll(text, secret, "hidden")
-	}
-
-	return text
-}
+func (s *Screen) hide(text string) string { return s.secrets.Hide(text) }
 
 func (s *Screen) print(text string) error {
 	if s.record != nil {
@@ -91,10 +73,4 @@ func (s *Screen) warn(text string) {
 	}
 }
 
-func (s *Screen) Explain(err error) error {
-	if err == nil {
-		return nil
-	}
-
-	return errors.New(s.hide(err.Error()))
-}
+func (s *Screen) Explain(err error) error { return s.secrets.InError(err) }

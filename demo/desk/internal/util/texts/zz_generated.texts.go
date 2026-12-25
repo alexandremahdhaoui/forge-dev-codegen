@@ -17,7 +17,10 @@
 package texts
 
 import (
+	"errors"
 	"fmt"
+	"net"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -73,4 +76,55 @@ func Printable(text string) string {
 	}
 
 	return printable.String()
+}
+
+type Secrets []string
+
+func NewSecrets(values ...string) Secrets {
+	secrets := Secrets{}
+
+	for _, value := range values {
+		if value != "" {
+			secrets = append(secrets, value, Escape(value))
+		}
+	}
+
+	slices.SortStableFunc(secrets, func(a, b string) int { return len(b) - len(a) })
+
+	return secrets
+}
+
+func (s Secrets) Hide(text string) string {
+	for _, secret := range s {
+		text = strings.ReplaceAll(text, secret, "hidden")
+	}
+
+	return text
+}
+
+func (s Secrets) InError(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return errors.New(s.Hide(err.Error()))
+}
+
+func WithoutAddress(err error) error {
+	var (
+		operation *net.OpError
+		name      *net.DNSError
+		address   *net.AddrError
+	)
+
+	switch {
+	case errors.As(err, &operation):
+		return WithoutAddress(operation.Err)
+	case errors.As(err, &name):
+		return errors.New(name.Err)
+	case errors.As(err, &address):
+		return errors.New(address.Err)
+	default:
+		return err
+	}
 }

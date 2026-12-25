@@ -71,6 +71,7 @@ type writer struct {
 	functions portkinds.CommandPorts
 	ports     []cellmanifest.Port
 	adapters  []cellmanifest.Adapter
+	drivers   []cellmanifest.Driver
 	built     map[string]builtAdapter
 	files     []File
 	missing   []string
@@ -100,7 +101,7 @@ func generate(opts Options) ([]File, error) {
 	}
 
 	if wiring.InjectErrors != nil {
-		return nil, refusal.In(refusal.Wiring, fmt.Errorf("injectErrors: hexagonal-go writes no code that makes a port fail on request, remove the key"), "injectErrors")
+		return nil, refusal.In(refusal.Wiring, fmt.Errorf("injectErrors is not supported in Go programs yet, remove the key"), "injectErrors")
 	}
 
 	spec, err := controllers.Go.Read(opts.SrcDir)
@@ -145,7 +146,7 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 		return err
 	}
 
-	tool, err := toolOf(opts.SrcDir)
+	tool, err := w.readCells(opts.Cells)
 	if err != nil {
 		return err
 	}
@@ -154,7 +155,7 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 
 	addToolPorts := func() error { return w.addToolPorts(opts.Version) }
 
-	for _, step := range []func() error{w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addConcretePorts, addToolPorts, w.addFunctions, w.addControllers} {
+	for _, step := range []func() error{w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addConcretePorts, addToolPorts, w.addFunctions, w.addControllers, w.addHealthChecks} {
 		if err := step(); err != nil {
 			return err
 		}
@@ -166,7 +167,7 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 
 	program, err := hexrust.PlanProgram(hexrust.ProgramInput{
 		Service: opts.Service, Version: opts.Version, Description: opts.Description,
-		Spec: w.spec, Functions: functions, Wiring: wiring, Tool: tool, Ports: w.ports, Adapters: w.adapters,
+		Spec: w.spec, Functions: functions, Wiring: wiring, Tool: tool, Ports: w.ports, Adapters: w.adapters, Drivers: w.drivers,
 	})
 	if err != nil {
 		return err
@@ -179,16 +180,10 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 
 func refuseBlocksWithoutGoCode(spec controllers.Spec) error {
 	if spec.Login != nil {
-		return fmt.Errorf("login: hexagonal-go writes no login, because no generator writes a server in Go")
+		return fmt.Errorf("login is not supported in Go programs yet")
 	}
 
 	for _, c := range spec.Controllers {
-		for _, m := range c.Methods {
-			if m.Stream != "" {
-				return fmt.Errorf("controller %q: method %q: stream has no Go code, because no generator writes a server in Go", c.Name, m.Name)
-			}
-		}
-
 		if clients := spec.PortsOfClients(c); len(clients) > 0 {
 			return fmt.Errorf("controller %q: port %s is not declared, give the entry a kind", c.Name, clients[0])
 		}

@@ -4,9 +4,10 @@
 person writes the methods of the controllers and one file for each function of
 an adapter.
 
-The generator reads `controllers.yaml`, `wiring.yaml` and the manifest of the
-cell `internal/driver/clidriver`. The manifest is the file
-`zz_generated_cell.yaml`, in which `cli-go` lists the commands.
+The generator reads `controllers.yaml`, `wiring.yaml` and the manifest of each
+cell in `layout.cells`. The manifest is the file `zz_generated_cell.yaml`. `cli-go`
+writes the manifest of the commands, and `rest-go` writes the manifest of a
+server.
 
 ## Cell
 
@@ -44,6 +45,9 @@ layout:
 | `internal/adapter/runadapter` | the adapters of the port kinds | hexagonal-go |
 | `internal/controller/changescontroller` | the list of changes | hexagonal-go |
 | `internal/util/texts` | functions that make a text safe to print | hexagonal-go |
+| `internal/driver/clidriver` | the commands | cli-go |
+| `internal/driver/NAMEdriver` | the server `NAME` | rest-go |
+| `internal/driver/healthdriver` | the health checks of a program with a server | hexagonal-go |
 | `cmd/BINARY/zz_generated.main.go` | main | hexagonal-go |
 | `cmd/BINARY/zz_generated.config.go` | one config loader for each command | configgen-gen |
 
@@ -93,6 +97,57 @@ func (c *controller) Greet(ctx context.Context, input hellotypes.Guest) (helloty
 A method with `changes: true` gets the argument `changes`. The method adds each
 change to the list, and the generated code performs the list after the answer
 of the user.
+
+## Servers
+
+A cell such as `driver/restdriver` adds the server `rest` to the program. A program
+can have several servers, with or without commands:
+
+```yaml
+layout:
+  cells:
+    - driver/clidriver
+    - driver/restdriver
+```
+
+`wiring.yaml` configures the server with the same keys as in Rust:
+
+```yaml
+binary: greeter
+drivers:
+  rest:
+    enabled: true
+```
+
+| Call | Result |
+|---|---|
+| `greeter` | starts the servers of a program without commands |
+| `greeter serve` | starts the servers of a program with commands |
+| `greeter write` | runs one command, no server starts |
+
+Each server prints `LISTENING PORT` after it opened its address. After SIGTERM or
+Ctrl-C the server accepts no new request and finishes the open requests. After 5
+seconds the server closes every connection that is still open, for example an
+event stream.
+
+A program with a server answers health checks over HTTP on the setting
+`healthAddr`:
+
+| Moment | `/healthz` | `/readyz` |
+|---|---|---|
+| the program starts | 200 `ok` | 500 `not ready` |
+| every enabled server listens | 200 `ok` | 200 `ok` |
+| the program stops | 200 `ok` | 500 `not ready` |
+
+A method with the key `stream` returns a channel of events:
+
+```go
+func (c *controller) Watch(ctx context.Context, input chattypes.Room) (<-chan chattypes.Line, error)
+```
+
+The method closes the channel after the last event. The server cancels `ctx` when
+the client disconnects or the program stops. The method must stop sending when
+`ctx` is canceled.
 
 ## Adapter
 
@@ -404,8 +459,8 @@ The demo `demo/desk` has tests with these mocks and the cases of its commands.
 
 ## What it refuses
 
-- the block `login` and the key `stream`, because no generator writes a server in
-  Go
+- the block `login`, because Go programs do not support login yet
+- a method that no command and no server calls
 - the key `injectErrors` in `wiring.yaml`, because only Rust programs can make a
   port fail on request
 - the adapter `sqlite` in a program whose `go.mod` misses `modernc.org/sqlite`

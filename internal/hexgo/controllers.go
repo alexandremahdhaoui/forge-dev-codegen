@@ -152,6 +152,10 @@ func (w *writer) viewOfController(c controllers.Controller) (controllerView, err
 			method.Answer = w.goType(*m.Answer)
 		}
 
+		if m.Stream != "" {
+			method.Answer = "<-chan " + w.typesPackage() + "." + m.Stream
+		}
+
 		if m.Changes {
 			view.Changes = true
 			method.Changes = "runtypes." + c.Name + "Changes"

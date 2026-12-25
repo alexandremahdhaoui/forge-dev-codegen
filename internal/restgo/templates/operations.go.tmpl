@@ -1,0 +1,113 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+{{- if .ReadsFields }}
+	"cmp"
+{{- end }}
+	"context"
+{{ range .Imports }}
+	{{ quote . }}
+{{- end }}
+{{- if .UsesTypes }}
+	{{ quote (printf "%s/internal/types/%s" .Module .Types) }}
+{{- end }}
+{{- if .WritesValues }}
+	{{ quote (printf "%s/internal/util/jsonvalues" .Module) }}
+{{- end }}
+)
+
+func New(config Config{{ range .Controllers }}, {{ .Var }} {{ .Package }}.Controller{{ end }}) *Driver {
+	return &Driver{config: config, operations: []operation{
+{{- range .Operations }}
+		{
+			method:  {{ quote .Method }},
+			path:    {{ quote .Path }},
+			status:  {{ .Status }},
+			invalid: {{ .Invalid }},
+{{- if .Parameters }}
+			parameters: []parameter{
+{{- range .Parameters }}
+				{name: {{ quote .Name }}, isInPath: {{ .IsInPath }}, isRequired: {{ .IsRequired }}, shape: {{ .Shape }}},
+{{- end }}
+			},
+{{- end }}
+{{- if .Body }}
+			body: {{ quote .Body }},
+{{- end }}
+			call: func(ctx context.Context, {{ if .Reads }}given{{ else }}_{{ end }} request) (any, error) {
+{{- if .Input }}
+				var input {{ .Input }}
+{{- if .Reads }}
+
+				err := cmp.Or(
+{{- range .Reads }}
+					{{ . }},
+{{- end }}
+				)
+				if err != nil {
+					return nil, err
+				}
+{{- end }}
+{{ end }}
+{{- if .HasAnswer }}
+				answer, err := {{ .Call }}(ctx{{ if .Input }}, input{{ end }})
+				if err != nil {
+					return nil, err
+				}
+{{ if .Event }}
+				return streamOf(answer, func(answer {{ .Event }}) any { return {{ .Answer }} }), nil
+{{- else }}
+				return {{ .Answer }}, nil
+{{- end }}
+{{- else }}
+				return nil, {{ .Call }}(ctx{{ if .Input }}, input{{ end }})
+{{- end }}
+			},
+		},
+{{- end }}
+	}}
+}
+
+var bodies = map[string][]property{
+{{- range .Bodies }}
+	{{ quote .Name }}: {
+{{- range .Properties }}
+		{name: {{ quote .Name }}, isRequired: {{ .IsRequired }}, shape: {{ .Shape }}},
+{{- end }}
+	},
+{{- end }}
+}
+{{ range .Readers }}
+func {{ .Name }}(value any) ({{ .Type }}, error) {
+	var made {{ .Type }}
+{{ if .Fields }}
+	fields, _ := value.(map[string]any)
+	err := cmp.Or(
+{{- range .Fields }}
+		{{ . }},
+{{- end }}
+	)
+
+	return made, inside(err)
+{{- else }}
+	return made, nil
+{{- end }}
+}
+{{ end }}
+{{- range .Writers }}
+func {{ .Name }}({{ if or .Fields .Optional }}value{{ else }}_{{ end }} {{ .Type }}) any {
+	fields := map[string]any{
+{{- range .Fields }}
+		{{ quote .JSON }}: {{ .Value }},
+{{- end }}
+	}
+{{ range .Optional }}
+	if {{ .Name }} != nil {
+		fields[{{ quote .JSON }}] = {{ .Value }}
+	}
+{{ end }}
+	return fields
+}
+{{ end }}

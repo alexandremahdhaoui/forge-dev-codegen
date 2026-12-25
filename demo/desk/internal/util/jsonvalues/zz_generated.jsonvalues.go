@@ -32,11 +32,13 @@ import (
 const (
 	LongestBeginning = 200
 
-	notEscaped = -1
+	notEscaped       = -1
+	signOfWrongBytes = `\ufffd`
 )
 
 var (
-	errNoJSON = errors.New("it is no JSON text in UTF-8")
+	errNoJSON     = errors.New("it is no JSON text in UTF-8")
+	errWrongBytes = errors.New("invalid UTF-8 in a text")
 
 	withPlainSeparators = strings.NewReplacer(`\\`, `\\`, `\u2028`, "\u2028", `\u2029`, "\u2029")
 )
@@ -57,7 +59,11 @@ func (n Number) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("reading the exponent %s: %w", power, err)
 	}
 
-	if exponent < -5 || exponent > 15 {
+	if exponent > 15 {
+		return []byte(digits + "e+" + strconv.Itoa(exponent)), nil
+	}
+
+	if exponent < -5 {
 		return []byte(digits + "e" + strconv.Itoa(exponent)), nil
 	}
 
@@ -77,6 +83,10 @@ func Text(value any) (string, error) {
 
 	if err := encoder.Encode(value); err != nil {
 		return "", err
+	}
+
+	if strings.Contains(strings.ReplaceAll(text.String(), `\\`, ""), signOfWrongBytes) {
+		return "", errWrongBytes
 	}
 
 	return withPlainSeparators.Replace(strings.TrimSuffix(text.String(), "\n")), nil

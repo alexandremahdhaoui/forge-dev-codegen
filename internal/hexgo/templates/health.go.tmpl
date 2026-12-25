@@ -1,0 +1,60 @@
+{{ .Header }}
+
+package healthdriver
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"strconv"
+	"sync/atomic"
+	"time"
+
+	{{ quote .Texts }}
+)
+
+const longestWait = time.Second
+
+type Driver struct {
+	served atomic.Pointer[context.Context]
+}
+
+func Start(ctx context.Context, address string) (*Driver, error) {
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", address)
+	if err != nil {
+		return nil, texts.WithoutAddress(err)
+	}
+
+	d := &Driver{}
+	server := &http.Server{Handler: d, ReadTimeout: longestWait, WriteTimeout: longestWait}
+	server.SetKeepAlivesEnabled(false)
+
+	go func() { _ = server.Serve(listener) }()
+
+	return d, nil
+}
+
+func (d *Driver) ReadyUntil(ctx context.Context) { d.served.Store(&ctx) }
+
+func (d *Driver) isReady() bool {
+	served := d.served.Load()
+
+	return served != nil && (*served).Err() == nil
+}
+
+func (d *Driver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	status, text := http.StatusNotFound, "not found"
+
+	switch {
+	case r.URL.Path == "/healthz", r.URL.Path == "/readyz" && d.isReady():
+		status, text = http.StatusOK, "ok"
+	case r.URL.Path == "/readyz":
+		status, text = http.StatusInternalServerError, "not ready"
+	}
+
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Content-Length", strconv.Itoa(len(text)))
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, text)
+}

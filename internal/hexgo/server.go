@@ -1,0 +1,142 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package hexgo
+
+import (
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+)
+
+const healthPlace = "internal/driver/healthdriver"
+
+type mainServer struct {
+	Name          string
+	About         string
+	Loader        string
+	Flags         []hexrust.ProgramFlag
+	Secrets       []string
+	Ports         []mainPort
+	Controllers   []mainController
+	Drivers       []mainDriver
+	HealthSources string
+}
+
+type mainDriver struct {
+	Name        string
+	Var         string
+	Package     string
+	Enabled     string
+	Addr        string
+	Settings    string
+	Controllers []string
+}
+
+type building struct {
+	Ports  []mainPort
+	Before string
+	After  string
+}
+
+func (c mainCommand) Building() building {
+	return building{Ports: c.Ports, Before: "nil, input, screen.Explain(", After: ")"}
+}
+
+func (s mainServer) Building() building { return building{Ports: s.Ports} }
+
+func (s mainServer) DriverNames() string {
+	names := make([]string, 0, len(s.Drivers))
+	for _, driver := range s.Drivers {
+		names = append(names, driver.Name)
+	}
+
+	return strings.Join(names, ", ")
+}
+
+func (s mainServer) readsAPath() bool {
+	return slices.ContainsFunc(s.Ports, mainPort.readsAPath) || slices.ContainsFunc(s.Controllers, mainController.readsAPath)
+}
+
+func (w *writer) addHealthChecks() error {
+	if len(w.drivers) == 0 {
+		return nil
+	}
+
+	if err := w.addJSONValues(); err != nil {
+		return err
+	}
+
+	return w.render(path.Join(healthPlace, filePrefix+"health.go"), "health.go.tmpl", map[string]string{"Header": header, "Texts": w.packageOf("internal/util/texts")})
+}
+
+func controllersOf(driver cellmanifest.Driver) []string {
+	names := []string{}
+
+	for _, call := range driver.Calls {
+		name, _, _ := strings.Cut(call, ".")
+		names = append(names, name)
+	}
+
+	slices.Sort(names)
+
+	return slices.Compact(names)
+}
+
+func (w *writer) serverOf(planned hexrust.ProgramServer, tool cellmanifest.Tool, imports map[string]bool) *mainServer {
+	s := &mainServer{Name: hexrust.ServeCommand, About: planned.About, Flags: planned.Flags, HealthSources: planned.HealthSources, Secrets: secretsOf(planned.Keys)}
+
+	s.Loader = "Load" + goname.Exported(w.binary) + "Config"
+	if tool.Name != "" {
+		s.Loader = "Load" + goname.Exported(w.binary) + goname.Exported(hexrust.ServeCommand) + "Config"
+	}
+
+	for _, port := range planned.Ports {
+		s.Ports = append(s.Ports, w.mainPortOf(port, imports))
+	}
+
+	called := []string{}
+
+	for i, wired := range planned.Drivers {
+		driver := w.drivers[slices.IndexFunc(w.drivers, func(d cellmanifest.Driver) bool { return d.Name == wired.Name })]
+		place := strings.TrimPrefix(driver.Module, "driver::")
+		imports[w.packageOf("internal/driver/"+place)] = true
+
+		s.Drivers = append(s.Drivers, mainDriver{
+			Name: driver.Name, Var: goname.Unexported(driver.Name) + "Driver", Package: place, Enabled: goname.Exported(wired.EnabledKey),
+			Addr: goname.Exported(hexrust.ConfigKey(driver.Name, "addr")), Settings: strings.Join(wired.Settings, ", "),
+		})
+
+		for _, name := range controllersOf(driver) {
+			s.Drivers[i].Controllers = append(s.Drivers[i].Controllers, controllerVar(name))
+			called = append(called, name)
+		}
+	}
+
+	for _, declared := range w.spec.Controllers {
+		if slices.Contains(called, declared.Name) {
+			c := w.mainControllerOf(declared, tool, imports)
+			w.importRunsOf(c, imports)
+			s.Controllers = append(s.Controllers, c)
+		}
+	}
+
+	imports[w.packageOf(healthPlace)], imports[w.packageOf("internal/util/texts")] = true, true
+
+	return s
+}
