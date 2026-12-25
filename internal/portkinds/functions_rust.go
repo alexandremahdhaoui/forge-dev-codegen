@@ -99,7 +99,7 @@ impl std::fmt::Debug for Variable {
 }
 
 var rustCrates = map[string]Crate{
-	"rust-lsp-common": {Name: "rust-lsp-common", Git: "https://github.com/alexandremahdhaoui/rust-lsp-common", Rev: "298339f", Optional: true},
+	"rust-lsp-common": {Name: "rust-lsp-common", Git: "https://github.com/alexandremahdhaoui/rust-lsp-common", Rev: "91ec23e", Optional: true},
 	"rustix":          {Name: "rustix", Version: "1.1", Features: []string{"fs", "process"}, Optional: true},
 	"serde":           {Name: "serde", Version: "1", Features: []string{"derive"}},
 	"serde_json":      {Name: "serde_json", Version: "1"},

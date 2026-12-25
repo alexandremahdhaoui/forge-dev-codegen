@@ -42,7 +42,7 @@ layer-main = ["layer-adapter", "layer-controller", "layer-driver", "dep:anyhow",
 [dependencies]
 anyhow = { version = "1", optional = true }
 clap = { version = "4", optional = true }
-rust-lsp-common = { git = "https://github.com/alexandremahdhaoui/rust-lsp-common", rev = "298339f", optional = true }
+rust-lsp-common = { git = "https://github.com/alexandremahdhaoui/rust-lsp-common", rev = "91ec23e", optional = true }
 rustix = { version = "1.1", features = ["fs", "process"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = { version = "3.1", optional = true }
