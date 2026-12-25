@@ -21,12 +21,7 @@ import (
 )
 
 type Alias struct {
-	Alias      string  `json:"alias"`
-	Engine     string  `json:"engine"`
-	TestRunner []Entry `json:"testRunner"`
-}
-
-type Entry struct {
+	Alias  string `json:"alias"`
 	Engine string `json:"engine"`
 }
 
@@ -40,8 +35,7 @@ func Runs(engine, uri string, aliases []Alias) bool {
 
 		others := slices.Delete(slices.Clone(aliases), index, index+1)
 
-		return declared.Engine != "" && Runs(engine, declared.Engine, others) ||
-			slices.ContainsFunc(declared.TestRunner, func(one Entry) bool { return Runs(engine, one.Engine, others) })
+		return Runs(engine, declared.Engine, others)
 	}
 
 	program, _, _ := strings.Cut(path.Base(uri), "@")
