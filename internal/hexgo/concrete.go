@@ -40,6 +40,8 @@ import (
 
 const reservedPort = "Run"
 
+var errReservedPort = errors.New("the name is reserved, the generated adapter that performs a list of changes stands in internal/adapter/runadapter")
+
 type concreteView struct {
 	Header     string
 	Package    string
@@ -140,9 +142,22 @@ func (w *writer) addConcretePorts() error {
 	return nil
 }
 
+func (w *writer) methodOf(declared controllers.ConcreteMethod) concreteMethod {
+	method := concreteMethod{Name: goname.Exported(declared.Name), Declared: declared.Name}
+	if declared.Answers != nil {
+		method.Answer = w.goType(*declared.Answers)
+	}
+
+	for _, a := range declared.Takes {
+		method.Takes = append(method.Takes, argument{Name: goname.Argument(a.Name), Type: w.goType(a.Shape)})
+	}
+
+	return method
+}
+
 func (w *writer) addConcretePort(declared controllers.ConcretePort) error {
 	if declared.Name == reservedPort {
-		return fmt.Errorf("the name is reserved, the generated adapter that performs a list of changes stands in internal/adapter/runadapter")
+		return errReservedPort
 	}
 
 	view := concreteView{
@@ -154,15 +169,7 @@ func (w *writer) addConcretePort(declared controllers.ConcretePort) error {
 			return fmt.Errorf("method %q: Go reads the last word of the file name as a system or as a test, choose another name", m.Name)
 		}
 
-		method := concreteMethod{Name: goname.Exported(m.Name), Declared: m.Name}
-		if m.Answers != nil {
-			method.Answer = w.goType(*m.Answers)
-		}
-
-		for _, a := range m.Takes {
-			method.Takes = append(method.Takes, argument{Name: goname.Argument(a.Name), Type: w.goType(a.Shape)})
-		}
-
+		method := w.methodOf(m)
 		view.ReadsTypes = view.ReadsTypes || strings.Contains(method.Signature(), w.typesPackage()+".")
 		view.Methods = append(view.Methods, method)
 	}

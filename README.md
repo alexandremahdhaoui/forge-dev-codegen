@@ -161,10 +161,11 @@ around the functions, and its usage page shows an example.
 
 The kind `callTool` calls the tools of a program that speaks MCP, the Model
 Context Protocol. A port names its own tools, so `internal/controllers` reads
-the declaration and `hexagonal-rust` writes the port and the adapter. The file
-`runtime/rust/adapter_tool_calls.rs` in `internal/portkinds` holds the code that
-starts the program and talks to it. `hexagonal-rust` is the only generator that
-writes this kind.
+the declaration, and `hexagonal-rust` and `hexagonal-go` write the port and the
+adapter. The code that starts the program and talks to it stands in
+`internal/portkinds/runtime/rust/adapter_tool_calls.rs` for Rust and in
+`internal/hexgo/templates/tool_calls.go.tmpl` for Go. The tests of both languages
+play the same mistakes of a program, so change both files together.
 
 ### Kinds of a command
 

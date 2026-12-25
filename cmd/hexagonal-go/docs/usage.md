@@ -174,6 +174,69 @@ after 10 seconds or after 10000000 bytes of one output, and answers an error.
 needs `gopkg.in/yaml.v3` for its config file. The generator names a missing
 library of a port kind.
 
+## Tools of another program
+
+The kind `callTool` calls the tools of one program that speaks MCP over its input
+and output. The spec declares each tool with its input and its answer, so the
+controller works with types and never with JSON.
+
+```yaml
+types:
+  Line:
+    line: integer
+    text: string
+  Lines:
+    items:
+      list: Line
+  Title:
+    title: string
+controllers:
+  Neighbor:
+    ports:
+      - kind: callTool
+        name: OtherDesk
+        adapters:
+          - system
+        spec:
+          methods:
+            - name: lines
+              takes:
+                - name: title
+                  type: string
+              answers: Lines
+          system:
+            program: desk
+            config:
+              desk:
+                type: string
+                format: program
+                default: desk
+                description: Program of the other desk
+    methods:
+      borrow:
+        input: Title
+        answer:
+          list: Line
+```
+
+The package `otherdeskadapter` gets the interface `OtherDesk`, the adapter and
+the type `OtherDeskError`. The field `Failure` of the error names the kind of the
+failure, so a controller can treat each kind in its own way:
+
+| Failure | Meaning |
+|---|---|
+| `OtherDeskNotStarted` | the program is missing, did not start or ended before its first answer |
+| `OtherDeskNoTool` | the program runs and does not have the tool, so the program is too old |
+| `OtherDeskRefused` | the tool answered with an error |
+| `OtherDeskTooSlow` | no answer came within 25 seconds |
+| `OtherDeskEnded` | the program ended before the answer, or the caller stopped the call |
+| `OtherDeskWrongAnswer` | the output is no message of MCP, is larger than 10000000 bytes or does not fit the declared type |
+
+`callTool` needs the library `golang.org/x/sys`. The guide of `hexagonal-rust`
+describes the keys and the rules of an answer, and both languages follow the same
+rules. Use `callEngineTool` only when the controller learns the program and the
+tool while it runs.
+
 ## Operator
 
 An operator is a program that keeps objects of Kubernetes in a wanted state. A

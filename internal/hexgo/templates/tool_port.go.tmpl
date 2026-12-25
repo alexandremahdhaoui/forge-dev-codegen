@@ -1,0 +1,44 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"context"
+{{- if .ReadsTypes }}
+
+	{{ quote .Types }}
+{{- end }}
+)
+
+type {{ .Port }} interface {
+{{- range .Methods }}
+	{{ .Signature }}
+{{- end }}
+}
+
+type {{ .Port }}Failure string
+
+const (
+{{- $port := .Port }}
+{{- range .Failures }}
+	{{ $port }}{{ . }} {{ $port }}Failure = {{ quote . }}
+{{- end }}
+)
+
+type {{ .Port }}Error struct {
+	Failure {{ .Port }}Failure
+	Tool    string
+	Cause   error
+}
+
+func (e *{{ .Port }}Error) Error() string {
+	return "calling the tool " + e.Tool + " of {{ .Port }}: " + e.Cause.Error()
+}
+
+func (e *{{ .Port }}Error) Unwrap() error { return e.Cause }
+
+type {{ .Adapter.Exported }}Config struct {
+{{- range .Adapter.Config }}
+	{{ .Name }} {{ .Type }}
+{{- end }}
+}
