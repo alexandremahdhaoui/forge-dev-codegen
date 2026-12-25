@@ -495,11 +495,9 @@ func parseRpc(p *parser, serviceName string) (Rpc, error) {
 		return Rpc{}, err
 	}
 
-	if err := finishRpc(p); err != nil {
-		return Rpc{}, err
-	}
+	rpc := Rpc{Name: name, Request: request, Response: response, Line: line}
 
-	return Rpc{Name: name, Request: request, Response: response, Line: line}, nil
+	return rpc, finishRpc(p, serviceName, &rpc)
 }
 
 func parseRpcType(p *parser, serviceName, rpcName string) (string, error) {
@@ -525,7 +523,52 @@ func parseRpcType(p *parser, serviceName, rpcName string) (string, error) {
 	return typeName, nil
 }
 
-func finishRpc(p *parser) error {
+func (r *Rpc) readOptions(p *parser, serviceName string) error {
+	for {
+		word, err := p.next()
+		if err != nil {
+			return err
+		}
+
+		if word.kind == tokPunct && word.text == "}" {
+			return nil
+		}
+
+		if word.text != "option" {
+			return fmt.Errorf("parsing rpc %q of service %q: expected option or }, got %q", r.Name, serviceName, word.text)
+		}
+
+		name, err := p.next()
+		if err != nil {
+			return err
+		}
+
+		if name.text != "idempotency_level" {
+			return fmt.Errorf("parsing rpc %q of service %q: the option %q is not supported, the one option of an rpc is idempotency_level", r.Name, serviceName, name.text)
+		}
+
+		if err := p.expectPunct("="); err != nil {
+			return err
+		}
+
+		level, err := p.next()
+		if err != nil {
+			return err
+		}
+
+		if level.text != "NO_SIDE_EFFECTS" {
+			return fmt.Errorf("parsing rpc %q of service %q: idempotency_level is %q, the engine reads only NO_SIDE_EFFECTS, which marks an rpc that only reads", r.Name, serviceName, level.text)
+		}
+
+		if err := p.expectPunct(";"); err != nil {
+			return err
+		}
+
+		r.OnlyReads = true
+	}
+}
+
+func finishRpc(p *parser, serviceName string, rpc *Rpc) error {
 	t, ok := p.peek()
 	if !ok {
 		return fmt.Errorf("parsing the proto document: unexpected end of input in an rpc declaration")
@@ -542,7 +585,7 @@ func finishRpc(p *parser) error {
 			return err
 		}
 
-		return p.expectPunct("}")
+		return rpc.readOptions(p, serviceName)
 	}
 
 	return fmt.Errorf("parsing the proto document: expected ; or {} after an rpc declaration, got %q", t.text)

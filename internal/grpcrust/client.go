@@ -18,6 +18,7 @@ import (
 	"slices"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/repeats"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -70,6 +71,7 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	view["Rpcs"], view["Types"], view["Messages"] = rpcs, slices.Compact(types), module
 	view["Trait"], view["Struct"] = port.Trait, rustname.Pascal(base)+"GrpcClient"
+	view["Repeated"] = repeats.Rust(slices.ContainsFunc(c.service.Rpcs, func(r Rpc) bool { return r.OnlyReads }))
 
 	files, err := c.filesOf("client", view, converter)
 
@@ -164,21 +166,38 @@ impl {{ .Trait }} for {{ .Struct }} {
 {{- if $i }}
 {{ end }}
     fn {{ .Ident }}(&self, request: {{ .Request }}) -> Result<{{ .Response }}, {{ $c.Trait }}Error> {
-        let channel = self.channel.clone();
+        let attempt = |request: pb::{{ .Request }}| {
+            let mut client = pb::{{ $c.ClientModule }}::{{ $c.Service }}Client::new(self.channel.clone());
+
+            async move { client.{{ .Ident }}(request).await.map_err(|status| failure("{{ .Name }}", status)) }
+        };
 
         tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(async move {
-                let mut client = pb::{{ $c.ClientModule }}::{{ $c.Service }}Client::new(channel);
-
-                client
-                    .{{ .Ident }}(pb::{{ .Request }}::from(request))
-                    .await
-                    .map(|response| {{ .Response }}::from(response.into_inner()))
-                    .map_err(|status| decode_status("{{ .Name }}", status))
-            })
+            tokio::runtime::Handle::current().block_on(repeated(
+                {{ .Pauses }},
+                pb::{{ .Request }}::from(request),
+                |request| Some(request.to_owned()),
+                attempt,
+            ))
         })
+        .map(|response| {{ .Response }}::from(response.into_inner()))
     }
 {{- end }}
+}
+
+{{ .Repeated }}
+fn failure(operation: &str, status: tonic::Status) -> Failure<{{ .Trait }}Error> {
+    Failure {
+        may_pass: matches!(
+            status.code(),
+            tonic::Code::Unavailable
+                | tonic::Code::DeadlineExceeded
+                | tonic::Code::ResourceExhausted
+                | tonic::Code::Internal
+                | tonic::Code::Unknown
+        ),
+        error: decode_status(operation, status),
+    }
 }
 
 fn decode_status(operation: &str, status: tonic::Status) -> {{ .Trait }}Error {

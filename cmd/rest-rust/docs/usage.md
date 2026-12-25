@@ -330,6 +330,12 @@ carries the operation and the message of the server. A failure of the network an
 a reply that cannot be read are `Runtime`. The configuration key `base_url` holds
 the address of the other program.
 
+The client repeats a failed `GET` up to two times. The client waits 100 ms before
+the second try and 200 ms before the third try. A failure that can pass is a lost
+connection, an answer that breaks off, the status 429 and a status of 500 or more.
+Another method never runs twice, because a creation or a deletion could happen
+twice. A stream is not repeated either.
+
 A client whose document has `x-auth` takes the port `TokenSource` and sends its
 token. A failure of the `TokenSource` is an `Authentication` error. A method of a
 client blocks its thread inside the tokio runtime, so a controller stays a plain

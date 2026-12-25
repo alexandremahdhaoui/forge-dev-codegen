@@ -17,7 +17,8 @@ in `controllers.yaml`. The generated driver converts between the two models.
 The parser reads `package`, `message` and one `service` with unary rpcs. A field
 is a scalar or a message, and `repeated` is allowed. The engine refuses by name:
 
-- imports, options, enums, extend, nested messages, `oneof`, maps, `reserved` and
+- every option except `idempotency_level = NO_SIDE_EFFECTS` of an rpc
+- imports, enums, extend, nested messages, `oneof`, maps, `reserved` and
   types with a package name
 - options of a field in square brackets, such as `[(validate.rules).int32.gt = 0]`,
   because the engine checks no rule of a field
@@ -117,6 +118,22 @@ no default. The key is required only while the wiring picks this adapter.
 `IdentityClientError` has one variant for each kind of the table above and
 carries the name of the rpc and the message of the server. A code outside of the
 table and a failure of the network are `Runtime` and keep their cause.
+
+The client repeats a failed rpc only when the proto document marks the rpc as
+reading. `idempotency_level` is an official option of Protocol Buffers:
+
+```proto
+service Identity {
+  rpc FindPlayer(FindPlayerRequest) returns (Player) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}
+```
+
+The client makes at most three tries and waits 100 ms before the second try and
+200 ms before the third try. The codes that can pass are `Unavailable`,
+`DeadlineExceeded`, `ResourceExhausted`, `Internal` and `Unknown`. An rpc without
+the option never runs twice.
 
 A method of a client blocks its thread inside the tokio runtime with many
 threads, so a controller stays a plain function. The generated main starts this

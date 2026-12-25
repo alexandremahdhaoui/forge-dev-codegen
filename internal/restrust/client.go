@@ -17,6 +17,7 @@ package restrust
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/repeats"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -47,6 +49,7 @@ type clientOperation struct {
 	Shape      string
 	Auth       bool
 	Stream     bool
+	Pauses     string
 }
 
 type clientView struct {
@@ -67,6 +70,7 @@ type clientView struct {
 	HasQuery       bool
 	HasAnswer      bool
 	HasNoAnswer    bool
+	Repeated       string
 	Runtime        taxonomy.Member
 	Refusals       []refusalView
 }
@@ -123,6 +127,7 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		Header: header, Trait: rustname.Pascal(c.name), Struct: rustname.Pascal(base) + "RestClient",
 		Error: rustname.Pascal(c.name) + "Error", Port: "port::" + c.name, Messages: k.module, DefaultBaseURL: DefaultBaseURL,
 		Runtime: taxonomy.Runtime(""), Refusals: refusals(),
+		Repeated: repeats.Rust(slices.ContainsFunc(c.spec.Operations, Operation.isARead)),
 	}
 
 	mistakes := []error{}
@@ -140,10 +145,13 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	return k.files(v)
 }
 
+func (op Operation) isARead() bool { return op.Method == http.MethodGet && !op.Stream }
+
 func (k *client) addOperation(v *clientView, op Operation) error {
 	o := clientOperation{ID: op.ID, Ident: op.Ident, Method: op.Method, Auth: op.Auth, Stream: op.Stream}
 	o.QueryLines = queryLines(op.Query)
 	o.URL = urlOf(op)
+	o.Pauses = repeats.PausesOf(op.isARead())
 
 	sources, err := k.spec.Sources(op, func(_, ident string) string { return "request." + ident })
 	if err != nil {
@@ -540,7 +548,8 @@ fn with_query(url: String, pairs: Vec<(&str, String)>) -> String {
 }
 
 {{ end -}}
-async fn send(operation: &str, request: reqwest::RequestBuilder) -> Result<reqwest::Response, {{ $.Error }}> {
+{{ .Repeated }}
+async fn send(operation: &str, request: reqwest::RequestBuilder) -> Result<reqwest::Response, Failure<{{ $.Error }}>> {
     let response = request
         .send()
         .await
@@ -559,32 +568,49 @@ async fn send(operation: &str, request: reqwest::RequestBuilder) -> Result<reqwe
 async fn answer<W: DeserializeOwned>(
     operation: &str,
     request: reqwest::RequestBuilder,
-    shape: &Shape,
-) -> Result<W, {{ $.Error }}> {
-    let value = send(operation, request)
+    shape: Shape,
+) -> Result<W, Failure<{{ $.Error }}>> {
+    let body = send(operation, request)
         .await?
-        .json()
+        .bytes()
         .await
         .map_err(|source| transport(operation, source))?;
 
-    read_value(value, shape).map_err(|fault| {{ $.Error }}::Runtime {
-        operation: operation.to_string(),
-        message: format!("reading the answer: {fault}"),
-        source: None,
-    })
+    serde_json::from_slice(&body)
+        .map_err(|_| "the text is no JSON".to_string())
+        .and_then(|value| read_value(value, &shape))
+        .map_err(|fault| Failure {
+            error: {{ $.Error }}::Runtime {
+                operation: operation.to_string(),
+                message: format!("reading the answer: {fault}"),
+                source: None,
+            },
+            may_pass: false,
+        })
 }
 
 {{ end -}}
-fn transport(operation: &str, source: reqwest::Error) -> {{ $.Error }} {
-    {{ $.Error }}::Runtime {
-        operation: operation.to_string(),
-        message: "transport failure".to_string(),
-        source: Some(Box::new(source)),
+fn transport(operation: &str, source: reqwest::Error) -> Failure<{{ $.Error }}> {
+    Failure {
+        may_pass: !source.is_builder(),
+        error: {{ $.Error }}::Runtime {
+            operation: operation.to_string(),
+            message: "transport failure".to_string(),
+            source: Some(Box::new(source)),
+        },
     }
 }
 
-async fn rejection(operation: &str, response: reqwest::Response) -> {{ $.Error }} {
+async fn rejection(operation: &str, response: reqwest::Response) -> Failure<{{ $.Error }}> {
     let status = response.status();
+
+    Failure {
+        may_pass: status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS,
+        error: reason_of(operation, status, response).await,
+    }
+}
+
+async fn reason_of(operation: &str, status: reqwest::StatusCode, response: reqwest::Response) -> {{ $.Error }} {
     let operation = operation.to_string();
 
     let text = match response.text().await {
@@ -628,7 +654,7 @@ async fn stream_events<W, T>(
     operation: &str,
     request: reqwest::RequestBuilder,
     shape: Shape,
-) -> Result<std::sync::mpsc::Receiver<T>, {{ $.Error }}>
+) -> Result<std::sync::mpsc::Receiver<T>, Failure<{{ $.Error }}>>
 where
     W: DeserializeOwned + Send + 'static,
     T: From<W> + Send + 'static,
@@ -718,12 +744,19 @@ impl {{ .Trait }} for {{ .Struct }} {
 {{- if .Auth }}
         let call = call.bearer_auth(self.bearer(operation)?);
 {{- end }}
-{{ if .Stream }}
-        self.block(stream_events::<{{ .ReplyWire }}, {{ .Reply }}>(operation, call, Shape::Object(&{{ .Shape }})))
+
+        self.block(repeated({{ .Pauses }}, call, reqwest::RequestBuilder::try_clone, |call| {
+{{- if .Stream }}
+            stream_events::<{{ .ReplyWire }}, {{ .Reply }}>(operation, call, Shape::Object(&{{ .Shape }}))
+        }))
 {{- else if .ReplyWire }}
-        self.block(answer::<{{ .ReplyWire }}>(operation, call, &Shape::Object(&{{ .Shape }}))).map({{ .Reply }}::from)
+            answer::<{{ .ReplyWire }}>(operation, call, Shape::Object(&{{ .Shape }}))
+        }))
+        .map({{ .Reply }}::from)
 {{- else }}
-        self.block(send(operation, call)).map(|_| {{ .Reply }} {})
+            send(operation, call)
+        }))
+        .map(|_| {{ .Reply }} {})
 {{- end }}
     }
 {{- end }}

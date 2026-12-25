@@ -212,11 +212,13 @@ async fn a_rejection_whose_body_cannot_be_read_fails_by_name_and_never_answers_a
     let url = format!("http://{}", listener.local_addr().unwrap());
 
     std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let _ = stream.read(&mut [0u8; 4096]);
-        let _ = stream.write_all(
-            b"HTTP/1.1 500 Internal Server Error\r\ncontent-type: application/json\r\ncontent-length: 100\r\n\r\n{\"type\"",
-        );
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let _ = stream.read(&mut [0u8; 4096]);
+            let _ = stream.write_all(
+                b"HTTP/1.1 500 Internal Server Error\r\ncontent-type: application/json\r\ncontent-length: 100\r\n\r\n{\"type\"",
+            );
+        }
     });
 
     match client(&url, "").find_note(find("1")) {
@@ -225,5 +227,59 @@ async fn a_rejection_whose_body_cannot_be_read_fails_by_name_and_never_answers_a
             assert!(source.is_some(), "{message}");
         }
         other => panic!("wanted a failure that names the rejection body, got {other:?}"),
+    }
+}
+
+const BUSY: &str = "HTTP/1.1 503 Service Unavailable\r\nconnection: close\r\ncontent-length: 4\r\n\r\nbusy";
+const TOO_MANY: &str = "HTTP/1.1 429 Too Many Requests\r\nconnection: close\r\ncontent-length: 4\r\n\r\nbusy";
+const MISSING: &str = "HTTP/1.1 404 Not Found\r\nconnection: close\r\ncontent-length: 4\r\n\r\ngone";
+const HALF: &str = "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: 90\r\n\r\n{\"noteId\"";
+const NO_JSON: &str = "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: 4\r\n\r\ntext";
+const NOTHING: &str = "";
+const FOUND: &str = "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-length: 27\r\n\r\n{\"noteId\":\"1\",\"text\":\"hey\"}";
+
+fn server_that_answers(answers: &'static [&'static str]) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = asked.clone();
+
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let _ = stream.read(&mut [0u8; 4096]);
+            let at = counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = stream.write_all(answers[at.min(answers.len() - 1)].as_bytes());
+        }
+    });
+
+    (url, asked)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_repeats_a_failed_call_that_only_reads_and_no_other_call() {
+    for (answers, tries, is_found) in [
+        (&[BUSY, TOO_MANY, FOUND][..], 3, true),
+        (&[NOTHING, HALF, FOUND], 3, true),
+        (&[BUSY], 3, false),
+        (&[MISSING, FOUND], 1, false),
+        (&[NO_JSON, FOUND], 1, false),
+    ] {
+        let (url, asked) = server_that_answers(answers);
+        let found = client(&url, "").find_note(find("1"));
+
+        assert_eq!(found.is_ok(), is_found, "{answers:?} gives {found:?}");
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), tries, "{answers:?}");
+    }
+
+    for answer in [&[BUSY][..], &[NOTHING], &[TOO_MANY]] {
+        let (url, asked) = server_that_answers(answer);
+        let bob = client(&url, "ticket-of-bob");
+
+        bob.write_note(write("1")).unwrap_err();
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1, "a created note could exist twice after {answer:?}");
+
+        bob.drop_note(DropNoteRequest { note_id: "1".to_string() }).unwrap_err();
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 2, "a deletion ran twice after {answer:?}");
     }
 }
