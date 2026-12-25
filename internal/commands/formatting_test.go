@@ -247,7 +247,7 @@ func shelf(t *testing.T, output string) ([]commands.Command, error) {
 
 	const program = "settings:\n  shelfDir:\n    type: string\n    format: directory\n    description: Directory of the files\ncontrollers:\n  Library:\n    ports:\n      - kind: readTypedDocuments\n        spec:\n          directory: shelfDir\n          schema: Medium\n    methods:\n      list:\n        answer:\n          list: Medium\n"
 
-	const document = "components:\n  schemas:\n    Medium:\n      oneOf:\n        - $ref: \"#/components/schemas/Book\"\n        - $ref: \"#/components/schemas/Film\"\n      discriminator:\n        propertyName: kind\n    Head:\n      type: object\n      properties:\n        name:\n          type: string\n    Book:\n      type: object\n      properties:\n        kind:\n          type: string\n        head:\n          $ref: \"#/components/schemas/Head\"\n        pages:\n          type: integer\n    Film:\n      type: object\n      properties:\n        kind:\n          type: string\n        head:\n          $ref: \"#/components/schemas/Head\"\n"
+	const document = "components:\n  schemas:\n    Medium:\n      oneOf:\n        - $ref: \"#/components/schemas/Book\"\n        - $ref: \"#/components/schemas/Film\"\n      discriminator:\n        propertyName: kind\n    Head:\n      type: object\n      properties:\n        name:\n          type: string\n    Book:\n      type: object\n      required:\n        - kind\n        - title\n      properties:\n        kind:\n          type: string\n        head:\n          $ref: \"#/components/schemas/Head\"\n        pages:\n          type: integer\n        title:\n          type: string\n    Film:\n      type: object\n      required:\n        - kind\n      properties:\n        kind:\n          type: string\n        head:\n          $ref: \"#/components/schemas/Head\"\n        title:\n          type: string\n"
 
 	root := t.TempDir()
 
@@ -283,8 +283,23 @@ func TestAColumnReadsAPlaceThatEachChoiceOfASchemaHas(t *testing.T) {
 		t.Errorf("the types are %v, want %v", names, want)
 	}
 
-	want := `the column HEAD reads pages, and Film has no field "pages", the fields are head, kind`
+	want := `the column HEAD reads pages, and Film has no field "pages", the fields are head, kind, title`
 	if _, err := shelf(t, columnOf("pages")); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("want a refusal with %q, got %v", want, err)
+	}
+}
+
+func TestTheNameIsATextInEachChoiceOfASchema(t *testing.T) {
+	nameAt := func(place string) string {
+		return "    formatting:\n      default: name\n      formats:\n        - name\n      columns:\n        - name: NAME\n          value: " + place + "\n"
+	}
+
+	if _, err := shelf(t, nameAt("kind")); err != nil {
+		t.Errorf("each choice has the text kind: %v", err)
+	}
+
+	want := "the format name prints the column NAME, and Medium has no text at title in every answer"
+	if _, err := shelf(t, nameAt("title")); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("want a refusal with %q, got %v", want, err)
 	}
 }
