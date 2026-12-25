@@ -69,6 +69,10 @@ func TestTheAnswerHoldsTheFlatDriverAndItsManifest(t *testing.T) {
 	if want := []string{"mod.rs", "zz_generated_cell.yaml", "zz_generated_wire.rs"}; !slices.Equal(paths, want) || !out.Manifest {
 		t.Fatalf("the files are %v, want %v", paths, want)
 	}
+
+	if want := []string{"../../../Cargo.toml", "../../../controllers.yaml"}; !slices.Equal(out.Reads, want) {
+		t.Fatalf("a change in %q builds the cell again, want %q", out.Reads, want)
+	}
 }
 
 func TestALuaCellHoldsOnlyThePluginForNeovim(t *testing.T) {
@@ -83,6 +87,10 @@ func TestALuaCellHoldsOnlyThePluginForNeovim(t *testing.T) {
 
 	if len(out.Files) != 1 || out.Files[0].Path != "plugin/zz_generated_menu.lua" || out.Manifest {
 		t.Fatalf("wanted only the plugin, got %+v", out)
+	}
+
+	if out.Reads == nil || len(out.Reads) != 0 {
+		t.Fatalf("the plugin reads no other file, got %#v", out.Reads)
 	}
 
 	if want := "['copy'] = 'menu-copy',"; !strings.Contains(out.Files[0].Content, want) {

@@ -16,6 +16,8 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -92,6 +94,16 @@ func TestACombineCellReadsItsModulesRelativeToTheCellDirectory(t *testing.T) {
 
 	if len(out.Files) != 4 {
 		t.Fatalf("want four files, got %d", len(out.Files))
+	}
+
+	if len(out.Reads) != 3 || out.Reads[0] != "../session/zz_generated_authz.json" {
+		t.Fatalf("a change in a file of the module builds nothing, the list holds %q", out.Reads)
+	}
+
+	for _, file := range out.Reads {
+		if _, err := os.Stat(filepath.Join("../../demo/authz-gen/combined", file)); err != nil {
+			t.Error(err)
+		}
 	}
 }
 

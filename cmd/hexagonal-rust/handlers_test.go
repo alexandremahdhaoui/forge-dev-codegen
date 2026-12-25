@@ -18,6 +18,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,6 +58,12 @@ func TestTheEngineAnswersTheRootOfAProgramAndNoCellManifest(t *testing.T) {
 
 	if _, given := byPath[cellmanifest.FileName]; given {
 		t.Error("the root reads manifests and never writes one")
+	}
+
+	for _, file := range []string{"controllers.yaml", "src/driver/lines/zz_generated_cell.yaml"} {
+		if !slices.Contains(out.Reads, file) {
+			t.Errorf("a change in %s does not build the root again, the list holds %q", file, out.Reads)
+		}
 	}
 }
 

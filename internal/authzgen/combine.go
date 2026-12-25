@@ -133,6 +133,22 @@ func Combine(opts CombineOptions) ([]File, error) {
 	return files, nil
 }
 
+func FilesOfTheModules(opts CombineOptions) ([]string, error) {
+	loaded, _, err := loadModules(opts)
+	if err != nil {
+		return nil, err
+	}
+
+	files := []string{}
+
+	for _, one := range loaded {
+		dir := filepath.Dir(one.path)
+		files = append(files, one.path, filepath.Join(dir, one.manifest.Model), filepath.Join(dir, one.manifest.Tests))
+	}
+
+	return files, nil
+}
+
 func loadModules(opts CombineOptions) ([]loadedModule, map[string]string, error) {
 	loaded := make([]loadedModule, 0, len(opts.Modules))
 	listedBy := map[string]string{}
