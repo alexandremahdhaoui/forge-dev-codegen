@@ -122,6 +122,13 @@ func TestAnotherCellIsRefusedByName(t *testing.T) {
 	}
 }
 
+func TestAMistakeInTheControllersStandsInThatFile(t *testing.T) {
+	input := inputOfAServer(t)
+
+	refusaltest.CheckControllers(t, input, input.SrcDir, "../../../controllers.yaml", generate, NewHandlers().Generate,
+		func(o *GenerateOutput) ([]Refusal, []string) { return o.Refusals, o.Reads })
+}
+
 func TestAMixedPathSegmentIsRefusedOnItsLine(t *testing.T) {
 	input := inputOfAServer(t)
 	input.OpenapiSpec = strings.Replace(document, "/words/{text}:", "/words/{text}.txt:", 1)

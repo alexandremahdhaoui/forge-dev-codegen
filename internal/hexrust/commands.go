@@ -439,7 +439,7 @@ func (w *writer) keys(p plan) ([]configgen.Key, error) {
 
 	keys, err := all.Keys(p.Binary, "settings")
 
-	return keys, refusal.In(refusal.Controllers, err)
+	return keys, refusal.InAnotherFile(err)
 }
 
 func planSettings(p *plan, w *writer) error {
