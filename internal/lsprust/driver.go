@@ -83,6 +83,28 @@ impl From<Name> for document::Name {
     }
 }
 {{- end }}
+{{- if .Actions }}
+
+pub struct Target {
+    pub path: String,
+    pub line: usize,
+    pub column: usize,
+    pub end_column: usize,
+}
+
+impl From<Target> for document::Target {
+    fn from(v: Target) -> Self {
+        Self {
+            path: v.path,
+            place: document::Place {
+                line: v.line,
+                column: v.column,
+                end_column: v.end_column,
+            },
+        }
+    }
+}
+{{- end }}
 {{- range .Conversions }}
 
 {{ .Rust }}
@@ -95,8 +117,8 @@ impl From<Name> for document::Name {
 use std::sync::Arc;
 
 use rust_lsp_common::controller::LanguageController;
-use rust_lsp_common::driver::{CallError, ControllerCalls, ServeError};
-use rust_lsp_common::types::document::{ {{- if .Described }}DescribedBy, {{ end }}Document, FileKind{{ if .Answers "Findings" }}, Finding{{ end }}{{ if .Answers "Names" }}, Name{{ end }}};
+use rust_lsp_common::driver::{ {{- if .Actions }}Action, {{ end }}CallError, ControllerCalls, ServeError};
+use rust_lsp_common::types::document::{ {{- if .Described }}DescribedBy, {{ end }}Document, FileKind{{ if .Answers "Findings" }}, Finding{{ end }}{{ if .Answers "Names" }}, Name{{ end }}{{ if .Actions }}, Target{{ end }}};
 
 use crate::controller::{ {{- range $i, $c := .Controllers }}{{ if $i }}, {{ end }}{{ $c.Trait }}{{ end }}};
 
@@ -184,6 +206,35 @@ impl ControllerCalls for Calls {
         };
 
         Ok(answer.entries.into_iter().map({{ .Answer }}::from).collect())
+    }
+{{- end }}
+{{- if .Actions }}
+{{ if .Events }}
+{{ end }}    fn actions(&self) -> Vec<Action> {
+        vec![
+{{- range .Actions }}
+            Action {
+                name: {{ quote .Name }}.to_string(),
+                title: {{ quote .Description }}.to_string(),
+                kind: {{ quote .Kind }}.to_string(),
+            },
+{{- end }}
+        ]
+    }
+
+    fn act(&self, action: &str, document: &Document) -> Result<Target, CallError> {
+        let answer = match action {
+{{- range .Actions }}
+            {{ quote .Name }} => {
+                let answer = {{ .Call }}?;
+
+                {{ .Answer }}
+            }
+{{- end }}
+            _ => return Err(format!("the action {action:?} is unknown").into()),
+        };
+
+        Ok(answer.into())
     }
 {{- end }}
 }

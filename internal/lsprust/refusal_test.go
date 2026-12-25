@@ -65,6 +65,7 @@ func TestAWrongSpecIsRefusedByName(t *testing.T) {
 		menu  = "      - menu.yaml\n"
 		check = "      checkOnSave: Menu.checkPrices\n"
 		match = "      match: Menu.isCopy\n"
+		open  = "      openSource:\n        description: Open the source file\n        calls: Menu.sourceOfCopy\n"
 	)
 
 	checkRefusals(t, map[string]change{
@@ -77,11 +78,19 @@ func TestAWrongSpecIsRefusedByName(t *testing.T) {
 		"one pattern for two documents":       {document, menu, "      - weeks/*.yaml\n", `documents.week: files names "weeks/*.yaml", and documents.menu names the same pattern`},
 		"an unknown schema":                   {document, "schema: Menu", "schema: Menus", "documents.menu: schema is Menus, the schemas of the OpenAPI document are Dish, Menu, Spec, Week"},
 		"a schema without an OpenAPI file":    {cellFile, "openapi:\n  specPath: ../../../api/menu.v1.yaml\n", "", "forge-dev.yaml names no document with schemas below openapi.specPath"},
-		"a document that checks nothing":      {document, "    schema: Menu\n    calls:\n" + check, "", "documents.menu: schema, calls.check and calls.checkOnSave are missing, so the server would check nothing"},
-		"a copy that checks nothing":          {document, "      check: Menu.warnInCopy\n", "", "documents.copy: schema, calls.check and calls.checkOnSave are missing, so the server would check nothing"},
+		"a document that checks nothing":      {document, "    schema: Menu\n    calls:\n" + check, "", "documents.menu: schema, calls.check, calls.checkOnSave and actions are missing, so the server would do nothing"},
+		"an empty list of actions":            {document, "    actions:\n" + open, "    actions: {}\n", "documents.copy: actions is empty, remove the key"},
+		"an action without its text":          {document, "        description: Open the source file\n", "", "documents.copy.actions.openSource: description is missing, the editor shows this text in its menu"},
+		"an action without a method":          {document, "        calls: Menu.sourceOfCopy\n", "", "documents.copy.actions.openSource: calls is missing, name the method that answers the place to open, such as calls: Menu.sourceOfCopy"},
+		"an unknown key of an action":         {document, "        calls: Menu.sourceOfCopy\n", "        calls: Menu.sourceOfCopy\n        title: Open\n", `documents.copy.actions.openSource: unknown key "title", the keys are calls, description`},
+		"an action that is not camel case":    {document, "      openSource:", "      open-source:", "documents.copy.actions.open-source: the name is not camel case"},
+		"one action in two documents":         {document, "      checkOnSave: Menu.checkPrices\n", "      checkOnSave: Menu.checkPrices\n    actions:\n" + open, "documents.menu.actions.openSource: documents.copy declares the same action, give each action its own name"},
+		"an action with the wrong answer":     {document, "calls: Menu.sourceOfCopy", "calls: Menu.guests", "documents.copy.actions.openSource.calls: Menu.guests answers list of Name, and the event needs the answer Target"},
+		"a place without its line":            {callsFile, "  Target:\n    path: string\n    line: integer\n", "  Target:\n    path: string\n", "add these lines below types in controllers.yaml:\n  Target:\n    line: integer"},
+		"a file type with a space":            {document, "fileType: menu-copy", "fileType: menu copy", `documents.copy: fileType is "menu copy", a type of Neovim holds small letters, digits, - and _`},
 		"an unknown event":                    {document, "checkOnSave: Menu", "checkOnSav: Menu", "documents.menu.calls names the unknown event checkOnSav, the events are match, check, checkOnSave, names"},
 		"an unknown controller":               {document, "Menu.checkPrices", "Menus.checkPrices", "documents.menu.calls.checkOnSave: controllers.yaml has no controller Menus, the controllers are Menu"},
-		"an unknown method":                   {document, "Menu.checkPrices", "Menu.checkPrizes", "controller Menu has no method checkPrizes, the methods are checkPrices, guests, isCopy, listGuests, warnInCopy"},
+		"an unknown method":                   {document, "Menu.checkPrices", "Menu.checkPrizes", "controller Menu has no method checkPrizes, the methods are checkPrices, guests, isCopy, listGuests, sourceOfCopy, warnInCopy"},
 		"a method with the wrong answer":      {document, "Menu.checkPrices", "Menu.guests", "documents.menu.calls.checkOnSave: the type Name has not every field that the editor needs"},
 		"a question with a list as answer":    {document, "match: Menu.isCopy", "match: Menu.guests", "documents.copy.calls.match: Menu.guests answers list of Name, and the event needs the answer boolean"},
 		"a check with a boolean as answer":    {document, "check: Menu.warnInCopy", "check: Menu.isCopy", "documents.copy.calls.check: Menu.isCopy answers boolean, and the event needs the answer list of Finding"},
@@ -102,7 +111,7 @@ func TestTheManifestNamesTheCommandAndTheMethodsOfTheServer(t *testing.T) {
 
 	manifest := files["src/driver/lsp/zz_generated_cell.yaml"]
 
-	for _, want := range []string{"- Menu.checkPrices", "- Menu.guests", "- Menu.isCopy", "- Menu.warnInCopy", "type: LspDriver", "module: driver::lsp", "command: lsp"} {
+	for _, want := range []string{"- Menu.checkPrices", "- Menu.guests", "- Menu.isCopy", "- Menu.sourceOfCopy", "- Menu.warnInCopy", "type: LspDriver", "module: driver::lsp", "command: lsp"} {
 		if !strings.Contains(manifest, want) {
 			t.Errorf("the manifest lacks %q\n%s", want, manifest)
 		}

@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"text/template"
 
@@ -69,6 +70,7 @@ type driverView struct {
 	Controllers []controllerView
 	Kinds       []kindView
 	Events      []eventView
+	Actions     []actionView
 	Conversions []wire.Conversion
 	Described   bool
 }
@@ -153,12 +155,25 @@ func viewOf(s spec, cell string, program controllers.Spec, opts Options) (driver
 		return driverView{}, nil, err
 	}
 
+	actions, acting, err := actionsOf(s, program, converter)
+	if err != nil {
+		return driverView{}, nil, err
+	}
+
+	called = slices.Concat(called, acting)
+	if len(called) == 0 {
+		return driverView{}, nil, errors.New("reading lsp.yaml: no document names a method, add check or names below calls of one document")
+	}
+
+	slices.Sort(called)
+	called = slices.Compact(called)
+
 	traits, err := program.Traits(called)
 	if err != nil {
 		return driverView{}, nil, err
 	}
 
-	v := driverView{Header: header, Program: opts.Program, OpenAPI: string(opts.OpenAPI), Events: events}
+	v := driverView{Header: header, Program: opts.Program, OpenAPI: string(opts.OpenAPI), Events: events, Actions: actions}
 
 	for _, trait := range traits {
 		v.Controllers = append(v.Controllers, controllerView{Trait: trait, Ident: rustname.Snake(trait)})

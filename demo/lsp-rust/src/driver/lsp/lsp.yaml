@@ -12,6 +12,11 @@ documents:
     calls:
       names: Menu.guests
   copy:
+    fileType: menu-copy
     calls:
       match: Menu.isCopy
       check: Menu.warnInCopy
+    actions:
+      openSource:
+        description: Open the source file
+        calls: Menu.sourceOfCopy

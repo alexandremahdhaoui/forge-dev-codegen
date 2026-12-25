@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use rust_lsp_common::controller::LanguageController;
-use rust_lsp_common::driver::{CallError, ControllerCalls, ServeError};
-use rust_lsp_common::types::document::{DescribedBy, Document, FileKind, Finding, Name};
+use rust_lsp_common::driver::{Action, CallError, ControllerCalls, ServeError};
+use rust_lsp_common::types::document::{DescribedBy, Document, FileKind, Finding, Name, Target};
 
 use crate::controller::{MenuController};
 
@@ -164,5 +164,28 @@ impl ControllerCalls for Calls {
         };
 
         Ok(answer.entries.into_iter().map(Name::from).collect())
+    }
+
+    fn actions(&self) -> Vec<Action> {
+        vec![
+            Action {
+                name: "openSource".to_string(),
+                title: "Open the source file".to_string(),
+                kind: "copy".to_string(),
+            },
+        ]
+    }
+
+    fn act(&self, action: &str, document: &Document) -> Result<Target, CallError> {
+        let answer = match action {
+            "openSource" => {
+                let answer = self.menu_controller.source_of_copy(crate::types::document::Document { path: document.path.clone(), text: document.text.clone() })?;
+
+                crate::driver::lsp::zz_generated_wire::Target::try_from(answer).map_err(|cause| format!("reading the answer of Menu.sourceOfCopy: {cause}"))?
+            }
+            _ => return Err(format!("the action {action:?} is unknown").into()),
+        };
+
+        Ok(answer.into())
     }
 }

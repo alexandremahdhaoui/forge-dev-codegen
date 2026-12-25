@@ -7,6 +7,7 @@ provides:
     - Menu.checkPrices
     - Menu.guests
     - Menu.isCopy
+    - Menu.sourceOfCopy
     - Menu.warnInCopy
     command: lsp
     module: driver::lsp

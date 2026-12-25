@@ -12,6 +12,7 @@ pub mod zz_generated_guest;
 pub mod zz_generated_menu_ports;
 pub mod zz_generated_name;
 pub mod zz_generated_run;
+pub mod zz_generated_target;
 
 pub use zz_generated_document as document;
 
@@ -24,3 +25,5 @@ pub use zz_generated_menu_ports as menu_ports;
 pub use zz_generated_name as name;
 
 pub use zz_generated_run as run;
+
+pub use zz_generated_target as target;

@@ -5,6 +5,7 @@ use crate::types::document::Document;
 use crate::types::finding::Finding;
 use crate::types::guest::Guest;
 use crate::types::name::Name;
+use crate::types::target::Target;
 
 #[cfg_attr(test, mockall::automock)]
 pub trait MenuController: Send + Sync {
@@ -12,5 +13,6 @@ pub trait MenuController: Send + Sync {
     fn guests(&self, input: Document) -> Result<Vec<Name>, ControllerError>;
     fn is_copy(&self, input: Document) -> Result<bool, ControllerError>;
     fn list_guests(&self) -> Result<Vec<Guest>, ControllerError>;
+    fn source_of_copy(&self, input: Document) -> Result<Target, ControllerError>;
     fn warn_in_copy(&self, input: Document) -> Result<Vec<Finding>, ControllerError>;
 }
