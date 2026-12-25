@@ -16,4 +16,8 @@
 
 use crate::controller::PortError;
 
-impl PortError for crate::port::failure::Cause {}
+impl PortError for crate::port::failure::Cause {
+    fn unavailable(&self) -> Option<&'static str> {
+        None
+    }
+}

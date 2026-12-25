@@ -37,8 +37,13 @@ enum Reason {
     Refused { kind: ErrorKind, message: String },
     #[error(transparent)]
     Port(Box<dyn std::error::Error + Send + Sync>),
-    #[error("the database is busy, try again")]
-    Busy(#[source] Box<dyn std::error::Error + Send + Sync>),
+
+    #[error("{message}")]
+    Unavailable {
+        message: &'static str,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
 }
 
 impl ControllerError {
@@ -46,7 +51,7 @@ impl ControllerError {
         match self.0 {
             Reason::Refused { kind, .. } => kind,
             Reason::Port(_) => ErrorKind::Runtime,
-            Reason::Busy(_) => ErrorKind::Unavailable,
+            Reason::Unavailable { .. } => ErrorKind::Unavailable,
         }
     }
 
@@ -57,7 +62,10 @@ impl ControllerError {
                 message: secrets.in_text(&message),
             }),
             Reason::Port(error) => Self(Reason::Port(secrets.in_error(&*error).into())),
-            Reason::Busy(error) => Self(Reason::Busy(secrets.in_error(&*error).into())),
+            Reason::Unavailable { message, source } => Self(Reason::Unavailable {
+                message,
+                source: secrets.in_error(&*source).into(),
+            }),
         }
     }
 
@@ -77,16 +85,18 @@ impl ControllerError {
 }
 
 pub trait PortError: std::error::Error + Send + Sync + 'static {
-    fn is_busy(&self) -> bool;
+    fn unavailable(&self) -> Option<&'static str>;
 }
 
 impl<E: PortError> From<E> for ControllerError {
     fn from(error: E) -> Self {
-        if error.is_busy() {
-            return Self(Reason::Busy(Box::new(error)));
-        }
+        let message = error.unavailable();
+        let source = Box::new(error);
 
-        Self(Reason::Port(Box::new(error)))
+        Self(match message {
+            Some(message) => Reason::Unavailable { message, source },
+            None => Reason::Port(source),
+        })
     }
 }
 

@@ -35,20 +35,36 @@ pub struct ControllerError(Reason);
 enum Reason {
     #[error(transparent)]
     Port(Box<dyn std::error::Error + Send + Sync>),
+
+    #[error("{message}")]
+    Unavailable {
+        message: &'static str,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
 }
 
 impl ControllerError {
     pub fn kind(&self) -> ErrorKind {
         match self.0 {
             Reason::Port(_) => ErrorKind::Runtime,
+            Reason::Unavailable { .. } => ErrorKind::Unavailable,
         }
     }
 }
 
-pub trait PortError: std::error::Error + Send + Sync + 'static {}
+pub trait PortError: std::error::Error + Send + Sync + 'static {
+    fn unavailable(&self) -> Option<&'static str>;
+}
 
 impl<E: PortError> From<E> for ControllerError {
     fn from(error: E) -> Self {
-        Self(Reason::Port(Box::new(error)))
+        let message = error.unavailable();
+        let source = Box::new(error);
+
+        Self(match message {
+            Some(message) => Reason::Unavailable { message, source },
+            None => Reason::Port(source),
+        })
     }
 }
