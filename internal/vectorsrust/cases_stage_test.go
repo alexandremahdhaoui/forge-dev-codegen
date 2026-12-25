@@ -20,7 +20,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -365,8 +364,6 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 		inTheShow = "    fn find(&self, input: Title) -> Result<Memo, ControllerError> {\n"
 	)
 
-	blamedForTheProcessOfAnEarlierCase := regexp.MustCompile(`FAILED  (\w+\n)  the run left a process behind: sleep 1\n`)
-
 	first := func(code string) string { return code + "\n" + startOf }
 	openMode := func(file, mode string) string {
 		return `        if let Ok(state) = std::env::var("MEMO_STATE_DIR") {
@@ -412,14 +409,14 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 		{"a copy of the token in the home directory", write, startOf, first(`        std::fs::write("/home/leak.txt", &input.api_token).unwrap();`), "FAILED  write_creates_the_memo_and_the_list\n  the exit code is 101"},
 		{"a copy of the token in the temporary directory", write, startOf, first(`        std::fs::write("/tmp/leak.txt", &input.api_token).unwrap();`), "FAILED  write_creates_the_memo_and_the_list\n  /tmp/leak.txt appeared outside of the directory of the case"},
 		{"a copy of the token beside the case", write, startOf, first(`        std::fs::write("../leak.txt", &input.api_token).unwrap();`), "FAILED  write_creates_the_memo_and_the_list\n  /tmp/cases/leak.txt appeared outside of the directory of the case"},
-		{"a process that stays", show, inTheShow, inTheShow + `        std::process::Command::new("/bin/sh")
-            .args(["-c", "while true; do sleep 1; done"])
+		{"a process that stays", show, inTheShow, inTheShow + `        std::process::Command::new("/bin/sleep")
+            .arg("600")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
             .unwrap();
-`, "FAILED  show_reads_the_title_from_the_config_file\n  the run left a process behind: /bin/sh -c while true; do sleep 1; done"},
+`, "FAILED  show_reads_the_title_from_the_config_file\n  the run left a process behind: /bin/sleep 600"},
 		{"an open mode of the state directory", write, startOf, first(openMode("", "0o777")), "FAILED  write_creates_the_memo_and_the_list\n  the mode of stateDir is 777, the case expects 700"},
 		{"an open mode of the lock", write, startOf, first(openMode("/lock", "0o666")), "FAILED  write_creates_the_memo_and_the_list\n  the mode of stateDir/lock is 666, the case expects 600"},
 		{"an open mode of the list of written files", write, startOf, first(`        if let Ok(state) = std::env::var("MEMO_STATE_DIR") {
@@ -451,8 +448,6 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 			if len(resultsIn(out)) == 0 {
 				return
 			}
-
-			out = blamedForTheProcessOfAnEarlierCase.ReplaceAllString(out, "ok      $1")
 
 			played := d.playedByTheRunner(t, "memo", "60s")
 			if !strings.Contains(played, test.want) || !slices.Equal(resultsIn(played), resultsIn(out)) {
