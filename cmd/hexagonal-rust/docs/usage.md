@@ -669,8 +669,10 @@ controllers:
 
 Each call starts the program with the argument `--mcp` in the current directory,
 asks one question and ends the program. The adapter closes the input first and
-waits 2 seconds. After this time the adapter kills the program. The children of
-the program are killed in every case.
+waits 2 seconds. After this time the adapter kills the program. The adapter also
+kills every process that is still in the process group of the program, so a
+normal child never stays. The adapter does not reach a child that moved into its
+own process group, so such a child must end by itself.
 
 The generated `ForgeProgramError` has one variant for each kind of failure, so a
 controller can treat each one in its own way.
@@ -679,7 +681,7 @@ controller can treat each one in its own way.
 |---|---|
 | `NotStarted` | the program is missing, did not start or ended before its first answer |
 | `NoTool` | the program runs and does not have the tool, so the program is too old |
-| `Refused` | the tool answered with an error, and the error holds the text of the tool |
+| `Refused` | the tool answered with an error, and the error holds the first 2,000 letters of the text |
 | `TooSlow` | no answer came within 25 seconds |
 | `Ended` | the program ended before the answer, and the error holds its exit status and the last 2,000 bytes of its error output |
 | `WrongAnswer` | the output holds a line that is no message of MCP, is larger than 10,000,000 bytes or does not fit the declared type |

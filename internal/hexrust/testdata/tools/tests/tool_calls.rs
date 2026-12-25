@@ -291,6 +291,35 @@ fn an_answer_that_does_not_fit_names_the_place() {
 }
 
 #[test]
+fn a_broken_answer_is_no_success_of_a_tool_without_an_answer() {
+    let calling = "calling the tool forget of the helper_program port: ";
+    let bare = |result: &str| format!(r#"printf '{{"jsonrpc":"2.0","id":%s{result}}}\n' "$id""#);
+    for (name, result, wanted) in [
+        ("no-result", "", "DIR/helper answered tools/call with null, and an object is right"),
+        ("text-result", r#","result":"done""#, "DIR/helper answered tools/call with \"done\", and an object is right"),
+        (
+            "text-error",
+            r#","result":{"isError":"true"}"#,
+            "reading the answer of the tool forget: isError is \"true\", and only true or false is right",
+        ),
+    ] {
+        let helper = Helper::that_runs(name, &bare(result));
+        refuses!(helper, helper.port().forget(), WrongAnswer, format!("{calling}{wanted}"));
+    }
+    let helper = Helper::with("no-greeting", &bare(r#","result":null"#), "", "");
+    refuses!(helper, helper.port().forget(), WrongAnswer, format!("{calling}DIR/helper answered initialize with null, and an object is right"));
+}
+
+#[test]
+fn a_refusal_has_a_limit_and_a_list_with_a_next_page_proves_nothing() {
+    let next = r#"answer '{"tools":[],"nextCursor":"a"}'"#;
+    let helper = Helper::with("next", GREETING, "refuse \"$(head -c 100000 /dev/zero | tr '\\0' a)\"", next);
+    let error = helper.lint().unwrap_err();
+    assert!(matches!(error, HelperProgramError::Refused { .. }), "{error:?}");
+    assert!(helper.chain(&error).len() < 2200);
+}
+
+#[test]
 fn an_output_that_is_too_large_is_refused() {
     let helper = Helper::that_runs("large", "exec head -c 20000000 /dev/zero");
     let wanted = "calling the tool lint of the helper_program port: the output of DIR/helper is larger than 10000000 bytes";

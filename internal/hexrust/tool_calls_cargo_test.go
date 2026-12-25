@@ -34,8 +34,8 @@ func TestAToolCallKeepsItsContract(t *testing.T) {
 		t.Fatalf("cargo test: %v\n%s", err, out)
 	}
 
-	if _, summary, _ := strings.Cut(out, "Running tests/tool_calls.rs"); !strings.Contains(summary, "test result: ok. 19 passed") {
-		t.Errorf("the contract did not run its 19 tests\n%s", out)
+	if _, summary, _ := strings.Cut(out, "Running tests/tool_calls.rs"); !strings.Contains(summary, "test result: ok. 21 passed") {
+		t.Errorf("the contract did not run its 21 tests\n%s", out)
 	}
 
 	if out, err := cargo(t, root, "clippy", "--all-targets", "--", "-D", "warnings"); err != nil {

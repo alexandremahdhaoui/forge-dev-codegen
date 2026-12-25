@@ -40,16 +40,18 @@ pub struct Answer {
 pub fn call(program: &Path, tool: &'static str, input: Value) -> Result<Answer, Failure> {
     let mut conversation = Conversation::start(program)?;
     let server = conversation.greet()?;
-    let refusal = match conversation.ask("tools/call", json!({"name": tool, "arguments": input}))? {
-        Ok(result) if result["isError"] != json!(true) => return Ok(Answer { tool, result }),
-        Ok(result) => reason_of(&result),
+    let answer = conversation.ask("tools/call", json!({"name": tool, "arguments": input}))?;
+    let refusal = match answer.map(|result| (result["isError"].clone(), result)) {
+        Ok((Value::Null | Value::Bool(false), result)) => return Ok(Answer { tool, result }),
+        Ok((Value::Bool(true), result)) => reason_of(&result),
+        Ok((other, result)) => return Err(Answer { tool, result }.wrong(format!("isError is {other}, and only true or false is right"))),
         Err(message) => message,
     };
     if conversation.lacks(tool) {
         let program = quoted_path(program);
         return Err(Failure::NoTool(Cause::new(format!("{server} has no tool {tool}, update {program}"))));
     }
-    Err(Failure::Refused(Cause::new(refusal)))
+    Err(Failure::Refused(Cause::new(start_of(&refusal, LARGEST_QUOTE))))
 }
 
 pub fn input_of<const COUNT: usize>(values: [Option<(&str, Value)>; COUNT]) -> Value {
@@ -159,10 +161,15 @@ impl<'a> Conversation<'a> {
             if message["method"].is_string() {
                 self.reply(&message);
             } else if message["id"] == json!(self.asked) || is_about_an_unreadable_question {
-                return Ok(match message["error"].take() {
-                    Value::Null => Ok(message["result"].take()),
-                    error => Err(error["message"].as_str().unwrap_or("the program gives no reason").to_string()),
-                });
+                return match (message["error"].take(), message["result"].take()) {
+                    (Value::Null, result @ Value::Object(_)) => Ok(Ok(result)),
+                    (Value::Null, other) => {
+                        let (program, other) = (quoted_path(self.program), other.to_string());
+                        let reason = format!("{program} answered {method} with {}, and an object is right", beginning_of(&other));
+                        Err(Failure::WrongAnswer(Cause::new(reason)))
+                    }
+                    (error, _) => Ok(Err(error["message"].as_str().unwrap_or("the program gives no reason").to_string())),
+                };
             }
         }
     }
@@ -307,6 +314,10 @@ fn reason_of(result: &Value) -> String {
 }
 
 fn beginning_of(text: &str) -> &str {
-    let end = text.char_indices().nth(LARGEST_QUOTE / 10).map_or(text.len(), |(end, _)| end);
+    start_of(text, LARGEST_QUOTE / 10)
+}
+
+fn start_of(text: &str, letters: usize) -> &str {
+    let end = text.char_indices().nth(letters).map_or(text.len(), |(end, _)| end);
     &text[..end]
 }
