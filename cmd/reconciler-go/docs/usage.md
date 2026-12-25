@@ -158,8 +158,9 @@ controller-runtime.
 
 ## Every state is handled
 
-The generated code handles each state in one `switch`. The linter `exhaustive`
-names a state that the `switch` forgets. forge-lint refuses a program with a
+The reconciler of a Kubernetes object handles each state in one `switch`. The
+linter `exhaustive` names a state that a `switch` forgets, also in the functions
+that a person writes. forge-lint refuses a program with a
 reconciler that has no test stage for this linter, and the document of
 [forge-lint](../../forge-lint/docs/usage.md) shows the setting.
 

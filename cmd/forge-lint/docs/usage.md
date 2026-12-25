@@ -41,7 +41,8 @@ mistake is flagged as `forge-lint-reconcilers`.
 controllers.yaml:3:5: the key watch is unknown here. Repair: use one of object, name, watches, manages
 ```
 
-Every reconciler handles each state in one `switch`. The linter `exhaustive` of
+The generated reconciler of a Kubernetes object handles each state in one
+`switch`. The linter `exhaustive` of
 golangci-lint names a state that a `switch` forgets. golangci-lint leaves out
 generated files, so the reconcilers need this setting in `.golangci.yaml`:
 
@@ -60,6 +61,16 @@ linter in a generated file appears too. A stage with its own file and
 `golangci-lint run --config FILE` keeps the other linters away from generated
 files. A program without such a stage is flagged as
 `forge-lint-missing-exhaustive`.
+
+forge-lint refuses each setting that hides a forgotten state again:
+
+| Place | Refused |
+|---|---|
+| `linters.exclusions` | a path or a rule that leaves out a generated reconciler for `exhaustive` |
+| `linters.settings.exhaustive` | `default-signifies-exhaustive`, `explicit-exhaustive-switch`, `ignore-enum-members`, `ignore-enum-types` and a `check` without `switch` |
+| `issues` | `new`, `new-from-merge-base`, `new-from-patch` and `new-from-rev` |
+| `run` | `issues-exit-code: 0` |
+| arguments of the stage | every command except `run`, and every argument except `--config` and `./...` |
 
 ## Every part of a tool has a case
 
