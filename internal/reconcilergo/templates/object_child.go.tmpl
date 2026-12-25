@@ -1,0 +1,29 @@
+{{$kind := .Object.Kind}}{{$child := .Child}}import (
+	"context"
+	"fmt"
+
+	{{$child.Alias}} "{{$child.Path}}"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"{{.Types}}"
+)
+
+func (r *{{$kind}}Reconciler) reconcile{{$child.Kind}}s(ctx context.Context, object *types.{{$kind}}) (State, error) {
+	wanted, err := r.wanted{{$child.Kind}}s(ctx, object)
+	if err != nil {
+		return stateOf(err), err
+	}
+
+	list := &{{$child.Alias}}.{{$child.Kind}}List{}
+	if err := r.List(ctx, list, client.InNamespace(object.Namespace)); err != nil {
+		return Unknown, fmt.Errorf("listing the objects of the kind {{$child.Kind}}: %w", err)
+	}
+
+	existing := make([]client.Object, 0, len(list.Items))
+	for i := range list.Items {
+		existing = append(existing, &list.Items[i])
+	}
+
+	return reconcileChildren(ctx, r.Client, object, schema.GroupVersionKind{Group: "{{.Object.Group}}", Version: "{{.Object.Version}}", Kind: "{{$kind}}"}, wanted, existing)
+}

@@ -1,0 +1,34 @@
+{{$kind := .Object.Kind}}import (
+	"context"
+	"fmt"
+	"regexp"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"{{.Types}}"
+)
+
+var labelPatternsOf{{$kind}} = []*regexp.Regexp{
+{{range .Patterns}}	regexp.MustCompile({{printf "%#q" .}}),
+{{end}}}
+
+func (r *{{$kind}}Reconciler) reconcileLabels(ctx context.Context, object *types.{{$kind}}) (State, error) {
+	wanted, err := r.wantedLabels(ctx, object)
+	if err != nil {
+		return stateOf(err), err
+	}
+
+	state, labels, err := compareLabels(object.Labels, wanted, labelPatternsOf{{$kind}})
+	if state == Correct || err != nil {
+		return state, err
+	}
+
+	before := object.DeepCopy()
+	object.Labels = labels
+
+	if err := r.Patch(ctx, object, client.MergeFrom(before)); err != nil {
+		return state, fmt.Errorf("writing the labels: %w", err)
+	}
+
+	return state, nil
+}

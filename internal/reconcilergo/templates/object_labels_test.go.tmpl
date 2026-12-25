@@ -1,0 +1,48 @@
+{{$kind := .Object.Kind}}import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/yaml"
+
+	"{{.Types}}"
+)
+
+func TestEveryWantedLabelOf{{$kind}}HasAPattern(t *testing.T) {
+	samples, err := filepath.Glob("testdata/{{.Object.Plural}}/*.yaml")
+	if err != nil || len(samples) == 0 {
+		t.Fatalf("testdata/{{.Object.Plural}} needs at least one {{$kind}} as a YAML file: %v", err)
+	}
+
+	scheme := runtime.NewScheme()
+	if err := types.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+
+	r := &{{$kind}}Reconciler{Client: fake.NewClientBuilder().WithScheme(scheme).Build()}
+
+	for _, sample := range samples {
+		text, err := os.ReadFile(sample)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		object := &types.{{$kind}}{}
+		if err := yaml.UnmarshalStrict(text, object); err != nil {
+			t.Fatalf("%s: %v", sample, err)
+		}
+
+		wanted, err := r.wantedLabels(context.Background(), object)
+		if err != nil && !errors.As(err, &Wait{}) {
+			t.Errorf("%s: %v", sample, err)
+		}
+
+		if _, _, err := compareLabels(nil, wanted, labelPatternsOf{{$kind}}); err != nil {
+			t.Errorf("%s: %v", sample, err)
+		}
+	}
+}

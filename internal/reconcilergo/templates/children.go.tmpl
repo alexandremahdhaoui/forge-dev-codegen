@@ -1,0 +1,122 @@
+import (
+	"context"
+	"fmt"
+	"reflect"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+)
+
+func reconcileChildren[Wanted runtime.ApplyConfiguration](ctx context.Context, c client.Client, owner client.Object, ownerKind schema.GroupVersionKind, wanted []Wanted, existing []client.Object) (State, error) {
+	fieldOwner := client.FieldOwner(ownerKind.Group + "/" + ownerKind.Kind)
+	controls := true
+	reference := metav1.OwnerReference{APIVersion: ownerKind.GroupVersion().String(), Kind: ownerKind.Kind, Name: owner.GetName(), UID: owner.GetUID(), Controller: &controls}
+
+	rest := map[string]client.Object{}
+	for _, one := range existing {
+		rest[one.GetName()] = one
+	}
+
+	for _, one := range wanted {
+		fields, err := runtime.DefaultUnstructuredConverter.ToUnstructured(one)
+		if err != nil {
+			return Unknown, fmt.Errorf("reading a wanted child: %w", err)
+		}
+
+		child := &unstructured.Unstructured{Object: fields}
+		if child.GetName() == "" {
+			return Unknown, fmt.Errorf("a wanted %s has no name", child.GetKind())
+		}
+
+		child.SetNamespace(owner.GetNamespace())
+		child.SetOwnerReferences([]metav1.OwnerReference{reference})
+
+		current, found := rest[child.GetName()]
+		delete(rest, child.GetName())
+
+		state := Missing
+
+		if found {
+			if !metav1.IsControlledBy(current, owner) {
+				return Unknown, fmt.Errorf("the %s %s exists and does not belong to the %s %s", child.GetKind(), child.GetName(), ownerKind.Kind, owner.GetName())
+			}
+
+			child.SetUID(current.GetUID())
+
+			same, err := applyChangesNothing(ctx, c, fieldOwner, child.DeepCopy(), current)
+			if err != nil {
+				return Unknown, fmt.Errorf("comparing the %s %s: %w", child.GetKind(), child.GetName(), err)
+			}
+
+			if same {
+				continue
+			}
+
+			state = Outdated
+		}
+
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(child.Object, one); err != nil {
+			return Unknown, fmt.Errorf("preparing the %s %s: %w", child.GetKind(), child.GetName(), err)
+		}
+
+		if err := c.Apply(ctx, one, fieldOwner, client.ForceOwnership); err != nil {
+			return state, fmt.Errorf("applying the %s %s: %w", child.GetKind(), child.GetName(), err)
+		}
+
+		return state, nil
+	}
+
+	for name, one := range rest {
+		if !metav1.IsControlledBy(one, owner) || one.GetDeletionTimestamp() != nil {
+			continue
+		}
+
+		uid := one.GetUID()
+		if err := c.Delete(ctx, one, client.Preconditions{UID: &uid}); client.IgnoreNotFound(err) != nil {
+			return Unwanted, fmt.Errorf("deleting %s: %w", name, err)
+		}
+
+		return Unwanted, nil
+	}
+
+	return Correct, nil
+}
+
+func applyChangesNothing(ctx context.Context, c client.Client, fieldOwner client.FieldOwner, wanted *unstructured.Unstructured, current client.Object) (bool, error) {
+	if err := c.Apply(ctx, client.ApplyConfigurationFromUnstructured(wanted), fieldOwner, client.ForceOwnership, client.DryRunAll, client.DisableReadYourWritesConsistency); err != nil {
+		return false, fmt.Errorf("trying to apply: %w", err)
+	}
+
+	applied := reflect.New(reflect.TypeOf(current).Elem()).Interface()
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(wanted.Object, applied); err != nil {
+		return false, fmt.Errorf("reading the answer: %w", err)
+	}
+
+	after, err := fieldsToCompare(applied)
+	if err != nil {
+		return false, err
+	}
+
+	before, err := fieldsToCompare(current)
+	if err != nil {
+		return false, err
+	}
+
+	return reflect.DeepEqual(before, after), nil
+}
+
+func fieldsToCompare(object any) (map[string]any, error) {
+	fields, err := runtime.DefaultUnstructuredConverter.ToUnstructured(object)
+	if err != nil {
+		return nil, fmt.Errorf("reading the fields of %T: %w", object, err)
+	}
+
+	for _, field := range [][]string{{"{{"}}"apiVersion"}, {"kind"}, {"status"}, {"metadata", "generation"}, {"metadata", "managedFields"}, {"metadata", "resourceVersion"}} {
+		unstructured.RemoveNestedField(fields, field...)
+	}
+
+	return fields, nil
+}

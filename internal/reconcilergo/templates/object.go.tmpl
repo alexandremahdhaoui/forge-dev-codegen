@@ -1,0 +1,80 @@
+{{$kind := .Object.Kind}}import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/go-logr/logr"
+{{range .Children}}	{{.Alias}} "{{.Path}}"
+{{end}}	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+
+	"{{.Types}}"
+)
+
+// +kubebuilder:rbac:groups={{.Object.Group}},resources={{.Object.Plural}},verbs=get;list;watch{{if .HasLabels}};patch{{end}}
+// +kubebuilder:rbac:groups={{.Object.Group}},resources={{.Object.Plural}}/status,verbs=patch
+{{range .Children}}// +kubebuilder:rbac:groups={{or .Group `""`}},resources={{.Plural}},verbs=get;list;watch;create;patch;delete
+{{end}}
+type {{$kind}}Reconciler struct {
+	client.Client
+	Log logr.Logger
+}
+
+func (r *{{$kind}}Reconciler) SetupWithManager(m ctrl.Manager) error {
+	c, err := clientThatReadsItsOwnWrites(m)
+	if err != nil {
+		return err
+	}
+
+	r.Client = c
+
+	if err := ctrl.NewControllerManagedBy(m).
+		For(&types.{{$kind}}{}, builder.WithPredicates(predicate.Or[client.Object](predicate.GenerationChangedPredicate{}{{if .HasLabels}}, predicate.LabelChangedPredicate{}{{end}}))).
+{{range .Children}}		Owns(&{{.Alias}}.{{.Kind}}{}).
+{{end}}		Complete(r); err != nil {
+		return fmt.Errorf("adding the reconciler of {{$kind}}: %w", err)
+	}
+
+	return nil
+}
+
+func (r *{{$kind}}Reconciler) Reconcile(ctx context.Context, request ctrl.Request) (ctrl.Result, error) {
+	object := &types.{{$kind}}{}
+	if err := r.Get(ctx, request.NamespacedName, object); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+
+	if !object.DeletionTimestamp.IsZero() {
+		return ctrl.Result{}, nil
+	}
+
+	for _, managed := range []struct {
+		name      string
+		reconcile func(context.Context, *types.{{$kind}}) (State, error)
+	}{
+{{if .HasLabels}}		{"labels", r.reconcileLabels},
+{{end}}{{range .Children}}		{"{{.Kind}}", r.reconcile{{.Kind}}s},
+{{end}}	} {
+		state, err := managed.reconcile(ctx, object)
+		states.WithLabelValues("{{$kind}}", managed.name, string(state)).Inc()
+
+		switch state {
+		case Correct:
+			continue
+		case Missing, Outdated, Unwanted:
+			if err == nil {
+				r.Log.Info("Repaired", "object", request.NamespacedName, "manages", managed.name, "state", state)
+				return ctrl.Result{}, nil
+			}
+		case Waiting, Unknown:
+		default:
+			err = errors.Join(err, fmt.Errorf("unexpected state %q", state))
+		}
+
+		return report(ctx, r.Client, object, &object.Status.Conditions, state, fmt.Errorf("%s: %w", managed.name, err))
+	}
+
+	return report(ctx, r.Client, object, &object.Status.Conditions, Correct, nil)
+}

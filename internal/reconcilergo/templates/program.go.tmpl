@@ -1,0 +1,45 @@
+{{$name := .Name}}import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"{{.Types}}"
+)
+
+type {{$name}}Reconciler struct {
+	*{{$name}}
+{{range .Watches}}	{{title .Name}} <-chan types.{{.Type}}
+{{end}}	Log *slog.Logger
+
+	mu sync.Mutex
+}
+
+func (r *{{$name}}Reconciler) Start(ctx context.Context) {
+	run := make(chan struct{}, 1)
+	run <- struct{}{}
+
+	inputs := sync.WaitGroup{}
+	defer inputs.Wait()
+
+{{range .Watches}}	inputs.Go(func() { startRuns(ctx, &r.mu, run, r.{{title .Name}}, r.{{.Name}}Arrived) })
+{{end}}
+	repeat(ctx, run, r.Log, "{{$name}}", r.Reconcile)
+}
+
+func (r *{{$name}}Reconciler) Reconcile(ctx context.Context) (time.Duration, error) {
+	r.mu.Lock()
+	wanted, err := r.wanted{{.Value}}()
+	r.mu.Unlock()
+
+	if err != nil {
+		return report(r.Log, "{{$name}}", "{{.Value}}", stateOf(err), err)
+	}
+
+	if err := r.write{{.Value}}(ctx, wanted); err != nil {
+		return report(r.Log, "{{$name}}", "{{.Value}}", Outdated, fmt.Errorf("writing {{.Value}}: %w", err))
+	}
+
+	return report(r.Log, "{{$name}}", "{{.Value}}", Correct, nil)
+}
