@@ -19,6 +19,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 )
 
@@ -286,13 +287,12 @@ func RefusalFromMap(m map[string]interface{}) (*Refusal, error) {
 	}
 	// Parse path
 	if v, ok := m["path"]; ok && v != nil {
-		if arr, ok := v.([]interface{}); ok {
-			s.Path = make([]interface{}, 0, len(arr))
-			for _, item := range arr {
-				s.Path = append(s.Path, item.(interface{}))
-			}
-		} else {
-			return nil, fmt.Errorf("field path: expected array, got %T", v)
+		written, err := json.Marshal(v)
+		if err != nil {
+			return nil, fmt.Errorf("field path: %w", err)
+		}
+		if err := json.Unmarshal(written, &s.Path); err != nil {
+			return nil, fmt.Errorf("field path: %w", err)
 		}
 	}
 	return s, nil
