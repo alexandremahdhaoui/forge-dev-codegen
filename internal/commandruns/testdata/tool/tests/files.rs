@@ -513,7 +513,7 @@ fn a_program_that_does_not_exist_is_refused_before_any_file_is_written() {
     command.env("PATH", "/nowhere");
     let output = finish(command);
     assert_eq!(code(&output), REFUSED, "{}", text(&output));
-    assert!(text(&output).contains("sh is no program in the directories of PATH"), "{}", text(&output));
+    assert!(text(&output).contains("cannot run sh: program not found in PATH"), "{}", text(&output));
     assert_eq!(sandbox.everything(), before);
     println!("REPORT missing program refused: 1");
     sandbox.delete();

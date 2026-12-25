@@ -126,11 +126,11 @@ use crate::port::failure::Cause;
 
 #[derive(Debug, thiserror::Error)]
 pub enum {{ .Trait }}Error {
-{{- $snake := .Snake }}
 {{- range .Failures }}
-    #[error("calling the tool {tool} of the {{ $snake }} port")]
+    #[error("calling the tool {tool} of {program}")]
     {{ . }} {
         tool: &'static str,
+        program: String,
         #[source]
         source: Cause,
     },
@@ -149,8 +149,9 @@ pub trait {{ .Trait }}: Send + Sync {
 {{- define "adapter" -}}
 {{ .Header }}
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use crate::adapter::run_names::quoted_path;
 use crate::adapter::tool_calls::{self, Failure};
 use crate::port::{{ .Snake }}::{{ "{" }}{{ .Trait }}, {{ .Trait }}Error{{ "}" }};
 
@@ -170,11 +171,13 @@ impl {{ .Struct }} {
     }
 }
 
-fn failed(tool: &'static str) -> impl FnOnce(Failure) -> {{ .Trait }}Error {
+fn failed(program: &Path, tool: &'static str) -> impl FnOnce(Failure) -> {{ .Trait }}Error {
+    let program = quoted_path(program);
+
     move |failure| match failure {
 {{- $trait := .Trait }}
 {{- range .Failures }}
-        Failure::{{ . }}(source) => {{ $trait }}Error::{{ . }} { tool, source },
+        Failure::{{ . }}(source) => {{ $trait }}Error::{{ . }} { tool, program, source },
 {{- end }}
     }
 }
@@ -191,7 +194,7 @@ impl {{ .Trait }} for {{ .Struct }} {
         ]);
         tool_calls::call(&self.program, {{ .Tool }}, input)
             {{ .Reads }}
-            .map_err(self::failed({{ .Tool }}))
+            .map_err(self::failed(&self.program, {{ .Tool }}))
     }
 {{- end }}
 }

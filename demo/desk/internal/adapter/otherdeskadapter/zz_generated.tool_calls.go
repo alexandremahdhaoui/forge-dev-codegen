@@ -58,8 +58,9 @@ var errTooSlow = errors.New("the time is over")
 type jsonObject map[string]json.RawMessage
 
 type toolAnswer struct {
-	tool   string
-	fields jsonObject
+	tool    string
+	program string
+	fields  jsonObject
 }
 
 type outputLine struct {
@@ -102,7 +103,7 @@ func callTool(ctx context.Context, program, tool string, input map[string]any) (
 	}
 
 	if reason == "" {
-		answer := toolAnswer{tool: tool, fields: result}
+		answer := toolAnswer{tool: tool, program: c.program, fields: result}
 
 		switch mark := string(result["isError"]); mark {
 		case "", "null", "false":
@@ -164,14 +165,14 @@ func refuseAMissingProgram(program string) error {
 	case err == nil:
 		return nil
 	case isAPath:
-		return fmt.Errorf("%s is no file that you may start", texts.Quoted(program))
+		return fmt.Errorf("cannot run %s: file not found or not executable", texts.Quoted(program))
 	default:
-		return fmt.Errorf("%s is no program in the directories of PATH", texts.Quoted(program))
+		return fmt.Errorf("cannot run %s: program not found in PATH", texts.Quoted(program))
 	}
 }
 
 func (c *conversation) failed(failure OtherDeskFailure, cause error) error {
-	return &OtherDeskError{Failure: failure, Tool: c.tool, Cause: cause}
+	return &OtherDeskError{Failure: failure, Tool: c.tool, Program: c.program, Cause: cause}
 }
 
 func (c *conversation) greet(ctx context.Context) (string, error) {
@@ -477,7 +478,7 @@ func lastWordsOf(stderr io.Reader) <-chan string {
 }
 
 func (a toolAnswer) wrong(cause error) error {
-	return &OtherDeskError{Failure: OtherDeskWrongAnswer, Tool: a.tool, Cause: fmt.Errorf("reading the answer of the tool %s: %w", a.tool, cause)}
+	return &OtherDeskError{Failure: OtherDeskWrongAnswer, Tool: a.tool, Program: a.program, Cause: fmt.Errorf("reading the answer of the tool %s: %w", a.tool, cause)}
 }
 
 func (a toolAnswer) parts() (joined string, all, others int) {
