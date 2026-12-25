@@ -37,7 +37,7 @@ write_adds_another_title_to_the_list:
     - --title=friday
     - --force
   expect:
-    stdout: "create {memoDir}/friday.txt\n  + call the bank\n  + tags: \n  + token: hidden\nchange {memoDir}/list.txt\n  + 1 line is hidden, because the command reads a secret\nDone\n"
+    stdout: "create {memoDir}/friday.txt\n  + call the bank\n  + tags: \n  + token: hidden\nchange {memoDir}/list.txt\n  + 1 line is not shown because it may contain a secret\nDone\n"
     files:
       memoDir/friday.txt: "call the bank\ntags: \ntoken: blue-key\n"
       memoDir/list.txt: "today\nfriday\n"
@@ -69,7 +69,7 @@ a_no_keeps_the_first_memo:
   stdin: "n\n"
   expect:
     exit: 1
-    stdout: "change {memoDir}/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + 1 line is hidden, because the command reads a secret\nPerform this change? [y/N] "
+    stdout: "change {memoDir}/today.txt\n  - 1 line is not shown because it may contain a secret\n  + 1 line is not shown because it may contain a secret\nPerform this change? [y/N] "
     stderr: "memo: Canceled, nothing was changed\n"
 an_answer_that_is_no_yes_keeps_the_first_memo:
   after: write_creates_the_memo_and_the_list
@@ -82,7 +82,7 @@ an_answer_that_is_no_yes_keeps_the_first_memo:
   stdin: "maybe\n"
   expect:
     exit: 1
-    stdout: "change {memoDir}/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + 1 line is hidden, because the command reads a secret\nPerform this change? [y/N] "
+    stdout: "change {memoDir}/today.txt\n  - 1 line is not shown because it may contain a secret\n  + 1 line is not shown because it may contain a secret\nPerform this change? [y/N] "
     stderr: "memo: Canceled, nothing was changed\n"
 write_refuses_a_memo_without_a_text:
   run:

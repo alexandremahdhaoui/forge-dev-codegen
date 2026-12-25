@@ -167,11 +167,11 @@ const MOST_COMPARED_PAIRS: usize = 1_000_000;
 fn hidden_lines(sign: char, count: usize) -> Option<String> {
     let lines = match count {
         0 => return None,
-        1 => "1 line is".to_string(),
-        _ => format!("{count} lines are"),
+        1 => "1 line is not shown because it".to_string(),
+        _ => format!("{count} lines are not shown because they"),
     };
 
-    Some(format!("  {sign} {lines} hidden, because the command reads a secret"))
+    Some(format!("  {sign} {lines} may contain a secret"))
 }
 
 fn same_lines(before: &[String], after: &[String]) -> (Vec<(usize, usize)>, bool) {

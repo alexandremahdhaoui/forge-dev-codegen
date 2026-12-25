@@ -364,7 +364,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		m.run(t, "", first...).check(t, 0, "Nothing to do\n", "")
 		m.run(t, "", "write", "--force", "--mood=loud", "--text", "buy bread", "--tags", "shop").check(t, 0,
-			"change HOME/memos/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + 1 line is hidden, because the command reads a secret\nDone\n", "")
+			"change HOME/memos/today.txt\n  - 1 line is not shown because it may contain a secret\n  + 1 line is not shown because it may contain a secret\nDone\n", "")
 		m.run(t, "", "show").check(t, 0, "BUY BREAD\ntags: shop\ntoken: "+memoToken+"\n", "")
 	})
 
@@ -410,17 +410,17 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.env = []string{"MEMO_TEXT=from the variable", "MEMO_TAGS=c,d"}
 		m.run(t, "", "preview", "--title=new").check(t, 0,
 			"create HOME/other/new.txt\n  + from the variable\n  + tags: c d\n  + token: hidden\n"+
-				"change HOME/other/list.txt\n  + 1 line is hidden, because the command reads a secret\n", "")
+				"change HOME/other/list.txt\n  + 1 line is not shown because it may contain a secret\n", "")
 		m.run(t, "", "preview", "--title=new", "--text=from the flag", "--tags=c", "--tags=d").check(t, 0,
 			"create HOME/other/new.txt\n  + from the flag\n  + tags: c d\n  + token: hidden\n"+
-				"change HOME/other/list.txt\n  + 1 line is hidden, because the command reads a secret\n", "")
+				"change HOME/other/list.txt\n  + 1 line is not shown because it may contain a secret\n", "")
 	})
 
 	t.Run("the list never shows the old secret of a file", func(t *testing.T) {
 		m := tool.inNewHome(t)
 		m.keep(t, "today.txt", "buy bread\ntags: shop\ntoken: old-secret\n")
 		m.run(t, "", append([]string{"preview"}, words...)...).check(t, 0,
-			"change HOME/memos/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + 1 line is hidden, because the command reads a secret\n"+
+			"change HOME/memos/today.txt\n  - 1 line is not shown because it may contain a secret\n  + 1 line is not shown because it may contain a secret\n"+
 				"create HOME/memos/list.txt\n  + today\n", "")
 	})
 
@@ -532,7 +532,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m := tool.inNewHome(t)
 		write(t, m.home, ".config/memo/config.yaml", "memoDir: "+m.home+"/other\nmemoStore: disk\n")
 
-		const hidden = "memo: building MemoStore: the value names no adapter and is hidden, the adapters are memo_memory, memo_sqlite\n"
+		const hidden = "memo: building MemoStore: unknown adapter, expected memo_memory, memo_sqlite. The value is not shown because it may contain a secret\n"
 
 		m.run(t, "", "show").check(t, 1, "", hidden)
 		m.run(t, "", "show", "--memo-store=typed-secret").check(t, 1, "", hidden)
@@ -709,7 +709,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m := tool.inNewHome(t)
 
 		const hidden = "memo: binding the rest driver, which reads --rest-addr, MEMO_REST_ADDR or the config file: " +
-			"binding the http driver to an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080: "
+			"binding the http driver to an address that is not shown because it may contain a secret, expected an IP address with a port like 127.0.0.1:8080: "
 
 		for _, words := range [][]string{{"serve", "--rest-addr=typed-secret"}, {"serve"}} {
 			if got := m.run(t, "", words...); got.code != 1 || !strings.HasPrefix(got.err, hidden) || strings.Contains(got.err, "typed-secret") {
@@ -793,14 +793,16 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 
 	const (
 		list    = "change a.txt\n  - old\n  + new\n"
-		oldLine = "  - 1 line is hidden, because the command reads a secret\n"
-		newLine = "  + 1 line is hidden, because the command reads a secret\n"
+		oldLine = "  - 1 line is not shown because it may contain a secret\n"
+		newLine = "  + 1 line is not shown because it may contain a secret\n"
 		inexact = "  the file has too many repeated lines for an exact comparison\n"
 		endings = "  2 equal lines get another line ending\n"
 	)
 
-	twoOldLines := strings.Replace(oldLine, "1 line is", "2 lines are", 1)
-	twoNewLines := strings.Replace(newLine, "1 line is", "2 lines are", 1)
+	several := func(count, text string) string {
+		return strings.ReplaceAll(text, "1 line is not shown because it", count+" lines are not shown because they")
+	}
+	twoOldLines, twoNewLines := several("2", oldLine), several("2", newLine)
 
 	for name, test := range map[string]struct {
 		words     []string
@@ -820,7 +822,7 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 		"an old secret between two changes":  {[]string{"preview", "no secret entry", "around", "changed-around"}, 0, "change a.txt\n" + twoOldLines + twoNewLines, ""},
 		"an old secret in a changed line":    {[]string{"preview", "no secret entry", "json", "longer-json"}, 0, "change a.txt\n" + oldLine + twoNewLines, ""},
 		"a new file of a secret command":     {[]string{"preview", "no secret entry", "missing", "new"}, 0, "change a.txt\n  + same\n  + new\n  + same\n", ""},
-		"a renamed file of a secret command": {[]string{"preview", "no secret entry", "missing", "json", "history"}, 0, "change a.txt\n" + strings.Replace(newLine, "1 line is", "3 lines are", 1), ""},
+		"a renamed file of a secret command": {[]string{"preview", "no secret entry", "missing", "json", "history"}, 0, "change a.txt\n" + several("3", newLine), ""},
 		"a renamed file without a secret":    {[]string{"preview", "quiet", "missing", "new", "history"}, 0, "change a.txt\n  + same\n  + new\n  + same\n", ""},
 		"an equal line between two changes":  {[]string{"preview", "quiet", "around", "changed-around"}, 0, "change a.txt\n  - a\n  + A\n  - b\n  + B\n", ""},
 		"an old line twice and a new once":   {[]string{"preview", "quiet", "twice", "once"}, 0, "change a.txt\n  - 1\n  + 4\n  - 2\n  - x\n  - 3\n  + 5\n", ""},
@@ -833,7 +835,7 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 		"more repeated lines than allowed in a secret command": {
 			[]string{"preview", "no secret entry", "many", "changed-many"},
 			0,
-			"change a.txt\n" + inexact + strings.Replace(oldLine+newLine, "1 line is", "1003 lines are", 2), "",
+			"change a.txt\n" + inexact + several("1003", oldLine+newLine), "",
 		},
 		"equal lines with other line endings": {[]string{"preview", "quiet", "mixed", "mixed-elsewhere"}, 0, "change a.txt\n  - c\n  + X\n" + endings, ""},
 		"line endings of a secret command":    {[]string{"preview", "no secret entry", "mixed", "mixed-elsewhere"}, 0, "change a.txt\n" + oldLine + newLine + endings, ""},

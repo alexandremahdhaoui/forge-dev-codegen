@@ -311,7 +311,7 @@ func buildBorrow(ctx context.Context, arguments []string) (*clidriver.BorrowDriv
 	case "other_desk_system":
 		otherDeskPort, err = otherdeskadapter.NewSystem(ctx, otherdeskadapter.SystemConfig{Desk: config.OtherDeskSystemDesk})
 	default:
-		err = fmt.Errorf("the value names no adapter and is hidden, the adapters are other_desk_system")
+		err = fmt.Errorf("unknown adapter, expected other_desk_system. The value is not shown because it may contain a secret")
 	}
 
 	if err != nil {
@@ -358,7 +358,7 @@ func buildLines(ctx context.Context, arguments []string) (*clidriver.LinesDriver
 	case "clock_system":
 		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{})
 	default:
-		err = fmt.Errorf("the value names no adapter and is hidden, the adapters are clock_fixed, clock_system")
+		err = fmt.Errorf("unknown adapter, expected clock_fixed, clock_system. The value is not shown because it may contain a secret")
 	}
 
 	if err != nil {
@@ -406,7 +406,7 @@ func buildOpen(ctx context.Context, arguments []string) (*clidriver.DriverOfChan
 	case "clock_system":
 		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{})
 	default:
-		err = fmt.Errorf("the value names no adapter and is hidden, the adapters are clock_fixed, clock_system")
+		err = fmt.Errorf("unknown adapter, expected clock_fixed, clock_system. The value is not shown because it may contain a secret")
 	}
 
 	if err != nil {
@@ -454,7 +454,7 @@ func buildPreview(ctx context.Context, arguments []string) (*clidriver.DriverOfC
 	case "clock_system":
 		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{})
 	default:
-		err = fmt.Errorf("the value names no adapter and is hidden, the adapters are clock_fixed, clock_system")
+		err = fmt.Errorf("unknown adapter, expected clock_fixed, clock_system. The value is not shown because it may contain a secret")
 	}
 
 	if err != nil {
@@ -502,7 +502,7 @@ func buildShow(ctx context.Context, arguments []string) (*clidriver.ShowDriver, 
 	case "clock_system":
 		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{})
 	default:
-		err = fmt.Errorf("the value names no adapter and is hidden, the adapters are clock_fixed, clock_system")
+		err = fmt.Errorf("unknown adapter, expected clock_fixed, clock_system. The value is not shown because it may contain a secret")
 	}
 
 	if err != nil {
@@ -550,7 +550,7 @@ func buildWrite(ctx context.Context, arguments []string) (*clidriver.DriverOfCha
 	case "clock_system":
 		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{})
 	default:
-		err = fmt.Errorf("the value names no adapter and is hidden, the adapters are clock_fixed, clock_system")
+		err = fmt.Errorf("unknown adapter, expected clock_fixed, clock_system. The value is not shown because it may contain a secret")
 	}
 
 	if err != nil {

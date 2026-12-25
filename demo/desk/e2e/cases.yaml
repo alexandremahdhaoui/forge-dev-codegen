@@ -57,7 +57,7 @@ a_no_keeps_the_note:
   stdin: "n\n"
   expect:
     exit: 1
-    stdout: "change {noteDir}/mail.txt\n  - 1 line is hidden, because the command reads a secret\n  + 1 line is hidden, because the command reads a secret\nPerform this change? [y/N] "
+    stdout: "change {noteDir}/mail.txt\n  - 1 line is not shown because it may contain a secret\n  + 1 line is not shown because it may contain a secret\nPerform this change? [y/N] "
     stderr: "desk: Canceled, nothing was changed\n"
 write_refuses_a_note_without_a_text:
   run:

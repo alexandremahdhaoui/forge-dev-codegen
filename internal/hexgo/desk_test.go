@@ -64,7 +64,7 @@ func TestTheDemoDeskChangesFilesOnlyAfterAYes(t *testing.T) {
 		{words: write, stdout: "Nothing to do\n"},
 		{
 			words:  "write a --force --clock=clock_fixed --text=bye --pin=" + secretPin,
-			stdout: "change HOME/notes/a.txt\n  - 6 lines are hidden, because the command reads a secret\n  + 4 lines are hidden, because the command reads a secret\nDone\n",
+			stdout: "change HOME/notes/a.txt\n  - 6 lines are not shown because they may contain a secret\n  + 4 lines are not shown because they may contain a secret\nDone\n",
 		},
 		{words: "show a", stdout: "a is calm with 1\n"},
 		{words: "lines a", stdout: "1: written: " + time + "\n2: mood: calm\n3: importance: 1\n4: remind: 90000\n5: pin: " + secretPin + "\n6: tags: \n7: bye\n", code: 3},

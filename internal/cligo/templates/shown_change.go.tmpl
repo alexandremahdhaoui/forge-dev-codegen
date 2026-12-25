@@ -179,9 +179,9 @@ func hiddenLines(sign string, count int) []string {
 	case 0:
 		return nil
 	case 1:
-		return []string{"  " + sign + " 1 line is hidden, because the command reads a secret"}
+		return []string{"  " + sign + " 1 line is not shown because it may contain a secret"}
 	default:
-		return []string{fmt.Sprintf("  %s %d lines are hidden, because the command reads a secret", sign, count)}
+		return []string{fmt.Sprintf("  %s %d lines are not shown because they may contain a secret", sign, count)}
 	}
 }
 

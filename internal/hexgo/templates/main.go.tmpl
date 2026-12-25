@@ -141,7 +141,7 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 		{{ $port.Var }}, err = {{ .Package }}.New{{ .New }}(ctx, {{ .Package }}.{{ .New }}Config{ {{- template "assignments" .Fields }}})
 {{- end }}
 	default:
-		err = fmt.Errorf("the value names no adapter and is hidden, the adapters are {{ .Names }}")
+		err = fmt.Errorf("unknown adapter, expected {{ .Names }}. The value is not shown because it may contain a secret")
 	}
 
 	if err != nil {

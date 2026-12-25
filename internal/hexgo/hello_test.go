@@ -105,7 +105,7 @@ func TestAPersonAndAnAgentCallTheSameCommand(t *testing.T) {
 		"wave":                 {stderr: `hello: unknown command "wave", see --help` + "\n", code: 2},
 		"--version":            {stdout: "hello 0.1.0\n"},
 		"greet Ada --machine=machine_robot": {
-			stderr: "hello: building Machine: the value names no adapter and is hidden, the adapters are machine_system\n", code: 1,
+			stderr: "hello: building Machine: unknown adapter, expected machine_system. The value is not shown because it may contain a secret\n", code: 1,
 		},
 	} {
 		stdout, stderr, code := play(t, bin, home, "", strings.Fields(words)...)

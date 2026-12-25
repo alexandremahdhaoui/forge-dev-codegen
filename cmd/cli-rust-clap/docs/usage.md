@@ -429,7 +429,9 @@ features of each layer.
 
 A changing command prints its list, asks once and performs the list. A no or
 a missing answer changes nothing and returns exit code 1. A command with
-`preview` prints the list of the other command and changes nothing.
+`preview` prints the list of the other command and changes nothing. Ctrl+C at the
+question ends the program without a message and changes nothing, and after a
+Ctrl+C during the changes the next command that changes something undoes them.
 
 ```
 create /home/me/memos/today.txt
@@ -456,8 +458,8 @@ new lines.
 
 ```
 change /home/me/memos/today.txt
-  - 1 line is hidden, because the command reads a secret
-  + 2 lines are hidden, because the command reads a secret
+  - 1 line is not shown because it may contain a secret
+  + 2 lines are not shown because they may contain a secret
 ```
 
 A file that `gitMoveBranch` replaces takes its content from a commit, and an old
