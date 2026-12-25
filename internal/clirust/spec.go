@@ -203,6 +203,8 @@ func (c *command) bind(program controllers.Spec) error {
 		return fmt.Errorf("%s needs a subject, and a command has no ticket", c.Calls)
 	case method.Stream != "":
 		return fmt.Errorf("%s answers a stream, and a command prints one finished answer", c.Calls)
+	case method.Answer != nil && method.Answer.Kind == controllers.Boolean:
+		return fmt.Errorf("%s answers boolean, and print shows the fields of an answer, answer a name below types", c.Calls)
 	case method.Answer == nil && c.Print != "":
 		return fmt.Errorf("it carries print, and %s answers nothing", c.Calls)
 	case method.Answer != nil && c.Print == "":

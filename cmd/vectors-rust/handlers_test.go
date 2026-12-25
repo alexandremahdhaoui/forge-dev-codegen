@@ -18,6 +18,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -50,6 +51,10 @@ func TestTheDocumentDecidesBetweenTheVectorsOfAServiceAndTheCasesOfATool(t *test
 
 		if len(out.Files) != 1 || out.Files[0].Path != want {
 			t.Fatalf("got the files %+v, want %s", out.Files, want)
+		}
+
+		if !slices.Contains(out.Reads, "../controllers.yaml") {
+			t.Errorf("a change in controllers.yaml does not build %s again, the list holds %q", want, out.Reads)
 		}
 	}
 }

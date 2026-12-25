@@ -7,6 +7,7 @@ edition = "2021"
 arboard = { version = "3", optional = true }
 axum = { version = "0.8", optional = true }
 rusqlite = { version = "0.40", optional = true }
+rust-lsp-common = { version = "0.1", optional = true }
 tokio = { version = "1", optional = true }
 
 [features]
@@ -16,5 +17,5 @@ layer-port = ["layer-types"]
 layer-controller-port = ["layer-types"]
 layer-controller = ["layer-port", "layer-controller-port"]
 layer-adapter = ["layer-port", "dep:arboard", "dep:rusqlite"]
-layer-driver = ["layer-controller-port", "dep:axum", "dep:tokio"]
+layer-driver = ["layer-controller-port", "dep:axum", "dep:rust-lsp-common", "dep:tokio"]
 layer-main = ["layer-adapter", "layer-controller", "layer-driver"]

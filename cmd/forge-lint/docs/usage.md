@@ -57,6 +57,21 @@ In a Rust repo with a command cell of `cli-rust-clap`, forge-lint compares
 | entry of `errors` | a run that fails with this message |
 | port that changes something | a successful run of the same command with a line of the output that starts with the words of the change |
 
+A language server of `lsp-rust` needs a case for each event and each action of
+`lsp.yaml`. The steps stand below the key `editor` of the case, and a step counts
+only for the kind of file that the step opened.
+
+| Part of `lsp.yaml` | Step that proves the part |
+|---|---|
+| `match` | `open` with a file that fits no pattern in `files` |
+| `check` | `open` or `change` with a finding of the method |
+| `checkOnSave` | `save` with a finding of the method |
+| `names` | an unknown name, an offer or a jump |
+| action | `act` with the name of the action and with `opens` |
+
+A finding of the method has a rule that the server itself never uses, such as
+`price`. The server itself uses rules such as `unknown-key` and `wrong-type`.
+
 A case of one command proves nothing for another command. A run of a command
 with `preview` counts for the parameters of the command that it previews. A
 parameter that no command lists needs one case of any command.

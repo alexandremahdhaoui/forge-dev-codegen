@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cellreads"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/chartgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 )
@@ -46,7 +47,12 @@ func NewHandlers() Handlers {
 				out = append(out, GeneratedFile{Path: f.Path, Content: f.Content})
 			}
 
-			return &GenerateOutput{Files: out}, nil
+			reads, err := cellreads.OfChart(input.SrcDir)
+			if err != nil {
+				return nil, fmt.Errorf("emitting the chart of %q: %w", input.Name, err)
+			}
+
+			return &GenerateOutput{Files: out, Reads: reads}, nil
 		},
 	}
 }

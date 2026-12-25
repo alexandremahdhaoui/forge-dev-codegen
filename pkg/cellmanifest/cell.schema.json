@@ -112,6 +112,7 @@
         "type": { "$ref": "#/$defs/rustIdent" },
         "module": { "$ref": "#/$defs/modulePath" },
         "protocol": { "type": "string", "enum": ["TCP", "UDP"] },
+        "command": { "type": "string", "enum": ["lsp"] },
         "calls": {
           "type": "array",
           "minItems": 1,

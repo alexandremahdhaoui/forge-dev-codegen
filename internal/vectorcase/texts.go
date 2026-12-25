@@ -178,12 +178,19 @@ func lineOf(name, held *document.Node, message string) int {
 	section, _, _ := strings.Cut(message, " ")
 
 	for _, part := range strings.Split(strings.TrimSuffix(section, ":"), ".") {
-		key, value := entryOf(held, part)
+		name, entry, isEntry := strings.Cut(strings.TrimSuffix(part, "]"), "[")
+
+		key, value := entryOf(held, name)
 		if key == nil {
 			break
 		}
 
 		line, held = key.Line, value
+
+		if at, err := strconv.Atoi(entry); isEntry && err == nil && at < len(held.Content) {
+			held = held.Content[at]
+			line = held.Line
+		}
 	}
 
 	for _, found := range scalarsOf(held, "") {

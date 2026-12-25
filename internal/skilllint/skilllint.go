@@ -30,6 +30,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/lsprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 )
@@ -56,6 +57,11 @@ var readers = map[string]func(doc []byte, program *controllers.Spec) error{
 	"controllers.yaml": func(doc []byte, program *controllers.Spec) error {
 		read, err := controllers.Parse(doc)
 		*program = read
+
+		return err
+	},
+	"lsp.yaml": func(doc []byte, _ *controllers.Spec) error {
+		_, err := lsprust.KindsOf(doc)
 
 		return err
 	},

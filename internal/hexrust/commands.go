@@ -63,6 +63,8 @@ type commandPlan struct {
 	Changes     string
 	Preview     bool
 	Serve       bool
+	Server      string
+	Checks      bool
 }
 
 type flagPlan struct {
@@ -198,6 +200,10 @@ func planTool(p *plan, w *writer, wiring Wiring) error {
 		p.Tool.Commands = append(p.Tool.Commands, c)
 	}
 
+	if err := planLanguageServers(p, w, wiring, imports); err != nil {
+		return err
+	}
+
 	if len(p.Drivers) > 0 {
 		p.Tool.Commands = append(p.Tool.Commands, commandPlan{
 			Name: ServeCommand, Fn: "run_serve", Serve: true, About: "Start the servers",
@@ -270,20 +276,26 @@ func planCommand(p *plan, w *writer, declared cellmanifest.Command, wiring Wirin
 		c.Changes = changesImplementation(controller.Name, method.Name)
 	}
 
+	err = planControllersOf(&c, p, w, map[string]bool{controller.Snake + "_controller": method.Changes}, wiring, imports)
+
+	return c, err
+}
+
+func planControllersOf(c *commandPlan, p *plan, w *writer, changesOf map[string]bool, wiring Wiring, imports map[string]bool) error {
 	own := plan{Crate: p.Crate}
-	planControllers(&own, w, map[string]bool{controller.Snake + "_controller": method.Changes}, imports)
+	planControllers(&own, w, changesOf, imports)
 
 	if err := planPorts(&own, w.merged, wiring, imports); err != nil {
-		return commandPlan{}, err
+		return err
 	}
 
 	c.Controllers, c.Ports = own.Controllers, own.Ports
 
 	for _, key := range own.Keys {
-		addCommandKey(p, key, declared.Name)
+		addCommandKey(p, key, c.Name)
 	}
 
-	return c, nil
+	return nil
 }
 
 func addCommandKey(p *plan, key specKey, command string) {
@@ -331,6 +343,10 @@ func fillFromConfig(p *plan, w *writer) error {
 		}
 
 		for _, key := range loader.Config {
+			if key.Argument && c.Server != "" {
+				c.Arguments = append(c.Arguments, argumentOf(key))
+			}
+
 			if !key.Argument && !key.General {
 				c.Flags = append(c.Flags, flagOf(key, formats[key.Name]))
 			}
@@ -340,7 +356,7 @@ func fillFromConfig(p *plan, w *writer) error {
 			}
 		}
 
-		if c.Serve {
+		if c.Serve || c.Server != "" {
 			continue
 		}
 
@@ -432,6 +448,20 @@ func planSettings(p *plan, w *writer) error {
 
 			for _, name := range configgen.ClosureOfACommand(keys, wanted) {
 				readers[name] = append(readers[name], c.Name)
+			}
+		}
+
+		for _, server := range languageServersOf(w.merged) {
+			wanted := []string{}
+
+			for _, call := range server.Calls {
+				if controller, _, err := w.spec.Call(call); err == nil {
+					wanted = append(wanted, settingsOf(controller)...)
+				}
+			}
+
+			for _, name := range configgen.Closure(keys, wanted) {
+				readers[name] = append(readers[name], server.Command, cellmanifest.CommandCheck)
 			}
 		}
 
@@ -676,7 +706,7 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
 {{- else }}
 {{- template "ports" . }}
 {{- template "controllers" . }}
-{{- template "command" . }}
+{{- if .Server }}{{ template "language_server" . }}{{ else }}{{ template "command" . }}{{ end }}
 {{- end }}
 }
 {{ end }}

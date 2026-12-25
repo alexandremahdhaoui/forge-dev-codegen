@@ -46,6 +46,7 @@ func NewHandlers() Handlers {
 
 			return &GenerateOutput{
 				Files: []GeneratedFile{{Path: file.Path, Content: file.Content}},
+				Reads: []string{},
 			}, nil
 		},
 	}

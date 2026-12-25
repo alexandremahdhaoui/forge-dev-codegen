@@ -306,7 +306,7 @@ func TestATextWithBracesThatNamesNoPlaceIsAccepted(t *testing.T) {
 }
 
 func TestACaseThatGeneratesNothingIsRefusedByNameAndLine(t *testing.T) {
-	const caseKeys = "the keys are after, expect, files, run, stdin"
+	const caseKeys = "the keys are after, editor, expect, files, run, stdin"
 
 	edits := runOf("edit") + refuses
 

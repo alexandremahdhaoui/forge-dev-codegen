@@ -62,6 +62,7 @@ func NewHandlers() Handlers {
 
 			return &GenerateOutput{
 				Files: []GeneratedFile{{Path: "zz_generated_rest.rs", Content: buf.String()}},
+				Reads: []string{},
 			}, nil
 		},
 	}

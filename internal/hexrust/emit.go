@@ -247,7 +247,7 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 	clients := portsOf(merged)
 
 	for _, step := range []func() error{
-		w.addTypes, w.addStores, w.addKindPorts, w.addFunctions, w.addClients, w.addTokenSource,
+		w.addTypes, w.addStores, w.addKindPorts, w.addFunctions, w.addClients, w.addTokenSource, w.addLanguageAdapters,
 		func() error { return w.addLogin(clients) },
 		w.addControllers,
 	} {

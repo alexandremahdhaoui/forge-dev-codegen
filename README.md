@@ -42,6 +42,7 @@ it fills, then the library that fills it.
 | grpc-rust-tonic | grpc x rust | tonic, prost, protox |
 | udp-rust | udp x rust | prost, tokio |
 | tui-rust | tui x rust | crossterm, tokio |
+| lsp-rust | lsp x rust | rust-lsp-common |
 | vectors-rust | vectors x rust | mockall, tower |
 | reconciler-go | reconciler x go | the standard library, or controller-runtime with Kubernetes |
 
@@ -63,6 +64,11 @@ of Kubernetes on this machine. The test downloads the archive with both programs
 once into `~/.cache/envtest`, checks its SHA-512 digest on every run and deletes
 the unpacked programs at the end. The test needs a machine with linux/amd64 and
 the program `tar`, and it refuses another machine by name.
+
+`demo/lsp-rust` consumes lsp-rust, cli-rust-clap, hexagonal-rust and
+vectors-rust. The stage `demo-lsp-rust-e2e` runs the language server of the demo
+inside bubblewrap. `demo/menu.nvim` holds the generated plugin of the demo, and
+the stage `demo-menu-nvim` runs the plugin in a real Neovim.
 
 A concern engine is named `<concern>-gen`: it fills its own custom kind
 in any of the four languages, from one shared renderer

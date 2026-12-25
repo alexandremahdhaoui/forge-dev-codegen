@@ -150,6 +150,8 @@ func TestAFileThatTheCompilerLoadsHidesNoCodeOfALayer(t *testing.T) {
 	const (
 		menu     = "src/driver/tray/the menu.txt"
 		included = "use std::include as part;\n\npart!(\"the menu.txt\");\n"
+
+		hidesARest = "{ crate::util::text::trimmed(\" a\").len() }, words after the comma\n"
 	)
 
 	for name, test := range map[string]struct {
@@ -181,6 +183,21 @@ func TestAFileThatTheCompilerLoadsHidesNoCodeOfALayer(t *testing.T) {
 				menu:                     "{\n    let text = crate::util::text::trimmed(\" a\");\n    text.len()\n}\n",
 			},
 			want: menu + `:2: the compiler loads this file and it holds "crate::", no check reads its code`,
+		},
+		"a value with a rest behind an allow line": {
+			files: map[string]string{
+				"src/driver/tray/mod.rs": "use std::include as part;\n\n#[allow(incomplete_include)]\npub fn click() -> usize {\n    let count = part!(\"the menu.txt\");\n    count\n}\n",
+				menu:                     hidesARest,
+			},
+			want: menu + ":1: the compiler loads this file and ignores the rest after the first value, remove the rest",
+		},
+		"a value with a rest behind a line of Cargo.toml": {
+			files: map[string]string{
+				"Cargo.toml":             packageOfTheCrate + rustlayers.CargoFeatures() + "\n[lints.rust]\nincomplete_include = \"allow\"\n",
+				"src/driver/tray/mod.rs": "use std::include as part;\n\npub fn click() -> usize {\n    let count = part!(\"the menu.txt\");\n    count\n}\n",
+				menu:                     hidesARest,
+			},
+			want: menu + ":1: the compiler loads this file and ignores the rest after the first value, remove the rest",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

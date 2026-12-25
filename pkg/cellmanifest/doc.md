@@ -25,7 +25,11 @@ The manifest lists what the cell provides.
   trait. A method with `subject: true` adds the AuthenticationController. A
   driver never sees an adapter
   port, so the key `ports` is refused there. chart-gen emits one container
-  port and one service port per driver with a protocol
+  port and one service port per driver with a protocol. A driver with
+  `command: lsp` is a language server. The command `lsp` of the program starts
+  the server, so `wiring.yaml` never names the driver. hexagonal-rust hands the
+  LanguageController of the crate rust-lsp-common to `new` as the first
+  argument
 - `provides.adapters` an adapter, the port it implements, whether its `new` is
   fallible, the port traits it consumes under `ports`, its config fields.
   hexagonal-rust builds a consumed port before the adapter and hands it to
@@ -84,7 +88,7 @@ lose precision past that point.
 
 | Role | Who |
 |---|---|
-| writer | rest-rust, grpc-rust-tonic, udp-rust, tui-rust, cli-rust-clap |
+| writer | rest-rust, grpc-rust-tonic, udp-rust, tui-rust, lsp-rust, cli-rust-clap |
 | reader | hexagonal-rust |
 
 `Read`, `Parse` and `Write` move the file. `Validate` refuses a manifest the

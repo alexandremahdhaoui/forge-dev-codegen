@@ -85,5 +85,11 @@ components:
           description: The emitted files. forge-dev core writes them.
           items:
             $ref: "#/components/schemas/GeneratedFile"
+        reads:
+          type: array
+          description: The files that the generator opened by itself. This generator opens none.
+          items:
+            type: string
       required:
         - files
+        - reads

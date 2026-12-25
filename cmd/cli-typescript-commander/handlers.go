@@ -61,6 +61,7 @@ func NewHandlers() Handlers {
 
 			return &GenerateOutput{
 				Files: []GeneratedFile{{Path: "zz_generated.cli.ts", Content: buf.String()}},
+				Reads: []string{},
 			}, nil
 		},
 	}
