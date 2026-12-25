@@ -121,7 +121,7 @@ func generate(opts Options) ([]File, error) {
 	case opts.Cells[0] == reconcilerCell:
 		err = w.addOperator(wiring)
 	case len(spec.Reconcilers) > 0:
-		err = refusal.In(refusal.Controllers, fmt.Errorf("reconcilers: a program has either commands or reconcilers, and layout.cells names %s", commandCell))
+		err = refusal.In(refusal.Controllers, fmt.Errorf("reconcilers: a program has either commands or reconcilers, and layout.cells names %s", commandCell), "reconcilers")
 	default:
 		err = w.addCommands(opts, wiring)
 	}
@@ -176,20 +176,20 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 func refuseBlocksWithoutGoCode(spec controllers.Spec) error {
 	switch {
 	case len(spec.Stores) > 0:
-		return fmt.Errorf("stores: hexagonal-go writes no store, declare a port of the kind %s", controllers.ConcreteKind)
+		return refusal.At(fmt.Errorf("stores: hexagonal-go writes no store, declare a port of the kind %s", controllers.ConcreteKind), "stores")
 	case spec.Login != nil:
-		return fmt.Errorf("login: hexagonal-go writes no login, because no generator writes a server in Go")
+		return refusal.At(fmt.Errorf("login: hexagonal-go writes no login, because no generator writes a server in Go"), "login")
 	}
 
 	for _, c := range spec.Controllers {
 		for _, m := range c.Methods {
 			if m.Stream != "" {
-				return fmt.Errorf("controller %q: method %q: stream has no Go code, because no generator writes a server in Go", c.Name, m.Name)
+				return refusal.At(fmt.Errorf("controller %q: method %q: stream has no Go code, because no generator writes a server in Go", c.Name, m.Name), "controllers", c.Name, "methods", m.Name, "stream")
 			}
 		}
 
 		if clients := spec.PortsOfClients(c); len(clients) > 0 {
-			return fmt.Errorf("controller %q: port %s is not declared, give the entry a kind", c.Name, clients[0])
+			return refusal.At(fmt.Errorf("controller %q: port %s is not declared, give the entry a kind", c.Name, clients[0]), "controllers", c.Name, "ports")
 		}
 	}
 
