@@ -16,59 +16,56 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restspec"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 )
 
-// NewHandlers wires the generate tool: the model's OpenAPI paths decide
-// the routes, axum serves them. Same contract as forge-dev's builtin go
-// cell - the paths are the surface, one typed handler per operation, a
-// LISTENING line on bind.
 func NewHandlers() Handlers {
-	return Handlers{
-		Generate: func(_ context.Context, input GenerateInput) (*GenerateOutput, error) {
-			if err := spectext.RefuseDirectionChange(input); err != nil {
-				return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
-			}
-
-			if input.Kind != "rest-api" {
-				return nil, fmt.Errorf("emitting %q: rest-rust-axum fills the rest-api cell only", input.Kind)
-			}
-
-			if input.Language != "rust" {
-				return nil, fmt.Errorf("emitting for %q: rest-rust-axum generates rust only", input.Language)
-			}
-
-			operations, err := restspec.Operations([]byte(input.OpenapiSpec))
-			if err != nil {
-				return nil, fmt.Errorf("reading the paths for %q: %w", input.Name, err)
-			}
-
-			var buf bytes.Buffer
-			if err := axumTmpl.Execute(&buf, map[string]any{
-				"Name":       input.Name,
-				"Version":    input.Version,
-				"EnvPrefix":  envPrefix(input.Name),
-				"Checksum":   input.Checksum,
-				"Operations": operations,
-			}); err != nil {
-				return nil, fmt.Errorf("rendering the axum server for %q: %w", input.Name, err)
-			}
-
-			return &GenerateOutput{
-				Files: []GeneratedFile{{Path: "zz_generated_rest.rs", Content: buf.String()}},
-				Reads: []string{},
-			}, nil
-		},
-	}
+	return Handlers{Generate: refusal.Handler(refusal.OpenAPI, generate, func(refusals []Refusal) *GenerateOutput {
+		return &GenerateOutput{Refusals: refusals, Reads: []string{}}
+	})}
 }
 
-// envPrefix turns rest-demo into REST_DEMO.
+func generate(input GenerateInput) (*GenerateOutput, error) {
+	if err := spectext.RefuseDirectionChange(input); err != nil {
+		return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
+	}
+
+	if input.Kind != "rest-api" {
+		return nil, refusal.In(refusal.Config, fmt.Errorf("emitting %q: rest-rust-axum fills the rest-api cell only", input.Kind), "kind")
+	}
+
+	if input.Language != "rust" {
+		return nil, refusal.In(refusal.Config, fmt.Errorf("emitting for %q: rest-rust-axum generates rust only", input.Language), "language")
+	}
+
+	operations, err := restspec.Operations([]byte(input.OpenapiSpec))
+	if err != nil {
+		return nil, fmt.Errorf("reading the paths for %q: %w", input.Name, err)
+	}
+
+	var buf bytes.Buffer
+	if err := axumTmpl.Execute(&buf, map[string]any{
+		"Name":       input.Name,
+		"Version":    input.Version,
+		"EnvPrefix":  envPrefix(input.Name),
+		"Checksum":   input.Checksum,
+		"Operations": operations,
+	}); err != nil {
+		return nil, fmt.Errorf("rendering the axum server for %q: %w", input.Name, err)
+	}
+
+	return &GenerateOutput{
+		Files: []GeneratedFile{{Path: "zz_generated_rest.rs", Content: buf.String()}},
+		Reads: []string{},
+	}, nil
+}
+
 func envPrefix(name string) string {
 	return strings.ToUpper(strings.NewReplacer("-", "_", ".", "_").Replace(name))
 }
