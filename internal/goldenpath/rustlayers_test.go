@@ -100,6 +100,13 @@ func TestARuleRefusesEveryWayAroundTheLayerCheck(t *testing.T) {
 			message: `every layer reaches the dependency "walkdir", set optional = true and list "dep:walkdir" under the feature of its layer`,
 		},
 		{
+			name:    "a crate for dates that no generated code uses",
+			file:    manifestFile,
+			change:  replacing("[dependencies]\n", "[dependencies]\nchrono = \"0.4\"\n"),
+			rule:    "rust-dependency-without-layer",
+			message: `every layer reaches the dependency "chrono", set optional = true and list "dep:chrono" under the feature of its layer`,
+		},
+		{
 			name:    "a dependency under a second name",
 			file:    manifestFile,
 			change:  replacing("[dependencies]\n", "[dependencies]\nserde = { package = \"walkdir\", version = \"2\" }\n"),

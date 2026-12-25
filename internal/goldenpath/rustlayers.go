@@ -32,7 +32,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 )
 
-var generatedCodeCrates = []string{"chrono", "prost", "serde", "serde_json", "thiserror", "uuid"}
+var generatedCodeCrates = []string{"prost", "serde", "serde_json", "thiserror", "uuid"}
 
 func checkCargoManifest(rootDir string, cratesOfEveryLayer []string) ([]Finding, error) {
 	manifest, err := cargocrate.Read(context.Background(), rootDir)
