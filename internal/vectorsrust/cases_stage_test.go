@@ -185,16 +185,16 @@ type demo struct {
 	target string
 }
 
-func copyOfTheDemo(t *testing.T) demo {
+func copyOfTheDemo(t *testing.T, name string) demo {
 	t.Helper()
 
 	if _, err := exec.LookPath("cargo"); err != nil {
 		t.Skip("cargo is not on PATH")
 	}
 
-	from := filepath.Join(repository, "demo", "memo")
+	from := filepath.Join(repository, "demo", name)
 	root := t.TempDir()
-	d := demo{crate: filepath.Join(root, "memo"), target: filepath.Join(root, "target")}
+	d := demo{crate: filepath.Join(root, name), target: filepath.Join(root, "target")}
 
 	err := filepath.WalkDir(from, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -252,7 +252,7 @@ func (d demo) replace(t *testing.T, file, before, after string) {
 }
 
 func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T) {
-	d := copyOfTheDemo(t)
+	d := copyOfTheDemo(t, "memo")
 
 	t.Run("every case passes inside of the sandbox", func(t *testing.T) {
 		if out, code := start(t, d.stage()); code != 0 || !strings.HasSuffix(out, " cases, 0 failed\n") {

@@ -55,7 +55,13 @@ var casesTmpl = template.Must(template.New("cases").Funcs(template.FuncMap{
 	"bytes": quoteBytes,
 	"held":  func(text *string) string { return quoteBytes(*text) },
 	"modes": modesOf,
-}).Funcs(rustlayers.TemplateFunctions).Parse(casesText))
+
+	"action":        actionOf,
+	"answer":        func(s vectorcase.Step) string { return textsOf(answerOf(s)) },
+	"findings":      findingsOf,
+	"otherFindings": otherFindingsOf,
+	"title":         titleOf,
+}).Funcs(rustlayers.TemplateFunctions).Parse(casesText + `{{ define "editor" }}` + editorText + `{{ end }}`))
 
 func quoteBytes(text string) string {
 	var b strings.Builder
@@ -106,6 +112,10 @@ func GenerateCases(doc []byte, opts Options) (File, error) {
 		return File{}, err
 	}
 
+	if err := checkCratesOfTheEditor(crateDir, cases); err != nil {
+		return File{}, err
+	}
+
 	places, stateDir := casePlacesOf(tool)
 
 	var out bytes.Buffer
@@ -118,6 +128,7 @@ func GenerateCases(doc []byte, opts Options) (File, error) {
 		"Undeclared":  undeclaredBy(tool),
 		"KeepsRecord": tool.KeepsRecord,
 		"Cases":       cases,
+		"HasEditor":   hasAnEditor(cases),
 	}); err != nil {
 		return File{}, fmt.Errorf("rendering the cases: %w", err)
 	}

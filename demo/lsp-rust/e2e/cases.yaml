@@ -16,3 +16,96 @@ the_server_names_the_reason_when_the_editor_disappears:
     exit: 1
     stderr: |
       menu: running lsp: the client closed the connection without the message exit
+a_wrong_key_is_marked_and_repaired:
+  files:
+    menuDir/menu.yaml: |
+      dishes:
+        soup:
+          minuts: 20
+  run:
+    - lsp
+  editor:
+    - open: menuDir/menu.yaml
+      findings:
+        - '3:5-11 unknown-key: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes'
+    - change: |
+        dishes:
+          soup:
+            minutes: 20
+      findings: []
+    - save: true
+      findings: []
+a_dish_without_a_price_is_marked_after_saving:
+  files:
+    menuDir/menu.yaml: |
+      dishes:
+        soup: {}
+  run:
+    - lsp
+  editor:
+    - open: menuDir/menu.yaml
+      findings: []
+    - change: |
+        dishes:
+          caviar: {}
+      findings: []
+    - save: true
+      findings:
+        - '2:3-9 price: caviar has no price'
+a_week_knows_the_dishes_and_the_guests:
+  files:
+    menuDir/guests.txt: |
+      Ada
+      Grace
+    menuDir/menu.yaml: |
+      dishes:
+        soup: {}
+        stew: {}
+    menuDir/weeks/one.yaml: |
+      monday: stew
+      cook: Bob
+  run:
+    - lsp
+  editor:
+    - open: menuDir/weeks/one.yaml
+      findings:
+        - '2:7-10 unknown-name: the guest "Bob" is unknown, the guests are Ada, Grace'
+    - complete: '2:7'
+      offers:
+        - '2:7-10 "Ada"'
+        - '2:7-10 "Grace"'
+    - jump: '1:9'
+      targets:
+        - menuDir/menu.yaml:3:3-7
+    - open: menuDir/menu.yaml
+      findings: []
+    - change: |
+        dishes:
+          soup: {}
+      findings: []
+      otherFindings:
+        menuDir/weeks/one.yaml:
+          - '1:9-13 unknown-name: the dish "stew" is unknown, the dishes are soup'
+          - '2:7-10 unknown-name: the guest "Bob" is unknown, the guests are Ada, Grace'
+a_copy_leads_to_its_source:
+  files:
+    menuDir/menu.yaml: |
+      dishes: {}
+    menuDir/menu.yaml.copy: |
+      dishes: {}
+  run:
+    - lsp
+  editor:
+    - open: menuDir/menu.yaml.copy
+      findings:
+        - '1:1-1 copy: this file is a copy, change menu.yaml'
+    - act: openSource
+      opens: menuDir/menu.yaml:1:1-1
+a_foreign_file_stays_untouched:
+  files:
+    menuDir/notes.yaml: |
+      minuts: 20
+  run:
+    - lsp
+  editor:
+    - open: menuDir/notes.yaml
