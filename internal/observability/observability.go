@@ -34,9 +34,11 @@ type view struct {
 
 func Rust(header string) (map[string]string, error) {
 	return render(view{Header: header}, map[string]string{
-		"src/types/zz_generated_observability.rs":             "types.rs.tmpl",
-		"src/port/zz_generated_observability.rs":              "port.rs.tmpl",
-		"src/adapter/zz_generated_observability_directory.rs": "directory.rs.tmpl",
+		"src/types/zz_generated_observability.rs":                      "types.rs.tmpl",
+		"src/port/zz_generated_observability.rs":                       "port.rs.tmpl",
+		"src/adapter/zz_generated_observability_directory.rs":          "directory.rs.tmpl",
+		"src/controller/zz_generated_observability_controller.rs":      "controller.rs.tmpl",
+		"src/controller/zz_generated_observability_controller_impl.rs": "controller_impl.rs.tmpl",
 	})
 }
 
@@ -47,6 +49,8 @@ func Go(header, module string) (map[string]string, error) {
 		path.Join(types, "zz_generated.observability.go"): "types.go.tmpl",
 		path.Join(adapter, "zz_generated.port.go"):        "port.go.tmpl",
 		path.Join(adapter, "zz_generated.directory.go"):   "directory.go.tmpl",
+
+		"internal/controller/observabilitycontroller/zz_generated.controller.go": "controller.go.tmpl",
 	})
 }
 

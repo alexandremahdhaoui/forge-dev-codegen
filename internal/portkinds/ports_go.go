@@ -27,9 +27,10 @@ import (
 )
 
 type GoPlace struct {
-	Header  string
-	Package string
-	Types   string
+	Header     string
+	Package    string
+	Types      string
+	JSONValues string
 }
 
 type goPortData struct {

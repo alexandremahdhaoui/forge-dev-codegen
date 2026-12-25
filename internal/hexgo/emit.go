@@ -251,9 +251,19 @@ func (w *writer) addKindPort(declared portkinds.Port) error {
 		return err
 	}
 
-	files, err := declared.GoFiles(portkinds.GoPlace{Header: header, Package: adapterPackage(declared.Name), Types: w.packageOf(w.typesPlace())})
+	place := portkinds.GoPlace{
+		Header: header, Package: adapterPackage(declared.Name), Types: w.packageOf(w.typesPlace()), JSONValues: w.packageOf(jsonValuesPlace),
+	}
+
+	files, err := declared.GoFiles(place)
 	if err != nil {
 		return err
+	}
+
+	if slices.ContainsFunc(files, func(f portkinds.File) bool { return strings.Contains(f.Content, place.JSONValues) }) {
+		if err := w.addJSONValues(); err != nil {
+			return err
+		}
 	}
 
 	for _, file := range files {
