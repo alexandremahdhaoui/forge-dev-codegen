@@ -47,7 +47,8 @@ commands:
 ```
 
 `cli.yaml` names no language, so Rust and Go read the same keys. The guide of
-`cli-rust-clap` explains each key. The key `tool` has Go code only.
+`cli-rust-clap` explains each key. The key `tool` has Go code only. The key
+`formatting` has Rust code only, and `cli-go` refuses `formatting` by name.
 
 ## Tools for agents
 
