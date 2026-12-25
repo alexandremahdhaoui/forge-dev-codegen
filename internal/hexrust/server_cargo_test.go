@@ -17,10 +17,12 @@ package hexrust_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	commandspec "github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/forgelint"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
@@ -46,6 +48,8 @@ func TestALanguageServerNeedsNoCommandOfItsOwn(t *testing.T) {
 
 	if program := "forge_program_system_forge"; !tool.IsPlace(program) || tool.IsDirectory(program) || tool.IsPlace("forge_program") {
 		t.Fatalf("a case cannot hold the program %s in place of the real one", program)
+	} else if !slices.ContainsFunc(tool.Keys, func(key configgen.Key) bool { return key.Name == program }) {
+		t.Fatalf("an expected text cannot name the program %s, the names are %+v", program, tool.Keys)
 	}
 
 	findings, err := forgelint.CheckCases(root)
