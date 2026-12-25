@@ -1,0 +1,12 @@
+reconcilers:
+  - object: Website
+    manages:
+      - kind: labels
+        owns:
+          - pattern: ^tier\.example\.org/.+$
+      - kind: object
+        apiVersion: v1
+        object: ConfigMap
+      - kind: object
+        apiVersion: apps/v1
+        object: Deployment

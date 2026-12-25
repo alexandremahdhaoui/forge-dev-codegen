@@ -1,0 +1,12 @@
+apiVersion: example.org/v1
+kind: Website
+metadata:
+  name: shop
+  namespace: default
+spec:
+  image: nginx:1
+  pages:
+    home: Welcome
+  tiers:
+    - gold
+    - europe

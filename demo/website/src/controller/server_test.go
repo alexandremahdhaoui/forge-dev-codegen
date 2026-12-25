@@ -1,0 +1,105 @@
+package controller
+
+import (
+	"context"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/go-logr/logr"
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	"sigs.k8s.io/yaml"
+
+	"example.org/website/src/types"
+)
+
+const programRole = "website"
+
+func must(t *testing.T, err error) {
+	t.Helper()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func schemeOfTheProgram(t *testing.T) *runtime.Scheme {
+	t.Helper()
+
+	scheme := runtime.NewScheme()
+	must(t, clientgoscheme.AddToScheme(scheme))
+	must(t, types.AddToScheme(scheme))
+
+	return scheme
+}
+
+func startServerAndProgram(t *testing.T) client.Client {
+	t.Helper()
+
+	environment := &envtest.Environment{CRDDirectoryPaths: []string{"../../config/crd"}, ErrorIfCRDPathMissing: true}
+	admin, err := environment.Start()
+	must(t, err)
+	t.Cleanup(func() { must(t, environment.Stop()) })
+
+	scheme := schemeOfTheProgram(t)
+	c, err := client.New(admin, client.Options{Scheme: scheme})
+	must(t, err)
+	grantTheGeneratedRole(t, c)
+
+	user, err := environment.AddUser(envtest.User{Name: programRole}, nil)
+	must(t, err)
+
+	config := user.Config()
+	config.QPS = -1
+
+	manager, err := ctrl.NewManager(config, ctrl.Options{Scheme: scheme, Logger: logr.Discard(), Metrics: metricsserver.Options{BindAddress: "0"}})
+	must(t, err)
+	must(t, (&WebsiteReconciler{Log: logr.Discard()}).SetupWithManager(manager))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan error, 1)
+
+	go func() { stopped <- manager.Start(ctx) }()
+
+	t.Cleanup(func() {
+		cancel()
+		must(t, <-stopped)
+	})
+
+	return c
+}
+
+func grantTheGeneratedRole(t *testing.T, c client.Client) {
+	t.Helper()
+
+	text, err := os.ReadFile("../../config/rbac/role.yaml")
+	must(t, err)
+
+	role := &rbacv1.ClusterRole{}
+	must(t, yaml.UnmarshalStrict(text, role))
+	must(t, c.Create(context.Background(), role))
+	must(t, c.Create(context.Background(), &rbacv1.ClusterRoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: programRole},
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: role.Name},
+		Subjects:   []rbacv1.Subject{{Kind: rbacv1.UserKind, Name: programRole}},
+	}))
+}
+
+func until(t *testing.T, what string, reached func() bool) {
+	t.Helper()
+
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if reached() {
+			return
+		}
+	}
+
+	t.Fatal("never reached: ", what)
+}
