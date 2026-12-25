@@ -17,13 +17,11 @@ package portkinds
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge/pkg/documentcontroller"
-	forgetypes "github.com/alexandremahdhaoui/forge/pkg/documenttypes"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/documenttypes"
@@ -37,11 +35,7 @@ const (
 	placeOfTheSchema = "{schema}"
 )
 
-var (
-	runtimeFunctions = template.FuncMap{"quote": configgen.Quote}
-
-	everyBraceWithAMeaning = regexp.MustCompile(`\\[pPx]\{[^}]*\}|\\.|\[\^?\]?(\\.|\[:\^?\w+:\]|[^\]\\])*\]|\{\d+(,\d*)?\}`)
-)
+var runtimeFunctions = template.FuncMap{"quote": configgen.Quote}
 
 func (k Kind) checkTypedDocuments() error {
 	schemas := 0
@@ -148,49 +142,7 @@ func refuseWhatTheProgramRefuses(openAPI string) error {
 		mistakes = append(mistakes, refusal.In(refusal.OpenAPI, wrong, placeOf(finding.Field, document.Schemas)...))
 	}
 
-	for _, name := range sortedKeys(document.Schemas) {
-		if refused := refusedOnlyByRust(document.Schemas[name], map[*forgetypes.Schema]bool{}); refused != nil {
-			wrong := fmt.Errorf("the document that openapi.specPath names: schema %q: %w", name, refused)
-			mistakes = append(mistakes, refusal.In(refusal.OpenAPI, wrong, "components", "schemas", name))
-		}
-	}
-
 	return errors.Join(mistakes...)
-}
-
-func refusedOnlyByRust(schema *forgetypes.Schema, seen map[*forgetypes.Schema]bool) error {
-	if schema == nil || seen[schema] {
-		return nil
-	}
-
-	seen[schema] = true
-
-	lengths := map[string]*int{
-		"maxItems": schema.MaxItems, "maxLength": schema.MaxLength, "minItems": schema.MinItems, "minLength": schema.MinLength,
-	}
-
-	for _, word := range sortedKeys(lengths) {
-		if length := lengths[word]; length != nil && *length < 0 {
-			return fmt.Errorf("%s is %d, write a number from 0", word, *length)
-		}
-	}
-
-	if strings.Contains(everyBraceWithAMeaning.ReplaceAllString(schema.Pattern, ""), "{") {
-		return fmt.Errorf("the pattern %q holds a plain brace that Rust cannot read, write \\{ for this brace", schema.Pattern)
-	}
-
-	parts := slices.Concat(schema.AllOf, schema.OneOf, []*forgetypes.Schema{schema.Items, schema.AdditionalProperties})
-	for _, property := range schema.Properties {
-		parts = append(parts, property.Schema)
-	}
-
-	for _, part := range parts {
-		if err := refusedOnlyByRust(part, seen); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 func placeOf[S any](field string, schemas map[string]S) []any {
