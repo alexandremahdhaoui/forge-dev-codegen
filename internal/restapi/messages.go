@@ -29,9 +29,42 @@ const (
 	inPath  = "path parameter"
 	inQuery = "query parameter"
 	InBody  = "body property"
+
+	DefaultAddress       = "127.0.0.1:0"
+	DescriptionOfAddress = "The host and port the http driver binds"
 )
 
 func WireName(schema string) string { return rustname.Pascal(schema) + "Wire" }
+
+func (s *Spec) OperationIDs() []string {
+	names := make([]string, 0, len(s.Operations))
+	for _, op := range s.Operations {
+		names = append(names, op.ID)
+	}
+
+	return names
+}
+
+func (o Operation) CheckCall(call wire.BoundCall) error {
+	switch method := call.Method; {
+	case method.Changes:
+		return fmt.Errorf("the method changes something, and only a command can show the changes and ask")
+	case method.Subject && !o.Auth:
+		return fmt.Errorf("the method needs a subject, and the operation has no x-auth")
+	case o.Auth && !method.Subject:
+		return fmt.Errorf("the operation has x-auth, and the method takes no subject, add subject: true to the method")
+	case o.Stream && method.Stream == "":
+		return fmt.Errorf("the operation answers %s, and the method has no stream", EventStream)
+	case !o.Stream && method.Stream != "":
+		return fmt.Errorf("the method gives a stream, and the operation does not answer %s", EventStream)
+	case o.Response != "" && method.Answer == nil && method.Stream == "":
+		return fmt.Errorf("the operation answers %s, and the method has no answer", o.Response)
+	case o.Response == "":
+		return call.RefuseReply("the operation answers no message")
+	default:
+		return nil
+	}
+}
 
 func (o Operation) IsARead() bool { return o.Method == http.MethodGet && !o.Stream }
 

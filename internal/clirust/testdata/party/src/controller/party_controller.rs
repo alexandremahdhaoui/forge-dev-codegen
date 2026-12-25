@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::controller::{ControllerError, PartyController, PartyControllerImpl};
+use crate::controller::{ControllerError, PartyControllerImpl, PartyMethods};
 use crate::types::badge::Badge;
 use crate::types::card::Card;
 use crate::types::choice::Choice;
@@ -12,7 +12,7 @@ use crate::types::person::Person;
 use crate::types::seat::Seat;
 use crate::types::wanted::Wanted;
 
-impl PartyController for PartyControllerImpl {
+impl PartyMethods for PartyControllerImpl {
     fn badge(&self, input: Badge) -> Result<Guest, ControllerError> {
         Ok(Guest {
             drinks: vec![Drink {

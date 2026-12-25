@@ -171,8 +171,8 @@ func TestTheStageKeepsTheHomeTheNetworkAndWindowsOutOfReach(t *testing.T) {
 			t.Fatalf("outside of the sandbox the Windows program does not run, so this test proves nothing\n%s", out)
 		}
 
-		if out, code := start(t, insteadOfTheCases(target, "/bin/sh", "-c", "/tmp/target/cmd.exe /c 'exit 7'")); code == 0 || code == 7 {
-			t.Fatalf("inside of the sandbox the Windows program runs\n%s", out)
+		if out, code := start(t, insteadOfTheCases(target, "/bin/sh", "-c", "/tmp/target/cmd.exe /c 'exit 7'")); code == 0 || code == 7 || strings.Contains(out, "accept4 failed") {
+			t.Fatalf("the sandbox did not block the Windows program\n%s", out)
 		}
 
 		if out, code := start(t, insteadOfTheCases(target, "/bin/sh", "-c", "ls /mnt/c")); code == 0 {
@@ -368,7 +368,7 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 		runner    = "e2e/zz_generated_cases.rs"
 		files     = "src/adapter/zz_generated_run_files.rs"
 		startOf   = "        let path = "
-		inTheShow = "    fn find(&self, input: Title) -> Result<Memo, ControllerError> {\n"
+		inTheShow = "    fn find(&self, ports: &ShowPorts, input: Title) -> Result<Memo, ControllerError> {\n"
 	)
 
 	first := func(code string) string { return code + "\n" + startOf }
@@ -433,7 +433,7 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 		{"tags in upper case", write, `input.tags.join(" ")`, `if matches!(input.mood, Mood::Loud) { input.tags.join(" ").to_uppercase() } else { input.tags.join(" ") }`, "FAILED  preview_shows_a_loud_memo_and_changes_nothing\n  stdout is "},
 		{"a text without its spaces", write, "input.text.clone()", "input.text.trim().to_string()", "FAILED  write_keeps_the_spaces_of_the_text\n  stdout is "},
 		{"an error of the server that nobody sees", show, ".get(&input.title)?", ".get(&input.title)\n            .ok()\n            .flatten()", "FAILED  show_reports_an_error_of_the_server\n  stderr is "},
-		{"the server before the directory", show, inTheShow, inTheShow + "        if let Ok(Some(memo)) = self.memo_store.get(&input.title) {\n            return Ok(memo);\n        }\n", "FAILED  show_reads_the_directory_before_the_server\n  stdout is \"from the server\\n\""},
+		{"the server before the directory", show, inTheShow, inTheShow + "        if let Ok(Some(memo)) = ports.memo_store.get(&input.title) {\n            return Ok(memo);\n        }\n", "FAILED  show_reads_the_directory_before_the_server\n  stdout is \"from the server\\n\""},
 		{"a variable that nobody declared", show, `format!("{}.txt", input.title)`, `format!("{}{}.txt", std::env::var("USER").unwrap_or_default(), input.title)`, "FAILED  show_reads_the_title_from_the_config_file\n  the exit code is 1"},
 		{"a directory that nobody creates", files, "        Err(Errno::NOENT) => return Ok(None),\n        Err(error) => {", "        Err(error) => {", "FAILED  write_creates_the_memo_and_the_list\n  the exit code is 1"},
 		{"another field of the memo of the server", show, ".get(&input.title)?", ".get(&input.title)?\n            .map(|memo| Memo { text: memo.id.clone(), ..memo })", "FAILED  show_reads_a_memo_of_the_server\n  stdout is \"today\\n\""},

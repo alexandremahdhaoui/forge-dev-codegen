@@ -1,0 +1,261 @@
+{{ .Header }}
+
+use std::fs::{DirBuilder, File, OpenOptions};
+use std::io::Write;
+use std::path::Path;
+use std::time::{Duration, SystemTime, SystemTimeError, UNIX_EPOCH};
+
+use crate::port::observability::{Observability, ObservabilityError};
+use crate::types::observability::{Attributes, Instrument, Measurement, Span};
+
+#[derive(Debug, thiserror::Error)]
+pub enum ObservabilityDirectoryError {
+    #[error("the path of the directory for metrics and traces is empty")]
+    Empty,
+    #[error("creating the directory {path:?}")]
+    Create {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("opening {path:?}")]
+    Open {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("the time lies before 1970")]
+    Time(#[from] SystemTimeError),
+    #[error("encoding a line of {file}")]
+    Json {
+        file: &'static str,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("adding a line to {file}")]
+    Write {
+        file: &'static str,
+        #[source]
+        source: std::io::Error,
+    },
+}
+
+pub struct ObservabilityDirectoryConfig {
+    pub path: String,
+    pub service: String,
+    pub version: String,
+}
+
+pub struct ObservabilityDirectory {
+    service: String,
+    version: String,
+    metrics: Lines,
+    traces: Lines,
+}
+
+struct Lines {
+    name: &'static str,
+    file: File,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MetricLine<'a> {
+    time: String,
+    service: &'a str,
+    version: &'a str,
+    name: &'a str,
+    instrument: Instrument,
+    unit: &'a str,
+    value: f64,
+    attributes: &'a Attributes,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SpanLine<'a> {
+    time: String,
+    service: &'a str,
+    version: &'a str,
+    trace_id: &'a str,
+    span_id: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parent_span_id: Option<&'a str>,
+    name: &'a str,
+    duration_ms: f64,
+    attributes: &'a Attributes,
+}
+
+impl ObservabilityDirectory {
+    pub fn new(config: ObservabilityDirectoryConfig) -> Result<Self, ObservabilityDirectoryError> {
+        if config.path.is_empty() {
+            return Err(ObservabilityDirectoryError::Empty);
+        }
+
+        let directory = Path::new(&config.path);
+
+        create(directory).map_err(|source| ObservabilityDirectoryError::Create {
+            path: config.path.clone(),
+            source,
+        })?;
+
+        Ok(Self {
+            metrics: Lines::open(directory, "metrics.jsonl")?,
+            traces: Lines::open(directory, "traces.jsonl")?,
+            service: config.service,
+            version: config.version,
+        })
+    }
+}
+
+impl Observability for ObservabilityDirectory {
+    fn measure(&self, measurement: &Measurement) -> Result<(), ObservabilityError> {
+        if !measurement.value.is_finite() {
+            return Err(ObservabilityError::Value {
+                name: measurement.name,
+            });
+        }
+
+        self.add_measurement(measurement).map_err(failed("measure"))
+    }
+
+    fn trace(&self, span: &Span) -> Result<(), ObservabilityError> {
+        self.add_span(span).map_err(failed("trace"))
+    }
+}
+
+impl ObservabilityDirectory {
+    fn add_measurement(
+        &self,
+        measurement: &Measurement,
+    ) -> Result<(), ObservabilityDirectoryError> {
+        self.metrics.add(&MetricLine {
+            time: text_of(measurement.time)?,
+            service: &self.service,
+            version: &self.version,
+            name: measurement.name,
+            instrument: measurement.instrument,
+            unit: measurement.unit,
+            value: measurement.value,
+            attributes: &measurement.attributes,
+        })
+    }
+
+    fn add_span(&self, span: &Span) -> Result<(), ObservabilityDirectoryError> {
+        self.traces.add(&SpanLine {
+            time: text_of(span.started_at)?,
+            service: &self.service,
+            version: &self.version,
+            trace_id: &span.trace_id,
+            span_id: &span.span_id,
+            parent_span_id: span.parent_span_id.as_deref().filter(|id| !id.is_empty()),
+            name: &span.name,
+            duration_ms: milliseconds_of(span.duration),
+            attributes: &span.attributes,
+        })
+    }
+}
+
+impl Lines {
+    fn open(directory: &Path, name: &'static str) -> Result<Self, ObservabilityDirectoryError> {
+        let path = directory.join(name);
+        let file = private(OpenOptions::new().append(true).create(true))
+            .open(&path)
+            .map_err(|source| ObservabilityDirectoryError::Open {
+                path: path.display().to_string(),
+                source,
+            })?;
+
+        Ok(Self { name, file })
+    }
+
+    fn add(&self, line: &impl serde::Serialize) -> Result<(), ObservabilityDirectoryError> {
+        let mut text =
+            serde_json::to_vec(line).map_err(|source| ObservabilityDirectoryError::Json {
+                file: self.name,
+                source,
+            })?;
+        text.push(b'\n');
+
+        (&self.file)
+            .write_all(&text)
+            .map_err(|source| ObservabilityDirectoryError::Write {
+                file: self.name,
+                source,
+            })
+    }
+}
+
+fn failed(
+    function: &'static str,
+) -> impl FnOnce(ObservabilityDirectoryError) -> ObservabilityError {
+    move |source| ObservabilityError::Call {
+        function,
+        source: Box::new(source),
+    }
+}
+
+fn milliseconds_of(duration: Duration) -> f64 {
+    duration.as_nanos() as f64 / 1_000_000.0
+}
+
+fn text_of(time: SystemTime) -> Result<String, SystemTimeError> {
+    let since = time.duration_since(UNIX_EPOCH)?;
+    let seconds = since.as_secs();
+    let (year, month, day) = date_of(seconds / 86_400);
+
+    Ok(format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        seconds / 3_600 % 24,
+        seconds / 60 % 60,
+        seconds % 60,
+        since.subsec_millis()
+    ))
+}
+
+fn date_of(days_since_1970: u64) -> (u64, u64, u64) {
+    const DAYS_OF_400_YEARS: u64 = 146_097;
+    const DAYS_FROM_MARCH_OF_YEAR_0_TO_1970: u64 = 719_468;
+
+    let days = days_since_1970 + DAYS_FROM_MARCH_OF_YEAR_0_TO_1970;
+    let cycle = days / DAYS_OF_400_YEARS;
+    let day_of_cycle = days % DAYS_OF_400_YEARS;
+    let year_of_cycle = (day_of_cycle - day_of_cycle / 1_460 + day_of_cycle / 36_524
+        - day_of_cycle / 146_096)
+        / 365;
+    let day_of_year =
+        day_of_cycle - (365 * year_of_cycle + year_of_cycle / 4 - year_of_cycle / 100);
+    let month_since_march = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_since_march + 2) / 5 + 1;
+    let month = (month_since_march + 2) % 12 + 1;
+    let year = cycle * 400 + year_of_cycle + u64::from(month <= 2);
+
+    (year, month, day)
+}
+
+#[cfg(unix)]
+fn create(directory: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(directory)
+}
+
+#[cfg(not(unix))]
+fn create(directory: &Path) -> std::io::Result<()> {
+    DirBuilder::new().recursive(true).create(directory)
+}
+
+#[cfg(unix)]
+fn private(options: &mut OpenOptions) -> &mut OpenOptions {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    options.mode(0o600)
+}
+
+#[cfg(not(unix))]
+fn private(options: &mut OpenOptions) -> &mut OpenOptions {
+    options
+}

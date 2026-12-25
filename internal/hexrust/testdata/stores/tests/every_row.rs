@@ -19,9 +19,9 @@ fn sqlite_path(name: &str) -> std::path::PathBuf {
 fn fight_stores(name: &str) -> (FightSqliteStore, FightMemoryStore) {
     let sqlite = FightSqliteStore::new(FightSqliteStoreConfig {
         path: sqlite_path(name).display().to_string(),
-    })
+    }, &Default::default())
     .unwrap();
-    let memory = FightMemoryStore::new(FightMemoryStoreConfig { capacity: 64 }).unwrap();
+    let memory = FightMemoryStore::new(FightMemoryStoreConfig { capacity: 64 }, &Default::default()).unwrap();
 
     (sqlite, memory)
 }
@@ -29,9 +29,9 @@ fn fight_stores(name: &str) -> (FightSqliteStore, FightMemoryStore) {
 fn member_stores(name: &str) -> (MemberSqliteStore, MemberMemoryStore) {
     let sqlite = MemberSqliteStore::new(MemberSqliteStoreConfig {
         path: sqlite_path(name).display().to_string(),
-    })
+    }, &Default::default())
     .unwrap();
-    let memory = MemberMemoryStore::new(MemberMemoryStoreConfig { capacity: 64 }).unwrap();
+    let memory = MemberMemoryStore::new(MemberMemoryStoreConfig { capacity: 64 }, &Default::default()).unwrap();
 
     (sqlite, memory)
 }
@@ -144,7 +144,7 @@ fn the_sqlite_fight_table_carries_no_index_for_the_lookup_by_no_property() {
 
     FightSqliteStore::new(FightSqliteStoreConfig {
         path: path.display().to_string(),
-    })
+    }, &Default::default())
     .unwrap();
 
     let connection = rusqlite::Connection::open(&path).unwrap();
@@ -188,7 +188,7 @@ fn a_failed_sqlite_page_of_every_fight_names_the_fight_store_in_every_error_of_i
     let path = sqlite_path("fight_gone");
     let store = FightSqliteStore::new(FightSqliteStoreConfig {
         path: path.display().to_string(),
-    })
+    }, &Default::default())
     .unwrap();
 
     rusqlite::Connection::open(&path)

@@ -4,9 +4,10 @@
 person writes the methods of the controllers and one file for each function of
 an adapter.
 
-The generator reads `controllers.yaml`, `wiring.yaml` and the manifest of the
-cell `internal/driver/clidriver`. The manifest is the file
-`zz_generated_cell.yaml`, in which `cli-go` lists the commands.
+The generator reads `controllers.yaml`, `wiring.yaml` and the manifest of each
+cell in `layout.cells`. The manifest is the file `zz_generated_cell.yaml`. `cli-go`
+writes the manifest of the commands, and `rest-go` writes the manifest of a
+server.
 
 ## Cell
 
@@ -44,6 +45,9 @@ layout:
 | `internal/adapter/runadapter` | the adapters of the port kinds | hexagonal-go |
 | `internal/controller/changescontroller` | the list of changes | hexagonal-go |
 | `internal/util/texts` | functions that make a text safe to print | hexagonal-go |
+| `internal/driver/clidriver` | the commands | cli-go |
+| `internal/driver/NAMEdriver` | the server `NAME` | rest-go |
+| `internal/driver/healthdriver` | the health checks of a program with a server | hexagonal-go |
 | `cmd/BINARY/zz_generated.main.go` | main | hexagonal-go |
 | `cmd/BINARY/zz_generated.config.go` | one config loader for each command | configgen-gen |
 
@@ -94,6 +98,100 @@ A method with `changes: true` gets the argument `changes`. The method adds each
 change to the list, and the generated code performs the list after the answer
 of the user.
 
+## Servers
+
+A cell such as `driver/restdriver` adds the server `rest` to the program. A program
+can have several servers, with or without commands:
+
+```yaml
+layout:
+  cells:
+    - driver/clidriver
+    - driver/restdriver
+```
+
+`wiring.yaml` configures the server with the same keys as in Rust:
+
+```yaml
+binary: greeter
+drivers:
+  rest:
+    enabled: true
+```
+
+| Call | Result |
+|---|---|
+| `greeter` | starts the servers of a program without commands |
+| `greeter serve` | starts the servers of a program with commands |
+| `greeter write` | runs one command, no server starts |
+
+Each server prints `LISTENING PORT` after it opened its address. After SIGTERM or
+Ctrl-C the server accepts no new request and finishes the open requests. After 5
+seconds the server closes every connection that is still open, for example an
+event stream.
+
+A program with a server answers health checks over HTTP on the setting
+`healthAddr`:
+
+| Moment | `/healthz` | `/readyz` |
+|---|---|---|
+| the program starts | 200 `ok` | 500 `not ready` |
+| every enabled server listens | 200 `ok` | 200 `ok` |
+| the program stops | 200 `ok` | 500 `not ready` |
+
+A method with the key `stream` returns a channel of events:
+
+```go
+func (c *controller) Watch(ctx context.Context, input chattypes.Room) (<-chan chattypes.Line, error)
+```
+
+The method closes the channel after the last event. The server cancels `ctx` when
+the client disconnects or the program stops. The method must stop sending when
+`ctx` is canceled.
+
+## Login
+
+A program needs the block `login` when a method has `subject: true`:
+
+```yaml
+types:
+  Draft:
+    text: string
+controllers:
+  Note:
+    methods:
+      write:
+        subject: true
+        input: Draft
+login:
+  adapters:
+    - secret
+```
+
+The adapter `secret` accepts one ticket. The settings are
+`ticketVerifierSecretSecret` for the ticket and `ticketVerifierSecretId` for the
+`Id` of the `Subject`. The secret needs at least 8 characters.
+
+The port kind `verifyToken` checks the token of another service, for example of a
+Google account. The guide of `hexagonal-rust` describes the kind and its adapters
+`secret` and `jwks`. The rules are the same in Go. The package of the port has an
+error type, and `Refusal` holds the reason when the token is not valid. `Cause` is
+set when the check itself failed, for example because the keys could not be
+loaded.
+
+Go and Rust accept and reject the same tokens, except for these unusual ones. Only
+the owner of the signing key can create such a token:
+
+| Token or key set | Go | Rust |
+|---|---|---|
+| `kid`, `alg`, `sub` or `exp` appears twice | accepted, the last value counts | rejected |
+| `typ` or `cty` is a number | accepted | rejected |
+| A claim that the program does not read contains half of a surrogate pair, such as `\ud800` | rejected | accepted |
+| A claim that the program does not read is `1e400` or 20,000 lists deep | rejected | accepted |
+| `exp` is 18446744073709551615 | rejected | accepted |
+| The list of keys contains `null`, or `keys` and `kid` are in capital letters | accepted | error |
+| The key set is larger than 10 MB | error | accepted |
+
 ## Adapter
 
 The kind `runConcreteFunctions` declares the functions of an adapter. The
@@ -126,6 +224,44 @@ A port kind is an adapter that the generator writes completely.
 | `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
 | `runProgram` | `program` | starts the program after the files are written |
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
+| `readClock` | `instant`, `span` | reads the milliseconds since the year 1970, and the milliseconds since an earlier moment |
+| `createUuid` | none | creates a random uuid of version 4 |
+| `verifyToken` | `subject`, `jwks` | checks a token and returns its owner |
+
+The kinds `readClock` and `createUuid` have a `name` and the adapters `system`
+and `memory`. The memory clock starts at a configured moment and moves one
+millisecond with each reading. The memory adapter of `createUuid` counts, so a
+test gets the same ids in every run.
+
+```yaml
+types:
+  Instant:
+    millis: integer
+  Span:
+    millis: integer
+controllers:
+  Note:
+    ports:
+      - kind: readClock
+        name: Clock
+        adapters:
+          - memory
+          - system
+        spec:
+          instant: Instant
+          span: Span
+      - kind: createUuid
+        name: Ids
+        adapters:
+          - system
+    methods:
+      start:
+        answer: Instant
+```
+
+A controller calls `Clock.Now`, `Clock.Elapsed` and `Ids.Create`.
+
+The other kinds belong to commands and use a setting of the program:
 
 ```yaml
 settings:
@@ -240,6 +376,73 @@ questions and never reads the replies can end with `TooSlow` in Go. Use
 `callEngineTool` only when the controller learns the program and the tool while
 it runs.
 
+## Stores
+
+A store keeps rows of one type under a key. The block `stores` has the same keys
+as in Rust, and the guide of `hexagonal-rust` describes each key and each rule. A
+Go program and a Rust program with the same `controllers.yaml` read and write the
+same SQLite file, also with secrets.
+
+```yaml
+types:
+  Ticket:
+    id: string
+    accountId: string
+    secret:
+      type: string
+      x-secret: true
+stores:
+  TicketStore:
+    row: Ticket
+    key: id
+    lookups:
+      - by:
+          - secret
+        answers: one
+      - by:
+          - accountId
+        answers: page
+    adapters:
+      - sqlite
+      - memory
+controllers:
+  Tickets:
+    ports:
+      - TicketStore
+    methods:
+      find:
+        input: Ticket
+```
+
+The package `ticketstoreadapter` gets the interface `TicketStore`:
+
+| Method | Answer |
+|---|---|
+| `Put` | writes a row under its key, or replaces the row with the same key |
+| `Update` | replaces every field except the secret, only for a row with a secret |
+| `Get` | the row with the key, or `nil` |
+| `Delete` | removes the row, and the failure `TicketStoreMissing` when no row has the key |
+| `GetBySecret` | one method for each lookup that answers `one` |
+| `PageByAccountId` | one method for each lookup that answers `page` |
+| `PageAll` | the method of the lookup by no field |
+
+- `Put` takes a `Ticket` with its plain text. Every read answers a
+  `StoredTicket`, which is a `Ticket` without the secret. The function
+  `StoredTicketOf` makes a `StoredTicket` from a `Ticket`.
+- A page takes a cursor and a limit, and `nil` means no cursor or no limit. The
+  cursor is the last key that the caller read. With `order` the cursor is a
+  `TicketCursor`, and `TicketCursorOf` makes the cursor from a row.
+- The type `TicketStoreError` has the field `Failure`, so a controller can treat
+  each kind of failure in its own way. A lookup of a secret shows the word
+  `hidden` in the text of an error.
+- A store with `publishes` sends an event for each `Put` to every subscriber of
+  the key. A controller reads the events from the channel that the method
+  `Subscribe` of the feed answers. The channel closes when the context of the
+  subscriber ends.
+
+The adapter `sqlite` needs the library `modernc.org/sqlite` in `go.mod`. The
+library is written in Go, so the program needs no compiler for C.
+
 ## Operator
 
 An operator is a program that keeps objects of Kubernetes in a wanted state. A
@@ -300,8 +503,12 @@ The demo `demo/desk` has tests with these mocks and the cases of its commands.
 
 ## What it refuses
 
-- the blocks `stores` and `login` and the key `stream`, because no generator
-  writes a server in Go
+- the adapter `client` of the block `login`, because Go programs have no REST
+  clients yet
+- a method that no command and no server calls
+- the key `injectErrors` in `wiring.yaml`, because only Rust programs can make a
+  port fail on request
+- the adapter `sqlite` in a program whose `go.mod` misses `modernc.org/sqlite`
 - commands and reconcilers in one program
 - a reconciler without Kubernetes, because its driver does not exist yet
 - the blocks `controllers`, `errors`, `settings` and `types` beside `reconcilers`,

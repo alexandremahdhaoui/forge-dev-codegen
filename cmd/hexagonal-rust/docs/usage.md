@@ -222,6 +222,8 @@ the values of one `one` lookup is refused at the start, and the message names th
 store and the index. The generated program changes no row on its own. A test
 starts with rows through testenv-sqlite.
 
+Several stores and several programs can write to the same sqlite file.
+
 Only the user who runs the program can read a sqlite file. The adapter creates
 the file with the mode 0600. The adapter also gives this mode to an existing file
 and to the files with the endings `-journal`, `-wal` and `-shm` at each start. A
@@ -230,6 +232,89 @@ message that names the file. A directory and a file that is no SQLite database
 keep their mode, and the adapter refuses them by name. On Windows the adapter changes no permission, and
 the directory decides who can read the file. The key `path` holds a plain path or
 `:memory:`, and a URI that starts with `file:` is refused.
+
+### Transactions
+
+Each method of a controller runs in one transaction. All stores with the same
+sqlite file share one connection and one transaction. The transaction starts when
+the method calls a store for the first time. A method that never calls a store
+starts no transaction.
+
+| End of the method | Result |
+|---|---|
+| `Ok` | every write is saved, and then the events go out |
+| `Err` or a panic | no write is saved, and no event goes out |
+
+Methods that use the same file run one after the other from their first store call.
+The first store call waits up to 5 seconds for another method of the program, and
+then up to 5 seconds for a write of another program. The commit waits up to 5
+seconds for a read of another program. After this time the method fails with
+`database is locked` and nothing has changed. Read a file, call a server or
+compute a long result before the first store call, because other methods wait
+during the transaction.
+
+A `put`, `update` or `delete` that fails changes nothing, also when the method
+continues after the error. After some errors, such as a full disk, sqlite undoes
+the whole transaction. Each later store call and the method itself then fail, and
+no write is saved.
+
+All memory stores of a program share one transaction in the same way, and they
+save their rows after the sqlite files. Two different sqlite files get one
+transaction each. When the second commit fails or the program crashes before it,
+only the first file has the new rows.
+
+An event that cannot be sent makes the method return an error, but the rows are
+saved. A store that a test calls outside of a controller uses one transaction for
+each call.
+
+### Handwritten methods
+
+The author implements the trait `StayMethods` for `StayControllerImpl`. Each method
+gets the ports as its first argument after `&self`. The ports end with the method,
+so a store call after the end of the transaction does not compile.
+
+This is a controller before the transactions existed:
+
+```rust
+use crate::controller::{ControllerError, StayController, StayControllerImpl};
+
+impl StayController for StayControllerImpl {
+    fn book(&self, input: Booking) -> Result<Stay, ControllerError> {
+        let stay = Stay::from(input);
+        self.stay_store.put(stay.clone())?;
+
+        Ok(stay)
+    }
+}
+```
+
+This is the same controller now:
+
+```rust
+use crate::controller::{ControllerError, StayControllerImpl, StayMethods, StayPorts};
+
+impl StayMethods for StayControllerImpl {
+    fn book(&self, ports: &StayPorts, input: Booking) -> Result<Stay, ControllerError> {
+        let stay = Stay::from(input);
+        ports.stay_store.put(stay.clone())?;
+
+        Ok(stay)
+    }
+}
+```
+
+| Before | Now |
+|---|---|
+| `impl StayController for StayControllerImpl` | `impl StayMethods for StayControllerImpl` |
+| `fn book(&self, input: Booking)` | `fn book(&self, ports: &StayPorts, input: Booking)` |
+| `self.stay_store` | `ports.stay_store` |
+| `self.find(input)` | `self.find(ports, input)` |
+| `StayControllerImpl::new(StayControllerPorts { ... })` in a test | `StayControllerWithPorts::new(StayControllerPorts { ... })` |
+| `StaySqliteStore::new(config)` in a test | `StaySqliteStore::new(config, &SqliteDatabases::default())` |
+
+A controller without ports gets no `ports` argument and changes only the name of
+the trait. A test with mocks can also call the method directly with
+`StayControllerImpl.book(&StayPorts { stay_store: &mock }, input)`.
 
 ### Secret in a store
 
@@ -293,7 +378,7 @@ event, a port of a client cell or a port of a kind. A port of a kind reads a
 file, starts a program or reads the clock, and its adapter is generated.
 
 A method has the keys `input`, `answer`, `stream`, `subject` and `changes`. A
-method with `subject: true` gets the person who logged in as its first argument.
+method with `subject: true` gets the person who logged in as the argument before its input.
 An answer is a name below `types`, a list of one or `boolean`. Only the event
 `match` of lsp-rust calls a method with the answer `boolean`.
 A method with `changes: true` returns a list of changes, and only a command can
@@ -385,7 +470,7 @@ controllers:
       renew: {}
 ```
 
-The controller calls `self.renewal_grace.get()`. The operator changes the value
+The controller calls `ports.renewal_grace.get()`. The operator changes the value
 through the key `renewalGraceMs`, and the port adds no other key. A string and an
 `enum` arrive as `String`, an integer as `i64` and a boolean as `bool`. A string
 with `format: duration` arrives as `i64` in milliseconds. A list, a map and the
@@ -397,8 +482,11 @@ token against the public keys that an issuer publishes. The adapter accepts a
 token when the signature, the expiry, the issuer and the audience are right, the
 token carries every field of the subject, and `email_verified` is true. The
 adapter refuses a symmetric key, because everybody can read a published key. The
-adapter keeps the keys for the `max-age` of the response. A key set that cannot
-be read is a failure of the port and never a refusal.
+adapter keeps the keys for the `max-age` of the response, at least 60 seconds and
+at most 365 days. Without a `max-age`, the adapter keeps the keys for 60 seconds.
+The adapter loads the keys only once in this time, also when a token has an
+unknown key id. After a failed load, the adapter waits 60 seconds before the next
+one. A key set that cannot be read is a failure of the port and never a refusal.
 
 A key of the configuration is required only while the wiring picks its adapter.
 An adapter may need crates, and the generator refuses a missing crate by name.
@@ -441,7 +529,7 @@ controllers:
 ```
 
 The controller calls
-`self.reads.read_typed_documents_in_archive_dir(ReadTypedDocuments { path })` and
+`ports.reads.read_typed_documents_in_archive_dir(ReadTypedDocuments { path })` and
 gets a list of `TypedDocument<Menu>`. The `path` of the request is a directory below
 `archiveDir`. An empty `path` reads all files below `archiveDir`.
 
@@ -771,19 +859,19 @@ program. Without the key, `binary` in capital letters starts each name. Two
 programs with the same prefix read the same variables:
 
 ```yaml
-binary: golden-rust
-envPrefix: GOLDEN
+binary: memo
+envPrefix: NOTES
 drivers:
   rest:
     enabled: true
 ```
 
-| Name | Without `envPrefix` | With `envPrefix: GOLDEN` |
+| Name | Without `envPrefix` | With `envPrefix: NOTES` |
 |---|---|---|
-| variable of the address | `GOLDEN_RUST_REST_ADDR` | `GOLDEN_REST_ADDR` |
+| variable of the address | `MEMO_REST_ADDR` | `NOTES_REST_ADDR` |
 | flag of the address | `--rest-addr` | `--rest-addr` |
-| program | `golden-rust` | `golden-rust` |
-| config file | `{homeDir}/.config/golden-rust/config.yaml` | `{homeDir}/.config/golden-rust/config.yaml` |
+| program | `memo` | `memo` |
+| config file | `{homeDir}/.config/memo/config.yaml` | `{homeDir}/.config/memo/config.yaml` |
 
 A prefix holds capital letters, digits and underscores, and the first character
 is no digit. The generator adds the underscore between the prefix and the
@@ -845,7 +933,8 @@ the wish from the variable `FORGE_INJECTION`.
 | `calls` | `"every"`, or `{"first": 2}` for the first two calls, or `{"rate": 0.5, "seed": 7}` for about half of the calls |
 
 The same `seed` always hits the same calls. The first rule that fits a call
-decides.
+decides. A method that returns the injected error undoes every write of its
+stores, also the write of the call with `afterCall`.
 
 | Port | Names of `error` |
 |---|---|
@@ -887,6 +976,22 @@ the features `layer-types`, `layer-port`, `layer-controller-port`,
 `layer-controller`, `layer-adapter`, `layer-driver`, `layer-main` and `default`.
 A crate that only one layer may use is optional, and the feature of the layer
 lists the crate. The guide of the engine layer-check shows the block.
+
+The crate `serde_json` needs the feature `float_roundtrip`. Without this feature
+serde_json reads some numbers with 16 or 17 digits wrongly and changes their last
+digit. Every generator that writes code with
+`serde_json` refuses a `Cargo.toml` without the feature:
+
+```toml
+serde_json = { version = "1", features = ["float_roundtrip"] }
+```
+
+A program that takes the version from its workspace writes the feature into its
+own `Cargo.toml`, because the generators read only this file:
+
+```toml
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+```
 
 `clippy.toml` is a symbolic link to `zz_generated_clippy.toml`:
 

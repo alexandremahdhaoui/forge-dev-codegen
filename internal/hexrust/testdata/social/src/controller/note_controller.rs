@@ -1,40 +1,40 @@
-use crate::controller::{ControllerError, NoteController, NoteControllerImpl};
+use crate::controller::{ControllerError, NoteControllerImpl, NoteMethods, NotePorts};
 use crate::types::note::Note;
 use crate::types::note_ports::NoteChanges;
 use crate::types::note_title::NoteTitle;
 use crate::types::run::{ReadFile, WriteFile};
 use crate::util::first_line::first_line;
 
-impl NoteController for NoteControllerImpl {
-    fn read(&self, input: NoteTitle) -> Result<Note, ControllerError> {
+impl NoteMethods for NoteControllerImpl {
+    fn read(&self, ports: &NotePorts, input: NoteTitle) -> Result<Note, ControllerError> {
         let path = input.title.clone();
-        let file = self
+        let file = ports
             .reads
             .read_file_in_note_dir(ReadFile { path })?
             .ok_or_else(|| ControllerError::note_is_unknown(&input.title))?;
 
-        let limit = usize::try_from(self.note_limit.get()).unwrap_or_default();
+        let limit = usize::try_from(ports.note_limit.get()).unwrap_or_default();
         let mut text: String = first_line(&String::from_utf8_lossy(&file.content))
             .chars()
             .take(limit)
             .collect();
 
-        if self.note_is_loud.get() {
+        if ports.note_is_loud.get() {
             text = text.to_uppercase();
         }
 
-        if self.note_style.get() == "very-timed" {
-            text = format!("{text} after {} milliseconds", self.note_pause.get());
+        if ports.note_style.get() == "very-timed" {
+            text = format!("{text} after {} milliseconds", ports.note_pause.get());
         }
 
         Ok(Note {
             title: input.title,
-            text: text + &self.note_end.get(),
+            text: text + &ports.note_end.get(),
         })
     }
 
-    fn write(&self, input: Note, changes: &mut NoteChanges) -> Result<(), ControllerError> {
-        let known = self.reads.read_file_in_note_dir(ReadFile {
+    fn write(&self, ports: &NotePorts, input: Note, changes: &mut NoteChanges) -> Result<(), ControllerError> {
+        let known = ports.reads.read_file_in_note_dir(ReadFile {
             path: input.title.clone(),
         })?;
 
@@ -56,7 +56,7 @@ mod tests {
 
     use super::*;
     use crate::controller::changes::ChangesController;
-    use crate::controller::{NoteControllerPorts, NoteWriteChangesImpl};
+    use crate::controller::{NoteControllerPorts, NoteControllerWithPorts, NoteWriteChangesImpl};
     use crate::port::note_end::MockNoteEnd;
     use crate::port::note_is_loud::MockNoteIsLoud;
     use crate::port::note_limit::MockNoteLimit;
@@ -81,7 +81,7 @@ mod tests {
         });
 
         let changes = NoteWriteChangesImpl::new(
-            Arc::new(NoteControllerImpl::new(NoteControllerPorts {
+            Arc::new(NoteControllerWithPorts::new(NoteControllerPorts {
                 note_end: Arc::new(MockNoteEnd::new()),
                 note_is_loud: Arc::new(MockNoteIsLoud::new()),
                 note_limit: Arc::new(MockNoteLimit::new()),

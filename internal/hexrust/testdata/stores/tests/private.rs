@@ -24,7 +24,7 @@ fn free_path(name: &str) -> PathBuf {
 }
 
 fn open(path: &str) -> Result<ProfileSqliteStore, ProfileSqliteError> {
-    ProfileSqliteStore::new(ProfileSqliteStoreConfig { path: path.to_string() })
+    ProfileSqliteStore::new(ProfileSqliteStoreConfig { path: path.to_string() }, &Default::default())
 }
 
 fn store_at(path: &Path) -> ProfileSqliteStore {

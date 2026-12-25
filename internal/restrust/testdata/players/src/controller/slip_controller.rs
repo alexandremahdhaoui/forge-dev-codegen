@@ -1,11 +1,11 @@
-use crate::controller::{ControllerError, SlipController, SlipControllerImpl};
+use crate::controller::{ControllerError, SlipControllerImpl, SlipMethods, SlipPorts};
 use crate::types::echo_slip::EchoSlip;
 use crate::types::place::Place;
 use crate::types::places_messages::GetPlaceRequest;
 use crate::types::slip::Slip;
 
-impl SlipController for SlipControllerImpl {
-    fn echo(&self, input: EchoSlip) -> Result<Slip, ControllerError> {
+impl SlipMethods for SlipControllerImpl {
+    fn echo(&self, _: &SlipPorts, input: EchoSlip) -> Result<Slip, ControllerError> {
         Ok(Slip {
             text: input.text,
             pinned: input.pinned,
@@ -18,8 +18,8 @@ impl SlipController for SlipControllerImpl {
         })
     }
 
-    fn find_place(&self, input: Place) -> Result<Place, ControllerError> {
-        let found = self.places_client.get_place(GetPlaceRequest { name: input.name })?;
+    fn find_place(&self, ports: &SlipPorts, input: Place) -> Result<Place, ControllerError> {
+        let found = ports.places_client.get_place(GetPlaceRequest { name: input.name })?;
 
         Ok(Place { name: found.name })
     }

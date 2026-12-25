@@ -60,38 +60,31 @@ fn rejoined(v: {{ .Row }}, held: {{ .Held }}) -> {{ .Held }} {
 
 {{- define "row_types" }}{{ if .HasSecret }}{{ "{" }}{{ .Held }}, {{ .Row }}{{ "}" }}{{ else }}{{ .Held }}{{ end }}{{ end -}}
 
-{{- define "publish_or_answer" }}
+{{- define "publish" }}
 {{- if .Publishes }}
-        self.{{ .Publishes.PortSnake }}
-            .publish(
-                &v.{{ .Publishes.KeyIdent }},
-                {{ .Publishes.Name }} {
+
+            let {{ .Publishes.PortSnake }} = self.{{ .Publishes.PortSnake }}.clone();
+            let key = v.{{ .Publishes.KeyIdent }}.clone();
+            let event = {{ .Publishes.Name }} {
 {{- range .Publishes.Assigns }}
-                    {{ . }}
+                {{ . }}
 {{- end }}
-                },
-            )
-            .map_err(|source| {{ .Port }}Error::Put {
-                id,
-                source: Box::new(source),
-            })?;
+            };
+
+            transaction.after_commit(move || Ok({{ .Publishes.PortSnake }}.publish(&key, event)?));
 {{- end }}
-        Ok(())
-{{- end -}}
 
-{{- define "update" }}
-
-    fn update(&self, v: {{ .Row }}) -> Result<(), {{ .Port }}Error> {
-        let id = v.{{ .KeyIdent }}.clone();
-        self.update_row(&v).map_err(|source| {
+            Ok(())
+        })
+        .map_err(|source| {
             source.into_port_error(|source| {{ .Port }}Error::Put {
-                id: id.clone(),
+                id: v.{{ .KeyIdent }}.clone(),
                 source,
             })
-        })?;
-{{- template "publish_or_answer" . }}
-    }
+        })
 {{- end -}}
+
+{{- define "transaction" }}{{ if .Publishes }}transaction{{ else }}_{{ end }}{{ end -}}
 
 {{- define "present" }}
 fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
@@ -272,13 +265,12 @@ pub trait {{ .Event.Port }}: Send + Sync {
 {{- define "sqlite" -}}
 {{ .Header }}
 {{ $s := .Store }}
-use std::sync::Mutex;
-{{- if $s.Publishes }}
 use std::sync::Arc;
-{{- end }}
 
 use rusqlite::OptionalExtension;
 
+use crate::adapter::sqlite::{SqliteDatabase, SqliteDatabaseError, SqliteDatabases};
+use crate::port::transaction::{Cause, Transaction, TransactionError, Transactional};
 use crate::port::{{ $s.PortSnake }}::{{ "{" }}{{ $s.Port }}, {{ $s.Port }}Error{{ if $s.Lookups }}, {{ $s.Name }}Column{{ end }}{{ if $s.Cursor }}, {{ $s.Cursor }}{{ end }}{{ "}" }};
 use crate::types::{{ $s.HeldSnake }}::{{ template "row_types" $s }};
 {{- if $s.Publishes }}
@@ -296,26 +288,16 @@ pub struct {{ $s.ConfigStruct }} {
 
 #[derive(Debug, thiserror::Error)]
 pub enum {{ $s.Name }}SqliteError {
-    #[error("opening sqlite {path:?}")]
-    Open {
-        path: String,
-        #[source]
-        source: rusqlite::Error,
-    },
-    #[error("keeping the sqlite file {path:?} private to its owner")]
-    Mode {
-        path: String,
-        #[source]
-        source: std::io::Error,
-    },
+    #[error(transparent)]
+    Database(#[from] SqliteDatabaseError),
+    #[error(transparent)]
+    Transaction(#[from] TransactionError),
     #[error("{{ $s.SchemaError }}")]
     Schema {
         path: String,
         #[source]
-        source: rusqlite::Error,
+        source: Cause,
     },
-    #[error("locking the sqlite connection: poisoned")]
-    Poisoned,
     #[error("running sql for {{ $s.Snake }} {id:?}")]
     Sql {
         id: String,
@@ -377,117 +359,46 @@ fn duplicate_of({{ if $s.ShowsRow }}v: &{{ $s.Held }}, {{ end }}source: &rusqlit
 }
 {{- end }}
 
-fn keep_private(path: &str) -> std::io::Result<()> {
-    if path == ":memory:" {
-        return Ok(());
-    }
-
-    if path.starts_with("file:") {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "the path is a URI, write the plain path of the file",
-        ));
-    }
-
-    #[cfg(unix)]
-    {
-        use std::io::ErrorKind::{AlreadyExists, NotFound};
-        use std::io::Read;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-
-        const DATABASE: &[u8] = b"SQLite format 3\0";
-        const PRIVATE: u32 = 0o600;
-
-        let created = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(PRIVATE)
-            .open(path);
-
-        if let Err(error) = created {
-            if error.kind() != AlreadyExists {
-                return Err(error);
-            }
-        }
-
-        for suffix in ["", "-journal", "-wal", "-shm"] {
-            let place = format!("{path}{suffix}");
-            let refusal = |cause: &str| {
-                let message = format!("{place:?} keeps its mode, because {cause}");
-
-                Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, message))
-            };
-
-            let corrected = std::fs::metadata(&place).and_then(|held| {
-                if !held.is_file() {
-                    return refusal("it is no regular file");
-                }
-
-                if held.permissions().mode() & 0o777 == PRIVATE {
-                    return Ok(());
-                }
-
-                if suffix.is_empty() && held.len() > 0 {
-                    let mut start = Vec::new();
-                    std::fs::File::open(&place)?
-                        .take(DATABASE.len() as u64)
-                        .read_to_end(&mut start)?;
-
-                    if start != DATABASE {
-                        return refusal("it is no SQLite database");
-                    }
-                }
-
-                std::fs::set_permissions(&place, std::fs::Permissions::from_mode(PRIVATE))
-            });
-
-            match corrected {
-                Err(error) if suffix.is_empty() || error.kind() != NotFound => return Err(error),
-                _ => {}
-            }
-        }
-    }
-
-    Ok(())
-}
-
+#[derive(Clone)]
 pub struct {{ $s.Struct }} {
-    connection: Mutex<rusqlite::Connection>,
+    database: SqliteDatabase,
+    transaction: Option<Arc<Transaction>>,
 {{- if $s.Publishes }}
     {{ $s.Publishes.PortSnake }}: Arc<dyn {{ $s.Publishes.Port }} + Send + Sync>,
 {{- end }}
 }
 
 impl {{ $s.Struct }} {
-    pub fn new(config: {{ $s.ConfigStruct }}{{ if $s.Publishes }}, {{ $s.Publishes.PortSnake }}: Arc<dyn {{ $s.Publishes.Port }} + Send + Sync>{{ end }}) -> Result<Self, {{ $s.Name }}SqliteError> {
+    pub fn new(config: {{ $s.ConfigStruct }}, databases: &SqliteDatabases{{ if $s.Publishes }}, {{ $s.Publishes.PortSnake }}: Arc<dyn {{ $s.Publishes.Port }} + Send + Sync>{{ end }}) -> Result<Self, {{ $s.Name }}SqliteError> {
         let path = config.path;
-        keep_private(&path).map_err(|source| {{ $s.Name }}SqliteError::Mode {
-            path: path.clone(),
-            source,
-        })?;
-        let connection = rusqlite::Connection::open(&path).map_err(|source| {{ $s.Name }}SqliteError::Open {
-            path: path.clone(),
-            source,
-        })?;
-        connection
-            .execute_batch(SCHEMA)
+        let database = databases.open(&path)?;
+        database
+            .create(SCHEMA)
             .map_err(|source| {{ $s.Name }}SqliteError::Schema { path, source })?;
+
         Ok(Self {
-            connection: Mutex::new(connection),
+            database,
+            transaction: None,
 {{- if $s.Publishes }}
             {{ $s.Publishes.PortSnake }},
 {{- end }}
         })
     }
 
+    fn run<T>(
+        &self,
+        work: impl FnOnce(&Transaction, &mut rusqlite::Connection) -> Result<T, {{ $s.Name }}SqliteError>,
+    ) -> Result<T, {{ $s.Name }}SqliteError> {
+        self.database.run(self.transaction.as_deref(), work)
+    }
+
 {{- if $s.Lookups }}
 
-    fn rows_where(&self, id: &str, pairs: &[({{ $s.Name }}Column, &str)], after: {{ $s.RowsAfter }}, limit: Option<i64>) -> Result<Vec<{{ $s.Row }}>, {{ $s.Name }}SqliteError> {
+    fn rows_where(connection: &rusqlite::Connection, id: &str, pairs: &[({{ $s.Name }}Column, &str)], after: {{ $s.RowsAfter }}, limit: Option<i64>) -> Result<Vec<{{ $s.Row }}>, {{ $s.Name }}SqliteError> {
         let sql = |source| {{ $s.Name }}SqliteError::Sql {
             id: id.to_string(),
             source,
         };
-        let connection = self.connection.lock().map_err(|_| {{ $s.Name }}SqliteError::Poisoned)?;
         let taken = limit.unwrap_or(-1);
         let mut clauses: Vec<String> = pairs
             .iter()
@@ -547,12 +458,12 @@ impl {{ $s.Struct }} {
     }
 {{- end }}
 
-{{ if $s.HasSecret }}    fn put_row(&self, v: &{{ $s.Held }}) -> Result<(), {{ $s.Name }}SqliteError> {
-        self.write_row(&v.{{ $s.KeyIdent }}, |_| Ok(digested(v)))
+{{ if $s.HasSecret }}    fn put_row(connection: &mut rusqlite::Connection, v: &{{ $s.Held }}) -> Result<(), {{ $s.Name }}SqliteError> {
+        Self::write_row(connection, &v.{{ $s.KeyIdent }}, |_| Ok(digested(v)))
     }
 
-    fn update_row(&self, v: &{{ $s.Row }}) -> Result<(), {{ $s.Name }}SqliteError> {
-        self.write_row(&v.{{ $s.KeyIdent }}, |before| {
+    fn update_row(connection: &mut rusqlite::Connection, v: &{{ $s.Row }}) -> Result<(), {{ $s.Name }}SqliteError> {
+        Self::write_row(connection, &v.{{ $s.KeyIdent }}, |before| {
             let before = before.ok_or_else(|| {{ $s.Name }}SqliteError::Missing {
                 key: v.{{ $s.KeyIdent }}.clone(),
             })?;
@@ -565,9 +476,13 @@ impl {{ $s.Struct }} {
         })
     }
 
-    fn write_row(&self, id: &str, row: impl FnOnce(Option<&str>) -> Result<{{ $s.Held }}, {{ $s.Name }}SqliteError>) -> Result<(), {{ $s.Name }}SqliteError> {
+    fn write_row(
+        connection: &mut rusqlite::Connection,
+        id: &str,
+        row: impl FnOnce(Option<&str>) -> Result<{{ $s.Held }}, {{ $s.Name }}SqliteError>,
+    ) -> Result<(), {{ $s.Name }}SqliteError> {
         let id = id.to_string();
-{{- else }}    fn put_row(&self, v: &{{ $s.Held }}) -> Result<(), {{ $s.Name }}SqliteError> {
+{{- else }}    fn put_row(connection: &mut rusqlite::Connection, v: &{{ $s.Held }}) -> Result<(), {{ $s.Name }}SqliteError> {
 {{- template "sqlite_stamp" $s }}
         let id = v.{{ $s.KeyIdent }}.clone();
 {{- end }}
@@ -578,8 +493,7 @@ impl {{ $s.Struct }} {
 {{- if not $s.HasSecret }}
 {{- template "sqlite_body" $s }}
 {{- end }}
-        let mut connection = self.connection.lock().map_err(|_| {{ $s.Name }}SqliteError::Poisoned)?;
-        let tx = connection.transaction().map_err(sql)?;
+        let tx = connection.savepoint().map_err(sql)?;
         let before: Option<String> = tx
             .query_row("SELECT body FROM {{ $s.TableSQL }} WHERE {{ $s.RowSQL }}", [&id], |row| row.get(0))
             .optional()
@@ -607,13 +521,12 @@ impl {{ $s.Struct }} {
         Ok(())
     }
 
-    fn delete_row(&self, id: &str) -> Result<(), {{ $s.Name }}SqliteError> {
+    fn delete_row(connection: &mut rusqlite::Connection, id: &str) -> Result<(), {{ $s.Name }}SqliteError> {
         let sql = |source| {{ $s.Name }}SqliteError::Sql {
             id: id.to_string(),
             source,
         };
-        let mut connection = self.connection.lock().map_err(|_| {{ $s.Name }}SqliteError::Poisoned)?;
-        let tx = connection.transaction().map_err(sql)?;
+        let tx = connection.savepoint().map_err(sql)?;
         let before: Option<String> = tx
             .query_row("SELECT body FROM {{ $s.TableSQL }} WHERE {{ $s.RowSQL }}", [id], |row| row.get(0))
             .optional()
@@ -634,13 +547,12 @@ impl {{ $s.Struct }} {
 
 {{- if $s.HasOneLookup }}
 
-    fn one_where(&self, id: &str, pairs: &[({{ $s.Name }}Column, &str)]) -> Result<Option<{{ $s.Row }}>, {{ $s.Name }}SqliteError> {
-        Ok(self.rows_where(id, pairs, None, Some(1))?.into_iter().next())
+    fn one_where(connection: &rusqlite::Connection, id: &str, pairs: &[({{ $s.Name }}Column, &str)]) -> Result<Option<{{ $s.Row }}>, {{ $s.Name }}SqliteError> {
+        Ok(Self::rows_where(connection, id, pairs, None, Some(1))?.into_iter().next())
     }
 {{- end }}
 
-    fn get_row(&self, id: &str) -> Result<Option<{{ $s.Row }}>, {{ $s.Name }}SqliteError> {
-        let connection = self.connection.lock().map_err(|_| {{ $s.Name }}SqliteError::Poisoned)?;
+    fn get_row(connection: &rusqlite::Connection, id: &str) -> Result<Option<{{ $s.Row }}>, {{ $s.Name }}SqliteError> {
         let body: Option<String> = connection
             .query_row("SELECT body FROM {{ $s.TableSQL }} WHERE {{ $s.RowSQL }}", [id], |row| row.get(0))
             .optional()
@@ -657,39 +569,52 @@ impl {{ $s.Struct }} {
     }
 }
 
+impl Transactional<dyn {{ $s.Port }}> for {{ $s.Struct }} {
+    fn in_transaction(&self, transaction: &Arc<Transaction>) -> Arc<dyn {{ $s.Port }}> {
+        Arc::new(Self {
+            transaction: Some(transaction.clone()),
+            ..self.clone()
+        })
+    }
+}
+
 impl {{ $s.Port }} for {{ $s.Struct }} {
     fn put(&self, v: {{ $s.Held }}) -> Result<(), {{ $s.Port }}Error> {
-        let id = v.{{ $s.KeyIdent }}.clone();
-        self.put_row(&v).map_err(|source| {
-            source.into_port_error(|source| {{ $s.Port }}Error::Put {
-                id: id.clone(),
-                source,
-            })
-        })?;
-{{- template "publish_or_answer" $s }}
+        self.run(|{{ template "transaction" $s }}, connection| {
+            Self::put_row(connection, &v)?;
+{{- template "publish" $s }}
     }
-{{- if $s.HasSecret }}{{ template "update" $s }}{{ end }}
+{{- if $s.HasSecret }}
+
+    fn update(&self, v: {{ $s.Row }}) -> Result<(), {{ $s.Port }}Error> {
+        self.run(|{{ template "transaction" $s }}, connection| {
+            Self::update_row(connection, &v)?;
+{{- template "publish" $s }}
+    }
+{{- end }}
 
     fn get(&self, {{ $s.KeyIdent }}: &str) -> Result<Option<{{ $s.Row }}>, {{ $s.Port }}Error> {
-        self.get_row({{ $s.KeyIdent }}).map_err(|source| {{ $s.Port }}Error::Get {
-            id: {{ $s.KeyIdent }}.to_string(),
-            source: Box::new(source),
-        })
+        self.run(|_, connection| Self::get_row(connection, {{ $s.KeyIdent }}))
+            .map_err(|source| {{ $s.Port }}Error::Get {
+                id: {{ $s.KeyIdent }}.to_string(),
+                source: Box::new(source),
+            })
     }
 
     fn delete(&self, {{ $s.KeyIdent }}: &str) -> Result<(), {{ $s.Port }}Error> {
-        self.delete_row({{ $s.KeyIdent }}).map_err(|source| {
-            source.into_port_error(|source| {{ $s.Port }}Error::Delete {
-                id: {{ $s.KeyIdent }}.to_string(),
-                source,
+        self.run(|_, connection| Self::delete_row(connection, {{ $s.KeyIdent }}))
+            .map_err(|source| {
+                source.into_port_error(|source| {{ $s.Port }}Error::Delete {
+                    id: {{ $s.KeyIdent }}.to_string(),
+                    source,
+                })
             })
-        })
     }
 {{- range $s.Lookups }}
 {{- if .Page }}
 
     fn {{ .Method }}(&self, {{ if .Args }}{{ .Args }}, {{ end }}after: {{ $s.PageAfter }}, limit: Option<i64>) -> Result<Vec<{{ $s.Row }}>, {{ $s.Port }}Error> {
-        self.rows_where({{ .ReadID }}, {{ .Pairs }}, {{ $s.PassAfter }}, limit)
+        self.run(|_, connection| Self::rows_where(connection, {{ .ReadID }}, {{ .Pairs }}, {{ $s.PassAfter }}, limit))
 {{- if .All }}
             .map_err(|source| {{ $s.Port }}Error::PageAll {
                 source: Box::new(source),
@@ -705,7 +630,7 @@ impl {{ $s.Port }} for {{ $s.Struct }} {
 {{- else }}
 
     fn {{ .Method }}(&self, {{ .Args }}) -> Result<Option<{{ $s.Row }}>, {{ $s.Port }}Error> {
-        self.one_where({{ .ReadID }}, {{ .Pairs }})
+        self.run(|_, connection| Self::one_where(connection, {{ .ReadID }}, {{ .Pairs }}))
             .map_err(|source| {{ $s.Port }}Error::Lookup {
                 by: "{{ .ByJoined }}".to_string(),
                 value: {{ .ValueExpr }},
@@ -725,11 +650,10 @@ impl {{ $s.Port }} for {{ $s.Struct }} {
 {{ .Header }}
 {{ $s := .Store }}
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard};
-{{- if $s.Publishes }}
-use std::sync::Arc;
-{{- end }}
+use std::sync::{Arc, Mutex};
 
+use crate::adapter::memory::{MemoryChanges, MemoryDatabase};
+use crate::port::transaction::{locked, Transaction, TransactionError, Transactional};
 use crate::port::{{ $s.PortSnake }}::{{ "{" }}{{ $s.Port }}, {{ $s.Port }}Error{{ if $s.Lookups }}, {{ $s.Name }}Column{{ end }}{{ if $s.Cursor }}, {{ $s.Cursor }}{{ end }}{{ "}" }};
 use crate::types::{{ $s.HeldSnake }}::{{ template "row_types" $s }};
 {{- if $s.Publishes }}
@@ -747,8 +671,8 @@ pub struct {{ $s.MemoryConfigStruct }} {
 pub enum {{ $s.Name }}MemoryError {
     #[error("sizing the {{ $s.Snake }} memory store: capacity {capacity} is below 1")]
     CapacityBelowOne { capacity: i64 },
-    #[error("locking the {{ $s.Snake }} memory store: poisoned")]
-    Poisoned,
+    #[error(transparent)]
+    Transaction(#[from] TransactionError),
     #[error("the {{ $s.Snake }} memory store holds its capacity of {capacity} rows and {{ $s.Key }} {key:?} is a new one")]
     Full { capacity: usize, key: String },
     #[error("the {{ $s.Snake }} memory store holds no row under {{ $s.Key }} {key:?}")]
@@ -781,16 +705,19 @@ impl {{ $s.Name }}MemoryError {
 
 type Rows = BTreeMap<String, {{ $s.Held }}>;
 
+#[derive(Clone)]
 pub struct {{ $s.MemoryStruct }} {
     capacity: usize,
-    rows: Mutex<Rows>,
+    rows: Arc<Mutex<Rows>>,
+    database: MemoryDatabase,
+    transaction: Option<Arc<Transaction>>,
 {{- if $s.Publishes }}
     {{ $s.Publishes.PortSnake }}: Arc<dyn {{ $s.Publishes.Port }} + Send + Sync>,
 {{- end }}
 }
 
 impl {{ $s.MemoryStruct }} {
-    pub fn new(config: {{ $s.MemoryConfigStruct }}{{ if $s.Publishes }}, {{ $s.Publishes.PortSnake }}: Arc<dyn {{ $s.Publishes.Port }} + Send + Sync>{{ end }}) -> Result<Self, {{ $s.Name }}MemoryError> {
+    pub fn new(config: {{ $s.MemoryConfigStruct }}, database: &MemoryDatabase{{ if $s.Publishes }}, {{ $s.Publishes.PortSnake }}: Arc<dyn {{ $s.Publishes.Port }} + Send + Sync>{{ end }}) -> Result<Self, {{ $s.Name }}MemoryError> {
         let capacity = usize::try_from(config.capacity)
             .ok()
             .filter(|capacity| *capacity >= 1)
@@ -800,34 +727,51 @@ impl {{ $s.MemoryStruct }} {
 
         Ok(Self {
             capacity,
-            rows: Mutex::new(BTreeMap::new()),
+            rows: Arc::default(),
+            database: database.clone(),
+            transaction: None,
 {{- if $s.Publishes }}
             {{ $s.Publishes.PortSnake }},
 {{- end }}
         })
     }
 
-    fn rows(&self) -> Result<MutexGuard<'_, Rows>, {{ $s.Name }}MemoryError> {
-        self.rows.lock().map_err(|_| {{ $s.Name }}MemoryError::Poisoned)
+    fn run<T>(
+        &self,
+        work: impl FnOnce(&Transaction, &mut MemoryChanges, &mut Rows) -> Result<T, {{ $s.Name }}MemoryError>,
+    ) -> Result<T, {{ $s.Name }}MemoryError> {
+        self.database.run(self.transaction.as_deref(), |transaction, changes| {
+            work(transaction, changes, &mut locked(&self.rows))
+        })
     }
 
-{{ if $s.HasSecret }}    fn put_row(&self, v: &{{ $s.Held }}) -> Result<(), {{ $s.Name }}MemoryError> {
-        let mut rows = self.rows()?;
+    fn undo_later(&self, changes: &mut MemoryChanges, key: String, before: Option<{{ $s.Held }}>) {
+        let rows = self.rows.clone();
 
-        self.write_row(&mut rows, &digested(v))
+        changes.undo_with(move || {
+            let mut rows = locked(&rows);
+
+            match before {
+                Some(row) => rows.insert(key, row),
+                None => rows.remove(&key),
+            };
+        });
     }
 
-    fn update_row(&self, v: &{{ $s.Row }}) -> Result<(), {{ $s.Name }}MemoryError> {
-        let mut rows = self.rows()?;
+{{ if $s.HasSecret }}    fn put_row(&self, changes: &mut MemoryChanges, rows: &mut Rows, v: &{{ $s.Held }}) -> Result<(), {{ $s.Name }}MemoryError> {
+        self.write_row(changes, rows, &digested(v))
+    }
+
+    fn update_row(&self, changes: &mut MemoryChanges, rows: &mut Rows, v: &{{ $s.Row }}) -> Result<(), {{ $s.Name }}MemoryError> {
         let held = rows.get(&v.{{ $s.KeyIdent }}).cloned().ok_or_else(|| {{ $s.Name }}MemoryError::Missing {
             key: v.{{ $s.KeyIdent }}.clone(),
         })?;
 
-        self.write_row(&mut rows, &rejoined(v.clone(), held))
+        self.write_row(changes, rows, &rejoined(v.clone(), held))
     }
 
-    fn write_row(&self, rows: &mut Rows, v: &{{ $s.Held }}) -> Result<(), {{ $s.Name }}MemoryError> {
-{{- else }}    fn put_row(&self, v: &{{ $s.Held }}) -> Result<(), {{ $s.Name }}MemoryError> {
+    fn write_row(&self, changes: &mut MemoryChanges, rows: &mut Rows, v: &{{ $s.Held }}) -> Result<(), {{ $s.Name }}MemoryError> {
+{{- else }}    fn put_row(&self, changes: &mut MemoryChanges, rows: &mut Rows, v: &{{ $s.Held }}) -> Result<(), {{ $s.Name }}MemoryError> {
 {{- end }}
 {{- if $s.Stamped }}
         if !holds_the_utc_millisecond_form(&v.{{ $s.OrderIdent }}) {
@@ -836,8 +780,7 @@ impl {{ $s.MemoryStruct }} {
             });
         }
 {{ end }}
-{{ if not $s.HasSecret }}        let mut rows = self.rows()?;
-{{ end }}        let key = v.{{ $s.KeyIdent }}.clone();
+        let key = v.{{ $s.KeyIdent }}.clone();
 
         if rows.len() >= self.capacity && !rows.contains_key(&key) {
             return Err({{ $s.Name }}MemoryError::Full {
@@ -866,15 +809,15 @@ impl {{ $s.MemoryStruct }} {
         }
 {{- end }}
 
-        rows.insert(key, v.clone());
+        let before = rows.insert(key.clone(), v.clone());
+        self.undo_later(changes, key, before);
 
         Ok(())
     }
 
 {{- if $s.Lookups }}
 
-    fn rows_where(&self, pairs: &[({{ $s.Name }}Column, &str)], after: {{ $s.RowsAfter }}, limit: Option<i64>) -> Result<Vec<{{ $s.Row }}>, {{ $s.Name }}MemoryError> {
-        let rows = self.rows()?;
+    fn rows_where(rows: &Rows, pairs: &[({{ $s.Name }}Column, &str)], after: {{ $s.RowsAfter }}, limit: Option<i64>) -> Result<Vec<{{ $s.Row }}>, {{ $s.Name }}MemoryError> {
         let taken = usize::try_from(limit.unwrap_or(-1)).unwrap_or(usize::MAX);
 {{- if $s.Cursor }}
         let mut matching: Vec<&{{ $s.Held }}> = rows
@@ -930,48 +873,59 @@ fn field_of(row: &{{ $s.Held }}, column: {{ $s.Name }}Column) -> String {
 }
 {{ end }}
 
+impl Transactional<dyn {{ $s.Port }}> for {{ $s.MemoryStruct }} {
+    fn in_transaction(&self, transaction: &Arc<Transaction>) -> Arc<dyn {{ $s.Port }}> {
+        Arc::new(Self {
+            transaction: Some(transaction.clone()),
+            ..self.clone()
+        })
+    }
+}
+
 impl {{ $s.Port }} for {{ $s.MemoryStruct }} {
     fn put(&self, v: {{ $s.Held }}) -> Result<(), {{ $s.Port }}Error> {
-        let id = v.{{ $s.KeyIdent }}.clone();
-        self.put_row(&v).map_err(|source| {
-            source.into_port_error(|source| {{ $s.Port }}Error::Put {
-                id: id.clone(),
-                source,
-            })
-        })?;
-{{- template "publish_or_answer" $s }}
+        self.run(|{{ template "transaction" $s }}, changes, rows| {
+            self.put_row(changes, rows, &v)?;
+{{- template "publish" $s }}
     }
-{{- if $s.HasSecret }}{{ template "update" $s }}{{ end }}
+{{- if $s.HasSecret }}
+
+    fn update(&self, v: {{ $s.Row }}) -> Result<(), {{ $s.Port }}Error> {
+        self.run(|{{ template "transaction" $s }}, changes, rows| {
+            self.update_row(changes, rows, &v)?;
+{{- template "publish" $s }}
+    }
+{{- end }}
 
     fn get(&self, {{ $s.KeyIdent }}: &str) -> Result<Option<{{ $s.Row }}>, {{ $s.Port }}Error> {
-        let rows = self.rows().map_err(|source| {{ $s.Port }}Error::Get {
-            id: {{ $s.KeyIdent }}.to_string(),
-            source: Box::new(source),
-        })?;
-
-        Ok(rows.get({{ $s.KeyIdent }}).cloned(){{ template "as_row" $s }})
+        self.run(|_, _, rows| Ok(rows.get({{ $s.KeyIdent }}).cloned(){{ template "as_row" $s }}))
+            .map_err(|source| {{ $s.Port }}Error::Get {
+                id: {{ $s.KeyIdent }}.to_string(),
+                source: Box::new(source),
+            })
     }
 
     fn delete(&self, {{ $s.KeyIdent }}: &str) -> Result<(), {{ $s.Port }}Error> {
-        let refuse = |source: {{ $s.Name }}MemoryError| {
+        self.run(|_, changes, rows| {
+            let before = rows.remove({{ $s.KeyIdent }}).ok_or_else(|| {{ $s.Name }}MemoryError::Missing {
+                key: {{ $s.KeyIdent }}.to_string(),
+            })?;
+            self.undo_later(changes, {{ $s.KeyIdent }}.to_string(), Some(before));
+
+            Ok(())
+        })
+        .map_err(|source| {
             source.into_port_error(|source| {{ $s.Port }}Error::Delete {
                 id: {{ $s.KeyIdent }}.to_string(),
                 source,
             })
-        };
-        let mut rows = self.rows().map_err(refuse)?;
-
-        rows.remove({{ $s.KeyIdent }})
-            .map(|_| ())
-            .ok_or_else(|| refuse({{ $s.Name }}MemoryError::Missing {
-                key: {{ $s.KeyIdent }}.to_string(),
-            }))
+        })
     }
 {{- range $s.Lookups }}
 {{- if .Page }}
 
     fn {{ .Method }}(&self, {{ if .Args }}{{ .Args }}, {{ end }}after: {{ $s.PageAfter }}, limit: Option<i64>) -> Result<Vec<{{ $s.Row }}>, {{ $s.Port }}Error> {
-        self.rows_where({{ .Pairs }}, {{ $s.PassAfter }}, limit)
+        self.run(|_, _, rows| Self::rows_where(rows, {{ .Pairs }}, {{ $s.PassAfter }}, limit))
 {{- if .All }}
             .map_err(|source| {{ $s.Port }}Error::PageAll {
                 source: Box::new(source),
@@ -987,7 +941,7 @@ impl {{ $s.Port }} for {{ $s.MemoryStruct }} {
 {{- else }}
 
     fn {{ .Method }}(&self, {{ .Args }}) -> Result<Option<{{ $s.Row }}>, {{ $s.Port }}Error> {
-        self.rows_where({{ .Pairs }}, None, Some(1))
+        self.run(|_, _, rows| Self::rows_where(rows, {{ .Pairs }}, None, Some(1)))
             .map(|found| found.into_iter().next())
             .map_err(|source| {{ $s.Port }}Error::Lookup {
                 by: "{{ .ByJoined }}".to_string(),

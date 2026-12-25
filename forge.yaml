@@ -131,6 +131,15 @@ build:
       - linux/amd64
       - linux/arm64
 
+  - name: gen-rest-go
+    src: ./cmd/rest-go
+    engine: forge://forge-dev
+
+  - name: rest-go
+    src: ./cmd/rest-go
+    dest: ./build/bin
+    engine: forge://go-build
+
   - name: gen-rest-rust
     src: ./cmd/rest-rust
     engine: forge://forge-dev

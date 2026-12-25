@@ -33,6 +33,7 @@ type ProgramInput struct {
 	Tool        cellmanifest.Tool
 	Ports       []cellmanifest.Port
 	Adapters    []cellmanifest.Adapter
+	Drivers     []cellmanifest.Driver
 }
 
 type Program struct {
@@ -40,6 +41,22 @@ type Program struct {
 	ConfigSpec string
 	Flags      []ProgramFlag
 	Commands   []ProgramCommand
+	Server     *ProgramServer
+}
+
+type ProgramServer struct {
+	About         string
+	Flags         []ProgramFlag
+	Keys          []configgen.Key
+	Ports         []string
+	Drivers       []ProgramDriver
+	HealthSources string
+}
+
+type ProgramDriver struct {
+	Name       string
+	EnabledKey string
+	Settings   []string
 }
 
 type ProgramFlag struct {
@@ -63,9 +80,17 @@ type ProgramCommand struct {
 }
 
 func PlanProgram(input ProgramInput) (Program, error) {
-	merged := cellmanifest.Merged{Ports: map[string]cellmanifest.PortEntry{}, Tool: &cellmanifest.ToolEntry{Tool: input.Tool}}
+	merged := cellmanifest.Merged{Ports: map[string]cellmanifest.PortEntry{}, Drivers: map[string]cellmanifest.DriverEntry{}}
+	if input.Tool.Name != "" {
+		merged.Tool = &cellmanifest.ToolEntry{Tool: input.Tool}
+	}
+
 	for _, port := range input.Ports {
 		merged.Ports[port.Trait] = cellmanifest.PortEntry{Cell: controllers.File, Port: port}
+	}
+
+	for _, driver := range input.Drivers {
+		merged.Drivers[driver.Name] = cellmanifest.DriverEntry{Cell: driver.Name, Driver: driver}
 	}
 
 	input.Spec.Settings = input.Spec.SettingsOf(input.Wiring.Binary, input.Tool.Parameters)
@@ -90,10 +115,24 @@ func PlanProgram(input ProgramInput) (Program, error) {
 		return Program{}, fmt.Errorf("reading the config document: %w", err)
 	}
 
-	program := Program{About: p.Tool.About, ConfigSpec: document, Flags: programFlags(p.Tool.Flags)}
+	program := Program{ConfigSpec: document}
+
+	if p.Tool == nil {
+		program.Server = p.server(commandPlan{}, binary.Loaders()[0])
+
+		return program, nil
+	}
+
+	program.About, program.Flags = p.Tool.About, programFlags(p.Tool.Flags)
 
 	for i, loader := range binary.Loaders() {
 		planned := p.Tool.Commands[i]
+		if planned.Serve {
+			program.Server = p.server(planned, loader)
+
+			continue
+		}
+
 		declared, _ := input.Tool.Command(planned.Name)
 		command := ProgramCommand{
 			Declared:  declared,
@@ -112,6 +151,20 @@ func PlanProgram(input ProgramInput) (Program, error) {
 	}
 
 	return program, nil
+}
+
+func (p plan) server(planned commandPlan, loader configgen.Loader) *ProgramServer {
+	server := &ProgramServer{About: planned.About, Flags: programFlags(planned.Flags), Keys: loader.Fields(), HealthSources: p.HealthSources()}
+
+	for _, port := range p.Ports {
+		server.Ports = append(server.Ports, port.Trait)
+	}
+
+	for _, driver := range p.Drivers {
+		server.Drivers = append(server.Drivers, ProgramDriver{Name: driver.Name, EnabledKey: driver.EnabledVar, Settings: driver.Settings})
+	}
+
+	return server
 }
 
 func programFlags(planned []flagPlan) []ProgramFlag {

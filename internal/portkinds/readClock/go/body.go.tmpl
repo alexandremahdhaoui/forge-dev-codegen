@@ -1,0 +1,83 @@
+{{- define "memory" -}}
+{{ .Header }}
+{{ $instant := .Spec.instant }}{{ $span := .Spec.span }}
+package {{ .Package }}
+
+import (
+	"context"
+	"strconv"
+	"sync/atomic"
+
+	{{ printf "%q" .Types }}
+)
+
+type MemoryConfig struct {
+	{{ $instant.Config }} int64
+}
+
+type memory struct{ next atomic.Int64 }
+
+func NewMemory(_ context.Context, config MemoryConfig) ({{ .Port.Name }}, error) {
+	port := &memory{}
+	port.next.Store(config.{{ $instant.Config }})
+
+	return port, nil
+}
+
+func (p *memory) Now(context.Context) ({{ $instant.Name }}, error) {
+	return {{ $instant.Name }}{ {{- $instant.Field }}: p.next.Add(1) - 1}, nil
+}
+
+func (p *memory) Elapsed(_ context.Context, request {{ $instant.Name }}) ({{ $span.Name }}, error) {
+	now, before := p.next.Load(), request.{{ $instant.Field }}
+	if before > now || now-before < 0 {
+		return {{ $span.Name }}{}, &{{ .Port.Error }}{Method: "elapsed", Refusal: strconv.FormatInt(before, 10) + " is not a moment this clock has reached"}
+	}
+
+	return {{ $span.Name }}{ {{- $span.Field }}: now - before}, nil
+}
+{{ end -}}
+
+{{- define "system" -}}
+{{ .Header }}
+{{ $instant := .Spec.instant }}{{ $span := .Spec.span }}
+package {{ .Package }}
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"time"
+
+	{{ printf "%q" .Types }}
+)
+
+type SystemConfig struct{}
+
+type system struct{}
+
+func NewSystem(context.Context, SystemConfig) ({{ .Port.Name }}, error) { return &system{}, nil }
+
+func (p *system) Now(context.Context) ({{ $instant.Name }}, error) {
+	now := time.Now().UnixMilli()
+	if now < 0 {
+		return {{ $instant.Name }}{}, &{{ .Port.Error }}{Method: "now", Cause: errors.New("the clock of the machine stands before the year 1970")}
+	}
+
+	return {{ $instant.Name }}{ {{- $instant.Field }}: now}, nil
+}
+
+func (p *system) Elapsed(ctx context.Context, request {{ $instant.Name }}) ({{ $span.Name }}, error) {
+	read, err := p.Now(ctx)
+	if err != nil {
+		return {{ $span.Name }}{}, err
+	}
+
+	now, before := read.{{ $instant.Field }}, request.{{ $instant.Field }}
+	if before > now || now-before < 0 {
+		return {{ $span.Name }}{}, &{{ .Port.Error }}{Method: "elapsed", Refusal: strconv.FormatInt(before, 10) + " is not a moment this clock has reached"}
+	}
+
+	return {{ $span.Name }}{ {{- $span.Field }}: now - before}, nil
+}
+{{ end -}}

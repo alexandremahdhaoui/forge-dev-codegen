@@ -1,0 +1,54 @@
+{{ .Header }}
+
+use std::collections::BTreeMap;
+use std::time::{Duration, SystemTime};
+
+pub type Attributes = BTreeMap<&'static str, AttributeValue>;
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(untagged)]
+pub enum AttributeValue {
+    Integer(i64),
+    Text(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Instrument {
+    Histogram,
+    UpDownCounter,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Measurement {
+    pub time: SystemTime,
+    pub name: &'static str,
+    pub instrument: Instrument,
+    pub unit: &'static str,
+    pub value: f64,
+    pub attributes: Attributes,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub started_at: SystemTime,
+    pub duration: Duration,
+    pub name: String,
+    pub trace_id: String,
+    pub span_id: String,
+    pub parent_span_id: Option<String>,
+    pub attributes: Attributes,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Request {
+    pub started_at: SystemTime,
+    pub duration: Duration,
+    pub operation: Option<&'static str>,
+    pub method: String,
+    pub route: Option<&'static str>,
+    pub status: u16,
+    pub trace_id: String,
+    pub span_id: String,
+    pub parent_span_id: Option<String>,
+}

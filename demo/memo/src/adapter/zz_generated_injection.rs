@@ -15,8 +15,9 @@
 // limitations under the License.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
+use crate::port::transaction::{Transaction, Transactional};
 use crate::types::injection::{current, When};
 
 #[derive(Debug, thiserror::Error)]
@@ -69,5 +70,27 @@ impl Injection {
         *number += 1;
 
         *number
+    }
+}
+
+pub struct InjectedStore<Store: ?Sized> {
+    real: Arc<dyn Transactional<Store>>,
+    injection: Arc<Injection>,
+    inject: fn(Arc<Store>, Arc<Injection>) -> Arc<Store>,
+}
+
+impl<Store: ?Sized> InjectedStore<Store> {
+    pub fn new(
+        real: Arc<dyn Transactional<Store>>,
+        injection: Arc<Injection>,
+        inject: fn(Arc<Store>, Arc<Injection>) -> Arc<Store>,
+    ) -> Self {
+        Self { real, injection, inject }
+    }
+}
+
+impl<Store: ?Sized> Transactional<Store> for InjectedStore<Store> {
+    fn in_transaction(&self, transaction: &Arc<Transaction>) -> Arc<Store> {
+        (self.inject)(self.real.in_transaction(transaction), self.injection.clone())
     }
 }

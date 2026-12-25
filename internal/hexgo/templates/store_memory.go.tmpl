@@ -1,0 +1,222 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+{{- if .Lookups }}
+	"cmp"
+{{- end }}
+	"context"
+	"fmt"
+{{- if .HasOneLookup }}
+	"maps"
+{{- end }}
+{{- if .Lookups }}
+	"slices"
+{{- end }}
+{{- if .ShowsValues }}
+	"strings"
+{{- end }}
+	"sync"
+
+	{{ quote .Types }}
+)
+
+type MemoryConfig struct {
+	Capacity int64
+}
+
+type memoryStore struct {
+	capacity int64
+{{- if .Publishes }}
+	send {{ .Publishes.Function }}
+{{- end }}
+
+	mutex sync.Mutex
+	rows  map[string]{{ .Held }}
+}
+
+func NewMemory(_ context.Context, config MemoryConfig{{ if .Publishes }}, send {{ .Publishes.Function }}{{ end }}) ({{ .Port }}, error) {
+	if config.Capacity < 1 {
+		return nil, fmt.Errorf("sizing the {{ .Snake }} memory store: capacity %d is below 1", config.Capacity)
+	}
+
+	return &memoryStore{capacity: config.Capacity, {{ if .Publishes }}send: send, {{ end }}rows: map[string]{{ .Held }}{}}, nil
+}
+
+func (s *memoryStore) Put({{ if .Publishes }}ctx{{ else }}_{{ end }} context.Context, row {{ .Held }}) error {
+	s.mutex.Lock()
+	err := s.write({{ if .HasSecret }}digested(row){{ else }}row{{ end }})
+	s.mutex.Unlock()
+{{ if .Publishes }}
+	if err != nil {
+		return err
+	}
+
+	return publish(ctx, s.send, row)
+{{- else }}
+	return err
+{{- end }}
+}
+{{- if .HasSecret }}
+
+func (s *memoryStore) Update({{ if .Publishes }}ctx{{ else }}_{{ end }} context.Context, row {{ .Row }}) error {
+{{- if .Publishes }}
+	next, err := s.update(row)
+	if err != nil {
+		return err
+	}
+
+	return publish(ctx, s.send, next)
+{{- else }}
+	_, err := s.update(row)
+
+	return err
+{{- end }}
+}
+
+func (s *memoryStore) update(row {{ .Row }}) ({{ .Held }}, error) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	held, isKnown := s.rows[row.{{ .KeyField }}]
+	if !isKnown {
+		return held, missing(row.{{ .KeyField }})
+	}
+
+	next := rejoined(row, held)
+
+	return next, s.write(next)
+}
+{{- end }}
+
+func (s *memoryStore) write(row {{ .Held }}) error {
+	key := row.{{ .KeyField }}
+{{- if .Stamped }}
+
+	if err := refuseAnotherStamp("memory", row.{{ .OrderField }}); err != nil {
+		return failed({{ .Port }}Put, key, err)
+	}
+{{- end }}
+
+	if _, isKnown := s.rows[key]; !isKnown && int64(len(s.rows)) >= s.capacity {
+		return failed({{ .Port }}Put, key, fmt.Errorf("the {{ .Snake }} memory store holds its capacity of %d rows and {{ .Key }} %s is a new one", s.capacity, quoted(key)))
+	}
+{{- if .HasOneLookup }}
+
+	for _, held := range slices.Sorted(maps.Keys(s.rows)) {
+		if held == key {
+			continue
+		}
+
+		other := s.rows[held]
+{{- range .Lookups }}{{ if not .Page }}
+
+		if {{ .Equal "other" "row" }} {
+			return duplicate({{ quote .By }}, {{ .Shown "row." }})
+		}
+{{- end }}{{ end }}
+	}
+{{- end }}
+
+	_, row, err := encoded(row)
+	if err != nil {
+		return failed({{ .Port }}Put, key, unreadable(key, err))
+	}
+
+	s.rows[key] = row
+
+	return nil
+}
+
+func answered(row {{ .Held }}) ({{ .Row }}, error) {
+	body, _, err := encoded(row)
+	if err != nil {
+		return {{ .Row }}{}, unreadable(row.{{ .KeyField }}, err)
+	}
+
+	return decoded(body)
+}
+
+func (s *memoryStore) Get(_ context.Context, {{ .KeyArgument }} string) (*{{ .Row }}, error) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	held, isKnown := s.rows[{{ .KeyArgument }}]
+	if !isKnown {
+		return nil, nil
+	}
+
+	row, err := answered(held)
+	if err != nil {
+		return nil, failed({{ .Port }}Get, {{ .KeyArgument }}, err)
+	}
+
+	return &row, nil
+}
+
+func (s *memoryStore) Delete(_ context.Context, {{ .KeyArgument }} string) error {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	if _, isKnown := s.rows[{{ .KeyArgument }}]; !isKnown {
+		return missing({{ .KeyArgument }})
+	}
+
+	delete(s.rows, {{ .KeyArgument }})
+
+	return nil
+}
+{{- if .Lookups }}
+
+func (s *memoryStore) rowsWhere(fits func({{ .Held }}) bool, after *{{ .After }}, limit *int64) ([]{{ .Row }}, error) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	found := []{{ .Held }}{}
+
+	for _, row := range s.rows {
+		if fits(row) && (after == nil || {{ if .Cursor }}cmp.Or(cmp.Compare(row.{{ .OrderField }}, after.Order), cmp.Compare(row.{{ .KeyField }}, after.Key)) > 0{{ else }}row.{{ .KeyField }} > *after{{ end }}) {
+			found = append(found, row)
+		}
+	}
+
+	slices.SortFunc(found, func(a, b {{ .Held }}) int {
+		return {{ if .Cursor }}cmp.Or(cmp.Compare(a.{{ .OrderField }}, b.{{ .OrderField }}), cmp.Compare(a.{{ .KeyField }}, b.{{ .KeyField }})){{ else }}cmp.Compare(a.{{ .KeyField }}, b.{{ .KeyField }}){{ end }}
+	})
+
+	if limit != nil && *limit >= 0 && *limit < int64(len(found)) {
+		found = found[:*limit]
+	}
+
+	rows := make([]{{ .Row }}, len(found))
+
+	for i, row := range found {
+		var err error
+		if rows[i], err = answered(row); err != nil {
+			return nil, err
+		}
+	}
+
+	return rows, nil
+}
+{{- end }}
+{{- $store := . }}
+{{- range .Lookups }}
+
+func (s *memoryStore) {{ .Signature }} {
+	{{ if .Page }}rows{{ else }}found{{ end }}, err := s.rowsWhere(func({{ if .All }}{{ $store.Held }}{{ else }}row {{ $store.Held }}{{ end }}) bool { return {{ .Matches "row" }} }, {{ if .Page }}after, limit{{ else }}nil, nil{{ end }})
+	if err != nil {
+		return nil, {{ .Failed $store.Port }}
+	}
+{{ if .Page }}
+	return rows, nil
+{{- else }}
+	if len(found) == 0 {
+		return nil, nil
+	}
+
+	return &found[0], nil
+{{- end }}
+}
+{{- end }}

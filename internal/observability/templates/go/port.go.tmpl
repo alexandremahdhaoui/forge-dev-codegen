@@ -1,0 +1,20 @@
+{{ .Header }}
+
+package observabilityadapter
+
+import (
+	"context"
+
+	"{{ .Module }}/internal/types/observabilitytypes"
+)
+
+type Observability interface {
+	Measure(ctx context.Context, measurement observabilitytypes.Measurement) error
+	Trace(ctx context.Context, span observabilitytypes.Span) error
+}
+
+type DirectoryConfig struct {
+	Path    string
+	Service string
+	Version string
+}

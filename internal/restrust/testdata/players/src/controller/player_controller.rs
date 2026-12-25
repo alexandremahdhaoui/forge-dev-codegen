@@ -1,8 +1,8 @@
-use crate::controller::{ControllerError, PlayerController, PlayerControllerImpl};
+use crate::controller::{ControllerError, PlayerControllerImpl, PlayerMethods};
 use crate::types::player::Player;
 use crate::types::put_player::PutPlayer;
 
-impl PlayerController for PlayerControllerImpl {
+impl PlayerMethods for PlayerControllerImpl {
     fn put(&self, input: PutPlayer) -> Result<Player, ControllerError> {
         Ok(Player {
             alias: input.alias,

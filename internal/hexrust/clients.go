@@ -21,6 +21,7 @@ import (
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -146,7 +147,7 @@ func (w *writer) addLogin(clients []cellmanifest.Port) error {
 	trait := crateports.TicketVerifierPort
 	ofTheTable := slices.DeleteFunc(slices.Clone(login.Adapters), func(kind string) bool { return kind == crateports.ClientAdapterKind })
 
-	port, err := crateports.TicketVerifier(ofTheTable)
+	port, err := crateports.TicketVerifier(portkinds.Rust, ofTheTable)
 	if err != nil {
 		return fmt.Errorf("login: %w", err)
 	}

@@ -1,0 +1,558 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math/rand/v2"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	{{ quote (printf "%s/internal/types/%s" .Module .Types) }}
+	{{ quote (printf "%s/internal/util/jsonvalues" .Module) }}
+	{{ quote (printf "%s/internal/util/texts" .Module) }}
+)
+
+const (
+	longestBody           = 2 << 20
+	longestWaitForHeaders = 30 * time.Second
+	longestStop           = 5 * time.Second
+	pauseOfAStream        = 15 * time.Second
+
+	traceHeader = "Traceparent"
+	jsonContent = "application/json"
+
+	lettersOfAName  = "!#$%&'*.^_`|~0-9A-Za-z" + `\-`
+	letterOfAName   = `[+` + lettersOfAName + `]`
+	nameOfAnOption = ` *` + letterOfAName + `+=`
+	optionOfAType   = nameOfAnOption + `(?:` + letterOfAName + `+|"[ -~][ !#-~]*" *)`
+	lastOptionOfOne = `(?:` + optionOfAType + `|` + nameOfAnOption + `| *)`
+)
+
+var (
+	traceParent = regexp.MustCompile(`^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$`)
+	typeOfJSON  = regexp.MustCompile(`^(?i:application/(?:json(?:\+[` + lettersOfAName + `]*)?|` + letterOfAName + `+\+json))(?:;(?:` + optionOfAType + `;)*` + lastOptionOfOne + `)?$`)
+)
+
+type Config struct {
+	Addr    string
+	Secrets texts.Secrets
+}
+
+type Driver struct {
+	config     Config
+	operations []operation
+	listener   net.Listener
+}
+
+type operation struct {
+	method     string
+	path       string
+	status     int
+	invalid    int
+	parameters []parameter
+	body       string
+{{- if .Auth }}
+	login      func(ctx context.Context, ticket string) ({{ .Types }}.Subject, error)
+{{- end }}
+	call       func(ctx context.Context, given request) (any, error)
+}
+
+type parameter struct {
+	name       string
+	isInPath   bool
+	isRequired bool
+	shape      shape
+}
+
+type request struct {
+	parameters map[string]any
+	body       map[string]any
+{{- if .Auth }}
+	subject    {{ .Types }}.Subject
+{{- end }}
+}
+
+type rejection struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+
+	status int
+}
+
+func (r *rejection) Error() string { return r.Message }
+
+type invalidValue struct {
+	place string
+	cause error
+}
+
+func (e *invalidValue) Error() string {
+	return `validating "` + texts.Escape(e.place) + `": ` + e.cause.Error()
+}
+
+func (o operation) refuse(place, fault string) error {
+	return &rejection{status: o.invalid, Type: "validation", Message: (&invalidValue{place: place, cause: errors.New(fault)}).Error()}
+}
+
+func (d *Driver) rejectionOf(err error, invalid int) *rejection {
+	var (
+		refused  *rejection
+		wrong    *invalidValue
+		declared *{{ .Types }}.Error
+	)
+
+	switch {
+	case errors.As(err, &refused):
+		return refused
+	case errors.As(err, &wrong):
+		return &rejection{status: invalid, Type: "validation", Message: wrong.Error()}
+	case errors.As(err, &declared):
+		switch declared.Kind {
+{{- range .Kinds }}
+		case {{ $.Types }}.ErrorKind{{ .Variant }}:
+			return &rejection{status: {{ if .RestStatus }}{{ .RestStatus }}{{ else }}invalid{{ end }}, Type: {{ quote .Wire }}, Message: d.config.Secrets.Hide(declared.Message)}
+{{- end }}
+		}
+	}
+
+	_, _ = fmt.Fprintln(os.Stderr, texts.Printable(d.config.Secrets.Hide(err.Error())))
+
+	return &rejection{status: {{ .Runtime.RestStatus }}, Type: {{ quote .Runtime.Wire }}, Message: "internal error"}
+}
+
+func (d *Driver) Bind(ctx context.Context) error {
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", d.config.Addr)
+	if err != nil {
+		return fmt.Errorf("binding the http driver to %s: %w", readable(d.config.Addr), texts.WithoutAddress(err))
+	}
+
+	d.listener = listener
+
+	return nil
+}
+
+func readable(address string) string {
+	if _, err := netip.ParseAddrPort(address); err != nil {
+		return "an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080"
+	}
+
+	return address
+}
+
+func (d *Driver) Announce() error {
+	_, port, err := net.SplitHostPort(d.listener.Addr().String())
+	if err != nil {
+		return fmt.Errorf("reading the port that the http driver bound: %w", err)
+	}
+
+	if _, err := os.Stdout.WriteString("LISTENING " + port + "\n"); err != nil {
+		return fmt.Errorf("printing the port that the http driver bound: %w", err)
+	}
+
+	return nil
+}
+
+func (d *Driver) Serve(ctx context.Context) error {
+	server := &http.Server{Handler: d, ReadHeaderTimeout: longestWaitForHeaders, DisableGeneralOptionsHandler: true}
+	ended := make(chan error, 1)
+
+	go func() { ended <- server.Serve(d.listener) }()
+
+	select {
+	case err := <-ended:
+		return fmt.Errorf("serving http on %s: %w", d.listener.Addr(), err)
+	case <-ctx.Done():
+	}
+
+	limit, cancel := context.WithTimeout(context.WithoutCancel(ctx), longestStop)
+	defer cancel()
+
+	if err := server.Shutdown(limit); err != nil {
+		_ = server.Close()
+	}
+
+	return nil
+}
+
+func (d *Driver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set(traceHeader, traceAfter(r.Header.Get(traceHeader)))
+
+	if target, _, hasAFragment := strings.Cut(r.RequestURI, "#"); hasAFragment {
+		if address, err := url.ParseRequestURI(target); err == nil {
+			r.URL = address
+		}
+	}
+
+	asked := strings.Split(r.URL.EscapedPath(), "/")
+	allowed := []string{}
+	path := ""
+
+	var chosen *operation
+
+	for i, o := range d.operations {
+		if path != "" && o.path != path || !o.fits(asked) {
+			continue
+		}
+
+		path = o.path
+		allowed = append(allowed, o.method)
+
+		if o.method == http.MethodGet {
+			allowed = append(allowed, http.MethodHead)
+		}
+
+		if o.method == r.Method || o.method == http.MethodGet && r.Method == http.MethodHead && chosen == nil {
+			chosen = &d.operations[i]
+		}
+	}
+
+	switch {
+	case path == "":
+		w.WriteHeader(http.StatusNotFound)
+	case chosen == nil:
+		w.Header().Set("Allow", strings.Join(allowed, ","))
+		w.Header().Set("Content-Length", "0")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	default:
+		d.answer(*chosen, w, r, asked)
+	}
+}
+
+func (o operation) fits(asked []string) bool {
+	parts := strings.Split(o.path, "/")
+	if len(parts) != len(asked) {
+		return false
+	}
+
+	for i, part := range parts {
+		if strings.HasPrefix(part, "{") && (asked[i] != "" || i < len(parts)-1) {
+			continue
+		}
+
+		if part != asked[i] {
+			return false
+		}
+	}
+
+	return true
+}
+
+func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, asked []string) {
+	inPath := map[string]string{}
+
+	for i, part := range strings.Split(o.path, "/") {
+		name, isAParameter := strings.CutPrefix(part, "{")
+		if !isAParameter {
+			continue
+		}
+
+		name = strings.TrimSuffix(name, "}")
+
+		inPath[name] = percentDecoded(asked[i])
+		if !utf8.ValidString(inPath[name]) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, "Invalid URL: Invalid UTF-8 in `"+name+"`")
+
+			return
+		}
+	}
+
+	answer, err := o.run(w, r, inPath)
+
+	if events, isAStream := answer.(stream); isAStream && err == nil {
+		events(w, r)
+
+		return
+	}
+
+	status, text := o.status, ""
+	if err == nil && answer != nil {
+		text, err = jsonvalues.Text(answer)
+	}
+
+	if err != nil {
+		refused := d.rejectionOf(err, o.invalid)
+		status = refused.status
+		text, _ = jsonvalues.Text(refused)
+	}
+
+	if text != "" {
+		w.Header().Set("Content-Type", jsonContent)
+		w.Header().Set("Content-Length", strconv.Itoa(len(text)))
+	}
+
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, text)
+}
+
+func (o operation) run(w http.ResponseWriter, r *http.Request, inPath map[string]string) (any, error) {
+	given := request{parameters: map[string]any{}}
+	inQuery := queryOf(r.URL.RawQuery)
+{{ if .Auth }}
+	if o.login != nil {
+		ticket := ticketOf(r.Header.Get("Authorization"))
+		if ticket == "" {
+			return nil, &rejection{status: http.StatusUnauthorized, Type: "authentication", Message: "missing bearer token in the authorization header"}
+		}
+
+		subject, err := o.login(r.Context(), ticket)
+		if err != nil {
+			return nil, err
+		}
+
+		given.subject = subject
+	}
+{{ end }}
+	for _, p := range o.parameters {
+		text, isPresent := inQuery[p.name]
+		if p.isInPath {
+			text, isPresent = inPath[p.name], true
+		}
+
+		if !isPresent && p.isRequired {
+			return nil, o.refuse(p.name, "the query parameter is required")
+		}
+
+		if !isPresent {
+			continue
+		}
+
+		given.parameters[p.name] = text
+
+		if p.shape.kind != isInteger {
+			continue
+		}
+
+		number, err := strconv.ParseInt(text, 10, 64)
+		if err != nil {
+			return nil, o.refuse(p.name, "the value is not an integer")
+		}
+
+		given.parameters[p.name] = number
+	}
+
+	if o.body != "" {
+		body, err := o.readBody(w, r)
+		if err != nil {
+			return nil, err
+		}
+
+		given.body = body
+	}
+
+	if err := o.checkBounds(given); err != nil {
+		return nil, err
+	}
+
+	return o.call(r.Context(), given)
+}
+
+{{ if .Auth -}}
+func ticketOf(authorization string) string {
+	if strings.ContainsFunc(authorization, func(letter rune) bool { return letter != '\t' && (letter < ' ' || letter > '~') }) {
+		return ""
+	}
+
+	scheme, ticket, _ := strings.Cut(strings.TrimSpace(authorization), " ")
+	if !strings.EqualFold(scheme, "bearer") {
+		return ""
+	}
+
+	return strings.TrimSpace(ticket)
+}
+
+{{ end -}}
+func (o operation) checkBounds(given request) error {
+	for _, find := range []func(shape, any, string) (string, string){shape.wrong, shape.excess} {
+		for _, p := range o.parameters {
+			value, isPresent := given.parameters[p.name]
+			if !isPresent {
+				continue
+			}
+
+			if place, fault := find(p.shape, value, p.name); fault != "" {
+				return o.refuse(place, fault)
+			}
+		}
+	}
+
+	if place, fault := (shape{kind: isObject, body: o.body}).excess(given.body, ""); fault != "" {
+		return o.refuse(place, fault)
+	}
+
+	return nil
+}
+
+func (o operation) readBody(w http.ResponseWriter, r *http.Request) (map[string]any, error) {
+	refuse := func(status int, fault string) error {
+		return &rejection{status: status, Type: "validation", Message: `validating "body": ` + fault}
+	}
+
+	if !typeOfJSON.MatchString(r.Header.Get("Content-Type")) {
+		return nil, refuse(http.StatusUnsupportedMediaType, "the header content-type is not application/json")
+	}
+
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, longestBody))
+
+	var tooLarge *http.MaxBytesError
+
+	switch {
+	case errors.As(err, &tooLarge):
+		return nil, refuse(http.StatusRequestEntityTooLarge, "the text cannot be read")
+	case err != nil:
+		return nil, refuse(http.StatusBadRequest, "the text cannot be read")
+	}
+
+	value, isText := valueOf(raw)
+	if !isText {
+		return nil, refuse(http.StatusBadRequest, "the text is no JSON")
+	}
+
+	if place, fault := (shape{kind: isObject, body: o.body}).wrong(value, ""); fault != "" {
+		return nil, o.refuse(place, fault)
+	}
+
+	body, _ := value.(map[string]any)
+
+	return body, nil
+}
+
+func valueOf(raw []byte) (any, bool) {
+	if !jsonvalues.IsText(raw) {
+		return nil, false
+	}
+
+	var value any
+
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+
+	if decoder.Decode(&value) != nil {
+		return nil, false
+	}
+
+	return withNumbers(value, 1)
+}
+
+func queryOf(raw string) map[string]string {
+	query := map[string]string{}
+
+	for part := range strings.SplitSeq(raw, "&") {
+		if part == "" {
+			continue
+		}
+
+		name, value, _ := strings.Cut(strings.ReplaceAll(part, "+", " "), "=")
+		query[readableText(percentDecoded(name))] = readableText(percentDecoded(value))
+	}
+
+	return query
+}
+
+func percentDecoded(text string) string {
+	var decoded strings.Builder
+
+	for at := 0; at < len(text); at++ {
+		if text[at] == '%' && at+2 < len(text) {
+			if letter, err := strconv.ParseUint(text[at+1:at+3], 16, 8); err == nil {
+				decoded.WriteByte(byte(letter))
+
+				at += 2
+
+				continue
+			}
+		}
+
+		decoded.WriteByte(text[at])
+	}
+
+	return decoded.String()
+}
+
+func readableText(text string) string {
+	var readable strings.Builder
+
+	for len(text) > 0 {
+		letter, size := utf8.DecodeRuneInString(text)
+		if letter == utf8.RuneError && size == 1 {
+			for size < len(text) && !utf8.FullRuneInString(text[:size+1]) {
+				size++
+			}
+		}
+
+		readable.WriteRune(letter)
+
+		text = text[size:]
+	}
+
+	return readable.String()
+}
+
+func traceAfter(sent string) string {
+	id, flags := fmt.Sprintf("%016x%016x", rand.Uint64()|1, rand.Uint64()), "01"
+
+	parts := traceParent.FindStringSubmatch(sent)
+	if parts != nil && strings.Trim(parts[1], "0") != "" && strings.Trim(parts[2], "0") != "" {
+		id, flags = parts[1], parts[3]
+	}
+
+	return fmt.Sprintf("00-%s-%016x-%s", id, rand.Uint64()|1, flags)
+}
+
+type stream func(w http.ResponseWriter, r *http.Request)
+
+func streamOf[T any](events <-chan T, write func(T) any) stream {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.WriteHeader(http.StatusOK)
+
+		connection := http.NewResponseController(w)
+		pause := time.NewTicker(pauseOfAStream)
+
+		defer pause.Stop()
+
+		for frame := ""; ; {
+			if _, err := io.WriteString(w, frame); err != nil || connection.Flush() != nil || r.Method == http.MethodHead {
+				return
+			}
+
+			pause.Reset(pauseOfAStream)
+
+			select {
+			case <-r.Context().Done():
+				return
+			case <-pause.C:
+				frame = ": keep-alive\n\n"
+			case event, isOpen := <-events:
+				if !isOpen {
+					return
+				}
+
+				text, err := jsonvalues.Text(write(event))
+				if err != nil {
+					_, _ = fmt.Fprintln(os.Stderr, "ending the event stream: "+err.Error())
+
+					return
+				}
+
+				frame = "data: " + text + "\n\n"
+			}
+		}
+	}
+}

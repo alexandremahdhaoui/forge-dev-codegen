@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::controller::{BoardController, BoardControllerImpl, ControllerError};
+use crate::controller::{BoardControllerImpl, BoardMethods, BoardPorts, ControllerError};
 use crate::types::frame::Frame;
 use crate::types::key::Key;
 use crate::types::key_press::KeyPress;
@@ -24,12 +24,12 @@ use crate::types::tick::Tick;
 const PLAYER: char = '@';
 const FIRST_BOARD: &str = "first.txt";
 
-impl BoardController for BoardControllerImpl {
-    fn enter(&self, input: Line) -> Result<Step, ControllerError> {
+impl BoardMethods for BoardControllerImpl {
+    fn enter(&self, _: &BoardPorts, input: Line) -> Result<Step, ControllerError> {
         Ok(shown(with_message(input.frame, &input.text)))
     }
 
-    fn press(&self, input: KeyPress) -> Result<Step, ControllerError> {
+    fn press(&self, _: &BoardPorts, input: KeyPress) -> Result<Step, ControllerError> {
         let frame = input.frame;
 
         Ok(match input.key {
@@ -43,7 +43,7 @@ impl BoardController for BoardControllerImpl {
         })
     }
 
-    fn tick(&self, input: Tick) -> Result<Step, ControllerError> {
+    fn tick(&self, ports: &BoardPorts, input: Tick) -> Result<Step, ControllerError> {
         let mut frame = input.frame;
 
         if place_of_the_player(&frame.rows).is_some() {
@@ -51,7 +51,7 @@ impl BoardController for BoardControllerImpl {
         }
 
         let path = FIRST_BOARD.to_string();
-        if let Some(file) = self.reads.read_file_in_board_dir(ReadFile { path })? {
+        if let Some(file) = ports.reads.read_file_in_board_dir(ReadFile { path })? {
             frame.rows = String::from_utf8_lossy(&file.content).lines().map(str::to_string).collect();
         }
 
@@ -114,7 +114,7 @@ mod tests {
     use super::*;
     use std::sync::Arc;
 
-    use crate::controller::BoardControllerPorts;
+    use crate::controller::{BoardController, BoardControllerPorts, BoardControllerWithPorts};
     use crate::port::board_reads::MockBoardReads;
     use crate::types::run::FileContent;
 
@@ -126,7 +126,7 @@ mod tests {
         }
     }
 
-    fn controller_with(first_board: Option<&str>) -> BoardControllerImpl {
+    fn controller_with(first_board: Option<&str>) -> BoardControllerWithPorts {
         let mut reads = MockBoardReads::new();
         let file = first_board.map(|text| FileContent {
             mode: 0o644,
@@ -137,10 +137,10 @@ mod tests {
             .withf(|request| request.path == "first.txt")
             .returning(move |_| Ok(file.clone()));
 
-        BoardControllerImpl::new(BoardControllerPorts { reads: Arc::new(reads) })
+        BoardControllerWithPorts::new(BoardControllerPorts { reads: Arc::new(reads) })
     }
 
-    fn controller() -> BoardControllerImpl {
+    fn controller() -> BoardControllerWithPorts {
         controller_with(None)
     }
 
@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn a_later_tick_keeps_the_at_sign_where_it_is_and_reads_no_file() {
-        let step = BoardControllerImpl::new(BoardControllerPorts { reads: Arc::new(MockBoardReads::new()) }).tick(Tick { frame: board(&["  ", " @"]) }).unwrap();
+        let step = BoardControllerWithPorts::new(BoardControllerPorts { reads: Arc::new(MockBoardReads::new()) }).tick(Tick { frame: board(&["  ", " @"]) }).unwrap();
 
         assert_eq!(step.frame.rows, ["  ", " @"]);
     }
