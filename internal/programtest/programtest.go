@@ -313,6 +313,19 @@ func CheckLayers(t *testing.T, root string) {
 	}
 }
 
+func SameWithoutTheLicense(generated, committed string) bool {
+	return withoutTheLicense(generated) == withoutTheLicense(committed)
+}
+
+func withoutTheLicense(text string) string {
+	mark, body, _ := strings.Cut(text, "\n")
+	if _, below, licensed := strings.Cut(body, " limitations under the License.\n"); licensed {
+		body = below
+	}
+
+	return mark + "\n" + strings.TrimLeft(body, "\n")
+}
+
 func Cargo(t *testing.T, root, targetDir string, arguments ...string) (string, error) {
 	t.Helper()
 

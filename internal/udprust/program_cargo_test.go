@@ -49,7 +49,7 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"sixty_four_silent_sessions_end_and_a_new_player_enters":                         {"sessions", "ended.push(*session_id);", "if ended.is_empty() { ended.push(*session_id); }"},
 		"a_client_without_heartbeats_keeps_its_session_with_any_valid_datagram":          {"sessions", "peer.silent_ticks = 0;", "let _ = peer;"},
 		"a_stranger_neither_closes_nor_extends_a_session":                                {"sessions", "peer.address = address;", "peer.address = address;\n        peer.silent_ticks = 0;"},
-		"a_client_that_starts_again_with_its_session_id_gets_only_the_new_events":        {"sessions", "*running = Some(next);", "drop(next);"},
+		"a_client_that_starts_again_with_its_session_id_gets_only_the_new_events":        {"sessions", "*running = Some(next);", "let _ = (running, next);"},
 		"a_client_that_repeats_its_hello_starts_no_second_thread":                        {"sessions", "if let Some(running) = waiting.get_mut(&stream) {", "if let Some(running) = waiting.get_mut(&stream).filter(|_| false) {"},
 		"sessions_that_end_at_once_never_start_more_threads_than_the_places_allow":       {"sessions", "limit.saturating_mul(MAX_THREADS_OF_A_PLACE)", "limit.saturating_mul(1000 * MAX_THREADS_OF_A_PLACE)"},
 		"a_thread_that_cannot_start_never_stops_the_server":                              {"sessions", "if let Err(error) = started {", "started.as_ref().unwrap();\n\n        if let Err(error) = started {"},

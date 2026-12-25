@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/authzgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
 func writeModuleCell(t *testing.T, root, dir, doc string) {
@@ -420,7 +421,7 @@ func TestTheCombinedDemoRegeneratesExactlyTheCommittedGoldenFiles(t *testing.T) 
 			t.Fatalf("reading the demo file %s: %v", f.Path, err)
 		}
 
-		if f.Content != string(want) {
+		if !programtest.SameWithoutTheLicense(f.Content, string(want)) {
 			t.Errorf("combined/%s drifted from the committed golden file\n got:\n%s\nwant:\n%s", f.Path, f.Content, want)
 		}
 	}

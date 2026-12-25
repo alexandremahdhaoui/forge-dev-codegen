@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/authzgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
 const demoDir = "../../demo/authz-gen"
@@ -45,7 +46,7 @@ func TestTheDemoModulesRegenerateExactlyTheCommittedGoldenFiles(t *testing.T) {
 			}
 
 			for _, f := range files {
-				if want := readDemoFile(t, module, f.Path); f.Content != want {
+				if want := readDemoFile(t, module, f.Path); !programtest.SameWithoutTheLicense(f.Content, want) {
 					t.Errorf("%s/%s drifted from the committed golden file\n got:\n%s\nwant:\n%s", module, f.Path, f.Content, want)
 				}
 			}

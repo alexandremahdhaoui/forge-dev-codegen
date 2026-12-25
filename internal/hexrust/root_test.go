@@ -225,7 +225,7 @@ func TestAProgramWithoutALoginAndWithoutAClientHasNoneOfTheirFiles(t *testing.T)
 	root := t.TempDir()
 	write := writeUnder(t, root)
 
-	write("Cargo.toml", "[package]\nname = \"plain\"\n\n[dependencies]\nserde = \"1\"\nserde-saphyr = \"3.1\"\n")
+	write("Cargo.toml", "[package]\nname = \"plain\"\n\n[dependencies]\nanyhow = \"1\"\nserde = \"1\"\nserde-saphyr = \"3.1\"\ntokio = \"1\"\n")
 	write("controllers.yaml", "types:\n  Word:\n    text: string\ncontrollers:\n  Word:\n    methods:\n      say:\n        input: Word\n")
 	write("wiring.yaml", "binary: plain\ndrivers:\n  lines:\n    enabled: false\n")
 	write("src/driver/lines/forge-dev.yaml", "name: plain\n")

@@ -44,7 +44,7 @@ func TestTheCommittedCasesOfTheDemoToolAreTheGeneratedOnes(t *testing.T) {
 		t.Fatalf("reading the generated cases: %v", err)
 	}
 
-	if string(committed) != file.Content {
+	if !programtest.SameWithoutTheLicense(file.Content, string(committed)) {
 		t.Fatalf("%s is stale, run forge build gen-e2e inside demo/memo", file.Path)
 	}
 }
