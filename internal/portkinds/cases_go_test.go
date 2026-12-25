@@ -28,6 +28,8 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 )
 
+const jsonValuesOfTheSamples = "example.org/kinds/jsonvalues"
+
 const casesInGo = `package %[1]s_test
 
 import (
@@ -58,7 +60,7 @@ func (s sample) directory() string { return goname.Word(s.port.Kind) }
 func (s sample) goFiles() (map[string]string, error) {
 	place := "example.org/kinds/" + s.directory()
 
-	files, err := s.port.GoFiles(GoPlace{Header: sampleHeader, Package: s.directory(), Types: place + "/types"})
+	files, err := s.port.GoFiles(GoPlace{Header: sampleHeader, Package: s.directory(), Types: place + "/types", JSONValues: jsonValuesOfTheSamples})
 	if err != nil {
 		return nil, err
 	}
@@ -170,6 +172,13 @@ func TestEveryCaseOfEveryKindOfAServerHoldsAgainstTheGeneratedGoAdapter(t *testi
 
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "go.mod"), "module example.org/kinds\n\ngo 1.26.5\n")
+
+	jsonValues, err := os.ReadFile("../hexgo/templates/json_values.go.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeFile(t, filepath.Join(root, "jsonvalues", "jsonvalues.go"), strings.ReplaceAll(string(jsonValues), "{{ .Header }}", sampleHeader))
 
 	count := 0
 	table := embeddedTable(t).ofServers().WrittenIn(Go)

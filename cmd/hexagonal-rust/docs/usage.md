@@ -482,8 +482,11 @@ token against the public keys that an issuer publishes. The adapter accepts a
 token when the signature, the expiry, the issuer and the audience are right, the
 token carries every field of the subject, and `email_verified` is true. The
 adapter refuses a symmetric key, because everybody can read a published key. The
-adapter keeps the keys for the `max-age` of the response. A key set that cannot
-be read is a failure of the port and never a refusal.
+adapter keeps the keys for the `max-age` of the response, at least 60 seconds and
+at most 365 days. Without a `max-age`, the adapter keeps the keys for 60 seconds.
+The adapter loads the keys only once in this time, also when a token has an
+unknown key id. After a failed load, the adapter waits 60 seconds before the next
+one. A key set that cannot be read is a failure of the port and never a refusal.
 
 A key of the configuration is required only while the wiring picks its adapter.
 An adapter may need crates, and the generator refuses a missing crate by name.
