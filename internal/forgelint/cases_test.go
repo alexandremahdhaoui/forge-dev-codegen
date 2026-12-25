@@ -58,6 +58,7 @@ const (
 	printsTheBank  = "    stdout: \"call the bank\\n\"\n"
 	refuses        = "    exit: 1\n"
 	unknownTitle   = refuses + "    stderr: \"memo: running show: no memo has the title \\\"friday\\\"\\n\"\n"
+	quotedTitle    = refuses + "    stderr: \"memo: running show: no memo has the title \\\"it's \\\"new\\\"\\\\u{1b}[31m\\\"\\n\"\n"
 	noText         = refuses + "    stderr: \"memo: Nothing changed: the memo \\\"today\\\" has no text\\n\"\n"
 	refusesNoText  = "write_refuses_a_memo_without_a_text:\n  run:\n    - write\n    - --api-token=blue-key\n    - --text=\n  expect:\n" + noText
 	configOfFriday = "    homeDir/.config/memo/config.yaml: \"memoStore: memo_memory\\ntitle: friday\\n\"\n"
@@ -355,13 +356,13 @@ func TestTheExampleNamesTheServerTheModesAndACommandThatReallyRefuses(t *testing
 			"  after: <REPLACE the case that writes the file>\n  run:\n    - \"write\"\n    - \"--api-token=<REPLACE text with at least 8 characters>\"\n    - \"--text=<REPLACE text>\"\n    - \"--force\"\n  expect:\n    stdout: \"remove managed {homeDir}/<REPLACE the rest of the list>\\nDone\\n\"\n    files:\n      homeDir/<REPLACE name of a file>:\n",
 		},
 		"an error of the command show": {
-			[]edit{{cases, unknownTitle, refuses}}, "error memoIsUnknown", "show_refuses_memo_is_unknown:\n  run:\n    - \"show\"\n  expect:\n",
+			[]edit{{cases, unknownTitle, refuses}, {cases, quotedTitle, refuses}}, "error memoIsUnknown", "show_refuses_memo_is_unknown:\n  run:\n    - \"show\"\n  expect:\n",
 		},
 		"an error of the command write": {
 			[]edit{{cases, noText, refuses}}, "error memoHasNoText", "write_refuses_memo_has_no_text:\n  run:\n    - \"write\"\n    - ",
 		},
 		"an error that no controller returns": {
-			[]edit{{cases, unknownTitle, refuses}, {shower, "ControllerError::memo_is_unknown(", "other("}},
+			[]edit{{cases, unknownTitle, refuses}, {cases, quotedTitle, refuses}, {shower, "ControllerError::memo_is_unknown(", "other("}},
 			"error memoIsUnknown",
 			"    No controller names ControllerError::memo_is_unknown, so no command refuses with this error yet.\n",
 		},

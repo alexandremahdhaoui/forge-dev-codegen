@@ -43,28 +43,28 @@ static PROGRAM: Program = Program {
             value: "DIRECTORY",
             switch: false,
             secret: false,
-            help: "Directory that holds the menus of earlier months [env: MENU_ARCHIVE_DIR] [required by the commands that use it]",
+            help: "Directory that holds the menus of earlier months [env: MENU_ARCHIVE_DIR] [required by some commands]",
         },
         Flag {
             name: "config-file",
             value: "FILE",
             switch: false,
             secret: false,
-            help: "File that holds values for the parameters [env: MENU_CONFIG_FILE] [default: {homeDir}/.config/menu/config.yaml]",
+            help: "Path to the config file [env: MENU_CONFIG_FILE] [default: {homeDir}/.config/menu/config.yaml]",
         },
         Flag {
             name: "home-dir",
             value: "DIRECTORY",
             switch: false,
             secret: false,
-            help: "Home directory of the user [env: HOME] [required by the commands that use it]",
+            help: "Home directory of the user [env: HOME] [required by some commands]",
         },
         Flag {
             name: "menu-dir",
             value: "DIRECTORY",
             switch: false,
             secret: false,
-            help: "Directory that holds the file guests.txt [env: MENU_MENU_DIR] [required by the commands that use it]",
+            help: "Directory that holds the file guests.txt [env: MENU_MENU_DIR] [required by some commands]",
         },
     ],
     commands: &[
@@ -103,7 +103,7 @@ static PROGRAM: Program = Program {
         },
         Command {
             name: "lsp",
-            about: "Start the language server, an editor runs this command",
+            about: "Start the language server",
             arguments: &[
             ],
             flags: &[
@@ -112,7 +112,7 @@ static PROGRAM: Program = Program {
             value: "TEXT",
             switch: false,
             secret: false,
-            help: "File that an editor opened. The command prints the kind of the file and starts no server, and exit code 1 means that the server does not handle the file [env: MENU_HANDLES] [default: empty]",
+            help: "Print the type of this file instead of starting the server. Exits with 1 if the server does not support the file [env: MENU_HANDLES]",
         },
             ],
             asks: false,
@@ -121,7 +121,7 @@ static PROGRAM: Program = Program {
         },
         Command {
             name: "lint",
-            about: "Print each finding of the language server in one project, exit code 1 means that a finding exists",
+            about: "Check files for errors",
             arguments: &[
                 Argument {
                     name: "project-dir",
@@ -129,7 +129,7 @@ static PROGRAM: Program = Program {
                     required: true,
                     repeats: false,
                     secret: false,
-                    help: "Directory of the project, the patterns of the files start there [env: MENU_PROJECT_DIR] [required]",
+                    help: "Directory to check [env: MENU_PROJECT_DIR] [required]",
                 },
             ],
             flags: &[

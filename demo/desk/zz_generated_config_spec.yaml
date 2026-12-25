@@ -44,7 +44,7 @@ components:
           x-flag: clock-fixed-time
         configFile:
           default: '{homeDir}/.config/desk/config.yaml'
-          description: File that holds values for the parameters
+          description: Path to the config file
           format: config-file
           minLength: 1
           type: string

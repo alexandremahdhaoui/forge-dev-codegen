@@ -574,7 +574,7 @@ func flagOf(key configgen.Key, property map[string]any) flagPlan {
 		Value:  value,
 		Switch: key.Type == configgen.TypeBool,
 		Secret: key.Secret,
-		Help:   helpOf(key, "[repeat the flag for more entries]"),
+		Help:   helpOf(key, "[can be repeated]"),
 	}
 }
 
@@ -594,7 +594,7 @@ func argumentOf(key configgen.Key) flagPlan {
 		Required: key.Required,
 		Repeats:  repeats(key),
 		Secret:   key.Secret,
-		Help:     helpOf(key, "[each word is one more entry]", values),
+		Help:     helpOf(key, values),
 	}
 }
 
@@ -620,7 +620,7 @@ func originOf(key configgen.Key) string {
 
 	switch {
 	case key.Required && key.General:
-		return "[required by the commands that use it]"
+		return "[required by some commands]"
 	case key.Required:
 		return "[required]"
 	case key.RequiredWhen != nil:
@@ -637,7 +637,7 @@ func originOf(key configgen.Key) string {
 	}
 
 	if text == "" {
-		return "[default: empty]"
+		return ""
 	}
 
 	return "[default: " + text + "]"
