@@ -17,6 +17,7 @@ package restrust
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -197,7 +198,7 @@ func (k *client) addOperation(v *clientView, op restapi.Operation) error {
 		}
 	}
 
-	k.rpcs = append(k.rpcs, cellmanifest.Rpc{Name: op.ID, Request: request, Reply: reply, Stream: op.Stream})
+	k.rpcs = append(k.rpcs, cellmanifest.Rpc{Name: op.ID, Request: request, Reply: reply, Stream: op.Stream, ReadOnly: op.Method == http.MethodGet})
 	v.Types = append(v.Types, o.Request, o.Reply)
 	v.Auth, v.HasStream, v.HasQuery = v.Auth || op.Auth, v.HasStream || op.Stream, v.HasQuery || len(op.Query) > 0
 	v.Operations = append(v.Operations, o)
