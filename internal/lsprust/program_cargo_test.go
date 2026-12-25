@@ -267,7 +267,7 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 
 	programtest.Write(t, root, "menu.yaml", "dishes:\n  soup:\n    minuts: 20\n  caviar: {}\n")
 
-	wanted := root + "/menu.yaml:3:5: the key \"minuts\" is unknown, the keys are course, hot, minutes, write minutes\n" +
+	wanted := root + "/menu.yaml:3:5: unknown key \"minuts\", did you mean \"minutes\"?\n" +
 		root + "/menu.yaml:4:3: caviar has no price\n"
 	if out, code := run("lint", root); code != 1 || out != wanted {
 		t.Errorf("wanted both findings, got %q and the exit code %d", out, code)
@@ -277,7 +277,7 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 	reason := "Too many levels of symbolic links (os error 40)\n"
 
 	wanted = unread + "/menu.yaml:1:1: cannot read this file: " + reason +
-		unread + "/seasons/winter/week.yaml:1:9: warning: the dish \"pizza\" is unknown, no dish is defined, " +
+		unread + "/seasons/winter/week.yaml:1:9: warning: unknown dish \"pizza\", no dish is defined, " +
 		"or it may be defined in a file that cannot be read: " + unread + "/menu.yaml\n" +
 		unread + "/weeks:1:1: warning: cannot read this directory: " + reason
 	if out, code := run("lint", unread); code != 1 || out != wanted {
@@ -286,8 +286,8 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 
 	e := openEditor(t, program, root)
 	e.opens("menu.yaml", "dishes:\n  soup:\n    minutes: many\n  caviar: {}\n  lobster: {}\n",
-		"the value many is no integer, write a number without quotes, such as 1", "caviar has no price", "info: the price of lobster changes every day")
-	e.opens("weeks/one.yaml", "monday: soup\ncook: Bob\n", `the guest "Bob" is unknown, the guests are Ada`)
+		"expected an integer but found many", "caviar has no price", "info: the price of lobster changes every day")
+	e.opens("weeks/one.yaml", "monday: soup\ncook: Bob\n", `unknown guest "Bob", expected Ada`)
 	e.opens("weeks/two.yaml", "monday: soup\ncook: Ada\n")
 	e.answers(4, "textDocument/definition", "weeks/two.yaml", map[string]any{"position": map[string]any{"line": 1, "character": 6}},
 		`[{"range":{"end":{"character":3,"line":0},"start":{"character":0,"line":0}},"uri":"`+e.root+`/guests.txt"}]`)

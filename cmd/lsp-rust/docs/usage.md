@@ -143,7 +143,7 @@ start there. A finding is one line with the file, the line, the column and the
 message:
 
 ```
-/home/ada/recipes/menu.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
+/home/ada/recipes/menu.yaml:3:5: unknown key "minuts", did you mean "minutes"?
 /home/ada/recipes/menu.yaml:7:3: warning: stew takes longer than the evening
 /home/ada/recipes/menu.yaml:9:3: info: the price of lobster changes every day
 ```

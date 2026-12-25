@@ -661,8 +661,8 @@ crate.
 
 ```text
 menu: invalid menu files:
-/home/ada/menus/june.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
-/home/ada/menus/june.yaml:5:13: the value 8080 is no string, write a text, in quotes when it looks like a number
+/home/ada/menus/june.yaml:3:5: unknown key "minuts", did you mean "minutes"?
+/home/ada/menus/june.yaml:5:13: expected a string but found 8080, add quotes: "8080"
 ```
 
 The kind also refuses a file that is not written in UTF-8, a file that disappears

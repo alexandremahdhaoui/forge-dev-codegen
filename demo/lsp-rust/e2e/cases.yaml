@@ -140,8 +140,8 @@ dishes_refuses_a_wrong_menu_before_the_controller_runs:
     exit: 1
     stderr: |
       menu: invalid menu files:
-      {archiveDir}/menu.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
-      {archiveDir}/menu.yaml:5:13: the value 8080 is no string, write a text, in quotes when it looks like a number
+      {archiveDir}/menu.yaml:3:5: unknown key "minuts", did you mean "minutes"?
+      {archiveDir}/menu.yaml:5:13: expected a string but found 8080, add quotes: "8080"
 lint_names_the_same_places_as_dishes:
   after: dishes_refuses_a_wrong_menu_before_the_controller_runs
   run:
@@ -150,8 +150,8 @@ lint_names_the_same_places_as_dishes:
   expect:
     exit: 1
     stdout: |
-      {archiveDir}/menu.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
-      {archiveDir}/menu.yaml:5:13: the value 8080 is no string, write a text, in quotes when it looks like a number
+      {archiveDir}/menu.yaml:3:5: unknown key "minuts", did you mean "minutes"?
+      {archiveDir}/menu.yaml:5:13: expected a string but found 8080, add quotes: "8080"
 lint_joins_the_findings_of_the_schema_and_of_the_tool:
   files:
     menuDir/menu.yaml: |
@@ -165,7 +165,7 @@ lint_joins_the_findings_of_the_schema_and_of_the_tool:
   expect:
     exit: 1
     stdout: |
-      {menuDir}/menu.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
+      {menuDir}/menu.yaml:3:5: unknown key "minuts", did you mean "minutes"?
       {menuDir}/menu.yaml:4:3: caviar has no price
 lint_succeeds_when_the_only_message_is_an_info:
   files:
@@ -224,8 +224,8 @@ lint_finds_a_week_in_every_directory_below_seasons:
   expect:
     exit: 1
     stdout: |
-      {menuDir}/seasons/week.yaml:1:9: the dish "stew" is unknown, the dishes are soup
-      {menuDir}/seasons/winter/snow/week.yaml:1:9: the dish "stew" is unknown, the dishes are soup
+      {menuDir}/seasons/week.yaml:1:9: unknown dish "stew", expected soup
+      {menuDir}/seasons/winter/snow/week.yaml:1:9: unknown dish "stew", expected soup
 lint_refuses_a_directory_that_does_not_exist:
   run:
     - lint
@@ -252,7 +252,7 @@ a_wrong_key_is_marked_and_repaired:
   editor:
     - open: menuDir/menu.yaml
       findings:
-        - '3:5-11 unknown-key: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes'
+        - '3:5-11 unknown-key: unknown key "minuts", did you mean "minutes"?'
     - change: |
         dishes:
           soup:
@@ -294,7 +294,7 @@ a_week_knows_the_dishes_and_the_guests:
   editor:
     - open: menuDir/weeks/one.yaml
       findings:
-        - '2:7-10 unknown-name: the guest "Bob" is unknown, the guests are Ada, Grace'
+        - '2:7-10 unknown-name: unknown guest "Bob", expected Ada or Grace'
     - complete: '2:7'
       offers:
         - '2:7-10 "Ada"'
@@ -310,8 +310,8 @@ a_week_knows_the_dishes_and_the_guests:
       findings: []
       otherFindings:
         menuDir/weeks/one.yaml:
-          - '1:9-13 unknown-name: the dish "stew" is unknown, the dishes are soup'
-          - '2:7-10 unknown-name: the guest "Bob" is unknown, the guests are Ada, Grace'
+          - '1:9-13 unknown-name: unknown dish "stew", expected soup'
+          - '2:7-10 unknown-name: unknown guest "Bob", expected Ada or Grace'
 a_copy_leads_to_its_source:
   files:
     menuDir/menu.yaml: |
