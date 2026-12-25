@@ -125,6 +125,29 @@ func TestAVariableThatTheToolDeclaresGetsNoMarkedValue(t *testing.T) {
 	}
 }
 
+func TestACaseSetsTheVariableThatTheConfigOfTheProgramReads(t *testing.T) {
+	const notes = "type: string\nformat: directory\ndefault: /notes\ndescription: Notes"
+
+	command := yamltest.Change(t, pingCommand, "parameters", "notesDir:\n  "+strings.ReplaceAll(notes, "\n", "\n  "))
+	command = yamltest.Change(t, command, "commands/ping/parameters", "- notesDir")
+
+	program := yamltest.Change(t, pingProgram, "types/Notes", "notesDir: string")
+	program = yamltest.Change(t, program, "controllers/Ping/methods/ping/input", "Notes")
+
+	config := yamltest.Change(t, pingConfig, "components/schemas/Spec/properties/notesDir", "type: string\ndefault: /notes\nminLength: 1\nx-env: GOLDEN_NOTES_DIR\nx-commands:\n  - ping")
+
+	_, file, err := casesOf(t, pingCases, map[string]string{
+		"src/driver/cli/cli.yaml": command, "controllers.yaml": program, "zz_generated_config_spec.yaml": config,
+	})
+	if err != nil {
+		t.Fatalf("generating the cases: %v", err)
+	}
+
+	if !strings.Contains(file.Content, `"GOLDEN_NOTES_DIR"`) || strings.Contains(file.Content, "PINGER_NOTES_DIR") {
+		t.Errorf("the cases set another variable than GOLDEN_NOTES_DIR:\n%s", file.Content)
+	}
+}
+
 func TestAFileOfACaseKeepsEachOfItsBytesInTheGeneratedCode(t *testing.T) {
 	cases := strings.Replace(pingCases, "  run:", "  files:\n    homeDir/a: !!binary /wCAIlxh\n  run:", 1)
 

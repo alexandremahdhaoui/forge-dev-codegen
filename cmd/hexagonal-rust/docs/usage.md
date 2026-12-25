@@ -41,6 +41,7 @@ is a directory in `src/driver` with a `mod.rs` and without a `forge-dev.yaml`.
 | `src/adapter/<name>` | one client | the generator of the client |
 | `src/adapter/<port>_<adapter>` | one adapter with concrete functions | hexagonal-rust writes `mod.rs`, a person writes the struct and one file for each function |
 | `src/driver/<name>` | one server or the command line | the generator of the driver |
+| `src/driver/health` | the health checks of a program that listens on an address | hexagonal-rust |
 
 An adapter port goes into a controller. A controller goes into a driver. Every
 layer may use the types. A file in `src/util` uses no layer.
@@ -154,8 +155,9 @@ reads. A setting that nothing uses is refused.
 Every program reads a config file, also a server without commands. The default
 path is `{homeDir}/.config/NAME/config.yaml`, and NAME is the value of `binary`.
 The user chooses another file with `--config-file` or with the variable
-`NAME_CONFIG_FILE`. A missing file at the default path is accepted. A missing file
-that the user names is refused. One line below `settings` chooses another default
+`NAME_CONFIG_FILE`, and `envPrefix` in the wiring replaces `NAME` in the variable.
+A missing file at the default path is accepted. A missing file that the user
+names is refused. One line below `settings` chooses another default
 path, and the line has no other key than `default`:
 
 ```yaml
@@ -645,6 +647,29 @@ controller uses and an entry for a port with one adapter. `drivers` names every
 driver and tells whether the driver starts. The configuration can change each
 choice.
 
+`envPrefix` is optional and starts the name of each environment variable of the
+program. Without the key, `binary` in capital letters starts each name. Two
+programs with the same prefix read the same variables:
+
+```yaml
+binary: golden-rust
+envPrefix: GOLDEN
+drivers:
+  rest:
+    enabled: true
+```
+
+| Name | Without `envPrefix` | With `envPrefix: GOLDEN` |
+|---|---|---|
+| variable of the address | `GOLDEN_RUST_REST_ADDR` | `GOLDEN_REST_ADDR` |
+| flag of the address | `--rest-addr` | `--rest-addr` |
+| program | `golden-rust` | `golden-rust` |
+| config file | `{homeDir}/.config/golden-rust/config.yaml` | `{homeDir}/.config/golden-rust/config.yaml` |
+
+A prefix holds capital letters, digits and underscores, and the first character
+is no digit. The generator adds the underscore between the prefix and the
+setting. A setting with `x-env` keeps the name in `x-env`.
+
 ## Build script
 
 A cell can need a step before the compiler, such as a gRPC cell that reads its
@@ -681,6 +706,7 @@ writes the loader from this file.
 | `<adapter>_<field>` | one field of an adapter |
 | `driver_<driver>` | whether the driver starts |
 | `<driver>_<field>` | one field of a driver |
+| `healthAddr` | address of the health checks, with the default `0.0.0.0:8081` |
 
 Two owners that give the same key are refused by name. A required field of an
 adapter is required only while the configuration picks this adapter. A field with
@@ -724,6 +750,26 @@ exit code 1.
 Main needs the public crate `anyhow`. Main needs the crate `tokio` when the wiring
 names a driver, and when a command builds a store, a client or a port with a name.
 The generator refuses a `Cargo.toml` that misses a crate of main.
+
+## Health checks
+
+A program whose driver declares `protocol` in its cell manifest answers two paths
+over HTTP on the setting `healthAddr`. The drivers of rest-rust, grpc-rust-tonic
+and udp-rust declare the key. A command line, a language server and a terminal
+interface have no health checks.
+
+| Moment | `/healthz` | `/readyz` |
+|---|---|---|
+| main builds the adapters and opens the ports | 200 `ok` | 500 `not ready` |
+| every enabled driver listens | 200 `ok` | 200 `ok` |
+| after SIGTERM or Ctrl-C, while open requests end | 200 `ok` | 500 `not ready` |
+
+The health checks have their own thread, so a controller that blocks every thread
+of the servers does not stop the answers. An answer never holds the cause of a no.
+The program ends with an error when another program uses the address. Two servers
+on one machine therefore need two addresses, for example
+`MEMO_HEALTH_ADDR=127.0.0.1:0` for a free port. The name `health` is not free for
+an own driver.
 
 ## Tool with commands
 

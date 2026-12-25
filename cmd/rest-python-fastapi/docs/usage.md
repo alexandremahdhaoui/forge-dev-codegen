@@ -17,3 +17,11 @@ the server cannot drift from the spec; main binds <NAME>_ADDR (default
 127.0.0.1:0) and prints LISTENING <port> once bound. A demo consumer
 pins the behavior, and a conformance stage holds all four cells to one
 answer.
+
+The server answers `/healthz` and `/readyz` on `<NAME>_HEALTH_ADDR`, and the
+default is `0.0.0.0:8081`. `/healthz` gives 200 while the program lives.
+`/readyz` gives 200 while the server takes requests, and 500 before the server
+listens and after SIGTERM or Ctrl-C. After the signal the server finishes its
+open requests within 5 seconds. The health checks open before
+`new_rest_handlers()` runs, so open a database inside this function and not at
+the top level of `handlers.py`.

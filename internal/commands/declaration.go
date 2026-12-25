@@ -212,10 +212,21 @@ func ReadCell(crateDir, driver string) (Declaration, bool, error) {
 		return Declaration{}, false, err
 	}
 
+	d.takeTheVariablesOfTheLoader()
+
 	servers, err := commandsOfDrivers(crateDir)
 	d.Tool.Commands = append(d.Tool.Commands, servers...)
 
 	return d, true, err
+}
+
+func (d Declaration) takeTheVariablesOfTheLoader() {
+	for i, key := range d.Keys {
+		at := slices.IndexFunc(d.Loader, func(k configgen.Key) bool { return k.Name == key.Name })
+		if at != -1 {
+			d.Keys[i].Env = d.Loader[at].Env
+		}
+	}
 }
 
 func commandsOfDrivers(crateDir string) ([]cellmanifest.Command, error) {

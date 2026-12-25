@@ -54,7 +54,7 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 
 	program := func(token string, arguments ...string) *exec.Cmd {
 		command := exec.Command(builtBinary(root, "vault"), arguments...)
-		command.Env = []string{"HOME=" + project, "VAULT_VAULT_REMOTE_TOKEN=" + token, "VAULT_REST_ADDR=127.0.0.1:0"}
+		command.Env = []string{"HOME=" + project, "VAULT_VAULT_REMOTE_TOKEN=" + token, "VAULT_REST_ADDR=127.0.0.1:0", "VAULT_HEALTH_ADDR=127.0.0.1:0"}
 
 		return command
 	}
@@ -87,7 +87,8 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 		}
 
 		t.Run(kind+", a request whose adapter fails", func(t *testing.T) {
-			server := program(token, "serve")
+			health := programtest.FreeAddress(t)
+			server := program(token, "serve", "--health-addr="+health)
 
 			out, err := server.StdoutPipe()
 			if err != nil {
@@ -130,6 +131,12 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 			said, err := bufio.NewReader(log).ReadString('\n')
 			if want := `for the token hidden, which ends with hidden and reads as \"hidden\""))` + "\n"; err != nil || !strings.HasSuffix(said, want) || strings.Contains(said, "s3cret") {
 				t.Errorf("the log of the server holds %q and %v, want the end %q", said, err, want)
+			}
+
+			for _, path := range []string{"/healthz", "/readyz"} {
+				if got := programtest.Health(health, path); got != programtest.HealthyAnswer {
+					t.Errorf("after the adapter failed %s answers %q, want %q", path, got, programtest.HealthyAnswer)
+				}
 			}
 		})
 	}

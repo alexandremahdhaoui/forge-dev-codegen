@@ -212,6 +212,13 @@ static PROGRAM: Program = Program {
             help: "Whether the rest driver starts [env: MEMO_DRIVER_REST] [default: true]",
         },
         Flag {
+            name: "health-addr",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "Address of the health checks /healthz and /readyz [env: MEMO_HEALTH_ADDR] [default: 0.0.0.0:8081]",
+        },
+        Flag {
             name: "memo-memory-capacity",
             value: "INTEGER",
             switch: false,
@@ -264,11 +271,7 @@ async fn main() {
 
 const STOP_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-fn random_number() -> u64 {
-    std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), ())
-}
-
-fn stop_after_a_signal() -> anyhow::Result<tokio::sync::watch::Receiver<()>> {
+fn stop_after_a_signal() -> std::io::Result<tokio::sync::watch::Receiver<()>> {
     let (stop, stopped) = tokio::sync::watch::channel(());
     let (ready, prepared) = std::sync::mpsc::channel();
 
@@ -296,7 +299,7 @@ fn stop_after_a_signal() -> anyhow::Result<tokio::sync::watch::Receiver<()>> {
         }
     });
 
-    prepared.recv()??;
+    prepared.recv().map_err(std::io::Error::other)??;
 
     Ok(stopped)
 }
@@ -323,6 +326,10 @@ fn stop_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
     Ok(async move {
         interrupt.recv().await;
     })
+}
+
+fn random_number() -> u64 {
+    std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), ())
 }
 
 fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {
@@ -437,6 +444,9 @@ fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::
 async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
     let config = memo::config::MemoServeConfig::load(arguments).context("loading the configuration")?;
 
+    let health = memo::driver::health::HealthDriver::start(&config.health_addr)
+        .context("starting the health checks, which read --health-addr, MEMO_HEALTH_ADDR or the config file")?;
+
     let memo_store: Arc<dyn MemoStore + Send + Sync> = match config.memo_store.as_str() {
         "memo_memory" => Arc::new(
             MemoMemoryStore::new(MemoMemoryStoreConfig {
@@ -489,6 +499,8 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
     if servers.is_empty() {
         bail!("starting memo: every driver is disabled, enable at least one of rest");
     }
+
+    health.ready_until(stopped);
 
     while let Some(ended) = servers.join_next().await {
         ended.context("joining a driver")??;

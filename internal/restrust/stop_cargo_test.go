@@ -16,6 +16,9 @@ package restrust_test
 
 import (
 	"bufio"
+	"errors"
+	"io"
+	"net"
 	"net/http"
 	"os/exec"
 	"path/filepath"
@@ -34,10 +37,15 @@ const (
 	stopLimit     = 5 * time.Second
 	tolerance     = 3 * time.Second
 	quickSignals  = 20
+
+	yes = programtest.HealthyAnswer
+	no  = programtest.NotReadyAnswer
 )
 
 type running struct {
 	command *exec.Cmd
+	health  string
+	stdout  *bufio.Reader
 	urls    []string
 	stderr  strings.Builder
 }
@@ -45,12 +53,22 @@ type running struct {
 func start(t *testing.T, target string) *running {
 	t.Helper()
 
-	r := &running{command: exec.Command(filepath.Join(target, "debug", "players"))}
+	r := launch(t, target, programtest.FreeAddress(t))
+	r.awaitServers(t)
+
+	return r
+}
+
+func launch(t *testing.T, target, health string) *running {
+	t.Helper()
+
+	r := &running{command: exec.Command(filepath.Join(target, "debug", "players")), health: health}
 	r.command.Env = []string{
+		"GAME_HEALTH_ADDR=" + health,
 		"HOME=" + t.TempDir(),
 		"TOKIO_WORKER_THREADS=" + strconv.Itoa(workerThreads),
-		"PLAYERS_TICKET_VERIFIER_SECRET_ID=tester",
-		"PLAYERS_TICKET_VERIFIER_SECRET_SECRET=only-for-this-test",
+		"GAME_TICKET_VERIFIER_SECRET_ID=tester",
+		"GAME_TICKET_VERIFIER_SECRET_SECRET=only-for-this-test",
 	}
 	r.command.Stderr = &r.stderr
 
@@ -65,18 +83,22 @@ func start(t *testing.T, target string) *running {
 
 	t.Cleanup(func() { _ = r.command.Process.Kill() })
 
-	lines := bufio.NewReader(stdout)
+	r.stdout = bufio.NewReader(stdout)
+
+	return r
+}
+
+func (r *running) awaitServers(t *testing.T) {
+	t.Helper()
 
 	for range servers {
-		line, err := lines.ReadString('\n')
+		line, err := r.stdout.ReadString('\n')
 		if err != nil {
 			t.Fatalf("the program announced too few servers: %v\n%s", err, r.stderr.String())
 		}
 
 		r.urls = append(r.urls, "http://127.0.0.1:"+strings.TrimSpace(strings.TrimPrefix(line, "LISTENING ")))
 	}
-
-	return r
 }
 
 func (r *running) stop(t *testing.T) (int, time.Duration) {
@@ -154,6 +176,50 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 
 		time.Sleep(time.Second)
 
+		for _, path := range []string{"/healthz", "/readyz"} {
+			programtest.AwaitHealth(t, r.health, path, yes)
+		}
+
+		for path, want := range map[string]string{
+			"/readyz?verbose": yes,
+			"/notes/a":        "404 Not Found: not found",
+			"/":               "404 Not Found: not found",
+		} {
+			if got := programtest.Health(r.health, path); got != want {
+				t.Errorf("%s answers %q, want %q", path, got, want)
+			}
+		}
+
+		if answer, err := http.Head("http://" + r.health + "/healthz"); err != nil || answer.StatusCode != http.StatusOK || answer.ContentLength != int64(len("ok")) {
+			t.Errorf("a question for the head only gets %+v and %v", answer, err)
+		}
+
+		silent, err := net.Dial("tcp", r.health)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := silent.SetReadDeadline(time.Now().Add(tolerance)); err != nil {
+			t.Fatal(err)
+		}
+
+		if size, err := silent.Read(make([]byte, 1)); size != 0 || !errors.Is(err, io.EOF) {
+			t.Errorf("a client that asks nothing keeps its connection: %v", err)
+		}
+
+		asked := make(chan [2]string)
+
+		go func() {
+			time.Sleep(time.Second)
+			asked <- [2]string{programtest.Health(r.health, "/healthz"), programtest.Health(r.health, "/readyz")}
+		}()
+
+		defer func() {
+			if got, want := <-asked, [2]string{yes, no}; got != want {
+				t.Errorf("after the signal the health checks answer %q, want %q", got, want)
+			}
+		}()
+
 		if code, took := r.stop(t); code != 0 || took < stopLimit-tolerance || took > stopLimit+tolerance {
 			t.Errorf("the program ends with %d after %s and prints %q", code, took, r.stderr.String())
 		}
@@ -161,7 +227,41 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 
 	programtest.Change(t, root, "src/driver/rest/mod.rs", "ended.map_err(",
 		`ended.and(Err(std::io::Error::other("the listener broke"))).map_err(`)
+	programtest.Change(t, root, "src/bin/zz_generated_players.rs", "    let stopped = stop_after_a_signal()",
+		"    std::thread::sleep(std::time::Duration::from_secs(2));\n    let stopped = stop_after_a_signal()")
 	programtest.MustCargo(t, root, target, "build")
+
+	t.Run("the program lives before its servers listen and takes requests only afterwards", func(t *testing.T) {
+		r := launch(t, target, programtest.FreeAddress(t))
+
+		if got := programtest.FirstHealth(t, r.health, "/readyz"); got != no {
+			t.Errorf("/readyz answers %q before a server listens, want %q", got, no)
+		}
+
+		if got := programtest.Health(r.health, "/healthz"); got != yes {
+			t.Errorf("/healthz answers %q, want %q", got, yes)
+		}
+
+		r.awaitServers(t)
+		programtest.AwaitHealth(t, r.health, "/readyz", yes)
+	})
+
+	t.Run("an address that another program uses ends the program with the names of the setting", func(t *testing.T) {
+		taken, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		defer func() { _ = taken.Close() }()
+
+		r := launch(t, target, taken.Addr().String())
+		_ = r.command.Wait()
+
+		want := "players: starting the health checks, which read --health-addr, GAME_HEALTH_ADDR or the config file: Address already in use"
+		if got := r.stderr.String(); r.command.ProcessState.ExitCode() != 1 || !strings.HasPrefix(got, want) {
+			t.Errorf("the program ends with %s and prints %q, want %q", r.command.ProcessState, got, want)
+		}
+	})
 
 	t.Run("a server that fails after the signal gives exit code 1 and its cause", func(t *testing.T) {
 		r := start(t, target)

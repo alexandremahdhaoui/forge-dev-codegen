@@ -195,7 +195,7 @@ func start(t *testing.T, binary, home string, arguments ...string) *server {
 	t.Helper()
 
 	command := exec.Command(binary, arguments...)
-	command.Env = []string{"HOME=" + home}
+	command.Env = []string{"HOME=" + home, "SOCIAL_HEALTH_ADDR=127.0.0.1:0"}
 
 	return run(t, command)
 }
@@ -293,7 +293,7 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 
 	guarded := func(secret string, arguments ...string) *exec.Cmd {
 		command := exec.Command(binary, append(arguments, "--identity-client-endpoint=here", "--ticket-verifier=ticket_verifier_secret", "--ticket-verifier-secret-id=bob")...)
-		command.Env = []string{"HOME=" + home, "SOCIAL_TICKET_VERIFIER_SECRET_SECRET=" + secret}
+		command.Env = []string{"HOME=" + home, "SOCIAL_HEALTH_ADDR=127.0.0.1:0", "SOCIAL_TICKET_VERIFIER_SECRET_SECRET=" + secret}
 
 		return command
 	}
@@ -316,7 +316,7 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 		{"--lines-addr=127.0.0.1:" + running.port, "social: binding the lines driver, which reads --lines-addr, SOCIAL_LINES_ADDR or the config file: serving lines on 127.0.0.1:" + running.port + ": Address already in use"},
 	} {
 		command := exec.Command(binary, "--identity-client-endpoint=here", refused.argument)
-		command.Env = []string{"HOME=" + home}
+		command.Env = []string{"HOME=" + home, "SOCIAL_HEALTH_ADDR=127.0.0.1:0"}
 
 		out, err := command.CombinedOutput()
 		if err == nil || !strings.Contains(string(out), refused.want) {

@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -30,6 +31,7 @@ import (
 
 const (
 	addressSuffix       = "_addr"
+	healthPort          = "health"
 	longestPortName     = 15
 	firstInexactNumber  = 1 << 53
 	quotedForKubernetes = ` | quote | replace "$" "$$"`
@@ -259,7 +261,26 @@ func portEntries(settings []setting) ([]portEntry, error) {
 		entries = append(entries, entry)
 	}
 
-	return entries, errors.Join(mistakes...)
+	return entries, errors.Join(append(mistakes, checkHealth(settings, entries))...)
+}
+
+func checkHealth(settings []setting, ports []portEntry) error {
+	health, declared := find(settings, healthchecks.Setting)
+
+	switch at := slices.IndexFunc(ports, func(p portEntry) bool { return p.Name == healthPort }); {
+	case !declared && len(ports) == 0:
+		return nil
+	case !declared:
+		return fmt.Errorf(
+			"the program listens on an address and has no setting %s, Kubernetes asks /healthz and /readyz there, so add the setting with the default %s and x-listen-protocol: TCP, and answer both paths",
+			healthchecks.Setting, healthchecks.Address)
+	case health.ListenProtocol != "TCP":
+		return refusal.At(fmt.Errorf("config key %q needs x-listen-protocol: TCP, Kubernetes asks /healthz and /readyz over HTTP", health.Name), health.Name)
+	case at >= 0 && ports[at].When != "":
+		return refusal.At(fmt.Errorf("config key %q can miss its value or its switch can be off, Kubernetes asks it in each case, so give it a default and no condition", health.Name), health.Name)
+	default:
+		return nil
+	}
 }
 
 func (s setting) portEntry(all []setting) (portEntry, error) {

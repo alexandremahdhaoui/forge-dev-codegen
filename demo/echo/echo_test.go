@@ -17,6 +17,7 @@ package main_test
 import (
 	"fmt"
 	"net"
+	"net/http"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -44,9 +45,19 @@ type container struct {
 		} `json:"valueFrom"`
 	} `json:"env"`
 	Ports []struct {
+		Name          string `json:"name"`
 		ContainerPort int    `json:"containerPort"`
 		Protocol      string `json:"protocol"`
 	} `json:"ports"`
+	LivenessProbe  probe `json:"livenessProbe"`
+	ReadinessProbe probe `json:"readinessProbe"`
+}
+
+type probe struct {
+	HTTPGet struct {
+		Path string `json:"path"`
+		Port string `json:"port"`
+	} `json:"httpGet"`
 }
 
 func helm(t *testing.T, arguments ...string) string {
@@ -136,14 +147,14 @@ func answerOf(t *testing.T, port int, datagrams ...string) string {
 func TestTheProgramRunsWithTheVariablesOfItsChartAndAnswersOnThePortOfTheChart(t *testing.T) {
 	values := []string{
 		"chart", "--set", "greeting=good $evening", "--set", "secret_name=echo-room",
-		"--set", fmt.Sprintf("gameAddr=0.0.0.0:%d", freePort(t)),
+		"--set", fmt.Sprintf("gameAddr=0.0.0.0:%d", freePort(t)), "--set", fmt.Sprintf("healthAddr=0.0.0.0:%d", freePort(t)),
 		"--set", "blocked={Bob,Eve}", "--set", "titles.Ada=Lady", "--set", "voice=LOUD",
 	}
 	helm(t, append([]string{"lint", "--strict"}, values...)...)
 
 	described := containerOf(t, helm(t, append([]string{"template", "--show-only", "templates/zz_generated_deployment.yaml", "echo"}, values...)...))
-	if len(described.Ports) != 1 || described.Ports[0].Protocol != "UDP" {
-		t.Fatalf("the container has the ports %+v, want one for UDP", described.Ports)
+	if len(described.Ports) != 2 || described.Ports[0].Protocol != "UDP" || described.Ports[1].Name != "health" {
+		t.Fatalf("the container has the ports %+v, want one for UDP and one for the health checks", described.Ports)
 	}
 
 	program := filepath.Join(t.TempDir(), "echo")
@@ -171,6 +182,25 @@ func TestTheProgramRunsWithTheVariablesOfItsChartAndAnswersOnThePortOfTheChart(t
 	}
 
 	answer := answerOf(t, described.Ports[0].ContainerPort, "Mallory", roomKey+" Eve", roomKey+" Ada")
+
+	for path, asked := range map[string]probe{"/healthz": described.LivenessProbe, "/readyz": described.ReadinessProbe} {
+		if asked.HTTPGet.Path != path || asked.HTTPGet.Port != "health" {
+			t.Errorf("Kubernetes asks %+v, want %s on the port health", asked.HTTPGet, path)
+		}
+
+		answered, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d%s", described.Ports[1].ContainerPort, path))
+		if err != nil {
+			t.Errorf("asking %s: %v", path, err)
+
+			continue
+		}
+
+		_ = answered.Body.Close()
+
+		if answered.StatusCode != http.StatusOK {
+			t.Errorf("%s answers %s", path, answered.Status)
+		}
+	}
 
 	if err := server.Process.Kill(); err != nil {
 		t.Error(err)

@@ -25,18 +25,25 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const addressField = "addr"
+const (
+	addressField = "addr"
+	healthDriver = "health"
+)
+
+var errHealthIsTaken = errors.New("hexagonal-rust writes the driver health itself, it answers /healthz and /readyz, so choose another name")
 
 type plan struct {
 	Header       string
 	Crate        string
 	Binary       string
 	BinaryIdent  string
+	EnvPrefix    string
 	ConfigType   string
 	Ports        []portPlan
 	Controllers  []controllerPlan
@@ -122,6 +129,11 @@ type driverPlan struct {
 	Controllers []string
 	Drains      bool
 	Traces      bool
+	Listens     bool
+}
+
+func (p plan) Listens() bool {
+	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.Listens })
 }
 
 func (p plan) Traces() bool {
@@ -251,6 +263,7 @@ func buildPlan(w *writer, wiring Wiring, service string, cells cells) (plan, err
 		Crate:       rustname.Snake(service),
 		Binary:      wiring.Binary,
 		BinaryIdent: rustname.Snake(wiring.Binary),
+		EnvPrefix:   wiring.PrefixOfVariables(),
 		ConfigType:  rustname.Pascal(service) + "Config",
 		concrete:    w.concrete,
 	}
@@ -400,10 +413,29 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 		}
 	}
 
+	if p.Listens() {
+		p.Keys = append(p.Keys, specKey{
+			Key:            healthchecks.Setting,
+			Owner:          "the health checks",
+			Type:           "string",
+			Default:        healthchecks.Address,
+			Description:    "Address of the health checks /healthz and /readyz",
+			ListenProtocol: "TCP",
+		})
+	}
+
 	return errors.Join(mistakes...)
 }
 
+func (p plan) HealthSources() string {
+	return "--" + FlagName(healthchecks.Setting) + ", " + p.envName(healthchecks.Setting)
+}
+
 func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []string) error {
+	if name == healthDriver {
+		return errHealthIsTaken
+	}
+
 	entry, taken := w.merged.Drivers[name]
 	if !taken {
 		return fmt.Errorf("no cell manifest provides a driver with that name, the cells provide %s", list(provided))
@@ -438,6 +470,7 @@ func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []
 		EnabledVar: DriverEnabledKey(name),
 		Drains:     entry.Driver.Drains,
 		Traces:     entry.Driver.Traces,
+		Listens:    entry.Driver.Protocol != "",
 	}
 
 	for _, field := range sortedFieldNames(entry.Driver.Config) {
@@ -449,7 +482,7 @@ func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []
 			Expr: readExpr(key, declared),
 		})
 
-		dp.Settings = append(dp.Settings, "--"+FlagName(key), EnvName(p.Binary, key))
+		dp.Settings = append(dp.Settings, "--"+FlagName(key), p.envName(key))
 
 		planned := declaredKey(key, fmt.Sprintf("driver %q", name), declared)
 		if field == addressField {

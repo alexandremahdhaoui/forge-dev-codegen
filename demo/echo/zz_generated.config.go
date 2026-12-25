@@ -49,6 +49,8 @@ type EchoConfig struct {
 	GameAddr string `json:"gameAddr"`
 	// Greeting Word at the start of each answer.
 	Greeting string `json:"greeting"`
+	// HealthAddr Address of the health checks /healthz and /readyz.
+	HealthAddr string `json:"healthAddr"`
 	// HomeDir Home directory of the user.
 	HomeDir string `json:"homeDir"`
 	// LongestDatagram Bytes that the server reads of one datagram.
@@ -83,6 +85,7 @@ func LoadEchoConfig(args []string) (EchoConfig, error) {
 		"config-file":      false,
 		"game-addr":        false,
 		"greeting":         false,
+		"health-addr":      false,
 		"home-dir":         false,
 		"longest-datagram": false,
 		"room-key":         false,
@@ -192,6 +195,26 @@ func LoadEchoConfig(args []string) (EchoConfig, error) {
 		c.Greeting = raw
 	}
 
+	// healthAddr
+	{
+		raw, ok := "", false
+		if v, found := flags["health-addr"]; found {
+			raw, ok = v[len(v)-1], true
+		}
+		if !ok {
+			if v, found := os.LookupEnv("ECHO_HEALTH_ADDR"); found {
+				raw, ok = v, true
+			}
+		}
+		if !ok {
+			raw, ok = file.texts["healthAddr"]
+		}
+		if !ok {
+			raw = "0.0.0.0:8081"
+		}
+		c.HealthAddr = raw
+	}
+
 	// longestDatagram
 	{
 		raw, ok := "", false
@@ -298,6 +321,7 @@ func (c EchoConfig) JSON() (string, error) {
 		"configFile":      c.ConfigFile,
 		"gameAddr":        c.GameAddr,
 		"greeting":        c.Greeting,
+		"healthAddr":      c.HealthAddr,
 		"homeDir":         c.HomeDir,
 		"longestDatagram": c.LongestDatagram,
 		"roomKey":         "hidden",
@@ -387,10 +411,10 @@ func readEchoFile(path string, named bool, place string) (echoFile, error) {
 			file.lists[name], err = readList(nodes[2*i+1], at)
 		case "titles":
 			file.maps[name], err = readTexts(nodes[2*i+1], at)
-		case "gameAddr", "greeting", "longestDatagram", "roomKey", "voice":
+		case "gameAddr", "greeting", "healthAddr", "longestDatagram", "roomKey", "voice":
 			file.texts[name], err = readText(nodes[2*i+1], at)
 		default:
-			return file, refuse(fmt.Sprintf("line %d column %d: the name of an unknown entry is hidden, because the file can hold %s: the entries are %s", nodes[2*i].Line, nodes[2*i].Column, "roomKey", "blocked, gameAddr, greeting, longestDatagram, roomKey, titles, voice"))
+			return file, refuse(fmt.Sprintf("line %d column %d: the name of an unknown entry is hidden, because the file can hold %s: the entries are %s", nodes[2*i].Line, nodes[2*i].Column, "roomKey", "blocked, gameAddr, greeting, healthAddr, longestDatagram, roomKey, titles, voice"))
 		}
 
 		if err != nil {
@@ -599,7 +623,7 @@ func parseFlags(args []string, known map[string]bool) (map[string][]string, erro
 		name, value, hasEq := strings.Cut(a, "=")
 		isBool, declared := known[name]
 		if !declared {
-			return nil, fmt.Errorf("checking flags: the name of an unknown flag is hidden, the flags are --blocked, --config-file, --game-addr, --greeting, --home-dir, --longest-datagram, --room-key, --titles, --voice: %w", ErrUnknownFlag)
+			return nil, fmt.Errorf("checking flags: the name of an unknown flag is hidden, the flags are --blocked, --config-file, --game-addr, --greeting, --health-addr, --home-dir, --longest-datagram, --room-key, --titles, --voice: %w", ErrUnknownFlag)
 		}
 
 		switch {

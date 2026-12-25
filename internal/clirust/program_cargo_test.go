@@ -179,6 +179,7 @@ func (m memo) command(args ...string) *exec.Cmd {
 		"HOME=" + m.home,
 		"PATH=" + os.Getenv("PATH"),
 		"MEMO_API_TOKEN=" + memoToken,
+		"MEMO_HEALTH_ADDR=127.0.0.1:0",
 		"MEMO_MEMO_SQLITE_PATH=" + filepath.Join(m.home, "memo.db"),
 	}, m.env...)
 
@@ -520,7 +521,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		write(t, m.home, ".config/memo/config.yaml", "memo_store: disk\n")
 
-		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `the entries are apiToken, driverRest, memoDir, memoMemoryCapacity, memoSqlitePath, memoStore, mood, restAddr, `) {
+		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `the entries are apiToken, driverRest, healthAddr, memoDir, memoMemoryCapacity, memoSqlitePath, memoStore, mood, restAddr, `) {
 			t.Errorf("the other spelling gives %+v", got)
 		}
 	})

@@ -42,6 +42,15 @@ components:
           - serve
           x-env: MEMO_DRIVER_REST
           x-flag: driver-rest
+        healthAddr:
+          default: 0.0.0.0:8081
+          description: Address of the health checks /healthz and /readyz
+          type: string
+          x-commands:
+          - serve
+          x-env: MEMO_HEALTH_ADDR
+          x-flag: health-addr
+          x-listen-protocol: TCP
         homeDir:
           description: Home directory of the user
           minLength: 1

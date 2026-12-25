@@ -228,6 +228,10 @@ func (w *writer) directoriesIn(layer string, cells cells) ([]mountedDirectory, e
 		}
 	}
 
+	if layer == rustlayers.Driver && w.answersHealth {
+		mounted = append(mounted, mountedDirectory{Name: healthDriver})
+	}
+
 	slices.SortFunc(mounted, func(a, b mountedDirectory) int { return strings.Compare(a.Name, b.Name) })
 
 	return mounted, nil

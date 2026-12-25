@@ -82,6 +82,7 @@ components:
 			`openapi:19: config key "token" carries x-secret and a default, a secret has no default because git holds no secret`,
 			`openapi:24: config key "word" waits on "rest_addr", whose default names another key, the chart cannot read the choice`,
 			`openapi:14: config key "rest_addr" is an address on which the program listens and its default names another key, the chart cannot read the port, so write the complete address`,
+			`openapi:7: the program listens on an address and has no setting healthAddr, Kubernetes asks /healthz and /readyz there, so add the setting with the default 0.0.0.0:8081 and x-listen-protocol: TCP, and answer both paths`,
 		}},
 		"a wrong document": {wrongDocument, []string{
 			`openapi:2: info.title "Memo Spec Schema" is no name of a program, the title names the container and the image, so use at most 63 lower case letters, digits and dashes`,

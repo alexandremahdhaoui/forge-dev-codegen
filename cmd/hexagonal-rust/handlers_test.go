@@ -112,15 +112,21 @@ layout:
 		want           []string
 	}{
 		"unknown keys": {"binary: social\nport: a\nports:\n  ChatStore:\n    default: chat_sqlite\n    adapters: a\n", cells, []string{
-			`wiring:2: unknown key "port", the keys are binary, drivers and ports, an entry of ports has the key default, and an entry of drivers has the key enabled`,
-			`wiring:6: unknown key "adapters", the keys are binary, drivers and ports, an entry of ports has the key default, and an entry of drivers has the key enabled`,
+			`wiring:2: unknown key "port", the keys are binary, drivers, envPrefix and ports, an entry of ports has the key default, and an entry of drivers has the key enabled`,
+			`wiring:6: unknown key "adapters", the keys are binary, drivers, envPrefix and ports, an entry of ports has the key default, and an entry of drivers has the key enabled`,
 		}},
 		"values of another type and an unknown key": {"binary: 5\ndrivers:\n  lines:\n    enabled: yess\n  spare: a\n  tray:\n    enable: true\nports:\n  - a\n", cells, []string{
-			`wiring:7: unknown key "enable", the keys are binary, drivers and ports, an entry of ports has the key default, and an entry of drivers has the key enabled`,
+			`wiring:7: unknown key "enable", the keys are binary, drivers, envPrefix and ports, an entry of ports has the key default, and an entry of drivers has the key enabled`,
 			`wiring:1: key "binary" holds a number, it takes a text, so put it in quotes`,
 			`wiring:4: key "drivers.lines.enabled" holds a text, it takes true or false`,
 			`wiring:5: key "drivers.spare" holds a text, it takes a map`,
 			`wiring:8: key "ports" holds a list, it takes a map`,
+		}},
+		"a prefix without a value": {"binary: social\nenvPrefix:\n", cells, []string{
+			`wiring:2: envPrefix is empty, remove the key and binary gives the prefix`,
+		}},
+		"a prefix in lower case": {"binary: social\nenvPrefix: golden\n", cells, []string{
+			`wiring:2: envPrefix "golden" starts no name of a variable, use capital letters, digits and underscores, and no digit in front`,
 		}},
 		"a binary and a default": {"binary: \"\"\nports:\n  ChatStore: {}\n", cells, []string{
 			`wiring:1: binary is empty, it names the binary main lands in`,

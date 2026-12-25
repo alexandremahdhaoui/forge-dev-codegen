@@ -20,6 +20,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restspec"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
@@ -56,6 +57,8 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		"EnvPrefix":  envPrefix(input.Name),
 		"Checksum":   input.Checksum,
 		"Operations": operations,
+
+		"HealthAddress": healthchecks.Address,
 	}); err != nil {
 		return nil, fmt.Errorf("rendering the fastapi server for %q: %w", input.Name, err)
 	}
@@ -79,26 +82,26 @@ var fastapiTmpl = template.Must(template.New("fastapi").Parse(`# Code generated 
 The author writes new_rest_handlers() in handlers.py beside this module;
 the routes derive from the OpenAPI paths verbatim, so the server cannot
 drift from the spec. Binds {{ .EnvPrefix }}_ADDR (default 127.0.0.1:0)
-and prints LISTENING <port> once bound.
+and prints LISTENING <port> once bound. Answers /healthz and /readyz on
+{{ .EnvPrefix }}_HEALTH_ADDR (default {{ .HealthAddress }}).
 """
 
 import os
 import socket
+import socketserver
 import sys
+import threading
+import time
 
 import uvicorn
 from fastapi import FastAPI, Request, Response
 
 from handlers import new_rest_handlers
 
-_handlers = new_rest_handlers()
 
-app = FastAPI()
-
-
-def _route(name: str):
+def _route(handlers, name: str):
     def endpoint(request: Request) -> Response:
-        handler = _handlers.get(name)
+        handler = handlers.get(name)
         if handler is None:
             return Response(
                 status_code=501,
@@ -110,12 +113,92 @@ def _route(name: str):
 
     return endpoint
 
-{{ range .Operations }}
-app.add_api_route("{{ .Path }}", _route("{{ .CamelName }}"), methods=["{{ .Method }}"])
+
+def _add_routes(app: FastAPI, handlers) -> None:
+{{- range .Operations }}
+    app.add_api_route("{{ .Path }}", _route(handlers, "{{ .CamelName }}"), methods=["{{ .Method }}"])
 {{- end }}
 
 
+class _HealthServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def _head_of(connection: socket.socket) -> str:
+    end = time.monotonic() + 1
+    head = b""
+
+    while b"\r\n\r\n" not in head:
+        remaining = end - time.monotonic()
+
+        if remaining <= 0 or len(head) > 8192:
+            raise TimeoutError
+
+        connection.settimeout(remaining)
+        part = connection.recv(4096)
+
+        if not part:
+            raise ConnectionResetError
+
+        head += part
+
+    return head.decode("latin-1")
+
+
+def _health_answer(head: str, is_ready: bool) -> bytes:
+    method, _, rest = head.partition(" ")
+    path = rest.partition(" ")[0].partition("?")[0]
+
+    if path == "/healthz" or (path == "/readyz" and is_ready):
+        status, text = "200 OK", "ok"
+    elif path == "/readyz":
+        status, text = "500 Internal Server Error", "not ready"
+    else:
+        status, text = "404 Not Found", "not found"
+
+    lines = [
+        f"HTTP/1.1 {status}",
+        "content-type: text/plain; charset=utf-8",
+        f"content-length: {len(text)}",
+        "connection: close",
+        "",
+        "" if method == "HEAD" else text,
+    ]
+    return "\r\n".join(lines).encode()
+
+
+def _start_health_checks(server: uvicorn.Server) -> None:
+    class Checks(socketserver.BaseRequestHandler):
+        def handle(self) -> None:
+            try:
+                head = _head_of(self.request)
+                is_ready = server.started and not server.should_exit
+                self.request.sendall(_health_answer(head, is_ready))
+            except OSError:
+                return
+
+    addr = os.environ.get("{{ .EnvPrefix }}_HEALTH_ADDR", "{{ .HealthAddress }}")
+    host, _, port_s = addr.rpartition(":")
+
+    try:
+        checks = _HealthServer((host, int(port_s)), Checks)
+    except (OSError, OverflowError, ValueError) as error:
+        raise SystemExit(
+            f"{{ .Name }}: starting the health checks on {{ .EnvPrefix }}_HEALTH_ADDR: {error}"
+        ) from error
+
+    threading.Thread(target=checks.serve_forever, daemon=True).start()
+
+
 def main() -> int:
+    app = FastAPI()
+    server = uvicorn.Server(
+        uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=5)
+    )
+    _start_health_checks(server)
+    _add_routes(app, new_rest_handlers())
+
     addr = os.environ.get("{{ .EnvPrefix }}_ADDR", "127.0.0.1:0")
     host, _, port_s = addr.partition(":")
 
@@ -128,8 +211,8 @@ def main() -> int:
 
     print(f"LISTENING {sock.getsockname()[1]}", flush=True)
 
-    uvicorn.run(app, fd=sock.fileno(), log_level="warning")
-    return 0
+    server.run(sockets=[sock])
+    return 0 if server.started else 1
 
 
 if __name__ == "__main__":

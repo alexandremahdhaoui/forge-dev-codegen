@@ -44,6 +44,11 @@ components:
           type: string
           default: hello
           description: Word at the start of each answer.
+        healthAddr:
+          type: string
+          default: 0.0.0.0:8081
+          x-listen-protocol: TCP
+          description: Address of the health checks /healthz and /readyz.
         homeDir:
           type: string
           x-env: HOME

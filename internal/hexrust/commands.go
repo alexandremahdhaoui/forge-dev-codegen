@@ -146,12 +146,8 @@ func (p plan) commandNames() []string {
 	return names
 }
 
-func parameterProperty(key specKey, binary string) map[string]any {
-	property := cellmanifest.ConfigProperty(key.Property)
-
-	if _, named := property["x-env"]; !named {
-		property["x-env"] = EnvName(binary, key.Key)
-	}
+func (p plan) parameterProperty(key specKey) map[string]any {
+	property := p.withItsVariable(key.Key, key.Property)
 
 	if len(key.Commands) > 0 {
 		property["x-commands"] = key.Commands
@@ -414,7 +410,7 @@ func inputOf(crate string, command cellmanifest.Command, keys []configgen.Key, w
 	return wire.Literal(crate+"::types::"+t.Snake+"::"+t.Name, fields), nil
 }
 
-func (w *writer) keys(binary string) ([]configgen.Key, error) {
+func (w *writer) keys(p plan) ([]configgen.Key, error) {
 	all := controllers.Parameters{Properties: map[string]map[string]any{}, Required: slices.Clone(w.spec.Settings.Required)}
 
 	for name, property := range w.spec.Settings.Properties {
@@ -431,13 +427,17 @@ func (w *writer) keys(binary string) ([]configgen.Key, error) {
 		}
 	}
 
-	keys, err := all.Keys(binary, "settings")
+	for name, property := range all.Properties {
+		all.Properties[name] = p.withItsVariable(name, property)
+	}
+
+	keys, err := all.Keys(p.Binary, "settings")
 
 	return keys, refusal.In(refusal.Controllers, err)
 }
 
 func planSettings(p *plan, w *writer) error {
-	keys, err := w.keys(p.Binary)
+	keys, err := w.keys(*p)
 	if err != nil {
 		return err
 	}
@@ -749,6 +749,7 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
     *secrets = {{ $plan.Crate }}::controller::HiddenSecrets::new(vec![{{ template "secrets" .Secrets }}]);
 {{- end }}
 {{ if .Serve }}
+{{- template "health" $plan }}
 {{- template "ports" $plan }}
 {{- template "controllers" $plan }}
 {{- template "serve" $plan }}

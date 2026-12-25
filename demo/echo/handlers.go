@@ -17,9 +17,11 @@ package main
 import (
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
+	"time"
 )
 
 func NewCLIHandlers() CLIHandlers {
@@ -49,6 +51,10 @@ func serve(args []string) error {
 
 	defer func() { _ = socket.Close() }()
 
+	if err := startHealthChecks(config.HealthAddr); err != nil {
+		return err
+	}
+
 	datagram := make([]byte, config.LongestDatagram)
 
 	for {
@@ -66,6 +72,22 @@ func serve(args []string) error {
 			return fmt.Errorf("answering %s: %w", sender, err)
 		}
 	}
+}
+
+func startHealthChecks(address string) error {
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return fmt.Errorf("listening for the health checks on %q: %w", address, err)
+	}
+
+	yes := func(answer http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(answer, "ok") }
+	paths := http.NewServeMux()
+	paths.HandleFunc("/healthz", yes)
+	paths.HandleFunc("/readyz", yes)
+
+	go func() { _ = (&http.Server{Handler: paths, ReadHeaderTimeout: time.Second}).Serve(listener) }()
+
+	return nil
 }
 
 func answerTo(name string, config EchoConfig) string {

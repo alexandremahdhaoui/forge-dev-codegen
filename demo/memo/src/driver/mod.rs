@@ -21,4 +21,5 @@
 )]
 
 pub mod cli;
+pub mod health;
 pub mod rest;

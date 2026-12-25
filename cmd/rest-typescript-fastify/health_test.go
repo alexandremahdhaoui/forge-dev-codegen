@@ -1,0 +1,69 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package main
+
+import (
+	"net"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+)
+
+func holdHalfARequestForever(t *testing.T, address string) func(t *testing.T) {
+	t.Helper()
+
+	connection, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := connection.Write([]byte("GET /words HTTP/1.1\r\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = connection.Close() })
+
+	return func(*testing.T) {}
+}
+
+func TestTheServerAnswersTheHealthChecksUntilItEndsAlsoWhenARequestNeverEnds(t *testing.T) {
+	out, err := generate(GenerateInput{
+		Kind: "rest-api", Language: "typescript", Name: "words",
+		OpenapiSpec: "paths:\n  /words:\n    get:\n      operationId: words\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	root := t.TempDir()
+	programtest.Write(t, root, "package.json", `{"type": "module"}`)
+	programtest.Write(t, root, "node_modules/fastify/package.json", `{"type": "module", "main": "fastify.js"}`)
+	programtest.Write(t, root, "node_modules/fastify/fastify.js", programtest.Read(t, "testdata", "fastify.js"))
+	programtest.Write(t, root, "handlers.ts", programtest.Read(t, "testdata", "handlers.ts"))
+	programtest.Write(t, root, "server.ts", strings.Replace(out.Files[0].Content, `"./handlers"`, `"./handlers.ts"`, 1))
+
+	programtest.Server{
+		Command: func() *exec.Cmd {
+			return exec.Command("node", "--experimental-strip-types", filepath.Join(root, "server.ts"))
+		},
+		Prefix: "WORDS",
+		Hold:   holdHalfARequestForever,
+
+		StartsSlowly: true,
+	}.Check(t)
+}
