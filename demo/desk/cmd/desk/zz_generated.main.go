@@ -202,8 +202,32 @@ func tools(general []string) []clidriver.Tool {
 
 			return driver.Answer(ctx, input)
 		}),
+		clidriver.ToolOfOpen(func(ctx context.Context, arguments []string) (any, error) {
+			driver, input, err := buildOpen(ctx, append(general[:len(general):len(general)], arguments...))
+			if err != nil {
+				return nil, err
+			}
+
+			return driver.Answer(ctx, input)
+		}),
+		clidriver.ToolOfPreview(func(ctx context.Context, arguments []string) (any, error) {
+			driver, input, err := buildPreview(ctx, append(general[:len(general):len(general)], arguments...))
+			if err != nil {
+				return nil, err
+			}
+
+			return driver.AnswerPreview(ctx, input)
+		}),
 		clidriver.ToolOfShow(func(ctx context.Context, arguments []string) (any, error) {
 			driver, input, err := buildShow(ctx, append(general[:len(general):len(general)], arguments...))
+			if err != nil {
+				return nil, err
+			}
+
+			return driver.Answer(ctx, input)
+		}),
+		clidriver.ToolOfWrite(func(ctx context.Context, arguments []string) (any, error) {
+			driver, input, err := buildWrite(ctx, append(general[:len(general):len(general)], arguments...))
 			if err != nil {
 				return nil, err
 			}

@@ -83,14 +83,18 @@ func TestAnotherCellIsRefusedByName(t *testing.T) {
 	}
 }
 
-func TestAToolBesideASecretThatEveryCommandTakesIsRefused(t *testing.T) {
-	input := inputOfTheDemo(t)
-	secret := "parameters:\n  code:\n    type: string\n    x-secret: true\n    description: Secret of the program\n"
-	input.WiringSpec = strings.Replace(input.WiringSpec, "parameters:\n", secret, 1)
+func TestNoInputOfAToolNamesASecret(t *testing.T) {
+	output, err := generate(inputOfTheDemo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	want := `it carries tool, and an agent would have to know the secret "code", remove tool or declare the secret below settings`
-	if _, err := generate(input); err == nil || strings.Count(err.Error(), want) != 2 {
-		t.Errorf("got  %v\nwant for lines and show: %s", err, want)
+	const secret, open = `\"pin\"`, `\"remindAfter\"`
+
+	for _, file := range output.Files {
+		if file.Path == "zz_generated.tools.go" && (strings.Contains(file.Content, secret) || !strings.Contains(file.Content, open)) {
+			t.Errorf("the input of a tool names the secret pin or misses remindAfter\n%s", file.Content)
+		}
 	}
 }
 
@@ -109,19 +113,43 @@ func TestACommandThatFormatsItsAnswerIsRefusedOnItsLine(t *testing.T) {
 		func(o *GenerateOutput) []Refusal { return o.Refusals }, fmt.Sprintf("wiring:%d: %s", strings.Count(before, "\n")+1, want))
 }
 
+func TestAPromiseThatTheMethodBreaksIsRefusedOnItsLine(t *testing.T) {
+	input := inputOfTheDemo(t)
+
+	above, below, _ := strings.Cut(input.WiringSpec, "    calls: Note.open\n    mcp:\n      enabled: true\n")
+	above += "    calls: Note.open\n    mcp:\n      enabled: true\n"
+	input.WiringSpec = above + strings.Replace(below, "readOnly: false", "readOnly: true", 1)
+
+	refusaltest.CheckInput(t, input, map[string]string{refusal.Wiring: input.WiringSpec}, generate, NewHandlers().Generate,
+		func(o *GenerateOutput) []Refusal { return o.Refusals },
+		fmt.Sprintf(`wiring:%d: mcp says readOnly: true, and Note.open can change something, write readOnly: false`, strings.Count(above, "\n")+1))
+}
+
 func TestAWrongToolIsRefusedOnItsLine(t *testing.T) {
 	for name, test := range map[string]struct{ line, added, wrong, want string }{
-		"a tool that changes files": {
-			"    calls: Note.open\n", "", "    tool: true\n",
-			"it carries tool and shows a list of changes, and an agent cannot answer the question behind the list, remove tool",
+		"a block without readOnly": {
+			"    calls: Neighbor.borrow\n    print: \"{line}: {text}\"\n", "", "    mcp:\n      enabled: true\n",
+			"mcp has no readOnly, write true when the command changes nothing and false otherwise",
 		},
-		"a tool with a secret parameter": {
-			"    description: Print the facts of a note\n", "    parameters:\n", "      - pin\n",
-			`it carries tool, and an agent would have to know the secret "pin", remove tool or declare the secret below settings`,
+		"a block without enabled": {
+			"    calls: Neighbor.borrow\n    print: \"{line}: {text}\"\n", "", "    mcp:\n      readOnly: true\n",
+			"mcp has no enabled, write true when an agent may call the command and false otherwise",
 		},
-		"a tool with a secret argument": {
-			"    description: Print the facts of a note\n    arguments:\n", "", "      - pin\n",
-			`it carries tool, and an agent would have to know the secret "pin", remove tool or declare the secret below settings`,
+		"a third key": {
+			"    calls: Neighbor.borrow\n    print: \"{line}: {text}\"\n", "    mcp:\n      enabled: true\n      readOnly: true\n", "      openWorld: false\n",
+			`unknown key "openWorld", the keys are enabled, readOnly`,
+		},
+		"a text in place of true": {
+			"    calls: Neighbor.borrow\n    print: \"{line}: {text}\"\n", "    mcp:\n      readOnly: true\n", "      enabled: \"true\"\n",
+			`enabled is "true", and only true or false is right`,
+		},
+		"a block that is no map": {
+			"    calls: Neighbor.borrow\n    print: \"{line}: {text}\"\n", "", "    mcp: true\n",
+			"mcp is true, and mcp takes the keys enabled and readOnly",
+		},
+		"the old key": {
+			"    calls: Neighbor.borrow\n    print: \"{line}: {text}\"\n", "", "    tool: true\n",
+			`unknown key "tool", the keys are arguments, calls, description, exitCodeWhenPrinted, formatting, mcp, parameters, preview, print`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

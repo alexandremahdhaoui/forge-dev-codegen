@@ -145,7 +145,7 @@ func TestAWrongFormattingIsRefusedByName(t *testing.T) {
 		"a secret in a type below":        {"Guests.list", "Guests.ticket", "a format shows every field of the answer, and Holder.code is a secret"},
 		"bytes in the answer":             {"Guests.list", "Guests.picture", "a format shows every field of the answer, and Picture.content is bytes, which no format can show"},
 		"a name that does not exist":      {"Guests.list", "Guests.room", "the format name prints the field name, and Room has no field name of the type string"},
-		"a preview beside the formats":    {calls, "    preview: guests\n", `it carries preview, so everything else than the description comes from the command "guests"`},
+		"a preview beside the formats":    {calls, "    preview: guests\n", `it carries preview, so everything else than the description and mcp comes from the command "guests"`},
 		"a parameter with the same name":  {"\ncommands:\n", "\nparameters:\n  output:\n    type: string\n    default: a\n    description: Place\ncommands:\n", `parameter "output": the name is reserved, the generator adds the flag --output to every command with formatting`},
 	} {
 		t.Run(name, func(t *testing.T) {

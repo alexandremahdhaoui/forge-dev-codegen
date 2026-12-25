@@ -36,6 +36,9 @@ commands:
     arguments:
       - title
     calls: Vault.changes
+    mcp:
+      enabled: false
+      readOnly: false
   find:
     description: Find a secret
     parameters:
@@ -45,4 +48,6 @@ commands:
       - title
     calls: Vault.find
     print: "{text} with {number}"
-    tool: true
+    mcp:
+      enabled: true
+      readOnly: true

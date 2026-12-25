@@ -78,22 +78,32 @@ commands:
     calls: Note.lines
     print: "{line}: {text}"
     exitCodeWhenPrinted: 3
-    tool: true
+    mcp:
+      enabled: true
+      readOnly: true
   open:
     description: Open a note in the editor
     arguments:
       - title
     calls: Note.open
+    mcp:
+      enabled: true
+      readOnly: false
   preview:
     description: Print the changes of write and change nothing
     preview: write
+    mcp:
+      enabled: true
+      readOnly: true
   show:
     description: Print the facts of a note
     arguments:
       - title
     calls: Note.show
     print: "{title} is {mood} with {importance}"
-    tool: true
+    mcp:
+      enabled: true
+      readOnly: true
   write:
     description: Write a note
     parameters:
@@ -107,3 +117,6 @@ commands:
     arguments:
       - title
     calls: Note.write
+    mcp:
+      enabled: true
+      readOnly: false
