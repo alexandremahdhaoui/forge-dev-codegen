@@ -41,9 +41,57 @@ const (
 var (
 	windowsModuleRe = regexp.MustCompile(`target_os\s*=\s*"windows"`)
 	quotedNameRe    = regexp.MustCompile("`([^`]*)`")
+	hidesEveryLint  = regexp.MustCompile(`--cap-lints[\s="',\x1f]+allow\b`)
 )
 
+func refuseFlagsThatHideEveryLint(crate cargocrate.Crate) error {
+	refusal := func(place string) error {
+		return fmt.Errorf("%s sets --cap-lints to allow, and this flag hides every forbidden call, remove the flag", place)
+	}
+
+	for _, variable := range os.Environ() {
+		if name, value, _ := strings.Cut(variable, "="); strings.HasSuffix(name, "RUSTFLAGS") && hidesEveryLint.MatchString(value) {
+			return refusal("the variable " + name)
+		}
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return fmt.Errorf("looking for the settings of cargo: %w", err)
+	}
+
+	directories := []string{cmp.Or(os.Getenv("CARGO_HOME"), filepath.Join(home, ".cargo"))}
+	for directory := crate.Directory(); ; directory = filepath.Dir(directory) {
+		directories = append(directories, filepath.Join(directory, ".cargo"))
+
+		if directory == filepath.Dir(directory) {
+			break
+		}
+	}
+
+	for _, directory := range directories {
+		for _, name := range []string{"config.toml", "config"} {
+			file := filepath.Join(directory, name)
+
+			content, err := os.ReadFile(file)
+			if err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("reading the settings of cargo: %w", err)
+			}
+
+			if hidesEveryLint.Match(content) {
+				return refusal(file)
+			}
+		}
+	}
+
+	return nil
+}
+
 func outsideRun(crate cargocrate.Crate) (cargoRun, error) {
+	if err := refuseFlagsThatHideEveryLint(crate); err != nil {
+		return cargoRun{}, err
+	}
+
 	adapters, err := os.ReadFile(filepath.Join(crate.Directory(), goldenpath.AdapterDirectory, "mod.rs"))
 	if err != nil && !os.IsNotExist(err) {
 		return cargoRun{}, fmt.Errorf("looking for the adapters of Windows: %w", err)
@@ -127,7 +175,10 @@ func wrongCall(crate cargocrate.Crate, read message, ofFiles []string) string {
 		name = quoted[1]
 	}
 
-	isRefused := isIn(goldenpath.UtilDirectory) ||
+	built, err := filepath.Rel(crate.Directory(), crate.BuildDirectory)
+	isLoadedFromOutside := !isIn("src") && (err != nil || !isIn(filepath.ToSlash(built)))
+
+	isRefused := isLoadedFromOutside || isIn(goldenpath.UtilDirectory) ||
 		isIn(goldenpath.DriverDirectory) && (isWorkOfAPort || slices.Contains(ofFiles, name)) ||
 		isIn(goldenpath.AdapterDirectory) && isWorkOfAPort && !isGenerated(crate, file)
 	if !isRefused {

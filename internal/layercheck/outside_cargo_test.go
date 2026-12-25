@@ -130,17 +130,51 @@ func TestOnlyAPortReadsAFileOrStartsAProgram(t *testing.T) {
 			file: "src/util/text.rs", content: "pub fn planted() -> bool {\n    std::fs::read_dir(\"/\").is_ok()\n}\n",
 			want: "src/util/text.rs:2: std::fs::read_dir, only an adapter does this, declare",
 		},
+		"a loaded file outside of src that reads a file": {
+			file: "shared/menu.txt", content: reads,
+			want: "shared/menu.txt:2: std::fs::read, a port of the kind readFile does this, declare",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root := crateWithDirectories(t, map[string]string{test.file: test.content})
+			files := map[string]string{test.file: test.content}
+			if strings.HasPrefix(test.file, "shared/") {
+				files[driver] = "use std::include as part;\n\npart!(\"../../../" + test.file + "\");\n"
+			}
 
-			failures, err := Check(context.Background(), root)
+			failures, err := Check(context.Background(), crateWithDirectories(t, files))
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			if len(failures) != 1 || failures[0].Run != "the calls that reach outside" || !strings.Contains(failures[0].Output, test.want) {
 				t.Fatalf("want one failure with %q, got %+v", test.want, failures)
+			}
+		})
+	}
+}
+
+func TestAFlagThatHidesEveryCallIsRefusedByName(t *testing.T) {
+	const flags = "[build]\nrustflags = [\"--cap-lints\", \"allow\"]\n"
+
+	for name, test := range map[string]struct{ variable, file, want string }{
+		"a variable":          {variable: "RUSTFLAGS", want: "the variable RUSTFLAGS sets --cap-lints to allow"},
+		"a file of the crate": {file: ".cargo/config.toml", want: ".cargo/config.toml sets --cap-lints to allow"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{"src/util/text.rs": "pub fn planted() -> bool {\n    std::fs::read(\"/etc/hosts\").is_ok()\n}\n"}
+			if test.file != "" {
+				files[test.file] = flags
+			}
+
+			root := crateWithDirectories(t, files)
+
+			if test.variable != "" {
+				t.Setenv(test.variable, "--cap-lints=allow")
+			}
+
+			failures, err := Check(context.Background(), root)
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("want an error with %q, got %v and %+v", test.want, err, failures)
 			}
 		})
 	}
@@ -181,6 +215,13 @@ func TestAFileThatTheCompilerLoadsHidesNoCodeOfALayer(t *testing.T) {
 			files: map[string]string{
 				"src/driver/tray/mod.rs": "use std::include as part;\n\npub fn click() -> usize {\n    part!(\"the menu.txt\")\n}\n",
 				menu:                     "{\n    let text = crate::util::text::trimmed(\" a\");\n    text.len()\n}\n",
+			},
+			want: menu + `:2: the compiler loads this file and it holds "crate::", no check reads its code`,
+		},
+		"a value that starts with a block": {
+			files: map[string]string{
+				"src/driver/tray/mod.rs": "use std::include as part;\n\npub fn click() -> usize {\n    part!(\"the menu.txt\")\n}\n",
+				menu:                     "{ 1 } + {\n    crate::util::text::trimmed(\" a\").len()\n}\n",
 			},
 			want: menu + `:2: the compiler loads this file and it holds "crate::", no check reads its code`,
 		},
