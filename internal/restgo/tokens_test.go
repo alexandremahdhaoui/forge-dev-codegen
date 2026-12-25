@@ -30,6 +30,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -42,6 +43,7 @@ const (
 	issuer   = "https://accounts.google.com"
 
 	pauseBetweenFetches = 15 * time.Second
+	passwordOfTheKeys   = "only-the-login-server-knows"
 )
 
 var textOfALibrary = regexp.MustCompile(`(reading the token header|reading the token claims|reading the key \\+".*?\\+"|names the algorithm|verifying the token against the key).*`)
@@ -231,8 +233,22 @@ func startWithKeys(t *testing.T, set *keySet, programs ...*program) {
 	server := httptest.NewServer(set)
 	t.Cleanup(server.Close)
 
+	startWithAddress(t, strings.Replace(server.URL, "://", "://reader:"+passwordOfTheKeys+"@", 1), programs...)
+}
+
+func startWithAddress(t *testing.T, address string, programs ...*program) {
+	t.Helper()
+
 	for _, p := range programs {
-		p.start(t, "--google-verifier-jwks-url="+server.URL+"/"+p.language)
+		p.start(t, "--google-verifier-jwks-url="+address+"/"+p.language)
+
+		printed := p.stderr
+
+		t.Cleanup(func() {
+			if text := string(must(os.ReadFile(printed))); strings.Contains(text, passwordOfTheKeys) {
+				t.Errorf("%s prints the password of the login server: %s", p.language, shorten(text))
+			}
+		})
 	}
 }
 
@@ -383,6 +399,11 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 
 		time.Sleep(pauseBetweenFetches + time.Second)
 		set.play(t, inGo, inRust, []step{{"a token when the login server is back", good, accepted}, {"an unknown key id when the login server is back", unknown, refused}})
+	})
+
+	t.Run("an address that is no URL", func(t *testing.T) {
+		startWithAddress(t, "http://reader:"+passwordOfTheKeys+"@[", inGo, inRust)
+		(&keySet{fetches: map[string]int{}}).play(t, inGo, inRust, []step{{"a token", good, failed}, {"another token", good, failed}})
 	})
 
 	for _, maxAge := range []string{"max-age=0", "max-age=1", "max-age=18446744073709551615", "max-age=18446744073709551616"} {

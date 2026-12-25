@@ -20,6 +20,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -49,6 +50,7 @@ type program struct {
 	notes    string
 	health   string
 	bin      string
+	stderr   string
 }
 
 func settings(more ...string) []string {
@@ -62,6 +64,17 @@ func (p *program) start(t *testing.T, more ...string) {
 
 	command := exec.Command(p.bin, settings(more...)...)
 	command.Env = []string{"HOME=" + t.TempDir(), "GAME_HEALTH_ADDR=" + p.health}
+
+	p.stderr = filepath.Join(t.TempDir(), "stderr")
+
+	stderr, err := os.Create(p.stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = stderr.Close() }()
+
+	command.Stderr = stderr
 
 	stdout, err := command.StdoutPipe()
 	if err != nil {

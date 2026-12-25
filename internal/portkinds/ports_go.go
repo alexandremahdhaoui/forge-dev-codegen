@@ -178,24 +178,17 @@ type {{ .Port.Name }} interface {
 type {{ .Port.Error }} struct {
 	Method  string
 	Refusal string
-	Outage  string
 	Cause   error
 }
 
 func (e *{{ .Port.Error }}) Error() string {
 	text := "calling " + strconv.Quote(e.Method) + " on the {{ .Port.Snake }} port: "
-
-	switch {
-	case e.Cause == nil:
-		return text + "refused: " + e.Refusal
-	case e.Outage != "":
-		return text + e.Outage + ": " + e.Cause.Error()
-	default:
+	if e.Cause != nil {
 		return text + e.Cause.Error()
 	}
-}
 
-func (e *{{ .Port.Error }}) Unavailable() string { return e.Outage }
+	return text + "refused: " + e.Refusal
+}
 
 func (e *{{ .Port.Error }}) Unwrap() error { return e.Cause }
 {{- end }}

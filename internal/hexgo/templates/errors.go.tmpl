@@ -35,7 +35,7 @@ func ErrorOf(err error) *Error {
 	}
 
 	var outage interface{ Unavailable() string }
-	if errors.As(err, &outage) && outage.Unavailable() != "" {
+	if errors.As(err, &outage) {
 		return &Error{Kind: ErrorKindUnavailable, Message: outage.Unavailable()}
 	}
 
