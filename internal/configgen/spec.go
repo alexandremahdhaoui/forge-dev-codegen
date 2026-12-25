@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"reflect"
 	"regexp"
 	"slices"
@@ -50,7 +51,10 @@ const (
 
 const SpecFile = "zz_generated_config_spec.yaml"
 
-const shortestSecret = 8
+const (
+	shortestSecret     = 8
+	firstInexactNumber = 1 << 53
+)
 
 const (
 	formatConfigFile = cellmanifest.FormatConfigFile
@@ -792,6 +796,10 @@ func defaultString(v any) (string, error) {
 	case bool:
 		return fmt.Sprintf("%t", d), nil
 	case float64:
+		if math.Abs(d) >= firstInexactNumber {
+			return "", fmt.Errorf("default %.0f can lose a digit, a whole number from 2^53 on needs quotes", d)
+		}
+
 		if d != float64(int64(d)) {
 			return "", fmt.Errorf("default %v is not an integer", d)
 		}

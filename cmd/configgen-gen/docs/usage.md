@@ -58,7 +58,8 @@ parse as its type, and two keys with one flag or one environment variable.
 The generator also refuses `false` and an empty list outside of a default,
 because a missing key means the same. The Rust emitter refuses a key such as
 `self` and an enum value such as `1st`, because Rust has no such name. A text that YAML reads as a number or a boolean needs quotes in a default
-and in an enum.
+and in an enum. A whole number of 2^53 or more needs quotes in a default, because
+such a number can lose a digit without them.
 
 ## Order of precedence
 
