@@ -82,7 +82,16 @@ func (c Command) refuseAWrongPromise() error {
 		return nil
 	}
 
-	return refusal.At(fmt.Errorf("mcp says readOnly: true, and %s can change something, write readOnly: false", c.Calls), mcpKey, readOnlyKey)
+	does := "starts a program"
+	if slices.ContainsFunc(c.Controller.Functions, func(port portkinds.CommandPort) bool {
+		facts := factsOf(port.Kind)
+
+		return facts.needsChanges && !facts.isOutside
+	}) {
+		does = "changes files"
+	}
+
+	return refusal.At(fmt.Errorf("readOnly is true, but %s %s. Write readOnly: false", c.Calls, does), mcpKey, readOnlyKey)
 }
 
 type factsOfAPort struct {
