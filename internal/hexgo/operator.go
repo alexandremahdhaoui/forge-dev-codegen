@@ -51,8 +51,10 @@ func refuseWhatNoOperatorReads(spec controllers.Spec, wiring hexrust.Wiring) err
 		name    string
 		isThere bool
 	}{
-		{"controllers", len(spec.Controllers) > 0}, {"errors", len(spec.Errors) > 0},
-		{"settings", len(spec.Settings.Properties) > 0}, {"types", len(spec.Types) > 0},
+		{"controllers", len(spec.Controllers) > 0},
+		{"errors", len(spec.Errors) > 0},
+		{"settings", len(spec.Settings.Properties) > 0},
+		{"types", len(spec.Types) > 0},
 	} {
 		if block.isThere {
 			return refusal.In(refusal.Controllers, fmt.Errorf("%s: a reconciler declares no port yet, so nothing in a program with reconcilers uses this block, remove it", block.name))

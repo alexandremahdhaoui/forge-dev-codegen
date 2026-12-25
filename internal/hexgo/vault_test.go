@@ -56,13 +56,15 @@ func TestNoSecretLeavesTheProgramAndNoInputOfAnAgentChanges(t *testing.T) {
 	}{
 		"the defaults": {right, map[string]any{"title": "a"}, `{` + hidden + `"greetings":["hello"],"labels":{"kind":"usual"},"number":"hidden","text":"a is hidden"}`, false},
 		"an empty list and an empty map": {
-			right, map[string]any{"title": "a", "greetings": []string{}, "labels": map[string]string{}},
+			right,
+			map[string]any{"title": "a", "greetings": []string{}, "labels": map[string]string{}},
 			`{` + hidden + `"greetings":[],"labels":{},"number":"hidden","text":"a is hidden"}`, false,
 		},
 		"a refusal of the controller": {right, map[string]any{"title": "closed"}, "running find: the vault says hidden", true},
 		"a refusal of an adapter":     {wrong, map[string]any{"title": "a"}, "building Safe: opening the adapter plain of Safe: the password hidden opens nothing", true},
 		"a name with an equal sign": {
-			right, map[string]any{"title": "a", "labels": map[string]string{"a=b": "c"}},
+			right,
+			map[string]any{"title": "a", "labels": map[string]string{"a=b": "c"}},
 			"reading the input of find: the parameter labels holds a name with the character =, and this character ends a name", true,
 		},
 		"an empty text in a list": {right, map[string]any{"title": "a", "greetings": []string{""}}, "reading the input of find: the parameter greetings holds an empty text", true},
