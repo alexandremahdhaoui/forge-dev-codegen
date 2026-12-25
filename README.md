@@ -19,7 +19,9 @@ vectors, so a swap cannot change what a program does.
 
 This repo is a collection, not a gate. The contract is one MCP tool -
 `generate`, the normalized forge-dev model in, files out - and any engine
-at any `forge://` URI implements it. A custom engine in your own repo
+at any `forge://` URI implements it. A generator that finds mistakes in the
+documents answers `refusals` instead of files. Each refusal names the document,
+the path of keys and the message. A custom engine in your own repo
 plugs in exactly the way these do; see `docs/model.md` in forge's
 `cmd/forge-dev` for the contract.
 
