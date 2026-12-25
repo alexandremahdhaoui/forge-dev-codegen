@@ -5,14 +5,14 @@
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"{{.Types}}"
+	"{{.Types.Path}}"
 )
 
 var labelPatternsOf{{$kind}} = []*regexp.Regexp{
 {{range .Patterns}}	regexp.MustCompile({{printf "%#q" .}}),
 {{end}}}
 
-func (r *{{$kind}}Reconciler) reconcileLabels(ctx context.Context, object *types.{{$kind}}) (State, error) {
+func (r *{{$kind}}Reconciler) reconcileLabels(ctx context.Context, object *{{.Types.Package}}.{{$kind}}) (State, error) {
 	wanted, err := r.wantedLabels(ctx, object)
 	if err != nil {
 		return stateOf(err), err

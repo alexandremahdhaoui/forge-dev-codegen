@@ -1,4 +1,4 @@
-{{$kind := .Object.Kind}}import (
+{{$kind := .Object.Kind}}{{$types := .Types.Package}}import (
 	"context"
 	"errors"
 	"fmt"
@@ -10,7 +10,7 @@
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
-	"{{.Types}}"
+	"{{.Types.Path}}"
 )
 
 // +kubebuilder:rbac:groups={{.Object.Group}},resources={{.Object.Plural}},verbs=get;list;watch{{if .HasLabels}};patch{{end}}
@@ -31,7 +31,7 @@ func (r *{{$kind}}Reconciler) SetupWithManager(m ctrl.Manager) error {
 	r.Client = c
 
 	if err := ctrl.NewControllerManagedBy(m).
-		For(&types.{{$kind}}{}, builder.WithPredicates(predicate.Or[client.Object](predicate.GenerationChangedPredicate{}{{if .HasLabels}}, predicate.LabelChangedPredicate{}{{end}}))).
+		For(&{{$types}}.{{$kind}}{}, builder.WithPredicates(predicate.Or[client.Object](predicate.GenerationChangedPredicate{}{{if .HasLabels}}, predicate.LabelChangedPredicate{}{{end}}))).
 {{range .Children}}		Owns(&{{.Alias}}.{{.Kind}}{}).
 {{end}}		Complete(r); err != nil {
 		return fmt.Errorf("adding the reconciler of {{$kind}}: %w", err)
@@ -41,7 +41,7 @@ func (r *{{$kind}}Reconciler) SetupWithManager(m ctrl.Manager) error {
 }
 
 func (r *{{$kind}}Reconciler) Reconcile(ctx context.Context, request ctrl.Request) (ctrl.Result, error) {
-	object := &types.{{$kind}}{}
+	object := &{{$types}}.{{$kind}}{}
 	if err := r.Get(ctx, request.NamespacedName, object); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -52,7 +52,7 @@ func (r *{{$kind}}Reconciler) Reconcile(ctx context.Context, request ctrl.Reques
 
 	for _, managed := range []struct {
 		name      string
-		reconcile func(context.Context, *types.{{$kind}}) (State, error)
+		reconcile func(context.Context, *{{$types}}.{{$kind}}) (State, error)
 	}{
 {{if .HasLabels}}		{"labels", r.reconcileLabels},
 {{end}}{{range .Children}}		{"{{.Kind}}", r.reconcile{{.Kind}}s},

@@ -6,10 +6,10 @@
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"{{.Types}}"
+	"{{.Types.Path}}"
 )
 
-func (r *{{$kind}}Reconciler) reconcile{{$child.Kind}}s(ctx context.Context, object *types.{{$kind}}) (State, error) {
+func (r *{{$kind}}Reconciler) reconcile{{$child.Kind}}s(ctx context.Context, object *{{.Types.Package}}.{{$kind}}) (State, error) {
 	wanted, err := r.wanted{{$child.Kind}}s(ctx, object)
 	if err != nil {
 		return stateOf(err), err

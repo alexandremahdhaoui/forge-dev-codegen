@@ -26,7 +26,7 @@ func inputOf(t *testing.T) GenerateInput {
 		t.Fatal(err)
 	}
 
-	return GenerateInput{Name: "parking", Kind: "reconciler", Language: "go", WiringSpec: document, SrcDir: filepath.Join(root, "src", "controller")}
+	return GenerateInput{Name: "parking", Kind: "reconciler", Language: "go", WiringSpec: document, SrcDir: filepath.Join(root, "internal", "controller", "parkingcontroller")}
 }
 
 func TestTheEngineAnswersTheFilesOfTheCell(t *testing.T) {
@@ -42,13 +42,13 @@ func TestTheEngineAnswersTheFilesOfTheCell(t *testing.T) {
 
 func TestTheEngineRefusesWhatItCannotFill(t *testing.T) {
 	for reason, change := range map[string]func(*GenerateInput){
-		`"rest"`:           func(input *GenerateInput) { input.Kind = "rest" },
-		`"rust"`:           func(input *GenerateInput) { input.Language = "rust" },
-		"wiring.specPath":  func(input *GenerateInput) { input.WiringSpec = "" },
-		"layout":           func(input *GenerateInput) { input.Layout = map[string]any{"loop": "std"} },
-		"the key watch is": func(input *GenerateInput) { input.WiringSpec = strings.ReplaceAll(document, "watches", "watch") },
-		"src/controller":   func(input *GenerateInput) { input.SrcDir = filepath.Dir(input.SrcDir) },
-		"holds U+202E":     func(input *GenerateInput) { input.Description = "a \u202e b" },
+		`"rest"`:              func(input *GenerateInput) { input.Kind = "rest" },
+		`"rust"`:              func(input *GenerateInput) { input.Language = "rust" },
+		"wiring.specPath":     func(input *GenerateInput) { input.WiringSpec = "" },
+		"layout":              func(input *GenerateInput) { input.Layout = map[string]any{"loop": "std"} },
+		"the key watch is":    func(input *GenerateInput) { input.WiringSpec = strings.ReplaceAll(document, "watches", "watch") },
+		"internal/controller": func(input *GenerateInput) { input.SrcDir = filepath.Dir(input.SrcDir) },
+		"holds U+202E":        func(input *GenerateInput) { input.Description = "a \u202e b" },
 	} {
 		input := inputOf(t)
 		change(&input)

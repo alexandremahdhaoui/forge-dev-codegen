@@ -335,11 +335,11 @@ build:
       args: ["build", "--manifest-path", "demo/memo/Cargo.toml", "--target-dir", "demo/memo/target", "--bins"]
 
   - name: gen-demo-parking-controller
-    src: ./demo/parking/src/controller
+    src: ./demo/parking/internal/controller/parkingcontroller
     engine: forge://forge-dev
 
   - name: gen-demo-website-types
-    src: ./demo/website/src/types
+    src: ./demo/website/internal/types/websitetypes
     engine: forge://generic-builder
     spec:
       command: go
@@ -350,16 +350,16 @@ build:
         - controller-gen
         - object
         - crd
-        - paths=./src/types
+        - paths=./internal/types/websitetypes
       env:
         GOWORK: "off"
 
   - name: gen-demo-website-controller
-    src: ./demo/website/src/controller
+    src: ./demo/website/internal/controller/websitecontroller
     engine: forge://forge-dev
 
   - name: gen-demo-website-role
-    src: ./demo/website/src/controller
+    src: ./demo/website/internal/controller/websitecontroller
     engine: forge://generic-builder
     spec:
       command: go
@@ -369,7 +369,7 @@ build:
         - tool
         - controller-gen
         - rbac:roleName=website
-        - paths=./src/controller
+        - paths=./internal/controller/websitecontroller
       env:
         GOWORK: "off"
 
@@ -486,6 +486,12 @@ test:
         - ./...
       env:
         GOWORK: "off"
+
+  - name: demo-parking-goldenpath
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/goldenpath-lint
+    spec:
+      rootDir: demo/parking
+      layout: go
 
   - name: demo-website
     runner: forge://generic-test-runner

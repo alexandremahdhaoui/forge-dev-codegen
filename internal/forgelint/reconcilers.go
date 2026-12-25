@@ -1,9 +1,7 @@
 package forgelint
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -13,15 +11,29 @@ import (
 )
 
 func checkReconcilers(rootDir string) ([]Finding, error) {
-	cellDir := filepath.Join(rootDir, filepath.FromSlash(reconcilergo.CellDirectory))
-
-	declared, err := os.ReadFile(filepath.Join(cellDir, "forge-dev.yaml"))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+	cells, err := filepath.Glob(filepath.Join(rootDir, filepath.FromSlash(reconcilergo.CellDirectories), "forge-dev.yaml"))
+	if err != nil {
+		return nil, fmt.Errorf("listing the controllers of %q: %w", rootDir, err)
 	}
 
+	var findings []Finding
+
+	for _, cell := range cells {
+		found, err := checkReconcilerCell(rootDir, cell)
+		if err != nil {
+			return nil, fmt.Errorf("checking the reconcilers of %s: %w", cell, err)
+		}
+
+		findings = append(findings, found...)
+	}
+
+	return findings, nil
+}
+
+func checkReconcilerCell(rootDir, declaration string) ([]Finding, error) {
+	declared, err := os.ReadFile(declaration)
 	if err != nil {
-		return nil, fmt.Errorf("reading the cell of the reconcilers: %w", err)
+		return nil, fmt.Errorf("reading the cell: %w", err)
 	}
 
 	cell := struct {
@@ -31,18 +43,18 @@ func checkReconcilers(rootDir string) ([]Finding, error) {
 		} `json:"wiring"`
 	}{}
 	if err := yaml.Unmarshal(declared, &cell); err != nil {
-		return nil, fmt.Errorf("parsing the cell of the reconcilers: %w", err)
+		return nil, fmt.Errorf("parsing the cell: %w", err)
 	}
 
 	if cell.Kind != reconcilergo.CellKind {
 		return nil, nil
 	}
 
-	file := filepath.Join(cellDir, filepath.FromSlash(cell.Wiring.SpecPath))
+	file := filepath.Join(filepath.Dir(declaration), filepath.FromSlash(cell.Wiring.SpecPath))
 
 	document, err := os.ReadFile(file)
 	if err != nil {
-		return nil, fmt.Errorf("reading the declaration of the reconcilers: %w", err)
+		return nil, fmt.Errorf("reading the declaration: %w", err)
 	}
 
 	place, err := filepath.Rel(rootDir, file)

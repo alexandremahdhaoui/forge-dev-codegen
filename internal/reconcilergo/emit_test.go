@@ -71,7 +71,7 @@ func programWith(t *testing.T, files map[string]string) Options {
 		}
 	}
 
-	return Options{SrcDir: filepath.Join(root, "src", "controller")}
+	return Options{SrcDir: filepath.Join(root, "internal", "controller", "democontroller")}
 }
 
 func generate(t *testing.T, document string) map[string]string {
@@ -219,11 +219,30 @@ func TestAProgramThatDoesNotFitIsRefused(t *testing.T) {
 	}
 }
 
-func TestACellOutsideOfSrcControllerIsRefused(t *testing.T) {
-	options := programWith(t, map[string]string{"go.mod": "module example.org/demo\n"})
-	options.SrcDir = filepath.Join(filepath.Dir(options.SrcDir), "driver")
+func TestACellInAnyOtherDirectoryIsRefused(t *testing.T) {
+	root := filepath.Dir(filepath.Dir(filepath.Dir(programWith(t, map[string]string{"go.mod": "module example.org/demo\n"}).SrcDir)))
 
-	if _, err := Generate([]byte(parkingDocument), options); err == nil || !strings.Contains(err.Error(), "src/controller") {
-		t.Fatal(err)
+	for _, cell := range []string{
+		"src/controller", "internal/controller", "internal/controller/demo", "internal/controller/controller",
+		"internal/driver/democontroller", "internal/controller/Democontroller", "internal/controller/democontroller/v1",
+	} {
+		_, err := Generate([]byte(parkingDocument), Options{SrcDir: filepath.Join(root, cell)})
+		if err == nil || !strings.Contains(err.Error(), "internal/controller/NAMEcontroller") {
+			t.Errorf("the cell %s was not refused with the right place: %v", cell, err)
+		}
+	}
+}
+
+func TestTheNameOfTheCellNamesThePackageAndItsTypes(t *testing.T) {
+	for _, document := range []string{parkingDocument, websiteDocument} {
+		for name, content := range generate(t, document) {
+			if !strings.Contains(content, "\npackage democontroller\n") {
+				t.Errorf("%s stands in another package\n%s", name, content)
+			}
+
+			if strings.HasSuffix(name, "_reconciler.go") && !strings.Contains(content, `"example.org/demo/internal/types/demotypes"`) {
+				t.Errorf("%s does not use the types of the cell\n%s", name, content)
+			}
+		}
 	}
 }

@@ -29,7 +29,7 @@ components:
           description: The language of the cell. This engine emits go only.
         packageName:
           type: string
-          description: Unused here. The package of the cell is always controller.
+          description: Unused here. The directory of the cell names the package.
         layout:
           type: object
           additionalProperties: true
@@ -46,7 +46,7 @@ components:
           description: The source checksum forge-dev computed.
         srcDir:
           type: string
-          description: The directory src/controller of the program. The engine finds go.mod and config/crd two directories above it. Every emitted path is relative to this directory.
+          description: The directory internal/controller/NAMEcontroller of the program. The engine finds go.mod and config/crd three directories above it, and the types in internal/types/NAMEtypes. Every emitted path is relative to this directory.
       required:
         - name
         - kind

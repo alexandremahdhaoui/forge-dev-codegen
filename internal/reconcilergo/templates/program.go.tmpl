@@ -1,16 +1,16 @@
-{{$name := .Name}}import (
+{{$name := .Name}}{{$types := .Types.Package}}import (
 	"context"
 	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 
-	"{{.Types}}"
+	"{{.Types.Path}}"
 )
 
 type {{$name}}Reconciler struct {
 	*{{$name}}
-{{range .Watches}}	{{title .Name}} <-chan types.{{.Type}}
+{{range .Watches}}	{{title .Name}} <-chan {{$types}}.{{.Type}}
 {{end}}	Log *slog.Logger
 
 	mu sync.Mutex

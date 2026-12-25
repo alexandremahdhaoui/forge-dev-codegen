@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"sigs.k8s.io/yaml"
@@ -16,6 +17,14 @@ const (
 	definitionsPlace = "config/crd"
 	namespaced       = "Namespaced"
 )
+
+var cellPlace = regexp.MustCompile(`^(.*)/internal/controller/([a-z][a-z0-9]*)controller$`)
+
+type cell struct{ root, name string }
+
+func (c cell) controllerPackage() string { return c.name + "controller" }
+
+func (c cell) typesPackage() string { return c.name + "types" }
 
 type ownKind struct {
 	Kind    string
@@ -51,18 +60,18 @@ type definition struct {
 
 type definitions []definition
 
-func rootOf(srcDir string) (string, error) {
-	cell, err := filepath.Abs(srcDir)
+func cellOf(srcDir string) (cell, error) {
+	directory, err := filepath.Abs(srcDir)
 	if err != nil {
-		return "", fmt.Errorf("finding the root of the cell %q: %w", srcDir, err)
+		return cell{}, fmt.Errorf("finding the root of the cell %q: %w", srcDir, err)
 	}
 
-	root := filepath.Dir(filepath.Dir(cell))
-	if filepath.Join(root, filepath.FromSlash(CellDirectory)) != cell {
-		return "", fmt.Errorf("this generator fills the directory %s of a program and not %s", CellDirectory, srcDir)
+	place := cellPlace.FindStringSubmatch(filepath.ToSlash(directory))
+	if place == nil {
+		return cell{}, fmt.Errorf("this generator fills the directory internal/controller/NAMEcontroller of a program and not %s", srcDir)
 	}
 
-	return root, nil
+	return cell{root: filepath.FromSlash(place[1]), name: place[2]}, nil
 }
 
 func moduleOf(root string) (string, error) {
@@ -122,7 +131,7 @@ func (all definitions) find(kind string) (ownKind, error) {
 		}
 
 		if len(d.Spec.Versions) != 1 {
-			return ownKind{}, fmt.Errorf("the kind %s has %d versions, and %s holds the types of one version", kind, len(d.Spec.Versions), typesPlace)
+			return ownKind{}, fmt.Errorf("the kind %s has %d versions, and the types of a cell hold one version", kind, len(d.Spec.Versions))
 		}
 
 		return ownKind{Kind: kind, Group: d.Spec.Group, Version: d.Spec.Versions[0].Name, Plural: d.Spec.Names.Plural}, nil

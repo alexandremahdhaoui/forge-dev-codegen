@@ -61,7 +61,8 @@ runs the driver inside a terminal of the program `script` of util-linux.
 without Kubernetes. The stage `demo-website` starts the API server and the etcd
 of Kubernetes on this machine. The test downloads the archive with both programs
 once into `~/.cache/envtest`, checks its SHA-512 digest on every run and deletes
-the unpacked programs at the end.
+the unpacked programs at the end. The test needs a machine with linux/amd64 and
+the program `tar`, and it refuses another machine by name.
 
 A concern engine is named `<concern>-gen`: it fills its own custom kind
 in any of the four languages, from one shared renderer

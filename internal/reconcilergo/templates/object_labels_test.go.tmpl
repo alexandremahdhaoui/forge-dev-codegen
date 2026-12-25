@@ -9,7 +9,7 @@
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
-	"{{.Types}}"
+	"{{.Types.Path}}"
 )
 
 func TestEveryWantedLabelOf{{$kind}}HasAPattern(t *testing.T) {
@@ -19,7 +19,7 @@ func TestEveryWantedLabelOf{{$kind}}HasAPattern(t *testing.T) {
 	}
 
 	scheme := runtime.NewScheme()
-	if err := types.AddToScheme(scheme); err != nil {
+	if err := {{.Types.Package}}.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
 
@@ -31,7 +31,7 @@ func TestEveryWantedLabelOf{{$kind}}HasAPattern(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		object := &types.{{$kind}}{}
+		object := &{{.Types.Package}}.{{$kind}}{}
 		if err := yaml.UnmarshalStrict(text, object); err != nil {
 			t.Fatalf("%s: %v", sample, err)
 		}

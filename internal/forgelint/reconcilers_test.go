@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	reconcilerCell = "kind: reconciler\nlanguage: go\nwiring:\n  specPath: ../../controllers.yaml\n"
+	reconcilerCell = "kind: reconciler\nlanguage: go\nwiring:\n  specPath: ../../../controllers.yaml\n"
 
 	wrongReconcilers = `reconcilers:
   - name: Parking
@@ -30,10 +30,11 @@ func goProgram(t *testing.T, cell, controllers string) string {
 	root := t.TempDir()
 
 	for name, content := range map[string]string{
-		"forge.yaml":                    "name: parking\nartifactStorePath: .forge/artifact-store.yaml\n",
-		"go.mod":                        "module example.org/parking\n",
-		"src/controller/forge-dev.yaml": cell,
-		"controllers.yaml":              controllers,
+		"forge.yaml":       "name: parking\nartifactStorePath: .forge/artifact-store.yaml\n",
+		"go.mod":           "module example.org/parking\n",
+		"controllers.yaml": controllers,
+
+		"internal/controller/parkingcontroller/forge-dev.yaml": cell,
 	} {
 		if content == "" {
 			continue
@@ -60,7 +61,7 @@ func TestCheckAndTheGeneratorSayTheSameAboutTheReconcilers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, refused := reconcilergo.Generate([]byte(wrongReconcilers), reconcilergo.Options{SrcDir: filepath.Join(root, "src", "controller")})
+	_, refused := reconcilergo.Generate([]byte(wrongReconcilers), reconcilergo.Options{SrcDir: filepath.Join(root, "internal", "controller", "parkingcontroller")})
 	if refused == nil {
 		t.Fatal("the generator accepts the wrong declaration")
 	}

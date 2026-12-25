@@ -11,8 +11,9 @@ Kubernetes gets reconcilers for the library controller-runtime.
 
 ## Cell
 
-The cell is the directory `src/controller` of the program. The file
-`src/controller/forge-dev.yaml` names `controllers.yaml` under
+The cell is a directory `internal/controller/NAMEcontroller` of the program, and
+a person chooses NAME. The generator refuses a cell in any other directory. The
+file `forge-dev.yaml` in the cell names `controllers.yaml` under
 `wiring.specPath`.
 
 ```yaml
@@ -21,7 +22,7 @@ kind: reconciler
 language: go
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/reconciler-go
 wiring:
-  specPath: ../../controllers.yaml
+  specPath: ../../../controllers.yaml
 ```
 
 | Path | Holds | Written by |
@@ -29,9 +30,11 @@ wiring:
 | `go.mod` | the name of the Go module | a person |
 | `controllers.yaml` | the block `reconcilers` | a person |
 | `config/crd/*.yaml` | one CustomResourceDefinition for each own Kubernetes kind | controller-gen |
-| `src/types` | the Go package `types` with every type that `controllers.yaml` names | a person |
-| `src/controller/<name>.go` | the functions of one reconciler | a person |
-| `src/controller/zz_generated.*` | the reconcilers | reconciler-go |
+| `internal/types/NAMEtypes` | every type that `controllers.yaml` names | a person |
+| `internal/controller/NAMEcontroller/*.go` | the functions of the reconcilers | a person |
+| `internal/controller/NAMEcontroller/zz_generated.*` | the reconcilers | reconciler-go |
+
+The examples below use the name `parking` or `website` for NAME.
 
 ## Program without Kubernetes
 
@@ -50,16 +53,16 @@ reconcilers:
 
 `watches` lists the inputs that can start a run. `manages` names the one value
 that the program writes. The types `Reading`, `Closure` and `Display` come from
-the package `src/types`.
+the package `internal/types/parkingtypes`.
 
 A person writes the type `Parking` with these functions:
 
 | Function | Answer |
 |---|---|
-| `sensorArrived(types.Reading) bool` | true when the input needs a new run |
-| `closureArrived(types.Closure) bool` | true when the input needs a new run |
-| `wantedDisplay() (types.Display, error)` | the value that the program wants |
-| `writeDisplay(context.Context, types.Display) error` | an error when the write failed |
+| `sensorArrived(parkingtypes.Reading) bool` | true when the input needs a new run |
+| `closureArrived(parkingtypes.Closure) bool` | true when the input needs a new run |
+| `wantedDisplay() (parkingtypes.Display, error)` | the value that the program wants |
+| `writeDisplay(context.Context, parkingtypes.Display) error` | an error when the write failed |
 
 The generated type `ParkingReconciler` holds a `*Parking`, one channel for each
 input and a logger. `Start` blocks until the context ends. The first run starts
@@ -96,9 +99,9 @@ A person writes one function for each entry on the generated type
 
 | Entry | Function |
 |---|---|
-| `kind: labels` | `wantedLabels(context.Context, *types.Website) (map[string]string, error)` |
-| `object: ConfigMap` | `wantedConfigMaps(context.Context, *types.Website) ([]*applycorev1.ConfigMapApplyConfiguration, error)` |
-| `object: Deployment` | `wantedDeployments(context.Context, *types.Website) ([]*applyappsv1.DeploymentApplyConfiguration, error)` |
+| `kind: labels` | `wantedLabels(context.Context, *websitetypes.Website) (map[string]string, error)` |
+| `object: ConfigMap` | `wantedConfigMaps(context.Context, *websitetypes.Website) ([]*applycorev1.ConfigMapApplyConfiguration, error)` |
+| `object: Deployment` | `wantedDeployments(context.Context, *websitetypes.Website) ([]*applyappsv1.DeploymentApplyConfiguration, error)` |
 
 The generated code compares, creates, updates and deletes. One run writes at
 most one change, and the change starts the next run. The reconciler never
@@ -117,9 +120,8 @@ controller-gen turns the markers into a ClusterRole.
 reconciler, so the reconciler removes the label when `wantedLabels` no longer
 returns it. All other labels stay.
 
-A generated test calls `wantedLabels` with every file in
-`src/controller/testdata/<plural>/*.yaml`. The test fails when a wanted label
-matches no pattern.
+A generated test calls `wantedLabels` with every file `testdata/<plural>/*.yaml`
+of the cell. The test fails when a wanted label matches no pattern.
 
 Remove a pattern in two releases. The first release returns no label for the
 pattern, so the reconciler removes the old labels. The second release removes
