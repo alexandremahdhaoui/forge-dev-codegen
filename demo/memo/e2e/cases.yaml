@@ -84,7 +84,10 @@ show_reads_a_memo_of_the_server:
       AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       AAAAAAAAAAAAAAAAAAAAAA==
   run: [show]
-  expect: { stdout: "from the server\n" }
+  expect:
+    stdout: "from the server\n"
+    modes:
+      homeDir/server.db: "600"
 show_reads_the_directory_before_the_server:
   after: show_reads_a_memo_of_the_server
   files: { memoDir/today.txt: "from the directory\n" }
@@ -97,7 +100,11 @@ show_reports_an_error_of_the_server:
 show_refuses_a_file_that_is_no_database:
   files: { homeDir/server.db: !!binary /wCA/w== }
   run: [show, "--memo-sqlite-path={homeDir}/server.db"]
-  expect: { exit: 1, stderr: "memo: building the memo_sqlite adapter of memo: creating the schema of the memo store in sqlite \"{homeDir}/server.db\": file is not a database: Error code 26: file is not a database\n" }
+  expect:
+    exit: 1
+    stderr: "memo: building the memo_sqlite adapter of memo: creating the schema of the memo store in sqlite \"{homeDir}/server.db\": file is not a database: Error code 26: file is not a database\n"
+    modes:
+      homeDir/server.db: "600"
 write_keeps_the_spaces_of_the_text:
   run: [write, --api-token=blue-key, "--text= buy bread ", --force]
   expect:

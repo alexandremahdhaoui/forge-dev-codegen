@@ -216,7 +216,7 @@ const CASES: &[Case] = &[
         stderr: "",
         exit: 0,
         changed: &[],
-        modes: &[],
+        modes: &[("homeDir/server.db", 0o600)],
     },
     Case {
         name: "show_reads_the_directory_before_the_server",
@@ -252,7 +252,7 @@ const CASES: &[Case] = &[
         stderr: "memo: building the memo_sqlite adapter of memo: creating the schema of the memo store in sqlite \"{homeDir}/server.db\": file is not a database: Error code 26: file is not a database\n",
         exit: 1,
         changed: &[],
-        modes: &[],
+        modes: &[("homeDir/server.db", 0o600)],
     },
     Case {
         name: "write_keeps_the_spaces_of_the_text",
