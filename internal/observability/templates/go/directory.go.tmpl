@@ -1,0 +1,153 @@
+{{ .Header }}
+
+package observabilityadapter
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"time"
+
+	"{{ .Module }}/internal/types/observabilitytypes"
+)
+
+const timeWithMilliseconds = "2006-01-02T15:04:05.000Z"
+
+type portOfDirectory struct {
+	service string
+	version string
+	metrics lines
+	traces  lines
+}
+
+type lines struct{ file *os.File }
+
+type metricLine struct {
+	Time       string                        `json:"time"`
+	Service    string                        `json:"service"`
+	Version    string                        `json:"version"`
+	Name       string                        `json:"name"`
+	Instrument observabilitytypes.Instrument `json:"instrument"`
+	Unit       string                        `json:"unit"`
+	Value      float64                       `json:"value"`
+	Attributes observabilitytypes.Attributes `json:"attributes"`
+}
+
+type spanLine struct {
+	Time         string                        `json:"time"`
+	Service      string                        `json:"service"`
+	Version      string                        `json:"version"`
+	TraceID      string                        `json:"traceId"`
+	SpanID       string                        `json:"spanId"`
+	ParentSpanID string                        `json:"parentSpanId,omitempty"`
+	Name         string                        `json:"name"`
+	DurationMs   float64                       `json:"durationMs"`
+	Attributes   observabilitytypes.Attributes `json:"attributes"`
+}
+
+func NewDirectory(_ context.Context, config DirectoryConfig) (Observability, error) {
+	if config.Path == "" {
+		return nil, errors.New("the path of the directory for metrics and traces is empty")
+	}
+
+	if err := os.MkdirAll(config.Path, 0o700); err != nil {
+		return nil, fmt.Errorf("creating the directory %q: %w", config.Path, err)
+	}
+
+	metrics, err := openLines(config.Path, "metrics.jsonl")
+	if err != nil {
+		return nil, err
+	}
+
+	traces, err := openLines(config.Path, "traces.jsonl")
+	if err != nil {
+		return nil, errors.Join(err, metrics.file.Close())
+	}
+
+	return &portOfDirectory{service: config.Service, version: config.Version, metrics: metrics, traces: traces}, nil
+}
+
+func (port *portOfDirectory) Measure(_ context.Context, measurement observabilitytypes.Measurement) error {
+	if math.IsNaN(measurement.Value) || math.IsInf(measurement.Value, 0) {
+		return fmt.Errorf("the value of %q is not a finite number", measurement.Name)
+	}
+
+	at, err := textOf(measurement.Time)
+	if err != nil {
+		return fmt.Errorf("writing the time of %q: %w", measurement.Name, err)
+	}
+
+	return port.metrics.add(metricLine{
+		Time:       at,
+		Service:    port.service,
+		Version:    port.version,
+		Name:       measurement.Name,
+		Instrument: measurement.Instrument,
+		Unit:       measurement.Unit,
+		Value:      measurement.Value,
+		Attributes: written(measurement.Attributes),
+	})
+}
+
+func (port *portOfDirectory) Trace(_ context.Context, span observabilitytypes.Span) error {
+	at, err := textOf(span.StartedAt)
+	if err != nil {
+		return fmt.Errorf("writing the time of %q: %w", span.Name, err)
+	}
+
+	return port.traces.add(spanLine{
+		Time:         at,
+		Service:      port.service,
+		Version:      port.version,
+		TraceID:      span.TraceID,
+		SpanID:       span.SpanID,
+		ParentSpanID: span.ParentSpanID,
+		Name:         span.Name,
+		DurationMs:   float64(span.Duration.Nanoseconds()) / 1e6,
+		Attributes:   written(span.Attributes),
+	})
+}
+
+func openLines(directory, name string) (lines, error) {
+	path := filepath.Join(directory, name)
+
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return lines{}, fmt.Errorf("opening %q: %w", path, err)
+	}
+
+	return lines{file: file}, nil
+}
+
+func (l lines) add(line any) error {
+	text, err := json.Marshal(line)
+	if err != nil {
+		return fmt.Errorf("encoding a line of %s: %w", filepath.Base(l.file.Name()), err)
+	}
+
+	if _, err := l.file.Write(append(text, '\n')); err != nil {
+		return fmt.Errorf("adding a line to %s: %w", filepath.Base(l.file.Name()), err)
+	}
+
+	return nil
+}
+
+func written(attributes observabilitytypes.Attributes) observabilitytypes.Attributes {
+	if attributes == nil {
+		return observabilitytypes.Attributes{}
+	}
+
+	return attributes
+}
+
+func textOf(at time.Time) (string, error) {
+	if at.Before(time.Unix(0, 0)) {
+		return "", errors.New("the time lies before 1970")
+	}
+
+	return at.UTC().Format(timeWithMilliseconds), nil
+}

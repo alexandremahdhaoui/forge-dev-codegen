@@ -79,8 +79,8 @@ func planLanguageServers(p *plan, w *writer, wiring Wiring, imports map[string]b
 		}
 
 		for _, c := range []commandPlan{
-			{Name: server.Command, About: "Start the language server, an editor runs this command"},
-			{Name: cellmanifest.CommandLint, About: "Print each finding of the language server in one project, exit code 1 means that a finding exists", Lints: true},
+			{Name: server.Command, About: "Start the language server"},
+			{Name: cellmanifest.CommandLint, About: "Check files for errors", Lints: true},
 		} {
 			if slices.ContainsFunc(p.Tool.Commands, func(other commandPlan) bool { return other.Name == c.Name }) {
 				return fmt.Errorf("wiring driver %q: the command %s exists already, rename the command in cli.yaml or keep only one driver with this command", server.Name, c.Name)
@@ -104,7 +104,7 @@ func planLanguageServers(p *plan, w *writer, wiring Wiring, imports map[string]b
 			Property: map[string]any{
 				"type":        "string",
 				"minLength":   1,
-				"description": "File that an editor opened. The command prints the kind of the file and starts no server, and exit code 1 means that the server does not handle the file",
+				"description": "Print the type of this file instead of starting the server. Exits with 1 if the server does not support the file",
 			},
 		}, specKey{
 			Key:        cellmanifest.ProjectDir,
@@ -115,7 +115,7 @@ func planLanguageServers(p *plan, w *writer, wiring Wiring, imports map[string]b
 			Property: map[string]any{
 				"type":        "string",
 				"format":      cellmanifest.FormatDirectory,
-				"description": "Directory of the project, the patterns of the files start there",
+				"description": "Directory to check",
 			},
 		})
 	}

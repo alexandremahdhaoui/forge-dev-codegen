@@ -21,9 +21,12 @@ import (
 	"fmt"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 )
+
+const shortestLine = 8
 
 func Escape(text string) string {
 	var escaped strings.Builder
@@ -49,6 +52,10 @@ func Escape(text string) string {
 	}
 
 	return escaped.String()
+}
+
+func WithQuotes(text string) string {
+	return strings.NewReplacer(`\"`, `"`, `\\`, `\`).Replace(Escape(text))
 }
 
 func Quoted(text string) string {
@@ -84,14 +91,27 @@ func NewSecrets(values ...string) Secrets {
 	secrets := Secrets{}
 
 	for _, value := range values {
-		if value != "" {
-			secrets = append(secrets, value, Escape(value))
+		for _, part := range partsOf(value) {
+			quoted := strconv.Quote(part)
+			secrets = append(secrets, part, Escape(part), WithQuotes(part), Printable(part), quoted[1:len(quoted)-1])
 		}
 	}
 
 	slices.SortStableFunc(secrets, func(a, b string) int { return len(b) - len(a) })
 
-	return secrets
+	return slices.Compact(secrets)
+}
+
+func partsOf(secret string) []string {
+	parts := []string{secret, strings.TrimSpace(secret)}
+
+	for line := range strings.Lines(secret) {
+		if line = strings.TrimSpace(line); len(line) >= shortestLine {
+			parts = append(parts, line)
+		}
+	}
+
+	return slices.DeleteFunc(parts, func(part string) bool { return part == "" })
 }
 
 func (s Secrets) Hide(text string) string {

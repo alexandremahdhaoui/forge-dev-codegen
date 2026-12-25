@@ -220,14 +220,14 @@ func TestAControllerOfTheDemoToolThatComparesASecretWithTheCrateOfTheAdaptersIsR
 }
 
 func TestAHandmadeAdapterOfTheDemoToolIsRefused(t *testing.T) {
-	const adapter = `use crate::port::failure::ReadError;
+	const adapter = `use crate::port::failure::Cause;
 use crate::port::show_reads::ShowReads;
 use crate::types::run::{FileContent, ReadFile};
 
 pub struct Planted;
 
 impl ShowReads for Planted {
-    fn read_file_in_memo_dir(&self, _: ReadFile) -> Result<Option<FileContent>, ReadError> {
+    fn read_file_in_memo_dir(&self, _: ReadFile) -> Result<Option<FileContent>, Cause> {
         Ok(None)
     }
 }
