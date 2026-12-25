@@ -302,14 +302,22 @@ func (c *coverage) checkPorts(controller field) error {
 		}
 
 		var port struct {
-			Kind string            `yaml:"kind"`
-			Spec map[string]string `yaml:"spec"`
+			Kind string         `yaml:"kind"`
+			Spec map[string]any `yaml:"spec"`
 		}
 		if err := node.Decode(&port); err != nil {
 			return fmt.Errorf("reading a port of the controller %s: %w", name, err)
 		}
 
-		c.checkChange(controller.path, node, changing, portkinds.CommandPort{Kind: port.Kind, Settings: port.Spec})
+		settings := map[string]string{}
+
+		for key, value := range port.Spec {
+			if parameter, isText := value.(string); isText {
+				settings[key] = parameter
+			}
+		}
+
+		c.checkChange(controller.path, node, changing, portkinds.CommandPort{Kind: port.Kind, Settings: settings})
 	}
 
 	return nil

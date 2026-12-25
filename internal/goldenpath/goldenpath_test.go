@@ -235,7 +235,7 @@ func TestTheMountRuleNamesTheFileAndTheModFileThatShouldReachIt(t *testing.T) {
 		t.Fatalf("expected a rust-file-not-mounted finding for the user file, got %+v", findings)
 	}
 
-	want := "no mod line in src/controller/mod.rs reaches this file, run forge build --force"
+	want := "no mod line in src/controller/mod.rs reaches this file, run forge build"
 	if finding.Message != want {
 		t.Fatalf("expected message %q, got %q", want, finding.Message)
 	}
