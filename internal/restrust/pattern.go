@@ -41,7 +41,7 @@ var setEscapes = map[byte]string{
 
 var controlEscapes = map[byte]rune{'0': 0, 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t', 'v': '\v'}
 
-func parsePattern(declared string) (*Pattern, error) {
+func ParsePattern(declared string) (*Pattern, error) {
 	portable, err := portablePattern(declared)
 	if err != nil {
 		return nil, fmt.Errorf("pattern %q holds %w", declared, err)

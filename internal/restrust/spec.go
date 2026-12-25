@@ -320,7 +320,7 @@ func parseBounds(s schema, ft fieldType) (Bounds, error) {
 		return Bounds{}, fmt.Errorf("pattern is declared on a property of type %s, a pattern bounds a string property only", ft.Kind)
 	}
 
-	bounds.Pattern, err = parsePattern(*s.Pattern)
+	bounds.Pattern, err = ParsePattern(*s.Pattern)
 
 	return bounds, err
 }
