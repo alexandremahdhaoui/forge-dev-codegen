@@ -216,6 +216,15 @@ func TestWhatATerminalCannotDoIsRefusedByName(t *testing.T) {
 	}
 }
 
+func TestASecondTerminalDocumentIsRefused(t *testing.T) {
+	root := copyOfTheDemo(t)
+	programtest.Write(t, root, document, programtest.Read(t, root, document)+"---\nplant: true\n")
+
+	if _, err := programtest.GenerateCell(t, root, "driver/tui"); err == nil || !strings.Contains(err.Error(), "the file holds a second document after ---") {
+		t.Fatalf("a second document gives %v", err)
+	}
+}
+
 func TestACrateThatCargoTomlLacksIsRefusedByName(t *testing.T) {
 	root := copyOfTheDemo(t)
 	programtest.Change(t, root, "Cargo.toml", "\ncrossterm = ", "\nother-crossterm = ")

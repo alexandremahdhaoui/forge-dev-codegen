@@ -22,6 +22,8 @@ import (
 	"strings"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 )
 
 const (
@@ -54,6 +56,10 @@ func ModulesFromSpec(doc []byte) ([]string, error) {
 	var read combineDocument
 
 	if err := yaml.UnmarshalStrict(doc, &read); err != nil {
+		return nil, fmt.Errorf("reading %s: %w", combineFile, err)
+	}
+
+	if err := configgen.RefuseASecondDocument(doc); err != nil {
 		return nil, fmt.Errorf("reading %s: %w", combineFile, err)
 	}
 

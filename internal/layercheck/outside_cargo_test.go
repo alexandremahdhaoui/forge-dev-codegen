@@ -146,6 +146,53 @@ func TestOnlyAPortReadsAFileOrStartsAProgram(t *testing.T) {
 	}
 }
 
+func TestAFileThatTheCompilerLoadsHidesNoCodeOfALayer(t *testing.T) {
+	const (
+		menu     = "src/driver/tray/the menu.txt"
+		included = "use std::include as part;\n\npart!(\"the menu.txt\");\n"
+	)
+
+	for name, test := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"a text and a picture": {files: map[string]string{
+			"src/driver/tray/mod.rs":   "pub const HELP: &str = include_str!(\"help.txt\");\npub const ICON: &[u8] = include_bytes!(\"icon.png\");\n",
+			"src/driver/tray/help.txt": "This crate shows a menu, don't close it.\n",
+			"src/driver/tray/icon.png": "\x89PNG\xff\xfe crate::adapter",
+		}},
+		"code of another layer": {
+			files: map[string]string{
+				"src/driver/tray/mod.rs": included,
+				menu:                     "pub fn click() {}\n\n#[cfg(feature = \"layer-port\")]\npub fn planted() {}\n",
+			},
+			want: menu + `:3: the compiler loads this file and it holds "cfg", no check reads its code`,
+		},
+		"a path into the crate": {
+			files: map[string]string{
+				"src/driver/tray/mod.rs": included,
+				menu:                     "pub use crate::util::text::trimmed;\n",
+			},
+			want: menu + `:1: the compiler loads this file and it holds "crate::", no check reads its code`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			failures, err := Check(context.Background(), crateWithDirectories(t, test.files))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if test.want == "" && len(failures) != 0 {
+				t.Fatalf("a file without code is refused: %+v", failures)
+			}
+
+			if test.want != "" && (len(failures) == 0 || !strings.Contains(failures[0].Output, test.want)) {
+				t.Fatalf("want a failure with %q, got %+v", test.want, failures)
+			}
+		})
+	}
+}
+
 func TestTheEditorShowsACallThatOnlyAPortMayMake(t *testing.T) {
 	const driver = "src/driver/tray/mod.rs"
 

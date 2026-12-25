@@ -267,6 +267,10 @@ func buildPlan(w *writer, wiring Wiring, service string, cells cells) (plan, err
 		planParameters(&p, merged.Tool.Tool)
 	}
 
+	if err := checkEveryChoiceIsUsed(p, wiring); err != nil {
+		return plan{}, err
+	}
+
 	if err := planSettings(&p, w); err != nil {
 		return plan{}, err
 	}
@@ -470,7 +474,30 @@ func (p plan) ReadsDirectory() bool {
 	return slices.ContainsFunc(p.Controllers, controllerPlan.ReadsDirectory)
 }
 
-func planPorts(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map[string]bool) error {
+func checkEveryChoiceIsUsed(p plan, wiring Wiring) error {
+	ports := slices.Clone(p.Ports)
+
+	if p.Tool != nil {
+		for _, c := range p.Tool.Commands {
+			ports = append(ports, c.Ports...)
+		}
+	}
+
+	consumed := map[string]bool{}
+	for _, port := range ports {
+		consumed[port.Trait] = true
+	}
+
+	for _, trait := range sortedPortNames(wiring.Ports) {
+		if !consumed[trait] {
+			return fmt.Errorf("wiring port %q: no controller and no adapter consumes this port, the consumed ports are %s", trait, list(sortedKeys(consumed)))
+		}
+	}
+
+	return nil
+}
+
+func planPorts(p *plan,merged cellmanifest.Merged, wiring Wiring, imports map[string]bool) error {
 	consumed := map[string][]string{}
 
 	for _, c := range p.Controllers {
@@ -661,6 +688,10 @@ func portBlock(trait, consumer string, wiring Wiring, merged cellmanifest.Merged
 		}
 
 		return provided, provided[0], nil
+	}
+
+	if len(provided) == 1 {
+		return nil, "", fmt.Errorf("wiring port %q: %s is its only adapter, so the entry chooses nothing, remove the entry", trait, provided[0])
 	}
 
 	for _, name := range provided {

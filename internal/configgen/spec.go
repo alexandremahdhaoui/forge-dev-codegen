@@ -160,6 +160,10 @@ func specSchema(doc []byte) (schema, error) {
 		return schema{}, fmt.Errorf("parsing the OpenAPI document: %w", err)
 	}
 
+	if err := RefuseASecondDocument(doc); err != nil {
+		return schema{}, fmt.Errorf("reading the OpenAPI document: %w", err)
+	}
+
 	var d document
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return schema{}, fmt.Errorf("parsing the OpenAPI document: %w", err)
@@ -188,7 +192,13 @@ func RefuseASecondDocument(doc []byte) error {
 	decoder := goyaml.NewDecoder(bytes.NewReader(doc))
 
 	var first, second goyaml.Node
-	if err := decoder.Decode(&first); err != nil {
+
+	err := decoder.Decode(&first)
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+
+	if err != nil {
 		return fmt.Errorf("parsing the document: %w", err)
 	}
 

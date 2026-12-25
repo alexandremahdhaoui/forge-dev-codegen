@@ -20,6 +20,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -41,6 +42,10 @@ func ParseWiring(doc []byte) (Wiring, error) {
 	var w Wiring
 
 	if err := yaml.UnmarshalStrict(doc, &w); err != nil {
+		return Wiring{}, fmt.Errorf("reading the wiring: %w", err)
+	}
+
+	if err := configgen.RefuseASecondDocument(doc); err != nil {
 		return Wiring{}, fmt.Errorf("reading the wiring: %w", err)
 	}
 

@@ -30,6 +30,17 @@ const (
 	clientFile = "src/adapter/identity_client/zz_generated_cell.yaml"
 )
 
+func TestASecondDocumentInAFileOfTheRootIsRefused(t *testing.T) {
+	for _, file := range []string{specFile, wiringFile} {
+		root := copyOfTheProgram(t)
+		programtest.Write(t, root, file, programtest.Read(t, root, file)+"---\nplant: true\n")
+
+		if _, err := generate(t, root, cellsOfTheProgram...); err == nil || !strings.Contains(err.Error(), "the file holds a second document after ---, one file is one document") {
+			t.Errorf("%s with a second document gives %v", file, err)
+		}
+	}
+}
+
 func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 	const (
 		login    = "login spec client"
@@ -58,6 +69,8 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"a default that no adapter has":       {wiringFile, "ports ChatStore default", "postgres", `wiring port "ChatStore": the default is "postgres", which no cell provides, the cells provide chat_memory, chat_sqlite`},
 		"a port with two adapters":            {wiringFile, "ports ChatStore", "", `controller "FriendController" consumes port "ChatStore", the cells provide chat_memory, chat_sqlite for it and the wiring names no choice`},
 		"a port without a default":            {wiringFile, "ports ChatStore", "{}", `port "ChatStore" names no default, a wiring entry exists to pick which adapter main builds`},
+		"a port that nothing consumes":        {wiringFile, "ports NobodyStore", "default: a", `wiring port "NobodyStore": no controller and no adapter consumes this port, the consumed ports are ChatEventSubscribe, `},
+		"a choice without an alternative":     {wiringFile, "ports IdentityClient", "default: identity_client", `wiring port "IdentityClient": identity_client is its only adapter, so the entry chooses nothing, remove the entry`},
 		"an unknown key in the wiring":        {wiringFile, "ports", "=> portz", `unknown field "portz"`},
 		"an adapter described in the wiring":  {wiringFile, "ports ChatStore adapters", "{}", `unknown field "adapters"`},
 		"a wiring without a binary":           {wiringFile, "binary", "", "binary is empty, it names the binary main lands in"},

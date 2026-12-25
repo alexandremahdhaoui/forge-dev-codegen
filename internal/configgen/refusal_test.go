@@ -269,6 +269,13 @@ func TestAWrongValueInTheSpecIsRefusedByName(t *testing.T) {
 	}
 }
 
+func TestASecondDocumentOfTheSpecIsRefused(t *testing.T) {
+	const want = "reading the OpenAPI document: the file holds a second document after ---, one file is one document"
+	if got := refusalOf(t, specOf("count:\n  type: integer\n  default: 1\n")+"---\nplant: true\n"); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
+
 func TestAnEnumValueThatGivesNoRustVariantIsRefusedByName(t *testing.T) {
 	for values, want := range map[string]string{
 		`["0444", x]`: `key "mode": enum value "0444" gives no Rust variant name`,

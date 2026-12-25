@@ -285,6 +285,20 @@ func TestALayerNamesOnlyWhatItMayUse(t *testing.T) {
 			message: `line 3 names "driver"` + otherDriver + "tray or super",
 		},
 		{
+			name:    "a driver that imports the drivers by their short name",
+			file:    trayMenu,
+			change:  adding("use crate::*;\nuse driver as quiet;"),
+			rule:    "rust-driver-uses-driver",
+			message: `line 4 names "driver"` + otherDriver + "tray or super",
+		},
+		{
+			name:    "a driver that imports the drivers by their raw short name inside a function",
+			file:    trayMenu,
+			change:  adding("use crate::*;\nfn planted() {\n    use r#driver as quiet;\n}"),
+			rule:    "rust-driver-uses-driver",
+			message: `line 5 names "driver"` + otherDriver + "tray or super",
+		},
+		{
 			name:    "a driver that imports another driver in a group",
 			file:    trayMenu,
 			change:  adding("use crate::{driver::cli::GreetDriver, types};"),

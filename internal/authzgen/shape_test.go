@@ -14,7 +14,12 @@
 
 package authzgen_test
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/authzgen"
+)
 
 func TestTypesWrittenAsAMappingOfTypeNamesIsRefusedNamingTheKeyAndTheShape(t *testing.T) {
 	refused(t, `module: session
@@ -113,6 +118,14 @@ func TestAModuleNameWrittenAsANumberIsRefusedNamingTheKind(t *testing.T) {
 
 func TestADocumentThatIsNotYamlIsRefusedNamingTheFile(t *testing.T) {
 	refused(t, "module: [session\n", "reading authz.yaml:")
+}
+
+func TestASecondDocumentIsRefusedNamingTheFile(t *testing.T) {
+	refused(t, sessionSpec+"---\nplant: true\n", "reading authz.yaml: the file holds a second document after ---")
+
+	if _, err := authzgen.ModulesFromSpec([]byte("modules:\n  - a/manifest.yaml\n---\nplant: true\n")); err == nil || !strings.Contains(err.Error(), "reading combine.yaml: the file holds a second document after ---") {
+		t.Errorf("a second document of the combination gives %v", err)
+	}
 }
 
 func TestADocumentThatIsAListIsRefusedNamingTheFile(t *testing.T) {

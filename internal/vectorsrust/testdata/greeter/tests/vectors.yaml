@@ -88,6 +88,13 @@ cases:
     expectedStatus: 401
     expectedError: Unauthenticated
     expectedErrorSubstring: bearer
+  - case: a_wrong_input_without_a_ticket_is_refused_for_the_ticket
+    operation: countGreeting
+    input:
+      greetingId: g1
+    expectedStatus: 401
+    expectedError: Unauthenticated
+    expectedErrorSubstring: bearer
   - case: a_call_with_an_unknown_ticket_is_refused
     operation: countGreeting
     input: { greetingId: g1, step: 1 }

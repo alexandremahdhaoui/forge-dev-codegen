@@ -195,6 +195,16 @@ when the receiver ends, when the session ends or when the same session sends a
 second hello. A second hello calls the method again. The driver drops the
 receiver at most one second after the end of the session.
 
+One thread sends the events of one session and one rpc, however often the
+session repeats its hello. The events of a repeated hello start at most one
+second later, because the thread first leaves the old receiver. When the system
+cannot start a thread, the driver prints the reason, the session gets no events,
+and every other session continues. The next hello of the session tries again.
+
+The driver runs at most twice as many of these threads as `max_sessions` needs.
+A driver whose last sessions all ended within one second can refuse a hello
+until these threads end.
+
 The generator refuses an event without the key `hello` and an event whose reply
 message has a field.
 

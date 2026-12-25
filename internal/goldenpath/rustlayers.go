@@ -261,7 +261,21 @@ var hiddenCodeRe = regexp.MustCompile(strings.Join([]string{
 	`\b(?:std|core)\s*::\s*(?:r#)?(` + cfgWord + `)\b`,
 	`\buse\b[^;]*\b(?:std|core)\b[^;]*\b(` + cfgWord + `)\b`,
 	`\b(include\s*!)`,
+	`\buse\s+[^;]*\b(include)\b`,
+	`\b((?:std|core)\s+as)\b`,
 }, "|"))
+
+var pathOfTheCrateRe = regexp.MustCompile(`\b((?:crate|super)\s*::)`)
+
+func CodeOfALayer(text string) (string, int) {
+	code := rustCode(text)
+
+	for _, found := range slices.Concat(namedMatches(hiddenCodeRe, code), namedMatches(pathOfTheCrateRe, code)) {
+		return found.text, found.line
+	}
+
+	return "", 0
+}
 
 var moduleOfOneTargetRe = regexp.MustCompile(`#\[\s*cfg\s*\(\s*target_os\s*=\s*\)\s*\]\s*(?:pub\s+)?mod\s+\w+\s*;`)
 

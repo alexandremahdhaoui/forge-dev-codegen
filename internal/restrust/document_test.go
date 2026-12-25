@@ -246,6 +246,18 @@ func TestAnOperationThatTheServerCannotAnswerIsRefusedByName(t *testing.T) {
 	}
 }
 
+func TestASecondDocumentIsRefused(t *testing.T) {
+	const minimal = "paths:\n  /a:\n    get:\n      operationId: getA\n      responses:\n        \"204\":\n          description: Done\n"
+
+	if _, err := restrust.Parse([]byte(minimal)); err != nil {
+		t.Fatalf("one document is refused: %v", err)
+	}
+
+	if _, err := restrust.Parse([]byte(minimal + "---\nplant: true\n")); err == nil || !strings.Contains(err.Error(), "the file holds a second document after ---") {
+		t.Fatalf("a second document gives %v", err)
+	}
+}
+
 func TestAKeyThatMovedToTheControllerFileIsRefusedNamingItsNewPlace(t *testing.T) {
 	refuses(t, document(t, "notes"), map[string]refusal{
 		"x-controller": {"paths /notes post x-controller", "note", "controllers.yaml"},

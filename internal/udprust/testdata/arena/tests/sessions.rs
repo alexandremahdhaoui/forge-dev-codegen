@@ -477,6 +477,71 @@ async fn a_client_that_starts_again_with_its_session_id_gets_only_the_new_events
     assert_eq!(server.game.ended(), [ADA]);
 }
 
+fn threads() -> usize {
+    std::fs::read_dir("/proc/self/task").unwrap().count()
+}
+
+#[tokio::test]
+async fn a_client_that_repeats_its_hello_starts_no_second_thread() {
+    let server = Server::start(64, IDLE_MS).await;
+    let before = threads();
+
+    for _ in 0..5_000 {
+        assert!(server.enter(ADA).await);
+    }
+
+    assert!(threads() < before + 200, "{} threads became {}", before, threads());
+    assert!(server.game.ended().is_empty());
+}
+
+#[tokio::test]
+async fn sessions_that_end_at_once_never_start_more_threads_than_the_places_allow() {
+    let server = Server::start(4, IDLE_MS).await;
+    let before = threads();
+    let mut entered = 0;
+
+    for number in 0..1_000 {
+        let session_id = format!("{number:016}");
+        entered += usize::from(server.enter(&session_id).await);
+        server.peer.answers_to(&goodbye(&session_id)).await;
+    }
+
+    assert!(entered >= 8, "{entered} sessions opened");
+    assert!(threads() < before + 200, "{} threads became {}", before, threads());
+
+    let deadline = Instant::now() + PATIENCE;
+
+    while !server.enter(ADA).await {
+        assert!(Instant::now() < deadline, "the places never became free");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "a_thread_that_cannot_start_never_stops_the_server starts this test without memory for threads"]
+async fn a_server_without_memory_for_threads_still_answers() {
+    let answers = async {
+        let server = Server::start(64, IDLE_MS).await;
+
+        server.enter(ADA).await && server.is_open(ADA).await && server.enter(BOB).await
+    };
+
+    assert_eq!(tokio::time::timeout(PATIENCE, answers).await, Ok(true));
+    assert!(std::thread::Builder::new().spawn(|| {}).is_err());
+}
+
+#[test]
+fn a_thread_that_cannot_start_never_stops_the_server() {
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact", "a_server_without_memory_for_threads_still_answers", "--test-threads=1"])
+        .env("RUST_MIN_STACK", (1u64 << 46).to_string())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&run.stdout).into_owned();
+
+    assert!(said.contains("1 passed"), "{said}\n{}", String::from_utf8_lossy(&run.stderr));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_silent_client_keeps_its_session_for_an_hour() {
     let _clock = StoppedClock::hold();

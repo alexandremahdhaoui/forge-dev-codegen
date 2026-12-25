@@ -119,6 +119,8 @@ var (
 	nextNameRe     = regexp.MustCompile(`^\s*::\s*(?:r#)?(\w+)`)
 	macroNameRe    = regexp.MustCompile(`\bmacro_rules\s*!\s*(\w+)`)
 	macroCallRe    = regexp.MustCompile(`\b(\w+)\s*!\s*[({\[]`)
+
+	startOfAnImportRe = regexp.MustCompile(`(?:\buse|[{,])$`)
 )
 
 func supersThatLeave(file rustFile) []namedMatch {
@@ -181,7 +183,7 @@ func layersThatLeave(file rustFile, macros []string) []namedMatch {
 		}
 
 		isPath := strings.HasSuffix(before, "::") || strings.HasPrefix(strings.TrimSpace(after), "::")
-		isImported := importBefore(file.code, word[0]) != "" && (strings.HasSuffix(before, "{") || strings.HasSuffix(before, ","))
+		isImported := importBefore(file.code, word[0]) != "" && startOfAnImportRe.MatchString(before)
 
 		if isPath || isImported || isInsideAMacroCall(file.code, word[0], macros) {
 			matches = append(matches, namedMatch{line: lineOf(file.code, word[0]), text: file.layer})
