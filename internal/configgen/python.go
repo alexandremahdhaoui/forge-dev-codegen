@@ -270,6 +270,23 @@ def _parse_map(place: str, name: str, entries: list[str]) -> dict[str, str]:
 {{- if .File}}
 
 
+_MISSING = "missing"
+_MERGE = "merge"
+
+
+class _TextLoader(yaml.BaseLoader):
+    """Reads every scalar as a text and marks a missing value and a merge key."""
+
+    def resolve(self, kind: Any, value: Any, implicit: Any) -> str:
+        if kind is yaml.ScalarNode and implicit[0]:
+            if value in ("", "~", "null", "Null", "NULL"):
+                return _MISSING
+            if value == "<<":
+                return _MERGE
+
+        return super().resolve(kind, value, implicit)
+
+
 def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict[str, Any]:
     if path == "":
         return {}
@@ -287,12 +304,10 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
     def text_of(node: Any) -> str:
         if not isinstance(node, yaml.ScalarNode):
             raise at(node.start_mark, "a text belongs here")
-        if node.tag != "tag:yaml.org,2002:str":
-            raise at(node.start_mark, "the loader reads no YAML tag")
-        if node.style is None and node.value in ("", "~", "null", "Null", "NULL"):
+        if node.tag == _MISSING:
             raise at(node.start_mark, "the value is missing")
-        if node.style is None and node.value == "<<":
-            raise at(node.start_mark, "the loader reads no merge key")
+        if node.tag not in (_MERGE, "tag:yaml.org,2002:str"):
+            raise at(node.start_mark, "the loader reads no YAML tag")
 
         try:
             return node.value.encode("utf-16", "surrogatepass").decode("utf-16")
@@ -306,6 +321,8 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
         found: dict[str, tuple[Any, Any]] = {}
         for key, value in node.value:
             name = text_of(key)
+            if key.tag == _MERGE:
+                raise at(key.start_mark, "the loader reads no merge key")
             if name in found:
                 raise at(key.start_mark, f"the name {_shown(name)} appears twice")
 
@@ -331,7 +348,7 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
         raise ConfigError(f"{prefix}{error.strerror}") from None
 
     try:
-        document = yaml.compose(body.decode(), Loader=yaml.BaseLoader)
+        document = yaml.compose(body.decode(), Loader=_TextLoader)
     except UnicodeDecodeError:
         raise ConfigError(f"{prefix}the file is not UTF-8 text") from None
     except yaml.MarkedYAMLError as error:

@@ -194,7 +194,9 @@ file needs none.
 | TypeScript | `yaml` 2.9 |
 
 Only the Rust loader reads the YAML merge key `<<` and a YAML tag such as
-`!!binary`. The loaders of Go, Python and TypeScript refuse both.
+`!!binary`. The loaders of Go, Python and TypeScript refuse both, but every
+loader reads `!!str`. The text `null` behind a single `!` is a text in Rust and
+TypeScript, and Go and Python refuse it as a missing value.
 
 ## A key that waits on a choice
 
@@ -318,5 +320,6 @@ Only Rust reads `x-commands`, `x-argument-of` and `x-general`.
 
 ## JSON
 
-Each loader can print the resolved config as JSON with sorted keys. The
-output is the same in every language.
+Each loader can print the resolved config as JSON with sorted keys. The values
+are the same in every language. The text can differ, because Go writes `<`, `>`
+and `&` as escapes such as `\u003c`.

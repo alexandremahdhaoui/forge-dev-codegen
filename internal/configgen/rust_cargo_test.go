@@ -243,15 +243,16 @@ func buildCrate(t *testing.T, manifest, main, config string) string {
 }
 
 type demoRun struct {
-	name     string
-	file     string
-	env      []string
-	args     []string
-	stdout   []string
-	stderr   string
-	library  string
-	ownWords bool
-	rustOnly bool
+	name         string
+	file         string
+	env          []string
+	args         []string
+	stdout       []string
+	stderr       string
+	library      string
+	othersRefuse string
+	ownWords     bool
+	rustOnly     bool
 }
 
 type answer struct {
@@ -296,7 +297,12 @@ func (r demoRun) check(t *testing.T, bin string, others map[string][]string) {
 
 	for language, command := range others {
 		t.Run(language, func(t *testing.T) {
-			r.checkAgainst(t, rust, r.answerOf(t, place, "DEMO_HOME="+home, command...))
+			other := r.answerOf(t, place, "DEMO_HOME="+home, command...)
+			if r.othersRefuse == "" {
+				r.checkAgainst(t, rust, other)
+			} else if want := place.Replace(r.othersRefuse); !other.failed || !strings.Contains(other.stderr, want) {
+				t.Errorf("the refusal misses %s\n%+v", want, other)
+			}
 		})
 	}
 }
@@ -521,6 +527,54 @@ func TestEveryLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 			stdout: []string{`"greeting":"0x1F"`, `"1":"2001-01-01","__proto__":"1e3","true":"1:30","é":"é\n"`, `"tags":["a,b","","c\nd\n"]`},
 		},
 		{
+			name:   "a tilde is an entry with no value",
+			file:   "greeting: ~\n",
+			stderr: inFile + "line 1 column 11: cannot deserialize null into string", library: "column 11: ",
+		},
+		{
+			name:   "the text of a merge key is a text in the place of a value",
+			file:   "greeting: <<\nlabels:\n  a: <<\n  '<<': b\ntags:\n  - <<\n",
+			stdout: []string{`"greeting":"<<"`, `"labels":{"<<":"b","a":"<<"}`, `"tags":["<<"]`},
+		},
+		{
+			name:         "a merge key is refused by every loader but Rust",
+			file:         "labels:\n  <<:\n    a: b\n",
+			stdout:       []string{`"labels":{"a":"b"}`},
+			othersRefuse: inFile + "line 2 column 3: the loader reads no merge key",
+		},
+		{
+			name:         "a merge key beside the entries is refused by every loader but Rust",
+			file:         "<<:\n  greeting: a\n",
+			stdout:       []string{`"greeting":"a"`},
+			othersRefuse: atOne + "the loader reads no merge key",
+		},
+		{
+			name:         "a tag of another type is refused by every loader but Rust",
+			file:         "greeting: !!binary aGk=\n",
+			stdout:       []string{`"greeting":"hi"`},
+			othersRefuse: "the loader reads no YAML tag",
+		},
+		{
+			name:   "the tag of a text makes a text",
+			file:   "greeting: !!str null\nlabels:\n  a: !!str\ntags:\n  - ! foo\n  - !!str 1\n",
+			stdout: []string{`"greeting":"null"`, `"labels":{"a":""}`, `"tags":["foo","1"]`},
+		},
+		{
+			name:   "the last of two equal flags wins",
+			args:   []string{"--greeting=a", "--greeting", "b", "--count=3", "--count=4"},
+			stdout: []string{`"count":4,"greeting":"b"`},
+		},
+		{
+			name:   "a boolean flag without a value means true",
+			args:   []string{"--verbose", "--count=4"},
+			stdout: []string{`"count":4`, `"verbose":true`},
+		},
+		{
+			name:   "a flag of a list without a value is refused",
+			args:   []string{"--tags=a", "--tags"},
+			stderr: `reading flag "tags": missing value`, ownWords: true,
+		},
+		{
 			name:   "names of a map come sorted by their characters",
 			env:    []string{"DEMO_LABELS=\U0001F600=a,\uff5e=b,b=c,B=d,10=e,9=f"},
 			stdout: []string{"\"labels\":{\"10\":\"e\",\"9\":\"f\",\"B\":\"d\",\"b\":\"c\",\"\uff5e\":\"b\",\"\U0001F600\":\"a\"}"},
@@ -633,6 +687,78 @@ func TestEveryLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 			name:   "an unknown flag is refused",
 			args:   []string{"--nope=1"},
 			stderr: `checking flag "nope"`, ownWords: true,
+		},
+	} {
+		t.Run(run.name, func(t *testing.T) { run.check(t, bin, others) })
+	}
+}
+
+func TestEveryLoaderRefusesAMissingListAndAMissingMapOnlyWhileTheKeyIsNeeded(t *testing.T) {
+	t.Parallel()
+
+	spec := specOf(`
+constructor:
+  type: string
+names:`+listOfTexts+`
+places:`+listOfTexts+`
+  default: []
+  x-required-when:
+    key: store
+    equals: disk
+sizes:`+mapOfTexts+`
+store:
+  type: string
+  enum:
+    - memory
+    - disk
+    - cloud
+  default: memory
+toString:
+  type: boolean
+  default: false
+zones:`+mapOfTexts+`
+  default: {}
+  x-required-when:
+    key: store
+    equals: cloud
+`) + "      required:\n        - names\n        - sizes\n"
+
+	bin := buildCrate(t, emptyManifest, emptyMain, emitted(t, configgen.LangRust, spec))
+	others := otherLoaders(t, spec, plainMains)
+
+	for _, run := range []demoRun{
+		{name: "a missing required list", args: []string{"--sizes=a=b"}, stderr: "resolving names: set it with --names or DEMO_NAMES", library: "names"},
+		{name: "a missing required map", args: []string{"--names=a"}, stderr: "resolving sizes: set it with --sizes or DEMO_SIZES", library: "sizes"},
+		{
+			name:   "waiting keys that nobody needs",
+			args:   []string{"--names=a", "--sizes=a=b"},
+			stdout: []string{`"names":["a"],"places":[],"sizes":{"a":"b"},"store":"memory"`, `"zones":{}`},
+		},
+		{
+			name:   "a missing waiting list that the choice needs",
+			args:   []string{"--names=a", "--sizes=a=b", "--store=DISK"},
+			stderr: "resolving places when store is disk: set it with --places or DEMO_PLACES",
+		},
+		{
+			name:   "a missing waiting map that the choice needs",
+			args:   []string{"--names=a", "--sizes=a=b", "--store=cloud"},
+			stderr: "resolving zones when store is cloud: set it with --zones or DEMO_ZONES",
+		},
+		{
+			name:   "waiting keys that the choice needs",
+			env:    []string{"DEMO_PLACES=c", "DEMO_ZONES=d=e"},
+			args:   []string{"--names=a", "--sizes=a=b", "--store=cloud"},
+			stdout: []string{`"places":["c"]`, `"zones":{"d":"e"}`},
+		},
+		{
+			name:   "flags with the names that every object of TypeScript inherits",
+			args:   []string{"--names=a", "--sizes=a=b", "--constructor=c", "--to-string"},
+			stdout: []string{`"constructor":"c"`, `"toString":true`},
+		},
+		{
+			name:   "keys with the names that every object of TypeScript inherits and without a value",
+			args:   []string{"--names=a", "--sizes=constructor=b"},
+			stdout: []string{`"constructor":""`, `"sizes":{"constructor":"b"}`, `"toString":false`},
 		},
 	} {
 		t.Run(run.name, func(t *testing.T) { run.check(t, bin, others) })
