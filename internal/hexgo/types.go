@@ -20,6 +20,7 @@ import (
 	"slices"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 )
@@ -74,8 +75,18 @@ func (w *writer) addTypes() error {
 	}
 
 	storedFrom := w.addStoredTypes()
+	declaredTypes := w.spec.Types
 
-	for _, declared := range w.spec.Types {
+	if w.spec.Login != nil {
+		subject := controllers.Type{Name: controllers.SubjectType}
+		for _, field := range crateports.SubjectFields() {
+			subject.Fields = append(subject.Fields, controllers.Field{Name: field.Name, Shape: controllers.Shape{Kind: controllers.String}})
+		}
+
+		declaredTypes = append(slices.Clone(declaredTypes), subject)
+	}
+
+	for _, declared := range declaredTypes {
 		if err := take(declared.Name, "the type "+declared.Name); err != nil {
 			return err
 		}

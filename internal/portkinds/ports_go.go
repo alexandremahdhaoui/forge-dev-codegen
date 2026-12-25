@@ -35,9 +35,10 @@ type GoPlace struct {
 type goPortData struct {
 	GoPlace
 
-	Port    portData
-	Methods []goMethod
-	Spec    map[string]goSchema
+	Port     portData
+	Methods  []goMethod
+	Spec     map[string]goSchema
+	Settings map[string]any
 }
 
 type goMethod struct {
@@ -47,9 +48,27 @@ type goMethod struct {
 }
 
 type goSchema struct {
+	goProperty
+
+	Name       string
+	Properties []goProperty
+}
+
+type goProperty struct {
 	Name   string
 	Field  string
 	Config string
+}
+
+func goSchemaOf(types string, schema Schema) goSchema {
+	written := goSchema{Name: types + "." + schema.Name}
+	for _, property := range schema.Properties {
+		written.Properties = append(written.Properties, goProperty{Name: property.Name, Field: goname.Exported(property.Name), Config: goname.Exported(property.Field)})
+	}
+
+	written.goProperty = written.Properties[0]
+
+	return written
 }
 
 func (d goPortData) UsesTypes() bool { return len(d.Spec) > 0 }
@@ -69,9 +88,7 @@ func (p Port) GoFiles(place GoPlace) ([]File, error) {
 	data := goPortData{GoPlace: place, Port: portData{Name: p.Name, Snake: p.Snake, Error: p.Error}, Spec: map[string]goSchema{}}
 
 	for setting, schema := range p.schemas {
-		data.Spec[setting] = goSchema{
-			Name: path.Base(place.Types) + "." + schema.Name, Field: goname.Exported(schema.Properties[0].Name), Config: goname.Exported(schema.Field()),
-		}
+		data.Spec[setting] = goSchemaOf(path.Base(place.Types), schema)
 	}
 
 	typeOf := func(name string) string {
@@ -112,6 +129,7 @@ func (p Port) GoFiles(place GoPlace) ([]File, error) {
 	}
 
 	for _, adapter := range p.adapters {
+		data.Settings = adapter.settings
 		if err := add(p.body.body, adapter.kind, adapter.kind); err != nil {
 			return nil, err
 		}

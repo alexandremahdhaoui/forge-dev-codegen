@@ -6,11 +6,16 @@ use crate::types::list_notes::ListNotes;
 use crate::types::note::Note;
 use crate::types::note_event::NoteEvent;
 use crate::types::refusal::Refusal;
+use crate::types::subject::Subject;
 use crate::types::watch_notes::WatchNotes;
 use crate::types::write_note::WriteNote;
 
 impl NoteController for NoteControllerImpl {
-    fn remove(&self, input: FindNote) -> Result<(), ControllerError> {
+    fn remove(&self, subject: Subject, input: FindNote) -> Result<(), ControllerError> {
+        if self.find(input.clone())?.author != subject.id {
+            return Err(ControllerError::note_is_of_another());
+        }
+
         Ok(self.note_store.delete(&input.id)?)
     }
 
@@ -36,14 +41,14 @@ impl NoteController for NoteControllerImpl {
         })
     }
 
-    fn watch(&self, input: WatchNotes) -> Result<Receiver<NoteEvent>, ControllerError> {
+    fn watch(&self, _subject: Subject, input: WatchNotes) -> Result<Receiver<NoteEvent>, ControllerError> {
         Ok(self.note_event_subscribe.subscribe(&input.author)?)
     }
 
-    fn write(&self, input: WriteNote) -> Result<Note, ControllerError> {
+    fn write(&self, subject: Subject, input: WriteNote) -> Result<Note, ControllerError> {
         let note = Note {
-            id: format!("guest-{}", input.text),
-            author: "guest".to_string(),
+            id: format!("{}-{}", subject.id, input.text),
+            author: subject.id,
             links: input.links,
             text: input.text,
             pages: input.pages.unwrap_or(1),

@@ -113,6 +113,11 @@ func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 			"wiring.yaml", "binary: desk\n", "binary: desk\ninjectErrors:\n  default: false\n",
 			"injectErrors is not supported in Go programs yet, remove the key",
 		},
+		"a login that asks another program": {
+			"controllers.yaml", "controllers:\n  Mail:\n    ports:\n",
+			"login:\n  adapters:\n    - client\n  spec:\n    client:\n      port: IdentityClient\n      rpc: VerifyTicket\n      request:\n        token: token\n      reply:\n        id: account_id\ncontrollers:\n  Door:\n    methods:\n      open:\n        subject: true\n  Mail:\n    ports:\n",
+			"login: the adapter client is not supported in Go programs yet, use secret",
+		},
 		"a stream that no server answers": {
 			"controllers.yaml", "      ask:\n", "      watch:\n        stream: Answer\n      ask:\n",
 			`no driver calls Mail.watch, remove the method from controllers.yaml or call it in a driver`,

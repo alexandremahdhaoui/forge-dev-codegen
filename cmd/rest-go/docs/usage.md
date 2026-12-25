@@ -58,6 +58,20 @@ layout:
 Generate the server before the program. The guide of `hexagonal-go` describes how
 the program starts and stops the server.
 
+## Login
+
+`x-auth: bearer` on an operation protects the operation. The server reads the
+ticket from the header `Authorization: Bearer TICKET`, checks the ticket and
+passes the `Subject` of the ticket to the method:
+
+```go
+func (c *controller) Write(ctx context.Context, subject notetypes.Subject, input notetypes.WriteNote) (notetypes.Note, error)
+```
+
+The method needs `subject: true` in `controllers.yaml`. A request without a valid
+ticket gets status 401, and the method does not run. The guide of `hexagonal-go`
+describes the block `login`.
+
 ## Null and absent
 
 | Property in the document | Field in controllers.yaml | Go type |
@@ -71,7 +85,7 @@ For the last row, `nil` is an absent property, and a pointer to `nil` is null.
 
 ## Differences from rest-rust
 
-- `x-auth` and clients are not supported yet.
+- `rest-go` generates servers only, no clients.
 - A path with a wrong percent sign, such as `/notes/%zz`, gets status 400 in Go,
   because the Go library rejects the address. Rust passes `%zz` to the
   controller.

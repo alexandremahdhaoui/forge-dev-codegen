@@ -149,6 +149,36 @@ The method closes the channel after the last event. The server cancels `ctx` whe
 the client disconnects or the program stops. The method must stop sending when
 `ctx` is canceled.
 
+## Login
+
+A program needs the block `login` when a method has `subject: true`:
+
+```yaml
+types:
+  Draft:
+    text: string
+controllers:
+  Note:
+    methods:
+      write:
+        subject: true
+        input: Draft
+login:
+  adapters:
+    - secret
+```
+
+The adapter `secret` accepts one ticket. The settings are
+`ticketVerifierSecretSecret` for the ticket and `ticketVerifierSecretId` for the
+`Id` of the `Subject`. The secret needs at least 8 characters.
+
+The port kind `verifyToken` checks the token of another service, for example of a
+Google account. The guide of `hexagonal-rust` describes the kind and its adapters
+`secret` and `jwks`. The rules are the same in Go. The package of the port has an
+error type, and `Refusal` holds the reason when the token is not valid. `Cause` is
+set when the check itself failed, for example because the keys could not be
+loaded.
+
 ## Adapter
 
 The kind `runConcreteFunctions` declares the functions of an adapter. The
@@ -183,6 +213,7 @@ A port kind is an adapter that the generator writes completely.
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
 | `readClock` | `instant`, `span` | reads the milliseconds since the year 1970, and the milliseconds since an earlier moment |
 | `createUuid` | none | creates a random uuid of version 4 |
+| `verifyToken` | `subject`, `jwks` | checks a token and returns its owner |
 
 The kinds `readClock` and `createUuid` have a `name` and the adapters `system`
 and `memory`. The memory clock starts at a configured moment and moves one
@@ -459,7 +490,8 @@ The demo `demo/desk` has tests with these mocks and the cases of its commands.
 
 ## What it refuses
 
-- the block `login`, because Go programs do not support login yet
+- the adapter `client` of the block `login`, because Go programs have no REST
+  clients yet
 - a method that no command and no server calls
 - the key `injectErrors` in `wiring.yaml`, because only Rust programs can make a
   port fail on request

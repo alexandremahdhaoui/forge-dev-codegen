@@ -4,6 +4,8 @@ openapi:
   specPath: ../../../api/players.v1.yaml
 layout:
   calls:
+    checkToken:
+      method: Slip.checkToken
     echoSlip:
       method: Slip.echo
     putPlayer:

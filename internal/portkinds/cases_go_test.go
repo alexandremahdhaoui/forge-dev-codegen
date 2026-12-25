@@ -93,21 +93,44 @@ func (s sample) goValue(typeName string, value any) string {
 		return strconv.Quote(fmt.Sprint(value))
 	}
 
-	return "types." + schema.Name + "{" + goname.Exported(schema.Properties[0].Name) + ": " + fmt.Sprint(value) + "}"
+	fields := []string{}
+	for _, property := range schema.Properties {
+		fields = append(fields, goname.Exported(property.Name)+": "+goLiteral(value, property.Type))
+	}
+
+	return "types." + schema.Name + "{" + strings.Join(fields, ", ") + "}"
+}
+
+func goLiteral(value any, kind string) string {
+	if kind == "string" {
+		return strconv.Quote(fmt.Sprint(value))
+	}
+
+	return fmt.Sprint(value)
+}
+
+func (s sample) goConfig(c Case) string {
+	given := []string{}
+
+	for _, key := range sortedKeys(c.Config) {
+		_, setting := s.kind.placeholders(c.Adapter, key)
+		if setting == "" {
+			given = append(given, goname.Exported(key)+": "+goLiteral(c.Config[key], s.kind.Adapters[c.Adapter].Config[key].Type))
+		}
+
+		for _, property := range s.port.schemas[setting].Properties {
+			given = append(given, goname.Exported(property.Field)+": "+goLiteral(c.Config[key], property.Type))
+		}
+	}
+
+	return strings.Join(given, ", ")
 }
 
 func (s sample) goCases() string {
 	out := fmt.Sprintf(casesInGo, s.directory())
 
 	for i, c := range s.kind.cases {
-		given := []string{}
-
-		for key, value := range c.Config {
-			_, setting := s.kind.placeholders(c.Adapter, key)
-			given = append(given, goname.Exported(s.port.schemas[setting].Field())+": "+fmt.Sprint(value))
-		}
-
-		adapter := s.directory() + "." + "New" + goname.Exported(c.Adapter) + "(t.Context(), " + s.directory() + "." + goname.Exported(c.Adapter) + "Config{" + strings.Join(given, ", ") + "})"
+		adapter := s.directory() + "." + "New" + goname.Exported(c.Adapter) + "(t.Context(), " + s.directory() + "." + goname.Exported(c.Adapter) + "Config{" + s.goConfig(c) + "})"
 		out += fmt.Sprintf("\nfunc TestCase%d(t *testing.T) {\n\tt.Log(%q)\n\n\tport, err := %s\n\tif err != nil {\n\t\tt.Fatal(err)\n\t}\n", i, c.Name, adapter)
 
 		if slices.ContainsFunc(c.Calls, func(call Call) bool { return call.Random != "" }) {

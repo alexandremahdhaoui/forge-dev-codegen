@@ -26,6 +26,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
@@ -155,7 +156,7 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 
 	addToolPorts := func() error { return w.addToolPorts(opts.Version) }
 
-	for _, step := range []func() error{w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addConcretePorts, addToolPorts, w.addFunctions, w.addControllers, w.addHealthChecks} {
+	for _, step := range []func() error{w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addLogin, w.addConcretePorts, addToolPorts, w.addFunctions, w.addControllers, w.addHealthChecks} {
 		if err := step(); err != nil {
 			return err
 		}
@@ -179,8 +180,8 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 }
 
 func refuseBlocksWithoutGoCode(spec controllers.Spec) error {
-	if spec.Login != nil {
-		return fmt.Errorf("login is not supported in Go programs yet")
+	if spec.Login != nil && slices.Contains(spec.Login.Adapters, crateports.ClientAdapterKind) {
+		return fmt.Errorf("login: the adapter client is not supported in Go programs yet, use secret")
 	}
 
 	for _, c := range spec.Controllers {
@@ -237,29 +238,56 @@ func Texts() (File, error) {
 
 func (w *writer) addKindPorts() error {
 	for _, declared := range w.spec.KindPorts {
-		if err := declared.CheckLibraries(w.srcDir); err != nil {
+		if err := w.addKindPort(declared); err != nil {
 			return err
-		}
-
-		files, err := declared.GoFiles(portkinds.GoPlace{Header: header, Package: adapterPackage(declared.Name), Types: w.packageOf(w.typesPlace())})
-		if err != nil {
-			return err
-		}
-
-		for _, file := range files {
-			if err := w.add(path.Join(adapterPlace(declared.Name), file.Origin), []byte(file.Content)); err != nil {
-				return err
-			}
-		}
-
-		w.ports = append(w.ports, cellmanifest.Port{Trait: declared.Name, Module: "port"})
-
-		for _, adapter := range declared.GoAdapters() {
-			w.provide(adapterPackage(declared.Name), adapter)
 		}
 	}
 
 	return nil
+}
+
+func (w *writer) addKindPort(declared portkinds.Port) error {
+	if err := declared.CheckLibraries(w.srcDir); err != nil {
+		return err
+	}
+
+	files, err := declared.GoFiles(portkinds.GoPlace{Header: header, Package: adapterPackage(declared.Name), Types: w.packageOf(w.typesPlace())})
+	if err != nil {
+		return err
+	}
+
+	for _, file := range files {
+		if err := w.add(path.Join(adapterPlace(declared.Name), file.Origin), []byte(file.Content)); err != nil {
+			return err
+		}
+	}
+
+	w.ports = append(w.ports, cellmanifest.Port{Trait: declared.Name, Module: "port"})
+
+	for _, adapter := range declared.GoAdapters() {
+		w.provide(adapterPackage(declared.Name), adapter)
+	}
+
+	return nil
+}
+
+func (w *writer) addLogin() error {
+	if w.spec.Login == nil {
+		return nil
+	}
+
+	verifier, err := crateports.TicketVerifier(portkinds.Go, w.spec.Login.Adapters)
+	if err != nil {
+		return fmt.Errorf("login: %w", err)
+	}
+
+	if err := w.addKindPort(verifier); err != nil {
+		return fmt.Errorf("login: %w", err)
+	}
+
+	return w.render(path.Join(controllerPlace(controllers.Authentication), filePrefix+"controller.go"), "authentication.go.tmpl", map[string]string{
+		"Header": header, "Types": w.packageOf(w.typesPlace()), "Subject": w.typesPackage(), "Verifier": w.packageOf(adapterPlace(crateports.TicketVerifierPort)),
+	})
 }
 
 func (w *writer) addFunctions() error {

@@ -36,7 +36,10 @@ func New(config Config{{ range .Controllers }}, {{ .Var }} {{ .Package }}.Contro
 {{- if .Body }}
 			body: {{ quote .Body }},
 {{- end }}
-			call: func(ctx context.Context, {{ if .Reads }}given{{ else }}_{{ end }} request) (any, error) {
+{{- if .Auth }}
+			login: authenticationController.Authenticate,
+{{- end }}
+			call: func(ctx context.Context, {{ if or .Reads .Auth }}given{{ else }}_{{ end }} request) (any, error) {
 {{- if .Input }}
 				var input {{ .Input }}
 {{- if .Reads }}
@@ -52,7 +55,7 @@ func New(config Config{{ range .Controllers }}, {{ .Var }} {{ .Package }}.Contro
 {{- end }}
 {{ end }}
 {{- if .HasAnswer }}
-				answer, err := {{ .Call }}(ctx{{ if .Input }}, input{{ end }})
+				answer, err := {{ .Call }}(ctx{{ if .Auth }}, given.subject{{ end }}{{ if .Input }}, input{{ end }})
 				if err != nil {
 					return nil, err
 				}
@@ -62,7 +65,7 @@ func New(config Config{{ range .Controllers }}, {{ .Var }} {{ .Package }}.Contro
 				return {{ .Answer }}, nil
 {{- end }}
 {{- else }}
-				return nil, {{ .Call }}(ctx{{ if .Input }}, input{{ end }})
+				return nil, {{ .Call }}(ctx{{ if .Auth }}, given.subject{{ end }}{{ if .Input }}, input{{ end }})
 {{- end }}
 			},
 		},

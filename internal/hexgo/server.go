@@ -15,10 +15,13 @@
 package hexgo
 
 import (
+	"fmt"
 	"path"
 	"slices"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -85,20 +88,20 @@ func (w *writer) addHealthChecks() error {
 	return w.render(path.Join(healthPlace, filePrefix+"health.go"), "health.go.tmpl", map[string]string{"Header": header, "Texts": w.packageOf("internal/util/texts")})
 }
 
-func controllersOf(driver cellmanifest.Driver) []string {
-	names := []string{}
-
-	for _, call := range driver.Calls {
-		name, _, _ := strings.Cut(call, ".")
-		names = append(names, name)
+func (w *writer) controllersOf(driver cellmanifest.Driver) ([]string, error) {
+	names, err := w.spec.Traits(driver.Calls)
+	if err != nil {
+		return nil, fmt.Errorf("driver %q: %w", driver.Name, err)
 	}
 
-	slices.Sort(names)
+	for i := range names {
+		names[i] = strings.TrimSuffix(names[i], "Controller")
+	}
 
-	return slices.Compact(names)
+	return names, nil
 }
 
-func (w *writer) serverOf(planned hexrust.ProgramServer, tool cellmanifest.Tool, imports map[string]bool) *mainServer {
+func (w *writer) serverOf(planned hexrust.ProgramServer, tool cellmanifest.Tool, imports map[string]bool) (*mainServer, error) {
 	s := &mainServer{Name: hexrust.ServeCommand, About: planned.About, Flags: planned.Flags, HealthSources: planned.HealthSources, Secrets: secretsOf(planned.Keys)}
 
 	s.Loader = "Load" + goname.Exported(w.binary) + "Config"
@@ -122,13 +125,20 @@ func (w *writer) serverOf(planned hexrust.ProgramServer, tool cellmanifest.Tool,
 			Addr: goname.Exported(hexrust.ConfigKey(driver.Name, "addr")), Settings: strings.Join(wired.Settings, ", "),
 		})
 
-		for _, name := range controllersOf(driver) {
+		names, err := w.controllersOf(driver)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, name := range names {
 			s.Drivers[i].Controllers = append(s.Drivers[i].Controllers, controllerVar(name))
 			called = append(called, name)
 		}
 	}
 
-	for _, declared := range w.spec.Controllers {
+	login := controllers.Controller{Name: controllers.Authentication, Ports: []string{crateports.TicketVerifierPort}}
+
+	for _, declared := range append([]controllers.Controller{login}, w.spec.Controllers...) {
 		if slices.Contains(called, declared.Name) {
 			c := w.mainControllerOf(declared, tool, imports)
 			w.importRunsOf(c, imports)
@@ -138,5 +148,5 @@ func (w *writer) serverOf(planned hexrust.ProgramServer, tool cellmanifest.Tool,
 
 	imports[w.packageOf(healthPlace)], imports[w.packageOf("internal/util/texts")] = true, true
 
-	return s
+	return s, nil
 }

@@ -122,12 +122,12 @@ func TestAnotherCellIsRefusedByName(t *testing.T) {
 	}
 }
 
-func TestALoginIsRefusedOnItsLine(t *testing.T) {
+func TestAMixedPathSegmentIsRefusedOnItsLine(t *testing.T) {
 	input := inputOfAServer(t)
-	above, below, _ := strings.Cut(document, "      parameters:\n")
-	input.OpenapiSpec = above + "      x-auth: bearer\n      parameters:\n" + below
+	input.OpenapiSpec = strings.Replace(document, "/words/{text}:", "/words/{text}.txt:", 1)
+	above, _, _ := strings.Cut(input.OpenapiSpec, "    get:\n")
 
 	refusaltest.CheckInput(t, input, map[string]string{refusal.OpenAPI: input.OpenapiSpec}, generate, NewHandlers().Generate,
 		func(o *GenerateOutput) []Refusal { return o.Refusals },
-		fmt.Sprintf("openapi:%d: operation sayWord uses x-auth, but rest-go does not support login yet", strings.Count(above, "\n")+1))
+		fmt.Sprintf("openapi:%d: operation sayWord: invalid path segment \"{text}.txt\", a parameter must be the whole segment", strings.Count(above, "\n")+1))
 }

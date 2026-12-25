@@ -27,13 +27,28 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restgo"
 )
 
-func openStream(t *testing.T, address string) func(t *testing.T) {
+func eventsOf(t *testing.T, address string) *http.Response {
 	t.Helper()
 
-	response, err := http.Get("http://" + address + "/authors/guest/notes/stream")
+	asked, err := http.NewRequest(http.MethodGet, "http://"+address+"/authors/guest/notes/stream", http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	asked.Header.Set("Authorization", "Bearer "+ticket)
+
+	response, err := http.DefaultClient.Do(asked)
+	if err != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("the stream starts with %v and the error %v", response, err)
+	}
+
+	return response
+}
+
+func openStream(t *testing.T, address string) func(t *testing.T) {
+	t.Helper()
+
+	response := eventsOf(t, address)
 
 	return func(t *testing.T) {
 		t.Helper()
@@ -84,7 +99,7 @@ func TestAGoServerStartsAnswersHealthChecksAndStopsLikeInRust(t *testing.T) {
 			programtest.Server{
 				Prefix:  "GAME",
 				Hold:    hold,
-				Command: func() *exec.Cmd { return exec.Command(built.bin, "--driver-players=false") },
+				Command: func() *exec.Cmd { return exec.Command(built.bin, append(settings(), "--driver-players=false")...) },
 			}.Check(t)
 		})
 	}
@@ -111,7 +126,7 @@ func TestAGoServerStartsAnswersHealthChecksAndStopsLikeInRust(t *testing.T) {
 
 			var stderr strings.Builder
 
-			command := exec.Command(built.bin, append([]string{"--health-addr=" + programtest.FreeAddress(t)}, test.words...)...)
+			command := exec.Command(built.bin, append(settings("--health-addr="+programtest.FreeAddress(t)), test.words...)...)
 			command.Stderr = &stderr
 
 			if err := command.Run(); err == nil || stderr.String() != test.want {
@@ -131,7 +146,7 @@ func TestAWrongServerIsRefusedByName(t *testing.T) {
 	)
 
 	for name, test := range map[string]struct{ file, old, new, want string }{
-		"a login":                              {api, "      operationId: putPlayer\n", "      operationId: putPlayer\n      x-auth: bearer\n", "operation putPlayer uses x-auth, but rest-go does not support login yet"},
+		"a login without a subject":            {api, "      operationId: putPlayer\n", "      operationId: putPlayer\n      x-auth: bearer\n", "operation putPlayer calls Player.put: the operation has x-auth, and the method takes no subject"},
 		"a parameter beside text":              {api, "/players/{tag}:", "/players/{tag}.json:", `operation putPlayer: invalid path segment "{tag}.json", a parameter must be the whole segment`},
 		"an operation that no entry calls":     {cell, "    echoSlip:\n      method: Slip.echo\n", "", "the operation echoSlip has no entry in calls"},
 		"a method that answers something else": {cell, "Slip.echo", "Note.refuse", "operation echoSlip calls Note.refuse: the operation answers Slip, and the method has no answer"},

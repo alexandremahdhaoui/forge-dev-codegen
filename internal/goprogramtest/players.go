@@ -19,17 +19,95 @@ import (
 	"testing"
 )
 
-const playersInRust = "../restrust/testdata/players"
+const (
+	playersInRust = "../restrust/testdata/players"
+
+	verifierOfTokens = `    ports:
+      - kind: verifyToken
+        name: GoogleVerifier
+        adapters:
+          - jwks
+        spec:
+          subject: Identity
+          jwks:
+            url: http://127.0.0.1:1/certs
+            issuers:
+              - https://accounts.google.com
+              - accounts.google.com
+`
+	methodForTokens = `      checkToken:
+        input: Token
+        answer: Identity
+`
+	typesOfTokens = `types:
+  Token:
+    token: string
+  Identity:
+    sub: string
+    email: string
+`
+	errorOfTokens = `errors:
+  tokenIsRefused:
+    kind: authentication
+    message: refused because {reason}
+`
+	pathOfTokens = `  /tokens:
+    post:
+      operationId: checkToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Token"
+      responses:
+        "200":
+          description: The person of the token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Identity"
+components:
+  schemas:
+    Token:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+    Identity:
+      type: object
+      required:
+        - sub
+        - email
+      properties:
+        sub:
+          type: string
+        email:
+          type: string
+`
+)
 
 func DeclarePlayers(t *testing.T, root string) {
 	t.Helper()
 
+	declared := Read(t, playersInRust, "controllers.yaml")
+	for old, replacement := range map[string]string{
+		"    ports:\n      - PlacesClient\n":                              verifierOfTokens,
+		"      findPlace:\n        input: Place\n        answer: Place\n": methodForTokens,
+		"types:\n":  typesOfTokens,
+		"errors:\n": errorOfTokens,
+	} {
+		declared = exchanged(t, declared, old, replacement)
+	}
+
 	players := Read(t, playersInRust, "api/players.v1.yaml")
 	files := map[string]string{
-		"controllers.yaml":    withoutALogin(t, Read(t, playersInRust, "controllers.yaml")),
+		"controllers.yaml":    declared,
+		"api/players.v1.yaml": exchanged(t, players, between(t, players, "  /places/{name}:\n", "components:\n")+"components:\n  schemas:\n", pathOfTokens),
+		"api/notes.v1.yaml":   Read(t, playersInRust, "api/notes.v1.yaml"),
 		"wiring.yaml":         Read(t, playersInRust, "wiring.yaml"),
-		"api/players.v1.yaml": strings.Replace(players, between(t, players, "  /places/{name}:\n", "components:\n"), "", 1),
-		"api/notes.v1.yaml":   strings.ReplaceAll(Read(t, playersInRust, "api/notes.v1.yaml"), "      x-auth: bearer\n", ""),
 	}
 
 	for file, content := range files {
@@ -37,27 +115,14 @@ func DeclarePlayers(t *testing.T, root string) {
 	}
 }
 
-func withoutALogin(t *testing.T, text string) string {
+func exchanged(t *testing.T, text, old, replacement string) string {
 	t.Helper()
 
-	above, _, isCut := strings.Cut(text, "login:\n")
-	if !isCut {
-		t.Fatal("controllers.yaml of the players holds no login")
+	if count := strings.Count(text, old); count != 1 {
+		t.Fatalf("the players hold %q %d times, want 1", old, count)
 	}
 
-	for _, part := range []string{
-		"        subject: true\n",
-		"      findPlace:\n        input: Place\n        answer: Place\n",
-		"    ports:\n      - PlacesClient\n",
-	} {
-		if !strings.Contains(above, part) {
-			t.Fatalf("controllers.yaml of the players does not hold %q", part)
-		}
-
-		above = strings.ReplaceAll(above, part, "")
-	}
-
-	return above
+	return strings.Replace(text, old, replacement, 1)
 }
 
 func between(t *testing.T, text, start, end string) string {

@@ -122,7 +122,12 @@ func (w *writer) addMain(program hexrust.Program, version string, tool cellmanif
 	}
 
 	if len(w.drivers) > 0 {
-		view.Server = w.serverOf(*program.Server, tool, imports)
+		server, err := w.serverOf(*program.Server, tool, imports)
+		if err != nil {
+			return err
+		}
+
+		view.Server = server
 	}
 
 	view.Imports = slices.Sorted(maps.Keys(imports))

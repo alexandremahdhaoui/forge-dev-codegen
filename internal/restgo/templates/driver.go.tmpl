@@ -56,6 +56,9 @@ type operation struct {
 	invalid    int
 	parameters []parameter
 	body       string
+{{- if .Auth }}
+	login      func(ctx context.Context, ticket string) ({{ .Types }}.Subject, error)
+{{- end }}
 	call       func(ctx context.Context, given request) (any, error)
 }
 
@@ -69,6 +72,9 @@ type parameter struct {
 type request struct {
 	parameters map[string]any
 	body       map[string]any
+{{- if .Auth }}
+	subject    {{ .Types }}.Subject
+{{- end }}
 }
 
 type rejection struct {
@@ -282,7 +288,21 @@ func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, ask
 func (o operation) run(w http.ResponseWriter, r *http.Request, inPath map[string]string) (any, error) {
 	given := request{parameters: map[string]any{}}
 	inQuery := queryOf(r.URL.RawQuery)
+{{ if .Auth }}
+	if o.login != nil {
+		ticket := ticketOf(r.Header.Get("Authorization"))
+		if ticket == "" {
+			return nil, &rejection{status: http.StatusUnauthorized, Type: "authentication", Message: "missing bearer token in the authorization header"}
+		}
 
+		subject, err := o.login(r.Context(), ticket)
+		if err != nil {
+			return nil, err
+		}
+
+		given.subject = subject
+	}
+{{ end }}
 	for _, p := range o.parameters {
 		text, isPresent := inQuery[p.name]
 		if p.isInPath {
@@ -327,6 +347,21 @@ func (o operation) run(w http.ResponseWriter, r *http.Request, inPath map[string
 	return o.call(r.Context(), given)
 }
 
+{{ if .Auth -}}
+func ticketOf(authorization string) string {
+	if strings.ContainsFunc(authorization, func(letter rune) bool { return letter != '\t' && (letter < ' ' || letter > '~') }) {
+		return ""
+	}
+
+	scheme, ticket, _ := strings.Cut(strings.TrimSpace(authorization), " ")
+	if !strings.EqualFold(scheme, "bearer") {
+		return ""
+	}
+
+	return strings.TrimSpace(ticket)
+}
+
+{{ end -}}
 func (o operation) checkBounds(given request) error {
 	for _, find := range []func(shape, any, string) (string, string){shape.wrong, shape.excess} {
 		for _, p := range o.parameters {

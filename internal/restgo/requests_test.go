@@ -27,7 +27,15 @@ const (
 
 	sentTrace   = "abc00000000000000000000000000001"
 	longestBody = 2 << 20
+
+	ticket = "ticket-of-the-guest"
+	login  = "Authorization: Bearer " + ticket
 )
+
+var logins = []string{
+	"", "Bearer", "Bearer ", "Bearer  \t", "bearer " + ticket, "BEARER   " + ticket + " ", "Basic " + ticket, "Bearer\t" + ticket, "Bearer\t" + ticket + " " + ticket, ticket,
+	"Bearer " + ticket + " " + ticket, "Bearer another-ticket", "Bearer " + ticket + "é", "Bearer \"" + ticket + "\"", "Bearer " + ticket[1:], "Bearer another\r\n" + login, "Bearer " + ticket + "\r\nAuthorization: Bearer another",
+}
 
 var properties = []string{
 	"alias", "part", "word", "blank", "solid", "punctuation", "letters", "remark", "labels", "homes", "castle", "placesByName", "scores",
@@ -102,6 +110,10 @@ func request(method, target, body string, headers ...string) string {
 		headers = append(headers, fmt.Sprintf("Content-Length: %d", len(body)))
 	}
 
+	if !slices.ContainsFunc(headers, func(header string) bool { return strings.HasPrefix(header, "Authorization:") }) {
+		headers = append(headers, login)
+	}
+
 	return method + " " + target + " HTTP/1.1\r\nHost: a\r\nConnection: close\r\n" + strings.Join(append(headers, ""), "\r\n") + "\r\n" + body
 }
 
@@ -155,7 +167,32 @@ func requestsForNotes() []string {
 		return `{"links":{"b":"2","a":"1"},"text":"` + text + `","tone":"calm"` + more + `}`
 	}
 
-	return []string{
+	requests := []string{}
+
+	for i, sent := range logins {
+		requests = append(requests, request("POST", "/notes", note(fmt.Sprintf("login-%d", i), ""), "Authorization: "+sent))
+	}
+
+	withoutALogin := func(raw string) string { return strings.Replace(raw, login+"\r\n", "", 1) }
+	withAnotherLogin := func(raw string) string { return strings.Replace(raw, ticket, "another", 1) }
+
+	for _, raw := range []string{
+		request("POST", "/notes", note("one", "")),
+		request("POST", "/notes", "{"),
+		request("POST", "/notes", bodyWith(longestBody+1)),
+		request("POST", "/notes", "{}", "Content-Type: text/plain"),
+		request("DELETE", "/notes/nobody", ""),
+		request("DELETE", "/notes/%ff", ""),
+		request("PUT", "/notes/nobody", ""),
+		request("GET", "/authors/guest/notes/stream", ""),
+		request("GET", "/authors/guest/notes?limit=x", ""),
+	} {
+		requests = append(requests, withoutALogin(raw), withAnotherLogin(raw))
+	}
+
+	return append(requests, []string{
+		request("POST", "/notes", note(ticket, "")),
+		request("GET", "/notes/"+ticket, ""),
 		request("GET", "/notes/guest-one", ""),
 		request("POST", "/notes", note("one", "")),
 		request("POST", "/notes", note("one", `,"pages":7`)),
@@ -186,5 +223,5 @@ func requestsForNotes() []string {
 		request("POST", "/refusals?reason=other", ""),
 		request("POST", "/refusals?reason=x", ""),
 		request("HEAD", "/authors/guest/notes/stream", ""),
-	}
+	}...)
 }

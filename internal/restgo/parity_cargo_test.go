@@ -49,10 +49,14 @@ type program struct {
 	bin      string
 }
 
-func (p *program) start(t *testing.T) {
+func settings(more ...string) []string {
+	return append([]string{"--ticket-verifier-secret-id=guest", "--ticket-verifier-secret-secret=" + ticket, "--google-verifier-jwks-audience=" + audience}, more...)
+}
+
+func (p *program) start(t *testing.T, more ...string) {
 	t.Helper()
 
-	command := exec.Command(p.bin)
+	command := exec.Command(p.bin, settings(more...)...)
 	command.Env = []string{"HOME=" + t.TempDir(), "GAME_HEALTH_ADDR=" + programtest.FreeAddress(t)}
 
 	stdout, err := command.StdoutPipe()
@@ -175,10 +179,7 @@ func shorten(text string) string {
 func firstEvents(t *testing.T, p *program) string {
 	t.Helper()
 
-	response, err := http.Get("http://" + p.notes + "/authors/guest/notes/stream")
-	if err != nil {
-		t.Fatal(err)
-	}
+	response := eventsOf(t, p.notes)
 
 	defer func() { _ = response.Body.Close() }()
 
@@ -201,33 +202,39 @@ func firstEvents(t *testing.T, p *program) string {
 	return shown
 }
 
+type comparison struct{ differences int }
+
+func (c *comparison) check(t *testing.T, what, fromGo, fromRust string) {
+	t.Helper()
+
+	if fromGo == fromRust {
+		return
+	}
+
+	if c.differences++; c.differences <= mostDifferences {
+		t.Errorf("%d. difference: %s\nGo   %s\nRust %s", c.differences, shorten(what), shorten(fromGo), shorten(fromRust))
+	}
+}
+
 func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	inGo, inRust := buildGo(t), buildRust(t)
-	inGo.start(t)
-	inRust.start(t)
 
-	differences := 0
-	compare := func(what, fromGo, fromRust string) {
-		if fromGo == fromRust {
-			return
+	t.Run("requests", func(t *testing.T) {
+		inGo.start(t)
+		inRust.start(t)
+
+		compared := comparison{}
+
+		for _, sent := range requestsForPlayers() {
+			compared.check(t, sent, send(t, inGo.players, sent), send(t, inRust.players, sent))
 		}
 
-		if differences++; differences <= mostDifferences {
-			t.Errorf("%s\nGo   %s\nRust %s", shorten(what), shorten(fromGo), shorten(fromRust))
+		for _, sent := range requestsForNotes() {
+			compared.check(t, sent, send(t, inGo.notes, sent), send(t, inRust.notes, sent))
 		}
-	}
 
-	for _, sent := range requestsForPlayers() {
-		compare(sent, send(t, inGo.players, sent), send(t, inRust.players, sent))
-	}
+		compared.check(t, "the stream", firstEvents(t, inGo), firstEvents(t, inRust))
+	})
 
-	for _, sent := range requestsForNotes() {
-		compare(sent, send(t, inGo.notes, sent), send(t, inRust.notes, sent))
-	}
-
-	compare("the stream", firstEvents(t, inGo), firstEvents(t, inRust))
-
-	if differences > 0 {
-		t.Errorf("%d answers differ", differences)
-	}
+	t.Run("tokens", func(t *testing.T) { compareTokens(t, inGo, inRust) })
 }

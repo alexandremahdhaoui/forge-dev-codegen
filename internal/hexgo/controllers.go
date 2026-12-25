@@ -54,6 +54,7 @@ type portView struct {
 
 type methodView struct {
 	Name    string
+	Subject string
 	Input   string
 	Changes string
 	Answer  string
@@ -65,6 +66,10 @@ func controllerPlace(name string) string { return "internal/controller/" + contr
 
 func (m methodView) Signature() string {
 	arguments := []string{"ctx context.Context"}
+	if m.Subject != "" {
+		arguments = append(arguments, "subject "+m.Subject)
+	}
+
 	if m.Input != "" {
 		arguments = append(arguments, "input "+m.Input)
 	}
@@ -143,6 +148,10 @@ func (w *writer) viewOfController(c controllers.Controller) (controllerView, err
 
 	for _, m := range c.Methods {
 		method := methodView{Name: goname.Exported(m.Name)}
+
+		if m.Subject {
+			method.Subject = w.typesPackage() + "." + controllers.SubjectType
+		}
 
 		if m.Input != "" {
 			method.Input = w.typesPackage() + "." + m.Input

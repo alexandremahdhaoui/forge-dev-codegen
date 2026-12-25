@@ -25,7 +25,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
@@ -44,6 +43,7 @@ type view struct {
 	Kinds       []taxonomy.Member
 	Runtime     taxonomy.Member
 	Imports     []string
+	Auth        bool
 
 	WritesValues bool
 }
@@ -74,6 +74,7 @@ type operationView struct {
 	Answer     string
 	Event      string
 	HasAnswer  bool
+	Auth       bool
 
 	controller string
 }
@@ -149,6 +150,11 @@ func (w *writer) view(module, cell string) view {
 	called := map[string]bool{}
 	for _, op := range w.operations {
 		called[op.controller] = true
+		v.Auth = v.Auth || op.Auth
+	}
+
+	if v.Auth {
+		called[controllers.Authentication] = true
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(called)) {
@@ -176,12 +182,6 @@ func (w *writer) addOperations(bound map[string]wire.BoundCall) error {
 
 	for _, op := range w.spec.Operations {
 		call := bound[op.ID]
-
-		if op.Auth {
-			mistakes = append(mistakes, refusal.In(refusal.OpenAPI, fmt.Errorf("operation %s uses x-auth, but rest-go does not support login yet", op.ID), append(op.Place(), "x-auth")...))
-
-			continue
-		}
 
 		view, err := w.operation(op, call)
 		if err != nil {
@@ -214,7 +214,7 @@ func (w *writer) operation(op restapi.Operation, call wire.BoundCall) (operation
 	}
 
 	v := operationView{
-		Method: op.Method, Path: op.Path, Status: op.Status, Invalid: op.InvalidStatus, HasAnswer: op.Response != "",
+		Method: op.Method, Path: op.Path, Status: op.Status, Invalid: op.InvalidStatus, HasAnswer: op.Response != "", Auth: op.Auth,
 		Call: varOf(call.Controller.Name) + "." + goname.Exported(call.Method.Name), controller: call.Controller.Name,
 	}
 
