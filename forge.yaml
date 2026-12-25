@@ -385,9 +385,6 @@ build:
     src: ./cmd/demo-cli-configgen
     dest: ./build/bin
     engine: forge://go-build
-    platforms:
-      - linux/amd64
-      - linux/arm64
 
   - name: gen-demo-cli-go-cobra
     src: ./cmd/demo-cli-go-cobra
@@ -397,9 +394,6 @@ build:
     src: ./cmd/demo-cli-go-cobra
     dest: ./build/bin
     engine: forge://go-build
-    platforms:
-      - linux/amd64
-      - linux/arm64
 
   - name: gen-demo-tui-rust-tui
     src: ./demo/tui-rust/src/driver/tui
