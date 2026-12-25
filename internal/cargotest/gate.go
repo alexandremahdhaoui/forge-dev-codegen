@@ -39,10 +39,10 @@ fi
 if [ -n "$CARGO_PRIMARY_PACKAGE" ]; then
     before= area=
     for word in "$@"; do
-        [ "$before" = --out-dir ] && area=${word%/build/*}
+        [ "$before" = --out-dir ] && area=$word
         before=$word
     done
-    [ -n "$area" ] && printf '%s\n' "$@" | grep -oE '[^/=]+-[0-9a-f]{16}\.(rlib|rmeta|so)$' >> "$(sed -E 's#/(deps|examples)$##' <<< "$area")/` + librariesOfTheCrate + `"
+    [ -n "$area" ] && printf '%s\n' "$@" | grep -oE '[^/=]+-[0-9a-f]{16}\.(rlib|rmeta|so)$' >> "$(sed -E 's#/(deps|examples|build/[^/]+)$##' <<< "$area")/` + librariesOfTheCrate + `"
 fi
 exec "$@"
 `

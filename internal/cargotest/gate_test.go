@@ -203,7 +203,7 @@ func TestTheCompilerWrapperNotesTheLibrariesOfTheTestedCrateAlsoWhenTheCompilerF
 	t.Parallel()
 
 	directory := t.TempDir()
-	wrapper, area := filepath.Join(directory, "wrapper"), filepath.Join(directory, "place", "debug")
+	wrapper, area := filepath.Join(directory, "wrapper"), filepath.Join(directory, "build", "cargo-tests", "place", "debug")
 
 	if err := errors.Join(writeProgram(wrapper, rustcWithoutThePlace), os.MkdirAll(filepath.Join(area, "deps"), 0o755)); err != nil {
 		t.Fatal(err)
