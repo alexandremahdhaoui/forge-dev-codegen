@@ -70,6 +70,10 @@ func TestEachPlaceOfAnErrorBecomesOneRefusalWithTheTextBelowThePlace(t *testing.
 			refusal.At(refusal.In(refusal.Config, refusal.At(unknown, "calls"), "layout"), "commands"),
 			[]entry{{refusal.Config, "the key is unknown", []any{"layout", "calls"}}},
 		},
+		"a mistake in a file of another cell": {
+			errors.Join(refusal.At(unknown, "a"), refusal.InAnotherFile(fmt.Errorf("src/driver/rest: %w", refusal.In(refusal.Config, unknown, "layout")))),
+			[]entry{{refusal.Wiring, "the key is unknown", []any{"a"}}, {refusal.Wiring, "src/driver/rest: the key is unknown", nil}},
+		},
 		"a mistake without a place beside a mistake with one": {
 			errors.Join(refusal.At(unknown, "a"), errors.New("no Cargo.toml")),
 			[]entry{{refusal.Wiring, "the key is unknown", []any{"a"}}, {refusal.Wiring, "no Cargo.toml", nil}},

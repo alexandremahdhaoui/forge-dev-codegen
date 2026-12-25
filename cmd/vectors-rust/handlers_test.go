@@ -21,6 +21,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusaltest"
 )
 
 const (
@@ -72,8 +78,128 @@ func TestEveryInputThatTheGeneratorDoesNotReadIsRefusedByName(t *testing.T) {
 		input := inputOf(t, "greeter", service, "vectors.yaml")
 		change(&input)
 
-		if _, err := NewHandlers().Generate(context.Background(), input); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := generate(input); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got  %v\nwant %s", err, want)
 		}
+	}
+}
+
+func checkRefusals(t *testing.T, input GenerateInput, config string, want ...string) {
+	t.Helper()
+
+	_, build := generate(input)
+
+	answer, err := NewHandlers().Generate(context.Background(), input)
+	if err != nil {
+		t.Fatalf("the check answers no refusal: %v", err)
+	}
+
+	refusaltest.CheckAgainstTheBuild(t, map[string]string{refusal.Wiring: input.WiringSpec, refusal.Config: config}, build, answer.Refusals, want...)
+}
+
+func TestEachMistakeInTheVectorsIsRefusedOnItsLineAndTheBuildSaysTheSame(t *testing.T) {
+	const wrongKeys = `
+cases:
+  - case: a_vector
+    operation: createGreeting
+    replies: 1
+  - operation: createGreeting
+  - case: A Vector
+    operation: createGreeting
+`
+
+	const wrongCases = `
+cases:
+  - case: an_unknown_operation
+    operation: greet
+    expectedStatus: 200
+  - case: a_wrong_field
+    operation: createGreeting
+    expectedStatus: 422
+    expectedErrorSubstring: name
+    input:
+      nam: Ada
+  - case: a_status_in_an_rpc
+    operation: grpc_Open
+    expectedStatus: 200
+  - case: an_unknown_error
+    operation: grpc_Open
+    expectedError: Missing
+    input:
+      host:
+        name: Ada
+      mood: MOOD_CALM
+`
+
+	for name, test := range map[string]struct {
+		wiring, config string
+		want           []string
+	}{
+		"three keys": {wrongKeys, "", []string{
+			`wiring:5: unknown key "replies"`,
+			`wiring:6: vector 2 has no case, the key case names the test`,
+			`wiring:7: vector "A Vector": the name gives no function of Rust, use lowercase letters, digits and underscores`,
+		}},
+		"four vectors": {wrongCases, "", []string{
+			`wiring:4: no driver serves greet, the operations are countGreeting, createGreeting, dropGreeting, grpc_Close, grpc_List, grpc_Measure, grpc_Open, listGreetings, watchGreeting`,
+			`wiring:10: input: no field has the name "nam", the fields are guests, mood, name, nicknames, place, remark, scores, tags`,
+			`wiring:14: an rpc has no expectedStatus, use expectedError for a refusal`,
+			`wiring:17: expectedError "Missing" is no kind of an error, the kinds are Authentication, Authorization, Invalid, NotFound, NotImplemented, RateLimited, Semantic`,
+		}},
+		"the layout": {wrongKeys, "layout:\n  crateDir: a\n  restCell: rest\n", []string{
+			`config:2: layout.crateDir has no meaning here, the drivers in src/driver say everything`,
+			`config:3: layout.restCell has no meaning here, the drivers in src/driver say everything`,
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			input := inputOf(t, "greeter", service, "vectors.yaml")
+			input.WiringSpec = test.wiring
+
+			if err := yaml.Unmarshal([]byte(test.config), &input); err != nil {
+				t.Fatalf("reading the config: %v", err)
+			}
+
+			checkRefusals(t, input, test.config, test.want...)
+		})
+	}
+}
+
+func TestEachMistakeInTheCasesIsRefusedOnItsLineAndTheBuildSaysTheSame(t *testing.T) {
+	const wrongCases = `
+an_unknown_flag:
+  run:
+    - show
+    - --colour
+  expect:
+    exit: 1
+an_unknown_key:
+  run:
+    - show
+  expect:
+    exits: 1
+a_misspelled_place:
+  run:
+    - show
+  expect:
+    stdout: "{memoDri}/a"
+`
+
+	root := programtest.CopyFiles(t, "../../demo/memo", "Cargo.toml", "controllers.yaml", "src/driver/cli/cli.yaml", "src/driver/cli/forge-dev.yaml", "zz_generated_config_spec.yaml")
+	programtest.Write(t, root, "e2e/cases.yaml", wrongCases)
+
+	checkRefusals(t, inputOf(t, "memo", filepath.Join(root, "e2e"), "cases.yaml"), "",
+		`wiring:5: case "an_unknown_flag": run holds "--colour", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
+		`wiring:12: unknown key "exits", the keys are exit, files, modes, stderr, stdout`,
+		`wiring:17: case "a_misspelled_place": "{memoDri}/a" holds {memoDri}, which is no place, the places are {homeDir}, {memoDir}, {stateDir}`,
+	)
+}
+
+func TestAMistakeInAnotherCellNeverPointsIntoTheVectors(t *testing.T) {
+	root := programtest.Copy(t, "../../internal/vectorsrust/testdata/greeter")
+	programtest.Change(t, root, "src/driver/rest/forge-dev.yaml", "Greeting.create", "Greeting.creat")
+
+	out, err := NewHandlers().Generate(context.Background(), inputOf(t, "greeter", filepath.Join(root, "tests"), "vectors.yaml"))
+	if err == nil || !strings.Contains(err.Error(), "reading src/driver/rest: ") {
+		t.Fatalf("wanted an error that names the other cell, got %+v and %v", out, err)
 	}
 }

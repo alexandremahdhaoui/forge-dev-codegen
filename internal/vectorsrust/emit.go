@@ -17,6 +17,7 @@ package vectorsrust
 import (
 	"bytes"
 	_ "embed"
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -25,6 +26,7 @@ import (
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 )
 
@@ -123,20 +125,20 @@ func generate(document []byte, opts Options) (string, error) {
 
 	v := view{Header: header, Crate: p.crate}
 	used := map[string]driver{}
+	mistakes := []error{}
 
-	for _, vector := range vectors {
-		d, err := p.driverOf(vector.Operation)
+	for i, vector := range vectors {
+		d, test, err := p.testOf(vector)
 		if err != nil {
-			return "", fmt.Errorf("vector %q: %w", vector.Case, err)
-		}
-
-		test, err := p.testOf(d, vector)
-		if err != nil {
-			return "", fmt.Errorf("vector %q: %w", vector.Case, err)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("vector %q: %w", vector.Case, err), "cases", i))
 		}
 
 		used[d.cell] = d
 		v.add(test)
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return "", err
 	}
 
 	traits := []string{}

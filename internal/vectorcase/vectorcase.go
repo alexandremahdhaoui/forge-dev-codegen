@@ -16,6 +16,7 @@ package vectorcase
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -27,6 +28,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 const Path = "e2e/cases.yaml"
@@ -113,32 +115,56 @@ func Read(doc []byte, tool clirust.Declaration) ([]Case, error) {
 
 	cases := make([]Case, 0, len(held))
 	names := root.Content[0].Content
+	mistakes := []error{}
 
 	for i := 0; i < len(names); i += 2 {
-		if err := checkTexts(names[i+1], tool); err != nil {
-			return nil, atItsLine(names[i], names[i+1], err)
+		c, err := caseOf(names[i].Value, held[names[i].Value], names[i+1], tool)
+		if unfinished := checkTexts(names[i+1], tool); unfinished != nil {
+			err = unfinished
 		}
 
-		c, err := caseOf(names[i].Value, held[names[i].Value], names[i+1], tool)
 		if err != nil {
-			return nil, atItsLine(names[i], names[i+1], err)
+			mistakes = append(mistakes, atItsPlace(names[i], names[i+1], err))
 		}
 
 		c.Line = names[i].Line
 		cases = append(cases, c)
 	}
 
+	if err := errors.Join(mistakes...); err != nil {
+		return nil, err
+	}
+
 	for i, c := range cases {
 		if err := checkOrder(c, cases); err != nil {
-			return nil, atItsLine(names[2*i], names[2*i+1], err)
+			mistakes = append(mistakes, atItsPlace(names[2*i], names[2*i+1], err))
 		}
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return nil, err
 	}
 
 	return cases, nil
 }
 
-func atItsLine(name, held *document.Node, err error) error {
-	return fmt.Errorf("line %d: case %q: %w", lineOf(name, held, err.Error()), name.Value, err)
+func atItsPlace(name, held *document.Node, err error) error {
+	found := placeOf(name, held, err.Error())
+
+	keys := []any{name.Value}
+	if !refusal.IsPlaced(err) {
+		keys = append(keys, found.keys...)
+	}
+
+	return fmt.Errorf("line %d: %w", found.line, refusal.At(fmt.Errorf("case %q: %w", name.Value, err), keys...))
+}
+
+func below(wrapped, err error, keys ...any) error {
+	if !refusal.IsPlaced(err) {
+		return wrapped
+	}
+
+	return refusal.At(wrapped, keys...)
 }
 
 func caseOf(name string, raw json.RawMessage, node *document.Node, tool clirust.Declaration) (Case, error) {
@@ -348,7 +374,7 @@ func flagsOf(keys []configgen.Key) string {
 func (c *Case) expect(raw json.RawMessage, held map[string]any, tool clirust.Declaration) error {
 	var e expectation
 	if err := configgen.Decode(raw, &e); err != nil {
-		return fmt.Errorf("expect: %w", err)
+		return below(fmt.Errorf("expect: %w", err), err, "expect")
 	}
 
 	replaceTexts(e.Files, held)

@@ -34,10 +34,20 @@ func OpenPart(what string) string {
 
 var mark = regexp.MustCompile(`\{([A-Za-z0-9_-]+)\}`)
 
+type place struct {
+	keys []any
+	line int
+}
+
+func (p place) below(key any, line int) place {
+	return place{keys: append(slices.Clone(p.keys), key), line: line}
+}
+
 type scalar struct {
+	place
+
 	path   string
 	text   string
-	line   int
 	binary bool
 }
 
@@ -49,7 +59,7 @@ type fileBytes struct {
 }
 
 func bytesOf(node *document.Node) (fileBytes, error) {
-	for _, held := range scalarsOf(node, "") {
+	for _, held := range scalarsOf(node, "", place{}) {
 		if held.binary && !strings.HasPrefix(held.path, "files.") && !strings.HasPrefix(held.path, "expect.files.") {
 			return fileBytes{}, fmt.Errorf("%s holds !!binary, only files and expect.files hold bytes", held.path)
 		}
@@ -72,16 +82,16 @@ func replaceTexts(files, held map[string]any) {
 	}
 }
 
-func scalarsOf(node *document.Node, path string) []scalar {
+func scalarsOf(node *document.Node, path string, at place) []scalar {
 	switch node.Kind {
 	case document.MappingNode:
 		found := []scalar{}
 
 		for i := 0; i < len(node.Content); i += 2 {
 			key := node.Content[i]
-			below := strings.TrimPrefix(path+"."+key.Value, ".")
-			found = append(found, scalar{path: below, text: key.Value, line: key.Line})
-			found = append(found, scalarsOf(node.Content[i+1], below)...)
+			entry, name := at.below(key.Value, key.Line), strings.TrimPrefix(path+"."+key.Value, ".")
+			found = append(found, scalar{place: entry, path: name, text: key.Value})
+			found = append(found, scalarsOf(node.Content[i+1], name, entry)...)
 		}
 
 		return found
@@ -89,14 +99,14 @@ func scalarsOf(node *document.Node, path string) []scalar {
 		found := []scalar{}
 
 		for i, entry := range node.Content {
-			found = append(found, scalarsOf(entry, fmt.Sprintf("%s[%d]", path, i))...)
+			found = append(found, scalarsOf(entry, fmt.Sprintf("%s[%d]", path, i), at.below(i, entry.Line))...)
 		}
 
 		return found
 	case document.ScalarNode:
-		return []scalar{{path: path, text: node.Value, line: node.Line, binary: node.Tag == "!!binary"}}
+		return []scalar{{place: place{keys: at.keys, line: node.Line}, path: path, text: node.Value, binary: node.Tag == "!!binary"}}
 	case document.AliasNode:
-		return scalarsOf(node.Alias, path)
+		return scalarsOf(node.Alias, path, at)
 	default:
 		return nil
 	}
@@ -111,7 +121,7 @@ func checkTexts(node *document.Node, tool clirust.Declaration) error {
 		}
 	}
 
-	for _, held := range scalarsOf(node, "") {
+	for _, held := range scalarsOf(node, "", place{}) {
 		if strings.Contains(held.text, openPart) {
 			return fmt.Errorf("%q still holds a part of an example, replace it", held.text)
 		}
@@ -173,8 +183,8 @@ func entryOf(node *document.Node, name string) (key, value *document.Node) {
 	return nil, nil
 }
 
-func lineOf(name, held *document.Node, message string) int {
-	line := name.Line
+func placeOf(name, held *document.Node, message string) place {
+	at := place{line: name.Line}
 	section, _, _ := strings.Cut(message, " ")
 
 	for _, part := range strings.Split(strings.TrimSuffix(section, ":"), ".") {
@@ -185,19 +195,19 @@ func lineOf(name, held *document.Node, message string) int {
 			break
 		}
 
-		line, held = key.Line, value
+		at, held = at.below(key.Value, key.Line), value
 
-		if at, err := strconv.Atoi(entry); isEntry && err == nil && at < len(held.Content) {
-			held = held.Content[at]
-			line = held.Line
+		if i, err := strconv.Atoi(entry); isEntry && err == nil && i < len(held.Content) {
+			held = held.Content[i]
+			at = at.below(i, held.Line)
 		}
 	}
 
-	for _, found := range scalarsOf(held, "") {
+	for _, found := range scalarsOf(held, "", at) {
 		if strings.Contains(message, strconv.Quote(found.text)) || strings.Contains(message, strconv.Quote(found.path)) {
-			return found.line
+			return found.place
 		}
 	}
 
-	return line
+	return at
 }

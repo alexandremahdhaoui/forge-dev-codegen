@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 )
@@ -50,7 +51,7 @@ func (v vector) checkFormOfACall() error {
 		{"subject", "a gRPC request carries no ticket", v.Subject != ""},
 	} {
 		if key.given {
-			return fmt.Errorf("an rpc has no %s, %s", key.name, key.why)
+			return refusal.At(fmt.Errorf("an rpc has no %s, %s", key.name, key.why), key.name)
 		}
 	}
 
@@ -98,19 +99,19 @@ func (p program) callOf(test testView, d driver, v vector) (testView, error) {
 
 	var err error
 	if test.Call.Request, err = literals.message(v.Input, rpc.Request); err != nil {
-		return test, fmt.Errorf("input: %w", err)
+		return test, below("input", err)
 	}
 
 	fields := d.messages[rpc.Request].Fields
 
 	held, err := fieldsHeld(v.Input, fields)
 	if err != nil {
-		return test, fmt.Errorf("input: %w", err)
+		return test, below("input", err)
 	}
 
 	input, refused, err := literals.inputOf(held, fields, call)
 	if err != nil {
-		return test, fmt.Errorf("input: %w", err)
+		return test, below("input", err)
 	}
 
 	called, err := p.outcomeOf(d, v, call, rpc.Response, input, refused)
@@ -151,12 +152,12 @@ func (p program) outcomeOf(d driver, v vector, call wire.BoundCall, message, inp
 	}
 
 	if refused != "" {
-		return expectation{}, fmt.Errorf("the driver refuses the input before the controller runs, because %s, drop controllerReply", refused)
+		return expectation{}, refusal.At(fmt.Errorf("the driver refuses the input before the controller runs, because %s, drop controllerReply", refused), "controllerReply")
 	}
 
 	reply, err := p.valuesOf(d).reply(v.ControllerReply, call, message)
 	if err != nil {
-		return expectation{}, fmt.Errorf("controllerReply: %w", err)
+		return expectation{}, below("controllerReply", err)
 	}
 
 	called := p.calledWith(call, "", input)
@@ -177,7 +178,7 @@ func (p program) refusedOutcome(v vector, call wire.BoundCall, input, refused st
 
 	if refused != "" {
 		if kind.Variant != taxonomy.Invalid().Variant {
-			return expectation{}, fmt.Errorf("the driver refuses the input before the controller runs, because %s, so expectedError is %s, not %s", refused, taxonomy.Invalid().Variant, kind.Variant)
+			return expectation{}, refusal.At(fmt.Errorf("the driver refuses the input before the controller runs, because %s, so expectedError is %s, not %s", refused, taxonomy.Invalid().Variant, kind.Variant), "expectedError")
 		}
 
 		return neverCalled(call), nil

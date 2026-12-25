@@ -110,7 +110,7 @@ func (c *Case) readEditor(d declaredCase, command cellmanifest.Command, tool cli
 		}
 
 		if err != nil {
-			return fmt.Errorf("editor[%d]: %w", i, err)
+			return below(fmt.Errorf("editor[%d]: %w", i, err), err, "editor", i)
 		}
 
 		c.Editor = append(c.Editor, step)

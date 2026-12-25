@@ -26,6 +26,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
@@ -66,11 +67,11 @@ func (p program) requestOf(test testView, d driver, v vector) (testView, error) 
 
 	fields, held, err := r.fields(d.document)
 	if err != nil {
-		return test, fmt.Errorf("input: %w", err)
+		return test, below("input", err)
 	}
 
 	if test.Rest, err = r.view(held); err != nil {
-		return test, fmt.Errorf("input: %w", err)
+		return test, below("input", err)
 	}
 
 	if r.isRefusedTicket() {
@@ -90,7 +91,7 @@ func (p program) requestOf(test testView, d driver, v vector) (testView, error) 
 	}
 
 	if err := r.readInput(p.valuesOf(d), d.document, fields, held); err != nil {
-		return test, fmt.Errorf("input: %w", err)
+		return test, below("input", err)
 	}
 
 	called, err := r.answer(p, d)
@@ -311,12 +312,12 @@ func (r request) answer(p program, d driver) (expectation, error) {
 
 	if r.replies() {
 		if r.ExpectedStatus != r.op.Status {
-			return called, fmt.Errorf("%s answers %d, not %d", r.op.ID, r.op.Status, r.ExpectedStatus)
+			return called, refusal.At(fmt.Errorf("%s answers %d, not %d", r.op.ID, r.op.Status, r.ExpectedStatus), "expectedStatus")
 		}
 
 		reply, err := p.valuesOf(d).reply(r.ControllerReply, r.call, r.op.Response)
 		if err != nil {
-			return called, fmt.Errorf("controllerReply: %w", err)
+			return called, below("controllerReply", err)
 		}
 
 		called.Answer = "Ok(" + reply + ")"
@@ -342,11 +343,11 @@ func (r request) checkRefusal() error {
 
 	switch {
 	case r.replies():
-		return errors.New(refused + ", drop controllerReply")
+		return refusal.At(errors.New(refused+", drop controllerReply"), "controllerReply")
 	case r.ExpectedError != "":
-		return errors.New(refused + ", drop expectedError")
+		return refusal.At(errors.New(refused+", drop expectedError"), "expectedError")
 	case r.ExpectedStatus != r.op.InvalidStatus:
-		return fmt.Errorf("%s, so expectedStatus is %d, not %d", refused, r.op.InvalidStatus, r.ExpectedStatus)
+		return refusal.At(fmt.Errorf("%s, so expectedStatus is %d, not %d", refused, r.op.InvalidStatus, r.ExpectedStatus), "expectedStatus")
 	default:
 		return nil
 	}
@@ -364,7 +365,7 @@ func (r request) kind() (taxonomy.Member, error) {
 	if r.ExpectedError != "" {
 		kind, err := kindNamed(r.ExpectedError)
 		if err == nil && r.statusOf(kind) != r.ExpectedStatus {
-			return kind, fmt.Errorf("expectedError %s answers %d and expectedStatus is %d", r.ExpectedError, r.statusOf(kind), r.ExpectedStatus)
+			return kind, refusal.At(fmt.Errorf("expectedError %s answers %d and expectedStatus is %d", r.ExpectedError, r.statusOf(kind), r.ExpectedStatus), "expectedStatus")
 		}
 
 		return kind, err
@@ -378,7 +379,7 @@ func (r request) kind() (taxonomy.Member, error) {
 
 	at := slices.IndexFunc(kinds, func(kind taxonomy.Member) bool { return r.statusOf(kind) == r.ExpectedStatus })
 	if at == -1 {
-		return taxonomy.Member{}, fmt.Errorf("expectedStatus %d belongs to no kind of an error, the kinds are %s", r.ExpectedStatus, taxonomy.RestStatusList())
+		return taxonomy.Member{}, refusal.At(fmt.Errorf("expectedStatus %d belongs to no kind of an error, the kinds are %s", r.ExpectedStatus, taxonomy.RestStatusList()), "expectedStatus")
 	}
 
 	return kinds[at], nil

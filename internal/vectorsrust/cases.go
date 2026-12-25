@@ -29,6 +29,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -92,7 +93,7 @@ func GenerateCases(doc []byte, opts Options) (File, error) {
 
 	tool, declared, err := clirust.ReadCell(crateDir, commandCell)
 	if err != nil {
-		return File{}, err
+		return File{}, refusal.InAnotherFile(err)
 	}
 
 	if !declared {
@@ -100,7 +101,7 @@ func GenerateCases(doc []byte, opts Options) (File, error) {
 	}
 
 	if held, err := os.ReadFile(filepath.Join(crateDir, vectorcase.Path)); err != nil || !bytes.Equal(held, doc) {
-		return File{}, fmt.Errorf("reading the cases: wiring.specPath names another file than %s, and the coverage linter reads only this file", vectorcase.Path)
+		return File{}, refusal.In(refusal.Config, fmt.Errorf("reading the cases: wiring.specPath names another file than %s, and the coverage linter reads only this file", vectorcase.Path), "wiring", "specPath")
 	}
 
 	cases, err := vectorcase.Read(doc, tool)

@@ -63,6 +63,22 @@ func In(document string, err error, path ...any) error {
 	return &placed{cause: err, document: document, path: path}
 }
 
+type elsewhere struct{ error }
+
+func (e elsewhere) Unwrap() error { return e.error }
+
+func InAnotherFile(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return elsewhere{err}
+}
+
+func IsPlaced(err error) bool {
+	return err != nil && slices.ContainsFunc(entriesOf(err, entry{Document: Wiring}), entry.hasAPlace)
+}
+
 func (e entry) hasAPlace() bool {
 	return len(e.Path) > 0 && slices.Contains(received, e.Document)
 }
@@ -99,6 +115,8 @@ func refused[O any, E Entry](err error, document string, refusing func([]E) *O) 
 
 func entriesOf(err error, at entry) []entry {
 	switch held := err.(type) {
+	case elsewhere:
+		return []entry{at}
 	case *placed:
 		if held.document != "" {
 			at.Document, at.Path = held.document, nil
