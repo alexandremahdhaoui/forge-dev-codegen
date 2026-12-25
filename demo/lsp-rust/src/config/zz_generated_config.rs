@@ -219,7 +219,7 @@ struct MenuFile {
 }
 
 impl MenuFile {
-    #[allow(clippy::disallowed_methods)]
+    #[allow(clippy::disallowed_methods, clippy::single_element_loop)]
     fn read(path: &str, named: bool) -> Result<Self, ConfigError> {
         if path.is_empty() {
             return Ok(Self::default());

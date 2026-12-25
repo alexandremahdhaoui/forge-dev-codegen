@@ -18,7 +18,7 @@ use crate::adapter::read_typed_documents;
 use crate::port::archive_reads::ArchiveReads;
 use crate::port::failure::Cause;
 use crate::types::archive_ports::ArchiveSettings;
-use crate::types::run::TypedDocument;
+use crate::types::run::{ReadTypedDocuments, TypedDocument};
 
 pub struct ArchiveReadsSystem {
     settings: ArchiveSettings,
@@ -31,7 +31,7 @@ impl ArchiveReadsSystem {
 }
 
 impl ArchiveReads for ArchiveReadsSystem {
-    fn read_typed_documents_in_archive_dir(&self) -> Result<Vec<TypedDocument<crate::types::menu::Menu>>, Cause> {
-        read_typed_documents::read(&self.settings.archive_dir, "Menu")
+    fn read_typed_documents_in_archive_dir(&self, request: ReadTypedDocuments) -> Result<Vec<TypedDocument<crate::types::menu::Menu>>, Cause> {
+        read_typed_documents::read(&self.settings.archive_dir, "Menu", &request)
     }
 }

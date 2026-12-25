@@ -28,7 +28,7 @@ use crate::adapter::run_documents::{FromNode, OPENAPI};
 use crate::adapter::run_files::{self, Found, Place};
 use crate::adapter::run_names::quoted_path;
 use crate::port::failure::Cause;
-use crate::types::run::TypedDocument;
+use crate::types::run::{ReadTypedDocuments, TypedDocument};
 
 const ADDRESS: &str = "openapi";
 
@@ -48,14 +48,23 @@ impl ProjectFiles for Saved {
     }
 }
 
-pub fn read<T: FromNode>(directory: &Path, schema: &str) -> Result<Vec<TypedDocument<T>>, Cause> {
+pub fn read<T: FromNode>(
+    directory: &Path,
+    schema: &str,
+    request: &ReadTypedDocuments,
+) -> Result<Vec<TypedDocument<T>>, Cause> {
+    let first = Path::new(&request.path);
+    let root = match request.path.as_str() {
+        "" => directory.to_path_buf(),
+        _ => Place::new(directory, first)?.path(),
+    };
     let mut wrong = Vec::new();
     let mut names = Vec::new();
     let mut saved = Vec::new();
-    for path in yaml_files_below(directory)? {
-        match document_of(&Place::new(directory, &path)?)? {
+    for path in yaml_files_below(&root)? {
+        match document_of(&Place::new(&root, &path)?)? {
             Ok(document) => {
-                names.push(name_of(directory, &path)?);
+                names.push(name_of(directory, &first.join(&path))?);
                 saved.push(document);
             }
             Err(finding) => wrong.push(finding),
@@ -66,10 +75,12 @@ pub fn read<T: FromNode>(directory: &Path, schema: &str) -> Result<Vec<TypedDocu
     let mut wrong = Vec::new();
     let mut typed = Vec::new();
     for (path, saved) in names.into_iter().zip(saved) {
+        let text: Arc<str> = Arc::from(saved.text.as_str());
         for node in yaml::parse(&saved.text).documents {
             match T::from_node(&node) {
                 Ok(document) => typed.push(TypedDocument {
                     path: path.clone(),
+                    text: Arc::clone(&text),
                     document,
                 }),
                 Err(value) => wrong.push(Finding::error(&saved.path, value.place, "wrong-type", value.message)),
@@ -87,7 +98,7 @@ fn yaml_files_below(root: &Path) -> Result<Vec<PathBuf>, Cause> {
         let listed: PathBuf = root.iter().chain(directory.iter()).collect();
         let failed = |error: std::io::Error| Cause::of(format!("listing the directory {}", quoted_path(&listed)), error);
         let entries = match std::fs::read_dir(&listed) {
-            Err(error) if error.kind() == ErrorKind::NotFound && directory.as_os_str().is_empty() => return Ok(found),
+            Err(error) if error.kind() == ErrorKind::NotFound && listed == root => return Ok(found),
             Err(error) if error.kind() == ErrorKind::NotFound => return Err(disappeared(&quoted_path(&listed))),
             entries => entries.map_err(failed)?,
         };
