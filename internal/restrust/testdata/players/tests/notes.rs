@@ -76,8 +76,15 @@ fn client(url: &str, ticket: &'static str) -> NotesRestClient {
     )
 }
 
+fn links() -> std::collections::BTreeMap<String, String> {
+    [("a", "1"), ("ü b", "")]
+        .map(|(name, text)| (name.to_string(), text.to_string()))
+        .into()
+}
+
 fn write(text: &str) -> WriteNoteRequest {
     WriteNoteRequest {
+        links: links(),
         pages: None,
         text: text.to_string(),
         tone: "calm".to_string(),
@@ -104,6 +111,7 @@ async fn a_client_writes_finds_lists_and_drops_a_note() {
     let note = bob.write_note(write("a b/ü")).unwrap();
 
     assert_eq!((note.id.as_str(), note.author.as_str(), note.pages, note.tone.as_str()), ("bob-a b/ü", "bob", 1, "calm"));
+    assert_eq!(note.links, links());
 
     let first = bob.write_note(write("1")).unwrap();
     bob.write_note(write("2")).unwrap();

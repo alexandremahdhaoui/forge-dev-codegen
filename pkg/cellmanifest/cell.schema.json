@@ -178,6 +178,7 @@
         "number": { "type": "integer", "minimum": 1 },
         "kind": { "type": "string", "enum": ["scalar", "message"] },
         "repeated": { "type": "boolean" },
+        "keyed": { "type": "boolean" },
         "optional": { "type": "boolean" },
         "nullable": { "type": "boolean" },
         "scalar": { "type": "string", "minLength": 1 },

@@ -106,6 +106,7 @@ type Field struct {
 	Number   int    `json:"number" yaml:"number"`
 	Kind     string `json:"kind" yaml:"kind"`
 	Repeated bool   `json:"repeated,omitempty" yaml:"repeated,omitempty"`
+	Keyed    bool   `json:"keyed,omitempty" yaml:"keyed,omitempty"`
 	Optional bool   `json:"optional,omitempty" yaml:"optional,omitempty"`
 	Nullable bool   `json:"nullable,omitempty" yaml:"nullable,omitempty"`
 	Scalar   string `json:"scalar,omitempty" yaml:"scalar,omitempty"`
