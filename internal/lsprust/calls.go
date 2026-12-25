@@ -30,10 +30,10 @@ const (
 	wireModule = "zz_generated_wire"
 	unsigned   = "usize"
 
-	matchEvent       = "match"
-	checkEvent       = "check"
-	checkOnSaveEvent = "checkOnSave"
-	namesEvent       = "names"
+	MatchEvent       = "match"
+	CheckEvent       = "check"
+	CheckOnSaveEvent = "checkOnSave"
+	NamesEvent       = "names"
 
 	findings = "Findings"
 	names    = "Names"
@@ -48,10 +48,10 @@ type event struct {
 
 var (
 	events = []event{
-		{name: matchEvent, function: "kind"},
-		{name: checkEvent, function: "check", answer: "Finding", message: findings},
-		{name: checkOnSaveEvent, function: "check_on_save", answer: "Finding", message: findings},
-		{name: namesEvent, function: "names", answer: "Name", message: names},
+		{name: MatchEvent, function: "kind"},
+		{name: CheckEvent, function: "check", answer: "Finding", message: findings},
+		{name: CheckOnSaveEvent, function: "check_on_save", answer: "Finding", message: findings},
+		{name: NamesEvent, function: "names", answer: "Name", message: names},
 	}
 
 	action = event{answer: "Target"}

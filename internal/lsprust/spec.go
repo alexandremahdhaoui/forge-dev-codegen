@@ -116,6 +116,22 @@ func decode(doc []byte) (spec, error) {
 	return s, nil
 }
 
+type FileKind struct {
+	Files   []string
+	Matches bool
+}
+
+func KindsOf(doc []byte) (map[string]FileKind, error) {
+	s, err := decode(doc)
+	kinds := map[string]FileKind{}
+
+	for name, kind := range s.Documents {
+		kinds[name] = FileKind{Files: kind.Files, Matches: kind.Calls[MatchEvent] != ""}
+	}
+
+	return kinds, err
+}
+
 func decodeKind(raw json.RawMessage) (fileKind, error) {
 	kind := fileKind{Actions: map[string]declaredAction{}}
 	if err := configgen.Decode(raw, &kind.declaredKind); err != nil {
@@ -192,7 +208,7 @@ func schemasOf(described []byte) ([]string, error) {
 }
 
 func (k fileKind) check(name string, schemas []string, ownerOf map[string]string) error {
-	if len(k.Files) == 0 && k.Calls[matchEvent] == "" {
+	if len(k.Files) == 0 && k.Calls[MatchEvent] == "" {
 		return errors.New("files and calls.match are missing, so no file belongs to this kind, write patterns such as menu.yaml or weeks/*.yaml below files")
 	}
 
@@ -209,7 +225,7 @@ func (k fileKind) check(name string, schemas []string, ownerOf map[string]string
 	}
 
 	switch {
-	case k.Schema == "" && k.Calls[checkEvent] == "" && k.Calls[checkOnSaveEvent] == "" && len(k.Actions) == 0:
+	case k.Schema == "" && k.Calls[CheckEvent] == "" && k.Calls[CheckOnSaveEvent] == "" && len(k.Actions) == 0:
 		return errors.New("schema, calls.check, calls.checkOnSave and actions are missing, so the server would do nothing")
 	case k.Schema == "":
 		return nil

@@ -155,6 +155,10 @@ func (c *coverage) check() error {
 		c.checkError(messages[declared.Name], declared)
 	}
 
+	if err := c.checkServers(); err != nil {
+		return err
+	}
+
 	slices.SortStableFunc(c.findings, func(a, b Finding) int { return comparePlaces(a.Path, b.Path) })
 
 	return nil
@@ -213,11 +217,15 @@ func (f fields) inOrder() []field {
 }
 
 func (c *coverage) report(path string, at *document.Node, what, why string, e example) {
+	c.missing(path, at, what, why+"\n"+c.serverOf(e.words[0]), e.text())
+}
+
+func (c *coverage) missing(path string, at *document.Node, what, why, text string) {
 	c.findings = append(c.findings, Finding{
 		Rule: "forge-lint-case-missing",
 		Path: fmt.Sprintf("%s:%d:%d", path, at.Line, at.Column),
-		Message: fmt.Sprintf("no case proves the %s\n    %s\n%s    Add this case to %s and replace every %s:\n\n%s",
-			what, why, c.serverOf(e.words[0]), vectorcase.Path, vectorcase.OpenPart("..."), e.text()),
+		Message: fmt.Sprintf("no case proves the %s\n    %s    Add this case to %s and replace every %s:\n\n%s",
+			what, why, vectorcase.Path, vectorcase.OpenPart("..."), text),
 	})
 }
 
