@@ -41,11 +41,52 @@ type goFile struct {
 	tree        *ast.File
 }
 
+type goSelector struct{ imported, name string }
+
+func (s goSelector) String() string {
+	return s.imported + "." + s.name
+}
+
 type goProgram struct {
-	root   string
-	module string
-	files  []goFile
-	owners map[string][]string
+	root            string
+	module          string
+	files           []goFile
+	owners          map[string][]string
+	systemLibraries []string
+}
+
+func (p goProgram) ownPlace(imported string) (string, bool) {
+	if imported == p.module {
+		return ".", true
+	}
+
+	return strings.CutPrefix(imported, p.module+"/")
+}
+
+func (p goProgram) isLeftOut(place string) bool {
+	for directory := place; directory != "."; directory = path.Dir(directory) {
+		if isOutsideOfTheGoProgram(filepath.Join(p.root, filepath.FromSlash(directory)), path.Base(directory)) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (p goProgram) isFunction(directory, name string) bool {
+	for _, f := range p.files {
+		if path.Dir(f.path) != directory || f.isTest {
+			continue
+		}
+
+		for _, declaration := range f.tree.Decls {
+			if held, isFunction := declaration.(*ast.FuncDecl); isFunction && held.Recv == nil && held.Name.Name == name {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 func goLayerOf(directory string) (string, string) {
@@ -72,7 +113,7 @@ func readGoProgram(rootDir string) (goProgram, error) {
 		return goProgram{}, fmt.Errorf("loading the port kinds: %w", err)
 	}
 
-	p := goProgram{root: rootDir, module: module, owners: table.Owners(portkinds.Go)}
+	p := goProgram{root: rootDir, module: module, owners: table.Owners(portkinds.Go), systemLibraries: table.SystemLibraries(portkinds.Go)}
 
 	for _, directory := range []string{"cmd", "internal"} {
 		if !dirExists(filepath.Join(rootDir, directory)) {
@@ -114,7 +155,7 @@ func (p *goProgram) take(file string, entry fs.DirEntry, err error) error {
 		return fmt.Errorf("reading %q: %w", relative, err)
 	}
 
-	tree, err := parser.ParseFile(token.NewFileSet(), relative, source, parser.ParseComments|parser.SkipObjectResolution)
+	tree, err := parser.ParseFile(token.NewFileSet(), relative, source, parser.ParseComments)
 	if err != nil {
 		return fmt.Errorf("reading the Go code: %w", err)
 	}
@@ -158,15 +199,10 @@ func (f goFile) importedPaths() []string {
 	return paths
 }
 
-func (f goFile) withSelector(expression ast.Expr, use func(imported, name string)) {
-	selector, isSelector := expression.(*ast.SelectorExpr)
-	if !isSelector {
-		return
-	}
-
+func (f goFile) selectorOf(selector *ast.SelectorExpr) (goSelector, bool) {
 	owner, isName := selector.X.(*ast.Ident)
-	if !isName {
-		return
+	if !isName || owner.Obj != nil {
+		return goSelector{}, false
 	}
 
 	for i, imported := range f.importedPaths() {
@@ -176,27 +212,27 @@ func (f goFile) withSelector(expression ast.Expr, use func(imported, name string
 		}
 
 		if name == owner.Name {
-			use(imported, selector.Sel.Name)
+			return goSelector{imported: imported, name: selector.Sel.Name}, true
 		}
 	}
+
+	return goSelector{}, false
 }
 
-func (f goFile) selectors() []string {
-	names := []string{}
+func (f goFile) selectors() []goSelector {
+	found := []goSelector{}
 
 	ast.Inspect(f.tree, func(node ast.Node) bool {
 		if selector, isSelector := node.(*ast.SelectorExpr); isSelector {
-			f.withSelector(selector, func(imported, name string) {
-				if full := imported + "." + name; !slices.Contains(names, full) {
-					names = append(names, full)
-				}
-			})
+			if used, isOfAPackage := f.selectorOf(selector); isOfAPackage && !slices.Contains(found, used) {
+				found = append(found, used)
+			}
 		}
 
 		return true
 	})
 
-	return names
+	return found
 }
 
 func (f goFile) exportedNames() []string {
@@ -211,7 +247,9 @@ func (f goFile) exportedNames() []string {
 	for _, declaration := range f.tree.Decls {
 		switch held := declaration.(type) {
 		case *ast.FuncDecl:
-			take(held.Name)
+			if held.Recv == nil {
+				take(held.Name)
+			}
 		case *ast.GenDecl:
 			for _, spec := range held.Specs {
 				switch declared := spec.(type) {

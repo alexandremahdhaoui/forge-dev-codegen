@@ -39,30 +39,49 @@ var goLayers = map[string]goLayer{
 var (
 	goDecidingLayers = []string{"controller", "types", "util"}
 
-	goPackagesOfTheOutside = []string{
-		"database/sql", "io/ioutil", "net", "net/http", "net/rpc", "net/smtp", "os", "os/exec", "os/signal", "os/user", "plugin", "syscall",
+	goPackagesThatOnlyCompute = []string{
+		"archive/tar", "bufio", "bytes", "cmp", "compress", "container", "context", "crypto", "embed", "encoding", "errors", "fmt", "go/token",
+		"hash", "html", "image", "index", "io", "iter", "maps", "math", "net/netip", "net/url", "path", "reflect", "regexp", "slices", "sort",
+		"strconv", "strings", "structs", "sync", "text", "time", "unicode", "unique",
 	}
 
 	goPackagesThatNoDriverNeeds = []string{"database/sql", "io/ioutil", "os/exec", "plugin", "syscall"}
 
 	goCallsOfTheOutside = map[string]string{
-		"crypto/rand":    "declare a port for random values",
-		"fmt.Print":      "return the text, and the driver prints it",
-		"fmt.Printf":     "return the text, and the driver prints it",
-		"fmt.Println":    "return the text, and the driver prints it",
-		"log":            "return the text, and the driver prints it",
-		"math/rand":      "declare a port for random values",
-		"math/rand/v2":   "declare a port for random values",
-		"time.After":     "declare a port for the clock",
-		"time.AfterFunc": "declare a port for the clock",
-		"time.NewTicker": "declare a port for the clock",
-		"time.NewTimer":  "declare a port for the clock",
-		"time.Now":       "declare a port for the clock",
-		"time.Since":     "declare a port for the clock",
-		"time.Sleep":     "declare a port for the clock",
-		"time.Tick":      "declare a port for the clock",
-		"time.Until":     "declare a port for the clock",
+		"crypto/rand":                "declare a port for random values",
+		"crypto/tls":                 "declare a port",
+		"crypto/x509.SystemCertPool": "declare a port that reads files",
+		"fmt.Print":                  "return the text, and the driver prints it",
+		"fmt.Printf":                 "return the text, and the driver prints it",
+		"fmt.Println":                "return the text, and the driver prints it",
+		"html/template.ParseFiles":   "declare a port that reads files",
+		"html/template.ParseGlob":    "declare a port that reads files",
+		"io/ioutil":                  "declare a port",
+		"log":                        "return the text, and the driver prints it",
+		"log/slog":                   "return the text, and the driver prints it",
+		"math/rand":                  "declare a port for random values",
+		"math/rand/v2":               "declare a port for random values",
+		"path/filepath.Abs":          "declare a port that reads files",
+		"path/filepath.EvalSymlinks": "declare a port that reads files",
+		"path/filepath.Glob":         "declare a port that reads files",
+		"path/filepath.Walk":         "declare a port that reads files",
+		"path/filepath.WalkDir":      "declare a port that reads files",
+		"text/template.ParseFiles":   "declare a port that reads files",
+		"text/template.ParseGlob":    "declare a port that reads files",
+		"time.After":                 "declare a port for the clock",
+		"time.AfterFunc":             "declare a port for the clock",
+		"time.NewTicker":             "declare a port for the clock",
+		"time.NewTimer":              "declare a port for the clock",
+		"time.Now":                   "declare a port for the clock",
+		"time.Since":                 "declare a port for the clock",
+		"time.Sleep":                 "declare a port for the clock",
+		"time.Tick":                  "declare a port for the clock",
+		"time.Until":                 "declare a port for the clock",
 	}
+
+	goPackagesOfTemplates = []string{"html/template", "text/template"}
+
+	goPackagesThatHideCalls = []string{"C", "unsafe"}
 
 	goReadsOfTheEnvironment = []string{
 		"flag", "os.Args", "os.Environ", "os.ExpandEnv", "os.Getenv", "os.LookupEnv", "os.Setenv", "os.Unsetenv",
@@ -79,7 +98,7 @@ func (p goProgram) checkDirections() []Finding {
 		}
 
 		for _, imported := range f.importedPaths() {
-			place, isOwn := strings.CutPrefix(imported, p.module+"/")
+			place, isOwn := p.ownPlace(imported)
 			if !isOwn {
 				continue
 			}
@@ -88,6 +107,11 @@ func (p goProgram) checkDirections() []Finding {
 			isTheSame := other == f.layer && name == f.name
 
 			switch {
+			case p.isLeftOut(place):
+				findings = append(findings, Finding{
+					Rule: "go-import-outside-layout", Path: f.path,
+					Message: fmt.Sprintf("the file imports %s, and the go command and this linter leave such a directory out, move that package to its layer", place),
+				})
 			case isTheSame || slices.Contains(layer.imports, other):
 			case other != "":
 				findings = append(findings, Finding{
@@ -116,30 +140,15 @@ func (p goProgram) checkConstructors() []Finding {
 			continue
 		}
 
-		report := func(imported, name string) {
-			place, isOwn := strings.CutPrefix(imported, p.module+"/")
-			if layer, _ := goLayerOf(place); isOwn && layer == built {
+		for _, used := range f.selectors() {
+			place, isOwn := p.ownPlace(used.imported)
+			if layer, _ := goLayerOf(place); isOwn && layer == built && p.isFunction(place, used.name) {
 				findings = append(findings, Finding{
 					Rule: "go-" + f.layer + "-builds-" + built, Path: f.path,
-					Message: fmt.Sprintf("the file uses %s.%s, main builds each %s and hands it over as an interface", path.Base(place), name, built),
+					Message: fmt.Sprintf("the file uses %s.%s, main builds each %s and hands it over as an interface", path.Base(place), used.name, built),
 				})
 			}
 		}
-
-		ast.Inspect(f.tree, func(node ast.Node) bool {
-			switch held := node.(type) {
-			case *ast.CallExpr:
-				f.withSelector(held.Fun, report)
-			case *ast.CompositeLit:
-				f.withSelector(held.Type, report)
-			case *ast.AssignStmt:
-				for _, value := range held.Rhs {
-					f.withSelector(value, report)
-				}
-			}
-
-			return true
-		})
 	}
 
 	return findings
@@ -169,25 +178,76 @@ func (p goProgram) checkOutside() []Finding {
 			switch {
 			case decides && isListed:
 				report(imported, repair)
-			case decides && slices.Contains(goPackagesOfTheOutside, imported),
+			case decides && p.reachesOutside(imported),
 				f.layer == "driver" && slices.Contains(goPackagesThatNoDriverNeeds, imported):
 				report(imported, "declare a port")
 			}
 		}
 
 		for _, used := range f.selectors() {
-			repair, isListed := goCallsOfTheOutside[used]
+			repair, isListed := goCallsOfTheOutside[used.String()]
 
-			switch owners := p.owners[used]; {
+			switch owners := p.owners[used.String()]; {
 			case isALayer && len(owners) > 0:
-				report(used, "declare a port of the kind "+strings.Join(owners, " or "))
+				report(used.String(), "declare a port of the kind "+strings.Join(owners, " or "))
 			case decides && isListed:
-				report(used, repair)
+				report(used.String(), repair)
 			}
+		}
+
+		if !decides {
+			continue
+		}
+
+		for _, used := range p.hiddenCalls(f) {
+			report(used, "declare a port, or return the text, and the driver prints it")
 		}
 	}
 
 	return findings
+}
+
+func (p goProgram) reachesOutside(imported string) bool {
+	if _, isOwn := p.ownPlace(imported); isOwn || slices.Contains(goReadsOfTheEnvironment, imported) || slices.Contains(goPackagesThatHideCalls, imported) {
+		return false
+	}
+
+	family, _, _ := strings.Cut(imported, "/")
+	if isOfTheStandardLibrary := !strings.Contains(family, "."); isOfTheStandardLibrary {
+		return !slices.Contains(goPackagesThatOnlyCompute, imported) && !slices.Contains(goPackagesThatOnlyCompute, family)
+	}
+
+	return slices.ContainsFunc(p.systemLibraries, func(library string) bool {
+		return imported == library || strings.HasPrefix(imported, library+"/")
+	})
+}
+
+func (p goProgram) hiddenCalls(f goFile) []string {
+	calls := []string{}
+	usesTemplates := slices.ContainsFunc(f.importedPaths(), func(imported string) bool { return slices.Contains(goPackagesOfTemplates, imported) })
+
+	ast.Inspect(f.tree, func(node ast.Node) bool {
+		call, isCall := node.(*ast.CallExpr)
+		if !isCall {
+			return true
+		}
+
+		switch called := call.Fun.(type) {
+		case *ast.Ident:
+			if (called.Name == "print" || called.Name == "println") && called.Obj == nil && !p.isFunction(path.Dir(f.path), called.Name) {
+				calls = append(calls, called.Name)
+			}
+		case *ast.SelectorExpr:
+			_, isOfAPackage := f.selectorOf(called)
+			if usesTemplates && !isOfAPackage && (called.Sel.Name == "ParseFiles" || called.Sel.Name == "ParseGlob") {
+				calls = append(calls, called.Sel.Name)
+			}
+		}
+
+		return true
+	})
+
+	return calls
 }
 
 func (p goProgram) checkEnvironment() []Finding {
@@ -198,7 +258,12 @@ func (p goProgram) checkEnvironment() []Finding {
 			continue
 		}
 
-		for _, used := range slices.Concat(f.importedPaths(), f.selectors()) {
+		uses := f.importedPaths()
+		for _, used := range f.selectors() {
+			uses = append(uses, used.String())
+		}
+
+		for _, used := range uses {
 			if slices.Contains(goReadsOfTheEnvironment, used) {
 				findings = append(findings, Finding{
 					Rule: "go-environment", Path: f.path,
@@ -230,7 +295,7 @@ func (p goProgram) checkHiddenUses() []Finding {
 		}
 
 		for _, imported := range f.importedPaths() {
-			if imported == "C" || imported == "unsafe" {
+			if slices.Contains(goPackagesThatHideCalls, imported) {
 				report("the import "+strconv.Quote(imported), "such code hides its calls from this check")
 			}
 		}

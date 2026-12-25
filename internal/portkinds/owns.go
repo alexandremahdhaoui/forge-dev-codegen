@@ -44,6 +44,18 @@ func CheckOwns(language string, names []string) error {
 	return nil
 }
 
+func (t Table) SystemLibraries(language string) []string {
+	libraries := map[string]bool{}
+
+	for _, kind := range t.kinds {
+		for _, library := range kind.languages[language].Crates["system"] {
+			libraries[library] = true
+		}
+	}
+
+	return sortedKeys(libraries)
+}
+
 func (t Table) Owners(language string) map[string][]string {
 	owners := map[string][]string{}
 

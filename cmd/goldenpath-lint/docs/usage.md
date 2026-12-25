@@ -36,9 +36,9 @@ A test may import every layer. Generated files follow the same directions.
 | Finding | Refused |
 |---|---|
 | `go-LAYER-imports-LAYER` | an import that the table above does not allow, such as `go-driver-imports-adapter` |
-| `go-import-outside-layout` | a layer that imports a handwritten package outside of the layers |
+| `go-import-outside-layout` | a layer that imports a handwritten package outside of the layers, the package beside `go.mod`, or a package below `testdata` |
 | `go-controller-builds-adapter`, `go-driver-builds-controller` | a constructor outside of main |
-| `go-outside-of-adapter` | a file, a process, the network, the clock or a random value outside of an adapter. A driver may use the network and the terminal |
+| `go-outside-of-adapter` | a file, a process, the network, the clock or a random value outside of an adapter. Controllers, types and utils may import only the packages of the standard library that compute, such as `strings` and `encoding/json`. A driver may use the network and the terminal |
 | `go-environment` | a flag or a variable of the environment outside of the generated config loader |
 | `go-hidden-use` | an import with a dot, `unsafe`, C code and `//go:linkname` |
 | `go-interface-in-types` | an interface in the types |
@@ -52,7 +52,7 @@ more rules apply to such a program.
 |---|---|
 | `go-hand-written-main` | a handwritten file in `cmd` |
 | `go-hand-written-adapter` | an adapter without a generated port |
-| `go-concrete-function` | a public name in a handwritten file of an adapter |
+| `go-concrete-function` | a public function, type, variable or constant in a handwritten file of an adapter |
 
 ## Directories of a Rust crate
 
