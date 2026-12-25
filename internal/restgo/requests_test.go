@@ -74,6 +74,10 @@ func bodyWith(length int) string {
 var contentTypes = []string{
 	"text/plain", "application/json", "application/json; charset=utf-8", "APPLICATION/JSON", "application/problem+json", "application/jsonx", "json", "", "text/json",
 	"application/json;", "application/json, text/plain", "application/json; charset=\"utf-8\"", "é",
+	"application/json ;x=1", "application/+json", "application/++json", "application/json+", "application/json+a", "application/json+a+b", "application/a+b+JSON", "application/a+json+b", "text/a+json",
+	"application/json;a=\"b\\\"c\"", "application/json;a=\"\"", "application/json;a=\"\"\"", "application/json;a=\" b;c\"  ; d=e", "application/json;a=\"b\" c", "application/json;a=\"b", "application/json;a=\"b\tc\"",
+	"application/json; charset=utf-8; charset=ascii", "application/json;a=b;A=c", "application/json;a=", "application/json;a=;b=c", "application/json;=a", "application/json;a", "application/json;;",
+	"application/json;  a=b;", "application/json;a=b ;c=d", "application/json;a = b", "application/json;\ta=b", "application/json;a=b\"c\"", "application/json/a", "application/js on", "/json", "application/",
 }
 
 var targets = []string{
@@ -86,7 +90,7 @@ var targets = []string{
 	"/players/0001?cursor=abc&page=1", "/players/0001?cursor=abc&page=-1", "/players/0001?cursor=abc&page=%2B7", "/players/0001?cursor=abc&page=+7", "/players/0001?cursor=abc&page=007",
 	"/players/0001?cursor=abc&page=2147483648", "/players/0001?cursor=abc&page=9223372036854775808", "/players/0001?cursor=abc&page=1.0", "/players/0001?cursor=abc&page=", "/players/0001?cursor=abc&page=1_0",
 	"/players/0001?cursor=abc&page=-0", "/players/0001?cursor=a&page=x", "/players/x?cursor=a&page=-1", "/players/0001?cursor=abc&visitor=0b7c6a52-94de-4e0f-9c3b-0123456789ab", "/players/0001?cursor=abc&visitor=x",
-	"/players/x?cursor=a&visitor=x",
+	"/players/x?cursor=a&visitor=x", "/players/0001?cursor=abc#x", "/players/0001?cursor=abc%23x", "/players/0001#?cursor=abc", "/players/0001%23?cursor=abc", "/players/#0001?cursor=abc",
 }
 
 var traces = []string{
@@ -212,6 +216,10 @@ func requestsForNotes() []string {
 		request("GET", "/authors/guest/notes?limit=x", ""),
 		request("GET", "/authors/guest/notes?after=guest-one&limit=1", ""),
 		request("GET", "/authors/nobody/notes", ""),
+		request("GET", "/authors//notes", ""),
+		request("POST", "/authors//notes", ""),
+		request("GET", "/authors///notes", ""),
+		request("OPTIONS", "*", ""),
 		request("DELETE", "/notes/guest-one", ""),
 		request("DELETE", "/notes/guest-one", ""),
 		request("PUT", "/notes/guest-one", ""),
