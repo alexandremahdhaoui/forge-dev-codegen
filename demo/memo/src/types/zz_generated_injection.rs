@@ -182,10 +182,16 @@ impl<F: Future> Future for Carried<F> {
     type Output = F::Output;
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<F::Output> {
-        let before = keep(self.wish.clone());
-        let answer = self.future.as_mut().poll(context);
-        keep(before);
+        let _back = PutBack(keep(self.wish.clone()));
 
-        answer
+        self.future.as_mut().poll(context)
+    }
+}
+
+struct PutBack(Option<Arc<Wish>>);
+
+impl Drop for PutBack {
+    fn drop(&mut self) {
+        keep(self.0.take());
     }
 }

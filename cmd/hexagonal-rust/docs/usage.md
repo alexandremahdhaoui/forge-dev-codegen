@@ -628,8 +628,16 @@ decides.
 | port with a name and a kind, such as `verifyToken` or `readClock` | `refused` |
 
 The program refuses a wish with a mistake before the controller runs, and names
-the calls or the errors that exist. A server answers 400, and a command ends with
-exit code 1. A wish does not reach the program through gRPC, through UDP or
+the calls or the errors that exist. A server answers 400 and repeats the wrong part
+of the wish to its sender, and a command ends with exit code 1. The answer to a
+correct wish never holds the `id`. The log of the server names the `id` for the
+error `failure`, except for the source of a token.
+
+A `delay` stops one thread of the server, as a slow database does. Other requests
+on that thread wait too, and a server with one processor stands still during the
+pause.
+
+A wish does not reach the program through gRPC, through UDP or
 through a driver written by hand. The layer cannot follow a controller into a
 thread that the controller starts.
 

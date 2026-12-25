@@ -181,9 +181,10 @@ func TestTwoRequestsOnOneThreadKeepTheirOwnWishes(t *testing.T) {
 Pending, after it None
 Ready((Some("tea"), Some("tea"))), after it None
 Ready((Some("bread"), Some("bread"))), after it None
+panic true, after it None
 `
 
-	out, err := exec.CommandContext(t.Context(), filepath.Join(programsOfMemo(t), "examples", "two_requests")).CombinedOutput()
+	out, err := exec.CommandContext(t.Context(), filepath.Join(programsOfMemo(t), "examples", "two_requests")).Output()
 	if err != nil || string(out) != want {
 		t.Errorf("the two requests give %v\n%s\nwant\n%s", err, out, want)
 	}

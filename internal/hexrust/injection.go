@@ -31,6 +31,7 @@ import (
 const (
 	injectionModule = "injection"
 	injectErrorsKey = "inject_errors"
+	injectedText    = "a test injects this error"
 )
 
 type injectedPort struct {
@@ -56,6 +57,14 @@ type injectedError struct {
 }
 
 func (m injectedMethod) Name() string { return surface.Camel(strings.TrimPrefix(m.Ident, "r#")) }
+
+func (m injectedMethod) Source() string {
+	if strings.Contains(m.Failure, "Box::new(source)") {
+		return "source"
+	}
+
+	return "_"
+}
 
 func (m injectedMethod) Passes() string {
 	names := []string{}
@@ -197,7 +206,7 @@ func (v clientView) injected(portModule string) injectedPort {
 
 	for _, method := range v.Methods {
 		m := injectedMethod{Ident: method.Ident, Takes: "request: " + method.Request, Answers: method.Reply}
-		fields := " { " + owned("operation", m.Name()) + ", message: source.to_string()"
+		fields := " { " + owned("operation", m.Name()) + ", " + owned("message", injectedText)
 		m.Failure = v.Trait + "Error::" + v.Runtime.Variant + fields + ", source: Some(Box::new(source)) }"
 
 		for _, member := range v.Taxonomy {
@@ -221,7 +230,7 @@ func injectedKind(port portkinds.Port) injectedPort {
 	for _, method := range methods {
 		p.Methods = append(p.Methods, injectedMethod{
 			Ident: method.Name, Takes: method.Args, Answers: method.Answers, Failure: boxed(port.Error+"::Call", owned("method", method.Name)),
-			Others: []injectedError{{Name: "refused", Rust: port.Error + "::Refused { " + owned("method", method.Name) + ", reason: source.to_string() }"}},
+			Others: []injectedError{{Name: "refused", Rust: port.Error + "::Refused { " + owned("method", method.Name) + ", " + owned("reason", injectedText) + " }"}},
 		})
 	}
 
@@ -251,7 +260,7 @@ func injectedTokenSource() injectedPort {
 	return injectedPort{
 		Trait:   trait,
 		Uses:    []string{crateports.TokenSourceModule + "::{" + trait + ", " + trait + "Error}"},
-		Methods: []injectedMethod{{Ident: "token", Answers: "String", Failure: trait + "Error::Unavailable { reason: source.to_string() }"}},
+		Methods: []injectedMethod{{Ident: "token", Answers: "String", Failure: trait + "Error::Unavailable { " + owned("reason", injectedText) + " }"}},
 	}
 }
 
@@ -298,7 +307,7 @@ impl {{ .Trait }} for {{ .Trait }}Injected {
                 _ => {{ .Failure }},
             },
 {{- else }}
-            |_, source| {{ .Failure }},
+            |_, {{ .Source }}| {{ .Failure }},
 {{- end }}
         )
     }
@@ -477,11 +486,17 @@ impl<F: Future> Future for Carried<F> {
     type Output = F::Output;
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<F::Output> {
-        let before = keep(self.wish.clone());
-        let answer = self.future.as_mut().poll(context);
-        keep(before);
+        let _back = PutBack(keep(self.wish.clone()));
 
-        answer
+        self.future.as_mut().poll(context)
+    }
+}
+
+struct PutBack(Option<Arc<Wish>>);
+
+impl Drop for PutBack {
+    fn drop(&mut self) {
+        keep(self.0.take());
     }
 }
 {{ end -}}

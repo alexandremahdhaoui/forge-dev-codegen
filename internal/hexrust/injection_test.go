@@ -54,6 +54,46 @@ func TestEachPortThatCanFailNamesItsCallsAndItsErrors(t *testing.T) {
 	}
 }
 
+func TestNoTextOfAnInjectedErrorHoldsTheWish(t *testing.T) {
+	root := copyOfTheProgram(t)
+	programtest.Set(t, root, clientFile, "provides adapters 0 ports", "- TokenSource")
+	programtest.Write(t, root, clientFile, programtest.Read(t, root, clientFile)+`
+    - name: fixed_token
+      type: FixedToken
+      module: adapter::identity_client
+      implements: TokenSource
+`)
+
+	files, err := generate(t, root, cellsOfTheProgram...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	layers := 0
+
+	for path, content := range files {
+		if !strings.HasSuffix(path, "_injected.rs") {
+			continue
+		}
+
+		layers++
+
+		if strings.Contains(content, "source.to_string()") {
+			t.Errorf("%s writes the wish into a text that a server can send", path)
+		}
+	}
+
+	for _, port := range []string{"ticket_verifier", "token_source"} {
+		if want := `reason: "a test injects this error".to_string()`; !strings.Contains(files["src/adapter/zz_generated_"+port+"_injected.rs"], want) {
+			t.Errorf("the layer of %s needs %s", port, want)
+		}
+	}
+
+	if layers != 7 {
+		t.Errorf("the program has %d layers, want 7", layers)
+	}
+}
+
 func TestAProgramWithoutTheKeyHoldsNoTraceOfTheInjection(t *testing.T) {
 	root := copyOfTheProgram(t)
 	programtest.Set(t, root, wiringFile, "injectErrors", "")
