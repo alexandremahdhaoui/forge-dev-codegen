@@ -16,7 +16,7 @@
 
 use crate::adapter::read_file;
 use crate::port::menu_reads::MenuReads;
-use crate::port::failure::ReadError;
+use crate::port::failure::Cause;
 use crate::types::menu_ports::MenuSettings;
 use crate::types::run::{FileContent, ReadFile};
 
@@ -31,10 +31,7 @@ impl MenuReadsSystem {
 }
 
 impl MenuReads for MenuReadsSystem {
-    fn read_file_in_menu_dir(&self, request: ReadFile) -> Result<Option<FileContent>, ReadError> {
-        read_file::read(&self.settings.menu_dir, &request).map_err(|source| ReadError {
-            function: "read_file_in_menu_dir".to_string(),
-            source,
-        })
+    fn read_file_in_menu_dir(&self, request: ReadFile) -> Result<Option<FileContent>, Cause> {
+        read_file::read(&self.settings.menu_dir, &request)
     }
 }

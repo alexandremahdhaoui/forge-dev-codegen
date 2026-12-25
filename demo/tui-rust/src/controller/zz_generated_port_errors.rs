@@ -16,4 +16,4 @@
 
 use crate::controller::PortError;
 
-impl PortError for crate::port::failure::ReadError {}
+impl PortError for crate::port::failure::Cause {}
