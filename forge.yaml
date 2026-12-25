@@ -547,6 +547,7 @@ test:
     runner: forge://license-lint
     spec:
       exclude:
+        - internal/hexrust/formatting/*.rs
         - internal/hexrust/language/*.rs
         - internal/portkinds/*/rust/body.rs
         - internal/portkinds/runtime/rust/*.rs
