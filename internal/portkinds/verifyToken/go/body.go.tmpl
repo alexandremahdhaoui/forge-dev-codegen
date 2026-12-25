@@ -124,13 +124,21 @@ type jwks struct {
 
 	lock      sync.Mutex
 	keys      map[string]webKey
-	expires   time.Time
+	failure   error
 	nextFetch time.Time
 }
 
 func NewJwks(_ context.Context, config JwksConfig) ({{ .Port.Name }}, error) {
 	return &jwks{config: config, client: &http.Client{Timeout: longestFetch}}, nil
 }
+
+type outage struct{ cause error }
+
+func (o *outage) Error() string { return o.Unavailable() + ": " + o.cause.Error() }
+
+func (o *outage) Unwrap() error { return o.cause }
+
+func (*outage) Unavailable() string { return "the login server is not available, try again" }
 
 func refused(format string, values ...any) error {
 	return &{{ .Port.Error }}{Method: "verify", Refusal: fmt.Sprintf(format, values...)}
@@ -318,32 +326,26 @@ func (p *jwks) key(ctx context.Context, kid string) (webKey, error) {
 
 	if !time.Now().Before(p.nextFetch) {
 		keys, lifetime, err := p.fetch(context.WithoutCancel(ctx))
-		if err != nil {
-			p.nextFetch = time.Now().Add(pauseBetweenFetches)
+		p.keys, p.failure = keys, err
+		p.nextFetch = time.Now().Add(max(lifetime, pauseBetweenFetches))
+	}
 
-			return webKey{}, &{{ .Port.Error }}{Method: "verify", Cause: err}
-		}
-
-		p.keys, p.expires = keys, time.Now().Add(lifetime)
-		p.nextFetch = p.expires
+	if p.failure != nil {
+		return webKey{}, &{{ .Port.Error }}{Method: "verify", Cause: &outage{cause: p.failure}}
 	}
 
 	key, isKnown := p.keys[kid]
-
-	switch {
-	case !isKnown:
+	if !isKnown {
 		return key, refused("no published key carries the key id %q", kid)
-	case !time.Now().Before(p.expires):
-		return key, refused("the key id %q names no key the verifier trusts now", kid)
-	default:
-		return key, nil
 	}
+
+	return key, nil
 }
 
 func (p *jwks) fetch(ctx context.Context) (map[string]webKey, time.Duration, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.config.Url, http.NoBody)
 	if err != nil {
-		return nil, 0, fmt.Errorf("fetching the key set: %w", err)
+		return nil, 0, errors.New("fetching the key set: the configured address is no valid URL")
 	}
 
 	response, err := p.client.Do(request)
@@ -354,7 +356,7 @@ func (p *jwks) fetch(ctx context.Context) (map[string]webKey, time.Duration, err
 	defer func() { _ = response.Body.Close() }()
 
 	if response.StatusCode >= http.StatusBadRequest {
-		return nil, 0, fmt.Errorf("fetching the key set from %s: status %s", p.config.Url, response.Status)
+		return nil, 0, fmt.Errorf("fetching the key set from %s: status %s", request.URL.Redacted(), response.Status)
 	}
 
 	body, err := io.ReadAll(http.MaxBytesReader(nil, response.Body, longestKeySet))
@@ -381,7 +383,7 @@ func (p *jwks) fetch(ctx context.Context) (map[string]webKey, time.Duration, err
 		}
 	}
 
-	return keys, max(maxAgeOf(response.Header), pauseBetweenFetches), nil
+	return keys, maxAgeOf(response.Header), nil
 }
 
 func maxAgeOf(header http.Header) time.Duration {

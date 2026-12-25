@@ -30,6 +30,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -41,7 +42,8 @@ const (
 	audience = "players.example.org"
 	issuer   = "https://accounts.google.com"
 
-	pauseBetweenFetches = time.Minute
+	pauseBetweenFetches = 15 * time.Second
+	passwordOfTheKeys   = "only-the-login-server-knows"
 )
 
 var textOfALibrary = regexp.MustCompile(`(reading the token header|reading the token claims|reading the key \\+".*?\\+"|names the algorithm|verifying the token against the key).*`)
@@ -231,15 +233,29 @@ func startWithKeys(t *testing.T, set *keySet, programs ...*program) {
 	server := httptest.NewServer(set)
 	t.Cleanup(server.Close)
 
+	startWithAddress(t, strings.Replace(server.URL, "://", "://reader:"+passwordOfTheKeys+"@", 1), programs...)
+}
+
+func startWithAddress(t *testing.T, address string, programs ...*program) {
+	t.Helper()
+
 	for _, p := range programs {
-		p.start(t, "--google-verifier-jwks-url="+server.URL+"/"+p.language)
+		p.start(t, "--google-verifier-jwks-url="+address+"/"+p.language)
+
+		printed := p.stderr
+
+		t.Cleanup(func() {
+			if text := string(must(os.ReadFile(printed))); strings.Contains(text, passwordOfTheKeys) {
+				t.Errorf("%s prints the password of the login server: %s", p.language, shorten(text))
+			}
+		})
 	}
 }
 
 func compareTokens(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
-	const accepted, refused, failed = "200 ", "401 ", "500 "
+	const accepted, refused, failed = "200 ", "401 ", `503 "{\"type\":\"unavailable\",\"message\":\"the login server is not available, try again\"}"`
 
 	key := must(rsa.GenerateKey(rand.Reader, 2048))
 	other := must(rsa.GenerateKey(rand.Reader, 2048))
@@ -375,9 +391,19 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 		rotated.play(t, &otherGo, &otherRust, []step{{"a token of the new key after the pause", unknown, accepted}, {"a token of the withdrawn key", good, refused}})
 		set.play(t, inGo, inRust, []step{
 			{"the first token after the pause", good, failed},
-			{"the second token after the pause", good, refused},
-			{"an unknown key id after the pause", unknown, refused},
+			{"the second token after the pause", good, failed},
+			{"an unknown key id after the pause", unknown, failed},
+			{"no token after the pause", "", refused},
 		})
+		set.change(http.StatusOK, listed)
+
+		time.Sleep(pauseBetweenFetches + time.Second)
+		set.play(t, inGo, inRust, []step{{"a token when the login server is back", good, accepted}, {"an unknown key id when the login server is back", unknown, refused}})
+	})
+
+	t.Run("an address that is no URL", func(t *testing.T) {
+		startWithAddress(t, "http://reader:"+passwordOfTheKeys+"@[", inGo, inRust)
+		(&keySet{fetches: map[string]int{}}).play(t, inGo, inRust, []step{{"a token", good, failed}, {"another token", good, failed}})
 	})
 
 	for _, maxAge := range []string{"max-age=0", "max-age=1", "max-age=18446744073709551615", "max-age=18446744073709551616"} {
@@ -435,7 +461,7 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 
 			set := &keySet{status: http.StatusOK, body: body}
 			startWithKeys(t, set, inGo, inRust)
-			set.play(t, inGo, inRust, []step{{"a token", good, want}, {"another token", good, refused}})
+			set.play(t, inGo, inRust, []step{{"a token", good, want}, {"another token", good, want}})
 		})
 	}
 }

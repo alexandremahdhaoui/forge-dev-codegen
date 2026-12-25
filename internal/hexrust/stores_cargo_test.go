@@ -105,6 +105,7 @@ func TestTheStoresKeepTheirContractInSqliteAndInMemory(t *testing.T) {
 
 	root := copyOf(t, stores)
 	generateInto(t, root, "driver/idle")
+	programtest.Change(t, root, "src/adapter/zz_generated_google_verifier_jwks.rs", "PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(60)", "PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(5)")
 	numbers := randomNumbers(t, root)
 
 	out, err := cargo(t, root, "test")
