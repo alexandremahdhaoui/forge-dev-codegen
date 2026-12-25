@@ -380,6 +380,8 @@ func (w *writer) addStores() error {
 			return err
 		}
 
+		w.injectInto(v.injected())
+
 		consumed := []string{}
 		if store.Publishes != nil {
 			consumed = append(consumed, store.Publishes.Port())
@@ -440,6 +442,8 @@ func (w *writer) addFeed(feed controllers.Feed) error {
 	if err := w.provide(cellmanifest.Port{Trait: v.Port, Module: "port::" + v.PortSnake}); err != nil {
 		return err
 	}
+
+	w.injectInto(v.injected())
 
 	for _, kind := range feed.Adapters {
 		name := v.Snake + "_" + kind + "_feed"

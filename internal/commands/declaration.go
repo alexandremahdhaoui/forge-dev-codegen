@@ -31,8 +31,9 @@ import (
 )
 
 const (
-	cellConfigFile = "forge-dev.yaml"
-	cellKind       = "cli"
+	cellConfigFile    = "forge-dev.yaml"
+	cellKind          = "cli"
+	fileOfTheCommands = "cli.yaml"
 )
 
 type declaration struct {
@@ -97,8 +98,9 @@ type Declaration struct {
 	KeepsRecord bool
 	Loader      []configgen.Key
 
-	ports portkinds.CommandPorts
-	spec  spec
+	ports           portkinds.CommandPorts
+	spec            spec
+	pathsOfAdapters map[string]string
 }
 
 func (d Declaration) ExitCodeWhenPrinted(command string) int {
@@ -148,11 +150,11 @@ func (d Declaration) AddedByTheWiring(command cellmanifest.Command) []configgen.
 }
 
 func (d Declaration) IsPlace(parameter string) bool {
-	return cellmanifest.IsPath(d.Tool.Parameters[parameter])
+	return cellmanifest.IsPath(d.Tool.Parameters[parameter]) || d.pathsOfAdapters[parameter] != ""
 }
 
 func (d Declaration) IsDirectory(parameter string) bool {
-	return d.Tool.Parameters[parameter]["format"] == cellmanifest.FormatDirectory
+	return d.Tool.Parameters[parameter]["format"] == cellmanifest.FormatDirectory || d.pathsOfAdapters[parameter] == cellmanifest.FormatDirectory
 }
 
 func (d Declaration) IsAddedByTheGenerator(parameter string) bool {
@@ -182,12 +184,15 @@ func ReadCell(crateDir, place string) (Declaration, bool, error) {
 		Wiring struct {
 			SpecPath string `json:"specPath"`
 		} `json:"wiring"`
+		Layout struct {
+			Commands any `json:"commands"`
+		} `json:"layout"`
 	}
 	if err := yaml.Unmarshal(body, &config); err != nil {
 		return Declaration{}, false, fmt.Errorf("reading %s/%s: %w", place, cellConfigFile, err)
 	}
 
-	if config.Kind != cellKind || config.Wiring.SpecPath == "" {
+	if config.Kind != cellKind || config.Wiring.SpecPath == "" && config.Layout.Commands != nil {
 		return Declaration{}, false, nil
 	}
 
@@ -205,11 +210,21 @@ func ReadCell(crateDir, place string) (Declaration, bool, error) {
 		return Declaration{}, false, err
 	}
 
-	path := filepath.Join(place, config.Wiring.SpecPath)
+	path, doc := filepath.Join(place, cellConfigFile), []byte(nil)
 
-	doc, err := os.ReadFile(filepath.Join(crateDir, path))
+	if config.Wiring.SpecPath == "" {
+		err = RefuseUnusedFile(directory)
+	} else {
+		path = filepath.Join(place, config.Wiring.SpecPath)
+		doc, err = os.ReadFile(filepath.Join(crateDir, path))
+	}
+
 	if err != nil {
 		return Declaration{}, false, fmt.Errorf("reading the commands: %w", err)
+	}
+
+	if config.Wiring.SpecPath != "" && len(doc) == 0 {
+		return Declaration{}, false, fmt.Errorf("reading the commands: %s is empty, declare a command in the file, or delete the file and the key wiring", path)
 	}
 
 	d, err := Read(doc, config.Name, program)
@@ -225,6 +240,14 @@ func ReadCell(crateDir, place string) (Declaration, bool, error) {
 
 	d.takeTheVariablesOfTheLoader()
 
+	d.pathsOfAdapters = program.PathsOfAdapters()
+
+	for _, key := range d.Loader {
+		if d.pathsOfAdapters[key.Name] != "" {
+			d.Keys = append(d.Keys, key)
+		}
+	}
+
 	servers, err := commandsOfDrivers(crateDir)
 	d.Tool.Commands = append(d.Tool.Commands, servers...)
 
@@ -238,6 +261,14 @@ func (d Declaration) takeTheVariablesOfTheLoader() {
 			d.Keys[i].Env = d.Loader[at].Env
 		}
 	}
+}
+
+func RefuseUnusedFile(directory string) error {
+	if _, err := os.Stat(filepath.Join(directory, fileOfTheCommands)); err != nil {
+		return nil
+	}
+
+	return fmt.Errorf("%s stands in the cell and gives no command, name the file in wiring.specPath and declare a command in it, or delete the file", fileOfTheCommands)
 }
 
 func commandsOfDrivers(crateDir string) ([]cellmanifest.Command, error) {

@@ -28,6 +28,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
@@ -49,6 +50,8 @@ type Case struct {
 	Changed []Change
 	Modes   map[string]string
 	Editor  []Step
+	Steps   []StoryStep
+	Cleanup []StoryStep
 
 	exitCodeWhenPrinted int
 }
@@ -70,12 +73,14 @@ func (c Case) Succeeds() bool {
 }
 
 type declaredCase struct {
-	After  string            `json:"after"`
-	Editor []json.RawMessage `json:"editor"`
-	Expect json.RawMessage   `json:"expect"`
-	Files  map[string]any    `json:"files"`
-	Run    []string          `json:"run"`
-	Stdin  string            `json:"stdin"`
+	After   string            `json:"after"`
+	Cleanup []json.RawMessage `json:"cleanup"`
+	Editor  []json.RawMessage `json:"editor"`
+	Expect  json.RawMessage   `json:"expect"`
+	Files   map[string]any    `json:"files"`
+	Run     []string          `json:"run"`
+	Stdin   string            `json:"stdin"`
+	Steps   []json.RawMessage `json:"steps"`
 }
 
 type expectation struct {
@@ -210,14 +215,31 @@ func (defaults Defaults) caseOf(name string, raw json.RawMessage, node *document
 		return Case{}, err
 	}
 
-	if len(d.Run) == 0 {
-		return Case{}, fmt.Errorf("it has no run, run holds the command and its words")
+	if d.Steps != nil || d.Cleanup != nil {
+		return defaults.storyOf(name, d, node, tool)
 	}
 
-	c := Case{
-		Name: name, After: d.After, Run: d.Run, Stdin: d.Stdin, Given: map[string][]string{},
+	if len(d.Run) == 0 {
+		return Case{}, fmt.Errorf("it has no run and no steps, run holds the command and its words")
+	}
+
+	return defaults.runOf(name, d, node, tool)
+}
+
+func (defaults Defaults) expecting(name string, words []string, stdin string) Case {
+	return Case{
+		Name: name, Run: words, Stdin: stdin, Given: map[string][]string{},
 		Exit: defaults.Exit, Stdout: defaults.Stdout, Stderr: defaults.Stderr,
 	}
+}
+
+func (defaults Defaults) runOf(name string, d declaredCase, node *document.Node, tool commands.Declaration) (Case, error) {
+	if len(tool.Tool.Commands) == 0 {
+		return Case{}, fmt.Errorf("run starts a command, and the project of this file has no commands in %s or in %s", goldenpath.CommandsOfRust, goldenpath.CommandsOfGo)
+	}
+
+	c := defaults.expecting(name, d.Run, d.Stdin)
+	c.After = d.After
 
 	if d.Editor != nil {
 		c.Exit, c.Stdout = 0, ""
@@ -588,6 +610,10 @@ func checkOrder(c Case, cases []Case) error {
 		at := slices.IndexFunc(cases, func(o Case) bool { return o.Name == next })
 		if at == -1 {
 			return fmt.Errorf("after names %q, which is no case", next)
+		}
+
+		if cases[at].IsAStory() {
+			return fmt.Errorf("after names %q, which is a story, so write the step into the story", next)
 		}
 
 		seen = append(seen, next)

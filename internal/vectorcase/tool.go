@@ -15,11 +15,16 @@
 package vectorcase
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 )
 
 type Place struct {
@@ -40,6 +45,16 @@ func ToolOf(rootDir, place string) (commands.Declaration, error) {
 	}
 
 	return tool, nil
+}
+
+func ToolOfAStage(rootDir string) (commands.Declaration, error) {
+	for _, place := range []string{goldenpath.CommandsOfGo, goldenpath.CommandsOfRust} {
+		if _, err := os.Stat(filepath.Join(rootDir, place)); !errors.Is(err, fs.ErrNotExist) {
+			return ToolOf(rootDir, place)
+		}
+	}
+
+	return commands.Declaration{}, nil
 }
 
 func PlacesOf(tool commands.Declaration) (places []Place, stateDir string) {

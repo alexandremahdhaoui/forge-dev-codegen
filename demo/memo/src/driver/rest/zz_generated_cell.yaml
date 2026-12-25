@@ -31,4 +31,5 @@ provides:
     protocol: TCP
     traces: true
     type: HttpDriver
+    wraps: true
 version: "1"

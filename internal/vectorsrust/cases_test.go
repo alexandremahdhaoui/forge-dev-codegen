@@ -182,6 +182,15 @@ func TestCasesThatNothingWouldRunAreRefusedByName(t *testing.T) {
 	}
 }
 
+func TestAStoryIsRefusedByTheGeneratedProgramAndNamesTheRunner(t *testing.T) {
+	const story = "ping_twice:\n  steps:\n    - run:\n        - ping\n      expect:\n        stdout: \"a\\n\"\n"
+
+	const want = `line 1: case "ping_twice": only the runner e2e-test-runner plays steps, so use this runner for the stage and remove the cell e2e`
+	if _, _, err := casesOf(t, story, nil); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got  %v\nwant %s", err, want)
+	}
+}
+
 func TestTheCasesOfAToolWithoutARecordCompileWithoutTheAdapterOfARun(t *testing.T) {
 	rustc, err := exec.LookPath("rustc")
 	if err != nil {

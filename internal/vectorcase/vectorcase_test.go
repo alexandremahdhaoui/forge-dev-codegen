@@ -309,10 +309,10 @@ func TestARunTakesEveryFlagOfTheGeneratedLoader(t *testing.T) {
 		"--memo-sqlite-path={homeDir}/server.db": "",
 		"--memo-store=memo_memory":               "",
 		"--memo-memory-capacity=3":               "",
-		"--driver-rest=false":                    `run holds "--driver-rest=false", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
+		"--driver-rest=false":                    `run holds "--driver-rest=false", the flags of the command show are --config-file, --home-dir, --inject-errors, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
 		"friday":                                 "",
-		"--title=today":                          `run holds "--title=today", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
-		"-x":                                     `run holds "-x", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
+		"--title=today":                          `run holds "--title=today", the flags of the command show are --config-file, --home-dir, --inject-errors, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
+		"-x":                                     `run holds "-x", the flags of the command show are --config-file, --home-dir, --inject-errors, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
 	} {
 		_, err := vectorcase.Read([]byte("a:\n"+runOf("show, \""+flag+"\"")+fails), tool)
 		if (want == "" && err != nil) || (want != "" && (err == nil || !strings.HasSuffix(err.Error(), want))) {
@@ -347,7 +347,7 @@ func TestATextWithBracesThatNamesNoPlaceIsAccepted(t *testing.T) {
 }
 
 func TestACaseThatGeneratesNothingIsRefusedByNameAndLine(t *testing.T) {
-	const caseKeys = "the keys are after, editor, expect, files, run, stdin"
+	const caseKeys = "the keys are after, cleanup, editor, expect, files, run, stdin, steps"
 
 	edits := runOf("edit") + refuses
 
@@ -360,7 +360,7 @@ func TestACaseThatGeneratesNothingIsRefusedByNameAndLine(t *testing.T) {
 		"a name that appears twice":           {"edit_again:", "edit_starts_the_editor:", `key "edit_starts_the_editor" already set`},
 		"an unknown key":                      {"  stdin:", "  setup: a\n  stdin:", `line 8: case "edit_starts_the_editor": unknown key "setup", ` + caseKeys},
 		"an unknown key of expect":            {"    stdout:", "    errors:\n      - a\n    stdout:", `line 10: case "edit_starts_the_editor": expect: unknown key "errors", the keys are exit, files, modes, stderr, stdout`},
-		"no command":                          {edits, refuses, `line 16: case "edit_again": it has no run, run holds the command and its words`},
+		"no command":                          {edits, refuses, `line 16: case "edit_again": it has no run and no steps, run holds the command and its words`},
 		"an unknown command":                  {edits, runOf("edti") + refuses, `line 19: case "edit_again": run starts with "edti", the commands are edit`},
 		"a word that is a number":             {edits, runOf("edit, 1") + refuses, `line 20: case "edit_again": key "run[1]" holds a number, it takes a text, so put it in quotes`},
 		"an unknown flag":                     {edits, runOf("edit, --colour=red") + refuses, `line 20: case "edit_again": run holds "--colour=red", the flags of the command edit are --config-file, --editor, --force, --home-dir, --note-dir, --state-dir, --text`},

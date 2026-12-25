@@ -218,7 +218,12 @@ func GenerateCell(t *testing.T, root, name string) (map[string]string, error) {
 
 		return files, err
 	case "cli":
-		emitted, err := clirust.Generate([]byte(Read(t, cellDir, c.Wiring.SpecPath)), clirust.Options{
+		commands := ""
+		if c.Wiring.SpecPath != "" {
+			commands = Read(t, cellDir, c.Wiring.SpecPath)
+		}
+
+		emitted, err := clirust.Generate([]byte(commands), clirust.Options{
 			Tool: c.Name, Description: c.Description, SrcDir: cellDir, Layout: c.Layout,
 		})
 		for _, f := range emitted {

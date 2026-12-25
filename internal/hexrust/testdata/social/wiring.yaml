@@ -1,4 +1,6 @@
 binary: social
+injectErrors:
+  default: false
 ports:
   ChatStore:
     default: chat_sqlite

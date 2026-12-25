@@ -145,6 +145,10 @@ func generate(document []byte, opts Options) ([]File, error) {
 		return nil, wire.InLayout(fmt.Errorf("reading layout: unknown key %q, cli-go reads no key of layout", key), key)
 	}
 
+	if len(document) == 0 {
+		return nil, fmt.Errorf("reading the commands: a Go program needs a command of its own, name the file cli.yaml in wiring.specPath and declare a command in it")
+	}
+
 	root, err := rootOf(opts.SrcDir)
 	if err != nil {
 		return nil, err
