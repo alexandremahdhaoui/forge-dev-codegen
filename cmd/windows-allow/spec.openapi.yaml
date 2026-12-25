@@ -34,12 +34,15 @@ components:
           description: The repo directory whose commit names the deployed file. Defaults to the current directory.
         source:
           type: string
+          minLength: 1
           description: The built Windows exe to clear, a path relative to rootDir.
         destination:
           type: string
+          minLength: 1
           description: The directory the allowed build lands in. Env vars are expanded, so $WIN_OUTPUT_PATH works.
         name:
           type: string
+          minLength: 1
           description: The base name of the game binary. The deployed file is name-commit-hash.exe.
         attempts:
           type: integer
@@ -54,6 +57,7 @@ components:
           description: The arguments the probe runs the exe with.
         probeExpect:
           type: string
+          minLength: 1
           description: The string an allowed build prints. Its absence with Invalid argument present means the build is blocked.
         probeTimeoutSeconds:
           type: integer
