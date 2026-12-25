@@ -94,6 +94,10 @@ type spec struct {
 }
 
 func parse(doc []byte, tool string, program controllers.Spec) (spec, error) {
+	if len(doc) == 0 {
+		return spec{Tool: tool, listsAreRight: true}, nil
+	}
+
 	raw, err := yaml.YAMLToJSONStrict(doc)
 	if err != nil {
 		return spec{}, fmt.Errorf("parsing the document: %w", err)

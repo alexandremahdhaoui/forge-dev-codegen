@@ -80,6 +80,11 @@ A path starts with a parameter that has `format: directory`, such as
 and its text is the script that answers in place of the program. `{memoDir}`
 in `run` and in an expected text stands for the directory of the case.
 
+A port can also declare a program or a directory in its own `config`. The name of
+such a place is the name of the entry in `zz_generated_config_spec.yaml`, such as
+`forge_program_system_forge` for the entry `forge` of the port `ForgeProgram`
+with the adapter `system`.
+
 `run` takes the arguments of the command as words without a flag, such as
 `run: [show, friday]`. `run` also takes each flag of the command and the flags
 that `wiring.yaml` adds, such as `--memo-store` and `--sqlite-path`. A file of

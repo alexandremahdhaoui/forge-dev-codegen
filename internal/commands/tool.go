@@ -127,7 +127,7 @@ func (s *spec) addGeneral(keys []configgen.Key, own []string) ([]string, error) 
 }
 
 func toolOf(s spec, description string, keys []configgen.Key, general []string, ports portkinds.CommandPorts, program controllers.Spec) cellmanifest.Tool {
-	tool := cellmanifest.Tool{Name: s.Tool, Description: configgen.OneLine(description), Parameters: s.Properties, General: general}
+	tool := cellmanifest.Tool{Name: s.Tool, Description: configgen.OneLine(description), Parameters: s.Properties, General: general, Commands: []cellmanifest.Command{}}
 
 	for _, c := range s.Commands {
 		shown := c

@@ -44,6 +44,7 @@ var packagesOfTheGenerators = []string{
 var knownAccesses = map[string]int{
 	"internal/authzgen/combine.go: loadModule: os.ReadFile":              3,
 	"internal/commands/declaration.go: ReadCell: os.ReadFile":            2,
+	"internal/commands/declaration.go: RefuseUnusedFile: os.Stat":        1,
 	"internal/commands/declaration.go: commandsOfDrivers: filepath.Glob": 1,
 	"internal/commands/declaration.go: loaderOf: os.ReadFile":            1,
 	"internal/controllers/controllers.go: RootOf: os.Stat":               1,

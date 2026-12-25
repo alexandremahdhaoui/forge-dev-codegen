@@ -190,6 +190,10 @@ func sectionsOf(path string, source []byte) (fields, error) {
 		return nil, fmt.Errorf("reading the places in %s: %w", path, err)
 	}
 
+	if len(root.Content) == 0 {
+		return fields{}, nil
+	}
+
 	return field{path: path, value: root.Content[0]}.fields(), nil
 }
 

@@ -120,10 +120,6 @@ func (t Tool) validate(cell string) error {
 		return fmt.Errorf("cell %q provides a tool with no name", cell)
 	}
 
-	if len(t.Commands) == 0 {
-		return fmt.Errorf("tool %q in cell %q has no command", t.Name, cell)
-	}
-
 	for _, name := range sortedKeys(t.Parameters) {
 		if !parameterNamePattern.MatchString(name) {
 			return fmt.Errorf("parameter %q of tool %q is not camel case", name, t.Name)

@@ -78,6 +78,9 @@ func TestAFileWithCommandsFillsTheWholeCellAndLayoutCommandsFillOneDispatcher(t 
 			GenerateInput{WiringSpec: greetingCommands, Layout: map[string]interface{}{"cell": "cli"}, SrcDir: filepath.Join(root, "src/driver/cli")},
 			cellmanifest.FileName, true,
 		},
+		"no command": {
+			GenerateInput{Layout: map[string]interface{}{"cell": "cli"}, SrcDir: filepath.Join(root, "src/driver/cli")}, cellmanifest.FileName, true,
+		},
 		"layout.commands": {GenerateInput{Layout: layoutCommands()}, "zz_generated_cli.rs", false},
 	} {
 		t.Run(name, func(t *testing.T) {

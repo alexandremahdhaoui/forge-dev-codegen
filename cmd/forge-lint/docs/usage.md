@@ -107,7 +107,9 @@ only for the kind of file that the step opened.
 | action | `act` with the name of the action and with `opens` |
 
 A finding of the method has a rule that the server itself never uses, such as
-`price`. The server itself uses rules such as `unknown-key` and `wrong-type`.
+`price`. The server itself uses rules such as `unknown-key` and `wrong-type`. For
+a kind of file without `schema` the server itself uses only the rule
+`lint-failed`, so every other rule proves the method.
 
 A case of one command proves nothing for another command. A run of a command
 with `preview` counts for the parameters of the command that it previews. A

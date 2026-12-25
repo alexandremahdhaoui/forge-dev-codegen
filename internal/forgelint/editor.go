@@ -30,8 +30,10 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
+const ruleOfAFailedMethod = "lint-failed"
+
 var rulesOfTheServer = []string{
-	"bounds", "document", "duplicate-key", "lint-failed", "missing-key", "pattern", "syntax",
+	"bounds", "document", "duplicate-key", "missing-key", "pattern", "syntax",
 	"unknown-engine", "unknown-key", "unknown-name", "unknown-value", "wrong-type",
 }
 
@@ -150,16 +152,20 @@ func provesEvent(event string, kind lsprust.FileKind, s vectorcase.Step) bool {
 	case lsprust.MatchEvent:
 		return opens && !kind.Fits(s.File)
 	case lsprust.LintEvent:
-		return (opens || s.Action == vectorcase.ActionChange) && hasFindingOfTheTool(s)
+		return (opens || s.Action == vectorcase.ActionChange) && hasFindingOfTheTool(kind, s)
 	case lsprust.LintOnSaveEvent:
-		return saves && hasFindingOfTheTool(s)
+		return saves && hasFindingOfTheTool(kind, s)
 	default:
 		return len(s.Offers) > 0 || len(s.Targets) > 0 || slices.ContainsFunc(s.Findings, func(f string) bool { return ruleOf(f) == "unknown-name" })
 	}
 }
 
-func hasFindingOfTheTool(s vectorcase.Step) bool {
-	return slices.ContainsFunc(s.Findings, func(f string) bool { return !slices.Contains(rulesOfTheServer, ruleOf(f)) })
+func hasFindingOfTheTool(kind lsprust.FileKind, s vectorcase.Step) bool {
+	return slices.ContainsFunc(s.Findings, func(f string) bool {
+		rule := ruleOf(f)
+
+		return rule != ruleOfAFailedMethod && (!kind.HasSchema || !slices.Contains(rulesOfTheServer, rule))
+	})
 }
 
 func ruleOf(finding string) string {
