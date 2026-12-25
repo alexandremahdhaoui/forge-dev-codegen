@@ -43,29 +43,78 @@ commands:
       - title
     calls: Note.show
     print: "{title} is {mood}"
-    tool: true
+    mcp:
+      enabled: true
+      readOnly: true
+  write:
+    description: Write a note
+    parameters:
+      - text
+    arguments:
+      - title
+    calls: Note.write
+    mcp:
+      enabled: true
+      readOnly: false
 ```
 
 `cli.yaml` names no language, so Rust and Go read the same keys. The guide of
-`cli-rust-clap` explains each key. The key `tool` has Go code only. The key
-`formatting` has Rust code only, and `cli-go` refuses `formatting` by name.
+`cli-rust-clap` explains each key. The value `enabled: true` below `mcp` has Go
+code only. The key `formatting` has Rust code only, and `cli-go` refuses
+`formatting` by name.
 
 ## Tools for agents
 
-A command with `tool: true` is a command and a tool. An agent starts the
-program with the flag `--mcp` and calls the tool through the protocol MCP. The
-tool has the name, the description and the parameters of the command.
+A command with `enabled: true` below the key `mcp` is a command and a tool. An
+agent such as Claude Code starts the program with the flag `--mcp` and calls the
+tool through the protocol MCP, the Model Context Protocol. The tool has the
+name, the description and the parameters of the command.
+
+| Key below `mcp` | Meaning |
+|---|---|
+| `enabled` | `true` when an agent may call the command |
+| `readOnly` | `true` when the command changes nothing |
+
+Both keys are required, and `mcp` holds no other key. The generator refuses
+`readOnly: true` on a command whose method carries `changes: true`.
+
+An agent also reads three hints about each tool. The generator works out the
+hints from the ports of the controller, and an unknown port gives the careful
+value.
+
+| Hint | The careful value | Another value |
+|---|---|---|
+| `destructiveHint` | `true` | `false` when no port of the command can replace or delete something |
+| `openWorldHint` | `true` | `false` when no port of the command leaves the machine or starts another program |
+| `idempotentHint` | `false` | `true` when every port writes only a complete file, so a second call changes nothing more |
+
+A command with `readOnly: true` always gives `destructiveHint: false` and
+`idempotentHint: true`. The generator sees `changes: true`, and the generator
+does not see if a method writes a row into a store or calls another server that
+changes something. The person who writes `readOnly: true` promises both.
 
 - The input of the tool goes through the config loader of the command, so an
   agent and a person get the same checks.
 - The answer holds every field of the answer of the method. A list stands below
   the key `items`. A secret field answers the text `hidden`.
 - An error of the command is an error of the tool.
-- A command that changes something cannot carry `tool`, because an agent cannot
-  answer the question behind the list of changes.
-- A command with a secret parameter cannot carry `tool`, because the agent would
-  have to know the secret. A secret below `settings` is fine, and the answer and
-  the error of the tool show the text `hidden` in place of the secret.
+- A tool that changes something performs the changes at once and asks no
+  question. The permissions of the agent decide if the agent may call the tool.
+  The answer holds each change below the key `changes`, with the same text as in
+  the terminal. The key `warnings` holds each file that an earlier or a failed
+  run kept. The error of a run that stopped in the middle also holds the list of
+  changes. An error that begins with `Nothing changed` holds no list.
+- Two changes at the same time do not wait long for each other. The second one can
+  answer `Nothing changed: another run is active`, and the agent can call the tool
+  again.
+- A command with `preview` answers the same list and changes nothing.
+- The input of a tool never names a secret parameter. The program reads the
+  secret from its variable or from the config file, and a missing secret gives
+  an error with the name of the variable. Every answer and every error show the
+  text `hidden` in place of the secret.
+- A program that a tool starts prints to the error output, because the normal
+  output belongs to the protocol. The generated code does not hide a secret that
+  a started program prints.
 - The program needs the library `github.com/modelcontextprotocol/go-sdk` in
   `go.mod`. The generator names the library when the line is missing.
 

@@ -39,7 +39,7 @@ type Command struct {
 	Calls       string   `json:"calls,omitempty" yaml:"calls,omitempty"`
 	Changes     bool     `json:"changes,omitempty" yaml:"changes,omitempty"`
 	Preview     string   `json:"preview,omitempty" yaml:"preview,omitempty"`
-	Tool        bool     `json:"tool,omitempty" yaml:"tool,omitempty"`
+	MCP         bool     `json:"mcp,omitempty" yaml:"mcp,omitempty"`
 
 	Formatting *Formatting `json:"formatting,omitempty" yaml:"formatting,omitempty"`
 }

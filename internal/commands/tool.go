@@ -118,7 +118,6 @@ func (s *spec) addGeneral(keys []configgen.Key, own []string) ([]string, error) 
 		for i, c := range s.Commands {
 			if c.Preview == "" {
 				s.Commands[i].Listed = append(c.Listed, key.Name)
-				mistakes = append(mistakes, inCommand(c.Name, s.checkSecret(c, key.Name), "tool"))
 			}
 		}
 	}
@@ -141,7 +140,8 @@ func toolOf(s spec, description string, keys []configgen.Key, general []string, 
 		}
 
 		entry := cellmanifest.Command{
-			Name: c.Name, Description: c.Description, Parameters: configgen.ClosureOfACommand(keys, wanted), Arguments: shown.Arguments, Preview: c.Preview, Tool: c.Tool,
+			Name: c.Name, Description: c.Description, Parameters: configgen.ClosureOfACommand(keys, wanted), Arguments: shown.Arguments, Preview: c.Preview,
+			MCP: c.MCP != nil && c.MCP.Enabled,
 		}
 
 		if c.Preview == "" {

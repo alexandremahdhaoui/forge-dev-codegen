@@ -71,29 +71,35 @@ type view struct {
 	Module   string
 	Types    string
 	Changes  bool
-	HasTools bool
 	Commands []commandView
+	Tools    []toolView
 	Answers  []answerView
 
 	ReadsTypes bool
 	Imports    []string
 }
 
-type commandView struct {
+type toolView struct {
 	Name        string
 	Description string
 	Pascal      string
-	Package     string
-	Method      string
-	Input       string
-	Answer      string
-	Line        string
-	Values      []string
-	IsList      bool
-	ExitCode    int
-	IsTool      bool
 	Schema      string
-	Conversion  string
+	MCP         commands.MCP
+}
+
+type commandView struct {
+	Name       string
+	Pascal     string
+	Package    string
+	Method     string
+	Input      string
+	Answer     string
+	Line       string
+	Values     []string
+	IsList     bool
+	ExitCode   int
+	IsTool     bool
+	Conversion string
 }
 
 type answerView struct {
@@ -168,8 +174,8 @@ func generate(document []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	if v.HasTools {
-		if err := gomodule.CheckLibraries(root, "a command with the key tool", libraryOfMCP); err != nil {
+	if len(v.Tools) > 0 {
+		if err := gomodule.CheckLibraries(root, "a command with the key mcp", libraryOfMCP); err != nil {
 			return nil, err
 		}
 	}
@@ -197,6 +203,10 @@ func viewOf(declared []commands.Command, tool cellmanifest.Tool, program control
 	imports := map[string]bool{}
 
 	for _, c := range declared {
+		if err := v.addTool(c, declared, tool); err != nil {
+			return view{}, err
+		}
+
 		if c.Preview != "" || c.Method.Changes {
 			continue
 		}
@@ -208,8 +218,8 @@ func viewOf(declared []commands.Command, tool cellmanifest.Tool, program control
 		}
 
 		command := commandView{
-			Name: c.Name, Description: c.Description, Pascal: goname.Exported(c.Name),
-			Package: goname.Word(c.Controller.Name) + "controller", Method: goname.Exported(c.Method.Name), ExitCode: c.ExitCode, IsTool: c.Tool,
+			Name: c.Name, Pascal: goname.Exported(c.Name), Package: goname.Word(c.Controller.Name) + "controller",
+			Method: goname.Exported(c.Method.Name), ExitCode: c.ExitCode, IsTool: isTool(c),
 		}
 		imports[module+"/internal/controller/"+command.Package] = true
 
@@ -227,20 +237,9 @@ func viewOf(declared []commands.Command, tool cellmanifest.Tool, program control
 			}
 		}
 
-		if c.Tool {
-			v.HasTools = true
-
-			schema, err := schemaOf(c, tool)
-			if err != nil {
-				return view{}, err
-			}
-
-			command.Schema = schema
-
-			if c.Method.Answer != nil {
-				command.Answer = c.Method.Answer.String()
-				command.Conversion = answers.convert("answer", *c.Method.Answer)
-			}
+		if command.IsTool && c.Method.Answer != nil {
+			command.Answer = c.Method.Answer.String()
+			command.Conversion = answers.convert("answer", *c.Method.Answer)
 		}
 
 		v.Commands = append(v.Commands, command)
@@ -251,6 +250,31 @@ func viewOf(declared []commands.Command, tool cellmanifest.Tool, program control
 	v.Imports = slices.Sorted(maps.Keys(imports))
 
 	return v, nil
+}
+
+func isTool(c commands.Command) bool { return c.MCP != nil && c.MCP.Enabled }
+
+func (v *view) addTool(c commands.Command, declared []commands.Command, tool cellmanifest.Tool) error {
+	if !isTool(c) {
+		return nil
+	}
+
+	called := c
+
+	for _, other := range declared {
+		if other.Name == c.Preview {
+			called = other
+		}
+	}
+
+	schema, err := schemaOf(called, tool)
+	if err != nil {
+		return err
+	}
+
+	v.Tools = append(v.Tools, toolView{Name: c.Name, Description: c.Description, Pascal: goname.Exported(c.Name), Schema: schema, MCP: *c.MCP})
+
+	return nil
 }
 
 func goFormat(format string) string {
@@ -267,6 +291,10 @@ func schemaOf(c commands.Command, tool cellmanifest.Tool) (string, error) {
 
 	for _, name := range c.Listed {
 		parameter := tool.Parameters[name]
+		if parameter["x-secret"] == true {
+			continue
+		}
+
 		property := map[string]any{"x-flag": hexrust.FlagName(name)}
 
 		for _, key := range []string{"additionalProperties", "default", "description", "enum", "items", "minLength", "type"} {
@@ -307,7 +335,7 @@ func emit(v view, tool cellmanifest.Tool) ([]File, error) {
 		names = append(names, "changes", "shown_change")
 	}
 
-	if v.HasTools {
+	if len(v.Tools) > 0 {
 		names = append(names, "tools")
 	}
 

@@ -468,7 +468,9 @@ only the names of the variables.
 - a parameter `homeDir` without `x-env: HOME`
 - an argument that the path of the config file depends on
 - the command names `serve` and `help`
-- the key `tool`, because only the Go generator `cli-go` writes tools for agents
+- `enabled: true` below the key `mcp`, because only the Go generator `cli-go`
+  writes tools for agents. The guide of `cli-go` explains the key
+- `readOnly: true` below `mcp` on a command that changes something
 
 ## A dispatcher
 
