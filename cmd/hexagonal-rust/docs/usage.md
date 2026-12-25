@@ -186,7 +186,8 @@ A store never keeps a field with `x-secret`. The store keeps the SHA-256 digest
 of the field, which needs the crate `aws-lc-rs`.
 
 `publishes` sends an event for each `put` to every subscriber of the key. The
-port of the subscriber is the name of the event and the word `Subscribe`.
+port of the subscriber is the name of the event and the word `Subscribe`. The feed
+keeps every event in memory until the subscriber reads it, without a limit.
 
 The adapter carries the name of the store. The store `ChatStore` has the
 adapters `chat_sqlite` and `chat_memory`.

@@ -441,7 +441,11 @@ interface `TicketStore`:
 - A store with `publishes` sends an event for each `Put` to every subscriber of
   the key. A controller reads the events from the channel that the method
   `Subscribe` of the feed answers. The channel closes when the context of the
-  subscriber ends.
+  subscriber ends. The feed keeps every event in memory until the subscriber
+  reads it, without a limit.
+
+Each write is saved on its own. When a method writes into two stores and then
+returns an error, the rows from before the error stay. A Rust program undoes them.
 
 Each method of a controller runs in one transaction with the same rules as in
 Rust, and the guide of `hexagonal-rust` describes them. When the method returns an

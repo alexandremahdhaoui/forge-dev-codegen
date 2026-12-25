@@ -140,7 +140,12 @@ func (c cell) handler(r Rpc, call wire.BoundCall, converter *wire.Converter) (rp
 		return rpcView{}, err
 	}
 
-	called := fmt.Sprintf("self.%s.%s(%s).map_err(status_of)?;", rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, argument)
+	if argument != "" {
+		handler.Lines = append(handler.Lines, "let input = "+argument+";")
+		argument = "input"
+	}
+
+	called := fmt.Sprintf("tokio::task::block_in_place(|| self.%s.%s(%s)).map_err(status_of)?;", rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, argument)
 
 	if len(reply.Fields) == 0 {
 		handler.Lines = append(handler.Lines, called)
@@ -228,8 +233,13 @@ pub enum GrpcDriverError {
     NotBound { address: String },
 }
 
+const METHODS_AT_THE_SAME_TIME: usize = ` + wire.MethodsAtTheSameTime + `;
+
+const OPEN_CALLS_OF_A_CONNECTION: u32 = ` + wire.MethodsAtTheSameTime + `;
+
 #[derive(Clone)]
 struct GrpcService {
+    places: Arc<tokio::sync::Semaphore>,
 {{- range .Controllers }}
     {{ .Ident }}: Arc<dyn {{ .Trait }}>,
 {{- end }}
@@ -247,6 +257,7 @@ impl GrpcDriver {
         Self {
             config,
             service: GrpcService {
+                places: Arc::new(tokio::sync::Semaphore::new(METHODS_AT_THE_SAME_TIME)),
 {{- range .Controllers }}
                 {{ .Ident }},
 {{- end }}
@@ -258,6 +269,10 @@ impl GrpcDriver {
 
     pub fn stop_with(&mut self, stop: tokio::sync::watch::Receiver<()>) {
         self.stop = Some(stop);
+    }
+
+    pub fn share_places(&mut self, places: Arc<tokio::sync::Semaphore>) {
+        self.service.places = places;
     }
 
     pub async fn bind(&mut self) -> Result<(), GrpcDriverError> {
@@ -304,6 +319,7 @@ impl GrpcDriver {
         })?;
 
         let server = tonic::transport::Server::builder()
+            .max_concurrent_streams(OPEN_CALLS_OF_A_CONNECTION)
             .add_service(pb::{{ .ServerModule }}::{{ .Service }}Server::new(self.service));
         let ended = match self.stop.clone() {
             Some(mut stop) => {
@@ -326,6 +342,7 @@ impl pb::{{ .ServerModule }}::{{ .Service }} for GrpcService {
 {{- if $i }}
 {{ end }}
     async fn {{ .Ident }}(&self, {{ .Parameter }}: tonic::Request<pb::{{ .Request }}>) -> Result<tonic::Response<pb::{{ .Response }}>, tonic::Status> {
+        let _place = self.places.acquire().await.map_err(|closed| internal_error(&closed))?;
 {{- range .Lines }}
         {{ . }}
 {{- end }}

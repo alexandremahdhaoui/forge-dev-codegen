@@ -47,6 +47,7 @@ type program struct {
 	language string
 	players  string
 	notes    string
+	health   string
 	bin      string
 }
 
@@ -57,8 +58,10 @@ func settings(more ...string) []string {
 func (p *program) start(t *testing.T, more ...string) {
 	t.Helper()
 
+	p.health = programtest.FreeAddress(t)
+
 	command := exec.Command(p.bin, settings(more...)...)
-	command.Env = []string{"HOME=" + t.TempDir(), "GAME_HEALTH_ADDR=" + programtest.FreeAddress(t)}
+	command.Env = []string{"HOME=" + t.TempDir(), "GAME_HEALTH_ADDR=" + p.health}
 
 	stdout, err := command.StdoutPipe()
 	if err != nil {

@@ -299,6 +299,40 @@ responses:
           $ref: "#/components/schemas/ChatLine"
 ```
 
+## Many requests at the same time
+
+A program runs at most 256 methods at the same time. All its REST and gRPC servers
+share this limit. More requests wait, and a waiting request ends when its client
+leaves. An open event stream does not count. The health checks do not count
+either, so they answer when all 256 methods run.
+
+A generated client has no time limit. When a server behind the program accepts a
+call and never answers, the method never ends. After 256 such calls the program
+answers only the health checks.
+
+The number of waiting requests has no limit of its own. Only the limit of open
+files of the process ends the growth, because each request has its own
+connection.
+
+The program keeps every event in memory until the client of the stream reads it.
+A client that opens a stream and never reads makes the program use more memory
+with each event, and no limit stops this growth.
+
+The server never closes a connection by itself, also when the client sends
+nothing. When such connections use up the limit of open files, the server
+accepts no new connection, and the health checks do not answer either.
+
+A program needs up to 256 threads for its methods, one thread for each CPU, one
+for each open event stream and a few more. A limit of threads or processes, for
+example `pids.max` in a cluster, must be higher than this sum. Below it, waiting
+methods can take every thread. The program then answers no request any more, but
+`/healthz` still answers 200.
+
+A method can wait for a database or for another server without stopping other
+requests, because the driver runs it with `tokio::task::block_in_place`. This
+function panics in a runtime with one thread. A test that starts the driver
+needs `#[tokio::test(flavor = "multi_thread")]`.
+
 ## Client
 
 The file `src/adapter/identity_client/forge-dev.yaml` makes a client for the
