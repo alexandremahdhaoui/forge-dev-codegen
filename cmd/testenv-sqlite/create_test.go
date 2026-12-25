@@ -18,9 +18,12 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge/pkg/engineframework"
+	"github.com/alexandremahdhaoui/forge/pkg/forge"
+	"github.com/alexandremahdhaoui/forge/pkg/mcptypes"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/testenvsqlite"
 )
@@ -262,5 +265,22 @@ func TestResolveKeepsAbsolutePathsAndJoinsRelativeOnesToTheRoot(t *testing.T) {
 
 	if got := resolve("", "rel/x"); got != "rel/x" {
 		t.Errorf("no root: %q", got)
+	}
+}
+
+func TestTheEngineNamesTheVariablesThatCreateReturns(t *testing.T) {
+	input := mcptypes.ConfigValidateInput{DirectoryParams: &mcptypes.DirectoryParams{RootDir: writeProject(t)}}
+
+	names, err := Provides(input, &Spec{SpecPath: "hello.yaml", Stores: []string{"GreetingStore"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []forge.ProvidedName{{Name: "STORE_GREETING_PATH", Kind: "file", Field: "stores[0]"}}; !slices.Equal(names, want) {
+		t.Errorf("Provides() = %v, want %v", names, want)
+	}
+
+	if _, err := Provides(input, &Spec{SpecPath: "hello.yaml", Stores: []string{"OrderStore"}}); err == nil {
+		t.Error("a store that the controller file does not declare must be refused")
 	}
 }

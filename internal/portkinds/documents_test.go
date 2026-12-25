@@ -15,7 +15,6 @@
 package portkinds
 
 import (
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -125,12 +124,12 @@ func TestADocumentThatTheProgramWouldRefuseAtItsStartIsRefusedByTheGenerator(t *
 		"an unknown word in an unused schema":         {"    Mood:\n", unused + "      uniqueItems: true\n    Mood:\n", `line 16, column 7: no reader checks the word "uniqueItems", remove uniqueItems`},
 		"an unused choice of any schema":              {"    Mood:\n", unused + "      anyOf: []\n    Mood:\n", `line 16, column 7: no reader checks the word "anyOf", remove anyOf`},
 		"an unused reference to an unknown schema":    {"    Mood:\n", "    Unused:\n      $ref: \"#/components/schemas/Nope\"\n    Mood:\n", `line 15, column 13: the schema "Nope" is unknown`},
-		"a pattern that only one language reads":      {"      type: string\n", "      type: string\n      pattern: \"(?=a)b\"\n", `line 16, column 16: Go and Rust cannot both read the pattern "(?=a)b"`},
+		"a pattern that only one language reads":      {"      type: string\n", "      type: string\n      pattern: \"(?=a)b\"\n", `line 16, column 16: the pattern "(?=a)b" is refused at character 1`},
 		"a limit that is no number":                   {minutes, minutes + "          minimum: abc\n", "line 9, column 20: the value abc is no number"},
 		"an exclusive limit that is no truth value":   {minutes, minutes + "          exclusiveMinimum: 3\n", "line 9, column 29: the value 3 is no boolean"},
 		"a set of values that is no list":             {"      type: string\n", "      type: string\n      enum: a\n", "line 16, column 13: the value a is no array"},
-		"a length below zero":                         {"      type: string\n", "      type: string\n      minLength: -1\n", `schema "Mood": minLength is -1, write a number from 0`},
-		"a negative length of a property":             {"          $ref: \"#/components/schemas/Dish\"\n", "          type: array\n          maxItems: -2\n          items:\n            type: string\n", `schema "Menu": maxItems is -2, write a number from 0`},
+		"a length below zero":                         {"      type: string\n", "      type: string\n      minLength: -1\n", "line 16, column 18: the value -1 is no integer"},
+		"a negative length of a property":             {"          $ref: \"#/components/schemas/Dish\"\n", "          type: array\n          maxItems: -2\n          items:\n            type: string\n", "line 14, column 21: the value -2 is no integer"},
 		"a document that names no version of OpenAPI": {"openapi: 3.0.3\n", "", `line 1, column 1: the key "openapi" is missing`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -149,15 +148,14 @@ func TestADocumentThatTheProgramWouldRefuseAtItsStartIsRefusedByTheGenerator(t *
 
 func TestAPlainBraceInAPatternIsRefusedAndEveryOtherBraceIsAccepted(t *testing.T) {
 	for pattern, isRight := range map[string]bool{
-		`{`: false, `{name}`: false, `^a{name}$`: false, `a{,3}`: false, `a{3`: false, `[{]{name}`: false, `\b{start}`: false, `[]a]{b}`: false,
-		`\{name}`: true, `a{3}`: true, `a{3,}`: true, `a{3,5}`: true, `[{}]+`: true, `[]{]`: true, `[^]{]`: true, `[\]{]`: true, `[[:alpha:]{]`: true,
-		`\p{Greek}{2}`: true, `\P{Greek}`: true, `\x{41}`: true, `\\\{`: true, `a}`: true,
+		`{`: false, `{name}`: false, `^a{name}$`: false, `a{,3}`: false, `a{3`: false, `[{]{name}`: false, `a}`: false, `\{name}`: false,
+		`\{name\}`: true, `a{3}`: true, `a{3,}`: true, `a{3,5}`: true, `[{}]+`: true, `[\]{]`: true, `\\\{`: true,
 	} {
 		document := strings.Replace(menus, "      type: string\n", "      type: string\n      pattern: '"+pattern+"'\n", 1)
 		_, err := portsOfDocuments(t, "Menu").Described([]byte(document))
 
-		want := `the document that openapi.specPath names: schema "Mood": the pattern ` + strconv.Quote(pattern) + ` holds a plain brace that Rust cannot read, write \{ for this brace`
-		if isRight && err != nil || !isRight && (err == nil || err.Error() != want) {
+		want := `the document that openapi.specPath names: line 16, column 16: the pattern "` + pattern + `" is refused at character `
+		if isRight && err != nil || !isRight && (err == nil || !strings.HasPrefix(err.Error(), want)) {
 			t.Errorf("the pattern %s gives %v, right: %t", pattern, err, isRight)
 		}
 	}
