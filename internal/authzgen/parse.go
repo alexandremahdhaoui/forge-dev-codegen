@@ -15,6 +15,7 @@
 package authzgen
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 var ident = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -88,39 +90,40 @@ func (s scope) hasRelation(typeName, relation string) bool {
 	return known
 }
 
+func inEach[T any](key string, entries []T, check func(int, T) error) error {
+	mistakes := make([]error, 0, len(entries))
+	for i, entry := range entries {
+		mistakes = append(mistakes, refusal.At(check(i, entry), key, i))
+	}
+
+	return errors.Join(mistakes...)
+}
+
 func (m Module) validate() error {
+	var name error
 	if !ident.MatchString(m.Name) {
-		return fmt.Errorf("module %q is not a lower case identifier, use lower case letters, digits and underscores and start with a letter", m.Name)
+		name = refusal.At(fmt.Errorf("module %q is not a lower case identifier, use lower case letters, digits and underscores and start with a letter", m.Name), "module")
 	}
 
-	if err := m.validateConditions(); err != nil {
+	s, scope := m.buildScope()
+	if err := errors.Join(name, m.validateConditions(), scope); err != nil {
 		return err
 	}
 
-	s, err := m.buildScope()
-	if err != nil {
-		return err
-	}
-
-	for _, t := range m.Types {
-		if err := m.validateRelations(s, t); err != nil {
-			return err
+	relations := func(_ int, t Type) error { return m.validateRelations(s, t) }
+	extensions := inEach("extends", m.Extends, func(_ int, e Extension) error {
+		if err := inEach("types", e.Types, relations); err != nil {
+			return fmt.Errorf("extending module %q: %w", e.Module, err)
 		}
-	}
 
-	for _, e := range m.Extends {
-		for _, t := range e.Types {
-			if err := m.validateRelations(s, t); err != nil {
-				return fmt.Errorf("extending module %q: %w", e.Module, err)
-			}
-		}
-	}
+		return nil
+	})
 
-	if err := m.validateCycles(); err != nil {
+	if err := errors.Join(inEach("types", m.Types, relations), extensions); err != nil {
 		return err
 	}
 
-	return m.validateVectors(s)
+	return errors.Join(m.validateCycles(), m.validateVectors(s))
 }
 
 func (m Module) conditionNames() map[string]bool {
@@ -136,56 +139,52 @@ func (m Module) conditionNames() map[string]bool {
 func (m Module) validateConditions() error {
 	seen := map[string]bool{}
 
-	for _, c := range m.Conditions {
+	return inEach("conditions", m.Conditions, func(_ int, c Condition) error {
 		if !ident.MatchString(c.Name) {
-			return fmt.Errorf("condition %q is not a lower case identifier", c.Name)
+			return refusal.At(fmt.Errorf("condition %q is not a lower case identifier", c.Name), "name")
 		}
 
 		if seen[c.Name] {
-			return fmt.Errorf("condition %q is declared twice", c.Name)
+			return refusal.At(fmt.Errorf("condition %q is declared twice", c.Name), "name")
 		}
 
 		seen[c.Name] = true
 
 		if strings.TrimSpace(c.Expression) == "" {
-			return fmt.Errorf("condition %q has no expression, write the CEL expression it evaluates", c.Name)
+			return refusal.At(fmt.Errorf("condition %q has no expression, write the CEL expression it evaluates", c.Name), "expression")
 		}
 
 		if len(c.Parameters) == 0 {
-			return fmt.Errorf("condition %q declares no parameter, a condition reads at least one typed parameter", c.Name)
+			return refusal.At(fmt.Errorf("condition %q declares no parameter, a condition reads at least one typed parameter", c.Name), "parameters")
 		}
 
-		if err := validateParameters(c); err != nil {
-			return err
-		}
-	}
-
-	return nil
+		return validateParameters(c)
+	})
 }
 
 func validateParameters(c Condition) error {
 	params := map[string]bool{}
 
-	for _, p := range c.Parameters {
+	return inEach("parameters", c.Parameters, func(_ int, p Parameter) error {
 		if !ident.MatchString(p.Name) {
-			return fmt.Errorf("condition %q parameter %q is not a lower case identifier", c.Name, p.Name)
+			return refusal.At(fmt.Errorf("condition %q parameter %q is not a lower case identifier", c.Name, p.Name), "name")
 		}
 
 		if params[p.Name] {
-			return fmt.Errorf("condition %q parameter %q is declared twice", c.Name, p.Name)
+			return refusal.At(fmt.Errorf("condition %q parameter %q is declared twice", c.Name, p.Name), "name")
 		}
 
 		params[p.Name] = true
 
 		if !isParameterType(p.Type) {
-			return fmt.Errorf(
+			return refusal.At(fmt.Errorf(
 				"condition %q parameter %q has type %q, use %s",
 				c.Name, p.Name, p.Type, parameterTypeList,
-			)
+			), "type")
 		}
-	}
 
-	return nil
+		return nil
+	})
 }
 
 func isParameterType(t string) bool {
@@ -205,33 +204,22 @@ func isParameterType(t string) bool {
 func (m Module) buildScope() (scope, error) {
 	s := scope{}
 
-	for _, t := range m.Types {
+	types := inEach("types", m.Types, func(_ int, t Type) error {
 		if !ident.MatchString(t.Name) {
-			return nil, fmt.Errorf("type %q is not a lower case identifier", t.Name)
+			return refusal.At(fmt.Errorf("type %q is not a lower case identifier", t.Name), "name")
 		}
 
 		if s[t.Name] != nil {
-			return nil, fmt.Errorf("type %q is declared twice", t.Name)
+			return refusal.At(fmt.Errorf("type %q is declared twice", t.Name), "name")
 		}
 
-		if err := s.add(t.Name, true).addRelations(t); err != nil {
-			return nil, err
-		}
-	}
+		return s.add(t.Name, true).addRelations(t)
+	})
 
-	for _, r := range m.References {
-		if err := m.addReference(s, r); err != nil {
-			return nil, err
-		}
-	}
+	references := inEach("references", m.References, func(_ int, r Reference) error { return m.addReference(s, r) })
+	extensions := inEach("extends", m.Extends, func(_ int, e Extension) error { return m.addExtension(s, e) })
 
-	for _, e := range m.Extends {
-		if err := m.addExtension(s, e); err != nil {
-			return nil, err
-		}
-	}
-
-	return s, nil
+	return s, errors.Join(types, references, extensions)
 }
 
 func (m Module) addReference(s scope, r Reference) error {
@@ -239,27 +227,27 @@ func (m Module) addReference(s scope, r Reference) error {
 		return err
 	}
 
-	for _, t := range r.Types {
+	return inEach("types", r.Types, func(_ int, t ReferencedType) error {
 		if !ident.MatchString(t.Name) {
-			return fmt.Errorf("references module %q: type %q is not a lower case identifier", r.Module, t.Name)
+			return refusal.At(fmt.Errorf("references module %q: type %q is not a lower case identifier", r.Module, t.Name), "name")
 		}
 
 		if ts := s[t.Name]; ts != nil && ts.local {
-			return fmt.Errorf("references module %q: type %q is declared in this module, a referenced type lives in another module", r.Module, t.Name)
+			return refusal.At(fmt.Errorf("references module %q: type %q is declared in this module, a referenced type lives in another module", r.Module, t.Name), "name")
 		}
 
 		ts := s.add(t.Name, false)
 
-		for _, rel := range t.Relations {
+		return inEach("relations", t.Relations, func(_ int, rel string) error {
 			if !ident.MatchString(rel) {
 				return fmt.Errorf("references module %q: type %q relation %q is not a lower case identifier", r.Module, t.Name, rel)
 			}
 
 			ts.relations[rel] = relationScope{}
-		}
-	}
 
-	return nil
+			return nil
+		})
+	})
 }
 
 func (m Module) addExtension(s scope, e Extension) error {
@@ -267,13 +255,13 @@ func (m Module) addExtension(s scope, e Extension) error {
 		return err
 	}
 
-	for _, t := range e.Types {
+	return inEach("types", e.Types, func(_ int, t Type) error {
 		if !ident.MatchString(t.Name) {
-			return fmt.Errorf("extends module %q: type %q is not a lower case identifier", e.Module, t.Name)
+			return refusal.At(fmt.Errorf("extends module %q: type %q is not a lower case identifier", e.Module, t.Name), "name")
 		}
 
 		if ts := s[t.Name]; ts != nil && ts.local {
-			return fmt.Errorf("extends module %q: type %q is declared in this module, an extended type lives in another module", e.Module, t.Name)
+			return refusal.At(fmt.Errorf("extends module %q: type %q is declared in this module, an extended type lives in another module", e.Module, t.Name), "name")
 		}
 
 		if len(t.Relations) == 0 {
@@ -283,41 +271,41 @@ func (m Module) addExtension(s scope, e Extension) error {
 		if err := s.add(t.Name, false).addRelations(t); err != nil {
 			return fmt.Errorf("extends module %q: %w", e.Module, err)
 		}
-	}
 
-	return nil
+		return nil
+	})
 }
 
 func (m Module) checkForeignModule(name, section string) error {
 	if !ident.MatchString(name) {
-		return fmt.Errorf("%s module %q is not a lower case identifier", section, name)
+		return refusal.At(fmt.Errorf("%s module %q is not a lower case identifier", section, name), "module")
 	}
 
 	if name == m.Name {
-		return fmt.Errorf("%s module %q is this module, name another module", section, name)
+		return refusal.At(fmt.Errorf("%s module %q is this module, name another module", section, name), "module")
 	}
 
 	return nil
 }
 
 func (ts *typeScope) addRelations(t Type) error {
-	for _, r := range t.Relations {
+	return inEach("relations", t.Relations, func(_ int, r Relation) error {
 		if !ident.MatchString(r.Name) {
-			return fmt.Errorf("type %q relation %q is not a lower case identifier", t.Name, r.Name)
+			return refusal.At(fmt.Errorf("type %q relation %q is not a lower case identifier", t.Name, r.Name), "name")
 		}
 
 		if _, dup := ts.relations[r.Name]; dup && ts.local {
-			return fmt.Errorf("type %q relation %q is declared twice", t.Name, r.Name)
+			return refusal.At(fmt.Errorf("type %q relation %q is declared twice", t.Name, r.Name), "name")
 		}
 
 		if _, dup := ts.relations[r.Name]; dup {
-			return fmt.Errorf("type %q relation %q is already a relation of the referenced type, an extension adds new relations only", t.Name, r.Name)
+			return refusal.At(fmt.Errorf("type %q relation %q is already a relation of the referenced type, an extension adds new relations only", t.Name, r.Name), "name")
 		}
 
 		ts.relations[r.Name] = relationScope{subjectTypes: subjectTypes(r.Subjects), subjectsKnown: true}
-	}
 
-	return nil
+		return nil
+	})
 }
 
 func subjectTypes(subjects []string) []string {
@@ -340,35 +328,31 @@ func subjectType(subject string) string {
 func (m Module) validateRelations(s scope, t Type) error {
 	conditions := m.conditionNames()
 
-	for _, r := range t.Relations {
+	return inEach("relations", t.Relations, func(_ int, r Relation) error {
 		if len(r.Subjects) == 0 && strings.TrimSpace(r.Expression) == "" {
 			return fmt.Errorf("type %q relation %q has neither subjects nor an expression, list the subject types it accepts or write the expression it is computed from", t.Name, r.Name)
 		}
 
 		if r.Condition != "" && len(r.Subjects) == 0 {
-			return fmt.Errorf("type %q relation %q names condition %q but lists no subjects, a condition guards direct subjects", t.Name, r.Name, r.Condition)
+			return refusal.At(fmt.Errorf("type %q relation %q names condition %q but lists no subjects, a condition guards direct subjects", t.Name, r.Name, r.Condition), "condition")
+		}
+
+		mistakes := []error{inEach("subjects", r.Subjects, func(_ int, subject string) error { return validateSubject(s, subject) })}
+
+		if r.Expression != "" {
+			mistakes = append(mistakes, refusal.At(validateExpression(s, t.Name, r.Expression), "expression"))
 		}
 
 		if r.Condition != "" && !conditions[r.Condition] {
-			return fmt.Errorf("type %q relation %q names unknown condition %q, declare it under conditions", t.Name, r.Name, r.Condition)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("the relation names unknown condition %q, declare it under conditions", r.Condition), "condition"))
 		}
 
-		for _, subject := range r.Subjects {
-			if err := validateSubject(s, subject); err != nil {
-				return fmt.Errorf("type %q relation %q: %w", t.Name, r.Name, err)
-			}
-		}
-
-		if r.Expression == "" {
-			continue
-		}
-
-		if err := validateExpression(s, t.Name, r.Expression); err != nil {
+		if err := errors.Join(mistakes...); err != nil {
 			return fmt.Errorf("type %q relation %q: %w", t.Name, r.Name, err)
 		}
-	}
 
-	return nil
+		return nil
+	})
 }
 
 func validateSubject(s scope, subject string) error {
@@ -440,13 +424,13 @@ func (m Module) validateVectors(s scope) error {
 	conditions := m.conditionNames()
 	seen := map[string]bool{}
 
-	for i, c := range m.Vectors {
+	return inEach("vectors", m.Vectors, func(i int, c Case) error {
 		if c.Name == "" {
 			return fmt.Errorf("vector %d has no name, it names the generated test", i)
 		}
 
 		if seen[c.Name] {
-			return fmt.Errorf("vector %q is declared twice", c.Name)
+			return refusal.At(fmt.Errorf("vector %q is declared twice", c.Name), "name")
 		}
 
 		seen[c.Name] = true
@@ -455,17 +439,19 @@ func (m Module) validateVectors(s scope) error {
 			return fmt.Errorf("vector %q has no checks, a case asserts at least one check", c.Name)
 		}
 
-		for _, t := range c.Tuples {
+		tuples := inEach("tuples", c.Tuples, func(_ int, t Tuple) error {
 			if err := validateTupleShape(s, t.User, t.Relation, t.Object, true); err != nil {
 				return fmt.Errorf("vector %q tuple: %w", c.Name, err)
 			}
 
 			if t.Condition != nil && !conditions[t.Condition.Name] {
-				return fmt.Errorf("vector %q tuple names unknown condition %q, declare it under conditions", c.Name, t.Condition.Name)
+				return refusal.At(fmt.Errorf("vector %q tuple names unknown condition %q, declare it under conditions", c.Name, t.Condition.Name), "condition", "name")
 			}
-		}
 
-		for _, ch := range c.Checks {
+			return nil
+		})
+
+		checks := inEach("checks", c.Checks, func(_ int, ch Check) error {
 			if err := validateTupleShape(s, ch.User, ch.Relation, ch.Object, false); err != nil {
 				return fmt.Errorf("vector %q check: %w", c.Name, err)
 			}
@@ -473,31 +459,29 @@ func (m Module) validateVectors(s scope) error {
 			if ch.Expected == nil {
 				return fmt.Errorf("vector %q check %s %s %s has no expected, write true or false", c.Name, ch.User, ch.Relation, ch.Object)
 			}
-		}
-	}
 
-	return nil
+			return nil
+		})
+
+		return errors.Join(tuples, checks)
+	})
 }
 
 func validateTupleShape(s scope, user, relation, object string, wildcardAllowed bool) error {
-	if err := validateUser(s, user, wildcardAllowed); err != nil {
-		return err
-	}
+	wrongUser := refusal.At(validateUser(s, user, wildcardAllowed), "user")
 
 	objectType, objectId, ok := strings.Cut(object, ":")
-	if !ok || objectId == "" || strings.Contains(objectId, "#") || objectId == "*" {
-		return fmt.Errorf("object %q is not type:id", object)
-	}
 
-	if s[objectType] == nil {
-		return fmt.Errorf("object %q names unknown type %q", object, objectType)
+	switch {
+	case !ok || objectId == "" || strings.Contains(objectId, "#") || objectId == "*":
+		return errors.Join(wrongUser, refusal.At(fmt.Errorf("object %q is not type:id", object), "object"))
+	case s[objectType] == nil:
+		return errors.Join(wrongUser, refusal.At(fmt.Errorf("object %q names unknown type %q", object, objectType), "object"))
+	case !s.hasRelation(objectType, relation):
+		return errors.Join(wrongUser, refusal.At(fmt.Errorf("relation %q is not a relation of type %q", relation, objectType), "relation"))
+	default:
+		return wrongUser
 	}
-
-	if !s.hasRelation(objectType, relation) {
-		return fmt.Errorf("relation %q is not a relation of type %q", relation, objectType)
-	}
-
-	return nil
 }
 
 func validateUser(s scope, user string, wildcardAllowed bool) error {

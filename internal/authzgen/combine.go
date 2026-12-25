@@ -16,14 +16,17 @@ package authzgen
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 const (
@@ -63,16 +66,16 @@ func ModulesFromSpec(doc []byte) ([]string, error) {
 		return nil, fmt.Errorf("reading %s: %w", combineFile, err)
 	}
 
-	for i, path := range read.Modules {
+	return read.Modules, inEach("modules", read.Modules, func(i int, path string) error {
 		if strings.TrimSpace(path) == "" {
-			return nil, fmt.Errorf(
+			return fmt.Errorf(
 				"reading %s modules[%d]: it is empty, write the path to a %s relative to this cell",
 				combineFile, i, manifestPath,
 			)
 		}
-	}
 
-	return read.Modules, nil
+		return nil
+	})
 }
 
 func checkCombineShape(doc []byte) error {
@@ -96,10 +99,10 @@ func Combine(opts CombineOptions) ([]File, error) {
 	}
 
 	if len(opts.Modules) == 0 {
-		return nil, fmt.Errorf(
+		return nil, refusal.At(fmt.Errorf(
 			"combining %q: the cell lists no module, name every %s under modules in %s",
 			opts.Name, manifestPath, combineFile,
-		)
+		), "modules")
 	}
 
 	loaded, listedBy, err := loadModules(opts)
@@ -159,14 +162,14 @@ func loadModules(opts CombineOptions) ([]loadedModule, map[string]string, error)
 	loaded := make([]loadedModule, 0, len(opts.Modules))
 	listedBy := map[string]string{}
 
-	for _, path := range opts.Modules {
+	err := inEach("modules", opts.Modules, func(_ int, path string) error {
 		one, err := loadModule(opts.SrcDir, path)
 		if err != nil {
-			return nil, nil, fmt.Errorf("combining %q: %w", opts.Name, err)
+			return fmt.Errorf("combining %q: %w", opts.Name, err)
 		}
 
 		if other, listed := listedBy[one.manifest.Module]; listed {
-			return nil, nil, fmt.Errorf(
+			return fmt.Errorf(
 				"combining %q: module %q is listed by %s and by %s, list each module once",
 				opts.Name, one.manifest.Module, other, path,
 			)
@@ -174,9 +177,11 @@ func loadModules(opts CombineOptions) ([]loadedModule, map[string]string, error)
 
 		listedBy[one.manifest.Module] = path
 		loaded = append(loaded, one)
-	}
 
-	return loaded, listedBy, nil
+		return nil
+	})
+
+	return loaded, listedBy, err
 }
 
 func loadModule(srcDir, path string) (loadedModule, error) {
@@ -231,41 +236,37 @@ func readTestDocument(doc []byte) (testDocument, error) {
 }
 
 func checkForeignModules(name string, loaded []loadedModule, listedBy map[string]string) error {
-	for _, one := range loaded {
-		foreign := make([]manifestExternal, 0, len(one.manifest.References)+len(one.manifest.Extends))
-		foreign = append(foreign, one.manifest.References...)
-		foreign = append(foreign, one.manifest.Extends...)
+	return inEach("modules", loaded, func(_ int, one loadedModule) error {
+		mistakes := []error{}
 
-		for _, e := range foreign {
+		for _, e := range slices.Concat(one.manifest.References, one.manifest.Extends) {
 			if _, listed := listedBy[e.Module]; listed {
 				continue
 			}
 
-			return fmt.Errorf(
+			mistakes = append(mistakes, fmt.Errorf(
 				"combining %q: module %q names module %q, which the combination does not list, add its %s under modules in %s",
 				name, one.manifest.Module, e.Module, manifestPath, combineFile,
-			)
+			))
 		}
-	}
 
-	return nil
+		return errors.Join(mistakes...)
+	})
 }
 
 func combinedSchema(name string, loaded []loadedModule) (string, error) {
 	first := loaded[0]
 
-	for _, one := range loaded[1:] {
+	return first.manifest.Schema, inEach("modules", loaded, func(_ int, one loadedModule) error {
 		if one.manifest.Schema == first.manifest.Schema {
-			continue
+			return nil
 		}
 
-		return "", fmt.Errorf(
+		return fmt.Errorf(
 			"combining %q: module %q writes schema %q and module %q writes schema %q, one model holds one schema",
 			name, first.manifest.Module, first.manifest.Schema, one.manifest.Module, one.manifest.Schema,
 		)
-	}
-
-	return first.manifest.Schema, nil
+	})
 }
 
 func emitMod(schema string, loaded []loadedModule) string {
