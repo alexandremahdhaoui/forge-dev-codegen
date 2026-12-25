@@ -7,10 +7,13 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	{{ quote (printf "%s/internal/util/texts" .Module) }}
 )
+
+const shortestLine = 8
 
 type Screen struct {
 	secrets      []string
@@ -28,14 +31,28 @@ func NewScreen(readsASecret bool, secrets ...string) *Screen {
 	screen := &Screen{readsASecret: readsASecret}
 
 	for _, secret := range secrets {
-		if len(secret) > 0 {
-			screen.secrets = append(screen.secrets, secret, texts.Escape(secret))
+		for _, part := range partsOf(secret) {
+			quoted := strconv.Quote(part)
+			screen.secrets = append(screen.secrets, part, texts.Escape(part), texts.Printable(part), quoted[1:len(quoted)-1])
 		}
 	}
 
 	slices.SortStableFunc(screen.secrets, func(a, b string) int { return len(b) - len(a) })
+	screen.secrets = slices.Compact(screen.secrets)
 
 	return screen
+}
+
+func partsOf(secret string) []string {
+	parts := []string{secret, strings.TrimSpace(secret)}
+
+	for line := range strings.Lines(secret) {
+		if line = strings.TrimSpace(line); len(line) >= shortestLine {
+			parts = append(parts, line)
+		}
+	}
+
+	return slices.DeleteFunc(parts, func(part string) bool { return part == "" })
 }
 
 func (s *Screen) hide(text string) string {

@@ -14,10 +14,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::port::failure::ReadError;
+use crate::port::failure::Cause;
 use crate::types::run::{FileContent, ReadFile};
 
 #[cfg_attr(test, mockall::automock)]
 pub trait ShowReads: Send + Sync {
-    fn read_file_in_memo_dir(&self, request: ReadFile) -> Result<Option<FileContent>, ReadError>;
+    fn read_file_in_memo_dir(&self, request: ReadFile) -> Result<Option<FileContent>, Cause>;
 }

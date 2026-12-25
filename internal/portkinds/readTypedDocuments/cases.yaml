@@ -55,7 +55,7 @@
     - given:
         - "mkdir directory"
         - "printf 'kind: Profile\\nmetadata:\\n  nmae: laptop\\nrefs: []\\n' > directory/laptop.yaml"
-      refuses: "correct these places in the YAML files below SANDBOX/directory and start the command again\nSANDBOX/directory/laptop.yaml:2:1: the key \"name\" is missing, add name\nSANDBOX/directory/laptop.yaml:3:3: the key \"nmae\" is unknown, the keys are labels, name, write name"
+      refuses: "invalid resource files:\nSANDBOX/directory/laptop.yaml:2:1: the key \"name\" is missing, add name\nSANDBOX/directory/laptop.yaml:3:3: the key \"nmae\" is unknown, the keys are labels, name, write name"
 - name: a wrong type is refused with its line and the right form
   calls:
     - given:
