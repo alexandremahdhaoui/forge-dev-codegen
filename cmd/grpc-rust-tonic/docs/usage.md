@@ -87,10 +87,12 @@ prints `LISTENING_GRPC <port>`.
 | `invalid` | `InvalidArgument` |
 | `semantic` | `FailedPrecondition` |
 | `rateLimited` | `ResourceExhausted` |
+| `unavailable`, or a database that is busy for more than 5 seconds | `Unavailable` |
 | `notImplemented` | `Unimplemented` |
 
 The status carries the message of the error. The failure of an adapter carries
-the text `internal error`, and the driver prints the whole cause to stderr.
+the text `internal error`. The driver prints the whole cause of such a failure and
+of a busy database to stderr.
 
 A program runs at most 256 methods at the same time. All its REST and gRPC servers
 share this limit, and more calls wait. One connection can have at most 256 open

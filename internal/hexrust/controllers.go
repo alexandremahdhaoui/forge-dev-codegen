@@ -64,6 +64,7 @@ type errorView struct {
 	Errors     []errorFunctionView
 	Login      bool
 	PortErrors []string
+	HasStores  bool
 
 	HidesSecrets bool
 }
@@ -204,7 +205,7 @@ func changesImplementation(controller, method string) string {
 }
 
 func (w *writer) planControllerError() error {
-	v := errorView{Header: header, Kinds: taxonomy.All(""), Login: w.spec.Login != nil}
+	v := errorView{Header: header, Kinds: taxonomy.All(""), Login: w.spec.Login != nil, HasStores: len(w.spec.Stores) > 0}
 
 	for _, declared := range w.spec.Errors {
 		v.Errors = append(v.Errors, errorFunctionView{ErrorFunction: declared.RustFunction(), Kind: declared.Kind.Variant})
@@ -229,7 +230,7 @@ func (w *writer) planControllerError() error {
 		}
 	}
 
-	if len(w.spec.Stores) > 0 {
+	if v.HasStores {
 		errors["crate::port::"+transactionModule+"::TransactionError"] = true
 	}
 
@@ -454,6 +455,10 @@ enum Reason {
     #[error(transparent)]
     Port(Box<dyn std::error::Error + Send + Sync>),
 {{- end }}
+{{- if .HasStores }}
+    #[error("the database is busy, try again")]
+    Busy(#[source] Box<dyn std::error::Error + Send + Sync>),
+{{- end }}
 }
 
 impl ControllerError {
@@ -464,6 +469,9 @@ impl ControllerError {
 {{- end }}
 {{- if .PortErrors }}
             Reason::Port(_) => ErrorKind::Runtime,
+{{- end }}
+{{- if .HasStores }}
+            Reason::Busy(_) => ErrorKind::Unavailable,
 {{- end }}
         }
     }
@@ -479,6 +487,9 @@ impl ControllerError {
 {{- end }}
 {{- if .PortErrors }}
             Reason::Port(error) => Self(Reason::Port(secrets.in_error(&*error).into())),
+{{- end }}
+{{- if .HasStores }}
+            Reason::Busy(error) => Self(Reason::Busy(secrets.in_error(&*error).into())),
 {{- end }}
         }
     }
@@ -508,10 +519,19 @@ impl ControllerError {
 }
 {{- if .PortErrors }}
 
-pub trait PortError: std::error::Error + Send + Sync + 'static {}
+pub trait PortError: std::error::Error + Send + Sync + 'static {
+{{- if .HasStores }}
+    fn is_busy(&self) -> bool;
+{{ end -}}
+}
 
 impl<E: PortError> From<E> for ControllerError {
     fn from(error: E) -> Self {
+{{- if .HasStores }}
+        if error.is_busy() {
+            return Self(Reason::Busy(Box::new(error)));
+        }
+{{ end }}
         Self(Reason::Port(Box::new(error)))
     }
 }
@@ -535,8 +555,24 @@ impl<E: PortError> From<E> for ControllerError {
 {{ .Header }}
 
 use crate::controller::PortError;
+{{- if .HasStores }}
+use crate::port::transaction::Busy;
+{{- end }}
 {{ range .PortErrors }}
+{{- if $.HasStores }}
+impl PortError for {{ . }} {
+    fn is_busy(&self) -> bool {
+        is_busy(self)
+    }
+}
+{{ else }}
 impl PortError for {{ . }} {}
+{{ end }}
+{{- end }}
+{{- if .HasStores }}
+fn is_busy(error: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |error| error.source()).any(|error| error.is::<Busy>())
+}
 {{ end }}
 {{- end -}}
 
