@@ -104,16 +104,24 @@ func (w *writer) addInjection(wiring Wiring) error {
 		}
 	}
 
-	places := []string{rustlayers.Types, rustlayers.Adapter}
-	if slices.ContainsFunc(sortedKeys(w.merged.Drivers), func(name string) bool { return w.merged.Drivers[name].Driver.Wraps }) {
-		places = append(places, rustlayers.Driver)
-	}
+	view := map[string]any{"Header": header, "Ports": w.injected}
 
-	for _, layer := range places {
-		if err := w.render(injectionTemplates, layer, injectionModule, layer, map[string]any{"Header": header, "Ports": w.injected}); err != nil {
+	for _, layer := range []string{rustlayers.Types, rustlayers.Adapter} {
+		if err := w.render(injectionTemplates, layer, injectionModule, layer, view); err != nil {
 			return err
 		}
 	}
+
+	if !slices.ContainsFunc(sortedKeys(w.merged.Drivers), func(name string) bool { return w.merged.Drivers[name].Driver.Wraps }) {
+		return nil
+	}
+
+	content, err := execute(injectionTemplates, rustlayers.Driver, view)
+	if err != nil {
+		return err
+	}
+
+	w.addDriver(injectionModule, content)
 
 	return nil
 }
