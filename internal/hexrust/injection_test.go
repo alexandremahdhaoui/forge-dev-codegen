@@ -47,7 +47,7 @@ func TestEachPortThatCanFailNamesItsCallsAndItsErrors(t *testing.T) {
     ("PassStore.getByCode", &["failure"]),
     ("Clock.now", &["failure", "refused"]),
     ("Clock.elapsed", &["failure", "refused"]),
-    ("IdentityClient.verifyTicket", &["failure", "authentication", "authorization", "notFound", "invalid", "semantic", "rateLimited", "notImplemented"]),
+    ("IdentityClient.verifyTicket", &["failure", "authentication", "authorization", "notFound", "invalid", "semantic", "rateLimited", "unavailable", "notImplemented"]),
     ("TicketVerifier.verify", &["failure", "refused"]),
 `
 	if calls != want {

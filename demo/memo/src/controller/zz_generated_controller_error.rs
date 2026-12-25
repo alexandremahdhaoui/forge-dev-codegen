@@ -23,6 +23,7 @@ pub enum ErrorKind {
     Invalid,
     Semantic,
     RateLimited,
+    Unavailable,
     NotImplemented,
 }
 
@@ -36,6 +37,8 @@ enum Reason {
     Refused { kind: ErrorKind, message: String },
     #[error(transparent)]
     Port(Box<dyn std::error::Error + Send + Sync>),
+    #[error("the database is busy, try again")]
+    Busy(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
 impl ControllerError {
@@ -43,6 +46,7 @@ impl ControllerError {
         match self.0 {
             Reason::Refused { kind, .. } => kind,
             Reason::Port(_) => ErrorKind::Runtime,
+            Reason::Busy(_) => ErrorKind::Unavailable,
         }
     }
 
@@ -53,6 +57,7 @@ impl ControllerError {
                 message: secrets.in_text(&message),
             }),
             Reason::Port(error) => Self(Reason::Port(secrets.in_error(&*error).into())),
+            Reason::Busy(error) => Self(Reason::Busy(secrets.in_error(&*error).into())),
         }
     }
 
@@ -75,8 +80,16 @@ pub trait PortError: std::error::Error + Send + Sync + 'static {}
 
 impl<E: PortError> From<E> for ControllerError {
     fn from(error: E) -> Self {
+        if is_busy(&error) {
+            return Self(Reason::Busy(Box::new(error)));
+        }
+
         Self(Reason::Port(Box::new(error)))
     }
+}
+
+fn is_busy(error: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |error| error.source()).any(|error| error.is::<crate::port::transaction::Busy>())
 }
 
 pub(super) fn escaped(value: &(impl std::fmt::Display + ?Sized)) -> String {

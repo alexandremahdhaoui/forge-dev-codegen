@@ -55,6 +55,7 @@ fn rejection_of(error: ControllerError, invalid: StatusCode) -> Rejection {
         ErrorKind::Invalid => (invalid, "validation"),
         ErrorKind::Semantic => (StatusCode::CONFLICT, "semantic"),
         ErrorKind::RateLimited => (StatusCode::TOO_MANY_REQUESTS, "rateLimiting"),
+        ErrorKind::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
         ErrorKind::NotImplemented => (StatusCode::NOT_IMPLEMENTED, "runtime"),
     };
 

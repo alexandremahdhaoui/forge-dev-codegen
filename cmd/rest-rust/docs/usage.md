@@ -116,6 +116,7 @@ the driver prints the whole cause to stderr.
 | `invalid` | 422 when the operation declares 422, 400 otherwise | `validation` |
 | `semantic` | 409 | `semantic` |
 | `rateLimited` | 429 | `rateLimiting` |
+| `unavailable`, or a database that is busy for more than 5 seconds | 503 | `unavailable` |
 | `notImplemented` | 501 | `runtime` |
 
 ## Login

@@ -204,7 +204,14 @@ fn decode_status(operation: &str, status: tonic::Status) -> {{ .Trait }}Error {
     let operation = operation.to_string();
     let message = status.message().to_string();
 
+    let has_a_local_cause = std::error::Error::source(&status).is_some();
+
     match status.code() {
+        tonic::Code::Unavailable if has_a_local_cause => {{ .Trait }}Error::{{ .Runtime.Variant }} {
+            operation,
+            message: format!("Unavailable: {message}"),
+            source: Some(Box::new(status)),
+        },
         tonic::Code::{{ .Runtime.GrpcCode }} => {{ .Trait }}Error::{{ .Runtime.Variant }} {
             operation,
             message,

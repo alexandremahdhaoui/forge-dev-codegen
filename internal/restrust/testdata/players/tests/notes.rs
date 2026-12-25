@@ -12,6 +12,8 @@ use players::controller::{
     NoteControllerWithPorts,
 };
 use players::driver::rest::{HttpDriver, HttpDriverConfig};
+use players::port::note_store::NoteStore;
+use players::port::transaction::{Transaction, Transactional};
 use players::port::ticket_verifier::{TicketVerifier, TicketVerifierError};
 use players::port::notes_client::{NotesClient, NotesClientError};
 use players::port::token_source::{TokenSource, TokenSourceError};
@@ -47,6 +49,10 @@ impl TokenSource for Token {
 }
 
 async fn serve() -> String {
+    serve_with_store().await.0
+}
+
+async fn serve_with_store() -> (String, NoteMemoryStore) {
     let feed = Arc::new(NoteEventMemoryFeed::new(NoteEventMemoryFeedConfig::default()));
     let store = NoteMemoryStore::new(NoteMemoryStoreConfig { capacity: 8 }, &Default::default(), feed.clone()).unwrap();
     let authentication: Arc<dyn AuthenticationController> =
@@ -55,7 +61,7 @@ async fn serve() -> String {
         }));
     let notes = NoteControllerWithPorts::new(NoteControllerPorts {
         note_event_subscribe: feed,
-        note_store: Arc::new(store),
+        note_store: Arc::new(store.clone()),
     });
     let mut driver = HttpDriver::new(HttpDriverConfig::default(), authentication, Arc::new(notes));
     driver.bind().await.unwrap();
@@ -64,7 +70,7 @@ async fn serve() -> String {
 
     tokio::spawn(async move { driver.serve().await.unwrap() });
 
-    url
+    (url, store)
 }
 
 fn client(url: &str, ticket: &'static str) -> NotesRestClient {
@@ -185,6 +191,27 @@ async fn every_kind_of_an_error_has_its_status_and_its_type() {
     assert!(matches!(refuse("stale"), NotesClientError::Semantic { .. }));
     assert!(matches!(refuse("many"), NotesClientError::RateLimited { .. }));
     assert!(matches!(refuse("other"), NotesClientError::NotImplemented { .. }));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_busy_database_has_the_status_503_and_keeps_its_details_in_the_program() {
+    let (url, store) = serve_with_store().await;
+    let transaction = Arc::new(Transaction::default());
+    let _ = store.in_transaction(&transaction).get("bob-1").unwrap();
+
+    let response = reqwest::Client::new().get(format!("{url}/notes/bob-1")).send().await.unwrap();
+
+    assert_eq!(response.status().as_u16(), 503);
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({ "type": "unavailable", "message": "the database is busy, try again" })
+    );
+
+    let refused = client(&url, "ticket-of-bob").write_note(write("1")).unwrap_err();
+    assert!(matches!(&refused, NotesClientError::Unavailable { .. }), "{refused:?}");
+
+    drop(transaction);
+    client(&url, "ticket-of-bob").write_note(write("1")).unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]

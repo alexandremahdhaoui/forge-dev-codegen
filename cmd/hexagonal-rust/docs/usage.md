@@ -249,9 +249,11 @@ Methods that use the same file run one after the other from their first store ca
 The first store call waits up to 5 seconds for another method of the program, and
 then up to 5 seconds for a write of another program. The commit waits up to 5
 seconds for a read of another program. After this time the method fails with
-`database is locked` and nothing has changed. Read a file, call a server or
-compute a long result before the first store call, because other methods wait
-during the transaction.
+`the database is busy, try again` and nothing has changed. The error has the kind
+`unavailable`, so a REST server answers 503 and a gRPC server `Unavailable`.
+
+Read a file, call a server or compute a long result before the first store call,
+because other methods wait during the transaction.
 
 A `put`, `update` or `delete` that fails changes nothing, also when the method
 continues after the error. After some errors, such as a full disk, sqlite undoes
@@ -925,7 +927,7 @@ stores, also the write of the call with `afterCall`.
 |---|---|
 | each port in this section | `failure` |
 | store | `missing` for `delete` and `update`, `duplicate` for `put` and `update` when a lookup answers `one` |
-| client of another program | `authentication`, `authorization`, `notFound`, `invalid`, `semantic`, `rateLimited`, `notImplemented` |
+| client of another program | `authentication`, `authorization`, `notFound`, `invalid`, `semantic`, `rateLimited`, `unavailable`, `notImplemented` |
 | port with a name and a kind, such as `verifyToken` or `readClock` | `refused` |
 
 The program refuses a wish with a mistake before the controller runs, and names

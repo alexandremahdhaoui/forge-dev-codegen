@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use crate::port::transaction::{locked, Cause, Held, Lock, Part, Transaction, TransactionError};
+use crate::port::transaction::{locked, Busy, Cause, Held, Lock, Part, Transaction, TransactionError};
 
 const IN_MEMORY: &str = ":memory:";
 
@@ -97,7 +97,9 @@ impl SqliteDatabase {
                 shared: self.0.clone(),
                 _held: self.0.lock.hold()?,
             };
-            locked(&self.0.connection).execute_batch("BEGIN IMMEDIATE")?;
+            locked(&self.0.connection)
+                .execute_batch("BEGIN IMMEDIATE")
+                .map_err(cause_of)?;
 
             Ok(begun)
         };
@@ -118,7 +120,14 @@ impl SqliteDatabase {
 
 impl Part for Begun {
     fn commit(&mut self) -> Result<(), Cause> {
-        Ok(locked(&self.shared.connection).execute_batch("COMMIT")?)
+        locked(&self.shared.connection).execute_batch("COMMIT").map_err(cause_of)
+    }
+}
+
+fn cause_of(error: rusqlite::Error) -> Cause {
+    match error.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::DatabaseBusy) => Busy.into(),
+        _ => error.into(),
     }
 }
 
