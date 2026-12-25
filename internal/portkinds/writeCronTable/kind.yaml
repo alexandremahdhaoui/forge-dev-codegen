@@ -1,9 +1,13 @@
 kind: writeCronTable
 undo: restore
 function: write_cron_table_with_{program}
-shows: ["change the cron table with {program}"]
+shows:
+  - "change the cron table with {program}"
 spec:
-  program: { type: program }
+  program:
+    type: program
 takes:
-  - { name: table, type: bytes }
-  - { name: known, type: bytes }
+  - name: table
+    type: bytes
+  - name: known
+    type: bytes

@@ -1,43 +1,129 @@
 types:
-  CountGreeting: { id: string, step: integer }
+  CountGreeting:
+    id: string
+    step: integer
   CreateGreeting:
     name: string
     mood: Mood
-    remark: { optional: { optional: string } }
-    place: { optional: Place }
-    scores: { optional: { map: number } }
-    tags: { list: string }
-    nicknames: { optional: { list: { optional: string } } }
-    guests: { optional: { list: Guest } }
-  FindGreeting: { id: string }
-  Greeting: { id: string, name: string, mood: Mood, count: integer, place: { optional: Place }, tags: { list: string } }
-  GreetingEvent: { id: string, count: integer }
-  Guest: { name: string }
-  ListGreetings: { name: string, after: { optional: string }, limit: { optional: integer } }
-  Measures: { flag: boolean, raw: bytes, ratio: number, share: number, small: integer, total: integer, label: string }
-  Meeting: { host: Person, helper: { optional: Person }, guests: { list: Person }, mood: Mood }
-  Mood: { enum: [calm, very-loud] }
-  Person: { name: string, aliases: { list: string } }
-  Place: { name: string, heights: { list: number } }
+    remark:
+      optional:
+        optional: string
+    place:
+      optional: Place
+    scores:
+      optional:
+        map: number
+    tags:
+      list: string
+    nicknames:
+      optional:
+        list:
+          optional: string
+    guests:
+      optional:
+        list: Guest
+  FindGreeting:
+    id: string
+  Greeting:
+    id: string
+    name: string
+    mood: Mood
+    count: integer
+    place:
+      optional: Place
+    tags:
+      list: string
+  GreetingEvent:
+    id: string
+    count: integer
+  Guest:
+    name: string
+  ListGreetings:
+    name: string
+    after:
+      optional: string
+    limit:
+      optional: integer
+  Measures:
+    flag: boolean
+    raw: bytes
+    ratio: number
+    share: number
+    small: integer
+    total: integer
+    label: string
+  Meeting:
+    host: Person
+    helper:
+      optional: Person
+    guests:
+      list: Person
+    mood: Mood
+  Mood:
+    enum:
+      - calm
+      - very-loud
+  Person:
+    name: string
+    aliases:
+      list: string
+  Place:
+    name: string
+    heights:
+      list: number
 controllers:
   Greeting:
     methods:
-      count: { subject: true, input: CountGreeting, answer: Greeting }
-      create: { input: CreateGreeting, answer: Greeting }
-      list: { input: ListGreetings, answer: { list: Greeting } }
-      remove: { subject: true, input: FindGreeting }
-      watch: { subject: true, input: FindGreeting, stream: GreetingEvent }
+      count:
+        subject: true
+        input: CountGreeting
+        answer: Greeting
+      create:
+        input: CreateGreeting
+        answer: Greeting
+      list:
+        input: ListGreetings
+        answer:
+          list: Greeting
+      remove:
+        subject: true
+        input: FindGreeting
+      watch:
+        subject: true
+        input: FindGreeting
+        stream: GreetingEvent
   Meeting:
     methods:
-      close: { answer: Meeting }
-      list: { answer: { list: Person } }
-      measure: { input: Measures, answer: Measures }
-      open: { input: Meeting, answer: Meeting }
+      close:
+        answer: Meeting
+      list:
+        answer:
+          list: Person
+      measure:
+        input: Measures
+        answer: Measures
+      open:
+        input: Meeting
+        answer: Meeting
 errors:
-  callerIsUnknown: { kind: authentication, message: 'nobody knows the caller "{name}"' }
-  callsAreTooMany: { kind: rateLimited, message: too many calls }
-  greetingIsOfAnother: { kind: authorization, message: the greeting belongs to another person }
-  greetingIsUnknown: { kind: notFound, message: 'no greeting has the id "{id}"' }
-  nameIsRefused: { kind: invalid, message: the name is refused }
-  nameIsTaken: { kind: semantic, message: 'the name "{name}" is taken' }
-login: { adapters: [secret] }
+  callerIsUnknown:
+    kind: authentication
+    message: 'nobody knows the caller "{name}"'
+  callsAreTooMany:
+    kind: rateLimited
+    message: too many calls
+  greetingIsOfAnother:
+    kind: authorization
+    message: the greeting belongs to another person
+  greetingIsUnknown:
+    kind: notFound
+    message: 'no greeting has the id "{id}"'
+  nameIsRefused:
+    kind: invalid
+    message: the name is refused
+  nameIsTaken:
+    kind: semantic
+    message: 'the name "{name}" is taken'
+login:
+  adapters:
+    - secret

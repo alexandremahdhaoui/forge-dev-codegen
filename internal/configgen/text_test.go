@@ -79,18 +79,31 @@ func TestATextOfTheSpecStaysATextInEveryLanguage(t *testing.T) {
 }
 
 const strictSpec = `
-apiKey: { type: string, x-secret: true }
-configFile: { type: string, format: config-file, minLength: 1, default: "{homeDir}/config.yaml" }
-greeting: { type: string, default: hello }
-homeDir: { type: string, minLength: 1, x-env: DEMO_HOME }
-memo_store: { type: string, default: memory }
+apiKey:
+  type: string
+  x-secret: true
+configFile:
+  type: string
+  format: config-file
+  minLength: 1
+  default: "{homeDir}/config.yaml"
+greeting:
+  type: string
+  default: hello
+homeDir:
+  type: string
+  minLength: 1
+  x-env: DEMO_HOME
+memo_store:
+  type: string
+  default: memory
 `
 
 func TestTheRustLoaderNamesTheKeyAndTheSourceOfAnEmptyOrMissingText(t *testing.T) {
 	t.Parallel()
 
 	bin := buildCrate(t, demoManifest, emptyMain,
-		emitted(t, configgen.LangRust, specOf(strictSpec)+"      required: [apiKey, homeDir]\n"))
+		emitted(t, configgen.LangRust, specOf(strictSpec)+"      required:\n        - apiKey\n        - homeDir\n"))
 
 	const short = "the secret is shorter than 8 characters"
 

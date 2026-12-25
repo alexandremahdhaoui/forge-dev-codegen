@@ -7,11 +7,13 @@ paths:
     get:
       operationId: streamChatLines
       x-controller: chat
-      x-ports: [ChatLineStore]
+      x-ports:
+        - ChatLineStore
       x-stream:
         from: ChatLine
         key: chatId
-        adapters: [memory]
+        adapters:
+          - memory
       parameters:
         - name: chatId
           in: path
@@ -32,8 +34,13 @@ components:
       x-store:
         key: lineId
         lookups: []
-        adapters: [sqlite, memory]
-      required: [lineId, chatId, text]
+        adapters:
+          - sqlite
+          - memory
+      required:
+        - lineId
+        - chatId
+        - text
       properties:
         lineId:
           type: string

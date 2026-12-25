@@ -1,6 +1,8 @@
 crates:
   system: []
-helpers: [run_cron, run_programs]
+helpers:
+  - run_cron
+  - run_programs
 owns:
   - std::process::Command
   - std::process::Command::new

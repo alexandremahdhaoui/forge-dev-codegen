@@ -112,7 +112,7 @@ func TestACommandBuildsOnlyTheControllerThatItCalls(t *testing.T) {
 func TestASettingThatAControllerReadsIsAKeyOfItsCommandsOnly(t *testing.T) {
 	files, err := toolWith(t,
 		[3]string{"controllers.yaml", "types:\n", "  memoLimit:\n    type: integer\n    default: 80\n    description: Characters of a memo\ntypes:\n"},
-		[3]string{"controllers.yaml", "      - MemoStore\n", "      - MemoStore\n      - name: MemoLimit\n        kind: readConfig\n        adapters:\n          - setting\n        spec:\n          setting: memoLimit\n"},
+		[3]string{"controllers.yaml", "          directory: memoDir\n      - MemoStore\n", "          directory: memoDir\n      - MemoStore\n      - name: MemoLimit\n        kind: readConfig\n        adapters:\n          - setting\n        spec:\n          setting: memoLimit\n"},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -137,14 +137,14 @@ func TestEveryCommandOfAProgramWithASecretHidesAWrongNameOfAnAdapterAndTellsItsO
 	)
 
 	secret := [][3]string{
-		{commands, "title: { type: string, default: today,", "title: { type: string, x-secret: true,"},
-		{"controllers.yaml", "Title: { title: string }", "Title: { title: { type: string, x-secret: true } }"},
-		{"controllers.yaml", "    title: string\n", "    title: { type: string, x-secret: true }\n"},
+		{commands, "    default: today\n", "    x-secret: true\n"},
+		{"controllers.yaml", "  Title:\n    title: string\n", "  Title:\n    title:\n      type: string\n      x-secret: true\n"},
+		{"controllers.yaml", "    title: string\n", "    title:\n      type: string\n      x-secret: true\n"},
 	}
 
 	open := [][3]string{
-		{commands, "apiToken: { type: string, x-secret: true,", "apiToken: { type: string,"},
-		{"controllers.yaml", "apiToken: { type: string, x-secret: true }", "apiToken: string"},
+		{commands, "    x-secret: true\n", ""},
+		{"controllers.yaml", "    apiToken:\n      type: string\n      x-secret: true\n", "    apiToken: string\n"},
 	}
 
 	for name, test := range map[string]struct {
@@ -203,18 +203,18 @@ func TestAToolThatDoesNotFitItsProgramIsRefusedByName(t *testing.T) {
 			`wiring the commands: the cell "cli" names the program "memos" and the wiring names the binary "memo", give both one name`,
 		},
 		"a method that no command and no server calls": {
-			[][3]string{{commands, "  show:\n    description: \"Print a memo of the directory\\r\\nor of the server\"\n    arguments: [title]\n    calls: Show.find\n    print: \"{text}\"\n", ""}},
+			[][3]string{{commands, "  show:\n    description: \"Print a memo of the directory\\r\\nor of the server\"\n    arguments:\n      - title\n    calls: Show.find\n    print: \"{text}\"\n", ""}},
 			"no driver calls Show.find, remove the method from controllers.yaml or call it in a driver",
 		},
 		"a setting that nobody uses": {
-			[][3]string{{"controllers.yaml", "  homeDir: {", "  cacheDir: { type: string, format: directory, default: /a, description: a }\n  homeDir: {"}},
+			[][3]string{{"controllers.yaml", "  homeDir:\n", "  cacheDir:\n    type: string\n    format: directory\n    default: /a\n    description: a\n  homeDir:\n"}},
 			`setting "cacheDir": no port and no default of another setting uses it`,
 		},
 		"a parameter with the key of an adapter": {
 			[][3]string{
-				{commands, "  mood: {", "  memoStore: { type: string, default: a, description: a }\n  mood: {"},
-				{commands, "arguments: [title]", "arguments: [title, memoStore]"},
-				{"controllers.yaml", "Title: {", "Title: { memoStore: string,"},
+				{commands, "  mood:\n", "  memoStore:\n    type: string\n    default: a\n    description: a\n  mood:\n"},
+				{commands, "    arguments:\n      - title\n", "    arguments:\n      - title\n      - memoStore\n"},
+				{"controllers.yaml", "  Title:\n", "  Title:\n    memoStore: string\n"},
 			},
 			`the environment variable MEMO_MEMO_STORE already belongs to key "memoStore"`,
 		},

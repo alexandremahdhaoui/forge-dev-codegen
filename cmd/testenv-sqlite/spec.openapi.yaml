@@ -9,7 +9,9 @@ components:
     Spec:
       type: object
       description: One sqlite file for each named store of the controllers.yaml at specPath.
-      required: [specPath, stores]
+      required:
+        - specPath
+        - stores
       properties:
         specPath:
           type: string

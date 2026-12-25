@@ -1,7 +1,13 @@
 crates:
-  system: [rustix, serde, serde_json, sha2]
-helpers: [run_cron]
-states: [CronTable]
+  system:
+    - rustix
+    - serde
+    - serde_json
+    - sha2
+helpers:
+  - run_cron
+states:
+  - CronTable
 owns:
   - rustix::fs::fcntl_lock
   - rustix::fs::flock

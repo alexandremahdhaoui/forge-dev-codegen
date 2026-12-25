@@ -4,8 +4,21 @@ openapi:
   specPath: ../../../api/greeter.v1.yaml
 layout:
   calls:
-    countGreeting: { method: Greeting.count, request: { id: greetingId } }
-    createGreeting: { method: Greeting.create, reply: { id: greetingId } }
-    dropGreeting: { method: Greeting.remove, request: { id: greetingId } }
-    listGreetings: { method: Greeting.list }
-    watchGreeting: { method: Greeting.watch, request: { id: greetingId } }
+    countGreeting:
+      method: Greeting.count
+      request:
+        id: greetingId
+    createGreeting:
+      method: Greeting.create
+      reply:
+        id: greetingId
+    dropGreeting:
+      method: Greeting.remove
+      request:
+        id: greetingId
+    listGreetings:
+      method: Greeting.list
+    watchGreeting:
+      method: Greeting.watch
+      request:
+        id: greetingId

@@ -85,15 +85,30 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 	}
 }
 
-const answerOnly = `errors: { secretIsWrong: { kind: authentication, message: the secret is wrong } }
+const answerOnly = `errors:
+  secretIsWrong:
+    kind: authentication
+    message: the secret is wrong
 types:
-  Entry: { secret: string }
-  Guest: { greeting: string }
-  Welcome: { greeting: string }
+  Entry:
+    secret: string
+  Guest:
+    greeting: string
+  Welcome:
+    greeting: string
 controllers:
   Session:
-    ports: [{ kind: verifyToken, name: EntryVerifier, adapters: [secret], spec: { subject: Guest } }]
-    methods: { open: { input: Entry, answer: Welcome } }
+    ports:
+      - kind: verifyToken
+        name: EntryVerifier
+        adapters:
+          - secret
+        spec:
+          subject: Guest
+    methods:
+      open:
+        input: Entry
+        answer: Welcome
 `
 
 func TestADriverWithoutSessionsAndAClientOfOneRpcCompile(t *testing.T) {
@@ -147,22 +162,25 @@ proto:
 
 func TestWhatADatagramCannotDoIsRefusedByName(t *testing.T) {
 	const (
-		move    = "    Move: { method: Game.move, request: { sender: sessionId } }\n"
+		move    = "    Move:\n      method: Game.move\n"
+		sender  = "      request:\n        sender: sessionId\n"
 		hello   = "  hello: Hello\n"
 		goodbye = "  goodbye: Goodbye\n"
+		methods = "    methods:\n      count:\n        input: Listener\n        stream: Count\n      end:\n        input: Listener\n      leave:"
+		homeDir = "  homeDir:\n    type: string\n    format: directory\n    x-env: HOME\n    description: Home directory of the user\n"
 	)
 
 	for what, tc := range map[string]struct{ cell, file, old, replacement, want string }{
-		"an rpc without an entry":                  {"driver/udp", driverCell, move, "", "the rpc Move has no entry in calls"},
-		"an entry without an rpc":                  {"driver/udp", driverCell, "    Leave: {", "    leave: {", "calls names leave, the rpcs are"},
-		"a field that no message fills":            {"driver/udp", driverCell, ", request: { sender: sessionId } }", " }", "Step.sender gets no value"},
+		"an rpc without an entry":                  {"driver/udp", driverCell, move + sender, "", "the rpc Move has no entry in calls"},
+		"an entry without an rpc":                  {"driver/udp", driverCell, "    Leave:\n", "    leave:\n", "calls names leave, the rpcs are"},
+		"a field that no message fills":            {"driver/udp", driverCell, sender, "", "Step.sender gets no value"},
 		"a hello that names no rpc":                {"driver/udp", driverCell, hello, "  hello: Enter\n", "layout.hello names Enter, the rpcs are Count, Goodbye, Hello, Leave, Measure, Move"},
 		"a goodbye that names no rpc":              {"driver/udp", driverCell, goodbye, "  goodbye: Exit\n", "layout.goodbye names Exit, the rpcs are Count, Goodbye, Hello, Leave, Measure, Move"},
 		"a goodbye without a name":                 {"driver/udp", driverCell, goodbye, "  goodbye: \"\"\n", "goodbye is the name of the rpc that closes a session"},
 		"a goodbye without a hello":                {"driver/udp", driverCell, hello, "", "layout.goodbye names Goodbye, and no session opens without layout.hello"},
 		"a goodbye that is the hello":              {"driver/udp", driverCell, goodbye, "  goodbye: Hello\n", "layout.hello and layout.goodbye both name Hello"},
 		"a goodbye with a field":                   {"driver/udp", driverCell, goodbye, "  goodbye: Move\n", "layout.goodbye names Move, and its messages hold fields, a silent session ends without a message, so let the rpc take and return a message without a field"},
-		"a goodbye that gives a stream":            {"driver/udp", callsFile, "        input: Listener\n", "        input: Listener\n        stream: Count\n", "the method gives a stream, and the rpc in layout.goodbye ends every stream"},
+		"a goodbye that gives a stream":            {"driver/udp", callsFile, "      end:\n", "      end:\n        stream: Count\n", "the method gives a stream, and the rpc in layout.goodbye ends every stream"},
 		"a goodbye without the session id":         {"driver/udp", driverCell, "      method: Game.end\n", "      method: Game.leave\n", "the input of the method has no field sessionId, so the controller does not learn which session ended"},
 		"an rpc with the hash of the heartbeat":    {"driver/udp", protoFile, "rpc Leave(", "rpc " + twinOf("Heartbeat") + "(", "has the function hash of the heartbeat, rename the rpc"},
 		"an rpc with the name of the heartbeat":    {"driver/udp", protoFile, "rpc Leave(", "rpc Heartbeat(", "the rpc Heartbeat has the function hash of the heartbeat, rename the rpc"},
@@ -171,10 +189,10 @@ func TestWhatADatagramCannotDoIsRefusedByName(t *testing.T) {
 		"events without a session":                 {"driver/udp", driverCell, hello + goodbye, "", "rpc Count calls Game.count: the method gives a stream, and only an open session receives events, name the rpc that opens a session in layout.hello"},
 		"a hello that gives a stream":              {"driver/udp", driverCell, hello, "  hello: Count\n", "the rpc in layout.hello answers one message"},
 		"an event with an answer":                  {"driver/udp", protoFile, "rpc Count(Count) returns (Nothing)", "rpc Count(Count) returns (Welcome)", "the server sends Count, and nobody answers with Welcome"},
-		"a method that changes something":          {"driver/udp", callsFile, "  Game:\n    methods:\n      count: { input: Listener, stream: Count }\n      end:\n        input: Listener\n      leave: {}", "  Game:\n    ports: [{ kind: writeFile, spec: { directory: homeDir } }]\n    methods:\n      count: { input: Listener, stream: Count }\n      end:\n        input: Listener\n      leave: { changes: true }", "only a command can show the changes"},
-		"a method that needs a subject":            {"driver/udp", callsFile, "leave: {}", "leave: { subject: true }", "a datagram carries no ticket"},
-		"a reply without an answer":                {"driver/udp", callsFile, "measure: { input: Measures, answer: Measures }", "measure: { input: Measures }", "the rpc answers Measures, and the method has no answer"},
-		"a key of the old layout":                  {"driver/udp", driverCell, hello, hello + "  push: [Count]\n", `unknown key "push"`},
+		"a method that changes something":          {"driver/udp", callsFile, methods + " {}", "    ports:\n      - kind: writeFile\n        spec:\n          directory: homeDir\n" + methods + "\n        changes: true", "only a command can show the changes"},
+		"a method that needs a subject":            {"driver/udp", callsFile, "leave: {}", "leave:\n        subject: true", "a datagram carries no ticket"},
+		"a reply without an answer":                {"driver/udp", callsFile, "        answer: Measures\n", "", "the rpc answers Measures, and the method has no answer"},
+		"a key of the old layout":                  {"driver/udp", driverCell, hello, hello + "  push:\n    - Count\n", `unknown key "push"`},
 		"a list in a message":                      {"driver/udp", protoFile, "  string secret = 1;", "  repeated string secret = 1;", `field "secret" of message "Hello" is repeated`},
 		"a second session id":                      {"driver/udp", protoFile, "  string secret = 1;", "  string session_id = 1;", `field "session_id" of message "Hello" repeats the session id`},
 		"a package without a version":              {"driver/udp", protoFile, "sample.arena.v1", "sample.arena", `the package "sample.arena" has no version`},
@@ -187,11 +205,11 @@ func TestWhatADatagramCannotDoIsRefusedByName(t *testing.T) {
 			root := programtest.Copy(t, program)
 
 			if strings.Contains(tc.replacement, "changes: true") {
-				programtest.Change(t, root, callsFile, "types:\n", "settings:\n  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }\ntypes:\n")
+				programtest.Change(t, root, callsFile, "types:\n", "settings:\n"+homeDir+"types:\n")
 			}
 
 			if strings.Contains(tc.replacement, "subject: true") {
-				programtest.Change(t, root, callsFile, "errors:\n", "login: { adapters: [secret] }\nerrors:\n")
+				programtest.Change(t, root, callsFile, "errors:\n", "login:\n  adapters:\n    - secret\nerrors:\n")
 			}
 
 			programtest.Change(t, root, tc.file, tc.old, tc.replacement)

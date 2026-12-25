@@ -62,8 +62,8 @@ fields of a message.
 | `double`, `float` | `number` | nothing |
 | `int32`, `int64`, `uint32`, `uint64` and the other integers | `integer` | a number outside of the type on the other side |
 | a message | a type | the message is missing |
-| a message that may be missing | `{ optional: Type }` | nothing |
-| `repeated` | `{ list: Type }` | nothing |
+| a message that may be missing | `optional` with the name of the type below | nothing |
+| `repeated` | `list` with the name of the type below | nothing |
 
 A refused value of a request answers `InvalidArgument` and names the field. A
 value of an answer that the message cannot hold answers `Internal` with the text

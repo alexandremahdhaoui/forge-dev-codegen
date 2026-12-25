@@ -26,9 +26,9 @@ import (
 func TestEveryProgramHasAConfigFileAndOneLineChoosesAnotherPath(t *testing.T) {
 	for name, test := range map[string]struct{ settings, path string }{
 		"no line":                      {"", "{homeDir}/.config/stores/config.yaml"},
-		"another path":                 {"settings:\n  configFile: { default: \"{homeDir}/other.yaml\" }\n", "{homeDir}/other.yaml"},
-		"another name of the home":     {"settings:\n  home: { type: string, format: directory, x-env: HOME, description: Home }\n", "{home}/.config/stores/config.yaml"},
-		"a path outside of every home": {"settings:\n  configFile: { default: /etc/stores.yaml }\n", "/etc/stores.yaml"},
+		"another path":                 {"settings:\n  configFile:\n    default: \"{homeDir}/other.yaml\"\n", "{homeDir}/other.yaml"},
+		"another name of the home":     {"settings:\n  home:\n    type: string\n    format: directory\n    x-env: HOME\n    description: Home\n", "{home}/.config/stores/config.yaml"},
+		"a path outside of every home": {"settings:\n  configFile:\n    default: /etc/stores.yaml\n", "/etc/stores.yaml"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := copyOf(t, stores)
@@ -102,6 +102,18 @@ func TestAProgramReadsItsConfigFileAndStartsWithoutAHomeDirectory(t *testing.T) 
 				t.Errorf("the program ends with %v and prints %q, want %q", err, out, test.want)
 			}
 		})
+	}
+}
+
+func TestAProgramWithoutACrateOfItsMainIsRefusedByName(t *testing.T) {
+	for _, name := range []string{"anyhow", "tokio"} {
+		root := copyOfTheProgram(t)
+		change(t, root, "Cargo.toml", "\n"+name+" = ", "\nother = ")
+
+		_, err := generate(t, root, cellsOfTheProgram...)
+		if err == nil || !strings.Contains(err.Error(), "main needs the crates anyhow, tokio, and ") || !strings.Contains(err.Error(), "names no "+name) {
+			t.Errorf("without %s: got %v", name, err)
+		}
 	}
 }
 

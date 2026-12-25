@@ -40,9 +40,14 @@ proto:
 layout:
   hello: Hello
   calls:
-    Hello: { method: Session.open }
-    Move: { method: Game.move, request: { sender: sessionId } }
-    Count: { method: Game.count }
+    Hello:
+      method: Session.open
+    Move:
+      method: Game.move
+      request:
+        sender: sessionId
+    Count:
+      method: Game.count
 ```
 
 `calls` names the controller method behind each rpc. The keys `method`,
@@ -68,17 +73,30 @@ time. The controller never compares a secret itself.
 
 ```yaml
 types:
-  Entry: { sessionId: bytes, secret: string }
-  Guest: { greeting: string }
-  Welcome: { greeting: string }
+  Entry:
+    sessionId: bytes
+    secret: string
+  Guest:
+    greeting: string
+  Welcome:
+    greeting: string
 controllers:
   Session:
     ports:
-      - { kind: verifyToken, name: EntryVerifier, adapters: [secret], spec: { subject: Guest } }
+      - kind: verifyToken
+        name: EntryVerifier
+        adapters:
+          - secret
+        spec:
+          subject: Guest
     methods:
-      open: { input: Entry, answer: Welcome }
+      open:
+        input: Entry
+        answer: Welcome
 errors:
-  secretIsWrong: { kind: authentication, message: the secret is wrong }
+  secretIsWrong:
+    kind: authentication
+    message: the secret is wrong
 ```
 
 ```rust
@@ -186,7 +204,9 @@ event has the key `stream` in `controllers.yaml`.
 controllers:
   Game:
     methods:
-      count: { input: Listener, stream: Count }
+      count:
+        input: Listener
+        stream: Count
 ```
 
 The driver calls the method once after each successful hello. The driver sends

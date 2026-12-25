@@ -288,7 +288,8 @@ tests:
     check:
       - user: "character:alice"
         object: "monster:boar"
-        context: {"hp":0}
+        context:
+          hp: 0
         assertions:
           "attack": false
 ```
@@ -454,7 +455,11 @@ test:
     runner: forge://generic-test-runner
     spec:
       command: fga
-      args: ["model", "test", "--tests", "authz/zz_generated_fga.yaml"]
+      args:
+        - model
+        - test
+        - --tests
+        - authz/zz_generated_fga.yaml
 ```
 
 The same command by hand.

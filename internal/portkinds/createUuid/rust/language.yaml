@@ -1,6 +1,7 @@
 crates:
   memory: []
-  system: [uuid]
+  system:
+    - uuid
 owns:
   - aws_lc_rs::rand::SystemRandom
   - aws_lc_rs::rand::fill

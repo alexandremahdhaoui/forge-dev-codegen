@@ -1,5 +1,7 @@
 - name: a memory counter answers one first and then the next number
   adapter: memory
   calls:
-    - { method: next, answers: 1 }
-    - { method: next, answers: 2 }
+    - method: next
+      answers: 1
+    - method: next
+      answers: 2

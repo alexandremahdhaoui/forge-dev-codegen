@@ -94,7 +94,15 @@ func (t toolPlan) TakesArguments() bool {
 }
 
 func (p plan) Async() bool {
-	return len(p.Drivers) > 0 || slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return len(c.Ports) > 0 })
+	return len(p.Drivers) > 0 || p.Tool != nil && slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return len(c.Ports) > 0 })
+}
+
+func (p plan) cratesOfMain() []string {
+	if p.Async() {
+		return []string{"anyhow", "tokio"}
+	}
+
+	return []string{"anyhow"}
 }
 
 func (t toolPlan) ReadsDirectoryText() bool {

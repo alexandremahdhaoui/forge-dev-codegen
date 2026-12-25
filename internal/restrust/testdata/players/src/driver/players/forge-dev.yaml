@@ -5,6 +5,9 @@ openapi:
 layout:
   cell: players
   calls:
-    echoSlip: { method: Slip.echo }
-    getPlace: { method: Slip.findPlace }
-    putPlayer: { method: Player.put }
+    echoSlip:
+      method: Slip.echo
+    getPlace:
+      method: Slip.findPlace
+    putPlayer:
+      method: Player.put

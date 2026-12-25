@@ -41,9 +41,9 @@ func TestEveryKindOfACommandOwnsTheFunctionsThatOnlyItsPortMayCall(t *testing.T)
 
 func TestAnOwnedFunctionThatIsNoFullPathOrIsListedTwiceIsRefusedByName(t *testing.T) {
 	for _, tc := range []struct{ name, owns, want string }{
-		{"a name without its crate", "owns: [now]", `owns names "now", a name is a full path such as std::fs::write`},
-		{"a path with a call", `owns: ["std::fs::write()"]`, `owns names "std::fs::write()", a name is a full path such as std::fs::write`},
-		{"a function listed twice", "owns: [std::fs::write, std::fs::write]", `owns names "std::fs::write" twice`},
+		{"a name without its crate", "owns:\n  - now", `owns names "now", a name is a full path such as std::fs::write`},
+		{"a path with a call", "owns:\n  - \"std::fs::write()\"", `owns names "std::fs::write()", a name is a full path such as std::fs::write`},
+		{"a function listed twice", "owns:\n  - std::fs::write\n  - std::fs::write", `owns names "std::fs::write" twice`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			files := kindkeys.FilesOf(t, embedded, "countUp")

@@ -6,10 +6,21 @@ layout:
   hello: Hello
   goodbye: Goodbye
   calls:
-    Count: { method: Game.count }
+    Count:
+      method: Game.count
     Goodbye:
       method: Game.end
-    Hello: { method: Session.open }
-    Leave: { method: Game.leave }
-    Measure: { method: Game.measure, request: { label: type }, reply: { label: type } }
-    Move: { method: Game.move, request: { sender: sessionId } }
+    Hello:
+      method: Session.open
+    Leave:
+      method: Game.leave
+    Measure:
+      method: Game.measure
+      request:
+        label: type
+      reply:
+        label: type
+    Move:
+      method: Game.move
+      request:
+        sender: sessionId

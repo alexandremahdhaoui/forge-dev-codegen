@@ -103,6 +103,10 @@ func TestCreateWritesOneSeededDatabasePerStoreAndExportsItsPath(t *testing.T) {
 
 	path := filepath.Join(tmpDir, "greeting.db")
 
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the database is not private to its owner: %v, %v", info, err)
+	}
+
 	if artifact.Files["sqlite.greeting"] != "greeting.db" {
 		t.Errorf("files: %v", artifact.Files)
 	}

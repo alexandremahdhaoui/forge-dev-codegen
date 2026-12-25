@@ -173,21 +173,21 @@ func TestAFileOrADirectoryInAWrongPlaceIsRefusedWithTheRightPlace(t *testing.T) 
 		{
 			name: "a client cell below the drivers",
 			files: map[string]string{
-				"src/driver/rest/zz_generated_cell.yaml": "provides:\n  adapters: [{ name: identity }]\n",
+				"src/driver/rest/zz_generated_cell.yaml": "provides:\n  adapters:\n    - name: identity\n",
 			},
 			want: goldenpath.Finding{Rule: "rust-cell-place", Path: "src/driver/rest", Message: "the cell provides an adapter, move a generated client to src/adapter/NAME"},
 		},
 		{
 			name: "a server cell below the adapters",
 			files: map[string]string{
-				"src/adapter/identity_client/zz_generated_cell.yaml": "provides:\n  drivers: [{ name: http }]\n",
+				"src/adapter/identity_client/zz_generated_cell.yaml": "provides:\n  drivers:\n    - name: http\n",
 			},
 			want: goldenpath.Finding{Rule: "rust-cell-place", Path: "src/adapter/identity_client", Message: "the cell provides a driver, move a server to src/driver/PROTOCOL"},
 		},
 		{
 			name: "a driver cell that brings its own port",
 			files: map[string]string{
-				"src/driver/rest/zz_generated_cell.yaml": "provides:\n  ports: [{ trait: GreetingStore }]\n",
+				"src/driver/rest/zz_generated_cell.yaml": "provides:\n  ports:\n    - trait: GreetingStore\n",
 			},
 			want: goldenpath.Finding{Rule: "rust-cell-place", Path: "src/driver/rest", Message: "the cell provides a port, declare the port in controllers.yaml beside Cargo.toml"},
 		},

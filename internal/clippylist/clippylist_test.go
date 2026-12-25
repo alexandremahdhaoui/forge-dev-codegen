@@ -204,7 +204,7 @@ func TestTheFileNamesTheKindThatDoesTheWorkOfAForbiddenFunction(t *testing.T) {
 
 func TestAFunctionOfAKindLeavesTheBaseListOrIsRefused(t *testing.T) {
 	files := fstest.MapFS{}
-	files["base.yaml"] = &fstest.MapFile{Data: []byte("owns: [std::fs::write]\n")}
+	files["base.yaml"] = &fstest.MapFile{Data: []byte("owns:\n  - std::fs::write\n")}
 
 	_, err := entriesOf(files["base.yaml"].Data, map[string][]string{"std::fs::write": {"writeManagedFile"}})
 
@@ -229,7 +229,7 @@ func TestAFunctionOfTwoKindsNamesBothKinds(t *testing.T) {
 func TestAnUnknownKeyAndAWrongNameInTheBaseListAreRefused(t *testing.T) {
 	for source, want := range map[string]string{
 		"owns: []\nskips: []\n": `unknown field "skips"`,
-		"owns: [write]\n":       `owns names "write", a name is a full path such as std::fs::write`,
+		"owns:\n  - write\n":    `owns names "write", a name is a full path such as std::fs::write`,
 	} {
 		if _, err := entriesOf([]byte(source), nil); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want a refusal carrying %q, got %v", want, err)

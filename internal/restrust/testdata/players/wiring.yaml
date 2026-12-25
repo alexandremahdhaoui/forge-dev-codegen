@@ -1,4 +1,6 @@
 binary: players
 drivers:
-  players: { enabled: true }
-  rest: { enabled: true }
+  players:
+    enabled: true
+  rest:
+    enabled: true

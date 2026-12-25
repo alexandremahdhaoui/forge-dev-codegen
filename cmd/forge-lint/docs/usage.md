@@ -61,7 +61,9 @@ src/driver/cli/cli.yaml:9:3: no case proves the parameter title of the command s
     Add this case to e2e/cases.yaml and replace every <REPLACE ...>:
 
 show_reads_title:
-  run: ["show", "<REPLACE text>"]
+  run:
+    - "show"
+    - "<REPLACE text>"
   expect:
     stdout: "<REPLACE the output of the command>\n"
 ```

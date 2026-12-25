@@ -370,7 +370,7 @@ func TestCheckPutsTheArtifactStoreBackWhenTheBuildFails(t *testing.T) {
 }
 
 func TestCheckLeavesNoArtifactStoreWhereTheRepoHadNone(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "mkdir -p .forge && printf 'artifacts: [fresh]\\n' > .forge/artifact-store.yaml")
+	root := repoWithStubbedWorkspaceForge(t, "mkdir -p .forge && printf 'artifacts:\\n  - fresh\\n' > .forge/artifact-store.yaml")
 
 	store := filepath.Join(root, ".forge", "artifact-store.yaml")
 
@@ -577,7 +577,7 @@ func TestCheckWrapsAFailureToTakeTheArtifactStoreLockAfterTheBuild(t *testing.T)
 
 func TestCheckWrapsAnArtifactStoreItCannotRemoveWhereTheRepoHadNone(t *testing.T) {
 	root := repoWithStubbedWorkspaceForge(t,
-		"mkdir -p .forge && printf 'artifacts: [fresh]\\n' > .forge/artifact-store.yaml && chmod 500 .forge")
+		"mkdir -p .forge && printf 'artifacts:\\n  - fresh\\n' > .forge/artifact-store.yaml && chmod 500 .forge")
 
 	remove(t, filepath.Join(root, ".forge", "artifact-store.yaml"))
 
@@ -630,7 +630,7 @@ func TestCheckWrapsAnArtifactStoreItCannotPutBackWithItsPath(t *testing.T) {
 }
 
 func TestCheckAnswersNothingWhenTheBuildOnlyRewritesTheArtifactStore(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "mkdir -p .forge && printf 'artifacts: [rebuilt]\\n' > .forge/artifact-store.yaml")
+	root := repoWithStubbedWorkspaceForge(t, "mkdir -p .forge && printf 'artifacts:\\n  - rebuilt\\n' > .forge/artifact-store.yaml")
 
 	findings := checkOK(t, root)
 

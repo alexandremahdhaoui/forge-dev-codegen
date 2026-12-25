@@ -63,6 +63,8 @@ A UDP controller never sees a network address. The controller answers a type or 
 - `testenv-sqlite` reads the stores from `controllers.yaml` and exports a variable such as `STORE_GREETING_PATH`.
 - A program with a secret never prints a wrong command, a wrong argument or a wrong name of an adapter. An address that the program cannot read stays hidden in every program.
 - A driver may not call a function that reads or changes files, that starts a program or that creates a random value. A controller does this work through a port, for example a port of the kind `createUuid`.
+- An entry of `ports` in `wiring.yaml` chooses between adapters. The generator refuses an entry for a port with only one adapter and an entry for a port that no controller uses.
+- A second YAML document after `---` in one file is refused.
 - Some configuration keys have a new name, because an adapter takes the name of its store or its port. Compare `zz_generated_config_spec.yaml` before and after the upgrade.
 
 ## Checks

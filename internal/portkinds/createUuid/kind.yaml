@@ -1,6 +1,7 @@
 kind: createUuid
 methods:
-  - { name: create, answers: string }
+  - name: create
+    answers: string
 adapters:
   memory: {}
   system: {}

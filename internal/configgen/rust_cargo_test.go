@@ -13,17 +13,54 @@ import (
 )
 
 const demoSpec = `
-configFile: { type: string, format: config-file, default: "{homeDir}/config.yaml" }
-count: { type: integer, default: 2 }
-greeting: { type: string, default: hello }
-homeDir: { type: string, x-env: DEMO_HOME }
-labels: { type: object, additionalProperties: { type: string }, default: { team: core } }
-output: { type: string, enum: [yaml, json, ExpressionSet], default: yaml }
-stateDir: { type: string, default: "{homeDir}/state" }
-tags: { type: array, items: { type: string }, default: [one, two] }
-timeout: { type: string, format: duration, default: 5s }
-token: { type: string, x-required-when: { key: output, equals: json } }
-verbose: { type: boolean, default: false }
+configFile:
+  type: string
+  format: config-file
+  default: "{homeDir}/config.yaml"
+count:
+  type: integer
+  default: 2
+greeting:
+  type: string
+  default: hello
+homeDir:
+  type: string
+  x-env: DEMO_HOME
+labels:
+  type: object
+  additionalProperties:
+    type: string
+  default:
+    team: core
+output:
+  type: string
+  enum:
+    - yaml
+    - json
+    - ExpressionSet
+  default: yaml
+stateDir:
+  type: string
+  default: "{homeDir}/state"
+tags:
+  type: array
+  items:
+    type: string
+  default:
+    - one
+    - two
+timeout:
+  type: string
+  format: duration
+  default: 5s
+token:
+  type: string
+  x-required-when:
+    key: output
+    equals: json
+verbose:
+  type: boolean
+  default: false
 `
 
 const demoManifest = `[workspace]
@@ -174,7 +211,7 @@ func buildDemo(t *testing.T) string {
 	t.Helper()
 
 	return buildCrate(t, demoManifest, demoMain,
-		emitted(t, configgen.LangRust, specOf(demoSpec)+"      required: [homeDir]\n"))
+		emitted(t, configgen.LangRust, specOf(demoSpec)+"      required:\n        - homeDir\n"))
 }
 
 func buildCrate(t *testing.T, manifest, main, config string) string {
@@ -270,20 +307,20 @@ func TestTheRustLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 		},
 		{
 			name: "a file entry wins over the default",
-			file: "count: 7\ngreeting: 1.10\nlabels: { a: 0444 }\noutput: json\nstateDir: /srv\ntags: [no]\ntimeout: 2m\ntoken: t\nverbose: true\n",
+			file: "count: 7\ngreeting: 1.10\nlabels:\n  a: 0444\noutput: json\nstateDir: /srv\ntags:\n  - no\ntimeout: 2m\ntoken: t\nverbose: true\n",
 			stdout: []string{
 				`"count":7,"greeting":"1.10"`, `"labels":{"a":"0444"},"output":"json","stateDir":"/srv","tags":["no"],"timeout":120000,"token":"t","verbose":true`,
 			},
 		},
 		{
 			name:   "an environment variable wins over the file",
-			file:   "count: 7\ngreeting: file\nlabels: { a: file }\noutput: json\ntags: [file]\n",
+			file:   "count: 7\ngreeting: file\nlabels:\n  a: file\noutput: json\ntags:\n  - file\n",
 			env:    []string{"DEMO_COUNT=8", "DEMO_GREETING=env", "DEMO_LABELS=b=env,c=x=y", "DEMO_OUTPUT=yaml", "DEMO_TAGS=env,more"},
 			stdout: []string{`"count":8,"greeting":"env"`, `"labels":{"b":"env","c":"x=y"},"output":"yaml"`, `"tags":["env","more"]`},
 		},
 		{
 			name: "a flag wins over the environment variable",
-			file: "count: 7\ngreeting: file\nlabels: { a: file }\noutput: json\ntags: [file]\n",
+			file: "count: 7\ngreeting: file\nlabels:\n  a: file\noutput: json\ntags:\n  - file\n",
 			env:  []string{"DEMO_COUNT=8", "DEMO_GREETING=env", "DEMO_LABELS=b=env", "DEMO_OUTPUT=json", "DEMO_TAGS=env"},
 			args: []string{
 				"--count", "9", "--greeting=flag", "--labels", "c=flag", "--labels=d=flag", "--output", "expressionset",
@@ -349,8 +386,8 @@ func TestTheRustLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 		},
 		{
 			name:   "a list where a text belongs is refused",
-			file:   "greeting: [a]\n",
-			stderr: `reading config file "@file": line 1 column 11: expected string scalar`,
+			file:   "greeting:\n  - a\n",
+			stderr: `reading config file "@file": line 2 column 3: expected string scalar`,
 		},
 		{
 			name:   "a wrong number in the file is refused even when a flag wins",
@@ -447,13 +484,23 @@ func TestTheRustLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 
 func TestTheRustLoaderRefusesAnEmptySecretOnlyWhileTheKeyIsNeeded(t *testing.T) {
 	const spec = `
-always: { type: string, x-secret: true }
-note: { type: string }
-store: { type: string, default: memory }
-waiting: { type: string, x-secret: true, x-required-when: { key: store, equals: vault } }
+always:
+  type: string
+  x-secret: true
+note:
+  type: string
+store:
+  type: string
+  default: memory
+waiting:
+  type: string
+  x-secret: true
+  x-required-when:
+    key: store
+    equals: vault
 `
 
-	bin := buildCrate(t, emptyManifest, emptyMain, emitted(t, configgen.LangRust, specOf(spec)+"      required: [always]\n"))
+	bin := buildCrate(t, emptyManifest, emptyMain, emitted(t, configgen.LangRust, specOf(spec)+"      required:\n        - always\n"))
 
 	for _, run := range []demoRun{
 		{name: "a missing secret", stderr: "resolving always"},

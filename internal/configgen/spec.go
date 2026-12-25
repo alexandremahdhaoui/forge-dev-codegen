@@ -483,9 +483,9 @@ func keyType(p property) (Type, error) {
 	case "boolean":
 		return TypeBool, nil
 	case "array":
-		return TypeList, checkEntry(p.Items, "a list declares items: { type: string }", "a list holds strings only, its items have")
+		return TypeList, checkEntry(p.Items, "a list needs the key items with type: string below", "a list holds strings only, its items have")
 	case "object":
-		return TypeMap, checkEntry(p.AdditionalProperties, "a map declares additionalProperties: { type: string }", "a map holds strings only, its entries have")
+		return TypeMap, checkEntry(p.AdditionalProperties, "a map needs the key additionalProperties with type: string below", "a map holds strings only, its entries have")
 	default:
 		return "", fmt.Errorf("type %q is not a config type; string, integer, boolean, array or object", p.Type)
 	}

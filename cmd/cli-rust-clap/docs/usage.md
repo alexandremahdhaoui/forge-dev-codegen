@@ -31,20 +31,28 @@ top and lists the parameters of each command below.
 
 ```yaml
 parameters:
-  text: { type: string, description: Text of the memo }
-  title: { type: string, default: today, description: Name of the memo }
+  text:
+    type: string
+    description: Text of the memo
+  title:
+    type: string
+    default: today
+    description: Name of the memo
 commands:
   preview:
     description: Print the changes of write and change nothing
     preview: write
   show:
     description: Print a memo
-    arguments: [title]
+    arguments:
+      - title
     calls: Show.find
     print: "{text}"
   write:
     description: Write a memo into the directory
-    parameters: [text, title]
+    parameters:
+      - text
+      - title
     calls: Write.save
 ```
 
@@ -53,23 +61,48 @@ program.
 
 ```yaml
 settings:
-  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
-  memoDir: { type: string, format: directory, default: "{homeDir}/memos", description: Directory that holds the memos }
+  homeDir:
+    type: string
+    format: directory
+    x-env: HOME
+    description: Home directory of the user
+  memoDir:
+    type: string
+    format: directory
+    default: "{homeDir}/memos"
+    description: Directory that holds the memos
 types:
-  Draft: { text: string, title: string }
-  Memo: { id: string, text: string }
-  Title: { title: string }
+  Draft:
+    text: string
+    title: string
+  Memo:
+    id: string
+    text: string
+  Title:
+    title: string
 controllers:
   Show:
-    ports: [{ kind: readFile, spec: { directory: memoDir } }]
+    ports:
+      - kind: readFile
+        spec:
+          directory: memoDir
     methods:
-      find: { input: Title, answer: Memo }
+      find:
+        input: Title
+        answer: Memo
   Write:
-    ports: [{ kind: writeFile, spec: { directory: memoDir } }]
+    ports:
+      - kind: writeFile
+        spec:
+          directory: memoDir
     methods:
-      save: { input: Draft, changes: true }
+      save:
+        input: Draft
+        changes: true
 errors:
-  memoHasNoText: { kind: invalid, message: 'the memo "{title}" has no text' }
+  memoHasNoText:
+    kind: invalid
+    message: the memo "{title}" has no text
 ```
 
 ### Calls
@@ -88,8 +121,8 @@ field and a field without a parameter.
 | `integer` | `integer` |
 | `string` with `format: duration` | `integer`, the whole milliseconds |
 | `boolean` | `boolean` |
-| `array` | `{ list: string }` |
-| `object` | `{ map: string }` |
+| `array` | `list` with `string` below |
+| `object` | `map` with `string` below |
 
 A secret parameter needs a field with `x-secret: true`, and a secret field needs
 a secret parameter. The debug text of the type then hides the value. Main turns a
@@ -173,7 +206,8 @@ line accepts no other key than `default`.
 
 ```yaml
 settings:
-  configFile: { default: "{homeDir}/.memo.yaml" }
+  configFile:
+    default: "{homeDir}/.memo.yaml"
 ```
 
 - A missing file at the default path is accepted.
@@ -219,7 +253,8 @@ words.
 commands:
   show:
     description: Print a memo
-    arguments: [title]
+    arguments:
+      - title
     calls: Show.find
     print: "{text}"
 ```

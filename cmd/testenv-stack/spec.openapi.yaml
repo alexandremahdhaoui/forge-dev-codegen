@@ -9,7 +9,8 @@ components:
     Spec:
       type: object
       description: The services to start. Each runs as a detached child process.
-      required: [services]
+      required:
+        - services
       properties:
         services:
           type: array
@@ -19,7 +20,10 @@ components:
     Service:
       type: object
       description: One service binary to start.
-      required: [name, binary, addrEnv]
+      required:
+        - name
+        - binary
+        - addrEnv
       properties:
         name:
           type: string
@@ -74,7 +78,9 @@ components:
     After:
       type: object
       description: One command run after readiness. Its stdout carries a value the stack exports.
-      required: [command, export]
+      required:
+        - command
+        - export
       properties:
         command:
           type: string

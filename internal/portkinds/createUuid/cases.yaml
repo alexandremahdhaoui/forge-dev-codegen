@@ -1,10 +1,14 @@
 - name: a memory port answers the same uuids of version 4 in every run
   adapter: memory
   calls:
-    - { method: create, answers: 00000000-0000-4000-8000-000000000001 }
-    - { method: create, answers: 00000000-0000-4000-8000-000000000002 }
+    - method: create
+      answers: 00000000-0000-4000-8000-000000000001
+    - method: create
+      answers: 00000000-0000-4000-8000-000000000002
 - name: a system port answers another random uuid of version 4 with each call
   adapter: system
   calls:
-    - { method: create, random: "########-####-4###-####-############" }
-    - { method: create, random: "########-####-4###-####-############" }
+    - method: create
+      random: "########-####-4###-####-############"
+    - method: create
+      random: "########-####-4###-####-############"

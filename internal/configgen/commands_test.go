@@ -23,16 +23,58 @@ import (
 )
 
 const commandProperties = `
-configFile: { type: string, format: config-file, minLength: 1, default: "{homeDir}/config.yaml", x-general: true }
-greeting: { type: string, x-commands: [write], x-argument-of: [write] }
-homeDir: { type: string, minLength: 1, x-env: DEMO_HOME, x-general: true }
-memoDir: { type: string, default: "{homeDir}/memos", x-commands: [write], x-general: true }
-mode: { type: string, enum: [fast, slow], default: fast, x-commands: [write, read-all] }
-retries: { type: integer, default: 1, x-commands: [write], x-general: true }
-type: { type: string, default: plain, x-commands: [read-all] }
+configFile:
+  type: string
+  format: config-file
+  minLength: 1
+  default: "{homeDir}/config.yaml"
+  x-general: true
+greeting:
+  type: string
+  x-commands:
+    - write
+  x-argument-of:
+    - write
+homeDir:
+  type: string
+  minLength: 1
+  x-env: DEMO_HOME
+  x-general: true
+memoDir:
+  type: string
+  default: "{homeDir}/memos"
+  x-commands:
+    - write
+  x-general: true
+mode:
+  type: string
+  enum:
+    - fast
+    - slow
+  default: fast
+  x-commands:
+    - write
+    - read-all
+retries:
+  type: integer
+  default: 1
+  x-commands:
+    - write
+  x-general: true
+type:
+  type: string
+  default: plain
+  x-commands:
+    - read-all
 `
 
-const commandSpec = "      x-commands: [write, read-all]\n      required: [greeting, homeDir]\n"
+const commandSpec = `      x-commands:
+        - write
+        - read-all
+      required:
+        - greeting
+        - homeDir
+`
 
 const commandMain = `mod config;
 
@@ -92,46 +134,56 @@ func TestEveryCommandLoadsOnlyTheKeysThatItUses(t *testing.T) {
 }
 
 func TestAWrongCommandInTheSpecIsRefusedByName(t *testing.T) {
+	const (
+		text          = ":\n  type: string"
+		inRead        = "\n  x-commands:\n    - read"
+		inWrite       = "\n  x-commands:\n    - write"
+		argOfWrite    = "\n  x-argument-of:\n    - write"
+		read          = "      x-commands:\n        - read\n"
+		readAndWrite  = read + "        - write\n"
+		twoSimilar    = "      x-commands:\n        - read-all\n        - readAll\n"
+		generalConfig = "file" + text + "\n  format: config-file\n  default: \"{dir}/a\"\n  x-general: true\n"
+	)
+
 	for name, test := range map[string]struct{ properties, rest, want string }{
 		"a command that the Spec schema does not name": {
-			"addr: { type: string, x-commands: [reed] }", "      x-commands: [read]\n",
+			"addr" + text + "\n  x-commands:\n    - reed", read,
 			`mapping key "addr": x-commands names "reed", the commands are read`,
 		},
 		"a key that names no command": {
-			"addr: { type: string }", "      x-commands: [read]\n",
+			"addr" + text, read,
 			`mapping key "addr": it names no command in x-commands, only a key with x-general: true belongs to every command`,
 		},
 		"a key that names a command while the Spec schema names none": {
-			"addr: { type: string, x-commands: [read] }", "",
+			"addr" + text + inRead, "",
 			`mapping key "addr": x-commands names "read" and the Spec schema names no command`,
 		},
 		"a general config file whose default names a key of one command": {
-			"dir: { type: string, x-commands: [read] }\nfile: { type: string, format: config-file, default: \"{dir}/a\", x-general: true }\nword: { type: string, x-commands: [read] }", "      x-commands: [read]\n",
+			"dir" + text + inRead + "\n" + generalConfig + "word" + text + inRead, read,
 			`mapping key "file": every command reads its default, so the key "dir" in the default needs x-general: true as well`,
 		},
 		"an argument of a command that does not read the key": {
-			"addr: { type: string, x-commands: [read], x-argument-of: [write] }", "      x-commands: [read, write]\n",
+			"addr" + text + inRead + argOfWrite, readAndWrite,
 			`mapping key "addr": x-argument-of names "write", the commands that read the key are read`,
 		},
 		"an argument of a program without commands": {
-			"addr: { type: string, x-argument-of: [write] }", "",
+			"addr" + text + argOfWrite, "",
 			`mapping key "addr": x-argument-of names "write", the commands that read the key are none`,
 		},
 		"a default that names a key of another command": {
-			"addr: { type: string, x-commands: [write] }\nurl: { type: string, default: \"http://{addr}\", x-commands: [read, write] }",
-			"      x-commands: [read, write]\n",
+			"addr" + text + inWrite + "\nurl" + text + "\n  default: \"http://{addr}\"" + inRead + "\n    - write", readAndWrite,
 			`mapping key "url": the command read reads it without "addr", which it depends on`,
 		},
 		"two commands with one name": {
-			"addr: { type: string, x-commands: [read-all] }", "      x-commands: [read-all, readAll]\n",
+			"addr" + text + "\n  x-commands:\n    - read-all", twoSimilar,
 			`reading the Spec schema: the commands "read-all" and "readAll" give one name`,
 		},
 		"a visible key that copies a secret key": {
-			"token: { type: string, x-secret: true }\nurl: { type: string, default: \"http://{token}\" }", "",
+			"token" + text + "\n  x-secret: true\nurl" + text + "\n  default: \"http://{token}\"", "",
 			`mapping key "url": default "http://{token}" names "token", which carries x-secret, so this key needs x-secret as well`,
 		},
 		"two keys with one field": {
-			"homeDir: { type: string }\nhome_dir: { type: string, x-env: A, x-flag: b }", "",
+			"homeDir" + text + "\nhome_dir" + text + "\n  x-env: A\n  x-flag: b", "",
 			`mapping key "home_dir": the field home_dir already belongs to key "homeDir"`,
 		},
 	} {
@@ -145,7 +197,7 @@ func TestAWrongCommandInTheSpecIsRefusedByName(t *testing.T) {
 }
 
 func TestALanguageWithoutCommandsRefusesThem(t *testing.T) {
-	spec := specOf("addr: { type: string, x-commands: [read] }") + "      x-commands: [read]\n"
+	spec := specOf("addr:\n  type: string\n  x-commands:\n    - read") + "      x-commands:\n        - read\n"
 
 	_, err := emit(t, configgen.LangGo, spec)
 	if want := "the Spec schema names x-commands and the go emitter has no such rule yet"; err == nil || err.Error() != want {

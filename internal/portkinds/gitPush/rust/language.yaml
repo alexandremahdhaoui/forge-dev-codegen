@@ -1,6 +1,7 @@
 crates:
   system: []
-helpers: [run_git]
+helpers:
+  - run_git
 owns:
   - std::process::Command
   - std::process::Command::new

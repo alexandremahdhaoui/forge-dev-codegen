@@ -14,7 +14,10 @@ configGenerator:
   engine: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/configgen-gen
   outputDir: src/config
 layout:
-  cells: [driver/rest, driver/grpc, adapter/identity_client]
+  cells:
+    - driver/rest
+    - driver/grpc
+    - adapter/identity_client
 wiring:
   specPath: ./wiring.yaml
 ```
@@ -49,45 +52,101 @@ messages into the types of this file.
 
 ```yaml
 settings:
-  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
-  noteDir: { type: string, format: directory, default: "{homeDir}/notes", description: Directory of the notes }
+  homeDir:
+    type: string
+    format: directory
+    x-env: HOME
+    description: Home directory of the user
+  noteDir:
+    type: string
+    format: directory
+    default: "{homeDir}/notes"
+    description: Directory of the notes
 types:
-  AcceptRequest: { id: string }
+  AcceptRequest:
+    id: string
   Chat:
     id: string
     reference: string
-    openedAt: { type: string, format: date-time }
+    openedAt:
+      type: string
+      format: date-time
     mood: Mood
-    topic: { optional: string }
-    labels: { map: { list: string } }
-  ChatEvent: { id: string }
-  Mood: { enum: [calm, loud] }
-  Note: { title: string, text: string }
+    topic:
+      optional: string
+    labels:
+      map:
+        list: string
+  ChatEvent:
+    id: string
+  Mood:
+    enum:
+      - calm
+      - loud
+  Note:
+    title: string
+    text: string
 stores:
   ChatStore:
     row: Chat
     key: id
-    lookups: [{ by: [reference], answers: one }, { by: [], answers: page }]
+    lookups:
+      - by:
+          - reference
+        answers: one
+      - by: []
+        answers: page
     order: openedAt
-    publishes: { event: ChatEvent, key: id, adapters: [memory] }
-    adapters: [sqlite, memory]
+    publishes:
+      event: ChatEvent
+      key: id
+      adapters:
+        - memory
+    adapters:
+      - sqlite
+      - memory
 controllers:
   Friend:
-    ports: [ChatStore, ChatEventSubscribe, IdentityClient]
+    ports:
+      - ChatStore
+      - ChatEventSubscribe
+      - IdentityClient
     methods:
-      accept: { subject: true, input: AcceptRequest, answer: Chat }
-      list: { answer: { list: Chat } }
-      watch: { input: AcceptRequest, stream: ChatEvent }
+      accept:
+        subject: true
+        input: AcceptRequest
+        answer: Chat
+      list:
+        answer:
+          list: Chat
+      watch:
+        input: AcceptRequest
+        stream: ChatEvent
   Note:
     ports:
-      - { kind: writeFile, spec: { directory: noteDir } }
+      - kind: writeFile
+        spec:
+          directory: noteDir
     methods:
-      write: { input: Note, changes: true }
+      write:
+        input: Note
+        changes: true
 errors:
-  chatIsUnknown: { kind: notFound, message: 'no chat has the reference "{reference}"' }
+  chatIsUnknown:
+    kind: notFound
+    message: no chat has the reference "{reference}"
 login:
-  adapters: [client, secret]
-  spec: { client: { port: IdentityClient, rpc: VerifyTicket, request: { token: token }, reply: { id: account_id } } }
+  adapters:
+    - client
+    - secret
+  spec:
+    client:
+      port: IdentityClient
+      rpc: VerifyTicket
+      request:
+        token: token
+      reply:
+        id: account_id
 ```
 
 ### Settings and types
@@ -105,7 +164,8 @@ path, and the line has no other key than `default`:
 
 ```yaml
 settings:
-  configFile: { default: "{homeDir}/.social.yaml" }
+  configFile:
+    default: "{homeDir}/.social.yaml"
 ```
 
 The setting `homeDir` needs no line, because the generator adds the setting when
@@ -114,10 +174,10 @@ and `serde-saphyr`, and a crate that misses one of them is refused.
 
 A field is `string`, `integer`, `number`, `boolean`, `bytes` or the name of a
 type. The keys `list`, `map` and `optional` wrap a field. A field that can be
-absent and can be null has `optional` twice. A field takes the long form
-`{ type: string, x-secret: true }` for a secret of a store and
-`{ type: string, format: date-time }` for the order of a store. A type with
-`enum` is a list of values.
+absent and can be null has `optional` twice. A secret of a store has the two keys
+`type: string` and `x-secret: true`. The field for the order of a store has the
+two keys `type: string` and `format: date-time`. A type with `enum` is a list of
+values.
 
 ### Stores
 
@@ -181,11 +241,30 @@ only the SHA-256 digest of the text, written as `sha256:` and 64 hex characters.
 
 ```yaml
 types:
-  Ticket: { id: string, accountId: string, secret: { type: string, x-secret: true } }
+  Ticket:
+    id: string
+    accountId: string
+    secret:
+      type: string
+      x-secret: true
 stores:
-  TicketStore: { row: Ticket, key: id, lookups: [{ by: [secret], answers: one }], adapters: [sqlite, memory] }
+  TicketStore:
+    row: Ticket
+    key: id
+    lookups:
+      - by:
+          - secret
+        answers: one
+    adapters:
+      - sqlite
+      - memory
 controllers:
-  Ticket: { ports: [TicketStore], methods: { find: { input: Ticket } } }
+  Ticket:
+    ports:
+      - TicketStore
+    methods:
+      find:
+        input: Ticket
 ```
 
 Use `x-secret` only for a random text with at least 128 bits, such as a uuid of
@@ -244,26 +323,39 @@ and its adapters. A declaration has the keys `kind`, `name`, `adapters` and
 
 ```yaml
 types:
-  GoogleIdentity: { sub: string, email: string }
-  Instant: { epochMillis: integer }
-  Span: { millis: integer }
+  GoogleIdentity:
+    sub: string
+    email: string
+  Instant:
+    epochMillis: integer
+  Span:
+    millis: integer
 controllers:
   Account:
     ports:
       - kind: readClock
         name: AccountClock
-        adapters: [memory, system]
-        spec: { instant: Instant, span: Span }
+        adapters:
+          - memory
+          - system
+        spec:
+          instant: Instant
+          span: Span
       - kind: verifyToken
         name: GoogleVerifier
-        adapters: [jwks, secret]
+        adapters:
+          - jwks
+          - secret
         spec:
           subject: GoogleIdentity
           jwks:
             url: https://www.googleapis.com/oauth2/v3/certs
-            issuers: [https://accounts.google.com, accounts.google.com]
+            issuers:
+              - https://accounts.google.com
+              - accounts.google.com
     methods:
-      show: { answer: GoogleIdentity }
+      show:
+        answer: GoogleIdentity
 ```
 
 The types in `spec` give the names of the fields. `instant` and `span` are types
@@ -329,17 +421,23 @@ at the start.
 ```yaml
 binary: hello
 ports:
-  ChatStore: { default: chat_sqlite }
-  TicketVerifier: { default: ticket_verifier_client }
+  ChatStore:
+    default: chat_sqlite
+  TicketVerifier:
+    default: ticket_verifier_client
 drivers:
-  rest: { enabled: true }
-  grpc: { enabled: false }
+  rest:
+    enabled: true
+  grpc:
+    enabled: false
 ```
 
 `binary` is the name of the program, and main is
 `src/bin/zz_generated_<binary>.rs`. `ports` picks the adapter of each port that
-has more than one adapter. `drivers` names every driver and tells whether the
-driver starts. The configuration can change each choice.
+has more than one adapter. The generator refuses an entry for a port that no
+controller uses and an entry for a port with one adapter. `drivers` names every
+driver and tells whether the driver starts. The configuration can change each
+choice.
 
 ## Build script
 
@@ -395,8 +493,9 @@ the error with every cause and returns exit code 1 when the configuration, an
 adapter or a driver fails. The first driver that fails stops the whole program, so
 a supervisor such as Kubernetes starts the program again.
 
-Main needs the public crate `anyhow`. Main needs the crate `tokio` only when the
-wiring names a driver.
+Main needs the public crate `anyhow`. Main needs the crate `tokio` when the wiring
+names a driver, and when a command builds a store, a client or a port with a name.
+The generator refuses a `Cargo.toml` that misses a crate of main.
 
 ## Tool with commands
 
@@ -409,7 +508,8 @@ equals `binary`.
 ```yaml
 binary: memo
 drivers:
-  rest: { enabled: true }
+  rest:
+    enabled: true
 ```
 
 | Call | Meaning |

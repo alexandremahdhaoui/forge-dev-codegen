@@ -1,7 +1,14 @@
 crates:
-  system: [rustix, serde, serde_json, sha2]
-helpers: [run_git]
-states: [GitBranch, GitIndex]
+  system:
+    - rustix
+    - serde
+    - serde_json
+    - sha2
+helpers:
+  - run_git
+states:
+  - GitBranch
+  - GitIndex
 owns:
   - rustix::fs::fcntl_lock
   - rustix::fs::flock

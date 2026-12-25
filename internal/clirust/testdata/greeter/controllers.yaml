@@ -1,33 +1,70 @@
 settings:
-  configFile: { default: "{homeDir}/greeter.yaml" }
+  configFile:
+    default: "{homeDir}/greeter.yaml"
 types:
-  Answer: { text: string }
+  Answer:
+    text: string
   Guest:
-    codes: { list: string }
-    labels: { map: string }
+    codes:
+      list: string
+    labels:
+      map: string
     loud: boolean
     name: string
-    pin: { type: string, x-secret: true }
-    token: { type: string, x-secret: true }
+    pin:
+      type: string
+      x-secret: true
+    token:
+      type: string
+      x-secret: true
   Invitation:
-    guests: { list: string }
+    guests:
+      list: string
     loud: boolean
     name: string
-    pin: { type: string, x-secret: true }
-  Light: { enum: [bright, very-dark] }
-  Room: { free: integer, light: Light, loud: boolean, room: string }
-  Seat: { isFree: boolean, light: Light, number: integer, room: string }
-  Volume: { loud: boolean }
+    pin:
+      type: string
+      x-secret: true
+  Light:
+    enum:
+      - bright
+      - very-dark
+  Room:
+    free: integer
+    light: Light
+    loud: boolean
+    room: string
+  Seat:
+    isFree: boolean
+    light: Light
+    number: integer
+    room: string
+  Volume:
+    loud: boolean
 controllers:
   Greeting:
     methods:
-      close: { input: Volume }
-      greet: { input: Guest, answer: Answer }
-      invite: { input: Invitation, answer: Answer }
-      ping: { input: Volume, answer: Answer }
+      close:
+        input: Volume
+      greet:
+        input: Guest
+        answer: Answer
+      invite:
+        input: Invitation
+        answer: Answer
+      ping:
+        input: Volume
+        answer: Answer
   Room:
     methods:
-      freeSeats: { input: Room, answer: { list: Seat } }
+      freeSeats:
+        input: Room
+        answer:
+          list: Seat
 errors:
-  guestHasNoName: { kind: invalid, message: 'the guest with the token "{token}" has no name' }
-  roomIsClosed: { kind: semantic, message: 'the room is already closed' }
+  guestHasNoName:
+    kind: invalid
+    message: 'the guest with the token "{token}" has no name'
+  roomIsClosed:
+    kind: semantic
+    message: 'the room is already closed'

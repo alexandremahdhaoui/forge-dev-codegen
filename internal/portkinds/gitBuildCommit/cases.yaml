@@ -11,12 +11,19 @@
         - rm repository/removed
         - printf run > repository/script
         - chmod 0755 repository/script
-      takes: { parent: HEAD, content: the working directory, message: two, sign: false }
+      takes:
+        parent: HEAD
+        content: the working directory
+        message: two
+        sign: false
       answers: "HASH\nfile: two\nscript with mode 0755: run\n"
       then:
-        - { run: "git -C repository log --format=%s", prints: one }
-        - { run: "git -C repository status --short", prints: " M file\n D removed\n?? script" }
-        - { run: "ls repository/.git | grep index", prints: index }
+        - run: "git -C repository log --format=%s"
+          prints: one
+        - run: "git -C repository status --short"
+          prints: " M file\n D removed\n?? script"
+        - run: "ls repository/.git | grep index"
+          prints: index
 - name: the content of an old commit comes back for the named paths
   calls:
     - given: &two
@@ -29,34 +36,79 @@
         - printf two > repository/file
         - printf two > repository/other
         - git -C repository commit --quiet --all --message two
-      takes: { parent: HEAD, content: { commit: HEAD~1, paths: [file] }, message: back, sign: false }
+      takes:
+        parent: HEAD
+        content:
+          commit: HEAD~1
+          paths:
+            - file
+        message: back
+        sign: false
       answers: "HASH\nfile: one\nother: two\n"
 - name: a path that never existed and an unknown commit are refused
   calls:
     - given: *two
-      takes: { parent: HEAD, content: { commit: HEAD~1, paths: [missing] }, message: back, sign: false }
+      takes:
+        parent: HEAD
+        content:
+          commit: HEAD~1
+          paths:
+            - missing
+        message: back
+        sign: false
       refuses: missing exists neither now nor in "HEAD~1"
-    - takes: { parent: HEAD, content: { commit: nowhere, paths: [file] }, message: back, sign: false }
+    - takes:
+        parent: HEAD
+        content:
+          commit: nowhere
+          paths:
+            - file
+        message: back
+        sign: false
       refuses: nowhere names no commit in SANDBOX/repository
-    - takes: { parent: HEAD~1, content: { commit: main, paths: [file] }, message: back, sign: false }
+    - takes:
+        parent: HEAD~1
+        content:
+          commit: main
+          paths:
+            - file
+        message: back
+        sign: false
       refuses: main was never part of
 - name: working files without a change answer the parent
   calls:
     - given: *two
-      takes: { parent: HEAD, content: the working directory, message: nothing, sign: false }
+      takes:
+        parent: HEAD
+        content: the working directory
+        message: nothing
+        sign: false
       answers: "HASH\nfile: two\nother: two\n"
 - name: a symlink in the repository is refused
   calls:
     - given: *two
-      takes: { parent: HEAD, content: the working directory, message: nothing, sign: false }
+      takes:
+        parent: HEAD
+        content: the working directory
+        message: nothing
+        sign: false
       answers: "HASH\nfile: two\nother: two\n"
-    - given: ["ln -s file repository/link"]
-      takes: { parent: HEAD, content: the working directory, message: link, sign: false }
+    - given:
+        - "ln -s file repository/link"
+      takes:
+        parent: HEAD
+        content: the working directory
+        message: link
+        sign: false
       refuses: link
 - name: a hidden file of the tool stays out of the commit
   calls:
     - given: *two
-      takes: { parent: HEAD, content: the working directory, message: nothing, sign: false }
+      takes:
+        parent: HEAD
+        content: the working directory
+        message: nothing
+        sign: false
       answers: "HASH\nfile: two\nother: two\n"
     - given:
         - mkdir -p repository/deep/.copy.sample-tool-1798069249955111042
@@ -64,7 +116,11 @@
         - printf kept > repository/deep/.copy.sample-tool-1798069249955111042/inside
         - printf mine > repository/.file.sample-tool-notes
         - printf mine > repository/file.sample-tool-1
-      takes: { parent: HEAD, content: the working directory, message: mine, sign: false }
+      takes:
+        parent: HEAD
+        content: the working directory
+        message: mine
+        sign: false
       answers: "HASH\n.file.sample-tool-notes: mine\nfile: two\nfile.sample-tool-1: mine\nother: two\n"
 - name: a file of the user with a name like a hidden file stays in the commit
   calls:
@@ -80,5 +136,9 @@
         - printf new > repository/..sample-tool-1798069249955111041
         - printf new > repository/.long.sample-tool-17980692499551110411
         - printf kept > repository/.left.sample-tool-1798069249955111041
-      takes: { parent: HEAD, content: the working directory, message: two, sign: false }
+      takes:
+        parent: HEAD
+        content: the working directory
+        message: two
+        sign: false
       answers: "HASH\n..sample-tool-1798069249955111041: new\n.file.sample-tool-1798069249955111041: two\n.long.sample-tool-17980692499551110411: new\n.new.sample-tool-2026: new\n.notes.sample-tool-2026: one\n"

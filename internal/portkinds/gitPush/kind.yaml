@@ -1,11 +1,17 @@
 kind: gitPush
 undo: impossible
 function: git_push_in_{repository}
-shows: ["push from {repository}: "]
+shows:
+  - "push from {repository}: "
 spec:
-  program: { type: program }
-  repository: { type: directory }
+  program:
+    type: program
+  repository:
+    type: directory
 takes:
-  - { name: commit, type: string }
-  - { name: remote, type: string }
-  - { name: branch, type: string }
+  - name: commit
+    type: string
+  - name: remote
+    type: string
+  - name: branch
+    type: string
