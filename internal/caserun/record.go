@@ -15,14 +15,13 @@
 package caserun
 
 import (
-	"bytes"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 )
 
@@ -32,14 +31,28 @@ const (
 )
 
 type writtenFiles struct {
-	Version int `json:"version"`
-	Files   []struct {
-		Place struct {
-			Root string `json:"root"`
-			Name string `json:"name"`
-		} `json:"place"`
-		Checksum string `json:"checksum"`
-	} `json:"files"`
+	Version int           `json:"version"`
+	Files   []writtenFile `json:"files"`
+}
+
+type writtenFile struct {
+	Place    writtenPlace `json:"place"`
+	Checksum string       `json:"checksum"`
+}
+
+type writtenPlace struct {
+	Root string `json:"root"`
+	Name string `json:"name"`
+}
+
+func (p writtenPlace) path() (string, error) {
+	parts := strings.Split(p.Name, "/")
+
+	if !filepath.IsAbs(p.Root) || parts[0] == "" || parts[0] == "." || slices.Contains(parts, "..") {
+		return "", fmt.Errorf("the record is damaged: %q names no file below the root %q", p.Name, p.Root)
+	}
+
+	return filepath.Join(p.Root, p.Name), nil
 }
 
 func (p player) filesThatDiffer() ([]string, error) {
@@ -65,12 +78,13 @@ func filesThatDifferFromTheRecord(record string) ([]string, error) {
 		return nil, err
 	}
 
-	decoder := json.NewDecoder(bytes.NewReader(text))
-	decoder.DisallowUnknownFields()
-
 	var written writtenFiles
-	if err := decoder.Decode(&written); err != nil {
+	if err := decodeExactly(text, &written); err != nil {
 		return nil, fmt.Errorf("the record is damaged: %w", err)
+	}
+
+	if written.Files == nil {
+		return nil, errors.New("the record is damaged: files is null")
 	}
 
 	if written.Version != versionOfTheRecord {
@@ -80,14 +94,17 @@ func filesThatDifferFromTheRecord(record string) ([]string, error) {
 	differing := []string{}
 
 	for _, recorded := range written.Files {
-		path := filepath.Join(recorded.Place.Root, recorded.Place.Name)
-
-		found, err := fingerprintOf(path)
+		path, err := recorded.Place.path()
 		if err != nil {
 			return nil, err
 		}
 
-		if found != recorded.Checksum {
+		found, isThere, err := fingerprintOf(path)
+		if err != nil {
+			return nil, err
+		}
+
+		if !isThere || found != recorded.Checksum {
 			differing = append(differing, path)
 		}
 	}
@@ -97,26 +114,26 @@ func filesThatDifferFromTheRecord(record string) ([]string, error) {
 	return differing, nil
 }
 
-func fingerprintOf(path string) (string, error) {
+func fingerprintOf(path string) (fingerprint string, isThere bool, err error) {
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+		return "", false, nil
 	}
 
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 
 	if !info.Mode().IsRegular() {
 		held, _ := info.Sys().(*syscall.Stat_t)
 
-		return fmt.Sprintf("inode %d", held.Ino), nil
+		return fmt.Sprintf("inode %d", held.Ino), true, nil
 	}
 
 	content, err := os.ReadFile(path)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 
-	return fmt.Sprintf("%04o %x", modeIn(info), sha256.Sum256(content)), nil
+	return fmt.Sprintf("%04o %x", modeIn(info), sha256.Sum256(content)), true, nil
 }

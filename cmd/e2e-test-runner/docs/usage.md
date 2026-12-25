@@ -46,6 +46,10 @@ test:
 | `stepLimit.default` | the time for one run, or for one step of `editor` |
 | `expect.default` | the result of a case that leaves the key out of `expect` |
 
+The runner never builds the program. `forge test-all` builds the program before
+the stage. `forge test run e2e` alone plays the program that stands at `binary`
+already, so run `forge build memo` first after a change of the source.
+
 Every key is required. The stage therefore shows each default, and the runner
 adds none. A case that writes the value of a default gets refused, because the
 line says nothing new.

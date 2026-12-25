@@ -18,7 +18,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/url"
 	"os"
@@ -44,7 +43,7 @@ type openFile struct {
 type editor struct {
 	player
 
-	input    io.Writer
+	input    *os.File
 	output   <-chan received
 	requests int
 	open     map[string]*openFile
@@ -59,17 +58,24 @@ func (p player) edit(r run, before snapshot, earlier []int) (finished, error) {
 	command := p.command(r)
 	command.Stderr = &stderr
 
-	input, err := command.StdinPipe()
+	read, input, err := os.Pipe()
 	if err != nil {
 		return finished{}, fmt.Errorf("  opening the input of the server: %w", err)
 	}
+
+	command.Stdin = read
 
 	output, err := command.StdoutPipe()
 	if err != nil {
 		return finished{}, fmt.Errorf("  opening the output of the server: %w", err)
 	}
 
-	if err := command.Start(); err != nil {
+	err = command.Start()
+	_ = read.Close()
+
+	if err != nil {
+		_ = input.Close()
+
 		return finished{}, fmt.Errorf("  starting the tool: %w", err)
 	}
 
@@ -480,19 +486,28 @@ func (e *editor) uri(path string) string {
 }
 
 func (e *editor) path(uri string) (string, error) {
-	address, err := url.Parse(uri)
-	if err != nil || address.Scheme != "file" {
+	written, isFile := strings.CutPrefix(uri, "file://")
+
+	path, err := url.PathUnescape(written)
+	if err != nil || !isFile || !filepath.IsAbs(path) {
 		return "", fmt.Errorf("the server names %q, and this is no address of a file", uri)
 	}
 
-	return strings.TrimPrefix(address.Path, e.root+"/"), nil
+	return strings.TrimPrefix(path, e.root+"/"), nil
 }
 
 func placeIn(text string, at textRange) string {
 	column := func(p position) int {
-		line, _ := lineIn(text, p.Line)
+		line, _ := lineIn(text, int(p.Line))
+		characters := 0
 
-		return 1 + len([]rune(line[:min(p.Character, len(line))]))
+		for at := range line {
+			if at < int(p.Character) {
+				characters++
+			}
+		}
+
+		return 1 + characters
 	}
 
 	return fmt.Sprintf("%d:%d-%d", at.Start.Line+1, column(at.Start), column(at.End))

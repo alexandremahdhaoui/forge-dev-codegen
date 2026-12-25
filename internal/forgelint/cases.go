@@ -72,10 +72,10 @@ type example struct {
 }
 
 func CheckCases(rootDir string) ([]Finding, error) {
-	return checkCasesOf(rootDir, generatedCases)
+	return checkCasesOf(rootDir, []casesSource{generatedCases})
 }
 
-func checkCasesOf(rootDir string, source casesSource) ([]Finding, error) {
+func checkCasesOf(rootDir string, sources []casesSource) ([]Finding, error) {
 	findings := []Finding{}
 
 	cells, err := filepath.Glob(filepath.Join(rootDir, goldenpath.DriverDirectory, "*", "forge-dev.yaml"))
@@ -93,10 +93,15 @@ func checkCasesOf(rootDir string, source casesSource) ([]Finding, error) {
 			continue
 		}
 
-		c := coverage{source: source, root: rootDir, tool: tool}
+		c := coverage{source: sources[0], root: rootDir, tool: tool}
 
-		if c.cases, err = source.casesOf(rootDir, tool); err != nil {
-			return nil, err
+		for _, source := range sources {
+			cases, err := source.casesOf(rootDir, tool)
+			if err != nil {
+				return nil, err
+			}
+
+			c.cases = append(c.cases, cases...)
 		}
 
 		if c.kinds, err = portkinds.Embedded(); err != nil {
@@ -797,37 +802,51 @@ func (e example) text() string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
-func casesOfTheRunner(cfg forgeConfig) (casesSource, bool, error) {
+func casesOfTheRunner(cfg forgeConfig) ([]casesSource, error) {
+	sources := []casesSource{}
+
 	for _, stage := range cfg.Test {
-		path, _ := stage.Spec["cases"].(string)
+		written, _ := stage.Spec["cases"].(string)
+		path := filepath.Clean(written)
+
 		if !runsEngine(engineOfTheCases, stage.Runner, cfg.Engines) || filepath.Dir(filepath.Dir(path)) != "." {
 			continue
 		}
 
 		raw, err := yaml.Marshal(stage.Spec["expect"])
 		if err != nil {
-			return casesSource{}, false, fmt.Errorf("reading expect of the stage %s: %w", stage.Name, err)
+			return nil, fmt.Errorf("reading expect of the stage %s: %w", stage.Name, err)
 		}
 
 		var expect struct {
 			Default vectorcase.Defaults `json:"default"`
 		}
 		if err := yaml.Unmarshal(raw, &expect); err != nil {
-			return casesSource{}, false, fmt.Errorf("reading expect of the stage %s: %w", stage.Name, err)
+			return nil, fmt.Errorf("reading expect of the stage %s: %w", stage.Name, err)
 		}
 
 		if err := expect.Default.Check(); err != nil {
-			return casesSource{}, false, fmt.Errorf("reading expect.default of the stage %s: %w", stage.Name, err)
+			return nil, fmt.Errorf("reading expect.default of the stage %s: %w", stage.Name, err)
 		}
 
-		return casesSource{path: path, read: expect.Default.Read}, true, nil
+		sources = append(sources, casesSource{path: path, read: expect.Default.Read})
 	}
 
-	return generatedCases, false, nil
+	return sources, nil
+}
+
+func playsTheGeneratedCases(sources []casesSource) bool {
+	return slices.ContainsFunc(sources, func(source casesSource) bool { return source.path == generatedCases.path })
+}
+
+func isThere(rootDir string, source casesSource) bool {
+	_, err := os.Stat(filepath.Join(rootDir, source.path))
+
+	return err == nil
 }
 
 func checkCasesRunInTheSandbox(rootDir string, tests []entry) []Finding {
-	if _, err := os.Stat(filepath.Join(rootDir, vectorcase.Path)); err != nil {
+	if !isThere(rootDir, generatedCases) {
 		return nil
 	}
 

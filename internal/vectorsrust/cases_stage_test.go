@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -362,9 +363,9 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 		files     = "src/adapter/zz_generated_run_files.rs"
 		startOf   = "        let path = "
 		inTheShow = "    fn find(&self, input: Title) -> Result<Memo, ControllerError> {\n"
-
-		blamedForTheProcessOfAnEarlierCase = "show_refuses_a_file_that_is_no_database"
 	)
+
+	blamedForTheProcessOfAnEarlierCase := regexp.MustCompile(`FAILED  (\w+\n)  the run left a process behind: sleep 1\n`)
 
 	first := func(code string) string { return code + "\n" + startOf }
 	openMode := func(file, mode string) string {
@@ -398,6 +399,16 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
             std::fs::create_dir_all(&state).ok();
             std::fs::write(format!("{state}/written.json"), list).ok();
         }`), "FAILED  show_reads_the_title_from_the_config_file\n  stateDir/written.json does not agree with {memoDir}/friday.txt on the disk"},
+		{"a text after the list of written files", show, startOf, first(`        if let Ok(state) = std::env::var("MEMO_STATE_DIR") {
+            std::fs::create_dir_all(&state).ok();
+            std::fs::write(format!("{state}/written.json"), "{\"version\":1,\"files\":[]} more").ok();
+        }`), "FAILED  show_reads_the_title_from_the_config_file\n  reading stateDir/written.json: "},
+		{"a missing file without a checksum", show, startOf, first(`        if let (Ok(state), Ok(memos)) = (std::env::var("MEMO_STATE_DIR"), std::env::var("MEMO_MEMO_DIR")) {
+            let place = format!("{{\"root\":\"{memos}\",\"name\":\"gone.txt\"}}");
+            let list = format!("{{\"version\":1,\"files\":[{{\"place\":{place},\"checksum\":\"\"}}]}}");
+            std::fs::create_dir_all(&state).ok();
+            std::fs::write(format!("{state}/written.json"), list).ok();
+        }`), "  stateDir/written.json does not agree with {memoDir}/gone.txt on the disk"},
 		{"a copy of the token in the home directory", write, startOf, first(`        std::fs::write("/home/leak.txt", &input.api_token).unwrap();`), "FAILED  write_creates_the_memo_and_the_list\n  the exit code is 101"},
 		{"a copy of the token in the temporary directory", write, startOf, first(`        std::fs::write("/tmp/leak.txt", &input.api_token).unwrap();`), "FAILED  write_creates_the_memo_and_the_list\n  /tmp/leak.txt appeared outside of the directory of the case"},
 		{"a copy of the token beside the case", write, startOf, first(`        std::fs::write("../leak.txt", &input.api_token).unwrap();`), "FAILED  write_creates_the_memo_and_the_list\n  /tmp/cases/leak.txt appeared outside of the directory of the case"},
@@ -441,9 +452,7 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 				return
 			}
 
-			if strings.Contains(test.want, "left a process behind") {
-				out = strings.ReplaceAll(out, "FAILED  "+blamedForTheProcessOfAnEarlierCase, "ok      "+blamedForTheProcessOfAnEarlierCase)
-			}
+			out = blamedForTheProcessOfAnEarlierCase.ReplaceAllString(out, "ok      $1")
 
 			played := d.playedByTheRunner(t, "memo", "60s")
 			if !strings.Contains(played, test.want) || !slices.Equal(resultsIn(played), resultsIn(out)) {

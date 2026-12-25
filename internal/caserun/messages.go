@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"net/textproto"
+	"os"
 	"strconv"
 	"time"
 )
@@ -29,8 +30,8 @@ import (
 type object map[string]any
 
 type position struct {
-	Line      int `json:"line"`
-	Character int `json:"character"`
+	Line      uint32 `json:"line"`
+	Character uint32 `json:"character"`
 }
 
 type textRange struct {
@@ -53,10 +54,12 @@ type received struct {
 	err     error
 }
 
+const messagesThatWait = 1024
+
 var errOverdue = errors.New("the server sends no message in time")
 
 func messagesOf(output io.Reader) <-chan received {
-	messages := make(chan received)
+	messages := make(chan received, messagesThatWait)
 
 	go func() {
 		defer close(messages)
@@ -84,18 +87,18 @@ func messageOf(reader *bufio.Reader) (message, error) {
 		return message{}, fmt.Errorf("reading the server: %w", err)
 	}
 
-	length, err := strconv.Atoi(header.Get("Content-Length"))
+	length, err := strconv.ParseUint(header.Get("Content-Length"), 10, 31)
 	if err != nil {
 		return message{}, fmt.Errorf("the server sends a message without its length")
 	}
 
-	text := make([]byte, length)
-	if _, err := io.ReadFull(reader, text); err != nil {
-		return message{}, fmt.Errorf("reading the server: %w", err)
+	var text bytes.Buffer
+	if _, err := io.CopyN(&text, reader, int64(length)); err != nil {
+		return message{}, fmt.Errorf("the server ends inside of a message: %v", err)
 	}
 
-	m := message{text: text}
-	if err := json.Unmarshal(text, &m); err != nil {
+	m := message{text: text.Bytes()}
+	if err := decodeWithTheSpellingOfTheKeys(m.text, &m); err != nil {
 		return message{}, fmt.Errorf("the server sends a message that is no JSON: %w", err)
 	}
 
@@ -146,7 +149,7 @@ func (e *editor) ask(method string, params, into any) error {
 }
 
 func understood(text json.RawMessage, into any) error {
-	if err := json.Unmarshal(text, into); err != nil {
+	if err := decodeWithTheSpellingOfTheKeys(text, into); err != nil {
 		return fmt.Errorf("the server sends %s, and the editor does not understand it: %w", text, err)
 	}
 
@@ -169,11 +172,20 @@ func (e *editor) send(m object) error {
 		return fmt.Errorf("writing the message for the server: %w", err)
 	}
 
-	if _, err := fmt.Fprintf(e.input, "Content-Length: %d\r\n\r\n%s", text.Len(), text.Bytes()); err != nil {
-		return fmt.Errorf("writing to the server: %w", err)
+	if err := e.input.SetWriteDeadline(time.Now().Add(e.StepLimit)); err != nil {
+		return fmt.Errorf("setting the time limit for the server: %w", err)
 	}
 
-	return nil
+	_, err := fmt.Fprintf(e.input, "Content-Length: %d\r\n\r\n%s", text.Len(), text.Bytes())
+
+	switch {
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		return fmt.Errorf("the server reads no message within %s", e.StepLimit)
+	case err != nil:
+		return fmt.Errorf("writing to the server: %w", err)
+	default:
+		return nil
+	}
 }
 
 func (e *editor) accept(m message) error {
