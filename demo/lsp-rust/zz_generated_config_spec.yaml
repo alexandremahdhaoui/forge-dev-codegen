@@ -56,7 +56,7 @@ components:
           x-commands:
           - guests
           - lsp
-          - check
+          - lint
           x-env: MENU_MENU_DIR
           x-general: true
         projectDir:
@@ -64,9 +64,9 @@ components:
           minLength: 1
           type: string
           x-argument-of:
-          - check
+          - lint
           x-commands:
-          - check
+          - lint
           x-env: MENU_PROJECT_DIR
       required:
       - archiveDir
@@ -78,7 +78,7 @@ components:
       - dishes
       - guests
       - lsp
-      - check
+      - lint
 info:
   description: The demo tool menu. One program with one command and one language server.
   title: menu

@@ -232,7 +232,7 @@ func commandsOfDrivers(crateDir string) ([]cellmanifest.Command, error) {
 			if driver.Command != "" {
 				commands = append(commands,
 					cellmanifest.Command{Name: driver.Command},
-					cellmanifest.Command{Name: cellmanifest.CommandCheck, Arguments: []string{cellmanifest.ProjectDir}})
+					cellmanifest.Command{Name: cellmanifest.CommandLint, Arguments: []string{cellmanifest.ProjectDir}})
 			}
 		}
 	}

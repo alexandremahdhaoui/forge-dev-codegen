@@ -103,7 +103,7 @@ static PROGRAM: Program = Program {
             asks: false,
         },
         Command {
-            name: "check",
+            name: "lint",
             about: "Print each finding of the language server in one project, exit code 1 means that a finding exists",
             arguments: &[
                 Argument {
@@ -158,7 +158,7 @@ fn run(command: &str, arguments: &[String]) -> anyhow::Result<i32> {
         "dishes" => run_dishes(arguments),
         "guests" => run_guests(arguments),
         "lsp" => run_lsp(arguments),
-        "check" => run_check(arguments),
+        "lint" => run_lint(arguments),
         other => bail!("running {other:?}: menu has no such command"),
     }
 }
@@ -231,8 +231,8 @@ fn run_lsp(arguments: &[String]) -> anyhow::Result<i32> {
     Ok(0)
 }
 
-fn run_check(arguments: &[String]) -> anyhow::Result<i32> {
-    let config = menu::config::MenuCheckConfig::load(arguments).context("loading the configuration")?;
+fn run_lint(arguments: &[String]) -> anyhow::Result<i32> {
+    let config = menu::config::MenuLintConfig::load(arguments).context("loading the configuration")?;
 
     let menu_settings = MenuSettings {
         menu_dir: directory("menuDir", &config.menu_dir)?,
@@ -257,7 +257,7 @@ fn run_check(arguments: &[String]) -> anyhow::Result<i32> {
         bail!("reading the parameter projectDir: the directory {project:?} does not exist");
     }
 
-    let findings = driver.check(&project.to_string_lossy()).context("running check")?;
+    let findings = driver.lint(&project.to_string_lossy()).context("running lint")?;
 
     tool::screen::Screen::new(None).print(findings.concat())?;
 

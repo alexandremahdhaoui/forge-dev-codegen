@@ -110,7 +110,7 @@ documents:
     fileType: menu-copy
     calls:
       match: Menu.isCopied
-      check: Menu.warnInCopy
+      lint: Menu.warnInCopy
   empty:
   menu:
     files:
@@ -141,12 +141,12 @@ documents:
 		"three keys in two documents": {wrongKeys, "rust", []string{
 			`wiring:10: documents.copy: fileType is "menu copy", a type of Neovim holds small letters, digits, - and _`,
 			`wiring:14: documents.copy.actions.openSource: description is missing, the editor shows this text in its menu`,
-			`wiring:8: documents.menu.calls names the unknown event checkOnSav, the events are match, check, checkOnSave, names`,
+			`wiring:8: documents.menu.calls names the unknown event checkOnSav, the events are match, lint, checkOnSave, names`,
 		}},
 		"the plugin of Neovim": {wrongKeys, "lua", []string{
 			`wiring:10: documents.copy: fileType is "menu copy", a type of Neovim holds small letters, digits, - and _`,
 			`wiring:14: documents.copy.actions.openSource: description is missing, the editor shows this text in its menu`,
-			`wiring:8: documents.menu.calls names the unknown event checkOnSav, the events are match, check, checkOnSave, names`,
+			`wiring:8: documents.menu.calls names the unknown event checkOnSav, the events are match, lint, checkOnSave, names`,
 		}},
 		"two patterns": {wrongPatterns, "rust", []string{
 			`wiring:6: files names "men?.yaml", and ? has no meaning in a pattern, only * stands for other text, so name each file or directory`,

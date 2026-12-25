@@ -55,7 +55,7 @@ func TestAnEventOrAnActionWithoutACaseIsReportedWithACaseThatClosesTheGap(t *tes
 		},
 		"a check whose finding is missing": {
 			"        - '1:1-1 copy: this file is a copy, change menu.yaml'\n", "        - '1:1-1 syntax: the text is broken'\n",
-			"src/driver/lsp/lsp.yaml:32:7", "event check of the document copy",
+			"src/driver/lsp/lsp.yaml:32:7", "event lint of the document copy",
 		},
 		"a slow check that never runs after saving": {
 			"    - save: true\n      findings:\n        - '2:3-9 price: caviar has no price'\n", "",

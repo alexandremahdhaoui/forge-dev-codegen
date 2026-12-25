@@ -525,16 +525,16 @@ impl MenuLspConfig {
     }
 }
 
-/// Config for the command check of menu.
+/// Config for the command lint of menu.
 #[derive(Debug, Clone, PartialEq)]
-pub struct MenuCheckConfig {
+pub struct MenuLintConfig {
     /// Directory that holds the file guests.txt
     pub menu_dir: String,
     /// Directory of the project, the patterns of the files start there
     pub project_dir: String,
 }
 
-impl MenuCheckConfig {
+impl MenuLintConfig {
     /// Resolve config from flags then env then the config file then defaults.
     pub fn load(args: &[String]) -> Result<Self, ConfigError> {
         let mut known: HashMap<&str, bool> = HashMap::new();

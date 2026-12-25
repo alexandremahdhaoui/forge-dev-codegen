@@ -149,7 +149,7 @@ func provesEvent(event string, kind lsprust.FileKind, s vectorcase.Step) bool {
 	switch event {
 	case lsprust.MatchEvent:
 		return opens && !kind.Fits(s.File)
-	case lsprust.CheckEvent:
+	case lsprust.LintEvent:
 		return (opens || s.Action == vectorcase.ActionChange) && hasFindingOfTheTool(s)
 	case lsprust.CheckOnSaveEvent:
 		return saves && hasFindingOfTheTool(s)
@@ -171,7 +171,7 @@ func ruleOf(finding string) string {
 
 var whyOfEvent = map[string]string{
 	lsprust.MatchEvent:       "Only an opened file that fits no pattern in files shows that the method recognizes the file.",
-	lsprust.CheckEvent:       "Only a step open or change with a finding of the method shows that the editor calls the method.",
+	lsprust.LintEvent:        "Only a step open or change with a finding of the method shows that the editor calls the method.",
 	lsprust.CheckOnSaveEvent: "Only a step save with a finding of the method shows that the editor calls the method.",
 	lsprust.NamesEvent:       "Only an unknown name, an offer or a jump shows that the server knows the names.",
 }
