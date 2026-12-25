@@ -102,7 +102,7 @@ func checkCasesOf(rootDir string, sources []casesSource) ([]Finding, error) {
 				return nil, err
 			}
 
-			c.cases = append(c.cases, cases...)
+			c.cases = append(c.cases, vectorcase.RunsOf(cases)...)
 		}
 
 		if c.kinds, err = portkinds.Embedded(); err != nil {
@@ -190,6 +190,10 @@ func sectionsOf(path string, source []byte) (fields, error) {
 		return nil, fmt.Errorf("reading the places in %s: %w", path, err)
 	}
 
+	if len(root.Content) == 0 {
+		return fields{}, nil
+	}
+
 	return field{path: path, value: root.Content[0]}.fields(), nil
 }
 
@@ -257,7 +261,7 @@ func (c *coverage) serverOf(command string) string {
 		return ""
 	}
 
-	text := fmt.Sprintf("    The command %s also reads %s of the server, and these flags choose and fill it:\n", command, strings.Join(ports, " and "))
+	text := fmt.Sprintf("    The command %s also reads %s of the server, and the wiring adds these flags to the command:\n", command, strings.Join(ports, " and "))
 
 	for _, key := range c.tool.AddedByTheWiring(entry) {
 		text += "      --" + key.Flag + ": " + key.Doc + "\n"
@@ -834,26 +838,35 @@ func casesOfTheRunner(cfg forgeConfig) ([]casesSource, error) {
 			continue
 		}
 
-		raw, err := yaml.Marshal(stage.Spec["expect"])
+		defaults, err := defaultsOfAStage(stage)
 		if err != nil {
-			return nil, fmt.Errorf("reading expect of the stage %s: %w", stage.Name, err)
+			return nil, err
 		}
 
-		var expect struct {
-			Default vectorcase.Defaults `json:"default"`
-		}
-		if err := yaml.Unmarshal(raw, &expect); err != nil {
-			return nil, fmt.Errorf("reading expect of the stage %s: %w", stage.Name, err)
-		}
-
-		if err := expect.Default.Check(); err != nil {
-			return nil, fmt.Errorf("reading expect.default of the stage %s: %w", stage.Name, err)
-		}
-
-		sources = append(sources, casesSource{path: path, read: expect.Default.Read})
+		sources = append(sources, casesSource{path: path, read: defaults.Read})
 	}
 
 	return sources, nil
+}
+
+func defaultsOfAStage(stage entry) (vectorcase.Defaults, error) {
+	raw, err := yaml.Marshal(stage.Spec["expect"])
+	if err != nil {
+		return vectorcase.Defaults{}, fmt.Errorf("reading expect of the stage %s: %w", stage.Name, err)
+	}
+
+	var expect struct {
+		Default vectorcase.Defaults `json:"default"`
+	}
+	if err := yaml.Unmarshal(raw, &expect); err != nil {
+		return vectorcase.Defaults{}, fmt.Errorf("reading expect of the stage %s: %w", stage.Name, err)
+	}
+
+	if err := expect.Default.Check(); err != nil {
+		return vectorcase.Defaults{}, fmt.Errorf("reading expect.default of the stage %s: %w", stage.Name, err)
+	}
+
+	return expect.Default, nil
 }
 
 func playsTheGeneratedCases(sources []casesSource) bool {

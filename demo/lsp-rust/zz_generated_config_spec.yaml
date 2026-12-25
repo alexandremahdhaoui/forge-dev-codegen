@@ -24,6 +24,7 @@ components:
           type: string
           x-commands:
           - dishes
+          - menus
           x-env: MENU_ARCHIVE_DIR
           x-general: true
         configFile:
@@ -77,6 +78,7 @@ components:
       x-commands:
       - dishes
       - guests
+      - menus
       - lsp
       - lint
 info:

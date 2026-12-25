@@ -15,6 +15,8 @@
 package commands_test
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -187,6 +189,67 @@ func TestATypeWithoutAFieldOfOneValueGetsATableWhenTheColumnsNameTheirPlaces(t *
 
 	if _, _, err := declared(t, doc, program); err != nil {
 		t.Error(err)
+	}
+}
+
+func columnOf(value string) string {
+	return "    formatting:\n      default: table\n      formats:\n        - table\n      columns:\n        - name: HEAD\n          value: " + value + "\n"
+}
+
+func shelf(t *testing.T, output string) ([]commands.Command, error) {
+	t.Helper()
+
+	const program = "settings:\n  shelfDir:\n    type: string\n    format: directory\n    description: Directory of the files\ncontrollers:\n  Library:\n    ports:\n      - kind: readTypedDocuments\n        spec:\n          directory: shelfDir\n          schema: Medium\n    methods:\n      list:\n        answer:\n          list: Medium\n"
+
+	const document = "components:\n  schemas:\n    Medium:\n      oneOf:\n        - $ref: \"#/components/schemas/Book\"\n        - $ref: \"#/components/schemas/Film\"\n      discriminator:\n        propertyName: kind\n    Head:\n      type: object\n      properties:\n        name:\n          type: string\n    Book:\n      type: object\n      properties:\n        kind:\n          type: string\n        head:\n          $ref: \"#/components/schemas/Head\"\n        pages:\n          type: integer\n    Film:\n      type: object\n      properties:\n        kind:\n          type: string\n        head:\n          $ref: \"#/components/schemas/Head\"\n"
+
+	root := t.TempDir()
+
+	for name, content := range map[string]string{"controllers.yaml": program, "forge-dev.yaml": "openapi:\n  specPath: media.yaml\n", "media.yaml": document} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	spec, err := controllers.Read(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	doc := "commands:\n  media:\n    description: Print the media\n    calls: Library.list\n" + output
+	found, _, err := commands.OfCell([]byte(doc), "library", "Shows media", spec)
+
+	return found, err
+}
+
+func TestAColumnReadsAPlaceThatEachChoiceOfASchemaHas(t *testing.T) {
+	found, err := shelf(t, columnOf("head.name"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	names := []string{}
+	for _, one := range found[0].Formatted {
+		names = append(names, one.Name)
+	}
+
+	if want := []string{"Book", "Film", "Head", "Medium"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("the types are %v, want %v", names, want)
+	}
+
+	want := `the column HEAD reads pages, and Film has no field "pages", the fields are head, kind`
+	if _, err := shelf(t, columnOf("pages")); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("want a refusal with %q, got %v", want, err)
+	}
+}
+
+func TestAnAnswerWithSeveralFormsAsksForFormattingAndNeverForALine(t *testing.T) {
+	want := "formatting is missing, Library.list answers list of Medium, which has several forms, and only a format such as yaml shows each form"
+
+	for _, output := range []string{"", "    print: \"done\"\n"} {
+		if _, err := shelf(t, output); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want a refusal with %q, got %v", want, err)
+		}
 	}
 }
 

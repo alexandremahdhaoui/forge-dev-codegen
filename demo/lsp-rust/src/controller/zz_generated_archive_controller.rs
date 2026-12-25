@@ -15,9 +15,11 @@
 // limitations under the License.
 
 use crate::controller::ControllerError;
+use crate::types::menu::Menu;
 use crate::types::served_dish::ServedDish;
 
 #[cfg_attr(test, mockall::automock)]
 pub trait ArchiveController: Send + Sync {
     fn list_dishes(&self) -> Result<Vec<ServedDish>, ControllerError>;
+    fn list_menus(&self) -> Result<Vec<Menu>, ControllerError>;
 }

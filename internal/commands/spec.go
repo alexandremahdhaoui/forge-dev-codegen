@@ -92,6 +92,10 @@ type spec struct {
 }
 
 func parse(doc []byte, tool string, program controllers.Spec) (spec, error) {
+	if len(doc) == 0 {
+		return spec{Tool: tool, listsAreRight: true}, nil
+	}
+
 	raw, err := yaml.YAMLToJSONStrict(doc)
 	if err != nil {
 		return spec{}, fmt.Errorf("parsing the document: %w", err)
@@ -308,6 +312,8 @@ func (c *Command) bind(program controllers.Spec, formatting json.RawMessage) err
 		return refusal.At(c.bindFormatting(formatting, program), formattingKey)
 	case method.Answer == nil && c.Print != "":
 		return refusal.At(fmt.Errorf("it carries print, and %s answers nothing", c.Calls), "print")
+	case method.Answer != nil && len(itemOf(program, *method.Answer).Choices) > 0:
+		return fmt.Errorf("formatting is missing, %s answers %s, which has several forms, and only a format such as yaml shows each form", c.Calls, method.Answer)
 	case method.Answer != nil && c.Print == "":
 		return fmt.Errorf("print is missing, %s answers %s, and print gives the line of the terminal, such as print: %q", c.Calls, method.Answer, exampleLine(program, *method.Answer))
 	case c.ExitCode > 0 && (method.Answer == nil || method.Answer.Kind != controllers.List):

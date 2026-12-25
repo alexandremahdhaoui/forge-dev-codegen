@@ -1,0 +1,8 @@
+name: server
+kind: hexagonal
+wiring:
+  specPath: ./wiring.yaml
+layout:
+  cells:
+    - driver/cli
+    - driver/lsp

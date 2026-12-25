@@ -27,7 +27,7 @@ func menuWith(t *testing.T, without, instead string) string {
 	t.Helper()
 
 	root := programtest.CopyFiles(t, "../../demo/lsp-rust", program, commands, cases, "src/driver/cli/forge-dev.yaml", loader,
-		"src/driver/lsp/lsp.yaml", "src/driver/lsp/forge-dev.yaml", "src/driver/lsp/zz_generated_cell.yaml", "src/controller/menu_controller.rs")
+		"src/driver/lsp/lsp.yaml", "src/driver/lsp/forge-dev.yaml", "src/driver/lsp/zz_generated_cell.yaml", "src/controller/menu_controller.rs", "forge-dev.yaml", "api/menu.v1.yaml")
 
 	if without != "" {
 		programtest.Change(t, root, cases, without, instead)
@@ -79,11 +79,16 @@ func TestAnEventOrAnActionWithoutACaseIsReportedWithACaseThatClosesTheGap(t *tes
 			"src/driver/lsp/lsp.yaml:34:7", "action openSource of the document copy",
 		},
 		"a check whose finding is missing": {
-			"        - '1:1-1 copy: this file is a copy, change menu.yaml'\n", "        - '1:1-1 syntax: the text is broken'\n",
+			"        - '1:1-1 copy: this file is a copy, change menu.yaml'\n", "        - '1:1-1 lint-failed: the lint failed'\n",
 			"src/driver/lsp/lsp.yaml:32:7", "event lint of the document copy",
 		},
 		"a slow check that never runs after saving": {
 			"    - save: true\n      findings:\n        - '2:3-9 price: caviar has no price'\n", "",
+			"src/driver/lsp/lsp.yaml:21:7", "event lintOnSave of the document menu",
+		},
+		"a slow check whose only finding comes from the schema": {
+			"    - save: true\n      findings:\n        - '2:3-9 price: caviar has no price'\n",
+			"    - save: true\n      findings:\n        - '2:3-9 unknown-key: caviar is no key'\n",
 			"src/driver/lsp/lsp.yaml:21:7", "event lintOnSave of the document menu",
 		},
 	} {

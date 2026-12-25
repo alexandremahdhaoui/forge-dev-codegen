@@ -31,7 +31,7 @@ func inputOf(t *testing.T, cell string) GenerateInput {
 
 	const program = "../../demo/lsp-rust"
 
-	root := programtest.CopyFiles(t, program, "Cargo.toml", "controllers.yaml")
+	root := programtest.CopyFiles(t, program, "Cargo.toml", "controllers.yaml", "forge-dev.yaml", "wiring.yaml", "api/menu.v1.yaml")
 
 	return GenerateInput{
 		Name: "menu", Kind: "lsp", Language: "rust",
@@ -134,7 +134,7 @@ documents:
 		"one mistake in each of five documents": {wrongDocuments, "rust", []string{
 			`wiring:8: documents.empty: it has no value`,
 			`wiring:16: documents.old: fileType is "old menu", a type of Neovim holds small letters, digits, - and _`,
-			`wiring:21: schema is Weak, the schemas of the OpenAPI document are Dish, Menu, Spec, Week`,
+			`wiring:21: schema is Weak, the schemas of the OpenAPI document are Dish, Drink, Juice, Menu, Spec, Tea, Week`,
 			`wiring:6: reading lsp.yaml: documents.copy.calls.match: controller Menu has no method isCopied, the methods are checkPrices, guests, isCopy, listGuests, sourceOfCopy, warnInCopy`,
 			`wiring:14: reading lsp.yaml: documents.menu.calls.lintOnSave: controller Menu has no method checkPrice, the methods are checkPrices, guests, isCopy, listGuests, sourceOfCopy, warnInCopy`,
 		}},
@@ -179,6 +179,7 @@ func TestAMistakeInTheOpenAPIDocumentStandsInThatDocument(t *testing.T) {
 
 	input := inputOf(t, "src/driver/lsp")
 	input.OpenapiSpec = described
+	programtest.Write(t, input.SrcDir, "../../../api/menu.v1.yaml", described)
 
 	_, build := generate(input)
 
@@ -209,7 +210,7 @@ func TestTheAnswerHoldsTheFlatDriverAndItsManifest(t *testing.T) {
 		t.Fatalf("the files are %v, want %v", paths, want)
 	}
 
-	if want := []string{"../../../Cargo.toml", "../../../controllers.yaml"}; !slices.Equal(out.Reads, want) {
+	if want := []string{"../../../Cargo.toml", "../../../api/menu.v1.yaml", "../../../controllers.yaml", "../../../forge-dev.yaml", "../../../wiring.yaml"}; !slices.Equal(out.Reads, want) {
 		t.Fatalf("a change in %q builds the cell again, want %q", out.Reads, want)
 	}
 }

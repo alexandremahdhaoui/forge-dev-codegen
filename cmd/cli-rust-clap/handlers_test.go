@@ -58,6 +58,22 @@ controllers:
         answer: Greeting
 `
 
+func TestAMistakeInTheDocumentOfTheProgramNamesItsFileBecauseTheCommandsHaveNoSuchDocument(t *testing.T) {
+	const menu = "../../demo/lsp-rust"
+
+	root := programtest.CopyFiles(t, menu, "Cargo.toml", "controllers.yaml", "forge-dev.yaml", "wiring.yaml", "api/menu.v1.yaml")
+	programtest.Set(t, root, "api/menu.v1.yaml", "components schemas Tea properties minutes", "type: integer\nformat: int64")
+
+	answer, err := NewHandlers().Generate(context.Background(), GenerateInput{
+		Name: "menu", Kind: "cli", Language: "rust",
+		WiringSpec: programtest.Read(t, menu, "src/driver/cli/cli.yaml"),
+		SrcDir:     filepath.Join(root, "src/driver/cli"),
+	})
+	if answer != nil || err == nil || !strings.Contains(err.Error(), "reading api/menu.v1.yaml: a method answers the schema Menu: ") || !strings.Contains(err.Error(), `schema "Tea"`) || !strings.Contains(err.Error(), `unknown key "format"`) {
+		t.Fatalf("got %+v and %v, want an error that names api/menu.v1.yaml, Tea and format", answer, err)
+	}
+}
+
 func layoutCommands() map[string]interface{} {
 	return map[string]interface{}{
 		"commands": []interface{}{map[string]interface{}{"name": "greet", "description": "Print a greeting"}},
@@ -77,6 +93,9 @@ func TestAFileWithCommandsFillsTheWholeCellAndLayoutCommandsFillOneDispatcher(t 
 		"the file of wiring.specPath": {
 			GenerateInput{WiringSpec: greetingCommands, Layout: map[string]interface{}{"cell": "cli"}, SrcDir: filepath.Join(root, "src/driver/cli")},
 			cellmanifest.FileName, true,
+		},
+		"no command": {
+			GenerateInput{Layout: map[string]interface{}{"cell": "cli"}, SrcDir: filepath.Join(root, "src/driver/cli")}, cellmanifest.FileName, true,
 		},
 		"layout.commands": {GenerateInput{Layout: layoutCommands()}, "zz_generated_cli.rs", false},
 	} {
@@ -222,7 +241,7 @@ layout:
 		"two commands, one of them with two mistakes": {twoWrongCommands, "", []string{
 			`wiring:12: it lists the parameter "nam", the parameters are name`,
 			`wiring:14: print names {txt}, the fields of Greeting are text`,
-			`wiring:18: unknown key "loud", the keys are arguments, calls, description, exitCodeWhenPrinted, formatting, parameters, preview, print, tool`,
+			`wiring:18: unknown key "loud", the keys are arguments, calls, description, exitCodeWhenPrinted, formatting, mcp, parameters, preview, print`,
 		}},
 		"two columns of a table with a wrong place": {wrongColumns, "", []string{
 			`wiring:18: the column TEXT reads txt, and Greeting has no field "txt", the fields are text`,

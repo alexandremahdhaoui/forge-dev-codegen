@@ -16,28 +16,36 @@ package caserun
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/livecall"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 )
 
 const baseOfAMode = 8
 
 type Options struct {
-	RootDir   string
-	Cases     string
-	Binary    string
-	StepLimit string
-	Defaults  vectorcase.Defaults
+	RootDir     string
+	Cases       string
+	Binary      string
+	StepLimit   string
+	RepeatPause string
+	Targets     map[string]livecall.Declared
+	Defaults    vectorcase.Defaults
 }
 
 type Stage struct {
+	RootDir        string
+	Targets        livecall.Targets
+	RepeatPause    time.Duration
 	Tool           string
 	Places         []vectorcase.Place
 	StateDir       string
@@ -74,12 +82,7 @@ func Read(o Options) (Stage, error) {
 		return Stage{}, fmt.Errorf("reading the cases: %w", err)
 	}
 
-	project, place := filepath.Dir(filepath.Dir(path)), goldenpath.CommandsOfRust
-	if _, err := os.Stat(filepath.Join(project, goldenpath.CommandsOfGo)); err == nil {
-		place = goldenpath.CommandsOfGo
-	}
-
-	tool, err := vectorcase.ToolOf(project, place)
+	tool, err := vectorcase.ToolOfAStage(filepath.Dir(filepath.Dir(path)))
 	if err != nil {
 		return Stage{}, err
 	}
@@ -89,17 +92,71 @@ func Read(o Options) (Stage, error) {
 		return Stage{}, fmt.Errorf("reading %s: %w", o.Cases, err)
 	}
 
-	binary, err := filepath.Abs(inside(o.RootDir, o.Binary))
-	if err != nil {
-		return Stage{}, fmt.Errorf("resolving the binary %s: %w", o.Binary, err)
-	}
-
 	places, stateDir := vectorcase.PlacesOf(tool)
 
-	return Stage{
-		Tool: binary, Places: places, StateDir: stateDir, KeepsRecord: tool.KeepsRecord, Undeclared: vectorcase.UndeclaredBy(tool),
+	s := Stage{
+		RootDir: o.RootDir, Places: places, StateDir: stateDir, KeepsRecord: tool.KeepsRecord, Undeclared: vectorcase.UndeclaredBy(tool),
 		StepLimit: limit, ModeOfANewFile: o.Defaults.Mode, Cases: cases,
-	}, nil
+	}
+
+	if s.Targets, err = livecall.Read(o.RootDir, o.Targets); err != nil {
+		return Stage{}, err
+	}
+
+	if err := s.Targets.Check(cases); err != nil {
+		return Stage{}, fmt.Errorf("reading %s: %w", o.Cases, err)
+	}
+
+	if s.Tool, err = binaryOf(o, cases); err != nil {
+		return Stage{}, err
+	}
+
+	s.RepeatPause, err = pauseOf(o, cases)
+
+	return s, err
+}
+
+func binaryOf(o Options, cases []vectorcase.Case) (string, error) {
+	runs := vectorcase.RunsOf(cases)
+
+	switch {
+	case len(runs) == 0 && o.Binary == "":
+		return "", nil
+	case len(runs) == 0:
+		return "", fmt.Errorf("binary names %s, and no case of %s has a run, so remove binary", o.Binary, o.Cases)
+	case o.Binary == "":
+		return "", fmt.Errorf("binary is missing, and the run at line %d of %s starts the program", runs[0].Line, o.Cases)
+	}
+
+	binary, err := filepath.Abs(inside(o.RootDir, o.Binary))
+	if err != nil {
+		return "", fmt.Errorf("resolving the binary %s: %w", o.Binary, err)
+	}
+
+	return binary, nil
+}
+
+func pauseOf(o Options, cases []vectorcase.Case) (time.Duration, error) {
+	for _, c := range cases {
+		for _, step := range slices.Concat(c.Steps, c.Cleanup) {
+			if step.Within == 0 {
+				continue
+			}
+
+			pause, err := time.ParseDuration(o.RepeatPause)
+			if err != nil || pause <= 0 {
+				return 0, fmt.Errorf("repeatPause.default is %q, and the step at line %d of %s repeats itself with within, so write the pause between two tries, such as 500ms", o.RepeatPause, step.Line, o.Cases)
+			}
+
+			return pause, nil
+		}
+	}
+
+	if o.RepeatPause != "" {
+		return 0, fmt.Errorf("repeatPause.default is %s, and no step of %s has within, so remove repeatPause", o.RepeatPause, o.Cases)
+	}
+
+	return 0, nil
 }
 
 func inside(rootDir, path string) string {
@@ -110,20 +167,20 @@ func inside(rootDir, path string) string {
 	return filepath.Join(rootDir, path)
 }
 
-func (s Stage) Play(ctx context.Context) ([]Result, error) {
-	if found, err := os.Stat(s.Tool); err != nil || !found.Mode().IsRegular() {
-		return nil, fmt.Errorf("the binary %s is missing, build the tool first", s.Tool)
+func (s Stage) Play(ctx context.Context, env map[string]string) ([]Result, error) {
+	if err := s.check(env); err != nil {
+		return nil, err
 	}
 
 	results := make([]Result, 0, len(s.Cases))
 
 	for _, c := range s.Cases {
-		j, err := s.jobOf(c)
-		if err != nil {
-			return nil, err
+		if c.IsAStory() {
+			results = append(results, Result{Case: c.Name, Reasons: s.playStory(ctx, c, env)})
+			continue
 		}
 
-		reasons, err := playInANewSandbox(ctx, s.Tool, j)
+		reasons, err := s.playRuns(ctx, c)
 		if err != nil {
 			return nil, fmt.Errorf("playing the case %s: %w", c.Name, err)
 		}
@@ -134,35 +191,129 @@ func (s Stage) Play(ctx context.Context) ([]Result, error) {
 	return results, nil
 }
 
-func (s Stage) jobOf(c vectorcase.Case) (job, error) {
+func (s Stage) check(env map[string]string) error {
+	if len(vectorcase.RunsOf(s.Cases)) > 0 {
+		if found, err := os.Stat(s.Tool); err != nil || !found.Mode().IsRegular() {
+			return fmt.Errorf("the binary %s is missing, build the tool first", s.Tool)
+		}
+	}
+
+	provided := "the test environment of the stage provides no value"
+	if len(env) > 0 {
+		provided = "the names are " + strings.Join(slices.Sorted(maps.Keys(env)), ", ")
+	}
+
+	mistakes := []error{}
+
+	for _, target := range s.Targets {
+		if _, isThere := env[target.Name]; !isThere {
+			mistakes = append(mistakes, fmt.Errorf("targets.%s: nothing provides {%s}, %s", target.Name, target.Name, provided))
+		}
+	}
+
+	for _, c := range s.Cases {
+		for _, step := range slices.Concat(c.Steps, c.Cleanup) {
+			for _, name := range s.namesFromOutside(c, step) {
+				if _, isThere := env[name]; !isThere {
+					mistakes = append(mistakes, fmt.Errorf("line %d: case %q: nothing provides {%s}, %s", step.Line, c.Name, name, provided))
+				}
+			}
+
+			for _, name := range step.Returned() {
+				if _, isThere := env[name]; isThere {
+					mistakes = append(mistakes, fmt.Errorf("line %d: case %q: the test environment already provides {%s}, give the value of the step another name", step.Line, c.Name, name))
+				}
+			}
+
+			if step.Program != nil {
+				if _, err := s.programAt(step.Program.Run[0]); err != nil {
+					mistakes = append(mistakes, fmt.Errorf("line %d: case %q: %w", step.Line, c.Name, err))
+				}
+			}
+		}
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func (s Stage) namesFromOutside(c vectorcase.Case, step vectorcase.StoryStep) []string {
+	return slices.DeleteFunc(step.Values(), func(name string) bool {
+		return slices.ContainsFunc(s.Places, func(place vectorcase.Place) bool { return place.Name == name }) ||
+			slices.ContainsFunc(slices.Concat(c.Steps, c.Cleanup), func(other vectorcase.StoryStep) bool { return slices.Contains(other.Returned(), name) })
+	})
+}
+
+func (s Stage) playRuns(ctx context.Context, c vectorcase.Case) ([]string, error) {
+	runs, err := s.runsOf(c)
+	if err != nil {
+		return nil, err
+	}
+
+	opened, err := s.openSandbox(ctx, c.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer opened.close()
+
+	for i, r := range runs {
+		tried, err := opened.play(r)
+		if err != nil {
+			return nil, err
+		}
+
+		if len(tried.reasons) == 0 {
+			continue
+		}
+
+		if i < len(runs)-1 {
+			tried.reasons = append([]string{fmt.Sprintf("  the case %s runs first and fails", r.Case)}, tried.reasons...)
+		}
+
+		return tried.reasons, nil
+	}
+
+	return nil, nil
+}
+
+func (s Stage) jobOf(name string) (job, error) {
 	mode, err := modeOf(s.ModeOfANewFile)
 	if err != nil {
 		return job{}, err
 	}
 
 	j := job{
-		Places: s.Places, StateDir: s.StateDir, KeepsRecord: s.KeepsRecord, Undeclared: s.Undeclared,
+		Case: name, Places: s.Places, StateDir: s.StateDir, KeepsRecord: s.KeepsRecord, Undeclared: s.Undeclared,
 		StepLimit: s.StepLimit, ModeOfANewFile: mode,
 	}
+
+	if s.Tool != "" {
+		j.Tool = filepath.Join(placeOfTheTool, filepath.Base(s.Tool))
+	}
+
+	return j, nil
+}
+
+func (s Stage) runsOf(c vectorcase.Case) ([]run, error) {
+	runs := []run{}
 
 	for next := c.Name; next != ""; {
 		at := slices.IndexFunc(s.Cases, func(o vectorcase.Case) bool { return o.Name == next })
 		if at == -1 {
-			return job{}, fmt.Errorf("no case has the name %s", next)
+			return nil, fmt.Errorf("no case has the name %s", next)
 		}
 
 		r, err := runOf(s.Cases[at])
 		if err != nil {
-			return job{}, err
+			return nil, err
 		}
 
-		j.Runs = append(j.Runs, r)
+		runs = append(runs, r)
 		next = s.Cases[at].After
 	}
 
-	slices.Reverse(j.Runs)
+	slices.Reverse(runs)
 
-	return j, nil
+	return runs, nil
 }
 
 func runOf(c vectorcase.Case) (run, error) {

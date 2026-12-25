@@ -127,6 +127,19 @@ func TestTheDemoToolHasACaseForEverything(t *testing.T) {
 	}
 }
 
+func TestARunInsideOfAStoryProvesTheSameAsACase(t *testing.T) {
+	name, run, _ := strings.Cut(refusesNoText, "\n")
+	story := name + "\n  steps:\n    - " + strings.ReplaceAll(strings.TrimSpace(run), "\n  ", "\n      ") + "\n"
+
+	if findings := gapsOf(t, toolWith(t, edit{cases, refusesNoText, ""})); len(findings) != 1 {
+		t.Fatalf("without the case the demo tool has the gaps %+v", findings)
+	}
+
+	if findings := gapsOf(t, toolWith(t, edit{cases, refusesNoText, story})); len(findings) != 0 {
+		t.Fatalf("the story leaves gaps: %+v", findings)
+	}
+}
+
 func TestAControllerThatWritesAFileCanDeclareAPortOfConcreteFunctions(t *testing.T) {
 	functions := "      - kind: runConcreteFunctions\n        name: MemoNames\n        adapters:\n          - system\n        spec:\n          methods:\n            - name: names\n              answers:\n                list: string\n"
 
@@ -310,7 +323,8 @@ func TestTheExampleNamesTheServerTheModesAndACommandThatReallyRefuses(t *testing
 		"a command that reads the store of the server": {
 			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
 			"parameter title of the command show",
-			`    The command show also reads MemoStore of the server, and these flags choose and fill it:
+			`    The command show also reads MemoStore of the server, and the wiring adds these flags to the command:
+      --inject-errors: Whether a test can make a port fail, only a test environment sets true
       --memo-memory-capacity: How many memo rows the memory store holds before it refuses a new one
       --memo-sqlite-path: `,
 		},

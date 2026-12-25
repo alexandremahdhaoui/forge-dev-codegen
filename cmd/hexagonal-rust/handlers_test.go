@@ -112,11 +112,11 @@ layout:
 		want           []string
 	}{
 		"unknown keys": {"binary: social\nport: a\nports:\n  ChatStore:\n    default: chat_sqlite\n    adapters: a\n", cells, []string{
-			`wiring:2: unknown key "port", the keys are binary, drivers, envPrefix and ports, an entry of ports has the key default, and an entry of drivers has the key enabled`,
-			`wiring:6: unknown key "adapters", the keys are binary, drivers, envPrefix and ports, an entry of ports has the key default, and an entry of drivers has the key enabled`,
+			`wiring:2: unknown key "port", the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors and an entry of ports have the key default, and an entry of drivers has the key enabled`,
+			`wiring:6: unknown key "adapters", the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors and an entry of ports have the key default, and an entry of drivers has the key enabled`,
 		}},
 		"values of another type and an unknown key": {"binary: 5\ndrivers:\n  lines:\n    enabled: yess\n  spare: a\n  tray:\n    enable: true\nports:\n  - a\n", cells, []string{
-			`wiring:7: unknown key "enable", the keys are binary, drivers, envPrefix and ports, an entry of ports has the key default, and an entry of drivers has the key enabled`,
+			`wiring:7: unknown key "enable", the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors and an entry of ports have the key default, and an entry of drivers has the key enabled`,
 			`wiring:1: key "binary" holds a number, it takes a text, so put it in quotes`,
 			`wiring:4: key "drivers.lines.enabled" holds a text, it takes true or false`,
 			`wiring:5: key "drivers.spare" holds a text, it takes a map`,
@@ -175,7 +175,7 @@ layout:
 }
 
 func TestAMistakeInTheSchemaOfAPortStandsOnItsLineOfTheOpenAPIDocument(t *testing.T) {
-	root := programtest.CopyFiles(t, "../../demo/lsp-rust", "Cargo.toml", "controllers.yaml", "wiring.yaml",
+	root := programtest.CopyFiles(t, "../../demo/lsp-rust", "Cargo.toml", "controllers.yaml", "wiring.yaml", "forge-dev.yaml", "api/menu.v1.yaml",
 		"src/driver/cli/forge-dev.yaml", "src/driver/cli/zz_generated_cell.yaml", "src/driver/lsp/forge-dev.yaml", "src/driver/lsp/zz_generated_cell.yaml")
 
 	for name, test := range map[string]struct {
@@ -196,6 +196,8 @@ func TestAMistakeInTheSchemaOfAPortStandsOnItsLineOfTheOpenAPIDocument(t *testin
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			programtest.Write(t, root, "api/menu.v1.yaml", test.document)
+
 			input := GenerateInput{
 				Name: "menu", Kind: "hexagonal", SrcDir: root, WiringSpec: programtest.Read(t, root, "wiring.yaml"), OpenapiSpec: test.document,
 				Layout: map[string]interface{}{"cells": []interface{}{"driver/cli", "driver/lsp"}},

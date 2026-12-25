@@ -52,7 +52,8 @@ type Spec struct {
 	Errors        []DeclaredError
 	Login         *Login
 
-	language Language
+	documentTypes []Type
+	language      Language
 }
 
 type document struct {
@@ -168,7 +169,13 @@ func (s *Spec) check() error {
 }
 
 func (s *Spec) Type(name string) (Type, bool) {
-	return find(s.Types, func(t Type) bool { return t.Name == name })
+	isNamed := func(t Type) bool { return t.Name == name }
+
+	if t, own := find(s.Types, isNamed); own {
+		return t, true
+	}
+
+	return find(s.documentTypes, isNamed)
 }
 
 func (s *Spec) Store(name string) (Store, bool) {

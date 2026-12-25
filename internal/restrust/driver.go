@@ -167,7 +167,7 @@ func (c cell) driverFiles(v driverView, called []string, converter *wire.Convert
 	}
 
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
-		Name: c.name, Type: "HttpDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Traces: true, Calls: called,
+		Name: c.name, Type: "HttpDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Traces: true, Wraps: true, Calls: called,
 		Config: map[string]cellmanifest.ConfigField{
 			"addr": {Type: cellmanifest.FieldTypeString, Default: restapi.DefaultAddress, Description: restapi.DescriptionOfAddress},
 		},
@@ -619,6 +619,7 @@ pub struct HttpDriver {
     listener: Option<tokio::net::TcpListener>,
     stop: Option<tokio::sync::watch::Receiver<()>>,
     random_number: Option<fn() -> u64>,
+    wrap: Option<fn(Router) -> Router>,
 }
 
 const TRACE_HEADER: &str = "traceparent";
@@ -677,6 +678,7 @@ impl HttpDriver {
             listener: None,
             stop: None,
             random_number: None,
+            wrap: None,
         }
     }
 
@@ -686,6 +688,10 @@ impl HttpDriver {
 
     pub fn trace_with(&mut self, random_number: fn() -> u64) {
         self.random_number = Some(random_number);
+    }
+
+    pub fn wrap_with(&mut self, wrap: fn(Router) -> Router) {
+        self.wrap = Some(wrap);
     }
 
     pub fn router(&self) -> Router {
@@ -735,6 +741,10 @@ impl HttpDriver {
     pub async fn serve(self) -> Result<(), HttpDriverError> {
         let mut router = self.router();
         let address = self.config.addr.clone();
+
+        if let Some(wrap) = self.wrap {
+            router = wrap(router);
+        }
 
         if let Some(random_number) = self.random_number {
             router = router.layer(axum::middleware::from_fn(move |request, next| {

@@ -100,33 +100,34 @@ func read(t *testing.T, text, name string) []documenttypes.Type {
 }
 
 func TestASchemaGivesOneRustTypeForEachObjectThatItReaches(t *testing.T) {
-	head := []documenttypes.Field{
-		{Name: "kind", Ident: "kind", Rust: "String"},
-		{Name: "labels", Ident: "labels", Rust: "Option<std::collections::BTreeMap<String, String>>"},
-	}
-	want := []documenttypes.Type{
-		{Name: "Profile", Snake: "profile", Fields: []documenttypes.Field{
-			head[0], head[1],
-			{Name: "owner", Ident: "owner", Rust: "Option<super::reference::Reference>"},
-			{Name: "refs", Ident: "refs", Rust: "Vec<super::reference::Reference>"},
-			{Name: "type", Ident: "r#type", Rust: "bool"},
-		}},
-		{Name: "Reference", Snake: "reference", Fields: []documenttypes.Field{
-			{Name: "below", Ident: "below", Rust: "Option<Vec<super::reference::Reference>>"},
-			{Name: "name", Ident: "name", Rust: "String"},
-			{Name: "weight", Ident: "weight", Rust: "Option<f64>"},
-		}},
-		{Name: "Resolver", Snake: "resolver", Fields: []documenttypes.Field{
-			{Name: "count", Ident: "count", Rust: "Option<i64>"}, head[0], head[1],
-		}},
-		{Name: "Resource", Snake: "resource", Discriminator: "kind", Choices: []documenttypes.Choice{
-			{Word: "Profile", Variant: "Profile", Rust: "super::profile::Profile"},
-			{Word: "Resolver", Variant: "Resolver", Rust: "super::resolver::Resolver"},
-		}},
+	want := []string{
+		"profile Profile kind=kind:String labels=labels:Option<std::collections::BTreeMap<String, String>> owner=owner:Option<super::reference::Reference> refs=refs:Vec<super::reference::Reference> type=r#type:bool",
+		"reference Reference below=below:Option<Vec<super::reference::Reference>> name=name:String weight=weight:Option<f64>",
+		"resolver Resolver count=count:Option<i64> kind=kind:String labels=labels:Option<std::collections::BTreeMap<String, String>>",
+		"resource Resource by kind Profile=Profile:super::profile::Profile Resolver=Resolver:super::resolver::Resolver",
 	}
 
-	if got := read(t, document, "Resource"); !reflect.DeepEqual(got, want) {
-		t.Errorf("the types are\n%+v\nwant\n%+v", got, want)
+	got := []string{}
+
+	for _, held := range read(t, document, "Resource") {
+		line := held.Snake + " " + held.Name
+		if held.Discriminator != "" {
+			line += " by " + held.Discriminator
+		}
+
+		for _, f := range held.Fields {
+			line += " " + f.Name + "=" + f.Ident + ":" + f.Rust()
+		}
+
+		for _, c := range held.Choices {
+			line += " " + c.Word + "=" + c.Variant + ":" + c.Rust()
+		}
+
+		got = append(got, line)
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the types are\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -134,7 +135,7 @@ func TestAMappingGivesTheWordsAndTheVariantsOfTheChoices(t *testing.T) {
 	text := strings.Replace(document, "        propertyName: kind\n", "        propertyName: kind\n        mapping:\n          the-profile: \"#/components/schemas/Profile\"\n", 1)
 
 	for _, held := range read(t, text, "Resource") {
-		want := []documenttypes.Choice{{Word: "the-profile", Variant: "TheProfile", Rust: "super::profile::Profile"}}
+		want := []documenttypes.Choice{{Word: "the-profile", Variant: "TheProfile", Type: "Profile"}}
 		if held.Name == "Resource" && !reflect.DeepEqual(held.Choices, want) {
 			t.Errorf("the choices are %+v, want %+v", held.Choices, want)
 		}

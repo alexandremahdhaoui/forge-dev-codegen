@@ -16,8 +16,10 @@ package caserun
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -59,34 +61,25 @@ type finished struct {
 	stderr []byte
 }
 
-func (j job) play() ([]string, error) {
-	name := j.Runs[len(j.Runs)-1].Case
-	p := player{job: j, root: filepath.Join(directoryOfTheCases, name)}
+func (p player) play(r run) (played, error) {
+	r.returned = values{}
+	answer := played{Reasons: []string{}, Returned: r.returned}
 
-	if err := p.prepare(); err != nil {
-		return nil, err
+	opened, err := enter(r.Ports)
+	if err != nil {
+		return played{}, err
 	}
 
-	reasons := []string{}
+	defer opened.close()
 
-	for i, r := range j.Runs {
-		err := p.playRun(r)
-		if err == nil {
-			continue
-		}
-
-		if i < len(j.Runs)-1 {
-			err = fmt.Errorf("  the case %s runs first and fails\n%w", r.Case, err)
-		}
-
-		reasons = append(reasons, err.Error())
-
-		break
+	if err := p.playRun(r); err != nil {
+		answer.Reasons = append(answer.Reasons, err.Error())
 	}
 
-	outside, err := entriesOutsideOf(name)
+	outside, err := entriesOutsideOf(p.Case)
+	answer.Reasons = append(answer.Reasons, outside...)
 
-	return append(reasons, outside...), err
+	return answer, err
 }
 
 func entriesOutsideOf(name string) ([]string, error) {
@@ -159,8 +152,8 @@ func (p player) playRun(r run) error {
 
 	differences := slices.Concat(
 		compareExit(r.Exit, ended.state),
-		compare("stdout", []byte(r.Stdout), p.named(ended.stdout)),
-		compare("stderr", []byte(r.Stderr), p.named(ended.stderr)),
+		r.compare("stdout", []byte(r.Stdout), p.named(ended.stdout)),
+		r.compare("stderr", []byte(r.Stderr), p.named(ended.stderr)),
 		p.compareFiles(r, before, after),
 	)
 
@@ -236,7 +229,7 @@ func (p player) start(r run, before snapshot) (finished, error) {
 func (p player) command(r run) *exec.Cmd {
 	planned := p.programOf(r)
 
-	command := exec.Command(p.Tool, p.eachPlaced(planned.Words)...)
+	command := exec.Command(cmp.Or(r.Binary, p.Tool), p.eachPlaced(planned.Words)...)
 	command.Dir = p.root
 	command.WaitDelay = timeToStop
 	command.Env = p.eachPlaced(planned.Variables)
@@ -354,8 +347,17 @@ func (p player) named(text []byte) []byte {
 	return text
 }
 
-func compare(name string, expected, got []byte) []string {
-	if bytes.Equal(expected, got) {
+func (r run) compare(name string, expected, got []byte) []string {
+	if r.Values != nil {
+		returned, holds := r.Values.match(string(expected), string(got))
+		if holds {
+			maps.Copy(r.returned, returned)
+
+			return nil
+		}
+
+		expected = []byte(r.Values.fill(string(expected)))
+	} else if bytes.Equal(expected, got) {
 		return nil
 	}
 

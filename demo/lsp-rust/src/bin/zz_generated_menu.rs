@@ -91,6 +91,17 @@ static PROGRAM: Program = Program {
             format: "",
         },
         Command {
+            name: "menus",
+            about: "Print the complete earlier menus",
+            arguments: &[
+            ],
+            flags: &[
+            ],
+            asks: false,
+            formats: &["json", "yaml"],
+            format: "yaml",
+        },
+        Command {
             name: "lsp",
             about: "Start the language server, an editor runs this command",
             arguments: &[
@@ -165,6 +176,7 @@ fn run(command: &str, arguments: &[String], format: &str) -> anyhow::Result<i32>
     match command {
         "dishes" => run_dishes(arguments, format),
         "guests" => run_guests(arguments),
+        "menus" => run_menus(arguments, format),
         "lsp" => run_lsp(arguments),
         "lint" => run_lint(arguments),
         other => bail!("running {other:?}: menu has no such command"),
@@ -209,6 +221,30 @@ fn run_guests(arguments: &[String]) -> anyhow::Result<i32> {
     let screen = tool::screen::Screen::new(None);
 
     Ok(tool::GuestsDriver::new(menu_controller, screen).run()?)
+}
+
+fn run_menus(arguments: &[String], format: &str) -> anyhow::Result<i32> {
+    let config = menu::config::MenuMenusConfig::load(arguments).context("loading the configuration")?;
+
+    let archive_settings = ArchiveSettings {
+        archive_dir: directory("archiveDir", &config.archive_dir)?,
+    };
+    let archive_controller: Arc<dyn ArchiveController + Send + Sync> =
+        Arc::new(ArchiveControllerImpl::new(ArchiveControllerPorts {
+            reads: Arc::new(ArchiveReadsSystem::new(archive_settings)),
+        }));
+
+    let screen = tool::screen::Screen::new(None);
+
+    let formatting = Arc::new(menu::controller::FormattingControllerImpl::new(menu::controller::FormattingControllerPorts {
+        json: Arc::new(menu::adapter::json_formatter::JsonFormatter),
+        name: Arc::new(menu::adapter::name_formatter::NameFormatter),
+        table: Arc::new(menu::adapter::table_formatter::TableFormatter::default()),
+        yaml: Arc::new(menu::adapter::yaml_formatter::YamlFormatter),
+    }));
+    let format = format.parse().map_err(anyhow::Error::msg).context("reading the flag --output")?;
+
+    Ok(tool::MenusDriver::new(archive_controller, formatting, screen).run(format)?)
 }
 
 fn run_lsp(arguments: &[String]) -> anyhow::Result<i32> {

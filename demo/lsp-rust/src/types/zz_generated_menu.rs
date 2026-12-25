@@ -17,4 +17,5 @@
 #[derive(Debug, Clone, PartialEq)]
 pub struct Menu {
     pub dishes: std::collections::BTreeMap<String, super::dish::Dish>,
+    pub drinks: Option<Vec<super::drink::Drink>>,
 }

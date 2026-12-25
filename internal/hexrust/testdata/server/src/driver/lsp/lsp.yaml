@@ -1,0 +1,6 @@
+documents:
+  forgeFile:
+    files:
+      - forge.yaml
+    calls:
+      lintOnSave: Forge.lint

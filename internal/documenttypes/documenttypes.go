@@ -32,6 +32,13 @@ import (
 
 const placeOfSchemas = "#/components/schemas/"
 
+const (
+	List     = "list"
+	Map      = "map"
+	Named    = "type"
+	Optional = "optional"
+)
+
 var scalars = map[string]string{"boolean": "bool", "integer": "i64", "number": "f64", "string": "String"}
 
 type Type struct {
@@ -45,13 +52,46 @@ type Type struct {
 type Field struct {
 	Name  string
 	Ident string
-	Rust  string
+	Shape Shape
 }
 
 type Choice struct {
 	Word    string
 	Variant string
-	Rust    string
+	Type    string
+}
+
+type Shape struct {
+	Kind string
+	Type string
+	Item *Shape
+}
+
+func (f Field) Rust() string { return f.Shape.rust() }
+
+func (c Choice) Rust() string { return rustOf(c.Type) }
+
+func (s Shape) rust() string {
+	switch s.Kind {
+	case List:
+		return "Vec<" + s.Item.rust() + ">"
+	case Map:
+		return "std::collections::BTreeMap<String, " + s.Item.rust() + ">"
+	case Named:
+		return rustOf(s.Type)
+	case Optional:
+		return "Option<" + s.Item.rust() + ">"
+	default:
+		return scalars[s.Kind]
+	}
+}
+
+func (s Shape) optional() Shape {
+	if s.Kind == Optional {
+		return s
+	}
+
+	return Shape{Kind: Optional, Item: &s}
 }
 
 type schema struct {
@@ -95,11 +135,6 @@ type joined struct {
 	choices    *schema
 }
 
-type shape struct {
-	rust  string
-	holds string
-}
-
 type reader struct {
 	schemas map[string]configgen.Entry
 	types   map[string]*Type
@@ -108,10 +143,14 @@ type reader struct {
 	refers  map[string]bool
 }
 
+func unreadable(err error) error {
+	return refusal.In(refusal.OpenAPI, fmt.Errorf("parsing the document that openapi.specPath names: %w", err))
+}
+
 func Read(document []byte, name string) ([]Type, error) {
 	raw, err := yaml.YAMLToJSONStrict(document)
 	if err != nil {
-		return nil, fmt.Errorf("parsing the document that openapi.specPath names: %w", err)
+		return nil, unreadable(err)
 	}
 
 	var declared struct {
@@ -120,7 +159,7 @@ func Read(document []byte, name string) ([]Type, error) {
 		} `json:"components"`
 	}
 	if err := configgen.DecodeKnownKeys(raw, &declared); err != nil {
-		return nil, fmt.Errorf("parsing the document that openapi.specPath names: %w", err)
+		return nil, unreadable(err)
 	}
 
 	r := &reader{
@@ -234,14 +273,14 @@ func (r *reader) fieldOf(owner, name string, all joined) (Field, error) {
 		}
 
 		if !slices.Contains(all.required, name) {
-			held.rust = optional(held.rust)
+			held = held.optional()
 		}
 
-		if field.Rust != "" && field.Rust != held.rust {
-			return Field{}, fmt.Errorf("two parts of allOf give the property two types, %s and %s", field.Rust, held.rust)
+		if field.Shape.Kind != "" && !reflect.DeepEqual(field.Shape, held) {
+			return Field{}, fmt.Errorf("two parts of allOf give the property two types, %s and %s", field.Rust(), held.rust())
 		}
 
-		field.Rust = held.rust
+		field.Shape = held
 		r.hold(owner, held)
 	}
 
@@ -267,7 +306,7 @@ func (r *reader) addChoices(t *Type, all joined) error {
 	owners := map[string]string{}
 
 	for _, word := range slices.Sorted(maps.Keys(schemas)) {
-		choice := Choice{Word: word, Variant: rustname.Pascal(word), Rust: rustOf(schemas[word])}
+		choice := Choice{Word: word, Variant: rustname.Pascal(word), Type: schemas[word]}
 
 		if !rustname.IsPascalIdent(choice.Variant) || choice.Variant == "Self" {
 			return fmt.Errorf("the choice %q gives no name of a Rust variant", word)
@@ -287,7 +326,7 @@ func (r *reader) addChoices(t *Type, all joined) error {
 
 		owners[choice.Variant] = word
 		t.Choices = append(t.Choices, choice)
-		r.hold(t.Name, shape{holds: schemas[word]})
+		r.hold(t.Name, Shape{Kind: Named, Type: schemas[word]})
 	}
 
 	return nil
@@ -352,68 +391,68 @@ func (r *reader) refuseWithoutDiscriminator(name, property string) error {
 	return fmt.Errorf("the discriminator reads the property %q, and the schema %q has no such property", property, name)
 }
 
-func (r *reader) shapeOf(entry configgen.Entry) (shape, error) {
+func (r *reader) shapeOf(entry configgen.Entry) (Shape, error) {
 	all, err := r.join(entry)
 	if err != nil {
-		return shape{}, err
+		return Shape{}, err
 	}
 
 	held, err := r.shapeWithoutNull(entry, all)
 	if err != nil {
-		return shape{}, err
+		return Shape{}, err
 	}
 
 	if all.nullable {
-		held.rust = optional(held.rust)
+		return held.optional(), nil
 	}
 
 	return held, nil
 }
 
-func (r *reader) shapeWithoutNull(entry configgen.Entry, all joined) (shape, error) {
+func (r *reader) shapeWithoutNull(entry configgen.Entry, all joined) (Shape, error) {
 	if all.choices != nil || all.properties != nil {
 		name, err := r.nameOf(entry)
 		if err != nil {
-			return shape{}, err
+			return Shape{}, err
 		}
 
 		if name == "" {
-			return shape{}, errors.New("it describes an object in place, write the object as a schema below components.schemas and name the schema with $ref")
+			return Shape{}, errors.New("it describes an object in place, write the object as a schema below components.schemas and name the schema with $ref")
 		}
 
-		return shape{rust: rustOf(name), holds: name}, r.add(name)
+		return Shape{Kind: Named, Type: name}, r.add(name)
 	}
 
-	if rust, isScalar := scalars[all.kind]; isScalar {
-		return shape{rust: rust}, nil
+	if _, isScalar := scalars[all.kind]; isScalar {
+		return Shape{Kind: all.kind}, nil
 	}
 
-	inner, opening, key := all.items, "Vec<", "items"
+	inner, kind, key := all.items, List, "items"
 
 	switch all.kind {
 	case "array":
 	case "object":
-		inner, opening, key = all.values, "std::collections::BTreeMap<String, ", "additionalProperties"
+		inner, kind, key = all.values, Map, "additionalProperties"
 	case "":
-		return shape{}, errors.New("it names no type, so the value has no Rust type")
+		return Shape{}, errors.New("it names no type, so the value has no Rust type")
 	default:
-		return shape{}, refusal.At(fmt.Errorf("the type %q is unknown, the types are array, boolean, integer, number, object, string", all.kind), "type")
+		return Shape{}, refusal.At(fmt.Errorf("the type %q is unknown, the types are array, boolean, integer, number, object, string", all.kind), "type")
 	}
 
 	if inner == nil {
-		return shape{}, fmt.Errorf("its type is %s, and %s is missing", all.kind, key)
+		return Shape{}, fmt.Errorf("its type is %s, and %s is missing", all.kind, key)
 	}
 
 	if string(inner) == "true" {
-		return shape{}, refusal.At(fmt.Errorf("%s is true, so any value fits and the value has no Rust type, write a schema", key), key)
+		return Shape{}, refusal.At(fmt.Errorf("%s is true, so any value fits and the value has no Rust type, write a schema", key), key)
 	}
 
 	held, err := r.shapeOf(configgen.Entry(inner))
 	if err != nil {
-		return shape{}, refusal.At(fmt.Errorf("%s: %w", key, err), key)
+		return Shape{}, refusal.At(fmt.Errorf("%s: %w", key, err), key)
 	}
 
-	return shape{rust: opening + held.rust + ">"}, nil
+	return Shape{Kind: kind, Item: &held}, nil
 }
 
 func (r *reader) join(entry configgen.Entry) (joined, error) {
@@ -574,9 +613,13 @@ func (r *reader) target(ref string) (string, error) {
 	return name, nil
 }
 
-func (r *reader) hold(owner string, held shape) {
-	if held.holds != "" {
-		r.holds[owner] = append(r.holds[owner], held.holds)
+func (r *reader) hold(owner string, held Shape) {
+	if held.Kind == Optional {
+		held = *held.Item
+	}
+
+	if held.Kind == Named {
+		r.holds[owner] = append(r.holds[owner], held.Type)
 	}
 }
 
@@ -623,14 +666,6 @@ func (r *reader) circleOf(name string, followed []string) []string {
 }
 
 func rustOf(name string) string { return "super::" + rustname.Snake(name) + "::" + name }
-
-func optional(rust string) string {
-	if strings.HasPrefix(rust, "Option<") {
-		return rust
-	}
-
-	return "Option<" + rust + ">"
-}
 
 func list[V any](held map[string]V) string {
 	if len(held) == 0 {

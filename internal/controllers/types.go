@@ -55,10 +55,11 @@ var (
 )
 
 type Type struct {
-	Name   string
-	Snake  string
-	Fields []Field
-	Values []string
+	Name    string
+	Snake   string
+	Fields  []Field
+	Values  []string
+	Choices []Choice
 }
 
 type Field struct {

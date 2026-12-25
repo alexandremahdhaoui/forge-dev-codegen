@@ -95,6 +95,10 @@ func GenerateCases(doc []byte, opts Options) (File, error) {
 		return File{}, fmt.Errorf("reading %s: %w", vectorcase.Path, err)
 	}
 
+	if at := slices.IndexFunc(cases, vectorcase.Case.IsAStory); at != -1 {
+		return File{}, refusal.At(fmt.Errorf("line %d: case %q: only the runner e2e-test-runner plays steps, so use this runner for the stage and remove the cell e2e", cases[at].Line, cases[at].Name), cases[at].Name, "steps")
+	}
+
 	if err := checkCargoExample(crateDir, opts.SrcDir); err != nil {
 		return File{}, err
 	}

@@ -44,7 +44,19 @@ func OfCell(srcDir string) ([]string, error) {
 
 	for root := absolute; ; root = filepath.Dir(root) {
 		if exists(filepath.Join(root, cargoFile)) {
-			return existing(absolute, filepath.Join(root, cargoFile), filepath.Join(root, controllers.File))
+			config := filepath.Join(root, hexrust.CellConfigFile)
+			files := []string{filepath.Join(root, cargoFile), filepath.Join(root, controllers.File), config}
+
+			if exists(config) {
+				documents, err := documentsOf(config)
+				if err != nil {
+					return nil, err
+				}
+
+				files = append(files, documents...)
+			}
+
+			return existing(absolute, files...)
 		}
 
 		if root == filepath.Dir(root) {
@@ -127,6 +139,15 @@ func OfTests(srcDir string) ([]string, error) {
 		filepath.Join(root, controllers.File),
 		filepath.Join(root, configgen.SpecFile),
 		filepath.Join(root, hexrust.CellConfigFile),
+	}
+
+	if config := filepath.Join(root, hexrust.CellConfigFile); exists(config) {
+		documents, err := documentsOf(config)
+		if err != nil {
+			return nil, err
+		}
+
+		files = append(files, documents...)
 	}
 
 	drivers, err := filepath.Glob(filepath.Join(root, goldenpath.DriverDirectory, "*", hexrust.CellConfigFile))

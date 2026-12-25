@@ -433,6 +433,84 @@ impl MenuGuestsConfig {
     }
 }
 
+/// Config for the command menus of menu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MenuMenusConfig {
+    /// Directory that holds the menus of earlier months
+    pub archive_dir: String,
+}
+
+impl MenuMenusConfig {
+    /// Resolve config from flags then env then the config file then defaults.
+    pub fn load(args: &[String]) -> Result<Self, ConfigError> {
+        let mut known: HashMap<&str, bool> = HashMap::new();
+        known.insert("archive-dir", false);
+        known.insert("config-file", false);
+        known.insert("home-dir", false);
+        known.insert("menu-dir", false);
+
+        let flags = parse_flags(args, &known)?;
+
+        let from_home_dir = Source {
+            key: "homeDir",
+            flag: "home-dir",
+            variable: "HOME",
+            argument: false,
+        };
+        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
+        let raw_home_dir = raw_home_dir.unwrap_or_default();
+        let from_config_file = Source {
+            key: "configFile",
+            flag: "config-file",
+            variable: "MENU_CONFIG_FILE",
+            argument: false,
+        };
+        let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
+        let named = raw_config_file.is_some();
+        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/menu/config.yaml"].concat() });
+        let file = MenuFile::read(&raw_config_file, named)?;
+        let from_archive_dir = Source {
+            key: "archiveDir",
+            flag: "archive-dir",
+            variable: "MENU_ARCHIVE_DIR",
+            argument: false,
+        };
+        let raw_archive_dir: Option<String> = from_archive_dir.read_filled(&flags)?
+            .or_else(|| file.archive_dir.clone());
+        let raw_archive_dir = match raw_archive_dir {
+            Some(v) => v,
+            None => return Err(ConfigError::MissingRequired("archiveDir: set it with --archive-dir, MENU_ARCHIVE_DIR or the config file".to_string())),
+        };
+        let from_menu_dir = Source {
+            key: "menuDir",
+            flag: "menu-dir",
+            variable: "MENU_MENU_DIR",
+            argument: false,
+        };
+        from_menu_dir.read(&flags)?;
+
+        Ok(Self {
+            archive_dir: raw_archive_dir,
+        })
+    }
+
+    /// Render the resolved config in the canonical cross language form.
+    pub fn json(&self) -> String {
+        let mut pairs: [String; 1] = [
+            format!("{}:\"{}\"", "\"archiveDir\"", json_escape(&self.archive_dir)),
+        ];
+        pairs.sort();
+
+        // Built by hand rather than with format! so the generator never has to
+        // escape braces through a Go template.
+        let mut out = String::from("{");
+        out.push_str(&pairs.join(","));
+        out.push('}');
+
+        out
+    }
+}
+
 /// Config for the command lsp of menu.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MenuLspConfig {

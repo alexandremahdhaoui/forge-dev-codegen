@@ -5,7 +5,7 @@ generator has two forms.
 
 | Form | Declared in | Written |
 |---|---|---|
-| a driver for commands | the file that `wiring.specPath` names | the flat directory `src/driver/cli` |
+| a driver for commands | the file that `wiring.specPath` names, or no file for a program without a command of its own | the flat directory `src/driver/cli` |
 | a dispatcher | `layout.commands` | one file, `zz_generated_cli.rs` |
 
 A `forge-dev.yaml` that holds both is refused by name.
@@ -28,6 +28,10 @@ wiring:
 `name` is the name of the program and equals `binary` in the wiring document
 of hexagonal-rust. The document `cli.yaml` declares each parameter once at the
 top and lists the parameters of each command below.
+
+A program that only serves an editor has no command of its own. The cell of such
+a program leaves out `wiring`, and no `cli.yaml` exists. hexagonal-rust still
+adds the commands of the language server, see the usage text of `lsp-rust`.
 
 ```yaml
 parameters:

@@ -24,3 +24,49 @@ impl From<crate::types::served_dish::ServedDish> for Data {
         ])
     }
 }
+
+impl From<crate::types::dish::Dish> for Data {
+    fn from(value: crate::types::dish::Dish) -> Self {
+        Self::record([
+            ("course", value.course.into()),
+            ("hot", value.hot.into()),
+            ("minutes", value.minutes.into()),
+        ])
+    }
+}
+
+impl From<crate::types::drink::Drink> for Data {
+    fn from(value: crate::types::drink::Drink) -> Self {
+        match value {
+            crate::types::drink::Drink::Juice(chosen) => chosen.into(),
+            crate::types::drink::Drink::Tea(chosen) => chosen.into(),
+        }
+    }
+}
+
+impl From<crate::types::juice::Juice> for Data {
+    fn from(value: crate::types::juice::Juice) -> Self {
+        Self::record([
+            ("fruit", value.fruit.into()),
+            ("kind", value.kind.into()),
+        ])
+    }
+}
+
+impl From<crate::types::menu::Menu> for Data {
+    fn from(value: crate::types::menu::Menu) -> Self {
+        Self::record([
+            ("dishes", value.dishes.into()),
+            ("drinks", value.drinks.into()),
+        ])
+    }
+}
+
+impl From<crate::types::tea::Tea> for Data {
+    fn from(value: crate::types::tea::Tea) -> Self {
+        Self::record([
+            ("kind", value.kind.into()),
+            ("minutes", value.minutes.into()),
+        ])
+    }
+}
