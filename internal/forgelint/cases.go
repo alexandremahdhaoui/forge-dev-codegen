@@ -33,6 +33,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/enginealias"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
@@ -809,7 +810,7 @@ func casesOfTheRunner(cfg forgeConfig) ([]casesSource, error) {
 		written, _ := stage.Spec["cases"].(string)
 		path := filepath.Clean(written)
 
-		if !runsEngine(engineOfTheCases, stage.Runner, cfg.Engines) || filepath.Dir(filepath.Dir(path)) != "." {
+		if !enginealias.Runs(engineOfTheCases, stage.Runner, cfg.Engines) || filepath.Dir(filepath.Dir(path)) != "." {
 			continue
 		}
 
