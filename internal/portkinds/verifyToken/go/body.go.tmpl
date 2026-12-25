@@ -66,19 +66,20 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	{{ quote .Types }}
+	{{ quote .JSONValues }}
 )
 
 const (
-	longestFetch    = 10 * time.Second
-	longestKeySet   = 10 << 20
-	longestMaxAge   = 365 * 24 * 60 * 60
-	leeway          = 60 * time.Second
-	shortestRSAKey  = 2048
-	longestRSAKey   = 8192
-	longestExponent = 4
+	longestFetch        = 10 * time.Second
+	longestKeySet       = 10 << 20
+	longestMaxAge       = 365 * 24 * 60 * 60
+	pauseBetweenFetches = 60 * time.Second
+	leeway              = 60 * time.Second
+	shortestRSAKey      = 2048
+	longestRSAKey       = 8192
+	longestExponent     = 4
 )
 
 var (
@@ -121,10 +122,10 @@ type jwks struct {
 	config JwksConfig
 	client *http.Client
 
-	lock         sync.Mutex
-	keys         map[string]webKey
-	expires      time.Time
-	blockedUntil time.Time
+	lock      sync.Mutex
+	keys      map[string]webKey
+	expires   time.Time
+	nextFetch time.Time
 }
 
 func NewJwks(_ context.Context, config JwksConfig) ({{ .Port.Name }}, error) {
@@ -149,8 +150,8 @@ func objectOf(text string) (map[string]any, error) {
 		return nil, err
 	}
 
-	if !utf8.Valid(raw) {
-		return nil, errors.New("invalid UTF-8")
+	if !jsonvalues.IsText(raw) {
+		return nil, errors.New("not a JSON text in UTF-8")
 	}
 
 	var fields map[string]any
@@ -313,39 +314,30 @@ func textsOf(claim any) ([]string, bool) {
 
 func (p *jwks) key(ctx context.Context, kid string) (webKey, error) {
 	p.lock.Lock()
-	now := time.Now()
-	key, isKnown := p.keys[kid]
-	isFresh, isBlocked := now.Before(p.expires), now.Before(p.blockedUntil)
-	p.lock.Unlock()
-
-	switch {
-	case isKnown && isFresh:
-		return key, nil
-	case isKnown && isBlocked:
-		return key, refused("the key id %q names no key the verifier trusts now", kid)
-	case isBlocked:
-		return key, refused("no published key carries the key id %q", kid)
-	}
-
-	keys, maxAge, err := p.fetch(context.WithoutCancel(ctx))
-
-	p.lock.Lock()
 	defer p.lock.Unlock()
 
-	if err != nil {
-		p.blockedUntil = time.Now().Add(leeway)
+	if !time.Now().Before(p.nextFetch) {
+		keys, lifetime, err := p.fetch(context.WithoutCancel(ctx))
+		if err != nil {
+			p.nextFetch = time.Now().Add(pauseBetweenFetches)
 
-		return key, &{{ .Port.Error }}{Method: "verify", Cause: err}
+			return webKey{}, &{{ .Port.Error }}{Method: "verify", Cause: err}
+		}
+
+		p.keys, p.expires = keys, time.Now().Add(lifetime)
+		p.nextFetch = p.expires
 	}
 
-	p.keys, p.expires = keys, time.Now().Add(maxAge)
-	p.blockedUntil = p.expires
+	key, isKnown := p.keys[kid]
 
-	if key, isKnown = keys[kid]; !isKnown {
+	switch {
+	case !isKnown:
 		return key, refused("no published key carries the key id %q", kid)
+	case !time.Now().Before(p.expires):
+		return key, refused("the key id %q names no key the verifier trusts now", kid)
+	default:
+		return key, nil
 	}
-
-	return key, nil
 }
 
 func (p *jwks) fetch(ctx context.Context) (map[string]webKey, time.Duration, error) {
@@ -389,7 +381,7 @@ func (p *jwks) fetch(ctx context.Context) (map[string]webKey, time.Duration, err
 		}
 	}
 
-	return keys, maxAgeOf(response.Header), nil
+	return keys, max(maxAgeOf(response.Header), pauseBetweenFetches), nil
 }
 
 func maxAgeOf(header http.Header) time.Duration {

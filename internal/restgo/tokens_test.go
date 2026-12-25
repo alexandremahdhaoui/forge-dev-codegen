@@ -40,6 +40,8 @@ import (
 const (
 	audience = "players.example.org"
 	issuer   = "https://accounts.google.com"
+
+	pauseBetweenFetches = time.Minute
 )
 
 var textOfALibrary = regexp.MustCompile(`(reading the token header|reading the token claims|reading the key \\+".*?\\+"|names the algorithm|verifying the token against the key).*`)
@@ -150,10 +152,12 @@ type keySet struct {
 	status  int
 	body    string
 	maxAge  string
+	delay   time.Duration
 	fetches map[string]int
 }
 
 func (k *keySet) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	time.Sleep(k.delay)
 	k.lock.Lock()
 	defer k.lock.Unlock()
 
@@ -179,6 +183,16 @@ func (k *keySet) countOf(language string) int {
 	defer k.lock.Unlock()
 
 	return k.fetches["/"+language]
+}
+
+func (k *keySet) fetchedOnce(t *testing.T) {
+	t.Helper()
+
+	for _, language := range []string{"Go", "Rust"} {
+		if count := k.countOf(language); count != 1 {
+			t.Errorf("%s fetches the keys %d times, want once", language, count)
+		}
+	}
 }
 
 type step struct {
@@ -308,6 +322,10 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 			{"claims that are a list", sign("[]"), refused},
 			{"claims that are no JSON", sign("{"), refused},
 			{"claims with invalid UTF-8", sign("{\"sub\":\"\xff\"}"), refused},
+			{"a sub with half a letter", sign(strings.Replace(string(must(json.Marshal(claims))), "google-123", `\ud800`, 1)), refused},
+			{"a sub with the other half", sign(strings.Replace(string(must(json.Marshal(claims))), "google-123", `\udc00`, 1)), refused},
+			{"a sub with both halves", sign(strings.Replace(string(must(json.Marshal(claims))), "google-123", `\ud83d\ude00`, 1)), accepted},
+			{"a key id with half a letter", signed.token(`{"alg":"RS256","kid":"\ud800"}`, claims), refused},
 			{"no sub", sign(without(claims, "sub")), refused},
 			{"a sub that is a number", sign(with(claims, "sub", 1)), refused},
 			{"an email in capital letters", sign(with(without(claims, "email"), "Email", "eve@example.org")), refused},
@@ -337,16 +355,58 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 		})
 	})
 
+	unknown := signed.token(header("gone", "RS256"), claims)
+
 	t.Run("a set without max-age that goes away", func(t *testing.T) {
 		set := &keySet{status: http.StatusOK, body: listed}
 		startWithKeys(t, set, inGo, inRust)
-		set.play(t, inGo, inRust, []step{{"the first token", good, accepted}, {"the second token", good, accepted}})
+		set.play(t, inGo, inRust, []step{{"the first token", good, accepted}, {"an unknown key id", unknown, refused}})
 		set.change(http.StatusInternalServerError, listed)
+		set.play(t, inGo, inRust, []step{{"a token of a known key", good, accepted}, {"an unknown key id again", unknown, refused}})
+		set.fetchedOnce(t)
+
+		otherGo, otherRust := *inGo, *inRust
+		rotated := &keySet{status: http.StatusOK, body: listed}
+		startWithKeys(t, rotated, &otherGo, &otherRust)
+		rotated.play(t, &otherGo, &otherRust, []step{{"a token of the old key", good, accepted}, {"a token of the next key", unknown, refused}})
+		rotated.change(http.StatusOK, strings.Replace(listed, `"rs256"`, `"gone"`, 1))
+
+		time.Sleep(pauseBetweenFetches + time.Second)
+		rotated.play(t, &otherGo, &otherRust, []step{{"a token of the new key after the pause", unknown, accepted}, {"a token of the withdrawn key", good, refused}})
 		set.play(t, inGo, inRust, []step{
-			{"the first token without the set", good, failed},
-			{"the second token without the set", good, refused},
-			{"an unknown key id without the set", signed.token(header("gone", "RS256"), claims), refused},
+			{"the first token after the pause", good, failed},
+			{"the second token after the pause", good, refused},
+			{"an unknown key id after the pause", unknown, refused},
 		})
+	})
+
+	for _, maxAge := range []string{"max-age=0", "max-age=1", "max-age=18446744073709551615", "max-age=18446744073709551616"} {
+		t.Run(maxAge, func(t *testing.T) {
+			set := &keySet{status: http.StatusOK, body: listed, maxAge: maxAge}
+			startWithKeys(t, set, inGo, inRust)
+			set.play(t, inGo, inRust, []step{{"the first token", good, accepted}, {"an unknown key id", unknown, refused}, {"the second token", good, accepted}})
+			set.fetchedOnce(t)
+		})
+	}
+
+	t.Run("many tokens at the same time", func(t *testing.T) {
+		set := &keySet{status: http.StatusOK, body: listed, delay: 500 * time.Millisecond}
+		startWithKeys(t, set, inGo, inRust)
+
+		var running sync.WaitGroup
+
+		for _, p := range []*program{inGo, inRust} {
+			for range 20 {
+				running.Go(func() {
+					if answer := send(t, p.players, request("POST", "/tokens", `{"token":"`+good+`"}`)); !strings.HasPrefix(answer, accepted) {
+						t.Errorf("%s answers %s", p.language, answer)
+					}
+				})
+			}
+		}
+
+		running.Wait()
+		set.fetchedOnce(t)
 	})
 
 	for name, body := range map[string]string{"a set that is no JSON": "x", "a set without keys": "{}", "a set with an empty list": `{"keys":[]}`} {
