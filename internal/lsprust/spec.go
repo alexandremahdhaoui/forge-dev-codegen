@@ -21,8 +21,10 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
+	nodes "gopkg.in/yaml.v3"
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
@@ -30,6 +32,7 @@ import (
 
 type spec struct {
 	Documents map[string]fileKind
+	source    []byte
 }
 
 type declared struct {
@@ -62,8 +65,9 @@ type openapi struct {
 }
 
 var (
-	documentName = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
-	typeOfNeovim = regexp.MustCompile(`^[a-z0-9_-]+$`)
+	documentName    = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
+	typeOfNeovim    = regexp.MustCompile(`^[a-z0-9_-]+$`)
+	wordsOfAMessage = regexp.MustCompile(`[A-Za-z0-9_-]+`)
 )
 
 func parseSpec(doc, described []byte) (spec, error) {
@@ -73,7 +77,7 @@ func parseSpec(doc, described []byte) (spec, error) {
 	}
 
 	if err != nil {
-		return spec{}, fmt.Errorf("reading lsp.yaml: %w", err)
+		return spec{}, spec{source: doc}.located(err)
 	}
 
 	return s, nil
@@ -98,7 +102,7 @@ func decode(doc []byte) (spec, error) {
 		return spec{}, errors.New("documents is missing, it names each kind of file that the server handles")
 	}
 
-	s := spec{Documents: map[string]fileKind{}}
+	s := spec{Documents: map[string]fileKind{}, source: doc}
 
 	for _, name := range slices.Sorted(maps.Keys(d.Documents)) {
 		if !documentName.MatchString(name) {
@@ -136,6 +140,10 @@ func decodeKind(raw json.RawMessage) (fileKind, error) {
 	kind := fileKind{Actions: map[string]declaredAction{}}
 	if err := configgen.Decode(raw, &kind.declaredKind); err != nil {
 		return fileKind{}, fmt.Errorf(": %w", err)
+	}
+
+	if kind.Calls != nil && len(kind.Calls) == 0 {
+		return fileKind{}, errors.New(": calls is empty, remove the key")
 	}
 
 	if err := checkEvents(kind.Calls); err != nil {
@@ -221,8 +229,10 @@ func (k fileKind) check(name string, schemas []string, ownerOf map[string]string
 			return fmt.Errorf("files names %q, %w", pattern, err)
 		}
 
-		if owner, taken := ownerOf[pattern]; taken {
-			return fmt.Errorf("files names %q, and documents.%s names the same pattern", pattern, owner)
+		for _, other := range slices.Sorted(maps.Keys(ownerOf)) {
+			if (ownerOf[other] != name || other == pattern) && oneFileFitsBoth(pattern, other) {
+				return fmt.Errorf("files names %q, and documents.%s names %q, so one file can fit both, give each file one document", pattern, ownerOf[other], other)
+			}
 		}
 
 		ownerOf[pattern] = name
@@ -244,15 +254,41 @@ func (k fileKind) check(name string, schemas []string, ownerOf map[string]string
 	}
 }
 
-func checkPattern(pattern string) error {
-	for _, part := range strings.Split(pattern, "/") {
-		switch part {
-		case "", ".", "..":
-			return errors.New("a pattern is a path below the root of the project, such as weeks/*.yaml")
-		case "**":
-			return errors.New("* stands for text inside one name, so name each directory")
+func (s spec) located(err error) error {
+	var root nodes.Node
+	if nodes.Unmarshal(s.source, &root) != nil || len(root.Content) == 0 {
+		return fmt.Errorf("reading lsp.yaml: %w", err)
+	}
+
+	line, held := root.Content[0].Line, root.Content[0]
+
+	for _, word := range wordsOfAMessage.FindAllString(err.Error(), -1) {
+		if key, value := entryOf(held, word); key != nil {
+			line, held = key.Line, value
 		}
 	}
 
-	return nil
+	if held.Kind == nodes.SequenceNode {
+		for _, item := range held.Content {
+			if strings.Contains(err.Error(), "names "+strconv.Quote(item.Value)+",") {
+				line = item.Line
+			}
+		}
+	}
+
+	return fmt.Errorf("reading lsp.yaml: line %d: %w", line, err)
+}
+
+func entryOf(node *nodes.Node, name string) (*nodes.Node, *nodes.Node) {
+	if node.Kind != nodes.MappingNode {
+		return nil, nil
+	}
+
+	for i := 0; i < len(node.Content); i += 2 {
+		if node.Content[i].Value == name {
+			return node.Content[i], node.Content[i+1]
+		}
+	}
+
+	return nil, nil
 }

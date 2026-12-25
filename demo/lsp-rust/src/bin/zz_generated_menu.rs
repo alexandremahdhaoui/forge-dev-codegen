@@ -202,6 +202,10 @@ fn run_check(arguments: &[String]) -> anyhow::Result<i32> {
     let driver = menu::driver::lsp::LspDriver::new(language_controller, menu_controller);
 
     let project = std::path::absolute(&config.project_dir).context("reading the parameter projectDir")?;
+    if !project.is_dir() {
+        bail!("reading the parameter projectDir: the directory {project:?} does not exist");
+    }
+
     let findings = driver.check(&project.to_string_lossy()).context("running check")?;
 
     tool::screen::Screen::new(None).print(findings.concat())?;

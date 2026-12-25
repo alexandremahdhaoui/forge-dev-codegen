@@ -17,7 +17,6 @@ package forgelint
 import (
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -136,7 +135,7 @@ func (c *coverage) stepsOn(kind string, kinds map[string]lsprust.FileKind) []vec
 
 func belongsTo(name, file string, kinds map[string]lsprust.FileKind) bool {
 	for other, kind := range kinds {
-		if fits(kind, file) {
+		if kind.Fits(file) {
 			return other == name
 		}
 	}
@@ -144,22 +143,12 @@ func belongsTo(name, file string, kinds map[string]lsprust.FileKind) bool {
 	return kinds[name].Matches
 }
 
-func fits(kind lsprust.FileKind, file string) bool {
-	return slices.ContainsFunc(kind.Files, func(pattern string) bool {
-		names := strings.Split(file, "/")
-		from := len(names) - strings.Count(pattern, "/") - 1
-		matched, err := path.Match(pattern, strings.Join(names[max(from, 0):], "/"))
-
-		return err == nil && matched
-	})
-}
-
 func provesEvent(event string, kind lsprust.FileKind, s vectorcase.Step) bool {
 	opens, saves := s.Action == vectorcase.ActionOpen, s.Action == vectorcase.ActionSave
 
 	switch event {
 	case lsprust.MatchEvent:
-		return opens && !fits(kind, s.File)
+		return opens && !kind.Fits(s.File)
 	case lsprust.CheckEvent:
 		return (opens || s.Action == vectorcase.ActionChange) && hasFindingOfTheTool(s)
 	case lsprust.CheckOnSaveEvent:

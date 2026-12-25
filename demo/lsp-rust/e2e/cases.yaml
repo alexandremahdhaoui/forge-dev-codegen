@@ -24,6 +24,14 @@ check_joins_the_findings_of_the_schema_and_of_the_tool:
     stdout: |
       {menuDir}/menu.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
       {menuDir}/menu.yaml:4:3: caviar has no price
+check_refuses_a_directory_that_does_not_exist:
+  run:
+    - check
+    - '{menuDir}/nope'
+  expect:
+    exit: 1
+    stderr: |
+      menu: reading the parameter projectDir: the directory "{menuDir}/nope" does not exist
 the_server_names_the_reason_when_the_editor_disappears:
   run:
     - lsp

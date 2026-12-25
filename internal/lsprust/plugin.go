@@ -29,7 +29,7 @@ type typeOfKind struct{ Kind, FileType string }
 func GeneratePlugin(doc []byte, program string) ([]File, error) {
 	s, err := decode(doc)
 	if err != nil {
-		return nil, fmt.Errorf("emitting the plugin for Neovim: reading lsp.yaml: %w", err)
+		return nil, fmt.Errorf("emitting the plugin for Neovim: %w", spec{source: doc}.located(err))
 	}
 
 	v := pluginView{Program: program}

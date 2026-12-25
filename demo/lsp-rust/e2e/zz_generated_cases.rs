@@ -99,6 +99,20 @@ const CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "check_refuses_a_directory_that_does_not_exist",
+        after: None,
+        files: &[],
+        run: &["check", "{menuDir}/nope"],
+        stdin: "",
+        stdout: "",
+        stderr: "menu: reading the parameter projectDir: the directory \"{menuDir}/nope\" does not exist\n",
+        exit: 1,
+        changed: &[],
+        modes: &[],
+        editor: &[
+        ],
+    },
+    Case {
         name: "the_server_names_the_reason_when_the_editor_disappears",
         after: None,
         files: &[],

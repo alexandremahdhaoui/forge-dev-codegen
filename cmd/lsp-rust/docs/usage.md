@@ -56,7 +56,7 @@ documents:
 | Key | Meaning |
 |---|---|
 | `documents` | the kinds of files that the server handles, each with its name |
-| `files` | patterns for file names below the root of the project. `*` stands for any text inside one name |
+| `files` | patterns for file names below the root of the project. `*` stands for any text inside one name, and no other character has a special meaning. The generator refuses two documents when one file can fit both |
 | `schema` | the schema of the OpenAPI document that describes the files |
 | `calls` | the controller method behind each event of the editor |
 | `fileType` | the type that Neovim gives a file of this kind when Neovim knows no type for the file. Neovim starts a server only for a file with a type |
@@ -133,10 +133,11 @@ message:
 /home/ada/recipes/menu.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
 ```
 
-The command ends with exit code 1 when a finding exists. A correct project prints
-nothing and ends with exit code 0. The command does not read a kind of file that
-has only `match`, because no pattern finds such a file. `cli.yaml` cannot declare
-a command with the name `check` or `lsp` beside a language server.
+The command ends with exit code 1 when a finding exists and when the directory
+does not exist. A correct project prints nothing and ends with exit code 0. The
+command does not read a kind of file that has only `match`, because no pattern
+finds such a file. `cli.yaml` cannot declare a command with the name `check` or
+`lsp` beside a language server.
 
 ## Adapters of the server
 

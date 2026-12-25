@@ -138,6 +138,10 @@ var _ = template.Must(templates.Parse(`
     let driver = {{ .Crate }}::{{ .Server }}::new(language_controller{{ range .Controllers }}, {{ .Var }}{{ end }});
 {{ if .Checks }}
     let project = std::path::absolute(&config.project_dir).context("reading the parameter projectDir")?;
+    if !project.is_dir() {
+        bail!("reading the parameter projectDir: the directory {project:?} does not exist");
+    }
+
     let findings = driver.check(&project.to_string_lossy()).context("running {{ .Name }}")?;
 
     tool::screen::Screen::new(None).print(findings.concat())?;

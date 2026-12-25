@@ -145,7 +145,7 @@ func eventsOf(s spec, program controllers.Spec, converter *wire.Converter) ([]ev
 
 			call, err := callOf(e, method, program, converter)
 			if err != nil {
-				return nil, nil, fmt.Errorf("reading lsp.yaml: documents.%s.calls.%s: %w", name, e.name, err)
+				return nil, nil, s.located(fmt.Errorf("documents.%s.calls.%s: %w", name, e.name, err))
 			}
 
 			call.Kind = name
@@ -171,7 +171,7 @@ func actionsOf(s spec, program controllers.Spec, converter *wire.Converter) ([]a
 		for _, name := range slices.Sorted(maps.Keys(actions)) {
 			call, err := callOf(action, actions[name].Calls, program, converter)
 			if err != nil {
-				return nil, nil, fmt.Errorf("reading lsp.yaml: documents.%s.actions.%s.calls: %w", kind, name, err)
+				return nil, nil, s.located(fmt.Errorf("documents.%s.actions.%s.calls: %w", kind, name, err))
 			}
 
 			call.Kind = kind
