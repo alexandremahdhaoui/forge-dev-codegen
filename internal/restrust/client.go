@@ -44,11 +44,14 @@ type clientOperation struct {
 	Body       string
 	Reply      string
 	ReplyWire  string
+	Shape      string
 	Auth       bool
 	Stream     bool
 }
 
 type clientView struct {
+	shapes
+
 	Header         string
 	Trait          string
 	Error          string
@@ -170,9 +173,14 @@ func (k *client) addOperation(v *clientView, op Operation) error {
 			return err
 		}
 	} else {
+		if err := (reach{what: "the answer", byName: k.types}).check(op.Response); err != nil {
+			return refusal.In(refusal.OpenAPI, err, append(op.place(), "responses")...)
+		}
+
 		v.HasAnswer = v.HasAnswer || !op.Stream
-		o.Reply, o.ReplyWire = rustname.Pascal(op.Response), wireName(op.Response)
+		o.Reply, o.ReplyWire, o.Shape = rustname.Pascal(op.Response), wireName(op.Response), shapeConst(op.Response)
 		v.Wires = append(v.Wires, o.ReplyWire)
+		v.needBody(op.Response, k.spec.fieldsByType())
 
 		if reply, err = k.messageOf(op.Response); err != nil {
 			return err
@@ -545,13 +553,25 @@ async fn send(operation: &str, request: reqwest::RequestBuilder) -> Result<reqwe
     Err(rejection(operation, response).await)
 }
 
+{{ if .Bodies }}{{ template "shapes" . }}
+{{ end -}}
 {{ if .HasAnswer -}}
-async fn answer<W: DeserializeOwned>(operation: &str, request: reqwest::RequestBuilder) -> Result<W, {{ $.Error }}> {
-    send(operation, request)
+async fn answer<W: DeserializeOwned>(
+    operation: &str,
+    request: reqwest::RequestBuilder,
+    shape: &Shape,
+) -> Result<W, {{ $.Error }}> {
+    let value = send(operation, request)
         .await?
-        .json::<W>()
+        .json()
         .await
-        .map_err(|source| transport(operation, source))
+        .map_err(|source| transport(operation, source))?;
+
+    read_value(value, shape).map_err(|fault| {{ $.Error }}::Runtime {
+        operation: operation.to_string(),
+        message: format!("reading the answer: {fault}"),
+        source: None,
+    })
 }
 
 {{ end -}}
@@ -604,7 +624,11 @@ async fn rejection(operation: &str, response: reqwest::Response) -> {{ $.Error }
 }
 {{- if $.HasStream }}
 
-async fn stream_events<W, T>(operation: &str, request: reqwest::RequestBuilder) -> Result<std::sync::mpsc::Receiver<T>, {{ $.Error }}>
+async fn stream_events<W, T>(
+    operation: &str,
+    request: reqwest::RequestBuilder,
+    shape: Shape,
+) -> Result<std::sync::mpsc::Receiver<T>, {{ $.Error }}>
 where
     W: DeserializeOwned + Send + 'static,
     T: From<W> + Send + 'static,
@@ -612,12 +636,12 @@ where
     let response = send(operation, request).await?;
     let (sender, receiver) = std::sync::mpsc::channel();
 
-    tokio::spawn(forward_events::<W, T>(response, sender));
+    tokio::spawn(forward_events::<W, T>(response, sender, shape));
 
     Ok(receiver)
 }
 
-async fn forward_events<W, T>(mut response: reqwest::Response, sender: std::sync::mpsc::Sender<T>)
+async fn forward_events<W, T>(mut response: reqwest::Response, sender: std::sync::mpsc::Sender<T>, shape: Shape)
 where
     W: DeserializeOwned + Send + 'static,
     T: From<W> + Send + 'static,
@@ -639,7 +663,7 @@ where
         while let Some(end) = frame_end(&buffer) {
             let frame: Vec<u8> = buffer.drain(..end + 2).collect();
 
-            for event in parse_frame::<W>(&frame) {
+            for event in parse_frame::<W>(&frame, &shape) {
                 if sender.send(T::from(event)).is_err() {
                     return;
                 }
@@ -664,11 +688,17 @@ fn frame_end(buffer: &[u8]) -> Option<usize> {
     buffer.windows(2).position(|pair| pair == b"\n\n")
 }
 
-fn parse_frame<W: DeserializeOwned>(frame: &[u8]) -> Vec<W> {
+fn parse_frame<W: DeserializeOwned>(frame: &[u8], shape: &Shape) -> Vec<W> {
     String::from_utf8_lossy(frame)
         .lines()
         .filter_map(|line| line.strip_prefix("data:"))
-        .filter_map(|data| serde_json::from_str::<W>(data.trim_start()).ok())
+        .filter_map(|data| {
+            let event = serde_json::from_str(data.trim_start())
+                .map_err(|_| "the text is no JSON".to_string())
+                .and_then(|value| read_value(value, shape));
+
+            event.inspect_err(|fault| eprintln!("dropping an event of the stream: {fault}")).ok()
+        })
         .collect()
 }
 {{- end }}
@@ -689,9 +719,9 @@ impl {{ .Trait }} for {{ .Struct }} {
         let call = call.bearer_auth(self.bearer(operation)?);
 {{- end }}
 {{ if .Stream }}
-        self.block(stream_events::<{{ .ReplyWire }}, {{ .Reply }}>(operation, call))
+        self.block(stream_events::<{{ .ReplyWire }}, {{ .Reply }}>(operation, call, Shape::Object(&{{ .Shape }})))
 {{- else if .ReplyWire }}
-        self.block(answer::<{{ .ReplyWire }}>(operation, call)).map({{ .Reply }}::from)
+        self.block(answer::<{{ .ReplyWire }}>(operation, call, &Shape::Object(&{{ .Shape }}))).map({{ .Reply }}::from)
 {{- else }}
         self.block(send(operation, call)).map(|_| {{ .Reply }} {})
 {{- end }}

@@ -79,6 +79,7 @@ static MEMO_BODY: &[Property] = &[
 enum Shape {
     Any,
     Flag,
+    Format(&'static str, fn(&str) -> bool),
     Integer,
     List(&'static Shape),
     Map(&'static Shape),
@@ -86,8 +87,10 @@ enum Shape {
     Object(&'static &'static [Property]),
     OrNull(&'static Shape),
     Text,
+    Within(i64, i64, &'static str),
 }
 
+#[allow(dead_code)]
 struct Property {
     name: &'static str,
     required: bool,
@@ -105,6 +108,20 @@ impl Shape {
             | (Self::OrNull(_), Value::Null)
             | (Self::Text, Value::String(_)) => return None,
             (Self::Integer, Value::Number(number)) if number.is_i64() => return None,
+            (Self::Format(fault, is_right), Value::String(text)) => {
+                if is_right(text) {
+                    return None;
+                }
+
+                fault
+            }
+            (Self::Within(floor, ceiling, fault), Value::Number(number)) if number.is_i64() => {
+                if number.as_i64().is_some_and(|number| (*floor..=*ceiling).contains(&number)) {
+                    return None;
+                }
+
+                fault
+            }
             (Self::OrNull(shape), _) => return shape.fault(value, place),
             (Self::List(item), Value::Array(held)) => {
                 return held.iter().find_map(|value| item.fault(value, &format!("{place}[]")));
@@ -116,11 +133,11 @@ impl Shape {
                 return properties.iter().find_map(|property| property.fault(held.get(property.name), place));
             }
             (Self::Flag, _) => "the value is not a boolean",
-            (Self::Integer, _) => "the value is not an integer",
+            (Self::Integer | Self::Within(..), _) => "the value is not an integer",
             (Self::List(_), _) => "the value is not a list",
             (Self::Map(_) | Self::Object(_), _) => "the value is not an object",
             (Self::Number, _) => "the value is not a number",
-            (Self::Text, _) => "the value is not a text",
+            (Self::Format(..) | Self::Text, _) => "the value is not a text",
         };
 
         Some((if place.is_empty() { "body" } else { place }.to_string(), fault))
@@ -143,6 +160,14 @@ impl Property {
     }
 }
 
+fn read_value<W: serde::de::DeserializeOwned>(value: serde_json::Value, shape: &Shape) -> Result<W, String> {
+    if let Some((place, fault)) = shape.fault(&value, "") {
+        return Err(format!("validating {place:?}: {fault}"));
+    }
+
+    serde_json::from_value(value).map_err(|_| "validating \"body\": the value does not fit its schema".to_string())
+}
+
 fn read_body<W: serde::de::DeserializeOwned>(
     body: Result<Json<serde_json::Value>, JsonRejection>,
     shape: &Shape,
@@ -158,17 +183,7 @@ fn read_body<W: serde::de::DeserializeOwned>(
         reject(rejection.status(), "validation", format!("validating \"body\": {fault}"))
     })?;
 
-    if let Some((place, fault)) = shape.fault(&value, "") {
-        return Err(reject(invalid, "validation", format!("validating {place:?}: {fault}")));
-    }
-
-    serde_json::from_value(value).map_err(|_| {
-        reject(
-            invalid,
-            "validation",
-            "validating \"body\": the value does not fit its schema".to_string(),
-        )
-    })
+    read_value(value, shape).map_err(|message| reject(invalid, "validation", message))
 }
 
 pub struct HttpDriverConfig {

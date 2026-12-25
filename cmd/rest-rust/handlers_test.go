@@ -32,11 +32,15 @@ const program = "../../internal/restrust/testdata/players"
 func inputOf(t *testing.T, cell string) GenerateInput {
 	t.Helper()
 
+	const places = "api/places.v1.yaml"
+
 	root := programtest.Copy(t, program)
+	programtest.Set(t, root, places, "paths /places", "")
+	programtest.Set(t, root, places, "components schemas Place properties", "name:\n  type: string")
 
 	return GenerateInput{
 		Name: "players", Kind: "rest", Language: "rust",
-		OpenapiSpec: programtest.Read(t, root, "api/places.v1.yaml"),
+		OpenapiSpec: programtest.Read(t, root, places),
 		SrcDir:      filepath.Join(root, cell),
 	}
 }
@@ -258,7 +262,7 @@ layout:
 		}},
 		"two calls that do not fit their methods": {rightDocument, wrongMapping, []string{
 			`config:7: the mapping names "title", the fields of Place are name`,
-			`config:8: operation getRest calls Player.put: path parameter "name" has no field in PutPlayer, whose fields are alias, blank, castle, cursor, homes, labels, lang, letters, part, placesByName, punctuation, remark, scores, solid, tag, word, name both alike or map a direct field with request`,
+			`config:8: operation getRest calls Player.put: path parameter "name" has no field in PutPlayer, whose fields are alias, badges, blank, born, castle, cursor, friends, homes, id, labels, lang, letters, level, page, part, photo, placesByName, punctuation, rank, remark, score, scores, seenAt, solid, steps, tag, visitor, word, name both alike or map a direct field with request`,
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {

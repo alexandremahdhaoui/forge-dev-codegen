@@ -49,6 +49,9 @@ type schema struct {
 	MinLength  *int              `json:"minLength"`
 	MaxLength  *int              `json:"maxLength"`
 	Pattern    *string           `json:"pattern"`
+	Format     string            `json:"format"`
+	Minimum    *int64            `json:"minimum"`
+	Maximum    *int64            `json:"maximum"`
 	AllOf      []schema          `json:"allOf"`
 	AnyOf      []schema          `json:"anyOf"`
 	OneOf      []schema          `json:"oneOf"`
@@ -105,19 +108,21 @@ type Field struct {
 }
 
 type fieldType struct {
-	Kind     string
-	Ref      string
-	Item     *fieldType
-	Nullable bool
-	Bounds   Bounds
-	Unnamed  string
+	Kind      string
+	Ref       string
+	Item      *fieldType
+	Nullable  bool
+	Bounds    Bounds
+	Unnamed   string
+	Unreached string
 }
 
 type TypeDef struct {
 	Name   string
 	Fields []Field
 
-	Unnamed string
+	Unnamed   string
+	Unreached string
 }
 
 type Param struct {
@@ -203,16 +208,17 @@ func Parse(doc []byte) (*Spec, error) {
 		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
 	}
 
+	unchecked := refuseUncheckedRules(everything)
 	declared, wrongSchemas, wrongComponents := parsed.Components.read()
 	types, wrongTypes := parseTypes(declared.Schemas)
 
 	if wrongComponents != nil {
-		return nil, errors.Join(wrongSchemas, wrongTypes, wrongComponents)
+		return nil, errors.Join(unchecked, wrongSchemas, wrongTypes, wrongComponents)
 	}
 
 	operations, wrongOperations := parseOperations(parsed.Paths, declared, types)
 
-	if err := errors.Join(wrongSchemas, wrongTypes, wrongOperations); err != nil {
+	if err := errors.Join(unchecked, wrongSchemas, wrongTypes, wrongOperations); err != nil {
 		return nil, err
 	}
 
@@ -286,7 +292,11 @@ func parseType(name string, schemas map[string]schema) (TypeDef, error) {
 	beyondProperties := choicesOf(s)
 	beyondProperties.AdditionalProperties = s.AdditionalProperties
 
-	return TypeDef{Name: name, Fields: fields, Unnamed: unnamedBound(beyondProperties, schemas, nil)}, err
+	return TypeDef{
+		Name: name, Fields: fields,
+		Unnamed:   ruleInside(beyondProperties, schemas, nil, boundKeyword),
+		Unreached: ruleInside(beyondProperties, schemas, nil, shapeKeyword),
+	}, err
 }
 
 func parseFields(typeName string, s schema, schemas map[string]schema) ([]Field, error) {
@@ -324,9 +334,9 @@ func parseBounds(s schema, ft fieldType) (Bounds, error) {
 		return Bounds{}, refusal.At(err, "enum")
 	}
 
-	bounds := Bounds{Enum: enum, MinLength: s.MinLength, MaxLength: s.MaxLength}
+	bounds := Bounds{Enum: enum, MinLength: s.MinLength, MaxLength: s.MaxLength, Format: s.Format, Minimum: s.Minimum, Maximum: s.Maximum}
 
-	if err := checkLengths(s, ft); err != nil {
+	if err := errors.Join(checkLengths(s, ft), checkRange(s, ft)); err != nil {
 		return Bounds{}, err
 	}
 
@@ -414,7 +424,11 @@ func parseFieldType(s schema, schemas map[string]schema) (fieldType, error) {
 	}
 
 	if ft.Kind != "value" && ft.Kind != "map" {
-		ft.Unnamed = unnamedBound(choicesOf(s), schemas, nil)
+		ft.Unnamed = ruleInside(choicesOf(s), schemas, nil, boundKeyword)
+	}
+
+	if ft.Kind != "value" {
+		ft.Unreached = ruleInside(choicesOf(s), schemas, nil, shapeKeyword)
 	}
 
 	ft.Bounds, err = parseBounds(s, ft)
@@ -454,16 +468,22 @@ func parseShape(s schema, schemas map[string]schema) (fieldType, error) {
 	case "object":
 		return parseObject(s, nullable, schemas)
 	default:
-		return fieldType{Kind: "value", Nullable: nullable, Unnamed: unnamedBound(s, schemas, nil)}, nil
+		return valueOf(s, nullable, schemas), nil
+	}
+}
+
+func valueOf(s schema, nullable bool, schemas map[string]schema) fieldType {
+	return fieldType{
+		Kind: "value", Nullable: nullable,
+		Unnamed:   ruleInside(s, schemas, nil, boundKeyword),
+		Unreached: ruleInside(s, schemas, nil, shapeKeyword),
 	}
 }
 
 func parseObject(s schema, nullable bool, schemas map[string]schema) (fieldType, error) {
-	unnamed := unnamedBound(s, schemas, nil)
-
 	var values schema
 	if len(s.Properties) > 0 || len(s.AdditionalProperties) == 0 || json.Unmarshal(s.AdditionalProperties, &values) != nil {
-		return fieldType{Kind: "value", Nullable: nullable, Unnamed: unnamed}, nil
+		return valueOf(s, nullable, schemas), nil
 	}
 
 	item, err := parseFieldType(values, schemas)
@@ -471,7 +491,7 @@ func parseObject(s schema, nullable bool, schemas map[string]schema) (fieldType,
 		return fieldType{}, refusal.At(fmt.Errorf("reading additionalProperties: %w", err), "additionalProperties")
 	}
 
-	return fieldType{Kind: "map", Item: &item, Nullable: nullable, Unnamed: unnamed}, nil
+	return fieldType{Kind: "map", Item: &item, Nullable: nullable, Unnamed: ruleInside(s, schemas, nil, boundKeyword)}, nil
 }
 
 const schemaPrefix = "#/components/schemas/"
@@ -582,7 +602,7 @@ func parseOperation(path, method string, raw json.RawMessage, declared component
 		return placed, refusal.At(err, "requestBody")
 	}
 
-	if err := checkBoundsAreReached(body, byName); err != nil {
+	if err := (reach{what: "the request body", withBounds: true, byName: byName}).check(body); err != nil {
 		return placed, refusal.At(err, "requestBody")
 	}
 
@@ -692,7 +712,7 @@ func parseParam(p parameter, schemas map[string]schema) (Param, error) {
 		return Param{}, refusal.At(fmt.Errorf("%s parameter %q: %w", p.In, p.Name, err), "schema")
 	}
 
-	if keyword := unnamedBound(choicesOf(p.Schema), schemas, nil); keyword != "" {
+	if keyword := ruleInside(choicesOf(p.Schema), schemas, nil, anyKeyword); keyword != "" {
 		return Param{}, refusal.At(fmt.Errorf("%s parameter %q %s", p.In, p.Name, besideAType(keyword)), "schema")
 	}
 

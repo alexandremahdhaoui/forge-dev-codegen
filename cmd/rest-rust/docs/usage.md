@@ -212,6 +212,40 @@ The engine refuses by name what the driver cannot check like JavaScript:
 A bound on a schema that no request carries describes the text, and the driver
 runs no check for the text. The generated client checks no bound.
 
+## Formats and ranges
+
+The driver checks the `format` of every parameter and of every value in a request
+body. The driver also checks `minimum` and `maximum` of an integer. A wrong value
+gives the type `validation`, and the message names the place of the value. The
+check also reaches the values of an object with free names and a schema that holds
+itself.
+
+| Format | Type | A right value |
+|---|---|---|
+| `byte` | string | base64 with its `=` signs, such as `aGVsbG8=` |
+| `date` | string | a day of the calendar, such as `2026-12-25` |
+| `date-time` | string | a date, a capital `T`, a time and `Z` or an offset, such as `2026-12-25T09:30:00Z` |
+| `uuid` | string | 32 hexadecimal digits in five groups, such as `0b7c6a52-94de-4e0f-9c3b-0123456789ab` |
+| `int32` | integer | a number from -2147483648 to 2147483647 |
+| `int64` | integer | every integer that the driver can read |
+| `double` | number | every number |
+
+The generated client checks the formats and the ranges of every answer. A wrong
+answer gives the error `Runtime`, and the message names the place of the value. A
+wrong event of a stream goes to stderr, and the client reads the next event.
+
+The engine refuses by name:
+
+- every other `format`, and a format on another type
+- every key of a schema that the engine does not check, such as `maxItems` or
+  `default`, and every misspelled key. The engine accepts the keys that only
+  describe a schema: `title`, `description`, `example`, `examples`, `deprecated`,
+  `externalDocs`, `$comment` and every key that starts with `x-`
+- `minimum` and `maximum` on a type that is not `integer`, and a `minimum` above
+  the `maximum`
+- a format or a range of a request or of an answer inside an object without a
+  name, and inside `allOf`, `anyOf` or `oneOf`
+
 ## Null and absent
 
 A property allows null when its `type` lists `string` and `"null"`, or with `nullable: true`. The

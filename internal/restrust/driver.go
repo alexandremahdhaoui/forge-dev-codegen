@@ -50,13 +50,14 @@ type routeView struct {
 }
 
 type driverView struct {
+	shapes
+
 	Header         string
 	DefaultAddress string
 	Traits         []traitView
 	Routes         []routeView
 	WireImports    []string
 	Patterns       []string
-	Bodies         []bodyView
 	Runtime        taxonomy.Member
 	Taxonomy       []taxonomy.Member
 	Auth           bool
@@ -109,10 +110,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	converter := wire.For(program, c.messages)
 
-	checks := &checkWriter{fieldsByType: map[string][]Field{}}
-	for _, t := range c.spec.Types {
-		checks.fieldsByType[t.Name] = t.Fields
-	}
+	checks := &checkWriter{fieldsByType: c.spec.fieldsByType()}
 
 	mistakes := []error{}
 
@@ -213,6 +211,15 @@ func (c cell) route(v *driverView, op Operation, call wire.BoundCall, converter 
 
 	route.Lines = append(route.Lines, v.read(op, invalid, &route, checks.fieldsByType)...)
 	checks.invalid = invalid
+
+	for _, p := range op.Params {
+		route.Lines = append(route.Lines, v.checkOfAParameter(p.Name, local(p.Ident), p.Kind, p.Bounds, false, invalid)...)
+	}
+
+	for _, q := range op.Query {
+		route.Lines = append(route.Lines, v.checkOfAParameter(q.Name, local(q.Ident), q.Kind, q.Bounds, !q.Required, invalid)...)
+	}
+
 	route.Lines = append(route.Lines, checks.linesOf(op)...)
 
 	arguments, err := c.argumentsOf(v, op, call, converter, invalid)
@@ -510,7 +517,8 @@ fn parse_integer(name: &str, raw: &str, invalid: StatusCode) -> Result<i64, Reje
     })
 }
 {{ end }}
-{{- if .Bodies }}{{ template "bodies" . }}{{ end }}
+{{- if or .Bodies .ChecksParameter }}{{ template "shapes" . }}{{ end }}
+{{- if .Bodies }}{{ template "read_body" . }}{{ end }}
 {{- if .UsesEnum }}
 fn one_of(name: &str, value: &str, allowed: &[&str], invalid: StatusCode) -> Result<(), Rejection> {
     if allowed.contains(&value) {

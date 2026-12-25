@@ -30,6 +30,9 @@ type Bounds struct {
 	MinLength *int
 	MaxLength *int
 	Pattern   *Pattern
+	Format    string
+	Minimum   *int64
+	Maximum   *int64
 }
 
 func (b Bounds) declared() bool {
@@ -45,6 +48,8 @@ func (b Bounds) admits(value string) bool {
 	case b.MinLength != nil && length < *b.MinLength:
 		return false
 	case b.MaxLength != nil && length > *b.MaxLength:
+		return false
+	case formats[b.Format].admits != nil && !formats[b.Format].admits(value):
 		return false
 	default:
 		return b.Pattern == nil || b.Pattern.Portable.MatchString(value)
@@ -70,7 +75,7 @@ func schemasInside(s schema) []schema {
 	return inner
 }
 
-func unnamedBound(s schema, schemas map[string]schema, followed []string) string {
+func ruleInside(s schema, schemas map[string]schema, followed []string, keywordOf func(schema) string) string {
 	for _, each := range schemasInside(s) {
 		reached := followed
 
@@ -83,11 +88,11 @@ func unnamedBound(s schema, schemas map[string]schema, followed []string) string
 			each = schemas[strings.TrimPrefix(each.Ref, schemaPrefix)]
 		}
 
-		if keyword := boundKeyword(each); keyword != "" {
+		if keyword := keywordOf(each); keyword != "" {
 			return keyword
 		}
 
-		if keyword := unnamedBound(each, schemas, reached); keyword != "" {
+		if keyword := ruleInside(each, schemas, reached, keywordOf); keyword != "" {
 			return keyword
 		}
 	}
@@ -118,41 +123,60 @@ func besideAType(keyword string) string {
 	return "declares " + keyword + " inside allOf, anyOf or oneOf beside a type, and the engine reads only the bound that stands beside the type, move the bound there"
 }
 
-func checkBoundsAreReached(body string, byName map[string]TypeDef) error {
-	return checkReached(fieldType{Kind: "ref", Ref: body}, "", nil, byName)
+type reach struct {
+	what       string
+	withBounds bool
+	byName     map[string]TypeDef
 }
 
-func checkReached(ft fieldType, place string, inside []string, byName map[string]TypeDef) error {
-	if ft.Unnamed != "" && ft.Kind == "value" {
-		return fmt.Errorf("the request body property %q declares %s inside a schema without a name, and the engine checks only a named schema, move the schema to components.schemas", place, ft.Unnamed)
+func (r reach) check(name string) error {
+	return r.checkBelow(fieldType{Kind: "ref", Ref: name}, "", nil)
+}
+
+func (r reach) keyword(unnamed, unreached string) string {
+	if r.withBounds && unnamed != "" {
+		return unnamed
 	}
 
-	if ft.Unnamed != "" && ft.Kind == "map" {
-		return fmt.Errorf("the request body property %q declares %s below additionalProperties, and the engine checks no value of a map", place, ft.Unnamed)
+	return unreached
+}
+
+func (r reach) checkBelow(ft fieldType, place string, inside []string) error {
+	keyword := r.keyword(ft.Unnamed, ft.Unreached)
+
+	if keyword != "" && ft.Kind == "value" {
+		return fmt.Errorf("%s property %q declares %s inside a schema without a name, and the engine checks only a named schema, move the schema to components.schemas", r.what, place, keyword)
 	}
 
-	if ft.Unnamed != "" {
-		return fmt.Errorf("the request body property %q %s", place, besideAType(ft.Unnamed))
+	if r.withBounds && ft.Unnamed != "" && ft.Kind == "map" {
+		return fmt.Errorf("%s property %q declares %s below additionalProperties, and the engine checks no value of a map", r.what, place, ft.Unnamed)
+	}
+
+	if keyword != "" {
+		return fmt.Errorf("%s property %q %s", r.what, place, besideAType(keyword))
 	}
 
 	switch ft.Kind {
 	case "array":
-		return checkReached(*ft.Item, place+"[]", inside, byName)
+		return r.checkBelow(*ft.Item, place+"[]", inside)
+	case "map":
+		return r.checkBelow(*ft.Item, place+".*", inside)
 	case "ref":
 		if slices.Contains(inside, ft.Ref) {
-			if holdsABound(ft, nil, byName) {
-				return fmt.Errorf("the request body property %q holds schema %q inside %q, and the engine checks no bound in a schema that holds itself", place, ft.Ref, inside[len(inside)-1])
+			if r.withBounds && holdsABound(ft, nil, r.byName) {
+				return fmt.Errorf("%s property %q holds schema %q inside %q, and the engine checks no bound in a schema that holds itself", r.what, place, ft.Ref, inside[len(inside)-1])
 			}
 
 			return nil
 		}
 
-		if keyword := byName[ft.Ref].Unnamed; keyword != "" {
-			return fmt.Errorf("the request body holds schema %q, which declares %s below additionalProperties, allOf, anyOf or oneOf, and the engine checks only the properties of a schema, move the bound to a property", ft.Ref, keyword)
+		held := r.byName[ft.Ref]
+		if keyword := r.keyword(held.Unnamed, held.Unreached); keyword != "" {
+			return fmt.Errorf("%s holds schema %q, which declares %s below additionalProperties, allOf, anyOf or oneOf, and the engine checks only the properties of a schema, move the bound to a property", r.what, ft.Ref, keyword)
 		}
 
-		for _, f := range byName[ft.Ref].Fields {
-			if err := checkReached(f.Type, strings.TrimPrefix(place+"."+f.Name, "."), append(slices.Clone(inside), ft.Ref), byName); err != nil {
+		for _, f := range held.Fields {
+			if err := r.checkBelow(f.Type, strings.TrimPrefix(place+"."+f.Name, "."), append(slices.Clone(inside), ft.Ref)); err != nil {
 				return err
 			}
 		}
@@ -218,16 +242,21 @@ func (s Spec) BrokenBounds(op Operation, input map[string]json.RawMessage) []str
 }
 
 func breaks(b Bounds, raw json.RawMessage) bool {
-	var value *string
+	var text *string
+	if json.Unmarshal(raw, &text) == nil {
+		return text != nil && !b.admits(*text)
+	}
 
-	return json.Unmarshal(raw, &value) == nil && value != nil && !b.admits(*value)
+	var number int64
+
+	return json.Unmarshal(raw, &number) == nil && !b.admitsInteger(number)
 }
 
 func brokenPlaces(ft fieldType, raw json.RawMessage, place string, byName map[string]TypeDef) []string {
 	broken := []string{}
 
 	switch ft.Kind {
-	case "string":
+	case "string", "integer":
 		if breaks(ft.Bounds, raw) {
 			broken = append(broken, place)
 		}
@@ -239,6 +268,15 @@ func brokenPlaces(ft fieldType, raw json.RawMessage, place string, byName map[st
 
 		for _, item := range items {
 			broken = append(broken, brokenPlaces(*ft.Item, item, place+"[]", byName)...)
+		}
+	case "map":
+		var items map[string]json.RawMessage
+		if json.Unmarshal(raw, &items) != nil {
+			return broken
+		}
+
+		for _, key := range sortedKeys(items) {
+			broken = append(broken, brokenPlaces(*ft.Item, items[key], place+".*", byName)...)
 		}
 	case "ref":
 		var held map[string]json.RawMessage
