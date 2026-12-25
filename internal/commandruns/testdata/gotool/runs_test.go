@@ -447,10 +447,16 @@ func TestADamagedLogStopsTheRecoveryAndChangesNothing(t *testing.T) {
 	}
 
 	logs := map[string]string{
-		strings.Replace(string(whole), `"version":1`, `"version":2`, 1):      "another version of sample-tool wrote",
-		strings.Replace(string(whole), `"changed"`, `"../changed"`, 1):       "does not name a file below",
-		strings.Replace(string(whole), `"run":`, `"runs":`, 1):               "is damaged, nothing was changed",
-		strings.Replace(string(whole), `"sample-tool-`, `"another-tool-`, 1): "another version of sample-tool wrote",
+		strings.Replace(string(whole), `"version":1`, `"version":2`, 1):                                      "another version of sample-tool wrote",
+		strings.Replace(string(whole), `"changed"`, `"../changed"`, 1):                                       "does not name a file below",
+		strings.Replace(string(whole), `"run":`, `"runs":`, 1):                                               "is damaged, nothing was changed",
+		strings.Replace(string(whole), `"sample-tool-`, `"another-tool-`, 1):                                 "another version of sample-tool wrote",
+		`{"version":1,"run":"sample-tool-1"}`:                                                                "is damaged, nothing was changed",
+		`{"version":1,"run":"sample-tool-1","directories":null,"files":null}`:                                "is damaged, nothing was changed",
+		`{"version":1,"run":"sample-tool-1","directories":null,"files":[{"place":{"root":"/","name":"a"}}]}`: "is damaged, nothing was changed",
+		strings.Replace(string(whole), `"version"`, `"VERSION"`, 1):                                          "is damaged, nothing was changed",
+		string(whole) + string(whole):                                                                        "is damaged, nothing was changed",
+		string(whole) + " and more":                                                                          "is damaged, nothing was changed",
 	}
 	for length := range len(whole) {
 		logs[string(whole[:length])] = "is damaged, nothing was changed"
@@ -473,6 +479,45 @@ func TestADamagedLogStopsTheRecoveryAndChangesNothing(t *testing.T) {
 
 		if !maps.Equal(before, snapshot(t, s.home)) {
 			t.Fatalf("the recovery with the log %q changed a file", log)
+		}
+	}
+}
+
+func TestANameThatTheLogCannotHoldIsRefusedBeforeAnyChange(t *testing.T) {
+	s := newSandbox(t)
+	before := snapshot(t, s.home)
+
+	for home, name := range map[string]string{s.home: "bad\xff.txt", filepath.Join(s.home, "bad\xff"): "a.txt"} {
+		changes := runtypes.NewSampleChanges(runtypes.SampleSettings{HomeDir: home})
+		changes.WriteFileInHomeDir(runtypes.WriteFile{Path: name, Content: []byte("new text"), Mode: 0o600})
+
+		run := runadapter.New(s.state)
+		_, err := run.Check(t.Context(), changes.List())
+		run.Release()
+
+		if err == nil || !strings.Contains(err.Error(), "is no name in UTF-8") {
+			t.Errorf("the name %q below %q is refused with %v", name, home, err)
+		}
+	}
+
+	if after := snapshot(t, s.home); !maps.Equal(before, after) {
+		t.Errorf("a refused name changed the directory: %q", after)
+	}
+}
+
+func TestOnlyTheOwnerReadsTheLogOfARun(t *testing.T) {
+	_, _, _, commit := statesAndSteps(t)
+	s := newSandbox(t)
+	_, _ = s.start("apply", fmt.Sprint("KILL_AT=", commit))
+
+	for path, want := range map[string]fs.FileMode{s.state: 0o700, filepath.Join(s.state, "run.swap"): 0o600} {
+		facts, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := facts.Mode().Perm(); got != want {
+			t.Errorf("%s has the mode %o, want %o", path, got, want)
 		}
 	}
 }

@@ -252,12 +252,12 @@ func refusal(expression, want string) string {
 func changeCall(module string, kind portkinds.Kind, call portkinds.FunctionCall) string {
 	out := "    let run = " + module + "::adapter::run_system::RunSystem::new(sandbox.path(\"state\"));\n"
 	out += "    use " + module + "::port::run::Run;\n"
-	out += "    assert!(run.recover().expect(\"recovering\").is_empty());\n"
+	out += "    let recovered = run.recover().map(|report| assert!(report.is_empty()));\n"
 	out += "    let mut changes = " + module + "::types::sample_ports::SampleChanges::new(&settings);\n"
 	out += "    changes." + functionName(kind) + "(" + requestOf(module, kind, call.Takes) + ");\n"
 
 	if call.Refuses != "" {
-		return "    {\n" + out + refusal("run.check(changes.into_list()).and_then(|checked| checked.perform()).expect_err(\"the changes were accepted\")", call.Refuses) + "    }\n"
+		return "    {\n" + out + refusal("recovered.and_then(|()| run.check(changes.into_list())).and_then(|checked| checked.perform()).expect_err(\"the changes were accepted\")", call.Refuses) + "    }\n"
 	}
 
 	shows := []string{}
@@ -265,6 +265,7 @@ func changeCall(module string, kind portkinds.Kind, call portkinds.FunctionCall)
 		shows = append(shows, strconv.Quote(shown))
 	}
 
+	out += "    recovered.unwrap_or_else(|error| panic!(\"{}\", sandbox.chain(&error)));\n"
 	out += "    let checked = run.check(changes.into_list()).unwrap_or_else(|error| panic!(\"{}\", sandbox.chain(&error)));\n"
 	out += "    let shown: Vec<String> = checked.show().into_iter().map(|change| sandbox.shown(&change.action, &change.target, change.before, change.after) + &sandbox.shown_mode(change.mode_before, change.mode_after)).collect();\n"
 	out += "    let expected: &[&str] = &[" + strings.Join(shows, ", ") + "];\n"

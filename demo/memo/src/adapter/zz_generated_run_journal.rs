@@ -417,7 +417,14 @@ impl Journal<'_> {
         let place = self.place(name)?;
         match run_files::look(&place)? {
             Found::Nothing => Ok(None),
-            Found::File { content, .. } => read_versioned(&place, &content).map(Some),
+            Found::File { content, .. } => {
+                let log: Log = read_versioned("log", &place, &content)?;
+                let is_empty = log.keeps.is_empty() && log.files.is_empty() && log.states.is_empty();
+                match serde_json::to_vec(&log) {
+                    Ok(written) if written == content && !is_empty => Ok(Some(log)),
+                    _ => Err(damaged("log", &place, "a run never writes this text")),
+                }
+            }
             Found::Other { kind, .. } => Err(run_files::in_the_way(&place, kind, "file")),
         }
     }
@@ -725,7 +732,7 @@ fn written_files(state_dir: &Path, record: Option<&FileVersion>) -> Result<BTree
     let Some(record) = record else {
         return Ok(BTreeMap::new());
     };
-    let written: WrittenFiles = read_versioned(&Place::new(state_dir, WRITTEN)?, &record.content)?;
+    let written: WrittenFiles = read_versioned("list", &Place::new(state_dir, WRITTEN)?, &record.content)?;
     Ok(written.files.into_iter().map(|file| (file.place, file.checksum)).collect())
 }
 
@@ -741,11 +748,17 @@ fn write_written_files(written: &BTreeMap<Place, String>) -> Result<Vec<u8>, Cau
     .map_err(|error| Cause::of("writing the list of written files", error))
 }
 
-fn read_versioned<T: for<'a> Deserialize<'a>>(place: &Place, content: &[u8]) -> Result<T, Cause> {
-    let read = |error| Cause::of(format!("{place} is damaged, nothing was changed"), error);
+fn read_versioned<T: for<'a> Deserialize<'a>>(record: &str, place: &Place, content: &[u8]) -> Result<T, Cause> {
+    let read = |error: serde_json::Error| damaged(record, place, error);
     let value: serde_json::Value = serde_json::from_slice(content).map_err(read)?;
     if value["version"] != VERSION {
-        return Err(Cause::new(format!("another version of {TOOL} wrote {place}")));
+        let next = format!("nothing was changed. Start the version that wrote the {record}");
+        return Err(Cause::new(format!("another version of {TOOL} wrote {place}, {next}")));
     }
     serde_json::from_value(value).map_err(read)
+}
+
+fn damaged(record: &str, place: &Place, reason: impl std::fmt::Display) -> Cause {
+    let next = format!("Compare each file that the {record} names with your copy, then delete the {record}");
+    Cause::of(format!("{place} is damaged, nothing was changed. {next}"), reason)
 }
