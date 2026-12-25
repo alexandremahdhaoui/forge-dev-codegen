@@ -21,10 +21,28 @@ use crate::types::formatting::Data;
 
 const MISSING: &str = "<none>";
 
-pub struct TableFormatter;
+pub struct Column {
+    pub title: &'static str,
+    pub place: &'static [&'static str],
+}
+
+#[derive(Default)]
+pub struct TableFormatter {
+    columns: Vec<Column>,
+}
+
+impl TableFormatter {
+    pub fn new(columns: Vec<Column>) -> Self {
+        Self { columns }
+    }
+}
 
 impl Formatter for TableFormatter {
     fn text(&self, data: &Data) -> Result<String, FormatterError> {
+        if !self.columns.is_empty() {
+            return Ok(declared(&self.columns, data.items()));
+        }
+
         let rows: Vec<BTreeMap<&str, String>> = data.items().iter().map(cells).collect();
         let columns: BTreeSet<&str> = rows.iter().flat_map(|row| row.keys().copied()).collect();
 
@@ -39,6 +57,32 @@ impl Formatter for TableFormatter {
         });
 
         Ok(aligned(&std::iter::once(titles).chain(values).collect::<Vec<Vec<String>>>()))
+    }
+}
+
+fn declared(columns: &[Column], items: &[Data]) -> String {
+    if items.is_empty() {
+        return String::new();
+    }
+
+    let titles = columns.iter().map(|column| column.title.to_string()).collect();
+    let values = items.iter().map(|item| columns.iter().map(|column| value_at(item, column.place)).collect());
+
+    aligned(&std::iter::once(titles).chain(values).collect::<Vec<Vec<String>>>())
+}
+
+fn value_at(item: &Data, place: &[&str]) -> String {
+    place
+        .iter()
+        .try_fold(item, |holder, name| field(holder, name))
+        .and_then(Data::in_one_line)
+        .unwrap_or_else(|| MISSING.to_string())
+}
+
+fn field<'a>(item: &'a Data, name: &str) -> Option<&'a Data> {
+    match item {
+        Data::Record(fields) => fields.get(name),
+        _ => None,
     }
 }
 
