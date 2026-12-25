@@ -385,8 +385,8 @@ func parseField(p *parser, messageName string) (Field, error) {
 		return Field{}, fmt.Errorf("parsing field %q of message %q: %w", fieldName, messageName, err)
 	}
 
-	if err := skipFieldOptions(p); err != nil {
-		return Field{}, err
+	if next, ok := p.peek(); ok && next.kind == tokPunct && next.text == "[" {
+		return Field{}, fmt.Errorf("parsing field %q of message %q: options in square brackets are not supported, the engine checks no rule of a field", fieldName, messageName)
 	}
 
 	if err := p.expectPunct(";"); err != nil {
@@ -404,33 +404,6 @@ func parseField(p *parser, messageName string) (Field, error) {
 	}
 
 	return field, nil
-}
-
-func skipFieldOptions(p *parser) error {
-	t, ok := p.peek()
-	if !ok || t.kind != tokPunct || t.text != "[" {
-		return nil
-	}
-
-	depth := 0
-
-	for {
-		t, err := p.next()
-		if err != nil {
-			return err
-		}
-
-		if t.kind == tokPunct && t.text == "[" {
-			depth++
-		}
-
-		if t.kind == tokPunct && t.text == "]" {
-			depth--
-			if depth == 0 {
-				return nil
-			}
-		}
-	}
 }
 
 func parseService(p *parser) (Service, error) {
