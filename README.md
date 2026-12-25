@@ -211,7 +211,8 @@ refuses two ports of one command whose lines start with the same words.
 start. Use this kind only for a program that changes nothing, such as
 `bash -n`. An exit code above 0 is an answer and no error. The program gets
 no input. The port stops the program after 10 seconds or after 10000000
-bytes of one output, and answers an error.
+bytes of one output, and answers an error. A child that the program moved
+to another process group, for example with `setsid`, keeps running.
 
 A controller fills a list of changes. The generated run checks the whole
 list, shows it and performs it. The run writes a log to the state
