@@ -52,7 +52,7 @@ spec:
                   name: {{ required "secret_name has no default, set it in values" .Values.secret_name | quote }}
                   key: roomKey
             - name: ECHO_TITLES
-              value: {{ $titles := .Values.titles }}{{ if not (kindIs "map" $titles) }}{{ fail "titles holds no map" }}{{ end }}{{ $entries := list }}{{ range $entryName, $entryValue := $titles }}{{ if or (not (kindIs "string" $entryValue)) (contains "," (toString $entryValue)) (contains "," $entryName) (contains "=" $entryName) }}{{ fail "titles holds a name with a comma or an equals sign, or a value that is no text or has a comma, put a number in quotes" }}{{ end }}{{ $entries = append $entries (printf "%s=%s" $entryName $entryValue) }}{{ end }}{{ join "," $entries | quote | replace "$" "$$" }}
+              value: {{ $titles := .Values.titles }}{{ if not (kindIs "map" $titles) }}{{ fail "titles holds no map" }}{{ end }}{{ $entryList := list }}{{ range $entryName, $entryValue := $titles }}{{ if or (not (kindIs "string" $entryValue)) (contains "," (toString $entryValue)) (contains "," $entryName) (contains "=" $entryName) }}{{ fail "titles holds a name with a comma or an equals sign, or a value that is no text or has a comma, put a number in quotes" }}{{ end }}{{ $entryList = append $entryList (printf "%s=%s" $entryName $entryValue) }}{{ end }}{{ join "," $entryList | quote | replace "$" "$$" }}
             - name: ECHO_VOICE
               value: {{ $voice := .Values.voice }}{{ if not (has (kindOf $voice) (list "string" "int64")) }}{{ fail "voice holds no text, a number and a boolean need quotes" }}{{ end }}{{ $voice | quote | replace "$" "$$" }}
           ports:

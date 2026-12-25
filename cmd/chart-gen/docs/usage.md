@@ -75,7 +75,9 @@ in `values.yaml` is lost.
 Helm refuses a value of another type and names the setting. A text such as `1.10`
 or `no` needs quotes in a values file, because YAML reads it as a number or a
 boolean. A whole number of 2^53 or more needs quotes too, also in a setting with
-`type: integer`. Helm also refuses `null` for a setting that has a default.
+`type: integer`. Helm also refuses `null` for a setting that has a default. Helm
+reads a whole number with a zero at the start, such as `0010`, as an octal number,
+so write `10`.
 
 A list reaches the program as `a,b` and a map as `team=core,tier=one`. Helm
 refuses an entry with a comma, an empty entry of a list and a number without

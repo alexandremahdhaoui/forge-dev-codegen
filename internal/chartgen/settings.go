@@ -150,7 +150,7 @@ func (s setting) text() string {
 		)
 	case configgen.TypeMap:
 		return s.refuseUnless(`kindIs "map" %[1]s`, "holds no map") + fmt.Sprintf(
-			`{{ $entries := list }}{{ range $entryName, $entryValue := %[1]s }}{{ if or (not (kindIs "string" $entryValue)) (contains "," (toString $entryValue)) (contains "," $entryName) (contains "=" $entryName) }}{{ fail %[2]q }}{{ end }}{{ $entries = append $entries (printf "%%s=%%s" $entryName $entryValue) }}{{ end }}{{ join "," $entries%[3]s }}`,
+			`{{ $entryList := list }}{{ range $entryName, $entryValue := %[1]s }}{{ if or (not (kindIs "string" $entryValue)) (contains "," (toString $entryValue)) (contains "," $entryName) (contains "=" $entryName) }}{{ fail %[2]q }}{{ end }}{{ $entryList = append $entryList (printf "%%s=%%s" $entryName $entryValue) }}{{ end }}{{ join "," $entryList%[3]s }}`,
 			s.variable(), s.Name+" holds a name with a comma or an equals sign, or a value that is no text or has a comma, put a number in quotes", quotedForKubernetes,
 		)
 	default:

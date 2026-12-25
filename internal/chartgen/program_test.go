@@ -570,6 +570,17 @@ func TestAChoiceWhoseDefaultNamesAnotherKeyIsRefusedByName(t *testing.T) {
 	}
 }
 
+func TestASettingWithTheNameOfAVariableOfTheTemplateKeepsItsValue(t *testing.T) {
+	for _, name := range []string{"entries", "entry_list", "entry_name", "entry_value", "entryList", "entryName", "entryValue"} {
+		document := strings.Replace(handWrittenSpec, "        labels:\n", "        "+name+":\n", 1)
+
+		deployment, _ := rendered(t, document, neededValues+name+":\n  zone: a\n")
+		if env := envOf(deployment); !slices.Contains(slices.Collect(maps.Values(env)), "stage=test,team=core,zone=a") {
+			t.Errorf("the map %s lost its entries\n%s", name, yamlOf(env))
+		}
+	}
+}
+
 func TestAKeyWithADashReachesTheTemplate(t *testing.T) {
 	document := strings.Replace(handWrittenSpec, "        gameAddr:\n", "        game-addr:\n", 1)
 
