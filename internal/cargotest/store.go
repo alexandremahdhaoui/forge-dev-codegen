@@ -51,9 +51,31 @@ func (s *store) close() error {
 }
 
 type crateNeeds struct {
-	Libraries []string
-	Areas     []string
-	Lock      string
+	Units            map[string][]string
+	OfAFailedCommand bool
+	Lock             string
+}
+
+func (n crateNeeds) after(units map[string][]string, hasFailed bool) crateNeeds {
+	switch {
+	case hasFailed && len(n.Units) > 0 && !n.OfAFailedCommand:
+		return n
+	case !hasFailed && n.OfAFailedCommand:
+		n.Units = nil
+	}
+
+	joined := maps.Clone(units)
+	for area, known := range n.Units {
+		joined[area] = slices.Concat(joined[area], known)
+		slices.Sort(joined[area])
+		joined[area] = slices.Compact(joined[area])
+	}
+
+	return crateNeeds{Units: joined, OfAFailedCommand: hasFailed, Lock: n.Lock}
+}
+
+func (n crateNeeds) equals(other crateNeeds) bool {
+	return n.OfAFailedCommand == other.OfAFailedCommand && maps.EqualFunc(n.Units, other.Units, slices.Equal)
 }
 
 func openStore(directory string, limit int64) (*store, error) {
@@ -129,11 +151,13 @@ func (s *store) needsOf(name string) (crateNeeds, bool, error) {
 		return needs, false, err
 	}
 
-	return needs, true, json.Unmarshal(content, &needs)
+	err = json.Unmarshal(content, &needs)
+
+	return needs, len(needs.Units) > 0, err
 }
 
-func (s *store) everything(manifests string) (crateNeeds, error) {
-	needs := crateNeeds{Areas: []string{"debug"}}
+func (s *store) everything(manifests, command string) (crateNeeds, error) {
+	needs := crateNeeds{Units: map[string][]string{"debug": nil}}
 
 	entries, err := os.ReadDir(filepath.Join(s.directory, "needs"))
 	if err != nil {
@@ -146,33 +170,55 @@ func (s *store) everything(manifests string) (crateNeeds, error) {
 			return needs, err
 		}
 
-		needs.Areas = append(needs.Areas, known.Areas...)
-		needs.Libraries = append(needs.Libraries, known.Libraries...)
+		manifestsOfIt, commandOfIt, _ := strings.Cut(entry.Name(), "-")
 
-		if strings.HasPrefix(entry.Name(), needsOf(manifests, "")) {
+		if commandOfIt == command {
+			for area := range known.Units {
+				needs.Units[area] = nil
+			}
+		}
+
+		if manifestsOfIt == manifests && known.Lock != "" {
 			needs.Lock = known.Lock
 		}
 	}
 
-	slices.Sort(needs.Areas)
-	needs.Areas = slices.Compact(needs.Areas)
+	stored, err := s.storedUnits()
+	if err != nil {
+		return needs, err
+	}
+
+	_, libraries := packagesOf(needs.Lock)
+
+	var usable []string
+
+	for name := range stored {
+		if needs.Lock == "" || libraries[packageOf(name)] {
+			usable = append(usable, name)
+		}
+	}
+
+	for area := range needs.Units {
+		needs.Units[area] = usable
+	}
 
 	return needs, nil
 }
 
+func (s *store) storedUnits() (map[string]bool, error) {
+	entries, err := os.ReadDir(filepath.Join(s.directory, "units"))
+	stored := map[string]bool{}
+
+	for _, entry := range entries {
+		stored[entry.Name()] = true
+	}
+
+	return stored, err
+}
+
 func (s *store) lend(place string, needs crateNeeds) error {
 	return s.locked(syscall.LOCK_SH, func() error {
-		units, err := os.ReadDir(filepath.Join(s.directory, "units"))
-		if err != nil {
-			return err
-		}
-
-		needed := map[string]bool{}
-		for _, library := range needs.Libraries {
-			needed[library] = true
-		}
-
-		for _, area := range needs.Areas {
+		for area, units := range needs.Units {
 			for _, part := range []string{".fingerprint", "build", "deps"} {
 				if err := os.MkdirAll(filepath.Join(place, area, part), 0o755); err != nil {
 					return err
@@ -180,15 +226,11 @@ func (s *store) lend(place string, needs crateNeeds) error {
 			}
 
 			for _, unit := range units {
-				if !needed[packageOf(unit.Name())] {
+				if _, err := os.Stat(filepath.Join(place, area, ".fingerprint", unit)); err == nil {
 					continue
 				}
 
-				if _, err := os.Stat(filepath.Join(place, area, ".fingerprint", unit.Name())); err == nil {
-					continue
-				}
-
-				if err := s.copyUnit(filepath.Join(s.directory, "units", unit.Name()), filepath.Join(place, area)); err != nil {
+				if err := s.copyUnit(filepath.Join(s.directory, "units", unit), filepath.Join(place, area)); err != nil {
 					return err
 				}
 			}
@@ -256,7 +298,7 @@ func compilerReplaces(path string, info fs.FileInfo) bool {
 	return info.Mode()&0o111 != 0 || slices.Contains([]string{".rlib", ".rmeta", ".so"}, filepath.Ext(path))
 }
 
-func (s *store) take(root, place, manifests string) error {
+func (s *store) take(root, place, name string) error {
 	versions, err := os.ReadFile(filepath.Join(root, "Cargo.lock"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -266,34 +308,57 @@ func (s *store) take(root, place, manifests string) error {
 		return err
 	}
 
-	own, libraries := packagesOf(string(versions))
-
-	fingerprints, err := fingerprintsBelow(place)
+	compiled, err := buildBelow(place, string(versions))
 	if err != nil {
 		return err
 	}
 
-	if complete, err := s.isComplete(fingerprints, own, manifests); complete || err != nil {
+	used, hasFailed := compiled.used()
+	if hasFailed {
+		used = compiled.libraries()
+	}
+
+	needs, _, err := s.needsOf(name)
+	if err != nil {
 		return err
 	}
 
+	stored, err := s.storedUnits()
+	if err != nil {
+		return err
+	}
+
+	if needs.Lock != "" && needs.equals(needs.after(used, hasFailed)) && holdEach(stored, compiled.libraries()) {
+		return nil
+	}
+
 	return s.locked(syscall.LOCK_EX, func() error {
-		needs := crateNeeds{Libraries: slices.Sorted(maps.Keys(libraries)), Lock: string(versions)}
+		foreign := map[string]map[uint64]bool{}
 
-		for _, directory := range fingerprints {
-			area := filepath.Dir(directory)
+		for _, area := range compiled.hostsFirst() {
+			foreign[area] = map[uint64]bool{}
+			maps.Copy(foreign[area], foreign[hostOf(area)])
 
-			relative, err := filepath.Rel(place, area)
-			if err != nil {
-				return err
-			}
-
-			needs.Areas = append(needs.Areas, relative)
-
-			if err := s.takeArea(area, own); err != nil {
+			if err := s.takeArea(filepath.Join(place, area), compiled.areas[area], compiled.isLibrary, foreign[area]); err != nil {
 				return err
 			}
 		}
+
+		needs, _, err := s.needsOf(name)
+		if err != nil {
+			return err
+		}
+
+		stored, err := s.storedUnits()
+		if err != nil {
+			return err
+		}
+
+		if holdEach(stored, used) {
+			needs = needs.after(used, hasFailed)
+		}
+
+		needs.Lock = string(versions)
 
 		content, err := json.Marshal(needs)
 		if err != nil {
@@ -304,51 +369,165 @@ func (s *store) take(root, place, manifests string) error {
 
 		return errors.Join(
 			os.WriteFile(unfinished, content, 0o644),
-			os.Rename(unfinished, filepath.Join(s.directory, "needs", manifests)),
+			os.Rename(unfinished, filepath.Join(s.directory, "needs", name)),
 		)
 	})
 }
 
-func (s *store) isComplete(fingerprints []string, own map[string]bool, manifests string) (bool, error) {
-	if _, known, err := s.needsOf(manifests); !known || err != nil {
-		return false, err
+func holdEach(stored map[string]bool, units map[string][]string) bool {
+	for _, names := range units {
+		if slices.ContainsFunc(names, func(name string) bool { return !stored[name] }) {
+			return false
+		}
 	}
 
-	stored, err := os.ReadDir(filepath.Join(s.directory, "units"))
+	return true
+}
+
+type build struct {
+	areas     map[string][]unit
+	own       map[string]bool
+	hasSource map[string]bool
+}
+
+func buildBelow(place, versions string) (build, error) {
+	own, libraries := packagesOf(versions)
+	compiled := build{areas: map[string][]unit{}, own: own, hasSource: libraries}
+
+	fingerprints, err := fingerprintsBelow(place)
 	if err != nil {
-		return false, err
-	}
-
-	kept := map[string]bool{}
-	for _, unit := range stored {
-		kept[unit.Name()] = true
+		return compiled, err
 	}
 
 	for _, directory := range fingerprints {
-		units, err := os.ReadDir(directory)
+		area, err := filepath.Rel(place, filepath.Dir(directory))
 		if err != nil {
-			return false, err
+			return compiled, err
 		}
 
+		if compiled.areas[area], err = unitsOf(filepath.Dir(directory)); err != nil {
+			return compiled, err
+		}
+	}
+
+	return compiled, nil
+}
+
+func (b build) isOwn(u unit) bool { return b.own[packageOf(u.name)] }
+
+func (b build) isLibrary(u unit) bool { return b.hasSource[packageOf(u.name)] && !b.isOwn(u) }
+
+func (b build) hostsFirst() []string {
+	return slices.SortedFunc(maps.Keys(b.areas), func(one, other string) int { return len(one) - len(other) })
+}
+
+func (b build) libraries() map[string][]string {
+	names := map[string][]string{}
+
+	for area, units := range b.areas {
+		names[area] = []string{}
+
 		for _, unit := range units {
-			if !kept[unit.Name()] && !own[packageOf(unit.Name())] {
-				return false, nil
+			if b.isLibrary(unit) {
+				names[area] = append(names[area], unit.name)
 			}
 		}
 	}
 
-	return true, nil
+	return names
+}
+
+func (b build) used() (names map[string][]string, hasFailed bool) {
+	type key struct {
+		area        string
+		fingerprint uint64
+	}
+
+	type placed struct {
+		unit
+
+		area string
+	}
+
+	of := map[key]placed{}
+	names = map[string][]string{}
+
+	var open []placed
+
+	for area, units := range b.areas {
+		for _, unit := range units {
+			for _, fingerprint := range unit.fingerprints {
+				of[key{area, fingerprint}] = placed{unit, area}
+			}
+
+			if !unit.finished && (b.isOwn(unit) || b.isLibrary(unit)) {
+				return nil, true
+			}
+
+			if !b.isOwn(unit) {
+				continue
+			}
+
+			names[area] = []string{}
+			open = append(open, placed{unit, area})
+		}
+	}
+
+	for len(open) > 0 {
+		user := open[0]
+		open = open[1:]
+
+		for _, dependency := range user.dependencies {
+			needed, isThere := of[key{user.area, dependency}]
+			if !isThere {
+				needed, isThere = of[key{hostOf(user.area), dependency}]
+			}
+
+			if !isThere {
+				return nil, true
+			}
+
+			if !b.isLibrary(needed.unit) || slices.Contains(names[needed.area], needed.name) {
+				continue
+			}
+
+			names[needed.area] = append(names[needed.area], needed.name)
+			open = append(open, needed)
+		}
+	}
+
+	for area := range names {
+		slices.Sort(names[area])
+	}
+
+	return names, len(names) == 0
+}
+
+func hostOf(area string) string {
+	return filepath.Join(filepath.Dir(filepath.Dir(area)), filepath.Base(area))
 }
 
 func fingerprintsBelow(place string) ([]string, error) {
-	plain, err := filepath.Glob(filepath.Join(place, "*", ".fingerprint"))
-	if err != nil {
-		return nil, err
-	}
+	var found []string
 
-	layers, err := filepath.Glob(filepath.Join(place, "layer-check", "*", "*", ".fingerprint"))
+	err := filepath.WalkDir(place, func(path string, entry fs.DirEntry, err error) error {
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil
+		case err != nil:
+			return err
+		case entry.Name() == ".fingerprint":
+			found = append(found, path)
 
-	return append(plain, layers...), err
+			return fs.SkipDir
+		case entry.IsDir() && slices.Contains([]string{"build", "deps", "examples"}, entry.Name()):
+			return fs.SkipDir
+		}
+
+		return nil
+	})
+
+	return found, err
 }
 
 type unit struct {
@@ -448,13 +627,7 @@ func readUnit(directory string) (unit, error) {
 	return read, nil
 }
 
-func (s *store) takeArea(area string, own map[string]bool) error {
-	units, err := unitsOf(area)
-	if err != nil {
-		return err
-	}
-
-	foreign := map[uint64]bool{}
+func (s *store) takeArea(area string, units []unit, isLibrary func(unit) bool, foreign map[uint64]bool) error {
 	kept := map[string]bool{}
 
 	for _, unit := range units {
@@ -465,7 +638,7 @@ func (s *store) takeArea(area string, own map[string]bool) error {
 
 		kept[unit.name] = held
 
-		if held && !same || !unit.finished || own[packageOf(unit.name)] {
+		if held && !same || !unit.finished || !isLibrary(unit) {
 			for _, fingerprint := range unit.fingerprints {
 				foreign[fingerprint] = true
 			}
