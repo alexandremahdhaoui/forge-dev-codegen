@@ -215,6 +215,16 @@ func TestTheRootReadsEachDirectoryOfConcreteFunctions(t *testing.T) {
 	}
 }
 
+func TestTheCasesReadTheDocumentThatOnlyTheProgramNames(t *testing.T) {
+	root := programtest.CopyFiles(t, menu, filesOf(t, menu, ".yaml", ".toml")...)
+	programtest.Change(t, root, "src/driver/lsp/forge-dev.yaml", "openapi:\n  specPath: ../../../api/menu.v1.yaml\n", "")
+
+	reads, err := cellreads.OfTests(filepath.Join(root, "e2e"))
+	if err != nil || !slices.Contains(reads, "../api/menu.v1.yaml") {
+		t.Errorf("a changed schema builds no cases, the list holds %q: %v", reads, err)
+	}
+}
+
 func TestTheListHoldsOnlyFilesThatExistRelativeToTheCell(t *testing.T) {
 	for name, g := range generators() {
 		t.Run(name, func(t *testing.T) {

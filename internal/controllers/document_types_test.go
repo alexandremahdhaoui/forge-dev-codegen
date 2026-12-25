@@ -114,6 +114,22 @@ func readLibrary(t *testing.T, declared, config, document string) (controllers.S
 	return controllers.Read(root)
 }
 
+func TestADocumentWithoutAUsableSchemaIsNamedByItsFile(t *testing.T) {
+	for name, document := range map[string]string{"no byte": "", "no YAML": "a: [\n", "another schema": strings.ReplaceAll(media, "Medium", "Work")} {
+		root := t.TempDir()
+
+		for file, content := range map[string]string{"controllers.yaml": library, "forge-dev.yaml": "openapi:\n  specPath: ./media.v1.yaml\n", "media.v1.yaml": document} {
+			if err := os.WriteFile(filepath.Join(root, file), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if _, err := controllers.Read(root); err == nil || !strings.Contains(err.Error(), "reading media.v1.yaml: a method answers the schema Medium: ") {
+			t.Errorf("%s: want the name of the file, got %v", name, err)
+		}
+	}
+}
+
 func TestAMethodAnswersTheSchemaThatItsControllerReadsFromFiles(t *testing.T) {
 	spec, err := readLibrary(t, library, config, media)
 	if err != nil {

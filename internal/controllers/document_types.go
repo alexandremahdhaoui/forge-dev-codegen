@@ -68,7 +68,7 @@ func (d documents) openAPI() (string, error) {
 }
 
 func (d documents) placed(err error, file string, content []byte) error {
-	if bytes.Equal(content, d.ofTheCell) {
+	if len(d.ofTheCell) > 0 && bytes.Equal(content, d.ofTheCell) {
 		return err
 	}
 
