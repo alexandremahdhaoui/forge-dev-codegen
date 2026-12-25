@@ -154,7 +154,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- define "ports" }}{{ range .Ports }}
 {{- if .ReadsSetting }}
     let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> =
-{{- range .Candidates }} Arc::new({{ .Type }}::new({{ .ConfigType }} {
+{{- range .Candidates }} Arc::new({{ .New }}({{ .ConfigType }} {
 {{- range .Fields }}
         {{ .Name }}: {{ .Expr }},
 {{- end }}

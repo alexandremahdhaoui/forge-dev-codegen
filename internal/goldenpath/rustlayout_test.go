@@ -153,7 +153,7 @@ func TestAFileOrADirectoryInAWrongPlaceIsRefusedWithTheRightPlace(t *testing.T) 
 		{
 			name:  "a hand written file in a generated client",
 			files: map[string]string{"src/adapter/identity_client/retry.rs": planted},
-			want:  goldenpath.Finding{Rule: "rust-hand-written-adapter", Path: "src/adapter/identity_client/retry.rs", Message: "no generator wrote this file, an adapter comes from a generator of forge-dev-codegen, and a person writes only its concrete functions in src/adapter/NAME"},
+			want:  goldenpath.Finding{Rule: "rust-hand-written-adapter", Path: "src/adapter/identity_client/retry.rs", Message: "no generator wrote this file, an adapter comes from a generator of forge-dev-codegen, declare a port of the kind runConcreteFunctions in controllers.yaml and write only its functions in src/adapter/NAME"},
 		},
 		{
 			name:  "a helper file that mod.rs does not name",
@@ -458,6 +458,27 @@ func TestALayerNamesOnlyWhatItMayUse(t *testing.T) {
 			change:  adding("fn planted() {\n    static CALLS: u8 = 0;\n}"),
 			rule:    "rust-concrete-function",
 			message: `line 15 holds "static", keep the value in the struct of adapter.rs`,
+		},
+		{
+			name:    "machine code in a concrete function",
+			file:    readFile,
+			change:  adding("fn planted() {\n    unsafe { std::arch::asm!(\"nop\") }\n}"),
+			rule:    "rust-concrete-function",
+			message: `line 15 holds "asm", use a crate that Cargo.toml lists`,
+		},
+		{
+			name:    "machine code under another name in a concrete function",
+			file:    readFile,
+			change:  adding("use core::arch::{asm as quiet};"),
+			rule:    "rust-concrete-function",
+			message: `line 14 holds "asm", use a crate that Cargo.toml lists`,
+		},
+		{
+			name:    "an included file under another name in a concrete function",
+			file:    readFile,
+			change:  adding("use std::include as part;"),
+			rule:    "rust-hidden-code",
+			message: `line 14 hides code from the layer check with "include", a layer allows only cfg(test)`,
 		},
 		{
 			name:    "a macro in a concrete function",

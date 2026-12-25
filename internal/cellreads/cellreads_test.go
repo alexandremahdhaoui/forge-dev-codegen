@@ -32,6 +32,7 @@ const (
 	greeter = "../vectorsrust/testdata/greeter"
 	menu    = "../../demo/lsp-rust"
 	social  = "../hexrust/testdata/social"
+	paste   = "../hexrust/testdata/paste"
 )
 
 type generator struct {
@@ -157,7 +158,7 @@ func TestAMissingFileIsReplacedByTheNearestDirectoryThatExists(t *testing.T) {
 
 	root := t.TempDir()
 	programtest.Write(t, root, "Cargo.toml", "")
-	programtest.Write(t, root, "controllers.yaml", "")
+	programtest.Write(t, root, "controllers.yaml", programtest.Read(t, social, "controllers.yaml"))
 	programtest.Write(t, root, "src/"+cell+"/mod.rs", "")
 
 	reads, err := cellreads.OfRoot(root, []string{cell})
@@ -170,6 +171,19 @@ func TestAMissingFileIsReplacedByTheNearestDirectoryThatExists(t *testing.T) {
 	reads, err = cellreads.OfRoot(root, []string{cell})
 	if err != nil || !slices.Contains(reads, "src/util") {
 		t.Errorf("a new file in src/util builds nothing, the list holds %q: %v", reads, err)
+	}
+}
+
+func TestTheRootReadsEachDirectoryOfConcreteFunctions(t *testing.T) {
+	reads, err := cellreads.OfRoot(paste, []string{"driver/cli"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, directory := range []string{"clipboard_system", "clipboard_version_windows", "directory_facts_linux", "notebook_memory"} {
+		if !slices.Contains(reads, "src/adapter/"+directory) {
+			t.Errorf("a changed function in %s builds nothing, the list holds %q", directory, reads)
+		}
 	}
 }
 

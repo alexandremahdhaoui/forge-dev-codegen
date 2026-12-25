@@ -29,6 +29,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/generatedfile"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -380,6 +381,10 @@ func modulesOf(srcDir, directory string) ([]string, error) {
 		module, isRust := strings.CutSuffix(entry.Name(), ".rs")
 		if !isRust || module == "mod" {
 			continue
+		}
+
+		if strings.HasPrefix(module, generatedfile.NamePrefix) {
+			return nil, fmt.Errorf("mounting %s/%s: only a generated file starts with %s, and no generator writes this file, rename the file", directory, entry.Name(), generatedfile.NamePrefix)
 		}
 
 		if !rustname.IsModuleName(module) {

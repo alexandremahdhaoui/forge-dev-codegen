@@ -134,9 +134,23 @@ func TestEveryPlantedMistakeInAConcreteFunctionIsRefused(t *testing.T) {
 			},
 		},
 		"work of a port kind on Windows": {
-			[]fileChange{{"src/adapter/clipboard_version_windows/number.rs", "    match unsafe", readsHosts + "    match unsafe"}},
+			[]fileChange{{"src/adapter/clipboard_version_windows/number.rs", "    match unsafe", readsHosts + "    let _ = std::os::windows::fs::symlink_file(\"a\", \"b\");\n    match unsafe"}},
 			layerAnswer,
-			[]string{"src/adapter/clipboard_version_windows/number.rs:7: std::fs::read"},
+			[]string{
+				"src/adapter/clipboard_version_windows/number.rs:7: std::fs::read",
+				"src/adapter/clipboard_version_windows/number.rs:8: std::os::windows::fs::symlink_file, only the generated adapter of a port kind does this",
+			},
+		},
+		"a change of a file": {
+			[]fileChange{
+				after(countFile, countFunction, "    let _ = std::fs::remove_dir_all(\"/planted\");\n    let _ = std::os::unix::fs::symlink(\"/a\", \"/b\");\n    let _ = std::fs::set_times(\"/a\", std::fs::FileTimes::new());\n"),
+			},
+			layerAnswer,
+			[]string{
+				countFile + ":6: std::fs::remove_dir_all, only the generated adapter of a port kind does this",
+				countFile + ":7: std::os::unix::fs::symlink, only the generated adapter of a port kind does this",
+				countFile + ":8: std::fs::set_times, only the generated adapter of a port kind does this",
+			},
 		},
 		"adapters in other layers": {
 			[]fileChange{

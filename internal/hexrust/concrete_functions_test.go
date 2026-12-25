@@ -135,10 +135,22 @@ func TestAHelperFileIsMountedWithoutADeclaration(t *testing.T) {
 	}
 }
 
+func TestACellInTheDirectoryOfAConcreteAdapterIsRefusedByName(t *testing.T) {
+	root := pasteProgram(t)
+	programtest.Change(t, root, "forge-dev.yaml", "    - driver/cli\n", "    - driver/cli\n    - adapter/clipboard_system\n")
+	programtest.Write(t, root, clipboard+"forge-dev.yaml", "name: clipboard_system\n")
+	programtest.Write(t, root, clipboard+"zz_generated_cell.yaml", "version: \"1\"\ncell: clipboard_system\ngenerator: a test\n")
+
+	const want = `mounting cell "adapter/clipboard_system": a port of the kind runConcreteFunctions uses the same directory, rename one of them`
+	if _, err := programtest.GenerateRoot(t, root); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got  %v\nwant %s", err, want)
+	}
+}
+
 func TestAnAdapterThatDoesNotFitItsProgramIsRefusedByName(t *testing.T) {
 	for name, test := range map[string]struct{ file, old, replacement, want string }{
 		"a method with a word of Rust": {
-			"controllers.yaml", "name: read,", "name: match,", `runConcreteFunctions port "Clipboard": the method "match" is reserved, Rust has a meaning for this name`,
+			"controllers.yaml", "- name: read\n", "- name: match\n", `runConcreteFunctions port "Clipboard": the method "match" is reserved, Rust has a meaning for this name`,
 		},
 		"a kind with a wrong name": {
 			"controllers.yaml", "kind: runConcreteFunctions\n        name: Clipboard\n", "kind: runConcreteFunction\n        name: Clipboard\n",
@@ -149,6 +161,18 @@ func TestAnAdapterThatDoesNotFitItsProgramIsRefusedByName(t *testing.T) {
 		},
 		"a file that is no module": {
 			clipboard + "Copy.rs", "", "", "mounting src/adapter/clipboard_system/Copy.rs: the name is no module of Rust",
+		},
+		"a file of an adapter that looks generated": {
+			clipboard + "zz_generated_extra.rs", "", "", "mounting src/adapter/clipboard_system/zz_generated_extra.rs: only a generated file starts with zz_generated, and no generator writes this file, rename the file",
+		},
+		"a pure function that looks generated": {
+			"src/util/zz_generated_extra.rs", "", "", "mounting src/util/zz_generated_extra.rs: only a generated file starts with zz_generated",
+		},
+		"two ports that give the same directory": {
+			"controllers.yaml", "      - kind: runConcreteFunctions\n        name: Clipboard\n",
+			"      - kind: runConcreteFunctions\n        name: CLIPBOARD\n        adapters:\n          - system\n        spec:\n          methods:\n            - name: read\n" +
+				"      - kind: runConcreteFunctions\n        name: Clipboard\n",
+			"two declarations of controllers.yaml both give the file src/port/zz_generated_clipboard.rs, rename one of them",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

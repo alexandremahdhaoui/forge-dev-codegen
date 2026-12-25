@@ -12,34 +12,39 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-files:
-  - std::fs::File
-  - std::fs::canonicalize
+changes:
   - std::fs::hard_link
-  - std::fs::read_dir
-  - std::fs::read_link
   - std::fs::remove_dir
   - std::fs::remove_dir_all
   - std::fs::set_times
   - std::fs::set_times_nofollow
   - std::fs::soft_link
   - std::os::unix::fs::chown
-  - std::os::unix::fs::chroot
   - std::os::unix::fs::fchown
   - std::os::unix::fs::lchown
   - std::os::unix::fs::symlink
+  - std::os::windows::fs::symlink_dir
+  - std::os::windows::fs::symlink_file
+  - tokio::fs::hard_link
+  - tokio::fs::remove_dir
+  - tokio::fs::remove_dir_all
+  - tokio::fs::symlink
+  - tokio::fs::symlink_dir
+  - tokio::fs::symlink_file
+files:
+  - std::fs::File
+  - std::fs::canonicalize
+  - std::fs::read_dir
+  - std::fs::read_link
+  - std::os::unix::fs::chroot
   - std::path::Path::canonicalize
   - std::path::Path::is_dir
   - std::path::Path::is_symlink
   - std::path::Path::read_dir
   - std::path::Path::read_link
   - tokio::fs::canonicalize
-  - tokio::fs::hard_link
   - tokio::fs::read_dir
   - tokio::fs::read_link
-  - tokio::fs::remove_dir
-  - tokio::fs::remove_dir_all
-  - tokio::fs::symlink
 owns:
   - reqwest::Client
   - reqwest::Client::builder

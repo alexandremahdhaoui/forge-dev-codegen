@@ -360,7 +360,7 @@ func checkAdaptersAreGenerated(rootDir string, files []rustFile) ([]Finding, err
 			findings = append(findings, Finding{
 				Rule:    "rust-hand-written-adapter",
 				Path:    file.path,
-				Message: "no generator wrote this file, an adapter comes from a generator of forge-dev-codegen, and a person writes only its concrete functions in " + AdapterDirectory + "/" + AnyName,
+				Message: "no generator wrote this file, an adapter comes from a generator of forge-dev-codegen, declare a port of the kind runConcreteFunctions in controllers.yaml and write only its functions in " + AdapterDirectory + "/" + AnyName,
 			})
 
 			continue

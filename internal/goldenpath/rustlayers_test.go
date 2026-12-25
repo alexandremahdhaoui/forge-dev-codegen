@@ -480,7 +480,7 @@ func TestAnAdapterThatNoGeneratorWroteIsRefusedAlsoWhenModRsMountsIt(t *testing.
 			want := []goldenpath.Finding{{
 				Rule:    "rust-hand-written-adapter",
 				Path:    file,
-				Message: "no generator wrote this file, an adapter comes from a generator of forge-dev-codegen, and a person writes only its concrete functions in src/adapter/NAME",
+				Message: "no generator wrote this file, an adapter comes from a generator of forge-dev-codegen, declare a port of the kind runConcreteFunctions in controllers.yaml and write only its functions in src/adapter/NAME",
 			}}
 
 			if findings := check(t, goldenpath.LayoutRust, root); !slices.Equal(findings, want) {
@@ -589,7 +589,7 @@ func refusedAsWrittenByHand(file string) goldenpath.Finding {
 	return goldenpath.Finding{
 		Rule:    "rust-hand-written-adapter",
 		Path:    file,
-		Message: "no generator wrote this file, an adapter comes from a generator of forge-dev-codegen, and a person writes only its concrete functions in src/adapter/NAME",
+		Message: "no generator wrote this file, an adapter comes from a generator of forge-dev-codegen, declare a port of the kind runConcreteFunctions in controllers.yaml and write only its functions in src/adapter/NAME",
 	}
 }
 

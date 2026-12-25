@@ -58,6 +58,15 @@ func OfRoot(srcDir string, cells []string) ([]string, error) {
 		files = append(files, filepath.Join(srcDir, "src", cell, cellmanifest.FileName))
 	}
 
+	spec, err := controllers.Read(srcDir)
+	if err != nil {
+		return nil, fmt.Errorf("listing the directories of concrete functions: %w", err)
+	}
+
+	for _, directory := range hexrust.DirectoriesOfConcreteFunctions(&spec) {
+		files = append(files, filepath.Join(srcDir, directory))
+	}
+
 	return existing(srcDir, files...)
 }
 

@@ -120,7 +120,7 @@ func wrongCall(crate cargocrate.Crate, read message, ofFiles []string) string {
 	}
 
 	isIn := func(directory string) bool { return strings.HasPrefix(file, directory+"/") }
-	isWorkOfAPort := strings.HasPrefix(reason, workOfAPort)
+	isWorkOfAPort := strings.HasPrefix(reason, workOfAPort) || reason == clippylist.ChangesAFile
 	name := ""
 
 	if quoted := quotedNameRe.FindStringSubmatch(read.Message.Message); quoted != nil {

@@ -154,10 +154,26 @@ func (w *writer) addFailure() error {
 	return w.addPortFiles([]portkinds.File{file})
 }
 
+func DirectoriesOfConcreteFunctions(spec *controllers.Spec) []string {
+	var directories []string
+
+	for _, port := range spec.ConcretePorts {
+		for _, adapter := range port.Adapters {
+			directories = append(directories, directoryOf(port.Name, adapter.Name))
+		}
+	}
+
+	return directories
+}
+
+func directoryOf(port, adapter string) string {
+	return goldenpath.AdapterDirectory + "/" + rustname.AdapterName(port, adapter)
+}
+
 func (w *writer) addConcreteAdapter(port concretePort, declared controllers.ConcreteAdapter) ([]string, error) {
 	name := rustname.AdapterName(port.Trait, declared.Name)
 	a := concreteAdapter{
-		concretePort: port, Directory: goldenpath.AdapterDirectory + "/" + name, Struct: port.Trait + rustname.Pascal(declared.Name), Target: declared.Target,
+		concretePort: port, Directory: directoryOf(port.Trait, declared.Name), Struct: port.Trait + rustname.Pascal(declared.Name), Target: declared.Target,
 	}
 
 	if slices.ContainsFunc(w.mounts[rustlayers.Adapter], func(entry modEntry) bool { return entry.Alias == name }) {

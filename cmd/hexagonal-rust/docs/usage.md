@@ -512,9 +512,18 @@ runConcreteFunctions port "Clipboard": src/adapter/clipboard_system/write.rs is 
 - A concrete function may contain `unsafe` code and may call Windows. The layer
   check refuses the work of a port kind there, such as `std::fs::read`, and names
   the kind.
+- A concrete function changes no file, because the list of changes that a command
+  prints would miss the change. The layer check refuses functions such as
+  `std::fs::remove_dir_all` and `std::os::unix::fs::symlink`. Listing a directory
+  with `std::fs::read_dir` stays allowed.
+- The engine goldenpath-lint refuses `asm!`, a `static`, a macro and an `extern`
+  block in a concrete function.
+- No check sees a file that a library changes, for example `tokio` below a name
+  that the list does not hold, or a system call of the crate `libc`. A reviewer
+  reads each library that a concrete function calls.
 - Other code sees only the port. A function that nobody calls does not compile.
-- After a new helper file, delete the generated `mod.rs` of the directory and run
-  `forge build`. forge notices the missing `mod.rs` and does not notice a new file.
+- `forge build` notices a new helper file and mounts the file in `mod.rs`. A name
+  that starts with `zz_generated` is refused.
 - A program tests its adapter through the port in `tests`, and a controller uses
   the generated mock, such as `MockClipboard`.
 
