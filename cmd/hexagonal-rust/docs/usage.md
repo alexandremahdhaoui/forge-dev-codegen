@@ -230,6 +230,10 @@ never holds a value of a field, except the key of the row:
 {"time":"2026-12-25T18:00:00.101Z","object":"Ticket","objectId":"ticket-1","change":"updated","changedFields":["accountId"]}
 ```
 
+`objectId` is the key of the row in plain text. Use a UUID as the key when a row
+belongs to a person, and never a name or an email address. The generator does not
+check this rule.
+
 `change` is `created`, `updated` or `deleted`. A write that changes no field adds
 no event. No program sends or deletes the events yet, so the table grows. A file of
 an older version keeps its table `audit` with the complete old rows. An operator
