@@ -165,7 +165,8 @@ func (t *jsonTypes) write(value string, shape controllers.Shape) string {
 		return value
 	}
 
-	if t.isNew("write" + shape.Type) {
+	function = "writeType" + shape.Type
+	if t.isNew(function) {
 		written := jsonType{Name: shape.Type, Type: t.writer.goType(shape)}
 		for _, field := range declared.Fields {
 			written.Fields = append(written.Fields, t.written(field.Name, "value."+goname.Exported(field.Name), field.Shape))
@@ -174,7 +175,7 @@ func (t *jsonTypes) write(value string, shape controllers.Shape) string {
 		t.port.Writes = append(t.port.Writes, written)
 	}
 
-	return "write" + shape.Type + "(" + value + ")"
+	return function + "(" + value + ")"
 }
 
 func (t *jsonTypes) read(shape controllers.Shape) string {
@@ -197,16 +198,25 @@ func (t *jsonTypes) read(shape controllers.Shape) string {
 		return "readOneOf(" + strings.Join(values, ", ") + ")"
 	}
 
-	if t.isNew("read" + shape.Type) {
+	function = "readType" + shape.Type
+	if t.isNew(function) {
 		read := jsonType{Name: shape.Type, Type: t.writer.goType(shape)}
 		for _, field := range declared.Fields {
 			read.Fields = append(read.Fields, jsonField{
-				JSON: field.Name, Name: "value." + goname.Exported(field.Name), IsOptional: field.Shape.Kind == controllers.Optional, Value: t.read(field.Shape),
+				JSON: field.Name, Name: "value." + goname.Exported(field.Name), IsOptional: field.Shape.Kind == controllers.Optional, Value: t.readField(field.Shape),
 			})
 		}
 
 		t.port.Reads = append(t.port.Reads, read)
 	}
 
-	return "read" + shape.Type
+	return function
+}
+
+func (t *jsonTypes) readField(shape controllers.Shape) string {
+	if shape.Kind == controllers.Optional && shape.Item.Kind == controllers.Optional {
+		return "readPresent(" + t.read(*shape.Item) + ")"
+	}
+
+	return t.read(shape)
 }

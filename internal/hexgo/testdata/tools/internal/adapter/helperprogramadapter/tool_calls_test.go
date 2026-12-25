@@ -222,6 +222,55 @@ func TestATextThatHoldsJSONBecomesTheDeclaredType(t *testing.T) {
 	}
 }
 
+func TestAnAnswerKeepsTheDifferenceBetweenNullAndAbsent(t *testing.T) {
+	text := "a"
+	given, null := &text, (*string)(nil)
+
+	for field, want := range map[string]**string{"": nil, `,"note":null`: &null, `,"note":"a"`: &given} {
+		h := helperThatRuns(t, `answer '{"structuredContent":{"findings":[]`+field+`}}'`)
+
+		answer, err := h.lint()
+		if err != nil || !reflect.DeepEqual(answer.Note, want) {
+			t.Errorf("the field %q gives %v with the error %v", field, answer.Note, err)
+		}
+	}
+}
+
+func TestATextThatIsNoUnicodeIsNeverChanged(t *testing.T) {
+	const wrong = calling + "DIR/helper printed a line that is no message of MCP: "
+
+	for text, isRight := range map[string]bool{
+		`é \ud83d\ude00 \\ud800 \u0041`: true,
+		"\xff":                          false,
+		`\ud800`:                        false,
+		`\ud800 \ude00`:                 false,
+		`\ude00`:                        false,
+		`\u0041\ud800`:                  false,
+		`\ud800\u0041`:                  false,
+		`\ud83d\ud83d`:                  false,
+		`\ud83d\ude00\ude00`:            false,
+	} {
+		h := helperThatRuns(t, "cat line")
+
+		line := `{"jsonrpc":"2.0","id":2,"result":{"structuredContent":{"findings":[{"line":1,"level":"high","message":"` + text + `"}]}}}` + "\n"
+		if err := os.WriteFile(h.path("line"), []byte(line), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		answer, err := h.lint()
+
+		var failed *helperprogramadapter.HelperProgramError
+
+		switch {
+		case isRight && (err != nil || answer.Findings[0].Message != "é 😀 \\ud800 A"):
+			t.Errorf("%s gives %+v with the error %v", text, answer, err)
+		case !isRight && (!errors.As(err, &failed) || failed.Failure != helperprogramadapter.HelperProgramWrongAnswer ||
+			!strings.HasPrefix(strings.ReplaceAll(err.Error(), h.directory, "DIR"), wrong)):
+			t.Errorf("%s gives %+v with the error %v", text, answer, err)
+		}
+	}
+}
+
 func TestATextAnswerJoinsItsPartsAndEachInputKeepsItsType(t *testing.T) {
 	h := helperThatRuns(t, `answer '{"content":[{"type":"text","text":"hello"},{"type":"text","text":"ann"}]}'`)
 	if text, err := h.say(); err != nil || text != "hello\nann" {
@@ -291,7 +340,7 @@ func TestAProgramThatDoesNotStartIsNamed(t *testing.T) {
 
 func TestAProgramWithoutTheToolIsTooOld(t *testing.T) {
 	for _, calls := range []string{"refuse 'unknown tool'", `answer '{"content":[{"type":"text","text":"unknown"}],"isError":true}'`} {
-		h := helperWith(t, greeting, calls, `answer '{"tools":[{"name":"build"}]}'`)
+		h := helperWith(t, greeting, calls, `answer '{"tools":[{"name":"build"},"lint"]}'`)
 		_, err := h.lint()
 		h.refuses(err, helperprogramadapter.HelperProgramNoTool, calling+"helper 1.2 has no tool lint, update DIR/helper")
 	}

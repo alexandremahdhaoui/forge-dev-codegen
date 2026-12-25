@@ -31,6 +31,9 @@ types:
     levels:
       optional:
         map: Level
+    note:
+      optional:
+        optional: string
     share:
       optional: number
     warnings:

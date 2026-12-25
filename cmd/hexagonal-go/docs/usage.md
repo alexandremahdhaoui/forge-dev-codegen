@@ -233,9 +233,12 @@ failure, so a controller can treat each kind in its own way:
 | `OtherDeskWrongAnswer` | the output is no message of MCP, is larger than 10000000 bytes or does not fit the declared type |
 
 `callTool` needs the library `golang.org/x/sys`. The guide of `hexagonal-rust`
-describes the keys and the rules of an answer, and both languages follow the same
-rules. Use `callEngineTool` only when the controller learns the program and the
-tool while it runs.
+describes the keys and the rules of an answer. Three rare answers differ. Go
+accepts `-0` for an integer, and Go ignores a number like `1e999` in a field that
+no type declares. Rust refuses both answers. A program that sends more than 1000
+questions and never reads the replies can end with `TooSlow` in Go. Use
+`callEngineTool` only when the controller learns the program and the tool while
+it runs.
 
 ## Operator
 

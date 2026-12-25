@@ -30,7 +30,7 @@ func TestAToolCallKeepsItsContract(t *testing.T) {
 
 	root, bin := buildProgram(t, tools)
 
-	const tests = 22
+	const tests = 24
 
 	out := goprogramtest.Go(t, root, "test", "-race", "-count=1", "-v", "./internal/adapter/helperprogramadapter")
 	if passed := strings.Count(out, "\n--- PASS: "); passed != tests {
@@ -75,6 +75,24 @@ done
 			t.Errorf("%s\nstdout %q\nstderr %q\nwant   %+v", program, stdout, stderr, want)
 		}
 	}
+}
+
+func TestNoNameOfATypeMeetsAFunctionOfAToolPort(t *testing.T) {
+	t.Parallel()
+
+	root := goprogramtest.Copy(t, tools)
+	types, fields := "", ""
+
+	for _, name := range []string{"Field", "List", "Map", "Object", "OneOf", "Optional", "Present", "TypeFile", "Value"} {
+		types += "  " + name + ":\n    text: string\n"
+		fields += "    of" + name + ":\n      optional: " + name + "\n"
+	}
+
+	goprogramtest.Change(t, root, "controllers.yaml", "  File:\n", types+"  File:\n")
+	goprogramtest.Change(t, root, "controllers.yaml", "  LintAnswer:\n", "  LintAnswer:\n"+fields)
+	goprogramtest.Change(t, root, "controllers.yaml", "  Place:\n", "  Place:\n"+fields)
+	goprogramtest.Build(t, root)
+	goprogramtest.Go(t, root, "vet", "./...")
 }
 
 func TestEveryVariableOfAProgramStartsWithTheDeclaredPrefix(t *testing.T) {

@@ -52,7 +52,7 @@ func (port *portOf{{ $adapter }}) {{ .Signature }} {
 }
 {{ end }}
 {{- range .Writes }}
-func write{{ .Name }}(value {{ .Type }}) any {
+func writeType{{ .Name }}(value {{ .Type }}) any {
 	fields := map[string]any{
 {{- range .Fields }}{{ if not .IsOptional }}
 		{{ quote .JSON }}: {{ .Value }},
@@ -69,7 +69,7 @@ func write{{ .Name }}(value {{ .Type }}) any {
 }
 {{ end }}
 {{- range .Reads }}
-func read{{ .Name }}(raw json.RawMessage) ({{ .Type }}, error) {
+func readType{{ .Name }}(raw json.RawMessage) ({{ .Type }}, error) {
 	var value {{ .Type }}
 
 	fields, err := readObject(raw)

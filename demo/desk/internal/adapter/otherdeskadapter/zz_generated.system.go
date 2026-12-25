@@ -42,10 +42,10 @@ func (port *portOfSystem) Lines(ctx context.Context, givenTitle string) (desktyp
 		return none, err
 	}
 
-	return typedAnswer(answer, readLines)
+	return typedAnswer(answer, readTypeLines)
 }
 
-func readLine(raw json.RawMessage) (desktypes.Line, error) {
+func readTypeLine(raw json.RawMessage) (desktypes.Line, error) {
 	var value desktypes.Line
 
 	fields, err := readObject(raw)
@@ -61,7 +61,7 @@ func readLine(raw json.RawMessage) (desktypes.Line, error) {
 	return value, err
 }
 
-func readLines(raw json.RawMessage) (desktypes.Lines, error) {
+func readTypeLines(raw json.RawMessage) (desktypes.Lines, error) {
 	var value desktypes.Lines
 
 	fields, err := readObject(raw)
@@ -70,7 +70,7 @@ func readLines(raw json.RawMessage) (desktypes.Lines, error) {
 	}
 
 	err = cmp.Or(
-		readField(fields, "items", false, readList(readLine), &value.Items),
+		readField(fields, "items", false, readList(readTypeLine), &value.Items),
 	)
 
 	return value, err

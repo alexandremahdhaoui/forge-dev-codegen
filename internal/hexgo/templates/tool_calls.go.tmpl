@@ -18,6 +18,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 
@@ -32,6 +35,7 @@ const (
 	longestQuote     = 2_000
 	longestBeginning = 200
 	waitingQuestions = 1_000
+	notEscaped       = -1
 	noReason         = "the program gives no reason"
 )
 
@@ -262,12 +266,49 @@ func (c *conversation) nextMessage(ctx context.Context) (jsonObject, error) {
 		}
 
 		message, isAnObject := objectOf(line.text)
-		if !isAnObject || textIn(message["jsonrpc"]) != "2.0" {
-			return nil, c.failed({{ .Port }}WrongAnswer, fmt.Errorf("%s printed a line that is no message of MCP: %s", c.program, startOf(string(line.text), longestBeginning)))
+		if !isAnObject || textIn(message["jsonrpc"]) != "2.0" || !utf8.Valid(line.text) || holdsHalfALetter(line.text) {
+			shown := startOf(strings.ToValidUTF8(string(line.text), "\uFFFD"), longestBeginning)
+			return nil, c.failed({{ .Port }}WrongAnswer, fmt.Errorf("%s printed a line that is no message of MCP: %s", c.program, shown))
 		}
 
 		return message, nil
 	}
+}
+
+func holdsHalfALetter(line []byte) bool {
+	const escaped, pair = len(`\ud83d`), len(`\ud83d\ude00`)
+
+	for at := 0; at < len(line); at++ {
+		if line[at] != '\\' {
+			continue
+		}
+
+		switch unit := escapedUnit(line[at:]); {
+		case unit == notEscaped:
+			at++
+		case !utf16.IsSurrogate(unit):
+			at += escaped - 1
+		case utf16.DecodeRune(unit, escapedUnit(line[at+escaped:])) == unicode.ReplacementChar:
+			return true
+		default:
+			at += pair - 1
+		}
+	}
+
+	return false
+}
+
+func escapedUnit(text []byte) rune {
+	if len(text) < len(`\ud83d`) || text[0] != '\\' || text[1] != 'u' {
+		return notEscaped
+	}
+
+	unit, err := strconv.ParseUint(string(text[2:6]), 16, 16)
+	if err != nil {
+		return notEscaped
+	}
+
+	return rune(unit)
 }
 
 func (c *conversation) stoppedWaiting(ctx context.Context) error {
@@ -284,13 +325,13 @@ func (c *conversation) lacksTheTool(ctx context.Context) bool {
 		return false
 	}
 
-	var tools []jsonObject
+	var tools []json.RawMessage
 	if json.Unmarshal(list["tools"], &tools) != nil || tools == nil {
 		return false
 	}
 
-	for _, known := range tools {
-		if textIn(known["name"]) == c.tool {
+	for _, entry := range tools {
+		if known, _ := objectOf(entry); textIn(known["name"]) == c.tool {
 			return false
 		}
 	}
@@ -603,6 +644,18 @@ func readMap[T any](read func(json.RawMessage) (T, error)) func(json.RawMessage)
 func readOptional[T any](read func(json.RawMessage) (T, error)) func(json.RawMessage) (*T, error) {
 	return func(raw json.RawMessage) (*T, error) {
 		if isNothing(raw) {
+			return nil, nil
+		}
+
+		value, err := read(raw)
+
+		return &value, err
+	}
+}
+
+func readPresent[T any](read func(json.RawMessage) (T, error)) func(json.RawMessage) (*T, error) {
+	return func(raw json.RawMessage) (*T, error) {
+		if raw == nil {
 			return nil, nil
 		}
 
