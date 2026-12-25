@@ -1,0 +1,10 @@
+name: players
+kind: hexagonal
+configGenerator:
+  outputDir: cmd/players
+wiring:
+  specPath: ./wiring.yaml
+layout:
+  cells:
+    - driver/playersdriver
+    - driver/restdriver

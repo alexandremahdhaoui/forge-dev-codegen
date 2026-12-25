@@ -144,7 +144,7 @@ func checkRawRequests(t *testing.T, address string) {
 		"HEAD /healthz HTTP/1.1\r\nHost: a\r\n\r\n":                            {" 200 ", []string{""}},
 		"POST /healthz HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\n\r\nabc":    {" 200 ", []string{"ok"}},
 		"OPTIONS /readyz HTTP/1.1\r\nHost: a\r\n\r\n":                          {" 200 ", []string{"ok"}},
-		"nonsense-of-the-client\r\n\r\n":                                       {" 40", []string{"", "not found"}},
+		"nonsense-of-the-client\r\n\r\n":                                       {" 40", []string{"", "not found", "400 Bad Request"}},
 		"GET /healthz HTTP/1.1\r\nHost: a\r\nX: " + strings.Repeat("a", 1<<16): {"", []string{""}},
 	} {
 		answer, isOver := rawAnswer(t, address, request, 0)

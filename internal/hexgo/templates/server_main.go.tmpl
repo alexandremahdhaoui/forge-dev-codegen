@@ -1,0 +1,118 @@
+{{ .Header }}
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+{{- if .ReadsAnyPath }}
+	"path/filepath"
+{{- end }}
+	"syscall"
+{{ range .Imports }}
+	{{ quote . }}
+{{- end }}
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+
+	err := serve(ctx, os.Args[1:])
+
+	stop()
+
+	if err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "{{ .Binary }}: %v\n", err)
+		os.Exit(1)
+	}
+}
+{{ template "serve" . }}
+
+{{- define "serve" }}
+{{- if .ReadsAnyPath }}
+type pathReader struct{ err error }
+
+func (r *pathReader) directory(parameter, path string) string {
+	absolute, err := filepath.Abs(path)
+	if path == "" {
+		err = fmt.Errorf("the path is empty")
+	}
+
+	if err != nil && r.err == nil {
+		r.err = fmt.Errorf("reading the parameter %s: %w", parameter, err)
+	}
+
+	return absolute
+}
+{{ end }}
+{{- with .Server }}
+func serve(ctx context.Context, arguments []string) (failure error) {
+	config, err := {{ .Loader }}(arguments)
+	if err != nil {
+		return fmt.Errorf("loading the configuration: %w", err)
+	}
+
+	secrets := texts.NewSecrets({{ range $i, $secret := .Secrets }}{{ if $i }}, {{ end }}{{ $secret }}{{ end }})
+	defer func() { failure = secrets.InError(failure) }()
+
+	health, err := healthdriver.Start(ctx, config.HealthAddr)
+	if err != nil {
+		return fmt.Errorf("starting the health checks, which read {{ .HealthSources }} or the config file: %w", err)
+	}
+{{ if $.ReadsAnyPath }}
+	paths := &pathReader{}
+{{ end }}
+{{- template "ports" .Building }}
+{{- range .Controllers }}{{ template "controller" . }}{{ end }}
+{{- if $.ReadsAnyPath }}
+
+	if paths.err != nil {
+		return paths.err
+	}
+{{- end }}
+
+	servers := []func(context.Context) error{}
+{{ range .Drivers }}
+	if config.{{ .Enabled }} {
+		{{ .Var }} := {{ .Package }}.New({{ .Package }}.Config{Addr: config.{{ .Addr }}, Secrets: secrets}{{ range .Controllers }}, {{ . }}{{ end }})
+
+		if err := {{ .Var }}.Bind(ctx); err != nil {
+			return fmt.Errorf("binding the {{ .Name }} driver, which reads {{ .Settings }} or the config file: %w", err)
+		}
+
+		if err := {{ .Var }}.Announce(); err != nil {
+			return fmt.Errorf("announcing the {{ .Name }} driver: %w", err)
+		}
+
+		servers = append(servers, func(ctx context.Context) error {
+			if err := {{ .Var }}.Serve(ctx); err != nil {
+				return fmt.Errorf("serving the {{ .Name }} driver: %w", err)
+			}
+
+			return nil
+		})
+	}
+{{ end }}
+	if len(servers) == 0 {
+		return fmt.Errorf("starting {{ $.Binary }}: every driver is disabled, enable at least one of {{ .DriverNames }}")
+	}
+
+	health.ReadyUntil(ctx)
+
+	ended := make(chan error, len(servers))
+	for _, start := range servers {
+		go func() { ended <- start(ctx) }()
+	}
+
+	for range servers {
+		if err := <-ended; err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+{{ end }}
+{{- end }}

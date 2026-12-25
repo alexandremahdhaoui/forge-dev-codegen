@@ -62,7 +62,7 @@ func TestTheAnswerHoldsTheDriverAndItsManifestAndNamesTheFilesItRead(t *testing.
 		t.Errorf("the answer says manifest %t and holds %q", output.Manifest, paths)
 	}
 
-	if want := []string{"../../../controllers.yaml", "../../../go.mod"}; !slices.Equal(slices.Sorted(slices.Values(output.Reads)), want) {
+	if want := []string{"../../../controllers.yaml", "../../../forge-dev.yaml", "../../../go.mod", "../../../wiring.yaml"}; !slices.Equal(slices.Sorted(slices.Values(output.Reads)), want) {
 		t.Errorf("the answer reads %q, want %q", output.Reads, want)
 	}
 }

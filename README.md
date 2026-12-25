@@ -40,8 +40,9 @@ it fills, then the library that fills it.
 | rest-rust-axum | rest-api x rust | axum |
 | rest-python-fastapi | rest-api x python | fastapi |
 | rest-typescript-fastify | rest-api x typescript | fastify |
-| hexagonal-go | hexagonal x go | the standard library, golang.org/x/sys for files |
+| hexagonal-go | hexagonal x go | the standard library, golang.org/x/sys for files, modernc.org/sqlite for a store |
 | hexagonal-rust | hexagonal x rust | thiserror, mockall, rusqlite for a store |
+| rest-go | rest x go | the standard library |
 | rest-rust | rest x rust | axum for a driver, reqwest for a client |
 | grpc-rust-tonic | grpc x rust | tonic, prost, protox |
 | udp-rust | udp x rust | prost, tokio |

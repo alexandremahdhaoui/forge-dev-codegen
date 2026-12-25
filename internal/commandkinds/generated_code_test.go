@@ -82,7 +82,7 @@ func outcomeOf(t *testing.T, files fs.FS, name string) string {
 }
 
 func TestTheGoCodeOfTheCommandKindsHoldsNoCommentAndNoStepOfATest(t *testing.T) {
-	table := embeddedTable(t).WrittenIn(portkinds.Go)
+	table := embeddedTable(t).Functions().WrittenIn(portkinds.Go)
 
 	ports, err := table.ResolveCommands(portkinds.Go, cellOf(kindsOf(table)...))
 	if err != nil {
