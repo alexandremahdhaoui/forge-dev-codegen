@@ -32,10 +32,10 @@ const (
 	wireModule = "zz_generated_wire"
 	unsigned   = "usize"
 
-	MatchEvent       = "match"
-	LintEvent        = "lint"
-	CheckOnSaveEvent = "checkOnSave"
-	NamesEvent       = "names"
+	MatchEvent      = "match"
+	LintEvent       = "lint"
+	LintOnSaveEvent = "lintOnSave"
+	NamesEvent      = "names"
 
 	findings = "Findings"
 	names    = "Names"
@@ -52,7 +52,7 @@ var (
 	events = []event{
 		{name: MatchEvent, function: "kind"},
 		{name: LintEvent, function: "check", answer: "Finding", message: findings},
-		{name: CheckOnSaveEvent, function: "check_on_save", answer: "Finding", message: findings},
+		{name: LintOnSaveEvent, function: "check_on_save", answer: "Finding", message: findings},
 		{name: NamesEvent, function: "names", answer: "Name", message: names},
 	}
 

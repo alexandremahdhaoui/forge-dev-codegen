@@ -18,7 +18,7 @@ documents:
       - menu.yaml
     schema: Menu
     calls:
-      checkOnSave: Menu.checkPrices
+      lintOnSave: Menu.checkPrices
   week:
     files:
       - weeks/*.yaml

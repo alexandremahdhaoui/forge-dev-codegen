@@ -96,7 +96,7 @@ only for the kind of file that the step opened.
 |---|---|
 | `match` | `open` with a file that fits no pattern in `files` |
 | `lint` | `open` or `change` with a finding of the method |
-| `checkOnSave` | `save` with a finding of the method |
+| `lintOnSave` | `save` with a finding of the method |
 | `names` | an unknown name, an offer or a jump |
 | action | `act` with the name of the action and with `opens` |
 
