@@ -28,7 +28,7 @@ func TestEveryProgramHasAConfigFileWithoutALineInTheSpec(t *testing.T) {
 
 	server := func(wiring string) string {
 		files, err := hexrust.Generate(hexrust.Options{
-			Service: "songe-hello", SrcDir: standUpCells(t, "rest"), Cells: []string{"rest"},
+			Service: "hello", SrcDir: standUpCells(t, "rest"), Cells: []string{"rest"},
 			Wiring: []byte("binary: hello\ndrivers:\n  rest: { enabled: true }\n" + wiring),
 		})
 		if err != nil {
