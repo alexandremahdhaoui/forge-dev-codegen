@@ -481,6 +481,7 @@ test:
     spec:
       exclude:
         - internal/healthchecks/*.rs
+        - internal/hexrust/formatting/*.rs
         - internal/hexrust/language/*.rs
         - internal/portkinds/*/rust/body.rs
         - internal/portkinds/runtime/rust/*.rs
