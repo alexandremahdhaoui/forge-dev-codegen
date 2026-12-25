@@ -46,6 +46,7 @@ type Case struct {
 	Exit    int
 	Changed []Change
 	Modes   map[string]string
+	Editor  []Step
 }
 
 type File struct {
@@ -63,11 +64,12 @@ func (c Case) Succeeds() bool {
 }
 
 type declaredCase struct {
-	After  string          `json:"after"`
-	Expect json.RawMessage `json:"expect"`
-	Files  map[string]any  `json:"files"`
-	Run    []string        `json:"run"`
-	Stdin  string          `json:"stdin"`
+	After  string            `json:"after"`
+	Editor []json.RawMessage `json:"editor"`
+	Expect json.RawMessage   `json:"expect"`
+	Files  map[string]any    `json:"files"`
+	Run    []string          `json:"run"`
+	Stdin  string            `json:"stdin"`
 }
 
 type expectation struct {
@@ -175,7 +177,7 @@ func caseOf(name string, raw json.RawMessage, node *document.Node, tool clirust.
 		return Case{}, err
 	}
 
-	if d.Expect == nil {
+	if d.Expect == nil && d.Editor == nil {
 		return Case{}, fmt.Errorf("it has no expect, expect holds what the command prints and changes")
 	}
 
@@ -201,6 +203,16 @@ func caseOf(name string, raw json.RawMessage, node *document.Node, tool clirust.
 		}
 
 		c.Files = append(c.Files, File{Path: path, Text: *text})
+	}
+
+	if d.Editor != nil {
+		if err := c.readEditor(d, command, tool); err != nil {
+			return Case{}, err
+		}
+	}
+
+	if d.Expect == nil {
+		return c, nil
 	}
 
 	return c, c.expect(d.Expect, b.Expect.Files, tool)
@@ -343,6 +355,14 @@ func (c *Case) expect(raw json.RawMessage, held map[string]any, tool clirust.Dec
 
 	if string(raw) == "{}" {
 		return fmt.Errorf("expect is empty")
+	}
+
+	if c.Editor != nil && e.Stdout != "" {
+		return fmt.Errorf("expect.stdout stands beside editor, and the steps hold every answer of the server")
+	}
+
+	if c.Editor != nil && e.Exit != nil {
+		return fmt.Errorf("expect.exit stands beside editor, and the editor ends the server with the exit code 0")
 	}
 
 	c.Stdout, c.Stderr = e.Stdout, e.Stderr
