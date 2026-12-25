@@ -627,6 +627,10 @@ func readMap(node *yaml.Node, at func(*yaml.Node, string) error) ([]string, []*y
 	names := []string{}
 
 	for i := 0; i < len(held.Content); i += 2 {
+		if held.Content[i].Tag == "!!merge" {
+			return nil, nil, at(held.Content[i], "the loader reads no merge key")
+		}
+
 		name, err := readText(held.Content[i], at)
 		if err != nil {
 			return nil, nil, err
@@ -657,8 +661,6 @@ func readText(node *yaml.Node, at func(*yaml.Node, string) error) (string, error
 		return "", at(node, "the loader reads no YAML tag")
 	case held.Tag == "!!null":
 		return "", at(node, "the value is missing")
-	case held.Tag == "!!merge":
-		return "", at(node, "the loader reads no merge key")
 	default:
 		return held.Value, nil
 	}

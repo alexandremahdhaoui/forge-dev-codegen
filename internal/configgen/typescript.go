@@ -165,7 +165,7 @@ function parseInt10(name: string, raw: string): number {
 
 /** Read --key=value and --key value and bare --flag for booleans. */
 function parseFlags(args: readonly string[], known: Record<string, boolean>): Record<string, string{{if .Repeats}}[]{{end}}> {
-  const out: Record<string, string{{if .Repeats}}[]{{end}}> = {};
+  const out: Record<string, string{{if .Repeats}}[]{{end}}> = {{if .Repeats}}Object.create(null){{else}}{}{{end}};
 
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i]!;
@@ -475,12 +475,11 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
   const textOf = (node: Node): string => {
     const held = heldBy(node);
     if (!isScalar(held)) throw at(offsetOf(node), "a text belongs here");
-    if (held.tag !== undefined && held.tag !== "tag:yaml.org,2002:str") throw at(offsetOf(node), "the loader reads no YAML tag");
+    if (![undefined, "!", "tag:yaml.org,2002:str"].includes(held.tag)) throw at(offsetOf(node), "the loader reads no YAML tag");
 
     const value = String(held.value);
     if (held.type !== "PLAIN" || held.tag !== undefined) return value;
     if (["", "~", "null", "Null", "NULL"].includes(value)) throw at(offsetOf(node), "the value is missing");
-    if (value === "<<") throw at(offsetOf(node), "the loader reads no merge key");
 
     return value;
   };
@@ -492,6 +491,9 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
     const found = new Map<string, [Node, Node]>();
     for (const { key, value } of held.items) {
       const name = textOf(key);
+      if (isScalar(key) && key.type === "PLAIN" && key.tag === undefined && name === "<<") {
+        throw at(offsetOf(key), "the loader reads no merge key");
+      }
       if (found.has(name)) throw at(offsetOf(key), ` + "`the name ${JSON.stringify(name)} appears twice`" + `);
       if (value === null) throw at(offsetOf(key), "the value is missing");
 

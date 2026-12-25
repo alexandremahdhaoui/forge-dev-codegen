@@ -62,7 +62,8 @@ func main() {
 		panic(err)
 	}
 
-	fmt.Println(text)
+	withoutGoEscapes := strings.NewReplacer("\\u003c", "<", "\\u003e", ">", "\\u0026", "&")
+	fmt.Println(withoutGoEscapes.Replace(text))
 }
 `
 
