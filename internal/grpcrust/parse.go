@@ -204,6 +204,7 @@ func (s *Spec) readDeclaration(p *parser) error {
 	case "syntax":
 		return parseSyntax(p)
 	case "package":
+		s.PackageLine = t.line
 		s.Package, err = parsePackage(p)
 
 		return err

@@ -21,7 +21,6 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -78,13 +77,8 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	if count := len(spec.Services); count != 1 {
-		line := 0
-		if count > 1 {
-			line = spec.Services[1].Line
-		}
-
-		return nil, refusal.In(refusal.Proto, fmt.Errorf("the proto document declares %d services, one cell holds one service", count), line)
+	if err := spec.CheckOneService(); err != nil {
+		return nil, err
 	}
 
 	directory, layer, build := goldenpath.DriverDirectory, "driver", cell.driver

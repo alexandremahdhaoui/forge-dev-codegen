@@ -95,7 +95,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	bound, called, err := wire.Bind(layout.Calls, "rpc", surface, program)
 	if err != nil {
-		return nil, manifest, err
+		return nil, manifest, wire.InLayout(err)
 	}
 
 	traits, err := program.Traits(called)
@@ -110,10 +110,17 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	converter := wire.For(program, grpcrust.MessagesIn(c.module, c.spec))
 
+	mistakes := []error{}
+
 	for _, r := range c.service.Rpcs {
 		if err := c.add(&v, r, bound[r.Name], converter); err != nil {
-			return nil, manifest, fmt.Errorf("rpc %s calls %s.%s: %w", r.Name, bound[r.Name].Controller.Name, bound[r.Name].Method.Name, err)
+			wrong := fmt.Errorf("rpc %s calls %s.%s: %w", r.Name, bound[r.Name].Controller.Name, bound[r.Name].Method.Name, err)
+			mistakes = append(mistakes, wire.InLayout(wrong, "calls", r.Name))
 		}
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return nil, manifest, err
 	}
 
 	files, err := c.files("driver", v, converter, wireView{Server: true})
@@ -182,6 +189,10 @@ func (c cell) add(v *driverView, r grpcrust.Rpc, call wire.BoundCall, converter 
 	}
 
 	rpc, err := c.rpc(r, call, converter)
+	if err != nil {
+		return err
+	}
+
 	v.Rpcs = append(v.Rpcs, rpc)
 	v.Decodes = v.Decodes || strings.Contains(rpc.Lines[0], "decoded")
 
@@ -189,7 +200,7 @@ func (c cell) add(v *driverView, r grpcrust.Rpc, call wire.BoundCall, converter 
 		v.Hello = HashConst(r)
 	}
 
-	return err
+	return nil
 }
 
 func (c cell) rpc(r grpcrust.Rpc, call wire.BoundCall, converter *wire.Converter) (rpcView, error) {
