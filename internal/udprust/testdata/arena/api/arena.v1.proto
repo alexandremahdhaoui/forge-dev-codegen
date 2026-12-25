@@ -8,6 +8,7 @@ service Arena {
   rpc Move(Move) returns (Nothing);
   rpc Leave(Nothing) returns (Nothing);
   rpc Count(Count) returns (Nothing);
+  rpc Goodbye(Nothing) returns (Nothing);
 }
 
 message Hello {

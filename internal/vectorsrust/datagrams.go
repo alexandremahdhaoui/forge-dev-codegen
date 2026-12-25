@@ -149,6 +149,10 @@ func (p program) datagramOf(test testView, d driver, v vector) (testView, error)
 		return test, err
 	}
 
+	if isOpen && rpc.Name == d.goodbye {
+		test.Datagram.Sent = append(test.Datagram.Sent, test.Datagram.Sent[len(test.Datagram.Sent)-1])
+	}
+
 	expected = append(expected, answer)
 	if isOpen || opens && len(v.ControllerReply) > 0 {
 		expected = append(expected, d.silentStreams("")...)

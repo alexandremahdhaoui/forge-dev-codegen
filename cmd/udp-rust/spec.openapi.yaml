@@ -33,7 +33,7 @@ components:
         layout:
           type: object
           additionalProperties: true
-          description: The layout of the cell. calls names the controller method behind each rpc, and hello names the rpc that opens a session. Only a driver has these two keys. cell repeats the name of the directory and may be left out.
+          description: The layout of the cell. hello names the rpc that opens a session, and goodbye names the rpc that closes a session. calls names the controller method behind each rpc, and only a driver has this key. cell repeats the name of the directory and may be left out.
         runtime:
           type: object
           additionalProperties: true

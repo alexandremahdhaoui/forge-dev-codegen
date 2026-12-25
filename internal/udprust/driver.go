@@ -17,7 +17,6 @@ package udprust
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
@@ -58,15 +57,23 @@ type eventView struct {
 	Convert string
 }
 
+type goodbyeView struct {
+	Name string
+	Hash string
+	Call string
+}
+
 type driverView struct {
-	Header          string
-	DefaultAddress  string
-	DefaultSessions int
-	Controllers     []controllerView
-	Rpcs            []rpcView
-	Events          []eventView
-	Hello           string
-	Decodes         bool
+	Header           string
+	DefaultAddress   string
+	DefaultSessions  int
+	DefaultMaxIdleMs int
+	Controllers      []controllerView
+	Rpcs             []rpcView
+	Events           []eventView
+	Hello            string
+	Goodbye          *goodbyeView
+	Decodes          bool
 }
 
 func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) {
@@ -86,10 +93,6 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		surface = append(surface, r.Name)
 	}
 
-	if c.hello != "" && !slices.Contains(surface, c.hello) {
-		return nil, manifest, fmt.Errorf("layout.%s names %s, the rpcs are %s", helloKey, c.hello, c.rpcNames())
-	}
-
 	bound, called, err := wire.Bind(layout.Calls, "rpc", surface, program)
 	if err != nil {
 		return nil, manifest, err
@@ -100,7 +103,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		return nil, manifest, err
 	}
 
-	v := driverView{Header: header, DefaultAddress: DefaultAddress, DefaultSessions: DefaultSessions}
+	v := driverView{Header: header, DefaultAddress: DefaultAddress, DefaultSessions: DefaultSessions, DefaultMaxIdleMs: DefaultMaxIdleMs}
 	for _, trait := range traits {
 		v.Controllers = append(v.Controllers, controllerView{Trait: trait, Ident: rustname.Snake(trait)})
 	}
@@ -120,6 +123,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	}
 	if c.hello != "" {
 		config["max_sessions"] = cellmanifest.ConfigField{Type: cellmanifest.FieldTypeInteger, Default: DefaultSessions, Description: "The number of sessions the udp driver holds before it refuses a new one"}
+		config["max_idle_ms"] = cellmanifest.ConfigField{Type: cellmanifest.FieldTypeDuration, Default: DefaultMaxIdleMs, Description: "The time without a valid datagram after which the udp driver ends a session"}
 	}
 
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
@@ -143,6 +147,8 @@ func (c cell) checkForm(r grpcrust.Rpc, method controllers.Method) error {
 		return nil
 	case r.Name == c.hello:
 		return fmt.Errorf("the method gives a stream, and the rpc in layout.%s answers one message", helloKey)
+	case r.Name == c.goodbye:
+		return fmt.Errorf("the method gives a stream, and the rpc in layout.%s ends every stream", goodbyeKey)
 	case c.hello == "":
 		return fmt.Errorf("the method gives a stream, and only an open session receives events, name the rpc that opens a session in layout.%s", helloKey)
 	case answers:
@@ -154,6 +160,17 @@ func (c cell) checkForm(r grpcrust.Rpc, method controllers.Method) error {
 
 func (c cell) add(v *driverView, r grpcrust.Rpc, call wire.BoundCall, converter *wire.Converter) error {
 	if err := c.checkForm(r, call.Method); err != nil {
+		return err
+	}
+
+	if r.Name == c.goodbye {
+		if _, reads := wire.FieldFor(converter.Program, call, SessionField); !reads {
+			return fmt.Errorf("the input of the method has no field %s, so the controller does not learn which session ended", SessionField.Name)
+		}
+
+		argument, err := argumentOf(converter, call, nil, "session_id.to_vec()")
+		v.Goodbye = &goodbyeView{Name: r.Name, Hash: HashConst(r), Call: callOf(call, argument)}
+
 		return err
 	}
 
@@ -194,7 +211,14 @@ func (c cell) rpc(r grpcrust.Rpc, call wire.BoundCall, converter *wire.Converter
 		return rpc, err
 	}
 
-	called := fmt.Sprintf("self.%s.%s(%s).map_err(|error| error_chain(&error))?;", rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, argument)
+	outcome := callOf(call, argument)
+
+	if c.hello != "" && r.Name != c.hello {
+		rpc.Lines = append(rpc.Lines, "let outcome = "+outcome+";", "self.sessions.extend(&frame.session_id);")
+		outcome = "outcome"
+	}
+
+	called := outcome + ".map_err(|error| error_chain(&error))?;"
 
 	if !c.hasFields(r.Response) {
 		rpc.Lines, rpc.Answer = append(rpc.Lines, called), "Ok(None)"
@@ -218,7 +242,7 @@ func (c cell) event(r grpcrust.Rpc, call wire.BoundCall, converter *wire.Convert
 		return event, err
 	}
 
-	event.Call = fmt.Sprintf("self.%s.%s(%s)", rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, argument)
+	event.Call = callOf(call, argument)
 
 	code, err := converter.Answer("event", controllers.Shape{Kind: controllers.Named, Type: call.Method.Stream}, call.Reply, r.Request, faultAt("writing"))
 	if !strings.Contains(code, "event") {
@@ -231,6 +255,10 @@ func (c cell) event(r grpcrust.Rpc, call wire.BoundCall, converter *wire.Convert
 	}
 
 	return event, err
+}
+
+func callOf(call wire.BoundCall, argument string) string {
+	return fmt.Sprintf("self.%s.%s(%s)", rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, argument)
 }
 
 func argumentOf(converter *wire.Converter, call wire.BoundCall, sources []wire.Source, sessionID string) (string, error) {
@@ -270,6 +298,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::net::UdpSocket;
+{{- if .Hello }}
+use tokio::time::MissedTickBehavior;
+{{- end }}
 
 use crate::controller::{ {{- range $i, $c := .Controllers }}{{ if $i }}, {{ end }}{{ $c.Trait }}{{ end -}} };
 
@@ -280,11 +311,17 @@ use zz_generated_wire as wire;
 const PAUSE_AFTER_A_FAILURE: Duration = Duration::from_millis(50);
 const MAX_FAILURES: usize = 100;
 const MAX_CAUSES: usize = 256;
+{{- if .Hello }}
+const TICK_MS: u64 = 1000;
+const TICK: Duration = Duration::from_millis(TICK_MS);
+const TICKS_FOR_THE_NETWORK: u64 = 2;
+{{- end }}
 
 pub struct UdpDriverConfig {
     pub addr: String,
 {{- if .Hello }}
     pub max_sessions: i64,
+    pub max_idle_ms: i64,
 {{- end }}
 }
 
@@ -294,6 +331,7 @@ impl Default for UdpDriverConfig {
             addr: "{{ .DefaultAddress }}".to_string(),
 {{- if .Hello }}
             max_sessions: {{ .DefaultSessions }},
+            max_idle_ms: {{ .DefaultMaxIdleMs }},
 {{- end }}
         }
     }
@@ -332,6 +370,8 @@ pub enum UdpDriverError {
 {{- if .Hello }}
     #[error("binding the udp driver: max_sessions is {max_sessions}, and the smallest value is 1")]
     MaxSessions { max_sessions: i64 },
+    #[error("binding the udp driver: max_idle_ms is {max_idle_ms}, and the smallest value is 1")]
+    MaxIdle { max_idle_ms: i64 },
 {{- end }}
 }
 
@@ -358,6 +398,7 @@ type SessionId = [u8; wire::SESSION_ID_LEN];
 #[derive(Clone, Copy)]
 struct Peer {
     address: SocketAddr,
+    silent_ticks: u64,
 {{- if .Events }}
     hellos: u64,
 {{- end }}
@@ -378,24 +419,54 @@ impl Sessions {
 
         peers.len() < limit || peers.contains_key(session_id)
     }
-{{ if .Events }}
-    fn open(&self, session_id: SessionId, address: SocketAddr) -> Peer {
-        let mut peers = self.peers();
-        let hellos = peers.get(&session_id).map_or(1, |peer| peer.hellos + 1);
-        let peer = Peer { address, hellos };
-        peers.insert(session_id, peer);
 
-        peer
+    fn open(&self, session_id: SessionId, address: SocketAddr{{ if .Events }}, hellos: u64{{ end }}) {
+        let peer = Peer {
+            address,
+            silent_ticks: 0,
+{{- if .Events }}
+            hellos,
+{{- end }}
+        };
+
+        self.peers().insert(session_id, peer);
     }
+{{- if .Events }}
 
     fn address_of(&self, session_id: &SessionId, hellos: u64) -> Option<SocketAddr> {
         self.peers().get(session_id).filter(|peer| peer.hellos == hellos).map(|peer| peer.address)
     }
-{{- else }}
-    fn open(&self, session_id: SessionId, address: SocketAddr) {
-        self.peers().insert(session_id, Peer { address });
+{{- end }}
+{{- if .Goodbye }}
+
+    fn close(&self, session_id: &SessionId) -> bool {
+        self.peers().remove(session_id).is_some()
     }
 {{- end }}
+
+    fn extend(&self, session_id: &SessionId) {
+        if let Some(peer) = self.peers().get_mut(session_id) {
+            peer.silent_ticks = 0;
+        }
+    }
+
+    fn ended_by_a_tick(&self, max_silent_ticks: u64) -> Vec<SessionId> {
+        let mut ended = vec![];
+
+        self.peers().retain(|session_id, peer| {
+            peer.silent_ticks += 1;
+
+            let is_silent = peer.silent_ticks >= max_silent_ticks;
+
+            if is_silent {
+                ended.push(*session_id);
+            }
+
+            !is_silent
+        });
+
+        ended
+    }
 
     fn follow(&self, session_id: &SessionId, address: SocketAddr) -> bool {
         let mut peers = self.peers();
@@ -412,8 +483,6 @@ impl Sessions {
 {{- end }}
 {{- if .Events }}
 
-const PAUSE_BETWEEN_CHECKS: Duration = Duration::from_secs(1);
-
 struct Listener {
     socket: Arc<UdpSocket>,
     sessions: Sessions,
@@ -428,7 +497,7 @@ impl Listener {
         M: prost::Message + 'static,
     {
         std::thread::spawn(move || loop {
-            let received = events.recv_timeout(PAUSE_BETWEEN_CHECKS);
+            let received = events.recv_timeout(TICK);
 
             let Some(address) = self.sessions.address_of(&self.session_id, self.hellos) else {
                 return;
@@ -480,6 +549,7 @@ impl UdpDriver {
     pub async fn bind(&mut self) -> Result<(), UdpDriverError> {
 {{- if .Hello }}
         self.limit()?;
+        self.max_silent_ticks()?;
 {{ end }}
         let socket = UdpSocket::bind(&self.config.addr)
             .await
@@ -524,19 +594,72 @@ impl UdpDriver {
             .filter(|limit| *limit > 0)
             .ok_or(UdpDriverError::MaxSessions { max_sessions })
     }
+
+    fn max_silent_ticks(&self) -> Result<u64, UdpDriverError> {
+        let max_idle_ms = self.config.max_idle_ms;
+
+        u64::try_from(max_idle_ms)
+            .ok()
+            .filter(|time| *time > 0)
+            .map(|time| time.div_ceil(TICK_MS) + TICKS_FOR_THE_NETWORK)
+            .ok_or(UdpDriverError::MaxIdle { max_idle_ms })
+    }
+
+    fn end_silent_sessions(&self, max_silent_ticks: u64) {
+{{- if .Goodbye }}
+        for session_id in self.sessions.ended_by_a_tick(max_silent_ticks) {
+            self.tell_the_end_of(&session_id);
+        }
+{{- else }}
+        self.sessions.ended_by_a_tick(max_silent_ticks);
+{{- end }}
+    }
+{{- end }}
+{{- with .Goodbye }}
+
+    fn tell_the_end_of(&self, session_id: &SessionId) {
+        if let Err(error) = {{ .Call }} {
+            eprintln!("running {{ .Name }} after the end of a session: {}", error_chain(&error));
+        }
+    }
 {{- end }}
 
     pub async fn serve(self) -> Result<(), UdpDriverError> {
         let socket = self.bound()?;
 {{- if .Hello }}
         let limit = self.limit()?;
+        let max_silent_ticks = self.max_silent_ticks()?;
+        let mut ticks = tokio::time::interval(TICK);
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+{{- if .Events }}
+        let mut hellos = 0;
+{{- end }}
 {{- end }}
         let mut buffer = [0u8; wire::MAX_DATAGRAM_LEN + 1];
         let mut failures = 0;
         let mut told = Told::default();
 
         loop {
-            let (length, peer) = match socket.recv_from(&mut buffer).await {
+{{- if .Hello }}
+            tokio::select! {
+                biased;
+                _ = ticks.tick() => self.end_silent_sessions(max_silent_ticks),
+                () = std::future::ready(()) => {}
+            }
+
+            let received = tokio::select! {
+                biased;
+                received = socket.recv_from(&mut buffer) => received,
+                _ = ticks.tick() => {
+                    self.end_silent_sessions(max_silent_ticks);
+
+                    continue;
+                }
+            };
+{{ else }}
+            let received = socket.recv_from(&mut buffer).await;
+{{ end }}
+            let (length, peer) = match received {
                 Ok(received) => received,
                 Err(source) => {
                     failures += 1;
@@ -574,6 +697,16 @@ impl UdpDriver {
 
                 continue;
             }
+{{- with .Goodbye }}
+
+            if frame.hash == wire::{{ .Hash }} {
+                if self.sessions.close(&frame.session_id) {
+                    self.tell_the_end_of(&frame.session_id);
+                }
+
+                continue;
+            }
+{{- end }}
 {{- if .Hello }}
 
             let opens = frame.hash == wire::{{ .Hello }};
@@ -589,20 +722,29 @@ impl UdpDriver {
 
                 continue;
             }
+
+            if frame.hash == wire::HEARTBEAT_HASH {
+                self.sessions.extend(&frame.session_id);
+
+                continue;
+            }
 {{- end }}
 
             match self.answer(&frame) {
                 Err(cause) => told.drop_from(peer, cause),
 {{- if .Hello }}
                 Ok(answer) if opens => {
-                    {{ if .Events }}let opened = {{ end }}self.sessions.open(frame.session_id, peer);
+{{- if .Events }}
+                    hellos += 1;
+{{- end }}
+                    self.sessions.open(frame.session_id, peer{{ if .Events }}, hellos{{ end }});
 
                     if let Some(answer) = answer {
                         send(&socket, &answer, peer).await;
                     }
 {{- if .Events }}
 
-                    self.send_events(&socket, frame.session_id, opened.hellos);
+                    self.send_events(&socket, frame.session_id, hellos);
 {{- end }}
                 }
 {{- end }}

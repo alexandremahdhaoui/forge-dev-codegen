@@ -13,6 +13,10 @@ impl GameController for GameControllerImpl {
         Ok(counts)
     }
 
+    fn end(&self, _input: Listener) -> Result<(), ControllerError> {
+        Ok(())
+    }
+
     fn leave(&self) -> Result<(), ControllerError> {
         Ok(())
     }

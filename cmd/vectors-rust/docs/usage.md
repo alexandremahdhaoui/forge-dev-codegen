@@ -311,6 +311,20 @@ server sends.
 | `expectedError` | nothing |
 | `session: unknown` | nothing |
 
+A vector for the rpc in `layout.goodbye` sends the goodbye twice. The controller
+must run once, so the vector proves that the first goodbye ended the session.
+
+```yaml
+cases:
+  - case: a_goodbye_ends_the_session_once
+    operation: udp_goodbye
+    hello:
+      secret: open
+    input:
+      sessionId: 0123456789abcdef
+    controllerReply: {}
+```
+
 After the datagrams of the vector the test sends a health probe. The driver
 answers the datagrams in their order, so the answer to the probe proves that
 the driver sent nothing before it.

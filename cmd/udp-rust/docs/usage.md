@@ -100,9 +100,82 @@ A driver with `hello` drops every other datagram until the session is open. A
 driver without `hello` knows no sessions and answers every datagram.
 
 The driver keeps the network address of each session. A datagram from a new
-address moves the session to this address. The configuration key `max_sessions`
-limits the number of sessions and is 64 by default. A session stays open until
-the program ends.
+address moves the session to this address, because the session id proves the
+owner. Anybody who knows a session id can use, extend and close the session, so
+a client keeps its session id secret and chooses the id at random.
+
+| Configuration key | Meaning |
+|---|---|
+| `max_sessions` | the number of sessions, 64 by default. A full driver refuses a new session |
+| `max_idle_ms` | the idle time, the time without a valid datagram after which a session ends, 60000 by default |
+
+A datagram is valid when the driver can hand its message to a controller. A
+valid datagram extends the session, even when the controller answers an error.
+A hello extends the session only when its method succeeds. These datagrams never
+extend a session: a hello with a wrong secret, a message that the driver cannot
+read, an unknown function hash and a datagram with another session id.
+
+The driver counts the seconds since the last valid datagram of each session and
+rounds `max_idle_ms` up to whole seconds. A session ends one to two seconds
+later, so a heartbeat of the last moment still arrives. The end of a session frees its place, ends its events and calls the
+method of the goodbye. `max_idle_ms` below 1 is refused at the start.
+
+A load balancer in front of the servers also remembers sessions for a limited
+time. Choose a `max_idle_ms` below the time of the load balancer. A load
+balancer that forgets a session first can send the next datagram to another
+server. The session is unknown to this server, so the server drops the datagram,
+and the client must say hello again.
+
+### Goodbye
+
+`goodbye` names the rpc that closes a session. The key is optional.
+
+```yaml
+layout:
+  hello: Hello
+  goodbye: Goodbye
+  calls:
+    Goodbye:
+      method: Game.end
+```
+
+```yaml
+types:
+  Listener:
+    sessionId: bytes
+controllers:
+  Game:
+    methods:
+      end:
+        input: Listener
+```
+
+The driver calls the method once for each ended session. The driver makes no
+difference between a goodbye of the client and the end after the idle time, so
+the controller deletes its state in one place. The session ends even when the
+method answers an error.
+
+A goodbye gets no answer. A lost goodbye changes nothing, because the idle time
+ends the session. The driver ignores a second goodbye and a goodbye of an
+unknown session.
+
+A program without the key `goodbye` learns about the end of a session only from
+its events: a send into the channel of an ended session fails.
+
+The generator refuses a goodbye without a hello, a goodbye whose messages hold
+fields, and a goodbye whose method does not read `sessionId`.
+
+### Heartbeat
+
+A heartbeat is a datagram that only extends its session. No controller gets
+called, and the driver sends no answer. The proto document needs no line for the
+heartbeat, because the generator adds the rpc `Heartbeat` with an empty message
+to each service with sessions. A client in another language sends the usual
+frame with the function hash of `package.Service/Heartbeat` and no message.
+
+A client without heartbeats keeps working, because each valid datagram extends
+the session. The generator refuses an rpc with the same function hash as the
+heartbeat.
 
 ### Events
 
@@ -118,8 +191,9 @@ controllers:
 
 The driver calls the method once after each successful hello. The driver sends
 each event of the receiver as the request message of the rpc. The events end
-when the receiver ends or when the same session sends a second hello. A second
-hello calls the method again.
+when the receiver ends, when the session ends or when the same session sends a
+second hello. A second hello calls the method again. The driver drops the
+receiver at most one second after the end of the session.
 
 The generator refuses an event without the key `hello` and an event whose reply
 message has a field.
@@ -144,8 +218,21 @@ the socket, and `serve` ends after 100 failures in a row.
 ## Client
 
 The file `src/adapter/arena_client/forge-dev.yaml` makes a client for the
-program whose proto document it names. The cell has no key `calls` and no key
-`hello`.
+program whose proto document it names. The cell has no key `calls`. The keys
+`hello` and `goodbye` name the same rpcs as in the driver of the other program,
+and a client without `hello` sends no heartbeat.
+
+```yaml
+name: arena
+kind: udp
+language: rust
+generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/udp-rust
+proto:
+  specPath: ../../../.forge/spec-cache/arena.v1.proto
+layout:
+  hello: Hello
+  goodbye: Goodbye
+```
 
 The directory `arena_client` gives the port `ArenaClient`, the adapter
 `ArenaUdpClient` and the messages in `src/types/arena_messages`.
@@ -155,6 +242,20 @@ The directory `arena_client` gives the port `ArenaClient`, the adapter
 | `address` | the host and the port of the other program, required |
 | `session_id` | the session id with exactly 16 bytes, required |
 | `timeout_ms` | the time that a method waits for an answer, 2000 by default |
+| `max_idle_ms` | the value of `max_idle_ms` of the server, 60000 by default. Only a client with `hello` has this key |
+
+The client sends heartbeats by itself after a successful hello. A heartbeat
+leaves when the client sent nothing for a third of `max_idle_ms`, which is 20
+seconds by default. A client that sends other messages in this time sends no
+heartbeat. Two heartbeats can get lost, and the session still lives.
+
+Change `max_idle_ms` of the server and of its clients together. A client with a
+longer time than its server sends too few heartbeats and loses a silent session.
+A client with a shorter time only sends more heartbeats than necessary.
+
+The heartbeats end when the client says goodbye and when the program drops the
+client. A silent client does not notice that its server started again. The next
+method with an answer fails after `timeout_ms`, and the program says hello again.
 
 A method returns at once when its reply message has no field. Every failure is
 the variant `Runtime` of `ArenaClientError`, because UDP carries no kind of an

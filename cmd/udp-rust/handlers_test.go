@@ -55,8 +55,8 @@ func TestTheEngineFillsTheUdpRustCellOnly(t *testing.T) {
 func TestTheDirectoryOfTheCellDecidesBetweenAClientAndADriver(t *testing.T) {
 	entry := func(method string) map[string]any { return map[string]any{"method": method} }
 	renamed := map[string]any{"label": "type"}
-	calls := map[string]any{"hello": "Hello", "calls": map[string]any{
-		"Count": entry("Game.count"), "Hello": entry("Session.open"), "Leave": entry("Game.leave"),
+	calls := map[string]any{"hello": "Hello", "goodbye": "Goodbye", "calls": map[string]any{
+		"Count": entry("Game.count"), "Goodbye": entry("Game.end"), "Hello": entry("Session.open"), "Leave": entry("Game.leave"),
 		"Measure": map[string]any{"method": "Game.measure", "request": renamed, "reply": renamed},
 		"Move":    map[string]any{"method": "Game.move", "request": map[string]any{"sender": "sessionId"}},
 	}}
