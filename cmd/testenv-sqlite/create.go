@@ -36,23 +36,9 @@ func Create(ctx context.Context, input engineframework.CreateInput, spec *Spec) 
 }
 
 func createWith(ctx context.Context, input engineframework.CreateInput, spec *Spec, writer testenvsqlite.Writer) (*engineframework.TestEnvArtifact, error) {
-	doc, err := os.ReadFile(resolve(input.RootDir, spec.SpecPath))
+	databases, err := databasesOf(input.RootDir, spec)
 	if err != nil {
-		return nil, fmt.Errorf("reading the controller file at %s: %w", spec.SpecPath, err)
-	}
-
-	var vectors []byte
-
-	if spec.Seed != "" {
-		vectors, err = os.ReadFile(resolve(input.RootDir, spec.Seed))
-		if err != nil {
-			return nil, fmt.Errorf("reading the vectors file at %s: %w", spec.Seed, err)
-		}
-	}
-
-	databases, err := testenvsqlite.Plan(doc, spec.Stores, vectors)
-	if err != nil {
-		return nil, fmt.Errorf("planning the stores of %s: %w", spec.SpecPath, err)
+		return nil, err
 	}
 
 	artifact := &engineframework.TestEnvArtifact{
@@ -81,6 +67,29 @@ func createWith(ctx context.Context, input engineframework.CreateInput, spec *Sp
 	}
 
 	return artifact, nil
+}
+
+func databasesOf(rootDir string, spec *Spec) ([]testenvsqlite.Database, error) {
+	doc, err := os.ReadFile(resolve(rootDir, spec.SpecPath))
+	if err != nil {
+		return nil, fmt.Errorf("reading the controller file at %s: %w", spec.SpecPath, err)
+	}
+
+	var vectors []byte
+
+	if spec.Seed != "" {
+		vectors, err = os.ReadFile(resolve(rootDir, spec.Seed))
+		if err != nil {
+			return nil, fmt.Errorf("reading the vectors file at %s: %w", spec.Seed, err)
+		}
+	}
+
+	databases, err := testenvsqlite.Plan(doc, spec.Stores, vectors)
+	if err != nil {
+		return nil, fmt.Errorf("planning the stores of %s: %w", spec.SpecPath, err)
+	}
+
+	return databases, nil
 }
 
 func pathEnv(spec *Spec, store, upper string) string {
