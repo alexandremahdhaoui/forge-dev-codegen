@@ -25,6 +25,8 @@ use crate::types::memo::Memo;
 use crate::types::title::Title;
 use crate::types::write_ports::WriteChanges;
 
+const SHORTEST_LINE: usize = 8;
+
 #[derive(Clone, Default)]
 pub struct HiddenSecrets(Arc<Vec<String>>);
 
@@ -32,18 +34,27 @@ impl HiddenSecrets {
     pub fn new(secrets: Vec<String>) -> Self {
         let mut texts = Vec::new();
 
-        for secret in secrets.into_iter().filter(|secret| !secret.is_empty()) {
-            let quoted = format!("{secret:?}");
+        for secret in &secrets {
+            let lines = secret.lines().map(str::trim).filter(|line| line.len() >= SHORTEST_LINE);
 
-            texts.push(quoted[1..quoted.len() - 1].to_string());
-            texts.push(printable(&secret));
-            texts.push(secret);
+            for part in [secret.as_str(), secret.trim()].into_iter().chain(lines) {
+                let quoted = format!("{part:?}");
+
+                texts.push(quoted[1..quoted.len() - 1].to_string());
+                texts.push(printable(part));
+                texts.push(part.to_string());
+            }
         }
 
-        texts.sort_by_key(|text| std::cmp::Reverse(text.len()));
+        texts.retain(|text| !text.is_empty());
+        texts.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
         texts.dedup();
 
         Self(Arc::new(texts))
+    }
+
+    pub fn texts(&self) -> Vec<String> {
+        self.0.to_vec()
     }
 
     pub fn in_error(&self, error: &dyn std::error::Error) -> String {
