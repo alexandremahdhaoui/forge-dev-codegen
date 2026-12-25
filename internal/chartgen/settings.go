@@ -136,28 +136,34 @@ func (s setting) variable() string { return "$" + rustname.Snake(s.Name) }
 func (s setting) text() string {
 	switch s.Type {
 	case configgen.TypeBool:
-		return fmt.Sprintf("{{ %s | quote }}", s.read())
+		return s.refuseUnless(`kindIs "bool" %[1]s`, "holds no boolean, write true or false without quotes") +
+			fmt.Sprintf(`{{ %s | quote }}`, s.variable())
 	case configgen.TypeInt:
-		return fmt.Sprintf(
-			`{{ %[1]s := %[2]s }}{{ if and (kindIs "float64" %[1]s) (or (ge %[1]s %[3]d.0) (le %[1]s -%[3]d.0)) }}{{ fail %[4]q }}{{ end }}{{ %[1]s | toJson | trimAll "\"" | quote }}`,
-			s.variable(), s.read(), firstInexactNumber, s.Name+" holds a number that Helm cannot read exactly, so put it in quotes",
-		)
+		return s.refuseUnless(
+			fmt.Sprintf(`and (regexMatch "^-?[0-9]+$" (%%[1]s | toJson | trimAll "\"")) (or (not (kindIs "float64" %%[1]s)) (and (lt %%[1]s %[1]d.0) (gt %%[1]s -%[1]d.0)))`, firstInexactNumber),
+			"holds no whole number, or one from 2^53 on, which needs quotes",
+		) + fmt.Sprintf(`{{ %s | toJson | trimAll "\"" | quote }}`, s.variable())
 	case configgen.TypeList:
-		return fmt.Sprintf(
-			`{{ %[1]s := %[2]s }}{{ range %[1]s }}{{ if or (not (kindIs "string" .)) (eq (toString .) "") (contains "," (toString .)) }}{{ fail %[3]q }}{{ end }}{{ end }}{{ join "," %[1]s%[4]s }}`,
-			s.variable(), s.read(), s.Name+" holds an entry that is no text, is empty or has a comma, put a number in quotes", quotedForKubernetes,
+		return s.refuseUnless(`kindIs "slice" %[1]s`, "holds no list") + fmt.Sprintf(
+			`{{ range %[1]s }}{{ if or (not (kindIs "string" .)) (eq (toString .) "") (contains "," (toString .)) }}{{ fail %[2]q }}{{ end }}{{ end }}{{ join "," %[1]s%[3]s }}`,
+			s.variable(), s.Name+" holds an entry that is no text, is empty or has a comma, put a number in quotes", quotedForKubernetes,
 		)
 	case configgen.TypeMap:
-		return fmt.Sprintf(
-			`{{ %[1]s := list }}{{ range $entryName, $entryValue := %[2]s }}{{ if or (not (kindIs "string" $entryValue)) (contains "," (toString $entryValue)) (contains "," $entryName) (contains "=" $entryName) }}{{ fail %[3]q }}{{ end }}{{ %[1]s = append %[1]s (printf "%%s=%%s" $entryName $entryValue) }}{{ end }}{{ join "," %[1]s%[4]s }}`,
-			s.variable(), s.read(), s.Name+" holds a name with a comma or an equals sign, or a value that is no text or has a comma, put a number in quotes", quotedForKubernetes,
+		return s.refuseUnless(`kindIs "map" %[1]s`, "holds no map") + fmt.Sprintf(
+			`{{ $entries := list }}{{ range $entryName, $entryValue := %[1]s }}{{ if or (not (kindIs "string" $entryValue)) (contains "," (toString $entryValue)) (contains "," $entryName) (contains "=" $entryName) }}{{ fail %[2]q }}{{ end }}{{ $entries = append $entries (printf "%%s=%%s" $entryName $entryValue) }}{{ end }}{{ join "," $entries%[3]s }}`,
+			s.variable(), s.Name+" holds a name with a comma or an equals sign, or a value that is no text or has a comma, put a number in quotes", quotedForKubernetes,
 		)
 	default:
-		return fmt.Sprintf(
-			`{{ %[1]s := %[2]s }}{{ if or (kindIs "float64" %[1]s) (kindIs "bool" %[1]s) }}{{ fail %[3]q }}{{ end }}{{ %[1]s%[4]s }}`,
-			s.variable(), s.read(), s.Name+" holds a number or a boolean without quotes, Helm can change such a value, so put it in quotes", quotedForKubernetes,
-		)
+		return s.readText(`has (kindOf %[1]s) (list "string" "int64")`) + fmt.Sprintf(`{{ %s%s }}`, s.variable(), quotedForKubernetes)
 	}
+}
+
+func (s setting) readText(condition string) string {
+	return s.refuseUnless(condition, "holds no text, a number and a boolean need quotes")
+}
+
+func (s setting) refuseUnless(condition, refusal string) string {
+	return fmt.Sprintf(`{{ %[1]s := %[2]s }}{{ if not (`+condition+`) }}{{ fail %[3]q }}{{ end }}`, s.variable(), s.read(), s.Name+" "+refusal)
 }
 
 func (s setting) conditions(all []setting) ([]string, error) {
@@ -285,11 +291,11 @@ func (s setting) port() string {
 	port, host := address+"_port", address+"_host"
 
 	return fmt.Sprintf(
-		`{{ %s := %s }}`+
+		`%s`+
 			`{{ %s := %s | splitList ":" | last | atoi }}{{ if le %s 0 }}{{ fail %q }}{{ end }}`+
 			`{{ %s := %s | splitList ":" | initial | join ":" }}{{ if or (hasPrefix "127." %s) (eq %s "localhost" "[::1]") }}{{ fail %q }}{{ end }}`+
 			`{{ %s }}`,
-		address, s.read(),
+		s.readText(`kindIs "string" %[1]s`),
 		port, address, port, s.Name+" does not end in an integer port above zero",
 		host, address, host, host, s.Name+" binds a loopback host, so nothing outside the pod reaches it",
 		port,

@@ -72,10 +72,10 @@ in `values.yaml` is lost.
 | carries `x-required-when` | the default or no value | only while the choice holds the value in `equals` |
 | carries `x-secret` | none | from the Kubernetes Secret |
 
-A text such as `1.10` or `no` needs quotes in a values file, because YAML reads
-it as a number or a boolean. Helm refuses such a text without quotes and names
-the setting. A whole number of 2^53 or more needs quotes too, also in a setting
-with `type: integer`.
+Helm refuses a value of another type and names the setting. A text such as `1.10`
+or `no` needs quotes in a values file, because YAML reads it as a number or a
+boolean. A whole number of 2^53 or more needs quotes too, also in a setting with
+`type: integer`. Helm also refuses `null` for a setting that has a default.
 
 A list reaches the program as `a,b` and a map as `team=core,tier=one`. Helm
 refuses an entry with a comma, an empty entry of a list and a number without

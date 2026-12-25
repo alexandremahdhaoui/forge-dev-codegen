@@ -289,6 +289,7 @@ func portRead(key string) string {
 	port, host := "$"+key+"_port", "$"+key+"_host"
 
 	return `{{ $` + key + ` := .Values.` + key + ` }}` +
+		`{{ if not (kindIs "string" $` + key + `) }}{{ fail "` + key + ` holds no text, a number and a boolean need quotes" }}{{ end }}` +
 		`{{ ` + port + ` := $` + key + ` | splitList ":" | last | atoi }}{{ if le ` + port + ` 0 }}{{ fail "` + portRefusal(key) + `" }}{{ end }}` +
 		`{{ ` + host + ` := $` + key + ` | splitList ":" | initial | join ":" }}` +
 		`{{ if or (hasPrefix "127." ` + host + `) (eq ` + host + ` "localhost" "[::1]") }}{{ fail "` + loopbackRefusal(key) + `" }}{{ end }}` +
@@ -297,16 +298,21 @@ func portRead(key string) string {
 
 func textRead(key, read string) string {
 	return `{{ $` + key + ` := ` + read + ` }}` +
-		`{{ if or (kindIs "float64" $` + key + `) (kindIs "bool" $` + key + `) }}` +
-		`{{ fail "` + key + ` holds a number or a boolean without quotes, Helm can change such a value, so put it in quotes" }}{{ end }}` +
+		`{{ if not (has (kindOf $` + key + `) (list "string" "int64")) }}` +
+		`{{ fail "` + key + ` holds no text, a number and a boolean need quotes" }}{{ end }}` +
 		`{{ $` + key + ` | quote | replace "$" "$$" }}`
 }
 
 func numberRead(key string) string {
 	return `{{ $` + key + ` := .Values.` + key + ` }}` +
-		`{{ if and (kindIs "float64" $` + key + `) (or (ge $` + key + ` 9007199254740992.0) (le $` + key + ` -9007199254740992.0)) }}` +
-		`{{ fail "` + key + ` holds a number that Helm cannot read exactly, so put it in quotes" }}{{ end }}` +
+		`{{ if not (and (regexMatch "^-?[0-9]+$" ($` + key + ` | toJson | trimAll "\"")) (or (not (kindIs "float64" $` + key + `)) (and (lt $` + key + ` 9007199254740992.0) (gt $` + key + ` -9007199254740992.0)))) }}` +
+		`{{ fail "` + key + ` holds no whole number, or one from 2^53 on, which needs quotes" }}{{ end }}` +
 		`{{ $` + key + ` | toJson | trimAll "\"" | quote }}`
+}
+
+func switchRead(key string) string {
+	return `{{ $` + key + ` := .Values.` + key + ` }}{{ if not (kindIs "bool" $` + key + `) }}` +
+		`{{ fail "` + key + ` holds no boolean, write true or false without quotes" }}{{ end }}{{ $` + key + ` | quote }}`
 }
 
 func portRefusal(key string) string {
@@ -394,9 +400,9 @@ func TestTheDeploymentEnvNamesEveryPropertyByItsEnvInSortedOrder(t *testing.T) {
 	deployment := files[chartgen.DeploymentFile]
 
 	wantInOrder := []string{
-		"- name: GREETER_NODE_DRIVER_GRPC\n              value: {{ .Values.driver_grpc | quote }}",
-		"- name: GREETER_NODE_DRIVER_REST\n              value: {{ .Values.driver_rest | quote }}",
-		"- name: GREETER_NODE_DRIVER_UDP\n              value: {{ .Values.driver_udp | quote }}",
+		"- name: GREETER_NODE_DRIVER_GRPC\n              value: " + switchRead("driver_grpc"),
+		"- name: GREETER_NODE_DRIVER_REST\n              value: " + switchRead("driver_rest"),
+		"- name: GREETER_NODE_DRIVER_UDP\n              value: " + switchRead("driver_udp"),
 		"- name: GREETER_NODE_GREETING_STORE_MEMORY_CAPACITY\n              value: " + numberRead("greeting_store_memory_capacity"),
 		"- name: GREETER_NODE_GREETING_STORE_SQLITE_PATH\n              value: " + textRead("greeting_store_sqlite_path", ".Values.greeting_store_sqlite_path"),
 		"- name: GREETER_NODE_GRPC_ADDR\n              value: " + textRead("grpc_addr", ".Values.grpc_addr"),

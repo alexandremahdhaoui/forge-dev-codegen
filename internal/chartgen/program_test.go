@@ -297,13 +297,47 @@ func TestATextThatYamlReadsAsANumberOrABooleanIsRefusedByNameAndTheSameTextInQuo
 		}
 
 		out, err := helm(t, generate(t, "arena", handWrittenSpec), text, "template", "arena")
-		if want := key + " holds a number or a boolean without quotes, Helm can change such a value, so put it in quotes"; err == nil || !strings.Contains(out, want) {
+		if want := key + " holds no text, a number and a boolean need quotes"; err == nil || !strings.Contains(out, want) {
 			t.Errorf("%s: %s gives %v, want the refusal %q\n%s", key, value, err, want, out)
 		}
 
 		deployment, _ := rendered(t, handWrittenSpec, "secret_name: arena-secrets\nregion: \""+value+"\"\n")
 		if got := envOf(deployment)["ARENA_REGION"]; got != value {
 			t.Errorf("the text %q in quotes arrives as %q", value, got)
+		}
+	}
+}
+
+func TestAValueOfAnotherKindAndADefaultThatAPersonRemovesAreRefusedByName(t *testing.T) {
+	const (
+		aList = "\n  - a\n  - b\n"
+		aMap  = "\n  a: b\n"
+	)
+
+	for _, test := range []struct{ key, value, want string }{
+		{"timeout", aList, "timeout holds no text"},
+		{"timeout", aMap, "timeout holds no text"},
+		{"timeout", " null\n", "timeout holds no text"},
+		{"capacity", aList, "capacity holds no whole number"},
+		{"capacity", aMap, "capacity holds no whole number"},
+		{"capacity", " null\n", "capacity holds no whole number"},
+		{"capacity", " true\n", "capacity holds no whole number"},
+		{"capacity", " 1.5\n", "capacity holds no whole number"},
+		{"capacity", " many\n", "capacity holds no whole number"},
+		{"verbose", " \"false\"\n", "verbose holds no boolean"},
+		{"verbose", " null\n", "verbose holds no boolean"},
+		{"gameAddr", aList, "gameAddr holds no text"},
+		{"gameAddr", " null\n", "gameAddr holds no text"},
+		{"gameAddr", " 7777\n", "gameAddr holds no text"},
+		{"tags", aMap, "tags holds no list"},
+		{"tags", " a\n", "tags holds no list"},
+		{"tags", " null\n", "tags holds no list"},
+		{"labels", aList, "labels holds no map"},
+		{"labels", " null\n", "labels holds no map"},
+	} {
+		out, err := helm(t, generate(t, "arena", handWrittenSpec), neededValues+test.key+":"+test.value, "template", "arena")
+		if err == nil || !strings.Contains(out, test.want) {
+			t.Errorf("%s:%s gives %v, want the refusal %q\n%s", test.key, test.value, err, test.want, out)
 		}
 	}
 }
@@ -482,7 +516,7 @@ func TestAListAndAMapReachTheProgramOrTheChartNamesTheWrongEntry(t *testing.T) {
 }
 
 func TestAnIntegerReachesTheProgramWithAllItsDigits(t *testing.T) {
-	for value, want := range map[string]string{"30000000": "30000000", `"9007199254740993"`: "9007199254740993", "1.5": "1.5", "many": "many"} {
+	for value, want := range map[string]string{"30000000": "30000000", `"9007199254740993"`: "9007199254740993", "-5": "-5", "9007199254740991": "9007199254740991"} {
 		deployment, _ := rendered(t, handWrittenSpec, neededValues+"capacity: "+value+"\n")
 		if got := envOf(deployment)["ARENA_CAPACITY"]; got != want {
 			t.Errorf("the variable holds %q, want %q", got, want)
@@ -491,7 +525,7 @@ func TestAnIntegerReachesTheProgramWithAllItsDigits(t *testing.T) {
 
 	for _, value := range []string{"9007199254740993", "-9007199254740993"} {
 		out, err := helm(t, generate(t, "arena", handWrittenSpec), neededValues+"capacity: "+value+"\n", "template", "arena")
-		if err == nil || !strings.Contains(out, "capacity holds a number that Helm cannot read exactly, so put it in quotes") {
+		if err == nil || !strings.Contains(out, "capacity holds no whole number, or one from 2^53 on, which needs quotes") {
 			t.Errorf("the number %s without quotes was accepted: %v\n%s", value, err, out)
 		}
 	}
