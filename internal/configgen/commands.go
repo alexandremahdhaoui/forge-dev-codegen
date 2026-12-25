@@ -16,10 +16,12 @@ package configgen
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -115,29 +117,33 @@ func ClosureOfACommand(keys []Key, wanted []string) []string {
 	})
 }
 
-func checkCommands(b Binary) error {
+func checkCommandNames(commands []string) error {
 	taken := map[string]string{}
 
-	for _, command := range b.Commands {
+	for i, command := range commands {
 		pascal := rustname.Pascal(command)
 		if !rustname.IsPascalIdent(pascal) {
-			return fmt.Errorf("reading the Spec schema: x-commands names %q, a command is a name of letters, digits and dashes", command)
+			return refusal.At(fmt.Errorf("reading the Spec schema: x-commands names %q, a command is a name of letters, digits and dashes", command), i)
 		}
 
 		if earlier, known := taken[pascal]; known {
-			return fmt.Errorf("reading the Spec schema: the commands %q and %q give one name", earlier, command)
+			return refusal.At(fmt.Errorf("reading the Spec schema: the commands %q and %q give one name", earlier, command), i)
 		}
 
 		taken[pascal] = command
 	}
 
+	return nil
+}
+
+func checkCommands(b Binary) error {
+	mistakes := []error{}
+
 	for _, key := range b.Config {
-		if err := checkCommandsOf(key, b); err != nil {
-			return fmt.Errorf("mapping key %q: %w", key.Name, err)
-		}
+		mistakes = append(mistakes, atKey(key.Name, checkCommandsOf(key, b)))
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func checkCommandsOf(key Key, b Binary) error {

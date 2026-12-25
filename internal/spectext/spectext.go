@@ -16,13 +16,22 @@ package spectext
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
+
+var documents = map[string]string{
+	"openapiSpec": refusal.OpenAPI,
+	"protoSpec":   refusal.Proto,
+	"wiringSpec":  refusal.Wiring,
+}
 
 func RefuseDirectionChange(input any) error {
 	raw, err := json.Marshal(input)
@@ -35,6 +44,8 @@ func RefuseDirectionChange(input any) error {
 		return fmt.Errorf("reading the texts of the input: %w", err)
 	}
 
+	mistakes := []error{}
+
 	for _, name := range slices.Sorted(maps.Keys(fields)) {
 		value := fields[name]
 
@@ -45,37 +56,36 @@ func RefuseDirectionChange(input any) error {
 			}
 		}
 
-		if err := check(name, value); err != nil {
-			return err
+		mistake := refusal.In(refusal.Config, check(name, value), name)
+		if document, isDocument := documents[name]; isDocument {
+			mistake = refusal.In(document, check(name, value))
 		}
+
+		mistakes = append(mistakes, mistake)
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func check(path string, value any) error {
+	mistakes := []error{}
+
 	switch held := value.(type) {
 	case string:
 		return checkText(path, held)
 	case []any:
 		for i, entry := range held {
-			if err := check(fmt.Sprintf("%s[%d]", path, i), entry); err != nil {
-				return err
-			}
+			mistakes = append(mistakes, refusal.At(check(fmt.Sprintf("%s[%d]", path, i), entry), i))
 		}
 	case map[string]any:
 		for _, name := range slices.Sorted(maps.Keys(held)) {
-			if err := checkText("a key of "+path, name); err != nil {
-				return err
-			}
-
-			if err := check(path+"."+name, held[name]); err != nil {
-				return err
-			}
+			mistakes = append(mistakes,
+				refusal.At(checkText("a key of "+path, name), name),
+				refusal.At(check(path+"."+name, held[name]), name))
 		}
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func checkText(path, text string) error {

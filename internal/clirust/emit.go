@@ -61,7 +61,7 @@ func generate(doc []byte, opts Options) ([]File, error) {
 	}
 
 	if layout.Calls != nil {
-		return nil, fmt.Errorf("reading layout: unknown key \"calls\", each command names its method in the document of the commands")
+		return nil, wire.InLayout(fmt.Errorf("reading layout: unknown key \"calls\", each command names its method in the document of the commands"), "calls")
 	}
 
 	root, err := controllers.RootOf(opts.SrcDir, goldenpath.DriverDirectory)
@@ -83,12 +83,7 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, fmt.Errorf("reading the commands: %w", err)
 	}
 
-	v, err := viewOf(d.spec, program)
-	if err != nil {
-		return nil, fmt.Errorf("reading the commands: %w", err)
-	}
-
-	return emit(v, layout.Cell, withoutSettings(d.tool, d.own))
+	return emit(viewOf(d.spec, program), layout.Cell, withoutSettings(d.tool, d.own))
 }
 
 func emit(v cellView, cell string, tool cellmanifest.Tool) ([]File, error) {

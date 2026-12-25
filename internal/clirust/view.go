@@ -15,6 +15,7 @@
 package clirust
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -97,16 +98,22 @@ func (s *spec) addGeneral(keys []configgen.Key, own []string) ([]string, error) 
 	locating := configgen.Closure(keys, []string{cellmanifest.ConfigFile})
 	listed, named := []string{}, []string{}
 
+	mistakes := []error{}
+
 	for _, c := range s.Commands {
-		for _, name := range c.Arguments {
+		for i, name := range c.Arguments {
 			if slices.Contains(locating, name) {
 				at := slices.IndexFunc(keys, func(k configgen.Key) bool { return k.Name == name })
-
-				return nil, fmt.Errorf("command %q: arguments lists %q, and the path of the config file needs --%s as a flag of the whole tool", c.Name, name, keys[at].Flag)
+				locates := fmt.Errorf("arguments lists %q, and the path of the config file needs --%s as a flag of the whole tool", name, keys[at].Flag)
+				mistakes = append(mistakes, inCommand(c.Name, locates, "arguments", i))
 			}
 		}
 
 		listed = append(listed, c.Listed...)
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return nil, err
 	}
 
 	for _, key := range keys {
@@ -143,13 +150,16 @@ func toolOf(s *spec, description string, keys []configgen.Key, own []string, por
 	}
 
 	tool := cellmanifest.Tool{Name: s.Tool, Description: configgen.OneLine(description), Parameters: s.Properties, General: general}
+	mistakes := []error{}
 
 	for _, c := range s.Commands {
 		shown := c
 		if c.Preview != "" {
 			at := slices.IndexFunc(s.Commands, func(o command) bool { return o.Name == c.Preview })
 			if at == -1 || !s.Commands[at].Method.Changes {
-				return cellmanifest.Tool{}, fmt.Errorf("command %q: preview names %q, which is no command that changes something", c.Name, c.Preview)
+				mistakes = append(mistakes, inCommand(c.Name, fmt.Errorf("preview names %q, which is no command that changes something", c.Preview), "preview"))
+
+				continue
 			}
 
 			shown = s.Commands[at]
@@ -173,7 +183,7 @@ func toolOf(s *spec, description string, keys []configgen.Key, own []string, por
 		tool.Commands = append(tool.Commands, entry)
 	}
 
-	return tool, nil
+	return tool, errors.Join(mistakes...)
 }
 
 func withoutSettings(tool cellmanifest.Tool, own []string) cellmanifest.Tool {
@@ -209,7 +219,7 @@ func (s *spec) checkInput(c command, keys []configgen.Key, program controllers.S
 	return err
 }
 
-func viewOf(s spec, program controllers.Spec) (cellView, error) {
+func viewOf(s spec, program controllers.Spec) cellView {
 	v := cellView{Header: header, Changes: program.Changes()}
 
 	for _, c := range s.Commands {
@@ -222,6 +232,8 @@ func viewOf(s spec, program controllers.Spec) (cellView, error) {
 			Pascal:     rustname.Pascal(c.Name),
 			Controller: "crate::controller::" + c.Controller.Name + "Controller",
 			Method:     c.Method.Ident,
+			Print:      c.Line,
+			List:       c.Method.Answer != nil && c.Method.Answer.Kind == controllers.List,
 			ExitCode:   c.ExitCode,
 		}
 
@@ -229,17 +241,8 @@ func viewOf(s spec, program controllers.Spec) (cellView, error) {
 			view.Input = strings.Join([]string{"crate", "types", t.Snake, t.Name}, "::")
 		}
 
-		if c.Method.Answer != nil {
-			line, err := lineOf(c.Print, *c.Method.Answer, program)
-			if err != nil {
-				return cellView{}, fmt.Errorf("command %q: %w", c.Name, err)
-			}
-
-			view.Print, view.List = line, c.Method.Answer.Kind == controllers.List
-		}
-
 		v.Commands = append(v.Commands, view)
 	}
 
-	return v, nil
+	return v
 }

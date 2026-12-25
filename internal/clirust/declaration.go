@@ -15,6 +15,7 @@
 package clirust
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -62,19 +63,16 @@ func declarationOf(doc []byte, tool, description string, program controllers.Spe
 		return declaration{}, err
 	}
 
-	for _, c := range s.Commands {
-		if c.Preview != "" {
-			continue
-		}
+	d.spec = s
+	mistakes := []error{}
 
-		if err := s.checkInput(c, d.keys, program); err != nil {
-			return declaration{}, fmt.Errorf("command %q: %w", c.Name, err)
+	for _, c := range s.Commands {
+		if c.Preview == "" {
+			mistakes = append(mistakes, inCommand(c.Name, s.checkInput(c, d.keys, program), "calls"))
 		}
 	}
 
-	d.spec = s
-
-	return d, nil
+	return d, errors.Join(mistakes...)
 }
 
 type Declaration struct {
@@ -140,10 +138,6 @@ func (d Declaration) IsAddedByTheGenerator(parameter string) bool {
 func Read(doc []byte, tool string, program controllers.Spec) (Declaration, error) {
 	d, err := declarationOf(doc, tool, "", program)
 	if err != nil {
-		return Declaration{}, err
-	}
-
-	if _, err := viewOf(d.spec, program); err != nil {
 		return Declaration{}, err
 	}
 

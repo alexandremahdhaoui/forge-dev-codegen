@@ -24,6 +24,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -414,7 +415,9 @@ func (w *writer) keys(binary string) ([]configgen.Key, error) {
 		}
 	}
 
-	return all.Keys(binary)
+	keys, err := all.Keys(binary, "settings")
+
+	return keys, refusal.In(refusal.Controllers, err)
 }
 
 func planSettings(p *plan, w *writer) error {

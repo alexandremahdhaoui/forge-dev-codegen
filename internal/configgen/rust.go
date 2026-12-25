@@ -15,11 +15,13 @@
 package configgen
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -76,37 +78,45 @@ func sources(k Key) string {
 
 func (b Binary) CheckRustNames() error {
 	entries := map[string]string{}
+	mistakes := []error{}
 
 	for _, key := range b.Config {
 		if !rustname.IsFieldName(key.Name) {
-			return fmt.Errorf("key %q: the name gives no field of a Rust struct", key.Name)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("key %q: the name gives no field of a Rust struct", key.Name), key.Name))
 		}
 
 		if key.InFile {
 			if earlier, taken := entries[fileEntry(key)]; taken {
-				return fmt.Errorf("key %q: the entry %s of the config file already belongs to key %q", key.Name, fileEntry(key), earlier)
+				mistakes = append(mistakes, refusal.At(fmt.Errorf("key %q: the entry %s of the config file already belongs to key %q", key.Name, fileEntry(key), earlier), key.Name))
 			}
 
 			entries[fileEntry(key)] = key.Name
 		}
 
-		variants := map[string]string{}
-
-		for _, value := range key.Values {
-			variant := rustname.Pascal(value)
-			if !rustname.IsPascalIdent(variant) || variant == "Self" {
-				return fmt.Errorf("key %q: enum value %q gives no Rust variant name", key.Name, value)
-			}
-
-			if earlier, taken := variants[variant]; taken {
-				return fmt.Errorf("key %q: enum values %q and %q both give the Rust variant %s", key.Name, earlier, value, variant)
-			}
-
-			variants[variant] = value
-		}
+		mistakes = append(mistakes, refusal.At(checkVariants(key), key.Name, "enum"))
 	}
 
-	return nil
+	return errors.Join(mistakes...)
+}
+
+func checkVariants(key Key) error {
+	variants := map[string]string{}
+	mistakes := []error{}
+
+	for i, value := range key.Values {
+		variant := rustname.Pascal(value)
+		if !rustname.IsPascalIdent(variant) || variant == "Self" {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("key %q: enum value %q gives no Rust variant name", key.Name, value), i))
+		}
+
+		if earlier, taken := variants[variant]; taken {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("key %q: enum values %q and %q both give the Rust variant %s", key.Name, earlier, value, variant), i))
+		}
+
+		variants[variant] = value
+	}
+
+	return errors.Join(mistakes...)
 }
 
 func rustStruct(k Key) string {

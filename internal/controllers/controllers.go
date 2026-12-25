@@ -31,6 +31,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -113,7 +114,7 @@ func checkPlace(root, cell, parent string) error {
 func Parse(doc []byte) (Spec, error) {
 	s, err := parse(doc)
 	if err != nil {
-		return Spec{}, fmt.Errorf("reading %s: %w", File, err)
+		return Spec{}, refusal.In(refusal.Controllers, fmt.Errorf("reading %s: %w", File, err))
 	}
 
 	return s, nil
