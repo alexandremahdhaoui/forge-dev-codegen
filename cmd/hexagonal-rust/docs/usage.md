@@ -217,10 +217,23 @@ by time.
 
 The memory adapter has the key `capacity` and answers `Full` for a new row above
 its capacity. The sqlite adapter opens the file in its key `path` and creates the
-table, the indexes and the table `audit`. A file that already holds two rows with
+table, the indexes and the table `outbox`. A file that already holds two rows with
 the values of one `one` lookup is refused at the start, and the message names the
 store and the index. The generated program changes no row on its own. A test
 starts with rows through testenv-sqlite.
+
+Each `put`, `update` and `delete` of the sqlite adapter adds one event to the
+table `outbox` in the same transaction. The event says which fields changed and
+never holds a value of a field, except the key of the row:
+
+```json
+{"time":"2026-12-25T18:00:00.101Z","object":"Ticket","objectId":"ticket-1","change":"updated","changedFields":["accountId"]}
+```
+
+`change` is `created`, `updated` or `deleted`. A write that changes no field adds
+no event. No program sends or deletes the events yet, so the table grows. A file of
+an older version keeps its table `audit` with the complete old rows. An operator
+deletes that table by hand.
 
 Several stores and several programs can write to the same sqlite file.
 
@@ -363,7 +376,7 @@ in its `Debug` text, and an error of the store never shows the text.
 
 A row whose secret is not a digest is never found, so an old database opens and
 every old ticket is unknown. The old rows and their plain texts stay in the file
-and in the table `audit` until an operator deletes them. An old row still holds
+and in the old table `audit` until an operator deletes them. An old row still holds
 its other values in a unique index, so a `put` with the same values and another
 key answers `Duplicate`. An operator stops the program and then deletes the old
 rows, or deletes the file and the files with the endings `-wal` and `-shm`.

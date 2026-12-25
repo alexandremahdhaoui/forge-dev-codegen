@@ -88,7 +88,7 @@ func (s *Spec) storeOf(name string, raw json.RawMessage) (Store, error) {
 		return Store{}, fmt.Errorf("the name of a store ends with %s, such as Chat%s", StoreSuffix, StoreSuffix)
 	}
 
-	if table := rustname.Snake(strings.TrimSuffix(name, StoreSuffix)); table == "audit" || strings.HasPrefix(table, "sqlite_") {
+	if table := rustname.Snake(strings.TrimSuffix(name, StoreSuffix)); table == "outbox" || strings.HasPrefix(table, "sqlite_") {
 		return Store{}, fmt.Errorf("table name %q is reserved, rename the store", table)
 	}
 

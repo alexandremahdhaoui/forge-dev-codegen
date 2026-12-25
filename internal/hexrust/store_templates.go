@@ -513,7 +513,7 @@ impl {{ $s.Struct }} {
         .map_err(sql)?;
 {{- end }}
         tx.execute(
-            "INSERT INTO audit (at, table_name, key, op, before, after) VALUES (datetime('now'), '{{ $s.Snake }}', ?1, 'put', ?2, ?3)",
+            "{{ $s.AuditPutSQL }}",
             (&id, &before, &after),
         )
         .map_err(sql)?;
@@ -537,7 +537,7 @@ impl {{ $s.Struct }} {
         tx.execute("DELETE FROM {{ $s.TableSQL }} WHERE {{ $s.KeySQL }} = ?1", [id])
             .map_err(sql)?;
         tx.execute(
-            "INSERT INTO audit (at, table_name, key, op, before, after) VALUES (datetime('now'), '{{ $s.Snake }}', ?1, 'delete', ?2, NULL)",
+            "{{ $s.AuditDeleteSQL }}",
             (id, &before),
         )
         .map_err(sql)?;

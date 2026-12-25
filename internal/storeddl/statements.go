@@ -71,9 +71,7 @@ func StatementsOf(spec controllers.Spec, store controllers.Store) Statements {
 
 	s.PutSQL = "INSERT INTO " + s.TableSQL + " (" + s.KeySQL + ", body) VALUES (?1, ?2) ON CONFLICT(" + s.KeySQL + ") DO UPDATE SET body = excluded.body"
 	s.DeleteSQL = "DELETE FROM " + s.TableSQL + " WHERE " + s.KeySQL + " = ?1"
-
-	audit := "INSERT INTO audit (at, table_name, key, op, before, after) VALUES (datetime('now'), " + Literal(s.Snake) + ", ?1, "
-	s.AuditPutSQL, s.AuditDeleteSQL = audit+"'put', ?2, ?3)", audit+"'delete', ?2, NULL)"
+	s.AuditPutSQL, s.AuditDeleteSQL = AuditPut(store.Prefix()), AuditDelete(store.Prefix())
 
 	return s
 }

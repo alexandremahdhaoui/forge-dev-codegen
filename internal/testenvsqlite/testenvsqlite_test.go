@@ -234,7 +234,7 @@ func TestTheSqliteTableOfALookupByNoPropertyCarriesNoExtraIndex(t *testing.T) {
 
 	want := "CREATE TABLE IF NOT EXISTS \"row\" (\"id\" TEXT PRIMARY KEY, body TEXT NOT NULL);\n" +
 		"CREATE INDEX IF NOT EXISTS \"row_page_by_place\" ON \"row\" (json_extract(body, '$.place'), json_extract(body, '$.startedAt'), \"id\");\n" +
-		"CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);\n"
+		"CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, event TEXT NOT NULL);\n"
 
 	if got := Script(stores[0], nil); got != want {
 		t.Errorf("testenv-sqlite seeds:\n got %q\nwant %q", got, want)
@@ -366,14 +366,14 @@ func TestSeedsRefusesABrokenVectorsFileAndANonObjectReply(t *testing.T) {
 	}
 }
 
-func TestScriptQuotesEveryValueAndWritesOneAuditRowPerSeed(t *testing.T) {
+func TestScriptQuotesEveryValueAndNoSeedWaitsInTheOutbox(t *testing.T) {
 	script := Script(Store{Snake: "greeting", Key: "id"}, []Row{{ID: "a'b", Body: `{"id":"a'b"}`}})
 
 	if !strings.Contains(script, "INSERT INTO \"greeting\" (\"id\", body) VALUES ('a''b', '{\"id\":\"a''b\"}');") {
 		t.Errorf("script:\n%s", script)
 	}
 
-	if !strings.Contains(script, "'greeting', 'a''b', 'seed', NULL,") {
+	if strings.Count(script, "INSERT INTO") != 1 {
 		t.Errorf("script:\n%s", script)
 	}
 }

@@ -169,14 +169,14 @@ fn a_refused_write_that_the_method_ignores_leaves_no_trace_beside_the_saved_writ
     open.put(profile("bob")).unwrap_err();
     transaction.end::<_, TransactionError>(Ok(())).unwrap();
 
-    let audited: i64 = rusqlite::Connection::open(&path)
+    let waiting: i64 = rusqlite::Connection::open(&path)
         .unwrap()
-        .query_row("SELECT count(*) FROM audit", [], |row| row.get(0))
+        .query_row("SELECT count(*) FROM outbox", [], |row| row.get(0))
         .unwrap();
 
     assert_eq!(profiles.get("ada").unwrap(), Some(profile("ada")));
     assert_eq!(profiles.get("bob").unwrap(), None);
-    assert_eq!(audited, 1);
+    assert_eq!(waiting, 1);
 }
 
 fn guests_in_a_full_file(name: &str) -> GuestSqliteStore {

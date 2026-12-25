@@ -77,6 +77,8 @@ type storeView struct {
 	KeyIdent           string
 	KeySQL             string
 	TableSQL           string
+	AuditPutSQL        string
+	AuditDeleteSQL     string
 	RowSQL             string
 	Lookups            []lookupView
 	Columns            []columnView
@@ -136,6 +138,8 @@ func viewOfStore(spec controllers.Spec, store controllers.Store) storeView {
 		KeyIdent:           key.Ident,
 		KeySQL:             rustLiteral(storeddl.Identifier(store.Key)),
 		TableSQL:           rustLiteral(storeddl.Identifier(rustname.Snake(name))),
+		AuditPutSQL:        rustLiteral(storeddl.AuditPut(name)),
+		AuditDeleteSQL:     rustLiteral(storeddl.AuditDelete(name)),
 		Struct:             name + "SqliteStore",
 		ConfigStruct:       name + "SqliteStoreConfig",
 		MemoryStruct:       name + "MemoryStore",

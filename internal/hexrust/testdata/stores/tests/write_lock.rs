@@ -49,7 +49,7 @@ fn voucher() -> Voucher {
 fn while_another_connection_writes(path: &Path, write: impl FnOnce()) {
     let other = rusqlite::Connection::open(path).unwrap();
     other
-        .execute_batch("BEGIN IMMEDIATE; INSERT INTO audit VALUES ('now', 'other', 'other', 'put', NULL, NULL)")
+        .execute_batch("BEGIN IMMEDIATE; INSERT INTO outbox VALUES (hex(randomblob(16)), '{}')")
         .unwrap();
 
     std::thread::scope(|scope| {

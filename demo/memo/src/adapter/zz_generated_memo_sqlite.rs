@@ -24,7 +24,7 @@ use crate::port::memo_store::{MemoStore, MemoStoreError};
 use crate::types::memo::Memo;
 
 const SCHEMA: &str = r#"CREATE TABLE IF NOT EXISTS "memo" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS audit (at TEXT NOT NULL, table_name TEXT NOT NULL, key TEXT NOT NULL, op TEXT NOT NULL, before TEXT, after TEXT);"#;
+CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, event TEXT NOT NULL);"#;
 
 pub struct MemoSqliteStoreConfig {
     pub path: String,
@@ -115,7 +115,7 @@ impl MemoSqliteStore {
         )
         .map_err(sql)?;
         tx.execute(
-            "INSERT INTO audit (at, table_name, key, op, before, after) VALUES (datetime('now'), 'memo', ?1, 'put', ?2, ?3)",
+            "INSERT INTO outbox (id, event) SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89AB', 1 + (random() & 3), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))), json_object('time', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'object', 'Memo', 'objectId', ?1, 'change', iif(?2 IS NULL, 'created', 'updated'), 'changedFields', json(names)) FROM (SELECT json_group_array(key) AS names FROM (SELECT key FROM (SELECT key, value FROM json_each(?2) WHERE value IS NOT NULL EXCEPT SELECT key, value FROM json_each(?3) WHERE value IS NOT NULL) UNION SELECT key FROM (SELECT key, value FROM json_each(?3) WHERE value IS NOT NULL EXCEPT SELECT key, value FROM json_each(?2) WHERE value IS NOT NULL) ORDER BY key)) WHERE names <> '[]'",
             (&id, &before, &after),
         )
         .map_err(sql)?;
@@ -139,7 +139,7 @@ impl MemoSqliteStore {
         tx.execute("DELETE FROM \"memo\" WHERE \"id\" = ?1", [id])
             .map_err(sql)?;
         tx.execute(
-            "INSERT INTO audit (at, table_name, key, op, before, after) VALUES (datetime('now'), 'memo', ?1, 'delete', ?2, NULL)",
+            "INSERT INTO outbox (id, event) SELECT lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89AB', 1 + (random() & 3), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))), json_object('time', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'object', 'Memo', 'objectId', ?1, 'change', 'deleted', 'changedFields', json(names)) FROM (SELECT json_group_array(key) AS names FROM (SELECT key FROM (SELECT key, value FROM json_each(?2) WHERE value IS NOT NULL EXCEPT SELECT key, value FROM json_each(NULL) WHERE value IS NOT NULL) UNION SELECT key FROM (SELECT key, value FROM json_each(NULL) WHERE value IS NOT NULL EXCEPT SELECT key, value FROM json_each(?2) WHERE value IS NOT NULL) ORDER BY key)) WHERE names <> '[]'",
             (id, &before),
         )
         .map_err(sql)?;

@@ -27,7 +27,7 @@ func whileAnotherConnectionWrites(t *testing.T, path string, write func() error)
 
 	other := otherProgram(t, path)
 	run(t, other, "BEGIN IMMEDIATE")
-	run(t, other, "INSERT INTO audit VALUES ('now', 'other', 'other', 'put', NULL, NULL)")
+	run(t, other, "INSERT INTO outbox VALUES (hex(randomblob(16)), '{}')")
 
 	saved := make(chan error, 1)
 
