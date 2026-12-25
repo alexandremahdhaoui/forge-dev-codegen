@@ -184,13 +184,38 @@ a_misspelled_place:
     stdout: "{memoDri}/a"
 `
 
-	root := programtest.CopyFiles(t, "../../demo/memo", "Cargo.toml", "controllers.yaml", "src/driver/cli/cli.yaml", "src/driver/cli/forge-dev.yaml", "zz_generated_config_spec.yaml")
-	programtest.Write(t, root, "e2e/cases.yaml", wrongCases)
+	root := programtest.CopyFiles(t, "../../demo/memo", "Cargo.toml", "controllers.yaml", "e2e/cases.yaml", "e2e/forge-dev.yaml", "src/driver/cli/cli.yaml", "src/driver/cli/forge-dev.yaml", "zz_generated_config_spec.yaml")
 
-	checkRefusals(t, inputOf(t, "memo", filepath.Join(root, "e2e"), "cases.yaml"), "",
+	unsaved := inputOf(t, "memo", filepath.Join(root, "e2e"), "cases.yaml")
+	unsaved.WiringSpec = wrongCases
+
+	checkRefusals(t, unsaved, "",
 		`wiring:5: case "an_unknown_flag": run holds "--colour", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
 		`wiring:12: unknown key "exits", the keys are exit, files, modes, stderr, stdout`,
 		`wiring:17: case "a_misspelled_place": "{memoDri}/a" holds {memoDri}, which is no place, the places are {homeDir}, {memoDir}, {stateDir}`,
+	)
+}
+
+func TestAnUnsavedChangeOfTheCasesGivesTheCasesOfTheNewText(t *testing.T) {
+	input := inputOf(t, "memo", demo, "cases.yaml")
+	input.WiringSpec += "\na_case_that_nobody_saved:\n  run:\n    - show\n"
+
+	out, err := NewHandlers().Generate(context.Background(), input)
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	if len(out.Files) != 1 || !strings.Contains(out.Files[0].Content, "a_case_that_nobody_saved") {
+		t.Fatalf("the unsaved case is missing in the answer: %+v", out.Refusals)
+	}
+}
+
+func TestCasesInAnotherFileAreRefusedInTheConfigOfTheCell(t *testing.T) {
+	root := programtest.CopyFiles(t, "../../demo/memo", "Cargo.toml", "controllers.yaml", "e2e/cases.yaml", "e2e/forge-dev.yaml", "src/driver/cli/cli.yaml", "src/driver/cli/forge-dev.yaml", "zz_generated_config_spec.yaml")
+	programtest.Change(t, root, "e2e/forge-dev.yaml", "./cases.yaml", "./other.yaml")
+
+	checkRefusals(t, inputOf(t, "memo", filepath.Join(root, "e2e"), "cases.yaml"), "name: memo\nwiring:\n  specPath: ./other.yaml\n",
+		`config:3: reading the cases: wiring.specPath names ./other.yaml, and the coverage linter reads only e2e/cases.yaml, so name this file`,
 	)
 }
 

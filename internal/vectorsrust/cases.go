@@ -26,6 +26,8 @@ import (
 	"text/template"
 	"unicode/utf8"
 
+	"sigs.k8s.io/yaml"
+
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
@@ -100,8 +102,8 @@ func GenerateCases(doc []byte, opts Options) (File, error) {
 		return File{}, fmt.Errorf("reading the driver for commands: %s/%s declares no commands, its forge-dev.yaml needs kind: cli and wiring.specPath", goldenpath.DriverDirectory, commandCell)
 	}
 
-	if held, err := os.ReadFile(filepath.Join(crateDir, vectorcase.Path)); err != nil || !bytes.Equal(held, doc) {
-		return File{}, refusal.In(refusal.Config, fmt.Errorf("reading the cases: wiring.specPath names another file than %s, and the coverage linter reads only this file", vectorcase.Path), "wiring", "specPath")
+	if err := checkPathOfTheCases(opts.SrcDir); err != nil {
+		return File{}, err
 	}
 
 	cases, err := vectorcase.Read(doc, tool)
@@ -135,6 +137,31 @@ func GenerateCases(doc []byte, opts Options) (File, error) {
 	}
 
 	return File{Path: CasesFile, Content: out.String()}, nil
+}
+
+func checkPathOfTheCases(srcDir string) error {
+	directory, err := filepath.Abs(srcDir)
+	if err != nil {
+		return fmt.Errorf("resolving %q: %w", srcDir, err)
+	}
+
+	source, err := os.ReadFile(filepath.Join(directory, cellConfigFile))
+	if err != nil {
+		return fmt.Errorf("reading the path of the cases: %w", err)
+	}
+
+	var config struct {
+		Wiring specPath `json:"wiring"`
+	}
+	if err := yaml.Unmarshal(source, &config); err != nil {
+		return fmt.Errorf("parsing %s: %w", cellConfigFile, err)
+	}
+
+	if filepath.Join(directory, config.Wiring.SpecPath) == filepath.Join(filepath.Dir(directory), vectorcase.Path) {
+		return nil
+	}
+
+	return refusal.In(refusal.Config, fmt.Errorf("reading the cases: wiring.specPath names %s, and the coverage linter reads only %s, so name this file", config.Wiring.SpecPath, vectorcase.Path), "wiring", "specPath")
 }
 
 func casePlacesOf(tool clirust.Declaration) (places []casePlace, stateDir string) {
