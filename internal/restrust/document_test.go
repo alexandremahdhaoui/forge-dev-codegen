@@ -19,7 +19,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yamltest"
 )
 
@@ -65,7 +65,7 @@ func refuses(t *testing.T, content string, cases map[string]refusal) {
 
 	for what, tc := range cases {
 		t.Run(what, func(t *testing.T) {
-			_, err := restrust.Parse([]byte(changed(t, content, tc.at, tc.to)))
+			_, err := restapi.Parse([]byte(changed(t, content, tc.at, tc.to)))
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("wanted the refusal\n%s\ngot\n%v", tc.want, err)
 			}
@@ -109,7 +109,7 @@ func TestARuleOfASchemaThatTheEngineDoesNotCheckIsRefusedByName(t *testing.T) {
 func TestAnAnnotationOfASchemaIsAccepted(t *testing.T) {
 	described := changed(t, document(t, "players"), player+" id", "type: string\nformat: uuid\ntitle: Id\ndescription: The id\nexample: a\nexamples:\n  - a\ndeprecated: true\nx-order: 1")
 
-	if _, err := restrust.Parse([]byte(described)); err != nil {
+	if _, err := restapi.Parse([]byte(described)); err != nil {
 		t.Fatalf("an annotation was refused: %v", err)
 	}
 }
@@ -161,7 +161,7 @@ func TestABoundThatNoCheckReachesIsRefusedByName(t *testing.T) {
 func TestAPatternOfASchemaThatNoRequestCarriesDescribesTheTextAndIsAccepted(t *testing.T) {
 	described := changed(t, document(t, "notes"), schemas+" FoundNote properties noteId pattern", `"^[a-z]+$"`)
 
-	if _, err := restrust.Parse([]byte(described)); err != nil {
+	if _, err := restapi.Parse([]byte(described)); err != nil {
 		t.Fatalf("a pattern on a response was refused: %v", err)
 	}
 }
@@ -169,7 +169,7 @@ func TestAPatternOfASchemaThatNoRequestCarriesDescribesTheTextAndIsAccepted(t *t
 func TestASchemaThatHoldsItselfAndDeclaresNoBoundIsAccepted(t *testing.T) {
 	recursive := changed(t, document(t, "players"), schemas+" Place properties inside", "type: array\nitems:\n  "+refPlace)
 
-	if _, err := restrust.Parse([]byte(recursive)); err != nil {
+	if _, err := restapi.Parse([]byte(recursive)); err != nil {
 		t.Fatalf("a schema that holds itself was refused: %v", err)
 	}
 }
@@ -206,7 +206,7 @@ func TestAPatternThatRustCannotRunLikeJavaScriptIsRefusedByNameAtGeneration(t *t
 		`a**`:          "invalid nested repetition operator",
 		`a{1001}`:      "invalid repeat count",
 	} {
-		_, err := restrust.Parse([]byte(changed(t, content, player+" alias pattern", "'"+pattern+"'")))
+		_, err := restapi.Parse([]byte(changed(t, content, player+" alias pattern", "'"+pattern+"'")))
 		if err == nil || !strings.HasPrefix(err.Error(), `reading property "alias" of schema "Player": pattern `) || !strings.Contains(err.Error(), reason) {
 			t.Errorf("the pattern %s was not refused for %q: %v", pattern, reason, err)
 		}
@@ -282,7 +282,7 @@ func TestAnOperationThatTheServerCannotAnswerIsRefusedByName(t *testing.T) {
 		"a pattern with a bare property":     {text + " pattern", `'\pL'`, `the escape \p without a name in braces`},
 	})
 
-	if _, err := restrust.Parse([]byte(changed(t, content, "paths", ""))); err == nil || !strings.Contains(err.Error(), "reading the OpenAPI paths: there are none") {
+	if _, err := restapi.Parse([]byte(changed(t, content, "paths", ""))); err == nil || !strings.Contains(err.Error(), "reading the OpenAPI paths: there are none") {
 		t.Errorf("a document without the key paths gives %v", err)
 	}
 }
@@ -290,11 +290,11 @@ func TestAnOperationThatTheServerCannotAnswerIsRefusedByName(t *testing.T) {
 func TestASecondDocumentIsRefused(t *testing.T) {
 	const minimal = "paths:\n  /a:\n    get:\n      operationId: getA\n      responses:\n        \"204\":\n          description: Done\n"
 
-	if _, err := restrust.Parse([]byte(minimal)); err != nil {
+	if _, err := restapi.Parse([]byte(minimal)); err != nil {
 		t.Fatalf("one document is refused: %v", err)
 	}
 
-	if _, err := restrust.Parse([]byte(minimal + "---\nplant: true\n")); err == nil || !strings.Contains(err.Error(), "the file holds a second document after ---") {
+	if _, err := restapi.Parse([]byte(minimal + "---\nplant: true\n")); err == nil || !strings.Contains(err.Error(), "the file holds a second document after ---") {
 		t.Fatalf("a second document gives %v", err)
 	}
 }

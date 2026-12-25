@@ -37,7 +37,7 @@ var packagesOfTheGenerators = []string{
 	"cmd/lsp-rust", "cmd/reconciler-go", "cmd/rest-rust", "cmd/tui-rust", "cmd/udp-rust", "cmd/vectors-rust",
 	"internal/authzgen", "internal/chartgen", "internal/cligo", "internal/clippylist", "internal/clirust", "internal/commands", "internal/configgen",
 	"internal/controllers", "internal/gomodule", "internal/grpcrust", "internal/hexgo", "internal/hexrust", "internal/labelkeys", "internal/lsprust",
-	"internal/portkinds", "internal/reconcilergo", "internal/reconcilers", "internal/restrust", "internal/restspec", "internal/spectext", "internal/surface", "internal/tuirust",
+	"internal/portkinds", "internal/reconcilergo", "internal/reconcilers", "internal/restapi", "internal/restrust", "internal/restspec", "internal/spectext", "internal/surface", "internal/tuirust",
 	"internal/udprust", "internal/vectorcase", "internal/vectorsrust", "internal/wire", "pkg/cellmanifest",
 }
 

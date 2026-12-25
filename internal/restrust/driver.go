@@ -22,6 +22,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -110,7 +111,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	converter := wire.For(program, c.messages)
 
-	checks := &checkWriter{fieldsByType: c.spec.fieldsByType()}
+	checks := &checkWriter{fieldsByType: c.spec.FieldsByType()}
 
 	mistakes := []error{}
 
@@ -180,7 +181,7 @@ func (c cell) driverFiles(v driverView, called []string, converter *wire.Convert
 	return []File{{Path: modFile, Content: module}, {Path: wireFile, Content: wires}}, manifest, nil
 }
 
-func checkForm(op Operation, call wire.BoundCall) error {
+func checkForm(op restapi.Operation, call wire.BoundCall) error {
 	switch method := call.Method; {
 	case method.Changes:
 		return fmt.Errorf("the method changes something, and only a command can show the changes and ask")
@@ -189,9 +190,9 @@ func checkForm(op Operation, call wire.BoundCall) error {
 	case op.Auth && !method.Subject:
 		return fmt.Errorf("the operation has x-auth, and the method takes no subject, add subject: true to the method")
 	case op.Stream && method.Stream == "":
-		return fmt.Errorf("the operation answers %s, and the method has no stream", eventStreamContent)
+		return fmt.Errorf("the operation answers %s, and the method has no stream", restapi.EventStream)
 	case !op.Stream && method.Stream != "":
-		return fmt.Errorf("the method gives a stream, and the operation does not answer %s", eventStreamContent)
+		return fmt.Errorf("the method gives a stream, and the operation does not answer %s", restapi.EventStream)
 	case op.Response != "" && method.Answer == nil && method.Stream == "":
 		return fmt.Errorf("the operation answers %s, and the method has no answer", op.Response)
 	case op.Response == "":
@@ -201,7 +202,7 @@ func checkForm(op Operation, call wire.BoundCall) error {
 	}
 }
 
-func (c cell) route(v *driverView, op Operation, call wire.BoundCall, converter *wire.Converter, checks *checkWriter) (routeView, error) {
+func (c cell) route(v *driverView, op restapi.Operation, call wire.BoundCall, converter *wire.Converter, checks *checkWriter) (routeView, error) {
 	if err := checkForm(op, call); err != nil {
 		return routeView{}, err
 	}
@@ -242,7 +243,7 @@ func (c cell) route(v *driverView, op Operation, call wire.BoundCall, converter 
 	return route, v.answer(op, call, converter, &route)
 }
 
-func (v *driverView) read(op Operation, invalid string, route *routeView, fieldsByType map[string][]Field) []string {
+func (v *driverView) read(op restapi.Operation, invalid string, route *routeView, fieldsByType map[string][]restapi.Field) []string {
 	lines := []string{}
 	extractors := []string{"State(state): State<HttpState>"}
 
@@ -284,7 +285,7 @@ func (v *driverView) read(op Operation, invalid string, route *routeView, fields
 	}
 
 	if op.Body != "" {
-		v.WireImports = append(v.WireImports, wireName(op.Body))
+		v.WireImports = append(v.WireImports, restapi.WireName(op.Body))
 		extractors = append(extractors, "body: Result<Json<serde_json::Value>, JsonRejection>")
 		lines = append(lines, readsBody(op.Body, invalid))
 		v.needBody(op.Body, fieldsByType)
@@ -295,7 +296,7 @@ func (v *driverView) read(op Operation, invalid string, route *routeView, fields
 	return lines
 }
 
-func (v *driverView) queryLine(q QueryParam, invalid string) string {
+func (v *driverView) queryLine(q restapi.QueryParam, invalid string) string {
 	name, line := fmt.Sprintf("%q", q.Name), ""
 
 	switch {
@@ -323,28 +324,28 @@ func local(ident string) string {
 	return ident
 }
 
-func (w *checkWriter) linesOf(op Operation) []string {
+func (w *checkWriter) linesOf(op restapi.Operation) []string {
 	lines := []string{}
 
 	for _, p := range op.Params {
-		lines = append(lines, w.value(fieldType{Kind: p.Kind, Bounds: p.Bounds}, false, local(p.Ident), p.Name, nil)...)
+		lines = append(lines, w.value(restapi.FieldType{Kind: p.Kind, Bounds: p.Bounds}, false, local(p.Ident), p.Name, nil)...)
 	}
 
 	for _, q := range op.Query {
-		lines = append(lines, w.value(fieldType{Kind: q.Kind, Bounds: q.Bounds}, !q.Required, local(q.Ident), q.Name, nil)...)
+		lines = append(lines, w.value(restapi.FieldType{Kind: q.Kind, Bounds: q.Bounds}, !q.Required, local(q.Ident), q.Name, nil)...)
 	}
 
 	return append(lines, w.fields(op.Body, "body", "", nil)...)
 }
 
-func (c cell) argumentsOf(v *driverView, op Operation, call wire.BoundCall, converter *wire.Converter, invalid string) ([]string, error) {
+func (c cell) argumentsOf(v *driverView, op restapi.Operation, call wire.BoundCall, converter *wire.Converter, invalid string) ([]string, error) {
 	arguments := []string{}
 	if call.Method.Subject {
 		arguments = append(arguments, "subject")
 	}
 
 	sources, err := c.spec.Sources(op, func(what, ident string) string {
-		if what == InBody {
+		if what == restapi.InBody {
 			return "body." + ident
 		}
 
@@ -370,8 +371,8 @@ func (c cell) argumentsOf(v *driverView, op Operation, call wire.BoundCall, conv
 	return arguments, err
 }
 
-func (v *driverView) answer(op Operation, call wire.BoundCall, converter *wire.Converter, route *routeView) error {
-	target := wireName(op.Response)
+func (v *driverView) answer(op restapi.Operation, call wire.BoundCall, converter *wire.Converter, route *routeView) error {
+	target := restapi.WireName(op.Response)
 	v.WireImports = append(v.WireImports, target)
 
 	expr, shape := "event", controllers.Shape{Kind: controllers.Named, Type: call.Method.Stream}
