@@ -126,15 +126,17 @@ func inWords(names []string) string {
 	return strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
-func SpecFileFault(file string) string {
-	at := slices.IndexFunc(SpecFiles, func(place string) bool { return path.Base(place) == path.Base(file) })
-	if at == -1 || SpecFiles[at] == file {
+func SpecFileFault(file string) string { return faultOfASpecFile(file, SpecFiles, "Cargo.toml") }
+
+func faultOfASpecFile(file string, places []string, manifest string) string {
+	at := slices.IndexFunc(places, func(place string) bool { return path.Base(place) == path.Base(file) })
+	if at == -1 || places[at] == file {
 		return ""
 	}
 
-	place := SpecFiles[at]
+	place := places[at]
 	if path.Dir(place) == "." {
-		place += " beside Cargo.toml"
+		place += " beside " + manifest
 	}
 
 	return fmt.Sprintf("%s is in the wrong place, move the file to %s", file, place)

@@ -669,6 +669,38 @@ test:
           --remount-ro /home --remount-ro /root --remount-ro /mnt --remount-ro /run --remount-ro /dev
           --chdir /tmp /tmp/target/examples/cases
 
+  - name: demo-desk
+    runner: forge://generic-test-runner
+    spec:
+      command: go
+      args:
+        - -C
+        - demo/desk
+        - test
+        - -race
+        - ./...
+      env:
+        GOWORK: "off"
+
+  - name: demo-desk-goldenpath
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/goldenpath-lint
+    spec:
+      rootDir: demo/desk
+      layout: go
+
+  - name: demo-desk-lint
+    runner: forge://generic-test-runner
+    spec:
+      command: go
+      args:
+        - -C
+        - demo/desk
+        - run
+        - github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.6.0
+        - run
+      env:
+        GOWORK: "off"
+
   - name: demo-parking
     runner: forge://generic-test-runner
     spec:
@@ -713,6 +745,12 @@ test:
         - ./...
       env:
         GOWORK: "off"
+
+  - name: demo-website-goldenpath
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/goldenpath-lint
+    spec:
+      rootDir: demo/website
+      layout: go
 
   - name: demo-website-lint
     runner: forge://generic-test-runner
