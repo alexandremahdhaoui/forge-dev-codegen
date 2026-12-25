@@ -195,6 +195,32 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 		}
 	}
 
+	run := func(arguments ...string) (string, int) {
+		command := exec.Command(program, arguments...)
+		command.Env = []string{"HOME=" + root, "MENU_MENU_DIR=" + root}
+		out, _ := command.CombinedOutput()
+
+		return string(out), command.ProcessState.ExitCode()
+	}
+
+	if out, code := run("lsp", "--handles", ""); code != 1 || !strings.Contains(out, "the value is empty") {
+		t.Errorf("wanted a refusal of the empty path, got %q and the exit code %d", out, code)
+	}
+
+	programtest.Write(t, root, "menu.yaml", "dishes:\n  soup: {}\n")
+
+	if out, code := run("check", root); code != 0 || out != "" {
+		t.Errorf("a correct project prints nothing, got %q and the exit code %d", out, code)
+	}
+
+	programtest.Write(t, root, "menu.yaml", "dishes:\n  soup:\n    minuts: 20\n  caviar: {}\n")
+
+	wanted := root + "/menu.yaml:3:5: the key \"minuts\" is unknown, the keys are course, hot, minutes, write minutes\n" +
+		root + "/menu.yaml:4:3: caviar has no price\n"
+	if out, code := run("check", root); code != 1 || out != wanted {
+		t.Errorf("wanted both findings, got %q and the exit code %d", out, code)
+	}
+
 	e := openEditor(t, program, root)
 	e.opens("menu.yaml", "dishes:\n  soup:\n    minutes: many\n  caviar: {}\n",
 		"the value many is no integer, write a number without quotes, such as 1", "caviar has no price")

@@ -85,6 +85,20 @@ const CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "check_joins_the_findings_of_the_schema_and_of_the_tool",
+        after: None,
+        files: &[("menuDir/menu.yaml", b"dishes:\n  soup:\n    minuts: 20\n  caviar: {}\n")],
+        run: &["check", "{menuDir}"],
+        stdin: "",
+        stdout: "{menuDir}/menu.yaml:3:5: the key \"minuts\" is unknown, the keys are course, hot, minutes, write minutes\n{menuDir}/menu.yaml:4:3: caviar has no price\n",
+        stderr: "",
+        exit: 1,
+        changed: &[],
+        modes: &[],
+        editor: &[
+        ],
+    },
+    Case {
         name: "the_server_names_the_reason_when_the_editor_disappears",
         after: None,
         files: &[],

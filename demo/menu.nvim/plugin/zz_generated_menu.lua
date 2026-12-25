@@ -14,17 +14,20 @@ local type_of_kind = {
 }
 
 local function type_of_file(path, buffer)
-  if not buffer then return end
+  if not buffer or path == '' then return end
   local known = vim.filetype.match({ contents = vim.api.nvim_buf_get_lines(buffer, 0, -1, false) })
   return known or type_of_kind[vim.trim(ask_for_kind(path):wait().stdout)]
 end
 
-vim.filetype.add({ pattern = { ['.*'] = { type_of_file, { priority = -math.huge } } } })
+local every_path_for_this_tool = '[%s%Smenu]*'
+vim.filetype.add({ pattern = { [every_path_for_this_tool] = { type_of_file, { priority = -math.huge } } } })
 
 vim.lsp.config('menu', {
   cmd = { 'menu', 'lsp' },
   root_dir = function(buffer, start)
-    ask_for_kind(vim.api.nvim_buf_get_name(buffer), vim.schedule_wrap(function(answer)
+    local path = vim.api.nvim_buf_get_name(buffer)
+    if path == '' then return end
+    ask_for_kind(path, vim.schedule_wrap(function(answer)
       if answer.code == 0 then
         start()
       elseif answer.stderr ~= '' then

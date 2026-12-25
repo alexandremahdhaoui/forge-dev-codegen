@@ -241,6 +241,10 @@ impl MenuFile {
         let file: Self =
             serde_saphyr::from_str_with_options(&text, options).map_err(refuse_text)?;
 
+        if file.handles.as_ref().is_some_and(String::is_empty) {
+            return Err(refuse("entry \"handles\": the value is empty".to_string()));
+        }
+
         if file.menu_dir.as_ref().is_some_and(String::is_empty) {
             return Err(refuse("entry \"menuDir\": the value is empty".to_string()));
         }
@@ -366,7 +370,7 @@ impl MenuLspConfig {
             variable: "MENU_HANDLES",
             argument: false,
         };
-        let raw_handles: Option<String> = from_handles.read(&flags)?
+        let raw_handles: Option<String> = from_handles.read_filled(&flags)?
             .or_else(|| file.handles.clone());
         let raw_handles = match raw_handles {
             Some(v) => v,
