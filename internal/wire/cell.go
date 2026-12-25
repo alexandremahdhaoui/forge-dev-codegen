@@ -120,6 +120,14 @@ func (c *Converter) Argument(sources []Source, call BoundCall, fault func(place 
 	return "", nil
 }
 
+func (b BoundCall) RefuseReply(because string) error {
+	if len(b.Reply) == 0 {
+		return nil
+	}
+
+	return refusal.At(fmt.Errorf("reply maps a field, and %s, remove reply", because), "reply")
+}
+
 func (c *Converter) Answer(expr string, answer controllers.Shape, reply map[string]string, message string, fault func(place string) string) (string, error) {
 	if answer.Kind == controllers.Boolean {
 		return "", fmt.Errorf("the method answers boolean, and this driver needs an answer with fields, answer a name below types")

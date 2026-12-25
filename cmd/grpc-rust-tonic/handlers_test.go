@@ -119,10 +119,26 @@ layout:
       method: Account.refuse
 `
 
+	const replyWithoutEffect = `
+layout:
+  calls:
+    Refuse:
+      method: Account.refuse
+      reply:
+        reason: reason
+    Close:
+      method: Account.closeAll
+      reply:
+        accountId: reason
+`
+
 	for name, test := range map[string]struct {
 		proto, config string
 		want          []string
 	}{
+		"a mapping for a reply without a field": {rightProto, replyWithoutEffect, []string{
+			`config:6: reply maps a field, and the message Nothing has no field, remove reply`,
+		}},
 		"two messages and two rpcs": {wrongProto, "", []string{
 			`proto:7: reading message "Refusal": field "reason" has field number 0, proto3 field numbers start at 1`,
 			`proto:8: reading message "Refusal": field "mood" references undefined message "Mood"`,

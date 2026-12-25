@@ -102,10 +102,31 @@ layout:
       method: Game.leave
 `
 
+	const repliesWithoutEffect = `
+layout:
+  hello: Hello
+  goodbye: Listen
+  calls:
+    Hello:
+      method: Session.open
+    Leave:
+      method: Game.leave
+      reply:
+        name: greeting
+    Listen:
+      method: Game.end
+      reply:
+        name: greeting
+`
+
 	for name, test := range map[string]struct {
 		proto, config string
 		want          []string
 	}{
+		"two mappings for a reply without a field": {rightProto, repliesWithoutEffect, []string{
+			`config:10: reply maps a field, and the message Nothing has no field, remove reply`,
+			`config:14: reply maps a field, and the message Nothing has no field, remove reply`,
+		}},
 		"the package and two fields": {wrongProto, "", []string{
 			`proto:2: the package "sample.arena" has no version, its last part is a version from v0 to v255 such as v1`,
 			`proto:7: field "secret" of message "Hello" is repeated, udp-rust does not support repeated fields`,

@@ -140,16 +140,18 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	return files, manifest, err
 }
 
-func (c cell) checkForm(r grpcrust.Rpc, method controllers.Method) error {
+func (c cell) checkForm(r grpcrust.Rpc, call wire.BoundCall) error {
 	answers := c.hasFields(r.Response)
 
-	switch {
+	switch method := call.Method; {
 	case method.Changes:
 		return errors.New("the method changes something, and only a command can show the changes and ask")
 	case method.Subject:
 		return errors.New("the method needs a subject, and a datagram carries no ticket")
 	case method.Stream == "" && method.Answer == nil && answers:
 		return fmt.Errorf("the rpc answers %s, and the method has no answer", r.Response)
+	case method.Stream == "" && !answers:
+		return call.RefuseReply("the message " + r.Response + " has no field")
 	case method.Stream == "":
 		return nil
 	case r.Name == c.hello:
@@ -166,7 +168,7 @@ func (c cell) checkForm(r grpcrust.Rpc, method controllers.Method) error {
 }
 
 func (c cell) add(v *driverView, r grpcrust.Rpc, call wire.BoundCall, converter *wire.Converter) error {
-	if err := c.checkForm(r, call.Method); err != nil {
+	if err := c.checkForm(r, call); err != nil {
 		return err
 	}
 

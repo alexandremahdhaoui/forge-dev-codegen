@@ -182,8 +182,8 @@ func (c cell) driverFiles(v driverView, called []string, converter *wire.Convert
 	return []File{{Path: modFile, Content: module}, {Path: wireFile, Content: wires}}, manifest, nil
 }
 
-func checkForm(op Operation, method controllers.Method) error {
-	switch {
+func checkForm(op Operation, call wire.BoundCall) error {
+	switch method := call.Method; {
 	case method.Changes:
 		return fmt.Errorf("the method changes something, and only a command can show the changes and ask")
 	case method.Subject && !op.Auth:
@@ -196,13 +196,15 @@ func checkForm(op Operation, method controllers.Method) error {
 		return fmt.Errorf("the method gives a stream, and the operation does not answer %s", eventStreamContent)
 	case op.Response != "" && method.Answer == nil && method.Stream == "":
 		return fmt.Errorf("the operation answers %s, and the method has no answer", op.Response)
+	case op.Response == "":
+		return call.RefuseReply("the operation answers no message")
 	default:
 		return nil
 	}
 }
 
 func (c cell) route(v *driverView, op Operation, call wire.BoundCall, converter *wire.Converter, checks *checkWriter) (routeView, error) {
-	if err := checkForm(op, call.Method); err != nil {
+	if err := checkForm(op, call); err != nil {
 		return routeView{}, err
 	}
 

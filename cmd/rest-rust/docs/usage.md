@@ -73,6 +73,7 @@ explain, and the message names both fields.
 | Difference | Result |
 |---|---|
 | A parameter or a property of a request has no field in the input | refused |
+| `reply` maps a field, and the answer has no field | refused, because the key has no effect |
 | A field of the input gets no value | refused |
 | A property of a response has no field in the answer | refused |
 | A field of the answer has no property in the response | accepted, the client never sees the field |

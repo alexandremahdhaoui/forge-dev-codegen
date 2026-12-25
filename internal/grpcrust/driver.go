@@ -99,8 +99,8 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	return files, manifest, err
 }
 
-func checkForm(r Rpc, method controllers.Method, reply wire.Message) error {
-	switch {
+func checkForm(r Rpc, call wire.BoundCall, reply wire.Message) error {
+	switch method := call.Method; {
 	case method.Changes:
 		return fmt.Errorf("the method changes something, and only a command can show the changes and ask")
 	case method.Subject:
@@ -109,6 +109,8 @@ func checkForm(r Rpc, method controllers.Method, reply wire.Message) error {
 		return fmt.Errorf("the method gives a stream, and the rpc answers one message")
 	case method.Answer == nil && len(reply.Fields) > 0:
 		return fmt.Errorf("the rpc answers %s, and the method has no answer", r.Response)
+	case len(reply.Fields) == 0:
+		return call.RefuseReply("the message " + r.Response + " has no field")
 	default:
 		return nil
 	}
@@ -116,7 +118,7 @@ func checkForm(r Rpc, method controllers.Method, reply wire.Message) error {
 
 func (c cell) handler(r Rpc, call wire.BoundCall, converter *wire.Converter) (rpcView, error) {
 	request, reply := converter.Messages[r.Request], converter.Messages[r.Response]
-	if err := checkForm(r, call.Method, reply); err != nil {
+	if err := checkForm(r, call, reply); err != nil {
 		return rpcView{}, err
 	}
 

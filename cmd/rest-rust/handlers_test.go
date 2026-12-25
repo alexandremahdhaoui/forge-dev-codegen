@@ -166,10 +166,24 @@ layout:
       method: Player.put
 `
 
+	const replyWithoutEffect = `
+layout:
+  calls:
+    getPlace:
+      method: Slip.findPlace
+    getRest:
+      method: Slip.findPlace
+      reply:
+        name: name
+`
+
 	for name, test := range map[string]struct {
 		openapi, config string
 		want            []string
 	}{
+		"a mapping for an operation without an answer": {rightDocument, replyWithoutEffect, []string{
+			`config:8: reply maps a field, and the operation answers no message, remove reply`,
+		}},
 		"two schemas and two operations": {wrongDocument, rightLayout, []string{
 			`openapi:34: pattern "(?=a)" holds a look ahead, which the crate regex does not know`,
 			`openapi:37: maxLength is declared on a property of type integer, a length bounds a string property only`,
