@@ -125,6 +125,15 @@ build:
     dest: ./build/bin
     engine: forge://go-build
 
+  - name: gen-lsp-rust
+    src: ./cmd/lsp-rust
+    engine: forge://forge-dev
+
+  - name: lsp-rust
+    src: ./cmd/lsp-rust
+    dest: ./build/bin
+    engine: forge://go-build
+
   - name: gen-vectors-rust
     src: ./cmd/vectors-rust
     engine: forge://forge-dev
@@ -319,6 +328,39 @@ build:
         - "--manifest-path"
         - "demo/tui-rust/Cargo.toml"
 
+  - name: gen-demo-lsp-rust-cli
+    src: ./demo/lsp-rust/src/driver/cli
+    engine: forge://forge-dev
+
+  - name: gen-demo-lsp-rust-lsp
+    src: ./demo/lsp-rust/src/driver/lsp
+    engine: forge://forge-dev
+
+  - name: gen-demo-lsp-rust
+    src: ./demo/lsp-rust
+    engine: forge://forge-dev
+
+  - name: gen-demo-lsp-rust-e2e
+    src: ./demo/lsp-rust/e2e
+    engine: forge://forge-dev
+
+  - name: gen-demo-menu-nvim
+    src: ./demo/menu.nvim
+    engine: forge://forge-dev
+
+  - name: demo-lsp-rust
+    src: ./demo/lsp-rust
+    engine: forge://generic-builder
+    spec:
+      command: cargo
+      args:
+        - build
+        - --manifest-path
+        - demo/lsp-rust/Cargo.toml
+        - --target-dir
+        - demo/lsp-rust/target
+        - --bins
+
   - name: gen-demo-memo-cli
     src: ./demo/memo/src/driver/cli
     engine: forge://forge-dev
@@ -382,6 +424,7 @@ test:
     runner: forge://license-lint
     spec:
       exclude:
+        - internal/hexrust/language/*.rs
         - internal/portkinds/*/rust/body.rs
         - internal/portkinds/runtime/rust/*.rs
 
@@ -443,6 +486,61 @@ test:
         - "--"
         - "-D"
         - "warnings"
+
+  - name: demo-lsp-rust-lint
+    runner: forge://generic-test-runner
+    spec:
+      command: cargo
+      args:
+        - clippy
+        - --manifest-path
+        - demo/lsp-rust/Cargo.toml
+        - --target-dir
+        - demo/lsp-rust/target
+        - --all-targets
+        - --
+        - -D
+        - warnings
+
+  - name: demo-lsp-rust-layers
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/layer-check
+    spec:
+      rootDir: demo/lsp-rust
+
+  - name: demo-lsp-rust-goldenpath
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/goldenpath-lint
+    spec:
+      rootDir: demo/lsp-rust
+      layout: rust
+
+  - name: demo-lsp-rust-e2e
+    runner: forge://generic-test-runner
+    spec:
+      command: sh
+      args:
+        - -c
+        - >-
+          umask 022 && cargo build --manifest-path demo/lsp-rust/Cargo.toml --target-dir demo/lsp-rust/target --bins --example cases &&
+          exec bwrap --unshare-all --die-with-parent --new-session --clearenv
+          --ro-bind / / --dev /dev --proc /proc
+          --tmpfs /home --tmpfs /root --tmpfs /mnt --tmpfs /run --tmpfs /tmp
+          --ro-bind demo/lsp-rust/target/debug /tmp/target
+          --remount-ro /home --remount-ro /root --remount-ro /mnt --remount-ro /run --remount-ro /dev
+          --chdir /tmp /tmp/target/examples/cases
+
+  - name: demo-menu-nvim
+    runner: forge://generic-test-runner
+    spec:
+      command: sh
+      args:
+        - -c
+        - >-
+          cargo build --manifest-path demo/lsp-rust/Cargo.toml --target-dir demo/lsp-rust/target --bins || exit 1;
+          home=$(mktemp -d);
+          env -i HOME="$home" PATH="$PWD/demo/lsp-rust/target/debug:$PATH" nvim --headless --clean -l demo/menu.nvim/tests/menu.lua;
+          code=$?;
+          rm -rf "$home";
+          exit $code
 
   - name: demo-memo-lint
     runner: forge://generic-test-runner

@@ -50,7 +50,7 @@ func NewHandlers() Handlers {
 				out = append(out, GeneratedFile{Path: f.Path, Content: f.Content})
 			}
 
-			return &GenerateOutput{Files: out}, nil
+			return &GenerateOutput{Files: out, Reads: []string{}}, nil
 		},
 	}
 }

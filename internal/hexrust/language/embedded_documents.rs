@@ -1,0 +1,42 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use rust_lsp_common::port::{DocumentError, Documents};
+use rust_lsp_common::types::schema::OpenApi;
+use rust_lsp_common::util::{openapi, wording};
+
+pub struct EmbeddedDocuments {
+    documents: BTreeMap<String, Result<Arc<OpenApi>, DocumentError>>,
+}
+
+impl EmbeddedDocuments {
+    pub fn new<'a>(texts: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
+        let document = |(address, text): (&str, &str)| {
+            let read = openapi::read(address, text)
+                .map(Arc::new)
+                .map_err(|findings| DocumentError::Refused {
+                    address: address.to_string(),
+                    findings,
+                });
+            (address.to_string(), read)
+        };
+        Self {
+            documents: texts.into_iter().map(document).collect(),
+        }
+    }
+}
+
+impl Documents for EmbeddedDocuments {
+    fn describe(&self, address: &str, _path: &str) -> Result<Arc<OpenApi>, DocumentError> {
+        let unknown = || {
+            DocumentError::Unknown(format!(
+                "no engine has the address {}",
+                wording::quoted(address)
+            ))
+        };
+        self.documents
+            .get(address)
+            .cloned()
+            .unwrap_or_else(|| Err(unknown()))
+    }
+}

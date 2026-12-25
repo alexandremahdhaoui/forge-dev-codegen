@@ -20,6 +20,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cellreads"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorsrust"
 )
@@ -44,7 +45,12 @@ func NewHandlers() Handlers {
 				return nil, fmt.Errorf("emitting the tests of %q: %w", input.Name, err)
 			}
 
-			return &GenerateOutput{Files: []GeneratedFile{{Path: file.Path, Content: file.Content}}}, nil
+			reads, err := cellreads.OfTests(input.SrcDir)
+			if err != nil {
+				return nil, fmt.Errorf("emitting the tests of %q: %w", input.Name, err)
+			}
+
+			return &GenerateOutput{Files: []GeneratedFile{{Path: file.Path, Content: file.Content}}, Reads: reads}, nil
 		},
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cellreads"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 )
@@ -47,7 +48,12 @@ func NewHandlers() Handlers {
 				out = append(out, GeneratedFile{Path: f.Path, Content: f.Content})
 			}
 
-			return &GenerateOutput{Files: out, Manifest: true}, nil
+			reads, err := cellreads.OfCell(input.SrcDir)
+			if err != nil {
+				return nil, fmt.Errorf("emitting the rest cell of %q: %w", input.Name, err)
+			}
+
+			return &GenerateOutput{Files: out, Manifest: true, Reads: reads}, nil
 		},
 	}
 }

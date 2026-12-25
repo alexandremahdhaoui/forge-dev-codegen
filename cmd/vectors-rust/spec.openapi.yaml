@@ -90,5 +90,11 @@ components:
           description: The emitted files. forge-dev core writes them.
           items:
             $ref: "#/components/schemas/GeneratedFile"
+        reads:
+          type: array
+          description: The files that the generator opened by itself, relative to the cell. A change in one of them builds the cell again.
+          items:
+            type: string
       required:
         - files
+        - reads

@@ -90,5 +90,11 @@ components:
         manifest:
           type: boolean
           description: True when the answer carries the cell manifest zz_generated_cell.yaml.
+        reads:
+          type: array
+          description: The files that the generator opened by itself, relative to the cell. A change in one of them builds the cell again.
+          items:
+            type: string
       required:
         - files
+        - reads

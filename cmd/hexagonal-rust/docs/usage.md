@@ -292,6 +292,8 @@ file, starts a program or reads the clock, and its adapter is generated.
 
 A method has the keys `input`, `answer`, `stream`, `subject` and `changes`. A
 method with `subject: true` gets the person who logged in as its first argument.
+An answer is a name below `types`, a list of one or `boolean`. Only the event
+`match` of lsp-rust calls a method with the answer `boolean`.
 A method with `changes: true` returns a list of changes, and only a command can
 show this list and ask before anything changes. Every method needs a driver that
 calls the method.
@@ -631,6 +633,11 @@ drivers:
 | `memo show friday` | gives the command `show` the argument `friday` |
 | `memo serve` | starts the servers, and exists only when the wiring names a driver |
 | `memo --help` | lists the commands |
+
+The language server of lsp-rust in `src/driver/lsp` adds the command `lsp`,
+such as `menu lsp`. An editor starts this command. `wiring.yaml` does not name the
+driver, because the command starts the server. A program with a language server
+needs a cell with commands.
 
 Each command loads only its own keys. The config schema carries `x-commands`,
 and configgen-gen writes one loader for each command. A missing key of the

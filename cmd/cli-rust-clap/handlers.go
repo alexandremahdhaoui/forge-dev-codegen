@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cellreads"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
@@ -69,7 +70,12 @@ func cellFromCommands(input GenerateInput) (*GenerateOutput, error) {
 		out = append(out, GeneratedFile{Path: f.Path, Content: f.Content})
 	}
 
-	return &GenerateOutput{Files: out, Manifest: true}, nil
+	reads, err := cellreads.OfCell(input.SrcDir)
+	if err != nil {
+		return nil, fmt.Errorf("emitting the cli cell of %q: %w", input.Name, err)
+	}
+
+	return &GenerateOutput{Files: out, Manifest: true, Reads: reads}, nil
 }
 
 func dispatcher(input GenerateInput) (*GenerateOutput, error) {
@@ -91,6 +97,7 @@ func dispatcher(input GenerateInput) (*GenerateOutput, error) {
 
 	return &GenerateOutput{
 		Files: []GeneratedFile{{Path: "zz_generated_cli.rs", Content: buf.String()}},
+		Reads: []string{},
 	}, nil
 }
 

@@ -364,13 +364,17 @@ func (s *Spec) answerOf(raw json.RawMessage) (Shape, error) {
 		return Shape{}, fmt.Errorf("answer: %w", err)
 	}
 
+	if shape.Kind == Boolean {
+		return shape, nil
+	}
+
 	message := shape
 	if shape.Kind == List {
 		message = *shape.Item
 	}
 
 	if message.Kind != Named {
-		return Shape{}, fmt.Errorf("answer is %s, a method answers a name below types or a list of one", shape)
+		return Shape{}, fmt.Errorf("answer is %s, a method answers a name below types, a list of one or boolean", shape)
 	}
 
 	return shape, s.checkMessage("answer", message.Type)

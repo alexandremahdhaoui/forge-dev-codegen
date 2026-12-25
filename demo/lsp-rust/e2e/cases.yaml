@@ -1,0 +1,148 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+guests_prints_each_guest_of_the_file:
+  files:
+    menuDir/guests.txt: |
+      Ada
+      Grace
+  run:
+    - guests
+  expect:
+    stdout: |
+      Ada
+      Grace
+check_joins_the_findings_of_the_schema_and_of_the_tool:
+  files:
+    menuDir/menu.yaml: |
+      dishes:
+        soup:
+          minuts: 20
+        caviar: {}
+  run:
+    - check
+    - '{menuDir}'
+  expect:
+    exit: 1
+    stdout: |
+      {menuDir}/menu.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
+      {menuDir}/menu.yaml:4:3: caviar has no price
+check_refuses_a_directory_that_does_not_exist:
+  run:
+    - check
+    - '{menuDir}/nope'
+  expect:
+    exit: 1
+    stderr: |
+      menu: reading the parameter projectDir: the directory "{menuDir}/nope" does not exist
+the_server_names_the_reason_when_the_editor_disappears:
+  run:
+    - lsp
+  expect:
+    exit: 1
+    stderr: |
+      menu: running lsp: the client closed the connection without the message exit
+a_wrong_key_is_marked_and_repaired:
+  files:
+    menuDir/menu.yaml: |
+      dishes:
+        soup:
+          minuts: 20
+  run:
+    - lsp
+  editor:
+    - open: menuDir/menu.yaml
+      findings:
+        - '3:5-11 unknown-key: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes'
+    - change: |
+        dishes:
+          soup:
+            minutes: 20
+      findings: []
+    - save: true
+      findings: []
+a_dish_without_a_price_is_marked_after_saving:
+  files:
+    menuDir/menu.yaml: |
+      dishes:
+        soup: {}
+  run:
+    - lsp
+  editor:
+    - open: menuDir/menu.yaml
+      findings: []
+    - change: |
+        dishes:
+          caviar: {}
+      findings: []
+    - save: true
+      findings:
+        - '2:3-9 price: caviar has no price'
+a_week_knows_the_dishes_and_the_guests:
+  files:
+    menuDir/guests.txt: |
+      Ada
+      Grace
+    menuDir/menu.yaml: |
+      dishes:
+        soup: {}
+        stew: {}
+    menuDir/weeks/one.yaml: |
+      monday: stew
+      cook: Bob
+  run:
+    - lsp
+  editor:
+    - open: menuDir/weeks/one.yaml
+      findings:
+        - '2:7-10 unknown-name: the guest "Bob" is unknown, the guests are Ada, Grace'
+    - complete: '2:7'
+      offers:
+        - '2:7-10 "Ada"'
+        - '2:7-10 "Grace"'
+    - jump: '1:9'
+      targets:
+        - menuDir/menu.yaml:3:3-7
+    - open: menuDir/menu.yaml
+      findings: []
+    - change: |
+        dishes:
+          soup: {}
+      findings: []
+      otherFindings:
+        menuDir/weeks/one.yaml:
+          - '1:9-13 unknown-name: the dish "stew" is unknown, the dishes are soup'
+          - '2:7-10 unknown-name: the guest "Bob" is unknown, the guests are Ada, Grace'
+a_copy_leads_to_its_source:
+  files:
+    menuDir/menu.yaml: |
+      dishes: {}
+    menuDir/menu.yaml.copy: |
+      dishes: {}
+  run:
+    - lsp
+  editor:
+    - open: menuDir/menu.yaml.copy
+      findings:
+        - '1:1-1 copy: this file is a copy, change menu.yaml'
+    - act: openSource
+      opens: menuDir/menu.yaml:1:1-1
+a_foreign_file_stays_untouched:
+  files:
+    menuDir/notes.yaml: |
+      minuts: 20
+  run:
+    - lsp
+  editor:
+    - open: menuDir/notes.yaml

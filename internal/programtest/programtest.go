@@ -34,6 +34,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/lsprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/tuirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
@@ -191,6 +192,20 @@ func GenerateCell(t *testing.T, root, name string) (map[string]string, error) {
 		return files, err
 	case "tui":
 		emitted, err := tuirust.Generate([]byte(Read(t, cellDir, c.Wiring.SpecPath)), tuirust.Options{SrcDir: cellDir, Layout: c.Layout})
+		for _, f := range emitted {
+			files[filepath.Join(directory, f.Path)] = f.Content
+		}
+
+		return files, err
+	case lsprust.Kind:
+		described := ""
+		if c.OpenAPI.SpecPath != "" {
+			described = Read(t, cellDir, c.OpenAPI.SpecPath)
+		}
+
+		emitted, err := lsprust.Generate([]byte(Read(t, cellDir, c.Wiring.SpecPath)), lsprust.Options{
+			Program: c.Name, SrcDir: cellDir, Layout: c.Layout, OpenAPI: []byte(described),
+		})
 		for _, f := range emitted {
 			files[filepath.Join(directory, f.Path)] = f.Content
 		}

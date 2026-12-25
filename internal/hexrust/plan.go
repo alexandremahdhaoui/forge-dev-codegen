@@ -360,6 +360,10 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 			)
 		}
 
+		if command := entry.Driver.Command; command != "" {
+			return fmt.Errorf("wiring driver %q: the command %s starts this driver and nothing can switch it off, remove the entry", name, command)
+		}
+
 		traits, err := w.spec.Traits(entry.Driver.Calls)
 		if err != nil {
 			return fmt.Errorf("wiring driver %q: %w", name, err)
@@ -411,6 +415,14 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 	}
 
 	for _, name := range provided {
+		if merged.Drivers[name].Driver.Command != "" {
+			if merged.Tool == nil {
+				return fmt.Errorf("wiring driver %q: a command starts this driver, and the program has no commands, add the cell driver/cli", name)
+			}
+
+			continue
+		}
+
 		if _, wired := wiring.Drivers[name]; !wired {
 			return fmt.Errorf(
 				"wiring the drivers: cell %q provides driver %q and the wiring never names it",

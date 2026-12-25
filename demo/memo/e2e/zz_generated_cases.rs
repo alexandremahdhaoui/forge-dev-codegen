@@ -530,18 +530,7 @@ fn put(root: &Path, path: &str, text: &[u8]) -> io::Result<()> {
 
 fn start(case: &Case, tool: &Path, root: &Path) -> Result<Finished, String> {
     let earlier = processes()?;
-    let mut child = Command::new(tool)
-        .args(case.run.iter().map(|word| OsString::from_vec(placed(root, word.as_bytes()))))
-        .env_clear()
-        .env("PATH", SEARCH_PATH)
-        .envs(UNDECLARED.iter().map(|name| (name, VALUE_OF_AN_UNDECLARED_VARIABLE)))
-        .envs(PLACES.iter().map(|place| (place.variable, root.join(place.name))))
-        .current_dir(root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|source| format!("  starting {TOOL}: {source}"))?;
+    let mut child = launch(case, tool, root)?;
 
     let stdin = child.stdin.take().map(|stdin| send(stdin, case.stdin));
     let stdout = child.stdout.take().map(receive);
@@ -556,6 +545,21 @@ fn start(case: &Case, tool: &Path, root: &Path) -> Result<Finished, String> {
         stdout: finish(stdout, "reading stdout")?,
         stderr: finish(stderr, "reading stderr")?,
     })
+}
+
+fn launch(case: &Case, tool: &Path, root: &Path) -> Result<Child, String> {
+    Command::new(tool)
+        .args(case.run.iter().map(|word| OsString::from_vec(placed(root, word.as_bytes()))))
+        .env_clear()
+        .env("PATH", SEARCH_PATH)
+        .envs(UNDECLARED.iter().map(|name| (name, VALUE_OF_AN_UNDECLARED_VARIABLE)))
+        .envs(PLACES.iter().map(|place| (place.variable, root.join(place.name))))
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|source| format!("  starting {TOOL}: {source}"))
 }
 
 fn send(mut stdin: impl Write + Send + 'static, text: &'static str) -> JoinHandle<io::Result<()>> {

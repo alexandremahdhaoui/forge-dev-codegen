@@ -65,7 +65,7 @@ A UDP controller never sees a network address. The controller answers a type or 
 - A driver may not call a function that reads or changes files, that starts a program or that creates a random value. A controller does this work through a port, for example a port of the kind `createUuid`.
 - An entry of `ports` in `wiring.yaml` chooses between adapters. The generator refuses an entry for a port with only one adapter and an entry for a port that no controller uses.
 - A second YAML document after `---` in one file is refused.
-- The generator adds the setting `homeDir` to every program and refuses a line in `settings` that repeats this setting.
+- The generator adds the setting `homeDir` when a default names `{homeDir}`, and refuses a line in `settings` that repeats this setting.
 - The generated main needs the crate `anyhow`. A program with a driver or with a command that uses a port needs the crate `tokio` too. The generator refuses a `Cargo.toml` without these crates and names the missing crate.
 - Some configuration keys have a new name, because an adapter takes the name of its store or its port. Compare `zz_generated_config_spec.yaml` before and after the upgrade.
 

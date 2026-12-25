@@ -18,6 +18,7 @@
 /tmp/
 /demo/tui-rust/target/
 /demo/memo/target/
+/demo/lsp-rust/target/
 
 # forge-factory materialises these. A version is written in forge-factory.yaml.
 /.envrc

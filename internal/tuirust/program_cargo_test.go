@@ -185,6 +185,7 @@ func TestWhatATerminalCannotDoIsRefusedByName(t *testing.T) {
 		"calls in the layout":                  {cellFile, "layout", "calls:\n  tick:\n    method: Board.tick", "calls stands in the terminal document"},
 		"a method without an answer":           {callsFile, press + " answer", "", "the input key calls Board.press: the method has no answer, and the terminal needs the next step"},
 		"a method that answers a list":         {callsFile, press + " answer", "list: Step", "the method answers a list"},
+		"a method that answers a boolean":      {callsFile, press + " answer", "boolean", "the method answers boolean, and this driver needs an answer with fields, answer a name below types"},
 		"a method that gives a stream":         {callsFile, press + " answer", "=> stream", "the method gives a stream"},
 		"no key":                               {document, "keys", "", "keys is missing, it maps each action to its keys"},
 		"a method that changes something":      {callsFile, press, "input: KeyPress\nchanges: true", "only a command can show the changes and ask"},

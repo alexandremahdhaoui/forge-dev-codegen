@@ -29,7 +29,7 @@ func NewHandlers() Handlers {
 				return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
 			}
 
-			files, err := emit(input)
+			files, reads, err := emit(input)
 			if err != nil {
 				return nil, err
 			}
@@ -39,20 +39,22 @@ func NewHandlers() Handlers {
 				out = append(out, GeneratedFile{Path: f.Path, Content: f.Content})
 			}
 
-			return &GenerateOutput{Files: out}, nil
+			return &GenerateOutput{Files: out, Reads: reads}, nil
 		},
 	}
 }
 
-func emit(input GenerateInput) ([]authzgen.File, error) {
+func emit(input GenerateInput) ([]authzgen.File, []string, error) {
 	switch input.Kind {
 	case "authz":
-		return emitModule(input)
+		files, err := emitModule(input)
+
+		return files, []string{}, err
 	case "combine":
 		return emitCombination(input)
 	}
 
-	return nil, fmt.Errorf("emitting %q: authz-gen fills the authz and combine cells only", input.Kind)
+	return nil, nil, fmt.Errorf("emitting %q: authz-gen fills the authz and combine cells only", input.Kind)
 }
 
 func emitModule(input GenerateInput) ([]authzgen.File, error) {
@@ -68,24 +70,27 @@ func emitModule(input GenerateInput) ([]authzgen.File, error) {
 	return files, nil
 }
 
-func emitCombination(input GenerateInput) ([]authzgen.File, error) {
+func emitCombination(input GenerateInput) ([]authzgen.File, []string, error) {
 	if input.WiringSpec == "" {
-		return nil, fmt.Errorf("emitting the combined model of %q: the model carries no combine.yaml, name it under wiring.specPath", input.Name)
+		return nil, nil, fmt.Errorf("emitting the combined model of %q: the model carries no combine.yaml, name it under wiring.specPath", input.Name)
 	}
 
 	modules, err := authzgen.ModulesFromSpec([]byte(input.WiringSpec))
 	if err != nil {
-		return nil, fmt.Errorf("emitting the combined model of %q: %w", input.Name, err)
+		return nil, nil, fmt.Errorf("emitting the combined model of %q: %w", input.Name, err)
 	}
 
-	files, err := authzgen.Combine(authzgen.CombineOptions{
-		Name:    input.Name,
-		SrcDir:  input.SrcDir,
-		Modules: modules,
-	})
+	options := authzgen.CombineOptions{Name: input.Name, SrcDir: input.SrcDir, Modules: modules}
+
+	files, err := authzgen.Combine(options)
 	if err != nil {
-		return nil, fmt.Errorf("emitting the combined model of %q: %w", input.Name, err)
+		return nil, nil, fmt.Errorf("emitting the combined model of %q: %w", input.Name, err)
 	}
 
-	return files, nil
+	reads, err := authzgen.FilesOfTheModules(options)
+	if err != nil {
+		return nil, nil, fmt.Errorf("emitting the combined model of %q: %w", input.Name, err)
+	}
+
+	return files, reads, nil
 }
