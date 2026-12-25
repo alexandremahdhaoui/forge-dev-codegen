@@ -28,6 +28,7 @@ components:
       properties:
         layout:
           type: string
+          minLength: 1
           description: The golden path layout to check, either go or rust. The older spelling rust-core-app still names the rust layout
         cratesOfEveryLayer:
           type: array
