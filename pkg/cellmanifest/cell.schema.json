@@ -95,7 +95,8 @@
         "input": { "$ref": "#/$defs/parameterList" },
         "calls": { "$ref": "#/$defs/call" },
         "changes": { "type": "boolean" },
-        "preview": { "$ref": "#/$defs/commandName" }
+        "preview": { "$ref": "#/$defs/commandName" },
+        "tool": { "type": "boolean" }
       }
     },
     "call": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$" },

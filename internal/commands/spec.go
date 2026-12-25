@@ -38,6 +38,8 @@ const (
 var (
 	commandName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
+	errToolWithChanges = errors.New("it carries tool and shows a list of changes, and an agent cannot answer the question behind the list, remove tool")
+
 	reservedCommands = map[string]string{
 		"serve": "hexagonal-rust adds it to every tool with a server",
 		"help":  "every tool has the flag --help",
@@ -57,6 +59,7 @@ type declaredCommand struct {
 	Print       string   `json:"print"`
 	ExitCode    *int     `json:"exitCodeWhenPrinted"`
 	Preview     string   `json:"preview"`
+	Tool        bool     `json:"tool"`
 }
 
 type Command struct {
@@ -71,6 +74,7 @@ type Command struct {
 	Line        *Line
 	ExitCode    int
 	Preview     string
+	Tool        bool
 
 	isWrong bool
 }
@@ -196,6 +200,7 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 		Calls:       d.Calls,
 		Print:       d.Print,
 		Preview:     d.Preview,
+		Tool:        d.Tool,
 	}
 
 	reason, reserved := reservedCommands[name]
@@ -207,6 +212,8 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 		return c, fmt.Errorf("the name is reserved, %s", reason)
 	case d.Description == "":
 		return c, fmt.Errorf("it has no description, --help prints the description")
+	case c.Tool && d.Preview != "":
+		return c, refusal.At(errToolWithChanges, "tool")
 	}
 
 	if d.Preview != "" {
@@ -266,6 +273,8 @@ func (c *Command) bind(program controllers.Spec) error {
 	c.Controller, c.Method = controller, method
 
 	switch {
+	case c.Tool && method.Changes:
+		return refusal.At(errToolWithChanges, "tool")
 	case method.Subject:
 		return refusal.At(fmt.Errorf("%s needs a subject, and a command has no ticket", c.Calls), "calls")
 	case method.Stream != "":

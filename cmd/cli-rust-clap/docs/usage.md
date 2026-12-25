@@ -382,6 +382,7 @@ only the names of the variables.
 - a parameter `homeDir` without `x-env: HOME`
 - an argument that the path of the config file depends on
 - the command names `serve` and `help`
+- the key `tool`, because only the Go generator `cli-go` writes tools for agents
 
 ## A dispatcher
 

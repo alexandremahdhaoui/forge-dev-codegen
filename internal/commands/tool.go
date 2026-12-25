@@ -140,7 +140,7 @@ func toolOf(s spec, description string, keys []configgen.Key, general []string, 
 		}
 
 		entry := cellmanifest.Command{
-			Name: c.Name, Description: c.Description, Parameters: configgen.ClosureOfACommand(keys, wanted), Arguments: shown.Arguments, Preview: c.Preview,
+			Name: c.Name, Description: c.Description, Parameters: configgen.ClosureOfACommand(keys, wanted), Arguments: shown.Arguments, Preview: c.Preview, Tool: c.Tool,
 		}
 
 		if c.Preview == "" {
