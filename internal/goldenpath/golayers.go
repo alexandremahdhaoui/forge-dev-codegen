@@ -70,6 +70,7 @@ var (
 		"text/template.ParseGlob":    "declare a port that reads files",
 		"time.After":                 "declare a port for the clock",
 		"time.AfterFunc":             "declare a port for the clock",
+		"time.LoadLocation":          "declare a port that reads files",
 		"time.NewTicker":             "declare a port for the clock",
 		"time.NewTimer":              "declare a port for the clock",
 		"time.Now":                   "declare a port for the clock",
@@ -227,20 +228,16 @@ func (p goProgram) hiddenCalls(f goFile) []string {
 	usesTemplates := slices.ContainsFunc(f.importedPaths(), func(imported string) bool { return slices.Contains(goPackagesOfTemplates, imported) })
 
 	ast.Inspect(f.tree, func(node ast.Node) bool {
-		call, isCall := node.(*ast.CallExpr)
-		if !isCall {
-			return true
-		}
-
-		switch called := call.Fun.(type) {
-		case *ast.Ident:
-			if (called.Name == "print" || called.Name == "println") && called.Obj == nil && !p.isFunction(path.Dir(f.path), called.Name) {
+		switch held := node.(type) {
+		case *ast.CallExpr:
+			called, isName := held.Fun.(*ast.Ident)
+			if isName && (called.Name == "print" || called.Name == "println") && called.Obj == nil && !p.isFunction(path.Dir(f.path), called.Name) {
 				calls = append(calls, called.Name)
 			}
 		case *ast.SelectorExpr:
-			_, isOfAPackage := f.selectorOf(called)
-			if usesTemplates && !isOfAPackage && (called.Sel.Name == "ParseFiles" || called.Sel.Name == "ParseGlob") {
-				calls = append(calls, called.Sel.Name)
+			_, isOfAPackage := f.selectorOf(held)
+			if usesTemplates && !isOfAPackage && (held.Sel.Name == "ParseFiles" || held.Sel.Name == "ParseGlob") {
+				calls = append(calls, held.Sel.Name)
 			}
 		}
 

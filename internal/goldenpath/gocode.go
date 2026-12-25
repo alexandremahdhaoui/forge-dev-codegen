@@ -235,6 +235,27 @@ func (f goFile) selectors() []goSelector {
 	return found
 }
 
+func receiverOf(method *ast.FuncDecl) string {
+	receiver := method.Recv.List[0].Type
+
+	for {
+		switch held := receiver.(type) {
+		case *ast.StarExpr:
+			receiver = held.X
+		case *ast.ParenExpr:
+			receiver = held.X
+		case *ast.IndexExpr:
+			receiver = held.X
+		case *ast.IndexListExpr:
+			receiver = held.X
+		case *ast.Ident:
+			return held.Name
+		default:
+			return ""
+		}
+	}
+}
+
 func (f goFile) exportedNames() []string {
 	names := []string{}
 
@@ -247,7 +268,7 @@ func (f goFile) exportedNames() []string {
 	for _, declaration := range f.tree.Decls {
 		switch held := declaration.(type) {
 		case *ast.FuncDecl:
-			if held.Recv == nil {
+			if held.Recv == nil || ast.IsExported(receiverOf(held)) {
 				take(held.Name)
 			}
 		case *ast.GenDecl:
