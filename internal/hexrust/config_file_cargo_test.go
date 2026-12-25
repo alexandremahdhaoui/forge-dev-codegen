@@ -63,6 +63,8 @@ func TestEveryProgramHasAConfigFileAndOneLineChoosesAnotherPath(t *testing.T) {
 }
 
 func TestAProgramReadsItsConfigFileAndStartsWithoutAHomeDirectory(t *testing.T) {
+	t.Parallel()
+
 	root := copyOf(t, stores)
 	generateInto(t, root, "driver/idle")
 
