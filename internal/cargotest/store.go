@@ -415,7 +415,7 @@ func buildBelow(place, versions string) (build, error) {
 
 func (b build) isOwn(u unit) bool { return b.own[packageOf(u.name)] }
 
-func (b build) isLibrary(u unit) bool { return b.hasSource[packageOf(u.name)] }
+func (b build) isLibrary(u unit) bool { return b.hasSource[packageOf(u.name)] && !b.isOwn(u) }
 
 func (b build) hostsFirst() []string {
 	return slices.SortedFunc(maps.Keys(b.areas), func(one, other string) int { return len(one) - len(other) })
