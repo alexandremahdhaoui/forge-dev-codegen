@@ -61,7 +61,7 @@ async fn run() -> anyhow::Result<()> {
         tui_driver
             .bind()
             .await
-            .context("binding the tui driver")?;
+            .context("binding the tui driver, which reads --tui-tick-ms, DEMO_TUI_RUST_TUI_TICK_MS or the config file")?;
 
         tui_driver
             .announce()

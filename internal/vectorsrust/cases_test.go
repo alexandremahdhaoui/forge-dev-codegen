@@ -156,11 +156,6 @@ func TestTheCasesOfAToolWithoutARecordCompileWithoutTheAdapterOfARun(t *testing.
     format: program
     default: git
     description: Path of git
-  homeDir:
-    type: string
-    format: directory
-    x-env: HOME
-    description: Home directory of the user
 controllers:
   Ping:
     ports:

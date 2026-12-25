@@ -26,11 +26,6 @@ import (
 )
 
 const program = `settings:
-  homeDir:
-    type: string
-    format: directory
-    x-env: HOME
-    description: Home directory of the user
   noteDir:
     type: string
     format: directory

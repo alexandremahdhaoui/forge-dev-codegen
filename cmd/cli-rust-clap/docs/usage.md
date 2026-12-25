@@ -61,11 +61,6 @@ program.
 
 ```yaml
 settings:
-  homeDir:
-    type: string
-    format: directory
-    x-env: HOME
-    description: Home directory of the user
   memoDir:
     type: string
     format: directory

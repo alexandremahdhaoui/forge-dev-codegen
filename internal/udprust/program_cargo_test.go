@@ -167,7 +167,6 @@ func TestWhatADatagramCannotDoIsRefusedByName(t *testing.T) {
 		hello   = "  hello: Hello\n"
 		goodbye = "  goodbye: Goodbye\n"
 		methods = "    methods:\n      count:\n        input: Listener\n        stream: Count\n      end:\n        input: Listener\n      leave:"
-		homeDir = "  homeDir:\n    type: string\n    format: directory\n    x-env: HOME\n    description: Home directory of the user\n"
 	)
 
 	for what, tc := range map[string]struct{ cell, file, old, replacement, want string }{
@@ -203,10 +202,6 @@ func TestWhatADatagramCannotDoIsRefusedByName(t *testing.T) {
 	} {
 		t.Run(what, func(t *testing.T) {
 			root := programtest.Copy(t, program)
-
-			if strings.Contains(tc.replacement, "changes: true") {
-				programtest.Change(t, root, callsFile, "types:\n", "settings:\n"+homeDir+"types:\n")
-			}
 
 			if strings.Contains(tc.replacement, "subject: true") {
 				programtest.Change(t, root, callsFile, "errors:\n", "login:\n  adapters:\n    - secret\nerrors:\n")

@@ -96,7 +96,6 @@ func TestAMethodThatChangesSomethingIsRefusedInADriver(t *testing.T) {
 	programtest.Set(t, root, callsFile, "controllers Player ports", "- kind: writeFile\n  spec:\n    directory: homeDir")
 	programtest.Set(t, root, callsFile, "controllers Player methods put answer", "")
 	programtest.Set(t, root, callsFile, "controllers Player methods put changes", "true")
-	programtest.Set(t, root, callsFile, "settings", "homeDir:\n  type: string\n  format: directory\n  x-env: HOME\n  description: Home directory of the user")
 
 	_, err := programtest.GenerateCell(t, root, "driver/players")
 	if err == nil || !strings.Contains(err.Error(), "only a command can show the changes") {

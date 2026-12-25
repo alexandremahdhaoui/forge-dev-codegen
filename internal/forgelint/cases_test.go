@@ -223,18 +223,18 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 		},
 		"an error": {
 			[]edit{{cases, refusesNoText, ""}},
-			program + ":70:3", "no case proves the error memoHasNoText\n",
+			program + ":65:3", "no case proves the error memoHasNoText\n",
 		},
 		"a change": {
 			[]edit{{program, writes, writes + writesAtHome}},
-			program + ":65:9", "no case proves the change writeFile in homeDir of the command write\n",
+			program + ":60:9", "no case proves the change writeFile in homeDir of the command write\n",
 		},
 		"a change that only the content of a file names": {
 			[]edit{
 				{program, writes, writes + writesAtHome},
 				{cases, "  + buy bread", "  + create {homeDir}/"},
 			},
-			program + ":65:9", "no case proves the change writeFile in homeDir of the command write\n",
+			program + ":60:9", "no case proves the change writeFile in homeDir of the command write\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

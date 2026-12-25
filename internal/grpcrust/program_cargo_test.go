@@ -69,7 +69,6 @@ func TestADifferenceBetweenTheProtoDocumentAndTheControllerIsRefusedUnlessTheMap
 			}
 
 			if tc.to == "changes: true" {
-				programtest.Set(t, root, callsFile, "settings", "homeDir:\n  type: string\n  format: directory\n  x-env: HOME\n  description: Home directory of the user")
 				programtest.Set(t, root, callsFile, "controllers Account ports", "- kind: writeFile\n  spec:\n    directory: homeDir")
 			}
 

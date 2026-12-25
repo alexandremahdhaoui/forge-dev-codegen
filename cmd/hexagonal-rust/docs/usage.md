@@ -52,11 +52,6 @@ messages into the types of this file.
 
 ```yaml
 settings:
-  homeDir:
-    type: string
-    format: directory
-    x-env: HOME
-    description: Home directory of the user
   noteDir:
     type: string
     format: directory
@@ -168,8 +163,8 @@ settings:
     default: "{homeDir}/.social.yaml"
 ```
 
-The setting `homeDir` needs no line, because the generator adds the setting when
-a default names `{homeDir}`. `Cargo.toml` needs `serde` with the feature `derive`
+The generator adds the setting `homeDir` when a default names `{homeDir}`, and
+refuses a line that declares the same setting again. `Cargo.toml` needs `serde` with the feature `derive`
 and `serde-saphyr`, and a crate that misses one of them is refused.
 
 A field is `string`, `integer`, `number`, `boolean`, `bytes` or the name of a

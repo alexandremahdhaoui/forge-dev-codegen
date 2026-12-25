@@ -207,7 +207,7 @@ func TestAToolThatDoesNotFitItsProgramIsRefusedByName(t *testing.T) {
 			"no driver calls Show.find, remove the method from controllers.yaml or call it in a driver",
 		},
 		"a setting that nobody uses": {
-			[][3]string{{"controllers.yaml", "  homeDir:\n", "  cacheDir:\n    type: string\n    format: directory\n    default: /a\n    description: a\n  homeDir:\n"}},
+			[][3]string{{"controllers.yaml", "settings:\n", "settings:\n  cacheDir:\n    type: string\n    format: directory\n    default: /a\n    description: a\n"}},
 			`setting "cacheDir": no port and no default of another setting uses it`,
 		},
 		"a parameter with the key of an adapter": {
