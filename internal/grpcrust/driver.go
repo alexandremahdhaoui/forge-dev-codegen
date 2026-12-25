@@ -15,6 +15,7 @@
 package grpcrust
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -51,7 +52,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	bound, called, err := wire.Bind(layout.Calls, "rpc", surface, program)
 	if err != nil {
-		return nil, manifest, err
+		return nil, manifest, wire.InLayout(err)
 	}
 
 	traits, err := program.Traits(called)
@@ -62,15 +63,21 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	converter := wire.For(program, MessagesIn(c.module+"::pb", c.spec))
 	view := c.protoView()
 	rpcs := make([]rpcView, 0, len(c.service.Rpcs))
+	mistakes := []error{}
 
 	for _, r := range c.service.Rpcs {
 		handler, err := c.handler(r, bound[r.Name], converter)
 		if err != nil {
-			return nil, manifest, fmt.Errorf("rpc %s calls %s.%s: %w", r.Name, bound[r.Name].Controller.Name, bound[r.Name].Method.Name, err)
+			wrong := fmt.Errorf("rpc %s calls %s.%s: %w", r.Name, bound[r.Name].Controller.Name, bound[r.Name].Method.Name, err)
+			mistakes = append(mistakes, wire.InLayout(wrong, "calls", r.Name))
 		}
 
 		view["UsesInvalid"] = view["UsesInvalid"] == true || strings.Contains(strings.Join(handler.Lines, ""), "invalid_value(")
 		rpcs = append(rpcs, handler)
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return nil, manifest, err
 	}
 
 	declared := make([]controllerView, 0, len(traits))

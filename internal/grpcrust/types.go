@@ -28,22 +28,26 @@ type Field struct {
 	Repeated bool
 	Scalar   string
 	Message  string
+	Line     int
 }
 
 type Message struct {
 	Name   string
 	Fields []Field
+	Line   int
 }
 
 type Rpc struct {
 	Name     string
 	Request  string
 	Response string
+	Line     int
 }
 
 type Service struct {
 	Name string
 	Rpcs []Rpc
+	Line int
 }
 
 type Spec struct {

@@ -22,6 +22,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 type Refusal struct {
@@ -53,7 +55,7 @@ func CheckAgainstTheBuild[E entry](t testing.TB, documents map[string]string, bu
 			t.Errorf("the build never says %q, it says\n%v", found.Message, build)
 		}
 
-		got = append(got, fmt.Sprintf("%s:%d: %s", found.Document, LineOf(t, documents[found.Document], found.Path), found.Message))
+		got = append(got, fmt.Sprintf("%s:%d: %s", found.Document, lineOf(t, found, documents[found.Document]), found.Message))
 	}
 
 	if !reflect.DeepEqual(got, want) {
@@ -61,7 +63,21 @@ func CheckAgainstTheBuild[E entry](t testing.TB, documents map[string]string, bu
 	}
 }
 
-func LineOf(t testing.TB, document string, path []any) int {
+func lineOf(t testing.TB, found Refusal, document string) int {
+	t.Helper()
+
+	if len(found.Path) == 0 {
+		return 1
+	}
+
+	if index, isLine := found.Path[0].(int); isLine && found.Document == refusal.Proto {
+		return index + 1
+	}
+
+	return lineOfKeys(t, document, found.Path)
+}
+
+func lineOfKeys(t testing.TB, document string, path []any) int {
 	t.Helper()
 
 	var root yaml.Node
