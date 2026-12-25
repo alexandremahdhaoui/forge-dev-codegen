@@ -14,7 +14,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package websitecontroller
+package reconcilercontroller
 
 import (
 	"context"
@@ -27,6 +27,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
+
+type Reconciler interface {
+	SetupWithManager(m ctrl.Manager) error
+}
 
 func clientThatReadsItsOwnWrites(m ctrl.Manager) (client.Client, error) {
 	readYourWrites := true

@@ -15,7 +15,7 @@
 // +kubebuilder:object:generate=true
 // +groupName=example.org
 // +versionName=v1
-package websitetypes
+package v1types
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"

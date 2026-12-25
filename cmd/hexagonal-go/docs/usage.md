@@ -155,6 +155,38 @@ command that changes something puts every file back before it starts.
 needs `gopkg.in/yaml.v3` for its config file. The generator names a missing
 library of a port kind.
 
+## Operator
+
+An operator is a program that keeps objects of Kubernetes in a wanted state. A
+program with the block `reconcilers` in `controllers.yaml` lists the cell of
+`reconciler-go` in place of the commands:
+
+```yaml
+layout:
+  cells:
+    - controller/reconcilercontroller
+```
+
+`wiring.yaml` holds only the key `binary`. The generator writes main, the config
+document and the driver `internal/driver/operatordriver`. The driver creates the
+manager, the part of the library controller-runtime that starts all reconcilers.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `healthAddr` | `0.0.0.0:8081` | address of `/healthz` and `/readyz` |
+| `leaderElection` | `false` | only one copy of the program works at a time |
+| `metricsAddr` | `0.0.0.0:8080` | address of `/metrics` |
+| `namespace` | empty | the one namespace to watch, and an empty text means all |
+
+`/readyz` answers 200 after the program holds a copy of the objects that it
+watches. The lock of the leader has the name of the binary with the ending
+`-leader`. The lock stands in the watched namespace, or in the namespace of the
+pod when the program watches all namespaces. The driver carries the access
+rights for its lock as markers `+kubebuilder:rbac`, so controller-gen has to read
+`internal/driver/operatordriver` too.
+
+The demo `demo/website` shows a complete operator.
+
 ## Mocks
 
 Mocks come from mockery. The file `.mockery.yaml` stands at the root:
@@ -175,6 +207,10 @@ template: testify
 
 - the blocks `stores` and `login` and the key `stream`, because no generator
   writes a server in Go
+- commands and reconcilers in one program
+- a reconciler without Kubernetes, because its driver does not exist yet
+- the blocks `controllers`, `errors`, `settings` and `types` beside `reconcilers`,
+  because a reconciler declares no port yet
 - a port without a kind
 - a port kind without Go code
 - a file of an adapter that is missing or has another signature

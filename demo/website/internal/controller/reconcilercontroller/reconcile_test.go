@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package websitecontroller
+package reconcilercontroller
 
 import (
 	"context"
@@ -36,7 +36,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	"example.org/website/internal/types/websitetypes"
+	"example.org/website/internal/types/v1types"
 )
 
 var websiteKind = schema.GroupVersionKind{Group: "example.org", Version: "v1", Kind: "Website"}
@@ -50,7 +50,7 @@ func countedClient(t *testing.T, statusPatch func(context.Context, client.Client
 	t.Helper()
 
 	c := &counted{}
-	c.Client = fake.NewClientBuilder().WithScheme(schemeOfTheProgram(t)).WithObjects(objects...).WithStatusSubresource(&websitetypes.Website{}).
+	c.Client = fake.NewClientBuilder().WithScheme(schemeOfTheProgram(t)).WithObjects(objects...).WithStatusSubresource(&v1types.Website{}).
 		WithInterceptorFuncs(interceptor.Funcs{
 			Patch: func(ctx context.Context, w client.WithWatch, object client.Object, patch client.Patch, options ...client.PatchOption) error {
 				c.writes++
@@ -80,13 +80,13 @@ func countedClient(t *testing.T, statusPatch func(context.Context, client.Client
 	return c
 }
 
-func reconcileOnce(t *testing.T, c client.Client, website *websitetypes.Website) (ctrl.Result, error) {
+func reconcileOnce(t *testing.T, c client.Client, website *v1types.Website) (ctrl.Result, error) {
 	t.Helper()
 
 	return (&WebsiteReconciler{Client: c, Log: logr.Discard()}).Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(website)})
 }
 
-func reconcileUntilCorrect(t *testing.T, c client.Client, website *websitetypes.Website) {
+func reconcileUntilCorrect(t *testing.T, c client.Client, website *v1types.Website) {
 	t.Helper()
 
 	for range 10 {
@@ -100,8 +100,8 @@ func reconcileUntilCorrect(t *testing.T, c client.Client, website *websitetypes.
 	}
 }
 
-func closedWebsite(name string) *websitetypes.Website {
-	return websiteNamed(name, websitetypes.WebsiteSpec{Maintenance: true})
+func closedWebsite(name string) *v1types.Website {
+	return websiteNamed(name, v1types.WebsiteSpec{Maintenance: true})
 }
 
 func TestAForeignConditionThatArrivesDuringTheRunStays(t *testing.T) {
@@ -112,7 +112,7 @@ func TestAForeignConditionThatArrivesDuringTheRunStays(t *testing.T) {
 		}
 
 		arrived = true
-		current := &websitetypes.Website{}
+		current := &v1types.Website{}
 		must(t, inner.Get(ctx, client.ObjectKeyFromObject(website), current))
 		meta.SetStatusCondition(&current.Status.Conditions, metav1.Condition{Type: "CertificateReady", Status: metav1.ConditionTrue, Reason: "Issued"})
 
@@ -141,7 +141,7 @@ func TestAnErrorOfTheStatusWriteIsReturned(t *testing.T) {
 }
 
 func TestTheTimeOfWaitDecidesTheNextRun(t *testing.T) {
-	website := websiteNamed("shop", websitetypes.WebsiteSpec{})
+	website := websiteNamed("shop", v1types.WebsiteSpec{})
 	c := countedClient(t, nil, website)
 
 	for range 2 {
@@ -157,7 +157,7 @@ func TestTheTimeOfWaitDecidesTheNextRun(t *testing.T) {
 
 func TestAnObjectInDeletionGetsNoWrites(t *testing.T) {
 	now := metav1.Now()
-	website := websiteNamed("shop", websitetypes.WebsiteSpec{Tiers: []string{"gold"}, Pages: map[string]string{"home": "one"}})
+	website := websiteNamed("shop", v1types.WebsiteSpec{Tiers: []string{"gold"}, Pages: map[string]string{"home": "one"}})
 	website.DeletionTimestamp, website.Finalizers = &now, []string{"example.org/keep"}
 	c := countedClient(t, nil, website)
 

@@ -24,7 +24,7 @@ import (
 	"syscall"
 
 	"example.org/parking/internal/adapter/boardadapter"
-	"example.org/parking/internal/controller/parkingcontroller"
+	"example.org/parking/internal/controller/reconcilercontroller"
 	"example.org/parking/internal/driver/linesdriver"
 	"example.org/parking/internal/types/parkingtypes"
 )
@@ -51,8 +51,8 @@ func run() error {
 		}
 	}()
 
-	reconciler := &parkingcontroller.ParkingReconciler{
-		Parking: parkingcontroller.NewParking(boardadapter.Text{Out: os.Stdout}),
+	reconciler := &reconcilercontroller.ParkingReconciler{
+		Parking: reconcilercontroller.NewParking(boardadapter.Text{Out: os.Stdout}),
 		Sensor:  sensor,
 		Closure: closure,
 		Log:     slog.New(slog.NewTextHandler(os.Stderr, nil)),
@@ -66,5 +66,5 @@ func run() error {
 	default:
 	}
 
-	return errors.Join(err, parkingcontroller.WriteMetrics(os.Stderr))
+	return errors.Join(err, reconcilercontroller.WriteMetrics(os.Stderr))
 }

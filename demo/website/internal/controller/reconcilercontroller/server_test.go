@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package websitecontroller
+package reconcilercontroller
 
 import (
 	"context"
@@ -31,7 +31,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/yaml"
 
-	"example.org/website/internal/types/websitetypes"
+	"example.org/website/internal/types/v1types"
 )
 
 const programRole = "website"
@@ -49,12 +49,12 @@ func schemeOfTheProgram(t *testing.T) *runtime.Scheme {
 
 	scheme := runtime.NewScheme()
 	must(t, clientgoscheme.AddToScheme(scheme))
-	must(t, websitetypes.AddToScheme(scheme))
+	must(t, v1types.AddToScheme(scheme))
 
 	return scheme
 }
 
-func startServerAndProgram(t *testing.T) (admin, program client.Client) {
+func startServer(t *testing.T) (client.Client, *envtest.AuthenticatedUser) {
 	t.Helper()
 
 	environment := &envtest.Environment{
@@ -66,18 +66,25 @@ func startServerAndProgram(t *testing.T) (admin, program client.Client) {
 	must(t, err)
 	t.Cleanup(func() { must(t, environment.Stop()) })
 
-	scheme := schemeOfTheProgram(t)
-	admin, err = client.New(access, client.Options{Scheme: scheme})
+	admin, err := client.New(access, client.Options{Scheme: schemeOfTheProgram(t)})
 	must(t, err)
 	grantTheGeneratedRole(t, admin)
 
 	user, err := environment.AddUser(envtest.User{Name: programRole}, nil)
 	must(t, err)
 
+	return admin, user
+}
+
+func startServerAndProgram(t *testing.T) (admin, program client.Client) {
+	t.Helper()
+
+	admin, user := startServer(t)
+
 	config := user.Config()
 	config.QPS = -1
 
-	manager, err := ctrl.NewManager(config, ctrl.Options{Scheme: scheme, Logger: logr.Discard(), Metrics: metricsserver.Options{BindAddress: "0"}})
+	manager, err := ctrl.NewManager(config, ctrl.Options{Scheme: schemeOfTheProgram(t), Logger: logr.Discard(), Metrics: metricsserver.Options{BindAddress: "0"}})
 	must(t, err)
 
 	reconciler := &WebsiteReconciler{Log: logr.Discard()}

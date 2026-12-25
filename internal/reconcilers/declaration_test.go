@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package reconcilergo
+package reconcilers
 
 import (
 	"fmt"
@@ -109,7 +109,8 @@ func TestEveryMistakeOfTheDeclarationIsReported(t *testing.T) {
 		{"reconcilers:\n  - Parking\n", "needs the keys object, name, watches, manages"},
 		{"a: [\n", "the document is no YAML"},
 		{website + "      - kind: object\n        apiVersion: v1\n        object: Pod\n---\na: b\n", "second document"},
-		{"types:\n  Reading:\n    place: string\n" + parking + "      - kind: value\n        type: Display\n", "the key types is unknown here"},
+		{"types:\n  Reading:\n    place: string\n" + parking + "      - kind: value\n        type: Display\n", "[]"},
+		{"type:\n  Reading:\n    place: string\n" + parking + "      - kind: value\n        type: Display\n", "the key type is unknown here. Repair: use one of controllers, errors, login, reconcilers, settings, stores, types"},
 		{website + "      - kind: object\n        kind: labels\n", "the key kind is written twice"},
 		{"reconcilers:\n  - object: Website\n    manage: x\n", "the key manage is unknown here"},
 		{"reconcilers:\n  - manages:\n      - kind: labels\n", "either object or name"},

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package websitecontroller
+package reconcilercontroller
 
 import (
 	"context"
@@ -22,12 +22,12 @@ import (
 	applycorev1 "k8s.io/client-go/applyconfigurations/core/v1"
 	applymetav1 "k8s.io/client-go/applyconfigurations/meta/v1"
 
-	"example.org/website/internal/types/websitetypes"
+	"example.org/website/internal/types/v1types"
 )
 
 const tierDomain = "tier.example.org/"
 
-func (r *WebsiteReconciler) wantedLabels(_ context.Context, website *websitetypes.Website) (map[string]string, error) {
+func (r *WebsiteReconciler) wantedLabels(_ context.Context, website *v1types.Website) (map[string]string, error) {
 	labels := map[string]string{}
 	for _, tier := range website.Spec.Tiers {
 		labels[tierDomain+tier] = ""
@@ -36,7 +36,7 @@ func (r *WebsiteReconciler) wantedLabels(_ context.Context, website *websitetype
 	return labels, nil
 }
 
-func (r *WebsiteReconciler) wantedConfigMaps(_ context.Context, website *websitetypes.Website) ([]*applycorev1.ConfigMapApplyConfiguration, error) {
+func (r *WebsiteReconciler) wantedConfigMaps(_ context.Context, website *v1types.Website) ([]*applycorev1.ConfigMapApplyConfiguration, error) {
 	wanted := make([]*applycorev1.ConfigMapApplyConfiguration, 0, len(website.Spec.Pages))
 	for page, content := range website.Spec.Pages {
 		wanted = append(wanted, applycorev1.ConfigMap(website.Name+"-"+page, "").WithData(map[string]string{"content": content}))
@@ -45,7 +45,7 @@ func (r *WebsiteReconciler) wantedConfigMaps(_ context.Context, website *website
 	return wanted, nil
 }
 
-func (r *WebsiteReconciler) wantedDeployments(_ context.Context, website *websitetypes.Website) ([]*applyappsv1.DeploymentApplyConfiguration, error) {
+func (r *WebsiteReconciler) wantedDeployments(_ context.Context, website *v1types.Website) ([]*applyappsv1.DeploymentApplyConfiguration, error) {
 	if website.Spec.Maintenance {
 		return nil, nil
 	}

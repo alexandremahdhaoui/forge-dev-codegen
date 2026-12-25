@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package websitecontroller
+package reconcilercontroller
 
 import (
 	"context"
@@ -37,11 +37,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	"example.org/website/internal/types/websitetypes"
+	"example.org/website/internal/types/v1types"
 )
 
-func websiteNamed(name string, spec websitetypes.WebsiteSpec) *websitetypes.Website {
-	return &websitetypes.Website{ObjectMeta: metav1.ObjectMeta{Namespace: metav1.NamespaceDefault, Name: name}, Spec: spec}
+func websiteNamed(name string, spec v1types.WebsiteSpec) *v1types.Website {
+	return &v1types.Website{ObjectMeta: metav1.ObjectMeta{Namespace: metav1.NamespaceDefault, Name: name}, Spec: spec}
 }
 
 func merge(t *testing.T, c client.Client, object client.Object, change string) {
@@ -49,7 +49,7 @@ func merge(t *testing.T, c client.Client, object client.Object, change string) {
 	must(t, c.Patch(t.Context(), object, client.RawPatch(apitypes.MergePatchType, []byte(change))))
 }
 
-func readyOf(t *testing.T, c client.Client, website *websitetypes.Website) metav1.Condition {
+func readyOf(t *testing.T, c client.Client, website *v1types.Website) metav1.Condition {
 	t.Helper()
 	must(t, c.Get(t.Context(), client.ObjectKeyFromObject(website), website))
 
@@ -122,7 +122,7 @@ func TestTheReconcilerOnAnAPIServer(t *testing.T) {
 		for i := range 50 {
 			merge(t, program, website, fmt.Sprintf(`{"metadata":{"labels":{"foreign":"write-%d"}}}`, i))
 
-			read := &websitetypes.Website{}
+			read := &v1types.Website{}
 			must(t, program.Get(t.Context(), client.ObjectKeyFromObject(website), read))
 
 			if want := fmt.Sprintf("write-%d", i); read.Labels["foreign"] != want {
@@ -132,7 +132,7 @@ func TestTheReconcilerOnAnAPIServer(t *testing.T) {
 	})
 
 	t.Run("a foreign label stays and an own label goes", func(t *testing.T) {
-		website := websiteNamed("labels", websitetypes.WebsiteSpec{Image: "nginx:1", Tiers: []string{"gold"}})
+		website := websiteNamed("labels", v1types.WebsiteSpec{Image: "nginx:1", Tiers: []string{"gold"}})
 		website.Labels = map[string]string{"team": "storage", "example.org/owner": "alice", tierDomain + "silver": ""}
 		must(t, c.Create(t.Context(), website))
 
@@ -144,7 +144,7 @@ func TestTheReconcilerOnAnAPIServer(t *testing.T) {
 	})
 
 	t.Run("fifty parallel changes of one object end in the wanted labels", func(t *testing.T) {
-		website := websiteNamed("parallel", websitetypes.WebsiteSpec{Image: "nginx:1"})
+		website := websiteNamed("parallel", v1types.WebsiteSpec{Image: "nginx:1"})
 		must(t, c.Create(t.Context(), website))
 
 		changes := sync.WaitGroup{}
@@ -152,7 +152,7 @@ func TestTheReconcilerOnAnAPIServer(t *testing.T) {
 		for i := range 50 {
 			changes.Go(func() {
 				change := fmt.Sprintf(`{"metadata":{"labels":{"foreign-%d":"x","%swrong-%d":""}},"spec":{"tiers":["t%d"]}}`, i, tierDomain, i, i)
-				if err := c.Patch(t.Context(), websiteNamed("parallel", websitetypes.WebsiteSpec{}), client.RawPatch(apitypes.MergePatchType, []byte(change))); err != nil {
+				if err := c.Patch(t.Context(), websiteNamed("parallel", v1types.WebsiteSpec{}), client.RawPatch(apitypes.MergePatchType, []byte(change))); err != nil {
 					t.Error(err)
 				}
 			})
@@ -169,7 +169,7 @@ func TestTheReconcilerOnAnAPIServer(t *testing.T) {
 	})
 
 	t.Run("child objects follow the website", func(t *testing.T) {
-		website := websiteNamed("shop", websitetypes.WebsiteSpec{Image: "nginx:1", Pages: map[string]string{"home": "one", "about": "two"}})
+		website := websiteNamed("shop", v1types.WebsiteSpec{Image: "nginx:1", Pages: map[string]string{"home": "one", "about": "two"}})
 		must(t, c.Create(t.Context(), website))
 		until(t, "Correct", func() bool { return readyOf(t, c, website).Reason == string(Correct) })
 		noRunFollows(t)
@@ -220,7 +220,7 @@ func TestTheReconcilerOnAnAPIServer(t *testing.T) {
 		theirs := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: metav1.NamespaceDefault, Name: "other-home"}, Data: map[string]string{"content": "theirs"}}
 		must(t, c.Create(t.Context(), theirs))
 
-		website := websiteNamed("other", websitetypes.WebsiteSpec{Image: "nginx:1", Pages: map[string]string{"home": "mine"}})
+		website := websiteNamed("other", v1types.WebsiteSpec{Image: "nginx:1", Pages: map[string]string{"home": "mine"}})
 		must(t, c.Create(t.Context(), website))
 		until(t, "Unknown", func() bool {
 			ready := readyOf(t, c, website)
@@ -238,7 +238,7 @@ func TestTheReconcilerOnAnAPIServer(t *testing.T) {
 
 func TestARefusedWriteReturnsTheErrorAndStandsInTheStatus(t *testing.T) {
 	refused := errors.New("labels are forbidden")
-	website := websiteNamed("shop", websitetypes.WebsiteSpec{Tiers: []string{"gold"}})
+	website := websiteNamed("shop", v1types.WebsiteSpec{Tiers: []string{"gold"}})
 	c := fake.NewClientBuilder().WithScheme(schemeOfTheProgram(t)).WithObjects(website).WithStatusSubresource(website).
 		WithInterceptorFuncs(interceptor.Funcs{
 			Patch: func(context.Context, client.WithWatch, client.Object, client.Patch, ...client.PatchOption) error {

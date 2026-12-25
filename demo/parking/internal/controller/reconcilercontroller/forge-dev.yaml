@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-name: demo-parking
+name: parking
 kind: reconciler
 version: 0.1.0
 description: The reconciler of the demo program parking. The program reads sensors of parking places and writes the number of free places on a board, without Kubernetes.
@@ -21,5 +21,5 @@ generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/reconcile
 wiring:
   specPath: ../../../controllers.yaml
 generate:
-  packageName: parkingcontroller
+  packageName: reconcilercontroller
   docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/forge-dev-codegen/refs/heads/main

@@ -20,7 +20,7 @@ import (
 	"io/fs"
 	"path/filepath"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/reconcilergo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -28,6 +28,7 @@ import (
 const (
 	layersDirectory = "internal"
 	commandCell     = "driver/clidriver"
+	reconcilerCell  = "controller/" + reconcilergo.PackageName
 	exampleOfCells  = "cells is a list of directories below internal, such as " + commandCell
 )
 
@@ -51,10 +52,10 @@ func CellsFromLayout(layout map[string]any) ([]string, error) {
 		name, isText := entry.(string)
 
 		switch {
-		case !isText || name != commandCell:
-			mistakes = append(mistakes, wire.InLayout(fmt.Errorf("reading cells entry %d: it is %v, and the only generated cell of a Go program is %s", i, entry, commandCell), "cells", i))
+		case !isText || name != commandCell && name != reconcilerCell:
+			mistakes = append(mistakes, wire.InLayout(fmt.Errorf("reading cells entry %d: it is %v, and the generated cells of a Go program are %s and %s", i, entry, commandCell, reconcilerCell), "cells", i))
 		case i > 0:
-			mistakes = append(mistakes, wire.InLayout(fmt.Errorf("reading cells entry %d: %s is listed twice", i, name), "cells", i))
+			mistakes = append(mistakes, wire.InLayout(fmt.Errorf("reading cells entry %d: a Go program has one generated cell, either %s or %s", i, commandCell, reconcilerCell), "cells", i))
 		}
 
 		names = append(names, name)
@@ -63,12 +64,8 @@ func CellsFromLayout(layout map[string]any) ([]string, error) {
 	return names, errors.Join(mistakes...)
 }
 
-func toolOf(srcDir string, cells []string) (cellmanifest.Tool, error) {
-	if len(cells) == 0 {
-		return cellmanifest.Tool{}, refusal.In(refusal.Config, fmt.Errorf("layout.cells is missing, %s", exampleOfCells))
-	}
-
-	place := filepath.Join(layersDirectory, cells[0], cellmanifest.FileName)
+func toolOf(srcDir string) (cellmanifest.Tool, error) {
+	place := filepath.Join(layersDirectory, commandCell, cellmanifest.FileName)
 
 	manifest, err := cellmanifest.Read(filepath.Join(srcDir, place))
 	if errors.Is(err, fs.ErrNotExist) {

@@ -113,48 +113,62 @@ func generate(opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	functions, err := spec.Functions(wiring.Binary)
+	w := &writer{srcDir: opts.SrcDir, module: module, binary: wiring.Binary, spec: spec, built: map[string]builtAdapter{}}
+
+	switch {
+	case len(opts.Cells) == 0:
+		return nil, refusal.In(refusal.Config, fmt.Errorf("layout.cells is missing, %s", exampleOfCells))
+	case opts.Cells[0] == reconcilerCell:
+		err = w.addOperator(wiring)
+	case len(spec.Reconcilers) > 0:
+		err = refusal.In(refusal.Controllers, fmt.Errorf("reconcilers: a program has either commands or reconcilers, and layout.cells names %s", commandCell))
+	default:
+		err = w.addCommands(opts, wiring)
+	}
+
+	slices.SortFunc(w.files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+
+	return w.files, err
+}
+
+func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
+	functions, err := w.spec.Functions(w.binary)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	if err := functions.CheckLibraries(opts.SrcDir); err != nil {
-		return nil, err
+		return err
 	}
 
-	tool, err := toolOf(opts.SrcDir, opts.Cells)
+	tool, err := toolOf(opts.SrcDir)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
-	w := &writer{srcDir: opts.SrcDir, module: module, binary: wiring.Binary, spec: spec, functions: functions, built: map[string]builtAdapter{}}
+	w.functions = functions
 
 	for _, step := range []func() error{w.addTexts, w.addTypes, w.addConcretePorts, w.addFunctions, w.addControllers} {
 		if err := step(); err != nil {
-			return nil, err
+			return err
 		}
 	}
 
 	if len(w.missing) > 0 {
-		return nil, fmt.Errorf("%s", strings.Join(w.missing, "\n"))
+		return fmt.Errorf("%s", strings.Join(w.missing, "\n"))
 	}
 
 	program, err := hexrust.PlanProgram(hexrust.ProgramInput{
 		Service: opts.Service, Version: opts.Version, Description: opts.Description,
-		Spec: spec, Functions: functions, Wiring: wiring, Tool: tool, Ports: w.ports, Adapters: w.adapters,
+		Spec: w.spec, Functions: functions, Wiring: wiring, Tool: tool, Ports: w.ports, Adapters: w.adapters,
 	})
 	if err != nil {
-		return nil, err
-	}
-
-	if err := w.addMain(program, opts.Version, tool); err != nil {
-		return nil, err
+		return err
 	}
 
 	w.files = append(w.files, File{Path: configgen.SpecFile, Content: program.ConfigSpec})
-	slices.SortFunc(w.files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 
-	return w.files, nil
+	return w.addMain(program, opts.Version, tool)
 }
 
 func refuseBlocksWithoutGoCode(spec controllers.Spec) error {

@@ -14,7 +14,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package websitecontroller
+package reconcilercontroller
 
 import (
 	"context"
@@ -27,7 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
-	"example.org/website/internal/types/websitetypes"
+	"example.org/website/internal/types/v1types"
 )
 
 func TestEveryWantedLabelOfWebsiteHasAPattern(t *testing.T) {
@@ -37,7 +37,7 @@ func TestEveryWantedLabelOfWebsiteHasAPattern(t *testing.T) {
 	}
 
 	scheme := runtime.NewScheme()
-	if err := websitetypes.AddToScheme(scheme); err != nil {
+	if err := v1types.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
 
@@ -49,7 +49,7 @@ func TestEveryWantedLabelOfWebsiteHasAPattern(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		object := &websitetypes.Website{}
+		object := &v1types.Website{}
 		if err := yaml.UnmarshalStrict(text, object); err != nil {
 			t.Fatalf("%s: %v", sample, err)
 		}

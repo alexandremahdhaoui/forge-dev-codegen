@@ -21,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/pattern"
 )
 
 var cratesOfAPattern = []string{"regex"}
@@ -29,7 +31,7 @@ type Bounds struct {
 	Enum      []string
 	MinLength *int
 	MaxLength *int
-	Pattern   *Pattern
+	Pattern   *pattern.Pattern
 	Format    string
 	Minimum   *int64
 	Maximum   *int64

@@ -149,10 +149,10 @@ func TestTheRootNeedsTheCellOfTheCommands(t *testing.T) {
 	}
 
 	for want, layout := range map[string]map[string]any{
-		`unknown key "modules", the only key is cells`:                                       {"modules": 1, "cells": []any{"driver/clidriver"}},
-		"cells is a list of directories below internal, such as driver/clidriver":            {},
-		"it is driver/rest, and the only generated cell of a Go program is driver/clidriver": {"cells": []any{"driver/rest"}},
-		"reading cells entry 1: driver/clidriver is listed twice":                            {"cells": []any{"driver/clidriver", "driver/clidriver"}},
+		`unknown key "modules", the only key is cells`:                                                                           {"modules": 1, "cells": []any{"driver/clidriver"}},
+		"cells is a list of directories below internal, such as driver/clidriver":                                                {},
+		"it is driver/rest, and the generated cells of a Go program are driver/clidriver and controller/reconcilercontroller":    {"cells": []any{"driver/rest"}},
+		"reading cells entry 1: a Go program has one generated cell, either driver/clidriver or controller/reconcilercontroller": {"cells": []any{"driver/clidriver", "controller/reconcilercontroller"}},
 	} {
 		if _, err := hexgo.CellsFromLayout(layout); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got  %v\nwant %s", err, want)

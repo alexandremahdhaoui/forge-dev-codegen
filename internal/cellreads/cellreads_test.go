@@ -24,6 +24,8 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cellreads"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cligo"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goprogramtest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/reconcilergo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorsrust"
@@ -35,6 +37,7 @@ const (
 	social  = "../hexrust/testdata/social"
 	paste   = "../hexrust/testdata/paste"
 	website = "../../demo/website"
+	desk    = "../../demo/desk"
 )
 
 type generator struct {
@@ -83,10 +86,10 @@ func generators() map[string]generator {
 			generate: programtest.GenerateVectors,
 		},
 		"the reconcilers": {
-			program: website, cell: "internal/controller/websitecontroller", reads: cellreads.OfReconcilers,
+			program: website, cell: reconcilergo.Place, reads: cellreads.OfReconcilers, recorded: []string{"../../../controllers.yaml"},
 			generate: func(t *testing.T, root string) (map[string]string, error) {
-				directory := filepath.Join(root, "internal", "controller", "websitecontroller")
-				generated, err := reconcilergo.Generate([]byte(programtest.Read(t, website, "controllers.yaml")), reconcilergo.Options{SrcDir: directory})
+				directory := filepath.Join(root, filepath.FromSlash(reconcilergo.Place))
+				generated, err := reconcilergo.Generate([]byte(programtest.Read(t, website, "controllers.yaml")), reconcilergo.Options{Program: "website", SrcDir: directory})
 				files := map[string]string{}
 
 				for _, file := range generated {
@@ -96,6 +99,11 @@ func generators() map[string]generator {
 				return files, err
 			},
 		},
+		"the commands of a Go program": {
+			program: desk, cell: cligo.Place, reads: cellreads.OfGoCommands, recorded: []string{"cli.yaml"}, generate: goprogramtest.GenerateCommands,
+		},
+		"the root of a Go program":            {program: desk, reads: cellreads.OfGoRoot, recorded: []string{"wiring.yaml"}, generate: goprogramtest.GenerateRoot},
+		"the root of an operator":             {program: website, reads: cellreads.OfGoRoot, recorded: []string{"wiring.yaml"}, generate: goprogramtest.GenerateRoot},
 		"the root of a program with a client": rootOf(social, "driver/lines", "driver/tray", "adapter/identity_client"),
 	}
 }
@@ -132,7 +140,7 @@ func filesOf(t *testing.T, root string, extensions ...string) []string {
 func TestEveryFileThatChangesTheOutputOfAGeneratorIsInItsList(t *testing.T) {
 	for name, g := range generators() {
 		t.Run(name, func(t *testing.T) {
-			root := programtest.CopyFiles(t, g.program, filesOf(t, g.program, ".yaml", ".toml", ".proto", ".rs", ".mod")...)
+			root := programtest.CopyFiles(t, g.program, filesOf(t, g.program, ".yaml", ".toml", ".proto", ".rs", ".mod", ".go")...)
 			directory := filepath.Join(root, g.cell)
 
 			reads, err := g.reads(directory)
@@ -210,7 +218,7 @@ func TestTheRootReadsEachDirectoryOfConcreteFunctions(t *testing.T) {
 func TestTheListHoldsOnlyFilesThatExistRelativeToTheCell(t *testing.T) {
 	for name, g := range generators() {
 		t.Run(name, func(t *testing.T) {
-			root := programtest.CopyFiles(t, g.program, filesOf(t, g.program, ".yaml", ".toml", ".proto", ".rs", ".mod")...)
+			root := programtest.CopyFiles(t, g.program, filesOf(t, g.program, ".yaml", ".toml", ".proto", ".rs", ".mod", ".go")...)
 			directory := filepath.Join(root, g.cell)
 
 			reads, err := g.reads(directory)
@@ -228,7 +236,7 @@ func TestTheListHoldsOnlyFilesThatExistRelativeToTheCell(t *testing.T) {
 				}
 			}
 
-			if !slices.ContainsFunc(reads, func(file string) bool { return strings.HasSuffix(file, "controllers.yaml") }) {
+			if !slices.ContainsFunc(slices.Concat(reads, g.recorded), func(file string) bool { return strings.HasSuffix(file, "controllers.yaml") }) {
 				t.Errorf("controllers.yaml is missing in %q", reads)
 			}
 		})

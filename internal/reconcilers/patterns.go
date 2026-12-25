@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package reconcilergo
+package reconcilers
 
 import (
 	"fmt"
@@ -22,7 +22,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/labelkeys"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/pattern"
 )
 
 const (
@@ -39,7 +39,7 @@ type patternCheck struct {
 }
 
 func (c *checker) checkPattern(n *yaml.Node) (check patternCheck, right bool) {
-	portable, err := restrust.ParsePattern(n.Value)
+	portable, err := pattern.Parse(n.Value)
 	if err != nil {
 		c.report(n, err.Error(), "use only what Go and Rust read in the same way")
 		return check, false

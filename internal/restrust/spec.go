@@ -29,6 +29,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/pattern"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -348,7 +349,7 @@ func parseBounds(s schema, ft fieldType) (Bounds, error) {
 		return Bounds{}, refusal.At(fmt.Errorf("pattern is declared on a property of type %s, a pattern bounds a string property only", ft.Kind), "pattern")
 	}
 
-	bounds.Pattern, err = ParsePattern(*s.Pattern)
+	bounds.Pattern, err = pattern.Parse(*s.Pattern)
 
 	return bounds, refusal.At(err, "pattern")
 }

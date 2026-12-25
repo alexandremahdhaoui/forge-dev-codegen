@@ -14,7 +14,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package websitecontroller
+package reconcilercontroller
 
 import (
 	"context"
@@ -23,14 +23,14 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"example.org/website/internal/types/websitetypes"
+	"example.org/website/internal/types/v1types"
 )
 
 var labelPatternsOfWebsite = []*regexp.Regexp{
 	regexp.MustCompile(`^tier\.example\.org/.+$`),
 }
 
-func (r *WebsiteReconciler) reconcileLabels(ctx context.Context, object *websitetypes.Website) (State, error) {
+func (r *WebsiteReconciler) reconcileLabels(ctx context.Context, object *v1types.Website) (State, error) {
 	wanted, err := r.wantedLabels(ctx, object)
 	if err != nil {
 		return stateOf(err), err

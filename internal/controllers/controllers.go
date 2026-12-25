@@ -30,6 +30,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/reconcilers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -46,6 +47,7 @@ type Spec struct {
 	Controllers   []Controller
 	KindPorts     []portkinds.Port
 	ConcretePorts []ConcretePort
+	Reconcilers   []reconcilers.Reconciler
 	Errors        []DeclaredError
 	Login         *Login
 
@@ -57,6 +59,7 @@ type document struct {
 	Types       map[string]json.RawMessage `json:"types"`
 	Stores      map[string]json.RawMessage `json:"stores"`
 	Controllers map[string]json.RawMessage `json:"controllers"`
+	Reconcilers json.RawMessage            `json:"reconcilers"`
 	Errors      map[string]json.RawMessage `json:"errors"`
 	Login       json.RawMessage            `json:"login"`
 }
@@ -126,11 +129,21 @@ func (l Language) parse(doc []byte) (Spec, error) {
 		}
 	}
 
-	if len(d.Controllers) == 0 {
+	s := Spec{language: l}
+
+	switch {
+	case d.Reconcilers != nil && l != Go:
+		return Spec{}, fmt.Errorf("reconcilers: only a Go program has reconcilers, because no generator writes them in another language")
+	case d.Reconcilers != nil:
+		declared, findings := reconcilers.Check(File, doc)
+		if err := reconcilers.Refuse(doc, findings); err != nil {
+			return Spec{}, err
+		}
+
+		s.Reconcilers = declared
+	case len(d.Controllers) == 0:
 		return Spec{}, fmt.Errorf("controllers is empty, a program has at least one controller")
 	}
-
-	s := Spec{language: l}
 
 	for _, read := range []func(document) error{
 		s.readErrors, s.readSettings, s.readTypes, s.readStores, s.readControllers, s.readLogin,

@@ -29,6 +29,13 @@ rules:
   - patch
   - watch
 - apiGroups:
+  - ""
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+- apiGroups:
   - apps
   resources:
   - deployments
@@ -39,6 +46,21 @@ rules:
   - list
   - patch
   - watch
+- apiGroups:
+  - coordination.k8s.io
+  resources:
+  - leases
+  verbs:
+  - create
+- apiGroups:
+  - coordination.k8s.io
+  resourceNames:
+  - website-leader
+  resources:
+  - leases
+  verbs:
+  - get
+  - update
 - apiGroups:
   - example.org
   resources:

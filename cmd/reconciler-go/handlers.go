@@ -50,7 +50,7 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		return nil, fmt.Errorf("emitting the reconcilers of %q: the model carries no controllers.yaml, name it under wiring.specPath", input.Name)
 	}
 
-	files, err := reconcilergo.Generate([]byte(input.WiringSpec), reconcilergo.Options{SrcDir: input.SrcDir})
+	files, err := reconcilergo.Generate([]byte(input.WiringSpec), reconcilergo.Options{Program: input.Name, SrcDir: input.SrcDir})
 	if err != nil {
 		return nil, fmt.Errorf("emitting the reconcilers of %q: %w", input.Name, err)
 	}

@@ -14,7 +14,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package websitecontroller
+package reconcilercontroller
 
 import (
 	"context"
@@ -24,10 +24,10 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"example.org/website/internal/types/websitetypes"
+	"example.org/website/internal/types/v1types"
 )
 
-func (r *WebsiteReconciler) reconcileConfigMaps(ctx context.Context, object *websitetypes.Website) (State, error) {
+func (r *WebsiteReconciler) reconcileConfigMaps(ctx context.Context, object *v1types.Website) (State, error) {
 	wanted, err := r.wantedConfigMaps(ctx, object)
 	if err != nil {
 		return stateOf(err), err

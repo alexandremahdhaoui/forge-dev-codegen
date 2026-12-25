@@ -37,7 +37,7 @@ var packagesOfTheGenerators = []string{
 	"cmd/lsp-rust", "cmd/reconciler-go", "cmd/rest-rust", "cmd/tui-rust", "cmd/udp-rust", "cmd/vectors-rust",
 	"internal/authzgen", "internal/chartgen", "internal/cligo", "internal/clippylist", "internal/clirust", "internal/commands", "internal/configgen",
 	"internal/controllers", "internal/gomodule", "internal/grpcrust", "internal/hexgo", "internal/hexrust", "internal/labelkeys", "internal/lsprust",
-	"internal/portkinds", "internal/reconcilergo", "internal/restrust", "internal/restspec", "internal/spectext", "internal/surface", "internal/tuirust",
+	"internal/portkinds", "internal/reconcilergo", "internal/reconcilers", "internal/restrust", "internal/restspec", "internal/spectext", "internal/surface", "internal/tuirust",
 	"internal/udprust", "internal/vectorcase", "internal/vectorsrust", "internal/wire", "pkg/cellmanifest",
 }
 
@@ -54,10 +54,10 @@ var knownAccesses = map[string]int{
 	"internal/hexrust/concrete_functions.go: faults: os.ReadFile":        1,
 	"internal/hexrust/emit.go: modulesOf: os.ReadDir":                    1,
 	"internal/portkinds/crates.go: cratesAbove: os.ReadFile":             1,
-	"internal/reconcilergo/cells.go: cellsOf: filepath.Glob":             1,
-	"internal/reconcilergo/cells.go: readCell: os.ReadFile":              2,
+	"internal/reconcilergo/cells.go: CheckProgram: os.ReadFile":          1,
+	"internal/reconcilergo/cells.go: CheckProgram: os.Stat":              1,
 	"internal/reconcilergo/program.go: definitionFiles: filepath.Glob":   1,
-	"internal/reconcilergo/program.go: ownKinds: os.ReadFile":            1,
+	"internal/reconcilergo/program.go: definitionsOf: os.ReadFile":       1,
 	"internal/vectorsrust/cases.go: checkCargoExample: os.ReadFile":      1,
 	"internal/vectorsrust/cases.go: checkPathOfTheCases: os.ReadFile":    1,
 	"internal/vectorsrust/program.go: readDriver: os.ReadFile":           1,

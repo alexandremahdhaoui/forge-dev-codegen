@@ -1,0 +1,56 @@
+{{ .Header }}
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/log/zap"
+{{ range .Imports }}
+	{{ quote . }}
+{{- end }}
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+
+	err := run(ctx, os.Args[1:])
+
+	stop()
+
+	if err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "%s: %v\n", {{ quote .Binary }}, err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, arguments []string) error {
+	config, err := {{ .Loader }}(arguments)
+	if err != nil {
+		return fmt.Errorf("loading the configuration: %w", err)
+	}
+
+	log := zap.New()
+	settings := operatordriver.Settings{
+		HealthAddr:     config.HealthAddr,
+		LeaderElection: config.LeaderElection,
+		MetricsAddr:    config.MetricsAddr,
+		Namespace:      config.Namespace,
+	}
+	kinds := []func(*runtime.Scheme) error{
+{{- range .TypesPackages }}
+		{{ . }}.AddToScheme,
+{{- end }}
+	}
+
+	return operatordriver.New(settings, log, kinds,
+{{- range .Kinds }}
+		&reconcilercontroller.{{ .Kind }}Reconciler{Log: log.WithName({{ quote .Kind }})},
+{{- end }}
+	).Run(ctx)
+}

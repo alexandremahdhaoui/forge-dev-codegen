@@ -101,6 +101,15 @@ func OfGoRoot(srcDir string) ([]string, error) {
 		return nil, fmt.Errorf("listing the files of concrete functions: %w", err)
 	}
 
+	if len(spec.Reconcilers) > 0 {
+		files, err := reconcilergo.FilesOf(filepath.Join(srcDir, filepath.FromSlash(reconcilergo.Place)))
+		if err != nil {
+			return nil, fmt.Errorf("listing the files of the operator: %w", err)
+		}
+
+		return existing(srcDir, append(files, filepath.Join(srcDir, controllers.File))...)
+	}
+
 	files := []string{gomodule.File, controllers.File, cligo.Place + "/" + cellmanifest.FileName}
 	files = append(files, hexgo.FilesOfConcreteFunctions(&spec)...)
 

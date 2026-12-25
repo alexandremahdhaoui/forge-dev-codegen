@@ -14,7 +14,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package websitecontroller
+package reconcilercontroller
 
 import (
 	"context"
@@ -29,7 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
-	"example.org/website/internal/types/websitetypes"
+	"example.org/website/internal/types/v1types"
 )
 
 // +kubebuilder:rbac:groups=example.org,resources=websites,verbs=get;list;watch;patch
@@ -51,7 +51,7 @@ func (r *WebsiteReconciler) SetupWithManager(m ctrl.Manager) error {
 	r.Client = c
 
 	if err := ctrl.NewControllerManagedBy(m).
-		For(&websitetypes.Website{}, builder.WithPredicates(predicate.Or[client.Object](predicate.GenerationChangedPredicate{}, predicate.LabelChangedPredicate{}))).
+		For(&v1types.Website{}, builder.WithPredicates(predicate.Or[client.Object](predicate.GenerationChangedPredicate{}, predicate.LabelChangedPredicate{}))).
 		Owns(&corev1.ConfigMap{}).
 		Owns(&appsv1.Deployment{}).
 		Complete(r); err != nil {
@@ -62,7 +62,7 @@ func (r *WebsiteReconciler) SetupWithManager(m ctrl.Manager) error {
 }
 
 func (r *WebsiteReconciler) Reconcile(ctx context.Context, request ctrl.Request) (ctrl.Result, error) {
-	object := &websitetypes.Website{}
+	object := &v1types.Website{}
 	if err := r.Get(ctx, request.NamespacedName, object); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -73,7 +73,7 @@ func (r *WebsiteReconciler) Reconcile(ctx context.Context, request ctrl.Request)
 
 	for _, managed := range []struct {
 		name      string
-		reconcile func(context.Context, *websitetypes.Website) (State, error)
+		reconcile func(context.Context, *v1types.Website) (State, error)
 	}{
 		{"labels", r.reconcileLabels},
 		{"ConfigMap", r.reconcileConfigMaps},

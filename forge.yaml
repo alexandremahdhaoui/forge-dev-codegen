@@ -434,11 +434,11 @@ build:
     engine: forge://forge-dev
 
   - name: gen-demo-parking-controller
-    src: ./demo/parking/internal/controller/parkingcontroller
+    src: ./demo/parking/internal/controller/reconcilercontroller
     engine: forge://forge-dev
 
   - name: gen-demo-website-types
-    src: ./demo/website/internal/types/websitetypes
+    src: ./demo/website/internal/types/v1types
     engine: forge://generic-builder
     spec:
       command: go
@@ -449,16 +449,20 @@ build:
         - controller-gen
         - object
         - crd:headerFile=config/license.yaml
-        - paths=./internal/types/websitetypes
+        - paths=./internal/types/v1types
       env:
         GOWORK: "off"
 
   - name: gen-demo-website-controller
-    src: ./demo/website/internal/controller/websitecontroller
+    src: ./demo/website/internal/controller/reconcilercontroller
+    engine: forge://forge-dev
+
+  - name: gen-demo-website
+    src: ./demo/website
     engine: forge://forge-dev
 
   - name: gen-demo-website-role
-    src: ./demo/website/internal/controller/websitecontroller
+    src: ./demo/website/internal/controller/reconcilercontroller
     engine: forge://generic-builder
     spec:
       command: go
@@ -468,7 +472,7 @@ build:
         - tool
         - controller-gen
         - rbac:roleName=website,headerFile=config/license.yaml
-        - paths=./internal/controller/websitecontroller
+        - paths=./internal/controller/reconcilercontroller;./internal/driver/operatordriver
       env:
         GOWORK: "off"
 
