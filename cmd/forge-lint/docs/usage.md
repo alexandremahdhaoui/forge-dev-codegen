@@ -14,7 +14,7 @@ edit that caused it. forge-lint catches it at review time.
 ```yaml
 test:
   - name: forge-lint
-    runner: forge://forge-lint
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/forge-lint
 ```
 
 ## The layout and the layers of a crate are checked

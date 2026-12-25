@@ -11,7 +11,7 @@ Comments rot. The code must explain itself instead.
 ```yaml
 test:
   - name: no-comments
-    runner: forge://no-comment-lint
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/no-comment-lint
 ```
 
 ## Texts that look like a comment

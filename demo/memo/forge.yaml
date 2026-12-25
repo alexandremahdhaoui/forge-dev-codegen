@@ -53,6 +53,19 @@ test:
     spec:
       layout: rust
 
+  - name: forge-lint
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/forge-lint
+
+  - name: comments
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/no-comment-lint
+
+  - name: unit
+    runner: forge://generic-test-runner
+    spec:
+      command: cargo
+      args:
+        - test
+
   - name: e2e
     runner: forge://generic-test-runner
     spec:
@@ -67,3 +80,6 @@ test:
           --ro-bind target/debug /tmp/target
           --remount-ro /home --remount-ro /root --remount-ro /mnt --remount-ro /run --remount-ro /dev
           --chdir /tmp /tmp/target/examples/cases
+
+  - name: generated
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/generated-drift
