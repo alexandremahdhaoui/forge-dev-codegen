@@ -109,7 +109,7 @@ Each step has exactly one action.
 
 | Key | Meaning |
 |---|---|
-| `input` | the values of the request. The API document says which value stands in the path, in the query, in a header or in the body |
+| `input` | the values of the request. The API document says which value stands in the path, in the query, in a header or in the body. A name that the path and the body both declare gets the same value in both places |
 | `expect.status` | the status of the answer, required for each `call` |
 | `expect.body` | the fields that matter. A field that the case leaves out is not compared. A list must have the same length and order |
 | `within` | the runner repeats the step until the result is right or the time ends, such as `5s`. Only a step that changes nothing takes this key, so `GET`, `HEAD` or a command without changes |
@@ -169,7 +169,8 @@ test:
 
 `document` is the API document of the server. The runner refuses an unknown
 operation, an unknown field and a status that the document does not declare,
-each one with its line and the allowed names. `tls: none` means without
+each one with its line and the allowed names. The document is one file, so the
+runner also refuses a `$ref` to another file. `tls: none` means without
 encryption, and the runner knows no other value yet.
 
 ### Marks and values
@@ -206,8 +207,10 @@ FAILED  a_note_lives_and_ends
 ```
 
 `cleanup` is a second list of steps. The runner plays these steps after the last
-step and also after a failure. A cleanup step that needs a value which no step
-returned does not run. A cleanup step that fails makes the case red.
+step and also after a failure. A failed step still returns each value that its
+answer held, so the cleanup deletes what the failed step created. A cleanup step
+that needs a value which no step returned does not run. A cleanup step that fails
+makes the case red, and the next cleanup steps still run.
 
 ```yaml
 a_note_is_too_long:
@@ -227,8 +230,15 @@ a_note_is_too_long:
         status: 204
 ```
 
-A field with `x-secret: true` in the API document never appears in a report. The
-report shows the words "a hidden value" in its place.
+### Secrets
+
+The API document marks a field or a parameter with `x-secret: true`. The runner
+remembers the value of each marked field, in a request and in an answer, and
+writes "a hidden value" in its place everywhere in the report. The report
+therefore also hides the value in the output of a program and in an address.
+
+The runner does not know which values of the test environment are secrets. Do not
+print such a value in a step.
 
 ### Coverage
 
@@ -246,7 +256,7 @@ from the inside and plays no case when one door is open.
 | Part of the machine | Inside of the sandbox |
 |---|---|
 | home directories | empty and closed for writing |
-| network | absent. A step of a story reaches the addresses on `127.0.0.1` that the step names with braces, and no other address |
+| network | absent. A step of a story reaches the addresses on `127.0.0.1` that the step gives to its program with braces, and no other address |
 | Windows programs and drives | absent |
 | `/tmp` | an empty directory that belongs to the case |
 | every other directory | open for reading, closed for writing |

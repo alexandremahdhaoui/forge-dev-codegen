@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"maps"
 	"math/big"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -131,12 +132,23 @@ func (b *body) holds(want *document.Node, got any) bool {
 	default:
 		number, isNumber := got.(json.Number)
 
-		return isNumber && isTheSameNumber(want, number)
+		return isNumber && isTheSameNumber(want.Value, number)
 	}
 }
 
-func isTheSameNumber(want *document.Node, got json.Number) bool {
-	expected, isExact := new(big.Rat).SetString(want.Value)
+func isTheSame(expected, got any) bool {
+	number, isNumber := expected.(json.Number)
+	held, alsoNumber := got.(json.Number)
+
+	if isNumber && alsoNumber {
+		return isTheSameNumber(number.String(), held)
+	}
+
+	return got != nil && reflect.DeepEqual(expected, got)
+}
+
+func isTheSameNumber(want string, got json.Number) bool {
+	expected, isExact := new(big.Rat).SetString(want)
 	if !isExact {
 		return false
 	}
@@ -152,7 +164,7 @@ func (b *body) holdsText(want string, got any) bool {
 	}
 
 	if expected, isKnown := b.known.only(want); isKnown {
-		return got != nil && fmt.Sprint(expected) == fmt.Sprint(got)
+		return isTheSame(expected, got)
 	}
 
 	text, isText := got.(string)

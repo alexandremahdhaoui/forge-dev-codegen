@@ -37,6 +37,7 @@ type story struct {
 	programs map[string]string
 	sandbox  *sandbox
 	doors    string
+	secrets  secrets
 }
 
 type attempt struct {
@@ -64,6 +65,8 @@ func (s Stage) playStory(ctx context.Context, c vectorcase.Case, env map[string]
 		}
 	}
 
+	ctx = context.WithoutCancel(ctx)
+
 	for i, step := range c.Cleanup {
 		title := fmt.Sprintf("step %d of cleanup", i+1)
 
@@ -78,7 +81,7 @@ func (s Stage) playStory(ctx context.Context, c vectorcase.Case, env map[string]
 		}
 	}
 
-	return reasons
+	return t.secrets.hideAll(reasons)
 }
 
 func titled(title string, step vectorcase.StoryStep, target string) string {
@@ -125,22 +128,23 @@ func (t *story) play(ctx context.Context, step vectorcase.StoryStep) []string {
 
 	for tries := 1; ; tries++ {
 		tried := t.try(ctx, step)
-		if len(tried.reasons) == 0 {
-			maps.Copy(t.values, tried.returned)
 
-			return nil
-		}
-
-		if step.Within != 0 && time.Now().Before(end) && ctx.Err() == nil {
+		if len(tried.reasons) > 0 && step.Within != 0 && time.Now().Before(end) && ctx.Err() == nil {
 			time.Sleep(t.RepeatPause)
 			continue
+		}
+
+		maps.Copy(t.values, tried.returned)
+
+		if len(tried.reasons) == 0 {
+			return nil
 		}
 
 		if step.Within != 0 {
 			tried.reasons = append([]string{fmt.Sprintf("%d tries within %s, and the last one gives", tries, step.Within)}, tried.reasons...)
 		}
 
-		return indented(tried.reasons)
+		return indented(t.secrets.hideAll(tried.reasons))
 	}
 }
 
@@ -174,12 +178,12 @@ func (t *story) start(ctx context.Context, step vectorcase.StoryStep) (attempt, 
 		return attempt{}, err
 	}
 
-	r, err := t.runOfAStep(step)
+	r, names, err := t.runOfAStep(step)
 	if err != nil {
 		return attempt{}, err
 	}
 
-	opened, err := openDoors(t.doors, t.values, step.Values())
+	opened, err := openDoors(t.doors, t.values, names)
 	if err != nil {
 		return attempt{}, err
 	}
@@ -191,15 +195,14 @@ func (t *story) start(ctx context.Context, step vectorcase.StoryStep) (attempt, 
 	return t.sandbox.play(r)
 }
 
-func (t *story) runOfAStep(step vectorcase.StoryStep) (run, error) {
+func (t *story) runOfAStep(step vectorcase.StoryStep) (r run, given []string, err error) {
 	declared := step.Run
 	if declared == nil {
 		declared = step.Program
 	}
 
-	r, err := runOf(*declared)
-	if err != nil {
-		return run{}, err
+	if r, err = runOf(*declared); err != nil {
+		return run{}, nil, err
 	}
 
 	r.Case, r.Values = t.name, t.values
@@ -208,18 +211,26 @@ func (t *story) runOfAStep(step vectorcase.StoryStep) (run, error) {
 		r.Binary, r.Words = t.programs[r.Words[0]], r.Words[1:]
 	}
 
+	fill := func(text string) string {
+		for _, found := range vectorcase.Value.FindAllStringSubmatch(text, -1) {
+			given = append(given, found[1])
+		}
+
+		return t.values.fill(text)
+	}
+
 	words := make([]string, 0, len(r.Words))
 	for _, word := range r.Words {
-		words = append(words, t.values.fill(word))
+		words = append(words, fill(word))
 	}
 
-	r.Words, r.Stdin = words, t.values.fill(r.Stdin)
+	r.Words, r.Stdin = words, fill(r.Stdin)
 
 	for i := range r.Files {
-		r.Files[i].Text = []byte(t.values.fill(string(r.Files[i].Text)))
+		r.Files[i].Text = []byte(fill(string(r.Files[i].Text)))
 	}
 
-	return r, nil
+	return r, given, nil
 }
 
 func (t *story) open(ctx context.Context) error {

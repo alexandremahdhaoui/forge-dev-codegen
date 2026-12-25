@@ -17,6 +17,7 @@ package apidocument
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -41,8 +42,9 @@ type Operation struct {
 }
 
 type Parameter struct {
-	Name string
-	In   string
+	Name     string
+	In       string
+	IsSecret bool
 }
 
 type Answer struct {
@@ -54,7 +56,7 @@ type Answer struct {
 
 type Schema struct {
 	reader *reader
-	node   *yaml.Node
+	nodes  []*yaml.Node
 }
 
 const anyOtherStatus = "default"
@@ -82,6 +84,7 @@ func Read(path string) (Document, error) {
 	if len(root.Content) > 0 {
 		r := &reader{root: root.Content[0]}
 		d.Operations = r.operations()
+		r.checkReferences(r.root)
 
 		if err := errors.Join(r.mistakes...); err != nil {
 			return Document{}, fmt.Errorf("reading the API document %s: %w", path, err)
@@ -96,7 +99,11 @@ func Read(path string) (Document, error) {
 }
 
 func (r *reader) refuse(at *yaml.Node, format string, values ...any) {
-	r.mistakes = append(r.mistakes, fmt.Errorf("line %d: "+format, append([]any{at.Line}, values...)...))
+	mistake := fmt.Errorf("line %d: "+format, append([]any{at.Line}, values...)...)
+
+	if !slices.ContainsFunc(r.mistakes, func(known error) bool { return known.Error() == mistake.Error() }) {
+		r.mistakes = append(r.mistakes, mistake)
+	}
 }
 
 func (r *reader) operations() []Operation {
@@ -137,7 +144,8 @@ func (r *reader) operation(method pair, item *yaml.Node) Operation {
 
 		for _, declared := range list.Content {
 			declared = r.resolved(declared)
-			o.Parameters = append(o.Parameters, Parameter{Name: textOf(entry(declared, "name")), In: textOf(entry(declared, "in"))})
+			schema := Schema{reader: r, nodes: []*yaml.Node{declared, entry(declared, "schema")}}
+			o.Parameters = append(o.Parameters, Parameter{Name: textOf(entry(declared, "name")), In: textOf(entry(declared, "in")), IsSecret: schema.IsSecret()})
 		}
 	}
 
@@ -156,8 +164,24 @@ func (r *reader) bodyOf(holder *yaml.Node) *Schema {
 	for _, media := range entriesOf(entry(holder, "content")) {
 		name, _, _ := strings.Cut(media.key.Value, ";")
 		if name == "application/json" || strings.HasSuffix(name, "+json") {
-			return &Schema{reader: r, node: entry(media.value, "schema")}
+			return &Schema{reader: r, nodes: []*yaml.Node{entry(media.value, "schema")}}
 		}
+	}
+
+	return nil
+}
+
+func (r *reader) checkReferences(node *yaml.Node) {
+	r.resolved(node)
+
+	for _, below := range node.Content {
+		r.checkReferences(below)
+	}
+}
+
+func referenceIn(node *yaml.Node) *yaml.Node {
+	if reference := entry(node, "$ref"); reference != nil && reference.Kind == yaml.ScalarNode {
+		return reference
 	}
 
 	return nil
@@ -167,7 +191,7 @@ func (r *reader) resolved(node *yaml.Node) *yaml.Node {
 	seen := []string{}
 
 	for {
-		reference := entry(node, "$ref")
+		reference := referenceIn(node)
 		if reference == nil {
 			return node
 		}
@@ -190,16 +214,31 @@ func (r *reader) resolved(node *yaml.Node) *yaml.Node {
 
 func (r *reader) named(reference string) *yaml.Node {
 	path, isHere := strings.CutPrefix(reference, "#/")
-	if !isHere {
+
+	path, err := url.PathUnescape(path)
+	if !isHere || err != nil {
 		return nil
 	}
 
 	node := r.root
 	for name := range strings.SplitSeq(path, "/") {
-		node = entry(node, strings.NewReplacer("~1", "/", "~0", "~").Replace(name))
+		node = childOf(node, strings.NewReplacer("~1", "/", "~0", "~").Replace(name))
 	}
 
 	return node
+}
+
+func childOf(node *yaml.Node, name string) *yaml.Node {
+	if node == nil || node.Kind != yaml.SequenceNode {
+		return entry(node, name)
+	}
+
+	at, err := strconv.Atoi(name)
+	if err != nil || at < 0 || at >= len(node.Content) {
+		return nil
+	}
+
+	return node.Content[at]
 }
 
 func (o Operation) AnswerOf(status int) (Answer, bool) {
@@ -214,23 +253,53 @@ func (o Operation) AnswerOf(status int) (Answer, bool) {
 	return Answer{}, false
 }
 
-func (s Schema) parts() []*yaml.Node {
-	if s.node == nil {
+func (o Operation) FieldsOfTheBody() []string {
+	if o.Body == nil {
 		return nil
 	}
 
-	node := s.reader.resolved(s.node)
-	parts := []*yaml.Node{node}
+	fields, _ := o.Body.Fields()
 
-	for _, key := range []string{"allOf", "anyOf", "oneOf"} {
-		if list := entry(node, key); list != nil {
-			for _, part := range list.Content {
-				parts = append(parts, Schema{reader: s.reader, node: part}.parts()...)
+	return fields
+}
+
+func (s Schema) parts() []*yaml.Node {
+	parts, next := []*yaml.Node{}, slices.Clone(s.nodes)
+
+	for len(next) > 0 {
+		node := next[0]
+		next = next[1:]
+
+		if node == nil || slices.Contains(parts, node) {
+			continue
+		}
+
+		parts = append(parts, node)
+
+		if reference := referenceIn(node); reference != nil {
+			next = append(next, s.reader.named(reference.Value))
+		}
+
+		for _, key := range []string{"allOf", "anyOf", "oneOf"} {
+			if list := entry(node, key); list != nil {
+				next = append(next, list.Content...)
 			}
 		}
 	}
 
 	return parts
+}
+
+func (s Schema) below(find func(part *yaml.Node) *yaml.Node) Schema {
+	found := Schema{reader: s.reader}
+
+	for _, part := range s.parts() {
+		if node := find(part); node != nil {
+			found.nodes = append(found.nodes, node)
+		}
+	}
+
+	return found
 }
 
 func (s Schema) Fields() (names []string, isOpen bool) {
@@ -263,29 +332,16 @@ func (s Schema) Required() []string {
 }
 
 func (s Schema) Field(name string) Schema {
-	for _, part := range s.parts() {
-		if field := entry(entry(part, "properties"), name); field != nil {
-			return Schema{reader: s.reader, node: field}
-		}
+	declared := s.below(func(part *yaml.Node) *yaml.Node { return entry(entry(part, "properties"), name) })
+	if len(declared.nodes) > 0 {
+		return declared
 	}
 
-	for _, part := range s.parts() {
-		if more := entry(part, "additionalProperties"); more != nil && more.Kind == yaml.MappingNode {
-			return Schema{reader: s.reader, node: more}
-		}
-	}
-
-	return Schema{reader: s.reader}
+	return s.below(func(part *yaml.Node) *yaml.Node { return entry(part, "additionalProperties") })
 }
 
 func (s Schema) Item() Schema {
-	for _, part := range s.parts() {
-		if item := entry(part, "items"); item != nil {
-			return Schema{reader: s.reader, node: item}
-		}
-	}
-
-	return Schema{reader: s.reader}
+	return s.below(func(part *yaml.Node) *yaml.Node { return entry(part, "items") })
 }
 
 func (s Schema) IsSecret() bool {
@@ -295,6 +351,10 @@ func (s Schema) IsSecret() bool {
 type pair struct{ key, value *yaml.Node }
 
 func entriesOf(node *yaml.Node) []pair {
+	if node != nil && node.Kind == yaml.AliasNode {
+		node = node.Alias
+	}
+
 	if node == nil || node.Kind != yaml.MappingNode {
 		return nil
 	}

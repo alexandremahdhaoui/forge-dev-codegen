@@ -21,6 +21,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,6 +48,8 @@ const notesDocument = `paths:
       responses:
         "201":
           $ref: "#/components/responses/Note"
+        "202":
+          $ref: "#/components/responses/Note"
         "422":
           $ref: "#/components/responses/Problem"
   /notes/{id}:
@@ -58,6 +61,9 @@ const notesDocument = `paths:
       parameters:
         - name: words
           in: query
+        - name: token
+          in: query
+          x-secret: true
         - name: x-reader
           in: header
       responses:
@@ -102,6 +108,11 @@ components:
         key:
           type: string
           x-secret: true
+        keys:
+          type: array
+          items:
+            type: string
+            x-secret: true
 `
 
 type notes struct {
@@ -109,11 +120,16 @@ type notes struct {
 	held  map[string]string
 	reads int
 	asked []string
+	onGet func()
 }
 
 func (n *notes) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	n.mutex.Lock()
 	defer n.mutex.Unlock()
+
+	if r.Method == http.MethodGet && n.onGet != nil {
+		n.onGet()
+	}
 
 	n.asked = append(n.asked, r.Method+" "+r.URL.String())
 	id := strings.TrimPrefix(r.URL.Path, "/notes/")
@@ -135,6 +151,10 @@ func (n *notes) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id = fmt.Sprintf("0b0f4b3e-1c1d-4f7e-9a51-%012d", len(n.held)+1)
 		n.held[id] = sent.Text
 		answer(w, 201, fmt.Sprintf(`{"id":%q,"text":%q,"size":%d,"key":"blue-key"}`, id, sent.Text, len(sent.Text)))
+	case id == "huge":
+		answer(w, 404, strings.Repeat(" ", largestAnswer+1))
+	case id == "broken":
+		panic(http.ErrAbortHandler)
 	case id == "moved":
 		http.Redirect(w, r, "/notes/unknown", http.StatusFound)
 	case n.held[id] == "":
@@ -144,7 +164,7 @@ func (n *notes) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 	default:
 		n.reads++
-		answer(w, 200, fmt.Sprintf(`{"id":%q,"text":%q,"reads":%d,"reader":%q,"key":"blue-key"}`, id, n.held[id]+r.URL.Query().Get("words"), n.reads, r.Header.Get("x-reader")))
+		answer(w, 200, fmt.Sprintf(`{"id":%q,"text":%q,"reads":%d,"reader":%q,"key":"blue-key","keys":["red-key"]}`, id, n.held[id]+r.URL.Query().Get("words"), n.reads, r.Header.Get("x-reader")))
 	}
 }
 
@@ -345,6 +365,9 @@ func TestAStepSaysWhyItFails(t *testing.T) {
 			"call: createNote\ninput:\n  text: bread\nexpect:\n  status: 201\n  body:\n    key: red-key",
 			"    line 9: body.key is \"a hidden value\", the case expects \"red-key\"",
 		},
+		"an answer without an end": {
+			"call: getNote\ninput:\n  id: huge\nexpect:\n  status: 404", "    the answer is larger than 10000000 bytes",
+		},
 		"a value in the place of null": {
 			"call: createNote\ninput:\n  text: bread\nexpect:\n  status: 201\n  body:\n    text: null",
 			"    line 9: body.text is \"bread\", the case expects null",
@@ -380,6 +403,167 @@ func TestAStepSaysWhyItFails(t *testing.T) {
 				t.Fatalf("got\n%s\nwant\n%s", got, test.want)
 			}
 		})
+	}
+}
+
+const createdNote = `call: createNote
+input:
+  text: bread
+expect:
+  status: 201
+  body:
+    id: <uuid:note>
+    key: <any:key>`
+
+func TestASecretOfTheDocumentStaysOutOfEveryReport(t *testing.T) {
+	for name, step := range map[string]string{
+		"the expected text of another field": "call: getNote\ninput:\n  id: \"{note}\"\nexpect:\n  status: 200\n  body:\n    text: \"{key}\"",
+		"a part of an expected text":         "call: getNote\ninput:\n  id: \"{note}\"\nexpect:\n  status: 200\n  body:\n    key: \"x{key}\"",
+		"the output of a program":            "program:\n  - echo\n  - \"{key}\"\nexpect:\n  stdout: a",
+		"the expected output of a program":   "program:\n  - echo\n  - a\nexpect:\n  stdout: \"{key}\\n\"",
+		"an address without an answer":       "call: getNote\ninput:\n  id: broken\n  words: \"{key}\"\nexpect:\n  status: 200",
+		"a parameter of the request":         "call: getNote\ninput:\n  id: broken\n  token: red-key\nexpect:\n  status: 200",
+		"a field of the request":             "call: createNote\ninput:\n  key: red-key\n  text: red-key\nexpect:\n  status: 201\n  body:\n    text: a",
+		"another field of the answer":        "call: createNote\ninput:\n  text: \"{key}\"\nexpect:\n  status: 201\n  body:\n    text: a",
+		"an entry of a list":                 "call: getNote\ninput:\n  id: \"{note}\"\nexpect:\n  status: 200\n  body:\n    keys:\n      - a",
+		"the answer to another status":       "call: getNote\ninput:\n  id: \"{note}\"\n  words: \"{key}\"\nexpect:\n  status: 404",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s, _, env := storyStage(t, oneStep(createdNote)+strings.TrimPrefix(oneStep(step), "a:\n  steps:\n"))
+
+			got := playedStory(t, s, env)
+			if !strings.HasPrefix(got, "  step 2 ") || !strings.Contains(got, hiddenValue) || strings.Contains(got, "blue-key") || strings.Contains(got, "red-key") {
+				t.Fatalf("got\n%s", got)
+			}
+		})
+	}
+}
+
+func TestASecretInsideOfAListStaysHiddenInALaterStep(t *testing.T) {
+	read := "call: getNote\ninput:\n  id: \"{note}\"\nexpect:\n  status: 200\n  body:\n    keys:\n      - <any:entry>"
+	show := "program:\n  - echo\n  - \"{entry}\"\nexpect:\n  stdout: a"
+
+	s, _, env := storyStage(t, oneStep(createdNote)+strings.TrimPrefix(oneStep(read), "a:\n  steps:\n")+strings.TrimPrefix(oneStep(show), "a:\n  steps:\n"))
+	if got := playedStory(t, s, env); !strings.HasPrefix(got, "  step 3 ") || !strings.Contains(got, hiddenValue) || strings.Contains(got, "red-key") {
+		t.Fatalf("got\n%s", got)
+	}
+}
+
+func TestASecretIsHiddenInEveryFormOfAText(t *testing.T) {
+	s := secrets{"a", "a \"b\"<\n/é"}
+
+	for _, format := range []string{"%s", "%q"} {
+		if got := s.hide(fmt.Sprintf(format, s[1])); strings.Trim(got, `"`) != hiddenValue {
+			t.Errorf("got %s", got)
+		}
+	}
+
+	for _, text := range []string{shownJSON(s[1]), url.QueryEscape(s[1]), url.PathEscape(s[1])} {
+		if got := s.hide(text); strings.Trim(got, `"`) != hiddenValue {
+			t.Errorf("got %s", got)
+		}
+	}
+}
+
+func TestTheCleanupKnowsTheValuesOfAFailedStepAndPlaysEachOfItsSteps(t *testing.T) {
+	for name, find := range map[string][2]string{
+		"another text":   {"    key: <any:key>", "    text: milk"},
+		"another status": {"status: 201", "status: 202"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			step := oneStep(strings.Replace(createdNote, find[0], find[1], 1))
+			s, served, env := storyStage(t, strings.Replace(step, "<any:key>", "<any>", 1)+`  cleanup:
+    - program:
+        - "false"
+      expect:
+        stdout: a
+    - call: deleteNote
+      input:
+        id: "{note}"
+      expect:
+        status: 204
+`)
+
+			got := playedStory(t, s, env)
+			if !strings.HasPrefix(got, "  step 1 ") || !strings.Contains(got, "\n  step 1 of cleanup ") || strings.Contains(got, "step 2 of cleanup") {
+				t.Fatalf("got\n%s", got)
+			}
+
+			if len(served.held) != 0 {
+				t.Errorf("the cleanup left %v on the server", served.held)
+			}
+		})
+	}
+}
+
+func TestTheCleanupStillRunsAfterTheStageIsStopped(t *testing.T) {
+	s, served, env := storyStage(t, oneStep(strings.Replace(createdNote, "    key: <any:key>", "", 1))+`    - call: getNote
+      input:
+        id: "{note}"
+      expect:
+        status: 200
+  cleanup:
+    - call: deleteNote
+      input:
+        id: "{note}"
+      expect:
+        status: 204
+`)
+
+	ctx, stop := context.WithCancel(context.Background())
+	served.onGet = stop
+
+	if _, err := s.Play(ctx, env); err != nil {
+		t.Fatal(err)
+	}
+
+	served.mutex.Lock()
+	defer served.mutex.Unlock()
+
+	if len(served.held) != 0 {
+		t.Errorf("the cleanup left %v on the server", served.held)
+	}
+}
+
+func TestADoorIsOpenOnlyForTheStepThatGivesTheAddressToItsProgram(t *testing.T) {
+	const open = "program:\n  - bash\n  - -c\n  - \"exec 3<>/dev/tcp/127.0.0.1/PORT && echo open\"\n  - \"{NOTES_ADDR}\"\nexpect:\n  stdout: \"open\\n\""
+
+	for name, later := range map[string]string{
+		"no address":                     strings.Replace(open, "\n  - \"{NOTES_ADDR}\"", "", 1),
+		"an address in the expectations": strings.Replace(strings.Replace(open, "\n  - \"{NOTES_ADDR}\"", "", 1), "\"open\\n\"", "\"{NOTES_ADDR}\"", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _, env := storyStage(t, oneStep(open)+strings.TrimPrefix(oneStep(later), "a:\n  steps:\n"))
+			port := portIn(env["NOTES_ADDR"])
+
+			for i := range s.Cases[0].Steps {
+				words := s.Cases[0].Steps[i].Program.Run
+				words[2] = strings.Replace(words[2], "PORT", port, 1)
+			}
+
+			if got := playedStory(t, s, env); !strings.HasPrefix(got, "  step 2 ") || !strings.Contains(got, "Connection refused") {
+				t.Fatalf("got\n%s", got)
+			}
+		})
+	}
+}
+
+func TestTwoStepsGiveTheSameAddressToTheirPrograms(t *testing.T) {
+	const ask = "program:\n  - ./bin/ask\n  - \"{NOTES_ADDR}\"\n  - /notes/unknown\nexpect:\n  stdout: \"{\\\"title\\\":\\\"no such note\\\"}\\n\""
+
+	s, _, env := storyStage(t, oneStep(ask)+strings.TrimPrefix(oneStep(ask), "a:\n  steps:\n"))
+	if got := playedStory(t, s, env); got != "" {
+		t.Fatalf("got\n%s", got)
+	}
+}
+
+func TestLocalhostIsThisMachine(t *testing.T) {
+	for _, address := range []string{"localhost:80", "http://localhost:80/notes", "127.0.0.1:80"} {
+		if port, err := portOn(address); port != "80" || err != nil {
+			t.Errorf("%s leads to the port %q, %v", address, port, err)
+		}
 	}
 }
 

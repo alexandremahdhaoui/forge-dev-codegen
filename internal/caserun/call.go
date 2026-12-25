@@ -23,6 +23,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/apidocument"
@@ -50,6 +51,7 @@ type field struct{ name, value string }
 func requestOf(call *vectorcase.Call, o apidocument.Operation, known values) (request, error) {
 	input, _ := known.filled(call.Input).(map[string]any)
 	r := request{method: o.Method, path: o.Path}
+	fields := o.FieldsOfTheBody()
 
 	for _, parameter := range o.Parameters {
 		held, given := input[parameter.Name]
@@ -57,7 +59,9 @@ func requestOf(call *vectorcase.Call, o apidocument.Operation, known values) (re
 			continue
 		}
 
-		delete(input, parameter.Name)
+		if !slices.Contains(fields, parameter.Name) {
+			delete(input, parameter.Name)
+		}
 
 		value := fmt.Sprint(held)
 
@@ -114,6 +118,8 @@ func (t *story) ask(ctx context.Context, name string, call *vectorcase.Call, o a
 	if _, _, err := net.SplitHostPort(server); err != nil {
 		return 0, nil, fmt.Errorf("%s is %q, an address looks like 127.0.0.1:8080", name, server)
 	}
+
+	t.secrets.rememberInput(call, o, t.values)
 
 	asked, err := requestOf(call, o, t.values)
 	if err != nil {
@@ -181,29 +187,27 @@ func (t *story) compare(call *vectorcase.Call, o apidocument.Operation, status i
 	var held any
 
 	isJSON := decoder.Decode(&held) == nil && !decoder.More()
-
-	if status != call.Status {
-		return attempt{reasons: []string{
-			fmt.Sprintf("the status is %d, the case expects %d", status, call.Status),
-			"the answer is " + shownAnswer(text, held, isJSON && isDeclared, schema),
-		}}
-	}
-
-	if call.Body == nil {
-		return attempt{}
-	}
-
-	if !isJSON {
-		return attempt{reasons: []string{fmt.Sprintf("line %d: the answer is no JSON, it is %s", call.Body.Line, shownAnswer(text, nil, false, schema))}}
-	}
+	t.secrets.remember(held, schema)
 
 	b := body{known: t.values, returned: values{}}
-	b.compare("body", call.Body, held, schema)
+	if isJSON && call.Body != nil {
+		b.compare("body", call.Body, held, schema)
+	}
 
-	return attempt{reasons: b.differences, returned: b.returned}
+	switch {
+	case status != call.Status:
+		return attempt{returned: b.returned, reasons: []string{
+			fmt.Sprintf("the status is %d, the case expects %d", status, call.Status),
+			"the answer is " + t.shownAnswer(text, held, isJSON && isDeclared, schema),
+		}}
+	case call.Body != nil && !isJSON:
+		return attempt{reasons: []string{fmt.Sprintf("line %d: the answer is no JSON, it is %s", call.Body.Line, t.shownAnswer(text, nil, false, schema))}}
+	default:
+		return attempt{reasons: b.differences, returned: b.returned}
+	}
 }
 
-func shownAnswer(text []byte, held any, isUnderstood bool, schema apidocument.Schema) string {
+func (t *story) shownAnswer(text []byte, held any, isUnderstood bool, schema apidocument.Schema) string {
 	shown := shownJSON(string(text))
 
 	switch {
@@ -213,7 +217,7 @@ func shownAnswer(text []byte, held any, isUnderstood bool, schema apidocument.Sc
 		shown = shownValue(held, schema)
 	}
 
-	if letters := []rune(shown); len(letters) > largestQuote {
+	if letters := []rune(t.secrets.hide(shown)); len(letters) > largestQuote {
 		return string(letters[:largestQuote]) + " and more"
 	}
 

@@ -211,7 +211,11 @@ func exampleStep(document string, o apidocument.Operation, answer apidocument.An
 	}
 
 	if o.Body != nil {
-		inputs = append(inputs, o.Body.Required()...)
+		for _, name := range o.Body.Required() {
+			if !slices.Contains(inputs, name) {
+				inputs = append(inputs, name)
+			}
+		}
 	}
 
 	if len(inputs) > 0 {

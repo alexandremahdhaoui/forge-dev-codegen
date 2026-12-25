@@ -236,7 +236,7 @@ func TestACleanupStepIsALiveStepToo(t *testing.T) {
 }
 
 func TestTwoStagesWithOneDocumentCountTogether(t *testing.T) {
-	second := strings.NewReplacer("name: e2e", "name: go", "e2e/cases.yaml", "go/cases.yaml", "NOTES_ADDR", "GO_ADDR").Replace(forgeOfAServer[strings.Index(forgeOfAServer, "  - name: e2e"):])
+	second := strings.NewReplacer("name: e2e", "name: go", "e2e/cases.yaml", "go/cases.yaml", "NOTES_ADDR", "GO_ADDR", "document: api", "document: ./api").Replace(forgeOfAServer[strings.Index(forgeOfAServer, "  - name: e2e"):])
 	root := serverWith(t, edit{"forge.yaml", "          mode: \"644\"\n", "          mode: \"644\"\n" + second}, edit{cases, lastStepOfTheStory, ""})
 
 	if err := os.MkdirAll(filepath.Join(root, "go"), 0o755); err != nil {
@@ -257,6 +257,38 @@ func TestTwoStagesWithOneDocumentCountTogether(t *testing.T) {
 
 	if findings := findingsIn(t, root); len(findings) != 1 {
 		t.Fatalf("one missing answer of a document of two stages gives %+v", findings)
+	}
+}
+
+func TestACallProvesNothingForAnotherServerWithTheSameOperation(t *testing.T) {
+	const target = "          document: api/notes.yaml\n          tls: none\n"
+
+	root := serverWith(t, edit{"forge.yaml", target, target + "        OTHER_ADDR:\n          document: api/other.yaml\n          tls: none\n"},
+		edit{cases, lastStepOfTheStory, strings.Replace(lastStepOfTheStory, "getNote\n", "getNote\n      at: OTHER_ADDR\n", 1)},
+		edit{cases, "getNote\n      input:\n        id: a\n", "getNote\n      at: NOTES_ADDR\n      input:\n        id: a\n"})
+
+	other := documentOfAServer[strings.Index(documentOfAServer, "  /notes/{id}:"):]
+	if err := os.WriteFile(filepath.Join(root, "api/other.yaml"), []byte("paths:\n"+other), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	findings := findingsIn(t, root)
+	if len(findings) != 2 ||
+		!strings.HasPrefix(findings[0].Path, "api/notes.yaml:") || !strings.Contains(findings[0].Message, "the answer 404") || !strings.Contains(findings[0].Message, "      at: NOTES_ADDR\n") ||
+		!strings.HasPrefix(findings[1].Path, "api/other.yaml:") || !strings.Contains(findings[1].Message, "the answer 200") || !strings.Contains(findings[1].Message, "      at: OTHER_ADDR\n") {
+		t.Fatalf("got %+v", findings)
+	}
+}
+
+func TestAProposalNamesAValueOnceWhenThePathAndTheBodyHoldIt(t *testing.T) {
+	const parameters = "        - name: words\n          in: query\n"
+
+	root := serverWith(t, edit{cases, lastStepOfTheStory, ""}, edit{"api/notes.yaml", parameters, parameters +
+		"      requestBody:\n        content:\n          application/json:\n            schema:\n              required:\n                - id\n                - text\n"})
+
+	const want = "      input:\n        id: \"<REPLACE id>\"\n        text: \"<REPLACE text>\"\n      expect:\n"
+	if findings := findingsIn(t, root); len(findings) != 1 || !strings.Contains(findings[0].Message, want) {
+		t.Fatalf("got %+v", findings)
 	}
 }
 

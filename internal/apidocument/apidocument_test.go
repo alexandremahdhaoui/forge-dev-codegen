@@ -199,6 +199,8 @@ func TestADocumentThatNoCallCanUseIsRefusedByName(t *testing.T) {
 		"two operations with one name":   {"operationId: getGreeting", "operationId: createGreeting", "two operations have the name createGreeting"},
 		"a reference that leads nowhere": {"#/components/parameters/Language", "#/components/parameters/Country", "line 12: #/components/parameters/Country names nothing in this document"},
 		"a reference to another file":    {"#/components/parameters/Language", "other.yaml#/Language", "line 12: other.yaml#/Language names nothing in this document"},
+		"a schema that leads nowhere":    {"                $ref: \"#/components/schemas/Greeting\"\n            labels", "                $ref: \"#/components/schemas/Nothing\"\n            labels", "line 64: #/components/schemas/Nothing names nothing in this document"},
+		"a schema of another file":       {"                $ref: \"#/components/schemas/Greeting\"\n            labels", "                $ref: \"other.yaml#/Greeting\"\n            labels", "line 64: other.yaml#/Greeting names nothing in this document"},
 		"a reference to itself":          {"    Language:\n      name: accept-language\n", "    Language:\n      $ref: \"#/components/parameters/Language\"\n", "#/components/parameters/Language leads back to itself"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -210,5 +212,82 @@ func TestADocumentThatNoCallCanUseIsRefusedByName(t *testing.T) {
 				t.Fatalf("got  %v\nwant %s", err, test.want)
 			}
 		})
+	}
+}
+
+const pets = `paths:
+  /pets/{token}:
+    parameters:
+      - name: token
+        in: path
+        schema:
+          $ref: "#/components/schemas/Secret"
+      - name: x-key
+        in: header
+        x-secret: true
+      - name: words
+        in: query
+    get:
+      operationId: getPet
+      responses:
+        "200":
+          description: Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pet"
+components:
+  schemas:
+    Secret:
+      type: string
+      x-secret: true
+    Pet:
+      oneOf:
+        - $ref: "#/components/schemas/Cat"
+        - properties:
+            name:
+              x-secret: true
+            keys:
+              items:
+                $ref: "#/components/schemas/Secret"
+            sibling:
+              $ref: "#/components/schemas/Pet/oneOf/1/properties/plain"
+              x-secret: true
+            plain:
+              type: string
+    Cat:
+      allOf:
+        - $ref: "#/components/schemas/Pet"
+        - properties:
+            name:
+              type: string
+            claws:
+              type: integer
+`
+
+func TestSchemasThatNameEachOtherEndAndKeepTheirSecrets(t *testing.T) {
+	d, err := read(t, pets)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pet := *d.Operations[0].Answers[0].Body
+	if fields, _ := pet.Fields(); !slices.Equal(fields, []string{"claws", "keys", "name", "plain", "sibling"}) {
+		t.Fatalf("the fields are %v", fields)
+	}
+
+	for name, isSecret := range map[string]bool{"claws": false, "name": true, "plain": false, "sibling": true} {
+		if pet.Field(name).IsSecret() != isSecret {
+			t.Errorf("%s is a secret: %t", name, !isSecret)
+		}
+	}
+
+	if !pet.Field("keys").Item().IsSecret() {
+		t.Error("an entry of keys is no secret")
+	}
+
+	want := []apidocument.Parameter{{Name: "token", In: "path", IsSecret: true}, {Name: "x-key", In: "header", IsSecret: true}, {Name: "words", In: "query"}}
+	if got := d.Operations[0].Parameters; !slices.Equal(got, want) {
+		t.Errorf("the parameters are %v", got)
 	}
 }

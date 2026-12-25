@@ -81,7 +81,7 @@ func comparedWith(t *testing.T, want, got string) (values, string) {
 		t.Fatal(err)
 	}
 
-	b := body{known: values{"id": "a5"}, returned: values{}}
+	b := body{known: values{"id": "a5", "count": json.Number("5")}, returned: values{}}
 	b.compare("body", root.Content[0], held, apidocument.Schema{})
 
 	return b.returned, strings.Join(b.differences, "\n")
@@ -117,6 +117,7 @@ deep:
 		`line 1: body.text is "5", the case expects "<number>"`:                   "text: <number>",
 		`line 1: body.no is null, the case expects "<any>"`:                       "no: <any>",
 		`line 1: body.text is "5", the case expects "a5"`:                         `text: "{id}"`,
+		`line 2: body.text is "5", the case expects 5`:                            "yes: true\ntext: \"{count}\"",
 		"line 1: body.title is missing, the answer holds big, deep, half, id,":    "title: a",
 		"line 2: body.list holds 2 values, the case expects 1":                    "list:\n  - 1",
 		`line 2: body.id is "a5", the case expects a list`:                        "id:\n  - 1",

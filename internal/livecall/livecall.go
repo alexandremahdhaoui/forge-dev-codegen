@@ -64,10 +64,28 @@ func Read(rootDir string, declared map[string]Declared) (Targets, error) {
 			return nil, fmt.Errorf("targets.%s: %w", name, err)
 		}
 
-		targets = append(targets, Target{Name: name, Document: held.Document, operations: read.Operations})
+		shown, err := seenFrom(rootDir, path)
+		if err != nil {
+			return nil, fmt.Errorf("targets.%s: %w", name, err)
+		}
+
+		targets = append(targets, Target{Name: name, Document: shown, operations: read.Operations})
 	}
 
 	return targets, nil
+}
+
+func seenFrom(rootDir, path string) (string, error) {
+	root, err := filepath.Abs(rootDir)
+	if err != nil {
+		return "", fmt.Errorf("resolving %s: %w", rootDir, err)
+	}
+
+	if path, err = filepath.Abs(path); err != nil {
+		return "", fmt.Errorf("resolving the document: %w", err)
+	}
+
+	return filepath.Rel(root, path)
 }
 
 func (t Target) Operations() []apidocument.Operation { return t.operations }
@@ -201,7 +219,7 @@ func checkInput(input map[string]any, o apidocument.Operation) error {
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(input)) {
-		if !slices.Contains(known, name) {
+		if slices.Contains(fields, name) || !slices.Contains(known, name) {
 			if err := checkValue("input."+name, input[name], o.Body.Field(name)); err != nil {
 				return err
 			}
