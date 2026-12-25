@@ -75,6 +75,11 @@ id of the client and gives its answer a new span id. A request without a valid
 header starts a new trace. The key `traces: true` in the cell manifest tells main
 that the driver has this function.
 
+`wrap_with` takes a function that gets the `Router` of axum and returns another
+`Router`. Main uses the function for the key `injectErrors` in `wiring.yaml`, so a
+request can carry the wish for an error. The key `wraps: true` in the cell
+manifest tells main that the driver has this function.
+
 ### Differences between the two models
 
 The generator refuses each difference that `request` or `reply` does not
