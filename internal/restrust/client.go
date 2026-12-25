@@ -15,6 +15,7 @@
 package restrust
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -23,6 +24,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -120,10 +122,16 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		Runtime: taxonomy.Runtime(""), Refusals: refusals(),
 	}
 
+	mistakes := []error{}
+
 	for _, op := range c.spec.Operations {
 		if err := k.addOperation(&v, op); err != nil {
-			return nil, manifest, fmt.Errorf("operation %s: %w", op.ID, err)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("operation %s: %w", op.ID, err), op.place()...))
 		}
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return nil, manifest, err
 	}
 
 	return k.files(v)
@@ -217,7 +225,9 @@ func (k *client) requestOf(op Operation, sources []wire.Source) (cellmanifest.Me
 func (k *client) claim(message cellmanifest.Message) error {
 	for name := range k.messages {
 		if rustname.Pascal(name) == message.Type && k.isReached(name) {
-			return fmt.Errorf("the generator writes the message %s, and components.schemas has a schema with this name, rename the schema", message.Type)
+			same := fmt.Errorf("the generator writes the message %s, and components.schemas has a schema with this name, rename the schema", message.Type)
+
+			return refusal.In(refusal.OpenAPI, same, "components", "schemas", name)
 		}
 	}
 
@@ -273,7 +283,7 @@ func (k *client) messageOf(schema string) (cellmanifest.Message, error) {
 
 	for _, f := range k.messages[schema].Fields {
 		if err := addField(&message, f.Name, f.Shape); err != nil {
-			return message, fmt.Errorf("schema %s: %w", schema, err)
+			return message, refusal.In(refusal.OpenAPI, fmt.Errorf("schema %s: %w", schema, err), "components", "schemas", schema, "properties", f.Name)
 		}
 	}
 

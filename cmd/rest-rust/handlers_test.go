@@ -20,7 +20,11 @@ import (
 	"strings"
 	"testing"
 
+	"sigs.k8s.io/yaml"
+
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusaltest"
 )
 
 const program = "../../internal/restrust/testdata/players"
@@ -45,9 +49,160 @@ func TestTheEngineFillsTheRestRustCellOnly(t *testing.T) {
 		refused := inputOf(t, "src/adapter/places_client")
 		input(&refused)
 
-		if _, err := NewHandlers().Generate(context.Background(), refused); err == nil || !strings.Contains(err.Error(), change) {
+		if _, err := generate(refused); err == nil || !strings.Contains(err.Error(), change) {
 			t.Errorf("%s was not refused by name: %v", change, err)
 		}
+	}
+}
+
+func TestEachMistakeInTheDocumentsIsRefusedOnItsLineAndTheBuildSaysTheSame(t *testing.T) {
+	const rightDocument = `
+paths:
+  /places/{name}:
+    get:
+      operationId: getPlace
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The place
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Place"
+  /rest/{name}:
+    get:
+      operationId: getRest
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No answer
+components:
+  schemas:
+    Place:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+`
+
+	const wrongDocument = `
+paths:
+  /places:
+    get:
+      operationId: getPlace
+      responses:
+        "200":
+          description: The place
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Plaza"
+    post:
+      operationId: addPlace
+      parameters:
+        - name: name
+          in: query
+          schema:
+            type: string
+        - name: size
+          in: header
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No answer
+components:
+  schemas:
+    Place:
+      type: object
+      properties:
+        name:
+          type: string
+          pattern: "(?=a)"
+        size:
+          type: integer
+          maxLength: 3
+`
+
+	const rightLayout = `
+layout:
+  calls:
+    getPlace:
+      method: Slip.findPlace
+    getRest:
+      method: Slip.findPlace
+`
+
+	const wrongLayout = `
+layout:
+  calls:
+    getPlace:
+      method: Slip.findPlaza
+    getRest:
+      method: Slip.findPlace
+      answer: Place
+`
+
+	const wrongMapping = `
+layout:
+  calls:
+    getPlace:
+      method: Slip.findPlace
+      request:
+        title: name
+    getRest:
+      method: Player.put
+`
+
+	for name, test := range map[string]struct {
+		openapi, config string
+		want            []string
+	}{
+		"two schemas and two operations": {wrongDocument, rightLayout, []string{
+			`openapi:34: pattern "(?=a)" holds a look ahead, which the crate regex does not know`,
+			`openapi:37: maxLength is declared on a property of type integer, a length bounds a string property only`,
+			`openapi:12: resolving "#/components/schemas/Plaza": no such schema`,
+			`openapi:21: header parameter "size" is not generated, a parameter stands in path or in query`,
+		}},
+		"two calls": {rightDocument, wrongLayout, []string{
+			`config:5: controller Slip has no method findPlaza, the methods are echo, findPlace`,
+			`config:8: unknown key "answer", the keys are method, reply, request`,
+		}},
+		"two calls that do not fit their methods": {rightDocument, wrongMapping, []string{
+			`config:7: the mapping names "title", the fields of Place are name`,
+			`config:8: operation getRest calls Player.put: path parameter "name" has no field in PutPlayer, whose fields are alias, blank, castle, cursor, homes, labels, lang, letters, part, placesByName, punctuation, remark, scores, solid, tag, word, name both alike or map a direct field with request`,
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			input := inputOf(t, "src/driver/places")
+			input.OpenapiSpec = test.openapi
+
+			if err := yaml.Unmarshal([]byte(test.config), &input); err != nil {
+				t.Fatalf("reading the config: %v", err)
+			}
+
+			_, build := generate(input)
+
+			answer, err := NewHandlers().Generate(context.Background(), input)
+			if err != nil {
+				t.Fatalf("the check answers no refusal: %v", err)
+			}
+
+			documents := map[string]string{refusal.OpenAPI: test.openapi, refusal.Config: test.config}
+			refusaltest.CheckAgainstTheBuild(t, documents, build, answer.Refusals, test.want...)
+		})
 	}
 }
 

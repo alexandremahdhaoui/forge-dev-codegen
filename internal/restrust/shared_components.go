@@ -17,6 +17,8 @@ package restrust
 import (
 	"fmt"
 	"strings"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 type components struct {
@@ -61,17 +63,17 @@ func (c components) resolve(op *operation) error {
 
 	for i, p := range op.Parameters {
 		if op.Parameters[i], err = follow("a parameter", "parameters", p, c.Parameters); err != nil {
-			return err
+			return refusal.At(err, "parameters", i)
 		}
 	}
 
 	if op.RequestBody, err = follow("the request body", "requestBodies", op.RequestBody, c.RequestBodies); err != nil {
-		return err
+		return refusal.At(err, "requestBody")
 	}
 
 	for _, code := range sortedKeys(op.Responses) {
 		if op.Responses[code], err = follow("the "+code+" response", "responses", op.Responses[code], c.Responses); err != nil {
-			return err
+			return refusal.At(err, "responses", code)
 		}
 	}
 

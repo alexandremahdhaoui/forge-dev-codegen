@@ -15,6 +15,7 @@
 package restrust
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -89,7 +90,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	bound, called, err := wire.Bind(layout.Calls, "operation", surface, program)
 	if err != nil {
-		return nil, manifest, err
+		return nil, manifest, wire.InLayout(err)
 	}
 
 	traits, err := program.Traits(called)
@@ -113,13 +114,20 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		checks.fieldsByType[t.Name] = t.Fields
 	}
 
+	mistakes := []error{}
+
 	for _, op := range c.spec.Operations {
 		route, err := c.route(&v, op, bound[op.ID], converter, checks)
 		if err != nil {
-			return nil, manifest, fmt.Errorf("operation %s calls %s.%s: %w", op.ID, bound[op.ID].Controller.Name, bound[op.ID].Method.Name, err)
+			wrong := fmt.Errorf("operation %s calls %s.%s: %w", op.ID, bound[op.ID].Controller.Name, bound[op.ID].Method.Name, err)
+			mistakes = append(mistakes, wire.InLayout(wrong, "calls", op.ID))
 		}
 
 		v.Routes = append(v.Routes, route)
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return nil, manifest, err
 	}
 
 	if err := v.finish(c, checks); err != nil {

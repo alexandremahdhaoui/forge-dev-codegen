@@ -23,6 +23,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -296,7 +297,9 @@ func (s *Spec) Sources(op Operation, exprOf func(what, ident string) string) ([]
 		place := fmt.Sprintf("%s %q", what, name)
 
 		if at := slices.IndexFunc(sources, func(s wire.Source) bool { return s.Ident == ident }); at >= 0 {
-			return fmt.Errorf("operation %s: %s and %s have the same name, one name is one field, rename one of them", op.ID, sources[at].Place, place)
+			same := fmt.Errorf("operation %s: %s and %s have the same name, one name is one field, rename one of them", op.ID, sources[at].Place, place)
+
+			return refusal.In(refusal.OpenAPI, same, op.place()...)
 		}
 
 		sources = append(sources, wire.Source{

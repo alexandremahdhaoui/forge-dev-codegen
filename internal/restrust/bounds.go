@@ -118,41 +118,41 @@ func besideAType(keyword string) string {
 	return "declares " + keyword + " inside allOf, anyOf or oneOf beside a type, and the engine reads only the bound that stands beside the type, move the bound there"
 }
 
-func checkBoundsAreReached(where, body string, byName map[string]TypeDef) error {
-	return checkReached(where, fieldType{Kind: "ref", Ref: body}, "", nil, byName)
+func checkBoundsAreReached(body string, byName map[string]TypeDef) error {
+	return checkReached(fieldType{Kind: "ref", Ref: body}, "", nil, byName)
 }
 
-func checkReached(where string, ft fieldType, place string, inside []string, byName map[string]TypeDef) error {
+func checkReached(ft fieldType, place string, inside []string, byName map[string]TypeDef) error {
 	if ft.Unnamed != "" && ft.Kind == "value" {
-		return fmt.Errorf("reading %s: the request body property %q declares %s inside a schema without a name, and the engine checks only a named schema, move the schema to components.schemas", where, place, ft.Unnamed)
+		return fmt.Errorf("the request body property %q declares %s inside a schema without a name, and the engine checks only a named schema, move the schema to components.schemas", place, ft.Unnamed)
 	}
 
 	if ft.Unnamed != "" && ft.Kind == "map" {
-		return fmt.Errorf("reading %s: the request body property %q declares %s below additionalProperties, and the engine checks no value of a map", where, place, ft.Unnamed)
+		return fmt.Errorf("the request body property %q declares %s below additionalProperties, and the engine checks no value of a map", place, ft.Unnamed)
 	}
 
 	if ft.Unnamed != "" {
-		return fmt.Errorf("reading %s: the request body property %q %s", where, place, besideAType(ft.Unnamed))
+		return fmt.Errorf("the request body property %q %s", place, besideAType(ft.Unnamed))
 	}
 
 	switch ft.Kind {
 	case "array":
-		return checkReached(where, *ft.Item, place+"[]", inside, byName)
+		return checkReached(*ft.Item, place+"[]", inside, byName)
 	case "ref":
 		if slices.Contains(inside, ft.Ref) {
 			if holdsABound(ft, nil, byName) {
-				return fmt.Errorf("reading %s: the request body property %q holds schema %q inside %q, and the engine checks no bound in a schema that holds itself", where, place, ft.Ref, inside[len(inside)-1])
+				return fmt.Errorf("the request body property %q holds schema %q inside %q, and the engine checks no bound in a schema that holds itself", place, ft.Ref, inside[len(inside)-1])
 			}
 
 			return nil
 		}
 
 		if keyword := byName[ft.Ref].Unnamed; keyword != "" {
-			return fmt.Errorf("reading %s: the request body holds schema %q, which declares %s below additionalProperties, allOf, anyOf or oneOf, and the engine checks only the properties of a schema, move the bound to a property", where, ft.Ref, keyword)
+			return fmt.Errorf("the request body holds schema %q, which declares %s below additionalProperties, allOf, anyOf or oneOf, and the engine checks only the properties of a schema, move the bound to a property", ft.Ref, keyword)
 		}
 
 		for _, f := range byName[ft.Ref].Fields {
-			if err := checkReached(where, f.Type, strings.TrimPrefix(place+"."+f.Name, "."), append(slices.Clone(inside), ft.Ref), byName); err != nil {
+			if err := checkReached(f.Type, strings.TrimPrefix(place+"."+f.Name, "."), append(slices.Clone(inside), ft.Ref), byName); err != nil {
 				return err
 			}
 		}
