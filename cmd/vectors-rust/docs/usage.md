@@ -162,10 +162,10 @@ is the first column after the range.
 without `findings` means that the server sends no report for the file, which is
 the right answer for a file that does not belong to the server.
 
-A step waits up to 10 seconds for its answer. A step passes when the answer is
-right and the server sends nothing for 200 milliseconds. A check on save that
-needs more time can add a finding after the step, so expect the finding of a
-slow check instead of an empty list.
+A step ends when the server is finished, so a slow check on save cannot add a
+finding after its step. The server reports each check with the message
+`$/progress` of the language server protocol, and the step waits for the end of
+this progress. A step fails when the server still checks after 10 seconds.
 
 The editor opens each directory parameter that holds a file of the steps as a
 project. The editor writes the text to the disk when the person saves, and the
