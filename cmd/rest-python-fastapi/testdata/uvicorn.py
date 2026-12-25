@@ -8,6 +8,7 @@ from fastapi import Request
 class Config:
     def __init__(self, app, log_level, timeout_graceful_shutdown):
         self.app = app
+        self.timeout_graceful_shutdown = timeout_graceful_shutdown
 
 
 class Server:
@@ -42,8 +43,10 @@ class Server:
                 continue
 
             connection.settimeout(None)
-            open_requests.append(threading.Thread(target=self.answer, args=(connection,)))
+            open_requests.append(threading.Thread(target=self.answer, args=(connection,), daemon=True))
             open_requests[-1].start()
 
+        end = time.monotonic() + self.config.timeout_graceful_shutdown
+
         for request in open_requests:
-            request.join()
+            request.join(max(end - time.monotonic(), 0))

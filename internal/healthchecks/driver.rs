@@ -6,6 +6,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch::Receiver;
 
+const END_OF_HEAD: &[u8] = b"\r\n\r\n";
 const LONGEST_REQUEST: usize = 8192;
 const LONGEST_WAIT: Duration = Duration::from_secs(1);
 const PAUSE_AFTER_A_FAILURE: Duration = Duration::from_millis(100);
@@ -79,11 +80,14 @@ async fn answer(mut connection: TcpStream, stopped: Stopped) -> Result<()> {
 
 async fn head_of(connection: &mut TcpStream) -> Result<String> {
     let mut head = Vec::new();
+    let mut searched = 0;
 
-    while !head.ends_with(b"\r\n\r\n") {
+    while !head[searched..].windows(END_OF_HEAD.len()).any(|part| part == END_OF_HEAD) {
         if head.len() > LONGEST_REQUEST {
             return Err(ErrorKind::InvalidData.into());
         }
+
+        searched = head.len().saturating_sub(END_OF_HEAD.len());
 
         if connection.read_buf(&mut head).await? == 0 {
             return Err(ErrorKind::UnexpectedEof.into());

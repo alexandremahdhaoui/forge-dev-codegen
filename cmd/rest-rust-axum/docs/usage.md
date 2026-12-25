@@ -22,7 +22,9 @@ The server answers `/healthz` and `/readyz` on `<NAME>_HEALTH_ADDR`, and the
 default is `0.0.0.0:8081`. `/healthz` gives 200 while the program lives.
 `/readyz` gives 200 while the server takes requests, and 500 before the server
 listens and after SIGTERM or Ctrl-C. After the signal the server finishes its
-open requests, and the process ends at most 5 seconds later.
+open requests, and the process ends at most 5 seconds later. The health checks
+open at the start of `serve`, so work that the author does before `serve` runs
+without health checks.
 
 A handler gets every parameter of the path as unchecked text. The engine
 therefore refuses by name each part of an operation that no handler gets: a

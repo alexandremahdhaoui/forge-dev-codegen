@@ -16,8 +16,12 @@ package programtest
 
 import (
 	"bufio"
+	"errors"
+	"io"
+	"net"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -32,6 +36,7 @@ const (
 	pauseOfThePerson   = 500 * time.Millisecond
 	longestStop        = 5 * time.Second
 	toleranceOfTheStop = 5 * time.Second
+	longestSlowRequest = 5 * time.Second
 )
 
 type Server struct {
@@ -96,6 +101,8 @@ func (s Server) Check(t *testing.T) {
 		AwaitHealth(t, health, path, want)
 	}
 
+	checkRawRequests(t, health)
+
 	second, _, reason := s.launch(t, health)
 	if err := second.Wait(); err == nil || !strings.Contains(reason.String(), s.Prefix+"_HEALTH_ADDR") || !strings.Contains(strings.ToLower(reason.String()), "address already in use") {
 		t.Errorf("a second server with the same address ends with %v and prints %q", err, reason)
@@ -125,6 +132,69 @@ func (s Server) Check(t *testing.T) {
 	if took := time.Since(signalled); took > longestStop+toleranceOfTheStop {
 		t.Errorf("the server ends %s after the signal", took)
 	}
+}
+
+func checkRawRequests(t *testing.T, address string) {
+	t.Helper()
+
+	for request, want := range map[string]struct {
+		status string
+		bodies []string
+	}{
+		"HEAD /healthz HTTP/1.1\r\nHost: a\r\n\r\n":                            {" 200 ", []string{""}},
+		"POST /healthz HTTP/1.1\r\nHost: a\r\nContent-Length: 3\r\n\r\nabc":    {" 200 ", []string{"ok"}},
+		"OPTIONS /readyz HTTP/1.1\r\nHost: a\r\n\r\n":                          {" 200 ", []string{"ok"}},
+		"nonsense-of-the-client\r\n\r\n":                                       {" 40", []string{"", "not found"}},
+		"GET /healthz HTTP/1.1\r\nHost: a\r\nX: " + strings.Repeat("a", 1<<16): {"", []string{""}},
+	} {
+		answer, isOver := rawAnswer(t, address, request, 0)
+
+		_, body, _ := strings.Cut(answer, "\r\n\r\n")
+		if !isOver || !strings.Contains(answer, want.status) || !slices.Contains(want.bodies, body) {
+			t.Errorf("the request %.60q gets %q, want the status%sand one of the texts %q", request, answer, want.status, want.bodies)
+		}
+	}
+
+	for name, request := range map[string]string{"nothing": "", "one byte after another": "GET /healthz HTTP/1.1\r\n"} {
+		if answer, isOver := rawAnswer(t, address, request, pauseOfThePerson); !isOver {
+			t.Errorf("a client that sends %s keeps its connection and gets %q", name, answer)
+		}
+	}
+}
+
+func rawAnswer(t *testing.T, address, request string, pause time.Duration) (string, bool) {
+	t.Helper()
+
+	connection, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = connection.Close() }()
+
+	if err := connection.SetDeadline(time.Now().Add(longestSlowRequest)); err != nil {
+		t.Fatal(err)
+	}
+
+	go func() {
+		if pause == 0 {
+			_, _ = connection.Write([]byte(request))
+
+			return
+		}
+
+		for _, letter := range []byte(request) {
+			if _, err := connection.Write([]byte{letter}); err != nil {
+				return
+			}
+
+			time.Sleep(pause)
+		}
+	}()
+
+	answer, err := io.ReadAll(connection)
+
+	return string(answer), !errors.Is(err, os.ErrDeadlineExceeded)
 }
 
 func SlowRequest(path, want string) func(t *testing.T, address string) func(t *testing.T) {

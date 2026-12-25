@@ -118,7 +118,7 @@ async function startHealthChecks(isReady: () => boolean): Promise<void> {
   };
 
   const checks = createServer(
-    { connectionsCheckingInterval: longestWait, headersTimeout: longestWait, requestTimeout: longestWait },
+    { connectionsCheckingInterval: longestWait, headersTimeout: longestWait },
     (request, reply) => {
       const [status, text] = answerOf((request.url ?? "").split("?")[0] ?? "");
       reply.writeHead(status, {

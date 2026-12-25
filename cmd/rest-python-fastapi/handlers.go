@@ -91,21 +91,17 @@ import socket
 import socketserver
 import sys
 import threading
-from http.server import BaseHTTPRequestHandler
+import time
 
 import uvicorn
 from fastapi import FastAPI, Request, Response
 
 from handlers import new_rest_handlers
 
-_handlers = new_rest_handlers()
 
-app = FastAPI()
-
-
-def _route(name: str):
+def _route(handlers, name: str):
     def endpoint(request: Request) -> Response:
-        handler = _handlers.get(name)
+        handler = handlers.get(name)
         if handler is None:
             return Response(
                 status_code=501,
@@ -117,8 +113,10 @@ def _route(name: str):
 
     return endpoint
 
-{{ range .Operations }}
-app.add_api_route("{{ .Path }}", _route("{{ .CamelName }}"), methods=["{{ .Method }}"])
+
+def _add_routes(app: FastAPI, handlers) -> None:
+{{- range .Operations }}
+    app.add_api_route("{{ .Path }}", _route(handlers, "{{ .CamelName }}"), methods=["{{ .Method }}"])
 {{- end }}
 
 
@@ -127,33 +125,58 @@ class _HealthServer(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
 
+def _head_of(connection: socket.socket) -> str:
+    end = time.monotonic() + 1
+    head = b""
+
+    while b"\r\n\r\n" not in head:
+        remaining = end - time.monotonic()
+
+        if remaining <= 0 or len(head) > 8192:
+            raise TimeoutError
+
+        connection.settimeout(remaining)
+        part = connection.recv(4096)
+
+        if not part:
+            raise ConnectionResetError
+
+        head += part
+
+    return head.decode("latin-1")
+
+
+def _health_answer(head: str, is_ready: bool) -> bytes:
+    method, _, rest = head.partition(" ")
+    path = rest.partition(" ")[0].partition("?")[0]
+
+    if path == "/healthz" or (path == "/readyz" and is_ready):
+        status, text = "200 OK", "ok"
+    elif path == "/readyz":
+        status, text = "500 Internal Server Error", "not ready"
+    else:
+        status, text = "404 Not Found", "not found"
+
+    lines = [
+        f"HTTP/1.1 {status}",
+        "content-type: text/plain; charset=utf-8",
+        f"content-length: {len(text)}",
+        "connection: close",
+        "",
+        "" if method == "HEAD" else text,
+    ]
+    return "\r\n".join(lines).encode()
+
+
 def _start_health_checks(server: uvicorn.Server) -> None:
-    class Checks(BaseHTTPRequestHandler):
-        timeout = 1
-
-        def do_GET(self) -> None:
-            path = self.path.partition("?")[0]
-            is_ready = server.started and not server.should_exit
-
-            if path == "/healthz" or (path == "/readyz" and is_ready):
-                status, text = 200, b"ok"
-            elif path == "/readyz":
-                status, text = 500, b"not ready"
-            else:
-                status, text = 404, b"not found"
-
-            self.send_response_only(status)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
-            self.send_header("Content-Length", str(len(text)))
-            self.end_headers()
-
-            if self.command != "HEAD":
-                self.wfile.write(text)
-
-        do_HEAD = do_GET
-
-        def log_message(self, format: str, *args: object) -> None:
-            pass
+    class Checks(socketserver.BaseRequestHandler):
+        def handle(self) -> None:
+            try:
+                head = _head_of(self.request)
+                is_ready = server.started and not server.should_exit
+                self.request.sendall(_health_answer(head, is_ready))
+            except OSError:
+                return
 
     addr = os.environ.get("{{ .EnvPrefix }}_HEALTH_ADDR", "{{ .HealthAddress }}")
     host, _, port_s = addr.rpartition(":")
@@ -169,10 +192,12 @@ def _start_health_checks(server: uvicorn.Server) -> None:
 
 
 def main() -> int:
+    app = FastAPI()
     server = uvicorn.Server(
         uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=5)
     )
     _start_health_checks(server)
+    _add_routes(app, new_rest_handlers())
 
     addr = os.environ.get("{{ .EnvPrefix }}_ADDR", "127.0.0.1:0")
     host, _, port_s = addr.partition(":")
