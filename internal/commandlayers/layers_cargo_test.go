@@ -57,19 +57,21 @@ pub struct PlantedController {
 type directCall struct{ owned, call string }
 
 var directCallOfKind = map[string]directCall{
-	"gitBuildCommit":    {"std::process::Command::new", `std::process::Command::new("git").arg("commit-tree").status()`},
-	"gitBuildMerge":     {"std::process::Command::new", `std::process::Command::new("git").arg("merge-tree").status()`},
-	"gitClone":          {"std::process::Command::new", `std::process::Command::new("git").arg("clone").status()`},
-	"gitFetch":          {"std::process::Command::new", `std::process::Command::new("git").arg("fetch").status()`},
-	"gitMoveBranch":     {"std::process::Command::new", `std::process::Command::new("git").arg("update-ref").status()`},
-	"gitPush":           {"std::process::Command::new", `std::process::Command::new("git").arg("push").status()`},
-	"readCronTable":     {"std::process::Command::new", `std::process::Command::new("crontab").arg("-l").output()`},
-	"readFile":          {"std::fs::read", `std::fs::read("planted")`},
-	"removeManagedFile": {"std::fs::remove_file", `std::fs::remove_file("planted")`},
-	"runProgram":        {"std::process::Command::new", `std::process::Command::new("sh").spawn()`},
-	"writeCronTable":    {"std::fs::File::try_lock", `file.try_lock()`},
-	"writeFile":         {"std::fs::write", `std::fs::write("planted", "")`},
-	"writeManagedFile":  {"std::fs::rename", `std::fs::rename("planted", "moved")`},
+	"gitBuildCommit":     {"std::process::Command::new", `std::process::Command::new("git").arg("commit-tree").status()`},
+	"gitBuildMerge":      {"std::process::Command::new", `std::process::Command::new("git").arg("merge-tree").status()`},
+	"gitClone":           {"std::process::Command::new", `std::process::Command::new("git").arg("clone").status()`},
+	"gitFetch":           {"std::process::Command::new", `std::process::Command::new("git").arg("fetch").status()`},
+	"gitMoveBranch":      {"std::process::Command::new", `std::process::Command::new("git").arg("update-ref").status()`},
+	"gitPush":            {"std::process::Command::new", `std::process::Command::new("git").arg("push").status()`},
+	"readCronTable":      {"std::process::Command::new", `std::process::Command::new("crontab").arg("-l").output()`},
+	"readFile":           {"std::fs::read", `std::fs::read("planted")`},
+	"readProgramOutput":  {"std::process::Command::new", `std::process::Command::new("sh").output()`},
+	"readTypedDocuments": {"std::fs::read_to_string", `std::fs::read_to_string("planted")`},
+	"removeManagedFile":  {"std::fs::remove_file", `std::fs::remove_file("planted")`},
+	"runProgram":         {"std::process::Command::new", `std::process::Command::new("sh").spawn()`},
+	"writeCronTable":     {"std::fs::File::try_lock", `file.try_lock()`},
+	"writeFile":          {"std::fs::write", `std::fs::write("planted", "")`},
+	"writeManagedFile":   {"std::fs::rename", `std::fs::rename("planted", "moved")`},
 }
 
 func embeddedTable(t *testing.T) portkinds.Table {

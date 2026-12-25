@@ -114,6 +114,10 @@ func (d Declaration) KeysOf(command cellmanifest.Command) []configgen.Key {
 		keys = append(keys, configgen.Key{Name: force, Flag: force, Type: configgen.TypeBool})
 	}
 
+	if command.Formatting != nil {
+		keys = append(keys, KeyOfTheFormat(*command.Formatting))
+	}
+
 	return append(keys, d.AddedByTheWiring(command)...)
 }
 
@@ -243,7 +247,7 @@ func commandsOfDrivers(crateDir string) ([]cellmanifest.Command, error) {
 			if driver.Command != "" {
 				commands = append(commands,
 					cellmanifest.Command{Name: driver.Command},
-					cellmanifest.Command{Name: cellmanifest.CommandCheck, Arguments: []string{cellmanifest.ProjectDir}})
+					cellmanifest.Command{Name: cellmanifest.CommandLint, Arguments: []string{cellmanifest.ProjectDir}})
 			}
 		}
 	}

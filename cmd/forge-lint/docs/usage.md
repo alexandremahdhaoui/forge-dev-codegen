@@ -90,6 +90,7 @@ In a repo with a command cell of `cli-rust-clap` or `cli-go`, forge-lint compare
 | parameter of a command with `format: directory` or `program` | a successful run of this command with a file in this place, or with `{memoDir}` in the output and not in `run` |
 | line `configFile` with another default path | a successful run with this file |
 | value of `enum` of a command | a successful run of this command with this value, a default counts |
+| format in `formatting` of a command | a successful run of this command with this format, the default counts |
 | entry of `errors` | a run that fails with this message |
 | port that changes something | a successful run of the same command with a line of the output that starts with the words of the change |
 
@@ -100,8 +101,8 @@ only for the kind of file that the step opened.
 | Part of `lsp.yaml` | Step that proves the part |
 |---|---|
 | `match` | `open` with a file that fits no pattern in `files` |
-| `check` | `open` or `change` with a finding of the method |
-| `checkOnSave` | `save` with a finding of the method |
+| `lint` | `open` or `change` with a finding of the method |
+| `lintOnSave` | `save` with a finding of the method |
 | `names` | an unknown name, an offer or a jump |
 | action | `act` with the name of the action and with `opens` |
 

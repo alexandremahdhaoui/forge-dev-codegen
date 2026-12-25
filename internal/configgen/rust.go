@@ -596,22 +596,23 @@ impl {{pascal .Name}}Config {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: Vec<String> = Vec::new();
+        let mut pairs: [String; {{len .Fields}}] = [
 {{- range .Fields}}
 {{- if .Secret}}
-        pairs.push({{quote (printf "\"%s\":\"hidden\"" .Name)}}.to_string());
+            {{quote (printf "\"%s\":\"hidden\"" .Name)}}.to_string(),
 {{- else if eq .Type "string"}}
-        pairs.push(format!("{}:\"{}\"", {{quote (printf "\"%s\"" .Name)}}, json_escape(&self.{{field .Name}})));
+            format!("{}:\"{}\"", {{quote (printf "\"%s\"" .Name)}}, json_escape(&self.{{field .Name}})),
 {{- else if eq .Type "enum"}}
-        pairs.push(format!("{}:\"{}\"", {{quote (printf "\"%s\"" .Name)}}, json_escape(self.{{field .Name}}.as_str())));
+            format!("{}:\"{}\"", {{quote (printf "\"%s\"" .Name)}}, json_escape(self.{{field .Name}}.as_str())),
 {{- else if eq .Type "list"}}
-        pairs.push(format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, json_list(&self.{{field .Name}})));
+            format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, json_list(&self.{{field .Name}})),
 {{- else if eq .Type "map"}}
-        pairs.push(format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, json_map(&self.{{field .Name}})));
+            format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, json_map(&self.{{field .Name}})),
 {{- else}}
-        pairs.push(format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, self.{{field .Name}}));
+            format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, self.{{field .Name}}),
 {{- end}}
 {{- end}}
+        ];
         pairs.sort();
 
         // Built by hand rather than with format! so the generator never has to

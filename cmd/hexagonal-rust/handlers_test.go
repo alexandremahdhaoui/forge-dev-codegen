@@ -168,6 +168,44 @@ layout:
 	}
 }
 
+func TestAMistakeInTheSchemaOfAPortStandsOnItsLineOfTheOpenAPIDocument(t *testing.T) {
+	root := programtest.CopyFiles(t, "../../demo/lsp-rust", "Cargo.toml", "controllers.yaml", "wiring.yaml",
+		"src/driver/cli/forge-dev.yaml", "src/driver/cli/zz_generated_cell.yaml", "src/driver/lsp/forge-dev.yaml", "src/driver/lsp/zz_generated_cell.yaml")
+
+	for name, test := range map[string]struct {
+		document string
+		want     []string
+	}{
+		"a format in an object below a map": {
+			"openapi: 3.0.3\ncomponents:\n  schemas:\n    Menu:\n      type: object\n      properties:\n        dishes:\n          type: object\n          additionalProperties:\n            $ref: \"#/components/schemas/Dish\"\n    Dish:\n      type: object\n      properties:\n        minutes:\n          type: integer\n          format: int64\n",
+			[]string{`openapi:16: unknown key "format", the keys are $ref, additionalProperties, allOf, description, discriminator, enum, exclusiveMaximum, exclusiveMinimum, items, maxItems, maxLength, maximum, minItems, minLength, minimum, nullable, oneOf, pattern, properties, required, type, x-defines, x-refers`},
+		},
+		"an object in place": {
+			"openapi: 3.0.3\ncomponents:\n  schemas:\n    Menu:\n      type: object\n      properties:\n        dishes:\n          type: array\n          items:\n            type: object\n            properties:\n              name:\n                type: string\n",
+			[]string{`openapi:9: items: it describes an object in place, write the object as a schema below components.schemas and name the schema with $ref`},
+		},
+		"a word without a check in a schema that no port reaches": {
+			"openapi: 3.0.3\ncomponents:\n  schemas:\n    Menu:\n      type: object\n      properties:\n        name:\n          type: string\n    Week:\n      uniqueItems: true\n",
+			[]string{`openapi:9: the document that openapi.specPath names: line 10, column 7: no reader checks the word "uniqueItems", remove uniqueItems`},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			input := GenerateInput{
+				Name: "menu", Kind: "hexagonal", SrcDir: root, WiringSpec: programtest.Read(t, root, "wiring.yaml"), OpenapiSpec: test.document,
+				Layout: map[string]interface{}{"cells": []interface{}{"driver/cli", "driver/lsp"}},
+			}
+			_, build := generate(input)
+
+			answer, err := NewHandlers().Generate(context.Background(), input)
+			if err != nil {
+				t.Fatalf("the check answers no refusal: %v", err)
+			}
+
+			refusaltest.CheckAgainstTheBuild(t, map[string]string{refusal.OpenAPI: test.document}, build, answer.Refusals, test.want...)
+		})
+	}
+}
+
 func TestAMistakeOfAParameterNeverPointsIntoTheWiring(t *testing.T) {
 	const source = "../../demo/memo"
 

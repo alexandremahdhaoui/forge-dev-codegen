@@ -39,7 +39,25 @@ type Command struct {
 	Changes     bool     `json:"changes,omitempty" yaml:"changes,omitempty"`
 	Preview     string   `json:"preview,omitempty" yaml:"preview,omitempty"`
 	Tool        bool     `json:"tool,omitempty" yaml:"tool,omitempty"`
+
+	Formatting *Formatting `json:"formatting,omitempty" yaml:"formatting,omitempty"`
 }
+
+type Formatting struct {
+	Default string   `json:"default" yaml:"default"`
+	Formats []string `json:"formats" yaml:"formats"`
+}
+
+const (
+	OutputFlag = "output"
+
+	FormatJSON  = "json"
+	FormatName  = "name"
+	FormatTable = "table"
+	FormatYAML  = "yaml"
+)
+
+func Formats() []string { return []string{FormatJSON, FormatName, FormatTable, FormatYAML} }
 
 var (
 	commandNamePattern   = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)

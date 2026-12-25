@@ -21,6 +21,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/documenttypes"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -38,10 +39,11 @@ var rustTypes = map[string]rustType{
 	"mode":           {Spelled: "u32"},
 	"optionalFile":   {Spelled: "Option<FileContent>", Declares: "FileContent", Optional: true},
 	"optionalString": {Spelled: "Option<String>", Optional: true},
-	"string":         {Spelled: "String"},
 	"programOutput":  {Spelled: "ProgramOutput", Declares: "ProgramOutput"},
 	"seconds":        {Spelled: "i64"},
+	"string":         {Spelled: "String"},
 	"stringList":     {Spelled: "Vec<String>"},
+	typedDocuments:   {Spelled: "Vec<TypedDocument<" + placeOfTheSchema + ">>", Declares: "TypedDocument"},
 	"variables":      {Spelled: "Vec<Variable>", Declares: "Variable"},
 }
 
@@ -70,6 +72,19 @@ pub struct FileContent {
     pub content: Vec<u8>,
 }
 `,
+	"ProgramOutput": `#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgramOutput {
+    pub exit_code: i32,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+`,
+	"TypedDocument": `#[derive(Debug, Clone, PartialEq)]
+pub struct TypedDocument<T> {
+    pub path: String,
+    pub document: T,
+}
+`,
 	"Variable": `#[derive(Clone, PartialEq, Eq)]
 pub struct Variable {
     pub name: String,
@@ -85,11 +100,12 @@ impl std::fmt::Debug for Variable {
 }
 
 var rustCrates = map[string]Crate{
-	"rustix":     {Name: "rustix", Version: "1.1", Features: []string{"fs", "process"}, Optional: true},
-	"serde":      {Name: "serde", Version: "1", Features: []string{"derive"}},
-	"serde_json": {Name: "serde_json", Version: "1"},
-	"sha2":       {Name: "sha2", Version: "0.11", Optional: true},
-	"thiserror":  {Name: "thiserror", Version: "2"},
+	"rust-lsp-common": {Name: "rust-lsp-common", Git: "https://github.com/alexandremahdhaoui/rust-lsp-common", Rev: "91ec23e", Optional: true},
+	"rustix":          {Name: "rustix", Version: "1.1", Features: []string{"fs", "process"}, Optional: true},
+	"serde":           {Name: "serde", Version: "1", Features: []string{"derive"}},
+	"serde_json":      {Name: "serde_json", Version: "1"},
+	"sha2":            {Name: "sha2", Version: "0.11", Optional: true},
+	"thiserror":       {Name: "thiserror", Version: "2"},
 }
 
 var rustRuntime = parseRuntime(Rust)
@@ -108,6 +124,9 @@ type runtimeData struct {
 	States       []string
 	StateImports []string
 	Journal      bool
+	OpenAPI      string
+	Schemas      []documenttypes.Type
+	Schema       documenttypes.Type
 	Command      runtimeCommand
 }
 
@@ -135,6 +154,7 @@ type runtimeFunction struct {
 	Module   string
 	Takes    bool
 	Answers  string
+	Schema   string
 	Settings []runtimeSetting
 }
 
@@ -182,6 +202,13 @@ func (c CommandPorts) RustFiles(header, cratePath string) ([]File, error) {
 		files = append(files, file)
 	}
 
+	documents, err := c.documentFiles(data)
+	if err != nil {
+		return nil, err
+	}
+
+	files = append(files, documents...)
+
 	for _, command := range c.commands {
 		rendered, err := c.commandFiles(command, data)
 		if err != nil {
@@ -212,7 +239,7 @@ func (c CommandPorts) commandFiles(command commandPorts, data runtimeData) ([]Fi
 		return nil, nil
 	}
 
-	data.Command = command.runtimeCommand()
+	data.Command = command.runtimeCommand(data.CratePath)
 	module := data.Command.Module
 
 	files := []File{{Layer: "types", Alias: module + "_ports"}}
@@ -265,7 +292,7 @@ func (c CommandPorts) steps(content string) string {
 }
 
 func (c CommandPorts) runtimeData(header, cratePath string) runtimeData {
-	data := runtimeData{Header: header, CratePath: cratePath, Tool: c.tool}
+	data := runtimeData{Header: header, CratePath: cratePath, Tool: c.tool, OpenAPI: c.openAPI, Schemas: c.types}
 	declared := map[string]bool{}
 
 	for _, kind := range c.kinds {
@@ -338,7 +365,7 @@ func (c CommandPorts) helpers(data runtimeData) []string {
 	return sortedKeys(names)
 }
 
-func (c commandPorts) runtimeCommand() runtimeCommand {
+func (c commandPorts) runtimeCommand(cratePath string) runtimeCommand {
 	held := runtimeCommand{Name: rustname.Pascal(c.name), Module: rustname.Snake(c.name), Settings: c.settings()}
 	changes, reads, modules := map[string]bool{"Change": true}, map[string]bool{}, map[string]bool{}
 
@@ -350,11 +377,14 @@ func (c commandPorts) runtimeCommand() runtimeCommand {
 			Kind:     kind,
 			Module:   rustname.Snake(function.kind.Kind),
 			Takes:    len(function.kind.Takes) > 0,
-			Answers:  rustTypes[function.kind.Answers].Spelled,
+			Answers:  function.answers(cratePath),
+			Schema:   function.schema(),
 		}
 
 		for _, setting := range sortedKeys(function.kind.Settings) {
-			entry.Settings = append(entry.Settings, runtimeSetting{Name: setting, Parameter: rustname.Snake(function.parameters[setting])})
+			if function.kind.Settings[setting].Type != settingOfASchema {
+				entry.Settings = append(entry.Settings, runtimeSetting{Name: setting, Parameter: rustname.Snake(function.parameters[setting])})
+			}
 		}
 
 		if function.kind.Undo != "" {

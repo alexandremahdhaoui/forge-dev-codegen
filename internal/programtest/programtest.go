@@ -161,6 +161,16 @@ func readCell(t *testing.T, root, directory string) cell {
 	return c
 }
 
+func (c cell) described(t *testing.T, directory string) []byte {
+	t.Helper()
+
+	if c.OpenAPI.SpecPath == "" {
+		return nil
+	}
+
+	return []byte(Read(t, directory, c.OpenAPI.SpecPath))
+}
+
 func GenerateCell(t *testing.T, root, name string) (map[string]string, error) {
 	t.Helper()
 
@@ -199,13 +209,8 @@ func GenerateCell(t *testing.T, root, name string) (map[string]string, error) {
 
 		return files, err
 	case lsprust.Kind:
-		described := ""
-		if c.OpenAPI.SpecPath != "" {
-			described = Read(t, cellDir, c.OpenAPI.SpecPath)
-		}
-
 		emitted, err := lsprust.Generate([]byte(Read(t, cellDir, c.Wiring.SpecPath)), lsprust.Options{
-			Program: c.Name, SrcDir: cellDir, Layout: c.Layout, OpenAPI: []byte(described),
+			Program: c.Name, SrcDir: cellDir, Layout: c.Layout, OpenAPI: c.described(t, cellDir),
 		})
 		for _, f := range emitted {
 			files[filepath.Join(directory, f.Path)] = f.Content
@@ -239,7 +244,7 @@ func GenerateRoot(t *testing.T, root string) (map[string]string, error) {
 	}
 
 	emitted, err := hexrust.Generate(hexrust.Options{
-		Service: c.Name, SrcDir: root, Cells: cells, Wiring: []byte(Read(t, root, c.Wiring.SpecPath)),
+		Service: c.Name, SrcDir: root, Cells: cells, Wiring: []byte(Read(t, root, c.Wiring.SpecPath)), OpenAPI: c.described(t, root),
 		Version: c.Version, Description: c.Description,
 	})
 	files := map[string]string{}

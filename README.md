@@ -200,6 +200,8 @@ refuses two ports of one command whose lines start with the same words.
 | Kind | `undo` | What the function does |
 |---|---|---|
 | `readFile` | none | reads one file below a directory |
+| `readTypedDocuments` | none | reads every YAML file below a directory, checks each file against a schema and returns Rust structs |
+| `readProgramOutput` | none | starts a program and answers its exit code and both outputs |
 | `writeFile` | `restore` | writes one file below a directory |
 | `writeManagedFile` | `restore` | writes one file, and refuses a file that somebody else wrote or edited |
 | `removeManagedFile` | `restore` | removes one file that the tool wrote |
@@ -212,6 +214,13 @@ refuses two ports of one command whose lines start with the same words.
 | `gitMoveBranch` | `restore` | moves the branch, the index and the working files to a commit |
 | `gitPush` | `impossible` | pushes one commit to a branch of a remote |
 | `runProgram` | `impossible` | starts a program |
+
+`readProgramOutput` starts the program at once, and no list shows this
+start. Use this kind only for a program that changes nothing, such as
+`bash -n`. An exit code above 0 is an answer and no error. The program gets
+no input. The port stops the program after 10 seconds or after 10000000
+bytes of one output, and answers an error. A child that the program moved
+to another process group, for example with `setsid`, keeps running.
 
 A controller fills a list of changes. The generated run checks the whole
 list, shows it and performs it. The run writes a log to the state

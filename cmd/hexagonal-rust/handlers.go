@@ -52,6 +52,7 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		SrcDir:  input.SrcDir,
 		Cells:   cells,
 		Wiring:  []byte(input.WiringSpec),
+		OpenAPI: []byte(input.OpenapiSpec),
 
 		Version:     input.Version,
 		Description: input.Description,

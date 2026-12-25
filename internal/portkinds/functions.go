@@ -24,6 +24,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/documenttypes"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -75,6 +76,8 @@ type CommandUse struct {
 type Crate struct {
 	Name     string
 	Version  string
+	Git      string
+	Rev      string
 	Features []string
 	Optional bool
 }
@@ -85,6 +88,8 @@ type CommandPorts struct {
 	commands  []commandPorts
 	language  string
 	withSteps bool
+	openAPI   string
+	types     []documenttypes.Type
 }
 
 type commandPorts struct {
@@ -270,8 +275,8 @@ func checkFunctionSetting(name string, setting Setting) error {
 		return fmt.Errorf("a name is lowercase letters, digits and underscores, and request is taken")
 	}
 
-	if !slices.Contains(cellmanifest.PathFormats(), setting.Type) {
-		return fmt.Errorf("its type is %q, a type is one of %s", setting.Type, list(cellmanifest.PathFormats()))
+	if types := append(cellmanifest.PathFormats(), settingOfASchema); !slices.Contains(types, setting.Type) {
+		return fmt.Errorf("its type is %q, a type is one of %s", setting.Type, list(types))
 	}
 
 	return nil
@@ -287,7 +292,7 @@ func (k Kind) checkFunctionTypes() error {
 
 		seen[argument.Name] = true
 
-		if _, known := rustTypes[argument.Type]; !known {
+		if _, known := rustTypes[argument.Type]; !known || argument.Type == typedDocuments {
 			return fmt.Errorf("argument %s: its type is %q, a type is one of %s", argument.Name, argument.Type, list(sortedKeys(rustTypes)))
 		}
 	}
@@ -304,7 +309,7 @@ func (k Kind) checkFunctionTypes() error {
 		return fmt.Errorf("it only reads and answers %q, an answer is one of %s", k.Answers, list(sortedKeys(rustTypes)))
 	}
 
-	return nil
+	return k.checkTypedDocuments()
 }
 
 func (k Kind) checkFunctionCases() error {
@@ -550,7 +555,15 @@ func (t Table) resolveFunction(language string, port CommandPort, parameters []P
 	names := map[string]string{}
 
 	for _, setting := range sortedKeys(kind.Settings) {
-		if err := checkParameter(port, setting, kind.Settings[setting].Type, parameters); err != nil {
+		var err error
+
+		if format := kind.Settings[setting].Type; format == settingOfASchema {
+			err = checkSchemaName(port, setting)
+		} else {
+			err = checkParameter(port, setting, format, parameters)
+		}
+
+		if err != nil {
 			return portFunction{}, err
 		}
 
@@ -621,8 +634,10 @@ func (c commandPorts) settings() []string {
 	fields := map[string]bool{}
 
 	for _, function := range c.functions {
-		for _, parameter := range function.parameters {
-			fields[rustname.Snake(parameter)] = true
+		for setting, parameter := range function.parameters {
+			if function.kind.Settings[setting].Type != settingOfASchema {
+				fields[rustname.Snake(parameter)] = true
+			}
 		}
 	}
 
@@ -652,6 +667,9 @@ func (c CommandPorts) Crates() []Crate {
 
 func (c Crate) Line() string {
 	keys := []string{fmt.Sprintf("version = %q", c.Version)}
+	if c.Git != "" {
+		keys = []string{fmt.Sprintf("git = %q", c.Git), fmt.Sprintf("rev = %q", c.Rev)}
+	}
 
 	if len(c.Features) > 0 {
 		keys = append(keys, "features = ["+rustStrings(c.Features)+"]")
@@ -708,5 +726,5 @@ func (c CommandPorts) kindsThatNeed(crate string) []string {
 }
 
 func parseRuntime(language string) *template.Template {
-	return template.Must(template.New(language).Option("missingkey=error").ParseFS(runtimeFiles, path.Join("runtime", language, "*")))
+	return template.Must(template.New(language).Option("missingkey=error").Funcs(runtimeFunctions).ParseFS(runtimeFiles, path.Join("runtime", language, "*")))
 }

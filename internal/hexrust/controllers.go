@@ -207,6 +207,10 @@ func (w *writer) addControllerError() error {
 		errors["crate::port::ticket_verifier::"+crateports.TicketVerifierPort+"Error"] = true
 	}
 
+	if len(formatsOf(w.merged)) > 0 {
+		errors["crate::port::formatter::FormatterError"] = true
+	}
+
 	v.PortErrors = sortedKeys(errors)
 
 	exports := []string{"ControllerError", "ErrorKind"}

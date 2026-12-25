@@ -129,13 +129,13 @@ refuses a method with `subject: true` and a method with `stream`.
 ### Print
 
 `print` gives the line of the terminal. Each `{name}` is a field of the answer.
-A method that answers something needs `print`, and a method without an answer
-refuses the key. The controller returns the data, so a server can call the same
+A method that answers something needs `print` or `formatting`, and a method
+without an answer refuses both keys. The controller returns the data, so a server can call the same
 method.
 
 ```yaml
 commands:
-  check:
+  lint:
     description: Check every resource file
     calls: Validation.checkDirectory
     print: "{path}:{line}: {message} [{rule}]"
@@ -149,6 +149,55 @@ commands:
   other numbers itself.
 - A line shows texts, numbers, booleans and values of an `enum`. A secret, a
   list, an optional field and a field with a type of its own are refused by name.
+
+### Formatting
+
+`formatting` lets the user choose the format of the answer with `--output` or
+`-o`. The key replaces `print`. `formats` lists the formats of the command, and
+`default` names the format of a run without the flag.
+
+```yaml
+commands:
+  dishes:
+    description: Print each dish of the earlier menus with the file of its menu
+    calls: Archive.listDishes
+    formatting:
+      default: table
+      formats:
+        - json
+        - name
+        - table
+        - yaml
+```
+
+| Format | Output |
+|---|---|
+| `json` | the whole answer as JSON |
+| `yaml` | the whole answer as YAML |
+| `name` | the field `name` of each item, one line for each item |
+| `table` | one line for each item and one column for each field with one value |
+
+- The table sorts its columns by the name of the field. A field without a value
+  shows `<none>`, and a field without a value in every line gets no column. A
+  list, a map and a field with a type of its own get no column.
+- A table is for people. The text `<none>` in a field looks like a missing value,
+  and a line break looks like the two letters `\n`. A script reads `json`.
+- The value of a secret parameter becomes the word `hidden` before the program
+  writes a format.
+- `json` and `yaml` leave out a field without a value.
+- An empty list prints `[]` as `json` and as `yaml`. The formats `name` and
+  `table` print nothing for an empty list.
+- JSON has no form for an infinite number, so the command fails with exit
+  code 1.
+- The generator refuses an answer with a secret or with bytes, because a format
+  shows every field.
+- The format `name` needs a field `name` with the type `string`. The format
+  `table` needs at least one field with one value.
+- `exitCodeWhenPrinted` and `formatting` never stand in one command.
+
+The format `json` needs the crates `serde` and `serde_json`, and the format
+`yaml` needs `serde` and `serde-saphyr`. `Cargo.toml` turns an optional crate on
+in the feature `layer-adapter`.
 
 ### Parameters
 
@@ -294,6 +343,7 @@ argument `false`.
 | `mod.rs` | one driver for each command that prints an answer |
 | `zz_generated_changes.rs` | the driver that lists changes, asks and performs them |
 | `zz_generated_command_line.rs` | the parser of the words |
+| `zz_generated_data.rs` | the conversion of each answer with `formatting` |
 | `zz_generated_program.rs` | the types that describe the program to the parser |
 | `zz_generated_screen.rs` | the output, the question and the hiding of secrets |
 | `zz_generated_cell.yaml` | the cell manifest that hexagonal-rust reads |
@@ -379,6 +429,7 @@ only the names of the variables.
   duration, a path, a list, a map or a value of `enum`
 - `minLength` below 8, and `minLength` on a parameter that is no secret
 - the parameter names `stateDir`, `configFile`, `force` and `help`
+- the parameter name `output` in a program that has a command with `formatting`
 - a parameter `homeDir` without `x-env: HOME`
 - an argument that the path of the config file depends on
 - the command names `serve` and `help`

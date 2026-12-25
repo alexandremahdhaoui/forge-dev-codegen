@@ -37,7 +37,7 @@ func embeddedTable(t *testing.T) Table {
 	return table
 }
 
-func TestTheProgramCarriesFiveKindsForServersAndFifteenForCommandsAndEachIsNamedAfterAnAction(t *testing.T) {
+func TestTheProgramCarriesFiveKindsForServersAndSixteenForCommandsAndEachIsNamedAfterAnAction(t *testing.T) {
 	ofServers := []string{"countUp", "createUuid", "readClock", "readConfig", "verifyToken"}
 	if got := embeddedTable(t).ofServers().Names(); !reflect.DeepEqual(got, ofServers) {
 		t.Errorf("the kinds of servers are %v, want %v", got, ofServers)
@@ -45,7 +45,7 @@ func TestTheProgramCarriesFiveKindsForServersAndFifteenForCommandsAndEachIsNamed
 
 	ofCommands := []string{
 		"callEngineTool", "gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush", "readCronTable",
-		"readFile", "readProgramOutput", "removeManagedFile", "runProgram", "writeCronTable", "writeFile", "writeManagedFile",
+		"readFile", "readProgramOutput", "readTypedDocuments", "removeManagedFile", "runProgram", "writeCronTable", "writeFile", "writeManagedFile",
 	}
 	if got := embeddedTable(t).Functions().Names(); !reflect.DeepEqual(got, ofCommands) {
 		t.Errorf("the kinds of commands are %v, want %v", got, ofCommands)

@@ -38,7 +38,7 @@ func outcomeOf(t *testing.T, files fs.FS, name string) string {
 	outcomes := []interface{}{}
 
 	if _, written := table.WrittenIn(portkinds.Rust).Kind(name); written {
-		ports, err := table.ResolveCommands(portkinds.Rust, cellOf(kind))
+		ports, err := resolve(table, kind)
 		if err != nil {
 			return kindkeys.Refused + err.Error()
 		}
@@ -112,7 +112,7 @@ func TestRemovingAnyKeyOfAnyKindFileOfACommandChangesTheGeneratedCodeOrIsRefused
 func TestGeneratedCodeOfTheCommandKindsHoldsNoCommentAndNoStepOfATest(t *testing.T) {
 	table := embeddedTable(t).WrittenIn(portkinds.Rust)
 
-	ports, err := table.ResolveCommands(portkinds.Rust, cellOf(kindsOf(table)...))
+	ports, err := resolve(table, kindsOf(table)...)
 	if err != nil {
 		t.Fatalf("resolving every kind of a command: %v", err)
 	}

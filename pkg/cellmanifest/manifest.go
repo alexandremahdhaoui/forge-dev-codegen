@@ -161,9 +161,9 @@ const (
 )
 
 const (
-	CommandLsp   = "lsp"
-	CommandCheck = "check"
-	ProjectDir   = "projectDir"
+	CommandLsp  = "lsp"
+	CommandLint = "lint"
+	ProjectDir  = "projectDir"
 )
 
 var (

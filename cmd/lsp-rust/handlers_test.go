@@ -63,7 +63,7 @@ documents:
       - menu.yaml
     schema: Menu
     calls:
-      checkOnSav: Menu.checkPrices
+      lintOnSav: Menu.checkPrices
   copy:
     fileType: menu copy
     calls:
@@ -93,7 +93,7 @@ documents:
       - menu.yaml
     schema: Menu
     calls:
-      checkOnSave: Menu.checkPrizes
+      lintOnSave: Menu.checkPrizes
       names: Menu.listGuests
   copy:
     calls:
@@ -110,14 +110,14 @@ documents:
     fileType: menu-copy
     calls:
       match: Menu.isCopied
-      check: Menu.warnInCopy
+      lint: Menu.warnInCopy
   empty:
   menu:
     files:
       - menu.yaml
     schema: Menu
     calls:
-      checkOnSave: Menu.checkPrice
+      lintOnSave: Menu.checkPrice
   old:
     fileType: old menu
     schema: Menu
@@ -136,24 +136,24 @@ documents:
 			`wiring:16: documents.old: fileType is "old menu", a type of Neovim holds small letters, digits, - and _`,
 			`wiring:21: schema is Weak, the schemas of the OpenAPI document are Dish, Menu, Spec, Week`,
 			`wiring:6: reading lsp.yaml: documents.copy.calls.match: controller Menu has no method isCopied, the methods are checkPrices, guests, isCopy, listGuests, sourceOfCopy, warnInCopy`,
-			`wiring:14: reading lsp.yaml: documents.menu.calls.checkOnSave: controller Menu has no method checkPrice, the methods are checkPrices, guests, isCopy, listGuests, sourceOfCopy, warnInCopy`,
+			`wiring:14: reading lsp.yaml: documents.menu.calls.lintOnSave: controller Menu has no method checkPrice, the methods are checkPrices, guests, isCopy, listGuests, sourceOfCopy, warnInCopy`,
 		}},
 		"three keys in two documents": {wrongKeys, "rust", []string{
 			`wiring:10: documents.copy: fileType is "menu copy", a type of Neovim holds small letters, digits, - and _`,
 			`wiring:14: documents.copy.actions.openSource: description is missing, the editor shows this text in its menu`,
-			`wiring:8: documents.menu.calls names the unknown event checkOnSav, the events are match, check, checkOnSave, names`,
+			`wiring:8: documents.menu.calls names the unknown event lintOnSav, the events are match, lint, lintOnSave, names`,
 		}},
 		"the plugin of Neovim": {wrongKeys, "lua", []string{
 			`wiring:10: documents.copy: fileType is "menu copy", a type of Neovim holds small letters, digits, - and _`,
 			`wiring:14: documents.copy.actions.openSource: description is missing, the editor shows this text in its menu`,
-			`wiring:8: documents.menu.calls names the unknown event checkOnSav, the events are match, check, checkOnSave, names`,
+			`wiring:8: documents.menu.calls names the unknown event lintOnSav, the events are match, lint, lintOnSave, names`,
 		}},
 		"two patterns": {wrongPatterns, "rust", []string{
 			`wiring:6: files names "men?.yaml", and ? has no meaning in a pattern, only * stands for other text, so name each file or directory`,
 			`wiring:10: files names "weeks/*.yaml", and documents.menu names "weeks/one.yaml", so one file can fit both, give each file one document`,
 		}},
 		"three methods": {wrongMethods, "rust", []string{
-			`wiring:8: reading lsp.yaml: documents.menu.calls.checkOnSave: controller Menu has no method checkPrizes, the methods are checkPrices, guests, isCopy, listGuests, sourceOfCopy, warnInCopy`,
+			`wiring:8: reading lsp.yaml: documents.menu.calls.lintOnSave: controller Menu has no method checkPrizes, the methods are checkPrices, guests, isCopy, listGuests, sourceOfCopy, warnInCopy`,
 			`wiring:9: reading lsp.yaml: documents.menu.calls.names: Menu.listGuests takes no input, and the event hands over a document with path and text`,
 			`wiring:16: reading lsp.yaml: documents.copy.actions.openSource.calls: Menu.guests answers list of Name, and the event needs the answer Target`,
 		}},

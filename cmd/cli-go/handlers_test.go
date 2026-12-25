@@ -94,6 +94,21 @@ func TestAToolBesideASecretThatEveryCommandTakesIsRefused(t *testing.T) {
 	}
 }
 
+func TestACommandThatFormatsItsAnswerIsRefusedOnItsLine(t *testing.T) {
+	input := inputOfTheDemo(t)
+
+	before, after, isThere := strings.Cut(input.WiringSpec, "    print: \"{text}\"\n")
+	if !isThere {
+		t.Fatal("cli.yaml misses the printed line of ask")
+	}
+
+	input.WiringSpec = before + "    formatting:\n      default: json\n      formats:\n        - json\n" + after
+	want := `command "ask": it carries formatting, and only cli-rust-clap writes the controller that formats an answer, use print`
+
+	refusaltest.CheckInput(t, input, map[string]string{refusal.Wiring: input.WiringSpec}, generate, NewHandlers().Generate,
+		func(o *GenerateOutput) []Refusal { return o.Refusals }, fmt.Sprintf("wiring:%d: %s", strings.Count(before, "\n")+1, want))
+}
+
 func TestAWrongToolIsRefusedOnItsLine(t *testing.T) {
 	for name, test := range map[string]struct{ line, added, wrong, want string }{
 		"a tool that changes files": {

@@ -43,9 +43,18 @@ impl Screen {
 
     pub fn print(&self, text: impl std::fmt::Display) -> Result<(), DriverError> {
         let text = self.hide(&text.to_string());
+
+        self.print_formatted(&text)
+    }
+
+    pub fn without_secrets(&self, data: crate::types::formatting::Data) -> crate::types::formatting::Data {
+        data.with_texts(&|text| self.hide(text))
+    }
+
+    pub fn print_formatted(&self, text: &str) -> Result<(), DriverError> {
         let end = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
 
-        self.write(&[&text, end].concat())
+        self.write(&[text, end].concat())
     }
 
     pub fn warn(&self, text: Option<String>) {

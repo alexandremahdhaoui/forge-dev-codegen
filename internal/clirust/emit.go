@@ -105,6 +105,10 @@ func emit(v cellView, cell string, tool cellmanifest.Tool) ([]File, error) {
 		names["zz_generated_changes.rs"] = "changes_driver"
 	}
 
+	if len(v.Formatted) > 0 {
+		names["zz_generated_data.rs"] = "data"
+	}
+
 	files := make([]File, 0, len(names)+1)
 
 	for path, name := range names {

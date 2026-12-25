@@ -13,6 +13,16 @@
 # limitations under the License.
 
 commands:
+  dishes:
+    description: Print each dish of the earlier menus with the file of its menu
+    calls: Archive.listDishes
+    formatting:
+      default: table
+      formats:
+        - json
+        - name
+        - table
+        - yaml
   guests:
     description: Print the guests of the file guests.txt
     calls: Menu.listGuests

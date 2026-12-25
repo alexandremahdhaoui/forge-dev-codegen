@@ -52,10 +52,6 @@ const (
 var (
 	scalars  = []string{string(String), string(Integer), string(Number), string(Boolean), string(Bytes)}
 	wrappers = []string{string(List), string(Map), string(Optional)}
-
-	namesOfRust = []string{
-		"Arc", "BTreeMap", "Box", "Default", "Err", "From", "None", "Ok", "Option", "Result", "Self", "Some", "String", "ToString", "Vec",
-	}
 )
 
 type Type struct {
@@ -245,7 +241,7 @@ func typeOf(name string, raw json.RawMessage) (Type, error) {
 		return Type{}, fmt.Errorf("the name is reserved, the generator writes the type %s for the account of the caller", SubjectType)
 	}
 
-	if slices.Contains(namesOfRust, name) {
+	if rustname.IsTypeOfRust(name) {
 		return Type{}, fmt.Errorf("the name already has a meaning in Rust, choose another name")
 	}
 

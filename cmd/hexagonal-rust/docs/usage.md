@@ -401,6 +401,88 @@ be read is a failure of the port and never a refusal.
 A key of the configuration is required only while the wiring picks its adapter.
 An adapter may need crates, and the generator refuses a missing crate by name.
 
+### Typed documents
+
+The kind `readTypedDocuments` gives a controller the content of YAML files as Rust
+structs. The kind reads every file below a directory whose name ends with `.yaml`
+or `.yml`, checks each file against one schema and refuses all wrong files before
+the controller gets a value. A schema is the description of one kind of file in an
+OpenAPI document. `openapi.specPath` in the `forge-dev.yaml` of the root names the
+document.
+
+```yaml
+openapi:
+  specPath: ./api/menu.v1.yaml
+```
+
+```yaml
+settings:
+  archiveDir:
+    type: string
+    format: directory
+    description: Directory that holds the menus of earlier months
+types:
+  ServedDish:
+    menu: string
+    name: string
+controllers:
+  Archive:
+    ports:
+      - kind: readTypedDocuments
+        spec:
+          directory: archiveDir
+          schema: Menu
+    methods:
+      listDishes:
+        answer:
+          list: ServedDish
+```
+
+The controller calls `self.reads.read_typed_documents_in_archive_dir()` and gets a
+list of `TypedDocument<Menu>`. The field `path` holds the path of the file below
+the directory, and the field `document` holds the struct. The list has the order
+of the paths. A file with several YAML documents gives one entry for each
+document. A directory that does not exist and a directory without a YAML file
+give an empty list.
+
+The generator writes one file below `src/types` for each object that the schema
+reaches.
+
+| Schema | Rust |
+|---|---|
+| `type: string`, also with `enum` and `pattern` | `String` |
+| `type: integer`, `type: number`, `type: boolean` | `i64`, `f64`, `bool` |
+| `type: array` with `items` | `Vec` |
+| `type: object` with a schema in `additionalProperties` | `BTreeMap` with `String` keys |
+| an object with `properties`, also joined with `allOf` | a struct |
+| `oneOf` with `discriminator` | an enum with one variant for each choice |
+| a property that `required` does not name, or a value with `nullable: true` | `Option` |
+
+An object and a `oneOf` need a name, so each one is a schema below
+`components.schemas`. The generator refuses every part of a schema that gives no
+Rust type or no check, for example `default` and `format`. The words `x-defines`
+and `x-refers` work across all files of the directory, so a name that no file
+defines is refused. The generator also checks every other schema of the document,
+because the program holds the complete document.
+
+The crate `rust-lsp-common` checks the files. The language server of `lsp-rust`
+uses the same crate, so an editor and the program show the same message for the
+same content. The two programs differ before the content check. The language
+server follows a symlink and replaces letters that are not written in UTF-8, and
+the port kind refuses both. Only the layer `adapter` depends on this crate. A
+controller sees the trait of the port and the structs, and none of them names the
+crate.
+
+```text
+menu: running dishes: calling read_typed_documents_in_archive_dir: correct these places in the YAML files below /home/ada/menus and start the command again
+/home/ada/menus/june.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
+/home/ada/menus/june.yaml:5:13: the value 8080 is no string, write a text, in quotes when it looks like a number
+```
+
+The kind also refuses a file that is not written in UTF-8, a file that disappears
+during the read, and a symlink that stands in the place of a YAML file or leads to
+a directory.
+
 ### Concrete functions of an adapter
 
 Some adapters call a library or a function of Windows that no port kind covers.
@@ -668,6 +750,11 @@ A command builds the controller that it calls and the ports of this controller,
 and nothing else. A program with a method that changes something also builds
 `StateController` for each command. `StateController` warns after a run that
 stopped, and the next command that changes something repairs the run.
+
+A command with `formatting` hands its answer to `FormattingController`. The
+controller chooses the port `Formatter` of the format that the user named, and
+hexagonal-rust writes one adapter for each format. A program without `formatting`
+gets none of these files.
 
 Main prints the name of the program in front of an error. A tool without a
 server needs no `tokio` when its controllers list no store, no client and no

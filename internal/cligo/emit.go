@@ -33,6 +33,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -194,6 +195,12 @@ func viewOf(declared []commands.Command, tool cellmanifest.Tool, program control
 	for _, c := range declared {
 		if c.Preview != "" || c.Method.Changes {
 			continue
+		}
+
+		if c.Formatting != nil {
+			wrong := fmt.Errorf("command %q: it carries formatting, and only cli-rust-clap writes the controller that formats an answer, use print", c.Name)
+
+			return view{}, refusal.At(wrong, "commands", c.Name, "formatting")
 		}
 
 		command := commandView{

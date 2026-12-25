@@ -120,8 +120,8 @@ func TestANameThatDoesNotExistIsRefusedWithItsLine(t *testing.T) {
 			want: "no reader checks an example of other.yaml, the readers know cli.yaml, controllers.yaml, lsp.yaml and wiring.yaml",
 		},
 		"an unknown event of a language server": {
-			text: "```yaml\n# lsp.yaml\ndocuments:\n  menu:\n    calls:\n      chek: Menu.check\n```",
-			want: "the example does not fit the reader of lsp.yaml: documents.menu.calls names the unknown event chek, the events are match, check, checkOnSave, names",
+			text: "```yaml\n# lsp.yaml\ndocuments:\n  menu:\n    calls:\n      lnt: Menu.check\n```",
+			want: "the example does not fit the reader of lsp.yaml: documents.menu.calls names the unknown event lnt, the events are match, lint, lintOnSave, names",
 		},
 		"an example without the name of its file": {
 			text: "```yaml\ncontrollers: {}\n```",

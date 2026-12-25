@@ -31,7 +31,7 @@ import (
 )
 
 var rulesOfTheServer = []string{
-	"bounds", "check-failed", "document", "duplicate-key", "missing-key", "pattern", "syntax",
+	"bounds", "document", "duplicate-key", "lint-failed", "missing-key", "pattern", "syntax",
 	"unknown-engine", "unknown-key", "unknown-name", "unknown-value", "wrong-type",
 }
 
@@ -149,9 +149,9 @@ func provesEvent(event string, kind lsprust.FileKind, s vectorcase.Step) bool {
 	switch event {
 	case lsprust.MatchEvent:
 		return opens && !kind.Fits(s.File)
-	case lsprust.CheckEvent:
+	case lsprust.LintEvent:
 		return (opens || s.Action == vectorcase.ActionChange) && hasFindingOfTheTool(s)
-	case lsprust.CheckOnSaveEvent:
+	case lsprust.LintOnSaveEvent:
 		return saves && hasFindingOfTheTool(s)
 	default:
 		return len(s.Offers) > 0 || len(s.Targets) > 0 || slices.ContainsFunc(s.Findings, func(f string) bool { return ruleOf(f) == "unknown-name" })
@@ -170,10 +170,10 @@ func ruleOf(finding string) string {
 }
 
 var whyOfEvent = map[string]string{
-	lsprust.MatchEvent:       "Only an opened file that fits no pattern in files shows that the method recognizes the file.",
-	lsprust.CheckEvent:       "Only a step open or change with a finding of the method shows that the editor calls the method.",
-	lsprust.CheckOnSaveEvent: "Only a step save with a finding of the method shows that the editor calls the method.",
-	lsprust.NamesEvent:       "Only an unknown name, an offer or a jump shows that the server knows the names.",
+	lsprust.MatchEvent:      "Only an opened file that fits no pattern in files shows that the method recognizes the file.",
+	lsprust.LintEvent:       "Only a step open or change with a finding of the method shows that the editor calls the method.",
+	lsprust.LintOnSaveEvent: "Only a step save with a finding of the method shows that the editor calls the method.",
+	lsprust.NamesEvent:      "Only an unknown name, an offer or a jump shows that the server knows the names.",
 }
 
 func (c *coverage) reportStep(place field, what, why, text string) {
@@ -184,7 +184,7 @@ func (c *coverage) exampleOfEvent(event, kind string, kinds map[string]lsprust.F
 	finding := "      findings:\n        - '" + vectorcase.OpenPart("1:1-2 rule: message") + "'\n"
 
 	switch event {
-	case lsprust.CheckOnSaveEvent:
+	case lsprust.LintOnSaveEvent:
 		finding += "    - save: true\n" + finding
 	case lsprust.NamesEvent:
 		finding = "      findings: []\n    - complete: '" + vectorcase.OpenPart("1:1") + "'\n      offers:\n        - '" + vectorcase.OpenPart(`1:1-2 "text" description`) + "'\n"

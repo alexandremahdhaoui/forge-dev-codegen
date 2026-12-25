@@ -25,7 +25,7 @@ impl {{ .Command.Name }}Reads for {{ .Command.Name }}ReadsSystem {
 {{- if $i }}
 {{ end }}
     fn {{ .Function }}(&self{{ if .Takes }}, request: {{ .Kind }}{{ end }}) -> Result<{{ .Answers }}, ReadError> {
-        {{ .Module }}::read({{ range $j, $setting := .Settings }}{{ if $j }}, {{ end }}&self.settings.{{ $setting.Parameter }}{{ end }}{{ if .Takes }}, &request{{ end }}).map_err(|source| ReadError {
+        {{ .Module }}::read({{ range $j, $setting := .Settings }}{{ if $j }}, {{ end }}&self.settings.{{ $setting.Parameter }}{{ end }}{{ if .Schema }}, {{ quote .Schema }}{{ end }}{{ if .Takes }}, &request{{ end }}).map_err(|source| ReadError {
             function: "{{ .Function }}".to_string(),
             source,
         })

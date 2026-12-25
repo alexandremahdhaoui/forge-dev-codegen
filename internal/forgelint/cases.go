@@ -304,6 +304,11 @@ func (c *coverage) checkCommand(command field) {
 			"Only a successful run of the real program shows that the command works.",
 			c.exampleOf(name, "runs"))
 	}
+
+	if entry, _ := c.tool.Tool.Command(name); entry.Formatting != nil {
+		formats := command.fields()["formatting"].fields()["formats"]
+		c.checkValues(formats, commands.KeyOfTheFormat(*entry.Formatting), name, " of the command "+name, c.successful(name))
+	}
 }
 
 func (c *coverage) checkPorts(controller field) error {

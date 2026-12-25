@@ -150,7 +150,7 @@ impl LspDriver {
         })
     }
 
-    pub fn check(self, project: &str) -> Result<Vec<String>, LanguageError> {
+    pub fn lint(self, project: &str) -> Result<Vec<String>, LanguageError> {
         let findings = self.server().check(project)?;
 
         Ok(findings.iter().map(|finding| format!("{finding}\n")).collect())

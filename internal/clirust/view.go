@@ -15,6 +15,7 @@
 package clirust
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
@@ -36,12 +37,14 @@ type commandView struct {
 	Print      *lineView
 	List       bool
 	ExitCode   int
+	Formats    bool
 }
 
 type cellView struct {
-	Header   string
-	Changes  bool
-	Commands []commandView
+	Header    string
+	Changes   bool
+	Commands  []commandView
+	Formatted []controllers.Type
 }
 
 func viewOf(declared []commands.Command, program controllers.Spec) cellView {
@@ -60,6 +63,13 @@ func viewOf(declared []commands.Command, program controllers.Spec) cellView {
 			Print:      printedLine(c.Line),
 			List:       c.Method.Answer != nil && c.Method.Answer.Kind == controllers.List,
 			ExitCode:   c.ExitCode,
+			Formats:    c.Formatting != nil,
+		}
+
+		for _, t := range c.Formatted {
+			if !slices.ContainsFunc(v.Formatted, func(other controllers.Type) bool { return other.Name == t.Name }) {
+				v.Formatted = append(v.Formatted, t)
+			}
 		}
 
 		if t, takes := program.Type(c.Method.Input); takes {

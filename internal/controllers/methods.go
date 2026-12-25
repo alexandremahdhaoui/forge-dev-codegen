@@ -36,6 +36,7 @@ var methodsOfRust = []string{"asRef", "clone", "drop", "into", "new", "toOwned",
 var reservedControllers = map[string]string{
 	"Authentication": "the generator writes the controller that checks a login",
 	"Changes":        "the generator writes the controller that performs a list of changes",
+	"Formatting":     "the generator writes the controller that chooses the format of an answer",
 	"State":          "the generator writes the controller that repairs a stopped run",
 }
 
