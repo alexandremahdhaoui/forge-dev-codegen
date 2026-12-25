@@ -32,16 +32,44 @@ type Controller interface {
 	Write(ctx context.Context, input desktypes.Draft, changes *runtypes.NoteChanges) error
 }
 
+type ControllerPorts struct {
+	Reads runadapter.NoteReads
+	Clock clockadapter.Clock
+}
+
+type controller struct{}
+
 type Ports struct {
 	Reads runadapter.NoteReads
 	Clock clockadapter.Clock
 }
 
-type controller struct {
-	reads runadapter.NoteReads
-	clock clockadapter.Clock
+var _ interface {
+	Lines(ctx context.Context, ports Ports, input desktypes.Title) ([]desktypes.Line, error)
+	Open(ctx context.Context, ports Ports, input desktypes.Title, changes *runtypes.NoteChanges) error
+	Show(ctx context.Context, ports Ports, input desktypes.Title) (desktypes.Note, error)
+	Write(ctx context.Context, ports Ports, input desktypes.Draft, changes *runtypes.NoteChanges) error
+} = &controller{}
+
+type controllerWithPorts struct {
+	controller controller
+	ports      ControllerPorts
 }
 
-func New(ports Ports) Controller {
-	return &controller{reads: ports.Reads, clock: ports.Clock}
+func New(ports ControllerPorts) Controller { return &controllerWithPorts{ports: ports} }
+
+func (c *controllerWithPorts) Lines(ctx context.Context, input desktypes.Title) ([]desktypes.Line, error) {
+	return c.controller.Lines(ctx, Ports(c.ports), input)
+}
+
+func (c *controllerWithPorts) Open(ctx context.Context, input desktypes.Title, changes *runtypes.NoteChanges) error {
+	return c.controller.Open(ctx, Ports(c.ports), input, changes)
+}
+
+func (c *controllerWithPorts) Show(ctx context.Context, input desktypes.Title) (desktypes.Note, error) {
+	return c.controller.Show(ctx, Ports(c.ports), input)
+}
+
+func (c *controllerWithPorts) Write(ctx context.Context, input desktypes.Draft, changes *runtypes.NoteChanges) error {
+	return c.controller.Write(ctx, Ports(c.ports), input, changes)
 }

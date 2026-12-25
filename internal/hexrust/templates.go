@@ -19,6 +19,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 )
 
 var functions = template.FuncMap{"stopSource": func() string { return healthchecks.RustStop }}
@@ -264,6 +265,9 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- define "serve" }}
     let stopped = stop_after_a_signal().context("preparing the signals that stop {{ .Binary }}")?;
     let mut servers = tokio::task::JoinSet::new();
+{{- if .SharesPlaces }}
+    let places = Arc::new(tokio::sync::Semaphore::new(` + wire.MethodsAtTheSameTime + `));
+{{- end }}
 {{ range .Drivers }}
     if config.{{ .EnabledVar }} {
         let mut {{ .Var }} = {{ .Type }}::new(
@@ -288,6 +292,9 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- if .Drains }}
 
         {{ .Var }}.stop_with(stopped.clone());
+{{- end }}
+{{- if .SharesPlaces }}
+        {{ .Var }}.share_places(places.clone());
 {{- end }}
 {{- if .Traces }}
         {{ .Var }}.trace_with(random_number);

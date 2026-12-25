@@ -47,6 +47,9 @@ commands:
       - title
     calls: Show.find
     print: "{text}"
+    mcp:
+      enabled: false
+      readOnly: true
   write:
     description: Write a memo into the directory
     parameters:

@@ -110,18 +110,18 @@ import (
 	"example.org/hello/internal/types/hellotypes"
 )
 
-func (c *controller) Greet(ctx context.Context, input hellotypes.Guest) (hellotypes.Greeting, error) {
-	start, err := c.clock.Now(ctx)
+func (c *controller) Greet(ctx context.Context, ports Ports, input hellotypes.Guest) (hellotypes.Greeting, error) {
+	start, err := ports.Clock.Now(ctx)
 	if err != nil {
 		return hellotypes.Greeting{}, err
 	}
 
-	span, err := c.clock.Elapsed(ctx, start)
+	span, err := ports.Clock.Elapsed(ctx, start)
 	if err != nil {
 		return hellotypes.Greeting{}, err
 	}
 
-	return hellotypes.Greeting{Host: fmt.Sprintf("%s at %d after %d", c.ids.Create(ctx), start.ReadAt, span.Length), Name: input.Name}, nil
+	return hellotypes.Greeting{Host: fmt.Sprintf("%s at %d after %d", ports.Ids.Create(ctx), start.ReadAt, span.Length), Name: input.Name}, nil
 }
 `
 )

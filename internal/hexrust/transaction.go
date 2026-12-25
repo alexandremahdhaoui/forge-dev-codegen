@@ -95,6 +95,10 @@ pub type Cause = Box<dyn std::error::Error + Send + Sync>;
 type Event = Box<dyn FnOnce() -> Result<(), Cause> + Send>;
 
 #[derive(Debug, thiserror::Error)]
+#[error("database is locked")]
+pub struct Busy;
+
+#[derive(Debug, thiserror::Error)]
 pub enum TransactionError {
     #[error("starting the transaction")]
     Begin(#[source] Cause),
@@ -122,9 +126,21 @@ pub trait Part: Any + Send {
 pub struct Transaction {
     parts: Mutex<Vec<(usize, Box<dyn Part>)>>,
     events: Mutex<Vec<Event>>,
+    only_reads: bool,
 }
 
 impl Transaction {
+    pub fn read_only() -> Self {
+        Self {
+            only_reads: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn only_reads(&self) -> bool {
+        self.only_reads
+    }
+
     pub fn run<T, E: From<TransactionError>>(
         open: Option<&Transaction>,
         work: impl FnOnce(&Transaction) -> Result<T, E>,
@@ -202,7 +218,7 @@ impl Lock {
             .unwrap_or_else(PoisonError::into_inner);
 
         if *is_held {
-            return Err("database is locked".into());
+            return Err(Busy.into());
         }
 
         *is_held = true;
@@ -291,9 +307,11 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use crate::port::transaction::{locked, Cause, Held, Lock, Part, Transaction, TransactionError};
+use crate::port::transaction::{locked, Busy, Cause, Held, Lock, Part, Transaction, TransactionError};
 
 const IN_MEMORY: &str = ":memory:";
+const START_READING: &str = "BEGIN; SELECT 1 FROM sqlite_schema;";
+const START_WRITING: &str = "BEGIN IMMEDIATE";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SqliteDatabaseError {
@@ -365,17 +383,18 @@ impl SqliteDatabase {
         open: Option<&Transaction>,
         work: impl FnOnce(&Transaction, &mut rusqlite::Connection) -> Result<T, E>,
     ) -> Result<T, E> {
-        let begin = || {
-            let begun = Begun {
-                shared: self.0.clone(),
-                _held: self.0.lock.hold()?,
-            };
-            locked(&self.0.connection).execute_batch("BEGIN IMMEDIATE")?;
-
-            Ok(begun)
-        };
-
         Transaction::run(open, |transaction| {
+            let begin = || {
+                let begun = Begun {
+                    shared: self.0.clone(),
+                    _held: self.0.lock.hold()?,
+                };
+                let start = if transaction.only_reads() { START_READING } else { START_WRITING };
+                locked(&self.0.connection).execute_batch(start).map_err(cause_of)?;
+
+                Ok(begun)
+            };
+
             transaction.with(Arc::as_ptr(&self.0) as usize, begin, |begun: &mut Begun| {
                 let mut connection = locked(&begun.shared.connection);
 
@@ -391,7 +410,14 @@ impl SqliteDatabase {
 
 impl Part for Begun {
     fn commit(&mut self) -> Result<(), Cause> {
-        Ok(locked(&self.shared.connection).execute_batch("COMMIT")?)
+        locked(&self.shared.connection).execute_batch("COMMIT").map_err(cause_of)
+    }
+}
+
+fn cause_of(error: rusqlite::Error) -> Cause {
+    match error.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::DatabaseBusy) => Busy.into(),
+        _ => error.into(),
     }
 }
 

@@ -15,6 +15,7 @@
 package restrust_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
@@ -30,5 +31,11 @@ func TestTheProgramAnswersOverHTTPAsItsDocumentsSay(t *testing.T) {
 
 	programtest.MustCargo(t, root, target, "clippy", "--all-targets", "--", "-D", "warnings")
 	programtest.MustCargo(t, root, target, "test")
+
+	const cause = "ControllerError(Busy("
+	if printed := programtest.MustCargo(t, root, target, "test", "--test", "notes", "a_busy_database", "--", "--nocapture"); !strings.Contains(printed, cause) {
+		t.Errorf("the server never prints the cause %s of the status 503\n%s", cause, printed)
+	}
+
 	programtest.CheckLayers(t, root)
 }

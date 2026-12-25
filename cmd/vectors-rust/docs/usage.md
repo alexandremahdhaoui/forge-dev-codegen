@@ -315,6 +315,7 @@ status. `expectedError` names the kind in every other case.
 | `Invalid` | the invalid status of the operation, 422 or 400 | `InvalidArgument` |
 | `Semantic` | 409 | `FailedPrecondition` |
 | `RateLimited` | 429 | `ResourceExhausted` |
+| `Unavailable` | 503 | `Unavailable` |
 | `NotImplemented` | 501 | `Unimplemented` |
 
 The mock answers with an error of `controllers.yaml` that has this kind and

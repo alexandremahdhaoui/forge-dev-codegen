@@ -23,8 +23,8 @@ import (
 	"example.org/tools/internal/types/toolstypes"
 )
 
-func (c *controller) Findings(ctx context.Context, input toolstypes.File) ([]toolstypes.Finding, error) {
-	answer, err := c.helperProgram.Lint(ctx, input.Path, nil)
+func (c *controller) Findings(ctx context.Context, ports Ports, input toolstypes.File) ([]toolstypes.Finding, error) {
+	answer, err := ports.HelperProgram.Lint(ctx, input.Path, nil)
 
 	var failed *helperprogramadapter.HelperProgramError
 	if errors.As(err, &failed) && failed.Failure == helperprogramadapter.HelperProgramNoTool {

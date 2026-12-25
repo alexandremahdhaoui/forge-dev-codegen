@@ -61,6 +61,7 @@ files:
   - src/port/mod.rs
   - src/port/zz_generated_failure.rs
   - src/port/zz_generated_memo_store.rs
+  - src/port/zz_generated_memo_store_read_only.rs
   - src/port/zz_generated_run.rs
   - src/port/zz_generated_show_reads.rs
   - src/port/zz_generated_transaction.rs

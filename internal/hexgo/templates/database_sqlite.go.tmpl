@@ -1,0 +1,266 @@
+{{ .Header }}
+
+package storeadapter
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+
+	_ {{ quote .SqliteLibrary }}
+)
+
+const (
+	inMemory         = ":memory:"
+	startOfADatabase = "SQLite format 3\x00"
+	modeOfTheOwner   = 0o600
+)
+
+var errUndone = errors.New("sqlite undid the whole transaction after an earlier error")
+
+type SqliteDatabases struct {
+	mutex sync.Mutex
+	files map[string]*SqliteDatabase
+}
+
+func NewSqliteDatabases() *SqliteDatabases {
+	return &SqliteDatabases{files: map[string]*SqliteDatabase{}}
+}
+
+type SqliteDatabase struct{ database *sql.DB }
+
+type sqliteChanges struct {
+	connection *sql.Conn
+	*sql.Tx
+
+	isUndone bool
+}
+
+func (d *SqliteDatabases) Open(ctx context.Context, path string) (*SqliteDatabase, error) {
+	if err := keepPrivate(path); err != nil {
+		return nil, fmt.Errorf("keeping the sqlite file %s private to its owner: %w", quoted(path), err)
+	}
+
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+
+	file, err := fileOf(path)
+	if err != nil {
+		return nil, fmt.Errorf("opening sqlite %s: %w", quoted(path), err)
+	}
+
+	if known, isOpen := d.files[file]; isOpen {
+		return known, nil
+	}
+
+	database, err := openDatabase(ctx, file)
+	if err != nil {
+		return nil, fmt.Errorf("opening sqlite %s: %w", quoted(path), err)
+	}
+
+	d.files[file] = &SqliteDatabase{database: database}
+
+	return d.files[file], nil
+}
+
+func fileOf(path string) (string, error) {
+	if path == inMemory {
+		return path, nil
+	}
+
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+
+	if real, err := filepath.EvalSymlinks(absolute); err == nil {
+		return real, nil
+	}
+
+	return absolute, nil
+}
+
+func openDatabase(ctx context.Context, file string) (*sql.DB, error) {
+	place := "file::memory:"
+	if file != inMemory {
+		place = "file:///" + strings.TrimPrefix((&url.URL{Path: filepath.ToSlash(file)}).EscapedPath(), "/")
+	}
+
+	database, err := sql.Open("sqlite", place+"?_pragma=busy_timeout(5000)&_txlock=immediate")
+	if err != nil {
+		return nil, err
+	}
+
+	database.SetMaxOpenConns(1)
+
+	if err := database.PingContext(ctx); err != nil {
+		return nil, errors.Join(err, database.Close())
+	}
+
+	return database, nil
+}
+
+func (d *SqliteDatabase) connect(ctx context.Context) (*sql.Conn, error) {
+	limited, cancel := context.WithTimeout(ctx, longestWait)
+	defer cancel()
+
+	connection, err := d.database.Conn(limited)
+	if err != nil && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+		return nil, errLocked
+	}
+
+	return connection, err
+}
+
+func (d *SqliteDatabase) Create(ctx context.Context, schema string) error {
+	connection, err := d.connect(ctx)
+	if err != nil {
+		return err
+	}
+
+	_, err = connection.ExecContext(ctx, schema)
+
+	return errors.Join(err, connection.Close())
+}
+
+func (d *SqliteDatabase) run(ctx context.Context, open *Transaction, work func(ctx context.Context, transaction *Transaction, changes *sqliteChanges) error) error {
+	ctx = context.WithoutCancel(ctx)
+	begin := func() (*sqliteChanges, error) { return d.begin(ctx) }
+
+	return within(open, d, begin, func(transaction *Transaction, changes *sqliteChanges) error {
+		return changes.separately(ctx, func() error { return work(ctx, transaction, changes) })
+	})
+}
+
+func (d *SqliteDatabase) begin(ctx context.Context) (*sqliteChanges, error) {
+	connection, err := d.connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	transaction, err := connection.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, errors.Join(err, connection.Close())
+	}
+
+	return &sqliteChanges{connection: connection, Tx: transaction}, nil
+}
+
+func (c *sqliteChanges) separately(ctx context.Context, work func() error) error {
+	if c.isUndone {
+		return errUndone
+	}
+
+	if _, err := c.ExecContext(ctx, "SAVEPOINT one_call"); err != nil {
+		return err
+	}
+
+	failed := work()
+	if failed != nil {
+		if _, err := c.ExecContext(ctx, "ROLLBACK TO one_call"); err != nil {
+			c.isUndone = true
+
+			return failed
+		}
+	}
+
+	if _, err := c.ExecContext(ctx, "RELEASE one_call"); err != nil && failed == nil {
+		return err
+	}
+
+	return failed
+}
+
+func (c *sqliteChanges) canFail() bool { return true }
+
+func (c *sqliteChanges) commit() error {
+	if c.isUndone {
+		c.undo()
+
+		return errUndone
+	}
+
+	if err := c.Commit(); err != nil {
+		c.undo()
+
+		return err
+	}
+
+	_ = c.connection.Close()
+
+	return nil
+}
+
+func (c *sqliteChanges) undo() {
+	_ = c.Rollback()
+	_ = c.connection.Close()
+}
+
+func keepPrivate(path string) error {
+	if strings.HasPrefix(path, "file:") {
+		return errors.New("the path is a URI, write the plain path of the file")
+	}
+
+	if path == inMemory || runtime.GOOS == "windows" {
+		return nil
+	}
+
+	created, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, modeOfTheOwner)
+	if err == nil {
+		err = created.Close()
+	}
+
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+
+	for _, suffix := range []string{"", "-journal", "-wal", "-shm"} {
+		if err := makePrivate(path+suffix, suffix == ""); err != nil && (suffix == "" || !errors.Is(err, fs.ErrNotExist)) {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func makePrivate(place string, isTheDatabase bool) error {
+	held, err := os.Stat(place)
+	if err != nil {
+		return err
+	}
+
+	if !held.Mode().IsRegular() {
+		return fmt.Errorf("%s keeps its mode, because it is no regular file", quoted(place))
+	}
+
+	if held.Mode().Perm() == modeOfTheOwner {
+		return nil
+	}
+
+	if isTheDatabase && held.Size() > 0 {
+		file, err := os.Open(place)
+		if err != nil {
+			return err
+		}
+
+		start, err := io.ReadAll(io.LimitReader(file, int64(len(startOfADatabase))))
+		if err := errors.Join(err, file.Close()); err != nil {
+			return err
+		}
+
+		if string(start) != startOfADatabase {
+			return fmt.Errorf("%s keeps its mode, because it is no SQLite database", quoted(place))
+		}
+	}
+
+	return os.Chmod(place, modeOfTheOwner)
+}

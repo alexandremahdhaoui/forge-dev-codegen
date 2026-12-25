@@ -281,6 +281,29 @@ func TestADriverSeesOnlyControllersAndOnlyItsOwnCell(t *testing.T) {
 	programtest.CheckLayers(t, root)
 }
 
+func TestACommandWithReadOnlyStartsNoProgram(t *testing.T) {
+	const (
+		callsFile = "controllers.yaml"
+		show      = "src/controller/show_controller.rs"
+		start     = "        let path = "
+	)
+
+	root := memoCrate(t)
+	target := t.TempDir()
+
+	programtest.Change(t, root, callsFile, "settings:\n", "settings:\n  gitProgram:\n    type: string\n    format: program\n    default: git\n    description: Program git\n")
+	programtest.Change(t, root, callsFile, "  Show:\n    ports:\n", "  Show:\n    ports:\n      - kind: readProgramOutput\n        spec:\n          program: gitProgram\n")
+	programtest.Build(t, root)
+	programtest.MustCargo(t, root, target, "check")
+
+	programtest.Change(t, root, show, start, "        ports.reads.read_output_of_git_program(todo!())?;\n"+start)
+
+	const want = "nobody can prove that this function of ShowReads only reads"
+	if out, err := programtest.Cargo(t, root, target, "check"); err == nil || strings.Count(out, want) != 1 {
+		t.Errorf("the build ends with %v and never says once %q\n%s", err, want, out)
+	}
+}
+
 func TestAControllerRefusesOnlyWithADeclaredError(t *testing.T) {
 	t.Parallel()
 

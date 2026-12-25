@@ -21,17 +21,17 @@ import (
 	"example.org/stores/internal/types/storestypes"
 )
 
-func (c *controller) Book(ctx context.Context, input storestypes.Booking) (storestypes.Stay, error) {
-	if err := c.guestStore.Put(ctx, storestypes.Guest{Id: input.GuestId, Name: input.GuestName}); err != nil {
+func (c *controller) Book(ctx context.Context, ports Ports, input storestypes.Booking) (storestypes.Stay, error) {
+	if err := ports.GuestStore.Put(ctx, storestypes.Guest{Id: input.GuestId, Name: input.GuestName}); err != nil {
 		return storestypes.Stay{}, fmt.Errorf("keeping the guest: %w", err)
 	}
 
 	stay := storestypes.Stay{Id: input.StayId, GuestId: input.GuestId, Room: input.Room}
-	if err := c.stayStore.Put(ctx, stay); err != nil {
+	if err := ports.StayStore.Put(ctx, stay); err != nil {
 		return storestypes.Stay{}, fmt.Errorf("keeping the stay: %w", err)
 	}
 
-	stays, err := c.stayStore.PageByRoom(ctx, input.Room, nil, nil)
+	stays, err := ports.StayStore.PageByRoom(ctx, input.Room, nil, nil)
 	if err != nil {
 		return storestypes.Stay{}, fmt.Errorf("reading the stays of the room: %w", err)
 	}

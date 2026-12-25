@@ -109,6 +109,19 @@ func TestEveryPlantedMistakeInAConcreteFunctionIsRefused(t *testing.T) {
 			compilerAnswer,
 			[]string{"no method named `clear`", "no field `clipboard`"},
 		},
+		"a function that nobody can prove in a command with readOnly: true": {
+			[]fileChange{
+				{"src/driver/cli/cli.yaml", "    calls: Paste.holds\n", "    calls: Paste.holds\n    mcp:\n      enabled: false\n      readOnly: true\n"},
+				{pasteController, "PasteMethods, PastePorts}", "PasteMethods, PasteReadOnlyPorts}"},
+				{pasteController, "ports: &PastePorts, input", "ports: &PasteReadOnlyPorts, input"},
+			},
+			compilerAnswer,
+			[]string{
+				"nobody can prove that this function of Clipboard only reads", "ports.clipboard.read()",
+				"nobody can prove that this function of ClipboardVersion only reads", "ports.clipboard_version.number()",
+				"a command with readOnly: true cannot call this function",
+			},
+		},
 		"a private field": {
 			[]fileChange{{clipboard + "adapter.rs", "pub(super) ", ""}},
 			compilerAnswer,

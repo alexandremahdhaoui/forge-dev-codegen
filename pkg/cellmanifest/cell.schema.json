@@ -97,6 +97,7 @@
         "changes": { "type": "boolean" },
         "preview": { "$ref": "#/$defs/commandName" },
         "mcp": { "type": "boolean" },
+        "readOnly": { "type": "boolean" },
         "formatting": { "$ref": "#/$defs/formatting" }
       }
     },
@@ -181,7 +182,8 @@
         "name": { "$ref": "#/$defs/rustIdent" },
         "request": { "$ref": "#/$defs/message" },
         "reply": { "$ref": "#/$defs/message" },
-        "stream": { "type": "boolean" }
+        "stream": { "type": "boolean" },
+        "readOnly": { "type": "boolean" }
       }
     },
     "message": {

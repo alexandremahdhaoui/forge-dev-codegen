@@ -50,6 +50,7 @@ func TestEveryTaxonomyMemberOwnsADistinctGrpcCodeSoTheClientDecodeIsTheInverseOf
 		"Invalid":        "InvalidArgument",
 		"Semantic":       "FailedPrecondition",
 		"RateLimited":    "ResourceExhausted",
+		"Unavailable":    "Unavailable",
 		"NotImplemented": "Unimplemented",
 	}
 

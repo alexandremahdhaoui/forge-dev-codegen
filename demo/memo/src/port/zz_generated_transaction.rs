@@ -25,6 +25,10 @@ pub type Cause = Box<dyn std::error::Error + Send + Sync>;
 type Event = Box<dyn FnOnce() -> Result<(), Cause> + Send>;
 
 #[derive(Debug, thiserror::Error)]
+#[error("database is locked")]
+pub struct Busy;
+
+#[derive(Debug, thiserror::Error)]
 pub enum TransactionError {
     #[error("starting the transaction")]
     Begin(#[source] Cause),
@@ -52,9 +56,21 @@ pub trait Part: Any + Send {
 pub struct Transaction {
     parts: Mutex<Vec<(usize, Box<dyn Part>)>>,
     events: Mutex<Vec<Event>>,
+    only_reads: bool,
 }
 
 impl Transaction {
+    pub fn read_only() -> Self {
+        Self {
+            only_reads: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn only_reads(&self) -> bool {
+        self.only_reads
+    }
+
     pub fn run<T, E: From<TransactionError>>(
         open: Option<&Transaction>,
         work: impl FnOnce(&Transaction) -> Result<T, E>,
@@ -132,7 +148,7 @@ impl Lock {
             .unwrap_or_else(PoisonError::into_inner);
 
         if *is_held {
-            return Err("database is locked".into());
+            return Err(Busy.into());
         }
 
         *is_held = true;

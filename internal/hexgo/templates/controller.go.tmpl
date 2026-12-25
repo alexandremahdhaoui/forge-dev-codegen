@@ -17,18 +17,61 @@ type Controller interface {
 {{- end }}
 }
 
+type ControllerPorts struct {
+{{- range .Ports }}
+	{{ .Name }} {{ .Given }}
+{{- end }}
+}
+
+type controller struct{}
+{{ if .Ports }}
 type Ports struct {
 {{- range .Ports }}
 	{{ .Name }} {{ .Type }}
 {{- end }}
 }
 
-type controller struct {
-{{- range .Ports }}
-	{{ .Field }} {{ .Type }}
+var _ interface {
+{{- range .Methods }}
+	{{ .SignatureWithPorts }}
 {{- end }}
+} = &controller{}
+
+type controllerWithPorts struct {
+	controller controller
+	ports      ControllerPorts
 }
 
-func New({{ if .Ports }}ports{{ else }}_{{ end }} Ports) Controller {
-	return &controller{ {{- range $i, $port := .Ports }}{{ if $i }}, {{ end }}{{ .Field }}: ports.{{ .Name }}{{ end -}} }
+func New(ports ControllerPorts) Controller { return &controllerWithPorts{ports: ports} }
+{{- if .HasStores }}
+
+func (c *controllerWithPorts) within(transaction *storeadapter.Transaction) Ports {
+	return Ports{
+{{- range .Ports }}
+		{{ .Name }}: c.ports.{{ .Name }}{{ if .IsStore }}.InTransaction(transaction){{ end }},
+{{- end }}
+	}
 }
+{{- end }}
+{{- $hasStores := .HasStores }}
+{{- range .Methods }}
+
+func (c *controllerWithPorts) {{ .Signature }} {
+{{- if not $hasStores }}
+	return c.controller.{{ .Name }}(ctx, Ports(c.ports){{ .Passes }})
+{{- else if .Answer }}
+	return storeadapter.InTransaction(func(transaction *storeadapter.Transaction) ({{ .Answer }}, error) {
+		return c.controller.{{ .Name }}(ctx, c.within(transaction){{ .Passes }})
+	})
+{{- else }}
+	_, err := storeadapter.InTransaction(func(transaction *storeadapter.Transaction) (struct{}, error) {
+		return struct{}{}, c.controller.{{ .Name }}(ctx, c.within(transaction){{ .Passes }})
+	})
+
+	return err
+{{- end }}
+}
+{{- end }}
+{{ else }}
+func New(ControllerPorts) Controller { return &controller{} }
+{{ end }}

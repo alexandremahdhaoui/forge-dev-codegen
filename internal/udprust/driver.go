@@ -224,6 +224,11 @@ func (c cell) rpc(r grpcrust.Rpc, call wire.BoundCall, converter *wire.Converter
 		return rpc, err
 	}
 
+	if argument != "" {
+		rpc.Lines = append(rpc.Lines, "let input = "+argument+";")
+		argument = "input"
+	}
+
 	outcome := callOf(call, argument)
 
 	if c.hello != "" && r.Name != c.hello {
@@ -271,7 +276,7 @@ func (c cell) event(r grpcrust.Rpc, call wire.BoundCall, converter *wire.Convert
 }
 
 func callOf(call wire.BoundCall, argument string) string {
-	return fmt.Sprintf("self.%s.%s(%s)", rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, argument)
+	return fmt.Sprintf("run_method(|| self.%s.%s(%s))", rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, argument)
 }
 
 func argumentOf(converter *wire.Converter, call wire.BoundCall, sources []wire.Source, sessionID string) (string, error) {
@@ -898,6 +903,13 @@ fn decoded<M: prost::Message + Default>(frame: &wire::Frame<'_>) -> Result<M, St
     M::decode(frame.payload).map_err(|error| format!("decoding the message: {error}"))
 }
 {{- end }}
+
+fn run_method<T>(method: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::current().runtime_flavor() {
+        tokio::runtime::RuntimeFlavor::CurrentThread => method(),
+        _ => tokio::task::block_in_place(method),
+    }
+}
 
 async fn send(socket: &UdpSocket, datagram: &[u8], peer: SocketAddr) {
     if let Err(error) = socket.send_to(datagram, peer).await {

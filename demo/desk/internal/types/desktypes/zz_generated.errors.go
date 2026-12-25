@@ -33,6 +33,7 @@ const (
 	ErrorKindInvalid        ErrorKind = "Invalid"
 	ErrorKindSemantic       ErrorKind = "Semantic"
 	ErrorKindRateLimited    ErrorKind = "RateLimited"
+	ErrorKindUnavailable    ErrorKind = "Unavailable"
 	ErrorKindNotImplemented ErrorKind = "NotImplemented"
 )
 

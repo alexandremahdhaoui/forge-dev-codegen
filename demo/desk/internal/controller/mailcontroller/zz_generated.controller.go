@@ -27,14 +27,27 @@ type Controller interface {
 	Ask(ctx context.Context, input desktypes.Question) (desktypes.Answer, error)
 }
 
+type ControllerPorts struct {
+	Reads runadapter.MailReads
+}
+
+type controller struct{}
+
 type Ports struct {
 	Reads runadapter.MailReads
 }
 
-type controller struct {
-	reads runadapter.MailReads
+var _ interface {
+	Ask(ctx context.Context, ports Ports, input desktypes.Question) (desktypes.Answer, error)
+} = &controller{}
+
+type controllerWithPorts struct {
+	controller controller
+	ports      ControllerPorts
 }
 
-func New(ports Ports) Controller {
-	return &controller{reads: ports.Reads}
+func New(ports ControllerPorts) Controller { return &controllerWithPorts{ports: ports} }
+
+func (c *controllerWithPorts) Ask(ctx context.Context, input desktypes.Question) (desktypes.Answer, error) {
+	return c.controller.Ask(ctx, Ports(c.ports), input)
 }

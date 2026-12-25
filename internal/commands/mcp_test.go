@@ -15,6 +15,7 @@
 package commands
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
@@ -135,5 +136,53 @@ controllers:
 				t.Errorf("got  %+v\nwant %+v", got, test.want)
 			}
 		})
+	}
+}
+
+func TestAWrongReadOnlyNamesTheMethodAndWhatItDoes(t *testing.T) {
+	const program = `
+settings:
+  editorProgram:
+    type: string
+    format: program
+    default: vi
+    description: Program that edits a note
+  noteDir:
+    type: string
+    format: directory
+    default: /notes
+    description: Directory of the notes
+controllers:
+  Editor:
+    ports:
+      - kind: runProgram
+        spec:
+          program: editorProgram
+    methods:
+      open:
+        changes: true
+  Note:
+    ports:
+      - kind: writeFile
+        spec:
+          directory: noteDir
+    methods:
+      write:
+        changes: true
+`
+
+	spec, err := controllers.Parse([]byte(program))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for call, want := range map[string]string{
+		"Editor.open": `command "play": readOnly is true, but Editor.open starts a program. Write readOnly: false`,
+		"Note.write":  `command "play": readOnly is true, but Note.write changes files. Write readOnly: false`,
+	} {
+		_, err := parse([]byte("commands:\n  play:\n    description: Play\n    calls: "+call+"\n    mcp:\n      enabled: false\n      readOnly: true\n"), "hotel", spec)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got  %v\nwant %s", err, want)
+		}
 	}
 }

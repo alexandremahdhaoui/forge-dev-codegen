@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"example.org/stores/internal/adapter/linestoreadapter"
 	"example.org/stores/internal/adapter/linesubscribeadapter"
+	"example.org/stores/internal/adapter/storeadapter"
 	"example.org/stores/internal/types/storestypes"
 )
 
@@ -48,14 +48,15 @@ func arrival(t *testing.T, events <-chan storestypes.Line) storestypes.Line {
 
 func TestAPutReachesTheChatSubscriberAndNeverTheLineSubscriber(t *testing.T) {
 	inSqlite, inMemory := newFeed(t), newFeed(t)
-	opened := must[linestoreadapter.LineStore](t)
+	opened := must[storeadapter.LineStore](t)
+	sqlite, memory := storeadapter.LineStoreSqliteConfig{Path: freePath(t)}, storeadapter.LineStoreMemoryConfig{Capacity: 8}
 
 	for name, test := range map[string]struct {
 		feed  linesubscribeadapter.LineSubscribe
-		store linestoreadapter.LineStore
+		store storeadapter.LineStore
 	}{
-		"sqlite": {inSqlite, opened(linestoreadapter.NewSqlite(t.Context(), linestoreadapter.SqliteConfig{Path: freePath(t)}, inSqlite.Publish))},
-		"memory": {inMemory, opened(linestoreadapter.NewMemory(t.Context(), linestoreadapter.MemoryConfig{Capacity: 8}, inMemory.Publish))},
+		"sqlite": {inSqlite, opened(storeadapter.NewLineStoreSqlite(t.Context(), sqlite, storeadapter.NewSqliteDatabases(), inSqlite.Publish))},
+		"memory": {inMemory, opened(storeadapter.NewLineStoreMemory(t.Context(), memory, storeadapter.NewMemoryDatabase(), inMemory.Publish))},
 	} {
 		t.Run(name, func(t *testing.T) {
 			subscribed := must[<-chan storestypes.Line](t)

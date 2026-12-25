@@ -30,21 +30,43 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const sqliteLibrary = "modernc.org/sqlite"
+const (
+	sqliteLibrary = "modernc.org/sqlite"
+	storePackage  = "storeadapter"
+	storePlace    = "internal/adapter/" + storePackage
+)
+
+type databaseView struct {
+	Var string
+	New string
+}
+
+var databases = map[string]databaseView{
+	controllers.AdapterMemory: {Var: "memoryDatabase", New: "NewMemoryDatabase"},
+	controllers.AdapterSqlite: {Var: "sqliteDatabases", New: "NewSqliteDatabases"},
+}
+
+type sharedStoreView struct {
+	Header        string
+	Types         string
+	Texts         string
+	JSONValues    string
+	SqliteLibrary string
+	HasSecret     bool
+	JSON          *jsonTypes
+}
 
 type storeView struct {
 	storeddl.Statements
 
 	SchemaError string
 
-	Header        string
-	Package       string
-	Port          string
-	Types         string
-	Texts         string
-	JSONValues    string
-	SqliteLibrary string
-	MissingText   string
+	Header      string
+	Port        string
+	Var         string
+	Types       string
+	JSONValues  string
+	MissingText string
 
 	Held        string
 	Row         string
@@ -64,7 +86,6 @@ type storeView struct {
 	WriteHeld string
 	ReadHeld  string
 	ReadRow   string
-	JSON      *jsonTypes
 }
 
 type publishView struct {
@@ -192,9 +213,9 @@ func (l lookupView) Subject() string {
 	return l.shown(func(k lookupKey) string { return k.argument })
 }
 
-func (l lookupView) Failed(port string) string {
+func (l lookupView) Failed(port, store string) string {
 	if l.All() {
-		return "failed(" + port + "PageAll, " + l.Subject() + ", err)"
+		return store + "Failed(" + port + "PageAll, " + l.Subject() + ", err)"
 	}
 
 	return "&" + port + "Error{Failure: " + port + "Lookup, By: " + configgen.Quote(l.By) + ", Subject: " + l.Subject() + ", Cause: err}"
@@ -239,10 +260,61 @@ func (w *writer) addStoredTypes() map[string]string {
 	return from
 }
 
+func (w *writer) isStore(port string) bool {
+	return slices.ContainsFunc(w.spec.Stores, func(s controllers.Store) bool { return s.Name == port })
+}
+
+func (w *writer) packageOfPort(port string) string {
+	if w.isStore(port) {
+		return storePackage
+	}
+
+	return adapterPackage(port)
+}
+
+func (w *writer) placeOfPort(port string) string {
+	return "internal/adapter/" + w.packageOfPort(port)
+}
+
+func (w *writer) givenType(port string) string {
+	if w.isStore(port) {
+		return storePackage + ".Transactional" + port
+	}
+
+	return w.packageOfPort(port) + "." + port
+}
+
 func (w *writer) addStores() error {
+	if len(w.spec.Stores) == 0 {
+		return nil
+	}
+
+	if err := w.addJSONValues(); err != nil {
+		return err
+	}
+
+	shared := sharedStoreView{
+		Header: header, Types: w.packageOf(w.typesPlace()), Texts: w.packageOf("internal/util/texts"),
+		JSONValues: w.packageOf(jsonValuesPlace), SqliteLibrary: sqliteLibrary, JSON: w.newJSONTypes(),
+	}
+	files := map[string]string{"transaction": "transaction", "values": "store_values"}
+
 	for _, store := range w.spec.Stores {
-		if err := w.addStore(store); err != nil {
+		row, _ := w.spec.Type(store.Row)
+		shared.HasSecret = shared.HasSecret || row.HoldsSecret()
+
+		for _, kind := range store.Adapters {
+			files[kind] = "database_" + kind
+		}
+
+		if err := w.addStore(store, shared.JSON); err != nil {
 			return fmt.Errorf("store %q: %w", store.Name, err)
+		}
+	}
+
+	for file, template := range files {
+		if err := w.render(path.Join(storePlace, filePrefix+file+".go"), template+".go.tmpl", shared); err != nil {
+			return err
 		}
 	}
 
@@ -253,7 +325,7 @@ func named(name string) controllers.Shape {
 	return controllers.Shape{Kind: controllers.Named, Type: name}
 }
 
-func (w *writer) viewOfStore(store controllers.Store) storeView {
+func (w *writer) viewOfStore(store controllers.Store, json *jsonTypes) storeView {
 	row, _ := w.spec.Type(store.Row)
 	answered := row.Name
 
@@ -263,14 +335,13 @@ func (w *writer) viewOfStore(store controllers.Store) storeView {
 
 	v := storeView{
 		Statements: storeddl.StatementsOf(w.spec, store),
-		Header:     header, Package: adapterPackage(store.Name), Port: store.Name, Types: w.packageOf(w.typesPlace()),
-		Texts: w.packageOf("internal/util/texts"), JSONValues: w.packageOf(jsonValuesPlace), SqliteLibrary: sqliteLibrary,
+		Header:     header, Port: store.Name, Var: goname.Unexported(store.Name), Types: w.packageOf(w.typesPlace()), JSONValues: w.packageOf(jsonValuesPlace),
 		Held: w.goType(named(row.Name)), Row: w.goType(named(answered)), HasSecret: row.HoldsSecret(),
-		Key: store.Key, KeyField: goname.Exported(store.Key), KeyArgument: goname.Argument(store.Key), JSON: w.newJSONTypes(),
+		Key: store.Key, KeyField: goname.Exported(store.Key), KeyArgument: goname.Argument(store.Key),
 	}
 	v.SchemaError = v.CreatingTheSchema("%s")
 	v.MissingText = "the " + v.Snake + " store holds no row under " + store.Key + " "
-	v.WriteHeld, v.ReadHeld, v.ReadRow = v.JSON.write("row", named(row.Name)), v.JSON.read(named(row.Name)), v.JSON.read(named(answered))
+	v.WriteHeld, v.ReadHeld, v.ReadRow = json.write("row", named(row.Name)), json.read(named(row.Name)), json.read(named(answered))
 
 	for _, field := range row.Fields {
 		if field.Secret {
@@ -320,21 +391,12 @@ func (w *writer) publicationOf(feed controllers.Feed) *publishView {
 	return view
 }
 
-func (w *writer) addStore(store controllers.Store) error {
-	if err := w.addJSONValues(); err != nil {
-		return err
-	}
+func (w *writer) addStore(store controllers.Store, json *jsonTypes) error {
+	v := w.viewOfStore(store, json)
 
-	v := w.viewOfStore(store)
-	place := adapterPlace(store.Name)
-
-	files := map[string]string{"port": "store_port", "rows": "store_rows"}
-	for _, kind := range store.Adapters {
-		files[kind] = "store_" + kind
-	}
-
-	for file, template := range files {
-		if err := w.render(path.Join(place, filePrefix+file+".go"), template+".go.tmpl", v); err != nil {
+	for _, part := range append([]string{"port", "rows"}, store.Adapters...) {
+		file := filePrefix + rustname.Snake(store.Name) + "_" + part + ".go"
+		if err := w.render(path.Join(storePlace, file), "store_"+part+".go.tmpl", v); err != nil {
 			return err
 		}
 	}
@@ -348,8 +410,13 @@ func (w *writer) addStore(store controllers.Store) error {
 	}
 
 	for i, adapter := range storeddl.Adapters(store) {
-		adapter.Module, adapter.Type = "adapter", goname.Exported(store.Adapters[i])
-		w.provide(v.Package, adapter)
+		kind := store.Adapters[i]
+		adapter.Module, adapter.Type = "adapter", store.Name+goname.Exported(kind)
+		w.provide(storePackage, adapter)
+
+		built := w.built[adapter.Name]
+		built.Database = databases[kind].Var
+		w.built[adapter.Name] = built
 	}
 
 	if store.Publishes == nil {

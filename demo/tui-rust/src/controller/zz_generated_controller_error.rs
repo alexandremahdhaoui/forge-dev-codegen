@@ -23,6 +23,7 @@ pub enum ErrorKind {
     Invalid,
     Semantic,
     RateLimited,
+    Unavailable,
     NotImplemented,
 }
 

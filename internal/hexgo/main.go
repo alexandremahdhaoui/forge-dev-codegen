@@ -254,8 +254,8 @@ func (w *writer) inputOf(planned hexrust.ProgramCommand, tool cellmanifest.Tool,
 }
 
 func (w *writer) mainPortOf(name string, imports map[string]bool) mainPort {
-	port := mainPort{Name: name, Var: goname.Unexported(name) + "Port", Type: adapterPackage(name) + "." + name, Key: goname.Exported(hexrust.ConfigKey(name))}
-	imports[w.packageOf(adapterPlace(name))] = true
+	port := mainPort{Name: name, Var: goname.Unexported(name) + "Port", Type: w.givenType(name), Key: goname.Exported(hexrust.ConfigKey(name))}
+	imports[w.packageOf(w.placeOfPort(name))] = true
 	names := []string{}
 
 	for _, declared := range w.adapters {
@@ -273,6 +273,10 @@ func (w *writer) mainPortOf(name string, imports map[string]bool) mainPort {
 			}
 
 			adapter.Fields = append(adapter.Fields, assignment{Name: built.Fields[field], Value: value})
+		}
+
+		if built.Database != "" {
+			adapter.Needs = append(adapter.Needs, built.Database)
 		}
 
 		for _, needed := range built.Needs {

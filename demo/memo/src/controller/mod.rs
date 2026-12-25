@@ -67,7 +67,7 @@ pub use zz_generated_port_errors as port_errors;
 pub use zz_generated_show_controller::{ShowController};
 
 #[cfg(feature = "layer-controller")]
-pub use zz_generated_show_controller_impl::{ShowControllerImpl, ShowControllerPorts, ShowControllerWithPorts, ShowMethods, ShowPorts};
+pub use zz_generated_show_controller_impl::{ShowControllerImpl, ShowControllerPorts, ShowControllerWithPorts, ShowMethods, ShowPorts, ShowReadOnlyPorts};
 
 pub use zz_generated_write_controller::{WriteController};
 

@@ -1,13 +1,12 @@
 {{ .Header }}
 
-package {{ .Package }}
+package storeadapter
 
 import (
 	"context"
 	"errors"
 
 	{{ quote .Types }}
-	{{ quote .Texts }}
 )
 
 type {{ .Port }} interface {
@@ -20,6 +19,11 @@ type {{ .Port }} interface {
 {{- range .Lookups }}
 	{{ .Signature }}
 {{- end }}
+}
+
+type Transactional{{ .Port }} interface {
+	{{ .Port }}
+	InTransaction(transaction *Transaction) {{ .Port }}
 }
 {{ if .Cursor }}
 type {{ .Cursor }} struct {
@@ -48,8 +52,6 @@ const (
 	{{ .Port }}PageAll {{ .Port }}Failure = "paging"
 {{- end }}
 )
-
-func quoted(text string) string { return `"` + texts.Escape(text) + `"` }
 
 type {{ .Port }}Error struct {
 	Failure {{ .Port }}Failure
@@ -83,7 +85,11 @@ func (e *{{ .Port }}Error) Error() string {
 
 func (e *{{ .Port }}Error) Unwrap() error { return e.Cause }
 
-func failed(failure {{ .Port }}Failure, subject string, cause error) error {
+func {{ .Var }}Failed(failure {{ .Port }}Failure, subject string, cause error) error {
+	if cause == nil {
+		return nil
+	}
+
 	var known *{{ .Port }}Error
 	if errors.As(cause, &known) {
 		return known
@@ -92,10 +98,12 @@ func failed(failure {{ .Port }}Failure, subject string, cause error) error {
 	return &{{ .Port }}Error{Failure: failure, Subject: subject, Cause: cause}
 }
 
-func missing(key string) error { return &{{ .Port }}Error{Failure: {{ .Port }}Missing, Subject: key} }
+func {{ .Var }}IsMissing(key string) error {
+	return &{{ .Port }}Error{Failure: {{ .Port }}Missing, Subject: key}
+}
 {{- if .HasOneLookup }}
 
-func duplicate(by, values string) error {
+func {{ .Var }}IsDuplicate(by, values string) error {
 	return &{{ .Port }}Error{Failure: {{ .Port }}Duplicate, By: by, Subject: values}
 }
 {{- end }}

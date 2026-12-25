@@ -14,7 +14,7 @@ type Controller interface {
 	Authenticate(ctx context.Context, ticket string) ({{ .Subject }}.Subject, error)
 }
 
-type Ports struct {
+type ControllerPorts struct {
 	TicketVerifier ticketverifieradapter.TicketVerifier
 }
 
@@ -22,7 +22,7 @@ type controller struct {
 	ticketVerifier ticketverifieradapter.TicketVerifier
 }
 
-func New(ports Ports) Controller { return &controller{ticketVerifier: ports.TicketVerifier} }
+func New(ports ControllerPorts) Controller { return &controller{ticketVerifier: ports.TicketVerifier} }
 
 func (c *controller) Authenticate(ctx context.Context, ticket string) ({{ .Subject }}.Subject, error) {
 	subject, err := c.ticketVerifier.Verify(ctx, ticket)

@@ -19,7 +19,7 @@ import (
 	"os"
 	"testing"
 
-	"example.org/stores/internal/adapter/profilestoreadapter"
+	"example.org/stores/internal/adapter/storeadapter"
 	"example.org/stores/internal/types/storestypes"
 )
 
@@ -32,7 +32,7 @@ func modeOf(t *testing.T, path string) fs.FileMode {
 func openingRefused(t *testing.T, path, cause string) {
 	t.Helper()
 
-	_, err := profilestoreadapter.NewSqlite(t.Context(), profilestoreadapter.SqliteConfig{Path: path})
+	_, err := storeadapter.NewProfileStoreSqlite(t.Context(), storeadapter.ProfileStoreSqliteConfig{Path: path}, storeadapter.NewSqliteDatabases())
 	refused(t, err, `keeping the sqlite file "`+path+`" private to its owner: `+cause)
 }
 

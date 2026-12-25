@@ -21,19 +21,10 @@ import (
 	"example.org/stores/internal/types/storestypes"
 )
 
-func (c *controller) Rest(ctx context.Context) error {
-	events, err := c.lineSubscribe.Subscribe(ctx, "chat-1")
-	if err != nil {
-		return fmt.Errorf("listening to the chat: %w", err)
-	}
-
+func (c *controller) Rest(ctx context.Context, ports Ports) error {
 	line := storestypes.Line{ChatId: "chat-1", LineId: "line-1", Text: "hello"}
-	if err := c.lineStore.Put(ctx, line); err != nil {
+	if err := ports.LineStore.Put(ctx, line); err != nil {
 		return fmt.Errorf("keeping the line: %w", err)
-	}
-
-	if arrived := <-events; arrived != line {
-		return fmt.Errorf("the feed brings %+v", arrived)
 	}
 
 	return nil

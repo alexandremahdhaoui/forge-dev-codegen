@@ -21,8 +21,8 @@ import (
 	"example.org/hello/internal/types/hellotypes"
 )
 
-func (c *controller) Greet(ctx context.Context, input hellotypes.Guest) (hellotypes.Greeting, error) {
-	host, err := c.machine.HostName(ctx)
+func (c *controller) Greet(ctx context.Context, ports Ports, input hellotypes.Guest) (hellotypes.Greeting, error) {
+	host, err := ports.Machine.HostName(ctx)
 	if err != nil {
 		return hellotypes.Greeting{}, fmt.Errorf("naming the machine: %w", err)
 	}

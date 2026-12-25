@@ -186,7 +186,8 @@ A store never keeps a field with `x-secret`. The store keeps the SHA-256 digest
 of the field, which needs the crate `aws-lc-rs`.
 
 `publishes` sends an event for each `put` to every subscriber of the key. The
-port of the subscriber is the name of the event and the word `Subscribe`.
+port of the subscriber is the name of the event and the word `Subscribe`. The feed
+keeps every event in memory until the subscriber reads it, without a limit.
 
 The adapter carries the name of the store. The store `ChatStore` has the
 adapters `chat_sqlite` and `chat_memory`.
@@ -266,9 +267,11 @@ Methods that use the same file run one after the other from their first store ca
 The first store call waits up to 5 seconds for another method of the program, and
 then up to 5 seconds for a write of another program. The commit waits up to 5
 seconds for a read of another program. After this time the method fails with
-`database is locked` and nothing has changed. Read a file, call a server or
-compute a long result before the first store call, because other methods wait
-during the transaction.
+`the database is busy, try again` and nothing has changed. The error has the kind
+`unavailable`, so a REST server answers 503 and a gRPC server `Unavailable`.
+
+Read a file, call a server or compute a long result before the first store call,
+because other methods wait during the transaction.
 
 A `put`, `update` or `delete` that fails changes nothing, also when the method
 continues after the error. After some errors, such as a full disk, sqlite undoes
@@ -278,7 +281,9 @@ no write is saved.
 All memory stores of a program share one transaction in the same way, and they
 save their rows after the sqlite files. Two different sqlite files get one
 transaction each. When the second commit fails or the program crashes before it,
-only the first file has the new rows.
+only the first file has the new rows. A second try after `the database is busy,
+try again` then writes the rows of the first file again, so such a method must
+give the same result when it runs twice.
 
 An event that cannot be sent makes the method return an error, but the rows are
 saved. A store that a test calls outside of a controller uses one transaction for
@@ -332,6 +337,62 @@ impl StayMethods for StayControllerImpl {
 A controller without ports gets no `ports` argument and changes only the name of
 the trait. A test with mocks can also call the method directly with
 `StayControllerImpl.book(&StayPorts { stay_store: &mock }, input)`.
+
+### Methods that only read
+
+A command with `readOnly: true` below `mcp` in `cli.yaml` calls a method that gets
+`StayReadOnlyPorts` instead of `StayPorts`:
+
+```yaml
+commands:
+  find:
+    description: Print one stay
+    arguments:
+      - id
+    calls: Stay.find
+    mcp:
+      enabled: false
+      readOnly: true
+```
+
+```rust
+fn find(&self, ports: &StayReadOnlyPorts, input: Key) -> Result<Stay, ControllerError>
+```
+
+A write in this method does not compile:
+
+```text
+error[E0599]: no method named `put` found for struct `StayStoreReadOnly<'a>`
+```
+
+| Port | Functions that a method with `readOnly: true` can call |
+|---|---|
+| store | `get`, `get_by_...` and `page...` |
+| feed of a store | `subscribe` |
+| REST client | each `GET` |
+| gRPC client | each rpc with `idempotency_level = NO_SIDE_EFFECTS` |
+| `ports.reads` | each function, except the functions of `gitFetch`, `callEngineTool` and `readProgramOutput` |
+| `runConcreteFunctions` and `callTool` | none |
+
+A function of another program or of an adapter that a person writes can change
+something, and the generator cannot look into this code. A call of such a function
+does not compile either:
+
+```text
+error[E0277]: nobody can prove that this function of Clipboard only reads
+```
+
+A store, a feed or a client without a function that reads is missing in
+`StayReadOnlyPorts`.
+
+The transaction of such a method reads the saved rows while another program writes.
+The first store call waits up to 5 seconds when the other program commits at this
+moment. Methods of the same program still run one after the other.
+
+A method with `StayPorts` calls a reading method with
+`self.find(&ports.read_only(), input)`. A test with mocks writes
+`StayReadOnlyPorts { stay_store: StayStoreReadOnly::new(&mock) }`, and
+`StayStoreReadOnly` comes from `crate::port::stay_store_read_only`.
 
 ### Secret in a store
 
@@ -945,7 +1006,7 @@ stores, also the write of the call with `afterCall`.
 |---|---|
 | each port in this section | `failure` |
 | store | `missing` for `delete` and `update`, `duplicate` for `put` and `update` when a lookup answers `one` |
-| client of another program | `authentication`, `authorization`, `notFound`, `invalid`, `semantic`, `rateLimited`, `notImplemented` |
+| client of another program | `authentication`, `authorization`, `notFound`, `invalid`, `semantic`, `rateLimited`, `unavailable`, `notImplemented` |
 | port with a name and a kind, such as `verifyToken` or `readClock` | `refused` |
 
 The program refuses a wish with a mistake before the controller runs, and names

@@ -23,8 +23,8 @@ import (
 	"example.org/desk/internal/types/desktypes"
 )
 
-func (c *controller) Borrow(ctx context.Context, input desktypes.Title) ([]desktypes.Line, error) {
-	answer, err := c.otherDesk.Lines(ctx, input.Title)
+func (c *controller) Borrow(ctx context.Context, ports Ports, input desktypes.Title) ([]desktypes.Line, error) {
+	answer, err := ports.OtherDesk.Lines(ctx, input.Title)
 
 	var failed *otherdeskadapter.OtherDeskError
 	if errors.As(err, &failed) && failed.Failure == otherdeskadapter.OtherDeskNoTool {

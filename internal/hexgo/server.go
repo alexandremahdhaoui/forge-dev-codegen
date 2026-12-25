@@ -16,6 +16,7 @@ package hexgo
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -59,6 +60,20 @@ type building struct {
 
 func (c mainCommand) Building() building {
 	return building{Ports: c.Ports, Before: "nil, input, screen.Explain(", After: ")"}
+}
+
+func (b building) Databases() []databaseView {
+	needed := []databaseView{}
+
+	for _, kind := range slices.Sorted(maps.Keys(databases)) {
+		if slices.ContainsFunc(b.Ports, func(p mainPort) bool {
+			return slices.ContainsFunc(p.Adapters, func(a mainAdapter) bool { return slices.Contains(a.Needs, databases[kind].Var) })
+		}) {
+			needed = append(needed, databases[kind])
+		}
+	}
+
+	return needed
 }
 
 func (s mainServer) Building() building { return building{Ports: s.Ports} }

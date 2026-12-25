@@ -23,14 +23,14 @@ import (
 	"example.org/vault/internal/types/vaulttypes"
 )
 
-func (c *controller) Changes(_ context.Context, input vaulttypes.Title, changes *runtypes.VaultChanges) error {
+func (c *controller) Changes(_ context.Context, _ Ports, input vaulttypes.Title, changes *runtypes.VaultChanges) error {
 	changes.WriteFileInVaultDir(runtypes.WriteFile{Path: input.Title, Content: []byte("open"), Mode: 0o600})
 
 	return nil
 }
 
-func (c *controller) Find(ctx context.Context, input vaulttypes.Search) (vaulttypes.Found, error) {
-	password, err := c.safe.Password(ctx)
+func (c *controller) Find(ctx context.Context, ports Ports, input vaulttypes.Search) (vaulttypes.Found, error) {
+	password, err := ports.Safe.Password(ctx)
 	if err != nil {
 		return vaulttypes.Found{}, fmt.Errorf("reading the password: %w", err)
 	}
@@ -39,7 +39,7 @@ func (c *controller) Find(ctx context.Context, input vaulttypes.Search) (vaultty
 		return vaulttypes.Found{}, vaulttypes.NewVaultIsClosed(password)
 	}
 
-	text, err := c.safe.Join(ctx, input.Title, "is", []string{password})
+	text, err := ports.Safe.Join(ctx, input.Title, "is", []string{password})
 	if err != nil {
 		return vaulttypes.Found{}, fmt.Errorf("joining the words: %w", err)
 	}

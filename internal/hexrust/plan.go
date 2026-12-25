@@ -141,6 +141,10 @@ func (p plan) Listens() bool {
 	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.Listens })
 }
 
+func (d driverPlan) SharesPlaces() bool { return d.Listens && d.Drains }
+
+func (p plan) SharesPlaces() bool { return slices.ContainsFunc(p.Drivers, driverPlan.SharesPlaces) }
+
 func holdsInjected(ports []portPlan) bool {
 	return slices.ContainsFunc(ports, func(port portPlan) bool { return port.Injected })
 }
