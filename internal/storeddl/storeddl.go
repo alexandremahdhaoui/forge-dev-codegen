@@ -28,12 +28,17 @@ const (
 )
 
 func AuditPut(object string) string {
-	return audit(object, "iif(?2 IS NULL, 'created', 'updated')", "?3")
+	return audit(object, "iif(?4 IS NULL, 'created', 'updated')", "?5")
 }
 
 func AuditDelete(object string) string { return audit(object, "'deleted'", "NULL") }
 
 func audit(object, change, after string) string {
+	const (
+		before = "?4"
+		origin = "json_object('action', nullif(?2, ''), 'userId', nullif(?3, ''))"
+	)
+
 	fields := func(row string) string {
 		return "SELECT key, value FROM json_each(" + row + ") WHERE value IS NOT NULL"
 	}
@@ -42,8 +47,8 @@ func audit(object, change, after string) string {
 	}
 
 	return "INSERT INTO outbox (id, event) SELECT " + randomUUID +
-		", json_object('time', " + timeInUTC + ", 'object', " + Literal(object) + ", 'objectId', ?1, 'change', " + change + ", 'changedFields', json(names))" +
-		" FROM (SELECT json_group_array(key) AS names FROM (" + onlyIn("?2", after) + " UNION " + onlyIn(after, "?2") + " ORDER BY key))" +
+		", json_patch(json_object('time', " + timeInUTC + ", 'object', " + Literal(object) + ", 'objectId', ?1, 'change', " + change + ", 'changedFields', json(names)), " + origin + ")" +
+		" FROM (SELECT json_group_array(key) AS names FROM (" + onlyIn(before, after) + " UNION " + onlyIn(after, before) + " ORDER BY key))" +
 		" WHERE names <> '[]'"
 }
 

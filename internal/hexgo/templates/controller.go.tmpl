@@ -60,11 +60,11 @@ func (c *controllerWithPorts) {{ .Signature }} {
 {{- if not $hasStores }}
 	return c.controller.{{ .Name }}(ctx, Ports(c.ports){{ .Passes }})
 {{- else if .Answer }}
-	return storeadapter.InTransaction(func(transaction *storeadapter.Transaction) ({{ .Answer }}, error) {
+	return storeadapter.InTransaction({{ .Origin }}, func(transaction *storeadapter.Transaction) ({{ .Answer }}, error) {
 		return c.controller.{{ .Name }}(ctx, c.within(transaction){{ .Passes }})
 	})
 {{- else }}
-	_, err := storeadapter.InTransaction(func(transaction *storeadapter.Transaction) (struct{}, error) {
+	_, err := storeadapter.InTransaction({{ .Origin }}, func(transaction *storeadapter.Transaction) (struct{}, error) {
 		return struct{}{}, c.controller.{{ .Name }}(ctx, c.within(transaction){{ .Passes }})
 	})
 

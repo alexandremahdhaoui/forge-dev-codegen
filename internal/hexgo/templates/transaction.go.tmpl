@@ -31,15 +31,21 @@ type openPart struct {
 	part     part
 }
 
+type Origin struct {
+	Action string
+	UserID string
+}
+
 type Transaction struct {
+	origin Origin
 	mutex  sync.Mutex
 	parts  []openPart
 	events []func() error
 	isOver bool
 }
 
-func InTransaction[T any](work func(transaction *Transaction) (T, error)) (T, error) {
-	transaction := &Transaction{}
+func InTransaction[T any](origin Origin, work func(transaction *Transaction) (T, error)) (T, error) {
+	transaction := &Transaction{origin: origin}
 	defer transaction.undo()
 
 	answer, err := work(transaction)
@@ -118,7 +124,7 @@ func (t *Transaction) commitParts() error {
 
 func within[P part](open *Transaction, database any, begin func() (P, error), work func(transaction *Transaction, changes P) error) error {
 	if open == nil {
-		_, err := InTransaction(func(own *Transaction) (struct{}, error) { return struct{}{}, within(own, database, begin, work) })
+		_, err := InTransaction(Origin{}, func(own *Transaction) (struct{}, error) { return struct{}{}, within(own, database, begin, work) })
 
 		return err
 	}

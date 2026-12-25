@@ -228,8 +228,12 @@ table `outbox` in the same transaction. The event says which fields changed and
 never holds a value of a field, except the key of the row:
 
 ```json
-{"time":"2026-12-25T18:00:00.101Z","object":"Ticket","objectId":"ticket-1","change":"updated","changedFields":["accountId"]}
+{"time":"2026-12-25T18:00:00.101Z","object":"Ticket","objectId":"ticket-1","change":"updated","changedFields":["accountId"],"action":"Ticket.move","userId":"0c6d2f4e-1f43-4a57-9a43-5d4f0a1b2c3d"}
 ```
+
+`action` is the method of the controller that made the change. `userId` is the `id`
+of the `Subject`, and only a method with `subject: true` has one. An event has no
+`action` when code outside of a controller method calls the store.
 
 `objectId` is the key of the row in plain text. Use a UUID as the key when a row
 belongs to a person, and never a name or an email address. The generator does not

@@ -127,9 +127,27 @@ pub struct Transaction {
     parts: Mutex<Vec<(usize, Box<dyn Part>)>>,
     events: Mutex<Vec<Event>>,
     only_reads: bool,
+    action: Option<&'static str>,
+    user_id: Option<String>,
 }
 
 impl Transaction {
+    pub fn of(action: &'static str, user_id: Option<&str>) -> Self {
+        Self {
+            action: Some(action),
+            user_id: user_id.map(str::to_string),
+            ..Self::default()
+        }
+    }
+
+    pub fn action(&self) -> Option<&'static str> {
+        self.action
+    }
+
+    pub fn user_id(&self) -> Option<&str> {
+        self.user_id.as_deref()
+    }
+
     pub fn read_only() -> Self {
         Self {
             only_reads: true,

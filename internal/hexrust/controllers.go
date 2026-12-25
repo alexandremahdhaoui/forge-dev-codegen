@@ -45,6 +45,7 @@ type methodView struct {
 	SignatureWithPorts string
 	InputType          string
 	HasInput           bool
+	HasSubject         bool
 	Changes            bool
 	ReadOnly           bool
 }
@@ -111,7 +112,7 @@ func (w *writer) viewOfController(c controllers.Controller) controllerView {
 	v.ReadOnlyFields = w.readOnlyFields(c)
 
 	for _, m := range c.Methods {
-		method := methodView{Name: m.Name, Ident: m.Ident, Pascal: rustname.Pascal(m.Name), InputType: "()", HasInput: m.Input != "", Changes: m.Changes, ReadOnly: w.isReadOnly(c.Name, m.Name)}
+		method := methodView{Name: m.Name, Ident: m.Ident, Pascal: rustname.Pascal(m.Name), InputType: "()", HasInput: m.Input != "", HasSubject: m.Subject, Changes: m.Changes, ReadOnly: w.isReadOnly(c.Name, m.Name)}
 		ports, arguments, answer := "", "", "()"
 		passes := []string{}
 
@@ -433,7 +434,7 @@ impl {{ .Name }}Controller for {{ .Name }}ControllerWithPorts {
 {{ end }}
     {{ .Signature }} {
 {{- if $controller.HasPorts }}
-        self.call({{ if $controller.HasStores }}Transaction::{{ if .ReadOnly }}read_only{{ else }}default{{ end }}(), {{ end }}|ports| {{ $controller.Name }}Methods::{{ .Ident }}(&{{ $controller.Name }}ControllerImpl, {{ if .ReadOnly }}&ports.read_only(){{ else }}ports{{ end }}{{ if .Passes }}, {{ .Passes }}{{ end }}))
+        self.call({{ if $controller.HasStores }}Transaction::{{ if .ReadOnly }}read_only(){{ else }}of("{{ $controller.Name }}.{{ .Name }}", {{ if .HasSubject }}Some(&subject.id){{ else }}None{{ end }}){{ end }}, {{ end }}|ports| {{ $controller.Name }}Methods::{{ .Ident }}(&{{ $controller.Name }}ControllerImpl, {{ if .ReadOnly }}&ports.read_only(){{ else }}ports{{ end }}{{ if .Passes }}, {{ .Passes }}{{ end }}))
 {{- else }}
         {{ $controller.Name }}Methods::{{ .Ident }}(&{{ $controller.Name }}ControllerImpl{{ if .Passes }}, {{ .Passes }}{{ end }})
 {{- end }}
