@@ -25,7 +25,7 @@ func New{{ .Adapter.Exported }}(ctx context.Context, config {{ .Adapter.Exported
 	return &portOf{{ .Adapter.Exported }}{adapter: adapter}, nil
 }
 {{ range .Methods }}
-func (p *portOf{{ $adapter.Exported }}) {{ .Signature }} {
+func (port *portOf{{ $adapter.Exported }}) {{ .Signature }} {
 {{- if .Answer }}
 	answer, err := {{ .Call $adapter.Name }}
 	if err != nil {

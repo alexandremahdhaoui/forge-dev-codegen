@@ -227,6 +227,12 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 	mistakes := []error{}
 
 	for i, listed := range d.Parameters {
+		if c.Tool && s.Properties[listed]["x-secret"] == true {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("it carries tool, and an agent would have to know the secret %q, remove tool or declare the secret below settings", listed), "parameters", i))
+		}
+	}
+
+	for i, listed := range d.Parameters {
 		mistakes = append(mistakes, refusal.At(s.checkParameter(i, listed, d), "parameters", i))
 	}
 

@@ -16,18 +16,13 @@ package goname
 
 import (
 	"go/token"
+	"go/types"
 	"slices"
 	"strings"
 	"unicode"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
-
-var namesOfGeneratedCode = []string{
-	"adapter", "any", "answer", "append", "bool", "byte", "cap", "clear", "close", "config", "context", "copy", "ctx", "delete",
-	"err", "error", "false", "fmt", "input", "int", "int64", "len", "make", "max", "min", "new", "nil", "panic", "print", "println",
-	"recover", "string", "true",
-}
 
 func Word(name string) string {
 	return strings.Map(func(r rune) rune {
@@ -50,13 +45,10 @@ func Unexported(name string) string {
 	return strings.ToLower(pascal[:1]) + pascal[1:]
 }
 
-func Argument(name string) string {
-	ident := Unexported(name)
-	if token.IsKeyword(ident) || slices.Contains(namesOfGeneratedCode, ident) {
-		return ident + "Value"
-	}
+func Argument(name string) string { return "given" + Exported(name) }
 
-	return ident
+func BelongsToGo(name string) bool {
+	return token.IsKeyword(name) || types.Universe.Lookup(name) != nil
 }
 
 func File(parts ...string) string {
@@ -75,7 +67,8 @@ func HasMeaningInAFileName(name string) bool {
 }
 
 var wordsOfTheCompiler = []string{
-	"test", "aix", "android", "darwin", "dragonfly", "freebsd", "illumos", "ios", "js", "linux", "netbsd", "openbsd", "plan9", "solaris",
-	"wasip1", "windows", "386", "amd64", "arm", "arm64", "loong64", "mips", "mips64", "mips64le", "mipsle", "ppc64", "ppc64le",
-	"riscv64", "s390x", "wasm",
+	"test", "aix", "android", "darwin", "dragonfly", "freebsd", "hurd", "illumos", "ios", "js", "linux", "nacl", "netbsd", "openbsd",
+	"plan9", "solaris", "wasip1", "windows", "zos", "386", "amd64", "amd64p32", "arm", "armbe", "arm64", "arm64be", "loong64", "mips",
+	"mipsle", "mips64", "mips64le", "mips64p32", "mips64p32le", "ppc", "ppc64", "ppc64le", "riscv", "riscv64", "s390", "s390x", "sparc",
+	"sparc64", "wasm",
 }

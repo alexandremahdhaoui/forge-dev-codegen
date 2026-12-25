@@ -93,7 +93,14 @@ func TestTheDemoDeskChangesFilesOnlyAfterAYes(t *testing.T) {
 		t.Errorf("a finished run leaves %v with the error %v", left, err)
 	}
 
-	session := connect(t, bin, home)
+	inAnotherDirectory := connect(t, bin, t.TempDir(), nil, "--note-dir="+filepath.Join(home, "notes"))
+
+	result, err := inAnotherDirectory.CallTool(context.Background(), &mcp.CallToolParams{Name: "show", Arguments: map[string]any{"title": "a"}})
+	if err != nil || result.IsError {
+		t.Errorf("the flag in front of --mcp does not reach the tool: %v and %+v", err, result)
+	}
+
+	session := connect(t, bin, home, nil)
 
 	for tool, want := range map[string]string{
 		"show":  `{"byMood":{"now":"calm"},"hint":"bye","importance":1,"mood":"calm","pin":"hidden","related":[{"title":"other"}],"tags":[],"title":"a","writtenAt":"` + time + `"}`,

@@ -95,7 +95,7 @@ func (m concreteMethod) Answers() string {
 }
 
 func (m concreteMethod) Call(adapter string) string {
-	arguments := []string{"ctx", "p.adapter"}
+	arguments := []string{"ctx", "port.adapter"}
 	for _, a := range m.Takes {
 		arguments = append(arguments, a.Name)
 	}
@@ -168,11 +168,17 @@ func (w *writer) addConcretePort(declared controllers.ConcretePort) error {
 	}
 
 	for _, a := range declared.Adapters {
-		if goname.Argument(a.Name) != a.Name || a.Name == "port" || goname.HasMeaningInAFileName(a.Name) {
-			return fmt.Errorf("adapter %q: the name has a meaning in Go or in the generated code, choose another name", a.Name)
+		isAnImport := slices.Contains([]string{"context", "fmt", w.typesPackage()}, a.Name)
+		if goname.BelongsToGo(a.Name) || isAnImport || goname.HasMeaningInAFileName(a.Name) {
+			return fmt.Errorf("adapter %q: the struct of the adapter gets this name, and the name has a meaning in Go or names an imported package, choose another name", a.Name)
 		}
 
-		view.Adapters = append(view.Adapters, viewOfAdapter(a))
+		adapter := viewOfAdapter(a)
+		if err := refuseAFieldThatHidesFormat(adapter.Config); err != nil {
+			return fmt.Errorf("adapter %q: config: %w", a.Name, err)
+		}
+
+		view.Adapters = append(view.Adapters, adapter)
 	}
 
 	place := adapterPlace(declared.Name)

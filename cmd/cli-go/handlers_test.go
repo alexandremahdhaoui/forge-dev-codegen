@@ -84,14 +84,30 @@ func TestAnotherCellIsRefusedByName(t *testing.T) {
 }
 
 func TestAWrongToolIsRefusedOnItsLine(t *testing.T) {
-	const command = "    calls: Note.write\n"
+	for name, test := range map[string]struct{ line, added, wrong, want string }{
+		"a tool that changes files": {
+			"    calls: Note.open\n", "", "    tool: true\n",
+			"it carries tool and shows a list of changes, and an agent cannot answer the question behind the list, remove tool",
+		},
+		"a tool with a secret parameter": {
+			"    description: Print the facts of a note\n", "    parameters:\n", "      - pin\n",
+			`it carries tool, and an agent would have to know the secret "pin", remove tool or declare the secret below settings`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			input := inputOfTheDemo(t)
 
-	input := inputOfTheDemo(t)
-	above, below, _ := strings.Cut(input.WiringSpec, command)
-	input.WiringSpec = above + command + "    tool: true\n" + below
-	line := strings.Count(above+command, "\n") + 1
+			before, after, isThere := strings.Cut(input.WiringSpec, test.line)
+			if !isThere {
+				t.Fatalf("cli.yaml misses %q", test.line)
+			}
 
-	refusaltest.CheckInput(t, input, map[string]string{refusal.Wiring: input.WiringSpec}, generate, NewHandlers().Generate,
-		func(o *GenerateOutput) []Refusal { return o.Refusals },
-		fmt.Sprintf("wiring:%d: it carries tool and shows a list of changes, and an agent cannot answer the question behind the list, remove tool", line))
+			above := before + test.line + test.added
+			input.WiringSpec = above + test.wrong + after
+			line := strings.Count(above, "\n") + 1
+
+			refusaltest.CheckInput(t, input, map[string]string{refusal.Wiring: input.WiringSpec}, generate, NewHandlers().Generate,
+				func(o *GenerateOutput) []Refusal { return o.Refusals }, fmt.Sprintf("wiring:%d: %s", line, test.want))
+		})
+	}
 }

@@ -41,6 +41,7 @@ var goTypes = map[string]string{
 	"mode":           "uint32",
 	"optionalFile":   "*FileContent",
 	"optionalString": "*string",
+	"seconds":        "int64",
 	"string":         "string",
 	"stringList":     "[]string",
 	"variables":      "[]Variable",

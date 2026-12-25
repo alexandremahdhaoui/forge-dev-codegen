@@ -25,17 +25,17 @@ import (
 	"example.org/desk/internal/types/runtypes"
 )
 
-type ChangesDriver[Input any] struct {
+type DriverOfChanges[Input any] struct {
 	controller changescontroller.Changes[Input]
 	state      changescontroller.State
 	screen     *Screen
 }
 
-func NewChangesDriver[Input any](controller changescontroller.Changes[Input], state changescontroller.State, screen *Screen) *ChangesDriver[Input] {
-	return &ChangesDriver[Input]{controller: controller, state: state, screen: screen}
+func NewDriverOfChanges[Input any](controller changescontroller.Changes[Input], state changescontroller.State, screen *Screen) *DriverOfChanges[Input] {
+	return &DriverOfChanges[Input]{controller: controller, state: state, screen: screen}
 }
 
-func (d *ChangesDriver[Input]) Perform(ctx context.Context, input Input, isForced bool) error {
+func (d *DriverOfChanges[Input]) Perform(ctx context.Context, input Input, isForced bool) error {
 	defer d.state.Release()
 
 	recovered, err := d.state.Recover(ctx)
@@ -71,7 +71,7 @@ func (d *ChangesDriver[Input]) Perform(ctx context.Context, input Input, isForce
 	return d.screen.print("Done")
 }
 
-func (d *ChangesDriver[Input]) Preview(ctx context.Context, input Input) error {
+func (d *DriverOfChanges[Input]) Preview(ctx context.Context, input Input) error {
 	d.screen.warn(d.state.Warning(ctx))
 
 	checked, err := d.show(ctx, input)
@@ -86,7 +86,7 @@ func (d *ChangesDriver[Input]) Preview(ctx context.Context, input Input) error {
 	return nil
 }
 
-func (d *ChangesDriver[Input]) show(ctx context.Context, input Input) (changescontroller.Checked, error) {
+func (d *DriverOfChanges[Input]) show(ctx context.Context, input Input) (changescontroller.Checked, error) {
 	checked, err := d.controller.Check(ctx, input)
 	if err != nil {
 		return nil, d.explain(err)
@@ -101,7 +101,7 @@ func (d *ChangesDriver[Input]) show(ctx context.Context, input Input) (changesco
 	return checked, nil
 }
 
-func (d *ChangesDriver[Input]) report(report runtypes.RunReport) {
+func (d *DriverOfChanges[Input]) report(report runtypes.RunReport) {
 	if report.TakenBack+report.Finished > 0 {
 		d.screen.warn(fmt.Sprintf("The last run stopped in the middle. Taken back: %d. Finished: %d.", report.TakenBack, report.Finished))
 	}
@@ -109,17 +109,17 @@ func (d *ChangesDriver[Input]) report(report runtypes.RunReport) {
 	d.keep(report.Kept)
 }
 
-func (d *ChangesDriver[Input]) keep(files []string) {
+func (d *DriverOfChanges[Input]) keep(files []string) {
 	for _, file := range files {
 		d.screen.warn("Kept: " + file)
 	}
 }
 
-func (d *ChangesDriver[Input]) explain(err error) error {
+func (d *DriverOfChanges[Input]) explain(err error) error {
 	var failed *changescontroller.Error
 	if errors.As(err, &failed) {
 		d.keep(failed.Kept)
 	}
 
-	return d.screen.explain(err)
+	return d.screen.Explain(err)
 }

@@ -120,15 +120,16 @@ func run{{ .Pascal }}(ctx context.Context, called clidriver.Invocation) (int, er
 {{- end }}
 }
 
-func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, arguments []string) (*clidriver.{{ if .Changes }}ChangesDriver[{{ .InputType }}]{{ else }}{{ .Pascal }}Driver{{ end }}, {{ .InputType }}, error) {
+func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, arguments []string) (*clidriver.{{ if .Changes }}DriverOfChanges[{{ .InputType }}]{{ else }}{{ .Pascal }}Driver{{ end }}, {{ .InputType }}, error) {
 	var input {{ .InputType }}
 
 	{{ if .ReadsConfig }}config{{ else }}_{{ end }}, err := {{ .Loader }}(arguments)
 	if err != nil {
 		return nil, input, fmt.Errorf("loading the configuration: %w", err)
 	}
-{{- if $view.ReadsAnyPath }}
 
+	screen := clidriver.NewScreen({{ if .Secrets }}true{{ range .Secrets }}, {{ . }}{{ end }}{{ else }}false{{ end }})
+{{- if $view.ReadsAnyPath }}
 	paths := &pathReader{}
 {{- end }}
 {{ range $port := .Ports }}
@@ -144,7 +145,7 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 	}
 
 	if err != nil {
-		return nil, input, fmt.Errorf("building {{ .Name }}: %w", err)
+		return nil, input, screen.Explain(fmt.Errorf("building {{ .Name }}: %w", err))
 	}
 {{ end }}
 {{- $settings := .Controller.Name }}
@@ -156,7 +157,6 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
 {{- end }}
-	screen := clidriver.NewScreen({{ if .Secrets }}true{{ range .Secrets }}, {{ . }}{{ end }}{{ else }}false{{ end }})
 {{- if .Input }}
 	input = {{ .InputType }}{ {{- template "assignments" .Input }}}
 {{- end }}
@@ -167,7 +167,7 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 	}
 {{- end }}
 
-	return clidriver.New{{ if .Changes }}ChangesDriver({{ .Controller.Package }}.NewChangesOf{{ .Changes }}({{ .Controller.Var }}, runs, settings), state, screen){{ else }}{{ .Pascal }}Driver({{ .Controller.Var }}, {{ if $view.HasChanges }}state, {{ end }}screen){{ end }}, input, nil
+	return clidriver.New{{ if .Changes }}DriverOfChanges({{ .Controller.Package }}.NewChangesOf{{ .Changes }}({{ .Controller.Var }}, runs, settings), state, screen){{ else }}{{ .Pascal }}Driver({{ .Controller.Var }}, {{ if $view.HasChanges }}state, {{ end }}screen){{ end }}, input, nil
 }
 {{ end }}
 

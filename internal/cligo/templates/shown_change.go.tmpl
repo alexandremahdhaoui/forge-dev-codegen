@@ -110,7 +110,7 @@ func (s *Screen) ask(ctx context.Context, count int) error {
 	}
 
 	if answer.err != nil && !errors.Is(answer.err, io.EOF) {
-		return s.explain(fmt.Errorf("Nothing changed: reading the answer: %w", answer.err))
+		return s.Explain(fmt.Errorf("Nothing changed: reading the answer: %w", answer.err))
 	}
 
 	if answer.text == "" {

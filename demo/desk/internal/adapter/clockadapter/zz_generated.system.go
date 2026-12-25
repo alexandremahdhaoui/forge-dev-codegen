@@ -34,8 +34,8 @@ func NewSystem(ctx context.Context, config SystemConfig) (Clock, error) {
 	return &portOfSystem{adapter: adapter}, nil
 }
 
-func (p *portOfSystem) Now(ctx context.Context) (string, error) {
-	answer, err := systemNow(ctx, p.adapter)
+func (port *portOfSystem) Now(ctx context.Context) (string, error) {
+	answer, err := systemNow(ctx, port.adapter)
 	if err != nil {
 		return answer, fmt.Errorf("calling now of Clock: %w", err)
 	}

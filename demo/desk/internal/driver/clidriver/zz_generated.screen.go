@@ -64,7 +64,7 @@ func (s *Screen) print(text string) error {
 
 func (s *Screen) write(text string) error {
 	if _, err := os.Stdout.WriteString(text); err != nil {
-		return s.explain(fmt.Errorf("writing the output: %w", err))
+		return s.Explain(fmt.Errorf("writing the output: %w", err))
 	}
 
 	return nil
@@ -76,7 +76,7 @@ func (s *Screen) warn(text string) {
 	}
 }
 
-func (s *Screen) explain(err error) error {
+func (s *Screen) Explain(err error) error {
 	if err == nil {
 		return nil
 	}

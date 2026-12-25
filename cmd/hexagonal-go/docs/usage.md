@@ -106,6 +106,10 @@ adapter `system` of the port `Machine` has these files in
 | `system_open.go` | `func openSystem(ctx context.Context, config SystemConfig) (*system, error)` |
 | `system_host_name.go` | `func systemHostName(ctx context.Context, adapter *system) (string, error)` |
 
+An argument `title` of a function has the name `givenTitle` in generated code, so
+no name in the YAML can meet a name of the generated code. You choose the names
+in your own files.
+
 The generator names every missing file with its signature in one refusal. An
 adapter with `target` compiles for one system. Its files start with the line
 `//go:build linux`, `//go:build darwin` or `//go:build windows`, and the adapter
@@ -148,7 +152,16 @@ controllers:
 ```
 
 All files of one run change together. When a run stops in the middle, the next
-command that changes something puts every file back before it starts.
+command that changes something puts every file back before it starts. The program
+stops when the log of the stopped run is damaged. The error names the log and
+says what to compare before you delete the log.
+
+`runProgram` waits for the started program. Ctrl-C reaches both programs, and a
+request to end with SIGTERM goes on to the started program, so an editor has the
+time to save.
+
+`callEngineTool` takes the field `TimeLimit` in seconds with every call. An
+engine without an answer in this time gets stopped.
 
 `readFile` and `writeFile` need the library `golang.org/x/sys`, and
 `callEngineTool` needs `github.com/modelcontextprotocol/go-sdk`. Every program

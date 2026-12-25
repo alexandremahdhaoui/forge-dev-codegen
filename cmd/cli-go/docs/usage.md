@@ -62,6 +62,9 @@ tool has the name, the description and the parameters of the command.
 - An error of the command is an error of the tool.
 - A command that changes something cannot carry `tool`, because an agent cannot
   answer the question behind the list of changes.
+- A command with a secret parameter cannot carry `tool`, because the agent would
+  have to know the secret. A secret below `settings` is fine, and the answer and
+  the error of the tool show the text `hidden` in place of the secret.
 - The program needs the library `github.com/modelcontextprotocol/go-sdk` in
   `go.mod`. The generator names the library when the line is missing.
 

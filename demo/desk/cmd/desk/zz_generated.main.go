@@ -229,13 +229,13 @@ func buildAsk(_ context.Context, arguments []string) (*clidriver.AskDriver, desk
 		return nil, input, fmt.Errorf("loading the configuration: %w", err)
 	}
 
+	screen := clidriver.NewScreen(false)
 	paths := &pathReader{}
 
 	settings := runtypes.MailSettings{EngineDir: paths.directory("engineDir", config.EngineDir)}
 	mailController := mailcontroller.New(mailcontroller.Ports{Reads: runadapter.NewMailReads(settings)})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
-	screen := clidriver.NewScreen(false)
 	input = desktypes.Question{Engine: config.Engine, Title: config.Title}
 
 	if paths.err != nil {
@@ -262,6 +262,7 @@ func buildLines(ctx context.Context, arguments []string) (*clidriver.LinesDriver
 		return nil, input, fmt.Errorf("loading the configuration: %w", err)
 	}
 
+	screen := clidriver.NewScreen(false)
 	paths := &pathReader{}
 
 	var clockPort clockadapter.Clock
@@ -276,14 +277,13 @@ func buildLines(ctx context.Context, arguments []string) (*clidriver.LinesDriver
 	}
 
 	if err != nil {
-		return nil, input, fmt.Errorf("building Clock: %w", err)
+		return nil, input, screen.Explain(fmt.Errorf("building Clock: %w", err))
 	}
 
 	settings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
 	noteController := notecontroller.New(notecontroller.Ports{Reads: runadapter.NewNoteReads(settings), Clock: clockPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
-	screen := clidriver.NewScreen(false)
 	input = desktypes.Title{Title: config.Title}
 
 	if paths.err != nil {
@@ -302,7 +302,7 @@ func runOpen(ctx context.Context, called clidriver.Invocation) (int, error) {
 	return 0, driver.Perform(ctx, input, called.IsForced)
 }
 
-func buildOpen(ctx context.Context, arguments []string) (*clidriver.ChangesDriver[desktypes.Title], desktypes.Title, error) {
+func buildOpen(ctx context.Context, arguments []string) (*clidriver.DriverOfChanges[desktypes.Title], desktypes.Title, error) {
 	var input desktypes.Title
 
 	config, err := LoadDeskOpenConfig(arguments)
@@ -310,6 +310,7 @@ func buildOpen(ctx context.Context, arguments []string) (*clidriver.ChangesDrive
 		return nil, input, fmt.Errorf("loading the configuration: %w", err)
 	}
 
+	screen := clidriver.NewScreen(false)
 	paths := &pathReader{}
 
 	var clockPort clockadapter.Clock
@@ -324,21 +325,20 @@ func buildOpen(ctx context.Context, arguments []string) (*clidriver.ChangesDrive
 	}
 
 	if err != nil {
-		return nil, input, fmt.Errorf("building Clock: %w", err)
+		return nil, input, screen.Explain(fmt.Errorf("building Clock: %w", err))
 	}
 
 	settings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
 	noteController := notecontroller.New(notecontroller.Ports{Reads: runadapter.NewNoteReads(settings), Clock: clockPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
-	screen := clidriver.NewScreen(false)
 	input = desktypes.Title{Title: config.Title}
 
 	if paths.err != nil {
 		return nil, input, paths.err
 	}
 
-	return clidriver.NewChangesDriver(notecontroller.NewChangesOfOpen(noteController, runs, settings), state, screen), input, nil
+	return clidriver.NewDriverOfChanges(notecontroller.NewChangesOfOpen(noteController, runs, settings), state, screen), input, nil
 }
 
 func runPreview(ctx context.Context, called clidriver.Invocation) (int, error) {
@@ -350,7 +350,7 @@ func runPreview(ctx context.Context, called clidriver.Invocation) (int, error) {
 	return 0, driver.Preview(ctx, input)
 }
 
-func buildPreview(ctx context.Context, arguments []string) (*clidriver.ChangesDriver[desktypes.Draft], desktypes.Draft, error) {
+func buildPreview(ctx context.Context, arguments []string) (*clidriver.DriverOfChanges[desktypes.Draft], desktypes.Draft, error) {
 	var input desktypes.Draft
 
 	config, err := LoadDeskPreviewConfig(arguments)
@@ -358,6 +358,7 @@ func buildPreview(ctx context.Context, arguments []string) (*clidriver.ChangesDr
 		return nil, input, fmt.Errorf("loading the configuration: %w", err)
 	}
 
+	screen := clidriver.NewScreen(true, config.Pin)
 	paths := &pathReader{}
 
 	var clockPort clockadapter.Clock
@@ -372,21 +373,20 @@ func buildPreview(ctx context.Context, arguments []string) (*clidriver.ChangesDr
 	}
 
 	if err != nil {
-		return nil, input, fmt.Errorf("building Clock: %w", err)
+		return nil, input, screen.Explain(fmt.Errorf("building Clock: %w", err))
 	}
 
 	settings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
 	noteController := notecontroller.New(notecontroller.Ports{Reads: runadapter.NewNoteReads(settings), Clock: clockPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
-	screen := clidriver.NewScreen(true, config.Pin)
 	input = desktypes.Draft{Importance: int64(config.Importance), Labels: config.Labels, Mood: desktypes.Mood(config.Mood), Pin: config.Pin, RemindAfter: config.RemindAfter.Milliseconds(), Tags: config.Tags, Text: config.Text, Title: config.Title}
 
 	if paths.err != nil {
 		return nil, input, paths.err
 	}
 
-	return clidriver.NewChangesDriver(notecontroller.NewChangesOfWrite(noteController, runs, settings), state, screen), input, nil
+	return clidriver.NewDriverOfChanges(notecontroller.NewChangesOfWrite(noteController, runs, settings), state, screen), input, nil
 }
 
 func runShow(ctx context.Context, called clidriver.Invocation) (int, error) {
@@ -406,6 +406,7 @@ func buildShow(ctx context.Context, arguments []string) (*clidriver.ShowDriver, 
 		return nil, input, fmt.Errorf("loading the configuration: %w", err)
 	}
 
+	screen := clidriver.NewScreen(false)
 	paths := &pathReader{}
 
 	var clockPort clockadapter.Clock
@@ -420,14 +421,13 @@ func buildShow(ctx context.Context, arguments []string) (*clidriver.ShowDriver, 
 	}
 
 	if err != nil {
-		return nil, input, fmt.Errorf("building Clock: %w", err)
+		return nil, input, screen.Explain(fmt.Errorf("building Clock: %w", err))
 	}
 
 	settings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
 	noteController := notecontroller.New(notecontroller.Ports{Reads: runadapter.NewNoteReads(settings), Clock: clockPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
-	screen := clidriver.NewScreen(false)
 	input = desktypes.Title{Title: config.Title}
 
 	if paths.err != nil {
@@ -446,7 +446,7 @@ func runWrite(ctx context.Context, called clidriver.Invocation) (int, error) {
 	return 0, driver.Perform(ctx, input, called.IsForced)
 }
 
-func buildWrite(ctx context.Context, arguments []string) (*clidriver.ChangesDriver[desktypes.Draft], desktypes.Draft, error) {
+func buildWrite(ctx context.Context, arguments []string) (*clidriver.DriverOfChanges[desktypes.Draft], desktypes.Draft, error) {
 	var input desktypes.Draft
 
 	config, err := LoadDeskWriteConfig(arguments)
@@ -454,6 +454,7 @@ func buildWrite(ctx context.Context, arguments []string) (*clidriver.ChangesDriv
 		return nil, input, fmt.Errorf("loading the configuration: %w", err)
 	}
 
+	screen := clidriver.NewScreen(true, config.Pin)
 	paths := &pathReader{}
 
 	var clockPort clockadapter.Clock
@@ -468,19 +469,18 @@ func buildWrite(ctx context.Context, arguments []string) (*clidriver.ChangesDriv
 	}
 
 	if err != nil {
-		return nil, input, fmt.Errorf("building Clock: %w", err)
+		return nil, input, screen.Explain(fmt.Errorf("building Clock: %w", err))
 	}
 
 	settings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
 	noteController := notecontroller.New(notecontroller.Ports{Reads: runadapter.NewNoteReads(settings), Clock: clockPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
-	screen := clidriver.NewScreen(true, config.Pin)
 	input = desktypes.Draft{Importance: int64(config.Importance), Labels: config.Labels, Mood: desktypes.Mood(config.Mood), Pin: config.Pin, RemindAfter: config.RemindAfter.Milliseconds(), Tags: config.Tags, Text: config.Text, Title: config.Title}
 
 	if paths.err != nil {
 		return nil, input, paths.err
 	}
 
-	return clidriver.NewChangesDriver(notecontroller.NewChangesOfWrite(noteController, runs, settings), state, screen), input, nil
+	return clidriver.NewDriverOfChanges(notecontroller.NewChangesOfWrite(noteController, runs, settings), state, screen), input, nil
 }

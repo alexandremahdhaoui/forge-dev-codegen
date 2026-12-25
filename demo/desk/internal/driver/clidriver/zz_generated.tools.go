@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -103,14 +104,21 @@ func (s *Screen) hideInside(value any) any {
 	switch held := value.(type) {
 	case string:
 		return s.hide(held)
+	case json.Number:
+		if text := s.hide(held.String()); text != held.String() {
+			return text
+		}
 	case []any:
 		for i := range held {
 			held[i] = s.hideInside(held[i])
 		}
 	case map[string]any:
+		shown := make(map[string]any, len(held))
 		for name := range held {
-			held[name] = s.hideInside(held[name])
+			shown[s.hide(name)] = s.hideInside(held[name])
 		}
+
+		return shown
 	}
 
 	return value
@@ -160,12 +168,34 @@ func (t Tool) argumentsOf(input json.RawMessage) ([]string, error) {
 			return nil, fmt.Errorf("the parameter %s takes a value of the type %s", name, parameter.Type)
 		}
 
+		if entries, isMap := given[name].(map[string]any); isMap && holdsAnEqualSign(entries) {
+			return nil, fmt.Errorf("the parameter %s holds a name with the character =, and this character ends a name", name)
+		}
+
+		if len(values) == 1 && values[0] == "" && parameter.Type == "array" {
+			return nil, fmt.Errorf("the parameter %s holds an empty text", name)
+		}
+
+		if len(values) == 0 {
+			values = []string{""}
+		}
+
 		for _, value := range values {
 			arguments = append(arguments, "--"+parameter.Flag+"="+value)
 		}
 	}
 
 	return arguments, nil
+}
+
+func holdsAnEqualSign(entries map[string]any) bool {
+	for name := range entries {
+		if strings.Contains(name, "=") {
+			return true
+		}
+	}
+
+	return false
 }
 
 func valuesOf(kind string, value any) ([]string, bool) {

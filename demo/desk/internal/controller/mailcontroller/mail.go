@@ -23,6 +23,8 @@ import (
 	"example.org/desk/internal/types/runtypes"
 )
 
+const secondsForAnAnswer = 30
+
 func (c *controller) Ask(ctx context.Context, input desktypes.Question) (desktypes.Answer, error) {
 	question, err := json.Marshal(map[string]string{"title": input.Title})
 	if err != nil {
@@ -30,7 +32,7 @@ func (c *controller) Ask(ctx context.Context, input desktypes.Question) (desktyp
 	}
 
 	answer, err := c.reads.CallEngineToolInEngineDir(ctx, runtypes.CallEngineTool{
-		Program: input.Engine, Arguments: []string{"--mcp"}, Tool: "show", Input: question,
+		Program: input.Engine, Arguments: []string{"--mcp"}, Tool: "show", Input: question, TimeLimit: secondsForAnAnswer,
 	})
 	if err != nil {
 		return desktypes.Answer{}, fmt.Errorf("asking the engine: %w", err)

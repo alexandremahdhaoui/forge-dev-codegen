@@ -127,6 +127,17 @@ func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 		"a method that Go reads as a test": {
 			"controllers.yaml", "- name: now", "- name: runTest", `method "runTest": Go reads the last word of the file name as a system or as a test, choose another name`,
 		},
+		"a method for another system": {
+			"controllers.yaml", "- name: now", "- name: sealNacl", `method "sealNacl": Go reads the last word of the file name as a system or as a test, choose another name`,
+		},
+		"a field that hides the method of a type with a secret": {
+			"controllers.yaml", "  Note:\n    byMood:\n", "  Note:\n    format: string\n    byMood:\n",
+			"types: Note: a field gets the Go name Format, and the generated method Format hides the secrets, choose another name",
+		},
+		"a setting that hides the method of the config": {
+			"controllers.yaml", "              time:\n", "              format:\n",
+			`adapter "fixed": config: a field gets the Go name Format, and the generated method Format hides the secrets, choose another name`,
+		},
 		"a missing library": {
 			"go.mod", "\tgolang.org/x/sys v0.47.0\n", "", "the port kind readFile needs the library golang.org/x/sys, and go.mod does not require it, run go get golang.org/x/sys",
 		},

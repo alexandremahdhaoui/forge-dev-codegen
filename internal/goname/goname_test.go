@@ -25,13 +25,19 @@ func TestNamesFollowTheFormOfGo(t *testing.T) {
 		{"a package", goname.Word("forge-ci"), "forgeci"},
 		{"an exported name", goname.Exported("apiToken"), "ApiToken"},
 		{"an unexported name", goname.Unexported("MemoStore"), "memoStore"},
-		{"an argument", goname.Argument("title"), "title"},
-		{"an argument with the name of a keyword", goname.Argument("type"), "typeValue"},
-		{"an argument with a name that the generated code uses", goname.Argument("input"), "inputValue"},
+		{"an argument", goname.Argument("title"), "givenTitle"},
 		{"a file", goname.File("system", "hostName"), "system_host_name.go"},
 	} {
 		if test.got != test.want {
 			t.Errorf("%s is %q and not %q", test.form, test.got, test.want)
+		}
+	}
+}
+
+func TestAWordOfTheLanguageIsNoticed(t *testing.T) {
+	for name, want := range map[string]bool{"type": true, "string": true, "nil": true, "len": true, "system": false, "port": false} {
+		if got := goname.BelongsToGo(name); got != want {
+			t.Errorf("%s: got %t and want %t", name, got, want)
 		}
 	}
 }

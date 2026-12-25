@@ -4,12 +4,14 @@
 package runadapter
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -27,8 +29,37 @@ func callEngineTool(ctx context.Context, directory string, request runtypes.Call
 		return nil, err
 	}
 
+	if request.TimeLimit < 1 {
+		return nil, fmt.Errorf("the time limit of the tool %s is %d seconds, and an engine needs at least 1 second", request.Tool, request.TimeLimit)
+	}
+
+	limited, stop := context.WithTimeout(ctx, time.Duration(request.TimeLimit)*time.Second)
+	defer stop()
+
+	answer, err := answerOfTheEngine(limited, directory, request)
+
+	switch hasNoAnswer := err != nil; {
+	case hasNoAnswer && ctx.Err() == nil && limited.Err() != nil:
+		return nil, fmt.Errorf("the tool %s of %s gave no answer within %d seconds, and the engine was stopped", request.Tool, texts.Quoted(request.Program), request.TimeLimit)
+	case hasNoAnswer:
+		return nil, err
+	}
+
+	content, err := contentOf(answer)
+	if err != nil {
+		return nil, fmt.Errorf("reading the answer of the tool %s of %s: %w", request.Tool, texts.Quoted(request.Program), err)
+	}
+
+	if answer.IsError {
+		return nil, fmt.Errorf("the tool %s of %s refused: %s", request.Tool, texts.Quoted(request.Program), cmp.Or(string(content), "the engine gives no reason"))
+	}
+
+	return content, nil
+}
+
+func answerOfTheEngine(ctx context.Context, directory string, request runtypes.CallEngineTool) (*mcp.CallToolResult, error) {
 	program := texts.Quoted(request.Program)
-	command := exec.CommandContext(ctx, request.Program, request.Arguments...)
+	command := exec.CommandContext(context.WithoutCancel(ctx), request.Program, request.Arguments...)
 	command.Dir, command.Stderr = directory, os.Stderr
 
 	client := mcp.NewClient(&mcp.Implementation{Name: {{ printf "%q" .Tool }}, Version: {{ printf "%q" "1" }}}, nil)
@@ -39,38 +70,37 @@ func callEngineTool(ctx context.Context, directory string, request runtypes.Call
 	}
 
 	answer, err := session.CallTool(ctx, &mcp.CallToolParams{Name: request.Tool, Arguments: json.RawMessage(request.Input)})
-	if err != nil {
-		_ = session.Close()
+	_ = session.Close()
 
+	if err != nil {
 		return nil, fmt.Errorf("calling the tool %s of %s: %w", request.Tool, program, err)
 	}
 
-	if err := session.Close(); err != nil {
-		return nil, fmt.Errorf("stopping %s: %w", program, err)
-	}
+	return answer, nil
+}
 
-	lines := []string{}
+func contentOf(answer *mcp.CallToolResult) ([]byte, error) {
+	lines, others := []string{}, 0
+
 	for _, content := range answer.Content {
 		if text, isText := content.(*mcp.TextContent); isText {
 			lines = append(lines, text.Text)
+		} else {
+			others++
 		}
 	}
 
 	text := strings.Join(lines, "\n")
 
-	if answer.IsError {
-		return nil, fmt.Errorf("the tool %s of %s refused: %s", request.Tool, program, text)
-	}
-
-	if answer.StructuredContent == nil {
+	switch {
+	case answer.IsError && text != "":
+		return []byte(text), nil
+	case answer.StructuredContent != nil:
+		return json.Marshal(answer.StructuredContent)
+	case others > 0:
+		return nil, fmt.Errorf("%d parts of the answer are no text, and this port reads only text and structured content", others)
+	default:
 		return []byte(text), nil
 	}
-
-	structured, err := json.Marshal(answer.StructuredContent)
-	if err != nil {
-		return nil, fmt.Errorf("reading the answer of the tool %s of %s: %w", request.Tool, program, err)
-	}
-
-	return structured, nil
 }
 {{ end -}}

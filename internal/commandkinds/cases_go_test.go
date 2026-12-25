@@ -99,6 +99,8 @@ func valueInGo(kind string, value any) string {
 	switch kind {
 	case "bytes":
 		return "[]byte(" + textInGo(value) + ")"
+	case "seconds":
+		return fmt.Sprint(value)
 	case "mode":
 		return "0o" + fmt.Sprint(value)
 	case "optionalFile":

@@ -17,6 +17,7 @@ package hexgo
 import (
 	"fmt"
 	"path"
+	"slices"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
@@ -82,6 +83,12 @@ func (w *writer) addTypes() error {
 			t.Fields = append(t.Fields, typeField{Name: goname.Exported(field.Name), Type: field.Shape.Go(""), Secret: field.Secret})
 		}
 
+		if t.HoldsSecret {
+			if err := refuseAFieldThatHidesFormat(t.Fields); err != nil {
+				return fmt.Errorf("types: %s: %w", declared.Name, err)
+			}
+		}
+
 		for _, value := range declared.Values {
 			name := declared.Name + goname.Exported(value)
 			if err := take(name, fmt.Sprintf("the value %q of %s", value, declared.Name)); err != nil {
@@ -116,6 +123,14 @@ func (w *writer) addTypes() error {
 	view["Texts"] = w.packageOf("internal/util/texts")
 
 	return w.render(path.Join(w.typesPlace(), filePrefix+"errors.go"), "errors.go.tmpl", view)
+}
+
+func refuseAFieldThatHidesFormat(fields []typeField) error {
+	if slices.ContainsFunc(fields, func(f typeField) bool { return f.Name == "Format" }) {
+		return fmt.Errorf("a field gets the Go name Format, and the generated method Format hides the secrets, choose another name")
+	}
+
+	return nil
 }
 
 func viewOfError(declared controllers.DeclaredError) errorView {

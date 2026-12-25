@@ -37,6 +37,7 @@ type CallEngineTool struct {
 	Arguments []string
 	Tool      string
 	Input     []byte
+	TimeLimit int64
 }
 
 type ReadFile struct {

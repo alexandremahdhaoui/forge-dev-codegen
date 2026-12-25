@@ -36,7 +36,7 @@ func (d *{{ .Pascal }}Driver) Run(ctx context.Context, {{ if .Input }}input {{ .
 {{ end }}
 	{{ if .Line }}answer, err := {{ else }}err := {{ end }}d.controller.{{ .Method }}(ctx{{ if .Input }}, input{{ end }})
 	if err != nil {
-		return 1, d.screen.explain(fmt.Errorf("running {{ .Name }}: %w", err))
+		return 1, d.screen.Explain(fmt.Errorf("running {{ .Name }}: %w", err))
 	}
 {{ if .IsList }}
 	lines := ""
@@ -64,7 +64,7 @@ func (d *{{ .Pascal }}Driver) Run(ctx context.Context, {{ if .Input }}input {{ .
 func (d *{{ .Pascal }}Driver) Answer(ctx context.Context, {{ if .Input }}input {{ .Input }}{{ else }}_ struct{}{{ end }}) (any, error) {
 	{{ if .Conversion }}answer, err := {{ else }}err := {{ end }}d.controller.{{ .Method }}(ctx{{ if .Input }}, input{{ end }})
 	if err != nil {
-		return nil, d.screen.explain(fmt.Errorf("running {{ .Name }}: %w", err))
+		return nil, d.screen.Explain(fmt.Errorf("running {{ .Name }}: %w", err))
 	}
 {{ if .IsList }}
 	return d.screen.answer(map[string]any{"items": {{ .Conversion }}})

@@ -26,4 +26,6 @@ takes:
     type: string
   - name: input
     type: bytes
+  - name: time_limit
+    type: seconds
 answers: bytes

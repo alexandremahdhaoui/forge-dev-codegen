@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -368,15 +369,20 @@ func (j journal) readLog(name string) (*journalLog, error) {
 	}
 
 	log := &journalLog{}
-	decoder := json.NewDecoder(bytes.NewReader(seen.content.Content))
-	decoder.DisallowUnknownFields()
-
-	if err := decoder.Decode(log); err != nil {
-		return nil, fmt.Errorf("%s is damaged, nothing was changed: %w", p, err)
+	if err := json.Unmarshal(seen.content.Content, log); err != nil {
+		return nil, damaged(p, err)
 	}
 
-	if log.Version != journalVersion || !strings.HasPrefix(log.Run, tool+"-") {
-		return nil, fmt.Errorf("another version of %s wrote %s", tool, p)
+	hasOtherVersion := log.Version != 0 && log.Version != journalVersion
+	hasOtherTool := log.Run != "" && !strings.HasPrefix(log.Run, tool+"-")
+
+	if hasOtherVersion || hasOtherTool {
+		return nil, fmt.Errorf("another version of %s wrote %s, nothing was changed. Start the version that wrote the log", tool, p)
+	}
+
+	asWritten, err := json.Marshal(log)
+	if err != nil || len(log.Files) == 0 || !bytes.Equal(asWritten, seen.content.Content) {
+		return nil, damaged(p, errors.New("a run never writes this text"))
 	}
 
 	places := slices.Clone(log.Directories)
@@ -386,11 +392,15 @@ func (j journal) readLog(name string) (*journalLog, error) {
 
 	for _, logged := range places {
 		if _, err := newPlace(logged.Root, logged.Name); err != nil {
-			return nil, fmt.Errorf("%s is damaged, nothing was changed: %w", p, err)
+			return nil, damaged(p, err)
 		}
 	}
 
 	return log, nil
+}
+
+func damaged(log place, reason error) error {
+	return fmt.Errorf("%s is damaged, nothing was changed. Compare each file that the log names with your copy, then delete the log: %w", log, reason)
 }
 
 func (j journal) stage(log journalLog, p *plan) error {

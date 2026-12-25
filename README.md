@@ -66,8 +66,10 @@ same commands of this Go program.
 runs the driver inside a terminal of the program `script` of util-linux.
 
 `demo/parking` and `demo/website` consume reconciler-go. `demo/parking` runs
-without Kubernetes. The stage `demo-website` starts the API server and the etcd
-of Kubernetes on this machine. The test downloads the archive with both programs
+without Kubernetes. `demo/website` is an operator, and hexagonal-go writes its
+main and its driver. The stage `demo-website` starts the API server and the etcd
+of Kubernetes on this machine and runs the operator against this API server. The
+test downloads the archive with both programs
 once into `~/.cache/envtest`, checks its SHA-512 digest on every run and deletes
 the unpacked programs at the end. The test needs a machine with linux/amd64 and
 the program `tar`, and it refuses another machine by name.

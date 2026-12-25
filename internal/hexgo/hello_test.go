@@ -57,11 +57,11 @@ func play(t *testing.T, bin, home, input string, words ...string) (string, strin
 	return stdout.String(), stderr.String(), command.ProcessState.ExitCode()
 }
 
-func connect(t *testing.T, bin, home string, words ...string) *mcp.ClientSession {
+func connect(t *testing.T, bin, home string, environment []string, words ...string) *mcp.ClientSession {
 	t.Helper()
 
 	command := exec.Command(bin, append(words, "--mcp")...)
-	command.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}
+	command.Env = append(environment, "HOME="+home, "PATH="+os.Getenv("PATH"))
 	command.Stderr = os.Stderr
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
@@ -113,7 +113,7 @@ func TestAPersonAndAnAgentCallTheSameCommand(t *testing.T) {
 		}
 	}
 
-	session := connect(t, bin, home)
+	session := connect(t, bin, home, nil)
 
 	offered, err := session.ListTools(context.Background(), nil)
 	if err != nil || len(offered.Tools) != 1 || offered.Tools[0].Name != "greet" || offered.Tools[0].Description != "Greet a guest" {

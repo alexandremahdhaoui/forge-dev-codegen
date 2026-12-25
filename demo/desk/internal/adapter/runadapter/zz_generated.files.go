@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 
@@ -48,6 +49,10 @@ type found struct {
 func newPlace(root, name string) (place, error) {
 	if err := refuseARelativePath(root); err != nil {
 		return place{}, err
+	}
+
+	if !utf8.ValidString(root) || !utf8.ValidString(name) {
+		return place{}, fmt.Errorf(`"%s" is no name in UTF-8, and the log of a run holds only such names`, texts.Escape(filepath.Join(root, name)))
 	}
 
 	isOutside := name == "" || filepath.IsAbs(name) || strings.ContainsRune(name, 0) || name == "." || strings.HasPrefix(name, "./")
