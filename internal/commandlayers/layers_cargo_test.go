@@ -88,7 +88,7 @@ func embeddedTable(t *testing.T) portkinds.Table {
 func kindsOfTheTool(t *testing.T) []string {
 	t.Helper()
 
-	kinds := embeddedTable(t).Functions().Names()
+	kinds := embeddedTable(t).WrittenIn(portkinds.Rust).Functions().Names()
 
 	for _, kind := range kinds {
 		if !slices.ContainsFunc(sampletool.Cell().Commands[0].Ports, func(port portkinds.CommandPort) bool { return port.Kind == kind }) {

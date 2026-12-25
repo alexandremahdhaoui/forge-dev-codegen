@@ -619,6 +619,8 @@ the adapter, and a person writes no code for either.
 
 ```yaml
 types:
+  File:
+    path: string
   Finding:
     line: integer
     message: string
