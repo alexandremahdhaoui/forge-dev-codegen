@@ -16,7 +16,7 @@
 
 use crate::adapter::read_file;
 use crate::port::board_reads::BoardReads;
-use crate::port::failure::ReadError;
+use crate::port::failure::Cause;
 use crate::types::board_ports::BoardSettings;
 use crate::types::run::{FileContent, ReadFile};
 
@@ -31,10 +31,7 @@ impl BoardReadsSystem {
 }
 
 impl BoardReads for BoardReadsSystem {
-    fn read_file_in_board_dir(&self, request: ReadFile) -> Result<Option<FileContent>, ReadError> {
-        read_file::read(&self.settings.board_dir, &request).map_err(|source| ReadError {
-            function: "read_file_in_board_dir".to_string(),
-            source,
-        })
+    fn read_file_in_board_dir(&self, request: ReadFile) -> Result<Option<FileContent>, Cause> {
+        read_file::read(&self.settings.board_dir, &request)
     }
 }

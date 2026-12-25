@@ -116,7 +116,7 @@ an_action_that_shows_a_message:
       findings:
         - '1:1-1 copy: this file is a copy, change menu.yaml'
     - act: openSource
-      message: 'calling read_file_in_menu_dir: {menuDir}/guests.txt is a directory, and a file is needed there, move the directory away and start the command again'
+      message: '{menuDir}/guests.txt is a directory, and a file is needed there, move the directory away and start the command again'
 `
 )
 

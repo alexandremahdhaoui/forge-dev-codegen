@@ -1,0 +1,21 @@
+{{ .Header }}
+
+use crate::types::observability::{Measurement, Span};
+
+#[derive(Debug, thiserror::Error)]
+pub enum ObservabilityError {
+    #[error("the value of {name:?} is not a finite number")]
+    Value { name: &'static str },
+    #[error("calling {function:?} on the observability port")]
+    Call {
+        function: &'static str,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
+}
+
+#[cfg_attr(test, mockall::automock)]
+pub trait Observability: Send + Sync {
+    fn measure(&self, measurement: &Measurement) -> Result<(), ObservabilityError>;
+    fn trace(&self, span: &Span) -> Result<(), ObservabilityError>;
+}

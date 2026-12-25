@@ -380,11 +380,25 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.run(t, "", "write", "--text=").check(t, 1, "", "memo: Nothing changed: the memo \"today\" has no text\n")
 
 		escape := m.run(t, "", "write", "--text=a", "--title=../../escape")
-		if escape.code != 1 || escape.out != "" || !strings.HasPrefix(escape.err, "memo: Nothing changed: calling read_file_in_memo_dir: ") {
+		if escape.code != 1 || escape.out != "" || !strings.HasPrefix(escape.err, `memo: Nothing changed: "../../escape.txt" does not name a file below `) {
 			t.Fatalf("a path outside of the directory gives %+v", escape)
 		}
 
 		m.holds(t, ".local/state/memo/lock")
+	})
+
+	t.Run("an error with a value hides a secret with every character that an error shows in another form", func(t *testing.T) {
+		for _, secret := range []string{
+			"ab\"cd\nef\"gh\nij",
+			"a\\bcd\ne\\fgh\nxy",
+			"abc\"de\u202efg12",
+			"abc\"de\u061cf\u200bg12",
+			"\"\\\"\n\\\\\"\t'",
+		} {
+			m := tool.inNewHome(t)
+			m.env = []string{"MEMO_API_TOKEN=" + secret}
+			m.run(t, "", "write", "--text=", "--title=a "+secret+" b").check(t, 1, "", "memo: Nothing changed: the memo \"a hidden b\" has no text\n")
+		}
 	})
 
 	t.Run("a config file and a variable and a flag fill one parameter in this order", func(t *testing.T) {
@@ -723,8 +737,8 @@ Options:
   -V, --version  Print version
 
 General options:
-      --config-file <FILE>     File that holds values for the parameters [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]
-      --home-dir <DIRECTORY>   Home directory of the user [env: HOME] [required by the commands that use it]
+      --config-file <FILE>     Path to the config file [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]
+      --home-dir <DIRECTORY>   Home directory of the user [env: HOME] [required by some commands]
       --memo-dir <DIRECTORY>   Directory that holds the memos [env: MEMO_MEMO_DIR] [default: {homeDir}/memos]
       --state-dir <DIRECTORY>  Directory that holds the lock, the log and the list of written files [env: MEMO_STATE_DIR] [default: {homeDir}/.local/state/memo]
 `, "")
@@ -736,15 +750,15 @@ Usage: memo write [OPTIONS]
 Options:
       --api-token <TEXT>  Token that the memo carries [env: MEMO_API_TOKEN] [required]
       --mood <calm|loud>  Way to write the text [env: MEMO_MOOD] [default: calm]
-      --tags <TEXT>       Words that help to find the memo [repeat the flag for more entries] [env: MEMO_TAGS] [default: empty]
+      --tags <TEXT>       Words that help to find the memo [can be repeated] [env: MEMO_TAGS]
       --text <TEXT>       Text of the memo [env: MEMO_TEXT] [required]
       --title <TEXT>      Name of the memo [env: MEMO_TITLE] [default: today]
       --force             Perform the changes without the question
   -h, --help              Print help
 
 General options:
-      --config-file <FILE>     File that holds values for the parameters [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]
-      --home-dir <DIRECTORY>   Home directory of the user [env: HOME] [required by the commands that use it]
+      --config-file <FILE>     Path to the config file [env: MEMO_CONFIG_FILE] [default: {homeDir}/.config/memo/config.yaml]
+      --home-dir <DIRECTORY>   Home directory of the user [env: HOME] [required by some commands]
       --memo-dir <DIRECTORY>   Directory that holds the memos [env: MEMO_MEMO_DIR] [default: {homeDir}/memos]
       --state-dir <DIRECTORY>  Directory that holds the lock, the log and the list of written files [env: MEMO_STATE_DIR] [default: {homeDir}/.local/state/memo]
 `, "")
@@ -928,14 +942,14 @@ Usage: greeter invite [OPTIONS] <PIN> [NAME] [GUESTS]...
 Arguments:
   <PIN>        Secret number of the guest [env: GREETER_PIN] [required]
   [NAME]       Name of the guest [env: GREETER_NAME] [default: world]
-  [GUESTS]...  Names of the guests [each word is one more entry] [env: GREETER_GUESTS] [default: empty]
+  [GUESTS]...  Names of the guests [env: GREETER_GUESTS]
 
 Options:
   -h, --help  Print help
 
 General options:
-      --config-file <FILE>    File that holds values for the parameters [env: GREETER_CONFIG_FILE] [default: {homeDir}/greeter.yaml]
-      --home-dir <DIRECTORY>  Home directory of the user [env: HOME] [required by the commands that use it]
+      --config-file <FILE>    Path to the config file [env: GREETER_CONFIG_FILE] [default: {homeDir}/greeter.yaml]
+      --home-dir <DIRECTORY>  Home directory of the user [env: HOME] [required by some commands]
       --loud[=<true|false>]   Write each answer in capital letters [env: GREETER_LOUD] [default: false]
 `, "")
 	})

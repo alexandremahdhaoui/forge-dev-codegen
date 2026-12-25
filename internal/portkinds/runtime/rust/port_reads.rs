@@ -1,6 +1,6 @@
 {{ .Header }}
 
-use {{ .CratePath }}port::failure::ReadError;
+use {{ .CratePath }}port::failure::Cause;
 {{- if .Command.ReadImports }}
 use {{ .CratePath }}types::run::{{ .Command.ReadImports }};
 {{- end }}
@@ -8,6 +8,6 @@ use {{ .CratePath }}types::run::{{ .Command.ReadImports }};
 #[cfg_attr(test, mockall::automock)]
 pub trait {{ .Command.Name }}Reads: Send + Sync {
 {{- range .Command.Reads }}
-    fn {{ .Function }}(&self{{ if .Takes }}, request: {{ .Kind }}{{ end }}) -> Result<{{ .Answers }}, ReadError>;
+    fn {{ .Function }}(&self{{ if .Takes }}, request: {{ .Kind }}{{ end }}) -> Result<{{ .Answers }}, Cause>;
 {{- end }}
 }

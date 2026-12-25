@@ -10,7 +10,7 @@ use memo::controller::changes_run::StateControllerImpl;
 use memo::controller::{WriteControllerPorts, WriteControllerWithPorts, WriteSaveChangesImpl};
 use memo::driver::cli::changes::ChangesDriver;
 use memo::driver::cli::screen::Screen;
-use memo::port::failure::ReadError;
+use memo::port::failure::Cause;
 use memo::port::write_reads::WriteReads;
 use memo::types::draft::Draft;
 use memo::types::mood::Mood;
@@ -24,7 +24,7 @@ struct EditedAfterTheRead {
 }
 
 impl WriteReads for EditedAfterTheRead {
-    fn read_file_in_memo_dir(&self, request: ReadFile) -> Result<Option<FileContent>, ReadError> {
+    fn read_file_in_memo_dir(&self, request: ReadFile) -> Result<Option<FileContent>, Cause> {
         let path = request.path.clone();
         let read = self.reads.read_file_in_memo_dir(request);
 

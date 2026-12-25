@@ -578,7 +578,7 @@ controller sees the trait of the port and the structs, and none of them names th
 crate.
 
 ```text
-menu: running dishes: calling read_typed_documents_in_archive_dir: correct these places in the YAML files below /home/ada/menus and start the command again
+menu: running dishes: invalid menu files:
 /home/ada/menus/june.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
 /home/ada/menus/june.yaml:5:13: the value 8080 is no string, write a text, in quotes when it looks like a number
 ```
@@ -837,19 +837,19 @@ program. Without the key, `binary` in capital letters starts each name. Two
 programs with the same prefix read the same variables:
 
 ```yaml
-binary: golden-rust
-envPrefix: GOLDEN
+binary: memo
+envPrefix: NOTES
 drivers:
   rest:
     enabled: true
 ```
 
-| Name | Without `envPrefix` | With `envPrefix: GOLDEN` |
+| Name | Without `envPrefix` | With `envPrefix: NOTES` |
 |---|---|---|
-| variable of the address | `GOLDEN_RUST_REST_ADDR` | `GOLDEN_REST_ADDR` |
+| variable of the address | `MEMO_REST_ADDR` | `NOTES_REST_ADDR` |
 | flag of the address | `--rest-addr` | `--rest-addr` |
-| program | `golden-rust` | `golden-rust` |
-| config file | `{homeDir}/.config/golden-rust/config.yaml` | `{homeDir}/.config/golden-rust/config.yaml` |
+| program | `memo` | `memo` |
+| config file | `{homeDir}/.config/memo/config.yaml` | `{homeDir}/.config/memo/config.yaml` |
 
 A prefix holds capital letters, digits and underscores, and the first character
 is no digit. The generator adds the underscore between the prefix and the

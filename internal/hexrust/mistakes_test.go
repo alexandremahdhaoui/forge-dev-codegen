@@ -81,7 +81,7 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"a prefix without a value":            {wiringFile, "envPrefix", "null", `reading the wiring: envPrefix is empty, remove the key and binary gives the prefix`},
 		"a prefix in lower case":              {wiringFile, "envPrefix", "golden", `reading the wiring: envPrefix "golden" starts no name of a variable, use capital letters, digits and underscores, and no digit in front`},
 		"a prefix with one small letter":      {wiringFile, "envPrefix", "GOLDEn", `envPrefix "GOLDEn" starts no name of a variable`},
-		"a prefix with a dash":                {wiringFile, "envPrefix", "GOLDEN-RUST", `envPrefix "GOLDEN-RUST" starts no name of a variable`},
+		"a prefix with a dash":                {wiringFile, "envPrefix", "MY-NOTES", `envPrefix "MY-NOTES" starts no name of a variable`},
 		"a prefix with a digit in front":      {wiringFile, "envPrefix", "9GOLDEN", `envPrefix "9GOLDEN" starts no name of a variable`},
 		"a prefix with a line break":          {wiringFile, "envPrefix", `"GOLDEN\n"`, `envPrefix "GOLDEN\n" starts no name of a variable`},
 		"a prefix that is a number":           {wiringFile, "envPrefix", "5", `key "envPrefix" holds a number, it takes a text`},

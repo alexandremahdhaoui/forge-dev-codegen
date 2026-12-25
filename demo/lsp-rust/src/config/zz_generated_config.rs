@@ -514,7 +514,7 @@ impl MenuMenusConfig {
 /// Config for the command lsp of menu.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MenuLspConfig {
-    /// File that an editor opened. The command prints the kind of the file and starts no server, and exit code 1 means that the server does not handle the file
+    /// Print the type of this file instead of starting the server. Exits with 1 if the server does not support the file
     pub handles: String,
     /// Directory that holds the file guests.txt
     pub menu_dir: String,
@@ -611,7 +611,7 @@ impl MenuLspConfig {
 pub struct MenuLintConfig {
     /// Directory that holds the file guests.txt
     pub menu_dir: String,
-    /// Directory of the project, the patterns of the files start there
+    /// Directory to check
     pub project_dir: String,
 }
 

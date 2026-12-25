@@ -214,7 +214,7 @@ func (w *writer) planControllerError() error {
 
 	for _, c := range w.spec.Controllers {
 		if w.functions.Command(c.Name).Reads {
-			errors["crate::port::failure::ReadError"] = true
+			errors["crate::port::failure::Cause"] = true
 		}
 
 		for _, name := range c.Ports {
@@ -516,12 +516,17 @@ impl<E: PortError> From<E> for ControllerError {
     }
 }
 {{- end }}
-{{- if .Escapes }}
+{{- if or .Escapes .HidesSecrets }}
 
-fn escaped(value: &impl std::fmt::Display) -> String {
-    let quoted = format!("{:?}", value.to_string());
+{{ if .HidesSecrets }}pub(super) {{ end }}fn escaped(value: &(impl std::fmt::Display + ?Sized)) -> String {
+    let shown = |part: &str| {
+        let text = part.trim_end_matches(['"', '\\']);
+        let quoted = format!("{text:?}");
 
-    quoted[1..quoted.len() - 1].to_string()
+        [&quoted[1..quoted.len() - 1], &part[text.len()..]].concat()
+    };
+
+    value.to_string().split_inclusive(['"', '\\']).map(shown).collect()
 }
 {{- end }}
 {{ end -}}

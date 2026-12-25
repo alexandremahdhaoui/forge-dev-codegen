@@ -59,8 +59,7 @@ fn every_wrong_file_of_a_thousand_is_named_in_one_refusal() {
     assert_eq!(
         refusal,
         format!(
-            "calling read_typed_documents_in_directory: correct these places in the YAML files below SANDBOX/directory \
-             and start the command again\nSANDBOX/directory/0007.yaml:3:9: {message}\nSANDBOX/directory/0990.yaml:3:9: {message}"
+            "invalid resource files:\nSANDBOX/directory/0007.yaml:3:9: {message}\nSANDBOX/directory/0990.yaml:3:9: {message}"
         )
     );
 }
@@ -82,7 +81,7 @@ fn a_file_that_disappears_between_the_list_and_the_read_is_refused() {
 
     assert_eq!(
         refusal,
-        "calling read_typed_documents_in_directory: SANDBOX/directory/deep/laptop.yaml disappeared while the command read the directory, start the command again"
+        "SANDBOX/directory/deep/laptop.yaml disappeared while the command read the directory, start the command again"
     );
 }
 
@@ -102,7 +101,7 @@ fn a_directory_that_disappears_between_two_lists_is_refused() {
 
     assert_eq!(
         refusal,
-        "calling read_typed_documents_in_directory: SANDBOX/directory/deep disappeared while the command read the directory, start the command again"
+        "SANDBOX/directory/deep disappeared while the command read the directory, start the command again"
     );
 }
 
@@ -125,6 +124,6 @@ fn a_file_that_becomes_a_symlink_after_the_list_is_refused() {
 
     assert_eq!(
         refusal,
-        "calling read_typed_documents_in_directory: SANDBOX/directory/laptop.yaml is a symlink, and a file is needed there, move the symlink away and start the command again"
+        "SANDBOX/directory/laptop.yaml is a symlink, and a file is needed there, move the symlink away and start the command again"
     );
 }

@@ -79,8 +79,13 @@ impl<E: PortError> From<E> for ControllerError {
     }
 }
 
-fn escaped(value: &impl std::fmt::Display) -> String {
-    let quoted = format!("{:?}", value.to_string());
+pub(super) fn escaped(value: &(impl std::fmt::Display + ?Sized)) -> String {
+    let shown = |part: &str| {
+        let text = part.trim_end_matches(['"', '\\']);
+        let quoted = format!("{text:?}");
 
-    quoted[1..quoted.len() - 1].to_string()
+        [&quoted[1..quoted.len() - 1], &part[text.len()..]].concat()
+    };
+
+    value.to_string().split_inclusive(['"', '\\']).map(shown).collect()
 }

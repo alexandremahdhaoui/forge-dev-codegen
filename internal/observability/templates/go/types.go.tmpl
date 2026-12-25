@@ -1,0 +1,43 @@
+{{ .Header }}
+
+package observabilitytypes
+
+import "time"
+
+type Attributes map[string]AttributeValue
+
+type AttributeValue interface{ isAttributeValue() }
+
+type (
+	Integer int64
+	Text    string
+)
+
+func (Integer) isAttributeValue() {}
+func (Text) isAttributeValue()    {}
+
+type Instrument string
+
+const (
+	Histogram     Instrument = "histogram"
+	UpDownCounter Instrument = "upDownCounter"
+)
+
+type Measurement struct {
+	Time       time.Time
+	Name       string
+	Instrument Instrument
+	Unit       string
+	Value      float64
+	Attributes Attributes
+}
+
+type Span struct {
+	StartedAt    time.Time
+	Duration     time.Duration
+	Name         string
+	TraceID      string
+	SpanID       string
+	ParentSpanID string
+	Attributes   Attributes
+}
