@@ -79,6 +79,12 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
+	if len(doc) == 0 {
+		if err := commands.RefuseUnusedFile(opts.SrcDir); err != nil {
+			return nil, err
+		}
+	}
+
 	declared, tool, err := commands.OfCell(doc, opts.Tool, opts.Description, program)
 	if err != nil {
 		return nil, fmt.Errorf("reading the commands: %w", err)

@@ -86,6 +86,11 @@ func TestAnEventOrAnActionWithoutACaseIsReportedWithACaseThatClosesTheGap(t *tes
 			"    - save: true\n      findings:\n        - '2:3-9 price: caviar has no price'\n", "",
 			"src/driver/lsp/lsp.yaml:21:7", "event lintOnSave of the document menu",
 		},
+		"a slow check whose only finding comes from the schema": {
+			"    - save: true\n      findings:\n        - '2:3-9 price: caviar has no price'\n",
+			"    - save: true\n      findings:\n        - '2:3-9 unknown-key: caviar is no key'\n",
+			"src/driver/lsp/lsp.yaml:21:7", "event lintOnSave of the document menu",
+		},
 	} {
 		root := menuWith(t, test.without, test.instead)
 

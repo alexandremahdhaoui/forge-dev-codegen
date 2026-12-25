@@ -31,8 +31,9 @@ import (
 )
 
 const (
-	cellConfigFile = "forge-dev.yaml"
-	cellKind       = "cli"
+	cellConfigFile    = "forge-dev.yaml"
+	cellKind          = "cli"
+	fileOfTheCommands = "cli.yaml"
 )
 
 type declaration struct {
@@ -200,12 +201,19 @@ func ReadCell(crateDir, driver string) (Declaration, bool, error) {
 
 	path, doc := filepath.Join(place, cellConfigFile), []byte(nil)
 
-	if config.Wiring.SpecPath != "" {
+	if config.Wiring.SpecPath == "" {
+		err = RefuseUnusedFile(directory)
+	} else {
 		path = filepath.Join(place, config.Wiring.SpecPath)
+		doc, err = os.ReadFile(filepath.Join(crateDir, path))
+	}
 
-		if doc, err = os.ReadFile(filepath.Join(crateDir, path)); err != nil {
-			return Declaration{}, false, fmt.Errorf("reading the commands: %w", err)
-		}
+	if err != nil {
+		return Declaration{}, false, fmt.Errorf("reading the commands: %w", err)
+	}
+
+	if config.Wiring.SpecPath != "" && len(doc) == 0 {
+		return Declaration{}, false, fmt.Errorf("reading the commands: %s is empty, declare a command in the file, or delete the file and the key wiring", path)
 	}
 
 	d, err := Read(doc, config.Name, program)
@@ -231,6 +239,14 @@ func ReadCell(crateDir, driver string) (Declaration, bool, error) {
 	d.Tool.Commands = append(d.Tool.Commands, servers...)
 
 	return d, true, err
+}
+
+func RefuseUnusedFile(directory string) error {
+	if _, err := os.Stat(filepath.Join(directory, fileOfTheCommands)); err != nil {
+		return nil
+	}
+
+	return fmt.Errorf("%s stands in the cell and gives no command, name the file in wiring.specPath and declare a command in it, or delete the file", fileOfTheCommands)
 }
 
 func commandsOfDrivers(crateDir string) ([]cellmanifest.Command, error) {

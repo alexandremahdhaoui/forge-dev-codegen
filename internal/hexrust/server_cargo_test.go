@@ -54,7 +54,7 @@ func TestALanguageServerNeedsNoCommandOfItsOwn(t *testing.T) {
 	}
 
 	for rule, left := range map[string]int{"unknown-key": 0, "lint-failed": 1} {
-		programtest.Write(t, root, "e2e/cases.yaml", "a:\n  files:\n    homeDir/forge.yaml: a\n  run:\n    - lsp\n  editor:\n    - open: homeDir/forge.yaml\n      findings: []\n    - save: true\n      findings:\n        - '1:1-2 "+rule+": a'\n")
+		programtest.Write(t, root, "e2e/cases.yaml", "a:\n  files:\n    forge_program_system_forge: a\n    homeDir/forge.yaml: a\n  run:\n    - lsp\n  editor:\n    - open: homeDir/forge.yaml\n      findings: []\n    - save: true\n      findings:\n        - '1:1-2 "+rule+": a'\n")
 
 		if findings, err := forgelint.CheckCases(root); err != nil || len(findings) != left {
 			t.Fatalf("a finding with the rule %s leaves the gaps %+v, %v", rule, findings, err)
@@ -89,6 +89,37 @@ func TestAProgramWithoutAnyCommandIsRefused(t *testing.T) {
 	if _, err := programtest.GenerateRoot(t, root); err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("got  %v\nwant %s", err, want)
 	}
+}
+
+func TestAFileForCommandsThatGivesNoCommandIsRefused(t *testing.T) {
+	const (
+		file   = "src/driver/cli/cli.yaml"
+		unused = "cli.yaml stands in the cell and gives no command, name the file in wiring.specPath and declare a command in it, or delete the file"
+	)
+
+	refuse := func(name string, err error, want string) {
+		if err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("%s: got  %v\nwant %s", name, err, want)
+		}
+	}
+
+	root := copyOf(t, onlyAServer)
+	programtest.Write(t, root, file, "commands: {}\n")
+
+	_, err := programtest.GenerateCell(t, root, "driver/cli")
+	refuse("the generator for a file without wiring", err, unused)
+
+	_, _, err = commandspec.ReadCell(root, "cli")
+	refuse("the lint for a file without wiring", err, unused)
+
+	programtest.Write(t, root, file, "")
+	programtest.Write(t, root, "src/driver/cli/forge-dev.yaml", programtest.Read(t, root, "src/driver/cli/forge-dev.yaml")+"wiring:\n  specPath: cli.yaml\n")
+
+	_, err = programtest.GenerateCell(t, root, "driver/cli")
+	refuse("the generator for an empty file", err, unused)
+
+	_, _, err = commandspec.ReadCell(root, "cli")
+	refuse("the lint for an empty file", err, file+" is empty, declare a command in the file, or delete the file and the key wiring")
 }
 
 func cellWithoutCommands(t *testing.T, root string) string {
