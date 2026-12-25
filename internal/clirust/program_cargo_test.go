@@ -387,6 +387,20 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.holds(t, ".local/state/memo/lock")
 	})
 
+	t.Run("an error with a value hides a secret with every character that an error shows in another form", func(t *testing.T) {
+		for _, secret := range []string{
+			"ab\"cd\nef\"gh\nij",
+			"a\\bcd\ne\\fgh\nxy",
+			"abc\"de\u202efg12",
+			"abc\"de\u061cf\u200bg12",
+			"\"\\\"\n\\\\\"\t'",
+		} {
+			m := tool.inNewHome(t)
+			m.env = []string{"MEMO_API_TOKEN=" + secret}
+			m.run(t, "", "write", "--text=", "--title=a "+secret+" b").check(t, 1, "", "memo: Nothing changed: the memo \"a hidden b\" has no text\n")
+		}
+	})
+
 	t.Run("a config file and a variable and a flag fill one parameter in this order", func(t *testing.T) {
 		m := tool.inNewHome(t)
 		write(t, m.home, ".config/memo/config.yaml", "text: from the file\ntags:\n  - a\n  - b\nmemoDir: "+m.home+"/other\n")
