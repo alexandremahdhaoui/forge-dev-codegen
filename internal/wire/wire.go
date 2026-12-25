@@ -22,6 +22,7 @@ import (
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 type Shape struct {
@@ -112,7 +113,7 @@ func (c *Converter) Input(sources []Source, typeName string, renames map[string]
 
 	from, err := pairUp(sources, func(s Source) Field { return s.Field }, t, renames)
 	if err != nil {
-		return nil, err
+		return nil, refusal.At(err, "request")
 	}
 
 	for _, s := range sources {
@@ -150,7 +151,7 @@ func (c *Converter) Output(expr, typeName, message string, renames map[string]st
 
 	from, err := Pairs(m.Fields, t, renames)
 	if err != nil {
-		return nil, err
+		return nil, refusal.At(err, "reply")
 	}
 
 	byField := map[string]controllers.Field{}
@@ -232,20 +233,20 @@ func pairUp[T any](fields []T, field func(T) Field, t controllers.Type, renames 
 	for _, name := range slices.Sorted(maps.Keys(renames)) {
 		f, known := t.Field(name)
 		if !known {
-			return nil, fmt.Errorf("the mapping names %q, the fields of %s are %s", name, t.Name, t.FieldNames())
+			return nil, refusal.At(fmt.Errorf("the mapping names %q, the fields of %s are %s", name, t.Name, t.FieldNames()), name)
 		}
 
 		target, known := byName[renames[name]]
 		if !known {
-			return nil, fmt.Errorf("the mapping gives %s.%s the field %q, the fields are %s", t.Name, name, renames[name], namesOf(fields, func(f T) string { return field(f).Name }))
+			return nil, refusal.At(fmt.Errorf("the mapping gives %s.%s the field %q, the fields are %s", t.Name, name, renames[name], namesOf(fields, func(f T) string { return field(f).Name })), name)
 		}
 
 		if field(target).Ident == f.Ident {
-			return nil, fmt.Errorf("the mapping names %q for a field with the same name, leave the entry out", name)
+			return nil, refusal.At(fmt.Errorf("the mapping names %q for a field with the same name, leave the entry out", name), name)
 		}
 
 		if renamed[renames[name]] {
-			return nil, fmt.Errorf("the mapping names %q twice, one field has one place", renames[name])
+			return nil, refusal.At(fmt.Errorf("the mapping names %q twice, one field has one place", renames[name]), name)
 		}
 
 		renamed[renames[name]] = true
