@@ -36,13 +36,17 @@ type cellOnDisk struct {
 	findings    []Finding
 }
 
-func CheckProgram(root string) (cells int, findings []Finding, err error) {
+func CheckProgram(root string) (reconcilers []string, findings []Finding, err error) {
 	all, err := cellsOf(root)
 	if err != nil {
-		return 0, nil, err
+		return nil, nil, err
 	}
 
 	for i, one := range all {
+		for _, r := range one.reconcilers {
+			reconcilers = append(reconcilers, one.directory+"/"+filePrefix+strings.ToLower(r.Object+r.Name)+reconcilerSuffix)
+		}
+
 		for _, found := range slices.Concat(one.findings, sharedWith(all[:i], one.file, one.reconcilers)) {
 			if !slices.Contains(findings, found) {
 				findings = append(findings, found)
@@ -50,7 +54,7 @@ func CheckProgram(root string) (cells int, findings []Finding, err error) {
 		}
 	}
 
-	return len(all), findings, nil
+	return reconcilers, findings, nil
 }
 
 func FilesOf(srcDir string) ([]string, error) {

@@ -213,6 +213,36 @@ func TestOnlyOwnUnwantedChildrenGo(t *testing.T) {
 	}
 }
 
+func TestTheDeletionNamesTheObjectThatTheRunHasRead(t *testing.T) {
+	controls := true
+	website := closedWebsite("shop")
+	website.UID = "own"
+
+	child := configMapOf("shop-home", metav1.OwnerReference{APIVersion: "example.org/v1", Kind: "Website", Name: "shop", UID: "own", Controller: &controls})
+	child.UID = "read"
+
+	var asked *apitypes.UID
+
+	c := fake.NewClientBuilder().WithScheme(schemeOfTheProgram(t)).WithObjects(child).WithInterceptorFuncs(interceptor.Funcs{
+		Delete: func(_ context.Context, _ client.WithWatch, _ client.Object, options ...client.DeleteOption) error {
+			if conditions := (&client.DeleteOptions{}).ApplyOptions(options).Preconditions; conditions != nil {
+				asked = conditions.UID
+			}
+
+			return nil
+		},
+	}).Build()
+
+	state, err := reconcileChildren(t.Context(), c, website, websiteKind, []*applycorev1.ConfigMapApplyConfiguration{}, []client.Object{child})
+	if err != nil || state != Unwanted {
+		t.Fatal(state, err)
+	}
+
+	if asked == nil || *asked != "read" {
+		t.Fatal("the deletion names no UID, so a new object with the same name can disappear")
+	}
+}
+
 func TestWrongWantedChildrenAreRefusedByNameBeforeAnyWrite(t *testing.T) {
 	first := func() *applycorev1.ConfigMapApplyConfiguration { return applycorev1.ConfigMap("shop-first", "") }
 

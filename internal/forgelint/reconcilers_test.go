@@ -120,6 +120,17 @@ func TestCheckReadsTheReconcilersOnlyInACellOfReconcilerGo(t *testing.T) {
 	}
 }
 
+func excluding(lines string) string { return exhaustiveOnGeneratedCode + "    " + lines + "\n" }
+
+func golangciLint(arguments ...string) string {
+	text := "name: parking\nartifactStorePath: .forge/artifact-store.yaml\ntest:\n  - name: lint\n    runner: forge://generic-test-runner\n    spec:\n      command: golangci-lint\n"
+	if len(arguments) > 0 {
+		text += "      args:\n        - " + strings.Join(arguments, "\n        - ") + "\n"
+	}
+
+	return text
+}
+
 func TestAProgramWithAReconcilerNeedsAStageThatFindsAForgottenCase(t *testing.T) {
 	right := strings.ReplaceAll(wrongReconcilers, "watch:", "watches:")
 	stage := func(lines string) string {
@@ -143,6 +154,32 @@ func TestAProgramWithAReconcilerNeedsAStageThatFindsAForgottenCase(t *testing.T)
 		"generated code is left out":      {".golangci.yaml", strings.ReplaceAll(exhaustiveOnGeneratedCode, "  exclusions:\n    generated: disable\n", ""), "leaves out generated code"},
 		"the branch default is a case":    {".golangci.yaml", exhaustiveOnGeneratedCode + "  settings:\n    exhaustive:\n      default-signifies-exhaustive: true\n", "accepts the branch default in place of a forgotten case"},
 		"a file that nobody can read yet": {".golangci.yaml", "linters: [", "is no YAML"},
+
+		"generated files are an excluded path":    {".golangci.yaml", excluding("paths:\n      - zz_generated"), "exclusions.paths leaves out internal/controller/parkingcontroller/zz_generated.parking_reconciler.go with zz_generated"},
+		"the controllers are an excluded path":    {".golangci.yaml", excluding("paths:\n      - ^internal/"), "exclusions.paths leaves out"},
+		"another path is excluded":                {".golangci.yaml", excluding("paths:\n      - ^third_party/"), ""},
+		"only another path is included":           {".golangci.yaml", excluding("paths-except:\n      - ^cmd/"), "exclusions.paths-except leaves out"},
+		"the controllers are an included path":    {".golangci.yaml", excluding("paths-except:\n      - ^internal/"), ""},
+		"a path that is no regular expression":    {".golangci.yaml", excluding("paths:\n      - '('"), "is no regular expression"},
+		"a rule for exhaustive":                   {".golangci.yaml", excluding("rules:\n      - path: zz_generated\n        linters:\n          - exhaustive"), "a rule of exclusions.rules leaves out the findings of exhaustive in internal/controller/parkingcontroller/zz_generated.parking_reconciler.go"},
+		"a rule for exhaustive with a text":       {".golangci.yaml", excluding("rules:\n      - text: missing cases\n        linters:\n          - exhaustive"), "a rule of exclusions.rules"},
+		"a rule for every linter":                 {".golangci.yaml", excluding("rules:\n      - path: controller\n        text: missing"), "a rule of exclusions.rules"},
+		"a rule for all paths except one":         {".golangci.yaml", excluding("rules:\n      - path-except: ^cmd/\n        linters:\n          - exhaustive"), "a rule of exclusions.rules"},
+		"a rule for another linter":               {".golangci.yaml", excluding("rules:\n      - path: zz_generated\n        linters:\n          - errcheck"), ""},
+		"a rule for exhaustive in another path":   {".golangci.yaml", excluding("rules:\n      - path: ^cmd/\n        linters:\n          - exhaustive"), ""},
+		"a rule that spares the controllers":      {".golangci.yaml", excluding("rules:\n      - path-except: ^internal/\n        linters:\n          - exhaustive"), ""},
+		"an ignored state":                        {".golangci.yaml", exhaustiveOnGeneratedCode + "  settings:\n    exhaustive:\n      ignore-enum-members: Waiting\n", "ignore-enum-members"},
+		"an ignored type":                         {".golangci.yaml", exhaustiveOnGeneratedCode + "  settings:\n    exhaustive:\n      ignore-enum-types: State\n", "ignore-enum-types"},
+		"only a marked switch":                    {".golangci.yaml", exhaustiveOnGeneratedCode + "  settings:\n    exhaustive:\n      explicit-exhaustive-switch: true\n", "explicit-exhaustive-switch"},
+		"only maps":                               {".golangci.yaml", exhaustiveOnGeneratedCode + "  settings:\n    exhaustive:\n      check:\n        - map\n", "checks no switch"},
+		"switches and maps":                       {".golangci.yaml", exhaustiveOnGeneratedCode + "  settings:\n    exhaustive:\n      check:\n        - switch\n        - map\n", ""},
+		"only new findings":                       {".golangci.yaml", exhaustiveOnGeneratedCode + "issues:\n  new-from-rev: HEAD\n", "issues.new-from-rev"},
+		"a finding is no failure":                 {".golangci.yaml", exhaustiveOnGeneratedCode + "run:\n  issues-exit-code: 0\n", "run.issues-exit-code"},
+		"a stage that formats":                    {"forge.yaml", golangciLint("fmt"), "the stage lint runs golangci-lint fmt"},
+		"a stage without a command":               {"forge.yaml", golangciLint(), "the stage lint runs golangci-lint without run"},
+		"a stage that switches the linter off":    {"forge.yaml", golangciLint("run", "--disable=exhaustive"), "the stage lint runs golangci-lint with --disable=exhaustive"},
+		"a stage that checks another directory":   {"forge.yaml", golangciLint("run", "./cmd/..."), "the stage lint runs golangci-lint with ./cmd/..."},
+		"a stage that names the complete program": {"forge.yaml", golangciLint("run", "./..."), ""},
 	} {
 		root := goProgram(t, reconcilerCell, right)
 		if err := os.WriteFile(filepath.Join(root, tc.file), []byte(tc.content), 0o644); err != nil {

@@ -21,13 +21,9 @@ import (
 )
 
 func checkReconcilers(rootDir string, cfg forgeConfig) ([]Finding, error) {
-	cells, wrong, err := reconcilergo.CheckProgram(rootDir)
+	reconcilers, wrong, err := reconcilergo.CheckProgram(rootDir)
 	if err != nil {
 		return nil, fmt.Errorf("checking the reconcilers of %q: %w", rootDir, err)
-	}
-
-	if cells == 0 {
-		return nil, nil
 	}
 
 	findings := make([]Finding, 0, len(wrong))
@@ -35,5 +31,9 @@ func checkReconcilers(rootDir string, cfg forgeConfig) ([]Finding, error) {
 		findings = append(findings, Finding{Rule: "forge-lint-reconcilers", Path: one.Place(), Message: one.Message()})
 	}
 
-	return append(findings, checkForgottenCasesAreFound(rootDir, cfg)...), nil
+	if len(reconcilers) == 0 {
+		return findings, nil
+	}
+
+	return append(findings, checkForgottenCasesAreFound(rootDir, cfg, reconcilers)...), nil
 }

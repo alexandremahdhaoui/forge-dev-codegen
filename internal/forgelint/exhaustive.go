@@ -21,24 +21,70 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
 	"sigs.k8s.io/yaml"
 )
 
-const exhaustiveRepair = "Repair: add a stage with the runner forge://go-lint, and write exhaustive under linters.enable and generated: disable under linters.exclusions"
+const (
+	exhaustive       = "exhaustive"
+	exhaustiveRepair = "Repair: add a stage with the runner forge://go-lint, and write exhaustive under linters.enable and generated: disable under linters.exclusions"
+)
 
-func checkForgottenCasesAreFound(rootDir string, cfg forgeConfig) []Finding {
+type golangciLint struct {
+	Linters struct {
+		Default    string   `json:"default"`
+		Enable     []string `json:"enable"`
+		Disable    []string `json:"disable"`
+		Exclusions struct {
+			Generated   string          `json:"generated"`
+			Paths       []string        `json:"paths"`
+			PathsExcept []string        `json:"paths-except"`
+			Rules       []exclusionRule `json:"rules"`
+		} `json:"exclusions"`
+		Settings struct {
+			Exhaustive struct {
+				Check             []string `json:"check"`
+				DefaultIsEnough   bool     `json:"default-signifies-exhaustive"`
+				OnlyMarked        bool     `json:"explicit-exhaustive-switch"`
+				IgnoreEnumMembers string   `json:"ignore-enum-members"`
+				IgnoreEnumTypes   string   `json:"ignore-enum-types"`
+			} `json:"exhaustive"`
+		} `json:"settings"`
+	} `json:"linters"`
+	Issues struct {
+		New              bool   `json:"new"`
+		NewFromMergeBase string `json:"new-from-merge-base"`
+		NewFromPatch     string `json:"new-from-patch"`
+		NewFromRev       string `json:"new-from-rev"`
+	} `json:"issues"`
+	Run struct {
+		IssuesExitCode *int `json:"issues-exit-code"`
+	} `json:"run"`
+}
+
+type exclusionRule struct {
+	Linters    []string `json:"linters"`
+	Path       string   `json:"path"`
+	PathExcept string   `json:"path-except"`
+}
+
+func checkForgottenCasesAreFound(rootDir string, cfg forgeConfig, reconcilers []string) []Finding {
 	reason := "no test stage runs golangci-lint"
 
 	for _, stage := range cfg.Test {
-		config, runs := configOfGolangciLint(rootDir, stage, cfg.Engines)
+		config, wrong, runs := stageOfGolangciLint(rootDir, stage, cfg.Engines)
 		if !runs {
 			continue
 		}
 
-		if reason = whyACaseStaysForgotten(rootDir, config); reason == "" {
+		if reason = wrong; reason == "" {
+			reason = whyACaseStaysForgotten(rootDir, config, reconcilers)
+		}
+
+		if reason == "" {
 			return nil
 		}
 	}
@@ -50,33 +96,50 @@ func checkForgottenCasesAreFound(rootDir string, cfg forgeConfig) []Finding {
 	}}
 }
 
-func configOfGolangciLint(rootDir string, stage entry, aliases []alias) (config string, runs bool) {
+func stageOfGolangciLint(rootDir string, stage entry, aliases []alias) (config, wrong string, runs bool) {
 	config = ".golangci.yaml"
 	if _, err := os.Stat(filepath.Join(rootDir, ".golangci.yml")); err == nil {
 		config = ".golangci.yml"
 	}
 
 	if runsEngine("go-lint", stage.Runner, aliases) {
-		return config, true
+		return config, "", true
 	}
 
 	words := wordsOf(stage)
-	runs = slices.ContainsFunc(words, func(word string) bool {
+
+	at := slices.IndexFunc(words, func(word string) bool {
 		program, _, _ := strings.Cut(path.Base(word), "@")
 		return program == "golangci-lint"
 	})
+	if at < 0 {
+		return "", "", false
+	}
 
-	for i, word := range words {
-		if value, named := strings.CutPrefix(word, "--config="); named {
+	arguments := words[at+1:]
+	if len(arguments) == 0 {
+		return "", fmt.Sprintf("the stage %s runs golangci-lint without run", stage.Name), true
+	}
+
+	if arguments[0] != "run" {
+		return "", fmt.Sprintf("the stage %s runs golangci-lint %s", stage.Name, arguments[0]), true
+	}
+
+	for i := 1; i < len(arguments); i++ {
+		value, named := strings.CutPrefix(arguments[i], "--config=")
+
+		switch {
+		case named:
 			config = value
-		}
-
-		if (word == "--config" || word == "-c") && i+1 < len(words) {
-			config = words[i+1]
+		case (arguments[i] == "--config" || arguments[i] == "-c") && i+1 < len(arguments):
+			i++
+			config = arguments[i]
+		case arguments[i] != "./...":
+			return "", fmt.Sprintf("the stage %s runs golangci-lint with %s and may only name --config", stage.Name, arguments[i]), true
 		}
 	}
 
-	return config, runs
+	return config, "", true
 }
 
 func wordsOf(stage entry) []string {
@@ -93,7 +156,7 @@ func wordsOf(stage entry) []string {
 	return words
 }
 
-func whyACaseStaysForgotten(rootDir, config string) string {
+func whyACaseStaysForgotten(rootDir, config string, reconcilers []string) string {
 	content, err := os.ReadFile(filepath.Join(rootDir, config))
 	if errors.Is(err, fs.ErrNotExist) {
 		return config + " is missing"
@@ -103,34 +166,76 @@ func whyACaseStaysForgotten(rootDir, config string) string {
 		return err.Error()
 	}
 
-	lint := struct {
-		Linters struct {
-			Default    string   `json:"default"`
-			Enable     []string `json:"enable"`
-			Disable    []string `json:"disable"`
-			Exclusions struct {
-				Generated string `json:"generated"`
-			} `json:"exclusions"`
-			Settings struct {
-				Exhaustive struct {
-					DefaultIsEnough bool `json:"default-signifies-exhaustive"`
-				} `json:"exhaustive"`
-			} `json:"settings"`
-		} `json:"linters"`
-	}{}
+	lint := golangciLint{}
 	if err := yaml.Unmarshal(content, &lint); err != nil {
 		return fmt.Sprintf("%s is no YAML of golangci-lint, %v", config, err)
 	}
 
-	enabled := lint.Linters.Default == "all" || slices.Contains(lint.Linters.Enable, "exhaustive")
+	linters, settings := lint.Linters, lint.Linters.Settings.Exhaustive
+	enabled := linters.Default == "all" || slices.Contains(linters.Enable, exhaustive)
 
-	switch {
-	case !enabled || slices.Contains(lint.Linters.Disable, "exhaustive"):
-		return config + " does not enable the linter exhaustive"
-	case lint.Linters.Exclusions.Generated != "disable":
-		return config + " leaves out generated code"
-	case lint.Linters.Settings.Exhaustive.DefaultIsEnough:
-		return config + " accepts the branch default in place of a forgotten case"
+	for _, one := range []struct {
+		hides  bool
+		reason string
+	}{
+		{!enabled || slices.Contains(linters.Disable, exhaustive), "does not enable the linter exhaustive"},
+		{linters.Exclusions.Generated != "disable", "leaves out generated code"},
+		{settings.DefaultIsEnough, "accepts the branch default in place of a forgotten case"},
+		{settings.OnlyMarked, "sets explicit-exhaustive-switch, and no generated switch has the mark"},
+		{settings.IgnoreEnumMembers != "", "ignores states with ignore-enum-members"},
+		{settings.IgnoreEnumTypes != "", "ignores types with ignore-enum-types"},
+		{len(settings.Check) > 0 && !slices.Contains(settings.Check, "switch"), "checks no switch"},
+		{lint.Issues.New, "shows only new findings with issues.new"},
+		{lint.Issues.NewFromMergeBase != "", "shows only new findings with issues.new-from-merge-base"},
+		{lint.Issues.NewFromPatch != "", "shows only new findings with issues.new-from-patch"},
+		{lint.Issues.NewFromRev != "", "shows only new findings with issues.new-from-rev"},
+		{lint.Run.IssuesExitCode != nil && *lint.Run.IssuesExitCode == 0, "accepts every finding with run.issues-exit-code"},
+	} {
+		if one.hides {
+			return config + " " + one.reason
+		}
+	}
+
+	for _, file := range reconcilers {
+		if reason := lint.whyAFileIsLeftOut(file); reason != "" {
+			return config + ": " + reason
+		}
+	}
+
+	return ""
+}
+
+func (lint golangciLint) whyAFileIsLeftOut(file string) string {
+	exclusions := lint.Linters.Exclusions
+
+	patterns := slices.Concat(exclusions.Paths, exclusions.PathsExcept)
+	for _, rule := range exclusions.Rules {
+		patterns = append(patterns, rule.Path, rule.PathExcept)
+	}
+
+	for _, pattern := range patterns {
+		if _, err := regexp.Compile(pattern); err != nil {
+			return pattern + " is no regular expression"
+		}
+	}
+
+	matches := func(pattern string) bool { return regexp.MustCompile(pattern).MatchString(file) }
+
+	if i := slices.IndexFunc(exclusions.Paths, matches); i >= 0 {
+		return fmt.Sprintf("exclusions.paths leaves out %s with %s", file, exclusions.Paths[i])
+	}
+
+	if len(exclusions.PathsExcept) > 0 && !slices.ContainsFunc(exclusions.PathsExcept, matches) {
+		return "exclusions.paths-except leaves out " + file
+	}
+
+	for _, rule := range exclusions.Rules {
+		ofExhaustive := len(rule.Linters) == 0 || slices.Contains(rule.Linters, exhaustive)
+		ofTheFile := matches(rule.Path) && (rule.PathExcept == "" || !matches(rule.PathExcept))
+
+		if ofExhaustive && ofTheFile {
+			return "a rule of exclusions.rules leaves out the findings of exhaustive in " + file
+		}
 	}
 
 	return ""

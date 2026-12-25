@@ -59,8 +59,8 @@ func TestTwoCellsNeverOwnTheSameObject(t *testing.T) {
 			t.Errorf("%s: want %s\ngot %v", name, tc.want, err)
 		}
 
-		cells, findings, err := CheckProgram(filepath.Join(options.SrcDir, "..", "..", ".."))
-		if err != nil || cells != 2 || len(findings) != 1 || !strings.Contains(findings[0].String(), "already has a reconciler for Website in "+tc.ownFile+":2") {
+		reconcilers, findings, err := CheckProgram(filepath.Join(options.SrcDir, "..", "..", ".."))
+		if err != nil || len(reconcilers) != 2 || reconcilers[0] != "internal/controller/democontroller/zz_generated.website_reconciler.go" || len(findings) != 1 || !strings.Contains(findings[0].String(), "already has a reconciler for Website in "+tc.ownFile+":2") {
 			t.Errorf("%s: CheckProgram says %v %v", name, findings, err)
 		}
 	}
