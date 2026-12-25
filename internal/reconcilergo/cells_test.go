@@ -21,62 +21,11 @@ import (
 	"testing"
 )
 
-const cellOfReconcilers = "kind: reconciler\nlanguage: go\nwiring:\n  specPath: ../../../"
-
-func twoCells(t *testing.T, ownFile, otherFile, otherDocument string) Options {
-	t.Helper()
-
-	return programWith(t, map[string]string{
+func TestTheFilesOfTheCellAreEveryFileThatChangesItsAnswer(t *testing.T) {
+	options := programWith(t, map[string]string{
 		"go.mod":                  "module example.org/demo\n",
 		"config/crd/website.yaml": websiteDefinition,
-		ownFile:                   websiteDocument,
-		otherFile:                 otherDocument,
-		"internal/controller/democontroller/forge-dev.yaml":  cellOfReconcilers + ownFile + "\n",
-		"internal/controller/othercontroller/forge-dev.yaml": cellOfReconcilers + otherFile + "\n",
 	})
-}
-
-func TestTwoCellsNeverOwnTheSameObject(t *testing.T) {
-	labels := strings.Join(strings.Split(websiteDocument, "\n")[:6], "\n") + "\n"
-
-	for name, tc := range map[string]struct{ ownFile, otherFile, otherDocument, want string }{
-		"two files": {
-			"controllers.yaml", "other.yaml", labels,
-			"controllers.yaml:2:5: the cell internal/controller/othercontroller already has a reconciler for Website in other.yaml:2. Repair: keep one of the two reconcilers",
-		},
-		"the own file has another name": {
-			"own.yaml", "controllers.yaml", labels,
-			"own.yaml:2:5: the cell internal/controller/othercontroller already has a reconciler for Website in controllers.yaml:2. Repair: keep one of the two reconcilers",
-		},
-		"one file for both": {
-			"controllers.yaml", "controllers.yaml", websiteDocument,
-			"controllers.yaml:2:5: the cell internal/controller/othercontroller already has a reconciler for Website in controllers.yaml:2. Repair: keep one of the two reconcilers",
-		},
-	} {
-		options := twoCells(t, tc.ownFile, tc.otherFile, tc.otherDocument)
-
-		if _, err := Generate([]byte(websiteDocument), options); err == nil || err.Error() != tc.want {
-			t.Errorf("%s: want %s\ngot %v", name, tc.want, err)
-		}
-
-		reconcilers, findings, err := CheckProgram(filepath.Join(options.SrcDir, "..", "..", ".."))
-		if err != nil || len(reconcilers) != 2 || reconcilers[0] != "internal/controller/democontroller/zz_generated.website_reconciler.go" || len(findings) != 1 || !strings.Contains(findings[0].String(), "already has a reconciler for Website in "+tc.ownFile+":2") {
-			t.Errorf("%s: CheckProgram says %v %v", name, findings, err)
-		}
-	}
-}
-
-func TestTwoCellsWithDifferentObjectsGenerate(t *testing.T) {
-	options := twoCells(t, "controllers.yaml", "other.yaml", strings.ReplaceAll(websiteDocument, "Website", "Shop"))
-
-	if _, err := Generate([]byte(websiteDocument), options); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestTheFilesOfACellAreEveryFileThatChangesItsAnswer(t *testing.T) {
-	options := twoCells(t, "controllers.yaml", "other.yaml", strings.ReplaceAll(websiteDocument, "Website", "Shop"))
-	root := filepath.Join(options.SrcDir, "..", "..", "..")
 
 	files, err := FilesOf(options.SrcDir)
 	if err != nil {
@@ -86,7 +35,7 @@ func TestTheFilesOfACellAreEveryFileThatChangesItsAnswer(t *testing.T) {
 	got := []string{}
 
 	for _, file := range files {
-		relative, err := filepath.Rel(root, file)
+		relative, err := filepath.Rel(filepath.Join(options.SrcDir, "..", "..", ".."), file)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -94,13 +43,35 @@ func TestTheFilesOfACellAreEveryFileThatChangesItsAnswer(t *testing.T) {
 		got = append(got, relative)
 	}
 
-	slices.Sort(got)
-
-	want := []string{
-		"config/crd/website.yaml", "controllers.yaml", "go.mod", "internal/controller/democontroller/forge-dev.yaml",
-		"internal/controller/othercontroller/forge-dev.yaml", "other.yaml",
-	}
-	if !slices.Equal(got, want) {
+	if want := []string{"config/crd/website.yaml", "go.mod"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestALinterGetsTheReconcilersOnlyWhenTheCellExists(t *testing.T) {
+	for cell, want := range map[string][]string{
+		Place + "/forge-dev.yaml":                           {Place + "/zz_generated.website_reconciler.go"},
+		"internal/controller/notecontroller/forge-dev.yaml": nil,
+	} {
+		options := programWith(t, map[string]string{"controllers.yaml": websiteDocument, cell: "kind: reconciler\n"})
+
+		files, findings, err := CheckProgram(filepath.Join(options.SrcDir, "..", "..", ".."))
+		if err != nil || len(findings) > 0 || !slices.Equal(files, want) {
+			t.Errorf("%s: got %q %v %v, want %q", cell, files, findings, err, want)
+		}
+	}
+}
+
+func TestTheTypesOfAKindStandInThePackageOfItsVersion(t *testing.T) {
+	for name, content := range generate(t, websiteDocument) {
+		if strings.HasSuffix(name, "_reconciler.go") && !strings.Contains(content, `"example.org/demo/internal/types/v1types"`) {
+			t.Errorf("%s does not use the types of the version\n%s", name, content)
+		}
+	}
+
+	for name, content := range generate(t, parkingDocument) {
+		if strings.HasSuffix(name, "_reconciler.go") && !strings.Contains(content, `"example.org/demo/internal/types/carparktypes"`) {
+			t.Errorf("%s does not use the types of the program\n%s", name, content)
+		}
 	}
 }

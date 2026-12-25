@@ -1,0 +1,26 @@
+{{ .Header }}
+
+package runtypes
+
+type {{ .Command.Name }}Settings struct {
+{{- range .Command.Settings }}
+	{{ . }} string
+{{- end }}
+}
+{{ if .Command.Changes }}
+type {{ .Command.Name }}Changes struct {
+	settings {{ .Command.Name }}Settings
+	changes  []Change
+}
+
+func New{{ .Command.Name }}Changes(settings {{ .Command.Name }}Settings) *{{ .Command.Name }}Changes {
+	return &{{ .Command.Name }}Changes{settings: settings}
+}
+
+func (c *{{ .Command.Name }}Changes) List() []Change { return c.changes }
+{{ $command := .Command.Name }}
+{{- range .Command.Changes }}
+func (c *{{ $command }}Changes) {{ .Function }}(request {{ .Kind }}) {
+	c.changes = append(c.changes, {{ .Kind }}Change{ {{- range .Settings }}{{ .Name }}: c.settings.{{ .Parameter }}, {{ end }}Request: request})
+}
+{{ end }}{{ end }}

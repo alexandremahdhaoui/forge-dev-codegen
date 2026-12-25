@@ -1,0 +1,71 @@
+{{ .Header }}
+
+package clidriver
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+
+	{{ quote (printf "%s/internal/util/texts" .Module) }}
+)
+
+type Screen struct {
+	secrets      []string
+	readsASecret bool
+}
+
+func NewScreen(readsASecret bool, secrets ...string) *Screen {
+	screen := &Screen{readsASecret: readsASecret}
+
+	for _, secret := range secrets {
+		if len(secret) > 0 {
+			screen.secrets = append(screen.secrets, secret, texts.Escape(secret))
+		}
+	}
+
+	slices.SortStableFunc(screen.secrets, func(a, b string) int { return len(b) - len(a) })
+
+	return screen
+}
+
+func (s *Screen) hide(text string) string {
+	for _, secret := range s.secrets {
+		text = strings.ReplaceAll(text, secret, "hidden")
+	}
+
+	return text
+}
+
+func (s *Screen) print(text string) error {
+	text = s.hide(text)
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+
+	return s.write(text)
+}
+
+func (s *Screen) write(text string) error {
+	if _, err := os.Stdout.WriteString(text); err != nil {
+		return s.Explain(fmt.Errorf("writing the output: %w", err))
+	}
+
+	return nil
+}
+
+func (s *Screen) warn(text string) {
+	if text != "" {
+		_, _ = fmt.Fprintln(os.Stderr, s.hide(text))
+	}
+}
+
+func (s *Screen) Explain(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return errors.New(s.hide(err.Error()))
+}

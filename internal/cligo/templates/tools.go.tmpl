@@ -1,0 +1,263 @@
+{{ .Header }}
+
+package clidriver
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+{{- if .Answers }}
+
+	{{ quote (printf "%s/internal/types/%s" .Module .Types) }}
+{{- end }}
+)
+
+type Tool struct {
+	name        string
+	description string
+	schema      string
+	call        func(ctx context.Context, arguments []string) (any, error)
+}
+{{ range .Commands }}{{ if .IsTool }}
+func ToolOf{{ .Pascal }}(call func(ctx context.Context, arguments []string) (any, error)) Tool {
+	return Tool{
+		name:        {{ quote .Name }},
+		description: {{ quote .Description }},
+		schema:      {{ quote .Schema }},
+		call:        call,
+	}
+}
+{{ end }}{{ end }}
+func Serve(ctx context.Context, program Program, tools []Tool) error {
+	server := mcp.NewServer(&mcp.Implementation{Name: program.Name, Version: program.Version}, nil)
+
+	for _, tool := range tools {
+		server.AddTool(&mcp.Tool{Name: tool.name, Description: tool.description, InputSchema: json.RawMessage(tool.schema)}, tool.answer)
+	}
+
+	if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
+		return fmt.Errorf("serving the tools: %w", err)
+	}
+
+	return nil
+}
+
+func (t Tool) answer(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	answer, err := t.answerOf(ctx, request.Params.Arguments)
+	if err != nil {
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil
+	}
+
+	text, err := json.Marshal(answer)
+	if err != nil {
+		return nil, fmt.Errorf("writing the answer of %s: %w", t.name, err)
+	}
+
+	return &mcp.CallToolResult{StructuredContent: json.RawMessage(text), Content: []mcp.Content{&mcp.TextContent{Text: string(text)}}}, nil
+}
+
+func (s *Screen) answer(value any) (any, error) {
+	text, err := json.Marshal(value)
+	if err != nil {
+		return nil, fmt.Errorf("writing the answer: %w", err)
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(text))
+	decoder.UseNumber()
+
+	var answer any
+	if err := decoder.Decode(&answer); err != nil {
+		return nil, fmt.Errorf("reading the answer: %w", err)
+	}
+
+	return s.hideInside(answer), nil
+}
+
+func (s *Screen) hideInside(value any) any {
+	switch held := value.(type) {
+	case string:
+		return s.hide(held)
+	case json.Number:
+		if text := s.hide(held.String()); text != held.String() {
+			return text
+		}
+	case []any:
+		for i := range held {
+			held[i] = s.hideInside(held[i])
+		}
+	case map[string]any:
+		shown := make(map[string]any, len(held))
+		for name := range held {
+			shown[s.hide(name)] = s.hideInside(held[name])
+		}
+
+		return shown
+	}
+
+	return value
+}
+
+func (t Tool) answerOf(ctx context.Context, input json.RawMessage) (any, error) {
+	arguments, err := t.argumentsOf(input)
+	if err != nil {
+		return nil, fmt.Errorf("reading the input of %s: %w", t.name, err)
+	}
+
+	return t.call(ctx, arguments)
+}
+
+func (t Tool) argumentsOf(input json.RawMessage) ([]string, error) {
+	var schema struct {
+		Properties map[string]struct {
+			Type string `json:"type"`
+			Flag string `json:"x-flag"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal([]byte(t.schema), &schema); err != nil {
+		return nil, fmt.Errorf("reading the schema: %w", err)
+	}
+
+	given := map[string]any{}
+
+	if len(input) > 0 {
+		decoder := json.NewDecoder(bytes.NewReader(input))
+		decoder.UseNumber()
+
+		if err := decoder.Decode(&given); err != nil {
+			return nil, fmt.Errorf("the input is no JSON object: %w", err)
+		}
+	}
+
+	arguments := []string{}
+
+	for _, name := range slices.Sorted(maps.Keys(given)) {
+		parameter, isKnown := schema.Properties[name]
+		if !isKnown {
+			return nil, fmt.Errorf("unknown parameter %q, the parameters are %v", name, slices.Sorted(maps.Keys(schema.Properties)))
+		}
+
+		values, isRight := valuesOf(parameter.Type, given[name])
+		if !isRight {
+			return nil, fmt.Errorf("the parameter %s takes a value of the type %s", name, parameter.Type)
+		}
+
+		if entries, isMap := given[name].(map[string]any); isMap && holdsAnEqualSign(entries) {
+			return nil, fmt.Errorf("the parameter %s holds a name with the character =, and this character ends a name", name)
+		}
+
+		if len(values) == 1 && values[0] == "" && parameter.Type == "array" {
+			return nil, fmt.Errorf("the parameter %s holds an empty text", name)
+		}
+
+		if len(values) == 0 {
+			values = []string{""}
+		}
+
+		for _, value := range values {
+			arguments = append(arguments, "--"+parameter.Flag+"="+value)
+		}
+	}
+
+	return arguments, nil
+}
+
+func holdsAnEqualSign(entries map[string]any) bool {
+	for name := range entries {
+		if strings.Contains(name, "=") {
+			return true
+		}
+	}
+
+	return false
+}
+
+func valuesOf(kind string, value any) ([]string, bool) {
+	switch held := value.(type) {
+	case string:
+		return []string{held}, kind == "string"
+	case bool:
+		return []string{fmt.Sprint(held)}, kind == "boolean"
+	case json.Number:
+		return []string{held.String()}, kind == "integer" || kind == "number"
+	case []any:
+		values := []string{}
+
+		for _, entry := range held {
+			text, isText := entry.(string)
+			if !isText {
+				return nil, false
+			}
+
+			values = append(values, text)
+		}
+
+		return values, kind == "array"
+	case map[string]any:
+		values := []string{}
+
+		for _, name := range slices.Sorted(maps.Keys(held)) {
+			text, isText := held[name].(string)
+			if !isText {
+				return nil, false
+			}
+
+			values = append(values, name+"="+text)
+		}
+
+		return values, kind == "object"
+	default:
+		return nil, false
+	}
+}
+{{ range .Answers }}
+type {{ .Name }} struct {
+{{- range .Fields }}
+	{{ .Name }} {{ .Type }} `json:"{{ .JSON }}"`
+{{- end }}
+}
+
+func new{{ .Name }}(value {{ .Type }}) {{ .Name }} {
+	return {{ .Name }}{
+{{- range .Fields }}
+		{{ .Name }}: {{ .Value }},
+{{- end }}
+	}
+}
+{{ end }}
+{{- if .UsesLists }}
+func listOf[From, To any](values []From, convert func(From) To) []To {
+	converted := make([]To, 0, len(values))
+	for _, value := range values {
+		converted = append(converted, convert(value))
+	}
+
+	return converted
+}
+{{ end }}
+{{- if .UsesMaps }}
+func mapOf[From, To any](values map[string]From, convert func(From) To) map[string]To {
+	converted := make(map[string]To, len(values))
+	for name, value := range values {
+		converted[name] = convert(value)
+	}
+
+	return converted
+}
+{{ end }}
+{{- if .UsesOptionals }}
+func optionalOf[From, To any](value *From, convert func(From) To) *To {
+	if value == nil {
+		return nil
+	}
+
+	converted := convert(*value)
+
+	return &converted
+}
+{{ end }}

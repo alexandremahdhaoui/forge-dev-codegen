@@ -1,0 +1,92 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+const (
+	largestOutput = 10_000_000
+	longestRun    = 10 * time.Second
+)
+
+type limitedOutput struct {
+	content    bytes.Buffer
+	isTooLarge bool
+	stop       func()
+}
+
+func (o *limitedOutput) Write(part []byte) (int, error) {
+	if o.content.Len()+len(part) > largestOutput {
+		o.isTooLarge = true
+		o.stop()
+
+		return len(part), nil
+	}
+
+	return o.content.Write(part)
+}
+
+func readProgramOutput(ctx context.Context, program string, request runtypes.ReadProgramOutput) (*runtypes.ProgramOutput, error) {
+	if err := refuseAMissingProgram(program, directoriesOf(request.Environment)); err != nil {
+		return nil, err
+	}
+
+	limited, stop := context.WithTimeout(ctx, longestRun)
+	defer stop()
+
+	stdout, stderr := &limitedOutput{stop: stop}, &limitedOutput{stop: stop}
+	command := exec.CommandContext(context.WithoutCancel(ctx), program, request.Arguments...)
+	command.Env, command.Stdout, command.Stderr = environmentWith(request.Environment), stdout, stderr
+	command.SysProcAttr, command.WaitDelay = &syscall.SysProcAttr{Setpgid: true}, longestRun
+
+	if err := command.Start(); err != nil {
+		return nil, fmt.Errorf("starting %s: %w", texts.Quoted(program), err)
+	}
+
+	wasFast := context.AfterFunc(limited, func() { _ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL) })
+	err := command.Wait()
+	isInTime := wasFast() && !errors.Is(err, exec.ErrWaitDelay)
+
+	for _, output := range []struct {
+		name string
+		held *limitedOutput
+	}{ {"stdout", stdout}, {"stderr", stderr} } {
+		if output.held.isTooLarge {
+			return nil, fmt.Errorf("the %s of %s is larger than %d bytes, and the program was stopped", output.name, texts.Quoted(program), largestOutput)
+		}
+	}
+
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("reading the output of %s: %w", texts.Quoted(program), ctx.Err())
+	}
+
+	if !isInTime {
+		return nil, fmt.Errorf("%s gave no complete answer within %d seconds, and the program was stopped", texts.Quoted(program), int(longestRun.Seconds()))
+	}
+
+	var ended *exec.ExitError
+	if err != nil && !errors.As(err, &ended) {
+		return nil, fmt.Errorf("waiting for %s: %w", texts.Quoted(program), err)
+	}
+
+	if status, isStatus := command.ProcessState.Sys().(syscall.WaitStatus); isStatus && status.Signaled() {
+		return nil, fmt.Errorf("%s ended with signal: %d (%s)", texts.Quoted(program), status.Signal(), unix.SignalName(status.Signal()))
+	}
+
+	return &runtypes.ProgramOutput{ExitCode: command.ProcessState.ExitCode(), Stdout: stdout.content.Bytes(), Stderr: stderr.content.Bytes()}, nil
+}
+{{ end -}}

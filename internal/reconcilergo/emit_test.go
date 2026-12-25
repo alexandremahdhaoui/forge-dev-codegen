@@ -87,7 +87,7 @@ func programWith(t *testing.T, files map[string]string) Options {
 		}
 	}
 
-	return Options{SrcDir: filepath.Join(root, "internal", "controller", "democontroller")}
+	return Options{Program: "car-park", SrcDir: filepath.Join(root, filepath.FromSlash(Place))}
 }
 
 func generate(t *testing.T, document string) map[string]string {
@@ -241,26 +241,12 @@ func TestACellInAnyOtherDirectoryIsRefused(t *testing.T) {
 	root := filepath.Dir(filepath.Dir(filepath.Dir(programWith(t, map[string]string{"go.mod": "module example.org/demo\n"}).SrcDir)))
 
 	for _, cell := range []string{
-		"src/controller", "internal/controller", "internal/controller/demo", "internal/controller/controller",
-		"internal/driver/democontroller", "internal/controller/Democontroller", "internal/controller/democontroller/v1",
+		"src/controller", "internal/controller", "internal/controller/democontroller",
+		"internal/driver/reconcilercontroller", "internal/controller/Reconcilercontroller", "internal/controller/reconcilercontroller/v1",
 	} {
 		_, err := Generate([]byte(parkingDocument), Options{SrcDir: filepath.Join(root, cell)})
-		if err == nil || !strings.Contains(err.Error(), "internal/controller/NAMEcontroller") {
+		if err == nil || !strings.Contains(err.Error(), "fills the directory internal/controller/reconcilercontroller of a program") {
 			t.Errorf("the cell %s was not refused with the right place: %v", cell, err)
-		}
-	}
-}
-
-func TestTheNameOfTheCellNamesThePackageAndItsTypes(t *testing.T) {
-	for _, document := range []string{parkingDocument, websiteDocument} {
-		for name, content := range generate(t, document) {
-			if !strings.Contains(content, "\npackage democontroller\n") {
-				t.Errorf("%s stands in another package\n%s", name, content)
-			}
-
-			if strings.HasSuffix(name, "_reconciler.go") && !strings.Contains(content, `"example.org/demo/internal/types/demotypes"`) {
-				t.Errorf("%s does not use the types of the cell\n%s", name, content)
-			}
 		}
 	}
 }

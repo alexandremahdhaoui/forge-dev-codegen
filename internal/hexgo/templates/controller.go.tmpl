@@ -1,0 +1,34 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"context"
+{{- if .Imports }}
+{{ range .Imports }}
+	{{ quote . }}
+{{- end }}
+{{- end }}
+)
+
+type Controller interface {
+{{- range .Methods }}
+	{{ .Signature }}
+{{- end }}
+}
+
+type Ports struct {
+{{- range .Ports }}
+	{{ .Name }} {{ .Type }}
+{{- end }}
+}
+
+type controller struct {
+{{- range .Ports }}
+	{{ .Field }} {{ .Type }}
+{{- end }}
+}
+
+func New({{ if .Ports }}ports{{ else }}_{{ end }} Ports) Controller {
+	return &controller{ {{- range $i, $port := .Ports }}{{ if $i }}, {{ end }}{{ .Field }}: ports.{{ .Name }}{{ end -}} }
+}

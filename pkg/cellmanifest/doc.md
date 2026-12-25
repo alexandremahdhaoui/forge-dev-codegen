@@ -62,8 +62,9 @@ The manifest lists what the cell provides.
   that a user types without a flag under `arguments` in the order of the words,
   the parameters of its input under `input`, and the method of controllers.yaml
   under `calls`. `changes` says that the method returns a list of changes.
-  `preview` names the command whose changes the command only prints. One crate
-  holds one tool
+  `preview` names the command whose changes the command only prints. `tool` says
+  that an agent may call the command through the protocol MCP. One program holds
+  one entry `tool` under `provides`
 - `buildScript` the cargo build script the cell emits, as a path relative to
   the cell. Optional. The name starts with `zz_generated`. hexagonal-rust
   includes every declared script from the crate root build script.

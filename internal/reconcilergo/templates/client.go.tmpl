@@ -10,6 +10,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
+type Reconciler interface {
+	SetupWithManager(m ctrl.Manager) error
+}
+
 func clientThatReadsItsOwnWrites(m ctrl.Manager) (client.Client, error) {
 	readYourWrites := true
 

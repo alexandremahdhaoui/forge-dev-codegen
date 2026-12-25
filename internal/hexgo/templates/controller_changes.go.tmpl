@@ -1,0 +1,34 @@
+{{ .Header }}
+{{ $name := .Name }}
+package {{ .Package }}
+
+import (
+	"context"
+
+	{{ quote .Run }}
+	{{ quote .Controls }}
+	{{ quote .RunTypes }}
+{{- if .InputTypes }}
+	{{ quote .InputTypes }}
+{{- end }}
+)
+{{ range .Methods }}{{ if .Changes }}
+type changesOf{{ .Name }} struct {
+	controller Controller
+	run        runadapter.Run
+	settings   runtypes.{{ $name }}Settings
+}
+
+func NewChangesOf{{ .Name }}(controller Controller, run runadapter.Run, settings runtypes.{{ $name }}Settings) changescontroller.Changes[{{ .InputType }}] {
+	return &changesOf{{ .Name }}{controller: controller, run: run, settings: settings}
+}
+
+func (c *changesOf{{ .Name }}) Check(ctx context.Context, {{ if .Input }}input{{ else }}_{{ end }} {{ .InputType }}) (changescontroller.Checked, error) {
+	changes := runtypes.New{{ $name }}Changes(c.settings)
+	if err := c.controller.{{ .Name }}(ctx, {{ if .Input }}input, {{ end }}changes); err != nil {
+		return nil, changescontroller.Refused(err)
+	}
+
+	return changescontroller.Check(ctx, c.run, changes.List())
+}
+{{ end }}{{ end }}

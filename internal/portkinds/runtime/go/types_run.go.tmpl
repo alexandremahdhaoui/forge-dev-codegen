@@ -1,0 +1,58 @@
+{{ .Header }}
+
+package runtypes
+{{ if .HidesVariables }}
+import "fmt"
+{{ end }}
+type FileContent struct {
+	Mode    uint32
+	Content []byte
+}
+{{ if .HidesVariables }}
+type Variable struct {
+	Name  string
+	Value string `json:"-"`
+}
+
+func (v Variable) Format(state fmt.State, _ rune) {
+	_, _ = fmt.Fprintf(state, "Variable(%s with a hidden value)", v.Name)
+}
+{{ end }}
+{{- range .Kinds }}{{ if .Takes }}
+type {{ .Name }} struct {
+{{- range .Takes }}
+	{{ .Name }} {{ .Type }}
+{{- end }}
+}
+{{ end }}{{ if eq .Answers "*ProgramOutput" }}
+type ProgramOutput struct {
+	ExitCode int
+	Stdout   []byte
+	Stderr   []byte
+}
+{{ end }}{{ if .Undo }}
+type {{ .Name }}Change struct {
+{{- range .Settings }}
+	{{ .Name }} string
+{{- end }}
+	Request {{ .Name }}
+}
+
+func ({{ .Name }}Change) isAChange() {}
+{{ end }}{{ end }}
+{{- if .Changes }}
+type Change interface{ isAChange() }
+
+type ShownChange struct {
+	Action string
+	Target string
+	Before *FileContent
+	After  *FileContent
+}
+
+type RunReport struct {
+	TakenBack int
+	Finished  int
+	Kept      []string
+}
+{{ end }}

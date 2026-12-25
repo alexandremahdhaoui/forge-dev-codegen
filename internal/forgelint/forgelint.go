@@ -18,12 +18,13 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargocrate"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/enginealias"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"sigs.k8s.io/yaml"
 )
 
@@ -49,14 +50,8 @@ type forgeConfig struct {
 	ArtifactStorePath string                 `json:"artifactStorePath"`
 	Build             []entry                `json:"build"`
 	Test              []entry                `json:"test"`
-	Engines           []alias                `json:"engines"`
+	Engines           []enginealias.Alias    `json:"engines"`
 	Factory           map[string]interface{} `json:"factory"`
-}
-
-type alias struct {
-	Alias      string  `json:"alias"`
-	Engine     string  `json:"engine"`
-	TestRunner []entry `json:"testRunner"`
 }
 
 func Check(opts Options) ([]Finding, error) {
@@ -108,16 +103,61 @@ func Check(opts Options) ([]Finding, error) {
 			return nil, err
 		}
 		findings = append(findings, layerFindings...)
+	}
 
-		caseFindings, err := CheckCases(rootDir)
+	isGo := isGeneratedGoProgram(rootDir)
+	if isGo {
+		findings = append(findings, checkStageOf("goldenpath-lint", "forge-lint-missing-goldenpath", "nothing keeps the layers of this program apart", cfg)...)
+	}
+
+	if isGo || isRustRepo(rootDir, cfg) {
+		caseFindings, err := checkPlayedCases(rootDir, cfg)
 		if err != nil {
 			return nil, err
 		}
 		findings = append(findings, caseFindings...)
-		findings = append(findings, checkCasesRunInTheSandbox(rootDir, cfg.Test)...)
 	}
 
 	return findings, nil
+}
+
+func isGeneratedGoProgram(rootDir string) bool {
+	for _, file := range []string{gomodule.File, "wiring.yaml"} {
+		if _, err := os.Stat(filepath.Join(rootDir, file)); err != nil {
+			return false
+		}
+	}
+
+	return true
+}
+
+func checkPlayedCases(rootDir string, cfg forgeConfig) ([]Finding, error) {
+	sources, err := casesOfTheRunner(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	findings := []Finding{}
+
+	if !playsTheGeneratedCases(sources) {
+		findings = checkCasesRunInTheSandbox(rootDir, cfg.Test)
+
+		if len(sources) == 0 || isThere(rootDir, generatedCases) {
+			sources = append(sources, generatedCases)
+		}
+	}
+
+	missing, err := checkCasesOf(rootDir, sources)
+
+	return append(findings, missing...), err
+}
+
+func checkStageOf(engine, rule, without string, cfg forgeConfig) []Finding {
+	if slices.ContainsFunc(cfg.Test, func(stage entry) bool { return enginealias.Runs(engine, stage.Runner, cfg.Engines) }) {
+		return nil
+	}
+
+	return []Finding{{Rule: rule, Path: "forge.yaml", Message: fmt.Sprintf("no test stage runs the engine %s, so %s", engine, without)}}
 }
 
 func checkLayersAreChecked(rootDir string, cfg forgeConfig) ([]Finding, error) {
@@ -130,41 +170,10 @@ func checkLayersAreChecked(rootDir string, cfg forgeConfig) ([]Finding, error) {
 		return nil, err
 	}
 
-	var findings []Finding
-
-	for _, needed := range []struct{ engine, rule, without string }{
-		{"layer-check", "forge-lint-missing-layer-check", "nothing keeps the layers of this crate apart"},
-		{"goldenpath-lint", "forge-lint-missing-goldenpath", "nothing keeps the files of this crate in the directories of the layout"},
-	} {
-		if slices.ContainsFunc(cfg.Test, func(stage entry) bool { return runsEngine(needed.engine, stage.Runner, cfg.Engines) }) {
-			continue
-		}
-
-		findings = append(findings, Finding{
-			Rule:    needed.rule,
-			Path:    "forge.yaml",
-			Message: fmt.Sprintf("no test stage runs the engine %s, so %s", needed.engine, needed.without),
-		})
-	}
-
-	return findings, nil
-}
-
-func runsEngine(engine, uri string, aliases []alias) bool {
-	scheme, name, _ := strings.Cut(uri, "://")
-
-	for index, declared := range aliases {
-		if declared.Alias != name {
-			continue
-		}
-
-		others := slices.Delete(slices.Clone(aliases), index, index+1)
-
-		return declared.Engine != "" && runsEngine(engine, declared.Engine, others) ||
-			slices.ContainsFunc(declared.TestRunner, func(one entry) bool { return runsEngine(engine, one.Engine, others) })
-	}
-
-	return scheme != "alias" && path.Base(uri) == engine
+	return slices.Concat(
+		checkStageOf("layer-check", "forge-lint-missing-layer-check", "nothing keeps the layers of this crate apart", cfg),
+		checkStageOf("goldenpath-lint", "forge-lint-missing-goldenpath", "nothing keeps the files of this crate in the directories of the layout", cfg),
+	), nil
 }
 
 func checkEngineURIs(entries []entry, section string) []Finding {

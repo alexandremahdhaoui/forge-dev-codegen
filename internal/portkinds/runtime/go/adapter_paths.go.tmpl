@@ -1,0 +1,18 @@
+{{ .Header }}
+
+package runadapter
+
+import (
+	"fmt"
+	"path/filepath"
+
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+func refuseARelativePath(path string) error {
+	if filepath.IsAbs(path) {
+		return nil
+	}
+
+	return fmt.Errorf("%s is not an absolute path", texts.Quoted(path))
+}

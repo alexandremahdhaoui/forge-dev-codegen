@@ -1,0 +1,32 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"context"
+{{- if .HoldsSecret }}
+	"fmt"
+{{- end }}
+{{- if .ReadsTypes }}
+
+	{{ quote .Types }}
+{{- end }}
+)
+
+type {{ .Port }} interface {
+{{- range .Methods }}
+	{{ .Signature }}
+{{- end }}
+}
+{{ range .Adapters }}
+type {{ .Exported }}Config struct {
+{{- range .Config }}
+	{{ .Name }} {{ .Type }}{{ if .Secret }} `json:"-"`{{ end }}
+{{- end }}
+}
+{{ if .HoldsSecret }}
+func ({{ .Exported }}Config) Format(state fmt.State, _ rune) {
+	_, _ = fmt.Fprint(state, "{{ .Exported }}Config{hidden}")
+}
+{{ end }}
+{{- end }}

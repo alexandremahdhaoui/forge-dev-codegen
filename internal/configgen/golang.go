@@ -26,7 +26,7 @@ import (
 )
 
 func emitGo(pkg string, b Binary) (File, error) {
-	if err := refuseCommands(LangGo, b); err != nil {
+	if err := checkFileEntries(b); err != nil {
 		return File{}, err
 	}
 
@@ -81,6 +81,7 @@ func goEntries(k Key) string {
 
 var goFuncs = template.FuncMap{
 	"pascal":  rustname.Pascal,
+	"field":   func(k Key) string { return rustname.Pascal(k.Name) },
 	"camel":   surface.Camel,
 	"quote":   Quote,
 	"quoted":  quoted,
@@ -167,12 +168,12 @@ var ErrMissingRequired = fmt.Errorf("required config key has no value")
 
 // ErrUnknownFlag is returned when argv holds a flag the spec does not declare.
 var ErrUnknownFlag = fmt.Errorf("unknown flag")
-{{with .Binary}}
-// {{pascal .Name}}Config is the config for {{.Name}}.
+{{range $loader := .Binary.Loaders}}
+// {{pascal .Name}}Config is the config for {{.Doc}}.
 type {{pascal .Name}}Config struct {
 {{- range .Config}}
-	// {{pascal .Name}} {{.Doc}}
-	{{pascal .Name}} {{gotype .Type}} ` + "`json:{{if .Secret}}\"-\"{{else}}{{quote .Name}}{{end}}`" + `
+	// {{field .}} {{if .Spare}}belongs to other commands, and this command only checks its value.{{else}}{{.Doc}}{{end}}
+	{{field .}} {{gotype .Type}} ` + "`json:{{if or .Secret .Spare}}\"-\"{{else}}{{quote .Name}}{{end}}`" + `
 {{- end}}
 }
 {{- if $.Secrets}}
@@ -188,13 +189,13 @@ func (c {{pascal .Name}}Config) Format(f fmt.State, _ rune) {
 }
 {{- end}}
 
-// Load{{pascal .Name}}Config resolves config for {{.Name}}.
+// Load{{pascal .Name}}Config resolves config for {{.Doc}}.
 //
 // Precedence is flag then env then {{if $.File}}config file then {{end}}default.
 func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 	var c {{pascal .Name}}Config
-{{- if $.InFile}}
-	var file {{camel .Name}}File
+{{- if .ReadsFile}}
+	var file {{camel $.Binary.Name}}File
 {{- end}}
 
 	{{if .Config}}flags{{else}}_{{end}}, err := parseFlags(args, map[string]bool{
@@ -215,25 +216,31 @@ func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 		}
 {{- if eq .Type "map"}}
 		if ok {
-			c.{{pascal .Name}}, err = parseMap({{quote .Name}}, entries)
+			c.{{field .}}, err = parseMap({{quote .Name}}, entries)
 			if err != nil {
 				return c, fmt.Errorf("reading {{.Name}} from %s: %w", placeOf(flags, {{quote .Flag}}, {{quote .Env}}), err)
 			}
 		}
+{{- else if .Spare}}
+		if ok {
+			c.{{field .}} = entries
+		}
 {{- else}}
-		c.{{pascal .Name}} = entries
+		c.{{field .}} = entries
 {{- end}}
+{{- if not .Spare}}
 {{- if .InFile}}
 		if !ok {
-			c.{{pascal .Name}}, ok = file.{{.Type}}s[{{quote (entry .)}}]
+			c.{{field .}}, ok = file.{{.Type}}s[{{quote (entry .)}}]
 		}
 {{- end}}
 		if !ok {
 {{- template "missing" .}}
 {{- if not .Required}}
-			c.{{pascal .Name}} = {{defaultentries .}}
+			c.{{field .}} = {{defaultentries .}}
 {{- end}}
 		}
+{{- end}}
 {{- else}}
 		raw, ok := "", false
 {{- if .Flag}}
@@ -248,17 +255,17 @@ func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 			}
 		}
 {{- end}}
-{{- if .RefusesNothing}}
+{{- if and .RefusesNothing (or .ConfigFile (not .Spare))}}
 		if ok && raw == "" {
 			return c, fmt.Errorf("reading {{.Name}} from %s: the value is empty", placeOf(flags, {{quote .Flag}}, {{quote .Env}}))
 		}
 {{- end}}
-{{- if .InFile}}
+{{- if and .InFile (not .Spare)}}
 		if !ok {
 			raw, ok = file.texts[{{quote (entry .)}}]
 		}
 {{- end}}
-{{- if and .Secret .RequiredWhen}}
+{{- if and .Secret .RequiredWhen (not .Spare)}}
 		if ok && raw == "" && {{holds .}} {
 			return c, fmt.Errorf("resolving %s: the secret is empty", {{quote .Waits}})
 		}
@@ -272,13 +279,25 @@ func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 		}
 {{- end}}
 {{- end}}
+{{- if not .Spare}}
 		if !ok {
 {{- template "missing" .}}
 {{- if not .Required}}
 			raw = {{default .}}
 {{- end}}
 		}
-{{- if and .Secret .Required}}
+{{- else if .LocatesFile}}
+{{- if .Default}}
+		if !ok{{range .References}} && c.{{pascal .}} != ""{{end}} {
+			raw = {{default .}}
+		}
+{{- end}}
+{{- else if ne (gotype .Type) "string"}}
+		if ok {
+{{- else if eq .Type "enum"}}
+		if ok {
+{{- end}}
+{{- if and .Secret .Required (not .Spare)}}
 		if raw == "" {
 			return c, fmt.Errorf("resolving {{.Name}}: the secret is empty")
 		}
@@ -293,31 +312,34 @@ func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 		if err != nil {
 			return c, {{if .Hidden}}fmt.Errorf("parsing {{.Name}} hidden as int"){{else}}fmt.Errorf("parsing {{.Name}} %q as int: %w", raw, err){{end}}
 		}
-		c.{{pascal .Name}} = n
+		c.{{field .}} = n
 {{- else if eq (gotype .Type) "bool"}}
 		b, err := strconv.ParseBool(raw)
 		if err != nil {
 			return c, {{if .Hidden}}fmt.Errorf("parsing {{.Name}} hidden as bool"){{else}}fmt.Errorf("parsing {{.Name}} %q as bool: %w", raw, err){{end}}
 		}
-		c.{{pascal .Name}} = b
+		c.{{field .}} = b
 {{- else if eq (gotype .Type) "time.Duration"}}
 		d, err := time.ParseDuration(raw)
 		if err != nil {
 			return c, {{if .Hidden}}fmt.Errorf("parsing {{.Name}} hidden as duration"){{else}}fmt.Errorf("parsing {{.Name}} %q as duration: %w", raw, err){{end}}
 		}
-		c.{{pascal .Name}} = d
+		c.{{field .}} = d
 {{- else if eq .Type "enum"}}
 		choice, err := parseChoice({{quote .Name}}, raw, {{quoted .Values ", "}})
 		if err != nil {
 			return c, fmt.Errorf("reading {{.Name}} from %s: %w", placeOf(flags, {{quote .Flag}}, {{quote .Env}}), err)
 		}
-		c.{{pascal .Name}} = choice
+		c.{{field .}} = choice
 {{- else}}
-		c.{{pascal .Name}} = raw
+		c.{{field .}} = raw
+{{- end}}
+{{- if and .Spare (not .LocatesFile) (or (eq .Type "enum") (ne (gotype .Type) "string"))}}
+		}
 {{- end}}
 {{- if .ConfigFile}}
 
-		{{if $.InFile}}file{{else}}_{{end}}, err = read{{pascal $.Binary.Name}}File(raw, named{{if .Hidden}}, place{{end}})
+		{{if $loader.ReadsFile}}file{{else}}_{{end}}, err = read{{pascal $.Binary.Name}}File(raw, named{{if .Hidden}}, place{{end}})
 		if err != nil {
 			return c, err
 		}
@@ -333,8 +355,8 @@ func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 // Durations become integer milliseconds. Every language agrees on an integer.
 func (c {{pascal .Name}}Config) JSON() (string, error) {
 	m := map[string]any{
-{{- range .Config}}
-		{{quote .Name}}: {{if .Secret}}"hidden"{{else if eq (gotype .Type) "time.Duration"}}c.{{pascal .Name}}.Milliseconds(){{else}}c.{{pascal .Name}}{{end}},
+{{- range .Fields}}
+		{{quote .Name}}: {{if .Secret}}"hidden"{{else if eq (gotype .Type) "time.Duration"}}c.{{field .}}.Milliseconds(){{else}}c.{{field .}}{{end}},
 {{- end}}
 	}
 
@@ -469,10 +491,16 @@ func parseFlags(args []string, known map[string]bool) (map[string]{{if .Repeats}
 }
 {{- define "missing"}}
 {{- if .Required}}
-			return c, fmt.Errorf("resolving {{.Name}}: %w", ErrMissingRequired)
+			return c, fmt.Errorf("resolving {{.Name}}: set it with {{sources .}}: %w", ErrMissingRequired)
 {{- else if .RequiredWhen}}
 			if {{holds .}} {
 				return c, fmt.Errorf("resolving %s: set it with {{sources .}}: %w", {{quote .Waits}}, ErrMissingRequired)
+			}
+{{end}}
+{{- $key := .}}
+{{- range .Lacks}}
+			if c.{{field .}} == "" {
+				return c, fmt.Errorf("resolving {{$key.Name}}: its default needs {{.Name}}, set {{$key.Name}} with {{sources $key}}, or set {{.Name}} with {{sources .}}: %w", ErrMissingRequired)
 			}
 {{end}}
 {{- end}}

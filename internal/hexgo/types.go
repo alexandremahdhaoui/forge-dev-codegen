@@ -1,0 +1,151 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package hexgo
+
+import (
+	"fmt"
+	"path"
+	"slices"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
+)
+
+type typeView struct {
+	Name        string
+	Fields      []typeField
+	Values      []enumValue
+	HoldsSecret bool
+}
+
+type typeField struct {
+	Name   string
+	Type   string
+	Secret bool
+}
+
+type enumValue struct {
+	Name string
+	Text string
+}
+
+type errorView struct {
+	Function  string
+	Kind      string
+	Format    string
+	Arguments []string
+	Shown     []string
+}
+
+func (w *writer) addTypes() error {
+	view := map[string]any{"Header": header, "Package": w.typesPackage()}
+	places := map[string]string{"Error": "the type of every declared error", "ErrorKind": "the kind of an error"}
+	types := []typeView{}
+
+	take := func(name, owner string) error {
+		if other, taken := places[name]; taken {
+			return fmt.Errorf("types: %s gets the Go name %s, and %s has the same name, rename one of them", owner, name, other)
+		}
+
+		places[name] = owner
+
+		return nil
+	}
+
+	kinds := []string{}
+
+	for _, kind := range taxonomy.All("") {
+		kinds = append(kinds, kind.Variant)
+		places["ErrorKind"+kind.Variant] = "a kind of error"
+	}
+
+	for _, declared := range w.spec.Types {
+		if err := take(declared.Name, "the type "+declared.Name); err != nil {
+			return err
+		}
+
+		t := typeView{Name: declared.Name, HoldsSecret: declared.HoldsSecret()}
+
+		for _, field := range declared.Fields {
+			t.Fields = append(t.Fields, typeField{Name: goname.Exported(field.Name), Type: field.Shape.Go(""), Secret: field.Secret})
+		}
+
+		if t.HoldsSecret {
+			if err := refuseAFieldThatHidesFormat(t.Fields); err != nil {
+				return fmt.Errorf("types: %s: %w", declared.Name, err)
+			}
+		}
+
+		for _, value := range declared.Values {
+			name := declared.Name + goname.Exported(value)
+			if err := take(name, fmt.Sprintf("the value %q of %s", value, declared.Name)); err != nil {
+				return err
+			}
+
+			t.Values = append(t.Values, enumValue{Name: name, Text: value})
+		}
+
+		types = append(types, t)
+	}
+
+	view["Types"] = types
+
+	if len(types) > 0 {
+		if err := w.render(path.Join(w.typesPlace(), filePrefix+"types.go"), "types.go.tmpl", view); err != nil {
+			return err
+		}
+	}
+
+	declared := []errorView{}
+
+	for _, e := range w.spec.Errors {
+		if err := take("New"+goname.Exported(e.Name), "the error "+e.Name); err != nil {
+			return err
+		}
+
+		declared = append(declared, viewOfError(e))
+	}
+
+	view["Errors"], view["Kinds"] = declared, kinds
+	view["Texts"] = w.packageOf("internal/util/texts")
+
+	return w.render(path.Join(w.typesPlace(), filePrefix+"errors.go"), "errors.go.tmpl", view)
+}
+
+func refuseAFieldThatHidesFormat(fields []typeField) error {
+	if slices.ContainsFunc(fields, func(f typeField) bool { return f.Name == "Format" }) {
+		return fmt.Errorf("a field gets the Go name Format, and the generated method Format hides the secrets, choose another name")
+	}
+
+	return nil
+}
+
+func viewOfError(declared controllers.DeclaredError) errorView {
+	view := errorView{Function: "New" + goname.Exported(declared.Name), Kind: declared.Kind.Variant}
+
+	for _, value := range declared.Values() {
+		view.Arguments = append(view.Arguments, goname.Argument(value))
+	}
+
+	format, shown := declared.GoFormat()
+	view.Format = format
+
+	for _, value := range shown {
+		view.Shown = append(view.Shown, goname.Argument(value))
+	}
+
+	return view
+}

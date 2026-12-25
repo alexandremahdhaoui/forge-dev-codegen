@@ -55,6 +55,10 @@ func (l Loader) Fields() []Key {
 	return slices.DeleteFunc(slices.Clone(l.Config), func(k Key) bool { return k.Spare })
 }
 
+func (l Loader) ReadsFile() bool {
+	return slices.ContainsFunc(l.Fields(), func(k Key) bool { return k.InFile })
+}
+
 func keysOf(command string, all []Key) []Key {
 	keys := []Key{}
 

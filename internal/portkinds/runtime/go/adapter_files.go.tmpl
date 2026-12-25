@@ -1,0 +1,194 @@
+{{ .Header }}
+
+package runadapter
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"unicode/utf8"
+
+	"golang.org/x/sys/unix"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+const openDirectoryFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC
+
+type place struct {
+	Root string `json:"root"`
+	Name string `json:"name"`
+}
+
+type found struct {
+	exists  bool
+	kind    string
+	number  uint64
+	owner   uint32
+	content *runtypes.FileContent
+}
+
+func newPlace(root, name string) (place, error) {
+	if err := refuseARelativePath(root); err != nil {
+		return place{}, err
+	}
+
+	if !utf8.ValidString(root) || !utf8.ValidString(name) {
+		return place{}, fmt.Errorf(`"%s" is no name in UTF-8, and the log of a run holds only such names`, texts.Escape(filepath.Join(root, name)))
+	}
+
+	isOutside := name == "" || filepath.IsAbs(name) || strings.ContainsRune(name, 0) || name == "." || strings.HasPrefix(name, "./")
+	for part := range strings.SplitSeq(name, "/") {
+		isOutside = isOutside || part == ".."
+	}
+
+	if isOutside {
+		return place{}, fmt.Errorf(`"%s" does not name a file below %s`, texts.Escape(name), texts.Quoted(root))
+	}
+
+	return place{Root: filepath.Clean(root), Name: filepath.Clean(name)}, nil
+}
+
+func (p place) path() string { return filepath.Join(p.Root, p.Name) }
+
+func (p place) String() string { return texts.Quoted(p.path()) }
+
+func (p place) leaf() string { return filepath.Base(p.Name) }
+
+func (p place) directory() place {
+	name := filepath.Dir(p.Name)
+	if name == "." {
+		name = ""
+	}
+
+	return place{Root: p.Root, Name: name}
+}
+
+func inTheWay(p place, kind, needed string) error {
+	return fmt.Errorf("%s is a %s, and a %s is needed there, move the %s away and start the command again", p, kind, needed, kind)
+}
+
+func kindOf(mode uint32) string {
+	switch mode & unix.S_IFMT {
+	case unix.S_IFREG:
+		return "file"
+	case unix.S_IFDIR:
+		return "directory"
+	case unix.S_IFLNK:
+		return "symlink"
+	default:
+		return "special file"
+	}
+}
+
+func openDirectory(p place) (*os.File, error) {
+	open, err := unix.Open(p.Root, openDirectoryFlags, 0)
+	if errors.Is(err, unix.ENOENT) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("opening the directory %s: %w", texts.Quoted(p.Root), err)
+	}
+
+	directory := os.NewFile(uintptr(open), p.Root)
+	reached := place{Root: p.Root}
+
+	if p.Name == "" {
+		return directory, nil
+	}
+
+	for part := range strings.SplitSeq(p.Name, "/") {
+		reached.Name = filepath.Join(reached.Name, part)
+		next, err := openBelow(directory, reached, part)
+		_ = directory.Close()
+
+		if next == nil || err != nil {
+			return nil, err
+		}
+
+		directory = next
+	}
+
+	return directory, nil
+}
+
+func openBelow(directory *os.File, reached place, part string) (*os.File, error) {
+	open, err := unix.Openat(int(directory.Fd()), part, openDirectoryFlags|unix.O_NOFOLLOW, 0)
+
+	switch {
+	case err == nil:
+		return os.NewFile(uintptr(open), reached.path()), nil
+	case errors.Is(err, unix.ENOENT):
+		return nil, nil
+	case !errors.Is(err, unix.ENOTDIR) && !errors.Is(err, unix.ELOOP):
+		return nil, fmt.Errorf("opening %s: %w", reached, err)
+	}
+
+	var facts unix.Stat_t
+	if err := unix.Fstatat(int(directory.Fd()), part, &facts, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return nil, fmt.Errorf("inspecting %s: %w", reached, err)
+	}
+
+	return nil, inTheWay(reached, kindOf(uint32(facts.Mode)), "directory")
+}
+
+func openParent(p place) (*os.File, error) {
+	directory, err := openDirectory(p.directory())
+	if err == nil && directory == nil {
+		return nil, fmt.Errorf("%s does not exist", p.directory())
+	}
+
+	return directory, err
+}
+
+func look(p place) (found, error) {
+	directory, err := openDirectory(p.directory())
+	if directory == nil || err != nil {
+		return found{}, err
+	}
+
+	defer func() { _ = directory.Close() }()
+
+	var facts unix.Stat_t
+
+	err = unix.Fstatat(int(directory.Fd()), p.leaf(), &facts, unix.AT_SYMLINK_NOFOLLOW)
+	if errors.Is(err, unix.ENOENT) {
+		return found{}, nil
+	}
+
+	if err != nil {
+		return found{}, fmt.Errorf("inspecting %s: %w", p, err)
+	}
+
+	seen := found{exists: true, kind: kindOf(uint32(facts.Mode)), number: uint64(facts.Ino), owner: facts.Uid}
+	if seen.kind != "file" {
+		return seen, nil
+	}
+
+	open, err := unix.Openat(int(directory.Fd()), p.leaf(), unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return found{}, fmt.Errorf("opening %s: %w", p, err)
+	}
+
+	file := os.NewFile(uintptr(open), p.path())
+
+	defer func() { _ = file.Close() }()
+
+	content, err := io.ReadAll(file)
+	if err != nil {
+		return found{}, fmt.Errorf("reading %s: %w", p, err)
+	}
+
+	if err := unix.Fstat(open, &facts); err != nil {
+		return found{}, fmt.Errorf("inspecting %s: %w", p, err)
+	}
+
+	seen.content = &runtypes.FileContent{Mode: uint32(facts.Mode) & 0o7777, Content: content}
+
+	return seen, nil
+}

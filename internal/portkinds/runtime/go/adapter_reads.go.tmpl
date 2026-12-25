@@ -1,0 +1,33 @@
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+	"fmt"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+)
+
+type {{ .Command.Name }}Reads interface {
+{{- range .Command.Reads }}
+	{{ .Function }}(ctx context.Context, request runtypes.{{ .Kind }}) ({{ .Answers }}, error)
+{{- end }}
+}
+
+type readsOf{{ .Command.Name }} struct{ settings runtypes.{{ .Command.Name }}Settings }
+
+func New{{ .Command.Name }}Reads(settings runtypes.{{ .Command.Name }}Settings) {{ .Command.Name }}Reads {
+	return &readsOf{{ .Command.Name }}{settings: settings}
+}
+{{ $command := .Command.Name }}
+{{- range .Command.Reads }}
+func (r *readsOf{{ $command }}) {{ .Function }}(ctx context.Context, request runtypes.{{ .Kind }}) ({{ .Answers }}, error) {
+	answer, err := {{ .Body }}(ctx, {{ range .Settings }}r.settings.{{ .Parameter }}, {{ end }}request)
+	if err != nil {
+		return answer, fmt.Errorf("calling {{ .Function }}: %w", err)
+	}
+
+	return answer, nil
+}
+{{ end }}

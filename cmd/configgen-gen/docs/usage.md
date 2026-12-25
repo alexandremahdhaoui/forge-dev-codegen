@@ -39,11 +39,11 @@ Python, `HomeDir` in Go and `homeDir` in TypeScript.
 A Spec schema with no properties gives a loader with no keys. Such a loader
 still refuses every flag. A document with no Spec schema is refused.
 
-The emitters for Go, Python and TypeScript refuse the words `x-commands` and
-`x-general`. The message names the key and the word that only Rust reads.
+The emitters for Python and TypeScript refuse the words `x-commands` and
+`x-general`. The message names the key and the word.
 
 ```
-key "name" carries x-general and the go emitter has no such rule yet
+key "name" carries x-general and the python emitter has no such rule yet
 ```
 
 `description` becomes a comment above the field in Go, in Rust and in
@@ -316,8 +316,9 @@ the flag and refuses a wrong value. Only the loaders of the commands in
 a general key. The default of a general config file can only name general keys.
 When such a key has no value, the program starts without the file.
 
-Only Rust reads `x-commands`, `x-argument-of` and `x-general`.
-`hexagonal-rust` writes all three keys, so nobody writes them by hand.
+Rust and Go read `x-commands`, `x-argument-of` and `x-general`.
+`hexagonal-rust` and `hexagonal-go` write all three keys, so nobody writes them
+by hand.
 
 ## JSON
 

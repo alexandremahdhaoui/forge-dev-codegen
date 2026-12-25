@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -31,7 +30,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/reconcilers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -49,8 +48,11 @@ type Spec struct {
 	KindPorts     []portkinds.Port
 	ConcretePorts []ConcretePort
 	ToolPorts     []ToolPort
+	Reconcilers   []reconcilers.Reconciler
 	Errors        []DeclaredError
 	Login         *Login
+
+	language Language
 }
 
 type document struct {
@@ -58,24 +60,16 @@ type document struct {
 	Types       map[string]json.RawMessage `json:"types"`
 	Stores      map[string]json.RawMessage `json:"stores"`
 	Controllers map[string]json.RawMessage `json:"controllers"`
+	Reconcilers json.RawMessage            `json:"reconcilers"`
 	Errors      map[string]json.RawMessage `json:"errors"`
 	Login       json.RawMessage            `json:"login"`
 }
 
 var camelCase = regexp.MustCompile(`^[a-z][A-Za-z0-9]*$`)
 
-func Read(rootDir string) (Spec, error) {
-	doc, err := os.ReadFile(filepath.Join(rootDir, File))
-	if errors.Is(err, fs.ErrNotExist) {
-		return Spec{}, fmt.Errorf("%s has no %s, the file stands beside %s", rootDir, File, cargoFile)
-	}
+func Read(rootDir string) (Spec, error) { return Rust.Read(rootDir) }
 
-	if err != nil {
-		return Spec{}, fmt.Errorf("reading %s: %w", File, err)
-	}
-
-	return Parse(doc)
-}
+func Parse(doc []byte) (Spec, error) { return Rust.Parse(doc) }
 
 func RootOf(cellDir, parent string) (string, error) {
 	cell, err := filepath.Abs(cellDir)
@@ -112,16 +106,7 @@ func checkPlace(root, cell, parent string) error {
 	return nil
 }
 
-func Parse(doc []byte) (Spec, error) {
-	s, err := parse(doc)
-	if err != nil {
-		return Spec{}, refusal.In(refusal.Controllers, fmt.Errorf("reading %s: %w", File, err))
-	}
-
-	return s, nil
-}
-
-func parse(doc []byte) (Spec, error) {
+func (l Language) parse(doc []byte) (Spec, error) {
 	raw, err := yaml.YAMLToJSONStrict(doc)
 	if err != nil {
 		return Spec{}, fmt.Errorf("parsing the document: %w", err)
@@ -145,11 +130,21 @@ func parse(doc []byte) (Spec, error) {
 		}
 	}
 
-	if len(d.Controllers) == 0 {
+	s := Spec{language: l}
+
+	switch {
+	case d.Reconcilers != nil && l != Go:
+		return Spec{}, fmt.Errorf("reconcilers: only a Go program has reconcilers, because no generator writes them in another language")
+	case d.Reconcilers != nil:
+		declared, findings := reconcilers.Check(File, doc)
+		if err := reconcilers.Refuse(doc, findings); err != nil {
+			return Spec{}, err
+		}
+
+		s.Reconcilers = declared
+	case len(d.Controllers) == 0:
 		return Spec{}, fmt.Errorf("controllers is empty, a program has at least one controller")
 	}
-
-	s := Spec{}
 
 	for _, read := range []func(document) error{
 		s.readErrors, s.readSettings, s.readTypes, s.readStores, s.readControllers, s.readLogin,

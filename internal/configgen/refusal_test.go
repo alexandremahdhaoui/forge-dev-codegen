@@ -335,7 +335,7 @@ func TestALanguageWithoutLoadersForCommandsRefusesTheKeysOfCommandsByName(t *tes
 	const general = "addr:\n  type: string\n  x-general: true"
 
 	for _, language := range languages {
-		if language == configgen.LangRust {
+		if language == configgen.LangRust || language == configgen.LangGo {
 			continue
 		}
 

@@ -1,0 +1,45 @@
+{{ .Header }}
+
+package {{ .Package }}
+{{ $shows := false }}{{ range .Errors }}{{ if .Shown }}{{ $shows = true }}{{ end }}{{ end }}
+import (
+	"errors"
+{{- if $shows }}
+	"fmt"
+
+	{{ quote .Texts }}
+{{- end }}
+)
+
+type ErrorKind string
+
+const (
+{{- range .Kinds }}
+	ErrorKind{{ . }} ErrorKind = {{ quote . }}
+{{- end }}
+)
+
+type Error struct {
+	Kind    ErrorKind
+	Message string
+}
+
+func (e *Error) Error() string { return e.Message }
+
+func KindOf(err error) ErrorKind {
+	var declared *Error
+	if errors.As(err, &declared) {
+		return declared.Kind
+	}
+
+	return ErrorKindRuntime
+}
+{{ range .Errors }}
+func {{ .Function }}({{ range $i, $name := .Arguments }}{{ if $i }}, {{ end }}{{ $name }}{{ end }}{{ if .Arguments }} any{{ end }}) error {
+{{- if .Shown }}
+	return &Error{Kind: ErrorKind{{ .Kind }}, Message: fmt.Sprintf({{ quote .Format }}{{ range .Shown }}, texts.Escape(fmt.Sprint({{ . }})){{ end }})}
+{{- else }}
+	return &Error{Kind: ErrorKind{{ .Kind }}, Message: {{ quote .Format }}}
+{{- end }}
+}
+{{ end }}

@@ -36,6 +36,9 @@ const (
 	TypesDirectory      = "src/types"
 	UtilDirectory       = "src/util"
 
+	CommandsOfRust = DriverDirectory + "/cli"
+	CommandsOfGo   = goDrivers + "/clidriver"
+
 	AnyName = "NAME"
 )
 
@@ -46,7 +49,7 @@ var Directories = []Directory{
 	{Path: ConfigDirectory, Holds: "the generated config loader"},
 	{Path: ControllerDirectory, Holds: "the controllers of controllers.yaml"},
 	{Path: DriverDirectory, Holds: "one directory for each driver"},
-	{Path: DriverDirectory + "/cli", Holds: "the commands of a program"},
+	{Path: CommandsOfRust, Holds: "the commands of a program"},
 	{Path: DriverDirectory + "/grpc", Holds: "a gRPC server"},
 	{Path: DriverDirectory + "/lsp", Holds: "a language server"},
 	{Path: DriverDirectory + "/rest", Holds: "a REST server"},
@@ -62,7 +65,7 @@ var Directories = []Directory{
 var SpecFiles = []string{
 	"controllers.yaml",
 	"wiring.yaml",
-	DriverDirectory + "/cli/cli.yaml",
+	CommandsOfRust + "/cli.yaml",
 	DriverDirectory + "/lsp/lsp.yaml",
 	DriverDirectory + "/timer/timers.yaml",
 	DriverDirectory + "/tui/tui.yaml",
@@ -126,15 +129,17 @@ func inWords(names []string) string {
 	return strings.Join(names[:last], ", ") + " and " + names[last]
 }
 
-func SpecFileFault(file string) string {
-	at := slices.IndexFunc(SpecFiles, func(place string) bool { return path.Base(place) == path.Base(file) })
-	if at == -1 || SpecFiles[at] == file {
+func SpecFileFault(file string) string { return faultOfASpecFile(file, SpecFiles, "Cargo.toml") }
+
+func faultOfASpecFile(file string, places []string, manifest string) string {
+	at := slices.IndexFunc(places, func(place string) bool { return path.Base(place) == path.Base(file) })
+	if at == -1 || places[at] == file {
 		return ""
 	}
 
-	place := SpecFiles[at]
+	place := places[at]
 	if path.Dir(place) == "." {
-		place += " beside Cargo.toml"
+		place += " beside " + manifest
 	}
 
 	return fmt.Sprintf("%s is in the wrong place, move the file to %s", file, place)

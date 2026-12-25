@@ -1,0 +1,133 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+settings:
+  editorProgram:
+    type: string
+    format: program
+    default: cat
+    description: Program that opens a note
+  engineDir:
+    type: string
+    format: directory
+    default: "{homeDir}"
+    description: Directory in which an engine starts
+  noteDir:
+    type: string
+    format: directory
+    default: "{homeDir}/notes"
+    description: Directory that holds the notes
+types:
+  Answer:
+    text: string
+  Draft:
+    importance: integer
+    labels:
+      map: string
+    mood: Mood
+    pin:
+      type: string
+      x-secret: true
+    remindAfter: integer
+    tags:
+      list: string
+    text: string
+    title: string
+  Line:
+    line: integer
+    text: string
+  Mood:
+    enum:
+      - calm
+      - very-loud
+  Note:
+    byMood:
+      map: Mood
+    hint:
+      optional: string
+    importance: integer
+    mood: Mood
+    pin:
+      type: string
+      x-secret: true
+    related:
+      list: Title
+    tags:
+      list: string
+    title: string
+    writtenAt: string
+  Question:
+    engine: string
+    title: string
+  Title:
+    title: string
+controllers:
+  Mail:
+    ports:
+      - kind: callEngineTool
+        spec:
+          directory: engineDir
+    methods:
+      ask:
+        input: Question
+        answer: Answer
+  Note:
+    ports:
+      - kind: readFile
+        spec:
+          directory: noteDir
+      - kind: writeFile
+        spec:
+          directory: noteDir
+      - kind: runProgram
+        spec:
+          program: editorProgram
+      - kind: runConcreteFunctions
+        name: Clock
+        adapters:
+          - fixed
+          - system
+        spec:
+          fixed:
+            config:
+              time:
+                type: string
+                default: "2026-01-02T03:04:05Z"
+                description: Time that the clock always shows
+          methods:
+            - name: now
+              answers: string
+          system:
+            target: linux
+    methods:
+      lines:
+        input: Title
+        answer:
+          list: Line
+      open:
+        input: Title
+        changes: true
+      show:
+        input: Title
+        answer: Note
+      write:
+        input: Draft
+        changes: true
+errors:
+  noteIsEmpty:
+    kind: invalid
+    message: 'the note "{title}" has no text in 100% of its lines'
+  noteIsUnknown:
+    kind: notFound
+    message: 'no note has the title "{title}"'

@@ -29,11 +29,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const (
-	AuthenticationTrait = "AuthenticationController"
-
-	language = portkinds.Rust
-)
+const AuthenticationTrait = "AuthenticationController"
 
 var methodsOfRust = []string{"asRef", "clone", "drop", "into", "new", "toOwned", "tryInto"}
 
@@ -129,7 +125,7 @@ func (s *Spec) Functions(tool string) (portkinds.CommandPorts, error) {
 		cell.Commands = append(cell.Commands, portkinds.Command{Name: c.Name, Ports: c.Functions})
 	}
 
-	return kinds.ResolveCommands(language, cell)
+	return kinds.ResolveCommands(string(s.language), cell)
 }
 
 func (s *Spec) readControllers(d document) error {
@@ -168,13 +164,13 @@ func (s *Spec) readControllers(d document) error {
 		}
 
 		if _, known := kinds.Kind(kind); !known && kind != "" {
-			names := append(kinds.Names(), ConcreteKind, ToolKind)
+			names := append(kinds.WrittenIn(string(s.language)).Names(), ConcreteKind, ToolKind)
 			slices.Sort(names)
 
 			return fmt.Errorf("port %q is of kind %q, the kinds are %s", name, kind, list(names))
 		}
 
-		port, err := kinds.Resolve(language, declared[name], s.settingsForPorts(), schemas)
+		port, err := kinds.Resolve(string(s.language), declared[name], s.settingsForPorts(), schemas)
 		if err != nil {
 			return err
 		}
@@ -211,7 +207,7 @@ func (s *Spec) controllerOf(name string, raw json.RawMessage, kinds portkinds.Ta
 		}
 	}
 
-	use, err := kinds.UseOf(language, c.Functions, s.settingsForPorts())
+	use, err := kinds.UseOf(string(s.language), c.Functions, s.settingsForPorts())
 	if err != nil {
 		return Controller{}, err
 	}

@@ -39,6 +39,8 @@ const (
 var (
 	commandName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
+	errToolWithChanges = errors.New("it carries tool and shows a list of changes, and an agent cannot answer the question behind the list, remove tool")
+
 	reservedCommands = map[string]string{
 		"serve": "hexagonal-rust adds it to every tool with a server",
 		"help":  "every tool has the flag --help",
@@ -58,6 +60,7 @@ type declaredCommand struct {
 	Print       string   `json:"print"`
 	ExitCode    *int     `json:"exitCodeWhenPrinted"`
 	Preview     string   `json:"preview"`
+	Tool        bool     `json:"tool"`
 
 	Formatting json.RawMessage `json:"formatting"`
 }
@@ -74,6 +77,7 @@ type Command struct {
 	Line        *Line
 	ExitCode    int
 	Preview     string
+	Tool        bool
 	Formatting  *cellmanifest.Formatting
 	Formatted   []controllers.Type
 
@@ -211,6 +215,7 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 		Calls:       d.Calls,
 		Print:       d.Print,
 		Preview:     d.Preview,
+		Tool:        d.Tool,
 	}
 
 	reason, reserved := reservedCommands[name]
@@ -222,6 +227,8 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 		return c, fmt.Errorf("the name is reserved, %s", reason)
 	case d.Description == "":
 		return c, fmt.Errorf("it has no description, --help prints the description")
+	case c.Tool && d.Preview != "":
+		return c, refusal.At(errToolWithChanges, "tool")
 	}
 
 	if d.Preview != "" {
@@ -235,11 +242,11 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 	mistakes := []error{}
 
 	for i, listed := range d.Parameters {
-		mistakes = append(mistakes, refusal.At(s.checkParameter(i, listed, d), "parameters", i))
+		mistakes = append(mistakes, refusal.At(s.checkSecret(c, listed), "parameters", i), refusal.At(s.checkParameter(i, listed, d), "parameters", i))
 	}
 
-	for i := range d.Arguments {
-		mistakes = append(mistakes, refusal.At(s.checkArgument(i, d), "arguments", i))
+	for i, listed := range d.Arguments {
+		mistakes = append(mistakes, refusal.At(s.checkSecret(c, listed), "arguments", i), refusal.At(s.checkArgument(i, d), "arguments", i))
 	}
 
 	if d.ExitCode != nil {
@@ -252,6 +259,14 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 	mistakes = append(mistakes, c.bind(program, d.Formatting))
 
 	return c, errors.Join(mistakes...)
+}
+
+func (s *spec) checkSecret(c Command, listed string) error {
+	if !c.Tool || s.Properties[listed]["x-secret"] != true {
+		return nil
+	}
+
+	return fmt.Errorf("it carries tool, and an agent would have to know the secret %q, remove tool or declare the secret below settings", listed)
 }
 
 func (s *spec) checkParameter(at int, listed string, d declaredCommand) error {
@@ -281,6 +296,8 @@ func (c *Command) bind(program controllers.Spec, formatting json.RawMessage) err
 	c.Controller, c.Method = controller, method
 
 	switch {
+	case c.Tool && method.Changes:
+		return refusal.At(errToolWithChanges, "tool")
 	case method.Subject:
 		return refusal.At(fmt.Errorf("%s needs a subject, and a command has no ticket", c.Calls), "calls")
 	case method.Stream != "":

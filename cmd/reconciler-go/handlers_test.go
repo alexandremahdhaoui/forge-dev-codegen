@@ -46,7 +46,7 @@ func inputOf(t *testing.T) GenerateInput {
 		t.Fatal(err)
 	}
 
-	return GenerateInput{Name: "parking", Kind: "reconciler", Language: "go", WiringSpec: document, SrcDir: filepath.Join(root, "internal", "controller", "parkingcontroller")}
+	return GenerateInput{Name: "parking", Kind: "reconciler", Language: "go", WiringSpec: document, SrcDir: filepath.Join(root, "internal", "controller", "reconcilercontroller")}
 }
 
 func TestTheEngineAnswersTheFilesOfTheCell(t *testing.T) {
@@ -164,7 +164,7 @@ reconcilers:
 		want           []string
 	}{
 		"a misspelled first key": {"reconciler:\n  - name: Parking\n", "", []string{
-			`wiring:1: the key reconciler is unknown here. Repair: use one of reconcilers`,
+			`wiring:1: the key reconciler is unknown here. Repair: use one of controllers, errors, login, reconcilers, settings, stores, types`,
 		}},
 		"a program without Kubernetes": {wrongProgram, "", []string{
 			`wiring:4: the key watch is unknown here. Repair: use one of object, name, watches, manages`,

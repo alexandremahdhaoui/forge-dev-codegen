@@ -23,6 +23,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -82,6 +83,12 @@ func generate(doc []byte, opts Options) ([]File, error) {
 	declared, tool, err := commands.OfCell(doc, opts.Tool, opts.Description, program)
 	if err != nil {
 		return nil, fmt.Errorf("reading the commands: %w", err)
+	}
+
+	for _, c := range declared {
+		if c.Tool {
+			return nil, refusal.At(fmt.Errorf("command %q: it carries tool, and cli-rust-clap writes no tool for agents, remove tool", c.Name), "commands", c.Name, "tool")
+		}
 	}
 
 	return emit(viewOf(declared, program), layout.Cell, tool)

@@ -17,37 +17,29 @@ package reconcilergo
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/reconcilers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 const (
-	moduleFile       = "go.mod"
 	definitionsPlace = "config/crd"
 	namespaced       = "Namespaced"
 )
 
-var cellPlace = regexp.MustCompile(`^(.*)/internal/controller/([a-z][a-z0-9]*)controller$`)
-
-type cell struct{ root, name string }
-
-func (c cell) controllerPackage() string { return c.name + "controller" }
-
-func (c cell) directory() string { return "internal/controller/" + c.controllerPackage() }
-
-func (c cell) typesPackage() string { return c.name + "types" }
-
-type ownKind struct {
+type OwnKind struct {
 	Kind    string
 	Group   string
 	Version string
 	Plural  string
 }
+
+func (k OwnKind) TypesPackage() string { return k.Version + "types" }
 
 type childKind struct {
 	Kind        string
@@ -79,37 +71,24 @@ type definition struct {
 
 type definitions []definition
 
-func cellOf(srcDir string) (cell, error) {
-	directory, err := filepath.Abs(srcDir)
+func OwnKinds(root string, declared []reconcilers.Reconciler) ([]OwnKind, error) {
+	all, err := definitionsOf(root)
 	if err != nil {
-		return cell{}, fmt.Errorf("finding the root of the cell %q: %w", srcDir, err)
+		return nil, err
 	}
 
-	place := cellPlace.FindStringSubmatch(filepath.ToSlash(directory))
-	if place == nil {
-		return cell{}, fmt.Errorf("this generator fills the directory internal/controller/NAMEcontroller of a program and not %s", srcDir)
-	}
+	kinds, mistakes := make([]OwnKind, 0, len(declared)), []error{}
 
-	return cell{root: filepath.FromSlash(place[1]), name: place[2]}, nil
-}
-
-func moduleOf(root string) (string, error) {
-	content, err := os.ReadFile(filepath.Join(root, moduleFile))
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("%s has no %s, the file stands beside %s", root, moduleFile, specFile)
-	}
-
-	if err != nil {
-		return "", fmt.Errorf("reading %s: %w", moduleFile, err)
-	}
-
-	for line := range strings.Lines(string(content)) {
-		if words := strings.Fields(line); len(words) > 1 && words[0] == "module" {
-			return strings.Trim(words[1], `"`), nil
+	for i, r := range declared {
+		own, err := all.find(r.Object)
+		if err != nil {
+			mistakes = append(mistakes, refusal.At(err, "reconcilers", i, "object"))
 		}
+
+		kinds = append(kinds, own)
 	}
 
-	return "", fmt.Errorf("%s names no module", moduleFile)
+	return kinds, errors.Join(mistakes...)
 }
 
 func definitionFiles(root string) ([]string, error) {
@@ -121,7 +100,7 @@ func definitionFiles(root string) ([]string, error) {
 	return files, nil
 }
 
-func ownKinds(root string) (definitions, error) {
+func definitionsOf(root string) (definitions, error) {
 	files, err := definitionFiles(root)
 	if err != nil {
 		return nil, err
@@ -148,28 +127,28 @@ func ownKinds(root string) (definitions, error) {
 	return all, nil
 }
 
-func (all definitions) find(kind string) (ownKind, error) {
+func (all definitions) find(kind string) (OwnKind, error) {
 	for _, d := range all {
 		if d.Spec.Names.Kind != kind {
 			continue
 		}
 
 		if d.Spec.Scope != namespaced {
-			return ownKind{}, fmt.Errorf("the kind %s has the scope %s, and reconciler-go fills a program for the scope %s only", kind, d.Spec.Scope, namespaced)
+			return OwnKind{}, fmt.Errorf("the kind %s has the scope %s, and reconciler-go fills a program for the scope %s only", kind, d.Spec.Scope, namespaced)
 		}
 
 		if len(d.Spec.Versions) != 1 {
-			return ownKind{}, fmt.Errorf("the kind %s has %d versions, and the types of a cell hold one version", kind, len(d.Spec.Versions))
+			return OwnKind{}, fmt.Errorf("the kind %s has %d versions, and the types of a cell hold one version", kind, len(d.Spec.Versions))
 		}
 
 		if d.Spec.Versions[0].Subresources.Status == nil {
-			return ownKind{}, fmt.Errorf("the kind %s has no subresource status, so no run can write the condition Ready. Repair: write +kubebuilder:subresource:status above the type %s and run controller-gen", kind, kind)
+			return OwnKind{}, fmt.Errorf("the kind %s has no subresource status, so no run can write the condition Ready. Repair: write +kubebuilder:subresource:status above the type %s and run controller-gen", kind, kind)
 		}
 
-		return ownKind{Kind: kind, Group: d.Spec.Group, Version: d.Spec.Versions[0].Name, Plural: d.Spec.Names.Plural}, nil
+		return OwnKind{Kind: kind, Group: d.Spec.Group, Version: d.Spec.Versions[0].Name, Plural: d.Spec.Names.Plural}, nil
 	}
 
-	return ownKind{}, fmt.Errorf("%s holds no CustomResourceDefinition of the kind %s", definitionsPlace, kind)
+	return OwnKind{}, fmt.Errorf("%s holds no CustomResourceDefinition of the kind %s", definitionsPlace, kind)
 }
 
 func childOf(apiVersion, kind string) childKind {

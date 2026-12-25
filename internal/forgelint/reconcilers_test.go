@@ -58,7 +58,7 @@ func goProgram(t *testing.T, cell, controllers string) string {
 		"go.mod":           "module example.org/parking\n",
 		"controllers.yaml": controllers,
 
-		"internal/controller/parkingcontroller/forge-dev.yaml": cell,
+		"internal/controller/reconcilercontroller/forge-dev.yaml": cell,
 	} {
 		if content == "" {
 			continue
@@ -85,7 +85,7 @@ func TestCheckAndTheGeneratorSayTheSameAboutTheReconcilers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, refused := reconcilergo.Generate([]byte(wrongReconcilers), reconcilergo.Options{SrcDir: filepath.Join(root, "internal", "controller", "parkingcontroller")})
+	_, refused := reconcilergo.Generate([]byte(wrongReconcilers), reconcilergo.Options{Program: "parking", SrcDir: filepath.Join(root, reconcilergo.Place)})
 	if refused == nil {
 		t.Fatal("the generator accepts the wrong declaration")
 	}
@@ -110,7 +110,6 @@ func TestCheckReadsTheReconcilersOnlyInACellOfReconcilerGo(t *testing.T) {
 
 	for name, root := range map[string]string{
 		"right declaration": goProgram(t, reconcilerCell, right),
-		"another cell":      goProgram(t, "kind: hexagonal\nlanguage: rust\n", wrongReconcilers),
 		"no cell":           goProgram(t, "", wrongReconcilers),
 	} {
 		findings, err := forgelint.Check(forgelint.Options{RootDir: root})
@@ -155,13 +154,13 @@ func TestAProgramWithAReconcilerNeedsAStageThatFindsAForgottenCase(t *testing.T)
 		"the branch default is a case":    {".golangci.yaml", exhaustiveOnGeneratedCode + "  settings:\n    exhaustive:\n      default-signifies-exhaustive: true\n", "accepts the branch default in place of a forgotten case"},
 		"a file that nobody can read yet": {".golangci.yaml", "linters: [", "is no YAML"},
 
-		"generated files are an excluded path":    {".golangci.yaml", excluding("paths:\n      - zz_generated"), "exclusions.paths leaves out internal/controller/parkingcontroller/zz_generated.parking_reconciler.go with zz_generated"},
+		"generated files are an excluded path":    {".golangci.yaml", excluding("paths:\n      - zz_generated"), "exclusions.paths leaves out internal/controller/reconcilercontroller/zz_generated.parking_reconciler.go with zz_generated"},
 		"the controllers are an excluded path":    {".golangci.yaml", excluding("paths:\n      - ^internal/"), "exclusions.paths leaves out"},
 		"another path is excluded":                {".golangci.yaml", excluding("paths:\n      - ^third_party/"), ""},
 		"only another path is included":           {".golangci.yaml", excluding("paths-except:\n      - ^cmd/"), "exclusions.paths-except leaves out"},
 		"the controllers are an included path":    {".golangci.yaml", excluding("paths-except:\n      - ^internal/"), ""},
 		"a path that is no regular expression":    {".golangci.yaml", excluding("paths:\n      - '('"), "is no regular expression"},
-		"a rule for exhaustive":                   {".golangci.yaml", excluding("rules:\n      - path: zz_generated\n        linters:\n          - exhaustive"), "a rule of exclusions.rules leaves out the findings of exhaustive in internal/controller/parkingcontroller/zz_generated.parking_reconciler.go"},
+		"a rule for exhaustive":                   {".golangci.yaml", excluding("rules:\n      - path: zz_generated\n        linters:\n          - exhaustive"), "a rule of exclusions.rules leaves out the findings of exhaustive in internal/controller/reconcilercontroller/zz_generated.parking_reconciler.go"},
 		"a rule for exhaustive with a text":       {".golangci.yaml", excluding("rules:\n      - text: missing cases\n        linters:\n          - exhaustive"), "a rule of exclusions.rules"},
 		"a rule for every linter":                 {".golangci.yaml", excluding("rules:\n      - path: controller\n        text: missing"), "a rule of exclusions.rules"},
 		"a rule for all paths except one":         {".golangci.yaml", excluding("rules:\n      - path-except: ^cmd/\n        linters:\n          - exhaustive"), "a rule of exclusions.rules"},

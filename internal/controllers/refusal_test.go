@@ -32,7 +32,8 @@ func TestAMistakeIsRefusedByName(t *testing.T) {
 	)
 
 	for name, test := range map[string]struct{ at, to, want string }{
-		"an unknown block":                      {"handlers", "{}", `unknown key "handlers", the keys are controllers, errors, login, settings, stores, types`},
+		"an unknown block":                      {"handlers", "{}", `unknown key "handlers", the keys are controllers, errors, login, reconcilers, settings, stores, types`},
+		"reconcilers in a Rust program":         {"reconcilers", "- object: Website", `reconcilers: only a Go program has reconcilers, because no generator writes them in another language`},
 		"an empty block":                        {"errors", "{}", `errors is empty, leave the key out`},
 		"a setting without a description":       {"settings/noteDir/description", "", `setting "noteDir": it has no description`},
 		"a default of an unknown setting":       {"settings/noteDir/default", `"{house}/notes"`, `settings: checking the parameters: `},

@@ -156,6 +156,47 @@ func TestACaseHoldsTheDirectoryTheCommandAndTheExpectation(t *testing.T) {
 	}
 }
 
+func TestTheDefaultsOfTheStageFillEachMissingExpectation(t *testing.T) {
+	defaults := vectorcase.Defaults{Exit: 1, Stdout: "Bye\n", Stderr: "note: \n", Mode: "600"}
+	doc := strings.Replace(sample, "    stderr: \"no\\n\"\n    exit: 1\n", "    exit: 0\n", 1)
+	doc = strings.Replace(doc, "    modes:\n      noteDir/deep/b.txt: \"600\"\n", "", 1)
+
+	cases, err := defaults.Read([]byte(doc), declared(t))
+	if err != nil {
+		t.Fatalf("reading the cases: %v", err)
+	}
+
+	if first := cases[0]; first.Exit != 1 || first.Stdout != "Done\n" || first.Stderr != "note: \n" {
+		t.Errorf("the first case expects %d, %q and %q", first.Exit, first.Stdout, first.Stderr)
+	}
+
+	if second := cases[1]; second.Exit != 0 || second.Stdout != "Bye\n" || second.Stderr != "note: \n" {
+		t.Errorf("the second case expects %d, %q and %q", second.Exit, second.Stdout, second.Stderr)
+	}
+
+	for text, want := range map[string]string{
+		strings.Replace(doc, "exit: 0", "exit: 1", 1):               "expect.exit is 1, a missing key means the same, so remove it",
+		sample[:strings.Index(sample, "edit_again")]:                `with "600", a missing entry means the same, so remove it`,
+		strings.Replace(doc, "    exit: 0\n", "    exit: 256\n", 1): "expect.exit is 256, an exit code is a number from 0 to 255",
+	} {
+		if _, err := defaults.Read([]byte(text), declared(t)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got  %v\nwant %s", err, want)
+		}
+	}
+}
+
+func TestADefaultThatNoProgramCanGiveIsRefused(t *testing.T) {
+	for want, defaults := range map[string]vectorcase.Defaults{
+		"exit is 256, an exit code is a number from 0 to 255":              {Exit: 256, Mode: "644"},
+		`mode is "", a mode is three digits from 0 to 7, such as "644"`:    {},
+		`mode is "rw-", a mode is three digits from 0 to 7, such as "644"`: {Mode: "rw-"},
+	} {
+		if err := defaults.Check(); err == nil || err.Error() != want {
+			t.Errorf("got  %v\nwant %s", err, want)
+		}
+	}
+}
+
 func TestTheWordsOfARunAreReadLikeTheGeneratedParserReadsThem(t *testing.T) {
 	for name, test := range map[string]struct {
 		run   string
@@ -259,7 +300,7 @@ func TestAWordWithoutAFlagIsTheNextArgumentOfTheCommand(t *testing.T) {
 }
 
 func TestARunTakesEveryFlagOfTheGeneratedLoader(t *testing.T) {
-	tool, _, err := commandspec.ReadCell("../../demo/memo", "cli")
+	tool, _, err := commandspec.ReadCell("../../demo/memo", "src/driver/cli")
 	if err != nil {
 		t.Fatalf("reading the demo tool: %v", err)
 	}
@@ -332,7 +373,7 @@ func TestACaseThatGeneratesNothingIsRefusedByNameAndLine(t *testing.T) {
 		"no expectation":                      {refuses, "", `case "edit_again": it has no expect, expect holds what the command prints and changes`},
 		"an empty expectation":                {refuses, "  expect: {}\n", `line 20: case "edit_again": expect is empty`},
 		"an exit code that is the default":    {"exit: 1", "exit: 0", `line 22: case "edit_again": expect.exit is 0, a missing key means the same, so remove it`},
-		"an exit code that no program has":    {"exit: 1", "exit: 256", "expect.exit is 256, an exit code is a number from 1 to 255"},
+		"an exit code that no program has":    {"exit: 1", "exit: 256", "expect.exit is 256, an exit code is a number from 0 to 255"},
 		"a mode that is a number":             {`"600"`, "600", `line 15: case "edit_starts_the_editor": expect.modes holds "noteDir/deep/b.txt" with a value that is no text, so put it in quotes`},
 		"a mode that is no mode":              {`"600"`, `"rw"`, `expect.modes holds "noteDir/deep/b.txt" with "rw", a mode is three digits from 0 to 7, such as "600"`},
 		"a mode without a value":              {`"600"`, "", `expect.modes holds "noteDir/deep/b.txt" without a mode`},

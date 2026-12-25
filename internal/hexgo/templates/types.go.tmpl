@@ -1,0 +1,33 @@
+{{ .Header }}
+
+package {{ .Package }}
+{{ $secret := false }}{{ range .Types }}{{ if .HoldsSecret }}{{ $secret = true }}{{ end }}{{ end }}
+{{- if $secret }}
+import "fmt"
+{{ end }}
+{{- range $type := .Types }}
+{{- if .Values }}
+type {{ .Name }} string
+
+const (
+{{- range .Values }}
+	{{ .Name }} {{ $type.Name }} = {{ quote .Text }}
+{{- end }}
+)
+{{ else }}
+type {{ .Name }} struct {
+{{- range .Fields }}
+	{{ .Name }} {{ .Type }}{{ if .Secret }} `json:"-"`{{ end }}
+{{- end }}
+}
+{{ if .HoldsSecret }}
+func (t {{ .Name }}) Format(state fmt.State, _ rune) {
+	_, _ = fmt.Fprint(state, "{{ .Name }}{")
+{{- range $i, $field := .Fields }}
+	_, _ = fmt.Fprintf(state, "{{ if $i }} {{ end }}{{ .Name }}:%v", {{ if .Secret }}"hidden"{{ else }}t.{{ .Name }}{{ end }})
+{{- end }}
+	_, _ = fmt.Fprint(state, "}")
+}
+{{ end }}
+{{- end }}
+{{ end }}

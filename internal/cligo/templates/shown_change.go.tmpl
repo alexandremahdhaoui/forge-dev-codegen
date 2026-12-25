@@ -1,0 +1,315 @@
+{{ .Header }}
+
+package clidriver
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	{{ quote (printf "%s/internal/types/runtypes" .Module) }}
+	{{ quote (printf "%s/internal/util/texts" .Module) }}
+)
+
+const mostComparedPairs = 1_000_000
+
+type samePair struct{ old, new int }
+
+func (s *Screen) show(change runtypes.ShownChange) error {
+	lines := []string{printable(s.hide(change.Action + " " + change.Target))}
+	before, after := s.lines(change.Before), s.lines(change.After)
+	same, isExact := sameLines(before, after)
+
+	if !isExact {
+		lines = append(lines, "  the file has too many repeated lines for an exact comparison")
+	}
+
+	if s.readsASecret && change.Before != nil {
+		lines = append(lines, hiddenLines("-", len(before)-len(same))...)
+		lines = append(lines, hiddenLines("+", len(after)-len(same))...)
+	} else {
+		at := samePair{}
+
+		for _, pair := range append(slices.Clone(same), samePair{len(before), len(after)}) {
+			for _, line := range before[at.old:pair.old] {
+				lines = append(lines, "  - "+line)
+			}
+
+			for _, line := range after[at.new:pair.new] {
+				lines = append(lines, "  + "+line)
+			}
+
+			at = samePair{pair.old + 1, pair.new + 1}
+		}
+	}
+
+	if change.Before != nil && change.After != nil {
+		lines = append(lines, s.notesOf(change.Before, change.After, same)...)
+
+		if len(lines) == 1 && !slices.Equal(change.Before.Content, change.After.Content) {
+			lines = append(lines, "  the difference has no visible line")
+		}
+	}
+
+	return s.write(strings.Join(lines, "\n") + "\n")
+}
+
+func (s *Screen) notesOf(before, after *runtypes.FileContent, same []samePair) []string {
+	notes := []string{}
+	if before.Mode != after.Mode {
+		notes = append(notes, fmt.Sprintf("  the mode changes from %03o to %03o", before.Mode, after.Mode))
+	}
+
+	oldBreaks, newBreaks := s.lineBreaks(before.Content), s.lineBreaks(after.Content)
+	others := 0
+
+	for _, pair := range same {
+		if a, b := oldBreaks[pair.old], newBreaks[pair.new]; a != "" && b != "" && a != b {
+			others++
+		}
+	}
+
+	return append(notes, lineBreakNotes(before.Content, after.Content, others)...)
+}
+
+func (s *Screen) ask(ctx context.Context, count int) error {
+	changes := "these changes"
+	if count == 1 {
+		changes = "this change"
+	}
+
+	if err := s.write("Perform " + changes + "? [y/N] "); err != nil {
+		return err
+	}
+
+	type reading struct {
+		text string
+		err  error
+	}
+
+	answers := make(chan reading, 1)
+
+	go func() {
+		text, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		answers <- reading{text: text, err: err}
+	}()
+
+	var answer reading
+
+	select {
+	case <-ctx.Done():
+		return errors.New("Nothing changed: the program was stopped")
+	case answer = <-answers:
+	}
+
+	if answer.err != nil && !errors.Is(answer.err, io.EOF) {
+		return s.Explain(fmt.Errorf("Nothing changed: reading the answer: %w", answer.err))
+	}
+
+	if answer.text == "" {
+		return errors.New("Nothing changed: the question got no answer, --force skips the question")
+	}
+
+	if word := strings.ToLower(strings.TrimSpace(answer.text)); word != "y" && word != "yes" {
+		return errors.New("Nothing changed: the answer was no")
+	}
+
+	return nil
+}
+
+func printable(text string) string {
+	var shown strings.Builder
+
+	for _, letter := range text {
+		if letter != '\t' && unicode.IsControl(letter) {
+			shown.WriteString(texts.Escape(string(letter)))
+			continue
+		}
+
+		shown.WriteRune(letter)
+	}
+
+	return shown.String()
+}
+
+func (s *Screen) lines(file *runtypes.FileContent) []string {
+	switch {
+	case file == nil || len(file.Content) == 0:
+		return nil
+	case !utf8.Valid(file.Content):
+		return []string{fmt.Sprintf("%d bytes that are no text", len(file.Content))}
+	}
+
+	lines := strings.Split(strings.TrimSuffix(s.hide(string(file.Content)), "\n"), "\n")
+	for i := range lines {
+		lines[i] = printable(strings.TrimSuffix(lines[i], "\r"))
+	}
+
+	return lines
+}
+
+func (s *Screen) lineBreaks(content []byte) []string {
+	if !utf8.Valid(content) {
+		return []string{""}
+	}
+
+	breaks := []string{}
+	for line := range strings.Lines(s.hide(string(content))) {
+		breaks = append(breaks, lineEndings(line))
+	}
+
+	return breaks
+}
+
+func hiddenLines(sign string, count int) []string {
+	switch count {
+	case 0:
+		return nil
+	case 1:
+		return []string{"  " + sign + " 1 line is hidden, because the command reads a secret"}
+	default:
+		return []string{fmt.Sprintf("  %s %d lines are hidden, because the command reads a secret", sign, count)}
+	}
+}
+
+func sameLines(before, after []string) ([]samePair, bool) {
+	start := 0
+	for start < len(before) && start < len(after) && before[start] == after[start] {
+		start++
+	}
+
+	end := 0
+	for end < len(before)-start && end < len(after)-start && before[len(before)-1-end] == after[len(after)-1-end] {
+		end++
+	}
+
+	middle, isExact := longestCommonLines(before[start:len(before)-end], after[start:len(after)-end])
+	same := []samePair{}
+
+	for at := range start {
+		same = append(same, samePair{at, at})
+	}
+
+	for _, pair := range middle {
+		same = append(same, samePair{pair.old + start, pair.new + start})
+	}
+
+	for back := end; back > 0; back-- {
+		same = append(same, samePair{len(before) - back, len(after) - back})
+	}
+
+	return same, isExact
+}
+
+func longestCommonLines(before, after []string) ([]samePair, bool) {
+	type link struct {
+		samePair
+
+		earlier int
+	}
+
+	places := map[string][]int{}
+	for at := len(after) - 1; at >= 0; at-- {
+		places[after[at]] = append(places[after[at]], at)
+	}
+
+	pairs := 0
+	for _, line := range before {
+		pairs += len(places[line])
+	}
+
+	if pairs > mostComparedPairs {
+		return nil, false
+	}
+
+	links, lastOfLength := []link{}, []int{}
+
+	for old, line := range before {
+		for _, at := range places[line] {
+			length, isTaken := slices.BinarySearchFunc(lastOfLength, at, func(i, wanted int) int { return links[i].new - wanted })
+			if isTaken {
+				continue
+			}
+
+			earlier := -1
+			if length > 0 {
+				earlier = lastOfLength[length-1]
+			}
+
+			links = append(links, link{samePair: samePair{old, at}, earlier: earlier})
+
+			if length == len(lastOfLength) {
+				lastOfLength = append(lastOfLength, len(links)-1)
+			} else {
+				lastOfLength[length] = len(links) - 1
+			}
+		}
+	}
+
+	common := []samePair{}
+
+	if len(lastOfLength) > 0 {
+		for at := lastOfLength[len(lastOfLength)-1]; at != -1; at = links[at].earlier {
+			common = append(common, links[at].samePair)
+		}
+	}
+
+	slices.Reverse(common)
+
+	return common, true
+}
+
+func lineBreakNotes(before, after []byte, others int) []string {
+	if !utf8.Valid(before) || !utf8.Valid(after) {
+		return nil
+	}
+
+	notes := []string{}
+	oldEndings, newEndings := lineEndings(string(before)), lineEndings(string(after))
+
+	if oldEndings != "" && newEndings != "" {
+		switch {
+		case oldEndings != newEndings:
+			notes = append(notes, fmt.Sprintf("  the line endings change from %s to %s", oldEndings, newEndings))
+		case others == 1:
+			notes = append(notes, "  1 equal line gets another line ending")
+		case others > 1:
+			notes = append(notes, fmt.Sprintf("  %d equal lines get another line ending", others))
+		}
+	}
+
+	if len(before) > 0 && len(after) > 0 {
+		had, has := before[len(before)-1] == '\n', after[len(after)-1] == '\n'
+
+		switch {
+		case !had && has:
+			notes = append(notes, "  the last line gets a line break")
+		case had && !has:
+			notes = append(notes, "  the last line loses its line break")
+		}
+	}
+
+	return notes
+}
+
+func lineEndings(text string) string {
+	windows, all := strings.Count(text, "\r\n"), strings.Count(text, "\n")
+
+	switch {
+	case all == 0:
+		return ""
+	case all == windows:
+		return "CRLF"
+	case windows == 0:
+		return "LF"
+	default:
+		return "a mix of CRLF and LF"
+	}
+}

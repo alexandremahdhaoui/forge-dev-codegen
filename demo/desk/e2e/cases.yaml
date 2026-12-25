@@ -1,0 +1,142 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+write_creates_the_note:
+  files:
+    editorProgram: "#!/bin/sh\nexit 1\n"
+  run:
+    - write
+    - mail
+    - --clock=clock_fixed
+    - --pin=blue-key-7
+    - --text=call the bank
+  stdin: "y\n"
+  expect:
+    stdout: "create the directory {noteDir}\ncreate {noteDir}/mail.txt\n  + written: 2026-01-02T03:04:05Z\n  + mood: calm\n  + importance: 1\n  + remind: 90000\n  + pin: hidden\n  + tags: \n  + call the bank\nPerform these changes? [y/N] Done\n"
+    files:
+      noteDir/mail.txt: "written: 2026-01-02T03:04:05Z\nmood: calm\nimportance: 1\nremind: 90000\npin: blue-key-7\ntags: \ncall the bank\n"
+write_takes_every_parameter:
+  after: write_creates_the_note
+  run:
+    - write
+    - bread
+    - --clock=clock_fixed
+    - --clock-fixed-time=2026-05-06T07:08:09Z
+    - --force
+    - --importance=9
+    - --labels=color=blue
+    - --mood=very-loud
+    - --pin=blue-key-7
+    - --remind-after=2h
+    - --tags=shop
+    - --tags=food
+    - --text=buy bread
+  expect:
+    stdout: "create {noteDir}/bread.txt\n  + written: 2026-05-06T07:08:09Z\n  + mood: very-loud\n  + importance: 9\n  + remind: 7200000\n  + pin: hidden\n  + tags: shop food\n  + color=blue\n  + buy bread\nDone\n"
+    files:
+      noteDir/bread.txt: "written: 2026-05-06T07:08:09Z\nmood: very-loud\nimportance: 9\nremind: 7200000\npin: blue-key-7\ntags: shop food\ncolor=blue\nbuy bread\n"
+a_no_keeps_the_note:
+  after: write_creates_the_note
+  run:
+    - write
+    - mail
+    - --clock=clock_fixed
+    - --pin=blue-key-7
+    - --text=call the shop
+  stdin: "n\n"
+  expect:
+    exit: 1
+    stdout: "change {noteDir}/mail.txt\n  - 1 line is hidden, because the command reads a secret\n  + 1 line is hidden, because the command reads a secret\nPerform this change? [y/N] "
+    stderr: "desk: Nothing changed: the answer was no\n"
+write_refuses_a_note_without_a_text:
+  run:
+    - write
+    - mail
+    - --clock=clock_fixed
+    - --pin=blue-key-7
+  expect:
+    exit: 1
+    stderr: "desk: Nothing changed: the note \"mail\" has no text in 100% of its lines\n"
+preview_shows_the_note_and_changes_nothing:
+  run:
+    - preview
+    - mail
+    - --clock=clock_fixed
+    - --pin=blue-key-7
+    - --text=call the bank
+  expect:
+    stdout: "create the directory {noteDir}\ncreate {noteDir}/mail.txt\n  + written: 2026-01-02T03:04:05Z\n  + mood: calm\n  + importance: 1\n  + remind: 90000\n  + pin: hidden\n  + tags: \n  + call the bank\n"
+show_prints_the_facts_of_a_note:
+  files:
+    editorProgram: "#!/bin/sh\nexit 1\n"
+    noteDir/mail.txt: "mood: very-loud\nimportance: 4\ncall the bank\n"
+  run:
+    - show
+    - mail
+  expect:
+    stdout: "mail is very-loud with 4\n"
+show_refuses_an_unknown_note:
+  run:
+    - show
+    - mail
+  expect:
+    exit: 1
+    stderr: "desk: running show: no note has the title \"mail\"\n"
+lines_prints_each_line_and_ends_with_its_own_exit_code:
+  files:
+    editorProgram: "#!/bin/sh\nexit 1\n"
+    noteDir/mail.txt: "mood: calm\ncall the bank\n"
+  run:
+    - lines
+    - mail
+  expect:
+    exit: 3
+    stdout: "1: mood: calm\n2: call the bank\n"
+open_starts_the_editor_with_the_note:
+  files:
+    editorProgram: "#!/bin/sh\necho \"the editor opens $2 of $DESK_NOTE\"\n"
+    noteDir/mail.txt: "mood: calm\n"
+  run:
+    - open
+    - mail
+    - --force
+  expect:
+    stdout: "start {editorProgram} -n notes/mail.txt, with the variables DESK_NOTE\nthe editor opens notes/mail.txt of mail\nDone\n"
+ask_prints_the_answer_of_an_engine:
+  files:
+    engine: |
+      #!/bin/sh
+      [ "$1" = --mcp ] || exit 4
+      read -r place < place.txt
+      while read -r line; do
+        id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+        case "$line" in
+          *'"method":"initialize"'*)
+            answer='"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"engine","version":"1"}}'
+            ;;
+          *'"name":"show"'*'"title":"mail"'* | *'"title":"mail"'*'"name":"show"'*)
+            answer='"result":{"content":[{"type":"text","text":"mail comes from '"$place"'"}]}'
+            ;;
+          *)
+            answer='"error":{"code":-32601,"message":"unknown method"}'
+            ;;
+        esac
+        [ -z "$id" ] || printf '{"jsonrpc":"2.0","id":%s,%s}\n' "$id" "$answer"
+      done
+    engineDir/place.txt: "the engine\n"
+  run:
+    - ask
+    - mail
+  expect:
+    stdout: "mail comes from the engine\n"

@@ -72,7 +72,7 @@ func entriesOf(baseList []byte, owners map[string][]string) ([]entry, error) {
 	}
 
 	names := slices.Concat(document.Changes, document.Files, document.Owns)
-	if err := portkinds.CheckOwns(names); err != nil {
+	if err := portkinds.CheckOwns(portkinds.Rust, names); err != nil {
 		return nil, fmt.Errorf("base.yaml %w", err)
 	}
 

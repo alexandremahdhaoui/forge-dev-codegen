@@ -1,0 +1,273 @@
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+const (
+	longestPreview = 500 * time.Millisecond
+	pause          = 5 * time.Millisecond
+)
+
+type Run interface {
+	Recover(ctx context.Context) (runtypes.RunReport, error)
+	Check(ctx context.Context, changes []runtypes.Change) (CheckedRun, error)
+	Warning(ctx context.Context) string
+	Release()
+}
+
+type CheckedRun interface {
+	Show() []runtypes.ShownChange
+	Perform(ctx context.Context) (runtypes.RunReport, error)
+}
+
+type RunError struct {
+	Reason       string
+	IsUnfinished bool
+	Report       runtypes.RunReport
+	Cause        error
+}
+
+type run struct {
+	stateDir string
+	lock     *os.File
+}
+
+type checkedRun struct {
+	run *run
+{{- if .Journal }}
+	plan *plan
+{{- end }}
+{{- if .Impossibles }}
+	sends []impossible
+{{- end }}
+}
+{{ if .Impossibles }}
+type impossible interface {
+	check() error
+	show() runtypes.ShownChange
+	send(ctx context.Context, lock *os.File) error
+}
+{{ end }}
+func (e *RunError) Error() string {
+	if e.Cause == nil {
+		return e.Reason
+	}
+
+	return e.Reason + ": " + texts.Printable(e.Cause.Error())
+}
+
+func (e *RunError) Unwrap() error { return e.Cause }
+
+func refused(cause error) error { return &RunError{Reason: "refusing the changes", Cause: cause} }
+
+func stopped(cause error) error {
+	return &RunError{Reason: "the run stopped, start the command again to recover it", IsUnfinished: true, Cause: cause}
+}
+
+func New(stateDir string) Run { return &run{stateDir: stateDir} }
+
+func (r *run) takeLock(ctx context.Context) error {
+	if r.lock != nil {
+		return nil
+	}
+
+	if err := refuseARelativePath(r.stateDir); err != nil {
+		return refused(err)
+	}
+
+	if err := os.MkdirAll(r.stateDir, 0o700); err != nil {
+		return refused(fmt.Errorf("creating %s: %w", texts.Quoted(r.stateDir), err))
+	}
+
+	path := filepath.Join(r.stateDir, "lock")
+
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_RDWR, 0o600)
+	if err != nil {
+		return refused(fmt.Errorf("opening %s: %w", texts.Quoted(path), err))
+	}
+
+	if err := lockWhenNoPreviewReads(ctx, file); err != nil {
+		_ = file.Close()
+
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return &RunError{Reason: "another run is active"}
+		}
+
+		return refused(fmt.Errorf("locking %s: %w", texts.Quoted(path), err))
+	}
+
+	r.lock = file
+
+	return nil
+}
+
+func lockWhenNoPreviewReads(ctx context.Context, file *os.File) error {
+	deadline := time.Now().Add(longestPreview)
+
+	for {
+		err := unix.Flock(int(file.Fd()), unix.LOCK_EX|unix.LOCK_NB)
+		if !errors.Is(err, unix.EWOULDBLOCK) || time.Now().After(deadline) {
+			return err
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(pause):
+		}
+	}
+}
+
+func (r *run) Release() {
+	if r.lock != nil {
+		_ = r.lock.Close()
+		r.lock = nil
+	}
+}
+
+func (r *run) Recover(ctx context.Context) (runtypes.RunReport, error) {
+	if err := r.takeLock(ctx); err != nil {
+		return runtypes.RunReport{}, err
+	}
+{{ if .Journal }}
+	report, err := journal{stateDir: r.stateDir}.recover()
+	if err != nil {
+		return report, stopped(err)
+	}
+
+	return report, nil
+{{- else }}
+	return runtypes.RunReport{}, nil
+{{- end }}
+}
+
+func (r *run) Check(_ context.Context, changes []runtypes.Change) (CheckedRun, error) {
+	if err := refuseARelativePath(r.stateDir); err != nil {
+		return nil, refused(err)
+	}
+
+	checked := &checkedRun{run: r{{ if .Journal }}, plan: &plan{}{{ end }}}
+
+	for _, change := range changes {
+		var err error
+
+		switch held := change.(type) {
+{{- range .Restores }}
+		case runtypes.{{ . }}Change:
+			err = plan{{ . }}(checked.plan, held)
+{{- end }}
+{{- range .Impossibles }}
+		case runtypes.{{ . }}Change:
+			send := send{{ . }}{held}
+			checked.sends = append(checked.sends, send)
+			err = send.check()
+{{- end }}
+		}
+
+		if err != nil {
+			return nil, refused(err)
+		}
+	}
+{{ if .Journal }}
+	if err := checked.plan.finish(); err != nil {
+		return nil, refused(err)
+	}
+{{ end }}
+	return checked, nil
+}
+
+func (r *run) Warning(context.Context) string {
+	if r.lock != nil {
+		return ""
+	}
+
+	if facts, err := os.Stat(r.stateDir); err != nil || !facts.IsDir() {
+		return ""
+	}
+
+	if lock, err := os.Open(filepath.Join(r.stateDir, "lock")); err == nil {
+		defer func() { _ = lock.Close() }()
+
+		if errors.Is(unix.Flock(int(lock.Fd()), unix.LOCK_SH|unix.LOCK_NB), unix.EWOULDBLOCK) {
+			return ""
+		}
+	}
+{{ if .Journal }}
+	isStopped, err := journal{stateDir: r.stateDir}.holdsAStoppedRun()
+
+	switch {
+	case err != nil:
+		return texts.Printable(err.Error())
+	case isStopped:
+		return "a run stopped before its end, and the next command that changes something recovers it"
+	}
+{{ end }}
+	return ""
+}
+
+func (c *checkedRun) Show() []runtypes.ShownChange {
+	shown := []runtypes.ShownChange{}
+{{- if .Journal }}
+	shown = append(shown, c.plan.shown...)
+{{- end }}
+{{- if .Impossibles }}
+
+	for _, send := range c.sends {
+		shown = append(shown, send.show())
+	}
+{{- end }}
+
+	return shown
+}
+
+func (c *checkedRun) Perform(ctx context.Context) (runtypes.RunReport, error) {
+	if err := c.run.takeLock(ctx); err != nil {
+		return runtypes.RunReport{}, err
+	}
+
+	report := runtypes.RunReport{}
+{{ if .Journal }}
+	held := journal{stateDir: c.run.stateDir}
+
+	isStopped, err := held.holdsAStoppedRun()
+	if err != nil {
+		return report, refused(err)
+	}
+
+	if isStopped {
+		return report, refused(errors.New("a stopped run waits for its recovery"))
+	}
+
+	if report, err = held.perform(c.plan); err != nil {
+		return report, err
+	}
+{{ end }}
+{{- if .Impossibles }}
+	for _, send := range c.sends {
+		if err := send.send(ctx, c.run.lock); err != nil {
+			shown := send.show()
+
+			return report, &RunError{
+				Reason:       fmt.Sprintf("the files are written and %s %s failed, start the command again", shown.Action, shown.Target),
+				IsUnfinished: true,
+				Report:       report,
+				Cause:        err,
+			}
+		}
+	}
+{{ end }}
+	return report, nil
+}

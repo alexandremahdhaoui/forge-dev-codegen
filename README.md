@@ -32,6 +32,7 @@ it fills, then the library that fills it.
 
 | Engine | Cell | Library |
 |---|---|---|
+| cli-go | cli x go | the standard library, and the MCP Go SDK for the tools of agents |
 | cli-go-cobra | cli x go | github.com/spf13/cobra |
 | cli-rust-clap | cli x rust | clap, thiserror |
 | cli-python-typer | cli x python | typer |
@@ -39,6 +40,7 @@ it fills, then the library that fills it.
 | rest-rust-axum | rest-api x rust | axum |
 | rest-python-fastapi | rest-api x python | fastapi |
 | rest-typescript-fastify | rest-api x typescript | fastify |
+| hexagonal-go | hexagonal x go | the standard library, golang.org/x/sys for files |
 | hexagonal-rust | hexagonal x rust | thiserror, mockall, rusqlite for a store |
 | rest-rust | rest x rust | axum for a driver, reqwest for a client |
 | grpc-rust-tonic | grpc x rust | tonic, prost, protox |
@@ -57,12 +59,17 @@ libraries to one behavior.
 vectors-rust. The stage `demo-memo-e2e` runs its end to end cases inside
 bubblewrap, so this stage needs the program `bwrap`.
 
+`demo/desk` consumes cli-go and hexagonal-go. A person and an agent call the
+same commands of this Go program.
+
 `demo/tui-rust` consumes tui-rust and hexagonal-rust. The stage `demo-tui-rust`
 runs the driver inside a terminal of the program `script` of util-linux.
 
 `demo/parking` and `demo/website` consume reconciler-go. `demo/parking` runs
-without Kubernetes. The stage `demo-website` starts the API server and the etcd
-of Kubernetes on this machine. The test downloads the archive with both programs
+without Kubernetes. `demo/website` is an operator, and hexagonal-go writes its
+main and its driver. The stage `demo-website` starts the API server and the etcd
+of Kubernetes on this machine and runs the operator against this API server. The
+test downloads the archive with both programs
 once into `~/.cache/envtest`, checks its SHA-512 digest on every run and deletes
 the unpacked programs at the end. The test needs a machine with linux/amd64 and
 the program `tar`, and it refuses another machine by name.
@@ -84,6 +91,7 @@ in any of the four languages, from one shared renderer
 | containerfile-gen | `kind: delivery` | one `zz_generated.Containerfile` per layout binary |
 | configgen-gen | the `configGenerator` of any kind | the config loader of one binary, from the Spec schema of its OpenAPI document |
 | testenv-sqlite | testenv subengine | one sqlite file for each named store of controllers.yaml, seeded from vectors, exports STORE_<UPPER>_PATH |
+| e2e-test-runner | test runner | plays the cases of `e2e/cases.yaml` with the finished program of a command line tool, each case in its own bubblewrap sandbox |
 | no-comment-lint | test runner | fails on any comment in go, rust, python or typescript. license headers and generated files exempt |
 | goldenpath-lint | test runner | fails when a file of a Go or Rust repo stands in the wrong place, one driver uses another driver, a function in src/util reaches outside, or a crate opens a way around layer-check |
 | layer-check | test runner | fails when one layer of a Rust crate uses a layer that it must not know, or when a driver or a hand written adapter file does the work of a port kind |

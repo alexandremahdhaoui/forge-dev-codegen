@@ -1,0 +1,244 @@
+# hexagonal-go
+
+`hexagonal-go` writes everything around the decisions of one Go program. A
+person writes the methods of the controllers and one file for each function of
+an adapter.
+
+The generator reads `controllers.yaml`, `wiring.yaml` and the manifest of the
+cell `internal/driver/clidriver`. The manifest is the file
+`zz_generated_cell.yaml`, in which `cli-go` lists the commands.
+
+## Cell
+
+The cell is the root of the program, the directory of `go.mod`.
+
+```yaml
+name: desk
+kind: hexagonal
+version: 0.1.0
+description: Keep notes in files
+language: go
+generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/hexagonal-go
+configGenerator:
+  engine: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/configgen-gen
+  outputDir: cmd/desk
+wiring:
+  specPath: ./wiring.yaml
+generate:
+  packageName: main
+layout:
+  cells:
+    - driver/clidriver
+```
+
+`outputDir` is the directory of main, `cmd/` with the name of the binary.
+
+| Path | Holds | Written by |
+|---|---|---|
+| `controllers.yaml` | settings, types, ports, controllers and errors | a person |
+| `wiring.yaml` | the name of the binary and the default adapter of a port | a person |
+| `internal/controller/NAMEcontroller/*.go` | the methods of the controller | a person |
+| `internal/adapter/PORTadapter/*.go` | one file for each function of an adapter | a person |
+| `internal/types/BINARYtypes` | the types and the errors | hexagonal-go |
+| `internal/types/runtypes` | the requests of the port kinds | hexagonal-go |
+| `internal/adapter/runadapter` | the adapters of the port kinds | hexagonal-go |
+| `internal/controller/changescontroller` | the list of changes | hexagonal-go |
+| `internal/util/texts` | functions that make a text safe to print | hexagonal-go |
+| `cmd/BINARY/zz_generated.main.go` | main | hexagonal-go |
+| `cmd/BINARY/zz_generated.config.go` | one config loader for each command | configgen-gen |
+
+## Controller
+
+```yaml
+types:
+  Greeting:
+    host: string
+    name: string
+  Guest:
+    name: string
+controllers:
+  Greeting:
+    ports:
+      - kind: runConcreteFunctions
+        name: Machine
+        adapters:
+          - system
+        spec:
+          methods:
+            - name: hostName
+              answers: string
+    methods:
+      greet:
+        input: Guest
+        answer: Greeting
+```
+
+The package `greetingcontroller` gets the interface `Controller`, the struct
+`controller` with the field `machine` and the function `New`. A person writes
+the method in a file of any name:
+
+```go
+func (c *controller) Greet(ctx context.Context, input hellotypes.Guest) (hellotypes.Greeting, error) {
+	host, err := c.machine.HostName(ctx)
+	if err != nil {
+		return hellotypes.Greeting{}, fmt.Errorf("naming the machine: %w", err)
+	}
+
+	return hellotypes.Greeting{Host: host, Name: input.Name}, nil
+}
+```
+
+`New` returns the interface, so a missing method does not compile.
+
+A method with `changes: true` gets the argument `changes`. The method adds each
+change to the list, and the generated code performs the list after the answer
+of the user.
+
+## Adapter
+
+The kind `runConcreteFunctions` declares the functions of an adapter. The
+adapter `system` of the port `Machine` has these files in
+`internal/adapter/machineadapter`:
+
+| File | Holds |
+|---|---|
+| `system.go` | `type system struct` |
+| `system_open.go` | `func openSystem(ctx context.Context, config SystemConfig) (*system, error)` |
+| `system_host_name.go` | `func systemHostName(ctx context.Context, adapter *system) (string, error)` |
+
+An argument `title` of a function has the name `givenTitle` in generated code, so
+no name in the YAML can meet a name of the generated code. You choose the names
+in your own files.
+
+The generator names every missing file with its signature in one refusal. An
+adapter with `target` compiles for one system. Its files start with the line
+`//go:build linux`, `//go:build darwin` or `//go:build windows`, and the adapter
+answers an error on every other system.
+
+## Port kinds
+
+A port kind is an adapter that the generator writes completely.
+
+| Kind | Setting | Does |
+|---|---|---|
+| `readFile` | `directory` | reads one file below the directory |
+| `writeFile` | `directory` | writes one file below the directory, or none after a failure |
+| `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
+| `runProgram` | `program` | starts the program after the files are written |
+| `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
+
+```yaml
+settings:
+  noteDir:
+    type: string
+    format: directory
+    default: "{homeDir}/notes"
+    description: Directory that holds the notes
+types:
+  Title:
+    title: string
+controllers:
+  Note:
+    ports:
+      - kind: readFile
+        spec:
+          directory: noteDir
+      - kind: writeFile
+        spec:
+          directory: noteDir
+    methods:
+      write:
+        input: Title
+        changes: true
+```
+
+All files of one run change together. When a run stops in the middle, the next
+command that changes something puts every file back before it starts. The program
+stops when the log of the stopped run is damaged. The error names the log and
+says what to compare before you delete the log.
+
+`runProgram` waits for the started program. Ctrl-C reaches both programs, and a
+request to end with SIGTERM goes on to the started program, so an editor has the
+time to save.
+
+`callEngineTool` takes the field `TimeLimit` in seconds with every call. An
+engine without an answer in this time gets stopped. An engine that ignores the
+request to end lives up to 10 seconds longer.
+
+`readProgramOutput` starts the program at once, and no list of changes shows the
+start. An exit code above 0 is an answer and no error. The port stops the program
+after 10 seconds or after 10000000 bytes of one output, and answers an error.
+
+`readFile`, `writeFile` and `readProgramOutput` need the library `golang.org/x/sys`, and
+`callEngineTool` needs `github.com/modelcontextprotocol/go-sdk`. Every program
+needs `gopkg.in/yaml.v3` for its config file. The generator names a missing
+library of a port kind.
+
+## Operator
+
+An operator is a program that keeps objects of Kubernetes in a wanted state. A
+program with the block `reconcilers` in `controllers.yaml` lists the cell of
+`reconciler-go` in place of the commands:
+
+```yaml
+layout:
+  cells:
+    - controller/reconcilercontroller
+```
+
+`wiring.yaml` holds only the key `binary`. The generator writes main, the config
+document and the driver `internal/driver/operatordriver`. The driver creates the
+manager, the part of the library controller-runtime that starts all reconcilers.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `healthAddr` | `0.0.0.0:8081` | address of `/healthz` and `/readyz` |
+| `leaderElection` | `false` | only one copy of the program works at a time |
+| `metricsAddr` | `0.0.0.0:8080` | address of `/metrics` |
+| `namespace` | empty | the one namespace to watch, and an empty text means all |
+
+`/readyz` answers 200 after the program holds a copy of the objects that it
+watches. The lock of the leader has the name of the binary with the ending
+`-leader`. The lock stands in the watched namespace, or in the namespace of the
+pod when the program watches all namespaces. The driver carries the access
+rights for its lock as markers `+kubebuilder:rbac`, so controller-gen has to read
+`internal/driver/operatordriver` too.
+
+The demo `demo/website` shows a complete operator.
+
+## Mocks
+
+Mocks come from mockery. The file `.mockery.yaml` stands at the root:
+
+```yaml
+all: true
+dir: internal/mocks/{{.SrcPackageName}}mock
+filename: "zz_generated.{{.InterfaceName}}.go"
+force-file-write: true
+formatter: goimports
+include-auto-generated: true
+packages:
+  example.org/desk/internal:
+    config:
+      recursive: true
+pkgname: "{{.SrcPackageName}}mock"
+template: testify
+```
+
+The line `include-auto-generated` is needed, because the interfaces of the ports
+stand in generated files. The engine `forge://go-gen-mocks` starts mockery.
+The demo `demo/desk` has tests with these mocks and the cases of its commands.
+
+## What it refuses
+
+- the blocks `stores` and `login` and the key `stream`, because no generator
+  writes a server in Go
+- commands and reconcilers in one program
+- a reconciler without Kubernetes, because its driver does not exist yet
+- the blocks `controllers`, `errors`, `settings` and `types` beside `reconcilers`,
+  because a reconciler declares no port yet
+- a port without a kind
+- a port kind without Go code
+- a file of an adapter that is missing or has another signature
+- a method or an adapter whose file name Go would read as a system or as a test
+- two names that give one name in Go

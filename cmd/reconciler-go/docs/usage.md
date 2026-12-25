@@ -11,10 +11,10 @@ Kubernetes gets reconcilers for the library controller-runtime.
 
 ## Cell
 
-The cell is a directory `internal/controller/NAMEcontroller` of the program, and
-a person chooses NAME. The generator refuses a cell in any other directory. The
-file `forge-dev.yaml` in the cell names `controllers.yaml` under
-`wiring.specPath`.
+The cell is the directory `internal/controller/reconcilercontroller` of the
+program and holds all its reconcilers. The generator refuses a cell in any other
+directory. The file `forge-dev.yaml` in the cell carries the name of the program
+and names `controllers.yaml` under `wiring.specPath`.
 
 ```yaml
 name: parking
@@ -30,11 +30,14 @@ wiring:
 | `go.mod` | the name of the Go module | a person |
 | `controllers.yaml` | the block `reconcilers` | a person |
 | `config/crd/*.yaml` | one CustomResourceDefinition for each own Kubernetes kind | controller-gen |
-| `internal/types/NAMEtypes` | every type that `controllers.yaml` names | a person |
-| `internal/controller/NAMEcontroller/*.go` | the functions of the reconcilers | a person |
-| `internal/controller/NAMEcontroller/zz_generated.*` | the reconcilers | reconciler-go |
+| `internal/types/VERSIONtypes` | the types of the own Kubernetes kinds, such as `v1alpha1types` | a person |
+| `internal/types/PROGRAMtypes` | the types of a program without Kubernetes, such as `parkingtypes` | a person |
+| `internal/controller/reconcilercontroller/*.go` | the functions of the reconcilers | a person |
+| `internal/controller/reconcilercontroller/zz_generated.*` | the reconcilers | reconciler-go |
 
-The examples below use the name `parking` or `website` for NAME.
+`hexagonal-go` writes the driver `internal/driver/operatordriver` and main for a
+program with Kubernetes. A program without Kubernetes still needs a main that a
+person writes.
 
 ## Program without Kubernetes
 
@@ -99,9 +102,9 @@ A person writes one function for each entry on the generated type
 
 | Entry | Function |
 |---|---|
-| `kind: labels` | `wantedLabels(context.Context, *websitetypes.Website) (map[string]string, error)` |
-| `object: ConfigMap` | `wantedConfigMaps(context.Context, *websitetypes.Website) ([]*applycorev1.ConfigMapApplyConfiguration, error)` |
-| `object: Deployment` | `wantedDeployments(context.Context, *websitetypes.Website) ([]*applyappsv1.DeploymentApplyConfiguration, error)` |
+| `kind: labels` | `wantedLabels(context.Context, *v1types.Website) (map[string]string, error)` |
+| `object: ConfigMap` | `wantedConfigMaps(context.Context, *v1types.Website) ([]*applycorev1.ConfigMapApplyConfiguration, error)` |
+| `object: Deployment` | `wantedDeployments(context.Context, *v1types.Website) ([]*applyappsv1.DeploymentApplyConfiguration, error)` |
 
 The generated code compares, creates, updates and deletes. One run writes at
 most one change, and the change starts the next run. The reconciler never
@@ -172,7 +175,7 @@ column, and ends with the repair. reconciler-go reports all mistakes of
 
 - an unknown key, a key written twice or a missing key
 - a kind that does not fit, such as `labels` in a program without Kubernetes
-- two reconcilers for one object, in one cell or in two cells of the program
+- two reconcilers for one object
 - both forms in one file
 - an input with the name of its reconciler
 - a child kind that stands outside of every namespace, such as `ClusterRole`

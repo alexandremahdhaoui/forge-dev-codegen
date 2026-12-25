@@ -1,0 +1,79 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+openapi: 3.0.3
+info:
+  title: e2e-test-runner Spec Schema
+  version: 0.1.0
+  description: Configuration schema for the e2e-test-runner test runner
+
+components:
+  schemas:
+    Spec:
+      type: object
+      description: One stage of end to end cases. Every key is required, so every default stands in forge.yaml.
+      required:
+        - cases
+        - binary
+        - stepLimit
+        - expect
+      properties:
+        cases:
+          type: string
+          description: The path of the cases, such as e2e/cases.yaml. The project of the tool is the directory above the directory of this file.
+        binary:
+          type: string
+          description: The path of the program that the cases start. A build step of forge.yaml builds the program before the stage.
+        stepLimit:
+          $ref: "#/components/schemas/StepLimit"
+        expect:
+          $ref: "#/components/schemas/Expect"
+    StepLimit:
+      type: object
+      description: The time that a step can take.
+      required:
+        - default
+      properties:
+        default:
+          type: string
+          description: The time for a step that names no own limit, such as 60s. A run is one step, and each entry of editor is one step.
+    Expect:
+      type: object
+      description: The result that a step must give.
+      required:
+        - default
+      properties:
+        default:
+          $ref: "#/components/schemas/Expected"
+    Expected:
+      type: object
+      description: The result of a step that leaves a key of expect out.
+      required:
+        - exit
+        - stdout
+        - stderr
+        - mode
+      properties:
+        exit:
+          type: integer
+          description: The exit code, a number from 0 to 255.
+        stdout:
+          type: string
+          description: The complete text of the standard output.
+        stderr:
+          type: string
+          description: The complete text of the standard error stream.
+        mode:
+          type: string
+          description: The mode of each file in expect.files, three digits in quotes, such as "644".

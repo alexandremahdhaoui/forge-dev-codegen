@@ -40,6 +40,7 @@ var rustTypes = map[string]rustType{
 	"optionalFile":   {Spelled: "Option<FileContent>", Declares: "FileContent", Optional: true},
 	"optionalString": {Spelled: "Option<String>", Optional: true},
 	"programOutput":  {Spelled: "ProgramOutput", Declares: "ProgramOutput"},
+	"seconds":        {Spelled: "i64"},
 	"string":         {Spelled: "String"},
 	"stringList":     {Spelled: "Vec<String>"},
 	typedDocuments:   {Spelled: "Vec<TypedDocument<" + placeOfTheSchema + ">>", Declares: "TypedDocument"},

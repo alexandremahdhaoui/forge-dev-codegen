@@ -30,7 +30,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-//go:embed runtime/rust/*.rs
+//go:embed runtime/rust/*.rs runtime/go/*.tmpl
 var runtimeFiles embed.FS
 
 const (
@@ -127,6 +127,10 @@ var toolName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 func undoValues() []string { return []string{UndoKeep, UndoRestore, UndoImpossible} }
 
 func runtimeHelpers(language string) []string {
+	if language == Go {
+		return []string{"files", "programs"}
+	}
+
 	files, _ := fs.Glob(runtimeFiles, path.Join("runtime", language, "adapter_run_*"))
 	names := []string{}
 
@@ -396,6 +400,10 @@ func (l language) checkFunctionKeys(k Kind, name string) error {
 		return fmt.Errorf("%s names states, only a kind with undo %s has them", languageFile, UndoRestore)
 	}
 
+	if name == Go {
+		return checkGoTypes(k)
+	}
+
 	for _, needed := range l.Crates[systemBody] {
 		if _, known := rustCrates[needed]; !known {
 			return fmt.Errorf("%s needs the crate %q, the known crates are %s", languageFile, needed, list(sortedKeys(rustCrates)))
@@ -407,6 +415,14 @@ func (l language) checkFunctionKeys(k Kind, name string) error {
 
 func (t Table) Functions() Table {
 	return t.where(Kind.IsFunction)
+}
+
+func (t Table) WrittenIn(language string) Table {
+	return t.where(func(kind Kind) bool {
+		_, written := kind.languages[language]
+
+		return written
+	})
 }
 
 func (t Table) ofServers() Table {
@@ -515,9 +531,9 @@ func (f portFunction) describe() string {
 }
 
 func (t Table) resolveFunction(language string, port CommandPort, parameters []Parameter) (portFunction, error) {
-	functions := t.Functions()
+	functions := t.Functions().WrittenIn(language)
 
-	kind, known := functions.Kind(port.Kind)
+	kind, known := t.Functions().Kind(port.Kind)
 	if _, ofServer := t.ofServers().Kind(port.Kind); ofServer {
 		return portFunction{}, fmt.Errorf("the kind %q belongs to a server, the kinds of a command are %s", port.Kind, list(functions.Names()))
 	}

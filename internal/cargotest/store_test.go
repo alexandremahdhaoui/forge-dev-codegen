@@ -160,10 +160,17 @@ type compiledUnit struct {
 	content  string
 	needs    []byte
 	isFailed bool
+	since    time.Time
 }
 
 func (u compiledUnit) directory() string {
 	return fmt.Sprintf("%s-%016x", u.name, u.number)
+}
+
+func (u compiledUnit) lentBy(shared *store) compiledUnit {
+	u.since = shared.compiled
+
+	return u
 }
 
 func compileInto(t *testing.T, place, area string, units ...compiledUnit) {
@@ -187,6 +194,14 @@ func compileInto(t *testing.T, place, area string, units ...compiledUnit) {
 		}
 
 		writeBelow(t, place, files)
+
+		if unit.since.IsZero() {
+			continue
+		}
+
+		if err := os.Chtimes(filepath.Join(place, fingerprint+".json"), unit.since, unit.since); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -234,8 +249,8 @@ func TestATestGetsOnlyTheUnitsThatItsCommandUsesInEachBuildDirectory(t *testing.
 	near, far := compiledUnit{name: "near", number: 1, needs: []byte{2}}, compiledUnit{name: "far", number: 2}
 	unusedNear, other := compiledUnit{name: "near", number: 3}, compiledUnit{name: "other", number: 4}
 
-	compileInto(t, place, "debug", compiledUnit{name: "sample", number: 9, needs: []byte{1}}, near, far, unusedNear, other)
-	compileInto(t, place, layer, compiledUnit{name: "sample", number: 8, needs: []byte{2}}, near, far)
+	compileInto(t, place, "debug", compiledUnit{name: "sample", number: 9, needs: []byte{1}}, near, far.lentBy(shared), unusedNear.lentBy(shared), other.lentBy(shared))
+	compileInto(t, place, layer, compiledUnit{name: "sample", number: 8, needs: []byte{2}}, near.lentBy(shared), far.lentBy(shared))
 
 	if err := shared.take(root, place, needsOf("manifests", "build")); err != nil {
 		t.Fatal(err)
@@ -295,7 +310,7 @@ func TestABuildForAnotherTargetKeepsItsUnitsAndTheUnitsOfTheHostThatTheyUse(t *t
 		}
 
 		third := t.TempDir()
-		compileInto(t, third, host, macros, compiledUnit{name: "unused", number: 3})
+		compileInto(t, third, host, macros.lentBy(shared), compiledUnit{name: "unused", number: 3}.lentBy(shared))
 		compileInto(t, third, windows, sample, near)
 
 		if err := shared.take(root, third, name); err != nil {
@@ -303,7 +318,7 @@ func TestABuildForAnotherTargetKeepsItsUnitsAndTheUnitsOfTheHostThatTheyUse(t *t
 		}
 
 		needs, known, err := shared.needsOf(name)
-		if !known || err != nil || needs.OfAFailedCommand {
+		if !known || err != nil {
 			t.Fatalf("%s: the needs of the command are unknown: %v, %v", windows, needs, err)
 		}
 
@@ -428,6 +443,42 @@ func TestACommandIsKnownOnlyWhenTheStoreHoldsEachOfItsUnits(t *testing.T) {
 	}
 }
 
+func TestAKnownCommandThatLacksLibrariesKnowsAllOfThemAfterTwoRuns(t *testing.T) {
+	t.Parallel()
+
+	shared, err := openStore(t.TempDir(), limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	name, root := needsOf("manifests", "build"), lockedCrate(t, "broken", "far", "near", "other")
+	other, near := compiledUnit{name: "other", number: 4}, compiledUnit{name: "near", number: 2, content: "one"}
+	far := compiledUnit{name: "far", number: 1, needs: []byte{2}}
+	broken := compiledUnit{name: "broken", number: 5, isFailed: true}
+
+	for _, step := range []struct {
+		name  string
+		units []compiledUnit
+		known []string
+	}{
+		{needsOf("others", "build"), []compiledUnit{{name: "sample", number: 8, needs: []byte{2}}, near}, []string{near.directory()}},
+		{name, []compiledUnit{{name: "sample", number: 9, needs: []byte{4}}, other}, []string{other.directory()}},
+		{name, []compiledUnit{{name: "sample", number: 9, needs: []byte{1}}, far, broken, {name: "near", number: 2, content: "two"}, other.lentBy(shared)}, []string{near.directory(), other.directory()}},
+		{name, []compiledUnit{{name: "sample", number: 9, needs: []byte{1}}, far, broken, near.lentBy(shared), other.lentBy(shared)}, []string{far.directory(), near.directory(), other.directory()}},
+	} {
+		place := t.TempDir()
+		compileInto(t, place, "debug", step.units...)
+
+		if err := shared.take(root, place, step.name); err != nil {
+			t.Fatal(err)
+		}
+
+		if needs, _, err := shared.needsOf(step.name); err != nil || !slices.Equal(needs.Units["debug"], step.known) {
+			t.Fatalf("the command knows %v, want %v, %v", needs.Units["debug"], step.known, err)
+		}
+	}
+}
+
 func TestTheStoreNeverKeepsACrateWithoutASourceAlsoAfterItLeftTheVersions(t *testing.T) {
 	t.Parallel()
 
@@ -462,7 +513,7 @@ func TestTheStoreNeverKeepsACrateWithoutASourceAlsoAfterItLeftTheVersions(t *tes
 	}
 
 	needs, known, err := shared.needsOf(name)
-	if !known || err != nil || needs.OfAFailedCommand || !slices.Equal(needs.Units["debug"], []string{far.directory()}) {
+	if !known || err != nil || !slices.Equal(needs.Units["debug"], []string{far.directory()}) {
 		t.Errorf("the command needs %v, %v", needs, err)
 	}
 }
@@ -523,44 +574,7 @@ func TestAnErrorInAPathDependencyShowsAlsoAfterAnotherTestRenamedIt(t *testing.T
 	}
 }
 
-func TestACommandWithOneUnfinishedOrLostUnitCountsAsFailed(t *testing.T) {
-	t.Parallel()
-
-	near, far := compiledUnit{name: "near", number: 1}, compiledUnit{name: "far", number: 2}
-	finished := compiledUnit{name: "sample", number: 8, needs: []byte{2}}
-	both := []string{far.directory(), near.directory()}
-
-	for reason, units := range map[string][]compiledUnit{
-		"one of two units of the crate is unfinished": {finished, {name: "sample", number: 9, isFailed: true}},
-		"a library is unfinished":                     {finished, {name: "broken", number: 5, isFailed: true}},
-		"a unit of the crate needs a lost unit":       {finished, {name: "sample", number: 9, needs: []byte{66}}},
-	} {
-		shared, err := openStore(t.TempDir(), limit)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		name, root := needsOf("manifests", "build"), lockedCrate(t, "near", "far", "broken")
-
-		first := t.TempDir()
-		compileInto(t, first, "debug", compiledUnit{name: "sample", number: 9, isFailed: true}, near, far)
-
-		second := t.TempDir()
-		compileInto(t, second, "debug", append(units, far)...)
-
-		for _, place := range []string{first, second} {
-			if err := shared.take(root, place, name); err != nil {
-				t.Fatal(err)
-			}
-		}
-
-		if needs, _, err := shared.needsOf(name); err != nil || !needs.OfAFailedCommand || !slices.Equal(needs.Units["debug"], both) {
-			t.Errorf("%s: the command needs %v, want %v of a failed command, %v", reason, needs, both, err)
-		}
-	}
-}
-
-func TestAFailedCommandKeepsEveryLibraryThatItGotUntilTheSameCommandEndsWell(t *testing.T) {
+func TestAFailedCommandNeedsTheLibrariesThatTheCompilerCallNamesAndTheOnesItCompiled(t *testing.T) {
 	t.Parallel()
 
 	shared, err := openStore(t.TempDir(), limit)
@@ -568,9 +582,21 @@ func TestAFailedCommandKeepsEveryLibraryThatItGotUntilTheSameCommandEndsWell(t *
 		t.Fatal(err)
 	}
 
+	const windows = "x86_64-pc-windows-gnu/debug"
+
 	name := needsOf("manifests", "build")
-	root := lockedCrate(t, "broken", "far", "near", "other")
-	near, far, other := compiledUnit{name: "near", number: 1}, compiledUnit{name: "far", number: 2}, compiledUnit{name: "other", number: 4}
+	root := lockedCrate(t, "broken", "far", "macros", "near", "other", "unused")
+	far, macros := compiledUnit{name: "far", number: 2}, compiledUnit{name: "macros", number: 3}
+	near, other := compiledUnit{name: "near", number: 1, needs: []byte{2}}, compiledUnit{name: "other", number: 4}
+	failed := compiledUnit{name: "sample", number: 9, isFailed: true}
+	lent := []compiledUnit{near.lentBy(shared), far.lentBy(shared), macros.lentBy(shared), {name: "unused", number: 7, since: shared.compiled}}
+
+	first := t.TempDir()
+	compileInto(t, first, "debug", near, far, macros, compiledUnit{name: "unused", number: 7})
+
+	if err := shared.take(root, first, needsOf("others", "build")); err != nil {
+		t.Fatal(err)
+	}
 
 	alone := t.TempDir()
 	compileInto(t, alone, "debug", compiledUnit{name: "sample", number: 9, isFailed: true})
@@ -584,19 +610,18 @@ func TestAFailedCommandKeepsEveryLibraryThatItGotUntilTheSameCommandEndsWell(t *
 	}
 
 	for _, step := range []struct {
-		name      string
-		isFailed  bool
-		libraries []compiledUnit
-		known     []string
+		name, noted string
+		units       []compiledUnit
+		known       []string
 	}{
-		{"a library fails", true, []compiledUnit{far, {name: "broken", number: 5, isFailed: true}}, nil},
-		{"the crate fails beside a crate with an old name", true, []compiledUnit{far, near, {name: "renamed", number: 7}}, []string{far.directory(), near.directory()}},
-		{"the crate fails with another library", true, []compiledUnit{far, other}, []string{far.directory(), near.directory(), other.directory()}},
-		{"the crate compiles", false, []compiledUnit{far, near, other}, []string{far.directory()}},
-		{"the crate fails again", true, []compiledUnit{far, near, other}, []string{far.directory()}},
+		{"a library fails", "", []compiledUnit{failed, {name: "broken", number: 5, isFailed: true}}, nil},
+		{"the crate fails beside a crate with an old name", "libnear-0000000000000001.rmeta\nlibrenamed-0000000000000008.rmeta\nliblost-0000000000000066.rmeta\n", []compiledUnit{failed, {name: "renamed", number: 8}}, []string{far.directory(), near.directory()}},
+		{"the crate fails after a new library", "", []compiledUnit{failed, other}, []string{far.directory(), near.directory(), other.directory()}},
+		{"the crate compiles", "", []compiledUnit{{name: "sample", number: 9, needs: []byte{2, 66}}}, []string{far.directory(), near.directory(), other.directory()}},
 	} {
 		place := t.TempDir()
-		compileInto(t, place, "debug", append(step.libraries, compiledUnit{name: "sample", number: 9, needs: []byte{2}, isFailed: step.isFailed})...)
+		compileInto(t, place, "debug", append(step.units, lent...)...)
+		writeBelow(t, place, map[string]string{filepath.Join("debug", librariesOfTheCrate): step.noted})
 
 		if err := shared.take(root, place, name); err != nil {
 			t.Fatal(err)
@@ -610,6 +635,20 @@ func TestAFailedCommandKeepsEveryLibraryThatItGotUntilTheSameCommandEndsWell(t *
 		if needs, err := shared.everything("manifests", "build"); err != nil || !strings.Contains(needs.Lock, `name = "sample"`) {
 			t.Fatalf("after %q the versions are gone: %v", step.name, err)
 		}
+	}
+
+	place := t.TempDir()
+	compileInto(t, place, "debug", lent...)
+	compileInto(t, place, windows, append(lent[:2:2], failed)...)
+	writeBelow(t, place, map[string]string{filepath.Join(windows, librariesOfTheCrate): "libmacros-0000000000000003.so\nlibfar-0000000000000002.rmeta\n"})
+
+	if err := shared.take(root, place, needsOf("manifests", "clippy")); err != nil {
+		t.Fatal(err)
+	}
+
+	needs, _, err := shared.needsOf(needsOf("manifests", "clippy"))
+	if want := map[string][]string{"debug": {macros.directory()}, windows: {far.directory()}}; err != nil || !maps.EqualFunc(needs.Units, want, slices.Equal) {
+		t.Fatalf("a failed build for Windows needs %v, want %v, %v", needs.Units, want, err)
 	}
 }
 
@@ -684,6 +723,99 @@ func TestTheStoreStartsEmptyAgainAfterItPassedItsLimit(t *testing.T) {
 	if _, err := os.Stat(unit); !os.IsNotExist(err) {
 		t.Fatalf("a store above its limit keeps a library: %v", err)
 	}
+}
+
+func TestTheFinishedProgramsStandOnTheDiskOfTheStoreAndLiveAsLongAsTheirCrate(t *testing.T) {
+	t.Parallel()
+
+	shared, err := openStore(t.TempDir(), limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	root, next := filepath.Join(t.TempDir(), "crate"), t.TempDir()
+	writeBelow(t, root, map[string]string{"src/lib.rs": library})
+
+	program := filepath.Join(root, "target", "program")
+
+	for _, crate := range []string{root, root, next} {
+		if err := shared.finishProgramsOf(crate); err != nil {
+			t.Fatal(err)
+		}
+
+		if crate == root {
+			writeBelow(t, root, map[string]string{"target/program": "built"})
+		}
+	}
+
+	finished, err := filepath.EvalSymlinks(program)
+	if err != nil || filepath.Dir(filepath.Dir(finished)) != shared.directory {
+		t.Fatalf("cargo finishes the program as %q, want a place below %q: %v", finished, shared.directory, err)
+	}
+
+	if err := errors.Join(os.RemoveAll(root), shared.finishProgramsOf(t.TempDir())); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(finished); !os.IsNotExist(err) {
+		t.Errorf("%s stays after its crate is gone: %v", finished, err)
+	}
+
+	other := t.TempDir()
+	writeBelow(t, other, map[string]string{"target/program": "old"})
+
+	if err := shared.finishProgramsOf(other); err != nil {
+		t.Fatalf("a crate that already has finished programs: %v", err)
+	}
+
+	if content, err := os.ReadFile(filepath.Join(other, "target", "program")); err != nil || string(content) != "old" {
+		t.Errorf("the programs of a crate are gone: %q, %v", content, err)
+	}
+
+	lost := t.TempDir()
+	if err := os.Symlink(filepath.Join(lost, "missing"), filepath.Join(lost, "target")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := shared.finishProgramsOf(lost); err == nil || !strings.Contains(err.Error(), "leads to a missing directory") {
+		t.Errorf("a link to a missing directory passes: %v", err)
+	}
+}
+
+func TestASecondTestUsesAndRebuildsTheProgramThatTheFirstTestBuilt(t *testing.T) {
+	t.Parallel()
+
+	root := crateWith(t, "", library)
+	writeBelow(t, root, map[string]string{"src/main.rs": "fn main() {\n    println!(\"{}\", sample::answer());\n}\n"})
+
+	run := func(t *testing.T) {
+		t.Helper()
+
+		if out, err := exec.Command(filepath.Join(root, "target", "debug", "sample")).CombinedOutput(); err != nil || string(out) != "42\n" {
+			t.Fatalf("the program prints %q and ends with %v", out, err)
+		}
+	}
+
+	for _, name := range []string{"the first test", "the second test"} {
+		t.Run(name, func(t *testing.T) {
+			if name == "the second test" {
+				run(t)
+			}
+
+			ShareLibraries(t, root, "build")
+
+			command := exec.Command("cargo", "build")
+			command.Dir = root
+
+			if out, err := command.CombinedOutput(); err != nil {
+				t.Fatalf("building the program: %v\n%s", err, out)
+			}
+
+			run(t)
+		})
+	}
+
+	run(t)
 }
 
 func TestEachCrateGetsABuildDirectoryOfItsOwnThatIsGoneAfterTheTest(t *testing.T) {

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goprogramtest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/kindkeys"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 )
@@ -34,23 +35,72 @@ func outcomeOf(t *testing.T, files fs.FS, name string) string {
 	}
 
 	kind, _ := table.Kind(name)
+	outcomes := []interface{}{}
 
-	ports, err := resolve(table, kind)
-	if err != nil {
-		return kindkeys.Refused + err.Error()
+	if _, written := table.WrittenIn(portkinds.Rust).Kind(name); written {
+		ports, err := resolve(table, kind)
+		if err != nil {
+			return kindkeys.Refused + err.Error()
+		}
+
+		rendered, err := modulesOf(ports, "sample")
+		if err != nil {
+			return kindkeys.Refused + err.Error()
+		}
+
+		outcomes = append(outcomes, rendered, ports.Crates(), ports.Command("sample"), functionCases(kind), table.Owners(portkinds.Rust))
 	}
 
-	rendered, err := modulesOf(ports, "sample")
-	if err != nil {
-		return kindkeys.Refused + err.Error()
+	if _, written := table.WrittenIn(portkinds.Go).Kind(name); written {
+		ports, err := table.ResolveCommands(portkinds.Go, cellOf(kind))
+		if err != nil {
+			return kindkeys.Refused + err.Error()
+		}
+
+		rendered, err := ports.GoFiles(portkinds.GoProgram{Header: goHeader, Module: moduleOfGo})
+		if err != nil {
+			return kindkeys.Refused + err.Error()
+		}
+
+		root := t.TempDir()
+		goprogramtest.Write(t, root, "go.mod", "module "+moduleOfGo+"\n")
+
+		missing := ""
+		if err := ports.CheckLibraries(root); err != nil {
+			missing = err.Error()
+		}
+
+		outcomes = append(outcomes, rendered, missing, ports.Command("sample"), goCases(kind), table.Owners(portkinds.Go))
 	}
 
-	outcome, err := json.Marshal([]interface{}{rendered, ports.Crates(), ports.Command("sample"), functionCases(kind), table.Owners(portkinds.Rust)})
+	outcome, err := json.Marshal(outcomes)
 	if err != nil {
 		t.Fatalf("writing the outcome of %s: %v", name, err)
 	}
 
 	return string(outcome)
+}
+
+func TestTheGoCodeOfTheCommandKindsHoldsNoCommentAndNoStepOfATest(t *testing.T) {
+	table := embeddedTable(t).WrittenIn(portkinds.Go)
+
+	ports, err := table.ResolveCommands(portkinds.Go, cellOf(kindsOf(table)...))
+	if err != nil {
+		t.Fatalf("resolving every kind of a command: %v", err)
+	}
+
+	files, err := ports.GoFiles(portkinds.GoProgram{Header: "HEADER", Module: moduleOfGo})
+	if err != nil {
+		t.Fatalf("rendering: %v", err)
+	}
+
+	for _, file := range files {
+		for _, forbidden := range []string{"//", "/*", "@step", "beforeStep", "TODO", "unsafe"} {
+			if strings.Contains(strings.ReplaceAll(file.Content, "//go:build ", ""), forbidden) {
+				t.Errorf("%s holds %q", file.Origin, forbidden)
+			}
+		}
+	}
 }
 
 func TestRemovingAnyKeyOfAnyKindFileOfACommandChangesTheGeneratedCodeOrIsRefused(t *testing.T) {
@@ -60,7 +110,7 @@ func TestRemovingAnyKeyOfAnyKindFileOfACommandChangesTheGeneratedCodeOrIsRefused
 }
 
 func TestGeneratedCodeOfTheCommandKindsHoldsNoCommentAndNoStepOfATest(t *testing.T) {
-	table := embeddedTable(t)
+	table := embeddedTable(t).WrittenIn(portkinds.Rust)
 
 	ports, err := resolve(table, kindsOf(table)...)
 	if err != nil {

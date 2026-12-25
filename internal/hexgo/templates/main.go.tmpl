@@ -1,0 +1,180 @@
+{{ .Header }}
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/signal"
+{{- if .ReadsAnyPath }}
+	"path/filepath"
+{{- end }}
+	"syscall"
+{{ range .Imports }}
+	{{ quote . }}
+{{- end }}
+)
+
+var program = clidriver.Program{
+	Name:    {{ quote .Binary }},
+	Version: {{ quote .Version }},
+	About:   {{ quote .About }},
+	Flags: []clidriver.Flag{ {{- template "flags" .Flags }} },
+	Commands: []clidriver.Command{
+{{- range .Commands }}
+		{
+			Name:      {{ quote .Name }},
+			About:     {{ quote .About }},
+			Asks:      {{ .Asks }},
+			Arguments: []clidriver.Argument{
+{{- range .Arguments }}
+				{Name: {{ quote .Name }}, Value: {{ quote .Value }}, IsRequired: {{ .Required }}, Repeats: {{ .Repeats }}, IsSecret: {{ .Secret }}, Help: {{ quote .Help }}},
+{{- end }}
+			},
+			Flags: []clidriver.Flag{ {{- template "flags" .Flags }} },
+		},
+{{- end }}
+	},
+}
+
+func main() {
+	called, code, isCommand := clidriver.Read(program, os.Args[1:])
+	if !isCommand {
+		os.Exit(code)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+
+	code, err := run(ctx, called)
+
+	stop()
+
+	if err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "{{ .Binary }}: %v\n", err)
+		code = 1
+	}
+
+	os.Exit(code)
+}
+
+func run(ctx context.Context, called clidriver.Invocation) (int, error) {
+	switch called.Command {
+{{- if .HasTools }}
+	case clidriver.ServeTools:
+		return 0, clidriver.Serve(ctx, program, tools(called.Arguments))
+{{- end }}
+{{- range .Commands }}
+	case {{ quote .Name }}:
+		return run{{ .Pascal }}(ctx, called)
+{{- end }}
+	default:
+		return 1, fmt.Errorf("running %q: {{ .Binary }} has no such command", called.Command)
+	}
+}
+{{ if .HasTools }}
+func tools(general []string) []clidriver.Tool {
+	return []clidriver.Tool{
+{{- range .Commands }}{{ if .Tool }}
+		clidriver.ToolOf{{ .Pascal }}(func(ctx context.Context, arguments []string) (any, error) {
+			driver, input, err := build{{ .Pascal }}(ctx, append(general[:len(general):len(general)], arguments...))
+			if err != nil {
+				return nil, err
+			}
+
+			return driver.Answer(ctx, input)
+		}),
+{{- end }}{{ end }}
+	}
+}
+{{ end }}
+{{- if .ReadsAnyPath }}
+type pathReader struct{ err error }
+
+func (r *pathReader) directory(parameter, path string) string {
+	absolute, err := filepath.Abs(path)
+	if path == "" {
+		err = fmt.Errorf("the path is empty")
+	}
+
+	if err != nil && r.err == nil {
+		r.err = fmt.Errorf("reading the parameter %s: %w", parameter, err)
+	}
+
+	return absolute
+}
+{{ end }}
+{{- $view := . }}
+{{- range .Commands }}
+func run{{ .Pascal }}(ctx context.Context, called clidriver.Invocation) (int, error) {
+	driver, input, err := build{{ .Pascal }}(ctx, called.Arguments)
+	if err != nil {
+		return 1, err
+	}
+{{ if .IsPreview }}
+	return 0, driver.Preview(ctx, input)
+{{- else if .Changes }}
+	return 0, driver.Perform(ctx, input, called.IsForced)
+{{- else }}
+	return driver.Run(ctx, input)
+{{- end }}
+}
+
+func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, arguments []string) (*clidriver.{{ if .Changes }}DriverOfChanges[{{ .InputType }}]{{ else }}{{ .Pascal }}Driver{{ end }}, {{ .InputType }}, error) {
+	var input {{ .InputType }}
+
+	{{ if .ReadsConfig }}config{{ else }}_{{ end }}, err := {{ .Loader }}(arguments)
+	if err != nil {
+		return nil, input, fmt.Errorf("loading the configuration: %w", err)
+	}
+
+	screen := clidriver.NewScreen({{ if .Secrets }}true{{ range .Secrets }}, {{ . }}{{ end }}{{ else }}false{{ end }})
+{{- if $view.ReadsAnyPath }}
+	paths := &pathReader{}
+{{- end }}
+{{ range $port := .Ports }}
+	var {{ .Var }} {{ .Type }}
+
+	switch config.{{ .Key }} {
+{{- range .Adapters }}
+	case {{ quote .Name }}:
+		{{ $port.Var }}, err = {{ .Package }}.New{{ .New }}(ctx, {{ .Package }}.{{ .New }}Config{ {{- template "assignments" .Fields }}})
+{{- end }}
+	default:
+		err = fmt.Errorf("the value names no adapter and is hidden, the adapters are {{ .Names }}")
+	}
+
+	if err != nil {
+		return nil, input, screen.Explain(fmt.Errorf("building {{ .Name }}: %w", err))
+	}
+{{ end }}
+{{- $settings := .Controller.Name }}
+{{- if .NeedsSettings }}
+	settings := runtypes.{{ $settings }}Settings{ {{- template "assignments" .Controller.Settings }}}
+{{- end }}
+	{{ .Controller.Var }} := {{ .Controller.Package }}.New({{ .Controller.Package }}.Ports{ {{- template "assignments" .Controller.Ports }}})
+{{- if $view.HasChanges }}
+	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
+	state := changescontroller.NewState(runs)
+{{- end }}
+{{- if .Input }}
+	input = {{ .InputType }}{ {{- template "assignments" .Input }}}
+{{- end }}
+{{- if $view.ReadsAnyPath }}
+
+	if paths.err != nil {
+		return nil, input, paths.err
+	}
+{{- end }}
+
+	return clidriver.New{{ if .Changes }}DriverOfChanges({{ .Controller.Package }}.NewChangesOf{{ .Changes }}({{ .Controller.Var }}, runs, settings), state, screen){{ else }}{{ .Pascal }}Driver({{ .Controller.Var }}, {{ if $view.HasChanges }}state, {{ end }}screen){{ end }}, input, nil
+}
+{{ end }}
+
+{{- define "assignments" }}{{ range $i, $a := . }}{{ if $i }}, {{ end }}{{ .Name }}: {{ .Value }}{{ end }}{{ end }}
+
+{{- define "flags" }}
+{{- range . }}
+				{Name: {{ quote .Name }}, Value: {{ quote .Value }}, IsSwitch: {{ .Switch }}, IsSecret: {{ .Secret }}, Help: {{ quote .Help }}},
+{{- end }}
+{{ end }}

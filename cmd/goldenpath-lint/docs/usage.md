@@ -20,6 +20,40 @@ The `go` layout checks a Go repo. The `rust` layout checks one Rust crate. The o
 
 The engine rust-check runs the same rules after each save in an editor, with the settings of this stage.
 
+## Rules for a Go program
+
+| Directory | Holds | May import |
+|---|---|---|
+| `cmd/NAME` | the generated main and config loader | every layer |
+| `internal/adapter/NAMEadapter` | a generated port and one handwritten file per function | types, util |
+| `internal/controller/NAMEcontroller` | decisions | adapter, controller, types, util |
+| `internal/driver/NAMEdriver` | the input of the program | controller, types, util |
+| `internal/types/NAMEtypes` | plain data | types, util |
+| `internal/util/NAME` | pure functions | util |
+
+A test may import every layer. Generated files follow the same directions.
+
+| Finding | Refused |
+|---|---|
+| `go-LAYER-imports-LAYER` | an import that the table above does not allow, such as `go-driver-imports-adapter` |
+| `go-import-outside-layout` | a layer that imports a handwritten package outside of the layers, the package beside `go.mod`, or a package below `testdata` |
+| `go-controller-builds-adapter`, `go-driver-builds-controller` | a constructor outside of main |
+| `go-outside-of-adapter` | a file, a process, the network, the clock or a random value outside of an adapter. Controllers, types and utils may import only the packages of the standard library that compute, such as `strings` and `encoding/json`. A driver may use the network and the terminal |
+| `go-environment` | a flag or a variable of the environment outside of the generated config loader |
+| `go-hidden-use` | an import with a dot, `unsafe`, C code and `//go:linkname` |
+| `go-interface-in-types` | an interface in the types |
+| `go-layout` | a file outside of the layers, or a package with a wrong name |
+| `go-spec-place` | `controllers.yaml` or `wiring.yaml` that is not beside `go.mod`, `cli.yaml` outside of `internal/driver/clidriver`, and `cases.yaml` outside of `e2e` |
+
+A program with `wiring.yaml` gets its main and its ports from hexagonal-go. Three
+more rules apply to such a program.
+
+| Finding | Refused |
+|---|---|
+| `go-hand-written-main` | a handwritten file in `cmd` |
+| `go-hand-written-adapter` | an adapter without a generated port |
+| `go-concrete-function` | a public function, type, variable or constant in a handwritten file of an adapter |
+
 ## Directories of a Rust crate
 
 | Directory | Holds |

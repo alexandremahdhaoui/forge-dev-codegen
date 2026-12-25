@@ -1,0 +1,29 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+)
+
+func readFile(_ context.Context, directory string, request runtypes.ReadFile) (*runtypes.FileContent, error) {
+	target, err := newPlace(directory, request.Path)
+	if err != nil {
+		return nil, err
+	}
+
+	seen, err := look(target)
+	if !seen.exists || err != nil {
+		return nil, err
+	}
+
+	if seen.content == nil {
+		return nil, inTheWay(target, seen.kind, "file")
+	}
+
+	return seen.content, nil
+}
+{{ end -}}

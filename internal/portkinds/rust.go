@@ -26,7 +26,7 @@ import (
 
 const Rust = "rust"
 
-var bodyFiles = map[string]string{Rust: "body.rs"}
+var bodyFiles = map[string]string{Go: "body.go.tmpl", Rust: "body.rs"}
 
 const (
 	scalarString = "string"

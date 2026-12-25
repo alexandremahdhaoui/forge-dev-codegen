@@ -20,12 +20,20 @@ import (
 	"slices"
 )
 
-var fullPathRe = regexp.MustCompile(`^[a-z_][a-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)+!?$`)
+type fullPath struct {
+	pattern *regexp.Regexp
+	example string
+}
 
-func CheckOwns(names []string) error {
+var fullPaths = map[string]fullPath{
+	Go:   {regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]*\.[A-Z][A-Za-z0-9]*$`), "os.WriteFile"},
+	Rust: {regexp.MustCompile(`^[a-z_][a-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)+!?$`), "std::fs::write"},
+}
+
+func CheckOwns(language string, names []string) error {
 	for i, name := range names {
-		if !fullPathRe.MatchString(name) {
-			return fmt.Errorf("owns names %q, a name is a full path such as std::fs::write", name)
+		if path := fullPaths[language]; !path.pattern.MatchString(name) {
+			return fmt.Errorf("owns names %q, a name is a full path such as %s", name, path.example)
 		}
 
 		if slices.Contains(names[:i], name) {
@@ -34,6 +42,18 @@ func CheckOwns(names []string) error {
 	}
 
 	return nil
+}
+
+func (t Table) SystemLibraries(language string) []string {
+	libraries := map[string]bool{}
+
+	for _, kind := range t.kinds {
+		for _, library := range kind.languages[language].Crates["system"] {
+			libraries[library] = true
+		}
+	}
+
+	return sortedKeys(libraries)
 }
 
 func (t Table) Owners(language string) map[string][]string {

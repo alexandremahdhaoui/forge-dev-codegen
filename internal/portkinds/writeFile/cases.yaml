@@ -29,6 +29,34 @@
           prints: "600"
         - run: "ls -A state directory/deep"
           prints: "directory/deep:\nfile\n\nstate:\nlock"
+- name: a log that no run writes stops the program and stays in its place
+  calls:
+    - given:
+        - "mkdir -m 700 directory state"
+        - |
+          printf '{"version":1,"run":"sample-tool-1","directories":[],"keeps":[],"files":[],"states":[]}' > state/run.swap
+      takes:
+        path: file
+        mode: "0600"
+        content: hello
+      refuses: "SANDBOX/state/run.swap is damaged, nothing was changed. Compare each file that the log names with your copy, then delete the log: a run never writes this text"
+      then:
+        - run: "ls directory state/run.swap"
+          prints: "state/run.swap\n\ndirectory:"
+    - given:
+        - |
+          printf '{"version":1,"run":"sample-tool-1","directories":[],"keeps":[],"files":[{"place":{"root":"%s","name":"file"}}],"states":[]}' "$PWD/directory" > state/run.swap
+        - "printf old > directory/file"
+      takes:
+        path: file
+        mode: "0600"
+        content: hello
+      refuses: "SANDBOX/state/run.swap is damaged, nothing was changed. Compare each file that the log names with your copy, then delete the log: a run never writes this text"
+      then:
+        - run: "cat directory/file"
+          prints: old
+        - run: "ls state/run.swap"
+          prints: state/run.swap
 - name: a missing directory of the setting is a part of the list
   calls:
     - takes:

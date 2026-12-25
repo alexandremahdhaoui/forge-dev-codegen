@@ -151,10 +151,10 @@ components:
 			`openapi:18: key "mood": enum value "!" gives no Rust variant name`,
 			`openapi:9: key "self": the name gives no field of a Rust struct`,
 		}},
-		"rules that only Rust has": {wrongNames, "language: go\n", []string{
-			`openapi:6: the Spec schema names x-commands and the go emitter has no such rule yet`,
-			`openapi:12: key "mood" carries x-general and the go emitter has no such rule yet`,
-			`openapi:9: key "self" carries x-general and the go emitter has no such rule yet`,
+		"rules that Python does not have": {wrongNames, "language: python\n", []string{
+			`openapi:6: the Spec schema names x-commands and the python emitter has no such rule yet`,
+			`openapi:12: key "mood" carries x-general and the python emitter has no such rule yet`,
+			`openapi:9: key "self" carries x-general and the python emitter has no such rule yet`,
 		}},
 		"the language": {oneKey, "language: cobol\n", []string{
 			`config:1: no emitter for language "cobol", the languages are go, python, rust and typescript`,

@@ -101,6 +101,24 @@ build:
       - linux/amd64
       - linux/arm64
 
+  - name: gen-cli-go
+    src: ./cmd/cli-go
+    engine: forge://forge-dev
+
+  - name: cli-go
+    src: ./cmd/cli-go
+    dest: ./build/bin
+    engine: forge://go-build
+
+  - name: gen-hexagonal-go
+    src: ./cmd/hexagonal-go
+    engine: forge://forge-dev
+
+  - name: hexagonal-go
+    src: ./cmd/hexagonal-go
+    dest: ./build/bin
+    engine: forge://go-build
+
   - name: gen-hexagonal-rust
     src: ./cmd/hexagonal-rust
     engine: forge://forge-dev
@@ -353,6 +371,15 @@ build:
       - linux/amd64
       - linux/arm64
 
+  - name: gen-e2e-test-runner
+    src: ./cmd/e2e-test-runner
+    engine: forge://forge-dev
+
+  - name: e2e-test-runner
+    src: ./cmd/e2e-test-runner
+    dest: ./build/bin
+    engine: forge://go-build
+
   - name: gen-generated-drift
     src: ./cmd/generated-drift
     engine: forge://forge-dev
@@ -483,12 +510,48 @@ build:
         - "demo/memo/target"
         - "--bins"
 
+  - name: gen-demo-desk-cli
+    src: ./demo/desk/internal/driver/clidriver
+    engine: forge://forge-dev
+
+  - name: gen-demo-desk
+    src: ./demo/desk
+    engine: forge://forge-dev
+
+  - name: gen-demo-desk-mocks
+    src: ./demo/desk
+    engine: forge://generic-builder
+    spec:
+      command: go
+      args:
+        - -C
+        - demo/desk
+        - run
+        - github.com/vektra/mockery/v3@v3.7.3
+      env:
+        GOWORK: "off"
+
+  - name: demo-desk
+    src: ./demo/desk
+    engine: forge://generic-builder
+    spec:
+      command: go
+      args:
+        - -C
+        - demo/desk
+        - build
+        - -o
+        - ../../build/demo/desk
+        - ./cmd/desk
+      env:
+        GOWORK: "off"
+
   - name: gen-demo-parking-controller
-    src: ./demo/parking/internal/controller/parkingcontroller
+    src: ./demo/parking/internal/controller/reconcilercontroller
     engine: forge://forge-dev
 
   - name: gen-demo-website-types
-    src: ./demo/website/internal/types/websitetypes
+    src: ./demo/website/internal/types/v1types
     engine: forge://generic-builder
     spec:
       command: go
@@ -499,16 +562,20 @@ build:
         - controller-gen
         - object
         - crd:headerFile=config/license.yaml
-        - paths=./internal/types/websitetypes
+        - paths=./internal/types/v1types
       env:
         GOWORK: "off"
 
   - name: gen-demo-website-controller
-    src: ./demo/website/internal/controller/websitecontroller
+    src: ./demo/website/internal/controller/reconcilercontroller
+    engine: forge://forge-dev
+
+  - name: gen-demo-website
+    src: ./demo/website
     engine: forge://forge-dev
 
   - name: gen-demo-website-role
-    src: ./demo/website/internal/controller/websitecontroller
+    src: ./demo/website/internal/controller/reconcilercontroller
     engine: forge://generic-builder
     spec:
       command: go
@@ -518,7 +585,7 @@ build:
         - tool
         - controller-gen
         - rbac:roleName=website,headerFile=config/license.yaml
-        - paths=./internal/controller/websitecontroller
+        - paths=./internal/controller/reconcilercontroller;./internal/driver/operatordriver
       env:
         GOWORK: "off"
 
@@ -665,6 +732,20 @@ test:
           --remount-ro /home --remount-ro /root --remount-ro /mnt --remount-ro /run --remount-ro /dev
           --chdir /tmp /tmp/target/examples/cases
 
+  - name: demo-lsp-rust-e2e-runner
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/e2e-test-runner
+    spec:
+      cases: demo/lsp-rust/e2e/cases.yaml
+      binary: ./demo/lsp-rust/target/debug/menu
+      stepLimit:
+        default: 60s
+      expect:
+        default:
+          exit: 0
+          stdout: ""
+          stderr: ""
+          mode: "644"
+
   - name: demo-menu-nvim
     runner: forge://generic-test-runner
     spec:
@@ -720,6 +801,71 @@ test:
           --remount-ro /home --remount-ro /root --remount-ro /mnt --remount-ro /run --remount-ro /dev
           --chdir /tmp /tmp/target/examples/cases
 
+  - name: demo-desk
+    runner: forge://generic-test-runner
+    spec:
+      command: go
+      args:
+        - -C
+        - demo/desk
+        - test
+        - -race
+        - ./...
+      env:
+        GOWORK: "off"
+
+  - name: demo-desk-goldenpath
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/goldenpath-lint
+    spec:
+      rootDir: demo/desk
+      layout: go
+
+  - name: demo-desk-lint
+    runner: forge://generic-test-runner
+    spec:
+      command: go
+      args:
+        - -C
+        - demo/desk
+        - run
+        - github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+        - run
+      env:
+        GOWORK: "off"
+
+  - name: demo-desk-forge-lint
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/forge-lint
+    spec:
+      rootDir: demo/desk
+
+  - name: demo-desk-e2e
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/e2e-test-runner
+    spec:
+      cases: demo/desk/e2e/cases.yaml
+      binary: ./build/demo/desk
+      stepLimit:
+        default: 60s
+      expect:
+        default:
+          exit: 0
+          stdout: ""
+          stderr: ""
+          mode: "644"
+
+  - name: demo-memo-e2e-runner
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/e2e-test-runner
+    spec:
+      cases: demo/memo/e2e/cases.yaml
+      binary: ./demo/memo/target/debug/memo
+      stepLimit:
+        default: 60s
+      expect:
+        default:
+          exit: 0
+          stdout: ""
+          stderr: ""
+          mode: "644"
+
   - name: demo-parking
     runner: forge://generic-test-runner
     spec:
@@ -747,7 +893,7 @@ test:
         - -C
         - demo/parking
         - run
-        - github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.6.0
+        - github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
         - run
       env:
         GOWORK: "off"
@@ -765,6 +911,12 @@ test:
       env:
         GOWORK: "off"
 
+  - name: demo-website-goldenpath
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/goldenpath-lint
+    spec:
+      rootDir: demo/website
+      layout: go
+
   - name: demo-website-lint
     runner: forge://generic-test-runner
     spec:
@@ -773,7 +925,7 @@ test:
         - -C
         - demo/website
         - run
-        - github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.6.0
+        - github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
         - run
       env:
         GOWORK: "off"
