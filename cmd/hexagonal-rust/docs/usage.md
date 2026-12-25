@@ -685,7 +685,10 @@ writes the loader from this file.
 Two owners that give the same key are refused by name. A required field of an
 adapter is required only while the configuration picks this adapter. A field with
 `secret` carries `x-secret: true`, and chart-gen reads such a value from a secret
-of Kubernetes.
+of Kubernetes. The field `addr` of a driver that listens carries
+`x-listen-protocol` with the value `TCP` or `UDP`, and chart-gen makes a port of
+the address. `info` holds the name of the binary, and the version and the
+description of `forge-dev.yaml`.
 
 ## Main
 

@@ -30,7 +30,7 @@ import (
 	document "gopkg.in/yaml.v3"
 	"sigs.k8s.io/yaml"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
@@ -44,7 +44,7 @@ var valueOfAMessage = regexp.MustCompile(`\{([A-Za-z0-9]+)\}`)
 
 type coverage struct {
 	root     string
-	tool     clirust.Declaration
+	tool     commands.Declaration
 	cases    []vectorcase.Case
 	kinds    portkinds.Table
 	findings []Finding
@@ -70,7 +70,7 @@ func CheckCases(rootDir string) ([]Finding, error) {
 	}
 
 	for _, cell := range cells {
-		tool, declared, err := clirust.ReadCell(rootDir, filepath.Base(filepath.Dir(cell)))
+		tool, declared, err := commands.ReadCell(rootDir, filepath.Base(filepath.Dir(cell)))
 		if err != nil {
 			return nil, err
 		}
@@ -99,7 +99,7 @@ func CheckCases(rootDir string) ([]Finding, error) {
 	return findings, nil
 }
 
-func casesOf(rootDir string, tool clirust.Declaration) ([]vectorcase.Case, error) {
+func casesOf(rootDir string, tool commands.Declaration) ([]vectorcase.Case, error) {
 	doc, err := os.ReadFile(filepath.Join(rootDir, vectorcase.Path))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil

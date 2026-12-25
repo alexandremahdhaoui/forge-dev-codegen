@@ -27,7 +27,7 @@ const (
 )
 
 func TestASpecKeyThatWouldGenerateNothingIsRefusedByName(t *testing.T) {
-	const properties = "unknown key %s, the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-argument-of, x-commands, x-env, x-flag, x-general, x-required-when, x-secret"
+	const properties = "unknown key %s, the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-argument-of, x-commands, x-env, x-flag, x-general, x-listen-protocol, x-required-when, x-secret"
 
 	for _, tc := range []struct {
 		name string
@@ -257,6 +257,8 @@ func TestAWrongValueInTheSpecIsRefusedByName(t *testing.T) {
 		want string
 	}{
 		{"an integer default that is no integer", "count:\n  type: integer\n  default: many", `mapping key "count": default "many" is not an integer`},
+		{"an integer default that loses a digit", "count:\n  type: integer\n  default: 9007199254740993", `mapping key "count": default 9007199254740992 can lose a digit, a whole number from 2^53 on needs quotes`},
+		{"a negative integer default that loses a digit", "count:\n  type: integer\n  default: -9007199254740993", `mapping key "count": default -9007199254740992 can lose a digit, a whole number from 2^53 on needs quotes`},
 		{"a boolean default that is no boolean", "verbose:\n  type: boolean\n  default: maybe", `mapping key "verbose": default "maybe" is not a boolean`},
 		{"a string default that YAML reads as a number", "version:\n  type: string\n  default: 1.10", `mapping key "version": default holds 1.1, which is not a string, put it in quotes`},
 		{"a duration default with no unit", "wait:\n  type: string\n  format: duration\n  default: \"5\"", `mapping key "wait": default "5" is not one number with a unit among ns, us, ms, s, m, h`},

@@ -80,6 +80,7 @@ components:
       - lsp
       - check
 info:
-  title: menu config
+  description: The demo tool menu. One program with one command and one language server.
+  title: menu
   version: 0.1.0
 openapi: 3.0.3

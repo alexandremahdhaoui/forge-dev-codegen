@@ -319,6 +319,14 @@ build:
     dest: ./build/bin
     engine: forge://go-build
 
+  - name: gen-demo-echo
+    src: ./demo/echo
+    engine: forge://forge-dev
+
+  - name: gen-demo-echo-chart
+    src: ./demo/echo/chart
+    engine: forge://forge-dev
+
   - name: gen-demo-tui-rust-tui
     src: ./demo/tui-rust/src/driver/tui
     engine: forge://forge-dev

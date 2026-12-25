@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package clirust
+package commands
 
 import (
 	"errors"
@@ -59,7 +59,7 @@ type declaredCommand struct {
 	Preview     string   `json:"preview"`
 }
 
-type command struct {
+type Command struct {
 	Name        string
 	Description string
 	Listed      []string
@@ -68,7 +68,7 @@ type command struct {
 	Controller  controllers.Controller
 	Method      controllers.Method
 	Print       string
-	Line        *lineView
+	Line        *Line
 	ExitCode    int
 	Preview     string
 
@@ -79,7 +79,7 @@ type spec struct {
 	controllers.Parameters
 
 	Tool     string
-	Commands []command
+	Commands []Command
 
 	listsAreRight bool
 }
@@ -134,10 +134,10 @@ func (s *spec) keepTheNameOf(parameter string) {
 	s.Properties[parameter] = nil
 }
 
-func (s *spec) commandNamed(name string) (command, bool) {
-	at := slices.IndexFunc(s.Commands, func(c command) bool { return c.Name == name })
+func (s *spec) commandNamed(name string) (Command, bool) {
+	at := slices.IndexFunc(s.Commands, func(c Command) bool { return c.Name == name })
 	if at == -1 {
-		return command{}, false
+		return Command{}, false
 	}
 
 	return s.Commands[at], true
@@ -180,15 +180,15 @@ func inCommand(name string, err error, path ...any) error {
 	return refusal.At(fmt.Errorf("command %q: %w", name, err), "commands", name)
 }
 
-func (s *spec) commandOf(name string, declared configgen.Entry, program controllers.Spec) (command, error) {
+func (s *spec) commandOf(name string, declared configgen.Entry, program controllers.Spec) (Command, error) {
 	var d declaredCommand
 	if err := declared.Decode(&d); err != nil {
 		s.listsAreRight = false
 
-		return command{Name: name}, err
+		return Command{Name: name}, err
 	}
 
-	c := command{
+	c := Command{
 		Name:        name,
 		Description: configgen.OneLine(d.Description),
 		Listed:      slices.Concat(d.Parameters, d.Arguments),
@@ -253,7 +253,7 @@ func (s *spec) checkParameter(at int, listed string, d declaredCommand) error {
 	return nil
 }
 
-func (c *command) bind(program controllers.Spec) error {
+func (c *Command) bind(program controllers.Spec) error {
 	if c.Calls == "" {
 		return fmt.Errorf("calls is missing, name the method that the command runs, such as calls: Controller.method")
 	}

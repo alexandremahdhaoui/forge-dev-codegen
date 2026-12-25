@@ -60,6 +60,9 @@ type Options struct {
 	Cells   []string
 	Wiring  []byte
 	OpenAPI []byte
+
+	Version     string
+	Description string
 }
 
 type File struct {
@@ -268,6 +271,8 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	p.Version, p.Description = opts.Version, opts.Description
 
 	if err := portkinds.CheckCratesOf(opts.SrcDir, "main", p.cratesOfMain()); err != nil {
 		return nil, err

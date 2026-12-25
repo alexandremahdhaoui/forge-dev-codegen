@@ -1,69 +1,125 @@
 # chart-gen
 
-chart-gen emits a Helm chart for one crate. chart-gen reads the config
-schema hexagonal-rust writes and the cell manifests, so nothing about the
-chart is spelled by hand.
+`chart-gen` writes the Helm chart of one program in Go, Rust, Python or
+TypeScript. A Helm chart is a set of templates that installs a program in
+Kubernetes. `chart-gen` reads only the OpenAPI document of the config, which is
+the same document that `configgen-gen` reads for the config loader.
 
-The chart is a cell at `<crate>/chart` with its own `forge-dev.yaml`.
+The chart is a cell with its own `forge-dev.yaml`, usually in the directory
+`chart` of the program. `name` is the name of the chart.
 
 ```yaml
-name: greeter
+name: arena
 kind: chart
 version: 0.1.0
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/chart-gen
 openapi:
-  specPath: ../zz_generated_config_spec.yaml
+  specPath: ../spec.openapi.yaml
 ```
 
-chart-gen reads the crate root `forge-dev.yaml` for the name, the version,
-the description, `layout.cells` and `wiring.specPath`. chart-gen reads the
-wiring file for the binary and `src/<cell>/zz_generated_cell.yaml` for every
-listed cell. A missing root `forge-dev.yaml`, a missing manifest or a listed
-cell with none is refused by name.
+For a Rust program `hexagonal-rust` writes the document, so `specPath` is
+`../zz_generated_config_spec.yaml`. For the other languages a person writes the
+document.
 
-chart-gen emits these files, relative to the cell.
+```yaml
+openapi: 3.0.3
+info:
+  title: arena
+  description: The game server.
+  version: 1.4.0
+components:
+  schemas:
+    Spec:
+      type: object
+      required:
+        - region
+      properties:
+        gameAddr:
+          type: string
+          default: ":7777"
+          x-listen-protocol: UDP
+        region:
+          type: string
+```
+
+| Key of the document | Meaning in the chart |
+|---|---|
+| `info.title` | name of the program, which names the container and the image. The title equals `name` in the `forge-dev.yaml` of the program, because the names of the environment variables start with this name |
+| `info.version` | version of the chart and tag of the image |
+| `info.description` | description of the chart |
+
+## Files
 
 | File | Holds |
 |---|---|
-| `Chart.yaml` | the root name and description, the root version as both `version` and `appVersion` |
-| `values.yaml` | `image.repository` set to the binary, then one key set to its default for each config key that carries no `x-secret`, plus `secret_name` when a key carries `x-secret` |
-| `templates/zz_generated_deployment.yaml` | one Deployment, one replica, one env entry per config key named by its `x-env`, one container port per enabled driver with a protocol |
-| `templates/zz_generated_service.yaml` | one Service with one port per enabled driver with a protocol. Absent when no driver carries one, and renders nothing when every such driver is off |
+| `Chart.yaml` | name, description and version |
+| `values.yaml` | `image.repository`, one entry for each setting without `x-secret`, and `secret_name` when a setting carries `x-secret` |
+| `templates/zz_generated_deployment.yaml` | one Deployment with one replica, one environment variable for each setting and one container port for each address |
+| `templates/zz_generated_service.yaml` | one Service with one port for each address. A document without an address gives no such file |
 
-The key `configFile` gets no value and no env entry, because every value of a
-container comes from an environment variable. A key with `x-general: true` that
-the command `serve` does not read, such as `homeDir`, gets none either.
+Every object carries the label `app.kubernetes.io/name` with the name of the
+chart. `chart-gen` writes `values.yaml` again at each build, so a change by hand
+in `values.yaml` is lost.
 
-A config key marked `x-secret: true` holds a secret value. The env entry
-of a secret key reads it with `valueFrom.secretKeyRef` from the Kubernetes
-Secret that `.Values.secret_name` names, under a Secret key spelled like the
-config key. `secret_name` has no default. The render fails naming
-`secret_name` while nobody sets it and an env entry that reads a secret
-key renders. A secret key gets no `values.yaml` entry
-of its own, and the chart never renders a secret value. A person writes the
-Secret into the cluster once by hand. chart-gen refuses by name a config key
-that carries `x-secret` and a default, because git holds no secret.
+## Settings
 
-A config key that carries `x-required-when` waits on a port choice. Its env
-entry renders inside a Helm `if` that compares the choice key to the adapter
-name in `equals`. While the choice names another adapter, the render never
-reads the waiting key, never renders its `secretKeyRef` and needs no
-`secret_name` for it. chart-gen refuses by name a waiting key whose choice
-the config spec does not declare.
+| Setting | Entry in `values.yaml` | Environment variable |
+|---|---|---|
+| has a default | the default | always |
+| stands in `required` | no value | always. Helm refuses a missing value by name |
+| has no default and is not required | no value | only while the entry has a value |
+| has a default that names another key, such as `{homeDir}/state` | no value | only while the entry has a value. The loader resolves the default |
+| carries `x-required-when` | the default or no value | only while the choice holds the value in `equals` |
+| carries `x-secret` | none | from the Kubernetes Secret |
 
-A container port and a service port read the text after the last colon of
-`.Values.<driver>_addr` at template time. hexagonal-rust's config key rule
-composes the key from the driver name and the field `addr`, so the chart and
-the config schema spell it one way. A driver whose key the schema lacks is
-refused by name. A port that is not an integer above zero fails the render
-naming the key. A loopback host, `127.0.0.0/8`, `localhost` or `[::1]`,
-fails the render naming the key, since nothing outside the pod reaches a
-loopback host.
+Helm refuses a value of another type and names the setting. A text such as `1.10`
+or `no` needs quotes in a values file, because YAML reads it as a number or a
+boolean. A whole number of 2^53 or more needs quotes too, also in a setting with
+`type: integer`. Helm also refuses `null` for a setting that has a default. Helm
+reads a whole number with a zero at the start, such as `0010`, as an octal number,
+so write `10`.
 
-A port renders only when `.Values.driver_<driver>` is on, in the Service and
-in the container alike, and the render never reads the addr of a driver that
-is off. The same config key rule spells that flag key. A driver whose flag key
-the schema lacks is refused by name.
+A list reaches the program as `a,b` and a map as `team=core,tier=one`. Helm
+refuses an entry with a comma, an empty entry of a list and a number without
+quotes. Helm merges a map of a user with the map in `values.yaml`.
 
-Every object carries `app.kubernetes.io/name` equal to `.Chart.Name` and
-nothing else. No ingress, no configmap, no secret, no helpers, no notes.
+Kubernetes replaces `$(NAME)` in the value of a variable. The chart writes each
+dollar sign twice, so the program reads the text of the values file unchanged.
+
+The setting with `format: config-file` never reaches the chart, because every
+value of a container comes from an environment variable. The chart of a tool with
+commands holds only the settings that the command `serve` reads.
+
+The chart writes no arguments for the container. An image whose program needs a
+command must start the program with this command, for example with the entry
+point `["arena", "serve"]`.
+
+## Ports
+
+`x-listen-protocol` marks an address on which the program listens. The value is
+`TCP` or `UDP`. The address becomes a port of the container and of the Service.
+A setting without the key gets no port.
+
+The port is the number after the last colon of the address. Helm refuses an
+address without a number above zero. Helm also refuses the hosts `localhost`,
+`[::1]` and every host that starts with `127.`, because nothing outside the pod
+reaches them.
+
+The name of the port is the name of the setting in kebab case without `Addr`
+at the end, so `gameAddr` gives `game`. Kubernetes takes at most 15 characters.
+`chart-gen` refuses a longer name, two addresses with one port name and an
+address whose default names another key.
+
+A driver of a Rust program has the address `<driver>_addr` and the switch
+`driver_<driver>`. The port of such an address exists only while the switch is
+on. The Service disappears when no port is left.
+
+## Secrets
+
+A setting with `x-secret: true` reads its value from the Kubernetes Secret that
+`secret_name` names. The key in the Secret is the name of the setting. A person
+creates the Secret in the cluster. Helm refuses a missing `secret_name` while the
+program needs a secret. A secret that is not required reaches the program only
+when `secret_name` is set and the Secret holds the key.
+
+`chart-gen` refuses a secret with a default, because git holds no secret.

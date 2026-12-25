@@ -33,6 +33,8 @@ type specProperty struct {
 	Secret       bool          `json:"x-secret,omitempty"`
 	RequiredWhen *requiredWhen `json:"x-required-when,omitempty"`
 	Commands     []string      `json:"x-commands,omitempty"`
+
+	ListenProtocol string `json:"x-listen-protocol,omitempty"`
 }
 
 type specSchema struct {
@@ -47,8 +49,9 @@ type specComponents struct {
 }
 
 type specInfo struct {
-	Title   string `json:"title"`
-	Version string `json:"version"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
+	Version     string `json:"version"`
 }
 
 type specDocument struct {
@@ -96,6 +99,8 @@ func ConfigSpec(p plan) (string, error) {
 			Secret:       key.Secret,
 			RequiredWhen: key.RequiredWhen,
 			Commands:     key.Commands,
+
+			ListenProtocol: key.ListenProtocol,
 		}
 
 		if key.Format != "" {
@@ -112,7 +117,7 @@ func ConfigSpec(p plan) (string, error) {
 
 	doc := specDocument{
 		OpenAPI: "3.0.3",
-		Info:    specInfo{Title: p.Binary + " config", Version: "0.1.0"},
+		Info:    specInfo{Title: p.Binary, Description: p.Description, Version: p.Version},
 		Components: specComponents{
 			Schemas: map[string]specSchema{
 				"Spec": {Type: "object", Required: required, Properties: properties, Commands: p.commandNames()},

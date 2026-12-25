@@ -28,7 +28,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
@@ -93,7 +93,7 @@ func modesOf(modes map[string]string) string {
 func GenerateCases(doc []byte, opts Options) (File, error) {
 	crateDir := filepath.Join(opts.SrcDir, "..")
 
-	tool, declared, err := clirust.ReadCell(crateDir, commandCell)
+	tool, declared, err := commands.ReadCell(crateDir, commandCell)
 	if err != nil {
 		return File{}, refusal.InAnotherFile(err)
 	}
@@ -164,7 +164,7 @@ func checkPathOfTheCases(srcDir string) error {
 	return refusal.In(refusal.Config, fmt.Errorf("reading the cases: wiring.specPath names %s, and the coverage linter reads only %s, so name this file", config.Wiring.SpecPath, vectorcase.Path), "wiring", "specPath")
 }
 
-func casePlacesOf(tool clirust.Declaration) (places []casePlace, stateDir string) {
+func casePlacesOf(tool commands.Declaration) (places []casePlace, stateDir string) {
 	for _, key := range tool.Keys {
 		if !tool.IsPlace(key.Name) {
 			continue
@@ -180,7 +180,7 @@ func casePlacesOf(tool clirust.Declaration) (places []casePlace, stateDir string
 	return places, stateDir
 }
 
-func undeclaredBy(tool clirust.Declaration) []string {
+func undeclaredBy(tool commands.Declaration) []string {
 	return slices.DeleteFunc(slices.Clone(variablesOfTheSystem), func(name string) bool {
 		return slices.ContainsFunc(tool.Loader, func(k configgen.Key) bool { return k.Env == name })
 	})

@@ -190,9 +190,3 @@ func missing(file string) bool {
 
 	return err != nil
 }
-
-func ReadManifests(srcDir string, listed []string) ([]cellmanifest.Manifest, error) {
-	read, err := readCells(srcDir, listed)
-
-	return read.manifests, err
-}

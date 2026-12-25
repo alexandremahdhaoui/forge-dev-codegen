@@ -53,6 +53,8 @@ components:
       - homeDir
       type: object
 info:
-  title: demo-tui-rust config
+  description: The demo of tui-rust. One program moves an at sign on a board in the
+    terminal.
+  title: demo-tui-rust
   version: 0.1.0
 openapi: 3.0.3

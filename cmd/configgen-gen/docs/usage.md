@@ -58,7 +58,8 @@ parse as its type, and two keys with one flag or one environment variable.
 The generator also refuses `false` and an empty list outside of a default,
 because a missing key means the same. The Rust emitter refuses a key such as
 `self` and an enum value such as `1st`, because Rust has no such name. A text that YAML reads as a number or a boolean needs quotes in a default
-and in an enum.
+and in an enum. A whole number of 2^53 or more needs quotes in a default, because
+such a number can lose a digit without them.
 
 ## Order of precedence
 
@@ -215,6 +216,23 @@ account_sqlite_path:
 The generator refuses a waiting key that sits in `required`, a choice that
 the schema does not declare, a choice that waits itself, a choice that is
 no text and no enum, and a value that the enum does not list.
+
+## Address on which the program listens
+
+`x-listen-protocol` marks a text key as an address on which the program waits for
+connections or datagrams. The value is `TCP` or `UDP`.
+
+```yaml
+gameAddr:
+  type: string
+  default: ":7777"
+  x-listen-protocol: UDP
+```
+
+The loader reads such a key like every other text. `chart-gen` makes a port of
+the container and of the Kubernetes service from the address. The generator
+refuses every other value, and it refuses `x-listen-protocol` on a key with
+another type, with `enum`, with `format` or with `x-secret`.
 
 ## Secret keys
 
