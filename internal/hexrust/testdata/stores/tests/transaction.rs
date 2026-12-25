@@ -11,7 +11,9 @@ use stores::adapter::sqlite::SqliteDatabases;
 use stores::adapter::stay_memory::{StayMemoryStore, StayMemoryStoreConfig};
 use stores::adapter::stay_memory_feed::{StayMemoryFeed, StayMemoryFeedConfig};
 use stores::adapter::stay_sqlite::{StaySqliteStore, StaySqliteStoreConfig};
-use stores::controller::{ControllerError, FrontDeskController, FrontDeskControllerPorts, FrontDeskControllerWithPorts};
+use stores::controller::{
+    ControllerError, ErrorKind, FrontDeskController, FrontDeskControllerPorts, FrontDeskControllerWithPorts,
+};
 use stores::port::guest_store::GuestStore;
 use stores::port::stay_store::StayStore;
 use stores::port::stay_subscribe::StaySubscribe;
@@ -230,6 +232,53 @@ fn a_failed_commit_in_sqlite_undoes_the_writes_in_memory_too() {
     transaction.end::<_, TransactionError>(Ok(())).unwrap_err();
 
     assert_eq!(in_memory.get("ada").unwrap(), None);
+}
+
+fn assert_busy_and_unchanged(hotel: &Hotel) {
+    let refused = hotel.front_desk.book(booking("ada", "101")).unwrap_err();
+
+    assert_eq!(refused.kind(), ErrorKind::Unavailable);
+    assert_eq!(refused.to_string(), "the database is busy, try again");
+    assert!(std::error::Error::source(&refused).is_some());
+}
+
+#[test]
+fn a_method_ends_with_a_busy_database_while_another_program_writes_for_a_long_time() {
+    let path = free_path("busy");
+    let hotel = hotel_in_sqlite(&path);
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+    assert_busy_and_unchanged(&hotel);
+    other.execute_batch("ROLLBACK").unwrap();
+
+    assert_eq!(hotel.guests.get("ada").unwrap(), None);
+    hotel.front_desk.book(booking("ada", "101")).unwrap();
+}
+
+#[test]
+fn a_commit_ends_with_a_busy_database_while_another_program_reads_for_a_long_time() {
+    let path = free_path("busy_commit");
+    let hotel = hotel_in_sqlite(&path);
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN; SELECT count(*) FROM guest;").unwrap();
+
+    assert_busy_and_unchanged(&hotel);
+    other.execute_batch("ROLLBACK").unwrap();
+
+    assert_eq!(hotel.guests.get("ada").unwrap(), None);
+}
+
+#[test]
+fn a_method_ends_with_a_busy_database_while_another_method_works_for_a_long_time() {
+    let hotel = hotel_in_memory();
+    let transaction = Arc::new(Transaction::default());
+    hotel.stays_in_transaction.in_transaction(&transaction).put(stay("bob", "102")).unwrap();
+
+    assert_busy_and_unchanged(&hotel);
+    drop(transaction);
+
+    assert_eq!(hotel.guests.get("ada").unwrap(), None);
 }
 
 fn two_people_want_the_last_room(first: &Hotel, second: &Hotel) {

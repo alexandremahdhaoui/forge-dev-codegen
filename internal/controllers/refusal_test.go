@@ -147,7 +147,7 @@ func TestAMistakeIsRefusedByName(t *testing.T) {
 		"an error with a name of Rust":          {"errors/chatIsUnknown", "=> self", `error "self": the name gives no function of Rust`},
 		"an error that is not camel case":       {"errors/chatIsUnknown", "=> chat_is_unknown", `error "chat_is_unknown": the name is not camel case`},
 		"an error as a text":                    {"errors/chatIsUnknown", "no chat", `error "chatIsUnknown": it holds a text, it takes a map with the keys kind, message`},
-		"an error without a kind":               {"errors/chatIsUnknown/kind", "", `error "chatIsUnknown": its kind is "", a server turns the kind into a status, the kinds are authentication, authorization, notFound, invalid, semantic, rateLimited, notImplemented`},
+		"an error without a kind":               {"errors/chatIsUnknown/kind", "", `error "chatIsUnknown": its kind is "", a server turns the kind into a status, the kinds are authentication, authorization, notFound, invalid, semantic, rateLimited, unavailable, notImplemented`},
 		"an error without a message":            {"errors/chatIsUnknown/message", "", `error "chatIsUnknown": it has no message, a person reads the message`},
 		"a message with the separator":          {"errors/chatIsUnknown/message", `'no chat: has the reference "{reference}"'`, `error "chatIsUnknown": the message holds ": ", which separates the parts of an error chain`},
 		"a message that is only a value":        {"errors/chatIsUnknown/message", "'{reference}'", `error "chatIsUnknown": the message "{reference}" holds no word of its own`},
