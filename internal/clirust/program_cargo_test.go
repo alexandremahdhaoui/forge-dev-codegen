@@ -380,7 +380,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.run(t, "", "write", "--text=").check(t, 1, "", "memo: Nothing changed: the memo \"today\" has no text\n")
 
 		escape := m.run(t, "", "write", "--text=a", "--title=../../escape")
-		if escape.code != 1 || escape.out != "" || !strings.HasPrefix(escape.err, "memo: Nothing changed: calling read_file_in_memo_dir: ") {
+		if escape.code != 1 || escape.out != "" || !strings.HasPrefix(escape.err, `memo: Nothing changed: "../../escape.txt" does not name a file below `) {
 			t.Fatalf("a path outside of the directory gives %+v", escape)
 		}
 

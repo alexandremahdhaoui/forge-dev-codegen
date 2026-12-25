@@ -500,7 +500,7 @@ controller sees the trait of the port and the structs, and none of them names th
 crate.
 
 ```text
-menu: running dishes: calling read_typed_documents_in_archive_dir: correct these places in the YAML files below /home/ada/menus and start the command again
+menu: running dishes: invalid menu files:
 /home/ada/menus/june.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
 /home/ada/menus/june.yaml:5:13: the value 8080 is no string, write a text, in quotes when it looks like a number
 ```

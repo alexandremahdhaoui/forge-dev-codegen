@@ -197,7 +197,7 @@ func (w *writer) planControllerError() error {
 
 	for _, c := range w.spec.Controllers {
 		if w.functions.Command(c.Name).Reads {
-			errors["crate::port::failure::ReadError"] = true
+			errors["crate::port::failure::Cause"] = true
 		}
 
 		for _, name := range c.Ports {
@@ -458,9 +458,17 @@ impl<E: PortError> From<E> for ControllerError {
 {{- if .Escapes }}
 
 fn escaped(value: &impl std::fmt::Display) -> String {
-    let quoted = format!("{:?}", value.to_string());
+    let changes_the_line = |letter| matches!(letter, '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
 
-    quoted[1..quoted.len() - 1].to_string()
+    let shown = |letter: char| {
+        if letter.is_control() || changes_the_line(letter) {
+            letter.escape_default().to_string()
+        } else {
+            letter.to_string()
+        }
+    };
+
+    value.to_string().chars().map(shown).collect()
 }
 {{- end }}
 {{ end -}}
