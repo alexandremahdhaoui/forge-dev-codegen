@@ -30,7 +30,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
@@ -65,8 +65,8 @@ type driver struct {
 	calls      map[string]wire.BoundCall
 	traits     []string
 	messages   map[string]wire.Message
-	document   *restrust.Spec
-	operations map[string]restrust.Operation
+	document   *restapi.Spec
+	operations map[string]restapi.Operation
 	service    *grpcrust.Service
 	protocol   string
 	rpcs       map[string]grpcrust.Rpc
@@ -180,11 +180,11 @@ func (d *driver) readOperations(file string) error {
 		return fmt.Errorf("reading the API document: %w", err)
 	}
 
-	if d.document, err = restrust.Parse(source); err != nil {
+	if d.document, err = restapi.Parse(source); err != nil {
 		return err
 	}
 
-	d.messages, d.operations = d.document.Messages(), map[string]restrust.Operation{}
+	d.messages, d.operations = d.document.Messages(), map[string]restapi.Operation{}
 	for _, op := range d.document.Operations {
 		d.operations[op.ID] = op
 	}

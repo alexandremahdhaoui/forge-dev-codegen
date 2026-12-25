@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -40,16 +41,7 @@ type shapes struct {
 	ChecksParameter bool
 }
 
-func (s Spec) fieldsByType() map[string][]Field {
-	fields := map[string][]Field{}
-	for _, t := range s.Types {
-		fields[t.Name] = t.Fields
-	}
-
-	return fields
-}
-
-func (v *shapes) shapeOf(ft fieldType) string {
+func (v *shapes) shapeOf(ft restapi.FieldType) string {
 	shape := map[string]string{
 		"boolean": "Shape::Flag",
 		"number":  "Shape::Number",
@@ -58,11 +50,11 @@ func (v *shapes) shapeOf(ft fieldType) string {
 
 	switch ft.Kind {
 	case "integer":
-		shape = ft.Bounds.shapeOfInteger()
+		shape = shapeOfInteger(ft.Bounds)
 	case "string":
-		shape = ft.Bounds.shapeOfText()
+		shape = shapeOfText(ft.Bounds)
 
-		v.Helpers = append(v.Helpers, formats[ft.Bounds.Format].helpers...)
+		v.Helpers = append(v.Helpers, checksOfFormats[ft.Bounds.Format].helpers...)
 		slices.Sort(v.Helpers)
 		v.Helpers = slices.Compact(v.Helpers)
 	case "array":
@@ -80,8 +72,8 @@ func (v *shapes) shapeOf(ft fieldType) string {
 	return shape
 }
 
-func (v *shapes) checkOfAParameter(name, ident, kind string, bounds Bounds, optional bool, invalid string) []string {
-	shape := v.shapeOf(fieldType{Kind: kind, Bounds: bounds})
+func (v *shapes) checkOfAParameter(name, ident, kind string, bounds restapi.Bounds, optional bool, invalid string) []string {
+	shape := v.shapeOf(restapi.FieldType{Kind: kind, Bounds: bounds})
 	if shape == "Shape::Text" || shape == "Shape::Integer" {
 		return nil
 	}
@@ -105,7 +97,7 @@ func (v *shapes) checkOfAParameter(name, ident, kind string, bounds Bounds, opti
 	return []string{line}
 }
 
-func (v *shapes) needBody(name string, fieldsByType map[string][]Field) {
+func (v *shapes) needBody(name string, fieldsByType map[string][]restapi.Field) {
 	if slices.ContainsFunc(v.Bodies, func(b bodyView) bool { return b.Const == shapeConst(name) }) {
 		return
 	}
@@ -131,7 +123,7 @@ func (v *shapes) needBody(name string, fieldsByType map[string][]Field) {
 }
 
 func readsBody(name, invalid string) string {
-	return fmt.Sprintf("let body: %s = read_body(body, &Shape::Object(&%s), %s)?;", wireName(name), shapeConst(name), invalid)
+	return fmt.Sprintf("let body: %s = read_body(body, &Shape::Object(&%s), %s)?;", restapi.WireName(name), shapeConst(name), invalid)
 }
 
 const bodyTemplate = `

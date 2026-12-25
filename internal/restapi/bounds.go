@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package restrust
+package restapi
 
 import (
 	"encoding/json"
@@ -24,8 +24,6 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/pattern"
 )
-
-var cratesOfAPattern = []string{"regex"}
 
 type Bounds struct {
 	Enum      []string
@@ -132,7 +130,7 @@ type reach struct {
 }
 
 func (r reach) check(name string) error {
-	return r.checkBelow(fieldType{Kind: "ref", Ref: name}, "", nil)
+	return r.checkBelow(FieldType{Kind: "ref", Ref: name}, "", nil)
 }
 
 func (r reach) keyword(unnamed, unreached string) string {
@@ -143,7 +141,7 @@ func (r reach) keyword(unnamed, unreached string) string {
 	return unreached
 }
 
-func (r reach) checkBelow(ft fieldType, place string, inside []string) error {
+func (r reach) checkBelow(ft FieldType, place string, inside []string) error {
 	keyword := r.keyword(ft.Unnamed, ft.Unreached)
 
 	if keyword != "" && ft.Kind == "value" {
@@ -187,7 +185,7 @@ func (r reach) checkBelow(ft fieldType, place string, inside []string) error {
 	return nil
 }
 
-func holdsABound(ft fieldType, inside []string, byName map[string]TypeDef) bool {
+func holdsABound(ft FieldType, inside []string, byName map[string]TypeDef) bool {
 	if ft.Bounds.declared() || ft.Unnamed != "" {
 		return true
 	}
@@ -234,7 +232,7 @@ func (s Spec) BrokenBounds(op Operation, input map[string]json.RawMessage) []str
 		return broken
 	}
 
-	for _, place := range brokenPlaces(fieldType{Kind: "ref", Ref: op.Body}, body, "", byName) {
+	for _, place := range brokenPlaces(FieldType{Kind: "ref", Ref: op.Body}, body, "", byName) {
 		if described := "body property " + strconv.Quote(place); !slices.Contains(broken, described) {
 			broken = append(broken, described)
 		}
@@ -254,7 +252,7 @@ func breaks(b Bounds, raw json.RawMessage) bool {
 	return json.Unmarshal(raw, &number) == nil && !b.admitsInteger(number)
 }
 
-func brokenPlaces(ft fieldType, raw json.RawMessage, place string, byName map[string]TypeDef) []string {
+func brokenPlaces(ft FieldType, raw json.RawMessage, place string, byName map[string]TypeDef) []string {
 	broken := []string{}
 
 	switch ft.Kind {
@@ -294,115 +292,4 @@ func brokenPlaces(ft fieldType, raw json.RawMessage, place string, byName map[st
 	}
 
 	return broken
-}
-
-type checkWriter struct {
-	fieldsByType map[string][]Field
-	invalid      string
-	patterns     []string
-	usesEnum     bool
-	usesLength   bool
-}
-
-func (w *checkWriter) value(ft fieldType, optional bool, owner, place string, inside []string) []string {
-	if !optional && !ft.Nullable {
-		return w.present(ft, "&"+owner, owner, place, inside)
-	}
-
-	lines := w.present(ft, "value", "value", place, inside)
-	if len(lines) == 0 {
-		return nil
-	}
-
-	some := "Some(value)"
-	if optional && ft.Nullable {
-		some = "Some(Some(value))"
-	}
-
-	return []string{"if let " + some + " = &" + owner + " { " + strings.Join(lines, " ") + " }"}
-}
-
-func (w *checkWriter) present(ft fieldType, reference, owner, place string, inside []string) []string {
-	switch ft.Kind {
-	case "string":
-		return w.calls(ft.Bounds, reference, place)
-	case "array":
-		lines := w.present(*ft.Item, "value", "value", place+"[]", inside)
-		if len(lines) == 0 {
-			return nil
-		}
-
-		items := reference
-		if ft.Item.Nullable {
-			items = owner + ".iter().flatten()"
-		}
-
-		return []string{"for value in " + items + " { " + strings.Join(lines, " ") + " }"}
-	case "ref":
-		if slices.Contains(inside, ft.Ref) {
-			return nil
-		}
-
-		return w.fields(ft.Ref, owner, place, inside)
-	default:
-		return nil
-	}
-}
-
-func (w *checkWriter) fields(typeName, owner, place string, inside []string) []string {
-	lines := []string{}
-
-	for _, f := range w.fieldsByType[typeName] {
-		lines = append(lines, w.value(f.Type, f.Optional, owner+"."+f.Ident, strings.TrimPrefix(place+"."+f.Name, "."), append(slices.Clone(inside), typeName))...)
-	}
-
-	return lines
-}
-
-func (w *checkWriter) calls(b Bounds, reference, place string) []string {
-	lines := []string{}
-	name := strconv.Quote(place)
-
-	if len(b.Enum) > 0 {
-		w.usesEnum = true
-
-		allowed := make([]string, 0, len(b.Enum))
-		for _, value := range b.Enum {
-			allowed = append(allowed, `"`+rustLiteral(value)+`"`)
-		}
-
-		lines = append(lines, fmt.Sprintf("one_of(%s, %s, &[%s], %s)?;", name, reference, strings.Join(allowed, ", "), w.invalid))
-	}
-
-	if b.MinLength != nil || b.MaxLength != nil {
-		w.usesLength = true
-
-		floor := 0
-		if b.MinLength != nil {
-			floor = *b.MinLength
-		}
-
-		ceiling := "None"
-		if b.MaxLength != nil {
-			ceiling = fmt.Sprintf("Some(%d)", *b.MaxLength)
-		}
-
-		lines = append(lines, fmt.Sprintf("length_within(%s, %s, %d, %s, %s)?;", name, reference, floor, ceiling, w.invalid))
-	}
-
-	if b.Pattern != nil {
-		lines = append(lines, fmt.Sprintf(`matches_pattern(%s, %s, &PATTERN_%d, "%s", %s)?;`, name, reference, w.pattern(b.Pattern.Portable.String()), rustLiteral(b.Pattern.Declared), w.invalid))
-	}
-
-	return lines
-}
-
-func (w *checkWriter) pattern(portable string) int {
-	if at := slices.Index(w.patterns, portable); at >= 0 {
-		return at + 1
-	}
-
-	w.patterns = append(w.patterns, portable)
-
-	return len(w.patterns)
 }

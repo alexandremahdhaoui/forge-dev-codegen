@@ -23,7 +23,7 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 )
 
 const deepestPattern = 50
@@ -156,7 +156,7 @@ func addTheDeepestPatterns(t *testing.T, root string) {
 func TestAPatternWithMoreThanFiftyNestedGroupsIsRefusedByName(t *testing.T) {
 	for form := range nestings {
 		for _, levels := range []int{deepestPattern + 1, 62, 251} {
-			_, err := restrust.Parse([]byte(depthDocument(map[string]string{form: nested(form, levels)})))
+			_, err := restapi.Parse([]byte(depthDocument(map[string]string{form: nested(form, levels)})))
 			if err == nil || !strings.HasPrefix(err.Error(), `reading property "`+form+`" of schema "Depths": pattern `) || !strings.HasSuffix(err.Error(), "more than 50 nested groups, and the crate regex refuses a pattern that is nested too deeply") {
 				t.Errorf("the form %s with %d levels was not refused: %v", form, levels, err)
 			}
@@ -165,7 +165,7 @@ func TestAPatternWithMoreThanFiftyNestedGroupsIsRefusedByName(t *testing.T) {
 }
 
 func TestAPatternWithManyGroupsSideBySideIsAccepted(t *testing.T) {
-	if _, err := restrust.Parse([]byte(depthDocument(map[string]string{"group": strings.Repeat("(a)", 300) + `\(\([(]`}))); err != nil {
+	if _, err := restapi.Parse([]byte(depthDocument(map[string]string{"group": strings.Repeat("(a)", 300) + `\(\([(]`}))); err != nil {
 		t.Fatalf("a flat pattern was refused: %v", err)
 	}
 }

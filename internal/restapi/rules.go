@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package restrust
+package restapi
 
 import (
 	"errors"
@@ -27,11 +27,9 @@ import (
 )
 
 type format struct {
-	kind    string
-	fault   string
-	check   string
-	helpers []string
-	admits  func(string) bool
+	kind   string
+	fault  string
+	admits func(string) bool
 }
 
 var (
@@ -42,15 +40,15 @@ var (
 
 var formats = map[string]format{
 	"byte": {
-		kind: "string", fault: "the value is not base64", check: "is_base64", helpers: []string{isBase64},
+		kind: "string", fault: "the value is not base64",
 		admits: func(value string) bool { return len(value)%4 == 0 && bytePattern.MatchString(value) },
 	},
 	"date": {
-		kind: "string", fault: "the value is not a date like 2026-12-25", check: "is_date", helpers: []string{isDate, numberAt},
+		kind: "string", fault: "the value is not a date like 2026-12-25",
 		admits: isDateInGo,
 	},
 	"date-time": {
-		kind: "string", fault: "the value is not a date-time like 2026-12-25T09:30:00Z", check: "is_date_time", helpers: []string{isDate, isDateTime, numberAt},
+		kind: "string", fault: "the value is not a date-time like 2026-12-25T09:30:00Z",
 		admits: func(value string) bool {
 			date, clock, cut := strings.Cut(value, "T")
 
@@ -58,7 +56,7 @@ var formats = map[string]format{
 		},
 	},
 	"uuid": {
-		kind: "string", fault: "the value is not a uuid", check: "is_uuid", helpers: []string{isUUID},
+		kind: "string", fault: "the value is not a uuid",
 		admits: uuidPattern.MatchString,
 	},
 	"int32":  {kind: "integer"},
@@ -213,7 +211,7 @@ func shapeKeyword(s schema) string {
 	}
 }
 
-func checkRange(s schema, ft fieldType) error {
+func checkRange(s schema, ft FieldType) error {
 	for _, bound := range []struct {
 		keyword string
 		value   *int64
@@ -223,7 +221,7 @@ func checkRange(s schema, ft fieldType) error {
 		}
 	}
 
-	floor, ceiling := Bounds{Format: s.Format, Minimum: s.Minimum, Maximum: s.Maximum}.interval()
+	floor, ceiling := Bounds{Format: s.Format, Minimum: s.Minimum, Maximum: s.Maximum}.Interval()
 	if floor > ceiling {
 		return refusal.At(fmt.Errorf("minimum %d is above maximum %d, no value fits", floor, ceiling), "minimum")
 	}
@@ -231,7 +229,7 @@ func checkRange(s schema, ft fieldType) error {
 	return nil
 }
 
-func (b Bounds) interval() (int64, int64) {
+func (b Bounds) Interval() (int64, int64) {
 	floor, ceiling := int64(math.MinInt64), int64(math.MaxInt64)
 
 	if b.Format == "int32" {
@@ -250,100 +248,24 @@ func (b Bounds) interval() (int64, int64) {
 }
 
 func (b Bounds) admitsInteger(value int64) bool {
-	floor, ceiling := b.interval()
+	floor, ceiling := b.Interval()
 
 	return value >= floor && value <= ceiling
 }
 
-func (b Bounds) shapeOfText() string {
-	f := formats[b.Format]
-	if f.admits == nil {
-		return "Shape::Text"
-	}
+func (b Bounds) FaultOfTheFormat() string { return formats[b.Format].fault }
 
-	return fmt.Sprintf("Shape::Format(%q, %s)", f.fault, f.check)
-}
-
-func (b Bounds) shapeOfInteger() string {
-	floor, ceiling := b.interval()
+func (b Bounds) FaultOfTheRange() string {
+	floor, ceiling := b.Interval()
 
 	switch {
 	case floor == math.MinInt64 && ceiling == math.MaxInt64:
-		return "Shape::Integer"
+		return ""
 	case ceiling == math.MaxInt64:
-		return fmt.Sprintf(`Shape::Within(%d, i64::MAX, "the value is below %d")`, floor, floor)
+		return fmt.Sprintf("the value is below %d", floor)
 	case floor == math.MinInt64:
-		return fmt.Sprintf(`Shape::Within(i64::MIN, %d, "the value is above %d")`, ceiling, ceiling)
+		return fmt.Sprintf("the value is above %d", ceiling)
 	default:
-		return fmt.Sprintf(`Shape::Within(%d, %d, "the value is not from %d to %d")`, floor, ceiling, floor, ceiling)
+		return fmt.Sprintf("the value is not from %d to %d", floor, ceiling)
 	}
 }
-
-const (
-	isBase64 = `fn is_base64(text: &str) -> bool {
-    let held = text.trim_end_matches('=');
-
-    text.len().is_multiple_of(4)
-        && text.len() - held.len() <= 2
-        && held.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
-}`
-
-	isDate = `fn is_date(text: &str) -> bool {
-    let (Some(year), Some(month), Some(day)) = (number_at(text, 0, 4), number_at(text, 5, 2), number_at(text, 8, 2)) else {
-        return false;
-    };
-    let is_leap_year = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-    let days = match month {
-        2 if is_leap_year => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    };
-
-    text.len() == 10
-        && text.get(4..5) == Some("-")
-        && text.get(7..8) == Some("-")
-        && (1..=12).contains(&month)
-        && (1..=days).contains(&day)
-}`
-
-	isDateTime = `fn is_date_time(text: &str) -> bool {
-    let is_hour_and_minute = |clock: &str| {
-        clock.len() == 5
-            && clock.get(2..3) == Some(":")
-            && number_at(clock, 0, 2).is_some_and(|hour| hour < 24)
-            && number_at(clock, 3, 2).is_some_and(|minute| minute < 60)
-    };
-    let Some((date, clock)) = text.split_once('T') else {
-        return false;
-    };
-    let (Some(start), Some(":"), Some(second), Some(rest)) = (clock.get(..5), clock.get(5..6), number_at(clock, 6, 2), clock.get(8..)) else {
-        return false;
-    };
-    let zone = match rest.strip_prefix('.') {
-        Some(fraction) if fraction.starts_with(|sign: char| sign.is_ascii_digit()) => {
-            fraction.trim_start_matches(|sign: char| sign.is_ascii_digit())
-        }
-        _ => rest,
-    };
-
-    is_date(date)
-        && is_hour_and_minute(start)
-        && second < 60
-        && (zone == "Z" || zone.strip_prefix(['+', '-']).is_some_and(is_hour_and_minute))
-}`
-
-	isUUID = `fn is_uuid(text: &str) -> bool {
-    text.len() == 36
-        && text.bytes().enumerate().all(|(at, byte)| match at {
-            8 | 13 | 18 | 23 => byte == b'-',
-            _ => byte.is_ascii_hexdigit(),
-        })
-}`
-
-	numberAt = `fn number_at(text: &str, start: usize, length: usize) -> Option<u32> {
-    let digits = text.get(start..start + length)?;
-
-    digits.bytes().all(|byte| byte.is_ascii_digit()).then(|| digits.parse().ok())?
-}`
-)

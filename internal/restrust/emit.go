@@ -17,16 +17,14 @@ package restrust
 import (
 	"bytes"
 	"fmt"
-	"slices"
 	"strings"
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 const (
@@ -53,8 +51,8 @@ type File struct {
 type cell struct {
 	name     string
 	root     string
-	spec     *Spec
-	types    map[string]TypeDef
+	spec     *restapi.Spec
+	types    map[string]restapi.TypeDef
 	messages map[string]wire.Message
 }
 
@@ -73,12 +71,12 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	spec, err := Parse(doc)
+	spec, err := restapi.Parse(doc)
 	if err != nil {
 		return nil, err
 	}
 
-	c := cell{name: layout.Cell, spec: spec, types: map[string]TypeDef{}, messages: spec.Messages()}
+	c := cell{name: layout.Cell, spec: spec, types: map[string]restapi.TypeDef{}, messages: spec.Messages()}
 	for _, t := range spec.Types {
 		c.types[t.Name] = t
 	}
@@ -181,7 +179,7 @@ func (c cell) structOf(usage wire.Usage) wireStruct {
 	return s
 }
 
-func serdeOf(f Field, usage wire.Usage) string {
+func serdeOf(f restapi.Field, usage wire.Usage) string {
 	attributes := []string{}
 
 	if f.Optional && usage.Read {
@@ -203,12 +201,12 @@ func serdeOf(f Field, usage wire.Usage) string {
 	return strings.Join(attributes, ", ")
 }
 
-func wireType(ft fieldType) string {
+func wireType(ft restapi.FieldType) string {
 	spelled := scalarType(ft.Kind)
 
 	switch ft.Kind {
 	case "ref":
-		spelled = wireName(ft.Ref)
+		spelled = restapi.WireName(ft.Ref)
 	case "array":
 		spelled = "Vec<" + wireType(*ft.Item) + ">"
 	case "map":
@@ -238,103 +236,6 @@ func wrapOptional(t string, optional bool) string {
 
 	return t
 }
-
-func wireName(schema string) string { return rustname.Pascal(schema) + "Wire" }
-
-func (s *Spec) Messages() map[string]wire.Message {
-	messages := map[string]wire.Message{}
-
-	for _, t := range s.Types {
-		m := wire.Message{Name: t.Name, Rust: wireName(t.Name)}
-		for _, f := range t.Fields {
-			m.Fields = append(m.Fields, wire.Field{Name: f.Name, Ident: f.Ident, Shape: shapeOf(f.Type, f.Optional)})
-		}
-
-		messages[t.Name] = m
-	}
-
-	return messages
-}
-
-func shapeOf(ft fieldType, optional bool) wire.Shape {
-	if optional {
-		inner := shapeOf(ft, false)
-
-		return wire.Shape{Kind: controllers.Optional, Item: &inner}
-	}
-
-	if ft.Nullable {
-		ft.Nullable = false
-
-		return shapeOf(ft, true)
-	}
-
-	shape := wire.Shape{Kind: controllers.Kind(ft.Kind)}
-
-	switch ft.Kind {
-	case "ref":
-		shape = wire.Shape{Kind: controllers.Named, Type: ft.Ref}
-	case "array", "map":
-		item := shapeOf(*ft.Item, false)
-		shape = wire.Shape{Kind: controllers.Map, Item: &item}
-
-		if ft.Kind == "array" {
-			shape.Kind = controllers.List
-		}
-	case "string":
-		shape.Values = ft.Bounds.Enum
-	case "value":
-		shape.Kind = "any JSON value"
-	}
-
-	return shape
-}
-
-func (s *Spec) Sources(op Operation, exprOf func(what, ident string) string) ([]wire.Source, error) {
-	sources := []wire.Source{}
-
-	add := func(what, name, ident string, shape wire.Shape) error {
-		place := fmt.Sprintf("%s %q", what, name)
-
-		if at := slices.IndexFunc(sources, func(s wire.Source) bool { return s.Ident == ident }); at >= 0 {
-			same := fmt.Errorf("operation %s: %s and %s have the same name, one name is one field, rename one of them", op.ID, sources[at].Place, place)
-
-			return refusal.In(refusal.OpenAPI, same, op.place()...)
-		}
-
-		sources = append(sources, wire.Source{
-			Field: wire.Field{Name: name, Ident: ident, Shape: shape}, Place: place, Expr: exprOf(what, ident),
-		})
-
-		return nil
-	}
-
-	for _, p := range op.Params {
-		if err := add(inPath, p.Name, p.Ident, shapeOf(fieldType{Kind: p.Kind, Bounds: p.Bounds}, false)); err != nil {
-			return nil, err
-		}
-	}
-
-	for _, q := range op.Query {
-		if err := add(inQuery, q.Name, q.Ident, shapeOf(fieldType{Kind: q.Kind, Bounds: q.Bounds}, !q.Required)); err != nil {
-			return nil, err
-		}
-	}
-
-	for _, f := range s.Messages()[op.Body].Fields {
-		if err := add(InBody, f.Name, f.Ident, f.Shape); err != nil {
-			return nil, err
-		}
-	}
-
-	return sources, nil
-}
-
-const (
-	inPath  = "path parameter"
-	inQuery = "query parameter"
-	InBody  = "body property"
-)
 
 var templates = template.Must(template.New("wire").Parse(wireTemplate + driverTemplate + bodyTemplate + clientTemplate))
 
