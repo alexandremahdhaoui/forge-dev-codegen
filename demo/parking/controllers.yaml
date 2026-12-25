@@ -1,0 +1,10 @@
+reconcilers:
+  - name: Parking
+    watches:
+      - name: sensor
+        type: Reading
+      - name: closure
+        type: Closure
+    manages:
+      - kind: value
+        type: Display
