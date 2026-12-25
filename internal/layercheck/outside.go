@@ -127,12 +127,12 @@ func outsideRun(crate cargocrate.Crate) (cargoRun, error) {
 	return run, nil
 }
 
-func (m message) placeOf(crate cargocrate.Crate, lint string) (string, int) {
-	if m.Message.Code == nil || !strings.HasPrefix(m.Message.Code.Code, lint) || len(m.Message.Spans) == 0 {
-		return "", 0
-	}
+func (m message) isOf(lint string) bool {
+	return m.Message.Code != nil && strings.HasPrefix(m.Message.Code.Code, lint) && len(m.Message.Spans) > 0
+}
 
-	file := m.Message.Spans[0].File
+func (s readSpan) fileIn(crate cargocrate.Crate) string {
+	file := s.File
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(crate.WorkspaceRoot, file)
 	}
@@ -141,24 +141,34 @@ func (m message) placeOf(crate cargocrate.Crate, lint string) (string, int) {
 		file = relative
 	}
 
-	return filepath.ToSlash(file), m.Message.Spans[0].Line
+	return filepath.ToSlash(file)
+}
+
+func (s readSpan) inTheSourceOf(crate cargocrate.Crate) readSpan {
+	for s.Macro != nil && !strings.HasPrefix(s.fileIn(crate), "src/") {
+		s = s.Macro.Call
+	}
+
+	return s
 }
 
 func restOfALoadedFile(crate cargocrate.Crate, read message) string {
-	file, line := read.placeOf(crate, ignoredRest)
-	if file == "" {
+	if !read.isOf(ignoredRest) {
 		return ""
 	}
 
-	return fmt.Sprintf("%s:%d: the compiler loads this file and ignores the rest after the first value, remove the rest", file, line)
+	place := read.Message.Spans[0]
+
+	return fmt.Sprintf("%s:%d: the compiler loads this file and ignores the rest after the first value, remove the rest", place.fileIn(crate), place.Line)
 }
 
 func wrongCall(crate cargocrate.Crate, read message, ofFiles []string) string {
-	file, line := read.placeOf(crate, disallowed)
-	if file == "" {
+	if !read.isOf(disallowed) {
 		return ""
 	}
 
+	place := read.Message.Spans[0].inTheSourceOf(crate)
+	file := place.fileIn(crate)
 	reason := ""
 
 	for _, note := range read.Message.Children {
@@ -189,7 +199,7 @@ func wrongCall(crate cargocrate.Crate, read message, ofFiles []string) string {
 		return read.Message.Rendered
 	}
 
-	return fmt.Sprintf("%s:%d: %s, %s, declare the port in controllers.yaml and call it in a controller", file, line, name, reason)
+	return fmt.Sprintf("%s:%d: %s, %s, declare the port in controllers.yaml and call it in a controller", file, place.Line, name, reason)
 }
 
 func isGenerated(crate cargocrate.Crate, file string) bool {

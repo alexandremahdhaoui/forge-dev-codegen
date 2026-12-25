@@ -153,6 +153,46 @@ func TestOnlyAPortReadsAFileOrStartsAProgram(t *testing.T) {
 	}
 }
 
+func TestACallOutOfAMacroOfADependencyFollowsTheRuleOfTheLayerThatUsesTheMacro(t *testing.T) {
+	const (
+		macros = "#[macro_export]\nmacro_rules! pause {\n    () => {\n        std::thread::sleep(std::time::Duration::ZERO)\n    };\n}\n\n" +
+			"#[macro_export]\nmacro_rules! reads {\n    () => {\n        std::fs::read(\"/etc/hosts\").is_ok()\n    };\n}\n"
+		pauses = "pub fn planted() {\n    helper::pause!()\n}\n"
+		reads  = "pub fn planted() -> bool {\n    helper::reads!()\n}\n"
+		sleep  = "  { path = \"std::thread::sleep\", allow-invalid = true, reason = \"only an adapter does this\" },\n"
+	)
+
+	for name, test := range map[string]struct{ file, content, want string }{
+		"a driver that pauses":                {file: "src/driver/tray/mod.rs", content: pauses},
+		"a generated adapter that reads":      {file: "src/adapter/zz_generated_disk.rs", content: generated + reads},
+		"a driver that reads a file":          {file: "src/driver/tray/mod.rs", content: reads, want: "src/driver/tray/mod.rs:2: std::fs::read, "},
+		"a pure function that reads a file":   {file: "src/util/text.rs", content: reads, want: "src/util/text.rs:2: std::fs::read, "},
+		"a function by hand that reads":       {file: "src/adapter/facts_linux/count.rs", content: reads, want: "src/adapter/facts_linux/count.rs:2: std::fs::read, "},
+		"a pure function that pauses the run": {file: "src/util/text.rs", content: pauses, want: "src/util/text.rs:2: std::thread::sleep, "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			failures, err := Check(context.Background(), crateWithDirectories(t, map[string]string{
+				"Cargo.toml":        packageOfTheCrate + rustlayers.CargoFeatures() + "\n[dependencies]\nhelper = { path = \"helper\" }\n",
+				"clippy.toml":       strings.Replace(forbiddenCalls, "disallowed-methods = [\n", "disallowed-methods = [\n"+sleep, 1),
+				"helper/Cargo.toml": "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\npath = \"lib.rs\"\n",
+				"helper/lib.rs":     macros,
+				test.file:           test.content,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if test.want == "" && len(failures) != 0 {
+				t.Fatalf("an allowed call is refused: %+v", failures)
+			}
+
+			if test.want != "" && (len(failures) != 1 || !strings.Contains(failures[0].Output, test.want)) {
+				t.Fatalf("want one failure with %q, got %+v", test.want, failures)
+			}
+		})
+	}
+}
+
 func TestAFlagThatHidesEveryCallIsRefusedByName(t *testing.T) {
 	const flags = "[build]\nrustflags = [\"--cap-lints\", \"allow\"]\n"
 
