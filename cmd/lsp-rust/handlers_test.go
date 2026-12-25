@@ -70,3 +70,22 @@ func TestTheAnswerHoldsTheFlatDriverAndItsManifest(t *testing.T) {
 		t.Fatalf("the files are %v, want %v", paths, want)
 	}
 }
+
+func TestALuaCellHoldsOnlyThePluginForNeovim(t *testing.T) {
+	const program = "../../demo/lsp-rust"
+
+	out, err := NewHandlers().Generate(context.Background(), GenerateInput{
+		Name: "menu", Kind: "lsp", Language: "lua", WiringSpec: programtest.Read(t, program, "src/driver/lsp/lsp.yaml"),
+	})
+	if err != nil {
+		t.Fatalf("generating: %v", err)
+	}
+
+	if len(out.Files) != 1 || out.Files[0].Path != "plugin/zz_generated_menu.lua" || out.Manifest {
+		t.Fatalf("wanted only the plugin, got %+v", out)
+	}
+
+	if want := "['copy'] = 'menu-copy',"; !strings.Contains(out.Files[0].Content, want) {
+		t.Fatalf("the plugin lacks %s\n%s", want, out.Files[0].Content)
+	}
+}

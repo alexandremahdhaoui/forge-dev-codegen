@@ -85,6 +85,10 @@ func (v driverView) Answers(message string) bool {
 	return false
 }
 
+func (v driverView) Matches() bool {
+	return slices.ContainsFunc(v.Events, func(e eventView) bool { return e.Answer == "" })
+}
+
 func Generate(doc []byte, opts Options) ([]File, error) {
 	files, err := generate(doc, opts)
 	if err != nil {

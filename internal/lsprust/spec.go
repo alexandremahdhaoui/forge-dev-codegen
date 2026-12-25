@@ -94,6 +94,10 @@ func decode(doc []byte) (spec, error) {
 		return spec{}, err
 	}
 
+	if len(d.Documents) == 0 {
+		return spec{}, errors.New("documents is missing, it names each kind of file that the server handles")
+	}
+
 	s := spec{Documents: map[string]fileKind{}}
 
 	for _, name := range slices.Sorted(maps.Keys(d.Documents)) {
@@ -116,6 +120,10 @@ func decodeKind(raw json.RawMessage) (fileKind, error) {
 	kind := fileKind{Actions: map[string]declaredAction{}}
 	if err := configgen.Decode(raw, &kind.declaredKind); err != nil {
 		return fileKind{}, fmt.Errorf(": %w", err)
+	}
+
+	if kind.FileType != "" && !typeOfNeovim.MatchString(kind.FileType) {
+		return fileKind{}, fmt.Errorf(": fileType is %q, a type of Neovim holds small letters, digits, - and _", kind.FileType)
 	}
 
 	if kind.Declared != nil && len(kind.Declared) == 0 {
@@ -149,10 +157,6 @@ func decodeKind(raw json.RawMessage) (fileKind, error) {
 func (s spec) names() []string { return slices.Sorted(maps.Keys(s.Documents)) }
 
 func (s spec) check(described []byte) error {
-	if len(s.Documents) == 0 {
-		return errors.New("documents is missing, it names each kind of file that the server handles")
-	}
-
 	schemas, err := schemasOf(described)
 	if err != nil {
 		return err
@@ -205,8 +209,6 @@ func (k fileKind) check(name string, schemas []string, ownerOf map[string]string
 	}
 
 	switch {
-	case k.FileType != "" && !typeOfNeovim.MatchString(k.FileType):
-		return fmt.Errorf("fileType is %q, a type of Neovim holds small letters, digits, - and _", k.FileType)
 	case k.Schema == "" && k.Calls[checkEvent] == "" && k.Calls[checkOnSaveEvent] == "" && len(k.Actions) == 0:
 		return errors.New("schema, calls.check, calls.checkOnSave and actions are missing, so the server would do nothing")
 	case k.Schema == "":

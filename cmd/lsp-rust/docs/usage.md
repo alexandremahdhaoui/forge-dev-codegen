@@ -43,6 +43,7 @@ documents:
     calls:
       names: Menu.guests
   copy:
+    fileType: menu-copy
     calls:
       match: Menu.isCopy
       check: Menu.warnInCopy
@@ -58,6 +59,7 @@ documents:
 | `files` | patterns for file names below the root of the project. `*` stands for any text inside one name |
 | `schema` | the schema of the OpenAPI document that describes the files |
 | `calls` | the controller method behind each event of the editor |
+| `fileType` | the type that Neovim gives a file of this kind when Neovim knows no type for the file. Neovim starts a server only for a file with a type |
 | `actions` | the commands that the editor offers in its menu for a file. `description` is the text in the menu, and `calls` names the method |
 
 A kind of file needs `files` or the event `match`. A kind of file without
@@ -115,10 +117,33 @@ hexagonal-rust adds the command `lsp`, and an editor starts the program with
 this command. `wiring.yaml` does not name the driver, because nothing can switch
 the driver off.
 
+An editor can ask which files belong to the server. `menu lsp --handles PATH`
+prints the kind of the file and ends with exit code 0. The command prints nothing
+and ends with exit code 1 when the server does not handle the file.
+
 hexagonal-rust writes two adapters for the server. `ProjectDirectory` reads the
 other files of the project. `EmbeddedDocuments` holds the OpenAPI document.
 
-## Files
+## Plugin for Neovim
+
+A second cell with `language: lua` reads the same `lsp.yaml` and writes the file
+`plugin/zz_generated_menu.lua`. The cell stands at the root of the repository of
+the plugin and needs no OpenAPI document.
+
+```yaml
+name: menu
+kind: lsp
+language: lua
+generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/lsp-rust
+wiring:
+  specPath: ../menu/src/driver/lsp/lsp.yaml
+```
+
+Neovim loads the plugin at its start. The plugin runs `menu lsp --handles PATH`
+for each opened file with a type and starts one server for all files of the tool.
+The program must stand in `PATH`, and the plugin needs Neovim 0.11 or newer.
+
+## Files of the Rust cell
 
 | File | Holds |
 |---|---|

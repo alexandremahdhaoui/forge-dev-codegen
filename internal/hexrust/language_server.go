@@ -23,6 +23,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -96,6 +97,13 @@ func planLanguageServers(p *plan, w *writer, wiring Wiring, imports map[string]b
 		}
 
 		p.Tool.Commands = append(p.Tool.Commands, c)
+		p.Keys = append(p.Keys, specKey{
+			Key:         "handles",
+			Owner:       fmt.Sprintf("driver %q", server.Name),
+			Type:        string(configgen.TypeString),
+			Description: "File that an editor opened. The command prints the kind of the file and starts no server, and exit code 1 means that the server does not handle the file",
+			Commands:    []string{server.Command},
+		})
 	}
 
 	return nil
@@ -113,9 +121,19 @@ var _ = template.Must(templates.Parse(`
         )),
     ));
 
-    {{ .Crate }}::{{ .Server }}::new(language_controller{{ range .Controllers }}, {{ .Var }}{{ end }})
-        .serve()
-        .context("running {{ .Name }}")?;
+    let driver = {{ .Crate }}::{{ .Server }}::new(language_controller{{ range .Controllers }}, {{ .Var }}{{ end }});
+
+    if !config.handles.is_empty() {
+        let kind = driver
+            .kind_of(&config.handles)
+            .map_err(|cause| anyhow::anyhow!(cause))
+            .context("reading the kind of a file")?;
+        kind.iter().for_each(|kind| println!("{kind}"));
+
+        return Ok(i32::from(kind.is_none()));
+    }
+
+    driver.serve().context("running {{ .Name }}")?;
 
     Ok(0)
 {{- end -}}

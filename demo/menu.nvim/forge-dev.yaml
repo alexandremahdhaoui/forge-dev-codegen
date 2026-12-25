@@ -1,0 +1,11 @@
+name: menu
+kind: lsp
+version: 0.1.0
+description: The Neovim plugin of the demo tool menu. Neovim starts the language server of menu for the files of the tool.
+language: lua
+generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/lsp-rust
+wiring:
+  specPath: ../lsp-rust/src/driver/lsp/lsp.yaml
+generate:
+  packageName: main
+  docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/forge-dev-codegen/refs/heads/main

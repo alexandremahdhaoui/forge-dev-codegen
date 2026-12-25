@@ -167,6 +167,23 @@ impl LspDriver {
         }
     }
 
+    pub fn kind_of(&self, path: &str) -> Result<Option<String>, CallError> {
+{{- if .Matches }}
+        if let Some(kind) = self.language_controller.kind(path) {
+            return Ok(Some(kind));
+        }
+
+        let text = self.language_controller.text(path)?.unwrap_or_default();
+
+        self.calls.kind(&Document {
+            path: path.to_string(),
+            text,
+        })
+{{- else }}
+        Ok(self.language_controller.kind(path))
+{{- end }}
+    }
+
     pub fn serve(self) -> Result<(), ServeError> {
         rust_lsp_common::driver::LspDriver::new({{ quote .Program }}, self.language_controller, self.calls).serve_stdio()
     }

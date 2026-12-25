@@ -183,7 +183,19 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 	target := t.TempDir()
 	programtest.MustCargo(t, root, target, "build", "--bins")
 
-	e := openEditor(t, filepath.Join(target, "debug", "menu"), root)
+	program := filepath.Join(target, "debug", "menu")
+
+	for file, kind := range map[string]string{"menu.yaml": "menu\n", "weeks/new.yaml": "week\n", "menu.yaml.copy": "copy\n", "guests.txt": ""} {
+		command := exec.Command(program, "lsp", "--menu-dir", root, "--handles", filepath.Join(root, file))
+		command.Env = []string{"HOME=" + root}
+
+		out, err := command.CombinedOutput()
+		if string(out) != kind || (err == nil) != (kind != "") {
+			t.Errorf("wanted the kind %q for %s, got %q and %v", kind, file, out, err)
+		}
+	}
+
+	e := openEditor(t, program, root)
 	e.opens("menu.yaml", "dishes:\n  soup:\n    minutes: many\n  caviar: {}\n",
 		"the value many is no integer, write a number without quotes, such as 1", "caviar has no price")
 	e.opens("weeks/one.yaml", "monday: soup\ncook: Bob\n", `the guest "Bob" is unknown, the guests are Ada`)

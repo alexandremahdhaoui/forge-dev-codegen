@@ -90,6 +90,10 @@ func TestAWrongLanguageServerIsRefusedByName(t *testing.T) {
 			[][3]string{{"forge-dev.yaml", "    - driver/cli\n", ""}},
 			`wiring driver "lsp": a command starts this driver, and the program has no commands, add the cell driver/cli`,
 		},
+		"a setting with the name of the flag": {
+			[][3]string{{"controllers.yaml", "  menuDir:\n", "  handles:\n"}, {"controllers.yaml", "directory: menuDir", "directory: handles"}},
+			`both spell the config key "handles", rename one so each key has one owner`,
+		},
 		"a command with the same name": {
 			[][3]string{{commands, "  guests:\n", "  lsp:\n"}},
 			`wiring driver "lsp": the command lsp exists already, rename the command in cli.yaml or keep only one driver with this command`,

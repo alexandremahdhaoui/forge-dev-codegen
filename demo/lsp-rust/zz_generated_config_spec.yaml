@@ -11,6 +11,15 @@ components:
           type: string
           x-env: MENU_CONFIG_FILE
           x-general: true
+        handles:
+          description: File that an editor opened. The command prints the kind of
+            the file and starts no server, and exit code 1 means that the server does
+            not handle the file
+          type: string
+          x-commands:
+          - lsp
+          x-env: MENU_HANDLES
+          x-flag: handles
         homeDir:
           description: Home directory of the user
           minLength: 1

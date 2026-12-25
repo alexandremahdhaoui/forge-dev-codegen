@@ -33,13 +33,7 @@ func NewHandlers() Handlers {
 				return nil, fmt.Errorf("emitting %q: lsp-rust fills the lsp cell only", input.Kind)
 			}
 
-			if input.Language != "" && input.Language != "rust" {
-				return nil, fmt.Errorf("emitting for %q: lsp-rust generates rust only", input.Language)
-			}
-
-			files, err := lsprust.Generate([]byte(input.WiringSpec), lsprust.Options{
-				Program: input.Name, SrcDir: input.SrcDir, Layout: input.Layout, OpenAPI: []byte(input.OpenapiSpec),
-			})
+			files, err := filesOf(input)
 			if err != nil {
 				return nil, fmt.Errorf("emitting the lsp cell of %q: %w", input.Name, err)
 			}
@@ -49,7 +43,22 @@ func NewHandlers() Handlers {
 				out = append(out, GeneratedFile{Path: f.Path, Content: f.Content})
 			}
 
-			return &GenerateOutput{Files: out, Manifest: true}, nil
+			return &GenerateOutput{Files: out, Manifest: input.Language != plugin}, nil
 		},
+	}
+}
+
+const plugin = "lua"
+
+func filesOf(input GenerateInput) ([]lsprust.File, error) {
+	switch input.Language {
+	case "", "rust":
+		return lsprust.Generate([]byte(input.WiringSpec), lsprust.Options{
+			Program: input.Name, SrcDir: input.SrcDir, Layout: input.Layout, OpenAPI: []byte(input.OpenapiSpec),
+		})
+	case plugin:
+		return lsprust.GeneratePlugin([]byte(input.WiringSpec), input.Name)
+	default:
+		return nil, fmt.Errorf("the language is %s, lsp-rust writes the server in rust and the plugin for Neovim in lua", input.Language)
 	}
 }

@@ -327,6 +327,10 @@ build:
     src: ./demo/lsp-rust/e2e
     engine: forge://forge-dev
 
+  - name: gen-demo-menu-nvim
+    src: ./demo/menu.nvim
+    engine: forge://forge-dev
+
   - name: demo-lsp-rust
     src: ./demo/lsp-rust
     engine: forge://generic-builder
@@ -472,6 +476,20 @@ test:
           --ro-bind demo/lsp-rust/target/debug /tmp/target
           --remount-ro /home --remount-ro /root --remount-ro /mnt --remount-ro /run --remount-ro /dev
           --chdir /tmp /tmp/target/examples/cases
+
+  - name: demo-menu-nvim
+    runner: forge://generic-test-runner
+    spec:
+      command: sh
+      args:
+        - -c
+        - >-
+          cargo build --manifest-path demo/lsp-rust/Cargo.toml --target-dir demo/lsp-rust/target --bins || exit 1;
+          home=$(mktemp -d);
+          env -i HOME="$home" PATH="$PWD/demo/lsp-rust/target/debug:$PATH" nvim --headless --clean -l demo/menu.nvim/tests/menu.lua;
+          code=$?;
+          rm -rf "$home";
+          exit $code
 
   - name: demo-memo-lint
     runner: forge://generic-test-runner

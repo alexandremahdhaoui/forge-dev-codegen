@@ -59,7 +59,8 @@ runs the driver inside a terminal of the program `script` of util-linux.
 
 `demo/lsp-rust` consumes lsp-rust, cli-rust-clap, hexagonal-rust and
 vectors-rust. The stage `demo-lsp-rust-e2e` runs the language server of the demo
-inside bubblewrap.
+inside bubblewrap. `demo/menu.nvim` holds the generated plugin of the demo, and
+the stage `demo-menu-nvim` runs the plugin in a real Neovim.
 
 A concern engine is named `<concern>-gen`: it fills its own custom kind
 in any of the four languages, from one shared renderer

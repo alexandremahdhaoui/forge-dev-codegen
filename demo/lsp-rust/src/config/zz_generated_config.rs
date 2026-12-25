@@ -191,6 +191,8 @@ where
 #[derive(Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct MenuFile {
+    #[serde(rename = "handles", deserialize_with = "present")]
+    handles: Option<String>,
     #[serde(rename = "menuDir", deserialize_with = "present")]
     menu_dir: Option<String>,
 }
@@ -311,6 +313,8 @@ impl MenuGuestsConfig {
 /// Config for the command lsp of menu.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MenuLspConfig {
+    /// File that an editor opened. The command prints the kind of the file and starts no server, and exit code 1 means that the server does not handle the file
+    pub handles: String,
     /// Directory that holds the file guests.txt
     pub menu_dir: String,
 }
@@ -320,6 +324,7 @@ impl MenuLspConfig {
     pub fn load(args: &[String]) -> Result<Self, ConfigError> {
         let mut known: HashMap<&str, bool> = HashMap::new();
         known.insert("config-file", false);
+        known.insert("handles", false);
         known.insert("home-dir", false);
         known.insert("menu-dir", false);
 
@@ -341,6 +346,17 @@ impl MenuLspConfig {
         let named = raw_config_file.is_some();
         let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/menu/config.yaml"].concat() });
         let file = MenuFile::read(&raw_config_file, named)?;
+        let from_handles = Source {
+            key: "handles",
+            flag: "handles",
+            variable: "MENU_HANDLES",
+        };
+        let raw_handles: Option<String> = from_handles.read(&flags)?
+            .or_else(|| file.handles.clone());
+        let raw_handles = match raw_handles {
+            Some(v) => v,
+            None => "".to_string(),
+        };
         let from_menu_dir = Source {
             key: "menuDir",
             flag: "menu-dir",
@@ -354,6 +370,7 @@ impl MenuLspConfig {
         };
 
         Ok(Self {
+            handles: raw_handles,
             menu_dir: raw_menu_dir,
         })
     }
@@ -361,6 +378,7 @@ impl MenuLspConfig {
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
         let mut pairs: Vec<String> = Vec::new();
+        pairs.push(format!("{}:\"{}\"", "\"handles\"", json_escape(&self.handles)));
         pairs.push(format!("{}:\"{}\"", "\"menuDir\"", json_escape(&self.menu_dir)));
         pairs.sort();
 

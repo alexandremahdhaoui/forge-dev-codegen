@@ -58,6 +58,13 @@ static PROGRAM: Program = Program {
             arguments: &[
             ],
             flags: &[
+        Flag {
+            name: "handles",
+            value: "TEXT",
+            switch: false,
+            secret: false,
+            help: "File that an editor opened. The command prints the kind of the file and starts no server, and exit code 1 means that the server does not handle the file [env: MENU_HANDLES] [default: empty]",
+        },
             ],
             asks: false,
         },
@@ -138,9 +145,19 @@ fn run_lsp(arguments: &[String]) -> anyhow::Result<i32> {
         )),
     ));
 
-    menu::driver::lsp::LspDriver::new(language_controller, menu_controller)
-        .serve()
-        .context("running lsp")?;
+    let driver = menu::driver::lsp::LspDriver::new(language_controller, menu_controller);
+
+    if !config.handles.is_empty() {
+        let kind = driver
+            .kind_of(&config.handles)
+            .map_err(|cause| anyhow::anyhow!(cause))
+            .context("reading the kind of a file")?;
+        kind.iter().for_each(|kind| println!("{kind}"));
+
+        return Ok(i32::from(kind.is_none()));
+    }
+
+    driver.serve().context("running lsp")?;
 
     Ok(0)
 }
