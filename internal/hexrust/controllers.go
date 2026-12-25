@@ -17,6 +17,7 @@ package hexrust
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
@@ -38,6 +39,7 @@ type methodView struct {
 	Ident     string
 	Pascal    string
 	Signature string
+	Passes    string
 	InputType string
 	HasInput  bool
 	Changes   bool
@@ -59,6 +61,8 @@ type errorView struct {
 	Errors     []errorFunctionView
 	Login      bool
 	PortErrors []string
+
+	HidesSecrets bool
 }
 
 type errorFunctionView struct {
@@ -92,18 +96,22 @@ func (w *writer) viewOfController(c controllers.Controller) controllerView {
 	for _, m := range c.Methods {
 		method := methodView{Name: m.Name, Ident: m.Ident, Pascal: rustname.Pascal(m.Name), InputType: "()", HasInput: m.Input != "", Changes: m.Changes}
 		arguments, answer := "&self", "()"
+		passes := []string{}
 
 		if m.Subject {
 			arguments += ", subject: " + named(controllers.SubjectType)
+			passes = append(passes, "subject")
 		}
 
 		if m.Input != "" {
 			method.InputType = m.Input
 			arguments += ", input: " + named(m.Input)
+			passes = append(passes, "input")
 		}
 
 		if m.Changes {
 			arguments += ", changes: &mut " + c.Name + "Changes"
+			passes = append(passes, "changes")
 			imports["crate::types::"+c.Snake+"_ports::"+c.Name+"Changes"] = true
 		}
 
@@ -117,6 +125,7 @@ func (w *writer) viewOfController(c controllers.Controller) controllerView {
 		}
 
 		method.Signature = "fn " + m.Ident + "(" + arguments + ") -> Result<" + answer + ", ControllerError>"
+		method.Passes = strings.Join(passes, ", ")
 		v.Methods = append(v.Methods, method)
 	}
 
@@ -170,14 +179,14 @@ func (w *writer) addControllers() error {
 		}
 	}
 
-	return w.addControllerError()
+	return w.planControllerError()
 }
 
 func changesImplementation(controller, method string) string {
 	return controller + rustname.Pascal(method) + "ChangesImpl"
 }
 
-func (w *writer) addControllerError() error {
+func (w *writer) planControllerError() error {
 	v := errorView{Header: header, Kinds: taxonomy.All(""), Login: w.spec.Login != nil}
 
 	for _, declared := range w.spec.Errors {
@@ -212,6 +221,14 @@ func (w *writer) addControllerError() error {
 	}
 
 	v.PortErrors = sortedKeys(errors)
+	w.errors = v
+
+	return nil
+}
+
+func (w *writer) renderControllerError(hidesSecrets bool) error {
+	v := w.errors
+	v.HidesSecrets = hidesSecrets
 
 	exports := []string{"ControllerError", "ErrorKind"}
 	if len(v.PortErrors) > 0 {
@@ -389,6 +406,22 @@ impl ControllerError {
 {{- end }}
         }
     }
+{{- if .HidesSecrets }}
+
+    pub(super) fn with_hidden(self, {{ if or .Refuses .PortErrors }}secrets{{ else }}_{{ end }}: &crate::controller::HiddenSecrets) -> Self {
+        match self.0 {
+{{- if .Refuses }}
+            Reason::Refused { kind, message } => Self(Reason::Refused {
+                kind,
+                message: secrets.in_text(&message),
+            }),
+{{- end }}
+{{- if .PortErrors }}
+            Reason::Port(error) => Self(Reason::Port(secrets.in_error(&*error).into())),
+{{- end }}
+        }
+    }
+{{- end }}
 {{- if .Login }}
 
     pub(super) fn ticket_refused(reason: &str) -> Self {

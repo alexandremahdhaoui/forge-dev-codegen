@@ -1,0 +1,8 @@
+name: vault
+kind: lsp
+version: 0.1.0
+description: The language server of the vault
+openapi:
+  specPath: ../../../api/vault.v1.yaml
+wiring:
+  specPath: ./lsp.yaml

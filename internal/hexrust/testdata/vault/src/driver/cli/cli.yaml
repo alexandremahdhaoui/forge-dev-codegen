@@ -1,0 +1,11 @@
+parameters:
+  name:
+    type: string
+    description: Name of the entry
+commands:
+  show:
+    description: Print an entry
+    arguments:
+      - name
+    calls: Vault.show
+    print: "{name}"

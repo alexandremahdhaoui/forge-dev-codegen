@@ -25,6 +25,7 @@ pub mod zz_generated_changes;
 #[cfg(feature = "layer-controller")]
 pub mod zz_generated_changes_run;
 pub mod zz_generated_controller_error;
+pub mod zz_generated_hidden_secrets;
 pub mod zz_generated_memo_controller;
 #[cfg(feature = "layer-controller")]
 pub mod zz_generated_memo_controller_impl;
@@ -52,6 +53,8 @@ pub use zz_generated_changes as changes;
 pub use zz_generated_changes_run as changes_run;
 
 pub use zz_generated_controller_error::{ControllerError, ErrorKind, PortError};
+
+pub use zz_generated_hidden_secrets::{HiddenSecrets, MemoControllerWithHiddenSecrets, ShowControllerWithHiddenSecrets, WriteControllerWithHiddenSecrets};
 
 pub use zz_generated_memo_controller::{MemoController};
 

@@ -1,0 +1,134 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package hexrust_test
+
+import (
+	"bufio"
+	"io"
+	"net/http"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+)
+
+func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
+	t.Parallel()
+
+	const (
+		closed  = "vault: building the vault_remote adapter of vault: calling \"open\" on the vault port: the token hidden is expired\n"
+		refused = "calling \"read\" on the vault port: the vault refused %s for the token hidden, which it reads as \"hidden\"\n"
+	)
+
+	root := programtest.Copy(t, "testdata/vault")
+	programtest.Build(t, root)
+
+	for _, arguments := range [][]string{{"build"}, {"clippy", "--all-targets", "--", "-D", "warnings"}} {
+		if out, err := cargo(t, root, arguments...); err != nil {
+			t.Fatalf("cargo %s: %v\n%s", strings.Join(arguments, " "), err, out)
+		}
+	}
+
+	programtest.CheckLayers(t, root)
+
+	project := t.TempDir()
+	entry := filepath.Join(project, "entry.yaml")
+	programtest.Write(t, project, "entry.yaml", "name: a\n")
+
+	copied := filepath.Join(t.TempDir(), "copied")
+	programtest.Write(t, copied, "entry.yaml", "name: a\n")
+
+	program := func(token string, arguments ...string) *exec.Cmd {
+		command := exec.Command(builtBinary(root, "vault"), arguments...)
+		command.Env = []string{"HOME=" + project, "VAULT_VAULT_REMOTE_TOKEN=" + token, "VAULT_REST_ADDR=127.0.0.1:0"}
+
+		return command
+	}
+
+	for kind, token := range map[string]string{
+		"a plain secret":            "s3cret-s3cret",
+		"a secret that Rust quotes": "s3cret\"of\\the\tvault",
+		"a secret with a line":      "s3cret\nof the vault",
+	} {
+		for name, test := range map[string]struct {
+			token     string
+			arguments []string
+			want      string
+		}{
+			"a command whose adapter does not open":         {"expired" + token, []string{"show", "a"}, closed},
+			"a command whose adapter fails":                 {token, []string{"show", "a"}, "vault: running show: " + strings.Replace(refused, "%s", "a", 1)},
+			"a server whose adapter does not open":          {"expired" + token, []string{"serve"}, closed},
+			"a language server whose adapter does not open": {"expired" + token, []string{"lsp"}, closed},
+			"a lint whose adapter does not open":            {"expired" + token, []string{"lint", project}, closed},
+			"a lint that finds the secret in an entry":      {token, []string{"lint", copied}, filepath.Join(copied, "entry.yaml") + ":1:1: the entry holds the token hidden\n"},
+			"a lint whose adapter fails":                    {token, []string{"lint", project}, entry + ":1:1: the lint failed: " + strings.Replace(refused, "%s", entry, 1)},
+		} {
+			t.Run(kind+", "+name, func(t *testing.T) {
+				if said, err := program(test.token, test.arguments...).CombinedOutput(); err == nil || string(said) != test.want {
+					t.Errorf("the program ends with %v and prints\n%s\nwant\n%s", err, said, test.want)
+				}
+			})
+		}
+
+		t.Run(kind+", a request whose adapter fails", func(t *testing.T) {
+			server := program(token, "serve")
+
+			out, err := server.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			log, err := server.StderrPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := server.Start(); err != nil {
+				t.Fatal(err)
+			}
+
+			t.Cleanup(func() {
+				_ = server.Process.Kill()
+				_ = server.Wait()
+			})
+
+			listening, err := bufio.NewReader(out).ReadString('\n')
+			if err != nil {
+				t.Fatalf("reading the port of the server: %v", err)
+			}
+
+			address := "http://127.0.0.1:" + strings.TrimSpace(strings.TrimPrefix(listening, "LISTENING ")) + "/entries"
+
+			answer, err := http.Post(address, "application/json", strings.NewReader(`{"name":"a"}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			body, err := io.ReadAll(answer.Body)
+			_ = answer.Body.Close()
+
+			if want := `{"type":"runtime","message":"internal error"}`; err != nil || string(body) != want {
+				t.Errorf("the server answers %s and %v, want %s", body, err, want)
+			}
+
+			said, err := bufio.NewReader(log).ReadString('\n')
+			if want := `hidden, which it reads as \"hidden\""))` + "\n"; err != nil || !strings.HasSuffix(said, want) || strings.Contains(said, "s3cret") {
+				t.Errorf("the log of the server holds %q and %v, want the end %q", said, err, want)
+			}
+		})
+	}
+}

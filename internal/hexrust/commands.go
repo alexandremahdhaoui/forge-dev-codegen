@@ -361,6 +361,8 @@ func fillFromConfig(p *plan, w *writer) error {
 			c.Arguments = append(c.Arguments, argumentOf(loader.Config[at]))
 		}
 
+		c.Secrets = secretsOf(loader.Config)
+
 		for _, key := range loader.Config {
 			if key.Argument && c.Server != "" {
 				c.Arguments = append(c.Arguments, argumentOf(key))
@@ -369,10 +371,10 @@ func fillFromConfig(p *plan, w *writer) error {
 			if !key.Argument && !key.General {
 				c.Flags = append(c.Flags, flagOf(key, formats[key.Name]))
 			}
+		}
 
-			if key.Secret && !key.Spare {
-				c.Secrets = append(c.Secrets, "config."+rustname.RustIdent(rustname.Snake(key.Name))+".clone()")
-			}
+		if c.Serve {
+			p.Secrets = c.Secrets
 		}
 
 		if c.Serve || c.Server != "" {
@@ -713,15 +715,16 @@ async {{ end }}fn main() {
         Err(code) => std::process::exit(code),
     };
 
-    let ended = run(&called.command, &called.arguments{{ if .Tool.Asks }}, called.force{{ end }}{{ if .Tool.Formats }}, &called.format{{ end }}){{ if .Drivers }}.await{{ end }};
+{{ if .HidesSecrets }}    let mut secrets = {{ .Crate }}::controller::HiddenSecrets::default();
+{{ end }}    let ended = run(&called.command, &called.arguments{{ if .Tool.Asks }}, called.force{{ end }}{{ if .Tool.Formats }}, &called.format{{ end }}{{ if .HidesSecrets }}, &mut secrets{{ end }}){{ if .Drivers }}.await{{ end }};
     let code = ended.unwrap_or_else(|error| {
-        eprintln!("{{ .Binary }}: {}", error_chain(&*error));
+        eprintln!("{{ .Binary }}: {}", {{ if .HidesSecrets }}secrets.in_error{{ else }}error_chain{{ end }}(&*error));
         1
     });
 
     std::process::exit(code);
 }
-{{ template "error_chain" }}{{ if .Drivers }}{{ template "stop" . }}{{ end }}{{ if .Tool.ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
+{{ if not .HidesSecrets }}{{ template "error_chain" }}{{ end }}{{ if .Drivers }}{{ template "stop" . }}{{ end }}{{ if .Tool.ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
 {{- if .Tool.ReadsDirectoryText }}
 fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
     directory(parameter, path)?
@@ -730,18 +733,21 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
         .map_err(|_| anyhow::anyhow!("reading the parameter {parameter}: the path of the directory is not UTF-8 text"))
 }
 {{ end }}
-{{ if .Drivers }}async {{ end }}fn run(command: &str, arguments: &[String]{{ if .Tool.Asks }}, force: bool{{ end }}{{ if .Tool.Formats }}, format: &str{{ end }}) -> anyhow::Result<i32> {
+{{ if .Drivers }}async {{ end }}fn run(command: &str, arguments: &[String]{{ if .Tool.Asks }}, force: bool{{ end }}{{ if .Tool.Formats }}, format: &str{{ end }}{{ if .HidesSecrets }}, secrets: &mut {{ .Crate }}::controller::HiddenSecrets{{ end }}) -> anyhow::Result<i32> {
     match command {
 {{- range .Tool.Commands }}
-        {{ text .Name }} => {{ .Fn }}(arguments{{ if .Asks }}, force{{ end }}{{ if .Formatting }}, format{{ end }}){{ if .Serve }}.await{{ end }},
+        {{ text .Name }} => {{ .Fn }}(arguments{{ if .Asks }}, force{{ end }}{{ if .Formatting }}, format{{ end }}{{ if .Secrets }}, secrets{{ end }}){{ if .Serve }}.await{{ end }},
 {{- end }}
         other => bail!("running {other:?}: {{ .Binary }} has no such command"),
     }
 }
 {{ $plan := . }}
 {{- range .Tool.Commands }}
-{{ if .Serve }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .Asks }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}) -> anyhow::Result<i32> {
+{{ if .Serve }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .Asks }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}{{ if .Secrets }}, secrets: &mut {{ $plan.Crate }}::controller::HiddenSecrets{{ end }}) -> anyhow::Result<i32> {
     {{ if .ReadsConfig }}let config = {{ end }}{{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments).context("loading the configuration")?;
+{{- if .Secrets }}
+    *secrets = {{ $plan.Crate }}::controller::HiddenSecrets::new(vec![{{ template "secrets" .Secrets }}]);
+{{- end }}
 {{ if .Serve }}
 {{- template "ports" $plan }}
 {{- template "controllers" $plan }}
@@ -766,12 +772,14 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
         },
 {{- end -}}
 
+{{- define "screen" }}tool::screen::Screen::new({{ if .Secrets }}Some(vec![{{ template "secrets" .Secrets }}]){{ else }}None{{ end }}){{ end -}}
+
 {{- define "command" }}
 {{- if .Warns }}
     let run = Arc::new({{ .Crate }}::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
     let state = Arc::new({{ .Crate }}::controller::changes_run::StateControllerImpl::new(run{{ if .Changes }}.clone(){{ end }}));
 {{ end }}
-    let screen = tool::screen::Screen::new({{ if .Secrets }}Some(vec![{{ range $i, $s := .Secrets }}{{ if $i }}, {{ end }}{{ $s }}{{ end }}]){{ else }}None{{ end }});
+    let screen = {{ template "screen" . }};
 {{- if .Input }}
     let input = {{ .Input }};
 {{- end }}

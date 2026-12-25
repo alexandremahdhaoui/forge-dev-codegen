@@ -1,0 +1,4 @@
+binary: vault
+drivers:
+  rest:
+    enabled: true

@@ -194,8 +194,16 @@ type server struct {
 func start(t *testing.T, binary, home string, arguments ...string) *server {
 	t.Helper()
 
-	s := &server{command: exec.Command(binary, arguments...)}
-	s.command.Env = []string{"HOME=" + home}
+	command := exec.Command(binary, arguments...)
+	command.Env = []string{"HOME=" + home}
+
+	return run(t, command)
+}
+
+func run(t *testing.T, command *exec.Cmd) *server {
+	t.Helper()
+
+	s := &server{command: command}
 	s.command.Stderr = &s.stderr
 
 	stdout, err := s.command.StdoutPipe()
@@ -281,6 +289,22 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 
 	if got, want := changed.ask(t, "read today"), "RAI after 1500 milliseconds!"; got != want {
 		t.Errorf("a controller that reads other settings answers %q, want %q", got, want)
+	}
+
+	guarded := func(secret string, arguments ...string) *exec.Cmd {
+		command := exec.Command(binary, append(arguments, "--identity-client-endpoint=here", "--ticket-verifier=ticket_verifier_secret", "--ticket-verifier-secret-id=bob")...)
+		command.Env = []string{"HOME=" + home, "SOCIAL_TICKET_VERIFIER_SECRET_SECRET=" + secret}
+
+		return command
+	}
+
+	taken := "127.0.0.1:" + running.port
+	if said, err := guarded(taken, "--lines-addr="+taken).CombinedOutput(); err == nil || !strings.Contains(string(said), "serving lines on hidden: Address already in use") || strings.Contains(string(said), taken) {
+		t.Errorf("a main whose error holds a secret ends with %v and prints %q", err, said)
+	}
+
+	if got, want := run(t, guarded("tomorrow")).ask(t, "read tomorrow"), `NotFound: no note has the title "hidden"`; got != want {
+		t.Errorf("a controller whose error holds a secret answers %q, want %q", got, want)
 	}
 
 	for _, refused := range []struct{ argument, want string }{

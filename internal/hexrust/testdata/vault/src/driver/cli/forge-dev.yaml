@@ -1,0 +1,6 @@
+name: vault
+kind: cli
+version: 0.1.0
+description: Read a remote vault
+wiring:
+  specPath: ./cli.yaml

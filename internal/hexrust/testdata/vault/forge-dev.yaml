@@ -1,0 +1,13 @@
+name: vault
+kind: hexagonal
+version: 0.1.0
+description: A program whose adapter puts a secret into each error
+openapi:
+  specPath: ./api/vault.v1.yaml
+wiring:
+  specPath: ./wiring.yaml
+layout:
+  cells:
+    - driver/cli
+    - driver/lsp
+    - driver/rest

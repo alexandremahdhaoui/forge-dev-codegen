@@ -97,17 +97,20 @@ use {{ . }};
 {{ if .Drivers }}
 #[tokio::main]
 async fn main() {
-    if let Err(error) = run().await {
+{{- if .Secrets }}
+    let mut secrets = {{ .Crate }}::controller::HiddenSecrets::default();
+{{ end }}
+    if let Err(error) = run({{ if .Secrets }}&mut secrets{{ end }}).await {
 {{- else }}
 fn main() {
     if let Err(error) = run() {
 {{- end }}
-        eprintln!("{{ .Binary }}: {}", error_chain(&*error));
+        eprintln!("{{ .Binary }}: {}", {{ if .Secrets }}secrets.in_error{{ else }}error_chain{{ end }}(&*error));
         std::process::exit(1);
     }
 }
-{{ template "error_chain" }}{{ if .Drivers }}{{ template "stop" . }}{{ end }}{{ if .ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
-{{ if .Drivers }}async {{ end }}fn run() -> anyhow::Result<()> {
+{{ if not .Secrets }}{{ template "error_chain" }}{{ end }}{{ if .Drivers }}{{ template "stop" . }}{{ end }}{{ if .ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
+{{ if .Drivers }}async {{ end }}fn run({{ if .Secrets }}secrets: &mut {{ .Crate }}::controller::HiddenSecrets{{ end }}) -> anyhow::Result<()> {
     let mut args = Vec::new();
 
     for (at, word) in std::env::args_os().enumerate().skip(1) {
@@ -118,11 +121,16 @@ fn main() {
     }
 
     {{ if .Drivers }}let config = {{ end }}{{ .ConfigType }}::load(&args).context("loading the configuration")?;
+{{- if .Secrets }}
+    *secrets = {{ .Crate }}::controller::HiddenSecrets::new(vec![{{ template "secrets" .Secrets }}]);
+{{- end }}
 {{ template "ports" . }}{{ template "controllers" . }}
 {{- if .Drivers }}{{ template "serve" . }}{{ end }}
     Ok(())
 }
 {{ end -}}
+
+{{- define "secrets" }}{{ range $i, $s := . }}{{ if $i }}, {{ end }}{{ $s }}{{ end }}{{ end -}}
 
 {{- define "error_chain" }}
 fn error_chain(error: &dyn std::error::Error) -> String {
@@ -274,6 +282,10 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
             {{ . }}: {{ . }}.clone(),
 {{- end }}
         }));
+{{- if $.Secrets }}
+    let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> =
+        Arc::new({{ $.Crate }}::controller::{{ .Trait }}WithHiddenSecrets::new({{ .Var }}, secrets.clone()));
+{{- end }}
 {{ end }}{{ end -}}
 
 {{- define "serve" }}
