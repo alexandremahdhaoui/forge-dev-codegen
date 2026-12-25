@@ -58,6 +58,12 @@ func (s *Screen) show(change runtypes.ShownChange) error {
 		}
 	}
 
+	if s.record != nil {
+		s.record.Changes = append(s.record.Changes, strings.Join(lines, "\n"))
+
+		return nil
+	}
+
 	return s.write(strings.Join(lines, "\n") + "\n")
 }
 

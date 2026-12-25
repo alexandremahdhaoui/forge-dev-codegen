@@ -21,6 +21,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/repeats"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -55,6 +56,7 @@ type rpcView struct {
 	Parameter string
 	Lines     []string
 	Answer    string
+	Pauses    string
 }
 
 func Generate(doc []byte, opts Options) ([]File, error) {
@@ -150,7 +152,10 @@ func (c cell) filesOf(name string, view any, converter *wire.Converter) ([]File,
 }
 
 func (c cell) rpc(r Rpc) rpcView {
-	return rpcView{Ident: rustname.Snake(r.Name), Name: r.Name, Request: rustname.Pascal(r.Request), Response: rustname.Pascal(r.Response)}
+	return rpcView{
+		Ident: rustname.Snake(r.Name), Name: r.Name, Request: rustname.Pascal(r.Request), Response: rustname.Pascal(r.Response),
+		Pauses: repeats.PausesOf(r.OnlyReads),
+	}
 }
 
 func (c cell) protoView() map[string]any {

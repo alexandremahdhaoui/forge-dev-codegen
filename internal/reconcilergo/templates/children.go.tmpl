@@ -66,7 +66,7 @@ func reconcileChildren[Wanted runtime.ApplyConfiguration](ctx context.Context, c
 		}
 
 		uid := one.GetUID()
-		if err := c.Delete(ctx, one, client.Preconditions{UID: &uid}); client.IgnoreNotFound(err) != nil {
+		if err := c.Delete(ctx, one, client.Preconditions{UID: &uid}, client.PropagationPolicy(metav1.DeletePropagationBackground));client.IgnoreNotFound(err) != nil {
 			return Unwanted, fmt.Errorf("deleting %s: %w", name, err)
 		}
 

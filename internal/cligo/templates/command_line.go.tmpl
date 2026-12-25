@@ -13,7 +13,7 @@ import (
 const (
 	usageCode = 2
 	force     = "force"
-{{- if .HasTools }}
+{{- if .Tools }}
 
 	ServeTools = "--mcp"
 {{- end }}
@@ -54,7 +54,7 @@ func Read(program Program, words []string) (Invocation, int, bool) {
 			_, _ = fmt.Fprintln(os.Stdout, program.Name, program.Version)
 
 			return Invocation{}, 0, false
-{{- if .HasTools }}
+{{- if .Tools }}
 		case r.command == nil && word == ServeTools:
 			if len(words) > 1 {
 				return r.refuse("%s takes no words behind it, put a flag of the whole tool in front of it", ServeTools)
@@ -308,7 +308,7 @@ func (r *reader) printHelp(out *os.File) {
 	}
 
 	text.WriteString("\nGeneral options:\n")
-{{- if .HasTools }}
+{{- if .Tools }}
 
 	general := rowsOf(r.program.Flags)
 	if r.command == nil {

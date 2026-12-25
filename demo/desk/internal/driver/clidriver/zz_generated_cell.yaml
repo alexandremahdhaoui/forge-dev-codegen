@@ -45,10 +45,10 @@ provides:
       description: Print each line of a note
       input:
       - title
+      mcp: true
       name: lines
       parameters:
       - title
-      tool: true
     - arguments:
       - title
       calls: Note.open
@@ -56,12 +56,14 @@ provides:
       description: Open a note in the editor
       input:
       - title
+      mcp: true
       name: open
       parameters:
       - title
     - arguments:
       - title
       description: Print the changes of write and change nothing
+      mcp: true
       name: preview
       parameters:
       - importance
@@ -79,10 +81,10 @@ provides:
       description: Print the facts of a note
       input:
       - title
+      mcp: true
       name: show
       parameters:
       - title
-      tool: true
     - arguments:
       - title
       calls: Note.write
@@ -97,6 +99,7 @@ provides:
       - tags
       - text
       - title
+      mcp: true
       name: write
       parameters:
       - importance

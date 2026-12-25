@@ -56,7 +56,7 @@ func TestADifferenceBetweenTheProtoDocumentAndTheControllerIsRefusedUnlessTheMap
 		"a method that changes something":           {"driver/grpc", callsFile, "controllers Account methods closeAll", "changes: true", "only a command can show the changes and ask"},
 		"a key of the old layout":                   {"driver/grpc", driverCell, "layout side", "server", `unknown key "side"`},
 		"two services in one document":              {"driver/grpc", protoFile, "message Measures {", "service Second {\n  rpc List(ListRequest) returns (Accounts);\n}\n\nmessage Measures {", "declares 2 services, one cell holds one service"},
-		"a document without a service":              {"adapter/ledger_client", protoFile, "service Ledger {\n  rpc Measure(Measures) returns (Measures);\n  rpc Open(OpenRequest) returns (Account);\n  rpc List(ListRequest) returns (Accounts);\n  rpc Refuse(RefuseRequest) returns (RefuseReply);\n  rpc CloseAll(CloseAllRequest) returns (CloseAllReply);\n}\n", "", "declares 0 services"},
+		"a document without a service":              {"adapter/ledger_client", protoFile, "service Ledger {\n  rpc Measure(Measures) returns (Measures);\n  rpc Open(OpenRequest) returns (Account);\n  rpc List(ListRequest) returns (Accounts) {\n    option idempotency_level = NO_SIDE_EFFECTS;\n  }\n  rpc Refuse(RefuseRequest) returns (RefuseReply);\n  rpc CloseAll(CloseAllRequest) returns (CloseAllReply);\n}\n", "", "declares 0 services"},
 		"another name than the directory of a cell": {"adapter/ledger_client", clientCell, "layout", "cell: ledger", `cell is "ledger"`},
 		"calls of a client":                         {"adapter/ledger_client", clientCell, "layout", "calls: {}", "a client calls no controller"},
 	} {

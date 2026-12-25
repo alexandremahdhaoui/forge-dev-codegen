@@ -24,7 +24,7 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 )
 
 var (
@@ -49,7 +49,7 @@ func textsOf(t *testing.T, list string) []string {
 	return texts
 }
 
-func brokenBy(t *testing.T, spec *restrust.Spec, input map[string]any) []string {
+func brokenBy(t *testing.T, spec *restapi.Spec, input map[string]any) []string {
 	t.Helper()
 
 	held := map[string]json.RawMessage{}
@@ -63,13 +63,13 @@ func brokenBy(t *testing.T, spec *restrust.Spec, input map[string]any) []string 
 		held[name] = raw
 	}
 
-	at := slices.IndexFunc(spec.Operations, func(op restrust.Operation) bool { return op.ID == "putPlayer" })
+	at := slices.IndexFunc(spec.Operations, func(op restapi.Operation) bool { return op.ID == "putPlayer" })
 
 	return spec.BrokenBounds(spec.Operations[at], held)
 }
 
 func TestTheGoCodeAndTheRustCodeJudgeEveryFormatAlike(t *testing.T) {
-	spec, err := restrust.Parse([]byte(document(t, "players")))
+	spec, err := restapi.Parse([]byte(document(t, "players")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestTheGoCodeAndTheRustCodeJudgeEveryFormatAlike(t *testing.T) {
 }
 
 func TestTheGoCodeNamesTheIntegerTheMapAndTheParameterThatBreakARule(t *testing.T) {
-	spec, err := restrust.Parse([]byte(document(t, "players")))
+	spec, err := restapi.Parse([]byte(document(t, "players")))
 	if err != nil {
 		t.Fatal(err)
 	}

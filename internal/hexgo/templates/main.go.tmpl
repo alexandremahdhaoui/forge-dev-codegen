@@ -82,7 +82,7 @@ func tools(general []string) []clidriver.Tool {
 				return nil, err
 			}
 
-			return driver.Answer(ctx, input)
+			return driver.Answer{{ if .IsPreview }}Preview{{ end }}(ctx, input)
 		}),
 {{- end }}{{ end }}
 	}

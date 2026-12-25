@@ -253,6 +253,12 @@ func Parse(doc []byte) (*grpcrust.Spec, error) {
 		}
 	}
 
+	for _, r := range spec.Services[0].Rpcs {
+		if r.OnlyReads {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("rpc %q carries the option idempotency_level, a client of udp-rust never repeats a call, so remove the option", r.Name), r.Line))
+		}
+	}
+
 	return spec, errors.Join(append(mistakes, checkHashes(spec))...)
 }
 

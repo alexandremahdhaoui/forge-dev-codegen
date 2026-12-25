@@ -69,6 +69,15 @@ message Welcome { string greeting = 1; }
 message Nothing {}
 `
 
+	const markedProto = `syntax = "proto3";
+package sample.arena.v1;
+service Arena {
+  rpc Hello(Hello) returns (Welcome) { option idempotency_level = NO_SIDE_EFFECTS; }
+}
+message Hello { string secret = 1; }
+message Welcome { string greeting = 1; }
+`
+
 	const wrongProto = `syntax = "proto3";
 package sample.arena;
 service Arena {
@@ -131,6 +140,9 @@ layout:
 			`proto:2: the package "sample.arena" has no version, its last part is a version from v0 to v255 such as v1`,
 			`proto:7: field "secret" of message "Hello" is repeated, udp-rust does not support repeated fields`,
 			`proto:10: field "session_id" of message "Welcome" repeats the session id, every datagram carries the session id before the message`,
+		}},
+		"an rpc that is marked as reading": {markedProto, "", []string{
+			`proto:4: rpc "Hello" carries the option idempotency_level, a client of udp-rust never repeats a call, so remove the option`,
 		}},
 		"the keys of the sessions": {rightProto, wrongSessions, []string{
 			`config:3: layout.hello names Hallo, the rpcs are Hello, Leave, Listen`,

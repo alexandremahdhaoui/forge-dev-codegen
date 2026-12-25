@@ -44,10 +44,11 @@ type Message struct {
 }
 
 type Rpc struct {
-	Name     string
-	Request  string
-	Response string
-	Line     int
+	Name      string
+	Request   string
+	Response  string
+	OnlyReads bool
+	Line      int
 }
 
 type Service struct {
