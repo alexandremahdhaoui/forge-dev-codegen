@@ -654,12 +654,12 @@ func TestEveryLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 		{
 			name:   "a text that is not UTF-8 is refused",
 			env:    []string{"DEMO_GREETING=a\xff"},
-			stderr: "reading greeting from DEMO_GREETING: the value is not UTF-8 text", rustOnly: true,
+			stderr: "reading greeting from DEMO_GREETING: the value is not valid UTF-8", rustOnly: true,
 		},
 		{
 			name:   "a list that is not UTF-8 is refused",
 			env:    []string{"DEMO_TAGS=a\xff"},
-			stderr: "reading tags from DEMO_TAGS: the value is not UTF-8 text", rustOnly: true,
+			stderr: "reading tags from DEMO_TAGS: the value is not valid UTF-8", rustOnly: true,
 		},
 		{
 			name:   "letter case of a choice is ignored for the letters from a to z only",

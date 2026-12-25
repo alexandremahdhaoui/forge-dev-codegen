@@ -72,7 +72,7 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 			want      string
 		}{
 			"a command whose adapter does not open":         {"expired" + token, []string{"show", "a"}, closed},
-			"a command whose adapter fails":                 {token, []string{"show", "a"}, "vault: running show: " + strings.Replace(refused, "%s", "a", 1)},
+			"a command whose adapter fails":                 {token, []string{"show", "a"}, "vault: " + strings.Replace(refused, "%s", "a", 1)},
 			"a server whose adapter does not open":          {"expired" + token, []string{"serve"}, closed},
 			"a language server whose adapter does not open": {"expired" + token, []string{"lsp"}, closed},
 			"a lint whose adapter does not open":            {"expired" + token, []string{"lint", project}, closed},

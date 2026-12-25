@@ -38,7 +38,7 @@ impl std::fmt::Display for ConfigError {
         match self {
             ConfigError::MissingRequired(k) => write!(f, "resolving {k}"),
             ConfigError::UnknownFlag(flags) => {
-                write!(f, "checking flags: the name of an unknown flag is hidden, the flags are {flags}")
+                write!(f, "unknown flag, expected {flags}. The flag is not shown because it may contain a secret")
             }
             ConfigError::Parse(m) => write!(f, "{m}"),
             ConfigError::File(m) => write!(f, "reading config file {m}"),
@@ -84,7 +84,7 @@ impl Source {
             Ok(text) => Ok(Some(text)),
             Err(env::VarError::NotPresent) => Ok(None),
             Err(env::VarError::NotUnicode(_)) => {
-                Err(self.refuse(flags, "the value is not UTF-8 text"))
+                Err(self.refuse(flags, "the value is not valid UTF-8"))
             }
         }
     }
@@ -341,7 +341,7 @@ impl MemoFile {
             });
 
             refuse(format!(
-                "{place}the text is hidden, because the file can hold {}",
+                "{place}the text is not shown because the file may contain {}",
                 ["apiToken"].join(", ")
             ))
         };
@@ -367,9 +367,9 @@ impl MemoFile {
 
         if let Some((line, column)) = unknown.map(|entry| (entry.referenced.line(), entry.referenced.column())).min() {
             return Err(refuse(format!(
-                "line {line} column {column}: the name of an unknown entry is hidden, because the file can hold {}: the entries are {}",
-                ["apiToken"].join(", "),
-                known.join(", ")
+                "line {line} column {column}: unknown entry, expected {}. The entry is not shown because the file may contain {}",
+                known.join(", "),
+                ["apiToken"].join(", ")
             )));
         }
 

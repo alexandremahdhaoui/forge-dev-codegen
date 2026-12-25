@@ -125,20 +125,20 @@ func (s *Screen) ask(ctx context.Context, count int) error {
 
 	select {
 	case <-ctx.Done():
-		return errors.New("Nothing changed: the program was stopped")
+		return errors.New("Interrupted, nothing was changed")
 	case answer = <-answers:
 	}
 
 	if answer.err != nil && !errors.Is(answer.err, io.EOF) {
-		return s.Explain(fmt.Errorf("Nothing changed: reading the answer: %w", answer.err))
+		return s.Explain(fmt.Errorf("Canceled, cannot read the answer: %w", answer.err))
 	}
 
 	if answer.text == "" {
-		return errors.New("Nothing changed: the question got no answer, --force skips the question")
+		return errors.New("Canceled, the question got no answer. Use --force to apply the changes without a question")
 	}
 
 	if word := strings.ToLower(strings.TrimSpace(answer.text)); word != "y" && word != "yes" {
-		return errors.New("Nothing changed: the answer was no")
+		return errors.New("Canceled, nothing was changed")
 	}
 
 	return nil

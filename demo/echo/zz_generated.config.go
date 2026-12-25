@@ -353,7 +353,7 @@ func readEchoFile(path string, named bool, place string) (echoFile, error) {
 		return fmt.Errorf("reading config file %s: %s", place, cause)
 	}
 
-	const hidden = "the text is hidden, because the file can hold roomKey"
+	const hidden = "the text is not shown because the file may contain roomKey"
 
 	at := func(node *yaml.Node, _ string) error {
 		return refuse(fmt.Sprintf("line %d column %d: %s", node.Line, node.Column, hidden))
@@ -414,7 +414,7 @@ func readEchoFile(path string, named bool, place string) (echoFile, error) {
 		case "gameAddr", "greeting", "healthAddr", "longestDatagram", "roomKey", "voice":
 			file.texts[name], err = readText(nodes[2*i+1], at)
 		default:
-			return file, refuse(fmt.Sprintf("line %d column %d: the name of an unknown entry is hidden, because the file can hold %s: the entries are %s", nodes[2*i].Line, nodes[2*i].Column, "roomKey", "blocked, gameAddr, greeting, healthAddr, longestDatagram, roomKey, titles, voice"))
+			return file, refuse(fmt.Sprintf("line %d column %d: unknown entry, expected %s. The entry is not shown because the file may contain %s", nodes[2*i].Line, nodes[2*i].Column, "blocked, gameAddr, greeting, healthAddr, longestDatagram, roomKey, titles, voice", "roomKey"))
 		}
 
 		if err != nil {
@@ -623,7 +623,7 @@ func parseFlags(args []string, known map[string]bool) (map[string][]string, erro
 		name, value, hasEq := strings.Cut(a, "=")
 		isBool, declared := known[name]
 		if !declared {
-			return nil, fmt.Errorf("checking flags: the name of an unknown flag is hidden, the flags are --blocked, --config-file, --game-addr, --greeting, --health-addr, --home-dir, --longest-datagram, --room-key, --titles, --voice: %w", ErrUnknownFlag)
+			return nil, fmt.Errorf("%w, expected --blocked, --config-file, --game-addr, --greeting, --health-addr, --home-dir, --longest-datagram, --room-key, --titles, --voice. The flag is not shown because it may contain a secret", ErrUnknownFlag)
 		}
 
 		switch {

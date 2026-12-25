@@ -278,7 +278,7 @@ fn run_lsp(arguments: &[String]) -> anyhow::Result<i32> {
         return Ok(i32::from(kind.is_none()));
     }
 
-    driver.serve().context("running lsp")?;
+    driver.serve()?;
 
     Ok(0)
 }
@@ -309,7 +309,7 @@ fn run_lint(arguments: &[String]) -> anyhow::Result<i32> {
         bail!("reading the parameter projectDir: the directory {project:?} does not exist");
     }
 
-    let (lines, code) = driver.lint(&project.to_string_lossy()).context("running lint")?;
+    let (lines, code) = driver.lint(&project.to_string_lossy())?;
 
     tool::screen::Screen::new(None).print(lines)?;
 

@@ -477,7 +477,7 @@ only the names of the variables.
 |---|---|
 | 0 | the command worked |
 | 1 | the command failed or the user said no |
-| 2 | the command line names something unknown or holds a word that is not UTF-8 text |
+| 2 | the command line names something unknown or holds a word that is not valid UTF-8 |
 | `exitCodeWhenPrinted` | the command worked and printed at least one line |
 
 ### What it refuses

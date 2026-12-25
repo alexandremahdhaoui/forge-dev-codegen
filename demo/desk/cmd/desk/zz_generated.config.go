@@ -2277,7 +2277,7 @@ func readDeskFile(path string, named bool, place string) (deskFile, error) {
 		return fmt.Errorf("reading config file %s: %s", place, cause)
 	}
 
-	const hidden = "the text is hidden, because the file can hold pin"
+	const hidden = "the text is not shown because the file may contain pin"
 
 	at := func(node *yaml.Node, _ string) error {
 		return refuse(fmt.Sprintf("line %d column %d: %s", node.Line, node.Column, hidden))
@@ -2338,7 +2338,7 @@ func readDeskFile(path string, named bool, place string) (deskFile, error) {
 		case "clock", "clockFixedTime", "editorProgram", "engine", "engineDir", "importance", "mood", "noteDir", "otherDesk", "otherDeskSystemDesk", "pin", "remindAfter", "stateDir", "text", "title":
 			file.texts[name], err = readText(nodes[2*i+1], at)
 		default:
-			return file, refuse(fmt.Sprintf("line %d column %d: the name of an unknown entry is hidden, because the file can hold %s: the entries are %s", nodes[2*i].Line, nodes[2*i].Column, "pin", "clock, clockFixedTime, editorProgram, engine, engineDir, importance, labels, mood, noteDir, otherDesk, otherDeskSystemDesk, pin, remindAfter, stateDir, tags, text, title"))
+			return file, refuse(fmt.Sprintf("line %d column %d: unknown entry, expected %s. The entry is not shown because the file may contain %s", nodes[2*i].Line, nodes[2*i].Column, "clock, clockFixedTime, editorProgram, engine, engineDir, importance, labels, mood, noteDir, otherDesk, otherDeskSystemDesk, pin, remindAfter, stateDir, tags, text, title", "pin"))
 		}
 
 		if err != nil {
@@ -2577,7 +2577,7 @@ func parseFlags(args []string, known map[string]bool) (map[string][]string, erro
 		name, value, hasEq := strings.Cut(a, "=")
 		isBool, declared := known[name]
 		if !declared {
-			return nil, fmt.Errorf("checking flags: the name of an unknown flag is hidden, the flags are --clock, --clock-fixed-time, --config-file, --editor-program, --engine, --engine-dir, --home-dir, --importance, --labels, --mood, --note-dir, --other-desk, --other-desk-system-desk, --pin, --remind-after, --state-dir, --tags, --text, --title: %w", ErrUnknownFlag)
+			return nil, fmt.Errorf("%w, expected --clock, --clock-fixed-time, --config-file, --editor-program, --engine, --engine-dir, --home-dir, --importance, --labels, --mood, --note-dir, --other-desk, --other-desk-system-desk, --pin, --remind-after, --state-dir, --tags, --text, --title. The flag is not shown because it may contain a secret", ErrUnknownFlag)
 		}
 
 		switch {

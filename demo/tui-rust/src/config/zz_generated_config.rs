@@ -67,7 +67,7 @@ impl Source {
             Ok(text) => Ok(Some(text)),
             Err(env::VarError::NotPresent) => Ok(None),
             Err(env::VarError::NotUnicode(_)) => {
-                Err(self.refuse(flags, "the value is not UTF-8 text"))
+                Err(self.refuse(flags, "the value is not valid UTF-8"))
             }
         }
     }

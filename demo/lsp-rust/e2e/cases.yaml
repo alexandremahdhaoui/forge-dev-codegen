@@ -139,7 +139,7 @@ dishes_refuses_a_wrong_menu_before_the_controller_runs:
   expect:
     exit: 1
     stderr: |
-      menu: running dishes: invalid menu files:
+      menu: invalid menu files:
       {archiveDir}/menu.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
       {archiveDir}/menu.yaml:5:13: the value 8080 is no string, write a text, in quotes when it looks like a number
 lint_names_the_same_places_as_dishes:
@@ -240,7 +240,7 @@ the_server_names_the_reason_when_the_editor_disappears:
   expect:
     exit: 1
     stderr: |
-      menu: running lsp: the client closed the connection without the message exit
+      menu: the client closed the connection without the message exit
 a_wrong_key_is_marked_and_repaired:
   files:
     menuDir/menu.yaml: |

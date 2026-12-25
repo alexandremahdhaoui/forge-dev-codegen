@@ -118,17 +118,17 @@ impl Screen {
         let mut answer = String::new();
         let read = std::io::stdin()
             .read_line(&mut answer)
-            .map_err(|error| self.error(Some("Nothing changed: reading the answer"), &error))?;
+            .map_err(|error| self.error(Some("Canceled, cannot read the answer"), &error))?;
 
         if read == 0 {
             return Err(DriverError(
-                "Nothing changed: the question got no answer, --force skips the question".to_string(),
+                "Canceled, the question got no answer. Use --force to apply the changes without a question".to_string(),
             ));
         }
 
         match answer.trim().to_ascii_lowercase().as_str() {
             "y" | "yes" => Ok(()),
-            _ => Err(DriverError("Nothing changed: the answer was no".to_string())),
+            _ => Err(DriverError("Canceled, nothing was changed".to_string())),
         }
     }
 

@@ -370,8 +370,8 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 	t.Run("a no and a missing answer change nothing", func(t *testing.T) {
 		m := tool.inNewHome(t)
-		m.run(t, "n\n", first...).check(t, 1, firstList+question, "memo: Nothing changed: the answer was no\n")
-		m.run(t, "", first...).check(t, 1, firstList+question, "memo: Nothing changed: the question got no answer, --force skips the question\n")
+		m.run(t, "n\n", first...).check(t, 1, firstList+question, "memo: Canceled, nothing was changed\n")
+		m.run(t, "", first...).check(t, 1, firstList+question, "memo: Canceled, the question got no answer. Use --force to apply the changes without a question\n")
 		m.holds(t, ".local/state/memo/lock")
 	})
 
@@ -437,7 +437,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		m.run(t, "", append([]string{"preview"}, words...)...).check(t, 0, list, "")
 		m.run(t, "", first...).check(t, 1, list+"Perform this change? [y/N] ",
-			"memo: Nothing changed: the question got no answer, --force skips the question\n")
+			"memo: Canceled, the question got no answer. Use --force to apply the changes without a question\n")
 	})
 
 	t.Run("the list names a change of the line endings and of the last line break", func(t *testing.T) {
@@ -473,12 +473,12 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 	t.Run("a word that is not UTF-8 is refused by name and never printed", func(t *testing.T) {
 		m := tool.inNewHome(t)
-		m.run(t, "", "write", "--api-token=typed-secret\xff").check(t, 2, "", "memo: the value of --api-token is not UTF-8 text\n")
-		m.run(t, "", "write", "--api-token", "typed-secret\xff").check(t, 2, "", "memo: the value of --api-token is not UTF-8 text\n")
-		m.run(t, "", "write", "typed-secret\xff").check(t, 2, "", "memo: the argument 2 is not UTF-8 text\n")
+		m.run(t, "", "write", "--api-token=typed-secret\xff").check(t, 2, "", "memo: the value of --api-token is not valid UTF-8\n")
+		m.run(t, "", "write", "--api-token", "typed-secret\xff").check(t, 2, "", "memo: the value of --api-token is not valid UTF-8\n")
+		m.run(t, "", "write", "typed-secret\xff").check(t, 2, "", "memo: the argument 2 is not valid UTF-8\n")
 
 		m.env = []string{"MEMO_API_TOKEN=typed-secret\xff"}
-		m.run(t, "", first...).check(t, 1, "", "memo: loading the configuration: reading apiToken from MEMO_API_TOKEN: the value is not UTF-8 text\n")
+		m.run(t, "", first...).check(t, 1, "", "memo: loading the configuration: reading apiToken from MEMO_API_TOKEN: the value is not valid UTF-8\n")
 	})
 
 	t.Run("an empty directory and an empty secret are refused by name", func(t *testing.T) {
@@ -507,7 +507,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 	t.Run("only the flag --force skips the question", func(t *testing.T) {
 		m := tool.inNewHome(t)
 		m.env = []string{"MEMO_FORCE=true", "MEMO_YES=true"}
-		m.run(t, "", first...).check(t, 1, firstList+question, "memo: Nothing changed: the question got no answer, --force skips the question\n")
+		m.run(t, "", first...).check(t, 1, firstList+question, "memo: Canceled, the question got no answer. Use --force to apply the changes without a question\n")
 
 		for _, wrong := range []string{"--force=true", "--force=false", "--yes"} {
 			if got := m.run(t, "", append(first, wrong)...); got.code != 2 || got.out != "" {
@@ -523,7 +523,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		write(t, m.home, ".config/memo/config.yaml", "force: true\n")
 
-		if got := m.run(t, "", first...); got.code != 1 || got.out != "" || !strings.Contains(got.err, "reading config file {homeDir}/.config/memo/config.yaml: line 1 column 1: the name of an unknown entry is hidden, because the file can hold apiToken: the entries are apiToken, ") {
+		if got := m.run(t, "", first...); got.code != 1 || got.out != "" || !strings.Contains(got.err, "reading config file {homeDir}/.config/memo/config.yaml: line 1 column 1: unknown entry, expected apiToken,") {
 			t.Errorf("the entry force of the config file gives %+v", got)
 		}
 	})
@@ -540,7 +540,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		write(t, m.home, ".config/memo/config.yaml", "memo_store: disk\n")
 
-		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `the entries are apiToken, driverRest, healthAddr, injectErrors, memoDir, memoMemoryCapacity, memoSqlitePath, memoStore, mood, restAddr, `) {
+		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `unknown entry, expected apiToken, driverRest, healthAddr, injectErrors, memoDir, memoMemoryCapacity, memoSqlitePath, memoStore, mood, restAddr, `) {
 			t.Errorf("the other spelling gives %+v", got)
 		}
 	})
@@ -616,7 +616,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.keep(t, "friday.txt", "call the bank\n")
 		m.run(t, "", "show", "friday").check(t, 0, "call the bank\n", "")
 
-		m.run(t, "", "show", "--title=friday").check(t, 2, "", "memo: an unknown argument is hidden, because the program reads a secret, --help lists the arguments\n")
+		m.run(t, "", "show", "--title=friday").check(t, 2, "", "memo: unknown argument, see --help. The argument is not shown because it may contain a secret\n")
 	})
 
 	t.Run("the flag --force takes no word and stands before or after a list", func(t *testing.T) {
@@ -643,7 +643,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 	t.Run("a program without a secret names the wrong word", func(t *testing.T) {
 		m := memo{binary: filepath.Join(filepath.Dir(tool.binary), "examples", "parser"), home: t.TempDir()}
-		m.run(t, "", "pu").check(t, 2, "", "keys: unknown command \"pu\", --help lists the commands\n")
+		m.run(t, "", "pu").check(t, 2, "", "keys: unknown command \"pu\", see --help\n")
 
 		if got := m.run(t, "", "put", "ada", "--extra"); got.code != 2 || !strings.Contains(got.err, "unexpected argument '--extra' found") {
 			t.Errorf("an unknown flag gives %+v", got)
@@ -666,9 +666,9 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		}
 
 		m.run(t, "", "--memo-dir=near", "show", "friday", "--memo-dir=near").check(t, 2, "",
-			"memo: --memo-dir is given twice, before and after the command show, keep one of them\n")
+			"memo: --memo-dir appears twice, before and after the command show. Use it only once\n")
 		m.run(t, "", "--config-file=write", "--memo-dir=near", "show", "--config-file=a").check(t, 2, "",
-			"memo: --config-file is given twice, before and after the command show, keep one of them\n")
+			"memo: --config-file appears twice, before and after the command show. Use it only once\n")
 	})
 
 	t.Run("the flag of one command stands only after the command", func(t *testing.T) {
@@ -685,8 +685,8 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m := tool.inNewHome(t)
 
 		const (
-			argument = "memo: an unknown argument is hidden, because the program reads a secret, --help lists the arguments\n"
-			command  = "memo: an unknown command is hidden, because the program reads a secret, --help lists the commands\n"
+			argument = "memo: unknown argument, see --help. The argument is not shown because it may contain a secret\n"
+			command  = "memo: unknown command, see --help. The command is not shown because it may contain a secret\n"
 		)
 
 		for _, test := range []struct {
@@ -906,7 +906,7 @@ func TestAToolThatOnlyReadsHidesItsSecrets(t *testing.T) {
 
 	t.Run("a command that calls a method without an answer prints nothing", func(t *testing.T) {
 		m.run(t, "", "close").check(t, 0, "", "")
-		m.run(t, "", "close", "--loud").check(t, 1, "", "greeter: running close: the room is already closed\n")
+		m.run(t, "", "close", "--loud").check(t, 1, "", "greeter: the room is already closed\n")
 	})
 
 	t.Run("a command without a parameter needs no value", func(t *testing.T) {
@@ -926,7 +926,7 @@ func TestAToolThatOnlyReadsHidesItsSecrets(t *testing.T) {
 			{[]string{"invite", "12345678", "--", "--pin", "--"}, 0, "hidden seats for --pin and [\"--\"]\n", ""},
 			{[]string{"invite"}, 1, "", "greeter: loading the configuration: resolving pin: set it with the argument pin, GREETER_PIN or the config file\n"},
 			{[]string{"invite", "seven"}, 1, "", "greeter: loading the configuration: reading pin from the argument pin: the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word\n"},
-			{[]string{"invite", "--pin=seven"}, 2, "", "greeter: an unknown argument is hidden, because the program reads a secret, --help lists the arguments\n"},
+			{[]string{"invite", "--pin=seven"}, 2, "", "greeter: unknown argument, see --help. The argument is not shown because it may contain a secret\n"},
 		} {
 			m.run(t, "", test.words...).check(t, test.code, test.out, test.errs)
 		}
@@ -971,7 +971,7 @@ General options:
 
 	t.Run("a secret with a quote and a backslash is hidden in an error", func(t *testing.T) {
 		m.run(t, "", append(greet, "--name=")...).check(t, 1, "",
-			"greeter: running greet: the guest with the token \"hidden\" has no name\n")
+			"greeter: the guest with the token \"hidden\" has no name\n")
 	})
 }
 
