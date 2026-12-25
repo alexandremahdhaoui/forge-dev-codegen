@@ -121,6 +121,8 @@ func (w *writer) addConcreteFunctions() error {
 			return err
 		}
 
+		w.injectInto(port.injected())
+
 		for _, adapter := range declared.Adapters {
 			faults, err := w.addConcreteAdapter(port, adapter)
 			if err != nil {

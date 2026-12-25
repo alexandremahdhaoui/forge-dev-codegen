@@ -23,3 +23,6 @@
 pub mod cli;
 pub mod health;
 pub mod rest;
+pub mod zz_generated_injection;
+
+pub use zz_generated_injection as injection;

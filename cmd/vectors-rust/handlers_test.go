@@ -195,7 +195,7 @@ a_misspelled_place:
 	unsaved.WiringSpec = wrongCases
 
 	checkRefusals(t, unsaved, "",
-		`wiring:5: case "an_unknown_flag": run holds "--colour", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
+		`wiring:5: case "an_unknown_flag": run holds "--colour", the flags of the command show are --config-file, --home-dir, --inject-errors, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
 		`wiring:12: unknown key "exits", the keys are exit, files, modes, stderr, stdout`,
 		`wiring:17: case "a_misspelled_place": "{memoDri}/a" holds {memoDri}, which is no place, the places are {homeDir}, {memoDir}, {stateDir}`,
 	)
