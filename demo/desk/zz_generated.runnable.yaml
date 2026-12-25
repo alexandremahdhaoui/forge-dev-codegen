@@ -29,6 +29,9 @@ files:
   - internal/adapter/clockadapter/zz_generated.port.go
   - internal/adapter/clockadapter/zz_generated.system.go
   - internal/adapter/clockadapter/zz_generated.without_system.go
+  - internal/adapter/otherdeskadapter/zz_generated.port.go
+  - internal/adapter/otherdeskadapter/zz_generated.system.go
+  - internal/adapter/otherdeskadapter/zz_generated.tool_calls.go
   - internal/adapter/runadapter/zz_generated.call_engine_tool.go
   - internal/adapter/runadapter/zz_generated.files.go
   - internal/adapter/runadapter/zz_generated.journal.go
@@ -45,6 +48,7 @@ files:
   - internal/adapter/runadapter/zz_generated.writes.go
   - internal/controller/changescontroller/zz_generated.changes.go
   - internal/controller/mailcontroller/zz_generated.controller.go
+  - internal/controller/neighborcontroller/zz_generated.controller.go
   - internal/controller/notecontroller/zz_generated.changes.go
   - internal/controller/notecontroller/zz_generated.controller.go
   - internal/types/desktypes/zz_generated.errors.go

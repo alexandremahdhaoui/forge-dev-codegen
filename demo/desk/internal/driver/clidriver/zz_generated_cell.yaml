@@ -32,6 +32,15 @@ provides:
       - title
     - arguments:
       - title
+      calls: Neighbor.borrow
+      description: Print each line of a note that another desk keeps
+      input:
+      - title
+      name: borrow
+      parameters:
+      - title
+    - arguments:
+      - title
       calls: Note.lines
       description: Print each line of a note
       input:

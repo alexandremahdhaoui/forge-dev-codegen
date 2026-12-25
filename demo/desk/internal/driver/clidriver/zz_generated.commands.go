@@ -22,6 +22,7 @@ import (
 
 	"example.org/desk/internal/controller/changescontroller"
 	"example.org/desk/internal/controller/mailcontroller"
+	"example.org/desk/internal/controller/neighborcontroller"
 	"example.org/desk/internal/controller/notecontroller"
 	"example.org/desk/internal/types/desktypes"
 )
@@ -45,6 +46,36 @@ func (d *AskDriver) Run(ctx context.Context, input desktypes.Question) (int, err
 	}
 
 	if err := d.screen.print(fmt.Sprintf("%v", answer.Text)); err != nil {
+		return 1, err
+	}
+
+	return 0, nil
+}
+
+type BorrowDriver struct {
+	controller neighborcontroller.Controller
+	state      changescontroller.State
+	screen     *Screen
+}
+
+func NewBorrowDriver(controller neighborcontroller.Controller, state changescontroller.State, screen *Screen) *BorrowDriver {
+	return &BorrowDriver{controller: controller, state: state, screen: screen}
+}
+
+func (d *BorrowDriver) Run(ctx context.Context, input desktypes.Title) (int, error) {
+	d.screen.warn(d.state.Warning(ctx))
+
+	answer, err := d.controller.Borrow(ctx, input)
+	if err != nil {
+		return 1, d.screen.Explain(fmt.Errorf("running borrow: %w", err))
+	}
+
+	lines := ""
+	for _, item := range answer {
+		lines += fmt.Sprintf("%v: %v\n", item.Line, item.Text)
+	}
+
+	if err := d.screen.print(lines); err != nil {
 		return 1, err
 	}
 

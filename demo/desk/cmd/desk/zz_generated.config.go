@@ -282,6 +282,258 @@ func (c DeskAskConfig) JSON() (string, error) {
 	return string(b), nil
 }
 
+// DeskBorrowConfig is the config for the command borrow of desk.
+type DeskBorrowConfig struct {
+	// ConfigFile belongs to other commands, and this command only checks its value.
+	ConfigFile string `json:"-"`
+	// EditorProgram belongs to other commands, and this command only checks its value.
+	EditorProgram string `json:"-"`
+	// EngineDir belongs to other commands, and this command only checks its value.
+	EngineDir string `json:"-"`
+	// HomeDir belongs to other commands, and this command only checks its value.
+	HomeDir string `json:"-"`
+	// NoteDir belongs to other commands, and this command only checks its value.
+	NoteDir string `json:"-"`
+	// OtherDesk Which OtherDesk adapter to build, one of other_desk_system
+	OtherDesk string `json:"other_desk"`
+	// OtherDeskSystemDesk Program of the other desk
+	OtherDeskSystemDesk string `json:"other_desk_system_desk"`
+	// StateDir Directory that holds the lock, the log and the list of written files
+	StateDir string `json:"stateDir"`
+	// Title Title of the note
+	Title string `json:"title"`
+}
+
+// Format prints the config and hides every secret value.
+func (c DeskBorrowConfig) Format(f fmt.State, _ rune) {
+	text, err := c.JSON()
+	if err != nil {
+		text = err.Error()
+	}
+
+	_, _ = fmt.Fprint(f, "DeskBorrowConfig", text)
+}
+
+// LoadDeskBorrowConfig resolves config for the command borrow of desk.
+//
+// Precedence is flag then env then config file then default.
+func LoadDeskBorrowConfig(args []string) (DeskBorrowConfig, error) {
+	var c DeskBorrowConfig
+	var file deskFile
+
+	flags, err := parseFlags(args, map[string]bool{
+		"config-file":            false,
+		"editor-program":         false,
+		"engine-dir":             false,
+		"home-dir":               false,
+		"note-dir":               false,
+		"other-desk":             false,
+		"other-desk-system-desk": false,
+		"state-dir":              false,
+		"title":                  false,
+	})
+	if err != nil {
+		return c, fmt.Errorf("parsing flags: %w", err)
+	}
+
+	// homeDir
+	{
+		raw, ok := "", false
+		if v, found := flags["home-dir"]; found {
+			raw, ok = v[len(v)-1], true
+		}
+		if !ok {
+			if v, found := os.LookupEnv("HOME"); found {
+				raw, ok = v, true
+			}
+		}
+		c.HomeDir = raw
+	}
+
+	// configFile
+	{
+		raw, ok := "", false
+		if v, found := flags["config-file"]; found {
+			raw, ok = v[len(v)-1], true
+		}
+		if !ok {
+			if v, found := os.LookupEnv("DESK_CONFIG_FILE"); found {
+				raw, ok = v, true
+			}
+		}
+		if ok && raw == "" {
+			return c, fmt.Errorf("reading configFile from %s: the value is empty", placeOf(flags, "config-file", "DESK_CONFIG_FILE"))
+		}
+		named := ok
+		place := "{homeDir}/.config/desk/config.yaml"
+		if named {
+			place = "from " + placeOf(flags, "config-file", "DESK_CONFIG_FILE")
+		}
+		if !ok && c.HomeDir != "" {
+			raw = c.HomeDir + "/.config/desk/config.yaml"
+		}
+		c.ConfigFile = raw
+
+		file, err = readDeskFile(raw, named, place)
+		if err != nil {
+			return c, err
+		}
+	}
+
+	// editorProgram
+	{
+		raw, ok := "", false
+		if v, found := flags["editor-program"]; found {
+			raw, ok = v[len(v)-1], true
+		}
+		if !ok {
+			if v, found := os.LookupEnv("DESK_EDITOR_PROGRAM"); found {
+				raw, ok = v, true
+			}
+		}
+		c.EditorProgram = raw
+	}
+
+	// engineDir
+	{
+		raw, ok := "", false
+		if v, found := flags["engine-dir"]; found {
+			raw, ok = v[len(v)-1], true
+		}
+		if !ok {
+			if v, found := os.LookupEnv("DESK_ENGINE_DIR"); found {
+				raw, ok = v, true
+			}
+		}
+		c.EngineDir = raw
+	}
+
+	// noteDir
+	{
+		raw, ok := "", false
+		if v, found := flags["note-dir"]; found {
+			raw, ok = v[len(v)-1], true
+		}
+		if !ok {
+			if v, found := os.LookupEnv("DESK_NOTE_DIR"); found {
+				raw, ok = v, true
+			}
+		}
+		c.NoteDir = raw
+	}
+
+	// other_desk
+	{
+		raw, ok := "", false
+		if v, found := flags["other-desk"]; found {
+			raw, ok = v[len(v)-1], true
+		}
+		if !ok {
+			if v, found := os.LookupEnv("DESK_OTHER_DESK"); found {
+				raw, ok = v, true
+			}
+		}
+		if !ok {
+			raw, ok = file.texts["otherDesk"]
+		}
+		if !ok {
+			raw = "other_desk_system"
+		}
+		c.OtherDesk = raw
+	}
+
+	// other_desk_system_desk
+	{
+		raw, ok := "", false
+		if v, found := flags["other-desk-system-desk"]; found {
+			raw, ok = v[len(v)-1], true
+		}
+		if !ok {
+			if v, found := os.LookupEnv("DESK_OTHER_DESK_SYSTEM_DESK"); found {
+				raw, ok = v, true
+			}
+		}
+		if ok && raw == "" {
+			return c, fmt.Errorf("reading other_desk_system_desk from %s: the value is empty", placeOf(flags, "other-desk-system-desk", "DESK_OTHER_DESK_SYSTEM_DESK"))
+		}
+		if !ok {
+			raw, ok = file.texts["otherDeskSystemDesk"]
+		}
+		if !ok {
+			raw = "desk"
+		}
+		c.OtherDeskSystemDesk = raw
+	}
+
+	// stateDir
+	{
+		raw, ok := "", false
+		if v, found := flags["state-dir"]; found {
+			raw, ok = v[len(v)-1], true
+		}
+		if !ok {
+			if v, found := os.LookupEnv("DESK_STATE_DIR"); found {
+				raw, ok = v, true
+			}
+		}
+		if ok && raw == "" {
+			return c, fmt.Errorf("reading stateDir from %s: the value is empty", placeOf(flags, "state-dir", "DESK_STATE_DIR"))
+		}
+		if !ok {
+			raw, ok = file.texts["stateDir"]
+		}
+		if !ok {
+			if c.HomeDir == "" {
+				return c, fmt.Errorf("resolving stateDir: its default needs homeDir, set stateDir with --state-dir, DESK_STATE_DIR or the config file, or set homeDir with --home-dir or HOME: %w", ErrMissingRequired)
+			}
+
+			raw = c.HomeDir + "/.local/state/desk"
+		}
+		c.StateDir = raw
+	}
+
+	// title
+	{
+		raw, ok := "", false
+		if v, found := flags["title"]; found {
+			raw, ok = v[len(v)-1], true
+		}
+		if !ok {
+			if v, found := os.LookupEnv("DESK_TITLE"); found {
+				raw, ok = v, true
+			}
+		}
+		if !ok {
+			raw, ok = file.texts["title"]
+		}
+		if !ok {
+			return c, fmt.Errorf("resolving title: set it with the argument title, DESK_TITLE or the config file: %w", ErrMissingRequired)
+		}
+		c.Title = raw
+	}
+
+	return c, nil
+}
+
+// JSON renders the resolved config in the canonical cross language form.
+//
+// Durations become integer milliseconds. Every language agrees on an integer.
+func (c DeskBorrowConfig) JSON() (string, error) {
+	m := map[string]any{
+		"other_desk":             c.OtherDesk,
+		"other_desk_system_desk": c.OtherDeskSystemDesk,
+		"stateDir":               c.StateDir,
+		"title":                  c.Title,
+	}
+
+	b, err := json.Marshal(m)
+	if err != nil {
+		return "", fmt.Errorf("encoding config: %w", err)
+	}
+
+	return string(b), nil
+}
+
 // DeskLinesConfig is the config for the command lines of desk.
 type DeskLinesConfig struct {
 	// Clock Which Clock adapter to build, one of clock_fixed, clock_system
@@ -2083,10 +2335,10 @@ func readDeskFile(path string, named bool, place string) (deskFile, error) {
 			file.maps[name], err = readTexts(nodes[2*i+1], at)
 		case "tags":
 			file.lists[name], err = readList(nodes[2*i+1], at)
-		case "clock", "clockFixedTime", "editorProgram", "engine", "engineDir", "importance", "mood", "noteDir", "pin", "remindAfter", "stateDir", "text", "title":
+		case "clock", "clockFixedTime", "editorProgram", "engine", "engineDir", "importance", "mood", "noteDir", "otherDesk", "otherDeskSystemDesk", "pin", "remindAfter", "stateDir", "text", "title":
 			file.texts[name], err = readText(nodes[2*i+1], at)
 		default:
-			return file, refuse(fmt.Sprintf("line %d column %d: the name of an unknown entry is hidden, because the file can hold %s: the entries are %s", nodes[2*i].Line, nodes[2*i].Column, "pin", "clock, clockFixedTime, editorProgram, engine, engineDir, importance, labels, mood, noteDir, pin, remindAfter, stateDir, tags, text, title"))
+			return file, refuse(fmt.Sprintf("line %d column %d: the name of an unknown entry is hidden, because the file can hold %s: the entries are %s", nodes[2*i].Line, nodes[2*i].Column, "pin", "clock, clockFixedTime, editorProgram, engine, engineDir, importance, labels, mood, noteDir, otherDesk, otherDeskSystemDesk, pin, remindAfter, stateDir, tags, text, title"))
 		}
 
 		if err != nil {
@@ -2120,6 +2372,10 @@ func readDeskFile(path string, named bool, place string) (deskFile, error) {
 
 	if raw, ok := file.texts["noteDir"]; ok && raw == "" {
 		return file, refuse("entry \"noteDir\": the value is empty")
+	}
+
+	if raw, ok := file.texts["otherDeskSystemDesk"]; ok && raw == "" {
+		return file, refuse("entry \"otherDeskSystemDesk\": the value is empty")
 	}
 
 	if raw, ok := file.texts["pin"]; ok && raw == "" {
@@ -2321,7 +2577,7 @@ func parseFlags(args []string, known map[string]bool) (map[string][]string, erro
 		name, value, hasEq := strings.Cut(a, "=")
 		isBool, declared := known[name]
 		if !declared {
-			return nil, fmt.Errorf("checking flags: the name of an unknown flag is hidden, the flags are --clock, --clock-fixed-time, --config-file, --editor-program, --engine, --engine-dir, --home-dir, --importance, --labels, --mood, --note-dir, --pin, --remind-after, --state-dir, --tags, --text, --title: %w", ErrUnknownFlag)
+			return nil, fmt.Errorf("checking flags: the name of an unknown flag is hidden, the flags are --clock, --clock-fixed-time, --config-file, --editor-program, --engine, --engine-dir, --home-dir, --importance, --labels, --mood, --note-dir, --other-desk, --other-desk-system-desk, --pin, --remind-after, --state-dir, --tags, --text, --title: %w", ErrUnknownFlag)
 		}
 
 		switch {

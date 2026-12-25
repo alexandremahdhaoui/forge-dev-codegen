@@ -25,9 +25,11 @@ import (
 	"syscall"
 
 	"example.org/desk/internal/adapter/clockadapter"
+	"example.org/desk/internal/adapter/otherdeskadapter"
 	"example.org/desk/internal/adapter/runadapter"
 	"example.org/desk/internal/controller/changescontroller"
 	"example.org/desk/internal/controller/mailcontroller"
+	"example.org/desk/internal/controller/neighborcontroller"
 	"example.org/desk/internal/controller/notecontroller"
 	"example.org/desk/internal/driver/clidriver"
 	"example.org/desk/internal/types/desktypes"
@@ -56,6 +58,18 @@ var program = clidriver.Program{
 			},
 			Flags: []clidriver.Flag{
 				{Name: "engine", Value: "PROGRAM", IsSwitch: false, IsSecret: false, Help: "Program of the engine [env: DESK_ENGINE] [required]"},
+			},
+		},
+		{
+			Name:  "borrow",
+			About: "Print each line of a note that another desk keeps",
+			Asks:  false,
+			Arguments: []clidriver.Argument{
+				{Name: "title", Value: "TITLE", IsRequired: true, Repeats: false, IsSecret: false, Help: "Title of the note [env: DESK_TITLE] [required]"},
+			},
+			Flags: []clidriver.Flag{
+				{Name: "other-desk", Value: "TEXT", IsSwitch: false, IsSecret: false, Help: "Which OtherDesk adapter to build, one of other_desk_system [env: DESK_OTHER_DESK] [default: other_desk_system]"},
+				{Name: "other-desk-system-desk", Value: "PROGRAM", IsSwitch: false, IsSecret: false, Help: "Program of the other desk [env: DESK_OTHER_DESK_SYSTEM_DESK] [default: desk]"},
 			},
 		},
 		{
@@ -161,6 +175,8 @@ func run(ctx context.Context, called clidriver.Invocation) (int, error) {
 		return 0, clidriver.Serve(ctx, program, tools(called.Arguments))
 	case "ask":
 		return runAsk(ctx, called)
+	case "borrow":
+		return runBorrow(ctx, called)
 	case "lines":
 		return runLines(ctx, called)
 	case "open":
@@ -243,6 +259,51 @@ func buildAsk(_ context.Context, arguments []string) (*clidriver.AskDriver, desk
 	}
 
 	return clidriver.NewAskDriver(mailController, state, screen), input, nil
+}
+
+func runBorrow(ctx context.Context, called clidriver.Invocation) (int, error) {
+	driver, input, err := buildBorrow(ctx, called.Arguments)
+	if err != nil {
+		return 1, err
+	}
+
+	return driver.Run(ctx, input)
+}
+
+func buildBorrow(ctx context.Context, arguments []string) (*clidriver.BorrowDriver, desktypes.Title, error) {
+	var input desktypes.Title
+
+	config, err := LoadDeskBorrowConfig(arguments)
+	if err != nil {
+		return nil, input, fmt.Errorf("loading the configuration: %w", err)
+	}
+
+	screen := clidriver.NewScreen(false)
+	paths := &pathReader{}
+
+	var otherDeskPort otherdeskadapter.OtherDesk
+
+	switch config.OtherDesk {
+	case "other_desk_system":
+		otherDeskPort, err = otherdeskadapter.NewSystem(ctx, otherdeskadapter.SystemConfig{Desk: config.OtherDeskSystemDesk})
+	default:
+		err = fmt.Errorf("the value names no adapter and is hidden, the adapters are other_desk_system")
+	}
+
+	if err != nil {
+		return nil, input, screen.Explain(fmt.Errorf("building OtherDesk: %w", err))
+	}
+
+	neighborController := neighborcontroller.New(neighborcontroller.Ports{OtherDesk: otherDeskPort})
+	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
+	state := changescontroller.NewState(runs)
+	input = desktypes.Title{Title: config.Title}
+
+	if paths.err != nil {
+		return nil, input, paths.err
+	}
+
+	return clidriver.NewBorrowDriver(neighborController, state, screen), input, nil
 }
 
 func runLines(ctx context.Context, called clidriver.Invocation) (int, error) {

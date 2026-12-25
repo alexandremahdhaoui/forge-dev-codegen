@@ -47,6 +47,9 @@ types:
   Line:
     line: integer
     text: string
+  Lines:
+    items:
+      list: Line
   Mood:
     enum:
       - calm
@@ -82,6 +85,32 @@ controllers:
       ask:
         input: Question
         answer: Answer
+  Neighbor:
+    ports:
+      - kind: callTool
+        name: OtherDesk
+        adapters:
+          - system
+        spec:
+          methods:
+            - name: lines
+              takes:
+                - name: title
+                  type: string
+              answers: Lines
+          system:
+            program: desk
+            config:
+              desk:
+                type: string
+                format: program
+                default: desk
+                description: Program of the other desk
+    methods:
+      borrow:
+        input: Title
+        answer:
+          list: Line
   Note:
     ports:
       - kind: readFile
