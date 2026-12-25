@@ -128,9 +128,9 @@ func (p player) compareFile(r run, path string, was, is *entry) []string {
 	case at != -1 && r.Changed[at].Gone:
 		return compareRemoval(path, was, is)
 	case at != -1 && hasMode:
-		return p.compareContent(r.Changed[at], mode, was, is)
+		return p.compareContent(r, r.Changed[at], mode, was, is)
 	case at != -1:
-		return p.compareContent(r.Changed[at], p.ModeOfANewFile, was, is)
+		return p.compareContent(r, r.Changed[at], p.ModeOfANewFile, was, is)
 	case hasMode:
 		return compareMode(path, mode, was, is)
 	default:
@@ -138,7 +138,7 @@ func (p player) compareFile(r run, path string, was, is *entry) []string {
 	}
 }
 
-func (p player) compareContent(expected change, mode uint32, was, is *entry) []string {
+func (p player) compareContent(r run, expected change, mode uint32, was, is *entry) []string {
 	path := expected.Path
 
 	switch {
@@ -152,7 +152,7 @@ func (p player) compareContent(expected change, mode uint32, was, is *entry) []s
 		return []string{fmt.Sprintf("  only the mode of %s changed, name it in expect.modes and not in expect.files", path)}
 	}
 
-	differences := compare(path, expected.Text, p.named([]byte(is.content)))
+	differences := r.compare(path, expected.Text, p.named([]byte(is.content)))
 
 	if is.mode != mode {
 		differences = append(differences, wrongMode(path, is.mode, mode))

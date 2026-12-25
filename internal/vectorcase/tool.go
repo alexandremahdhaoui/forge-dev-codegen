@@ -15,7 +15,11 @@
 package vectorcase
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
@@ -43,6 +47,14 @@ func ToolOf(crateDir string) (commands.Declaration, error) {
 	}
 
 	return tool, nil
+}
+
+func ToolOfAStage(crateDir string) (commands.Declaration, error) {
+	if _, err := os.Stat(filepath.Join(crateDir, goldenpath.DriverDirectory, commandCell)); errors.Is(err, fs.ErrNotExist) {
+		return commands.Declaration{}, nil
+	}
+
+	return ToolOf(crateDir)
 }
 
 func PlacesOf(tool commands.Declaration) (places []Place, stateDir string) {

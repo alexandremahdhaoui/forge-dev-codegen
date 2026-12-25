@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/livecall"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 )
 
@@ -54,7 +55,7 @@ func stageWith(t *testing.T, script string, cases ...vectorcase.Case) Stage {
 func reasonsOf(t *testing.T, s Stage) string {
 	t.Helper()
 
-	results, err := s.Play(context.Background())
+	results, err := s.Play(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("playing the cases: %v", err)
 	}
@@ -227,14 +228,14 @@ func TestNoCaseRunsInASandboxWithAnOpenDoor(t *testing.T) {
 
 			s := stageWith(t, "true", vectorcase.Case{Name: "a"})
 
-			j, err := s.jobOf(s.Cases[0])
+			opened, err := s.openSandbox(context.Background(), "a", open...)
 			if err != nil {
-				t.Fatalf("preparing the case: %v", err)
+				t.Fatalf("opening the sandbox: %v", err)
 			}
 
-			reasons, err := playInANewSandbox(context.Background(), s.Tool, j, open...)
+			tried, err := opened.play(run{Case: "a"})
 			if err == nil || !strings.Contains(err.Error(), want) {
-				t.Fatalf("got %v and the reasons %q, want %s", err, reasons, want)
+				t.Fatalf("got %v and the reasons %q, want %s", err, tried.reasons, want)
 			}
 		})
 	}
@@ -244,7 +245,7 @@ func TestAStageWithoutItsProgramRunsNoCase(t *testing.T) {
 	s := stageWith(t, "true", vectorcase.Case{Name: "a"})
 	s.Tool += "-gone"
 
-	if _, err := s.Play(context.Background()); err == nil || !strings.HasSuffix(err.Error(), "tool-gone is missing, build the tool first") {
+	if _, err := s.Play(context.Background(), nil); err == nil || !strings.HasSuffix(err.Error(), "tool-gone is missing, build the tool first") {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -266,7 +267,9 @@ func TestAWrongSpecOfTheStageIsRefusedByName(t *testing.T) {
 		"stepLimit.default is 0s, ":                     func(o *Options) { o.StepLimit = "0s" },
 		"reading expect.default: mode is ":              func(o *Options) { o.Defaults.Mode = "" },
 		"reading the cases: open ../../demo/memo/e2e/a": func(o *Options) { o.Cases = "e2e/a" },
-		"reading the driver for commands: ":             func(o *Options) { o.Cases = "../lsp-rust/src/driver/lsp/lsp.yaml" },
+		"binary is missing, and the run at line ":       func(o *Options) { o.Binary = "" },
+		"repeatPause.default is 1s, and no step ":       func(o *Options) { o.RepeatPause = "1s" },
+		"targets.A.tls is ":                             func(o *Options) { o.Targets = map[string]livecall.Declared{"A": {}} },
 	} {
 		wrong := right
 		change(&wrong)

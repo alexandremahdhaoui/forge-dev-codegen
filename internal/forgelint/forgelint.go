@@ -94,6 +94,12 @@ func Check(opts Options) ([]Finding, error) {
 	}
 	findings = append(findings, reconcilerFindings...)
 
+	answerFindings, err := checkAnswers(rootDir, cfg)
+	if err != nil {
+		return nil, err
+	}
+	findings = append(findings, answerFindings...)
+
 	if isRustRepo(rootDir, cfg) {
 		findings = append(findings, checkRustUsesGoBuild(cfg.Build)...)
 

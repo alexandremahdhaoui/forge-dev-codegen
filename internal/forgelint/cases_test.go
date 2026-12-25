@@ -127,6 +127,19 @@ func TestTheDemoToolHasACaseForEverything(t *testing.T) {
 	}
 }
 
+func TestARunInsideOfAStoryProvesTheSameAsACase(t *testing.T) {
+	name, run, _ := strings.Cut(refusesNoText, "\n")
+	story := name + "\n  steps:\n    - " + strings.ReplaceAll(strings.TrimSpace(run), "\n  ", "\n      ") + "\n"
+
+	if findings := gapsOf(t, toolWith(t, edit{cases, refusesNoText, ""})); len(findings) != 1 {
+		t.Fatalf("without the case the demo tool has the gaps %+v", findings)
+	}
+
+	if findings := gapsOf(t, toolWith(t, edit{cases, refusesNoText, story})); len(findings) != 0 {
+		t.Fatalf("the story leaves gaps: %+v", findings)
+	}
+}
+
 func TestAControllerThatWritesAFileCanDeclareAPortOfConcreteFunctions(t *testing.T) {
 	functions := "      - kind: runConcreteFunctions\n        name: MemoNames\n        adapters:\n          - system\n        spec:\n          methods:\n            - name: names\n              answers:\n                list: string\n"
 

@@ -168,7 +168,7 @@ func TestAStepThatProvesNothingIsRefusedByNameAndLine(t *testing.T) {
 			"      opens: noteDir/b.yaml:1:1-6\n", "      opens: noteDir/b.yaml:1:1-6\n      message: a\n",
 			"editor[6]: it has opens and message, and an action has one answer",
 		},
-		"a case that proves nothing": {"  editor:", "  steps:", `unknown key "steps", the keys are after, editor, expect, files, run, stdin`},
+		"a case that proves nothing": {"  editor:", "  steps:", "files stands beside steps, so write files into the step that needs it"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			doc := strings.Replace(editorSample, test.old, test.new, 1)

@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -43,6 +44,7 @@ const (
 )
 
 type job struct {
+	Case           string             `json:"case"`
 	Tool           string             `json:"tool"`
 	Places         []vectorcase.Place `json:"places"`
 	StateDir       string             `json:"stateDir"`
@@ -50,11 +52,13 @@ type job struct {
 	Undeclared     []string           `json:"undeclared"`
 	StepLimit      time.Duration      `json:"stepLimit"`
 	ModeOfANewFile uint32             `json:"modeOfANewFile"`
-	Runs           []run              `json:"runs"`
 }
 
 type run struct {
 	Case    string            `json:"case"`
+	Binary  string            `json:"binary"`
+	Ports   []string          `json:"ports"`
+	Values  values            `json:"values"`
 	Files   []file            `json:"files"`
 	Words   []string          `json:"words"`
 	Stdin   string            `json:"stdin"`
@@ -64,6 +68,13 @@ type run struct {
 	Changed []change          `json:"changed"`
 	Modes   map[string]uint32 `json:"modes"`
 	Editor  []vectorcase.Step `json:"editor"`
+
+	returned values
+}
+
+type played struct {
+	Reasons  []string `json:"reasons"`
+	Returned values   `json:"returned"`
 }
 
 type file struct {
@@ -88,8 +99,13 @@ func sandboxOf(tool, runner string, open ...string) []string {
 		"--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
 		"--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
 		"--tmpfs", "/home", "--tmpfs", "/root", "--tmpfs", "/mnt", "--tmpfs", "/run", "--tmpfs", temporary,
-		"--ro-bind", tool, filepath.Join(placeOfTheTool, filepath.Base(tool)), "--ro-bind", runner, placeOfTheRunner,
+		"--ro-bind", runner, placeOfTheRunner,
 	}
+
+	if tool != "" {
+		closed = append(closed, "--ro-bind", tool, filepath.Join(placeOfTheTool, filepath.Base(tool)))
+	}
+
 	readOnly := []string{
 		"--remount-ro", "/home", "--remount-ro", "/root", "--remount-ro", "/mnt", "--remount-ro", "/run", "--remount-ro", "/dev",
 		"--chdir", temporary,
@@ -98,45 +114,71 @@ func sandboxOf(tool, runner string, open ...string) []string {
 	return slices.Concat(closed, open, readOnly)
 }
 
-func playInANewSandbox(ctx context.Context, tool string, j job, open ...string) ([]string, error) {
+type sandbox struct {
+	command *exec.Cmd
+	input   io.WriteCloser
+	answers *json.Decoder
+	stderr  bytes.Buffer
+}
+
+func (s Stage) openSandbox(ctx context.Context, name string, open ...string) (*sandbox, error) {
 	runner, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("finding the program of the runner: %w", err)
 	}
 
-	j.Tool = filepath.Join(placeOfTheTool, filepath.Base(tool))
-
-	asked, err := json.Marshal(j)
+	j, err := s.jobOf(name)
 	if err != nil {
-		return nil, fmt.Errorf("writing the case for the sandbox: %w", err)
+		return nil, err
 	}
 
-	var stdout, stderr bytes.Buffer
+	b := &sandbox{command: exec.CommandContext(ctx, "bwrap", append(sandboxOf(s.Tool, runner, open...), placeOfTheRunner, insideOfTheSandbox)...)}
+	b.command.Stderr = &b.stderr
 
-	sandbox := exec.CommandContext(ctx, "bwrap", append(sandboxOf(tool, runner, open...), placeOfTheRunner, insideOfTheSandbox)...)
-	sandbox.Stdin, sandbox.Stdout, sandbox.Stderr = bytes.NewReader(asked), &stdout, &stderr
-
-	if err := sandbox.Run(); err != nil {
-		return nil, fmt.Errorf("starting the sandbox: %w: %s", err, strings.TrimSpace(stderr.String()))
+	if b.input, err = b.command.StdinPipe(); err != nil {
+		return nil, fmt.Errorf("opening the input of the sandbox: %w", err)
 	}
 
-	var reasons []string
-	if err := json.Unmarshal(stdout.Bytes(), &reasons); err != nil {
-		return nil, fmt.Errorf("reading the answer of the sandbox: %w", err)
+	output, err := b.command.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("opening the output of the sandbox: %w", err)
 	}
 
-	return reasons, nil
+	b.answers = json.NewDecoder(output)
+	b.answers.UseNumber()
+
+	if err := b.command.Start(); err != nil {
+		return nil, fmt.Errorf("starting the sandbox: %w", err)
+	}
+
+	_ = json.NewEncoder(b.input).Encode(j)
+
+	return b, nil
+}
+
+func (b *sandbox) play(r run) (attempt, error) {
+	_ = json.NewEncoder(b.input).Encode(r)
+
+	var answer played
+	if err := b.answers.Decode(&answer); err != nil {
+		_ = b.input.Close()
+		ended := b.command.Wait()
+
+		return attempt{}, fmt.Errorf("the sandbox gave no answer: %v: %s", ended, strings.TrimSpace(b.stderr.String()))
+	}
+
+	return attempt{reasons: answer.Reasons, returned: answer.Returned}, nil
+}
+
+func (b *sandbox) close() {
+	_ = b.input.Close()
+	_ = b.command.Wait()
 }
 
 func playInside(stdin io.Reader, stdout, stderr io.Writer) int {
 	syscall.Umask(umask)
 
-	reasons, err := answerInside(stdin)
-	if err == nil {
-		err = json.NewEncoder(stdout).Encode(reasons)
-	}
-
-	if err != nil {
+	if err := answerInside(stdin, stdout); err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return exitOfARefusal
 	}
@@ -144,17 +186,45 @@ func playInside(stdin io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func answerInside(stdin io.Reader) ([]string, error) {
+func answerInside(stdin io.Reader, stdout io.Writer) error {
 	if err := checkSandbox(); err != nil {
-		return nil, err
+		return err
 	}
+
+	asked := json.NewDecoder(stdin)
+	asked.UseNumber()
 
 	var j job
-	if err := json.NewDecoder(stdin).Decode(&j); err != nil {
-		return nil, fmt.Errorf("reading the case: %w", err)
+	if err := asked.Decode(&j); err != nil {
+		return fmt.Errorf("reading the case: %w", err)
 	}
 
-	return j.play()
+	p := player{job: j, root: filepath.Join(directoryOfTheCases, j.Case)}
+	if err := p.prepare(); err != nil {
+		return err
+	}
+
+	for {
+		var r run
+
+		err := asked.Decode(&r)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+
+		if err != nil {
+			return fmt.Errorf("reading a step: %w", err)
+		}
+
+		answer, err := p.play(r)
+		if err != nil {
+			return err
+		}
+
+		if err := json.NewEncoder(stdout).Encode(answer); err != nil {
+			return fmt.Errorf("answering a step: %w", err)
+		}
+	}
 }
 
 func checkSandbox() error {

@@ -256,7 +256,7 @@ func (d demo) playedByTheRunner(t *testing.T, tool, limit string) string {
 		t.Fatalf("reading the stage: %v", err)
 	}
 
-	results, err := stage.Play(t.Context())
+	results, err := stage.Play(t.Context(), nil)
 	if err != nil {
 		t.Fatalf("playing the cases: %v", err)
 	}
