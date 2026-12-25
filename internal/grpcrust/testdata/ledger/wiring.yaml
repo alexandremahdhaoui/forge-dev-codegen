@@ -1,3 +1,4 @@
 binary: ledger
 drivers:
-  grpc: { enabled: true }
+  grpc:
+    enabled: true

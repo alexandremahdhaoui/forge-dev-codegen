@@ -1,48 +1,95 @@
 cases:
   - case: a_hello_opens_a_session
     operation: udp_hello
-    input: { sessionId: 0123456789abcdef, secret: open }
-    controllerReply: { greeting: welcome }
+    input:
+      sessionId: 0123456789abcdef
+      secret: open
+    controllerReply:
+      greeting: welcome
   - case: a_wrong_secret_opens_no_session
     operation: udp_hello
-    input: { sessionId: 0123456789abcdef, secret: wrong }
+    input:
+      sessionId: 0123456789abcdef
+      secret: wrong
     expectedError: Authentication
   - case: a_measure_comes_back
     operation: udp_measure
-    hello: { secret: open }
-    input: { sessionId: 0123456789abcdef, flag: true, raw: AP8=, ratio: 1.5, small: -7, total: 9, type: text, place: { name: Hill } }
-    controllerReply: { raw: AQ==, share: 0.5, signed_large: -1, type: other, place: { name: Lake, height: 2 } }
+    hello:
+      secret: open
+    input:
+      sessionId: 0123456789abcdef
+      flag: true
+      raw: AP8=
+      ratio: 1.5
+      small: -7
+      total: 9
+      type: text
+      place:
+        name: Hill
+    controllerReply:
+      raw: AQ==
+      share: 0.5
+      signed_large: -1
+      type: other
+      place:
+        name: Lake
+        height: 2
   - case: a_number_that_the_program_cannot_hold_is_dropped_before_the_controller_runs
     operation: udp_measure
-    hello: { secret: open }
-    input: { sessionId: 0123456789abcdef, total: 18446744073709551615 }
+    hello:
+      secret: open
+    input:
+      sessionId: 0123456789abcdef
+      total: 18446744073709551615
     expectedError: Invalid
   - case: a_measure_of_an_unknown_session_is_dropped
     operation: udp_measure
     session: unknown
-    input: { sessionId: "fedcba 987654321" }
+    input:
+      sessionId: "fedcba 987654321"
   - case: a_move_gives_the_session_id_to_the_controller
     operation: udp_move
-    hello: { secret: open }
-    input: { sessionId: 0123456789abcdef, mood: very-loud, place: { name: Hill, height: 3 } }
+    hello:
+      secret: open
+    input:
+      sessionId: 0123456789abcdef
+      mood: very-loud
+      place:
+        name: Hill
+        height: 3
     controllerReply: {}
   - case: a_move_to_a_closed_place_is_dropped
     operation: udp_move
-    hello: { secret: open }
-    input: { sessionId: 0123456789abcdef, mood: calm, place: { name: Hill } }
+    hello:
+      secret: open
+    input:
+      sessionId: 0123456789abcdef
+      mood: calm
+      place:
+        name: Hill
     expectedError: Semantic
   - case: a_leave_has_no_answer
     operation: udp_leave
-    hello: { secret: open }
-    input: { sessionId: 0123456789abcdef }
+    hello:
+      secret: open
+    input:
+      sessionId: 0123456789abcdef
     controllerReply: {}
   - case: a_count_reaches_its_session
     operation: udp_count
-    hello: { secret: open }
-    input: { sessionId: 0123456789abcdef }
-    controllerReply: { total: 7, place: { name: Hill, height: 3 } }
+    hello:
+      secret: open
+    input:
+      sessionId: 0123456789abcdef
+    controllerReply:
+      total: 7
+      place:
+        name: Hill
+        height: 3
   - case: a_count_that_the_controller_refuses_sends_nothing
     operation: udp_count
-    hello: { secret: open }
-    input: { sessionId: 0123456789abcdef }
+    hello:
+      secret: open
+    input:
+      sessionId: 0123456789abcdef
     expectedError: Semantic

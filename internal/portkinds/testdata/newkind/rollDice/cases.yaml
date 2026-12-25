@@ -1,10 +1,14 @@
 - name: a loaded dice shows its configured face on every roll
   adapter: loaded
-  config: { face: 4 }
+  config:
+    face: 4
   calls:
-    - { method: roll, answers: 4 }
-    - { method: roll, answers: 4 }
+    - method: roll
+      answers: 4
+    - method: roll
+      answers: 4
 - name: a loaded dice with no configured face shows a six
   adapter: loaded
   calls:
-    - { method: roll, answers: 6 }
+    - method: roll
+      answers: 6

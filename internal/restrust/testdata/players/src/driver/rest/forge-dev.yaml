@@ -4,9 +4,21 @@ openapi:
   specPath: ../../../api/notes.v1.yaml
 layout:
   calls:
-    dropNote: { method: Note.remove, request: { id: noteId } }
-    findNote: { method: Note.find, request: { id: noteId }, reply: { id: noteId } }
-    listNotes: { method: Note.list }
-    refuse: { method: Note.refuse }
-    watchNotes: { method: Note.watch }
-    writeNote: { method: Note.write }
+    dropNote:
+      method: Note.remove
+      request:
+        id: noteId
+    findNote:
+      method: Note.find
+      request:
+        id: noteId
+      reply:
+        id: noteId
+    listNotes:
+      method: Note.list
+    refuse:
+      method: Note.refuse
+    watchNotes:
+      method: Note.watch
+    writeNote:
+      method: Note.write

@@ -11,4 +11,6 @@ test:
     runner: forge://generic-test-runner
     spec:
       command: sh
-      args: ["hack/architecture.sh", "0"]
+      args:
+        - "hack/architecture.sh"
+        - "0"

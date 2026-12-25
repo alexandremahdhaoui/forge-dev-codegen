@@ -9,6 +9,9 @@ test:
     runner: forge://generic-test-runner
     spec:
       command: cargo
-      args: ["test", "-p", "hello"]
+      args:
+        - "test"
+        - "-p"
+        - "hello"
 factory:
   crate: hello

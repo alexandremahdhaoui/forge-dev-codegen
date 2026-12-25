@@ -1,11 +1,18 @@
 kind: writeFile
 undo: restore
 function: write_file_in_{directory}
-shows: ["create {directory}/", "change {directory}/"]
+shows:
+  - "create {directory}/"
+  - "change {directory}/"
 spec:
-  directory: { type: directory }
+  directory:
+    type: directory
 takes:
-  - { name: path, type: string }
-  - { name: mode, type: mode }
-  - { name: content, type: bytes }
-  - { name: known, type: optionalFile }
+  - name: path
+    type: string
+  - name: mode
+    type: mode
+  - name: content
+    type: bytes
+  - name: known
+    type: optionalFile

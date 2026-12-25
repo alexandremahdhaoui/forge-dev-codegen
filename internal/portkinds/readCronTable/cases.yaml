@@ -5,7 +5,8 @@
           printf '#!/bin/sh\nif [ -e "${0%%/*}/table" ]; then exec cat "${0%%/*}/table"; fi\necho "no crontab for sample" >&2\nexit 1\n' > program
         - chmod +x program
       answers: ""
-    - given: ["echo '0 5 * * * backup' > table"]
+    - given:
+        - "echo '0 5 * * * backup' > table"
       answers: "0 5 * * * backup\n"
 - name: another failure is no empty table
   calls:

@@ -1,2 +1,3 @@
 hello_greets:
-  run: [greet]
+  run:
+    - greet

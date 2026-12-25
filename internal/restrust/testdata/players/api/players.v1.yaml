@@ -1,5 +1,7 @@
 openapi: 3.1.0
-info: { title: Players API, version: 1.0.0 }
+info:
+  title: Players API
+  version: 1.0.0
 paths:
   /players/{tag}:
     put:
@@ -15,7 +17,9 @@ paths:
           in: query
           schema:
             type: string
-            enum: [fr, en]
+            enum:
+              - fr
+              - en
         - name: cursor
           in: query
           required: true
@@ -42,35 +46,52 @@ paths:
     post:
       operationId: echoSlip
       parameters:
-        - { name: state, in: path, required: true, schema: { type: string } }
-        - { name: lang, in: query, schema: { type: string } }
+        - name: state
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: lang
+          in: query
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/Slip" }
+            schema:
+              $ref: "#/components/schemas/Slip"
       responses:
         "200":
           description: The slip
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Slip" }
-        "422": { description: Refused }
+              schema:
+                $ref: "#/components/schemas/Slip"
+        "422":
+          description: Refused
   /places/{name}:
     get:
       operationId: getPlace
       parameters:
-        - { name: name, in: path, required: true, schema: { type: string } }
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
       responses:
         "200":
           description: The place that another program holds
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Place" }
+              schema:
+                $ref: "#/components/schemas/Place"
 components:
   schemas:
     Player:
       type: object
-      required: [alias, homes]
+      required:
+        - alias
+        - homes
       properties:
         alias:
           type: string
@@ -94,13 +115,17 @@ components:
           type: string
           pattern: "^\\p{L}{1,1000}$"
         remark:
-          type: [string, "null"]
+          type:
+            - string
+            - "null"
           pattern: "^(?:yes|no)$"
           maxLength: 2
         labels:
           type: array
           items:
-            type: [string, "null"]
+            type:
+              - string
+              - "null"
             pattern: "^[a-z]+$"
         homes:
           type: array
@@ -108,11 +133,18 @@ components:
             $ref: "#/components/schemas/Home"
         castle:
           $ref: "#/components/schemas/Home"
-        placesByName: { type: object, additionalProperties: { $ref: "#/components/schemas/Place" } }
-        scores: { type: object, additionalProperties: { type: number } }
+        placesByName:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/Place"
+        scores:
+          type: object
+          additionalProperties:
+            type: number
     Home:
       type: object
-      required: [street]
+      required:
+        - street
       properties:
         street:
           type: string
@@ -120,17 +152,58 @@ components:
           pattern: "^[A-Z]"
         kind:
           type: string
-          enum: [house, tent]
-    Place: { type: object, required: [name], properties: { name: { type: string } } }
+          enum:
+            - house
+            - tent
+    Place:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
     Slip:
       type: object
-      required: [text, pinned, mood, count, tags, place]
+      required:
+        - text
+        - pinned
+        - mood
+        - count
+        - tags
+        - place
       properties:
-        text: { type: string }
-        pinned: { type: [string, "null"], minLength: 2 }
-        mood: { type: [string, "null"], enum: [calm, very-loud, null] }
-        count: { type: [integer, "null"] }
-        tags: { type: array, items: { type: [string, "null"] } }
-        place: { $ref: "#/components/schemas/Place", nullable: true }
-        remark: { type: [string, "null"], minLength: 2 }
-        nickname: { type: string }
+        text:
+          type: string
+        pinned:
+          type:
+            - string
+            - "null"
+          minLength: 2
+        mood:
+          type:
+            - string
+            - "null"
+          enum:
+            - calm
+            - very-loud
+            - null
+        count:
+          type:
+            - integer
+            - "null"
+        tags:
+          type: array
+          items:
+            type:
+              - string
+              - "null"
+        place:
+          $ref: "#/components/schemas/Place"
+          nullable: true
+        remark:
+          type:
+            - string
+            - "null"
+          minLength: 2
+        nickname:
+          type: string

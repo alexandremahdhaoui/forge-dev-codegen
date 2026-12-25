@@ -1,11 +1,18 @@
 kind: readClock
 fails: true
 spec:
-  instant: { oneProperty: integer }
-  span: { oneProperty: integer }
+  instant:
+    oneProperty: integer
+  span:
+    oneProperty: integer
 methods:
-  - { name: now, answers: instant }
-  - { name: elapsed, takes: [{ name: request, type: instant }], answers: span }
+  - name: now
+    answers: instant
+  - name: elapsed
+    takes:
+      - name: request
+        type: instant
+    answers: span
 adapters:
   memory:
     config:

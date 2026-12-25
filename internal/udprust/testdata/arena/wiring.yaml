@@ -1,3 +1,4 @@
 binary: arena
 drivers:
-  udp: { enabled: true }
+  udp:
+    enabled: true

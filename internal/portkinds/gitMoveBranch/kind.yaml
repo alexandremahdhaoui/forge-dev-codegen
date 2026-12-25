@@ -1,11 +1,17 @@
 kind: gitMoveBranch
 undo: restore
 function: git_move_branch_in_{repository}
-shows: ["move the branch in {repository}: "]
+shows:
+  - "move the branch in {repository}: "
 spec:
-  program: { type: program }
-  repository: { type: directory }
+  program:
+    type: program
+  repository:
+    type: directory
 takes:
-  - { name: from, type: string }
-  - { name: to, type: string }
-  - { name: message, type: string }
+  - name: from
+    type: string
+  - name: to
+    type: string
+  - name: message
+    type: string

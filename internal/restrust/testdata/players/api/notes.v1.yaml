@@ -1,5 +1,7 @@
 openapi: 3.1.0
-info: { title: Notes API, version: 1.0.0 }
+info:
+  title: Notes API
+  version: 1.0.0
 paths:
   /notes:
     post:
@@ -8,98 +10,169 @@ paths:
       requestBody:
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/WriteNoteRequest" }
+            schema:
+              $ref: "#/components/schemas/WriteNoteRequest"
       responses:
         "201":
           description: The note
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Note" }
-        "422": { description: Refused }
+              schema:
+                $ref: "#/components/schemas/Note"
+        "422":
+          description: Refused
   /notes/{noteId}:
     get:
       operationId: findNote
       parameters:
-        - { name: noteId, in: path, required: true, schema: { type: string } }
+        - name: noteId
+          in: path
+          required: true
+          schema:
+            type: string
       responses:
         "200":
           description: The note
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/FoundNote" }
+              schema:
+                $ref: "#/components/schemas/FoundNote"
     delete:
       operationId: dropNote
       x-auth: bearer
       parameters:
-        - { name: noteId, in: path, required: true, schema: { type: string } }
+        - name: noteId
+          in: path
+          required: true
+          schema:
+            type: string
       responses:
-        "204": { description: The note is gone }
+        "204":
+          description: The note is gone
   /authors/{author}/notes:
     get:
       operationId: listNotes
       parameters:
-        - { name: author, in: path, required: true, schema: { type: string } }
-        - { name: after, in: query, schema: { type: string } }
-        - { name: limit, in: query, schema: { type: integer } }
+        - name: author
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: after
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
       responses:
         "200":
           description: The notes of one author
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/NoteList" }
+              schema:
+                $ref: "#/components/schemas/NoteList"
   /authors/{author}/notes/stream:
     get:
       operationId: watchNotes
       x-auth: bearer
       parameters:
-        - { name: author, in: path, required: true, schema: { type: string } }
+        - name: author
+          in: path
+          required: true
+          schema:
+            type: string
       responses:
         "200":
           description: One event for each new note
           content:
             text/event-stream:
-              schema: { $ref: "#/components/schemas/NoteEvent" }
+              schema:
+                $ref: "#/components/schemas/NoteEvent"
   /refusals:
     post:
       operationId: refuse
       parameters:
-        - { name: reason, in: query, required: true, schema: { type: string } }
+        - name: reason
+          in: query
+          required: true
+          schema:
+            type: string
       responses:
-        "204": { description: Never }
-        "422": { description: Refused }
+        "204":
+          description: Never
+        "422":
+          description: Refused
 components:
   schemas:
-    Spec: { type: object, properties: {} }
+    Spec:
+      type: object
+      properties: {}
     WriteNoteRequest:
       type: object
-      required: [text, tone]
+      required:
+        - text
+        - tone
       properties:
-        text: { type: string, minLength: 1 }
-        pages: { type: integer }
-        tone: { type: string, enum: [calm, very-loud] }
+        text:
+          type: string
+          minLength: 1
+        pages:
+          type: integer
+        tone:
+          type: string
+          enum:
+            - calm
+            - very-loud
     Note:
       type: object
-      required: [id, author, text, pages, tone]
+      required:
+        - id
+        - author
+        - text
+        - pages
+        - tone
       properties:
-        id: { type: string }
-        author: { type: string }
-        text: { type: string }
-        pages: { type: integer }
-        tone: { type: string, enum: [very-loud, calm] }
+        id:
+          type: string
+        author:
+          type: string
+        text:
+          type: string
+        pages:
+          type: integer
+        tone:
+          type: string
+          enum:
+            - very-loud
+            - calm
     FoundNote:
       type: object
-      required: [noteId, text]
+      required:
+        - noteId
+        - text
       properties:
-        noteId: { type: string }
-        text: { type: string }
+        noteId:
+          type: string
+        text:
+          type: string
     NoteList:
       type: object
-      required: [notes]
+      required:
+        - notes
       properties:
-        notes: { type: array, items: { $ref: "#/components/schemas/Note" } }
+        notes:
+          type: array
+          items:
+            $ref: "#/components/schemas/Note"
     NoteEvent:
       type: object
-      required: [id, tone]
+      required:
+        - id
+        - tone
       properties:
-        id: { type: string }
-        tone: { type: string }
+        id:
+          type: string
+        tone:
+          type: string

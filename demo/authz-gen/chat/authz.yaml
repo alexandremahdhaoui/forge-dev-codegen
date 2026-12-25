@@ -4,12 +4,15 @@ references:
     types:
       - name: character
       - name: session
-        relations: [member, host]
+        relations:
+          - member
+          - host
 types:
   - name: channel
     relations:
       - name: session
-        subjects: [session]
+        subjects:
+          - session
       - name: member
         expression: member from session
       - name: post
