@@ -136,5 +136,10 @@ func (c *controller) linesOf(ctx context.Context, title string) ([]string, error
 		return nil, desktypes.NewNoteIsUnknown(title)
 	}
 
-	return strings.Split(strings.TrimSuffix(string(file.Content), "\n"), "\n"), nil
+	lines := []string{}
+	for line := range strings.Lines(string(file.Content)) {
+		lines = append(lines, strings.TrimSuffix(line, "\n"))
+	}
+
+	return lines, nil
 }

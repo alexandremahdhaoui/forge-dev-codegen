@@ -214,13 +214,20 @@ Mocks come from mockery. The file `.mockery.yaml` stands at the root:
 all: true
 dir: internal/mocks/{{.SrcPackageName}}mock
 filename: "zz_generated.{{.InterfaceName}}.go"
+force-file-write: true
 formatter: goimports
+include-auto-generated: true
 packages:
   example.org/desk/internal:
     config:
       recursive: true
+pkgname: "{{.SrcPackageName}}mock"
 template: testify
 ```
+
+The line `include-auto-generated` is needed, because the interfaces of the ports
+stand in generated files. The engine `forge://go-gen-mocks` starts mockery.
+The demo `demo/desk` has tests with these mocks and the cases of its commands.
 
 ## What it refuses
 

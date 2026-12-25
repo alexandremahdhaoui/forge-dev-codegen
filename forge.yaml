@@ -442,6 +442,34 @@ build:
     src: ./demo/desk
     engine: forge://forge-dev
 
+  - name: gen-demo-desk-mocks
+    src: ./demo/desk
+    engine: forge://generic-builder
+    spec:
+      command: go
+      args:
+        - -C
+        - demo/desk
+        - run
+        - github.com/vektra/mockery/v3@v3.7.2
+      env:
+        GOWORK: "off"
+
+  - name: demo-desk
+    src: ./demo/desk
+    engine: forge://generic-builder
+    spec:
+      command: go
+      args:
+        - -C
+        - demo/desk
+        - build
+        - -o
+        - ../../build/demo/desk
+        - ./cmd/desk
+      env:
+        GOWORK: "off"
+
   - name: gen-demo-parking-controller
     src: ./demo/parking/internal/controller/reconcilercontroller
     engine: forge://forge-dev
@@ -723,6 +751,25 @@ test:
         - run
       env:
         GOWORK: "off"
+
+  - name: demo-desk-forge-lint
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/forge-lint
+    spec:
+      rootDir: demo/desk
+
+  - name: demo-desk-e2e
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/e2e-test-runner
+    spec:
+      cases: demo/desk/e2e/cases.yaml
+      binary: ./build/demo/desk
+      stepLimit:
+        default: 60s
+      expect:
+        default:
+          exit: 0
+          stdout: ""
+          stderr: ""
+          mode: "644"
 
   - name: demo-memo-e2e-runner
     runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/e2e-test-runner
