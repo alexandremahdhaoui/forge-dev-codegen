@@ -16,7 +16,11 @@
 
 image:
   repository: echo
+blocked: []
 gameAddr: :7777
 greeting: hello
+homeDir: null
 longestDatagram: 1000000
 secret_name: null
+titles: {}
+voice: calm

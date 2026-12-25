@@ -6,6 +6,18 @@ A Go server that answers each UDP datagram with a greeting. Its config loader an
 
 ## Fields
 
+### `blocked`
+
+- **Type:** `array of string`
+- **Required:** No
+- **Description:** Names that get no answer.
+
+### `configFile`
+
+- **Type:** `string`
+- **Required:** No
+- **Description:** File that holds values for the settings.
+
 ### `gameAddr`
 
 - **Type:** `string`
@@ -18,6 +30,12 @@ A Go server that answers each UDP datagram with a greeting. Its config loader an
 - **Required:** No
 - **Description:** Word at the start of each answer.
 
+### `homeDir`
+
+- **Type:** `string`
+- **Required:** No
+- **Description:** Home directory of the user.
+
 ### `longestDatagram`
 
 - **Type:** `integer`
@@ -29,4 +47,16 @@ A Go server that answers each UDP datagram with a greeting. Its config loader an
 - **Type:** `string`
 - **Required:** Yes
 - **Description:** Text at the start of each datagram that the server answers.
+
+### `titles`
+
+- **Type:** `map[string]string`
+- **Required:** No
+- **Description:** Title that stands before a name.
+
+### `voice`
+
+- **Type:** `string (enum)`
+- **Required:** No
+- **Description:** Way to write the answer. A loud answer has only capital letters.
 

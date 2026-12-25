@@ -18,12 +18,19 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"gopkg.in/yaml.v3"
 )
 
 // ErrMissingRequired is returned when a required key has no value.
@@ -34,14 +41,24 @@ var ErrUnknownFlag = fmt.Errorf("unknown flag")
 
 // EchoConfig is the config for echo.
 type EchoConfig struct {
+	// Blocked Names that get no answer.
+	Blocked []string `json:"blocked"`
+	// ConfigFile File that holds values for the settings.
+	ConfigFile string `json:"configFile"`
 	// GameAddr Address on which the server waits for datagrams.
 	GameAddr string `json:"gameAddr"`
 	// Greeting Word at the start of each answer.
 	Greeting string `json:"greeting"`
+	// HomeDir Home directory of the user.
+	HomeDir string `json:"homeDir"`
 	// LongestDatagram Bytes that the server reads of one datagram.
 	LongestDatagram int `json:"longestDatagram"`
 	// RoomKey Text at the start of each datagram that the server answers.
 	RoomKey string `json:"-"`
+	// Titles Title that stands before a name.
+	Titles map[string]string `json:"titles"`
+	// Voice Way to write the answer. A loud answer has only capital letters.
+	Voice string `json:"voice"`
 }
 
 // Format prints the config and hides every secret value.
@@ -56,30 +73,98 @@ func (c EchoConfig) Format(f fmt.State, _ rune) {
 
 // LoadEchoConfig resolves config for echo.
 //
-// Precedence is flag then env then default.
+// Precedence is flag then env then config file then default.
 func LoadEchoConfig(args []string) (EchoConfig, error) {
 	var c EchoConfig
+	var file echoFile
 
 	flags, err := parseFlags(args, map[string]bool{
+		"blocked":          false,
+		"config-file":      false,
 		"game-addr":        false,
 		"greeting":         false,
+		"home-dir":         false,
 		"longest-datagram": false,
 		"room-key":         false,
+		"titles":           false,
+		"voice":            false,
 	})
 	if err != nil {
 		return c, fmt.Errorf("parsing flags: %w", err)
+	}
+
+	// homeDir
+	{
+		raw, ok := "", false
+		if v, found := flags["home-dir"]; found {
+			raw, ok = v[len(v)-1], true
+		}
+		if !ok {
+			if v, found := os.LookupEnv("HOME"); found {
+				raw, ok = v, true
+			}
+		}
+		if !ok {
+			raw = ""
+		}
+		c.HomeDir = raw
+	}
+
+	// configFile
+	{
+		raw, ok := "", false
+		if v, found := flags["config-file"]; found {
+			raw, ok = v[len(v)-1], true
+		}
+		if !ok {
+			if v, found := os.LookupEnv("ECHO_CONFIG_FILE"); found {
+				raw, ok = v, true
+			}
+		}
+		named := ok
+		place := "{homeDir}/.config/echo/config.yaml"
+		if named {
+			place = "from " + placeOf(flags, "config-file", "ECHO_CONFIG_FILE")
+		}
+		if !ok {
+			raw = c.HomeDir + "/.config/echo/config.yaml"
+		}
+		c.ConfigFile = raw
+
+		file, err = readEchoFile(raw, named, place)
+		if err != nil {
+			return c, err
+		}
+	}
+
+	// blocked
+	{
+		entries, ok, err := readEntries("blocked", "blocked", "ECHO_BLOCKED", flags)
+		if err != nil {
+			return c, err
+		}
+		c.Blocked = entries
+		if !ok {
+			c.Blocked, ok = file.lists["blocked"]
+		}
+		if !ok {
+			c.Blocked = []string{}
+		}
 	}
 
 	// gameAddr
 	{
 		raw, ok := "", false
 		if v, found := flags["game-addr"]; found {
-			raw, ok = v, true
+			raw, ok = v[len(v)-1], true
 		}
 		if !ok {
 			if v, found := os.LookupEnv("ECHO_GAME_ADDR"); found {
 				raw, ok = v, true
 			}
+		}
+		if !ok {
+			raw, ok = file.texts["gameAddr"]
 		}
 		if !ok {
 			raw = ":7777"
@@ -91,12 +176,15 @@ func LoadEchoConfig(args []string) (EchoConfig, error) {
 	{
 		raw, ok := "", false
 		if v, found := flags["greeting"]; found {
-			raw, ok = v, true
+			raw, ok = v[len(v)-1], true
 		}
 		if !ok {
 			if v, found := os.LookupEnv("ECHO_GREETING"); found {
 				raw, ok = v, true
 			}
+		}
+		if !ok {
+			raw, ok = file.texts["greeting"]
 		}
 		if !ok {
 			raw = "hello"
@@ -108,12 +196,15 @@ func LoadEchoConfig(args []string) (EchoConfig, error) {
 	{
 		raw, ok := "", false
 		if v, found := flags["longest-datagram"]; found {
-			raw, ok = v, true
+			raw, ok = v[len(v)-1], true
 		}
 		if !ok {
 			if v, found := os.LookupEnv("ECHO_LONGEST_DATAGRAM"); found {
 				raw, ok = v, true
 			}
+		}
+		if !ok {
+			raw, ok = file.texts["longestDatagram"]
 		}
 		if !ok {
 			raw = "1000000"
@@ -129,12 +220,15 @@ func LoadEchoConfig(args []string) (EchoConfig, error) {
 	{
 		raw, ok := "", false
 		if v, found := flags["room-key"]; found {
-			raw, ok = v, true
+			raw, ok = v[len(v)-1], true
 		}
 		if !ok {
 			if v, found := os.LookupEnv("ECHO_ROOM_KEY"); found {
 				raw, ok = v, true
 			}
+		}
+		if !ok {
+			raw, ok = file.texts["roomKey"]
 		}
 		if !ok {
 			return c, fmt.Errorf("resolving roomKey: %w", ErrMissingRequired)
@@ -148,6 +242,50 @@ func LoadEchoConfig(args []string) (EchoConfig, error) {
 		c.RoomKey = raw
 	}
 
+	// titles
+	{
+		entries, ok, err := readEntries("titles", "titles", "ECHO_TITLES", flags)
+		if err != nil {
+			return c, err
+		}
+		if ok {
+			c.Titles, err = parseMap("titles", entries)
+			if err != nil {
+				return c, fmt.Errorf("reading titles from %s: %w", placeOf(flags, "titles", "ECHO_TITLES"), err)
+			}
+		}
+		if !ok {
+			c.Titles, ok = file.maps["titles"]
+		}
+		if !ok {
+			c.Titles = map[string]string{}
+		}
+	}
+
+	// voice
+	{
+		raw, ok := "", false
+		if v, found := flags["voice"]; found {
+			raw, ok = v[len(v)-1], true
+		}
+		if !ok {
+			if v, found := os.LookupEnv("ECHO_VOICE"); found {
+				raw, ok = v, true
+			}
+		}
+		if !ok {
+			raw, ok = file.texts["voice"]
+		}
+		if !ok {
+			raw = "calm"
+		}
+		choice, err := parseChoice("voice", raw, "calm", "loud")
+		if err != nil {
+			return c, fmt.Errorf("reading voice from %s: %w", placeOf(flags, "voice", "ECHO_VOICE"), err)
+		}
+		c.Voice = choice
+	}
+
 	return c, nil
 }
 
@@ -156,10 +294,15 @@ func LoadEchoConfig(args []string) (EchoConfig, error) {
 // Durations become integer milliseconds. Every language agrees on an integer.
 func (c EchoConfig) JSON() (string, error) {
 	m := map[string]any{
+		"blocked":         c.Blocked,
+		"configFile":      c.ConfigFile,
 		"gameAddr":        c.GameAddr,
 		"greeting":        c.Greeting,
+		"homeDir":         c.HomeDir,
 		"longestDatagram": c.LongestDatagram,
 		"roomKey":         "hidden",
+		"titles":          c.Titles,
+		"voice":           c.Voice,
 	}
 
 	b, err := json.Marshal(m)
@@ -170,12 +313,279 @@ func (c EchoConfig) JSON() (string, error) {
 	return string(b), nil
 }
 
+type echoFile struct {
+	texts map[string]string
+	lists map[string][]string
+	maps  map[string]map[string]string
+}
+
+func readEchoFile(path string, named bool, place string) (echoFile, error) {
+	file := echoFile{texts: map[string]string{}, lists: map[string][]string{}, maps: map[string]map[string]string{}}
+	if path == "" {
+		return file, nil
+	}
+
+	refuse := func(cause string) error {
+		return fmt.Errorf("reading config file %s: %s", place, cause)
+	}
+
+	const hidden = "the text is hidden, because the file can hold roomKey"
+
+	at := func(node *yaml.Node, _ string) error {
+		return refuse(fmt.Sprintf("line %d column %d: %s", node.Line, node.Column, hidden))
+	}
+
+	body, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) && !named {
+		return file, nil
+	}
+
+	if err != nil {
+		var failed *fs.PathError
+		if errors.As(err, &failed) {
+			err = failed.Err
+		}
+
+		return file, refuse(err.Error())
+	}
+
+	var document, second yaml.Node
+
+	decoder := yaml.NewDecoder(bytes.NewReader(body))
+
+	err = decoder.Decode(&document)
+	if errors.Is(err, io.EOF) {
+		return file, nil
+	}
+
+	if err != nil {
+		if text, numbered := strings.CutPrefix(err.Error(), "yaml: line "); numbered {
+			line, _, _ := strings.Cut(text, ":")
+
+			return file, refuse("line " + line + ": " + hidden)
+		}
+
+		return file, refuse(hidden)
+	}
+
+	if err := decoder.Decode(&second); !errors.Is(err, io.EOF) {
+		return file, refuse("the file holds a second document after ---, one file is one document")
+	}
+
+	names, nodes, err := readMap(document.Content[0], at)
+	if err != nil {
+		return file, err
+	}
+
+	for i, name := range names {
+		switch name {
+		case "configFile":
+			return file, refuse("entry \"configFile\": the path of this file depends on it, set it with --config-file or ECHO_CONFIG_FILE")
+		case "homeDir":
+			return file, refuse("entry \"homeDir\": the path of this file depends on it, set it with --home-dir or HOME")
+		case "blocked":
+			file.lists[name], err = readList(nodes[2*i+1], at)
+		case "titles":
+			file.maps[name], err = readTexts(nodes[2*i+1], at)
+		case "gameAddr", "greeting", "longestDatagram", "roomKey", "voice":
+			file.texts[name], err = readText(nodes[2*i+1], at)
+		default:
+			return file, refuse(fmt.Sprintf("line %d column %d: the name of an unknown entry is hidden, because the file can hold %s: the entries are %s", nodes[2*i].Line, nodes[2*i].Column, "roomKey", "blocked, gameAddr, greeting, longestDatagram, roomKey, titles, voice"))
+		}
+
+		if err != nil {
+			return file, err
+		}
+	}
+
+	if raw, ok := file.texts["longestDatagram"]; ok {
+		if _, err := strconv.Atoi(raw); err != nil {
+			return file, refuse("entry \"longestDatagram\": parsing longestDatagram hidden as int")
+		}
+	}
+
+	if raw, ok := file.texts["roomKey"]; ok && raw == "" {
+		return file, refuse("entry \"roomKey\": the value is empty")
+	}
+
+	if raw := file.texts["roomKey"]; raw != "" && utf8.RuneCountInString(raw) < 8 {
+		return file, refuse("entry \"roomKey\": the secret is shorter than 8 characters, a short text is easy to guess and can stand inside an ordinary word")
+	}
+
+	if raw, ok := file.texts["voice"]; ok {
+		if _, err := parseChoice("voice", raw, "calm", "loud"); err != nil {
+			return file, refuse("entry \"voice\": " + err.Error())
+		}
+	}
+
+	return file, nil
+}
+
+func readMap(node *yaml.Node, at func(*yaml.Node, string) error) ([]string, []*yaml.Node, error) {
+	held := node
+	if node.Kind == yaml.AliasNode {
+		held = node.Alias
+	}
+
+	if held.Kind != yaml.MappingNode {
+		return nil, nil, at(node, "a map belongs here")
+	}
+
+	names := []string{}
+
+	for i := 0; i < len(held.Content); i += 2 {
+		name, err := readText(held.Content[i], at)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		for _, earlier := range names {
+			if earlier == name {
+				return nil, nil, at(held.Content[i], fmt.Sprintf("the name %q appears twice", name))
+			}
+		}
+
+		names = append(names, name)
+	}
+
+	return names, held.Content, nil
+}
+
+func readText(node *yaml.Node, at func(*yaml.Node, string) error) (string, error) {
+	held := node
+	if node.Kind == yaml.AliasNode {
+		held = node.Alias
+	}
+
+	switch {
+	case held.Kind != yaml.ScalarNode:
+		return "", at(node, "a text belongs here")
+	case held.Style&yaml.TaggedStyle != 0 && held.Tag != "!!str":
+		return "", at(node, "the loader reads no YAML tag")
+	case held.Tag == "!!null":
+		return "", at(node, "the value is missing")
+	case held.Tag == "!!merge":
+		return "", at(node, "the loader reads no merge key")
+	default:
+		return held.Value, nil
+	}
+}
+
+func readList(node *yaml.Node, at func(*yaml.Node, string) error) ([]string, error) {
+	held := node
+	if node.Kind == yaml.AliasNode {
+		held = node.Alias
+	}
+
+	if held.Kind != yaml.SequenceNode {
+		return nil, at(node, "a list belongs here")
+	}
+
+	texts := []string{}
+
+	for _, entry := range held.Content {
+		text, err := readText(entry, at)
+		if err != nil {
+			return nil, err
+		}
+
+		texts = append(texts, text)
+	}
+
+	return texts, nil
+}
+
+func readTexts(node *yaml.Node, at func(*yaml.Node, string) error) (map[string]string, error) {
+	names, nodes, err := readMap(node, at)
+	if err != nil {
+		return nil, err
+	}
+
+	texts := map[string]string{}
+
+	for i, name := range names {
+		texts[name], err = readText(nodes[2*i+1], at)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return texts, nil
+}
+
+func placeOf(flags map[string][]string, flag, variable string) string {
+	if _, found := flags[flag]; found {
+		return "--" + flag
+	}
+
+	return variable
+}
+
+func parseChoice(name, raw string, values ...string) (string, error) {
+	lower := func(text string) string {
+		return strings.Map(func(r rune) rune {
+			if 'A' <= r && r <= 'Z' {
+				return r - 'A' + 'a'
+			}
+
+			return r
+		}, text)
+	}
+
+	for _, value := range values {
+		if lower(value) == lower(raw) {
+			return value, nil
+		}
+	}
+
+	return "", fmt.Errorf("parsing %s hidden: the values are %s", name, strings.Join(values, ", "))
+}
+
+func readEntries(name, flag, variable string, flags map[string][]string) ([]string, bool, error) {
+	entries, found := flags[flag]
+	place := "of a repeated flag"
+
+	if !found {
+		raw, set := os.LookupEnv(variable)
+		if !set {
+			return nil, false, nil
+		}
+
+		entries, place = strings.Split(raw, ","), "between two commas"
+	}
+
+	if len(entries) == 1 && entries[0] == "" {
+		return []string{}, true, nil
+	}
+
+	if slices.Contains(entries, "") {
+		return nil, false, fmt.Errorf("reading %s from %s: parsing %s hidden as list: an entry %s is empty", name, placeOf(flags, flag, variable), name, place)
+	}
+
+	return entries, true, nil
+}
+
+func parseMap(name string, entries []string) (map[string]string, error) {
+	out := map[string]string{}
+
+	for _, entry := range entries {
+		key, value, written := strings.Cut(entry, "=")
+		if _, taken := out[key]; taken || !written {
+			return nil, fmt.Errorf("parsing %s hidden as map", name)
+		}
+
+		out[key] = value
+	}
+
+	return out, nil
+}
+
 // parseFlags reads --key=value and --key value and bare --flag for bools.
 //
 // It rejects anything the spec does not declare. A silently ignored flag is
 // worse than an error because the operator thinks the value took effect.
-func parseFlags(args []string, known map[string]bool) (map[string]string, error) {
-	out := map[string]string{}
+func parseFlags(args []string, known map[string]bool) (map[string][]string, error) {
+	out := map[string][]string{}
 
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -187,17 +597,17 @@ func parseFlags(args []string, known map[string]bool) (map[string]string, error)
 		name, value, hasEq := strings.Cut(a, "=")
 		isBool, declared := known[name]
 		if !declared {
-			return nil, fmt.Errorf("checking flags: the name of an unknown flag is hidden, the flags are --game-addr, --greeting, --longest-datagram, --room-key: %w", ErrUnknownFlag)
+			return nil, fmt.Errorf("checking flags: the name of an unknown flag is hidden, the flags are --blocked, --config-file, --game-addr, --greeting, --home-dir, --longest-datagram, --room-key, --titles, --voice: %w", ErrUnknownFlag)
 		}
 
 		switch {
 		case hasEq:
-			out[name] = value
+			out[name] = append(out[name], value)
 		case isBool:
-			out[name] = "true"
+			out[name] = append(out[name], "true")
 		case i+1 < len(args):
 			i++
-			out[name] = args[i]
+			out[name] = append(out[name], args[i])
 		default:
 			return nil, fmt.Errorf("reading flag %q: missing value", name)
 		}

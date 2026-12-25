@@ -102,7 +102,7 @@ func freePort(t *testing.T) int {
 	return socket.LocalAddr().(*net.UDPAddr).Port
 }
 
-func answerOf(t *testing.T, port int, datagram string) string {
+func answerOf(t *testing.T, port int, datagrams ...string) string {
 	t.Helper()
 
 	socket, err := net.Dial("udp", fmt.Sprintf("127.0.0.1:%d", port))
@@ -115,10 +115,8 @@ func answerOf(t *testing.T, port int, datagram string) string {
 	answer := make([]byte, 1024)
 
 	for range tries {
-		if _, err := socket.Write([]byte(datagram)); err != nil {
-			time.Sleep(pause)
-
-			continue
+		for _, datagram := range datagrams {
+			_, _ = socket.Write([]byte(datagram))
 		}
 
 		if err := socket.SetReadDeadline(time.Now().Add(pause)); err != nil {
@@ -139,6 +137,7 @@ func TestTheProgramRunsWithTheVariablesOfItsChartAndAnswersOnThePortOfTheChart(t
 	values := []string{
 		"chart", "--set", "greeting=good evening", "--set", "secret_name=echo-room",
 		"--set", fmt.Sprintf("gameAddr=0.0.0.0:%d", freePort(t)),
+		"--set", "blocked={Bob,Eve}", "--set", "titles.Ada=Lady", "--set", "voice=LOUD",
 	}
 	helm(t, append([]string{"lint", "--strict"}, values...)...)
 
@@ -171,7 +170,7 @@ func TestTheProgramRunsWithTheVariablesOfItsChartAndAnswersOnThePortOfTheChart(t
 		t.Fatal(err)
 	}
 
-	answer := answerOf(t, described.Ports[0].ContainerPort, roomKey+" Ada")
+	answer := answerOf(t, described.Ports[0].ContainerPort, "Mallory", roomKey+" Eve", roomKey+" Ada")
 
 	if err := server.Process.Kill(); err != nil {
 		t.Error(err)
@@ -179,7 +178,7 @@ func TestTheProgramRunsWithTheVariablesOfItsChartAndAnswersOnThePortOfTheChart(t
 
 	_ = server.Wait()
 
-	if answer != "good evening Ada" {
+	if answer != "GOOD EVENING LADY ADA" {
 		t.Errorf("the program answers %q with the variables %q\n%s", answer, server.Env, complaints.String())
 	}
 }

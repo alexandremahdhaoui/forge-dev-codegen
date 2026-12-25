@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -57,12 +58,26 @@ func serve(args []string) error {
 		}
 
 		name, known := strings.CutPrefix(string(datagram[:size]), config.RoomKey+" ")
-		if !known {
+		if !known || slices.Contains(config.Blocked, name) {
 			continue
 		}
 
-		if _, err := socket.WriteTo([]byte(config.Greeting+" "+name), sender); err != nil {
+		if _, err := socket.WriteTo([]byte(answerTo(name, config)), sender); err != nil {
 			return fmt.Errorf("answering %s: %w", sender, err)
 		}
 	}
+}
+
+func answerTo(name string, config EchoConfig) string {
+	words := []string{config.Greeting, name}
+	if title, held := config.Titles[name]; held {
+		words = []string{config.Greeting, title, name}
+	}
+
+	answer := strings.Join(words, " ")
+	if config.Voice == "loud" {
+		return strings.ToUpper(answer)
+	}
+
+	return answer
 }
