@@ -164,7 +164,7 @@ func viewOf(s spec, wrongSpec error, cell string, program controllers.Spec, opts
 
 	called = slices.Concat(called, acting)
 	if len(called) == 0 {
-		return driverView{}, nil, refusal.At(errors.New("reading lsp.yaml: no document names a method, add check or names below calls of one document"), "documents")
+		return driverView{}, nil, refusal.At(errors.New("reading lsp.yaml: no document names a method, add lint or names below calls of one document"), "documents")
 	}
 
 	slices.Sort(called)

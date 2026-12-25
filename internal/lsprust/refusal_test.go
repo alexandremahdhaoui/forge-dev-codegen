@@ -119,6 +119,18 @@ func TestAWrongSpecIsRefusedByName(t *testing.T) {
 	})
 }
 
+func TestAServerWithoutAnyMethodIsRefusedWithTheEventsThatNameOne(t *testing.T) {
+	root := copyOfTheDemo(t)
+	programtest.Write(t, root, document, "documents:\n  menu:\n    files:\n      - menu.yaml\n    schema: Menu\n")
+
+	_, err := programtest.GenerateCell(t, root, server)
+
+	want := "no document names a method, add lint or names below calls of one document"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("wanted a refusal that holds %q, got %v", want, err)
+	}
+}
+
 func TestTheManifestNamesTheCommandAndTheMethodsOfTheServer(t *testing.T) {
 	files, err := programtest.GenerateCell(t, copyOfTheDemo(t), server)
 	if err != nil {

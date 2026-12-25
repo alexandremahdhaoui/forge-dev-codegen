@@ -135,7 +135,7 @@ method.
 
 ```yaml
 commands:
-  check:
+  lint:
     description: Check every resource file
     calls: Validation.checkDirectory
     print: "{path}:{line}: {message} [{rule}]"
