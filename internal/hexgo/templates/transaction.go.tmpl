@@ -15,10 +15,15 @@ import (
 
 const longestWait = 5 * time.Second
 
-var (
-	errLocked = errors.New("database is locked")
-	errOver   = errors.New("transaction already ended")
-)
+const errLocked = busy("database is locked")
+
+var errOver = errors.New("transaction already ended")
+
+type busy string
+
+func (b busy) Error() string { return string(b) }
+
+func (busy) Unavailable() string { return "the database is busy, try again" }
 
 type part interface {
 	commit() error
