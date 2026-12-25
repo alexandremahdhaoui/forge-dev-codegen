@@ -30,7 +30,7 @@ The engine reads each file `skills/NAME/SKILL.md`. The engine carries the code o
 | an address that ends with `forge-dev-codegen/cmd/NAME` | the engines |
 | a block with the language `yaml` | the reader of the file. The first line is a comment with the name of the file, such as `# controllers.yaml` |
 
-The readers know `cli.yaml`, `controllers.yaml` and `wiring.yaml`.
+The readers know `cli.yaml`, `controllers.yaml`, `lsp.yaml` and `wiring.yaml`.
 
 A name of another repository stands under `namesOfOtherRepositories`. An unknown name that no entry lists fails.
 

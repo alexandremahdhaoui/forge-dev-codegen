@@ -134,12 +134,6 @@ func eventsOf(s spec, program controllers.Spec, converter *wire.Converter) ([]ev
 	called := []string{}
 	views := []eventView{}
 
-	for _, name := range s.names() {
-		if err := checkEvents(s.Documents[name].Calls); err != nil {
-			return nil, nil, fmt.Errorf("reading lsp.yaml: documents.%s.calls %w", name, err)
-		}
-	}
-
 	for _, e := range events {
 		view := eventView{Function: e.function, Answer: e.answer, Message: e.message}
 

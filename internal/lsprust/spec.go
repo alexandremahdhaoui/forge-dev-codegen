@@ -138,6 +138,10 @@ func decodeKind(raw json.RawMessage) (fileKind, error) {
 		return fileKind{}, fmt.Errorf(": %w", err)
 	}
 
+	if err := checkEvents(kind.Calls); err != nil {
+		return fileKind{}, fmt.Errorf(".calls %w", err)
+	}
+
 	if kind.FileType != "" && !typeOfNeovim.MatchString(kind.FileType) {
 		return fileKind{}, fmt.Errorf(": fileType is %q, a type of Neovim holds small letters, digits, - and _", kind.FileType)
 	}
