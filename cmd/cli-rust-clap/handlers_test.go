@@ -145,6 +145,43 @@ commands:
     calls: Greeting.wave
 `
 
+	const wrongEntries = `
+parameters:
+  apiToken:
+    type: string
+    x-secret: yess
+    description: Token
+  tags:
+    type: strin
+    description: Words
+commands:
+  greet:
+    description: Print a greeting
+    arguments:
+      - apiToken
+      - tags
+    calls: Greeting.gret
+    print: "{text}"
+  look:
+    description: Look first
+    preview: writ
+  say:
+    description: Say a word
+    parameters:
+      - tags
+`
+
+	const missingValue = `
+commands:
+  greet:
+    description: Print a greeting
+    calls: Greeting.greet
+    print: "{text}"
+  leave:
+    description: Print a farewell
+    calls: Greeting.leave
+`
+
 	const wrongLayout = `
 name: demo
 kind: cli
@@ -165,8 +202,29 @@ layout:
 			`wiring:14: print names {txt}, the fields of Greeting are text`,
 			`wiring:18: unknown key "loud", the keys are arguments, calls, description, exitCodeWhenPrinted, parameters, preview, print`,
 		}},
-		"a parameter": {wrongParameter, "", []string{
+		"a parameter and a command": {wrongParameter, "", []string{
 			`wiring:8: format "folder" generates nothing, the formats are directory, duration, program`,
+			`wiring:13: calls: controller Greeting has no method wave, the methods are greet`,
+		}},
+		"two parameters and three commands": {wrongEntries, "", []string{
+			`wiring:5: key "x-secret" holds a text, it takes true`,
+			`wiring:8: type "strin" is not a config type; string, integer, boolean, array or object`,
+			`wiring:16: calls: controller Greeting has no method gret, the methods are greet`,
+			`wiring:21: calls is missing, name the method that the command runs, such as calls: Controller.method`,
+			`wiring:20: preview names "writ", which is no command that changes something`,
+		}},
+		"a missing value beside a wrong method": {missingValue, "", []string{
+			`wiring:9: calls: controller Greeting has no method leave, the methods are greet`,
+			`wiring:5: Guest.name gets no value, give the command a parameter with this name`,
+		}},
+		"two entries without a value beside a wrong method": {"parameters:\n  name:\ncommands:\n  greet:\n  leave:\n    description: a\n    parameters:\n      - name\n    calls: Greeting.leave\n", "", []string{
+			`wiring:2: parameter "name": it has no value`,
+			`wiring:4: command "greet": it has no value`,
+			`wiring:9: calls: controller Greeting has no method leave, the methods are greet`,
+		}},
+		"no command beside a wrong parameter": {"parameters:\n  tags:\n    type: strin\n    description: a\ncommands: {}\n", "", []string{
+			`wiring:5: commands is empty, a tool has at least one command`,
+			`wiring:3: type "strin" is not a config type; string, integer, boolean, array or object`,
 		}},
 		"the layout": {"", wrongLayout, []string{"config:9: entry 1 has no name"}},
 		"two places that declare commands": {greetingCommands, wrongLayout, []string{

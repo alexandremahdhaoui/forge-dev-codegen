@@ -111,6 +111,8 @@ calls:
 			`wiring:3: height is 600, and it is a number from 1 to 200`,
 			`wiring:9: keys.left: "lefft" is no key, a key is one character or one of backspace, down, enter, escape, left, right, space, up`,
 			`wiring:12: keys.left and keys.quit both hold the key "h"`,
+			`wiring:13: the input line has no entry in calls, write method: Controller.method below line to name the method that answers it`,
+			`wiring:13: the input tick has no entry in calls, write method: Controller.method below tick to name the method that answers it`,
 		}},
 		"an action without a key and two calls": {wrongCalls, "", []string{
 			`wiring:6: reading the terminal document: keys gives no key to end-turn, a value of Key in controllers.yaml`,

@@ -15,7 +15,6 @@
 package clirust
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -46,8 +45,8 @@ var (
 )
 
 type document struct {
-	Parameters map[string]json.RawMessage `json:"parameters"`
-	Commands   map[string]json.RawMessage `json:"commands"`
+	Parameters map[string]configgen.Entry `json:"parameters"`
+	Commands   map[string]configgen.Entry `json:"commands"`
 }
 
 type declaredCommand struct {
@@ -72,6 +71,8 @@ type command struct {
 	Line        *lineView
 	ExitCode    int
 	Preview     string
+
+	isWrong bool
 }
 
 type spec struct {
@@ -79,6 +80,8 @@ type spec struct {
 
 	Tool     string
 	Commands []command
+
+	listsAreRight bool
 }
 
 func parse(doc []byte, tool string, program controllers.Spec) (spec, error) {
@@ -96,33 +99,64 @@ func parse(doc []byte, tool string, program controllers.Spec) (spec, error) {
 		return spec{}, err
 	}
 
-	if len(d.Commands) == 0 {
-		return spec{}, refusal.At(fmt.Errorf("commands is empty, a tool has at least one command"), "commands")
-	}
-
-	s := spec{Tool: tool}
+	s := spec{Tool: tool, listsAreRight: true}
 	mistakes := []error{}
+
+	if len(d.Commands) == 0 {
+		s.listsAreRight = false
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("commands is empty, a tool has at least one command"), "commands"))
+	}
 
 	for _, name := range slices.Sorted(maps.Keys(d.Parameters)) {
 		if err := s.addParameter(name, d.Parameters[name], program); err != nil {
+			s.keepTheNameOf(name)
 			mistakes = append(mistakes, refusal.At(fmt.Errorf("parameter %q: %w", name, err), "parameters", name))
 		}
 	}
 
-	if err := errors.Join(mistakes...); err != nil {
-		return spec{}, err
-	}
-
 	for _, name := range slices.Sorted(maps.Keys(d.Commands)) {
 		c, err := s.commandOf(name, d.Commands[name], program)
+		c.isWrong = err != nil
 		s.Commands = append(s.Commands, c)
 		mistakes = append(mistakes, inCommand(name, err))
 	}
 
-	return s, errors.Join(mistakes...)
+	return s, errors.Join(append(mistakes, s.checkPreviews())...)
 }
 
-func (s *spec) addParameter(name string, raw json.RawMessage, program controllers.Spec) error {
+func (s *spec) keepTheNameOf(parameter string) {
+	s.listsAreRight = false
+
+	if s.Properties == nil {
+		s.Properties = map[string]map[string]any{}
+	}
+
+	s.Properties[parameter] = nil
+}
+
+func (s *spec) commandNamed(name string) (command, bool) {
+	at := slices.IndexFunc(s.Commands, func(c command) bool { return c.Name == name })
+	if at == -1 {
+		return command{}, false
+	}
+
+	return s.Commands[at], true
+}
+
+func (s *spec) checkPreviews() error {
+	mistakes := []error{}
+
+	for _, c := range s.Commands {
+		shown, declared := s.commandNamed(c.Preview)
+		if c.Preview != "" && !c.isWrong && !shown.isWrong && (!declared || !shown.Method.Changes) {
+			mistakes = append(mistakes, inCommand(c.Name, fmt.Errorf("preview names %q, which is no command that changes something", c.Preview), "preview"))
+		}
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func (s *spec) addParameter(name string, declared configgen.Entry, program controllers.Spec) error {
 	if name == cellmanifest.ConfigFile {
 		return fmt.Errorf("the line belongs below settings in %s, because every command and every server reads the file", controllers.File)
 	}
@@ -131,7 +165,7 @@ func (s *spec) addParameter(name string, raw json.RawMessage, program controller
 		return fmt.Errorf("%s declares a setting with the same name, rename one of them", controllers.File)
 	}
 
-	return s.Add(name, raw)
+	return s.Add(name, declared)
 }
 
 func inCommand(name string, err error, path ...any) error {
@@ -139,25 +173,19 @@ func inCommand(name string, err error, path ...any) error {
 		return nil
 	}
 
-	return refusal.At(fmt.Errorf("command %q: %w", name, refusal.At(err, path...)), "commands", name)
+	if len(path) > 0 {
+		err = refusal.At(err, path...)
+	}
+
+	return refusal.At(fmt.Errorf("command %q: %w", name, err), "commands", name)
 }
 
-func (s *spec) commandOf(name string, raw json.RawMessage, program controllers.Spec) (command, error) {
-	if !commandName.MatchString(name) {
-		return command{}, fmt.Errorf("the name is not kebab case")
-	}
-
-	if reason, reserved := reservedCommands[name]; reserved {
-		return command{}, fmt.Errorf("the name is reserved, %s", reason)
-	}
-
+func (s *spec) commandOf(name string, declared configgen.Entry, program controllers.Spec) (command, error) {
 	var d declaredCommand
-	if err := configgen.Decode(raw, &d); err != nil {
-		return command{}, err
-	}
+	if err := declared.Decode(&d); err != nil {
+		s.listsAreRight = false
 
-	if d.Description == "" {
-		return command{}, fmt.Errorf("it has no description, --help prints the description")
+		return command{Name: name}, err
 	}
 
 	c := command{
@@ -170,9 +198,20 @@ func (s *spec) commandOf(name string, raw json.RawMessage, program controllers.S
 		Preview:     d.Preview,
 	}
 
+	reason, reserved := reservedCommands[name]
+
+	switch {
+	case !commandName.MatchString(name):
+		return c, fmt.Errorf("the name is not kebab case")
+	case reserved:
+		return c, fmt.Errorf("the name is reserved, %s", reason)
+	case d.Description == "":
+		return c, fmt.Errorf("it has no description, --help prints the description")
+	}
+
 	if d.Preview != "" {
 		if len(c.Listed) > 0 || d.Calls != "" || d.Print != "" || d.ExitCode != nil {
-			return command{}, refusal.At(fmt.Errorf("it carries preview, so everything else than the description comes from the command %q", d.Preview), "preview")
+			return c, refusal.At(fmt.Errorf("it carries preview, so everything else than the description comes from the command %q", d.Preview), "preview")
 		}
 
 		return c, nil
@@ -202,6 +241,8 @@ func (s *spec) commandOf(name string, raw json.RawMessage, program controllers.S
 
 func (s *spec) checkParameter(at int, listed string, d declaredCommand) error {
 	if _, declared := s.Properties[listed]; !declared {
+		s.listsAreRight = false
+
 		return fmt.Errorf("it lists the parameter %q, the parameters are %s", listed, s.Names())
 	}
 
@@ -268,6 +309,8 @@ func (s *spec) checkArgument(at int, d declaredCommand) error {
 
 	switch {
 	case !declared:
+		s.listsAreRight = false
+
 		return fmt.Errorf("arguments lists %q, the parameters are %s", name, s.Names())
 	case slices.Contains(d.Arguments[:at], name):
 		return fmt.Errorf("arguments lists %q twice", name)
@@ -277,7 +320,7 @@ func (s *spec) checkArgument(at int, d declaredCommand) error {
 		return fmt.Errorf("the argument %q is a boolean, a word without a flag does not say which value it turns on, so list it in parameters", name)
 	case repeats && at < len(d.Arguments)-1:
 		return fmt.Errorf("the argument %q takes every word that follows, so it stands in the last place", name)
-	case at > 0 && slices.Contains(s.Required, name) && !slices.Contains(s.Required, d.Arguments[at-1]):
+	case at > 0 && s.Properties[d.Arguments[at-1]] != nil && slices.Contains(s.Required, name) && !slices.Contains(s.Required, d.Arguments[at-1]):
 		return fmt.Errorf("the argument %q has a default and %q has none, so put %q first", d.Arguments[at-1], name, name)
 	default:
 		return nil

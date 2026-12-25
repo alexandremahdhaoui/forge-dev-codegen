@@ -143,8 +143,8 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	bound, called, err := wire.Bind(s.Calls, "input", inputs, program)
-	if err != nil {
+	bound, called, wrongCalls := wire.Bind(s.Calls, "input", inputs, program)
+	if err := errors.Join(s.check(), wrongCalls); err != nil {
 		return nil, err
 	}
 

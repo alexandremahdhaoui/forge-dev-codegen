@@ -15,7 +15,6 @@
 package tuirust
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -51,7 +50,7 @@ type spec struct {
 	TickMs int                        `json:"tickMs"`
 	Prompt string                     `json:"prompt"`
 	Keys   map[string][]string        `json:"keys"`
-	Calls  map[string]json.RawMessage `json:"calls"`
+	Calls  map[string]configgen.Entry `json:"calls"`
 }
 
 func parseSpec(doc []byte) (spec, error) {
@@ -66,10 +65,6 @@ func parseSpec(doc []byte) (spec, error) {
 
 	s := spec{}
 	if err := configgen.Decode(raw, &s); err != nil {
-		return spec{}, fmt.Errorf("reading the terminal document: %w", err)
-	}
-
-	if err := s.check(); err != nil {
 		return spec{}, fmt.Errorf("reading the terminal document: %w", err)
 	}
 
@@ -116,7 +111,11 @@ func (s spec) check() error {
 		}
 	}
 
-	return errors.Join(mistakes...)
+	if err := errors.Join(mistakes...); err != nil {
+		return fmt.Errorf("reading the terminal document: %w", err)
+	}
+
+	return nil
 }
 
 func (s spec) actions() []string { return slices.Sorted(maps.Keys(s.Keys)) }

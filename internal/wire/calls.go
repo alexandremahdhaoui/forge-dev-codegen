@@ -36,7 +36,7 @@ type Call struct {
 
 type Layout struct {
 	Cell  string                     `json:"cell"`
-	Calls map[string]json.RawMessage `json:"calls"`
+	Calls map[string]configgen.Entry `json:"calls"`
 }
 
 type BoundCall struct {
@@ -91,7 +91,7 @@ func FieldFor(program Program, call BoundCall, offered Field) (controllers.Field
 	return input.Fields[at], true
 }
 
-func Bind(calls map[string]json.RawMessage, what string, surface []string, program controllers.Spec) (map[string]BoundCall, []string, error) {
+func Bind(calls map[string]configgen.Entry, what string, surface []string, program controllers.Spec) (map[string]BoundCall, []string, error) {
 	bound := map[string]BoundCall{}
 	called := []string{}
 	mistakes := []error{}
@@ -132,9 +132,9 @@ func Bind(calls map[string]json.RawMessage, what string, surface []string, progr
 	return bound, slices.Compact(called), nil
 }
 
-func bind(raw json.RawMessage, program controllers.Spec) (BoundCall, error) {
+func bind(declared configgen.Entry, program controllers.Spec) (BoundCall, error) {
 	call := Call{}
-	if err := configgen.Decode(raw, &call); err != nil {
+	if err := declared.Decode(&call); err != nil {
 		return BoundCall{}, err
 	}
 

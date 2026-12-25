@@ -154,6 +154,10 @@ layout:
 			`config:5: controller Account has no method reject, the methods are closeAll, list, open, refuse`,
 			`config:6: calls names Wave, the rpcs are Close, Refuse`,
 		}},
+		"an entry without a value beside a wrong method": {rightProto, "layout:\n  calls:\n    Close:\n    Refuse:\n      method: Account.reject\n", []string{
+			`config:3: calls Close: it has no value`,
+			`config:5: controller Account has no method reject, the methods are closeAll, list, open, refuse`,
+		}},
 		"an rpc without an entry": {rightProto, "layout:\n  calls:\n    Refuse:\n      method: Account.refuse\n", []string{
 			`config:2: the rpc Close has no entry in calls, write method: Controller.method below Close to name the method that answers it`,
 		}},

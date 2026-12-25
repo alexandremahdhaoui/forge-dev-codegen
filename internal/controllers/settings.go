@@ -62,7 +62,7 @@ type parameter struct {
 	XSecret              bool            `json:"x-secret"`
 }
 
-func (p *Parameters) Add(name string, raw json.RawMessage) error {
+func (p *Parameters) Add(name string, raw configgen.Entry) error {
 	if !camelCase.MatchString(name) {
 		return fmt.Errorf("the name is not camel case")
 	}
@@ -72,7 +72,7 @@ func (p *Parameters) Add(name string, raw json.RawMessage) error {
 	}
 
 	var declared parameter
-	if err := configgen.Decode(raw, &declared); err != nil {
+	if err := raw.Decode(&declared); err != nil {
 		return err
 	}
 
@@ -86,6 +86,15 @@ func (p *Parameters) Add(name string, raw json.RawMessage) error {
 
 	property := map[string]any{}
 	if err := json.Unmarshal(raw, &property); err != nil {
+		return err
+	}
+
+	key, err := json.Marshal(cellmanifest.ConfigProperty(property))
+	if err != nil {
+		return fmt.Errorf("writing the config key: %w", err)
+	}
+
+	if err := configgen.CheckKey(name, key, declared.Default == nil); err != nil {
 		return err
 	}
 
@@ -246,7 +255,7 @@ func (s *Spec) readSettings(d document) error {
 		if name == cellmanifest.ConfigFile {
 			s.ConfigFile, err = configFilePath(d.Settings[name])
 		} else {
-			err = s.Settings.Add(name, d.Settings[name])
+			err = s.Settings.Add(name, configgen.Entry(d.Settings[name]))
 		}
 
 		if err != nil {

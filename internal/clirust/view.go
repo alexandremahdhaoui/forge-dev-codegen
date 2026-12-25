@@ -112,10 +112,6 @@ func (s *spec) addGeneral(keys []configgen.Key, own []string) ([]string, error) 
 		listed = append(listed, c.Listed...)
 	}
 
-	if err := errors.Join(mistakes...); err != nil {
-		return nil, err
-	}
-
 	for _, key := range keys {
 		named = append(named, key.References()...)
 	}
@@ -140,29 +136,16 @@ func (s *spec) addGeneral(keys []configgen.Key, own []string) ([]string, error) 
 		}
 	}
 
-	return general, nil
+	return general, errors.Join(mistakes...)
 }
 
-func toolOf(s *spec, description string, keys []configgen.Key, own []string, ports portkinds.CommandPorts, program controllers.Spec) (cellmanifest.Tool, error) {
-	general, err := s.addGeneral(keys, own)
-	if err != nil {
-		return cellmanifest.Tool{}, err
-	}
-
+func toolOf(s spec, description string, keys []configgen.Key, general []string, ports portkinds.CommandPorts, program controllers.Spec) cellmanifest.Tool {
 	tool := cellmanifest.Tool{Name: s.Tool, Description: configgen.OneLine(description), Parameters: s.Properties, General: general}
-	mistakes := []error{}
 
 	for _, c := range s.Commands {
 		shown := c
 		if c.Preview != "" {
-			at := slices.IndexFunc(s.Commands, func(o command) bool { return o.Name == c.Preview })
-			if at == -1 || !s.Commands[at].Method.Changes {
-				mistakes = append(mistakes, inCommand(c.Name, fmt.Errorf("preview names %q, which is no command that changes something", c.Preview), "preview"))
-
-				continue
-			}
-
-			shown = s.Commands[at]
+			shown, _ = s.commandNamed(c.Preview)
 		}
 
 		wanted := slices.Concat(shown.Listed, program.SettingsReadBy(shown.Controller, ports, keys))
@@ -183,7 +166,7 @@ func toolOf(s *spec, description string, keys []configgen.Key, own []string, por
 		tool.Commands = append(tool.Commands, entry)
 	}
 
-	return tool, errors.Join(mistakes...)
+	return tool
 }
 
 func withoutSettings(tool cellmanifest.Tool, own []string) cellmanifest.Tool {

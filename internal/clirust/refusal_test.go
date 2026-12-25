@@ -243,7 +243,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a format of another generator":             {"default: world", "default: world\n    format: date", `parameter "name": format "date" generates nothing, the formats are directory, duration, program`},
 		"an enum value that Rust cannot name":       {"default: world", "default: a\n    enum:\n      - a\n      - 1st", `key "name": enum value "1st" gives no Rust variant name`},
 		"a parameter that Rust cannot name":         {"  name:\n", "  self:\n    type: string\n    description: a\n  name:\n", `key "self": the name gives no field of a Rust struct`},
-		"a secret that may be too short":            {"default: world", "minLength: 7\n    x-secret: true", `mapping key "name": minLength 7 is too short, a config secret has at least 8 characters`},
+		"a secret that may be too short":            {"default: world", "minLength: 7\n    x-secret: true", `parameter "name": minLength 7 is too short, a config secret has at least 8 characters`},
 		"a shortest length of an ordinary text":     {"default: world", "minLength: 9", `parameter "name": minLength needs x-secret: true, the key demands a longer secret`},
 		"a secret directory":                        {"x-env: HOME\n", "x-env: HOME\n    x-secret: true\n", `parameter "homeDir": x-secret needs type: string without enum and without format`},
 		"a secret duration":                         {"default: world", "format: duration\n    x-secret: true", `parameter "name": x-secret needs type: string without enum and without format`},
@@ -253,7 +253,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a variable that no shell can set":          {"default: world", "default: world\n    x-env: 'A B=\"c'", `x-env "A B=\"c" is no name of an environment variable`},
 		"a second document":                         {"commands:", "---\ncommands:", "the file holds a second document after ---, one file is one document"},
 		"a number in the list of parameters":        {"      - homeDir\n", "      - 5\n", `command "greet": key "parameters[1]" holds a number, it takes a text, so put it in quotes`},
-		"a parameter without a declaration":         {"  name:\n", "  other:\n  name:\n", `key "parameters.other" has no value`},
+		"a parameter without a declaration":         {"  name:\n", "  other:\n  name:\n", `parameter "other": it has no value`},
 		"an argument that is no parameter":          {lists, listsHome + "    arguments:\n      - nam\n", `command "greet": arguments lists "nam", the parameters are homeDir, name`},
 		"an argument listed twice":                  {lists, listsHome + argumentName + "      - name\n", `command "greet": arguments lists "name" twice`},
 		"an argument that is also a flag":           {lists, lists + argumentName, `command "greet": parameters and arguments both list "name", one value has one spelling, so keep one of them`},
@@ -261,7 +261,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a list before another argument":            {readOnlyTool, readOnlyWith("type: string\n    default: world", list, lists, namesTwoWords), `command "greet": the argument "name" takes every word that follows, so it stands in the last place`},
 		"a map before another argument":             {readOnlyTool, readOnlyWith("type: string\n    default: world", "type: object\n    additionalProperties:\n      type: string", lists, namesTwoWords), `command "greet": the argument "name" takes every word that follows, so it stands in the last place`},
 		"an optional argument before a required":    {lists, namesTwoWords, `command "greet": the argument "name" has a default and "homeDir" has none, so put "homeDir" first`},
-		"an empty default of a directory":           {"x-env: HOME\n", "x-env: HOME\n    default: \"\"\n", `mapping key "homeDir": default "" is empty`},
+		"an empty default of a directory":           {"x-env: HOME\n", "x-env: HOME\n    default: \"\"\n", `parameter "homeDir": default "" is empty`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

@@ -208,6 +208,12 @@ func FromSchema(raw json.RawMessage, binaryName, block string) (Binary, error) {
 	return b, refusal.At(checkCommands(b), block)
 }
 
+func CheckKey(name string, raw json.RawMessage, required bool) error {
+	_, err := keyOf(name, raw, "", required)
+
+	return err
+}
+
 func atKey(name string, err error) error {
 	if err == nil {
 		return nil
@@ -315,6 +321,22 @@ func typesOfFields(of reflect.Type) map[string]reflect.Type {
 	return types
 }
 
+type Entry json.RawMessage
+
+func (e *Entry) UnmarshalJSON(raw []byte) error {
+	*e = slices.Clone(raw)
+
+	return nil
+}
+
+func (e Entry) Decode(into any) error {
+	if holdsNothing(json.RawMessage(e)) {
+		return errors.New("it has no value")
+	}
+
+	return Decode(json.RawMessage(e), into)
+}
+
 func Decode(raw json.RawMessage, into any) error {
 	types := typesOfFields(reflect.TypeOf(into).Elem())
 	known := sortedNames(types)
@@ -381,7 +403,7 @@ func checkType(path string, raw json.RawMessage, wanted reflect.Type) error {
 }
 
 func checkEntryOf(path string, raw json.RawMessage, wanted reflect.Type) error {
-	if wanted.Kind() == reflect.Interface {
+	if wanted.Kind() == reflect.Interface || wanted == reflect.TypeFor[Entry]() {
 		return nil
 	}
 

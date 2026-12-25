@@ -118,17 +118,17 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	s, err := parseSpec(doc, opts.OpenAPI)
-	if err != nil {
-		return nil, err
+	s, wrongSpec := parseSpec(doc, opts.OpenAPI)
+	if len(s.Documents) == 0 {
+		return nil, wrongSpec
 	}
 
 	program, err := controllers.Read(root)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(wrongSpec, err)
 	}
 
-	v, called, err := viewOf(s, layout.Cell, program, opts)
+	v, called, err := viewOf(s, wrongSpec, layout.Cell, program, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -152,13 +152,13 @@ func generate(doc []byte, opts Options) ([]File, error) {
 	return files, nil
 }
 
-func viewOf(s spec, cell string, program controllers.Spec, opts Options) (driverView, []string, error) {
+func viewOf(s spec, wrongSpec error, cell string, program controllers.Spec, opts Options) (driverView, []string, error) {
 	converter := wire.For(program, messagesIn("crate::driver::"+cell+"::"+wireModule))
 
 	events, called, wrongEvents := eventsOf(s, program, converter)
 	actions, acting, wrongActions := actionsOf(s, program, converter)
 
-	if err := errors.Join(wrongEvents, wrongActions); err != nil {
+	if err := errors.Join(wrongSpec, wrongEvents, wrongActions); err != nil {
 		return driverView{}, nil, err
 	}
 

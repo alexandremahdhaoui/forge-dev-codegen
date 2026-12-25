@@ -104,10 +104,40 @@ documents:
         calls: Menu.guests
 `
 
+	const wrongDocuments = `
+documents:
+  copy:
+    fileType: menu-copy
+    calls:
+      match: Menu.isCopied
+      check: Menu.warnInCopy
+  empty:
+  menu:
+    files:
+      - menu.yaml
+    schema: Menu
+    calls:
+      checkOnSave: Menu.checkPrice
+  old:
+    fileType: old menu
+    schema: Menu
+  week:
+    files:
+      - weeks/*.yaml
+    schema: Weak
+`
+
 	for name, test := range map[string]struct {
 		wiring, language string
 		want             []string
 	}{
+		"one mistake in each of five documents": {wrongDocuments, "rust", []string{
+			`wiring:8: documents.empty: it has no value`,
+			`wiring:16: documents.old: fileType is "old menu", a type of Neovim holds small letters, digits, - and _`,
+			`wiring:21: schema is Weak, the schemas of the OpenAPI document are Dish, Menu, Spec, Week`,
+			`wiring:6: reading lsp.yaml: documents.copy.calls.match: controller Menu has no method isCopied, the methods are checkPrices, guests, isCopy, listGuests, sourceOfCopy, warnInCopy`,
+			`wiring:14: reading lsp.yaml: documents.menu.calls.checkOnSave: controller Menu has no method checkPrice, the methods are checkPrices, guests, isCopy, listGuests, sourceOfCopy, warnInCopy`,
+		}},
 		"three keys in two documents": {wrongKeys, "rust", []string{
 			`wiring:10: documents.copy: fileType is "menu copy", a type of Neovim holds small letters, digits, - and _`,
 			`wiring:14: documents.copy.actions.openSource: description is missing, the editor shows this text in its menu`,
@@ -142,6 +172,24 @@ documents:
 			refusaltest.CheckAgainstTheBuild(t, map[string]string{refusal.Wiring: test.wiring}, build, answer.Refusals, test.want...)
 		})
 	}
+}
+
+func TestAMistakeInTheOpenAPIDocumentStandsInThatDocument(t *testing.T) {
+	const described = "components:\n  schemas: a\n"
+
+	input := inputOf(t, "src/driver/lsp")
+	input.OpenapiSpec = described
+
+	_, build := generate(input)
+
+	answer, err := NewHandlers().Generate(context.Background(), input)
+	if err != nil {
+		t.Fatalf("the check answers no refusal: %v", err)
+	}
+
+	refusaltest.CheckAgainstTheBuild(t, map[string]string{refusal.OpenAPI: described}, build, answer.Refusals,
+		`openapi:2: key "components.schemas" holds a text, it takes a map`,
+	)
 }
 
 func TestTheAnswerHoldsTheFlatDriverAndItsManifest(t *testing.T) {

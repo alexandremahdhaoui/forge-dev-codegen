@@ -15,7 +15,6 @@
 package lsprust
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -34,13 +33,14 @@ type spec struct {
 }
 
 type declared struct {
-	Documents map[string]json.RawMessage `json:"documents"`
+	Documents map[string]configgen.Entry `json:"documents"`
 }
 
 type fileKind struct {
 	declaredKind
 
 	Actions map[string]declaredAction
+	isWrong bool
 }
 
 type declaredKind struct {
@@ -48,7 +48,7 @@ type declaredKind struct {
 	FileType string                     `json:"fileType"`
 	Schema   string                     `json:"schema"`
 	Calls    map[string]string          `json:"calls"`
-	Declared map[string]json.RawMessage `json:"actions"`
+	Declared map[string]configgen.Entry `json:"actions"`
 }
 
 type declaredAction struct {
@@ -69,12 +69,12 @@ var (
 
 func parseSpec(doc, described []byte) (spec, error) {
 	s, err := decode(doc)
-	if err == nil {
-		err = s.check(described)
+	if len(s.Documents) > 0 {
+		err = errors.Join(err, s.check(described))
 	}
 
 	if err != nil {
-		return spec{}, fmt.Errorf("reading lsp.yaml: %w", err)
+		return s, fmt.Errorf("reading lsp.yaml: %w", err)
 	}
 
 	return s, nil
@@ -108,14 +108,11 @@ func decode(doc []byte) (spec, error) {
 			mistakes = append(mistakes, refusal.At(err, "documents", name))
 		}
 
+		kind.isWrong = err != nil
 		s.Documents[name] = kind
 	}
 
-	if err := errors.Join(mistakes...); err != nil {
-		return spec{}, err
-	}
-
-	return s, nil
+	return s, errors.Join(mistakes...)
 }
 
 type FileKind struct {
@@ -134,13 +131,13 @@ func KindsOf(doc []byte) (map[string]FileKind, error) {
 	return kinds, err
 }
 
-func decodeKind(owner, name string, raw json.RawMessage) (fileKind, error) {
+func decodeKind(owner, name string, declared configgen.Entry) (fileKind, error) {
 	if !documentName.MatchString(name) {
 		return fileKind{}, fmt.Errorf("%s: the name is not camel case", owner)
 	}
 
 	kind := fileKind{Actions: map[string]declaredAction{}}
-	if err := configgen.Decode(raw, &kind.declaredKind); err != nil {
+	if err := declared.Decode(&kind.declaredKind); err != nil {
 		return fileKind{}, fmt.Errorf("%s: %w", owner, err)
 	}
 
@@ -164,20 +161,22 @@ func decodeKind(owner, name string, raw json.RawMessage) (fileKind, error) {
 			mistakes = append(mistakes, refusal.At(fmt.Errorf("%s.actions.%s: %w", owner, action, err), "actions", action))
 		}
 
-		kind.Actions[action] = a
+		if a.Calls != "" {
+			kind.Actions[action] = a
+		}
 	}
 
 	return kind, errors.Join(mistakes...)
 }
 
-func decodeAction(name string, raw json.RawMessage) (declaredAction, error) {
+func decodeAction(name string, declared configgen.Entry) (declaredAction, error) {
 	a := declaredAction{}
 
 	if !documentName.MatchString(name) {
 		return a, errors.New("the name is not camel case")
 	}
 
-	if err := configgen.Decode(raw, &a); err != nil {
+	if err := declared.Decode(&a); err != nil {
 		return a, err
 	}
 
@@ -205,6 +204,10 @@ func (s spec) check(described []byte) error {
 	mistakes := []error{}
 
 	for _, name := range s.names() {
+		if s.Documents[name].isWrong {
+			continue
+		}
+
 		if err := s.Documents[name].check(name, schemas, ownerOf); err != nil {
 			mistakes = append(mistakes, refusal.At(fmt.Errorf("documents.%s: %w", name, err), "documents", name))
 		}
@@ -223,9 +226,14 @@ func (s spec) check(described []byte) error {
 }
 
 func schemasOf(described []byte) ([]string, error) {
-	var document openapi
-	if err := yaml.Unmarshal(described, &document); err != nil {
+	raw, err := yaml.YAMLToJSON(described)
+	if err != nil {
 		return nil, fmt.Errorf("parsing the document that openapi.specPath names: %w", err)
+	}
+
+	var document openapi
+	if err := configgen.DecodeKnownKeys(raw, &document); err != nil {
+		return nil, refusal.In(refusal.OpenAPI, fmt.Errorf("parsing the document that openapi.specPath names: %w", err))
 	}
 
 	return slices.Sorted(maps.Keys(document.Components.Schemas)), nil
