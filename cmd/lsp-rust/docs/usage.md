@@ -97,6 +97,12 @@ types:
     endColumn: integer
     rule: string
     message: string
+    severity: Severity
+  Severity:
+    enum:
+      - error
+      - warning
+      - info
 controllers:
   Menu:
     methods:
@@ -108,6 +114,10 @@ controllers:
         answer:
           list: Finding
 ```
+
+The field `severity` is optional. The type of the field is an enum with some or
+all of the words `error`, `warning` and `info`. Without the field `severity`,
+every message is an error.
 
 A method with `subject: true`, a method with `changes: true` and a method with
 `stream` are refused.
@@ -134,11 +144,14 @@ message:
 
 ```
 /home/ada/recipes/menu.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
+/home/ada/recipes/menu.yaml:7:3: warning: stew takes longer than the evening
+/home/ada/recipes/menu.yaml:9:3: info: the price of lobster changes every day
 ```
 
-The command ends with exit code 1 when a finding exists and when the directory
-does not exist. A correct project prints nothing and ends with exit code 0. The
-command does not read a kind of file that has only `match`, because no pattern
+The exit code is 1 if there is an error or if the directory does not exist. The
+command only prints a message with `warning` or `info`, and the exit code stays
+0. A lint that cannot run is an error, for example when a program is not
+installed. The command does not read a kind of file that has only `match`, because no pattern
 finds such a file. `cli.yaml` cannot declare a command with the name `lint` or
 `lsp` beside a language server.
 

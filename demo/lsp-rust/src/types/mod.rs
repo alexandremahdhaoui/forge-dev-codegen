@@ -34,6 +34,7 @@ pub mod zz_generated_menu_ports;
 pub mod zz_generated_name;
 pub mod zz_generated_run;
 pub mod zz_generated_served_dish;
+pub mod zz_generated_severity;
 pub mod zz_generated_target;
 pub mod zz_generated_tea;
 
@@ -62,6 +63,8 @@ pub use zz_generated_name as name;
 pub use zz_generated_run as run;
 
 pub use zz_generated_served_dish as served_dish;
+
+pub use zz_generated_severity as severity;
 
 pub use zz_generated_target as target;
 

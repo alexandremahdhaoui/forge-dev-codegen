@@ -114,7 +114,10 @@ func TestAWrongSpecIsRefusedByName(t *testing.T) {
 		"a finding without its line and rule": {callsFile, "    line: integer\n    column: integer\n    endColumn: integer\n    rule: string\n", "    column: integer\n    endColumn: integer\n", "add these lines below types in controllers.yaml:\n  Finding:\n    line: integer\n    rule: string"},
 		"a document without its text":         {callsFile, "    path: string\n    text: string\n", "    path: string\n", "add these lines below types in controllers.yaml:\n  Document:\n    text: string"},
 		"a line that is a text":               {callsFile, "    line: integer\n", "    line: string\n", "in controllers.yaml it is string"},
-		"calls in the layout":                 {cellFile, "generate:\n", "layout:\n  calls:\n    lint: {}\ngenerate:\n", "calls stands in lsp.yaml"},
+		"a severity that takes any text":      {callsFile, "    severity: Severity\n", "    severity: string\n", "Finding.severity and Finding.severity: outside it is one of error, warning, info, and in controllers.yaml it is any text, declare a type with enum there"},
+		"a severity with an unknown word":     {callsFile, "      - info\n", "      - note\n", `Severity has the value "note", and outside it is one of error, warning, info`},
+		"a severity that may be absent":       {callsFile, "    severity: Severity\n", "    severity:\n      optional: Severity\n", "outside it is one of error, warning, info, and in controllers.yaml it is optional of Severity"},
+		"calls in the layout":               {cellFile, "generate:\n", "layout:\n  calls:\n    lint: {}\ngenerate:\n", "calls stands in lsp.yaml"},
 		"a crate that is missing":             {"Cargo.toml", "\nrust-lsp-common = ", "\nother-common = ", "Cargo.toml names no rust-lsp-common under [dependencies]"},
 	})
 }

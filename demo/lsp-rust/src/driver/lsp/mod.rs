@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use rust_lsp_common::controller::{LanguageController, LanguageError};
 use rust_lsp_common::driver::{Action, CallError, ControllerCalls, ServeError};
-use rust_lsp_common::types::document::{DescribedBy, Document, FileKind, Finding, Name, Target};
+use rust_lsp_common::types::document::{DescribedBy, Document, FileKind, Finding, Name, Severity, Target};
 
 use crate::controller::{MenuController};
 
@@ -186,10 +186,14 @@ impl LspDriver {
         })
     }
 
-    pub fn lint(self, project: &str) -> Result<Vec<String>, LanguageError> {
+    pub fn lint(self, project: &str) -> Result<(String, i32), LanguageError> {
         let findings = self.server().check(project)?;
+        let fails = findings
+            .iter()
+            .any(|finding| finding.severity == Severity::Error);
+        let lines = findings.iter().map(|finding| format!("{finding}\n"));
 
-        Ok(findings.iter().map(|finding| format!("{finding}\n")).collect())
+        Ok((lines.collect(), i32::from(fails)))
     }
 
     pub fn serve(self) -> Result<(), ServeError> {
