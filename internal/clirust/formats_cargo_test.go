@@ -119,6 +119,8 @@ func TestAProgramWithFormatsIsRefusedWithTheNameOfTheMissingOrDoublePart(t *test
 }
 
 func TestACommandPrintsItsAnswerInTheFormatThatTheUserChooses(t *testing.T) {
+	t.Parallel()
+
 	root := programtest.Copy(t, "testdata/party")
 	programtest.Build(t, root)
 

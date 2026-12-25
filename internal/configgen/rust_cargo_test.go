@@ -765,6 +765,16 @@ zones:`+mapOfTexts+`
 	}
 }
 
+func TestClippyAcceptsALoaderWhoseOnlyKeyIsASecret(t *testing.T) {
+	t.Parallel()
+
+	const spec = "\npassword:\n  type: string\n  x-secret: true\n"
+
+	bin := buildCrate(t, emptyManifest, emptyMain, emitted(t, configgen.LangRust, specOf(spec)))
+
+	demoRun{args: []string{"--password=12345678"}, stdout: []string{`{"password":"hidden"}`}}.check(t, bin, nil)
+}
+
 func TestEveryLoaderRefusesAnEmptySecretOnlyWhileTheKeyIsNeeded(t *testing.T) {
 	t.Parallel()
 

@@ -31,7 +31,7 @@ import (
 )
 
 var rulesOfTheServer = []string{
-	"bounds", "check-failed", "document", "duplicate-key", "missing-key", "pattern", "syntax",
+	"bounds", "document", "duplicate-key", "lint-failed", "missing-key", "pattern", "syntax",
 	"unknown-engine", "unknown-key", "unknown-name", "unknown-value", "wrong-type",
 }
 
