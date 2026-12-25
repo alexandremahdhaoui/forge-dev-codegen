@@ -268,7 +268,7 @@ async fn a_body_of_another_form_is_refused_by_its_place_and_never_repeats_what_t
     for (request, status, fault) in [
         (post().header("content-type", "application/json").body(format!("{{\"text\": {sent}")), 400, "the text is no JSON"),
         (post().body(sent), 415, "the header content-type is not application/json"),
-        (post().header("content-type", "application/json").body(vec![b' '; 3_000_000]), 413, "the text cannot be read"),
+        (post().header("content-type", "application/json").body(vec![b' '; 2 * 1024 * 1024 + 1]), 413, "the text cannot be read"),
     ] {
         assert_eq!(answer(request).await, (status, refused("body", fault)));
     }
