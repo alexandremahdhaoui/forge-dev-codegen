@@ -13,7 +13,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 const SENT: &str = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 
 fn number() -> u64 {
-    0xab
+    0
 }
 
 async fn driver() -> (HttpDriver, String) {
@@ -62,11 +62,11 @@ async fn a_server_keeps_the_trace_of_the_client_and_gives_the_answer_its_own_spa
     driver.trace_with(number);
     tokio::spawn(driver.serve());
 
-    let fresh = "00-00000000000000ab00000000000000ab-00000000000000ab-01";
+    let fresh = "00-00000000000000010000000000000000-0000000000000001-01";
 
     for (sent, answered) in [
-        (SENT, "00-4bf92f3577b34da6a3ce929d0e0e4736-00000000000000ab-01"),
-        ("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00", "00-4bf92f3577b34da6a3ce929d0e0e4736-00000000000000ab-00"),
+        (SENT, "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000001-01"),
+        ("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00", "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000001-00"),
         ("", fresh),
         ("a-b-c-d", fresh),
         ("00-00000000000000000000000000000000-00f067aa0ba902b7-01", fresh),

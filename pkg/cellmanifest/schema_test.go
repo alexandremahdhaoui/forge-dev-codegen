@@ -16,9 +16,11 @@ package cellmanifest_test
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -70,6 +72,41 @@ func TestTheEmbeddedSchemaDeclaresDraft2020Twelve(t *testing.T) {
 	want := "https://json-schema.org/draft/2020-12/schema"
 	if s.Schema != want {
 		t.Fatalf("got %q, want %q", s.Schema, want)
+	}
+}
+
+func TestTheSchemaDeclaresExactlyTheKeysOfEveryGoType(t *testing.T) {
+	t.Parallel()
+
+	var s jsonschema.Schema
+	if err := json.Unmarshal(cellmanifest.Schema(), &s); err != nil {
+		t.Fatalf("unmarshalling the embedded schema returned %v", err)
+	}
+
+	for name, value := range map[string]any{
+		"provides":    cellmanifest.Provides{},
+		"driver":      cellmanifest.Driver{},
+		"adapter":     cellmanifest.Adapter{},
+		"port":        cellmanifest.Port{},
+		"rpc":         cellmanifest.Rpc{},
+		"message":     cellmanifest.Message{},
+		"field":       cellmanifest.Field{},
+		"configField": cellmanifest.ConfigField{},
+		"tool":        cellmanifest.Tool{},
+		"command":     cellmanifest.Command{},
+	} {
+		var want []string
+
+		for _, field := range reflect.VisibleFields(reflect.TypeOf(value)) {
+			if key, _, _ := strings.Cut(field.Tag.Get("json"), ","); key != "-" {
+				want = append(want, key)
+			}
+		}
+
+		got := slices.Sorted(maps.Keys(s.Defs[name].Properties))
+		if slices.Sort(want); !slices.Equal(got, want) {
+			t.Errorf("%s: the schema declares %v and the Go type declares %v", name, got, want)
+		}
 	}
 }
 

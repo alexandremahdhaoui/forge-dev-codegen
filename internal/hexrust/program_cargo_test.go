@@ -361,12 +361,14 @@ func TestTheProgramEndsWithItsServersAndPrintsTheWholeCause(t *testing.T) {
 				t.Fatalf("the program answers %q", got)
 			}
 
+			sent := time.Now()
 			if err := running.command.Process.Signal(signal); err != nil {
 				t.Fatal(err)
 			}
 
-			if code, stderr := running.ended(); code != 0 || stderr != "" {
-				t.Errorf("the program ends with %d and prints %q", code, stderr)
+			code, stderr := running.ended()
+			if took := time.Since(sent); code != 0 || stderr != "" || took > 4*time.Second {
+				t.Errorf("the program ends with %d after %s and prints %q", code, took, stderr)
 			}
 		})
 	}
