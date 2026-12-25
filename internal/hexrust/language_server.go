@@ -69,10 +69,6 @@ func (w *writer) addLanguageAdapters() error {
 
 func planLanguageServers(p *plan, w *writer, wiring Wiring, imports map[string]bool) error {
 	for _, server := range languageServersOf(w.merged) {
-		if slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return c.Name == server.Command }) {
-			return fmt.Errorf("wiring driver %q: the command %s exists already, rename the command in cli.yaml or keep only one driver with this command", server.Name, server.Command)
-		}
-
 		traits, err := w.spec.Traits(server.Calls)
 		if err != nil {
 			return fmt.Errorf("wiring driver %q: %w", server.Name, err)
@@ -83,26 +79,45 @@ func planLanguageServers(p *plan, w *writer, wiring Wiring, imports map[string]b
 			needed[rustname.Snake(trait)] = false
 		}
 
-		c := commandPlan{
-			Crate:  p.Crate,
-			Binary: p.Binary,
-			Name:   server.Command,
-			About:  "Start the language server, an editor runs this command",
-			Fn:     "run_" + rustname.Snake(server.Command),
-			Server: server.Module + "::" + server.Type,
+		for _, c := range []commandPlan{
+			{Name: server.Command, About: "Start the language server, an editor runs this command"},
+			{Name: cellmanifest.CommandCheck, About: "Print each finding of the language server in one project, exit code 1 means that a finding exists", Checks: true},
+		} {
+			if slices.ContainsFunc(p.Tool.Commands, func(other commandPlan) bool { return other.Name == c.Name }) {
+				return fmt.Errorf("wiring driver %q: the command %s exists already, rename the command in cli.yaml or keep only one driver with this command", server.Name, c.Name)
+			}
+
+			c.Crate, c.Binary, c.Server = p.Crate, p.Binary, server.Module+"::"+server.Type
+			c.Fn = "run_" + rustname.Snake(c.Name)
+
+			if err := planControllersOf(&c, p, w, needed, wiring, imports); err != nil {
+				return fmt.Errorf("wiring driver %q: %w", server.Name, err)
+			}
+
+			p.Tool.Commands = append(p.Tool.Commands, c)
 		}
 
-		if err := planControllersOf(&c, p, w, needed, wiring, imports); err != nil {
-			return fmt.Errorf("wiring driver %q: %w", server.Name, err)
-		}
-
-		p.Tool.Commands = append(p.Tool.Commands, c)
+		owner := fmt.Sprintf("driver %q", server.Name)
 		p.Keys = append(p.Keys, specKey{
-			Key:         "handles",
-			Owner:       fmt.Sprintf("driver %q", server.Name),
-			Type:        string(configgen.TypeString),
-			Description: "File that an editor opened. The command prints the kind of the file and starts no server, and exit code 1 means that the server does not handle the file",
-			Commands:    []string{server.Command},
+			Key:      "handles",
+			Owner:    owner,
+			Commands: []string{server.Command},
+			Property: map[string]any{
+				"type":        "string",
+				"minLength":   1,
+				"description": "File that an editor opened. The command prints the kind of the file and starts no server, and exit code 1 means that the server does not handle the file",
+			},
+		}, specKey{
+			Key:        cellmanifest.ProjectDir,
+			Owner:      owner,
+			Required:   true,
+			Commands:   []string{cellmanifest.CommandCheck},
+			ArgumentOf: []string{cellmanifest.CommandCheck},
+			Property: map[string]any{
+				"type":        "string",
+				"format":      cellmanifest.FormatDirectory,
+				"description": "Directory of the project, the patterns of the files start there",
+			},
 		})
 	}
 
@@ -122,7 +137,14 @@ var _ = template.Must(templates.Parse(`
     ));
 
     let driver = {{ .Crate }}::{{ .Server }}::new(language_controller{{ range .Controllers }}, {{ .Var }}{{ end }});
+{{ if .Checks }}
+    let project = std::path::absolute(&config.project_dir).context("reading the parameter projectDir")?;
+    let findings = driver.check(&project.to_string_lossy()).context("running {{ .Name }}")?;
 
+    tool::screen::Screen::new(None).print(findings.concat())?;
+
+    Ok(i32::from(!findings.is_empty()))
+{{- else }}
     if !config.handles.is_empty() {
         let kind = driver
             .kind_of(&config.handles)
@@ -136,5 +158,6 @@ var _ = template.Must(templates.Parse(`
     driver.serve().context("running {{ .Name }}")?;
 
     Ok(0)
+{{- end }}
 {{- end -}}
 `))

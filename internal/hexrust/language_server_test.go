@@ -60,6 +60,9 @@ func TestTheCommandLspBuildsTheControllersOfItsEventsAndHandsThemToTheServer(t *
 		`"lsp" => run_lsp(arguments),`,
 		"menu::config::MenuLspConfig::load(arguments)",
 		"menu::driver::lsp::LspDriver::new(language_controller, menu_controller)",
+		`"check" => run_check(arguments),`,
+		"menu::config::MenuCheckConfig::load(arguments)",
+		`value: "PROJECT_DIR",`,
 	} {
 		if !strings.Contains(source, want) {
 			t.Errorf("main misses %s\n%s", want, source)
@@ -97,6 +100,10 @@ func TestAWrongLanguageServerIsRefusedByName(t *testing.T) {
 		"a command with the same name": {
 			[][3]string{{commands, "  guests:\n", "  lsp:\n"}},
 			`wiring driver "lsp": the command lsp exists already, rename the command in cli.yaml or keep only one driver with this command`,
+		},
+		"a command with the name check": {
+			[][3]string{{commands, "  guests:\n", "  check:\n"}},
+			`wiring driver "lsp": the command check exists already, rename the command in cli.yaml or keep only one driver with this command`,
 		},
 	} {
 		if _, err := menuWith(t, test.changes...); err == nil || !strings.Contains(err.Error(), test.want) {

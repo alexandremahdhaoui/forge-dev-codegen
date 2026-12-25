@@ -142,7 +142,11 @@ const (
 	ProtocolUDP = "UDP"
 )
 
-const CommandLsp = "lsp"
+const (
+	CommandLsp   = "lsp"
+	CommandCheck = "check"
+	ProjectDir   = "projectDir"
+)
 
 var (
 	snakeNamePattern  = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)

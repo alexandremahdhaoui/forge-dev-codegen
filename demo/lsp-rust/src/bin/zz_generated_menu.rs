@@ -10,7 +10,7 @@ use std::sync::Arc;
 use anyhow::{bail, Context};
 
 use menu::driver::cli as tool;
-use menu::driver::cli::program::{Command, Flag, Program};
+use menu::driver::cli::program::{Argument, Command, Flag, Program};
 use menu::adapter::menu_reads_system::MenuReadsSystem;
 use menu::controller::{MenuController, MenuControllerImpl, MenuControllerPorts};
 use menu::types::menu_ports::MenuSettings;
@@ -68,6 +68,23 @@ static PROGRAM: Program = Program {
             ],
             asks: false,
         },
+        Command {
+            name: "check",
+            about: "Print each finding of the language server in one project, exit code 1 means that a finding exists",
+            arguments: &[
+                Argument {
+                    name: "project-dir",
+                    value: "PROJECT_DIR",
+                    required: true,
+                    repeats: false,
+                    secret: false,
+                    help: "Directory of the project, the patterns of the files start there [env: MENU_PROJECT_DIR] [required]",
+                },
+            ],
+            flags: &[
+            ],
+            asks: false,
+        },
     ],
 };
 
@@ -106,6 +123,7 @@ fn run(command: &str, arguments: &[String]) -> anyhow::Result<i32> {
     match command {
         "guests" => run_guests(arguments),
         "lsp" => run_lsp(arguments),
+        "check" => run_check(arguments),
         other => bail!("running {other:?}: menu has no such command"),
     }
 }
@@ -160,4 +178,33 @@ fn run_lsp(arguments: &[String]) -> anyhow::Result<i32> {
     driver.serve().context("running lsp")?;
 
     Ok(0)
+}
+
+fn run_check(arguments: &[String]) -> anyhow::Result<i32> {
+    let config = menu::config::MenuCheckConfig::load(arguments).context("loading the configuration")?;
+
+    let menu_settings = MenuSettings {
+        menu_dir: directory("menuDir", &config.menu_dir)?,
+    };
+    let menu_controller: Arc<dyn MenuController + Send + Sync> =
+        Arc::new(MenuControllerImpl::new(MenuControllerPorts {
+            reads: Arc::new(MenuReadsSystem::new(menu_settings)),
+        }));
+
+    let language_controller = Arc::new(rust_lsp_common::controller::LanguageControllerImpl::new(
+        menu::driver::lsp::file_kinds(),
+        Arc::new(menu::adapter::project_directory::ProjectDirectory),
+        Arc::new(menu::adapter::embedded_documents::EmbeddedDocuments::new(
+            menu::driver::lsp::DOCUMENTS.iter().copied(),
+        )),
+    ));
+
+    let driver = menu::driver::lsp::LspDriver::new(language_controller, menu_controller);
+
+    let project = std::path::absolute(&config.project_dir).context("reading the parameter projectDir")?;
+    let findings = driver.check(&project.to_string_lossy()).context("running check")?;
+
+    tool::screen::Screen::new(None).print(findings.concat())?;
+
+    Ok(i32::from(!findings.is_empty()))
 }

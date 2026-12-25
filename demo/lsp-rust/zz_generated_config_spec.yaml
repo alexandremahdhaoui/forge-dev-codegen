@@ -33,15 +33,27 @@ components:
           x-commands:
           - guests
           - lsp
+          - check
           x-env: MENU_MENU_DIR
           x-general: true
+        projectDir:
+          description: Directory of the project, the patterns of the files start there
+          minLength: 1
+          type: string
+          x-argument-of:
+          - check
+          x-commands:
+          - check
+          x-env: MENU_PROJECT_DIR
       required:
       - homeDir
       - menuDir
+      - projectDir
       type: object
       x-commands:
       - guests
       - lsp
+      - check
 info:
   title: menu config
   version: 0.1.0

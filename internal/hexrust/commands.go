@@ -64,6 +64,7 @@ type commandPlan struct {
 	Preview     bool
 	Serve       bool
 	Server      string
+	Checks      bool
 }
 
 type flagPlan struct {
@@ -333,6 +334,10 @@ func fillFromConfig(p *plan, w *writer) error {
 		}
 
 		for _, key := range loader.Config {
+			if key.Argument && c.Server != "" {
+				c.Arguments = append(c.Arguments, argumentOf(key))
+			}
+
 			if !key.Argument && !key.General {
 				c.Flags = append(c.Flags, flagOf(key, formats[key.Name]))
 			}
@@ -449,7 +454,7 @@ func planSettings(p *plan, w *writer) error {
 			}
 
 			for _, name := range configgen.Closure(keys, wanted) {
-				readers[name] = append(readers[name], server.Command)
+				readers[name] = append(readers[name], server.Command, cellmanifest.CommandCheck)
 			}
 		}
 

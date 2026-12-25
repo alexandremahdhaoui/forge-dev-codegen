@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rust_lsp_common::controller::LanguageController;
+use rust_lsp_common::controller::{LanguageController, LanguageError};
 use rust_lsp_common::driver::{Action, CallError, ControllerCalls, ServeError};
 use rust_lsp_common::types::document::{DescribedBy, Document, FileKind, Finding, Name, Target};
 
@@ -122,8 +122,18 @@ impl LspDriver {
         })
     }
 
+    pub fn check(self, project: &str) -> Result<Vec<String>, LanguageError> {
+        let findings = self.server().check(project)?;
+
+        Ok(findings.iter().map(|finding| format!("{finding}\n")).collect())
+    }
+
     pub fn serve(self) -> Result<(), ServeError> {
-        rust_lsp_common::driver::LspDriver::new("menu", self.language_controller, self.calls).serve_stdio()
+        self.server().serve_stdio()
+    }
+
+    fn server(self) -> rust_lsp_common::driver::LspDriver {
+        rust_lsp_common::driver::LspDriver::new("menu", self.language_controller, self.calls)
     }
 }
 

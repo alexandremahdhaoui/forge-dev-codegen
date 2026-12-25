@@ -121,6 +121,25 @@ An editor can ask which files belong to the server. `menu lsp --handles PATH`
 prints the kind of the file and ends with exit code 0. The command prints nothing
 and ends with exit code 1 when the server does not handle the file.
 
+## Findings without an editor
+
+hexagonal-rust also adds the command `check`. `menu check DIRECTORY` prints each
+finding of the schema and of the methods behind `check`, `checkOnSave` and
+`names`. The directory is the root of the project, and the patterns below `files`
+start there. A finding is one line with the file, the line, the column and the
+message:
+
+```
+/home/ada/recipes/menu.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
+```
+
+The command ends with exit code 1 when a finding exists. A correct project prints
+nothing and ends with exit code 0. The command does not read a kind of file that
+has only `match`, because no pattern finds such a file. `cli.yaml` cannot declare
+a command with the name `check` or `lsp` beside a language server.
+
+## Adapters of the server
+
 hexagonal-rust writes two adapters for the server. `ProjectDirectory` reads the
 other files of the project. `EmbeddedDocuments` holds the OpenAPI document.
 

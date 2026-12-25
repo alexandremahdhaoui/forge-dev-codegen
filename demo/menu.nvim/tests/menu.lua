@@ -59,4 +59,24 @@ end
 
 expect('one server handles all files', 1, function() return #vim.lsp.get_clients() end)
 
+local notices = {}
+vim.notify_once = function(text) table.insert(notices, text) end
+vim.cmd.enew()
+vim.bo.filetype = 'yaml'
+vim.wait(1000)
+expect('a buffer without a name asks nothing', {}, function() return notices end)
+
+write('bin/dish', '#!/bin/sh\ncase "$3" in *.dc) echo copy ;; *) exit 1 ;; esac')
+vim.uv.fs_chmod(project .. '/bin/dish', 448)
+vim.env.PATH = project .. '/bin:' .. vim.env.PATH
+local other = table.concat(vim.fn.readfile(plugin .. '/plugin/zz_generated_menu.lua'), '\n'):gsub('menu', 'dish')
+write('dish.lua', other)
+vim.cmd.source(project .. '/dish.lua')
+
+for file, wanted in pairs({ ['second.copy'] = 'menu-copy', ['second.dc'] = 'dish-copy' }) do
+  write(file, 'a text')
+  open(file)
+  expect('two tools keep their types, ' .. file, wanted, function() return vim.bo.filetype end)
+end
+
 vim.fn.delete(project, 'rf')

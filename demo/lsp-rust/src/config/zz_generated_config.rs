@@ -38,6 +38,7 @@ struct Source {
     key: &'static str,
     flag: &'static str,
     variable: &'static str,
+    argument: bool,
 }
 
 impl Source {
@@ -66,7 +67,9 @@ impl Source {
     }
 
     fn place(&self, flags: &Flags) -> String {
-        if flags.contains_key(self.flag) {
+        if self.argument && flags.contains_key(self.flag) {
+            format!("the argument {}", self.key)
+        } else if flags.contains_key(self.flag) {
             format!("--{}", self.flag)
         } else {
             self.variable.to_string()
@@ -195,6 +198,8 @@ struct MenuFile {
     handles: Option<String>,
     #[serde(rename = "menuDir", deserialize_with = "present")]
     menu_dir: Option<String>,
+    #[serde(rename = "projectDir", deserialize_with = "present")]
+    project_dir: Option<String>,
 }
 
 impl MenuFile {
@@ -240,6 +245,10 @@ impl MenuFile {
             return Err(refuse("entry \"menuDir\": the value is empty".to_string()));
         }
 
+        if file.project_dir.as_ref().is_some_and(String::is_empty) {
+            return Err(refuse("entry \"projectDir\": the value is empty".to_string()));
+        }
+
         Ok(file)
     }
 }
@@ -265,6 +274,7 @@ impl MenuGuestsConfig {
             key: "homeDir",
             flag: "home-dir",
             variable: "HOME",
+            argument: false,
         };
         let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
         let raw_home_dir = raw_home_dir.unwrap_or_default();
@@ -272,6 +282,7 @@ impl MenuGuestsConfig {
             key: "configFile",
             flag: "config-file",
             variable: "MENU_CONFIG_FILE",
+            argument: false,
         };
         let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
         let named = raw_config_file.is_some();
@@ -281,6 +292,7 @@ impl MenuGuestsConfig {
             key: "menuDir",
             flag: "menu-dir",
             variable: "MENU_MENU_DIR",
+            argument: false,
         };
         let raw_menu_dir: Option<String> = from_menu_dir.read_filled(&flags)?
             .or_else(|| file.menu_dir.clone());
@@ -334,6 +346,7 @@ impl MenuLspConfig {
             key: "homeDir",
             flag: "home-dir",
             variable: "HOME",
+            argument: false,
         };
         let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
         let raw_home_dir = raw_home_dir.unwrap_or_default();
@@ -341,6 +354,7 @@ impl MenuLspConfig {
             key: "configFile",
             flag: "config-file",
             variable: "MENU_CONFIG_FILE",
+            argument: false,
         };
         let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
         let named = raw_config_file.is_some();
@@ -350,6 +364,7 @@ impl MenuLspConfig {
             key: "handles",
             flag: "handles",
             variable: "MENU_HANDLES",
+            argument: false,
         };
         let raw_handles: Option<String> = from_handles.read(&flags)?
             .or_else(|| file.handles.clone());
@@ -361,6 +376,7 @@ impl MenuLspConfig {
             key: "menuDir",
             flag: "menu-dir",
             variable: "MENU_MENU_DIR",
+            argument: false,
         };
         let raw_menu_dir: Option<String> = from_menu_dir.read_filled(&flags)?
             .or_else(|| file.menu_dir.clone());
@@ -380,6 +396,92 @@ impl MenuLspConfig {
         let mut pairs: Vec<String> = Vec::new();
         pairs.push(format!("{}:\"{}\"", "\"handles\"", json_escape(&self.handles)));
         pairs.push(format!("{}:\"{}\"", "\"menuDir\"", json_escape(&self.menu_dir)));
+        pairs.sort();
+
+        // Built by hand rather than with format! so the generator never has to
+        // escape braces through a Go template.
+        let mut out = String::from("{");
+        out.push_str(&pairs.join(","));
+        out.push('}');
+
+        out
+    }
+}
+
+/// Config for the command check of menu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MenuCheckConfig {
+    /// Directory that holds the file guests.txt
+    pub menu_dir: String,
+    /// Directory of the project, the patterns of the files start there
+    pub project_dir: String,
+}
+
+impl MenuCheckConfig {
+    /// Resolve config from flags then env then the config file then defaults.
+    pub fn load(args: &[String]) -> Result<Self, ConfigError> {
+        let mut known: HashMap<&str, bool> = HashMap::new();
+        known.insert("config-file", false);
+        known.insert("home-dir", false);
+        known.insert("menu-dir", false);
+        known.insert("project-dir", false);
+
+        let flags = parse_flags(args, &known)?;
+
+        let from_home_dir = Source {
+            key: "homeDir",
+            flag: "home-dir",
+            variable: "HOME",
+            argument: false,
+        };
+        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
+        let raw_home_dir = raw_home_dir.unwrap_or_default();
+        let from_config_file = Source {
+            key: "configFile",
+            flag: "config-file",
+            variable: "MENU_CONFIG_FILE",
+            argument: false,
+        };
+        let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
+        let named = raw_config_file.is_some();
+        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/menu/config.yaml"].concat() });
+        let file = MenuFile::read(&raw_config_file, named)?;
+        let from_menu_dir = Source {
+            key: "menuDir",
+            flag: "menu-dir",
+            variable: "MENU_MENU_DIR",
+            argument: false,
+        };
+        let raw_menu_dir: Option<String> = from_menu_dir.read_filled(&flags)?
+            .or_else(|| file.menu_dir.clone());
+        let raw_menu_dir = match raw_menu_dir {
+            Some(v) => v,
+            None => return Err(ConfigError::MissingRequired("menuDir: set it with --menu-dir, MENU_MENU_DIR or the config file".to_string())),
+        };
+        let from_project_dir = Source {
+            key: "projectDir",
+            flag: "project-dir",
+            variable: "MENU_PROJECT_DIR",
+            argument: true,
+        };
+        let raw_project_dir: Option<String> = from_project_dir.read_filled(&flags)?
+            .or_else(|| file.project_dir.clone());
+        let raw_project_dir = match raw_project_dir {
+            Some(v) => v,
+            None => return Err(ConfigError::MissingRequired("projectDir: set it with the argument projectDir, MENU_PROJECT_DIR or the config file".to_string())),
+        };
+
+        Ok(Self {
+            menu_dir: raw_menu_dir,
+            project_dir: raw_project_dir,
+        })
+    }
+
+    /// Render the resolved config in the canonical cross language form.
+    pub fn json(&self) -> String {
+        let mut pairs: Vec<String> = Vec::new();
+        pairs.push(format!("{}:\"{}\"", "\"menuDir\"", json_escape(&self.menu_dir)));
+        pairs.push(format!("{}:\"{}\"", "\"projectDir\"", json_escape(&self.project_dir)));
         pairs.sort();
 
         // Built by hand rather than with format! so the generator never has to

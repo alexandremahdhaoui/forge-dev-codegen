@@ -223,7 +223,9 @@ func commandsOfDrivers(crateDir string) ([]cellmanifest.Command, error) {
 
 		for _, driver := range manifest.Provides.Drivers {
 			if driver.Command != "" {
-				commands = append(commands, cellmanifest.Command{Name: driver.Command})
+				commands = append(commands,
+					cellmanifest.Command{Name: driver.Command},
+					cellmanifest.Command{Name: cellmanifest.CommandCheck, Arguments: []string{cellmanifest.ProjectDir}})
 			}
 		}
 	}

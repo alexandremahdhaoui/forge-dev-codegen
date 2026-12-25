@@ -231,6 +231,8 @@ func (k fileKind) check(name string, schemas []string, ownerOf map[string]string
 	switch {
 	case k.Schema == "" && k.Calls[CheckEvent] == "" && k.Calls[CheckOnSaveEvent] == "" && len(k.Actions) == 0:
 		return errors.New("schema, calls.check, calls.checkOnSave and actions are missing, so the server would do nothing")
+	case k.Schema == "" && k.Calls[NamesEvent] != "":
+		return errors.New("calls.names needs schema, because only a schema refers to a name")
 	case k.Schema == "":
 		return nil
 	case len(schemas) == 0:

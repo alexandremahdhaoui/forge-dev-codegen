@@ -9,6 +9,36 @@ guests_prints_each_guest_of_the_file:
     stdout: |
       Ada
       Grace
+check_joins_the_findings_of_the_schema_and_of_the_tool:
+  files:
+    menuDir/menu.yaml: |
+      dishes:
+        soup:
+          minuts: 20
+        caviar: {}
+  run:
+    - check
+    - '{menuDir}'
+  expect:
+    exit: 1
+    stdout: |
+      {menuDir}/menu.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
+      {menuDir}/menu.yaml:4:3: caviar has no price
+check_prints_nothing_for_a_correct_project:
+  files:
+    menuDir/guests.txt: |
+      Ada
+    menuDir/menu.yaml: |
+      dishes:
+        soup: {}
+    menuDir/weeks/one.yaml: |
+      monday: soup
+      cook: Ada
+  run:
+    - check
+    - '{menuDir}'
+  expect:
+    stdout: ""
 the_server_names_the_reason_when_the_editor_disappears:
   run:
     - lsp

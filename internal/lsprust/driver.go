@@ -116,7 +116,7 @@ impl From<Target> for document::Target {
 
 use std::sync::Arc;
 
-use rust_lsp_common::controller::LanguageController;
+use rust_lsp_common::controller::{LanguageController, LanguageError};
 use rust_lsp_common::driver::{ {{- if .Actions }}Action, {{ end }}CallError, ControllerCalls, ServeError};
 use rust_lsp_common::types::document::{ {{- if .Described }}DescribedBy, {{ end }}Document, FileKind{{ if .Answers "Findings" }}, Finding{{ end }}{{ if .Answers "Names" }}, Name{{ end }}{{ if .Actions }}, Target{{ end }}};
 
@@ -184,8 +184,18 @@ impl LspDriver {
 {{- end }}
     }
 
+    pub fn check(self, project: &str) -> Result<Vec<String>, LanguageError> {
+        let findings = self.server().check(project)?;
+
+        Ok(findings.iter().map(|finding| format!("{finding}\n")).collect())
+    }
+
     pub fn serve(self) -> Result<(), ServeError> {
-        rust_lsp_common::driver::LspDriver::new({{ quote .Program }}, self.language_controller, self.calls).serve_stdio()
+        self.server().serve_stdio()
+    }
+
+    fn server(self) -> rust_lsp_common::driver::LspDriver {
+        rust_lsp_common::driver::LspDriver::new({{ quote .Program }}, self.language_controller, self.calls)
     }
 }
 
