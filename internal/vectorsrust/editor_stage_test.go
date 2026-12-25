@@ -80,6 +80,14 @@ a_saved_file_with_another_text:
     files:
       menuDir/menu.yaml: |
         dishes: {}
+a_check_of_three_seconds_finds_a_mistake:
+` + soupInTheMenu + `    - change: |
+        dishes:
+          soup: {}
+          caviar: {}
+      findings: []
+    - save: true
+      findings: []
 an_action_that_shows_a_message:
   files:
     menuDir/menu.yaml.copy: |
@@ -126,18 +134,22 @@ func TestAWrongStepOfTheEditorFailsItsCaseWithTheReason(t *testing.T) {
 	}
 
 	programtest.Write(t, d.crate, "e2e/"+file.Path, file.Content)
-	d.replace(t, "e2e/"+file.Path, "PATIENCE: Duration = Duration::from_secs(10)", "PATIENCE: Duration = Duration::from_secs(1)")
-
 	d.replace(t, "src/controller/menu_controller.rs", "        Ok(Target {", "        self.list_guests()?;\n\n        Ok(Target {")
+	d.replace(t, "src/controller/menu_controller.rs", "        Ok(places_of(\"caviar\"", `        if input.text.contains("caviar") {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+        }
+
+        Ok(places_of("caviar"`)
 
 	out, code := start(t, d.stage())
-	if code != 1 || !strings.HasSuffix(out, "12 cases, 10 failed\n") {
+	if code != 1 || !strings.HasSuffix(out, "13 cases, 11 failed\n") {
 		t.Fatalf("the stage gives the exit code %d", code)
 	}
 
 	for _, want := range []string{
 		"ok      an_action_that_shows_a_message\n",
 		"ok      a_week_knows_the_dishes\n",
+		"FAILED  a_check_of_three_seconds_finds_a_mistake\n  step 4 of editor, save in menuDir/menu.yaml: the findings of menuDir/menu.yaml are:\n    3:3-9 price: caviar has no price\n  the case expects: []\n",
 		"FAILED  another_finding\n  step 3 of editor, change in menuDir/menu.yaml: the findings of menuDir/menu.yaml are:\n    3:5-11 unknown-key: the key \"minuts\" is unknown",
 		"FAILED  a_finding_that_never_arrives\n  step 3 of editor, save in menuDir/menu.yaml: the findings of menuDir/menu.yaml are: []\n  the case expects:\n    1:1-7 price: soup has no price\n",
 		"FAILED  a_finding_in_another_file\n  step 3 of editor, change in menuDir/menu.yaml: the server sends new findings of menuDir/weeks/one.yaml, and the step does not list them:\n    1:9-13 ",

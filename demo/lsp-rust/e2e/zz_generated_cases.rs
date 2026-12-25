@@ -553,7 +553,6 @@ fn launch(case: &Case, tool: &Path, root: &Path) -> Result<Child, String> {
 }
 
 const PATIENCE: Duration = Duration::from_secs(10);
-const QUIET: Duration = Duration::from_millis(200);
 
 struct Step {
     title: &'static str,
@@ -594,6 +593,7 @@ struct Editor<'a> {
     requests: u64,
     open: BTreeMap<&'static str, OpenFile>,
     shown: Vec<String>,
+    progress: Option<Value>,
 }
 
 fn edit(
@@ -617,6 +617,7 @@ fn edit(
         requests: 0,
         open: BTreeMap::new(),
         shown: Vec::new(),
+        progress: None,
     };
     let played = editor.play(case.editor, before);
     drop(editor);
@@ -666,7 +667,7 @@ impl Editor<'_> {
             "rootUri": null,
             "capabilities": {
                 "general": { "positionEncodings": ["utf-8"] },
-                "window": { "showDocument": { "support": true } },
+                "window": { "showDocument": { "support": true }, "workDoneProgress": true },
             },
             "workspaceFolders": roots,
         });
@@ -714,30 +715,39 @@ impl Editor<'_> {
     }
 
     fn settle(&mut self, step: &Step, earlier: &BTreeMap<&str, Option<Report>>) -> Result<(), String> {
+        self.wait_until_the_server_read_everything(step.file)?;
+
         let started = Instant::now();
-        let mut quiet_since = started;
-
-        loop {
-            let differences = self.differences(step, earlier);
-            let left = if differences.is_empty() {
-                QUIET.saturating_sub(quiet_since.elapsed())
-            } else {
-                PATIENCE.saturating_sub(started.elapsed())
+        while self.progress.is_some() || self.waits_for_the_report_of(step) {
+            let Some(message) = self.next(PATIENCE.saturating_sub(started.elapsed()))? else {
+                break;
             };
-
-            if left.is_zero() {
-                return if differences.is_empty() {
-                    Ok(())
-                } else {
-                    Err(differences.join("\n  "))
-                };
-            }
-
-            if let Some(message) = self.next(left)? {
-                self.accept(&message)?;
-                quiet_since = Instant::now();
-            }
+            self.accept(&message)?;
         }
+
+        if self.progress.is_some() {
+            return Err(format!("the server still checks after {PATIENCE:?}"));
+        }
+
+        self.wait_until_the_server_read_everything(step.file)?;
+
+        let differences = self.differences(step, earlier);
+        if differences.is_empty() {
+            Ok(())
+        } else {
+            Err(differences.join("\n  "))
+        }
+    }
+
+    fn wait_until_the_server_read_everything(&mut self, path: &str) -> Result<(), String> {
+        self.actions(path).map(drop)
+    }
+
+    fn waits_for_the_report_of(&self, step: &Step) -> bool {
+        let is_change = matches!(step.action, Action::Change(_));
+        let file = self.open.get(step.file).filter(|_| is_change);
+
+        file.is_some_and(|file| file.report.as_ref().is_some_and(|report| report.version != Some(file.version)))
     }
 
     fn differences(&self, step: &Step, earlier: &BTreeMap<&str, Option<Report>>) -> Vec<String> {
@@ -850,14 +860,19 @@ impl Editor<'_> {
         entries_of(&answer).map(|target| self.target(&target["uri"], &target["range"])).collect()
     }
 
-    fn act(&mut self, path: &str, name: &str) -> Result<Vec<String>, String> {
+    fn actions(&mut self, path: &str) -> Result<Value, String> {
         let start = json!({ "line": 0, "character": 0 });
         let place = json!({
             "textDocument": { "uri": self.uri(path) },
             "range": { "start": start, "end": start },
             "context": { "diagnostics": [] },
         });
-        let answer = self.ask("textDocument/codeAction", &place)?;
+
+        self.ask("textDocument/codeAction", &place)
+    }
+
+    fn act(&mut self, path: &str, name: &str) -> Result<Vec<String>, String> {
+        let answer = self.actions(path)?;
         let command = |action: &Value| action["command"]["command"].as_str().map(String::from);
         let Some(action) = entries_of(&answer).find(|action| command(action).as_deref() == Some(name)) else {
             let offered: Vec<String> = entries_of(&answer).filter_map(command).collect();
@@ -883,6 +898,16 @@ impl Editor<'_> {
 
         match message["method"].as_str() {
             Some("textDocument/publishDiagnostics") => self.keep(params),
+            Some("window/workDoneProgress/create") => {
+                self.progress = Some(params["token"].clone());
+                self.send(&json!({ "id": message["id"], "result": null }))
+            }
+            Some("$/progress") => {
+                if params["value"]["kind"] == "end" && self.progress.as_ref() == Some(&params["token"]) {
+                    self.progress = None;
+                }
+                Ok(())
+            }
             Some("window/showDocument") => {
                 let target = self.target(&params["uri"], &params["selection"])?;
                 self.shown.push(format!("opens {target}"));
