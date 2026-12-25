@@ -97,7 +97,8 @@ type Declaration struct {
 	KeepsRecord bool
 	Loader      []configgen.Key
 
-	ports portkinds.CommandPorts
+	ports           portkinds.CommandPorts
+	pathsOfAdapters map[string]string
 }
 
 func (d Declaration) KeysOf(command cellmanifest.Command) []configgen.Key {
@@ -141,11 +142,11 @@ func (d Declaration) AddedByTheWiring(command cellmanifest.Command) []configgen.
 }
 
 func (d Declaration) IsPlace(parameter string) bool {
-	return cellmanifest.IsPath(d.Tool.Parameters[parameter])
+	return cellmanifest.IsPath(d.Tool.Parameters[parameter]) || d.pathsOfAdapters[parameter] != ""
 }
 
 func (d Declaration) IsDirectory(parameter string) bool {
-	return d.Tool.Parameters[parameter]["format"] == cellmanifest.FormatDirectory
+	return d.Tool.Parameters[parameter]["format"] == cellmanifest.FormatDirectory || d.pathsOfAdapters[parameter] == cellmanifest.FormatDirectory
 }
 
 func (d Declaration) IsAddedByTheGenerator(parameter string) bool {
@@ -216,6 +217,14 @@ func ReadCell(crateDir, driver string) (Declaration, bool, error) {
 
 	if d.Loader, err = loaderOf(crateDir, config.Name); err != nil {
 		return Declaration{}, false, err
+	}
+
+	d.pathsOfAdapters = program.PathsOfAdapters()
+
+	for _, key := range d.Loader {
+		if d.pathsOfAdapters[key.Name] != "" {
+			d.Keys = append(d.Keys, key)
+		}
 	}
 
 	servers, err := commandsOfDrivers(crateDir)

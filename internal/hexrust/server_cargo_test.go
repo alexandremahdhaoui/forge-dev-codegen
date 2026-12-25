@@ -43,6 +43,10 @@ func TestALanguageServerNeedsNoCommandOfItsOwn(t *testing.T) {
 		t.Fatalf("the cell declares commands: %t, %+v, %v", declared, tool.Tool.Commands, err)
 	}
 
+	if program := "forge_program_system_forge"; !tool.IsPlace(program) || tool.IsDirectory(program) || tool.IsPlace("forge_program") {
+		t.Fatalf("a case cannot hold the program %s in place of the real one", program)
+	}
+
 	project := t.TempDir()
 	programtest.Write(t, project, "forge.yaml", "name: a\n")
 	programtest.Write(t, project, "helper", "#!/bin/sh\nread -r _\necho '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"serverInfo\":{\"name\":\"helper\",\"version\":\"1\"}}}'\n"+
