@@ -227,17 +227,11 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 	mistakes := []error{}
 
 	for i, listed := range d.Parameters {
-		if c.Tool && s.Properties[listed]["x-secret"] == true {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("it carries tool, and an agent would have to know the secret %q, remove tool or declare the secret below settings", listed), "parameters", i))
-		}
+		mistakes = append(mistakes, refusal.At(s.checkSecret(c, listed), "parameters", i), refusal.At(s.checkParameter(i, listed, d), "parameters", i))
 	}
 
-	for i, listed := range d.Parameters {
-		mistakes = append(mistakes, refusal.At(s.checkParameter(i, listed, d), "parameters", i))
-	}
-
-	for i := range d.Arguments {
-		mistakes = append(mistakes, refusal.At(s.checkArgument(i, d), "arguments", i))
+	for i, listed := range d.Arguments {
+		mistakes = append(mistakes, refusal.At(s.checkSecret(c, listed), "arguments", i), refusal.At(s.checkArgument(i, d), "arguments", i))
 	}
 
 	if d.ExitCode != nil {
@@ -250,6 +244,14 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 	mistakes = append(mistakes, c.bind(program))
 
 	return c, errors.Join(mistakes...)
+}
+
+func (s *spec) checkSecret(c Command, listed string) error {
+	if !c.Tool || s.Properties[listed]["x-secret"] != true {
+		return nil
+	}
+
+	return fmt.Errorf("it carries tool, and an agent would have to know the secret %q, remove tool or declare the secret below settings", listed)
 }
 
 func (s *spec) checkParameter(at int, listed string, d declaredCommand) error {

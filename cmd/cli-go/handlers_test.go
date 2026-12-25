@@ -83,6 +83,17 @@ func TestAnotherCellIsRefusedByName(t *testing.T) {
 	}
 }
 
+func TestAToolBesideASecretThatEveryCommandTakesIsRefused(t *testing.T) {
+	input := inputOfTheDemo(t)
+	secret := "parameters:\n  code:\n    type: string\n    x-secret: true\n    description: Secret of the program\n"
+	input.WiringSpec = strings.Replace(input.WiringSpec, "parameters:\n", secret, 1)
+
+	want := `it carries tool, and an agent would have to know the secret "code", remove tool or declare the secret below settings`
+	if _, err := generate(input); err == nil || strings.Count(err.Error(), want) != 2 {
+		t.Errorf("got  %v\nwant for lines and show: %s", err, want)
+	}
+}
+
 func TestAWrongToolIsRefusedOnItsLine(t *testing.T) {
 	for name, test := range map[string]struct{ line, added, wrong, want string }{
 		"a tool that changes files": {
@@ -91,6 +102,10 @@ func TestAWrongToolIsRefusedOnItsLine(t *testing.T) {
 		},
 		"a tool with a secret parameter": {
 			"    description: Print the facts of a note\n", "    parameters:\n", "      - pin\n",
+			`it carries tool, and an agent would have to know the secret "pin", remove tool or declare the secret below settings`,
+		},
+		"a tool with a secret argument": {
+			"    description: Print the facts of a note\n    arguments:\n", "", "      - pin\n",
 			`it carries tool, and an agent would have to know the secret "pin", remove tool or declare the secret below settings`,
 		},
 	} {

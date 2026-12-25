@@ -115,9 +115,10 @@ func (s *spec) addGeneral(keys []configgen.Key, own []string) ([]string, error) 
 			continue
 		}
 
-		for i := range s.Commands {
-			if s.Commands[i].Preview == "" {
-				s.Commands[i].Listed = append(s.Commands[i].Listed, key.Name)
+		for i, c := range s.Commands {
+			if c.Preview == "" {
+				s.Commands[i].Listed = append(c.Listed, key.Name)
+				mistakes = append(mistakes, inCommand(c.Name, s.checkSecret(c, key.Name), "tool"))
 			}
 		}
 	}
