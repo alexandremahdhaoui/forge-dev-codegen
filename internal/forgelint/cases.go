@@ -33,6 +33,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/enginealias"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
@@ -42,7 +43,17 @@ import (
 
 var valueOfAMessage = regexp.MustCompile(`\{([A-Za-z0-9]+)\}`)
 
+const engineOfTheCases = "e2e-test-runner"
+
+type casesSource struct {
+	path string
+	read func([]byte, commands.Declaration) ([]vectorcase.Case, error)
+}
+
+var generatedCases = casesSource{path: vectorcase.Path, read: vectorcase.Read}
+
 type coverage struct {
+	source   casesSource
 	root     string
 	tool     commands.Declaration
 	cases    []vectorcase.Case
@@ -62,6 +73,10 @@ type example struct {
 }
 
 func CheckCases(rootDir string) ([]Finding, error) {
+	return checkCasesOf(rootDir, []casesSource{generatedCases})
+}
+
+func checkCasesOf(rootDir string, sources []casesSource) ([]Finding, error) {
 	findings := []Finding{}
 
 	cells, err := filepath.Glob(filepath.Join(rootDir, goldenpath.DriverDirectory, "*", "forge-dev.yaml"))
@@ -79,10 +94,15 @@ func CheckCases(rootDir string) ([]Finding, error) {
 			continue
 		}
 
-		c := coverage{root: rootDir, tool: tool}
+		c := coverage{source: sources[0], root: rootDir, tool: tool}
 
-		if c.cases, err = casesOf(rootDir, tool); err != nil {
-			return nil, err
+		for _, source := range sources {
+			cases, err := source.casesOf(rootDir, tool)
+			if err != nil {
+				return nil, err
+			}
+
+			c.cases = append(c.cases, cases...)
 		}
 
 		if c.kinds, err = portkinds.Embedded(); err != nil {
@@ -99,8 +119,8 @@ func CheckCases(rootDir string) ([]Finding, error) {
 	return findings, nil
 }
 
-func casesOf(rootDir string, tool commands.Declaration) ([]vectorcase.Case, error) {
-	doc, err := os.ReadFile(filepath.Join(rootDir, vectorcase.Path))
+func (s casesSource) casesOf(rootDir string, tool commands.Declaration) ([]vectorcase.Case, error) {
+	doc, err := os.ReadFile(filepath.Join(rootDir, s.path))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -109,9 +129,9 @@ func casesOf(rootDir string, tool commands.Declaration) ([]vectorcase.Case, erro
 		return nil, fmt.Errorf("reading the cases: %w", err)
 	}
 
-	cases, err := vectorcase.Read(doc, tool)
+	cases, err := s.read(doc, tool)
 	if err != nil {
-		return nil, fmt.Errorf("reading %s: %w", vectorcase.Path, err)
+		return nil, fmt.Errorf("reading %s: %w", s.path, err)
 	}
 
 	return cases, nil
@@ -225,7 +245,7 @@ func (c *coverage) missing(path string, at *document.Node, what, why, text strin
 		Rule: "forge-lint-case-missing",
 		Path: fmt.Sprintf("%s:%d:%d", path, at.Line, at.Column),
 		Message: fmt.Sprintf("no case proves the %s\n    %s    Add this case to %s and replace every %s:\n\n%s",
-			what, why, vectorcase.Path, vectorcase.OpenPart("..."), text),
+			what, why, c.source.path, vectorcase.OpenPart("..."), text),
 	})
 }
 
@@ -783,8 +803,51 @@ func (e example) text() string {
 	return strings.Join(lines, "\n") + "\n"
 }
 
+func casesOfTheRunner(cfg forgeConfig) ([]casesSource, error) {
+	sources := []casesSource{}
+
+	for _, stage := range cfg.Test {
+		written, _ := stage.Spec["cases"].(string)
+		path := filepath.Clean(written)
+
+		if !enginealias.Runs(engineOfTheCases, stage.Runner, cfg.Engines) || filepath.Dir(filepath.Dir(path)) != "." {
+			continue
+		}
+
+		raw, err := yaml.Marshal(stage.Spec["expect"])
+		if err != nil {
+			return nil, fmt.Errorf("reading expect of the stage %s: %w", stage.Name, err)
+		}
+
+		var expect struct {
+			Default vectorcase.Defaults `json:"default"`
+		}
+		if err := yaml.Unmarshal(raw, &expect); err != nil {
+			return nil, fmt.Errorf("reading expect of the stage %s: %w", stage.Name, err)
+		}
+
+		if err := expect.Default.Check(); err != nil {
+			return nil, fmt.Errorf("reading expect.default of the stage %s: %w", stage.Name, err)
+		}
+
+		sources = append(sources, casesSource{path: path, read: expect.Default.Read})
+	}
+
+	return sources, nil
+}
+
+func playsTheGeneratedCases(sources []casesSource) bool {
+	return slices.ContainsFunc(sources, func(source casesSource) bool { return source.path == generatedCases.path })
+}
+
+func isThere(rootDir string, source casesSource) bool {
+	_, err := os.Stat(filepath.Join(rootDir, source.path))
+
+	return err == nil
+}
+
 func checkCasesRunInTheSandbox(rootDir string, tests []entry) []Finding {
-	if _, err := os.Stat(filepath.Join(rootDir, vectorcase.Path)); err != nil {
+	if !isThere(rootDir, generatedCases) {
 		return nil
 	}
 
@@ -805,6 +868,6 @@ func checkCasesRunInTheSandbox(rootDir string, tests []entry) []Finding {
 	return []Finding{{
 		Rule:    "forge-lint-cases-outside-of-the-sandbox",
 		Path:    vectorcase.Path,
-		Message: "no test stage of forge.yaml builds the cases and runs them in the documented sandbox, copy the stage from docs/usage.md of vectors-rust and change only the directory after --target-dir and before /debug",
+		Message: "no test stage of forge.yaml runs the cases in a sandbox, copy the stage from docs/usage.md of e2e-test-runner. A stage with the generated program is right too, copy it from docs/usage.md of vectors-rust and change only the directory after --target-dir and before /debug",
 	}}
 }

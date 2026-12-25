@@ -301,6 +301,15 @@ build:
     dest: ./build/bin
     engine: forge://go-build
 
+  - name: gen-e2e-test-runner
+    src: ./cmd/e2e-test-runner
+    engine: forge://forge-dev
+
+  - name: e2e-test-runner
+    src: ./cmd/e2e-test-runner
+    dest: ./build/bin
+    engine: forge://go-build
+
   - name: gen-generated-drift
     src: ./cmd/generated-drift
     engine: forge://forge-dev
@@ -614,6 +623,20 @@ test:
           --remount-ro /home --remount-ro /root --remount-ro /mnt --remount-ro /run --remount-ro /dev
           --chdir /tmp /tmp/target/examples/cases
 
+  - name: demo-lsp-rust-e2e-runner
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/e2e-test-runner
+    spec:
+      cases: demo/lsp-rust/e2e/cases.yaml
+      binary: ./demo/lsp-rust/target/debug/menu
+      stepLimit:
+        default: 60s
+      expect:
+        default:
+          exit: 0
+          stdout: ""
+          stderr: ""
+          mode: "644"
+
   - name: demo-menu-nvim
     runner: forge://generic-test-runner
     spec:
@@ -700,6 +723,20 @@ test:
         - run
       env:
         GOWORK: "off"
+
+  - name: demo-memo-e2e-runner
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/e2e-test-runner
+    spec:
+      cases: demo/memo/e2e/cases.yaml
+      binary: ./demo/memo/target/debug/memo
+      stepLimit:
+        default: 60s
+      expect:
+        default:
+          exit: 0
+          stdout: ""
+          stderr: ""
+          mode: "644"
 
   - name: demo-parking
     runner: forge://generic-test-runner

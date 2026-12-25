@@ -207,9 +207,10 @@ test:
           --chdir /tmp /tmp/target/examples/cases
 ```
 
-`forge-lint` accepts only this stage. The build directory `target` can have
-another path in both places. `forge-lint` also reports each command,
-parameter, enum value, declared error and change without a case.
+`forge-lint` accepts this stage and the stage of `e2e-test-runner`, an engine
+that plays the same `cases.yaml` without generated code. The build directory
+`target` can have another path in both places. `forge-lint` also reports each
+command, parameter, enum value, declared error and change without a case.
 
 ## Vectors of a service
 

@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/enginealias"
 	"sigs.k8s.io/yaml"
 )
 
@@ -96,13 +97,13 @@ func checkForgottenCasesAreFound(rootDir string, cfg forgeConfig, reconcilers []
 	}}
 }
 
-func stageOfGolangciLint(rootDir string, stage entry, aliases []alias) (config, wrong string, runs bool) {
+func stageOfGolangciLint(rootDir string, stage entry, aliases []enginealias.Alias) (config, wrong string, runs bool) {
 	config = ".golangci.yaml"
 	if _, err := os.Stat(filepath.Join(rootDir, ".golangci.yml")); err == nil {
 		config = ".golangci.yml"
 	}
 
-	if runsEngine("go-lint", stage.Runner, aliases) {
+	if enginealias.Runs("go-lint", stage.Runner, aliases) {
 		return config, "", true
 	}
 
