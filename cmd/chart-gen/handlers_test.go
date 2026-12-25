@@ -25,67 +25,76 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusaltest"
 )
 
-const cellOfTheServer = "src/driver/rest/zz_generated_cell.yaml"
-
-func inputOf(t *testing.T, root, openapi string) GenerateInput {
-	t.Helper()
-
-	return GenerateInput{Name: "memo-chart", Kind: "chart", OpenapiSpec: openapi, SrcDir: filepath.Join(root, "chart")}
-}
-
-func rootOfTheProgram(t *testing.T) string {
-	t.Helper()
-
-	return programtest.CopyFiles(t, "../../demo/memo", "Cargo.toml", "controllers.yaml", "forge-dev.yaml", "wiring.yaml", "zz_generated_config_spec.yaml",
-		"src/driver/cli/forge-dev.yaml", "src/driver/cli/zz_generated_cell.yaml", "src/driver/rest/forge-dev.yaml", cellOfTheServer)
+func inputOf(openapi string) GenerateInput {
+	return GenerateInput{Name: "memo-chart", Kind: "chart", OpenapiSpec: openapi}
 }
 
 func TestEachMistakeInTheDocumentsIsRefusedOnItsLineAndTheBuildSaysTheSame(t *testing.T) {
-	const wrongKeys = `
+	const (
+		about = `info:
+  title: memo
+  version: 0.1.0
+`
+		wrongKeys = about + `components:
+  schemas:
+    Spec:
+      properties:
+        baseDir:
+          type: string
+        image:
+          type: string
+        rest_addr:
+          type: string
+          default: "{baseDir}:80"
+          x-listen-protocol: TCP
+        token:
+          type: string
+          x-secret: true
+          default: opensesame
+        word:
+          type: string
+          x-required-when:
+            equals: a
+            key: rest_addr
+`
+		wrongDocument = `info:
+  title: Memo Spec Schema
 components:
   schemas:
     Spec:
       properties:
-        image:
-          type: string
-          x-env: MEMO_IMAGE
         rest_addr:
           type: string
-        token:
-          type: string
-          x-env: MEMO_TOKEN
-          x-secret: true
-          default: a
-        word:
-          type: string
-          x-env: MEMO_WORD
-          x-required-when:
-            equals: a
-            key: words
+          x-listen-protocol: HTTP
+        size:
+          type: integer
+          default: 1
+          x-listen-protocol: TCP
 `
+	)
 
 	for name, test := range map[string]struct {
 		openapi string
 		want    []string
 	}{
-		"five keys": {wrongKeys, []string{
-			`openapi:6: config key "image" clashes with the values key chart-gen writes itself, rename the config key`,
-			`openapi:9: config key "rest_addr" carries no x-env, the loader reads it by that name`,
-			`openapi:15: config key "token" carries x-secret and a default, a secret has no default because git holds no secret`,
-			`openapi:21: config key "word" waits on choice "words", which the config spec does not declare`,
-			`openapi:5: driver "rest" in cell "rest" listens on TCP and the config spec has no "driver_rest" key to read whether it starts`,
+		"wrong keys": {wrongKeys, []string{
+			`openapi:10: config key "image" clashes with the values key chart-gen writes itself, rename the config key`,
+			`openapi:19: config key "token" carries x-secret and a default, a secret has no default because git holds no secret`,
+			`openapi:24: config key "word" waits on "rest_addr", whose default names another key, the chart cannot read the choice`,
+			`openapi:14: config key "rest_addr" is an address on which the program listens and its default names another key, the chart cannot read the port, so write the complete address`,
 		}},
-		"values of another type": {"components:\n  schemas:\n    Spec:\n      properties:\n        name:\n          x-env: 5\n          x-secret: a\n        word: a\n", []string{
-			`openapi:6: key "components.schemas.Spec.properties.name.x-env" holds a number, it takes a text, so put it in quotes`,
-			`openapi:7: key "components.schemas.Spec.properties.name.x-secret" holds a text, it takes true or false`,
-			`openapi:8: key "components.schemas.Spec.properties.word" holds a text, it takes a map`,
+		"a wrong document": {wrongDocument, []string{
+			`openapi:2: info.title "Memo Spec Schema" is no name of a program, the title names the container and the image, so use at most 63 lower case letters, digits and dashes`,
+			`openapi:1: info.version is missing, the version of the program is the version of the chart and the tag of the image`,
+			`openapi:9: x-listen-protocol "HTTP" is no protocol, the protocols are TCP and UDP`,
+			`openapi:13: x-listen-protocol needs type: string without enum, without format and without x-secret, an address is a plain text such as 0.0.0.0:7777`,
 		}},
-		"the schema": {"components:\n  schemas:\n    Word: {}\n", []string{
-			`openapi:2: reading the config spec: it declares no Spec schema`,
+		"the schema": {about + "components:\n  schemas:\n    Word: {}\n", []string{
+			`openapi:5: looking up components.schemas.Spec: no Spec schema, nothing decides the config keys`,
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			input := inputOf(t, rootOfTheProgram(t), test.openapi)
+			input := inputOf(test.openapi)
 
 			_, build := generate(input)
 
@@ -99,17 +108,29 @@ components:
 	}
 }
 
-func TestAMistakeInTheProgramNeverPointsIntoTheConfigSpec(t *testing.T) {
-	for file, change := range map[string]struct{ old, replacement, want string }{
-		"wiring.yaml":    {"binary: memo", "binary: \"\"", "binary is empty"},
-		"forge-dev.yaml": {"driver/rest", "driver/web", `mounting cell "driver/web"`},
-	} {
-		root := rootOfTheProgram(t)
-		programtest.Change(t, root, file, change.old, change.replacement)
+func TestTheChartNeedsNothingBesideTheDocumentOfTheConfig(t *testing.T) {
+	input := inputOf(programtest.Read(t, "../../demo/memo", "zz_generated_config_spec.yaml"))
+	input.SrcDir = filepath.Join(t.TempDir(), "missing", "chart")
 
-		out, err := NewHandlers().Generate(context.Background(), inputOf(t, root, programtest.Read(t, root, "zz_generated_config_spec.yaml")))
-		if err == nil || !strings.Contains(err.Error(), change.want) {
-			t.Errorf("wanted an error without a place for %s, got %+v and %v", file, out, err)
+	out, err := NewHandlers().Generate(context.Background(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(out.Files) != 4 || out.Reads == nil || len(out.Reads) != 0 {
+		t.Errorf("got %d files and the list of read files %v", len(out.Files), out.Reads)
+	}
+}
+
+func TestACellOfAnotherKindOrWithoutANameIsRefusedByName(t *testing.T) {
+	document := programtest.Read(t, "../../demo/memo", "zz_generated_config_spec.yaml")
+
+	for want, input := range map[string]GenerateInput{
+		`emitting "cli": chart-gen fills the chart cell only`: {Name: "memo", Kind: "cli", OpenapiSpec: document},
+		"the name of the cell is empty, it names the chart":   {Kind: "chart", OpenapiSpec: document},
+	} {
+		if _, err := generate(input); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want %s", err, want)
 		}
 	}
 }

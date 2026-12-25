@@ -87,6 +87,8 @@ type Key struct {
 	Argument     bool
 	Hidden       bool
 	Lacks        []Key
+
+	ListenProtocol string
 }
 
 type Binary struct {
@@ -125,6 +127,7 @@ type property struct {
 	XCommands            []string        `json:"x-commands"`
 	XArgumentOf          []string        `json:"x-argument-of"`
 	XGeneral             bool            `json:"x-general"`
+	XListenProtocol      string          `json:"x-listen-protocol"`
 }
 
 type entry struct {
@@ -532,6 +535,10 @@ func keyOf(name string, declared Entry, binaryName string, required bool) (Key, 
 		return Key{}, err
 	}
 
+	if err := checkListenProtocol(p); err != nil {
+		return Key{}, refusal.At(err, "x-listen-protocol")
+	}
+
 	if t != TypeString && !required && p.Default == nil {
 		return Key{}, fmt.Errorf("a key of type %s needs required: true or a default, an empty text is no %s", t, t)
 	}
@@ -554,6 +561,8 @@ func keyOf(name string, declared Entry, binaryName string, required bool) (Key, 
 		Commands:   p.XCommands,
 		ArgumentOf: p.XArgumentOf,
 		General:    p.XGeneral,
+
+		ListenProtocol: p.XListenProtocol,
 	}
 
 	if key.Flag == "" {
@@ -580,6 +589,19 @@ func keyOf(name string, declared Entry, binaryName string, required bool) (Key, 
 	key, err = withDefault(key, p.Default)
 
 	return key, refusal.At(err, "default")
+}
+
+func checkListenProtocol(p property) error {
+	switch {
+	case p.XListenProtocol == "":
+		return nil
+	case p.Type != "string" || p.Enum != nil || p.Format != "" || p.XSecret:
+		return fmt.Errorf("x-listen-protocol needs type: string without enum, without format and without x-secret, an address is a plain text such as 0.0.0.0:7777")
+	case p.XListenProtocol != cellmanifest.ProtocolTCP && p.XListenProtocol != cellmanifest.ProtocolUDP:
+		return fmt.Errorf("x-listen-protocol %q is no protocol, the protocols are %s and %s", p.XListenProtocol, cellmanifest.ProtocolTCP, cellmanifest.ProtocolUDP)
+	default:
+		return nil
+	}
 }
 
 func CheckType(kind string) error {

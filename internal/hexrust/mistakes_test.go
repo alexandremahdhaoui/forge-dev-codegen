@@ -82,6 +82,7 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"a driver cell with a port":           {linesFile, "provides ports", "- trait: Clock\n  module: port::clock", "it provides a port or an adapter, a client is a cell of its own in src/adapter"},
 		"a driver cell with a controller":     {linesFile, "provides controllers", "- trait: A", `unknown field "controllers"`},
 		"a client cell with a driver":         {clientFile, "provides drivers", "- name: a\n  type: A\n  module: a\n  calls:\n    - Note.read", "it provides a driver, a driver is a cell of its own in src/driver"},
+		"a server without an address":         {linesFile, "provides drivers 0 config addr", "", `wiring driver "lines": it listens on TCP and its config has no field addr, a chart reads the port from that address`},
 		"a driver without a call":             {linesFile, calls, "[]", `driver "lines" in cell "lines" calls no method of a controller`},
 		"a call of an unknown controller":     {linesFile, calls + " 0", "Friends.accept", "controllers.yaml has no controller Friends, the controllers are Friend, Note"},
 		"a call of an unknown method":         {linesFile, calls + " 0", "Friend.agree", "controller Friend has no method agree, the methods are accept, dropOldRequests, list, watch"},

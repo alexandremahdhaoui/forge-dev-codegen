@@ -36,6 +36,55 @@ type configProperty struct {
 		Key    string `json:"key"`
 		Equals string `json:"equals"`
 	} `json:"x-required-when"`
+	ListenProtocol string `json:"x-listen-protocol"`
+}
+
+func TestTheConfigSpecNamesTheProgramAndEveryAddressOnWhichADriverListens(t *testing.T) {
+	root := copyOfTheProgram(t)
+
+	for protocol, want := range map[string]map[string]string{
+		"TCP": {"lines_addr": "TCP"},
+		"UDP": {"lines_addr": "UDP"},
+	} {
+		programtest.Set(t, root, linesFile, "provides drivers 0 protocol", protocol)
+
+		files, err := programtest.GenerateRoot(t, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var spec struct {
+			Info       map[string]string `json:"info"`
+			Components struct {
+				Schemas map[string]struct {
+					Properties map[string]configProperty `json:"properties"`
+				} `json:"schemas"`
+			} `json:"components"`
+		}
+
+		if err := yaml.Unmarshal([]byte(files[hexrust.ConfigSpecFile]), &spec); err != nil {
+			t.Fatal(err)
+		}
+
+		info := map[string]string{
+			"title": "social", "version": "0.1.0", "description": "A program with a login, two stores, a feed, a clock, files and a client",
+		}
+		if !reflect.DeepEqual(spec.Info, info) {
+			t.Errorf("the info is %v, want %v", spec.Info, info)
+		}
+
+		listening := map[string]string{}
+
+		for name, property := range spec.Components.Schemas["Spec"].Properties {
+			if property.ListenProtocol != "" {
+				listening[name] = property.ListenProtocol
+			}
+		}
+
+		if !reflect.DeepEqual(listening, want) {
+			t.Errorf("the addresses on which the program listens are %v, want %v", listening, want)
+		}
+	}
 }
 
 func TestEveryFileOfTheRootHasItsPlace(t *testing.T) {

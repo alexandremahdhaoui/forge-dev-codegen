@@ -52,6 +52,9 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		SrcDir:  input.SrcDir,
 		Cells:   cells,
 		Wiring:  []byte(input.WiringSpec),
+
+		Version:     input.Version,
+		Description: input.Description,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)

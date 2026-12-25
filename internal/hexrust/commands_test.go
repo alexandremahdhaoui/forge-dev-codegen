@@ -87,7 +87,7 @@ func TestAToolWithAServerGetsTheCommandServeAndEachCommandGetsItsOwnKeys(t *test
 		"        memoDir:\n          default: '{homeDir}/memos'\n          description: Directory that holds the memos\n          minLength: 1\n          type: string\n" +
 			"          x-commands:\n          - preview\n          - show\n          - write\n          x-env: MEMO_MEMO_DIR\n          x-general: true\n",
 		"        text:\n          description: Text of the memo\n          type: string\n          x-commands:\n          - preview\n          - write\n",
-		"        rest_addr:\n",
+		"          x-env: MEMO_REST_ADDR\n          x-flag: rest-addr\n          x-listen-protocol: TCP\n",
 	} {
 		if !strings.Contains(files[hexrust.ConfigSpecFile], want) {
 			t.Errorf("the config spec misses\n%s\n%s", want, files[hexrust.ConfigSpecFile])

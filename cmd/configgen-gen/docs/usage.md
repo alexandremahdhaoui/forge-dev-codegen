@@ -193,6 +193,23 @@ the schema does not declare, a choice that waits itself, a choice that is
 no text and no enum, and a value that the enum does not list. Only Rust
 reads `x-required-when`.
 
+## Address on which the program listens
+
+`x-listen-protocol` marks a text key as an address on which the program waits for
+connections or datagrams. The value is `TCP` or `UDP`.
+
+```yaml
+gameAddr:
+  type: string
+  default: ":7777"
+  x-listen-protocol: UDP
+```
+
+The loader reads such a key like every other text. `chart-gen` makes a port of
+the container and of the Kubernetes service from the address. The generator
+refuses every other value, and it refuses `x-listen-protocol` on a key with
+another type, with `enum`, with `format` or with `x-secret`.
+
 ## Secret keys
 
 `x-secret: true` marks a value that no output may show. The debug output,

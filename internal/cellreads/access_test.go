@@ -43,8 +43,6 @@ var packagesOfTheGenerators = []string{
 
 var knownAccesses = map[string]int{
 	"internal/authzgen/combine.go: loadModule: os.ReadFile":             3,
-	"internal/chartgen/chartgen.go: Generate: os.ReadFile":              1,
-	"internal/chartgen/chartgen.go: readRoot: os.ReadFile":              1,
 	"internal/clirust/declaration.go: ReadCell: os.ReadFile":            2,
 	"internal/clirust/declaration.go: commandsOfDrivers: filepath.Glob": 1,
 	"internal/clirust/declaration.go: loaderOf: os.ReadFile":            1,

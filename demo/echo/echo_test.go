@@ -1,0 +1,185 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package main_test
+
+import (
+	"fmt"
+	"net"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"sigs.k8s.io/yaml"
+)
+
+const (
+	roomKey = "open-the-room"
+	pause   = 50 * time.Millisecond
+	tries   = 200
+)
+
+type container struct {
+	Env []struct {
+		Name      string `json:"name"`
+		Value     string `json:"value"`
+		ValueFrom struct {
+			SecretKeyRef struct {
+				Name string `json:"name"`
+				Key  string `json:"key"`
+			} `json:"secretKeyRef"`
+		} `json:"valueFrom"`
+	} `json:"env"`
+	Ports []struct {
+		ContainerPort int    `json:"containerPort"`
+		Protocol      string `json:"protocol"`
+	} `json:"ports"`
+}
+
+func helm(t *testing.T, arguments ...string) string {
+	t.Helper()
+
+	program, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm is not on PATH")
+	}
+
+	out, err := exec.Command(program, arguments...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("helm %s: %v\n%s", strings.Join(arguments, " "), err, out)
+	}
+
+	return string(out)
+}
+
+func containerOf(t *testing.T, deployment string) container {
+	t.Helper()
+
+	var object struct {
+		Spec struct {
+			Template struct {
+				Spec struct {
+					Containers []container `json:"containers"`
+				} `json:"spec"`
+			} `json:"template"`
+		} `json:"spec"`
+	}
+
+	if err := yaml.Unmarshal([]byte(deployment), &object); err != nil {
+		t.Fatalf("reading the deployment: %v\n%s", err, deployment)
+	}
+
+	if len(object.Spec.Template.Spec.Containers) != 1 {
+		t.Fatalf("the deployment holds no single container\n%s", deployment)
+	}
+
+	return object.Spec.Template.Spec.Containers[0]
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+
+	socket, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = socket.Close() }()
+
+	return socket.LocalAddr().(*net.UDPAddr).Port
+}
+
+func answerOf(t *testing.T, port int, datagram string) string {
+	t.Helper()
+
+	socket, err := net.Dial("udp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = socket.Close() }()
+
+	answer := make([]byte, 1024)
+
+	for range tries {
+		if _, err := socket.Write([]byte(datagram)); err != nil {
+			time.Sleep(pause)
+
+			continue
+		}
+
+		if err := socket.SetReadDeadline(time.Now().Add(pause)); err != nil {
+			t.Fatal(err)
+		}
+
+		if size, err := socket.Read(answer); err == nil {
+			return string(answer[:size])
+		}
+
+		time.Sleep(pause)
+	}
+
+	return ""
+}
+
+func TestTheProgramRunsWithTheVariablesOfItsChartAndAnswersOnThePortOfTheChart(t *testing.T) {
+	values := []string{
+		"chart", "--set", "greeting=good evening", "--set", "secret_name=echo-room",
+		"--set", fmt.Sprintf("gameAddr=0.0.0.0:%d", freePort(t)),
+	}
+	helm(t, append([]string{"lint", "--strict"}, values...)...)
+
+	described := containerOf(t, helm(t, append([]string{"template", "--show-only", "templates/zz_generated_deployment.yaml", "echo"}, values...)...))
+	if len(described.Ports) != 1 || described.Ports[0].Protocol != "UDP" {
+		t.Fatalf("the container has the ports %+v, want one for UDP", described.Ports)
+	}
+
+	program := filepath.Join(t.TempDir(), "echo")
+	if out, err := exec.Command("go", "build", "-o", program, ".").CombinedOutput(); err != nil {
+		t.Fatalf("building echo: %v\n%s", err, out)
+	}
+
+	server := exec.CommandContext(t.Context(), program, "serve")
+
+	var complaints strings.Builder
+	server.Stderr = &complaints
+	server.Env = []string{}
+
+	for _, variable := range described.Env {
+		value := variable.Value
+		if secret := variable.ValueFrom.SecretKeyRef; secret.Key == "roomKey" && secret.Name == "echo-room" {
+			value = roomKey
+		}
+
+		server.Env = append(server.Env, variable.Name+"="+value)
+	}
+
+	if err := server.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	answer := answerOf(t, described.Ports[0].ContainerPort, roomKey+" Ada")
+
+	if err := server.Process.Kill(); err != nil {
+		t.Error(err)
+	}
+
+	_ = server.Wait()
+
+	if answer != "good evening Ada" {
+		t.Errorf("the program answers %q with the variables %q\n%s", answer, server.Env, complaints.String())
+	}
+}

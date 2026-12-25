@@ -30,6 +30,8 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
+const addressField = "addr"
+
 type plan struct {
 	Header       string
 	Crate        string
@@ -43,6 +45,8 @@ type plan struct {
 	Keys         []specKey
 	BuildScripts []buildScriptPlan
 	Tool         *toolPlan
+	Version      string
+	Description  string
 
 	concrete map[string]mountedDirectory
 }
@@ -142,6 +146,8 @@ type specKey struct {
 	Commands     []string
 	ArgumentOf   []string
 	Property     map[string]any
+
+	ListenProtocol string
 }
 
 func pickedKey(key specKey, choice, adapter string) specKey {
@@ -399,6 +405,10 @@ func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []
 		return fmt.Errorf("the command %s starts this driver and nothing can switch it off, remove the entry", command)
 	}
 
+	if _, bound := entry.Driver.Config[addressField]; !bound && entry.Driver.Protocol != "" {
+		return fmt.Errorf("it listens on %s and its config has no field %s, a chart reads the port from that address", entry.Driver.Protocol, addressField)
+	}
+
 	traits, err := w.spec.Traits(entry.Driver.Calls)
 	if err != nil {
 		return err
@@ -433,7 +443,12 @@ func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []
 
 		dp.Settings = append(dp.Settings, "--"+FlagName(key), EnvName(p.Binary, key))
 
-		p.Keys = append(p.Keys, declaredKey(key, fmt.Sprintf("driver %q", name), declared))
+		planned := declaredKey(key, fmt.Sprintf("driver %q", name), declared)
+		if field == addressField {
+			planned.ListenProtocol = entry.Driver.Protocol
+		}
+
+		p.Keys = append(p.Keys, planned)
 	}
 
 	for _, trait := range traits {

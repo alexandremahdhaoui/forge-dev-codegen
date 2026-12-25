@@ -17,7 +17,6 @@ package main
 import (
 	"fmt"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cellreads"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/chartgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
@@ -38,10 +37,7 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		return nil, refusal.In(refusal.Config, fmt.Errorf("emitting %q: chart-gen fills the chart cell only", input.Kind), "kind")
 	}
 
-	files, err := chartgen.Generate(chartgen.Options{
-		OpenapiSpec: []byte(input.OpenapiSpec),
-		SrcDir:      input.SrcDir,
-	})
+	files, err := chartgen.Generate(chartgen.Options{Name: input.Name, OpenapiSpec: []byte(input.OpenapiSpec)})
 	if err != nil {
 		return nil, fmt.Errorf("emitting the chart of %q: %w", input.Name, err)
 	}
@@ -51,10 +47,5 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		out = append(out, GeneratedFile{Path: f.Path, Content: f.Content})
 	}
 
-	reads, err := cellreads.OfChart(input.SrcDir)
-	if err != nil {
-		return nil, fmt.Errorf("emitting the chart of %q: %w", input.Name, err)
-	}
-
-	return &GenerateOutput{Files: out, Reads: reads}, nil
+	return &GenerateOutput{Files: out, Reads: []string{}}, nil
 }

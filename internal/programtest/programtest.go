@@ -63,6 +63,7 @@ const license = `#
 type cell struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
+	Version     string         `json:"version"`
 	Kind        string         `json:"kind"`
 	OpenAPI     specPath       `json:"openapi"`
 	Proto       specPath       `json:"proto"`
@@ -239,6 +240,7 @@ func GenerateRoot(t *testing.T, root string) (map[string]string, error) {
 
 	emitted, err := hexrust.Generate(hexrust.Options{
 		Service: c.Name, SrcDir: root, Cells: cells, Wiring: []byte(Read(t, root, c.Wiring.SpecPath)),
+		Version: c.Version, Description: c.Description,
 	})
 	files := map[string]string{}
 

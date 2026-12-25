@@ -137,7 +137,7 @@ components:
 		want            []string
 	}{
 		"two keys": {wrongKeys, "language: rust\n", []string{
-			`openapi:9: unknown key "defualt", the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-argument-of, x-commands, x-env, x-flag, x-general, x-required-when, x-secret`,
+			`openapi:9: unknown key "defualt", the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-argument-of, x-commands, x-env, x-flag, x-general, x-listen-protocol, x-required-when, x-secret`,
 			`openapi:11: type "number" is not a config type; string, integer, boolean, array or object`,
 		}},
 		"one mistake in each of five keys": {wrongAmong, "language: rust\n", []string{
