@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +28,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/caserun"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 )
 
@@ -244,6 +246,43 @@ func (d demo) stage(t *testing.T) (string, int) {
 	return startIn(t, d.crate, append([]string{vectorcase.StageCommand}, vectorcase.StageArguments(filepath.Join(d.crate, "Cargo.toml"), d.target)...))
 }
 
+func (d demo) playedByTheRunner(t *testing.T, tool, limit string) string {
+	t.Helper()
+
+	stage, err := caserun.Read(caserun.Options{
+		RootDir: d.crate, Cases: vectorcase.Path, Binary: filepath.Join(d.target, "debug", tool), StepLimit: limit,
+		Defaults: vectorcase.Defaults{Mode: vectorcase.ModeOfANewFile},
+	})
+	if err != nil {
+		t.Fatalf("reading the stage: %v", err)
+	}
+
+	results, err := stage.Play(t.Context())
+	if err != nil {
+		t.Fatalf("playing the cases: %v", err)
+	}
+
+	var out strings.Builder
+
+	for _, result := range results {
+		if len(result.Reasons) == 0 {
+			out.WriteString("ok      " + result.Case + "\n")
+		} else {
+			out.WriteString("FAILED  " + result.Case + "\n" + strings.Join(result.Reasons, "\n") + "\n")
+		}
+	}
+
+	t.Logf("the runner:\n%s", out.String())
+
+	return out.String()
+}
+
+func resultsIn(out string) []string {
+	return slices.DeleteFunc(strings.Split(out, "\n"), func(line string) bool {
+		return !strings.HasPrefix(line, "ok      ") && !strings.HasPrefix(line, "FAILED  ")
+	})
+}
+
 func (d demo) replace(t *testing.T, file, before, after string) {
 	t.Helper()
 
@@ -326,6 +365,8 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 		inTheShow = "    fn find(&self, input: Title) -> Result<Memo, ControllerError> {\n"
 	)
 
+	blamedForTheProcessOfAnEarlierCase := regexp.MustCompile(`FAILED  (\w+\n)  the run left a process behind: sleep 1\n`)
+
 	first := func(code string) string { return code + "\n" + startOf }
 	openMode := func(file, mode string) string {
 		return `        if let Ok(state) = std::env::var("MEMO_STATE_DIR") {
@@ -358,6 +399,16 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
             std::fs::create_dir_all(&state).ok();
             std::fs::write(format!("{state}/written.json"), list).ok();
         }`), "FAILED  show_reads_the_title_from_the_config_file\n  stateDir/written.json does not agree with {memoDir}/friday.txt on the disk"},
+		{"a text after the list of written files", show, startOf, first(`        if let Ok(state) = std::env::var("MEMO_STATE_DIR") {
+            std::fs::create_dir_all(&state).ok();
+            std::fs::write(format!("{state}/written.json"), "{\"version\":1,\"files\":[]} more").ok();
+        }`), "FAILED  show_reads_the_title_from_the_config_file\n  reading stateDir/written.json: "},
+		{"a missing file without a checksum", show, startOf, first(`        if let (Ok(state), Ok(memos)) = (std::env::var("MEMO_STATE_DIR"), std::env::var("MEMO_MEMO_DIR")) {
+            let place = format!("{{\"root\":\"{memos}\",\"name\":\"gone.txt\"}}");
+            let list = format!("{{\"version\":1,\"files\":[{{\"place\":{place},\"checksum\":\"\"}}]}}");
+            std::fs::create_dir_all(&state).ok();
+            std::fs::write(format!("{state}/written.json"), list).ok();
+        }`), "  stateDir/written.json does not agree with {memoDir}/gone.txt on the disk"},
 		{"a copy of the token in the home directory", write, startOf, first(`        std::fs::write("/home/leak.txt", &input.api_token).unwrap();`), "FAILED  write_creates_the_memo_and_the_list\n  the exit code is 101"},
 		{"a copy of the token in the temporary directory", write, startOf, first(`        std::fs::write("/tmp/leak.txt", &input.api_token).unwrap();`), "FAILED  write_creates_the_memo_and_the_list\n  /tmp/leak.txt appeared outside of the directory of the case"},
 		{"a copy of the token beside the case", write, startOf, first(`        std::fs::write("../leak.txt", &input.api_token).unwrap();`), "FAILED  write_creates_the_memo_and_the_list\n  /tmp/cases/leak.txt appeared outside of the directory of the case"},
@@ -392,8 +443,20 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 			d := copyOfTheDemo(t, "memo")
 			d.replace(t, test.file, test.before, test.after)
 
-			if out, code := d.stage(t); code == 0 || !strings.Contains(out, test.want) {
+			out, code := d.stage(t)
+			if code == 0 || !strings.Contains(out, test.want) {
 				t.Fatalf("the stage gives the exit code %d, want a failure and %q\n%s", code, test.want, out)
+			}
+
+			if len(resultsIn(out)) == 0 {
+				return
+			}
+
+			out = blamedForTheProcessOfAnEarlierCase.ReplaceAllString(out, "ok      $1")
+
+			played := d.playedByTheRunner(t, "memo", "60s")
+			if !strings.Contains(played, test.want) || !slices.Equal(resultsIn(played), resultsIn(out)) {
+				t.Fatalf("the runner and the generated program disagree, want %q\n%s\n%s", test.want, played, out)
 			}
 		})
 	}
@@ -409,6 +472,10 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 
 		if out, code := d.stage(t); code != 1 || !strings.Contains(out, "FAILED  show_reads_the_title_from_the_config_file\n  the run did not end within 1s") {
 			t.Fatalf("the stage gives the exit code %d\n%s", code, out)
+		}
+
+		if played := d.playedByTheRunner(t, "memo", "1s"); !strings.Contains(played, "FAILED  show_reads_the_title_from_the_config_file\n  the run did not end within 1s\n") {
+			t.Fatalf("the runner gives\n%s", played)
 		}
 	})
 }

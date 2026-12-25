@@ -132,7 +132,6 @@ func checkThatACrateNeedsAStageWith(t *testing.T, engine, rule string) {
 		stageless = "name: hello\nartifactStorePath: .forge/artifact-store.yaml\n"
 		staged    = stageless + "test:\n  - name: layers\n    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/"
 		aliased   = stageless + "test:\n  - name: layers\n    runner: alias://layers\nengines:\n  - alias: layers\n"
-		composed  = aliased + "    type: test-runner\n    testRunner:\n      - engine: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/"
 	)
 
 	tests := []struct {
@@ -146,10 +145,7 @@ func checkThatACrateNeedsAStageWith(t *testing.T, engine, rule string) {
 		{name: "a crate with layers and a stage of another engine is refused", manifest: layered, forge: staged + "no-comment-lint\n", refused: true},
 		{name: "a crate without layers needs no stage", manifest: layerless, forge: stageless},
 		{name: "a crate that writes its features without spaces is refused", manifest: compact, forge: stageless, refused: true},
-		{name: "a crate that names a feature inside a string has no layers", manifest: commented, forge: stageless},
-		{name: "a stage behind an alias that composes the engine passes", manifest: layered, forge: composed + engine + "\n"},
-		{name: "a stage behind an alias that composes another engine is refused", manifest: layered, forge: composed + "no-comment-lint\n", refused: true},
-		{name: "a stage behind an alias that names the engine passes", manifest: layered, forge: strings.Replace(aliased, "alias://", "forge://", 1) + "    engine: ../forge-dev-codegen/cmd/" + engine + "\n"},
+		{name: "a crate that names a feature inside a string has no layers", manifest: commented, forge: stageless}, {name: "a stage behind an alias that names the engine passes", manifest: layered, forge: strings.Replace(aliased, "alias://", "forge://", 1) + "    engine: ../forge-dev-codegen/cmd/" + engine + "\n"},
 		{name: "a stage behind an alias that no engine declares is refused", manifest: layered, forge: stageless + "test:\n  - name: layers\n    runner: alias://" + engine + "\n", refused: true},
 		{name: "a stage behind an alias that names itself is refused", manifest: layered, forge: aliased + "    engine: alias://layers\n", refused: true},
 	}

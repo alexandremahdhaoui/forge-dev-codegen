@@ -16,6 +16,7 @@ package vectorsrust_test
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -160,6 +161,15 @@ func TestAWrongStepOfTheEditorFailsItsCaseWithTheReason(t *testing.T) {
 		t.Fatalf("the stage gives the exit code %d", code)
 	}
 
+	played := d.playedByTheRunner(t, "menu", "60s")
+	if !slices.Equal(resultsIn(played), resultsIn(out)) {
+		t.Errorf("the runner and the generated program disagree\n%s\n%s", played, out)
+	}
+
+	if hurried := d.playedByTheRunner(t, "menu", "1s"); !strings.Contains(hurried, "FAILED  a_check_of_three_seconds_finds_a_mistake\n  step 4 of editor, save in menuDir/menu.yaml: the server still checks after 1s\n") {
+		t.Errorf("the runner with a short limit gives\n%s", hurried)
+	}
+
 	for _, want := range []string{
 		"ok      an_action_that_shows_a_message\n",
 		"ok      a_week_knows_the_dishes\n",
@@ -177,6 +187,10 @@ func TestAWrongStepOfTheEditorFailsItsCaseWithTheReason(t *testing.T) {
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the output holds no\n%s", want)
+		}
+
+		if !strings.Contains(played, want) {
+			t.Errorf("the output of the runner holds no\n%s", want)
 		}
 	}
 }
