@@ -173,8 +173,8 @@ func TestASpecWithNoKeyGivesALoaderThatStillRefusesAnUnknownFlag(t *testing.T) {
 		t.Run(name+" in Rust", func(t *testing.T) {
 			bin := buildCrate(t, emptyManifest, emptyMain, emitted(t, configgen.LangRust, spec))
 
-			demoRun{stdout: []string{"{}"}}.check(t, bin)
-			demoRun{args: []string{"--nope=1"}, stderr: `checking flag "nope"`}.check(t, bin)
+			demoRun{stdout: []string{"{}"}}.check(t, bin, nil)
+			demoRun{args: []string{"--nope=1"}, stderr: `checking flag "nope"`}.check(t, bin, nil)
 		})
 
 		t.Run(name+" in Go", func(t *testing.T) {
@@ -188,8 +188,8 @@ func TestASpecWithNoKeyGivesALoaderThatStillRefusesAnUnknownFlag(t *testing.T) {
 			})
 			run(t, root, []string{"GOWORK=off"}, "go", "build", "-o", bin, ".")
 
-			demoRun{stdout: []string{"{}"}}.check(t, bin)
-			demoRun{args: []string{"--nope=1"}, stderr: `checking flag "nope"`}.check(t, bin)
+			demoRun{stdout: []string{"{}"}}.check(t, bin, nil)
+			demoRun{args: []string{"--nope=1"}, stderr: `checking flag "nope"`}.check(t, bin, nil)
 		})
 	}
 }
@@ -221,13 +221,6 @@ func run(t *testing.T, dir string, env []string, name string, args ...string) {
 	}
 }
 
-func buildDemo(t *testing.T) string {
-	t.Helper()
-
-	return buildCrate(t, demoManifest, demoMain,
-		emitted(t, configgen.LangRust, specOf(demoSpec)+"      required:\n        - homeDir\n"))
-}
-
 func buildCrate(t *testing.T, manifest, main, config string) string {
 	t.Helper()
 
@@ -250,15 +243,25 @@ func buildCrate(t *testing.T, manifest, main, config string) string {
 }
 
 type demoRun struct {
-	name   string
-	file   string
-	env    []string
-	args   []string
-	stdout []string
+	name         string
+	file         string
+	env          []string
+	args         []string
+	stdout       []string
+	stderr       string
+	library      string
+	othersRefuse string
+	ownWords     bool
+	rustOnly     bool
+}
+
+type answer struct {
+	failed bool
+	stdout string
 	stderr string
 }
 
-func (r demoRun) check(t *testing.T, bin string) {
+func (r demoRun) check(t *testing.T, bin string, others map[string][]string) {
 	t.Helper()
 
 	home := t.TempDir()
@@ -272,8 +275,43 @@ func (r demoRun) check(t *testing.T, bin string) {
 
 	place := strings.NewReplacer("@home", home, "@file", path)
 
-	cmd := exec.Command(bin)
-	cmd.Env = []string{"DEMO_HOME=" + home}
+	rust := r.answerOf(t, place, "DEMO_HOME="+home, bin)
+
+	if rust.failed != (r.stderr != "") {
+		t.Fatalf("got %+v", rust)
+	}
+
+	for _, want := range r.stdout {
+		if !strings.Contains(rust.stdout, place.Replace(want)) {
+			t.Errorf("stdout misses %s\n%s", place.Replace(want), rust.stdout)
+		}
+	}
+
+	if want := place.Replace(r.stderr); !strings.Contains(rust.stderr, want) {
+		t.Errorf("stderr misses %s\n%s", want, rust.stderr)
+	}
+
+	if r.rustOnly {
+		return
+	}
+
+	for language, command := range others {
+		t.Run(language, func(t *testing.T) {
+			other := r.answerOf(t, place, "DEMO_HOME="+home, command...)
+			if r.othersRefuse == "" {
+				r.checkAgainst(t, rust, other)
+			} else if want := place.Replace(r.othersRefuse); !other.failed || !strings.Contains(other.stderr, want) {
+				t.Errorf("the refusal misses %s\n%+v", want, other)
+			}
+		})
+	}
+}
+
+func (r demoRun) answerOf(t *testing.T, place *strings.Replacer, home string, command ...string) answer {
+	t.Helper()
+
+	cmd := exec.Command(command[0], command[1:]...)
+	cmd.Env = []string{home, "NODE_NO_WARNINGS=1"}
 
 	for _, entry := range r.env {
 		cmd.Env = append(cmd.Env, place.Replace(entry))
@@ -287,29 +325,24 @@ func (r demoRun) check(t *testing.T, bin string) {
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 
 	var exit *exec.ExitError
-	if err := cmd.Run(); err != nil && !errors.As(err, &exit) {
-		t.Fatalf("running the demo: %v", err)
+	if err := cmd.Run(); err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) {
+		t.Fatalf("running the demo: %v\n%s", err, &stderr)
 	}
 
-	if failed := cmd.ProcessState.ExitCode() != 0; failed != (r.stderr != "") {
-		t.Fatalf("got exit %d\nstdout %s\nstderr %s", cmd.ProcessState.ExitCode(), &stdout, &stderr)
-	}
-
-	for _, want := range r.stdout {
-		if !strings.Contains(stdout.String(), place.Replace(want)) {
-			t.Errorf("stdout misses %s\n%s", place.Replace(want), &stdout)
-		}
-	}
-
-	if want := place.Replace(r.stderr); !strings.Contains(stderr.String(), want) {
-		t.Errorf("stderr misses %s\n%s", want, &stderr)
-	}
+	return answer{failed: exit != nil, stdout: stdout.String(), stderr: stderr.String()}
 }
 
-func TestTheRustLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
+func TestEveryLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 	t.Parallel()
 
-	bin := buildDemo(t)
+	spec := specOf(demoSpec) + "      required:\n        - homeDir\n"
+	bin := buildCrate(t, demoManifest, demoMain, emitted(t, configgen.LangRust, spec))
+	others := otherLoaders(t, spec, plainMains)
+
+	const (
+		inFile = `reading config file "@file": `
+		atOne  = inFile + "line 1 column 1: "
+	)
 
 	for _, run := range []demoRun{
 		{
@@ -366,17 +399,22 @@ func TestTheRustLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 		{
 			name:   "a named file that is missing is refused",
 			args:   []string{"--config-file=@home/other.yaml"},
-			stderr: `reading config file "@home/other.yaml": No such file or directory`,
+			stderr: `reading config file "@home/other.yaml": No such file or directory`, library: `other.yaml": `,
 		},
 		{
 			name:   "a missing file named by an environment variable is refused",
 			env:    []string{"DEMO_CONFIG_FILE=@home/other.yaml"},
-			stderr: `reading config file "@home/other.yaml": No such file or directory`,
+			stderr: `reading config file "@home/other.yaml": No such file or directory`, library: `other.yaml": `,
+		},
+		{
+			name:   "a directory in place of the file is refused",
+			args:   []string{"--config-file=@home"},
+			stderr: `reading config file "@home": Is a directory`, library: `": `,
 		},
 		{
 			name:   "an unknown entry is refused with its line and the known entries",
 			file:   "greeting: x\ngreting: y\n",
-			stderr: "reading config file \"@file\": line 2 column 1: unknown field `greting`, expected one of `count`, `greeting`, `labels`, `output`, `stateDir`, `tags`, `timeout`, `token`, `verbose`",
+			stderr: "reading config file \"@file\": line 2 column 1: unknown field `greting`, expected one of `count`, `greeting`, `labels`, `output`, `stateDir`, `tags`, `timeout`, `token`, `verbose`", library: "column 1: ",
 		},
 		{
 			name:   "an entry for a key that the default path reads is refused",
@@ -391,17 +429,160 @@ func TestTheRustLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 		{
 			name:   "an entry with no value is refused",
 			file:   "greeting:\n",
-			stderr: "reading config file \"@file\": line 1 column 9: cannot deserialize null into string",
+			stderr: "reading config file \"@file\": line 1 column 9: cannot deserialize null into string", library: " column",
+		},
+		{
+			name:   "an entry with the word null is refused",
+			file:   "count: 1\ngreeting: Null\n",
+			stderr: inFile + "line 2 column 11: cannot deserialize null into string", library: "column 11: ",
+		},
+		{
+			name:   "a quoted null is a text",
+			file:   "greeting: 'null'\n",
+			stdout: []string{`"greeting":"null"`},
+		},
+		{
+			name:   "a list entry with no value is refused",
+			file:   "tags:\n  - a\n  -\n",
+			stderr: inFile + "line 3 column 4: cannot deserialize null into string", library: "column 4: ",
+		},
+		{
+			name:   "a map name with no value is refused",
+			file:   "labels:\n  a:\n",
+			stderr: inFile + "line 2 column", library: " column",
 		},
 		{
 			name:   "an entry written twice is refused",
 			file:   "greeting: a\ngreeting: b\n",
-			stderr: `reading config file "@file": line 2 column 1: duplicate mapping key: greeting`,
+			stderr: `reading config file "@file": line 2 column 1: duplicate mapping key: greeting`, library: "column 1: ",
+		},
+		{
+			name:   "a map name written twice in the file is refused",
+			file:   "labels:\n  a: b\n  a: c\n",
+			stderr: inFile + "line 3 column 3: duplicate mapping key: a", library: "column 3: ",
 		},
 		{
 			name:   "a list where a text belongs is refused",
 			file:   "greeting:\n  - a\n",
-			stderr: `reading config file "@file": line 2 column 3: expected string scalar`,
+			stderr: `reading config file "@file": line 2 column 3: expected string scalar`, library: "column 3: ",
+		},
+		{
+			name:   "a text where a list belongs is refused",
+			file:   "tags: a\n",
+			stderr: inFile + "line 1 column 7: expected sequence start", library: "column 7: ",
+		},
+		{
+			name:   "a text where a map belongs is refused",
+			file:   "labels: a\n",
+			stderr: inFile + "line 1 column 9: expected mapping start", library: "column 9: ",
+		},
+		{
+			name:   "a map inside a list is refused",
+			file:   "tags:\n  - a: b\n",
+			stderr: inFile + "line 2 column 5: expected string scalar", library: "column 5: ",
+		},
+		{
+			name:   "a file that holds a list is refused",
+			file:   "- a\n",
+			stderr: atOne + "expected mapping start", library: "column 1: ",
+		},
+		{
+			name:   "a file that holds the word null is refused",
+			file:   "null\n",
+			stderr: atOne + "expected mapping start", library: "column 1: ",
+		},
+		{
+			name:   "a file with two documents is refused",
+			file:   "greeting: a\n---\ngreeting: b\n",
+			stderr: inFile + "line 3 column 1: multiple YAML documents", library: `": `,
+		},
+		{
+			name:   "a file that is no YAML is refused",
+			file:   "greeting: \"a\n",
+			stderr: inFile + "line 1 column 11: unclosed quote", library: `": `,
+		},
+		{
+			name:   "a file that is not UTF-8 is refused",
+			file:   "greeting: a\xff\n",
+			stderr: inFile + "stream did not contain valid UTF-8", library: `": `,
+		},
+		{
+			name:   "a control character in the file is refused",
+			file:   "greeting: a\x01b\n",
+			stderr: inFile, library: `": `,
+		},
+		{
+			name:   "an alias of an unknown anchor is refused",
+			file:   "greeting: *a\n",
+			stderr: inFile, library: `": `,
+		},
+		{
+			name:   "an alias repeats the value of its anchor",
+			file:   "greeting: &a hi\ntags:\n  - *a\n",
+			stdout: []string{`"greeting":"hi"`, `"tags":["hi"]`},
+		},
+		{
+			name:   "a text in the file stays as written",
+			file:   "greeting: 0x1F\nlabels:\n  1: 2001-01-01\n  true: 1:30\n  __proto__: 1e3\n  é: \"\\u00e9\\n\"\ntags:\n  - 'a,b'\n  - ''\n  - |\n    c\n    d\n",
+			stdout: []string{`"greeting":"0x1F"`, `"1":"2001-01-01","__proto__":"1e3","true":"1:30","é":"é\n"`, `"tags":["a,b","","c\nd\n"]`},
+		},
+		{
+			name:   "a tilde is an entry with no value",
+			file:   "greeting: ~\n",
+			stderr: inFile + "line 1 column 11: cannot deserialize null into string", library: "column 11: ",
+		},
+		{
+			name:   "the text of a merge key is a text in the place of a value",
+			file:   "greeting: <<\nlabels:\n  a: <<\n  '<<': b\ntags:\n  - <<\n",
+			stdout: []string{`"greeting":"<<"`, `"labels":{"<<":"b","a":"<<"}`, `"tags":["<<"]`},
+		},
+		{
+			name:         "a merge key is refused by every loader but Rust",
+			file:         "labels:\n  <<:\n    a: b\n",
+			stdout:       []string{`"labels":{"a":"b"}`},
+			othersRefuse: inFile + "line 2 column 3: the loader reads no merge key",
+		},
+		{
+			name:         "a merge key beside the entries is refused by every loader but Rust",
+			file:         "<<:\n  greeting: a\n",
+			stdout:       []string{`"greeting":"a"`},
+			othersRefuse: atOne + "the loader reads no merge key",
+		},
+		{
+			name:         "a tag of another type is refused by every loader but Rust",
+			file:         "greeting: !!binary aGk=\n",
+			stdout:       []string{`"greeting":"hi"`},
+			othersRefuse: "the loader reads no YAML tag",
+		},
+		{
+			name:   "the tag of a text makes a text",
+			file:   "greeting: !!str null\nlabels:\n  a: !!str\ntags:\n  - ! foo\n  - !!str 1\n",
+			stdout: []string{`"greeting":"null"`, `"labels":{"a":""}`, `"tags":["foo","1"]`},
+		},
+		{
+			name:   "the last of two equal flags wins",
+			args:   []string{"--greeting=a", "--greeting", "b", "--count=3", "--count=4"},
+			stdout: []string{`"count":4,"greeting":"b"`},
+		},
+		{
+			name:   "a boolean flag without a value means true",
+			args:   []string{"--verbose", "--count=4"},
+			stdout: []string{`"count":4`, `"verbose":true`},
+		},
+		{
+			name:   "a flag of a list without a value is refused",
+			args:   []string{"--tags=a", "--tags"},
+			stderr: `reading flag "tags": missing value`, ownWords: true,
+		},
+		{
+			name:   "names of a map come sorted by their characters",
+			env:    []string{"DEMO_LABELS=\U0001F600=a,\uff5e=b,b=c,B=d,10=e,9=f"},
+			stdout: []string{"\"labels\":{\"10\":\"e\",\"9\":\"f\",\"B\":\"d\",\"b\":\"c\",\"\uff5e\":\"b\",\"\U0001F600\":\"a\"}"},
+		},
+		{
+			name:   "a map name without a text and a text with an equals sign are read",
+			args:   []string{"--labels=a=", "--labels==b"},
+			stdout: []string{`"labels":{"":"b","a":""}`},
 		},
 		{
 			name:   "a wrong number in the file is refused even when a flag wins",
@@ -458,27 +639,43 @@ func TestTheRustLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 			name:   "a wrong duration names its key and its flag",
 			args:   []string{"--timeout=5"},
 			env:    []string{"DEMO_TIMEOUT=5s"},
-			stderr: `reading timeout from --timeout: parsing duration "5"`,
+			stderr: `reading timeout from --timeout: parsing duration "5"`, ownWords: true,
 		},
 		{
 			name:   "a wrong boolean names its key and its variable",
 			env:    []string{"DEMO_VERBOSE="},
-			stderr: `reading verbose from DEMO_VERBOSE: parsing bool ""`,
+			stderr: `reading verbose from DEMO_VERBOSE: parsing bool ""`, ownWords: true,
 		},
 		{
 			name:   "a wrong number names its key and its variable",
 			env:    []string{"DEMO_COUNT=many"},
-			stderr: `reading count from DEMO_COUNT: parsing count "many" as int`,
+			stderr: `reading count from DEMO_COUNT: parsing count "many" as int`, ownWords: true,
 		},
 		{
 			name:   "a text that is not UTF-8 is refused",
 			env:    []string{"DEMO_GREETING=a\xff"},
-			stderr: "reading greeting from DEMO_GREETING: the value is not UTF-8 text",
+			stderr: "reading greeting from DEMO_GREETING: the value is not UTF-8 text", rustOnly: true,
 		},
 		{
 			name:   "a list that is not UTF-8 is refused",
 			env:    []string{"DEMO_TAGS=a\xff"},
-			stderr: "reading tags from DEMO_TAGS: the value is not UTF-8 text",
+			stderr: "reading tags from DEMO_TAGS: the value is not UTF-8 text", rustOnly: true,
+		},
+		{
+			name:   "letter case of a choice is ignored for the letters from a to z only",
+			args:   []string{"--output=j\u017fon"},
+			stderr: "reading output from --output: parsing output \"j\u017fon\": the values are yaml, json, ExpressionSet",
+		},
+		{
+			name:   "a file entry fulfills a key that waits on a choice",
+			file:   "token: t\n",
+			args:   []string{"--output=json"},
+			stdout: []string{`"output":"json"`, `"token":"t"`},
+		},
+		{
+			name:   "a default follows the flag of the key that it names",
+			args:   []string{"--home-dir=/srv"},
+			stdout: []string{`"stateDir":"/srv/state"`},
 		},
 		{
 			name:   "a required key with no value is refused",
@@ -489,14 +686,98 @@ func TestTheRustLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 		{
 			name:   "an unknown flag is refused",
 			args:   []string{"--nope=1"},
-			stderr: `checking flag "nope"`,
+			stderr: `checking flag "nope"`, ownWords: true,
 		},
 	} {
-		t.Run(run.name, func(t *testing.T) { run.check(t, bin) })
+		t.Run(run.name, func(t *testing.T) { run.check(t, bin, others) })
 	}
 }
 
-func TestTheRustLoaderRefusesAnEmptySecretOnlyWhileTheKeyIsNeeded(t *testing.T) {
+func TestEveryLoaderRefusesAMissingListAndAMissingMapOnlyWhileTheKeyIsNeeded(t *testing.T) {
+	t.Parallel()
+
+	spec := specOf(`
+constructor:
+  type: string
+names:`+listOfTexts+`
+places:`+listOfTexts+`
+  default: []
+  x-required-when:
+    key: store
+    equals: disk
+sizes:`+mapOfTexts+`
+store:
+  type: string
+  enum:
+    - memory
+    - disk
+    - cloud
+  default: memory
+toString:
+  type: boolean
+  default: false
+zones:`+mapOfTexts+`
+  default: {}
+  x-required-when:
+    key: store
+    equals: cloud
+`) + "      required:\n        - names\n        - sizes\n"
+
+	bin := buildCrate(t, emptyManifest, emptyMain, emitted(t, configgen.LangRust, spec))
+	others := otherLoaders(t, spec, plainMains)
+
+	for _, run := range []demoRun{
+		{name: "a missing required list", args: []string{"--sizes=a=b"}, stderr: "resolving names: set it with --names or DEMO_NAMES", library: "names"},
+		{name: "a missing required map", args: []string{"--names=a"}, stderr: "resolving sizes: set it with --sizes or DEMO_SIZES", library: "sizes"},
+		{
+			name:   "waiting keys that nobody needs",
+			args:   []string{"--names=a", "--sizes=a=b"},
+			stdout: []string{`"names":["a"],"places":[],"sizes":{"a":"b"},"store":"memory"`, `"zones":{}`},
+		},
+		{
+			name:   "a missing waiting list that the choice needs",
+			args:   []string{"--names=a", "--sizes=a=b", "--store=DISK"},
+			stderr: "resolving places when store is disk: set it with --places or DEMO_PLACES",
+		},
+		{
+			name:   "a missing waiting map that the choice needs",
+			args:   []string{"--names=a", "--sizes=a=b", "--store=cloud"},
+			stderr: "resolving zones when store is cloud: set it with --zones or DEMO_ZONES",
+		},
+		{
+			name:   "waiting keys that the choice needs",
+			env:    []string{"DEMO_PLACES=c", "DEMO_ZONES=d=e"},
+			args:   []string{"--names=a", "--sizes=a=b", "--store=cloud"},
+			stdout: []string{`"places":["c"]`, `"zones":{"d":"e"}`},
+		},
+		{
+			name:   "flags with the names that every object of TypeScript inherits",
+			args:   []string{"--names=a", "--sizes=a=b", "--constructor=c", "--to-string"},
+			stdout: []string{`"constructor":"c"`, `"toString":true`},
+		},
+		{
+			name:   "keys with the names that every object of TypeScript inherits and without a value",
+			args:   []string{"--names=a", "--sizes=constructor=b"},
+			stdout: []string{`"constructor":""`, `"sizes":{"constructor":"b"}`, `"toString":false`},
+		},
+	} {
+		t.Run(run.name, func(t *testing.T) { run.check(t, bin, others) })
+	}
+}
+
+func TestClippyAcceptsALoaderWhoseOnlyKeyIsASecret(t *testing.T) {
+	t.Parallel()
+
+	const spec = "\npassword:\n  type: string\n  x-secret: true\n"
+
+	bin := buildCrate(t, emptyManifest, emptyMain, emitted(t, configgen.LangRust, specOf(spec)))
+
+	demoRun{args: []string{"--password=12345678"}, stdout: []string{`{"password":"hidden"}`}}.check(t, bin, nil)
+}
+
+func TestEveryLoaderRefusesAnEmptySecretOnlyWhileTheKeyIsNeeded(t *testing.T) {
+	t.Parallel()
+
 	const spec = `
 always:
   type: string
@@ -514,18 +795,26 @@ waiting:
     equals: vault
 `
 
-	bin := buildCrate(t, emptyManifest, emptyMain, emitted(t, configgen.LangRust, specOf(spec)+"      required:\n        - always\n"))
+	const required = "      required:\n        - always\n"
+
+	bin := buildCrate(t, emptyManifest, emptyMain, emitted(t, configgen.LangRust, specOf(spec)+required))
+	others := otherLoaders(t, specOf(spec)+required, plainMains)
 
 	for _, run := range []demoRun{
-		{name: "a missing secret", stderr: "resolving always"},
-		{name: "an empty environment variable", env: []string{"DEMO_ALWAYS="}, stderr: "reading always from DEMO_ALWAYS: the value is empty"},
-		{name: "an empty flag", args: []string{"--always="}, stderr: "reading always from --always: the value is empty"},
+		{name: "a missing secret", stderr: "resolving always", library: "always"},
+		{name: "an empty environment variable", env: []string{"DEMO_ALWAYS="}, stderr: "reading always from DEMO_ALWAYS: the value is empty", ownWords: true},
+		{name: "an empty flag", args: []string{"--always="}, stderr: "reading always from --always: the value is empty", ownWords: true},
 		{name: "an empty text that is no secret", args: []string{"--always=12345678", "--note="}, stdout: []string{`"note":""`}},
 		{name: "an empty waiting secret that nobody needs", args: []string{"--always=12345678", "--waiting="}, stdout: []string{`"waiting":"hidden"`}},
 		{
 			name:   "a short waiting secret that nobody needs",
 			args:   []string{"--always=12345678", "--waiting=b"},
-			stderr: "reading waiting from --waiting: the secret is shorter than 8 characters",
+			stderr: "reading waiting from --waiting: the secret is shorter than 8 characters", ownWords: true,
+		},
+		{
+			name:   "a missing waiting secret that the choice needs",
+			args:   []string{"--always=12345678", "--store=vault"},
+			stderr: "resolving waiting when store is vault: set it with --waiting or DEMO_WAITING",
 		},
 		{
 			name:   "an empty waiting secret that the choice needs",
@@ -538,6 +827,6 @@ waiting:
 			stdout: []string{`"waiting":"hidden"`},
 		},
 	} {
-		t.Run(run.name, func(t *testing.T) { run.check(t, bin) })
+		t.Run(run.name, func(t *testing.T) { run.check(t, bin, others) })
 	}
 }

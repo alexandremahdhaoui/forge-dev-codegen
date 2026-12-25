@@ -15,15 +15,11 @@
 package clirust
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -41,178 +37,20 @@ type commandView struct {
 	Print      *lineView
 	List       bool
 	ExitCode   int
+	Formats    bool
 }
 
 type cellView struct {
-	Header   string
-	Changes  bool
-	Commands []commandView
+	Header    string
+	Changes   bool
+	Commands  []commandView
+	Formatted []controllers.Type
 }
 
-func itemOf(program controllers.Spec, answer controllers.Shape) controllers.Type {
-	if answer.Kind == controllers.List {
-		answer = *answer.Item
-	}
-
-	t, _ := program.Type(answer.Type)
-
-	return t
-}
-
-func lineOf(text string, answer controllers.Shape, program controllers.Spec) (*lineView, error) {
-	format, names, err := controllers.ReadPattern("print", text)
-	if err != nil {
-		return nil, err
-	}
-
-	t := itemOf(program, answer)
-	line := &lineView{Format: format}
-
-	for _, name := range names {
-		f, known := t.Field(name)
-		if !known {
-			return nil, fmt.Errorf("print names {%s}, the fields of %s are %s", name, t.Name, t.FieldNames())
-		}
-
-		if f.Secret {
-			return nil, fmt.Errorf("print names {%s}, and %s.%s is a secret", name, t.Name, name)
-		}
-
-		named, _ := program.Type(f.Shape.Type)
-
-		switch {
-		case named.IsEnum():
-			line.Values = append(line.Values, f.Ident+".as_str()")
-		case slices.Contains([]controllers.Kind{controllers.String, controllers.Integer, controllers.Number, controllers.Boolean}, f.Shape.Kind):
-			line.Values = append(line.Values, f.Ident)
-		default:
-			return nil, fmt.Errorf("print names {%s}, and %s.%s is %s, a line shows a text, a number, a boolean or an enum", name, t.Name, name, f.Shape)
-		}
-	}
-
-	return line, nil
-}
-
-func (s *spec) addGeneral(keys []configgen.Key, own []string) ([]string, error) {
-	locating := configgen.Closure(keys, []string{cellmanifest.ConfigFile})
-	listed, named := []string{}, []string{}
-
-	for _, c := range s.Commands {
-		for _, name := range c.Arguments {
-			if slices.Contains(locating, name) {
-				at := slices.IndexFunc(keys, func(k configgen.Key) bool { return k.Name == name })
-
-				return nil, fmt.Errorf("command %q: arguments lists %q, and the path of the config file needs --%s as a flag of the whole tool", c.Name, name, keys[at].Flag)
-			}
-		}
-
-		listed = append(listed, c.Listed...)
-	}
-
-	for _, key := range keys {
-		named = append(named, key.References()...)
-	}
-
-	general := []string{}
-
-	for _, key := range keys {
-		if slices.Contains(listed, key.Name) && !slices.Contains(locating, key.Name) {
-			continue
-		}
-
-		general = append(general, key.Name)
-
-		if !slices.Contains(own, key.Name) || slices.Contains(named, key.Name) {
-			continue
-		}
-
-		for i := range s.Commands {
-			if s.Commands[i].Preview == "" {
-				s.Commands[i].Listed = append(s.Commands[i].Listed, key.Name)
-			}
-		}
-	}
-
-	return general, nil
-}
-
-func toolOf(s *spec, description string, keys []configgen.Key, own []string, ports portkinds.CommandPorts, program controllers.Spec) (cellmanifest.Tool, error) {
-	general, err := s.addGeneral(keys, own)
-	if err != nil {
-		return cellmanifest.Tool{}, err
-	}
-
-	tool := cellmanifest.Tool{Name: s.Tool, Description: configgen.OneLine(description), Parameters: s.Properties, General: general}
-
-	for _, c := range s.Commands {
-		shown := c
-		if c.Preview != "" {
-			at := slices.IndexFunc(s.Commands, func(o command) bool { return o.Name == c.Preview })
-			if at == -1 || !s.Commands[at].Method.Changes {
-				return cellmanifest.Tool{}, fmt.Errorf("command %q: preview names %q, which is no command that changes something", c.Name, c.Preview)
-			}
-
-			shown = s.Commands[at]
-		}
-
-		wanted := slices.Concat(shown.Listed, program.SettingsReadBy(shown.Controller, ports, keys))
-		if program.Changes() {
-			wanted = append(wanted, stateDir)
-		}
-
-		entry := cellmanifest.Command{
-			Name: c.Name, Description: c.Description, Parameters: configgen.ClosureOfACommand(keys, wanted), Arguments: shown.Arguments, Preview: c.Preview,
-		}
-
-		if c.Preview == "" {
-			entry.Calls = c.Calls
-			entry.Input = c.Listed
-			entry.Changes = c.Method.Changes
-		}
-
-		tool.Commands = append(tool.Commands, entry)
-	}
-
-	return tool, nil
-}
-
-func withoutSettings(tool cellmanifest.Tool, own []string) cellmanifest.Tool {
-	keep := func(names []string) []string {
-		return slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !slices.Contains(own, name) })
-	}
-
-	parameters := map[string]map[string]any{}
-	for _, name := range own {
-		parameters[name] = tool.Parameters[name]
-	}
-
-	tool.Parameters, tool.General, tool.Commands = parameters, keep(tool.General), slices.Clone(tool.Commands)
-
-	for i := range tool.Commands {
-		tool.Commands[i].Parameters = keep(tool.Commands[i].Parameters)
-	}
-
-	return tool
-}
-
-func (s *spec) checkInput(c command, keys []configgen.Key, program controllers.Spec) error {
-	given := make([]wire.Parameter, 0, len(c.Listed))
-
-	for _, key := range keys {
-		if slices.Contains(c.Listed, key.Name) {
-			given = append(given, wire.Parameter{Key: key, Directory: s.Properties[key.Name]["format"] == cellmanifest.FormatDirectory})
-		}
-	}
-
-	_, err := wire.Parameters(program, "crate", c.Method.Input, given)
-
-	return err
-}
-
-func viewOf(s spec, program controllers.Spec) (cellView, error) {
+func viewOf(declared []commands.Command, program controllers.Spec) cellView {
 	v := cellView{Header: header, Changes: program.Changes()}
 
-	for _, c := range s.Commands {
+	for _, c := range declared {
 		if c.Preview != "" || c.Method.Changes {
 			continue
 		}
@@ -222,24 +60,43 @@ func viewOf(s spec, program controllers.Spec) (cellView, error) {
 			Pascal:     rustname.Pascal(c.Name),
 			Controller: "crate::controller::" + c.Controller.Name + "Controller",
 			Method:     c.Method.Ident,
+			Print:      printedLine(c.Line),
+			List:       c.Method.Answer != nil && c.Method.Answer.Kind == controllers.List,
 			ExitCode:   c.ExitCode,
+			Formats:    c.Formatting != nil,
+		}
+
+		for _, t := range c.Formatted {
+			if !slices.ContainsFunc(v.Formatted, func(other controllers.Type) bool { return other.Name == t.Name }) {
+				v.Formatted = append(v.Formatted, t)
+			}
 		}
 
 		if t, takes := program.Type(c.Method.Input); takes {
 			view.Input = strings.Join([]string{"crate", "types", t.Snake, t.Name}, "::")
 		}
 
-		if c.Method.Answer != nil {
-			line, err := lineOf(c.Print, *c.Method.Answer, program)
-			if err != nil {
-				return cellView{}, fmt.Errorf("command %q: %w", c.Name, err)
-			}
-
-			view.Print, view.List = line, c.Method.Answer.Kind == controllers.List
-		}
-
 		v.Commands = append(v.Commands, view)
 	}
 
-	return v, nil
+	return v
+}
+
+func printedLine(line *commands.Line) *lineView {
+	if line == nil {
+		return nil
+	}
+
+	view := &lineView{Format: line.Format}
+
+	for _, value := range line.Values {
+		text := value.Field.Ident
+		if value.IsEnum {
+			text += ".as_str()"
+		}
+
+		view.Values = append(view.Values, text)
+	}
+
+	return view
 }

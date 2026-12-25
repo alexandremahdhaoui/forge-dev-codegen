@@ -16,6 +16,7 @@ package vectorcase
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -25,8 +26,9 @@ import (
 	document "gopkg.in/yaml.v3"
 	"sigs.k8s.io/yaml"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 const Path = "e2e/cases.yaml"
@@ -87,7 +89,7 @@ var (
 	fileMode = regexp.MustCompile(`^[0-7]{3}$`)
 )
 
-func Read(doc []byte, tool clirust.Declaration) ([]Case, error) {
+func Read(doc []byte, tool commands.Declaration) ([]Case, error) {
 	raw, err := yaml.YAMLToJSONStrict(doc)
 	if err != nil {
 		return nil, fmt.Errorf("parsing the document: %w", err)
@@ -113,35 +115,59 @@ func Read(doc []byte, tool clirust.Declaration) ([]Case, error) {
 
 	cases := make([]Case, 0, len(held))
 	names := root.Content[0].Content
+	mistakes := []error{}
 
 	for i := 0; i < len(names); i += 2 {
-		if err := checkTexts(names[i+1], tool); err != nil {
-			return nil, atItsLine(names[i], names[i+1], err)
+		c, err := caseOf(names[i].Value, held[names[i].Value], names[i+1], tool)
+		if unfinished := checkTexts(names[i+1], tool); unfinished != nil {
+			err = unfinished
 		}
 
-		c, err := caseOf(names[i].Value, held[names[i].Value], names[i+1], tool)
 		if err != nil {
-			return nil, atItsLine(names[i], names[i+1], err)
+			mistakes = append(mistakes, atItsPlace(names[i], names[i+1], err))
 		}
 
 		c.Line = names[i].Line
 		cases = append(cases, c)
 	}
 
+	if err := errors.Join(mistakes...); err != nil {
+		return nil, err
+	}
+
 	for i, c := range cases {
 		if err := checkOrder(c, cases); err != nil {
-			return nil, atItsLine(names[2*i], names[2*i+1], err)
+			mistakes = append(mistakes, atItsPlace(names[2*i], names[2*i+1], err))
 		}
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return nil, err
 	}
 
 	return cases, nil
 }
 
-func atItsLine(name, held *document.Node, err error) error {
-	return fmt.Errorf("line %d: case %q: %w", lineOf(name, held, err.Error()), name.Value, err)
+func atItsPlace(name, held *document.Node, err error) error {
+	found := placeOf(name, held, err.Error())
+
+	keys := []any{name.Value}
+	if !refusal.IsPlaced(err) {
+		keys = append(keys, found.keys...)
+	}
+
+	return fmt.Errorf("line %d: %w", found.line, refusal.At(fmt.Errorf("case %q: %w", name.Value, err), keys...))
 }
 
-func caseOf(name string, raw json.RawMessage, node *document.Node, tool clirust.Declaration) (Case, error) {
+func below(wrapped, err error, keys ...any) error {
+	if !refusal.IsPlaced(err) {
+		return wrapped
+	}
+
+	return refusal.At(wrapped, keys...)
+}
+
+func caseOf(name string, raw json.RawMessage, node *document.Node, tool commands.Declaration) (Case, error) {
 	if !caseName.MatchString(name) {
 		return Case{}, fmt.Errorf("a name is lowercase letters, digits and underscores")
 	}
@@ -218,7 +244,7 @@ func caseOf(name string, raw json.RawMessage, node *document.Node, tool clirust.
 	return c, c.expect(d.Expect, b.Expect.Files, tool)
 }
 
-func (c *Case) readBeforeTheCommand(tool clirust.Declaration) ([]string, error) {
+func (c *Case) readBeforeTheCommand(tool commands.Declaration) ([]string, error) {
 	general := slices.DeleteFunc(slices.Clone(tool.Keys), func(key configgen.Key) bool { return !tool.IsGeneral(key.Name) })
 	words := c.Run
 
@@ -345,10 +371,10 @@ func flagsOf(keys []configgen.Key) string {
 	return strings.Join(flags, ", ")
 }
 
-func (c *Case) expect(raw json.RawMessage, held map[string]any, tool clirust.Declaration) error {
+func (c *Case) expect(raw json.RawMessage, held map[string]any, tool commands.Declaration) error {
 	var e expectation
 	if err := configgen.Decode(raw, &e); err != nil {
-		return fmt.Errorf("expect: %w", err)
+		return below(fmt.Errorf("expect: %w", err), err, "expect")
 	}
 
 	replaceTexts(e.Files, held)
@@ -405,7 +431,7 @@ func (c *Case) expect(raw json.RawMessage, held map[string]any, tool clirust.Dec
 	return nil
 }
 
-func (c *Case) expectMode(path string, held any, tool clirust.Declaration) error {
+func (c *Case) expectMode(path string, held any, tool commands.Declaration) error {
 	if err := checkPath(path, tool); err != nil {
 		return fmt.Errorf(", %w", err)
 	}
@@ -453,7 +479,7 @@ func textOf(held any) (*string, error) {
 	}
 }
 
-func checkPath(path string, tool clirust.Declaration) error {
+func checkPath(path string, tool commands.Declaration) error {
 	parameter, rest, nested := strings.Cut(path, "/")
 
 	if tool.IsPlace(parameter) && tool.IsAddedByTheGenerator(parameter) {
@@ -490,7 +516,7 @@ func checkPath(path string, tool clirust.Declaration) error {
 	return nil
 }
 
-func placesOf(tool clirust.Declaration) (directories, programs []string) {
+func placesOf(tool commands.Declaration) (directories, programs []string) {
 	for _, key := range tool.Keys {
 		switch {
 		case !tool.IsPlace(key.Name) || tool.IsAddedByTheGenerator(key.Name):
@@ -504,7 +530,7 @@ func placesOf(tool clirust.Declaration) (directories, programs []string) {
 	return directories, programs
 }
 
-func commandsOf(tool clirust.Declaration) string {
+func commandsOf(tool commands.Declaration) string {
 	names := make([]string, 0, len(tool.Tool.Commands))
 	for _, c := range tool.Tool.Commands {
 		names = append(names, c.Name)

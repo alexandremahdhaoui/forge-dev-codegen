@@ -15,6 +15,7 @@
 package hexrust
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -64,7 +66,9 @@ type commandPlan struct {
 	Preview     bool
 	Serve       bool
 	Server      string
-	Checks      bool
+	Lints       bool
+	Formatting  *cellmanifest.Formatting
+	Formatters  []formatView
 }
 
 type flagPlan struct {
@@ -80,12 +84,16 @@ type flagPlan struct {
 func (c commandPlan) Controller() controllerPlan { return c.Controllers[0] }
 
 func (c commandPlan) ReadsConfig() bool {
-	return c.Serve || c.Warns || len(c.Ports)+len(c.Secrets) > 0 || strings.Contains(c.Input, "config.") || c.Controller().Settings != nil
+	return c.Serve || c.Server != "" || c.Warns || len(c.Ports)+len(c.Secrets) > 0 || strings.Contains(c.Input, "config.") || c.Controller().Settings != nil
 }
 
 func (c commandPlan) Asks() bool { return c.Changes != "" && !c.Preview }
 
 func (t toolPlan) Asks() bool { return slices.ContainsFunc(t.Commands, commandPlan.Asks) }
+
+func (t toolPlan) Formats() bool {
+	return slices.ContainsFunc(t.Commands, func(c commandPlan) bool { return c.Formatting != nil })
+}
 
 func (p plan) HidesWrongWords() bool {
 	return slices.ContainsFunc(p.Keys, func(k specKey) bool { return k.Secret || k.Property["x-secret"] == true })
@@ -174,9 +182,9 @@ func planTool(p *plan, w *writer, wiring Wiring) error {
 	tool := w.merged.Tool.Tool
 
 	if tool.Name != p.Binary {
-		return fmt.Errorf(
+		return refusal.At(fmt.Errorf(
 			"wiring the commands: the cell %q names the program %q and the wiring names the binary %q, give both one name",
-			w.merged.Tool.Cell, tool.Name, p.Binary)
+			w.merged.Tool.Cell, tool.Name, p.Binary), "binary")
 	}
 
 	p.Tool = &toolPlan{Cell: w.merged.Tool.Cell, About: tool.Description}
@@ -191,16 +199,20 @@ func planTool(p *plan, w *writer, wiring Wiring) error {
 		imports[name] = true
 	}
 
+	mistakes := []error{}
+
 	for _, declared := range tool.Commands {
 		c, err := planCommand(p, w, declared, wiring, imports)
 		if err != nil {
-			return fmt.Errorf("wiring the command %q: %w", declared.Name, err)
+			mistakes = append(mistakes, fmt.Errorf("wiring the command %q: %w", declared.Name, err))
 		}
 
 		p.Tool.Commands = append(p.Tool.Commands, c)
 	}
 
-	if err := planLanguageServers(p, w, wiring, imports); err != nil {
+	mistakes = append(mistakes, planLanguageServers(p, w, wiring, imports))
+
+	if err := errors.Join(mistakes...); err != nil {
 		return err
 	}
 
@@ -249,7 +261,7 @@ func configOf(p plan) (configgen.Binary, error) {
 
 	binary, err := configgen.FromOpenAPI([]byte(spec), p.Binary)
 	if err != nil {
-		return configgen.Binary{}, fmt.Errorf("wiring the config: %w", err)
+		return configgen.Binary{}, refusal.InAnotherFile(fmt.Errorf("wiring the config: %w", err))
 	}
 
 	return binary, nil
@@ -270,6 +282,9 @@ func planCommand(p *plan, w *writer, declared cellmanifest.Command, wiring Wirin
 		Pascal:  rustname.Pascal(declared.Name),
 		Preview: declared.Preview != "",
 		Warns:   w.spec.Changes(),
+
+		Formatting: declared.Formatting,
+		Formatters: formatsOf(w.merged),
 	}
 
 	if method.Changes {
@@ -414,7 +429,9 @@ func (w *writer) keys(binary string) ([]configgen.Key, error) {
 		}
 	}
 
-	return all.Keys(binary)
+	keys, err := all.Keys(binary, "settings")
+
+	return keys, refusal.In(refusal.Controllers, err)
 }
 
 func planSettings(p *plan, w *writer) error {
@@ -465,7 +482,7 @@ func planSettings(p *plan, w *writer) error {
 			}
 
 			for _, name := range configgen.ClosureOfACommand(keys, wanted) {
-				readers[name] = append(readers[name], server.Command, cellmanifest.CommandCheck)
+				readers[name] = append(readers[name], server.Command, cellmanifest.CommandLint)
 			}
 		}
 
@@ -675,6 +692,15 @@ static PROGRAM: Program = Program {
 {{- end }}
             ],
             asks: {{ .Asks }},
+{{- if $.Tool.Formats }}
+{{- if .Formatting }}
+            formats: &[{{ range $i, $format := .Formatting.Formats }}{{ if $i }}, {{ end }}{{ text $format }}{{ end }}],
+            format: {{ text .Formatting.Default }},
+{{- else }}
+            formats: &[],
+            format: "",
+{{- end }}
+{{- end }}
         },
 {{- end }}
     ],
@@ -687,7 +713,7 @@ async {{ end }}fn main() {
         Err(code) => std::process::exit(code),
     };
 
-    let ended = run(&called.command, &called.arguments{{ if .Tool.Asks }}, called.force{{ end }}){{ if .Drivers }}.await{{ end }};
+    let ended = run(&called.command, &called.arguments{{ if .Tool.Asks }}, called.force{{ end }}{{ if .Tool.Formats }}, &called.format{{ end }}){{ if .Drivers }}.await{{ end }};
     let code = ended.unwrap_or_else(|error| {
         eprintln!("{{ .Binary }}: {}", error_chain(&*error));
         1
@@ -695,7 +721,7 @@ async {{ end }}fn main() {
 
     std::process::exit(code);
 }
-{{ template "error_chain" }}{{ if .Tool.ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
+{{ template "error_chain" }}{{ if .Drivers }}{{ template "stop" . }}{{ end }}{{ if .Tool.ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
 {{- if .Tool.ReadsDirectoryText }}
 fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
     directory(parameter, path)?
@@ -704,17 +730,17 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
         .map_err(|_| anyhow::anyhow!("reading the parameter {parameter}: the path of the directory is not UTF-8 text"))
 }
 {{ end }}
-{{ if .Drivers }}async {{ end }}fn run(command: &str, arguments: &[String]{{ if .Tool.Asks }}, force: bool{{ end }}) -> anyhow::Result<i32> {
+{{ if .Drivers }}async {{ end }}fn run(command: &str, arguments: &[String]{{ if .Tool.Asks }}, force: bool{{ end }}{{ if .Tool.Formats }}, format: &str{{ end }}) -> anyhow::Result<i32> {
     match command {
 {{- range .Tool.Commands }}
-        {{ text .Name }} => {{ .Fn }}(arguments{{ if .Asks }}, force{{ end }}){{ if .Serve }}.await{{ end }},
+        {{ text .Name }} => {{ .Fn }}(arguments{{ if .Asks }}, force{{ end }}{{ if .Formatting }}, format{{ end }}){{ if .Serve }}.await{{ end }},
 {{- end }}
         other => bail!("running {other:?}: {{ .Binary }} has no such command"),
     }
 }
 {{ $plan := . }}
 {{- range .Tool.Commands }}
-{{ if .Serve }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .Asks }}, force: bool{{ end }}) -> anyhow::Result<i32> {
+{{ if .Serve }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .Asks }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}) -> anyhow::Result<i32> {
     {{ if .ReadsConfig }}let config = {{ end }}{{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments).context("loading the configuration")?;
 {{ if .Serve }}
 {{- template "ports" $plan }}
@@ -756,6 +782,16 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
         .{{ if .Preview }}preview{{ else }}perform{{ end }}(&{{ if .Input }}input{{ else }}(){{ end }}{{ if not .Preview }}, force{{ end }})?;
 
     Ok(0)
+{{- else if .Formatting }}
+    let formatting = Arc::new({{ .Crate }}::controller::FormattingControllerImpl::new({{ .Crate }}::controller::FormattingControllerPorts {
+{{- $crate := .Crate }}
+{{- range .Formatters }}
+        {{ .Name }}: Arc::new({{ $crate }}::adapter::{{ .Name }}_formatter::{{ .Variant }}Formatter),
+{{- end }}
+    }));
+    let format = format.parse().map_err(anyhow::Error::msg).context("reading the flag --output")?;
+
+    Ok(tool::{{ .Pascal }}Driver::new({{ .Controller.Var }}, {{ if .Warns }}state, {{ end }}formatting, screen).run({{ if .Input }}input, {{ end }}format)?)
 {{- else }}
     Ok(tool::{{ .Pascal }}Driver::new({{ .Controller.Var }}, {{ if .Warns }}state, {{ end }}screen).run({{ if .Input }}input{{ end }})?)
 {{- end }}

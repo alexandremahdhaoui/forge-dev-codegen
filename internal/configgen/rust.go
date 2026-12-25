@@ -15,34 +15,28 @@
 package configgen
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 func emitRust(b Binary) (File, error) {
 	if err := b.CheckRustNames(); err != nil {
-		return File{}, err
+		return File{}, refusal.At(err, "properties")
 	}
 
-	holds := func(is func(Key) bool) bool { return slices.ContainsFunc(b.Config, is) }
+	view := viewOf(b, "//")
+	view["Filled"] = b.holds(func(k Key) bool { return k.Filled })
+	view["Arguments"] = b.holds(func(k Key) bool { return len(k.ArgumentOf) > 0 })
+	view["ParsedSecrets"] = b.holds(func(k Key) bool { return k.Hidden && k.Type != TypeString && k.Type != TypeEnum })
 
-	return render(rsTmpl, "zz_generated_config.rs", map[string]any{
-		"Header":        header("//"),
-		"Binary":        b,
-		"File":          holds(func(k Key) bool { return k.ConfigFile }),
-		"Repeats":       holds(func(k Key) bool { return k.Type == TypeList || k.Type == TypeMap }),
-		"Lists":         holds(func(k Key) bool { return k.Type == TypeList }),
-		"Maps":          holds(func(k Key) bool { return k.Type == TypeMap }),
-		"Filled":        holds(func(k Key) bool { return k.Filled }),
-		"Arguments":     holds(func(k Key) bool { return len(k.ArgumentOf) > 0 }),
-		"Secrets":       b.Secrets(),
-		"ParsedSecrets": holds(func(k Key) bool { return k.Hidden && k.Type != TypeString && k.Type != TypeEnum }),
-	})
+	return render(rsTmpl, "zz_generated_config.rs", view)
 }
 
 func fileKeys(keys []Key) string {
@@ -75,38 +69,37 @@ func sources(k Key) string {
 }
 
 func (b Binary) CheckRustNames() error {
-	entries := map[string]string{}
+	mistakes := []error{}
 
 	for _, key := range b.Config {
 		if !rustname.IsFieldName(key.Name) {
-			return fmt.Errorf("key %q: the name gives no field of a Rust struct", key.Name)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("key %q: the name gives no field of a Rust struct", key.Name), key.Name))
 		}
 
-		if key.InFile {
-			if earlier, taken := entries[fileEntry(key)]; taken {
-				return fmt.Errorf("key %q: the entry %s of the config file already belongs to key %q", key.Name, fileEntry(key), earlier)
-			}
-
-			entries[fileEntry(key)] = key.Name
-		}
-
-		variants := map[string]string{}
-
-		for _, value := range key.Values {
-			variant := rustname.Pascal(value)
-			if !rustname.IsPascalIdent(variant) || variant == "Self" {
-				return fmt.Errorf("key %q: enum value %q gives no Rust variant name", key.Name, value)
-			}
-
-			if earlier, taken := variants[variant]; taken {
-				return fmt.Errorf("key %q: enum values %q and %q both give the Rust variant %s", key.Name, earlier, value, variant)
-			}
-
-			variants[variant] = value
-		}
+		mistakes = append(mistakes, refusal.At(checkFileEntry(key, b.Config), key.Name), refusal.At(checkVariants(key), key.Name, "enum"))
 	}
 
-	return nil
+	return errors.Join(mistakes...)
+}
+
+func checkVariants(key Key) error {
+	variants := map[string]string{}
+	mistakes := []error{}
+
+	for i, value := range key.Values {
+		variant := rustname.Pascal(value)
+		if !rustname.IsPascalIdent(variant) || variant == "Self" {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("key %q: enum value %q gives no Rust variant name", key.Name, value), i))
+		}
+
+		if earlier, taken := variants[variant]; taken {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("key %q: enum values %q and %q both give the Rust variant %s", key.Name, earlier, value, variant), i))
+		}
+
+		variants[variant] = value
+	}
+
+	return errors.Join(mistakes...)
 }
 
 func rustStruct(k Key) string {
@@ -603,22 +596,23 @@ impl {{pascal .Name}}Config {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: Vec<String> = Vec::new();
+        let mut pairs: [String; {{len .Fields}}] = [
 {{- range .Fields}}
 {{- if .Secret}}
-        pairs.push({{quote (printf "\"%s\":\"hidden\"" .Name)}}.to_string());
+            {{quote (printf "\"%s\":\"hidden\"" .Name)}}.to_string(),
 {{- else if eq .Type "string"}}
-        pairs.push(format!("{}:\"{}\"", {{quote (printf "\"%s\"" .Name)}}, json_escape(&self.{{field .Name}})));
+            format!("{}:\"{}\"", {{quote (printf "\"%s\"" .Name)}}, json_escape(&self.{{field .Name}})),
 {{- else if eq .Type "enum"}}
-        pairs.push(format!("{}:\"{}\"", {{quote (printf "\"%s\"" .Name)}}, json_escape(self.{{field .Name}}.as_str())));
+            format!("{}:\"{}\"", {{quote (printf "\"%s\"" .Name)}}, json_escape(self.{{field .Name}}.as_str())),
 {{- else if eq .Type "list"}}
-        pairs.push(format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, json_list(&self.{{field .Name}})));
+            format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, json_list(&self.{{field .Name}})),
 {{- else if eq .Type "map"}}
-        pairs.push(format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, json_map(&self.{{field .Name}})));
+            format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, json_map(&self.{{field .Name}})),
 {{- else}}
-        pairs.push(format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, self.{{field .Name}}));
+            format!("{}:{}", {{quote (printf "\"%s\"" .Name)}}, self.{{field .Name}}),
 {{- end}}
 {{- end}}
+        ];
         pairs.sort();
 
         // Built by hand rather than with format! so the generator never has to

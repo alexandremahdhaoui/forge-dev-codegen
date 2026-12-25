@@ -19,7 +19,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+	commandspec "github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 )
@@ -112,13 +112,13 @@ func editAgainWith(words string) []byte {
 	return []byte(strings.Replace(sample, runOf("edit")+refuses, runOf(words)+refuses, 1))
 }
 
-func declared(t *testing.T) clirust.Declaration {
+func declared(t *testing.T) commandspec.Declaration {
 	t.Helper()
 
 	return toolOf(t, commands, program)
 }
 
-func toolOf(t *testing.T, doc, declared string) clirust.Declaration {
+func toolOf(t *testing.T, doc, declared string) commandspec.Declaration {
 	t.Helper()
 
 	spec, err := controllers.Parse([]byte(declared))
@@ -126,7 +126,7 @@ func toolOf(t *testing.T, doc, declared string) clirust.Declaration {
 		t.Fatalf("reading the controllers: %v", err)
 	}
 
-	d, err := clirust.Read([]byte(doc), "note", spec)
+	d, err := commandspec.Read([]byte(doc), "note", spec)
 	if err != nil {
 		t.Fatalf("reading the commands: %v", err)
 	}
@@ -223,7 +223,7 @@ func TestAWordWithoutAFlagIsTheNextArgumentOfTheCommand(t *testing.T) {
 
 	for name, test := range map[string]struct {
 		run   string
-		tool  clirust.Declaration
+		tool  commandspec.Declaration
 		given map[string][]string
 		want  string
 	}{
@@ -259,7 +259,7 @@ func TestAWordWithoutAFlagIsTheNextArgumentOfTheCommand(t *testing.T) {
 }
 
 func TestARunTakesEveryFlagOfTheGeneratedLoader(t *testing.T) {
-	tool, _, err := clirust.ReadCell("../../demo/memo", "cli")
+	tool, _, err := commandspec.ReadCell("../../demo/memo", "cli")
 	if err != nil {
 		t.Fatalf("reading the demo tool: %v", err)
 	}

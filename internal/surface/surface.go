@@ -12,19 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package surface reads the kind vocabulary out of the opaque layout map
-// every generator receives. Shared by every cli engine here, so the cells
-// cannot drift on what a command is.
 package surface
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"unicode"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
-// Command is one cli subcommand.
 type Command struct {
 	Name        string
 	GoName      string
@@ -32,25 +31,26 @@ type Command struct {
 	Description string
 }
 
-// Commands reads the commands list, sorted by name so generation is
-// deterministic.
 func Commands(layout map[string]interface{}) ([]Command, error) {
 	raw, ok := layout["commands"].([]interface{})
 	if !ok || len(raw) == 0 {
-		return nil, fmt.Errorf("at least one command is required")
+		return nil, refusal.In(refusal.Config, fmt.Errorf("at least one command is required"), "layout", "commands")
 	}
 
 	commands := make([]Command, 0, len(raw))
+	mistakes := []error{}
 
 	for i, entry := range raw {
 		m, ok := entry.(map[string]interface{})
 		if !ok {
-			return nil, fmt.Errorf("entry %d is not an object", i)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("entry %d is not an object", i), i))
+
+			continue
 		}
 
 		name, _ := m["name"].(string)
 		if name == "" {
-			return nil, fmt.Errorf("entry %d has no name", i)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("entry %d has no name", i), i))
 		}
 
 		description, _ := m["description"].(string)
@@ -63,12 +63,15 @@ func Commands(layout map[string]interface{}) ([]Command, error) {
 		})
 	}
 
+	if err := errors.Join(mistakes...); err != nil {
+		return nil, refusal.In(refusal.Config, err, "layout", "commands")
+	}
+
 	sort.Slice(commands, func(i, j int) bool { return commands[i].Name < commands[j].Name })
 
 	return commands, nil
 }
 
-// Pascal turns run-all into RunAll.
 func Pascal(s string) string {
 	var b strings.Builder
 
@@ -89,7 +92,6 @@ func Pascal(s string) string {
 	return b.String()
 }
 
-// Camel turns run-all into runAll.
 func Camel(s string) string {
 	p := Pascal(s)
 	if p == "" {
@@ -99,7 +101,6 @@ func Camel(s string) string {
 	return strings.ToLower(p[:1]) + p[1:]
 }
 
-// Snake turns run-all into run_all.
 func Snake(s string) string {
 	return strings.NewReplacer("-", "_", ".", "_", " ", "_").Replace(s)
 }

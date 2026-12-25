@@ -31,6 +31,12 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
+const (
+	typeOfASchema   = "schema"
+	kindOfDocuments = "readTypedDocuments"
+	interrupted     = "interrupted"
+)
+
 func embeddedTable(t *testing.T) portkinds.Table {
 	t.Helper()
 
@@ -44,11 +50,24 @@ func embeddedTable(t *testing.T) portkinds.Table {
 
 func portOf(kind portkinds.Kind) portkinds.CommandPort {
 	settings := map[string]string{}
-	for setting := range kind.Settings {
+	for setting, declared := range kind.Settings {
 		settings[setting] = setting
+
+		if declared.Type == typeOfASchema {
+			settings[setting] = sampletool.Schema
+		}
 	}
 
 	return portkinds.CommandPort{Kind: kind.Kind, Settings: settings}
+}
+
+func resolve(table portkinds.Table, kinds ...portkinds.Kind) (portkinds.CommandPorts, error) {
+	ports, err := table.ResolveCommands(portkinds.Rust, cellOf(kinds...))
+	if err != nil {
+		return portkinds.CommandPorts{}, err
+	}
+
+	return ports.Described([]byte(sampletool.Documents))
 }
 
 func cellOf(kinds ...portkinds.Kind) portkinds.CommandCell {
@@ -177,9 +196,11 @@ func requestOf(module string, kind portkinds.Kind, takes map[string]interface{})
 }
 
 var shownAnswers = map[string]string{
-	"bytes":        "sandbox::read(answer)",
-	"optionalFile": `answer.map_or("nothing".to_string(), |file| format!("{:04o} {}", file.mode, sandbox::read(file.content)))`,
-	"string":       "answer",
+	"bytes":          "sandbox::read(answer)",
+	"optionalFile":   `answer.map_or("nothing".to_string(), |file| format!("{:04o} {}", file.mode, sandbox::read(file.content)))`,
+	"programOutput":  `format!("exit code {}\nstdout: {}\nstderr: {}", answer.exit_code, sandbox::read(answer.stdout), sandbox::read(answer.stderr))`,
+	"string":         "answer",
+	"typedDocuments": `answer.iter().map(|held| format!("{} {:?}", held.path, held.document)).collect::<Vec<_>>().join("\n")`,
 	"builtCommit": `answer.files.into_iter().fold(answer.commit, |text, (name, file)| {
         let mode = if file.executable { " with mode 0755" } else { "" };
         format!("{text}\n{name}{mode}: {}", sandbox::read(file.content))
@@ -197,7 +218,9 @@ func functionCases(kind portkinds.Kind) string {
 	for _, c := range kind.FunctionCases() {
 		settings := []string{}
 		for _, setting := range slices.Sorted(maps.Keys(kind.Settings)) {
-			settings = append(settings, setting+": sandbox.path("+strconv.Quote(setting)+")")
+			if kind.Settings[setting].Type != typeOfASchema {
+				settings = append(settings, setting+": sandbox.path("+strconv.Quote(setting)+")")
+			}
 		}
 
 		out += "\n#[test]\nfn " + rustname.Snake(kind.Kind) + "_" + strings.ReplaceAll(c.Name, " ", "_") + "() {\n"
@@ -292,6 +315,10 @@ func writeFunctionCrate(t *testing.T, table portkinds.Table) (string, int) {
 
 	for _, kind := range kindsOf(table) {
 		groups[rustname.Snake(kind.Kind)] = []portkinds.Kind{kind}
+
+		if kind.Kind == kindOfDocuments {
+			groups[interrupted] = []portkinds.Kind{kind}
+		}
 	}
 
 	library := ""
@@ -299,9 +326,13 @@ func writeFunctionCrate(t *testing.T, table portkinds.Table) (string, int) {
 	count := 0
 
 	for _, module := range slices.Sorted(maps.Keys(groups)) {
-		ports, err := table.ResolveCommands(portkinds.Rust, cellOf(groups[module]...))
+		ports, err := resolve(table, groups[module]...)
 		if err != nil {
 			t.Fatalf("resolving %s: %v", module, err)
+		}
+
+		if module == interrupted {
+			ports = ports.WithSteps()
 		}
 
 		files, err := modulesOf(ports, module)
@@ -325,17 +356,26 @@ func writeFunctionCrate(t *testing.T, table portkinds.Table) (string, int) {
 			continue
 		}
 
-		cases += functionCases(groups[module][0])
-		count += len(groups[module][0].FunctionCases())
+		if module != interrupted {
+			cases += functionCases(groups[module][0])
+			count += len(groups[module][0].FunctionCases())
+		}
 	}
 
-	support, err := os.ReadFile("testdata/sandbox.rs")
-	if err != nil {
-		t.Fatalf("reading the sandbox: %v", err)
+	for file, place := range map[string]string{
+		"documents.rs": "tests/documents.rs",
+		"sandbox.rs":   "tests/support/sandbox.rs",
+		"steps.rs":     "src/steps.rs",
+	} {
+		content, err := os.ReadFile(filepath.Join("testdata", file))
+		if err != nil {
+			t.Fatalf("reading a file of the sample crate: %v", err)
+		}
+
+		sampletool.WriteFile(t, filepath.Join(root, place), string(content))
 	}
 
-	sampletool.WriteFile(t, filepath.Join(root, "src", "lib.rs"), library)
-	sampletool.WriteFile(t, filepath.Join(root, "tests", "support", "sandbox.rs"), string(support))
+	sampletool.WriteFile(t, filepath.Join(root, "src", "lib.rs"), library+"pub mod steps;\n")
 	sampletool.WriteFile(t, filepath.Join(root, "tests", "cases.rs"), cases)
 
 	return root, count
@@ -362,7 +402,7 @@ func TestEveryCaseOfEveryKindOfACommandHoldsAgainstTheGeneratedRustCode(t *testi
 
 	inMemory := append([]string{"test"}, cargotest.BoxesInMemory(t, "TMPDIR")...)
 
-	out := sampletool.RunCargo(t, root, append(inMemory, "--test", "cases", "--", "--test-threads=1")...)
+	out := sampletool.RunCargo(t, root, append(inMemory, "--test", "cases", "--test", "documents", "--", "--test-threads=1")...)
 	if want := fmt.Sprintf("test result: ok. %d passed", count); !strings.Contains(out, want) {
 		t.Fatalf("cargo never reported %q, so some cases did not run\n%s", want, out)
 	}

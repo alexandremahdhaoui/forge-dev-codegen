@@ -80,7 +80,7 @@ func planLanguageServers(p *plan, w *writer, wiring Wiring, imports map[string]b
 
 		for _, c := range []commandPlan{
 			{Name: server.Command, About: "Start the language server, an editor runs this command"},
-			{Name: cellmanifest.CommandCheck, About: "Print each finding of the language server in one project, exit code 1 means that a finding exists", Checks: true},
+			{Name: cellmanifest.CommandLint, About: "Print each finding of the language server in one project, exit code 1 means that a finding exists", Lints: true},
 		} {
 			if slices.ContainsFunc(p.Tool.Commands, func(other commandPlan) bool { return other.Name == c.Name }) {
 				return fmt.Errorf("wiring driver %q: the command %s exists already, rename the command in cli.yaml or keep only one driver with this command", server.Name, c.Name)
@@ -110,8 +110,8 @@ func planLanguageServers(p *plan, w *writer, wiring Wiring, imports map[string]b
 			Key:        cellmanifest.ProjectDir,
 			Owner:      owner,
 			Required:   true,
-			Commands:   []string{cellmanifest.CommandCheck},
-			ArgumentOf: []string{cellmanifest.CommandCheck},
+			Commands:   []string{cellmanifest.CommandLint},
+			ArgumentOf: []string{cellmanifest.CommandLint},
 			Property: map[string]any{
 				"type":        "string",
 				"format":      cellmanifest.FormatDirectory,
@@ -136,13 +136,13 @@ var _ = template.Must(templates.Parse(`
     ));
 
     let driver = {{ .Crate }}::{{ .Server }}::new(language_controller{{ range .Controllers }}, {{ .Var }}{{ end }});
-{{ if .Checks }}
+{{ if .Lints }}
     let project = std::path::absolute(&config.project_dir).context("reading the parameter projectDir")?;
     if !project.is_dir() {
         bail!("reading the parameter projectDir: the directory {project:?} does not exist");
     }
 
-    let findings = driver.check(&project.to_string_lossy()).context("running {{ .Name }}")?;
+    let findings = driver.lint(&project.to_string_lossy()).context("running {{ .Name }}")?;
 
     tool::screen::Screen::new(None).print(findings.concat())?;
 

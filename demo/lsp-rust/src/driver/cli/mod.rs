@@ -15,6 +15,7 @@
 // limitations under the License.
 
 pub mod zz_generated_command_line;
+pub mod zz_generated_data;
 pub mod zz_generated_program;
 pub mod zz_generated_screen;
 
@@ -25,6 +26,42 @@ pub use zz_generated_program as program;
 pub use zz_generated_screen as screen;
 
 use zz_generated_screen::{DriverError, Screen};
+
+pub struct DishesDriver {
+    controller: Arc<dyn crate::controller::ArchiveController>,
+    formatting: Arc<dyn crate::controller::FormattingController>,
+    screen: Screen,
+}
+
+impl DishesDriver {
+    pub fn new(
+        controller: Arc<dyn crate::controller::ArchiveController>,
+        formatting: Arc<dyn crate::controller::FormattingController>,
+        screen: Screen,
+    ) -> Self {
+        Self {
+            controller,
+            formatting,
+            screen,
+        }
+    }
+
+    pub fn run(&self, format: crate::types::formatting::Format) -> Result<i32, DriverError> {
+        let answer = self
+            .controller
+            .list_dishes()
+            .map_err(|error| self.screen.error(Some("running dishes"), &error))?;
+
+        let text = self
+            .formatting
+            .formatted(self.screen.without_secrets(answer.into()), format)
+            .map_err(|error| self.screen.error(Some("running dishes"), &error))?;
+
+        self.screen.print_formatted(&text)?;
+
+        Ok(0)
+    }
+}
 
 pub struct GuestsDriver {
     controller: Arc<dyn crate::controller::MenuController>,

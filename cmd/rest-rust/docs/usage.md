@@ -65,6 +65,16 @@ three files into the cell.
 `LISTENING <port>`. `serve` runs until the server stops. hexagonal-rust writes
 the main that calls these functions.
 
+`stop_with` takes the receiver of a channel. After a message on this channel the
+server accepts no new connection, answers every open request and ends. The key
+`drains: true` in the cell manifest tells main that the driver has this function.
+
+`trace_with` takes a function that returns a random number. Each answer then
+carries the header `traceparent` of W3C Trace Context. The server keeps the trace
+id of the client and gives its answer a new span id. A request without a valid
+header starts a new trace. The key `traces: true` in the cell manifest tells main
+that the driver has this function.
+
 ### Differences between the two models
 
 The generator refuses each difference that `request` or `reply` does not
@@ -73,6 +83,7 @@ explain, and the message names both fields.
 | Difference | Result |
 |---|---|
 | A parameter or a property of a request has no field in the input | refused |
+| `reply` maps a field, and the answer has no field | refused, because the key has no effect |
 | A field of the input gets no value | refused |
 | A property of a response has no field in the answer | refused |
 | A field of the answer has no property in the response | accepted, the client never sees the field |
@@ -200,6 +211,43 @@ The engine refuses by name what the driver cannot check like JavaScript:
 
 A bound on a schema that no request carries describes the text, and the driver
 runs no check for the text. The generated client checks no bound.
+
+## Formats and ranges
+
+The driver checks the `format` of every parameter and of every value in a request
+body. The driver also checks `minimum` and `maximum` of an integer. A wrong value
+gives the type `validation`, and the message names the place of the value. The
+check also reaches the values of an object with free names and a schema that holds
+itself.
+
+| Format | Type | A right value |
+|---|---|---|
+| `byte` | string | base64 with its `=` signs, such as `aGVsbG8=` |
+| `date` | string | a day of the calendar, such as `2026-12-25` |
+| `date-time` | string | a date, a capital `T`, a time and `Z` or an offset, such as `2026-12-25T09:30:00Z` |
+| `uuid` | string | 32 hexadecimal digits in five groups, such as `0b7c6a52-94de-4e0f-9c3b-0123456789ab` |
+| `int32` | integer | a number from -2147483648 to 2147483647 |
+| `int64` | integer | every integer that the driver can read |
+| `double` | number | every number |
+
+The driver refuses a leap second such as `23:59:60Z`, although RFC 3339 allows
+it.
+
+The generated client checks the formats and the ranges of every answer. A wrong
+answer gives the error `Runtime`, and the message names the place of the value. A
+wrong event of a stream goes to stderr, and the client reads the next event.
+
+The engine refuses by name:
+
+- every other `format`, and a format on another type
+- every key of a schema that the engine does not check, such as `maxItems` or
+  `default`, and every misspelled key. The engine accepts the keys that only
+  describe a schema: `title`, `description`, `example`, `examples`, `deprecated`,
+  `externalDocs`, `$comment` and every key that starts with `x-`
+- `minimum` and `maximum` on a type that is not `integer`, and a `minimum` above
+  the `maximum`
+- a format or a range of a request or of an answer inside an object without a
+  name, and inside `allOf`, `anyOf` or `oneOf`
 
 ## Null and absent
 

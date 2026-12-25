@@ -16,11 +16,13 @@ package configgen
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -49,8 +51,8 @@ func Emit(language, pkg string, b Binary) (File, error) {
 	case LangTypeScript:
 		return emitTypeScript(b)
 	default:
-		return File{}, fmt.Errorf(
-			"no emitter for language %q, the languages are go, python, rust and typescript", language)
+		return File{}, refusal.In(refusal.Config, fmt.Errorf(
+			"no emitter for language %q, the languages are go, python, rust and typescript", language), "language")
 	}
 }
 
@@ -64,39 +66,105 @@ func hiddenBesideASecret(all []Key) []Key {
 	return keys
 }
 
-func refuseRustOnly(language string, b Binary) error {
+func refuseCommands(language string, b Binary) error {
+	mistakes := []error{}
+
 	if len(b.Commands) > 0 {
-		return fmt.Errorf("the Spec schema names x-commands and the %s emitter has no such rule yet", language)
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("the Spec schema names x-commands and the %s emitter has no such rule yet", language), "x-commands"))
 	}
 
 	for _, k := range b.Config {
-		feature := ""
-
-		switch {
-		case k.General:
-			feature = "x-general"
-		case k.RequiredWhen != nil:
-			feature = "x-required-when"
-		case k.Filled && !k.Secret:
-			feature = "minLength"
-		case k.Type == TypeEnum:
-			feature = "enum"
-		case k.Type == TypeList:
-			feature = "type: array"
-		case k.Type == TypeMap:
-			feature = "type: object"
-		case k.ConfigFile:
-			feature = "format: " + formatConfigFile
-		case len(k.References()) > 0:
-			feature = "a default that names another key"
-		default:
-			continue
+		if k.General {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("key %q carries x-general and the %s emitter has no such rule yet", k.Name, language), "properties", k.Name))
 		}
 
-		return fmt.Errorf("key %q carries %s and the %s emitter has no such rule yet", k.Name, feature, language)
+		mistakes = append(mistakes, refusal.At(checkFileEntry(k, b.Config), "properties", k.Name))
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func checkFileEntry(key Key, all []Key) error {
+	for _, other := range all {
+		if other.Name == key.Name {
+			return nil
+		}
+
+		if key.InFile && other.InFile && fileEntry(other) == fileEntry(key) {
+			return fmt.Errorf("key %q: the entry %s of the config file already belongs to key %q", key.Name, fileEntry(key), other.Name)
+		}
 	}
 
 	return nil
+}
+
+func (b Binary) holds(is func(Key) bool) bool { return slices.ContainsFunc(b.Config, is) }
+
+func viewOf(b Binary, comment string) map[string]any {
+	return map[string]any{
+		"Header":  header(comment),
+		"Binary":  b,
+		"Secrets": b.Secrets(),
+		"File":    b.holds(func(k Key) bool { return k.ConfigFile }),
+		"InFile":  slices.DeleteFunc(slices.Clone(b.Config), func(k Key) bool { return !k.InFile }),
+		"Outside": slices.DeleteFunc(slices.Clone(b.Config), func(k Key) bool { return k.InFile }),
+		"Choices": b.holds(func(k Key) bool { return k.Type == TypeEnum }),
+		"Lists":   b.holds(func(k Key) bool { return k.Type == TypeList }),
+		"Maps":    b.holds(func(k Key) bool { return k.Type == TypeMap }),
+		"Repeats": b.holds(Key.Repeats),
+		"Places": b.holds(func(k Key) bool {
+			return k.Type == TypeEnum || k.Repeats() || k.RefusesNothing() || k.ConfigFile && k.Hidden
+		}),
+	}
+}
+
+func (k Key) Repeats() bool { return k.Type == TypeList || k.Type == TypeMap }
+
+func (k Key) RefusesNothing() bool { return k.Filled && !k.Secret }
+
+func (k Key) Waits() string {
+	return fmt.Sprintf("%s when %s is %s", k.Name, k.RequiredWhen.Key, k.RequiredWhen.Equals)
+}
+
+func quoted(values []string, between string) string {
+	out := make([]string, 0, len(values))
+	for _, value := range values {
+		out = append(out, Quote(value))
+	}
+
+	return strings.Join(out, between)
+}
+
+func fileNames(keys []Key) string {
+	names := make([]string, 0, len(keys))
+	for _, key := range keys {
+		names = append(names, fileEntry(key))
+	}
+
+	return strings.Join(names, ", ")
+}
+
+func textKeys(keys []Key) string {
+	return fileKeys(slices.DeleteFunc(slices.Clone(keys), Key.Repeats))
+}
+
+type part struct {
+	Text string
+	Key  string
+}
+
+func (k Key) DefaultParts() []part {
+	parts, rest := []part{}, k.Default
+
+	for _, name := range k.References() {
+		text, after, _ := strings.Cut(rest, "{"+name+"}")
+		parts = append(parts, part{Text: text}, part{Key: name})
+		rest = after
+	}
+
+	parts = append(parts, part{Text: rest})
+
+	return slices.DeleteFunc(parts, func(p part) bool { return len(parts) > 1 && p == part{} })
 }
 
 func render(tmpl *template.Template, path string, data map[string]any) (File, error) {

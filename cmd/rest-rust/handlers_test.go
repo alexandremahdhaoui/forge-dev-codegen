@@ -20,7 +20,11 @@ import (
 	"strings"
 	"testing"
 
+	"sigs.k8s.io/yaml"
+
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusaltest"
 )
 
 const program = "../../internal/restrust/testdata/players"
@@ -28,11 +32,15 @@ const program = "../../internal/restrust/testdata/players"
 func inputOf(t *testing.T, cell string) GenerateInput {
 	t.Helper()
 
+	const places = "api/places.v1.yaml"
+
 	root := programtest.Copy(t, program)
+	programtest.Set(t, root, places, "paths /places", "")
+	programtest.Set(t, root, places, "components schemas Place properties", "name:\n  type: string")
 
 	return GenerateInput{
 		Name: "players", Kind: "rest", Language: "rust",
-		OpenapiSpec: programtest.Read(t, root, "api/places.v1.yaml"),
+		OpenapiSpec: programtest.Read(t, root, places),
 		SrcDir:      filepath.Join(root, cell),
 	}
 }
@@ -45,9 +53,236 @@ func TestTheEngineFillsTheRestRustCellOnly(t *testing.T) {
 		refused := inputOf(t, "src/adapter/places_client")
 		input(&refused)
 
-		if _, err := NewHandlers().Generate(context.Background(), refused); err == nil || !strings.Contains(err.Error(), change) {
+		if _, err := generate(refused); err == nil || !strings.Contains(err.Error(), change) {
 			t.Errorf("%s was not refused by name: %v", change, err)
 		}
+	}
+}
+
+func TestEachMistakeInTheDocumentsIsRefusedOnItsLineAndTheBuildSaysTheSame(t *testing.T) {
+	const rightDocument = `
+paths:
+  /places/{name}:
+    get:
+      operationId: getPlace
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The place
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Place"
+  /rest/{name}:
+    get:
+      operationId: getRest
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No answer
+components:
+  schemas:
+    Place:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+`
+
+	const wrongDocument = `
+paths:
+  /places:
+    get:
+      operationId: getPlace
+      responses:
+        "200":
+          description: The place
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Plaza"
+    post:
+      operationId: addPlace
+      parameters:
+        - name: name
+          in: query
+          schema:
+            type: string
+        - name: size
+          in: header
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No answer
+components:
+  schemas:
+    Place:
+      type: object
+      properties:
+        name:
+          type: string
+          pattern: "(?=a)"
+        size:
+          type: integer
+          maxLength: 3
+`
+
+	const wrongTypes = `
+paths:
+  /places:
+    get:
+      operationId: getPlace
+      parameters: a
+      responses:
+        "200":
+          description: The place
+          content:
+            - application/json
+    post:
+      operationId: addPlace
+      responses:
+        "404":
+          description: No place
+components:
+  schemas:
+    Place:
+      type: object
+      properties:
+        name:
+          type: 5
+          minLength: a
+    Word:
+      type: string
+`
+
+	const wrongSharedParameter = `
+paths:
+  /places:
+    get:
+      operationId: getPlace
+      parameters:
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "204":
+          description: No answer
+components:
+  parameters:
+    Size:
+      name: size
+      in: query
+      required: yess
+      schema:
+        type: string
+`
+
+	const rightLayout = `
+layout:
+  calls:
+    getPlace:
+      method: Slip.findPlace
+    getRest:
+      method: Slip.findPlace
+`
+
+	const wrongLayout = `
+layout:
+  calls:
+    getPlace:
+      method: Slip.findPlaza
+    getRest:
+      method: Slip.findPlace
+      answer: Place
+`
+
+	const wrongMapping = `
+layout:
+  calls:
+    getPlace:
+      method: Slip.findPlace
+      request:
+        title: name
+    getRest:
+      method: Player.put
+`
+
+	const replyWithoutEffect = `
+layout:
+  calls:
+    getPlace:
+      method: Slip.findPlace
+    getRest:
+      method: Slip.findPlace
+      reply:
+        name: name
+`
+
+	for name, test := range map[string]struct {
+		openapi, config string
+		want            []string
+	}{
+		"a mapping for an operation without an answer": {rightDocument, replyWithoutEffect, []string{
+			`config:8: reply maps a field, and the operation answers no message, remove reply`,
+		}},
+		"two schemas and two operations": {wrongDocument, rightLayout, []string{
+			`openapi:34: pattern "(?=a)" holds a look ahead, which the crate regex does not know`,
+			`openapi:37: maxLength is declared on a property of type integer, a length bounds a string property only`,
+			`openapi:12: resolving "#/components/schemas/Plaza": no such schema`,
+			`openapi:21: header parameter "size" is not generated, a parameter stands in path or in query`,
+		}},
+		"values of another type beside other mistakes": {wrongTypes, rightLayout, []string{
+			`openapi:24: key "properties.name.minLength" holds a text, it takes a whole number`,
+			`openapi:23: type holds neither a text nor a list of texts`,
+			`openapi:26: reading schema "Word": only object schemas become types, got "string"`,
+			`openapi:6: key "parameters" holds a text, it takes a list`,
+			`openapi:10: key "responses.200.content" holds a list, it takes a map`,
+			`openapi:14: a 2xx response is required`,
+		}},
+		"a shared parameter with a value of another type": {wrongSharedParameter, rightLayout, []string{
+			`openapi:16: key "required" holds a text, it takes true or false`,
+		}},
+		"no document of an API": {"paths: a\n", rightLayout, []string{
+			`openapi:1: key "paths" holds a text, it takes a map`,
+		}},
+		"two calls": {rightDocument, wrongLayout, []string{
+			`config:5: controller Slip has no method findPlaza, the methods are echo, findPlace`,
+			`config:8: unknown key "answer", the keys are method, reply, request`,
+		}},
+		"two calls that do not fit their methods": {rightDocument, wrongMapping, []string{
+			`config:7: the mapping names "title", the fields of Place are name`,
+			`config:8: operation getRest calls Player.put: path parameter "name" has no field in PutPlayer, whose fields are alias, badges, blank, born, castle, cursor, friends, homes, id, labels, lang, letters, level, page, part, photo, placesByName, punctuation, rank, remark, score, scores, seenAt, solid, steps, tag, visitor, word, name both alike or map a direct field with request`,
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			input := inputOf(t, "src/driver/places")
+			input.OpenapiSpec = test.openapi
+
+			if err := yaml.Unmarshal([]byte(test.config), &input); err != nil {
+				t.Fatalf("reading the config: %v", err)
+			}
+
+			_, build := generate(input)
+
+			answer, err := NewHandlers().Generate(context.Background(), input)
+			if err != nil {
+				t.Fatalf("the check answers no refusal: %v", err)
+			}
+
+			documents := map[string]string{refusal.OpenAPI: test.openapi, refusal.Config: test.config}
+			refusaltest.CheckAgainstTheBuild(t, documents, build, answer.Refusals, test.want...)
+		})
 	}
 }
 

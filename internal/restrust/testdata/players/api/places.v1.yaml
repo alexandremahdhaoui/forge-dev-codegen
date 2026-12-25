@@ -19,6 +19,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Place"
+  /places:
+    get:
+      operationId: watchPlaces
+      responses:
+        "200":
+          description: One event for each new place
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/Place"
 components:
   schemas:
     Place:
@@ -28,3 +38,10 @@ components:
       properties:
         name:
           type: string
+        id:
+          type: string
+          format: uuid
+        inside:
+          type: array
+          items:
+            $ref: "#/components/schemas/Place"

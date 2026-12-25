@@ -95,6 +95,7 @@ func casesOf(t *testing.T, cases string, changed map[string]string) (string, vec
 		"src/driver/cli/cli.yaml":       pingCommand,
 		"controllers.yaml":              pingProgram,
 		"e2e/cases.yaml":                cases,
+		"e2e/forge-dev.yaml":            "wiring:\n  specPath: ./cases.yaml\n",
 		"zz_generated_config_spec.yaml": pingConfig,
 		"Cargo.toml":                    "[[example]]\nname = \"cases\"\npath = \"e2e/zz_generated_cases.rs\"\n",
 	} {
@@ -147,7 +148,7 @@ func TestCasesThatNothingWouldRunAreRefusedByName(t *testing.T) {
 	for name, test := range map[string]struct{ file, content, want string }{
 		"a cell without commands":   {"src/driver/cli/forge-dev.yaml", "name: pinger\nkind: rest\n", "src/driver/cli declares no commands, its forge-dev.yaml needs kind: cli and wiring.specPath"},
 		"an example without a path": {"Cargo.toml", "[[example]]\nname = \"cases\"\n", "add these lines to Cargo.toml:\n[[example]]\nname = \"cases\"\npath = \"e2e/zz_generated_cases.rs\""},
-		"cases in another file":     {"e2e/cases.yaml", "other: {}\n", "wiring.specPath names another file than e2e/cases.yaml, and the coverage linter reads only this file"},
+		"cases in another file":     {"e2e/forge-dev.yaml", "wiring:\n  specPath: ../cases.yaml\n", "wiring.specPath names ../cases.yaml, and the coverage linter reads only e2e/cases.yaml, so name this file"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, err := casesOf(t, pingCases, map[string]string{test.file: test.content})

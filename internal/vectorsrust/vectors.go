@@ -17,12 +17,14 @@ package vectorsrust
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -67,43 +69,70 @@ func parseVectors(text []byte) ([]vector, error) {
 	}
 
 	if len(d.Cases) == 0 {
-		return nil, fmt.Errorf("reading the vectors: the list cases is empty")
+		return nil, refusal.At(fmt.Errorf("reading the vectors: the list cases is empty"), "cases")
 	}
 
 	vectors := make([]vector, 0, len(d.Cases))
 	named := map[string]bool{}
+	mistakes := []error{}
 
 	for i, held := range d.Cases {
-		var name struct {
-			Case string `json:"case"`
-		}
-
-		if err := json.Unmarshal(held, &name); err != nil || name.Case == "" {
-			return nil, fmt.Errorf("vector %d has no case, the key case names the test", i+1)
-		}
-
-		v := vector{}
-		if err := decode(held, &v); err != nil {
-			return nil, fmt.Errorf("vector %q: %w", name.Case, err)
-		}
-
-		switch {
-		case !rustname.IsModuleName(v.Case):
-			return nil, fmt.Errorf("vector %q: the name gives no function of Rust, use lowercase letters, digits and underscores", v.Case)
-		case named[v.Case]:
-			return nil, fmt.Errorf("vector %q: another vector has the same name", v.Case)
-		case v.Operation == "":
-			return nil, fmt.Errorf("vector %q: it has no operation, which is an operationId or grpc_ with the name of an rpc", v.Case)
+		v, err := parseVector(i, held, named)
+		if err != nil {
+			mistakes = append(mistakes, refusal.At(err, "cases", i))
 		}
 
 		named[v.Case] = true
 		vectors = append(vectors, v)
 	}
 
+	if err := errors.Join(mistakes...); err != nil {
+		return nil, err
+	}
+
 	return vectors, nil
 }
 
+func parseVector(at int, held json.RawMessage, named map[string]bool) (vector, error) {
+	var name struct {
+		Case string `json:"case"`
+	}
+
+	err := configgen.DecodeKnownKeys(held, &name)
+	if refusal.IsPlaced(err) {
+		return vector{}, fmt.Errorf("vector %d: %w", at+1, err)
+	}
+
+	if err != nil || name.Case == "" {
+		return vector{}, fmt.Errorf("vector %d has no case, the key case names the test", at+1)
+	}
+
+	v := vector{}
+	if err := decode(held, &v); err != nil {
+		return v, fmt.Errorf("vector %q: %w", name.Case, err)
+	}
+
+	switch {
+	case !rustname.IsModuleName(v.Case):
+		return v, refusal.At(fmt.Errorf("vector %q: the name gives no function of Rust, use lowercase letters, digits and underscores", v.Case), "case")
+	case named[v.Case]:
+		return v, refusal.At(fmt.Errorf("vector %q: another vector has the same name", v.Case), "case")
+	case v.Operation == "":
+		return v, fmt.Errorf("vector %q: it has no operation, which is an operationId or grpc_ with the name of an rpc", v.Case)
+	default:
+		return v, nil
+	}
+}
+
+func below(key string, err error) error {
+	return refusal.At(fmt.Errorf("%s: %w", key, err), key)
+}
+
 func decode(raw []byte, into any) error {
+	if err := configgen.DecodeKnownKeys(raw, into); err != nil {
+		return err
+	}
+
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 
@@ -112,9 +141,7 @@ func decode(raw []byte, into any) error {
 		return nil
 	}
 
-	if name, unknown := strings.CutPrefix(err.Error(), "json: unknown field "); unknown {
-		return fmt.Errorf("unknown key %s", name)
-	}
+	name := strings.TrimPrefix(err.Error(), "json: unknown field ")
 
-	return err
+	return refusal.At(fmt.Errorf("unknown key %s", name), strings.Trim(name, `"`))
 }

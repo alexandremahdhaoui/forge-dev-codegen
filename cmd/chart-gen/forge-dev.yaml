@@ -15,7 +15,7 @@
 name: chart-gen
 kind: mcp-server
 version: 0.1.0
-description: Emits a Helm chart for one crate from the config schema hexagonal-rust writes and the cell manifests. Chart.yaml, one values key per config key, a Deployment env block in the loader's spelling, one Service port per driver with a protocol.
+description: Writes the Helm chart of one program in any language from the OpenAPI document of its config. Each setting becomes a value and an environment variable, and each address with x-listen-protocol becomes a port.
 openapi:
   specPath: ./spec.openapi.yaml
 generate:
@@ -24,6 +24,6 @@ generate:
 layout:
   tools:
     - name: generate
-      description: Answer the Helm chart of one crate from its config schema and the cell manifests.
+      description: Answer the Helm chart of one program from the OpenAPI document of its config.
       input: GenerateInput
       output: GenerateOutput

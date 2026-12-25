@@ -16,19 +16,17 @@ package chartgen
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
-	"maps"
-	"os"
-	"path/filepath"
+	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"text/template"
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 const Generator = "chart-gen (forge-dev-codegen)"
@@ -46,9 +44,11 @@ const (
 
 var keysChartGenWrites = []string{ImageKey, SecretNameKey}
 
+var programName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
 type Options struct {
+	Name        string
 	OpenapiSpec []byte
-	SrcDir      string
 }
 
 type File struct {
@@ -56,39 +56,10 @@ type File struct {
 	Content string
 }
 
-type rootConfig struct {
-	Name        string `json:"name"`
-	Version     string `json:"version"`
+type info struct {
+	Title       string `json:"title"`
 	Description string `json:"description"`
-	Layout      struct {
-		Cells []string `json:"cells"`
-	} `json:"layout"`
-	Wiring struct {
-		SpecPath string `json:"specPath"`
-	} `json:"wiring"`
-}
-
-type requiredWhen struct {
-	Key    string `json:"key"`
-	Equals string `json:"equals"`
-}
-
-type specProperty struct {
-	Default      *any          `json:"default,omitempty"`
-	Env          string        `json:"x-env,omitempty"`
-	Secret       bool          `json:"x-secret,omitempty"`
-	Format       string        `json:"format,omitempty"`
-	General      bool          `json:"x-general,omitempty"`
-	Commands     []string      `json:"x-commands,omitempty"`
-	RequiredWhen *requiredWhen `json:"x-required-when,omitempty"`
-}
-
-type specDocument struct {
-	Components struct {
-		Schemas map[string]struct {
-			Properties map[string]specProperty `json:"properties"`
-		} `json:"schemas"`
-	} `json:"components"`
+	Version     string `json:"version"`
 }
 
 type chartMetadata struct {
@@ -101,8 +72,9 @@ type chartMetadata struct {
 
 type envEntry struct {
 	Name      string
-	Read      string
+	Value     string
 	SecretKey string
+	Optional  bool
 	When      string
 }
 
@@ -110,77 +82,55 @@ type portEntry struct {
 	Name     string
 	Protocol string
 	Port     string
-	Enabled  string
+	When     string
 }
 
 type templateData struct {
-	Container  string
-	Image      string
-	SecretName string
-	Env        []envEntry
-	Ports      []portEntry
+	Container    string
+	Image        string
+	SecretName   string
+	Env          []envEntry
+	Ports        []portEntry
+	AlwaysServes bool
 }
 
 func Generate(opts Options) ([]File, error) {
-	if opts.SrcDir == "" {
-		return nil, fmt.Errorf("emitting the chart: the cell directory is required")
+	if opts.Name == "" {
+		return nil, fmt.Errorf("emitting the chart: the name of the cell is empty, it names the chart")
 	}
 
-	crateRoot := filepath.Dir(opts.SrcDir)
+	about, wrongInfo := readInfo(opts.OpenapiSpec)
 
-	root, err := readRoot(crateRoot)
+	program, wrongKeys := configgen.FromOpenAPI(opts.OpenapiSpec, about.Title)
+	if err := errors.Join(wrongInfo, wrongKeys); err != nil {
+		return nil, fmt.Errorf("emitting the chart: %w", err)
+	}
+
+	settings := settingsOfTheContainer(program)
+	env, wrongSettings := envEntries(settings)
+	ports, wrongAddresses := portEntries(settings)
+
+	if err := errors.Join(wrongSettings, wrongAddresses); err != nil {
+		return nil, refusal.At(fmt.Errorf("emitting the chart: %w", err), "components", "schemas", "Spec", "properties")
+	}
+
+	chart, err := chartYAML(opts.Name, about)
 	if err != nil {
 		return nil, fmt.Errorf("emitting the chart: %w", err)
 	}
 
-	wiringDoc, err := os.ReadFile(filepath.Join(crateRoot, root.Wiring.SpecPath))
-	if err != nil {
-		return nil, fmt.Errorf("emitting the chart: reading the wiring %q: %w", root.Wiring.SpecPath, err)
-	}
-
-	wiring, err := hexrust.ParseWiring(wiringDoc)
-	if err != nil {
-		return nil, fmt.Errorf("emitting the chart: %w", err)
-	}
-
-	manifests, err := hexrust.ReadManifests(crateRoot, root.Layout.Cells)
-	if err != nil {
-		return nil, fmt.Errorf("emitting the chart: %w", err)
-	}
-
-	properties, err := readProperties(opts.OpenapiSpec)
-	if err != nil {
-		return nil, fmt.Errorf("emitting the chart: %w", err)
-	}
-
-	keys := sortedKeys(properties)
-
-	env, err := envEntries(keys, properties)
-	if err != nil {
-		return nil, fmt.Errorf("emitting the chart: %w", err)
-	}
-
-	ports, err := portEntries(manifests, properties)
-	if err != nil {
-		return nil, fmt.Errorf("emitting the chart: %w", err)
-	}
-
-	chart, err := chartYAML(root)
-	if err != nil {
-		return nil, fmt.Errorf("emitting the chart: %w", err)
-	}
-
-	values, err := valuesYAML(wiring.Binary, keys, properties)
+	values, err := valuesYAML(about.Title, settings)
 	if err != nil {
 		return nil, fmt.Errorf("emitting the chart: %w", err)
 	}
 
 	data := templateData{
-		Container:  wiring.Binary,
-		Image:      ".Values." + ImageKey + ".repository",
-		SecretName: valueRead(SecretNameKey, specProperty{}),
-		Env:        env,
-		Ports:      ports,
+		Container:    about.Title,
+		Image:        valueOf(ImageKey) + ".repository",
+		SecretName:   requiredValueOf(SecretNameKey),
+		Env:          env,
+		Ports:        ports,
+		AlwaysServes: slices.ContainsFunc(ports, func(p portEntry) bool { return p.When == "" }),
 	}
 
 	deployment, err := render("deployment", data)
@@ -206,189 +156,41 @@ func Generate(opts Options) ([]File, error) {
 	return append(files, File{Path: ServiceFile, Content: service}), nil
 }
 
-func readRoot(crateRoot string) (rootConfig, error) {
-	path := filepath.Join(crateRoot, hexrust.CellConfigFile)
-
-	doc, err := os.ReadFile(path)
+func readInfo(doc []byte) (info, error) {
+	raw, err := yaml.YAMLToJSON(doc)
 	if err != nil {
-		return rootConfig{}, fmt.Errorf("reading the root cell %q: %w", path, err)
+		return info{}, fmt.Errorf("reading the config spec: %w", err)
 	}
 
-	var root rootConfig
-	if err := yaml.Unmarshal(doc, &root); err != nil {
-		return rootConfig{}, fmt.Errorf("reading the root cell %q: %w", path, err)
+	var spec struct {
+		Info info `json:"info"`
+	}
+	if err := configgen.DecodeKnownKeys(raw, &spec); err != nil {
+		return info{}, fmt.Errorf("reading the config spec: %w", err)
 	}
 
-	if root.Name == "" {
-		return rootConfig{}, fmt.Errorf("reading the root cell %q: name is empty, it names the chart", path)
+	mistakes := []error{}
+
+	if !programName.MatchString(spec.Info.Title) {
+		mistakes = append(mistakes, refusal.At(fmt.Errorf(
+			"info.title %q is no name of a program, the title names the container and the image, so use at most 63 lower case letters, digits and dashes", spec.Info.Title), "info", "title"))
 	}
 
-	if root.Version == "" {
-		return rootConfig{}, fmt.Errorf("reading the root cell %q: version is empty, it is the chart version and the app version", path)
+	if spec.Info.Version == "" {
+		mistakes = append(mistakes, refusal.At(errors.New(
+			"info.version is missing, the version of the program is the version of the chart and the tag of the image"), "info", "version"))
 	}
 
-	if root.Wiring.SpecPath == "" {
-		return rootConfig{}, fmt.Errorf("reading the root cell %q: wiring.specPath is empty, it names the binary", path)
-	}
-
-	if len(root.Layout.Cells) == 0 {
-		return rootConfig{}, fmt.Errorf("reading the root cell %q: layout.cells is empty, the cells declare the drivers", path)
-	}
-
-	return root, nil
+	return spec.Info, errors.Join(mistakes...)
 }
 
-func readProperties(doc []byte) (map[string]specProperty, error) {
-	var spec specDocument
-	if err := yaml.Unmarshal(doc, &spec); err != nil {
-		return nil, fmt.Errorf("reading the config spec: %w", err)
-	}
-
-	schema, ok := spec.Components.Schemas["Spec"]
-	if !ok {
-		return nil, fmt.Errorf("reading the config spec: it declares no Spec schema")
-	}
-
-	maps.DeleteFunc(schema.Properties, func(_ string, property specProperty) bool {
-		return property.Format == cellmanifest.FormatConfigFile || property.General && !slices.Contains(property.Commands, hexrust.ServeCommand)
-	})
-
-	return schema.Properties, nil
-}
-
-func sortedKeys(properties map[string]specProperty) []string {
-	keys := make([]string, 0, len(properties))
-	for key := range properties {
-		keys = append(keys, key)
-	}
-
-	sort.Strings(keys)
-
-	return keys
-}
-
-func envEntries(keys []string, properties map[string]specProperty) ([]envEntry, error) {
-	env := make([]envEntry, 0, len(keys))
-
-	for _, key := range keys {
-		if err := refuseAKeyChartGenWrites(key); err != nil {
-			return nil, err
-		}
-
-		if properties[key].Env == "" {
-			return nil, fmt.Errorf("config key %q carries no x-env, the loader reads it by that name", key)
-		}
-
-		if properties[key].Secret && properties[key].Default != nil {
-			return nil, fmt.Errorf("config key %q carries x-secret and a default, a secret has no default because git holds no secret", key)
-		}
-
-		when, err := whenRead(key, properties)
-		if err != nil {
-			return nil, err
-		}
-
-		if properties[key].Secret {
-			env = append(env, envEntry{Name: properties[key].Env, SecretKey: key, When: when})
-
-			continue
-		}
-
-		env = append(env, envEntry{Name: properties[key].Env, Read: valueRead(key, properties[key]), When: when})
-	}
-
-	return env, nil
-}
-
-func whenRead(key string, properties map[string]specProperty) (string, error) {
-	condition := properties[key].RequiredWhen
-	if condition == nil {
-		return "", nil
-	}
-
-	choice, declared := properties[condition.Key]
-	if !declared {
-		return "", fmt.Errorf("config key %q waits on choice %q, which the config spec does not declare", key, condition.Key)
-	}
-
-	return fmt.Sprintf("eq (%s) %q", valueRead(condition.Key, choice), condition.Equals), nil
-}
-
-func refuseAKeyChartGenWrites(key string) error {
-	if slices.Contains(keysChartGenWrites, key) {
-		return fmt.Errorf("config key %q clashes with the values key chart-gen writes itself, rename the config key", key)
-	}
-
-	return nil
-}
-
-func portEntries(manifests []cellmanifest.Manifest, properties map[string]specProperty) ([]portEntry, error) {
-	ports := []portEntry{}
-
-	for _, m := range manifests {
-		for _, driver := range m.Provides.Drivers {
-			if driver.Protocol == "" {
-				continue
-			}
-
-			addrKey := hexrust.ConfigKey(driver.Name, "addr")
-			if _, ok := properties[addrKey]; !ok {
-				return nil, fmt.Errorf(
-					"driver %q in cell %q listens on %s and the config spec has no %q key to read its port from",
-					driver.Name, m.Cell, driver.Protocol, addrKey,
-				)
-			}
-
-			enabledKey := hexrust.DriverEnabledKey(driver.Name)
-			if _, ok := properties[enabledKey]; !ok {
-				return nil, fmt.Errorf(
-					"driver %q in cell %q listens on %s and the config spec has no %q key to read whether it starts",
-					driver.Name, m.Cell, driver.Protocol, enabledKey,
-				)
-			}
-
-			ports = append(ports, portEntry{
-				Name:     driver.Name,
-				Protocol: driver.Protocol,
-				Port:     portRead(addrKey, properties[addrKey]),
-				Enabled:  valueRead(enabledKey, properties[enabledKey]),
-			})
-		}
-	}
-
-	return ports, nil
-}
-
-func valueRead(key string, property specProperty) string {
-	if property.Default != nil {
-		return ".Values." + key
-	}
-
-	return fmt.Sprintf("required %q .Values.%s", key+" has no default, set it in values", key)
-}
-
-func portRead(key string, property specProperty) string {
-	port, host := "$"+key+"_port", "$"+key+"_host"
-
-	return fmt.Sprintf(
-		`{{ $%s := %s }}`+
-			`{{ %s := $%s | splitList ":" | last | int }}{{ if le %s 0 }}{{ fail %q }}{{ end }}`+
-			`{{ %s := $%s | splitList ":" | initial | join ":" }}{{ if or (hasPrefix "127." %s) (eq %s "localhost" "[::1]") }}{{ fail %q }}{{ end }}`+
-			`{{ %s }}`,
-		key, valueRead(key, property),
-		port, key, port, key+" does not end in an integer port above zero",
-		host, key, host, host, key+" binds a loopback host, so nothing outside the pod reaches it",
-		port,
-	)
-}
-
-func chartYAML(root rootConfig) (string, error) {
+func chartYAML(name string, about info) (string, error) {
 	body, err := yaml.Marshal(chartMetadata{
 		APIVersion:  "v2",
-		Name:        root.Name,
-		Description: root.Description,
-		Version:     root.Version,
-		AppVersion:  root.Version,
+		Name:        name,
+		Description: about.Description,
+		Version:     about.Version,
+		AppVersion:  about.Version,
 	})
 	if err != nil {
 		return "", fmt.Errorf("marshalling %s: %w", ChartFile, err)
@@ -397,21 +199,21 @@ func chartYAML(root rootConfig) (string, error) {
 	return header + string(body), nil
 }
 
-func valuesYAML(binary string, keys []string, properties map[string]specProperty) (string, error) {
-	image, err := yaml.Marshal(map[string]any{ImageKey: map[string]any{"repository": binary}})
+func valuesYAML(program string, settings []setting) (string, error) {
+	image, err := yaml.Marshal(map[string]any{ImageKey: map[string]any{"repository": program}})
 	if err != nil {
 		return "", fmt.Errorf("marshalling %s: %w", ValuesFile, err)
 	}
 
-	values := make(map[string]any, len(keys))
-	for _, key := range keys {
-		if properties[key].Secret {
+	values := make(map[string]any, len(settings))
+	for _, s := range settings {
+		if s.Secret {
 			values[SecretNameKey] = nil
 
 			continue
 		}
 
-		values[key] = defaultValue(properties[key])
+		values[s.Name] = s.value()
 	}
 
 	body, err := yaml.Marshal(values)
@@ -420,14 +222,6 @@ func valuesYAML(binary string, keys []string, properties map[string]specProperty
 	}
 
 	return header + string(image) + string(body), nil
-}
-
-func defaultValue(property specProperty) any {
-	if property.Default == nil {
-		return nil
-	}
-
-	return *property.Default
 }
 
 func render(name string, data templateData) (string, error) {
@@ -439,40 +233,49 @@ func render(name string, data templateData) (string, error) {
 	return header + strings.TrimLeft(buf.String(), "\n"), nil
 }
 
-var templates = template.Must(template.New("chart").Delims("[[", "]]").Parse(`
+func yamlText(text string) (string, error) {
+	written, err := yaml.Marshal(text)
+
+	return strings.TrimSpace(string(written)), err
+}
+
+var templates = template.Must(template.New("chart").Delims("[[", "]]").Funcs(template.FuncMap{"text": yamlText}).Parse(`
 [[- define "deployment" -]]
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ .Chart.Name }}
+  name: {{ .Chart.Name | quote }}
   labels:
-    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/name: {{ .Chart.Name | quote }}
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: {{ .Chart.Name }}
+      app.kubernetes.io/name: {{ .Chart.Name | quote }}
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: {{ .Chart.Name }}
+        app.kubernetes.io/name: {{ .Chart.Name | quote }}
     spec:
       containers:
-        - name: [[ .Container ]]
+        - name: [[ text .Container ]]
           image: "{{ [[ .Image ]] }}:{{ .Chart.AppVersion }}"
           env:
 [[- range .Env ]]
 [[- if .When ]]
             {{- if [[ .When ]] }}
 [[- end ]]
-            - name: [[ .Name ]]
+            - name: [[ text .Name ]]
 [[- if .SecretKey ]]
               valueFrom:
                 secretKeyRef:
                   name: {{ [[ $.SecretName ]] | quote }}
-                  key: [[ .SecretKey ]]
+                  key: [[ text .SecretKey ]]
+[[- if .Optional ]]
+                  optional: true
+[[- end ]]
 [[- else ]]
-              value: {{ [[ .Read ]] | quote }}
+              value: [[ .Value ]]
 [[- end ]]
 [[- if .When ]]
             {{- end }}
@@ -481,34 +284,46 @@ spec:
 [[- if .Ports ]]
           ports:
 [[- range .Ports ]]
-            {{- if [[ .Enabled ]] }}
-            - name: [[ .Name ]]
+[[- if .When ]]
+            {{- if [[ .When ]] }}
+[[- end ]]
+            - name: [[ text .Name ]]
               containerPort: [[ .Port ]]
               protocol: [[ .Protocol ]]
+[[- if .When ]]
             {{- end }}
+[[- end ]]
 [[- end ]]
 [[- end ]]
 [[ end ]]
 [[- define "service" -]]
-{{- if or[[ range .Ports ]] ([[ .Enabled ]])[[ end ]] }}
+[[- if not .AlwaysServes -]]
+{{- if or[[ range .Ports ]] ([[ .When ]])[[ end ]] }}
+[[ end -]]
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ .Chart.Name }}
+  name: {{ .Chart.Name | quote }}
   labels:
-    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/name: {{ .Chart.Name | quote }}
 spec:
   selector:
-    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/name: {{ .Chart.Name | quote }}
   ports:
 [[- range .Ports ]]
-    {{- if [[ .Enabled ]] }}
-    - name: [[ .Name ]]
+[[- if .When ]]
+    {{- if [[ .When ]] }}
+[[- end ]]
+    - name: [[ text .Name ]]
       protocol: [[ .Protocol ]]
       port: [[ .Port ]]
       targetPort: [[ .Port ]]
+[[- if .When ]]
     {{- end }}
 [[- end ]]
+[[- end ]]
+[[- if not .AlwaysServes ]]
 {{- end }}
+[[- end ]]
 [[ end ]]
 `))

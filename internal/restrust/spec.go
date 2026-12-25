@@ -16,6 +16,7 @@ package restrust
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -28,12 +29,13 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 type document struct {
 	Paths      map[string]map[string]json.RawMessage `json:"paths"`
-	Components components                            `json:"components"`
+	Components declaredComponents                    `json:"components"`
 }
 
 type schema struct {
@@ -47,6 +49,9 @@ type schema struct {
 	MinLength  *int              `json:"minLength"`
 	MaxLength  *int              `json:"maxLength"`
 	Pattern    *string           `json:"pattern"`
+	Format     string            `json:"format"`
+	Minimum    *int64            `json:"minimum"`
+	Maximum    *int64            `json:"maximum"`
 	AllOf      []schema          `json:"allOf"`
 	AnyOf      []schema          `json:"anyOf"`
 	OneOf      []schema          `json:"oneOf"`
@@ -66,7 +71,7 @@ func (t *typeNames) UnmarshalJSON(raw []byte) error {
 
 	var many []string
 	if err := json.Unmarshal(raw, &many); err != nil {
-		return fmt.Errorf("reading a schema type: %w", err)
+		return errors.New("type holds neither a text nor a list of texts")
 	}
 
 	*t = many
@@ -77,7 +82,7 @@ func (t *typeNames) UnmarshalJSON(raw []byte) error {
 func (s schema) kind() (string, bool, error) {
 	named := slices.DeleteFunc(slices.Clone(s.Types), func(name string) bool { return name == "null" })
 	if len(named) > 1 {
-		return "", false, fmt.Errorf("type lists %s, a property holds one type and null", joinLastWithAnd(named))
+		return "", false, refusal.At(fmt.Errorf("type lists %s, a property holds one type and null", joinLastWithAnd(named)), "type")
 	}
 
 	return strings.Join(named, ""), s.Nullable || len(named) < len(s.Types), nil
@@ -103,19 +108,21 @@ type Field struct {
 }
 
 type fieldType struct {
-	Kind     string
-	Ref      string
-	Item     *fieldType
-	Nullable bool
-	Bounds   Bounds
-	Unnamed  string
+	Kind      string
+	Ref       string
+	Item      *fieldType
+	Nullable  bool
+	Bounds    Bounds
+	Unnamed   string
+	Unreached string
 }
 
 type TypeDef struct {
 	Name   string
 	Fields []Field
 
-	Unnamed string
+	Unnamed   string
+	Unreached string
 }
 
 type Param struct {
@@ -191,18 +198,27 @@ func Parse(doc []byte) (*Spec, error) {
 		return nil, err
 	}
 
-	var parsed document
-	if err := yaml.Unmarshal(doc, &parsed); err != nil {
+	raw, err := yaml.YAMLToJSON(doc)
+	if err != nil {
 		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
 	}
 
-	types, err := parseTypes(parsed.Components.Schemas)
-	if err != nil {
-		return nil, err
+	var parsed document
+	if err := configgen.DecodeKnownKeys(raw, &parsed); err != nil {
+		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
 	}
 
-	operations, err := parseOperations(parsed, types)
-	if err != nil {
+	unchecked := refuseUncheckedRules(everything)
+	declared, wrongSchemas, wrongComponents := parsed.Components.read()
+	types, wrongTypes := parseTypes(declared.Schemas)
+
+	if wrongComponents != nil {
+		return nil, errors.Join(unchecked, wrongSchemas, wrongTypes, wrongComponents)
+	}
+
+	operations, wrongOperations := parseOperations(parsed.Paths, declared, types)
+
+	if err := errors.Join(unchecked, wrongSchemas, wrongTypes, wrongOperations); err != nil {
 		return nil, err
 	}
 
@@ -210,88 +226,95 @@ func Parse(doc []byte) (*Spec, error) {
 }
 
 func refuseKeysOfControllers(value any, place []string) error {
+	mistakes := []error{}
+
 	switch held := value.(type) {
 	case map[string]any:
 		for _, key := range sortedKeys(held) {
+			mistake := refuseKeysOfControllers(held[key], append(slices.Clone(place), key))
 			if slices.Contains(keysOfControllers, key) {
-				return fmt.Errorf("reading %s: the API document holds %s, stores, ports, controllers and streams stand in %s, and layout.calls names the method of an operation", strings.Join(place, "."), key, controllers.File)
+				mistake = fmt.Errorf("reading %s: the API document holds %s, stores, ports, controllers and streams stand in %s, and layout.calls names the method of an operation", strings.Join(place, "."), key, controllers.File)
 			}
 
-			if err := refuseKeysOfControllers(held[key], append(slices.Clone(place), key)); err != nil {
-				return err
-			}
+			mistakes = append(mistakes, refusal.At(mistake, key))
 		}
 	case []any:
 		for at, item := range held {
-			if err := refuseKeysOfControllers(item, append(slices.Clone(place), fmt.Sprint(at))); err != nil {
-				return err
-			}
+			mistakes = append(mistakes, refusal.At(refuseKeysOfControllers(item, append(slices.Clone(place), fmt.Sprint(at))), at))
 		}
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func parseTypes(schemas map[string]schema) ([]TypeDef, error) {
 	types := make([]TypeDef, 0, len(schemas))
+	mistakes := []error{}
 
 	for _, name := range sortedKeys(schemas) {
 		if name == forgeDevSpecSchema {
 			continue
 		}
 
-		if err := checkName("schema", name); err != nil {
-			return nil, err
-		}
-
-		s := schemas[name]
-
-		if s.Ref != "" {
-			return nil, fmt.Errorf("reading schema %q: it only refers to %q, name that schema where %q is used", name, s.Ref, name)
-		}
-
-		kind, nullable, err := s.kind()
-		if err != nil {
-			return nil, fmt.Errorf("reading schema %q: %w", name, err)
-		}
-
-		if kind != "object" && kind != "" {
-			return nil, fmt.Errorf("reading schema %q: only object schemas become types, got %q", name, kind)
-		}
-
-		if nullable {
-			return nil, fmt.Errorf("reading schema %q: a type is never null, allow null on the property that uses the type", name)
-		}
-
-		fields, err := parseFields(name, s, schemas)
-		if err != nil {
-			return nil, err
-		}
-
-		beyondProperties := choicesOf(s)
-		beyondProperties.AdditionalProperties = s.AdditionalProperties
-
-		types = append(types, TypeDef{
-			Name:    name,
-			Fields:  fields,
-			Unnamed: unnamedBound(beyondProperties, schemas, nil),
-		})
+		t, err := parseType(name, schemas)
+		types = append(types, t)
+		mistakes = append(mistakes, refusal.At(err, "components", "schemas", name))
 	}
 
-	return types, nil
+	return types, errors.Join(mistakes...)
+}
+
+func parseType(name string, schemas map[string]schema) (TypeDef, error) {
+	if err := checkName("schema", name); err != nil {
+		return TypeDef{}, err
+	}
+
+	s := schemas[name]
+
+	if s.Ref != "" {
+		return TypeDef{}, refusal.At(fmt.Errorf("reading schema %q: it only refers to %q, name that schema where %q is used", name, s.Ref, name), "$ref")
+	}
+
+	kind, nullable, err := s.kind()
+	if err != nil {
+		return TypeDef{}, fmt.Errorf("reading schema %q: %w", name, err)
+	}
+
+	if kind != "object" && kind != "" {
+		return TypeDef{}, refusal.At(fmt.Errorf("reading schema %q: only object schemas become types, got %q", name, kind), "type")
+	}
+
+	if nullable {
+		return TypeDef{}, fmt.Errorf("reading schema %q: a type is never null, allow null on the property that uses the type", name)
+	}
+
+	fields, err := parseFields(name, s, schemas)
+	beyondProperties := choicesOf(s)
+	beyondProperties.AdditionalProperties = s.AdditionalProperties
+
+	return TypeDef{
+		Name: name, Fields: fields,
+		Unnamed:   ruleInside(beyondProperties, schemas, nil, boundKeyword),
+		Unreached: ruleInside(beyondProperties, schemas, nil, shapeKeyword),
+	}, err
 }
 
 func parseFields(typeName string, s schema, schemas map[string]schema) ([]Field, error) {
 	fields := make([]Field, 0, len(s.Properties))
+	mistakes := []error{}
 
 	for _, name := range sortedKeys(s.Properties) {
 		if err := checkName("property", name); err != nil {
-			return nil, fmt.Errorf("reading schema %q: %w", typeName, err)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("reading schema %q: %w", typeName, err), "properties", name))
+
+			continue
 		}
 
 		ft, err := parseFieldType(s.Properties[name], schemas)
 		if err != nil {
-			return nil, fmt.Errorf("reading property %q of schema %q: %w", name, typeName, err)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("reading property %q of schema %q: %w", name, typeName, err), "properties", name))
+
+			continue
 		}
 
 		fields = append(fields, Field{
@@ -302,18 +325,18 @@ func parseFields(typeName string, s schema, schemas map[string]schema) ([]Field,
 		})
 	}
 
-	return fields, nil
+	return fields, errors.Join(mistakes...)
 }
 
 func parseBounds(s schema, ft fieldType) (Bounds, error) {
 	enum, err := parseEnum(s, ft)
 	if err != nil {
-		return Bounds{}, err
+		return Bounds{}, refusal.At(err, "enum")
 	}
 
-	bounds := Bounds{Enum: enum, MinLength: s.MinLength, MaxLength: s.MaxLength}
+	bounds := Bounds{Enum: enum, MinLength: s.MinLength, MaxLength: s.MaxLength, Format: s.Format, Minimum: s.Minimum, Maximum: s.Maximum}
 
-	if err := checkLengths(s, ft); err != nil {
+	if err := errors.Join(checkLengths(s, ft), checkRange(s, ft)); err != nil {
 		return Bounds{}, err
 	}
 
@@ -322,12 +345,12 @@ func parseBounds(s schema, ft fieldType) (Bounds, error) {
 	}
 
 	if ft.Kind != "string" {
-		return Bounds{}, fmt.Errorf("pattern is declared on a property of type %s, a pattern bounds a string property only", ft.Kind)
+		return Bounds{}, refusal.At(fmt.Errorf("pattern is declared on a property of type %s, a pattern bounds a string property only", ft.Kind), "pattern")
 	}
 
 	bounds.Pattern, err = ParsePattern(*s.Pattern)
 
-	return bounds, err
+	return bounds, refusal.At(err, "pattern")
 }
 
 func parseEnum(s schema, ft fieldType) ([]string, error) {
@@ -338,10 +361,10 @@ func parseEnum(s schema, ft fieldType) ([]string, error) {
 	enum := make([]string, 0, len(s.Enum))
 	listsNull := false
 
-	for _, raw := range s.Enum {
+	for i, raw := range s.Enum {
 		var decoded any
 		if err := json.Unmarshal(raw, &decoded); err != nil {
-			return nil, fmt.Errorf("reading enum value %s: %w", raw, err)
+			return nil, refusal.At(fmt.Errorf("reading enum value %s: %w", raw, err), i)
 		}
 
 		if decoded == nil && ft.Nullable {
@@ -352,7 +375,7 @@ func parseEnum(s schema, ft fieldType) ([]string, error) {
 
 		value, isString := decoded.(string)
 		if !isString {
-			return nil, fmt.Errorf("enum value %s is not a string, every enum value of a string property is a string", raw)
+			return nil, refusal.At(fmt.Errorf("enum value %s is not a string, every enum value of a string property is a string", raw), i)
 		}
 
 		enum = append(enum, value)
@@ -379,16 +402,16 @@ func checkLengths(s schema, ft fieldType) error {
 		}
 
 		if ft.Kind != "string" {
-			return fmt.Errorf("%s is declared on a property of type %s, a length bounds a string property only", bound.keyword, ft.Kind)
+			return refusal.At(fmt.Errorf("%s is declared on a property of type %s, a length bounds a string property only", bound.keyword, ft.Kind), bound.keyword)
 		}
 
 		if *bound.value < 0 {
-			return fmt.Errorf("%s is %d, a length counts characters and is never below zero", bound.keyword, *bound.value)
+			return refusal.At(fmt.Errorf("%s is %d, a length counts characters and is never below zero", bound.keyword, *bound.value), bound.keyword)
 		}
 	}
 
 	if s.MinLength != nil && s.MaxLength != nil && *s.MinLength > *s.MaxLength {
-		return fmt.Errorf("minLength %d is above maxLength %d, no value fits", *s.MinLength, *s.MaxLength)
+		return refusal.At(fmt.Errorf("minLength %d is above maxLength %d, no value fits", *s.MinLength, *s.MaxLength), "minLength")
 	}
 
 	return nil
@@ -401,7 +424,11 @@ func parseFieldType(s schema, schemas map[string]schema) (fieldType, error) {
 	}
 
 	if ft.Kind != "value" && ft.Kind != "map" {
-		ft.Unnamed = unnamedBound(choicesOf(s), schemas, nil)
+		ft.Unnamed = ruleInside(choicesOf(s), schemas, nil, boundKeyword)
+	}
+
+	if ft.Kind != "value" {
+		ft.Unreached = ruleInside(choicesOf(s), schemas, nil, shapeKeyword)
 	}
 
 	ft.Bounds, err = parseBounds(s, ft)
@@ -434,51 +461,57 @@ func parseShape(s schema, schemas map[string]schema) (fieldType, error) {
 
 		item, err := parseFieldType(*s.Items, schemas)
 		if err != nil {
-			return fieldType{}, err
+			return fieldType{}, refusal.At(err, "items")
 		}
 
 		return fieldType{Kind: "array", Item: &item, Nullable: nullable}, nil
 	case "object":
 		return parseObject(s, nullable, schemas)
 	default:
-		return fieldType{Kind: "value", Nullable: nullable, Unnamed: unnamedBound(s, schemas, nil)}, nil
+		return valueOf(s, nullable, schemas), nil
+	}
+}
+
+func valueOf(s schema, nullable bool, schemas map[string]schema) fieldType {
+	return fieldType{
+		Kind: "value", Nullable: nullable,
+		Unnamed:   ruleInside(s, schemas, nil, boundKeyword),
+		Unreached: ruleInside(s, schemas, nil, shapeKeyword),
 	}
 }
 
 func parseObject(s schema, nullable bool, schemas map[string]schema) (fieldType, error) {
-	unnamed := unnamedBound(s, schemas, nil)
-
 	var values schema
 	if len(s.Properties) > 0 || len(s.AdditionalProperties) == 0 || json.Unmarshal(s.AdditionalProperties, &values) != nil {
-		return fieldType{Kind: "value", Nullable: nullable, Unnamed: unnamed}, nil
+		return valueOf(s, nullable, schemas), nil
 	}
 
 	item, err := parseFieldType(values, schemas)
 	if err != nil {
-		return fieldType{}, fmt.Errorf("reading additionalProperties: %w", err)
+		return fieldType{}, refusal.At(fmt.Errorf("reading additionalProperties: %w", err), "additionalProperties")
 	}
 
-	return fieldType{Kind: "map", Item: &item, Nullable: nullable, Unnamed: unnamed}, nil
+	return fieldType{Kind: "map", Item: &item, Nullable: nullable, Unnamed: ruleInside(s, schemas, nil, boundKeyword)}, nil
 }
 
 const schemaPrefix = "#/components/schemas/"
 
 func refName(ref string, schemas map[string]schema) (string, error) {
 	if !strings.HasPrefix(ref, schemaPrefix) {
-		return "", fmt.Errorf("resolving %q: only #/components/schemas refs are supported", ref)
+		return "", refusal.At(fmt.Errorf("resolving %q: only #/components/schemas refs are supported", ref), "$ref")
 	}
 
 	name := strings.TrimPrefix(ref, schemaPrefix)
 	if _, ok := schemas[name]; !ok {
-		return "", fmt.Errorf("resolving %q: no such schema", ref)
+		return "", refusal.At(fmt.Errorf("resolving %q: no such schema", ref), "$ref")
 	}
 
 	return name, nil
 }
 
-func parseOperations(doc document, types []TypeDef) ([]Operation, error) {
-	if len(doc.Paths) == 0 {
-		return nil, fmt.Errorf("reading the OpenAPI paths: there are none, the paths are the surface of a REST API")
+func parseOperations(paths map[string]map[string]json.RawMessage, declared components, types []TypeDef) ([]Operation, error) {
+	if len(paths) == 0 {
+		return nil, refusal.At(fmt.Errorf("reading the OpenAPI paths: there are none, the paths are the surface of a REST API"), "paths")
 	}
 
 	byName := map[string]TypeDef{}
@@ -488,16 +521,17 @@ func parseOperations(doc document, types []TypeDef) ([]Operation, error) {
 
 	ops := []Operation{}
 	owners := map[string]string{}
+	mistakes := []error{}
 
-	for _, path := range sortedKeys(doc.Paths) {
-		item := doc.Paths[path]
+	for _, path := range sortedKeys(paths) {
+		item := paths[path]
 
 		if _, refers := item["$ref"]; refers {
-			return nil, fmt.Errorf("reading the path %q: it holds $ref, write each operation below the path", path)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("reading the path %q: it holds $ref, write each operation below the path", path), "paths", path, "$ref"))
 		}
 
 		if _, shares := item["parameters"]; shares {
-			return nil, fmt.Errorf("reading the path %q: it holds parameters, write the parameters in each operation of the path", path)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("reading the path %q: it holds parameters, write the parameters in each operation of the path", path), "paths", path, "parameters"))
 		}
 
 		for _, method := range methods {
@@ -506,18 +540,25 @@ func parseOperations(doc document, types []TypeDef) ([]Operation, error) {
 				continue
 			}
 
-			op, err := parseOperation(path, method, raw, doc.Components, byName)
+			op, err := parseOperation(path, method, raw, declared, byName)
 			if err != nil {
-				return nil, err
+				mistakes = append(mistakes, refusal.At(fmt.Errorf("reading %s %s: %w", strings.ToUpper(method), path, err), op.place()...))
+
+				continue
 			}
 
 			if earlier, taken := owners[op.Ident]; taken {
-				return nil, fmt.Errorf("reading the operations: %q and %q both give the function %s", earlier, op.ID, op.Ident)
+				both := fmt.Errorf("reading the operations: %q and %q both give the function %s", earlier, op.ID, op.Ident)
+				mistakes = append(mistakes, refusal.At(both, append(op.place(), "operationId")...))
 			}
 
 			owners[op.Ident] = op.ID
 			ops = append(ops, op)
 		}
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return nil, err
 	}
 
 	sort.SliceStable(ops, func(i, j int) bool {
@@ -528,54 +569,54 @@ func parseOperations(doc document, types []TypeDef) ([]Operation, error) {
 }
 
 func parseOperation(path, method string, raw json.RawMessage, declared components, byName map[string]TypeDef) (Operation, error) {
-	where := fmt.Sprintf("%s %s", strings.ToUpper(method), path)
+	placed := Operation{MethodLower: method, Path: path}
 
 	var op operation
-	if err := json.Unmarshal(raw, &op); err != nil {
-		return Operation{}, fmt.Errorf("reading %s: %w", where, err)
+	if err := configgen.DecodeKnownKeys(raw, &op); err != nil {
+		return placed, err
 	}
 
 	if err := declared.resolve(&op); err != nil {
-		return Operation{}, fmt.Errorf("reading %s: %w", where, err)
+		return placed, err
 	}
 
 	if op.OperationID == "" {
-		return Operation{}, fmt.Errorf("reading %s: operationId is required, layout.calls names the operation by it", where)
+		return placed, fmt.Errorf("operationId is required, layout.calls names the operation by it")
 	}
 
 	if err := checkName("operationId", op.OperationID); err != nil {
-		return Operation{}, fmt.Errorf("reading %s: %w", where, err)
+		return placed, refusal.At(err, "operationId")
 	}
 
 	if op.Auth != "" && op.Auth != AuthBearer {
-		return Operation{}, fmt.Errorf("reading %s: x-auth is %q, the only value is %q", where, op.Auth, AuthBearer)
+		return placed, refusal.At(fmt.Errorf("x-auth is %q, the only value is %q", op.Auth, AuthBearer), "x-auth")
 	}
 
-	params, query, err := parseParams(where, path, op, declared.Schemas)
+	params, query, err := parseParams(path, op, declared.Schemas)
 	if err != nil {
-		return Operation{}, err
+		return placed, err
 	}
 
-	body, err := parseBody(where, op, declared.Schemas)
+	body, err := parseBody(op, declared.Schemas)
 	if err != nil {
-		return Operation{}, err
+		return placed, refusal.At(err, "requestBody")
 	}
 
-	if err := checkBoundsAreReached(where, body, byName); err != nil {
-		return Operation{}, err
+	if err := (reach{what: "the request body", withBounds: true, byName: byName}).check(body); err != nil {
+		return placed, refusal.At(err, "requestBody")
 	}
 
-	response, status, stream, err := parseResponse(where, op, declared.Schemas)
+	response, status, stream, err := parseResponse(op, declared.Schemas)
 	if err != nil {
-		return Operation{}, err
+		return placed, refusal.At(err, "responses")
 	}
 
 	if stream && method != "get" {
-		return Operation{}, fmt.Errorf("reading %s: it answers %s, and only a GET operation answers a stream", where, eventStreamContent)
+		return placed, refusal.At(fmt.Errorf("it answers %s, and only a GET operation answers a stream", eventStreamContent), "responses")
 	}
 
 	if stream && body != "" {
-		return Operation{}, fmt.Errorf("reading %s: an operation that answers a stream takes no request body", where)
+		return placed, refusal.At(fmt.Errorf("an operation that answers a stream takes no request body"), "requestBody")
 	}
 
 	return Operation{
@@ -595,69 +636,33 @@ func parseOperation(path, method string, raw json.RawMessage, declared component
 	}, nil
 }
 
-func parseParams(where, path string, op operation, schemas map[string]schema) ([]Param, []QueryParam, error) {
+func (o Operation) place() []any { return []any{"paths", o.Path, o.MethodLower} }
+
+func parseParams(path string, op operation, schemas map[string]schema) ([]Param, []QueryParam, error) {
 	declared := map[string]Param{}
 	query := []QueryParam{}
 	seenQuery := map[string]bool{}
 
-	for _, p := range op.Parameters {
-		if p.In != "path" && p.In != "query" {
-			return nil, nil, fmt.Errorf("reading %s: %s parameter %q is not generated, a parameter stands in path or in query", where, p.In, p.Name)
-		}
-
-		kind, nullable, err := p.Schema.kind()
+	for i, p := range op.Parameters {
+		parsed, err := parseParam(p, schemas)
 		if err != nil {
-			return nil, nil, fmt.Errorf("reading %s: %s parameter %q: %w", where, p.In, p.Name, err)
+			return nil, nil, refusal.At(err, "parameters", i)
 		}
 
-		if kind != "string" && kind != "integer" {
-			return nil, nil, fmt.Errorf("reading %s: %s parameter %q must be a string or an integer, got %q", where, p.In, p.Name, kind)
-		}
-
-		if nullable && p.In == "path" {
-			return nil, nil, fmt.Errorf("reading %s: path parameter %q allows null, a url cannot carry null", where, p.Name)
-		}
-
-		if nullable && p.Required {
-			return nil, nil, fmt.Errorf("reading %s: required query parameter %q allows null, a url cannot carry null, remove required and leave the parameter out instead", where, p.Name)
-		}
-
-		bounds, err := parseBounds(p.Schema, fieldType{Kind: kind, Nullable: nullable})
-		if err != nil {
-			return nil, nil, fmt.Errorf("reading %s: %s parameter %q: %w", where, p.In, p.Name, err)
-		}
-
-		if keyword := unnamedBound(choicesOf(p.Schema), schemas, nil); keyword != "" {
-			return nil, nil, fmt.Errorf("reading %s: %s parameter %q %s", where, p.In, p.Name, besideAType(keyword))
-		}
-
-		if err := checkName(p.In+" parameter", p.Name); err != nil {
-			return nil, nil, fmt.Errorf("reading %s: %w", where, err)
+		_, twice := declared[p.Name]
+		if p.In == "path" && twice || p.In == "query" && seenQuery[p.Name] {
+			return nil, nil, refusal.At(fmt.Errorf("%s parameter %q is declared twice", p.In, p.Name), "parameters", i)
 		}
 
 		if p.In == "path" {
-			if _, twice := declared[p.Name]; twice {
-				return nil, nil, fmt.Errorf("reading %s: path parameter %q is declared twice", where, p.Name)
-			}
-
-			declared[p.Name] = Param{Name: p.Name, Ident: rustname.Snake(p.Name), Kind: kind, Bounds: bounds}
+			declared[p.Name] = parsed
 
 			continue
 		}
 
-		if seenQuery[p.Name] {
-			return nil, nil, fmt.Errorf("reading %s: query parameter %q is declared twice", where, p.Name)
-		}
-
 		seenQuery[p.Name] = true
 
-		query = append(query, QueryParam{
-			Name:     p.Name,
-			Ident:    rustname.Snake(p.Name),
-			Kind:     kind,
-			Required: p.Required,
-			Bounds:   bounds,
-		})
+		query = append(query, QueryParam{Name: p.Name, Ident: parsed.Ident, Kind: parsed.Kind, Required: p.Required, Bounds: parsed.Bounds})
 	}
 
 	params := []Param{}
@@ -665,7 +670,7 @@ func parseParams(where, path string, op operation, schemas map[string]schema) ([
 	for _, match := range pathParamPattern.FindAllStringSubmatch(path, -1) {
 		p, ok := declared[match[1]]
 		if !ok {
-			return nil, nil, fmt.Errorf("reading %s: path parameter %q is not declared", where, match[1])
+			return nil, nil, fmt.Errorf("path parameter %q is not declared", match[1])
 		}
 
 		params = append(params, p)
@@ -673,32 +678,61 @@ func parseParams(where, path string, op operation, schemas map[string]schema) ([
 
 	for _, q := range query {
 		if _, taken := declared[q.Name]; taken {
-			return nil, nil, fmt.Errorf("reading %s: %q is declared both in path and in query, one name is one argument", where, q.Name)
+			return nil, nil, refusal.At(fmt.Errorf("%q is declared both in path and in query, one name is one argument", q.Name), "parameters")
 		}
 	}
 
 	return params, query, nil
 }
 
-func parseBody(where string, op operation, schemas map[string]schema) (string, error) {
+func parseParam(p parameter, schemas map[string]schema) (Param, error) {
+	if p.In != "path" && p.In != "query" {
+		return Param{}, refusal.At(fmt.Errorf("%s parameter %q is not generated, a parameter stands in path or in query", p.In, p.Name), "in")
+	}
+
+	kind, nullable, err := p.Schema.kind()
+	if err != nil {
+		return Param{}, refusal.At(fmt.Errorf("%s parameter %q: %w", p.In, p.Name, err), "schema")
+	}
+
+	if kind != "string" && kind != "integer" {
+		return Param{}, refusal.At(fmt.Errorf("%s parameter %q must be a string or an integer, got %q", p.In, p.Name, kind), "schema", "type")
+	}
+
+	if nullable && p.In == "path" {
+		return Param{}, refusal.At(fmt.Errorf("path parameter %q allows null, a url cannot carry null", p.Name), "schema")
+	}
+
+	if nullable && p.Required {
+		return Param{}, refusal.At(fmt.Errorf("required query parameter %q allows null, a url cannot carry null, remove required and leave the parameter out instead", p.Name), "required")
+	}
+
+	bounds, err := parseBounds(p.Schema, fieldType{Kind: kind, Nullable: nullable})
+	if err != nil {
+		return Param{}, refusal.At(fmt.Errorf("%s parameter %q: %w", p.In, p.Name, err), "schema")
+	}
+
+	if keyword := ruleInside(choicesOf(p.Schema), schemas, nil, anyKeyword); keyword != "" {
+		return Param{}, refusal.At(fmt.Errorf("%s parameter %q %s", p.In, p.Name, besideAType(keyword)), "schema")
+	}
+
+	return Param{Name: p.Name, Ident: rustname.Snake(p.Name), Kind: kind, Bounds: bounds}, refusal.At(checkName(p.In+" parameter", p.Name), "name")
+}
+
+func parseBody(op operation, schemas map[string]schema) (string, error) {
 	if len(op.RequestBody.Content) == 0 {
 		return "", nil
 	}
 
-	name, err := schemaOfContent(op.RequestBody.Content, jsonContent, schemas)
-	if err != nil {
-		return "", fmt.Errorf("reading %s: the request body %w", where, err)
-	}
-
-	return name, nil
+	return schemaOfContent("the request body", op.RequestBody.Content, jsonContent, schemas)
 }
 
-func parseResponse(where string, op operation, schemas map[string]schema) (string, int, bool, error) {
+func parseResponse(op operation, schemas map[string]schema) (string, int, bool, error) {
 	codes := sortedKeys(op.Responses)
 
 	for _, code := range codes {
 		if headers := sortedKeys(op.Responses[code].Headers); len(headers) > 0 {
-			return "", 0, false, fmt.Errorf("reading %s: the %s response declares the header %q, the engine generates no response header", where, code, headers[0])
+			return "", 0, false, refusal.At(fmt.Errorf("the %s response declares the header %q, the engine generates no response header", code, headers[0]), code, "headers", headers[0])
 		}
 	}
 
@@ -720,28 +754,33 @@ func parseResponse(where string, op operation, schemas map[string]schema) (strin
 			contentType = eventStreamContent
 		}
 
-		name, err := schemaOfContent(held, contentType, schemas)
+		name, err := schemaOfContent("the "+code+" response", held, contentType, schemas)
 		if err != nil {
-			return "", 0, false, fmt.Errorf("reading %s: the %s response %w", where, code, err)
+			return "", 0, false, refusal.At(err, code)
 		}
 
 		return name, status, stream, nil
 	}
 
-	return "", 0, false, fmt.Errorf("reading %s: a 2xx response is required", where)
+	return "", 0, false, fmt.Errorf("a 2xx response is required")
 }
 
-func schemaOfContent(held map[string]content, contentType string, schemas map[string]schema) (string, error) {
+func schemaOfContent(what string, held map[string]content, contentType string, schemas map[string]schema) (string, error) {
 	if _, known := held[contentType]; !known || len(held) > 1 {
-		return "", fmt.Errorf("has the content %s, the engine writes one content, %s or the %s of a response", strings.Join(sortedKeys(held), " and "), jsonContent, eventStreamContent)
+		return "", refusal.At(fmt.Errorf("%s has the content %s, the engine writes one content, %s or the %s of a response", what, strings.Join(sortedKeys(held), " and "), jsonContent, eventStreamContent), "content")
 	}
 
 	ref := held[contentType].Schema.Ref
 	if ref == "" {
-		return "", fmt.Errorf("must $ref a component schema")
+		return "", refusal.At(fmt.Errorf("%s must $ref a component schema", what), "content", contentType, "schema")
 	}
 
-	return refName(ref, schemas)
+	name, err := refName(ref, schemas)
+	if err != nil {
+		return "", refusal.At(fmt.Errorf("%s %w", what, err), "content", contentType, "schema")
+	}
+
+	return name, nil
 }
 
 func invalidStatus(op operation) int {

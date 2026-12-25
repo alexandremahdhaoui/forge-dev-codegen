@@ -95,9 +95,20 @@
         "input": { "$ref": "#/$defs/parameterList" },
         "calls": { "$ref": "#/$defs/call" },
         "changes": { "type": "boolean" },
-        "preview": { "$ref": "#/$defs/commandName" }
+        "preview": { "$ref": "#/$defs/commandName" },
+        "formatting": { "$ref": "#/$defs/formatting" }
       }
     },
+    "formatting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["default", "formats"],
+      "properties": {
+        "default": { "$ref": "#/$defs/format" },
+        "formats": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/format" } }
+      }
+    },
+    "format": { "enum": ["json", "name", "table", "yaml"] },
     "call": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$" },
     "commandName": {
       "type": "string",
@@ -113,6 +124,8 @@
         "module": { "$ref": "#/$defs/modulePath" },
         "protocol": { "type": "string", "enum": ["TCP", "UDP"] },
         "command": { "type": "string", "enum": ["lsp"] },
+        "drains": { "type": "boolean" },
+        "traces": { "type": "boolean" },
         "calls": {
           "type": "array",
           "minItems": 1,
@@ -178,6 +191,7 @@
         "number": { "type": "integer", "minimum": 1 },
         "kind": { "type": "string", "enum": ["scalar", "message"] },
         "repeated": { "type": "boolean" },
+        "keyed": { "type": "boolean" },
         "optional": { "type": "boolean" },
         "nullable": { "type": "boolean" },
         "scalar": { "type": "string", "minLength": 1 },

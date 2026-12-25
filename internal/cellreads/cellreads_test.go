@@ -58,7 +58,7 @@ func rootOf(program string, cells ...string) generator {
 	return generator{
 		program:  program,
 		reads:    func(srcDir string) ([]string, error) { return cellreads.OfRoot(srcDir, cells) },
-		recorded: []string{"wiring.yaml"},
+		recorded: []string{"api/menu.v1.yaml", "wiring.yaml"},
 		generate: programtest.GenerateRoot,
 	}
 }

@@ -29,6 +29,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
@@ -88,7 +89,7 @@ type mockView struct {
 func readProgram(root, service string) (program, error) {
 	crate := rustname.Snake(service)
 	if !rustname.IsModuleName(crate) {
-		return program{}, fmt.Errorf("the name %q gives no crate of Rust", service)
+		return program{}, refusal.In(refusal.Config, fmt.Errorf("the name %q gives no crate of Rust", service), "name")
 	}
 
 	spec, err := controllers.Read(root)
@@ -106,7 +107,7 @@ func readProgram(root, service string) (program, error) {
 	for _, file := range cells {
 		d, serves, err := p.readDriver(filepath.Dir(file))
 		if err != nil {
-			return program{}, fmt.Errorf("reading %s/%s: %w", goldenpath.DriverDirectory, filepath.Base(filepath.Dir(file)), err)
+			return program{}, refusal.InAnotherFile(fmt.Errorf("reading %s/%s: %w", goldenpath.DriverDirectory, filepath.Base(filepath.Dir(file)), err))
 		}
 
 		if serves {
@@ -290,17 +291,24 @@ func (p program) driverOf(operation string) (driver, error) {
 	}
 }
 
-func (p program) testOf(d driver, v vector) (testView, error) {
+func (p program) testOf(v vector) (driver, testView, error) {
+	d, err := p.driverOf(v.Operation)
+	if err != nil {
+		return d, testView{}, refusal.At(err, "operation")
+	}
+
 	test := testView{Name: v.Case, Kind: d.kind, Driver: p.crate + "::driver::" + d.cell}
 
 	switch d.kind {
 	case kindGrpc:
-		return p.callOf(test, d, v)
+		test, err = p.callOf(test, d, v)
 	case kindUdp:
-		return p.datagramOf(test, d, v)
+		test, err = p.datagramOf(test, d, v)
 	default:
-		return p.requestOf(test, d, v)
+		test, err = p.requestOf(test, d, v)
 	}
+
+	return d, test, err
 }
 
 func (p program) controllersOf(d driver, login string, expected ...expectation) []controllerView {
@@ -416,10 +424,11 @@ func (p program) refusalOf(kind taxonomy.Member, text string) (string, error) {
 
 	name := strings.ToLower(kind.Variant[:1]) + kind.Variant[1:]
 	if len(messages) == 0 {
-		return "", fmt.Errorf("%s has no error of the kind %s, so no controller can answer it", controllers.File, name)
+		return "", refusal.At(fmt.Errorf("%s has no error of the kind %s, so no controller can answer it", controllers.File, name), "expectedError")
 	}
 
-	return "", fmt.Errorf("%s has no error of the kind %s whose message can hold %q, its messages are %s", controllers.File, name, text, strings.Join(messages[:len(messages)/2], ", "))
+	return "", refusal.At(fmt.Errorf("%s has no error of the kind %s whose message can hold %q, its messages are %s",
+		controllers.File, name, text, strings.Join(messages[:len(messages)/2], ", ")), "expectedErrorSubstring")
 }
 
 func kindNamed(name string) (taxonomy.Member, error) {
@@ -427,5 +436,5 @@ func kindNamed(name string) (taxonomy.Member, error) {
 		return member, nil
 	}
 
-	return taxonomy.Member{}, fmt.Errorf("expectedError %q is no kind of an error, the kinds are %s", name, strings.Join(taxonomy.DetailedVariantNames(), ", "))
+	return taxonomy.Member{}, refusal.At(fmt.Errorf("expectedError %q is no kind of an error, the kinds are %s", name, strings.Join(taxonomy.DetailedVariantNames(), ", ")), "expectedError")
 }

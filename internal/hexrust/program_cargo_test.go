@@ -22,6 +22,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -167,6 +168,8 @@ func cargo(t *testing.T, root string, arguments ...string) (string, error) {
 }
 
 func TestTheProgramKeepsItsLayersAndPassesItsTestsAndClippy(t *testing.T) {
+	t.Parallel()
+
 	root := copyOfTheProgram(t)
 	generateInto(t, root, cellsOfTheProgram...)
 
@@ -242,6 +245,8 @@ func (s *server) ask(t *testing.T, line string) string {
 }
 
 func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
+	t.Parallel()
+
 	root := copyOfTheProgram(t)
 	generateInto(t, root, cellsOfTheProgram...)
 
@@ -310,6 +315,10 @@ func (s *server) end(t *testing.T, line string) (int, string) {
 		t.Fatal(err)
 	}
 
+	return s.ended()
+}
+
+func (s *server) ended() (int, string) {
 	timer := time.AfterFunc(serverStopTimeout, func() { _ = s.command.Process.Kill() })
 	defer timer.Stop()
 
@@ -348,9 +357,30 @@ func TestTheProgramEndsWithItsServersAndPrintsTheWholeCause(t *testing.T) {
 			}
 		})
 	}
+
+	for _, signal := range []os.Signal{syscall.SIGTERM, os.Interrupt} {
+		t.Run("the signal "+signal.String()+" is no failure", func(t *testing.T) {
+			running := start(t, builtBinary(root, "social"), t.TempDir(), "--driver-spare=true", "--identity-client-endpoint=here")
+			if got := running.ask(t, "list"); got != "0 chats" {
+				t.Fatalf("the program answers %q", got)
+			}
+
+			sent := time.Now()
+			if err := running.command.Process.Signal(signal); err != nil {
+				t.Fatal(err)
+			}
+
+			code, stderr := running.ended()
+			if took := time.Since(sent); code != 0 || stderr != "" || took > 4*time.Second {
+				t.Errorf("the program ends with %d after %s and prints %q", code, took, stderr)
+			}
+		})
+	}
 }
 
 func TestAProgramWithoutAServerNeedsNoAsyncRuntimeAndRefusesAnUnknownArgument(t *testing.T) {
+	t.Parallel()
+
 	root := copyOf(t, stores)
 
 	for path, content := range generateInto(t, root, "driver/idle") {
@@ -368,6 +398,8 @@ func TestAProgramWithoutAServerNeedsNoAsyncRuntimeAndRefusesAnUnknownArgument(t 
 }
 
 func TestAControllerFileThatDoesNotFitControllersYAMLFailsTheBuildByName(t *testing.T) {
+	t.Parallel()
+
 	const file = "src/controller/note_controller.rs"
 
 	root := copyOfTheProgram(t)

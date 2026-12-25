@@ -15,6 +15,7 @@
 package grpcrust
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -51,7 +52,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	bound, called, err := wire.Bind(layout.Calls, "rpc", surface, program)
 	if err != nil {
-		return nil, manifest, err
+		return nil, manifest, wire.InLayout(err)
 	}
 
 	traits, err := program.Traits(called)
@@ -62,15 +63,21 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	converter := wire.For(program, MessagesIn(c.module+"::pb", c.spec))
 	view := c.protoView()
 	rpcs := make([]rpcView, 0, len(c.service.Rpcs))
+	mistakes := []error{}
 
 	for _, r := range c.service.Rpcs {
 		handler, err := c.handler(r, bound[r.Name], converter)
 		if err != nil {
-			return nil, manifest, fmt.Errorf("rpc %s calls %s.%s: %w", r.Name, bound[r.Name].Controller.Name, bound[r.Name].Method.Name, err)
+			wrong := fmt.Errorf("rpc %s calls %s.%s: %w", r.Name, bound[r.Name].Controller.Name, bound[r.Name].Method.Name, err)
+			mistakes = append(mistakes, wire.InLayout(wrong, "calls", r.Name))
 		}
 
 		view["UsesInvalid"] = view["UsesInvalid"] == true || strings.Contains(strings.Join(handler.Lines, ""), "invalid_value(")
 		rpcs = append(rpcs, handler)
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return nil, manifest, err
 	}
 
 	declared := make([]controllerView, 0, len(traits))
@@ -83,7 +90,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	files, err := c.filesOf("driver", view, converter)
 
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
-		Name: c.name, Type: "GrpcDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Calls: called,
+		Name: c.name, Type: "GrpcDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Calls: called,
 		Config: map[string]cellmanifest.ConfigField{
 			"addr": {Type: cellmanifest.FieldTypeString, Default: DefaultAddress, Description: "The host and port the grpc driver binds"},
 		},
@@ -92,8 +99,8 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	return files, manifest, err
 }
 
-func checkForm(r Rpc, method controllers.Method, reply wire.Message) error {
-	switch {
+func checkForm(r Rpc, call wire.BoundCall, reply wire.Message) error {
+	switch method := call.Method; {
 	case method.Changes:
 		return fmt.Errorf("the method changes something, and only a command can show the changes and ask")
 	case method.Subject:
@@ -102,6 +109,8 @@ func checkForm(r Rpc, method controllers.Method, reply wire.Message) error {
 		return fmt.Errorf("the method gives a stream, and the rpc answers one message")
 	case method.Answer == nil && len(reply.Fields) > 0:
 		return fmt.Errorf("the rpc answers %s, and the method has no answer", r.Response)
+	case len(reply.Fields) == 0:
+		return call.RefuseReply("the message " + r.Response + " has no field")
 	default:
 		return nil
 	}
@@ -109,7 +118,7 @@ func checkForm(r Rpc, method controllers.Method, reply wire.Message) error {
 
 func (c cell) handler(r Rpc, call wire.BoundCall, converter *wire.Converter) (rpcView, error) {
 	request, reply := converter.Messages[r.Request], converter.Messages[r.Response]
-	if err := checkForm(r, call.Method, reply); err != nil {
+	if err := checkForm(r, call, reply); err != nil {
 		return rpcView{}, err
 	}
 
@@ -230,6 +239,7 @@ pub struct GrpcDriver {
     config: GrpcDriverConfig,
     service: GrpcService,
     incoming: Option<tonic::transport::server::TcpIncoming>,
+    stop: Option<tokio::sync::watch::Receiver<()>>,
 }
 
 impl GrpcDriver {
@@ -242,7 +252,12 @@ impl GrpcDriver {
 {{- end }}
             },
             incoming: None,
+            stop: None,
         }
+    }
+
+    pub fn stop_with(&mut self, stop: tokio::sync::watch::Receiver<()>) {
+        self.stop = Some(stop);
     }
 
     pub async fn bind(&mut self) -> Result<(), GrpcDriverError> {
@@ -288,11 +303,20 @@ impl GrpcDriver {
             address: address.clone(),
         })?;
 
-        tonic::transport::Server::builder()
-            .add_service(pb::{{ .ServerModule }}::{{ .Service }}Server::new(self.service))
-            .serve_with_incoming(incoming)
-            .await
-            .map_err(|source| GrpcDriverError::Serve { address, source })
+        let server = tonic::transport::Server::builder()
+            .add_service(pb::{{ .ServerModule }}::{{ .Service }}Server::new(self.service));
+        let ended = match self.stop.clone() {
+            Some(mut stop) => {
+                server
+                    .serve_with_incoming_shutdown(incoming, async move {
+                        let _ = stop.changed().await;
+                    })
+                    .await
+            }
+            None => server.serve_with_incoming(incoming).await,
+        };
+
+        ended.map_err(|source| GrpcDriverError::Serve { address, source })
     }
 }
 

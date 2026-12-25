@@ -26,9 +26,12 @@ import (
 	"text/template"
 	"unicode/utf8"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -90,17 +93,17 @@ func modesOf(modes map[string]string) string {
 func GenerateCases(doc []byte, opts Options) (File, error) {
 	crateDir := filepath.Join(opts.SrcDir, "..")
 
-	tool, declared, err := clirust.ReadCell(crateDir, commandCell)
+	tool, declared, err := commands.ReadCell(crateDir, commandCell)
 	if err != nil {
-		return File{}, err
+		return File{}, refusal.InAnotherFile(err)
 	}
 
 	if !declared {
 		return File{}, fmt.Errorf("reading the driver for commands: %s/%s declares no commands, its forge-dev.yaml needs kind: cli and wiring.specPath", goldenpath.DriverDirectory, commandCell)
 	}
 
-	if held, err := os.ReadFile(filepath.Join(crateDir, vectorcase.Path)); err != nil || !bytes.Equal(held, doc) {
-		return File{}, fmt.Errorf("reading the cases: wiring.specPath names another file than %s, and the coverage linter reads only this file", vectorcase.Path)
+	if err := checkPathOfTheCases(opts.SrcDir); err != nil {
+		return File{}, err
 	}
 
 	cases, err := vectorcase.Read(doc, tool)
@@ -136,7 +139,32 @@ func GenerateCases(doc []byte, opts Options) (File, error) {
 	return File{Path: CasesFile, Content: out.String()}, nil
 }
 
-func casePlacesOf(tool clirust.Declaration) (places []casePlace, stateDir string) {
+func checkPathOfTheCases(srcDir string) error {
+	directory, err := filepath.Abs(srcDir)
+	if err != nil {
+		return fmt.Errorf("resolving %q: %w", srcDir, err)
+	}
+
+	source, err := os.ReadFile(filepath.Join(directory, cellConfigFile))
+	if err != nil {
+		return fmt.Errorf("reading the path of the cases: %w", err)
+	}
+
+	var config struct {
+		Wiring specPath `json:"wiring"`
+	}
+	if err := yaml.Unmarshal(source, &config); err != nil {
+		return fmt.Errorf("parsing %s: %w", cellConfigFile, err)
+	}
+
+	if filepath.Join(directory, config.Wiring.SpecPath) == filepath.Join(filepath.Dir(directory), vectorcase.Path) {
+		return nil
+	}
+
+	return refusal.In(refusal.Config, fmt.Errorf("reading the cases: wiring.specPath names %s, and the coverage linter reads only %s, so name this file", config.Wiring.SpecPath, vectorcase.Path), "wiring", "specPath")
+}
+
+func casePlacesOf(tool commands.Declaration) (places []casePlace, stateDir string) {
 	for _, key := range tool.Keys {
 		if !tool.IsPlace(key.Name) {
 			continue
@@ -152,7 +180,7 @@ func casePlacesOf(tool clirust.Declaration) (places []casePlace, stateDir string
 	return places, stateDir
 }
 
-func undeclaredBy(tool clirust.Declaration) []string {
+func undeclaredBy(tool commands.Declaration) []string {
 	return slices.DeleteFunc(slices.Clone(variablesOfTheSystem), func(name string) bool {
 		return slices.ContainsFunc(tool.Loader, func(k configgen.Key) bool { return k.Env == name })
 	})

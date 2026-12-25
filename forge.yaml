@@ -395,6 +395,14 @@ build:
     dest: ./build/bin
     engine: forge://go-build
 
+  - name: gen-demo-echo
+    src: ./demo/echo
+    engine: forge://forge-dev
+
+  - name: gen-demo-echo-chart
+    src: ./demo/echo/chart
+    engine: forge://forge-dev
+
   - name: gen-demo-tui-rust-tui
     src: ./demo/tui-rust/src/driver/tui
     engine: forge://forge-dev
@@ -551,6 +559,7 @@ test:
     runner: forge://license-lint
     spec:
       exclude:
+        - internal/hexrust/formatting/*.rs
         - internal/hexrust/language/*.rs
         - internal/portkinds/*/rust/body.rs
         - internal/portkinds/runtime/rust/*.rs

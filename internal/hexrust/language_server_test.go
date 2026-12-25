@@ -60,8 +60,8 @@ func TestTheCommandLspBuildsTheControllersOfItsEventsAndHandsThemToTheServer(t *
 		`"lsp" => run_lsp(arguments),`,
 		"menu::config::MenuLspConfig::load(arguments)",
 		"menu::driver::lsp::LspDriver::new(language_controller, menu_controller)",
-		`"check" => run_check(arguments),`,
-		"menu::config::MenuCheckConfig::load(arguments)",
+		`"lint" => run_lint(arguments),`,
+		"menu::config::MenuLintConfig::load(arguments)",
 		`value: "PROJECT_DIR",`,
 	} {
 		if !strings.Contains(source, want) {
@@ -76,6 +76,25 @@ func TestTheCommandLspBuildsTheControllersOfItsEventsAndHandsThemToTheServer(t *
 	for _, adapter := range []string{"project_directory", "embedded_documents"} {
 		if files["src/adapter/zz_generated_"+adapter+".rs"] == "" {
 			t.Errorf("the adapter %s is missing", adapter)
+		}
+	}
+}
+
+func TestAServerWhoseControllerHasNoPortsStillReadsItsOwnParameters(t *testing.T) {
+	const (
+		setting = "  menuDir:\n    type: string\n    format: directory\n    description: Directory that holds the file guests.txt\n"
+		ports   = "    ports:\n      - kind: readFile\n        spec:\n          directory: menuDir\n"
+	)
+
+	files, err := menuWith(t, [3]string{"controllers.yaml", setting, ""}, [3]string{"controllers.yaml", ports, ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	source := files["src/bin/zz_generated_menu.rs"]
+	for _, want := range []string{"let config = menu::config::MenuLspConfig::load(arguments)", "let config = menu::config::MenuLintConfig::load(arguments)"} {
+		if !strings.Contains(source, want) {
+			t.Errorf("main misses %s\n%s", want, source)
 		}
 	}
 }
@@ -101,13 +120,42 @@ func TestAWrongLanguageServerIsRefusedByName(t *testing.T) {
 			[][3]string{{commands, "  guests:\n", "  lsp:\n"}},
 			`wiring driver "lsp": the command lsp exists already, rename the command in cli.yaml or keep only one driver with this command`,
 		},
-		"a command with the name check": {
-			[][3]string{{commands, "  guests:\n", "  check:\n"}},
-			`wiring driver "lsp": the command check exists already, rename the command in cli.yaml or keep only one driver with this command`,
+		"a command with the name lint": {
+			[][3]string{{commands, "  guests:\n", "  lint:\n"}},
+			`wiring driver "lsp": the command lint exists already, rename the command in cli.yaml or keep only one driver with this command`,
 		},
 	} {
 		if _, err := menuWith(t, test.changes...); err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("%s: the error is %v, want %s", name, err, test.want)
 		}
+	}
+}
+
+func TestAProgramWithoutTheDocumentOfItsTypedDocumentsIsRefused(t *testing.T) {
+	const names = "openapi:\n  specPath: ./api/menu.v1.yaml\n"
+
+	_, err := menuWith(t, [3]string{"forge-dev.yaml", names, ""})
+
+	want := "a port names the schema Menu, and forge-dev.yaml names no OpenAPI document, add openapi.specPath"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("want the refusal %q, got %v", want, err)
+	}
+}
+
+func TestASchemaWithTheFileOfThePortsOfAControllerIsRefusedWithBothDocuments(t *testing.T) {
+	_, err := menuWith(t, [3]string{"api/menu.v1.yaml", "    Menu:\n", "    ArchivePorts:\n      type: object\n      properties:\n        a:\n          type: string\n    Menu:\n"}, [3]string{"controllers.yaml", "schema: Menu", "schema: ArchivePorts"})
+
+	want := "two declarations of controllers.yaml and the OpenAPI document both give the file src/types/zz_generated_archive_ports.rs, rename one of them"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("want the refusal %q, got %v", want, err)
+	}
+}
+
+func TestATypeAndASchemaWithOneFileAreRefused(t *testing.T) {
+	_, err := menuWith(t, [3]string{"controllers.yaml", "types:\n", "types:\n  Dish:\n    name: string\n"})
+
+	want := "the type Dish of controllers.yaml and the schema Dish of the OpenAPI document both give the file dish.rs, rename the type"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("want the refusal %q, got %v", want, err)
 	}
 }

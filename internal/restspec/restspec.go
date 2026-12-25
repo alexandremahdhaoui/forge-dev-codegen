@@ -12,73 +12,77 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package restspec reads the operations out of an OpenAPI document's
-// paths. Shared by every rest engine here, so the cells cannot drift on
-// what an operation is: the same rules as forge-dev's builtin cell - the
-// paths are the surface, and an operation with no operationId has nothing
-// to dispatch to.
 package restspec
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
 )
 
-// Operation is one operation of the OpenAPI paths.
 type Operation struct {
-	// Method is the HTTP method, upper case; MethodLower is the same in
-	// lower case, for routers whose route builders are named that way.
 	Method      string
 	MethodLower string
-	// Path is the OpenAPI path with {param} segments, verbatim.
-	Path string
-	// ColonPath is the path with :param segments, for routers that spell
-	// parameters that way.
-	ColonPath string
-	// GoName, CamelName and SnakeName are the operationId in each casing.
-	GoName    string
-	CamelName string
-	SnakeName string
-	// Description is the operation summary.
+	Path        string
+	ColonPath   string
+	GoName      string
+	CamelName   string
+	SnakeName   string
 	Description string
 }
 
-var methods = []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"}
+var methods = []string{"delete", "get", "head", "options", "patch", "post", "put", "trace"}
 
-// Operations derives the operation list from the raw document, sorted by
-// path then method so generation is deterministic.
 func Operations(doc []byte) ([]Operation, error) {
-	var parsed struct {
-		Paths map[string]map[string]struct {
-			OperationID string `json:"operationId"`
-			Summary     string `json:"summary"`
-		} `json:"paths"`
+	raw, err := yaml.YAMLToJSON(doc)
+	if err != nil {
+		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
 	}
 
-	if err := yaml.Unmarshal(doc, &parsed); err != nil {
+	var parsed struct {
+		Paths map[string]map[string]json.RawMessage `json:"paths"`
+	}
+
+	if err := configgen.DecodeKnownKeys(raw, &parsed); err != nil {
 		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
 	}
 
 	if len(parsed.Paths) == 0 {
-		return nil, fmt.Errorf("reading the OpenAPI paths: a rest engine's surface is its paths, and there are none")
+		return nil, refusal.At(fmt.Errorf("reading the OpenAPI paths: a rest engine's surface is its paths, and there are none"), "paths")
 	}
 
 	ops := []Operation{}
+	mistakes := []error{}
 
-	for path, item := range parsed.Paths {
-		for _, method := range methods {
-			op, ok := item[method]
-			if !ok {
-				continue
+	for _, path := range slices.Sorted(maps.Keys(parsed.Paths)) {
+		for _, method := range slices.Sorted(maps.Keys(parsed.Paths[path])) {
+			var op struct {
+				OperationID string `json:"operationId"`
+				Summary     string `json:"summary"`
 			}
 
-			if op.OperationID == "" {
-				return nil, fmt.Errorf("reading %s %s: operationId is required, it names the handler", strings.ToUpper(method), path)
+			err := configgen.DecodeKnownKeys(parsed.Paths[path][method], &op)
+			isOperation := slices.Contains(methods, method)
+
+			if err == nil && isOperation && op.OperationID == "" {
+				err = errors.New("operationId is required, it names the handler")
+			}
+
+			if err != nil {
+				mistakes = append(mistakes, refusal.At(fmt.Errorf("reading %s %s: %w", strings.ToUpper(method), path, err), "paths", path, method))
+			}
+
+			if !isOperation {
+				continue
 			}
 
 			ops = append(ops, Operation{
@@ -94,18 +98,9 @@ func Operations(doc []byte) ([]Operation, error) {
 		}
 	}
 
-	sort.Slice(ops, func(i, j int) bool {
-		if ops[i].Path != ops[j].Path {
-			return ops[i].Path < ops[j].Path
-		}
-
-		return ops[i].Method < ops[j].Method
-	})
-
-	return ops, nil
+	return ops, errors.Join(mistakes...)
 }
 
-// colonPath turns /greet/{name} into /greet/:name.
 func colonPath(path string) string {
 	out := strings.ReplaceAll(path, "{", ":")
 

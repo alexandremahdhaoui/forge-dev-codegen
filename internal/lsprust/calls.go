@@ -16,12 +16,14 @@ package lsprust
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -30,10 +32,10 @@ const (
 	wireModule = "zz_generated_wire"
 	unsigned   = "usize"
 
-	MatchEvent       = "match"
-	CheckEvent       = "check"
-	CheckOnSaveEvent = "checkOnSave"
-	NamesEvent       = "names"
+	MatchEvent      = "match"
+	LintEvent       = "lint"
+	LintOnSaveEvent = "lintOnSave"
+	NamesEvent      = "names"
 
 	findings = "Findings"
 	names    = "Names"
@@ -49,8 +51,8 @@ type event struct {
 var (
 	events = []event{
 		{name: MatchEvent, function: "kind"},
-		{name: CheckEvent, function: "check", answer: "Finding", message: findings},
-		{name: CheckOnSaveEvent, function: "check_on_save", answer: "Finding", message: findings},
+		{name: LintEvent, function: "check", answer: "Finding", message: findings},
+		{name: LintOnSaveEvent, function: "check_on_save", answer: "Finding", message: findings},
 		{name: NamesEvent, function: "names", answer: "Name", message: names},
 	}
 
@@ -133,6 +135,7 @@ func messagesIn(module string) map[string]wire.Message {
 func eventsOf(s spec, program controllers.Spec, converter *wire.Converter) ([]eventView, []string, error) {
 	called := []string{}
 	views := []eventView{}
+	mistakes := []error{}
 
 	for _, e := range events {
 		view := eventView{Function: e.function, Answer: e.answer, Message: e.message}
@@ -145,7 +148,8 @@ func eventsOf(s spec, program controllers.Spec, converter *wire.Converter) ([]ev
 
 			call, err := callOf(e, method, program, converter)
 			if err != nil {
-				return nil, nil, s.located(fmt.Errorf("documents.%s.calls.%s: %w", name, e.name, err))
+				wrong := fmt.Errorf("reading lsp.yaml: documents.%s.calls.%s: %w", name, e.name, err)
+				mistakes = append(mistakes, refusal.At(wrong, "documents", name, "calls", e.name))
 			}
 
 			call.Kind = name
@@ -158,12 +162,13 @@ func eventsOf(s spec, program controllers.Spec, converter *wire.Converter) ([]ev
 		}
 	}
 
-	return views, called, nil
+	return views, called, errors.Join(mistakes...)
 }
 
 func actionsOf(s spec, program controllers.Spec, converter *wire.Converter) ([]actionView, []string, error) {
 	called := []string{}
 	views := []actionView{}
+	mistakes := []error{}
 
 	for _, kind := range s.names() {
 		actions := s.Documents[kind].Actions
@@ -171,7 +176,8 @@ func actionsOf(s spec, program controllers.Spec, converter *wire.Converter) ([]a
 		for _, name := range slices.Sorted(maps.Keys(actions)) {
 			call, err := callOf(action, actions[name].Calls, program, converter)
 			if err != nil {
-				return nil, nil, s.located(fmt.Errorf("documents.%s.actions.%s.calls: %w", kind, name, err))
+				wrong := fmt.Errorf("reading lsp.yaml: documents.%s.actions.%s.calls: %w", kind, name, err)
+				mistakes = append(mistakes, refusal.At(wrong, "documents", kind, "actions", name, "calls"))
 			}
 
 			call.Kind = kind
@@ -180,22 +186,24 @@ func actionsOf(s spec, program controllers.Spec, converter *wire.Converter) ([]a
 		}
 	}
 
-	return views, called, nil
+	return views, called, errors.Join(mistakes...)
 }
 
-func checkEvents(calls map[string]string) error {
+func checkEvents(owner string, calls map[string]string) error {
 	known := make([]string, 0, len(events))
 	for _, e := range events {
 		known = append(known, e.name)
 	}
 
+	mistakes := []error{}
+
 	for _, name := range slices.Sorted(maps.Keys(calls)) {
 		if !slices.Contains(known, name) {
-			return fmt.Errorf("names the unknown event %s, the events are %s", name, strings.Join(known, ", "))
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("%s.calls names the unknown event %s, the events are %s", owner, name, strings.Join(known, ", ")), name))
 		}
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func callOf(e event, name string, program controllers.Spec, converter *wire.Converter) (callView, error) {

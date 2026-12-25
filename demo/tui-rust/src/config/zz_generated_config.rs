@@ -368,12 +368,13 @@ impl DemoTuiRustConfig {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: Vec<String> = Vec::new();
-        pairs.push(format!("{}:\"{}\"", "\"boardDir\"", json_escape(&self.board_dir)));
-        pairs.push(format!("{}:\"{}\"", "\"configFile\"", json_escape(&self.config_file)));
-        pairs.push(format!("{}:{}", "\"driver_tui\"", self.driver_tui));
-        pairs.push(format!("{}:\"{}\"", "\"homeDir\"", json_escape(&self.home_dir)));
-        pairs.push(format!("{}:{}", "\"tui_tick_ms\"", self.tui_tick_ms));
+        let mut pairs: [String; 5] = [
+            format!("{}:\"{}\"", "\"boardDir\"", json_escape(&self.board_dir)),
+            format!("{}:\"{}\"", "\"configFile\"", json_escape(&self.config_file)),
+            format!("{}:{}", "\"driver_tui\"", self.driver_tui),
+            format!("{}:\"{}\"", "\"homeDir\"", json_escape(&self.home_dir)),
+            format!("{}:{}", "\"tui_tick_ms\"", self.tui_tick_ms),
+        ];
         pairs.sort();
 
         // Built by hand rather than with format! so the generator never has to

@@ -77,8 +77,8 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	if len(spec.Services) != 1 {
-		return nil, fmt.Errorf("the proto document declares %d services, one cell holds one service", len(spec.Services))
+	if err := spec.CheckOneService(); err != nil {
+		return nil, err
 	}
 
 	directory, layer, build := goldenpath.DriverDirectory, "driver", cell.driver

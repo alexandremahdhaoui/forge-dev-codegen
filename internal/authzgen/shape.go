@@ -15,12 +15,15 @@
 package authzgen
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 const specFile = "authz.yaml"
@@ -191,13 +194,12 @@ func (r shapeReader) checkList(path string, s shape, value any) error {
 		return r.mismatch(path, s.says, value)
 	}
 
+	mistakes := make([]error, 0, len(entries))
 	for i, entry := range entries {
-		if err := r.check(path+entrySegment(i, entry), *s.element, entry); err != nil {
-			return err
-		}
+		mistakes = append(mistakes, refusal.At(r.check(path+entrySegment(i, entry), *s.element, entry), i))
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func (r shapeReader) checkMapping(path string, s shape, value any) error {
@@ -206,22 +208,13 @@ func (r shapeReader) checkMapping(path string, s shape, value any) error {
 		return r.mismatch(path, s.says, value)
 	}
 
-	if err := r.checkKnownKeys(path, s, given); err != nil {
-		return err
-	}
+	mistakes := []error{r.checkKnownKeys(path, s, given)}
 
 	for _, f := range s.fields {
-		entry, present := given[f.key]
-		if !present {
-			continue
-		}
-
-		if err := r.check(joinPath(path, f.key), f.shape, entry); err != nil {
-			return err
-		}
+		mistakes = append(mistakes, refusal.At(r.check(joinPath(path, f.key), f.shape, given[f.key]), f.key))
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func (r shapeReader) checkKnownKeys(path string, s shape, given map[string]any) error {
@@ -240,18 +233,20 @@ func (r shapeReader) checkKnownKeys(path string, s shape, given map[string]any) 
 
 	sort.Strings(keys)
 
+	mistakes := []error{}
+
 	for _, key := range keys {
 		if known[key] {
 			continue
 		}
 
-		return fmt.Errorf(
+		mistakes = append(mistakes, refusal.At(fmt.Errorf(
 			"reading %s %s: unknown key, write one of %s",
 			r.file, joinPath(path, key), strings.Join(names, ", "),
-		)
+		), key))
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func (r shapeReader) mismatch(path, says string, value any) error {

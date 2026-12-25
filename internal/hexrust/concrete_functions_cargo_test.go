@@ -27,6 +27,8 @@ import (
 const programWithConcreteFunctions = "testdata/paste"
 
 func TestTheConcreteFunctionsOfAnAdapterRunBehindTheirPort(t *testing.T) {
+	t.Parallel()
+
 	root := programtest.Copy(t, programWithConcreteFunctions)
 	programtest.Build(t, root)
 

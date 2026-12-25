@@ -16,6 +16,7 @@ package udprust
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -27,6 +28,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -161,6 +163,7 @@ func ReadLayout(given map[string]any, cellDir string) (Sessions, wire.Layout, er
 	delete(rest, goodbyeKey)
 
 	sessions := Sessions{}
+	mistakes := []error{}
 
 	for _, key := range []struct {
 		name, does string
@@ -172,38 +175,44 @@ func ReadLayout(given map[string]any, cellDir string) (Sessions, wire.Layout, er
 		}
 
 		if *key.rpc, _ = value.(string); *key.rpc == "" {
-			return Sessions{}, wire.Layout{}, fmt.Errorf("reading layout: %s is the name of the rpc that %s a session", key.name, key.does)
+			mistakes = append(mistakes, wire.InLayout(fmt.Errorf("reading layout: %s is the name of the rpc that %s a session", key.name, key.does), key.name))
 		}
 	}
 
 	layout, err := wire.ReadLayout(rest, cellDir)
 
-	return sessions, layout, err
+	return sessions, layout, errors.Join(append(mistakes, err)...)
 }
 
 func (c cell) checkSessions() error {
+	mistakes := []error{}
+
 	for _, key := range []struct{ name, rpc string }{{helloKey, c.hello}, {goodbyeKey, c.goodbye}} {
 		if _, isDeclared := c.rpcNamed(key.rpc); key.rpc != "" && !isDeclared {
-			return fmt.Errorf("layout.%s names %s, the rpcs are %s", key.name, key.rpc, c.rpcNames())
+			mistakes = append(mistakes, wire.InLayout(fmt.Errorf("layout.%s names %s, the rpcs are %s", key.name, key.rpc, c.rpcNames()), key.name))
 		}
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return err
 	}
 
 	closing, closes := c.rpcNamed(c.goodbye)
 
 	switch {
 	case closes && c.hello == "":
-		return fmt.Errorf("layout.%s names %s, and no session opens without layout.%s", goodbyeKey, c.goodbye, helloKey)
+		return wire.InLayout(fmt.Errorf("layout.%s names %s, and no session opens without layout.%s", goodbyeKey, c.goodbye, helloKey), goodbyeKey)
 	case closes && c.goodbye == c.hello:
-		return fmt.Errorf("layout.%s and layout.%s both name %s", helloKey, goodbyeKey, c.hello)
+		return wire.InLayout(fmt.Errorf("layout.%s and layout.%s both name %s", helloKey, goodbyeKey, c.hello), goodbyeKey)
 	case closes && (c.hasFields(closing.Request) || c.hasFields(closing.Response)):
-		return fmt.Errorf("layout.%s names %s, and its messages hold fields, a silent session ends without a message, so let the rpc take and return a message without a field", goodbyeKey, c.goodbye)
+		return wire.InLayout(fmt.Errorf("layout.%s names %s, and its messages hold fields, a silent session ends without a message, so let the rpc take and return a message without a field", goodbyeKey, c.goodbye), goodbyeKey)
 	case c.hello == "":
 		return nil
 	}
 
 	for _, r := range c.service.Rpcs {
 		if HashOf(c.spec, r) == heartbeatHash(c.spec) {
-			return fmt.Errorf("the rpc %s has the function hash of the heartbeat, rename the rpc, udp-rust adds the rpc %s to every service with sessions", r.Name, heartbeat)
+			return refusal.In(refusal.Proto, fmt.Errorf("the rpc %s has the function hash of the heartbeat, rename the rpc, udp-rust adds the rpc %s to every service with sessions", r.Name, heartbeat), r.Line)
 		}
 	}
 
@@ -225,43 +234,43 @@ func Parse(doc []byte) (*grpcrust.Spec, error) {
 		return nil, err
 	}
 
-	if len(spec.Services) != 1 {
-		return nil, fmt.Errorf("the proto document declares %d services, one cell holds one service", len(spec.Services))
+	if err := spec.CheckOneService(); err != nil {
+		return nil, err
 	}
+
+	_, err = SchemaVersion(spec.Package)
+	mistakes := []error{refusal.At(err, spec.PackageLine)}
 
 	for _, m := range spec.Messages {
 		for _, f := range m.Fields {
 			if f.Repeated {
-				return nil, fmt.Errorf("field %q of message %q is repeated, udp-rust does not support repeated fields", f.Name, m.Name)
+				mistakes = append(mistakes, refusal.At(fmt.Errorf("field %q of message %q is repeated, udp-rust does not support repeated fields", f.Name, m.Name), f.Line))
 			}
 
 			if rustname.RustIdent(f.Name) == SessionField.Ident {
-				return nil, fmt.Errorf("field %q of message %q repeats the session id, every datagram carries the session id before the message", f.Name, m.Name)
+				mistakes = append(mistakes, refusal.At(fmt.Errorf("field %q of message %q repeats the session id, every datagram carries the session id before the message", f.Name, m.Name), f.Line))
 			}
 		}
 	}
 
-	if _, err := SchemaVersion(spec.Package); err != nil {
-		return nil, err
-	}
-
-	return spec, checkHashes(spec)
+	return spec, errors.Join(append(mistakes, checkHashes(spec))...)
 }
 
 func checkHashes(spec *grpcrust.Spec) error {
 	rpcs := map[uint8]string{}
+	mistakes := []error{}
 
 	for _, r := range spec.Services[0].Rpcs {
 		hash := HashOf(spec, r)
 
 		if other, taken := rpcs[hash]; taken {
-			return fmt.Errorf("the rpcs %s and %s both have the function hash %d, rename one of them", other, r.Name, hash)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("the rpcs %s and %s both have the function hash %d, rename one of them", other, r.Name, hash), r.Line))
 		}
 
 		rpcs[hash] = r.Name
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func HashOf(spec *grpcrust.Spec, r grpcrust.Rpc) uint8 {

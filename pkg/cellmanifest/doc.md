@@ -24,8 +24,10 @@ The manifest lists what the cell provides.
   each controller of these methods to `new` once, sorted by the name of the
   trait. A method with `subject: true` adds the AuthenticationController. A
   driver never sees an adapter
-  port, so the key `ports` is refused there. chart-gen emits one container
-  port and one service port per driver with a protocol. A driver with
+  port, so the key `ports` is refused there. A driver with a protocol has the
+  config field `addr`. hexagonal-rust writes the protocol into the config spec
+  as `x-listen-protocol` of this address, and chart-gen makes a port of each
+  such address. A driver with
   `command: lsp` is a language server. The command `lsp` of the program starts
   the server, so `wiring.yaml` never names the driver. hexagonal-rust hands the
   LanguageController of the crate rust-lsp-common to `new` as the first

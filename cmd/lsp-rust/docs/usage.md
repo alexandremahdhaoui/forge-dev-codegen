@@ -35,7 +35,7 @@ documents:
       - menu.yaml
     schema: Menu
     calls:
-      checkOnSave: Menu.checkPrices
+      lintOnSave: Menu.checkPrices
   week:
     files:
       - weeks/*.yaml
@@ -46,7 +46,7 @@ documents:
     fileType: menu-copy
     calls:
       match: Menu.isCopy
-      check: Menu.warnInCopy
+      lint: Menu.warnInCopy
     actions:
       openSource:
         description: Open the source file
@@ -63,7 +63,7 @@ documents:
 | `actions` | the commands that the editor offers in its menu for a file. `description` is the text in the menu, and `calls` names the method |
 
 A kind of file needs `files` or the event `match`. A kind of file without
-`schema` needs the event `check`, the event `checkOnSave` or an action, because
+`schema` needs the event `lint`, the event `lintOnSave` or an action, because
 the server would do nothing without them. Each action has its own name in the
 whole document. The method of an action answers one place with the fields `path`,
 `line`, `column` and `endColumn`, and the editor opens this place.
@@ -71,8 +71,8 @@ whole document. The method of an action answers one place with the fields `path`
 | Event | When the server calls the method | Answer |
 |---|---|---|
 | `match` | after a file opens and no pattern in `files` fits | `boolean`, and `true` means that the file belongs to this kind |
-| `check` | after a file opens or changes | a list with the fields `path`, `line`, `column`, `endColumn`, `rule` and `message` |
-| `checkOnSave` | after a file opens or gets saved. The check runs in the background, so a slow check never stops the editor | the same list as for `check` |
+| `lint` | after a file opens or changes | a list with the fields `path`, `line`, `column`, `endColumn`, `rule` and `message` |
+| `lintOnSave` | after a file opens or gets saved. The method runs in the background, so a slow method never stops the editor | the same list as for `lint` |
 | `names` | when the server needs names that no file of the project defines | a list with the fields `set`, `name`, `path`, `line`, `column` and `endColumn` |
 
 Every method takes a document with the fields `path` and `text`. The `path` of a
@@ -125,8 +125,8 @@ and ends with exit code 1 when the server does not handle the file.
 
 ## Findings without an editor
 
-hexagonal-rust also adds the command `check`. `menu check DIRECTORY` prints each
-finding of the schema and of the methods behind `check`, `checkOnSave` and
+hexagonal-rust also adds the command `lint`. `menu lint DIRECTORY` prints each
+finding of the schema and of the methods behind `lint`, `lintOnSave` and
 `names`. The directory is the root of the project, and the patterns below `files`
 start there. A finding is one line with the file, the line, the column and the
 message:
@@ -138,7 +138,7 @@ message:
 The command ends with exit code 1 when a finding exists and when the directory
 does not exist. A correct project prints nothing and ends with exit code 0. The
 command does not read a kind of file that has only `match`, because no pattern
-finds such a file. `cli.yaml` cannot declare a command with the name `check` or
+finds such a file. `cli.yaml` cannot declare a command with the name `lint` or
 `lsp` beside a language server.
 
 ## Adapters of the server

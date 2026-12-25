@@ -26,6 +26,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -120,7 +121,7 @@ func generate(doc []byte, opts Options) ([]File, error) {
 	}
 
 	if len(layout.Calls) > 0 {
-		return nil, errors.New("reading layout: calls stands in the terminal document that wiring.specPath names")
+		return nil, wire.InLayout(errors.New("reading layout: calls stands in the terminal document that wiring.specPath names"), "calls")
 	}
 
 	s, err := parseSpec(doc)
@@ -142,8 +143,8 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	bound, called, err := wire.Bind(s.Calls, "input", inputs, program)
-	if err != nil {
+	bound, called, wrongCalls := wire.Bind(s.Calls, "input", inputs, program)
+	if err := errors.Join(s.check(), wrongCalls); err != nil {
 		return nil, err
 	}
 
@@ -184,9 +185,8 @@ func viewOf(s spec, cell string, program controllers.Spec, bound map[string]wire
 	converter := wire.For(program, messagesIn("crate::driver::"+cell+"::zz_generated_wire"))
 
 	action := wire.Field{Name: "key", Ident: "key", Shape: wire.Shape{Kind: controllers.String, Values: s.actions()}}
-	if err := checkActions(s, program, bound[callKey], action); err != nil {
-		return v, err
-	}
+	unknownActions, missingActions := checkActions(s, program, bound[callKey], action)
+	mistakes := []error{unknownActions, missingActions}
 
 	for _, input := range []struct {
 		name    string
@@ -197,17 +197,25 @@ func viewOf(s spec, cell string, program controllers.Spec, bound map[string]wire
 		{callLine, []wire.Source{{Field: wire.Field{Name: "text", Ident: "text", Shape: text}, Place: "the text of a line", Expr: "text"}}, &v.Line},
 		{callTick, nil, &v.Tick},
 	} {
+		if input.name == callKey && unknownActions != nil {
+			continue
+		}
+
 		call := bound[input.name]
 
 		method, err := methodOf(&program, converter, call, input.sources)
 		if err != nil {
-			return v, fmt.Errorf("the input %s calls %s.%s: %w", input.name, call.Controller.Name, call.Method.Name, err)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("the input %s calls %s.%s: %w", input.name, call.Controller.Name, call.Method.Name, err), "calls", input.name))
 		}
 
 		*input.view = method
 	}
 
-	var err error
+	err := errors.Join(mistakes...)
+	if err != nil {
+		return v, err
+	}
+
 	if v.Conversions, err = converter.Conversions(); err != nil {
 		return v, err
 	}
@@ -234,21 +242,36 @@ func viewOf(s spec, cell string, program controllers.Spec, bound map[string]wire
 	return v, nil
 }
 
-func checkActions(s spec, program controllers.Spec, call wire.BoundCall, action wire.Field) error {
+func checkActions(s spec, program controllers.Spec, call wire.BoundCall, action wire.Field) (unknown, missing error) {
 	field, reads := wire.FieldFor(&program, call, action)
 	if !reads {
-		return nil
+		return nil, nil
 	}
 
-	actions, _ := program.Type(field.Shape.Type)
+	actions, isEnum := program.Type(field.Shape.Type)
+	if !isEnum || len(actions.Values) == 0 {
+		return nil, nil
+	}
 
-	for _, value := range actions.Values {
-		if !slices.Contains(s.actions(), value) {
-			return fmt.Errorf("reading the terminal document: keys gives no key to %s, a value of %s in %s", value, actions.Name, controllers.File)
+	mistakes := []error{}
+
+	for _, name := range s.actions() {
+		if !slices.Contains(actions.Values, name) {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("reading the terminal document: keys names %s, the values of %s in %s are %s", name, actions.Name, controllers.File, strings.Join(actions.Values, ", ")), "keys", name))
 		}
 	}
 
-	return nil
+	if len(mistakes) > 0 {
+		return errors.Join(mistakes...), nil
+	}
+
+	for _, value := range actions.Values {
+		if !slices.Contains(s.actions(), value) {
+			mistakes = append(mistakes, fmt.Errorf("reading the terminal document: keys gives no key to %s, a value of %s in %s", value, actions.Name, controllers.File))
+		}
+	}
+
+	return nil, refusal.At(errors.Join(mistakes...), "keys")
 }
 
 func checkForm(method controllers.Method) error {
@@ -301,7 +324,7 @@ func manifestOf(cell string, s spec, called []string) cellmanifest.Manifest {
 	m := cellmanifest.Manifest{Version: cellmanifest.Version, Cell: cell, Generator: Generator}
 
 	m.Provides.Drivers = []cellmanifest.Driver{{
-		Name: cell, Type: "TuiDriver", Module: "driver::" + cell, Calls: called,
+		Name: cell, Type: "TuiDriver", Module: "driver::" + cell, Drains: true, Calls: called,
 		Config: map[string]cellmanifest.ConfigField{
 			"tick_ms": {Type: cellmanifest.FieldTypeDuration, Default: s.TickMs, Description: "The time the " + cell + " driver waits for a key before it calls the method of the tick"},
 		},

@@ -15,15 +15,54 @@
 package restrust
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
+type declaredComponents struct {
+	Schemas       map[string]json.RawMessage `json:"schemas"`
+	Parameters    map[string]json.RawMessage `json:"parameters"`
+	RequestBodies map[string]json.RawMessage `json:"requestBodies"`
+	Responses     map[string]json.RawMessage `json:"responses"`
+}
+
 type components struct {
-	Schemas       map[string]schema      `json:"schemas"`
-	Parameters    map[string]parameter   `json:"parameters"`
-	RequestBodies map[string]requestBody `json:"requestBodies"`
-	Responses     map[string]response    `json:"responses"`
+	Schemas       map[string]schema
+	Parameters    map[string]parameter
+	RequestBodies map[string]requestBody
+	Responses     map[string]response
+}
+
+func (d declaredComponents) read() (c components, wrongSchemas, others error) {
+	c.Schemas, wrongSchemas = readEach[schema]("schemas", d.Schemas)
+
+	var parameters, bodies, responses error
+
+	c.Parameters, parameters = readEach[parameter]("parameters", d.Parameters)
+	c.RequestBodies, bodies = readEach[requestBody]("requestBodies", d.RequestBodies)
+	c.Responses, responses = readEach[response]("responses", d.Responses)
+
+	return c, wrongSchemas, errors.Join(parameters, bodies, responses)
+}
+
+func readEach[V any](section string, declared map[string]json.RawMessage) (map[string]V, error) {
+	read := map[string]V{}
+	mistakes := []error{}
+
+	for _, name := range sortedKeys(declared) {
+		var value V
+
+		err := configgen.DecodeKnownKeys(declared[name], &value)
+		read[name] = value
+		mistakes = append(mistakes, refusal.At(err, "components", section, name))
+	}
+
+	return read, errors.Join(mistakes...)
 }
 
 type shared struct {
@@ -61,17 +100,17 @@ func (c components) resolve(op *operation) error {
 
 	for i, p := range op.Parameters {
 		if op.Parameters[i], err = follow("a parameter", "parameters", p, c.Parameters); err != nil {
-			return err
+			return refusal.At(err, "parameters", i)
 		}
 	}
 
 	if op.RequestBody, err = follow("the request body", "requestBodies", op.RequestBody, c.RequestBodies); err != nil {
-		return err
+		return refusal.At(err, "requestBody")
 	}
 
 	for _, code := range sortedKeys(op.Responses) {
 		if op.Responses[code], err = follow("the "+code+" response", "responses", op.Responses[code], c.Responses); err != nil {
-			return err
+			return refusal.At(err, "responses", code)
 		}
 	}
 

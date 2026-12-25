@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"reflect"
 	"regexp"
 	"slices"
@@ -31,6 +32,7 @@ import (
 	goyaml "gopkg.in/yaml.v3"
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -49,7 +51,10 @@ const (
 
 const SpecFile = "zz_generated_config_spec.yaml"
 
-const shortestSecret = 8
+const (
+	shortestSecret     = 8
+	firstInexactNumber = 1 << 53
+)
 
 const (
 	formatConfigFile = cellmanifest.FormatConfigFile
@@ -86,6 +91,8 @@ type Key struct {
 	Argument     bool
 	Hidden       bool
 	Lacks        []Key
+
+	ListenProtocol string
 }
 
 type Binary struct {
@@ -102,10 +109,10 @@ type document struct {
 }
 
 type schema struct {
-	Type       string                     `json:"type"`
-	Properties map[string]json.RawMessage `json:"properties"`
-	Required   []string                   `json:"required"`
-	XCommands  []string                   `json:"x-commands"`
+	Type       string           `json:"type"`
+	Properties map[string]Entry `json:"properties"`
+	Required   []string         `json:"required"`
+	XCommands  []string         `json:"x-commands"`
 }
 
 type property struct {
@@ -124,6 +131,7 @@ type property struct {
 	XCommands            []string        `json:"x-commands"`
 	XArgumentOf          []string        `json:"x-argument-of"`
 	XGeneral             bool            `json:"x-general"`
+	XListenProtocol      string          `json:"x-listen-protocol"`
 }
 
 type entry struct {
@@ -138,9 +146,42 @@ var (
 )
 
 func FromOpenAPI(doc []byte, binaryName string) (Binary, error) {
-	spec, err := specSchema(doc)
+	raw, err := yaml.YAMLToJSONStrict(doc)
 	if err != nil {
-		return Binary{}, err
+		return Binary{}, fmt.Errorf("parsing the OpenAPI document: %w", err)
+	}
+
+	if err := RefuseASecondDocument(doc); err != nil {
+		return Binary{}, fmt.Errorf("reading the OpenAPI document: %w", err)
+	}
+
+	var d document
+	if err := DecodeKnownKeys(raw, &d); err != nil {
+		return Binary{}, fmt.Errorf("parsing the OpenAPI document: %w", err)
+	}
+
+	spec, ok := d.Components.Schemas["Spec"]
+	if !ok {
+		return Binary{}, refusal.At(fmt.Errorf("looking up components.schemas.Spec: no Spec schema, nothing decides the config keys"), "components", "schemas")
+	}
+
+	b, err := FromSchema(spec, binaryName, "properties")
+
+	return b, refusal.At(err, "components", "schemas", "Spec")
+}
+
+func FromSchema(raw json.RawMessage, binaryName, block string) (Binary, error) {
+	var spec schema
+	if err := Decode(raw, &spec); err != nil {
+		return Binary{}, fmt.Errorf("reading the Spec schema: %w", err)
+	}
+
+	mistakes := []error{}
+
+	for i, name := range spec.Required {
+		if _, ok := spec.Properties[name]; !ok {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("reading the Spec schema: required names %q, which properties does not declare", name), "required", i))
+		}
 	}
 
 	keys := make([]Key, 0, len(spec.Properties))
@@ -148,58 +189,47 @@ func FromOpenAPI(doc []byte, binaryName string) (Binary, error) {
 	for _, name := range sortedNames(spec.Properties) {
 		key, err := keyOf(name, spec.Properties[name], binaryName, slices.Contains(spec.Required, name))
 		if err != nil {
-			return Binary{}, fmt.Errorf("mapping key %q: %w", name, err)
+			key = Key{Name: name}
 		}
 
 		keys = append(keys, key)
+		mistakes = append(mistakes, refusal.At(atKey(name, err), block))
 	}
 
 	for i, key := range keys {
-		if err := checkAmong(key, keys[:i], keys); err != nil {
-			return Binary{}, fmt.Errorf("mapping key %q: %w", key.Name, err)
+		if key.isRight() {
+			mistakes = append(mistakes, refusal.At(atKey(key.Name, checkAmong(key, keys[:i], keys)), block))
 		}
+	}
+
+	mistakes = append(mistakes, refusal.At(checkCommandNames(spec.XCommands), "x-commands"))
+
+	if err := errors.Join(mistakes...); err != nil {
+		return Binary{}, err
 	}
 
 	b, err := resolve(Binary{Name: binaryName, Commands: spec.XCommands, Config: keys})
 	if err != nil {
-		return Binary{}, err
+		return Binary{}, refusal.At(err, block)
 	}
 
-	return b, checkCommands(b)
+	return b, refusal.At(checkCommands(b), block)
 }
 
-func specSchema(doc []byte) (schema, error) {
-	raw, err := yaml.YAMLToJSONStrict(doc)
-	if err != nil {
-		return schema{}, fmt.Errorf("parsing the OpenAPI document: %w", err)
+func (k Key) isRight() bool { return k.Type != "" }
+
+func CheckKey(name string, raw json.RawMessage, required bool) error {
+	_, err := keyOf(name, Entry(raw), "", required)
+
+	return err
+}
+
+func atKey(name string, err error) error {
+	if err == nil {
+		return nil
 	}
 
-	if err := RefuseASecondDocument(doc); err != nil {
-		return schema{}, fmt.Errorf("reading the OpenAPI document: %w", err)
-	}
-
-	var d document
-	if err := json.Unmarshal(raw, &d); err != nil {
-		return schema{}, fmt.Errorf("parsing the OpenAPI document: %w", err)
-	}
-
-	rawSpec, ok := d.Components.Schemas["Spec"]
-	if !ok {
-		return schema{}, fmt.Errorf("looking up components.schemas.Spec: no Spec schema, nothing decides the config keys")
-	}
-
-	var spec schema
-	if err := Decode(rawSpec, &spec); err != nil {
-		return schema{}, fmt.Errorf("reading the Spec schema: %w", err)
-	}
-
-	for _, name := range spec.Required {
-		if _, ok := spec.Properties[name]; !ok {
-			return schema{}, fmt.Errorf("reading the Spec schema: required names %q, which properties does not declare", name)
-		}
-	}
-
-	return spec, nil
+	return refusal.At(fmt.Errorf("mapping key %q: %w", name, err), name)
 }
 
 func RefuseASecondDocument(doc []byte) error {
@@ -223,48 +253,137 @@ func RefuseASecondDocument(doc []byte) error {
 	return nil
 }
 
-func Decode(raw json.RawMessage, into any) error {
-	known := []string{}
-	fields := reflect.TypeOf(into).Elem()
-
-	for i := range fields.NumField() {
-		known = append(known, fields.Field(i).Tag.Get("json"))
+func DecodeKnownKeys(raw json.RawMessage, into any) error {
+	if err := checkTypesBelow("", raw, reflect.TypeOf(into).Elem()); err != nil {
+		return err
 	}
 
-	sort.Strings(known)
+	return json.Unmarshal(raw, into)
+}
+
+func checkTypesBelow(path string, raw json.RawMessage, wanted reflect.Type) error {
+	if wanted.Kind() == reflect.Pointer {
+		wanted = wanted.Elem()
+	}
+
+	readsItself := reflect.PointerTo(wanted).Implements(reflect.TypeFor[json.Unmarshaler]())
+
+	switch {
+	case !readsItself && wanted.Kind() == reflect.Slice:
+		return checkTypesOfEntries(path, raw, wanted.Elem())
+	case !readsItself && (wanted.Kind() == reflect.Map || wanted.Kind() == reflect.Struct):
+		return checkTypesOfKeys(path, raw, wanted)
+	default:
+		return wrongTypeOf(path, json.Unmarshal(raw, reflect.New(wanted).Interface()), nil, "true or false")
+	}
+}
+
+func checkTypesOfEntries(path string, raw json.RawMessage, wanted reflect.Type) error {
+	var entries []json.RawMessage
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		return wrongTypeOf(path, err, nil, "")
+	}
+
+	mistakes := make([]error, 0, len(entries))
+	for i, entry := range entries {
+		mistakes = append(mistakes, refusal.At(checkTypesBelow(fmt.Sprintf("%s[%d]", path, i), entry, wanted), i))
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func checkTypesOfKeys(path string, raw json.RawMessage, wanted reflect.Type) error {
+	fields := map[string]reflect.Type{}
+	if wanted.Kind() == reflect.Struct {
+		fields = typesOfFields(wanted)
+	}
+
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		return wrongTypeOf(path, err, sortedNames(fields), "")
+	}
+
+	mistakes := []error{}
+
+	for _, name := range sortedNames(entries) {
+		held, isField := fields[name]
+		if wanted.Kind() == reflect.Map {
+			held, isField = wanted.Elem(), true
+		}
+
+		if isField {
+			mistakes = append(mistakes, refusal.At(checkTypesBelow(strings.TrimPrefix(path+"."+name, "."), entries[name], held), name))
+		}
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func typesOfFields(of reflect.Type) map[string]reflect.Type {
+	types := map[string]reflect.Type{}
+
+	for _, field := range reflect.VisibleFields(of) {
+		if name, _, _ := strings.Cut(field.Tag.Get("json"), ","); name != "" {
+			types[name] = field.Type
+		}
+	}
+
+	return types
+}
+
+type Entry json.RawMessage
+
+func (e *Entry) UnmarshalJSON(raw []byte) error {
+	*e = slices.Clone(raw)
+
+	return nil
+}
+
+func (e Entry) Decode(into any) error {
+	if holdsNothing(json.RawMessage(e)) {
+		return errors.New("it has no value")
+	}
+
+	return Decode(json.RawMessage(e), into)
+}
+
+func Decode(raw json.RawMessage, into any) error {
+	types := typesOfFields(reflect.TypeOf(into).Elem())
+	known := sortedNames(types)
 
 	var present map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &present); err != nil {
 		return wrongType("", err, known)
 	}
 
-	for _, name := range sortedNames(present) {
-		if !slices.Contains(known, name) {
-			return fmt.Errorf("unknown key %q, the keys are %s", name, strings.Join(known, ", "))
-		}
-	}
-
-	for i := range fields.NumField() {
-		field := fields.Field(i)
-		name := field.Tag.Get("json")
-
-		if held, given := present[name]; given {
-			if err := checkType(name, held, field.Type); err != nil {
-				return err
-			}
-		}
-	}
+	mistakes := []error{}
 
 	for _, name := range sortedNames(present) {
-		if err := refuseNothing(name, present[name]); err != nil {
-			return err
+		wanted, isKnown := types[name]
+		if !isKnown {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are %s", name, strings.Join(known, ", ")), name))
+
+			continue
 		}
+
+		err := checkType(name, present[name], wanted)
+		if err == nil {
+			err = refuseNothing(name, present[name])
+		}
+
+		mistakes = append(mistakes, refusal.At(err, name))
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return err
 	}
 
 	return json.Unmarshal(raw, into)
 }
 
 func checkType(path string, raw json.RawMessage, wanted reflect.Type) error {
+	mistakes := []error{}
+
 	switch {
 	case wanted.Kind() == reflect.Map:
 		var entries map[string]json.RawMessage
@@ -273,9 +392,7 @@ func checkType(path string, raw json.RawMessage, wanted reflect.Type) error {
 		}
 
 		for _, name := range sortedNames(entries) {
-			if err := checkEntryOf(path+"."+name, entries[name], wanted.Elem()); err != nil {
-				return err
-			}
+			mistakes = append(mistakes, refusal.At(checkEntryOf(path+"."+name, entries[name], wanted.Elem()), name))
 		}
 	case wanted.Kind() == reflect.Slice && wanted != reflect.TypeFor[json.RawMessage]():
 		var entries []json.RawMessage
@@ -284,9 +401,7 @@ func checkType(path string, raw json.RawMessage, wanted reflect.Type) error {
 		}
 
 		for i, entry := range entries {
-			if err := checkEntryOf(fmt.Sprintf("%s[%d]", path, i), entry, wanted.Elem()); err != nil {
-				return err
-			}
+			mistakes = append(mistakes, refusal.At(checkEntryOf(fmt.Sprintf("%s[%d]", path, i), entry, wanted.Elem()), i))
 		}
 	default:
 		if err := json.Unmarshal(raw, reflect.New(wanted).Interface()); err != nil {
@@ -294,11 +409,11 @@ func checkType(path string, raw json.RawMessage, wanted reflect.Type) error {
 		}
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func checkEntryOf(path string, raw json.RawMessage, wanted reflect.Type) error {
-	if wanted.Kind() == reflect.Interface {
+	if wanted.Kind() == reflect.Interface || wanted == reflect.TypeFor[Entry]() {
 		return nil
 	}
 
@@ -335,6 +450,10 @@ func refuseNothing(name string, raw json.RawMessage) error {
 }
 
 func wrongType(path string, err error, known []string) error {
+	return wrongTypeOf(path, err, known, "true")
+}
+
+func wrongTypeOf(path string, err error, known []string, boolean string) error {
 	var wrong *json.UnmarshalTypeError
 	if !errors.As(err, &wrong) {
 		return err
@@ -353,7 +472,7 @@ func wrongType(path string, err error, known []string) error {
 	}
 
 	taken := map[reflect.Kind]string{
-		reflect.Bool: "true", reflect.Int: "a whole number", reflect.Slice: "a list",
+		reflect.Bool: boolean, reflect.Int: "a whole number", reflect.Int64: "a whole number", reflect.Slice: "a list",
 	}[wrong.Type.Kind()]
 
 	switch {
@@ -379,18 +498,22 @@ func sortedNames[T any](from map[string]T) []string {
 	return names
 }
 
-func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (Key, error) {
+func keyOf(name string, declared Entry, binaryName string, required bool) (Key, error) {
 	var p property
-	if err := Decode(raw, &p); err != nil {
+	if err := declared.Decode(&p); err != nil {
+		return Key{}, err
+	}
+
+	if err := CheckType(p.Type); err != nil {
 		return Key{}, err
 	}
 
 	if p.XEnv != "" && !variableName.MatchString(p.XEnv) {
-		return Key{}, fmt.Errorf("x-env %q is no name of an environment variable, use letters, digits and underscores", p.XEnv)
+		return Key{}, refusal.At(fmt.Errorf("x-env %q is no name of an environment variable, use letters, digits and underscores", p.XEnv), "x-env")
 	}
 
 	if p.XFlag != "" && !flagName.MatchString(p.XFlag) {
-		return Key{}, fmt.Errorf("x-flag %q is no name of a flag, use letters, digits and dashes", p.XFlag)
+		return Key{}, refusal.At(fmt.Errorf("x-flag %q is no name of a flag, use letters, digits and dashes", p.XFlag), "x-flag")
 	}
 
 	shortest := 0
@@ -407,13 +530,17 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 		}
 
 		if shortest < shortestSecret {
-			return Key{}, fmt.Errorf("minLength %d is too short, a config secret has at least %d characters", shortest, shortestSecret)
+			return Key{}, refusal.At(fmt.Errorf("minLength %d is too short, a config secret has at least %d characters", shortest, shortestSecret), "minLength")
 		}
 	}
 
 	t, err := keyType(p)
 	if err != nil {
 		return Key{}, err
+	}
+
+	if err := checkListenProtocol(p); err != nil {
+		return Key{}, refusal.At(err, "x-listen-protocol")
 	}
 
 	if t != TypeString && !required && p.Default == nil {
@@ -438,6 +565,8 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 		Commands:   p.XCommands,
 		ArgumentOf: p.XArgumentOf,
 		General:    p.XGeneral,
+
+		ListenProtocol: p.XListenProtocol,
 	}
 
 	if key.Flag == "" {
@@ -451,22 +580,45 @@ func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (
 	if p.XRequiredWhen != nil {
 		key.RequiredWhen = &Condition{}
 		if err := Decode(p.XRequiredWhen, key.RequiredWhen); err != nil {
-			return Key{}, fmt.Errorf("reading x-required-when: %w", err)
+			return Key{}, refusal.At(fmt.Errorf("reading x-required-when: %w", err), "x-required-when")
 		}
 	}
 
 	if t == TypeEnum {
 		if key.Values, err = enumValues(p.Enum); err != nil {
-			return Key{}, err
+			return Key{}, refusal.At(err, "enum")
 		}
 	}
 
-	return withDefault(key, p.Default)
+	key, err = withDefault(key, p.Default)
+
+	return key, refusal.At(err, "default")
+}
+
+func checkListenProtocol(p property) error {
+	switch {
+	case p.XListenProtocol == "":
+		return nil
+	case p.Type != "string" || p.Enum != nil || p.Format != "" || p.XSecret:
+		return fmt.Errorf("x-listen-protocol needs type: string without enum, without format and without x-secret, an address is a plain text such as 0.0.0.0:7777")
+	case p.XListenProtocol != cellmanifest.ProtocolTCP && p.XListenProtocol != cellmanifest.ProtocolUDP:
+		return fmt.Errorf("x-listen-protocol %q is no protocol, the protocols are %s and %s", p.XListenProtocol, cellmanifest.ProtocolTCP, cellmanifest.ProtocolUDP)
+	default:
+		return nil
+	}
+}
+
+func CheckType(kind string) error {
+	if !slices.Contains([]string{"string", "integer", "boolean", "array", "object"}, kind) {
+		return refusal.At(fmt.Errorf("type %q is not a config type; string, integer, boolean, array or object", kind), "type")
+	}
+
+	return nil
 }
 
 func CheckSecret(kind, format string, enum []any) error {
 	if kind != "string" || format != "" || enum != nil {
-		return fmt.Errorf("x-secret needs type: string without enum and without format, a config secret is a text that nobody can guess")
+		return refusal.At(fmt.Errorf("x-secret needs type: string without enum and without format, a config secret is a text that nobody can guess"), "x-secret")
 	}
 
 	return nil
@@ -485,7 +637,7 @@ func keyType(p property) (Type, error) {
 		{"additionalProperties", p.AdditionalProperties != nil, "object"},
 	} {
 		if misplaced.present && p.Type != misplaced.on {
-			return "", fmt.Errorf("%s generates nothing on a key of type %q", misplaced.key, p.Type)
+			return "", refusal.At(fmt.Errorf("%s generates nothing on a key of type %q", misplaced.key, p.Type), misplaced.key)
 		}
 	}
 
@@ -497,11 +649,9 @@ func keyType(p property) (Type, error) {
 	case "boolean":
 		return TypeBool, nil
 	case "array":
-		return TypeList, checkEntry(p.Items, "a list needs the key items with type: string below", "a list holds strings only, its items have")
-	case "object":
-		return TypeMap, checkEntry(p.AdditionalProperties, "a map needs the key additionalProperties with type: string below", "a map holds strings only, its entries have")
+		return TypeList, refusal.At(checkEntry(p.Items, "a list needs the key items with type: string below", "a list holds strings only, its items have"), "items")
 	default:
-		return "", fmt.Errorf("type %q is not a config type; string, integer, boolean, array or object", p.Type)
+		return TypeMap, refusal.At(checkEntry(p.AdditionalProperties, "a map needs the key additionalProperties with type: string below", "a map holds strings only, its entries have"), "additionalProperties")
 	}
 }
 
@@ -520,7 +670,7 @@ func stringType(p property) (Type, error) {
 	case p.Format == "" || p.Format == formatConfigFile:
 		return TypeString, nil
 	default:
-		return "", fmt.Errorf("format %q generates nothing, the formats are %s, %s", p.Format, formatConfigFile, formatDuration)
+		return "", refusal.At(fmt.Errorf("format %q generates nothing, the formats are %s, %s", p.Format, formatConfigFile, formatDuration), "format")
 	}
 }
 
@@ -535,7 +685,7 @@ func checkEntry(raw json.RawMessage, missing, wrong string) error {
 	}
 
 	if e.Type != "string" {
-		return fmt.Errorf("%s the type %q", wrong, e.Type)
+		return refusal.At(fmt.Errorf("%s the type %q", wrong, e.Type), "type")
 	}
 
 	return nil
@@ -646,6 +796,10 @@ func defaultString(v any) (string, error) {
 	case bool:
 		return fmt.Sprintf("%t", d), nil
 	case float64:
+		if math.Abs(d) >= firstInexactNumber {
+			return "", fmt.Errorf("default %.0f can lose a digit, a whole number from 2^53 on needs quotes", d)
+		}
+
 		if d != float64(int64(d)) {
 			return "", fmt.Errorf("default %v is not an integer", d)
 		}
@@ -706,10 +860,22 @@ func checkAmong(key Key, earlier, all []Key) error {
 		}
 	}
 
+	if err := checkReferences(key, all); err != nil {
+		return refusal.At(err, "default")
+	}
+
+	return refusal.At(checkCondition(key, all), "x-required-when")
+}
+
+func checkReferences(key Key, all []Key) error {
 	for _, name := range key.References() {
 		named, ok := find(all, name)
 		if !ok {
 			return fmt.Errorf("default %q names %q, which the Spec schema does not declare", key.Default, name)
+		}
+
+		if !named.isRight() {
+			continue
 		}
 
 		if named.Type != TypeString {
@@ -721,7 +887,7 @@ func checkAmong(key Key, earlier, all []Key) error {
 		}
 	}
 
-	return checkCondition(key, all)
+	return nil
 }
 
 func checkCondition(key Key, all []Key) error {
@@ -737,6 +903,10 @@ func checkCondition(key Key, all []Key) error {
 	choice, ok := find(all, when.Key)
 	if !ok {
 		return fmt.Errorf("x-required-when names %q, which the Spec schema does not declare", when.Key)
+	}
+
+	if !choice.isRight() {
+		return nil
 	}
 
 	if choice.RequiredWhen != nil {
@@ -802,7 +972,7 @@ func resolve(b Binary) (Binary, error) {
 		}
 
 		if slices.Contains(path, name) {
-			return fmt.Errorf("ordering the keys: %s", strings.Join(append(path, name), " needs "))
+			return refusal.At(fmt.Errorf("ordering the keys: %s", strings.Join(append(path, name), " needs ")), name)
 		}
 
 		key, _ := find(b.Config, name)

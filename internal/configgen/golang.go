@@ -21,33 +21,21 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 func emitGo(pkg string, b Binary) (File, error) {
-	if err := refuseRustOnly(LangGo, b); err != nil {
+	if err := refuseCommands(LangGo, b); err != nil {
 		return File{}, err
 	}
 
-	needStrconv, needTime := false, false
+	view := viewOf(b, "//")
+	view["Package"] = pkg
+	view["NeedStrconv"] = b.holds(func(k Key) bool { return k.Type == TypeInt || k.Type == TypeBool })
+	view["NeedTime"] = b.holds(func(k Key) bool { return k.Type == TypeDuration })
 
-	for _, k := range b.Config {
-		switch k.Type {
-		case TypeInt, TypeBool:
-			needStrconv = true
-		case TypeDuration:
-			needTime = true
-		}
-	}
-
-	file, err := render(goTmpl, "zz_generated.config.go", map[string]any{
-		"Header":      header("//"),
-		"Package":     pkg,
-		"Binary":      b,
-		"NeedStrconv": needStrconv,
-		"NeedTime":    needTime,
-		"Secrets":     b.Secrets(),
-	})
+	file, err := render(goTmpl, "zz_generated.config.go", view)
 	if err != nil {
 		return File{}, err
 	}
@@ -62,9 +50,52 @@ func emitGo(pkg string, b Binary) (File, error) {
 	return file, nil
 }
 
+func goDefault(k Key) string {
+	parts := []string{}
+
+	for _, part := range k.DefaultParts() {
+		if part.Key != "" {
+			parts = append(parts, "c."+rustname.Pascal(part.Key))
+
+			continue
+		}
+
+		parts = append(parts, Quote(part.Text))
+	}
+
+	return strings.Join(parts, " + ")
+}
+
+func goEntries(k Key) string {
+	if k.Type == TypeList {
+		return "[]string{" + quoted(k.DefaultList, ", ") + "}"
+	}
+
+	entries := []string{}
+	for _, name := range sortedNames(k.DefaultMap) {
+		entries = append(entries, Quote(name)+": "+Quote(k.DefaultMap[name]))
+	}
+
+	return "map[string]string{" + strings.Join(entries, ", ") + "}"
+}
+
 var goFuncs = template.FuncMap{
-	"pascal": rustname.Pascal,
-	"quote":  Quote,
+	"pascal":  rustname.Pascal,
+	"camel":   surface.Camel,
+	"quote":   Quote,
+	"quoted":  quoted,
+	"entry":   fileEntry,
+	"sources": sources,
+	"default": goDefault,
+	"holds": func(k Key) string {
+		return "c." + rustname.Pascal(k.RequiredWhen.Key) + " == " + Quote(k.RequiredWhen.Equals)
+	},
+	"defaultentries": goEntries,
+	"names":          fileNames,
+	"texts":          textKeys,
+	"parser": func(k Key) string {
+		return map[Type]string{TypeInt: "strconv.Atoi", TypeBool: "strconv.ParseBool", TypeDuration: "time.ParseDuration"}[k.Type]
+	},
 	"flags": func(keys []Key) string {
 		flags := make([]string, 0, len(keys))
 		for _, key := range keys {
@@ -83,6 +114,10 @@ var goFuncs = template.FuncMap{
 			return "bool"
 		case TypeDuration:
 			return "time.Duration"
+		case TypeList:
+			return "[]string"
+		case TypeMap:
+			return "map[string]string"
 		default:
 			return "string"
 		}
@@ -93,10 +128,23 @@ var goTmpl = template.Must(template.New("go").Funcs(goFuncs).Parse(`{{.Header}}
 package {{.Package}}
 
 import (
+{{- if .File}}
+	"bytes"
+{{- end}}
 	"encoding/json"
+{{- if .File}}
+	"errors"
+{{- end}}
 	"fmt"
+{{- if .File}}
+	"io"
+	"io/fs"
+{{- end}}
 {{- if .Binary.Config}}
 	"os"
+{{- end}}
+{{- if .Repeats}}
+	"slices"
 {{- end}}
 {{- if .NeedStrconv}}
 	"strconv"
@@ -107,6 +155,10 @@ import (
 {{- end}}
 {{- if .Secrets}}
 	"unicode/utf8"
+{{- end}}
+{{- if .File}}
+
+	"gopkg.in/yaml.v3"
 {{- end}}
 )
 
@@ -138,9 +190,12 @@ func (c {{pascal .Name}}Config) Format(f fmt.State, _ rune) {
 
 // Load{{pascal .Name}}Config resolves config for {{.Name}}.
 //
-// Precedence is flag then env then default.
+// Precedence is flag then env then {{if $.File}}config file then {{end}}default.
 func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 	var c {{pascal .Name}}Config
+{{- if $.InFile}}
+	var file {{camel .Name}}File
+{{- end}}
 
 	{{if .Config}}flags{{else}}_{{end}}, err := parseFlags(args, map[string]bool{
 {{- range .Config}}{{if .Flag}}
@@ -150,13 +205,40 @@ func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 	if err != nil {
 		return c, fmt.Errorf("parsing flags: %w", err)
 	}
-{{range .Config}}
+{{range .Resolved}}
 	// {{.Name}}
 	{
+{{- if .Repeats}}
+		entries, ok, err := readEntries({{quote .Name}}, {{quote .Flag}}, {{quote .Env}}, flags)
+		if err != nil {
+			return c, err
+		}
+{{- if eq .Type "map"}}
+		if ok {
+			c.{{pascal .Name}}, err = parseMap({{quote .Name}}, entries)
+			if err != nil {
+				return c, fmt.Errorf("reading {{.Name}} from %s: %w", placeOf(flags, {{quote .Flag}}, {{quote .Env}}), err)
+			}
+		}
+{{- else}}
+		c.{{pascal .Name}} = entries
+{{- end}}
+{{- if .InFile}}
+		if !ok {
+			c.{{pascal .Name}}, ok = file.{{.Type}}s[{{quote (entry .)}}]
+		}
+{{- end}}
+		if !ok {
+{{- template "missing" .}}
+{{- if not .Required}}
+			c.{{pascal .Name}} = {{defaultentries .}}
+{{- end}}
+		}
+{{- else}}
 		raw, ok := "", false
 {{- if .Flag}}
 		if v, found := flags[{{quote .Flag}}]; found {
-			raw, ok = v, true
+			raw, ok = v{{if $.Repeats}}[len(v)-1]{{end}}, true
 		}
 {{- end}}
 {{- if .Env}}
@@ -166,11 +248,34 @@ func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 			}
 		}
 {{- end}}
+{{- if .RefusesNothing}}
+		if ok && raw == "" {
+			return c, fmt.Errorf("reading {{.Name}} from %s: the value is empty", placeOf(flags, {{quote .Flag}}, {{quote .Env}}))
+		}
+{{- end}}
+{{- if .InFile}}
 		if !ok {
-{{- if .Required}}
-			return c, fmt.Errorf("resolving {{.Name}}: %w", ErrMissingRequired)
-{{- else}}
-			raw = {{quote .Default}}
+			raw, ok = file.texts[{{quote (entry .)}}]
+		}
+{{- end}}
+{{- if and .Secret .RequiredWhen}}
+		if ok && raw == "" && {{holds .}} {
+			return c, fmt.Errorf("resolving %s: the secret is empty", {{quote .Waits}})
+		}
+{{- end}}
+{{- if .ConfigFile}}
+		named := ok
+{{- if .Hidden}}
+		place := {{quote .Default}}
+		if named {
+			place = "from " + placeOf(flags, {{quote .Flag}}, {{quote .Env}})
+		}
+{{- end}}
+{{- end}}
+		if !ok {
+{{- template "missing" .}}
+{{- if not .Required}}
+			raw = {{default .}}
 {{- end}}
 		}
 {{- if and .Secret .Required}}
@@ -201,8 +306,22 @@ func Load{{pascal .Name}}Config(args []string) ({{pascal .Name}}Config, error) {
 			return c, {{if .Hidden}}fmt.Errorf("parsing {{.Name}} hidden as duration"){{else}}fmt.Errorf("parsing {{.Name}} %q as duration: %w", raw, err){{end}}
 		}
 		c.{{pascal .Name}} = d
+{{- else if eq .Type "enum"}}
+		choice, err := parseChoice({{quote .Name}}, raw, {{quoted .Values ", "}})
+		if err != nil {
+			return c, fmt.Errorf("reading {{.Name}} from %s: %w", placeOf(flags, {{quote .Flag}}, {{quote .Env}}), err)
+		}
+		c.{{pascal .Name}} = choice
 {{- else}}
 		c.{{pascal .Name}} = raw
+{{- end}}
+{{- if .ConfigFile}}
+
+		{{if $.InFile}}file{{else}}_{{end}}, err = read{{pascal $.Binary.Name}}File(raw, named{{if .Hidden}}, place{{end}})
+		if err != nil {
+			return c, err
+		}
+{{- end}}
 {{- end}}
 	}
 {{end}}
@@ -227,12 +346,94 @@ func (c {{pascal .Name}}Config) JSON() (string, error) {
 	return string(b), nil
 }
 {{end}}
+{{- if .File}}{{template "file" .}}{{end}}
+{{- if .Places}}
+func placeOf(flags map[string]{{if .Repeats}}[]{{end}}string, flag, variable string) string {
+	if _, found := flags[flag]; found {
+		return "--" + flag
+	}
+
+	return variable
+}
+{{end}}
+{{- if .Choices}}
+func parseChoice(name, raw string, values ...string) (string, error) {
+	lower := func(text string) string {
+		return strings.Map(func(r rune) rune {
+			if 'A' <= r && r <= 'Z' {
+				return r - 'A' + 'a'
+			}
+
+			return r
+		}, text)
+	}
+
+	for _, value := range values {
+		if lower(value) == lower(raw) {
+			return value, nil
+		}
+	}
+
+	return "", fmt.Errorf("parsing %s {{if .Secrets}}hidden{{else}}%q{{end}}: the values are %s", name, {{if not .Secrets}}raw, {{end}}strings.Join(values, ", "))
+}
+{{end}}
+{{- if .Repeats}}
+func readEntries(name, flag, variable string, flags map[string][]string) ([]string, bool, error) {
+	entries, found := flags[flag]
+	place := "of a repeated flag"
+
+	if !found {
+		raw, set := os.LookupEnv(variable)
+		if !set {
+			return nil, false, nil
+		}
+
+		entries, place = strings.Split(raw, ","), "between two commas"
+	}
+
+	if len(entries) == 1 && entries[0] == "" {
+		return []string{}, true, nil
+	}
+
+	if slices.Contains(entries, "") {
+		return nil, false, fmt.Errorf("reading %s from %s: parsing %s {{if .Secrets}}hidden as list{{else}}%q{{end}}: an entry %s is empty", name, placeOf(flags, flag, variable), name, {{if not .Secrets}}strings.Join(entries, ","), {{end}}place)
+	}
+
+	return entries, true, nil
+}
+{{end}}
+{{- if .Maps}}
+func parseMap(name string, entries []string) (map[string]string, error) {
+	out := map[string]string{}
+
+	for _, entry := range entries {
+		key, value, written := strings.Cut(entry, "=")
+{{- if .Secrets}}
+		if _, taken := out[key]; taken || !written {
+			return nil, fmt.Errorf("parsing %s hidden as map", name)
+		}
+{{- else}}
+		if !written {
+			return nil, fmt.Errorf("parsing %s %q: an entry is written as name=value", name, entry)
+		}
+
+		if _, taken := out[key]; taken {
+			return nil, fmt.Errorf("parsing %s %q: the name %q appears twice", name, entry, key)
+		}
+{{- end}}
+
+		out[key] = value
+	}
+
+	return out, nil
+}
+{{end}}
 // parseFlags reads --key=value and --key value and bare --flag for bools.
 //
 // It rejects anything the spec does not declare. A silently ignored flag is
 // worse than an error because the operator thinks the value took effect.
-func parseFlags(args []string, known map[string]bool) (map[string]string, error) {
-	out := map[string]string{}
+func parseFlags(args []string, known map[string]bool) (map[string]{{if .Repeats}}[]{{end}}string, error) {
+	out := map[string]{{if .Repeats}}[]{{end}}string{}
 
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -253,12 +454,12 @@ func parseFlags(args []string, known map[string]bool) (map[string]string, error)
 
 		switch {
 		case hasEq:
-			out[name] = value
+			out[name] = {{if .Repeats}}append(out[name], value){{else}}value{{end}}
 		case isBool:
-			out[name] = "true"
+			out[name] = {{if .Repeats}}append(out[name], "true"){{else}}"true"{{end}}
 		case i+1 < len(args):
 			i++
-			out[name] = args[i]
+			out[name] = {{if .Repeats}}append(out[name], args[i]){{else}}args[i]{{end}}
 		default:
 			return nil, fmt.Errorf("reading flag %q: missing value", name)
 		}
@@ -266,4 +467,249 @@ func parseFlags(args []string, known map[string]bool) (map[string]string, error)
 
 	return out, nil
 }
+{{- define "missing"}}
+{{- if .Required}}
+			return c, fmt.Errorf("resolving {{.Name}}: %w", ErrMissingRequired)
+{{- else if .RequiredWhen}}
+			if {{holds .}} {
+				return c, fmt.Errorf("resolving %s: set it with {{sources .}}: %w", {{quote .Waits}}, ErrMissingRequired)
+			}
+{{end}}
+{{- end}}
+{{- define "file"}}
+type {{camel .Binary.Name}}File struct {
+	texts map[string]string
+	lists map[string][]string
+	maps  map[string]map[string]string
+}
+
+func read{{pascal .Binary.Name}}File(path string, named bool{{if .Secrets}}, place string{{end}}) ({{camel .Binary.Name}}File, error) {
+	file := {{camel .Binary.Name}}File{texts: map[string]string{}, lists: map[string][]string{}, maps: map[string]map[string]string{}}
+	if path == "" {
+		return file, nil
+	}
+
+	refuse := func(cause string) error {
+		return fmt.Errorf("reading config file {{if .Secrets}}%s{{else}}%q{{end}}: %s", {{if .Secrets}}place{{else}}path{{end}}, cause)
+	}
+
+{{- if .Secrets}}
+
+	const hidden = {{quote (printf "the text is hidden, because the file can hold %s" (names .Secrets))}}
+
+	at := func(node *yaml.Node, _ string) error {
+		return refuse(fmt.Sprintf("line %d column %d: %s", node.Line, node.Column, hidden))
+	}
+{{- else}}
+
+	at := func(node *yaml.Node, cause string) error {
+		return refuse(fmt.Sprintf("line %d column %d: %s", node.Line, node.Column, cause))
+	}
+{{- end}}
+
+	body, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) && !named {
+		return file, nil
+	}
+
+	if err != nil {
+		var failed *fs.PathError
+		if errors.As(err, &failed) {
+			err = failed.Err
+		}
+
+		return file, refuse(err.Error())
+	}
+
+	var document, second yaml.Node
+
+	decoder := yaml.NewDecoder(bytes.NewReader(body))
+
+	err = decoder.Decode(&document)
+	if errors.Is(err, io.EOF) {
+		return file, nil
+	}
+
+	if err != nil {
+{{- if .Secrets}}
+		if text, numbered := strings.CutPrefix(err.Error(), "yaml: line "); numbered {
+			line, _, _ := strings.Cut(text, ":")
+
+			return file, refuse("line " + line + ": " + hidden)
+		}
+
+		return file, refuse(hidden)
+{{- else}}
+		return file, refuse(err.Error())
+{{- end}}
+	}
+
+	if err := decoder.Decode(&second); !errors.Is(err, io.EOF) {
+		return file, refuse("the file holds a second document after ---, one file is one document")
+	}
+
+	names, nodes, err := readMap(document.Content[0], at)
+	if err != nil {
+		return file, err
+	}
+
+	for i, name := range names {
+		switch name {
+{{- range .Outside}}
+		case {{quote (entry .)}}:
+			return file, refuse("entry \"{{entry .}}\": the path of this file depends on it, set it with {{sources .}}")
+{{- end}}
+{{- range .InFile}}
+{{- if eq .Type "list"}}
+		case {{quote (entry .)}}:
+			file.lists[name], err = readList(nodes[2*i+1], at)
+{{- else if eq .Type "map"}}
+		case {{quote (entry .)}}:
+			file.maps[name], err = readTexts(nodes[2*i+1], at)
+{{- end}}
+{{- end}}
+{{- with texts .InFile}}
+		case {{.}}:
+			file.texts[name], err = readText(nodes[2*i+1], at)
+{{- end}}
+		default:
+{{- if .Secrets}}
+			return file, refuse(fmt.Sprintf("line %d column %d: the name of an unknown entry is hidden, because the file can hold %s: the entries are %s", nodes[2*i].Line, nodes[2*i].Column,{{quote (names .Secrets)}}, {{quote (names .InFile)}}))
+{{- else}}
+			return file, at(nodes[2*i], fmt.Sprintf("unknown entry %q, the entries are %s", name, {{quote (names .InFile)}}))
+{{- end}}
+		}
+{{- if .InFile}}
+
+		if err != nil {
+			return file, err
+		}
+{{- end}}
+	}
+{{range .InFile}}
+{{- if .Filled}}
+	if raw, ok := file.texts[{{quote (entry .)}}]; ok && raw == "" {
+		return file, refuse("entry \"{{entry .}}\": the value is empty")
+	}
+{{end}}
+{{- if .Secret}}
+	if raw := file.texts[{{quote (entry .)}}]; raw != "" && utf8.RuneCountInString(raw) < {{.Shortest}} {
+		return file, refuse("entry \"{{entry .}}\": {{.TooShort}}")
+	}
+{{end}}
+{{- if eq .Type "enum"}}
+	if raw, ok := file.texts[{{quote (entry .)}}]; ok {
+		if _, err := parseChoice({{quote .Name}}, raw, {{quoted .Values ", "}}); err != nil {
+			return file, refuse("entry \"{{entry .}}\": " + err.Error())
+		}
+	}
+{{else if parser .}}
+	if raw, ok := file.texts[{{quote (entry .)}}]; ok {
+		if _, err := {{parser .}}(raw); err != nil {
+			return file, refuse({{if .Hidden}}"entry \"{{entry .}}\": parsing {{.Name}} hidden as {{.Type}}"{{else if eq .Type "int"}}fmt.Sprintf("entry \"{{entry .}}\": parsing %q as int", raw){{else}}fmt.Sprintf("entry \"{{entry .}}\": parsing {{.Type}} %q", raw){{end}})
+		}
+	}
+{{end}}
+{{- end}}
+	return file, nil
+}
+
+func readMap(node *yaml.Node, at func(*yaml.Node, string) error) ([]string, []*yaml.Node, error) {
+	held := node
+	if node.Kind == yaml.AliasNode {
+		held = node.Alias
+	}
+
+	if held.Kind != yaml.MappingNode {
+		return nil, nil, at(node, "a map belongs here")
+	}
+
+	names := []string{}
+
+	for i := 0; i < len(held.Content); i += 2 {
+		if held.Content[i].Tag == "!!merge" {
+			return nil, nil, at(held.Content[i], "the loader reads no merge key")
+		}
+
+		name, err := readText(held.Content[i], at)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		for _, earlier := range names {
+			if earlier == name {
+				return nil, nil, at(held.Content[i], fmt.Sprintf("the name %q appears twice", name))
+			}
+		}
+
+		names = append(names, name)
+	}
+
+	return names, held.Content, nil
+}
+
+func readText(node *yaml.Node, at func(*yaml.Node, string) error) (string, error) {
+	held := node
+	if node.Kind == yaml.AliasNode {
+		held = node.Alias
+	}
+
+	switch {
+	case held.Kind != yaml.ScalarNode:
+		return "", at(node, "a text belongs here")
+	case held.Style&yaml.TaggedStyle != 0 && held.Tag != "!!str":
+		return "", at(node, "the loader reads no YAML tag")
+	case held.Tag == "!!null":
+		return "", at(node, "the value is missing")
+	default:
+		return held.Value, nil
+	}
+}
+{{- if .Lists}}
+
+func readList(node *yaml.Node, at func(*yaml.Node, string) error) ([]string, error) {
+	held := node
+	if node.Kind == yaml.AliasNode {
+		held = node.Alias
+	}
+
+	if held.Kind != yaml.SequenceNode {
+		return nil, at(node, "a list belongs here")
+	}
+
+	texts := []string{}
+
+	for _, entry := range held.Content {
+		text, err := readText(entry, at)
+		if err != nil {
+			return nil, err
+		}
+
+		texts = append(texts, text)
+	}
+
+	return texts, nil
+}
+{{- end}}
+{{- if .Maps}}
+
+func readTexts(node *yaml.Node, at func(*yaml.Node, string) error) (map[string]string, error) {
+	names, nodes, err := readMap(node, at)
+	if err != nil {
+		return nil, err
+	}
+
+	texts := map[string]string{}
+
+	for i, name := range names {
+		texts[name], err = readText(nodes[2*i+1], at)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return texts, nil
+}
+{{- end}}
+{{end}}
 `))

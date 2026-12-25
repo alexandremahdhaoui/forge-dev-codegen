@@ -15,57 +15,68 @@
 package main
 
 import (
-	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cellreads"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorsrust"
 )
 
 func NewHandlers() Handlers {
-	return Handlers{
-		Generate: func(_ context.Context, input GenerateInput) (*GenerateOutput, error) {
-			if err := spectext.RefuseDirectionChange(input); err != nil {
-				return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
-			}
-
-			if input.Kind != "vectors" {
-				return nil, fmt.Errorf("emitting %q: vectors-rust fills the vectors cell only", input.Kind)
-			}
-
-			if input.Language != "" && input.Language != "rust" {
-				return nil, fmt.Errorf("emitting for %q: vectors-rust generates rust only", input.Language)
-			}
-
-			file, err := generate(input)
-			if err != nil {
-				return nil, fmt.Errorf("emitting the tests of %q: %w", input.Name, err)
-			}
-
-			reads, err := cellreads.OfTests(input.SrcDir)
-			if err != nil {
-				return nil, fmt.Errorf("emitting the tests of %q: %w", input.Name, err)
-			}
-
-			return &GenerateOutput{Files: []GeneratedFile{{Path: file.Path, Content: file.Content}}, Reads: reads}, nil
-		},
-	}
+	return Handlers{Generate: refusal.Handler(refusal.Wiring, generate, func(refusals []Refusal) *GenerateOutput {
+		return &GenerateOutput{Refusals: refusals, Reads: []string{}}
+	})}
 }
 
-func generate(input GenerateInput) (vectorsrust.File, error) {
+func generate(input GenerateInput) (*GenerateOutput, error) {
+	if err := spectext.RefuseDirectionChange(input); err != nil {
+		return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
+	}
+
+	if input.Kind != "vectors" {
+		return nil, refusal.In(refusal.Config, fmt.Errorf("emitting %q: vectors-rust fills the vectors cell only", input.Kind), "kind")
+	}
+
+	if input.Language != "" && input.Language != "rust" {
+		return nil, refusal.In(refusal.Config, fmt.Errorf("emitting for %q: vectors-rust generates rust only", input.Language), "language")
+	}
+
+	file, err := testsOf(input)
+	if err != nil {
+		return nil, fmt.Errorf("emitting the tests of %q: %w", input.Name, err)
+	}
+
+	reads, err := cellreads.OfTests(input.SrcDir)
+	if err != nil {
+		return nil, fmt.Errorf("emitting the tests of %q: %w", input.Name, err)
+	}
+
+	return &GenerateOutput{Files: []GeneratedFile{{Path: file.Path, Content: file.Content}}, Reads: reads}, nil
+}
+
+func testsOf(input GenerateInput) (vectorsrust.File, error) {
 	if input.WiringSpec == "" {
 		return vectorsrust.File{}, fmt.Errorf("wiring.specPath names no file, it names the vectors of a service or the cases of a command line tool")
 	}
 
-	if input.OpenapiSpec != "" || input.ProtoSpec != "" {
-		return vectorsrust.File{}, fmt.Errorf("openapi and proto have no meaning here, each driver names its own document")
+	mistakes := []error{}
+
+	for _, document := range []struct{ key, text string }{{"openapi", input.OpenapiSpec}, {"proto", input.ProtoSpec}} {
+		if document.text != "" {
+			mistakes = append(mistakes, refusal.In(refusal.Config, fmt.Errorf("openapi and proto have no meaning here, each driver names its own document"), document.key))
+		}
 	}
 
 	for _, key := range slices.Sorted(maps.Keys(input.Layout)) {
-		return vectorsrust.File{}, fmt.Errorf("layout.%s has no meaning here, the drivers in src/driver say everything", key)
+		mistakes = append(mistakes, refusal.In(refusal.Config, fmt.Errorf("layout.%s has no meaning here, the drivers in src/driver say everything", key), "layout", key))
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return vectorsrust.File{}, err
 	}
 
 	document := []byte(input.WiringSpec)

@@ -73,6 +73,47 @@ func refuses(t *testing.T, content string, cases map[string]refusal) {
 	}
 }
 
+func TestARuleOfASchemaThatTheEngineDoesNotCheckIsRefusedByName(t *testing.T) {
+	const (
+		id     = player + " id"
+		level  = player + " level"
+		known  = ", the engine checks byte, date, date-time and uuid on a string, int32 and int64 on an integer and double on a number"
+		ignore = ", and the engine neither checks this key nor ignores it"
+	)
+
+	refuses(t, document(t, "players"), map[string]refusal{
+		"an unknown format":                   {id, "type: string\nformat: email", `reading components.schemas.Player.properties.id: format is "email" on a string` + known},
+		"a format of another type":            {level, "type: integer\nformat: uuid", `reading components.schemas.Player.properties.level: format is "uuid" on an integer` + known},
+		"a format without a type":             {id, "format: uuid", `reading components.schemas.Player.properties.id: format is "uuid" without a type` + known},
+		"an unknown format of a parameter":    {tag, "type: string\nformat: ipv4", `reading paths./players/{tag}.put.parameters.0.schema: format is "ipv4" on a string` + known},
+		"an unknown format in an unnamed one": {castle, "type: object\nproperties:\n  mail:\n    type: string\n    format: email", `reading components.schemas.Player.properties.castle.properties.mail: format is "email" on a string` + known},
+		"an unknown format in a choice":       {castle, "anyOf:\n  - type: string\n    format: email", `reading components.schemas.Player.properties.castle.anyOf.0: format is "email" on a string` + known},
+		"an unknown format in a list":         {player + " friends items format", "email", `reading components.schemas.Player.properties.friends.items: format is "email" on a string` + known},
+		"an unknown format in a map":          {player + " badges additionalProperties format", "time", `reading components.schemas.Player.properties.badges.additionalProperties: format is "time" on a string` + known},
+		"the length of a list":                {player + " friends maxItems", "3", `reading components.schemas.Player.properties.friends: the schema holds maxItems` + ignore},
+		"an unknown key in a choice":          {castle, "type: string\nallOf:\n  - maxItems: 3", `reading components.schemas.Player.properties.castle.allOf.0: the schema holds maxItems` + ignore},
+		"an unknown key in a shared one":      {"components parameters", "Page:\n  name: page\n  in: query\n  schema:\n    type: integer\n    default: 3", `reading components.parameters.Page.schema: the schema holds default` + ignore},
+		"a minimum with a fraction":           {level + " minimum", "1.5", `key "properties.level.minimum" holds a number, it takes a whole number`},
+		"a minimum in quotes":                 {level + " minimum", `"3"`, `key "properties.level.minimum" holds a text, it takes a whole number`},
+		"a misspelled rule":                   {id + " maxlength", "3", `reading components.schemas.Player.properties.id: the schema holds maxlength` + ignore},
+		"a minimum of a text":                 {id + " minimum", "3", `reading property "id" of schema "Player": minimum is declared on a property of type string, a minimum bounds an integer property only`},
+		"a maximum of a number":               {player + " scores additionalProperties maximum", "3", `maximum is declared on a property of type number, a maximum bounds an integer property only`},
+		"a minimum above the maximum":         {level, "type: integer\nminimum: 3\nmaximum: 2", `reading property "level" of schema "Player": minimum 3 is above maximum 2, no value fits`},
+		"a minimum above int32":               {level + " minimum", "2147483648", `reading property "level" of schema "Player": minimum 2147483648 is above maximum 2147483647, no value fits`},
+		"a format in an unnamed object":       {castle, "type: object\nproperties:\n  id:\n    type: string\n    format: uuid", `reading PUT /players/{tag}: the request body property "castle" declares format` + unnamed},
+		"a format beside a type":              {castle, "type: string\nallOf:\n  - type: string\n    format: uuid", `reading PUT /players/{tag}: the request body property "castle" declares format` + beside},
+		"a format of a parameter in a choice": {lang, "type: string\noneOf:\n  - type: string\n    format: uuid", `reading PUT /players/{tag}: query parameter "lang" declares format` + beside},
+	})
+}
+
+func TestAnAnnotationOfASchemaIsAccepted(t *testing.T) {
+	described := changed(t, document(t, "players"), player+" id", "type: string\nformat: uuid\ntitle: Id\ndescription: The id\nexample: a\nexamples:\n  - a\ndeprecated: true\nx-order: 1")
+
+	if _, err := restrust.Parse([]byte(described)); err != nil {
+		t.Fatalf("an annotation was refused: %v", err)
+	}
+}
+
 func TestABoundThatNobodyCanCheckIsRefusedByName(t *testing.T) {
 	refuses(t, document(t, "players"), map[string]refusal{
 		"an enum on a property that is not a string":  {slip + " count", "type: integer\nenum:\n  - 1\n  - 2", `reading property "count" of schema "Slip": enum is declared on a property of type integer, the engine checks an enum on a string property only`},

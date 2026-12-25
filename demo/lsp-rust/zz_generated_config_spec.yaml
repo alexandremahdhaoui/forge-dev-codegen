@@ -18,6 +18,14 @@ components:
   schemas:
     Spec:
       properties:
+        archiveDir:
+          description: Directory that holds the menus of earlier months
+          minLength: 1
+          type: string
+          x-commands:
+          - dishes
+          x-env: MENU_ARCHIVE_DIR
+          x-general: true
         configFile:
           default: '{homeDir}/.config/menu/config.yaml'
           description: File that holds values for the parameters
@@ -48,7 +56,7 @@ components:
           x-commands:
           - guests
           - lsp
-          - check
+          - lint
           x-env: MENU_MENU_DIR
           x-general: true
         projectDir:
@@ -56,20 +64,24 @@ components:
           minLength: 1
           type: string
           x-argument-of:
-          - check
+          - lint
           x-commands:
-          - check
+          - lint
           x-env: MENU_PROJECT_DIR
       required:
+      - archiveDir
       - homeDir
       - menuDir
       - projectDir
       type: object
       x-commands:
+      - dishes
       - guests
       - lsp
-      - check
+      - lint
 info:
-  title: menu config
+  description: The demo tool menu. One program with two commands and one language
+    server.
+  title: menu
   version: 0.1.0
 openapi: 3.0.3

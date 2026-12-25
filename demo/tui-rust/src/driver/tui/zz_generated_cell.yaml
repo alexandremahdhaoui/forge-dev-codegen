@@ -28,6 +28,7 @@ provides:
         description: The time the tui driver waits for a key before it calls the method
           of the tick
         type: duration
+    drains: true
     module: driver::tui
     name: tui
     type: TuiDriver

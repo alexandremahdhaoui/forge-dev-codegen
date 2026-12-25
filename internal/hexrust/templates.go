@@ -106,7 +106,7 @@ fn main() {
         std::process::exit(1);
     }
 }
-{{ template "error_chain" }}{{ if .ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
+{{ template "error_chain" }}{{ if .Drivers }}{{ template "stop" . }}{{ end }}{{ if .ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
 {{ if .Drivers }}async {{ end }}fn run() -> anyhow::Result<()> {
     let mut args = Vec::new();
 
@@ -135,6 +135,71 @@ fn error_chain(error: &dyn std::error::Error) -> String {
     }
 
     parts.join(": ")
+}
+{{ end -}}
+
+{{- define "stop" }}
+const STOP_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+{{ if .Traces }}
+fn random_number() -> u64 {
+    std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), ())
+}
+{{ end }}
+fn stop_after_a_signal() -> anyhow::Result<tokio::sync::watch::Receiver<()>> {
+    let (stop, stopped) = tokio::sync::watch::channel(());
+    let (ready, prepared) = std::sync::mpsc::channel();
+
+    std::thread::spawn(move || {
+        let waiting = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .and_then(|runtime| {
+                let signal = runtime.block_on(async { stop_signal() })?;
+
+                Ok((runtime, signal))
+            });
+
+        match waiting {
+            Ok((runtime, signal)) => {
+                let _ = ready.send(Ok(()));
+                runtime.block_on(signal);
+                let _ = stop.send(());
+                std::thread::sleep(STOP_LIMIT);
+                std::process::exit(0);
+            }
+            Err(error) => {
+                let _ = ready.send(Err(error));
+            }
+        }
+    });
+
+    prepared.recv()??;
+
+    Ok(stopped)
+}
+
+#[cfg(unix)]
+fn stop_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
+    use tokio::signal::unix::{signal, SignalKind};
+
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => {}
+            _ = terminate.recv() => {}
+        }
+    })
+}
+
+#[cfg(windows)]
+fn stop_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
+    let mut interrupt = tokio::signal::windows::ctrl_c()?;
+
+    Ok(async move {
+        interrupt.recv().await;
+    })
 }
 {{ end -}}
 
@@ -212,6 +277,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{ end }}{{ end -}}
 
 {{- define "serve" }}
+    let stopped = stop_after_a_signal().context("preparing the signals that stop {{ .Binary }}")?;
     let mut servers = tokio::task::JoinSet::new();
 {{ range .Drivers }}
     if config.{{ .EnabledVar }} {
@@ -234,8 +300,29 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
         {{ .Var }}
             .announce()
             .context("announcing the {{ .Name }} driver")?;
+{{- if .Drains }}
+
+        {{ .Var }}.stop_with(stopped.clone());
+{{- end }}
+{{- if .Traces }}
+        {{ .Var }}.trace_with(random_number);
+{{- end }}
+
+{{- if .Drains }}
 
         servers.spawn(async move { {{ .Var }}.serve().await.context("serving the {{ .Name }} driver") });
+{{- else }}
+
+        let mut stopping = stopped.clone();
+
+        servers.spawn(async move {
+            tokio::select! {
+                biased;
+                ended = {{ .Var }}.serve() => ended.context("serving the {{ .Name }} driver"),
+                _ = stopping.changed() => Ok(()),
+            }
+        });
+{{- end }}
     }
 {{ end }}
     if servers.is_empty() {

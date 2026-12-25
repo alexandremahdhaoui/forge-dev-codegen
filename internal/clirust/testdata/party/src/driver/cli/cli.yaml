@@ -1,0 +1,51 @@
+parameters:
+  crowd:
+    type: string
+    enum:
+      - none
+      - some
+      - endless
+    default: some
+    description: Guests that come
+  password:
+    type: string
+    x-secret: true
+    description: Password of the door
+commands:
+  badge:
+    description: Print a guest who holds the password in every field
+    parameters:
+      - crowd
+      - password
+    calls: Party.badge
+    formatting:
+      default: json
+      formats:
+        - json
+        - name
+        - table
+        - yaml
+  guests:
+    description: Print the guests
+    parameters:
+      - crowd
+    calls: Party.list
+    formatting:
+      default: table
+      formats:
+        - table
+        - json
+        - yaml
+        - name
+  host:
+    description: Print the host
+    calls: Party.host
+    formatting:
+      default: yaml
+      formats:
+        - yaml
+        - json
+  welcome:
+    description: Welcome the host
+    calls: Party.host
+    print: "Welcome {name}"

@@ -19,6 +19,8 @@ is a scalar or a message, and `repeated` is allowed. The engine refuses by name:
 
 - imports, options, enums, extend, nested messages, `oneof`, maps, `reserved` and
   types with a package name
+- options of a field in square brackets, such as `[(validate.rules).int32.gt = 0]`,
+  because the engine checks no rule of a field
 - an rpc with `stream`
 - a document with no service or with more than one service
 - a message that holds itself through its fields

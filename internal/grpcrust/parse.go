@@ -15,10 +15,13 @@
 package grpcrust
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 var scalarTypes = map[string]bool{
@@ -39,14 +42,18 @@ const (
 type token struct {
 	kind tokenKind
 	text string
+	line int
 }
 
 func lex(doc []byte) ([]token, error) {
 	tokens := []token{}
 	runes := []rune(string(doc))
+	line, counted := 0, 0
 
 	for i := 0; i < len(runes); i++ {
 		r := runes[i]
+		line += strings.Count(string(runes[counted:i]), "\n")
+		counted = i
 
 		switch {
 		case r == ' ' || r == '\t' || r == '\n' || r == '\r':
@@ -72,10 +79,10 @@ func lex(doc []byte) ([]token, error) {
 			}
 
 			if j >= len(runes) {
-				return nil, fmt.Errorf("parsing the proto document: unterminated string literal")
+				return nil, refusal.At(fmt.Errorf("parsing the proto document: unterminated string literal"), line)
 			}
 
-			tokens = append(tokens, token{kind: tokStr, text: string(runes[i+1 : j])})
+			tokens = append(tokens, token{kind: tokStr, text: string(runes[i+1 : j]), line: line})
 			i = j
 		case unicode.IsLetter(r) || r == '_':
 			j := i
@@ -84,7 +91,7 @@ func lex(doc []byte) ([]token, error) {
 				j++
 			}
 
-			tokens = append(tokens, token{kind: tokIdent, text: string(runes[i:j])})
+			tokens = append(tokens, token{kind: tokIdent, text: string(runes[i:j]), line: line})
 			i = j - 1
 		case unicode.IsDigit(r):
 			j := i
@@ -93,12 +100,12 @@ func lex(doc []byte) ([]token, error) {
 				j++
 			}
 
-			tokens = append(tokens, token{kind: tokNum, text: string(runes[i:j])})
+			tokens = append(tokens, token{kind: tokNum, text: string(runes[i:j]), line: line})
 			i = j - 1
 		case strings.ContainsRune("{}();=.,[]<>", r):
-			tokens = append(tokens, token{kind: tokPunct, text: string(r)})
+			tokens = append(tokens, token{kind: tokPunct, text: string(r), line: line})
 		default:
-			return nil, fmt.Errorf("parsing the proto document: unexpected character %q", string(r))
+			return nil, refusal.At(fmt.Errorf("parsing the proto document: unexpected character %q", string(r)), line)
 		}
 	}
 
@@ -121,6 +128,8 @@ func (p *parser) peek() (token, bool) {
 
 	return p.tokens[p.pos], true
 }
+
+func (p *parser) line() int { return p.tokens[max(p.pos, 1)-1].line }
 
 func (p *parser) next() (token, error) {
 	t, ok := p.peek()
@@ -169,51 +178,8 @@ func Parse(doc []byte) (*Spec, error) {
 	spec := &Spec{}
 
 	for !p.atEnd() {
-		t, err := p.next()
-		if err != nil {
-			return nil, err
-		}
-
-		if t.kind != tokIdent {
-			return nil, fmt.Errorf("parsing the proto document: unexpected token %q at the top level", t.text)
-		}
-
-		switch t.text {
-		case "syntax":
-			if err := parseSyntax(p); err != nil {
-				return nil, err
-			}
-		case "package":
-			pkg, err := parsePackage(p)
-			if err != nil {
-				return nil, err
-			}
-
-			spec.Package = pkg
-		case "message":
-			msg, err := parseMessage(p)
-			if err != nil {
-				return nil, err
-			}
-
-			spec.Messages = append(spec.Messages, msg)
-		case "service":
-			svc, err := parseService(p)
-			if err != nil {
-				return nil, err
-			}
-
-			spec.Services = append(spec.Services, svc)
-		case "import":
-			return nil, fmt.Errorf("parsing the proto document: import is not supported, inline every message and service in one file")
-		case "option":
-			return nil, fmt.Errorf("parsing the proto document: option is not supported")
-		case "enum":
-			return nil, fmt.Errorf("parsing the proto document: enum is not supported")
-		case "extend":
-			return nil, fmt.Errorf("parsing the proto document: extend is not supported")
-		default:
-			return nil, fmt.Errorf("parsing the proto document: unexpected top level declaration %q", t.text)
+		if err := spec.readDeclaration(p); err != nil {
+			return nil, refusal.At(err, p.line())
 		}
 	}
 
@@ -222,6 +188,43 @@ func Parse(doc []byte) (*Spec, error) {
 	}
 
 	return spec, nil
+}
+
+func (s *Spec) readDeclaration(p *parser) error {
+	t, err := p.next()
+	if err != nil {
+		return err
+	}
+
+	if t.kind != tokIdent {
+		return fmt.Errorf("parsing the proto document: unexpected token %q at the top level", t.text)
+	}
+
+	switch t.text {
+	case "syntax":
+		return parseSyntax(p)
+	case "package":
+		s.PackageLine = t.line
+		s.Package, err = parsePackage(p)
+
+		return err
+	case "message":
+		m, err := parseMessage(p)
+		s.Messages = append(s.Messages, m)
+
+		return err
+	case "service":
+		service, err := parseService(p)
+		s.Services = append(s.Services, service)
+
+		return err
+	case "import":
+		return fmt.Errorf("parsing the proto document: import is not supported, inline every message and service in one file")
+	case "option", "enum", "extend":
+		return fmt.Errorf("parsing the proto document: %s is not supported", t.text)
+	default:
+		return fmt.Errorf("parsing the proto document: unexpected top level declaration %q", t.text)
+	}
 }
 
 func parseSyntax(p *parser) error {
@@ -286,7 +289,7 @@ func parseMessage(p *parser) (Message, error) {
 		return Message{}, err
 	}
 
-	msg := Message{Name: name}
+	msg := Message{Name: name, Line: p.line()}
 
 	for {
 		t, ok := p.peek()
@@ -382,15 +385,15 @@ func parseField(p *parser, messageName string) (Field, error) {
 		return Field{}, fmt.Errorf("parsing field %q of message %q: %w", fieldName, messageName, err)
 	}
 
-	if err := skipFieldOptions(p); err != nil {
-		return Field{}, err
+	if next, ok := p.peek(); ok && next.kind == tokPunct && next.text == "[" {
+		return Field{}, fmt.Errorf("parsing field %q of message %q: options in square brackets are not supported, the engine checks no rule of a field", fieldName, messageName)
 	}
 
 	if err := p.expectPunct(";"); err != nil {
 		return Field{}, err
 	}
 
-	field := Field{Name: fieldName, Number: number, Repeated: repeated}
+	field := Field{Name: fieldName, Number: number, Repeated: repeated, Line: t.line}
 
 	if scalarTypes[typeName] {
 		field.Kind = FieldScalar
@@ -403,33 +406,6 @@ func parseField(p *parser, messageName string) (Field, error) {
 	return field, nil
 }
 
-func skipFieldOptions(p *parser) error {
-	t, ok := p.peek()
-	if !ok || t.kind != tokPunct || t.text != "[" {
-		return nil
-	}
-
-	depth := 0
-
-	for {
-		t, err := p.next()
-		if err != nil {
-			return err
-		}
-
-		if t.kind == tokPunct && t.text == "[" {
-			depth++
-		}
-
-		if t.kind == tokPunct && t.text == "]" {
-			depth--
-			if depth == 0 {
-				return nil
-			}
-		}
-	}
-}
-
 func parseService(p *parser) (Service, error) {
 	name, err := p.expectIdent()
 	if err != nil {
@@ -440,7 +416,7 @@ func parseService(p *parser) (Service, error) {
 		return Service{}, err
 	}
 
-	svc := Service{Name: name}
+	svc := Service{Name: name, Line: p.line()}
 
 	for {
 		t, ok := p.peek()
@@ -476,6 +452,8 @@ func parseRpc(p *parser, serviceName string) (Rpc, error) {
 	if kw != "rpc" {
 		return Rpc{}, fmt.Errorf("parsing service %q: expected rpc, got %q", serviceName, kw)
 	}
+
+	line := p.line()
 
 	name, err := p.expectIdent()
 	if err != nil {
@@ -521,7 +499,7 @@ func parseRpc(p *parser, serviceName string) (Rpc, error) {
 		return Rpc{}, err
 	}
 
-	return Rpc{Name: name, Request: request, Response: response}, nil
+	return Rpc{Name: name, Request: request, Response: response, Line: line}, nil
 }
 
 func parseRpcType(p *parser, serviceName, rpcName string) (string, error) {
@@ -571,109 +549,63 @@ func finishRpc(p *parser) error {
 }
 
 func validateReferences(spec *Spec) error {
-	if err := refuseDuplicateMessageNames(spec); err != nil {
-		return err
-	}
-
-	if err := refuseBadFieldNumbers(spec); err != nil {
-		return err
-	}
-
-	if err := refuseDuplicateRpcNames(spec); err != nil {
-		return err
-	}
-
-	if err := refuseUndefinedMessageFieldReferences(spec); err != nil {
-		return err
-	}
-
-	if err := refuseUndefinedRpcMessageReferences(spec); err != nil {
-		return err
-	}
-
-	return refuseMessageCycles(spec)
+	return errors.Join(refuseWrongMessages(spec), refuseWrongRpcs(spec), refuseMessageCycles(spec))
 }
 
-func refuseDuplicateMessageNames(spec *Spec) error {
+func refuseWrongMessages(spec *Spec) error {
 	seen := map[string]bool{}
+	mistakes := []error{}
 
 	for _, m := range spec.Messages {
 		if seen[m.Name] {
-			return fmt.Errorf("reading the proto document: message %q is declared more than once", m.Name)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("reading the proto document: message %q is declared more than once", m.Name), m.Line))
 		}
 
 		seen[m.Name] = true
-	}
-
-	return nil
-}
-
-func refuseBadFieldNumbers(spec *Spec) error {
-	for _, m := range spec.Messages {
 		seenNumbers := map[int]string{}
 
 		for _, f := range m.Fields {
 			if f.Number == 0 {
-				return fmt.Errorf("reading message %q: field %q has field number 0, proto3 field numbers start at 1", m.Name, f.Name)
+				mistakes = append(mistakes, refusal.At(fmt.Errorf("reading message %q: field %q has field number 0, proto3 field numbers start at 1", m.Name, f.Name), f.Line))
 			}
 
-			if other, ok := seenNumbers[f.Number]; ok {
-				return fmt.Errorf("reading message %q: field %q and field %q both use field number %d", m.Name, other, f.Name, f.Number)
+			if other, ok := seenNumbers[f.Number]; ok && f.Number != 0 {
+				mistakes = append(mistakes, refusal.At(fmt.Errorf("reading message %q: field %q and field %q both use field number %d", m.Name, other, f.Name, f.Number), f.Line))
 			}
 
 			seenNumbers[f.Number] = f.Name
+
+			if _, ok := messageByName(spec.Messages, f.Message); !ok && f.Kind == FieldMessage {
+				mistakes = append(mistakes, refusal.At(fmt.Errorf("reading message %q: field %q references undefined message %q", m.Name, f.Name, f.Message), f.Line))
+			}
 		}
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
-func refuseDuplicateRpcNames(spec *Spec) error {
+func refuseWrongRpcs(spec *Spec) error {
+	mistakes := []error{}
+
 	for _, s := range spec.Services {
 		seen := map[string]bool{}
 
 		for _, r := range s.Rpcs {
 			if seen[r.Name] {
-				return fmt.Errorf("reading service %q: rpc %q is declared more than once", s.Name, r.Name)
+				mistakes = append(mistakes, refusal.At(fmt.Errorf("reading service %q: rpc %q is declared more than once", s.Name, r.Name), r.Line))
 			}
 
 			seen[r.Name] = true
-		}
-	}
 
-	return nil
-}
-
-func refuseUndefinedMessageFieldReferences(spec *Spec) error {
-	for _, m := range spec.Messages {
-		for _, f := range m.Fields {
-			if f.Kind != FieldMessage {
-				continue
-			}
-
-			if _, ok := messageByName(spec.Messages, f.Message); !ok {
-				return fmt.Errorf("reading message %q: field %q references undefined message %q", m.Name, f.Name, f.Message)
+			for _, message := range []string{r.Request, r.Response} {
+				if _, ok := messageByName(spec.Messages, message); !ok {
+					mistakes = append(mistakes, refusal.At(fmt.Errorf("reading service %q: rpc %q references undefined message %q", s.Name, r.Name, message), r.Line))
+				}
 			}
 		}
 	}
 
-	return nil
-}
-
-func refuseUndefinedRpcMessageReferences(spec *Spec) error {
-	for _, s := range spec.Services {
-		for _, r := range s.Rpcs {
-			if _, ok := messageByName(spec.Messages, r.Request); !ok {
-				return fmt.Errorf("reading service %q: rpc %q references undefined message %q", s.Name, r.Name, r.Request)
-			}
-
-			if _, ok := messageByName(spec.Messages, r.Response); !ok {
-				return fmt.Errorf("reading service %q: rpc %q references undefined message %q", s.Name, r.Name, r.Response)
-			}
-		}
-	}
-
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func refuseMessageCycles(spec *Spec) error {
@@ -705,7 +637,9 @@ func refuseMessageCycles(spec *Spec) error {
 
 			cycle := append(append([]string{}, path[start:]...), name)
 
-			return fmt.Errorf("reading the proto document: message cycle %s, a message cannot reach itself through message fields", strings.Join(cycle, " -> "))
+			first, _ := messageByName(spec.Messages, name)
+
+			return refusal.At(fmt.Errorf("reading the proto document: message cycle %s, a message cannot reach itself through message fields", strings.Join(cycle, " -> ")), first.Line)
 		}
 
 		state[name] = visiting

@@ -17,7 +17,6 @@ package configgen_test
 import (
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -26,7 +25,7 @@ import (
 
 const secretText = "hunter2-of-the-user"
 
-const plainSecretSpec = `
+const secretSpec = `
 apiKey:
   type: string
   x-secret: true
@@ -47,9 +46,6 @@ token:
   type: string
   minLength: 12
   x-secret: true
-`
-
-const secretSpec = plainSecretSpec + `
 configFile:
   type: string
   format: config-file
@@ -139,6 +135,8 @@ try {
 }
 `
 
+var debugMains = mains{golang: debugGoMain, python: debugPythonMain, typeScript: debugTypeScriptMain}
+
 type secretRun struct {
 	name string
 	file string
@@ -223,21 +221,28 @@ var secretRunsOfEveryLanguage = []secretRun{
 	},
 }
 
-func TestTheRustLoaderNeverPrintsASecret(t *testing.T) {
+func TestNoLoaderPrintsASecret(t *testing.T) {
 	t.Parallel()
 
-	bin := buildCrate(t, demoManifest, debugMain,
-		emitted(t, configgen.LangRust, specOf(secretSpec)+"      required:\n        - apiKey\n        - homeDir\n"))
-
+	spec := specOf(secretSpec) + "      required:\n        - apiKey\n        - homeDir\n"
 	key := []string{"--api-key=" + secretText}
 
-	for _, run := range append([]secretRun{
-		{
-			name: "a debug print",
-			args: append(key, "--token="+secretText),
-			want: `DemoConfig { api_key: hidden, config_file: "`,
-		},
-		{name: "a secret in the place of a number", args: append(key, "--size="+secretText), want: "reading size from --size: parsing size hidden as int"},
+	loaders := otherLoaders(t, spec, debugMains)
+	loaders[configgen.LangRust] = []string{buildCrate(t, demoManifest, debugMain, emitted(t, configgen.LangRust, spec))}
+
+	t.Run("a debug print in rust", func(t *testing.T) {
+		secretRun{args: append(key, "--token="+secretText), want: `DemoConfig { api_key: hidden, config_file: "`}.check(t, loaders[configgen.LangRust]...)
+	})
+
+	runs := append([]secretRun{
+		{name: "a debug print", args: append(key, "--token="+secretText), want: `"token":"hidden"`},
+		{name: "a secret from the file", file: "apiKey: " + secretText + "\ntoken: " + secretText + "\n", want: `"token":"hidden"`},
+		{name: "a second entry for a secret", args: key, file: "apiKey: " + secretText + "\napiKey: " + secretText + "\n", want: "line 2 column 1: the text is hidden"},
+		{name: "a second name in a map", args: key, file: "names:\n  " + secretText + ": a\n  " + secretText + ": b\n", want: "line 3 column 3: the text is hidden"},
+		{name: "a second name in the flags of a map", args: append(key, "--names="+secretText+"=a", "--names="+secretText+"=b"), want: "parsing names hidden as map"},
+		{name: "an alias with the name of a secret", args: key, file: "greeting: *" + secretText + "\n", want: "the text is hidden, because the file can hold apiKey, token"},
+		{name: "a tag with the name of a secret", args: key, file: "size: !!int " + secretText + "\n", want: "the text is hidden"},
+		{name: "a file that is not UTF-8", args: key, file: "greeting: " + secretText + "\xff\n", want: "reading config file {homeDir}/config.yaml: "},
 		{name: "a secret in the variable of a choice", args: key, env: []string{"DEMO_PACE=" + secretText}, want: "reading pace from DEMO_PACE: parsing pace hidden: the values are calm, loud"},
 		{name: "a secret in the place of a map", args: append(key, "--names="+secretText), want: "parsing names hidden as map"},
 		{name: "a secret beside an empty word", args: append(key, "--words="+secretText, "--words="), want: "parsing words hidden as list: an entry of a repeated flag is empty"},
@@ -251,39 +256,13 @@ func TestTheRustLoaderNeverPrintsASecret(t *testing.T) {
 		{name: "a quote that never ends", file: "apiKey: \"" + secretText + "\n", want: "the text is hidden"},
 		{name: "an unknown entry", args: key, file: "greeting: a\napiKye: " + secretText + "\n", want: "line 2 column 1: the name of an unknown entry is hidden, because the file can hold apiKey, token: the entries are apiKey, greeting, names, pace, pause, quiet, size, token, words"},
 		{name: "an unknown entry with the name of a secret", args: key, file: secretText + ": a\n", want: "line 1 column 1: the name of an unknown entry is hidden"},
-		{name: "a secret in the flag of the config file", args: append(key, "--config-file="+secretText), want: "reading config file from --config-file: No such file or directory"},
-		{name: "a secret in the variable of the config file", args: key, env: []string{"DEMO_CONFIG_FILE=" + secretText}, want: "reading config file from DEMO_CONFIG_FILE: No such file or directory"},
+		{name: "a secret in the flag of the config file", args: append(key, "--config-file="+secretText), want: "reading config file from --config-file: "},
+		{name: "a secret in the variable of the config file", args: key, env: []string{"DEMO_CONFIG_FILE=" + secretText}, want: "reading config file from DEMO_CONFIG_FILE: "},
 		{name: "a wrong file at the default path", args: key, file: "size: a\n", want: `reading config file {homeDir}/config.yaml: entry "size"`},
-	}, secretRunsOfEveryLanguage...) {
-		t.Run(run.name, func(t *testing.T) { run.check(t, bin) })
-	}
-}
+	}, secretRunsOfEveryLanguage...)
 
-func TestTheOtherLoadersNeverPrintASecret(t *testing.T) {
-	t.Parallel()
-
-	spec := specOf(plainSecretSpec) + "      required:\n        - apiKey\n"
-	root := t.TempDir()
-
-	writeFiles(t, root, map[string]string{
-		"go/go.mod":            "module demo\n\ngo 1.24\n",
-		"go/main.go":           debugGoMain,
-		"go/config.go":         strings.Replace(emitted(t, configgen.LangGo, spec), "\npackage config\n", "\npackage main\n", 1),
-		"python/config.py":     emitted(t, configgen.LangPython, spec),
-		"python/main.py":       debugPythonMain,
-		"typescript/config.ts": emitted(t, configgen.LangTypeScript, spec),
-		"typescript/main.ts":   debugTypeScriptMain,
-	})
-
-	bin := filepath.Join(root, "demo")
-	run(t, filepath.Join(root, "go"), []string{"GOWORK=off"}, "go", "build", "-o", bin, ".")
-
-	for language, command := range map[string][]string{
-		configgen.LangGo:         {bin},
-		configgen.LangPython:     {"python3", filepath.Join(root, "python", "main.py")},
-		configgen.LangTypeScript: {"node", "--experimental-strip-types", filepath.Join(root, "typescript", "main.ts")},
-	} {
-		for _, run := range secretRunsOfEveryLanguage {
+	for language, command := range loaders {
+		for _, run := range runs {
 			t.Run(run.name+" in "+language, func(t *testing.T) { run.check(t, command...) })
 		}
 	}

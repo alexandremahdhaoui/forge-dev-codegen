@@ -28,6 +28,17 @@ paths:
             minLength: 2
             maxLength: 4
             pattern: "^[a-z\u00e9]+$"
+        - name: visitor
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
       requestBody:
         content:
           application/json:
@@ -141,6 +152,45 @@ components:
           type: object
           additionalProperties:
             type: number
+            format: double
+        id:
+          type: string
+          format: uuid
+        born:
+          type: string
+          format: date
+        seenAt:
+          type: string
+          format: date-time
+        photo:
+          type: string
+          format: byte
+        level:
+          type: integer
+          format: int32
+        steps:
+          type: integer
+          format: int64
+          minimum: 1
+        rank:
+          type: integer
+          maximum: 9
+        score:
+          type: integer
+          format: int32
+          minimum: 0
+        friends:
+          type: array
+          items:
+            type:
+              - string
+              - "null"
+            format: uuid
+        badges:
+          type: object
+          additionalProperties:
+            type: string
+            format: date
     Home:
       type: object
       required:

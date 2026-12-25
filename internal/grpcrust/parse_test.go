@@ -190,6 +190,15 @@ message Empty {}
 			want: "option is not supported",
 		},
 		{
+			name: "an option of a field is refused, because it can hold a rule that no code checks",
+			doc: `
+syntax = "proto3";
+package demo;
+message Empty { int32 count = 1 [(validate.rules).int32.gt = 0]; }
+`,
+			want: `parsing field "count" of message "Empty": options in square brackets are not supported, the engine checks no rule of a field`,
+		},
+		{
 			name: "an enum is refused",
 			doc: `
 syntax = "proto3";

@@ -12,9 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package clirust
+package commands
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -43,14 +44,28 @@ type declaration struct {
 }
 
 func declarationOf(doc []byte, tool, description string, program controllers.Spec) (declaration, error) {
-	s, err := parse(doc, tool, program)
-	if err != nil {
-		return declaration{}, err
+	s, wrong := parse(doc, tool, program)
+	if !s.listsAreRight {
+		return declaration{}, wrong
 	}
 
 	d := declaration{own: sortedNames(s.Properties)}
 
+	var err error
 	if d.keys, err = s.keysBeside(program); err != nil {
+		return declaration{}, errors.Join(wrong, err)
+	}
+
+	general, err := s.addGeneral(d.keys, d.own)
+	mistakes := []error{wrong, err}
+
+	for _, c := range s.Commands {
+		if c.Preview == "" && !c.isWrong {
+			mistakes = append(mistakes, inCommand(c.Name, s.checkInput(c, d.keys, program), "calls"))
+		}
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
 		return declaration{}, err
 	}
 
@@ -58,23 +73,19 @@ func declarationOf(doc []byte, tool, description string, program controllers.Spe
 		return declaration{}, err
 	}
 
-	if d.tool, err = toolOf(&s, description, d.keys, d.own, d.ports, program); err != nil {
-		return declaration{}, err
-	}
-
-	for _, c := range s.Commands {
-		if c.Preview != "" {
-			continue
-		}
-
-		if err := s.checkInput(c, d.keys, program); err != nil {
-			return declaration{}, fmt.Errorf("command %q: %w", c.Name, err)
-		}
-	}
-
+	d.tool = toolOf(s, description, d.keys, general, d.ports, program)
 	d.spec = s
 
 	return d, nil
+}
+
+func OfCell(doc []byte, tool, description string, program controllers.Spec) ([]Command, cellmanifest.Tool, error) {
+	d, err := declarationOf(doc, tool, description, program)
+	if err != nil {
+		return nil, cellmanifest.Tool{}, err
+	}
+
+	return d.spec.Commands, withoutSettings(d.tool, d.own), nil
 }
 
 type Declaration struct {
@@ -94,6 +105,10 @@ func (d Declaration) KeysOf(command cellmanifest.Command) []configgen.Key {
 
 	if command.Changes {
 		keys = append(keys, configgen.Key{Name: force, Flag: force, Type: configgen.TypeBool})
+	}
+
+	if command.Formatting != nil {
+		keys = append(keys, KeyOfTheFormat(*command.Formatting))
 	}
 
 	return append(keys, d.AddedByTheWiring(command)...)
@@ -140,10 +155,6 @@ func (d Declaration) IsAddedByTheGenerator(parameter string) bool {
 func Read(doc []byte, tool string, program controllers.Spec) (Declaration, error) {
 	d, err := declarationOf(doc, tool, "", program)
 	if err != nil {
-		return Declaration{}, err
-	}
-
-	if _, err := viewOf(d.spec, program); err != nil {
 		return Declaration{}, err
 	}
 
@@ -225,7 +236,7 @@ func commandsOfDrivers(crateDir string) ([]cellmanifest.Command, error) {
 			if driver.Command != "" {
 				commands = append(commands,
 					cellmanifest.Command{Name: driver.Command},
-					cellmanifest.Command{Name: cellmanifest.CommandCheck, Arguments: []string{cellmanifest.ProjectDir}})
+					cellmanifest.Command{Name: cellmanifest.CommandLint, Arguments: []string{cellmanifest.ProjectDir}})
 			}
 		}
 	}

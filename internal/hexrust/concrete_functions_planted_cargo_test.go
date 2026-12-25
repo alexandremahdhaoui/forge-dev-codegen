@@ -85,6 +85,8 @@ func layerAnswer(t *testing.T, root string) string {
 }
 
 func TestEveryPlantedMistakeInAConcreteFunctionIsRefused(t *testing.T) {
+	t.Parallel()
+
 	const clear = "impl ClipboardSystem {\n    pub(super) fn clear(&self) -> u8 {\n        1\n    }\n}\n"
 
 	for name, test := range map[string]struct {
@@ -183,6 +185,8 @@ func TestEveryPlantedMistakeInAConcreteFunctionIsRefused(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			root := programtest.Copy(t, programWithConcreteFunctions)
 
 			for _, planted := range test.plants {
@@ -202,6 +206,8 @@ func TestEveryPlantedMistakeInAConcreteFunctionIsRefused(t *testing.T) {
 }
 
 func TestAPersonMayAddHelpersToAConcreteFunction(t *testing.T) {
+	t.Parallel()
+
 	root := programtest.Copy(t, programWithConcreteFunctions)
 
 	for _, planted := range []fileChange{

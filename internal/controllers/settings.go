@@ -24,6 +24,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -61,7 +62,7 @@ type parameter struct {
 	XSecret              bool            `json:"x-secret"`
 }
 
-func (p *Parameters) Add(name string, raw json.RawMessage) error {
+func (p *Parameters) Add(name string, raw configgen.Entry) error {
 	if !camelCase.MatchString(name) {
 		return fmt.Errorf("the name is not camel case")
 	}
@@ -71,7 +72,11 @@ func (p *Parameters) Add(name string, raw json.RawMessage) error {
 	}
 
 	var declared parameter
-	if err := configgen.Decode(raw, &declared); err != nil {
+	if err := raw.Decode(&declared); err != nil {
+		return err
+	}
+
+	if err := configgen.CheckType(declared.Type); err != nil {
 		return err
 	}
 
@@ -85,6 +90,15 @@ func (p *Parameters) Add(name string, raw json.RawMessage) error {
 
 	property := map[string]any{}
 	if err := json.Unmarshal(raw, &property); err != nil {
+		return err
+	}
+
+	key, err := json.Marshal(cellmanifest.ConfigProperty(property))
+	if err != nil {
+		return fmt.Errorf("writing the config key: %w", err)
+	}
+
+	if err := configgen.CheckKey(name, key, declared.Default == nil); err != nil {
 		return err
 	}
 
@@ -107,7 +121,7 @@ func (p parameter) check() error {
 	}
 
 	if p.MinLength != nil && !p.XSecret {
-		return fmt.Errorf("minLength needs x-secret: true, the key demands a longer secret")
+		return refusal.At(fmt.Errorf("minLength needs x-secret: true, the key demands a longer secret"), "minLength")
 	}
 
 	if p.XSecret {
@@ -116,16 +130,16 @@ func (p parameter) check() error {
 		}
 
 		if p.Default != nil {
-			return fmt.Errorf("it carries x-secret and a default, git holds no secret")
+			return refusal.At(fmt.Errorf("it carries x-secret and a default, git holds no secret"), "default")
 		}
 	}
 
 	if p.Format != "" && !slices.Contains(formats, p.Format) {
-		return fmt.Errorf("format %q generates nothing, the formats are %s", p.Format, strings.Join(formats, ", "))
+		return refusal.At(fmt.Errorf("format %q generates nothing, the formats are %s", p.Format, strings.Join(formats, ", ")), "format")
 	}
 
 	if slices.Contains(cellmanifest.PathFormats(), p.Format) && (p.Type != "string" || p.Enum != nil) {
-		return fmt.Errorf("format %s needs type: string and no enum", p.Format)
+		return refusal.At(fmt.Errorf("format %s needs type: string and no enum", p.Format), "format")
 	}
 
 	return nil
@@ -164,7 +178,7 @@ func (s *Spec) SettingsOf(program string, parameters map[string]map[string]any) 
 	return all
 }
 
-func (p *Parameters) Keys(tool string) ([]configgen.Key, error) {
+func (p *Parameters) Keys(tool, block string) ([]configgen.Key, error) {
 	properties := map[string]any{}
 	for name, property := range p.Properties {
 		properties[name] = cellmanifest.ConfigProperty(property)
@@ -175,20 +189,18 @@ func (p *Parameters) Keys(tool string) ([]configgen.Key, error) {
 		schema["required"] = p.Required
 	}
 
-	doc := map[string]any{"components": map[string]any{"schemas": map[string]any{"Spec": schema}}}
-
-	raw, err := json.Marshal(doc)
+	raw, err := json.Marshal(schema)
 	if err != nil {
 		return nil, fmt.Errorf("writing the config spec: %w", err)
 	}
 
-	binary, err := configgen.FromOpenAPI(raw, tool)
+	binary, err := configgen.FromSchema(raw, tool, block)
 	if err != nil {
 		return nil, fmt.Errorf("checking the parameters: %w", err)
 	}
 
 	if err := binary.CheckRustNames(); err != nil {
-		return nil, fmt.Errorf("checking the parameters: %w", err)
+		return nil, refusal.At(fmt.Errorf("checking the parameters: %w", err), block)
 	}
 
 	return binary.Config, nil
@@ -247,7 +259,7 @@ func (s *Spec) readSettings(d document) error {
 		if name == cellmanifest.ConfigFile {
 			s.ConfigFile, err = configFilePath(d.Settings[name])
 		} else {
-			err = s.Settings.Add(name, d.Settings[name])
+			err = s.Settings.Add(name, configgen.Entry(d.Settings[name]))
 		}
 
 		if err != nil {
@@ -256,7 +268,7 @@ func (s *Spec) readSettings(d document) error {
 	}
 
 	all := s.SettingsOf("program", nil)
-	if _, err := all.Keys("program"); err != nil {
+	if _, err := all.Keys("program", "settings"); err != nil {
 		return fmt.Errorf("settings: %w", err)
 	}
 

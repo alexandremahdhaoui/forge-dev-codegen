@@ -15,6 +15,7 @@
 package hexrust
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -24,9 +25,12 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
+
+const addressField = "addr"
 
 type plan struct {
 	Header       string
@@ -41,6 +45,8 @@ type plan struct {
 	Keys         []specKey
 	BuildScripts []buildScriptPlan
 	Tool         *toolPlan
+	Version      string
+	Description  string
 
 	concrete map[string]mountedDirectory
 }
@@ -113,6 +119,12 @@ type driverPlan struct {
 	Fields      []fieldPlan
 	Settings    []string
 	Controllers []string
+	Drains      bool
+	Traces      bool
+}
+
+func (p plan) Traces() bool {
+	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.Traces })
 }
 
 type requiredWhen struct {
@@ -134,6 +146,8 @@ type specKey struct {
 	Commands     []string
 	ArgumentOf   []string
 	Property     map[string]any
+
+	ListenProtocol string
 }
 
 func pickedKey(key specKey, choice, adapter string) specKey {
@@ -350,86 +364,106 @@ func checkEveryMethodIsCalled(w *writer) error {
 func planDrivers(p *plan, w *writer, wiring Wiring) error {
 	merged := w.merged
 	provided := sortedKeys(keysOfDrivers(merged.Drivers))
+	mistakes := []error{}
+	aNameIsMisspelled := false
 
 	for _, name := range sortedDriverNames(wiring.Drivers) {
-		entry, taken := merged.Drivers[name]
-		if !taken {
-			return fmt.Errorf(
-				"wiring driver %q: no cell manifest provides a driver with that name, the cells provide %s",
-				name, list(provided),
-			)
+		aNameIsMisspelled = aNameIsMisspelled || !slices.Contains(provided, name)
+
+		if err := planDriver(p, w, name, wiring.Drivers[name], provided); err != nil {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("wiring driver %q: %w", name, err), "drivers", name))
 		}
-
-		if command := entry.Driver.Command; command != "" {
-			return fmt.Errorf("wiring driver %q: the command %s starts this driver and nothing can switch it off, remove the entry", name, command)
-		}
-
-		traits, err := w.spec.Traits(entry.Driver.Calls)
-		if err != nil {
-			return fmt.Errorf("wiring driver %q: %w", name, err)
-		}
-
-		for _, call := range entry.Driver.Calls {
-			if _, method, _ := w.spec.Call(call); method.Changes {
-				return fmt.Errorf("wiring driver %q: it calls %s, which changes something, and only a command can show the changes and ask", name, call)
-			}
-		}
-
-		typePath := p.Crate + "::" + entry.Driver.Module + "::" + entry.Driver.Type
-
-		dp := driverPlan{
-			Name:       name,
-			Var:        rustname.Snake(name) + "_driver",
-			Type:       typePath,
-			ConfigType: typePath + "Config",
-			EnabledVar: DriverEnabledKey(name),
-		}
-
-		for _, field := range sortedFieldNames(entry.Driver.Config) {
-			declared := entry.Driver.Config[field]
-			key := ConfigKey(name, field)
-
-			dp.Fields = append(dp.Fields, fieldPlan{
-				Name: field,
-				Expr: readExpr(key, declared),
-			})
-
-			dp.Settings = append(dp.Settings, "--"+FlagName(key), EnvName(p.Binary, key))
-
-			p.Keys = append(p.Keys, declaredKey(key, fmt.Sprintf("driver %q", name), declared))
-		}
-
-		for _, trait := range traits {
-			dp.Controllers = append(dp.Controllers, rustname.Snake(trait))
-		}
-
-		p.Keys = append(p.Keys, specKey{
-			Key:         DriverEnabledKey(name),
-			Owner:       fmt.Sprintf("driver %q", name),
-			Type:        "boolean",
-			Default:     wiring.Drivers[name].Enabled,
-			Description: "Whether the " + name + " driver starts",
-		})
-
-		p.Drivers = append(p.Drivers, dp)
 	}
 
 	for _, name := range provided {
 		if merged.Drivers[name].Driver.Command != "" {
 			if merged.Tool == nil {
-				return fmt.Errorf("wiring driver %q: a command starts this driver, and the program has no commands, add the cell driver/cli", name)
+				mistakes = append(mistakes, fmt.Errorf("wiring driver %q: a command starts this driver, and the program has no commands, add the cell driver/cli", name))
 			}
 
 			continue
 		}
 
-		if _, wired := wiring.Drivers[name]; !wired {
-			return fmt.Errorf(
+		if _, wired := wiring.Drivers[name]; !wired && !aNameIsMisspelled {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf(
 				"wiring the drivers: cell %q provides driver %q and the wiring never names it",
 				merged.Drivers[name].Cell, name,
-			)
+			), "drivers"))
 		}
 	}
+
+	return errors.Join(mistakes...)
+}
+
+func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []string) error {
+	entry, taken := w.merged.Drivers[name]
+	if !taken {
+		return fmt.Errorf("no cell manifest provides a driver with that name, the cells provide %s", list(provided))
+	}
+
+	if command := entry.Driver.Command; command != "" {
+		return fmt.Errorf("the command %s starts this driver and nothing can switch it off, remove the entry", command)
+	}
+
+	if _, bound := entry.Driver.Config[addressField]; !bound && entry.Driver.Protocol != "" {
+		return fmt.Errorf("it listens on %s and its config has no field %s, a chart reads the port from that address", entry.Driver.Protocol, addressField)
+	}
+
+	traits, err := w.spec.Traits(entry.Driver.Calls)
+	if err != nil {
+		return err
+	}
+
+	for _, call := range entry.Driver.Calls {
+		if _, method, _ := w.spec.Call(call); method.Changes {
+			return fmt.Errorf("it calls %s, which changes something, and only a command can show the changes and ask", call)
+		}
+	}
+
+	typePath := p.Crate + "::" + entry.Driver.Module + "::" + entry.Driver.Type
+
+	dp := driverPlan{
+		Name:       name,
+		Var:        rustname.Snake(name) + "_driver",
+		Type:       typePath,
+		ConfigType: typePath + "Config",
+		EnabledVar: DriverEnabledKey(name),
+		Drains:     entry.Driver.Drains,
+		Traces:     entry.Driver.Traces,
+	}
+
+	for _, field := range sortedFieldNames(entry.Driver.Config) {
+		declared := entry.Driver.Config[field]
+		key := ConfigKey(name, field)
+
+		dp.Fields = append(dp.Fields, fieldPlan{
+			Name: field,
+			Expr: readExpr(key, declared),
+		})
+
+		dp.Settings = append(dp.Settings, "--"+FlagName(key), EnvName(p.Binary, key))
+
+		planned := declaredKey(key, fmt.Sprintf("driver %q", name), declared)
+		if field == addressField {
+			planned.ListenProtocol = entry.Driver.Protocol
+		}
+
+		p.Keys = append(p.Keys, planned)
+	}
+
+	for _, trait := range traits {
+		dp.Controllers = append(dp.Controllers, rustname.Snake(trait))
+	}
+
+	p.Keys = append(p.Keys, specKey{
+		Key:         DriverEnabledKey(name),
+		Owner:       fmt.Sprintf("driver %q", name),
+		Type:        "boolean",
+		Default:     wired.Enabled,
+		Description: "Whether the " + name + " driver starts",
+	})
+
+	p.Drivers = append(p.Drivers, dp)
 
 	return nil
 }
@@ -520,13 +554,16 @@ func checkEveryChoiceIsUsed(p plan, wiring Wiring) error {
 		consumed[port.Trait] = true
 	}
 
+	mistakes := []error{}
+
 	for _, trait := range sortedPortNames(wiring.Ports) {
 		if !consumed[trait] {
-			return fmt.Errorf("wiring port %q: no controller and no adapter consumes this port, the consumed ports are %s", trait, list(sortedKeys(consumed)))
+			unused := fmt.Errorf("wiring port %q: no controller and no adapter consumes this port, the consumed ports are %s", trait, list(sortedKeys(consumed)))
+			mistakes = append(mistakes, refusal.At(unused, "ports", trait))
 		}
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func planPorts(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map[string]bool) error {
@@ -550,6 +587,7 @@ func planPorts(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map[s
 	planned := map[string]portPlan{}
 	needs := map[string][]string{}
 	queue := sortedKeys(consumed)
+	mistakes := []error{}
 
 	for len(queue) > 0 {
 		trait := queue[0]
@@ -561,7 +599,7 @@ func planPorts(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map[s
 
 		pp, err := planPort(p, trait, consumed[trait][0], wiring, merged, byName, imports)
 		if err != nil {
-			return err
+			mistakes = append(mistakes, err)
 		}
 
 		planned[trait] = pp
@@ -573,6 +611,10 @@ func planPorts(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map[s
 				queue = append(queue, needed)
 			}
 		}
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return err
 	}
 
 	order, err := orderPorts(planned, needs)
@@ -713,17 +755,17 @@ func portBlock(trait, consumer string, wiring Wiring, merged cellmanifest.Merged
 	block, wired := wiring.Ports[trait]
 	if !wired {
 		if len(provided) > 1 {
-			return nil, "", fmt.Errorf(
+			return nil, "", refusal.At(fmt.Errorf(
 				"wiring the ports: %s consumes port %q, the cells provide %s for it and the wiring names no choice",
 				consumer, trait, list(provided),
-			)
+			), "ports")
 		}
 
 		return provided, provided[0], nil
 	}
 
 	if len(provided) == 1 {
-		return nil, "", fmt.Errorf("wiring port %q: %s is its only adapter, so the entry chooses nothing, remove the entry", trait, provided[0])
+		return nil, "", refusal.At(fmt.Errorf("wiring port %q: %s is its only adapter, so the entry chooses nothing, remove the entry", trait, provided[0]), "ports", trait)
 	}
 
 	for _, name := range provided {
@@ -732,10 +774,10 @@ func portBlock(trait, consumer string, wiring Wiring, merged cellmanifest.Merged
 		}
 	}
 
-	return nil, "", fmt.Errorf(
+	return nil, "", refusal.At(fmt.Errorf(
 		"wiring port %q: the default is %q, which no cell provides, the cells provide %s",
 		trait, block.Default, list(provided),
-	)
+	), "ports", trait, "default")
 }
 
 func planCandidate(

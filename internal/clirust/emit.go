@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
@@ -61,7 +62,7 @@ func generate(doc []byte, opts Options) ([]File, error) {
 	}
 
 	if layout.Calls != nil {
-		return nil, fmt.Errorf("reading layout: unknown key \"calls\", each command names its method in the document of the commands")
+		return nil, wire.InLayout(fmt.Errorf("reading layout: unknown key \"calls\", each command names its method in the document of the commands"), "calls")
 	}
 
 	root, err := controllers.RootOf(opts.SrcDir, goldenpath.DriverDirectory)
@@ -78,17 +79,12 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	d, err := declarationOf(doc, opts.Tool, opts.Description, program)
+	declared, tool, err := commands.OfCell(doc, opts.Tool, opts.Description, program)
 	if err != nil {
 		return nil, fmt.Errorf("reading the commands: %w", err)
 	}
 
-	v, err := viewOf(d.spec, program)
-	if err != nil {
-		return nil, fmt.Errorf("reading the commands: %w", err)
-	}
-
-	return emit(v, layout.Cell, withoutSettings(d.tool, d.own))
+	return emit(viewOf(declared, program), layout.Cell, tool)
 }
 
 func emit(v cellView, cell string, tool cellmanifest.Tool) ([]File, error) {
@@ -100,6 +96,10 @@ func emit(v cellView, cell string, tool cellmanifest.Tool) ([]File, error) {
 	}
 	if v.Changes {
 		names["zz_generated_changes.rs"] = "changes_driver"
+	}
+
+	if len(v.Formatted) > 0 {
+		names["zz_generated_data.rs"] = "data"
 	}
 
 	files := make([]File, 0, len(names)+1)

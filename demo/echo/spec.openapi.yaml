@@ -1,0 +1,71 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+openapi: 3.0.3
+info:
+  title: echo
+  description: A Go server that answers each UDP datagram with a greeting.
+  version: 0.1.0
+components:
+  schemas:
+    Spec:
+      type: object
+      required:
+        - roomKey
+      properties:
+        blocked:
+          type: array
+          items:
+            type: string
+          default: []
+          description: Names that get no answer.
+        configFile:
+          type: string
+          format: config-file
+          default: "{homeDir}/.config/echo/config.yaml"
+          description: File that holds values for the settings.
+        gameAddr:
+          type: string
+          default: ":7777"
+          x-listen-protocol: UDP
+          description: Address on which the server waits for datagrams.
+        greeting:
+          type: string
+          default: hello
+          description: Word at the start of each answer.
+        homeDir:
+          type: string
+          x-env: HOME
+          description: Home directory of the user.
+        longestDatagram:
+          type: integer
+          default: 1000000
+          description: Bytes that the server reads of one datagram.
+        roomKey:
+          type: string
+          x-secret: true
+          description: Text at the start of each datagram that the server answers.
+        titles:
+          type: object
+          additionalProperties:
+            type: string
+          default: {}
+          description: Title that stands before a name.
+        voice:
+          type: string
+          enum:
+            - calm
+            - loud
+          default: calm
+          description: Way to write the answer. A loud answer has only capital letters.

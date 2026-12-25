@@ -15,8 +15,12 @@
 package authzgen
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 const (
@@ -29,40 +33,44 @@ type computedType struct {
 	name      string
 	relations []string
 	edges     map[string][]string
+	places    map[string][]any
 }
 
 func (m Module) validateCycles() error {
+	mistakes := []error{}
 	for _, t := range m.computedTypes() {
-		if err := t.checkCycles(); err != nil {
-			return err
-		}
+		mistakes = append(mistakes, t.checkCycles())
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func (m Module) computedTypes() []computedType {
 	order := []string{}
 	byName := map[string]*computedType{}
 
-	declared := make([]Type, 0, len(m.Types))
-	declared = append(declared, m.Types...)
-
-	for _, e := range m.Extends {
-		declared = append(declared, e.Types...)
-	}
-
-	for _, t := range declared {
+	add := func(t Type, place ...any) {
 		c := byName[t.Name]
 		if c == nil {
-			c = &computedType{name: t.Name, edges: map[string][]string{}}
+			c = &computedType{name: t.Name, edges: map[string][]string{}, places: map[string][]any{}}
 			byName[t.Name] = c
 			order = append(order, t.Name)
 		}
 
-		for _, r := range t.Relations {
+		for i, r := range t.Relations {
 			c.relations = append(c.relations, r.Name)
 			c.edges[r.Name] = computedRelations(r.Expression)
+			c.places[r.Name] = slices.Concat(place, []any{"relations", i, "expression"})
+		}
+	}
+
+	for i, t := range m.Types {
+		add(t, "types", i)
+	}
+
+	for i, e := range m.Extends {
+		for j, t := range e.Types {
+			add(t, "extends", i, "types", j)
 		}
 	}
 
@@ -106,10 +114,10 @@ func (t computedType) checkCycles() error {
 			continue
 		}
 
-		return fmt.Errorf(
+		return refusal.At(fmt.Errorf(
 			"type %q relation %q is computed from itself, the cycle is %s, break it with direct subjects or a relation from another type",
 			t.name, cycle[0], strings.Join(cycle, " -> "),
-		)
+		), t.places[cycle[0]]...)
 	}
 
 	return nil

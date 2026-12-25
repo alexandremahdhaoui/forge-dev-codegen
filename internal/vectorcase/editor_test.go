@@ -19,7 +19,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+	commandspec "github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -58,7 +58,7 @@ const editorSample = `notes_are_repaired:
       message: the note has no source
 `
 
-func withLanguageServer(t *testing.T) clirust.Declaration {
+func withLanguageServer(t *testing.T) commandspec.Declaration {
 	t.Helper()
 
 	d := declared(t)

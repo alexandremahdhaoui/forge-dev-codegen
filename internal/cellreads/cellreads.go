@@ -112,23 +112,6 @@ func OfTests(srcDir string) ([]string, error) {
 	return existing(srcDir, files...)
 }
 
-func OfChart(srcDir string) ([]string, error) {
-	root := filepath.Dir(filepath.Clean(srcDir))
-	config := filepath.Join(root, hexrust.CellConfigFile)
-
-	files, err := documentsOf(config)
-	if err != nil {
-		return nil, err
-	}
-
-	manifests, err := filepath.Glob(filepath.Join(root, "src", "*", "*", cellmanifest.FileName))
-	if err != nil {
-		return nil, fmt.Errorf("listing the cells below %q: %w", root, err)
-	}
-
-	return existing(srcDir, append(append([]string{config}, files...), manifests...)...)
-}
-
 func documentsOf(cellConfig string) ([]string, error) {
 	source, err := os.ReadFile(cellConfig)
 	if err != nil {

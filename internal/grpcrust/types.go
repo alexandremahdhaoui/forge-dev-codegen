@@ -14,6 +14,12 @@
 
 package grpcrust
 
+import (
+	"fmt"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+)
+
 type FieldKind string
 
 const (
@@ -28,28 +34,47 @@ type Field struct {
 	Repeated bool
 	Scalar   string
 	Message  string
+	Line     int
 }
 
 type Message struct {
 	Name   string
 	Fields []Field
+	Line   int
 }
 
 type Rpc struct {
 	Name     string
 	Request  string
 	Response string
+	Line     int
 }
 
 type Service struct {
 	Name string
 	Rpcs []Rpc
+	Line int
 }
 
 type Spec struct {
-	Package  string
-	Messages []Message
-	Services []Service
+	Package     string
+	PackageLine int
+	Messages    []Message
+	Services    []Service
+}
+
+func (s *Spec) CheckOneService() error {
+	line := 0
+
+	switch len(s.Services) {
+	case 0:
+	case 1:
+		return nil
+	default:
+		line = s.Services[1].Line
+	}
+
+	return refusal.At(fmt.Errorf("the proto document declares %d services, one cell holds one service", len(s.Services)), line)
 }
 
 type Options struct {

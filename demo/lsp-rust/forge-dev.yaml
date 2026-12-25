@@ -15,12 +15,14 @@
 name: menu
 kind: hexagonal
 version: 0.1.0
-description: The demo tool menu. One program with one command and one language server.
+description: The demo tool menu. One program with two commands and one language server.
 language: rust
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/hexagonal-rust
 configGenerator:
   engine: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/configgen-gen
   outputDir: src/config
+openapi:
+  specPath: ./api/menu.v1.yaml
 wiring:
   specPath: ./wiring.yaml
 generate:

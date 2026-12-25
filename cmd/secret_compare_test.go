@@ -23,7 +23,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -144,7 +144,7 @@ func secretFields(config map[string]cellmanifest.ConfigField) []string {
 func secretParameters(t *testing.T, crate string) []string {
 	t.Helper()
 
-	declaration, declared, err := clirust.ReadCell(crate, "cli")
+	declaration, declared, err := commands.ReadCell(crate, "cli")
 	if err != nil || !declared {
 		t.Fatalf("reading the commands of %s: declared is %t, %v", crate, declared, err)
 	}

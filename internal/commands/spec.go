@@ -1,0 +1,356 @@
+// Copyright 2024 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package commands
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+
+	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+)
+
+const (
+	stateDir        = controllers.StateDir
+	force           = controllers.Force
+	largestExitCode = 125
+)
+
+var (
+	commandName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
+
+	reservedCommands = map[string]string{
+		"serve": "hexagonal-rust adds it to every tool with a server",
+		"help":  "every tool has the flag --help",
+	}
+)
+
+type document struct {
+	Parameters map[string]configgen.Entry `json:"parameters"`
+	Commands   map[string]configgen.Entry `json:"commands"`
+}
+
+type declaredCommand struct {
+	Description string   `json:"description"`
+	Parameters  []string `json:"parameters"`
+	Arguments   []string `json:"arguments"`
+	Calls       string   `json:"calls"`
+	Print       string   `json:"print"`
+	ExitCode    *int     `json:"exitCodeWhenPrinted"`
+	Preview     string   `json:"preview"`
+
+	Formatting json.RawMessage `json:"formatting"`
+}
+
+type Command struct {
+	Name        string
+	Description string
+	Listed      []string
+	Arguments   []string
+	Calls       string
+	Controller  controllers.Controller
+	Method      controllers.Method
+	Print       string
+	Line        *Line
+	ExitCode    int
+	Preview     string
+	Formatting  *cellmanifest.Formatting
+	Formatted   []controllers.Type
+
+	isWrong bool
+}
+
+type spec struct {
+	controllers.Parameters
+
+	Tool     string
+	Commands []Command
+
+	listsAreRight bool
+}
+
+func parse(doc []byte, tool string, program controllers.Spec) (spec, error) {
+	raw, err := yaml.YAMLToJSONStrict(doc)
+	if err != nil {
+		return spec{}, fmt.Errorf("parsing the document: %w", err)
+	}
+
+	if err := configgen.RefuseASecondDocument(doc); err != nil {
+		return spec{}, err
+	}
+
+	var d document
+	if err := configgen.Decode(raw, &d); err != nil {
+		return spec{}, err
+	}
+
+	s := spec{Tool: tool, listsAreRight: true}
+	mistakes := []error{}
+
+	if len(d.Commands) == 0 {
+		s.listsAreRight = false
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("commands is empty, a tool has at least one command"), "commands"))
+	}
+
+	formats := d.formats()
+	if formats {
+		mistakes = append(mistakes, refuseTheNameOfTheFlag(program))
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(d.Parameters)) {
+		err := s.addParameter(name, d.Parameters[name], program)
+		if formats && name == cellmanifest.OutputFlag {
+			err = fmt.Errorf("the name is reserved, the generator adds the flag --%s to every command with formatting", name)
+		}
+
+		if err != nil {
+			s.keepTheNameOf(name)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("parameter %q: %w", name, err), "parameters", name))
+		}
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(d.Commands)) {
+		c, err := s.commandOf(name, d.Commands[name], program)
+		c.isWrong = err != nil
+		s.Commands = append(s.Commands, c)
+		mistakes = append(mistakes, inCommand(name, err))
+	}
+
+	return s, errors.Join(append(mistakes, s.checkPreviews())...)
+}
+
+func (s *spec) keepTheNameOf(parameter string) {
+	s.listsAreRight = false
+
+	if s.Properties == nil {
+		s.Properties = map[string]map[string]any{}
+	}
+
+	s.Properties[parameter] = nil
+}
+
+func (s *spec) commandNamed(name string) (Command, bool) {
+	at := slices.IndexFunc(s.Commands, func(c Command) bool { return c.Name == name })
+	if at == -1 {
+		return Command{}, false
+	}
+
+	return s.Commands[at], true
+}
+
+func (s *spec) checkPreviews() error {
+	mistakes := []error{}
+
+	for _, c := range s.Commands {
+		shown, declared := s.commandNamed(c.Preview)
+		if c.Preview != "" && !c.isWrong && !shown.isWrong && (!declared || !shown.Method.Changes) {
+			mistakes = append(mistakes, inCommand(c.Name, fmt.Errorf("preview names %q, which is no command that changes something", c.Preview), "preview"))
+		}
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func (s *spec) addParameter(name string, declared configgen.Entry, program controllers.Spec) error {
+	if name == cellmanifest.ConfigFile {
+		return fmt.Errorf("the line belongs below settings in %s, because every command and every server reads the file", controllers.File)
+	}
+
+	if _, taken := program.Settings.Properties[name]; taken {
+		return fmt.Errorf("%s declares a setting with the same name, rename one of them", controllers.File)
+	}
+
+	return s.Add(name, declared)
+}
+
+func inCommand(name string, err error, path ...any) error {
+	if err == nil {
+		return nil
+	}
+
+	if len(path) > 0 {
+		err = refusal.At(err, path...)
+	}
+
+	return refusal.At(fmt.Errorf("command %q: %w", name, err), "commands", name)
+}
+
+func (s *spec) commandOf(name string, declared configgen.Entry, program controllers.Spec) (Command, error) {
+	var d declaredCommand
+	if err := declared.Decode(&d); err != nil {
+		s.listsAreRight = false
+
+		return Command{Name: name}, err
+	}
+
+	c := Command{
+		Name:        name,
+		Description: configgen.OneLine(d.Description),
+		Listed:      slices.Concat(d.Parameters, d.Arguments),
+		Arguments:   d.Arguments,
+		Calls:       d.Calls,
+		Print:       d.Print,
+		Preview:     d.Preview,
+	}
+
+	reason, reserved := reservedCommands[name]
+
+	switch {
+	case !commandName.MatchString(name):
+		return c, fmt.Errorf("the name is not kebab case")
+	case reserved:
+		return c, fmt.Errorf("the name is reserved, %s", reason)
+	case d.Description == "":
+		return c, fmt.Errorf("it has no description, --help prints the description")
+	}
+
+	if d.Preview != "" {
+		if len(c.Listed) > 0 || d.Calls != "" || d.Print != "" || d.ExitCode != nil || d.Formatting != nil {
+			return c, refusal.At(fmt.Errorf("it carries preview, so everything else than the description comes from the command %q", d.Preview), "preview")
+		}
+
+		return c, nil
+	}
+
+	mistakes := []error{}
+
+	for i, listed := range d.Parameters {
+		mistakes = append(mistakes, refusal.At(s.checkParameter(i, listed, d), "parameters", i))
+	}
+
+	for i := range d.Arguments {
+		mistakes = append(mistakes, refusal.At(s.checkArgument(i, d), "arguments", i))
+	}
+
+	if d.ExitCode != nil {
+		if c.ExitCode = *d.ExitCode; c.ExitCode < 1 || c.ExitCode > largestExitCode {
+			outside := fmt.Errorf("exitCodeWhenPrinted is %d, the codes are 1 to %d, because 0 means the same as no key and a shell uses the others itself", c.ExitCode, largestExitCode)
+			mistakes = append(mistakes, refusal.At(outside, "exitCodeWhenPrinted"))
+		}
+	}
+
+	mistakes = append(mistakes, c.bind(program, d.Formatting))
+
+	return c, errors.Join(mistakes...)
+}
+
+func (s *spec) checkParameter(at int, listed string, d declaredCommand) error {
+	if _, declared := s.Properties[listed]; !declared {
+		s.listsAreRight = false
+
+		return fmt.Errorf("it lists the parameter %q, the parameters are %s", listed, s.Names())
+	}
+
+	if slices.Contains(d.Parameters[:at], listed) {
+		return fmt.Errorf("it lists the parameter %q twice", listed)
+	}
+
+	return nil
+}
+
+func (c *Command) bind(program controllers.Spec, formatting json.RawMessage) error {
+	if c.Calls == "" {
+		return fmt.Errorf("calls is missing, name the method that the command runs, such as calls: Controller.method")
+	}
+
+	controller, method, err := program.Call(c.Calls)
+	if err != nil {
+		return refusal.At(fmt.Errorf("calls: %w", err), "calls")
+	}
+
+	c.Controller, c.Method = controller, method
+
+	switch {
+	case method.Subject:
+		return refusal.At(fmt.Errorf("%s needs a subject, and a command has no ticket", c.Calls), "calls")
+	case method.Stream != "":
+		return refusal.At(fmt.Errorf("%s answers a stream, and a command prints one finished answer", c.Calls), "calls")
+	case method.Answer != nil && method.Answer.Kind == controllers.Boolean:
+		return refusal.At(fmt.Errorf("%s answers boolean, and print shows the fields of an answer, answer a name below types", c.Calls), "calls")
+	case formatting != nil:
+		return refusal.At(c.bindFormatting(formatting, program), formattingKey)
+	case method.Answer == nil && c.Print != "":
+		return refusal.At(fmt.Errorf("it carries print, and %s answers nothing", c.Calls), "print")
+	case method.Answer != nil && c.Print == "":
+		return fmt.Errorf("print is missing, %s answers %s, and print gives the line of the terminal, such as print: %q", c.Calls, method.Answer, exampleLine(program, *method.Answer))
+	case c.ExitCode > 0 && (method.Answer == nil || method.Answer.Kind != controllers.List):
+		return refusal.At(fmt.Errorf("it carries exitCodeWhenPrinted, and only a method that answers a list can print nothing"), "exitCodeWhenPrinted")
+	case method.Answer != nil:
+		c.Line, err = lineOf(c.Print, *method.Answer, program)
+
+		return refusal.At(err, "print")
+	default:
+		return nil
+	}
+}
+
+func exampleLine(program controllers.Spec, answer controllers.Shape) string {
+	for _, f := range itemOf(program, answer).Fields {
+		line := "{" + f.Name + "}"
+		if _, err := lineOf(line, answer, program); err == nil {
+			return line
+		}
+	}
+
+	return "done"
+}
+
+func sortedNames(properties map[string]map[string]any) []string {
+	return slices.Sorted(maps.Keys(properties))
+}
+
+func (s *spec) checkArgument(at int, d declaredCommand) error {
+	name := d.Arguments[at]
+	property, declared := s.Properties[name]
+	repeats := property["type"] == "array" || property["type"] == "object"
+
+	switch {
+	case !declared:
+		s.listsAreRight = false
+
+		return fmt.Errorf("arguments lists %q, the parameters are %s", name, s.Names())
+	case slices.Contains(d.Arguments[:at], name):
+		return fmt.Errorf("arguments lists %q twice", name)
+	case slices.Contains(d.Parameters, name):
+		return fmt.Errorf("parameters and arguments both list %q, one value has one spelling, so keep one of them", name)
+	case property["type"] == "boolean":
+		return fmt.Errorf("the argument %q is a boolean, a word without a flag does not say which value it turns on, so list it in parameters", name)
+	case repeats && at < len(d.Arguments)-1:
+		return fmt.Errorf("the argument %q takes every word that follows, so it stands in the last place", name)
+	case at > 0 && s.Properties[d.Arguments[at-1]] != nil && slices.Contains(s.Required, name) && !slices.Contains(s.Required, d.Arguments[at-1]):
+		return fmt.Errorf("the argument %q has a default and %q has none, so put %q first", d.Arguments[at-1], name, name)
+	default:
+		return nil
+	}
+}
+
+func (s *spec) keysBeside(program controllers.Spec) ([]configgen.Key, error) {
+	all := program.SettingsOf(s.Tool, s.Properties)
+	all.Required = append(all.Required, s.Required...)
+	maps.Copy(all.Properties, s.Properties)
+
+	keys, err := all.Keys(s.Tool, "parameters")
+	s.Parameters = all
+
+	return keys, err
+}

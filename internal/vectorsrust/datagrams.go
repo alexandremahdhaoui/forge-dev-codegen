@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 )
@@ -61,7 +62,7 @@ func (d driver) checkFormOfADatagram(v vector, call wire.BoundCall, opens bool) 
 		{"subject", "a datagram carries no ticket", v.Subject != ""},
 	} {
 		if key.given {
-			return fmt.Errorf("a datagram has no %s, %s", key.name, key.why)
+			return refusal.At(fmt.Errorf("a datagram has no %s, %s", key.name, key.why), key.name)
 		}
 	}
 
@@ -69,7 +70,7 @@ func (d driver) checkFormOfADatagram(v vector, call wire.BoundCall, opens bool) 
 
 	switch {
 	case v.Session != "" && !isUnknown:
-		return fmt.Errorf("session is %q, the only value is %s", v.Session, unknownSession)
+		return refusal.At(fmt.Errorf("session is %q, the only value is %s", v.Session, unknownSession), "session")
 	case d.hello == "" && (isUnknown || len(v.Hello) > 0):
 		return fmt.Errorf("the driver %s has no layout.hello, so it knows no sessions, drop session and hello", d.cell)
 	case opens && (isUnknown || len(v.Hello) > 0):
@@ -118,7 +119,7 @@ func (p program) datagramOf(test testView, d driver, v vector) (testView, error)
 
 	sessionID, input, err := sessionOf(v.Input)
 	if err != nil {
-		return test, fmt.Errorf("input: %w", err)
+		return test, below("input", err)
 	}
 
 	test.Datagram = datagramView{Cell: d.cell, Messages: d.module(), SessionID: sessionID, Hash: udprust.HashConst(rpc), IsEvent: call.Method.Stream != ""}
@@ -128,7 +129,7 @@ func (p program) datagramOf(test testView, d driver, v vector) (testView, error)
 	if len(v.Hello) > 0 {
 		hello, err := p.openedBy(&test.Datagram, d, v.Hello)
 		if err != nil {
-			return test, fmt.Errorf("hello: %w", err)
+			return test, below("hello", err)
 		}
 
 		expected, isOpen = append(expected, hello), true
@@ -198,7 +199,7 @@ func (p program) answerOf(view *datagramView, d driver, v vector, fields json.Ra
 
 	message, err := literals.message(fields, rpc.Request)
 	if err != nil {
-		return expectation{}, fmt.Errorf("input: %w", err)
+		return expectation{}, below("input", err)
 	}
 
 	view.Sent = append(view.Sent, sentView{Hash: view.Hash, Message: message})
@@ -209,7 +210,7 @@ func (p program) answerOf(view *datagramView, d driver, v vector, fields json.Ra
 
 	input, refused, err := p.datagramInput(d, call, rpc.Request, view.SessionID, fields)
 	if err != nil {
-		return expectation{}, fmt.Errorf("input: %w", err)
+		return expectation{}, below("input", err)
 	}
 
 	called, err := p.outcomeOf(d, v, call, rpc.Response, input, refused)
@@ -228,12 +229,12 @@ func (p program) eventOf(view *datagramView, d driver, v vector, fields json.Raw
 	call, literals := d.calls[rpc.Name], p.valuesOf(d)
 
 	if held, err := fieldsHeld(fields, nil); err != nil || len(held) > 0 {
-		return expectation{}, fmt.Errorf("input: the server sends %s, so the input holds only %s, and controllerReply holds the event", rpc.Name, sessionKey)
+		return expectation{}, refusal.At(fmt.Errorf("input: the server sends %s, so the input holds only %s, and controllerReply holds the event", rpc.Name, sessionKey), "input")
 	}
 
 	input, _, err := p.datagramInput(d, call, "", view.SessionID, fields)
 	if err != nil {
-		return expectation{}, fmt.Errorf("input: %w", err)
+		return expectation{}, below("input", err)
 	}
 
 	called, err := p.outcomeOf(d, v, call, rpc.Request, input, "")

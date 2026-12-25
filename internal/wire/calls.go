@@ -16,6 +16,7 @@ package wire
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 type Call struct {
@@ -34,7 +36,7 @@ type Call struct {
 
 type Layout struct {
 	Cell  string                     `json:"cell"`
-	Calls map[string]json.RawMessage `json:"calls"`
+	Calls map[string]configgen.Entry `json:"calls"`
 }
 
 type BoundCall struct {
@@ -52,7 +54,7 @@ func ReadLayout(layout map[string]any, cellDir string) (Layout, error) {
 
 	read := Layout{}
 	if err := configgen.Decode(raw, &read); err != nil {
-		return Layout{}, fmt.Errorf("reading layout: %w", err)
+		return Layout{}, InLayout(fmt.Errorf("reading layout: %w", err))
 	}
 
 	absolute, err := filepath.Abs(cellDir)
@@ -62,12 +64,16 @@ func ReadLayout(layout map[string]any, cellDir string) (Layout, error) {
 
 	name := filepath.Base(absolute)
 	if read.Cell != "" && read.Cell != name {
-		return Layout{}, fmt.Errorf("reading layout: cell is %q and the directory of the cell is %s", read.Cell, name)
+		return Layout{}, InLayout(fmt.Errorf("reading layout: cell is %q and the directory of the cell is %s", read.Cell, name), "cell")
 	}
 
 	read.Cell = name
 
 	return read, nil
+}
+
+func InLayout(err error, path ...any) error {
+	return refusal.In(refusal.Config, refusal.At(err, path...), "layout")
 }
 
 func FieldFor(program Program, call BoundCall, offered Field) (controllers.Field, bool) {
@@ -85,36 +91,54 @@ func FieldFor(program Program, call BoundCall, offered Field) (controllers.Field
 	return input.Fields[at], true
 }
 
-func Bind(calls map[string]json.RawMessage, what string, surface []string, program controllers.Spec) (map[string]BoundCall, []string, error) {
+func Bind(calls map[string]configgen.Entry, what string, surface []string, program controllers.Spec) (map[string]BoundCall, []string, error) {
 	bound := map[string]BoundCall{}
 	called := []string{}
+	mistakes := []error{}
+	isUnknown := func(name string) bool { return !slices.Contains(surface, name) }
 
 	for _, name := range slices.Sorted(maps.Keys(calls)) {
-		if !slices.Contains(surface, name) {
-			return nil, nil, fmt.Errorf("calls names %s, the %ss are %s", name, what, strings.Join(slices.Sorted(slices.Values(surface)), ", "))
+		if isUnknown(name) {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("calls names %s, the %ss are %s", name, what, strings.Join(slices.Sorted(slices.Values(surface)), ", ")), name))
+
+			continue
 		}
 
-		call := Call{}
-		if err := configgen.Decode(calls[name], &call); err != nil {
-			return nil, nil, fmt.Errorf("calls %s: %w", name, err)
-		}
-
-		controller, method, err := program.Call(call.Method)
+		call, err := bind(calls[name], program)
 		if err != nil {
-			return nil, nil, fmt.Errorf("calls %s: %w", name, err)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("calls %s: %w", name, err), name))
+
+			continue
 		}
 
-		bound[name] = BoundCall{Controller: controller, Method: method, Request: call.Request, Reply: call.Reply}
-		called = append(called, call.Method)
+		bound[name] = call
+		called = append(called, call.Controller.Name+"."+call.Method.Name)
 	}
 
+	aNameIsMisspelled := slices.ContainsFunc(slices.Collect(maps.Keys(calls)), isUnknown)
+
 	for _, name := range surface {
-		if _, known := bound[name]; !known {
-			return nil, nil, fmt.Errorf("the %s %s has no entry in calls, write method: Controller.method below %s to name the method that answers it", what, name, name)
+		if _, given := calls[name]; !given && !aNameIsMisspelled {
+			mistakes = append(mistakes, fmt.Errorf("the %s %s has no entry in calls, write method: Controller.method below %s to name the method that answers it", what, name, name))
 		}
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return nil, nil, refusal.At(err, "calls")
 	}
 
 	slices.Sort(called)
 
 	return bound, slices.Compact(called), nil
+}
+
+func bind(declared configgen.Entry, program controllers.Spec) (BoundCall, error) {
+	call := Call{}
+	if err := declared.Decode(&call); err != nil {
+		return BoundCall{}, err
+	}
+
+	controller, method, err := program.Call(call.Method)
+
+	return BoundCall{Controller: controller, Method: method, Request: call.Request, Reply: call.Reply}, refusal.At(err, "method")
 }

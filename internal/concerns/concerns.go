@@ -14,7 +14,11 @@
 
 package concerns
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+)
 
 type Language string
 
@@ -71,7 +75,7 @@ func EmitLogging(lang Language) ([]File, error) {
 
 		return []File{{Path: "zz_generated.logging.ts", Content: body}}, nil
 	default:
-		return nil, fmt.Errorf("emitting logging for %q: %w", lang, ErrNoEmitterForConcern)
+		return nil, refusal.At(fmt.Errorf("emitting logging for %q: %w", lang, ErrNoEmitterForConcern), "language")
 	}
 }
 
@@ -118,7 +122,7 @@ func EmitTelemetry(lang Language) ([]File, error) {
 
 		return []File{{Path: "zz_generated.telemetry.ts", Content: body}}, nil
 	default:
-		return nil, fmt.Errorf("emitting telemetry for %q: %w", lang, ErrNoEmitterForConcern)
+		return nil, refusal.At(fmt.Errorf("emitting telemetry for %q: %w", lang, ErrNoEmitterForConcern), "language")
 	}
 }
 
@@ -155,7 +159,7 @@ func EmitResilience(lang Language) ([]File, error) {
 
 		return []File{{Path: "zz_generated.resilience.ts", Content: body}}, nil
 	default:
-		return nil, fmt.Errorf("emitting resilience for %q: %w", lang, ErrNoEmitterForConcern)
+		return nil, refusal.At(fmt.Errorf("emitting resilience for %q: %w", lang, ErrNoEmitterForConcern), "language")
 	}
 }
 

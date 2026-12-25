@@ -15,13 +15,15 @@
 package hexrust
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"sort"
-	"strings"
 
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -40,17 +42,17 @@ type WiringDriver struct {
 }
 
 func ParseWiring(doc []byte) (Wiring, error) {
-	var w Wiring
-
-	if err := yaml.UnmarshalStrict(doc, &w); err != nil {
-		if _, key, unknown := strings.Cut(err.Error(), "unknown field "); unknown {
-			return Wiring{}, fmt.Errorf("reading the wiring: unknown key %s, the keys are binary, drivers and ports, an entry of ports has the key default, and an entry of drivers has the key enabled", key)
-		}
-
+	raw, err := yaml.YAMLToJSONStrict(doc)
+	if err != nil {
 		return Wiring{}, fmt.Errorf("reading the wiring: %w", err)
 	}
 
 	if err := configgen.RefuseASecondDocument(doc); err != nil {
+		return Wiring{}, fmt.Errorf("reading the wiring: %w", err)
+	}
+
+	var w Wiring
+	if err := errors.Join(unknownKeys(doc), configgen.DecodeKnownKeys(raw, &w)); err != nil {
 		return Wiring{}, fmt.Errorf("reading the wiring: %w", err)
 	}
 
@@ -61,22 +63,55 @@ func ParseWiring(doc []byte) (Wiring, error) {
 	return w, nil
 }
 
-func (w Wiring) validate() error {
-	if w.Binary == "" {
-		return fmt.Errorf("binary is empty, it names the binary main lands in")
+func unknownKeys(doc []byte) error {
+	held := map[string]any{}
+	if err := yaml.Unmarshal(doc, &held); err != nil {
+		return nil
 	}
 
-	if !rustname.IsModuleName(rustname.Snake(w.Binary)) {
-		return fmt.Errorf("binary %q is not a name Rust can spell as a module", w.Binary)
+	mistakes := []error{unknownIn(held, "binary", "drivers", "ports")}
+
+	for _, section := range []struct{ name, key string }{{"drivers", "enabled"}, {"ports", "default"}} {
+		entries, _ := held[section.name].(map[string]any)
+
+		for _, name := range sortedKeys(entries) {
+			entry, _ := entries[name].(map[string]any)
+			mistakes = append(mistakes, refusal.At(unknownIn(entry, section.key), section.name, name))
+		}
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func unknownIn(held map[string]any, known ...string) error {
+	mistakes := []error{}
+
+	for _, key := range sortedKeys(held) {
+		if !slices.Contains(known, key) {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers and ports, an entry of ports has the key default, and an entry of drivers has the key enabled", key), key))
+		}
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func (w Wiring) validate() error {
+	mistakes := []error{}
+
+	switch {
+	case w.Binary == "":
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("binary is empty, it names the binary main lands in"), "binary"))
+	case !rustname.IsModuleName(rustname.Snake(w.Binary)):
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("binary %q is not a name Rust can spell as a module", w.Binary), "binary"))
 	}
 
 	for _, trait := range sortedPortNames(w.Ports) {
 		if w.Ports[trait].Default == "" {
-			return fmt.Errorf("port %q names no default, a wiring entry exists to pick which adapter main builds", trait)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("port %q names no default, a wiring entry exists to pick which adapter main builds", trait), "ports", trait, "default"))
 		}
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func sortedPortNames(ports map[string]WiringPort) []string {

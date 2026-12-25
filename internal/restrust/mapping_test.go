@@ -177,6 +177,9 @@ func TestEachPatternIsCompiledOnceForTheWholeServer(t *testing.T) {
 func TestADriverWritesOnlyTheHelpersThatItsDocumentNeeds(t *testing.T) {
 	root := programtest.Copy(t, program)
 
+	withoutTheStream := changed(t, document(t, "places"), "paths /places", "")
+	onlyTheName := changed(t, withoutTheStream, schemas+" Place properties", "name:\n  type: string")
+	programtest.Write(t, root, "api/places.v1.yaml", onlyTheName)
 	programtest.Write(t, root, "src/driver/places/forge-dev.yaml", "name: players\nkind: rest\nopenapi:\n  specPath: ../../../api/places.v1.yaml\nlayout:\n  calls:\n    getPlace:\n      method: Slip.findPlace\n")
 
 	server, err := programtest.GenerateCell(t, root, "driver/places")
@@ -190,8 +193,8 @@ func TestADriverWritesOnlyTheHelpersThatItsDocumentNeeds(t *testing.T) {
 	}
 
 	for file, helpers := range map[string][]string{
-		server["src/driver/places/mod.rs"]:         {"fn one_of", "fn length_within", "fn matches_pattern", "fn authenticate", "fn event_stream", "fn required_query", "fn parse_integer", "Regex"},
-		client["src/adapter/places_client/mod.rs"]: {"TokenSource", "fn with_query", "fn stream_events"},
+		server["src/driver/places/mod.rs"]:         {"fn one_of", "fn length_within", "fn matches_pattern", "fn authenticate", "fn event_stream", "fn required_query", "fn parse_integer", "fn check_parameter", "fn read_value", "fn is_uuid", "Shape", "Regex"},
+		client["src/adapter/places_client/mod.rs"]: {"fn is_uuid", "fn is_date", "TokenSource", "fn with_query", "fn stream_events"},
 	} {
 		for _, helper := range helpers {
 			if file == "" || strings.Contains(file, helper) {

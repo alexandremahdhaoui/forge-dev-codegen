@@ -151,26 +151,22 @@ func TestTheRustLoaderShowsTheLinesOfAWrongFileOnlyWhileNoKeyIsSecret(t *testing
 	}
 }
 
-func TestTheRustLoaderNeedsNoCrateWhileTheSpecNamesNoConfigFile(t *testing.T) {
-	body := emitted(t, configgen.LangRust, specOf("tags:\n  type: array\n  items:\n    type: string\n  default: []"))
+func TestALoaderImportsAYAMLReaderOnlyWhileTheSpecNamesAConfigFile(t *testing.T) {
+	const spec = "name:\n  type: string\n  minLength: 1\ntags:\n  type: array\n  items:\n    type: string\n  default: []"
 
-	if strings.Contains(body, "serde") {
-		t.Fatalf("the output uses serde\n%s", body)
-	}
-}
-
-func TestALanguageWithoutWaitingKeysRefusesOneByName(t *testing.T) {
-	for _, language := range languages {
-		if language == configgen.LangRust {
-			continue
-		}
-
+	for language, reader := range map[string]string{
+		configgen.LangGo:         `"gopkg.in/yaml.v3"`,
+		configgen.LangPython:     "import yaml",
+		configgen.LangRust:       "serde",
+		configgen.LangTypeScript: `from "yaml"`,
+	} {
 		t.Run(language, func(t *testing.T) {
-			_, err := emit(t, language, specOf(waitingKey))
+			if body := emitted(t, language, specOf(spec)); strings.Contains(body, reader) {
+				t.Errorf("the output holds %s without a config file\n%s", reader, body)
+			}
 
-			want := `key "path" carries x-required-when and the ` + language + ` emitter has no such rule yet`
-			if err == nil || err.Error() != want {
-				t.Fatalf("got %v, want %s", err, want)
+			if body := emitted(t, language, specOf(spec+"\nfile:\n  type: string\n  format: config-file")); !strings.Contains(body, reader) {
+				t.Errorf("the output misses %s\n%s", reader, body)
 			}
 		})
 	}

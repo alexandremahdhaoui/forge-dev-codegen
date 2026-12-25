@@ -79,6 +79,7 @@ static MEMO_BODY: &[Property] = &[
 enum Shape {
     Any,
     Flag,
+    Format(&'static str, fn(&str) -> bool),
     Integer,
     List(&'static Shape),
     Map(&'static Shape),
@@ -86,8 +87,10 @@ enum Shape {
     Object(&'static &'static [Property]),
     OrNull(&'static Shape),
     Text,
+    Within(i64, i64, &'static str),
 }
 
+#[allow(dead_code)]
 struct Property {
     name: &'static str,
     required: bool,
@@ -105,6 +108,20 @@ impl Shape {
             | (Self::OrNull(_), Value::Null)
             | (Self::Text, Value::String(_)) => return None,
             (Self::Integer, Value::Number(number)) if number.is_i64() => return None,
+            (Self::Format(fault, is_right), Value::String(text)) => {
+                if is_right(text) {
+                    return None;
+                }
+
+                fault
+            }
+            (Self::Within(floor, ceiling, fault), Value::Number(number)) if number.is_i64() => {
+                if number.as_i64().is_some_and(|number| (*floor..=*ceiling).contains(&number)) {
+                    return None;
+                }
+
+                fault
+            }
             (Self::OrNull(shape), _) => return shape.fault(value, place),
             (Self::List(item), Value::Array(held)) => {
                 return held.iter().find_map(|value| item.fault(value, &format!("{place}[]")));
@@ -116,11 +133,11 @@ impl Shape {
                 return properties.iter().find_map(|property| property.fault(held.get(property.name), place));
             }
             (Self::Flag, _) => "the value is not a boolean",
-            (Self::Integer, _) => "the value is not an integer",
+            (Self::Integer | Self::Within(..), _) => "the value is not an integer",
             (Self::List(_), _) => "the value is not a list",
             (Self::Map(_) | Self::Object(_), _) => "the value is not an object",
             (Self::Number, _) => "the value is not a number",
-            (Self::Text, _) => "the value is not a text",
+            (Self::Format(..) | Self::Text, _) => "the value is not a text",
         };
 
         Some((if place.is_empty() { "body" } else { place }.to_string(), fault))
@@ -143,6 +160,14 @@ impl Property {
     }
 }
 
+fn read_value<W: serde::de::DeserializeOwned>(value: serde_json::Value, shape: &Shape) -> Result<W, String> {
+    if let Some((place, fault)) = shape.fault(&value, "") {
+        return Err(format!("validating {place:?}: {fault}"));
+    }
+
+    serde_json::from_value(value).map_err(|_| "validating \"body\": the value does not fit its schema".to_string())
+}
+
 fn read_body<W: serde::de::DeserializeOwned>(
     body: Result<Json<serde_json::Value>, JsonRejection>,
     shape: &Shape,
@@ -158,17 +183,7 @@ fn read_body<W: serde::de::DeserializeOwned>(
         reject(rejection.status(), "validation", format!("validating \"body\": {fault}"))
     })?;
 
-    if let Some((place, fault)) = shape.fault(&value, "") {
-        return Err(reject(invalid, "validation", format!("validating {place:?}: {fault}")));
-    }
-
-    serde_json::from_value(value).map_err(|_| {
-        reject(
-            invalid,
-            "validation",
-            "validating \"body\": the value does not fit its schema".to_string(),
-        )
-    })
+    read_value(value, shape).map_err(|message| reject(invalid, "validation", message))
 }
 
 pub struct HttpDriverConfig {
@@ -223,6 +238,56 @@ pub struct HttpDriver {
     config: HttpDriverConfig,
     state: HttpState,
     listener: Option<tokio::net::TcpListener>,
+    stop: Option<tokio::sync::watch::Receiver<()>>,
+    random_number: Option<fn() -> u64>,
+}
+
+const TRACE_HEADER: &str = "traceparent";
+
+struct Trace {
+    id: String,
+    flags: String,
+}
+
+fn trace_of(sent: &str) -> Option<Trace> {
+    let parts: Vec<&str> = sent.split('-').collect();
+    let [version, id, span, flags] = parts[..] else {
+        return None;
+    };
+
+    let is_hex = |text: &str, length: usize| {
+        text.len() == length && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    };
+    let is_id = |text: &str, length: usize| is_hex(text, length) && text.bytes().any(|byte| byte != b'0');
+
+    (version == "00" && is_id(id, 32) && is_id(span, 16) && is_hex(flags, 2)).then(|| Trace {
+        id: id.to_string(),
+        flags: flags.to_string(),
+    })
+}
+
+async fn with_trace(
+    random_number: fn() -> u64,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let trace = request
+        .headers()
+        .get(TRACE_HEADER)
+        .and_then(|sent| sent.to_str().ok())
+        .and_then(trace_of)
+        .unwrap_or_else(|| Trace {
+            id: format!("{:016x}{:016x}", random_number() | 1, random_number()),
+            flags: "01".to_string(),
+        });
+
+    let mut response = next.run(request).await;
+
+    if let Ok(answer) = format!("00-{}-{:016x}-{}", trace.id, random_number() | 1, trace.flags).parse() {
+        response.headers_mut().insert(TRACE_HEADER, answer);
+    }
+
+    response
 }
 
 impl HttpDriver {
@@ -231,7 +296,17 @@ impl HttpDriver {
             config,
             state: HttpState {memo_controller},
             listener: None,
+            stop: None,
+            random_number: None,
         }
+    }
+
+    pub fn stop_with(&mut self, stop: tokio::sync::watch::Receiver<()>) {
+        self.stop = Some(stop);
+    }
+
+    pub fn trace_with(&mut self, random_number: fn() -> u64) {
+        self.random_number = Some(random_number);
     }
 
     pub fn router(&self) -> Router {
@@ -277,16 +352,32 @@ impl HttpDriver {
     }
 
     pub async fn serve(self) -> Result<(), HttpDriverError> {
-        let router = self.router();
+        let mut router = self.router();
         let address = self.config.addr.clone();
+
+        if let Some(random_number) = self.random_number {
+            router = router.layer(axum::middleware::from_fn(move |request, next| {
+                with_trace(random_number, request, next)
+            }));
+        }
 
         let listener = self.listener.ok_or(HttpDriverError::NotBound {
             address: address.clone(),
         })?;
 
-        axum::serve(listener, router)
-            .await
-            .map_err(|source| HttpDriverError::Serve { address, source })
+        let server = axum::serve(listener, router);
+        let ended = match self.stop.clone() {
+            Some(mut stop) => {
+                server
+                    .with_graceful_shutdown(async move {
+                        let _ = stop.changed().await;
+                    })
+                    .await
+            }
+            None => server.await,
+        };
+
+        ended.map_err(|source| HttpDriverError::Serve { address, source })
     }
 }
 

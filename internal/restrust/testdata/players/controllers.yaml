@@ -38,11 +38,61 @@ types:
     scores:
       optional:
         map: number
+    id:
+      optional: string
+    born:
+      optional: string
+    seenAt:
+      optional: string
+    photo:
+      optional: string
+    level:
+      optional: integer
+    steps:
+      optional: integer
+    rank:
+      optional: integer
+    score:
+      optional: integer
+    friends:
+      optional:
+        list:
+          optional: string
+    badges:
+      optional:
+        map: string
   PutPlayer:
     tag: string
     lang:
       optional: string
     cursor: string
+    visitor:
+      optional: string
+    page:
+      optional: integer
+    id:
+      optional: string
+    born:
+      optional: string
+    seenAt:
+      optional: string
+    photo:
+      optional: string
+    level:
+      optional: integer
+    steps:
+      optional: integer
+    rank:
+      optional: integer
+    score:
+      optional: integer
+    friends:
+      optional:
+        list:
+          optional: string
+    badges:
+      optional:
+        map: string
     alias: string
     part:
       optional: string
@@ -121,6 +171,8 @@ types:
   Note:
     id: string
     author: string
+    links:
+      map: string
     text: string
     pages: integer
     tone: Mood
@@ -141,6 +193,8 @@ types:
   WatchNotes:
     author: string
   WriteNote:
+    links:
+      map: string
     text: string
     pages:
       optional: integer

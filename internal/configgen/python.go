@@ -15,27 +15,76 @@
 package configgen
 
 import (
+	"strings"
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 func emitPython(b Binary) (File, error) {
-	if err := refuseRustOnly(LangPython, b); err != nil {
+	if err := refuseCommands(LangPython, b); err != nil {
 		return File{}, err
 	}
 
-	return render(pyTmpl, "zz_generated_config.py", map[string]any{
-		"Header":  header("#"),
-		"Binary":  b,
-		"Secrets": b.Secrets(),
-	})
+	return render(pyTmpl, "zz_generated_config.py", viewOf(b, "#"))
+}
+
+func pyDefault(k Key) string {
+	switch k.Type {
+	case TypeList:
+		return "[" + quoted(k.DefaultList, ", ") + "]"
+	case TypeMap:
+		entries := []string{}
+		for _, name := range sortedNames(k.DefaultMap) {
+			entries = append(entries, Quote(name)+": "+Quote(k.DefaultMap[name]))
+		}
+
+		return "{" + strings.Join(entries, ", ") + "}"
+	}
+
+	parts := []string{}
+
+	for _, part := range k.DefaultParts() {
+		if part.Key != "" {
+			parts = append(parts, "str(values["+Quote(part.Key)+"])")
+
+			continue
+		}
+
+		parts = append(parts, Quote(part.Text))
+	}
+
+	return strings.Join(parts, " + ")
 }
 
 var pyFuncs = template.FuncMap{
-	"pascal": rustname.Pascal,
-	"snake":  fieldName,
-	"quote":  Quote,
+	"pascal":  rustname.Pascal,
+	"snake":   fieldName,
+	"quote":   Quote,
+	"quoted":  quoted,
+	"entry":   fileEntry,
+	"sources": sources,
+	"names":   fileNames,
+	"default": pyDefault,
+	"holds": func(k Key) string {
+		return "values[" + Quote(k.RequiredWhen.Key) + "] == " + Quote(k.RequiredWhen.Equals)
+	},
+	"fieldtype": func(k Key) string {
+		switch k.Type {
+		case TypeEnum:
+			return "Literal[" + quoted(k.Values, ", ") + "]"
+		case TypeList:
+			return "list[str]"
+		case TypeMap:
+			return "dict[str, str]"
+		case TypeInt, TypeDuration:
+			return "int"
+		case TypeBool:
+			return "bool"
+		default:
+			return "str"
+		}
+	},
 	"pytype": func(t Type) string {
 		switch t {
 		case TypeInt, TypeDuration:
@@ -51,7 +100,7 @@ var pyFuncs = template.FuncMap{
 var pyTmpl = template.Must(template.New("py").Funcs(pyFuncs).Parse(`{{.Header}}
 """Config loaders generated from spec.yaml.
 
-Precedence is flag then env then default. Durations are integer milliseconds.
+Precedence is flag then env then {{if .File}}config file then {{end}}default. Durations are integer milliseconds.
 """
 
 from __future__ import annotations
@@ -60,6 +109,17 @@ import json
 import os
 import re
 from dataclasses import dataclass
+{{- if and .File .Choices}}
+from typing import Any, Literal
+{{- else if .File}}
+from typing import Any
+{{- else if .Choices}}
+from typing import Literal
+{{- end}}
+{{- if .File}}
+
+import yaml
+{{- end}}
 
 
 class ConfigError(Exception):
@@ -106,9 +166,9 @@ def _parse_bool(raw: str) -> bool:
     raise ConfigError(f"parsing bool {raw!r}")
 
 
-def _parse_flags(args: list[str], known: dict[str, bool]) -> dict[str, str]:
+def _parse_flags(args: list[str], known: dict[str, bool]) -> dict[str, {{if .Repeats}}list[str]{{else}}str{{end}}]:
     """Read --key=value and --key value and bare --flag for bools."""
-    out: dict[str, str] = {}
+    out: dict[str, {{if .Repeats}}list[str]{{else}}str{{end}}] = {}
     i = 0
     while i < len(args):
         a = args[i]
@@ -127,12 +187,12 @@ def _parse_flags(args: list[str], known: dict[str, bool]) -> dict[str, str]:
 {{- end}}
 
         if sep:
-            out[name] = value
+            out{{if .Repeats}}.setdefault(name, []).append(value){{else}}[name] = value{{end}}
         elif known[name]:
-            out[name] = "true"
+            out{{if .Repeats}}.setdefault(name, []).append("true"){{else}}[name] = "true"{{end}}
         elif i + 1 < len(args):
             i += 1
-            out[name] = args[i]
+            out{{if .Repeats}}.setdefault(name, []).append(args[i]){{else}}[name] = args[i]{{end}}
         else:
             raise ConfigError(f"reading flag {name!r}: missing value")
 
@@ -140,12 +200,221 @@ def _parse_flags(args: list[str], known: dict[str, bool]) -> dict[str, str]:
 
     return out
 
+{{- if or .Places .File}}
+
+
+def _shown(text: str) -> str:
+    return json.dumps(text, ensure_ascii=False)
+{{- end}}
+{{- if .Places}}
+
+
+def _place_of(flags: dict[str, {{if .Repeats}}list[str]{{else}}str{{end}}], flag: str, variable: str) -> str:
+    return f"--{flag}" if flag in flags else variable
+{{- end}}
+{{- if .Choices}}
+
+
+def _parse_choice(place: str, name: str, raw: str, values: tuple[str, ...]) -> str:
+    low = raw.encode(errors="surrogateescape").lower()
+    for value in values:
+        if value.encode().lower() == low:
+            return value
+
+    raise ConfigError(f"{place}: parsing {name} {{if .Secrets}}hidden{{else}}{_shown(raw)}{{end}}: the values are {', '.join(values)}")
+{{- end}}
+{{- if .Repeats}}
+
+
+def _read_entries(name: str, flag: str, variable: str, flags: dict[str, list[str]]) -> list[str] | None:
+    entries = flags.get(flag)
+    place = "of a repeated flag"
+    if entries is None:
+        raw = os.environ.get(variable)
+        if raw is None:
+            return None
+
+        entries, place = raw.split(","), "between two commas"
+
+    if entries == [""]:
+        return []
+
+    if "" in entries:
+        source = _place_of(flags, flag, variable)
+        raise ConfigError(f"reading {name} from {source}: parsing {name} {{if .Secrets}}hidden as list{{else}}{_shown(','.join(entries))}{{end}}: an entry {place} is empty")
+
+    return entries
+{{- end}}
+{{- if .Maps}}
+
+
+def _parse_map(place: str, name: str, entries: list[str]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for entry in entries:
+        key, sep, value = entry.partition("=")
+{{- if .Secrets}}
+        if not sep or key in out:
+            raise ConfigError(f"reading {name} from {place}: parsing {name} hidden as map")
+{{- else}}
+        if not sep:
+            raise ConfigError(f"reading {name} from {place}: parsing {name} {_shown(entry)}: an entry is written as name=value")
+
+        if key in out:
+            raise ConfigError(f"reading {name} from {place}: parsing {name} {_shown(entry)}: the name {_shown(key)} appears twice")
+{{- end}}
+
+        out[key] = value
+
+    return out
+{{- end}}
+{{- if .File}}
+
+
+_MISSING = "missing"
+_MERGE = "merge"
+
+
+class _TextLoader(yaml.BaseLoader):
+    """Reads every scalar as a text and marks a missing value and a merge key."""
+
+    def resolve(self, kind: Any, value: Any, implicit: Any) -> str:
+        if kind is yaml.ScalarNode and implicit[0]:
+            if value in ("", "~", "null", "Null", "NULL"):
+                return _MISSING
+            if value == "<<":
+                return _MERGE
+
+        return super().resolve(kind, value, implicit)
+
+
+def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict[str, Any]:
+    if path == "":
+        return {}
+
+    prefix = f"reading config file {{if .Secrets}}{place}{{else}}{_shown(path)}{{end}}: "
+
+    def at(mark: Any, cause: str) -> ConfigError:
+{{- if .Secrets}}
+        cause = {{quote (printf "the text is hidden, because the file can hold %s" (names .Secrets))}}
+{{- end}}
+        where = "" if mark is None else f"line {mark.line + 1} column {mark.column + 1}: "
+
+        return ConfigError(f"{prefix}{where}{cause}")
+
+    def text_of(node: Any) -> str:
+        if not isinstance(node, yaml.ScalarNode):
+            raise at(node.start_mark, "a text belongs here")
+        if node.tag == _MISSING:
+            raise at(node.start_mark, "the value is missing")
+        if node.tag not in (_MERGE, "tag:yaml.org,2002:str"):
+            raise at(node.start_mark, "the loader reads no YAML tag")
+
+        try:
+            return node.value.encode("utf-16", "surrogatepass").decode("utf-16")
+        except UnicodeDecodeError:
+            raise at(node.start_mark, "the text holds one half of a character") from None
+
+    def entries_of(node: Any) -> dict[str, tuple[Any, Any]]:
+        if not isinstance(node, yaml.MappingNode):
+            raise at(node.start_mark, "a map belongs here")
+
+        found: dict[str, tuple[Any, Any]] = {}
+        for key, value in node.value:
+            name = text_of(key)
+            if key.tag == _MERGE:
+                raise at(key.start_mark, "the loader reads no merge key")
+            if name in found:
+                raise at(key.start_mark, f"the name {_shown(name)} appears twice")
+
+            found[name] = (key, value)
+
+        return found
+{{- if .Lists}}
+
+    def list_of(node: Any) -> list[str]:
+        if not isinstance(node, yaml.SequenceNode):
+            raise at(node.start_mark, "a list belongs here")
+
+        return [text_of(entry) for entry in node.value]
+{{- end}}
+
+    try:
+        with open(path, "rb") as opened:
+            body = opened.read()
+    except OSError as error:
+        if isinstance(error, FileNotFoundError) and not named:
+            return {}
+
+        raise ConfigError(f"{prefix}{error.strerror}") from None
+
+    try:
+        document = yaml.compose(body.decode(), Loader=_TextLoader)
+    except UnicodeDecodeError:
+        raise ConfigError(f"{prefix}the file is not UTF-8 text") from None
+    except yaml.MarkedYAMLError as error:
+        raise at(error.problem_mark, error.problem or "the file is no YAML") from None
+    except (yaml.YAMLError, RecursionError, ValueError, OverflowError):
+        raise at(None, "the file is no YAML") from None
+
+    if document is None:
+        return {}
+
+    outside = {
+{{- range .Outside}}
+        {{quote (entry .)}}: {{quote (sources .)}},
+{{- end}}
+    }
+
+    readers = {
+{{- range .InFile}}
+        {{quote (entry .)}}: {{if eq .Type "list"}}list_of{{else if eq .Type "map"}}lambda node: {name: text_of(value) for name, (_, value) in entries_of(node).items()}{{else}}text_of{{end}},
+{{- end}}
+    }
+
+    file: dict[str, Any] = {}
+    for name, (key, value) in entries_of(document).items():
+        if name in outside:
+            raise ConfigError(f"{prefix}entry {_shown(name)}: the path of this file depends on it, set it with {outside[name]}")
+
+        if name not in readers:
+            known = ", ".join(readers)
+{{- if .Secrets}}
+            where = f"line {key.start_mark.line + 1} column {key.start_mark.column + 1}"
+            raise ConfigError(f"{prefix}{where}: the name of an unknown entry is hidden, because the file can hold {{names .Secrets}}: the entries are {known}")
+{{- else}}
+            raise at(key.start_mark, f"unknown entry {_shown(name)}, the entries are {known}")
+{{- end}}
+
+        file[name] = readers[name](value)
+{{range .InFile}}
+{{- if .Filled}}
+    if file.get({{quote (entry .)}}) == "":
+        raise ConfigError(prefix + {{quote (printf "entry \"%s\": the value is empty" (entry .))}})
+{{end}}
+{{- if .Secret}}
+    if 0 < len(file.get({{quote (entry .)}}, "")) < {{.Shortest}}:
+        raise ConfigError(prefix + {{quote (printf "entry \"%s\": %s" (entry .) .TooShort)}})
+{{end}}
+{{- if eq .Type "enum"}}
+    if {{quote (entry .)}} in file:
+        _parse_choice(prefix + {{quote (printf "entry \"%s\"" (entry .))}}, {{quote .Name}}, file[{{quote (entry .)}}], ({{range .Values}}{{quote .}}, {{end}}))
+{{else if or (eq .Type "int") (eq .Type "bool") (eq .Type "duration")}}
+    if {{quote (entry .)}} in file:
+        try:
+            {{if eq .Type "int"}}int{{else if eq .Type "bool"}}_parse_bool{{else}}_parse_duration_ms{{end}}(file[{{quote (entry .)}}])
+        except (ConfigError, ValueError):
+            raise ConfigError(prefix + {{quote (printf "entry \"%s\": parsing " (entry .))}}{{if .Hidden}} + "{{.Name}} hidden as {{.Type}}"{{else if eq .Type "int"}} + _shown(file[{{quote (entry .)}}]) + " as int"{{else}} + "{{.Type}} " + _shown(file[{{quote (entry .)}}]){{end}}) from None
+{{end}}
+{{- end}}
+    return file
+{{- end}}
+
 {{with .Binary}}
 @dataclass(frozen=True)
 class {{pascal .Name}}Config:
     """Config for {{.Name}}."""
 {{range .Config}}
-    {{snake .Name}}: {{pytype .Type}}
+    {{snake .Name}}: {{fieldtype .}}
 {{- with .Doc}}
     ""{{quote .}}""
 {{- end}}
@@ -153,7 +422,7 @@ class {{pascal .Name}}Config:
 
     @classmethod
     def load(cls, args: list[str]) -> "{{pascal .Name}}Config":
-        """Resolve config from flags then env then defaults."""
+        """Resolve config from flags then env then {{if $.File}}the config file then {{end}}defaults."""
         flags = _parse_flags(args, {
 {{- range .Config}}{{if .Flag}}
             {{quote .Flag}}: {{if eq (pytype .Type) "bool"}}True{{else}}False{{end}},
@@ -161,21 +430,55 @@ class {{pascal .Name}}Config:
         })
 
         values: dict[str, object] = {}
-{{range .Config}}
+{{range .Resolved}}
+{{- if .Repeats}}
+        {{if eq .Type "list"}}texts{{else}}entries{{end}} = _read_entries({{quote .Name}}, {{quote .Flag}}, {{quote .Env}}, flags)
+{{- if eq .Type "map"}}
+        names = None if entries is None else _parse_map(_place_of(flags, {{quote .Flag}}, {{quote .Env}}), {{quote .Name}}, entries)
+{{- end}}
+{{- $held := "texts"}}{{if eq .Type "map"}}{{$held = "names"}}{{end}}
+{{- if .InFile}}
+        if {{$held}} is None:
+            {{$held}} = file.get({{quote (entry .)}})
+{{- end}}
+        if {{$held}} is None:
+{{- template "missing" .}}
+{{- if not .Required}}
+            {{$held}} = {{default .}}
+{{- end}}
+        values[{{quote .Name}}] = {{$held}}
+{{else}}
         raw = None
 {{- if .Flag}}
         if {{quote .Flag}} in flags:
-            raw = flags[{{quote .Flag}}]
+            raw = flags[{{quote .Flag}}]{{if $.Repeats}}[-1]{{end}}
 {{- end}}
 {{- if .Env}}
         if raw is None:
             raw = os.environ.get({{quote .Env}})
 {{- end}}
+{{- if .RefusesNothing}}
+        if raw == "":
+            raise ConfigError("reading {{.Name}} from " + _place_of(flags, {{quote .Flag}}, {{quote .Env}}) + ": the value is empty")
+{{- end}}
+{{- if .InFile}}
         if raw is None:
-{{- if .Required}}
-            raise MissingRequiredError("resolving {{.Name}}")
-{{- else}}
-            raw = {{quote .Default}}
+            raw = file.get({{quote (entry .)}})
+{{- end}}
+{{- if and .Secret .RequiredWhen}}
+        if raw == "" and {{holds .}}:
+            raise ConfigError({{quote (printf "resolving %s: the secret is empty" .Waits)}})
+{{- end}}
+{{- if .ConfigFile}}
+        named = raw is not None
+{{- if .Hidden}}
+        place = "from " + _place_of(flags, {{quote .Flag}}, {{quote .Env}}) if named else {{quote .Default}}
+{{- end}}
+{{- end}}
+        if raw is None:
+{{- template "missing" .}}
+{{- if not .Required}}
+            raw = {{default .}}
 {{- end}}
 {{- if and .Secret .Required}}
         if raw == "":
@@ -185,7 +488,9 @@ class {{pascal .Name}}Config:
         if 0 < len(raw) < {{.Shortest}}:
             raise ConfigError("resolving {{.Name}}: {{.TooShort}}")
 {{- end}}
-{{- if and .Hidden (ne .Type "string")}}
+{{- if eq .Type "enum"}}
+        values[{{quote .Name}}] = _parse_choice("reading {{.Name}} from " + _place_of(flags, {{quote .Flag}}, {{quote .Env}}),{{quote .Name}}, raw, ({{range .Values}}{{quote .}}, {{end}}))
+{{- else if and .Hidden (ne .Type "string")}}
         try:
             values[{{quote .Name}}] = {{if eq .Type "duration"}}_parse_duration_ms{{else if eq .Type "bool"}}_parse_bool{{else}}int{{end}}(raw)
         except (ConfigError, ValueError):
@@ -204,7 +509,10 @@ class {{pascal .Name}}Config:
 {{- else}}
         values[{{quote .Name}}] = raw
 {{- end}}
-{{end}}
+{{- if .ConfigFile}}
+        {{if $.InFile}}file = {{end}}_read_file(raw, named{{if .Hidden}}, place{{end}})
+{{- end}}
+{{end}}{{end}}
         return cls(
 {{- range .Config}}
             {{snake .Name}}=values[{{quote .Name}}],  # type: ignore[arg-type]
@@ -225,4 +533,12 @@ class {{pascal .Name}}Config:
         return f"{{pascal .Name}}Config({self.json()})"
 {{- end}}
 
-{{end}}`))
+{{end}}
+{{- define "missing"}}
+{{- if .Required}}
+            raise MissingRequiredError("resolving {{.Name}}")
+{{- else if .RequiredWhen}}
+            if {{holds .}}:
+                raise MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Waits (sources .))}})
+{{- end}}
+{{- end}}`))

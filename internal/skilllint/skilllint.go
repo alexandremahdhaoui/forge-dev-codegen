@@ -26,7 +26,7 @@ import (
 	"strings"
 
 	codegen "github.com/alexandremahdhaoui/forge-dev-codegen"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
@@ -48,7 +48,7 @@ type Finding struct {
 
 var readers = map[string]func(doc []byte, program *controllers.Spec) error{
 	"cli.yaml": func(doc []byte, program *controllers.Spec) error {
-		if _, err := clirust.Read(doc, "example", *program); err != nil {
+		if _, err := commands.Read(doc, "example", *program); err != nil {
 			return fmt.Errorf("beside the example of %s above it: %w", controllers.File, err)
 		}
 

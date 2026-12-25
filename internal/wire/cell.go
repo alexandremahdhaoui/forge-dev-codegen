@@ -22,6 +22,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -35,7 +36,7 @@ func IsClient(cellDir string) bool {
 
 func (l Layout) Client() (string, error) {
 	if l.Calls != nil {
-		return "", fmt.Errorf("reading layout: unknown key \"calls\", a client calls no controller")
+		return "", InLayout(fmt.Errorf("reading layout: unknown key \"calls\", a client calls no controller"), "calls")
 	}
 
 	base, named := strings.CutSuffix(l.Cell, clientSuffix)
@@ -113,10 +114,18 @@ func (c *Converter) Argument(sources []Source, call BoundCall, fault func(place 
 	}
 
 	if len(call.Request) > 0 {
-		return "", fmt.Errorf("request maps a field, and the method takes no input")
+		return "", refusal.At(fmt.Errorf("request maps a field, and the method takes no input"), "request")
 	}
 
 	return "", nil
+}
+
+func (b BoundCall) RefuseReply(because string) error {
+	if len(b.Reply) == 0 {
+		return nil
+	}
+
+	return refusal.At(fmt.Errorf("reply maps a field, and %s, remove reply", because), "reply")
 }
 
 func (c *Converter) Answer(expr string, answer controllers.Shape, reply map[string]string, message string, fault func(place string) string) (string, error) {
@@ -126,7 +135,7 @@ func (c *Converter) Answer(expr string, answer controllers.Shape, reply map[stri
 
 	if answer.Kind == controllers.List {
 		if len(reply) > 0 {
-			return "", fmt.Errorf("reply maps a field, and the method answers a list")
+			return "", refusal.At(fmt.Errorf("reply maps a field, and the method answers a list"), "reply")
 		}
 
 		fields, err := c.OutputList(expr, *answer.Item, message, fault)

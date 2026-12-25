@@ -16,43 +16,47 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cellreads"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
 )
 
 func NewHandlers() Handlers {
-	return Handlers{
-		Generate: func(_ context.Context, input GenerateInput) (*GenerateOutput, error) {
-			if err := spectext.RefuseDirectionChange(input); err != nil {
-				return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
-			}
+	return Handlers{Generate: refusal.Handler(refusal.Wiring, generate, func(refusals []Refusal) *GenerateOutput {
+		return &GenerateOutput{Refusals: refusals, Reads: []string{}}
+	})}
+}
 
-			if input.Kind != "cli" {
-				return nil, fmt.Errorf("emitting %q: cli-rust-clap fills the cli cell only", input.Kind)
-			}
-
-			if input.Language != "rust" {
-				return nil, fmt.Errorf("emitting for %q: cli-rust-clap generates rust only", input.Language)
-			}
-
-			if input.WiringSpec != "" {
-				return cellFromCommands(input)
-			}
-
-			return dispatcher(input)
-		},
+func generate(input GenerateInput) (*GenerateOutput, error) {
+	if err := spectext.RefuseDirectionChange(input); err != nil {
+		return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
 	}
+
+	if input.Kind != "cli" {
+		return nil, refusal.In(refusal.Config, fmt.Errorf("emitting %q: cli-rust-clap fills the cli cell only", input.Kind), "kind")
+	}
+
+	if input.Language != "rust" {
+		return nil, refusal.In(refusal.Config, fmt.Errorf("emitting for %q: cli-rust-clap generates rust only", input.Language), "language")
+	}
+
+	if input.WiringSpec != "" {
+		return cellFromCommands(input)
+	}
+
+	return dispatcher(input)
 }
 
 func cellFromCommands(input GenerateInput) (*GenerateOutput, error) {
 	if _, both := input.Layout["commands"]; both {
-		return nil, fmt.Errorf("emitting the cli cell of %q: layout.commands and the file of wiring.specPath both declare commands, keep the file", input.Name)
+		both := fmt.Errorf("emitting the cli cell of %q: layout.commands and the file of wiring.specPath both declare commands, keep the file", input.Name)
+
+		return nil, refusal.In(refusal.Config, both, "layout", "commands")
 	}
 
 	files, err := clirust.Generate([]byte(input.WiringSpec), clirust.Options{

@@ -26,8 +26,11 @@ use anyhow::{bail, Context};
 
 use menu::driver::cli as tool;
 use menu::driver::cli::program::{Argument, Command, Flag, Program};
+use menu::adapter::archive_reads_system::ArchiveReadsSystem;
 use menu::adapter::menu_reads_system::MenuReadsSystem;
+use menu::controller::{ArchiveController, ArchiveControllerImpl, ArchiveControllerPorts};
 use menu::controller::{MenuController, MenuControllerImpl, MenuControllerPorts};
+use menu::types::archive_ports::ArchiveSettings;
 use menu::types::menu_ports::MenuSettings;
 
 static PROGRAM: Program = Program {
@@ -35,6 +38,13 @@ static PROGRAM: Program = Program {
     version: env!("CARGO_PKG_VERSION"),
     about: "Check the dishes and the weeks of a menu",
     flags: &[
+        Flag {
+            name: "archive-dir",
+            value: "DIRECTORY",
+            switch: false,
+            secret: false,
+            help: "Directory that holds the menus of earlier months [env: MENU_ARCHIVE_DIR] [required by the commands that use it]",
+        },
         Flag {
             name: "config-file",
             value: "FILE",
@@ -59,6 +69,17 @@ static PROGRAM: Program = Program {
     ],
     commands: &[
         Command {
+            name: "dishes",
+            about: "Print each dish of the earlier menus with the file of its menu",
+            arguments: &[
+            ],
+            flags: &[
+            ],
+            asks: false,
+            formats: &["json", "name", "table", "yaml"],
+            format: "table",
+        },
+        Command {
             name: "guests",
             about: "Print the guests of the file guests.txt",
             arguments: &[
@@ -66,6 +87,8 @@ static PROGRAM: Program = Program {
             flags: &[
             ],
             asks: false,
+            formats: &[],
+            format: "",
         },
         Command {
             name: "lsp",
@@ -82,9 +105,11 @@ static PROGRAM: Program = Program {
         },
             ],
             asks: false,
+            formats: &[],
+            format: "",
         },
         Command {
-            name: "check",
+            name: "lint",
             about: "Print each finding of the language server in one project, exit code 1 means that a finding exists",
             arguments: &[
                 Argument {
@@ -99,6 +124,8 @@ static PROGRAM: Program = Program {
             flags: &[
             ],
             asks: false,
+            formats: &[],
+            format: "",
         },
     ],
 };
@@ -109,7 +136,7 @@ fn main() {
         Err(code) => std::process::exit(code),
     };
 
-    let ended = run(&called.command, &called.arguments);
+    let ended = run(&called.command, &called.arguments, &called.format);
     let code = ended.unwrap_or_else(|error| {
         eprintln!("menu: {}", error_chain(&*error));
         1
@@ -134,13 +161,38 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     std::path::absolute(path).with_context(|| format!("reading the parameter {parameter}"))
 }
 
-fn run(command: &str, arguments: &[String]) -> anyhow::Result<i32> {
+fn run(command: &str, arguments: &[String], format: &str) -> anyhow::Result<i32> {
     match command {
+        "dishes" => run_dishes(arguments, format),
         "guests" => run_guests(arguments),
         "lsp" => run_lsp(arguments),
-        "check" => run_check(arguments),
+        "lint" => run_lint(arguments),
         other => bail!("running {other:?}: menu has no such command"),
     }
+}
+
+fn run_dishes(arguments: &[String], format: &str) -> anyhow::Result<i32> {
+    let config = menu::config::MenuDishesConfig::load(arguments).context("loading the configuration")?;
+
+    let archive_settings = ArchiveSettings {
+        archive_dir: directory("archiveDir", &config.archive_dir)?,
+    };
+    let archive_controller: Arc<dyn ArchiveController + Send + Sync> =
+        Arc::new(ArchiveControllerImpl::new(ArchiveControllerPorts {
+            reads: Arc::new(ArchiveReadsSystem::new(archive_settings)),
+        }));
+
+    let screen = tool::screen::Screen::new(None);
+
+    let formatting = Arc::new(menu::controller::FormattingControllerImpl::new(menu::controller::FormattingControllerPorts {
+        json: Arc::new(menu::adapter::json_formatter::JsonFormatter),
+        name: Arc::new(menu::adapter::name_formatter::NameFormatter),
+        table: Arc::new(menu::adapter::table_formatter::TableFormatter),
+        yaml: Arc::new(menu::adapter::yaml_formatter::YamlFormatter),
+    }));
+    let format = format.parse().map_err(anyhow::Error::msg).context("reading the flag --output")?;
+
+    Ok(tool::DishesDriver::new(archive_controller, formatting, screen).run(format)?)
 }
 
 fn run_guests(arguments: &[String]) -> anyhow::Result<i32> {
@@ -195,8 +247,8 @@ fn run_lsp(arguments: &[String]) -> anyhow::Result<i32> {
     Ok(0)
 }
 
-fn run_check(arguments: &[String]) -> anyhow::Result<i32> {
-    let config = menu::config::MenuCheckConfig::load(arguments).context("loading the configuration")?;
+fn run_lint(arguments: &[String]) -> anyhow::Result<i32> {
+    let config = menu::config::MenuLintConfig::load(arguments).context("loading the configuration")?;
 
     let menu_settings = MenuSettings {
         menu_dir: directory("menuDir", &config.menu_dir)?,
@@ -221,7 +273,7 @@ fn run_check(arguments: &[String]) -> anyhow::Result<i32> {
         bail!("reading the parameter projectDir: the directory {project:?} does not exist");
     }
 
-    let findings = driver.check(&project.to_string_lossy()).context("running check")?;
+    let findings = driver.lint(&project.to_string_lossy()).context("running lint")?;
 
     tool::screen::Screen::new(None).print(findings.concat())?;
 

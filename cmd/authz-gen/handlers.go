@@ -15,33 +15,35 @@
 package main
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/authzgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 )
 
 func NewHandlers() Handlers {
-	return Handlers{
-		Generate: func(_ context.Context, input GenerateInput) (*GenerateOutput, error) {
-			if err := spectext.RefuseDirectionChange(input); err != nil {
-				return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
-			}
+	return Handlers{Generate: refusal.Handler(refusal.Wiring, generate, func(refusals []Refusal) *GenerateOutput {
+		return &GenerateOutput{Refusals: refusals, Reads: []string{}}
+	})}
+}
 
-			files, reads, err := emit(input)
-			if err != nil {
-				return nil, err
-			}
-
-			out := make([]GeneratedFile, 0, len(files))
-			for _, f := range files {
-				out = append(out, GeneratedFile{Path: f.Path, Content: f.Content})
-			}
-
-			return &GenerateOutput{Files: out, Reads: reads}, nil
-		},
+func generate(input GenerateInput) (*GenerateOutput, error) {
+	if err := spectext.RefuseDirectionChange(input); err != nil {
+		return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
 	}
+
+	files, reads, err := emit(input)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]GeneratedFile, 0, len(files))
+	for _, f := range files {
+		out = append(out, GeneratedFile{Path: f.Path, Content: f.Content})
+	}
+
+	return &GenerateOutput{Files: out, Reads: reads}, nil
 }
 
 func emit(input GenerateInput) ([]authzgen.File, []string, error) {
@@ -54,7 +56,7 @@ func emit(input GenerateInput) ([]authzgen.File, []string, error) {
 		return emitCombination(input)
 	}
 
-	return nil, nil, fmt.Errorf("emitting %q: authz-gen fills the authz and combine cells only", input.Kind)
+	return nil, nil, refusal.In(refusal.Config, fmt.Errorf("emitting %q: authz-gen fills the authz and combine cells only", input.Kind), "kind")
 }
 
 func emitModule(input GenerateInput) ([]authzgen.File, error) {

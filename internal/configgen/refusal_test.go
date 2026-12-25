@@ -27,7 +27,7 @@ const (
 )
 
 func TestASpecKeyThatWouldGenerateNothingIsRefusedByName(t *testing.T) {
-	const properties = "unknown key %s, the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-argument-of, x-commands, x-env, x-flag, x-general, x-required-when, x-secret"
+	const properties = "unknown key %s, the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-argument-of, x-commands, x-env, x-flag, x-general, x-listen-protocol, x-required-when, x-secret"
 
 	for _, tc := range []struct {
 		name string
@@ -257,6 +257,8 @@ func TestAWrongValueInTheSpecIsRefusedByName(t *testing.T) {
 		want string
 	}{
 		{"an integer default that is no integer", "count:\n  type: integer\n  default: many", `mapping key "count": default "many" is not an integer`},
+		{"an integer default that loses a digit", "count:\n  type: integer\n  default: 9007199254740993", `mapping key "count": default 9007199254740992 can lose a digit, a whole number from 2^53 on needs quotes`},
+		{"a negative integer default that loses a digit", "count:\n  type: integer\n  default: -9007199254740993", `mapping key "count": default -9007199254740992 can lose a digit, a whole number from 2^53 on needs quotes`},
 		{"a boolean default that is no boolean", "verbose:\n  type: boolean\n  default: maybe", `mapping key "verbose": default "maybe" is not a boolean`},
 		{"a string default that YAML reads as a number", "version:\n  type: string\n  default: 1.10", `mapping key "version": default holds 1.1, which is not a string, put it in quotes`},
 		{"a duration default with no unit", "wait:\n  type: string\n  format: duration\n  default: \"5\"", `mapping key "wait": default "5" is not one number with a unit among ns, us, ms, s, m, h`},
@@ -320,7 +322,6 @@ func TestAKeyThatGivesNoRustNameIsRefusedByName(t *testing.T) {
 		"Super:\n  type: string": `key "Super": the name gives no field of a Rust struct`,
 		"crate:\n  type: string": `key "crate": the name gives no field of a Rust struct`,
 		"1st:\n  type: string":   `key "1st": the name gives no field of a Rust struct`,
-		"a1:\n  type: string\na_1:\n  type: string\n  x-env: B\n  x-flag: b\nfile:\n  type: string\n  format: config-file": `key "a_1": the entry a1 of the config file already belongs to key "a1"`,
 	} {
 		_, err := emit(t, configgen.LangRust, specOf(properties))
 
@@ -330,27 +331,36 @@ func TestAKeyThatGivesNoRustNameIsRefusedByName(t *testing.T) {
 	}
 }
 
-func TestALanguageWithoutAFeatureRefusesItByName(t *testing.T) {
+func TestALanguageWithoutLoadersForCommandsRefusesTheKeysOfCommandsByName(t *testing.T) {
+	const general = "addr:\n  type: string\n  x-general: true"
+
 	for _, language := range languages {
 		if language == configgen.LangRust {
 			continue
 		}
 
 		for spec, feature := range map[string]string{
-			waitingKey: `key "path" carries x-required-when`,
-			"output:\n  type: string\n  enum:\n    - a\n  default: a":                    `key "output" carries enum`,
-			"tags:" + listOfTexts + "\n  default: []":                                    `key "tags" carries type: array`,
-			"labels:" + mapOfTexts + "\n  default: {}":                                   `key "labels" carries type: object`,
-			"file:\n  type: string\n  format: config-file\nname:\n  type: string":        `key "file" carries format: config-file`,
-			"name:\n  type: string\n  minLength: 1":                                      `key "name" carries minLength`,
-			"home:\n  type: string\nstate:\n  type: string\n  default: \"{home}/state\"": `key "state" carries a default that names another key`,
+			specOf(general): `key "addr" carries x-general`,
+			specOf("addr:\n  type: string\n  x-commands:\n    - read") + "      x-commands:\n        - read\n": `the Spec schema names x-commands`,
 		} {
-			_, err := emit(t, language, specOf(spec))
+			_, err := emit(t, language, spec)
 
 			want := feature + " and the " + language + " emitter has no such rule yet"
 			if err == nil || err.Error() != want {
 				t.Errorf("got  %v\nwant %s", err, want)
 			}
+		}
+	}
+}
+
+func TestTwoKeysWithOneEntryInTheConfigFileAreRefusedInEveryLanguage(t *testing.T) {
+	const spec = "a1:\n  type: string\na_1:\n  type: string\n  x-env: B\n  x-flag: b\nfile:\n  type: string\n  format: config-file"
+
+	for _, language := range languages {
+		_, err := emit(t, language, specOf(spec))
+
+		if want := `key "a_1": the entry a1 of the config file already belongs to key "a1"`; err == nil || err.Error() != want {
+			t.Errorf("%s: got  %v\nwant %s", language, err, want)
 		}
 	}
 }
