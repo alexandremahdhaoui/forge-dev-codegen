@@ -246,15 +246,22 @@ starts no transaction.
 | `Err` or a panic | no write is saved, and no event goes out |
 
 Methods that use the same file run one after the other from their first store call.
-A method waits up to 5 seconds for another method or another program. After 5
-seconds the call fails with `database is locked` and nothing has changed. Read a
-file, call a server or compute a long result before the first store call, because
-other methods wait during the transaction.
+The first store call waits up to 5 seconds for another method of the program, and
+then up to 5 seconds for a write of another program. The commit waits up to 5
+seconds for a read of another program. After this time the method fails with
+`database is locked` and nothing has changed. Read a file, call a server or
+compute a long result before the first store call, because other methods wait
+during the transaction.
 
 A `put`, `update` or `delete` that fails changes nothing, also when the method
-continues after the error. All memory stores of a program share one transaction in
-the same way. Two different sqlite files get one transaction each, and a crash
-between the two commits can save only the first file.
+continues after the error. After some errors, such as a full disk, sqlite undoes
+the whole transaction. Each later store call and the method itself then fail, and
+no write is saved.
+
+All memory stores of a program share one transaction in the same way, and they
+save their rows after the sqlite files. Two different sqlite files get one
+transaction each. When the second commit fails or the program crashes before it,
+only the first file has the new rows.
 
 An event that cannot be sent makes the method return an error, but the rows are
 saved. A store that a test calls outside of a controller uses one transaction for

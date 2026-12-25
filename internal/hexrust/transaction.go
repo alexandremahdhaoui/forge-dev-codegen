@@ -98,6 +98,8 @@ type Event = Box<dyn FnOnce() -> Result<(), Cause> + Send>;
 pub enum TransactionError {
     #[error("starting the transaction")]
     Begin(#[source] Cause),
+    #[error("sqlite undid the whole transaction after an earlier error")]
+    Ended,
     #[error("committing the transaction")]
     Commit(#[source] Cause),
     #[error("sending an event after the commit")]
@@ -110,6 +112,10 @@ pub trait Transactional<Store: ?Sized>: Send + Sync {
 
 pub trait Part: Any + Send {
     fn commit(&mut self) -> Result<(), Cause>;
+
+    fn commit_can_fail(&self) -> bool {
+        true
+    }
 }
 
 #[derive(Default)]
@@ -162,9 +168,10 @@ impl Transaction {
     }
 
     pub fn end<T, E: From<TransactionError>>(&self, answer: Result<T, E>) -> Result<T, E> {
-        let parts = std::mem::take(&mut *locked(&self.parts));
+        let mut parts = std::mem::take(&mut *locked(&self.parts));
         let events = std::mem::take(&mut *locked(&self.events));
         let answer = answer?;
+        parts.sort_by_key(|(_, part)| !part.commit_can_fail());
 
         for (_, mut part) in parts {
             part.commit().map_err(TransactionError::Commit)?;
@@ -261,6 +268,10 @@ impl Part for MemoryChanges {
         self.undo.clear();
 
         Ok(())
+    }
+
+    fn commit_can_fail(&self) -> bool {
+        false
     }
 }
 
@@ -366,7 +377,13 @@ impl SqliteDatabase {
 
         Transaction::run(open, |transaction| {
             transaction.with(Arc::as_ptr(&self.0) as usize, begin, |begun: &mut Begun| {
-                work(transaction, &mut locked(&begun.shared.connection))
+                let mut connection = locked(&begun.shared.connection);
+
+                if connection.is_autocommit() {
+                    return Err(TransactionError::Ended.into());
+                }
+
+                work(transaction, &mut connection)
             })
         })
     }

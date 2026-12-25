@@ -104,7 +104,13 @@ impl SqliteDatabase {
 
         Transaction::run(open, |transaction| {
             transaction.with(Arc::as_ptr(&self.0) as usize, begin, |begun: &mut Begun| {
-                work(transaction, &mut locked(&begun.shared.connection))
+                let mut connection = locked(&begun.shared.connection);
+
+                if connection.is_autocommit() {
+                    return Err(TransactionError::Ended.into());
+                }
+
+                work(transaction, &mut connection)
             })
         })
     }

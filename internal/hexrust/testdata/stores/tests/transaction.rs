@@ -19,6 +19,7 @@ use stores::port::transaction::{Transaction, TransactionError, Transactional};
 use stores::adapter::profile_sqlite::{ProfileSqliteStore, ProfileSqliteStoreConfig};
 use stores::port::profile_store::ProfileStore;
 use stores::types::booking::Booking;
+use stores::types::guest::Guest;
 use stores::types::profile::Profile;
 use stores::types::stay::Stay;
 
@@ -176,6 +177,59 @@ fn a_refused_write_that_the_method_ignores_leaves_no_trace_beside_the_saved_writ
     assert_eq!(profiles.get("ada").unwrap(), Some(profile("ada")));
     assert_eq!(profiles.get("bob").unwrap(), None);
     assert_eq!(audited, 1);
+}
+
+fn guests_in_a_full_file(name: &str) -> GuestSqliteStore {
+    let path = free_path(name).display().to_string();
+    let databases = SqliteDatabases::default();
+    let guests = GuestSqliteStore::new(GuestSqliteStoreConfig { path: path.clone() }, &databases).unwrap();
+    databases.open(&path).unwrap().create("PRAGMA max_page_count = 1").unwrap();
+
+    guests
+}
+
+fn guest(id: &str, name: String) -> Guest {
+    Guest {
+        id: id.to_string(),
+        name,
+    }
+}
+
+fn long_name() -> String {
+    "b".repeat(1 << 20)
+}
+
+#[test]
+fn a_method_that_ignores_a_full_disk_saves_nothing_that_it_writes_before_or_after() {
+    let guests = guests_in_a_full_file("full_disk");
+    let transaction = Arc::new(Transaction::default());
+    let open = guests.in_transaction(&transaction);
+
+    open.put(guest("ada", "Ada".to_string())).unwrap();
+    open.put(guest("bob", long_name())).unwrap_err();
+    open.put(guest("cy", "Cy".to_string())).unwrap_err();
+    open.get("ada").unwrap_err();
+    transaction.end::<_, TransactionError>(Ok(())).unwrap_err();
+
+    for id in ["ada", "bob", "cy"] {
+        assert_eq!(guests.get(id).unwrap(), None);
+    }
+
+    guests.put(guest("dee", "Dee".to_string())).unwrap();
+    assert!(guests.get("dee").unwrap().is_some());
+}
+
+#[test]
+fn a_failed_commit_in_sqlite_undoes_the_writes_in_memory_too() {
+    let in_sqlite = guests_in_a_full_file("failed_commit");
+    let in_memory = GuestMemoryStore::new(GuestMemoryStoreConfig { capacity: 1000 }, &MemoryDatabase::default()).unwrap();
+    let transaction = Arc::new(Transaction::default());
+
+    in_memory.in_transaction(&transaction).put(guest("ada", "Ada".to_string())).unwrap();
+    in_sqlite.in_transaction(&transaction).put(guest("bob", long_name())).unwrap_err();
+    transaction.end::<_, TransactionError>(Ok(())).unwrap_err();
+
+    assert_eq!(in_memory.get("ada").unwrap(), None);
 }
 
 fn two_people_want_the_last_room(first: &Hotel, second: &Hotel) {

@@ -57,6 +57,10 @@ impl Part for MemoryChanges {
 
         Ok(())
     }
+
+    fn commit_can_fail(&self) -> bool {
+        false
+    }
 }
 
 impl Drop for MemoryChanges {
