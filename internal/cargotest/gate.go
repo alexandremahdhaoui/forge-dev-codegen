@@ -26,14 +26,23 @@ import (
 )
 
 const (
-	placeOfTheGates  = "build/cargo-jobs/bin"
-	wrapperOfTheUser = "RUSTC_WRAPPER_OF_THE_USER"
+	placeOfTheGates     = "build/cargo-jobs/bin"
+	wrapperOfTheUser    = "RUSTC_WRAPPER_OF_THE_USER"
+	librariesOfTheCrate = "libraries-of-the-crate"
 )
 
 const rustcWithoutThePlace = `#!/bin/bash
 [ -n "$RUSTC_WRAPPER_OF_THE_USER" ] && set -- "$RUSTC_WRAPPER_OF_THE_USER" "$@"
 if [ -z "$CARGO_PRIMARY_PACKAGE" ] && [ -n "$OUT_DIR" ]; then
     exec "$@" --remap-path-prefix "${OUT_DIR%/build/*}=/build"
+fi
+if [ -n "$CARGO_PRIMARY_PACKAGE" ]; then
+    before= area=
+    for word in "$@"; do
+        [ "$before" = --out-dir ] && area=$word
+        before=$word
+    done
+    [ -n "$area" ] && printf '%s\n' "$@" | grep -oE '[^/=]+-[0-9a-f]{16}\.(rlib|rmeta|so)$' >> "$(sed -E 's#/(deps|examples|build/[^/]+)$##' <<< "$area")/` + librariesOfTheCrate + `"
 fi
 exec "$@"
 `

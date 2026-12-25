@@ -42,6 +42,7 @@ var (
 	stage     *jobs
 	libraries = sync.OnceValues(librariesOfTheRepository)
 	crates    = map[string]*crate{}
+	programs  = map[string]string{}
 	turns     = map[string]*os.File{}
 	waiting   int
 	lock      sync.Mutex
@@ -106,8 +107,8 @@ func ShareLibraries(t testing.TB, root, command string) {
 func newCrate(t testing.TB, shared *store, root string) *crate {
 	t.Helper()
 
-	place, err := os.MkdirTemp(shared.directory, placeOfAProcess+strconv.Itoa(os.Getpid())+"-")
-	if err != nil {
+	place, err := shared.newPlace()
+	if err := errors.Join(err, shared.finishProgramsOf(root)); err != nil {
 		t.Fatalf("creating the build directory of %s: %v", root, err)
 	}
 
@@ -133,6 +134,57 @@ func newCrate(t testing.TB, shared *store, root string) *crate {
 	})
 
 	return created
+}
+
+func (s *store) newPlace() (string, error) {
+	return os.MkdirTemp(s.directory, placeOfAProcess+strconv.Itoa(os.Getpid())+"-")
+}
+
+func (s *store) finishProgramsOf(root string) error {
+	target := filepath.Join(root, "target")
+
+	if err := removeProgramsOfLostCrates(); err != nil {
+		return err
+	}
+
+	if _, err := os.Stat(target); err == nil {
+		return nil
+	}
+
+	if _, err := os.Lstat(target); err == nil {
+		return fmt.Errorf("%s leads to a missing directory", target)
+	}
+
+	finished, err := s.newPlace()
+	if err != nil {
+		return err
+	}
+
+	lock.Lock()
+	programs[root] = finished
+	lock.Unlock()
+
+	return os.Symlink(finished, target)
+}
+
+func removeProgramsOfLostCrates() error {
+	var lost []string
+
+	lock.Lock()
+	for root, finished := range programs {
+		if _, err := os.Stat(root); errors.Is(err, fs.ErrNotExist) {
+			lost = append(lost, finished)
+			delete(programs, root)
+		}
+	}
+	lock.Unlock()
+
+	var failures []error
+	for _, finished := range lost {
+		failures = append(failures, removeWithReadOnlyDirectories(finished))
+	}
+
+	return errors.Join(failures...)
 }
 
 func KeepLibraries(t testing.TB, root string) {
