@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	commandspec "github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/forgelint"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
@@ -45,6 +46,11 @@ func TestALanguageServerNeedsNoCommandOfItsOwn(t *testing.T) {
 
 	if program := "forge_program_system_forge"; !tool.IsPlace(program) || tool.IsDirectory(program) || tool.IsPlace("forge_program") {
 		t.Fatalf("a case cannot hold the program %s in place of the real one", program)
+	}
+
+	findings, err := forgelint.CheckCases(root)
+	if err != nil || len(findings) != 1 || !strings.Contains(findings[0].Message, "lintOnSave") {
+		t.Fatalf("the missing cases of the server are %+v, %v", findings, err)
 	}
 
 	project := t.TempDir()
