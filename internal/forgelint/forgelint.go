@@ -94,7 +94,7 @@ func Check(opts Options) ([]Finding, error) {
 		})
 	}
 
-	reconcilerFindings, err := checkReconcilers(rootDir)
+	reconcilerFindings, err := checkReconcilers(rootDir, cfg)
 	if err != nil {
 		return nil, err
 	}

@@ -650,6 +650,19 @@ test:
       rootDir: demo/parking
       layout: go
 
+  - name: demo-parking-lint
+    runner: forge://generic-test-runner
+    spec:
+      command: go
+      args:
+        - -C
+        - demo/parking
+        - run
+        - github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.6.0
+        - run
+      env:
+        GOWORK: "off"
+
   - name: demo-website
     runner: forge://generic-test-runner
     spec:
@@ -660,6 +673,19 @@ test:
         - test
         - -race
         - ./...
+      env:
+        GOWORK: "off"
+
+  - name: demo-website-lint
+    runner: forge://generic-test-runner
+    spec:
+      command: go
+      args:
+        - -C
+        - demo/website
+        - run
+        - github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.6.0
+        - run
       env:
         GOWORK: "off"
 

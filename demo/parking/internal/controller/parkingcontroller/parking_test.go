@@ -137,17 +137,12 @@ func TestTheProgramWaitsForTheFirstReading(t *testing.T) {
 		time.Sleep(time.Hour)
 		r.stop()
 
-		metrics := &strings.Builder{}
-		if err := WriteMetrics(metrics); err != nil {
-			t.Fatal(err)
-		}
-
 		if len(b.started) > 0 || !strings.Contains(r.log.String(), `state=Waiting reason="no sensor has reported yet"`) {
 			t.Errorf("%d writes\n%s", len(b.started), r.log)
 		}
 
-		if !strings.Contains(metrics.String(), `reconciler_states_total{manages="Display",object="Parking",state="Waiting"}`) {
-			t.Error(metrics)
+		if text := metrics(t); !strings.Contains(text, `reconciler_states_total{manages="Display",object="Parking",state="Waiting"}`) {
+			t.Error(text)
 		}
 	})
 }
@@ -191,8 +186,24 @@ func TestASuccessSetsTheWaitAfterAnErrorBackToFiveMilliseconds(t *testing.T) {
 	})
 }
 
+func metrics(t *testing.T) string {
+	t.Helper()
+
+	text := &strings.Builder{}
+	if err := WriteMetrics(text); err != nil {
+		t.Fatal(err)
+	}
+
+	return text.String()
+}
+
 func TestAStopWaitsForAnInputThatStillRuns(t *testing.T) {
+	before := metrics(t)
 	r := startWith(&slowBoard{})
+
+	for metrics(t) == before {
+		time.Sleep(time.Millisecond)
+	}
 
 	r.reconciler.mu.Lock()
 	r.sensor <- parkingtypes.Reading{Level: "north", Place: "1"}

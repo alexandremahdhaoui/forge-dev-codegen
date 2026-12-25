@@ -27,6 +27,15 @@ import (
 const (
 	reconcilerCell = "kind: reconciler\nlanguage: go\nwiring:\n  specPath: ../../../controllers.yaml\n"
 
+	exhaustiveOnGeneratedCode = `version: "2"
+linters:
+  default: none
+  enable:
+    - exhaustive
+  exclusions:
+    generated: disable
+`
+
 	wrongReconcilers = `reconcilers:
   - name: Parking
     watch:
@@ -44,7 +53,8 @@ func goProgram(t *testing.T, cell, controllers string) string {
 	root := t.TempDir()
 
 	for name, content := range map[string]string{
-		"forge.yaml":       "name: parking\nartifactStorePath: .forge/artifact-store.yaml\n",
+		"forge.yaml":       "name: parking\nartifactStorePath: .forge/artifact-store.yaml\ntest:\n  - name: lint\n    runner: forge://go-lint\n",
+		".golangci.yaml":   exhaustiveOnGeneratedCode,
 		"go.mod":           "module example.org/parking\n",
 		"controllers.yaml": controllers,
 
@@ -106,6 +116,56 @@ func TestCheckReadsTheReconcilersOnlyInACellOfReconcilerGo(t *testing.T) {
 		findings, err := forgelint.Check(forgelint.Options{RootDir: root})
 		if err != nil || len(findings) > 0 {
 			t.Errorf("%s: %v %v", name, findings, err)
+		}
+	}
+}
+
+func TestAProgramWithAReconcilerNeedsAStageThatFindsAForgottenCase(t *testing.T) {
+	right := strings.ReplaceAll(wrongReconcilers, "watch:", "watches:")
+	stage := func(lines string) string {
+		return "name: parking\nartifactStorePath: .forge/artifact-store.yaml\ntest:\n  - name: lint\n" + lines
+	}
+	program := func(argument string) string {
+		return stage("    runner: forge://generic-test-runner\n    spec:\n      command: go\n      args:\n        - run\n        - github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.6.0\n        - run\n" + argument)
+	}
+
+	for name, tc := range map[string]struct {
+		file, content, reason string
+	}{
+		"the program golangci-lint":       {"forge.yaml", program(""), ""},
+		"a file of its own":               {"forge.yaml", program("        - --config=own.yaml\n"), "own.yaml"},
+		"a file in the next argument":     {"forge.yaml", program("        - -c\n        - own.yaml\n"), "own.yaml"},
+		"every linter":                    {".golangci.yaml", strings.ReplaceAll(exhaustiveOnGeneratedCode, "default: none\n  enable:\n    - exhaustive", "default: all"), ""},
+		"no stage":                        {"forge.yaml", stage("    runner: forge://go-test\n"), "no test stage runs golangci-lint"},
+		"no file":                         {".golangci.yaml", "", ".golangci.yaml is missing"},
+		"another linter":                  {".golangci.yaml", strings.ReplaceAll(exhaustiveOnGeneratedCode, "- exhaustive", "- errcheck"), "does not enable the linter exhaustive"},
+		"exhaustive is disabled":          {".golangci.yaml", strings.ReplaceAll(exhaustiveOnGeneratedCode, "default: none\n  enable:", "default: all\n  disable:"), "does not enable the linter exhaustive"},
+		"generated code is left out":      {".golangci.yaml", strings.ReplaceAll(exhaustiveOnGeneratedCode, "  exclusions:\n    generated: disable\n", ""), "leaves out generated code"},
+		"the branch default is a case":    {".golangci.yaml", exhaustiveOnGeneratedCode + "  settings:\n    exhaustive:\n      default-signifies-exhaustive: true\n", "accepts the branch default in place of a forgotten case"},
+		"a file that nobody can read yet": {".golangci.yaml", "linters: [", "is no YAML"},
+	} {
+		root := goProgram(t, reconcilerCell, right)
+		if err := os.WriteFile(filepath.Join(root, tc.file), []byte(tc.content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		if tc.content == "" {
+			if err := os.Remove(filepath.Join(root, tc.file)); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		findings, err := forgelint.Check(forgelint.Options{RootDir: root})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if tc.reason == "" && len(findings) > 0 {
+			t.Errorf("%s: %+v", name, findings)
+		}
+
+		if tc.reason != "" && (len(findings) != 1 || findings[0].Rule != "forge-lint-missing-exhaustive" || !strings.Contains(findings[0].Message, tc.reason)) {
+			t.Errorf("%s: want %q, got %+v", name, tc.reason, findings)
 		}
 	}
 }

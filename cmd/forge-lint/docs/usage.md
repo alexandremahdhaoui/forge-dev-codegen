@@ -41,6 +41,26 @@ mistake is flagged as `forge-lint-reconcilers`.
 controllers.yaml:3:5: the key watch is unknown here. Repair: use one of object, name, watches, manages
 ```
 
+Every reconciler handles each state in one `switch`. The linter `exhaustive` of
+golangci-lint names a state that a `switch` forgets. golangci-lint leaves out
+generated files, so the reconcilers need this setting in `.golangci.yaml`:
+
+```yaml
+version: "2"
+linters:
+  enable:
+    - exhaustive
+  exclusions:
+    generated: disable
+```
+
+A program with a reconciler needs a test stage that runs golangci-lint with this
+setting. The runner `forge://go-lint` is such a stage. Any other finding of a
+linter in a generated file appears too. A stage with its own file and
+`golangci-lint run --config FILE` keeps the other linters away from generated
+files. A program without such a stage is flagged as
+`forge-lint-missing-exhaustive`.
+
 ## Every part of a tool has a case
 
 In a Rust repo with a command cell of `cli-rust-clap`, forge-lint compares
