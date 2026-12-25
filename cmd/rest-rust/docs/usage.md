@@ -322,6 +322,12 @@ The server never closes a connection by itself, also when the client sends
 nothing. When such connections use up the limit of open files, the server
 accepts no new connection, and the health checks do not answer either.
 
+A program needs up to 256 threads for its methods, one thread for each CPU, one
+for each open event stream and a few more. A limit of threads or processes, for
+example `pids.max` in a cluster, must be higher than this sum. Below it, waiting
+methods can take every thread. The program then answers no request any more, but
+`/healthz` still answers 200.
+
 A method can wait for a database or for another server without stopping other
 requests, because the driver runs it with `tokio::task::block_in_place`. This
 function panics in a runtime with one thread. A test that starts the driver
