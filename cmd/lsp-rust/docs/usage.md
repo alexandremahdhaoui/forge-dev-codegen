@@ -56,7 +56,7 @@ documents:
 | Key | Meaning |
 |---|---|
 | `documents` | the kinds of files that the server handles, each with its name |
-| `files` | patterns for file names below the root of the project. `*` stands for any text inside one name, and no other character has a special meaning. The generator refuses two documents when one file can fit both |
+| `files` | patterns for file names below the root of the project. `*` stands for any text inside one name, and `**/` stands for any number of directories, such as `**/menu.yaml`. No other character has a special meaning. The generator refuses two documents when one file can fit both |
 | `schema` | the schema of the OpenAPI document that describes the files |
 | `calls` | the controller method behind each event of the editor |
 | `fileType` | the type that Neovim gives a file of this kind when Neovim knows no type for the file. Neovim starts a server only for a file with a type |
@@ -151,7 +151,14 @@ message:
 The exit code is 1 if there is an error or if the directory does not exist. The
 command only prints a message with `warning` or `info`, and the exit code stays
 0. A lint that cannot run is an error, for example when a program is not
-installed. The command does not read a kind of file that has only `match`, because no pattern
+installed.
+
+A search with `**` skips hidden directories, links to directories and cache
+directories. A cache directory contains the file `CACHEDIR.TAG`, like the
+directory `target` of cargo. A directory that cannot be read is a warning, and
+the command checks the other files.
+
+The command does not read a kind of file that has only `match`, because no pattern
 finds such a file. `cli.yaml` cannot declare a command with the name `lint` or
 `lsp` beside a language server.
 

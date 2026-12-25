@@ -146,7 +146,7 @@ pub fn file_kinds() -> Vec<FileKind> {
         },
         FileKind {
             name: "week".to_string(),
-            files: vec!["weeks/*.yaml".to_string()],
+            files: vec!["weeks/*.yaml".to_string(), "seasons/**/week.yaml".to_string()],
             described_by: Some(DescribedBy {
                 document: "openapi".to_string(),
                 schema: "Week".to_string(),

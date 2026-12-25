@@ -272,6 +272,20 @@ const CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "lint_finds_a_week_in_every_directory_below_seasons",
+        after: None,
+        files: &[("menuDir/guests.txt", b"Ada\n"), ("menuDir/menu.yaml", b"dishes:\n  soup: {}\n"), ("menuDir/seasons/.old/week.yaml", b"monday: stew\n"), ("menuDir/seasons/week.yaml", b"monday: stew\n"), ("menuDir/seasons/winter/snow/week.yaml", b"monday: stew\n")],
+        run: &["lint", "{menuDir}"],
+        stdin: "",
+        stdout: "{menuDir}/seasons/week.yaml:1:9: the dish \"stew\" is unknown, the dishes are soup\n{menuDir}/seasons/winter/snow/week.yaml:1:9: the dish \"stew\" is unknown, the dishes are soup\n",
+        stderr: "",
+        exit: 1,
+        changed: &[],
+        modes: &[],
+        editor: &[
+        ],
+    },
+    Case {
         name: "lint_refuses_a_directory_that_does_not_exist",
         after: None,
         files: &[],
