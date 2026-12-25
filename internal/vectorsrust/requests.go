@@ -27,7 +27,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 )
@@ -52,7 +52,7 @@ type restView struct {
 type request struct {
 	vector
 
-	op      restrust.Operation
+	op      restapi.Operation
 	call    wire.BoundCall
 	refused string
 	input   string
@@ -152,7 +152,7 @@ func (r request) checkForm() error {
 	}
 }
 
-func (r request) fields(document *restrust.Spec) ([]wire.Field, map[string]json.RawMessage, error) {
+func (r request) fields(document *restapi.Spec) ([]wire.Field, map[string]json.RawMessage, error) {
 	sources, err := document.Sources(r.op, func(what, _ string) string { return what })
 	if err != nil {
 		return nil, nil, err
@@ -271,7 +271,7 @@ func textOf(held map[string]json.RawMessage, name, kind string) (string, error) 
 	return text, nil
 }
 
-func (r *request) readInput(v values, document *restrust.Spec, fields []wire.Field, held map[string]json.RawMessage) error {
+func (r *request) readInput(v values, document *restapi.Spec, fields []wire.Field, held map[string]json.RawMessage) error {
 	reasons := []string{}
 
 	for _, param := range r.op.Query {

@@ -17,7 +17,6 @@ package restrust
 import (
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +26,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/repeats"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -127,14 +127,14 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		Header: header, Trait: rustname.Pascal(c.name), Struct: rustname.Pascal(base) + "RestClient",
 		Error: rustname.Pascal(c.name) + "Error", Port: "port::" + c.name, Messages: k.module, DefaultBaseURL: DefaultBaseURL,
 		Runtime: taxonomy.Runtime(""), Refusals: refusals(),
-		Repeated: repeats.Rust(slices.ContainsFunc(c.spec.Operations, Operation.isARead)),
+		Repeated: repeats.Rust(slices.ContainsFunc(c.spec.Operations, restapi.Operation.IsARead)),
 	}
 
 	mistakes := []error{}
 
 	for _, op := range c.spec.Operations {
 		if err := k.addOperation(&v, op); err != nil {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("operation %s: %w", op.ID, err), op.place()...))
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("operation %s: %w", op.ID, err), op.Place()...))
 		}
 	}
 
@@ -145,13 +145,11 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	return k.files(v)
 }
 
-func (op Operation) isARead() bool { return op.Method == http.MethodGet && !op.Stream }
-
-func (k *client) addOperation(v *clientView, op Operation) error {
+func (k *client) addOperation(v *clientView, op restapi.Operation) error {
 	o := clientOperation{ID: op.ID, Ident: op.Ident, Method: op.Method, Auth: op.Auth, Stream: op.Stream}
 	o.QueryLines = queryLines(op.Query)
 	o.URL = urlOf(op)
-	o.Pauses = repeats.PausesOf(op.isARead())
+	o.Pauses = repeats.PausesOf(op.IsARead())
 
 	sources, err := k.spec.Sources(op, func(_, ident string) string { return "request." + ident })
 	if err != nil {
@@ -181,14 +179,14 @@ func (k *client) addOperation(v *clientView, op Operation) error {
 			return err
 		}
 	} else {
-		if err := (reach{what: "the answer", byName: k.types}).check(op.Response); err != nil {
-			return refusal.In(refusal.OpenAPI, err, append(op.place(), "responses")...)
+		if err := k.spec.RefuseUncheckedAnswer(op); err != nil {
+			return err
 		}
 
 		v.HasAnswer = v.HasAnswer || !op.Stream
-		o.Reply, o.ReplyWire, o.Shape = rustname.Pascal(op.Response), wireName(op.Response), shapeConst(op.Response)
+		o.Reply, o.ReplyWire, o.Shape = rustname.Pascal(op.Response), restapi.WireName(op.Response), shapeConst(op.Response)
 		v.Wires = append(v.Wires, o.ReplyWire)
-		v.needBody(op.Response, k.spec.fieldsByType())
+		v.needBody(op.Response, k.spec.FieldsByType())
 
 		if reply, err = k.messageOf(op.Response); err != nil {
 			return err
@@ -207,11 +205,11 @@ func (k *client) addOperation(v *clientView, op Operation) error {
 	return nil
 }
 
-func (k *client) bodyOf(op Operation, request cellmanifest.Message) (string, error) {
+func (k *client) bodyOf(op restapi.Operation, request cellmanifest.Message) (string, error) {
 	if request.Type == rustname.Pascal(op.Body) {
 		code, _, err := k.converter.Whole("request", request.Type, op.Body)
 		if code == "request.into()" {
-			code = wireName(op.Body) + "::from(request)"
+			code = restapi.WireName(op.Body) + "::from(request)"
 		}
 
 		return code, err
@@ -219,10 +217,10 @@ func (k *client) bodyOf(op Operation, request cellmanifest.Message) (string, err
 
 	fields, err := k.converter.Output("request", rustname.Pascal(op.Body), op.Body, nil, nil)
 
-	return wire.Literal(wireName(op.Body), fields), err
+	return wire.Literal(restapi.WireName(op.Body), fields), err
 }
 
-func (k *client) requestOf(op Operation, sources []wire.Source) (cellmanifest.Message, error) {
+func (k *client) requestOf(op restapi.Operation, sources []wire.Source) (cellmanifest.Message, error) {
 	if op.Body != "" && len(op.Params)+len(op.Query) == 0 {
 		return k.messageOf(op.Body)
 	}
@@ -369,7 +367,7 @@ func (k *client) files(v clientView) ([]File, cellmanifest.Manifest, error) {
 
 	for _, op := range k.spec.Operations {
 		if op.Body != "" && slices.Contains(used, op.Body) {
-			v.Wires = append(v.Wires, wireName(op.Body))
+			v.Wires = append(v.Wires, restapi.WireName(op.Body))
 		}
 	}
 
@@ -405,13 +403,13 @@ func (k *client) files(v clientView) ([]File, cellmanifest.Manifest, error) {
 	return []File{{Path: modFile, Content: module}, {Path: wireFile, Content: wires}}, manifest, nil
 }
 
-func urlOf(op Operation) string {
+func urlOf(op restapi.Operation) string {
 	arguments := []string{"self.base_url"}
 	for _, p := range op.Params {
 		arguments = append(arguments, "request."+p.Ident)
 	}
 
-	url := fmt.Sprintf("format!(\"{}%s\", %s)", pathParamPattern.ReplaceAllString(op.Path, "{}"), strings.Join(arguments, ", "))
+	url := fmt.Sprintf("format!(\"{}%s\", %s)", op.PathWith("{}"), strings.Join(arguments, ", "))
 	if len(op.Query) > 0 {
 		return "with_query(" + url + ", query)"
 	}
@@ -419,7 +417,7 @@ func urlOf(op Operation) string {
 	return url
 }
 
-func queryLines(query []QueryParam) []string {
+func queryLines(query []restapi.QueryParam) []string {
 	if len(query) == 0 {
 		return nil
 	}
