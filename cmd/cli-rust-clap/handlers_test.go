@@ -222,6 +222,11 @@ layout:
 			`wiring:4: command "greet": it has no value`,
 			`wiring:9: calls: controller Greeting has no method leave, the methods are greet`,
 		}},
+		"a misspelled type beside keys that need the type": {"parameters:\n  tags:\n    type: aray\n    items:\n      type: string\n    description: a\n  token:\n    type: strin\n    x-secret: true\n    description: a\ncommands: {}\n", "", []string{
+			`wiring:11: commands is empty, a tool has at least one command`,
+			`wiring:3: type "aray" is not a config type; string, integer, boolean, array or object`,
+			`wiring:8: type "strin" is not a config type; string, integer, boolean, array or object`,
+		}},
 		"no command beside a wrong parameter": {"parameters:\n  tags:\n    type: strin\n    description: a\ncommands: {}\n", "", []string{
 			`wiring:5: commands is empty, a tool has at least one command`,
 			`wiring:3: type "strin" is not a config type; string, integer, boolean, array or object`,

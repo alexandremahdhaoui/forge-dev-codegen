@@ -497,6 +497,10 @@ func keyOf(name string, declared Entry, binaryName string, required bool) (Key, 
 		return Key{}, err
 	}
 
+	if err := CheckType(p.Type); err != nil {
+		return Key{}, err
+	}
+
 	if p.XEnv != "" && !variableName.MatchString(p.XEnv) {
 		return Key{}, refusal.At(fmt.Errorf("x-env %q is no name of an environment variable, use letters, digits and underscores", p.XEnv), "x-env")
 	}
@@ -578,6 +582,14 @@ func keyOf(name string, declared Entry, binaryName string, required bool) (Key, 
 	return key, refusal.At(err, "default")
 }
 
+func CheckType(kind string) error {
+	if !slices.Contains([]string{"string", "integer", "boolean", "array", "object"}, kind) {
+		return refusal.At(fmt.Errorf("type %q is not a config type; string, integer, boolean, array or object", kind), "type")
+	}
+
+	return nil
+}
+
 func CheckSecret(kind, format string, enum []any) error {
 	if kind != "string" || format != "" || enum != nil {
 		return refusal.At(fmt.Errorf("x-secret needs type: string without enum and without format, a config secret is a text that nobody can guess"), "x-secret")
@@ -612,10 +624,8 @@ func keyType(p property) (Type, error) {
 		return TypeBool, nil
 	case "array":
 		return TypeList, refusal.At(checkEntry(p.Items, "a list needs the key items with type: string below", "a list holds strings only, its items have"), "items")
-	case "object":
-		return TypeMap, refusal.At(checkEntry(p.AdditionalProperties, "a map needs the key additionalProperties with type: string below", "a map holds strings only, its entries have"), "additionalProperties")
 	default:
-		return "", refusal.At(fmt.Errorf("type %q is not a config type; string, integer, boolean, array or object", p.Type), "type")
+		return TypeMap, refusal.At(checkEntry(p.AdditionalProperties, "a map needs the key additionalProperties with type: string below", "a map holds strings only, its entries have"), "additionalProperties")
 	}
 }
 

@@ -76,6 +76,10 @@ func (p *Parameters) Add(name string, raw configgen.Entry) error {
 		return err
 	}
 
+	if err := configgen.CheckType(declared.Type); err != nil {
+		return err
+	}
+
 	if err := declared.check(); err != nil {
 		return err
 	}
