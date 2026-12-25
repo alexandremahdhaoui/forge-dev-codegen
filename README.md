@@ -123,6 +123,10 @@ adapter without settings has no `spec`.
 | `<language>/language.yaml` | the crates each adapter needs, and under `owns` the functions that only this kind may call |
 | `<language>/body.rs` | the body of each adapter |
 
+A `body.rs` and a file in `runtime/rust` carry no license header, because the
+generator copies the text into every program and the header would name the wrong
+owner there. The file `LICENSE` covers these templates.
+
 ### Kinds of a command
 
 A kind with the key `function` works on files and programs of the machine.

@@ -447,7 +447,7 @@ func TestCheckRefusesAForgeYamlThatNamesNoArtifactStorePath(t *testing.T) {
 		t.Fatal("expected a forge.yaml with no artifactStorePath to be refused")
 	}
 
-	if !strings.Contains(err.Error(), "artifactStorePath is required") {
+	if !strings.Contains(err.Error(), `the key "artifactStorePath" is missing`) {
 		t.Fatalf("expected the key to be named, got %v", err)
 	}
 }
