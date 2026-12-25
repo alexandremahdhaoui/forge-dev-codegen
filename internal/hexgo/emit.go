@@ -99,6 +99,10 @@ func generate(opts Options) ([]File, error) {
 		return nil, err
 	}
 
+	if wiring.InjectErrors != nil {
+		return nil, refusal.In(refusal.Wiring, fmt.Errorf("injectErrors: hexagonal-go writes no code that makes a port fail on request, remove the key"), "injectErrors")
+	}
+
 	spec, err := controllers.Go.Read(opts.SrcDir)
 	if err != nil {
 		return nil, err

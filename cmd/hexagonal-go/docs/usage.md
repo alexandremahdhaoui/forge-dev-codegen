@@ -155,6 +155,9 @@ controllers:
         name: Ids
         adapters:
           - system
+    methods:
+      start:
+        answer: Instant
 ```
 
 A controller calls `Clock.Now`, `Clock.Elapsed` and `Ids.Create`.
@@ -403,6 +406,8 @@ The demo `demo/desk` has tests with these mocks and the cases of its commands.
 
 - the block `login` and the key `stream`, because no generator writes a server in
   Go
+- the key `injectErrors` in `wiring.yaml`, because only Rust programs can make a
+  port fail on request
 - the adapter `sqlite` in a program whose `go.mod` misses `modernc.org/sqlite`
 - commands and reconcilers in one program
 - a reconciler without Kubernetes, because its driver does not exist yet

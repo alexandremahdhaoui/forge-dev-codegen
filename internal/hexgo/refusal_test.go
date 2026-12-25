@@ -109,6 +109,10 @@ func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 			"stores:\n  TitleStore:\n    row: Title\n    key: title\n    lookups: []\n    adapters:\n      - sqlite\ncontrollers:\n  Mail:\n    ports:\n      - TitleStore\n",
 			`modernc.org/sqlite`,
 		},
+		"a port that fails on request": {
+			"wiring.yaml", "binary: desk\n", "binary: desk\ninjectErrors:\n  default: false\n",
+			"injectErrors: hexagonal-go writes no code that makes a port fail on request, remove the key",
+		},
 		"a stream": {
 			"controllers.yaml", "      ask:\n", "      watch:\n        stream: Answer\n      ask:\n",
 			`controller "Mail": method "watch": stream has no Go code, because no generator writes a server in Go`,

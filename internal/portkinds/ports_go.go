@@ -36,8 +36,14 @@ type goPortData struct {
 	GoPlace
 
 	Port    portData
-	Methods []methodData
+	Methods []goMethod
 	Spec    map[string]goSchema
+}
+
+type goMethod struct {
+	Name    string
+	Args    string
+	Answers string
 }
 
 type goSchema struct {
@@ -77,7 +83,7 @@ func (p Port) GoFiles(place GoPlace) ([]File, error) {
 	}
 
 	for _, method := range p.methods {
-		written := methodData{Name: goname.Exported(method.Name), Args: "ctx context.Context", Answers: typeOf(method.Answers)}
+		written := goMethod{Name: goname.Exported(method.Name), Args: "ctx context.Context", Answers: typeOf(method.Answers)}
 		for _, argument := range method.Takes {
 			written.Args += ", " + argument.Name + " " + typeOf(argument.Type)
 		}
