@@ -17,3 +17,9 @@ the server cannot drift from the spec; main binds <NAME>_ADDR (default
 127.0.0.1:0) and prints LISTENING <port> once bound. A demo consumer
 pins the behavior, and a conformance stage holds all four cells to one
 answer.
+
+A handler gets every parameter of the path as unchecked text. The engine
+therefore refuses by name each part of an operation that no handler gets: a
+request body, a parameter outside the path, a parameter with a type other than
+`string`, and a rule of a parameter such as `format`, `enum` or `pattern`. The
+engine rest-rust reads and checks all of them.

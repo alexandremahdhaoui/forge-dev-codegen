@@ -49,6 +49,10 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		return nil, fmt.Errorf("reading the paths for %q: %w", input.Name, err)
 	}
 
+	if err := restspec.RefuseWhatNoHandlerGets([]byte(input.OpenapiSpec)); err != nil {
+		return nil, err
+	}
+
 	var buf bytes.Buffer
 	if err := axumTmpl.Execute(&buf, map[string]any{
 		"Name":       input.Name,
