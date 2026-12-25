@@ -198,7 +198,7 @@ fn run_dishes(arguments: &[String], format: &str) -> anyhow::Result<i32> {
 
     let formatting = Arc::new(menu::controller::FormattingControllerImpl::new(menu::controller::FormattingControllerPorts {
         json: Arc::new(menu::adapter::json_formatter::JsonFormatter),
-        name: Arc::new(menu::adapter::name_formatter::NameFormatter),
+        name: Arc::new(menu::adapter::name_formatter::NameFormatter::new(&["name"])),
         table: Arc::new(menu::adapter::table_formatter::TableFormatter::default()),
         yaml: Arc::new(menu::adapter::yaml_formatter::YamlFormatter),
     }));
@@ -238,7 +238,7 @@ fn run_menus(arguments: &[String], format: &str) -> anyhow::Result<i32> {
 
     let formatting = Arc::new(menu::controller::FormattingControllerImpl::new(menu::controller::FormattingControllerPorts {
         json: Arc::new(menu::adapter::json_formatter::JsonFormatter),
-        name: Arc::new(menu::adapter::name_formatter::NameFormatter),
+        name: Arc::new(menu::adapter::name_formatter::NameFormatter::new(&["name"])),
         table: Arc::new(menu::adapter::table_formatter::TableFormatter::default()),
         yaml: Arc::new(menu::adapter::yaml_formatter::YamlFormatter),
     }));
