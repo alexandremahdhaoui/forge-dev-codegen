@@ -20,6 +20,8 @@ import (
 	"strings"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 )
 
 var ident = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -39,6 +41,10 @@ func ParseSpec(doc []byte) (Module, error) {
 	}
 
 	if err := yaml.UnmarshalStrict(doc, &m); err != nil {
+		return Module{}, fmt.Errorf("reading %s: %w", specFile, err)
+	}
+
+	if err := configgen.RefuseASecondDocument(doc); err != nil {
 		return Module{}, fmt.Errorf("reading %s: %w", specFile, err)
 	}
 

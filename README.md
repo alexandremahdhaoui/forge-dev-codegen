@@ -41,16 +41,20 @@ it fills, then the library that fills it.
 | rest-rust | rest x rust | axum for a driver, reqwest for a client |
 | grpc-rust-tonic | grpc x rust | tonic, prost, protox |
 | udp-rust | udp x rust | prost, tokio |
+| tui-rust | tui x rust | crossterm, tokio |
 | vectors-rust | vectors x rust | mockall, tower |
 
 `cmd/demo-cli-go-cobra` consumes cli-go-cobra and pins its behavior
-against the built binary; the other cells' demos live in the matching
-golden repos, and golden-e2e's clidemo-conformance stage holds all four
+against the built binary. The demos of the other cells live in one consumer
+repository for each language, and a conformance stage holds all four
 libraries to one behavior.
 
 `demo/memo` consumes cli-rust-clap, rest-rust, hexagonal-rust and
 vectors-rust. The stage `demo-memo-e2e` runs its end to end cases inside
 bubblewrap, so this stage needs the program `bwrap`.
+
+`demo/tui-rust` consumes tui-rust and hexagonal-rust. The stage `demo-tui-rust`
+runs the driver inside a terminal of the program `script` of util-linux.
 
 A concern engine is named `<concern>-gen`: it fills its own custom kind
 in any of the four languages, from one shared renderer
@@ -63,7 +67,7 @@ in any of the four languages, from one shared renderer
 | resilience-gen | `kind: resilience` | the resilience module |
 | containerfile-gen | `kind: delivery` | one `zz_generated.Containerfile` per layout binary |
 | configgen-gen | the `configGenerator` of any kind | the config loader of one binary, from the Spec schema of its OpenAPI document |
-| testenv-sqlite | testenv subengine | one sqlite file for each named store of controllers.yaml, seeded from vectors, exports SONGE_STORE_<UPPER>_PATH |
+| testenv-sqlite | testenv subengine | one sqlite file for each named store of controllers.yaml, seeded from vectors, exports STORE_<UPPER>_PATH |
 | testenv-stack | testenv subengine | starts service binaries on free ports, waits for LISTENING, exports one address env per service |
 | no-comment-lint | test runner | fails on any comment in go, rust, python or typescript. license headers and generated files exempt |
 | goldenpath-lint | test runner | fails when a file of a Go or Rust repo stands in the wrong place, one driver uses another driver, a function in src/util reaches outside, or a crate opens a way around layer-check |
@@ -74,7 +78,7 @@ in any of the four languages, from one shared renderer
 
 A module directory in a consuming repo is the engine cell: it holds a
 forge-dev.yaml naming the concern engine and receives the emitted files
-in place. The golden repos are the reference consumers.
+in place.
 
 Every generator refuses the characters U+202A to U+202E and U+2066 to U+2069.
 These characters change the direction of the text and can hide code from a
@@ -98,12 +102,15 @@ setting of one adapter sits below the name of that adapter.
 ```yaml
 kind: verifyToken
 name: GoogleVerifier
-adapters: [jwks, secret]
+adapters:
+  - jwks
+  - secret
 spec:
   subject: GoogleIdentity
   jwks:
     url: https://www.googleapis.com/oauth2/v3/certs
-    issuers: [https://accounts.google.com]
+    issuers:
+      - https://accounts.google.com
 ```
 
 `kind.yaml` declares these settings below `spec` too. A kind or an
@@ -112,9 +119,13 @@ adapter without settings has no `spec`.
 | File | Holds |
 |---|---|
 | `kind.yaml` | the settings, methods and adapters of the kind, and the config keys of each adapter |
-| `cases.yaml` | calls and answers. The unit stage runs each case against the generated adapter |
+| `cases.yaml` | calls and answers. A call names `answers`, `refuses` or `random`. `random` holds a pattern in which `#` stands for one hex digit, and no two calls may answer the same text. The unit stage runs each case against the generated adapter |
 | `<language>/language.yaml` | the crates each adapter needs, and under `owns` the functions that only this kind may call |
 | `<language>/body.rs` | the body of each adapter |
+
+A `body.rs` and a file in `runtime/rust` carry no license header, because the
+generator copies the text into every program and the header would name the wrong
+owner there. The file `LICENSE` covers these templates.
 
 ### Concrete functions
 
@@ -135,13 +146,19 @@ can call a method with a function that changes something.
 kind: writeManagedFile
 undo: restore
 function: write_managed_file_in_{directory}
-shows: ["create managed {directory}/", "change managed {directory}/"]
+shows:
+  - create managed {directory}/
+  - change managed {directory}/
 spec:
-  directory: { type: directory }
+  directory:
+    type: directory
 takes:
-  - { name: path, type: string }
-  - { name: mode, type: mode }
-  - { name: content, type: bytes }
+  - name: path
+    type: string
+  - name: mode
+    type: mode
+  - name: content
+    type: bytes
 ```
 
 `shows` holds the words that open the line of this change in the list of a
@@ -219,7 +236,9 @@ describe a state outside of files, such as a branch.
 ## Layers of a Rust crate
 
 A Rust service is one crate with one directory for each layer. The
-direction of the ports is strict.
+direction of the ports is strict. The guide
+[docs/upgrade-to-controllers-yaml.md](docs/upgrade-to-controllers-yaml.md)
+moves a program of the old layout to these directories.
 
 - Adapter ports go into controllers. An adapter port is a trait that an
   adapter implements, such as `AccountStore`.

@@ -20,7 +20,7 @@ The file `src/driver/rest/forge-dev.yaml` stands inside the cell, and the build
 step points `src` at the directory `src/driver/rest`.
 
 ```yaml
-name: songe-hello
+name: greeter
 kind: rest
 language: rust
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/rest-rust
@@ -28,8 +28,14 @@ openapi:
   specPath: ../../../api/hello.v1.yaml
 layout:
   calls:
-    createGreeting: { method: Greeting.create }
-    findGreeting: { method: Greeting.find, request: { id: greetingId }, reply: { id: greetingId } }
+    createGreeting:
+      method: Greeting.create
+    findGreeting:
+      method: Greeting.find
+      request:
+        id: greetingId
+      reply:
+        id: greetingId
 ```
 
 `calls` names the controller method that answers each operation of the document.
@@ -133,6 +139,18 @@ string of a request body, of the query and of the path as the client sent the
 string, with every space, tab and newline at its ends. A program that wants a
 text without those characters removes them in the controller.
 
+## Body of a request
+
+The driver compares a body with its schema before the controller runs. A body of
+another form answers the status of `invalid` and the type `validation`. The
+message names the place of the first wrong value, such as `homes[].street`, and
+says what the place must hold. The message never repeats a value or a name that
+the client sent, because the value can be a secret. `[]` stands for an entry of a
+list, and `.*` stands for an entry of an object with free names.
+
+A text that is no JSON answers 400. A request without the content type
+`application/json` answers 415, and a body above 2 megabytes answers 413.
+
 ## Bounds
 
 A string may declare the bounds `enum`, `minLength`, `maxLength` and `pattern`.
@@ -185,15 +203,15 @@ runs no check for the text. The generated client checks no bound.
 
 ## Null and absent
 
-A property allows null with `type: [string, "null"]` or with `nullable: true`. The
+A property allows null when its `type` lists `string` and `"null"`, or with `nullable: true`. The
 driver keeps null apart from an absent property.
 
 | Property in the document | Field in controllers.yaml | Rust type |
 |---|---|---|
 | required | `string` | `String` |
-| required, allows null | `{ optional: string }` | `Option<String>` |
-| optional | `{ optional: string }` | `Option<String>` |
-| optional, allows null | `{ optional: { optional: string } }` | `Option<Option<String>>` |
+| required, allows null | `optional` with `string` below | `Option<String>` |
+| optional | `optional` with `string` below | `Option<String>` |
+| optional, allows null | `optional` with a second `optional` below, and `string` below the second one | `Option<Option<String>>` |
 
 An absent required property is refused. For the last row, `None` is an absent
 property and `Some(None)` is null. An optional property that does not allow null
@@ -234,7 +252,7 @@ The file `src/adapter/identity_client/forge-dev.yaml` makes a client for the
 program whose document it names.
 
 ```yaml
-name: songe-hello
+name: greeter
 kind: rest
 language: rust
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/rest-rust

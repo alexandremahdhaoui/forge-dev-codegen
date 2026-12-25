@@ -1,3 +1,17 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 - name: a fetched branch answers its newest commit and the working files stay
   calls:
     - given: &remote
@@ -9,14 +23,20 @@
         - git clone --quiet remote repository
         - printf two > remote/file
         - git -C remote commit --quiet --all --message two
-      takes: { remote: origin, branch: main }
+      takes:
+        remote: origin
+        branch: main
       answers: HASH
       then:
-        - { run: "cat repository/file", prints: one }
+        - run: "cat repository/file"
+          prints: one
 - name: a commit without an allowed signature is refused
   calls:
     - given: *remote
-      takes: { remote: origin, branch: main, allowed_signers: SANDBOX/signers }
+      takes:
+        remote: origin
+        branch: main
+        allowed_signers: SANDBOX/signers
       refuses: no allowed key signed the commit HASH of refs/remotes/origin/main
 - name: a commit with an allowed signature is accepted
   calls:
@@ -30,14 +50,20 @@
         - git -C remote -c gpg.format=ssh -c user.signingkey="$PWD/key" commit --quiet --allow-empty --gpg-sign --message two
         - git -C remote rev-parse HEAD > expected
         - git -C repository config user.email sample@example.org
-      takes: { remote: origin, branch: main, allowed_signers: SANDBOX/signers }
+      takes:
+        remote: origin
+        branch: main
+        allowed_signers: SANDBOX/signers
       answers: HASH
       then:
-        - { run: "git -C repository rev-parse refs/remotes/origin/main | diff - expected", prints: "" }
+        - run: "git -C repository rev-parse refs/remotes/origin/main | diff - expected"
+          prints: ""
 - name: a remote that reads like an option is refused
   calls:
     - given: *remote
-      takes: { remote: --upload-pack=touch, branch: main }
+      takes:
+        remote: --upload-pack=touch
+        branch: main
       refuses: "\"--upload-pack=touch\" names nothing in git"
 - name: a commit with an unknown ssh key is refused
   calls:
@@ -50,7 +76,10 @@
         - git -C remote commit --quiet --allow-empty --message one
         - git clone --quiet remote repository
         - git -C remote -c gpg.format=ssh -c user.signingkey="$PWD/stranger" commit --quiet --allow-empty --gpg-sign --message two
-      takes: { remote: origin, branch: main, allowed_signers: SANDBOX/signers }
+      takes:
+        remote: origin
+        branch: main
+        allowed_signers: SANDBOX/signers
       refuses: no allowed key signed the commit HASH of refs/remotes/origin/main
 - name: a signature of another format than ssh is refused by name also when its program accepts the signature
   calls:
@@ -72,18 +101,27 @@
         - git -C remote -c gpg.program="$PWD/gpg" -c user.signingkey=sample commit --quiet --allow-empty --gpg-sign --message two
         - git -C repository fetch --quiet
         - git -C repository verify-commit origin/main
-      takes: { remote: origin, branch: main, allowed_signers: SANDBOX/signers }
+      takes:
+        remote: origin
+        branch: main
+        allowed_signers: SANDBOX/signers
       refuses: "no allowed key signed the commit HASH of refs/remotes/origin/main: the commit carries a PGP SIGNATURE, and only an SSH SIGNATURE counts"
     - given:
         - git -C remote -c gpg.format=x509 -c gpg.x509.program="$PWD/gpgsm" -c user.signingkey=sample commit --quiet --allow-empty --gpg-sign --message three
         - git -C repository fetch --quiet
         - git -C repository verify-commit origin/main
-      takes: { remote: origin, branch: main, allowed_signers: SANDBOX/signers }
+      takes:
+        remote: origin
+        branch: main
+        allowed_signers: SANDBOX/signers
       refuses: the commit carries a SIGNED MESSAGE, and only an SSH SIGNATURE counts
 - name: a branch that reads like another update is refused
   calls:
     - given: *remote
-      takes: { remote: origin, branch: "main:refs/heads/other" }
+      takes:
+        remote: origin
+        branch: "main:refs/heads/other"
       refuses: "\"main:refs/heads/other\" names no branch"
       then:
-        - { run: "git -C repository branch --format='%(refname)'", prints: refs/heads/main }
+        - run: "git -C repository branch --format='%(refname)'"
+          prints: refs/heads/main

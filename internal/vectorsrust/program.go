@@ -70,6 +70,7 @@ type driver struct {
 	protocol   string
 	rpcs       map[string]grpcrust.Rpc
 	hello      string
+	goodbye    string
 	source     string
 }
 
@@ -149,7 +150,10 @@ func (p program) readDriver(directory string) (driver, bool, error) {
 	}
 
 	if config.Kind == kindUdp {
-		d.hello, layout, err = udprust.ReadLayout(config.Layout, directory)
+		var sessions udprust.Sessions
+
+		sessions, layout, err = udprust.ReadLayout(config.Layout, directory)
+		d.hello, d.goodbye = sessions.Hello, sessions.Goodbye
 	} else {
 		layout, err = wire.ReadLayout(config.Layout, directory)
 	}

@@ -24,24 +24,67 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/storeddl"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yamltest"
 )
 
 const helloSpec = `
 types:
-  Greeting: { id: string, name: string, count: integer, note: { optional: string } }
-  PlayerScore: { id: string, score: integer }
+  Greeting:
+    id: string
+    name: string
+    count: integer
+    note:
+      optional: string
+  PlayerScore:
+    id: string
+    score: integer
 stores:
-  GreetingStore: { row: Greeting, key: id, lookups: [], adapters: [sqlite] }
-  PlayerScoreStore: { row: PlayerScore, key: id, lookups: [], adapters: [sqlite] }
-  DraftStore: { row: Greeting, key: id, lookups: [], adapters: [memory] }
+  GreetingStore:
+    row: Greeting
+    key: id
+    lookups: []
+    adapters:
+      - sqlite
+  PlayerScoreStore:
+    row: PlayerScore
+    key: id
+    lookups: []
+    adapters:
+      - sqlite
+  DraftStore:
+    row: Greeting
+    key: id
+    lookups: []
+    adapters:
+      - memory
 controllers:
   Greeting:
-    ports: [GreetingStore, PlayerScoreStore, DraftStore]
-    methods: { find: { answer: Greeting } }
+    ports:
+      - GreetingStore
+      - PlayerScoreStore
+      - DraftStore
+    methods:
+      find:
+        answer: Greeting
 `
 
-func storeSpec(row, store string) []byte {
-	return []byte("types:\n  Row: { " + row + " }\nstores:\n  RowStore: { row: Row, " + store + " }\ncontrollers:\n  Row: { ports: [RowStore], methods: { find: { answer: Row } } }\n")
+const rowSpec = `types:
+  Row: {}
+stores:
+  RowStore: {}
+controllers:
+  Row:
+    ports:
+      - RowStore
+    methods:
+      find:
+        answer: Row
+`
+
+func storeSpec(t *testing.T, row, store string) []byte {
+	t.Helper()
+
+	return []byte(yamltest.Change(t, yamltest.Change(t, rowSpec, "types/Row", row), "stores/RowStore", "row: Row\n"+store))
 }
 
 func TestStoresFindsEveryNamedStoreWithItsSnakeAndUpperNames(t *testing.T) {
@@ -88,7 +131,8 @@ func TestAFileThatIsNoControllerFileIsRefusedNamingTheFile(t *testing.T) {
 }
 
 func TestALookupThatAnswersOneBecomesAUniqueIndexOverEveryFieldItReads(t *testing.T) {
-	doc := storeSpec("subject: string, alias: string, tag: string", "key: subject, lookups: [{ by: [alias, tag], answers: one }, { by: [alias], answers: page }], adapters: [sqlite]")
+	doc := storeSpec(t, "subject: string\nalias: string\ntag: string",
+		"key: subject\nlookups:\n  - by:\n      - alias\n      - tag\n    answers: one\n  - by:\n      - alias\n    answers: page\nadapters:\n  - sqlite")
 
 	stores, err := Stores(doc, []string{"RowStore"})
 	if err != nil {
@@ -108,7 +152,7 @@ func TestALookupThatAnswersOneBecomesAUniqueIndexOverEveryFieldItReads(t *testin
 }
 
 func TestACamelCaseKeyIsAQuotedColumnTheWriterSeeds(t *testing.T) {
-	databases, err := Plan(storeSpec("accountId: string", "key: accountId, lookups: [], adapters: [sqlite]"), []string{"RowStore"}, []byte(`{"cases":[{"case":"c","operation":"createRow","controllerReply":{"accountId":"a1"}}]}`))
+	databases, err := Plan(storeSpec(t, "accountId: string", "key: accountId\nlookups: []\nadapters:\n  - sqlite"), []string{"RowStore"}, []byte(`{"cases":[{"case":"c","operation":"createRow","controllerReply":{"accountId":"a1"}}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +224,8 @@ func storeOfTheFile(t *testing.T, doc []byte, snake string) Store {
 }
 
 func TestTheSqliteTableOfALookupByNoPropertyCarriesNoExtraIndex(t *testing.T) {
-	doc := storeSpec("id: string, place: string, startedAt: { type: string, format: date-time }", "key: id, lookups: [{ by: [], answers: page }, { by: [place], answers: page }], order: startedAt, adapters: [sqlite]")
+	doc := storeSpec(t, "id: string\nplace: string\nstartedAt:\n  type: string\n  format: date-time",
+		"key: id\nlookups:\n  - by: []\n    answers: page\n  - by:\n      - place\n    answers: page\norder: startedAt\nadapters:\n  - sqlite")
 
 	stores, err := Stores(doc, []string{"RowStore"})
 	if err != nil {
@@ -201,7 +246,7 @@ const helloVectors = `{
     {
       "case": "create_valid_name",
       "operation": "createGreeting",
-      "controllerReply": {"id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8", "name": "Songe", "count": 0}
+      "controllerReply": {"id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8", "name": "Linus", "count": 0}
     },
     {
       "case": "create_empty_name_refused",
@@ -211,7 +256,7 @@ const helloVectors = `{
     {
       "case": "get_existing_id",
       "operation": "getGreeting",
-      "controllerReply": {"id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8", "name": "Songe", "count": 1}
+      "controllerReply": {"id": "6ba7b810-9dad-11d1-80b4-00c04fd430c8", "name": "Linus", "count": 1}
     },
     {
       "case": "create_score",
@@ -240,7 +285,7 @@ func TestSeedsInsertsOnlyCreateVectorsThatCarryAControllerReply(t *testing.T) {
 		t.Errorf("greeting id: %q", rows["greeting"][0].ID)
 	}
 
-	if rows["greeting"][0].Body != `{"id":"6ba7b810-9dad-11d1-80b4-00c04fd430c8","name":"Songe","count":0}` {
+	if rows["greeting"][0].Body != `{"id":"6ba7b810-9dad-11d1-80b4-00c04fd430c8","name":"Linus","count":0}` {
 		t.Errorf("greeting body: %q", rows["greeting"][0].Body)
 	}
 
@@ -403,8 +448,8 @@ func TestASeedHoldingTwoRowsThatShareOneUniqueLookupIsRefusedByTheIndexThatNames
 
 	store := Store{Snake: "profile", Key: "subject", Uniques: [][]string{{"alias", "tag"}}}
 	rows := []Row{
-		{ID: "account-one", Body: `{"subject":"account-one","alias":"songe","tag":"blue"}`},
-		{ID: "account-two", Body: `{"subject":"account-two","alias":"songe","tag":"blue"}`},
+		{ID: "account-one", Body: `{"subject":"account-one","alias":"linus","tag":"blue"}`},
+		{ID: "account-two", Body: `{"subject":"account-two","alias":"linus","tag":"blue"}`},
 	}
 
 	err = writer.Write(context.Background(), filepath.Join(t.TempDir(), "profile.db"), Script(store, rows))

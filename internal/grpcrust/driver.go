@@ -188,9 +188,16 @@ impl Default for GrpcDriverConfig {
     }
 }
 
+fn readable(address: &str) -> &str {
+    match address.parse::<std::net::SocketAddr>() {
+        Ok(_) => address,
+        Err(_) => "an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080",
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum GrpcDriverError {
-    #[error("binding the grpc driver to {address:?}")]
+    #[error("binding the grpc driver to {}", readable(.address))]
     Bind {
         address: String,
         #[source]

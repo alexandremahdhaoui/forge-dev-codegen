@@ -1,78 +1,205 @@
 cases:
   - case: a_greeting_with_every_field_reaches_the_controller
     operation: createGreeting
-    input: { name: Ada, mood: very-loud, remark: "a \"b\"\n\u00fc", place: { name: Hill, heights: [1, 2.5] }, scores: { a: 1, b: 0.5 }, tags: [one, two] }
-    controllerReply: { greetingId: g1, name: Ada, place: { name: Hill, heights: [] } }
+    input:
+      name: Ada
+      mood: very-loud
+      remark: "a \"b\"\n\u00fc"
+      place:
+        name: Hill
+        heights:
+          - 1
+          - 2.5
+      scores:
+        a: 1
+        b: 0.5
+      tags:
+        - one
+        - " a "
+      nicknames:
+        - ad
+        - null
+      guests:
+        - name: Bob
+    controllerReply:
+      greetingId: g1
+      name: Ada
+      place:
+        name: Hill
+        heights: []
     expectedStatus: 201
-    expectedBody: { greetingId: g1, name: Ada, place: { name: Hill, heights: [] } }
+    expectedBody:
+      greetingId: g1
+      name: Ada
+      place:
+        name: Hill
+        heights: []
   - case: a_greeting_with_the_smallest_input_reaches_the_controller
     operation: createGreeting
-    input: { name: Ada, mood: calm, remark: null, tags: [] }
-    controllerReply: { greetingId: 9d0d5c6a-4f1e-4b2f-8a3d-7c5e1b2a9f40, name: Ada }
+    input:
+      name: Ada
+      mood: calm
+      remark: null
+      tags: []
+    controllerReply:
+      greetingId: 9d0d5c6a-4f1e-4b2f-8a3d-7c5e1b2a9f40
+      name: Ada
     expectedStatus: 201
-    expectedBody: { greetingId: <uuid> }
+    expectedBody:
+      greetingId: <uuid>
   - case: a_short_name_is_refused_before_the_controller_runs
     operation: createGreeting
-    input: { name: A, mood: calm, tags: [] }
+    input:
+      name: A
+      mood: calm
+      tags: []
     expectedStatus: 422
     expectedErrorSubstring: name
+  - case: a_guest_with_a_short_name_is_refused_before_the_controller_runs
+    operation: createGreeting
+    input:
+      name: Ada
+      mood: calm
+      tags: []
+      guests:
+        - name: Bob
+        - name: C
+    expectedStatus: 422
+    expectedErrorSubstring: guests
+  - case: the_spaces_of_a_tag_count_for_its_length
+    operation: createGreeting
+    input:
+      name: Ada
+      mood: calm
+      tags:
+        - "  one "
+    expectedStatus: 422
+    expectedErrorSubstring: tags
+  - case: a_mood_with_a_space_is_refused_before_the_controller_runs
+    operation: createGreeting
+    input:
+      name: Ada
+      mood: " calm"
+      tags: []
+    expectedStatus: 422
+    expectedErrorSubstring: calm, very-loud
+  - case: a_caller_that_the_controller_does_not_know_is_refused_without_a_ticket
+    operation: createGreeting
+    input:
+      name: Ada
+      mood: calm
+      tags: []
+    expectedStatus: 401
+    expectedErrorSubstring: nobody knows the caller
   - case: a_mood_that_the_program_lacks_is_refused_before_the_controller_runs
     operation: createGreeting
-    input: { name: Ada, mood: wild, tags: [] }
+    input:
+      name: Ada
+      mood: wild
+      tags: []
     expectedStatus: 422
     expectedErrorSubstring: calm, very-loud
   - case: a_name_that_the_controller_refuses_is_invalid
     operation: createGreeting
-    input: { name: Ada, mood: calm, tags: [] }
+    input:
+      name: Ada
+      mood: calm
+      tags: []
     expectedStatus: 422
     expectedError: Invalid
     expectedErrorSubstring: name is refused
   - case: a_taken_name_is_a_conflict
     operation: createGreeting
-    input: { name: Ada, mood: calm, tags: [] }
+    input:
+      name: Ada
+      mood: calm
+      tags: []
     expectedStatus: 409
     expectedErrorSubstring: Ada
   - case: a_page_holds_each_greeting
     operation: listGreetings
-    input: { name: "Ada Lee&", after: g0, limit: 10 }
-    controllerReply: { greetings: [{ id: g1, name: Ada Lee, count: 2 }] }
+    input:
+      name: "Ada Lee&"
+      after: g0
+      limit: 10
+    controllerReply:
+      greetings:
+        - id: g1
+          name: Ada Lee
+          count: 2
     expectedStatus: 200
-    expectedBody: { greetings: [{ id: g1, name: Ada Lee, count: 2 }] }
+    expectedBody:
+      greetings:
+        - id: g1
+          name: Ada Lee
+          count: 2
   - case: a_page_without_a_limit_is_empty
     operation: listGreetings
-    input: { name: Ada }
-    controllerReply: { greetings: [] }
+    input:
+      name: Ada
+    controllerReply:
+      greetings: []
     expectedStatus: 200
-    expectedBody: { greetings: [] }
+    expectedBody:
+      greetings: []
   - case: a_page_without_a_name_is_refused_before_the_controller_runs
     operation: listGreetings
-    input: { limit: 10 }
+    input:
+      limit: 10
     expectedStatus: 422
     expectedErrorSubstring: name
+  - case: a_page_after_a_long_id_is_refused_before_the_controller_runs
+    operation: listGreetings
+    input:
+      name: Ada
+      after: g1000
+    expectedStatus: 422
+    expectedErrorSubstring: after
   - case: a_ticket_gives_its_subject_to_the_controller
     operation: countGreeting
-    input: { greetingId: g1, step: -9223372036854775808 }
+    input:
+      greetingId: g1
+      step: -9223372036854775808
     bearer: open
     subject: friend
-    controllerReply: { id: g1, name: Ada, count: 1 }
+    controllerReply:
+      id: g1
+      name: Ada
+      count: 1
     expectedStatus: 200
-    expectedBody: { id: g1, name: Ada, count: 1 }
+    expectedBody:
+      id: g1
+      name: Ada
+      count: 1
   - case: a_call_without_a_ticket_is_refused
     operation: countGreeting
-    input: { greetingId: g1, step: 1 }
+    input:
+      greetingId: g1
+      step: 1
+    expectedStatus: 401
+    expectedError: Unauthenticated
+    expectedErrorSubstring: bearer
+  - case: a_wrong_input_without_a_ticket_is_refused_for_the_ticket
+    operation: countGreeting
+    input:
+      greetingId: g1
     expectedStatus: 401
     expectedError: Unauthenticated
     expectedErrorSubstring: bearer
   - case: a_call_with_an_unknown_ticket_is_refused
     operation: countGreeting
-    input: { greetingId: g1, step: 1 }
+    input:
+      greetingId: g1
+      step: 1
     bearer: wrong
     expectedStatus: 401
     expectedError: Unauthenticated
     expectedErrorSubstring: unknown ticket
   - case: a_subject_that_the_controller_does_not_know_is_refused
     operation: countGreeting
-    input: { greetingId: g1, step: 1 }
+    input:
+      greetingId: g1
+      step: 1
     bearer: open
     subject: expired
     expectedStatus: 401
@@ -80,59 +207,118 @@ cases:
     expectedErrorSubstring: expired
   - case: a_dropped_greeting_has_no_body
     operation: dropGreeting
-    input: { greetingId: g1 }
+    input:
+      greetingId: g1
     bearer: open
     subject: friend
     controllerReply: {}
     expectedStatus: 204
+  - case: a_long_id_in_the_path_is_refused_with_the_status_of_the_operation
+    operation: dropGreeting
+    input:
+      greetingId: g1000
+    bearer: open
+    subject: friend
+    expectedStatus: 400
+    expectedErrorSubstring: greetingId
+  - case: an_invalid_error_of_the_controller_has_the_status_of_the_operation
+    operation: dropGreeting
+    input:
+      greetingId: g1
+    bearer: open
+    subject: friend
+    expectedStatus: 400
+    expectedError: Invalid
+    expectedErrorSubstring: refused
   - case: a_greeting_of_another_person_is_forbidden
     operation: dropGreeting
-    input: { greetingId: g1 }
+    input:
+      greetingId: g1
     bearer: open
     subject: stranger
     expectedStatus: 403
     expectedErrorSubstring: another person
   - case: a_stream_gives_its_first_event
     operation: watchGreeting
-    input: { greetingId: g1 }
+    input:
+      greetingId: g1
     bearer: open
     subject: friend
-    controllerReply: { id: g1, count: 3 }
+    controllerReply:
+      id: g1
+      count: 3
     expectedStatus: 200
-    expectedBody: { id: g1, count: 3 }
+    expectedBody:
+      id: g1
+      count: 3
   - case: a_stream_that_the_controller_refuses_gives_its_status
     operation: watchGreeting
-    input: { greetingId: g1 }
+    input:
+      greetingId: g1
     bearer: open
     subject: friend
     expectedStatus: 429
     expectedErrorSubstring: too many
   - case: grpc_every_scalar_comes_back
     operation: grpc_Measure
-    input: { flag: true, raw: AP8=, ratio: 1.5, share: 0.25, small: -7, total: 9223372036854775807, type: " text " }
-    controllerReply: { raw: AQ==, ratio: 2, share: 1, small: 7, total: 8, type: other }
+    input:
+      flag: true
+      raw: AP8=
+      ratio: 1.5
+      share: 0.25
+      small: -7
+      total: 9223372036854775807
+      type: " text "
+    controllerReply:
+      raw: AQ==
+      ratio: 2
+      share: 1
+      small: 7
+      total: 8
+      type: other
   - case: grpc_a_number_that_the_program_cannot_hold_is_refused_before_the_controller_runs
     operation: grpc_Measure
-    input: { total: 18446744073709551615 }
+    input:
+      total: 18446744073709551615
     expectedError: Invalid
     expectedErrorSubstring: total
   - case: grpc_nested_messages_reach_the_controller
     operation: grpc_Open
-    input: { host: { name: Ada, aliases: [one] }, helper: { name: Bob }, guests: [{ name: Cy }], mood: very-loud }
-    controllerReply: { host: { name: Ada } }
+    input:
+      host:
+        name: Ada
+        aliases:
+          - one
+      helper:
+        name: Bob
+      guests:
+        - name: Cy
+      mood: very-loud
+    controllerReply:
+      host:
+        name: Ada
   - case: grpc_a_missing_message_is_refused_before_the_controller_runs
     operation: grpc_Open
-    input: { mood: calm }
+    input:
+      mood: calm
     expectedError: Invalid
     expectedErrorSubstring: host
   - case: grpc_a_refusal_keeps_its_code
     operation: grpc_Open
-    input: { host: { name: Ada }, mood: calm }
+    input:
+      host:
+        name: Ada
+      mood: calm
     expectedError: NotFound
     expectedErrorSubstring: g1
   - case: grpc_a_list_comes_back
     operation: grpc_List
-    controllerReply: { people: [{ name: Ada }, { name: Bob, aliases: [b] }] }
+    controllerReply:
+      people:
+        - name: Ada
+        - name: Bob
+          aliases:
+            - b
   - case: grpc_an_empty_reply_comes_back
     operation: grpc_Close
     controllerReply: {}

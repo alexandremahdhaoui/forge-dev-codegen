@@ -24,25 +24,44 @@ import (
 
 const facts = `
 types:
-  Path: { text: string }
+  Path:
+    text: string
 controllers:
   Place:
     ports:
       - kind: runConcreteFunctions
         name: DirectoryFacts
-        adapters: [linux, memory]
+        adapters:
+          - linux
+          - memory
         spec:
           methods:
-            - { name: canonical, takes: [{ name: path, type: { list: Path } }], answers: { optional: string } }
-            - { name: forget }
+            - name: canonical
+              takes:
+                - name: path
+                  type:
+                    list: Path
+              answers:
+                optional: string
+            - name: forget
           linux:
             target: linux
             config:
-              root: { type: string, format: directory, description: Directory that holds every path }
-              depth: { type: integer, default: 3, description: Deepest directory }
-              token: { type: string, x-secret: true, description: Token }
+              root:
+                type: string
+                format: directory
+                description: Directory that holds every path
+              depth:
+                type: integer
+                default: 3
+                description: Deepest directory
+              token:
+                type: string
+                x-secret: true
+                description: Token
     methods:
-      count: { input: Path }
+      count:
+        input: Path
 `
 
 func TestAPortWithConcreteFunctionsUsesTheWordsOfTypesAndSettings(t *testing.T) {
@@ -83,39 +102,39 @@ func TestAPortWithConcreteFunctionsThatDoesNotFitIsRefusedByName(t *testing.T) {
 	methods := facts[strings.Index(facts, "methods:\n            - "):strings.Index(facts, "          linux:\n")]
 
 	for name, test := range map[string]struct{ find, replace, want string }{
-		"no adapters":                          {"        adapters: [linux, memory]\n", "", "it names no adapters"},
-		"an adapter listed twice":              {"[linux, memory]", "[linux, linux]", `it lists the adapter "linux" twice`},
-		"an adapter with two words":            {"[linux, memory]", "[linux, inMemory]", `adapter "inMemory": a name is one word of lowercase letters and digits`},
-		"an adapter with the name of a key":    {"[linux, memory]", "[linux, methods]", `adapter "methods": a name is one word`},
+		"no adapters":                          {"        adapters:\n          - linux\n          - memory\n", "", "it names no adapters"},
+		"an adapter listed twice":              {"- memory", "- linux", `it lists the adapter "linux" twice`},
+		"an adapter with two words":            {"- memory", "- inMemory", `adapter "inMemory": a name is one word of lowercase letters and digits`},
+		"an adapter with the name of a key":    {"- memory", "- methods", `adapter "methods": a name is one word`},
 		"a block of an unknown adapter":        {"          linux:\n", "          linus:\n", `spec: unknown key "linus", the keys are methods, linux, memory`},
 		"a block that holds nothing":           {block, "            {}\n", `adapter "linux": its block in spec holds nothing, leave the block out`},
 		"an unknown key of a block":            {"            target: linux", "            crate: arboard", `adapter "linux": unknown key "crate", the keys are config, target`},
 		"an unknown target":                    {"target: linux", "target: beos", `its target is "beos", the targets are linux, macos, windows`},
 		"no methods":                           {methods, "methods: []\n", "its spec names no methods"},
-		"an unknown key of a method":           {"{ name: forget }", "{ name: forget, returns: string }", `method 1: unknown key "returns", the keys are answers, name, takes`},
+		"an unknown key of a method":           {"- name: forget", "- name: forget\n              returns: string", `method 1: unknown key "returns", the keys are answers, name, takes`},
 		"a method in another form":             {"name: forget", "name: Forget", `method 1: its name is "Forget", a name is camel case`},
 		"a method named open":                  {"name: forget", "name: open", `method 1: the name "open" is reserved for a file that every adapter has`},
 		"a method named adapter":               {"name: forget", "name: adapter", `method 1: the name "adapter" is reserved`},
 		"a method listed twice":                {"name: forget", "name: canonical", `method 1: the name "canonical" appears twice`},
 		"a method with a word of Rust":         {"name: forget", "name: match", `the method "match" is reserved, Rust has a meaning for this name`},
-		"an answer of an unknown type":         {"answers: { optional: string }", "answers: optionalString", `canonical: answers: "optionalString" is not a type, a type is one of string, integer, number, boolean, bytes or a name below types`},
-		"an answer of an undeclared type":      {"answers: { optional: string }", "answers: { list: Paths }", `canonical: answers: Paths is not a type, the types are Path`},
-		"an answer with an unknown wrapper":    {"answers: { optional: string }", "answers: { set: string }", `canonical: answers: unknown key "set", the keys are list, map, optional`},
-		"an argument of an unknown type":       {"type: { list: Path }", "type: PathBuf", `canonical: argument "path": PathBuf is not a type, the types are Path`},
-		"an argument without a type":           {"name: path, type: { list: Path }", "name: path", `canonical: argument "path": it has no type`},
-		"an argument listed twice":             {"[{ name: path, type: { list: Path } }]", "[{ name: path, type: string }, { name: path, type: string }]", `canonical: argument 1: the name "path" appears twice`},
-		"an argument named adapter":            {"name: path, type", "name: adapter, type", `canonical: argument 0: the name "adapter" is reserved for the first parameter`},
+		"an answer of an unknown type":         {"answers:\n                optional: string", "answers: optionalString", `canonical: answers: "optionalString" is not a type, a type is one of string, integer, number, boolean, bytes or a name below types`},
+		"an answer of an undeclared type":      {"optional: string", "list: Paths", `canonical: answers: Paths is not a type, the types are Path`},
+		"an answer with an unknown wrapper":    {"optional: string", "set: string", `canonical: answers: unknown key "set", the keys are list, map, optional`},
+		"an argument of an unknown type":       {"type:\n                    list: Path", "type: PathBuf", `canonical: argument "path": PathBuf is not a type, the types are Path`},
+		"an argument without a type":           {"\n                  type:\n                    list: Path", "", `canonical: argument "path": it has no type`},
+		"an argument listed twice":             {"list: Path\n", "list: Path\n                - name: path\n                  type: string\n", `canonical: argument 1: the name "path" appears twice`},
+		"an argument named adapter":            {"- name: path", "- name: adapter", `canonical: argument 0: the name "adapter" is reserved for the first parameter`},
 		"a setting of an unknown type":         {"type: integer", "type: number", `adapter "linux": config "depth": its type is "number", the types are string, integer, boolean`},
 		"a setting in another form":            {"      depth:", "      max_depth:", `config "max_depth": the name is not camel case`},
-		"a setting without a description":      {", description: Deepest directory", "", `config "depth": it has no description`},
-		"a required setting that is no text":   {"type: integer, default: 3", "type: integer", `config "depth": it has no default, and only a string goes without one`},
-		"a secret with a default":              {"x-secret: true", "x-secret: true, default: a", `config "token": it carries x-secret and a default, git holds no secret`},
+		"a setting without a description":      {"\n                description: Deepest directory", "", `config "depth": it has no description`},
+		"a required setting that is no text":   {"\n                default: 3", "", `config "depth": it has no default, and only a string goes without one`},
+		"a secret with a default":              {"x-secret: true", "x-secret: true\n                default: a", `config "token": it carries x-secret and a default, git holds no secret`},
 		"another word for a secret":            {"x-secret: true", "secret: true", `config "token": unknown key "secret", the keys are default, description, format, type, x-secret`},
-		"another word for a missing default":   {"root: { type: string", "root: { type: string, required: true", `config "root": unknown key "required"`},
+		"another word for a missing default":   {"root:\n", "root:\n                required: true\n", `config "root": unknown key "required"`},
 		"a format that no port kind knows":     {"format: directory", "format: file", `config "root": format "file" generates nothing`},
 		"a format of a setting without a path": {"format: directory", "format: duration", `config "root": format "duration" generates nothing here, the formats are directory, program`},
-		"a directory that is no text":          {"type: string, format: directory", "type: integer, format: directory", `config "root": format directory needs type: string and no enum`},
-		"a secret directory":                   {"format: directory", "format: directory, x-secret: true", `config "root": x-secret needs type: string without enum and without format`},
+		"a directory that is no text":          {"root:\n                type: string", "root:\n                type: integer", `config "root": format directory needs type: string and no enum`},
+		"a secret directory":                   {"format: directory", "format: directory\n                x-secret: true", `config "root": x-secret needs type: string without enum and without format`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if !strings.Contains(facts, test.find) {

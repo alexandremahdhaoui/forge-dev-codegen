@@ -31,20 +31,28 @@ top and lists the parameters of each command below.
 
 ```yaml
 parameters:
-  text: { type: string, description: Text of the memo }
-  title: { type: string, default: today, description: Name of the memo }
+  text:
+    type: string
+    description: Text of the memo
+  title:
+    type: string
+    default: today
+    description: Name of the memo
 commands:
   preview:
     description: Print the changes of write and change nothing
     preview: write
   show:
     description: Print a memo
-    arguments: [title]
+    arguments:
+      - title
     calls: Show.find
     print: "{text}"
   write:
     description: Write a memo into the directory
-    parameters: [text, title]
+    parameters:
+      - text
+      - title
     calls: Write.save
 ```
 
@@ -53,23 +61,43 @@ program.
 
 ```yaml
 settings:
-  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
-  memoDir: { type: string, format: directory, default: "{homeDir}/memos", description: Directory that holds the memos }
+  memoDir:
+    type: string
+    format: directory
+    default: "{homeDir}/memos"
+    description: Directory that holds the memos
 types:
-  Draft: { text: string, title: string }
-  Memo: { id: string, text: string }
-  Title: { title: string }
+  Draft:
+    text: string
+    title: string
+  Memo:
+    id: string
+    text: string
+  Title:
+    title: string
 controllers:
   Show:
-    ports: [{ kind: readFile, spec: { directory: memoDir } }]
+    ports:
+      - kind: readFile
+        spec:
+          directory: memoDir
     methods:
-      find: { input: Title, answer: Memo }
+      find:
+        input: Title
+        answer: Memo
   Write:
-    ports: [{ kind: writeFile, spec: { directory: memoDir } }]
+    ports:
+      - kind: writeFile
+        spec:
+          directory: memoDir
     methods:
-      save: { input: Draft, changes: true }
+      save:
+        input: Draft
+        changes: true
 errors:
-  memoHasNoText: { kind: invalid, message: 'the memo "{title}" has no text' }
+  memoHasNoText:
+    kind: invalid
+    message: the memo "{title}" has no text
 ```
 
 ### Calls
@@ -88,8 +116,8 @@ field and a field without a parameter.
 | `integer` | `integer` |
 | `string` with `format: duration` | `integer`, the whole milliseconds |
 | `boolean` | `boolean` |
-| `array` | `{ list: string }` |
-| `object` | `{ map: string }` |
+| `array` | `list` with `string` below |
+| `object` | `map` with `string` below |
 
 A secret parameter needs a field with `x-secret: true`, and a secret field needs
 a secret parameter. The debug text of the type then hides the value. Main turns a
@@ -173,13 +201,15 @@ line accepts no other key than `default`.
 
 ```yaml
 settings:
-  configFile: { default: "{homeDir}/.memo.yaml" }
+  configFile:
+    default: "{homeDir}/.memo.yaml"
 ```
 
 - A missing file at the default path is accepted.
 - A missing file that the user names with the flag or the variable is refused.
 - A program without a home directory, for example in a container, starts
-  without the config file.
+  without the config file. A command refuses to start only when one of its
+  values keeps a default that names `{homeDir}`.
 - The generator adds `homeDir` only when a default names `{homeDir}`. A
   setting with another name and `x-env: HOME` takes the place of `homeDir`.
 - `configFile` and `homeDir` have no entry in the config file, because the path
@@ -218,7 +248,8 @@ words.
 commands:
   show:
     description: Print a memo
-    arguments: [title]
+    arguments:
+      - title
     calls: Show.find
     print: "{text}"
 ```
@@ -366,6 +397,5 @@ layout:
 
 A handler receives its arguments unread and returns the exit code. An unknown
 command returns exit code 2 and prints its name. A missing handler does not
-compile. The demo program in the matching golden repository pins the behavior,
-and the stage clidemo-conformance of golden-e2e holds the command line cells of
-all languages to the same vectors.
+compile. A demo program pins the behavior, and a conformance stage holds the
+command line cells of all languages to the same vectors.

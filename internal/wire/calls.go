@@ -70,6 +70,21 @@ func ReadLayout(layout map[string]any, cellDir string) (Layout, error) {
 	return read, nil
 }
 
+func FieldFor(program Program, call BoundCall, offered Field) (controllers.Field, bool) {
+	input, _ := program.Type(call.Method.Input)
+
+	at := slices.IndexFunc(input.Fields, func(f controllers.Field) bool {
+		renamed, isRenamed := call.Request[f.Name]
+
+		return renamed == offered.Name || !isRenamed && f.Ident == offered.Ident
+	})
+	if at == -1 {
+		return controllers.Field{}, false
+	}
+
+	return input.Fields[at], true
+}
+
 func Bind(calls map[string]json.RawMessage, what string, surface []string, program controllers.Spec) (map[string]BoundCall, []string, error) {
 	bound := map[string]BoundCall{}
 	called := []string{}
@@ -95,7 +110,7 @@ func Bind(calls map[string]json.RawMessage, what string, surface []string, progr
 
 	for _, name := range surface {
 		if _, known := bound[name]; !known {
-			return nil, nil, fmt.Errorf("the %s %s has no entry in calls, name the method that answers it, such as %s: { method: Controller.method }", what, name, name)
+			return nil, nil, fmt.Errorf("the %s %s has no entry in calls, write method: Controller.method below %s to name the method that answers it", what, name, name)
 		}
 	}
 

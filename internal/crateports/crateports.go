@@ -1,3 +1,17 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package crateports
 
 const (
@@ -8,43 +22,9 @@ const (
 	TicketVerifierModule = "port::ticket_verifier"
 	TokenSourceModule    = "port::token_source"
 	SubjectModule        = "types::subject"
-
-	TicketVerifierFile = "zz_generated_ticket_verifier.rs"
-	TokenSourceFile    = "zz_generated_token_source.rs"
-	SubjectFile        = "zz_generated_subject.rs"
 )
 
-type Port struct {
-	Trait  string
-	Module string
-	Alias  string
-	Layer  string
-	File   string
-	Source func(header string) string
-}
-
-func Known() []Port {
-	return []Port{
-		{Trait: TicketVerifierPort, Module: TicketVerifierModule, Alias: "ticket_verifier", Layer: "port", File: TicketVerifierFile},
-		{Trait: TokenSourcePort, Module: TokenSourceModule, Alias: "token_source", Layer: "port", File: TokenSourceFile, Source: TokenSourceSource},
-	}
-}
-
 const SecretAdapterKind = "secret"
-
-func Lookup(trait string) (Port, bool) {
-	for _, port := range Known() {
-		if port.Trait == trait {
-			return port, true
-		}
-	}
-
-	return Port{}, false
-}
-
-func Subject() Port {
-	return Port{Trait: SubjectType, Module: SubjectModule, Alias: "subject", Layer: "types", File: SubjectFile, Source: SubjectSource}
-}
 
 func SubjectSource(header string) string {
 	return header + `

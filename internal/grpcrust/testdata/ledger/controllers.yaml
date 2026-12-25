@@ -1,5 +1,12 @@
 types:
-  Account: { accountId: string, owner: Owner, deputy: { optional: Owner }, heirs: { list: Owner }, mood: Mood }
+  Account:
+    accountId: string
+    owner: Owner
+    deputy:
+      optional: Owner
+    heirs:
+      list: Owner
+    mood: Mood
   Measures:
     flag: boolean
     raw: bytes
@@ -16,24 +23,53 @@ types:
     count: integer
     total: integer
     label: string
-  Mood: { enum: [calm, very-loud] }
-  Owner: { name: string, aliases: { list: string } }
-  Refusal: { reason: string }
+  Mood:
+    enum:
+      - calm
+      - very-loud
+  Owner:
+    name: string
+    aliases:
+      list: string
+  Refusal:
+    reason: string
 controllers:
   Account:
     methods:
-      closeAll: { answer: Account }
-      list: { answer: { list: Account } }
-      open: { input: Account, answer: Account }
-      refuse: { input: Refusal }
+      closeAll:
+        answer: Account
+      list:
+        answer:
+          list: Account
+      open:
+        input: Account
+        answer: Account
+      refuse:
+        input: Refusal
   Measure:
     methods:
-      measure: { input: Measures, answer: Measures }
+      measure:
+        input: Measures
+        answer: Measures
 errors:
-  ticketIsMissing: { kind: authentication, message: the ticket is missing }
-  accountIsOfAnother: { kind: authorization, message: the account belongs to another person }
-  accountIsUnknown: { kind: notFound, message: 'no account has the id "{id}"' }
-  reasonIsInvalid: { kind: invalid, message: the reason is invalid }
-  accountIsClosed: { kind: semantic, message: the account is closed }
-  callsAreTooMany: { kind: rateLimited, message: too many calls }
-  reasonIsMissing: { kind: notImplemented, message: no code handles the reason }
+  ticketIsMissing:
+    kind: authentication
+    message: the ticket is missing
+  accountIsOfAnother:
+    kind: authorization
+    message: the account belongs to another person
+  accountIsUnknown:
+    kind: notFound
+    message: 'no account has the id "{id}"'
+  reasonIsInvalid:
+    kind: invalid
+    message: the reason is invalid
+  accountIsClosed:
+    kind: semantic
+    message: the account is closed
+  callsAreTooMany:
+    kind: rateLimited
+    message: too many calls
+  reasonIsMissing:
+    kind: notImplemented
+    message: no code handles the reason

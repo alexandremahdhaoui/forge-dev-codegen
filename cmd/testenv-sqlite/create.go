@@ -88,7 +88,7 @@ func pathEnv(spec *Spec, store, upper string) string {
 		return name
 	}
 
-	return "SONGE_STORE_" + upper + "_PATH"
+	return "STORE_" + upper + "_PATH"
 }
 
 func Delete(_ context.Context, _ engineframework.DeleteInput, _ *Spec) error {

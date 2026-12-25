@@ -27,14 +27,27 @@ import (
 
 const helloSpec = `
 types:
-  Greeting: { id: string, name: string, count: integer }
+  Greeting:
+    id: string
+    name: string
+    count: integer
 stores:
-  GreetingStore: { row: Greeting, key: id, lookups: [], adapters: [sqlite] }
+  GreetingStore:
+    row: Greeting
+    key: id
+    lookups: []
+    adapters:
+      - sqlite
 controllers:
-  Greeting: { ports: [GreetingStore], methods: { find: { answer: Greeting } } }
+  Greeting:
+    ports:
+      - GreetingStore
+    methods:
+      find:
+        answer: Greeting
 `
 
-const helloVectors = `{"cases":[{"case":"c","operation":"createGreeting","controllerReply":{"id":"g1","name":"Songe","count":0}}]}`
+const helloVectors = `{"cases":[{"case":"c","operation":"createGreeting","controllerReply":{"id":"g1","name":"Linus","count":0}}]}`
 
 func writeProject(t *testing.T) string {
 	t.Helper()
@@ -90,11 +103,15 @@ func TestCreateWritesOneSeededDatabasePerStoreAndExportsItsPath(t *testing.T) {
 
 	path := filepath.Join(tmpDir, "greeting.db")
 
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the database is not private to its owner: %v, %v", info, err)
+	}
+
 	if artifact.Files["sqlite.greeting"] != "greeting.db" {
 		t.Errorf("files: %v", artifact.Files)
 	}
 
-	if artifact.Env["SONGE_STORE_GREETING_PATH"] != path {
+	if artifact.Env["STORE_GREETING_PATH"] != path {
 		t.Errorf("env: %v", artifact.Env)
 	}
 
@@ -125,7 +142,7 @@ func TestAStoreThatNamesItsPathEnvIsExportedUnderThatNameInsteadOfTheDefault(t *
 		SpecPath: "hello.yaml",
 		Stores:   []string{"GreetingStore"},
 		Seed:     "cases.json",
-		PathEnv:  map[string]string{"GreetingStore": "SONGE_HELLO_NODE_GREETING_STORE_SQLITE_PATH"},
+		PathEnv:  map[string]string{"GreetingStore": "GREETER_NODE_GREETING_SQLITE_PATH"},
 	}
 
 	artifact, err := createWith(context.Background(), input, spec, writer)
@@ -135,11 +152,11 @@ func TestAStoreThatNamesItsPathEnvIsExportedUnderThatNameInsteadOfTheDefault(t *
 
 	path := filepath.Join(tmpDir, "greeting.db")
 
-	if artifact.Env["SONGE_HELLO_NODE_GREETING_STORE_SQLITE_PATH"] != path {
+	if artifact.Env["GREETER_NODE_GREETING_SQLITE_PATH"] != path {
 		t.Errorf("env: %v", artifact.Env)
 	}
 
-	if _, taken := artifact.Env["SONGE_STORE_GREETING_PATH"]; taken {
+	if _, taken := artifact.Env["STORE_GREETING_PATH"]; taken {
 		t.Errorf("the default name is still exported alongside the named one: %v", artifact.Env)
 	}
 }
@@ -166,7 +183,7 @@ func TestAStoreThatNamesNoPathEnvKeepsTheDefaultName(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if artifact.Env["SONGE_STORE_GREETING_PATH"] != filepath.Join(tmpDir, "greeting.db") {
+	if artifact.Env["STORE_GREETING_PATH"] != filepath.Join(tmpDir, "greeting.db") {
 		t.Errorf("env: %v", artifact.Env)
 	}
 }

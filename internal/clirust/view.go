@@ -100,7 +100,9 @@ func (s *spec) addGeneral(keys []configgen.Key, own []string) ([]string, error) 
 	for _, c := range s.Commands {
 		for _, name := range c.Arguments {
 			if slices.Contains(locating, name) {
-				return nil, fmt.Errorf("command %q: arguments lists %q, and the path of the config file needs %q as a flag of the whole tool", c.Name, name, name)
+				at := slices.IndexFunc(keys, func(k configgen.Key) bool { return k.Name == name })
+
+				return nil, fmt.Errorf("command %q: arguments lists %q, and the path of the config file needs --%s as a flag of the whole tool", c.Name, name, keys[at].Flag)
 			}
 		}
 
@@ -134,7 +136,7 @@ func (s *spec) addGeneral(keys []configgen.Key, own []string) ([]string, error) 
 	return general, nil
 }
 
-func toolOf(s *spec, description string, keys []configgen.Key, own []string, ports portkinds.CommandPorts, changes bool) (cellmanifest.Tool, error) {
+func toolOf(s *spec, description string, keys []configgen.Key, own []string, ports portkinds.CommandPorts, program controllers.Spec) (cellmanifest.Tool, error) {
 	general, err := s.addGeneral(keys, own)
 	if err != nil {
 		return cellmanifest.Tool{}, err
@@ -153,13 +155,13 @@ func toolOf(s *spec, description string, keys []configgen.Key, own []string, por
 			shown = s.Commands[at]
 		}
 
-		wanted := slices.Concat(shown.Listed, controllers.NamesOf(ports.Command(shown.Controller.Name).Settings, keys))
-		if changes {
+		wanted := slices.Concat(shown.Listed, program.SettingsReadBy(shown.Controller, ports, keys))
+		if program.Changes() {
 			wanted = append(wanted, stateDir)
 		}
 
 		entry := cellmanifest.Command{
-			Name: c.Name, Description: c.Description, Parameters: configgen.Closure(keys, wanted), Arguments: shown.Arguments, Preview: c.Preview,
+			Name: c.Name, Description: c.Description, Parameters: configgen.ClosureOfACommand(keys, wanted), Arguments: shown.Arguments, Preview: c.Preview,
 		}
 
 		if c.Preview == "" {

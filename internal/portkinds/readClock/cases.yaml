@@ -1,19 +1,46 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 - name: a memory clock starts at the configured moment and moves one step with each reading
   adapter: memory
-  config: { "{instant.field}": 41 }
+  config:
+    "{instant.field}": 41
   calls:
-    - { method: now, answers: 41 }
-    - { method: now, answers: 42 }
-    - { method: elapsed, takes: { request: 41 }, answers: 2 }
+    - method: now
+      answers: 41
+    - method: now
+      answers: 42
+    - method: elapsed
+      takes:
+        request: 41
+      answers: 2
 - name: a memory clock with no configured moment starts at zero
   adapter: memory
   calls:
-    - { method: now, answers: 0 }
+    - method: now
+      answers: 0
 - name: a memory clock refuses a moment it has not reached
   adapter: memory
   calls:
-    - { method: elapsed, takes: { request: 9 }, refuses: 9 is not a moment this clock has reached }
+    - method: elapsed
+      takes:
+        request: 9
+      refuses: 9 is not a moment this clock has reached
 - name: a system clock refuses a moment after the end of every calendar
   adapter: system
   calls:
-    - { method: elapsed, takes: { request: 9223372036854775807 }, refuses: 9223372036854775807 is not a moment this clock has reached }
+    - method: elapsed
+      takes:
+        request: 9223372036854775807
+      refuses: 9223372036854775807 is not a moment this clock has reached

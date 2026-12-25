@@ -1,6 +1,7 @@
 kind: rollDice
 methods:
-  - { name: roll, answers: uint64 }
+  - name: roll
+    answers: uint64
 adapters:
   loaded:
     config:

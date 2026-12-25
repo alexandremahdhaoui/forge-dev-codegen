@@ -116,6 +116,10 @@ func (p Port) RustFiles(header, cratePath string) ([]File, error) {
 			imports[answers] = schema
 		}
 
+		if setting, held := p.settings[method.Answers]; held {
+			answers = setting.Rust
+		}
+
 		data.Methods = append(data.Methods, methodData{Name: method.Name, Args: strings.Join(args, ", "), Answers: answers})
 	}
 
@@ -138,6 +142,10 @@ func (p Port) RustFiles(header, cratePath string) ([]File, error) {
 			data.Spec[setting] = schema
 		}
 
+		for setting, held := range p.settings {
+			data.Spec[setting] = held
+		}
+
 		content, err := execute(p.body.body, adapter.kind, data)
 		if err != nil {
 			return nil, fmt.Errorf("rendering the %s adapter of the %s port %q: %w", adapter.kind, p.Kind, p.Name, err)
@@ -155,6 +163,11 @@ func (p Port) structOf(adapter portAdapter) string {
 
 func (p Port) Provides(modulePrefix string) (cellmanifest.Port, []cellmanifest.Adapter) {
 	adapters := make([]cellmanifest.Adapter, 0, len(p.adapters))
+	settings := map[string]string{}
+
+	for setting, held := range p.settings {
+		settings[setting] = held.expr()
+	}
 
 	for _, adapter := range p.adapters {
 		adapters = append(adapters, cellmanifest.Adapter{
@@ -163,6 +176,7 @@ func (p Port) Provides(modulePrefix string) (cellmanifest.Port, []cellmanifest.A
 			Module:     modulePrefix + "adapter::" + p.Snake + "_" + adapter.kind,
 			Implements: p.Name,
 			Config:     adapter.config,
+			Settings:   settings,
 		})
 	}
 

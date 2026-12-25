@@ -152,7 +152,7 @@ func (s *Spec) concretePort(declared layoutports.Spec) (ConcretePort, error) {
 func (s *Spec) concreteMethods(raw json.RawMessage) ([]ConcreteMethod, error) {
 	var entries []json.RawMessage
 	if json.Unmarshal(raw, &entries) != nil || len(entries) == 0 {
-		return nil, fmt.Errorf("its spec names no methods, methods is a list such as [{ name: read, answers: string }]")
+		return nil, fmt.Errorf("its spec names no methods, methods is a list, and each entry has the key name")
 	}
 
 	methods := make([]ConcreteMethod, 0, len(entries))

@@ -19,12 +19,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
@@ -33,11 +35,29 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/tuirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorsrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yamltest"
 )
 
 const testsDirectory = "tests"
+
+const license = `#
+# Copyright YEAR Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+`
 
 type cell struct {
 	Name        string         `json:"name"`
@@ -61,11 +81,30 @@ func Copy(t *testing.T, fixture string) string {
 		t.Fatal(err)
 	}
 
+	link(t, root)
+
+	return root
+}
+
+func CopyFiles(t *testing.T, program string, files ...string) string {
+	t.Helper()
+
+	root := t.TempDir()
+	for _, file := range files {
+		Write(t, root, file, Read(t, program, file))
+	}
+
+	link(t, root)
+
+	return root
+}
+
+func link(t *testing.T, root string) {
+	t.Helper()
+
 	if err := os.Symlink(clippylist.File, filepath.Join(root, clippylist.Link)); err != nil {
 		t.Fatal(err)
 	}
-
-	return root
 }
 
 func Write(t *testing.T, root, file, content string) {
@@ -101,6 +140,12 @@ func Change(t *testing.T, root, file, old, replacement string) {
 	}
 
 	Write(t, root, file, strings.Replace(content, old, replacement, 1))
+}
+
+func Set(t *testing.T, root, file, path, value string) {
+	t.Helper()
+
+	Write(t, root, file, yamltest.ChangeAt(t, Read(t, root, file), strings.Fields(path), value))
 }
 
 func readCell(t *testing.T, root, directory string) cell {
@@ -139,6 +184,13 @@ func GenerateCell(t *testing.T, root, name string) (map[string]string, error) {
 		return files, err
 	case "udp":
 		emitted, err := udprust.Generate([]byte(Read(t, cellDir, c.Proto.SpecPath)), udprust.Options{SrcDir: cellDir, Layout: c.Layout})
+		for _, f := range emitted {
+			files[filepath.Join(directory, f.Path)] = f.Content
+		}
+
+		return files, err
+	case "tui":
+		emitted, err := tuirust.Generate([]byte(Read(t, cellDir, c.Wiring.SpecPath)), tuirust.Options{SrcDir: cellDir, Layout: c.Layout})
 		for _, f := range emitted {
 			files[filepath.Join(directory, f.Path)] = f.Content
 		}
@@ -254,9 +306,10 @@ func GenerateVectors(t *testing.T, root string) (map[string]string, error) {
 	return map[string]string{filepath.Join(testsDirectory, file.Path): file.Content}, err
 }
 
-func CheckLayers(t *testing.T, root, targetDir string) {
+func CheckLayers(t *testing.T, root string) {
 	t.Helper()
-	t.Setenv("CARGO_TARGET_DIR", targetDir)
+
+	cargotest.ShareLibraries(t, root, "layer-check")
 
 	failures, err := layercheck.Check(context.Background(), root)
 	if err != nil {
@@ -277,8 +330,25 @@ func CheckLayers(t *testing.T, root, targetDir string) {
 	}
 }
 
+func SameWithoutTheLicense(generated, committed string) bool {
+	return withoutTheLicense(generated) == withoutTheLicense(committed)
+}
+
+func withoutTheLicense(text string) string {
+	mark, body, _ := strings.Cut(text, "\n")
+	comment, _, _ := strings.Cut(mark, " ")
+
+	exactLicense := strings.ReplaceAll(regexp.QuoteMeta(license), "YEAR", `\d{4}`)
+	exactLicense = strings.ReplaceAll(exactLicense, "#", regexp.QuoteMeta(comment))
+	body = regexp.MustCompile("^"+exactLicense).ReplaceAllString(body, "")
+
+	return mark + "\n" + strings.TrimLeft(body, "\n")
+}
+
 func Cargo(t *testing.T, root, targetDir string, arguments ...string) (string, error) {
 	t.Helper()
+
+	cargotest.ShareLibraries(t, root, arguments[0])
 
 	command := exec.Command("cargo", arguments...)
 	command.Dir = root

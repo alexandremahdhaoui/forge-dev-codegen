@@ -1,0 +1,56 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+types:
+  Frame:
+    rows:
+      list: string
+    status: string
+    message: string
+  Key:
+    enum:
+      - left
+      - down
+      - up
+      - right
+      - act
+      - end-turn
+      - quit
+  KeyPress:
+    frame: Frame
+    key: Key
+  Line:
+    frame: Frame
+    text: string
+  Step:
+    frame: Frame
+    ends: boolean
+  Tick:
+    frame: Frame
+controllers:
+  Board:
+    methods:
+      enter:
+        input: Line
+        answer: Step
+      press:
+        input: KeyPress
+        answer: Step
+      tick:
+        input: Tick
+        answer: Step
+errors:
+  boardIsTooSmall:
+    kind: semantic
+    message: the board has no place for the player

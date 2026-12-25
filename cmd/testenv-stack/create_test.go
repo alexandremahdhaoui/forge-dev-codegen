@@ -29,7 +29,7 @@ import (
 )
 
 const fakeService = `#!/bin/sh
-echo "addr=$HELLO_URL store=$SONGE_STORE_GREETING_PATH mode=$MODE"
+echo "addr=$HELLO_URL store=$GREETING_SQLITE_PATH mode=$MODE"
 echo "LISTENING 4321"
 sleep 60
 `
@@ -113,7 +113,7 @@ func TestCreateStartsEveryServiceExportsItsAddressAndDeleteStopsIt(t *testing.T)
 		Stage:   "integration",
 		TmpDir:  tmpDir,
 		RootDir: root,
-		Env:     map[string]string{"SONGE_STORE_GREETING_PATH": "/db/greeting.db"},
+		Env:     map[string]string{"GREETING_SQLITE_PATH": "/db/greeting.db"},
 	}
 
 	spec := &Spec{Services: []Service{{Name: "hello", Binary: "hello", AddrEnv: "HELLO_URL", Env: map[string]string{"MODE": "test"}, ReadyTimeoutSeconds: 5}}}

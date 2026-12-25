@@ -1,8 +1,14 @@
 types:
-  Count: { total: integer, place: Place }
-  Entry: { sessionId: bytes, secret: string }
-  Guest: { greeting: string }
-  Listener: { sessionId: bytes }
+  Count:
+    total: integer
+    place: Place
+  Entry:
+    sessionId: bytes
+    secret: string
+  Guest:
+    greeting: string
+  Listener:
+    sessionId: bytes
   Measures:
     flag: boolean
     raw: bytes
@@ -19,23 +25,51 @@ types:
     count: integer
     total: integer
     label: string
-    place: { optional: Place }
-  Mood: { enum: [calm, very-loud] }
-  Place: { name: string, height: integer }
-  Step: { sender: bytes, mood: Mood, place: Place }
-  Welcome: { greeting: string }
+    place:
+      optional: Place
+  Mood:
+    enum:
+      - calm
+      - very-loud
+  Place:
+    name: string
+    height: integer
+  Step:
+    sender: bytes
+    mood: Mood
+    place: Place
+  Welcome:
+    greeting: string
 controllers:
   Game:
     methods:
-      count: { input: Listener, stream: Count }
+      count:
+        input: Listener
+        stream: Count
+      end:
+        input: Listener
       leave: {}
-      measure: { input: Measures, answer: Measures }
-      move: { input: Step }
+      measure:
+        input: Measures
+        answer: Measures
+      move:
+        input: Step
   Session:
     ports:
-      - { kind: verifyToken, name: EntryVerifier, adapters: [secret], spec: { subject: Guest } }
+      - kind: verifyToken
+        name: EntryVerifier
+        adapters:
+          - secret
+        spec:
+          subject: Guest
     methods:
-      open: { input: Entry, answer: Welcome }
+      open:
+        input: Entry
+        answer: Welcome
 errors:
-  placeIsClosed: { kind: semantic, message: 'the place "{name}" is closed' }
-  secretIsWrong: { kind: authentication, message: the secret is wrong }
+  placeIsClosed:
+    kind: semantic
+    message: 'the place "{name}" is closed'
+  secretIsWrong:
+    kind: authentication
+    message: the secret is wrong

@@ -37,8 +37,8 @@ func TestACharacterThatChangesTheDirectionOfTheTextIsRefusedWithItsPlace(t *test
 		given input
 		want  string
 	}{
-		"in a text of a document":             {input{Spec: "a:\n  b: [x, \"y \u202e z\"]\n"}, "openapiSpec.a.b[1] holds U+202E" + change},
-		"as an escape in a document":          {input{Spec: "a: { b: \"y \\u2066 z\" }\n"}, "openapiSpec.a.b holds U+2066" + change},
+		"in a text of a document":             {input{Spec: "a:\n  b:\n    - x\n    - \"y \u202e z\"\n"}, "openapiSpec.a.b[1] holds U+202E" + change},
+		"as an escape in a document":          {input{Spec: "a:\n  b: \"y \\u2066 z\"\n"}, "openapiSpec.a.b holds U+2066" + change},
 		"in a name of a document":             {input{Spec: "a:\n  \"b\u2069\": 1\n"}, "a key of openapiSpec.a holds U+2069" + change},
 		"in a document that is no YAML":       {input{Proto: "syntax = \"proto3\";\n// \u202d\nmessage A {}\n"}, "protoSpec holds U+202D" + change},
 		"in a list of the layout":             {input{Layout: map[string]any{"commands": []any{"a", "b\u202a"}}}, "layout.commands[1] holds U+202A" + change},

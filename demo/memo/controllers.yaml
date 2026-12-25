@@ -1,35 +1,84 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 settings:
-  homeDir: { type: string, format: directory, x-env: HOME, description: Home directory of the user }
-  memoDir: { type: string, format: directory, default: "{homeDir}/memos", description: Directory that holds the memos }
+  memoDir:
+    type: string
+    format: directory
+    default: "{homeDir}/memos"
+    description: Directory that holds the memos
 types:
   Draft:
-    apiToken: { type: string, x-secret: true }
+    apiToken:
+      type: string
+      x-secret: true
     mood: Mood
-    tags: { list: string }
+    tags:
+      list: string
     text: string
     title: string
-  Memo: { id: string, text: string }
-  Mood: { enum: [calm, loud] }
-  Title: { title: string }
+  Memo:
+    id: string
+    text: string
+  Mood:
+    enum:
+      - calm
+      - loud
+  Title:
+    title: string
 stores:
-  MemoStore: { row: Memo, key: id, lookups: [], adapters: [memory, sqlite] }
+  MemoStore:
+    row: Memo
+    key: id
+    lookups: []
+    adapters:
+      - memory
+      - sqlite
 controllers:
   Memo:
-    ports: [MemoStore]
-    methods:
-      create: { input: Memo, answer: Memo }
-  Show:
     ports:
-      - { kind: readFile, spec: { directory: memoDir } }
       - MemoStore
     methods:
-      find: { input: Title, answer: Memo }
+      create:
+        input: Memo
+        answer: Memo
+  Show:
+    ports:
+      - kind: readFile
+        spec:
+          directory: memoDir
+      - MemoStore
+    methods:
+      find:
+        input: Title
+        answer: Memo
   Write:
     ports:
-      - { kind: readFile, spec: { directory: memoDir } }
-      - { kind: writeFile, spec: { directory: memoDir } }
+      - kind: readFile
+        spec:
+          directory: memoDir
+      - kind: writeFile
+        spec:
+          directory: memoDir
     methods:
-      save: { input: Draft, changes: true }
+      save:
+        input: Draft
+        changes: true
 errors:
-  memoHasNoText: { kind: invalid, message: 'the memo "{title}" has no text' }
-  memoIsUnknown: { kind: notFound, message: 'no memo has the title "{title}"' }
+  memoHasNoText:
+    kind: invalid
+    message: 'the memo "{title}" has no text'
+  memoIsUnknown:
+    kind: notFound
+    message: 'no memo has the title "{title}"'

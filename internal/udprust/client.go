@@ -15,7 +15,6 @@
 package udprust
 
 import (
-	"fmt"
 	"slices"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
@@ -35,6 +34,8 @@ type clientRpc struct {
 	Request  string
 	Reply    string
 	IsSilent bool
+	Opens    bool
+	Closes   bool
 }
 
 type clientView struct {
@@ -48,14 +49,11 @@ type clientView struct {
 	Types            []string
 	Rpcs             []clientRpc
 	Waits            bool
+	Sessions         bool
 }
 
 func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) {
 	manifest := cellmanifest.Manifest{}
-
-	if c.hello != "" {
-		return nil, manifest, fmt.Errorf("reading layout: unknown key %q, only a driver opens sessions", helloKey)
-	}
 
 	base, err := layout.Client()
 	if err != nil {
@@ -69,7 +67,7 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	module := "types::" + base + "_messages"
 	v := clientView{
 		Header: header, Cell: c.name, Trait: rustname.Pascal(c.name), Struct: rustname.Pascal(base) + "UdpClient", Messages: module,
-		DefaultTimeoutMs: DefaultTimeoutMs, Runtime: taxonomy.Runtime("").Variant,
+		DefaultTimeoutMs: DefaultTimeoutMs, Runtime: taxonomy.Runtime("").Variant, Sessions: c.hello != "",
 	}
 	converter := wire.Mirror(grpcrust.MessagesIn(c.module, c.spec), func(name string) string { return "crate::" + module + "::" + name })
 
@@ -77,6 +75,7 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		rpc := clientRpc{
 			Name: r.Name, Ident: rustname.RustIdent(r.Name), Hash: HashConst(r),
 			Request: rustname.Pascal(r.Request), Reply: rustname.Pascal(r.Response), IsSilent: !c.hasFields(r.Response),
+			Opens: r.Name == c.hello, Closes: r.Name == c.goodbye,
 		}
 
 		if _, _, err := converter.Whole("request", rpc.Request, r.Request); err != nil {
@@ -104,14 +103,18 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	files, err := c.files("client", v, converter, wireView{})
 
+	config := map[string]cellmanifest.ConfigField{
+		"address":    {Type: cellmanifest.FieldTypeString, Required: true, Description: "The host and port the " + c.name + " sends datagrams to"},
+		"session_id": {Type: cellmanifest.FieldTypeString, Required: true, Description: "The session id of the " + c.name + ", sixteen bytes"},
+		"timeout_ms": {Type: cellmanifest.FieldTypeDuration, Default: DefaultTimeoutMs, Description: "The time the " + c.name + " waits for one answer"},
+	}
+	if c.hello != "" {
+		config["max_idle_ms"] = cellmanifest.ConfigField{Type: cellmanifest.FieldTypeDuration, Default: DefaultMaxIdleMs, Description: "The value of max_idle_ms of the server, the " + c.name + " sends a heartbeat after a third of this time"}
+	}
+
 	manifest.Provides.Ports = []cellmanifest.Port{port}
 	manifest.Provides.Adapters = []cellmanifest.Adapter{{
-		Name: c.name, Type: v.Struct, Module: "adapter::" + c.name, Implements: port.Trait, Fallible: true,
-		Config: map[string]cellmanifest.ConfigField{
-			"address":    {Type: cellmanifest.FieldTypeString, Required: true, Description: "The host and port the " + c.name + " sends datagrams to"},
-			"session_id": {Type: cellmanifest.FieldTypeString, Required: true, Description: "The session id of the " + c.name + ", sixteen bytes"},
-			"timeout_ms": {Type: cellmanifest.FieldTypeDuration, Default: DefaultTimeoutMs, Description: "The time the " + c.name + " waits for one answer"},
-		},
+		Name: c.name, Type: v.Struct, Module: "adapter::" + c.name, Implements: port.Trait, Fallible: true, Config: config,
 	}}
 
 	return files, manifest, err
@@ -123,8 +126,18 @@ const clientTemplate = `
 
 use std::io::{Error, ErrorKind};
 use std::net::UdpSocket;
+{{- if .Sessions }}
+use std::sync::{Mutex, MutexGuard, PoisonError};
+{{- end }}
 {{- if .Waits }}
 use std::time::{Duration, Instant};
+{{- else if .Sessions }}
+use std::time::Duration;
+{{- end }}
+{{- if .Sessions }}
+
+use tokio::runtime::Handle;
+use tokio::sync::watch;
 {{- end }}
 
 use crate::port::{{ .Cell }}::{ {{- .Trait }}, {{ .Trait }}Error};
@@ -133,17 +146,28 @@ use crate::{{ .Messages }}::{ {{- range $i, $t := .Types }}{{ if $i }}, {{ end }
 mod zz_generated_wire;
 
 use zz_generated_wire as wire;
+{{- if .Sessions }}
+
+const HEARTBEATS_IN_THE_IDLE_TIME: u32 = 3;
+{{- end }}
 
 pub struct {{ .Struct }}Config {
     pub address: String,
     pub session_id: String,
     pub timeout_ms: i64,
+{{- if .Sessions }}
+    pub max_idle_ms: i64,
+{{- end }}
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum {{ .Struct }}Error {
     #[error("reading the session id: it has {length} bytes, and a session id has {} bytes", wire::SESSION_ID_LEN)]
     SessionId { length: usize },
+{{- if .Sessions }}
+    #[error("reading the idle time of the server: max_idle_ms is {max_idle_ms}, and the smallest value is 1")]
+    MaxIdle { max_idle_ms: i64 },
+{{- end }}
 }
 
 pub struct {{ .Struct }} {
@@ -152,6 +176,10 @@ pub struct {{ .Struct }} {
 {{- if .Waits }}
     timeout: Duration,
 {{- end }}
+{{- if .Sessions }}
+    max_idle: Duration,
+    heartbeat: Mutex<Option<watch::Sender<()>>>,
+{{- end }}
 }
 
 impl {{ .Struct }} {
@@ -159,6 +187,15 @@ impl {{ .Struct }} {
         let session_id = config.session_id.as_bytes().try_into().map_err(|_| {{ .Struct }}Error::SessionId {
             length: config.session_id.len(),
         })?;
+{{- if .Sessions }}
+        let max_idle = u64::try_from(config.max_idle_ms)
+            .ok()
+            .filter(|time| *time > 0)
+            .map(Duration::from_millis)
+            .ok_or({{ .Struct }}Error::MaxIdle {
+                max_idle_ms: config.max_idle_ms,
+            })?;
+{{- end }}
 
         Ok(Self {
             address: config.address,
@@ -166,14 +203,42 @@ impl {{ .Struct }} {
 {{- if .Waits }}
             timeout: Duration::from_millis(config.timeout_ms.unsigned_abs()),
 {{- end }}
+{{- if .Sessions }}
+            max_idle,
+            heartbeat: Mutex::new(None),
+{{- end }}
         })
     }
+{{- if .Sessions }}
+
+    fn heartbeat(&self) -> MutexGuard<'_, Option<watch::Sender<()>>> {
+        self.heartbeat.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn open_session<T>(&self, hello: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+        let runtime = Handle::try_current().map_err(Error::other)?;
+        let heartbeat = wire::datagram_of(&self.session_id, wire::HEARTBEAT_HASH, &()).map_err(Error::other)?;
+        let answer = hello()?;
+        let (sent, last_sent) = watch::channel(());
+
+        runtime.spawn(beat(self.address.clone(), heartbeat, self.max_idle / HEARTBEATS_IN_THE_IDLE_TIME, last_sent));
+        *self.heartbeat() = Some(sent);
+
+        Ok(answer)
+    }
+{{- end }}
 
     fn send_datagram(&self, hash: u8, message: &impl prost::Message) -> Result<UdpSocket, Error> {
         let datagram = wire::datagram_of(&self.session_id, hash, message).map_err(|cause| Error::new(ErrorKind::InvalidInput, cause))?;
         let socket = UdpSocket::bind("0.0.0.0:0")?;
         socket.connect(&self.address)?;
         socket.send(&datagram)?;
+{{- if .Sessions }}
+
+        if let Some(sent) = self.heartbeat().as_ref() {
+            sent.send_replace(());
+        }
+{{- end }}
 
         Ok(socket)
     }
@@ -215,11 +280,14 @@ impl {{ .Trait }} for {{ .Struct }} {
 {{- if $i }}
 {{ end }}
     fn {{ .Ident }}(&self, request: {{ .Request }}) -> Result<{{ .Reply }}, {{ $.Trait }}Error> {
+{{- if .Closes }}
+        *self.heartbeat() = None;
+{{ end }}
 {{- if .IsSilent }}
-        self.send_datagram(wire::{{ .Hash }}, &wire::{{ .Request }}::from(request))
+        {{ if .Opens }}self.open_session(|| self.send_datagram(wire::{{ .Hash }}, &wire::{{ .Request }}::from(request))){{ else }}self.send_datagram(wire::{{ .Hash }}, &wire::{{ .Request }}::from(request)){{ end }}
             .map(|_socket| {{ .Reply }} {})
 {{- else }}
-        tokio::task::block_in_place(|| self.wait_for_answer::<wire::{{ .Reply }}>(wire::{{ .Hash }}, &wire::{{ .Request }}::from(request)))
+        tokio::task::block_in_place(|| {{ if .Opens }}self.open_session(|| {{ end }}self.wait_for_answer::<wire::{{ .Reply }}>(wire::{{ .Hash }}, &wire::{{ .Request }}::from(request)){{ if .Opens }}){{ end }})
             .map({{ .Reply }}::from)
 {{- end }}
             .map_err(|error| failed("{{ .Name }}", error))
@@ -227,6 +295,29 @@ impl {{ .Trait }} for {{ .Struct }} {
 {{- end }}
 }
 
+{{ if .Sessions -}}
+async fn beat(address: String, heartbeat: Vec<u8>, pause: Duration, mut last_sent: watch::Receiver<()>) {
+    loop {
+        match tokio::time::timeout(pause, last_sent.changed()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => return,
+            Err(_) => {
+                if let Err(error) = send_heartbeat(&address, &heartbeat).await {
+                    eprintln!("sending a heartbeat to {address}: {error}");
+                }
+            }
+        }
+    }
+}
+
+async fn send_heartbeat(address: &str, heartbeat: &[u8]) -> Result<(), Error> {
+    let socket = tokio::net::UdpSocket::bind("0.0.0.0:0").await?;
+    socket.send_to(heartbeat, address).await?;
+
+    Ok(())
+}
+
+{{ end -}}
 fn failed(operation: &str, error: Error) -> {{ .Trait }}Error {
     {{ .Trait }}Error::{{ .Runtime }} {
         operation: operation.to_string(),

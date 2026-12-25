@@ -1,39 +1,94 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 - name: a program gets its arguments and variables and the shown change names no value of a variable
   calls:
     - given:
         - |
           printf '#!/bin/sh\necho "$1 $GREETING" >> "${0%%/*}/said"\n' > program
         - chmod +x program
-      takes: { arguments: [first word], environment: { GREETING: hidden value } }
-      shows: ["start SANDBOX/program \"first word\", with the variables GREETING"]
+      takes:
+        arguments:
+          - first word
+        environment:
+          GREETING: hidden value
+      shows:
+        - "start SANDBOX/program \"first word\", with the variables GREETING"
       then:
-        - { run: "cat said", prints: first word hidden value }
-        - { run: "grep -r 'hidden value' state || true", prints: "" }
-    - takes: { arguments: [second word], environment: { GREETING: hidden value } }
-      shows: ["start SANDBOX/program \"second word\", with the variables GREETING"]
+        - run: "cat said"
+          prints: first word hidden value
+        - run: "grep -r 'hidden value' state || true"
+          prints: ""
+    - takes:
+        arguments:
+          - second word
+        environment:
+          GREETING: hidden value
+      shows:
+        - "start SANDBOX/program \"second word\", with the variables GREETING"
       then:
-        - { run: "cat said", prints: "first word hidden value\nsecond word hidden value" }
+        - run: "cat said"
+          prints: "first word hidden value\nsecond word hidden value"
 - name: a program that fails is reported with its status
   calls:
     - given:
         - |
           printf '#!/bin/sh\nexit 3\n' > program
         - chmod +x program
-      takes: { arguments: [], environment: {} }
+      takes:
+        arguments: []
+        environment: {}
       refuses: "the files are written and start SANDBOX/program failed, start the command again: SANDBOX/program ended with exit status: 3"
 - name: a program that is missing or that nobody may start is refused before any change
   calls:
-    - takes: { arguments: [], environment: {} }
+    - takes:
+        arguments: []
+        environment: {}
       refuses: "refusing the changes: SANDBOX/program is no file that you may start"
-    - given: ["printf text > program"]
-      takes: { arguments: [], environment: {} }
+    - given:
+        - "printf text > program"
+      takes:
+        arguments: []
+        environment: {}
       refuses: "refusing the changes: SANDBOX/program is no file that you may start"
 - name: different arguments never look equal and no control character is shown
   calls:
-    - given: ["printf '#!/bin/sh\n' > program", "chmod +x program"]
-      takes: { arguments: [a b], environment: {} }
-      shows: ["start SANDBOX/program \"a b\""]
-    - takes: { arguments: [a, b], environment: {} }
-      shows: [start SANDBOX/program a b]
-    - takes: { arguments: ["", "\e[31m", "a\"b", "with", "the", "variables", "a,"], environment: {} }
-      shows: ["start SANDBOX/program \"\" \"\\u{1b}[31m\" \"a\\\"b\" with the variables \"a,\""]
+    - given:
+        - "printf '#!/bin/sh\n' > program"
+        - "chmod +x program"
+      takes:
+        arguments:
+          - a b
+        environment: {}
+      shows:
+        - "start SANDBOX/program \"a b\""
+    - takes:
+        arguments:
+          - a
+          - b
+        environment: {}
+      shows:
+        - start SANDBOX/program a b
+    - takes:
+        arguments:
+          - ""
+          - "\e[31m"
+          - "a\"b"
+          - "with"
+          - "the"
+          - "variables"
+          - "a,"
+        environment: {}
+      shows:
+        - "start SANDBOX/program \"\" \"\\u{1b}[31m\" \"a\\\"b\" with the variables \"a,\""

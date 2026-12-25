@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/authzgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
 func writeModuleCell(t *testing.T, root, dir, doc string) {
@@ -50,12 +51,14 @@ references:
     types:
       - name: character
       - name: session
-        relations: [member]
+        relations:
+          - member
 types:
   - name: channel
     relations:
       - name: session
-        subjects: [session]
+        subjects:
+          - session
       - name: member
         expression: member from session
       - name: post
@@ -106,7 +109,7 @@ func combine(t *testing.T, root string, modules ...string) map[string]string {
 	t.Helper()
 
 	files, err := authzgen.Combine(authzgen.CombineOptions{
-		Name:    "songe-authz",
+		Name:    "sample-authz",
 		SrcDir:  filepath.Join(root, "combined"),
 		Modules: modules,
 	})
@@ -126,7 +129,7 @@ func refusedCombination(t *testing.T, root string, modules []string, wants ...st
 	t.Helper()
 
 	_, err := authzgen.Combine(authzgen.CombineOptions{
-		Name:    "songe-authz",
+		Name:    "sample-authz",
 		SrcDir:  filepath.Join(root, "combined"),
 		Modules: modules,
 	})
@@ -183,7 +186,7 @@ func TestTheMergedTestFileNamesTheModFileAndPrefixesEveryCaseWithItsModule(t *te
 	got := combine(t, root, "../session/zz_generated_authz.json", "../chat/zz_generated_authz.json")["zz_generated_fga.yaml"]
 
 	for _, want := range []string{
-		"name: \"songe-authz\"\n",
+		"name: \"sample-authz\"\n",
 		"model_file: \"zz_generated_fga.mod\"\n",
 		"  - name: \"session: a member may join\"\n",
 		"  - name: \"chat: a member may post\"\n",
@@ -418,7 +421,7 @@ func TestTheCombinedDemoRegeneratesExactlyTheCommittedGoldenFiles(t *testing.T) 
 			t.Fatalf("reading the demo file %s: %v", f.Path, err)
 		}
 
-		if f.Content != string(want) {
+		if !programtest.SameWithoutTheLicense(f.Content, string(want)) {
 			t.Errorf("combined/%s drifted from the committed golden file\n got:\n%s\nwant:\n%s", f.Path, f.Content, want)
 		}
 	}

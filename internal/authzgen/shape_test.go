@@ -14,7 +14,12 @@
 
 package authzgen_test
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/authzgen"
+)
 
 func TestTypesWrittenAsAMappingOfTypeNamesIsRefusedNamingTheKeyAndTheShape(t *testing.T) {
 	refused(t, `module: session
@@ -22,13 +27,15 @@ types:
   account: {}
   character:
     relations:
-      owner: [account]
+      owner:
+        - account
 `, "authz.yaml types: expected a list of types, got a mapping")
 }
 
 func TestExtendsWrittenAsAListOfModuleNamesIsRefusedNamingTheEntryAndTheShape(t *testing.T) {
 	refused(t, `module: play
-extends: [session]
+extends:
+  - session
 `, "authz.yaml extends[0]: expected a mapping naming a module and the types it extends, got a string")
 }
 
@@ -91,7 +98,7 @@ func TestAnExpectedThatIsNotABooleanIsRefusedNamingTheCaseAndTheCheck(t *testing
 }
 
 func TestAModuleNameWrittenAsAListIsRefusedNamingTheKey(t *testing.T) {
-	refused(t, "module: [session]\n", "authz.yaml module: expected a module name, got a list")
+	refused(t, "module:\n  - session\n", "authz.yaml module: expected a module name, got a list")
 }
 
 func TestAnUnknownKeyIsRefusedNamingItsPathAndTheKeysThatBelongThere(t *testing.T) {
@@ -100,7 +107,8 @@ types:
   - name: session
     relation:
       - name: member
-        subjects: [session]
+        subjects:
+          - session
 `, "authz.yaml types.session.relation: unknown key, write one of name, relations")
 }
 
@@ -110,6 +118,14 @@ func TestAModuleNameWrittenAsANumberIsRefusedNamingTheKind(t *testing.T) {
 
 func TestADocumentThatIsNotYamlIsRefusedNamingTheFile(t *testing.T) {
 	refused(t, "module: [session\n", "reading authz.yaml:")
+}
+
+func TestASecondDocumentIsRefusedNamingTheFile(t *testing.T) {
+	refused(t, sessionSpec+"---\nplant: true\n", "reading authz.yaml: the file holds a second document after ---")
+
+	if _, err := authzgen.ModulesFromSpec([]byte("modules:\n  - a/manifest.yaml\n---\nplant: true\n")); err == nil || !strings.Contains(err.Error(), "reading combine.yaml: the file holds a second document after ---") {
+		t.Errorf("a second document of the combination gives %v", err)
+	}
 }
 
 func TestADocumentThatIsAListIsRefusedNamingTheFile(t *testing.T) {
@@ -125,7 +141,8 @@ func TestATupleContextWrittenAsAListIsRefusedNamingTheTuple(t *testing.T) {
         object: session:s1
         condition:
           name: code_matches
-          context: [BOARRR]
+          context:
+            - BOARRR
     checks:
       - user: character:alice
         relation: join

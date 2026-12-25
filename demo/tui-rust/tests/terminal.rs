@@ -1,3 +1,19 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#![allow(clippy::disallowed_macros, clippy::disallowed_methods, clippy::disallowed_types)]
+
 use std::fs::File;
 use std::io::{Read, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -5,14 +21,13 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use demo_tui_rust::tui::controller::{
-    BoardController, BoardControllerError, BoardControllerImpl, BoardControllerPorts,
-};
-use demo_tui_rust::tui::driver::tui_driver::{
-    error_chain, TuiDriver, TuiDriverConfig, TuiDriverError,
-};
-use demo_tui_rust::tui::types::frame::{Frame, Step};
-use demo_tui_rust::tui::types::key::Key;
+use demo_tui_rust::controller::{BoardController, BoardControllerImpl, BoardControllerPorts, ControllerError};
+use demo_tui_rust::driver::tui::{TuiDriver, TuiDriverConfig, TuiDriverError};
+use demo_tui_rust::types::frame::Frame;
+use demo_tui_rust::types::key_press::KeyPress;
+use demo_tui_rust::types::line::Line;
+use demo_tui_rust::types::step::Step;
+use demo_tui_rust::types::tick::Tick;
 
 const CHILD: &str = "a_scenario_inside_the_terminal";
 const SCENARIO: &str = "TERMINAL_SCENARIO";
@@ -180,22 +195,24 @@ struct Misbehaving {
     open_files: Mutex<Vec<File>>,
 }
 
+fn unchanged(frame: Frame) -> Result<Step, ControllerError> {
+    Ok(Step { frame, ends: false })
+}
+
 impl BoardController for Misbehaving {
-    fn on_key(&self, frame: &Frame, _key: Key) -> Result<Step, BoardControllerError> {
+    fn enter(&self, input: Line) -> Result<Step, ControllerError> {
+        unchanged(input.frame)
+    }
+
+    fn press(&self, input: KeyPress) -> Result<Step, ControllerError> {
         match self.behavior {
-            Behavior::RefuseKeys => Err(BoardControllerError::NotImplemented {
-                operation: "every key".to_string(),
-            }),
+            Behavior::RefuseKeys => Err(ControllerError::board_is_too_small()),
             Behavior::PanicOnKeys => panic!("the controller exploded"),
-            Behavior::ExhaustFileDescriptors => Ok(Step::Render(frame.clone())),
+            Behavior::ExhaustFileDescriptors => unchanged(input.frame),
         }
     }
 
-    fn on_line(&self, frame: &Frame, _line: &str) -> Result<Step, BoardControllerError> {
-        Ok(Step::Render(frame.clone()))
-    }
-
-    fn on_tick(&self, frame: &Frame) -> Result<Frame, BoardControllerError> {
+    fn tick(&self, input: Tick) -> Result<Step, ControllerError> {
         if matches!(self.behavior, Behavior::ExhaustFileDescriptors) {
             let mut open_files = self.open_files.lock().expect("the open files");
             while let Ok(file) = File::open("/dev/null") {
@@ -203,25 +220,22 @@ impl BoardController for Misbehaving {
             }
         }
 
-        Ok(frame.clone())
+        unchanged(input.frame)
     }
 }
 
-fn misbehaving(behavior: Behavior) -> Arc<dyn BoardController + Send + Sync> {
+fn misbehaving(behavior: Behavior) -> Arc<dyn BoardController> {
     Arc::new(Misbehaving {
         behavior,
         open_files: Mutex::new(Vec::new()),
     })
 }
 
-fn board() -> Arc<dyn BoardController + Send + Sync> {
+fn board() -> Arc<dyn BoardController> {
     Arc::new(BoardControllerImpl::new(BoardControllerPorts {}))
 }
 
-async fn play(
-    tick_ms: i64,
-    controller: Arc<dyn BoardController + Send + Sync>,
-) -> Result<(), TuiDriverError> {
+async fn play(tick_ms: i64, controller: Arc<dyn BoardController>) -> Result<(), TuiDriverError> {
     let mut driver = TuiDriver::new(TuiDriverConfig { tick_ms }, controller);
     driver.bind().await?;
     driver.announce()?;
@@ -231,6 +245,13 @@ async fn play(
 async fn bind_and_drop() -> Result<(), TuiDriverError> {
     let mut driver = TuiDriver::new(TuiDriverConfig::default(), board());
     driver.bind().await
+}
+
+fn error_chain(error: &dyn std::error::Error) -> String {
+    match error.source() {
+        Some(source) => format!("{error}: {}", error_chain(source)),
+        None => error.to_string(),
+    }
 }
 
 #[tokio::test]
@@ -375,7 +396,7 @@ fn a_controller_error_restores_the_terminal_and_names_the_key() {
     let closed = terminal.close();
 
     closed.assert_outcome(
-        "running the board controller on key Right: running \"every key\": not implemented",
+        "running the controller on the key of right: the board has no place for the player",
     );
     closed.assert_restored();
 }
@@ -385,25 +406,9 @@ fn a_keyboard_error_restores_the_terminal_and_comes_back_as_a_read_error() {
     let closed = Terminal::open("unreadable keyboard").close();
 
     closed.assert_outcome(
-        "reading a key for the tui driver within 600000 ms: Failed to initialize input reader",
+        "reading a key within 600000 ms: Failed to initialize input reader",
     );
     closed.assert_restored();
-}
-
-#[derive(Debug, thiserror::Error)]
-#[error("flushing the output")]
-struct Flushing(#[source] std::io::Error);
-
-#[test]
-fn a_driver_error_prints_every_cause_down_to_the_last_one() {
-    let error = TuiDriverError::Draw {
-        source: std::io::Error::other(Flushing(std::io::Error::other("the terminal is gone"))),
-    };
-
-    assert_eq!(
-        error_chain(&error),
-        "drawing a 12x6 frame for the tui driver: flushing the output: the terminal is gone"
-    );
 }
 
 #[test]
@@ -441,7 +446,7 @@ fn a_process_without_a_terminal_fails_bind_with_the_enter_error() {
     let text = String::from_utf8_lossy(&output.stdout);
 
     assert!(
-        text.contains("OUTCOME=entering the terminal for the tui driver: "),
+        text.contains("OUTCOME=entering the terminal: "),
         "{text:?}"
     );
     assert!(!text.contains(ENTER_SCREEN), "{text:?}");
@@ -451,17 +456,8 @@ fn a_process_without_a_terminal_fails_bind_with_the_enter_error() {
 async fn serving_before_bind_is_refused_by_name() {
     let driver = TuiDriver::new(TuiDriverConfig::default(), board());
 
-    let announced = driver.announce().expect_err("a refusal");
-    let served = driver.serve().await.expect_err("a refusal");
-
-    assert_eq!(
-        announced.to_string(),
-        "using the tui driver: it is not bound yet"
-    );
-    assert_eq!(
-        served.to_string(),
-        "using the tui driver: it is not bound yet"
-    );
+    assert!(matches!(driver.announce(), Err(TuiDriverError::NotBound)));
+    assert!(matches!(driver.serve().await, Err(TuiDriverError::NotBound)));
 }
 
 #[tokio::test]
@@ -472,6 +468,6 @@ async fn a_tick_of_zero_is_refused_at_bind_naming_the_key() {
 
     assert_eq!(
         error.to_string(),
-        "reading tick_ms for the tui driver: 0 is below 1 ms"
+        "binding the terminal driver: tick_ms is 0, and the smallest value is 1"
     );
 }

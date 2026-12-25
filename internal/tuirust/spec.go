@@ -15,13 +15,16 @@
 package tuirust
 
 import (
+	"encoding/json"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 )
 
 const (
@@ -29,135 +32,104 @@ const (
 	MaxTickMs = 60000
 )
 
-var Actions = []string{"left", "down", "up", "right", "act", "endTurn", "quit", "line"}
-
-var DefaultKeys = map[string]string{
-	"left":    "h",
-	"down":    "j",
-	"up":      "k",
-	"right":   "l",
-	"act":     "a",
-	"endTurn": "space",
-	"quit":    "q",
-	"line":    "enter",
-}
-
 var namedKeys = map[string]string{
-	"space":  "Input::Char(' ')",
-	"enter":  "Input::Enter",
-	"escape": "Input::Escape",
+	"backspace": "Input::Backspace",
+	"down":      "Input::Down",
+	"enter":     "Input::Enter",
+	"escape":    "Input::Escape",
+	"left":      "Input::Left",
+	"right":     "Input::Right",
+	"space":     "Input::Char(' ')",
+	"up":        "Input::Up",
 }
 
-type Spec struct {
-	Controller string            `json:"controller"`
-	Width      int               `json:"width"`
-	Height     int               `json:"height"`
-	TickMs     int               `json:"tickMs"`
-	Keys       map[string]string `json:"keys,omitempty"`
+type spec struct {
+	Width  int                        `json:"width"`
+	Height int                        `json:"height"`
+	TickMs int                        `json:"tickMs"`
+	Prompt string                     `json:"prompt"`
+	Keys   map[string][]string        `json:"keys"`
+	Calls  map[string]json.RawMessage `json:"calls"`
 }
 
-func ParseSpec(doc []byte) (Spec, error) {
-	var s Spec
-
-	if err := yaml.UnmarshalStrict(doc, &s); err != nil {
-		return Spec{}, fmt.Errorf("reading the tui spec: %w", err)
+func parseSpec(doc []byte) (spec, error) {
+	raw, err := yaml.YAMLToJSONStrict(doc)
+	if err != nil {
+		return spec{}, fmt.Errorf("reading the terminal document: %w", err)
 	}
 
-	if err := s.validate(); err != nil {
-		return Spec{}, fmt.Errorf("reading the tui spec: %w", err)
+	if err := configgen.RefuseASecondDocument(doc); err != nil {
+		return spec{}, fmt.Errorf("reading the terminal document: %w", err)
 	}
 
-	if s.Keys == nil {
-		s.Keys = map[string]string{}
+	s := spec{}
+	if err := configgen.Decode(raw, &s); err != nil {
+		return spec{}, fmt.Errorf("reading the terminal document: %w", err)
 	}
 
-	for _, action := range Actions {
-		if _, bound := s.Keys[action]; !bound {
-			s.Keys[action] = DefaultKeys[action]
-		}
-	}
-
-	if err := s.validateKeys(); err != nil {
-		return Spec{}, fmt.Errorf("reading the tui spec: %w", err)
+	if err := s.check(); err != nil {
+		return spec{}, fmt.Errorf("reading the terminal document: %w", err)
 	}
 
 	return s, nil
 }
 
-func (s Spec) validate() error {
-	if s.Controller == "" {
-		return fmt.Errorf("controller is empty, it names the controller the user implements")
+func (s spec) check() error {
+	for _, number := range []struct {
+		name       string
+		value, max int
+	}{{"width", s.Width, MaxSide}, {"height", s.Height, MaxSide}, {"tickMs", s.TickMs, MaxTickMs}} {
+		if number.value < 1 || number.value > number.max {
+			return fmt.Errorf("%s is %d, and it is a number from 1 to %d", number.name, number.value, number.max)
+		}
 	}
 
-	if !rustname.IsModuleName(rustname.Snake(s.Controller)) {
-		return fmt.Errorf("controller %q is not a name Rust can spell as a module", s.Controller)
+	if len(s.Keys) == 0 {
+		return fmt.Errorf("keys is missing, it maps each action to its keys")
 	}
 
-	if s.Width < 1 || s.Width > MaxSide {
-		return fmt.Errorf("width %d is outside 1 to %d", s.Width, MaxSide)
+	if _, err := patternOf(s.Prompt); err != nil {
+		return fmt.Errorf("prompt: %w", err)
 	}
 
-	if s.Height < 1 || s.Height > MaxSide {
-		return fmt.Errorf("height %d is outside 1 to %d", s.Height, MaxSide)
-	}
+	places := map[string]string{s.Prompt: "prompt"}
 
-	if s.TickMs < 1 || s.TickMs > MaxTickMs {
-		return fmt.Errorf("tickMs %d is outside 1 to %d", s.TickMs, MaxTickMs)
+	for _, action := range s.actions() {
+		if len(s.Keys[action]) == 0 {
+			return fmt.Errorf("keys.%s holds no key", action)
+		}
+
+		for _, key := range s.Keys[action] {
+			if _, err := patternOf(key); err != nil {
+				return fmt.Errorf("keys.%s: %w", action, err)
+			}
+
+			if other, taken := places[key]; taken {
+				return fmt.Errorf("%s and keys.%s both hold the key %q", other, action, key)
+			}
+
+			places[key] = "keys." + action
+		}
 	}
 
 	return nil
 }
 
-func (s Spec) validateKeys() error {
-	known := map[string]bool{}
-	for _, action := range Actions {
-		known[action] = true
-	}
+func (s spec) actions() []string { return slices.Sorted(maps.Keys(s.Keys)) }
 
-	names := make([]string, 0, len(s.Keys))
-	for action := range s.Keys {
-		names = append(names, action)
-	}
-
-	sort.Strings(names)
-
-	boundTo := map[string]string{}
-
-	for _, action := range names {
-		if !known[action] {
-			return fmt.Errorf("keys.%s names no action, the actions are %v", action, Actions)
-		}
-
-		key := s.Keys[action]
-
-		if _, err := InputPattern(key); err != nil {
-			return fmt.Errorf("keys.%s: %w", action, err)
-		}
-
-		if other, taken := boundTo[key]; taken {
-			return fmt.Errorf("keys.%s and keys.%s both bind %q", other, action, key)
-		}
-
-		boundTo[key] = action
-	}
-
-	return nil
-}
-
-func InputPattern(key string) (string, error) {
+func patternOf(key string) (string, error) {
 	if pattern, named := namedKeys[key]; named {
 		return pattern, nil
 	}
 
-	if utf8.RuneCountInString(key) != 1 {
-		return "", fmt.Errorf("%q is not one character and not one of space, enter, escape", key)
-	}
-
 	r, _ := utf8.DecodeRuneInString(key)
 
-	if r == '\'' || r == '\\' {
-		return fmt.Sprintf("Input::Char('\\%c')", r), nil
+	switch {
+	case utf8.RuneCountInString(key) != 1 || r <= ' ':
+		return "", fmt.Errorf("%q is no key, a key is one character or one of %s", key, strings.Join(slices.Sorted(maps.Keys(namedKeys)), ", "))
+	case r == '\'' || r == '\\':
+		return `Input::Char('\` + key + `')`, nil
+	default:
+		return "Input::Char('" + key + "')", nil
 	}
-
-	return fmt.Sprintf("Input::Char('%c')", r), nil
 }

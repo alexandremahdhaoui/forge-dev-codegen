@@ -21,14 +21,15 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
 func TestEveryProgramHasAConfigFileAndOneLineChoosesAnotherPath(t *testing.T) {
 	for name, test := range map[string]struct{ settings, path string }{
 		"no line":                      {"", "{homeDir}/.config/stores/config.yaml"},
-		"another path":                 {"settings:\n  configFile: { default: \"{homeDir}/other.yaml\" }\n", "{homeDir}/other.yaml"},
-		"another name of the home":     {"settings:\n  home: { type: string, format: directory, x-env: HOME, description: Home }\n", "{home}/.config/stores/config.yaml"},
-		"a path outside of every home": {"settings:\n  configFile: { default: /etc/stores.yaml }\n", "/etc/stores.yaml"},
+		"another path":                 {"settings:\n  configFile:\n    default: \"{homeDir}/other.yaml\"\n", "{homeDir}/other.yaml"},
+		"another name of the home":     {"settings:\n  home:\n    type: string\n    format: directory\n    x-env: HOME\n    description: Home\n", "{home}/.config/stores/config.yaml"},
+		"a path outside of every home": {"settings:\n  configFile:\n    default: /etc/stores.yaml\n", "/etc/stores.yaml"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := copyOf(t, stores)
@@ -72,6 +73,17 @@ func TestAProgramReadsItsConfigFileAndStartsWithoutAHomeDirectory(t *testing.T) 
 	empty, filled := t.TempDir(), t.TempDir()
 	writeUnder(t, filled)(".config/stores/config.yaml", "colour: red\n")
 
+	t.Run("a file below the root directory is never the usual file", func(t *testing.T) {
+		run := exec.Command("bwrap", "--unshare-all", "--die-with-parent", "--clearenv",
+			"--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+			"--ro-bind", builtBinary(root, "stores"), "/program",
+			"--ro-bind", filepath.Join(filled, ".config"), "/.config", "/program")
+
+		if out, err := run.CombinedOutput(); err != nil {
+			t.Errorf("a program without a home directory reads /.config/stores/config.yaml: %v\n%s", err, out)
+		}
+	})
+
 	for name, test := range map[string]struct {
 		environment, words []string
 		want               string
@@ -83,7 +95,7 @@ func TestAProgramReadsItsConfigFileAndStartsWithoutAHomeDirectory(t *testing.T) 
 		"a missing file that a variable names": {environment: []string{"STORES_CONFIG_FILE=/missing.yaml"}, want: `reading config file "/missing.yaml": No such file or directory`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			run := exec.Command(filepath.Join(targetDir(t), "debug", "stores"), test.words...)
+			run := exec.Command(builtBinary(root, "stores"), test.words...)
 			run.Env = test.environment
 
 			out, err := run.CombinedOutput()
@@ -91,6 +103,33 @@ func TestAProgramReadsItsConfigFileAndStartsWithoutAHomeDirectory(t *testing.T) 
 				t.Errorf("the program ends with %v and prints %q, want %q", err, out, test.want)
 			}
 		})
+	}
+}
+
+func TestAProgramWithoutACrateOfItsMainIsRefusedByName(t *testing.T) {
+	for _, name := range []string{"anyhow", "tokio"} {
+		root := copyOfTheProgram(t)
+		change(t, root, "Cargo.toml", "\n"+name+" = ", "\nother = ")
+
+		_, err := generate(t, root, cellsOfTheProgram...)
+		if err == nil || !strings.Contains(err.Error(), "main needs the crates anyhow, tokio, and ") || !strings.Contains(err.Error(), "names no "+name) {
+			t.Errorf("without %s: got %v", name, err)
+		}
+	}
+}
+
+func TestAToolWithAStoreAndWithoutAServerNeedsTokio(t *testing.T) {
+	root := copyOfTheTool(t, [3]string{"wiring.yaml", "enabled: true", "enabled: false"})
+
+	if _, err := programtest.GenerateRoot(t, root); err != nil {
+		t.Fatal(err)
+	}
+
+	change(t, root, "Cargo.toml", "\ntokio = ", "\nother = ")
+
+	_, err := programtest.GenerateRoot(t, root)
+	if err == nil || !strings.Contains(err.Error(), "main needs the crates anyhow, tokio, and ") || !strings.Contains(err.Error(), "names no tokio") {
+		t.Errorf("without tokio: got %v", err)
 	}
 }
 

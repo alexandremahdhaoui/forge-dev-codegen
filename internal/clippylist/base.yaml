@@ -1,3 +1,45 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+files:
+  - std::fs::File
+  - std::fs::canonicalize
+  - std::fs::hard_link
+  - std::fs::read_dir
+  - std::fs::read_link
+  - std::fs::remove_dir
+  - std::fs::remove_dir_all
+  - std::fs::set_times
+  - std::fs::set_times_nofollow
+  - std::fs::soft_link
+  - std::os::unix::fs::chown
+  - std::os::unix::fs::chroot
+  - std::os::unix::fs::fchown
+  - std::os::unix::fs::lchown
+  - std::os::unix::fs::symlink
+  - std::path::Path::canonicalize
+  - std::path::Path::is_dir
+  - std::path::Path::is_symlink
+  - std::path::Path::read_dir
+  - std::path::Path::read_link
+  - tokio::fs::canonicalize
+  - tokio::fs::hard_link
+  - tokio::fs::read_dir
+  - tokio::fs::read_link
+  - tokio::fs::remove_dir
+  - tokio::fs::remove_dir_all
+  - tokio::fs::symlink
 owns:
   - reqwest::Client
   - reqwest::Client::builder
@@ -19,16 +61,6 @@ owns:
   - std::env::vars_os
   - std::eprint!
   - std::eprintln!
-  - std::fs::File
-  - std::fs::canonicalize
-  - std::fs::hard_link
-  - std::fs::read_dir
-  - std::fs::read_link
-  - std::fs::remove_dir
-  - std::fs::remove_dir_all
-  - std::fs::set_times
-  - std::fs::set_times_nofollow
-  - std::fs::soft_link
   - std::io::pipe
   - std::io::stderr
   - std::io::stdin
@@ -41,11 +73,6 @@ owns:
   - std::net::ToSocketAddrs::to_socket_addrs
   - std::net::UdpSocket
   - std::net::UdpSocket::bind
-  - std::os::unix::fs::chown
-  - std::os::unix::fs::chroot
-  - std::os::unix::fs::fchown
-  - std::os::unix::fs::lchown
-  - std::os::unix::fs::symlink
   - std::os::unix::net::UnixDatagram
   - std::os::unix::net::UnixDatagram::bind
   - std::os::unix::net::UnixDatagram::bind_addr
@@ -59,11 +86,6 @@ owns:
   - std::os::unix::net::UnixStream::connect_addr
   - std::os::unix::net::UnixStream::pair
   - std::os::unix::process::parent_id
-  - std::path::Path::canonicalize
-  - std::path::Path::is_dir
-  - std::path::Path::is_symlink
-  - std::path::Path::read_dir
-  - std::path::Path::read_link
   - std::path::absolute
   - std::print!
   - std::println!
@@ -80,13 +102,6 @@ owns:
   - std::thread::sleep_ms
   - std::thread::spawn
   - std::thread::yield_now
-  - tokio::fs::canonicalize
-  - tokio::fs::hard_link
-  - tokio::fs::read_dir
-  - tokio::fs::read_link
-  - tokio::fs::remove_dir
-  - tokio::fs::remove_dir_all
-  - tokio::fs::symlink
   - tokio::net::TcpListener::bind
   - tokio::net::TcpStream::connect
   - tokio::net::UdpSocket::bind

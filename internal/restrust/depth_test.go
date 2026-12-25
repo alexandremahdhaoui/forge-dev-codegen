@@ -49,7 +49,9 @@ func nested(form string, levels int) string {
 func depthDocument(patterns map[string]string) string {
 	document := strings.Builder{}
 	document.WriteString(`openapi: 3.1.0
-info: { title: Depth API, version: 1.0.0 }
+info:
+  title: Depth API
+  version: 1.0.0
 paths:
   /depths:
     post:
@@ -57,10 +59,13 @@ paths:
       requestBody:
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/Depths" }
+            schema:
+              $ref: "#/components/schemas/Depths"
       responses:
-        "204": { description: Every pattern matched }
-        "422": { description: Refused }
+        "204":
+          description: Every pattern matched
+        "422":
+          description: Refused
 components:
   schemas:
     Depths:
@@ -122,7 +127,7 @@ func addTheDeepestPatterns(t *testing.T, root string) {
 
 	for _, form := range slices.Sorted(maps.Keys(nestings)) {
 		patterns[form] = nested(form, deepestPattern-1)
-		fields = append(fields, form+": { optional: string }")
+		fields = append(fields, form+":\n  optional: string\n")
 	}
 
 	patterns["mixed"] = "(" + nested("mixed", deepestPattern-2) + ")"
@@ -138,12 +143,12 @@ func addTheDeepestPatterns(t *testing.T, root string) {
 		t.Fatal(err)
 	}
 
-	programtest.Change(t, root, callsFile, "types:\n", "types:\n  Depths: { "+strings.Join(fields, ", ")+" }\n")
-	programtest.Change(t, root, callsFile, "controllers:\n", "controllers:\n  Depth: { methods: { check: { input: Depths, answer: Depths } } }\n")
-	programtest.Change(t, root, "forge-dev.yaml", "cells: [", "cells: [driver/depth, ")
-	programtest.Change(t, root, "wiring.yaml", "drivers:\n", "drivers:\n  depth: { enabled: true }\n")
+	programtest.Set(t, root, callsFile, "types Depths", strings.Join(fields, ""))
+	programtest.Set(t, root, callsFile, "controllers Depth", "methods:\n  check:\n    input: Depths\n    answer: Depths")
+	programtest.Set(t, root, "forge-dev.yaml", "layout cells 4", "driver/depth")
+	programtest.Set(t, root, "wiring.yaml", "drivers depth", "enabled: true")
 	programtest.Write(t, root, "api/depth.v1.yaml", depthDocument(patterns))
-	programtest.Write(t, root, "src/driver/depth/forge-dev.yaml", "name: players\nkind: rest\nopenapi: { specPath: ../../../api/depth.v1.yaml }\nlayout: { calls: { checkDepths: { method: Depth.check } } }\n")
+	programtest.Write(t, root, "src/driver/depth/forge-dev.yaml", "name: players\nkind: rest\nopenapi:\n  specPath: ../../../api/depth.v1.yaml\nlayout:\n  calls:\n    checkDepths:\n      method: Depth.check\n")
 	programtest.Write(t, root, "src/controller/depth_controller.rs", depthController)
 	programtest.Write(t, root, "tests/depth.rs", strings.Replace(depthTest, "@FORMS@", string(forms), 1))
 }

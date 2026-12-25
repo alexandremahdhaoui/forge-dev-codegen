@@ -1,21 +1,34 @@
 parameters:
-  path: { type: string, description: Path below the root }
-  text: { type: string, description: Typed text }
-  words: { type: array, items: { type: string }, default: [], description: Words of the text }
+  path:
+    type: string
+    description: Path below the root
+  text:
+    type: string
+    description: Typed text
+  words:
+    type: array
+    items:
+      type: string
+    default: []
+    description: Words of the text
 commands:
   count:
     description: Count the entries of a directory
-    arguments: [path]
+    arguments:
+      - path
     calls: Place.count
     print: "{path} holds {entries} entries"
   holds:
     description: Compare a typed text with the clipboard
-    arguments: [text]
+    arguments:
+      - text
     calls: Paste.holds
     print: "{isHeld} in version {version}"
   sort:
     description: Keep words and read them again
-    parameters: [text, words]
+    parameters:
+      - text
+      - words
     calls: Notebook.sort
     print: "{text}"
   version:

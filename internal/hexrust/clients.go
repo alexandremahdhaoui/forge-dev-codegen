@@ -165,8 +165,7 @@ func (w *writer) addLogin(clients []cellmanifest.Port) error {
 
 	w.adapt(adapters...)
 
-	subject := crateports.Subject()
-	if err := w.add(subject.Layer, subject.Alias, subject.Source(header)); err != nil {
+	if err := w.add("types", "subject", crateports.SubjectSource(header)); err != nil {
 		return err
 	}
 

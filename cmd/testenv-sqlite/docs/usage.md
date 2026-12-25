@@ -13,14 +13,15 @@ test:
       - engine: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/testenv-sqlite
         spec:
           specPath: controllers.yaml
-          stores: [GreetingStore]
+          stores:
+            - GreetingStore
           seed: .forge/spec-cache/testdata/cases.json
           keep: false
 ```
 
 The name of a store without the word `Store` names its file, its table
 and its environment variable. `GreetingStore` gives `greeting.db`, the
-table `greeting` and `SONGE_STORE_GREETING_PATH`. The key `pathEnv`
+table `greeting` and `STORE_GREETING_PATH`. The key `pathEnv`
 gives a store another environment variable.
 
 Each file holds two tables:
@@ -30,9 +31,9 @@ that `key` of the store names. Every identifier is quoted, so a key
 named after a SQL keyword or spelled in camelCase gives a valid table.
 
 Every lookup that answers `one` becomes `"<snake>_unique_by_<joint>"`, a
-unique index over the fields it reads. A store with an `order` gets one
-index for each page lookup. A lookup with an empty `by` list reads every
-row and gets no index.
+unique index over the fields it reads. Every lookup that answers `page`
+becomes one index over the fields it reads and the order of the page. A
+lookup with an empty `by` list reads every row and gets no index.
 
 A store that no program opens as a sqlite file is refused by name. The
 adapter `sqlite` must stand in the list `adapters` of the store.

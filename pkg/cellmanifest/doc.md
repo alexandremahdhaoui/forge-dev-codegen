@@ -15,7 +15,7 @@ generates. The first line names the generator and forbids hand edits.
 
 Every manifest carries `version: "1"`. A reader refuses any other value.
 
-The manifest lists what the cell provides and what it needs.
+The manifest lists what the cell provides.
 
 - `provides.drivers` a driver, its config fields, under `calls` every method
   of controllers.yaml that the driver calls, such as `Friend.openChat`, and
@@ -33,7 +33,6 @@ The manifest lists what the cell provides and what it needs.
   port it implements. An adapter that calls one rpc of a client port names
   that rpc under `rpc` and lists that client port as its one entry under
   `ports`
-- `provides.controllers` a controller trait, its impl struct, its ports
 - `provides.ports` a port trait the cell declares. `infallible` marks a port
   whose functions never fail and that has no error type, and hexagonal-rust
   refuses a command that lists such a port. A client port lists under
@@ -55,13 +54,10 @@ The manifest lists what the cell provides and what it needs.
   them. Each entry of `commands` carries its `name`, its `description`,
   every parameter whose value the command uses under `parameters`, the parameters
   that a user types without a flag under `arguments` in the order of the words,
-  the parameters of its input struct under `input`, the parameters of its
-  settings struct under `settings` in the order of the struct, and the ports of
-  other cells under `ports`. `reads` and `changes` say which functions the ports of the command
-  hold. `preview` names the command whose changes the command only prints.
-  hexagonal-rust derives the types from the name of the command, such as
-  `WriteController` and `WriteDriver`. One crate holds one tool
-- `requires.ports` a port trait the cell needs somebody else to declare
+  the parameters of its input under `input`, and the method of controllers.yaml
+  under `calls`. `changes` says that the method returns a list of changes.
+  `preview` names the command whose changes the command only prints. One crate
+  holds one tool
 - `buildScript` the cargo build script the cell emits, as a path relative to
   the cell. Optional. The name starts with `zz_generated`. hexagonal-rust
   includes every declared script from the crate root build script.
@@ -79,7 +75,7 @@ field is required only while the choice names its adapter. Validation
 refuses by name a required adapter field that is not a string, because
 the config loader has no rule yet for a waiting key of another type. Names
 are snake case. Types and traits are Rust idents. Modules are `::` paths and
-every driver, adapter, controller and port names one.
+every driver, adapter and port names one.
 
 An integer default above 2 to the 53 travels as a string, because JSON numbers
 lose precision past that point.
@@ -91,11 +87,9 @@ lose precision past that point.
 | writer | rest-rust, grpc-rust-tonic, udp-rust, tui-rust, cli-rust-clap |
 | reader | hexagonal-rust |
 
-`Read`, `Parse` and `Write` move the file. `ReadAll` reads the manifest of
-every cell directory under one directory and passes over a directory that
-holds none. `Validate` refuses a manifest the
+`Read`, `Parse` and `Write` move the file. `Validate` refuses a manifest the
 reader cannot use. `Merge` gathers the cells of one service. It refuses two
-manifests that name one cell. It refuses two cells that provide one driver name,
-one adapter name or one controller trait. It refuses two cells that provide one
+manifests that name one cell. It refuses two cells that provide one driver name
+or one adapter name. It refuses two cells that provide one
 port trait from different modules and accepts a repeat that matches. `Schema`
 returns the JSON Schema so a writer in another language checks its own output.

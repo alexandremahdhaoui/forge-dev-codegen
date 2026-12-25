@@ -3,4 +3,6 @@ kind: hexagonal
 wiring:
   specPath: ./wiring.yaml
 layout:
-  cells: [driver/udp, adapter/arena_client]
+  cells:
+    - driver/udp
+    - adapter/arena_client

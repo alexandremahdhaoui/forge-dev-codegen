@@ -157,8 +157,6 @@ func checkManifest(cell string, m cellmanifest.Manifest) error {
 	answers := len(provides.Ports) > 0 || len(provides.Adapters) > 0
 
 	switch {
-	case len(provides.Controllers) > 0:
-		return fmt.Errorf("it provides a controller, controllers.yaml declares every controller")
 	case path.Dir(cell) == rustlayers.Driver && answers:
 		return fmt.Errorf("it provides a port or an adapter, a client is a cell of its own in src/%s", rustlayers.Adapter)
 	case path.Dir(cell) == rustlayers.Adapter && drives:

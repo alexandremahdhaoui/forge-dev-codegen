@@ -23,6 +23,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/sampletool"
@@ -87,6 +88,8 @@ func appendTo(t *testing.T, root, file, text string) {
 func layerFailuresOf(t *testing.T, root string) string {
 	t.Helper()
 
+	cargotest.ShareLibraries(t, root, "layer-check")
+
 	failures, err := layercheck.Check(context.Background(), root)
 	if err != nil {
 		t.Fatalf("checking the layers: %v", err)
@@ -117,6 +120,8 @@ func layoutFindingsOf(t *testing.T, root string) string {
 }
 
 func TestTheDemoToolPassesTheFourLayerRunsAndTheLayoutCheck(t *testing.T) {
+	t.Parallel()
+
 	root := copyOfMemo(t)
 
 	if text := layerFailuresOf(t, root) + layoutFindingsOf(t, root); text != "" {
@@ -125,30 +130,40 @@ func TestTheDemoToolPassesTheFourLayerRunsAndTheLayoutCheck(t *testing.T) {
 }
 
 func TestADriverOfTheDemoToolNeverReachesAnAdapterPort(t *testing.T) {
+	t.Parallel()
+
 	for _, port := range []string{"crate::port::show_reads::ShowReads", "crate::port::run::Run", "crate::port::memo_store::MemoStore"} {
-		root := copyOfMemo(t)
-		appendTo(t, root, "src/driver/cli/mod.rs", "\npub type Planted = dyn "+port+";\n")
+		t.Run(port, func(t *testing.T) {
+			t.Parallel()
 
-		text := layerFailuresOf(t, root)
-		t.Log(text)
+			root := copyOfMemo(t)
+			appendTo(t, root, "src/driver/cli/mod.rs", "\npub type Planted = dyn "+port+";\n")
 
-		for _, want := range []string{"the feature layer-driver\n", "src/driver/cli/mod.rs", "configured out"} {
-			if !strings.Contains(text, want) {
-				t.Errorf("the port %s gives no %q", port, want)
+			text := layerFailuresOf(t, root)
+			t.Log(text)
+
+			for _, want := range []string{"the feature layer-driver\n", "src/driver/cli/mod.rs", "configured out"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("the port %s gives no %q", port, want)
+				}
 			}
-		}
 
-		if strings.Contains(text, "the feature layer-controller") || strings.Contains(text, "the feature layer-adapter") {
-			t.Errorf("the port %s fails another run", port)
-		}
+			if strings.Contains(text, "the feature layer-controller") || strings.Contains(text, "the feature layer-adapter") {
+				t.Errorf("the port %s fails another run", port)
+			}
+		})
 	}
 }
 
 func TestAControllerOfTheDemoToolThatWritesAFileItselfIsRefusedWithTheKindThatDoesTheWork(t *testing.T) {
+	t.Parallel()
+
 	const planted = "\npub fn planted() -> std::io::Result<()> {\n    std::fs::write(\"planted\", \"\")\n}\n"
 
 	root := copyOfMemo(t)
 	appendTo(t, root, "src/controller/write_controller.rs", planted)
+
+	cargotest.ShareLibraries(t, root, "clippy")
 
 	cmd := exec.Command("cargo", "clippy", "--all-targets", "--", "-D", "warnings")
 	cmd.Dir = root
@@ -168,6 +183,8 @@ func TestAControllerOfTheDemoToolThatWritesAFileItselfIsRefusedWithTheKindThatDo
 }
 
 func TestAControllerOfTheDemoToolThatComparesASecretWithTheCrateOfTheAdaptersIsRefused(t *testing.T) {
+	t.Parallel()
+
 	const planted = "\npub fn planted(a: &[u8], b: &[u8]) -> bool {\n    aws_lc_rs::constant_time::verify_slices_are_equal(a, b).is_ok()\n}\n"
 
 	withCrate := func(dependency, feature string) string {

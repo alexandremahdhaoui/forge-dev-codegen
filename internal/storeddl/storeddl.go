@@ -77,29 +77,17 @@ func Table(shape Shape) string {
 		b.WriteString("CREATE UNIQUE INDEX IF NOT EXISTS " + Identifier(Index(shape.Snake, properties)) + " ON " + Identifier(shape.Snake) + " (" + extracts(properties) + ");\n")
 	}
 
-	for _, properties := range orderedPages(shape) {
+	for _, properties := range shape.Pages {
+		if len(properties) == 0 {
+			continue
+		}
+
 		b.WriteString("CREATE INDEX IF NOT EXISTS " + Identifier(PageIndex(shape.Snake, properties)) + " ON " + Identifier(shape.Snake) + " (" + extracts(properties) + ", " + OrderBy(shape.Order, shape.Key) + ");\n")
 	}
 
 	b.WriteString(auditTable)
 
 	return b.String()
-}
-
-func orderedPages(shape Shape) [][]string {
-	if shape.Order == "" {
-		return nil
-	}
-
-	pages := [][]string{}
-
-	for _, properties := range shape.Pages {
-		if len(properties) > 0 {
-			pages = append(pages, properties)
-		}
-	}
-
-	return pages
 }
 
 func extracts(properties []string) string {

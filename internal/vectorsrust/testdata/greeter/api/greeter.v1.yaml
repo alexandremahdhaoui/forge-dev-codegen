@@ -1,5 +1,7 @@
 openapi: 3.1.0
-info: { title: Greeter API, version: 1.0.0 }
+info:
+  title: Greeter API
+  version: 1.0.0
 paths:
   /greetings:
     post:
@@ -7,109 +9,208 @@ paths:
       requestBody:
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/CreateGreetingRequest" }
+            schema:
+              $ref: "#/components/schemas/CreateGreetingRequest"
       responses:
         "201":
           description: The greeting
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/CreatedGreeting" }
-        "422": { description: Refused }
+              schema:
+                $ref: "#/components/schemas/CreatedGreeting"
+        "422":
+          description: Refused
     get:
       operationId: listGreetings
       parameters:
-        - { name: name, in: query, required: true, schema: { type: string } }
-        - { name: after, in: query, schema: { type: string } }
-        - { name: limit, in: query, schema: { type: integer } }
+        - name: name
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: after
+          in: query
+          schema:
+            type: string
+            maxLength: 4
+        - name: limit
+          in: query
+          schema:
+            type: integer
       responses:
         "200":
           description: The page
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/GreetingPage" }
-        "422": { description: Refused }
+              schema:
+                $ref: "#/components/schemas/GreetingPage"
+        "422":
+          description: Refused
   /greetings/{greetingId}:
     delete:
       operationId: dropGreeting
       x-auth: bearer
       parameters:
-        - { name: greetingId, in: path, required: true, schema: { type: string } }
+        - name: greetingId
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 4
       responses:
-        "204": { description: The greeting is gone }
+        "204":
+          description: The greeting is gone
+        "400":
+          description: Refused
   /greetings/{greetingId}/count:
     post:
       operationId: countGreeting
       x-auth: bearer
       parameters:
-        - { name: greetingId, in: path, required: true, schema: { type: string } }
+        - name: greetingId
+          in: path
+          required: true
+          schema:
+            type: string
       requestBody:
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/CountGreetingRequest" }
+            schema:
+              $ref: "#/components/schemas/CountGreetingRequest"
       responses:
         "200":
           description: The greeting
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Greeting" }
-        "422": { description: Refused }
+              schema:
+                $ref: "#/components/schemas/Greeting"
+        "422":
+          description: Refused
   /greetings/{greetingId}/events:
     get:
       operationId: watchGreeting
       x-auth: bearer
       parameters:
-        - { name: greetingId, in: path, required: true, schema: { type: string } }
+        - name: greetingId
+          in: path
+          required: true
+          schema:
+            type: string
       responses:
         "200":
           description: The events
           content:
             text/event-stream:
-              schema: { $ref: "#/components/schemas/GreetingEvent" }
+              schema:
+                $ref: "#/components/schemas/GreetingEvent"
 components:
   schemas:
     CountGreetingRequest:
       type: object
-      required: [step]
+      required:
+        - step
       properties:
-        step: { type: integer }
+        step:
+          type: integer
     CreateGreetingRequest:
       type: object
-      required: [name, mood, tags]
+      required:
+        - name
+        - mood
+        - tags
       properties:
-        name: { type: string, minLength: 2, pattern: "^[A-Z]" }
-        mood: { type: string }
-        remark: { type: [string, "null"] }
-        place: { $ref: "#/components/schemas/Place" }
-        scores: { type: object, additionalProperties: { type: number } }
-        tags: { type: array, items: { type: string, maxLength: 5 } }
+        name:
+          type: string
+          minLength: 2
+          pattern: "^[A-Z]"
+        mood:
+          type: string
+        remark:
+          type:
+            - string
+            - "null"
+        place:
+          $ref: "#/components/schemas/Place"
+        scores:
+          type: object
+          additionalProperties:
+            type: number
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 5
+        nicknames:
+          type: array
+          items:
+            type:
+              - string
+              - "null"
+        guests:
+          type: array
+          items:
+            $ref: "#/components/schemas/Guest"
     CreatedGreeting:
       type: object
-      required: [greetingId, name]
+      required:
+        - greetingId
+        - name
       properties:
-        greetingId: { type: string }
-        name: { type: string }
-        place: { $ref: "#/components/schemas/Place" }
+        greetingId:
+          type: string
+        name:
+          type: string
+        place:
+          $ref: "#/components/schemas/Place"
     Greeting:
       type: object
-      required: [id, name, count]
+      required:
+        - id
+        - name
+        - count
       properties:
-        id: { type: string }
-        name: { type: string }
-        count: { type: integer }
+        id:
+          type: string
+        name:
+          type: string
+        count:
+          type: integer
     GreetingEvent:
       type: object
-      required: [id, count]
+      required:
+        - id
+        - count
       properties:
-        id: { type: string }
-        count: { type: integer }
+        id:
+          type: string
+        count:
+          type: integer
     GreetingPage:
       type: object
-      required: [greetings]
+      required:
+        - greetings
       properties:
-        greetings: { type: array, items: { $ref: "#/components/schemas/Greeting" } }
+        greetings:
+          type: array
+          items:
+            $ref: "#/components/schemas/Greeting"
+    Guest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 2
     Place:
       type: object
-      required: [name, heights]
+      required:
+        - name
+        - heights
       properties:
-        name: { type: string }
-        heights: { type: array, items: { type: number } }
+        name:
+          type: string
+        heights:
+          type: array
+          items:
+            type: number

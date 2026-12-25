@@ -1,3 +1,17 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package cargotest
 
 import (
@@ -5,6 +19,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -56,7 +71,7 @@ func TestTheBoxesOfAKilledTestAreRemovedAndTheBoxesOfARunningTestStay(t *testing
 		t.Fatal(err)
 	}
 
-	if err := removeBoxesOfEndedTests(disk); err != nil {
+	if err := removeDirectoriesOfEndedTests(disk, boxes); err != nil {
 		t.Fatal(err)
 	}
 
@@ -69,4 +84,35 @@ func TestTheBoxesOfAKilledTestAreRemovedAndTheBoxesOfARunningTestStay(t *testing
 			t.Errorf("%s is gone: %v", kept, err)
 		}
 	}
+}
+
+func TestADirectoryThatAnEndingProgramStillFillsIsLeftForTheNextRun(t *testing.T) {
+	t.Parallel()
+
+	disk := t.TempDir()
+	box := filepath.Join(disk, boxes+strconv.Itoa(1<<30)+"-1")
+
+	var programs sync.WaitGroup
+
+	for writer := range 4 {
+		programs.Go(func() {
+			for number := range 1000 {
+				_ = os.MkdirAll(filepath.Join(box, strconv.Itoa(writer), strconv.Itoa(number)), 0o755)
+			}
+		})
+	}
+
+	for range 4 {
+		programs.Go(func() {
+			for range 10 {
+				if err := removeDirectoriesOfEndedTests(disk, boxes); err != nil {
+					t.Errorf("the next run stops: %v", err)
+
+					return
+				}
+			}
+		})
+	}
+
+	programs.Wait()
 }

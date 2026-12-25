@@ -3,4 +3,8 @@ kind: hexagonal
 wiring:
   specPath: ./wiring.yaml
 layout:
-  cells: [driver/players, driver/rest, adapter/notes_client, adapter/places_client]
+  cells:
+    - driver/players
+    - driver/rest
+    - adapter/notes_client
+    - adapter/places_client

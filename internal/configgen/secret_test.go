@@ -27,20 +27,52 @@ import (
 const secretText = "hunter2-of-the-user"
 
 const plainSecretSpec = `
-apiKey: { type: string, x-secret: true }
-greeting: { type: string, default: hello }
-pause: { type: string, format: duration, default: 5s }
-quiet: { type: boolean, default: false }
-size: { type: integer, default: 1 }
-token: { type: string, minLength: 12, x-secret: true }
+apiKey:
+  type: string
+  x-secret: true
+greeting:
+  type: string
+  default: hello
+pause:
+  type: string
+  format: duration
+  default: 5s
+quiet:
+  type: boolean
+  default: false
+size:
+  type: integer
+  default: 1
+token:
+  type: string
+  minLength: 12
+  x-secret: true
 `
 
 const secretSpec = plainSecretSpec + `
-configFile: { type: string, format: config-file, default: "{homeDir}/config.yaml" }
-homeDir: { type: string, x-env: DEMO_HOME }
-names: { type: object, additionalProperties: { type: string }, default: {} }
-pace: { type: string, enum: [calm, loud], default: calm }
-words: { type: array, items: { type: string }, default: [] }
+configFile:
+  type: string
+  format: config-file
+  default: "{homeDir}/config.yaml"
+homeDir:
+  type: string
+  x-env: DEMO_HOME
+names:
+  type: object
+  additionalProperties:
+    type: string
+  default: {}
+pace:
+  type: string
+  enum:
+    - calm
+    - loud
+  default: calm
+words:
+  type: array
+  items:
+    type: string
+  default: []
 `
 
 const debugMain = `mod config;
@@ -192,8 +224,10 @@ var secretRunsOfEveryLanguage = []secretRun{
 }
 
 func TestTheRustLoaderNeverPrintsASecret(t *testing.T) {
+	t.Parallel()
+
 	bin := buildCrate(t, demoManifest, debugMain,
-		emitted(t, configgen.LangRust, specOf(secretSpec)+"      required: [apiKey, homeDir]\n"))
+		emitted(t, configgen.LangRust, specOf(secretSpec)+"      required:\n        - apiKey\n        - homeDir\n"))
 
 	key := []string{"--api-key=" + secretText}
 
@@ -226,7 +260,9 @@ func TestTheRustLoaderNeverPrintsASecret(t *testing.T) {
 }
 
 func TestTheOtherLoadersNeverPrintASecret(t *testing.T) {
-	spec := specOf(plainSecretSpec) + "      required: [apiKey]\n"
+	t.Parallel()
+
+	spec := specOf(plainSecretSpec) + "      required:\n        - apiKey\n"
 	root := t.TempDir()
 
 	writeFiles(t, root, map[string]string{
@@ -254,7 +290,7 @@ func TestTheOtherLoadersNeverPrintASecret(t *testing.T) {
 }
 
 func TestALoaderWithoutASecretDerivesItsDebugOutput(t *testing.T) {
-	body := emitted(t, configgen.LangRust, specOf("addr: { type: string }"))
+	body := emitted(t, configgen.LangRust, specOf("addr:\n  type: string"))
 
 	if !strings.Contains(body, "#[derive(Debug, Clone, PartialEq)]\npub struct DemoConfig {") || strings.Contains(body, "hidden") {
 		t.Fatalf("the loader changed although no key is secret\n%s", body)

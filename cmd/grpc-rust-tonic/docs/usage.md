@@ -30,7 +30,7 @@ The file `src/driver/grpc/forge-dev.yaml` stands inside the cell, and the build
 step points `src` at the directory `src/driver/grpc`.
 
 ```yaml
-name: songe-hello
+name: greeter
 kind: grpc
 language: rust
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/grpc-rust-tonic
@@ -38,8 +38,14 @@ proto:
   specPath: ../../../.forge/spec-cache/hello.v1.proto
 layout:
   calls:
-    CreateGreeting: { method: Greeting.create }
-    FindGreeting: { method: Greeting.find, request: { id: greeting_id }, reply: { id: greeting_id } }
+    CreateGreeting:
+      method: Greeting.create
+    FindGreeting:
+      method: Greeting.find
+      request:
+        id: greeting_id
+      reply:
+        id: greeting_id
 ```
 
 `calls` names the controller method that answers each rpc. The keys `method`,
@@ -56,8 +62,8 @@ fields of a message.
 | `double`, `float` | `number` | nothing |
 | `int32`, `int64`, `uint32`, `uint64` and the other integers | `integer` | a number outside of the type on the other side |
 | a message | a type | the message is missing |
-| a message that may be missing | `{ optional: Type }` | nothing |
-| `repeated` | `{ list: Type }` | nothing |
+| a message that may be missing | `optional` with the name of the type below | nothing |
+| `repeated` | `list` with the name of the type below | nothing |
 
 A refused value of a request answers `InvalidArgument` and names the field. A
 value of an answer that the message cannot hold answers `Internal` with the text
@@ -89,7 +95,7 @@ The file `src/adapter/identity_client/forge-dev.yaml` makes a client for the
 program whose proto document it names.
 
 ```yaml
-name: songe-social
+name: greeter
 kind: grpc
 language: rust
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/grpc-rust-tonic

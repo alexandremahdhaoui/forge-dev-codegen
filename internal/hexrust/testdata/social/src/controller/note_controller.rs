@@ -13,9 +13,23 @@ impl NoteController for NoteControllerImpl {
             .read_file_in_note_dir(ReadFile { path })?
             .ok_or_else(|| ControllerError::note_is_unknown(&input.title))?;
 
+        let limit = usize::try_from(self.note_limit.get()).unwrap_or_default();
+        let mut text: String = first_line(&String::from_utf8_lossy(&file.content))
+            .chars()
+            .take(limit)
+            .collect();
+
+        if self.note_is_loud.get() {
+            text = text.to_uppercase();
+        }
+
+        if self.note_style.get() == "very-timed" {
+            text = format!("{text} after {} milliseconds", self.note_pause.get());
+        }
+
         Ok(Note {
             title: input.title,
-            text: first_line(&String::from_utf8_lossy(&file.content)).to_string(),
+            text: text + &self.note_end.get(),
         })
     }
 
@@ -43,7 +57,12 @@ mod tests {
     use super::*;
     use crate::controller::changes::ChangesController;
     use crate::controller::{NoteControllerPorts, NoteWriteChangesImpl};
+    use crate::port::note_end::MockNoteEnd;
+    use crate::port::note_is_loud::MockNoteIsLoud;
+    use crate::port::note_limit::MockNoteLimit;
+    use crate::port::note_pause::MockNotePause;
     use crate::port::note_reads::MockNoteReads;
+    use crate::port::note_style::MockNoteStyle;
     use crate::port::run::{MockCheckedRun, MockRun};
     use crate::types::note_ports::NoteSettings;
     use crate::types::run::RunReport;
@@ -62,7 +81,14 @@ mod tests {
         });
 
         let changes = NoteWriteChangesImpl::new(
-            Arc::new(NoteControllerImpl::new(NoteControllerPorts { reads: Arc::new(reads) })),
+            Arc::new(NoteControllerImpl::new(NoteControllerPorts {
+                note_end: Arc::new(MockNoteEnd::new()),
+                note_is_loud: Arc::new(MockNoteIsLoud::new()),
+                note_limit: Arc::new(MockNoteLimit::new()),
+                note_pause: Arc::new(MockNotePause::new()),
+                note_style: Arc::new(MockNoteStyle::new()),
+                reads: Arc::new(reads),
+            })),
             Arc::new(run),
             NoteSettings {
                 note_dir: PathBuf::from("/notes"),

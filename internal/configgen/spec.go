@@ -1,3 +1,17 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package configgen
 
 import (
@@ -71,6 +85,7 @@ type Key struct {
 	ArgumentOf   []string
 	Argument     bool
 	Hidden       bool
+	Lacks        []Key
 }
 
 type Binary struct {
@@ -159,6 +174,10 @@ func specSchema(doc []byte) (schema, error) {
 		return schema{}, fmt.Errorf("parsing the OpenAPI document: %w", err)
 	}
 
+	if err := RefuseASecondDocument(doc); err != nil {
+		return schema{}, fmt.Errorf("reading the OpenAPI document: %w", err)
+	}
+
 	var d document
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return schema{}, fmt.Errorf("parsing the OpenAPI document: %w", err)
@@ -187,7 +206,13 @@ func RefuseASecondDocument(doc []byte) error {
 	decoder := goyaml.NewDecoder(bytes.NewReader(doc))
 
 	var first, second goyaml.Node
-	if err := decoder.Decode(&first); err != nil {
+
+	err := decoder.Decode(&first)
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+
+	if err != nil {
 		return fmt.Errorf("parsing the document: %w", err)
 	}
 
@@ -472,9 +497,9 @@ func keyType(p property) (Type, error) {
 	case "boolean":
 		return TypeBool, nil
 	case "array":
-		return TypeList, checkEntry(p.Items, "a list declares items: { type: string }", "a list holds strings only, its items have")
+		return TypeList, checkEntry(p.Items, "a list needs the key items with type: string below", "a list holds strings only, its items have")
 	case "object":
-		return TypeMap, checkEntry(p.AdditionalProperties, "a map declares additionalProperties: { type: string }", "a map holds strings only, its entries have")
+		return TypeMap, checkEntry(p.AdditionalProperties, "a map needs the key additionalProperties with type: string below", "a map holds strings only, its entries have")
 	default:
 		return "", fmt.Errorf("type %q is not a config type; string, integer, boolean, array or object", p.Type)
 	}

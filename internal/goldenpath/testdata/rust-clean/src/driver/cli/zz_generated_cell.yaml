@@ -7,5 +7,5 @@ provides:
     - name: greet
       type: GreetDriver
       module: driver::cli
-requires:
-  ports: []
+      calls:
+        - Greeting.greet

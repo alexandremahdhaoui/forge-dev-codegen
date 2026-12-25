@@ -1,3 +1,17 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 - name: a commit arrives at the branch of the remote
   calls:
     - given: &remote
@@ -5,28 +19,58 @@
         - git init --quiet --bare --initial-branch main remote
         - git clone --quiet remote repository 2> /dev/null
         - git -C repository commit --quiet --allow-empty --message one
-      takes: { commit: HEAD, remote: origin, branch: main }
-      shows: ["push from SANDBOX/repository: HEAD to main on origin"]
+      takes:
+        commit: HEAD
+        remote: origin
+        branch: main
+      shows:
+        - "push from SANDBOX/repository: HEAD to main on origin"
       then:
-        - { run: "git -C remote log --format=%s main", prints: one }
-    - takes: { commit: HEAD, remote: origin, branch: main }
-      shows: ["push from SANDBOX/repository: HEAD to main on origin"]
+        - run: "git -C remote log --format=%s main"
+          prints: one
+    - takes:
+        commit: HEAD
+        remote: origin
+        branch: main
+      shows:
+        - "push from SANDBOX/repository: HEAD to main on origin"
       then:
-        - { run: "git -C remote log --format=%s main", prints: one }
+        - run: "git -C remote log --format=%s main"
+          prints: one
 - name: a rejected push says that the files are written
   calls:
     - given: *remote
-      takes: { commit: HEAD, remote: origin, branch: main }
-      shows: ["push from SANDBOX/repository: HEAD to main on origin"]
-    - given: ["git clone --quiet remote other", "git -C other commit --quiet --allow-empty --message two", "git -C other push --quiet", "git -C repository commit --quiet --allow-empty --message three"]
-      takes: { commit: HEAD, remote: origin, branch: main }
+      takes:
+        commit: HEAD
+        remote: origin
+        branch: main
+      shows:
+        - "push from SANDBOX/repository: HEAD to main on origin"
+    - given:
+        - "git clone --quiet remote other"
+        - "git -C other commit --quiet --allow-empty --message two"
+        - "git -C other push --quiet"
+        - "git -C repository commit --quiet --allow-empty --message three"
+      takes:
+        commit: HEAD
+        remote: origin
+        branch: main
       refuses: "the files are written and push from SANDBOX/repository: HEAD to main on origin failed, start the command again"
 - name: an unknown remote and an unknown commit and a bad branch are refused before any change
   calls:
     - given: *remote
-      takes: { commit: HEAD, remote: nowhere, branch: main }
+      takes:
+        commit: HEAD
+        remote: nowhere
+        branch: main
       refuses: "refusing the changes: nowhere names no remote of SANDBOX/repository"
-    - takes: { commit: missing, remote: origin, branch: main }
+    - takes:
+        commit: missing
+        remote: origin
+        branch: main
       refuses: "refusing the changes: missing names no commit in SANDBOX/repository"
-    - takes: { commit: HEAD, remote: origin, branch: "a b" }
+    - takes:
+        commit: HEAD
+        remote: origin
+        branch: "a b"
       refuses: "refusing the changes: \"a b\" names no branch"

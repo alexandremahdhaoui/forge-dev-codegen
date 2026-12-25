@@ -86,7 +86,7 @@ func (c commandPlan) Asks() bool { return c.Changes != "" && !c.Preview }
 func (t toolPlan) Asks() bool { return slices.ContainsFunc(t.Commands, commandPlan.Asks) }
 
 func (p plan) HidesWrongWords() bool {
-	return p.Tool != nil && slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return c.Serve && c.HidesWrongWords })
+	return slices.ContainsFunc(p.Keys, func(k specKey) bool { return k.Secret || k.Property["x-secret"] == true })
 }
 
 func (t toolPlan) TakesArguments() bool {
@@ -94,7 +94,15 @@ func (t toolPlan) TakesArguments() bool {
 }
 
 func (p plan) Async() bool {
-	return len(p.Drivers) > 0 || slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return len(c.Ports) > 0 })
+	return len(p.Drivers) > 0 || p.Tool != nil && slices.ContainsFunc(p.Tool.Commands, func(c commandPlan) bool { return len(c.Ports) > 0 })
+}
+
+func (p plan) cratesOfMain() []string {
+	if p.Async() {
+		return []string{"anyhow", "tokio"}
+	}
+
+	return []string{"anyhow"}
 }
 
 func (t toolPlan) ReadsDirectoryText() bool {
@@ -317,6 +325,7 @@ func fillFromConfig(p *plan, w *writer) error {
 	for i, loader := range binary.Loaders() {
 		c := &p.Tool.Commands[i]
 		c.ConfigType = strings.TrimSuffix(p.ConfigType, "Config") + rustname.Pascal(c.Name) + "Config"
+		c.HidesWrongWords = p.HidesWrongWords()
 
 		declared, _ := tool.Command(c.Name)
 
@@ -329,8 +338,6 @@ func fillFromConfig(p *plan, w *writer) error {
 			if !key.Argument && !key.General {
 				c.Flags = append(c.Flags, flagOf(key, formats[key.Name]))
 			}
-
-			c.HidesWrongWords = c.HidesWrongWords || key.Secret
 
 			if key.Secret && !key.Spare {
 				c.Secrets = append(c.Secrets, "config."+rustname.RustIdent(rustname.Snake(key.Name))+".clone()")
@@ -400,12 +407,12 @@ func planSettings(p *plan, w *writer) error {
 		return err
 	}
 
-	settingsOfController := func(name string) []string { return controllers.NamesOf(w.functions.Command(name).Settings, keys) }
+	settingsOf := func(c controllers.Controller) []string { return w.spec.SettingsReadBy(c, w.functions, keys) }
 	readers := map[string][]string{}
 	used := []string{}
 
 	for _, c := range w.spec.Controllers {
-		used = append(used, settingsOfController(c.Name)...)
+		used = append(used, settingsOf(c)...)
 	}
 
 	if w.spec.Changes() {
@@ -422,12 +429,12 @@ func planSettings(p *plan, w *writer) error {
 				return fmt.Errorf("wiring the command %q: %w", c.Name, err)
 			}
 
-			wanted := slices.Concat(c.Parameters, settingsOfController(controller.Name))
+			wanted := slices.Concat(c.Parameters, settingsOf(controller))
 			if w.spec.Changes() {
 				wanted = append(wanted, controllers.StateDir)
 			}
 
-			for _, name := range configgen.Closure(keys, wanted) {
+			for _, name := range configgen.ClosureOfACommand(keys, wanted) {
 				readers[name] = append(readers[name], c.Name)
 			}
 		}
@@ -436,11 +443,11 @@ func planSettings(p *plan, w *writer) error {
 
 		for _, c := range w.spec.Controllers {
 			if slices.ContainsFunc(p.Controllers, func(cp controllerPlan) bool { return cp.Trait == c.Name+"Controller" }) {
-				served = append(served, settingsOfController(c.Name)...)
+				served = append(served, settingsOf(c)...)
 			}
 		}
 
-		for _, name := range configgen.Closure(keys, served) {
+		for _, name := range configgen.ClosureOfACommand(keys, served) {
 			readers[name] = append(readers[name], ServeCommand)
 		}
 	}

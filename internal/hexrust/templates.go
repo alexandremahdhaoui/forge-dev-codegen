@@ -152,6 +152,15 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{ end -}}
 
 {{- define "ports" }}{{ range .Ports }}
+{{- if .ReadsSetting }}
+    let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> =
+{{- range .Candidates }} Arc::new({{ .Type }}::new({{ .ConfigType }} {
+{{- range .Fields }}
+        {{ .Name }}: {{ .Expr }},
+{{- end }}
+    }));
+{{ end }}
+{{- else }}
     let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> = match config.{{ .ConfigVar }}.as_str() {
 {{- range .Candidates }}
 {{- if .Target }}
@@ -181,7 +190,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
         ),
 {{- end }}
     };
-{{ end }}{{ end -}}
+{{ end }}{{ end }}{{ end -}}
 
 {{- define "controllers" }}{{ range .Controllers }}
 {{- with .Settings }}
@@ -220,7 +229,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
         {{ .Var }}
             .bind()
             .await
-            .context("binding the {{ .Name }} driver")?;
+            .context("binding the {{ .Name }} driver{{ if .Settings }}, which reads {{ range $i, $s := .Settings }}{{ if $i }}, {{ end }}{{ $s }}{{ end }} or the config file{{ end }}")?;
 
         {{ .Var }}
             .announce()

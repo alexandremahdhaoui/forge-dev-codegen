@@ -1,2 +1,9 @@
 cases:
-  - { case: the_temperature_comes_back, operation: getWeather, input: {}, controllerReply: { celsius: 4 }, expectedStatus: 200, expectedBody: { celsius: 4 } }
+  - case: the_temperature_comes_back
+    operation: getWeather
+    input: {}
+    controllerReply:
+      celsius: 4
+    expectedStatus: 200
+    expectedBody:
+      celsius: 4

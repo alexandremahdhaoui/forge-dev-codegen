@@ -20,24 +20,17 @@ import (
 )
 
 type Merged struct {
-	Cells         []string
-	Drivers       map[string]DriverEntry
-	Controllers   map[string]ControllerEntry
-	Ports         map[string]PortEntry
-	Adapters      []AdapterEntry
-	RequiredPorts []RequiredPort
-	BuildScripts  []BuildScript
-	Tool          *ToolEntry
+	Cells        []string
+	Drivers      map[string]DriverEntry
+	Ports        map[string]PortEntry
+	Adapters     []AdapterEntry
+	BuildScripts []BuildScript
+	Tool         *ToolEntry
 }
 
 type ToolEntry struct {
 	Cell string
 	Tool Tool
-}
-
-type RequiredPort struct {
-	Trait string
-	Cell  string
 }
 
 type BuildScript struct {
@@ -48,11 +41,6 @@ type BuildScript struct {
 type DriverEntry struct {
 	Cell   string
 	Driver Driver
-}
-
-type ControllerEntry struct {
-	Cell       string
-	Controller Controller
 }
 
 type PortEntry struct {
@@ -69,13 +57,11 @@ func Merge(manifests []Manifest) (Merged, error) {
 	merged := Merged{
 		Cells:        make([]string, 0, len(manifests)),
 		Drivers:      map[string]DriverEntry{},
-		Controllers:  map[string]ControllerEntry{},
 		Ports:        map[string]PortEntry{},
 		Adapters:     []AdapterEntry{},
 		BuildScripts: []BuildScript{},
 	}
 
-	requiredBy := map[string]string{}
 	cellOfAdapter := map[string]string{}
 	seenCell := map[string]bool{}
 
@@ -93,10 +79,6 @@ func Merge(manifests []Manifest) (Merged, error) {
 		merged.Cells = append(merged.Cells, m.Cell)
 
 		if err := mergeDrivers(&merged, m); err != nil {
-			return Merged{}, err
-		}
-
-		if err := mergeControllers(&merged, m); err != nil {
 			return Merged{}, err
 		}
 
@@ -120,16 +102,6 @@ func Merge(manifests []Manifest) (Merged, error) {
 		if m.BuildScript != "" {
 			merged.BuildScripts = append(merged.BuildScripts, BuildScript{Cell: m.Cell, Path: m.BuildScript})
 		}
-
-		for _, trait := range m.Requires.Ports {
-			if _, taken := requiredBy[trait]; !taken {
-				requiredBy[trait] = m.Cell
-			}
-		}
-	}
-
-	for _, trait := range sortedKeys(requiredBy) {
-		merged.RequiredPorts = append(merged.RequiredPorts, RequiredPort{Trait: trait, Cell: requiredBy[trait]})
 	}
 
 	return merged, nil
@@ -142,21 +114,6 @@ func mergeDrivers(merged *Merged, m Manifest) error {
 		}
 
 		merged.Drivers[driver.Name] = DriverEntry{Cell: m.Cell, Driver: driver}
-	}
-
-	return nil
-}
-
-func mergeControllers(merged *Merged, m Manifest) error {
-	for _, controller := range m.Provides.Controllers {
-		if existing, taken := merged.Controllers[controller.Trait]; taken {
-			return fmt.Errorf(
-				"controller trait %q is %s",
-				controller.Trait, providedBy(existing.Cell, m.Cell),
-			)
-		}
-
-		merged.Controllers[controller.Trait] = ControllerEntry{Cell: m.Cell, Controller: controller}
 	}
 
 	return nil

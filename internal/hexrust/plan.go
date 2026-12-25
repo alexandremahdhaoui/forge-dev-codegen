@@ -66,6 +66,8 @@ type portPlan struct {
 	ConfigVar  string
 	Candidates []candidatePlan
 	Names      string
+
+	ReadsSetting bool
 }
 
 type candidatePlan struct {
@@ -109,6 +111,7 @@ type driverPlan struct {
 	ConfigType  string
 	EnabledVar  string
 	Fields      []fieldPlan
+	Settings    []string
 	Controllers []string
 }
 
@@ -248,10 +251,6 @@ func buildPlan(w *writer, wiring Wiring, service string, cells cells) (plan, err
 		})
 	}
 
-	if err := checkRequiredPorts(merged); err != nil {
-		return plan{}, err
-	}
-
 	imports := map[string]bool{}
 
 	if err := planDrivers(&p, w, wiring); err != nil {
@@ -288,6 +287,10 @@ func buildPlan(w *writer, wiring Wiring, service string, cells cells) (plan, err
 		planParameters(&p, merged.Tool.Tool)
 	}
 
+	if err := checkEveryChoiceIsUsed(p, wiring); err != nil {
+		return plan{}, err
+	}
+
 	if err := planSettings(&p, w); err != nil {
 		return plan{}, err
 	}
@@ -311,19 +314,6 @@ func checkKeysSpelledOnce(sorted []specKey) error {
 			return fmt.Errorf(
 				"wiring the config: %s and %s both spell the config key %q, rename one so each key has one owner",
 				sorted[i-1].Owner, sorted[i].Owner, sorted[i].Key,
-			)
-		}
-	}
-
-	return nil
-}
-
-func checkRequiredPorts(merged cellmanifest.Merged) error {
-	for _, required := range merged.RequiredPorts {
-		if _, provided := merged.Ports[required.Trait]; !provided {
-			return fmt.Errorf(
-				"wiring the ports: cell %q requires port %q and no cell manifest declares that port trait",
-				required.Cell, required.Trait,
 			)
 		}
 	}
@@ -370,10 +360,6 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 			)
 		}
 
-		if len(entry.Driver.Calls) == 0 {
-			return fmt.Errorf("wiring driver %q: its manifest names no method under calls", name)
-		}
-
 		traits, err := w.spec.Traits(entry.Driver.Calls)
 		if err != nil {
 			return fmt.Errorf("wiring driver %q: %w", name, err)
@@ -403,6 +389,8 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 				Name: field,
 				Expr: readExpr(key, declared),
 			})
+
+			dp.Settings = append(dp.Settings, "--"+FlagName(key), EnvName(p.Binary, key))
 
 			p.Keys = append(p.Keys, declaredKey(key, fmt.Sprintf("driver %q", name), declared))
 		}
@@ -506,6 +494,29 @@ func (p plan) ReadsDirectory() bool {
 	return slices.ContainsFunc(p.Controllers, controllerPlan.ReadsDirectory)
 }
 
+func checkEveryChoiceIsUsed(p plan, wiring Wiring) error {
+	ports := slices.Clone(p.Ports)
+
+	if p.Tool != nil {
+		for _, c := range p.Tool.Commands {
+			ports = append(ports, c.Ports...)
+		}
+	}
+
+	consumed := map[string]bool{}
+	for _, port := range ports {
+		consumed[port.Trait] = true
+	}
+
+	for _, trait := range sortedPortNames(wiring.Ports) {
+		if !consumed[trait] {
+			return fmt.Errorf("wiring port %q: no controller and no adapter consumes this port, the consumed ports are %s", trait, list(sortedKeys(consumed)))
+		}
+	}
+
+	return nil
+}
+
 func planPorts(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map[string]bool) error {
 	consumed := map[string][]string{}
 
@@ -601,6 +612,11 @@ func planPort(
 		}
 
 		pp.Candidates = append(pp.Candidates, cp)
+		pp.ReadsSetting = len(byName[name].Adapter.Settings) > 0
+	}
+
+	if pp.ReadsSetting {
+		return pp, nil
 	}
 
 	p.Keys = append(p.Keys, specKey{
@@ -694,6 +710,10 @@ func portBlock(trait, consumer string, wiring Wiring, merged cellmanifest.Merged
 		return provided, provided[0], nil
 	}
 
+	if len(provided) == 1 {
+		return nil, "", fmt.Errorf("wiring port %q: %s is its only adapter, so the entry chooses nothing, remove the entry", trait, provided[0])
+	}
+
 	for _, name := range provided {
 		if name == block.Default {
 			return provided, block.Default, nil
@@ -757,6 +777,10 @@ func planCandidate(
 		})
 
 		p.Keys = append(p.Keys, pickedKey(declaredKey(key, fmt.Sprintf("adapter %q", name), declared), ConfigKey(trait), name))
+	}
+
+	for _, field := range sortedKeys(entry.Adapter.Settings) {
+		cp.Fields = append(cp.Fields, fieldPlan{Name: field, Expr: entry.Adapter.Settings[field]})
 	}
 
 	return cp, nil

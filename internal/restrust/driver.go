@@ -55,6 +55,7 @@ type driverView struct {
 	Routes         []routeView
 	WireImports    []string
 	Patterns       []string
+	Bodies         []bodyView
 	Runtime        taxonomy.Member
 	Taxonomy       []taxonomy.Member
 	Auth           bool
@@ -200,7 +201,7 @@ func (c cell) route(v *driverView, op Operation, call wire.BoundCall, converter 
 	invalid := statusExpr(op.InvalidStatus)
 	route := routeView{Ident: op.Ident, Method: op.MethodLower, Path: op.Path}
 
-	route.Lines = append(route.Lines, v.read(op, invalid, &route)...)
+	route.Lines = append(route.Lines, v.read(op, invalid, &route, checks.fieldsByType)...)
 	checks.invalid = invalid
 	route.Lines = append(route.Lines, checks.linesOf(op)...)
 
@@ -224,7 +225,7 @@ func (c cell) route(v *driverView, op Operation, call wire.BoundCall, converter 
 	return route, v.answer(op, call, converter, &route)
 }
 
-func (v *driverView) read(op Operation, invalid string, route *routeView) []string {
+func (v *driverView) read(op Operation, invalid string, route *routeView, fieldsByType map[string][]Field) []string {
 	lines := []string{}
 	extractors := []string{"State(state): State<HttpState>"}
 
@@ -239,7 +240,13 @@ func (v *driverView) read(op Operation, invalid string, route *routeView) []stri
 		idents, types := []string{}, []string{}
 
 		for _, p := range op.Params {
-			idents, types = append(idents, local(p.Ident)), append(types, scalarType(p.Kind))
+			ident := local(p.Ident)
+			idents, types = append(idents, ident), append(types, "String")
+
+			if p.Kind == "integer" {
+				v.UsesInteger = true
+				lines = append(lines, fmt.Sprintf("let %s = parse_integer(%q, &%s, %s)?;", ident, p.Name, ident, invalid))
+			}
 		}
 
 		extractor := "Path(" + strings.Join(idents, ", ") + "): Path<" + strings.Join(types, ", ") + ">"
@@ -261,7 +268,9 @@ func (v *driverView) read(op Operation, invalid string, route *routeView) []stri
 
 	if op.Body != "" {
 		v.WireImports = append(v.WireImports, wireName(op.Body))
-		extractors = append(extractors, "Json(body): Json<"+wireName(op.Body)+">")
+		extractors = append(extractors, "body: Result<Json<serde_json::Value>, JsonRejection>")
+		lines = append(lines, readsBody(op.Body, invalid))
+		v.needBody(op.Body, fieldsByType)
 	}
 
 	route.Extractors = strings.Join(extractors, ", ")
@@ -406,7 +415,10 @@ use std::sync::{{ if .Patterns }}{Arc, LazyLock}{{ else }}Arc{{ end }};
 {{ if .HasStream -}}
 use axum::body::{Body, Bytes};
 {{ end -}}
-use axum::extract::{Json, {{ if .UsesPath }}Path, {{ end }}{{ if .UsesQuery }}Query, {{ end }}State};
+{{ if .Bodies -}}
+use axum::extract::rejection::JsonRejection;
+{{ end -}}
+use axum::extract::{Json,{{ if .UsesPath }}Path, {{ end }}{{ if .UsesQuery }}Query, {{ end }}State};
 {{ if .Auth -}}
 use axum::http::HeaderMap;
 {{ end -}}
@@ -483,11 +495,12 @@ fn parse_integer(name: &str, raw: &str, invalid: StatusCode) -> Result<i64, Reje
         reject(
             invalid,
             "validation",
-            format!("validating {name:?}: {raw:?} is not an integer"),
+            format!("validating {name:?}: the value is not an integer"),
         )
     })
 }
 {{ end }}
+{{- if .Bodies }}{{ template "bodies" . }}{{ end }}
 {{- if .UsesEnum }}
 fn one_of(name: &str, value: &str, allowed: &[&str], invalid: StatusCode) -> Result<(), Rejection> {
     if allowed.contains(&value) {
@@ -569,9 +582,16 @@ impl Default for HttpDriverConfig {
     }
 }
 
+fn readable(address: &str) -> &str {
+    match address.parse::<std::net::SocketAddr>() {
+        Ok(_) => address,
+        Err(_) => "an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080",
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum HttpDriverError {
-    #[error("binding the http driver to {address:?}")]
+    #[error("binding the http driver to {}", readable(.address))]
     Bind {
         address: String,
         #[source]

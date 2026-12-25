@@ -1,8 +1,20 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package hexrust_test
 
 import (
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -11,6 +23,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
 type configProperty struct {
@@ -109,7 +122,7 @@ func TestTheRootMountsTheLayersAndEachLayerMountsItsCells(t *testing.T) {
 
 func TestEveryKeyOfTheConfigNamesItsProgramAndItsOwner(t *testing.T) {
 	root := copyOfTheProgram(t)
-	change(t, root, "src/adapter/identity_client/zz_generated_cell.yaml", ", description: The endpoint the identity client dials", "")
+	programtest.Set(t, root, clientFile, "provides adapters 0 config endpoint description", "")
 
 	files, err := generate(t, root, cellsOfTheProgram...)
 	if err != nil {
@@ -181,11 +194,9 @@ func TestEveryKeyOfTheConfigNamesItsProgramAndItsOwner(t *testing.T) {
 }
 
 func TestTheRootIncludesTheBuildScriptOfEachCellFromItsNewPlace(t *testing.T) {
-	const generator, withScript = "generator: a test\n", "generator: a test\nbuildScript: zz_generated_build.rs\n"
-
 	root := copyOfTheProgram(t)
-	change(t, root, "src/driver/lines/zz_generated_cell.yaml", generator, withScript)
-	change(t, root, "src/adapter/identity_client/zz_generated_cell.yaml", generator, withScript)
+	programtest.Set(t, root, linesFile, "buildScript", "zz_generated_build.rs")
+	programtest.Set(t, root, clientFile, "buildScript", "zz_generated_build.rs")
 
 	files, err := generate(t, root, cellsOfTheProgram...)
 	if err != nil {
@@ -214,11 +225,11 @@ func TestAProgramWithoutALoginAndWithoutAClientHasNoneOfTheirFiles(t *testing.T)
 	root := t.TempDir()
 	write := writeUnder(t, root)
 
-	write("Cargo.toml", "[package]\nname = \"plain\"\n\n[dependencies]\nserde = \"1\"\nserde-saphyr = \"3.1\"\n")
-	write("controllers.yaml", "types:\n  Word: { text: string }\ncontrollers:\n  Word:\n    methods:\n      say: { input: Word }\n")
-	write("wiring.yaml", "binary: plain\ndrivers:\n  lines: { enabled: false }\n")
+	write("Cargo.toml", "[package]\nname = \"plain\"\n\n[dependencies]\nanyhow = \"1\"\nserde = \"1\"\nserde-saphyr = \"3.1\"\ntokio = \"1\"\n")
+	write("controllers.yaml", "types:\n  Word:\n    text: string\ncontrollers:\n  Word:\n    methods:\n      say:\n        input: Word\n")
+	write("wiring.yaml", "binary: plain\ndrivers:\n  lines:\n    enabled: false\n")
 	write("src/driver/lines/forge-dev.yaml", "name: plain\n")
-	write("src/driver/lines/zz_generated_cell.yaml", "version: \"1\"\ncell: lines\ngenerator: a test\nprovides:\n  drivers:\n    - { name: lines, type: LineDriver, module: \"driver::lines\", calls: [Word.say] }\n")
+	write(linesFile, "version: \"1\"\ncell: lines\ngenerator: a test\nprovides:\n  drivers:\n    - name: lines\n      type: LineDriver\n      module: driver::lines\n      calls:\n        - Word.say\n")
 
 	files, err := generate(t, root, "driver/lines")
 	if err != nil {
@@ -242,78 +253,6 @@ func TestAProgramWithoutALoginAndWithoutAClientHasNoneOfTheirFiles(t *testing.T)
 
 	if strings.Contains(files["src/types/zz_generated_word.rs"], "serde") {
 		t.Error("a type that no store holds needs serde")
-	}
-}
-
-const (
-	specFile   = "controllers.yaml"
-	wiringFile = "wiring.yaml"
-	linesFile  = "src/driver/lines/zz_generated_cell.yaml"
-	clientFile = "src/adapter/identity_client/zz_generated_cell.yaml"
-)
-
-func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
-	for name, c := range map[string]struct{ file, old, replacement, want string }{
-		"a missing controllers.yaml":          {specFile, "", "", "has no controllers.yaml, the file stands beside Cargo.toml"},
-		"a mistake in controllers.yaml":       {specFile, "row: Pass,", "row: Passt,", `store "PassStore": its row Passt is not a type with fields`},
-		"a setting that nobody uses":          {specFile, "types:\n", "  spareDir: { type: string, format: directory, description: Spare }\ntypes:\n", `setting "spareDir": no port and no default of another setting uses it`},
-		"a port that nobody provides":         {specFile, "      - PassStore\n", "      - PassStore\n      - WorldClient\n", `controller "Friend": port WorldClient is not declared, and no cell of src/adapter provides it`},
-		"a type with the name of a file":      {specFile, "  Span: {", "  Run: { a: string }\n  Span: {", "two declarations of controllers.yaml both give the file src/types/zz_generated_run.rs, rename one of them"},
-		"a login through a missing client":    {specFile, "client: { port: IdentityClient", "client: { port: WorldClient", `declaring the client adapter of TicketVerifier: port "WorldClient" is provided by no cell, the cells provide IdentityClient`},
-		"a login through a missing rpc":       {specFile, "rpc: VerifyTicket", "rpc: VerifyAll", `port "IdentityClient" serves no rpc "VerifyAll", it serves VerifyTicket`},
-		"an unknown request field":            {specFile, "request: { token: token }", "request: { ticket: token }", `request field "ticket" is not a field of VerifyTicketRequest, which declares token`},
-		"a missing request field":             {specFile, "request: { token: token }, ", "", `request field "token" of VerifyTicketRequest is not mapped, every request field names its source`},
-		"an unknown source":                   {specFile, "request: { token: token }", "request: { token: bearer }", `request field "token" maps source "bearer", the sources are token`},
-		"a missing field of the subject":      {specFile, ", reply: { id: account_id }", "", `Subject field "id" is not mapped from the reply, every Subject field names a reply field`},
-		"an unknown reply field":              {specFile, "reply: { id: account_id }", "reply: { id: account }", `reply field "account" is not a field of VerifyTicketReply, which declares account_id, roles`},
-		"an unknown field of the subject":     {specFile, "reply: { id: account_id }", "reply: { id: account_id, name: account_id }", `reply maps Subject field "name", which Subject does not declare, Subject declares id`},
-		"a subject from a list":               {specFile, "reply: { id: account_id }", "reply: { id: roles }", `Subject field "id" is a String and its reply field "roles" is a Vec<`},
-		"a ticket in a number":                {clientFile, "name: token, number: 1, kind: scalar, scalar: string", "name: token, number: 1, kind: scalar, scalar: uint64", `request field "token" is a u64 and its source "token" is a String`},
-		"a default that no adapter has":       {wiringFile, "chat_sqlite", "postgres", `wiring port "ChatStore": the default is "postgres", which no cell provides, the cells provide chat_memory, chat_sqlite`},
-		"a port with two adapters":            {wiringFile, "  ChatStore: { default: chat_sqlite }\n", "", `controller "FriendController" consumes port "ChatStore", the cells provide chat_memory, chat_sqlite for it and the wiring names no choice`},
-		"a port without a default":            {wiringFile, "{ default: chat_sqlite }", "{}", `port "ChatStore" names no default, a wiring entry exists to pick which adapter main builds`},
-		"an unknown key in the wiring":        {wiringFile, "ports:", "portz:", `unknown field "portz"`},
-		"an adapter described in the wiring":  {wiringFile, "{ default: chat_sqlite }", "{ default: chat_sqlite, adapters: {} }", `unknown field "adapters"`},
-		"a wiring without a binary":           {wiringFile, "binary: social\n", "", "binary is empty, it names the binary main lands in"},
-		"a driver that no cell provides":      {wiringFile, "  lines:", "  web: { enabled: true }\n  lines:", `wiring driver "web": no cell manifest provides a driver with that name, the cells provide lines, spare`},
-		"a driver that the wiring forgets":    {wiringFile, "  lines: { enabled: true }\n", "", `cell "lines" provides driver "lines" and the wiring never names it`},
-		"a cell without a generator":          {"src/adapter/identity_client/forge-dev.yaml", "", "", "src/adapter/identity_client/forge-dev.yaml is missing, a listed cell owns its own generator"},
-		"a cell that is not built":            {linesFile, "", "", "src/driver/lines/zz_generated_cell.yaml is missing, build the cell before the root"},
-		"a cell with another name":            {linesFile, "cell: lines", "cell: line", `its manifest names the cell "line", set layout.cell to "lines"`},
-		"a driver cell with a port":           {linesFile, "provides:\n", "provides:\n  ports: [{ trait: Clock, module: \"port::clock\" }]\n", "it provides a port or an adapter, a client is a cell of its own in src/adapter"},
-		"a driver cell with a controller":     {linesFile, "provides:\n", "provides:\n  controllers: [{ trait: A, impl: B, module: c }]\n", "it provides a controller, controllers.yaml declares every controller"},
-		"a client cell with a driver":         {clientFile, "provides:\n", "provides:\n  drivers: [{ name: a, type: A, module: a, calls: [Note.read] }]\n", "it provides a driver, a driver is a cell of its own in src/driver"},
-		"a driver without a call":             {linesFile, "calls: [Friend.accept, Friend.dropOldRequests, Friend.list, Friend.watch, Note.read]", "requires: [FriendController]", `wiring driver "lines": its manifest names no method under calls`},
-		"a call of an unknown controller":     {linesFile, "Friend.accept", "Friends.accept", "controllers.yaml has no controller Friends, the controllers are Friend, Note"},
-		"a call of an unknown method":         {linesFile, "Friend.accept", "Friend.agree", "controller Friend has no method agree, the methods are accept, dropOldRequests, list, watch"},
-		"a server that changes files":         {linesFile, "Note.read", "Note.read, Note.write", `wiring driver "lines": it calls Note.write, which changes something, and only a command can show the changes and ask`},
-		"two adapters with one name":          {clientFile, "- name: identity_client", "- name: chat_sqlite", `"identity_client" and "controllers.yaml" both provide the adapter "chat_sqlite", rename one of them`},
-		"two owners of one key":               {clientFile, "- name: identity_client\n      type: IdentityWordClient\n      module: adapter::identity_client\n      implements: IdentityClient\n      config:\n        endpoint:", "- name: driver\n      type: IdentityWordClient\n      module: adapter::identity_client\n      implements: IdentityClient\n      config:\n        lines:", `both spell the config key "driver_lines", rename one so each key has one owner`},
-		"a required number of an adapter":     {clientFile, "type: string, required: true", "type: integer, required: true", `config field "endpoint" of adapter "identity_client" in cell "identity_client" is required and of type "integer"`},
-		"a secret with a default":             {clientFile, "type: string, required: true", "type: string, secret: true, default: open", `config field "endpoint" of adapter "identity_client" in cell "identity_client" is marked secret and carries a default`},
-		"a secret that is not required":       {clientFile, "type: string, required: true", "type: string, secret: true", `config field "endpoint" of adapter "identity_client" in cell "identity_client" is marked secret and is not required`},
-		"a port of a cell and of the spec":    {clientFile, "trait: IdentityClient", "trait: ChatStore", "controllers.yaml declares the port ChatStore and the cell identity_client provides the same name, rename one of them"},
-		"messages of a client in two modules": {clientFile, "type: Role\n          module: types::identity_messages", "type: Role\n          module: types::role_messages", "one client has one module"},
-		"a port of a client in the cell":      {clientFile, "module: port::identity_client", "module: adapter::identity_client::port", "the module of a port starts with port::"},
-		"a cell that needs an unknown port":   {clientFile, "ports: []", "ports: [Moon]", `cell "identity_client" requires port "Moon" and no cell manifest declares that port trait`},
-		"adapters that need each other":       {clientFile, "implements: IdentityClient\n", "implements: IdentityClient\n      ports: [TicketVerifier]\n", "the adapters of IdentityClient, TicketVerifier consume each other in a cycle"},
-		"a token that nobody provides":        {clientFile, "implements: IdentityClient\n      config:\n        endpoint: { type: string, required: true, description: The endpoint the identity client dials }\nrequires:\n  ports: []", "implements: IdentityClient\n      ports: [TokenSource]\nrequires:\n  ports: [TokenSource]", `adapter "identity_client" consumes port "TokenSource" and no cell provides an adapter for it`},
-	} {
-		t.Run(name, func(t *testing.T) {
-			root := copyOfTheProgram(t)
-
-			if c.old == "" {
-				if err := os.Remove(filepath.Join(root, c.file)); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				change(t, root, c.file, c.old, c.replacement)
-			}
-
-			if _, err := generate(t, root, cellsOfTheProgram...); err == nil || !strings.Contains(err.Error(), c.want) {
-				t.Errorf("the error is %v, want %s", err, c.want)
-			}
-		})
 	}
 }
 

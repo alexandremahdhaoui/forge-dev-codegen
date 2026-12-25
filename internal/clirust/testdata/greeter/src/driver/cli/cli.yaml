@@ -1,26 +1,72 @@
 parameters:
-  codes: { type: array, items: { type: string }, description: Codes of the guest }
-  free: { type: integer, default: 0, description: Number of free seats }
-  guests: { type: array, items: { type: string }, default: [], description: Names of the guests }
-  labels: { type: object, additionalProperties: { type: string }, description: Labels of the guest }
-  light: { type: string, enum: [bright, very-dark], default: very-dark, description: Light in the room }
-  loud: { type: boolean, default: false, description: Write each answer in capital letters }
-  name: { type: string, default: world, description: Name of the guest }
-  pin: { type: string, x-secret: true, description: Secret number of the guest }
-  room: { type: string, format: directory, default: hall, description: Directory that stands for the room }
-  token: { type: string, x-secret: true, description: Secret text of the guest }
+  codes:
+    type: array
+    items:
+      type: string
+    description: Codes of the guest
+  free:
+    type: integer
+    default: 0
+    description: Number of free seats
+  guests:
+    type: array
+    items:
+      type: string
+    default: []
+    description: Names of the guests
+  labels:
+    type: object
+    additionalProperties:
+      type: string
+    description: Labels of the guest
+  light:
+    type: string
+    enum:
+      - bright
+      - very-dark
+    default: very-dark
+    description: Light in the room
+  loud:
+    type: boolean
+    default: false
+    description: Write each answer in capital letters
+  name:
+    type: string
+    default: world
+    description: Name of the guest
+  pin:
+    type: string
+    x-secret: true
+    description: Secret number of the guest
+  room:
+    type: string
+    format: directory
+    default: hall
+    description: Directory that stands for the room
+  token:
+    type: string
+    x-secret: true
+    description: Secret text of the guest
 commands:
   close:
     description: Close the room
     calls: Greeting.close
   greet:
     description: Print everything about a guest
-    parameters: [codes, labels, name, pin, token]
+    parameters:
+      - codes
+      - labels
+      - name
+      - pin
+      - token
     calls: Greeting.greet
     print: "{text}"
   invite:
     description: Print the seat of each guest
-    arguments: [pin, name, guests]
+    arguments:
+      - pin
+      - name
+      - guests
     calls: Greeting.invite
     print: "{text}"
   ping:
@@ -29,7 +75,10 @@ commands:
     print: "{text}"
   seats:
     description: Print one line for each free seat
-    parameters: [free, light, room]
+    parameters:
+      - free
+      - light
+      - room
     calls: Room.freeSeats
     print: "{room} has the free seat {number}, {light} \"{isFree}\""
     exitCodeWhenPrinted: 3

@@ -1,37 +1,72 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 - name: a table is replaced and a second run changes nothing
   calls:
     - given: &crontab
         - |
           printf '#!/bin/sh\ntable="${0%%/*}/table"\nif [ "$1" != -l ]; then exec cp "$1" "$table"; fi\nif [ -e "$table" ]; then exec cat "$table"; fi\necho "no crontab for sample" >&2\nexit 1\n' > program
         - chmod +x program
-      takes: { table: "0 5 * * * backup\n", known: "" }
-      shows: ["change the cron table with SANDBOX/program:  becomes 0 5 * * * backup\n"]
+      takes:
+        table: "0 5 * * * backup\n"
+        known: ""
+      shows:
+        - "change the cron table with SANDBOX/program:  becomes 0 5 * * * backup\n"
       then:
-        - { run: "cat table", prints: 0 5 * * * backup }
-    - takes: { table: "0 5 * * * backup\n", known: "0 5 * * * backup\n" }
+        - run: "cat table"
+          prints: 0 5 * * * backup
+    - takes:
+        table: "0 5 * * * backup\n"
+        known: "0 5 * * * backup\n"
       shows: []
 - name: a table without a line break at its end is refused
   calls:
     - given: *crontab
-      takes: { table: 0 5 * * * backup, known: "" }
+      takes:
+        table: 0 5 * * * backup
+        known: ""
       refuses: the last line of the new cron table has no line break
 - name: a table that differs from the known table is refused
   calls:
     - given: *crontab
-      takes: { table: "0 5 * * * backup\n", known: "" }
-      shows: ["change the cron table with SANDBOX/program:  becomes 0 5 * * * backup\n"]
-    - given: ["echo '0 6 * * * by hand' >> table"]
-      takes: { table: "0 7 * * * other\n", known: "0 5 * * * backup\n" }
+      takes:
+        table: "0 5 * * * backup\n"
+        known: ""
+      shows:
+        - "change the cron table with SANDBOX/program:  becomes 0 5 * * * backup\n"
+    - given:
+        - "echo '0 6 * * * by hand' >> table"
+      takes:
+        table: "0 7 * * * other\n"
+        known: "0 5 * * * backup\n"
       refuses: the cron table was edited in the meantime, start the command again
       then:
-        - { run: "cat table", prints: "0 5 * * * backup\n0 6 * * * by hand" }
+        - run: "cat table"
+          prints: "0 5 * * * backup\n0 6 * * * by hand"
 - name: a current table that a failed run could not bring back is refused
   calls:
     - given: *crontab
-      takes: { table: "", known: "" }
+      takes:
+        table: ""
+        known: ""
       shows: []
-    - given: ["printf '0 5 * * * backup' > table"]
-      takes: { table: "0 7 * * * other\n", known: 0 5 * * * backup }
+    - given:
+        - "printf '0 5 * * * backup' > table"
+      takes:
+        table: "0 7 * * * other\n"
+        known: 0 5 * * * backup
       refuses: the last line of the current cron table has no line break, open the table with crontab -e and save it once
       then:
-        - { run: "cat table", prints: 0 5 * * * backup }
+        - run: "cat table"
+          prints: 0 5 * * * backup

@@ -173,28 +173,21 @@ func TestAFileOrADirectoryInAWrongPlaceIsRefusedWithTheRightPlace(t *testing.T) 
 		{
 			name: "a client cell below the drivers",
 			files: map[string]string{
-				"src/driver/rest/zz_generated_cell.yaml": "provides:\n  adapters: [{ name: identity }]\n",
+				"src/driver/rest/zz_generated_cell.yaml": "provides:\n  adapters:\n    - name: identity\n",
 			},
 			want: goldenpath.Finding{Rule: "rust-cell-place", Path: "src/driver/rest", Message: "the cell provides an adapter, move a generated client to src/adapter/NAME"},
 		},
 		{
 			name: "a server cell below the adapters",
 			files: map[string]string{
-				"src/adapter/identity_client/zz_generated_cell.yaml": "provides:\n  drivers: [{ name: http }]\n",
+				"src/adapter/identity_client/zz_generated_cell.yaml": "provides:\n  drivers:\n    - name: http\n",
 			},
 			want: goldenpath.Finding{Rule: "rust-cell-place", Path: "src/adapter/identity_client", Message: "the cell provides a driver, move a server to src/driver/PROTOCOL"},
 		},
 		{
-			name: "a driver cell that brings its own controller",
-			files: map[string]string{
-				"src/driver/rest/zz_generated_cell.yaml": "provides:\n  controllers: [{ trait: GreetingController }]\n",
-			},
-			want: goldenpath.Finding{Rule: "rust-cell-place", Path: "src/driver/rest", Message: "the cell provides a controller, declare the controller in controllers.yaml beside Cargo.toml"},
-		},
-		{
 			name: "a driver cell that brings its own port",
 			files: map[string]string{
-				"src/driver/rest/zz_generated_cell.yaml": "provides:\n  ports: [{ trait: GreetingStore }]\n",
+				"src/driver/rest/zz_generated_cell.yaml": "provides:\n  ports:\n    - trait: GreetingStore\n",
 			},
 			want: goldenpath.Finding{Rule: "rust-cell-place", Path: "src/driver/rest", Message: "the cell provides a port, declare the port in controllers.yaml beside Cargo.toml"},
 		},
@@ -290,6 +283,20 @@ func TestALayerNamesOnlyWhatItMayUse(t *testing.T) {
 			change:  adding("use crate::driver as quiet;"),
 			rule:    "rust-driver-uses-driver",
 			message: `line 3 names "driver"` + otherDriver + "tray or super",
+		},
+		{
+			name:    "a driver that imports the drivers by their short name",
+			file:    trayMenu,
+			change:  adding("use crate::*;\nuse driver as quiet;"),
+			rule:    "rust-driver-uses-driver",
+			message: `line 4 names "driver"` + otherDriver + "tray or super",
+		},
+		{
+			name:    "a driver that imports the drivers by their raw short name inside a function",
+			file:    trayMenu,
+			change:  adding("use crate::*;\nfn planted() {\n    use r#driver as quiet;\n}"),
+			rule:    "rust-driver-uses-driver",
+			message: `line 5 names "driver"` + otherDriver + "tray or super",
 		},
 		{
 			name:    "a driver that imports another driver in a group",
@@ -437,6 +444,27 @@ func TestALayerNamesOnlyWhatItMayUse(t *testing.T) {
 			change:  adding("#[cfg(target_os = \"windows\")]\npub use clock_windows::ClockWindows;"),
 			rule:    "rust-hidden-code",
 			message: `line 12 hides code from the layer check with "cfg", a layer allows only cfg(test)`,
+		},
+		{
+			name:    "a block for Unix that a person writes",
+			file:    readFile,
+			change:  adding("fn planted() {\n    #[cfg(unix)]\n    {}\n}"),
+			rule:    "rust-hidden-code",
+			message: `line 15 hides code from the layer check with "cfg", a layer allows only cfg(test)`,
+		},
+		{
+			name:    "a block for Unix in a generated port",
+			file:    "src/port/mod.rs",
+			change:  adding("fn planted() {\n    #[cfg(unix)]\n    {}\n}"),
+			rule:    "rust-hidden-code",
+			message: `line 14 hides code from the layer check with "cfg", a layer allows only cfg(test)`,
+		},
+		{
+			name:    "a block that the check on Linux never sees",
+			file:    adapterMod,
+			change:  adding("fn planted() {\n    #[cfg(not(unix))]\n    {}\n}"),
+			rule:    "rust-hidden-code",
+			message: `line 13 hides code from the layer check with "cfg", a layer allows only cfg(test)`,
 		},
 	}
 

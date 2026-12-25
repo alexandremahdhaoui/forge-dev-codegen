@@ -163,6 +163,26 @@ async fn a_client_reads_back_every_kind_of_an_error() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
+    let accounts = Arc::new(AccountControllerImpl::new(AccountControllerPorts {}));
+    let config = GrpcDriverConfig {
+        addr: "typed-secret".to_string(),
+    };
+    let mut driver = GrpcDriver::new(config, accounts, Arc::new(Broken));
+
+    assert_eq!(
+        driver.bind().await.unwrap_err().to_string(),
+        "binding the grpc driver to an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080"
+    );
+
+    let endpoint = "typed secret".to_string();
+    assert_eq!(
+        LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint }).err().unwrap().to_string(),
+        "reading the endpoint of the grpc client, which is hidden, because it is no URL like http://127.0.0.1:8080"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_does_not_answer_is_a_runtime_error_that_keeps_its_cause() {
     let endpoint = "http://127.0.0.1:1".to_string();
     let client = LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint }).unwrap();

@@ -1,18 +1,55 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 - name: a secret verifier answers the configured subject for the configured secret
   adapter: secret
-  config: { secret: open sesame, "{subject.field}": ada }
+  config:
+    secret: open sesame
+    "{subject.field}": ada
   calls:
-    - { method: verify, takes: { offered: open sesame }, answers: ada }
+    - method: verify
+      takes:
+        offered: open sesame
+      answers: ada
 - name: a secret verifier refuses any other string
   adapter: secret
-  config: { secret: open sesame, "{subject.field}": ada }
+  config:
+    secret: open sesame
+    "{subject.field}": ada
   calls:
-    - { method: verify, takes: { offered: open barley }, refuses: the offered string does not match the configured secret }
-    - { method: verify, takes: { offered: open }, refuses: the offered string does not match the configured secret }
-    - { method: verify, takes: { offered: open sesame seed }, refuses: the offered string does not match the configured secret }
-    - { method: verify, takes: { offered: "" }, refuses: the offered string does not match the configured secret }
+    - method: verify
+      takes:
+        offered: open barley
+      refuses: the offered string does not match the configured secret
+    - method: verify
+      takes:
+        offered: open
+      refuses: the offered string does not match the configured secret
+    - method: verify
+      takes:
+        offered: open sesame seed
+      refuses: the offered string does not match the configured secret
+    - method: verify
+      takes:
+        offered: ""
+      refuses: the offered string does not match the configured secret
 - name: a jwks verifier refuses a string that is not a token before it fetches any key
   adapter: jwks
-  config: { audience: a test }
+  config:
+    audience: a test
   calls:
-    - { method: verify, takes: { offered: not a token }, refuses: reading the token header }
+    - method: verify
+      takes:
+        offered: not a token
+      refuses: reading the token header

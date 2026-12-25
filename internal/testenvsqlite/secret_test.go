@@ -1,3 +1,17 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package testenvsqlite
 
 import (
@@ -10,11 +24,27 @@ import (
 
 const ticketSpec = `
 types:
-  Pass: { id: string, secret: { type: string, x-secret: true } }
+  Pass:
+    id: string
+    secret:
+      type: string
+      x-secret: true
 stores:
-  TicketStore: { row: Pass, key: id, lookups: [{ by: [secret], answers: one }], adapters: [sqlite] }
+  TicketStore:
+    row: Pass
+    key: id
+    lookups:
+      - by:
+          - secret
+        answers: one
+    adapters:
+      - sqlite
 controllers:
-  Ticket: { ports: [TicketStore], methods: { forget: {} } }
+  Ticket:
+    ports:
+      - TicketStore
+    methods:
+      forget: {}
 `
 
 const (

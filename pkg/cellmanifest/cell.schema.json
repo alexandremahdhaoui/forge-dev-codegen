@@ -10,8 +10,7 @@
     "cell": { "$ref": "#/$defs/snakeName" },
     "generator": { "type": "string", "minLength": 1 },
     "buildScript": { "$ref": "#/$defs/buildScript" },
-    "provides": { "$ref": "#/$defs/provides" },
-    "requires": { "$ref": "#/$defs/requires" }
+    "provides": { "$ref": "#/$defs/provides" }
   },
   "$defs": {
     "snakeName": {
@@ -60,7 +59,6 @@
       "properties": {
         "drivers": { "type": "array", "items": { "$ref": "#/$defs/driver" } },
         "adapters": { "type": "array", "items": { "$ref": "#/$defs/adapter" } },
-        "controllers": { "type": "array", "items": { "$ref": "#/$defs/controller" } },
         "ports": { "type": "array", "items": { "$ref": "#/$defs/port" } },
         "tool": { "$ref": "#/$defs/tool" }
       }
@@ -105,17 +103,10 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
     },
-    "requires": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "ports": { "$ref": "#/$defs/traitList" }
-      }
-    },
     "driver": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "type", "module"],
+      "required": ["name", "type", "module", "calls"],
       "properties": {
         "name": { "$ref": "#/$defs/snakeName" },
         "type": { "$ref": "#/$defs/rustIdent" },
@@ -125,9 +116,6 @@
           "type": "array",
           "minItems": 1,
           "items": { "$ref": "#/$defs/call" }
-        },
-        "requires": {
-          "allOf": [{ "$ref": "#/$defs/traitList" }, { "minItems": 1 }]
         },
         "config": { "$ref": "#/$defs/config" }
       }
@@ -145,17 +133,6 @@
         "ports": { "$ref": "#/$defs/traitList" },
         "rpc": { "$ref": "#/$defs/rustIdent" },
         "config": { "$ref": "#/$defs/config" }
-      }
-    },
-    "controller": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["trait", "impl", "module"],
-      "properties": {
-        "trait": { "$ref": "#/$defs/rustIdent" },
-        "impl": { "$ref": "#/$defs/rustIdent" },
-        "module": { "$ref": "#/$defs/modulePath" },
-        "ports": { "$ref": "#/$defs/traitList" }
       }
     },
     "port": {

@@ -150,11 +150,11 @@ func TestSubstituteAllAndSubstituteMapNameTheItemAndTheKeyThatFailed(t *testing.
 }
 
 func TestPortAddressesExportOneBareAddressPerDeclaredPortUnderTheAddrEnv(t *testing.T) {
-	env := PortAddresses("SONGE_OPENFGA_ADDR", map[string]int{"grpc": 41, "http": 42})
+	env := PortAddresses("SAMPLE_OPENFGA_ADDR", map[string]int{"grpc": 41, "http": 42})
 
 	want := map[string]string{
-		"SONGE_OPENFGA_ADDR_GRPC": "127.0.0.1:41",
-		"SONGE_OPENFGA_ADDR_HTTP": "127.0.0.1:42",
+		"SAMPLE_OPENFGA_ADDR_GRPC": "127.0.0.1:41",
+		"SAMPLE_OPENFGA_ADDR_HTTP": "127.0.0.1:42",
 	}
 
 	for key, value := range want {

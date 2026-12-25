@@ -1,181 +1,174 @@
 # tui-rust
 
-A forge-dev generator that turns one small tui spec into the rust tui
-cell of a service. The cell is a module directory under `src`. It holds
-the frame and key types, a controller trait the user implements, and a
-driver that draws the screen, reads the keys and owns the terminal loop.
+tui-rust is a forge-dev generator that writes the terminal driver of a Rust
+program. The driver draws frames, reads keys and calls the controllers of the
+program. A frame is the picture on the screen.
 
-The driver prints its announcement, then puts the terminal in raw mode
-on `bind`, and in `serve` runs the loop. Read a key. Call the
-controller. Draw what the controller returns. Stop when the controller
-says quit. The terminal is restored on every exit path, a clean quit, an
-error, a panic, and a driver dropped after `bind` without `serve`.
+A person writes the terminal document and the controllers. The types for frames
+and keys stand in `controllers.yaml`, and hexagonal-rust writes them into
+`src/types`. No controller sees the terminal.
 
-## The cell file
+## The cell
 
-This file sits inside the cell, at `src/tui/forge-dev.yaml`. The build
-step that runs it points `src` at the cell. forge-dev carries one
-generator owned text file, the one `wiring.specPath` names. The tui cell
-names its spec there.
+The file `src/driver/tui/forge-dev.yaml` stands inside the cell, and the build
+step points `src` at the directory `src/driver/tui`. `wiring.specPath` names the
+terminal document. The engine refuses a cell in any other directory.
 
 ```yaml
-name: songe-tui
+name: demo-tui-rust
 kind: tui
 language: rust
 generator: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/tui-rust
 wiring:
   specPath: ./tui.yaml
-layout:
-  cell: tui
 ```
 
-The `generate` tool takes the normalized forge-dev model. `name` is the
-service. `wiringSpec` is the text of the tui spec. `layout.cell` names
-the module directory and defaults to `tui`.
-
-Every emitted path is relative to the cell directory. The engine never
-writes above it.
-
-## The spec
+## The terminal document
 
 ```yaml
-controller: board
 width: 12
 height: 6
 tickMs: 100
+prompt: enter
 keys:
-  left: h
-  down: j
-  up: k
-  right: l
-  act: a
-  endTurn: space
-  quit: q
-  line: enter
+  left:
+    - h
+    - left
+  right:
+    - l
+    - right
+  quit:
+    - q
+calls:
+  key:
+    method: Board.press
+  line:
+    method: Board.enter
+  tick:
+    method: Board.tick
 ```
 
-| Key | Holds |
+| Key | Meaning |
 |---|---|
-| `controller` | the name of the controller the user implements. `board` gives `BoardController` and `BoardControllerImpl` |
-| `width` and `height` | the grid, 1 to 200 cells each way |
-| `tickMs` | how long the driver waits for a key before it ticks the controller, 1 to 60000 |
-| `keys` | the key map. Every action left out keeps its vi default shown above |
+| `width` and `height` | the size of the first frame, each from 1 to 200 |
+| `tickMs` | the time in milliseconds that the driver waits for a key, from 1 to 60000 |
+| `prompt` | the key that opens the prompt, the place where a user types a line |
+| `keys` | a map from each action to its keys |
+| `calls` | the controller method behind each input |
 
-A key is one character or one of `space`, `enter`, `escape`. Two actions
-on one key are refused by name. An action the engine does not know is
-refused by name. The arrow keys always move, whatever the letters say.
+A key is one character or one of `backspace`, `down`, `enter`, `escape`,
+`left`, `right`, `space` and `up`. Two uses of one key are refused by name. Every
+key of the table above is required, so the document shows the complete key map.
 
-## What the spec decides
-
-| Emitted, under the cell | Holds |
-|---|---|
-| `types/zz_generated_frame.rs` | `Grid`, a text grid of cells. `Frame`, the grid plus a status line and a message line. `Step`, `Render(Frame)` or `Quit`. `Prompt`, `Closed` or `Open(String)` |
-| `types/zz_generated_key.rs` | `Input`, what the keyboard yields. `Key`, the typed action the controller receives |
-| `controller/zz_generated_<controller>_controller.rs` | trait `<Controller>Controller` and its error |
-| `controller/zz_generated_<controller>_controller_impl.rs` | the struct, its ports struct and `new` |
-| `driver/zz_generated_<cell>_driver.rs` | `<Cell>Driver` holding the controller, the loop, the key map, the crossterm calls for the screen and the keyboard, and the guard that restores the terminal |
-| `zz_generated_cell.yaml` | the cell manifest hexagonal-rust reads |
-
-Each layer directory carries a `mod.rs` that mounts its generated files
-and aliases them under the logical name. The cell's own `mod.rs` lists
-the layers.
-
-## The controller trait
-
-The user writes one file, `src/tui/controller/<controller>_controller.rs`,
-holding `impl <Controller>Controller for <Controller>ControllerImpl`. A
-missing file, method or impl is a compile error with a name.
-
-```rust
-pub trait BoardController: Send + Sync {
-    fn on_key(&self, frame: &Frame, key: Key) -> Result<Step, BoardControllerError>;
-    fn on_line(&self, frame: &Frame, line: &str) -> Result<Step, BoardControllerError>;
-    fn on_tick(&self, frame: &Frame) -> Result<Frame, BoardControllerError>;
-}
-```
-
-One method per input. `on_key` receives the frame on screen and a typed
-key and answers the next frame or `Quit`. `on_line` receives a line the
-player typed at the prompt. `on_tick` runs when no key arrived within the
-tick, so a server push renders with nothing pressed. It also draws the
-first frame, from a blank one. The frame is the state the loop holds. A
-controller that needs more keeps it behind a port.
-
-`Key` is `Left`, `Down`, `Up`, `Right`, `Act`, `EndTurn` or `Quit`. A
-character bound to nothing is ignored. Control C stops the loop without
-asking the controller.
-
-The `line` key opens a prompt. Typed characters go to the prompt.
-Backspace erases one. Escape closes it. Enter hands the text to
-`on_line` and closes it. The prompt draws below the message line.
-
-## The driver
-
-Adapter ports go into controllers. Controller ports go into drivers.
-Everyone can use the types. A driver never sees an adapter port. Terminal
-input and output is the job of the tui driver, so the driver calls
-crossterm itself and the cell has no adapter.
-
-```rust
-TuiDriver::new(config, controller)
-```
-
-The controller holds no port. Its struct is empty and `new` takes an
-empty `<Controller>ControllerPorts`, the one shape every controller
-constructor takes. The user never touches the terminal.
-
-`bind` refuses a `tick_ms` below 1 naming the key, prints
-`TUI <width>x<height>` while the shell still owns the screen, then turns
-raw mode on and opens the alternate screen. `announce` only refuses a
-driver that is not bound.
-`serve` moves the driver into a blocking tokio task, draws the first
-frame and loops there, so the async runtime keeps serving the other
-drivers. A controller error ends `serve` with the input named. A
-keyboard error ends it with the tick named. In every case the driver
-restores the terminal before the error comes back. The driver's `Drop`
-restores the terminal when the screen is still open, so a panic inside
-the loop and a driver dropped after `bind` both restore the terminal.
-The driver turns raw mode off again when the alternate screen cannot be
-opened, and shows the cursor at the end of the prompt line while the
-prompt is open. `error_chain` in the driver module is public,
-a main joins an error chain with it.
-
-## The manifest
+## Types and controllers
 
 ```yaml
-cell: tui
-generator: tui-rust (forge-dev-codegen)
-provides:
-  controllers:
-  - {trait: BoardController, impl: BoardControllerImpl, module: tui::controller}
-  drivers:
-  - {name: tui, type: TuiDriver, module: tui::driver::tui_driver, requires: [BoardController], config: {tick_ms: {type: duration, default: 100}}}
+types:
+  Frame:
+    rows:
+      list: string
+    status: string
+    message: string
+  Key:
+    enum:
+      - left
+      - right
+      - quit
+  KeyPress:
+    frame: Frame
+    key: Key
+  Line:
+    frame: Frame
+    text: string
+  Step:
+    frame: Frame
+    ends: boolean
+  Tick:
+    frame: Frame
+controllers:
+  Board:
+    methods:
+      enter:
+        input: Line
+        answer: Step
+      press:
+        input: KeyPress
+        answer: Step
+      tick:
+        input: Tick
+        answer: Step
 ```
 
-The wiring enables the driver.
+The driver calls one method for each input.
+
+| Input | Runs | Fields of the input |
+|---|---|---|
+| `key` | after a key of an action | `key` with the name of the action, and `frame` |
+| `line` | after the user types a line at the prompt | `text`, and `frame` |
+| `tick` | before the first frame, and when no key arrives within `tickMs` | `frame` |
+
+Every method answers a step with the fields `frame` and `ends`. The driver draws
+the frame and waits for the next input. The program ends without a new frame
+when `ends` is true.
+
+The enum of the field `key` and the actions in `keys` must agree. The generator
+refuses an action that the enum lacks and a value of the enum without a key. The
+field `frame` of an input may be left out, because a controller can keep its own
+state behind a port.
+
+`rows`, `status` and `message` are the fields of a frame. The first frame holds
+`height` rows with `width` spaces. The driver draws at most `height` rows, then
+the status, the message and the prompt.
+
+The keys `request` and `reply` of a call map other field names, as in the guide
+of rest-rust. The types and the controllers have any name. A method with
+`subject: true`, a method with `changes: true`, a method with `stream` and a
+method without an answer are refused.
+
+## Prompt
+
+The key in `prompt` opens the prompt. The driver writes the typed characters
+below the message. Backspace erases one character, and escape closes the prompt.
+Enter closes the prompt and hands the text to the method of `line`.
+
+Control C ends the program without a call of a controller. A key without an
+action does nothing.
+
+## Driver
+
+`TuiDriver::new` takes the configuration and one controller for each trait,
+sorted by the name of the trait. The configuration key `tick_ms` changes the
+time of the tick.
+
+`bind` prints `TUI <width>x<height>`, turns raw mode on and opens the alternate
+screen. `serve` runs the loop in a blocking task of tokio, so the other drivers
+of the program continue. The driver restores the terminal after a normal end,
+after an error, after a panic and when a bound driver is dropped.
+
+An error of a controller ends `serve`, and the error names the input.
+
+## Files
+
+| File | Holds |
+|---|---|
+| `mod.rs` | the driver |
+| `zz_generated_wire.rs` | the frame and the step of the driver and their conversions |
+| `zz_generated_cell.yaml` | the cell manifest that hexagonal-rust reads |
+
+The wiring turns the driver on.
 
 ```yaml
 drivers:
-  tui: { enabled: true }
+  tui:
+    enabled: true
 ```
 
-## What the crate needs
+## Crates in Cargo.toml
 
-`crossterm`, `thiserror` and `tokio` with `rt`. The crates `crossterm`
-and `tokio` belong to the feature `layer-driver`. The driver's `bind` and
-`serve` are async so main awaits them like every other driver. `serve`
-awaits one blocking task that holds the loop.
+The cell needs `crossterm`, `thiserror` and `tokio`. The generator refuses a
+missing crate by name.
 
-The consumer's own `lib.rs` mounts the cell with one plain line, which
-hexagonal-rust writes from `layout.cells`:
-
-```rust
-pub mod tui;
-```
-
-`demo/tui-rust` in this repo is the reference consumer. Its controller
-moves an at sign with the vi keys and quits on q. Its unit tests give keys
-to the controller and check the frame. `tests/terminal.rs` starts the real
-driver inside a terminal, presses keys, reads the drawn frames and compares
-the terminal settings before and after. The program `script` of util-linux
+`demo/tui-rust` in this repository is a complete program. Its test starts the
+driver inside a terminal, presses keys, reads the frames and compares the
+settings of the terminal before and after. The program `script` of util-linux
 opens this terminal.
