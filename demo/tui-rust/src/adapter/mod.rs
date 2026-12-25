@@ -20,3 +20,15 @@
     clippy::disallowed_macros
 )]
 
+pub mod zz_generated_board_reads_system;
+pub mod zz_generated_read_file;
+pub mod zz_generated_run_files;
+pub mod zz_generated_run_names;
+
+pub use zz_generated_board_reads_system as board_reads_system;
+
+pub use zz_generated_read_file as read_file;
+
+pub use zz_generated_run_files as run_files;
+
+pub use zz_generated_run_names as run_names;

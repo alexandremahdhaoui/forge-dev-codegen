@@ -25,7 +25,9 @@ use std::sync::Arc;
 use anyhow::{bail, Context};
 
 use demo_tui_rust::config::DemoTuiRustConfig;
+use demo_tui_rust::adapter::board_reads_system::BoardReadsSystem;
 use demo_tui_rust::controller::{BoardController, BoardControllerImpl, BoardControllerPorts};
+use demo_tui_rust::types::board_ports::BoardSettings;
 
 #[tokio::main]
 async fn main() {
@@ -47,6 +49,10 @@ fn error_chain(error: &dyn std::error::Error) -> String {
     parts.join(": ")
 }
 
+fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {
+    std::path::absolute(path).with_context(|| format!("reading the parameter {parameter}"))
+}
+
 async fn run() -> anyhow::Result<()> {
     let mut args = Vec::new();
 
@@ -59,8 +65,12 @@ async fn run() -> anyhow::Result<()> {
 
     let config = DemoTuiRustConfig::load(&args).context("loading the configuration")?;
 
+    let board_settings = BoardSettings {
+        board_dir: directory("boardDir", &config.board_dir)?,
+    };
     let board_controller: Arc<dyn BoardController + Send + Sync> =
         Arc::new(BoardControllerImpl::new(BoardControllerPorts {
+            reads: Arc::new(BoardReadsSystem::new(board_settings)),
         }));
 
     let mut servers = tokio::task::JoinSet::new();

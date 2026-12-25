@@ -205,6 +205,8 @@ where
 #[derive(Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct DemoTuiRustFile {
+    #[serde(rename = "boardDir", deserialize_with = "present")]
+    board_dir: Option<String>,
     #[serde(rename = "driverTui", deserialize_with = "present")]
     driver_tui: Option<String>,
     #[serde(rename = "tuiTickMs", deserialize_with = "present")]
@@ -250,6 +252,10 @@ impl DemoTuiRustFile {
         let file: Self =
             serde_saphyr::from_str_with_options(&text, options).map_err(refuse_text)?;
 
+        if file.board_dir.as_ref().is_some_and(String::is_empty) {
+            return Err(refuse("entry \"boardDir\": the value is empty".to_string()));
+        }
+
         if let Some(raw) = &file.driver_tui {
             parse_bool(raw)
                 .map_err(|error| refuse(format!("entry \"driverTui\": {error}")))?;
@@ -268,8 +274,14 @@ impl DemoTuiRustFile {
 /// Config for demo-tui-rust.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DemoTuiRustConfig {
+    /// Directory that holds the first board in the file first.txt
+    pub board_dir: String,
+    /// File that holds values for the parameters
+    pub config_file: String,
     /// Whether the tui driver starts
     pub driver_tui: bool,
+    /// Home directory of the user
+    pub home_dir: String,
     /// The time the tui driver waits for a key before it calls the method of the tick
     pub tui_tick_ms: i64,
 }
@@ -278,6 +290,7 @@ impl DemoTuiRustConfig {
     /// Resolve config from flags then env then the config file then defaults.
     pub fn load(args: &[String]) -> Result<Self, ConfigError> {
         let mut known: HashMap<&str, bool> = HashMap::new();
+        known.insert("board-dir", false);
         known.insert("config-file", false);
         known.insert("driver-tui", true);
         known.insert("home-dir", false);
@@ -290,8 +303,11 @@ impl DemoTuiRustConfig {
             flag: "home-dir",
             variable: "HOME",
         };
-        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
-        let raw_home_dir = raw_home_dir.unwrap_or_default();
+        let raw_home_dir: Option<String> = from_home_dir.read_filled(&flags)?;
+        let raw_home_dir = match raw_home_dir {
+            Some(v) => v,
+            None => return Err(ConfigError::MissingRequired("homeDir: set it with --home-dir or HOME".to_string())),
+        };
         let from_config_file = Source {
             key: "configFile",
             flag: "config-file",
@@ -299,8 +315,22 @@ impl DemoTuiRustConfig {
         };
         let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
         let named = raw_config_file.is_some();
-        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/demo-tui-rust/config.yaml"].concat() });
+        let raw_config_file = match raw_config_file {
+            Some(v) => v,
+            None => [raw_home_dir.as_str(), "/.config/demo-tui-rust/config.yaml"].concat(),
+        };
         let file = DemoTuiRustFile::read(&raw_config_file, named)?;
+        let from_board_dir = Source {
+            key: "boardDir",
+            flag: "board-dir",
+            variable: "DEMO_TUI_RUST_BOARD_DIR",
+        };
+        let raw_board_dir: Option<String> = from_board_dir.read_filled(&flags)?
+            .or_else(|| file.board_dir.clone());
+        let raw_board_dir = match raw_board_dir {
+            Some(v) => v,
+            None => [raw_home_dir.as_str(), "/boards"].concat(),
+        };
         let from_driver_tui = Source {
             key: "driver_tui",
             flag: "driver-tui",
@@ -325,7 +355,10 @@ impl DemoTuiRustConfig {
         };
 
         Ok(Self {
+            board_dir: raw_board_dir,
+            config_file: raw_config_file,
             driver_tui: parse_bool(&raw_driver_tui).map_err(|error| from_driver_tui.refuse(&flags, error))?,
+            home_dir: raw_home_dir,
             tui_tick_ms: raw_tui_tick_ms
                 .trim()
                 .parse::<i64>()
@@ -336,7 +369,10 @@ impl DemoTuiRustConfig {
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
         let mut pairs: Vec<String> = Vec::new();
+        pairs.push(format!("{}:\"{}\"", "\"boardDir\"", json_escape(&self.board_dir)));
+        pairs.push(format!("{}:\"{}\"", "\"configFile\"", json_escape(&self.config_file)));
         pairs.push(format!("{}:{}", "\"driver_tui\"", self.driver_tui));
+        pairs.push(format!("{}:\"{}\"", "\"homeDir\"", json_escape(&self.home_dir)));
         pairs.push(format!("{}:{}", "\"tui_tick_ms\"", self.tui_tick_ms));
         pairs.sort();
 

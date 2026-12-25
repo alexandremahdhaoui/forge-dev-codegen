@@ -18,6 +18,12 @@ components:
   schemas:
     Spec:
       properties:
+        boardDir:
+          default: '{homeDir}/boards'
+          description: Directory that holds the first board in the file first.txt
+          minLength: 1
+          type: string
+          x-env: DEMO_TUI_RUST_BOARD_DIR
         configFile:
           default: '{homeDir}/.config/demo-tui-rust/config.yaml'
           description: File that holds values for the parameters
@@ -25,7 +31,6 @@ components:
           minLength: 1
           type: string
           x-env: DEMO_TUI_RUST_CONFIG_FILE
-          x-general: true
         driver_tui:
           default: true
           description: Whether the tui driver starts
@@ -37,7 +42,6 @@ components:
           minLength: 1
           type: string
           x-env: HOME
-          x-general: true
         tui_tick_ms:
           default: 100
           description: The time the tui driver waits for a key before it calls the

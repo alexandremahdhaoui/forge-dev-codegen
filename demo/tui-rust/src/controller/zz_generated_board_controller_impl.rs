@@ -14,15 +14,23 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::sync::Arc;
+
+use crate::port::board_reads::BoardReads;
+
 pub struct BoardControllerPorts {
+    pub reads: Arc<dyn BoardReads>,
 }
 
+#[allow(dead_code)]
 pub struct BoardControllerImpl {
+    pub(crate) reads: Arc<dyn BoardReads>,
 }
 
 impl BoardControllerImpl {
-    pub fn new(_: BoardControllerPorts) -> Self {
+    pub fn new(ports: BoardControllerPorts) -> Self {
         Self {
+            reads: ports.reads,
         }
     }
 }

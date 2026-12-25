@@ -16,13 +16,16 @@
 
 use std::fs::File;
 use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use demo_tui_rust::adapter::board_reads_system::BoardReadsSystem;
 use demo_tui_rust::controller::{BoardController, BoardControllerImpl, BoardControllerPorts, ControllerError};
 use demo_tui_rust::driver::tui::{TuiDriver, TuiDriverConfig, TuiDriverError};
+use demo_tui_rust::types::board_ports::BoardSettings;
 use demo_tui_rust::types::frame::Frame;
 use demo_tui_rust::types::key_press::KeyPress;
 use demo_tui_rust::types::line::Line;
@@ -55,15 +58,31 @@ struct Closed {
 impl Terminal {
     fn open(scenario: &str) -> Self {
         let test = std::env::current_exe().expect("the path of this test");
+        let mut script = Command::new("script");
+        script.env(SCENARIO, scenario);
+
+        Self::start(script, &format!("'{}' --exact {CHILD} --ignored --nocapture", test.display()))
+    }
+
+    fn open_the_program(home: &Path) -> Self {
+        let mut script = Command::new("script");
+        script
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", home)
+            .current_dir(home);
+
+        Self::start(script, concat!("'", env!("CARGO_BIN_EXE_demo-tui-rust"), "'"))
+    }
+
+    fn start(mut script: Command, program: &str) -> Self {
         let command = format!(
-            "ulimit -n 256; stty -g | sed s/^/BEFORE=/; '{}' --exact {CHILD} --ignored --nocapture; stty -g | sed s/^/AFTER=/",
-            test.display()
+            "ulimit -n 256; stty -g | sed s/^/BEFORE=/; {program}; echo EXIT=$?; stty -g | sed s/^/AFTER=/"
         );
 
-        let mut script = Command::new("script")
+        let mut script = script
             .args(["--quiet", "--command", &command, "/dev/null"])
             .env("SHELL", "/bin/sh")
-            .env(SCENARIO, scenario)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -165,6 +184,18 @@ impl Closed {
         let printed = format!("OUTCOME={outcome}\r\n");
         assert!(self.text.contains(&printed), "{:?}", self.text);
     }
+
+    fn assert_exit(&self, code: i32) {
+        assert_eq!(self.setting("EXIT="), code.to_string(), "{:?}", self.text);
+    }
+}
+
+fn empty_home(name: &str) -> PathBuf {
+    let home = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(home.join("boards")).expect("an empty home directory");
+
+    home
 }
 
 fn frames(text: &str) -> Vec<String> {
@@ -232,7 +263,10 @@ fn misbehaving(behavior: Behavior) -> Arc<dyn BoardController> {
 }
 
 fn board() -> Arc<dyn BoardController> {
-    Arc::new(BoardControllerImpl::new(BoardControllerPorts {}))
+    let board_dir = PathBuf::from("/a directory that does not exist");
+    let reads = Arc::new(BoardReadsSystem::new(BoardSettings { board_dir }));
+
+    Arc::new(BoardControllerImpl::new(BoardControllerPorts { reads }))
 }
 
 async fn play(tick_ms: i64, controller: Arc<dyn BoardController>) -> Result<(), TuiDriverError> {
@@ -292,6 +326,49 @@ fn the_loop_draws_the_first_frame_moves_on_l_and_stops_on_q() {
     assert_eq!(row(&moved, STATUS_ROW), "@ at 1,0");
     assert_eq!(closed.frames(), 2);
     closed.assert_outcome("clean exit");
+    closed.assert_restored();
+}
+
+#[test]
+fn the_program_reads_its_first_board_from_a_file() {
+    let home = empty_home("a_first_board");
+    std::fs::write(home.join("boards/first.txt"), "............\n.....@......\n").expect("a board");
+
+    let mut terminal = Terminal::open_the_program(&home);
+    let first = terminal.frame(1);
+    terminal.press("l");
+    let moved = terminal.frame(2);
+    terminal.press("q");
+    let closed = terminal.close();
+
+    assert_eq!(row(&first, 1), "............");
+    assert_eq!(row(&first, 2), ".....@......");
+    assert_eq!(row(&first, STATUS_ROW), "@ at 5,1");
+    assert_eq!(row(&moved, 2), "..... @.....");
+    closed.assert_exit(0);
+    closed.assert_restored();
+}
+
+#[test]
+fn the_program_starts_with_an_empty_board_without_the_file() {
+    let mut terminal = Terminal::open_the_program(&empty_home("no_first_board"));
+
+    assert_eq!(row(&terminal.frame(1), 1), "@           ");
+    terminal.press("q");
+
+    terminal.close().assert_exit(0);
+}
+
+#[test]
+fn an_error_of_a_port_restores_the_terminal_and_names_the_file() {
+    let home = empty_home("a_directory_as_first_board");
+    std::fs::create_dir(home.join("boards/first.txt")).expect("a directory");
+
+    let closed = Terminal::open_the_program(&home).close();
+
+    assert!(closed.text.contains("running the controller on a tick: "), "{:?}", closed.text);
+    assert!(closed.text.contains("boards/first.txt is a directory"), "{:?}", closed.text);
+    closed.assert_exit(1);
     closed.assert_restored();
 }
 
