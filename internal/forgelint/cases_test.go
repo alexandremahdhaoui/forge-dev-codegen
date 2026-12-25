@@ -429,6 +429,13 @@ func TestTheStageOfTheRunnerNamesTheCasesOfTheCoverage(t *testing.T) {
 		t.Fatalf("the demo tool has the error %v and the gaps %+v", err, findings)
 	}
 
+	forgeWith(t, root, strings.Replace(stageOfTheRunner("e2e/cases.yaml", "0"), "/e2e-test-runner\n", "/e2e-test-runner@v0.58.1\n", 1))
+
+	findings, err = forgelint.Check(forgelint.Options{RootDir: root})
+	if err != nil || len(findings) != 0 {
+		t.Fatalf("a runner with a version gives the error %v and the gaps %+v", err, findings)
+	}
+
 	withOneCase := toolWith(t)
 	moveCases(t, withOneCase, "e2e/other.yaml")
 	forgeWith(t, withOneCase, stageOfTheRunner("e2e/none.yaml", "0"))

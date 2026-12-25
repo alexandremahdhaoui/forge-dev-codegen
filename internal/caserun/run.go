@@ -116,12 +116,8 @@ func (p player) prepare() error {
 		return fmt.Errorf("creating the directory of the case: %w", err)
 	}
 
-	for _, place := range p.Places {
-		if place.Variable != home {
-			continue
-		}
-
-		if err := os.Mkdir(filepath.Join(p.root, place.Name), modeOfADirectory); err != nil {
+	for _, directory := range p.directoriesBeforeTheFirstRun() {
+		if err := os.Mkdir(filepath.Join(p.root, directory), modeOfADirectory); err != nil {
 			return fmt.Errorf("creating the home directory of the case: %w", err)
 		}
 	}
@@ -131,7 +127,7 @@ func (p player) prepare() error {
 
 func (p player) playRun(r run) error {
 	for _, given := range r.Files {
-		if err := p.put(given); err != nil {
+		if err := p.put(p.writeOf(given)); err != nil {
 			return fmt.Errorf("  writing %s: %w", given.Path, err)
 		}
 	}
@@ -197,10 +193,10 @@ func compareExit(expected int, state *os.ProcessState) []string {
 	return []string{fmt.Sprintf("  the exit code is %s, the case expects %d", shown, expected)}
 }
 
-func (p player) put(given file) error {
-	path := filepath.Join(p.root, given.Path)
+func (p player) put(w write) error {
+	path := filepath.Join(p.root, w.Path)
 
-	if err := os.MkdirAll(filepath.Dir(path), modeOfADirectory); err != nil {
+	if err := os.MkdirAll(filepath.Join(p.root, w.Directory), modeOfADirectory); err != nil {
 		return err
 	}
 
@@ -208,15 +204,7 @@ func (p player) put(given file) error {
 		return err
 	}
 
-	return os.WriteFile(path, p.placed(given.Text), p.modeOfTheGiven(given.Path))
-}
-
-func (j job) modeOfTheGiven(path string) os.FileMode {
-	if slices.ContainsFunc(j.Places, func(place vectorcase.Place) bool { return place.Name == path }) {
-		return modeOfAProgram
-	}
-
-	return modeOfAGivenFile
+	return os.WriteFile(path, p.placed(w.Text), w.Mode)
 }
 
 func (p player) start(r run, before snapshot) (finished, error) {
@@ -232,7 +220,7 @@ func (p player) start(r run, before snapshot) (finished, error) {
 	var stdout, stderr bytes.Buffer
 
 	command := p.command(r)
-	command.Stdin, command.Stdout, command.Stderr = strings.NewReader(r.Stdin), &stdout, &stderr
+	command.Stdin, command.Stdout, command.Stderr = strings.NewReader(p.programOf(r).Stdin), &stdout, &stderr
 
 	if err := command.Start(); err != nil {
 		return finished{}, fmt.Errorf("  starting the tool: %w", err)
@@ -246,25 +234,23 @@ func (p player) start(r run, before snapshot) (finished, error) {
 }
 
 func (p player) command(r run) *exec.Cmd {
-	words := make([]string, 0, len(r.Words))
-	for _, word := range r.Words {
-		words = append(words, string(p.placed([]byte(word))))
-	}
+	planned := p.programOf(r)
 
-	command := exec.Command(p.Tool, words...)
+	command := exec.Command(p.Tool, p.eachPlaced(planned.Words)...)
 	command.Dir = p.root
 	command.WaitDelay = timeToStop
-	command.Env = []string{"PATH=" + searchPath}
-
-	for _, name := range p.Undeclared {
-		command.Env = append(command.Env, name+"="+valueOfAnUndeclaredVariable)
-	}
-
-	for _, place := range p.Places {
-		command.Env = append(command.Env, place.Variable+"="+filepath.Join(p.root, place.Name))
-	}
+	command.Env = p.eachPlaced(planned.Variables)
 
 	return command
+}
+
+func (p player) eachPlaced(texts []string) []string {
+	placed := make([]string, 0, len(texts))
+	for _, text := range texts {
+		placed = append(placed, string(p.placed([]byte(text))))
+	}
+
+	return placed
 }
 
 func (p player) wait(command *exec.Cmd, earlier []int) error {
@@ -345,11 +331,17 @@ func isAlive(process int) bool {
 }
 
 func (p player) placed(text []byte) []byte {
-	for _, place := range p.Places {
-		text = bytes.ReplaceAll(text, []byte("{"+place.Name+"}"), []byte(filepath.Join(p.root, place.Name)))
+	var written bytes.Buffer
+
+	for _, one := range p.piecesOf(string(text)) {
+		if one.Place != "" {
+			one.Text = filepath.Join(p.root, one.Place)
+		}
+
+		written.WriteString(one.Text)
 	}
 
-	return text
+	return written.Bytes()
 }
 
 func (p player) named(text []byte) []byte {
