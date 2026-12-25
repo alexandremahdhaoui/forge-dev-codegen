@@ -61,6 +61,7 @@ func connect(t *testing.T, bin, home string, environment []string, words ...stri
 	t.Helper()
 
 	command := exec.Command(bin, append(words, "--mcp")...)
+	command.Dir = home
 	command.Env = append(environment, "HOME="+home, "PATH="+os.Getenv("PATH"))
 	command.Stderr = os.Stderr
 

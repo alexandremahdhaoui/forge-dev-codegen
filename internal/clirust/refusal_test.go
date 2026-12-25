@@ -173,7 +173,7 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 
 	const (
 		documentKeys  = "the keys are commands, parameters"
-		commandKeys   = "the keys are arguments, calls, description, exitCodeWhenPrinted, formatting, parameters, preview, print, tool"
+		commandKeys   = "the keys are arguments, calls, description, exitCodeWhenPrinted, formatting, mcp, parameters, preview, print"
 		parameterKeys = "the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-env, x-secret"
 		list          = "type: array\n    items:\n      type: string"
 		argumentName  = "    arguments:\n      - name\n"
@@ -211,11 +211,9 @@ func TestADeclarationThatGeneratesNothingIsRefusedByName(t *testing.T) {
 		"a home directory from another variable":    {"    x-env: HOME\n", "", `parameter "homeDir": it needs x-env: HOME, the usual path of the config file starts with the home directory`},
 		"a config file of the commands":             {"  name:\n", "  file:\n    type: string\n    format: config-file\n    default: /a\n    description: a\n  name:\n", `parameter "file": format "config-file" generates nothing, the formats are directory, duration, program`},
 		"an exit code that says nothing":            {greets, strings.Replace(greets, "greet", "list", 1) + "    exitCodeWhenPrinted: 0\n", `command "greet": exitCodeWhenPrinted is 0, the codes are 1 to 125, because 0 means the same as no key and a shell uses the others itself`},
-		"a preview that also lists parameters":      {greets, "    preview: write\n", `command "greet": it carries preview, so everything else than the description comes from the command "write"`},
-		"a preview that also calls a method":        {lists, "    preview: write\n", `command "greet": it carries preview, so everything else than the description comes from the command "write"`},
-		"a tool for agents":                         {greets, greets + "    tool: true\n", `command "greet": it carries tool, and cli-rust-clap writes no tool for agents, remove tool`},
-		"a tool that is no tool":                    {greets, greets + "    tool: false\n", `command "greet": key "tool" is false, a missing key means the same, so remove it`},
-		"a tool that previews changes":              {lists + greets, "    preview: write\n    tool: true\n", `command "greet": it carries tool and shows a list of changes, and an agent cannot answer the question behind the list, remove tool`},
+		"a preview that also lists parameters":      {greets, "    preview: write\n", `command "greet": it carries preview, so everything else than the description and mcp comes from the command "write"`},
+		"a preview that also calls a method":        {lists, "    preview: write\n", `command "greet": it carries preview, so everything else than the description and mcp comes from the command "write"`},
+		"a tool for agents":                         {greets, greets + "    mcp:\n      enabled: true\n      readOnly: true\n", `command "greet": mcp says enabled: true, and cli-rust-clap writes no tool for agents yet, write enabled: false`},
 		"a port of a command":                       {lists, lists + "    ports:\n      - GreetingStore\n", `command "greet": unknown key "ports", ` + commandKeys},
 		"an error of the commands":                  {"commands:", "errors:\n  noName: a\ncommands:", `unknown key "errors", ` + documentKeys},
 		"an unknown key of the document":            {"parameters:\n  homeDir", "version: 1\nparameters:\n  homeDir", `unknown key "version", ` + documentKeys},

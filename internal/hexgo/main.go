@@ -147,7 +147,7 @@ func (w *writer) commandOf(planned hexrust.ProgramCommand, tool cellmanifest.Too
 		c.Changes = goname.Exported(method.Name)
 	}
 
-	if planned.Declared.Tool {
+	if planned.Declared.MCP {
 		c.Tool = name
 	}
 

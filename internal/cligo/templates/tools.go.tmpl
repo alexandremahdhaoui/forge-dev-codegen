@@ -6,8 +6,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+{{- if .Changes }}
+	"errors"
+{{- end }}
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -22,31 +26,58 @@ type Tool struct {
 	name        string
 	description string
 	schema      string
+	hints       mcp.ToolAnnotations
 	call        func(ctx context.Context, arguments []string) (any, error)
 }
-{{ range .Commands }}{{ if .IsTool }}
+{{ range .Tools }}
 func ToolOf{{ .Pascal }}(call func(ctx context.Context, arguments []string) (any, error)) Tool {
 	return Tool{
 		name:        {{ quote .Name }},
 		description: {{ quote .Description }},
 		schema:      {{ quote .Schema }},
-		call:        call,
+		hints: mcp.ToolAnnotations{
+			ReadOnlyHint: {{ .MCP.ReadOnly }}, DestructiveHint: new({{ .MCP.IsDestructive }}), IdempotentHint: {{ .MCP.IsIdempotent }}, OpenWorldHint: new({{ .MCP.IsOpenWorld }}),
+		},
+		call: call,
 	}
 }
-{{ end }}{{ end }}
+{{ end }}
 func Serve(ctx context.Context, program Program, tools []Tool) error {
 	server := mcp.NewServer(&mcp.Implementation{Name: program.Name, Version: program.Version}, nil)
 
 	for _, tool := range tools {
-		server.AddTool(&mcp.Tool{Name: tool.name, Description: tool.description, InputSchema: json.RawMessage(tool.schema)}, tool.answer)
+		server.AddTool(&mcp.Tool{Name: tool.name, Description: tool.description, InputSchema: json.RawMessage(tool.schema), Annotations: &tool.hints}, tool.answer)
 	}
 
-	if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
+	transport := &mcp.IOTransport{Reader: os.Stdin, Writer: os.Stdout}
+	os.Stdout = os.Stderr
+
+	if err := server.Run(ctx, transport); err != nil && ctx.Err() == nil {
 		return fmt.Errorf("serving the tools: %w", err)
 	}
 
 	return nil
 }
+{{- if .Changes }}
+
+func (d *DriverOfChanges[Input]) Answer(ctx context.Context, input Input) (any, error) {
+	return d.screen.recorded(func() error { return d.Perform(ctx, input, true) })
+}
+
+func (d *DriverOfChanges[Input]) AnswerPreview(ctx context.Context, input Input) (any, error) {
+	return d.screen.recorded(func() error { return d.Preview(ctx, input) })
+}
+
+func (s *Screen) recorded(run func() error) (any, error) {
+	s.record = &record{Changes: []string{}, Warnings: []string{}}
+
+	if err := run(); err != nil {
+		return nil, errors.New(strings.Join(append([]string{err.Error()}, s.record.Warnings...), "\n"))
+	}
+
+	return s.record, nil
+}
+{{- end }}
 
 func (t Tool) answer(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	answer, err := t.answerOf(ctx, request.Params.Arguments)

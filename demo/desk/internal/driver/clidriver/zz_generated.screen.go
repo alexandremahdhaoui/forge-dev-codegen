@@ -29,6 +29,12 @@ import (
 type Screen struct {
 	secrets      []string
 	readsASecret bool
+	record       *record
+}
+
+type record struct {
+	Changes  []string `json:"changes"`
+	Warnings []string `json:"warnings"`
 }
 
 func NewScreen(readsASecret bool, secrets ...string) *Screen {
@@ -54,6 +60,10 @@ func (s *Screen) hide(text string) string {
 }
 
 func (s *Screen) print(text string) error {
+	if s.record != nil {
+		return nil
+	}
+
 	text = s.hide(text)
 	if text != "" && !strings.HasSuffix(text, "\n") {
 		text += "\n"
@@ -71,7 +81,11 @@ func (s *Screen) write(text string) error {
 }
 
 func (s *Screen) warn(text string) {
-	if text != "" {
+	switch {
+	case text == "":
+	case s.record != nil:
+		s.record.Warnings = append(s.record.Warnings, s.hide(text))
+	default:
 		_, _ = fmt.Fprintln(os.Stderr, s.hide(text))
 	}
 }

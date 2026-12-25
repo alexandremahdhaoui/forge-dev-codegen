@@ -16,6 +16,8 @@ package hexgo_test
 
 import (
 	"context"
+	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,5 +116,80 @@ func TestTheDemoDeskChangesFilesOnlyAfterAYes(t *testing.T) {
 		if text := textOf(result); result.IsError || !strings.HasPrefix(text, want) {
 			t.Errorf("the tool %s answers %s\nwant %s", tool, text, want)
 		}
+	}
+}
+
+func TestAToolThatChangesFilesWritesAtOnceAndAnswersItsListOfChanges(t *testing.T) {
+	t.Parallel()
+
+	_, bin := buildProgram(t, desk)
+	home := t.TempDir()
+	note := home + "/notes/a.txt"
+
+	const created = `{"changes":["create the directory HOME/notes","create HOME/notes/a.txt\n  + written: ` + time +
+		`\n  + mood: calm\n  + importance: 1\n  + remind: 90000\n  + pin: hidden\n  + tags: \n  + hello"],"warnings":[]}`
+
+	withPin, withoutPin := connect(t, bin, home, []string{"DESK_PIN=" + secretPin, "DESK_CLOCK=clock_fixed"}), connect(t, bin, home, nil)
+
+	for _, call := range []struct {
+		session *mcp.ClientSession
+		tool    string
+		input   map[string]any
+		want    string
+		isError bool
+		written bool
+	}{
+		{withoutPin, "write", map[string]any{"title": "a", "text": "hello"}, "loading the configuration: resolving pin: set it with", true, false},
+		{withoutPin, "write", map[string]any{"title": "a", "text": "hello", "pin": secretPin}, `unknown parameter "pin", the parameters are`, true, false},
+		{withPin, "write", map[string]any{"title": "a"}, `Nothing changed: the note "a" has no text`, true, false},
+		{withPin, "preview", map[string]any{"title": "a", "text": "hello"}, created, false, false},
+		{withPin, "write", map[string]any{"title": "a", "text": "hello"}, created, false, true},
+		{withPin, "write", map[string]any{"title": "a", "text": "hello"}, `{"changes":[],"warnings":[]}`, false, true},
+		{withPin, "open", map[string]any{"title": "a"}, `{"changes":["start cat -n notes/a.txt, with the variables DESK_NOTE"],"warnings":[]}`, false, true},
+		{withPin, "show", map[string]any{"title": "a"}, `"title":"a"`, false, true},
+	} {
+		result, err := call.session.CallTool(context.Background(), &mcp.CallToolParams{Name: call.tool, Arguments: call.input})
+		if err != nil {
+			t.Fatalf("%s %v: %v", call.tool, call.input, err)
+		}
+
+		if text := strings.ReplaceAll(textOf(result), home, "HOME"); result.IsError != call.isError || !strings.Contains(text, call.want) || strings.Contains(text, secretPin) {
+			t.Errorf("%s %v answers %s\nwant %s", call.tool, call.input, text, call.want)
+		}
+
+		if _, missing := os.Stat(note); (missing == nil) != call.written {
+			t.Errorf("after %s %v the note has the state %v", call.tool, call.input, missing)
+		}
+	}
+}
+
+func TestAnAgentReadsWhatEachToolDoes(t *testing.T) {
+	t.Parallel()
+
+	_, bin := buildProgram(t, desk)
+
+	offered, err := connect(t, bin, t.TempDir(), nil).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hints := map[string]string{}
+
+	for _, tool := range offered.Tools {
+		text, err := json.Marshal(tool.Annotations)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		hints[tool.Name] = string(text)
+	}
+
+	const (
+		reads   = `{"destructiveHint":false,"idempotentHint":true,"openWorldHint":true,"readOnlyHint":true}`
+		changes = `{"destructiveHint":true,"idempotentHint":false,"openWorldHint":true,"readOnlyHint":false}`
+	)
+
+	if want := map[string]string{"lines": reads, "open": changes, "preview": reads, "show": reads, "write": changes}; !maps.Equal(hints, want) {
+		t.Errorf("the agent reads %v\nwant %v", hints, want)
 	}
 }

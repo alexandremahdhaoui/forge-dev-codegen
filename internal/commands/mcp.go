@@ -1,0 +1,180 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package commands
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+)
+
+const (
+	mcpKey      = "mcp"
+	enabledKey  = "enabled"
+	readOnlyKey = "readOnly"
+)
+
+type MCP struct {
+	Enabled  bool
+	ReadOnly bool
+
+	IsDestructive bool
+	IsIdempotent  bool
+	IsOpenWorld   bool
+}
+
+func readMCP(raw json.RawMessage) (*MCP, error) {
+	var held map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &held); err != nil {
+		return nil, fmt.Errorf("mcp is %s, and mcp takes the keys %s and %s", raw, enabledKey, readOnlyKey)
+	}
+
+	mcp, mistakes := &MCP{}, []error{}
+
+	for _, key := range []struct {
+		name    string
+		into    *bool
+		meaning string
+	}{
+		{enabledKey, &mcp.Enabled, "an agent may call the command"},
+		{readOnlyKey, &mcp.ReadOnly, "the command changes nothing"},
+	} {
+		value, given := held[key.name]
+		delete(held, key.name)
+
+		switch {
+		case !given:
+			mistakes = append(mistakes, fmt.Errorf("mcp has no %s, write true when %s and false otherwise", key.name, key.meaning))
+		case string(value) != "true" && string(value) != "false":
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("%s is %s, and only true or false is right", key.name, value), key.name))
+		default:
+			*key.into = string(value) == "true"
+		}
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(held)) {
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are %s, %s", name, enabledKey, readOnlyKey), name))
+	}
+
+	return mcp, errors.Join(mistakes...)
+}
+
+func (c Command) refuseAWrongPromise() error {
+	if c.MCP == nil || !c.MCP.ReadOnly || !c.Method.Changes {
+		return nil
+	}
+
+	return refusal.At(fmt.Errorf("mcp says readOnly: true, and %s can change something, write readOnly: false", c.Calls), mcpKey, readOnlyKey)
+}
+
+type factsOfAPort struct {
+	needsChanges bool
+	replaces     bool
+	isRepeatable bool
+	isOutside    bool
+}
+
+var unknownPort = factsOfAPort{replaces: true, isOutside: true}
+
+var factsOfKinds = map[string]factsOfAPort{
+	"callEngineTool":     unknownPort,
+	"countUp":            {},
+	"createUuid":         {},
+	"gitBuildCommit":     {},
+	"gitBuildMerge":      {},
+	"gitClone":           {needsChanges: true, isOutside: true},
+	"gitFetch":           {isOutside: true},
+	"gitMoveBranch":      {needsChanges: true, replaces: true},
+	"gitPush":            {needsChanges: true, replaces: true, isOutside: true},
+	"readClock":          {},
+	"readConfig":         {isRepeatable: true},
+	"readCronTable":      {},
+	"readFile":           {},
+	"readProgramOutput":  unknownPort,
+	"readTypedDocuments": {},
+	"removeManagedFile":  {needsChanges: true, replaces: true, isRepeatable: true},
+	"runProgram":         {needsChanges: true, replaces: true, isOutside: true},
+	"verifyToken":        {isOutside: true},
+	"writeCronTable":     {needsChanges: true, replaces: true, isRepeatable: true},
+	"writeFile":          {needsChanges: true, replaces: true, isRepeatable: true},
+	"writeManagedFile":   {needsChanges: true, replaces: true, isRepeatable: true},
+}
+
+func (m *MCP) addHints(called Command, isPreview bool, program controllers.Spec) {
+	if m == nil {
+		return
+	}
+
+	ports := factsOfPorts(called.Controller, program)
+	ports = slices.DeleteFunc(ports, func(p factsOfAPort) bool { return p.needsChanges && (isPreview || !called.Method.Changes) })
+
+	m.IsOpenWorld = slices.ContainsFunc(ports, func(p factsOfAPort) bool { return p.isOutside })
+
+	if m.ReadOnly {
+		m.IsIdempotent = true
+
+		return
+	}
+
+	m.IsDestructive = slices.ContainsFunc(ports, func(p factsOfAPort) bool { return p.replaces })
+	m.IsIdempotent = len(ports) > 0 && !slices.ContainsFunc(ports, func(p factsOfAPort) bool { return !p.isRepeatable })
+}
+
+func factsOfPorts(controller controllers.Controller, program controllers.Spec) []factsOfAPort {
+	facts := []factsOfAPort{}
+
+	for _, port := range controller.Functions {
+		facts = append(facts, factsOf(port.Kind))
+	}
+
+	for _, name := range controller.Ports {
+		facts = append(facts, factsOfANamedPort(name, program))
+	}
+
+	return facts
+}
+
+func factsOf(kind string) factsOfAPort {
+	if facts, known := factsOfKinds[kind]; known {
+		return facts
+	}
+
+	return unknownPort
+}
+
+func factsOfANamedPort(name string, program controllers.Spec) factsOfAPort {
+	at := slices.IndexFunc(program.KindPorts, func(port portkinds.Port) bool { return port.Name == name })
+	if at >= 0 {
+		return factsOf(program.KindPorts[at].Kind)
+	}
+
+	for _, store := range program.Stores {
+		if store.Name == name {
+			return factsOfAPort{replaces: true}
+		}
+
+		if store.Publishes != nil && store.Publishes.Port() == name {
+			return factsOfAPort{}
+		}
+	}
+
+	return unknownPort
+}
