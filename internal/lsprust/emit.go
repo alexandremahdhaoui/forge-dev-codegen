@@ -123,7 +123,7 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, wrongSpec
 	}
 
-	program, err := controllers.Read(root)
+	program, err := controllers.Rust.ReadBeside(root, opts.OpenAPI)
 	if err != nil {
 		return nil, errors.Join(wrongSpec, err)
 	}

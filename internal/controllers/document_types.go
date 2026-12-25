@@ -15,6 +15,7 @@
 package controllers
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -25,6 +26,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/documenttypes"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 const rootConfig = "forge-dev.yaml"
@@ -34,8 +36,17 @@ type Choice struct {
 	Type    string
 }
 
-func openAPIOf(rootDir string) (string, error) {
-	source, err := os.ReadFile(filepath.Join(rootDir, rootConfig))
+type documents struct {
+	rootDir   string
+	ofTheCell []byte
+}
+
+func (d documents) openAPI() (string, error) {
+	if d.rootDir == "" {
+		return "", nil
+	}
+
+	source, err := os.ReadFile(filepath.Join(d.rootDir, rootConfig))
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
 	}
@@ -53,11 +64,15 @@ func openAPIOf(rootDir string) (string, error) {
 		return "", fmt.Errorf("reading %s: %w", rootConfig, err)
 	}
 
-	if config.OpenAPI.SpecPath == "" {
-		return "", nil
+	return config.OpenAPI.SpecPath, nil
+}
+
+func (d documents) placed(err error, file string, content []byte) error {
+	if bytes.Equal(content, d.ofTheCell) {
+		return err
 	}
 
-	return filepath.Join(rootDir, config.OpenAPI.SpecPath), nil
+	return refusal.InAnotherFile(fmt.Errorf("reading %s: %w", filepath.ToSlash(filepath.Clean(file)), err))
 }
 
 func (s *Spec) answeredSchemas() []string {
@@ -81,22 +96,22 @@ func (s *Spec) answeredSchemas() []string {
 	return slices.Compact(names)
 }
 
-func (s *Spec) readDocumentTypes(openAPI func() (string, error)) error {
+func (s *Spec) readDocumentTypes(d documents) error {
 	names := s.answeredSchemas()
 	if len(names) == 0 {
 		return nil
 	}
 
-	place, err := openAPI()
+	file, err := d.openAPI()
 	if err != nil {
 		return err
 	}
 
-	if place == "" {
+	if file == "" {
 		return fmt.Errorf("a method answers the schema %s, and %s names no OpenAPI document, add openapi.specPath", names[0], rootConfig)
 	}
 
-	document, err := os.ReadFile(place)
+	document, err := os.ReadFile(filepath.Join(d.rootDir, file))
 	if err != nil {
 		return fmt.Errorf("reading the OpenAPI document of the schema %s: %w", names[0], err)
 	}
@@ -104,7 +119,7 @@ func (s *Spec) readDocumentTypes(openAPI func() (string, error)) error {
 	for _, name := range names {
 		types, err := documenttypes.Read(document, name)
 		if err != nil {
-			return fmt.Errorf("a method answers the schema %s: %w", name, err)
+			return d.placed(fmt.Errorf("a method answers the schema %s: %w", name, err), file, document)
 		}
 
 		for _, t := range types {
