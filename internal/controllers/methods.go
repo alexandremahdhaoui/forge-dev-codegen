@@ -163,7 +163,7 @@ func (s *Spec) readControllers(d document) error {
 		}
 
 		if _, known := kinds.Kind(kind); !known && kind != "" {
-			names := append(kinds.Names(), ConcreteKind)
+			names := append(kinds.WrittenIn(string(s.language)).Names(), ConcreteKind)
 			slices.Sort(names)
 
 			return fmt.Errorf("port %q is of kind %q, the kinds are %s", name, kind, list(names))
