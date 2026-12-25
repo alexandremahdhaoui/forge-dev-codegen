@@ -66,6 +66,7 @@ write_refuses_an_empty_text:
 | `expect.exit` | the exit code, a missing key means 0 |
 | `expect.files` | each file that the run creates or changes with its new text, and `null` for a file that the run removes |
 | `expect.modes` | the mode of a changed file, a missing entry means `"644"` for a file in `expect.files`. A file that appears only here keeps its text and changes its mode |
+| `editor` | the steps of a person in an editor, only for the command `lsp` that starts the language server |
 
 A path starts with a parameter that has `format: directory`, such as
 `memoDir/today.txt`. A parameter with `format: program` is a path of its own,
@@ -99,6 +100,79 @@ tool does not declare them. Each of these events fails the case.
 
 Every text of `cases.yaml` is UTF-8. A binary file stands in `files` or in
 `expect.files` as `!!binary` with its bytes in base64.
+
+### Steps in the editor
+
+A program with a cell of `lsp-rust` has the command `lsp`, which starts its
+language server. A case for this command lists the steps of a person in the key
+`editor`. The case plays the steps against the real server, as an editor does.
+
+```yaml
+a_week_knows_the_dishes:
+  files:
+    menuDir/menu.yaml: |
+      dishes:
+        soup: {}
+    menuDir/weeks/one.yaml: |
+      monday: stew
+  run:
+    - lsp
+  editor:
+    - open: menuDir/weeks/one.yaml
+      findings:
+        - '1:9-13 unknown-name: the dish "stew" is unknown, the dishes are soup'
+    - complete: '1:9'
+      offers:
+        - '1:9-13 "soup"'
+    - change: |
+        monday: soup
+      findings: []
+    - save: true
+      findings: []
+    - jump: '1:9'
+      targets:
+        - menuDir/menu.yaml:2:3-7
+```
+
+A step has one action and the expected answer.
+
+| Action | What the person does | Answer |
+|---|---|---|
+| `open: FILE` | opens a file of the case, or returns to a file that is already open | `findings` and `otherFindings` |
+| `change: TEXT` | replaces the whole text of the file without saving | `findings` and `otherFindings` |
+| `save: true` | saves the file | `findings` and `otherFindings` |
+| `complete: 'LINE:COLUMN'` | asks for suggestions at a place | `offers` |
+| `jump: 'LINE:COLUMN'` | jumps to the definition of the name at a place | `targets` |
+| `act: NAME` | chooses an action of `lsp.yaml` in the menu of the editor | `opens` or `message` |
+
+Every action except `open` works in the file of the last `open`. A line and a
+column start at 1, and a column counts characters. The second column of a range
+is the first column after the range.
+
+| Answer | Form of an entry |
+|---|---|
+| `findings` | `LINE:COLUMN-COLUMN RULE: MESSAGE`, all findings of the file after the step |
+| `otherFindings` | a map from another open file to its findings, only for a file whose findings change in this step |
+| `offers` | `LINE:COLUMN-COLUMN "TEXT" DESCRIPTION`, the range that the suggestion replaces and the new text |
+| `targets` | `FILE:LINE:COLUMN-COLUMN` |
+| `opens` | the place that the editor shows after the action, in the form of a target |
+| `message` | the text that the editor shows after the action |
+
+`findings: []` means that the server checks the file and finds nothing. A step
+without `findings` means that the server sends no report for the file, which is
+the right answer for a file that does not belong to the server.
+
+A step waits up to 10 seconds for its answer. A step passes when the answer is
+right and the server sends nothing for 200 milliseconds. A check on save that
+needs more time can add a finding after the step, so expect the finding of a
+slow check instead of an empty list.
+
+The editor opens each directory parameter that holds a file of the steps as a
+project. The editor writes the text to the disk when the person saves, and the
+case does not list this file in `expect.files`. At the end the editor stops the
+server, and the server must end with the exit code 0. A case with `editor` takes
+no `stdin`, no `expect.stdout` and no `expect.exit`. The whole key `expect` can
+be missing. `Cargo.toml` needs the crate `serde_json`.
 
 ### The stage
 

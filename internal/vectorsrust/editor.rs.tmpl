@@ -1,0 +1,554 @@
+
+const PATIENCE: Duration = Duration::from_secs(10);
+const QUIET: Duration = Duration::from_millis(200);
+
+struct Step {
+    title: &'static str,
+    file: &'static str,
+    action: Action,
+    findings: Option<&'static [&'static str]>,
+    other_findings: &'static [(&'static str, &'static [&'static str])],
+    answer: &'static [&'static str],
+}
+
+#[allow(dead_code)]
+enum Action {
+    Open,
+    Change(&'static str),
+    Save,
+    Complete(usize, usize),
+    Jump(usize, usize),
+    Act(&'static str),
+}
+
+#[derive(Clone, PartialEq)]
+struct Report {
+    version: Option<u64>,
+    findings: Vec<String>,
+}
+
+struct OpenFile {
+    text: String,
+    version: u64,
+    report: Option<Report>,
+}
+
+struct Editor<'a> {
+    root: &'a Path,
+    started: Instant,
+    input: ChildStdin,
+    output: Receiver<Result<Value, String>>,
+    requests: u64,
+    open: BTreeMap<&'static str, OpenFile>,
+    shown: Vec<String>,
+}
+
+fn edit(
+    case: &Case,
+    tool: &Path,
+    root: &Path,
+    before: &mut BTreeMap<String, Entry>,
+) -> Result<Finished, String> {
+    let earlier = processes()?;
+    let mut child = launch(case, tool, root)?;
+    let stderr = child.stderr.take().map(receive);
+    let (Some(input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
+        return Err(format!("  starting {TOOL}: the server has no input or no output"));
+    };
+
+    let mut editor = Editor {
+        root,
+        started: Instant::now(),
+        input,
+        output: messages_of(output),
+        requests: 0,
+        open: BTreeMap::new(),
+        shown: Vec::new(),
+    };
+    let played = editor.play(case.editor, before);
+    drop(editor);
+
+    if let Err(reason) = played {
+        child.kill().map_err(|source| format!("  stopping {TOOL}: {source}"))?;
+        child.wait().map_err(|source| format!("  waiting for {TOOL}: {source}"))?;
+        refuse_a_process_that_stays(&earlier).map_err(|process| format!("{reason}\n{process}"))?;
+
+        let words = finish(stderr, "reading stderr")?;
+        return Err(if words.is_empty() {
+            reason
+        } else {
+            format!("{reason}\n  stderr is {}", quoted(&named(root, &words)))
+        });
+    }
+
+    let status = wait(&mut child)?;
+    refuse_a_process_that_stays(&earlier)?;
+
+    Ok(Finished {
+        status,
+        stdout: Vec::new(),
+        stderr: finish(stderr, "reading stderr")?,
+    })
+}
+
+impl Editor<'_> {
+    fn play(&mut self, steps: &[Step], before: &mut BTreeMap<String, Entry>) -> Result<(), String> {
+        self.greet(steps).map_err(|reason| format!("  starting the editor: {reason}"))?;
+
+        for (number, step) in (1..).zip(steps) {
+            self.step(step, before)
+                .map_err(|reason| format!("  step {number} of editor, {} in {}: {reason}", step.title, step.file))?;
+        }
+
+        self.ask("shutdown", &Value::Null)
+            .and_then(|_| self.notify("exit", &Value::Null))
+            .map_err(|reason| format!("  closing the editor: {reason}"))
+    }
+
+    fn greet(&mut self, steps: &[Step]) -> Result<(), String> {
+        let roots: BTreeSet<&str> = steps.iter().filter_map(|step| step.file.split('/').next()).collect();
+        let roots: Vec<Value> = roots.iter().map(|name| json!({ "uri": self.uri(name), "name": name })).collect();
+        let greeting = json!({
+            "processId": null,
+            "rootUri": null,
+            "capabilities": {
+                "general": { "positionEncodings": ["utf-8"] },
+                "window": { "showDocument": { "support": true } },
+            },
+            "workspaceFolders": roots,
+        });
+
+        let answer = self.ask("initialize", &greeting)?;
+        let encoding = &answer["capabilities"]["positionEncoding"];
+        if encoding != "utf-8" {
+            return Err(format!("the server counts columns in {encoding}, the cases need utf-8"));
+        }
+
+        self.notify("initialized", &json!({}))
+    }
+
+    fn step(&mut self, step: &Step, before: &mut BTreeMap<String, Entry>) -> Result<(), String> {
+        let earlier: BTreeMap<&str, Option<Report>> =
+            self.open.iter().map(|(path, file)| (*path, file.report.clone())).collect();
+
+        let answer = match &step.action {
+            Action::Open => {
+                self.open(step.file)?;
+                Vec::new()
+            }
+            Action::Change(text) => {
+                self.change(step.file, text)?;
+                Vec::new()
+            }
+            Action::Save => {
+                self.save(step.file, before)?;
+                Vec::new()
+            }
+            Action::Complete(line, column) => self.complete(step.file, *line, *column)?,
+            Action::Jump(line, column) => self.jump(step.file, *line, *column)?,
+            Action::Act(name) => self.act(step.file, name)?,
+        };
+
+        if answer != step.answer {
+            return Err(format!(
+                "the answer is{}\n  the case expects{}",
+                listed(&answer),
+                listed(step.answer)
+            ));
+        }
+
+        self.settle(step, &earlier)
+    }
+
+    fn settle(&mut self, step: &Step, earlier: &BTreeMap<&str, Option<Report>>) -> Result<(), String> {
+        let started = Instant::now();
+        let mut quiet_since = started;
+
+        loop {
+            let differences = self.differences(step, earlier);
+            let left = if differences.is_empty() {
+                QUIET.saturating_sub(quiet_since.elapsed())
+            } else {
+                PATIENCE.saturating_sub(started.elapsed())
+            };
+
+            if left.is_zero() {
+                return if differences.is_empty() {
+                    Ok(())
+                } else {
+                    Err(differences.join("\n  "))
+                };
+            }
+
+            if let Some(message) = self.next(left)? {
+                self.accept(&message)?;
+                quiet_since = Instant::now();
+            }
+        }
+    }
+
+    fn differences(&self, step: &Step, earlier: &BTreeMap<&str, Option<Report>>) -> Vec<String> {
+        let mut differences: Vec<String> = self
+            .shown
+            .iter()
+            .map(|shown| format!("the editor shows {shown:?}, and the step does not expect it"))
+            .collect();
+
+        for (path, file) in &self.open {
+            let expected = if *path == step.file {
+                step.findings
+            } else {
+                step.other_findings.iter().find(|(other, _)| other == path).map(|(_, findings)| *findings)
+            };
+            let was = earlier.get(path).and_then(Option::as_ref);
+
+            match (expected, &file.report) {
+                (Some(expected), Some(report))
+                    if report.version == Some(file.version) && report.findings == expected => {}
+                (Some(expected), Some(report)) if report.version == Some(file.version) => {
+                    differences.push(format!(
+                        "the findings of {path} are{}\n  the case expects{}",
+                        listed(&report.findings),
+                        listed(expected)
+                    ));
+                }
+                (Some(expected), _) => differences.push(format!(
+                    "the server sends no findings of {path}\n  the case expects{}",
+                    listed(expected)
+                )),
+                (None, Some(report)) if was != Some(report) => differences.push(format!(
+                    "the server sends new findings of {path}, and the step does not list them{}",
+                    listed(&report.findings)
+                )),
+                (None, _) => {}
+            }
+        }
+
+        differences
+    }
+
+    fn open(&mut self, path: &'static str) -> Result<(), String> {
+        if self.open.contains_key(path) {
+            return Ok(());
+        }
+
+        let text = read(&self.root.join(path).to_string_lossy())?;
+        let document = json!({ "uri": self.uri(path), "languageId": "yaml", "version": 1, "text": text });
+        self.open.insert(
+            path,
+            OpenFile {
+                text,
+                version: 1,
+                report: None,
+            },
+        );
+        self.notify("textDocument/didOpen", &json!({ "textDocument": document }))
+    }
+
+    fn opened(&mut self, path: &str) -> Result<&mut OpenFile, String> {
+        self.open.get_mut(path).ok_or_else(|| format!("no step opened {path}"))
+    }
+
+    fn change(&mut self, path: &str, text: &str) -> Result<(), String> {
+        let text = String::from_utf8_lossy(&placed(self.root, text.as_bytes())).into_owned();
+        let uri = self.uri(path);
+        let file = self.opened(path)?;
+        file.version += 1;
+        file.text.clone_from(&text);
+
+        let document = json!({ "uri": uri, "version": file.version });
+        self.notify(
+            "textDocument/didChange",
+            &json!({ "textDocument": document, "contentChanges": [{ "text": text }] }),
+        )
+    }
+
+    fn save(&mut self, path: &str, before: &mut BTreeMap<String, Entry>) -> Result<(), String> {
+        let text = self.opened(path)?.text.clone();
+        fs::write(self.root.join(path), &text).map_err(|source| format!("writing {path}: {source}"))?;
+
+        if let Some(Entry::File { content, .. }) = before.get_mut(path) {
+            *content = text.into_bytes();
+        }
+
+        self.notify("textDocument/didSave", &json!({ "textDocument": { "uri": self.uri(path) } }))
+    }
+
+    fn complete(&mut self, path: &str, line: usize, column: usize) -> Result<Vec<String>, String> {
+        let place = self.place(path, line, column)?;
+        let answer = self.ask("textDocument/completion", &place)?;
+        let text = &self.opened(path)?.text;
+
+        Ok(entries_of(&answer)
+            .map(|offer| {
+                let edit = &offer["textEdit"];
+                let place = place_in(text, &edit["range"]);
+                let written = edit["newText"].as_str().unwrap_or_default();
+                let description = offer["detail"].as_str().unwrap_or_default();
+                format!("{place} {written:?} {description}").trim_end().to_string()
+            })
+            .collect())
+    }
+
+    fn jump(&mut self, path: &str, line: usize, column: usize) -> Result<Vec<String>, String> {
+        let place = self.place(path, line, column)?;
+        let answer = self.ask("textDocument/definition", &place)?;
+
+        entries_of(&answer).map(|target| self.target(&target["uri"], &target["range"])).collect()
+    }
+
+    fn act(&mut self, path: &str, name: &str) -> Result<Vec<String>, String> {
+        let start = json!({ "line": 0, "character": 0 });
+        let place = json!({
+            "textDocument": { "uri": self.uri(path) },
+            "range": { "start": start, "end": start },
+            "context": { "diagnostics": [] },
+        });
+        let answer = self.ask("textDocument/codeAction", &place)?;
+        let command = |action: &Value| action["command"]["command"].as_str().map(String::from);
+        let Some(action) = entries_of(&answer).find(|action| command(action).as_deref() == Some(name)) else {
+            let offered: Vec<String> = entries_of(&answer).filter_map(command).collect();
+            return Err(format!("the server does not offer this action for the file, it offers{}", listed(&offered)));
+        };
+
+        let command = json!({ "command": name, "arguments": action["command"]["arguments"] });
+        self.ask("workspace/executeCommand", &command)?;
+
+        let started = Instant::now();
+        while self.shown.is_empty() {
+            let Some(message) = self.next(PATIENCE.saturating_sub(started.elapsed()))? else {
+                return Err(format!("the editor shows nothing within {PATIENCE:?}"));
+            };
+            self.accept(&message)?;
+        }
+
+        Ok(std::mem::take(&mut self.shown))
+    }
+
+    fn accept(&mut self, message: &Value) -> Result<(), String> {
+        let params = &message["params"];
+
+        match message["method"].as_str() {
+            Some("textDocument/publishDiagnostics") => self.keep(params),
+            Some("window/showDocument") => {
+                let target = self.target(&params["uri"], &params["selection"])?;
+                self.shown.push(format!("opens {target}"));
+                self.send(&json!({ "id": message["id"], "result": { "success": true } }))
+            }
+            Some("window/showMessage") => {
+                let text = params["message"].as_str().unwrap_or_default();
+                self.shown.push(format!("message {}", named_text(self.root, text)));
+                Ok(())
+            }
+            _ => Err(format!(
+                "the server sends a message that no step expects: {}",
+                named_text(self.root, &message.to_string())
+            )),
+        }
+    }
+
+    fn keep(&mut self, params: &Value) -> Result<(), String> {
+        let path = self.path(&params["uri"])?;
+        let root = self.root;
+        let file = self.opened(&path)?;
+        let findings = entries_of(&params["diagnostics"])
+            .map(|finding| {
+                let place = place_in(&file.text, &finding["range"]);
+                let rule = finding["code"].as_str().unwrap_or_default();
+                let message = finding["message"].as_str().unwrap_or_default();
+                format!("{place} {rule}: {}", named_text(root, message))
+            })
+            .collect();
+
+        file.report = Some(Report {
+            version: params["version"].as_u64(),
+            findings,
+        });
+
+        Ok(())
+    }
+
+    fn place(&mut self, path: &str, line: usize, column: usize) -> Result<Value, String> {
+        let uri = self.uri(path);
+        let text = &self.opened(path)?.text;
+        let written = line_in(text, line - 1).ok_or_else(|| format!("the file has no line {line}"))?;
+        let length = written.chars().count();
+        if column > length + 1 {
+            return Err(format!("line {line} ends before column {column}, its last column is {}", length + 1));
+        }
+
+        let before: usize = written.chars().take(column - 1).map(char::len_utf8).sum();
+        let position = json!({ "line": line - 1, "character": before });
+
+        Ok(json!({ "textDocument": { "uri": uri }, "position": position }))
+    }
+
+    fn target(&self, uri: &Value, range: &Value) -> Result<String, String> {
+        let path = self.path(uri)?;
+        let place = match self.open.get(path.as_str()) {
+            Some(file) => place_in(&file.text, range),
+            None => place_in(&read(&self.root.join(&path).to_string_lossy())?, range),
+        };
+
+        Ok(format!("{path}:{place}"))
+    }
+
+    fn uri(&self, path: &str) -> String {
+        let path = self.root.join(path);
+        let letters = path.as_os_str().as_bytes().iter().map(|byte| {
+            if byte.is_ascii_alphanumeric() || b"/-._~".contains(byte) {
+                char::from(*byte).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        });
+
+        letters.fold("file://".to_string(), |uri, letter| uri + &letter)
+    }
+
+    fn path(&self, uri: &Value) -> Result<String, String> {
+        let path = uri
+            .as_str()
+            .and_then(|uri| decoded(uri.strip_prefix("file://")?))
+            .ok_or_else(|| format!("the server names {uri}, and this is no address of a file"))?;
+        let below = Path::new(&path).strip_prefix(self.root).map(|path| path.to_string_lossy().into_owned());
+
+        Ok(below.unwrap_or(path))
+    }
+
+    fn ask(&mut self, method: &str, params: &Value) -> Result<Value, String> {
+        self.requests += 1;
+        let id = self.requests;
+        self.send(&json!({ "id": id, "method": method, "params": params }))?;
+
+        let started = Instant::now();
+        loop {
+            let Some(mut message) = self.next(PATIENCE.saturating_sub(started.elapsed()))? else {
+                return Err(format!("the server gives no answer to {method} within {PATIENCE:?}"));
+            };
+
+            if message["id"] != id || message.get("method").is_some() {
+                self.accept(&message)?;
+            } else if let Some(error) = message.get("error") {
+                return Err(format!("the server refuses {method}: {}", named_text(self.root, &error.to_string())));
+            } else {
+                return Ok(message["result"].take());
+            }
+        }
+    }
+
+    fn notify(&mut self, method: &str, params: &Value) -> Result<(), String> {
+        self.send(&json!({ "method": method, "params": params }))
+    }
+
+    fn send(&mut self, message: &Value) -> Result<(), String> {
+        let mut message = message.clone();
+        message["jsonrpc"] = "2.0".into();
+        let text = message.to_string();
+
+        write!(self.input, "Content-Length: {}\r\n\r\n{text}", text.len())
+            .and_then(|()| self.input.flush())
+            .map_err(|source| format!("writing to the server: {source}"))
+    }
+
+    fn next(&self, time: Duration) -> Result<Option<Value>, String> {
+        if self.started.elapsed() >= LIMIT {
+            return Err(format!("the run did not end within {LIMIT:?}"));
+        }
+
+        match self.output.recv_timeout(time) {
+            Ok(message) => message.map(Some),
+            Err(RecvTimeoutError::Timeout) => Ok(None),
+            Err(RecvTimeoutError::Disconnected) => Err("the server ended before the last step".to_string()),
+        }
+    }
+}
+
+fn messages_of(output: impl Read + Send + 'static) -> Receiver<Result<Value, String>> {
+    let (sender, messages) = channel();
+
+    thread::spawn(move || {
+        let mut output = BufReader::new(output);
+
+        while let Some(message) = message_of(&mut output).transpose() {
+            let is_last = message.is_err();
+            if sender.send(message).is_err() || is_last {
+                return;
+            }
+        }
+    });
+
+    messages
+}
+
+fn message_of(output: &mut impl BufRead) -> Result<Option<Value>, String> {
+    let mut length = None;
+
+    loop {
+        let mut line = String::new();
+        let read = output.read_line(&mut line).map_err(|source| format!("reading the server: {source}"))?;
+        if read == 0 {
+            return Ok(None);
+        }
+
+        let line = line.trim_end();
+        if line.is_empty() {
+            break;
+        }
+
+        if let Some(number) = line.strip_prefix("Content-Length: ") {
+            length = number.parse().ok();
+        }
+    }
+
+    let length = length.ok_or("the server sends a message without its length")?;
+    let mut text = vec![0; length];
+    output.read_exact(&mut text).map_err(|source| format!("reading the server: {source}"))?;
+
+    serde_json::from_slice(&text)
+        .map(Some)
+        .map_err(|source| format!("the server sends a message that is no JSON: {source}"))
+}
+
+fn entries_of(list: &Value) -> impl Iterator<Item = &Value> {
+    list.as_array().into_iter().flatten()
+}
+
+fn place_in(text: &str, range: &Value) -> String {
+    let (start, end) = (&range["start"], &range["end"]);
+    let column = |position: &Value| {
+        let line = line_in(text, number(&position["line"])).unwrap_or_default();
+        let before = number(&position["character"]);
+        1 + line.char_indices().take_while(|(at, _)| *at < before).count()
+    };
+
+    format!("{}:{}-{}", number(&start["line"]) + 1, column(start), column(end))
+}
+
+fn number(value: &Value) -> usize {
+    value.as_u64().and_then(|number| usize::try_from(number).ok()).unwrap_or_default()
+}
+
+fn line_in(text: &str, index: usize) -> Option<&str> {
+    text.split('\n').nth(index).map(|line| line.trim_end_matches('\r'))
+}
+
+fn decoded(text: &str) -> Option<String> {
+    let mut parts = text.split('%');
+    let mut bytes = parts.next()?.as_bytes().to_vec();
+
+    for part in parts {
+        bytes.push(u8::from_str_radix(part.get(..2)?, 16).ok()?);
+        bytes.extend(part.get(2..)?.bytes());
+    }
+
+    String::from_utf8(bytes).ok()
+}
+
+fn listed(lines: &[impl AsRef<str>]) -> String {
+    if lines.is_empty() {
+        return ": []".to_string();
+    }
+
+    lines.iter().fold(":".to_string(), |text, line| text + "\n    " + line.as_ref())
+}

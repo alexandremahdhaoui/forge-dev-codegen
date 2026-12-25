@@ -4,13 +4,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, {{ if .HasEditor }}BufRead, BufReader, {{ end }}Read, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
+use std::process::{Child, {{ if .HasEditor }}ChildStdin, {{ end }}Command, ExitCode, ExitStatus, Stdio};
+{{- if .HasEditor }}
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+{{- end }}
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+{{- if .HasEditor }}
+
+use serde_json::{json, Value};
+{{- end }}
 {{- if .KeepsRecord }}
 
 use {{ .Crate }}::adapter::run_journal::files_that_differ_from_the_record;
@@ -50,6 +57,9 @@ struct Case {
     exit: i32,
     changed: &'static [(&'static str, Option<&'static [u8]>)],
     modes: &'static [(&'static str, u32)],
+{{- if .HasEditor }}
+    editor: &'static [Step],
+{{- end }}
 }
 
 struct Finished {
@@ -80,6 +90,20 @@ const CASES: &[Case] = &[
         exit: {{ .Exit }},
         changed: &[{{ range $i, $file := .Changed }}{{ if $i }}, {{ end }}({{ quote .Path }}, {{ if .Text }}Some({{ held .Text }}){{ else }}None{{ end }}){{ end }}],
         modes: &[{{ modes .Modes }}],
+{{- if $.HasEditor }}
+        editor: &[
+{{- range .Editor }}
+            Step {
+                title: {{ title . }},
+                file: {{ quote .File }},
+                action: {{ action . }},
+                findings: {{ findings . }},
+                other_findings: {{ otherFindings . }},
+                answer: {{ answer . }},
+            },
+{{- end }}
+        ],
+{{- end }}
     },
 {{- end }}
 ];
@@ -273,11 +297,19 @@ fn play(case: &Case, tool: &Path, root: &Path) -> Result<(), String> {
         put(root, path, text).map_err(|source| format!("  writing {path}: {source}"))?;
     }
 
-    let before = snapshot(root).map_err(|source| format!("  reading the directory of the case: {source}"))?;
+    let {{ if .HasEditor }}mut {{ end }}before = snapshot(root).map_err(|source| format!("  reading the directory of the case: {source}"))?;
 {{- if .KeepsRecord }}
     let differed = files_that_differ(root)?;
 {{- end }}
+{{- if .HasEditor }}
+    let finished = if case.editor.is_empty() {
+        start(case, tool, root)?
+    } else {
+        edit(case, tool, root, &mut before)?
+    };
+{{- else }}
     let finished = start(case, tool, root)?;
+{{- end }}
     let after = snapshot(root).map_err(|source| format!("  reading the directory of the case: {source}"))?;
 
     let mut differences = Vec::new();
@@ -315,6 +347,8 @@ fn files_that_differ(root: &Path) -> Result<Vec<String>, String> {
     files_that_differ_from_the_record(&root.join({{ quote .StateDir }}))
         .map_err(|source| format!("  reading {{ .StateDir }}/written.json: {}", named_text(root, &source.chain())))
 }
+{{- end }}
+{{- if or .KeepsRecord .HasEditor }}
 
 fn named_text(root: &Path, text: &str) -> String {
     String::from_utf8_lossy(&named(root, text.as_bytes())).into_owned()
@@ -339,18 +373,7 @@ fn put(root: &Path, path: &str, text: &[u8]) -> io::Result<()> {
 
 fn start(case: &Case, tool: &Path, root: &Path) -> Result<Finished, String> {
     let earlier = processes()?;
-    let mut child = Command::new(tool)
-        .args(case.run.iter().map(|word| OsString::from_vec(placed(root, word.as_bytes()))))
-        .env_clear()
-        .env("PATH", SEARCH_PATH)
-        .envs(UNDECLARED.iter().map(|name| (name, VALUE_OF_AN_UNDECLARED_VARIABLE)))
-        .envs(PLACES.iter().map(|place| (place.variable, root.join(place.name))))
-        .current_dir(root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|source| format!("  starting {TOOL}: {source}"))?;
+    let mut child = launch(case, tool, root)?;
 
     let stdin = child.stdin.take().map(|stdin| send(stdin, case.stdin));
     let stdout = child.stdout.take().map(receive);
@@ -366,6 +389,24 @@ fn start(case: &Case, tool: &Path, root: &Path) -> Result<Finished, String> {
         stderr: finish(stderr, "reading stderr")?,
     })
 }
+
+fn launch(case: &Case, tool: &Path, root: &Path) -> Result<Child, String> {
+    Command::new(tool)
+        .args(case.run.iter().map(|word| OsString::from_vec(placed(root, word.as_bytes()))))
+        .env_clear()
+        .env("PATH", SEARCH_PATH)
+        .envs(UNDECLARED.iter().map(|name| (name, VALUE_OF_AN_UNDECLARED_VARIABLE)))
+        .envs(PLACES.iter().map(|place| (place.variable, root.join(place.name))))
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|source| format!("  starting {TOOL}: {source}"))
+}
+{{- if .HasEditor }}
+{{ template "editor" }}
+{{- end }}
 
 fn send(mut stdin: impl Write + Send + 'static, text: &'static str) -> JoinHandle<io::Result<()>> {
     thread::spawn(move || match stdin.write_all(text.as_bytes()) {
