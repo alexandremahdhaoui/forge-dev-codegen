@@ -91,7 +91,7 @@ func TestAnEventOrAnActionWithoutACaseIsReportedWithACaseThatClosesTheGap(t *tes
 
 func TestAServerWithoutCasesHasOneGapForEachEventAndEachAction(t *testing.T) {
 	root := menuWith(t, "", "")
-	programtest.Write(t, root, cases, "guests_print:\n  files:\n    menuDir/guests.txt: |\n      Ada\n  run:\n    - guests\n  expect:\n    stdout: |\n      Ada\n")
+	programtest.Write(t, root, cases, "dishes_print:\n  files:\n    archiveDir/june.yaml: |\n      dishes:\n        soup: {}\n  run:\n    - dishes\n  expect:\n    stdout: |\n      june.yaml: soup\nguests_print:\n  files:\n    menuDir/guests.txt: |\n      Ada\n  run:\n    - guests\n  expect:\n    stdout: |\n      Ada\n")
 
 	places := []string{}
 	for _, f := range gapsOf(t, root) {

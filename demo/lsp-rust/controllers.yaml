@@ -13,6 +13,10 @@
 # limitations under the License.
 
 settings:
+  archiveDir:
+    type: string
+    format: directory
+    description: Directory that holds the menus of earlier months
   menuDir:
     type: string
     format: directory
@@ -37,12 +41,25 @@ types:
     line: integer
     column: integer
     endColumn: integer
+  ServedDish:
+    menu: string
+    name: string
   Target:
     path: string
     line: integer
     column: integer
     endColumn: integer
 controllers:
+  Archive:
+    ports:
+      - kind: readTypedDocuments
+        spec:
+          directory: archiveDir
+          schema: Menu
+    methods:
+      listDishes:
+        answer:
+          list: ServedDish
   Menu:
     ports:
       - kind: readFile

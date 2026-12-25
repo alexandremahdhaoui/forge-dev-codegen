@@ -1,0 +1,136 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+- name: each kind of file arrives as its own struct with the path of the file
+  calls:
+    - given:
+        - "mkdir -p directory/deep/below"
+        - "printf 'kind: Profile\\nmetadata:\\n  name: laptop\\n  labels:\\n    place: home\\nrefs:\\n  - name: aliases\\n  - name: paths\\n' > directory/deep/below/laptop.yaml"
+        - "printf 'kind: Resolver\\nmetadata:\\n  name: alias\\nspec:\\n  type: fmt\\n  template: alias %%s\\n' > directory/alias.yml"
+        - "printf 'no YAML' > directory/notes.txt"
+      answers: "alias.yml Resolver(Resolver { kind: \"Resolver\", metadata: Metadata { labels: None, name: \"alias\" }, spec: Fmt(FmtResolver { template: \"alias %s\", type: \"fmt\" }) })\ndeep/below/laptop.yaml Profile(Profile { kind: \"Profile\", metadata: Metadata { labels: Some({\"place\": \"home\"}), name: \"laptop\" }, refs: [Metadata { labels: None, name: \"aliases\" }, Metadata { labels: None, name: \"paths\" }] })"
+- name: a number a truth value and an empty value keep their types
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Server\\nmetadata:\\n  name: web\\nport: 0x1F\\nweight: 2\\nisPublic: true\\nowner:\\nenvironment:\\n  PORT: \"8080\"\\n' > directory/web.yaml"
+      answers: "web.yaml Server(Server { environment: Some({\"PORT\": \"8080\"}), is_public: Some(true), kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: Some(31), weight: Some(2.0) })"
+- name: a number that is no whole number of ten keeps its value
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Server\\nmetadata:\\n  name: web\\nport: 0o17\\nweight: -.inf\\n---\\nkind: Server\\nmetadata:\\n  name: api\\nport: -7\\nweight: 0x10\\n' > directory/web.yaml"
+      answers: "web.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: Some(15), weight: Some(-inf) })\nweb.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"api\" }, owner: None, port: Some(-7), weight: Some(16.0) })"
+- name: a missing directory and an empty directory answer an empty list
+  calls:
+    - answers: ""
+    - given:
+        - "mkdir -p directory/empty"
+      answers: ""
+- name: a wrong key is refused with its line and the right key
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Profile\\nmetadata:\\n  nmae: laptop\\nrefs: []\\n' > directory/laptop.yaml"
+      refuses: "correct these places in the YAML files below SANDBOX/directory and start the command again\nSANDBOX/directory/laptop.yaml:2:1: the key \"name\" is missing, add name\nSANDBOX/directory/laptop.yaml:3:3: the key \"nmae\" is unknown, the keys are labels, name, write name"
+- name: a wrong type is refused with its line and the right form
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Profile\\nmetadata:\\n  name: laptop\\nrefs: aliases\\n' > directory/laptop.yaml"
+      refuses: "SANDBOX/directory/laptop.yaml:4:7: the value aliases is no array, write a list, each entry starts with a dash"
+- name: a number without quotes is refused where a text is expected
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Server\\nmetadata:\\n  name: web\\nenvironment:\\n  PORT: 8080\\n' > directory/web.yaml"
+      refuses: "SANDBOX/directory/web.yaml:5:9: the value 8080 is no string, write a text, in quotes when it looks like a number"
+- name: a whole number that needs more than 64 bits is refused with its line
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Server\\nmetadata:\\n  name: web\\nport: 9223372036854775808\\n' > directory/web.yaml"
+      refuses: "SANDBOX/directory/web.yaml:4:7: the value 9223372036854775808 does not fit into 64 bits, write a number from -9223372036854775808 to 9223372036854775807"
+- name: an unknown kind is refused with the kinds of the schema
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Profil\\nmetadata:\\n  name: laptop\\n' > directory/laptop.yaml"
+      refuses: "SANDBOX/directory/laptop.yaml:1:7: the kind \"Profil\" is unknown, the kinds are Profile, Resolver, Server, write Profile"
+- name: a name that no file defines is refused with the names of all files
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Resolver\\nmetadata:\\n  name: one\\nspec:\\n  type: plain\\n  defines: morning\\n' > directory/one.yaml"
+        - "printf 'kind: Resolver\\nmetadata:\\n  name: two\\nspec:\\n  type: plain\\n  follows: evening\\n' > directory/two.yaml"
+      refuses: "SANDBOX/directory/two.yaml:6:12: the alias \"evening\" is unknown, the aliases are morning"
+    - given:
+        - "printf 'kind: Resolver\\nmetadata:\\n  name: two\\nspec:\\n  type: plain\\n  follows: morning\\n' > directory/two.yaml"
+      answers: "one.yaml Resolver(Resolver { kind: \"Resolver\", metadata: Metadata { labels: None, name: \"one\" }, spec: Plain(PlainResolver { defines: Some(\"morning\"), follows: None, type: \"plain\" }) })\ntwo.yaml Resolver(Resolver { kind: \"Resolver\", metadata: Metadata { labels: None, name: \"two\" }, spec: Plain(PlainResolver { defines: None, follows: Some(\"morning\"), type: \"plain\" }) })"
+- name: a file without any content is refused
+  calls:
+    - given:
+        - "mkdir directory"
+        - "touch directory/empty.yaml"
+      refuses: "SANDBOX/directory/empty.yaml:1:1: the key \"kind\" is missing, add kind"
+- name: a broken file is refused with its line beside the mistakes of the other files
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Profile\\nmetadata: { name: laptop\\nrefs: [ }\\n' > directory/broken.yaml"
+        - "printf 'kind: Profile\\nmetadata:\\n  name: Laptop\\nrefs: []\\n' > directory/laptop.yaml"
+      refuses: "SANDBOX/directory/broken.yaml:3:"
+    - refuses: "SANDBOX/directory/laptop.yaml:3:9: the value \"Laptop\" does not match the pattern ^[a-z][a-z0-9-]*$, write a text that matches the pattern"
+- name: a file in another character encoding is refused with its line
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Profile\\nmetadata:\\n  name: caf\\351\\nrefs: []\\n' > directory/laptop.yaml"
+      refuses: "SANDBOX/directory/laptop.yaml:3:12: the text is not written in UTF-8, save the file in UTF-8"
+- name: a file name in another character encoding is refused
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Profile\\nmetadata:\\n  name: laptop\\nrefs: []\\n' > \"$(printf 'directory/caf\\351.yaml')\""
+      refuses: "directory/caf\\xE9.yaml\" is not written in UTF-8, rename the file and start the command again"
+- name: a symlink that leaves the directory is refused
+  calls:
+    - given:
+        - "mkdir -p directory other"
+        - "printf 'kind: Profile\\nmetadata:\\n  name: laptop\\nrefs: []\\n' > other/laptop.yaml"
+        - "ln -s ../other/laptop.yaml directory/laptop.yaml"
+      refuses: "SANDBOX/directory/laptop.yaml is a symlink, and a file is needed there, move the symlink away and start the command again"
+    - given:
+        - "rm directory/laptop.yaml"
+        - "ln -s ../other directory/deep"
+      refuses: "SANDBOX/directory/deep is a symlink, and a file is needed there, move the symlink away and start the command again"
+- name: a symlink that hides no document is ignored
+  calls:
+    - given:
+        - "mkdir -p directory"
+        - "printf hello > notes.txt"
+        - "ln -s ../notes.txt directory/notes.txt"
+        - "ln -s nowhere directory/broken"
+      answers: ""
+- name: a pipe with the name of a document is refused
+  calls:
+    - given:
+        - "mkdir directory"
+        - "mkfifo directory/laptop.yaml"
+      refuses: "SANDBOX/directory/laptop.yaml is a special file, and a file is needed there, move the special file away and start the command again"
+- name: a file in the place of the directory is refused
+  calls:
+    - given:
+        - "touch directory"
+      refuses: "listing the directory SANDBOX/directory: Not a directory"

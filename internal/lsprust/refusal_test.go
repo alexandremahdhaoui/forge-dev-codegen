@@ -28,13 +28,14 @@ const (
 	cellFile  = "src/driver/lsp/forge-dev.yaml"
 	schemas   = "api/menu.v1.yaml"
 	bodies    = "src/controller/menu_controller.rs"
+	archive   = "src/controller/archive_controller.rs"
 	server    = "driver/lsp"
 )
 
 func copyOfTheDemo(t *testing.T) string {
 	t.Helper()
 
-	root := programtest.CopyFiles(t, demo, "Cargo.toml", "forge.yaml", "forge-dev.yaml", "wiring.yaml", "src/driver/cli/cli.yaml", "src/driver/cli/forge-dev.yaml", callsFile, document, cellFile, schemas, bodies)
+	root := programtest.CopyFiles(t, demo, "Cargo.toml", "forge.yaml", "forge-dev.yaml", "wiring.yaml", "src/driver/cli/cli.yaml", "src/driver/cli/forge-dev.yaml", callsFile, document, cellFile, schemas, bodies, archive)
 	programtest.Change(t, root, "Cargo.toml", "[[example]]\nname = \"cases\"\npath = \"e2e/zz_generated_cases.rs\"\n", "")
 
 	return root
@@ -67,7 +68,7 @@ func TestAWrongSpecIsRefusedByName(t *testing.T) {
 		match = "      match: Menu.isCopy\n"
 		open  = "      openSource:\n        description: Open the source file\n        calls: Menu.sourceOfCopy\n"
 
-		ports  = "controllers:\n  Menu:\n    ports:\n      - kind: readFile\n        spec:\n          directory: menuDir\n"
+		ports  = "controllers:\n  Archive:\n    ports:\n      - kind: readTypedDocuments\n        spec:\n          directory: archiveDir\n          schema: Menu\n    methods:\n      listDishes:\n        answer:\n          list: ServedDish\n  Menu:\n    ports:\n      - kind: readFile\n        spec:\n          directory: menuDir\n"
 		prices = "    methods:\n      checkPrices:\n        input: Document\n"
 		writes = "      - kind: writeFile\n        spec:\n          directory: menuDir\n"
 		login  = "login:\n  adapters:\n    - secret\n"
@@ -102,7 +103,7 @@ func TestAWrongSpecIsRefusedByName(t *testing.T) {
 		"a place without its line":            {callsFile, "  Target:\n    path: string\n    line: integer\n", "  Target:\n    path: string\n", "add these lines below types in controllers.yaml:\n  Target:\n    line: integer"},
 		"a file type with a space":            {document, "fileType: menu-copy", "fileType: menu copy", `documents.copy: fileType is "menu copy", a type of Neovim holds small letters, digits, - and _`},
 		"an unknown event":                    {document, "checkOnSave: Menu", "checkOnSav: Menu", "documents.menu.calls names the unknown event checkOnSav, the events are match, check, checkOnSave, names"},
-		"an unknown controller":               {document, "Menu.checkPrices", "Menus.checkPrices", "documents.menu.calls.checkOnSave: controllers.yaml has no controller Menus, the controllers are Menu"},
+		"an unknown controller":               {document, "Menu.checkPrices", "Menus.checkPrices", "documents.menu.calls.checkOnSave: controllers.yaml has no controller Menus, the controllers are Archive, Menu"},
 		"an unknown method":                   {document, "Menu.checkPrices", "Menu.checkPrizes", "controller Menu has no method checkPrizes, the methods are checkPrices, guests, isCopy, listGuests, sourceOfCopy, warnInCopy"},
 		"a method with the wrong answer":      {document, "Menu.checkPrices", "Menu.guests", "documents.menu.calls.checkOnSave: the type Name has not every field that the editor needs"},
 		"a question with a list as answer":    {document, "match: Menu.isCopy", "match: Menu.guests", "documents.copy.calls.match: Menu.guests answers list of Name, and the event needs the answer boolean"},

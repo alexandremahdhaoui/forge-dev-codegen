@@ -42,6 +42,7 @@ func Cell() portkinds.CommandCell {
 		},
 		Commands: []portkinds.Command{{Name: "sample", Ports: []portkinds.CommandPort{
 			{Kind: "readFile", Settings: home},
+			{Kind: "readTypedDocuments", Settings: map[string]string{"directory": "homeDir", "schema": Schema}},
 			{Kind: "readCronTable", Settings: crontab},
 			{Kind: "writeFile", Settings: home},
 			{Kind: "writeManagedFile", Settings: home},
@@ -69,6 +70,11 @@ func Ports(t testing.TB) portkinds.CommandPorts {
 	ports, err := table.ResolveCommands(portkinds.Rust, Cell())
 	if err != nil {
 		t.Fatalf("resolving the ports: %v", err)
+	}
+
+	ports, err = ports.Described([]byte(Documents))
+	if err != nil {
+		t.Fatalf("reading the schemas of the ports: %v", err)
 	}
 
 	return ports

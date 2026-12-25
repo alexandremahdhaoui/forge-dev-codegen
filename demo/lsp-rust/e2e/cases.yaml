@@ -23,6 +23,50 @@ guests_prints_each_guest_of_the_file:
     stdout: |
       Ada
       Grace
+dishes_prints_each_dish_with_the_file_of_its_menu:
+  files:
+    archiveDir/2025/december.yaml: |
+      dishes:
+        stew:
+          course: main
+          minutes: 90
+        soup: {}
+    archiveDir/june.yml: |
+      dishes:
+        salad: {}
+  run:
+    - dishes
+  expect:
+    stdout: |
+      2025/december.yaml: soup
+      2025/december.yaml: stew
+      june.yml: salad
+dishes_refuses_a_wrong_menu_before_the_controller_runs:
+  files:
+    archiveDir/menu.yaml: |
+      dishes:
+        soup:
+          minuts: 20
+        stew:
+          course: 8080
+  run:
+    - dishes
+  expect:
+    exit: 1
+    stderr: |
+      menu: running dishes: calling read_typed_documents_in_archive_dir: correct these places in the YAML files below {archiveDir} and start the command again
+      {archiveDir}/menu.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
+      {archiveDir}/menu.yaml:5:13: the value 8080 is no string, write a text, in quotes when it looks like a number
+check_names_the_same_places_as_dishes:
+  after: dishes_refuses_a_wrong_menu_before_the_controller_runs
+  run:
+    - check
+    - '{archiveDir}'
+  expect:
+    exit: 1
+    stdout: |
+      {archiveDir}/menu.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
+      {archiveDir}/menu.yaml:5:13: the value 8080 is no string, write a text, in quotes when it looks like a number
 check_joins_the_findings_of_the_schema_and_of_the_tool:
   files:
     menuDir/menu.yaml: |

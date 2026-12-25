@@ -19,6 +19,9 @@ generator: cli-rust-clap (forge-dev-codegen)
 provides:
   tool:
     commands:
+    - calls: Archive.listDishes
+      description: Print each dish of the earlier menus with the file of its menu
+      name: dishes
     - calls: Menu.listGuests
       description: Print the guests of the file guests.txt
       name: guests

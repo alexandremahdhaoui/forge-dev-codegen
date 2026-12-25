@@ -16,6 +16,7 @@ package rustname
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -31,6 +32,12 @@ var keywords = map[string]bool{
 	"self": true, "static": true, "struct": true, "super": true, "trait": true, "true": true, "type": true,
 	"unsafe": true, "use": true, "where": true, "while": true, "async": true, "await": true, "dyn": true,
 }
+
+var typesOfRust = []string{
+	"Arc", "BTreeMap", "Box", "Default", "Err", "From", "None", "Ok", "Option", "Result", "Self", "Some", "String", "ToString", "Vec",
+}
+
+func IsTypeOfRust(name string) bool { return slices.Contains(typesOfRust, name) }
 
 func Snake(s string) string {
 	var b strings.Builder

@@ -111,3 +111,23 @@ func TestAWrongLanguageServerIsRefusedByName(t *testing.T) {
 		}
 	}
 }
+
+func TestAProgramWithoutTheDocumentOfItsTypedDocumentsIsRefused(t *testing.T) {
+	const names = "openapi:\n  specPath: ./api/menu.v1.yaml\n"
+
+	_, err := menuWith(t, [3]string{"forge-dev.yaml", names, ""})
+
+	want := "a port names the schema Menu, and forge-dev.yaml names no OpenAPI document, add openapi.specPath"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("want the refusal %q, got %v", want, err)
+	}
+}
+
+func TestATypeAndASchemaWithOneFileAreRefused(t *testing.T) {
+	_, err := menuWith(t, [3]string{"controllers.yaml", "types:\n", "types:\n  Dish:\n    name: string\n"})
+
+	want := "the type Dish of controllers.yaml and the schema Dish of the OpenAPI document both give the file dish.rs, rename the type"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("want the refusal %q, got %v", want, err)
+	}
+}

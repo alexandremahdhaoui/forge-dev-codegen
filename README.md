@@ -192,6 +192,7 @@ refuses two ports of one command whose lines start with the same words.
 | Kind | `undo` | What the function does |
 |---|---|---|
 | `readFile` | none | reads one file below a directory |
+| `readTypedDocuments` | none | reads every YAML file below a directory, checks each file against a schema and returns Rust structs |
 | `writeFile` | `restore` | writes one file below a directory |
 | `writeManagedFile` | `restore` | writes one file, and refuses a file that somebody else wrote or edited |
 | `removeManagedFile` | `restore` | removes one file that the tool wrote |

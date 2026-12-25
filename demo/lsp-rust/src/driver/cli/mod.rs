@@ -26,6 +26,40 @@ pub use zz_generated_screen as screen;
 
 use zz_generated_screen::{DriverError, Screen};
 
+pub struct DishesDriver {
+    controller: Arc<dyn crate::controller::ArchiveController>,
+    screen: Screen,
+}
+
+impl DishesDriver {
+    pub fn new(
+        controller: Arc<dyn crate::controller::ArchiveController>,
+        screen: Screen,
+    ) -> Self {
+        Self {
+            controller,
+            screen,
+        }
+    }
+
+    pub fn run(&self) -> Result<i32, DriverError> {
+        let answer = self
+            .controller
+            .list_dishes()
+            .map_err(|error| self.screen.error(Some("running dishes"), &error))?;
+
+        let mut lines = String::new();
+
+        for item in &answer {
+            lines += &format!("{}: {}\n", item.menu, item.name);
+        }
+
+        self.screen.print(lines)?;
+
+        Ok(0)
+    }
+}
+
 pub struct GuestsDriver {
     controller: Arc<dyn crate::controller::MenuController>,
     screen: Screen,

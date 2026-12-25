@@ -59,6 +59,7 @@ type Options struct {
 	SrcDir  string
 	Cells   []string
 	Wiring  []byte
+	OpenAPI []byte
 }
 
 type File struct {
@@ -223,7 +224,7 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 		return nil, err
 	}
 
-	functions, err := spec.Functions(wiring.Binary)
+	functions, err := functionsOf(spec, wiring.Binary, opts.OpenAPI)
 	if err != nil {
 		return nil, err
 	}
@@ -274,6 +275,28 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 	sort.Slice(w.files, func(i, j int) bool { return w.files[i].Path < w.files[j].Path })
 
 	return w.files, nil
+}
+
+func functionsOf(spec controllers.Spec, program string, openAPI []byte) (portkinds.CommandPorts, error) {
+	functions, err := spec.Functions(program)
+	if err != nil {
+		return portkinds.CommandPorts{}, err
+	}
+
+	functions, err = functions.Described(openAPI)
+	if err != nil {
+		return portkinds.CommandPorts{}, err
+	}
+
+	for _, schema := range functions.DocumentTypes() {
+		for _, declared := range spec.Types {
+			if declared.Snake == schema.Snake {
+				return portkinds.CommandPorts{}, fmt.Errorf("the type %s of %s and the schema %s of the OpenAPI document both give the file %s.rs, rename the type", declared.Name, controllers.File, schema.Name, schema.Snake)
+			}
+		}
+	}
+
+	return functions, nil
 }
 
 func (w *writer) addRoot(p plan, cells cells) error {

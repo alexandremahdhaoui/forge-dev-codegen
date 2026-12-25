@@ -18,6 +18,14 @@ components:
   schemas:
     Spec:
       properties:
+        archiveDir:
+          description: Directory that holds the menus of earlier months
+          minLength: 1
+          type: string
+          x-commands:
+          - dishes
+          x-env: MENU_ARCHIVE_DIR
+          x-general: true
         configFile:
           default: '{homeDir}/.config/menu/config.yaml'
           description: File that holds values for the parameters
@@ -61,11 +69,13 @@ components:
           - check
           x-env: MENU_PROJECT_DIR
       required:
+      - archiveDir
       - homeDir
       - menuDir
       - projectDir
       type: object
       x-commands:
+      - dishes
       - guests
       - lsp
       - check

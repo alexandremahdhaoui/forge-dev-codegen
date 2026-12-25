@@ -21,6 +21,9 @@
     clippy::disallowed_macros
 )]
 
+pub mod zz_generated_archive_controller;
+#[cfg(feature = "layer-controller")]
+pub mod zz_generated_archive_controller_impl;
 pub mod zz_generated_controller_error;
 pub mod zz_generated_menu_controller;
 #[cfg(feature = "layer-controller")]
@@ -29,7 +32,15 @@ pub mod zz_generated_menu_controller_impl;
 pub mod zz_generated_port_errors;
 
 #[cfg(feature = "layer-controller")]
+mod archive_controller;
+
+#[cfg(feature = "layer-controller")]
 mod menu_controller;
+
+pub use zz_generated_archive_controller::{ArchiveController};
+
+#[cfg(feature = "layer-controller")]
+pub use zz_generated_archive_controller_impl::{ArchiveControllerImpl, ArchiveControllerPorts};
 
 pub use zz_generated_controller_error::{ControllerError, ErrorKind, PortError};
 

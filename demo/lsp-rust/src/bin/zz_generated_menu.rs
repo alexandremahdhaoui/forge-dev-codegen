@@ -26,8 +26,11 @@ use anyhow::{bail, Context};
 
 use menu::driver::cli as tool;
 use menu::driver::cli::program::{Argument, Command, Flag, Program};
+use menu::adapter::archive_reads_system::ArchiveReadsSystem;
 use menu::adapter::menu_reads_system::MenuReadsSystem;
+use menu::controller::{ArchiveController, ArchiveControllerImpl, ArchiveControllerPorts};
 use menu::controller::{MenuController, MenuControllerImpl, MenuControllerPorts};
+use menu::types::archive_ports::ArchiveSettings;
 use menu::types::menu_ports::MenuSettings;
 
 static PROGRAM: Program = Program {
@@ -35,6 +38,13 @@ static PROGRAM: Program = Program {
     version: env!("CARGO_PKG_VERSION"),
     about: "Check the dishes and the weeks of a menu",
     flags: &[
+        Flag {
+            name: "archive-dir",
+            value: "DIRECTORY",
+            switch: false,
+            secret: false,
+            help: "Directory that holds the menus of earlier months [env: MENU_ARCHIVE_DIR] [required by the commands that use it]",
+        },
         Flag {
             name: "config-file",
             value: "FILE",
@@ -58,6 +68,15 @@ static PROGRAM: Program = Program {
         },
     ],
     commands: &[
+        Command {
+            name: "dishes",
+            about: "Print each dish of the earlier menus with the file of its menu",
+            arguments: &[
+            ],
+            flags: &[
+            ],
+            asks: false,
+        },
         Command {
             name: "guests",
             about: "Print the guests of the file guests.txt",
@@ -136,11 +155,28 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 
 fn run(command: &str, arguments: &[String]) -> anyhow::Result<i32> {
     match command {
+        "dishes" => run_dishes(arguments),
         "guests" => run_guests(arguments),
         "lsp" => run_lsp(arguments),
         "check" => run_check(arguments),
         other => bail!("running {other:?}: menu has no such command"),
     }
+}
+
+fn run_dishes(arguments: &[String]) -> anyhow::Result<i32> {
+    let config = menu::config::MenuDishesConfig::load(arguments).context("loading the configuration")?;
+
+    let archive_settings = ArchiveSettings {
+        archive_dir: directory("archiveDir", &config.archive_dir)?,
+    };
+    let archive_controller: Arc<dyn ArchiveController + Send + Sync> =
+        Arc::new(ArchiveControllerImpl::new(ArchiveControllerPorts {
+            reads: Arc::new(ArchiveReadsSystem::new(archive_settings)),
+        }));
+
+    let screen = tool::screen::Screen::new(None);
+
+    Ok(tool::DishesDriver::new(archive_controller, screen).run()?)
 }
 
 fn run_guests(arguments: &[String]) -> anyhow::Result<i32> {

@@ -208,6 +208,8 @@ where
 #[derive(Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct MenuFile {
+    #[serde(rename = "archiveDir", deserialize_with = "present")]
+    archive_dir: Option<String>,
     #[serde(rename = "handles", deserialize_with = "present")]
     handles: Option<String>,
     #[serde(rename = "menuDir", deserialize_with = "present")]
@@ -255,6 +257,10 @@ impl MenuFile {
         let file: Self =
             serde_saphyr::from_str_with_options(&text, options).map_err(refuse_text)?;
 
+        if file.archive_dir.as_ref().is_some_and(String::is_empty) {
+            return Err(refuse("entry \"archiveDir\": the value is empty".to_string()));
+        }
+
         if file.handles.as_ref().is_some_and(String::is_empty) {
             return Err(refuse("entry \"handles\": the value is empty".to_string()));
         }
@@ -271,17 +277,18 @@ impl MenuFile {
     }
 }
 
-/// Config for the command guests of menu.
+/// Config for the command dishes of menu.
 #[derive(Debug, Clone, PartialEq)]
-pub struct MenuGuestsConfig {
-    /// Directory that holds the file guests.txt
-    pub menu_dir: String,
+pub struct MenuDishesConfig {
+    /// Directory that holds the menus of earlier months
+    pub archive_dir: String,
 }
 
-impl MenuGuestsConfig {
+impl MenuDishesConfig {
     /// Resolve config from flags then env then the config file then defaults.
     pub fn load(args: &[String]) -> Result<Self, ConfigError> {
         let mut known: HashMap<&str, bool> = HashMap::new();
+        known.insert("archive-dir", false);
         known.insert("config-file", false);
         known.insert("home-dir", false);
         known.insert("menu-dir", false);
@@ -306,6 +313,90 @@ impl MenuGuestsConfig {
         let named = raw_config_file.is_some();
         let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/menu/config.yaml"].concat() });
         let file = MenuFile::read(&raw_config_file, named)?;
+        let from_archive_dir = Source {
+            key: "archiveDir",
+            flag: "archive-dir",
+            variable: "MENU_ARCHIVE_DIR",
+            argument: false,
+        };
+        let raw_archive_dir: Option<String> = from_archive_dir.read_filled(&flags)?
+            .or_else(|| file.archive_dir.clone());
+        let raw_archive_dir = match raw_archive_dir {
+            Some(v) => v,
+            None => return Err(ConfigError::MissingRequired("archiveDir: set it with --archive-dir, MENU_ARCHIVE_DIR or the config file".to_string())),
+        };
+        let from_menu_dir = Source {
+            key: "menuDir",
+            flag: "menu-dir",
+            variable: "MENU_MENU_DIR",
+            argument: false,
+        };
+        from_menu_dir.read(&flags)?;
+
+        Ok(Self {
+            archive_dir: raw_archive_dir,
+        })
+    }
+
+    /// Render the resolved config in the canonical cross language form.
+    pub fn json(&self) -> String {
+        let mut pairs: Vec<String> = Vec::new();
+        pairs.push(format!("{}:\"{}\"", "\"archiveDir\"", json_escape(&self.archive_dir)));
+        pairs.sort();
+
+        // Built by hand rather than with format! so the generator never has to
+        // escape braces through a Go template.
+        let mut out = String::from("{");
+        out.push_str(&pairs.join(","));
+        out.push('}');
+
+        out
+    }
+}
+
+/// Config for the command guests of menu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MenuGuestsConfig {
+    /// Directory that holds the file guests.txt
+    pub menu_dir: String,
+}
+
+impl MenuGuestsConfig {
+    /// Resolve config from flags then env then the config file then defaults.
+    pub fn load(args: &[String]) -> Result<Self, ConfigError> {
+        let mut known: HashMap<&str, bool> = HashMap::new();
+        known.insert("archive-dir", false);
+        known.insert("config-file", false);
+        known.insert("home-dir", false);
+        known.insert("menu-dir", false);
+
+        let flags = parse_flags(args, &known)?;
+
+        let from_home_dir = Source {
+            key: "homeDir",
+            flag: "home-dir",
+            variable: "HOME",
+            argument: false,
+        };
+        let raw_home_dir: Option<String> = from_home_dir.read(&flags)?;
+        let raw_home_dir = raw_home_dir.unwrap_or_default();
+        let from_config_file = Source {
+            key: "configFile",
+            flag: "config-file",
+            variable: "MENU_CONFIG_FILE",
+            argument: false,
+        };
+        let raw_config_file: Option<String> = from_config_file.read_filled(&flags)?;
+        let named = raw_config_file.is_some();
+        let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/menu/config.yaml"].concat() });
+        let file = MenuFile::read(&raw_config_file, named)?;
+        let from_archive_dir = Source {
+            key: "archiveDir",
+            flag: "archive-dir",
+            variable: "MENU_ARCHIVE_DIR",
+            argument: false,
+        };
+        from_archive_dir.read(&flags)?;
         let from_menu_dir = Source {
             key: "menuDir",
             flag: "menu-dir",
@@ -353,6 +444,7 @@ impl MenuLspConfig {
     /// Resolve config from flags then env then the config file then defaults.
     pub fn load(args: &[String]) -> Result<Self, ConfigError> {
         let mut known: HashMap<&str, bool> = HashMap::new();
+        known.insert("archive-dir", false);
         known.insert("config-file", false);
         known.insert("handles", false);
         known.insert("home-dir", false);
@@ -378,6 +470,13 @@ impl MenuLspConfig {
         let named = raw_config_file.is_some();
         let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/menu/config.yaml"].concat() });
         let file = MenuFile::read(&raw_config_file, named)?;
+        let from_archive_dir = Source {
+            key: "archiveDir",
+            flag: "archive-dir",
+            variable: "MENU_ARCHIVE_DIR",
+            argument: false,
+        };
+        from_archive_dir.read(&flags)?;
         let from_handles = Source {
             key: "handles",
             flag: "handles",
@@ -439,6 +538,7 @@ impl MenuCheckConfig {
     /// Resolve config from flags then env then the config file then defaults.
     pub fn load(args: &[String]) -> Result<Self, ConfigError> {
         let mut known: HashMap<&str, bool> = HashMap::new();
+        known.insert("archive-dir", false);
         known.insert("config-file", false);
         known.insert("home-dir", false);
         known.insert("menu-dir", false);
@@ -464,6 +564,13 @@ impl MenuCheckConfig {
         let named = raw_config_file.is_some();
         let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/menu/config.yaml"].concat() });
         let file = MenuFile::read(&raw_config_file, named)?;
+        let from_archive_dir = Source {
+            key: "archiveDir",
+            flag: "archive-dir",
+            variable: "MENU_ARCHIVE_DIR",
+            argument: false,
+        };
+        from_archive_dir.read(&flags)?;
         let from_menu_dir = Source {
             key: "menuDir",
             flag: "menu-dir",

@@ -75,6 +75,10 @@ struct Finished {
 
 const PLACES: &[Place] = &[
     Place {
+        name: "archiveDir",
+        variable: "MENU_ARCHIVE_DIR",
+    },
+    Place {
         name: "homeDir",
         variable: "HOME",
     },
@@ -94,6 +98,48 @@ const CASES: &[Case] = &[
         stdout: "Ada\nGrace\n",
         stderr: "",
         exit: 0,
+        changed: &[],
+        modes: &[],
+        editor: &[
+        ],
+    },
+    Case {
+        name: "dishes_prints_each_dish_with_the_file_of_its_menu",
+        after: None,
+        files: &[("archiveDir/2025/december.yaml", b"dishes:\n  stew:\n    course: main\n    minutes: 90\n  soup: {}\n"), ("archiveDir/june.yml", b"dishes:\n  salad: {}\n")],
+        run: &["dishes"],
+        stdin: "",
+        stdout: "2025/december.yaml: soup\n2025/december.yaml: stew\njune.yml: salad\n",
+        stderr: "",
+        exit: 0,
+        changed: &[],
+        modes: &[],
+        editor: &[
+        ],
+    },
+    Case {
+        name: "dishes_refuses_a_wrong_menu_before_the_controller_runs",
+        after: None,
+        files: &[("archiveDir/menu.yaml", b"dishes:\n  soup:\n    minuts: 20\n  stew:\n    course: 8080\n")],
+        run: &["dishes"],
+        stdin: "",
+        stdout: "",
+        stderr: "menu: running dishes: calling read_typed_documents_in_archive_dir: correct these places in the YAML files below {archiveDir} and start the command again\n{archiveDir}/menu.yaml:3:5: the key \"minuts\" is unknown, the keys are course, hot, minutes, write minutes\n{archiveDir}/menu.yaml:5:13: the value 8080 is no string, write a text, in quotes when it looks like a number\n",
+        exit: 1,
+        changed: &[],
+        modes: &[],
+        editor: &[
+        ],
+    },
+    Case {
+        name: "check_names_the_same_places_as_dishes",
+        after: Some("dishes_refuses_a_wrong_menu_before_the_controller_runs"),
+        files: &[],
+        run: &["check", "{archiveDir}"],
+        stdin: "",
+        stdout: "{archiveDir}/menu.yaml:3:5: the key \"minuts\" is unknown, the keys are course, hot, minutes, write minutes\n{archiveDir}/menu.yaml:5:13: the value 8080 is no string, write a text, in quotes when it looks like a number\n",
+        stderr: "",
+        exit: 1,
         changed: &[],
         modes: &[],
         editor: &[
