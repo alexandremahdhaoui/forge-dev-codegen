@@ -404,7 +404,8 @@ impl HttpDriver {
 async fn create_memo(State(state): State<HttpState>, body: Result<Json<serde_json::Value>, JsonRejection>) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
     let _place = state.places.acquire().await.map_err(|closed| internal_error(&closed))?;
     let body: MemoWire = read_body(body, &Shape::Object(&MEMO_BODY), StatusCode::BAD_REQUEST)?;
-    let answer = state.memo_controller.create(crate::types::memo::Memo { id: body.id, text: body.text }).map_err(|error| rejection_of(error, StatusCode::BAD_REQUEST))?;
+    let input = crate::types::memo::Memo { id: body.id, text: body.text };
+    let answer = tokio::task::block_in_place(|| state.memo_controller.create(input)).map_err(|error| rejection_of(error, StatusCode::BAD_REQUEST))?;
 
     Ok((StatusCode::CREATED, Json(answer.into())))
 }

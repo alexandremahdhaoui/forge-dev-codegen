@@ -314,6 +314,19 @@ The number of waiting requests has no limit of its own. Only the limit of open
 files of the process ends the growth, because each request has its own
 connection.
 
+The program keeps every event in memory until the client of the stream reads it.
+A client that opens a stream and never reads makes the program use more memory
+with each event, and no limit stops this growth.
+
+The server never closes a connection by itself, also when the client sends
+nothing. When such connections use up the limit of open files, the server
+accepts no new connection, and the health checks do not answer either.
+
+A method can wait for a database or for another server without stopping other
+requests, because the driver runs it with `tokio::task::block_in_place`. This
+function panics in a runtime with one thread. A test that starts the driver
+needs `#[tokio::test(flavor = "multi_thread")]`.
+
 ## Client
 
 The file `src/adapter/identity_client/forge-dev.yaml` makes a client for the

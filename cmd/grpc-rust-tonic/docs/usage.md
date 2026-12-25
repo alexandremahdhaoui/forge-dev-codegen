@@ -95,7 +95,9 @@ the text `internal error`, and the driver prints the whole cause to stderr.
 A program runs at most 256 methods at the same time. All its REST and gRPC servers
 share this limit, and more calls wait. One connection can have at most 256 open
 calls, and the client holds back the others. The guide of rest-rust describes the
-limit and what happens when a server behind the program never answers.
+limit and what happens when a server behind the program never answers. A test that
+starts the driver needs `#[tokio::test(flavor = "multi_thread")]`, because the
+driver runs each method with `tokio::task::block_in_place`.
 
 ## Client
 

@@ -202,7 +202,12 @@ func (c cell) route(v *driverView, op restapi.Operation, call wire.BoundCall, co
 		return routeView{}, err
 	}
 
-	called := fmt.Sprintf("state.%s.%s(%s).map_err(|error| rejection_of(error, %s))?;",
+	if last := len(arguments) - 1; last >= 0 && arguments[last] != "subject" {
+		route.Lines = append(route.Lines, "let input = "+arguments[last]+";")
+		arguments[last] = "input"
+	}
+
+	called := fmt.Sprintf("tokio::task::block_in_place(|| state.%s.%s(%s)).map_err(|error| rejection_of(error, %s))?;",
 		rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, strings.Join(arguments, ", "), invalid)
 
 	if op.Response == "" {
@@ -794,9 +799,7 @@ fn authenticate(state: &HttpState, headers: &HeaderMap) -> Result<Subject, Rejec
         )
     })?;
 
-    state
-        .authentication_controller
-        .authenticate(ticket)
+    tokio::task::block_in_place(|| state.authentication_controller.authenticate(ticket))
         .map_err(|error| rejection_of(error, StatusCode::UNAUTHORIZED))
 }
 

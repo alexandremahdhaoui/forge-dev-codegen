@@ -3,7 +3,7 @@
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::extract::{Path, State};
 use axum::routing::get;
@@ -12,11 +12,15 @@ use players::adapter::note_event_memory_feed::{NoteEventMemoryFeed, NoteEventMem
 use players::adapter::note_memory::{NoteMemoryStore, NoteMemoryStoreConfig};
 use players::adapter::places_client::{PlacesRestClient, PlacesRestClientConfig};
 use players::controller::{
-    AuthenticationControllerImpl, AuthenticationControllerPorts, NoteControllerPorts, NoteControllerWithPorts,
-    PlayerControllerPorts, PlayerControllerWithPorts, SlipControllerPorts, SlipControllerWithPorts,
+    AuthenticationControllerImpl, AuthenticationControllerPorts, ControllerError, NoteControllerPorts,
+    NoteControllerWithPorts, PlayerControllerPorts, PlayerControllerWithPorts, SlipController, SlipControllerPorts,
+    SlipControllerWithPorts,
 };
 use players::driver::{players as players_driver, rest as notes_driver};
 use players::port::ticket_verifier::{TicketVerifier, TicketVerifierError};
+use players::types::echo_slip::EchoSlip;
+use players::types::place::Place;
+use players::types::slip::Slip;
 use players::types::subject::Subject;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -78,12 +82,32 @@ async fn players(behind: &Behind) -> String {
     let places_client = PlacesRestClient::new(PlacesRestClientConfig {
         base_url: slow_server(behind.clone()).await,
     });
+
+    players_with(Arc::new(SlipControllerWithPorts::new(SlipControllerPorts {
+        places_client: Arc::new(places_client),
+    })))
+    .await
+}
+
+struct SleepingSlips;
+
+impl SlipController for SleepingSlips {
+    fn echo(&self, _: EchoSlip) -> Result<Slip, ControllerError> {
+        unreachable!("no test sends a slip")
+    }
+
+    fn find_place(&self, input: Place) -> Result<Place, ControllerError> {
+        std::thread::sleep(PAUSE);
+
+        Ok(input)
+    }
+}
+
+async fn players_with(slips: Arc<dyn SlipController>) -> String {
     let mut driver = players_driver::HttpDriver::new(
         players_driver::HttpDriverConfig::default(),
         Arc::new(PlayerControllerWithPorts::new(PlayerControllerPorts {})),
-        Arc::new(SlipControllerWithPorts::new(SlipControllerPorts {
-            places_client: Arc::new(places_client),
-        })),
+        slips,
     );
     driver.bind().await.unwrap();
 
@@ -94,21 +118,25 @@ async fn players(behind: &Behind) -> String {
     address
 }
 
-struct Everybody;
+struct Everybody {
+    pause: Duration,
+}
 
 impl TicketVerifier for Everybody {
     fn verify(&self, ticket: &str) -> Result<Subject, TicketVerifierError> {
+        std::thread::sleep(self.pause);
+
         Ok(Subject { id: ticket.to_string() })
     }
 }
 
-async fn notes() -> String {
+async fn notes(pause: Duration) -> String {
     let feed = Arc::new(NoteEventMemoryFeed::new(NoteEventMemoryFeedConfig::default()));
     let store = NoteMemoryStore::new(NoteMemoryStoreConfig { capacity: 8 }, &Default::default(), feed.clone()).unwrap();
     let mut driver = notes_driver::HttpDriver::new(
         notes_driver::HttpDriverConfig::default(),
         Arc::new(AuthenticationControllerImpl::new(AuthenticationControllerPorts {
-            ticket_verifier: Arc::new(Everybody),
+            ticket_verifier: Arc::new(Everybody { pause }),
         })),
         Arc::new(NoteControllerWithPorts::new(NoteControllerPorts {
             note_event_subscribe: feed,
@@ -187,10 +215,45 @@ async fn a_waiting_request_ends_when_its_client_leaves() {
     assert_eq!(behind.left.load(Ordering::SeqCst), 0);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_method_or_a_login_that_waits_on_each_worker_thread_does_not_stop_another_request() {
+    let slips = players_with(Arc::new(SleepingSlips)).await;
+    let notes = notes(PAUSE).await;
+
+    for (address, slow, answer) in [
+        (slips, "/places/a", "HTTP/1.1 200"),
+        (notes, "/authors/bob/notes/stream", "HTTP/1.1 200"),
+    ] {
+        let waiting: Vec<_> = (0..8)
+            .map(|_| {
+                let address = address.clone();
+                on_its_own_runtime(async move {
+                    let mut start = [0; 12];
+                    sent(&address, slow).await.read_exact(&mut start).await.unwrap();
+
+                    String::from_utf8(start.to_vec()).unwrap()
+                })
+            })
+            .collect();
+
+        std::thread::sleep(Duration::from_millis(500));
+
+        let asked = Instant::now();
+        let other = on_its_own_runtime(async move { status(&address, "/unknown").await });
+
+        assert_eq!(other.await.unwrap(), "HTTP/1.1 404");
+        assert!(asked.elapsed() < Duration::from_secs(1), "{slow}: {:?}", asked.elapsed());
+
+        for start in waiting {
+            assert_eq!(start.await.unwrap(), answer);
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn open_streams_do_not_stop_a_request() {
     let behind = Behind::default();
-    let (players, notes) = (players(&behind).await, notes().await);
+    let (players, notes) = (players(&behind).await, notes(Duration::ZERO).await);
     let mut streams = Vec::new();
 
     for _ in 0..STREAMS {

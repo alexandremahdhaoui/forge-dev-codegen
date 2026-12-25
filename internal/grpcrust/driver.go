@@ -140,7 +140,12 @@ func (c cell) handler(r Rpc, call wire.BoundCall, converter *wire.Converter) (rp
 		return rpcView{}, err
 	}
 
-	called := fmt.Sprintf("self.%s.%s(%s).map_err(status_of)?;", rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, argument)
+	if argument != "" {
+		handler.Lines = append(handler.Lines, "let input = "+argument+";")
+		argument = "input"
+	}
+
+	called := fmt.Sprintf("tokio::task::block_in_place(|| self.%s.%s(%s)).map_err(status_of)?;", rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, argument)
 
 	if len(reply.Fields) == 0 {
 		handler.Lines = append(handler.Lines, called)
