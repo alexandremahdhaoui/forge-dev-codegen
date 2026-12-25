@@ -206,8 +206,9 @@ commands:
 `selectedBy` names the argument that selects the items of a list. When a person
 types exactly one value for this argument, `json` and `yaml` show one object
 without a list around the object. No value or several values always give a list,
-also when the list holds one item. A script therefore knows the form before the
-command runs.
+also when the list holds one item. A value from the environment variable or from
+the config file counts like a typed value. A script therefore knows the form
+before the command runs, as long as nobody sets the argument in these two places.
 
 ```yaml
 commands:
@@ -224,8 +225,11 @@ commands:
         - table
 ```
 
-- The argument of `selectedBy` has the type `array`, and the method answers a
-  list. The generator refuses every other argument and every other answer.
+- The argument of `selectedBy` has the type `array` and an empty default, and the
+  method answers a list. The generator refuses every other argument and every
+  other answer.
+- The format `table` reads every column, and the format `name` reads only the
+  column `NAME`. The generator refuses a column that no listed format reads.
 - One typed value with no item or with several items in the answer ends the
   command with exit code 1. The message names the argument and the number of
   items. A controller can refuse an unknown name earlier with an own message.

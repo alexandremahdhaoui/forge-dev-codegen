@@ -271,6 +271,7 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 	}
 
 	mistakes = append(mistakes, c.bind(program, d.Formatting), c.refuseAWrongPromise())
+	mistakes = append(mistakes, s.checkDefaultOfTheSelection(c))
 
 	return c, errors.Join(mistakes...)
 }

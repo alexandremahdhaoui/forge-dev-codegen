@@ -39,7 +39,7 @@ types:
   Person:
     name: string
   Wanted:
-    names:
+    cardNames:
       list: string
   Seat:
     row: integer

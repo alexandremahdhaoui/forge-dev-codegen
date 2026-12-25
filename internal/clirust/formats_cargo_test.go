@@ -174,8 +174,14 @@ func TestACommandPrintsItsAnswerInTheFormatThatTheUserChooses(t *testing.T) {
 
 		for name, count := range map[string]string{"bob": "2", "nobody": "0"} {
 			party.run(t, "", "cards", name, "-o", "json").check(t, 1, "",
-				"party: running cards: one value in names selects one item, and the answer holds "+count+"\n")
+				"party: running cards: one value in cardNames selects one item, and the answer holds "+count+"\n")
 		}
+	})
+
+	t.Run("a value of the variable selects like a typed value", func(t *testing.T) {
+		party.env = []string{"PARTY_CARD_NAMES=eve"}
+		party.run(t, "", "cards", "-o", "yaml").check(t, 0, "person:\n  name: eve\n", "")
+		party.env = nil
 	})
 
 	t.Run("the format name prints the place of the column NAME", func(t *testing.T) {

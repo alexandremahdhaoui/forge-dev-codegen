@@ -80,7 +80,7 @@ impl {{ .Pascal }}Driver {
         self.screen.warn(self.state.warning());
 {{ end }}
 {{- if .SelectedBy }}
-        let is_one_item = input.{{ .SelectedBy }}.len() == 1;
+        let is_one_item = input.{{ .SelectedBy.Ident }}.len() == 1;
 {{ end }}
         {{ if or .Print .Formats }}let answer = {{ end }}self
             .controller
@@ -90,7 +90,7 @@ impl {{ .Pascal }}Driver {
 {{- if .SelectedBy }}
         let data = if is_one_item {
             let [only] = <[_; 1]>::try_from(answer).map_err(|others| {
-                let mistake = std::io::Error::other(format!("one value in {{ .SelectedBy }} selects one item, and the answer holds {}", others.len()));
+                let mistake = std::io::Error::other(format!("one value in {{ .SelectedBy.Name }} selects one item, and the answer holds {}", others.len()));
 
                 self.screen.error(Some("running {{ .Name }}"), &mistake)
             })?;

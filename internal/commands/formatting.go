@@ -130,6 +130,20 @@ func (c *Command) checkSelection(f cellmanifest.Formatting, program controllers.
 	}
 }
 
+func (s *spec) checkDefaultOfTheSelection(c Command) error {
+	if c.Formatting == nil {
+		return nil
+	}
+
+	if values, _ := s.Properties[c.Formatting.SelectedBy]["default"].([]any); len(values) > 0 {
+		wrong := fmt.Errorf("selectedBy names %q, and the default of this argument holds a value, so a run without a typed value would not give every object, write default: []", c.Formatting.SelectedBy)
+
+		return refusal.At(wrong, formattingKey, "selectedBy")
+	}
+
+	return nil
+}
+
 func listOrNone(names []string) string {
 	if len(names) == 0 {
 		return "none"
@@ -185,11 +199,9 @@ func readFormatting(raw json.RawMessage) (cellmanifest.Formatting, error) {
 }
 
 func checkColumns(f cellmanifest.Formatting) error {
-	if len(f.Columns) > 0 && !slices.Contains(f.Formats, cellmanifest.FormatTable) {
-		return refusal.At(errors.New("formatting carries columns, and formats does not list table, which is the only format with columns"), "columns")
-	}
-
 	for i, column := range f.Columns {
+		isRead := slices.Contains(f.Formats, cellmanifest.FormatTable) || (slices.Contains(f.Formats, cellmanifest.FormatName) && column == f.ColumnOfTheName())
+
 		switch {
 		case column.Name == "":
 			return refusal.At(fmt.Errorf("column %d has no name, write the title of the column below name, such as name: NAME", i+1), "columns", i)
@@ -199,6 +211,8 @@ func checkColumns(f cellmanifest.Formatting) error {
 			return refusal.At(fmt.Errorf("two columns have the title %q", column.Name), "columns", i, "name")
 		case column.Value == "":
 			return refusal.At(fmt.Errorf("the column %s has no value, write the place of the value below value, such as value: metadata.name", column.Name), "columns", i)
+		case !isRead:
+			return refusal.At(fmt.Errorf("no format reads the column %s, table reads every column and name reads the column %s, add one of them to formats or remove the column", column.Name, f.ColumnOfTheName().Name), "columns", i)
 		}
 	}
 

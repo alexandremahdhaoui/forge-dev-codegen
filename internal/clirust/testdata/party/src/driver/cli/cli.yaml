@@ -7,7 +7,7 @@ parameters:
       - endless
     default: some
     description: Guests that come
-  names:
+  cardNames:
     type: array
     items:
       type: string
@@ -34,11 +34,11 @@ commands:
   cards:
     description: Print the cards with these names, without a name every card
     arguments:
-      - names
+      - cardNames
     calls: Party.cards
     formatting:
       default: table
-      selectedBy: names
+      selectedBy: cardNames
       formats:
         - json
         - name

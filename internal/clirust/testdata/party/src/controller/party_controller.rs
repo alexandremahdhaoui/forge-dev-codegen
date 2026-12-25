@@ -27,7 +27,7 @@ impl PartyController for PartyControllerImpl {
     }
 
     fn cards(&self, input: Wanted) -> Result<Vec<Card>, ControllerError> {
-        let is_wanted = |name: &&str| input.names.is_empty() || input.names.iter().any(|other| other == name);
+        let is_wanted = |name: &&str| input.card_names.is_empty() || input.card_names.iter().any(|other| other == name);
         let card = |name: &str| Card {
             person: Person {
                 name: name.to_string(),

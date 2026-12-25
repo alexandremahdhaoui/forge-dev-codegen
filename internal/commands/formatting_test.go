@@ -186,6 +186,11 @@ func TestAWrongSelectionAndAWrongPlaceOfTheNameAreRefusedByName(t *testing.T) {
 		t.Errorf("the manifest holds %+v", got)
 	}
 
+	withoutTable := strings.Replace(strings.Replace(cards, "        - table\n", "", 1), "default: table", "default: json", 1)
+	if _, _, err := declared(t, withoutTable, program); err != nil {
+		t.Errorf("the format name reads the column NAME also without the format table: %v", err)
+	}
+
 	for name, tc := range map[string]struct{ old, replacement, want string }{
 		"an argument that does not exist":   {"selectedBy: names", "selectedBy: name", `selectedBy names "name", which is no argument of the command, the arguments are town, names`},
 		"an argument that is no list":       {"selectedBy: names", "selectedBy: town", `selectedBy names the argument "town", which is no list, declare the argument with type: array`},
@@ -194,6 +199,8 @@ func TestAWrongSelectionAndAWrongPlaceOfTheNameAreRefusedByName(t *testing.T) {
 		"a name that is a number":           {"person.name", "person.age", "the format name prints the column NAME, and Card has no text at person.age in every answer"},
 		"a name that can be absent":         {"person.name", "person.nick", "the format name prints the column NAME, and Card has no text at person.nick in every answer"},
 		"a name without a column NAME":      {"name: NAME", "name: PERSON", "the format name prints the field name, and Card has no field name of the type string, name the place of the text in a column with the name NAME"},
+		"a default that holds a name":       {"    default: []\n", "    default:\n      - ada\n", `selectedBy names "names", and the default of this argument holds a value, so a run without a typed value would not give every object, write default: []`},
+		"a column that no format reads":     {"      default: table\n      selectedBy: names\n      formats:\n        - json\n        - name\n        - table\n      columns:\n", "      default: json\n      formats:\n        - json\n        - name\n      columns:\n        - name: AGE\n          value: person.age\n", "no format reads the column AGE, table reads every column and name reads the column NAME, add one of them to formats or remove the column"},
 		"a selection by a second parameter": {"    arguments:\n      - town\n      - names\n", "    parameters:\n      - names\n    arguments:\n      - town\n", `selectedBy names "names", which is no argument of the command, the arguments are town`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -307,7 +314,7 @@ func TestAWrongColumnIsRefusedByName(t *testing.T) {
 		"a name with a line break":         {"name: ROW", `name: "R\nW"`, `the title "R\nW" of a column has a space at its start or end or a letter that no terminal shows`},
 		"an unknown key":                   {"          value: name\n", "          value: name\n          width: 3\n", `column 2: unknown key "width", the keys are name, value`},
 		"an empty list of columns":         {seating[strings.Index(seating, "      columns:"):], "      columns: []\n", "formatting: columns lists no value"},
-		"columns without the format table": {"      default: table\n      formats:\n        - yaml\n        - table\n", "      default: yaml\n      formats:\n        - yaml\n", "formatting carries columns, and formats does not list table, which is the only format with columns"},
+		"columns without the format table": {"      default: table\n      formats:\n        - yaml\n        - table\n", "      default: yaml\n      formats:\n        - yaml\n", "no format reads the column ROW, table reads every column and name reads the column NAME, add one of them to formats or remove the column"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			doc := strings.Replace(seating, tc.old, tc.replacement, 1)
