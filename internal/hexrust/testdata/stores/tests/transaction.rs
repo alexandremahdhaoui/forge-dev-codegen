@@ -1,0 +1,216 @@
+#![allow(clippy::disallowed_methods)]
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::TryRecvError;
+use std::sync::{Arc, Barrier};
+
+use stores::adapter::guest_memory::{GuestMemoryStore, GuestMemoryStoreConfig};
+use stores::adapter::guest_sqlite::{GuestSqliteStore, GuestSqliteStoreConfig};
+use stores::adapter::memory::MemoryDatabase;
+use stores::adapter::sqlite::SqliteDatabases;
+use stores::adapter::stay_memory::{StayMemoryStore, StayMemoryStoreConfig};
+use stores::adapter::stay_memory_feed::{StayMemoryFeed, StayMemoryFeedConfig};
+use stores::adapter::stay_sqlite::{StaySqliteStore, StaySqliteStoreConfig};
+use stores::controller::{ControllerError, FrontDeskController, FrontDeskControllerPorts, FrontDeskControllerWithPorts};
+use stores::port::guest_store::GuestStore;
+use stores::port::stay_store::StayStore;
+use stores::port::stay_subscribe::StaySubscribe;
+use stores::port::transaction::{Transaction, TransactionError, Transactional};
+use stores::adapter::profile_sqlite::{ProfileSqliteStore, ProfileSqliteStoreConfig};
+use stores::port::profile_store::ProfileStore;
+use stores::types::booking::Booking;
+use stores::types::profile::Profile;
+use stores::types::stay::Stay;
+
+struct Hotel {
+    front_desk: FrontDeskControllerWithPorts,
+    guests: Arc<dyn GuestStore>,
+    stays: Arc<dyn StayStore>,
+    stays_in_transaction: Arc<dyn Transactional<dyn StayStore>>,
+    feed: Arc<StayMemoryFeed>,
+}
+
+fn free_path(name: &str) -> PathBuf {
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("transaction_{name}.db"));
+    let _ = std::fs::remove_file(&path);
+
+    path
+}
+
+fn hotel<Guests, Stays>(guests: Arc<Guests>, stays: Arc<Stays>, feed: Arc<StayMemoryFeed>) -> Hotel
+where
+    Guests: GuestStore + Transactional<dyn GuestStore> + 'static,
+    Stays: StayStore + Transactional<dyn StayStore> + 'static,
+{
+    let front_desk = FrontDeskControllerWithPorts::new(FrontDeskControllerPorts {
+        guest_store: guests.clone(),
+        stay_store: stays.clone(),
+        stay_subscribe: feed.clone(),
+    });
+
+    Hotel {
+        front_desk,
+        guests,
+        stays: stays.clone(),
+        stays_in_transaction: stays,
+        feed,
+    }
+}
+
+fn hotel_in_sqlite(path: &Path) -> Hotel {
+    let path = path.display().to_string();
+    let databases = SqliteDatabases::default();
+    let feed = Arc::new(StayMemoryFeed::new(StayMemoryFeedConfig {}));
+    let guests = GuestSqliteStore::new(GuestSqliteStoreConfig { path: path.clone() }, &databases).unwrap();
+    let stays = StaySqliteStore::new(StaySqliteStoreConfig { path }, &databases, feed.clone()).unwrap();
+
+    hotel(Arc::new(guests), Arc::new(stays), feed)
+}
+
+fn hotel_in_memory() -> Hotel {
+    let database = MemoryDatabase::default();
+    let feed = Arc::new(StayMemoryFeed::new(StayMemoryFeedConfig {}));
+    let guests = GuestMemoryStore::new(GuestMemoryStoreConfig { capacity: 1000 }, &database).unwrap();
+    let stays = StayMemoryStore::new(StayMemoryStoreConfig { capacity: 1000 }, &database, feed.clone()).unwrap();
+
+    hotel(Arc::new(guests), Arc::new(stays), feed)
+}
+
+fn booking(guest: &str, room: &str) -> Booking {
+    Booking {
+        guest_id: guest.to_string(),
+        guest_name: format!("guest {guest}"),
+        room: room.to_string(),
+        stay_id: format!("{guest} in {room}"),
+    }
+}
+
+fn stay(guest: &str, room: &str) -> Stay {
+    Stay {
+        guest_id: guest.to_string(),
+        id: format!("{guest} in {room}"),
+        room: room.to_string(),
+    }
+}
+
+fn stays_in(hotel: &Hotel, room: &str) -> Vec<Stay> {
+    hotel.stays.page_by_room(room, None, None).unwrap()
+}
+
+#[test]
+fn an_error_after_two_writes_leaves_both_stores_unchanged_and_sends_no_event() {
+    for hotel in [hotel_in_sqlite(&free_path("error")), hotel_in_memory()] {
+        let ada = hotel.front_desk.book(booking("ada", "101")).unwrap();
+        let events = hotel.feed.subscribe("101").unwrap();
+
+        let refused = hotel.front_desk.book(booking("bob", "101")).unwrap_err();
+
+        assert_eq!(refused.to_string(), "the room \"101\" is taken");
+        assert_eq!(hotel.guests.get("bob").unwrap(), None);
+        assert_eq!(stays_in(&hotel, "101"), vec![ada]);
+        assert_eq!(events.try_recv().unwrap_err(), TryRecvError::Empty);
+    }
+}
+
+#[test]
+fn a_method_that_succeeds_saves_both_rows_and_then_sends_its_event() {
+    for hotel in [hotel_in_sqlite(&free_path("success")), hotel_in_memory()] {
+        let events = hotel.feed.subscribe("101").unwrap();
+
+        let ada = hotel.front_desk.book(booking("ada", "101")).unwrap();
+
+        assert_eq!(hotel.guests.get("ada").unwrap().unwrap().name, "guest ada");
+        assert_eq!(stays_in(&hotel, "101"), vec![ada.clone()]);
+        assert_eq!(events.try_recv().unwrap(), ada);
+        assert_eq!(events.try_recv().unwrap_err(), TryRecvError::Empty);
+    }
+}
+
+#[test]
+fn a_method_that_panics_changes_nothing_and_the_next_method_can_write() {
+    for hotel in [hotel_in_sqlite(&free_path("panic")), hotel_in_memory()] {
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let transaction = Arc::new(Transaction::default());
+            let stays = hotel.stays_in_transaction.in_transaction(&transaction);
+            stays.put(stay("ada", "101")).unwrap();
+
+            panic!("the method panics after a write");
+        }));
+
+        assert!(panicked.is_err());
+        assert_eq!(stays_in(&hotel, "101"), vec![]);
+
+        let bob = hotel.front_desk.book(booking("bob", "101")).unwrap();
+
+        assert_eq!(stays_in(&hotel, "101"), vec![bob]);
+    }
+}
+
+#[test]
+fn a_refused_write_that_the_method_ignores_leaves_no_trace_beside_the_saved_write() {
+    let path = free_path("ignored");
+    let profiles = ProfileSqliteStore::new(
+        ProfileSqliteStoreConfig {
+            path: path.display().to_string(),
+        },
+        &SqliteDatabases::default(),
+    )
+    .unwrap();
+    let profile = |account_id: &str| Profile {
+        account_id: account_id.to_string(),
+        alias: "kay".to_string(),
+        tag: "0001".to_string(),
+    };
+
+    let transaction = Arc::new(Transaction::default());
+    let open = profiles.in_transaction(&transaction);
+    open.put(profile("ada")).unwrap();
+    open.put(profile("bob")).unwrap_err();
+    transaction.end::<_, TransactionError>(Ok(())).unwrap();
+
+    let audited: i64 = rusqlite::Connection::open(&path)
+        .unwrap()
+        .query_row("SELECT count(*) FROM audit", [], |row| row.get(0))
+        .unwrap();
+
+    assert_eq!(profiles.get("ada").unwrap(), Some(profile("ada")));
+    assert_eq!(profiles.get("bob").unwrap(), None);
+    assert_eq!(audited, 1);
+}
+
+fn two_people_want_the_last_room(first: &Hotel, second: &Hotel) {
+    for round in 0..200 {
+        let room = round.to_string();
+        let start = Barrier::new(2);
+        let book = |hotel: &Hotel, guest: &str| -> Result<Stay, ControllerError> {
+            start.wait();
+            hotel.front_desk.book(booking(guest, &room))
+        };
+
+        let answers = std::thread::scope(|scope| {
+            let ada = scope.spawn(|| book(first, "ada"));
+            let bob = scope.spawn(|| book(second, "bob"));
+
+            [ada.join().unwrap(), bob.join().unwrap()]
+        });
+
+        let booked: Vec<Stay> = answers.into_iter().flatten().collect();
+
+        assert_eq!(booked.len(), 1, "round {round}");
+        assert_eq!(stays_in(first, &room), booked, "round {round}");
+    }
+}
+
+#[test]
+fn two_requests_of_one_program_never_both_get_the_last_room() {
+    for hotel in [hotel_in_sqlite(&free_path("one_program")), hotel_in_memory()] {
+        two_people_want_the_last_room(&hotel, &hotel);
+    }
+}
+
+#[test]
+fn two_programs_with_one_sqlite_file_never_both_give_away_the_last_room() {
+    let path = free_path("two_programs");
+
+    two_people_want_the_last_room(&hotel_in_sqlite(&path), &hotel_in_sqlite(&path));
+}

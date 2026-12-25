@@ -28,8 +28,8 @@ use menu::driver::cli as tool;
 use menu::driver::cli::program::{Argument, Command, Flag, Program};
 use menu::adapter::archive_reads_system::ArchiveReadsSystem;
 use menu::adapter::menu_reads_system::MenuReadsSystem;
-use menu::controller::{ArchiveController, ArchiveControllerImpl, ArchiveControllerPorts};
-use menu::controller::{MenuController, MenuControllerImpl, MenuControllerPorts};
+use menu::controller::{ArchiveController, ArchiveControllerWithPorts, ArchiveControllerPorts};
+use menu::controller::{MenuController, MenuControllerWithPorts, MenuControllerPorts};
 use menu::types::archive_ports::ArchiveSettings;
 use menu::types::menu_ports::MenuSettings;
 
@@ -190,7 +190,7 @@ fn run_dishes(arguments: &[String], format: &str) -> anyhow::Result<i32> {
         archive_dir: directory("archiveDir", &config.archive_dir)?,
     };
     let archive_controller: Arc<dyn ArchiveController + Send + Sync> =
-        Arc::new(ArchiveControllerImpl::new(ArchiveControllerPorts {
+        Arc::new(ArchiveControllerWithPorts::new(ArchiveControllerPorts {
             reads: Arc::new(ArchiveReadsSystem::new(archive_settings)),
         }));
 
@@ -214,7 +214,7 @@ fn run_guests(arguments: &[String]) -> anyhow::Result<i32> {
         menu_dir: directory("menuDir", &config.menu_dir)?,
     };
     let menu_controller: Arc<dyn MenuController + Send + Sync> =
-        Arc::new(MenuControllerImpl::new(MenuControllerPorts {
+        Arc::new(MenuControllerWithPorts::new(MenuControllerPorts {
             reads: Arc::new(MenuReadsSystem::new(menu_settings)),
         }));
 
@@ -230,7 +230,7 @@ fn run_menus(arguments: &[String], format: &str) -> anyhow::Result<i32> {
         archive_dir: directory("archiveDir", &config.archive_dir)?,
     };
     let archive_controller: Arc<dyn ArchiveController + Send + Sync> =
-        Arc::new(ArchiveControllerImpl::new(ArchiveControllerPorts {
+        Arc::new(ArchiveControllerWithPorts::new(ArchiveControllerPorts {
             reads: Arc::new(ArchiveReadsSystem::new(archive_settings)),
         }));
 
@@ -254,7 +254,7 @@ fn run_lsp(arguments: &[String]) -> anyhow::Result<i32> {
         menu_dir: directory("menuDir", &config.menu_dir)?,
     };
     let menu_controller: Arc<dyn MenuController + Send + Sync> =
-        Arc::new(MenuControllerImpl::new(MenuControllerPorts {
+        Arc::new(MenuControllerWithPorts::new(MenuControllerPorts {
             reads: Arc::new(MenuReadsSystem::new(menu_settings)),
         }));
 
@@ -290,7 +290,7 @@ fn run_lint(arguments: &[String]) -> anyhow::Result<i32> {
         menu_dir: directory("menuDir", &config.menu_dir)?,
     };
     let menu_controller: Arc<dyn MenuController + Send + Sync> =
-        Arc::new(MenuControllerImpl::new(MenuControllerPorts {
+        Arc::new(MenuControllerWithPorts::new(MenuControllerPorts {
             reads: Arc::new(MenuReadsSystem::new(menu_settings)),
         }));
 

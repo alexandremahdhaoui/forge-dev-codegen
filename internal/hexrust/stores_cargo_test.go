@@ -56,7 +56,7 @@ func TestTheStoresKeepTheirContractInSqliteAndInMemory(t *testing.T) {
 		t.Fatalf("cargo test: %v\n%s", err, out)
 	}
 
-	for name, count := range map[string]string{"every_row": "7", "feed": "2", "keyed": "11", "order": "7", "private": "5", "secret": "10", "verifier": "26", "write_lock": "3"} {
+	for name, count := range map[string]string{"every_row": "7", "feed": "2", "keyed": "11", "order": "7", "private": "5", "secret": "10", "transaction": "6", "verifier": "26", "write_lock": "3"} {
 		_, rest, _ := strings.Cut(out, "Running tests/"+name+".rs")
 		if summary, _, _ := strings.Cut(rest, "Running "); !strings.Contains(summary, "test result: ok. "+count+" passed") {
 			t.Errorf("the contract %s did not run its %s tests\n%s", name, count, summary)
@@ -84,7 +84,7 @@ func TestAStoreWithAnOrderHasOneIndexForEachPageAndACursor(t *testing.T) {
 		"#[error(\"paging every fight\")]",
 		`Self::PageAll { .. } => "fight".to_string(),`,
 	)
-	mustHold(t, files, "src/adapter/zz_generated_fight_sqlite.rs", `self.rows_where("fight", &[], after.as_ref(), limit)`)
+	mustHold(t, files, "src/adapter/zz_generated_fight_sqlite.rs", `Self::rows_where(connection, "fight", &[], after.as_ref(), limit)`)
 
 	if schema := files["src/adapter/zz_generated_fight_sqlite.rs"]; strings.Contains(schema, "CREATE INDEX") {
 		t.Errorf("a page over every row needs no index of its own\n%s", schema)

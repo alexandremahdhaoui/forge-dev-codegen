@@ -30,8 +30,9 @@ import (
 const controllerLayer = "controller"
 
 type portView struct {
-	Trait string
-	Snake string
+	Trait   string
+	Snake   string
+	IsStore bool
 }
 
 type methodView struct {
@@ -40,9 +41,11 @@ type methodView struct {
 	Pascal    string
 	Signature string
 	Passes    string
-	InputType string
-	HasInput  bool
-	Changes   bool
+
+	SignatureWithPorts string
+	InputType          string
+	HasInput           bool
+	Changes            bool
 }
 
 type controllerView struct {
@@ -72,6 +75,10 @@ type errorFunctionView struct {
 
 func (c controllerView) HasPorts() bool { return c.Reads || len(c.Ports) > 0 }
 
+func (c controllerView) HasStores() bool {
+	return slices.ContainsFunc(c.Ports, func(p portView) bool { return p.IsStore })
+}
+
 func (e errorView) Refuses() bool { return e.Login || len(e.Errors) > 0 }
 
 func (e errorView) Escapes() bool {
@@ -90,12 +97,17 @@ func (w *writer) viewOfController(c controllers.Controller) controllerView {
 	}
 
 	for _, port := range c.Ports {
-		v.Ports = append(v.Ports, portView{Trait: port, Snake: rustname.Snake(port)})
+		v.Ports = append(v.Ports, portView{Trait: port, Snake: rustname.Snake(port), IsStore: w.isStore(port)})
+	}
+
+	ports := ""
+	if v.HasPorts() {
+		ports = ", ports: &" + c.Name + "Ports"
 	}
 
 	for _, m := range c.Methods {
 		method := methodView{Name: m.Name, Ident: m.Ident, Pascal: rustname.Pascal(m.Name), InputType: "()", HasInput: m.Input != "", Changes: m.Changes}
-		arguments, answer := "&self", "()"
+		arguments, answer := "", "()"
 		passes := []string{}
 
 		if m.Subject {
@@ -124,7 +136,8 @@ func (w *writer) viewOfController(c controllers.Controller) controllerView {
 			imports["std::sync::mpsc::Receiver"] = true
 		}
 
-		method.Signature = "fn " + m.Ident + "(" + arguments + ") -> Result<" + answer + ", ControllerError>"
+		method.Signature = "fn " + m.Ident + "(&self" + arguments + ") -> Result<" + answer + ", ControllerError>"
+		method.SignatureWithPorts = "fn " + m.Ident + "(&self" + ports + arguments + ") -> Result<" + answer + ", ControllerError>"
 		method.Passes = strings.Join(passes, ", ")
 		v.Methods = append(v.Methods, method)
 	}
@@ -143,7 +156,11 @@ func (w *writer) addControllers() error {
 			return err
 		}
 
-		exports := []string{c.Name + "ControllerImpl", c.Name + "ControllerPorts"}
+		exports := []string{c.Name + "ControllerImpl", c.Name + "ControllerPorts", c.Name + "ControllerWithPorts", c.Name + "Methods"}
+		if v.HasPorts() {
+			exports = append(exports, c.Name+"Ports")
+		}
+
 		for _, m := range v.Methods {
 			if m.Changes {
 				exports = append(exports, changesImplementation(c.Name, m.Name))
@@ -210,6 +227,10 @@ func (w *writer) planControllerError() error {
 				errors["crate::"+port.Port.Module+"::"+name+"Error"] = true
 			}
 		}
+	}
+
+	if len(w.spec.Stores) > 0 {
+		errors["crate::port::"+transactionModule+"::TransactionError"] = true
 	}
 
 	if v.Login {
@@ -287,55 +308,95 @@ pub trait {{ .Name }}Controller: Send + Sync {
 use std::sync::Arc;
 
 {{ end }}
+{{- range .Imports -}}
+use {{ . }};
+{{ end }}
 {{- if .Changes -}}
 use crate::controller::changes::{ChangesController, ChangesError, CheckedChanges};
-use crate::controller::{changes_run, {{ .Name }}Controller};
-{{ end }}
-{{- if .Reads -}}
+use crate::controller::changes_run;
+use crate::port::run::Run;
+use crate::types::{{ .Snake }}_ports::{{ .Name }}Settings;
+{{ end -}}
+use crate::controller::{{ .Name }}Controller;
+{{ if .Reads -}}
 use crate::port::{{ .Snake }}_reads::{{ .Name }}Reads;
+{{ end }}
+{{- if .HasStores -}}
+use crate::port::transaction::{Transaction, Transactional};
 {{ end }}
 {{- range .Ports -}}
 use crate::port::{{ .Snake }}::{{ .Trait }};
 {{ end }}
-{{- if .Changes -}}
-use crate::port::run::Run;
-use crate::types::{{ .Snake }}_ports::{ {{- .Name }}Changes, {{ .Name }}Settings};
-{{ range .Methods }}{{ if and .Changes .HasInput -}}
-use crate::types::{{ snake .InputType }}::{{ .InputType }};
-{{ end }}{{ end }}
+{{- if .HasPorts }}
+pub struct {{ .Name }}Ports<'a> {
+{{- if .Reads }}
+    pub reads: &'a dyn {{ .Name }}Reads,
 {{- end }}
+{{- range .Ports }}
+    pub {{ .Snake }}: &'a dyn {{ .Trait }},
+{{- end }}
+}
+{{ end }}
+pub trait {{ .Name }}Methods {
+{{- range .Methods }}
+    {{ .SignatureWithPorts }};
+{{- end }}
+}
+
+pub struct {{ .Name }}ControllerImpl;
+
 pub struct {{ .Name }}ControllerPorts {
 {{- if .Reads }}
     pub reads: Arc<dyn {{ .Name }}Reads>,
 {{- end }}
 {{- range .Ports }}
-    pub {{ .Snake }}: Arc<dyn {{ .Trait }}>,
+    pub {{ .Snake }}: Arc<dyn {{ if .IsStore }}Transactional<dyn {{ .Trait }}>{{ else }}{{ .Trait }}{{ end }}>,
 {{- end }}
 }
 
-{{ if .HasPorts }}#[allow(dead_code)]
-{{ end }}pub struct {{ .Name }}ControllerImpl {
-{{- if .Reads }}
-    pub(crate) reads: Arc<dyn {{ .Name }}Reads>,
-{{- end }}
-{{- range .Ports }}
-    pub(crate) {{ .Snake }}: Arc<dyn {{ .Trait }}>,
-{{- end }}
-}
+pub struct {{ .Name }}ControllerWithPorts{{ if .HasPorts }} {
+    ports: {{ .Name }}ControllerPorts,
+}{{ else }};{{ end }}
 
-impl {{ .Name }}ControllerImpl {
+impl {{ .Name }}ControllerWithPorts {
     pub fn new({{ if .HasPorts }}ports{{ else }}_{{ end }}: {{ .Name }}ControllerPorts) -> Self {
-        Self {
+        Self{{ if .HasPorts }} { ports }{{ end }}
+    }
+{{- if .HasPorts }}
+
+    fn call<T>(&self, method: impl FnOnce(&{{ .Name }}Ports) -> Result<T, ControllerError>) -> Result<T, ControllerError> {
+{{- if .HasStores }}
+        let transaction = Arc::new(Transaction::default());
+{{- range .Ports }}{{ if .IsStore }}
+        let {{ .Snake }} = self.ports.{{ .Snake }}.in_transaction(&transaction);
+{{- end }}{{ end }}
+
+        transaction.end(method(&{{ else }}
+        method(&{{ end }}{{ .Name }}Ports {
 {{- if .Reads }}
-            reads: ports.reads,
+            reads: &*self.ports.reads,
 {{- end }}
 {{- range .Ports }}
-            {{ .Snake }}: ports.{{ .Snake }},
+            {{ .Snake }}: &*{{ if not .IsStore }}self.ports.{{ end }}{{ .Snake }},
 {{- end }}
-        }
+        }){{ if .HasStores }}){{ end }}
     }
+{{- end }}
 }
-{{- $controller := . }}
+{{ $controller := . }}
+impl {{ .Name }}Controller for {{ .Name }}ControllerWithPorts {
+{{- range $i, $method := .Methods }}
+{{- if $i }}
+{{ end }}
+    {{ .Signature }} {
+{{- if $controller.HasPorts }}
+        self.call(|ports| {{ $controller.Name }}Methods::{{ .Ident }}(&{{ $controller.Name }}ControllerImpl, ports{{ if .Passes }}, {{ .Passes }}{{ end }}))
+{{- else }}
+        {{ $controller.Name }}Methods::{{ .Ident }}(&{{ $controller.Name }}ControllerImpl{{ if .Passes }}, {{ .Passes }}{{ end }})
+{{- end }}
+    }
+{{- end }}
+}
 {{- range .Methods }}{{ if .Changes }}
 {{- $name := changesImplementation $controller.Name .Name }}
 

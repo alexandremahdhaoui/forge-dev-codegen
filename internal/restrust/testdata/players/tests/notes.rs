@@ -8,8 +8,8 @@ use players::adapter::note_event_memory_feed::{NoteEventMemoryFeed, NoteEventMem
 use players::adapter::note_memory::{NoteMemoryStore, NoteMemoryStoreConfig};
 use players::adapter::notes_client::{NotesRestClient, NotesRestClientConfig};
 use players::controller::{
-    AuthenticationController, AuthenticationControllerImpl, AuthenticationControllerPorts, NoteControllerImpl,
-    NoteControllerPorts,
+    AuthenticationController, AuthenticationControllerImpl, AuthenticationControllerPorts, NoteControllerPorts,
+    NoteControllerWithPorts,
 };
 use players::driver::rest::{HttpDriver, HttpDriverConfig};
 use players::port::ticket_verifier::{TicketVerifier, TicketVerifierError};
@@ -48,12 +48,12 @@ impl TokenSource for Token {
 
 async fn serve() -> String {
     let feed = Arc::new(NoteEventMemoryFeed::new(NoteEventMemoryFeedConfig::default()));
-    let store = NoteMemoryStore::new(NoteMemoryStoreConfig { capacity: 8 }, feed.clone()).unwrap();
+    let store = NoteMemoryStore::new(NoteMemoryStoreConfig { capacity: 8 }, &Default::default(), feed.clone()).unwrap();
     let authentication: Arc<dyn AuthenticationController> =
         Arc::new(AuthenticationControllerImpl::new(AuthenticationControllerPorts {
             ticket_verifier: Arc::new(Tickets),
         }));
-    let notes = NoteControllerImpl::new(NoteControllerPorts {
+    let notes = NoteControllerWithPorts::new(NoteControllerPorts {
         note_event_subscribe: feed,
         note_store: Arc::new(store),
     });

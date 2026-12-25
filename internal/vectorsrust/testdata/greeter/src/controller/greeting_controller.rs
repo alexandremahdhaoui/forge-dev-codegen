@@ -1,6 +1,6 @@
 use std::sync::mpsc::Receiver;
 
-use crate::controller::{ControllerError, GreetingController, GreetingControllerImpl};
+use crate::controller::{ControllerError, GreetingControllerImpl, GreetingMethods};
 use crate::types::count_greeting::CountGreeting;
 use crate::types::create_greeting::CreateGreeting;
 use crate::types::find_greeting::FindGreeting;
@@ -9,7 +9,7 @@ use crate::types::greeting_event::GreetingEvent;
 use crate::types::list_greetings::ListGreetings;
 use crate::types::subject::Subject;
 
-impl GreetingController for GreetingControllerImpl {
+impl GreetingMethods for GreetingControllerImpl {
     fn count(&self, _subject: Subject, input: CountGreeting) -> Result<Greeting, ControllerError> {
         Err(ControllerError::greeting_is_unknown(input.id))
     }

@@ -1,10 +1,10 @@
-use crate::controller::{ControllerError, WeatherController, WeatherControllerImpl};
+use crate::controller::{ControllerError, WeatherControllerImpl, WeatherMethods, WeatherPorts};
 use crate::types::temperature::Temperature;
 
-impl WeatherController for WeatherControllerImpl {
-    fn read(&self) -> Result<Temperature, ControllerError> {
-        let _ = self.dice.roll();
+impl WeatherMethods for WeatherControllerImpl {
+    fn read(&self, ports: &WeatherPorts) -> Result<Temperature, ControllerError> {
+        let _ = ports.dice.roll();
 
-        Ok(self.thermometer.read("harbour")?)
+        Ok(ports.thermometer.read("harbour")?)
     }
 }

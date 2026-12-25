@@ -1,9 +1,9 @@
-use crate::controller::{ControllerError, MeetingController, MeetingControllerImpl};
+use crate::controller::{ControllerError, MeetingControllerImpl, MeetingMethods};
 use crate::types::measures::Measures;
 use crate::types::meeting::Meeting;
 use crate::types::person::Person;
 
-impl MeetingController for MeetingControllerImpl {
+impl MeetingMethods for MeetingControllerImpl {
     fn close(&self) -> Result<Meeting, ControllerError> {
         Err(ControllerError::caller_is_unknown("nobody"))
     }

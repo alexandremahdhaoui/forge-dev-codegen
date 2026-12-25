@@ -60,6 +60,7 @@ fn sqlite_store(path: &Path, feed: Arc<PassChangeMemoryFeed>) -> PassSqliteStore
         PassSqliteStoreConfig {
             path: path.display().to_string(),
         },
+        &Default::default(),
         feed,
     )
     .unwrap()
@@ -70,7 +71,7 @@ fn in_both_adapters(name: &str, check: impl Fn(&dyn PassStore, &PassChangeMemory
     check(&sqlite_store(&sqlite_path(name), in_sqlite.clone()), &in_sqlite);
 
     let in_memory = feed();
-    let store = PassMemoryStore::new(PassMemoryStoreConfig { capacity: 8 }, in_memory.clone()).unwrap();
+    let store = PassMemoryStore::new(PassMemoryStoreConfig { capacity: 8 }, &Default::default(), in_memory.clone()).unwrap();
     check(&store, &in_memory);
 }
 
@@ -199,7 +200,7 @@ fn an_old_row_that_nobody_finds_still_blocks_its_serial_for_another_key_and_not_
     let path = sqlite_path("blocking");
     let store = BadgeSqliteStore::new(BadgeSqliteStoreConfig {
         path: path.display().to_string(),
-    })
+    }, &Default::default())
     .unwrap();
     let badge = |id: &str| Badge {
         id: id.to_string(),
@@ -243,9 +244,9 @@ fn a_second_pass_with_the_same_secret_is_refused_and_the_refusal_names_no_secret
 fn a_store_whose_only_lookup_is_the_secret_finds_and_refuses_like_every_other_store() {
     let sqlite = VoucherSqliteStore::new(VoucherSqliteStoreConfig {
         path: sqlite_path("voucher").display().to_string(),
-    })
+    }, &Default::default())
     .unwrap();
-    let memory = VoucherMemoryStore::new(VoucherMemoryStoreConfig { capacity: 8 }).unwrap();
+    let memory = VoucherMemoryStore::new(VoucherMemoryStoreConfig { capacity: 8 }, &Default::default()).unwrap();
     let voucher = |id: &str| Voucher {
         id: id.to_string(),
         secret: SECRET.to_string(),

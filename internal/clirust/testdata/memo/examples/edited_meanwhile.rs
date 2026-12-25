@@ -7,7 +7,7 @@ use std::sync::Arc;
 use memo::adapter::run_system::RunSystem;
 use memo::adapter::write_reads_system::WriteReadsSystem;
 use memo::controller::changes_run::StateControllerImpl;
-use memo::controller::{WriteControllerImpl, WriteControllerPorts, WriteSaveChangesImpl};
+use memo::controller::{WriteControllerPorts, WriteControllerWithPorts, WriteSaveChangesImpl};
 use memo::driver::cli::changes::ChangesDriver;
 use memo::driver::cli::screen::Screen;
 use memo::port::failure::ReadError;
@@ -55,7 +55,7 @@ fn main() {
     });
 
     let run = Arc::new(RunSystem::new(std::path::absolute("state").unwrap()));
-    let controller = Arc::new(WriteControllerImpl::new(WriteControllerPorts { reads }));
+    let controller = Arc::new(WriteControllerWithPorts::new(WriteControllerPorts { reads }));
 
     let driver = ChangesDriver::new(
         Arc::new(WriteSaveChangesImpl::new(controller, run.clone(), settings)),

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::controller::{ControllerError, WriteController, WriteControllerImpl};
+use crate::controller::{ControllerError, WriteControllerImpl, WriteMethods, WritePorts};
 use crate::types::draft::Draft;
 use crate::types::mood::Mood;
 use crate::types::run::{FileContent, ReadFile, WriteFile};
@@ -21,14 +21,14 @@ use crate::types::write_ports::WriteChanges;
 const LIST: &str = "list.txt";
 const MODE: u32 = 0o600;
 
-impl WriteController for WriteControllerImpl {
-    fn save(&self, input: Draft, changes: &mut WriteChanges) -> Result<(), ControllerError> {
+impl WriteMethods for WriteControllerImpl {
+    fn save(&self, ports: &WritePorts, input: Draft, changes: &mut WriteChanges) -> Result<(), ControllerError> {
         if input.text.is_empty() {
             return Err(ControllerError::memo_has_no_text(&input.title));
         }
 
         let path = format!("{}.txt", input.title);
-        let memo = self.reads.read_file_in_memo_dir(ReadFile { path: path.clone() })?;
+        let memo = ports.reads.read_file_in_memo_dir(ReadFile { path: path.clone() })?;
         changes.write_file_in_memo_dir(WriteFile {
             path,
             mode: MODE,
@@ -37,7 +37,7 @@ impl WriteController for WriteControllerImpl {
         });
 
         let path = LIST.to_string();
-        let list = self.reads.read_file_in_memo_dir(ReadFile { path: path.clone() })?;
+        let list = ports.reads.read_file_in_memo_dir(ReadFile { path: path.clone() })?;
         changes.write_file_in_memo_dir(WriteFile {
             path,
             mode: MODE,
@@ -77,7 +77,7 @@ mod tests {
     use super::*;
     use crate::controller::changes::{ChangesController, StateController};
     use crate::controller::changes_run::StateControllerImpl;
-    use crate::controller::{WriteControllerPorts, WriteSaveChangesImpl};
+    use crate::controller::{WriteControllerPorts, WriteControllerWithPorts, WriteSaveChangesImpl};
     use crate::port::failure::Cause;
     use crate::port::run::{MockCheckedRun, MockRun, RunError};
     use crate::port::write_reads::MockWriteReads;
@@ -99,7 +99,7 @@ mod tests {
         reads.expect_read_file_in_memo_dir().returning(|_| Ok(None));
 
         WriteSaveChangesImpl::new(
-            Arc::new(WriteControllerImpl::new(WriteControllerPorts { reads: Arc::new(reads) })),
+            Arc::new(WriteControllerWithPorts::new(WriteControllerPorts { reads: Arc::new(reads) })),
             Arc::new(run),
             WriteSettings {
                 memo_dir: PathBuf::from("/memos"),

@@ -5,6 +5,11 @@ types:
       type: string
       x-secret: true
     serial: string
+  Booking:
+    guestId: string
+    guestName: string
+    room: string
+    stayId: string
   ChatLine:
     id: string
     chatId: string
@@ -23,6 +28,9 @@ types:
   GoogleIdentity:
     sub: string
     email: string
+  Guest:
+    id: string
+    name: string
   Line:
     chatId: string
     lineId: string
@@ -58,6 +66,10 @@ types:
     accountId: string
     alias: string
     tag: string
+  Stay:
+    id: string
+    guestId: string
+    room: string
   Voucher:
     id: string
     secret:
@@ -101,6 +113,13 @@ stores:
       - by: []
         answers: page
     order: startedAt
+    adapters:
+      - sqlite
+      - memory
+  GuestStore:
+    row: Guest
+    key: id
+    lookups: []
     adapters:
       - sqlite
       - memory
@@ -171,6 +190,21 @@ stores:
     adapters:
       - sqlite
       - memory
+  StayStore:
+    row: Stay
+    key: id
+    lookups:
+      - by:
+          - room
+        answers: page
+    publishes:
+      event: Stay
+      key: room
+      adapters:
+        - memory
+    adapters:
+      - sqlite
+      - memory
   VoucherStore:
     row: Voucher
     key: id
@@ -182,6 +216,15 @@ stores:
       - sqlite
       - memory
 controllers:
+  FrontDesk:
+    ports:
+      - GuestStore
+      - StayStore
+      - StaySubscribe
+    methods:
+      book:
+        input: Booking
+        answer: Stay
   Keeper:
     ports:
       - BadgeStore
@@ -209,3 +252,7 @@ controllers:
               - accounts.google.com
     methods:
       rest: {}
+errors:
+  roomIsTaken:
+    kind: semantic
+    message: 'the room "{room}" is taken'

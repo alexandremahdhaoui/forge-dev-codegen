@@ -19,3 +19,5 @@ use crate::controller::PortError;
 impl PortError for crate::port::failure::ReadError {}
 
 impl PortError for crate::port::memo_store::MemoStoreError {}
+
+impl PortError for crate::port::transaction::TransactionError {}

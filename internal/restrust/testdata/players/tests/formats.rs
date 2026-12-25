@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use players::adapter::places_client::{PlacesRestClient, PlacesRestClientConfig};
 use players::controller::{
-    PlayerControllerImpl, PlayerControllerPorts, SlipControllerImpl, SlipControllerPorts,
+    PlayerControllerPorts, PlayerControllerWithPorts, SlipControllerPorts, SlipControllerWithPorts,
 };
 use players::driver::players::{HttpDriver, HttpDriverConfig};
 use players::port::places_client::{PlacesClient, PlacesClientError};
@@ -42,8 +42,8 @@ const VALUES: &[(&str, &str, &[&str], &[&str])] = &[
 ];
 
 async fn serve() -> String {
-    let players = Arc::new(PlayerControllerImpl::new(PlayerControllerPorts {}));
-    let slips = Arc::new(SlipControllerImpl::new(SlipControllerPorts {
+    let players = Arc::new(PlayerControllerWithPorts::new(PlayerControllerPorts {}));
+    let slips = Arc::new(SlipControllerWithPorts::new(SlipControllerPorts {
         places_client: Arc::new(PlacesRestClient::new(PlacesRestClientConfig::default())),
     }));
     let mut driver = HttpDriver::new(HttpDriverConfig::default(), players, slips);

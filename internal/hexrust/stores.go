@@ -419,6 +419,7 @@ func (w *writer) addStores() error {
 			}
 
 			w.adapt(adapter)
+			w.databases[adapter.Name] = kind
 		}
 
 		if store.Publishes != nil {
