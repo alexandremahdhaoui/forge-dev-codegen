@@ -134,7 +134,7 @@ func TestAWrongLanguageServerIsRefusedByName(t *testing.T) {
 func TestAProgramWithoutTheDocumentOfItsTypedDocumentsIsRefused(t *testing.T) {
 	const names = "openapi:\n  specPath: ./api/menu.v1.yaml\n"
 
-	_, err := menuWith(t, [3]string{"forge-dev.yaml", names, ""})
+	_, err := menuWith(t, [3]string{"forge-dev.yaml", names, ""}, [3]string{"controllers.yaml", "list: Menu\n", "list: ServedDish\n"})
 
 	want := "a port names the schema Menu, and forge-dev.yaml names no OpenAPI document, add openapi.specPath"
 	if err == nil || !strings.Contains(err.Error(), want) {
@@ -143,7 +143,7 @@ func TestAProgramWithoutTheDocumentOfItsTypedDocumentsIsRefused(t *testing.T) {
 }
 
 func TestASchemaWithTheFileOfThePortsOfAControllerIsRefusedWithBothDocuments(t *testing.T) {
-	_, err := menuWith(t, [3]string{"api/menu.v1.yaml", "    Menu:\n", "    ArchivePorts:\n      type: object\n      properties:\n        a:\n          type: string\n    Menu:\n"}, [3]string{"controllers.yaml", "schema: Menu", "schema: ArchivePorts"})
+	_, err := menuWith(t, [3]string{"api/menu.v1.yaml", "    Menu:\n", "    ArchivePorts:\n      type: object\n      properties:\n        a:\n          type: string\n    Menu:\n"}, [3]string{"controllers.yaml", "schema: Menu", "schema: ArchivePorts"}, [3]string{"controllers.yaml", "list: Menu\n", "list: ServedDish\n"})
 
 	want := "two declarations of controllers.yaml and the OpenAPI document both give the file src/types/zz_generated_archive_ports.rs, rename one of them"
 	if err == nil || !strings.Contains(err.Error(), want) {

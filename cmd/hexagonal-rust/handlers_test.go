@@ -175,7 +175,7 @@ layout:
 }
 
 func TestAMistakeInTheSchemaOfAPortStandsOnItsLineOfTheOpenAPIDocument(t *testing.T) {
-	root := programtest.CopyFiles(t, "../../demo/lsp-rust", "Cargo.toml", "controllers.yaml", "wiring.yaml",
+	root := programtest.CopyFiles(t, "../../demo/lsp-rust", "Cargo.toml", "controllers.yaml", "wiring.yaml", "forge-dev.yaml", "api/menu.v1.yaml",
 		"src/driver/cli/forge-dev.yaml", "src/driver/cli/zz_generated_cell.yaml", "src/driver/lsp/forge-dev.yaml", "src/driver/lsp/zz_generated_cell.yaml")
 
 	for name, test := range map[string]struct {
@@ -196,6 +196,8 @@ func TestAMistakeInTheSchemaOfAPortStandsOnItsLineOfTheOpenAPIDocument(t *testin
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			programtest.Write(t, root, "api/menu.v1.yaml", test.document)
+
 			input := GenerateInput{
 				Name: "menu", Kind: "hexagonal", SrcDir: root, WiringSpec: programtest.Read(t, root, "wiring.yaml"), OpenapiSpec: test.document,
 				Layout: map[string]interface{}{"cells": []interface{}{"driver/cli", "driver/lsp"}},

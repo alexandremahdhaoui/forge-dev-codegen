@@ -143,10 +143,14 @@ type reader struct {
 	refers  map[string]bool
 }
 
+func unreadable(err error) error {
+	return refusal.In(refusal.OpenAPI, fmt.Errorf("parsing the document that openapi.specPath names: %w", err))
+}
+
 func Read(document []byte, name string) ([]Type, error) {
 	raw, err := yaml.YAMLToJSONStrict(document)
 	if err != nil {
-		return nil, fmt.Errorf("parsing the document that openapi.specPath names: %w", err)
+		return nil, unreadable(err)
 	}
 
 	var declared struct {
@@ -155,7 +159,7 @@ func Read(document []byte, name string) ([]Type, error) {
 		} `json:"components"`
 	}
 	if err := configgen.DecodeKnownKeys(raw, &declared); err != nil {
-		return nil, fmt.Errorf("parsing the document that openapi.specPath names: %w", err)
+		return nil, unreadable(err)
 	}
 
 	r := &reader{

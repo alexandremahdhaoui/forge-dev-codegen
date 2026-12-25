@@ -68,7 +68,7 @@ func TestAWrongSpecIsRefusedByName(t *testing.T) {
 		match = "      match: Menu.isCopy\n"
 		open  = "      openSource:\n        description: Open the source file\n        calls: Menu.sourceOfCopy\n"
 
-		ports  = "controllers:\n  Archive:\n    ports:\n      - kind: readTypedDocuments\n        spec:\n          directory: archiveDir\n          schema: Menu\n    methods:\n      listDishes:\n        answer:\n          list: ServedDish\n  Menu:\n    ports:\n      - kind: readFile\n        spec:\n          directory: menuDir\n"
+		ports  = "controllers:\n  Archive:\n    ports:\n      - kind: readTypedDocuments\n        spec:\n          directory: archiveDir\n          schema: Menu\n    methods:\n      listDishes:\n        answer:\n          list: ServedDish\n      listMenus:\n        answer:\n          list: Menu\n  Menu:\n    ports:\n      - kind: readFile\n        spec:\n          directory: menuDir\n"
 		prices = "    methods:\n      checkPrices:\n        input: Document\n"
 		writes = "      - kind: writeFile\n        spec:\n          directory: menuDir\n"
 		login  = "login:\n  adapters:\n    - secret\n"
@@ -89,7 +89,7 @@ func TestAWrongSpecIsRefusedByName(t *testing.T) {
 		"a pattern of Windows":                {document, menu, "      - weeks\\a.yaml\n", `and \ has no meaning in a pattern`},
 		"two stars inside one name":           {document, menu, "      - a**b.yaml\n", "write one *"},
 		"calls without an event":              {document, "    calls:\n" + check, "    calls: {}\n", "documents.menu: calls is empty, remove the key"},
-		"an unknown schema":                   {document, "schema: Menu", "schema: Menus", "documents.menu: schema is Menus, the schemas of the OpenAPI document are Dish, Menu, Spec, Week"},
+		"an unknown schema":                   {document, "schema: Menu", "schema: Menus", "documents.menu: schema is Menus, the schemas of the OpenAPI document are Dish, Drink, Juice, Menu, Spec, Tea, Week"},
 		"a schema without an OpenAPI file":    {cellFile, "openapi:\n  specPath: ../../../api/menu.v1.yaml\n", "", "forge-dev.yaml names no document with schemas below openapi.specPath"},
 		"a document that checks nothing":      {document, "    schema: Menu\n    calls:\n" + check, "", "documents.menu: schema, calls.lint, calls.lintOnSave and actions are missing, so the server would do nothing"},
 		"names without a schema":              {document, "      lint: Menu.warnInCopy\n", "      lint: Menu.warnInCopy\n      names: Menu.guests\n", "documents.copy: calls.names needs schema, because only a schema refers to a name"},

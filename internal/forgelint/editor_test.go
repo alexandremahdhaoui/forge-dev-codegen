@@ -27,7 +27,7 @@ func menuWith(t *testing.T, without, instead string) string {
 	t.Helper()
 
 	root := programtest.CopyFiles(t, "../../demo/lsp-rust", program, commands, cases, "src/driver/cli/forge-dev.yaml", loader,
-		"src/driver/lsp/lsp.yaml", "src/driver/lsp/forge-dev.yaml", "src/driver/lsp/zz_generated_cell.yaml", "src/controller/menu_controller.rs")
+		"src/driver/lsp/lsp.yaml", "src/driver/lsp/forge-dev.yaml", "src/driver/lsp/zz_generated_cell.yaml", "src/controller/menu_controller.rs", "forge-dev.yaml", "api/menu.v1.yaml")
 
 	if without != "" {
 		programtest.Change(t, root, cases, without, instead)
