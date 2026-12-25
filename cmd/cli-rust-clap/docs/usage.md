@@ -180,6 +180,10 @@ commands:
 - The table sorts its columns by the name of the field. A field without a value
   shows `<none>`, and a field without a value in every line gets no column. A
   list, a map and a field with a type of its own get no column.
+- A table is for people. The text `<none>` in a field looks like a missing value,
+  and a line break looks like the two letters `\n`. A script reads `json`.
+- The value of a secret parameter becomes the word `hidden` before the program
+  writes a format.
 - `json` and `yaml` leave out a field without a value.
 - An empty list prints `[]` as `json` and as `yaml`. The formats `name` and
   `table` print nothing for an empty list.

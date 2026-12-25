@@ -156,7 +156,7 @@ fn called(program: &'static Program, words: &[&str]) -> Option<(usize, &'static 
     let flags = || program.flags.iter().chain(program.commands.iter().flat_map(|command| command.flags));
     let mut at = 0;
 
-    while let Some(name) = words.get(at)?.strip_prefix("--") {
+    while let Some(name) = {{ if .Formatted }}flag_of(words.get(at)?){{ else }}words.get(at)?.strip_prefix("--"){{ end }} {
         let takes_a_word = {{ if .Formatted }}name == OUTPUT || {{ end }}flags().any(|flag| flag.name == name && !flag.switch);
         at += if takes_a_word { 2 } else { 1 };
     }
@@ -167,10 +167,20 @@ fn called(program: &'static Program, words: &[&str]) -> Option<(usize, &'static 
 fn misplaced(program: &'static Program, words: &[&str]) -> Option<(&'static str, &'static str)> {
     let (at, command) = called(program, words)?;
     let mut own = command.flags.iter().map(|flag| flag.name).chain(command.asks.then_some(FORCE)){{ if .Formatted }}.chain((!command.formats.is_empty()).then_some(OUTPUT)){{ end }};
-    let names = || words[..at].iter().filter_map(|word| word.strip_prefix("--")?.split('=').next());
+    let names = || words[..at].iter().filter_map(|word| {{ if .Formatted }}flag_of(word)?{{ else }}word.strip_prefix("--")?{{ end }}.split('=').next());
 
     own.find(|flag| names().any(|name| name == *flag)).map(|flag| (flag, command.name))
 }
+{{- if .Formatted }}
+
+fn flag_of(word: &str) -> Option<&str> {
+    match word.strip_prefix("-o") {
+        Some("") => Some(OUTPUT),
+        Some(_) => Some("output="),
+        None => word.strip_prefix("--"),
+    }
+}
+{{- end }}
 
 fn false_follows_force(command: &Command, words: &clap::ArgMatches) -> bool {
     let behind = words.get_flag(FORCE).then(|| words.index_of(FORCE)).flatten().map(|at| at + 1);

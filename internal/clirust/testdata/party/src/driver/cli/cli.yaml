@@ -7,7 +7,24 @@ parameters:
       - endless
     default: some
     description: Guests that come
+  password:
+    type: string
+    x-secret: true
+    description: Password of the door
 commands:
+  badge:
+    description: Print a guest who holds the password in every field
+    parameters:
+      - crowd
+      - password
+    calls: Party.badge
+    formatting:
+      default: json
+      formats:
+        - json
+        - name
+        - table
+        - yaml
   guests:
     description: Print the guests
     parameters:

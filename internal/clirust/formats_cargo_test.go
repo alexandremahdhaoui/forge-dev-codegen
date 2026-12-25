@@ -15,6 +15,9 @@
 package clirust_test
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -76,6 +79,17 @@ weight: 1.5
 ]
 `
 )
+
+func withoutSpaces(t *testing.T, text string) string {
+	t.Helper()
+
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(text)); err != nil {
+		t.Errorf("%s is no JSON: %v", text, err)
+	}
+
+	return compact.String()
+}
 
 func TestAProgramWithFormatsIsRefusedWithTheNameOfTheMissingOrDoublePart(t *testing.T) {
 	for name, test := range map[string]struct{ file, old, replacement, want string }{
@@ -146,6 +160,39 @@ func TestACommandPrintsItsAnswerInTheFormatThatTheUserChooses(t *testing.T) {
 		}
 	})
 
+	t.Run("no format shows a part of a secret, also when the format changes the letters", func(t *testing.T) {
+		for password, visits := range map[string]string{
+			"-----BEGIN KEY-----\nMIIEvQ==\n-----END KEY-----\n": "0",
+			"pass\nword\"1":        "0",
+			"pass\tword\\1":        "0",
+			"\u001b[31mpass\"word": "0",
+			"password\u007f1":      "0",
+			"12345678":             "hidden",
+		} {
+			for format, want := range map[string]string{
+				"json": `{"drinks":[{"title":"hidden"}],"isNew":true,"marks":{"hidden":1},"mood":"very-loud","name":"hidden","note":"the password is hidden.\u009b` + "\u202e" + `","seat":{"row":2},"visits":` + strings.ReplaceAll(visits, "hidden", `"hidden"`) + `,"weight":1.5}`,
+				"yaml": "drinks:\n- title: hidden\nisNew: true\nmarks:\n  hidden: 1\nmood: very-loud\nname: hidden\nnote: \"the password is hidden.\\x9B\u202e\"\nseat:\n  row: 2\nvisits: " + visits + "\nweight: 1.5\n",
+				"name": "hidden\n",
+				"table": "IS NEW   MOOD        NAME     NOTE                                    VISITS   WEIGHT\n" +
+					`true     very-loud   hidden   the password is hidden.\u{9b}\u{202e}   ` + fmt.Sprintf("%-6s   1.5\n", visits),
+			} {
+				party.env = []string{"PARTY_PASSWORD=" + password}
+				got := party.run(t, "", "badge", "--output="+format)
+
+				out := got.out
+				if format == "json" {
+					out = withoutSpaces(t, out)
+				}
+
+				if got.code != 0 || out != want {
+					t.Errorf("%s with the password %q prints\n%s\nwant\n%s", format, password, out, want)
+				}
+			}
+		}
+
+		party.env = nil
+	})
+
 	t.Run("a wrong format and a wrong place of the flag are refused by name", func(t *testing.T) {
 		for _, test := range []struct {
 			words []string
@@ -153,9 +200,11 @@ func TestACommandPrintsItsAnswerInTheFormatThatTheUserChooses(t *testing.T) {
 		}{
 			{[]string{"guests", "-o", "xml"}, "invalid value 'xml' for '--output <FORMAT>'\n  [possible values: json, name, table, yaml]"},
 			{[]string{"host", "-o", "table"}, "invalid value 'table' for '--output <FORMAT>'\n  [possible values: json, yaml]"},
-			{[]string{"welcome", "-o", "json"}, "unexpected argument '-o' found"},
+			{[]string{"welcome", "-o", "json"}, "party: an unknown argument is hidden, because the program reads a secret, --help lists the arguments"},
 			{[]string{"--output", "json", "guests"}, "party: --output is a flag of the command guests, so put it after guests"},
 			{[]string{"--output=json", "guests"}, "party: --output is a flag of the command guests, so put it after guests"},
+			{[]string{"-o", "json", "guests"}, "party: --output is a flag of the command guests, so put it after guests"},
+			{[]string{"-ojson", "guests"}, "party: --output is a flag of the command guests, so put it after guests"},
 			{[]string{"guests", "-o", "json", "-o", "yaml"}, "the argument '--output <FORMAT>' cannot be used multiple times"},
 		} {
 			if got := party.run(t, "", test.words...); got.code != 2 || got.out != "" || !strings.Contains(got.err, test.want) {

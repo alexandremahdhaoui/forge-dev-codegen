@@ -93,7 +93,7 @@ fn called(program: &'static Program, words: &[&str]) -> Option<(usize, &'static 
     let flags = || program.flags.iter().chain(program.commands.iter().flat_map(|command| command.flags));
     let mut at = 0;
 
-    while let Some(name) = words.get(at)?.strip_prefix("--") {
+    while let Some(name) = flag_of(words.get(at)?) {
         let takes_a_word = name == OUTPUT || flags().any(|flag| flag.name == name && !flag.switch);
         at += if takes_a_word { 2 } else { 1 };
     }
@@ -104,9 +104,17 @@ fn called(program: &'static Program, words: &[&str]) -> Option<(usize, &'static 
 fn misplaced(program: &'static Program, words: &[&str]) -> Option<(&'static str, &'static str)> {
     let (at, command) = called(program, words)?;
     let mut own = command.flags.iter().map(|flag| flag.name).chain(command.asks.then_some(FORCE)).chain((!command.formats.is_empty()).then_some(OUTPUT));
-    let names = || words[..at].iter().filter_map(|word| word.strip_prefix("--")?.split('=').next());
+    let names = || words[..at].iter().filter_map(|word| flag_of(word)?.split('=').next());
 
     own.find(|flag| names().any(|name| name == *flag)).map(|flag| (flag, command.name))
+}
+
+fn flag_of(word: &str) -> Option<&str> {
+    match word.strip_prefix("-o") {
+        Some("") => Some(OUTPUT),
+        Some(_) => Some("output="),
+        None => word.strip_prefix("--"),
+    }
 }
 
 fn false_follows_force(command: &Command, words: &clap::ArgMatches) -> bool {

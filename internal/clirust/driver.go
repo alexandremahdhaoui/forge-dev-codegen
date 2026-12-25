@@ -86,10 +86,10 @@ impl {{ .Pascal }}Driver {
 {{ if .Formats }}
         let text = self
             .formatting
-            .formatted(answer.into(), format)
+            .formatted(self.screen.without_secrets(answer.into()), format)
             .map_err(|error| self.screen.error(Some("running {{ .Name }}"), &error))?;
 
-        self.screen.print(text)?;
+        self.screen.print_formatted(&text)?;
 {{ else if .List }}
         let mut lines = String::new();
 

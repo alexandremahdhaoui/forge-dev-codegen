@@ -9,8 +9,22 @@ impl Formatter for JsonFormatter {
             return Err(FormatterError("writing JSON: JSON has no form for an infinite number and for NaN".to_string()));
         }
 
-        serde_json::to_string_pretty(data).map_err(|error| FormatterError(format!("writing JSON: {error}")))
+        serde_json::to_string_pretty(data)
+            .map(|text| without_controls(&text))
+            .map_err(|error| FormatterError(format!("writing JSON: {error}")))
     }
+}
+
+fn without_controls(json: &str) -> String {
+    let shown = |letter: char| {
+        if letter.is_control() && letter != '\n' {
+            format!("\\u{:04x}", u32::from(letter))
+        } else {
+            letter.to_string()
+        }
+    };
+
+    json.chars().map(shown).collect()
 }
 
 fn has_only_finite_numbers(data: &Data) -> bool {

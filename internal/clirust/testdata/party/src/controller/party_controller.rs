@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::controller::{ControllerError, PartyController, PartyControllerImpl};
+use crate::types::badge::Badge;
 use crate::types::choice::Choice;
 use crate::types::crowd::Crowd;
 use crate::types::drink::Drink;
@@ -9,6 +10,19 @@ use crate::types::mood::Mood;
 use crate::types::seat::Seat;
 
 impl PartyController for PartyControllerImpl {
+    fn badge(&self, input: Badge) -> Result<Guest, ControllerError> {
+        Ok(Guest {
+            drinks: vec![Drink {
+                title: input.password.clone(),
+            }],
+            marks: BTreeMap::from([(input.password.clone(), 1)]),
+            name: input.password.clone(),
+            note: Some(format!("the password is {}.\u{9b}\u{202e}", input.password)),
+            visits: input.password.parse().unwrap_or_default(),
+            ..ada()
+        })
+    }
+
     fn host(&self) -> Result<Guest, ControllerError> {
         Ok(ada())
     }

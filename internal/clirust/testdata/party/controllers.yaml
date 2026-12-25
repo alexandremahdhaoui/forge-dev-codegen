@@ -2,6 +2,11 @@ settings:
   configFile:
     default: "{homeDir}/party.yaml"
 types:
+  Badge:
+    crowd: Crowd
+    password:
+      type: string
+      x-secret: true
   Choice:
     crowd: Crowd
   Crowd:
@@ -36,6 +41,9 @@ types:
 controllers:
   Party:
     methods:
+      badge:
+        input: Badge
+        answer: Guest
       host:
         answer: Guest
       list:

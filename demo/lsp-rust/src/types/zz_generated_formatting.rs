@@ -57,6 +57,24 @@ impl Data {
         Self::Record(present.map(|(name, value)| (name.to_string(), value)).collect())
     }
 
+    pub fn with_texts(self, changed: &dyn Fn(&str) -> String) -> Self {
+        if let Some(written) = self.written() {
+            let text = changed(&written);
+
+            return if text == written { self } else { Self::Text(text) };
+        }
+
+        match self {
+            Self::List(items) => Self::List(items.into_iter().map(|item| item.with_texts(changed)).collect()),
+            Self::Record(fields) => {
+                let fields = fields.into_iter();
+
+                Self::Record(fields.map(|(name, value)| (changed(&name), value.with_texts(changed))).collect())
+            }
+            single => single,
+        }
+    }
+
     pub fn items(&self) -> &[Self] {
         match self {
             Self::List(items) => items,
@@ -65,8 +83,12 @@ impl Data {
     }
 
     pub fn in_one_line(&self) -> Option<String> {
+        self.written().map(|text| visible(&text))
+    }
+
+    fn written(&self) -> Option<String> {
         match self {
-            Self::Text(text) => Some(without_controls(text)),
+            Self::Text(text) => Some(text.clone()),
             Self::Integer(number) => Some(number.to_string()),
             Self::Number(number) => Some(number.to_string()),
             Self::Boolean(value) => Some(value.to_string()),
@@ -75,9 +97,11 @@ impl Data {
     }
 }
 
-fn without_controls(text: &str) -> String {
+fn visible(text: &str) -> String {
+    let changes_the_line = |letter| matches!(letter, '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+
     let shown = |letter: char| {
-        if letter.is_control() {
+        if letter.is_control() || changes_the_line(letter) {
             letter.escape_default().to_string()
         } else {
             letter.to_string()
