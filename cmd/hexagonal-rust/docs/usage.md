@@ -373,7 +373,7 @@ moment. Methods of the same program still run one after the other.
 
 A method with `StayPorts` calls a reading method with
 `self.find(&ports.read_only(), input)`. A test with mocks writes
-`StayReadOnlyPorts { stay_store: StayStoreReadOnly(&mock) }`, and
+`StayReadOnlyPorts { stay_store: StayStoreReadOnly::new(&mock) }`, and
 `StayStoreReadOnly` comes from `crate::port::stay_store_read_only`.
 
 ### Secret in a store

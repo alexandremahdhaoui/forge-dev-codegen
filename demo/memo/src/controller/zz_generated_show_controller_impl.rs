@@ -39,7 +39,7 @@ impl<'a> ShowPorts<'a> {
     pub fn read_only(&self) -> ShowReadOnlyPorts<'a> {
         ShowReadOnlyPorts {
             reads: self.reads,
-            memo_store: MemoStoreReadOnly(self.memo_store),
+            memo_store: MemoStoreReadOnly::new(self.memo_store),
         }
     }
 }

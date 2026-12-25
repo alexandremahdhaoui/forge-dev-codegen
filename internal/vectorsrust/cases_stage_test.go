@@ -438,6 +438,7 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 		{"a directory that nobody creates", files, "        Err(Errno::NOENT) => return Ok(None),\n        Err(error) => {", "        Err(error) => {", "FAILED  write_creates_the_memo_and_the_list\n  the exit code is 1"},
 		{"another field of the memo of the server", show, ".get(&input.title)?", ".get(&input.title)?\n            .map(|memo| Memo { text: memo.id.clone(), ..memo })", "FAILED  show_reads_a_memo_of_the_server\n  stdout is \"today\\n\""},
 		{"a write in a command with readOnly: true", show, inTheShow, inTheShow + "        ports.memo_store.put(Memo { id: input.title.clone(), text: String::new() })?;\n", "error[E0599]: no method named `put` found for struct `MemoStoreReadOnly<'a>`"},
+		{"a write around the port that only reads", show, inTheShow, inTheShow + "        ports.memo_store.0.put(Memo { id: input.title.clone(), text: String::new() })?;\n", "error[E0616]: field `0` of struct `MemoStoreReadOnly` is private"},
 		{"a refusal that nobody declared", write, startOf, first(`        if input.title.len() > 20 {
             return Err(ControllerError::Refused("the title is too long".to_string()));
         }`), "error[E0599]: no associated function or constant named `Refused` found for struct `ControllerError`"},

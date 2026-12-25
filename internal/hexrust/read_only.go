@@ -137,26 +137,29 @@ use crate::{{ . }};
 {{- end }}
 {{- if .HasUnproven }}
 
-#[diagnostic::on_unimplemented(
-    message = "nobody can prove that this function of {{ .Trait }} only reads",
-    label = "a command with readOnly: true cannot call this function"
-)]
-pub trait {{ .Trait }}OnlyReads {}
+mod proof {
+    #[diagnostic::on_unimplemented(
+        message = "nobody can prove that this function of {{ .Trait }} only reads",
+        label = "a command with readOnly: true cannot call this function"
+    )]
+    pub trait OnlyReads {}
+}
 {{- end }}
 
 #[derive(Clone, Copy)]
-pub struct {{ .Trait }}ReadOnly<'a>(pub &'a dyn {{ .Trait }});
+pub struct {{ .Trait }}ReadOnly<'a>(&'a dyn {{ .Trait }});
 
-impl {{ .Trait }}ReadOnly<'_> {
+impl<'a> {{ .Trait }}ReadOnly<'a> {
+    pub fn new(port: &'a dyn {{ .Trait }}) -> Self {
+        Self(port)
+    }
 {{- $port := . }}
-{{- $isFirst := true }}
 {{- range .Methods }}{{ if or .ReadOnly .Unproven }}
-{{- if not $isFirst }}
-{{ end }}{{ $isFirst = false }}
+
     pub fn {{ .Ident }}(&self{{ if .Takes }}, {{ .Takes }}{{ end }}) -> Result<{{ .Answers }}, {{ $port.Fails }}>
 {{- if .Unproven }}
     where
-        Self: {{ $port.Trait }}OnlyReads,
+        Self: proof::OnlyReads,
     {
 {{- else }} {
 {{- end }}

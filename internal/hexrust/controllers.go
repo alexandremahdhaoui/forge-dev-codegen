@@ -374,7 +374,7 @@ impl{{ if .ReadOnlyFields }}<'a> {{ .Name }}Ports<'a>{{ else }} {{ .Name }}Ports
     pub fn read_only(&self) -> {{ .Name }}ReadOnlyPorts{{ if .ReadOnlyFields }}<'a>{{ end }} {
         {{ .Name }}ReadOnlyPorts {
 {{- range .ReadOnlyFields }}
-            {{ .Name }}: {{ if .IsWrapped }}{{ .Trait }}ReadOnly(self.{{ .Name }}){{ else }}self.{{ .Name }}{{ end }},
+            {{ .Name }}: {{ if .IsWrapped }}{{ .Trait }}ReadOnly::new(self.{{ .Name }}){{ else }}self.{{ .Name }}{{ end }},
 {{- end }}
         }
     }

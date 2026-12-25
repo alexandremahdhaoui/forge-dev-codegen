@@ -20,9 +20,13 @@ use crate::port::memo_store::{MemoStore, MemoStoreError};
 use crate::types::memo::{Memo};
 
 #[derive(Clone, Copy)]
-pub struct MemoStoreReadOnly<'a>(pub &'a dyn MemoStore);
+pub struct MemoStoreReadOnly<'a>(&'a dyn MemoStore);
 
-impl MemoStoreReadOnly<'_> {
+impl<'a> MemoStoreReadOnly<'a> {
+    pub fn new(port: &'a dyn MemoStore) -> Self {
+        Self(port)
+    }
+
     pub fn get(&self, id: &str) -> Result<Option<Memo>, MemoStoreError> {
         self.0.get(id)
     }

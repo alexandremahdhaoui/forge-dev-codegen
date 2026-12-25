@@ -57,7 +57,7 @@ mod tests {
             });
         let ports = ShowReadOnlyPorts {
             reads: &reads,
-            memo_store: MemoStoreReadOnly(&MockMemoStore::new()),
+            memo_store: MemoStoreReadOnly::new(&MockMemoStore::new()),
         };
         let input = Title {
             title: "today".to_string(),
