@@ -400,11 +400,12 @@ func TestAnAnswerThatDoesNotFitNamesThePlace(t *testing.T) {
 	for calls, want := range map[string]string{
 		"echo 'starting the tool'": noMessage + "starting the tool",
 		"echo 5":                   noMessage + "5",
-		`answer '{"structuredContent":{"warnings":[]}}'`:           reading + "the field findings is missing",
-		`answer '{"structuredContent":{"findings":null}}'`:         reading + "the field findings: it is null, and the type is list",
-		`answer '{"structuredContent":{"findings":[[]]}}'`:         reading + "the field findings: entry 1: it is [], and the type is object",
-		`answer '{"content":[{"type":"text","text":"all good"}]}'`: noObject,
-		`answer '{"content":[{"type":"text","text":"[1]"}]}'`:      noObject,
+		`answer '{"structuredContent":{"warnings":[]}}'`:                                                                             reading + "the field findings is missing",
+		`answer '{"structuredContent":{"findings":null}}'`:                                                                           reading + "the field findings: it is null, and the type is list",
+		`answer '{"structuredContent":{"findings":[[]]}}'`:                                                                           reading + "the field findings: entry 1: it is [], and the type is object",
+		`answer '{"content":[{"type":"text","text":"all good"}]}'`:                                                                   noObject,
+		`answer '{"content":[{"type":"text","text":"[1]"}]}'`:                                                                        noObject,
+		`answer '{"content":[{"type":"text","text":"{\"findings\":[{\"line\":1,\"level\":\"high\",\"message\":\"a\\ud800b\"}]}"}]}'`: noObject,
 		`answer '{"structuredContent":{"findings":[{"line":"four","level":"high","message":"a"}]}}'`: reading +
 			`the field findings: entry 1: the field line: it is "four", and the type is integer`,
 		`answer '{"structuredContent":{"findings":[{"line":4.5,"level":"high","message":"a"}]}}'`: reading +
