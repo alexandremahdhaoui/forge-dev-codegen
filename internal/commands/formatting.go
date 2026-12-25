@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
@@ -76,8 +77,14 @@ func (c *Command) bindFormatting(raw json.RawMessage, program controllers.Spec) 
 	}
 
 	item := itemOf(program, *c.Method.Answer)
-	if err := checkItem(item, formatting.Formats, program); err != nil {
+	if err := checkItem(item, formatting, program); err != nil {
 		return err
+	}
+
+	for i, column := range formatting.Columns {
+		if err := checkPlace(item, column, program); err != nil {
+			return refusal.At(err, "columns", i, "value")
+		}
 	}
 
 	if c.Formatted, err = typesBelow(item, program, nil); err != nil {
@@ -90,10 +97,27 @@ func (c *Command) bindFormatting(raw json.RawMessage, program controllers.Spec) 
 	return nil
 }
 
+type declaredFormatting struct {
+	Default string            `json:"default"`
+	Formats []string          `json:"formats"`
+	Columns []configgen.Entry `json:"columns"`
+}
+
 func readFormatting(raw json.RawMessage) (cellmanifest.Formatting, error) {
-	var f cellmanifest.Formatting
-	if err := configgen.Decode(raw, &f); err != nil {
-		return f, fmt.Errorf("formatting: %w", err)
+	var d declaredFormatting
+	if err := configgen.Decode(raw, &d); err != nil {
+		return cellmanifest.Formatting{}, fmt.Errorf("formatting: %w", err)
+	}
+
+	f := cellmanifest.Formatting{Default: d.Default, Formats: d.Formats}
+
+	for i, entry := range d.Columns {
+		var column cellmanifest.Column
+		if err := entry.Decode(&column); err != nil {
+			return f, refusal.At(fmt.Errorf("column %d: %w", i+1, err), "columns", i)
+		}
+
+		f.Columns = append(f.Columns, column)
 	}
 
 	known := strings.Join(cellmanifest.Formats(), ", ")
@@ -122,7 +146,66 @@ func readFormatting(raw json.RawMessage) (cellmanifest.Formatting, error) {
 		return f, refusal.At(fmt.Errorf("the default is %s, and formats does not list it, the listed formats are %s", f.Default, strings.Join(f.Formats, ", ")), "default")
 	}
 
-	return f, nil
+	return f, checkColumns(f)
+}
+
+func checkColumns(f cellmanifest.Formatting) error {
+	if len(f.Columns) > 0 && !slices.Contains(f.Formats, cellmanifest.FormatTable) {
+		return refusal.At(errors.New("formatting carries columns, and formats does not list table, which is the only format with columns"), "columns")
+	}
+
+	for i, column := range f.Columns {
+		switch {
+		case column.Name == "":
+			return refusal.At(fmt.Errorf("column %d has no name, write the title of the column below name, such as name: NAME", i+1), "columns", i)
+		case column.Name != strings.TrimSpace(column.Name) || strings.ContainsFunc(column.Name, func(r rune) bool { return !unicode.IsPrint(r) }):
+			return refusal.At(fmt.Errorf("the title %q of a column has a space at its start or end or a letter that no terminal shows", column.Name), "columns", i, "name")
+		case slices.ContainsFunc(f.Columns[:i], func(other cellmanifest.Column) bool { return other.Name == column.Name }):
+			return refusal.At(fmt.Errorf("two columns have the title %q", column.Name), "columns", i, "name")
+		case column.Value == "":
+			return refusal.At(fmt.Errorf("the column %s has no value, write the place of the value below value, such as value: metadata.name", column.Name), "columns", i)
+		}
+	}
+
+	return nil
+}
+
+func checkPlace(item controllers.Type, column cellmanifest.Column, program controllers.Spec) error {
+	refused := func(format string, values ...any) error {
+		return fmt.Errorf("the column %s reads %s, and %s", column.Name, column.Value, fmt.Sprintf(format, values...))
+	}
+
+	place := column.Place()
+	holder := item
+
+	for i, name := range place {
+		field, exists := holder.Field(name)
+		if !exists {
+			return refused("%s has no field %q, the fields are %s", holder.Name, name, holder.FieldNames())
+		}
+
+		if i == len(place)-1 {
+			if !hasOneValue(field.Shape, program) {
+				return refused("%s.%s has the type %s, a column shows one value", holder.Name, name, field.Shape)
+			}
+
+			return nil
+		}
+
+		shape := field.Shape
+		for shape.Kind == controllers.Optional {
+			shape = *shape.Item
+		}
+
+		below, _ := program.Type(shape.Type)
+		if shape.Kind != controllers.Named || below.IsEnum() {
+			return refused("%s.%s has the type %s, which has no field %q", holder.Name, name, field.Shape, place[i+1])
+		}
+
+		holder = below
+	}
+
+	return nil
 }
 
 func exampleDefault(formats []string) string {
@@ -133,16 +216,16 @@ func exampleDefault(formats []string) string {
 	return formats[0]
 }
 
-func checkItem(item controllers.Type, formats []string, program controllers.Spec) error {
+func checkItem(item controllers.Type, f cellmanifest.Formatting, program controllers.Spec) error {
 	name, _ := item.Field(nameOfAnItem)
 
-	if slices.Contains(formats, cellmanifest.FormatName) && name.Shape.Kind != controllers.String {
+	if slices.Contains(f.Formats, cellmanifest.FormatName) && name.Shape.Kind != controllers.String {
 		return fmt.Errorf("the format name prints the field name, and %s has no field name of the type string", item.Name)
 	}
 
 	hasColumn := slices.ContainsFunc(item.Fields, func(f controllers.Field) bool { return hasOneValue(f.Shape, program) })
-	if slices.Contains(formats, cellmanifest.FormatTable) && !hasColumn {
-		return fmt.Errorf("the format table prints one column for each field with one value, and %s has only lists, maps and types", item.Name)
+	if slices.Contains(f.Formats, cellmanifest.FormatTable) && len(f.Columns) == 0 && !hasColumn {
+		return fmt.Errorf("the format table prints one column for each field with one value, and %s has only lists, maps and types, so write the place of each column below columns", item.Name)
 	}
 
 	return nil

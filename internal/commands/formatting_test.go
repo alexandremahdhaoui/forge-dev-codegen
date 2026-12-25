@@ -135,8 +135,8 @@ func TestAWrongFormattingIsRefusedByName(t *testing.T) {
 		"an unknown format":               {"        - json\n", "        - xml\n", `formatting names the format "xml", ` + known},
 		"a format that stands twice":      {"        - json\n", "        - yaml\n", `formatting names the format "yaml" twice`},
 		"a default that is no format":     {"        - table\n", "", "the default is table, and formats does not list it, the listed formats are json, name, yaml"},
-		"an unknown key":                  {"      default: table\n", "      default: table\n      short: o\n", `unknown key "short", the keys are default, formats`},
-		"a text instead of the block":     {"    formatting:\n      default: table\n" + allFormats, "    formatting: table\n", "formatting: it holds a text, it takes a map with the keys default, formats"},
+		"an unknown key":                  {"      default: table\n", "      default: table\n      short: o\n", `unknown key "short", the keys are columns, default, formats`},
+		"a text instead of the block":     {"    formatting:\n      default: table\n" + allFormats, "    formatting: table\n", "formatting: it holds a text, it takes a map with the keys columns, default, formats"},
 		"a line beside the formats":       {calls, calls + "    print: \"{name}\"\n", "it carries print and formatting, print writes one fixed line and formatting lets the user choose, keep one of them"},
 		"an exit code beside the formats": {calls, calls + "    exitCodeWhenPrinted: 1\n", "it carries exitCodeWhenPrinted and formatting, and a format such as json prints an empty list too, so remove exitCodeWhenPrinted"},
 		"a method without an answer":      {"Guests.list", "Guests.clear", "it carries formatting, and Guests.clear answers nothing"},
@@ -160,12 +160,73 @@ func TestAWrongFormattingIsRefusedByName(t *testing.T) {
 	}
 }
 
+const seating = listing + `      columns:
+        - name: ROW
+          value: seat.row
+        - name: GUEST
+          value: name
+        - name: MOOD
+          value: mood
+`
+
+func TestTheColumnsOfATableReachTheManifestInTheirDeclaredOrder(t *testing.T) {
+	_, tool, err := declared(t, seating, guests)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []cellmanifest.Column{{Name: "ROW", Value: "seat.row"}, {Name: "GUEST", Value: "name"}, {Name: "MOOD", Value: "mood"}}
+	if got := tool.Commands[0].Formatting.Columns; !reflect.DeepEqual(got, want) {
+		t.Errorf("the manifest holds %+v, want %+v", got, want)
+	}
+}
+
+func TestATypeWithoutAFieldOfOneValueGetsATableWhenTheColumnsNameTheirPlaces(t *testing.T) {
+	program := strings.Replace(guests, "  Room:\n", "  Room:\n    seat: Seat\n", 1)
+	doc := "commands:\n  room:\n    description: Print the room\n    calls: Guests.room\n    formatting:\n      default: table\n      formats:\n        - table\n      columns:\n        - name: ROW\n          value: seat.row\n"
+
+	if _, _, err := declared(t, doc, program); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestAWrongColumnIsRefusedByName(t *testing.T) {
+	for name, tc := range map[string]struct{ old, replacement, want string }{
+		"a place that does not exist":      {"seat.row", "seat.rwo", `the column ROW reads seat.rwo, and Seat has no field "rwo", the fields are row`},
+		"a first name that does not exist": {"seat.row", "place.row", `the column ROW reads place.row, and Guest has no field "place", the fields are mood, name, seat`},
+		"a place that ends at a type":      {"seat.row", "seat", "the column ROW reads seat, and Guest.seat has the type optional of Seat, a column shows one value"},
+		"a place below a text":             {"value: name", "value: name.first", `the column GUEST reads name.first, and Guest.name has the type string, which has no field "first"`},
+		"a place below an enum":            {"value: mood", "value: mood.kind", `the column MOOD reads mood.kind, and Guest.mood has the type Mood, which has no field "kind"`},
+		"a place with an empty name":       {"seat.row", "seat.", `the column ROW reads seat., and Seat has no field "", the fields are row`},
+		"no value":                         {"          value: seat.row\n", "", "the column ROW has no value, write the place of the value below value, such as value: metadata.name"},
+		"no name":                          {"        - name: ROW\n          value", "        - value", "column 1 has no name, write the title of the column below name, such as name: NAME"},
+		"two columns with one name":        {"name: GUEST", "name: ROW", `two columns have the title "ROW"`},
+		"a name with a space at the end":   {"name: ROW", `name: "ROW "`, `the title "ROW " of a column has a space at its start or end or a letter that no terminal shows`},
+		"a name with a line break":         {"name: ROW", `name: "R\nW"`, `the title "R\nW" of a column has a space at its start or end or a letter that no terminal shows`},
+		"an unknown key":                   {"          value: name\n", "          value: name\n          width: 3\n", `column 2: unknown key "width", the keys are name, value`},
+		"an empty list of columns":         {seating[strings.Index(seating, "      columns:"):], "      columns: []\n", "formatting: columns lists no value"},
+		"columns without the format table": {"      default: table\n      formats:\n        - yaml\n        - table\n", "      default: yaml\n      formats:\n        - yaml\n", "formatting carries columns, and formats does not list table, which is the only format with columns"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc := strings.Replace(seating, tc.old, tc.replacement, 1)
+			if doc == seating {
+				t.Fatalf("the commands never held %q", tc.old)
+			}
+
+			_, _, err := declared(t, doc, guests)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want a refusal with %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
 func TestATableNeedsAFieldWithOneValue(t *testing.T) {
 	doc := strings.Replace(strings.Replace(listing, "Guests.list", "Guests.room", 1), "        - name\n", "", 1)
 
 	_, _, err := declared(t, doc, guests)
 
-	want := "the format table prints one column for each field with one value, and Room has only lists, maps and types"
+	want := "the format table prints one column for each field with one value, and Room has only lists, maps and types, so write the place of each column below columns"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("want a refusal with %q, got %v", want, err)
 	}

@@ -45,6 +45,23 @@ commands:
       formats:
         - yaml
         - json
+  seats:
+    description: Print the seat of each guest
+    parameters:
+      - crowd
+    calls: Party.list
+    formatting:
+      default: table
+      formats:
+        - table
+        - name
+      columns:
+        - name: SEAT ROW
+          value: seat.row
+        - name: SIDE
+          value: seat.side
+        - name: GUEST
+          value: name
   welcome:
     description: Welcome the host
     calls: Party.host

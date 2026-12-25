@@ -793,8 +793,20 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
 {{- else if .Formatting }}
     let formatting = Arc::new({{ .Crate }}::controller::FormattingControllerImpl::new({{ .Crate }}::controller::FormattingControllerPorts {
 {{- $crate := .Crate }}
+{{- $columns := .Formatting.Columns }}
 {{- range .Formatters }}
-        {{ .Name }}: Arc::new({{ $crate }}::adapter::{{ .Name }}_formatter::{{ .Variant }}Formatter),
+{{- if and $columns .HasColumns }}
+        {{ .Name }}: Arc::new({{ $crate }}::adapter::{{ .Name }}_formatter::{{ .Variant }}Formatter::new(vec![
+{{- range $columns }}
+            {{ $crate }}::adapter::table_formatter::Column {
+                title: {{ text .Name }},
+                place: &[{{ range $i, $name := .Place }}{{ if $i }}, {{ end }}{{ text $name }}{{ end }}],
+            },
+{{- end }}
+        ])),
+{{- else }}
+        {{ .Name }}: Arc::new({{ $crate }}::adapter::{{ .Name }}_formatter::{{ .Variant }}Formatter{{ if .HasColumns }}::default(){{ end }}),
+{{- end }}
 {{- end }}
     }));
     let format = format.parse().map_err(anyhow::Error::msg).context("reading the flag --output")?;

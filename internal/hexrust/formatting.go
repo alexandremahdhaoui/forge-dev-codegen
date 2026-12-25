@@ -41,6 +41,8 @@ type formatView struct {
 	Variant string
 }
 
+func (f formatView) HasColumns() bool { return f.Name == cellmanifest.FormatTable }
+
 func formatsOf(merged cellmanifest.Merged) []formatView {
 	if merged.Tool == nil {
 		return nil
