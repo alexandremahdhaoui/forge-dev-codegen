@@ -21,3 +21,9 @@
     clippy::disallowed_macros
 )]
 
+pub mod zz_generated_board_reads;
+pub mod zz_generated_failure;
+
+pub use zz_generated_board_reads as board_reads;
+
+pub use zz_generated_failure as failure;

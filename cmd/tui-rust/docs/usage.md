@@ -125,6 +125,43 @@ of rest-rust. The types and the controllers have any name. A method with
 `subject: true`, a method with `changes: true`, a method with `stream` and a
 method without an answer are refused.
 
+## Ports
+
+A controller reads a file, the clock or a store through a port, and
+`controllers.yaml` lists the ports of each controller. `tui.yaml` stays the same,
+because the driver only calls the controller. An error of a port ends the program
+after the driver restored the terminal, and the message names the port and the file.
+
+```yaml
+settings:
+  boardDir:
+    type: string
+    format: directory
+    default: "{homeDir}/boards"
+    description: Directory that holds the first board in the file first.txt
+types:
+  Frame:
+    rows:
+      list: string
+    status: string
+    message: string
+  Step:
+    frame: Frame
+    ends: boolean
+  Tick:
+    frame: Frame
+controllers:
+  Board:
+    ports:
+      - kind: readFile
+        spec:
+          directory: boardDir
+    methods:
+      tick:
+        input: Tick
+        answer: Step
+```
+
 ## Prompt
 
 The key in `prompt` opens the prompt. The driver writes the typed characters

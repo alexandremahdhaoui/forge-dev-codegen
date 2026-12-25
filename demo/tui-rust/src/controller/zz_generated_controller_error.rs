@@ -34,12 +34,15 @@ pub struct ControllerError(Reason);
 enum Reason {
     #[error("{message}")]
     Refused { kind: ErrorKind, message: String },
+    #[error(transparent)]
+    Port(Box<dyn std::error::Error + Send + Sync>),
 }
 
 impl ControllerError {
     pub fn kind(&self) -> ErrorKind {
         match self.0 {
             Reason::Refused { kind, .. } => kind,
+            Reason::Port(_) => ErrorKind::Runtime,
         }
     }
 
@@ -48,5 +51,13 @@ impl ControllerError {
             kind: ErrorKind::Semantic,
             message: "the board has no place for the player".to_string(),
         })
+    }
+}
+
+pub trait PortError: std::error::Error + Send + Sync + 'static {}
+
+impl<E: PortError> From<E> for ControllerError {
+    fn from(error: E) -> Self {
+        Self(Reason::Port(Box::new(error)))
     }
 }

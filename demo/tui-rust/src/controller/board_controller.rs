@@ -17,10 +17,12 @@ use crate::types::frame::Frame;
 use crate::types::key::Key;
 use crate::types::key_press::KeyPress;
 use crate::types::line::Line;
+use crate::types::run::ReadFile;
 use crate::types::step::Step;
 use crate::types::tick::Tick;
 
 const PLAYER: char = '@';
+const FIRST_BOARD: &str = "first.txt";
 
 impl BoardController for BoardControllerImpl {
     fn enter(&self, input: Line) -> Result<Step, ControllerError> {
@@ -42,17 +44,24 @@ impl BoardController for BoardControllerImpl {
     }
 
     fn tick(&self, input: Tick) -> Result<Step, ControllerError> {
-        let frame = input.frame;
-
-        if frame.rows.iter().all(String::is_empty) {
-            return Err(ControllerError::board_is_too_small());
-        }
+        let mut frame = input.frame;
 
         if place_of_the_player(&frame.rows).is_some() {
             return Ok(shown(frame));
         }
 
-        Ok(shown(with_player_at(frame, 0, 0)))
+        let path = FIRST_BOARD.to_string();
+        if let Some(file) = self.reads.read_file_in_board_dir(ReadFile { path })? {
+            frame.rows = String::from_utf8_lossy(&file.content).lines().map(str::to_string).collect();
+        }
+
+        if frame.rows.iter().all(String::is_empty) {
+            return Err(ControllerError::board_is_too_small());
+        }
+
+        let (x, y) = place_of_the_player(&frame.rows).unwrap_or_default();
+
+        Ok(shown(with_player_at(frame, x, y)))
     }
 }
 
@@ -103,7 +112,11 @@ fn with_player_at(frame: Frame, x: usize, y: usize) -> Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+
     use crate::controller::BoardControllerPorts;
+    use crate::port::board_reads::MockBoardReads;
+    use crate::types::run::FileContent;
 
     fn board(rows: &[&str]) -> Frame {
         Frame {
@@ -113,8 +126,22 @@ mod tests {
         }
     }
 
+    fn controller_with(first_board: Option<&str>) -> BoardControllerImpl {
+        let mut reads = MockBoardReads::new();
+        let file = first_board.map(|text| FileContent {
+            mode: 0o644,
+            content: text.as_bytes().to_vec(),
+        });
+        reads
+            .expect_read_file_in_board_dir()
+            .withf(|request| request.path == "first.txt")
+            .returning(move |_| Ok(file.clone()));
+
+        BoardControllerImpl::new(BoardControllerPorts { reads: Arc::new(reads) })
+    }
+
     fn controller() -> BoardControllerImpl {
-        BoardControllerImpl::new(BoardControllerPorts {})
+        controller_with(None)
     }
 
     fn after(rows: &[&str], key: Key) -> Step {
@@ -133,8 +160,26 @@ mod tests {
     }
 
     #[test]
-    fn a_later_tick_keeps_the_at_sign_where_it_is() {
-        let step = controller().tick(Tick { frame: board(&["  ", " @"]) }).unwrap();
+    fn the_first_tick_shows_the_board_of_the_file() {
+        for (text, rows, status) in [
+            ("..\n.@\n", ["..", ".@"], "@ at 1,1"),
+            ("..\n..\n", ["@.", ".."], "@ at 0,0"),
+        ] {
+            let step = controller_with(Some(text)).tick(Tick { frame: board(&["  ", "  "]) }).unwrap();
+
+            assert_eq!(step.frame.rows, rows);
+            assert_eq!(step.frame.status, status);
+        }
+    }
+
+    #[test]
+    fn an_empty_file_is_a_board_without_a_cell() {
+        assert!(controller_with(Some("")).tick(Tick { frame: board(&["  "]) }).is_err());
+    }
+
+    #[test]
+    fn a_later_tick_keeps_the_at_sign_where_it_is_and_reads_no_file() {
+        let step = BoardControllerImpl::new(BoardControllerPorts { reads: Arc::new(MockBoardReads::new()) }).tick(Tick { frame: board(&["  ", " @"]) }).unwrap();
 
         assert_eq!(step.frame.rows, ["  ", " @"]);
     }

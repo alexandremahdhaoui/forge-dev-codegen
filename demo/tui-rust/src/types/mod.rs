@@ -21,12 +21,16 @@
     clippy::disallowed_macros
 )]
 
+pub mod zz_generated_board_ports;
 pub mod zz_generated_frame;
 pub mod zz_generated_key;
 pub mod zz_generated_key_press;
 pub mod zz_generated_line;
+pub mod zz_generated_run;
 pub mod zz_generated_step;
 pub mod zz_generated_tick;
+
+pub use zz_generated_board_ports as board_ports;
 
 pub use zz_generated_frame as frame;
 
@@ -35,6 +39,8 @@ pub use zz_generated_key as key;
 pub use zz_generated_key_press as key_press;
 
 pub use zz_generated_line as line;
+
+pub use zz_generated_run as run;
 
 pub use zz_generated_step as step;
 

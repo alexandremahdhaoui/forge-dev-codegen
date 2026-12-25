@@ -12,6 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+settings:
+  boardDir:
+    type: string
+    format: directory
+    default: "{homeDir}/boards"
+    description: Directory that holds the first board in the file first.txt
 types:
   Frame:
     rows:
@@ -40,6 +46,10 @@ types:
     frame: Frame
 controllers:
   Board:
+    ports:
+      - kind: readFile
+        spec:
+          directory: boardDir
     methods:
       enter:
         input: Line
