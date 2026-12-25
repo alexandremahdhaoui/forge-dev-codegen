@@ -356,7 +356,7 @@ fn run_preview(arguments: &[String], secrets: &mut memo::controller::HiddenSecre
     let run = Arc::new(memo::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
     let state = Arc::new(memo::controller::changes_run::StateControllerImpl::new(run.clone()));
 
-    let screen = tool::screen::Screen::new(Some(vec![config.api_token.clone()]));
+    let screen = tool::screen::Screen::new(Some(secrets.texts()));
     let input = memo::types::draft::Draft { api_token: config.api_token.clone(), mood: match config.mood { memo::config::MoodChoice::Calm => memo::types::mood::Mood::Calm, memo::config::MoodChoice::Loud => memo::types::mood::Mood::Loud }, tags: config.tags.clone(), text: config.text.clone(), title: config.title.clone() };
 
     let changes = Arc::new(memo::controller::WriteSaveChangesImpl::new(write_controller, run, write_settings));
@@ -423,7 +423,7 @@ fn run_write(arguments: &[String], force: bool, secrets: &mut memo::controller::
     let run = Arc::new(memo::adapter::run_system::RunSystem::new(directory("stateDir", &config.state_dir)?));
     let state = Arc::new(memo::controller::changes_run::StateControllerImpl::new(run.clone()));
 
-    let screen = tool::screen::Screen::new(Some(vec![config.api_token.clone()]));
+    let screen = tool::screen::Screen::new(Some(secrets.texts()));
     let input = memo::types::draft::Draft { api_token: config.api_token.clone(), mood: match config.mood { memo::config::MoodChoice::Calm => memo::types::mood::Mood::Calm, memo::config::MoodChoice::Loud => memo::types::mood::Mood::Loud }, tags: config.tags.clone(), text: config.text.clone(), title: config.title.clone() };
 
     let changes = Arc::new(memo::controller::WriteSaveChangesImpl::new(write_controller, run, write_settings));

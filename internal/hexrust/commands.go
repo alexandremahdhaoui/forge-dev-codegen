@@ -772,7 +772,7 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
         },
 {{- end -}}
 
-{{- define "screen" }}tool::screen::Screen::new({{ if .Secrets }}Some(vec![{{ template "secrets" .Secrets }}]){{ else }}None{{ end }}){{ end -}}
+{{- define "screen" }}tool::screen::Screen::new({{ if .Secrets }}Some(secrets.texts()){{ else }}None{{ end }}){{ end -}}
 
 {{- define "command" }}
 {{- if .Warns }}

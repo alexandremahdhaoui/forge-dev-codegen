@@ -31,7 +31,7 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 
 	const (
 		closed  = "vault: building the vault_remote adapter of vault: calling \"open\" on the vault port: the token hidden is expired\n"
-		refused = "calling \"read\" on the vault port: the vault refused %s for the token hidden, which it reads as \"hidden\"\n"
+		refused = "calling \"read\" on the vault port: the vault refused %s for the token hidden, which ends with hidden and reads as \"hidden\"\n"
 	)
 
 	root := programtest.Copy(t, "testdata/vault")
@@ -62,7 +62,8 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 	for kind, token := range map[string]string{
 		"a plain secret":            "s3cret-s3cret",
 		"a secret that Rust quotes": "s3cret\"of\\the\tvault",
-		"a secret with a line":      "s3cret\nof the vault",
+		"a secret with two lines":   "s3cret\nof the vault",
+		"a secret with a line end":  "s3cret-s3cret\n",
 	} {
 		for name, test := range map[string]struct {
 			token     string
@@ -126,7 +127,7 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 			}
 
 			said, err := bufio.NewReader(log).ReadString('\n')
-			if want := `hidden, which it reads as \"hidden\""))` + "\n"; err != nil || !strings.HasSuffix(said, want) || strings.Contains(said, "s3cret") {
+			if want := `for the token hidden, which ends with hidden and reads as \"hidden\""))` + "\n"; err != nil || !strings.HasSuffix(said, want) || strings.Contains(said, "s3cret") {
 				t.Errorf("the log of the server holds %q and %v, want the end %q", said, err, want)
 			}
 		})

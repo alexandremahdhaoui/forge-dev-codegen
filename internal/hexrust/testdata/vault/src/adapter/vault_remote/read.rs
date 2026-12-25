@@ -8,5 +8,7 @@ pub fn read(adapter: &VaultRemote, name: &str) -> Result<String, Cause> {
         return Ok(format!("the entry holds the token {token}"));
     }
 
-    Err(Cause::new(format!("the vault refused {name} for the token {token}, which it reads as {token:?}")))
+    let end = token.lines().last().unwrap_or_default();
+
+    Err(Cause::new(format!("the vault refused {name} for the token {token}, which ends with {end} and reads as {token:?}")))
 }

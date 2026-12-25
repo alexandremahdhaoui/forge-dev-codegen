@@ -26,18 +26,9 @@ pub struct Screen {
 
 impl Screen {
     pub fn new(read: Option<Vec<String>>) -> Self {
-        let mut secrets = read.unwrap_or_default();
-        secrets.retain(|secret| !secret.is_empty());
-
-        for at in 0..secrets.len() {
-            let quoted = format!("{:?}", secrets[at]);
-            secrets.push(quoted[1..quoted.len() - 1].to_string());
-        }
-
-        secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
 
         Self {
-            secrets,
+            secrets: read.unwrap_or_default(),
         }
     }
 
