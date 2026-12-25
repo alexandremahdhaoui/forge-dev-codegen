@@ -564,6 +564,33 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.holds(t, ".local/state/memo/lock")
 	})
 
+	t.Run("a flag without its value is refused by name and changes nothing", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.run(t, "", "write", "--force", "--text").check(t, 2, "", "error: a value is required for '--text <TEXT>' but none was supplied\n\nFor more information, try '--help'.\n")
+		m.holds(t)
+	})
+
+	t.Run("an output that nobody can write is a failure with its cause", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		m.keep(t, "today.txt", "call the bank\n")
+
+		full, err := os.OpenFile("/dev/full", os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		defer func() { _ = full.Close() }()
+
+		var errs bytes.Buffer
+
+		cmd := m.command("show")
+		cmd.Stdout, cmd.Stderr = full, &errs
+
+		if err := cmd.Run(); cmd.ProcessState.ExitCode() != 1 || errs.String() != "memo: writing the output: No space left on device (os error 28)\n" {
+			t.Errorf("the program ends with %v and prints %q", err, errs.String())
+		}
+	})
+
 	t.Run("a command takes a word without a flag, and the flag of this word does not exist", func(t *testing.T) {
 		m := tool.inNewHome(t)
 		m.keep(t, "friday.txt", "call the bank\n")
