@@ -171,8 +171,8 @@ func TestTheStageKeepsTheHomeTheNetworkAndWindowsOutOfReach(t *testing.T) {
 			t.Fatalf("outside of the sandbox the Windows program does not run, so this test proves nothing\n%s", out)
 		}
 
-		if out, code := start(t, insteadOfTheCases(target, "/bin/sh", "-c", "/tmp/target/cmd.exe /c 'exit 7'")); code == 0 || code == 7 {
-			t.Fatalf("inside of the sandbox the Windows program runs\n%s", out)
+		if out, code := start(t, insteadOfTheCases(target, "/bin/sh", "-c", "/tmp/target/cmd.exe /c 'exit 7'")); code == 0 || code == 7 || strings.Contains(out, "accept4 failed") {
+			t.Fatalf("the sandbox did not block the Windows program\n%s", out)
 		}
 
 		if out, code := start(t, insteadOfTheCases(target, "/bin/sh", "-c", "ls /mnt/c")); code == 0 {
