@@ -84,7 +84,7 @@ func TestAnEventOrAnActionWithoutACaseIsReportedWithACaseThatClosesTheGap(t *tes
 		},
 		"a slow check that never runs after saving": {
 			"    - save: true\n      findings:\n        - '2:3-9 price: caviar has no price'\n", "",
-			"src/driver/lsp/lsp.yaml:21:7", "event checkOnSave of the document menu",
+			"src/driver/lsp/lsp.yaml:21:7", "event lintOnSave of the document menu",
 		},
 	} {
 		root := menuWith(t, test.without, test.instead)
