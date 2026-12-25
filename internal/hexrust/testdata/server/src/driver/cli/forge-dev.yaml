@@ -1,0 +1,3 @@
+name: server
+kind: cli
+description: A language server without a command of its own

@@ -72,6 +72,7 @@ func TestAnotherCellIsRefusedByName(t *testing.T) {
 		"cli-go fills the cli cell only":                            func(i *GenerateInput) { i.Kind = "tui" },
 		"cli-go generates go only":                                  func(i *GenerateInput) { i.Language = "rust" },
 		`unknown key "cell", cli-go reads no key of layout`:         func(i *GenerateInput) { i.Layout = map[string]any{"cell": "cli"} },
+		"a Go program needs a command of its own":                   func(i *GenerateInput) { i.WiringSpec = "" },
 		"this generator fills the directory " + cligo.Place + " of": func(i *GenerateInput) { i.SrcDir = filepath.Dir(i.SrcDir) },
 	} {
 		input := inputOfTheDemo(t)

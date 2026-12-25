@@ -45,11 +45,11 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		return nil, refusal.In(refusal.Config, fmt.Errorf("emitting for %q: cli-rust-clap generates rust only", input.Language), "language")
 	}
 
-	if input.WiringSpec != "" {
-		return cellFromCommands(input)
+	if _, inTheLayout := input.Layout["commands"]; inTheLayout && input.WiringSpec == "" {
+		return dispatcher(input)
 	}
 
-	return dispatcher(input)
+	return cellFromCommands(input)
 }
 
 func cellFromCommands(input GenerateInput) (*GenerateOutput, error) {

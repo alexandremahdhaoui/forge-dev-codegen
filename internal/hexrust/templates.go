@@ -176,7 +176,13 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 }
 {{ end -}}
 
-{{- define "ports" }}{{ range .Ports }}
+{{- define "ports" }}{{ if .Injects }}
+    let injection = config.inject_errors.then(|| {
+        eprintln!("{{ .Binary }}: a test can make the ports of this program fail, because {{ .InjectVariable }} is true");
+
+        Arc::new({{ .Crate }}::adapter::injection::Injection::default())
+    });
+{{ end }}{{ range .Ports }}
 {{- if .ReadsSetting }}
     let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> =
 {{- range .Candidates }} Arc::new({{ .New }}({{ .ConfigType }} {
@@ -214,6 +220,11 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
             "building {{ .Trait }}: {other:?} names no adapter, the adapters are {{ .Names }}"
         ),
 {{- end }}
+    };
+{{ end }}{{ if .Injected }}
+    let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> = match &injection {
+        Some(injection) => Arc::new({{ $.Crate }}::adapter::{{ .Var }}_injected::{{ .Trait }}Injected::new({{ .Var }}, injection.clone())),
+        None => {{ .Var }},
     };
 {{ end }}{{ end }}{{ end -}}
 
@@ -270,6 +281,12 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- end }}
 {{- if .Traces }}
         {{ .Var }}.trace_with(random_number);
+{{- end }}
+{{- if and .Wraps $.Injects }}
+
+        if injection.is_some() {
+            {{ .Var }}.wrap_with({{ $.Crate }}::driver::injection::with_injection);
+        }
 {{- end }}
 
 {{- if .Drains }}

@@ -88,8 +88,8 @@ type writer struct {
 	concrete    map[string]mountedDirectory
 	handwritten []string
 	errors      errorView
-
-	answersHealth bool
+	injected    []injectedPort
+	ownDrivers  []string
 }
 
 func (w *writer) write(layer string, entry modEntry, content string) error {
@@ -123,6 +123,11 @@ func (w *writer) render(from *template.Template, layer, alias, name string, data
 	}
 
 	return w.add(layer, alias, content)
+}
+
+func (w *writer) addDriver(name, content string) {
+	w.ownDrivers = append(w.ownDrivers, name)
+	w.files = append(w.files, File{Path: path.Join("src", rustlayers.Driver, name, "mod.rs"), Content: content})
 }
 
 func (w *writer) provide(port cellmanifest.Port) error {
@@ -172,6 +177,10 @@ func (w *writer) addKindPorts() error {
 		}
 
 		w.adapt(adapters...)
+
+		if declared.Error != "" {
+			w.injectInto(injectedKind(declared))
+		}
 	}
 
 	return nil
@@ -200,6 +209,8 @@ func (w *writer) addTokenSource() error {
 	if err := w.add("port", "token_source", crateports.TokenSourceSource(header)); err != nil {
 		return err
 	}
+
+	w.injectInto(injectedTokenSource())
 
 	return w.provide(cellmanifest.Port{Trait: crateports.TokenSourcePort, Module: crateports.TokenSourceModule})
 }
@@ -266,6 +277,7 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 		func() error { return w.addToolPorts(wiring.Binary) },
 		w.addClients, w.addTokenSource, w.addLanguageAdapters, w.addFormatting,
 		func() error { return w.addLogin(clients) },
+		func() error { return w.addInjection(wiring) },
 		w.addControllers,
 	} {
 		if err := step(); err != nil {
@@ -279,8 +291,7 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 	}
 
 	if p.Listens() {
-		w.answersHealth = true
-		w.files = append(w.files, File{Path: path.Join("src", rustlayers.Driver, healthDriver, "mod.rs"), Content: header + "\n\n" + healthchecks.RustDriver})
+		w.addDriver(healthDriver, header+"\n\n"+healthchecks.RustDriver)
 	}
 
 	p.Version, p.Description = opts.Version, opts.Description

@@ -777,6 +777,87 @@ A prefix holds capital letters, digits and underscores, and the first character
 is no digit. The generator adds the underscore between the prefix and the
 setting. A setting with `x-env` keeps the name in `x-env`.
 
+## Errors on request
+
+A test can make a port fail, so an end to end test sees what the program does
+when its database is gone. The key `injectErrors` adds this ability to the
+program:
+
+```yaml
+binary: hello
+injectErrors:
+  default: false
+```
+
+The generator writes one thin layer for each port that can fail: a store, the
+events of a store, the client of another program, the source of a token, a port
+of the kind `runConcreteFunctions`, and a port with a name and a kind such as
+`verifyToken` or `readClock`. A port without a name, such as `kind: readFile`, has
+no layer. A port of the kind `callTool` has no layer, because a test can give the
+program another executable file in its configuration. The generator refuses
+`default: true`. A program without the key gets no layer.
+
+| Switch | What main does |
+|---|---|
+| off | main gives the real adapter to the controller and never reads a wish |
+| on | main puts the layer around each adapter and prints one warning line on stderr |
+
+The test environment switches the injection on with the variable
+`HELLO_INJECT_ERRORS=true`. Never set the variable in production.
+
+A *wish* tells the layer what goes wrong. The wish is a text in JSON. A request
+over HTTP carries the wish in the header `forge-injection`, and a command reads
+the wish from the variable `FORGE_INJECTION`.
+
+```json
+{
+  "id": "bread.1",
+  "rules": [
+    {
+      "port": "ChatStore.put",
+      "error": "failure",
+      "when": "beforeCall",
+      "calls": "every"
+    }
+  ]
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `id` | the name of the test. The layer counts the calls of each `id` for itself |
+| `port` | the name of the port and its method, such as `ChatStore.getByReference` |
+| `error` | the error that the controller gets |
+| `when` | `beforeCall` skips the real call. `afterCall` does the real call and loses its answer. Required beside `error` |
+| `delay` | a pause before the call, such as `400ms` or `2s`. A rule can hold `delay` without `error` |
+| `calls` | `"every"`, or `{"first": 2}` for the first two calls, or `{"rate": 0.5, "seed": 7}` for about half of the calls |
+
+The same `seed` always hits the same calls. The first rule that fits a call
+decides.
+
+| Port | Names of `error` |
+|---|---|
+| each port in this section | `failure` |
+| store | `missing` for `delete` and `update`, `duplicate` for `put` and `update` when a lookup answers `one` |
+| client of another program | `authentication`, `authorization`, `notFound`, `invalid`, `semantic`, `rateLimited`, `notImplemented` |
+| port with a name and a kind, such as `verifyToken` or `readClock` | `refused` |
+
+The program refuses a wish with a mistake before the controller runs, and names
+the calls or the errors that exist. A server answers 400 and repeats the wrong part
+of the wish to its sender, and a command ends with exit code 1. The answer to a
+correct wish never holds the `id`. The log of the server names the `id` for the
+error `failure`, except for the source of a token.
+
+A `delay` stops one thread of the server, as a slow database does. Other requests
+on that thread wait too, and a server with one processor stands still during the
+pause.
+
+A wish does not reach the program through gRPC, through UDP or
+through a driver written by hand. The layer cannot follow a controller into a
+thread that the controller starts.
+
+The crate needs `serde`, `serde_json` and `thiserror` under `[dependencies]`.
+
 ## Build script
 
 A cell can need a step before the compiler, such as a gRPC cell that reads its
@@ -814,6 +895,7 @@ writes the loader from this file.
 | `driver_<driver>` | whether the driver starts |
 | `<driver>_<field>` | one field of a driver |
 | `healthAddr` | address of the health checks, with the default `0.0.0.0:8081` |
+| `inject_errors` | whether a test can make a port fail, exists only with `injectErrors` in the wiring |
 
 Two owners that give the same key are refused by name. A required field of an
 adapter is required only while the configuration picks this adapter. A field with

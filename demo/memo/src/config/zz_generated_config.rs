@@ -292,6 +292,8 @@ struct MemoFile {
     driver_rest: Option<String>,
     #[serde(rename = "healthAddr", deserialize_with = "present")]
     health_addr: Option<String>,
+    #[serde(rename = "injectErrors", deserialize_with = "present")]
+    inject_errors: Option<String>,
     #[serde(rename = "memoDir", deserialize_with = "present")]
     memo_dir: Option<String>,
     #[serde(rename = "memoMemoryCapacity", deserialize_with = "present")]
@@ -359,7 +361,7 @@ impl MemoFile {
             }
         }
 
-        let known = ["apiToken", "driverRest", "healthAddr", "memoDir", "memoMemoryCapacity", "memoSqlitePath", "memoStore", "mood", "restAddr", "stateDir", "tags", "text", "title"];
+        let known = ["apiToken", "driverRest", "healthAddr", "injectErrors", "memoDir", "memoMemoryCapacity", "memoSqlitePath", "memoStore", "mood", "restAddr", "stateDir", "tags", "text", "title"];
 
         let unknown = entries.keys().filter(|entry| !known.contains(&entry.value.as_str()));
 
@@ -386,6 +388,11 @@ impl MemoFile {
         if let Some(raw) = &file.driver_rest {
             parse_bool(raw).map_err(|_| hidden("driver_rest", "bool"))
                 .map_err(|error| refuse(format!("entry \"driverRest\": {error}")))?;
+        }
+
+        if let Some(raw) = &file.inject_errors {
+            parse_bool(raw).map_err(|_| hidden("inject_errors", "bool"))
+                .map_err(|error| refuse(format!("entry \"injectErrors\": {error}")))?;
         }
 
         if file.memo_dir.as_ref().is_some_and(String::is_empty) {
@@ -608,6 +615,8 @@ impl MemoPreviewConfig {
 /// Config for the command show of memo.
 #[derive(Clone, PartialEq)]
 pub struct MemoShowConfig {
+    /// Whether a test can make a port fail, only a test environment sets true
+    pub inject_errors: bool,
     /// Directory that holds the memos
     pub memo_dir: String,
     /// How many memo rows the memory store holds before it refuses a new one
@@ -625,6 +634,7 @@ pub struct MemoShowConfig {
 impl std::fmt::Debug for MemoShowConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MemoShowConfig")
+            .field("inject_errors", &self.inject_errors)
             .field("memo_dir", &self.memo_dir)
             .field("memo_memory_capacity", &self.memo_memory_capacity)
             .field("memo_sqlite_path", &self.memo_sqlite_path)
@@ -641,6 +651,7 @@ impl MemoShowConfig {
         let mut known: HashMap<&str, bool> = HashMap::new();
         known.insert("config-file", false);
         known.insert("home-dir", false);
+        known.insert("inject-errors", true);
         known.insert("memo-dir", false);
         known.insert("memo-memory-capacity", false);
         known.insert("memo-sqlite-path", false);
@@ -673,6 +684,18 @@ impl MemoShowConfig {
         };
         let raw_config_file = raw_config_file.unwrap_or_else(|| if raw_home_dir.is_empty() { String::new() } else { [raw_home_dir.as_str(), "/.config/memo/config.yaml"].concat() });
         let file = MemoFile::read(&raw_config_file, named, &place)?;
+        let from_inject_errors = Source {
+            key: "inject_errors",
+            flag: "inject-errors",
+            variable: "MEMO_INJECT_ERRORS",
+            argument: false,
+        };
+        let raw_inject_errors: Option<String> = from_inject_errors.read(&flags)?
+            .or_else(|| file.inject_errors.clone());
+        let raw_inject_errors = match raw_inject_errors {
+            Some(v) => v,
+            None => "false".to_string(),
+        };
         let from_memo_dir = Source {
             key: "memoDir",
             flag: "memo-dir",
@@ -749,6 +772,7 @@ impl MemoShowConfig {
         };
 
         Ok(Self {
+            inject_errors: parse_bool(&raw_inject_errors).map_err(|_| from_inject_errors.refuse(&flags, hidden("inject_errors", "bool")))?,
             memo_dir: raw_memo_dir,
             memo_memory_capacity: raw_memo_memory_capacity
                 .trim()
@@ -763,7 +787,8 @@ impl MemoShowConfig {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: [String; 6] = [
+        let mut pairs: [String; 7] = [
+            format!("{}:{}", "\"inject_errors\"", self.inject_errors),
             format!("{}:\"{}\"", "\"memoDir\"", json_escape(&self.memo_dir)),
             format!("{}:{}", "\"memo_memory_capacity\"", self.memo_memory_capacity),
             format!("{}:\"{}\"", "\"memo_sqlite_path\"", json_escape(&self.memo_sqlite_path)),
@@ -984,6 +1009,8 @@ pub struct MemoServeConfig {
     pub driver_rest: bool,
     /// Address of the health checks /healthz and /readyz
     pub health_addr: String,
+    /// Whether a test can make a port fail, only a test environment sets true
+    pub inject_errors: bool,
     /// How many memo rows the memory store holds before it refuses a new one
     pub memo_memory_capacity: i64,
     /// The sqlite file the memo store opens
@@ -999,6 +1026,7 @@ impl std::fmt::Debug for MemoServeConfig {
         f.debug_struct("MemoServeConfig")
             .field("driver_rest", &self.driver_rest)
             .field("health_addr", &self.health_addr)
+            .field("inject_errors", &self.inject_errors)
             .field("memo_memory_capacity", &self.memo_memory_capacity)
             .field("memo_sqlite_path", &self.memo_sqlite_path)
             .field("memo_store", &self.memo_store)
@@ -1015,6 +1043,7 @@ impl MemoServeConfig {
         known.insert("driver-rest", true);
         known.insert("health-addr", false);
         known.insert("home-dir", false);
+        known.insert("inject-errors", true);
         known.insert("memo-dir", false);
         known.insert("memo-memory-capacity", false);
         known.insert("memo-sqlite-path", false);
@@ -1070,6 +1099,18 @@ impl MemoServeConfig {
         let raw_health_addr = match raw_health_addr {
             Some(v) => v,
             None => "0.0.0.0:8081".to_string(),
+        };
+        let from_inject_errors = Source {
+            key: "inject_errors",
+            flag: "inject-errors",
+            variable: "MEMO_INJECT_ERRORS",
+            argument: false,
+        };
+        let raw_inject_errors: Option<String> = from_inject_errors.read(&flags)?
+            .or_else(|| file.inject_errors.clone());
+        let raw_inject_errors = match raw_inject_errors {
+            Some(v) => v,
+            None => "false".to_string(),
         };
         let from_memo_dir = Source {
             key: "memoDir",
@@ -1137,6 +1178,7 @@ impl MemoServeConfig {
         Ok(Self {
             driver_rest: parse_bool(&raw_driver_rest).map_err(|_| from_driver_rest.refuse(&flags, hidden("driver_rest", "bool")))?,
             health_addr: raw_health_addr,
+            inject_errors: parse_bool(&raw_inject_errors).map_err(|_| from_inject_errors.refuse(&flags, hidden("inject_errors", "bool")))?,
             memo_memory_capacity: raw_memo_memory_capacity
                 .trim()
                 .parse::<i64>()
@@ -1149,9 +1191,10 @@ impl MemoServeConfig {
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: [String; 6] = [
+        let mut pairs: [String; 7] = [
             format!("{}:{}", "\"driver_rest\"", self.driver_rest),
             format!("{}:\"{}\"", "\"healthAddr\"", json_escape(&self.health_addr)),
+            format!("{}:{}", "\"inject_errors\"", self.inject_errors),
             format!("{}:{}", "\"memo_memory_capacity\"", self.memo_memory_capacity),
             format!("{}:\"{}\"", "\"memo_sqlite_path\"", json_escape(&self.memo_sqlite_path)),
             format!("{}:\"{}\"", "\"memo_store\"", json_escape(&self.memo_store)),

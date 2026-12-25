@@ -16,6 +16,8 @@ package main
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,6 +85,50 @@ func TestAStageWithoutItsProgramFailsWithTheReason(t *testing.T) {
 
 	if report.Status != "failed" || !strings.HasSuffix(report.ErrorMessage, "build/nowhere is missing, build the tool first") {
 		t.Errorf("the report is %+v", report)
+	}
+}
+
+func TestAStoryReadsTheAddressFromTheTestEnvironment(t *testing.T) {
+	root := t.TempDir()
+
+	for path, text := range map[string]string{
+		"api.yaml":       "paths:\n  /ready:\n    get:\n      operationId: getReady\n      responses:\n        \"200\":\n          description: Ready\n",
+		"e2e/cases.yaml": "the_server_is_ready:\n  steps:\n    - call: getReady\n      within: 1s\n      expect:\n        status: 200\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(filepath.Join(root, path), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer server.Close()
+
+	spec := specWith("")
+	delete(spec, "binary")
+	spec["cases"] = "e2e/cases.yaml"
+	spec["repeatPause"] = map[string]any{"default": "10ms"}
+	spec["targets"] = map[string]any{"ADDR": map[string]any{"document": "api.yaml", "tls": "none"}}
+
+	input := inputWith(spec)
+	input.RootDir = root
+	input.TestenvEnv = map[string]string{"ADDR": strings.TrimPrefix(server.URL, "http://")}
+
+	read, err := FromMap(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := Run(context.Background(), input, read)
+	if err != nil || report.Status != "passed" || report.TestStats.Passed != 1 {
+		t.Fatalf("the report is %+v and %v", report, err)
+	}
+
+	if _, err := wrapTestRunnerFunc(Run)(context.Background(), input); err != nil {
+		t.Errorf("the engine refuses the stage: %v", err)
 	}
 }
 

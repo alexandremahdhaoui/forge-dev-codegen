@@ -137,6 +137,7 @@
         "command": { "type": "string", "enum": ["lsp"] },
         "drains": { "type": "boolean" },
         "traces": { "type": "boolean" },
+        "wraps": { "type": "boolean" },
         "calls": {
           "type": "array",
           "minItems": 1,

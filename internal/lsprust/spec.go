@@ -116,8 +116,9 @@ func decode(doc []byte) (spec, error) {
 }
 
 type FileKind struct {
-	Files   []string
-	Matches bool
+	Files     []string
+	Matches   bool
+	HasSchema bool
 }
 
 func KindsOf(doc []byte) (map[string]FileKind, error) {
@@ -125,7 +126,7 @@ func KindsOf(doc []byte) (map[string]FileKind, error) {
 	kinds := map[string]FileKind{}
 
 	for name, kind := range s.Documents {
-		kinds[name] = FileKind{Files: kind.Files, Matches: kind.Calls[MatchEvent] != ""}
+		kinds[name] = FileKind{Files: kind.Files, Matches: kind.Calls[MatchEvent] != "", HasSchema: kind.Schema != ""}
 	}
 
 	return kinds, err

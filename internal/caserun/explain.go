@@ -30,8 +30,10 @@ import (
 type explanation struct {
 	job
 
-	tool string
-	text strings.Builder
+	tool    string
+	text    strings.Builder
+	outside []string
+	values  []string
 }
 
 var wordWithoutQuotes = regexp.MustCompile(`^[A-Za-z0-9_./=:,@+-]+$`)
@@ -42,7 +44,7 @@ func (s Stage) Explain(name string) (string, bool, error) {
 		return "", false, nil
 	}
 
-	j, err := s.jobOf(s.Cases[at])
+	j, err := s.jobOf(name)
 	if err != nil {
 		return "", true, err
 	}
@@ -50,7 +52,19 @@ func (s Stage) Explain(name string) (string, bool, error) {
 	e := explanation{job: j, tool: s.Tool}
 	e.line("%s", name)
 
-	for i, r := range j.Runs {
+	if s.Cases[at].IsAStory() {
+		err := e.explainStory(s, s.Cases[at])
+
+		return e.text.String(), true, err
+	}
+
+	runs, err := s.runsOf(s.Cases[at])
+	if err != nil {
+		return "", true, err
+	}
+
+	for i, r := range runs {
+		e.line("\n%d. the run of the case %s", i+1, r.Case)
 		e.explain(i+1, r)
 	}
 
@@ -61,9 +75,15 @@ func (e *explanation) line(format string, values ...any) {
 	fmt.Fprintf(&e.text, format+"\n", values...)
 }
 
-func (e *explanation) explain(number int, r run) {
-	e.line("\n%d. the run of the case %s", number, r.Case)
+func (e *explanation) reach() string {
+	if len(e.outside) == 0 {
+		return "without a network"
+	}
 
+	return "that reaches only the addresses in {" + strings.Join(e.outside, "} and {") + "}"
+}
+
+func (e *explanation) explain(number int, r run) {
 	if number > 1 {
 		e.line("   keeps the files of the run before it")
 	}
@@ -75,7 +95,7 @@ func (e *explanation) explain(number int, r run) {
 
 	planned := e.programOf(r)
 
-	e.line("   starts %s in a sandbox without a network and with an empty home directory", e.tool)
+	e.line("   starts %s in a sandbox %s and with an empty home directory", cmp.Or(r.Binary, e.tool), e.reach())
 
 	for i, word := range planned.Words {
 		e.line("     word %d  %q", i+1, word)
@@ -187,11 +207,11 @@ func (e *explanation) script(number int, r run) string {
 	planned := e.programOf(r)
 
 	words := []string{"env", "-i"}
-	for _, word := range slices.Concat(planned.Variables, []string{e.tool}, planned.Words) {
+	for _, word := range slices.Concat(planned.Variables, []string{cmp.Or(r.Binary, e.tool)}, planned.Words) {
 		words = append(words, e.shell(word, quotedWord))
 	}
 
-	lines = append(lines, fmt.Sprintf("printf -- %s | %s", formatOf(planned.Stdin), strings.Join(words, " ")))
+	lines = append(lines, fmt.Sprintf("printf -- %s | %s", e.withValues(planned.Stdin, formatOf), strings.Join(words, " ")))
 
 	return "     " + strings.Join(lines, "\n     ")
 }
@@ -213,7 +233,7 @@ func (e *explanation) shell(text string, quoted func(string) string) string {
 			continue
 		}
 
-		written.WriteString(quoted(one.Text))
+		written.WriteString(e.withValues(one.Text, quoted))
 	}
 
 	return cmp.Or(written.String(), "''")

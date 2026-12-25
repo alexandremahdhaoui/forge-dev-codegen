@@ -34,10 +34,11 @@ var (
 )
 
 type Wiring struct {
-	Binary    string                  `json:"binary"`
-	EnvPrefix *string                 `json:"envPrefix,omitempty"`
-	Ports     map[string]WiringPort   `json:"ports,omitempty"`
-	Drivers   map[string]WiringDriver `json:"drivers,omitempty"`
+	Binary       string                  `json:"binary"`
+	EnvPrefix    *string                 `json:"envPrefix,omitempty"`
+	Ports        map[string]WiringPort   `json:"ports,omitempty"`
+	Drivers      map[string]WiringDriver `json:"drivers,omitempty"`
+	InjectErrors *WiringSwitch           `json:"injectErrors,omitempty"`
 }
 
 func (w Wiring) PrefixOfVariables() string {
@@ -46,6 +47,10 @@ func (w Wiring) PrefixOfVariables() string {
 	}
 
 	return rustname.Upper(w.Binary)
+}
+
+type WiringSwitch struct {
+	Default *bool `json:"default"`
 }
 
 type WiringPort struct {
@@ -84,7 +89,11 @@ func unknownKeys(doc []byte) error {
 		return nil
 	}
 
-	mistakes := []error{unknownIn(held, "binary", "drivers", "envPrefix", "ports")}
+	injectErrors, _ := held["injectErrors"].(map[string]any)
+	mistakes := []error{
+		unknownIn(held, "binary", "drivers", "envPrefix", "injectErrors", "ports"),
+		refusal.At(unknownIn(injectErrors, "default"), "injectErrors"),
+	}
 
 	if prefix, isPresent := held["envPrefix"]; isPresent && prefix == nil {
 		mistakes = append(mistakes, refusal.At(errPrefixIsEmpty, "envPrefix"))
@@ -107,7 +116,7 @@ func unknownIn(held map[string]any, known ...string) error {
 
 	for _, key := range sortedKeys(held) {
 		if !slices.Contains(known, key) {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix and ports, an entry of ports has the key default, and an entry of drivers has the key enabled", key), key))
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors and an entry of ports have the key default, and an entry of drivers has the key enabled", key), key))
 		}
 	}
 
@@ -130,6 +139,14 @@ func (w Wiring) validate() error {
 		mistakes = append(mistakes, refusal.At(errPrefixIsEmpty, "envPrefix"))
 	case !variablePrefix.MatchString(*w.EnvPrefix):
 		mistakes = append(mistakes, refusal.At(fmt.Errorf("envPrefix %q starts no name of a variable, use capital letters, digits and underscores, and no digit in front", *w.EnvPrefix), "envPrefix"))
+	}
+
+	switch {
+	case w.InjectErrors == nil:
+	case w.InjectErrors.Default == nil:
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("injectErrors names no default, write default: false"), "injectErrors"))
+	case *w.InjectErrors.Default:
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("injectErrors has default: true, and a program must never fail on request without a decision of its environment, write default: false and switch the injection on in the test environment"), "injectErrors", "default"))
 	}
 
 	for _, trait := range sortedPortNames(w.Ports) {
