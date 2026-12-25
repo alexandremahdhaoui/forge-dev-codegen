@@ -163,6 +163,9 @@ reconcilers:
 		wiring, config string
 		want           []string
 	}{
+		"a misspelled first key": {"reconciler:\n  - name: Parking\n", "", []string{
+			`wiring:1: the key reconciler is unknown here. Repair: use one of reconcilers`,
+		}},
 		"a program without Kubernetes": {wrongProgram, "", []string{
 			`wiring:4: the key watch is unknown here. Repair: use one of object, name, watches, manages`,
 			`wiring:7: display is no name of a Go type. Repair: start the name with an upper case letter and use letters and digits`,

@@ -177,7 +177,7 @@ func TestWhatATerminalCannotDoIsRefusedByName(t *testing.T) {
 		"one key for two actions":              {document, "keys quit", "- h", `keys.left and keys.quit both hold the key "h"`},
 		"the key of the prompt for an action":  {document, "keys quit", "- enter", `prompt and keys.quit both hold the key "enter"`},
 		"an action without a key":              {document, "keys quit", "[]", "keys.quit"},
-		"an action that the program lacks":     {document, "keys jump", "- x", `outside it can be "jump", and Key has only`},
+		"an action that the program lacks":     {document, "keys jump", "- x", "keys names jump, the values of Key in controllers.yaml are "},
 		"a value of the program without a key": {document, "keys quit", "", "keys gives no key to quit, a value of Key in controllers.yaml"},
 		"the key of the old document":          {document, "controller", "board", `unknown key "controller"`},
 		"an input without a method":            {document, "calls tick", "", "the input tick has no entry in calls"},

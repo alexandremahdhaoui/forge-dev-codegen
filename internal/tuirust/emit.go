@@ -185,7 +185,8 @@ func viewOf(s spec, cell string, program controllers.Spec, bound map[string]wire
 	converter := wire.For(program, messagesIn("crate::driver::"+cell+"::zz_generated_wire"))
 
 	action := wire.Field{Name: "key", Ident: "key", Shape: wire.Shape{Kind: controllers.String, Values: s.actions()}}
-	mistakes := []error{refusal.At(checkActions(s, program, bound[callKey], action), "keys")}
+	unknownActions, missingActions := checkActions(s, program, bound[callKey], action)
+	mistakes := []error{unknownActions, missingActions}
 
 	for _, input := range []struct {
 		name    string
@@ -196,6 +197,10 @@ func viewOf(s spec, cell string, program controllers.Spec, bound map[string]wire
 		{callLine, []wire.Source{{Field: wire.Field{Name: "text", Ident: "text", Shape: text}, Place: "the text of a line", Expr: "text"}}, &v.Line},
 		{callTick, nil, &v.Tick},
 	} {
+		if input.name == callKey && unknownActions != nil {
+			continue
+		}
+
 		call := bound[input.name]
 
 		method, err := methodOf(&program, converter, call, input.sources)
@@ -237,14 +242,28 @@ func viewOf(s spec, cell string, program controllers.Spec, bound map[string]wire
 	return v, nil
 }
 
-func checkActions(s spec, program controllers.Spec, call wire.BoundCall, action wire.Field) error {
+func checkActions(s spec, program controllers.Spec, call wire.BoundCall, action wire.Field) (unknown, missing error) {
 	field, reads := wire.FieldFor(&program, call, action)
 	if !reads {
-		return nil
+		return nil, nil
 	}
 
-	actions, _ := program.Type(field.Shape.Type)
+	actions, isEnum := program.Type(field.Shape.Type)
+	if !isEnum || len(actions.Values) == 0 {
+		return nil, nil
+	}
+
 	mistakes := []error{}
+
+	for _, name := range s.actions() {
+		if !slices.Contains(actions.Values, name) {
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("reading the terminal document: keys names %s, the values of %s in %s are %s", name, actions.Name, controllers.File, strings.Join(actions.Values, ", ")), "keys", name))
+		}
+	}
+
+	if len(mistakes) > 0 {
+		return errors.Join(mistakes...), nil
+	}
 
 	for _, value := range actions.Values {
 		if !slices.Contains(s.actions(), value) {
@@ -252,7 +271,7 @@ func checkActions(s spec, program controllers.Spec, call wire.BoundCall, action 
 		}
 	}
 
-	return errors.Join(mistakes...)
+	return nil, refusal.At(errors.Join(mistakes...), "keys")
 }
 
 func checkForm(method controllers.Method) error {

@@ -169,10 +169,6 @@ func refused(document []byte, findings []Finding) error {
 }
 
 func pathTo(node *yaml.Node, line, column int) (path []any, found bool) {
-	if node.Line == line && node.Column == column {
-		return nil, true
-	}
-
 	step := 1
 	if node.Kind == yaml.MappingNode {
 		step = 2
@@ -191,7 +187,7 @@ func pathTo(node *yaml.Node, line, column int) (path []any, found bool) {
 		}
 	}
 
-	return nil, false
+	return nil, node.Line == line && node.Column == column
 }
 
 func viewOf(ofCell types, own ownKind, r reconciler) view {

@@ -126,8 +126,10 @@ layout:
 			`wiring:1: binary is empty, it names the binary main lands in`,
 			`wiring:3: port "ChatStore" names no default, a wiring entry exists to pick which adapter main builds`,
 		}},
-		"two drivers": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  web:\n    enabled: true\n", cells, []string{
+		"a misspelled driver": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  web:\n    enabled: true\n", cells, []string{
 			`wiring:5: wiring driver "web": no cell manifest provides a driver with that name, the cells provide lines, spare`,
+		}},
+		"a missing driver": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n", cells, []string{
 			`wiring:2: wiring the drivers: cell "lines" provides driver "spare" and the wiring never names it`,
 		}},
 		"two ports": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  ChatStore:\n    default: postgres\n  IdentityClient:\n    default: identity_client\n", cells, []string{

@@ -103,10 +103,43 @@ calls:
     method: Board.press
 `
 
+	const wrongAction = `
+width: 12
+height: 6
+tickMs: 100
+prompt: enter
+keys:
+  left:
+    - h
+  down:
+    - j
+  up:
+    - k
+  right:
+    - l
+  act:
+    - a
+  end-turm:
+    - e
+  quit:
+    - q
+calls:
+  key:
+    method: Board.press
+  line:
+    method: Board.enter
+  tick:
+    method: Board.press
+`
+
 	for name, test := range map[string]struct {
 		wiring, config string
 		want           []string
 	}{
+		"a misspelled action beside a wrong call": {wrongAction, "", []string{
+			`wiring:17: reading the terminal document: keys names end-turm, the values of Key in controllers.yaml are left, down, up, right, act, end-turn, quit`,
+			`wiring:26: the input tick calls Board.press: KeyPress.key gets no value, the request carries frame, name both alike or map a direct field with request`,
+		}},
 		"a side and two keys": {wrongKeys, "", []string{
 			`wiring:3: height is 600, and it is a number from 1 to 200`,
 			`wiring:9: keys.left: "lefft" is no key, a key is one character or one of backspace, down, enter, escape, left, right, space, up`,

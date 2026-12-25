@@ -353,8 +353,11 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 	merged := w.merged
 	provided := sortedKeys(keysOfDrivers(merged.Drivers))
 	mistakes := []error{}
+	aNameIsMisspelled := false
 
 	for _, name := range sortedDriverNames(wiring.Drivers) {
+		aNameIsMisspelled = aNameIsMisspelled || !slices.Contains(provided, name)
+
 		if err := planDriver(p, w, name, wiring.Drivers[name], provided); err != nil {
 			mistakes = append(mistakes, refusal.At(fmt.Errorf("wiring driver %q: %w", name, err), "drivers", name))
 		}
@@ -369,7 +372,7 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 			continue
 		}
 
-		if _, wired := wiring.Drivers[name]; !wired {
+		if _, wired := wiring.Drivers[name]; !wired && !aNameIsMisspelled {
 			mistakes = append(mistakes, refusal.At(fmt.Errorf(
 				"wiring the drivers: cell %q provides driver %q and the wiring never names it",
 				merged.Drivers[name].Cell, name,
