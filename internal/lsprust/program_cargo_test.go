@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"net/textproto"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -189,6 +190,22 @@ func (e *editor) end() {
 	}
 }
 
+func projectWithAnUnreadFileAndDirectory(t *testing.T) string {
+	t.Helper()
+
+	root := t.TempDir()
+	programtest.Write(t, root, "seasons/winter/week.yaml", "monday: pizza\n")
+
+	for _, name := range []string{"menu.yaml", "weeks"} {
+		linkToItself := filepath.Join(root, name)
+		if err := os.Symlink(linkToItself, linkToItself); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return root
+}
+
 func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 	root := copyOfTheDemo(t)
 	programtest.Change(t, root, callsFile, "    format: directory\n", "    format: directory\n    default: \"{homeDir}/menus\"\n")
@@ -254,6 +271,17 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 		root + "/menu.yaml:4:3: caviar has no price\n"
 	if out, code := run("lint", root); code != 1 || out != wanted {
 		t.Errorf("wanted both findings, got %q and the exit code %d", out, code)
+	}
+
+	unread := projectWithAnUnreadFileAndDirectory(t)
+	reason := "Too many levels of symbolic links (os error 40)\n"
+
+	wanted = unread + "/menu.yaml:1:1: cannot read this file: " + reason +
+		unread + "/seasons/winter/week.yaml:1:9: warning: the dish \"pizza\" is unknown, no dish is defined, " +
+		"or it may be defined in a file that cannot be read: " + unread + "/menu.yaml\n" +
+		unread + "/weeks:1:1: warning: cannot read this directory: " + reason
+	if out, code := run("lint", unread); code != 1 || out != wanted {
+		t.Errorf("an unread file is an error and the rest is linted, got %q and the exit code %d", out, code)
 	}
 
 	e := openEditor(t, program, root)
