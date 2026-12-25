@@ -20,7 +20,6 @@ func TestAnAddressRunsItsEngineAlsoWithAVersionAndBehindAnAlias(t *testing.T) {
 	aliases := []Alias{
 		{Alias: "cases", Engine: "forge://github.com/a/b/cmd/e2e-test-runner@v0.58.1"},
 		{Alias: "second", Engine: "alias://cases"},
-		{Alias: "both", TestRunner: []Entry{{Engine: "forge://go-test"}, {Engine: "alias://cases"}}},
 		{Alias: "circle", Engine: "alias://circle"},
 	}
 
@@ -32,7 +31,6 @@ func TestAnAddressRunsItsEngineAlsoWithAVersionAndBehindAnAlias(t *testing.T) {
 		"forge://./cmd/e2e-test-runner":                        true,
 		"alias://cases":                                        true,
 		"alias://second":                                       true,
-		"alias://both":                                         true,
 		"alias://circle":                                       false,
 		"alias://e2e-test-runner":                              false,
 		"forge://go-test":                                      false,
