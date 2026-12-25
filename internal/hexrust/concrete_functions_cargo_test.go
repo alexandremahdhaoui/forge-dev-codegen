@@ -53,26 +53,31 @@ func TestTheConcreteFunctionsOfAnAdapterRunBehindTheirPort(t *testing.T) {
 		want      string
 	}{
 		"every type of a function": {
-			[]string{"sort", "--text=a title", "--words=two", "--words=one"}, 0,
+			[]string{"sort", "--text=a title", "--words=two", "--words=one"},
+			0,
 			"a title one two Some(\"a note\") [114, 97, 119] true 9223372036854775807 2 {\"colour\": \"red\"} Some(Calm) 0.5\n",
 		},
 		"a setting of the adapter": {
-			[]string{"sort", "--text=a", "--words=a", "--words=b", "--words=c"}, 1,
+			[]string{"sort", "--text=a", "--words=a", "--words=b", "--words=c"},
+			1,
 			"paste: running sort: calling \"keep\" on the notebook port: keeping more than 2 words with pencil\n",
 		},
 		"a setting without a value": {
 			[]string{"sort", "--text=a", "--notebook-memory-pen="}, 1, "the value is empty",
 		},
 		"a changed setting of the adapter": {
-			[]string{"sort", "--text=a", "--words=c", "--words=b", "--words=a", "--notebook-memory-word-limit=3"}, 0,
+			[]string{"sort", "--text=a", "--words=c", "--words=b", "--words=a", "--notebook-memory-word-limit=3"},
+			0,
 			"a a b c ",
 		},
 		"a setting that open refuses": {
-			[]string{"sort", "--text=a", "--notebook-memory-word-limit=-1"}, 1,
+			[]string{"sort", "--text=a", "--notebook-memory-word-limit=-1"},
+			1,
 			"paste: building the notebook_memory adapter of paste: calling \"open\" on the notebook port: reading the word limit: ",
 		},
 		"an adapter of this system": {
-			[]string{"count", "sub", "--directory-facts-linux-root=" + place}, 0,
+			[]string{"count", "sub", "--directory-facts-linux-root=" + place},
+			0,
 			filepath.Join(place, "sub") + " holds 2 entries\n",
 		},
 		"a directory below the current one": {
