@@ -414,7 +414,7 @@ build:
         - tool
         - controller-gen
         - object
-        - crd
+        - crd:headerFile=config/license.yaml
         - paths=./internal/types/websitetypes
       env:
         GOWORK: "off"
@@ -433,7 +433,7 @@ build:
         - demo/website
         - tool
         - controller-gen
-        - rbac:roleName=website
+        - rbac:roleName=website,headerFile=config/license.yaml
         - paths=./internal/controller/websitecontroller
       env:
         GOWORK: "off"
