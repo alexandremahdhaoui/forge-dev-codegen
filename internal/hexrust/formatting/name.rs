@@ -1,21 +1,23 @@
 use crate::port::formatter::{Formatter, FormatterError};
 use crate::types::formatting::Data;
 
-pub struct NameFormatter;
+pub struct NameFormatter {
+    place: &'static [&'static str],
+}
 
-impl Formatter for NameFormatter {
-    fn text(&self, data: &Data) -> Result<String, FormatterError> {
-        data.items().iter().map(line).collect()
+impl NameFormatter {
+    pub fn new(place: &'static [&'static str]) -> Self {
+        Self { place }
     }
 }
 
-fn line(item: &Data) -> Result<String, FormatterError> {
-    let Data::Record(fields) = item else {
-        return Err(FormatterError("writing the names: an entry has no fields".to_string()));
-    };
+impl Formatter for NameFormatter {
+    fn text(&self, data: &Data) -> Result<String, FormatterError> {
+        let line = |item: &Data| match item.at(self.place).and_then(Data::in_one_line) {
+            Some(name) => Ok(name + "\n"),
+            None => Err(FormatterError("writing the names: an entry has no name".to_string())),
+        };
 
-    match fields.get("name").and_then(Data::in_one_line) {
-        Some(name) => Ok(name + "\n"),
-        None => Err(FormatterError("writing the names: an entry has no name".to_string())),
+        data.items().iter().map(line).collect()
     }
 }

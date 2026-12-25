@@ -137,8 +137,8 @@ func TestAWrongFormattingIsRefusedByName(t *testing.T) {
 		"an unknown format":               {"        - json\n", "        - xml\n", `formatting names the format "xml", ` + known},
 		"a format that stands twice":      {"        - json\n", "        - yaml\n", `formatting names the format "yaml" twice`},
 		"a default that is no format":     {"        - table\n", "", "the default is table, and formats does not list it, the listed formats are json, name, yaml"},
-		"an unknown key":                  {"      default: table\n", "      default: table\n      short: o\n", `unknown key "short", the keys are columns, default, formats`},
-		"a text instead of the block":     {"    formatting:\n      default: table\n" + allFormats, "    formatting: table\n", "formatting: it holds a text, it takes a map with the keys columns, default, formats"},
+		"an unknown key":                  {"      default: table\n", "      default: table\n      short: o\n", `unknown key "short", the keys are columns, default, formats, selectedBy`},
+		"a text instead of the block":     {"    formatting:\n      default: table\n" + allFormats, "    formatting: table\n", "formatting: it holds a text, it takes a map with the keys columns, default, formats, selectedBy"},
 		"a line beside the formats":       {calls, calls + "    print: \"{name}\"\n", "it carries print and formatting, print writes one fixed line and formatting lets the user choose, keep one of them"},
 		"an exit code beside the formats": {calls, calls + "    exitCodeWhenPrinted: 1\n", "it carries exitCodeWhenPrinted and formatting, and a format such as json prints an empty list too, so remove exitCodeWhenPrinted"},
 		"a method without an answer":      {"Guests.list", "Guests.clear", "it carries formatting, and Guests.clear answers nothing"},
@@ -170,6 +170,45 @@ const seating = listing + `      columns:
         - name: MOOD
           value: mood
 `
+
+func TestAWrongSelectionAndAWrongPlaceOfTheNameAreRefusedByName(t *testing.T) {
+	const (
+		program = "types:\n  Card:\n    person: Person\n  Person:\n    age: integer\n    name: string\n    nick:\n      optional: string\n  Wanted:\n    names:\n      list: string\n    town: string\ncontrollers:\n  Cards:\n    methods:\n      first:\n        input: Wanted\n        answer: Card\n      list:\n        input: Wanted\n        answer:\n          list: Card\n"
+		cards   = "parameters:\n  names:\n    type: array\n    items:\n      type: string\n    default: []\n    description: Names on the cards\n  town:\n    type: string\n    description: Town of the people\ncommands:\n  cards:\n    description: Print the cards\n    arguments:\n      - town\n      - names\n    calls: Cards.list\n    formatting:\n      default: table\n      selectedBy: names\n      formats:\n        - json\n        - name\n        - table\n      columns:\n        - name: NAME\n          value: person.name\n"
+	)
+
+	_, tool, err := declared(t, cards, program)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := tool.Commands[0].Formatting; got.SelectedBy != "names" || got.ColumnOfTheName().Value != "person.name" {
+		t.Errorf("the manifest holds %+v", got)
+	}
+
+	for name, tc := range map[string]struct{ old, replacement, want string }{
+		"an argument that does not exist":   {"selectedBy: names", "selectedBy: name", `selectedBy names "name", which is no argument of the command, the arguments are town, names`},
+		"an argument that is no list":       {"selectedBy: names", "selectedBy: town", `selectedBy names the argument "town", which is no list, declare the argument with type: array`},
+		"a method that answers one object":  {"Cards.list", "Cards.first", `selectedBy names "names", and Cards.first answers one Card, so every run gives one object, remove selectedBy`},
+		"only formats without an object":    {"        - json\n", "", `selectedBy names "names", and only json and yaml can show one object without a list, add one of them to formats or remove selectedBy`},
+		"a name that is a number":           {"person.name", "person.age", "the format name prints the column NAME, and Card has no text at person.age in every answer"},
+		"a name that can be absent":         {"person.name", "person.nick", "the format name prints the column NAME, and Card has no text at person.nick in every answer"},
+		"a name without a column NAME":      {"name: NAME", "name: PERSON", "the format name prints the field name, and Card has no field name of the type string, name the place of the text in a column with the name NAME"},
+		"a selection by a second parameter": {"    arguments:\n      - town\n      - names\n", "    parameters:\n      - names\n    arguments:\n      - town\n", `selectedBy names "names", which is no argument of the command, the arguments are town`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc := strings.Replace(cards, tc.old, tc.replacement, 1)
+			if doc == cards {
+				t.Fatalf("the commands never held %q", tc.old)
+			}
+
+			_, _, err := declared(t, doc, program)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want a refusal with %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
 
 func TestTheColumnsOfATableReachTheManifestInTheirDeclaredOrder(t *testing.T) {
 	_, tool, err := declared(t, seating, guests)

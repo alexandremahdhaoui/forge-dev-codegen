@@ -28,10 +28,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
-const (
-	formattingKey = "formatting"
-	nameOfAnItem  = "name"
-)
+const formattingKey = "formatting"
 
 var kindsWithOneValue = []controllers.Kind{controllers.Boolean, controllers.Integer, controllers.Number, controllers.String}
 
@@ -77,16 +74,19 @@ func (c *Command) bindFormatting(raw json.RawMessage, program controllers.Spec) 
 	}
 
 	item := itemOf(program, *c.Method.Answer)
-	if err := checkItem(item, formatting, program); err != nil {
-		return err
-	}
+	places := []error{}
 
-	mistakes := []error{}
 	for i, column := range formatting.Columns {
-		mistakes = append(mistakes, refusal.At(checkPlace(item, column, program), "columns", i, "value"))
+		places = append(places, refusal.At(checkPlace(item, column, program), "columns", i, "value"))
 	}
 
-	if err := errors.Join(mistakes...); err != nil {
+	wrongPlace := errors.Join(places...)
+	if wrongPlace == nil {
+		wrongPlace = checkName(item, formatting, program)
+	}
+
+	selection := refusal.At(c.checkSelection(formatting, program), "selectedBy")
+	if err := errors.Join(checkTable(item, formatting, program), wrongPlace, selection); err != nil {
 		return err
 	}
 
@@ -104,6 +104,38 @@ type declaredFormatting struct {
 	Default string            `json:"default"`
 	Formats []string          `json:"formats"`
 	Columns []configgen.Entry `json:"columns"`
+
+	SelectedBy string `json:"selectedBy"`
+}
+
+func (c *Command) checkSelection(f cellmanifest.Formatting, program controllers.Spec) error {
+	if f.SelectedBy == "" {
+		return nil
+	}
+
+	input, _ := program.Type(c.Method.Input)
+	field, _ := input.Field(f.SelectedBy)
+
+	switch {
+	case !slices.Contains(c.Arguments, f.SelectedBy):
+		return fmt.Errorf("selectedBy names %q, which is no argument of the command, the arguments are %s", f.SelectedBy, listOrNone(c.Arguments))
+	case field.Shape.Kind != controllers.List:
+		return fmt.Errorf("selectedBy names the argument %q, which is no list, declare the argument with type: array", f.SelectedBy)
+	case c.Method.Answer.Kind != controllers.List:
+		return fmt.Errorf("selectedBy names %q, and %s answers one %s, so every run gives one object, remove selectedBy", f.SelectedBy, c.Calls, c.Method.Answer)
+	case !slices.Contains(f.Formats, cellmanifest.FormatJSON) && !slices.Contains(f.Formats, cellmanifest.FormatYAML):
+		return fmt.Errorf("selectedBy names %q, and only json and yaml can show one object without a list, add one of them to formats or remove selectedBy", f.SelectedBy)
+	default:
+		return nil
+	}
+}
+
+func listOrNone(names []string) string {
+	if len(names) == 0 {
+		return "none"
+	}
+
+	return strings.Join(names, ", ")
 }
 
 func readFormatting(raw json.RawMessage) (cellmanifest.Formatting, error) {
@@ -112,7 +144,7 @@ func readFormatting(raw json.RawMessage) (cellmanifest.Formatting, error) {
 		return cellmanifest.Formatting{}, fmt.Errorf("formatting: %w", err)
 	}
 
-	f := cellmanifest.Formatting{Default: d.Default, Formats: d.Formats}
+	f := cellmanifest.Formatting{Default: d.Default, Formats: d.Formats, SelectedBy: d.SelectedBy}
 
 	for i, entry := range d.Columns {
 		var column cellmanifest.Column
@@ -229,19 +261,46 @@ func exampleDefault(formats []string) string {
 	return formats[0]
 }
 
-func checkItem(item controllers.Type, f cellmanifest.Formatting, program controllers.Spec) error {
-	name, _ := item.Field(nameOfAnItem)
-
-	if slices.Contains(f.Formats, cellmanifest.FormatName) && name.Shape.Kind != controllers.String {
-		return fmt.Errorf("the format name prints the field name, and %s has no field name of the type string", item.Name)
-	}
-
+func checkTable(item controllers.Type, f cellmanifest.Formatting, program controllers.Spec) error {
 	hasColumn := slices.ContainsFunc(item.Fields, func(f controllers.Field) bool { return hasOneValue(f.Shape, program) })
 	if slices.Contains(f.Formats, cellmanifest.FormatTable) && len(f.Columns) == 0 && !hasColumn {
 		return fmt.Errorf("the format table prints one column for each field with one value, and %s has only lists, maps and types, so write the place of each column below columns", item.Name)
 	}
 
 	return nil
+}
+
+func checkName(item controllers.Type, f cellmanifest.Formatting, program controllers.Spec) error {
+	column := f.ColumnOfTheName()
+
+	if !slices.Contains(f.Formats, cellmanifest.FormatName) || isAlwaysText(item, column.Place(), program) {
+		return nil
+	}
+
+	if slices.Contains(f.Columns, column) {
+		return fmt.Errorf("the format name prints the column %s, and %s has no text at %s in every answer", column.Name, item.Name, column.Value)
+	}
+
+	return fmt.Errorf("the format name prints the field name, and %s has no field name of the type string, name the place of the text in a column with the name %s", item.Name, column.Name)
+}
+
+func isAlwaysText(holder controllers.Type, place []string, program controllers.Spec) bool {
+	if len(holder.Choices) > 0 {
+		return !slices.ContainsFunc(holder.Choices, func(choice controllers.Choice) bool {
+			chosen, _ := program.Type(choice.Type)
+
+			return !isAlwaysText(chosen, place, program)
+		})
+	}
+
+	field, _ := holder.Field(place[0])
+	if len(place) == 1 {
+		return field.Shape.Kind == controllers.String
+	}
+
+	below, _ := program.Type(field.Shape.Type)
+
+	return field.Shape.Kind == controllers.Named && isAlwaysText(below, place[1:], program)
 }
 
 func hasOneValue(shape controllers.Shape, program controllers.Spec) bool {

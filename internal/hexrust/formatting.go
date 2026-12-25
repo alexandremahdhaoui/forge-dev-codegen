@@ -43,6 +43,8 @@ type formatView struct {
 
 func (f formatView) HasColumns() bool { return f.Name == cellmanifest.FormatTable }
 
+func (f formatView) HasAPlace() bool { return f.Name == cellmanifest.FormatName }
+
 func formatsOf(merged cellmanifest.Merged) []formatView {
 	if merged.Tool == nil {
 		return nil
@@ -184,6 +186,13 @@ impl Data {
             Self::List(items) => items,
             item => std::slice::from_ref(item),
         }
+    }
+
+    pub fn at(&self, place: &[&str]) -> Option<&Self> {
+        place.iter().try_fold(self, |holder, name| match holder {
+            Self::Record(fields) => fields.get(*name),
+            _ => None,
+        })
     }
 
     pub fn in_one_line(&self) -> Option<String> {

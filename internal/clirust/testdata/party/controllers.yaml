@@ -7,6 +7,8 @@ types:
     password:
       type: string
       x-secret: true
+  Card:
+    person: Person
   Choice:
     crowd: Crowd
   Crowd:
@@ -34,6 +36,11 @@ types:
     enum:
       - calm
       - very-loud
+  Person:
+    name: string
+  Wanted:
+    names:
+      list: string
   Seat:
     row: integer
     side:
@@ -44,6 +51,10 @@ controllers:
       badge:
         input: Badge
         answer: Guest
+      cards:
+        input: Wanted
+        answer:
+          list: Card
       host:
         answer: Guest
       list:

@@ -174,12 +174,13 @@ commands:
 |---|---|
 | `json` | the whole answer as JSON |
 | `yaml` | the whole answer as YAML |
-| `name` | the field `name` of each item, one line for each item |
+| `name` | the name of each item, one line for each item |
 | `table` | one line for each item, with the columns of `columns` or with one column for each field with one value |
 
 `columns` names the columns of the table and the place of each value. A place is
 the name of a field, or the names of nested fields with a dot between them. The
-other formats still show the whole answer.
+format `name` prints the column `NAME`. The formats `json` and `yaml` still show
+the whole answer.
 
 ```yaml
 commands:
@@ -198,6 +199,32 @@ commands:
           value: metadata.namespace
 ```
 
+`selectedBy` names the argument that selects the items of a list. When a person
+types exactly one value for this argument, `json` and `yaml` show one object
+without a list around the object. No value or several values always give a list,
+also when the list holds one item. A script therefore knows the form before the
+command runs.
+
+```yaml
+commands:
+  get:
+    description: Print the resources with these names, without a name every resource
+    arguments:
+      - names
+    calls: Resource.list
+    formatting:
+      default: table
+      selectedBy: names
+      formats:
+        - json
+        - table
+```
+
+- The argument of `selectedBy` has the type `array`, and the method answers a
+  list. The generator refuses every other argument and every other answer.
+- One typed value with no item or with several items in the answer ends the
+  command with exit code 1. The message names the argument and the number of
+  items. A controller can refuse an unknown name earlier with an own message.
 - A table with `columns` shows every column in the declared order. A place
   without a value shows `<none>`.
 - The generator refuses a place that does not exist in the type of the answer, and
@@ -216,8 +243,10 @@ commands:
   code 1.
 - The generator refuses an answer with a secret or with bytes, because a format
   shows every field.
-- The format `name` needs a field `name` with the type `string`. The format
-  `table` without `columns` needs at least one field with one value.
+- The format `name` prints the place of the column with the name `NAME`. Without
+  such a column the format prints the field `name`. The place must hold a
+  `string` in every answer, and the generator refuses an optional one.
+- The format `table` without `columns` needs at least one field with one value.
 - `exitCodeWhenPrinted` and `formatting` never stand in one command.
 
 The format `json` needs the crates `serde` and `serde_json`, and the format
