@@ -748,12 +748,12 @@ func (e example) text() string {
 		lines = append(lines, "    "+file.Path+": "+configgen.Quote(file.Text))
 	}
 
-	words := make([]string, 0, len(e.words)+len(e.arguments))
+	lines = append(lines, "  run:")
 	for _, word := range slices.Concat(e.words, e.arguments) {
-		words = append(words, configgen.Quote(word))
+		lines = append(lines, "    - "+configgen.Quote(word))
 	}
 
-	lines = append(lines, "  run: ["+strings.Join(words, ", ")+"]", "  expect:")
+	lines = append(lines, "  expect:")
 
 	if e.stderr != "" {
 		lines = append(lines, "    exit: 1", "    stderr: "+configgen.Quote(e.stderr))
