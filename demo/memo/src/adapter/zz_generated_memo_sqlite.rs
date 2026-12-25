@@ -160,10 +160,11 @@ impl MemoSqliteStore {
             path: path.clone(),
             source,
         })?;
-        let connection = rusqlite::Connection::open(&path).map_err(|source| MemoSqliteError::Open {
+        let mut connection = rusqlite::Connection::open(&path).map_err(|source| MemoSqliteError::Open {
             path: path.clone(),
             source,
         })?;
+        connection.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
         connection
             .execute_batch(SCHEMA)
             .map_err(|source| MemoSqliteError::Schema { path, source })?;

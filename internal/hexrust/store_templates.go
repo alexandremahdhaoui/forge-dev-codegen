@@ -465,10 +465,11 @@ impl {{ $s.Struct }} {
             path: path.clone(),
             source,
         })?;
-        let connection = rusqlite::Connection::open(&path).map_err(|source| {{ $s.Name }}SqliteError::Open {
+        let mut connection = rusqlite::Connection::open(&path).map_err(|source| {{ $s.Name }}SqliteError::Open {
             path: path.clone(),
             source,
         })?;
+        connection.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
         connection
             .execute_batch(SCHEMA)
             .map_err(|source| {{ $s.Name }}SqliteError::Schema { path, source })?;
