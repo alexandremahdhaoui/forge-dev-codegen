@@ -490,13 +490,13 @@ test:
   - name: demo-website
     runner: forge://generic-test-runner
     spec:
-      command: sh
+      command: go
       args:
-        - -c
-        - >-
-          KUBEBUILDER_ASSETS="$(go -C demo/website tool setup-envtest use 1.38.0 --bin-dir "$PWD/build/envtest" -p path)" &&
-          export KUBEBUILDER_ASSETS &&
-          exec go -C demo/website test -race ./...
+        - -C
+        - demo/website
+        - test
+        - -race
+        - ./...
       env:
         GOWORK: "off"
 

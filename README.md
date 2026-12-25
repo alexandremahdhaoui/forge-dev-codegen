@@ -59,8 +59,9 @@ runs the driver inside a terminal of the program `script` of util-linux.
 
 `demo/parking` and `demo/website` consume reconciler-go. `demo/parking` runs
 without Kubernetes. The stage `demo-website` starts the API server and the etcd
-of Kubernetes on this machine, and the program setup-envtest downloads both
-once into `build/envtest`.
+of Kubernetes on this machine. The test downloads the archive with both programs
+once into `~/.cache/envtest`, checks its SHA-512 digest on every run and deletes
+the unpacked programs at the end.
 
 A concern engine is named `<concern>-gen`: it fills its own custom kind
 in any of the four languages, from one shared renderer

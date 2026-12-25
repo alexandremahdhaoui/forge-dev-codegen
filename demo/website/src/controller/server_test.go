@@ -43,7 +43,11 @@ func schemeOfTheProgram(t *testing.T) *runtime.Scheme {
 func startServerAndProgram(t *testing.T) client.Client {
 	t.Helper()
 
-	environment := &envtest.Environment{CRDDirectoryPaths: []string{"../../config/crd"}, ErrorIfCRDPathMissing: true}
+	environment := &envtest.Environment{
+		BinaryAssetsDirectory: serverPrograms(t),
+		CRDDirectoryPaths:     []string{"../../config/crd"},
+		ErrorIfCRDPathMissing: true,
+	}
 	admin, err := environment.Start()
 	must(t, err)
 	t.Cleanup(func() { must(t, environment.Stop()) })
