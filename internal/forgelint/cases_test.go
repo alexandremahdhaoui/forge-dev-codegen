@@ -127,6 +127,14 @@ func TestTheDemoToolHasACaseForEverything(t *testing.T) {
 	}
 }
 
+func TestAControllerThatWritesAFileCanDeclareAPortOfConcreteFunctions(t *testing.T) {
+	functions := "      - kind: runConcreteFunctions\n        name: MemoNames\n        adapters:\n          - system\n        spec:\n          methods:\n            - name: names\n              answers:\n                list: string\n"
+
+	if findings := gapsOf(t, toolWith(t, edit{program, writes, functions + writes})); len(findings) != 0 {
+		t.Fatalf("the port of concrete functions gives gaps: %+v", findings)
+	}
+}
+
 func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.T) {
 	for name, test := range map[string]struct {
 		edits []edit
