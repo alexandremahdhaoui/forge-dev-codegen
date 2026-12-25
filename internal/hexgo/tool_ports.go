@@ -20,7 +20,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
@@ -36,8 +35,10 @@ type toolPort struct {
 	Program  string
 	Failures []string
 	Calls    []toolCall
-	Reads    []jsonType
-	Writes   []jsonType
+
+	*jsonTypes
+
+	JSONValues string
 }
 
 type toolCall struct {
@@ -45,23 +46,6 @@ type toolCall struct {
 
 	Inputs []jsonField
 	Read   string
-}
-
-type jsonType struct {
-	Name   string
-	Type   string
-	Fields []jsonField
-}
-
-type jsonField struct {
-	JSON       string
-	Name       string
-	IsOptional bool
-	Value      string
-}
-
-func (p toolPort) ReadsFields() bool {
-	return slices.ContainsFunc(p.Reads, func(t jsonType) bool { return len(t.Fields) > 0 })
 }
 
 func (w *writer) addToolPorts(version string) error {
@@ -92,15 +76,15 @@ func (w *writer) addToolPort(declared controllers.ToolPort, version string) erro
 			Header: header, Package: adapterPackage(declared.Name), Port: declared.Name, Types: w.packageOf(w.typesPlace()), Adapter: viewOfAdapter(adapter),
 		},
 		Client: w.binary, Version: version, Texts: w.packageOf("internal/util/texts"), Program: goname.Exported(declared.Program),
-		Failures: []string{"NotStarted", "NoTool", "Refused", "TooSlow", "Ended", "WrongAnswer"},
+		Failures:  []string{"NotStarted", "NoTool", "Refused", "TooSlow", "Ended", "WrongAnswer"},
+		jsonTypes: w.newJSONTypes(), JSONValues: w.packageOf(jsonValuesPlace),
 	}
-	types := &jsonTypes{writer: w, port: &port, known: map[string]bool{}}
 
 	for _, tool := range declared.Tools {
 		call := toolCall{concreteMethod: w.methodOf(tool)}
 
 		for i, argument := range tool.Takes {
-			call.Inputs = append(call.Inputs, types.written(argument.Name, call.Takes[i].Name, argument.Shape))
+			call.Inputs = append(call.Inputs, port.written(argument.Name, call.Takes[i].Name, argument.Shape))
 		}
 
 		switch {
@@ -108,12 +92,16 @@ func (w *writer) addToolPort(declared controllers.ToolPort, version string) erro
 		case tool.Answers.Kind == controllers.String:
 			call.Read = "answer.text()"
 		default:
-			call.Read = "typedAnswer(answer, " + types.read(*tool.Answers) + ")"
+			call.Read = "typedAnswer(answer, " + port.read(*tool.Answers) + ")"
 		}
 
 		port.ReadsTypes = port.ReadsTypes || strings.Contains(call.Signature(), w.typesPackage()+".")
 		port.Methods = append(port.Methods, call.concreteMethod)
 		port.Calls = append(port.Calls, call)
+	}
+
+	if err := w.addJSONValues(); err != nil {
+		return err
 	}
 
 	place := adapterPlace(declared.Name)
@@ -130,93 +118,13 @@ func (w *writer) addToolPort(declared controllers.ToolPort, version string) erro
 	return nil
 }
 
-type jsonTypes struct {
-	writer *writer
-	port   *toolPort
-	known  map[string]bool
-}
-
-func (t *jsonTypes) isNew(function string) bool {
-	isKnown := t.known[function]
-	t.known[function] = true
-
-	return !isKnown
-}
-
-func (t *jsonTypes) written(name, value string, shape controllers.Shape) jsonField {
-	field := jsonField{JSON: name, Name: value, IsOptional: shape.Kind == controllers.Optional}
-	if field.IsOptional {
-		value, shape = "*"+value, *shape.Item
+func (p toolPort) UsesJSONValues() bool {
+	uses := func(value string) bool { return strings.Contains(value, "jsonvalues.") }
+	usesOneOf := func(fields []jsonField) bool {
+		return slices.ContainsFunc(fields, func(f jsonField) bool { return uses(f.Value) })
 	}
 
-	field.Value = t.write(value, shape)
-
-	return field
-}
-
-func (t *jsonTypes) write(value string, shape controllers.Shape) string {
-	function := map[controllers.Kind]string{controllers.List: "writeList", controllers.Map: "writeMap", controllers.Optional: "writeOptional"}[shape.Kind]
-	if function != "" {
-		return function + "(" + value + ", func(value " + t.writer.goType(*shape.Item) + ") any { return " + t.write("value", *shape.Item) + " })"
-	}
-
-	declared, _ := t.writer.spec.Type(shape.Type)
-	if shape.Kind != controllers.Named || declared.IsEnum() {
-		return value
-	}
-
-	function = "writeType" + shape.Type
-	if t.isNew(function) {
-		written := jsonType{Name: shape.Type, Type: t.writer.goType(shape)}
-		for _, field := range declared.Fields {
-			written.Fields = append(written.Fields, t.written(field.Name, "value."+goname.Exported(field.Name), field.Shape))
-		}
-
-		t.port.Writes = append(t.port.Writes, written)
-	}
-
-	return function + "(" + value + ")"
-}
-
-func (t *jsonTypes) read(shape controllers.Shape) string {
-	function := map[controllers.Kind]string{controllers.List: "readList", controllers.Map: "readMap", controllers.Optional: "readOptional"}[shape.Kind]
-	if function != "" {
-		return function + "(" + t.read(*shape.Item) + ")"
-	}
-
-	if shape.Kind != controllers.Named {
-		return "readValue[" + t.writer.goType(shape) + "](" + configgen.Quote(string(shape.Kind)) + ")"
-	}
-
-	declared, _ := t.writer.spec.Type(shape.Type)
-	if declared.IsEnum() {
-		values := []string{}
-		for _, value := range declared.Values {
-			values = append(values, t.writer.typesPackage()+"."+declared.Name+goname.Exported(value))
-		}
-
-		return "readOneOf(" + strings.Join(values, ", ") + ")"
-	}
-
-	function = "readType" + shape.Type
-	if t.isNew(function) {
-		read := jsonType{Name: shape.Type, Type: t.writer.goType(shape)}
-		for _, field := range declared.Fields {
-			read.Fields = append(read.Fields, jsonField{
-				JSON: field.Name, Name: "value." + goname.Exported(field.Name), IsOptional: field.Shape.Kind == controllers.Optional, Value: t.readField(field.Shape),
-			})
-		}
-
-		t.port.Reads = append(t.port.Reads, read)
-	}
-
-	return function
-}
-
-func (t *jsonTypes) readField(shape controllers.Shape) string {
-	if shape.Kind == controllers.Optional && shape.Item.Kind == controllers.Optional {
-		return "readPresent(" + t.read(*shape.Item) + ")"
-	}
-
-	return t.read(shape)
+	return len(p.Reads) > 0 ||
+		slices.ContainsFunc(p.Writes, func(t jsonType) bool { return usesOneOf(t.Fields) }) ||
+		slices.ContainsFunc(p.Calls, func(c toolCall) bool { return uses(c.Read) || usesOneOf(c.Inputs) })
 }

@@ -138,7 +138,7 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 	switch config.{{ .Key }} {
 {{- range .Adapters }}
 	case {{ quote .Name }}:
-		{{ $port.Var }}, err = {{ .Package }}.New{{ .New }}(ctx, {{ .Package }}.{{ .New }}Config{ {{- template "assignments" .Fields }}})
+		{{ $port.Var }}, err = {{ .Package }}.New{{ .New }}(ctx, {{ .Package }}.{{ .New }}Config{ {{- template "assignments" .Fields }}}{{ range .Needs }}, {{ . }}{{ end }})
 {{- end }}
 	default:
 		err = fmt.Errorf("the value names no adapter and is hidden, the adapters are {{ .Names }}")

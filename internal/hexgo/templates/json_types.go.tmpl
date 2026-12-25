@@ -1,0 +1,39 @@
+{{- define "json_types" }}
+{{- range .Writes }}
+func writeType{{ .Name }}(value {{ .Type }}) any {
+	fields := map[string]any{
+{{- range .Fields }}{{ if not .IsOptional }}
+		{{ quote .JSON }}: {{ .Value }},
+{{- end }}{{ end }}
+	}
+{{- range .Fields }}{{ if .IsOptional }}
+
+	if {{ .Name }} != nil {
+		fields[{{ quote .JSON }}] = {{ .Value }}
+	}
+{{- end }}{{ end }}
+
+	return fields
+}
+{{ end }}
+{{- range .Reads }}
+func readType{{ .Name }}(raw json.RawMessage) ({{ .Type }}, error) {
+	var value {{ .Type }}
+
+	fields, err := jsonvalues.ReadObject(raw)
+	if err != nil {
+		return value, err
+	}
+{{ if .Fields }}
+	err = cmp.Or(
+{{- range .Fields }}
+		jsonvalues.ReadField(fields, {{ quote .JSON }}, {{ .IsOptional }}, {{ .Value }}, &{{ .Name }}),
+{{- end }}
+	)
+{{ else }}
+	_ = fields
+{{ end }}
+	return value, err
+}
+{{ end }}
+{{- end }}

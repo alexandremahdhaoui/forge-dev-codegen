@@ -1,0 +1,405 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+{{- if .Lookups }}
+	"strconv"
+{{- end }}
+	"strings"
+
+	_ {{ quote .SqliteLibrary }}
+
+	{{ quote .Types }}
+{{- if .HasSecret }}
+	{{ quote .JSONValues }}
+{{- end }}
+)
+
+const (
+	startOfADatabase = "SQLite format 3\x00"
+	modeOfTheOwner   = 0o600
+
+	schema = {{ quote .Schema }}
+)
+
+type SqliteConfig struct {
+	Path string
+}
+
+type sqliteStore struct {
+	database *sql.DB
+{{- if .Publishes }}
+	send {{ .Publishes.Function }}
+{{- end }}
+}
+
+func NewSqlite(ctx context.Context, config SqliteConfig{{ if .Publishes }}, send {{ .Publishes.Function }}{{ end }}) ({{ .Port }}, error) {
+	if err := keepPrivate(config.Path); err != nil {
+		return nil, fmt.Errorf("keeping the sqlite file %q private to its owner: %w", config.Path, err)
+	}
+
+	database, err := openDatabase(ctx, config.Path)
+	if err != nil {
+		return nil, fmt.Errorf("opening sqlite %q: %w", config.Path, err)
+	}
+
+	if _, err := database.ExecContext(ctx, schema); err != nil {
+		return nil, errors.Join(fmt.Errorf("{{ .SchemaError }}: %w", config.Path, err), database.Close())
+	}
+
+	return &sqliteStore{database: database{{ if .Publishes }}, send: send{{ end }}}, nil
+}
+
+func openDatabase(ctx context.Context, path string) (*sql.DB, error) {
+	place := "file::memory:"
+
+	if path != ":memory:" {
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return nil, err
+		}
+
+		place = "file:///" + strings.TrimPrefix((&url.URL{Path: filepath.ToSlash(absolute)}).EscapedPath(), "/")
+	}
+
+	database, err := sql.Open("sqlite", place+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		return nil, err
+	}
+
+	database.SetMaxOpenConns(1)
+
+	if err := database.PingContext(ctx); err != nil {
+		return nil, errors.Join(err, database.Close())
+	}
+
+	return database, nil
+}
+
+func keepPrivate(path string) error {
+	if strings.HasPrefix(path, "file:") {
+		return errors.New("the path is a URI, write the plain path of the file")
+	}
+
+	if path == ":memory:" || runtime.GOOS == "windows" {
+		return nil
+	}
+
+	created, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, modeOfTheOwner)
+	if err == nil {
+		err = created.Close()
+	}
+
+	if err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+
+	for _, suffix := range []string{"", "-journal", "-wal", "-shm"} {
+		if err := makePrivate(path+suffix, suffix == ""); err != nil && (suffix == "" || !errors.Is(err, fs.ErrNotExist)) {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func makePrivate(place string, isTheDatabase bool) error {
+	held, err := os.Stat(place)
+	if err != nil {
+		return err
+	}
+
+	if !held.Mode().IsRegular() {
+		return fmt.Errorf("%q keeps its mode, because it is no regular file", place)
+	}
+
+	if held.Mode().Perm() == modeOfTheOwner {
+		return nil
+	}
+
+	if isTheDatabase && held.Size() > 0 {
+		file, err := os.Open(place)
+		if err != nil {
+			return err
+		}
+
+		start, err := io.ReadAll(io.LimitReader(file, int64(len(startOfADatabase))))
+		if err := errors.Join(err, file.Close()); err != nil {
+			return err
+		}
+
+		if string(start) != startOfADatabase {
+			return fmt.Errorf("%q keeps its mode, because it is no SQLite database", place)
+		}
+	}
+
+	return os.Chmod(place, modeOfTheOwner)
+}
+
+func failedStatement(key string, cause error) error {
+	return fmt.Errorf("running sql for {{ .Snake }} %q: %w", key, cause)
+}
+{{- if .HasOneLookup }}
+
+func duplicateOf({{ if .ShowsRow }}row{{ else }}_{{ end }} {{ .Held }}, cause error) error {
+	switch text := cause.Error(); {
+{{- range .Lookups }}{{ if not .Page }}
+	case strings.Contains(text, {{ quote .UniqueText }}):
+		return duplicate({{ quote .By }}, {{ .Shown "row." }})
+{{- end }}{{ end }}
+	default:
+		return nil
+	}
+}
+{{- end }}
+
+func (s *sqliteStore) bodyOf(ctx context.Context, from interface {
+	QueryRowContext(ctx context.Context, query string, values ...any) *sql.Row
+}, key string) (*string, error) {
+	var body string
+
+	err := from.QueryRowContext(ctx, {{ quote .SelectSQL }}, key).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, failedStatement(key, err)
+	}
+
+	return &body, nil
+}
+
+func (s *sqliteStore) inTransaction(ctx context.Context, key string, change func(tx *sql.Tx, before *string) error) error {
+	tx, err := s.database.BeginTx(ctx, nil)
+	if err != nil {
+		return failedStatement(key, err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	before, err := s.bodyOf(ctx, tx, key)
+	if err != nil {
+		return err
+	}
+
+	if err := change(tx, before); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return failedStatement(key, err)
+	}
+
+	return nil
+}
+
+func (s *sqliteStore) write(ctx context.Context, tx *sql.Tx, before *string, row {{ .Held }}) error {
+	key := row.{{ .KeyField }}
+{{- if .Stamped }}
+
+	if err := refuseAnotherStamp("sqlite", row.{{ .OrderField }}); err != nil {
+		return err
+	}
+{{- end }}
+
+	after, err := encoded(row)
+	if err != nil {
+		return unreadable(key, err)
+	}
+
+	if _, err := tx.ExecContext(ctx, {{ quote .PutSQL }}, key, after); err != nil {
+{{- if .HasOneLookup }}
+		if twice := duplicateOf(row, err); twice != nil {
+			return twice
+		}
+{{ end }}
+		return failedStatement(key, err)
+	}
+
+	if _, err := tx.ExecContext(ctx, {{ quote .AuditPutSQL }}, key, before, after); err != nil {
+		return failedStatement(key, err)
+	}
+
+	return nil
+}
+
+func (s *sqliteStore) Put(ctx context.Context, row {{ .Held }}) error {
+	err := s.inTransaction(ctx, row.{{ .KeyField }}, func(tx *sql.Tx, before *string) error {
+		return s.write(ctx, tx, before, {{ if .HasSecret }}digested(row){{ else }}row{{ end }})
+	})
+	if err != nil {
+		return failed({{ .Port }}Put, row.{{ .KeyField }}, err)
+	}
+{{ if .Publishes }}
+	return publish(ctx, s.send, row)
+{{- else }}
+	return nil
+{{- end }}
+}
+{{- if .HasSecret }}
+
+func (s *sqliteStore) Update(ctx context.Context, row {{ .Row }}) error {
+	key := row.{{ .KeyField }}
+
+	var next {{ .Held }}
+
+	err := s.inTransaction(ctx, key, func(tx *sql.Tx, before *string) error {
+		if before == nil {
+			return missing(key)
+		}
+
+		held, err := jsonvalues.Read(*before, {{ .ReadHeld }})
+		if err != nil {
+			return unreadable(key, err)
+		}
+
+		next = rejoined(row, held)
+
+		return s.write(ctx, tx, before, next)
+	})
+	if err != nil {
+		return failed({{ .Port }}Put, key, err)
+	}
+{{ if .Publishes }}
+	return publish(ctx, s.send, next)
+{{- else }}
+	return nil
+{{- end }}
+}
+{{- end }}
+
+func (s *sqliteStore) Get(ctx context.Context, {{ .KeyArgument }} string) (*{{ .Row }}, error) {
+	body, err := s.bodyOf(ctx, s.database, {{ .KeyArgument }})
+	if err != nil {
+		return nil, failed({{ .Port }}Get, {{ .KeyArgument }}, err)
+	}
+
+	if body == nil {
+		return nil, nil
+	}
+
+	row, err := decoded(*body)
+	if err != nil {
+		return nil, failed({{ .Port }}Get, {{ .KeyArgument }}, unreadable({{ .KeyArgument }}, err))
+	}
+
+	return &row, nil
+}
+
+func (s *sqliteStore) Delete(ctx context.Context, {{ .KeyArgument }} string) error {
+	err := s.inTransaction(ctx, {{ .KeyArgument }}, func(tx *sql.Tx, before *string) error {
+		if before == nil {
+			return missing({{ .KeyArgument }})
+		}
+
+		_, err := tx.ExecContext(ctx, {{ quote .DeleteSQL }}, {{ .KeyArgument }})
+		if err == nil {
+			_, err = tx.ExecContext(ctx, {{ quote .AuditDeleteSQL }}, {{ .KeyArgument }}, *before)
+		}
+
+		if err != nil {
+			return failedStatement({{ .KeyArgument }}, err)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return failed({{ .Port }}Delete, {{ .KeyArgument }}, err)
+	}
+
+	return nil
+}
+{{- if .Lookups }}
+
+func (s *sqliteStore) rowsWhere(ctx context.Context, subject string, clauses []string, values []any, after *{{ .After }}, limit *int64) ([]{{ .Row }}, error) {
+{{- if .HasSecret }}
+	clauses = append(clauses, {{ quote .HoldsDigestsSQL }})
+{{ end }}
+	bind := func(value any) string {
+		values = append(values, value)
+
+		return "?" + strconv.Itoa(len(values))
+	}
+
+	if after != nil {
+{{- if .Cursor }}
+		clauses = append(clauses, {{ quote (printf "(%s) > (" .OrderBySQL) }}+bind(after.Order)+", "+bind(after.Key)+")")
+{{- else }}
+		clauses = append(clauses, {{ quote (printf "%s > " .KeySQL) }}+bind(*after))
+{{- end }}
+	}
+
+	taken := int64(-1)
+	if limit != nil {
+		taken = *limit
+	}
+
+	filter := ""
+	if len(clauses) > 0 {
+		filter = " WHERE " + strings.Join(clauses, " AND ")
+	}
+
+	found, err := s.database.QueryContext(ctx, {{ quote (printf "SELECT body FROM %s" .TableSQL) }}+filter+{{ quote (printf " ORDER BY %s LIMIT " .OrderBySQL) }}+bind(taken), values...)
+	if err != nil {
+		return nil, failedStatement(subject, err)
+	}
+
+	defer func() { _ = found.Close() }()
+
+	rows := []{{ .Row }}{}
+
+	for found.Next() {
+		var body string
+		if err := found.Scan(&body); err != nil {
+			return nil, failedStatement(subject, err)
+		}
+
+		row, err := decoded(body)
+		if err != nil {
+			return nil, unreadable(subject, err)
+		}
+
+		rows = append(rows, row)
+	}
+
+	if err := found.Err(); err != nil {
+		return nil, failedStatement(subject, err)
+	}
+
+	return rows, nil
+}
+{{- end }}
+{{- $store := . }}
+{{- range .Lookups }}
+
+func (s *sqliteStore) {{ .Signature }} {
+{{- if not .Page }}
+	limit := int64(1)
+{{ end }}
+	{{ if .Page }}rows{{ else }}found{{ end }}, err := s.rowsWhere(ctx, {{ .Subject }}, []string{ {{- .Clauses -}} }, []any{ {{- .Values -}} }, {{ if .Page }}after, limit{{ else }}nil, &limit{{ end }})
+	if err != nil {
+		return nil, {{ .Failed $store.Port }}
+	}
+{{ if .Page }}
+	return rows, nil
+{{- else }}
+	if len(found) == 0 {
+		return nil, nil
+	}
+
+	return &found[0], nil
+{{- end }}
+}
+{{- end }}

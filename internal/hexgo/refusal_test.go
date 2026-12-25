@@ -104,10 +104,10 @@ func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 	t.Parallel()
 
 	for name, test := range map[string]struct{ file, old, new, want string }{
-		"a store": {
+		"a store in a file without the library of SQLite": {
 			"controllers.yaml", "controllers:\n  Mail:\n    ports:\n",
-			"stores:\n  TitleStore:\n    row: Title\n    key: title\n    lookups: []\n    adapters:\n      - memory\ncontrollers:\n  Mail:\n    ports:\n      - TitleStore\n",
-			`stores: hexagonal-go writes no store, declare a port of the kind runConcreteFunctions`,
+			"stores:\n  TitleStore:\n    row: Title\n    key: title\n    lookups: []\n    adapters:\n      - sqlite\ncontrollers:\n  Mail:\n    ports:\n      - TitleStore\n",
+			`modernc.org/sqlite`,
 		},
 		"a stream": {
 			"controllers.yaml", "      ask:\n", "      watch:\n        stream: Answer\n      ask:\n",

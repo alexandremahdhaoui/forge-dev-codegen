@@ -75,6 +75,7 @@ type mainAdapter struct {
 	Package string
 	New     string
 	Fields  []assignment
+	Needs   []string
 }
 
 type mainController struct {
@@ -237,6 +238,10 @@ func (w *writer) mainPortOf(name string, imports map[string]bool) mainPort {
 			}
 
 			adapter.Fields = append(adapter.Fields, assignment{Name: built.Fields[field], Value: value})
+		}
+
+		for _, needed := range built.Needs {
+			adapter.Needs = append(adapter.Needs, goname.Unexported(needed)+"Port.Publish")
 		}
 
 		port.Adapters = append(port.Adapters, adapter)

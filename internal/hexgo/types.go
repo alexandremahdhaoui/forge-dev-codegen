@@ -29,6 +29,7 @@ type typeView struct {
 	Fields      []typeField
 	Values      []enumValue
 	HoldsSecret bool
+	StoredFrom  string
 }
 
 type typeField struct {
@@ -72,12 +73,19 @@ func (w *writer) addTypes() error {
 		places["ErrorKind"+kind.Variant] = "a kind of error"
 	}
 
+	storedFrom := w.addStoredTypes()
+
 	for _, declared := range w.spec.Types {
 		if err := take(declared.Name, "the type "+declared.Name); err != nil {
 			return err
 		}
 
-		t := typeView{Name: declared.Name, HoldsSecret: declared.HoldsSecret()}
+		t := typeView{Name: declared.Name, HoldsSecret: declared.HoldsSecret(), StoredFrom: storedFrom[declared.Name]}
+		if t.StoredFrom != "" {
+			if err := take(declared.Name+"Of", "the function that makes "+declared.Name); err != nil {
+				return err
+			}
+		}
 
 		for _, field := range declared.Fields {
 			t.Fields = append(t.Fields, typeField{Name: goname.Exported(field.Name), Type: field.Shape.Go(""), Secret: field.Secret})

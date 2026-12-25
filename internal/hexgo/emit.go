@@ -150,7 +150,7 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 
 	addToolPorts := func() error { return w.addToolPorts(opts.Version) }
 
-	for _, step := range []func() error{w.addTexts, w.addTypes, w.addConcretePorts, addToolPorts, w.addFunctions, w.addControllers} {
+	for _, step := range []func() error{w.addTexts, w.addTypes, w.addStores, w.addConcretePorts, addToolPorts, w.addFunctions, w.addControllers} {
 		if err := step(); err != nil {
 			return err
 		}
@@ -174,10 +174,7 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 }
 
 func refuseBlocksWithoutGoCode(spec controllers.Spec) error {
-	switch {
-	case len(spec.Stores) > 0:
-		return fmt.Errorf("stores: hexagonal-go writes no store, declare a port of the kind %s", controllers.ConcreteKind)
-	case spec.Login != nil:
+	if spec.Login != nil {
 		return fmt.Errorf("login: hexagonal-go writes no login, because no generator writes a server in Go")
 	}
 

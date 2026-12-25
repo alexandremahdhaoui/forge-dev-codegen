@@ -240,6 +240,73 @@ questions and never reads the replies can end with `TooSlow` in Go. Use
 `callEngineTool` only when the controller learns the program and the tool while
 it runs.
 
+## Stores
+
+A store keeps rows of one type under a key. The block `stores` has the same keys
+as in Rust, and the guide of `hexagonal-rust` describes each key and each rule. A
+Go program and a Rust program with the same `controllers.yaml` read and write the
+same SQLite file, also with secrets.
+
+```yaml
+types:
+  Ticket:
+    id: string
+    accountId: string
+    secret:
+      type: string
+      x-secret: true
+stores:
+  TicketStore:
+    row: Ticket
+    key: id
+    lookups:
+      - by:
+          - secret
+        answers: one
+      - by:
+          - accountId
+        answers: page
+    adapters:
+      - sqlite
+      - memory
+controllers:
+  Tickets:
+    ports:
+      - TicketStore
+    methods:
+      find:
+        input: Ticket
+```
+
+The package `ticketstoreadapter` gets the interface `TicketStore`:
+
+| Method | Answer |
+|---|---|
+| `Put` | writes a row under its key, or replaces the row with the same key |
+| `Update` | replaces every field except the secret, only for a row with a secret |
+| `Get` | the row with the key, or `nil` |
+| `Delete` | removes the row, and the failure `TicketStoreMissing` when no row has the key |
+| `GetBySecret` | one method for each lookup that answers `one` |
+| `PageByAccountId` | one method for each lookup that answers `page` |
+| `PageAll` | the method of the lookup by no field |
+
+- `Put` takes a `Ticket` with its plain text. Every read answers a
+  `StoredTicket`, which is a `Ticket` without the secret. The function
+  `StoredTicketOf` makes a `StoredTicket` from a `Ticket`.
+- A page takes a cursor and a limit, and `nil` means no cursor or no limit. The
+  cursor is the last key that the caller read. With `order` the cursor is a
+  `TicketCursor`, and `TicketCursorOf` makes the cursor from a row.
+- The type `TicketStoreError` has the field `Failure`, so a controller can treat
+  each kind of failure in its own way. A lookup of a secret shows the word
+  `hidden` in the text of an error.
+- A store with `publishes` sends an event for each `Put` to every subscriber of
+  the key. A controller reads the events from the channel that the method
+  `Subscribe` of the feed answers. The channel closes when the context of the
+  subscriber ends.
+
+The adapter `sqlite` needs the library `modernc.org/sqlite` in `go.mod`. The
+library is written in Go, so the program needs no compiler for C.
+
 ## Operator
 
 An operator is a program that keeps objects of Kubernetes in a wanted state. A
@@ -300,8 +367,9 @@ The demo `demo/desk` has tests with these mocks and the cases of its commands.
 
 ## What it refuses
 
-- the blocks `stores` and `login` and the key `stream`, because no generator
-  writes a server in Go
+- the block `login` and the key `stream`, because no generator writes a server in
+  Go
+- the adapter `sqlite` in a program whose `go.mod` misses `modernc.org/sqlite`
 - commands and reconcilers in one program
 - a reconciler without Kubernetes, because its driver does not exist yet
 - the blocks `controllers`, `errors`, `settings` and `types` beside `reconcilers`,

@@ -1,0 +1,99 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"context"
+	"errors"
+
+	{{ quote .Types }}
+	{{ quote .Texts }}
+)
+
+type {{ .Port }} interface {
+	Put(ctx context.Context, row {{ .Held }}) error
+{{- if .HasSecret }}
+	Update(ctx context.Context, row {{ .Row }}) error
+{{- end }}
+	Get(ctx context.Context, {{ .KeyArgument }} string) (*{{ .Row }}, error)
+	Delete(ctx context.Context, {{ .KeyArgument }} string) error
+{{- range .Lookups }}
+	{{ .Signature }}
+{{- end }}
+}
+{{ if .Cursor }}
+type {{ .Cursor }} struct {
+	Order string
+	Key   string
+}
+
+func {{ .Cursor }}Of(row {{ .Row }}) {{ .Cursor }} {
+	return {{ .Cursor }}{Order: row.{{ .OrderField }}, Key: row.{{ .KeyField }}}
+}
+{{ end }}
+type {{ .Port }}Failure string
+
+const (
+	{{ .Port }}Put {{ .Port }}Failure = "putting"
+	{{ .Port }}Get {{ .Port }}Failure = "getting"
+	{{ .Port }}Delete {{ .Port }}Failure = "deleting"
+	{{ .Port }}Missing {{ .Port }}Failure = "missing"
+{{- if .Lookups }}
+	{{ .Port }}Lookup {{ .Port }}Failure = "looking up"
+{{- end }}
+{{- if .HasOneLookup }}
+	{{ .Port }}Duplicate {{ .Port }}Failure = "duplicate"
+{{- end }}
+{{- if .HasPageAll }}
+	{{ .Port }}PageAll {{ .Port }}Failure = "paging"
+{{- end }}
+)
+
+type {{ .Port }}Error struct {
+	Failure {{ .Port }}Failure
+	By      string
+	Subject string
+	Cause   error
+}
+
+func (e *{{ .Port }}Error) Error() string {
+	subject := `"` + texts.Escape(e.Subject) + `"`
+
+	switch e.Failure {
+	case {{ .Port }}Missing:
+		return {{ quote .MissingText }} + subject
+{{- if .HasOneLookup }}
+	case {{ .Port }}Duplicate:
+		return "the {{ .Snake }} store already holds " + subject + " for the lookup by " + e.By + ", and that lookup answers one"
+{{- end }}
+{{- if .Lookups }}
+	case {{ .Port }}Lookup:
+		return "looking {{ .Snake }} up by " + e.By + " " + subject + ": " + e.Cause.Error()
+{{- end }}
+{{- if .HasPageAll }}
+	case {{ .Port }}PageAll:
+		return "paging every {{ .Snake }}: " + e.Cause.Error()
+{{- end }}
+	default:
+		return string(e.Failure) + " {{ .Snake }} " + subject + ": " + e.Cause.Error()
+	}
+}
+
+func (e *{{ .Port }}Error) Unwrap() error { return e.Cause }
+
+func failed(failure {{ .Port }}Failure, subject string, cause error) error {
+	var known *{{ .Port }}Error
+	if errors.As(cause, &known) {
+		return known
+	}
+
+	return &{{ .Port }}Error{Failure: failure, Subject: subject, Cause: cause}
+}
+
+func missing(key string) error { return &{{ .Port }}Error{Failure: {{ .Port }}Missing, Subject: key} }
+{{- if .HasOneLookup }}
+
+func duplicate(by, values string) error {
+	return &{{ .Port }}Error{Failure: {{ .Port }}Duplicate, By: by, Subject: values}
+}
+{{- end }}
