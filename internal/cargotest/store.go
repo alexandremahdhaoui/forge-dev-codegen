@@ -339,7 +339,7 @@ func (s *store) take(root, place, name string) error {
 			foreign[area] = map[uint64]bool{}
 			maps.Copy(foreign[area], foreign[hostOf(area)])
 
-			if err := s.takeArea(filepath.Join(place, area), compiled.areas[area], compiled.own, foreign[area]); err != nil {
+			if err := s.takeArea(filepath.Join(place, area), compiled.areas[area], compiled.isLibrary, foreign[area]); err != nil {
 				return err
 			}
 		}
@@ -385,13 +385,14 @@ func holdEach(stored map[string]bool, units map[string][]string) bool {
 }
 
 type build struct {
-	areas map[string][]unit
-	own   map[string]bool
+	areas     map[string][]unit
+	own       map[string]bool
+	hasSource map[string]bool
 }
 
 func buildBelow(place, versions string) (build, error) {
-	own, _ := packagesOf(versions)
-	compiled := build{areas: map[string][]unit{}, own: own}
+	own, libraries := packagesOf(versions)
+	compiled := build{areas: map[string][]unit{}, own: own, hasSource: libraries}
 
 	fingerprints, err := fingerprintsBelow(place)
 	if err != nil {
@@ -414,6 +415,8 @@ func buildBelow(place, versions string) (build, error) {
 
 func (b build) isOwn(u unit) bool { return b.own[packageOf(u.name)] }
 
+func (b build) isLibrary(u unit) bool { return b.hasSource[packageOf(u.name)] }
+
 func (b build) hostsFirst() []string {
 	return slices.SortedFunc(maps.Keys(b.areas), func(one, other string) int { return len(one) - len(other) })
 }
@@ -425,7 +428,7 @@ func (b build) libraries() map[string][]string {
 		names[area] = []string{}
 
 		for _, unit := range units {
-			if !b.isOwn(unit) {
+			if b.isLibrary(unit) {
 				names[area] = append(names[area], unit.name)
 			}
 		}
@@ -457,12 +460,12 @@ func (b build) used() (names map[string][]string, hasFailed bool) {
 				of[key{area, fingerprint}] = placed{unit, area}
 			}
 
-			if !b.isOwn(unit) {
-				continue
+			if !unit.finished && (b.isOwn(unit) || b.isLibrary(unit)) {
+				return nil, true
 			}
 
-			if !unit.finished {
-				return nil, true
+			if !b.isOwn(unit) {
+				continue
 			}
 
 			names[area] = []string{}
@@ -484,7 +487,7 @@ func (b build) used() (names map[string][]string, hasFailed bool) {
 				return nil, true
 			}
 
-			if b.isOwn(needed.unit) || slices.Contains(names[needed.area], needed.name) {
+			if !b.isLibrary(needed.unit) || slices.Contains(names[needed.area], needed.name) {
 				continue
 			}
 
@@ -624,7 +627,7 @@ func readUnit(directory string) (unit, error) {
 	return read, nil
 }
 
-func (s *store) takeArea(area string, units []unit, own map[string]bool, foreign map[uint64]bool) error {
+func (s *store) takeArea(area string, units []unit, isLibrary func(unit) bool, foreign map[uint64]bool) error {
 	kept := map[string]bool{}
 
 	for _, unit := range units {
@@ -635,7 +638,7 @@ func (s *store) takeArea(area string, units []unit, own map[string]bool, foreign
 
 		kept[unit.name] = held
 
-		if held && !same || !unit.finished || own[packageOf(unit.name)] {
+		if held && !same || !unit.finished || !isLibrary(unit) {
 			for _, fingerprint := range unit.fingerprints {
 				foreign[fingerprint] = true
 			}

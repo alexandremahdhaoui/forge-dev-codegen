@@ -17,6 +17,7 @@ package cargotest
 import (
 	"crypto/sha256"
 	"errors"
+	"flag"
 	"fmt"
 	"io/fs"
 	"os"
@@ -42,6 +43,7 @@ var (
 	libraries = sync.OnceValues(librariesOfTheRepository)
 	crates    = map[string]*crate{}
 	turns     = map[string]*os.File{}
+	waiting   int
 	lock      sync.Mutex
 )
 
@@ -185,8 +187,38 @@ func endTurnOf(test string) error {
 	return unlock(turn)
 }
 
-func (s *store) turnFor(manifests string) (*os.File, error) {
-	alone, err := lockOf(filepath.Join(s.directory, "turn-for-"+manifests))
+func countWaiting(change int) {
+	lock.Lock()
+	defer lock.Unlock()
+
+	waiting += change
+}
+
+func parallelTests() int {
+	limit, _ := strconv.Atoi(flag.Lookup("test.parallel").Value.String())
+
+	return limit
+}
+
+func (s *store) everyPlaceWaitsForThisProgram(name string) bool {
+	lock.Lock()
+	defer lock.Unlock()
+
+	for _, turn := range turns {
+		if turn.Name() == s.turnFile(name) {
+			return waiting >= parallelTests()
+		}
+	}
+
+	return false
+}
+
+func (s *store) turnFile(name string) string {
+	return filepath.Join(s.directory, "turn-for-"+name)
+}
+
+func (s *store) turnFor(name string) (*os.File, error) {
+	alone, err := lockOf(s.turnFile(name))
 	if alone == nil || err != nil {
 		return nil, err
 	}
@@ -212,6 +244,9 @@ func (s *store) coresStayIdle() (bool, error) {
 func (s *store) wait(t testing.TB, manifests, command string) (crateNeeds, error) {
 	name := needsOf(manifests, command)
 
+	countWaiting(1)
+	defer countWaiting(-1)
+
 	for {
 		needs, known, err := s.needsOf(name)
 		if known || err != nil {
@@ -228,6 +263,10 @@ func (s *store) wait(t testing.TB, manifests, command string) (crateNeeds, error
 		}
 
 		if turn == nil {
+			if s.everyPlaceWaitsForThisProgram(name) {
+				return s.everything(manifests, command)
+			}
+
 			time.Sleep(pause)
 
 			continue
