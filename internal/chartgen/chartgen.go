@@ -16,6 +16,7 @@ package chartgen
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -28,6 +29,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -140,12 +142,12 @@ func Generate(opts Options) ([]File, error) {
 
 	wiring, err := hexrust.ParseWiring(wiringDoc)
 	if err != nil {
-		return nil, fmt.Errorf("emitting the chart: %w", err)
+		return nil, refusal.InAnotherFile(fmt.Errorf("emitting the chart: %w", err))
 	}
 
 	manifests, err := hexrust.ReadManifests(crateRoot, root.Layout.Cells)
 	if err != nil {
-		return nil, fmt.Errorf("emitting the chart: %w", err)
+		return nil, refusal.InAnotherFile(fmt.Errorf("emitting the chart: %w", err))
 	}
 
 	properties, err := readProperties(opts.OpenapiSpec)
@@ -154,15 +156,11 @@ func Generate(opts Options) ([]File, error) {
 	}
 
 	keys := sortedKeys(properties)
+	env, wrongKeys := envEntries(keys, properties)
+	ports, wrongDrivers := portEntries(manifests, properties)
 
-	env, err := envEntries(keys, properties)
-	if err != nil {
-		return nil, fmt.Errorf("emitting the chart: %w", err)
-	}
-
-	ports, err := portEntries(manifests, properties)
-	if err != nil {
-		return nil, fmt.Errorf("emitting the chart: %w", err)
+	if err := errors.Join(wrongKeys, wrongDrivers); err != nil {
+		return nil, refusal.At(fmt.Errorf("emitting the chart: %w", err), "components", "schemas", "Spec", "properties")
 	}
 
 	chart, err := chartYAML(root)
@@ -246,7 +244,7 @@ func readProperties(doc []byte) (map[string]specProperty, error) {
 
 	schema, ok := spec.Components.Schemas["Spec"]
 	if !ok {
-		return nil, fmt.Errorf("reading the config spec: it declares no Spec schema")
+		return nil, refusal.At(fmt.Errorf("reading the config spec: it declares no Spec schema"), "components", "schemas")
 	}
 
 	maps.DeleteFunc(schema.Properties, func(_ string, property specProperty) bool {
@@ -269,35 +267,36 @@ func sortedKeys(properties map[string]specProperty) []string {
 
 func envEntries(keys []string, properties map[string]specProperty) ([]envEntry, error) {
 	env := make([]envEntry, 0, len(keys))
+	mistakes := []error{}
 
 	for _, key := range keys {
-		if err := refuseAKeyChartGenWrites(key); err != nil {
-			return nil, err
-		}
-
-		if properties[key].Env == "" {
-			return nil, fmt.Errorf("config key %q carries no x-env, the loader reads it by that name", key)
-		}
-
-		if properties[key].Secret && properties[key].Default != nil {
-			return nil, fmt.Errorf("config key %q carries x-secret and a default, a secret has no default because git holds no secret", key)
-		}
-
-		when, err := whenRead(key, properties)
-		if err != nil {
-			return nil, err
-		}
-
-		if properties[key].Secret {
-			env = append(env, envEntry{Name: properties[key].Env, SecretKey: key, When: when})
-
-			continue
-		}
-
-		env = append(env, envEntry{Name: properties[key].Env, Read: valueRead(key, properties[key]), When: when})
+		entry, err := envEntryOf(key, properties)
+		mistakes = append(mistakes, refusal.At(err, key))
+		env = append(env, entry)
 	}
 
-	return env, nil
+	return env, errors.Join(mistakes...)
+}
+
+func envEntryOf(key string, properties map[string]specProperty) (envEntry, error) {
+	if err := refuseAKeyChartGenWrites(key); err != nil {
+		return envEntry{}, err
+	}
+
+	if properties[key].Env == "" {
+		return envEntry{}, fmt.Errorf("config key %q carries no x-env, the loader reads it by that name", key)
+	}
+
+	if properties[key].Secret && properties[key].Default != nil {
+		return envEntry{}, refusal.At(fmt.Errorf("config key %q carries x-secret and a default, a secret has no default because git holds no secret", key), "default")
+	}
+
+	when, err := whenRead(key, properties)
+	if properties[key].Secret {
+		return envEntry{Name: properties[key].Env, SecretKey: key, When: when}, err
+	}
+
+	return envEntry{Name: properties[key].Env, Read: valueRead(key, properties[key]), When: when}, err
 }
 
 func whenRead(key string, properties map[string]specProperty) (string, error) {
@@ -308,7 +307,7 @@ func whenRead(key string, properties map[string]specProperty) (string, error) {
 
 	choice, declared := properties[condition.Key]
 	if !declared {
-		return "", fmt.Errorf("config key %q waits on choice %q, which the config spec does not declare", key, condition.Key)
+		return "", refusal.At(fmt.Errorf("config key %q waits on choice %q, which the config spec does not declare", key, condition.Key), "x-required-when", "key")
 	}
 
 	return fmt.Sprintf("eq (%s) %q", valueRead(condition.Key, choice), condition.Equals), nil
@@ -324,6 +323,7 @@ func refuseAKeyChartGenWrites(key string) error {
 
 func portEntries(manifests []cellmanifest.Manifest, properties map[string]specProperty) ([]portEntry, error) {
 	ports := []portEntry{}
+	mistakes := []error{}
 
 	for _, m := range manifests {
 		for _, driver := range m.Provides.Drivers {
@@ -333,18 +333,18 @@ func portEntries(manifests []cellmanifest.Manifest, properties map[string]specPr
 
 			addrKey := hexrust.ConfigKey(driver.Name, "addr")
 			if _, ok := properties[addrKey]; !ok {
-				return nil, fmt.Errorf(
+				mistakes = append(mistakes, fmt.Errorf(
 					"driver %q in cell %q listens on %s and the config spec has no %q key to read its port from",
 					driver.Name, m.Cell, driver.Protocol, addrKey,
-				)
+				))
 			}
 
 			enabledKey := hexrust.DriverEnabledKey(driver.Name)
 			if _, ok := properties[enabledKey]; !ok {
-				return nil, fmt.Errorf(
+				mistakes = append(mistakes, fmt.Errorf(
 					"driver %q in cell %q listens on %s and the config spec has no %q key to read whether it starts",
 					driver.Name, m.Cell, driver.Protocol, enabledKey,
-				)
+				))
 			}
 
 			ports = append(ports, portEntry{
@@ -356,7 +356,7 @@ func portEntries(manifests []cellmanifest.Manifest, properties map[string]specPr
 		}
 	}
 
-	return ports, nil
+	return ports, errors.Join(mistakes...)
 }
 
 func valueRead(key string, property specProperty) string {
