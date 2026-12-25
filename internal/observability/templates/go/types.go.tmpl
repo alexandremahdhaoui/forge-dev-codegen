@@ -41,3 +41,15 @@ type Span struct {
 	ParentSpanID string
 	Attributes   Attributes
 }
+
+type Request struct {
+	StartedAt    time.Time
+	Duration     time.Duration
+	Operation    string
+	Method       string
+	Route        string
+	Status       int
+	TraceID      string
+	SpanID       string
+	ParentSpanID string
+}

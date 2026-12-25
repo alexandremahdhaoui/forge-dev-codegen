@@ -25,6 +25,10 @@ pub type Cause = Box<dyn std::error::Error + Send + Sync>;
 type Event = Box<dyn FnOnce() -> Result<(), Cause> + Send>;
 
 #[derive(Debug, thiserror::Error)]
+#[error("database is locked")]
+pub struct Busy;
+
+#[derive(Debug, thiserror::Error)]
 pub enum TransactionError {
     #[error("starting the transaction")]
     Begin(#[source] Cause),
@@ -132,7 +136,7 @@ impl Lock {
             .unwrap_or_else(PoisonError::into_inner);
 
         if *is_held {
-            return Err("database is locked".into());
+            return Err(Busy.into());
         }
 
         *is_held = true;

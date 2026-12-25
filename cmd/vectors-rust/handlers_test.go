@@ -149,7 +149,7 @@ cases:
 			`wiring:4: no driver serves greet, the operations are countGreeting, createGreeting, dropGreeting, grpc_Close, grpc_List, grpc_Measure, grpc_Open, listGreetings, watchGreeting`,
 			`wiring:10: input: no field has the name "nam", the fields are guests, mood, name, nicknames, place, remark, scores, tags`,
 			`wiring:14: an rpc has no expectedStatus, use expectedError for a refusal`,
-			`wiring:17: expectedError "Missing" is no kind of an error, the kinds are Authentication, Authorization, Invalid, NotFound, NotImplemented, RateLimited, Semantic`,
+			`wiring:17: expectedError "Missing" is no kind of an error, the kinds are Authentication, Authorization, Invalid, NotFound, NotImplemented, RateLimited, Semantic, Unavailable`,
 		}},
 		"the layout": {wrongKeys, "layout:\n  crateDir: a\n  restCell: rest\n", []string{
 			`config:2: layout.crateDir has no meaning here, the drivers in src/driver say everything`,

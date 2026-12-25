@@ -104,8 +104,8 @@ refused, because a server cannot show the changes and ask a person.
 ### Errors
 
 A controller returns `ControllerError`, and the kind of the error decides the
-status. A failure of an adapter becomes 500 with the text `internal error`, and
-the driver prints the whole cause to stderr.
+status. A failure of an adapter becomes 500 with the text `internal error`. The
+driver prints the whole cause of such a failure and of a busy database to stderr.
 
 | Kind in controllers.yaml | Status | Type in the body |
 |---|---|---|
@@ -116,6 +116,7 @@ the driver prints the whole cause to stderr.
 | `invalid` | 422 when the operation declares 422, 400 otherwise | `validation` |
 | `semantic` | 409 | `semantic` |
 | `rateLimited` | 429 | `rateLimiting` |
+| `unavailable`, or a database that is busy for more than 5 seconds | 503 | `unavailable` |
 | `notImplemented` | 501 | `runtime` |
 
 ## Login
