@@ -61,24 +61,29 @@ func FormatFloat(f float64) string {
 	return s
 }
 
-// Registry holds counters and histograms.
+type histogram struct {
+	upTo  []uint64
+	count uint64
+	sum   float64
+}
+
 type Registry struct {
 	mu         sync.Mutex
 	counters   map[string]float64
-	histograms map[string][]float64
+	histograms map[string]*histogram
 	help       map[string]string
 }
 
-// NewRegistry returns an empty registry.
 func NewRegistry() *Registry {
 	return &Registry{
 		counters:   map[string]float64{},
-		histograms: map[string][]float64{},
+		histograms: map[string]*histogram{},
 		help:       map[string]string{},
 	}
 }
 
-// key renders a metric name with sorted labels.
+var labelText = strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n")
+
 func key(name string, labels map[string]string) string {
 	if len(labels) == 0 {
 		return name
@@ -92,13 +97,12 @@ func key(name string, labels map[string]string) string {
 
 	parts := make([]string, 0, len(keys))
 	for _, k := range keys {
-		parts = append(parts, fmt.Sprintf("%s=%q", k, labels[k]))
+		parts = append(parts, k+"=\""+labelText.Replace(labels[k])+"\"")
 	}
 
 	return name + "{" + strings.Join(parts, ",") + "}"
 }
 
-// Inc adds to a counter.
 func (r *Registry) Inc(name string, labels map[string]string, by float64, help string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -107,17 +111,29 @@ func (r *Registry) Inc(name string, labels map[string]string, by float64, help s
 	r.help[name] = help
 }
 
-// Observe records a histogram sample.
 func (r *Registry) Observe(name string, labels map[string]string, v float64, help string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	k := key(name, labels)
-	r.histograms[k] = append(r.histograms[k], v)
+
+	h, known := r.histograms[k]
+	if !known {
+		h = &histogram{upTo: make([]uint64, len(Buckets))}
+		r.histograms[k] = h
+	}
+
+	for i, bound := range Buckets {
+		if v <= bound {
+			h.upTo[i]++
+		}
+	}
+
+	h.count++
+	h.sum += v
 	r.help[name] = help
 }
 
-// baseName strips the label set from a rendered key.
 func baseName(k string) string {
 	if i := strings.Index(k, "{"); i >= 0 {
 		return k[:i]
@@ -126,28 +142,22 @@ func baseName(k string) string {
 	return k
 }
 
-// withLabel injects an extra label into a rendered key.
-func withLabel(k, label, value string) string {
+func withSuffix(k, suffix string) string {
 	base := baseName(k)
-	inner := ""
-	if i := strings.Index(k, "{"); i >= 0 {
-		inner = k[i+1 : len(k)-1]
-	}
 
-	pair := fmt.Sprintf("%s=%q", label, value)
-	if inner == "" {
-		return base + "{" + pair + "}"
-	}
-
-	parts := append(strings.Split(inner, ","), pair)
-	sort.Strings(parts)
-
-	return base + "{" + strings.Join(parts, ",") + "}"
+	return base + suffix + k[len(base):]
 }
 
-// Render produces the Prometheus text exposition format.
-//
-// Metric families are sorted so two processes emit identical bytes.
+func bucketOf(k, bound string) string {
+	last := "le=\"" + bound + "\"}"
+
+	if labelled, isLabelled := strings.CutSuffix(withSuffix(k, "_bucket"), "}"); isLabelled {
+		return labelled + "," + last
+	}
+
+	return k + "_bucket{" + last
+}
+
 func (r *Registry) Render() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -183,25 +193,13 @@ func (r *Registry) Render() string {
 			seen[base] = true
 		}
 
-		samples := r.histograms[k]
-		sum := 0.0
-		for _, s := range samples {
-			sum += s
+		h := r.histograms[k]
+		for i, bound := range Buckets {
+			fmt.Fprintf(&b, "%s %d\n", bucketOf(k, FormatFloat(bound)), h.upTo[i])
 		}
-
-		cumulative := 0
-		for _, bound := range Buckets {
-			for _, s := range samples {
-				if s <= bound {
-					cumulative++
-				}
-			}
-			fmt.Fprintf(&b, "%s %d\n", withLabel(k, "le", FormatFloat(bound)), cumulative)
-			cumulative = 0
-		}
-		fmt.Fprintf(&b, "%s %d\n", withLabel(k, "le", "+Inf"), len(samples))
-		fmt.Fprintf(&b, "%s_sum %s\n", baseName(k), FormatFloat(sum))
-		fmt.Fprintf(&b, "%s_count %d\n", baseName(k), len(samples))
+		fmt.Fprintf(&b, "%s %d\n", bucketOf(k, "+Inf"), h.count)
+		fmt.Fprintf(&b, "%s %s\n", withSuffix(k, "_sum"), FormatFloat(h.sum))
+		fmt.Fprintf(&b, "%s %d\n", withSuffix(k, "_count"), h.count)
 	}
 
 	return b.String()
@@ -289,6 +287,7 @@ from __future__ import annotations
 
 import secrets
 from collections import defaultdict
+from threading import Lock
 
 BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10]
 
@@ -308,11 +307,14 @@ def format_float(f: float) -> str:
     return s
 
 
+_LABEL_TEXT = str.maketrans({"\\": "\\\\", '"': '\\"', "\n": "\\n"})
+
+
 def _key(name: str, labels: dict[str, str] | None) -> str:
     if not labels:
         return name
 
-    parts = [f'{k}="{labels[k]}"' for k in sorted(labels)]
+    parts = [f'{k}="{labels[k].translate(_LABEL_TEXT)}"' for k in sorted(labels)]
 
     return name + "{" + ",".join(parts) + "}"
 
@@ -321,38 +323,56 @@ def _base_name(k: str) -> str:
     return k.split("{", 1)[0]
 
 
-def _with_label(k: str, label: str, value: str) -> str:
+def _with_suffix(k: str, suffix: str) -> str:
     base = _base_name(k)
-    inner = k[len(base) + 1 : -1] if "{" in k else ""
-    pair = f'{label}="{value}"'
-    if not inner:
-        return base + "{" + pair + "}"
 
-    parts = sorted([*inner.split(","), pair])
+    return base + suffix + k[len(base) :]
 
-    return base + "{" + ",".join(parts) + "}"
+
+def _bucket_of(k: str, bound: str) -> str:
+    last = f'le="{bound}"' + "}"
+    if k.endswith("}"):
+        return _with_suffix(k, "_bucket")[:-1] + "," + last
+
+    return k + "_bucket{" + last
+
+
+class _Histogram:
+    def __init__(self) -> None:
+        self.up_to = [0] * len(BUCKETS)
+        self.count = 0
+        self.sum = 0.0
+
+    def add(self, v: float) -> None:
+        for i, bound in enumerate(BUCKETS):
+            if v <= bound:
+                self.up_to[i] += 1
+        self.count += 1
+        self.sum += v
 
 
 class Registry:
-    """Holds counters and histograms."""
-
     def __init__(self) -> None:
+        self._lock = Lock()
         self._counters: dict[str, float] = defaultdict(float)
-        self._histograms: dict[str, list[float]] = defaultdict(list)
+        self._histograms: dict[str, _Histogram] = defaultdict(_Histogram)
         self._help: dict[str, str] = {}
 
     def inc(self, name: str, labels: dict[str, str] | None, by: float, help: str) -> None:
-        """Add to a counter."""
-        self._counters[_key(name, labels)] += by
-        self._help[name] = help
+        with self._lock:
+            self._counters[_key(name, labels)] += by
+            self._help[name] = help
 
     def observe(self, name: str, labels: dict[str, str] | None, v: float, help: str) -> None:
-        """Record a histogram sample."""
-        self._histograms[_key(name, labels)].append(v)
-        self._help[name] = help
+        with self._lock:
+            self._histograms[_key(name, labels)].add(v)
+            self._help[name] = help
 
     def render(self) -> str:
-        """Produce the Prometheus text exposition format."""
+        with self._lock:
+            return self._text()
+
+    def _text(self) -> str:
         out: list[str] = []
         seen: set[str] = set()
 
@@ -371,13 +391,12 @@ class Registry:
                 out.append(f"# TYPE {base} histogram")
                 seen.add(base)
 
-            samples = self._histograms[k]
-            for bound in BUCKETS:
-                count = sum(1 for s in samples if s <= bound)
-                out.append(f"{_with_label(k, 'le', format_float(bound))} {count}")
-            out.append(f"{_with_label(k, 'le', '+Inf')} {len(samples)}")
-            out.append(f"{base}_sum {format_float(sum(samples))}")
-            out.append(f"{base}_count {len(samples)}")
+            histogram = self._histograms[k]
+            for bound, count in zip(BUCKETS, histogram.up_to):
+                out.append(f"{_bucket_of(k, format_float(bound))} {count}")
+            out.append(f"{_bucket_of(k, '+Inf')} {histogram.count}")
+            out.append(f"{_with_suffix(k, '_sum')} {format_float(histogram.sum)}")
+            out.append(f"{_with_suffix(k, '_count')} {histogram.count}")
 
         return "\n".join(out) + ("\n" if out else "")
 
@@ -445,9 +464,13 @@ function keyOf(name: string, labels?: Record<string, string>): string {
 
   const parts = Object.keys(labels)
     .sort()
-    .map((k) => `+"`${k}=\"${labels[k]}\"`"+`);
+    .map((k) => `+"`${k}=\"${labelText(labels[k]!)}\"`"+`);
 
   return `+"`${name}{${parts.join(\",\")}}`"+`;
+}
+
+function labelText(value: string): string {
+  return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("\n", "\\n");
 }
 
 function baseName(k: string): string {
@@ -456,22 +479,28 @@ function baseName(k: string): string {
   return i === -1 ? k : k.slice(0, i);
 }
 
-function withLabel(k: string, label: string, value: string): string {
+function withSuffix(k: string, suffix: string): string {
   const base = baseName(k);
-  const i = k.indexOf("{");
-  const inner = i === -1 ? "" : k.slice(i + 1, -1);
-  const pair = `+"`${label}=\"${value}\"`"+`;
-  if (inner === "") return `+"`${base}{${pair}}`"+`;
 
-  const parts = [...inner.split(","), pair].sort();
-
-  return `+"`${base}{${parts.join(\",\")}}`"+`;
+  return base + suffix + k.slice(base.length);
 }
 
-/** Holds counters and histograms. */
+function bucketOf(k: string, bound: string): string {
+  const last = `+"`le=\"${bound}\"}`"+`;
+  if (k.endsWith("}")) return withSuffix(k, "_bucket").slice(0, -1) + "," + last;
+
+  return k + "_bucket{" + last;
+}
+
+interface Histogram {
+  upTo: number[];
+  count: number;
+  sum: number;
+}
+
 export class Registry {
   private readonly counters = new Map<string, number>();
-  private readonly histograms = new Map<string, number[]>();
+  private readonly histograms = new Map<string, Histogram>();
   private readonly help = new Map<string, string>();
 
   inc(name: string, labels: Record<string, string> | undefined, by: number, help: string): void {
@@ -482,13 +511,16 @@ export class Registry {
 
   observe(name: string, labels: Record<string, string> | undefined, v: number, help: string): void {
     const k = keyOf(name, labels);
-    const arr = this.histograms.get(k) ?? [];
-    arr.push(v);
-    this.histograms.set(k, arr);
+    const histogram = this.histograms.get(k) ?? { upTo: BUCKETS.map(() => 0), count: 0, sum: 0 };
+    BUCKETS.forEach((bound, i) => {
+      if (v <= bound) histogram.upTo[i]! += 1;
+    });
+    histogram.count += 1;
+    histogram.sum += v;
+    this.histograms.set(k, histogram);
     this.help.set(name, help);
   }
 
-  /** Produce the Prometheus text exposition format. */
   render(): string {
     const out: string[] = [];
     const seen = new Set<string>();
@@ -511,14 +543,11 @@ export class Registry {
         seen.add(base);
       }
 
-      const samples = this.histograms.get(k)!;
-      for (const bound of BUCKETS) {
-        const count = samples.filter((s) => s <= bound).length;
-        out.push(`+"`${withLabel(k, \"le\", formatFloat(bound))} ${count}`"+`);
-      }
-      out.push(`+"`${withLabel(k, \"le\", \"+Inf\")} ${samples.length}`"+`);
-      out.push(`+"`${base}_sum ${formatFloat(samples.reduce((a, b) => a + b, 0))}`"+`);
-      out.push(`+"`${base}_count ${samples.length}`"+`);
+      const { upTo, count, sum } = this.histograms.get(k)!;
+      BUCKETS.forEach((bound, i) => out.push(`+"`${bucketOf(k, formatFloat(bound))} ${upTo[i]}`"+`));
+      out.push(`+"`${bucketOf(k, \"+Inf\")} ${count}`"+`);
+      out.push(`+"`${withSuffix(k, \"_sum\")} ${formatFloat(sum)}`"+`);
+      out.push(`+"`${withSuffix(k, \"_count\")} ${count}`"+`);
     }
 
     return out.length > 0 ? `+"`${out.join(\"\\n\")}\\n`"+` : "";
@@ -606,9 +635,13 @@ fn key_of(name: &str, labels: &[(&str, &str)]) -> String {
     }
 
     let sorted: BTreeMap<&str, &str> = labels.iter().copied().collect();
-    let parts: Vec<String> = sorted.iter().map(|(k, v)| format!("{k}=\"{v}\"")).collect();
+    let parts: Vec<String> = sorted.iter().map(|(k, v)| format!("{k}=\"{}\"", label_text(v))).collect();
 
     braced(name, &parts.join(","))
+}
+
+fn label_text(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
 }
 
 fn base_name(k: &str) -> String {
@@ -618,30 +651,32 @@ fn base_name(k: &str) -> String {
     }
 }
 
-fn with_label(k: &str, label: &str, value: &str) -> String {
+fn with_suffix(k: &str, suffix: &str) -> String {
     let base = base_name(k);
-    let inner = match k.find('{') {
-        Some(i) => k[i + 1..k.len() - 1].to_string(),
-        None => String::new(),
-    };
-    let pair = format!("{label}=\"{value}\"");
 
-    if inner.is_empty() {
-        return braced(&base, &pair);
-    }
-
-    let mut parts: Vec<String> = inner.split(',').map(str::to_string).collect();
-    parts.push(pair);
-    parts.sort();
-
-    braced(&base, &parts.join(","))
+    format!("{base}{suffix}{}", &k[base.len()..])
 }
 
-/// Holds counters and histograms.
+fn bucket_of(k: &str, bound: &str) -> String {
+    let last = format!("le=\"{bound}\"");
+
+    match with_suffix(k, "_bucket").split_once('{') {
+        Some((base, labels)) => braced(base, &format!("{},{last}", &labels[..labels.len() - 1])),
+        None => braced(&with_suffix(k, "_bucket"), &last),
+    }
+}
+
+#[derive(Default)]
+struct Histogram {
+    up_to: [u64; BUCKETS.len()],
+    count: u64,
+    sum: f64,
+}
+
 #[derive(Default)]
 pub struct Registry {
     counters: BTreeMap<String, f64>,
-    histograms: BTreeMap<String, Vec<f64>>,
+    histograms: BTreeMap<String, Histogram>,
     help: BTreeMap<String, String>,
 }
 
@@ -656,11 +691,17 @@ impl Registry {
     }
 
     pub fn observe(&mut self, name: &str, labels: &[(&str, &str)], v: f64, help: &str) {
-        self.histograms.entry(key_of(name, labels)).or_default().push(v);
+        let histogram = self.histograms.entry(key_of(name, labels)).or_default();
+
+        for (count, bound) in histogram.up_to.iter_mut().zip(BUCKETS) {
+            *count += u64::from(v <= bound);
+        }
+
+        histogram.count += 1;
+        histogram.sum += v;
         self.help.insert(name.to_string(), help.to_string());
     }
 
-    /// Produce the Prometheus text exposition format.
     pub fn render(&self) -> String {
         let mut out: Vec<String> = Vec::new();
         let mut seen: Vec<String> = Vec::new();
@@ -676,7 +717,7 @@ impl Registry {
             out.push(format!("{} {}", k, format_float(*v)));
         }
 
-        for (k, samples) in &self.histograms {
+        for (k, histogram) in &self.histograms {
             let base = base_name(k);
             if !seen.contains(&base) {
                 let help = self.help.get(&base).cloned().unwrap_or_default();
@@ -685,14 +726,12 @@ impl Registry {
                 seen.push(base.clone());
             }
 
-            for bound in BUCKETS {
-                let count = samples.iter().filter(|s| **s <= bound).count();
-                out.push(format!("{} {}", with_label(k, "le", &format_float(bound)), count));
+            for (count, bound) in histogram.up_to.iter().zip(BUCKETS) {
+                out.push(format!("{} {count}", bucket_of(k, &format_float(bound))));
             }
-            out.push(format!("{} {}", with_label(k, "le", "+Inf"), samples.len()));
-            let sum: f64 = samples.iter().sum();
-            out.push(format!("{}_sum {}", base, format_float(sum)));
-            out.push(format!("{}_count {}", base, samples.len()));
+            out.push(format!("{} {}", bucket_of(k, "+Inf"), histogram.count));
+            out.push(format!("{} {}", with_suffix(k, "_sum"), format_float(histogram.sum)));
+            out.push(format!("{} {}", with_suffix(k, "_count"), histogram.count));
         }
 
         if out.is_empty() {

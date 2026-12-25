@@ -22,6 +22,7 @@ grpc-rust-tonic. udp-rust also refuses by name:
 - a field `session_id`, because every datagram carries the session id
 - a package without a version, such as `v1` in `sample.arena.v1`
 - two rpcs with the same function hash
+- the option `idempotency_level`, because a client never repeats a call
 
 An rpc whose reply message has no field gets no answer.
 

@@ -4,15 +4,17 @@ use std::sync::Arc;
 
 use ledger::adapter::ledger_client::{LedgerGrpcClient, LedgerGrpcClientConfig};
 use ledger::controller::{
-    AccountControllerImpl, AccountControllerPorts, ControllerError, MeasureController, MeasureControllerImpl,
-    MeasureControllerPorts,
+    AccountController, AccountControllerImpl, AccountControllerPorts, ControllerError, MeasureController,
+    MeasureControllerImpl, MeasureControllerPorts,
 };
 use ledger::driver::grpc::{GrpcDriver, GrpcDriverConfig};
 use ledger::port::ledger_client::{LedgerClient, LedgerClientError};
 use ledger::types::ledger_messages::{
     CloseAllReply, CloseAllRequest, ListRequest, Measures as MeasuresMessage, OpenRequest, Owner, RefuseRequest,
 };
+use ledger::types::account::Account;
 use ledger::types::measures::Measures;
+use ledger::types::refusal::Refusal;
 
 struct Broken;
 
@@ -26,7 +28,10 @@ impl MeasureController for Broken {
 }
 
 async fn client_of(measures: Arc<dyn MeasureController>) -> LedgerGrpcClient {
-    let accounts = Arc::new(AccountControllerImpl::new(AccountControllerPorts {}));
+    client_with(Arc::new(AccountControllerImpl::new(AccountControllerPorts {})), measures).await
+}
+
+async fn client_with(accounts: Arc<dyn AccountController>, measures: Arc<dyn MeasureController>) -> LedgerGrpcClient {
     let mut driver = GrpcDriver::new(GrpcDriverConfig::default(), accounts, measures);
     driver.bind().await.unwrap();
 
@@ -206,4 +211,88 @@ async fn a_server_that_does_not_answer_is_a_runtime_error_that_keeps_its_cause()
         matches!(&error, LedgerClientError::Runtime { message, source: Some(_), .. } if message.starts_with("Unavailable: ")),
         "{error:?}"
     );
+}
+
+#[derive(Default)]
+struct Busy {
+    lists: std::sync::atomic::AtomicUsize,
+    closings: std::sync::atomic::AtomicUsize,
+}
+
+impl AccountController for Busy {
+    fn close_all(&self) -> Result<Account, ControllerError> {
+        self.closings.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+
+        Err(ControllerError::calls_are_too_many())
+    }
+
+    fn list(&self) -> Result<Vec<Account>, ControllerError> {
+        match self.lists.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+            0 | 1 => Err(ControllerError::calls_are_too_many()),
+            2 => Ok(Vec::new()),
+            _ => Err(ControllerError::account_is_closed()),
+        }
+    }
+
+    fn open(&self, _input: Account) -> Result<Account, ControllerError> {
+        Err(ControllerError::account_is_closed())
+    }
+
+    fn refuse(&self, _input: Refusal) -> Result<(), ControllerError> {
+        Err(ControllerError::account_is_closed())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_repeats_only_an_rpc_that_the_proto_document_marks_as_reading() {
+    let busy = Arc::new(Busy::default());
+    let client = client_with(busy.clone(), Arc::new(MeasureControllerImpl::new(MeasureControllerPorts {}))).await;
+
+    assert!(client.list(ListRequest {}).unwrap().accounts.is_empty());
+    assert_eq!(busy.lists.load(std::sync::atomic::Ordering::SeqCst), 3);
+
+    assert!(matches!(client.list(ListRequest {}).unwrap_err(), LedgerClientError::Semantic { .. }));
+    assert_eq!(busy.lists.load(std::sync::atomic::Ordering::SeqCst), 4, "a refusal is no failure that passes");
+
+    assert!(matches!(client.close_all(CloseAllRequest {}).unwrap_err(), LedgerClientError::RateLimited { .. }));
+    assert_eq!(busy.closings.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+async fn server_that_answers(code: tonic::Code) -> (LedgerGrpcClient, Arc<std::sync::atomic::AtomicUsize>) {
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = asked.clone();
+    let answers = tonic::service::AxumRouter::new().fallback(move || {
+        counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+
+        async move { tonic::Status::new(code, "no").into_http::<tonic::service::AxumBody>() }
+    });
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+
+    tokio::spawn(
+        tonic::transport::Server::builder()
+            .add_routes(answers.into())
+            .serve_with_incoming(tonic::transport::server::TcpIncoming::from(listener)),
+    );
+
+    (LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint }).unwrap(), asked)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_repeats_a_read_after_each_code_that_can_pass_and_after_no_other_code() {
+    for code in (1..=16).map(tonic::Code::from) {
+        let (client, asked) = server_that_answers(code).await;
+        let tries = match code {
+            tonic::Code::Unavailable
+            | tonic::Code::DeadlineExceeded
+            | tonic::Code::ResourceExhausted
+            | tonic::Code::Internal
+            | tonic::Code::Unknown => 3,
+            _ => 1,
+        };
+
+        client.list(ListRequest {}).unwrap_err();
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), tries, "{code:?}");
+    }
 }

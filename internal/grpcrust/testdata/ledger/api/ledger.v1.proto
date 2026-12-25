@@ -5,7 +5,9 @@ package sample.ledger.v1;
 service Ledger {
   rpc Measure(Measures) returns (Measures);
   rpc Open(OpenRequest) returns (Account);
-  rpc List(ListRequest) returns (Accounts);
+  rpc List(ListRequest) returns (Accounts) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   rpc Refuse(RefuseRequest) returns (RefuseReply);
   rpc CloseAll(CloseAllRequest) returns (CloseAllReply);
 }

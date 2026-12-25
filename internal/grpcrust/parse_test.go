@@ -348,6 +348,11 @@ func TestABrokenProtoDocumentIsRefusedNamingTheTextThatNoRuleReads(t *testing.T)
 		head + "service S { rpc Do(Empty) returns (Empty)":          "unexpected end of input in an rpc declaration",
 		head + "service S { rpc Do(Empty) returns (Empty) = 1; }":   `expected ; or {} after an rpc declaration, got "="`,
 		head + "service S { rpc Do(Empty) returns (Missing); }":     `reading service "S": rpc "Do" references undefined message "Missing"`,
+
+		head + "service S { rpc Do(Empty) returns (Empty) { option deprecated = true; } }":                `parsing rpc "Do" of service "S": the option "deprecated" is not supported, the one option of an rpc is idempotency_level`,
+		head + "service S { rpc Do(Empty) returns (Empty) { option idempotency_level = IDEMPOTENT; } }":   `parsing rpc "Do" of service "S": idempotency_level is "IDEMPOTENT", the engine reads only NO_SIDE_EFFECTS, which marks an rpc that only reads`,
+		head + "service S { rpc Do(Empty) returns (Empty) { deadline = 1; } }":                            `parsing rpc "Do" of service "S": expected option or }, got "deadline"`,
+		head + "service S { rpc Do(Empty) returns (Empty) { option idempotency_level = NO_SIDE_EFFECTS }": `expected ";", got "}"`,
 	} {
 		if _, err := grpcrust.Parse([]byte(doc)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q\n got %v\nwant %s", strings.TrimPrefix(doc, head), err, want)
