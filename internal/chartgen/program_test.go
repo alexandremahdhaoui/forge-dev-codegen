@@ -600,6 +600,7 @@ func TestTheChartOfAToolHoldsOnlyTheParametersOfTheCommandThatStartsTheServers(t
 
 	want := map[string]string{
 		"MEMO_DRIVER_REST":          "true",
+		"MEMO_INJECT_ERRORS":        "false",
 		"MEMO_MEMO_MEMORY_CAPACITY": "100",
 		"MEMO_MEMO_SQLITE_PATH":     ":memory:",
 		"MEMO_MEMO_STORE":           "memo_sqlite",

@@ -18,6 +18,7 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -125,6 +126,7 @@ type memo struct {
 	binary string
 	home   string
 	env    []string
+	stderr io.Writer
 }
 
 func buildMemo(t *testing.T) memo {
@@ -229,6 +231,9 @@ func (m memo) serve(t *testing.T) string {
 
 	cmd := m.command("serve", "--rest-addr", "127.0.0.1:0")
 	cmd.Stderr = os.Stderr
+	if m.stderr != nil {
+		cmd.Stderr = m.stderr
+	}
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

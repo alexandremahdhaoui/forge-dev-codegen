@@ -85,6 +85,10 @@ func (c commandPlan) ReadsConfig() bool {
 	return c.Serve || c.Warns || len(c.Ports)+len(c.Secrets) > 0 || strings.Contains(c.Input, "config.") || c.Controller().Settings != nil
 }
 
+func (c commandPlan) Injects() bool { return holdsInjected(c.Ports) }
+
+func (c commandPlan) InjectVariable() string { return EnvName(c.Binary, injectErrorsKey) }
+
 func (c commandPlan) Asks() bool { return c.Changes != "" && !c.Preview }
 
 func (t toolPlan) Asks() bool { return slices.ContainsFunc(t.Commands, commandPlan.Asks) }
@@ -291,7 +295,7 @@ func planControllersOf(c *commandPlan, p *plan, w *writer, changesOf map[string]
 	own := plan{Crate: p.Crate, concrete: w.concrete}
 	planControllers(&own, w, changesOf, imports)
 
-	if err := planPorts(&own, w.merged, wiring, imports); err != nil {
+	if err := planPorts(&own, w, wiring, imports); err != nil {
 		return err
 	}
 
@@ -731,6 +735,15 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
     Ok(0)
 {{- else }}
 {{- template "ports" . }}
+{{- if .Injects }}
+    if injection.is_some() {
+        if let Some(wish) = std::env::var_os({{ .Crate }}::types::injection::VARIABLE) {
+            let wish = {{ .Crate }}::types::injection::wish_of(&wish.to_string_lossy())
+                .context("reading the variable FORGE_INJECTION")?;
+            {{ .Crate }}::types::injection::keep(Some(wish));
+        }
+    }
+{{ end }}
 {{- template "controllers" . }}
 {{- if .Server }}{{ template "language_server" . }}{{ else }}{{ template "command" . }}{{ end }}
 {{- end }}

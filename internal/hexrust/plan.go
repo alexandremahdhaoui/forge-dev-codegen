@@ -74,6 +74,7 @@ type portPlan struct {
 	Names      string
 
 	ReadsSetting bool
+	Injected     bool
 }
 
 type candidatePlan struct {
@@ -121,7 +122,16 @@ type driverPlan struct {
 	Controllers []string
 	Drains      bool
 	Traces      bool
+	Wraps       bool
 }
+
+func holdsInjected(ports []portPlan) bool {
+	return slices.ContainsFunc(ports, func(port portPlan) bool { return port.Injected })
+}
+
+func (p plan) Injects() bool { return holdsInjected(p.Ports) }
+
+func (p plan) InjectVariable() string { return EnvName(p.Binary, injectErrorsKey) }
 
 func (p plan) Traces() bool {
 	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.Traces })
@@ -287,7 +297,7 @@ func buildPlan(w *writer, wiring Wiring, service string, cells cells) (plan, err
 		}
 	}
 
-	if err := planPorts(&p, merged, wiring, imports); err != nil {
+	if err := planPorts(&p, w, wiring, imports); err != nil {
 		return plan{}, err
 	}
 
@@ -430,6 +440,7 @@ func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []
 		EnabledVar: DriverEnabledKey(name),
 		Drains:     entry.Driver.Drains,
 		Traces:     entry.Driver.Traces,
+		Wraps:      entry.Driver.Wraps,
 	}
 
 	for _, field := range sortedFieldNames(entry.Driver.Config) {
@@ -566,7 +577,8 @@ func checkEveryChoiceIsUsed(p plan, wiring Wiring) error {
 	return errors.Join(mistakes...)
 }
 
-func planPorts(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map[string]bool) error {
+func planPorts(p *plan, w *writer, wiring Wiring, imports map[string]bool) error {
+	merged := w.merged
 	consumed := map[string][]string{}
 
 	for _, c := range p.Controllers {
@@ -602,6 +614,7 @@ func planPorts(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map[s
 			mistakes = append(mistakes, err)
 		}
 
+		pp.Injected = w.isInjected(trait)
 		planned[trait] = pp
 
 		for _, cp := range pp.Candidates {
@@ -624,6 +637,16 @@ func planPorts(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map[s
 
 	for _, trait := range order {
 		p.Ports = append(p.Ports, planned[trait])
+	}
+
+	if holdsInjected(p.Ports) {
+		p.Keys = append(p.Keys, specKey{
+			Key:         injectErrorsKey,
+			Owner:       "injectErrors of the wiring",
+			Type:        "boolean",
+			Default:     false,
+			Description: "Whether a test can make a port fail, only a test environment sets true",
+		})
 	}
 
 	return nil

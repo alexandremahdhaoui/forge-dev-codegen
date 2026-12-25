@@ -28,9 +28,14 @@ import (
 )
 
 type Wiring struct {
-	Binary  string                  `json:"binary"`
-	Ports   map[string]WiringPort   `json:"ports,omitempty"`
-	Drivers map[string]WiringDriver `json:"drivers,omitempty"`
+	Binary       string                  `json:"binary"`
+	Ports        map[string]WiringPort   `json:"ports,omitempty"`
+	Drivers      map[string]WiringDriver `json:"drivers,omitempty"`
+	InjectErrors *WiringSwitch           `json:"injectErrors,omitempty"`
+}
+
+type WiringSwitch struct {
+	Default *bool `json:"default"`
 }
 
 type WiringPort struct {
@@ -69,7 +74,11 @@ func unknownKeys(doc []byte) error {
 		return nil
 	}
 
-	mistakes := []error{unknownIn(held, "binary", "drivers", "ports")}
+	injectErrors, _ := held["injectErrors"].(map[string]any)
+	mistakes := []error{
+		unknownIn(held, "binary", "drivers", "injectErrors", "ports"),
+		refusal.At(unknownIn(injectErrors, "default"), "injectErrors"),
+	}
 
 	for _, section := range []struct{ name, key string }{{"drivers", "enabled"}, {"ports", "default"}} {
 		entries, _ := held[section.name].(map[string]any)
@@ -88,7 +97,7 @@ func unknownIn(held map[string]any, known ...string) error {
 
 	for _, key := range sortedKeys(held) {
 		if !slices.Contains(known, key) {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers and ports, an entry of ports has the key default, and an entry of drivers has the key enabled", key), key))
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, injectErrors and ports, injectErrors and an entry of ports have the key default, and an entry of drivers has the key enabled", key), key))
 		}
 	}
 
@@ -103,6 +112,14 @@ func (w Wiring) validate() error {
 		mistakes = append(mistakes, refusal.At(fmt.Errorf("binary is empty, it names the binary main lands in"), "binary"))
 	case !rustname.IsModuleName(rustname.Snake(w.Binary)):
 		mistakes = append(mistakes, refusal.At(fmt.Errorf("binary %q is not a name Rust can spell as a module", w.Binary), "binary"))
+	}
+
+	switch {
+	case w.InjectErrors == nil:
+	case w.InjectErrors.Default == nil:
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("injectErrors names no default, write default: false"), "injectErrors"))
+	case *w.InjectErrors.Default:
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("injectErrors has default: true, and a program must never fail on request without a decision of its environment, write default: false and switch the injection on in the test environment"), "injectErrors", "default"))
 	}
 
 	for _, trait := range sortedPortNames(w.Ports) {

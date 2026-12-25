@@ -131,6 +131,13 @@ static PROGRAM: Program = Program {
             ],
             flags: &[
         Flag {
+            name: "inject-errors",
+            value: "true|false",
+            switch: true,
+            secret: false,
+            help: "Whether a test can make a port fail, only a test environment sets true [env: MEMO_INJECT_ERRORS] [default: false]",
+        },
+        Flag {
             name: "memo-memory-capacity",
             value: "INTEGER",
             switch: false,
@@ -210,6 +217,13 @@ static PROGRAM: Program = Program {
             switch: true,
             secret: false,
             help: "Whether the rest driver starts [env: MEMO_DRIVER_REST] [default: true]",
+        },
+        Flag {
+            name: "inject-errors",
+            value: "true|false",
+            switch: true,
+            secret: false,
+            help: "Whether a test can make a port fail, only a test environment sets true [env: MEMO_INJECT_ERRORS] [default: false]",
         },
         Flag {
             name: "memo-memory-capacity",
@@ -378,6 +392,12 @@ fn run_preview(arguments: &[String]) -> anyhow::Result<i32> {
 fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
     let config = memo::config::MemoShowConfig::load(arguments).context("loading the configuration")?;
 
+    let injection = config.inject_errors.then(|| {
+        eprintln!("memo: a test can make the ports of this program fail, because MEMO_INJECT_ERRORS is true");
+
+        Arc::new(memo::adapter::injection::Injection::default())
+    });
+
     let memo_store: Arc<dyn MemoStore + Send + Sync> = match config.memo_store.as_str() {
         "memo_memory" => Arc::new(
             MemoMemoryStore::new(MemoMemoryStoreConfig {
@@ -395,6 +415,19 @@ fn run_show(arguments: &[String]) -> anyhow::Result<i32> {
             "building MemoStore: the value names no adapter and is hidden, the adapters are memo_memory, memo_sqlite"
         ),
     };
+
+    let memo_store: Arc<dyn MemoStore + Send + Sync> = match &injection {
+        Some(injection) => Arc::new(memo::adapter::memo_store_injected::MemoStoreInjected::new(memo_store, injection.clone())),
+        None => memo_store,
+    };
+
+    if injection.is_some() {
+        if let Some(wish) = std::env::var_os(memo::types::injection::VARIABLE) {
+            let wish = memo::types::injection::wish_of(&wish.to_string_lossy())
+                .context("reading the variable FORGE_INJECTION")?;
+            memo::types::injection::keep(Some(wish));
+        }
+    }
 
     let show_settings = ShowSettings {
         memo_dir: directory("memoDir", &config.memo_dir)?,
@@ -442,6 +475,12 @@ fn run_write(arguments: &[String], force: bool) -> anyhow::Result<i32> {
 async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
     let config = memo::config::MemoServeConfig::load(arguments).context("loading the configuration")?;
 
+    let injection = config.inject_errors.then(|| {
+        eprintln!("memo: a test can make the ports of this program fail, because MEMO_INJECT_ERRORS is true");
+
+        Arc::new(memo::adapter::injection::Injection::default())
+    });
+
     let memo_store: Arc<dyn MemoStore + Send + Sync> = match config.memo_store.as_str() {
         "memo_memory" => Arc::new(
             MemoMemoryStore::new(MemoMemoryStoreConfig {
@@ -458,6 +497,11 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
         _ => bail!(
             "building MemoStore: the value names no adapter and is hidden, the adapters are memo_memory, memo_sqlite"
         ),
+    };
+
+    let memo_store: Arc<dyn MemoStore + Send + Sync> = match &injection {
+        Some(injection) => Arc::new(memo::adapter::memo_store_injected::MemoStoreInjected::new(memo_store, injection.clone())),
+        None => memo_store,
     };
 
     let memo_controller: Arc<dyn MemoController + Send + Sync> =
@@ -487,6 +531,10 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
 
         rest_driver.stop_with(stopped.clone());
         rest_driver.trace_with(random_number);
+
+        if injection.is_some() {
+            rest_driver.wrap_with(memo::driver::injection::with_injection);
+        }
 
         servers.spawn(async move { rest_driver.serve().await.context("serving the rest driver") });
     }

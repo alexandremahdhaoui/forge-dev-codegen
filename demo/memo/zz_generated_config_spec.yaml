@@ -48,6 +48,16 @@ components:
           type: string
           x-env: HOME
           x-general: true
+        inject_errors:
+          default: false
+          description: Whether a test can make a port fail, only a test environment
+            sets true
+          type: boolean
+          x-commands:
+          - serve
+          - show
+          x-env: MEMO_INJECT_ERRORS
+          x-flag: inject-errors
         memo_memory_capacity:
           default: 100
           description: How many memo rows the memory store holds before it refuses

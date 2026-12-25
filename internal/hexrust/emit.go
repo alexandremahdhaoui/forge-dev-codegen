@@ -85,6 +85,7 @@ type writer struct {
 	mounts      map[string][]modEntry
 	concrete    map[string]mountedDirectory
 	handwritten []string
+	injected    []injectedPort
 }
 
 func (w *writer) write(layer string, entry modEntry, content string) error {
@@ -162,6 +163,10 @@ func (w *writer) addKindPorts() error {
 		}
 
 		w.adapt(adapters...)
+
+		if declared.Error != "" {
+			w.injectInto(injectedKind(declared))
+		}
 	}
 
 	return nil
@@ -190,6 +195,8 @@ func (w *writer) addTokenSource() error {
 	if err := w.add("port", "token_source", crateports.TokenSourceSource(header)); err != nil {
 		return err
 	}
+
+	w.injectInto(injectedTokenSource())
 
 	return w.provide(cellmanifest.Port{Trait: crateports.TokenSourcePort, Module: crateports.TokenSourceModule})
 }
@@ -254,6 +261,7 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 	for _, step := range []func() error{
 		w.addTypes, w.addStores, w.addKindPorts, w.addFunctions, w.addConcreteFunctions, w.addClients, w.addTokenSource, w.addLanguageAdapters,
 		func() error { return w.addLogin(clients) },
+		func() error { return w.addInjection(wiring) },
 		w.addControllers,
 	} {
 		if err := step(); err != nil {

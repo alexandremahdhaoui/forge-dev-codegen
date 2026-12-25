@@ -67,7 +67,7 @@ type portData struct {
 	Error string
 }
 
-type methodData struct {
+type RustMethod struct {
 	Name    string
 	Args    string
 	Answers string
@@ -83,18 +83,13 @@ type bodyData struct {
 	CratePath string
 	Port      portData
 	Imports   []Schema
-	Methods   []methodData
+	Methods   []RustMethod
 	Adapter   adapterData
 	Spec      map[string]interface{}
 }
 
-func (p Port) RustFiles(header, cratePath string) ([]File, error) {
-	data := bodyData{
-		Header:    header,
-		CratePath: cratePath,
-		Port:      portData{Name: p.Name, Snake: p.Snake, Error: p.Error},
-	}
-
+func (p Port) RustMethods() ([]RustMethod, []Schema) {
+	methods, types := []RustMethod{}, []Schema{}
 	imports := map[string]Schema{}
 
 	for _, method := range p.methods {
@@ -120,12 +115,24 @@ func (p Port) RustFiles(header, cratePath string) ([]File, error) {
 			answers = setting.Rust
 		}
 
-		data.Methods = append(data.Methods, methodData{Name: method.Name, Args: strings.Join(args, ", "), Answers: answers})
+		methods = append(methods, RustMethod{Name: method.Name, Args: strings.Join(args, ", "), Answers: answers})
 	}
 
 	for _, name := range sortedKeys(imports) {
-		data.Imports = append(data.Imports, imports[name])
+		types = append(types, imports[name])
 	}
+
+	return methods, types
+}
+
+func (p Port) RustFiles(header, cratePath string) ([]File, error) {
+	data := bodyData{
+		Header:    header,
+		CratePath: cratePath,
+		Port:      portData{Name: p.Name, Snake: p.Snake, Error: p.Error},
+	}
+
+	data.Methods, data.Imports = p.RustMethods()
 
 	content, err := execute(rustPort, "port", data)
 	if err != nil {

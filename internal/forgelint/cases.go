@@ -257,7 +257,7 @@ func (c *coverage) serverOf(command string) string {
 		return ""
 	}
 
-	text := fmt.Sprintf("    The command %s also reads %s of the server, and these flags choose and fill it:\n", command, strings.Join(ports, " and "))
+	text := fmt.Sprintf("    The command %s also reads %s of the server, and the wiring adds these flags to the command:\n", command, strings.Join(ports, " and "))
 
 	for _, key := range c.tool.AddedByTheWiring(entry) {
 		text += "      --" + key.Flag + ": " + key.Doc + "\n"
