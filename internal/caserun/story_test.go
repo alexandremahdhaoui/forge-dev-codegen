@@ -583,6 +583,27 @@ func TestEachValueOfTheInputTravelsInOnePlace(t *testing.T) {
 	}
 }
 
+func TestANameOfThePathAndOfTheBodyGetsTheValueInBothPlaces(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "api.yaml")
+	text := strings.Replace(notesDocument, "    get:\n", "    put:\n      operationId: putNote\n      requestBody:\n        content:\n          application/json:\n            schema:\n              $ref: \"#/components/schemas/Note\"\n    get:\n", 1)
+
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	d, err := apidocument.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	put := d.Operations[slices.IndexFunc(d.Operations, func(o apidocument.Operation) bool { return o.Name == "putNote" })]
+
+	r, err := requestOf(&vectorcase.Call{Input: map[string]any{"id": "a", "text": "bread"}}, put, values{})
+	if got, want := r.path+" "+string(r.body), `/notes/a {"id":"a","text":"bread"}`; got != want || err != nil {
+		t.Fatalf("got  %s, %v\nwant %s", got, err, want)
+	}
+}
+
 func TestAnAddressMayStartWithItsScheme(t *testing.T) {
 	s, _, env := storyStage(t, oneStep("call: getNote\ninput:\n  id: a\nexpect:\n  status: 404"))
 	env["NOTES_ADDR"] = "http://" + env["NOTES_ADDR"]
