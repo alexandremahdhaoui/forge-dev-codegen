@@ -1,0 +1,16 @@
+{{ .Header }}
+
+//go:build linux
+
+package runadapter
+
+import "golang.org/x/sys/unix"
+
+const (
+	renameExchange  = unix.RENAME_EXCHANGE
+	renameNoReplace = unix.RENAME_NOREPLACE
+)
+
+func renameAt(directory int, from, to string, flags uint) error {
+	return unix.Renameat2(directory, from, directory, to, flags)
+}

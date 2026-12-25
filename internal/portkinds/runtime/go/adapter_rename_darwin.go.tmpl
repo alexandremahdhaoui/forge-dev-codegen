@@ -1,0 +1,16 @@
+{{ .Header }}
+
+//go:build darwin
+
+package runadapter
+
+import "golang.org/x/sys/unix"
+
+const (
+	renameExchange  = unix.RENAME_SWAP
+	renameNoReplace = unix.RENAME_EXCL
+)
+
+func renameAt(directory int, from, to string, flags uint) error {
+	return unix.RenameatxNp(directory, from, directory, to, uint32(flags))
+}

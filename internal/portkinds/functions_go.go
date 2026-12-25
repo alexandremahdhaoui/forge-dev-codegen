@@ -1,0 +1,281 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package portkinds
+
+import (
+	"bytes"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+	"text/template"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
+)
+
+const (
+	Go = "go"
+
+	placeOfGoTypes    = "internal/types/runtypes"
+	placeOfGoAdapters = "internal/adapter/runadapter"
+	filePrefixOfGo    = "zz_generated."
+	typesInAdapters   = "runtypes."
+)
+
+var goTypes = map[string]string{
+	"boolean":        "bool",
+	"bytes":          "[]byte",
+	"mode":           "uint32",
+	"optionalFile":   "*FileContent",
+	"optionalString": "*string",
+	"string":         "string",
+	"stringList":     "[]string",
+	"variables":      "[]Variable",
+}
+
+var goRuntime = parseRuntime(Go)
+
+type GoProgram struct {
+	Header string
+	Module string
+}
+
+type goData struct {
+	GoProgram
+
+	Tool           string
+	HidesVariables bool
+	Kinds          []goKind
+	Changes        bool
+	Journal        bool
+	Restores       []string
+	Impossibles    []string
+	Command        goCommand
+}
+
+type goKind struct {
+	Name     string
+	Undo     string
+	Settings []runtimeSetting
+	Takes    []Argument
+}
+
+type goCommand struct {
+	Name     string
+	Settings []string
+	Changes  []goFunction
+	Reads    []goFunction
+}
+
+type goFunction struct {
+	Function string
+	Kind     string
+	Body     string
+	Answers  string
+	Settings []runtimeSetting
+}
+
+func checkGoTypes(k Kind) error {
+	words := []string{}
+	for _, argument := range k.Takes {
+		words = append(words, argument.Type)
+	}
+
+	if k.Undo == "" {
+		words = append(words, k.Answers)
+	}
+
+	for _, word := range words {
+		if goTypes[word] == "" {
+			return fmt.Errorf("the type %q has no form in Go, the types are %s", word, list(sortedKeys(goTypes)))
+		}
+	}
+
+	return nil
+}
+
+func (c CommandPorts) CheckLibraries(root string) error {
+	for _, kind := range c.kinds {
+		if err := gomodule.CheckLibraries(root, "the port kind "+kind.Kind, kind.languages[Go].Crates[systemBody]...); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (c CommandPorts) GoFiles(program GoProgram) ([]File, error) {
+	if len(c.kinds) == 0 {
+		return nil, nil
+	}
+
+	data := c.goData(program)
+	files := []File{}
+
+	add := func(source *template.Template, name, place, file string) error {
+		var buffer bytes.Buffer
+		if err := source.ExecuteTemplate(&buffer, name, data); err != nil {
+			return fmt.Errorf("rendering %s of the functions: %w", file, err)
+		}
+
+		files = append(files, File{Origin: path.Join(place, filePrefixOfGo+file+".go"), Content: c.goSteps(buffer.String())})
+
+		return nil
+	}
+
+	if err := add(goRuntime, "types_run.go.tmpl", placeOfGoTypes, "run"); err != nil {
+		return nil, err
+	}
+
+	for _, name := range c.goRuntimeFiles(data) {
+		if err := add(goRuntime, "adapter_"+name+".go.tmpl", placeOfGoAdapters, name); err != nil {
+			return nil, err
+		}
+	}
+
+	for _, kind := range c.kinds {
+		if err := add(kind.languages[Go].body, systemBody, placeOfGoAdapters, rustname.Snake(kind.Kind)); err != nil {
+			return nil, err
+		}
+	}
+
+	for _, command := range c.commands {
+		if len(command.functions) == 0 {
+			continue
+		}
+
+		data.Command = command.goCommand()
+		name := rustname.Snake(command.name)
+
+		if err := add(goRuntime, "types_ports.go.tmpl", placeOfGoTypes, name+"_ports"); err != nil {
+			return nil, err
+		}
+
+		if len(data.Command.Reads) == 0 {
+			continue
+		}
+
+		if err := add(goRuntime, "adapter_reads.go.tmpl", placeOfGoAdapters, name+"_reads"); err != nil {
+			return nil, err
+		}
+	}
+
+	return files, nil
+}
+
+func (c CommandPorts) goSteps(content string) string {
+	kept := []string{}
+
+	for _, line := range strings.Split(content, "\n") {
+		text, marked := strings.CutPrefix(strings.TrimSpace(line), "@step ")
+
+		switch {
+		case !marked:
+			kept = append(kept, line)
+		case c.withSteps:
+			kept = append(kept, "if err := beforeStep("+text+"); err != nil {\nreturn err\n}")
+		}
+	}
+
+	return strings.Join(kept, "\n")
+}
+
+func (c CommandPorts) goRuntimeFiles(data goData) []string {
+	names := map[string]bool{"paths": true}
+
+	for _, kind := range c.kinds {
+		for _, helper := range kind.languages[Go].Helpers {
+			names[helper] = true
+		}
+	}
+
+	if data.Changes {
+		names["run"] = true
+	}
+
+	if len(data.Impossibles) > 0 {
+		names["programs"] = true
+	}
+
+	if data.Journal {
+		for _, file := range []string{"files", "journal", "rename_darwin", "rename_linux", "writes"} {
+			names[file] = true
+		}
+	}
+
+	return sortedKeys(names)
+}
+
+func (c CommandPorts) goData(program GoProgram) goData {
+	data := goData{GoProgram: program, Tool: c.tool}
+
+	for _, kind := range c.kinds {
+		held := goKind{Name: rustname.Pascal(kind.Kind), Undo: kind.Undo}
+
+		for _, setting := range sortedKeys(kind.Settings) {
+			held.Settings = append(held.Settings, runtimeSetting{Name: rustname.Pascal(setting)})
+		}
+
+		for _, argument := range kind.Takes {
+			held.Takes = append(held.Takes, Argument{Name: rustname.Pascal(argument.Name), Type: goTypes[argument.Type]})
+			data.HidesVariables = data.HidesVariables || argument.Type == "variables"
+		}
+
+		data.Kinds = append(data.Kinds, held)
+
+		switch kind.Undo {
+		case UndoRestore:
+			data.Restores = append(data.Restores, held.Name)
+		case UndoImpossible:
+			data.Impossibles = append(data.Impossibles, held.Name)
+		}
+	}
+
+	data.Journal = len(data.Restores) > 0
+	data.Changes = data.Journal || len(data.Impossibles) > 0
+
+	return data
+}
+
+func (c commandPorts) goCommand() goCommand {
+	held := goCommand{Name: rustname.Pascal(c.name)}
+	for _, setting := range c.settings() {
+		held.Settings = append(held.Settings, rustname.Pascal(setting))
+	}
+
+	for _, function := range c.functions {
+		entry := goFunction{
+			Function: rustname.Pascal(function.name),
+			Kind:     rustname.Pascal(function.kind.Kind),
+			Body:     function.kind.Kind,
+			Answers:  strings.Replace(goTypes[function.kind.Answers], "*F", "*"+typesInAdapters+"F", 1),
+		}
+
+		for _, setting := range sortedKeys(function.kind.Settings) {
+			entry.Settings = append(entry.Settings, runtimeSetting{Name: rustname.Pascal(setting), Parameter: rustname.Pascal(function.parameters[setting])})
+		}
+
+		if function.kind.Undo != "" {
+			held.Changes = append(held.Changes, entry)
+		} else {
+			held.Reads = append(held.Reads, entry)
+		}
+	}
+
+	slices.SortFunc(held.Reads, func(a, b goFunction) int { return strings.Compare(a.Function, b.Function) })
+
+	return held
+}

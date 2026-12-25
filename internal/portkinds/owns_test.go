@@ -47,8 +47,10 @@ func TestEachFunctionThatAKindOwnsNamesThatKind(t *testing.T) {
 
 func TestEveryKindOfACommandOwnsTheFunctionsThatOnlyItsPortMayCall(t *testing.T) {
 	for _, kind := range embeddedTable(t).Functions().kinds {
-		if len(kind.languages[Rust].Owns) == 0 {
-			t.Errorf("the kind %s owns no function, so clippy never names the kind", kind.Kind)
+		for name, language := range kind.languages {
+			if len(language.Owns) == 0 {
+				t.Errorf("the kind %s owns no function in %s, so no linter names the kind", kind.Kind, name)
+			}
 		}
 	}
 }

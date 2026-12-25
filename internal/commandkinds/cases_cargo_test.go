@@ -356,7 +356,7 @@ func gitWithoutTheSettingsOfTheUser(t *testing.T) {
 func TestEveryCaseOfEveryKindOfACommandHoldsAgainstTheGeneratedRustCode(t *testing.T) {
 	gitWithoutTheSettingsOfTheUser(t)
 
-	root, count := writeFunctionCrate(t, embeddedTable(t))
+	root, count := writeFunctionCrate(t, embeddedTable(t).WrittenIn(portkinds.Rust))
 
 	sampletool.RunCargo(t, root, "clippy", "--all-targets", "--", "-D", "warnings")
 

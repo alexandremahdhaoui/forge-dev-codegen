@@ -1,0 +1,116 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+- name: an engine starts in the directory and answers its structured content
+  calls:
+    - given:
+        - mkdir directory
+        - &engine |
+          cat > engine <<'END'
+          #!/bin/sh
+          [ "$1" = --mcp ] || exit 4
+          while read -r line; do
+            id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+            answer() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$1"; }
+            case "$line" in
+              *'"method":"initialize"'*)
+                answer '{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"engine","version":"1"}}'
+                ;;
+              *'"name":"place"'*)
+                answer "{\"content\":[],\"structuredContent\":{\"place\":\"${PWD##*/}\"}}"
+                ;;
+              *'"name":"say"'*'"word":"hello"'*)
+                answer '{"content":[{"type":"text","text":"the word is hello"}]}'
+                ;;
+              *'"name":"refuse"'*)
+                answer '{"content":[{"type":"text","text":"the field word is missing"}],"isError":true}'
+                ;;
+              *'"name":"stop"'*)
+                exit 3
+                ;;
+              *)
+                [ -z "$id" ] || printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"unknown method"}}\n' "$id"
+                ;;
+            esac
+          done
+          END
+        - chmod +x engine
+      takes:
+        program: SANDBOX/engine
+        arguments:
+          - --mcp
+        tool: place
+        input: "{}"
+      answers: '{"place":"directory"}'
+- name: an engine without structured content answers its text
+  calls:
+    - given:
+        - mkdir directory
+        - *engine
+        - chmod +x engine
+      takes:
+        program: SANDBOX/engine
+        arguments:
+          - --mcp
+        tool: say
+        input: '{"word":"hello"}'
+      answers: the word is hello
+- name: a refusal and a crash of an engine are reported with the name of the tool
+  calls:
+    - given:
+        - mkdir directory
+        - *engine
+        - chmod +x engine
+      takes:
+        program: SANDBOX/engine
+        arguments:
+          - --mcp
+        tool: refuse
+        input: "{}"
+      refuses: "the tool refuse of SANDBOX/engine refused: the field word is missing"
+    - takes:
+        program: SANDBOX/engine
+        arguments:
+          - --mcp
+        tool: stop
+        input: "{}"
+      refuses: "calling the tool stop of SANDBOX/engine: "
+    - takes:
+        program: SANDBOX/engine
+        arguments: []
+        tool: place
+        input: "{}"
+      refuses: "starting SANDBOX/engine: "
+- name: a missing program and an input that is no object are refused before the start
+  calls:
+    - given:
+        - mkdir directory
+      takes:
+        program: SANDBOX/engine
+        arguments: []
+        tool: place
+        input: "{}"
+      refuses: SANDBOX/engine is no file that you may start
+    - given:
+        - "printf '#!/bin/sh\ntouch started\n' > engine"
+        - chmod +x engine
+      takes:
+        program: SANDBOX/engine
+        arguments: []
+        tool: place
+        input: "3"
+      refuses: "the input of the tool place is no JSON object"
+      then:
+        - run: "ls directory"
+          prints: ""

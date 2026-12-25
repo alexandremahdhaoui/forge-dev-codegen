@@ -1,0 +1,78 @@
+{{- define "system" -}}
+{{ .Header }}
+
+package runadapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+
+	{{ printf "%q" (printf "%s/internal/types/runtypes" .Module) }}
+	{{ printf "%q" (printf "%s/internal/util/texts" .Module) }}
+)
+
+type sendRunProgram struct{ runtypes.RunProgramChange }
+
+func (s sendRunProgram) check() error {
+	directories := ""
+
+	for _, variable := range slices.Backward(s.Request.Environment) {
+		if variable.Name == "PATH" {
+			directories = variable.Value
+			break
+		}
+	}
+
+	return refuseAMissingProgram(s.Program, directories)
+}
+
+func (s sendRunProgram) show() runtypes.ShownChange {
+	words := []string{texts.Quoted(s.Program)}
+	for _, argument := range s.Request.Arguments {
+		words = append(words, texts.Quoted(argument))
+	}
+
+	target := strings.Join(words, " ")
+
+	if len(s.Request.Environment) > 0 {
+		names := []string{}
+		for _, variable := range s.Request.Environment {
+			names = append(names, texts.Quoted(variable.Name))
+		}
+
+		target += ", with the variables " + strings.Join(names, ", ")
+	}
+
+	return runtypes.ShownChange{Action: "start", Target: target}
+}
+
+func (s sendRunProgram) send(ctx context.Context, lock *os.File) error {
+	@step "start " + s.Program
+
+	command := exec.CommandContext(ctx, s.Program, s.Request.Arguments...)
+	command.Stdin, command.Stdout, command.Stderr = lock, os.Stdout, os.Stderr
+	command.Env = os.Environ()
+
+	for _, variable := range s.Request.Environment {
+		command.Env = append(command.Env, variable.Name+"="+variable.Value)
+	}
+
+	err := command.Run()
+
+	var ended *exec.ExitError
+	if errors.As(err, &ended) {
+		return fmt.Errorf("%s ended with %s", s.Program, strings.Replace(ended.Error(), "exit status ", "exit status: ", 1))
+	}
+
+	if err != nil {
+		return fmt.Errorf("starting %s: %w", s.Program, err)
+	}
+
+	return nil
+}
+{{ end -}}

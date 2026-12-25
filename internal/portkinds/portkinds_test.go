@@ -37,18 +37,23 @@ func embeddedTable(t *testing.T) Table {
 	return table
 }
 
-func TestTheProgramCarriesFiveKindsForServersAndThirteenForCommandsAndEachIsNamedAfterAnAction(t *testing.T) {
+func TestTheProgramCarriesFiveKindsForServersAndFourteenForCommandsAndEachIsNamedAfterAnAction(t *testing.T) {
 	ofServers := []string{"countUp", "createUuid", "readClock", "readConfig", "verifyToken"}
 	if got := embeddedTable(t).ofServers().Names(); !reflect.DeepEqual(got, ofServers) {
 		t.Errorf("the kinds of servers are %v, want %v", got, ofServers)
 	}
 
 	ofCommands := []string{
-		"gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush", "readCronTable",
+		"callEngineTool", "gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush", "readCronTable",
 		"readFile", "removeManagedFile", "runProgram", "writeCronTable", "writeFile", "writeManagedFile",
 	}
 	if got := embeddedTable(t).Functions().Names(); !reflect.DeepEqual(got, ofCommands) {
 		t.Errorf("the kinds of commands are %v, want %v", got, ofCommands)
+	}
+
+	inGo := []string{"callEngineTool", "readFile", "runProgram", "writeFile"}
+	if got := embeddedTable(t).WrittenIn(Go).Names(); !reflect.DeepEqual(got, inGo) {
+		t.Errorf("the kinds with a body in Go are %v, want %v", got, inGo)
 	}
 }
 
@@ -130,7 +135,7 @@ func TestALanguageNoGeneratorWritesIsRefusedNamingTheLanguages(t *testing.T) {
 	files["countUp/cobol/language.yaml"] = files["countUp/rust/language.yaml"]
 
 	_, err := Load(files)
-	if err == nil || !strings.Contains(err.Error(), "the language cobol: no generator writes it, the languages are rust") {
+	if err == nil || !strings.Contains(err.Error(), "the language cobol: no generator writes it, the languages are go, rust") {
 		t.Fatalf("want the languages named, got %v", err)
 	}
 }

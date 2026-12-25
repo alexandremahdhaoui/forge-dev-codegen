@@ -228,7 +228,7 @@ func (k Kind) loadLanguage(files fs.FS, directory, name string) (language, error
 		return language{}, err
 	}
 
-	if err := CheckOwns(loaded.Owns); err != nil {
+	if err := CheckOwns(name, loaded.Owns); err != nil {
 		return language{}, fmt.Errorf("%s %w", languageFile, err)
 	}
 

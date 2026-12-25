@@ -1,0 +1,163 @@
+{{ .Header }}
+
+package runadapter
+
+import (
+	"errors"
+	"fmt"
+	"os"
+
+	"golang.org/x/sys/unix"
+)
+
+func writeNewFile(p place, mode uint32, content []byte) error {
+	parent, err := openParent(p)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = parent.Close() }()
+
+	@step "create " + p.String()
+
+	open, err := unix.Openat(int(parent.Fd()), p.leaf(), unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	if err != nil {
+		return fmt.Errorf("creating %s: %w", p, err)
+	}
+
+	file := os.NewFile(uintptr(open), p.path())
+
+	return errors.Join(fillFile(file, p, mode, content), file.Close())
+}
+
+func fillFile(file *os.File, p place, mode uint32, content []byte) error {
+	half := len(content) / 2
+
+	@step "write first half " + p.String()
+
+	if _, err := file.Write(content[:half]); err != nil {
+		return fmt.Errorf("writing %s: %w", p, err)
+	}
+
+	@step "write second half " + p.String()
+
+	if _, err := file.Write(content[half:]); err != nil {
+		return fmt.Errorf("writing %s: %w", p, err)
+	}
+
+	@step "set mode " + p.String()
+
+	if err := unix.Fchmod(int(file.Fd()), mode); err != nil {
+		return fmt.Errorf("setting the mode of %s: %w", p, err)
+	}
+
+	@step "sync file " + p.String()
+
+	if err := file.Sync(); err != nil {
+		return fmt.Errorf("syncing %s: %w", p, err)
+	}
+
+	return nil
+}
+
+func syncDirectory(directory place) error {
+	open, err := openDirectory(directory)
+	if open == nil || err != nil {
+		return err
+	}
+
+	defer func() { _ = open.Close() }()
+
+	@step "sync directory " + directory.String()
+
+	if err := open.Sync(); err != nil {
+		return fmt.Errorf("syncing %s: %w", directory, err)
+	}
+
+	return nil
+}
+
+func exchange(one, two place) error { return renameWith("exchange", one, two, renameExchange) }
+
+func renameWithoutReplacing(from, to place) error {
+	return renameWith("rename", from, to, renameNoReplace)
+}
+
+func renameWith(action string, from, to place, flags uint) error {
+	directory, err := openParent(from)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = directory.Close() }()
+
+	@step action + " " + from.String() + " to " + to.String()
+
+	err = renameAt(int(directory.Fd()), from.leaf(), to.leaf(), flags)
+
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, unix.EINVAL), errors.Is(err, unix.ENOSYS), errors.Is(err, unix.ENOTSUP), errors.Is(err, unix.EOPNOTSUPP):
+		return fmt.Errorf("the file system of %s cannot %s files safely, move this target to another file system", from.directory(), action)
+	default:
+		return fmt.Errorf("changing %s to %s: %w", from, to, err)
+	}
+}
+
+func removeIfPresent(p place) error {
+	seen, err := look(p)
+	if !seen.exists || err != nil {
+		return err
+	}
+
+	return removeWith(p, 0)
+}
+
+func removeWith(p place, flags int) error {
+	parent, err := openParent(p)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = parent.Close() }()
+
+	@step "remove " + p.String()
+
+	if err := unix.Unlinkat(int(parent.Fd()), p.leaf(), flags); err != nil {
+		return fmt.Errorf("removing %s: %w", p, err)
+	}
+
+	return nil
+}
+
+func createDirectory(p place) error {
+	parent, err := openParent(p)
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = parent.Close() }()
+
+	@step "create directory " + p.String()
+
+	if err := unix.Mkdirat(int(parent.Fd()), p.leaf(), 0o777); err != nil {
+		return fmt.Errorf("creating %s: %w", p, err)
+	}
+
+	return nil
+}
+
+func removeDirectoryIfEmpty(p place) error {
+	seen, err := look(p)
+	if !seen.exists || err != nil {
+		return err
+	}
+
+	err = removeWith(p, unix.AT_REMOVEDIR)
+	if errors.Is(err, unix.ENOTEMPTY) || errors.Is(err, unix.EEXIST) {
+		return nil
+	}
+
+	return err
+}
