@@ -33,10 +33,17 @@ pub struct Finding {
     pub end_column: usize,
     pub rule: String,
     pub message: String,
+    pub severity: String,
 }
 
 impl From<Finding> for document::Finding {
     fn from(v: Finding) -> Self {
+        let severity = match v.severity.as_str() {
+            "warning" => document::Severity::Warning,
+            "info" => document::Severity::Information,
+            _ => document::Severity::Error,
+        };
+
         Self {
             path: v.path,
             place: document::Place {
@@ -46,7 +53,7 @@ impl From<Finding> for document::Finding {
             },
             rule: v.rule,
             message: v.message,
-            severity: document::Severity::Error,
+            severity,
         }
     }
 }
@@ -118,7 +125,7 @@ use std::sync::Arc;
 
 use rust_lsp_common::controller::{LanguageController, LanguageError};
 use rust_lsp_common::driver::{ {{- if .Actions }}Action, {{ end }}CallError, ControllerCalls, ServeError};
-use rust_lsp_common::types::document::{ {{- if .Described }}DescribedBy, {{ end }}Document, FileKind{{ if .Answers "Findings" }}, Finding{{ end }}{{ if .Answers "Names" }}, Name{{ end }}{{ if .Actions }}, Target{{ end }}};
+use rust_lsp_common::types::document::{ {{- if .Described }}DescribedBy, {{ end }}Document, FileKind{{ if .Answers "Findings" }}, Finding{{ end }}{{ if .Answers "Names" }}, Name{{ end }}, Severity{{ if .Actions }}, Target{{ end }}};
 
 use crate::controller::{ {{- range $i, $c := .Controllers }}{{ if $i }}, {{ end }}{{ $c.Trait }}{{ end }}};
 
@@ -184,10 +191,14 @@ impl LspDriver {
 {{- end }}
     }
 
-    pub fn lint(self, project: &str) -> Result<Vec<String>, LanguageError> {
+    pub fn lint(self, project: &str) -> Result<(String, i32), LanguageError> {
         let findings = self.server().check(project)?;
+        let fails = findings
+            .iter()
+            .any(|finding| finding.severity == Severity::Error);
+        let lines = findings.iter().map(|finding| format!("{finding}\n"));
 
-        Ok(findings.iter().map(|finding| format!("{finding}\n")).collect())
+        Ok((lines.collect(), i32::from(fails)))
     }
 
     pub fn serve(self) -> Result<(), ServeError> {

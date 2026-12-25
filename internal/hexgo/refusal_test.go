@@ -160,6 +160,27 @@ func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 	}
 }
 
+func TestAListOfObjectsAsAParameterIsRefusedInAGoProgram(t *testing.T) {
+	root := goprogramtest.Copy(t, desk)
+	goprogramtest.Change(t, root, "controllers.yaml", "    tags:\n      list: string\n    text: string\n", "    tags:\n      list: Answer\n    text: string\n")
+	goprogramtest.Change(t, root, "internal/driver/clidriver/cli.yaml", "    items:\n      type: string\n",
+		"    items:\n      type: object\n      required:\n        - text\n      properties:\n        text:\n          type: string\n")
+
+	files, err := goprogramtest.GenerateCommands(t, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for file, content := range files {
+		goprogramtest.Write(t, root, file, content)
+	}
+
+	_, err = goprogramtest.GenerateRoot(t, root)
+	if want := "the parameter tags is a list of objects, which only a Rust program supports"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("got  %v\nwant %s", err, want)
+	}
+}
+
 func TestTheRootNeedsTheCellOfTheCommands(t *testing.T) {
 	root := goprogramtest.Copy(t, desk)
 

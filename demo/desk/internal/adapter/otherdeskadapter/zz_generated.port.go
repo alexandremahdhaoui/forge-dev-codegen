@@ -40,11 +40,12 @@ const (
 type OtherDeskError struct {
 	Failure OtherDeskFailure
 	Tool    string
+	Program string
 	Cause   error
 }
 
 func (e *OtherDeskError) Error() string {
-	return "calling the tool " + e.Tool + " of OtherDesk: " + e.Cause.Error()
+	return "calling the tool " + e.Tool + " of " + e.Program + ": " + e.Cause.Error()
 }
 
 func (e *OtherDeskError) Unwrap() error { return e.Cause }

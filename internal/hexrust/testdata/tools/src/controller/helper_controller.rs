@@ -28,7 +28,11 @@ mod tests {
     fn an_old_program_gives_its_greeting_as_a_warning() {
         let mut program = MockHelperProgram::new();
         program.expect_lint().returning(|_, _| {
-            Err(HelperProgramError::NoTool { tool: "lint", source: Cause::new("helper 1 has no tool lint") })
+            Err(HelperProgramError::NoTool {
+                tool: "lint",
+                program: "helper".to_string(),
+                source: Cause::new("helper 1 has no tool lint"),
+            })
         });
         program.expect_forget().returning(|| Ok(()));
         program.expect_say_hello().returning(|_, _, _, _| Ok("hello".to_string()));

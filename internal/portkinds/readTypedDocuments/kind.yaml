@@ -19,4 +19,7 @@ spec:
     type: directory
   schema:
     type: schema
+takes:
+  - name: path
+    type: string
 answers: typedDocuments

@@ -309,9 +309,9 @@ fn run_lint(arguments: &[String]) -> anyhow::Result<i32> {
         bail!("reading the parameter projectDir: the directory {project:?} does not exist");
     }
 
-    let findings = driver.lint(&project.to_string_lossy()).context("running lint")?;
+    let (lines, code) = driver.lint(&project.to_string_lossy()).context("running lint")?;
 
-    tool::screen::Screen::new(None).print(findings.concat())?;
+    tool::screen::Screen::new(None).print(lines)?;
 
-    Ok(i32::from(!findings.is_empty()))
+    Ok(code)
 }

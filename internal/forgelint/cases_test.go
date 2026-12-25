@@ -195,6 +195,14 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 			},
 			commands + ":22:3", "no case proves the parameter short of the command show\n",
 		},
+		"a list of objects that only the config file can set": {
+			[]edit{
+				{commands, parameterTitle, "  rooms:\n    type: array\n    default: []\n    items:\n      type: object\n      required:\n        - door\n      properties:\n        door:\n          type: string\n    description: Rooms\n" + parameterTitle},
+				{commands, argumentTitle, argumentTitle + "    parameters:\n      - rooms\n"},
+				{program, typeTitle, "  Place:\n    door: string\n" + typeTitle + "    rooms:\n      list: Place\n"},
+			},
+			commands + ":22:3", "no case proves the parameter rooms of the command show\n",
+		},
 		"a duration that is the default in other words": {
 			[]edit{
 				{commands, parameterTags, "  pause:\n    type: string\n    format: duration\n    default: 1h\n    description: Time to wait\n" + parameterTags},

@@ -92,4 +92,4 @@
       takes:
         address: SANDBOX/remote
         path: copy
-      refuses: "refusing the changes: SANDBOX/program is no file that you may start"
+      refuses: "refusing the changes: cannot run SANDBOX/program: file not found or not executable"

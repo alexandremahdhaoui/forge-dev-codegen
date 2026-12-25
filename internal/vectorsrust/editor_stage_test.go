@@ -151,11 +151,11 @@ func TestAWrongStepOfTheEditorFailsItsCaseWithTheReason(t *testing.T) {
 	programtest.Write(t, d.crate, "e2e/"+file.Path, file.Content)
 	d.replace(t, "src/controller/menu_controller.rs", "fn source_of_copy(&self, _:", "fn source_of_copy(&self, ports:")
 	d.replace(t, "src/controller/menu_controller.rs", "        Ok(Target {", "        self.list_guests(ports)?;\n\n        Ok(Target {")
-	d.replace(t, "src/controller/menu_controller.rs", "        Ok(places_of(\"caviar\"", `        if input.text.contains("caviar") {
+	d.replace(t, "src/controller/menu_controller.rs", "        let prices = [", `        if input.text.contains("caviar") {
             std::thread::sleep(std::time::Duration::from_secs(3));
         }
 
-        Ok(places_of("caviar"`)
+        let prices = [`)
 
 	out, code := d.stage(t)
 	if code != 1 || !strings.HasSuffix(out, "13 cases, 11 failed\n") {

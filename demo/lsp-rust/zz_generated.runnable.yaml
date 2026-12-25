@@ -70,6 +70,7 @@ files:
   - src/types/zz_generated_name.rs
   - src/types/zz_generated_run.rs
   - src/types/zz_generated_served_dish.rs
+  - src/types/zz_generated_severity.rs
   - src/types/zz_generated_target.rs
   - src/types/zz_generated_tea.rs
   - zz_generated_clippy.toml

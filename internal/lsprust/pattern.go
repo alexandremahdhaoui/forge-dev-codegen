@@ -17,26 +17,34 @@ package lsprust
 import (
 	"errors"
 	"fmt"
-	"path"
 	"slices"
 	"strings"
 )
 
-const charactersOfOtherPatterns = `?[]{}\`
+const (
+	charactersOfOtherPatterns = `?[]{}\`
+	anyDirectories            = "**"
+)
 
 func checkPattern(pattern string) error {
 	if at := strings.IndexAny(pattern, charactersOfOtherPatterns); at != -1 {
 		return fmt.Errorf("and %s has no meaning in a pattern, only * stands for other text, so name each file or directory", pattern[at:at+1])
 	}
 
-	if strings.Contains(pattern, "**") {
-		return errors.New("* stands for text inside one name, so name each directory and write one *")
-	}
+	parts := strings.Split(pattern, "/")
 
-	for _, part := range strings.Split(pattern, "/") {
+	for _, part := range parts {
 		if part == "" || part == "." || part == ".." {
 			return errors.New("a pattern is a path below the root of the project, such as weeks/*.yaml")
 		}
+
+		if part != anyDirectories && strings.Contains(part, anyDirectories) {
+			return errors.New("** stands for directories, so write ** between two /, such as **/menu.yaml, or write one * for a part of a name")
+		}
+	}
+
+	if parts[len(parts)-1] == anyDirectories {
+		return errors.New("a pattern ends with the name of a file, such as **/menu.yaml")
 	}
 
 	return nil
@@ -44,23 +52,36 @@ func checkPattern(pattern string) error {
 
 func (k FileKind) Fits(file string) bool {
 	return slices.ContainsFunc(k.Files, func(pattern string) bool {
-		names := strings.Split(file, "/")
-		from := len(names) - strings.Count(pattern, "/") - 1
-		matched, err := path.Match(pattern, strings.Join(names[max(from, 0):], "/"))
-
-		return err == nil && matched
+		return partsMeet(strings.Split(anyDirectories+"/"+pattern, "/"), strings.Split(file, "/"))
 	})
 }
 
 func oneFileFitsBoth(a, b string) bool {
+	return partsMeet(strings.Split(a, "/"), strings.Split(b, "/"))
+}
+
+func partsMeet(a, b []string) bool {
+	switch {
+	case len(a) == 0 && len(b) == 0:
+		return true
+	case len(a) > 0 && a[0] == anyDirectories:
+		return partsMeet(a[1:], b) || len(b) > 0 && partsMeet(a, b[1:])
+	case len(b) > 0 && b[0] == anyDirectories:
+		return partsMeet(b, a)
+	default:
+		return len(a) > 0 && len(b) > 0 && namesMeet(a[0], b[0]) && partsMeet(a[1:], b[1:])
+	}
+}
+
+func namesMeet(a, b string) bool {
 	switch {
 	case a == "" && b == "":
 		return true
 	case strings.HasPrefix(a, "*"):
-		return oneFileFitsBoth(a[1:], b) || b != "" && b[0] != '/' && oneFileFitsBoth(a, b[1:])
+		return namesMeet(a[1:], b) || b != "" && namesMeet(a, b[1:])
 	case strings.HasPrefix(b, "*"):
-		return oneFileFitsBoth(b, a)
+		return namesMeet(b, a)
 	default:
-		return a != "" && b != "" && a[0] == b[0] && oneFileFitsBoth(a[1:], b[1:])
+		return a != "" && b != "" && a[0] == b[0] && namesMeet(a[1:], b[1:])
 	}
 }

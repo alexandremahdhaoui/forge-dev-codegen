@@ -55,13 +55,13 @@
     - takes:
         arguments: []
         environment: {}
-      refuses: "refusing the changes: SANDBOX/program is no file that you may start"
+      refuses: "refusing the changes: cannot run SANDBOX/program: file not found or not executable"
     - given:
         - "printf text > program"
       takes:
         arguments: []
         environment: {}
-      refuses: "refusing the changes: SANDBOX/program is no file that you may start"
+      refuses: "refusing the changes: cannot run SANDBOX/program: file not found or not executable"
 - name: different arguments never look equal and no control character is shown
   calls:
     - given:

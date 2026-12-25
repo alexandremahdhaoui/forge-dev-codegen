@@ -167,6 +167,65 @@ lint_joins_the_findings_of_the_schema_and_of_the_tool:
     stdout: |
       {menuDir}/menu.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
       {menuDir}/menu.yaml:4:3: caviar has no price
+lint_succeeds_when_the_only_message_is_an_info:
+  files:
+    menuDir/menu.yaml: |
+      dishes:
+        lobster: {}
+  run:
+    - lint
+    - '{menuDir}'
+  expect:
+    stdout: |
+      {menuDir}/menu.yaml:2:3: info: the price of lobster changes every day
+lint_succeeds_when_the_only_message_is_a_warning:
+  files:
+    menuDir/menu.yaml: |
+      dishes:
+        truffle: {}
+  run:
+    - lint
+    - '{menuDir}'
+  expect:
+    stdout: |
+      {menuDir}/menu.yaml:2:3: warning: truffle is out of season
+lint_fails_when_one_message_is_an_error:
+  files:
+    menuDir/menu.yaml: |
+      dishes:
+        caviar: {}
+        lobster: {}
+        truffle: {}
+  run:
+    - lint
+    - '{menuDir}'
+  expect:
+    exit: 1
+    stdout: |
+      {menuDir}/menu.yaml:2:3: caviar has no price
+      {menuDir}/menu.yaml:3:3: info: the price of lobster changes every day
+      {menuDir}/menu.yaml:4:3: warning: truffle is out of season
+lint_finds_a_week_in_every_directory_below_seasons:
+  files:
+    menuDir/guests.txt: |
+      Ada
+    menuDir/menu.yaml: |
+      dishes:
+        soup: {}
+    menuDir/seasons/.old/week.yaml: |
+      monday: stew
+    menuDir/seasons/week.yaml: |
+      monday: stew
+    menuDir/seasons/winter/snow/week.yaml: |
+      monday: stew
+  run:
+    - lint
+    - '{menuDir}'
+  expect:
+    exit: 1
+    stdout: |
+      {menuDir}/seasons/week.yaml:1:9: the dish "stew" is unknown, the dishes are soup
+      {menuDir}/seasons/winter/snow/week.yaml:1:9: the dish "stew" is unknown, the dishes are soup
 lint_refuses_a_directory_that_does_not_exist:
   run:
     - lint

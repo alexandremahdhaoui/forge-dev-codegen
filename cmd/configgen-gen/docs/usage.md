@@ -23,6 +23,7 @@ Each property of the Spec schema becomes one typed key.
 | `type: string` with `x-secret: true` | a secret text with at least 8 characters, `minLength` can demand more |
 | `type: string` with the list `enum` | one of the listed values, the case of the letters from A to Z is ignored |
 | `type: array` with `type: string` below `items` | a list of texts |
+| `type: array` with `type: object` below `items` | a list of objects, only the config file can set the list |
 | `type: object` with `type: string` below `additionalProperties` | a map from text to text |
 | `type: string` with `format: config-file` | the path of the config file |
 
@@ -120,6 +121,47 @@ labels:
 map. An empty entry beside another entry is refused. An entry that contains a
 comma needs the flag or the config file.
 
+## Lists of objects
+
+```yaml
+configFile:
+  type: string
+  format: config-file
+  default: ""
+repositories:
+  type: array
+  items:
+    type: object
+    required:
+      - address
+      - namespace
+    properties:
+      address:
+        type: string
+      namespace:
+        type: string
+  default: []
+```
+
+Only the config file can set a list of objects, so the spec also needs a key with
+`format: config-file`. The list has no flag and no environment variable.
+
+```yaml
+repositories:
+  - namespace: team
+    address: git@github.com:team/setup.git
+  - namespace: private
+    address: git@github.com:ada/setup.git
+```
+
+The list keeps the order of the file. Each property is a text and must be in
+`required`. The only possible default is `[]`. An unknown key, a missing key and a
+key without a value are refused with their line.
+
+```
+reading config file "/home/ada/demo.yaml": line 4 column 5: unknown field `adress`, expected `address` or `namespace`
+```
+
 ## A default that names another key
 
 The default of a text key can name other text keys in braces. The loader
@@ -167,11 +209,16 @@ output:
 - An entry for `configFile` or `homeDir` is refused, because the path of the
   file depends on both keys. The message names the flag and the environment
   variable to use.
-- A text in the file stays as written, so `version: 1.10` gives `1.10`.
+- A number or a boolean without quotes is refused where the spec says string. The
+  rule covers a text key, an enum, an entry of a list, a name and a value of a
+  map, and a property of a list of objects. The words `yes`, `no`, `on`, `off`,
+  `y` and `n` need quotes too, because older YAML readers read them as booleans.
+- A text in the file stays as written, so `version: "1.10"` gives `1.10`.
 - A wrong value in the file is refused even when a flag replaces the value.
-- A parse error of the Rust loader shows the lines of the file only while no
-  key carries `x-secret: true`. With a secret key the error of every loader
-  hides the text and shows the names of the secret keys.
+- No error shows a line of the file. An address in an error loses its login and
+  its query, so `https://ada:secret@example.com/x?key=1` becomes
+  `https://***@example.com/x?***`. When a key carries `x-secret: true`, the error
+  also hides every other text of the file and shows the names of the secret keys.
 - The YAML reader of Go gives no column for a syntax error, and for some errors
   no line.
 - With a secret key an error hides the path that the user gave and the name of
@@ -180,6 +227,7 @@ output:
   the known entries.
 
 ```
+reading config file "/home/ada/demo.yaml": line 2 column 10: expected a string but found 1.10, add quotes: "1.10"
 reading config file from --config-file: No such file or directory (os error 2)
 reading config file {homeDir}/.config/demo/config.yaml: line 2 column 1: the name of an unknown entry is hidden, because the file can hold apiKey: the entries are apiKey, greeting
 ```
@@ -196,8 +244,10 @@ file needs none.
 
 Only the Rust loader reads the YAML merge key `<<` and a YAML tag such as
 `!!binary`. The loaders of Go, Python and TypeScript refuse both, but every
-loader reads `!!str`. The text `null` behind a single `!` is a text in Rust and
-TypeScript, and Go and Python refuse it as a missing value.
+loader reads `!!str`. The text `null` and a number behind a single `!` are texts in
+Rust and TypeScript, and Go and Python refuse both. A hexadecimal, octal
+or binary number of more than 128 bits without quotes is a text in Rust, and the
+other three loaders refuse it.
 
 ## A key that waits on a choice
 

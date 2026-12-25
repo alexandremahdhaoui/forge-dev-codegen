@@ -34,7 +34,7 @@ const (
 	greeting     = `answer '{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"helper","version":"1.2"}}'`
 	nothingFound = `answer '{"structuredContent":{"findings":[]},"isError":false}'`
 
-	calling = "calling the tool lint of HelperProgram: "
+	calling = "calling the tool lint of DIR/helper: "
 
 	script = `#!/bin/sh
 [ "$1" = --mcp ] || exit 4
@@ -300,7 +300,7 @@ func TestAToolWithoutAnAnswerOnlySucceeds(t *testing.T) {
 
 func TestAProgramThatDoesNotStartIsNamed(t *testing.T) {
 	h := helperThatIs(t, "")
-	missing := calling + "DIR/helper is no file that you may start"
+	missing := calling + "cannot run DIR/helper: file not found or not executable"
 
 	_, err := h.lint()
 	h.refuses(err, helperprogramadapter.HelperProgramNotStarted, missing)
@@ -327,14 +327,14 @@ func TestAProgramThatDoesNotStartIsNamed(t *testing.T) {
 
 	for name, want := range map[string]string{
 		"./helper":           "./helper is not an absolute path",
-		"no-such-helper-1-2": "no-such-helper-1-2 is no program in the directories of PATH",
+		"no-such-helper-1-2": "cannot run no-such-helper-1-2: program not found in PATH",
 	} {
 		port, err := helperprogramadapter.NewSystem(t.Context(), helperprogramadapter.SystemConfig{Helper: name})
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		h.refuses(port.Forget(t.Context()), helperprogramadapter.HelperProgramNotStarted, "calling the tool forget of HelperProgram: "+want)
+		h.refuses(port.Forget(t.Context()), helperprogramadapter.HelperProgramNotStarted, "calling the tool forget of "+name+": "+want)
 	}
 }
 
@@ -427,12 +427,12 @@ func TestAnAnswerThatDoesNotFitNamesThePlace(t *testing.T) {
 	} {
 		h := helperThatRuns(t, calls)
 		_, err := h.say()
-		h.refuses(err, helperprogramadapter.HelperProgramWrongAnswer, "calling the tool say-hello of HelperProgram: reading the answer of the tool say-hello: "+want)
+		h.refuses(err, helperprogramadapter.HelperProgramWrongAnswer, "calling the tool say-hello of DIR/helper: reading the answer of the tool say-hello: "+want)
 	}
 }
 
 func TestABrokenAnswerIsNoSuccessOfAToolWithoutAnAnswer(t *testing.T) {
-	const forgetting = "calling the tool forget of HelperProgram: "
+	const forgetting = "calling the tool forget of DIR/helper: "
 
 	bare := func(result string) string { return `printf '{"jsonrpc":"2.0","id":%s` + result + `}\n' "$id"` }
 

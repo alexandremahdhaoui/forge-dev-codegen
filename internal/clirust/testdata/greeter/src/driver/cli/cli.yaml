@@ -34,6 +34,20 @@ parameters:
     type: string
     default: world
     description: Name of the guest
+  neighbors:
+    type: array
+    items:
+      type: object
+      required:
+        - door
+        - name
+      properties:
+        door:
+          type: string
+        name:
+          type: string
+    default: []
+    description: Neighbors of the room
   pin:
     type: string
     x-secret: true
@@ -68,6 +82,12 @@ commands:
       - name
       - guests
     calls: Greeting.invite
+    print: "{text}"
+  neighbors:
+    description: Print the neighbors in the order of the config file
+    parameters:
+      - neighbors
+    calls: Greeting.neighbors
     print: "{text}"
   ping:
     description: Print one word

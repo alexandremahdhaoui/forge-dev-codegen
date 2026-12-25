@@ -22,6 +22,7 @@ documents:
   week:
     files:
       - weeks/*.yaml
+      - seasons/**/week.yaml
     schema: Week
     calls:
       names: Menu.guests

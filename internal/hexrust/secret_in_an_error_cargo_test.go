@@ -77,7 +77,7 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 			"a language server whose adapter does not open": {"expired" + token, []string{"lsp"}, closed},
 			"a lint whose adapter does not open":            {"expired" + token, []string{"lint", project}, closed},
 			"a lint that finds the secret in an entry":      {token, []string{"lint", copied}, filepath.Join(copied, "entry.yaml") + ":1:1: the entry holds the token hidden\n"},
-			"a lint whose adapter fails":                    {token, []string{"lint", project}, entry + ":1:1: the lint failed: " + strings.Replace(refused, "%s", entry, 1)},
+			"a lint whose adapter fails":                    {token, []string{"lint", project}, entry + ":1:1: lint failed: " + strings.Replace(refused, "%s", entry, 1)},
 		} {
 			t.Run(kind+", "+name, func(t *testing.T) {
 				if said, err := program(test.token, test.arguments...).CombinedOutput(); err == nil || string(said) != test.want {

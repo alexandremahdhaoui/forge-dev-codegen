@@ -35,9 +35,10 @@ type Shape struct {
 }
 
 type Field struct {
-	Name  string
-	Ident string
-	Shape Shape
+	Name         string
+	Ident        string
+	Shape        Shape
+	WithoutField string
 }
 
 type Message struct {
@@ -166,6 +167,12 @@ func (c *Converter) Output(expr, typeName, message string, renames map[string]st
 
 	for _, target := range m.Fields {
 		f, known := byField[target.Name]
+		if !known && target.WithoutField != "" {
+			assignments = append(assignments, Assignment{Ident: target.Ident, Code: target.WithoutField})
+
+			continue
+		}
+
 		if !known {
 			return nil, fmt.Errorf("%s.%s has no field in %s, whose fields are %s, name both alike or map a direct field with reply", m.Name, target.Name, t.Name, t.FieldNames())
 		}

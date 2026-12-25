@@ -23,10 +23,16 @@ pub struct FileContent {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypedDocument<T> {
     pub path: String,
+    pub text: std::sync::Arc<str>,
     pub document: T,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadFile {
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadTypedDocuments {
     pub path: String,
 }

@@ -117,6 +117,10 @@ func (w *writer) controllersOf(driver cellmanifest.Driver) ([]string, error) {
 }
 
 func (w *writer) serverOf(planned hexrust.ProgramServer, tool cellmanifest.Tool, imports map[string]bool) (*mainServer, error) {
+	if err := refuseListsOfObjects(planned.Keys); err != nil {
+		return nil, err
+	}
+
 	s := &mainServer{Name: hexrust.ServeCommand, About: planned.About, Flags: planned.Flags, HealthSources: planned.HealthSources, Secrets: secretsOf(planned.Keys)}
 
 	s.Loader = "Load" + goname.Exported(w.binary) + "Config"

@@ -56,7 +56,7 @@ documents:
 | Key | Meaning |
 |---|---|
 | `documents` | the kinds of files that the server handles, each with its name |
-| `files` | patterns for file names below the root of the project. `*` stands for any text inside one name, and no other character has a special meaning. The generator refuses two documents when one file can fit both |
+| `files` | patterns for file names below the root of the project. `*` stands for any text inside one name, and `**/` stands for any number of directories, such as `**/menu.yaml`. No other character has a special meaning. The generator refuses two documents when one file can fit both |
 | `schema` | the schema of the OpenAPI document that describes the files |
 | `calls` | the controller method behind each event of the editor |
 | `fileType` | the type that Neovim gives a file of this kind when Neovim knows no type for the file. Neovim starts a server only for a file with a type |
@@ -97,6 +97,12 @@ types:
     endColumn: integer
     rule: string
     message: string
+    severity: Severity
+  Severity:
+    enum:
+      - error
+      - warning
+      - info
 controllers:
   Menu:
     methods:
@@ -108,6 +114,10 @@ controllers:
         answer:
           list: Finding
 ```
+
+The field `severity` is optional. The type of the field is an enum with some or
+all of the words `error`, `warning` and `info`. Without the field `severity`,
+every message is an error.
 
 A method with `subject: true`, a method with `changes: true` and a method with
 `stream` are refused.
@@ -134,11 +144,24 @@ message:
 
 ```
 /home/ada/recipes/menu.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
+/home/ada/recipes/menu.yaml:7:3: warning: stew takes longer than the evening
+/home/ada/recipes/menu.yaml:9:3: info: the price of lobster changes every day
 ```
 
-The command ends with exit code 1 when a finding exists and when the directory
-does not exist. A correct project prints nothing and ends with exit code 0. The
-command does not read a kind of file that has only `match`, because no pattern
+The exit code is 1 if there is an error or if the directory does not exist.
+Messages with `warning` or `info` do not change the exit code. A lint that
+cannot run is an error, for example when a program is not installed.
+
+A search with `**` skips hidden directories, links to directories and cache
+directories. A cache directory contains the file `CACHEDIR.TAG`, like the
+directory `target` of cargo.
+
+A directory that cannot be read is a warning. A file that cannot be read is an
+error for this file. The command checks all other files in both cases. An unknown
+name is then a warning, because the name may be defined in the part that cannot
+be read.
+
+The command does not read a kind of file that has only `match`, because no pattern
 finds such a file. `cli.yaml` cannot declare a command with the name `lint` or
 `lsp` beside a language server.
 

@@ -68,7 +68,7 @@ done
 	for program, want := range map[string]struct{ stdout, stderr string }{
 		found: {stdout: "3: wrong\n"},
 		old:   {stdout: "0: helper 1 has no tool lint, update " + old + "\n"},
-		busy:  {stderr: "tools: running findings: asking for the mistakes: calling the tool lint of HelperProgram: busy\n"},
+		busy:  {stderr: "tools: running findings: asking for the mistakes: calling the tool lint of " + busy + ": busy\n"},
 	} {
 		stdout, stderr, _ := play(t, bin, home, "", "findings", "a.yaml", "--helper-program-system-helper="+program)
 		if stdout != want.stdout || stderr != want.stderr {

@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +32,21 @@ var ErrMissingRequired = fmt.Errorf("required config key has no value")
 
 // ErrUnknownFlag is returned when argv holds a flag the spec does not declare.
 var ErrUnknownFlag = fmt.Errorf("unknown flag")
+
+var (
+	loginInText = regexp.MustCompile("://[^ \\t\\r\\n]*@")
+	queryInText = regexp.MustCompile("(://[^ \\t\\r\\n?#]*)[?#][^ \\t\\r\\n\"'\\x60]*")
+)
+
+type configError struct{ cause error }
+
+func (e configError) Error() string {
+	shown := loginInText.ReplaceAllString(e.cause.Error(), "://***@")
+
+	return queryInText.ReplaceAllString(shown, "${1}?***")
+}
+
+func (e configError) Unwrap() error { return e.cause }
 
 // DemoCliConfiggenConfig is the config for demo-cli-configgen.
 type DemoCliConfiggenConfig struct {
@@ -49,7 +65,13 @@ type DemoCliConfiggenConfig struct {
 // LoadDemoCliConfiggenConfig resolves config for demo-cli-configgen.
 //
 // Precedence is flag then env then default.
-func LoadDemoCliConfiggenConfig(args []string) (DemoCliConfiggenConfig, error) {
+func LoadDemoCliConfiggenConfig(args []string) (_ DemoCliConfiggenConfig, refused error) {
+	defer func() {
+		if refused != nil {
+			refused = configError{cause: refused}
+		}
+	}()
+
 	var c DemoCliConfiggenConfig
 
 	flags, err := parseFlags(args, map[string]bool{

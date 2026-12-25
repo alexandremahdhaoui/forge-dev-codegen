@@ -106,6 +106,10 @@ func (p Parameter) valueFor(program controllers.Spec, crate, typeName string, f 
 		return "", fmt.Errorf("the parameter %s takes any text, and %s is one of %s, give the parameter an enum", p.Name, place, strings.Join(named.Values, ", "))
 	}
 
+	if p.HoldsRecords() {
+		return p.records(program, crate, value, place, f.Shape)
+	}
+
 	if shape := p.shape(); shape.String() != f.Shape.String() {
 		return "", fmt.Errorf("the parameter %s is %s, and %s is %s", p.Name, shape, place, f.Shape)
 	}
@@ -118,6 +122,29 @@ func (p Parameter) valueFor(program controllers.Spec, crate, typeName string, f 
 	default:
 		return value + ".clone()", nil
 	}
+}
+
+func (p Parameter) records(program controllers.Spec, crate, value, place string, shape controllers.Shape) (string, error) {
+	if shape.Kind != controllers.List || shape.Item.Kind != controllers.Named {
+		return "", fmt.Errorf("the parameter %s is a list of objects with the properties %s, and %s is %s, declare a type with these fields in %s and use a list of this type", p.Name, strings.Join(p.Fields, ", "), place, shape, controllers.File)
+	}
+
+	t, _ := program.Type(shape.Item.Type)
+	fields := make([]Assignment, 0, len(t.Fields))
+
+	for _, f := range t.Fields {
+		if !slices.Contains(p.Fields, f.Name) || f.Shape.Kind != controllers.String || f.Secret {
+			return "", fmt.Errorf("the parameter %s has the string properties %s, and %s.%s is not one of them", p.Name, strings.Join(p.Fields, ", "), t.Name, f.Name)
+		}
+
+		fields = append(fields, Assignment{Ident: f.Ident, Code: "entry." + f.Ident + ".clone()"})
+	}
+
+	if len(fields) != len(p.Fields) {
+		return "", fmt.Errorf("the parameter %s has the string properties %s, and %s has only the fields %s", p.Name, strings.Join(p.Fields, ", "), t.Name, t.FieldNames())
+	}
+
+	return value + ".iter().map(|entry| " + Literal(crate+"::types::"+t.Snake+"::"+t.Name, fields) + ").collect()", nil
 }
 
 func (p Parameter) choice(crate, value string, t controllers.Type) (string, error) {

@@ -982,6 +982,18 @@ General options:
 		m.run(t, "", "invite", "--loud", "12345678").check(t, 0, "hidden SEATS FOR WORLD AND []\n", "")
 	})
 
+	t.Run("a list of objects comes from the config file and has no flag", func(t *testing.T) {
+		m := m.inNewHome(t)
+		m.run(t, "", "neighbors").check(t, 0, "", "")
+
+		write(t, m.home, "greeter.yaml", "neighbors:\n  - name: bob\n    door: \"2\"\n  - door: \"1\"\n    name: ada\n")
+		m.run(t, "", "neighbors").check(t, 0, "bob lives at 2\nada lives at 1\n", "")
+
+		if help := m.run(t, "", "neighbors", "--help"); strings.Contains(help.out, "--neighbors") || strings.Contains(help.out, "GREETER_NEIGHBORS") {
+			t.Errorf("--help shows a flag that does not exist\n%s", help.out)
+		}
+	})
+
 	t.Run("a command that needs no home directory works without one", func(t *testing.T) {
 		m.env = []string{"HOME="}
 		m.run(t, "", "ping").check(t, 0, "pong\n", "")

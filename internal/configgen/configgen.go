@@ -118,6 +118,7 @@ func viewOf(b Binary, comment string) map[string]any {
 		"Choices": b.holds(func(k Key) bool { return k.Type == TypeEnum }),
 		"Lists":   b.holds(func(k Key) bool { return k.Type == TypeList }),
 		"Maps":    b.holds(func(k Key) bool { return k.Type == TypeMap }),
+		"Records": b.holds(Key.HoldsRecords),
 		"Repeats": b.holds(Key.Repeats),
 		"Places": b.holds(func(k Key) bool {
 			return k.Type == TypeEnum || k.Repeats() || k.RefusesNothing() || k.ConfigFile && k.Hidden
@@ -125,7 +126,17 @@ func viewOf(b Binary, comment string) map[string]any {
 	}
 }
 
+const numberOrBoolean = `[-+]?(0[xX][0-9a-fA-F]+(_[0-9a-fA-F]+)*|0[oO][0-7]+(_[0-7]+)*|0[bB][01]+(_[01]+)*|[1-9][0-9]*(_[0-9]+)+|([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?|[.](inf|Inf|INF))|[.](nan|NaN|NAN)|[tT][rR][uU][eE]|[fF][aA][lL][sS][eE]|[yY]([eE][sS])?|[nN][oO]?|[oO][nN]|[oO][fF][fF]`
+
 func (k Key) Repeats() bool { return k.Type == TypeList || k.Type == TypeMap }
+
+func (k Key) IsString() bool { return k.Type == TypeString || k.Type == TypeEnum }
+
+func (k Key) HoldsStrings() bool { return k.IsString() || k.Repeats() || k.HoldsRecords() }
+
+func (k Key) HoldsRecords() bool { return k.Type == TypeRecords }
+
+func (k Key) Record() string { return rustname.Pascal(k.Name) + "Entry" }
 
 func (k Key) RefusesNothing() bool { return k.Filled && !k.Secret }
 
@@ -149,10 +160,6 @@ func fileNames(keys []Key) string {
 	}
 
 	return strings.Join(names, ", ")
-}
-
-func textKeys(keys []Key) string {
-	return fileKeys(slices.DeleteFunc(slices.Clone(keys), Key.Repeats))
 }
 
 type part struct {

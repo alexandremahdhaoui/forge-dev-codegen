@@ -28,11 +28,12 @@ const (
 type {{ .Port }}Error struct {
 	Failure {{ .Port }}Failure
 	Tool    string
+	Program string
 	Cause   error
 }
 
 func (e *{{ .Port }}Error) Error() string {
-	return "calling the tool " + e.Tool + " of {{ .Port }}: " + e.Cause.Error()
+	return "calling the tool " + e.Tool + " of " + e.Program + ": " + e.Cause.Error()
 }
 
 func (e *{{ .Port }}Error) Unwrap() error { return e.Cause }

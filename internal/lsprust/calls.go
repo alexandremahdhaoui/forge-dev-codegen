@@ -61,6 +61,13 @@ var (
 	text  = wire.Shape{Kind: controllers.String}
 	place = []wire.Field{number("line"), number("column"), number("endColumn")}
 
+	severity = wire.Field{
+		Name:         "severity",
+		Ident:        "severity",
+		Shape:        wire.Shape{Kind: controllers.String, Values: []string{"error", "warning", "info"}},
+		WithoutField: `"error".to_string()`,
+	}
+
 	document = []wire.Source{
 		{Field: word("path"), Place: "the path of the document", Expr: "document.path.clone()"},
 		{Field: word("text"), Place: "the text of the document", Expr: "document.text.clone()"},
@@ -117,7 +124,7 @@ func messagesIn(module string) map[string]wire.Message {
 		messages[name] = wire.Message{Name: name, Rust: module + "::" + name, Fields: fields}
 	}
 
-	add("Finding", slices.Concat([]wire.Field{word("path")}, place, []wire.Field{word("rule"), word("message")})...)
+	add("Finding", slices.Concat([]wire.Field{word("path")}, place, []wire.Field{word("rule"), word("message"), severity})...)
 	add("Name", slices.Concat([]wire.Field{word("set"), word("name"), word("path")}, place)...)
 	add("Target", slices.Concat([]wire.Field{word("path")}, place)...)
 
@@ -280,7 +287,7 @@ func checkFields(t controllers.Type, needed []wire.Field) error {
 	missing := ""
 
 	for _, f := range needed {
-		if !slices.ContainsFunc(t.Fields, func(own controllers.Field) bool { return own.Ident == f.Ident }) {
+		if f.WithoutField == "" && !slices.ContainsFunc(t.Fields, func(own controllers.Field) bool { return own.Ident == f.Ident }) {
 			missing += "\n    " + f.Name + ": " + f.Shape.String()
 		}
 	}
