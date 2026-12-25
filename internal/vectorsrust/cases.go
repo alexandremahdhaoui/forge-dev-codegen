@@ -29,6 +29,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
@@ -80,7 +81,7 @@ func modesOf(modes map[string]string) string {
 func GenerateCases(doc []byte, opts Options) (File, error) {
 	crateDir := filepath.Join(opts.SrcDir, "..")
 
-	tool, err := vectorcase.ToolOf(crateDir)
+	tool, err := vectorcase.ToolOf(crateDir, goldenpath.CommandsOfRust)
 	if err != nil {
 		return File{}, refusal.InAnotherFile(err)
 	}

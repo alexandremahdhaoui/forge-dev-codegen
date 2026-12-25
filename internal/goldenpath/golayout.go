@@ -31,7 +31,7 @@ const (
 	goDeciders = "internal/controller"
 )
 
-var goSpecFiles = []string{"controllers.yaml", goWiring, goDrivers + "/clidriver/cli.yaml", "e2e/cases.yaml"}
+var goSpecFiles = []string{"controllers.yaml", goWiring, CommandsOfGo + "/cli.yaml", "e2e/cases.yaml"}
 
 func checkGo(rootDir string) ([]Finding, error) {
 	program, err := readGoProgram(rootDir)

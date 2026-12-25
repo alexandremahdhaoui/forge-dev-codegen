@@ -300,7 +300,7 @@ func TestAWordWithoutAFlagIsTheNextArgumentOfTheCommand(t *testing.T) {
 }
 
 func TestARunTakesEveryFlagOfTheGeneratedLoader(t *testing.T) {
-	tool, _, err := commandspec.ReadCell("../../demo/memo", "cli")
+	tool, _, err := commandspec.ReadCell("../../demo/memo", "src/driver/cli")
 	if err != nil {
 		t.Fatalf("reading the demo tool: %v", err)
 	}

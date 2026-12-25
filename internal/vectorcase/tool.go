@@ -20,10 +20,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 )
-
-const commandCell = "cli"
 
 type Place struct {
 	Name     string
@@ -32,14 +29,14 @@ type Place struct {
 
 var variablesOfTheSystem = []string{"LOGNAME", "USER"}
 
-func ToolOf(crateDir string) (commands.Declaration, error) {
-	tool, declared, err := commands.ReadCell(crateDir, commandCell)
+func ToolOf(rootDir, place string) (commands.Declaration, error) {
+	tool, declared, err := commands.ReadCell(rootDir, place)
 	if err != nil {
 		return commands.Declaration{}, err
 	}
 
 	if !declared {
-		return commands.Declaration{}, fmt.Errorf("reading the driver for commands: %s/%s declares no commands, its forge-dev.yaml needs kind: cli and wiring.specPath", goldenpath.DriverDirectory, commandCell)
+		return commands.Declaration{}, fmt.Errorf("reading the driver for commands: %s declares no commands, its forge-dev.yaml needs kind: cli and wiring.specPath", place)
 	}
 
 	return tool, nil

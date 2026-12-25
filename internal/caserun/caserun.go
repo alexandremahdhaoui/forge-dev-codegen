@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 )
 
@@ -73,7 +74,12 @@ func Read(o Options) (Stage, error) {
 		return Stage{}, fmt.Errorf("reading the cases: %w", err)
 	}
 
-	tool, err := vectorcase.ToolOf(filepath.Dir(filepath.Dir(path)))
+	project, place := filepath.Dir(filepath.Dir(path)), goldenpath.CommandsOfRust
+	if _, err := os.Stat(filepath.Join(project, goldenpath.CommandsOfGo)); err == nil {
+		place = goldenpath.CommandsOfGo
+	}
+
+	tool, err := vectorcase.ToolOf(project, place)
 	if err != nil {
 		return Stage{}, err
 	}

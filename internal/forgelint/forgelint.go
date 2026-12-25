@@ -24,6 +24,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargocrate"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/enginealias"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"sigs.k8s.io/yaml"
 )
 
@@ -102,21 +103,15 @@ func Check(opts Options) ([]Finding, error) {
 			return nil, err
 		}
 		findings = append(findings, layerFindings...)
+	}
 
-		sources, err := casesOfTheRunner(cfg)
-		if err != nil {
-			return nil, err
-		}
+	isGo := isGeneratedGoProgram(rootDir)
+	if isGo {
+		findings = append(findings, checkStageOf("goldenpath-lint", "forge-lint-missing-goldenpath", "nothing keeps the layers of this program apart", cfg)...)
+	}
 
-		if !playsTheGeneratedCases(sources) {
-			findings = append(findings, checkCasesRunInTheSandbox(rootDir, cfg.Test)...)
-
-			if len(sources) == 0 || isThere(rootDir, generatedCases) {
-				sources = append(sources, generatedCases)
-			}
-		}
-
-		caseFindings, err := checkCasesOf(rootDir, sources)
+	if isGo || isRustRepo(rootDir, cfg) {
+		caseFindings, err := checkPlayedCases(rootDir, cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -124,6 +119,45 @@ func Check(opts Options) ([]Finding, error) {
 	}
 
 	return findings, nil
+}
+
+func isGeneratedGoProgram(rootDir string) bool {
+	for _, file := range []string{gomodule.File, "wiring.yaml"} {
+		if _, err := os.Stat(filepath.Join(rootDir, file)); err != nil {
+			return false
+		}
+	}
+
+	return true
+}
+
+func checkPlayedCases(rootDir string, cfg forgeConfig) ([]Finding, error) {
+	sources, err := casesOfTheRunner(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	findings := []Finding{}
+
+	if !playsTheGeneratedCases(sources) {
+		findings = checkCasesRunInTheSandbox(rootDir, cfg.Test)
+
+		if len(sources) == 0 || isThere(rootDir, generatedCases) {
+			sources = append(sources, generatedCases)
+		}
+	}
+
+	missing, err := checkCasesOf(rootDir, sources)
+
+	return append(findings, missing...), err
+}
+
+func checkStageOf(engine, rule, without string, cfg forgeConfig) []Finding {
+	if slices.ContainsFunc(cfg.Test, func(stage entry) bool { return enginealias.Runs(engine, stage.Runner, cfg.Engines) }) {
+		return nil
+	}
+
+	return []Finding{{Rule: rule, Path: "forge.yaml", Message: fmt.Sprintf("no test stage runs the engine %s, so %s", engine, without)}}
 }
 
 func checkLayersAreChecked(rootDir string, cfg forgeConfig) ([]Finding, error) {
@@ -136,24 +170,10 @@ func checkLayersAreChecked(rootDir string, cfg forgeConfig) ([]Finding, error) {
 		return nil, err
 	}
 
-	var findings []Finding
-
-	for _, needed := range []struct{ engine, rule, without string }{
-		{"layer-check", "forge-lint-missing-layer-check", "nothing keeps the layers of this crate apart"},
-		{"goldenpath-lint", "forge-lint-missing-goldenpath", "nothing keeps the files of this crate in the directories of the layout"},
-	} {
-		if slices.ContainsFunc(cfg.Test, func(stage entry) bool { return enginealias.Runs(needed.engine, stage.Runner, cfg.Engines) }) {
-			continue
-		}
-
-		findings = append(findings, Finding{
-			Rule:    needed.rule,
-			Path:    "forge.yaml",
-			Message: fmt.Sprintf("no test stage runs the engine %s, so %s", needed.engine, needed.without),
-		})
-	}
-
-	return findings, nil
+	return slices.Concat(
+		checkStageOf("layer-check", "forge-lint-missing-layer-check", "nothing keeps the layers of this crate apart", cfg),
+		checkStageOf("goldenpath-lint", "forge-lint-missing-goldenpath", "nothing keeps the files of this crate in the directories of the layout", cfg),
+	), nil
 }
 
 func checkEngineURIs(entries []entry, section string) []Finding {

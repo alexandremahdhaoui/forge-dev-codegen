@@ -49,6 +49,8 @@ type Case struct {
 	Changed []Change
 	Modes   map[string]string
 	Editor  []Step
+
+	exitCodeWhenPrinted int
 }
 
 type File struct {
@@ -62,7 +64,9 @@ type Change struct {
 }
 
 func (c Case) Succeeds() bool {
-	return c.Exit == 0 && !c.Help
+	worked := c.Exit == 0 || c.Exit == c.exitCodeWhenPrinted && c.Stdout != ""
+
+	return worked && !c.Help
 }
 
 type declaredCase struct {
@@ -229,7 +233,7 @@ func (defaults Defaults) caseOf(name string, raw json.RawMessage, node *document
 		return Case{}, fmt.Errorf("run starts with %q, the commands are %s", words[0], commandsOf(tool))
 	}
 
-	c.Command = command.Name
+	c.Command, c.exitCodeWhenPrinted = command.Name, tool.ExitCodeWhenPrinted(command.Name)
 
 	if err := c.readWords(words[1:], tool.KeysOf(command), command.Arguments); err != nil {
 		return Case{}, err

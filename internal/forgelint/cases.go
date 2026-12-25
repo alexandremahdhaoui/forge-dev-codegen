@@ -35,6 +35,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/enginealias"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -79,13 +80,12 @@ func CheckCases(rootDir string) ([]Finding, error) {
 func checkCasesOf(rootDir string, sources []casesSource) ([]Finding, error) {
 	findings := []Finding{}
 
-	cells, err := filepath.Glob(filepath.Join(rootDir, goldenpath.DriverDirectory, "*", "forge-dev.yaml"))
-	if err != nil {
-		return nil, fmt.Errorf("listing the drivers of %q: %w", rootDir, err)
-	}
+	for _, place := range []string{goldenpath.CommandsOfRust, goldenpath.CommandsOfGo} {
+		if _, err := os.Stat(filepath.Join(rootDir, place)); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 
-	for _, cell := range cells {
-		tool, declared, err := commands.ReadCell(rootDir, filepath.Base(filepath.Dir(cell)))
+		tool, declared, err := commands.ReadCell(rootDir, place)
 		if err != nil {
 			return nil, err
 		}
@@ -482,6 +482,10 @@ func (c *coverage) checkError(place field, declared controllers.DeclaredError) {
 	}
 
 	constructor := "ControllerError::" + rustname.Snake(declared.Name)
+	if c.isGo() {
+		constructor = "New" + goname.Exported(declared.Name)
+	}
+
 	own := c.commandsWhere(func(entry cellmanifest.Command) bool { return entry.Preview == "" })
 	why := "Only a run that ends with this error shows that a command refuses."
 
@@ -508,9 +512,20 @@ func (c *coverage) checkError(place field, declared controllers.DeclaredError) {
 }
 
 func (c *coverage) controllerHolds(controller controllers.Controller, text string) bool {
-	source, err := os.ReadFile(filepath.Join(c.root, goldenpath.ControllerDirectory, controller.Snake+"_controller.rs"))
+	files := []string{filepath.Join(c.root, goldenpath.ControllerDirectory, controller.Snake+"_controller.rs")}
+	if c.isGo() {
+		files, _ = filepath.Glob(filepath.Join(c.root, "internal", "controller", goname.Word(controller.Name)+"controller", "*.go"))
+	}
 
-	return err == nil && strings.Contains(string(source), text)
+	return slices.ContainsFunc(files, func(file string) bool {
+		source, err := os.ReadFile(file)
+
+		return err == nil && strings.Contains(string(source), text)
+	})
+}
+
+func (c *coverage) isGo() bool {
+	return strings.HasPrefix(c.tool.Path, goldenpath.CommandsOfGo+"/")
 }
 
 func (c *coverage) provesParameter(o vectorcase.Case, key configgen.Key) bool {

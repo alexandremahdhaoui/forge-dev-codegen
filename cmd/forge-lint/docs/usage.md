@@ -30,6 +30,11 @@ A Rust crate has layers when its `Cargo.toml` declares the feature
 A repo counts as a Rust repo when it carries a `Cargo.toml` or a `crate` key
 under `factory`.
 
+A Go program of `hexagonal-go` has `go.mod` and `wiring.yaml`. Such a program
+needs a test stage with the engine `goldenpath-lint`, because this engine checks
+the layers of a Go program too. A program without the stage is flagged as
+`forge-lint-missing-goldenpath`.
+
 ## Reconcilers of a Go program are checked
 
 In a repo with a cell of `reconciler-go`, forge-lint checks the block
@@ -74,13 +79,13 @@ forge-lint refuses each setting that hides a forgotten state again:
 
 ## Every part of a tool has a case
 
-In a Rust repo with a command cell of `cli-rust-clap`, forge-lint compares
+In a repo with a command cell of `cli-rust-clap` or `cli-go`, forge-lint compares
 `cli.yaml` with `e2e/cases.yaml`. A part without a case is flagged as
 `forge-lint-case-missing`. No list of exceptions exists.
 
 | Part | Case that proves the part |
 |---|---|
-| command | a run with exit code 0 |
+| command | a successful run, that is a run with exit code 0, or a run that prints a text and ends with the code of `exitCodeWhenPrinted` |
 | parameter of a command | a successful run of this command with a value that differs from the default |
 | parameter of a command with `format: directory` or `program` | a successful run of this command with a file in this place, or with `{memoDir}` in the output and not in `run` |
 | line `configFile` with another default path | a successful run with this file |

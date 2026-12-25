@@ -98,6 +98,13 @@ type Declaration struct {
 	Loader      []configgen.Key
 
 	ports portkinds.CommandPorts
+	spec  spec
+}
+
+func (d Declaration) ExitCodeWhenPrinted(command string) int {
+	declared, _ := d.spec.commandNamed(command)
+
+	return declared.ExitCode
 }
 
 func (d Declaration) KeysOf(command cellmanifest.Command) []configgen.Key {
@@ -154,11 +161,10 @@ func Read(doc []byte, tool string, program controllers.Spec) (Declaration, error
 		return Declaration{}, err
 	}
 
-	return Declaration{Tool: d.tool, Keys: d.keys, Program: program, Source: doc, KeepsRecord: d.ports.KeepsRecord(), ports: d.ports}, nil
+	return Declaration{Tool: d.tool, Keys: d.keys, Program: program, Source: doc, KeepsRecord: d.ports.KeepsRecord(), ports: d.ports, spec: d.spec}, nil
 }
 
-func ReadCell(crateDir, driver string) (Declaration, bool, error) {
-	place := goldenpath.DriverDirectory + "/" + driver
+func ReadCell(crateDir, place string) (Declaration, bool, error) {
 	directory := filepath.Join(crateDir, place)
 
 	body, err := os.ReadFile(filepath.Join(directory, cellConfigFile))
@@ -185,7 +191,12 @@ func ReadCell(crateDir, driver string) (Declaration, bool, error) {
 		return Declaration{}, false, fmt.Errorf("reading the driver for commands: %s", fault)
 	}
 
-	program, err := controllers.Read(crateDir)
+	language := controllers.Rust
+	if place == goldenpath.CommandsOfGo {
+		language = controllers.Go
+	}
+
+	program, err := language.Read(crateDir)
 	if err != nil {
 		return Declaration{}, false, err
 	}
@@ -243,7 +254,7 @@ func commandsOfDrivers(crateDir string) ([]cellmanifest.Command, error) {
 func loaderOf(crateDir, tool string) ([]configgen.Key, error) {
 	doc, err := os.ReadFile(filepath.Join(crateDir, configgen.SpecFile))
 	if err != nil {
-		return nil, fmt.Errorf("reading the flags that wiring.yaml adds, generate the wiring with hexagonal-rust first: %w", err)
+		return nil, fmt.Errorf("reading the flags that wiring.yaml adds, generate the wiring with hexagonal-rust or hexagonal-go first: %w", err)
 	}
 
 	loader, err := configgen.FromOpenAPI(doc, tool)
