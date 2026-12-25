@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 
 	"example.org/desk/internal/types/desktypes"
+	"example.org/desk/internal/util/jsonvalues"
 )
 
 type portOfSystem struct{ program string }
@@ -48,14 +49,14 @@ func (port *portOfSystem) Lines(ctx context.Context, givenTitle string) (desktyp
 func readTypeLine(raw json.RawMessage) (desktypes.Line, error) {
 	var value desktypes.Line
 
-	fields, err := readObject(raw)
+	fields, err := jsonvalues.ReadObject(raw)
 	if err != nil {
 		return value, err
 	}
 
 	err = cmp.Or(
-		readField(fields, "line", false, readValue[int64]("integer"), &value.Line),
-		readField(fields, "text", false, readValue[string]("string"), &value.Text),
+		jsonvalues.ReadField(fields, "line", false, jsonvalues.ReadValue[int64]("integer"), &value.Line),
+		jsonvalues.ReadField(fields, "text", false, jsonvalues.ReadValue[string]("string"), &value.Text),
 	)
 
 	return value, err
@@ -64,13 +65,13 @@ func readTypeLine(raw json.RawMessage) (desktypes.Line, error) {
 func readTypeLines(raw json.RawMessage) (desktypes.Lines, error) {
 	var value desktypes.Lines
 
-	fields, err := readObject(raw)
+	fields, err := jsonvalues.ReadObject(raw)
 	if err != nil {
 		return value, err
 	}
 
 	err = cmp.Or(
-		readField(fields, "items", false, readList(readTypeLine), &value.Items),
+		jsonvalues.ReadField(fields, "items", false, jsonvalues.ReadList(readTypeLine), &value.Items),
 	)
 
 	return value, err
