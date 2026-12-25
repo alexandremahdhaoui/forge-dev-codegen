@@ -98,4 +98,11 @@ func TestTheConcreteFunctionsOfAnAdapterRunBehindTheirPort(t *testing.T) {
 			}
 		})
 	}
+
+	command := exec.Command(builtBinary(root, "paste"), "count", "sub", "--directory-facts-linux-root="+place)
+	command.Env = []string{"PATH=/usr/bin"}
+
+	if out, err := command.CombinedOutput(); err != nil || string(out) != filepath.Join(place, "sub")+" holds 2 entries\n" {
+		t.Errorf("a command needs no home directory when a flag names the directory of its adapter, got %q and %v", out, err)
+	}
 }

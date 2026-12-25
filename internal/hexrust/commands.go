@@ -484,10 +484,10 @@ func planSettings(p *plan, w *writer) error {
 
 	for _, key := range p.Keys {
 		text, _ := key.Default.(string)
-		named := configgen.Key{Type: configgen.TypeString, Default: text}.References()
-		used = append(used, named...)
+		ofAnAdapter := configgen.Key{Name: key.Key, Type: configgen.TypeString, Default: text}
+		used = append(used, ofAnAdapter.References()...)
 
-		for _, name := range configgen.Closure(keys, named) {
+		for _, name := range configgen.ClosureOfACommand(slices.Concat(keys, []configgen.Key{ofAnAdapter}), []string{key.Key}) {
 			for _, command := range key.Commands {
 				if !slices.Contains(readers[name], command) {
 					readers[name] = append(readers[name], command)
