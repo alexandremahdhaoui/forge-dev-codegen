@@ -50,6 +50,7 @@ type editor struct {
 	shown    []string
 	progress string
 	before   snapshot
+	deadline time.Time
 }
 
 func (p player) edit(r run, before snapshot, earlier []int) (finished, error) {
@@ -104,16 +105,26 @@ func (p player) edit(r run, before snapshot, earlier []int) (finished, error) {
 	return finished{state: command.ProcessState, stderr: stderr.Bytes()}, nil
 }
 
+func (e *editor) startTheTimeOfAStep() {
+	e.deadline = time.Now().Add(e.StepLimit)
+}
+
 func (e *editor) play(steps []vectorcase.Step) error {
+	e.startTheTimeOfAStep()
+
 	if err := e.greet(steps); err != nil {
 		return fmt.Errorf("  starting the editor: %w", err)
 	}
 
 	for i, step := range steps {
+		e.startTheTimeOfAStep()
+
 		if err := e.step(step); err != nil {
 			return fmt.Errorf("  step %d of editor, %s in %s: %w", i+1, step.Title(), step.File, err)
 		}
 	}
+
+	e.startTheTimeOfAStep()
 
 	err := e.ask("shutdown", nil, nil)
 	if err == nil {
@@ -206,13 +217,15 @@ func (e *editor) settle(step vectorcase.Step, earlier map[string]*report) error 
 		return err
 	}
 
-	for deadline := time.Now().Add(e.StepLimit); e.progress != "" || e.waitsForTheReportOf(step); {
-		m, err := e.next(deadline)
-		if errors.Is(err, errOverdue) {
-			break
-		}
+	for e.progress != "" || e.waitsForTheReportOf(step) {
+		m, err := e.next()
 
-		if err != nil {
+		switch {
+		case errors.Is(err, errOverdue) && e.progress != "":
+			return fmt.Errorf("the server still checks after %s", e.StepLimit)
+		case errors.Is(err, errOverdue):
+			return e.compare(step, earlier)
+		case err != nil:
 			return err
 		}
 
@@ -221,14 +234,14 @@ func (e *editor) settle(step vectorcase.Step, earlier map[string]*report) error 
 		}
 	}
 
-	if e.progress != "" {
-		return fmt.Errorf("the server still checks after %s", e.StepLimit)
-	}
-
 	if err := e.waitUntilTheServerReadEverything(step.File); err != nil {
 		return err
 	}
 
+	return e.compare(step, earlier)
+}
+
+func (e *editor) compare(step vectorcase.Step, earlier map[string]*report) error {
 	if differences := e.differences(step, earlier); len(differences) > 0 {
 		return errors.New(strings.Join(differences, "\n  "))
 	}
@@ -423,8 +436,8 @@ func (e *editor) choose(step vectorcase.Step) ([]string, error) {
 		return nil, err
 	}
 
-	for deadline := time.Now().Add(e.StepLimit); len(e.shown) == 0; {
-		m, err := e.next(deadline)
+	for len(e.shown) == 0 {
+		m, err := e.next()
 		if errors.Is(err, errOverdue) {
 			return nil, fmt.Errorf("the editor shows nothing within %s", e.StepLimit)
 		}

@@ -105,7 +105,7 @@ func messageOf(reader *bufio.Reader) (message, error) {
 	return m, nil
 }
 
-func (e *editor) next(deadline time.Time) (message, error) {
+func (e *editor) next() (message, error) {
 	select {
 	case got, isOpen := <-e.output:
 		if !isOpen {
@@ -113,7 +113,7 @@ func (e *editor) next(deadline time.Time) (message, error) {
 		}
 
 		return got.message, got.err
-	case <-time.After(time.Until(deadline)):
+	case <-time.After(time.Until(e.deadline)):
 		return message{}, errOverdue
 	}
 }
@@ -126,8 +126,8 @@ func (e *editor) ask(method string, params, into any) error {
 		return err
 	}
 
-	for deadline := time.Now().Add(e.StepLimit); ; {
-		m, err := e.next(deadline)
+	for {
+		m, err := e.next()
 
 		switch {
 		case errors.Is(err, errOverdue):
@@ -172,7 +172,7 @@ func (e *editor) send(m object) error {
 		return fmt.Errorf("writing the message for the server: %w", err)
 	}
 
-	if err := e.input.SetWriteDeadline(time.Now().Add(e.StepLimit)); err != nil {
+	if err := e.input.SetWriteDeadline(e.deadline); err != nil {
 		return fmt.Errorf("setting the time limit for the server: %w", err)
 	}
 
