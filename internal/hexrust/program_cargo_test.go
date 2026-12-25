@@ -167,6 +167,8 @@ func cargo(t *testing.T, root string, arguments ...string) (string, error) {
 }
 
 func TestTheProgramKeepsItsLayersAndPassesItsTestsAndClippy(t *testing.T) {
+	t.Parallel()
+
 	root := copyOfTheProgram(t)
 	generateInto(t, root, cellsOfTheProgram...)
 
@@ -242,6 +244,8 @@ func (s *server) ask(t *testing.T, line string) string {
 }
 
 func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
+	t.Parallel()
+
 	root := copyOfTheProgram(t)
 	generateInto(t, root, cellsOfTheProgram...)
 
@@ -351,6 +355,8 @@ func TestTheProgramEndsWithItsServersAndPrintsTheWholeCause(t *testing.T) {
 }
 
 func TestAProgramWithoutAServerNeedsNoAsyncRuntimeAndRefusesAnUnknownArgument(t *testing.T) {
+	t.Parallel()
+
 	root := copyOf(t, stores)
 
 	for path, content := range generateInto(t, root, "driver/idle") {
@@ -368,6 +374,8 @@ func TestAProgramWithoutAServerNeedsNoAsyncRuntimeAndRefusesAnUnknownArgument(t 
 }
 
 func TestAControllerFileThatDoesNotFitControllersYAMLFailsTheBuildByName(t *testing.T) {
+	t.Parallel()
+
 	const file = "src/controller/note_controller.rs"
 
 	root := copyOfTheProgram(t)

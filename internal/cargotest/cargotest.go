@@ -219,7 +219,7 @@ func (s *store) wait(t testing.TB, manifests, command string) (crateNeeds, error
 		}
 
 		if hasTurn(t.Name()) {
-			return s.everything(manifests)
+			return s.everything(manifests, command)
 		}
 
 		turn, err := s.turnFor(name)
@@ -247,7 +247,7 @@ func (s *store) wait(t testing.TB, manifests, command string) (crateNeeds, error
 			}
 		})
 
-		return s.everything(manifests)
+		return s.everything(manifests, command)
 	}
 }
 
