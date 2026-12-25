@@ -49,6 +49,19 @@ fn a_thousand_files_arrive_in_the_order_of_their_paths() {
 }
 
 #[test]
+fn each_document_of_a_file_brings_the_complete_text_of_the_file() {
+    let sandbox = sandbox::Sandbox::new();
+    let reads = reads(&sandbox);
+    let text = format!("# at home\n{PROFILE}---\n{}", PROFILE.replace("laptop", "phone"));
+    std::fs::write(sandbox.path("directory/devices.yaml"), &text).expect("writing a file");
+
+    let documents = reads.read_typed_documents_in_directory(every_file()).expect("reading the file");
+
+    let texts: Vec<&str> = documents.iter().map(|document| &*document.text).collect();
+    assert_eq!(texts, [text.as_str(), text.as_str()]);
+}
+
+#[test]
 fn every_wrong_file_of_a_thousand_is_named_in_one_refusal() {
     let sandbox = sandbox::Sandbox::new();
     let reads = reads(&sandbox);

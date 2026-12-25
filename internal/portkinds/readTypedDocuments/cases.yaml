@@ -69,6 +69,25 @@
     - takes:
         path: ../directory
       refuses: "\"../directory\" does not name a file below SANDBOX/directory"
+- name: a path may lead through a symlink and the names of the files stay below the directory
+  calls:
+    - given:
+        - "mkdir -p directory work/resources"
+        - "printf 'kind: Profile\\nmetadata:\\n  name: laptop\\nrefs: []\\n' > work/resources/laptop.yaml"
+        - "ln -s ../work directory/private"
+      takes:
+        path: private/resources
+      answers: "private/resources/laptop.yaml Profile(Profile { kind: \"Profile\", metadata: Metadata { labels: None, name: \"laptop\" }, refs: [] })"
+    - given:
+        - "ln -s ../work/resources directory/shared"
+      takes:
+        path: shared
+      answers: "shared/laptop.yaml Profile(Profile { kind: \"Profile\", metadata: Metadata { labels: None, name: \"laptop\" }, refs: [] })"
+    - given:
+        - "ln -s laptop.yaml work/resources/other.yaml"
+      takes:
+        path: shared
+      refuses: "SANDBOX/directory/shared/other.yaml is a symlink, and a file is needed there, move the symlink away and start the command again"
 - name: a missing directory and an empty directory answer an empty list
   calls:
     - takes:

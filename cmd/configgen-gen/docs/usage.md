@@ -23,6 +23,7 @@ Each property of the Spec schema becomes one typed key.
 | `type: string` with `x-secret: true` | a secret text with at least 8 characters, `minLength` can demand more |
 | `type: string` with the list `enum` | one of the listed values, the case of the letters from A to Z is ignored |
 | `type: array` with `type: string` below `items` | a list of texts |
+| `type: array` with `type: object` below `items` | a list of objects, only the config file can set the list |
 | `type: object` with `type: string` below `additionalProperties` | a map from text to text |
 | `type: string` with `format: config-file` | the path of the config file |
 
@@ -119,6 +120,47 @@ labels:
 `--tags=` and `DEMO_TAGS=` both give an empty list. The same rule holds for a
 map. An empty entry beside another entry is refused. An entry that contains a
 comma needs the flag or the config file.
+
+## Lists of objects
+
+```yaml
+configFile:
+  type: string
+  format: config-file
+  default: ""
+repositories:
+  type: array
+  items:
+    type: object
+    required:
+      - address
+      - namespace
+    properties:
+      address:
+        type: string
+      namespace:
+        type: string
+  default: []
+```
+
+Only the config file can set a list of objects, so the spec also needs a key with
+`format: config-file`. The list has no flag and no environment variable.
+
+```yaml
+repositories:
+  - namespace: team
+    address: git@github.com:team/setup.git
+  - namespace: private
+    address: git@github.com:ada/setup.git
+```
+
+The list keeps the order of the file. Each property is a text and must be in
+`required`. The only possible default is `[]`. An unknown key, a missing key and a
+key without a value are refused with their line.
+
+```
+reading config file "/home/ada/demo.yaml": line 4 column 5: unknown field `adress`, expected `address` or `namespace`
+```
 
 ## A default that names another key
 

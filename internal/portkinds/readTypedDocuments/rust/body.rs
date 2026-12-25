@@ -41,16 +41,17 @@ pub fn read<T: FromNode>(
     request: &ReadTypedDocuments,
 ) -> Result<Vec<TypedDocument<T>>, Cause> {
     let first = Path::new(&request.path);
-    if !request.path.is_empty() {
-        Place::new(directory, first)?;
-    }
+    let root = match request.path.as_str() {
+        "" => directory.to_path_buf(),
+        _ => Place::new(directory, first)?.path(),
+    };
     let mut wrong = Vec::new();
     let mut names = Vec::new();
     let mut saved = Vec::new();
-    for path in yaml_files_below(directory, first)? {
-        match document_of(&Place::new(directory, &path)?)? {
+    for path in yaml_files_below(&root)? {
+        match document_of(&Place::new(&root, &path)?)? {
             Ok(document) => {
-                names.push(name_of(directory, &path)?);
+                names.push(name_of(directory, &first.join(&path))?);
                 saved.push(document);
             }
             Err(finding) => wrong.push(finding),
@@ -61,10 +62,12 @@ pub fn read<T: FromNode>(
     let mut wrong = Vec::new();
     let mut typed = Vec::new();
     for (path, saved) in names.into_iter().zip(saved) {
+        let text: Arc<str> = Arc::from(saved.text.as_str());
         for node in yaml::parse(&saved.text).documents {
             match T::from_node(&node) {
                 Ok(document) => typed.push(TypedDocument {
                     path: path.clone(),
+                    text: Arc::clone(&text),
                     document,
                 }),
                 Err(value) => wrong.push(Finding::error(&saved.path, value.place, "wrong-type", value.message)),
@@ -75,15 +78,15 @@ pub fn read<T: FromNode>(
     Ok(typed)
 }
 
-fn yaml_files_below(root: &Path, first: &Path) -> Result<Vec<PathBuf>, Cause> {
+fn yaml_files_below(root: &Path) -> Result<Vec<PathBuf>, Cause> {
     let mut found = Vec::new();
-    let mut directories = vec![first.to_path_buf()];
+    let mut directories = vec![PathBuf::new()];
     while let Some(directory) = directories.pop() {
         let listed: PathBuf = root.iter().chain(directory.iter()).collect();
         let failed = |error: std::io::Error| Cause::of(format!("listing the directory {}", quoted_path(&listed)), error);
         @step "list {}", quoted_path(&listed)
         let entries = match std::fs::read_dir(&listed) {
-            Err(error) if error.kind() == ErrorKind::NotFound && directory == first => return Ok(found),
+            Err(error) if error.kind() == ErrorKind::NotFound && listed == root => return Ok(found),
             Err(error) if error.kind() == ErrorKind::NotFound => return Err(disappeared(&quoted_path(&listed))),
             entries => entries.map_err(failed)?,
         };
