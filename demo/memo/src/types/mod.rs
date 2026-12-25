@@ -22,6 +22,7 @@
 )]
 
 pub mod zz_generated_draft;
+pub mod zz_generated_injection;
 pub mod zz_generated_memo;
 pub mod zz_generated_mood;
 pub mod zz_generated_run;
@@ -30,6 +31,8 @@ pub mod zz_generated_title;
 pub mod zz_generated_write_ports;
 
 pub use zz_generated_draft as draft;
+
+pub use zz_generated_injection as injection;
 
 pub use zz_generated_memo as memo;
 

@@ -310,7 +310,8 @@ func TestTheExampleNamesTheServerTheModesAndACommandThatReallyRefuses(t *testing
 		"a command that reads the store of the server": {
 			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},
 			"parameter title of the command show",
-			`    The command show also reads MemoStore of the server, and these flags choose and fill it:
+			`    The command show also reads MemoStore of the server, and the wiring adds these flags to the command:
+      --inject-errors: Whether a test can make a port fail, only a test environment sets true
       --memo-memory-capacity: How many memo rows the memory store holds before it refuses a new one
       --memo-sqlite-path: `,
 		},

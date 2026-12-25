@@ -13,6 +13,8 @@
 # limitations under the License.
 
 binary: memo
+injectErrors:
+  default: false
 ports:
   MemoStore:
     default: memo_sqlite

@@ -122,6 +122,8 @@ func (w *writer) addClient(port cellmanifest.Port) error {
 		return err
 	}
 
+	w.injectInto(v.injected(port.Module))
+
 	return w.render(clientTemplates, "port", portModule, "client_port", v)
 }
 
@@ -164,6 +166,7 @@ func (w *writer) addLogin(clients []cellmanifest.Port) error {
 	}
 
 	w.adapt(adapters...)
+	w.injectInto(injectedKind(port))
 
 	if err := w.add("types", "subject", crateports.SubjectSource(header)); err != nil {
 		return err

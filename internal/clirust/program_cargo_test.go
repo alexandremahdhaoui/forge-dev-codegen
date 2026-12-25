@@ -18,6 +18,7 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -125,6 +126,7 @@ type memo struct {
 	binary string
 	home   string
 	env    []string
+	stderr io.Writer
 }
 
 func buildMemo(t *testing.T) memo {
@@ -230,6 +232,9 @@ func (m memo) serve(t *testing.T) string {
 
 	cmd := m.command("serve", "--rest-addr", "127.0.0.1:0")
 	cmd.Stderr = os.Stderr
+	if m.stderr != nil {
+		cmd.Stderr = m.stderr
+	}
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -521,7 +526,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 
 		write(t, m.home, ".config/memo/config.yaml", "memo_store: disk\n")
 
-		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `the entries are apiToken, driverRest, healthAddr, memoDir, memoMemoryCapacity, memoSqlitePath, memoStore, mood, restAddr, `) {
+		if got := m.run(t, "", "show"); got.code != 1 || !strings.Contains(got.err, `the entries are apiToken, driverRest, healthAddr, injectErrors, memoDir, memoMemoryCapacity, memoSqlitePath, memoStore, mood, restAddr, `) {
 			t.Errorf("the other spelling gives %+v", got)
 		}
 	})

@@ -309,10 +309,10 @@ func TestARunTakesEveryFlagOfTheGeneratedLoader(t *testing.T) {
 		"--memo-sqlite-path={homeDir}/server.db": "",
 		"--memo-store=memo_memory":               "",
 		"--memo-memory-capacity=3":               "",
-		"--driver-rest=false":                    `run holds "--driver-rest=false", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
+		"--driver-rest=false":                    `run holds "--driver-rest=false", the flags of the command show are --config-file, --home-dir, --inject-errors, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
 		"friday":                                 "",
-		"--title=today":                          `run holds "--title=today", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
-		"-x":                                     `run holds "-x", the flags of the command show are --config-file, --home-dir, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
+		"--title=today":                          `run holds "--title=today", the flags of the command show are --config-file, --home-dir, --inject-errors, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
+		"-x":                                     `run holds "-x", the flags of the command show are --config-file, --home-dir, --inject-errors, --memo-dir, --memo-memory-capacity, --memo-sqlite-path, --memo-store, --state-dir, its arguments are title`,
 	} {
 		_, err := vectorcase.Read([]byte("a:\n"+runOf("show, \""+flag+"\"")+fails), tool)
 		if (want == "" && err != nil) || (want != "" && (err == nil || !strings.HasSuffix(err.Error(), want))) {
