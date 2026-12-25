@@ -37,11 +37,12 @@ if [ -z "$CARGO_PRIMARY_PACKAGE" ] && [ -n "$OUT_DIR" ]; then
     exec "$@" --remap-path-prefix "${OUT_DIR%/build/*}=/build"
 fi
 if [ -n "$CARGO_PRIMARY_PACKAGE" ]; then
-    before=
+    before= area=
     for word in "$@"; do
-        [ "$before" = --out-dir ] && printf '%s\n' "$@" | grep -oE '[^/=]+-[0-9a-f]{16}\.(rlib|rmeta|so)$' >> "${word%/*}/` + librariesOfTheCrate + `"
+        [ "$before" = --out-dir ] && area=${word%/build/*}
         before=$word
     done
+    [ -n "$area" ] && printf '%s\n' "$@" | grep -oE '[^/=]+-[0-9a-f]{16}\.(rlib|rmeta|so)$' >> "$(sed -E 's#/(deps|examples)$##' <<< "$area")/` + librariesOfTheCrate + `"
 fi
 exec "$@"
 `

@@ -331,7 +331,7 @@ func (s *store) take(root, place, name string) error {
 			}
 		}
 
-		needs, _, err := s.needsOf(name)
+		needs, isKnown, err := s.needsOf(name)
 		if err != nil {
 			return err
 		}
@@ -341,8 +341,8 @@ func (s *store) take(root, place, name string) error {
 			return err
 		}
 
-		if holdEach(stored, used) {
-			needs.Units = needs.with(used)
+		if isKnown || holdEach(stored, used) {
+			needs.Units = needs.with(onlyHeld(stored, used))
 		}
 
 		needs.Lock = string(versions)
@@ -359,6 +359,16 @@ func (s *store) take(root, place, name string) error {
 			os.Rename(unfinished, filepath.Join(s.directory, "needs", name)),
 		)
 	})
+}
+
+func onlyHeld(stored map[string]bool, units map[string][]string) map[string][]string {
+	held := map[string][]string{}
+
+	for area, names := range units {
+		held[area] = slices.DeleteFunc(slices.Clone(names), func(name string) bool { return !stored[name] })
+	}
+
+	return held
 }
 
 func holdEach(stored map[string]bool, units map[string][]string) bool {

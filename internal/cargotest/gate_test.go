@@ -209,8 +209,8 @@ func TestTheCompilerWrapperNotesTheLibrariesOfTheTestedCrateAlsoWhenTheCompilerF
 		t.Fatal(err)
 	}
 
-	compile := func(primary, library string) {
-		command := exec.Command(wrapper, "bash", "-c", "exit 7", "rustc", "--out-dir", filepath.Join(area, "deps"),
+	compile := func(primary, place, library string) {
+		command := exec.Command(wrapper, "bash", "-c", "exit 7", "rustc", "--out-dir", filepath.Join(area, place),
 			"--extern", "near="+filepath.Join(area, "deps", library), "--extern", "proc_macro", "-L", "dependency="+filepath.Join(area, "deps"))
 		command.Env = []string{"PATH=" + os.Getenv("PATH"), "CARGO_PRIMARY_PACKAGE=" + primary}
 
@@ -219,12 +219,13 @@ func TestTheCompilerWrapperNotesTheLibrariesOfTheTestedCrateAlsoWhenTheCompilerF
 		}
 	}
 
-	compile("1", "libnear-0000000000000001.rmeta")
-	compile("1", "libmacros-0000000000000002.so")
-	compile("", "liblost-0000000000000003.rlib")
+	compile("1", "deps", "libnear-0000000000000001.rmeta")
+	compile("1", "examples", "libmacros-0000000000000002.so")
+	compile("1", "build/sample-0000000000000009", "libcc-0000000000000004.rlib")
+	compile("", "deps", "liblost-0000000000000003.rlib")
 
 	noted, err := os.ReadFile(filepath.Join(area, librariesOfTheCrate))
-	if want := "libnear-0000000000000001.rmeta\nlibmacros-0000000000000002.so\n"; err != nil || string(noted) != want {
+	if want := "libnear-0000000000000001.rmeta\nlibmacros-0000000000000002.so\nlibcc-0000000000000004.rlib\n"; err != nil || string(noted) != want {
 		t.Fatalf("the wrapper notes %q, want %q: %v", noted, want, err)
 	}
 }
