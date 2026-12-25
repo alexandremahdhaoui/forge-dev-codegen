@@ -1,0 +1,103 @@
+# Copyright 2026 Alexandre Mahdhaoui
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+parameters:
+  engine:
+    type: string
+    format: program
+    description: Program of the engine
+  importance:
+    type: integer
+    default: 1
+    description: Importance of the note
+  labels:
+    type: object
+    additionalProperties:
+      type: string
+    default: {}
+    description: Names with a value
+  mood:
+    type: string
+    enum:
+      - calm
+      - very-loud
+    default: calm
+    description: Way to write the text
+  pin:
+    type: string
+    x-secret: true
+    description: Secret number of the note
+  remindAfter:
+    type: string
+    format: duration
+    default: 90s
+    description: Time until the reminder
+  tags:
+    type: array
+    items:
+      type: string
+    default: []
+    description: Words that help to find the note
+  text:
+    type: string
+    default: ""
+    description: Text of the note
+  title:
+    type: string
+    description: Title of the note
+commands:
+  ask:
+    description: Ask the tool show of an engine for a note
+    parameters:
+      - engine
+    arguments:
+      - title
+    calls: Mail.ask
+    print: "{text}"
+  lines:
+    description: Print each line of a note
+    arguments:
+      - title
+    calls: Note.lines
+    print: "{line}: {text}"
+    exitCodeWhenPrinted: 3
+    tool: true
+  open:
+    description: Open a note in the editor
+    arguments:
+      - title
+    calls: Note.open
+  preview:
+    description: Print the changes of write and change nothing
+    preview: write
+  show:
+    description: Print the facts of a note
+    arguments:
+      - title
+    calls: Note.show
+    print: "{title} is {mood} with {importance}"
+    tool: true
+  write:
+    description: Write a note
+    parameters:
+      - importance
+      - labels
+      - mood
+      - pin
+      - remindAfter
+      - tags
+      - text
+    arguments:
+      - title
+    calls: Note.write

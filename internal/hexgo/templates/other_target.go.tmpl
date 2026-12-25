@@ -1,0 +1,14 @@
+{{ .Header }}
+
+//go:build !{{ .Adapter.Target }}
+
+package {{ .Package }}
+
+import (
+	"context"
+	"errors"
+)
+
+func New{{ .Adapter.Exported }}(context.Context, {{ .Adapter.Exported }}Config) ({{ .Port }}, error) {
+	return nil, errors.New("the adapter {{ .Adapter.Name }} of {{ .Port }} runs only on {{ .Adapter.Target }}")
+}

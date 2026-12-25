@@ -1,0 +1,42 @@
+{{ .Header }}
+
+package clidriver
+
+type Program struct {
+	Name     string
+	Version  string
+	About    string
+	Flags    []Flag
+	Commands []Command
+}
+
+type Command struct {
+	Name      string
+	About     string
+	Asks      bool
+	Arguments []Argument
+	Flags     []Flag
+}
+
+type Argument struct {
+	Name       string
+	Value      string
+	IsRequired bool
+	Repeats    bool
+	IsSecret   bool
+	Help       string
+}
+
+type Flag struct {
+	Name     string
+	Value    string
+	IsSwitch bool
+	IsSecret bool
+	Help     string
+}
+
+type Invocation struct {
+	Command   string
+	Arguments []string
+	IsForced  bool
+}

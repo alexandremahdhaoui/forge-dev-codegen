@@ -32,6 +32,7 @@ it fills, then the library that fills it.
 
 | Engine | Cell | Library |
 |---|---|---|
+| cli-go | cli x go | the standard library, and the MCP Go SDK for the tools of agents |
 | cli-go-cobra | cli x go | github.com/spf13/cobra |
 | cli-rust-clap | cli x rust | clap, thiserror |
 | cli-python-typer | cli x python | typer |
@@ -39,6 +40,7 @@ it fills, then the library that fills it.
 | rest-rust-axum | rest-api x rust | axum |
 | rest-python-fastapi | rest-api x python | fastapi |
 | rest-typescript-fastify | rest-api x typescript | fastify |
+| hexagonal-go | hexagonal x go | the standard library, golang.org/x/sys for files |
 | hexagonal-rust | hexagonal x rust | thiserror, mockall, rusqlite for a store |
 | rest-rust | rest x rust | axum for a driver, reqwest for a client |
 | grpc-rust-tonic | grpc x rust | tonic, prost, protox |
@@ -56,6 +58,9 @@ libraries to one behavior.
 `demo/memo` consumes cli-rust-clap, rest-rust, hexagonal-rust and
 vectors-rust. The stage `demo-memo-e2e` runs its end to end cases inside
 bubblewrap, so this stage needs the program `bwrap`.
+
+`demo/desk` consumes cli-go and hexagonal-go. A person and an agent call the
+same commands of this Go program.
 
 `demo/tui-rust` consumes tui-rust and hexagonal-rust. The stage `demo-tui-rust`
 runs the driver inside a terminal of the program `script` of util-linux.

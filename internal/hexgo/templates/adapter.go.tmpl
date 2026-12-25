@@ -1,0 +1,44 @@
+{{ .Header }}
+{{- $adapter := .Adapter }}{{ $port := .Port }}
+{{ if .Adapter.Target }}
+//go:build {{ .Adapter.Target }}
+{{ end }}
+package {{ .Package }}
+
+import (
+	"context"
+	"fmt"
+{{- if .ReadsTypes }}
+
+	{{ quote .Types }}
+{{- end }}
+)
+
+type portOf{{ .Adapter.Exported }} struct{ adapter *{{ .Adapter.Name }} }
+
+func New{{ .Adapter.Exported }}(ctx context.Context, config {{ .Adapter.Exported }}Config) ({{ .Port }}, error) {
+	adapter, err := open{{ .Adapter.Exported }}(ctx, config)
+	if err != nil {
+		return nil, fmt.Errorf("opening the adapter {{ .Adapter.Name }} of {{ .Port }}: %w", err)
+	}
+
+	return &portOf{{ .Adapter.Exported }}{adapter: adapter}, nil
+}
+{{ range .Methods }}
+func (p *portOf{{ $adapter.Exported }}) {{ .Signature }} {
+{{- if .Answer }}
+	answer, err := {{ .Call $adapter.Name }}
+	if err != nil {
+		return answer, fmt.Errorf("calling {{ .Declared }} of {{ $port }}: %w", err)
+	}
+
+	return answer, nil
+{{- else }}
+	if err := {{ .Call $adapter.Name }}; err != nil {
+		return fmt.Errorf("calling {{ .Declared }} of {{ $port }}: %w", err)
+	}
+
+	return nil
+{{- end }}
+}
+{{ end }}

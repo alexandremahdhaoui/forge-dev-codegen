@@ -33,10 +33,10 @@ var accessesOfAFile = []string{
 }
 
 var packagesOfTheGenerators = []string{
-	"cmd/authz-gen", "cmd/chart-gen", "cmd/cli-rust-clap", "cmd/grpc-rust-tonic", "cmd/hexagonal-rust",
+	"cmd/authz-gen", "cmd/chart-gen", "cmd/cli-go", "cmd/cli-rust-clap", "cmd/grpc-rust-tonic", "cmd/hexagonal-go", "cmd/hexagonal-rust",
 	"cmd/lsp-rust", "cmd/reconciler-go", "cmd/rest-rust", "cmd/tui-rust", "cmd/udp-rust", "cmd/vectors-rust",
-	"internal/authzgen", "internal/chartgen", "internal/clippylist", "internal/clirust", "internal/commands", "internal/configgen",
-	"internal/controllers", "internal/grpcrust", "internal/hexrust", "internal/labelkeys", "internal/lsprust",
+	"internal/authzgen", "internal/chartgen", "internal/cligo", "internal/clippylist", "internal/clirust", "internal/commands", "internal/configgen",
+	"internal/controllers", "internal/gomodule", "internal/grpcrust", "internal/hexgo", "internal/hexrust", "internal/labelkeys", "internal/lsprust",
 	"internal/portkinds", "internal/reconcilergo", "internal/restrust", "internal/restspec", "internal/spectext", "internal/surface", "internal/tuirust",
 	"internal/udprust", "internal/vectorcase", "internal/vectorsrust", "internal/wire", "pkg/cellmanifest",
 }
@@ -46,8 +46,10 @@ var knownAccesses = map[string]int{
 	"internal/commands/declaration.go: ReadCell: os.ReadFile":            2,
 	"internal/commands/declaration.go: commandsOfDrivers: filepath.Glob": 1,
 	"internal/commands/declaration.go: loaderOf: os.ReadFile":            1,
-	"internal/controllers/controllers.go: Read: os.ReadFile":             1,
 	"internal/controllers/controllers.go: RootOf: os.Stat":               1,
+	"internal/controllers/language.go: Read: os.ReadFile":                1,
+	"internal/gomodule/gomodule.go: linesOf: os.ReadFile":                1,
+	"internal/hexgo/concrete.go: fault: os.ReadFile":                     1,
 	"internal/hexrust/cells.go: missing: os.Stat":                        1,
 	"internal/hexrust/concrete_functions.go: faults: os.ReadFile":        1,
 	"internal/hexrust/emit.go: modulesOf: os.ReadDir":                    1,
@@ -55,7 +57,6 @@ var knownAccesses = map[string]int{
 	"internal/reconcilergo/cells.go: cellsOf: filepath.Glob":             1,
 	"internal/reconcilergo/cells.go: readCell: os.ReadFile":              2,
 	"internal/reconcilergo/program.go: definitionFiles: filepath.Glob":   1,
-	"internal/reconcilergo/program.go: moduleOf: os.ReadFile":            1,
 	"internal/reconcilergo/program.go: ownKinds: os.ReadFile":            1,
 	"internal/vectorsrust/cases.go: checkCargoExample: os.ReadFile":      1,
 	"internal/vectorsrust/cases.go: checkPathOfTheCases: os.ReadFile":    1,

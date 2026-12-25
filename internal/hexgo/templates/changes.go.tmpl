@@ -1,0 +1,94 @@
+{{ .Header }}
+
+package changescontroller
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	{{ quote .Run }}
+	{{ quote .RunTypes }}
+)
+
+const (
+	nothingChanged = "Nothing changed"
+	notComplete    = "The run is not complete"
+)
+
+type Error struct {
+	Result string
+	Kept   []string
+	Cause  error
+}
+
+type State interface {
+	Warning(ctx context.Context) string
+	Recover(ctx context.Context) (runtypes.RunReport, error)
+	Release()
+}
+
+type Changes[Input any] interface {
+	Check(ctx context.Context, input Input) (Checked, error)
+}
+
+type Checked interface {
+	Show() []runtypes.ShownChange
+	Perform(ctx context.Context) (runtypes.RunReport, error)
+}
+
+type state struct{ run runadapter.Run }
+
+type checked struct{ run runadapter.CheckedRun }
+
+func (e *Error) Error() string { return fmt.Sprintf("%s: %v", e.Result, e.Cause) }
+
+func (e *Error) Unwrap() error { return e.Cause }
+
+func Refused(cause error) error { return &Error{Result: nothingChanged, Cause: cause} }
+
+func NewState(run runadapter.Run) State { return &state{run: run} }
+
+func Check(ctx context.Context, run runadapter.Run, changes []runtypes.Change) (Checked, error) {
+	list, err := run.Check(ctx, changes)
+	if err != nil {
+		return nil, explained(err)
+	}
+
+	return &checked{run: list}, nil
+}
+
+func (s *state) Warning(ctx context.Context) string { return s.run.Warning(ctx) }
+
+func (s *state) Release() { s.run.Release() }
+
+func (s *state) Recover(ctx context.Context) (runtypes.RunReport, error) {
+	report, err := s.run.Recover(ctx)
+
+	return report, explained(err)
+}
+
+func (c *checked) Show() []runtypes.ShownChange { return c.run.Show() }
+
+func (c *checked) Perform(ctx context.Context) (runtypes.RunReport, error) {
+	report, err := c.run.Perform(ctx)
+
+	return report, explained(err)
+}
+
+func explained(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	var failed *runadapter.RunError
+	if errors.As(err, &failed) && failed.IsUnfinished {
+		return &Error{Result: notComplete, Cause: err}
+	}
+
+	if failed != nil {
+		return &Error{Result: nothingChanged, Kept: failed.Report.Kept, Cause: err}
+	}
+
+	return Refused(err)
+}

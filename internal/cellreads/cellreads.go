@@ -19,12 +19,16 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cligo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexgo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/reconcilergo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -80,6 +84,28 @@ func OfRoot(srcDir string, cells []string) ([]string, error) {
 
 	for _, directory := range hexrust.DirectoriesOfConcreteFunctions(&spec) {
 		files = append(files, filepath.Join(srcDir, directory))
+	}
+
+	return existing(srcDir, files...)
+}
+
+func OfGoCommands(srcDir string) ([]string, error) {
+	root := strings.TrimSuffix(filepath.Clean(srcDir), filepath.FromSlash("/"+cligo.Place))
+
+	return existing(srcDir, filepath.Join(root, gomodule.File), filepath.Join(root, controllers.File))
+}
+
+func OfGoRoot(srcDir string) ([]string, error) {
+	spec, err := controllers.Go.Read(srcDir)
+	if err != nil {
+		return nil, fmt.Errorf("listing the files of concrete functions: %w", err)
+	}
+
+	files := []string{gomodule.File, controllers.File, cligo.Place + "/" + cellmanifest.FileName}
+	files = append(files, hexgo.FilesOfConcreteFunctions(&spec)...)
+
+	for i := range files {
+		files[i] = filepath.Join(srcDir, filepath.FromSlash(files[i]))
 	}
 
 	return existing(srcDir, files...)

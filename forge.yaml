@@ -80,6 +80,24 @@ build:
     dest: ./build/bin
     engine: forge://go-build
 
+  - name: gen-cli-go
+    src: ./cmd/cli-go
+    engine: forge://forge-dev
+
+  - name: cli-go
+    src: ./cmd/cli-go
+    dest: ./build/bin
+    engine: forge://go-build
+
+  - name: gen-hexagonal-go
+    src: ./cmd/hexagonal-go
+    engine: forge://forge-dev
+
+  - name: hexagonal-go
+    src: ./cmd/hexagonal-go
+    dest: ./build/bin
+    engine: forge://go-build
+
   - name: gen-hexagonal-rust
     src: ./cmd/hexagonal-rust
     engine: forge://forge-dev
@@ -406,6 +424,14 @@ build:
         - "--target-dir"
         - "demo/memo/target"
         - "--bins"
+
+  - name: gen-demo-desk-cli
+    src: ./demo/desk/internal/driver/clidriver
+    engine: forge://forge-dev
+
+  - name: gen-demo-desk
+    src: ./demo/desk
+    engine: forge://forge-dev
 
   - name: gen-demo-parking-controller
     src: ./demo/parking/internal/controller/parkingcontroller

@@ -1,0 +1,78 @@
+{{ .Header }}
+{{ $prints := false }}{{ range .Commands }}{{ if .Line }}{{ $prints = true }}{{ end }}{{ end }}
+package clidriver
+{{ if .Commands }}
+import (
+	"context"
+	"fmt"
+{{ range .Imports }}
+	{{ quote . }}
+{{- end }}
+{{- if .Changes }}
+	{{ quote (printf "%s/internal/controller/changescontroller" .Module) }}
+{{- end }}
+{{- if .ReadsTypes }}
+	{{ quote (printf "%s/internal/types/%s" .Module .Types) }}
+{{- end }}
+)
+{{ end }}
+{{- $view := . }}
+{{- range .Commands }}
+type {{ .Pascal }}Driver struct {
+	controller {{ .Package }}.Controller
+{{- if $view.Changes }}
+	state      changescontroller.State
+{{- end }}
+	screen     *Screen
+}
+
+func New{{ .Pascal }}Driver(controller {{ .Package }}.Controller, {{ if $view.Changes }}state changescontroller.State, {{ end }}screen *Screen) *{{ .Pascal }}Driver {
+	return &{{ .Pascal }}Driver{controller: controller, {{ if $view.Changes }}state: state, {{ end }}screen: screen}
+}
+
+func (d *{{ .Pascal }}Driver) Run(ctx context.Context, {{ if .Input }}input {{ .Input }}{{ else }}_ struct{}{{ end }}) (int, error) {
+{{- if $view.Changes }}
+	d.screen.warn(d.state.Warning(ctx))
+{{ end }}
+	{{ if .Line }}answer, err := {{ else }}err := {{ end }}d.controller.{{ .Method }}(ctx{{ if .Input }}, input{{ end }})
+	if err != nil {
+		return 1, d.screen.explain(fmt.Errorf("running {{ .Name }}: %w", err))
+	}
+{{ if .IsList }}
+	lines := ""
+	for _, item := range answer {
+		lines += fmt.Sprintf({{ quote (printf "%s\n" .Line) }}{{ range .Values }}, item.{{ . }}{{ end }})
+	}
+
+	if err := d.screen.print(lines); err != nil {
+		return 1, err
+	}
+{{- if .ExitCode }}
+
+	if len(answer) > 0 {
+		return {{ .ExitCode }}, nil
+	}
+{{- end }}
+{{ else if .Line }}
+	if err := d.screen.print(fmt.Sprintf({{ quote .Line }}{{ range .Values }}, answer.{{ . }}{{ end }})); err != nil {
+		return 1, err
+	}
+{{ end }}
+	return 0, nil
+}
+{{ if .IsTool }}
+func (d *{{ .Pascal }}Driver) Answer(ctx context.Context, {{ if .Input }}input {{ .Input }}{{ else }}_ struct{}{{ end }}) (any, error) {
+	{{ if .Conversion }}answer, err := {{ else }}err := {{ end }}d.controller.{{ .Method }}(ctx{{ if .Input }}, input{{ end }})
+	if err != nil {
+		return nil, d.screen.explain(fmt.Errorf("running {{ .Name }}: %w", err))
+	}
+{{ if .IsList }}
+	return d.screen.answer(map[string]any{"items": {{ .Conversion }}})
+{{- else if .Conversion }}
+	return d.screen.answer({{ .Conversion }})
+{{- else }}
+	return map[string]any{}, nil
+{{- end }}
+}
+{{ end }}
+{{- end }}
