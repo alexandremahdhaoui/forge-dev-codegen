@@ -375,6 +375,15 @@ func TestAStepSaysWhyItFails(t *testing.T) {
 
 func portIn(address string) string { return address[strings.LastIndex(address, ":")+1:] }
 
+func TestAnAddressMayStartWithItsScheme(t *testing.T) {
+	s, _, env := storyStage(t, oneStep("call: getNote\ninput:\n  id: a\nexpect:\n  status: 404"))
+	env["NOTES_ADDR"] = "http://" + env["NOTES_ADDR"]
+
+	if got := playedStory(t, s, env); got != "" {
+		t.Fatalf("the story fails\n%s", got)
+	}
+}
+
 func TestAServerThatIsGoneFailsTheStep(t *testing.T) {
 	s, _, _ := storyStage(t, oneStep("call: getNote\ninput:\n  id: a\nexpect:\n  status: 404"))
 
@@ -469,7 +478,7 @@ func TestAnExplanationOfAStoryShowsEachStepAndItsCommands(t *testing.T) {
 
 	for _, want := range []string{
 		"\n1. call createNote, line 3\n   sends POST /notes to {NOTES_ADDR}, the document is api/notes.yaml\n     body {\"text\":\"bread\"}\n   stops after 2s\n   expects the status 201\n   expects \"<uuid:note>\" in body.id\n",
-		"   by hand:\n     curl -i -X POST -H 'Content-Type: application/json' -d '{\"text\":\"bread\"}' http://\"$NOTES_ADDR\"/notes\n",
+		"   by hand:\n     curl -i -X POST -H 'Content-Type: application/json' -d '{\"text\":\"bread\"}' http://\"${NOTES_ADDR#http://}\"/notes\n",
 		"   sends GET /notes/{note} to {NOTES_ADDR}",
 		"     header x-reader is ann\n",
 		"3. call getNote, line 22\n   repeats the step for 5s with a pause of 10ms until the result is right\n",
@@ -481,7 +490,7 @@ func TestAnExplanationOfAStoryShowsEachStepAndItsCommands(t *testing.T) {
 		}
 	}
 
-	script := "set -e\nNOTES_ADDR=" + env["NOTES_ADDR"] + "\nnote=a%20b\nsize=5\nreads=4\n"
+	script := "set -e\nNOTES_ADDR=http://" + env["NOTES_ADDR"] + "\nnote=a%20b\nsize=5\nreads=4\n"
 	for line := range strings.Lines(explained) {
 		if command := strings.TrimSpace(line); strings.HasPrefix(command, "curl ") {
 			script += command + " -s\n"

@@ -153,7 +153,9 @@ func (e *explanation) curl(r request, server string) string {
 		words = append(words, "-H", e.withValues(one.name+": "+one.value, quotedWord))
 	}
 
-	return strings.Join(append(words, e.withValues(e.readable(r.address("{"+server+"}")), quotedWord)), " ")
+	address := e.withValues(e.readable(r.address("{"+server+"}")), quotedWord)
+
+	return strings.Join(append(words, strings.Replace(address, "$"+server, "${"+server+"#"+schemeWithoutEncryption+"}", 1)), " ")
 }
 
 func (e *explanation) readable(address string) string {

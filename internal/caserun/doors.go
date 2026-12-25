@@ -119,13 +119,13 @@ func lead(listener net.Listener, network, address string) {
 		}
 
 		go func() {
-			defer from.Close()
+			defer func() { _ = from.Close() }()
 
 			to, err := net.Dial(network, address)
 			if err != nil {
 				return
 			}
-			defer to.Close()
+			defer func() { _ = to.Close() }()
 
 			var both sync.WaitGroup
 

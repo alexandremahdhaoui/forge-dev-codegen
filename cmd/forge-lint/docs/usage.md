@@ -133,6 +133,38 @@ the path of the cases and the defaults from this stage. Two stages of
 text of `vectors-rust` is the other way. Another stage or a missing stage is
 flagged as `forge-lint-cases-outside-of-the-sandbox`.
 
+A story is a case with `steps`. A step with `run` proves the same parts as a case
+with `run`.
+
+## Every answer of a server has a step
+
+A stage of `e2e-test-runner` names its servers and their API documents below
+`targets`. `forge-lint` reads each of these documents and looks for one step for
+each declared answer of each operation, also for the answer `default`. The steps
+of all stories and all stages with the same document count together. An answer
+without a step is flagged as `forge-lint-answer-missing`, and no list of
+exceptions exists. An answer that the server never gives does not belong into the
+document.
+
+The message proposes a step for a story that already uses the operation. Only an
+operation that no story uses gets a new case.
+
+```
+api/notes.v1.yaml:38:9: no step proves the answer 404 of the operation getNote
+    Only a call to the real server shows that the server gives this answer.
+    Add this step to the story a_note_lives_and_ends in e2e/cases.yaml after the step at line 11, and replace every <REPLACE ...>:
+
+    - call: getNote
+      input:
+        id: "<REPLACE id>"
+      expect:
+        status: 404
+```
+
+`forge-lint` refuses a step with an unknown operation, an unknown field or an
+undeclared status, because such a step proves nothing. A document of a server
+that no stage names below `targets` is not read.
+
 ## Output
 
 Passing tree returns zero findings. A failing tree lists one finding per

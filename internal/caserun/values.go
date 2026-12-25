@@ -17,7 +17,6 @@ package caserun
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 	"regexp"
 	"strings"
 
@@ -132,11 +131,4 @@ func (v values) match(want, got string) (values, bool) {
 	}
 
 	return returned, true
-}
-
-func (v values) with(more values) values {
-	all := maps.Clone(v)
-	maps.Copy(all, more)
-
-	return all
 }

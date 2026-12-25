@@ -37,7 +37,8 @@ path = "e2e/zz_generated_cases.rs"
 
 ### cases.yaml
 
-`cases.yaml` maps the name of a case to the case.
+`cases.yaml` maps the name of a case to the case. `vectors-rust` refuses a case
+with `steps`, because only the runner `e2e-test-runner` plays stories.
 
 ```yaml
 write_replaces_the_memo:

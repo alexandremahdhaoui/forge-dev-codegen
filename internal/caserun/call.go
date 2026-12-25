@@ -33,6 +33,8 @@ const (
 	largestAnswer = 10_000_000
 	largestQuote  = 2_000
 	typeOfABody   = "application/json"
+
+	schemeWithoutEncryption = "http://"
 )
 
 type request struct {
@@ -79,7 +81,7 @@ func requestOf(call *vectorcase.Call, o apidocument.Operation, known values) (re
 }
 
 func (r request) address(server string) string {
-	address := "http://" + server + r.path
+	address := schemeWithoutEncryption + server + r.path
 
 	for i, one := range r.query {
 		sign := "&"
@@ -108,7 +110,7 @@ func (t *story) call(ctx context.Context, call *vectorcase.Call) attempt {
 }
 
 func (t *story) ask(ctx context.Context, name string, call *vectorcase.Call, o apidocument.Operation) (int, []byte, error) {
-	server := fmt.Sprint(t.values[name])
+	server := strings.TrimPrefix(fmt.Sprint(t.values[name]), schemeWithoutEncryption)
 	if _, _, err := net.SplitHostPort(server); err != nil {
 		return 0, nil, fmt.Errorf("%s is %q, an address looks like 127.0.0.1:8080", name, server)
 	}
@@ -143,7 +145,7 @@ func (t *story) ask(ctx context.Context, name string, call *vectorcase.Call, o a
 	if err != nil {
 		return 0, nil, t.failed(ctx, err)
 	}
-	defer answer.Body.Close()
+	defer func() { _ = answer.Body.Close() }()
 
 	text, err := io.ReadAll(io.LimitReader(answer.Body, largestAnswer+1))
 	if err != nil {
