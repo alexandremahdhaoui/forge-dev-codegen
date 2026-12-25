@@ -189,7 +189,7 @@ func (t *story) compare(call *vectorcase.Call, o apidocument.Operation, status i
 	}
 
 	shown := t.shownText(text, o)
-	if isJSON {
+	if _, isObject := held.(map[string]any); isJSON && (isObject || !o.MayTextHoldASecret()) {
 		shown = t.shortened(shownValue(held, schema))
 	}
 

@@ -187,7 +187,7 @@ func (r *reader) visit(node *yaml.Node) {
 	r.holdsSecrets = r.holdsSecrets || isMarkedAsSecret(node)
 
 	for _, field := range entriesOf(entry(node, "properties")) {
-		if (Schema{reader: r, nodes: []*yaml.Node{field.value}}).IsSecret() {
+		if (Schema{reader: r, nodes: []*yaml.Node{field.value}}).holdsSecretEntries(map[*yaml.Node]bool{}) {
 			r.secretNames = append(r.secretNames, field.key.Value)
 		}
 	}
@@ -376,6 +376,27 @@ func (s Schema) Item() Schema {
 
 func (s Schema) IsSecret() bool {
 	return s.isSecret || slices.ContainsFunc(s.parts(), isMarkedAsSecret)
+}
+
+func (s Schema) holdsSecretEntries(seen map[*yaml.Node]bool) bool {
+	if s.IsSecret() {
+		return true
+	}
+
+	for _, key := range []string{"items", "additionalProperties"} {
+		entries := s.below(func(part *yaml.Node) *yaml.Node { return entry(part, key) })
+		entries.nodes = slices.DeleteFunc(entries.nodes, func(node *yaml.Node) bool { return seen[node] })
+
+		for _, node := range entries.nodes {
+			seen[node] = true
+		}
+
+		if len(entries.nodes) > 0 && entries.holdsSecretEntries(seen) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func isMarkedAsSecret(node *yaml.Node) bool { return textOf(entry(node, "x-secret")) == "true" }

@@ -113,6 +113,21 @@ components:
           items:
             type: string
             x-secret: true
+        env:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+              x-secret: true
+        more:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tree"
+    Tree:
+      type: array
+      items:
+        $ref: "#/components/schemas/Tree"
 `
 
 type notes struct {
@@ -479,6 +494,9 @@ func TestAnAnswerThatTheCaseDoesNotExpectShowsNoSecret(t *testing.T) {
 		"a status that the document does not declare": {notesDocument, 500, `{"id":"1","key":"fresh-key"}`, `{"id":"1","key":"a hidden value"}`},
 		"a field that belongs to another answer":      {notesDocument, 422, `{"title":"a","key":"fresh-key"}`, `{"key":"a hidden value","title":"a"}`},
 		"a value deep in an unknown field":            {notesDocument, 500, `{"more":[{"token":{"now":"fresh-key"}}]}`, `{"more":[{"token":"a hidden value"}]}`},
+		"a list whose entries have the mark":          {notesDocument, 500, `{"keys":["fresh-key"]}`, `{"keys":"a hidden value"}`},
+		"a map whose entries have the mark":           {notesDocument, 500, `{"env":{"TOKEN":["fresh-key"]}}`, `{"env":"a hidden value"}`},
+		"a list that belongs to no field":             {notesDocument, 500, `["fresh-key"]`, "a text of 13 bytes, which stays hidden because the document has secrets"},
 		"a text beside a document with secrets":       {notesDocument, 500, `fresh-key is wrong`, "a text of 18 bytes, which stays hidden because the document has secrets"},
 		"a text beside a document without secrets":    {withoutSecrets, 500, `the note is wrong`, `"the note is wrong"`},
 		"no text": {notesDocument, 500, "", "empty"},
