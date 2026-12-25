@@ -462,12 +462,16 @@ An object and a `oneOf` need a name, so each one is a schema below
 `components.schemas`. The generator refuses every part of a schema that gives no
 Rust type or no check, for example `default` and `format`. The words `x-defines`
 and `x-refers` work across all files of the directory, so a name that no file
-defines is refused.
+defines is refused. The generator also checks every other schema of the document,
+because the program holds the complete document.
 
 The crate `rust-lsp-common` checks the files. The language server of `lsp-rust`
-uses the same crate, so an editor and the program show the same message at the
-same line. Only the layer `adapter` depends on this crate. A controller sees the
-trait of the port and the structs, and none of them names the crate.
+uses the same crate, so an editor and the program show the same message for the
+same content. The two programs differ before the content check. The language
+server follows a symlink and replaces letters that are not written in UTF-8, and
+the port kind refuses both. Only the layer `adapter` depends on this crate. A
+controller sees the trait of the port and the structs, and none of them names the
+crate.
 
 ```text
 menu: running dishes: calling read_typed_documents_in_archive_dir: correct these places in the YAML files below /home/ada/menus and start the command again

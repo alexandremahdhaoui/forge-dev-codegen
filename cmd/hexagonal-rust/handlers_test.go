@@ -177,12 +177,16 @@ func TestAMistakeInTheSchemaOfAPortStandsOnItsLineOfTheOpenAPIDocument(t *testin
 		want     []string
 	}{
 		"a format in an object below a map": {
-			"components:\n  schemas:\n    Menu:\n      type: object\n      properties:\n        dishes:\n          type: object\n          additionalProperties:\n            $ref: Dish\n    Dish:\n      type: object\n      properties:\n        minutes:\n          type: integer\n          format: int64\n",
-			[]string{`openapi:15: unknown key "format", the keys are $ref, additionalProperties, allOf, description, discriminator, enum, exclusiveMaximum, exclusiveMinimum, items, maxItems, maxLength, maximum, minItems, minLength, minimum, nullable, oneOf, pattern, properties, required, type, x-defines, x-refers`},
+			"openapi: 3.0.3\ncomponents:\n  schemas:\n    Menu:\n      type: object\n      properties:\n        dishes:\n          type: object\n          additionalProperties:\n            $ref: \"#/components/schemas/Dish\"\n    Dish:\n      type: object\n      properties:\n        minutes:\n          type: integer\n          format: int64\n",
+			[]string{`openapi:16: unknown key "format", the keys are $ref, additionalProperties, allOf, description, discriminator, enum, exclusiveMaximum, exclusiveMinimum, items, maxItems, maxLength, maximum, minItems, minLength, minimum, nullable, oneOf, pattern, properties, required, type, x-defines, x-refers`},
 		},
 		"an object in place": {
-			"components:\n  schemas:\n    Menu:\n      type: object\n      properties:\n        dishes:\n          type: array\n          items:\n            type: object\n            properties:\n              name:\n                type: string\n",
-			[]string{`openapi:8: items: it describes an object in place, write the object as a schema below components.schemas and name the schema with $ref`},
+			"openapi: 3.0.3\ncomponents:\n  schemas:\n    Menu:\n      type: object\n      properties:\n        dishes:\n          type: array\n          items:\n            type: object\n            properties:\n              name:\n                type: string\n",
+			[]string{`openapi:9: items: it describes an object in place, write the object as a schema below components.schemas and name the schema with $ref`},
+		},
+		"a word without a check in a schema that no port reaches": {
+			"openapi: 3.0.3\ncomponents:\n  schemas:\n    Menu:\n      type: object\n      properties:\n        name:\n          type: string\n    Week:\n      uniqueItems: true\n",
+			[]string{`openapi:9: the document that openapi.specPath names: line 10, column 7: no reader checks the word "uniqueItems", remove uniqueItems`},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

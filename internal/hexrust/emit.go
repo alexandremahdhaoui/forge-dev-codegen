@@ -90,7 +90,12 @@ func (w *writer) write(layer string, entry modEntry, content string) error {
 
 	for _, earlier := range w.files {
 		if earlier.Path == place {
-			return fmt.Errorf("two declarations of %s both give the file %s, rename one of them", controllers.File, place)
+			declared := controllers.File
+			if len(w.functions.DocumentTypes()) > 0 {
+				declared += " and the OpenAPI document"
+			}
+
+			return fmt.Errorf("two declarations of %s both give the file %s, rename one of them", declared, place)
 		}
 	}
 

@@ -32,6 +32,18 @@
         - "mkdir directory"
         - "printf 'kind: Server\\nmetadata:\\n  name: web\\nport: 0o17\\nweight: -.inf\\n---\\nkind: Server\\nmetadata:\\n  name: api\\nport: -7\\nweight: 0x10\\n' > directory/web.yaml"
       answers: "web.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: Some(15), weight: Some(-inf) })\nweb.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"api\" }, owner: None, port: Some(-7), weight: Some(16.0) })"
+- name: a hexadecimal number above 64 bits keeps its value
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Server\\nmetadata:\\n  name: web\\nweight: 0x100000000000000000000\\n' > directory/web.yaml"
+      answers: "web.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: None, weight: Some(1.2089258196146292e24) })"
+- name: a number that is larger than every number of 64 bits is refused with its line
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Server\\nmetadata:\\n  name: web\\nweight: 1e999999\\n' > directory/web.yaml"
+      refuses: "SANDBOX/directory/web.yaml:4:9: the value 1e999999 does not fit into 64 bits, write a number between -1.7976931348623157e308 and 1.7976931348623157e308"
 - name: a missing directory and an empty directory answer an empty list
   calls:
     - answers: ""
@@ -96,8 +108,8 @@
   calls:
     - given:
         - "mkdir directory"
-        - "printf 'kind: Profile\\nmetadata:\\n  name: caf\\351\\nrefs: []\\n' > directory/laptop.yaml"
-      refuses: "SANDBOX/directory/laptop.yaml:3:12: the text is not written in UTF-8, save the file in UTF-8"
+        - "printf 'kind: Profile\\nmetadata:\\n  name: \\303\\251caf\\351\\nrefs: []\\n' > directory/laptop.yaml"
+      refuses: "SANDBOX/directory/laptop.yaml:3:13: the text is not written in UTF-8, save the file in UTF-8"
 - name: a file name in another character encoding is refused
   calls:
     - given:

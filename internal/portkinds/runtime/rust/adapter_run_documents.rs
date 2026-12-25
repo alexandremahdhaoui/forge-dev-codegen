@@ -80,13 +80,27 @@ impl FromNode for f64 {
     fn from_node(node: &Node) -> Result<Self, WrongValue> {
         let text = node.text().ok_or_else(|| wrong_type(node, Kind::Number))?;
         let written = text.to_lowercase().replace(".inf", "inf").replace(".nan", "nan");
-        let hexadecimal_or_octal = || whole_number(text).map(|number| number as Self);
-        written
-            .parse()
-            .ok()
-            .or_else(hexadecimal_or_octal)
-            .ok_or_else(|| wrong_type(node, Kind::Number))
+        let number = match written.split_at_checked(2) {
+            Some(("0x", digits)) => number_in_base(digits, 16),
+            Some(("0o", digits)) => number_in_base(digits, 8),
+            _ => written.parse().ok(),
+        };
+        let number = number.ok_or_else(|| wrong_type(node, Kind::Number))?;
+        if number.is_infinite() && !written.ends_with("inf") {
+            let (least, most) = (Self::MIN, Self::MAX);
+            return Err(wrong(
+                node,
+                format!("the value {text} does not fit into 64 bits, write a number between {least:e} and {most:e}"),
+            ));
+        }
+        Ok(number)
     }
+}
+
+fn number_in_base(digits: &str, base: u32) -> Option<f64> {
+    digits.chars().try_fold(0.0, |number, digit| {
+        Some(number * f64::from(base) + f64::from(digit.to_digit(base)?))
+    })
 }
 
 impl<T: FromNode> FromNode for Option<T> {

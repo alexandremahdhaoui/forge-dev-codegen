@@ -117,6 +117,35 @@ func TestAPortWithASchemaThatTheDocumentCannotGiveIsRefused(t *testing.T) {
 	}
 }
 
+func TestADocumentThatTheProgramWouldRefuseAtItsStartIsRefusedByTheGenerator(t *testing.T) {
+	const unused, minutes = "    Unused:\n      type: object\n", "          type: integer\n"
+
+	for name, tc := range map[string]struct{ old, replacement, want string }{
+		"an unknown word in an unused schema":         {"    Mood:\n", unused + "      uniqueItems: true\n    Mood:\n", `line 16, column 7: no reader checks the word "uniqueItems", remove uniqueItems`},
+		"an unused choice of any schema":              {"    Mood:\n", unused + "      anyOf: []\n    Mood:\n", `line 16, column 7: no reader checks the word "anyOf", remove anyOf`},
+		"an unused reference to an unknown schema":    {"    Mood:\n", "    Unused:\n      $ref: \"#/components/schemas/Nope\"\n    Mood:\n", `line 15, column 13: the schema "Nope" is unknown`},
+		"a pattern that only one language reads":      {"      type: string\n", "      type: string\n      pattern: \"(?=a)b\"\n", `line 16, column 16: Go and Rust cannot both read the pattern "(?=a)b"`},
+		"a limit that is no number":                   {minutes, minutes + "          minimum: abc\n", "line 9, column 20: the value abc is no number"},
+		"an exclusive limit that is no truth value":   {minutes, minutes + "          exclusiveMinimum: 3\n", "line 9, column 29: the value 3 is no boolean"},
+		"a set of values that is no list":             {"      type: string\n", "      type: string\n      enum: a\n", "line 16, column 13: the value a is no array"},
+		"a length below zero":                         {"      type: string\n", "      type: string\n      minLength: -1\n", `schema "Mood": minLength is -1, write a number from 0`},
+		"a negative length of a property":             {"          $ref: \"#/components/schemas/Dish\"\n", "          type: array\n          maxItems: -2\n          items:\n            type: string\n", `schema "Menu": maxItems is -2, write a number from 0`},
+		"a document that names no version of OpenAPI": {"openapi: 3.0.3\n", "", `line 1, column 1: the key "openapi" is missing`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			document := strings.Replace(menus, tc.old, tc.replacement, 1)
+			if document == menus {
+				t.Fatalf("the document never held %q", tc.old)
+			}
+
+			_, err := portsOfDocuments(t, "Menu").Described([]byte(document))
+			if err == nil || !strings.HasPrefix(err.Error(), "the document that openapi.specPath names: "+tc.want) {
+				t.Fatalf("want the refusal %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
 func TestAPortWhoseSchemaNobodyReadGivesNoFile(t *testing.T) {
 	_, err := portsOfDocuments(t, "Menu").RustFiles(sampleHeader, "crate::")
 	if err == nil || err.Error() != "the schema Menu of a port is not read yet" {

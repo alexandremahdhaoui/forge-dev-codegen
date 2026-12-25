@@ -21,8 +21,12 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge/pkg/documentcontroller"
+	forgetypes "github.com/alexandremahdhaoui/forge/pkg/documenttypes"
+
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/documenttypes"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -103,6 +107,10 @@ func (c CommandPorts) Described(openAPI []byte) (CommandPorts, error) {
 		return CommandPorts{}, fmt.Errorf("a port names the schema %s, and forge-dev.yaml names no OpenAPI document, add openapi.specPath", names[0])
 	}
 
+	if err := refuseWhatTheProgramRefuses(string(openAPI)); err != nil {
+		return CommandPorts{}, err
+	}
+
 	c.openAPI, c.types = string(openAPI), nil
 	mistakes := []error{}
 
@@ -124,6 +132,67 @@ func (c CommandPorts) Described(openAPI []byte) (CommandPorts, error) {
 	}
 
 	return c, nil
+}
+
+func refuseWhatTheProgramRefuses(openAPI string) error {
+	mistakes := []error{}
+	document := documentcontroller.ReadDocument(refusal.OpenAPI, openAPI)
+
+	for _, finding := range document.Findings {
+		wrong := fmt.Errorf("the document that openapi.specPath names: line %d, column %d: %s", finding.Line, finding.Column, finding.Message)
+		mistakes = append(mistakes, refusal.In(refusal.OpenAPI, wrong, placeOf(finding.Field, document.Schemas)...))
+	}
+
+	for _, name := range sortedKeys(document.Schemas) {
+		if negative := negativeLengthIn(document.Schemas[name], map[*forgetypes.Schema]bool{}); negative != nil {
+			wrong := fmt.Errorf("the document that openapi.specPath names: schema %q: %w", name, negative)
+			mistakes = append(mistakes, refusal.In(refusal.OpenAPI, wrong, "components", "schemas", name))
+		}
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func negativeLengthIn(schema *forgetypes.Schema, seen map[*forgetypes.Schema]bool) error {
+	if schema == nil || seen[schema] {
+		return nil
+	}
+
+	seen[schema] = true
+
+	lengths := map[string]*int{
+		"maxItems": schema.MaxItems, "maxLength": schema.MaxLength, "minItems": schema.MinItems, "minLength": schema.MinLength,
+	}
+
+	for _, word := range sortedKeys(lengths) {
+		if length := lengths[word]; length != nil && *length < 0 {
+			return fmt.Errorf("%s is %d, write a number from 0", word, *length)
+		}
+	}
+
+	parts := slices.Concat(schema.AllOf, schema.OneOf, []*forgetypes.Schema{schema.Items, schema.AdditionalProperties})
+	for _, property := range schema.Properties {
+		parts = append(parts, property.Schema)
+	}
+
+	for _, part := range parts {
+		if err := negativeLengthIn(part, seen); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func placeOf[S any](field string, schemas map[string]S) []any {
+	below, isSchema := strings.CutPrefix(field, "components.schemas.")
+	name, _, _ := strings.Cut(below, ".")
+
+	if _, declared := schemas[name]; !isSchema || !declared {
+		return nil
+	}
+
+	return []any{"components", "schemas", name}
 }
 
 func (c CommandPorts) DocumentTypes() []documenttypes.Type { return c.types }

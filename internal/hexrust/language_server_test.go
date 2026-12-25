@@ -123,6 +123,15 @@ func TestAProgramWithoutTheDocumentOfItsTypedDocumentsIsRefused(t *testing.T) {
 	}
 }
 
+func TestASchemaWithTheFileOfThePortsOfAControllerIsRefusedWithBothDocuments(t *testing.T) {
+	_, err := menuWith(t, [3]string{"api/menu.v1.yaml", "    Menu:\n", "    ArchivePorts:\n      type: object\n      properties:\n        a:\n          type: string\n    Menu:\n"}, [3]string{"controllers.yaml", "schema: Menu", "schema: ArchivePorts"})
+
+	want := "two declarations of controllers.yaml and the OpenAPI document both give the file src/types/zz_generated_archive_ports.rs, rename one of them"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("want the refusal %q, got %v", want, err)
+	}
+}
+
 func TestATypeAndASchemaWithOneFileAreRefused(t *testing.T) {
 	_, err := menuWith(t, [3]string{"controllers.yaml", "types:\n", "types:\n  Dish:\n    name: string\n"})
 
