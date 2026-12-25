@@ -15,8 +15,10 @@
 package layercheck
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -105,9 +107,39 @@ func hiddenIn(crate cargocrate.Crate, file string) (string, error) {
 		return "", nil
 	}
 
+	if isRust, err := parsesAsRust(crate.Directory(), string(content)); err != nil || !isRust {
+		return "", err
+	}
+
 	if relative, err := filepath.Rel(crate.Directory(), file); err == nil {
 		file = filepath.ToSlash(relative)
 	}
 
 	return fmt.Sprintf("%s:%d: the compiler loads this file and it holds %q, no check reads its code, write the code into a .rs file of the layer\n", file, line, hidden), nil
+}
+
+func parsesAsRust(directory, text string) (bool, error) {
+	output, err := os.MkdirTemp("", "layer-check-")
+	if err != nil {
+		return false, fmt.Errorf("creating the output directory of the parser: %w", err)
+	}
+
+	defer func() { _ = os.RemoveAll(output) }()
+
+	for _, place := range []string{"mod items", "fn statements()"} {
+		command := exec.Command("rustc", "--edition", "2021", "--crate-type", "lib", "--crate-name", "loaded", "--emit", "metadata", "--out-dir", output, "-")
+		command.Dir = directory
+		command.Stdin = strings.NewReader("#[cfg(any())]\n" + place + " {\n" + text + "\n}\n")
+
+		err := command.Run()
+		if err == nil {
+			return true, nil
+		}
+
+		if refused := (*exec.ExitError)(nil); !errors.As(err, &refused) {
+			return false, fmt.Errorf("parsing a file that the compiler loaded: %w", err)
+		}
+	}
+
+	return false, nil
 }

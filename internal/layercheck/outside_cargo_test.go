@@ -157,7 +157,7 @@ func TestAFileThatTheCompilerLoadsHidesNoCodeOfALayer(t *testing.T) {
 	}{
 		"a text and a picture": {files: map[string]string{
 			"src/driver/tray/mod.rs":   "pub const HELP: &str = include_str!(\"help.txt\");\npub const ICON: &[u8] = include_bytes!(\"icon.png\");\n",
-			"src/driver/tray/help.txt": "This crate shows a menu, don't close it.\n",
+			"src/driver/tray/help.txt": "To use this tool, include the path of a file.\nThe core as a base prints std as text, see super::help, and don't close it.\n",
 			"src/driver/tray/icon.png": "\x89PNG\xff\xfe crate::adapter",
 		}},
 		"code of another layer": {
@@ -173,6 +173,13 @@ func TestAFileThatTheCompilerLoadsHidesNoCodeOfALayer(t *testing.T) {
 				menu:                     "pub use crate::util::text::trimmed;\n",
 			},
 			want: menu + `:1: the compiler loads this file and it holds "crate::", no check reads its code`,
+		},
+		"statements with a path into the crate": {
+			files: map[string]string{
+				"src/driver/tray/mod.rs": "use std::include as part;\n\npub fn click() -> usize {\n    part!(\"the menu.txt\")\n}\n",
+				menu:                     "{\n    let text = crate::util::text::trimmed(\" a\");\n    text.len()\n}\n",
+			},
+			want: menu + `:2: the compiler loads this file and it holds "crate::", no check reads its code`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

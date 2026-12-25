@@ -55,7 +55,7 @@ The message names the port kind to declare in `controllers.yaml`. An `allow` lin
 
 ## Files that the compiler loads
 
-The compiler writes a list of every file that a run loads, for example through `include!`, `#[path]` or a macro with another name. The check reads this list after each run. The engine goldenpath-lint already reads every `.rs` file below `src`, so the check reads every other loaded file. A file with a `cfg` attribute and a file with a path that starts with `crate::` or `super::` are refused by name, because such a file hides code of a layer. A help text, an SQL file or a picture stays allowed.
+The compiler writes a list of every file that a run loads, for example through `include!`, `#[path]` or a macro with another name. The check reads this list after each run. The engine goldenpath-lint already reads every `.rs` file below `src`, so the check reads every other loaded file. A file with a `cfg` attribute and a file with a path that starts with `crate::` or `super::` are refused by name, because such a file hides code of a layer. The check asks `rustc` whether a file is Rust code, so a help text, an SQL file or a picture stays allowed.
 
 ## Limits
 
