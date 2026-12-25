@@ -29,6 +29,7 @@ type specProperty struct {
 	Description  string        `json:"description,omitempty"`
 	Env          string        `json:"x-env,omitempty"`
 	Flag         string        `json:"x-flag,omitempty"`
+	MinLength    int           `json:"minLength,omitempty"`
 	Secret       bool          `json:"x-secret,omitempty"`
 	RequiredWhen *requiredWhen `json:"x-required-when,omitempty"`
 	Commands     []string      `json:"x-commands,omitempty"`
@@ -95,6 +96,10 @@ func ConfigSpec(p plan) (string, error) {
 			Secret:       key.Secret,
 			RequiredWhen: key.RequiredWhen,
 			Commands:     key.Commands,
+		}
+
+		if key.Format != "" {
+			property.MinLength = 1
 		}
 
 		if key.Default != nil {

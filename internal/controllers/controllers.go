@@ -40,14 +40,15 @@ const (
 )
 
 type Spec struct {
-	Settings    Parameters
-	ConfigFile  string
-	Types       []Type
-	Stores      []Store
-	Controllers []Controller
-	KindPorts   []portkinds.Port
-	Errors      []DeclaredError
-	Login       *Login
+	Settings      Parameters
+	ConfigFile    string
+	Types         []Type
+	Stores        []Store
+	Controllers   []Controller
+	KindPorts     []portkinds.Port
+	ConcretePorts []ConcretePort
+	Errors        []DeclaredError
+	Login         *Login
 }
 
 type document struct {

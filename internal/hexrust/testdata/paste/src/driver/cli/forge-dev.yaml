@@ -1,0 +1,5 @@
+name: paste
+description: Compare texts with the clipboard
+kind: cli
+wiring:
+  specPath: ./cli.yaml

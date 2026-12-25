@@ -23,6 +23,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
 func Cell() portkinds.CommandCell {
@@ -33,11 +34,11 @@ func Cell() portkinds.CommandCell {
 	return portkinds.CommandCell{
 		Tool: "sample-tool",
 		Parameters: []portkinds.Parameter{
-			{Name: "homeDir", Format: portkinds.FormatDirectory},
-			{Name: "repository", Format: portkinds.FormatDirectory},
-			{Name: "crontabProgram", Format: portkinds.FormatProgram},
-			{Name: "gitProgram", Format: portkinds.FormatProgram},
-			{Name: "shellProgram", Format: portkinds.FormatProgram},
+			{Name: "homeDir", Format: cellmanifest.FormatDirectory},
+			{Name: "repository", Format: cellmanifest.FormatDirectory},
+			{Name: "crontabProgram", Format: cellmanifest.FormatProgram},
+			{Name: "gitProgram", Format: cellmanifest.FormatProgram},
+			{Name: "shellProgram", Format: cellmanifest.FormatProgram},
 		},
 		Commands: []portkinds.Command{{Name: "sample", Ports: []portkinds.CommandPort{
 			{Kind: "readFile", Settings: home},

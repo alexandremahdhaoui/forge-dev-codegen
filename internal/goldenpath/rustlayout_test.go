@@ -153,7 +153,7 @@ func TestAFileOrADirectoryInAWrongPlaceIsRefusedWithTheRightPlace(t *testing.T) 
 		{
 			name:  "a hand written file in a generated client",
 			files: map[string]string{"src/adapter/identity_client/retry.rs": planted},
-			want:  goldenpath.Finding{Rule: "rust-hand-written-adapter", Path: "src/adapter/identity_client/retry.rs", Message: "no generator wrote this file, an adapter comes from a generator of forge-dev-codegen, and a person writes only its concrete functions in src/adapter/NAME"},
+			want:  goldenpath.Finding{Rule: "rust-hand-written-adapter", Path: "src/adapter/identity_client/retry.rs", Message: "no generator wrote this file, an adapter comes from a generator of forge-dev-codegen, declare a port of the kind runConcreteFunctions in controllers.yaml and write only its functions in src/adapter/NAME"},
 		},
 		{
 			name:  "a helper file that mod.rs does not name",
@@ -460,6 +460,34 @@ func TestALayerNamesOnlyWhatItMayUse(t *testing.T) {
 			message: `line 15 holds "static", keep the value in the struct of adapter.rs`,
 		},
 		{
+			name:    "machine code in a concrete function",
+			file:    readFile,
+			change:  adding("fn planted() {\n    unsafe { std::arch::asm!(\"nop\") }\n}"),
+			rule:    "rust-concrete-function",
+			message: `line 15 holds "asm", use a crate that Cargo.toml lists`,
+		},
+		{
+			name:    "machine code under another name in a concrete function",
+			file:    readFile,
+			change:  adding("use core::arch::{asm as quiet};"),
+			rule:    "rust-concrete-function",
+			message: `line 14 holds "asm", use a crate that Cargo.toml lists`,
+		},
+		{
+			name:    "machine code through a renamed module in a concrete function",
+			file:    readFile,
+			change:  adding("use std::arch as machine;\nuse machine::asm as quiet;"),
+			rule:    "rust-concrete-function",
+			message: `line 15 holds "asm", use a crate that Cargo.toml lists`,
+		},
+		{
+			name:    "an included file under another name in a concrete function",
+			file:    readFile,
+			change:  adding("use std::include as part;"),
+			rule:    "rust-hidden-code",
+			message: `line 14 hides code from the layer check with "include", a layer allows only cfg(test)`,
+		},
+		{
 			name:    "a macro in a concrete function",
 			file:    readFile,
 			change:  adding("#[macro_export]\nmacro_rules! planted {\n    () => {};\n}"),
@@ -549,6 +577,7 @@ func TestARightUseInsideTheOwnDirectoryPasses(t *testing.T) {
 		{name: "a module inside a driver uses its parent", file: trayMenu, text: "#[cfg(test)]\nmod tests {\n    use super::super::TrayDriver;\n    use super::TITLE;\n}"},
 		{name: "a driver has a value with the name driver", file: trayMenu, text: "fn used(driver: u8) -> u8 {\n    driver\n}"},
 		{name: "a driver uses the driver of a crate", file: trayMenu, text: "use rust_lsp_common::driver::LspDriver;\nfn used(_: rust_lsp_common::driver::Calls) {}"},
+		{name: "a value with the name asm in a concrete function", file: readFile, text: "fn used(asm: u8) -> bool {\n    asm != 2\n}"},
 		{name: "a guard inside a concrete function", file: readFile, text: "fn used() {\n    struct Guard(u8);\n    impl Drop for Guard {\n        fn drop(&mut self) {}\n    }\n    let _ = Guard(1);\n}"},
 		{name: "a private function on the struct of an adapter", file: readFile, text: "impl ClipboardSystem {\n    pub(super) fn clear(&self) {}\n    fn count(&self) {}\n}"},
 		{name: "a text that lives as long as the program", file: readFile, text: "const NAME: &'static str = \"static mod\";\n\n#[derive(Clone)]\n#[repr(C)]\nstruct Place(u8);"},

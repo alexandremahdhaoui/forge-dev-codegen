@@ -1,0 +1,7 @@
+name: paste
+kind: hexagonal
+wiring:
+  specPath: ./wiring.yaml
+layout:
+  cells:
+    - driver/cli

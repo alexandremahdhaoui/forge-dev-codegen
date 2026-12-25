@@ -280,7 +280,7 @@ var hiddenCodeRe = regexp.MustCompile(strings.Join([]string{
 	`\b((?:std|core)\s+as)\b`,
 }, "|"))
 
-var pathOfTheCrateRe = regexp.MustCompile(`\b((?:crate|super)\s*::)`)
+var pathOfTheCrateRe = regexp.MustCompile(`\b((?:crate|super)(?:\s*::|\s+as\b)|crate\s+self\b)`)
 
 func CodeOfALayer(text string) (string, int) {
 	code := rustCode(text)
@@ -360,7 +360,7 @@ func checkAdaptersAreGenerated(rootDir string, files []rustFile) ([]Finding, err
 			findings = append(findings, Finding{
 				Rule:    "rust-hand-written-adapter",
 				Path:    file.path,
-				Message: "no generator wrote this file, an adapter comes from a generator of forge-dev-codegen, and a person writes only its concrete functions in " + AdapterDirectory + "/" + AnyName,
+				Message: "no generator wrote this file, an adapter comes from a generator of forge-dev-codegen, declare a port of the kind runConcreteFunctions in controllers.yaml and write only its functions in " + AdapterDirectory + "/" + AnyName,
 			})
 
 			continue

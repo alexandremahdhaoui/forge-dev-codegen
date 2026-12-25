@@ -192,6 +192,13 @@ func (c CommandPorts) RustFiles(header, cratePath string) ([]File, error) {
 	return files, nil
 }
 
+func FailureFile(header string) (File, error) {
+	file := File{Layer: "port", Alias: "failure"}
+	err := CommandPorts{}.render(rustRuntime, "port_failure.rs", runtimeData{Header: header}, &file)
+
+	return file, err
+}
+
 func (c CommandPorts) WithSteps() CommandPorts {
 	c.withSteps = true
 

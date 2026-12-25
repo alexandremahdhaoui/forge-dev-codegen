@@ -31,7 +31,8 @@ var templates = template.Must(template.New("hexrust").Funcs(rustlayers.TemplateF
 {{ .Header }}
 {{ lints .Layer }}
 {{ range .Cells }}
-pub mod {{ . }};
+{{ if .Target }}#[cfg(target_os = "{{ .Target }}")]
+{{ end }}pub mod {{ .Name }};
 {{- end }}
 {{- range .Entries }}
 {{ if .Implementation }}{{ implementation $.Layer }}{{ end }}pub mod {{ .Module }};
@@ -105,7 +106,7 @@ fn main() {
         std::process::exit(1);
     }
 }
-{{ template "error_chain" }}{{ if .ReadsDirectory }}{{ template "directory" }}{{ end }}
+{{ template "error_chain" }}{{ if .ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
 {{ if .Drivers }}async {{ end }}fn run() -> anyhow::Result<()> {
     let mut args = Vec::new();
 
@@ -137,6 +138,13 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 }
 {{ end -}}
 
+{{- define "runs_only_on" }}
+#[allow(dead_code)]
+fn runs_only_on<T>(system: &str, adapter: &str) -> anyhow::Result<T> {
+    Err(anyhow::anyhow!("building the adapter {adapter}: it runs only on {system}"))
+}
+{{ end -}}
+
 {{- define "directory" }}
 fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> {
     std::path::absolute(path).with_context(|| format!("reading the parameter {parameter}"))
@@ -146,7 +154,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- define "ports" }}{{ range .Ports }}
 {{- if .ReadsSetting }}
     let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> =
-{{- range .Candidates }} Arc::new({{ .Type }}::new({{ .ConfigType }} {
+{{- range .Candidates }} Arc::new({{ .New }}({{ .ConfigType }} {
 {{- range .Fields }}
         {{ .Name }}: {{ .Expr }},
 {{- end }}
@@ -155,8 +163,13 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- else }}
     let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> = match config.{{ .ConfigVar }}.as_str() {
 {{- range .Candidates }}
+{{- if .Target }}
+        #[cfg(not(target_os = "{{ .Target }}"))]
+        "{{ .Name }}" => runs_only_on("{{ .Target }}", "{{ .Name }}")?,
+        #[cfg(target_os = "{{ .Target }}")]
+{{- end }}
         "{{ .Name }}" => Arc::new(
-            {{ .Type }}::new({{ .ConfigType }} {
+            {{ .New }}({{ .ConfigType }} {
 {{- range .Fields }}
                 {{ .Name }}: {{ .Expr }},
 {{- end }}

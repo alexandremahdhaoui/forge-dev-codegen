@@ -282,7 +282,7 @@ func planCommand(p *plan, w *writer, declared cellmanifest.Command, wiring Wirin
 }
 
 func planControllersOf(c *commandPlan, p *plan, w *writer, changesOf map[string]bool, wiring Wiring, imports map[string]bool) error {
-	own := plan{Crate: p.Crate}
+	own := plan{Crate: p.Crate, concrete: w.concrete}
 	planControllers(&own, w, changesOf, imports)
 
 	if err := planPorts(&own, w.merged, wiring, imports); err != nil {
@@ -322,6 +322,10 @@ func fillFromConfig(p *plan, w *writer) error {
 	formats := map[string]map[string]any{}
 	for _, key := range p.Keys {
 		formats[key.Key] = key.Property
+
+		if key.Format != "" {
+			formats[key.Key] = map[string]any{"format": key.Format}
+		}
 	}
 
 	for _, key := range binary.Config {
@@ -475,6 +479,20 @@ func planSettings(p *plan, w *writer) error {
 
 		for _, name := range configgen.ClosureOfACommand(keys, served) {
 			readers[name] = append(readers[name], ServeCommand)
+		}
+	}
+
+	for _, key := range p.Keys {
+		text, _ := key.Default.(string)
+		named := configgen.Key{Type: configgen.TypeString, Default: text}.References()
+		used = append(used, named...)
+
+		for _, name := range configgen.Closure(keys, named) {
+			for _, command := range key.Commands {
+				if !slices.Contains(readers[name], command) {
+					readers[name] = append(readers[name], command)
+				}
+			}
 		}
 	}
 
@@ -677,7 +695,7 @@ async {{ end }}fn main() {
 
     std::process::exit(code);
 }
-{{ template "error_chain" }}{{ if .Tool.ReadsDirectory }}{{ template "directory" }}{{ end }}
+{{ template "error_chain" }}{{ if .Tool.ReadsDirectory }}{{ template "directory" }}{{ end }}{{ if .HasTargets }}{{ template "runs_only_on" }}{{ end }}
 {{- if .Tool.ReadsDirectoryText }}
 fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
     directory(parameter, path)?

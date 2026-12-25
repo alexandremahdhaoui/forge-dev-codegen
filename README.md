@@ -141,6 +141,13 @@ A `body.rs` and a file in `runtime/rust` carry no license header, because the
 generator copies the text into every program and the header would name the wrong
 owner there. The file `LICENSE` covers these templates.
 
+### Concrete functions
+
+The kind `runConcreteFunctions` has no directory in `internal/portkinds`,
+because a person writes its functions. `internal/controllers` reads the
+declaration, which names no language. `hexagonal-rust` writes the Rust code
+around the functions, and its usage page shows an example.
+
 ### Kinds of a command
 
 A kind with the key `function` works on files and programs of the machine.

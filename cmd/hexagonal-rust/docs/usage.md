@@ -39,6 +39,7 @@ is a directory in `src/driver` with a `mod.rs` and without a `forge-dev.yaml`.
 | `src/adapter` | the stores, the ports of a kind and the login | hexagonal-rust |
 | `src/controller/zz_generated_*` | the trait, the struct and the ports of each controller | hexagonal-rust |
 | `src/adapter/<name>` | one client | the generator of the client |
+| `src/adapter/<port>_<adapter>` | one adapter with concrete functions | hexagonal-rust writes `mod.rs`, a person writes the struct and one file for each function |
 | `src/driver/<name>` | one server or the command line | the generator of the driver |
 
 An adapter port goes into a controller. A controller goes into a driver. Every
@@ -399,6 +400,132 @@ be read is a failure of the port and never a refusal.
 
 A key of the configuration is required only while the wiring picks its adapter.
 An adapter may need crates, and the generator refuses a missing crate by name.
+
+### Concrete functions of an adapter
+
+Some adapters call a library or a function of Windows that no port kind covers.
+The kind `runConcreteFunctions` generates such an adapter around the functions
+of a person. A concrete function is the Rust code that does the work of one
+declared method.
+
+```yaml
+controllers:
+  Paste:
+    ports:
+      - kind: runConcreteFunctions
+        name: Clipboard
+        adapters:
+          - system
+        spec:
+          methods:
+            - name: read
+              answers:
+                optional: string
+            - name: write
+              takes:
+                - name: text
+                  type: string
+    methods:
+      holds:
+        input: Typed
+        answer: Held
+```
+
+The adapter `system` of the port `Clipboard` stands in the directory
+`src/adapter/clipboard_system`.
+
+| File | Written by | Holds |
+|---|---|---|
+| `mod.rs` | hexagonal-rust | the config, the errors and the implementation of the port |
+| `adapter.rs` | a person | `pub struct ClipboardSystem`, and each field starts with `pub(super)` |
+| `open.rs` | a person | `open`, which takes the config and returns the struct once at the start |
+| `read.rs` and `write.rs` | a person | one declared method each |
+| any other name | a person | a helper function that only this directory uses |
+
+```rust
+pub fn write(adapter: &ClipboardSystem, text: &str) -> Result<(), Cause> {
+    locked(adapter)?
+        .set_text(text)
+        .map_err(|error| Cause::of("writing the clipboard", error))
+}
+```
+
+`Cause` from `crate::port::failure` holds one text for the action that failed.
+The generated `ClipboardError` adds the name of the method. A value that may be
+absent is an answer with the key `optional` and no error.
+
+`type` and `answers` use the words of the block `types`. The name of a type, such
+as `Place`, works too.
+
+| Type | Taken as | Answered as |
+|---|---|---|
+| `boolean` | `bool` | `bool` |
+| `bytes` | `&[u8]` | `Vec<u8>` |
+| `integer` | `i64` | `i64` |
+| `number` | `f64` | `f64` |
+| `string` | `&str` | `String` |
+| `Place`, a type with fields | `&Place` | `Place` |
+| `Mood`, a type with `enum` | `Mood` | `Mood` |
+| the key `list` with the value `string` | `&[String]` | `Vec<String>` |
+| the key `map` with the value `string` | `&BTreeMap<String, String>` | `BTreeMap<String, String>` |
+| the key `optional` with the value `string` | `Option<String>` | `Option<String>` |
+
+A block below `spec` with the name of the adapter holds its settings.
+
+```yaml
+spec:
+  methods:
+    - name: canonical
+      takes:
+        - name: path
+          type: string
+      answers: string
+  linux:
+    target: linux
+    config:
+      root:
+        type: string
+        description: Directory that holds every path
+```
+
+- `target` is `linux`, `macos` or `windows`. The adapter exists only on this
+  system. A program for another system still compiles, and refuses the adapter by
+  name at its start.
+- `config` holds the values that `open` receives. The value `root` of the adapter
+  `directory_facts_linux` has the flag `--directory-facts-linux-root`. A value
+  uses the words of the block `settings`: `type`, `format`, `default`,
+  `description` and `x-secret`. The type is `string`, `integer` or `boolean`. A
+  value without a `default` is required, and only a `string` can be required.
+- `format` is `directory` or `program`, and `open` then receives a `PathBuf`. An
+  empty value is refused, and a relative directory becomes an absolute path. A
+  default can name a setting, such as `{homeDir}/notes`.
+
+The generator checks the files before it writes anything. One message lists every
+missing file and every wrong signature together with the expected code.
+
+```
+runConcreteFunctions port "Clipboard": src/adapter/clipboard_system/write.rs is missing, create the file with pub fn write(adapter: &ClipboardSystem, text: &str) -> Result<(), Cause>
+```
+
+- `Cargo.toml` is the only file that names a library. The library is optional and
+  stands in the feature `layer-adapter`.
+- A concrete function may contain `unsafe` code and may call Windows. The layer
+  check refuses the work of a port kind there, such as `std::fs::read`, and names
+  the kind.
+- A concrete function changes no file, because the list of changes that a command
+  prints would miss the change. The layer check refuses functions such as
+  `std::fs::remove_dir_all` and `std::os::unix::fs::symlink`. Listing a directory
+  with `std::fs::read_dir` stays allowed.
+- The engine goldenpath-lint refuses `asm!`, a `static`, a macro and an `extern`
+  block in a concrete function.
+- No check sees a file that a library changes, for example `tokio` below a name
+  that the list does not hold, or a system call of the crate `libc`. A reviewer
+  reads each library that a concrete function calls.
+- Other code sees only the port. A function that nobody calls does not compile.
+- `forge build` notices a new helper file and mounts the file in `mod.rs`. A name
+  that starts with `zz_generated` is refused.
+- A program tests its adapter through the port in `tests`, and a controller uses
+  the generated mock, such as `MockClipboard`.
 
 ### Login
 

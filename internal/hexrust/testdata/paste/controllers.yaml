@@ -1,0 +1,165 @@
+types:
+  Counted:
+    entries: integer
+    path: string
+  Held:
+    isHeld: boolean
+    version: integer
+  Mood:
+    enum:
+      - calm
+      - loud
+  Number:
+    value: integer
+  Place:
+    path: string
+  Typed:
+    text: string
+  Words:
+    text: string
+    words:
+      list: string
+controllers:
+  Notebook:
+    ports:
+      - kind: runConcreteFunctions
+        name: Notebook
+        adapters:
+          - memory
+        spec:
+          methods:
+            - name: keep
+              takes:
+                - name: title
+                  type: string
+                - name: note
+                  type:
+                    optional: string
+                - name: words
+                  type:
+                    list: string
+                - name: raw
+                  type: bytes
+                - name: isPinned
+                  type: boolean
+                - name: stamp
+                  type: integer
+            - name: mark
+              takes:
+                - name: place
+                  type: Place
+                - name: others
+                  type:
+                    list: Place
+                - name: labels
+                  type:
+                    map: string
+                - name: mood
+                  type: Mood
+                - name: weight
+                  type: number
+            - name: isPinned
+              answers: boolean
+            - name: labels
+              answers:
+                map: string
+            - name: mood
+              answers:
+                optional: Mood
+            - name: note
+              answers:
+                optional: string
+            - name: places
+              answers:
+                list: Place
+            - name: raw
+              answers: bytes
+            - name: stamp
+              answers: integer
+            - name: title
+              answers: string
+            - name: weight
+              answers: number
+            - name: words
+              answers:
+                list: string
+          memory:
+            config:
+              pen:
+                type: string
+                format: program
+                default: pencil
+                description: Program that writes the words
+              wordLimit:
+                type: integer
+                default: 2
+                description: How many words the notebook keeps
+    methods:
+      sort:
+        input: Words
+        answer: Typed
+  Paste:
+    ports:
+      - kind: runConcreteFunctions
+        name: Clipboard
+        adapters:
+          - system
+        spec:
+          methods:
+            - name: read
+              answers:
+                optional: string
+            - name: write
+              takes:
+                - name: text
+                  type: string
+      - kind: runConcreteFunctions
+        name: ClipboardVersion
+        adapters:
+          - windows
+        spec:
+          methods:
+            - name: number
+              answers: integer
+          windows:
+            target: windows
+    methods:
+      holds:
+        input: Typed
+        answer: Held
+  Place:
+    ports:
+      - kind: runConcreteFunctions
+        name: DirectoryFacts
+        adapters:
+          - linux
+        spec:
+          methods:
+            - name: canonical
+              takes:
+                - name: path
+                  type: string
+              answers: string
+            - name: entryCount
+              takes:
+                - name: path
+                  type: string
+              answers: integer
+          linux:
+            target: linux
+            config:
+              root:
+                type: string
+                format: directory
+                default: "{homeDir}"
+                description: Directory that holds every path
+    methods:
+      count:
+        input: Place
+        answer: Counted
+  Version:
+    ports:
+      - ClipboardVersion
+    methods:
+      show:
+        answer: Number

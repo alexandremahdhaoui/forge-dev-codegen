@@ -142,6 +142,7 @@ type ConfigField struct {
 	Secret      bool   `json:"secret,omitempty" yaml:"secret,omitempty"`
 	Default     any    `json:"default,omitempty" yaml:"default,omitempty"`
 	Description string `json:"description,omitempty" yaml:"description,omitempty"`
+	Format      string `json:"-" yaml:"-"`
 }
 
 const (

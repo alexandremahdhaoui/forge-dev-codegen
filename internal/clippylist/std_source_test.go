@@ -39,6 +39,7 @@ var sourcesOfModule = map[string][]string{
 	"std::os::unix::fs":      {"os/unix/fs.rs"},
 	"std::os::unix::net":     {"os/unix/net/addr.rs", "os/unix/net/datagram.rs", "os/unix/net/listener.rs", "os/unix/net/stream.rs"},
 	"std::os::unix::process": {"os/unix/process.rs"},
+	"std::os::windows::fs":   {"os/windows/fs.rs"},
 	"std::path":              {"path.rs"},
 	"std::process":           {"process.rs"},
 	"std::thread":            {"thread/mod.rs", "thread/functions.rs", "thread/builder.rs", "thread/scoped.rs", "thread/current.rs"},

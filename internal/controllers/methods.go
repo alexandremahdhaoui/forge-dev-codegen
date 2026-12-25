@@ -156,6 +156,23 @@ func (s *Spec) readControllers(d document) error {
 	schemas := s.schemas()
 
 	for _, name := range slices.Sorted(maps.Keys(declared)) {
+		kind := declared[name].Kind
+
+		if kind == ConcreteKind {
+			if err := s.addConcretePort(declared[name]); err != nil {
+				return err
+			}
+
+			continue
+		}
+
+		if _, known := kinds.Kind(kind); !known && kind != "" {
+			names := append(kinds.Names(), ConcreteKind)
+			slices.Sort(names)
+
+			return fmt.Errorf("port %q is of kind %q, the kinds are %s", name, kind, list(names))
+		}
+
 		port, err := kinds.Resolve(language, declared[name], s.settingsForPorts(), schemas)
 		if err != nil {
 			return err
@@ -461,6 +478,7 @@ func (s *Spec) declaresPort(name string) bool {
 	}
 
 	return slices.ContainsFunc(s.Stores, ofAStore) ||
+		slices.ContainsFunc(s.ConcretePorts, func(port ConcretePort) bool { return port.Name == name }) ||
 		slices.ContainsFunc(s.KindPorts, func(port portkinds.Port) bool { return port.Name == name })
 }
 

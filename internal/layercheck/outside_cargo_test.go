@@ -264,6 +264,20 @@ func TestAFileThatTheCompilerLoadsHidesNoCodeOfALayer(t *testing.T) {
 			},
 			want: menu + `:1: the compiler loads this file and it holds "crate::", no check reads its code`,
 		},
+		"another name of the crate": {
+			files: map[string]string{
+				"src/driver/tray/mod.rs": included,
+				menu:                     "use crate as root;\npub use root::util::text::trimmed;\n",
+			},
+			want: menu + `:1: the compiler loads this file and it holds "crate as", no check reads its code`,
+		},
+		"another name of the crate through extern": {
+			files: map[string]string{
+				"src/driver/tray/mod.rs": included,
+				menu:                     "extern crate self as root;\npub use root::util::text::trimmed;\n",
+			},
+			want: menu + `:1: the compiler loads this file and it holds "crate self", no check reads its code`,
+		},
 		"statements with a path into the crate": {
 			files: map[string]string{
 				"src/driver/tray/mod.rs": "use std::include as part;\n\npub fn click() -> usize {\n    part!(\"the menu.txt\")\n}\n",
