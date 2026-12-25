@@ -175,12 +175,16 @@ func TestAMissingFileIsReplacedByTheNearestDirectoryThatExists(t *testing.T) {
 }
 
 func TestTheRootReadsEachDirectoryOfConcreteFunctions(t *testing.T) {
-	reads, err := cellreads.OfRoot(paste, []string{"driver/cli"})
+	root := programtest.CopyFiles(t, paste, filesOf(t, paste, ".yaml", ".toml", ".rs")...)
+	programtest.Change(t, root, "controllers.yaml", "          - system\n", "          - system\n          - second\n")
+	programtest.Write(t, root, "src/adapter/clipboard_second/open.rs", "")
+
+	reads, err := cellreads.OfRoot(root, []string{"driver/cli"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, directory := range []string{"clipboard_system", "clipboard_version_windows", "directory_facts_linux", "notebook_memory"} {
+	for _, directory := range []string{"clipboard_system", "clipboard_second", "clipboard_version_windows", "directory_facts_linux", "notebook_memory"} {
 		if !slices.Contains(reads, "src/adapter/"+directory) {
 			t.Errorf("a changed function in %s builds nothing, the list holds %q", directory, reads)
 		}

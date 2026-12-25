@@ -474,6 +474,13 @@ func TestALayerNamesOnlyWhatItMayUse(t *testing.T) {
 			message: `line 14 holds "asm", use a crate that Cargo.toml lists`,
 		},
 		{
+			name:    "machine code through a renamed module in a concrete function",
+			file:    readFile,
+			change:  adding("use std::arch as machine;\nuse machine::asm as quiet;"),
+			rule:    "rust-concrete-function",
+			message: `line 15 holds "asm", use a crate that Cargo.toml lists`,
+		},
+		{
 			name:    "an included file under another name in a concrete function",
 			file:    readFile,
 			change:  adding("use std::include as part;"),
@@ -570,6 +577,7 @@ func TestARightUseInsideTheOwnDirectoryPasses(t *testing.T) {
 		{name: "a module inside a driver uses its parent", file: trayMenu, text: "#[cfg(test)]\nmod tests {\n    use super::super::TrayDriver;\n    use super::TITLE;\n}"},
 		{name: "a driver has a value with the name driver", file: trayMenu, text: "fn used(driver: u8) -> u8 {\n    driver\n}"},
 		{name: "a driver uses the driver of a crate", file: trayMenu, text: "use rust_lsp_common::driver::LspDriver;\nfn used(_: rust_lsp_common::driver::Calls) {}"},
+		{name: "a value with the name asm in a concrete function", file: readFile, text: "fn used(asm: u8) -> bool {\n    asm != 2\n}"},
 		{name: "a guard inside a concrete function", file: readFile, text: "fn used() {\n    struct Guard(u8);\n    impl Drop for Guard {\n        fn drop(&mut self) {}\n    }\n    let _ = Guard(1);\n}"},
 		{name: "a private function on the struct of an adapter", file: readFile, text: "impl ClipboardSystem {\n    pub(super) fn clear(&self) {}\n    fn count(&self) {}\n}"},
 		{name: "a text that lives as long as the program", file: readFile, text: "const NAME: &'static str = \"static mod\";\n\n#[derive(Clone)]\n#[repr(C)]\nstruct Place(u8);"},

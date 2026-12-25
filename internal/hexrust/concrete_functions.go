@@ -176,10 +176,6 @@ func (w *writer) addConcreteAdapter(port concretePort, declared controllers.Conc
 		concretePort: port, Directory: directoryOf(port.Trait, declared.Name), Struct: port.Trait + rustname.Pascal(declared.Name), Target: declared.Target,
 	}
 
-	if slices.ContainsFunc(w.mounts[rustlayers.Adapter], func(entry modEntry) bool { return entry.Alias == name }) {
-		return nil, fmt.Errorf("two declarations of %s both give the adapter %s, rename one of them", controllers.File, name)
-	}
-
 	config := map[string]cellmanifest.ConfigField{}
 
 	for _, key := range sortedKeys(declared.Config) {

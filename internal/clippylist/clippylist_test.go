@@ -217,6 +217,22 @@ func TestTheFileNamesTheKindThatDoesTheWorkOfAForbiddenFunction(t *testing.T) {
 	}
 }
 
+func TestOnlyAFunctionThatChangesNoFileStandsInTheListOfFiles(t *testing.T) {
+	files, err := FunctionsForFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{
+		"std::fs::File", "std::fs::canonicalize", "std::fs::read_dir", "std::fs::read_link", "std::os::unix::fs::chroot",
+		"std::path::Path::canonicalize", "std::path::Path::is_dir", "std::path::Path::is_symlink", "std::path::Path::read_dir",
+		"std::path::Path::read_link", "tokio::fs::canonicalize", "tokio::fs::read_dir", "tokio::fs::read_link",
+	}
+	if !reflect.DeepEqual(files, want) {
+		t.Fatalf("a concrete function may call\n%v\nwant\n%v", files, want)
+	}
+}
+
 func TestAFunctionOfAKindLeavesTheBaseListOrIsRefused(t *testing.T) {
 	files := fstest.MapFS{}
 	files["base.yaml"] = &fstest.MapFile{Data: []byte("owns:\n  - std::fs::write\n")}

@@ -318,7 +318,7 @@ var (
 	declaredMacroRe  = regexp.MustCompile(`\b(macro_rules)\b`)
 	declaredModuleRe = regexp.MustCompile(`\b(mod)\s+\w+\s*[{;]`)
 	foreignBlockRe   = regexp.MustCompile(`\b(extern)\s*\{`)
-	machineCodeRe    = regexp.MustCompile(`\barch\s*::[^;!]*\b((?:global_|naked_)?asm)\b|\b((?:global_|naked_)?asm)\s*!`)
+	machineCodeRe    = regexp.MustCompile(`\buse\b[^;]*\b((?:global_|naked_)?asm)\b|\b((?:global_|naked_)?asm)\s*!\s*[(\[{]`)
 	attributeRe      = regexp.MustCompile(`#\s*!?\s*\[\s*(\w+)`)
 	declaredTypeRe   = regexp.MustCompile(`\b(?:struct|enum|union)\s+(\w+)`)
 	implementationRe = regexp.MustCompile(`(?:^|[;{}\]])\s*(?:unsafe\s+)?(impl)\b([^{;]*)\{`)
