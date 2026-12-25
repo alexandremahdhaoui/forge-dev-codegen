@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/caserun"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/livecall"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 	"github.com/alexandremahdhaoui/forge/pkg/forge"
 	"github.com/alexandremahdhaoui/forge/pkg/mcptypes"
@@ -64,15 +65,22 @@ func play(ctx context.Context, input mcptypes.RunInput, spec *Spec) ([]caserun.R
 		return nil, err
 	}
 
-	return stage.Play(ctx)
+	return stage.Play(ctx, input.TestenvEnv)
 }
 
 func stageOf(rootDir string, spec *Spec) (caserun.Stage, error) {
+	targets := map[string]livecall.Declared{}
+	for name, target := range spec.Targets {
+		targets[name] = livecall.Declared{Document: target.Document, TLS: target.Tls}
+	}
+
 	return caserun.Read(caserun.Options{
-		RootDir:   rootDir,
-		Cases:     spec.Cases,
-		Binary:    spec.Binary,
-		StepLimit: spec.StepLimit.Default,
+		RootDir:     rootDir,
+		Cases:       spec.Cases,
+		Binary:      spec.Binary,
+		StepLimit:   spec.StepLimit.Default,
+		RepeatPause: spec.RepeatPause.Default,
+		Targets:     targets,
 		Defaults: vectorcase.Defaults{
 			Exit:   spec.Expect.Default.Exit,
 			Stdout: spec.Expect.Default.Stdout,

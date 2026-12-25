@@ -91,7 +91,7 @@ in any of the four languages, from one shared renderer
 | containerfile-gen | `kind: delivery` | one `zz_generated.Containerfile` per layout binary |
 | configgen-gen | the `configGenerator` of any kind | the config loader of one binary, from the Spec schema of its OpenAPI document |
 | testenv-sqlite | testenv subengine | one sqlite file for each named store of controllers.yaml, seeded from vectors, exports STORE_<UPPER>_PATH |
-| e2e-test-runner | test runner | plays the cases of `e2e/cases.yaml` with the finished program of a command line tool, each case in its own bubblewrap sandbox |
+| e2e-test-runner | test runner | plays the cases of `e2e/cases.yaml` with the finished program of a command line tool, each case in its own bubblewrap sandbox. A case can be a story of calls to a running server |
 | no-comment-lint | test runner | fails on any comment in go, rust, python or typescript. license headers and generated files exempt |
 | goldenpath-lint | test runner | fails when a file of a Go or Rust repo stands in the wrong place, one driver uses another driver, a function in src/util reaches outside, or a crate opens a way around layer-check |
 | layer-check | test runner | fails when one layer of a Rust crate uses a layer that it must not know, or when a driver or a hand written adapter file does the work of a port kind |
