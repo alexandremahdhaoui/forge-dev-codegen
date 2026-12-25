@@ -17,6 +17,7 @@ package hexrust
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 
@@ -27,10 +28,24 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
+var (
+	errPrefixIsEmpty = errors.New("envPrefix is empty, remove the key and binary gives the prefix")
+	variablePrefix   = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+)
+
 type Wiring struct {
-	Binary  string                  `json:"binary"`
-	Ports   map[string]WiringPort   `json:"ports,omitempty"`
-	Drivers map[string]WiringDriver `json:"drivers,omitempty"`
+	Binary    string                  `json:"binary"`
+	EnvPrefix *string                 `json:"envPrefix,omitempty"`
+	Ports     map[string]WiringPort   `json:"ports,omitempty"`
+	Drivers   map[string]WiringDriver `json:"drivers,omitempty"`
+}
+
+func (w Wiring) PrefixOfVariables() string {
+	if w.EnvPrefix != nil {
+		return *w.EnvPrefix
+	}
+
+	return rustname.Upper(w.Binary)
 }
 
 type WiringPort struct {
@@ -69,7 +84,11 @@ func unknownKeys(doc []byte) error {
 		return nil
 	}
 
-	mistakes := []error{unknownIn(held, "binary", "drivers", "ports")}
+	mistakes := []error{unknownIn(held, "binary", "drivers", "envPrefix", "ports")}
+
+	if prefix, isPresent := held["envPrefix"]; isPresent && prefix == nil {
+		mistakes = append(mistakes, refusal.At(errPrefixIsEmpty, "envPrefix"))
+	}
 
 	for _, section := range []struct{ name, key string }{{"drivers", "enabled"}, {"ports", "default"}} {
 		entries, _ := held[section.name].(map[string]any)
@@ -88,7 +107,7 @@ func unknownIn(held map[string]any, known ...string) error {
 
 	for _, key := range sortedKeys(held) {
 		if !slices.Contains(known, key) {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers and ports, an entry of ports has the key default, and an entry of drivers has the key enabled", key), key))
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix and ports, an entry of ports has the key default, and an entry of drivers has the key enabled", key), key))
 		}
 	}
 
@@ -103,6 +122,14 @@ func (w Wiring) validate() error {
 		mistakes = append(mistakes, refusal.At(fmt.Errorf("binary is empty, it names the binary main lands in"), "binary"))
 	case !rustname.IsModuleName(rustname.Snake(w.Binary)):
 		mistakes = append(mistakes, refusal.At(fmt.Errorf("binary %q is not a name Rust can spell as a module", w.Binary), "binary"))
+	}
+
+	switch {
+	case w.EnvPrefix == nil:
+	case *w.EnvPrefix == "":
+		mistakes = append(mistakes, refusal.At(errPrefixIsEmpty, "envPrefix"))
+	case !variablePrefix.MatchString(*w.EnvPrefix):
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("envPrefix %q starts no name of a variable, use capital letters, digits and underscores, and no digit in front", *w.EnvPrefix), "envPrefix"))
 	}
 
 	for _, trait := range sortedPortNames(w.Ports) {

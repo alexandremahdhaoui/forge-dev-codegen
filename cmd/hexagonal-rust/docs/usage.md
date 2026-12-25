@@ -155,8 +155,9 @@ reads. A setting that nothing uses is refused.
 Every program reads a config file, also a server without commands. The default
 path is `{homeDir}/.config/NAME/config.yaml`, and NAME is the value of `binary`.
 The user chooses another file with `--config-file` or with the variable
-`NAME_CONFIG_FILE`. A missing file at the default path is accepted. A missing file
-that the user names is refused. One line below `settings` chooses another default
+`NAME_CONFIG_FILE`, and `envPrefix` in the wiring replaces `NAME` in the variable.
+A missing file at the default path is accepted. A missing file that the user
+names is refused. One line below `settings` chooses another default
 path, and the line has no other key than `default`:
 
 ```yaml
@@ -645,6 +646,29 @@ has more than one adapter. The generator refuses an entry for a port that no
 controller uses and an entry for a port with one adapter. `drivers` names every
 driver and tells whether the driver starts. The configuration can change each
 choice.
+
+`envPrefix` is optional and starts the name of each environment variable of the
+program. Without the key, `binary` in capital letters starts each name. Two
+programs with the same prefix read the same variables:
+
+```yaml
+binary: golden-rust
+envPrefix: GOLDEN
+drivers:
+  rest:
+    enabled: true
+```
+
+| Name | Without `envPrefix` | With `envPrefix: GOLDEN` |
+|---|---|---|
+| variable of the address | `GOLDEN_RUST_REST_ADDR` | `GOLDEN_REST_ADDR` |
+| flag of the address | `--rest-addr` | `--rest-addr` |
+| program | `golden-rust` | `golden-rust` |
+| config file | `{homeDir}/.config/golden-rust/config.yaml` | `{homeDir}/.config/golden-rust/config.yaml` |
+
+A prefix holds capital letters, digits and underscores, and the first character
+is no digit. The generator adds the underscore between the prefix and the
+setting. A setting with `x-env` keeps the name in `x-env`.
 
 ## Build script
 

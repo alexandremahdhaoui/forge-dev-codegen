@@ -1,4 +1,5 @@
 binary: players
+envPrefix: GAME
 drivers:
   players:
     enabled: true

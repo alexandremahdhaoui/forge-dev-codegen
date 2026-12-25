@@ -64,11 +64,11 @@ func launch(t *testing.T, target, health string) *running {
 
 	r := &running{command: exec.Command(filepath.Join(target, "debug", "players")), health: health}
 	r.command.Env = []string{
-		"PLAYERS_HEALTH_ADDR=" + health,
+		"GAME_HEALTH_ADDR=" + health,
 		"HOME=" + t.TempDir(),
 		"TOKIO_WORKER_THREADS=" + strconv.Itoa(workerThreads),
-		"PLAYERS_TICKET_VERIFIER_SECRET_ID=tester",
-		"PLAYERS_TICKET_VERIFIER_SECRET_SECRET=only-for-this-test",
+		"GAME_TICKET_VERIFIER_SECRET_ID=tester",
+		"GAME_TICKET_VERIFIER_SECRET_SECRET=only-for-this-test",
 	}
 	r.command.Stderr = &r.stderr
 
@@ -257,7 +257,7 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 		r := launch(t, target, taken.Addr().String())
 		_ = r.command.Wait()
 
-		want := "players: starting the health checks, which read --health-addr, PLAYERS_HEALTH_ADDR or the config file: Address already in use"
+		want := "players: starting the health checks, which read --health-addr, GAME_HEALTH_ADDR or the config file: Address already in use"
 		if got := r.stderr.String(); r.command.ProcessState.ExitCode() != 1 || !strings.HasPrefix(got, want) {
 			t.Errorf("the program ends with %s and prints %q, want %q", r.command.ProcessState, got, want)
 		}

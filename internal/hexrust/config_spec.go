@@ -20,6 +20,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -68,8 +69,17 @@ func describe(key specKey, binary string) string {
 	return "The " + strings.ReplaceAll(key.Key, "_", " ") + " of " + binary
 }
 
-func EnvName(binary, key string) string {
-	return strings.ToUpper(rustname.Snake(binary)) + "_" + strings.ToUpper(rustname.Snake(key))
+func (p plan) envName(key string) string {
+	return p.EnvPrefix + "_" + rustname.Upper(key)
+}
+
+func (p plan) withItsVariable(name string, property map[string]any) map[string]any {
+	named := cellmanifest.ConfigProperty(property)
+	if _, isNamed := named["x-env"]; !isNamed {
+		named["x-env"] = p.envName(name)
+	}
+
+	return named
 }
 
 func FlagName(key string) string {
@@ -86,7 +96,7 @@ func ConfigSpec(p plan) (string, error) {
 		}
 
 		if key.Property != nil {
-			properties[key.Key] = parameterProperty(key, p.Binary)
+			properties[key.Key] = p.parameterProperty(key)
 
 			continue
 		}
@@ -94,7 +104,7 @@ func ConfigSpec(p plan) (string, error) {
 		property := specProperty{
 			Type:         key.Type,
 			Description:  describe(key, p.Binary),
-			Env:          EnvName(p.Binary, key.Key),
+			Env:          p.envName(key.Key),
 			Flag:         FlagName(key.Key),
 			Secret:       key.Secret,
 			RequiredWhen: key.RequiredWhen,

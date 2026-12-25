@@ -48,7 +48,7 @@ components:
 
 | Key of the document | Meaning in the chart |
 |---|---|
-| `info.title` | name of the program, which names the container and the image. The title equals `name` in the `forge-dev.yaml` of the program, because the names of the environment variables start with this name |
+| `info.title` | name of the program, which names the container and the image. The title equals `name` in the `forge-dev.yaml` of the program, because the variable of a setting without `x-env` starts with this name. hexagonal-rust writes `x-env` for each setting, so `envPrefix` of the wiring reaches the chart |
 | `info.version` | version of the chart and tag of the image |
 | `info.description` | description of the chart |
 

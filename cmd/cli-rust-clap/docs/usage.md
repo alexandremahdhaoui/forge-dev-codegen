@@ -203,7 +203,8 @@ in the feature `layer-adapter`.
 
 One parameter becomes a flag, an environment variable, an entry of the
 config file and a typed field. The parameter `memoDir` of the program `memo`
-becomes `--memo-dir`, `MEMO_MEMO_DIR`, `memoDir` and `memo_dir`. The flag wins
+becomes `--memo-dir`, `MEMO_MEMO_DIR`, `memoDir` and `memo_dir`. The key
+`envPrefix` in `wiring.yaml` replaces the first `MEMO` of the variable. The flag wins
 over the variable, the variable wins over the config file and the config file
 wins over the default.
 

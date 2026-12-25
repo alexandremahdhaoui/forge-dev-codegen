@@ -43,6 +43,7 @@ type plan struct {
 	Crate        string
 	Binary       string
 	BinaryIdent  string
+	EnvPrefix    string
 	ConfigType   string
 	Ports        []portPlan
 	Controllers  []controllerPlan
@@ -261,6 +262,7 @@ func buildPlan(w *writer, wiring Wiring, service string, cells cells) (plan, err
 		Crate:       rustname.Snake(service),
 		Binary:      wiring.Binary,
 		BinaryIdent: rustname.Snake(wiring.Binary),
+		EnvPrefix:   wiring.PrefixOfVariables(),
 		ConfigType:  rustname.Pascal(service) + "Config",
 		concrete:    w.concrete,
 	}
@@ -418,7 +420,7 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 }
 
 func (p plan) HealthSources() string {
-	return "--" + FlagName(healthchecks.Setting) + ", " + EnvName(p.Binary, healthchecks.Setting)
+	return "--" + FlagName(healthchecks.Setting) + ", " + p.envName(healthchecks.Setting)
 }
 
 func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []string) error {
@@ -472,7 +474,7 @@ func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []
 			Expr: readExpr(key, declared),
 		})
 
-		dp.Settings = append(dp.Settings, "--"+FlagName(key), EnvName(p.Binary, key))
+		dp.Settings = append(dp.Settings, "--"+FlagName(key), p.envName(key))
 
 		planned := declaredKey(key, fmt.Sprintf("driver %q", name), declared)
 		if field == addressField {
