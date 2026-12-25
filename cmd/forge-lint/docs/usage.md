@@ -30,6 +30,17 @@ A Rust crate has layers when its `Cargo.toml` declares the feature
 A repo counts as a Rust repo when it carries a `Cargo.toml` or a `crate` key
 under `factory`.
 
+## Reconcilers of a Go program are checked
+
+In a repo with a cell of `reconciler-go`, forge-lint checks the block
+`reconcilers` of `controllers.yaml`. forge-lint calls the check of
+`reconciler-go` itself, so the build and forge-lint give the same message. Each
+mistake is flagged as `forge-lint-reconcilers`.
+
+```
+controllers.yaml:3:5: the key watch is unknown here. Repair: use one of object, name, watches, manages
+```
+
 ## Every part of a tool has a case
 
 In a Rust repo with a command cell of `cli-rust-clap`, forge-lint compares

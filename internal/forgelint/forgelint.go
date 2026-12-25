@@ -80,6 +80,12 @@ func Check(opts Options) ([]Finding, error) {
 		})
 	}
 
+	reconcilerFindings, err := checkReconcilers(rootDir)
+	if err != nil {
+		return nil, err
+	}
+	findings = append(findings, reconcilerFindings...)
+
 	if isRustRepo(rootDir, cfg) {
 		findings = append(findings, checkRustUsesGoBuild(cfg.Build)...)
 

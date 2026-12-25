@@ -15,7 +15,7 @@ func NewHandlers() Handlers {
 				return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
 			}
 
-			if input.Kind != "reconciler" {
+			if input.Kind != reconcilergo.CellKind {
 				return nil, fmt.Errorf("emitting %q: reconciler-go fills the reconciler cell only", input.Kind)
 			}
 

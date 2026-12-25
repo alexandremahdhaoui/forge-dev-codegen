@@ -26,8 +26,12 @@ type Finding struct {
 }
 
 func (f Finding) String() string {
-	return fmt.Sprintf("%s:%d:%d: %s. Repair: %s", f.File, f.Line, f.Column, f.Reason, f.Repair)
+	return f.Place() + ": " + f.Message()
 }
+
+func (f Finding) Place() string { return fmt.Sprintf("%s:%d:%d", f.File, f.Line, f.Column) }
+
+func (f Finding) Message() string { return f.Reason + ". Repair: " + f.Repair }
 
 type watch struct{ Name, Type string }
 

@@ -58,8 +58,8 @@ func rootOf(srcDir string) (string, error) {
 	}
 
 	root := filepath.Dir(filepath.Dir(cell))
-	if filepath.Join(root, filepath.FromSlash(cellPlace)) != cell {
-		return "", fmt.Errorf("this generator fills the directory %s of a program and not %s", cellPlace, srcDir)
+	if filepath.Join(root, filepath.FromSlash(CellDirectory)) != cell {
+		return "", fmt.Errorf("this generator fills the directory %s of a program and not %s", CellDirectory, srcDir)
 	}
 
 	return root, nil

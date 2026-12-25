@@ -79,7 +79,7 @@ in any of the four languages, from one shared renderer
 | goldenpath-lint | test runner | fails when a file of a Go or Rust repo stands in the wrong place, one driver uses another driver, a function in src/util reaches outside, or a crate opens a way around layer-check |
 | layer-check | test runner | fails when one layer of a Rust crate uses a layer that it must not know, or when a driver or a hand written adapter file does the work of a port kind |
 | skill-lint | test runner | fails when a skill names a directory, an engine, a port kind or a key that the code does not have |
-| forge-lint | test runner | fails on go:// URIs, an unknown engine scheme, a missing artifactStorePath, missing hack scripts, a unit stage with no runner, go-build on a Rust repo, a crate with layers and no stage that runs layer-check or goldenpath-lint, or a part of a command line tool without an end to end case |
+| forge-lint | test runner | fails on go:// URIs, an unknown engine scheme, a missing artifactStorePath, missing hack scripts, a unit stage with no runner, go-build on a Rust repo, a crate with layers and no stage that runs layer-check or goldenpath-lint, a part of a command line tool without an end to end case, or a mistake in the block reconcilers of a Go program |
 | windows-allow | test runner | a dev machine tool, clears a locally built Windows exe past Smart App Control by restamping a copy so its hash changes until the machine allows a build |
 
 A module directory in a consuming repo is the engine cell: it holds a
