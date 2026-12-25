@@ -299,6 +299,21 @@ responses:
           $ref: "#/components/schemas/ChatLine"
 ```
 
+## Many requests at the same time
+
+A program runs at most 256 methods at the same time. All its REST and gRPC servers
+share this limit. More requests wait, and a waiting request ends when its client
+leaves. An open event stream does not count. The health checks do not count
+either, so they answer when all 256 methods run.
+
+A generated client has no time limit. When a server behind the program accepts a
+call and never answers, the method never ends. After 256 such calls the program
+answers only the health checks.
+
+The number of waiting requests has no limit of its own. Only the limit of open
+files of the process ends the growth, because each request has its own
+connection.
+
 ## Client
 
 The file `src/adapter/identity_client/forge-dev.yaml` makes a client for the

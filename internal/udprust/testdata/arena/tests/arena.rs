@@ -28,6 +28,7 @@ const PATIENCE: Duration = Duration::from_secs(20);
 struct Game {
     listeners: Mutex<Vec<(String, Sender<Count>)>>,
     moves: Mutex<Vec<Step>>,
+    pause: Duration,
 }
 
 impl Game {
@@ -69,6 +70,8 @@ impl GameController for Game {
     }
 
     fn measure(&self, input: Measures) -> Result<Measures, ControllerError> {
+        tokio::task::block_in_place(|| std::thread::sleep(self.pause));
+
         Ok(input)
     }
 
@@ -146,7 +149,11 @@ struct Server {
 
 impl Server {
     async fn start(max_sessions: i64) -> Self {
-        let game = Arc::new(Game::default());
+        Self::start_with(max_sessions, Game::default()).await
+    }
+
+    async fn start_with(max_sessions: i64, game: Game) -> Self {
+        let game = Arc::new(game);
         let sessions = sessions();
         let config = UdpDriverConfig {
             max_sessions,
@@ -266,6 +273,33 @@ async fn a_client_enters_and_every_scalar_comes_back_as_it_was_sent() {
     assert_eq!(client.hello(Hello { secret }).unwrap().greeting, format!("welcome {ADA}"));
     assert_eq!(client.measure(measures()).unwrap(), measures());
     assert_eq!(client.leave(Nothing {}).unwrap(), Nothing {});
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_answers_after_six_hundred_slow_requests_at_once() {
+    let pause = Duration::from_millis(5);
+    let server = Server::start_with(64, Game { pause, ..Game::default() }).await;
+    let peer = server.peer().await;
+
+    peer.enter(ADA).await;
+
+    for _ in 0..600 {
+        peer.send(&measure_with(1)).await;
+    }
+
+    let last = async {
+        loop {
+            peer.send(&measure_with(2)).await;
+
+            while let Ok(answer) = tokio::time::timeout(Duration::from_secs(1), peer.receive()).await {
+                if answer == measure_with(2) {
+                    return;
+                }
+            }
+        }
+    };
+
+    tokio::time::timeout(PATIENCE, last).await.expect("an answer to the last request");
 }
 
 #[tokio::test(flavor = "multi_thread")]

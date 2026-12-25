@@ -26,7 +26,11 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const clientSuffix = "_client"
+const (
+	MethodsAtTheSameTime = "256"
+
+	clientSuffix = "_client"
+)
 
 func IsClient(cellDir string) bool {
 	absolute, err := filepath.Abs(cellDir)

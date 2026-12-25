@@ -529,6 +529,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
 
     let stopped = stop_after_a_signal().context("preparing the signals that stop memo")?;
     let mut servers = tokio::task::JoinSet::new();
+    let places = Arc::new(tokio::sync::Semaphore::new(256));
 
     if config.driver_rest {
         let mut rest_driver = memo::driver::rest::HttpDriver::new(
@@ -548,6 +549,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
             .context("announcing the rest driver")?;
 
         rest_driver.stop_with(stopped.clone());
+        rest_driver.share_places(places.clone());
         rest_driver.trace_with(random_number);
 
         if injection.is_some() {
