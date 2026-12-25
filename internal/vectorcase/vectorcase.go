@@ -78,8 +78,15 @@ type expectation struct {
 	Exit   *int           `json:"exit"`
 	Files  map[string]any `json:"files"`
 	Modes  map[string]any `json:"modes"`
-	Stderr string         `json:"stderr"`
-	Stdout string         `json:"stdout"`
+	Stderr *string        `json:"stderr"`
+	Stdout *string        `json:"stdout"`
+}
+
+type Defaults struct {
+	Exit   int
+	Stdout string
+	Stderr string
+	Mode   string
 }
 
 const ModeOfANewFile = "644"
@@ -87,9 +94,27 @@ const ModeOfANewFile = "644"
 var (
 	caseName = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	fileMode = regexp.MustCompile(`^[0-7]{3}$`)
+
+	defaultsOfTheGeneratedCases = Defaults{Mode: ModeOfANewFile}
 )
 
+func (d Defaults) Check() error {
+	if d.Exit < 0 || d.Exit > 255 {
+		return fmt.Errorf("exit is %d, an exit code is a number from 0 to 255", d.Exit)
+	}
+
+	if !fileMode.MatchString(d.Mode) {
+		return fmt.Errorf("mode is %q, a mode is three digits from 0 to 7, such as \"644\"", d.Mode)
+	}
+
+	return nil
+}
+
 func Read(doc []byte, tool clirust.Declaration) ([]Case, error) {
+	return defaultsOfTheGeneratedCases.Read(doc, tool)
+}
+
+func (d Defaults) Read(doc []byte, tool clirust.Declaration) ([]Case, error) {
 	raw, err := yaml.YAMLToJSONStrict(doc)
 	if err != nil {
 		return nil, fmt.Errorf("parsing the document: %w", err)
@@ -118,7 +143,7 @@ func Read(doc []byte, tool clirust.Declaration) ([]Case, error) {
 	mistakes := []error{}
 
 	for i := 0; i < len(names); i += 2 {
-		c, err := caseOf(names[i].Value, held[names[i].Value], names[i+1], tool)
+		c, err := d.caseOf(names[i].Value, held[names[i].Value], names[i+1], tool)
 		if unfinished := checkTexts(names[i+1], tool); unfinished != nil {
 			err = unfinished
 		}
@@ -167,7 +192,7 @@ func below(wrapped, err error, keys ...any) error {
 	return refusal.At(wrapped, keys...)
 }
 
-func caseOf(name string, raw json.RawMessage, node *document.Node, tool clirust.Declaration) (Case, error) {
+func (defaults Defaults) caseOf(name string, raw json.RawMessage, node *document.Node, tool clirust.Declaration) (Case, error) {
 	if !caseName.MatchString(name) {
 		return Case{}, fmt.Errorf("a name is lowercase letters, digits and underscores")
 	}
@@ -185,7 +210,14 @@ func caseOf(name string, raw json.RawMessage, node *document.Node, tool clirust.
 		return Case{}, fmt.Errorf("it has no run, run holds the command and its words")
 	}
 
-	c := Case{Name: name, After: d.After, Run: d.Run, Stdin: d.Stdin, Given: map[string][]string{}}
+	c := Case{
+		Name: name, After: d.After, Run: d.Run, Stdin: d.Stdin, Given: map[string][]string{},
+		Exit: defaults.Exit, Stdout: defaults.Stdout, Stderr: defaults.Stderr,
+	}
+
+	if d.Editor != nil {
+		c.Exit, c.Stdout = 0, ""
+	}
 
 	words, err := c.readBeforeTheCommand(tool)
 	if err != nil {
@@ -241,7 +273,7 @@ func caseOf(name string, raw json.RawMessage, node *document.Node, tool clirust.
 		return c, nil
 	}
 
-	return c, c.expect(d.Expect, b.Expect.Files, tool)
+	return c, c.expect(d.Expect, b.Expect.Files, tool, defaults)
 }
 
 func (c *Case) readBeforeTheCommand(tool clirust.Declaration) ([]string, error) {
@@ -371,7 +403,7 @@ func flagsOf(keys []configgen.Key) string {
 	return strings.Join(flags, ", ")
 }
 
-func (c *Case) expect(raw json.RawMessage, held map[string]any, tool clirust.Declaration) error {
+func (c *Case) expect(raw json.RawMessage, held map[string]any, tool clirust.Declaration, defaults Defaults) error {
 	var e expectation
 	if err := configgen.Decode(raw, &e); err != nil {
 		return below(fmt.Errorf("expect: %w", err), err, "expect")
@@ -383,7 +415,7 @@ func (c *Case) expect(raw json.RawMessage, held map[string]any, tool clirust.Dec
 		return fmt.Errorf("expect is empty")
 	}
 
-	if c.Editor != nil && e.Stdout != "" {
+	if c.Editor != nil && e.Stdout != nil && *e.Stdout != "" {
 		return fmt.Errorf("expect.stdout stands beside editor, and the steps hold every answer of the server")
 	}
 
@@ -391,17 +423,23 @@ func (c *Case) expect(raw json.RawMessage, held map[string]any, tool clirust.Dec
 		return fmt.Errorf("expect.exit stands beside editor, and the editor ends the server with the exit code 0")
 	}
 
-	c.Stdout, c.Stderr = e.Stdout, e.Stderr
+	if e.Stdout != nil {
+		c.Stdout = *e.Stdout
+	}
+
+	if e.Stderr != nil {
+		c.Stderr = *e.Stderr
+	}
 
 	if e.Exit != nil {
 		c.Exit = *e.Exit
 
-		if c.Exit == 0 {
-			return fmt.Errorf("expect.exit is 0, a missing key means the same, so remove it")
+		if c.Exit == defaults.Exit {
+			return fmt.Errorf("expect.exit is %d, a missing key means the same, so remove it", c.Exit)
 		}
 
 		if c.Exit < 0 || c.Exit > 255 {
-			return fmt.Errorf("expect.exit is %d, an exit code is a number from 1 to 255", c.Exit)
+			return fmt.Errorf("expect.exit is %d, an exit code is a number from 0 to 255", c.Exit)
 		}
 	}
 
@@ -423,7 +461,7 @@ func (c *Case) expect(raw json.RawMessage, held map[string]any, tool clirust.Dec
 	}
 
 	for _, path := range slices.Sorted(maps.Keys(e.Modes)) {
-		if err := c.expectMode(path, e.Modes[path], tool); err != nil {
+		if err := c.expectMode(path, e.Modes[path], tool, defaults.Mode); err != nil {
 			return fmt.Errorf("expect.modes holds %q%w", path, err)
 		}
 	}
@@ -431,7 +469,7 @@ func (c *Case) expect(raw json.RawMessage, held map[string]any, tool clirust.Dec
 	return nil
 }
 
-func (c *Case) expectMode(path string, held any, tool clirust.Declaration) error {
+func (c *Case) expectMode(path string, held any, tool clirust.Declaration, modeOfANewFile string) error {
 	if err := checkPath(path, tool); err != nil {
 		return fmt.Errorf(", %w", err)
 	}
@@ -454,7 +492,7 @@ func (c *Case) expectMode(path string, held any, tool clirust.Declaration) error
 			return fmt.Errorf(", and expect.files expects that the file is gone")
 		}
 
-		if *mode == ModeOfANewFile {
+		if *mode == modeOfANewFile {
 			return fmt.Errorf(" with %q, a missing entry means the same, so remove it", *mode)
 		}
 	}

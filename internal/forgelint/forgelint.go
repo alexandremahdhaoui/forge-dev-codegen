@@ -109,12 +109,20 @@ func Check(opts Options) ([]Finding, error) {
 		}
 		findings = append(findings, layerFindings...)
 
-		caseFindings, err := CheckCases(rootDir)
+		source, hasItsRunner, err := casesOfTheRunner(cfg)
+		if err != nil {
+			return nil, err
+		}
+
+		caseFindings, err := checkCasesOf(rootDir, source)
 		if err != nil {
 			return nil, err
 		}
 		findings = append(findings, caseFindings...)
-		findings = append(findings, checkCasesRunInTheSandbox(rootDir, cfg.Test)...)
+
+		if !hasItsRunner {
+			findings = append(findings, checkCasesRunInTheSandbox(rootDir, cfg.Test)...)
+		}
 	}
 
 	return findings, nil

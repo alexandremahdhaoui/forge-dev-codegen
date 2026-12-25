@@ -393,6 +393,76 @@ func TestABrokenFileOfCasesIsAnErrorThatNamesTheFile(t *testing.T) {
 	}
 }
 
+func forgeWith(t *testing.T, root, stage string) {
+	t.Helper()
+
+	for path, content := range map[string]string{
+		"forge.yaml": "name: memo\nartifactStorePath: .forge/artifact-store.yaml\ntest:\n" + stage,
+		"Cargo.toml": "[workspace]\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0o644); err != nil {
+			t.Fatalf("writing %s: %v", path, err)
+		}
+	}
+}
+
+func stageOfTheRunner(path, exit string) string {
+	return `  - name: e2e
+    runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/e2e-test-runner
+    spec:
+      cases: ` + path + `
+      expect:
+        default:
+          exit: ` + exit + `
+          stdout: ""
+          stderr: ""
+          mode: "644"
+`
+}
+
+func TestTheStageOfTheRunnerNamesTheCasesOfTheCoverage(t *testing.T) {
+	root := toolWith(t)
+	forgeWith(t, root, stageOfTheRunner("e2e/cases.yaml", "0"))
+
+	findings, err := forgelint.Check(forgelint.Options{RootDir: root})
+	if err != nil || len(findings) != 0 {
+		t.Fatalf("the demo tool has the error %v and the gaps %+v", err, findings)
+	}
+
+	forgeWith(t, root, stageOfTheRunner("e2e/other.yaml", "0"))
+
+	findings, err = forgelint.Check(forgelint.Options{RootDir: root})
+	if err != nil {
+		t.Fatalf("checking: %v", err)
+	}
+
+	if !hasRule(findings, "forge-lint-case-missing") || !strings.Contains(findings[0].Message, "Add this case to e2e/other.yaml") {
+		t.Errorf("a file without a case gives %+v", findings)
+	}
+
+	forgeWith(t, root, stageOfTheRunner("other/e2e/cases.yaml", "0"))
+
+	findings, err = forgelint.Check(forgelint.Options{RootDir: root})
+	if err != nil || !hasRule(findings, "forge-lint-cases-outside-of-the-sandbox") {
+		t.Errorf("the cases of another project give the error %v and %+v", err, findings)
+	}
+}
+
+func TestTheCoverageReadsTheDefaultsOfTheStage(t *testing.T) {
+	root := toolWith(t)
+
+	for exit, want := range map[string]string{
+		"1":   "expect.exit is 1, a missing key means the same, so remove it",
+		"300": "reading expect.default of the stage e2e: exit is 300, an exit code is a number from 0 to 255",
+	} {
+		forgeWith(t, root, stageOfTheRunner("e2e/cases.yaml", exit))
+
+		if _, err := forgelint.Check(forgelint.Options{RootDir: root}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got  %v\nwant %s", err, want)
+		}
+	}
+}
+
 func TestCasesThatNoStageRunsInsideBubblewrapAreReported(t *testing.T) {
 	documented := vectorcase.StageArguments("", "target")
 	with := func(before, after string) []string {

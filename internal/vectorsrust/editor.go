@@ -41,17 +41,6 @@ func checkCratesOfTheEditor(crateDir string, cases []vectorcase.Case) error {
 	return portkinds.CheckCratesOf(crateDir, "a case with the key editor", []string{"serde_json"})
 }
 
-func titleOf(s vectorcase.Step) string {
-	switch s.Action {
-	case vectorcase.ActionComplete, vectorcase.ActionJump:
-		return configgen.Quote(fmt.Sprintf("%s %d:%d", s.Action, s.Line, s.Column))
-	case vectorcase.ActionAct:
-		return configgen.Quote(s.Action + " " + s.Name)
-	default:
-		return configgen.Quote(s.Action)
-	}
-}
-
 func actionOf(s vectorcase.Step) string {
 	switch s.Action {
 	case vectorcase.ActionOpen:
@@ -66,17 +55,6 @@ func actionOf(s vectorcase.Step) string {
 		return fmt.Sprintf("Action::Jump(%d, %d)", s.Line, s.Column)
 	default:
 		return "Action::Act(" + configgen.Quote(s.Name) + ")"
-	}
-}
-
-func answerOf(s vectorcase.Step) []string {
-	switch {
-	case s.Opens != "":
-		return []string{"opens " + s.Opens}
-	case s.Message != "":
-		return []string{"message " + s.Message}
-	default:
-		return slices.Concat(s.Offers, s.Targets)
 	}
 }
 

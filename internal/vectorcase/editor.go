@@ -52,6 +52,28 @@ type Step struct {
 	Message       string
 }
 
+func (s Step) Title() string {
+	switch s.Action {
+	case ActionComplete, ActionJump:
+		return fmt.Sprintf("%s %d:%d", s.Action, s.Line, s.Column)
+	case ActionAct:
+		return s.Action + " " + s.Name
+	default:
+		return s.Action
+	}
+}
+
+func (s Step) Answer() []string {
+	switch {
+	case s.Opens != "":
+		return []string{"opens " + s.Opens}
+	case s.Message != "":
+		return []string{"message " + s.Message}
+	default:
+		return slices.Concat(s.Offers, s.Targets)
+	}
+}
+
 type declaredStep struct {
 	Act           string              `json:"act"`
 	Change        string              `json:"change"`

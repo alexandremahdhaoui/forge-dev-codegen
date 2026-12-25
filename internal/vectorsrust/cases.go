@@ -28,27 +28,14 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const (
-	CasesFile = "zz_generated_cases.rs"
-
-	commandCell = "cli"
-)
-
-type casePlace struct {
-	Name     string
-	Variable string
-}
-
-var variablesOfTheSystem = []string{"LOGNAME", "USER"}
+const CasesFile = "zz_generated_cases.rs"
 
 //go:embed cases.rs.tmpl
 var casesText string
@@ -60,10 +47,10 @@ var casesTmpl = template.Must(template.New("cases").Funcs(template.FuncMap{
 	"modes": modesOf,
 
 	"action":        actionOf,
-	"answer":        func(s vectorcase.Step) string { return textsOf(answerOf(s)) },
+	"answer":        func(s vectorcase.Step) string { return textsOf(s.Answer()) },
 	"findings":      findingsOf,
 	"otherFindings": otherFindingsOf,
-	"title":         titleOf,
+	"title":         func(s vectorcase.Step) string { return configgen.Quote(s.Title()) },
 }).Funcs(rustlayers.TemplateFunctions).Parse(casesText + `{{ define "editor" }}` + editorText + `{{ end }}`))
 
 func quoteBytes(text string) string {
@@ -93,13 +80,9 @@ func modesOf(modes map[string]string) string {
 func GenerateCases(doc []byte, opts Options) (File, error) {
 	crateDir := filepath.Join(opts.SrcDir, "..")
 
-	tool, declared, err := clirust.ReadCell(crateDir, commandCell)
+	tool, err := vectorcase.ToolOf(crateDir)
 	if err != nil {
 		return File{}, refusal.InAnotherFile(err)
-	}
-
-	if !declared {
-		return File{}, fmt.Errorf("reading the driver for commands: %s/%s declares no commands, its forge-dev.yaml needs kind: cli and wiring.specPath", goldenpath.DriverDirectory, commandCell)
 	}
 
 	if err := checkPathOfTheCases(opts.SrcDir); err != nil {
@@ -119,7 +102,7 @@ func GenerateCases(doc []byte, opts Options) (File, error) {
 		return File{}, err
 	}
 
-	places, stateDir := casePlacesOf(tool)
+	places, stateDir := vectorcase.PlacesOf(tool)
 
 	var out bytes.Buffer
 	if err := casesTmpl.Execute(&out, map[string]any{
@@ -128,7 +111,7 @@ func GenerateCases(doc []byte, opts Options) (File, error) {
 		"Crate":       rustname.Snake(tool.Tool.Name),
 		"Places":      places,
 		"StateDir":    stateDir,
-		"Undeclared":  undeclaredBy(tool),
+		"Undeclared":  vectorcase.UndeclaredBy(tool),
 		"KeepsRecord": tool.KeepsRecord,
 		"Cases":       cases,
 		"HasEditor":   hasAnEditor(cases),
@@ -162,28 +145,6 @@ func checkPathOfTheCases(srcDir string) error {
 	}
 
 	return refusal.In(refusal.Config, fmt.Errorf("reading the cases: wiring.specPath names %s, and the coverage linter reads only %s, so name this file", config.Wiring.SpecPath, vectorcase.Path), "wiring", "specPath")
-}
-
-func casePlacesOf(tool clirust.Declaration) (places []casePlace, stateDir string) {
-	for _, key := range tool.Keys {
-		if !tool.IsPlace(key.Name) {
-			continue
-		}
-
-		if tool.IsAddedByTheGenerator(key.Name) {
-			stateDir = key.Name
-		}
-
-		places = append(places, casePlace{Name: key.Name, Variable: key.Env})
-	}
-
-	return places, stateDir
-}
-
-func undeclaredBy(tool clirust.Declaration) []string {
-	return slices.DeleteFunc(slices.Clone(variablesOfTheSystem), func(name string) bool {
-		return slices.ContainsFunc(tool.Loader, func(k configgen.Key) bool { return k.Env == name })
-	})
 }
 
 func checkCargoExample(crateDir, srcDir string) error {

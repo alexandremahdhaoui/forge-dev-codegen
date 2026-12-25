@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/caserun"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 )
 
@@ -244,6 +245,43 @@ func (d demo) stage(t *testing.T) (string, int) {
 	return startIn(t, d.crate, append([]string{vectorcase.StageCommand}, vectorcase.StageArguments(filepath.Join(d.crate, "Cargo.toml"), d.target)...))
 }
 
+func (d demo) playedByTheRunner(t *testing.T, tool, limit string) string {
+	t.Helper()
+
+	stage, err := caserun.Read(caserun.Options{
+		RootDir: d.crate, Cases: vectorcase.Path, Binary: filepath.Join(d.target, "debug", tool), StepLimit: limit,
+		Defaults: vectorcase.Defaults{Mode: vectorcase.ModeOfANewFile},
+	})
+	if err != nil {
+		t.Fatalf("reading the stage: %v", err)
+	}
+
+	results, err := stage.Play(t.Context())
+	if err != nil {
+		t.Fatalf("playing the cases: %v", err)
+	}
+
+	var out strings.Builder
+
+	for _, result := range results {
+		if len(result.Reasons) == 0 {
+			out.WriteString("ok      " + result.Case + "\n")
+		} else {
+			out.WriteString("FAILED  " + result.Case + "\n" + strings.Join(result.Reasons, "\n") + "\n")
+		}
+	}
+
+	t.Logf("the runner:\n%s", out.String())
+
+	return out.String()
+}
+
+func resultsIn(out string) []string {
+	return slices.DeleteFunc(strings.Split(out, "\n"), func(line string) bool {
+		return !strings.HasPrefix(line, "ok      ") && !strings.HasPrefix(line, "FAILED  ")
+	})
+}
+
 func (d demo) replace(t *testing.T, file, before, after string) {
 	t.Helper()
 
@@ -324,6 +362,8 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 		files     = "src/adapter/zz_generated_run_files.rs"
 		startOf   = "        let path = "
 		inTheShow = "    fn find(&self, input: Title) -> Result<Memo, ControllerError> {\n"
+
+		blamedForTheProcessOfAnEarlierCase = "show_refuses_a_file_that_is_no_database"
 	)
 
 	first := func(code string) string { return code + "\n" + startOf }
@@ -392,8 +432,22 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 			d := copyOfTheDemo(t, "memo")
 			d.replace(t, test.file, test.before, test.after)
 
-			if out, code := d.stage(t); code == 0 || !strings.Contains(out, test.want) {
+			out, code := d.stage(t)
+			if code == 0 || !strings.Contains(out, test.want) {
 				t.Fatalf("the stage gives the exit code %d, want a failure and %q\n%s", code, test.want, out)
+			}
+
+			if len(resultsIn(out)) == 0 {
+				return
+			}
+
+			if strings.Contains(test.want, "left a process behind") {
+				out = strings.ReplaceAll(out, "FAILED  "+blamedForTheProcessOfAnEarlierCase, "ok      "+blamedForTheProcessOfAnEarlierCase)
+			}
+
+			played := d.playedByTheRunner(t, "memo", "60s")
+			if !strings.Contains(played, test.want) || !slices.Equal(resultsIn(played), resultsIn(out)) {
+				t.Fatalf("the runner and the generated program disagree, want %q\n%s\n%s", test.want, played, out)
 			}
 		})
 	}
@@ -409,6 +463,10 @@ func TestTheCasesOfMemoPassOnlyInsideTheSandboxAndOnlyWithoutAFault(t *testing.T
 
 		if out, code := d.stage(t); code != 1 || !strings.Contains(out, "FAILED  show_reads_the_title_from_the_config_file\n  the run did not end within 1s") {
 			t.Fatalf("the stage gives the exit code %d\n%s", code, out)
+		}
+
+		if played := d.playedByTheRunner(t, "memo", "1s"); !strings.Contains(played, "FAILED  show_reads_the_title_from_the_config_file\n  the run did not end within 1s\n") {
+			t.Fatalf("the runner gives\n%s", played)
 		}
 	})
 }
