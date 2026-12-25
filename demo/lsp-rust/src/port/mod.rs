@@ -23,10 +23,13 @@
 
 pub mod zz_generated_archive_reads;
 pub mod zz_generated_failure;
+pub mod zz_generated_formatter;
 pub mod zz_generated_menu_reads;
 
 pub use zz_generated_archive_reads as archive_reads;
 
 pub use zz_generated_failure as failure;
+
+pub use zz_generated_formatter as formatter;
 
 pub use zz_generated_menu_reads as menu_reads;

@@ -1,0 +1,34 @@
+parameters:
+  crowd:
+    type: string
+    enum:
+      - none
+      - some
+      - endless
+    default: some
+    description: Guests that come
+commands:
+  guests:
+    description: Print the guests
+    parameters:
+      - crowd
+    calls: Party.list
+    formatting:
+      default: table
+      formats:
+        - table
+        - json
+        - yaml
+        - name
+  host:
+    description: Print the host
+    calls: Party.host
+    formatting:
+      default: yaml
+      formats:
+        - yaml
+        - json
+  welcome:
+    description: Welcome the host
+    calls: Party.host
+    print: "Welcome {name}"

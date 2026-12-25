@@ -1,0 +1,13 @@
+use crate::port::formatter::{Formatter, FormatterError};
+use crate::types::formatting::Data;
+
+pub struct YamlFormatter;
+
+impl Formatter for YamlFormatter {
+    fn text(&self, data: &Data) -> Result<String, FormatterError> {
+        let one_line_for_each_text = serde_saphyr::ser_options! { folded_wrap_chars: usize::MAX };
+
+        serde_saphyr::to_string_with_options(data, one_line_for_each_text)
+            .map_err(|error| FormatterError(format!("writing YAML: {error}")))
+    }
+}

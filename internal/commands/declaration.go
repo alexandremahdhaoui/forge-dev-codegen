@@ -107,6 +107,10 @@ func (d Declaration) KeysOf(command cellmanifest.Command) []configgen.Key {
 		keys = append(keys, configgen.Key{Name: force, Flag: force, Type: configgen.TypeBool})
 	}
 
+	if command.Formatting != nil {
+		keys = append(keys, KeyOfTheFormat(*command.Formatting))
+	}
+
 	return append(keys, d.AddedByTheWiring(command)...)
 }
 

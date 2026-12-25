@@ -26,7 +26,8 @@ var templates = template.Must(template.New("clirust").Funcs(template.FuncMap{"qu
 
 {{ if .Changes }}pub mod zz_generated_changes;
 {{ end }}pub mod zz_generated_command_line;
-pub mod zz_generated_program;
+{{ if .Formatted }}pub mod zz_generated_data;
+{{ end }}pub mod zz_generated_program;
 pub mod zz_generated_screen;
 {{ if .Commands }}
 use std::sync::Arc;
@@ -45,6 +46,9 @@ pub struct {{ .Pascal }}Driver {
 {{- if $changes }}
     state: Arc<dyn crate::controller::changes::StateController>,
 {{- end }}
+{{- if .Formats }}
+    formatting: Arc<dyn crate::controller::FormattingController>,
+{{- end }}
     screen: Screen,
 }
 
@@ -54,6 +58,9 @@ impl {{ .Pascal }}Driver {
 {{- if $changes }}
         state: Arc<dyn crate::controller::changes::StateController>,
 {{- end }}
+{{- if .Formats }}
+        formatting: Arc<dyn crate::controller::FormattingController>,
+{{- end }}
         screen: Screen,
     ) -> Self {
         Self {
@@ -61,19 +68,29 @@ impl {{ .Pascal }}Driver {
 {{- if $changes }}
             state,
 {{- end }}
+{{- if .Formats }}
+            formatting,
+{{- end }}
             screen,
         }
     }
 
-    pub fn run(&self{{ if .Input }}, input: {{ .Input }}{{ end }}) -> Result<i32, DriverError> {
+    pub fn run(&self{{ if .Input }}, input: {{ .Input }}{{ end }}{{ if .Formats }}, format: crate::types::formatting::Format{{ end }}) -> Result<i32, DriverError> {
 {{- if $changes }}
         self.screen.warn(self.state.warning());
 {{ end }}
-        {{ if .Print }}let answer = {{ end }}self
+        {{ if or .Print .Formats }}let answer = {{ end }}self
             .controller
             .{{ .Method }}({{ if .Input }}input{{ end }})
             .map_err(|error| self.screen.error(Some("running {{ .Name }}"), &error))?;
-{{ if .List }}
+{{ if .Formats }}
+        let text = self
+            .formatting
+            .formatted(answer.into(), format)
+            .map_err(|error| self.screen.error(Some("running {{ .Name }}"), &error))?;
+
+        self.screen.print(text)?;
+{{ else if .List }}
         let mut lines = String::new();
 
         for item in &answer {
@@ -85,6 +102,27 @@ impl {{ .Pascal }}Driver {
         self.screen.print(format_args!({{ quote .Print.Format }}{{ range .Print.Values }}, answer.{{ . }}{{ end }}))?;
 {{ end }}
         Ok({{ if .ExitCode }}if answer.is_empty() { 0 } else { {{ .ExitCode }} }{{ else }}0{{ end }})
+    }
+}
+{{ end }}
+{{- end -}}
+
+{{- define "data" -}}
+{{ .Header }}
+
+use crate::types::formatting::Data;
+{{ range .Formatted }}
+impl From<crate::types::{{ .Snake }}::{{ .Name }}> for Data {
+    fn from(value: crate::types::{{ .Snake }}::{{ .Name }}) -> Self {
+{{- if .IsEnum }}
+        Self::Text(value.as_str().to_string())
+{{- else }}
+        Self::record([
+{{- range .Fields }}
+            ({{ quote .Name }}, value.{{ .Ident }}.into()),
+{{- end }}
+        ])
+{{- end }}
     }
 }
 {{ end }}

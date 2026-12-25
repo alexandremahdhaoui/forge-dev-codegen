@@ -1,0 +1,69 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::port::formatter::{Formatter, FormatterError};
+use crate::types::formatting::Data;
+
+const MISSING: &str = "<none>";
+
+pub struct TableFormatter;
+
+impl Formatter for TableFormatter {
+    fn text(&self, data: &Data) -> Result<String, FormatterError> {
+        let rows: Vec<BTreeMap<&str, String>> = data.items().iter().map(cells).collect();
+        let columns: BTreeSet<&str> = rows.iter().flat_map(|row| row.keys().copied()).collect();
+
+        if columns.is_empty() {
+            return Ok(String::new());
+        }
+
+        let titles = columns.iter().map(|column| title(column)).collect();
+        let values = rows.iter().map(|row| {
+            let value = |column| row.get(column).cloned().unwrap_or_else(|| MISSING.to_string());
+            columns.iter().map(value).collect()
+        });
+
+        Ok(aligned(&std::iter::once(titles).chain(values).collect::<Vec<Vec<String>>>()))
+    }
+}
+
+fn cells(item: &Data) -> BTreeMap<&str, String> {
+    let Data::Record(fields) = item else {
+        return BTreeMap::new();
+    };
+
+    fields
+        .iter()
+        .filter_map(|(name, value)| Some((name.as_str(), value.in_one_line()?)))
+        .collect()
+}
+
+fn title(field: &str) -> String {
+    let mut title = String::new();
+
+    for letter in field.chars() {
+        if letter.is_uppercase() {
+            title.push(' ');
+        }
+
+        title.extend(letter.to_uppercase());
+    }
+
+    title
+}
+
+fn aligned(rows: &[Vec<String>]) -> String {
+    let mut widths = vec![0; rows.first().map_or(0, Vec::len)];
+
+    for row in rows {
+        for (width, cell) in widths.iter_mut().zip(row) {
+            *width = cell.chars().count().max(*width);
+        }
+    }
+
+    let line = |row: &Vec<String>| {
+        let cells: Vec<String> = row.iter().zip(&widths).map(|(cell, width)| format!("{cell:<width$}")).collect();
+        cells.join("   ").trim_end().to_string() + "\n"
+    };
+
+    rows.iter().map(line).collect()
+}

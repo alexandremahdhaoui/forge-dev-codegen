@@ -200,7 +200,7 @@ layout:
 		"two commands, one of them with two mistakes": {twoWrongCommands, "", []string{
 			`wiring:12: it lists the parameter "nam", the parameters are name`,
 			`wiring:14: print names {txt}, the fields of Greeting are text`,
-			`wiring:18: unknown key "loud", the keys are arguments, calls, description, exitCodeWhenPrinted, parameters, preview, print`,
+			`wiring:18: unknown key "loud", the keys are arguments, calls, description, exitCodeWhenPrinted, formatting, parameters, preview, print`,
 		}},
 		"a parameter and a command": {wrongParameter, "", []string{
 			`wiring:8: format "folder" generates nothing, the formats are directory, duration, program`,

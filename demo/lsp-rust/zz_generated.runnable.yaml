@@ -27,19 +27,25 @@ files:
   - src/adapter/mod.rs
   - src/adapter/zz_generated_archive_reads_system.rs
   - src/adapter/zz_generated_embedded_documents.rs
+  - src/adapter/zz_generated_json_formatter.rs
   - src/adapter/zz_generated_menu_reads_system.rs
+  - src/adapter/zz_generated_name_formatter.rs
   - src/adapter/zz_generated_project_directory.rs
   - src/adapter/zz_generated_read_file.rs
   - src/adapter/zz_generated_read_typed_documents.rs
   - src/adapter/zz_generated_run_documents.rs
   - src/adapter/zz_generated_run_files.rs
   - src/adapter/zz_generated_run_names.rs
+  - src/adapter/zz_generated_table_formatter.rs
+  - src/adapter/zz_generated_yaml_formatter.rs
   - src/bin/zz_generated_menu.rs
   - src/config/mod.rs
   - src/controller/mod.rs
   - src/controller/zz_generated_archive_controller.rs
   - src/controller/zz_generated_archive_controller_impl.rs
   - src/controller/zz_generated_controller_error.rs
+  - src/controller/zz_generated_formatting_controller.rs
+  - src/controller/zz_generated_formatting_controller_impl.rs
   - src/controller/zz_generated_menu_controller.rs
   - src/controller/zz_generated_menu_controller_impl.rs
   - src/controller/zz_generated_port_errors.rs
@@ -48,12 +54,14 @@ files:
   - src/port/mod.rs
   - src/port/zz_generated_archive_reads.rs
   - src/port/zz_generated_failure.rs
+  - src/port/zz_generated_formatter.rs
   - src/port/zz_generated_menu_reads.rs
   - src/types/mod.rs
   - src/types/zz_generated_archive_ports.rs
   - src/types/zz_generated_dish.rs
   - src/types/zz_generated_document.rs
   - src/types/zz_generated_finding.rs
+  - src/types/zz_generated_formatting.rs
   - src/types/zz_generated_guest.rs
   - src/types/zz_generated_menu.rs
   - src/types/zz_generated_menu_ports.rs

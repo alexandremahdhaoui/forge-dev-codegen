@@ -42,6 +42,31 @@ func TestTheDemoServerHasACaseForEachEventAndEachAction(t *testing.T) {
 	}
 }
 
+func TestAFormatWithoutACaseIsReportedWithACaseThatClosesTheGap(t *testing.T) {
+	for format, test := range map[string]struct{ without, instead, place string }{
+		"json":  {"    - --output=json\n", "", "src/driver/cli/cli.yaml:22:11"},
+		"yaml":  {"    - --output=yaml\n", "    - --output=json\n", "src/driver/cli/cli.yaml:25:11"},
+		"table": {"  run:\n    - dishes\n  expect:\n", "  run:\n    - dishes\n    - --output=name\n  expect:\n", "src/driver/cli/cli.yaml:24:11"},
+	} {
+		root := menuWith(t, test.without, test.instead)
+		findings := gapsOf(t, root)
+
+		want := "no case proves the value " + format + " of the parameter output of the command dishes\n"
+		if len(findings) != 1 || findings[0].Path != test.place || !strings.HasPrefix(findings[0].Message, want) {
+			t.Errorf("wanted one gap at %s that says %q, got %+v", test.place, want, findings)
+
+			continue
+		}
+
+		_, example, _ := strings.Cut(findings[0].Message, ":\n\n")
+		programtest.Write(t, root, cases, programtest.Read(t, root, cases)+openPart.ReplaceAllString(example, "a"))
+
+		if left := gapsOf(t, root); len(left) != 0 {
+			t.Errorf("the example for %s closes no gap: %+v\n%s", format, left, example)
+		}
+	}
+}
+
 func TestAnEventOrAnActionWithoutACaseIsReportedWithACaseThatClosesTheGap(t *testing.T) {
 	const act = "    - act: openSource\n      opens: menuDir/menu.yaml:1:1-1\n"
 
@@ -91,11 +116,13 @@ func TestAnEventOrAnActionWithoutACaseIsReportedWithACaseThatClosesTheGap(t *tes
 
 func TestAServerWithoutCasesHasOneGapForEachEventAndEachAction(t *testing.T) {
 	root := menuWith(t, "", "")
-	programtest.Write(t, root, cases, "dishes_print:\n  files:\n    archiveDir/june.yaml: |\n      dishes:\n        soup: {}\n  run:\n    - dishes\n  expect:\n    stdout: |\n      june.yaml: soup\nguests_print:\n  files:\n    menuDir/guests.txt: |\n      Ada\n  run:\n    - guests\n  expect:\n    stdout: |\n      Ada\n")
+	programtest.Write(t, root, cases, "guests_print:\n  files:\n    menuDir/guests.txt: |\n      Ada\n  run:\n    - guests\n  expect:\n    stdout: |\n      Ada\n")
 
 	places := []string{}
 	for _, f := range gapsOf(t, root) {
-		places = append(places, f.Path)
+		if strings.HasPrefix(f.Path, "src/driver/lsp/") {
+			places = append(places, f.Path)
+		}
 	}
 
 	want := []string{"src/driver/lsp/lsp.yaml:21:7", "src/driver/lsp/lsp.yaml:27:7", "src/driver/lsp/lsp.yaml:31:7", "src/driver/lsp/lsp.yaml:32:7", "src/driver/lsp/lsp.yaml:34:7"}

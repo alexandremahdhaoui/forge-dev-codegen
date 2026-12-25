@@ -25,6 +25,9 @@ pub mod zz_generated_archive_controller;
 #[cfg(feature = "layer-controller")]
 pub mod zz_generated_archive_controller_impl;
 pub mod zz_generated_controller_error;
+pub mod zz_generated_formatting_controller;
+#[cfg(feature = "layer-controller")]
+pub mod zz_generated_formatting_controller_impl;
 pub mod zz_generated_menu_controller;
 #[cfg(feature = "layer-controller")]
 pub mod zz_generated_menu_controller_impl;
@@ -43,6 +46,11 @@ pub use zz_generated_archive_controller::{ArchiveController};
 pub use zz_generated_archive_controller_impl::{ArchiveControllerImpl, ArchiveControllerPorts};
 
 pub use zz_generated_controller_error::{ControllerError, ErrorKind, PortError};
+
+pub use zz_generated_formatting_controller::{FormattingController};
+
+#[cfg(feature = "layer-controller")]
+pub use zz_generated_formatting_controller_impl::{FormattingControllerImpl, FormattingControllerPorts};
 
 pub use zz_generated_menu_controller::{MenuController};
 

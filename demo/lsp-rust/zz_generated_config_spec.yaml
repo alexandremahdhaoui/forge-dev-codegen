@@ -80,7 +80,8 @@ components:
       - lsp
       - lint
 info:
-  description: The demo tool menu. One program with one command and one language server.
+  description: The demo tool menu. One program with two commands and one language
+    server.
   title: menu
   version: 0.1.0
 openapi: 3.0.3

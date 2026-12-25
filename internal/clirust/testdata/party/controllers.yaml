@@ -1,0 +1,44 @@
+settings:
+  configFile:
+    default: "{homeDir}/party.yaml"
+types:
+  Choice:
+    crowd: Crowd
+  Crowd:
+    enum:
+      - none
+      - some
+      - endless
+  Guest:
+    drinks:
+      list: Drink
+    isNew: boolean
+    marks:
+      map: integer
+    mood: Mood
+    name: string
+    note:
+      optional: string
+    seat:
+      optional: Seat
+    visits: integer
+    weight: number
+  Drink:
+    title: string
+  Mood:
+    enum:
+      - calm
+      - very-loud
+  Seat:
+    row: integer
+    side:
+      optional: string
+controllers:
+  Party:
+    methods:
+      host:
+        answer: Guest
+      list:
+        input: Choice
+        answer:
+          list: Guest

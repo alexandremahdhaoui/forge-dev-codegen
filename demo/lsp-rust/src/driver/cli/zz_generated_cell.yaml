@@ -21,6 +21,13 @@ provides:
     commands:
     - calls: Archive.listDishes
       description: Print each dish of the earlier menus with the file of its menu
+      formatting:
+        default: table
+        formats:
+        - json
+        - name
+        - table
+        - yaml
       name: dishes
     - calls: Menu.listGuests
       description: Print the guests of the file guests.txt

@@ -22,19 +22,27 @@
 
 pub mod zz_generated_archive_reads_system;
 pub mod zz_generated_embedded_documents;
+pub mod zz_generated_json_formatter;
 pub mod zz_generated_menu_reads_system;
+pub mod zz_generated_name_formatter;
 pub mod zz_generated_project_directory;
 pub mod zz_generated_read_file;
 pub mod zz_generated_read_typed_documents;
 pub mod zz_generated_run_documents;
 pub mod zz_generated_run_files;
 pub mod zz_generated_run_names;
+pub mod zz_generated_table_formatter;
+pub mod zz_generated_yaml_formatter;
 
 pub use zz_generated_archive_reads_system as archive_reads_system;
 
 pub use zz_generated_embedded_documents as embedded_documents;
 
+pub use zz_generated_json_formatter as json_formatter;
+
 pub use zz_generated_menu_reads_system as menu_reads_system;
+
+pub use zz_generated_name_formatter as name_formatter;
 
 pub use zz_generated_project_directory as project_directory;
 
@@ -47,3 +55,7 @@ pub use zz_generated_run_documents as run_documents;
 pub use zz_generated_run_files as run_files;
 
 pub use zz_generated_run_names as run_names;
+
+pub use zz_generated_table_formatter as table_formatter;
+
+pub use zz_generated_yaml_formatter as yaml_formatter;

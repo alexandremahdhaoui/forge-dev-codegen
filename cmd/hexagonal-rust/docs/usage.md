@@ -751,6 +751,11 @@ and nothing else. A program with a method that changes something also builds
 `StateController` for each command. `StateController` warns after a run that
 stopped, and the next command that changes something repairs the run.
 
+A command with `formatting` hands its answer to `FormattingController`. The
+controller chooses the port `Formatter` of the format that the user named, and
+hexagonal-rust writes one adapter for each format. A program without `formatting`
+gets none of these files.
+
 Main prints the name of the program in front of an error. A tool without a
 server needs no `tokio` when its controllers list no store, no client and no
 port with a name.

@@ -147,6 +147,7 @@ func toolOf(s spec, description string, keys []configgen.Key, general []string, 
 			entry.Calls = c.Calls
 			entry.Input = c.Listed
 			entry.Changes = c.Method.Changes
+			entry.Formatting = c.Formatting
 		}
 
 		tool.Commands = append(tool.Commands, entry)

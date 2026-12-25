@@ -25,6 +25,7 @@ pub mod zz_generated_archive_ports;
 pub mod zz_generated_dish;
 pub mod zz_generated_document;
 pub mod zz_generated_finding;
+pub mod zz_generated_formatting;
 pub mod zz_generated_guest;
 pub mod zz_generated_menu;
 pub mod zz_generated_menu_ports;
@@ -40,6 +41,8 @@ pub use zz_generated_dish as dish;
 pub use zz_generated_document as document;
 
 pub use zz_generated_finding as finding;
+
+pub use zz_generated_formatting as formatting;
 
 pub use zz_generated_guest as guest;
 

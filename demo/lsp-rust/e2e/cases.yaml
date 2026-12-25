@@ -38,9 +38,54 @@ dishes_prints_each_dish_with_the_file_of_its_menu:
     - dishes
   expect:
     stdout: |
-      2025/december.yaml: soup
-      2025/december.yaml: stew
-      june.yml: salad
+      MENU                 NAME
+      2025/december.yaml   soup
+      2025/december.yaml   stew
+      june.yml             salad
+dishes_prints_json_for_a_script:
+  after: dishes_prints_each_dish_with_the_file_of_its_menu
+  run:
+    - dishes
+    - --output=json
+  expect:
+    stdout: |
+      [
+        {
+          "menu": "2025/december.yaml",
+          "name": "soup"
+        },
+        {
+          "menu": "2025/december.yaml",
+          "name": "stew"
+        },
+        {
+          "menu": "june.yml",
+          "name": "salad"
+        }
+      ]
+dishes_prints_yaml_for_another_file:
+  after: dishes_prints_each_dish_with_the_file_of_its_menu
+  run:
+    - dishes
+    - --output=yaml
+  expect:
+    stdout: |
+      - menu: 2025/december.yaml
+        name: soup
+      - menu: 2025/december.yaml
+        name: stew
+      - menu: june.yml
+        name: salad
+dishes_prints_only_the_names:
+  after: dishes_prints_each_dish_with_the_file_of_its_menu
+  run:
+    - dishes
+    - --output=name
+  expect:
+    stdout: |
+      soup
+      stew
+      salad
 dishes_refuses_a_wrong_menu_before_the_controller_runs:
   files:
     archiveDir/menu.yaml: |

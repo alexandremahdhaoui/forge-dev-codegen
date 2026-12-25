@@ -76,6 +76,8 @@ static PROGRAM: Program = Program {
             flags: &[
             ],
             asks: false,
+            formats: &["json", "name", "table", "yaml"],
+            format: "table",
         },
         Command {
             name: "guests",
@@ -85,6 +87,8 @@ static PROGRAM: Program = Program {
             flags: &[
             ],
             asks: false,
+            formats: &[],
+            format: "",
         },
         Command {
             name: "lsp",
@@ -101,6 +105,8 @@ static PROGRAM: Program = Program {
         },
             ],
             asks: false,
+            formats: &[],
+            format: "",
         },
         Command {
             name: "lint",
@@ -118,6 +124,8 @@ static PROGRAM: Program = Program {
             flags: &[
             ],
             asks: false,
+            formats: &[],
+            format: "",
         },
     ],
 };
@@ -128,7 +136,7 @@ fn main() {
         Err(code) => std::process::exit(code),
     };
 
-    let ended = run(&called.command, &called.arguments);
+    let ended = run(&called.command, &called.arguments, &called.format);
     let code = ended.unwrap_or_else(|error| {
         eprintln!("menu: {}", error_chain(&*error));
         1
@@ -153,9 +161,9 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     std::path::absolute(path).with_context(|| format!("reading the parameter {parameter}"))
 }
 
-fn run(command: &str, arguments: &[String]) -> anyhow::Result<i32> {
+fn run(command: &str, arguments: &[String], format: &str) -> anyhow::Result<i32> {
     match command {
-        "dishes" => run_dishes(arguments),
+        "dishes" => run_dishes(arguments, format),
         "guests" => run_guests(arguments),
         "lsp" => run_lsp(arguments),
         "lint" => run_lint(arguments),
@@ -163,7 +171,7 @@ fn run(command: &str, arguments: &[String]) -> anyhow::Result<i32> {
     }
 }
 
-fn run_dishes(arguments: &[String]) -> anyhow::Result<i32> {
+fn run_dishes(arguments: &[String], format: &str) -> anyhow::Result<i32> {
     let config = menu::config::MenuDishesConfig::load(arguments).context("loading the configuration")?;
 
     let archive_settings = ArchiveSettings {
@@ -176,7 +184,15 @@ fn run_dishes(arguments: &[String]) -> anyhow::Result<i32> {
 
     let screen = tool::screen::Screen::new(None);
 
-    Ok(tool::DishesDriver::new(archive_controller, screen).run()?)
+    let formatting = Arc::new(menu::controller::FormattingControllerImpl::new(menu::controller::FormattingControllerPorts {
+        json: Arc::new(menu::adapter::json_formatter::JsonFormatter),
+        name: Arc::new(menu::adapter::name_formatter::NameFormatter),
+        table: Arc::new(menu::adapter::table_formatter::TableFormatter),
+        yaml: Arc::new(menu::adapter::yaml_formatter::YamlFormatter),
+    }));
+    let format = format.parse().map_err(anyhow::Error::msg).context("reading the flag --output")?;
+
+    Ok(tool::DishesDriver::new(archive_controller, formatting, screen).run(format)?)
 }
 
 fn run_guests(arguments: &[String]) -> anyhow::Result<i32> {

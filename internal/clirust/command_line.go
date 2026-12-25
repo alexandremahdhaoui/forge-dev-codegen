@@ -34,6 +34,10 @@ pub struct Command {
     pub arguments: &'static [Argument],
     pub flags: &'static [Flag],
     pub asks: bool,
+{{- if .Formatted }}
+    pub formats: &'static [&'static str],
+    pub format: &'static str,
+{{- end }}
 }
 
 pub struct Argument {
@@ -58,6 +62,9 @@ pub struct Invocation {
     pub command: String,
     pub arguments: Vec<String>,
     pub force: bool,
+{{- if .Formatted }}
+    pub format: String,
+{{- end }}
 }
 {{ end -}}
 
@@ -71,6 +78,9 @@ use clap::error::{ContextKind, ErrorKind};
 use super::zz_generated_program::{Argument, Command, Flag, Invocation, Program};
 
 const FORCE: &str = "force";
+{{- if .Formatted }}
+const OUTPUT: &str = "output";
+{{- end }}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Usage {
@@ -126,15 +136,28 @@ pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocatio
         command: command.name.to_string(),
         arguments: general.chain(names(command).flat_map(|name| given(name, words))).collect(),
         force: command.asks && words.get_flag(FORCE),
+{{- if .Formatted }}
+        format: chosen_format(command, words),
+{{- end }}
     })
 }
+{{- if .Formatted }}
+
+fn chosen_format(command: &Command, words: &clap::ArgMatches) -> String {
+    if command.formats.is_empty() {
+        return String::new();
+    }
+
+    words.get_one::<String>(OUTPUT).cloned().unwrap_or_default()
+}
+{{- end }}
 
 fn called(program: &'static Program, words: &[&str]) -> Option<(usize, &'static Command)> {
     let flags = || program.flags.iter().chain(program.commands.iter().flat_map(|command| command.flags));
     let mut at = 0;
 
     while let Some(name) = words.get(at)?.strip_prefix("--") {
-        let takes_a_word = flags().any(|flag| flag.name == name && !flag.switch);
+        let takes_a_word = {{ if .Formatted }}name == OUTPUT || {{ end }}flags().any(|flag| flag.name == name && !flag.switch);
         at += if takes_a_word { 2 } else { 1 };
     }
 
@@ -143,7 +166,7 @@ fn called(program: &'static Program, words: &[&str]) -> Option<(usize, &'static 
 
 fn misplaced(program: &'static Program, words: &[&str]) -> Option<(&'static str, &'static str)> {
     let (at, command) = called(program, words)?;
-    let mut own = command.flags.iter().map(|flag| flag.name).chain(command.asks.then_some(FORCE));
+    let mut own = command.flags.iter().map(|flag| flag.name).chain(command.asks.then_some(FORCE)){{ if .Formatted }}.chain((!command.formats.is_empty()).then_some(OUTPUT)){{ end }};
     let names = || words[..at].iter().filter_map(|word| word.strip_prefix("--")?.split('=').next());
 
     own.find(|flag| names().any(|name| name == *flag)).map(|flag| (flag, command.name))
@@ -208,7 +231,22 @@ fn command(command: &'static Command, usage: Usage) -> clap::Command {
         .args(command.arguments.iter().map(|declared| argument(declared, usage)))
         .args(command.flags.iter().map(flag))
         .args(command.asks.then(force))
+{{- if .Formatted }}
+        .args((!command.formats.is_empty()).then(|| output(command)))
+{{- end }}
 }
+{{- if .Formatted }}
+
+fn output(command: &'static Command) -> clap::Arg {
+    clap::Arg::new(OUTPUT)
+        .long(OUTPUT)
+        .short('o')
+        .value_name("FORMAT")
+        .help("Format of the output")
+        .value_parser(clap::builder::PossibleValuesParser::new(command.formats))
+        .default_value(command.format)
+}
+{{- end }}
 
 fn argument(argument: &'static Argument, usage: Usage) -> clap::Arg {
     let word = clap::Arg::new(argument.name)

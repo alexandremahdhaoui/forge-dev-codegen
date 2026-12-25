@@ -15,6 +15,7 @@
 package commands
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -57,6 +58,8 @@ type declaredCommand struct {
 	Print       string   `json:"print"`
 	ExitCode    *int     `json:"exitCodeWhenPrinted"`
 	Preview     string   `json:"preview"`
+
+	Formatting json.RawMessage `json:"formatting"`
 }
 
 type Command struct {
@@ -71,6 +74,8 @@ type Command struct {
 	Line        *Line
 	ExitCode    int
 	Preview     string
+	Formatting  *cellmanifest.Formatting
+	Formatted   []controllers.Type
 
 	isWrong bool
 }
@@ -107,8 +112,18 @@ func parse(doc []byte, tool string, program controllers.Spec) (spec, error) {
 		mistakes = append(mistakes, refusal.At(fmt.Errorf("commands is empty, a tool has at least one command"), "commands"))
 	}
 
+	formats := d.formats()
+	if formats {
+		mistakes = append(mistakes, refuseTheNameOfTheFlag(program))
+	}
+
 	for _, name := range slices.Sorted(maps.Keys(d.Parameters)) {
-		if err := s.addParameter(name, d.Parameters[name], program); err != nil {
+		err := s.addParameter(name, d.Parameters[name], program)
+		if formats && name == cellmanifest.OutputFlag {
+			err = fmt.Errorf("the name is reserved, the generator adds the flag --%s to every command with formatting", name)
+		}
+
+		if err != nil {
 			s.keepTheNameOf(name)
 			mistakes = append(mistakes, refusal.At(fmt.Errorf("parameter %q: %w", name, err), "parameters", name))
 		}
@@ -210,7 +225,7 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 	}
 
 	if d.Preview != "" {
-		if len(c.Listed) > 0 || d.Calls != "" || d.Print != "" || d.ExitCode != nil {
+		if len(c.Listed) > 0 || d.Calls != "" || d.Print != "" || d.ExitCode != nil || d.Formatting != nil {
 			return c, refusal.At(fmt.Errorf("it carries preview, so everything else than the description comes from the command %q", d.Preview), "preview")
 		}
 
@@ -234,7 +249,7 @@ func (s *spec) commandOf(name string, declared configgen.Entry, program controll
 		}
 	}
 
-	mistakes = append(mistakes, c.bind(program))
+	mistakes = append(mistakes, c.bind(program, d.Formatting))
 
 	return c, errors.Join(mistakes...)
 }
@@ -253,7 +268,7 @@ func (s *spec) checkParameter(at int, listed string, d declaredCommand) error {
 	return nil
 }
 
-func (c *Command) bind(program controllers.Spec) error {
+func (c *Command) bind(program controllers.Spec, formatting json.RawMessage) error {
 	if c.Calls == "" {
 		return fmt.Errorf("calls is missing, name the method that the command runs, such as calls: Controller.method")
 	}
@@ -272,6 +287,8 @@ func (c *Command) bind(program controllers.Spec) error {
 		return refusal.At(fmt.Errorf("%s answers a stream, and a command prints one finished answer", c.Calls), "calls")
 	case method.Answer != nil && method.Answer.Kind == controllers.Boolean:
 		return refusal.At(fmt.Errorf("%s answers boolean, and print shows the fields of an answer, answer a name below types", c.Calls), "calls")
+	case formatting != nil:
+		return refusal.At(c.bindFormatting(formatting, program), formattingKey)
 	case method.Answer == nil && c.Print != "":
 		return refusal.At(fmt.Errorf("it carries print, and %s answers nothing", c.Calls), "print")
 	case method.Answer != nil && c.Print == "":

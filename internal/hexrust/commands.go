@@ -67,6 +67,8 @@ type commandPlan struct {
 	Serve       bool
 	Server      string
 	Lints       bool
+	Formatting  *cellmanifest.Formatting
+	Formatters  []formatView
 }
 
 type flagPlan struct {
@@ -88,6 +90,10 @@ func (c commandPlan) ReadsConfig() bool {
 func (c commandPlan) Asks() bool { return c.Changes != "" && !c.Preview }
 
 func (t toolPlan) Asks() bool { return slices.ContainsFunc(t.Commands, commandPlan.Asks) }
+
+func (t toolPlan) Formats() bool {
+	return slices.ContainsFunc(t.Commands, func(c commandPlan) bool { return c.Formatting != nil })
+}
 
 func (p plan) HidesWrongWords() bool {
 	return slices.ContainsFunc(p.Keys, func(k specKey) bool { return k.Secret || k.Property["x-secret"] == true })
@@ -276,6 +282,9 @@ func planCommand(p *plan, w *writer, declared cellmanifest.Command, wiring Wirin
 		Pascal:  rustname.Pascal(declared.Name),
 		Preview: declared.Preview != "",
 		Warns:   w.spec.Changes(),
+
+		Formatting: declared.Formatting,
+		Formatters: formatsOf(w.merged),
 	}
 
 	if method.Changes {
@@ -683,6 +692,15 @@ static PROGRAM: Program = Program {
 {{- end }}
             ],
             asks: {{ .Asks }},
+{{- if $.Tool.Formats }}
+{{- if .Formatting }}
+            formats: &[{{ range $i, $format := .Formatting.Formats }}{{ if $i }}, {{ end }}{{ text $format }}{{ end }}],
+            format: {{ text .Formatting.Default }},
+{{- else }}
+            formats: &[],
+            format: "",
+{{- end }}
+{{- end }}
         },
 {{- end }}
     ],
@@ -695,7 +713,7 @@ async {{ end }}fn main() {
         Err(code) => std::process::exit(code),
     };
 
-    let ended = run(&called.command, &called.arguments{{ if .Tool.Asks }}, called.force{{ end }}){{ if .Drivers }}.await{{ end }};
+    let ended = run(&called.command, &called.arguments{{ if .Tool.Asks }}, called.force{{ end }}{{ if .Tool.Formats }}, &called.format{{ end }}){{ if .Drivers }}.await{{ end }};
     let code = ended.unwrap_or_else(|error| {
         eprintln!("{{ .Binary }}: {}", error_chain(&*error));
         1
@@ -712,17 +730,17 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
         .map_err(|_| anyhow::anyhow!("reading the parameter {parameter}: the path of the directory is not UTF-8 text"))
 }
 {{ end }}
-{{ if .Drivers }}async {{ end }}fn run(command: &str, arguments: &[String]{{ if .Tool.Asks }}, force: bool{{ end }}) -> anyhow::Result<i32> {
+{{ if .Drivers }}async {{ end }}fn run(command: &str, arguments: &[String]{{ if .Tool.Asks }}, force: bool{{ end }}{{ if .Tool.Formats }}, format: &str{{ end }}) -> anyhow::Result<i32> {
     match command {
 {{- range .Tool.Commands }}
-        {{ text .Name }} => {{ .Fn }}(arguments{{ if .Asks }}, force{{ end }}){{ if .Serve }}.await{{ end }},
+        {{ text .Name }} => {{ .Fn }}(arguments{{ if .Asks }}, force{{ end }}{{ if .Formatting }}, format{{ end }}){{ if .Serve }}.await{{ end }},
 {{- end }}
         other => bail!("running {other:?}: {{ .Binary }} has no such command"),
     }
 }
 {{ $plan := . }}
 {{- range .Tool.Commands }}
-{{ if .Serve }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .Asks }}, force: bool{{ end }}) -> anyhow::Result<i32> {
+{{ if .Serve }}async {{ end }}fn {{ .Fn }}(arguments: &[String]{{ if .Asks }}, force: bool{{ end }}{{ if .Formatting }}, format: &str{{ end }}) -> anyhow::Result<i32> {
     {{ if .ReadsConfig }}let config = {{ end }}{{ $plan.Crate }}::config::{{ .ConfigType }}::load(arguments).context("loading the configuration")?;
 {{ if .Serve }}
 {{- template "ports" $plan }}
@@ -764,6 +782,16 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
         .{{ if .Preview }}preview{{ else }}perform{{ end }}(&{{ if .Input }}input{{ else }}(){{ end }}{{ if not .Preview }}, force{{ end }})?;
 
     Ok(0)
+{{- else if .Formatting }}
+    let formatting = Arc::new({{ .Crate }}::controller::FormattingControllerImpl::new({{ .Crate }}::controller::FormattingControllerPorts {
+{{- $crate := .Crate }}
+{{- range .Formatters }}
+        {{ .Name }}: Arc::new({{ $crate }}::adapter::{{ .Name }}_formatter::{{ .Variant }}Formatter),
+{{- end }}
+    }));
+    let format = format.parse().map_err(anyhow::Error::msg).context("reading the flag --output")?;
+
+    Ok(tool::{{ .Pascal }}Driver::new({{ .Controller.Var }}, {{ if .Warns }}state, {{ end }}formatting, screen).run({{ if .Input }}input, {{ end }}format)?)
 {{- else }}
     Ok(tool::{{ .Pascal }}Driver::new({{ .Controller.Var }}, {{ if .Warns }}state, {{ end }}screen).run({{ if .Input }}input{{ end }})?)
 {{- end }}
