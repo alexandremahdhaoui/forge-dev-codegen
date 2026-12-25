@@ -1,0 +1,45 @@
+types:
+  Document:
+    path: string
+    text: string
+  Finding:
+    path: string
+    line: integer
+    column: integer
+    endColumn: integer
+    rule: string
+    message: string
+  LintAnswer:
+    findings:
+      list: Finding
+controllers:
+  Forge:
+    ports:
+      - kind: callTool
+        name: ForgeProgram
+        adapters:
+          - system
+        spec:
+          methods:
+            - name: lint
+              takes:
+                - name: cwd
+                  type: string
+                - name: path
+                  type: string
+                - name: text
+                  type: string
+              answers: LintAnswer
+          system:
+            program: forge
+            config:
+              forge:
+                type: string
+                format: program
+                default: forge
+                description: Program forge that answers the questions
+    methods:
+      lint:
+        input: Document
+        answer:
+          list: Finding

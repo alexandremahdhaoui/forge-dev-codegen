@@ -176,12 +176,15 @@ func ReadCell(crateDir, driver string) (Declaration, bool, error) {
 		Wiring struct {
 			SpecPath string `json:"specPath"`
 		} `json:"wiring"`
+		Layout struct {
+			Commands any `json:"commands"`
+		} `json:"layout"`
 	}
 	if err := yaml.Unmarshal(body, &config); err != nil {
 		return Declaration{}, false, fmt.Errorf("reading %s/%s: %w", place, cellConfigFile, err)
 	}
 
-	if config.Kind != cellKind || config.Wiring.SpecPath == "" {
+	if config.Kind != cellKind || config.Wiring.SpecPath == "" && config.Layout.Commands != nil {
 		return Declaration{}, false, nil
 	}
 
@@ -194,11 +197,14 @@ func ReadCell(crateDir, driver string) (Declaration, bool, error) {
 		return Declaration{}, false, err
 	}
 
-	path := filepath.Join(place, config.Wiring.SpecPath)
+	path, doc := filepath.Join(place, cellConfigFile), []byte(nil)
 
-	doc, err := os.ReadFile(filepath.Join(crateDir, path))
-	if err != nil {
-		return Declaration{}, false, fmt.Errorf("reading the commands: %w", err)
+	if config.Wiring.SpecPath != "" {
+		path = filepath.Join(place, config.Wiring.SpecPath)
+
+		if doc, err = os.ReadFile(filepath.Join(crateDir, path)); err != nil {
+			return Declaration{}, false, fmt.Errorf("reading the commands: %w", err)
+		}
 	}
 
 	d, err := Read(doc, config.Name, program)

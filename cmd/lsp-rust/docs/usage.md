@@ -114,7 +114,8 @@ A method with `subject: true`, a method with `changes: true` and a method with
 
 ## Start of the server
 
-The program needs a cell for commands, such as the cell of cli-rust-clap.
+The program needs a cell for commands, such as the cell of cli-rust-clap. A
+program without a command of its own needs the cell too, but no `cli.yaml`.
 hexagonal-rust adds the command `lsp`, and an editor starts the program with
 this command. `wiring.yaml` does not name the driver, because nothing can switch
 the driver off.
