@@ -955,6 +955,22 @@ the features `layer-types`, `layer-port`, `layer-controller-port`,
 A crate that only one layer may use is optional, and the feature of the layer
 lists the crate. The guide of the engine layer-check shows the block.
 
+The crate `serde_json` needs the feature `float_roundtrip`. Without this feature
+serde_json reads some numbers with 16 or 17 digits wrongly and changes their last
+digit. Every generator that writes code with
+`serde_json` refuses a `Cargo.toml` without the feature:
+
+```toml
+serde_json = { version = "1", features = ["float_roundtrip"] }
+```
+
+A program that takes the version from its workspace writes the feature into its
+own `Cargo.toml`, because the generators read only this file:
+
+```toml
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+```
+
 `clippy.toml` is a symbolic link to `zz_generated_clippy.toml`:
 
 ```sh

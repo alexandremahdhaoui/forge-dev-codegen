@@ -412,6 +412,8 @@ func (w *writer) addStores() error {
 					Default:     defaultStoreCapacity,
 					Description: "How many " + v.Snake + " rows the memory store holds before it refuses a new one",
 				}}
+			} else if err := portkinds.CheckCratesOf(w.srcDir, "the sqlite adapter of the store "+store.Name, []string{"serde_json"}); err != nil {
+				return err
 			}
 
 			if err := w.render(storeTemplates, "adapter", adapter.Name, source, data); err != nil {

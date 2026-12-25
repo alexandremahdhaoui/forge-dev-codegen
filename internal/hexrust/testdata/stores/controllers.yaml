@@ -66,6 +66,9 @@ types:
     accountId: string
     alias: string
     tag: string
+  Sample:
+    id: string
+    value: number
   Stay:
     id: string
     guestId: string
@@ -190,6 +193,12 @@ stores:
     adapters:
       - sqlite
       - memory
+  SampleStore:
+    row: Sample
+    key: id
+    lookups: []
+    adapters:
+      - sqlite
   StayStore:
     row: Stay
     key: id
@@ -237,6 +246,7 @@ controllers:
       - PassStore
       - PassChangeSubscribe
       - ProfileStore
+      - SampleStore
       - VoucherStore
       - kind: verifyToken
         name: GoogleVerifier

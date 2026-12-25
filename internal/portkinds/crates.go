@@ -20,7 +20,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -48,15 +47,27 @@ func CheckCratesOf(cellDir, user string, needed []string) error {
 	}
 
 	for _, name := range needed {
-		if !slices.Contains(declared, name) {
+		if _, found := declared[name]; !found {
 			return fmt.Errorf("%s needs the crates %s, and %s names no %s under [dependencies]", user, list(needed), manifest, name)
+		}
+
+		if err := checkExactNumbers(user, manifest, name, declared[name]); err != nil {
+			return err
 		}
 	}
 
 	return nil
 }
 
-func cratesAbove(dir string) (string, []string, error) {
+func checkExactNumbers(user, manifest, crate, declaration string) error {
+	if crate != "serde_json" || strings.Contains(declaration, `"float_roundtrip"`) {
+		return nil
+	}
+
+	return fmt.Errorf(`%s needs the feature "float_roundtrip" of the crate serde_json, because serde_json changes the last digit of some numbers without this feature. Change the line in %s under [dependencies], for example to serde_json = { version = "1", features = ["float_roundtrip"] } or serde_json = { workspace = true, features = ["float_roundtrip"] }`, user, manifest)
+}
+
+func cratesAbove(dir string) (string, map[string]string, error) {
 	if dir == "" {
 		return "", nil, fmt.Errorf("the cell names no directory to find Cargo.toml from")
 	}
@@ -84,31 +95,37 @@ func cratesAbove(dir string) (string, []string, error) {
 	}
 }
 
-func dependenciesOf(manifest string) []string {
-	names := []string{}
-	section := ""
+func dependenciesOf(manifest string) map[string]string {
+	declarations := map[string]string{}
+	section, name := "", ""
 
 	for _, line := range strings.Split(manifest, "\n") {
 		line = strings.TrimSpace(line)
 
-		if strings.HasPrefix(line, "[") {
-			section = strings.Trim(line, "[] ")
+		if strings.HasPrefix(line, "#") {
+			continue
+		}
 
-			if name, inline := strings.CutPrefix(section, "dependencies."); inline {
-				names = append(names, strings.Trim(name, `"`))
+		if strings.HasPrefix(line, "[") {
+			section, name = strings.Trim(line, "[] "), ""
+
+			if crate, isTable := strings.CutPrefix(section, "dependencies."); isTable {
+				name = strings.Trim(crate, `"`)
+				declarations[name] = ""
 			}
 
 			continue
 		}
 
-		key, _, assigned := strings.Cut(line, "=")
-		if section != "dependencies" || !assigned {
-			continue
+		if key, _, assigned := strings.Cut(line, "="); section == "dependencies" && assigned {
+			name, _, _ = strings.Cut(strings.TrimSpace(key), ".")
+			name = strings.Trim(name, `" `)
 		}
 
-		name, _, _ := strings.Cut(strings.TrimSpace(key), ".")
-		names = append(names, strings.Trim(name, `" `))
+		if name != "" {
+			declarations[name] += line
+		}
 	}
 
-	return names
+	return declarations
 }

@@ -26,7 +26,7 @@ clap = { version = "4", optional = true }
 rust-lsp-common = { git = "https://github.com/alexandremahdhaoui/rust-lsp-common", rev = "91ec23e", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = { version = "3.1", optional = true }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2"
 tokio = { version = "1", features = ["full"], optional = true }
 
