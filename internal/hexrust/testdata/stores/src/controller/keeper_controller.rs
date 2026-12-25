@@ -1,7 +1,7 @@
-use crate::controller::{ControllerError, KeeperController, KeeperControllerImpl};
+use crate::controller::{ControllerError, KeeperControllerImpl, KeeperMethods, KeeperPorts};
 
-impl KeeperController for KeeperControllerImpl {
-    fn rest(&self) -> Result<(), ControllerError> {
+impl KeeperMethods for KeeperControllerImpl {
+    fn rest(&self, _: &KeeperPorts) -> Result<(), ControllerError> {
         Ok(())
     }
 }

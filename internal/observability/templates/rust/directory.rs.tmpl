@@ -148,7 +148,7 @@ impl ObservabilityDirectory {
             version: &self.version,
             trace_id: &span.trace_id,
             span_id: &span.span_id,
-            parent_span_id: span.parent_span_id.as_deref(),
+            parent_span_id: span.parent_span_id.as_deref().filter(|id| !id.is_empty()),
             name: &span.name,
             duration_ms: milliseconds_of(span.duration),
             attributes: &span.attributes,

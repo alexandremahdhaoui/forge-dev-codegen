@@ -28,7 +28,7 @@ fn sqlite_path(name: &str) -> std::path::PathBuf {
 fn sqlite_store_at(path: &std::path::Path) -> ProfileSqliteStore {
     ProfileSqliteStore::new(ProfileSqliteStoreConfig {
         path: path.display().to_string(),
-    })
+    }, &Default::default())
     .unwrap()
 }
 
@@ -37,7 +37,7 @@ fn sqlite_store(name: &str) -> ProfileSqliteStore {
 }
 
 fn memory_store() -> ProfileMemoryStore {
-    ProfileMemoryStore::new(ProfileMemoryStoreConfig { capacity: 8 }).unwrap()
+    ProfileMemoryStore::new(ProfileMemoryStoreConfig { capacity: 8 }, &Default::default()).unwrap()
 }
 
 fn error_chain(error: &dyn std::error::Error) -> String {
@@ -165,7 +165,7 @@ fn a_sqlite_store_finds_a_row_by_every_field_of_a_composite_lookup() {
 fn a_store_whose_name_key_and_lookup_are_words_of_sql_keeps_its_rows() {
     let store = OrderSqliteStore::new(OrderSqliteStoreConfig {
         path: sqlite_path("words_of_sql").display().to_string(),
-    })
+    }, &Default::default())
     .unwrap();
     let order = |group: &str, table: &str| Order {
         group: group.to_string(),
@@ -220,7 +220,7 @@ fn both_stores_accept_a_row_that_overwrites_itself_under_its_own_key() {
     sqlite.put(profile("account-1", "kay", "0001")).unwrap();
     sqlite.put(profile("account-1", "kay", "0001")).unwrap();
 
-    let memory = ProfileMemoryStore::new(ProfileMemoryStoreConfig { capacity: 8 }).unwrap();
+    let memory = ProfileMemoryStore::new(ProfileMemoryStoreConfig { capacity: 8 }, &Default::default()).unwrap();
 
     memory.put(profile("account-1", "kay", "0001")).unwrap();
     memory.put(profile("account-1", "kay", "0001")).unwrap();

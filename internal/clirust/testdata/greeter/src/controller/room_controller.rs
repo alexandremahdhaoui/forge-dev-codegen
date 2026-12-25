@@ -1,8 +1,8 @@
-use crate::controller::{ControllerError, RoomController, RoomControllerImpl};
+use crate::controller::{ControllerError, RoomControllerImpl, RoomMethods};
 use crate::types::room::Room;
 use crate::types::seat::Seat;
 
-impl RoomController for RoomControllerImpl {
+impl RoomMethods for RoomControllerImpl {
     fn free_seats(&self, input: Room) -> Result<Vec<Seat>, ControllerError> {
         Ok((1..=input.free)
             .map(|number| Seat {

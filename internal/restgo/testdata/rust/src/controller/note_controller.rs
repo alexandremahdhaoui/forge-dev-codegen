@@ -1,6 +1,6 @@
 use std::sync::mpsc::Receiver;
 
-use crate::controller::{ControllerError, NoteController, NoteControllerImpl};
+use crate::controller::{ControllerError, NoteControllerImpl, NoteMethods, NotePorts};
 use crate::types::find_note::FindNote;
 use crate::types::list_notes::ListNotes;
 use crate::types::note::Note;
@@ -10,28 +10,29 @@ use crate::types::subject::Subject;
 use crate::types::watch_notes::WatchNotes;
 use crate::types::write_note::WriteNote;
 
-impl NoteController for NoteControllerImpl {
-    fn remove(&self, subject: Subject, input: FindNote) -> Result<(), ControllerError> {
-        if self.find(input.clone())?.author != subject.id {
+impl NoteMethods for NoteControllerImpl {
+    fn remove(&self, ports: &NotePorts, subject: Subject, input: FindNote) -> Result<(), ControllerError> {
+        if self.find(ports, input.clone())?.author != subject.id {
             return Err(ControllerError::note_is_of_another());
         }
 
-        Ok(self.note_store.delete(&input.id)?)
+        Ok(ports.note_store.delete(&input.id)?)
     }
 
-    fn find(&self, input: FindNote) -> Result<Note, ControllerError> {
-        self.note_store
+    fn find(&self, ports: &NotePorts, input: FindNote) -> Result<Note, ControllerError> {
+        ports
+            .note_store
             .get(&input.id)?
             .ok_or_else(|| ControllerError::note_is_unknown(&input.id))
     }
 
-    fn list(&self, input: ListNotes) -> Result<Vec<Note>, ControllerError> {
-        Ok(self
+    fn list(&self, ports: &NotePorts, input: ListNotes) -> Result<Vec<Note>, ControllerError> {
+        Ok(ports
             .note_store
             .page_by_author(&input.author, input.after, input.limit)?)
     }
 
-    fn refuse(&self, input: Refusal) -> Result<(), ControllerError> {
+    fn refuse(&self, _: &NotePorts, input: Refusal) -> Result<(), ControllerError> {
         Err(match input.reason.as_str() {
             "invalid" => ControllerError::reason_is_invalid(),
             "stale" => ControllerError::reason_is_stale(),
@@ -41,11 +42,11 @@ impl NoteController for NoteControllerImpl {
         })
     }
 
-    fn watch(&self, _subject: Subject, input: WatchNotes) -> Result<Receiver<NoteEvent>, ControllerError> {
-        Ok(self.note_event_subscribe.subscribe(&input.author)?)
+    fn watch(&self, ports: &NotePorts, _subject: Subject, input: WatchNotes) -> Result<Receiver<NoteEvent>, ControllerError> {
+        Ok(ports.note_event_subscribe.subscribe(&input.author)?)
     }
 
-    fn write(&self, subject: Subject, input: WriteNote) -> Result<Note, ControllerError> {
+    fn write(&self, ports: &NotePorts, subject: Subject, input: WriteNote) -> Result<Note, ControllerError> {
         let note = Note {
             id: format!("{}-{}", subject.id, input.text),
             author: subject.id,
@@ -55,7 +56,7 @@ impl NoteController for NoteControllerImpl {
             tone: input.tone,
         };
 
-        self.note_store.put(note.clone())?;
+        ports.note_store.put(note.clone())?;
 
         Ok(note)
     }

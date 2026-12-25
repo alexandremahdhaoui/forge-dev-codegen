@@ -49,8 +49,8 @@ func copyOfTheStores(t *testing.T) string {
 	t.Helper()
 
 	declared := goprogramtest.Read(t, storesInRust, "controllers.yaml")
-	above, _, hasALogin := strings.Cut(declared, portOfALogin)
-	_, below, hasMethods := strings.Cut(declared, methodsOfStore)
+	above, rest, hasALogin := strings.Cut(declared, portOfALogin)
+	_, below, hasMethods := strings.Cut(rest, methodsOfStore)
 
 	if !hasALogin || !hasMethods {
 		t.Fatalf("%s/controllers.yaml misses the port verifyToken or its methods", storesInRust)

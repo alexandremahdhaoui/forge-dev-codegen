@@ -103,7 +103,7 @@ var rustCrates = map[string]Crate{
 	"rust-lsp-common": {Name: "rust-lsp-common", Git: "https://github.com/alexandremahdhaoui/rust-lsp-common", Rev: "dac17ae", Optional: true},
 	"rustix":          {Name: "rustix", Version: "1.1", Features: []string{"fs", "process"}, Optional: true},
 	"serde":           {Name: "serde", Version: "1", Features: []string{"derive"}},
-	"serde_json":      {Name: "serde_json", Version: "1"},
+	"serde_json":      {Name: "serde_json", Version: "1", Features: []string{"float_roundtrip"}},
 	"sha2":            {Name: "sha2", Version: "0.11", Optional: true},
 	"thiserror":       {Name: "thiserror", Version: "2"},
 }

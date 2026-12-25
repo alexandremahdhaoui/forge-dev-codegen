@@ -22,12 +22,12 @@ fn sqlite_store(name: &str) -> ChatLineSqliteStore {
 
     ChatLineSqliteStore::new(ChatLineSqliteStoreConfig {
         path: path.display().to_string(),
-    })
+    }, &Default::default())
     .unwrap()
 }
 
 fn memory_store() -> ChatLineMemoryStore {
-    ChatLineMemoryStore::new(ChatLineMemoryStoreConfig { capacity: 64 }).unwrap()
+    ChatLineMemoryStore::new(ChatLineMemoryStoreConfig { capacity: 64 }, &Default::default()).unwrap()
 }
 
 fn both_stores(name: &str) -> (ChatLineSqliteStore, ChatLineMemoryStore) {

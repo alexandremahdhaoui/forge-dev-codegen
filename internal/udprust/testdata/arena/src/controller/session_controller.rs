@@ -1,11 +1,11 @@
-use crate::controller::{ControllerError, SessionController, SessionControllerImpl};
+use crate::controller::{ControllerError, SessionControllerImpl, SessionMethods, SessionPorts};
 use crate::port::entry_verifier::EntryVerifierError;
 use crate::types::entry::Entry;
 use crate::types::welcome::Welcome;
 
-impl SessionController for SessionControllerImpl {
-    fn open(&self, input: Entry) -> Result<Welcome, ControllerError> {
-        let guest = self
+impl SessionMethods for SessionControllerImpl {
+    fn open(&self, ports: &SessionPorts, input: Entry) -> Result<Welcome, ControllerError> {
+        let guest = ports
             .entry_verifier
             .verify(&input.secret)
             .map_err(|error| match error {

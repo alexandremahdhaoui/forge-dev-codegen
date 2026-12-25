@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use demo_tui_rust::adapter::board_reads_system::BoardReadsSystem;
-use demo_tui_rust::controller::{BoardController, BoardControllerImpl, BoardControllerPorts, ControllerError};
+use demo_tui_rust::controller::{BoardController, BoardControllerPorts, BoardControllerWithPorts, ControllerError};
 use demo_tui_rust::driver::tui::{TuiDriver, TuiDriverConfig, TuiDriverError};
 use demo_tui_rust::types::board_ports::BoardSettings;
 use demo_tui_rust::types::frame::Frame;
@@ -282,7 +282,7 @@ fn board() -> Arc<dyn BoardController> {
     let board_dir = PathBuf::from("/a directory that does not exist");
     let reads = Arc::new(BoardReadsSystem::new(BoardSettings { board_dir }));
 
-    Arc::new(BoardControllerImpl::new(BoardControllerPorts { reads }))
+    Arc::new(BoardControllerWithPorts::new(BoardControllerPorts { reads }))
 }
 
 async fn play(tick_ms: i64, controller: Arc<dyn BoardController>) -> Result<(), TuiDriverError> {

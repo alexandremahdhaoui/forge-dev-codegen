@@ -7,7 +7,7 @@ use std::time::Duration;
 use arena::adapter::arena_client::{ArenaUdpClient, ArenaUdpClientConfig, ArenaUdpClientError};
 use arena::adapter::entry_verifier_secret::{EntryVerifierSecret, EntryVerifierSecretConfig};
 use arena::controller::{
-    ControllerError, GameController, SessionController, SessionControllerImpl, SessionControllerPorts,
+    ControllerError, GameController, SessionController, SessionControllerPorts, SessionControllerWithPorts,
 };
 use arena::driver::udp::{UdpDriver, UdpDriverConfig, UdpDriverError};
 use arena::port::arena_client::{ArenaClient, ArenaClientError};
@@ -136,7 +136,7 @@ fn sessions() -> Arc<dyn SessionController> {
         greeting: "welcome".to_string(),
     }));
 
-    Arc::new(SessionControllerImpl::new(SessionControllerPorts { entry_verifier }))
+    Arc::new(SessionControllerWithPorts::new(SessionControllerPorts { entry_verifier }))
 }
 
 struct Server {

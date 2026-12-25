@@ -1,8 +1,8 @@
-use crate::controller::{ControllerError, VersionController, VersionControllerImpl};
+use crate::controller::{ControllerError, VersionControllerImpl, VersionMethods, VersionPorts};
 use crate::types::number::Number;
 
-impl VersionController for VersionControllerImpl {
-    fn show(&self) -> Result<Number, ControllerError> {
-        Ok(Number { value: self.clipboard_version.number()? })
+impl VersionMethods for VersionControllerImpl {
+    fn show(&self, ports: &VersionPorts) -> Result<Number, ControllerError> {
+        Ok(Number { value: ports.clipboard_version.number()? })
     }
 }

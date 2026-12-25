@@ -1,7 +1,7 @@
-use crate::controller::{ControllerError, MeasureController, MeasureControllerImpl};
+use crate::controller::{ControllerError, MeasureControllerImpl, MeasureMethods};
 use crate::types::measures::Measures;
 
-impl MeasureController for MeasureControllerImpl {
+impl MeasureMethods for MeasureControllerImpl {
     fn measure(&self, input: Measures) -> Result<Measures, ControllerError> {
         Ok(input)
     }

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::controller::{ControllerError, MenuController, MenuControllerImpl};
+use crate::controller::{ControllerError, MenuControllerImpl, MenuMethods, MenuPorts};
 use crate::types::document::Document;
 use crate::types::finding::Finding;
 use crate::types::guest::Guest;
@@ -23,12 +23,16 @@ use crate::types::target::Target;
 
 const GUESTS: &str = "guests.txt";
 
-impl MenuController for MenuControllerImpl {
-    fn is_copy(&self, input: Document) -> Result<bool, ControllerError> {
+impl MenuMethods for MenuControllerImpl {
+    fn is_copy(&self, _: &MenuPorts, input: Document) -> Result<bool, ControllerError> {
         Ok(input.path.ends_with(".copy"))
     }
 
-    fn warn_in_copy(&self, input: Document) -> Result<Vec<Finding>, ControllerError> {
+    fn warn_in_copy(
+        &self,
+        _: &MenuPorts,
+        input: Document,
+    ) -> Result<Vec<Finding>, ControllerError> {
         Ok(vec![Finding {
             path: input.path,
             line: 1,
@@ -40,7 +44,7 @@ impl MenuController for MenuControllerImpl {
         }])
     }
 
-    fn source_of_copy(&self, input: Document) -> Result<Target, ControllerError> {
+    fn source_of_copy(&self, _: &MenuPorts, input: Document) -> Result<Target, ControllerError> {
         Ok(Target {
             path: input.path.trim_end_matches(".copy").to_string(),
             line: 1,
@@ -49,7 +53,11 @@ impl MenuController for MenuControllerImpl {
         })
     }
 
-    fn check_prices(&self, input: Document) -> Result<Vec<Finding>, ControllerError> {
+    fn check_prices(
+        &self,
+        _: &MenuPorts,
+        input: Document,
+    ) -> Result<Vec<Finding>, ControllerError> {
         let prices = [
             ("caviar", Severity::Error, "caviar has no price"),
             ("truffle", Severity::Warning, "truffle is out of season"),
@@ -77,11 +85,11 @@ impl MenuController for MenuControllerImpl {
             .collect())
     }
 
-    fn guests(&self, input: Document) -> Result<Vec<Name>, ControllerError> {
+    fn guests(&self, ports: &MenuPorts, input: Document) -> Result<Vec<Name>, ControllerError> {
         let (project, _) = input.path.rsplit_once("/weeks/").unwrap_or_default();
 
         Ok((1..)
-            .zip(self.list_guests()?)
+            .zip(self.list_guests(ports)?)
             .map(|(line, guest)| Name {
                 set: "guest".to_string(),
                 end_column: 1 + length_of(&guest.name),
@@ -93,9 +101,9 @@ impl MenuController for MenuControllerImpl {
             .collect())
     }
 
-    fn list_guests(&self) -> Result<Vec<Guest>, ControllerError> {
+    fn list_guests(&self, ports: &MenuPorts) -> Result<Vec<Guest>, ControllerError> {
         let path = GUESTS.to_string();
-        let file = self.reads.read_file_in_menu_dir(ReadFile { path })?;
+        let file = ports.reads.read_file_in_menu_dir(ReadFile { path })?;
         let text = file.map(|file| String::from_utf8_lossy(&file.content).into_owned());
 
         Ok(text

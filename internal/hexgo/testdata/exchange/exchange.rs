@@ -5,6 +5,7 @@ use stores::adapter::chat_line_sqlite::{ChatLineSqliteStore, ChatLineSqliteStore
 use stores::adapter::pass_change_memory_feed::{PassChangeMemoryFeed, PassChangeMemoryFeedConfig};
 use stores::adapter::pass_sqlite::{PassSqliteStore, PassSqliteStoreConfig};
 use stores::adapter::profile_sqlite::{ProfileSqliteStore, ProfileSqliteStoreConfig};
+use stores::adapter::sqlite::SqliteDatabases;
 use stores::port::chat_line_store::{ChatLineCursor, ChatLineStore};
 use stores::port::pass_store::PassStore;
 use stores::port::profile_store::ProfileStore;
@@ -49,11 +50,12 @@ struct Opened {
 
 fn open(path: &str) -> Opened {
     let feed = Arc::new(PassChangeMemoryFeed::new(PassChangeMemoryFeedConfig::default()));
+    let databases = SqliteDatabases::default();
 
     Opened {
-        passes: PassSqliteStore::new(PassSqliteStoreConfig { path: path.to_string() }, feed).unwrap(),
-        lines: ChatLineSqliteStore::new(ChatLineSqliteStoreConfig { path: path.to_string() }).unwrap(),
-        profiles: ProfileSqliteStore::new(ProfileSqliteStoreConfig { path: path.to_string() }).unwrap(),
+        passes: PassSqliteStore::new(PassSqliteStoreConfig { path: path.to_string() }, &databases, feed).unwrap(),
+        lines: ChatLineSqliteStore::new(ChatLineSqliteStoreConfig { path: path.to_string() }, &databases).unwrap(),
+        profiles: ProfileSqliteStore::new(ProfileSqliteStoreConfig { path: path.to_string() }, &databases).unwrap(),
     }
 }
 

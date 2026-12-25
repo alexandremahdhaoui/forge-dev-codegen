@@ -29,6 +29,7 @@ files:
   - src/adapter/zz_generated_memo_memory.rs
   - src/adapter/zz_generated_memo_sqlite.rs
   - src/adapter/zz_generated_memo_store_injected.rs
+  - src/adapter/zz_generated_memory.rs
   - src/adapter/zz_generated_read_file.rs
   - src/adapter/zz_generated_run_files.rs
   - src/adapter/zz_generated_run_journal.rs
@@ -36,6 +37,7 @@ files:
   - src/adapter/zz_generated_run_programs.rs
   - src/adapter/zz_generated_run_system.rs
   - src/adapter/zz_generated_show_reads_system.rs
+  - src/adapter/zz_generated_sqlite.rs
   - src/adapter/zz_generated_write_file.rs
   - src/adapter/zz_generated_write_reads_system.rs
   - src/bin/zz_generated_memo.rs
@@ -61,6 +63,7 @@ files:
   - src/port/zz_generated_memo_store.rs
   - src/port/zz_generated_run.rs
   - src/port/zz_generated_show_reads.rs
+  - src/port/zz_generated_transaction.rs
   - src/port/zz_generated_write_reads.rs
   - src/types/mod.rs
   - src/types/zz_generated_draft.rs

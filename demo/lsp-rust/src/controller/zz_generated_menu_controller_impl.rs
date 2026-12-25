@@ -16,21 +16,72 @@
 
 use std::sync::Arc;
 
+use crate::controller::ControllerError;
+use crate::types::document::Document;
+use crate::types::finding::Finding;
+use crate::types::guest::Guest;
+use crate::types::name::Name;
+use crate::types::target::Target;
+use crate::controller::MenuController;
 use crate::port::menu_reads::MenuReads;
+
+pub struct MenuPorts<'a> {
+    pub reads: &'a dyn MenuReads,
+}
+
+pub trait MenuMethods {
+    fn check_prices(&self, ports: &MenuPorts, input: Document) -> Result<Vec<Finding>, ControllerError>;
+    fn guests(&self, ports: &MenuPorts, input: Document) -> Result<Vec<Name>, ControllerError>;
+    fn is_copy(&self, ports: &MenuPorts, input: Document) -> Result<bool, ControllerError>;
+    fn list_guests(&self, ports: &MenuPorts) -> Result<Vec<Guest>, ControllerError>;
+    fn source_of_copy(&self, ports: &MenuPorts, input: Document) -> Result<Target, ControllerError>;
+    fn warn_in_copy(&self, ports: &MenuPorts, input: Document) -> Result<Vec<Finding>, ControllerError>;
+}
+
+pub struct MenuControllerImpl;
 
 pub struct MenuControllerPorts {
     pub reads: Arc<dyn MenuReads>,
 }
 
-#[allow(dead_code)]
-pub struct MenuControllerImpl {
-    pub(crate) reads: Arc<dyn MenuReads>,
+pub struct MenuControllerWithPorts {
+    ports: MenuControllerPorts,
 }
 
-impl MenuControllerImpl {
+impl MenuControllerWithPorts {
     pub fn new(ports: MenuControllerPorts) -> Self {
-        Self {
-            reads: ports.reads,
-        }
+        Self { ports }
+    }
+
+    fn call<T>(&self, method: impl FnOnce(&MenuPorts) -> Result<T, ControllerError>) -> Result<T, ControllerError> {
+        method(&MenuPorts {
+            reads: &*self.ports.reads,
+        })
+    }
+}
+
+impl MenuController for MenuControllerWithPorts {
+    fn check_prices(&self, input: Document) -> Result<Vec<Finding>, ControllerError> {
+        self.call(|ports| MenuMethods::check_prices(&MenuControllerImpl, ports, input))
+    }
+
+    fn guests(&self, input: Document) -> Result<Vec<Name>, ControllerError> {
+        self.call(|ports| MenuMethods::guests(&MenuControllerImpl, ports, input))
+    }
+
+    fn is_copy(&self, input: Document) -> Result<bool, ControllerError> {
+        self.call(|ports| MenuMethods::is_copy(&MenuControllerImpl, ports, input))
+    }
+
+    fn list_guests(&self) -> Result<Vec<Guest>, ControllerError> {
+        self.call(|ports| MenuMethods::list_guests(&MenuControllerImpl, ports))
+    }
+
+    fn source_of_copy(&self, input: Document) -> Result<Target, ControllerError> {
+        self.call(|ports| MenuMethods::source_of_copy(&MenuControllerImpl, ports, input))
+    }
+
+    fn warn_in_copy(&self, input: Document) -> Result<Vec<Finding>, ControllerError> {
+        self.call(|ports| MenuMethods::warn_in_copy(&MenuControllerImpl, ports, input))
     }
 }

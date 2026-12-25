@@ -182,6 +182,8 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 
         Arc::new({{ .Crate }}::adapter::injection::Injection::default())
     });
+{{ end }}{{ range .Databases }}
+    let {{ .Kind }}_database = {{ $.Crate }}::adapter::{{ .Kind }}::{{ .Type }}::default();
 {{ end }}{{ range .Ports }}
 {{- if .ReadsSetting }}
     let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> =
@@ -192,7 +194,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     }));
 {{ end }}
 {{- else }}
-    let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> = match config.{{ .ConfigVar }}.as_str() {
+    let {{ .Var }}: Arc<dyn {{ template "port_type" . }} + Send + Sync> = match config.{{ .ConfigVar }}.as_str() {
 {{- range .Candidates }}
 {{- if .Target }}
         #[cfg(not(target_os = "{{ .Target }}"))]
@@ -204,7 +206,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- range .Fields }}
                 {{ .Name }}: {{ .Expr }},
 {{- end }}
-            }{{ range .PortVars }}, {{ . }}.clone(){{ end }})
+            }{{ with .Database }}, &{{ . }}_database{{ end }}{{ range .PortVars }}, {{ . }}.clone(){{ end }})
 {{- if .Fallible }}
             .context("building the {{ .Name }} adapter of {{ $.Binary }}")?,
 {{- else }},
@@ -222,11 +224,19 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- end }}
     };
 {{ end }}{{ if .Injected }}
-    let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> = match &injection {
+    let {{ .Var }}: Arc<dyn {{ template "port_type" . }} + Send + Sync> = match &injection {
+{{- if .IsStore }}
+        Some(injection) => Arc::new({{ $.Crate }}::adapter::injection::InjectedStore::new({{ .Var }}, injection.clone(), |real, injection| {
+            Arc::new({{ $.Crate }}::adapter::{{ .Var }}_injected::{{ .Trait }}Injected::new(real, injection))
+        })),
+{{- else }}
         Some(injection) => Arc::new({{ $.Crate }}::adapter::{{ .Var }}_injected::{{ .Trait }}Injected::new({{ .Var }}, injection.clone())),
+{{- end }}
         None => {{ .Var }},
     };
 {{ end }}{{ end }}{{ end -}}
+
+{{- define "port_type" }}{{ if .IsStore }}Transactional<dyn {{ .Trait }}>{{ else }}{{ .Trait }}{{ end }}{{ end -}}
 
 {{- define "controllers" }}{{ range .Controllers }}
 {{- with .Settings }}
