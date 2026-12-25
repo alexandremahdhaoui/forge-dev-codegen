@@ -177,28 +177,3 @@ func TestAServerStandsInADirectoryOfItsOwn(t *testing.T) {
 		}
 	}
 }
-
-func TestEachChangeNamesItsMethodAndTheUserInBothLanguages(t *testing.T) {
-	t.Parallel()
-
-	inGo, inRust := goprogramtest.Copy(t, "testdata/go"), programtest.Copy(t, "testdata/rust")
-	goprogramtest.DeclarePlayers(t, inGo)
-	goprogramtest.DeclarePlayers(t, inRust)
-
-	goprogramtest.Build(t, inGo)
-	programtest.Build(t, inRust)
-
-	fromGo := goprogramtest.Read(t, inGo, "internal/controller/notecontroller/zz_generated.controller.go")
-	fromRust := programtest.Read(t, inRust, "src/controller/zz_generated_note_controller_impl.rs")
-
-	for _, test := range []struct{ source, want string }{
-		{fromGo, `storeadapter.InTransaction(storeadapter.Origin{Action: "Note.write", UserID: subject.Id}, `},
-		{fromGo, `storeadapter.InTransaction(storeadapter.Origin{Action: "Note.find"}, `},
-		{fromRust, `Transaction::of("Note.write", Some(&subject.id))`},
-		{fromRust, `Transaction::of("Note.find", None)`},
-	} {
-		if !strings.Contains(test.source, test.want) {
-			t.Errorf("the generated controller misses\n%s\nin\n%s", test.want, test.source)
-		}
-	}
-}

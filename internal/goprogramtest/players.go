@@ -98,6 +98,7 @@ func DeclarePlayers(t *testing.T, root string) {
 		"      findPlace:\n        input: Place\n        answer: Place\n": methodForTokens,
 		"types:\n":  typesOfTokens,
 		"errors:\n": errorOfTokens,
+		"    adapters:\n      - memory\ncontrollers:\n": "    adapters:\n      - sqlite\ncontrollers:\n",
 	} {
 		declared = exchanged(t, declared, old, replacement)
 	}
