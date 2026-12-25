@@ -1,0 +1,67 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package commandruns_test
+
+import (
+	"testing"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goprogramtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexgo"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
+)
+
+func TestARunOfAGoProgramNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *testing.T) {
+	const module = "example.org/runs"
+
+	table, err := portkinds.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ports, err := table.ResolveCommands(portkinds.Go, portkinds.CommandCell{
+		Tool:       "sample-tool",
+		Parameters: []portkinds.Parameter{{Name: "homeDir", Format: cellmanifest.FormatDirectory}},
+		Commands: []portkinds.Command{{Name: "sample", Ports: []portkinds.CommandPort{
+			{Kind: "writeFile", Settings: map[string]string{"directory": "homeDir"}},
+		}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := ports.WithSteps().GoFiles(portkinds.GoProgram{Header: toolHeader, Module: module})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	texts, err := hexgo.Texts()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	root := t.TempDir()
+	goprogramtest.WriteModule(t, root, "../../demo/desk", module)
+	goprogramtest.Write(t, root, texts.Path, texts.Content)
+	goprogramtest.Write(t, root, "internal/adapter/runadapter/steps.go", goprogramtest.Read(t, "testdata/gotool", "steps.go"))
+	goprogramtest.Write(t, root, "runs_test.go", goprogramtest.Read(t, "testdata/gotool", "runs_test.go"))
+
+	for _, file := range files {
+		goprogramtest.Write(t, root, file.Origin, file.Content)
+	}
+
+	goprogramtest.Go(t, root, "vet", "./...")
+	goprogramtest.Go(t, root, "test", ".")
+}
