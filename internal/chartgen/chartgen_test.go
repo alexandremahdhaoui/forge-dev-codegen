@@ -289,10 +289,24 @@ func portRead(key string) string {
 	port, host := "$"+key+"_port", "$"+key+"_host"
 
 	return `{{ $` + key + ` := .Values.` + key + ` }}` +
-		`{{ ` + port + ` := $` + key + ` | splitList ":" | last | int }}{{ if le ` + port + ` 0 }}{{ fail "` + portRefusal(key) + `" }}{{ end }}` +
+		`{{ ` + port + ` := $` + key + ` | splitList ":" | last | atoi }}{{ if le ` + port + ` 0 }}{{ fail "` + portRefusal(key) + `" }}{{ end }}` +
 		`{{ ` + host + ` := $` + key + ` | splitList ":" | initial | join ":" }}` +
 		`{{ if or (hasPrefix "127." ` + host + `) (eq ` + host + ` "localhost" "[::1]") }}{{ fail "` + loopbackRefusal(key) + `" }}{{ end }}` +
 		`{{ ` + port + ` }}`
+}
+
+func textRead(key, read string) string {
+	return `{{ $` + key + ` := ` + read + ` }}` +
+		`{{ if or (kindIs "float64" $` + key + `) (kindIs "bool" $` + key + `) }}` +
+		`{{ fail "` + key + ` holds a number or a boolean without quotes, Helm can change such a value, so put it in quotes" }}{{ end }}` +
+		`{{ $` + key + ` | quote | replace "$" "$$" }}`
+}
+
+func numberRead(key string) string {
+	return `{{ $` + key + ` := .Values.` + key + ` }}` +
+		`{{ if and (kindIs "float64" $` + key + `) (or (ge $` + key + ` 9007199254740992.0) (le $` + key + ` -9007199254740992.0)) }}` +
+		`{{ fail "` + key + ` holds a number that Helm cannot read exactly, so put it in quotes" }}{{ end }}` +
+		`{{ $` + key + ` | toJson | trimAll "\"" | quote }}`
 }
 
 func portRefusal(key string) string {
@@ -310,7 +324,7 @@ func TestAPropertyWithNoDefaultIsListedInValuesWithNoValueAndRenderedThroughRequ
 		t.Errorf("values.yaml does not list the key with no value\n%s", files[chartgen.ValuesFile])
 	}
 
-	if !strings.Contains(files[chartgen.DeploymentFile], "value: {{ "+endpointRequired+" | quote }}") {
+	if !strings.Contains(files[chartgen.DeploymentFile], "value: "+textRead("world_client_endpoint", endpointRequired)+"\n") {
 		t.Errorf("the deployment does not read the key through required\n%s", files[chartgen.DeploymentFile])
 	}
 
@@ -383,15 +397,15 @@ func TestTheDeploymentEnvNamesEveryPropertyByItsEnvInSortedOrder(t *testing.T) {
 		"- name: GREETER_NODE_DRIVER_GRPC\n              value: {{ .Values.driver_grpc | quote }}",
 		"- name: GREETER_NODE_DRIVER_REST\n              value: {{ .Values.driver_rest | quote }}",
 		"- name: GREETER_NODE_DRIVER_UDP\n              value: {{ .Values.driver_udp | quote }}",
-		"- name: GREETER_NODE_GREETING_STORE_MEMORY_CAPACITY\n              value: {{ .Values.greeting_store_memory_capacity | toJson | trimAll \"\\\"\" | quote }}",
-		"- name: GREETER_NODE_GREETING_STORE_SQLITE_PATH\n              value: {{ .Values.greeting_store_sqlite_path | quote }}",
-		"- name: GREETER_NODE_GRPC_ADDR\n              value: {{ .Values.grpc_addr | quote }}",
-		"- name: GREETER_NODE_REST_ADDR\n              value: {{ .Values.rest_addr | quote }}",
-		"- name: GREETER_NODE_TICK_INTERVAL_MS\n              value: {{ .Values.tick_interval_ms | toJson | trimAll \"\\\"\" | quote }}",
-		"- name: GREETER_NODE_TICKET_VERIFIER\n              value: {{ .Values.ticket_verifier | quote }}",
+		"- name: GREETER_NODE_GREETING_STORE_MEMORY_CAPACITY\n              value: " + numberRead("greeting_store_memory_capacity"),
+		"- name: GREETER_NODE_GREETING_STORE_SQLITE_PATH\n              value: " + textRead("greeting_store_sqlite_path", ".Values.greeting_store_sqlite_path"),
+		"- name: GREETER_NODE_GRPC_ADDR\n              value: " + textRead("grpc_addr", ".Values.grpc_addr"),
+		"- name: GREETER_NODE_REST_ADDR\n              value: " + textRead("rest_addr", ".Values.rest_addr"),
+		"- name: GREETER_NODE_TICK_INTERVAL_MS\n              value: " + numberRead("tick_interval_ms"),
+		"- name: GREETER_NODE_TICKET_VERIFIER\n              value: " + textRead("ticket_verifier", ".Values.ticket_verifier"),
 		secretKeyRef,
-		"- name: GREETER_NODE_UDP_ADDR\n              value: {{ .Values.udp_addr | quote }}",
-		"- name: GREETER_NODE_WORLD_CLIENT_ENDPOINT\n              value: {{ " + endpointRequired + " | quote }}",
+		"- name: GREETER_NODE_UDP_ADDR\n              value: " + textRead("udp_addr", ".Values.udp_addr"),
+		"- name: GREETER_NODE_WORLD_CLIENT_ENDPOINT\n              value: " + textRead("world_client_endpoint", endpointRequired),
 	}
 
 	last := -1
@@ -454,7 +468,7 @@ func TestRestAndGrpcGetTcpPortsUdpGetsAUdpPortAndTickGetsNone(t *testing.T) {
 func TestEveryObjectCarriesTheAppNameLabelAndTheServiceSelectsOnIt(t *testing.T) {
 	files := generateHello(t)
 
-	label := "app.kubernetes.io/name: {{ .Chart.Name }}"
+	label := "app.kubernetes.io/name: {{ .Chart.Name | quote }}"
 
 	if strings.Count(files[chartgen.DeploymentFile], label) != 3 {
 		t.Errorf("the deployment carries the label on metadata, selector and pod template\n%s", files[chartgen.DeploymentFile])

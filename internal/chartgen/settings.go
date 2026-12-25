@@ -29,9 +29,10 @@ import (
 )
 
 const (
-	addressSuffix          = "_addr"
-	longestPortName        = 15
-	largestExactJSONNumber = 1 << 53
+	addressSuffix       = "_addr"
+	longestPortName     = 15
+	firstInexactNumber  = 1 << 53
+	quotedForKubernetes = ` | quote | replace "$" "$$"`
 )
 
 var (
@@ -96,7 +97,7 @@ func (s setting) value() any {
 		return on
 	case s.Type == configgen.TypeInt:
 		number, _ := strconv.ParseInt(s.Default, 10, 64)
-		if number > largestExactJSONNumber || number < -largestExactJSONNumber {
+		if number >= firstInexactNumber || number <= -firstInexactNumber {
 			return s.Default
 		}
 
@@ -134,20 +135,28 @@ func (s setting) variable() string { return "$" + rustname.Snake(s.Name) }
 
 func (s setting) text() string {
 	switch s.Type {
+	case configgen.TypeBool:
+		return fmt.Sprintf("{{ %s | quote }}", s.read())
 	case configgen.TypeInt:
-		return fmt.Sprintf(`{{ %s | toJson | trimAll "\"" | quote }}`, s.read())
+		return fmt.Sprintf(
+			`{{ %[1]s := %[2]s }}{{ if and (kindIs "float64" %[1]s) (or (ge %[1]s %[3]d.0) (le %[1]s -%[3]d.0)) }}{{ fail %[4]q }}{{ end }}{{ %[1]s | toJson | trimAll "\"" | quote }}`,
+			s.variable(), s.read(), firstInexactNumber, s.Name+" holds a number that Helm cannot read exactly, so put it in quotes",
+		)
 	case configgen.TypeList:
 		return fmt.Sprintf(
-			`{{ %[1]s := %[2]s }}{{ range %[1]s }}{{ if or (not (kindIs "string" .)) (eq (toString .) "") (contains "," (toString .)) }}{{ fail %[3]q }}{{ end }}{{ end }}{{ join "," %[1]s | quote }}`,
-			s.variable(), s.read(), s.Name+" holds an entry that is no text, is empty or has a comma, put a number in quotes",
+			`{{ %[1]s := %[2]s }}{{ range %[1]s }}{{ if or (not (kindIs "string" .)) (eq (toString .) "") (contains "," (toString .)) }}{{ fail %[3]q }}{{ end }}{{ end }}{{ join "," %[1]s%[4]s }}`,
+			s.variable(), s.read(), s.Name+" holds an entry that is no text, is empty or has a comma, put a number in quotes", quotedForKubernetes,
 		)
 	case configgen.TypeMap:
 		return fmt.Sprintf(
-			`{{ %[1]s := list }}{{ range $entryName, $entryValue := %[2]s }}{{ if or (not (kindIs "string" $entryValue)) (contains "," (toString $entryValue)) (contains "," $entryName) (contains "=" $entryName) }}{{ fail %[3]q }}{{ end }}{{ %[1]s = append %[1]s (printf "%%s=%%s" $entryName $entryValue) }}{{ end }}{{ join "," %[1]s | quote }}`,
-			s.variable(), s.read(), s.Name+" holds a name with a comma or an equals sign, or a value that is no text or has a comma, put a number in quotes",
+			`{{ %[1]s := list }}{{ range $entryName, $entryValue := %[2]s }}{{ if or (not (kindIs "string" $entryValue)) (contains "," (toString $entryValue)) (contains "," $entryName) (contains "=" $entryName) }}{{ fail %[3]q }}{{ end }}{{ %[1]s = append %[1]s (printf "%%s=%%s" $entryName $entryValue) }}{{ end }}{{ join "," %[1]s%[4]s }}`,
+			s.variable(), s.read(), s.Name+" holds a name with a comma or an equals sign, or a value that is no text or has a comma, put a number in quotes", quotedForKubernetes,
 		)
 	default:
-		return fmt.Sprintf("{{ %s | quote }}", s.read())
+		return fmt.Sprintf(
+			`{{ %[1]s := %[2]s }}{{ if or (kindIs "float64" %[1]s) (kindIs "bool" %[1]s) }}{{ fail %[3]q }}{{ end }}{{ %[1]s%[4]s }}`,
+			s.variable(), s.read(), s.Name+" holds a number or a boolean without quotes, Helm can change such a value, so put it in quotes", quotedForKubernetes,
+		)
 	}
 }
 
@@ -277,7 +286,7 @@ func (s setting) port() string {
 
 	return fmt.Sprintf(
 		`{{ %s := %s }}`+
-			`{{ %s := %s | splitList ":" | last | int }}{{ if le %s 0 }}{{ fail %q }}{{ end }}`+
+			`{{ %s := %s | splitList ":" | last | atoi }}{{ if le %s 0 }}{{ fail %q }}{{ end }}`+
 			`{{ %s := %s | splitList ":" | initial | join ":" }}{{ if or (hasPrefix "127." %s) (eq %s "localhost" "[::1]") }}{{ fail %q }}{{ end }}`+
 			`{{ %s }}`,
 		address, s.read(),

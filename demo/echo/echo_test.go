@@ -135,7 +135,7 @@ func answerOf(t *testing.T, port int, datagrams ...string) string {
 
 func TestTheProgramRunsWithTheVariablesOfItsChartAndAnswersOnThePortOfTheChart(t *testing.T) {
 	values := []string{
-		"chart", "--set", "greeting=good evening", "--set", "secret_name=echo-room",
+		"chart", "--set", "greeting=good $evening", "--set", "secret_name=echo-room",
 		"--set", fmt.Sprintf("gameAddr=0.0.0.0:%d", freePort(t)),
 		"--set", "blocked={Bob,Eve}", "--set", "titles.Ada=Lady", "--set", "voice=LOUD",
 	}
@@ -158,7 +158,7 @@ func TestTheProgramRunsWithTheVariablesOfItsChartAndAnswersOnThePortOfTheChart(t
 	server.Env = []string{}
 
 	for _, variable := range described.Env {
-		value := variable.Value
+		value := strings.ReplaceAll(variable.Value, "$$", "$")
 		if secret := variable.ValueFrom.SecretKeyRef; secret.Key == "roomKey" && secret.Name == "echo-room" {
 			value = roomKey
 		}
@@ -178,7 +178,7 @@ func TestTheProgramRunsWithTheVariablesOfItsChartAndAnswersOnThePortOfTheChart(t
 
 	_ = server.Wait()
 
-	if answer != "GOOD EVENING LADY ADA" {
+	if answer != "GOOD $EVENING LADY ADA" {
 		t.Errorf("the program answers %q with the variables %q\n%s", answer, server.Env, complaints.String())
 	}
 }

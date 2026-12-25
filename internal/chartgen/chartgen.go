@@ -233,38 +233,44 @@ func render(name string, data templateData) (string, error) {
 	return header + strings.TrimLeft(buf.String(), "\n"), nil
 }
 
-var templates = template.Must(template.New("chart").Delims("[[", "]]").Parse(`
+func yamlText(text string) (string, error) {
+	written, err := yaml.Marshal(text)
+
+	return strings.TrimSpace(string(written)), err
+}
+
+var templates = template.Must(template.New("chart").Delims("[[", "]]").Funcs(template.FuncMap{"text": yamlText}).Parse(`
 [[- define "deployment" -]]
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ .Chart.Name }}
+  name: {{ .Chart.Name | quote }}
   labels:
-    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/name: {{ .Chart.Name | quote }}
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: {{ .Chart.Name }}
+      app.kubernetes.io/name: {{ .Chart.Name | quote }}
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: {{ .Chart.Name }}
+        app.kubernetes.io/name: {{ .Chart.Name | quote }}
     spec:
       containers:
-        - name: [[ .Container ]]
+        - name: [[ text .Container ]]
           image: "{{ [[ .Image ]] }}:{{ .Chart.AppVersion }}"
           env:
 [[- range .Env ]]
 [[- if .When ]]
             {{- if [[ .When ]] }}
 [[- end ]]
-            - name: [[ .Name ]]
+            - name: [[ text .Name ]]
 [[- if .SecretKey ]]
               valueFrom:
                 secretKeyRef:
                   name: {{ [[ $.SecretName ]] | quote }}
-                  key: [[ .SecretKey ]]
+                  key: [[ text .SecretKey ]]
 [[- if .Optional ]]
                   optional: true
 [[- end ]]
@@ -281,7 +287,7 @@ spec:
 [[- if .When ]]
             {{- if [[ .When ]] }}
 [[- end ]]
-            - name: [[ .Name ]]
+            - name: [[ text .Name ]]
               containerPort: [[ .Port ]]
               protocol: [[ .Protocol ]]
 [[- if .When ]]
@@ -297,18 +303,18 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ .Chart.Name }}
+  name: {{ .Chart.Name | quote }}
   labels:
-    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/name: {{ .Chart.Name | quote }}
 spec:
   selector:
-    app.kubernetes.io/name: {{ .Chart.Name }}
+    app.kubernetes.io/name: {{ .Chart.Name | quote }}
   ports:
 [[- range .Ports ]]
 [[- if .When ]]
     {{- if [[ .When ]] }}
 [[- end ]]
-    - name: [[ .Name ]]
+    - name: [[ text .Name ]]
       protocol: [[ .Protocol ]]
       port: [[ .Port ]]
       targetPort: [[ .Port ]]

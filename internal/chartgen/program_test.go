@@ -17,6 +17,7 @@ package chartgen_test
 import (
 	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -171,7 +172,7 @@ func envOf(deployment object) map[string]string {
 	env := map[string]string{}
 
 	for _, entry := range deployment.Spec.Template.Spec.Containers[0].Env {
-		env[entry.Name] = entry.Value
+		env[entry.Name] = strings.ReplaceAll(entry.Value, "$$", "$")
 
 		if ref := entry.ValueFrom.SecretKeyRef; ref.Key != "" {
 			env[entry.Name] = "secret " + ref.Name + " " + ref.Key
@@ -283,11 +284,145 @@ func TestAnAddressWithADriverFlagIsAPortOnlyWhileTheAddressIsSetAndTheFlagIsOn(t
 	}
 }
 
-func TestAnOptionalTextThatYamlReadsAsANumberOrABooleanStillReachesTheProgram(t *testing.T) {
-	for value, want := range map[string]string{"0": "0", "false": "false"} {
-		deployment, _ := rendered(t, handWrittenSpec, neededValues+"stateDir: "+value+"\n")
-		if got := envOf(deployment)["ARENA_STATE_DIR"]; got != want {
-			t.Errorf("the variable holds %q, want %q", got, want)
+func TestATextThatYamlReadsAsANumberOrABooleanIsRefusedByNameAndTheSameTextInQuotesArrives(t *testing.T) {
+	for value, key := range map[string]string{
+		"0": "stateDir", "0010": "region", "1.10": "region", "1234567": "mode", "123456789012345678": "timeout", "no": "region", "false": "stateDir",
+	} {
+		values := map[string]string{"region": "north", "secret_name": "arena-secrets"}
+		values[key] = value
+
+		text := ""
+		for name, held := range values {
+			text += name + ": " + held + "\n"
+		}
+
+		out, err := helm(t, generate(t, "arena", handWrittenSpec), text, "template", "arena")
+		if want := key + " holds a number or a boolean without quotes, Helm can change such a value, so put it in quotes"; err == nil || !strings.Contains(out, want) {
+			t.Errorf("%s: %s gives %v, want the refusal %q\n%s", key, value, err, want, out)
+		}
+
+		deployment, _ := rendered(t, handWrittenSpec, "secret_name: arena-secrets\nregion: \""+value+"\"\n")
+		if got := envOf(deployment)["ARENA_REGION"]; got != value {
+			t.Errorf("the text %q in quotes arrives as %q", value, got)
+		}
+	}
+}
+
+func TestAWholeNumberFromTheCommandLineOfHelmReachesATextSetting(t *testing.T) {
+	out, err := helm(t, generate(t, "arena", handWrittenSpec), neededValues, "template", "arena", "--set", "region=1234567")
+	if err != nil || !strings.Contains(out, "- name: ARENA_REGION\n              value: \"1234567\"\n") {
+		t.Errorf("the number did not arrive: %v\n%s", err, out)
+	}
+}
+
+func TestADollarSignSurvivesTheExpansionOfKubernetes(t *testing.T) {
+	const text = "a$$b $(HOME) $c"
+
+	values := "secret_name: arena-secrets\nregion: " + text + "\ntags:\n  - " + text + "\nlabels:\n  zone: " + text + "\n"
+
+	out, err := helm(t, generate(t, "arena", handWrittenSpec), values, "template", "arena")
+	if err != nil {
+		t.Fatalf("helm template: %v\n%s", err, out)
+	}
+
+	for _, want := range []string{
+		"- name: ARENA_REGION\n              value: \"a$$$$b $$(HOME) $$c\"\n",
+		"- name: ARENA_TAGS\n              value: \"a$$$$b $$(HOME) $$c\"\n",
+		"- name: ARENA_LABELS\n              value: \"stage=test,team=core,zone=a$$$$b $$(HOME) $$c\"\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the chart lacks\n%s\n%s", want, out)
+		}
+	}
+
+	deployment, _ := rendered(t, handWrittenSpec, values)
+	if got := envOf(deployment)["ARENA_REGION"]; got != text {
+		t.Errorf("the program reads %q, want %q", got, text)
+	}
+}
+
+func TestThePortIsTheDecimalNumberThatTheProgramReads(t *testing.T) {
+	_, service := rendered(t, handWrittenSpec, neededValues+"gameAddr: 0.0.0.0:07777\n")
+	if got := service.Spec.Ports[0].Port; got != 7777 {
+		t.Errorf("the port is %d, want 7777", got)
+	}
+
+	for _, port := range []string{"0x1F", "1_000", "7777.0", "http", "-1"} {
+		out, err := helm(t, generate(t, "arena", handWrittenSpec), neededValues+"gameAddr: 0.0.0.0:"+port+"\n", "template", "arena")
+		if err == nil || !strings.Contains(out, "gameAddr does not end in an integer port above zero") {
+			t.Errorf("the port %s was accepted\n%s", port, out)
+		}
+	}
+}
+
+func TestANameThatYamlReadsAsANumberOrABooleanStaysAText(t *testing.T) {
+	const document = `openapi: 3.0.3
+info:
+  title: "123"
+  version: 1.0.0
+components:
+  schemas:
+    Spec:
+      required:
+        - "off"
+      properties:
+        "off":
+          type: string
+          x-secret: true
+        onAddr:
+          type: string
+          default: ":80"
+          x-listen-protocol: TCP
+        region:
+          type: string
+          default: north
+          x-env: "NO"
+`
+
+	out, err := helm(t, generate(t, "yes", document), "secret_name: \"1\"\n", "template", "arena")
+	if err != nil {
+		t.Fatalf("helm template: %v\n%s", err, out)
+	}
+
+	names := []any{}
+
+	var collect func(value any)
+
+	collect = func(value any) {
+		switch held := value.(type) {
+		case map[string]any:
+			for key, entry := range held {
+				if key == "name" || key == "key" || key == "app.kubernetes.io/name" {
+					names = append(names, entry)
+				}
+
+				collect(entry)
+			}
+		case []any:
+			for _, entry := range held {
+				collect(entry)
+			}
+		}
+	}
+
+	for _, text := range strings.Split(out, "\n---\n") {
+		var object any
+		if err := yaml.Unmarshal([]byte(strings.TrimPrefix(text, "---\n")), &object); err != nil {
+			t.Fatal(err)
+		}
+
+		collect(object)
+	}
+
+	for _, want := range []any{"123", "on", "off", "yes", "NO", "1"} {
+		if !slices.Contains(names, want) {
+			t.Errorf("no object has the name %v, the names are %#v", want, names)
+		}
+	}
+
+	for _, name := range names {
+		if _, isText := name.(string); !isText {
+			t.Errorf("the name %v is no text", name)
 		}
 	}
 }
@@ -351,6 +486,13 @@ func TestAnIntegerReachesTheProgramWithAllItsDigits(t *testing.T) {
 		deployment, _ := rendered(t, handWrittenSpec, neededValues+"capacity: "+value+"\n")
 		if got := envOf(deployment)["ARENA_CAPACITY"]; got != want {
 			t.Errorf("the variable holds %q, want %q", got, want)
+		}
+	}
+
+	for _, value := range []string{"9007199254740993", "-9007199254740993"} {
+		out, err := helm(t, generate(t, "arena", handWrittenSpec), neededValues+"capacity: "+value+"\n", "template", "arena")
+		if err == nil || !strings.Contains(out, "capacity holds a number that Helm cannot read exactly, so put it in quotes") {
+			t.Errorf("the number %s without quotes was accepted: %v\n%s", value, err, out)
 		}
 	}
 

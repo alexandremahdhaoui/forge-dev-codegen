@@ -72,14 +72,25 @@ in `values.yaml` is lost.
 | carries `x-required-when` | the default or no value | only while the choice holds the value in `equals` |
 | carries `x-secret` | none | from the Kubernetes Secret |
 
+A text such as `1.10` or `no` needs quotes in a values file, because YAML reads
+it as a number or a boolean. Helm refuses such a text without quotes and names
+the setting. A whole number of 2^53 or more needs quotes too, also in a setting
+with `type: integer`.
+
 A list reaches the program as `a,b` and a map as `team=core,tier=one`. Helm
 refuses an entry with a comma, an empty entry of a list and a number without
 quotes. Helm merges a map of a user with the map in `values.yaml`.
 
+Kubernetes replaces `$(NAME)` in the value of a variable. The chart writes each
+dollar sign twice, so the program reads the text of the values file unchanged.
+
 The setting with `format: config-file` never reaches the chart, because every
-value of a container comes from an environment variable. A tool with commands
-runs the command `serve` in a container, so the chart holds only the settings
-that `serve` reads.
+value of a container comes from an environment variable. The chart of a tool with
+commands holds only the settings that the command `serve` reads.
+
+The chart writes no arguments for the container. An image whose program needs a
+command must start the program with this command, for example with the entry
+point `["arena", "serve"]`.
 
 ## Ports
 
