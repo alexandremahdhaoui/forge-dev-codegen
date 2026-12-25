@@ -15,80 +15,88 @@
 package main
 
 import (
-	"context"
+	"errors"
 	"fmt"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/concerns"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 )
 
 func NewHandlers() Handlers {
-	return Handlers{
-		Generate: func(_ context.Context, input GenerateInput) (*GenerateOutput, error) {
-			if err := spectext.RefuseDirectionChange(input); err != nil {
-				return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
-			}
+	return Handlers{Generate: refusal.Handler(refusal.Config, generate, func(refusals []Refusal) *GenerateOutput {
+		return &GenerateOutput{Refusals: refusals, Reads: []string{}}
+	})}
+}
 
-			if input.Kind != "delivery" {
-				return nil, fmt.Errorf("emitting %q: containerfile-gen fills the delivery cell only", input.Kind)
-			}
-
-			lang := concerns.Language(input.Language)
-			if input.Language == "" {
-				lang = concerns.LangGo
-			}
-
-			repo, binaries, err := deliveryLayout(input.Layout)
-			if err != nil {
-				return nil, fmt.Errorf("reading the layout for %q: %w", input.Name, err)
-			}
-
-			files, err := concerns.EmitDelivery(lang, repo, binaries)
-			if err != nil {
-				return nil, fmt.Errorf("emitting delivery for %q: %w", input.Name, err)
-			}
-
-			out := make([]GeneratedFile, 0, len(files))
-			for _, f := range files {
-				out = append(out, GeneratedFile{Path: f.Path, Content: f.Content})
-			}
-
-			return &GenerateOutput{Files: out, Reads: []string{}}, nil
-		},
+func generate(input GenerateInput) (*GenerateOutput, error) {
+	if err := spectext.RefuseDirectionChange(input); err != nil {
+		return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
 	}
+
+	if input.Kind != "delivery" {
+		return nil, refusal.At(fmt.Errorf("emitting %q: containerfile-gen fills the delivery cell only", input.Kind), "kind")
+	}
+
+	lang := concerns.Language(input.Language)
+	if input.Language == "" {
+		lang = concerns.LangGo
+	}
+
+	repo, binaries, err := deliveryLayout(input.Layout)
+	if err != nil {
+		return nil, refusal.At(fmt.Errorf("reading the layout for %q: %w", input.Name, err), "layout")
+	}
+
+	files, err := concerns.EmitDelivery(lang, repo, binaries)
+	if err != nil {
+		return nil, fmt.Errorf("emitting delivery for %q: %w", input.Name, err)
+	}
+
+	out := make([]GeneratedFile, 0, len(files))
+	for _, f := range files {
+		out = append(out, GeneratedFile{Path: f.Path, Content: f.Content})
+	}
+
+	return &GenerateOutput{Files: out, Reads: []string{}}, nil
 }
 
 func deliveryLayout(layout map[string]interface{}) (string, []concerns.Binary, error) {
+	mistakes := []error{}
+
 	repo, _ := layout["repo"].(string)
 	if repo == "" {
-		return "", nil, fmt.Errorf("layout.repo is required; the build steps name the module by it")
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("layout.repo is required; the build steps name the module by it"), "repo"))
 	}
 
 	raw, ok := layout["binaries"].([]interface{})
 	if !ok || len(raw) == 0 {
-		return "", nil, fmt.Errorf("at least one layout.binaries entry is required")
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("at least one layout.binaries entry is required"), "binaries"))
 	}
 
 	binaries := make([]concerns.Binary, 0, len(raw))
 
 	for i, entry := range raw {
-		m, ok := entry.(map[string]interface{})
-		if !ok {
-			return "", nil, fmt.Errorf("binaries entry %d is not an object", i)
-		}
-
-		name, _ := m["name"].(string)
-		if name == "" {
-			return "", nil, fmt.Errorf("binaries entry %d has no name", i)
-		}
-
-		kind, _ := m["kind"].(string)
-
-		binaries = append(binaries, concerns.Binary{
-			Name: name,
-			Kind: kind,
-		})
+		binary, err := deliveryBinary(i, entry)
+		mistakes = append(mistakes, refusal.At(err, "binaries", i))
+		binaries = append(binaries, binary)
 	}
 
-	return repo, binaries, nil
+	return repo, binaries, errors.Join(mistakes...)
+}
+
+func deliveryBinary(i int, entry interface{}) (concerns.Binary, error) {
+	m, ok := entry.(map[string]interface{})
+	if !ok {
+		return concerns.Binary{}, fmt.Errorf("binaries entry %d is not an object", i)
+	}
+
+	name, _ := m["name"].(string)
+	if name == "" {
+		return concerns.Binary{}, fmt.Errorf("binaries entry %d has no name", i)
+	}
+
+	kind, _ := m["kind"].(string)
+
+	return concerns.Binary{Name: name, Kind: kind}, nil
 }

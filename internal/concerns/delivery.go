@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
 )
 
@@ -36,7 +37,7 @@ func EmitDelivery(lang Language, repo string, binaries []Binary) ([]File, error)
 
 	base, ok := deliveryBase[lang]
 	if !ok {
-		return nil, fmt.Errorf("selecting container base for %q: not supported", lang)
+		return nil, refusal.At(fmt.Errorf("selecting container base for %q: not supported", lang), "language")
 	}
 
 	for _, b := range binaries {
