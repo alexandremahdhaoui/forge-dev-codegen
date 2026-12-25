@@ -28,7 +28,7 @@ import (
 
 func emitRust(b Binary) (File, error) {
 	if err := b.CheckRustNames(); err != nil {
-		return File{}, err
+		return File{}, refusal.At(err, "properties")
 	}
 
 	holds := func(is func(Key) bool) bool { return slices.ContainsFunc(b.Config, is) }

@@ -16,11 +16,13 @@ package configgen
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -49,8 +51,8 @@ func Emit(language, pkg string, b Binary) (File, error) {
 	case LangTypeScript:
 		return emitTypeScript(b)
 	default:
-		return File{}, fmt.Errorf(
-			"no emitter for language %q, the languages are go, python, rust and typescript", language)
+		return File{}, refusal.In(refusal.Config, fmt.Errorf(
+			"no emitter for language %q, the languages are go, python, rust and typescript", language), "language")
 	}
 }
 
@@ -65,8 +67,10 @@ func hiddenBesideASecret(all []Key) []Key {
 }
 
 func refuseRustOnly(language string, b Binary) error {
+	mistakes := []error{}
+
 	if len(b.Commands) > 0 {
-		return fmt.Errorf("the Spec schema names x-commands and the %s emitter has no such rule yet", language)
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("the Spec schema names x-commands and the %s emitter has no such rule yet", language), "x-commands"))
 	}
 
 	for _, k := range b.Config {
@@ -93,10 +97,10 @@ func refuseRustOnly(language string, b Binary) error {
 			continue
 		}
 
-		return fmt.Errorf("key %q carries %s and the %s emitter has no such rule yet", k.Name, feature, language)
+		mistakes = append(mistakes, refusal.At(fmt.Errorf("key %q carries %s and the %s emitter has no such rule yet", k.Name, feature, language), "properties", k.Name))
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func render(tmpl *template.Template, path string, data map[string]any) (File, error) {
