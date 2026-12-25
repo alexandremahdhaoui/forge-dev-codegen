@@ -46,6 +46,8 @@ func mustHold(t *testing.T, files map[string]string, path string, texts ...strin
 }
 
 func TestTheStoresKeepTheirContractInSqliteAndInMemory(t *testing.T) {
+	t.Parallel()
+
 	root := copyOf(t, stores)
 	generateInto(t, root, "driver/idle")
 
