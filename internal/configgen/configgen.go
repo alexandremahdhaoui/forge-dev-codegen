@@ -77,7 +77,14 @@ func refuseCommands(language string, b Binary) error {
 		if k.General {
 			mistakes = append(mistakes, refusal.At(fmt.Errorf("key %q carries x-general and the %s emitter has no such rule yet", k.Name, language), "properties", k.Name))
 		}
+	}
 
+	return errors.Join(append(mistakes, checkFileEntries(b))...)
+}
+
+func checkFileEntries(b Binary) error {
+	mistakes := []error{}
+	for _, k := range b.Config {
 		mistakes = append(mistakes, refusal.At(checkFileEntry(k, b.Config), "properties", k.Name))
 	}
 

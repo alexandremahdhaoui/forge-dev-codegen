@@ -16,6 +16,7 @@ package configgen_test
 
 import (
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -96,10 +97,80 @@ fn main() {
 }
 `
 
-func TestEveryCommandLoadsOnlyTheKeysThatItUses(t *testing.T) {
+const commandGoMain = `package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	shown, err := show(os.Args[1], os.Args[2:])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
+	fmt.Println(shown)
+}
+
+func show(command string, args []string) (string, error) {
+	if command == "write" {
+		config, err := LoadDemoWriteConfig(args)
+		if err != nil {
+			return "", err
+		}
+
+		return config.JSON()
+	}
+
+	config, err := LoadDemoReadAllConfig(args)
+	if err != nil {
+		return "", err
+	}
+
+	text, err := config.JSON()
+
+	return text + config.Type, err
+}
+`
+
+func TestEveryRustCommandLoadsOnlyTheKeysThatItUses(t *testing.T) {
 	t.Parallel()
 
 	bin := buildCrate(t, demoManifest, commandMain, emitted(t, configgen.LangRust, specOf(commandProperties)+commandSpec))
+
+	checkCommands(t, bin, `reading retries from --retries: parsing retries "b" as int`, "No such file or directory")
+}
+
+func TestEveryGoCommandLoadsOnlyTheKeysThatItUses(t *testing.T) {
+	t.Parallel()
+
+	bin := buildGoProgram(t, commandGoMain, specOf(commandProperties)+commandSpec)
+
+	checkCommands(t, bin, `parsing retries "b" as int`, "no such file or directory")
+}
+
+func buildGoProgram(t *testing.T, main, spec string) string {
+	t.Helper()
+
+	root := t.TempDir()
+	bin := filepath.Join(root, "demo")
+
+	writeFiles(t, root, map[string]string{
+		"go.mod":    loaderGoModule,
+		"go.sum":    loaderGoSums,
+		"main.go":   main,
+		"config.go": strings.Replace(emitted(t, configgen.LangGo, spec), "\npackage config\n", "\npackage main\n", 1),
+	})
+	run(t, root, []string{"GOWORK=off"}, "go", "vet", ".")
+	run(t, root, []string{"GOWORK=off"}, "go", "build", "-o", bin, ".")
+
+	return bin
+}
+
+func checkCommands(t *testing.T, bin, wrongNumber, missingFile string) {
+	t.Helper()
 
 	for _, run := range []secretRun{
 		{name: "a command needs its own required key", args: []string{"write"}, want: "resolving greeting: set it with the argument greeting, DEMO_GREETING or the config file"},
@@ -109,8 +180,8 @@ func TestEveryCommandLoadsOnlyTheKeysThatItUses(t *testing.T) {
 		{name: "a wrong value of another command in the file is refused", args: []string{"write", "--greeting=a"}, file: "mode: x\n", want: `entry "mode"`},
 		{name: "a command that uses a general key gets its value", args: []string{"write", "--greeting=a", "--memo-dir=b"}, want: `"memoDir":"b"`},
 		{name: "a command that does not use a general key takes the flag", args: []string{"read-all", "--memo-dir=b"}, want: `{"mode":"fast","type":"plain"}plain`},
-		{name: "a command that does not use a general key still refuses a wrong value", args: []string{"read-all", "--retries=b"}, want: `reading retries from --retries: parsing retries "b" as int`},
-		{name: "a missing config file that the user names is refused", args: []string{"read-all", "--config-file=/no/file.yaml"}, want: `reading config file "/no/file.yaml": No such file or directory`},
+		{name: "a command that does not use a general key still refuses a wrong value", args: []string{"read-all", "--retries=b"}, want: wrongNumber},
+		{name: "a missing config file that the user names is refused", args: []string{"read-all", "--config-file=/no/file.yaml"}, want: `reading config file "/no/file.yaml": ` + missingFile},
 	} {
 		t.Run(run.name, func(t *testing.T) { run.check(t, bin) })
 	}
@@ -199,8 +270,8 @@ func TestAWrongCommandInTheSpecIsRefusedByName(t *testing.T) {
 func TestALanguageWithoutCommandsRefusesThem(t *testing.T) {
 	spec := specOf("addr:\n  type: string\n  x-commands:\n    - read") + "      x-commands:\n        - read\n"
 
-	_, err := emit(t, configgen.LangGo, spec)
-	if want := "the Spec schema names x-commands and the go emitter has no such rule yet"; err == nil || err.Error() != want {
+	_, err := emit(t, configgen.LangPython, spec)
+	if want := "the Spec schema names x-commands and the python emitter has no such rule yet"; err == nil || err.Error() != want {
 		t.Fatalf("got  %v\nwant %s", err, want)
 	}
 }

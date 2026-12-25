@@ -97,7 +97,7 @@ func TestTheGeneratedGoLoaderHonorsTheContract(t *testing.T) {
 		{
 			name:   "a missing required key is refused by name",
 			args:   []string{"config"},
-			stderr: "resolving token: required config key has no value",
+			stderr: "resolving token: set it with --token or " + envPrefix + "TOKEN: required config key has no value",
 			code:   1,
 		},
 		{
