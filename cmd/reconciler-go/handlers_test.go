@@ -94,6 +94,45 @@ reconcilers:
   - name: Door
 `
 
+	const misspelledKeys = `
+reconcilers:
+  - name: Parking
+    watches:
+      - typ: Reading
+      - sensor
+    manages:
+      - kind: value
+        typ: Display
+  - nam: Door
+    manages: []
+  - object: Shop
+    manages:
+      - kind: labels
+        own: []
+      - kind: labels
+        owns:
+          - patern: a
+      - kind: object
+        apiVersion: v1
+        objct: ConfigMap
+`
+
+	const missingKeys = `
+reconcilers:
+  - name: Parking
+    manages:
+      - kind: value
+  - name: Door
+    watches:
+      - name: sensor
+    manages:
+      - kind: value
+        type: Display
+  - manages:
+      - kind: value
+        type: Display
+`
+
 	const wrongObject = `
 reconcilers:
   - object: Parking
@@ -126,9 +165,23 @@ reconcilers:
 	}{
 		"a program without Kubernetes": {wrongProgram, "", []string{
 			`wiring:4: the key watch is unknown here. Repair: use one of object, name, watches, manages`,
-			`wiring:3: a program without Kubernetes needs watches, or nothing starts a run after the first one. Repair: write watches with the name and the type of each input`,
 			`wiring:7: display is no name of a Go type. Repair: start the name with an upper case letter and use letters and digits`,
 			`wiring:8: a reconciler needs manages. Repair: list under manages what the program writes`,
+		}},
+		"one wrong key in each place": {misspelledKeys, "", []string{
+			`wiring:5: the key typ is unknown here. Repair: use one of name, type`,
+			`wiring:6: this place needs the keys name, type. Repair: write one key on each line`,
+			`wiring:9: the key typ is unknown here. Repair: use one of kind, type`,
+			`wiring:10: the key nam is unknown here. Repair: use one of object, name, watches, manages`,
+			`wiring:15: the key own is unknown here. Repair: use one of kind, owns`,
+			`wiring:18: the key patern is unknown here. Repair: use one of pattern`,
+			`wiring:21: the key objct is unknown here. Repair: use one of kind, apiVersion, object`,
+		}},
+		"a missing key in each place": {missingKeys, "", []string{
+			`wiring:3: a program without Kubernetes needs watches, or nothing starts a run after the first one. Repair: write watches with the name and the type of each input`,
+			`wiring:5: the kind value needs type. Repair: write the Go type that your function returns`,
+			`wiring:8: an entry of watches needs name and type. Repair: write both keys`,
+			`wiring:12: a reconciler needs either object or name. Repair: write object for a Kubernetes object, and name in a program without Kubernetes`,
 		}},
 		"a Kubernetes object": {wrongObject, "", []string{
 			`wiring:7: ^tier$ owns the label tier, which has no domain. Repair: start with the domain of your API group, for example ^example\.org/`,

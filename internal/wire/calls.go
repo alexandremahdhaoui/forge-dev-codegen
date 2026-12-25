@@ -95,9 +95,10 @@ func Bind(calls map[string]json.RawMessage, what string, surface []string, progr
 	bound := map[string]BoundCall{}
 	called := []string{}
 	mistakes := []error{}
+	isUnknown := func(name string) bool { return !slices.Contains(surface, name) }
 
 	for _, name := range slices.Sorted(maps.Keys(calls)) {
-		if !slices.Contains(surface, name) {
+		if isUnknown(name) {
 			mistakes = append(mistakes, refusal.At(fmt.Errorf("calls names %s, the %ss are %s", name, what, strings.Join(slices.Sorted(slices.Values(surface)), ", ")), name))
 
 			continue
@@ -114,8 +115,10 @@ func Bind(calls map[string]json.RawMessage, what string, surface []string, progr
 		called = append(called, call.Controller.Name+"."+call.Method.Name)
 	}
 
+	aNameIsMisspelled := slices.ContainsFunc(slices.Collect(maps.Keys(calls)), isUnknown)
+
 	for _, name := range surface {
-		if _, given := calls[name]; !given {
+		if _, given := calls[name]; !given && !aNameIsMisspelled {
 			mistakes = append(mistakes, fmt.Errorf("the %s %s has no entry in calls, write method: Controller.method below %s to name the method that answers it", what, name, name))
 		}
 	}

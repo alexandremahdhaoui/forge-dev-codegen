@@ -67,8 +67,9 @@ type reconciler struct {
 }
 
 type checker struct {
-	file     string
-	findings []Finding
+	file       string
+	findings   []Finding
+	misspelled map[*yaml.Node]bool
 }
 
 var (
@@ -90,7 +91,7 @@ var (
 )
 
 func Check(file string, document []byte) ([]reconciler, []Finding) {
-	c := &checker{file: file}
+	c := &checker{file: file, misspelled: map[*yaml.Node]bool{}}
 	reconcilers := c.read(document)
 
 	return reconcilers, c.findings
@@ -98,6 +99,12 @@ func Check(file string, document []byte) ([]reconciler, []Finding) {
 
 func (c *checker) report(n *yaml.Node, reason, repair string) {
 	c.findings = append(c.findings, Finding{File: c.file, Line: max(n.Line, 1), Column: max(n.Column, 1), Reason: reason, Repair: repair})
+}
+
+func (c *checker) reportMissing(n *yaml.Node, reason, repair string) {
+	if !c.misspelled[n] {
+		c.report(n, reason, repair)
+	}
 }
 
 func (c *checker) read(document []byte) []reconciler {
@@ -122,7 +129,7 @@ func (c *checker) read(document []byte) []reconciler {
 
 	fields := c.fields(root.Content[0], reconcilersOnly...)
 	if fields["reconcilers"] == nil {
-		c.report(root.Content[0], "reconcilers is missing", "write the key reconcilers with one entry for each reconciler")
+		c.reportMissing(root.Content[0], "reconcilers is missing", "write the key reconcilers with one entry for each reconciler")
 		return nil
 	}
 
@@ -159,6 +166,7 @@ func (c *checker) fields(n *yaml.Node, known ...string) map[string]*yaml.Node {
 	held := map[string]*yaml.Node{}
 
 	if n.Kind != yaml.MappingNode {
+		c.misspelled[n] = true
 		c.report(n, "this place needs the keys "+strings.Join(known, ", "), "write one key on each line")
 		return held
 	}
@@ -166,6 +174,7 @@ func (c *checker) fields(n *yaml.Node, known ...string) map[string]*yaml.Node {
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		key := n.Content[i]
 		if !slices.Contains(known, key.Value) {
+			c.misspelled[n] = true
 			c.report(key, fmt.Sprintf("the key %s is unknown here", key.Value), "use one of "+strings.Join(known, ", "))
 		}
 
@@ -206,12 +215,18 @@ func (c *checker) reconciler(n *yaml.Node) (reconciler, bool) {
 	}
 
 	if fields["manages"] == nil {
-		c.report(n, "a reconciler needs manages", "list under manages what the program writes")
+		c.reportMissing(n, "a reconciler needs manages", "list under manages what the program writes")
 		return reconciler{}, false
 	}
 
 	if (fields["object"] == nil) == (fields["name"] == nil) {
-		c.report(n, "a reconciler needs either object or name", "write object for a Kubernetes object, and name in a program without Kubernetes")
+		report := c.report
+		if fields["object"] == nil {
+			report = c.reportMissing
+		}
+
+		report(n, "a reconciler needs either object or name", "write object for a Kubernetes object, and name in a program without Kubernetes")
+
 		return reconciler{}, false
 	}
 
@@ -256,7 +271,7 @@ func (c *checker) checkManagedTwice(earlier []managed, m managed) {
 
 func (c *checker) watches(n, list *yaml.Node, reconciler string) []watch {
 	if list == nil {
-		c.report(n, "a program without Kubernetes needs watches, or nothing starts a run after the first one", "write watches with the name and the type of each input")
+		c.reportMissing(n, "a program without Kubernetes needs watches, or nothing starts a run after the first one", "write watches with the name and the type of each input")
 		return nil
 	}
 
@@ -265,7 +280,7 @@ func (c *checker) watches(n, list *yaml.Node, reconciler string) []watch {
 	for _, item := range c.entries("watches", list) {
 		fields := c.fields(item, "name", "type")
 		if fields["name"] == nil || fields["type"] == nil {
-			c.report(item, "an entry of watches needs name and type", "write both keys")
+			c.reportMissing(item, "an entry of watches needs name and type", "write both keys")
 			continue
 		}
 
@@ -347,7 +362,7 @@ func kindsInWords(kinds []string) string {
 
 func (c *checker) readLabels(m *managed, n *yaml.Node, fields map[string]*yaml.Node) {
 	if fields["owns"] == nil {
-		c.report(n, "the kind labels needs owns, or the program would own no label", "write owns with one pattern on each line")
+		c.reportMissing(n, "the kind labels needs owns, or the program would own no label", "write owns with one pattern on each line")
 		return
 	}
 
@@ -356,7 +371,7 @@ func (c *checker) readLabels(m *managed, n *yaml.Node, fields map[string]*yaml.N
 	for _, item := range c.entries("owns", fields["owns"]) {
 		pattern := c.fields(item, "pattern")["pattern"]
 		if pattern == nil {
-			c.report(item, "an entry of owns needs pattern", "write pattern with a regular expression")
+			c.reportMissing(item, "an entry of owns needs pattern", "write pattern with a regular expression")
 			continue
 		}
 
@@ -370,7 +385,7 @@ func (c *checker) readLabels(m *managed, n *yaml.Node, fields map[string]*yaml.N
 
 func (c *checker) readObject(m *managed, n *yaml.Node, fields map[string]*yaml.Node) {
 	if fields["object"] == nil || fields["apiVersion"] == nil {
-		c.report(n, "the kind object needs apiVersion and object, because one name can exist in two API groups", "write for example apiVersion: apps/v1 and object: Deployment")
+		c.reportMissing(n, "the kind object needs apiVersion and object, because one name can exist in two API groups", "write for example apiVersion: apps/v1 and object: Deployment")
 		return
 	}
 
@@ -388,7 +403,7 @@ func (c *checker) readObject(m *managed, n *yaml.Node, fields map[string]*yaml.N
 
 func (c *checker) readValue(m *managed, n *yaml.Node, fields map[string]*yaml.Node) {
 	if fields["type"] == nil {
-		c.report(n, "the kind value needs type", "write the Go type that your function returns")
+		c.reportMissing(n, "the kind value needs type", "write the Go type that your function returns")
 		return
 	}
 

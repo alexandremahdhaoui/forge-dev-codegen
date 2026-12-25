@@ -150,10 +150,12 @@ layout:
 			`config:7: the mapping names "reasons", the fields of Refusal are reason`,
 			`config:11: the mapping names "name", the fields of Account are accountId, deputy, heirs, mood, owner`,
 		}},
-		"three calls": {rightProto, wrongMethods, []string{
+		"a wrong method and an unknown rpc": {rightProto, wrongMethods, []string{
 			`config:5: controller Account has no method reject, the methods are closeAll, list, open, refuse`,
 			`config:6: calls names Wave, the rpcs are Close, Refuse`,
-			`config:3: the rpc Close has no entry in calls, write method: Controller.method below Close to name the method that answers it`,
+		}},
+		"an rpc without an entry": {rightProto, "layout:\n  calls:\n    Refuse:\n      method: Account.refuse\n", []string{
+			`config:2: the rpc Close has no entry in calls, write method: Controller.method below Close to name the method that answers it`,
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
