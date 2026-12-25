@@ -71,6 +71,23 @@ func TestAGoodPatternHasNoFinding(t *testing.T) {
 	}
 }
 
+func TestAPatternThatAddsNoLabelIsRefused(t *testing.T) {
+	for _, tc := range []struct{ first, second, want string }{
+		{`^example\.org/.+$`, `^example\.org/.+$`, `controllers.yaml:7:22: ^example\.org/.+$ owns the same labels as the pattern in line 6. Repair: remove one of the two patterns`},
+		{`^example\.org/(a|b)$`, `^example\.org/[ab]$`, "owns the same labels as the pattern in line 6"},
+		{`^example\.org/.+$`, `^example\.org/tier$`, `controllers.yaml:7:22: ^example\.org/tier$ lies inside the pattern in line 6. Repair: remove this pattern, or make the other one smaller`},
+		{`^example\.org/tier$`, `^example\.org/.+$`, `controllers.yaml:6:22: ^example\.org/tier$ lies inside the pattern in line 7`},
+		{`^example\.org/tier$`, `^example\.org/zone$`, ""},
+		{`^example\.org/a.*$`, `^example\.org/.*b$`, ""},
+	} {
+		_, findings := Check("controllers.yaml", []byte(labelsOf(tc.first)+"          - pattern: '"+tc.second+"'\n"))
+
+		if tc.want == "" && len(findings) > 0 || tc.want != "" && (len(findings) != 1 || !strings.Contains(findings[0].String(), tc.want)) {
+			t.Errorf("%s and %s: want %q, got %v", tc.first, tc.second, tc.want, findings)
+		}
+	}
+}
+
 func TestEveryMistakeOfTheDeclarationIsReported(t *testing.T) {
 	const parking = `reconcilers:
   - name: Parking
@@ -105,6 +122,9 @@ func TestEveryMistakeOfTheDeclarationIsReported(t *testing.T) {
 		{"reconcilers:\n  - name: Parking\n    watches:\n      - name: Sensor\n        type: Reading\n    manages:\n      - kind: value\n        type: Display\n", "Sensor is no name of an input"},
 		{"reconcilers:\n  - name: Parking\n    watches:\n      - name: log\n        type: Reading\n    manages:\n      - kind: value\n        type: Display\n", "the generated code already uses the name log"},
 		{"reconcilers:\n  - name: Parking\n    watches:\n      - name: sensor\n        type: Reading\n      - name: sensor\n        type: Closure\n    manages:\n      - kind: value\n        type: Display\n", "watches holds sensor twice"},
+		{strings.ReplaceAll(parking, "sensor", "parking") + "      - kind: value\n        type: Display\n", "controllers.yaml:4:15: the input parking has the name of its reconciler"},
+		{website + "      - kind: object\n        apiVersion: v1\n        object: Namespace\n", "controllers.yaml:6:17: a Namespace stands outside of every namespace, and its owner stands inside of one. Repair: "},
+		{website + "      - kind: object\n        apiVersion: rbac.authorization.k8s.io/v1\n        object: ClusterRole\n", "a ClusterRole stands outside of every namespace"},
 		{parking + "      - kind: labels\n", "the kind labels does not fit here"},
 		{parking + "      - kind: value\n", "the kind value needs type"},
 		{parking + "      - kind: value\n        type: display\n", "display is no name of a Go type"},

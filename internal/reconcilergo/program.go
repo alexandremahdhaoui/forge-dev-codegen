@@ -38,6 +38,8 @@ type cell struct{ root, name string }
 
 func (c cell) controllerPackage() string { return c.name + "controller" }
 
+func (c cell) directory() string { return "internal/controller/" + c.controllerPackage() }
+
 func (c cell) typesPackage() string { return c.name + "types" }
 
 type ownKind struct {
@@ -67,7 +69,10 @@ type definition struct {
 			Plural string `json:"plural"`
 		} `json:"names"`
 		Versions []struct {
-			Name string `json:"name"`
+			Name         string `json:"name"`
+			Subresources struct {
+				Status *struct{} `json:"status"`
+			} `json:"subresources"`
 		} `json:"versions"`
 	} `json:"spec"`
 }
@@ -107,10 +112,19 @@ func moduleOf(root string) (string, error) {
 	return "", fmt.Errorf("%s names no module", moduleFile)
 }
 
-func ownKinds(root string) (definitions, error) {
+func definitionFiles(root string) ([]string, error) {
 	files, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(definitionsPlace), "*.yaml"))
 	if err != nil {
 		return nil, fmt.Errorf("listing %s: %w", definitionsPlace, err)
+	}
+
+	return files, nil
+}
+
+func ownKinds(root string) (definitions, error) {
+	files, err := definitionFiles(root)
+	if err != nil {
+		return nil, err
 	}
 
 	var all definitions
@@ -146,6 +160,10 @@ func (all definitions) find(kind string) (ownKind, error) {
 
 		if len(d.Spec.Versions) != 1 {
 			return ownKind{}, fmt.Errorf("the kind %s has %d versions, and the types of a cell hold one version", kind, len(d.Spec.Versions))
+		}
+
+		if d.Spec.Versions[0].Subresources.Status == nil {
+			return ownKind{}, fmt.Errorf("the kind %s has no subresource status, so no run can write the condition Ready. Repair: write +kubebuilder:subresource:status above the type %s and run controller-gen", kind, kind)
 		}
 
 		return ownKind{Kind: kind, Group: d.Spec.Group, Version: d.Spec.Versions[0].Name, Plural: d.Spec.Names.Plural}, nil

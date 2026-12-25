@@ -77,6 +77,16 @@ var (
 	builtinVersion  = regexp.MustCompile(`^([a-z0-9]+(\.[a-z0-9.]+\.k8s\.io|\.k8s\.io)?/)?v[0-9]+((alpha|beta)[0-9]+)?$`)
 	usedInputNames  = []string{"log", "reconcile", "start"}
 	reconcilersOnly = []string{"reconcilers"}
+
+	kindsOutsideOfNamespaces = []string{
+		"CSIDriver", "CSINode", "CertificateSigningRequest", "ClusterRole", "ClusterRoleBinding", "ClusterTrustBundle",
+		"ComponentStatus", "DeviceClass", "DeviceTaintRule", "FlowSchema", "IPAddress", "IngressClass",
+		"MutatingAdmissionPolicy", "MutatingAdmissionPolicyBinding", "MutatingWebhookConfiguration", "Namespace", "Node",
+		"PersistentVolume", "PriorityClass", "PriorityLevelConfiguration", "ResourcePoolStatusRequest", "ResourceSlice",
+		"RuntimeClass", "ServiceCIDR", "StorageClass", "StorageVersion", "StorageVersionMigration",
+		"ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding", "ValidatingWebhookConfiguration",
+		"VolumeAttachment", "VolumeAttributesClass",
+	}
 )
 
 func Check(file string, document []byte) ([]reconciler, []Finding) {
@@ -216,7 +226,7 @@ func (c *checker) reconciler(n *yaml.Node) (reconciler, bool) {
 		}
 	} else {
 		r.Name = c.typeName(fields["name"])
-		r.Watches = c.watches(n, fields["watches"])
+		r.Watches = c.watches(n, fields["watches"], r.Name)
 		kinds = []string{kindValue}
 	}
 
@@ -244,7 +254,7 @@ func (c *checker) checkManagedTwice(earlier []managed, m managed) {
 	}
 }
 
-func (c *checker) watches(n, list *yaml.Node) []watch {
+func (c *checker) watches(n, list *yaml.Node, reconciler string) []watch {
 	if list == nil {
 		c.report(n, "a program without Kubernetes needs watches, or nothing starts a run after the first one", "write watches with the name and the type of each input")
 		return nil
@@ -266,6 +276,8 @@ func (c *checker) watches(n, list *yaml.Node) []watch {
 			c.report(name, name.Value+" is no name of an input", "start the name with a lower case letter and use letters and digits")
 		case slices.Contains(usedInputNames, name.Value):
 			c.report(name, "the generated code already uses the name "+name.Value, "choose another name for the input")
+		case title(name.Value) == reconciler:
+			c.report(name, "the input "+name.Value+" has the name of its reconciler", "choose another name for the input")
 		case slices.ContainsFunc(all, func(other watch) bool { return other.Name == name.Value }):
 			c.report(name, fmt.Sprintf("watches holds %s twice", name.Value), "give each input its own name")
 		}
@@ -339,6 +351,8 @@ func (c *checker) readLabels(m *managed, n *yaml.Node, fields map[string]*yaml.N
 		return
 	}
 
+	var checked []patternCheck
+
 	for _, item := range c.entries("owns", fields["owns"]) {
 		pattern := c.fields(item, "pattern")["pattern"]
 		if pattern == nil {
@@ -346,8 +360,11 @@ func (c *checker) readLabels(m *managed, n *yaml.Node, fields map[string]*yaml.N
 			continue
 		}
 
-		c.checkPattern(pattern)
 		m.Patterns = append(m.Patterns, pattern.Value)
+
+		if check, right := c.checkPattern(pattern); right && check.addsLabelsTo(checked) {
+			checked = append(checked, check)
+		}
 	}
 }
 
@@ -363,6 +380,10 @@ func (c *checker) readObject(m *managed, n *yaml.Node, fields map[string]*yaml.N
 	}
 
 	m.APIVersion, m.Object = version.Value, c.typeName(fields["object"])
+
+	if slices.Contains(kindsOutsideOfNamespaces, m.Object) {
+		c.report(fields["object"], fmt.Sprintf("a %s stands outside of every namespace, and its owner stands inside of one", m.Object), "remove the entry, because Kubernetes allows no such owner")
+	}
 }
 
 func (c *checker) readValue(m *managed, n *yaml.Node, fields map[string]*yaml.Node) {

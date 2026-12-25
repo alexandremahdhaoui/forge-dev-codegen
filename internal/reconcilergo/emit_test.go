@@ -67,6 +67,8 @@ spec:
     - name: v1
       served: true
       storage: true
+      subresources:
+        status: {}
 `
 
 func programWith(t *testing.T, files map[string]string) Options {
@@ -224,6 +226,8 @@ func TestAProgramThatDoesNotFitIsRefused(t *testing.T) {
 		{websiteDocument, object("kind: Website", "kind: Shop"), "config/crd holds no CustomResourceDefinition of the kind Website"},
 		{websiteDocument, object("scope: Namespaced", "scope: Cluster"), "Website has the scope Cluster"},
 		{websiteDocument, object("    - name: v1\n", "    - name: v2\n    - name: v1\n"), "Website has 2 versions"},
+		{websiteDocument, object("        status: {}\n", "        scale: {}\n"), "the kind Website has no subresource status, so no run can write the condition Ready. Repair: write +kubebuilder:subresource:status above the type Website"},
+		{websiteDocument, object("      subresources:\n        status: {}\n", ""), "the kind Website has no subresource status"},
 		{websiteDocument, object("spec:", "spec: ["), "config/crd/website.yaml"},
 		{strings.ReplaceAll(parkingDocument, "watches", "watch"), map[string]string{"go.mod": module}, "controllers.yaml:3:5: the key watch is unknown here"},
 	} {

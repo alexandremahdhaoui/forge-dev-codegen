@@ -25,9 +25,8 @@ import (
 )
 
 const (
-	Generator       = "reconciler-go (forge-dev-codegen)"
-	CellKind        = "reconciler"
-	CellDirectories = "internal/controller/*controller"
+	Generator = "reconciler-go (forge-dev-codegen)"
+	CellKind  = "reconciler"
 
 	specFile     = "controllers.yaml"
 	typesPlace   = "internal/types"
@@ -39,9 +38,9 @@ const (
 //go:embed templates
 var templateFiles embed.FS
 
-var templates = template.Must(template.New("").Funcs(template.FuncMap{
-	"title": func(name string) string { return strings.ToUpper(name[:1]) + name[1:] },
-}).ParseFS(templateFiles, "templates/*.tmpl"))
+func title(name string) string { return strings.ToUpper(name[:1]) + name[1:] }
+
+var templates = template.Must(template.New("").Funcs(template.FuncMap{"title": title}).ParseFS(templateFiles, "templates/*.tmpl"))
 
 type Options struct {
 	SrcDir string
@@ -73,14 +72,29 @@ type emission struct {
 }
 
 func Generate(document []byte, options Options) ([]File, error) {
-	reconcilers, findings := Check(specFile, document)
-	if len(findings) > 0 {
-		return nil, refusal(findings)
-	}
-
 	place, err := cellOf(options.SrcDir)
 	if err != nil {
 		return nil, err
+	}
+
+	cells, err := cellsOf(place.root)
+	if err != nil {
+		return nil, err
+	}
+
+	file, others := specFile, make([]cellOnDisk, 0, len(cells))
+
+	for _, one := range cells {
+		if one.directory == place.directory() {
+			file = one.file
+		} else {
+			others = append(others, one)
+		}
+	}
+
+	reconcilers, findings := Check(file, document)
+	if findings = append(findings, sharedWith(others, file, reconcilers)...); len(findings) > 0 {
+		return nil, refusal(findings)
 	}
 
 	module, err := moduleOf(place.root)

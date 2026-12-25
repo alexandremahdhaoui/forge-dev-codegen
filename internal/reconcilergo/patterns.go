@@ -33,27 +33,26 @@ const (
 
 type patternCheck struct {
 	*checker
-	node *yaml.Node
-	text string
+	node  *yaml.Node
+	text  string
+	whole *labelkeys.Keys
 }
 
-func (c *checker) checkPattern(n *yaml.Node) {
-	check := patternCheck{checker: c, node: n, text: n.Value}
-
+func (c *checker) checkPattern(n *yaml.Node) (check patternCheck, right bool) {
 	portable, err := restrust.ParsePattern(n.Value)
 	if err != nil {
 		c.report(n, err.Error(), "use only what Go and Rust read in the same way")
-		return
+		return check, false
 	}
 
 	if _, err := regexp.Compile(n.Value); err != nil {
 		c.report(n, "Go cannot read "+n.Value, "write the character itself instead of its code")
-		return
+		return check, false
 	}
 
 	if escaped := escapeDots(n.Value); escaped != n.Value {
 		c.report(n, "a dot without a backslash matches every character in "+n.Value, "write "+escaped)
-		return
+		return check, false
 	}
 
 	expression := portable.Portable.String()
@@ -63,14 +62,43 @@ func (c *checker) checkPattern(n *yaml.Node) {
 
 	if wholeErr != nil || partErr != nil {
 		c.report(n, n.Value+" cannot be decided", simplerPattern)
-		return
+		return check, false
 	}
 
-	_ = check.refuse(part, nil, whole, "%s matches only a part of the label %s", "write "+anchored(n.Value)) &&
+	check = patternCheck{checker: c, node: n, text: n.Value, whole: whole}
+
+	return check, check.refuse(part, nil, whole, "%s matches only a part of the label %s", "write "+anchored(n.Value)) &&
 		check.needsALabel(whole) &&
 		check.refuse(whole, known(withoutDomain), nil, "%s owns the label %s, which has no domain", `start with the domain of your API group, for example ^example\.org/`) &&
 		check.refuse(whole, known(kubernetesDomain), nil, "%s owns the label %s, and this domain belongs to Kubernetes", "use the domain of your own API group") &&
 		check.hasOneDomain(whole)
+}
+
+func (c patternCheck) addsLabelsTo(earlier []patternCheck) bool {
+	for _, other := range earlier {
+		_, more, decided := c.example(c.whole, nil, other.whole)
+		_, less, alsoDecided := c.example(other.whole, nil, c.whole)
+
+		switch {
+		case !decided || !alsoDecided:
+			return false
+		case !more && !less:
+			c.report(c.node, fmt.Sprintf("%s owns the same labels as the pattern in line %d", c.text, other.node.Line), "remove one of the two patterns")
+			return false
+		case !more:
+			c.reportInside(other)
+			return false
+		case !less:
+			other.reportInside(c)
+			return false
+		}
+	}
+
+	return true
+}
+
+func (c patternCheck) reportInside(larger patternCheck) {
+	c.report(c.node, fmt.Sprintf("%s lies inside the pattern in line %d", c.text, larger.node.Line), "remove this pattern, or make the other one smaller")
 }
 
 func known(expression string) *labelkeys.Keys {
