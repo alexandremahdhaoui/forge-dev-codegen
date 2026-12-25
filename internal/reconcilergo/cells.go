@@ -22,6 +22,8 @@ import (
 	"strings"
 
 	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 )
 
 const (
@@ -73,7 +75,7 @@ func FilesOf(srcDir string) ([]string, error) {
 		return nil, err
 	}
 
-	files := append([]string{filepath.Join(place.root, moduleFile)}, definitions...)
+	files := append([]string{filepath.Join(place.root, gomodule.File)}, definitions...)
 
 	for _, one := range cells {
 		files = append(files, filepath.Join(place.root, one.directory, cellFile), filepath.Join(place.root, one.file))

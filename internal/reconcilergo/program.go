@@ -15,9 +15,7 @@
 package reconcilergo
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -27,7 +25,6 @@ import (
 )
 
 const (
-	moduleFile       = "go.mod"
 	definitionsPlace = "config/crd"
 	namespaced       = "Namespaced"
 )
@@ -91,25 +88,6 @@ func cellOf(srcDir string) (cell, error) {
 	}
 
 	return cell{root: filepath.FromSlash(place[1]), name: place[2]}, nil
-}
-
-func moduleOf(root string) (string, error) {
-	content, err := os.ReadFile(filepath.Join(root, moduleFile))
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("%s has no %s, the file stands beside %s", root, moduleFile, specFile)
-	}
-
-	if err != nil {
-		return "", fmt.Errorf("reading %s: %w", moduleFile, err)
-	}
-
-	for line := range strings.Lines(string(content)) {
-		if words := strings.Fields(line); len(words) > 1 && words[0] == "module" {
-			return strings.Trim(words[1], `"`), nil
-		}
-	}
-
-	return "", fmt.Errorf("%s names no module", moduleFile)
 }
 
 func definitionFiles(root string) ([]string, error) {

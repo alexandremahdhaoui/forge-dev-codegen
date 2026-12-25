@@ -25,6 +25,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
@@ -103,7 +104,7 @@ func Generate(document []byte, options Options) ([]File, error) {
 		return nil, refused(document, findings)
 	}
 
-	module, err := moduleOf(place.root)
+	module, err := gomodule.Name(place.root)
 	if err != nil {
 		return nil, err
 	}
