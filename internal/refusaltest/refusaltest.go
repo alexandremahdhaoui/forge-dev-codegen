@@ -102,17 +102,19 @@ func lineOfKeys(t testing.TB, document string, path []any) int {
 func below(node *yaml.Node, step any) (key, value *yaml.Node) {
 	index, isIndex := step.(int)
 
-	switch {
-	case node.Kind == yaml.SequenceNode && isIndex && index < len(node.Content):
+	if node.Kind == yaml.SequenceNode && isIndex && index < len(node.Content) {
 		return node.Content[index], node.Content[index]
-	case node.Kind != yaml.MappingNode:
+	}
+
+	if node.Kind != yaml.MappingNode {
 		return nil, nil
 	}
 
-	at := slices.IndexFunc(node.Content, func(n *yaml.Node) bool { return n.Value == fmt.Sprint(step) })
-	if at == -1 || at%2 == 1 {
-		return nil, nil
+	for pair := range slices.Chunk(node.Content, 2) {
+		if pair[0].Value == fmt.Sprint(step) {
+			return pair[0], pair[1]
+		}
 	}
 
-	return node.Content[at], node.Content[at+1]
+	return nil, nil
 }

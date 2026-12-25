@@ -22,6 +22,10 @@ import (
 	"go/format"
 	"strings"
 	"text/template"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
 
 const (
@@ -96,7 +100,7 @@ func Generate(document []byte, options Options) ([]File, error) {
 
 	reconcilers, findings := Check(file, document)
 	if findings = append(findings, sharedWith(others, file, reconcilers)...); len(findings) > 0 {
-		return nil, refusal(findings)
+		return nil, refused(document, findings)
 	}
 
 	module, err := moduleOf(place.root)
@@ -122,13 +126,21 @@ func Generate(document []byte, options Options) ([]File, error) {
 		return nil, err
 	}
 
-	for _, r := range reconcilers {
+	mistakes := []error{}
+
+	for i, r := range reconcilers {
 		own, err := definitions.find(r.Object)
 		if err != nil {
-			return nil, err
+			mistakes = append(mistakes, refusal.At(err, "reconcilers", i, "object"))
+
+			continue
 		}
 
 		e.addObject(viewOf(ofCell, own, r))
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
+		return nil, err
 	}
 
 	e.addShared()
@@ -136,13 +148,50 @@ func Generate(document []byte, options Options) ([]File, error) {
 	return e.files, e.err
 }
 
-func refusal(findings []Finding) error {
+func refused(document []byte, findings []Finding) error {
+	var root yaml.Node
+
+	isYAML := yaml.Unmarshal(document, &root) == nil && len(root.Content) > 0
 	lines := make([]error, 0, len(findings))
+
 	for _, finding := range findings {
-		lines = append(lines, errors.New(finding.String()))
+		mistake := errors.New(finding.Message())
+
+		if isYAML {
+			path, _ := pathTo(root.Content[0], finding.Line, finding.Column)
+			mistake = refusal.At(mistake, path...)
+		}
+
+		lines = append(lines, fmt.Errorf("%s: %w", finding.Place(), mistake))
 	}
 
 	return errors.Join(lines...)
+}
+
+func pathTo(node *yaml.Node, line, column int) (path []any, found bool) {
+	if node.Line == line && node.Column == column {
+		return nil, true
+	}
+
+	step := 1
+	if node.Kind == yaml.MappingNode {
+		step = 2
+	}
+
+	for i := 0; i+step <= len(node.Content); i += step {
+		var key any = i
+		if node.Kind == yaml.MappingNode {
+			key = node.Content[i].Value
+		}
+
+		for _, held := range node.Content[i : i+step] {
+			if below, isBelow := pathTo(held, line, column); isBelow {
+				return append([]any{key}, below...), true
+			}
+		}
+	}
+
+	return nil, false
 }
 
 func viewOf(ofCell types, own ownKind, r reconciler) view {
