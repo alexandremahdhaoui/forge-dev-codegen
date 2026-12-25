@@ -4,7 +4,7 @@ package observabilitycontroller
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 
@@ -31,25 +31,30 @@ func New(ports Ports) Controller { return &controller{observability: ports.Obser
 func (c *controller) Record(ctx context.Context, request observabilitytypes.Request) error {
 	attributes := attributesOf(request)
 
-	return errors.Join(
-		c.observability.Measure(ctx, observabilitytypes.Measurement{
-			Time:       request.StartedAt,
-			Name:       "http.server.request.duration",
-			Instrument: observabilitytypes.Histogram,
-			Unit:       "s",
-			Value:      request.Duration.Seconds(),
-			Attributes: attributes,
-		}),
-		c.observability.Trace(ctx, observabilitytypes.Span{
-			StartedAt:    request.StartedAt,
-			Duration:     request.Duration,
-			Name:         nameOfTheSpan(request),
-			TraceID:      request.TraceID,
-			SpanID:       request.SpanID,
-			ParentSpanID: request.ParentSpanID,
-			Attributes:   attributes,
-		}),
-	)
+	if err := c.observability.Measure(ctx, observabilitytypes.Measurement{
+		Time:       request.StartedAt,
+		Name:       "http.server.request.duration",
+		Instrument: observabilitytypes.Histogram,
+		Unit:       "s",
+		Value:      request.Duration.Seconds(),
+		Attributes: attributes,
+	}); err != nil {
+		return fmt.Errorf("measuring a request: %w", err)
+	}
+
+	if err := c.observability.Trace(ctx, observabilitytypes.Span{
+		StartedAt:    request.StartedAt,
+		Duration:     request.Duration,
+		Name:         nameOfTheSpan(request),
+		TraceID:      request.TraceID,
+		SpanID:       request.SpanID,
+		ParentSpanID: request.ParentSpanID,
+		Attributes:   attributes,
+	}); err != nil {
+		return fmt.Errorf("tracing a request: %w", err)
+	}
+
+	return nil
 }
 
 func attributesOf(request observabilitytypes.Request) observabilitytypes.Attributes {

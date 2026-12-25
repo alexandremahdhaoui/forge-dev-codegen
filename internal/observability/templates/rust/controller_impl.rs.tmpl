@@ -30,15 +30,16 @@ impl ObservabilityController for ObservabilityControllerImpl {
     fn record(&self, request: &Request) -> Result<(), ObservabilityError> {
         let attributes = attributes_of(request);
 
-        let measured = self.observability.measure(&Measurement {
+        self.observability.measure(&Measurement {
             time: request.started_at,
             name: "http.server.request.duration",
             instrument: Instrument::Histogram,
             unit: "s",
             value: request.duration.as_secs_f64(),
             attributes: attributes.clone(),
-        });
-        let traced = self.observability.trace(&Span {
+        })?;
+
+        self.observability.trace(&Span {
             started_at: request.started_at,
             duration: request.duration,
             name: name_of_the_span(request),
@@ -46,9 +47,7 @@ impl ObservabilityController for ObservabilityControllerImpl {
             span_id: request.span_id.clone(),
             parent_span_id: request.parent_span_id.clone(),
             attributes,
-        });
-
-        measured.and(traced)
+        })
     }
 }
 

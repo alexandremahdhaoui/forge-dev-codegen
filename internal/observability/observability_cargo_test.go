@@ -353,6 +353,15 @@ func eachRequestBecomesAMeasurementAndASpan(t *testing.T, binary string) {
 }
 
 func aRequestThatCannotBeRecordedIsAnError(t *testing.T, binary string) {
+	for _, file := range []string{"metrics.jsonl", "traces.jsonl"} {
+		directory := t.TempDir()
+		if err := os.Symlink("/dev/full", filepath.Join(directory, file)); err != nil {
+			t.Fatal(err)
+		}
+
+		fails(t, binary, "requests", directory, "adding a line to "+file)
+	}
+
 	fails(t, binary, "early request", t.TempDir(), "the time lies before 1970")
 }
 

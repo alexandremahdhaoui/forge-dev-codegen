@@ -16,7 +16,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -130,11 +129,17 @@ func request(operation, method, route string, status int) observabilitytypes.Req
 func requests(ctx context.Context, port observabilityadapter.Observability) error {
 	controller := observabilitycontroller.New(observabilitycontroller.Ports{Observability: port})
 
-	return errors.Join(
-		controller.Record(ctx, request("checkOut", "POST", "/stays/{id}/checkout", 200)),
-		controller.Record(ctx, request("", "a method of a client", "", 404)),
-		controller.Record(ctx, request("find", "GET", "/stays/{id}", 500)),
-	)
+	for _, one := range []observabilitytypes.Request{
+		request("checkOut", "POST", "/stays/{id}/checkout", 200),
+		request("", "a method of a client", "", 404),
+		request("find", "GET", "/stays/{id}", 500),
+	} {
+		if err := controller.Record(ctx, one); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func run(ctx context.Context, name, path string) error {
