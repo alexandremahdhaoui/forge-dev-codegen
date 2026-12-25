@@ -22,6 +22,11 @@ import (
 	"strings"
 	"testing"
 
+	"sigs.k8s.io/yaml"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusaltest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -86,9 +91,86 @@ func TestAnInputThatTheEngineCannotFillIsRefusedByName(t *testing.T) {
 			input := inputOfTheProgram(t)
 			c.change(&input)
 
-			if _, err := NewHandlers().Generate(context.Background(), input); err == nil || !strings.Contains(err.Error(), c.want) {
+			if _, err := generate(input); err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Errorf("the error is %v, want %s", err, c.want)
 			}
 		})
+	}
+}
+
+func TestEachMistakeInTheDocumentsIsRefusedOnItsLineAndTheBuildSaysTheSame(t *testing.T) {
+	const cells = `
+layout:
+  cells:
+    - driver/lines
+    - driver/tray
+    - adapter/identity_client
+`
+
+	for name, test := range map[string]struct {
+		wiring, config string
+		want           []string
+	}{
+		"unknown keys": {"binary: social\nport: a\nports:\n  ChatStore:\n    default: chat_sqlite\n    adapters: a\n", cells, []string{
+			`wiring:2: unknown key "port", the keys are binary, drivers and ports, an entry of ports has the key default, and an entry of drivers has the key enabled`,
+			`wiring:6: unknown key "adapters", the keys are binary, drivers and ports, an entry of ports has the key default, and an entry of drivers has the key enabled`,
+		}},
+		"a binary and a default": {"binary: \"\"\nports:\n  ChatStore: {}\n", cells, []string{
+			`wiring:1: binary is empty, it names the binary main lands in`,
+			`wiring:3: port "ChatStore" names no default, a wiring entry exists to pick which adapter main builds`,
+		}},
+		"two drivers": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  web:\n    enabled: true\n", cells, []string{
+			`wiring:5: wiring driver "web": no cell manifest provides a driver with that name, the cells provide lines, spare`,
+			`wiring:2: wiring the drivers: cell "lines" provides driver "spare" and the wiring never names it`,
+		}},
+		"two ports": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  ChatStore:\n    default: postgres\n  IdentityClient:\n    default: identity_client\n", cells, []string{
+			`wiring:9: wiring port "ChatStore": the default is "postgres", which no cell provides, the cells provide chat_memory, chat_sqlite`,
+			`wiring:10: wiring port "IdentityClient": identity_client is its only adapter, so the entry chooses nothing, remove the entry`,
+			`wiring:7: wiring the ports: controller "AuthenticationController" consumes port "TicketVerifier", the cells provide ticket_verifier_client, ticket_verifier_secret for it and the wiring names no choice`,
+		}},
+		"the cells": {"binary: social\n", "layout:\n  cells:\n    - driver/lines\n    - controller/a\n    - driver/lines\n    - driver/web\n", []string{
+			`config:4: mounting cell "controller/a": a cell is a directory of src/driver or src/adapter, such as driver/rest or adapter/identity_client`,
+			`config:5: mounting cell "driver/lines": it is listed twice`,
+			`config:6: mounting cell "driver/web": src/driver/web/forge-dev.yaml is missing, a listed cell owns its own generator`,
+		}},
+		"the layout": {"binary: social\n", "layout:\n  cells:\n    - 1\n  ports: a\n", []string{
+			`config:4: reading layout: unknown key "ports", the only key is cells`,
+			`config:3: reading cells entry 0: it is a directory below src, such as driver/rest, not 1`,
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			input := inputOfTheProgram(t)
+			input.WiringSpec, input.Layout = test.wiring, nil
+
+			if err := yaml.Unmarshal([]byte(test.config), &input); err != nil {
+				t.Fatalf("reading the config: %v", err)
+			}
+
+			_, build := generate(input)
+
+			answer, err := NewHandlers().Generate(context.Background(), input)
+			if err != nil {
+				t.Fatalf("the check answers no refusal: %v", err)
+			}
+
+			documents := map[string]string{refusal.Wiring: test.wiring, refusal.Config: test.config}
+			refusaltest.CheckAgainstTheBuild(t, documents, build, answer.Refusals, test.want...)
+		})
+	}
+}
+
+func TestAMistakeOfAParameterNeverPointsIntoTheWiring(t *testing.T) {
+	const source = "../../demo/memo"
+
+	root := programtest.CopyFiles(t, source, "Cargo.toml", "controllers.yaml", "wiring.yaml",
+		"src/driver/cli/forge-dev.yaml", "src/driver/cli/zz_generated_cell.yaml", "src/driver/rest/forge-dev.yaml", "src/driver/rest/zz_generated_cell.yaml")
+	programtest.Change(t, root, "src/driver/cli/zz_generated_cell.yaml", "type: array", "type: list")
+
+	out, err := NewHandlers().Generate(context.Background(), GenerateInput{
+		Name: "memo", Kind: "hexagonal", SrcDir: root, WiringSpec: programtest.Read(t, root, "wiring.yaml"),
+		Layout: map[string]interface{}{"cells": []interface{}{"driver/cli", "driver/rest"}},
+	})
+	if err == nil || !strings.Contains(err.Error(), `mapping key "tags"`) {
+		t.Fatalf("wanted an error without a place, got %+v and %v", out, err)
 	}
 }

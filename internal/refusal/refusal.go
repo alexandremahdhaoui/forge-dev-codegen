@@ -16,6 +16,7 @@ package refusal
 
 import (
 	"context"
+	"reflect"
 	"slices"
 )
 
@@ -102,7 +103,11 @@ func refused[O any, E Entry](err error, document string, refusing func([]E) *O) 
 
 	refusals := make([]E, 0, len(found))
 
-	for _, e := range found {
+	for i, e := range found {
+		if slices.ContainsFunc(found[:i], func(earlier entry) bool { return reflect.DeepEqual(earlier, e) }) {
+			continue
+		}
+
 		if !slices.Contains(received, e.Document) {
 			e.Document, e.Path = document, nil
 		}

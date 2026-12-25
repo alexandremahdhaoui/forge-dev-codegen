@@ -15,55 +15,57 @@
 package main
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cellreads"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 )
 
 func NewHandlers() Handlers {
-	return Handlers{
-		Generate: func(_ context.Context, input GenerateInput) (*GenerateOutput, error) {
-			if err := spectext.RefuseDirectionChange(input); err != nil {
-				return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
-			}
+	return Handlers{Generate: refusal.Handler(refusal.Wiring, generate, func(refusals []Refusal) *GenerateOutput {
+		return &GenerateOutput{Refusals: refusals, Reads: []string{}}
+	})}
+}
 
-			if input.Kind != "hexagonal" {
-				return nil, fmt.Errorf("emitting %q: hexagonal-rust fills the hexagonal cell only", input.Kind)
-			}
-
-			if input.Language != "" && input.Language != "rust" {
-				return nil, fmt.Errorf("emitting for %q: hexagonal-rust generates rust only", input.Language)
-			}
-
-			cells, err := hexrust.CellsFromLayout(input.Layout)
-			if err != nil {
-				return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
-			}
-
-			files, err := hexrust.Generate(hexrust.Options{
-				Service: input.Name,
-				SrcDir:  input.SrcDir,
-				Cells:   cells,
-				Wiring:  []byte(input.WiringSpec),
-			})
-			if err != nil {
-				return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
-			}
-
-			out := make([]GeneratedFile, 0, len(files))
-			for _, f := range files {
-				out = append(out, GeneratedFile{Path: f.Path, Content: f.Content})
-			}
-
-			reads, err := cellreads.OfRoot(input.SrcDir, cells)
-			if err != nil {
-				return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
-			}
-
-			return &GenerateOutput{Files: out, Reads: reads}, nil
-		},
+func generate(input GenerateInput) (*GenerateOutput, error) {
+	if err := spectext.RefuseDirectionChange(input); err != nil {
+		return nil, fmt.Errorf("reading the texts of %q: %w", input.Name, err)
 	}
+
+	if input.Kind != "hexagonal" {
+		return nil, refusal.In(refusal.Config, fmt.Errorf("emitting %q: hexagonal-rust fills the hexagonal cell only", input.Kind), "kind")
+	}
+
+	if input.Language != "" && input.Language != "rust" {
+		return nil, refusal.In(refusal.Config, fmt.Errorf("emitting for %q: hexagonal-rust generates rust only", input.Language), "language")
+	}
+
+	cells, err := hexrust.CellsFromLayout(input.Layout)
+	if err != nil {
+		return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
+	}
+
+	files, err := hexrust.Generate(hexrust.Options{
+		Service: input.Name,
+		SrcDir:  input.SrcDir,
+		Cells:   cells,
+		Wiring:  []byte(input.WiringSpec),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
+	}
+
+	out := make([]GeneratedFile, 0, len(files))
+	for _, f := range files {
+		out = append(out, GeneratedFile{Path: f.Path, Content: f.Content})
+	}
+
+	reads, err := cellreads.OfRoot(input.SrcDir, cells)
+	if err != nil {
+		return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
+	}
+
+	return &GenerateOutput{Files: out, Reads: reads}, nil
 }

@@ -15,6 +15,7 @@
 package hexrust
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -24,6 +25,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -52,20 +54,22 @@ func (c cells) mountedIn(layer string) []string {
 }
 
 func CellsFromLayout(layout map[string]interface{}) ([]string, error) {
+	mistakes := []error{}
+
 	for _, key := range sortedKeys(layout) {
 		if key != "cells" {
-			return nil, fmt.Errorf("reading layout: unknown key %q, the only key is cells", key)
+			mistakes = append(mistakes, wire.InLayout(fmt.Errorf("reading layout: unknown key %q, the only key is cells", key), key))
 		}
 	}
 
 	raw, given := layout["cells"]
 	if !given {
-		return nil, nil
+		return nil, errors.Join(mistakes...)
 	}
 
 	entries, isList := raw.([]interface{})
 	if !isList {
-		return nil, fmt.Errorf("reading cells: it holds %v, cells is a list of directories below src, such as driver/rest", raw)
+		mistakes = append(mistakes, wire.InLayout(fmt.Errorf("reading cells: it holds %v, cells is a list of directories below src, such as driver/rest", raw), "cells"))
 	}
 
 	names := make([]string, 0, len(entries))
@@ -73,78 +77,93 @@ func CellsFromLayout(layout map[string]interface{}) ([]string, error) {
 	for i, entry := range entries {
 		name, isText := entry.(string)
 		if !isText || name == "" {
-			return nil, fmt.Errorf("reading cells entry %d: it is a directory below src, such as driver/rest, not %v", i, entry)
+			mistakes = append(mistakes, inCells(i, fmt.Errorf("reading cells entry %d: it is a directory below src, such as driver/rest, not %v", i, entry)))
 		}
 
 		names = append(names, name)
 	}
 
-	return names, nil
+	return names, errors.Join(mistakes...)
 }
 
-func checkCells(listed []string) error {
-	for i, cell := range listed {
-		layer, name := path.Split(cell)
-		layer = strings.TrimSuffix(layer, "/")
+func inCells(at int, err error) error { return wire.InLayout(err, "cells", at) }
 
-		if layer != rustlayers.Driver && layer != rustlayers.Adapter {
-			return fmt.Errorf("mounting cell %q: a cell is a directory of src/%s or src/%s, such as driver/rest or adapter/identity_client", cell, rustlayers.Driver, rustlayers.Adapter)
-		}
+func checkCell(at int, listed []string) error {
+	cell := listed[at]
+	layer, name := path.Split(cell)
+	layer = strings.TrimSuffix(layer, "/")
 
-		if !rustname.IsModuleName(name) {
-			return fmt.Errorf("mounting cell %q: %q is not a name Rust can spell as a module, use lowercase letters, digits and underscores and start with a letter", cell, name)
-		}
+	if layer != rustlayers.Driver && layer != rustlayers.Adapter {
+		return fmt.Errorf("a cell is a directory of src/%s or src/%s, such as driver/rest or adapter/identity_client", rustlayers.Driver, rustlayers.Adapter)
+	}
 
-		if fault := goldenpath.DirectoryFault("src/" + cell); fault != "" {
-			return fmt.Errorf("mounting cell %q: %s", cell, fault)
-		}
+	if !rustname.IsModuleName(name) {
+		return fmt.Errorf("%q is not a name Rust can spell as a module, use lowercase letters, digits and underscores and start with a letter", name)
+	}
 
-		if slices.Contains(listed[:i], cell) {
-			return fmt.Errorf("mounting cell %q: it is listed twice", cell)
-		}
+	if fault := goldenpath.DirectoryFault("src/" + cell); fault != "" {
+		return errors.New(fault)
+	}
+
+	if slices.Contains(listed[:at], cell) {
+		return errors.New("it is listed twice")
 	}
 
 	return nil
 }
 
 func readCells(srcDir string, listed []string) (cells, error) {
-	if err := checkCells(listed); err != nil {
+	read := cells{listed: listed, placeOf: map[string]string{}}
+	mistakes := []error{}
+
+	for i, cell := range listed {
+		err := checkCell(i, listed)
+		if err == nil {
+			err = read.mount(srcDir, cell)
+		}
+
+		if err != nil {
+			mistakes = append(mistakes, inCells(i, fmt.Errorf("mounting cell %q: %w", cell, err)))
+		}
+	}
+
+	if err := errors.Join(mistakes...); err != nil {
 		return cells{}, err
 	}
 
-	read := cells{listed: listed, placeOf: map[string]string{}}
+	return read, nil
+}
 
-	for _, cell := range listed {
-		dir := filepath.Join(srcDir, "src", cell)
+func (c *cells) mount(srcDir, cell string) error {
+	dir := filepath.Join(srcDir, "src", cell)
 
-		if missing(filepath.Join(dir, CellConfigFile)) {
-			if path.Dir(cell) != rustlayers.Driver || missing(filepath.Join(dir, "mod.rs")) {
-				return cells{}, fmt.Errorf("mounting cell %q: src/%s/%s is missing, a listed cell owns its own generator", cell, cell, CellConfigFile)
-			}
-
-			read.handwritten = append(read.handwritten, cell)
-
-			continue
+	if missing(filepath.Join(dir, CellConfigFile)) {
+		if path.Dir(cell) != rustlayers.Driver || missing(filepath.Join(dir, "mod.rs")) {
+			return fmt.Errorf("src/%s/%s is missing, a listed cell owns its own generator", cell, CellConfigFile)
 		}
 
-		if missing(filepath.Join(dir, cellmanifest.FileName)) {
-			return cells{}, fmt.Errorf("mounting cell %q: src/%s/%s is missing, build the cell before the root", cell, cell, cellmanifest.FileName)
-		}
+		c.handwritten = append(c.handwritten, cell)
 
-		manifest, err := cellmanifest.Read(filepath.Join(dir, cellmanifest.FileName))
-		if err != nil {
-			return cells{}, fmt.Errorf("mounting cell %q: %w", cell, err)
-		}
-
-		if err := checkManifest(cell, manifest); err != nil {
-			return cells{}, fmt.Errorf("mounting cell %q: %w", cell, err)
-		}
-
-		read.placeOf[manifest.Cell] = cell
-		read.manifests = append(read.manifests, manifest)
+		return nil
 	}
 
-	return read, nil
+	if missing(filepath.Join(dir, cellmanifest.FileName)) {
+		return fmt.Errorf("src/%s/%s is missing, build the cell before the root", cell, cellmanifest.FileName)
+	}
+
+	manifest, err := cellmanifest.Read(filepath.Join(dir, cellmanifest.FileName))
+	if err != nil {
+		return err
+	}
+
+	if err := checkManifest(cell, manifest); err != nil {
+		return err
+	}
+
+	c.placeOf[manifest.Cell] = cell
+	c.manifests = append(c.manifests, manifest)
+
+	return nil
 }
 
 func checkManifest(cell string, m cellmanifest.Manifest) error {

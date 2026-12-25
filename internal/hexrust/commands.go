@@ -15,6 +15,7 @@
 package hexrust
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -175,9 +176,9 @@ func planTool(p *plan, w *writer, wiring Wiring) error {
 	tool := w.merged.Tool.Tool
 
 	if tool.Name != p.Binary {
-		return fmt.Errorf(
+		return refusal.At(fmt.Errorf(
 			"wiring the commands: the cell %q names the program %q and the wiring names the binary %q, give both one name",
-			w.merged.Tool.Cell, tool.Name, p.Binary)
+			w.merged.Tool.Cell, tool.Name, p.Binary), "binary")
 	}
 
 	p.Tool = &toolPlan{Cell: w.merged.Tool.Cell, About: tool.Description}
@@ -192,16 +193,20 @@ func planTool(p *plan, w *writer, wiring Wiring) error {
 		imports[name] = true
 	}
 
+	mistakes := []error{}
+
 	for _, declared := range tool.Commands {
 		c, err := planCommand(p, w, declared, wiring, imports)
 		if err != nil {
-			return fmt.Errorf("wiring the command %q: %w", declared.Name, err)
+			mistakes = append(mistakes, fmt.Errorf("wiring the command %q: %w", declared.Name, err))
 		}
 
 		p.Tool.Commands = append(p.Tool.Commands, c)
 	}
 
-	if err := planLanguageServers(p, w, wiring, imports); err != nil {
+	mistakes = append(mistakes, planLanguageServers(p, w, wiring, imports))
+
+	if err := errors.Join(mistakes...); err != nil {
 		return err
 	}
 
@@ -250,7 +255,7 @@ func configOf(p plan) (configgen.Binary, error) {
 
 	binary, err := configgen.FromOpenAPI([]byte(spec), p.Binary)
 	if err != nil {
-		return configgen.Binary{}, fmt.Errorf("wiring the config: %w", err)
+		return configgen.Binary{}, refusal.InAnotherFile(fmt.Errorf("wiring the config: %w", err))
 	}
 
 	return binary, nil

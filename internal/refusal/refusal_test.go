@@ -66,6 +66,10 @@ func TestEachPlaceOfAnErrorBecomesOneRefusalWithTheTextBelowThePlace(t *testing.
 			refusal.At(fmt.Errorf("reading: %w", errors.Join(refusal.At(unknown, "a"), refusal.At(errors.New("too long"), "b"))), "commands"),
 			[]entry{{refusal.Wiring, "the key is unknown", []any{"commands", "a"}}, {refusal.Wiring, "too long", []any{"commands", "b"}}},
 		},
+		"one mistake that two steps find": {
+			errors.Join(fmt.Errorf("show: %w", refusal.At(unknown, "ports")), fmt.Errorf("write: %w", refusal.At(unknown, "ports"))),
+			[]entry{{refusal.Wiring, "the key is unknown", []any{"ports"}}},
+		},
 		"another document": {
 			refusal.At(refusal.In(refusal.Config, refusal.At(unknown, "calls"), "layout"), "commands"),
 			[]entry{{refusal.Config, "the key is unknown", []any{"layout", "calls"}}},
