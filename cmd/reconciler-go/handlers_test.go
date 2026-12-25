@@ -1,0 +1,60 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const document = `reconcilers:
+  - name: Parking
+    watches:
+      - name: sensor
+        type: Reading
+    manages:
+      - kind: value
+        type: Display
+`
+
+func inputOf(t *testing.T) GenerateInput {
+	t.Helper()
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.org/parking\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	return GenerateInput{Name: "parking", Kind: "reconciler", Language: "go", WiringSpec: document, SrcDir: filepath.Join(root, "src", "controller")}
+}
+
+func TestTheEngineAnswersTheFilesOfTheCell(t *testing.T) {
+	out, err := NewHandlers().Generate(context.Background(), inputOf(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(out.Files) != 2 || out.Manifest {
+		t.Fatalf("got %d files and the manifest %v", len(out.Files), out.Manifest)
+	}
+}
+
+func TestTheEngineRefusesWhatItCannotFill(t *testing.T) {
+	for reason, change := range map[string]func(*GenerateInput){
+		`"rest"`:              func(input *GenerateInput) { input.Kind = "rest" },
+		`"rust"`:              func(input *GenerateInput) { input.Language = "rust" },
+		"wiring.specPath":     func(input *GenerateInput) { input.WiringSpec = "" },
+		"layout":              func(input *GenerateInput) { input.Layout = map[string]any{"loop": "std"} },
+		"the key watch is":    func(input *GenerateInput) { input.WiringSpec = strings.ReplaceAll(document, "watches", "watch") },
+		"src/controller":      func(input *GenerateInput) { input.SrcDir = filepath.Dir(input.SrcDir) },
+		"holds U+202E":        func(input *GenerateInput) { input.Description = "a \u202e b" },
+	} {
+		input := inputOf(t)
+		change(&input)
+
+		if _, err := NewHandlers().Generate(context.Background(), input); err == nil || !strings.Contains(err.Error(), reason) {
+			t.Errorf("want %q, got %v", reason, err)
+		}
+	}
+}

@@ -1,0 +1,15 @@
+name: reconciler-go
+kind: mcp-server
+version: 0.1.0
+description: Emits the reconcilers of one Go program from the block reconcilers of controllers.yaml. A reconciler compares what a program wants with what exists and writes the difference. A program without Kubernetes gets a loop with the standard library, and a program with Kubernetes gets reconcilers for controller-runtime.
+openapi:
+  specPath: ./spec.openapi.yaml
+generate:
+  packageName: main
+  docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/forge-dev-codegen/refs/heads/main
+layout:
+  tools:
+    - name: generate
+      description: Answer the reconciler cell of one Go program from the normalized forge-dev model.
+      input: GenerateInput
+      output: GenerateOutput

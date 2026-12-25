@@ -1,0 +1,79 @@
+openapi: 3.0.3
+info:
+  title: reconciler-go Spec Schema
+  version: 0.1.0
+components:
+  schemas:
+    Spec:
+      type: object
+      description: The engine has no configuration. The model it receives carries everything.
+      properties: {}
+    GenerateInput:
+      type: object
+      description: The normalized model forge-dev hands every generator.
+      properties:
+        name:
+          type: string
+          description: The name of the program.
+        version:
+          type: string
+          description: The version of the program.
+        description:
+          type: string
+          description: The description of the program.
+        kind:
+          type: string
+          description: What the cell is. This engine fills the reconciler kind only.
+        language:
+          type: string
+          description: The language of the cell. This engine emits go only.
+        packageName:
+          type: string
+          description: Unused here. The package of the cell is always controller.
+        layout:
+          type: object
+          additionalProperties: true
+          description: Refused here. controllers.yaml carries every choice.
+        runtime:
+          type: object
+          additionalProperties: true
+          description: The runnable inputs. Unused here.
+        wiringSpec:
+          type: string
+          description: The raw controllers.yaml of the program. The engine reads the block reconcilers.
+        checksum:
+          type: string
+          description: The source checksum forge-dev computed.
+        srcDir:
+          type: string
+          description: The directory src/controller of the program. The engine finds go.mod and config/crd two directories above it. Every emitted path is relative to this directory.
+      required:
+        - name
+        - kind
+        - wiringSpec
+        - srcDir
+    GeneratedFile:
+      type: object
+      properties:
+        path:
+          type: string
+          description: The file path, relative to the engine source directory.
+        content:
+          type: string
+          description: The file content.
+      required:
+        - path
+        - content
+    GenerateOutput:
+      type: object
+      properties:
+        files:
+          type: array
+          description: The emitted files. forge-dev core writes them.
+          items:
+            $ref: "#/components/schemas/GeneratedFile"
+        manifest:
+          type: boolean
+          description: Always false. No other generator reads this cell yet.
+      required:
+        - files
