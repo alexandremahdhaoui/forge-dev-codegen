@@ -444,7 +444,7 @@ func planSettings(p *plan, w *writer) error {
 
 			for _, call := range server.Calls {
 				if controller, _, err := w.spec.Call(call); err == nil {
-					wanted = append(wanted, settingsOfController(controller.Name)...)
+					wanted = append(wanted, settingsOf(controller)...)
 				}
 			}
 
