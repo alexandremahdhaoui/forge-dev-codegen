@@ -53,15 +53,16 @@ func Copy(t *testing.T, fixture string) string {
 		t.Fatal(err)
 	}
 
-	if err := filepath.WalkDir(root, removeGenerated); err != nil {
+	if err := filepath.WalkDir(root, removeWhatBuildWrites); err != nil {
 		t.Fatal(err)
 	}
 
 	return root
 }
 
-func removeGenerated(file string, _ fs.DirEntry, err error) error {
-	if err != nil || !strings.HasPrefix(filepath.Base(file), "zz_generated") {
+func removeWhatBuildWrites(file string, _ fs.DirEntry, err error) error {
+	isAMock := strings.HasSuffix(filepath.Base(filepath.Dir(file)), "mock")
+	if err != nil || isAMock || !strings.HasPrefix(filepath.Base(file), "zz_generated") {
 		return err
 	}
 
