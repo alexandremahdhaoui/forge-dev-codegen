@@ -296,11 +296,13 @@ func TestTheExampleNamesTheServerTheModesAndACommandThatReallyRefuses(t *testing
 			"value loud of the parameter mood of the command show", "show_reads_mood_loud:\n  run: [\"show\", \"<REPLACE text>\", \"loud\"]\n",
 		},
 		"a managed file": {
-			[]edit{{program, writes, managed}}, "change writeManagedFile in homeDir",
+			[]edit{{program, writes, managed}},
+			"change writeManagedFile in homeDir",
 			"    files:\n      homeDir/<REPLACE name of a file>: \"<REPLACE text of the file>\\n\"\n    modes:\n      homeDir/<REPLACE name of a file>: \"<REPLACE mode of the file, or remove modes when it is 644>\"\n",
 		},
 		"a managed file that goes away": {
-			[]edit{{program, writes, removes}}, "change removeManagedFile in homeDir",
+			[]edit{{program, writes, removes}},
+			"change removeManagedFile in homeDir",
 			"  after: <REPLACE the case that writes the file>\n  run: [\"write\", \"--api-token=<REPLACE text with at least 8 characters>\", \"--text=<REPLACE text>\", \"--force\"]\n  expect:\n    stdout: \"remove managed {homeDir}/<REPLACE the rest of the list>\\nDone\\n\"\n    files:\n      homeDir/<REPLACE name of a file>:\n",
 		},
 		"an error of the command show": {
@@ -310,7 +312,8 @@ func TestTheExampleNamesTheServerTheModesAndACommandThatReallyRefuses(t *testing
 			[]edit{{cases, noText, silent}}, "error memoHasNoText", "write_refuses_memo_has_no_text:\n  run: [\"write\", ",
 		},
 		"an error that no controller returns": {
-			[]edit{{cases, unknown, silent}, {shower, "ControllerError::memo_is_unknown(", "other("}}, "error memoIsUnknown",
+			[]edit{{cases, unknown, silent}, {shower, "ControllerError::memo_is_unknown(", "other("}},
+			"error memoIsUnknown",
 			"    No controller names ControllerError::memo_is_unknown, so no command refuses with this error yet.\n",
 		},
 	} {

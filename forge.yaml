@@ -350,6 +350,10 @@ build:
     dest: ./build/bin
     engine: forge://go-build
 
+  - name: format-code
+    src: .
+    engine: forge://go-format
+
 test:
   - name: lint
     runner: forge://go-lint

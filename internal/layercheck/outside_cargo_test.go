@@ -141,7 +141,6 @@ func TestOnlyAPortReadsAFileOrStartsAProgram(t *testing.T) {
 			if len(failures) != 1 || failures[0].Run != "the calls that reach outside" || !strings.Contains(failures[0].Output, test.want) {
 				t.Fatalf("want one failure with %q, got %+v", test.want, failures)
 			}
-
 		})
 	}
 }

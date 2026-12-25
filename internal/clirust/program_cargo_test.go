@@ -632,7 +632,6 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.run(t, "", "--api-token=typed-secret", "write").check(t, 2, "", misplaced)
 		m.run(t, "", "--api-token", "typed-secret", "write").check(t, 2, "", misplaced)
 		m.run(t, "", "--force", "write").check(t, 2, "", "memo: --force is a flag of the command write, so put it after write\n")
-
 	})
 
 	t.Run("a wrong word is never shown, because it can be a secret", func(t *testing.T) {
@@ -780,11 +779,13 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 		"an old line twice and a new once":   {[]string{"preview", "quiet", "twice", "once"}, 0, "change a.txt\n  - 1\n  + 4\n  - 2\n  - x\n  - 3\n  + 5\n", ""},
 		"as many repeated lines as allowed":  {[]string{"preview", "quiet", "few", "changed-few"}, 0, "change a.txt\n  - a\n  + A\n  - b\n  + B\n", ""},
 		"more repeated lines than allowed": {
-			[]string{"preview", "quiet", "many", "changed-many"}, 0,
+			[]string{"preview", "quiet", "many", "changed-many"},
+			0,
 			"change a.txt\n" + inexact + "  - a\n" + strings.Repeat("  - x\n", 1001) + "  - b\n  + A\n" + strings.Repeat("  + x\n", 1001) + "  + B\n", "",
 		},
 		"more repeated lines than allowed in a secret command": {
-			[]string{"preview", "no secret entry", "many", "changed-many"}, 0,
+			[]string{"preview", "no secret entry", "many", "changed-many"},
+			0,
 			"change a.txt\n" + inexact + strings.Replace(oldLine+newLine, "1 line is", "1003 lines are", 2), "",
 		},
 		"equal lines with other line endings": {[]string{"preview", "quiet", "mixed", "mixed-elsewhere"}, 0, "change a.txt\n  - c\n  + X\n" + endings, ""},

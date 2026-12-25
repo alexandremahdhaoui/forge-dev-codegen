@@ -497,7 +497,7 @@ func checkEveryChoiceIsUsed(p plan, wiring Wiring) error {
 	return nil
 }
 
-func planPorts(p *plan,merged cellmanifest.Merged, wiring Wiring, imports map[string]bool) error {
+func planPorts(p *plan, merged cellmanifest.Merged, wiring Wiring, imports map[string]bool) error {
 	consumed := map[string][]string{}
 
 	for _, c := range p.Controllers {
