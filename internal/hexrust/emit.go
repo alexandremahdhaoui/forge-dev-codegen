@@ -89,8 +89,7 @@ type writer struct {
 	handwritten []string
 	errors      errorView
 	injected    []injectedPort
-
-	answersHealth bool
+	ownDrivers  []string
 }
 
 func (w *writer) write(layer string, entry modEntry, content string) error {
@@ -124,6 +123,11 @@ func (w *writer) render(from *template.Template, layer, alias, name string, data
 	}
 
 	return w.add(layer, alias, content)
+}
+
+func (w *writer) addDriver(name, content string) {
+	w.ownDrivers = append(w.ownDrivers, name)
+	w.files = append(w.files, File{Path: path.Join("src", rustlayers.Driver, name, "mod.rs"), Content: content})
 }
 
 func (w *writer) provide(port cellmanifest.Port) error {
@@ -287,8 +291,7 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 	}
 
 	if p.Listens() {
-		w.answersHealth = true
-		w.files = append(w.files, File{Path: path.Join("src", rustlayers.Driver, healthDriver, "mod.rs"), Content: header + "\n\n" + healthchecks.RustDriver})
+		w.addDriver(healthDriver, header+"\n\n"+healthchecks.RustDriver)
 	}
 
 	p.Version, p.Description = opts.Version, opts.Description

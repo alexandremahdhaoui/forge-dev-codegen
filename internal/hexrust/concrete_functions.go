@@ -224,6 +224,10 @@ func (w *writer) directoriesIn(layer string, cells cells) ([]mountedDirectory, e
 			return nil, fmt.Errorf("mounting cell %q: a port of the kind %s uses the same directory, rename one of them", layer+"/"+name, controllers.ConcreteKind)
 		}
 
+		if layer == rustlayers.Driver && slices.Contains(w.ownDrivers, name) {
+			return nil, fmt.Errorf("mounting cell %q: hexagonal-rust writes this directory itself, rename the cell", layer+"/"+name)
+		}
+
 		mounted = append(mounted, mountedDirectory{Name: name})
 	}
 
@@ -233,8 +237,10 @@ func (w *writer) directoriesIn(layer string, cells cells) ([]mountedDirectory, e
 		}
 	}
 
-	if layer == rustlayers.Driver && w.answersHealth {
-		mounted = append(mounted, mountedDirectory{Name: healthDriver})
+	if layer == rustlayers.Driver {
+		for _, name := range w.ownDrivers {
+			mounted = append(mounted, mountedDirectory{Name: name})
+		}
 	}
 
 	slices.SortFunc(mounted, func(a, b mountedDirectory) int { return strings.Compare(a.Name, b.Name) })

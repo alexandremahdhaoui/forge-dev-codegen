@@ -15,6 +15,7 @@
 package hexrust_test
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -91,6 +92,25 @@ func TestNoTextOfAnInjectedErrorHoldsTheWish(t *testing.T) {
 
 	if layers != 7 {
 		t.Errorf("the program has %d layers, want 7", layers)
+	}
+}
+
+func TestACellWithTheDirectoryOfTheInjectionIsRefused(t *testing.T) {
+	root := copyOfTheTool(t, [3]string{"forge-dev.yaml", "driver/rest", "driver/injection"}, [3]string{wiringFile, "  rest:\n", "  injection:\n"})
+	if err := os.Rename(filepath.Join(root, "src/driver/rest"), filepath.Join(root, "src/driver/injection")); err != nil {
+		t.Fatal(err)
+	}
+
+	files, err := programtest.GenerateCell(t, root, "driver/injection")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	programtest.Write(t, root, "src/driver/injection/zz_generated_cell.yaml", files["src/driver/injection/zz_generated_cell.yaml"])
+
+	const want = `mounting cell "driver/injection": hexagonal-rust writes this directory itself, rename the cell`
+	if _, err := programtest.GenerateRoot(t, root); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got  %v\nwant %s", err, want)
 	}
 }
 
