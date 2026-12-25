@@ -27,11 +27,13 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	apitypes "k8s.io/apimachinery/pkg/types"
+	applybatchv1 "k8s.io/client-go/applyconfigurations/batch/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -214,6 +216,31 @@ func TestTheReconcilerOnAnAPIServer(t *testing.T) {
 		until(t, "the Deployment is gone", func() bool {
 			return apierrors.IsNotFound(c.Get(t.Context(), key, deployment)) && readyOf(t, c, website).Reason == string(Correct)
 		})
+	})
+
+	t.Run("an unwanted Job goes and never orphans its pods", func(t *testing.T) {
+		website, controls := closedWebsite("jobs"), true
+		must(t, c.Create(t.Context(), website))
+
+		pod := corev1.PodTemplateSpec{Spec: corev1.PodSpec{RestartPolicy: corev1.RestartPolicyNever, Containers: []corev1.Container{{Name: "work", Image: "nginx:1"}}}}
+		job := &batchv1.Job{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace:       website.Namespace,
+				Name:            "jobs-work",
+				OwnerReferences: []metav1.OwnerReference{{APIVersion: "example.org/v1", Kind: "Website", Name: website.Name, UID: website.UID, Controller: &controls}},
+			},
+			Spec: batchv1.JobSpec{Template: pod},
+		}
+		must(t, c.Create(t.Context(), job))
+
+		state, err := reconcileChildren(t.Context(), c, website, websiteKind, []*applybatchv1.JobApplyConfiguration{}, []client.Object{job})
+		if err != nil || state != Unwanted {
+			t.Fatal(state, err)
+		}
+
+		if err := c.Get(t.Context(), client.ObjectKeyFromObject(job), job); !apierrors.IsNotFound(err) {
+			t.Fatalf("the Job waits until its pods have no owner, with the finalizers %v and the error %v", job.Finalizers, err)
+		}
 	})
 
 	t.Run("an object of somebody else stays", func(t *testing.T) {
