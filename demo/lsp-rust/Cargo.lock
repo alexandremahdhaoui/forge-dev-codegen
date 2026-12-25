@@ -412,7 +412,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "rust-lsp-common"
 version = "0.1.0"
-source = "git+https://github.com/alexandremahdhaoui/rust-lsp-common?rev=9c7680b#9c7680b779491ca738336e43f3d762e880443298"
+source = "git+https://github.com/alexandremahdhaoui/rust-lsp-common?rev=06c78ee#06c78eec18d1602b94bce1a59f5ca2d17625d3e7"
 dependencies = [
  "granit-parser",
  "lsp-server",

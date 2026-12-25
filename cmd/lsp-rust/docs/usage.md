@@ -148,15 +148,15 @@ message:
 /home/ada/recipes/menu.yaml:9:3: info: the price of lobster changes every day
 ```
 
-The exit code is 1 if there is an error or if the directory does not exist. The
-command only prints a message with `warning` or `info`, and the exit code stays
-0. A lint that cannot run is an error, for example when a program is not
-installed.
+The exit code is 1 if there is an error or if the directory does not exist.
+Messages with `warning` or `info` do not change the exit code. A lint that
+cannot run is an error, for example when a program is not installed.
 
 A search with `**` skips hidden directories, links to directories and cache
 directories. A cache directory contains the file `CACHEDIR.TAG`, like the
 directory `target` of cargo. A directory that cannot be read is a warning, and
-the command checks the other files.
+the command checks the other files. The command then reports no unknown name,
+because the directory can define the name.
 
 The command does not read a kind of file that has only `match`, because no pattern
 finds such a file. `cli.yaml` cannot declare a command with the name `lint` or
