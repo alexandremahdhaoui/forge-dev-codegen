@@ -843,7 +843,7 @@ func TestEveryLoaderReadsAListOfObjectsFromTheConfigFileOnly(t *testing.T) {
 	}
 
 	for _, spelling := range strings.Fields(`
-		0 -0 +7 007 -007 08 1_000 1__0 1_ _1 -_1 0x1F 0X1F -0x1f 0x 0xg 0x1_f 0x_1 0o17 0O17 0o8 0b101 0B1 0b2
+		0 -0 +7 007 -007 08 0_1 00_1 -0_1 10_0 1_000 1_0_0 1__0 1_ _1 -_1 0x1F 0X1F -0x1f 0x 0xg 0x1_f 0x_1 0o17 0O17 0o8 0b101 0B1 0b2
 		1.5 1. .5 -.5 +.5 . 1.5.2 1e3 1E3 1e+3 1e-3 1e 1e3.5 .5e3 1.e3 1_0.5 1.5_0 1e1_0 1e999 -1e999 0x1p3
 		.inf -.inf +.INF .Inf .iNf .nan .NaN .NAN .nAn -.nan +.nan inf nan Infinity NaN
 		true True tRuE FALSE yes Yes no NO y Y n N on ON off oFF t f nope 1:30 2001-01-01 1,000 +1-2 5s ٣ 1٣ ſ offſ

@@ -553,8 +553,8 @@ class {{pascal .Name}}Config:
 {{- else}}
         try:
             values[{{quote .Name}}] = int(raw)
-        except ValueError as e:
-            raise ConfigError(f"parsing {{.Name}} {raw!r} as int") from e
+        except ValueError:
+            raise ConfigError(f"parsing {{.Name}} {raw!r} as int") from None
 {{- end}}
 {{- else if eq (pytype .Type) "bool"}}
         values[{{quote .Name}}] = _parse_bool(raw)

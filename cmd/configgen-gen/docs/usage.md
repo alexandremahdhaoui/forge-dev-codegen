@@ -244,8 +244,8 @@ file needs none.
 
 Only the Rust loader reads the YAML merge key `<<` and a YAML tag such as
 `!!binary`. The loaders of Go, Python and TypeScript refuse both, but every
-loader reads `!!str`. The text `null` behind a single `!` is a text in Rust and
-TypeScript, and Go and Python refuse it as a missing value. A hexadecimal, octal
+loader reads `!!str`. The text `null` and a number behind a single `!` are texts in
+Rust and TypeScript, and Go and Python refuse both. A hexadecimal, octal
 or binary number of more than 128 bits without quotes is a text in Rust, and the
 other three loaders refuse it.
 

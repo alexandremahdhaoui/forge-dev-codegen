@@ -17,6 +17,7 @@ package configgen_test
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -304,6 +305,13 @@ func TestNoLoaderPrintsTheLoginOfAnAddress(t *testing.T) {
 			t.Run(run.name+" in "+language, func(t *testing.T) { run.check(t, command...) })
 		}
 	}
+
+	t.Run("the traceback of an error in python", func(t *testing.T) {
+		python, main := loaders[configgen.LangPython][0], loaders[configgen.LangPython][1]
+		program := "import sys; sys.path.insert(0, " + configgen.Quote(filepath.Dir(main)) + "); from config import DemoConfig; DemoConfig.load(sys.argv[1:])"
+
+		secretRun{args: []string{"--size=" + address}, want: "ConfigError: parsing size 'https://***@evil.com/x' as int"}.check(t, python, "-c", program)
+	})
 }
 
 func TestALoaderWithoutASecretDerivesItsDebugOutput(t *testing.T) {
