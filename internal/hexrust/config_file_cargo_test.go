@@ -21,6 +21,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
 func TestEveryProgramHasAConfigFileAndOneLineChoosesAnotherPath(t *testing.T) {
@@ -114,6 +115,21 @@ func TestAProgramWithoutACrateOfItsMainIsRefusedByName(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "main needs the crates anyhow, tokio, and ") || !strings.Contains(err.Error(), "names no "+name) {
 			t.Errorf("without %s: got %v", name, err)
 		}
+	}
+}
+
+func TestAToolWithAStoreAndWithoutAServerNeedsTokio(t *testing.T) {
+	root := copyOfTheTool(t, [3]string{"wiring.yaml", "enabled: true", "enabled: false"})
+
+	if _, err := programtest.GenerateRoot(t, root); err != nil {
+		t.Fatal(err)
+	}
+
+	change(t, root, "Cargo.toml", "\ntokio = ", "\nother = ")
+
+	_, err := programtest.GenerateRoot(t, root)
+	if err == nil || !strings.Contains(err.Error(), "main needs the crates anyhow, tokio, and ") || !strings.Contains(err.Error(), "names no tokio") {
+		t.Errorf("without tokio: got %v", err)
 	}
 }
 

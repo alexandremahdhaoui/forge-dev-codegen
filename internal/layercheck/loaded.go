@@ -17,6 +17,7 @@ package layercheck
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -109,5 +110,58 @@ func hiddenIn(crate cargocrate.Crate, file string) (string, error) {
 		file = filepath.ToSlash(relative)
 	}
 
+	isRust, err := parsesAsRust(crate, string(content))
+	if err != nil {
+		return "", fmt.Errorf("checking %s, which the compiler loads: %w", file, err)
+	}
+
+	if !isRust {
+		return "", nil
+	}
+
 	return fmt.Sprintf("%s:%d: the compiler loads this file and it holds %q, no check reads its code, write the code into a .rs file of the layer\n", file, line, hidden), nil
+}
+
+func parsesAsRust(crate cargocrate.Crate, text string) (bool, error) {
+	output, err := os.MkdirTemp("", "layer-check-")
+	if err != nil {
+		return false, fmt.Errorf("creating the output directory of the parser: %w", err)
+	}
+
+	defer func() { _ = os.RemoveAll(output) }()
+
+	const items, statements = "mod items", "fn statements()"
+
+	parse := func(place, text string) error { return parse(crate, output, place, text) }
+
+	text = strings.TrimPrefix(text, "\uFEFF")
+	readings := []string{text}
+
+	if _, belowTheShebang, _ := strings.Cut(text, "\n"); strings.HasPrefix(text, "#!") {
+		readings = append(readings, belowTheShebang)
+	}
+
+	for _, reading := range readings {
+		if parse(items, reading) == nil || parse(statements, reading) == nil {
+			return true, nil
+		}
+	}
+
+	if err := parse(items, ""); err != nil {
+		return false, fmt.Errorf("asking rustc whether the file is Rust code: %w", err)
+	}
+
+	return false, nil
+}
+
+func parse(crate cargocrate.Crate, output, place, text string) error {
+	command := exec.Command("rustc", "--edition", crate.Library().Edition, "--crate-type", "lib", "--crate-name", "loaded", "--emit", "metadata", "--out-dir", output, "-")
+	command.Dir = crate.Directory()
+	command.Stdin = strings.NewReader("#[cfg(any())]\n" + place + " {\n" + text + "\n}\n")
+
+	if answer, err := command.CombinedOutput(); err != nil {
+		return fmt.Errorf("running rustc: %w: %s", err, strings.TrimSpace(string(answer)))
+	}
+
+	return nil
 }

@@ -420,6 +420,13 @@ build:
     engine: forge://go-format
 
 test:
+  - name: lint-license
+    runner: forge://license-lint
+    spec:
+      exclude:
+        - internal/portkinds/*/rust/body.rs
+        - internal/portkinds/runtime/rust/*.rs
+
   - name: lint
     runner: forge://go-lint
 
