@@ -150,7 +150,7 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 
 	addToolPorts := func() error { return w.addToolPorts(opts.Version) }
 
-	for _, step := range []func() error{w.addTexts, w.addTypes, w.addStores, w.addConcretePorts, addToolPorts, w.addFunctions, w.addControllers} {
+	for _, step := range []func() error{w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addConcretePorts, addToolPorts, w.addFunctions, w.addControllers} {
 		if err := step(); err != nil {
 			return err
 		}
@@ -234,6 +234,33 @@ func Texts() (File, error) {
 	}
 
 	return w.files[0], nil
+}
+
+func (w *writer) addKindPorts() error {
+	for _, declared := range w.spec.KindPorts {
+		if err := declared.CheckLibraries(w.srcDir); err != nil {
+			return err
+		}
+
+		files, err := declared.GoFiles(portkinds.GoPlace{Header: header, Package: adapterPackage(declared.Name), Types: w.packageOf(w.typesPlace())})
+		if err != nil {
+			return err
+		}
+
+		for _, file := range files {
+			if err := w.add(path.Join(adapterPlace(declared.Name), file.Origin), []byte(file.Content)); err != nil {
+				return err
+			}
+		}
+
+		w.ports = append(w.ports, cellmanifest.Port{Trait: declared.Name, Module: "port"})
+
+		for _, adapter := range declared.GoAdapters() {
+			w.provide(adapterPackage(declared.Name), adapter)
+		}
+	}
+
+	return nil
 }
 
 func (w *writer) addFunctions() error {

@@ -16,11 +16,13 @@ package hexgo_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -81,6 +83,77 @@ func textOf(result *mcp.CallToolResult) string {
 	text, _ := result.Content[0].(*mcp.TextContent)
 
 	return text.Text
+}
+
+const (
+	clockAndIds = `    ports:
+      - kind: createUuid
+        name: Ids
+        adapters:
+          - memory
+          - system
+      - kind: readClock
+        name: Clock
+        adapters:
+          - memory
+          - system
+        spec:
+          instant: Instant
+          span: Span
+`
+	greetingWithAClock = `package greetingcontroller
+
+import (
+	"context"
+	"fmt"
+
+	"example.org/hello/internal/types/hellotypes"
+)
+
+func (c *controller) Greet(ctx context.Context, input hellotypes.Guest) (hellotypes.Greeting, error) {
+	start, err := c.clock.Now(ctx)
+	if err != nil {
+		return hellotypes.Greeting{}, err
+	}
+
+	span, err := c.clock.Elapsed(ctx, start)
+	if err != nil {
+		return hellotypes.Greeting{}, err
+	}
+
+	return hellotypes.Greeting{Host: fmt.Sprintf("%s at %d after %d", c.ids.Create(ctx), start.ReadAt, span.Length), Name: input.Name}, nil
+}
+`
+)
+
+func TestAControllerReadsTheClockAndCreatesIdsThroughGeneratedPorts(t *testing.T) {
+	t.Parallel()
+
+	root := goprogramtest.Copy(t, hello)
+	goprogramtest.Change(t, root, "controllers.yaml", "controllers:\n", "  Instant:\n    readAt: integer\n  Span:\n    length: integer\ncontrollers:\n")
+	goprogramtest.Change(t, root, "controllers.yaml", "    ports:\n", clockAndIds)
+	goprogramtest.Change(t, root, "wiring.yaml", "binary: hello\n", "binary: hello\nports:\n  Clock:\n    default: clock_memory\n  Ids:\n    default: ids_memory\n")
+	goprogramtest.Write(t, root, "internal/controller/greetingcontroller/greeting.go", greetingWithAClock)
+	goprogramtest.Build(t, root)
+	goprogramtest.Go(t, root, "vet", "./...")
+
+	bin := filepath.Join(t.TempDir(), "hello")
+	goprogramtest.Go(t, root, "build", "-o", bin, "./cmd/hello")
+
+	stdout, stderr, _ := play(t, bin, t.TempDir(), "", "greet", "Ada", "--clock-memory-read-at=41")
+	if want := "hello Ada, this is 00000000-0000-4000-8000-000000000001 at 41 after 1\n"; stdout != want {
+		t.Errorf("got  %s%s\nwant %s", stdout, stderr, want)
+	}
+
+	before := time.Now().UnixMilli()
+	stdout, stderr, _ = play(t, bin, t.TempDir(), "", "greet", "Ada", "--clock=clock_system", "--ids=ids_system")
+
+	var id string
+	var at, after int64
+
+	if _, err := fmt.Sscanf(stdout, "hello Ada, this is %s at %d after %d\n", &id, &at, &after); err != nil || at < before || at > time.Now().UnixMilli() || after < 0 || len(id) != 36 {
+		t.Errorf("the ports of the system give %s%s and the error %v", stdout, stderr, err)
+	}
 }
 
 func TestAPersonAndAnAgentCallTheSameCommand(t *testing.T) {

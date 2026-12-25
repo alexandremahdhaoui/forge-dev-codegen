@@ -126,6 +126,40 @@ A port kind is an adapter that the generator writes completely.
 | `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
 | `runProgram` | `program` | starts the program after the files are written |
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
+| `readClock` | `instant`, `span` | reads the milliseconds since the year 1970, and the milliseconds since an earlier moment |
+| `createUuid` | none | creates a random uuid of version 4 |
+
+The kinds `readClock` and `createUuid` have a `name` and the adapters `system`
+and `memory`. The memory clock starts at a configured moment and moves one
+millisecond with each reading. The memory adapter of `createUuid` counts, so a
+test gets the same ids in every run.
+
+```yaml
+types:
+  Instant:
+    millis: integer
+  Span:
+    millis: integer
+controllers:
+  Note:
+    ports:
+      - kind: readClock
+        name: Clock
+        adapters:
+          - memory
+          - system
+        spec:
+          instant: Instant
+          span: Span
+      - kind: createUuid
+        name: Ids
+        adapters:
+          - system
+```
+
+A controller calls `Clock.Now`, `Clock.Elapsed` and `Ids.Create`.
+
+The other kinds belong to commands and use a setting of the program:
 
 ```yaml
 settings:
