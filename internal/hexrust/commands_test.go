@@ -30,6 +30,12 @@ const (
 func toolWith(t *testing.T, changes ...[3]string) (map[string]string, error) {
 	t.Helper()
 
+	return programtest.GenerateRoot(t, copyOfTheTool(t, changes...))
+}
+
+func copyOfTheTool(t *testing.T, changes ...[3]string) string {
+	t.Helper()
+
 	root := t.TempDir()
 
 	for _, file := range []string{
@@ -54,7 +60,7 @@ func toolWith(t *testing.T, changes ...[3]string) (map[string]string, error) {
 		}
 	}
 
-	return programtest.GenerateRoot(t, root)
+	return root
 }
 
 func functionOf(t *testing.T, files map[string]string, command string) string {
