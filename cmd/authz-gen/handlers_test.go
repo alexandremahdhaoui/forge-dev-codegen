@@ -201,6 +201,27 @@ vectors:
         expected: true
 `
 
+	const wrongSections = `
+module: session
+conditions:
+  - name: by_day
+    expression: " "
+types:
+  - name: account
+  - name: character
+    relations:
+      - name: owner
+        subjects:
+          - person
+vectors:
+  - name: the_reader_reads
+    checks:
+      - relation: reader
+        user: account:1
+        object: character:1
+        expected: true
+`
+
 	for name, test := range map[string]struct {
 		kind, wiring string
 		want         []string
@@ -222,6 +243,11 @@ vectors:
 			`wiring:11: type "character" relation "viewer" is computed from itself, the cycle is viewer -> viewer, break it with direct subjects or a relation from another type`,
 			`wiring:15: user "person:1" names unknown type "person"`,
 			`wiring:17: object "character" is not type:id`,
+		}},
+		"a mistake in each section": {"authz", wrongSections, []string{
+			`wiring:5: condition "by_day" has no expression, write the CEL expression it evaluates`,
+			`wiring:12: subject "person" names unknown type "person", declare it under types or name its module under references`,
+			`wiring:16: relation "reader" is not a relation of type "character"`,
 		}},
 		"two modules": {"combine", "modules:\n  - a.json\n  - b.json\n", []string{
 			`wiring:2: combining "svc": reading the manifest a.json: open a.json: no such file or directory`,

@@ -85,6 +85,33 @@ components:
           type: number
 `
 
+	const wrongAmong = `components:
+  schemas:
+    Spec:
+      properties:
+        addr:
+          type: strin
+        empty:
+        name:
+          type: string
+          default: "{nam}"
+          x-env: A
+        other:
+          type: string
+          x-env: A
+        word:
+          type: string
+          default: "{addr}"
+        wait:
+          type: string
+          x-required-when:
+            key: addr
+            equals: a
+      required:
+        - addr
+        - missing
+`
+
 	const wrongNames = `
 components:
   schemas:
@@ -112,6 +139,13 @@ components:
 		"two keys": {wrongKeys, "language: rust\n", []string{
 			`openapi:9: unknown key "defualt", the keys are additionalProperties, default, description, enum, format, items, minLength, type, x-argument-of, x-commands, x-env, x-flag, x-general, x-required-when, x-secret`,
 			`openapi:11: type "number" is not a config type; string, integer, boolean, array or object`,
+		}},
+		"one mistake in each of five keys": {wrongAmong, "language: rust\n", []string{
+			`openapi:25: reading the Spec schema: required names "missing", which properties does not declare`,
+			`openapi:6: type "strin" is not a config type; string, integer, boolean, array or object`,
+			`openapi:7: mapping key "empty": it has no value`,
+			`openapi:10: default "{nam}" names "nam", which the Spec schema does not declare`,
+			`openapi:12: mapping key "other": the environment variable A already belongs to key "name"`,
 		}},
 		"the names of Rust": {wrongNames, "language: rust\n", []string{
 			`openapi:18: key "mood": enum value "!" gives no Rust variant name`,

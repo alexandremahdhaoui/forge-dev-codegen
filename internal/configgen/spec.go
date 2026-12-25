@@ -103,10 +103,10 @@ type document struct {
 }
 
 type schema struct {
-	Type       string                     `json:"type"`
-	Properties map[string]json.RawMessage `json:"properties"`
-	Required   []string                   `json:"required"`
-	XCommands  []string                   `json:"x-commands"`
+	Type       string           `json:"type"`
+	Properties map[string]Entry `json:"properties"`
+	Required   []string         `json:"required"`
+	XCommands  []string         `json:"x-commands"`
 }
 
 type property struct {
@@ -169,31 +169,36 @@ func FromSchema(raw json.RawMessage, binaryName, block string) (Binary, error) {
 		return Binary{}, fmt.Errorf("reading the Spec schema: %w", err)
 	}
 
+	mistakes := []error{}
+
 	for i, name := range spec.Required {
 		if _, ok := spec.Properties[name]; !ok {
-			return Binary{}, refusal.At(fmt.Errorf("reading the Spec schema: required names %q, which properties does not declare", name), "required", i)
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("reading the Spec schema: required names %q, which properties does not declare", name), "required", i))
 		}
 	}
 
 	keys := make([]Key, 0, len(spec.Properties))
-	mistakes := []error{}
 
 	for _, name := range sortedNames(spec.Properties) {
 		key, err := keyOf(name, spec.Properties[name], binaryName, slices.Contains(spec.Required, name))
-		keys = append(keys, key)
-		mistakes = append(mistakes, atKey(name, err))
-	}
+		if err != nil {
+			key = Key{Name: name}
+		}
 
-	if err := errors.Join(mistakes...); err != nil {
-		return Binary{}, refusal.At(err, block)
+		keys = append(keys, key)
+		mistakes = append(mistakes, refusal.At(atKey(name, err), block))
 	}
 
 	for i, key := range keys {
-		mistakes = append(mistakes, atKey(key.Name, checkAmong(key, keys[:i], keys)))
+		if key.isRight() {
+			mistakes = append(mistakes, refusal.At(atKey(key.Name, checkAmong(key, keys[:i], keys)), block))
+		}
 	}
 
+	mistakes = append(mistakes, refusal.At(checkCommandNames(spec.XCommands), "x-commands"))
+
 	if err := errors.Join(mistakes...); err != nil {
-		return Binary{}, refusal.At(err, block)
+		return Binary{}, err
 	}
 
 	b, err := resolve(Binary{Name: binaryName, Commands: spec.XCommands, Config: keys})
@@ -201,15 +206,13 @@ func FromSchema(raw json.RawMessage, binaryName, block string) (Binary, error) {
 		return Binary{}, refusal.At(err, block)
 	}
 
-	if err := checkCommandNames(b.Commands); err != nil {
-		return Binary{}, refusal.At(err, "x-commands")
-	}
-
 	return b, refusal.At(checkCommands(b), block)
 }
 
+func (k Key) isRight() bool { return k.Type != "" }
+
 func CheckKey(name string, raw json.RawMessage, required bool) error {
-	_, err := keyOf(name, raw, "", required)
+	_, err := keyOf(name, Entry(raw), "", required)
 
 	return err
 }
@@ -488,9 +491,9 @@ func sortedNames[T any](from map[string]T) []string {
 	return names
 }
 
-func keyOf(name string, raw json.RawMessage, binaryName string, required bool) (Key, error) {
+func keyOf(name string, declared Entry, binaryName string, required bool) (Key, error) {
 	var p property
-	if err := Decode(raw, &p); err != nil {
+	if err := declared.Decode(&p); err != nil {
 		return Key{}, err
 	}
 
@@ -831,6 +834,10 @@ func checkReferences(key Key, all []Key) error {
 			return fmt.Errorf("default %q names %q, which the Spec schema does not declare", key.Default, name)
 		}
 
+		if !named.isRight() {
+			continue
+		}
+
 		if named.Type != TypeString {
 			return fmt.Errorf("default %q names %q, which is a key of type %s, a default names string keys only", key.Default, name, named.Type)
 		}
@@ -856,6 +863,10 @@ func checkCondition(key Key, all []Key) error {
 	choice, ok := find(all, when.Key)
 	if !ok {
 		return fmt.Errorf("x-required-when names %q, which the Spec schema does not declare", when.Key)
+	}
+
+	if !choice.isRight() {
+		return nil
 	}
 
 	if choice.RequiredWhen != nil {

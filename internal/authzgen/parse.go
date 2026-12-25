@@ -105,9 +105,11 @@ func (m Module) validate() error {
 		name = refusal.At(fmt.Errorf("module %q is not a lower case identifier, use lower case letters, digits and underscores and start with a letter", m.Name), "module")
 	}
 
-	s, scope := m.buildScope()
-	if err := errors.Join(name, m.validateConditions(), scope); err != nil {
-		return err
+	s, wrongScope := m.buildScope()
+	wrongNames := errors.Join(name, m.validateConditions(), wrongScope)
+
+	if wrongScope != nil {
+		return wrongNames
 	}
 
 	relations := func(_ int, t Type) error { return m.validateRelations(s, t) }
@@ -119,11 +121,12 @@ func (m Module) validate() error {
 		return nil
 	})
 
-	if err := errors.Join(inEach("types", m.Types, relations), extensions); err != nil {
-		return err
+	wrongRelations := errors.Join(inEach("types", m.Types, relations), extensions)
+	if wrongRelations == nil {
+		wrongRelations = m.validateCycles()
 	}
 
-	return errors.Join(m.validateCycles(), m.validateVectors(s))
+	return errors.Join(wrongNames, wrongRelations, m.validateVectors(s))
 }
 
 func (m Module) conditionNames() map[string]bool {
