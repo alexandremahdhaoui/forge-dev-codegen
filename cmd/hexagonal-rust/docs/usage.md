@@ -618,8 +618,10 @@ adapter or a driver fails. The first driver that fails stops the whole program, 
 a supervisor such as Kubernetes starts the program again.
 
 Main stops after the signal SIGTERM or after Ctrl-C and returns exit code 0. A
-driver of rest-rust or grpc-rust-tonic first answers its open requests, and main
-waits at most 5 seconds for them. Every other driver ends at once.
+driver of rest-rust or grpc-rust-tonic first answers its open requests. Every other
+driver ends at once. The process ends at most 5 seconds after the signal, also
+when a controller still works. A server that fails while the program stops gives
+exit code 1.
 
 Main needs the public crate `anyhow`. Main needs the crate `tokio` when the wiring
 names a driver, and when a command builds a store, a client or a port with a name.

@@ -139,35 +139,67 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 {{ end -}}
 
 {{- define "stop" }}
-{{- if .Drains }}
 const STOP_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
-{{ end }}
-{{- if .Traces }}
+{{ if .Traces }}
 fn random_number() -> u64 {
     std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), ())
 }
 {{ end }}
-async fn every_server_ended(servers: &mut tokio::task::JoinSet<anyhow::Result<()>>) -> anyhow::Result<()> {
-    while let Some(ended) = servers.join_next().await {
-        ended.context("joining a driver")??;
-    }
+fn stop_after_a_signal() -> anyhow::Result<tokio::sync::watch::Receiver<()>> {
+    let (stop, stopped) = tokio::sync::watch::channel(());
+    let (ready, prepared) = std::sync::mpsc::channel();
 
-    Ok(())
+    std::thread::spawn(move || {
+        let waiting = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .and_then(|runtime| {
+                let signal = runtime.block_on(async { stop_signal() })?;
+
+                Ok((runtime, signal))
+            });
+
+        match waiting {
+            Ok((runtime, signal)) => {
+                let _ = ready.send(Ok(()));
+                runtime.block_on(signal);
+                let _ = stop.send(());
+                std::thread::sleep(STOP_LIMIT);
+                std::process::exit(0);
+            }
+            Err(error) => {
+                let _ = ready.send(Err(error));
+            }
+        }
+    });
+
+    prepared.recv()??;
+
+    Ok(stopped)
 }
 
 #[cfg(unix)]
-async fn stop_signal() -> std::io::Result<()> {
-    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+fn stop_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
+    use tokio::signal::unix::{signal, SignalKind};
 
-    tokio::select! {
-        interrupted = tokio::signal::ctrl_c() => interrupted,
-        _ = terminate.recv() => Ok(()),
-    }
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => {}
+            _ = terminate.recv() => {}
+        }
+    })
 }
 
-#[cfg(not(unix))]
-async fn stop_signal() -> std::io::Result<()> {
-    tokio::signal::ctrl_c().await
+#[cfg(windows)]
+fn stop_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
+    let mut interrupt = tokio::signal::windows::ctrl_c()?;
+
+    Ok(async move {
+        interrupt.recv().await;
+    })
 }
 {{ end -}}
 
@@ -245,9 +277,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{ end }}{{ end -}}
 
 {{- define "serve" }}
-{{- if .Drains }}
-    let (stop, stopped) = tokio::sync::watch::channel(());
-{{- end }}
+    let stopped = stop_after_a_signal().context("preparing the signals that stop {{ .Binary }}")?;
     let mut servers = tokio::task::JoinSet::new();
 {{ range .Drivers }}
     if config.{{ .EnabledVar }} {
@@ -278,29 +308,29 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
         {{ .Var }}.trace_with(random_number);
 {{- end }}
 
+{{- if .Drains }}
+
         servers.spawn(async move { {{ .Var }}.serve().await.context("serving the {{ .Name }} driver") });
+{{- else }}
+
+        let mut stopping = stopped.clone();
+
+        servers.spawn(async move {
+            tokio::select! {
+                biased;
+                ended = {{ .Var }}.serve() => ended.context("serving the {{ .Name }} driver"),
+                _ = stopping.changed() => Ok(()),
+            }
+        });
+{{- end }}
     }
 {{ end }}
     if servers.is_empty() {
         bail!("starting {{ .Binary }}: every driver is disabled, enable at least one of {{ range $i, $d := .Drivers }}{{ if $i }}, {{ end }}{{ $d.Name }}{{ end }}");
     }
 
-{{- if .Drains }}
-
-    drop(stopped);
-{{- end }}
-
-    tokio::select! {
-        ended = every_server_ended(&mut servers) => ended?,
-        stopping = stop_signal() => {
-            stopping.context("waiting for the signal that stops {{ .Binary }}")?;
-{{- if .Drains }}
-
-            if stop.send(()).is_ok() {
-                let _ = tokio::time::timeout(STOP_LIMIT, stop.closed()).await;
-            }
-{{- end }}
-        }
+    while let Some(ended) = servers.join_next().await {
+        ended.context("joining a driver")??;
     }
 {{ end -}}
 `))

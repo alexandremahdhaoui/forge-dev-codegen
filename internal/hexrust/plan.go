@@ -117,10 +117,6 @@ type driverPlan struct {
 	Traces      bool
 }
 
-func (p plan) Drains() bool {
-	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.Drains })
-}
-
 func (p plan) Traces() bool {
 	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.Traces })
 }
