@@ -706,7 +706,8 @@ A program with an `x-secret` setting prints the word `hidden` in place of the
 value in every error of main and of a controller. The rule also covers the log
 of a server and an error that an adapter written by hand gives. The rule does
 not cover a panic, a secret in another encoding such as base64 or the percent
-encoding of a URL, and a secret that arrives in a request.
+encoding of a URL, and a secret that arrives in a request. A single line of a
+secret with several lines stays visible when the line has fewer than 8 bytes.
 
 A client that sends the exact text of a secret can read `hidden` in a refusal
 that repeats the text. A client can therefore test a guess, so use a long and

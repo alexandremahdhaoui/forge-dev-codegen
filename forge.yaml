@@ -25,6 +25,9 @@ build:
     src: ./cmd/cli-go-cobra
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-cli-rust-clap
     src: ./cmd/cli-rust-clap
@@ -34,6 +37,9 @@ build:
     src: ./cmd/cli-rust-clap
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-cli-python-typer
     src: ./cmd/cli-python-typer
@@ -43,6 +49,9 @@ build:
     src: ./cmd/cli-python-typer
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-cli-typescript-commander
     src: ./cmd/cli-typescript-commander
@@ -52,6 +61,9 @@ build:
     src: ./cmd/cli-typescript-commander
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-rest-rust-axum
     src: ./cmd/rest-rust-axum
@@ -61,6 +73,9 @@ build:
     src: ./cmd/rest-rust-axum
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-rest-python-fastapi
     src: ./cmd/rest-python-fastapi
@@ -70,6 +85,9 @@ build:
     src: ./cmd/rest-python-fastapi
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-rest-typescript-fastify
     src: ./cmd/rest-typescript-fastify
@@ -79,6 +97,9 @@ build:
     src: ./cmd/rest-typescript-fastify
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-hexagonal-rust
     src: ./cmd/hexagonal-rust
@@ -88,6 +109,9 @@ build:
     src: ./cmd/hexagonal-rust
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-rest-rust
     src: ./cmd/rest-rust
@@ -97,6 +121,9 @@ build:
     src: ./cmd/rest-rust
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-grpc-rust-tonic
     src: ./cmd/grpc-rust-tonic
@@ -106,6 +133,9 @@ build:
     src: ./cmd/grpc-rust-tonic
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-udp-rust
     src: ./cmd/udp-rust
@@ -115,6 +145,9 @@ build:
     src: ./cmd/udp-rust
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-reconciler-go
     src: ./cmd/reconciler-go
@@ -124,6 +157,9 @@ build:
     src: ./cmd/reconciler-go
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-tui-rust
     src: ./cmd/tui-rust
@@ -133,6 +169,9 @@ build:
     src: ./cmd/tui-rust
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-lsp-rust
     src: ./cmd/lsp-rust
@@ -142,6 +181,9 @@ build:
     src: ./cmd/lsp-rust
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-vectors-rust
     src: ./cmd/vectors-rust
@@ -151,6 +193,9 @@ build:
     src: ./cmd/vectors-rust
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-authz-gen
     src: ./cmd/authz-gen
@@ -160,6 +205,9 @@ build:
     src: ./cmd/authz-gen
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-logging-gen
     src: ./cmd/logging-gen
@@ -169,6 +217,9 @@ build:
     src: ./cmd/logging-gen
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-telemetry-gen
     src: ./cmd/telemetry-gen
@@ -178,6 +229,9 @@ build:
     src: ./cmd/telemetry-gen
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-resilience-gen
     src: ./cmd/resilience-gen
@@ -187,6 +241,9 @@ build:
     src: ./cmd/resilience-gen
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-containerfile-gen
     src: ./cmd/containerfile-gen
@@ -196,6 +253,9 @@ build:
     src: ./cmd/containerfile-gen
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-chart-gen
     src: ./cmd/chart-gen
@@ -205,6 +265,9 @@ build:
     src: ./cmd/chart-gen
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-testenv-sqlite
     src: ./cmd/testenv-sqlite
@@ -214,20 +277,9 @@ build:
     src: ./cmd/testenv-sqlite
     dest: ./build/bin
     engine: forge://go-build
-
-  - name: gen-testenv-stack
-    src: ./cmd/testenv-stack
-    engine: forge://forge-dev
-
-  - name: testenv-stack
-    src: ./cmd/testenv-stack
-    dest: ./build/bin
-    engine: forge://go-build
-
-  - name: demo-stack
-    src: ./demo/testenv-stack
-    dest: ./build/bin
-    engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-no-comment-lint
     src: ./cmd/no-comment-lint
@@ -237,6 +289,9 @@ build:
     src: ./cmd/no-comment-lint
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-goldenpath-lint
     src: ./cmd/goldenpath-lint
@@ -246,6 +301,9 @@ build:
     src: ./cmd/goldenpath-lint
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-layer-check
     src: ./cmd/layer-check
@@ -255,6 +313,9 @@ build:
     src: ./cmd/layer-check
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-rust-check
     src: ./cmd/rust-check
@@ -264,6 +325,9 @@ build:
     src: ./cmd/rust-check
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-skill-lint
     src: ./cmd/skill-lint
@@ -273,6 +337,9 @@ build:
     src: ./cmd/skill-lint
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-forge-lint
     src: ./cmd/forge-lint
@@ -282,6 +349,9 @@ build:
     src: ./cmd/forge-lint
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-generated-drift
     src: ./cmd/generated-drift
@@ -291,6 +361,9 @@ build:
     src: ./cmd/generated-drift
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-configgen-gen
     src: ./cmd/configgen-gen
@@ -300,6 +373,9 @@ build:
     src: ./cmd/configgen-gen
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: gen-demo-cli-configgen
     src: ./cmd/demo-cli-configgen
@@ -470,6 +546,9 @@ build:
     src: ./cmd/windows-allow
     dest: ./build/bin
     engine: forge://go-build
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
   - name: format-code
     src: .
@@ -698,52 +777,9 @@ test:
       env:
         GOWORK: "off"
 
-  - name: demo-testenv-stack
-    runner: forge://generic-test-runner
-    testenv: alias://demo-stack
-    spec:
-      command: ./build/bin/demo-stack
-      args:
-        - "check"
-        - "DEMO_ADDR_MAIN"
-        - "DEMO_TOKEN_ID=demo-token"
-        - "DEMO_TOKEN_LINE=demo-token"
-
   - name: generated
     runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/generated-drift
     spec: {}
-
-engines:
-  - alias: demo-stack
-    type: testenv
-    testenv:
-      - engine: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/testenv-stack
-        spec:
-          services:
-            - name: demo
-              binary: ./build/bin/demo-stack
-              args:
-                - serve
-                - --listen
-                - "127.0.0.1:@port.main@"
-              addrEnv: DEMO_ADDR
-              ports:
-                - main
-              ready:
-                kind: tcp
-                port: main
-              readyTimeoutSeconds: 15
-              after:
-                - command: ./build/bin/demo-stack
-                  args:
-                    - token
-                  export: DEMO_TOKEN_ID
-                  jsonPath: token.id
-                - command: ./build/bin/demo-stack
-                  args:
-                    - token
-                  export: DEMO_TOKEN_LINE
-                  regex: '"id":"([^"]+)"'
 
 factory:
   module: github.com/alexandremahdhaoui/forge-dev-codegen
