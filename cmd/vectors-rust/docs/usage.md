@@ -41,16 +41,23 @@ path = "e2e/zz_generated_cases.rs"
 
 ```yaml
 write_replaces_the_memo:
-  files: { memoDir/today.txt: "buy milk\n" }
-  run: [write, "--text=buy bread"]
+  files:
+    memoDir/today.txt: "buy milk\n"
+  run:
+    - write
+    - --text=buy bread
   stdin: "y\n"
   expect:
     stdout: "change {memoDir}/today.txt\n  - buy milk\n  + buy bread\nPerform this change? [y/N] Done\n"
-    files: { memoDir/today.txt: "buy bread\n" }
-    modes: { memoDir/today.txt: "600" }
+    files:
+      memoDir/today.txt: "buy bread\n"
+    modes:
+      memoDir/today.txt: "600"
 write_refuses_an_empty_text:
   after: write_replaces_the_memo
-  run: [write, --text=]
+  run:
+    - write
+    - --text=
   expect:
     exit: 1
     stderr: "memo: Nothing changed: the memo \"today\" has no text\n"
@@ -229,13 +236,23 @@ wiring:
 cases:
   - case: a_greeting_is_created
     operation: createGreeting
-    input: { name: Ada, mood: calm, tags: [] }
-    controllerReply: { greetingId: g1, name: Ada }
+    input:
+      name: Ada
+      mood: calm
+      tags: []
+    controllerReply:
+      greetingId: g1
+      name: Ada
     expectedStatus: 201
-    expectedBody: { greetingId: g1, name: Ada }
+    expectedBody:
+      greetingId: g1
+      name: Ada
   - case: a_taken_name_is_a_conflict
     operation: createGreeting
-    input: { name: Ada, mood: calm, tags: [] }
+    input:
+      name: Ada
+      mood: calm
+      tags: []
     expectedStatus: 409
     expectedErrorSubstring: Ada
 ```
@@ -325,11 +342,19 @@ An operation that answers `text/event-stream` takes one event as
 cases:
   - case: grpc_a_meeting_opens
     operation: grpc_Open
-    input: { host: { name: Ada }, mood: calm }
-    controllerReply: { host: { name: Ada } }
+    input:
+      host:
+        name: Ada
+      mood: calm
+    controllerReply:
+      host:
+        name: Ada
   - case: grpc_an_unknown_meeting_is_refused
     operation: grpc_Open
-    input: { host: { name: Ada }, mood: calm }
+    input:
+      host:
+        name: Ada
+      mood: calm
     expectedError: NotFound
     expectedErrorSubstring: g1
 ```
@@ -345,26 +370,39 @@ A field of the type `bytes` holds a text in base64. A vector for gRPC has no
 cases:
   - case: a_hello_opens_a_session
     operation: udp_hello
-    input: { sessionId: 0123456789abcdef, secret: open }
-    controllerReply: { greeting: welcome }
+    input:
+      sessionId: 0123456789abcdef
+      secret: open
+    controllerReply:
+      greeting: welcome
   - case: a_wrong_secret_opens_no_session
     operation: udp_hello
-    input: { sessionId: 0123456789abcdef, secret: wrong }
+    input:
+      sessionId: 0123456789abcdef
+      secret: wrong
     expectedError: Authentication
   - case: a_move_has_no_answer
     operation: udp_move
-    hello: { secret: open }
-    input: { sessionId: 0123456789abcdef, x: 1 }
+    hello:
+      secret: open
+    input:
+      sessionId: 0123456789abcdef
+      x: 1
     controllerReply: {}
   - case: a_move_of_an_unknown_session_is_dropped
     operation: udp_move
     session: unknown
-    input: { sessionId: 0123456789abcdef, x: 1 }
+    input:
+      sessionId: 0123456789abcdef
+      x: 1
   - case: a_count_reaches_its_session
     operation: udp_count
-    hello: { secret: open }
-    input: { sessionId: 0123456789abcdef }
-    controllerReply: { total: 7 }
+    hello:
+      secret: open
+    input:
+      sessionId: 0123456789abcdef
+    controllerReply:
+      total: 7
 ```
 
 `sessionId` holds the session id of the datagram, a text with 16 characters of
@@ -384,6 +422,20 @@ server sends.
 | `controllerReply: {}` for a reply message without a field | nothing |
 | `expectedError` | nothing |
 | `session: unknown` | nothing |
+
+A vector for the rpc in `layout.goodbye` sends the goodbye twice. The controller
+must run once, so the vector proves that the first goodbye ended the session.
+
+```yaml
+cases:
+  - case: a_goodbye_ends_the_session_once
+    operation: udp_goodbye
+    hello:
+      secret: open
+    input:
+      sessionId: 0123456789abcdef
+    controllerReply: {}
+```
 
 After the datagrams of the vector the test sends a health probe. The driver
 answers the datagrams in their order, so the answer to the probe proves that

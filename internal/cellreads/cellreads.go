@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"sigs.k8s.io/yaml"
 
@@ -37,18 +38,22 @@ func OfCell(srcDir string) ([]string, error) {
 	}
 
 	for root := absolute; ; root = filepath.Dir(root) {
-		if isFile(filepath.Join(root, cargoFile)) {
+		if exists(filepath.Join(root, cargoFile)) {
 			return existing(absolute, filepath.Join(root, cargoFile), filepath.Join(root, controllers.File))
 		}
 
 		if root == filepath.Dir(root) {
-			return nil, nil
+			return []string{}, nil
 		}
 	}
 }
 
 func OfRoot(srcDir string, cells []string) ([]string, error) {
-	files := []string{filepath.Join(srcDir, cargoFile), filepath.Join(srcDir, controllers.File)}
+	files := []string{
+		filepath.Join(srcDir, cargoFile),
+		filepath.Join(srcDir, controllers.File),
+		filepath.Join(srcDir, goldenpath.UtilDirectory),
+	}
 	for _, cell := range cells {
 		files = append(files, filepath.Join(srcDir, "src", cell, cellmanifest.FileName))
 	}
@@ -134,8 +139,8 @@ func existing(srcDir string, files ...string) ([]string, error) {
 	reads := []string{}
 
 	for _, file := range files {
-		if !isFile(file) {
-			continue
+		for !exists(file) && file != filepath.Dir(file) {
+			file = filepath.Dir(file)
 		}
 
 		relative, err := filepath.Rel(srcDir, file)
@@ -146,11 +151,13 @@ func existing(srcDir string, files ...string) ([]string, error) {
 		reads = append(reads, filepath.ToSlash(relative))
 	}
 
-	return reads, nil
+	slices.Sort(reads)
+
+	return slices.Compact(reads), nil
 }
 
-func isFile(path string) bool {
-	info, err := os.Stat(path)
+func exists(path string) bool {
+	_, err := os.Stat(path)
 
-	return err == nil && info.Mode().IsRegular()
+	return err == nil
 }

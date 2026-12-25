@@ -101,6 +101,10 @@ func TestOnlyAPortReadsAFileOrStartsAProgram(t *testing.T) {
 			file: driver, content: "pub fn planted() -> bool {\n    std::process::Command::new(\"df\").output().is_ok()\n}\n",
 			want: "src/driver/tray/mod.rs:2: std::process::Command, a port of the kind runProgram or gitFetch does this, declare",
 		},
+		"a driver that lists a directory": {
+			file: driver, content: "pub fn planted() -> bool {\n    std::fs::read_dir(\"/\").is_ok()\n}\n",
+			want: "src/driver/tray/mod.rs:2: std::fs::read_dir, only an adapter does this, declare",
+		},
 		"a driver that reads a file behind an allow line and another name": {
 			file: driver, content: "use std::fs as files;\n\n#[allow(clippy::disallowed_methods)]\npub fn planted() -> bool {\n    files::read(\"/etc/hosts\").is_ok()\n}\n",
 			want: "src/driver/tray/mod.rs:5: std::fs::read, a port of the kind readFile does this",
@@ -137,7 +141,53 @@ func TestOnlyAPortReadsAFileOrStartsAProgram(t *testing.T) {
 			if len(failures) != 1 || failures[0].Run != "the calls that reach outside" || !strings.Contains(failures[0].Output, test.want) {
 				t.Fatalf("want one failure with %q, got %+v", test.want, failures)
 			}
+		})
+	}
+}
 
+func TestAFileThatTheCompilerLoadsHidesNoCodeOfALayer(t *testing.T) {
+	const (
+		menu     = "src/driver/tray/the menu.txt"
+		included = "use std::include as part;\n\npart!(\"the menu.txt\");\n"
+	)
+
+	for name, test := range map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"a text and a picture": {files: map[string]string{
+			"src/driver/tray/mod.rs":   "pub const HELP: &str = include_str!(\"help.txt\");\npub const ICON: &[u8] = include_bytes!(\"icon.png\");\n",
+			"src/driver/tray/help.txt": "This crate shows a menu, don't close it.\n",
+			"src/driver/tray/icon.png": "\x89PNG\xff\xfe crate::adapter",
+		}},
+		"code of another layer": {
+			files: map[string]string{
+				"src/driver/tray/mod.rs": included,
+				menu:                     "pub fn click() {}\n\n#[cfg(feature = \"layer-port\")]\npub fn planted() {}\n",
+			},
+			want: menu + `:3: the compiler loads this file and it holds "cfg", no check reads its code`,
+		},
+		"a path into the crate": {
+			files: map[string]string{
+				"src/driver/tray/mod.rs": included,
+				menu:                     "pub use crate::util::text::trimmed;\n",
+			},
+			want: menu + `:1: the compiler loads this file and it holds "crate::", no check reads its code`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			failures, err := Check(context.Background(), crateWithDirectories(t, test.files))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if test.want == "" && len(failures) != 0 {
+				t.Fatalf("a file without code is refused: %+v", failures)
+			}
+
+			if test.want != "" && (len(failures) == 0 || !strings.Contains(failures[0].Output, test.want)) {
+				t.Fatalf("want a failure with %q, got %+v", test.want, failures)
+			}
 		})
 	}
 }

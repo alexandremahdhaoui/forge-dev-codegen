@@ -1,3 +1,17 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package goldenpath_test
 
 import (
@@ -182,6 +196,34 @@ func TestARuleRefusesEveryWayAroundTheLayerCheck(t *testing.T) {
 			change:  adding("include!(\"../../hack/hidden.txt\");"),
 			rule:    "rust-hidden-code",
 			message: `line 19 hides code from the layer check with "include!", a layer allows only cfg(test)`,
+		},
+		{
+			name:    "an included file under another name",
+			file:    adapterFile,
+			change:  adding("use std::include as part;\npart!(\"hidden.txt\");"),
+			rule:    "rust-hidden-code",
+			message: `line 19 hides code from the layer check with "include", a layer allows only cfg(test)`,
+		},
+		{
+			name:    "an included file under another name in a group",
+			file:    adapterFile,
+			change:  adding("use std::{include as part};\npart!(\"hidden.txt\");"),
+			rule:    "rust-hidden-code",
+			message: `line 19 hides code from the layer check with "include", a layer allows only cfg(test)`,
+		},
+		{
+			name:    "another name of the standard library",
+			file:    adapterFile,
+			change:  adding("use std as quiet;"),
+			rule:    "rust-hidden-code",
+			message: `line 19 hides code from the layer check with "std as", a layer allows only cfg(test)`,
+		},
+		{
+			name:    "an adapter that imports the adapters by their short name",
+			file:    adapterFile,
+			change:  writingByHand("use crate::*;\nuse adapter as quiet;"),
+			rule:    "rust-adapter-uses-adapter",
+			message: `line 20 names "adapter", an adapter uses only ports and types through a path that starts with crate`,
 		},
 		{
 			name:    "an adapter that uses another adapter",

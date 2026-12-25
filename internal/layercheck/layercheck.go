@@ -1,3 +1,17 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package layercheck
 
 import (
@@ -51,7 +65,12 @@ func Check(ctx context.Context, rootDir string) ([]Failure, error) {
 				return err
 			}
 
-			if output := answer.failure(run.refused); output != "" {
+			hidden, err := answer.hiddenInLoadedFiles(crate)
+			if err != nil {
+				return fmt.Errorf("checking %s: %w", form.name, err)
+			}
+
+			if output := answer.failure(run.refused) + hidden; output != "" {
 				found[index] = &Failure{Run: form.name, Output: output}
 
 				return nil
@@ -130,18 +149,21 @@ func ownPlace(crate cargocrate.Crate, name string) []string {
 }
 
 type answer struct {
-	messages []message
-	stderr   string
-	end      *exec.ExitError
+	messages  []message
+	artifacts []message
+	stderr    string
+	end       *exec.ExitError
 }
 
 type message struct {
 	line string
 
-	Reason       string `json:"reason"`
-	ManifestPath string `json:"manifest_path"`
+	Reason       string   `json:"reason"`
+	ManifestPath string   `json:"manifest_path"`
+	Files        []string `json:"filenames"`
 	Target       struct {
-		Kind []string `json:"kind"`
+		Kind   []string `json:"kind"`
+		Source string   `json:"src_path"`
 	} `json:"target"`
 	Message struct {
 		Level    string `json:"level"`
@@ -186,8 +208,11 @@ func (f cargoForm) start(ctx context.Context, rootDir string) (answer, error) {
 			return answer, fmt.Errorf("reading a message of cargo with %s: %w", f.name, errors.Join(parseErr, err))
 		}
 
-		if read.Reason == "compiler-message" {
+		switch read.Reason {
+		case "compiler-message":
 			answer.messages = append(answer.messages, read)
+		case "compiler-artifact":
+			answer.artifacts = append(answer.artifacts, read)
 		}
 	}
 

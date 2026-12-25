@@ -1,3 +1,17 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package configgen_test
 
 import (
@@ -8,21 +22,59 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 )
 
 const demoSpec = `
-configFile: { type: string, format: config-file, default: "{homeDir}/config.yaml" }
-count: { type: integer, default: 2 }
-greeting: { type: string, default: hello }
-homeDir: { type: string, x-env: DEMO_HOME }
-labels: { type: object, additionalProperties: { type: string }, default: { team: core } }
-output: { type: string, enum: [yaml, json, ExpressionSet], default: yaml }
-stateDir: { type: string, default: "{homeDir}/state" }
-tags: { type: array, items: { type: string }, default: [one, two] }
-timeout: { type: string, format: duration, default: 5s }
-token: { type: string, x-required-when: { key: output, equals: json } }
-verbose: { type: boolean, default: false }
+configFile:
+  type: string
+  format: config-file
+  default: "{homeDir}/config.yaml"
+count:
+  type: integer
+  default: 2
+greeting:
+  type: string
+  default: hello
+homeDir:
+  type: string
+  x-env: DEMO_HOME
+labels:
+  type: object
+  additionalProperties:
+    type: string
+  default:
+    team: core
+output:
+  type: string
+  enum:
+    - yaml
+    - json
+    - ExpressionSet
+  default: yaml
+stateDir:
+  type: string
+  default: "{homeDir}/state"
+tags:
+  type: array
+  items:
+    type: string
+  default:
+    - one
+    - two
+timeout:
+  type: string
+  format: duration
+  default: 5s
+token:
+  type: string
+  x-required-when:
+    key: output
+    equals: json
+verbose:
+  type: boolean
+  default: false
 `
 
 const demoManifest = `[workspace]
@@ -112,6 +164,8 @@ func main() {
 `
 
 func TestASpecWithNoKeyGivesALoaderThatStillRefusesAnUnknownFlag(t *testing.T) {
+	t.Parallel()
+
 	for name, spec := range map[string]string{
 		"no properties":    "components:\n  schemas:\n    Spec:\n      type: object\n",
 		"empty properties": "components:\n  schemas:\n    Spec:\n      type: object\n      properties: {}\n",
@@ -171,7 +225,7 @@ func buildDemo(t *testing.T) string {
 	t.Helper()
 
 	return buildCrate(t, demoManifest, demoMain,
-		emitted(t, configgen.LangRust, specOf(demoSpec)+"      required: [homeDir]\n"))
+		emitted(t, configgen.LangRust, specOf(demoSpec)+"      required:\n        - homeDir\n"))
 }
 
 func buildCrate(t *testing.T, manifest, main, config string) string {
@@ -186,13 +240,13 @@ func buildCrate(t *testing.T, manifest, main, config string) string {
 		"src/config.rs": config,
 	})
 
-	target := filepath.Join(root, "target")
-	env := []string{"CARGO_TARGET_DIR=" + target}
+	cargotest.ShareLibraries(t, root, "clippy")
+	run(t, root, nil, "cargo", "clippy", "--all-targets", "--", "-D", "warnings")
 
-	run(t, root, env, "cargo", "clippy", "--all-targets", "--", "-D", "warnings")
-	run(t, root, env, "cargo", "build")
+	cargotest.ShareLibraries(t, root, "build")
+	run(t, root, nil, "cargo", "build")
 
-	return filepath.Join(target, "debug", "demo")
+	return filepath.Join(root, "target", "debug", "demo")
 }
 
 type demoRun struct {
@@ -253,6 +307,8 @@ func (r demoRun) check(t *testing.T, bin string) {
 }
 
 func TestTheRustLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
+	t.Parallel()
+
 	bin := buildDemo(t)
 
 	for _, run := range []demoRun{
@@ -265,20 +321,20 @@ func TestTheRustLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 		},
 		{
 			name: "a file entry wins over the default",
-			file: "count: 7\ngreeting: 1.10\nlabels: { a: 0444 }\noutput: json\nstateDir: /srv\ntags: [no]\ntimeout: 2m\ntoken: t\nverbose: true\n",
+			file: "count: 7\ngreeting: 1.10\nlabels:\n  a: 0444\noutput: json\nstateDir: /srv\ntags:\n  - no\ntimeout: 2m\ntoken: t\nverbose: true\n",
 			stdout: []string{
 				`"count":7,"greeting":"1.10"`, `"labels":{"a":"0444"},"output":"json","stateDir":"/srv","tags":["no"],"timeout":120000,"token":"t","verbose":true`,
 			},
 		},
 		{
 			name:   "an environment variable wins over the file",
-			file:   "count: 7\ngreeting: file\nlabels: { a: file }\noutput: json\ntags: [file]\n",
+			file:   "count: 7\ngreeting: file\nlabels:\n  a: file\noutput: json\ntags:\n  - file\n",
 			env:    []string{"DEMO_COUNT=8", "DEMO_GREETING=env", "DEMO_LABELS=b=env,c=x=y", "DEMO_OUTPUT=yaml", "DEMO_TAGS=env,more"},
 			stdout: []string{`"count":8,"greeting":"env"`, `"labels":{"b":"env","c":"x=y"},"output":"yaml"`, `"tags":["env","more"]`},
 		},
 		{
 			name: "a flag wins over the environment variable",
-			file: "count: 7\ngreeting: file\nlabels: { a: file }\noutput: json\ntags: [file]\n",
+			file: "count: 7\ngreeting: file\nlabels:\n  a: file\noutput: json\ntags:\n  - file\n",
 			env:  []string{"DEMO_COUNT=8", "DEMO_GREETING=env", "DEMO_LABELS=b=env", "DEMO_OUTPUT=json", "DEMO_TAGS=env"},
 			args: []string{
 				"--count", "9", "--greeting=flag", "--labels", "c=flag", "--labels=d=flag", "--output", "expressionset",
@@ -344,8 +400,8 @@ func TestTheRustLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 		},
 		{
 			name:   "a list where a text belongs is refused",
-			file:   "greeting: [a]\n",
-			stderr: `reading config file "@file": line 1 column 11: expected string scalar`,
+			file:   "greeting:\n  - a\n",
+			stderr: `reading config file "@file": line 2 column 3: expected string scalar`,
 		},
 		{
 			name:   "a wrong number in the file is refused even when a flag wins",
@@ -442,13 +498,23 @@ func TestTheRustLoaderReadsEveryKindOfKeyFromEverySource(t *testing.T) {
 
 func TestTheRustLoaderRefusesAnEmptySecretOnlyWhileTheKeyIsNeeded(t *testing.T) {
 	const spec = `
-always: { type: string, x-secret: true }
-note: { type: string }
-store: { type: string, default: memory }
-waiting: { type: string, x-secret: true, x-required-when: { key: store, equals: vault } }
+always:
+  type: string
+  x-secret: true
+note:
+  type: string
+store:
+  type: string
+  default: memory
+waiting:
+  type: string
+  x-secret: true
+  x-required-when:
+    key: store
+    equals: vault
 `
 
-	bin := buildCrate(t, emptyManifest, emptyMain, emitted(t, configgen.LangRust, specOf(spec)+"      required: [always]\n"))
+	bin := buildCrate(t, emptyManifest, emptyMain, emitted(t, configgen.LangRust, specOf(spec)+"      required:\n        - always\n"))
 
 	for _, run := range []demoRun{
 		{name: "a missing secret", stderr: "resolving always"},

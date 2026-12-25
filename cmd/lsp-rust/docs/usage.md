@@ -75,9 +75,11 @@ whole document. The method of an action answers one place with the fields `path`
 | `checkOnSave` | after a file opens or gets saved. The check runs in the background, so a slow check never stops the editor | the same list as for `check` |
 | `names` | when the server needs names that no file of the project defines | a list with the fields `set`, `name`, `path`, `line`, `column` and `endColumn` |
 
-Every method takes a document with the fields `path` and `text`. A line and a
-column start at 1, and a column counts characters. `endColumn` is the first
-column after the marked word.
+Every method takes a document with the fields `path` and `text`. The `path` of a
+document is absolute, and the `path` in each answer must be absolute as well,
+because the editor cannot open a relative path. A line and a column start at 1,
+and a column counts characters. `endColumn` is the first column after the marked
+word.
 
 The program declares the types in `controllers.yaml` under any name, and the
 driver converts them. When a type lacks a field, the refusal of the generator

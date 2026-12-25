@@ -17,6 +17,7 @@ package cellreads_test
 import (
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -151,6 +152,27 @@ func TestEveryFileThatChangesTheOutputOfAGeneratorIsInItsList(t *testing.T) {
 	}
 }
 
+func TestAMissingFileIsReplacedByTheNearestDirectoryThatExists(t *testing.T) {
+	const cell = "driver/tray"
+
+	root := t.TempDir()
+	programtest.Write(t, root, "Cargo.toml", "")
+	programtest.Write(t, root, "controllers.yaml", "")
+	programtest.Write(t, root, "src/"+cell+"/mod.rs", "")
+
+	reads, err := cellreads.OfRoot(root, []string{cell})
+	if want := []string{"Cargo.toml", "controllers.yaml", "src", "src/" + cell}; err != nil || !slices.Equal(reads, want) {
+		t.Errorf("got %q and %v, want %q", reads, err, want)
+	}
+
+	programtest.Write(t, root, "src/util/words.rs", "")
+
+	reads, err = cellreads.OfRoot(root, []string{cell})
+	if err != nil || !slices.Contains(reads, "src/util") {
+		t.Errorf("a new file in src/util builds nothing, the list holds %q: %v", reads, err)
+	}
+}
+
 func TestTheListHoldsOnlyFilesThatExistRelativeToTheCell(t *testing.T) {
 	for name, g := range generators() {
 		t.Run(name, func(t *testing.T) {
@@ -167,7 +189,9 @@ func TestTheListHoldsOnlyFilesThatExistRelativeToTheCell(t *testing.T) {
 					t.Errorf("%s is absolute", file)
 				}
 
-				programtest.Read(t, directory, file)
+				if _, err := os.Stat(filepath.Join(directory, file)); err != nil {
+					t.Error(err)
+				}
 			}
 
 			if !slices.ContainsFunc(reads, func(file string) bool { return strings.HasSuffix(file, "controllers.yaml") }) {

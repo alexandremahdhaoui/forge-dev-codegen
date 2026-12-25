@@ -123,7 +123,7 @@ func (s *Spec) Functions(tool string) (portkinds.CommandPorts, error) {
 		return portkinds.CommandPorts{}, fmt.Errorf("loading the port kinds: %w", err)
 	}
 
-	cell := portkinds.CommandCell{Tool: tool, Parameters: s.Settings.OfPorts()}
+	cell := portkinds.CommandCell{Tool: tool, Parameters: s.settingsForPorts()}
 	for _, c := range s.Controllers {
 		cell.Commands = append(cell.Commands, portkinds.Command{Name: c.Name, Ports: c.Functions})
 	}
@@ -156,7 +156,7 @@ func (s *Spec) readControllers(d document) error {
 	schemas := s.schemas()
 
 	for _, name := range slices.Sorted(maps.Keys(declared)) {
-		port, err := kinds.Resolve(language, declared[name], s.Settings.OfPorts(), schemas)
+		port, err := kinds.Resolve(language, declared[name], s.settingsForPorts(), schemas)
 		if err != nil {
 			return err
 		}
@@ -193,7 +193,7 @@ func (s *Spec) controllerOf(name string, raw json.RawMessage, kinds portkinds.Ta
 		}
 	}
 
-	use, err := kinds.UseOf(language, c.Functions, s.Settings.OfPorts())
+	use, err := kinds.UseOf(language, c.Functions, s.settingsForPorts())
 	if err != nil {
 		return Controller{}, err
 	}

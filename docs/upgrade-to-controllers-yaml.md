@@ -1,0 +1,72 @@
+# Upgrade a Rust program to controllers.yaml
+
+A Rust program needs a new file and new directories before the current generators accept the program. The old layout described the program inside the API document, and each cell held its own controllers. The new layout describes the program once in `controllers.yaml`, and the generators contain no code for the old layout. Follow the steps below for each program.
+
+## Steps
+
+1. Write `controllers.yaml` beside `Cargo.toml`. The guide of `hexagonal-rust` explains each key.
+2. Remove the `x-` keys of the program from the API document.
+3. Move each cell to its new directory and change its `forge-dev.yaml`.
+4. Move the code of each controller to `src/controller` and use the types of `controllers.yaml`.
+5. Add the features of the layers to `Cargo.toml`. The guide of `layer-check` shows the block.
+6. Change the steps and the stages in `forge.yaml`.
+7. Delete the old directories and run `forge build` and `forge test-all`.
+
+## Directories
+
+| Old place | New place |
+|---|---|
+| `src/rest`, `src/grpc`, `src/udp`, `src/tui` and `src/cli` | the same name below `src/driver` |
+| a cell for a client, such as `src/identity_client` | `src/adapter/identity_client` |
+| the client half of a cell with `side: both` | a second cell, such as `src/adapter/greeter_client` |
+| `src/rest/controller/note_controller.rs` | `src/controller/note_controller.rs` |
+| a file that `layout.helpers` listed | `src/util` for a pure function, or a controller for a product rule |
+| `vectors/forge-dev.yaml` | `tests/forge-dev.yaml` |
+
+`goldenpath-lint` refuses every old place and names the new place.
+
+## Keys that moved
+
+| Old key | New key |
+|---|---|
+| `x-controller` in the API document | `layout.calls` in the `forge-dev.yaml` of the driver |
+| `x-ports` in the API document | `ports` of the controller |
+| `x-store` in the API document | an entry of `stores` |
+| `x-stream` in the API document | `stream` of the method |
+| `x-secret` in the API document | `x-secret: true` on the field of a type |
+| `layout.cells` with the entry `rest` | the entry `driver/rest` |
+| `layout.side` | the directory decides, `src/driver` is a server and `src/adapter` is a client |
+| `layout.helpers` | the generator reads the files of `src/util` |
+| `layout.ports.TicketVerifier` | the block `login` |
+| `layout.gate` of a UDP cell | a port of the kind `verifyToken` |
+| `layout.push` of a UDP cell | `stream` of the method |
+| `openapi`, `proto` and `layout` of the vectors | the generator reads the drivers |
+
+`x-auth` stays in the API document, and the method carries `subject: true`.
+
+A path in `specPath` starts one directory deeper than before.
+
+## Code of a controller
+
+A controller receives and answers the types of `controllers.yaml`. The driver converts between these types and the messages of the API document. The generator refuses a difference that no mapping in `layout.calls` explains.
+
+The program has one error type with the name `ControllerError`. The generator writes one function for each entry of `errors`, for example `ControllerError::note_is_unknown()`.
+
+A UDP controller never sees a network address. The controller answers a type or gives a stream, and the driver sends the messages.
+
+## Behavior that changed
+
+- A REST driver never repeats a sent value in its answer. The answer to a wrong body has the type `validation` and names the place of the first wrong value.
+- A SQLite file of a store and its journal files have the mode 0600 on Unix. The program changes the mode of an existing file at the start. The start fails when the file belongs to another user and has another mode. A directory and a file that is no SQLite database keep their mode, and the program refuses them.
+- The path of a SQLite file is a plain path or `:memory:`. The program refuses a URI.
+- The program creates an index for each page lookup of a store at the next start.
+- `testenv-sqlite` reads the stores from `controllers.yaml` and exports a variable such as `STORE_GREETING_PATH`.
+- A program with a secret never prints a wrong command, a wrong argument or a wrong name of an adapter. An address that the program cannot read stays hidden in every program.
+- A driver may not call a function that reads or changes files, that starts a program or that creates a random value. A controller does this work through a port, for example a port of the kind `createUuid`.
+- An entry of `ports` in `wiring.yaml` chooses between adapters. The generator refuses an entry for a port with only one adapter and an entry for a port that no controller uses.
+- A second YAML document after `---` in one file is refused.
+- Some configuration keys have a new name, because an adapter takes the name of its store or its port. Compare `zz_generated_config_spec.yaml` before and after the upgrade.
+
+## Checks
+
+`forge-lint` refuses a Rust crate without a stage for `goldenpath-lint` and a stage for `layer-check`. Each cell needs its own step with `forge://forge-dev`, and the step of the root comes after the steps of the cells.

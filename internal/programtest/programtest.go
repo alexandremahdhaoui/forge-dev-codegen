@@ -25,6 +25,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
@@ -37,6 +38,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/tuirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorsrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yamltest"
 )
 
 const testsDirectory = "tests"
@@ -122,6 +124,12 @@ func Change(t *testing.T, root, file, old, replacement string) {
 	}
 
 	Write(t, root, file, strings.Replace(content, old, replacement, 1))
+}
+
+func Set(t *testing.T, root, file, path, value string) {
+	t.Helper()
+
+	Write(t, root, file, yamltest.ChangeAt(t, Read(t, root, file), strings.Fields(path), value))
 }
 
 func readCell(t *testing.T, root, directory string) cell {
@@ -296,9 +304,10 @@ func GenerateVectors(t *testing.T, root string) (map[string]string, error) {
 	return map[string]string{filepath.Join(testsDirectory, file.Path): file.Content}, err
 }
 
-func CheckLayers(t *testing.T, root, targetDir string) {
+func CheckLayers(t *testing.T, root string) {
 	t.Helper()
-	t.Setenv("CARGO_TARGET_DIR", targetDir)
+
+	cargotest.ShareLibraries(t, root, "layer-check")
 
 	failures, err := layercheck.Check(context.Background(), root)
 	if err != nil {
@@ -319,8 +328,23 @@ func CheckLayers(t *testing.T, root, targetDir string) {
 	}
 }
 
+func SameWithoutTheLicense(generated, committed string) bool {
+	return withoutTheLicense(generated) == withoutTheLicense(committed)
+}
+
+func withoutTheLicense(text string) string {
+	mark, body, _ := strings.Cut(text, "\n")
+	if _, below, licensed := strings.Cut(body, " limitations under the License.\n"); licensed {
+		body = below
+	}
+
+	return mark + "\n" + strings.TrimLeft(body, "\n")
+}
+
 func Cargo(t *testing.T, root, targetDir string, arguments ...string) (string, error) {
 	t.Helper()
+
+	cargotest.ShareLibraries(t, root, arguments[0])
 
 	command := exec.Command("cargo", arguments...)
 	command.Dir = root

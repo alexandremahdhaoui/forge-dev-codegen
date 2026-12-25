@@ -1,3 +1,17 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package configgen
 
 import (
@@ -698,6 +712,9 @@ impl {{pascal .Name}}Config {
 {{- else}}
 {{- with .RequiredWhen}}
             None if {{holds $root.Binary .}} => return Err(ConfigError::MissingRequired({{quote (printf "%s when %s is %s: set it with %s" $.Key.Name .Key .Equals (sources $.Key))}}.to_string())),
+{{- end}}
+{{- range .Lacks}}
+            None if raw_{{snake .Name}}.is_empty() => return Err(ConfigError::MissingRequired({{quote (printf "%s: its default needs %s, set %s with %s, or set %s with %s" $.Key.Name .Name $.Key.Name (sources $.Key) .Name (sources .))}}.to_string())),
 {{- end}}
             None => {{default .}},
 {{- end}}

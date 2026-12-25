@@ -13,7 +13,8 @@ test:
       - engine: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/testenv-sqlite
         spec:
           specPath: controllers.yaml
-          stores: [GreetingStore]
+          stores:
+            - GreetingStore
           seed: .forge/spec-cache/testdata/cases.json
           keep: false
 ```

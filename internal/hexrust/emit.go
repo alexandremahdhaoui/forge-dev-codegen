@@ -261,6 +261,10 @@ func generate(opts Options, wiring Wiring) ([]File, error) {
 		return nil, err
 	}
 
+	if err := portkinds.CheckCratesOf(opts.SrcDir, "main", p.cratesOfMain()); err != nil {
+		return nil, err
+	}
+
 	if err := w.addRoot(p, cells); err != nil {
 		return nil, err
 	}

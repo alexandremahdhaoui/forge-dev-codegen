@@ -17,9 +17,11 @@ package hexrust
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -41,6 +43,14 @@ func ParseWiring(doc []byte) (Wiring, error) {
 	var w Wiring
 
 	if err := yaml.UnmarshalStrict(doc, &w); err != nil {
+		if _, key, unknown := strings.Cut(err.Error(), "unknown field "); unknown {
+			return Wiring{}, fmt.Errorf("reading the wiring: unknown key %s, the keys are binary, drivers and ports, an entry of ports has the key default, and an entry of drivers has the key enabled", key)
+		}
+
+		return Wiring{}, fmt.Errorf("reading the wiring: %w", err)
+	}
+
+	if err := configgen.RefuseASecondDocument(doc); err != nil {
 		return Wiring{}, fmt.Errorf("reading the wiring: %w", err)
 	}
 

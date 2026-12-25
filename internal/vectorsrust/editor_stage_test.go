@@ -120,7 +120,7 @@ func TestAWrongStepOfTheEditorFailsItsCaseWithTheReason(t *testing.T) {
 	d := copyOfTheDemo(t, "lsp-rust")
 
 	t.Run("every step of the demo passes", func(t *testing.T) {
-		if out, code := start(t, d.stage()); code != 0 || !strings.HasSuffix(out, " cases, 0 failed\n") {
+		if out, code := d.stage(t); code != 0 || !strings.HasSuffix(out, " cases, 0 failed\n") {
 			t.Fatalf("the stage gives the exit code %d\n%s", code, out)
 		}
 	})
@@ -141,7 +141,7 @@ func TestAWrongStepOfTheEditorFailsItsCaseWithTheReason(t *testing.T) {
 
         Ok(places_of("caviar"`)
 
-	out, code := start(t, d.stage())
+	out, code := d.stage(t)
 	if code != 1 || !strings.HasSuffix(out, "13 cases, 11 failed\n") {
 		t.Fatalf("the stage gives the exit code %d", code)
 	}

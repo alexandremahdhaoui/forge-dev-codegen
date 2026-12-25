@@ -46,14 +46,16 @@ impl MenuController for MenuControllerImpl {
             .collect())
     }
 
-    fn guests(&self, _input: Document) -> Result<Vec<Name>, ControllerError> {
+    fn guests(&self, input: Document) -> Result<Vec<Name>, ControllerError> {
+        let (project, _) = input.path.rsplit_once("/weeks/").unwrap_or_default();
+
         Ok((1..)
             .zip(self.list_guests()?)
             .map(|(line, guest)| Name {
                 set: "guest".to_string(),
                 end_column: 1 + length_of(&guest.name),
                 name: guest.name,
-                path: GUESTS.to_string(),
+                path: format!("{project}/{GUESTS}"),
                 line,
                 column: 1,
             })

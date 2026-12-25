@@ -66,6 +66,11 @@ func TestAWrongSpecIsRefusedByName(t *testing.T) {
 		check = "      checkOnSave: Menu.checkPrices\n"
 		match = "      match: Menu.isCopy\n"
 		open  = "      openSource:\n        description: Open the source file\n        calls: Menu.sourceOfCopy\n"
+
+		ports  = "controllers:\n  Menu:\n    ports:\n      - kind: readFile\n        spec:\n          directory: menuDir\n"
+		prices = "    methods:\n      checkPrices:\n        input: Document\n"
+		writes = "      - kind: writeFile\n        spec:\n          directory: menuDir\n"
+		login  = "login:\n  adapters:\n    - secret\n"
 	)
 
 	checkRefusals(t, map[string]change{
@@ -103,6 +108,8 @@ func TestAWrongSpecIsRefusedByName(t *testing.T) {
 		"a question with a list as answer":    {document, "match: Menu.isCopy", "match: Menu.guests", "documents.copy.calls.match: Menu.guests answers list of Name, and the event needs the answer boolean"},
 		"a check with a boolean as answer":    {document, "check: Menu.warnInCopy", "check: Menu.isCopy", "documents.copy.calls.check: Menu.isCopy answers boolean, and the event needs the answer list of Finding"},
 		"a method without an input":           {document, "Menu.checkPrices", "Menu.listGuests", "Menu.listGuests takes no input, and the event hands over a document with path and text"},
+		"a method that changes something":     {callsFile, ports + prices + "        answer:\n          list: Finding\n", ports + writes + prices + "        changes: true\n", "documents.menu.calls.checkOnSave: Menu.checkPrices changes something, and only a command can show the changes and ask"},
+		"a method that needs a subject":       {callsFile, ports + prices, login + ports + prices + "        subject: true\n", "documents.menu.calls.checkOnSave: Menu.checkPrices needs a subject, and an editor carries no ticket"},
 		"a finding without its line and rule": {callsFile, "    line: integer\n    column: integer\n    endColumn: integer\n    rule: string\n", "    column: integer\n    endColumn: integer\n", "add these lines below types in controllers.yaml:\n  Finding:\n    line: integer\n    rule: string"},
 		"a document without its text":         {callsFile, "    path: string\n    text: string\n", "    path: string\n", "add these lines below types in controllers.yaml:\n  Document:\n    text: string"},
 		"a line that is a text":               {callsFile, "    line: integer\n", "    line: string\n", "in controllers.yaml it is string"},

@@ -68,7 +68,7 @@ func TestASkillThatNamesOnlyThingsThatExistPasses(t *testing.T) {
 		"The key `layout.cells` lists `driver/rest`. A person writes `src/controller/friend_controller.rs` and `src/adapter/<name>/read.rs`.\n" +
 		"The feature `layer-types` stands before `is_blocked`, `mockall::automock` and `Arc<dyn Port + Send + Sync>`.\n" +
 		"The finding `rust-driver-uses-driver` names a driver. See `forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/rest-rust`.\n" +
-		"```yaml\n# controllers.yaml\ntypes:\n  Name: { text: string }\ncontrollers:\n  Greeting:\n    methods:\n      greet: { input: Name, answer: Name }\n```\n" +
+		"```yaml\n# controllers.yaml\ntypes:\n  Name:\n    text: string\ncontrollers:\n  Greeting:\n    methods:\n      greet:\n        input: Name\n        answer: Name\n```\n" +
 		"```rust\nlet unknownName = 1;\n```\n"
 
 	if findings := check(t, text, "test-all"); len(findings) != 0 {

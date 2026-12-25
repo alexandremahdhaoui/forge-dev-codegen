@@ -13,7 +13,9 @@ test:
   - name: skills
     runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/skill-lint
     spec:
-      namesOfOtherRepositories: [forge-dev, generic-builder]
+      namesOfOtherRepositories:
+        - forge-dev
+        - generic-builder
 ```
 
 The engine reads each file `skills/NAME/SKILL.md`. The engine carries the code of its own version of forge-dev-codegen, so the names come from the code and not from a second list.

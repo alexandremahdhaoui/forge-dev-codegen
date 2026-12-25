@@ -81,6 +81,9 @@ func toolWith(t *testing.T, edits ...edit) string {
 		}
 
 		text := string(content)
+		if _, withoutTheLicense, licensed := strings.Cut(text, "\n# limitations under the License.\n\n"); licensed {
+			text = withoutTheLicense
+		}
 
 		for _, e := range edits {
 			if e.file != file {
@@ -223,18 +226,18 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 		},
 		"an error": {
 			[]edit{{cases, refusesNoText, ""}},
-			program + ":70:3", "no case proves the error memoHasNoText\n",
+			program + ":65:3", "no case proves the error memoHasNoText\n",
 		},
 		"a change": {
 			[]edit{{program, writes, writes + writesAtHome}},
-			program + ":65:9", "no case proves the change writeFile in homeDir of the command write\n",
+			program + ":60:9", "no case proves the change writeFile in homeDir of the command write\n",
 		},
 		"a change that only the content of a file names": {
 			[]edit{
 				{program, writes, writes + writesAtHome},
 				{cases, "  + buy bread", "  + create {homeDir}/"},
 			},
-			program + ":65:9", "no case proves the change writeFile in homeDir of the command write\n",
+			program + ":60:9", "no case proves the change writeFile in homeDir of the command write\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -264,7 +267,7 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 
 			t.Logf("%s: %s", gap.Path, gap.Message)
 
-			first := strings.SplitN(string(read(t, filepath.Join(demoTool, cases))), "\n", 2)[0]
+			first := strings.SplitN(string(read(t, filepath.Join(toolWith(t), cases))), "\n", 2)[0]
 			with := func(example string) string {
 				return toolWith(t, append(slices.Clone(test.edits), edit{cases, first + "\n", example + first + "\n"})...)
 			}
@@ -312,11 +315,13 @@ func TestTheExampleNamesTheServerTheModesAndACommandThatReallyRefuses(t *testing
 			"value loud of the parameter mood of the command show", "show_reads_mood_loud:\n  run:\n    - \"show\"\n    - \"<REPLACE text>\"\n    - \"loud\"\n",
 		},
 		"a managed file": {
-			[]edit{{program, writes, managed}}, "change writeManagedFile in homeDir",
+			[]edit{{program, writes, managed}},
+			"change writeManagedFile in homeDir",
 			"    files:\n      homeDir/<REPLACE name of a file>: \"<REPLACE text of the file>\\n\"\n    modes:\n      homeDir/<REPLACE name of a file>: \"<REPLACE mode of the file, or remove modes when it is 644>\"\n",
 		},
 		"a managed file that goes away": {
-			[]edit{{program, writes, removes}}, "change removeManagedFile in homeDir",
+			[]edit{{program, writes, removes}},
+			"change removeManagedFile in homeDir",
 			"  after: <REPLACE the case that writes the file>\n  run:\n    - \"write\"\n    - \"--api-token=<REPLACE text with at least 8 characters>\"\n    - \"--text=<REPLACE text>\"\n    - \"--force\"\n  expect:\n    stdout: \"remove managed {homeDir}/<REPLACE the rest of the list>\\nDone\\n\"\n    files:\n      homeDir/<REPLACE name of a file>:\n",
 		},
 		"an error of the command show": {
@@ -326,7 +331,8 @@ func TestTheExampleNamesTheServerTheModesAndACommandThatReallyRefuses(t *testing
 			[]edit{{cases, noText, refuses}}, "error memoHasNoText", "write_refuses_memo_has_no_text:\n  run:\n    - \"write\"\n    - ",
 		},
 		"an error that no controller returns": {
-			[]edit{{cases, unknownTitle, refuses}, {shower, "ControllerError::memo_is_unknown(", "other("}}, "error memoIsUnknown",
+			[]edit{{cases, unknownTitle, refuses}, {shower, "ControllerError::memo_is_unknown(", "other("}},
+			"error memoIsUnknown",
 			"    No controller names ControllerError::memo_is_unknown, so no command refuses with this error yet.\n",
 		},
 	} {
@@ -363,7 +369,7 @@ func TestAToolWithoutCasesHasOneFindingForEverythingThatItDeclares(t *testing.T)
 		t.Fatalf("removing the cases: %v", err)
 	}
 
-	const commandsParametersValuesErrorsAndChanges = 3 + 8 + 2 + 2 + 1
+	const commandsParametersValuesErrorsAndChanges = 3 + 7 + 2 + 2 + 1
 
 	if findings := gapsOf(t, root); len(findings) != commandsParametersValuesErrorsAndChanges {
 		t.Fatalf("got %d findings, want %d\n%+v", len(findings), commandsParametersValuesErrorsAndChanges, findings)

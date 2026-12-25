@@ -110,7 +110,7 @@ func Bind(calls map[string]json.RawMessage, what string, surface []string, progr
 
 	for _, name := range surface {
 		if _, known := bound[name]; !known {
-			return nil, nil, fmt.Errorf("the %s %s has no entry in calls, name the method that answers it, such as %s: { method: Controller.method }", what, name, name)
+			return nil, nil, fmt.Errorf("the %s %s has no entry in calls, write method: Controller.method below %s to name the method that answers it", what, name, name)
 		}
 	}
 

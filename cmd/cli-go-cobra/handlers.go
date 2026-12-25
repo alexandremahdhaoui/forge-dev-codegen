@@ -74,6 +74,7 @@ func NewHandlers() Handlers {
 
 			return &GenerateOutput{
 				Files: []GeneratedFile{{Path: "zz_generated.cli.go", Content: string(formatted)}},
+				Reads: []string{},
 			}, nil
 		},
 	}

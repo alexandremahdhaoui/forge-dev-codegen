@@ -22,6 +22,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -54,6 +55,10 @@ func parseVectors(text []byte) ([]vector, error) {
 	raw, err := yaml.YAMLToJSONStrict(text)
 	if err != nil {
 		return nil, fmt.Errorf("parsing the vectors: %w", err)
+	}
+
+	if err := configgen.RefuseASecondDocument(text); err != nil {
+		return nil, fmt.Errorf("reading the vectors: %w", err)
 	}
 
 	var d document

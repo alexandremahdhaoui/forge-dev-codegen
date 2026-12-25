@@ -1,3 +1,17 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package portkinds
 
 import (
@@ -15,6 +29,9 @@ func TestEachFunctionThatAKindOwnsNamesThatKind(t *testing.T) {
 	for function, want := range map[string][]string{
 		"std::time::SystemTime::now": {"readClock"},
 		"std::time::Instant::now":    {"readClock"},
+		"uuid::Uuid::new_v4":         {"createUuid"},
+		"uuid::Uuid::now_v7":         {"createUuid", "readClock"},
+		"rand::random":               {"createUuid"},
 		"std::fs::read":              {"readFile"},
 		"std::fs::rename":            {"writeFile", "writeManagedFile"},
 		"std::fs::remove_file":       {"removeManagedFile"},
@@ -38,9 +55,9 @@ func TestEveryKindOfACommandOwnsTheFunctionsThatOnlyItsPortMayCall(t *testing.T)
 
 func TestAnOwnedFunctionThatIsNoFullPathOrIsListedTwiceIsRefusedByName(t *testing.T) {
 	for _, tc := range []struct{ name, owns, want string }{
-		{"a name without its crate", "owns: [now]", `owns names "now", a name is a full path such as std::fs::write`},
-		{"a path with a call", `owns: ["std::fs::write()"]`, `owns names "std::fs::write()", a name is a full path such as std::fs::write`},
-		{"a function listed twice", "owns: [std::fs::write, std::fs::write]", `owns names "std::fs::write" twice`},
+		{"a name without its crate", "owns:\n  - now", `owns names "now", a name is a full path such as std::fs::write`},
+		{"a path with a call", "owns:\n  - \"std::fs::write()\"", `owns names "std::fs::write()", a name is a full path such as std::fs::write`},
+		{"a function listed twice", "owns:\n  - std::fs::write\n  - std::fs::write", `owns names "std::fs::write" twice`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			files := kindkeys.FilesOf(t, embedded, "countUp")

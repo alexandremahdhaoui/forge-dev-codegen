@@ -77,8 +77,10 @@ func TestAnInputThatTheEngineCannotFillIsRefusedByName(t *testing.T) {
 		"no wiring":             {func(input *GenerateInput) { input.WiringSpec = "" }, "names no wiring file"},
 		"cells that is no list": {func(input *GenerateInput) { input.Layout["cells"] = "rest" }, "cells is a list of directories below src, such as driver/rest"},
 		"a port in the layout":  {func(input *GenerateInput) { input.Layout["ports"] = []interface{}{} }, `unknown key "ports", the only key is cells`},
-		"a helper in the layout": {func(input *GenerateInput) { input.Layout["helpers"] = []interface{}{"presence"} },
-			`unknown key "helpers", the only key is cells`},
+		"a helper in the layout": {
+			func(input *GenerateInput) { input.Layout["helpers"] = []interface{}{"presence"} },
+			`unknown key "helpers", the only key is cells`,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			input := inputOfTheProgram(t)

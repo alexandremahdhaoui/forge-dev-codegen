@@ -1,3 +1,17 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package drift_test
 
 import (
@@ -370,7 +384,7 @@ func TestCheckPutsTheArtifactStoreBackWhenTheBuildFails(t *testing.T) {
 }
 
 func TestCheckLeavesNoArtifactStoreWhereTheRepoHadNone(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "mkdir -p .forge && printf 'artifacts: [fresh]\\n' > .forge/artifact-store.yaml")
+	root := repoWithStubbedWorkspaceForge(t, "mkdir -p .forge && printf 'artifacts:\\n  - fresh\\n' > .forge/artifact-store.yaml")
 
 	store := filepath.Join(root, ".forge", "artifact-store.yaml")
 
@@ -433,7 +447,7 @@ func TestCheckRefusesAForgeYamlThatNamesNoArtifactStorePath(t *testing.T) {
 		t.Fatal("expected a forge.yaml with no artifactStorePath to be refused")
 	}
 
-	if !strings.Contains(err.Error(), "artifactStorePath is required") {
+	if !strings.Contains(err.Error(), `the key "artifactStorePath" is missing`) {
 		t.Fatalf("expected the key to be named, got %v", err)
 	}
 }
@@ -577,7 +591,7 @@ func TestCheckWrapsAFailureToTakeTheArtifactStoreLockAfterTheBuild(t *testing.T)
 
 func TestCheckWrapsAnArtifactStoreItCannotRemoveWhereTheRepoHadNone(t *testing.T) {
 	root := repoWithStubbedWorkspaceForge(t,
-		"mkdir -p .forge && printf 'artifacts: [fresh]\\n' > .forge/artifact-store.yaml && chmod 500 .forge")
+		"mkdir -p .forge && printf 'artifacts:\\n  - fresh\\n' > .forge/artifact-store.yaml && chmod 500 .forge")
 
 	remove(t, filepath.Join(root, ".forge", "artifact-store.yaml"))
 
@@ -630,7 +644,7 @@ func TestCheckWrapsAnArtifactStoreItCannotPutBackWithItsPath(t *testing.T) {
 }
 
 func TestCheckAnswersNothingWhenTheBuildOnlyRewritesTheArtifactStore(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "mkdir -p .forge && printf 'artifacts: [rebuilt]\\n' > .forge/artifact-store.yaml")
+	root := repoWithStubbedWorkspaceForge(t, "mkdir -p .forge && printf 'artifacts:\\n  - rebuilt\\n' > .forge/artifact-store.yaml")
 
 	findings := checkOK(t, root)
 
@@ -644,7 +658,7 @@ func TestCheckRefusesAnArtifactStoreCopyAnInterruptedRunLeftBehindAndNamesBothPa
 
 	store := filepath.Join(root, ".forge", "artifact-store.yaml")
 	aside := store + ".aside"
-	orphan := "artifacts: [saved by a run that died]\n"
+	orphan := "artifacts:\n  - saved by a run that died\n"
 
 	write(t, aside, orphan)
 
@@ -693,12 +707,12 @@ func TestCheckWrapsAnArtifactStoreCopyItCannotLookForWithItsPath(t *testing.T) {
 
 func TestTwoChecksOnOneRepositoryRunOneAtATimeAndLeaveTheArtifactStoreTheyFound(t *testing.T) {
 	root := repoWithStubbedWorkspaceForge(t, `mkdir .forge/building || { echo two builds at once >&2; exit 1; }
-printf 'artifacts: [rebuilt]\n' > .forge/artifact-store.yaml
+printf 'artifacts:\n  - rebuilt\n' > .forge/artifact-store.yaml
 sleep 1
 rmdir .forge/building`)
 
 	store := filepath.Join(root, ".forge", "artifact-store.yaml")
-	found := "artifacts: [found]\n"
+	found := "artifacts:\n  - found\n"
 
 	write(t, store, found)
 

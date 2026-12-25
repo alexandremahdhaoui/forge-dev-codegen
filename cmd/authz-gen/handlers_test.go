@@ -28,7 +28,8 @@ types:
   - name: character
     relations:
       - name: owner
-        subjects: [account]
+        subjects:
+          - account
 `
 
 func TestTheEngineFillsTheAuthzCellAndTheCombineCellOnly(t *testing.T) {

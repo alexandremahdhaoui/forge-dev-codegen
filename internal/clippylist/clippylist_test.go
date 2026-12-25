@@ -1,3 +1,17 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package clippylist
 
 import (
@@ -192,7 +206,8 @@ func TestTheFileNamesTheKindThatDoesTheWorkOfAForbiddenFunction(t *testing.T) {
 		`  { path = "std::time::SystemTime::now", allow-invalid = true, reason = "a port of the kind readClock does this" },` + "\n",
 		`  { path = "std::fs::write", allow-invalid = true, reason = "a port of the kind writeFile or writeManagedFile does this" },` + "\n",
 		`  { path = "std::fs::read_dir", allow-invalid = true, reason = "only an adapter does this" },` + "\n",
-		"disallowed-types = [\n" + `  { path = "reqwest::Client", `,
+		`  { path = "uuid::Uuid::new_v4", allow-invalid = true, reason = "a port of the kind createUuid does this" },` + "\n",
+		"disallowed-types = [\n" + `  { path = "aws_lc_rs::rand::SystemRandom", `,
 		"disallowed-macros = [\n" + `  { path = "std::dbg", `,
 	} {
 		if !strings.Contains(content, want) {
@@ -203,7 +218,7 @@ func TestTheFileNamesTheKindThatDoesTheWorkOfAForbiddenFunction(t *testing.T) {
 
 func TestAFunctionOfAKindLeavesTheBaseListOrIsRefused(t *testing.T) {
 	files := fstest.MapFS{}
-	files["base.yaml"] = &fstest.MapFile{Data: []byte("owns: [std::fs::write]\n")}
+	files["base.yaml"] = &fstest.MapFile{Data: []byte("owns:\n  - std::fs::write\n")}
 
 	_, err := entriesOf(files["base.yaml"].Data, map[string][]string{"std::fs::write": {"writeManagedFile"}})
 
@@ -228,7 +243,7 @@ func TestAFunctionOfTwoKindsNamesBothKinds(t *testing.T) {
 func TestAnUnknownKeyAndAWrongNameInTheBaseListAreRefused(t *testing.T) {
 	for source, want := range map[string]string{
 		"owns: []\nskips: []\n": `unknown field "skips"`,
-		"owns: [write]\n":       `owns names "write", a name is a full path such as std::fs::write`,
+		"owns:\n  - write\n":    `owns names "write", a name is a full path such as std::fs::write`,
 	} {
 		if _, err := entriesOf([]byte(source), nil); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want a refusal carrying %q, got %v", want, err)

@@ -43,15 +43,19 @@ A forbidden use does not compile, because the layer that it names is absent. The
 
 ## Calls that reach outside
 
-A port kind such as `readFile` owns the functions that read a file, for example `std::fs::read`. A sixth run uses clippy and refuses these functions in three places.
+A port kind such as `readFile` owns the functions that read a file, for example `std::fs::read`. A driver changes no file, starts no program, reads no clock and creates no random value. Such a call goes through a port of a controller, so a command can show every change before it asks the user. A sixth run uses clippy and refuses these functions in three places.
 
 | Place | Refused |
 |---|---|
-| `src/driver` | every function that a port kind owns |
+| `src/driver` | every function that a port kind owns, and every other function that reads or changes files, such as `std::fs::remove_dir_all` |
 | a hand written file in `src/adapter` | every function that a port kind owns |
 | `src/util` | every function of the list in `zz_generated_clippy.toml` |
 
-The message names the port kind to declare in `controllers.yaml`. An `allow` line in the code does not hide the call. A crate with an adapter for Windows gets the same run for the target `x86_64-pc-windows-gnu`, because the normal run leaves the code of this adapter out.
+The message names the port kind to declare in `controllers.yaml`. An `allow` line in the code does not hide the call. A driver may still use sockets, the terminal and a pause such as `tokio::time::sleep`. Test code may call every function. A crate with an adapter for Windows gets the same run for the target `x86_64-pc-windows-gnu`, because the normal run leaves the code of this adapter out.
+
+## Files that the compiler loads
+
+The compiler writes a list of every file that a run loads, for example through `include!`, `#[path]` or a macro with another name. The check reads this list after each run. The engine goldenpath-lint already reads every `.rs` file below `src`, so the check reads every other loaded file. A file with a `cfg` attribute and a file with a path that starts with `crate::` or `super::` are refused by name, because such a file hides code of a layer. A help text, an SQL file or a picture stays allowed.
 
 ## Limits
 
@@ -64,7 +68,7 @@ The check stops mistakes. The check does not stop a person who changes the check
 
 A test inside a layer follows the same rule. The test of a controller uses mocks of the ports and never a driver, an adapter or `tokio`.
 
-A lint such as `dead_code` or `unused_imports` never fails the check, also when the crate denies the lint. A part of a crate leaves code unused that the complete crate uses, so a lint has no meaning there. The clippy stage of the repo reports these lints for the complete crate.
+Apart from the refused functions of the sixth run, a lint such as `dead_code` or `unused_imports` never fails the check, also when the crate denies the lint. A part of a crate leaves code unused that the complete crate uses, so a lint has no meaning there. The clippy stage of the repo reports these lints for the complete crate.
 
 ## Speed
 

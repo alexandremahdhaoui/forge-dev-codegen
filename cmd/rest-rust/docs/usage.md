@@ -28,8 +28,14 @@ openapi:
   specPath: ../../../api/hello.v1.yaml
 layout:
   calls:
-    createGreeting: { method: Greeting.create }
-    findGreeting: { method: Greeting.find, request: { id: greetingId }, reply: { id: greetingId } }
+    createGreeting:
+      method: Greeting.create
+    findGreeting:
+      method: Greeting.find
+      request:
+        id: greetingId
+      reply:
+        id: greetingId
 ```
 
 `calls` names the controller method that answers each operation of the document.
@@ -197,15 +203,15 @@ runs no check for the text. The generated client checks no bound.
 
 ## Null and absent
 
-A property allows null with `type: [string, "null"]` or with `nullable: true`. The
+A property allows null when its `type` lists `string` and `"null"`, or with `nullable: true`. The
 driver keeps null apart from an absent property.
 
 | Property in the document | Field in controllers.yaml | Rust type |
 |---|---|---|
 | required | `string` | `String` |
-| required, allows null | `{ optional: string }` | `Option<String>` |
-| optional | `{ optional: string }` | `Option<String>` |
-| optional, allows null | `{ optional: { optional: string } }` | `Option<Option<String>>` |
+| required, allows null | `optional` with `string` below | `Option<String>` |
+| optional | `optional` with `string` below | `Option<String>` |
+| optional, allows null | `optional` with a second `optional` below, and `string` below the second one | `Option<Option<String>>` |
 
 An absent required property is refused. For the last row, `None` is an absent
 property and `Some(None)` is null. An optional property that does not allow null

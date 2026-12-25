@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -193,7 +194,15 @@ func (p *Parameters) Keys(tool string) ([]configgen.Key, error) {
 	return binary.Config, nil
 }
 
-func (p *Parameters) OfPorts() []portkinds.Parameter {
+func (s *Spec) settingsForPorts() []portkinds.Parameter {
+	offered := s.SettingsOf("program", nil)
+	delete(offered.Properties, cellmanifest.ConfigFile)
+	delete(offered.Properties, StateDir)
+
+	return offered.ofPorts()
+}
+
+func (p *Parameters) ofPorts() []portkinds.Parameter {
 	parameters := []portkinds.Parameter{}
 
 	for _, name := range slices.Sorted(maps.Keys(p.Properties)) {
@@ -249,6 +258,13 @@ func (s *Spec) readSettings(d document) error {
 	all := s.SettingsOf("program", nil)
 	if _, err := all.Keys("program"); err != nil {
 		return fmt.Errorf("settings: %w", err)
+	}
+
+	home, declared := all.Properties[cellmanifest.HomeDir]
+	delete(all.Properties, cellmanifest.HomeDir)
+
+	if declared && s.Settings.Properties[cellmanifest.HomeDir] != nil && cellmanifest.AddHomeDir(all.Properties) && reflect.DeepEqual(home, all.Properties[cellmanifest.HomeDir]) {
+		return fmt.Errorf("setting %q: the generator adds the same setting itself, so remove it", cellmanifest.HomeDir)
 	}
 
 	return nil

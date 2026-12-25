@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargocrate"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/generatedfile"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
@@ -59,8 +60,13 @@ func outsideRun(crate cargocrate.Crate) (cargoRun, error) {
 		form.lints = append(form.lints, "--force-warn", disallowed+list)
 	}
 
+	ofFiles, err := clippylist.FunctionsForFiles()
+	if err != nil {
+		return cargoRun{}, err
+	}
+
 	run := cargoRun{forms: []cargoForm{form}, refused: func(read message) string {
-		return cmp.Or(compilerError(crate, read), wrongCall(crate, read))
+		return cmp.Or(compilerError(crate, read), wrongCall(crate, read, ofFiles))
 	}}
 
 	if windowsModuleRe.Match(adapters) {
@@ -71,7 +77,7 @@ func outsideRun(crate cargocrate.Crate) (cargoRun, error) {
 	return run, nil
 }
 
-func wrongCall(crate cargocrate.Crate, read message) string {
+func wrongCall(crate cargocrate.Crate, read message, ofFiles []string) string {
 	if read.Message.Code == nil || !strings.HasPrefix(read.Message.Code.Code, disallowed) || len(read.Message.Spans) == 0 {
 		return ""
 	}
@@ -94,19 +100,24 @@ func wrongCall(crate cargocrate.Crate, read message) string {
 
 	isIn := func(directory string) bool { return strings.HasPrefix(file, directory+"/") }
 	isWorkOfAPort := strings.HasPrefix(reason, workOfAPort)
+	name := ""
 
-	if !isIn(goldenpath.UtilDirectory) &&
-		(!isWorkOfAPort || !isIn(goldenpath.DriverDirectory)) &&
-		(!isWorkOfAPort || !isIn(goldenpath.AdapterDirectory) || isGenerated(crate, file)) {
+	if quoted := quotedNameRe.FindStringSubmatch(read.Message.Message); quoted != nil {
+		name = quoted[1]
+	}
+
+	isRefused := isIn(goldenpath.UtilDirectory) ||
+		isIn(goldenpath.DriverDirectory) && (isWorkOfAPort || slices.Contains(ofFiles, name)) ||
+		isIn(goldenpath.AdapterDirectory) && isWorkOfAPort && !isGenerated(crate, file)
+	if !isRefused {
 		return ""
 	}
 
-	name := quotedNameRe.FindStringSubmatch(read.Message.Message)
-	if name == nil {
+	if name == "" {
 		return read.Message.Rendered
 	}
 
-	return fmt.Sprintf("%s:%d: %s, %s, declare the port in controllers.yaml and call it in a controller", file, span.Line, name[1], reason)
+	return fmt.Sprintf("%s:%d: %s, %s, declare the port in controllers.yaml and call it in a controller", file, span.Line, name, reason)
 }
 
 func isGenerated(crate cargocrate.Crate, file string) bool {

@@ -75,6 +75,25 @@ cases:
     input:
       sessionId: 0123456789abcdef
     controllerReply: {}
+  - case: a_goodbye_ends_the_session_once
+    operation: udp_goodbye
+    hello:
+      secret: open
+    input:
+      sessionId: 0123456789abcdef
+    controllerReply: {}
+  - case: a_goodbye_that_the_controller_refuses_ends_the_session
+    operation: udp_goodbye
+    hello:
+      secret: open
+    input:
+      sessionId: 0123456789abcdef
+    expectedError: Semantic
+  - case: a_goodbye_of_an_unknown_session_calls_no_controller
+    operation: udp_goodbye
+    session: unknown
+    input:
+      sessionId: 0123456789abcdef
   - case: a_count_reaches_its_session
     operation: udp_count
     hello:

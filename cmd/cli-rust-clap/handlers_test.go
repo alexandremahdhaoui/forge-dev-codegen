@@ -27,19 +27,31 @@ import (
 
 const greetingCommands = `
 parameters:
-  name: { type: string, default: world, description: Name to greet }
+  name:
+    type: string
+    default: world
+    description: Name to greet
 commands:
-  greet: { description: Print a greeting, parameters: [name], calls: Greeting.greet, print: "{text}" }
+  greet:
+    description: Print a greeting
+    parameters:
+      - name
+    calls: Greeting.greet
+    print: "{text}"
 `
 
 const greetingController = `
 types:
-  Greeting: { text: string }
-  Guest: { name: string }
+  Greeting:
+    text: string
+  Guest:
+    name: string
 controllers:
   Greeting:
     methods:
-      greet: { input: Guest, answer: Greeting }
+      greet:
+        input: Guest
+        answer: Greeting
 `
 
 func layoutCommands() map[string]interface{} {

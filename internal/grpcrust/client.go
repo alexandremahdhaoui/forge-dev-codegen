@@ -137,9 +137,8 @@ pub struct {{ .Struct }}Config {
 
 #[derive(Debug, thiserror::Error)]
 pub enum {{ .Struct }}Error {
-    #[error("reading the grpc endpoint {endpoint:?}")]
+    #[error("reading the endpoint of the grpc client, which is hidden, because it is no URL like http://127.0.0.1:8080")]
     Endpoint {
-        endpoint: String,
         #[source]
         source: tonic::transport::Error,
     },
@@ -151,10 +150,8 @@ pub struct {{ .Struct }} {
 
 impl {{ .Struct }} {
     pub fn new(config: {{ .Struct }}Config) -> Result<Self, {{ .Struct }}Error> {
-        let endpoint = config.endpoint;
-
-        let channel = tonic::transport::Endpoint::from_shared(endpoint.clone())
-            .map_err(|source| {{ .Struct }}Error::Endpoint { endpoint, source })?
+        let channel = tonic::transport::Endpoint::from_shared(config.endpoint)
+            .map_err(|source| {{ .Struct }}Error::Endpoint { source })?
             .connect_lazy();
 
         Ok(Self { channel })

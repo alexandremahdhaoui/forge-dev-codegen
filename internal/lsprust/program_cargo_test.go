@@ -34,6 +34,7 @@ import (
 type message struct {
 	ID     int    `json:"id"`
 	Method string `json:"method"`
+	Result any    `json:"result"`
 	Params struct {
 		URI         string `json:"uri"`
 		Diagnostics []struct {
@@ -160,6 +161,18 @@ func (e *editor) opens(file, text string, want ...string) {
 	})
 }
 
+func (e *editor) answers(id int, method, file string, params map[string]any, want string) {
+	e.t.Helper()
+
+	params["textDocument"] = map[string]any{"uri": e.root + "/" + file}
+	e.send(map[string]any{"id": id, "method": method, "params": params})
+	e.wait(want+" as the answer of "+method+" for "+file, func(m message) bool {
+		answer, err := json.Marshal(m.Result)
+
+		return err == nil && m.ID == id && string(answer) == want
+	})
+}
+
 func (e *editor) end() {
 	e.t.Helper()
 
@@ -225,7 +238,13 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 	e.opens("menu.yaml", "dishes:\n  soup:\n    minutes: many\n  caviar: {}\n",
 		"the value many is no integer, write a number without quotes, such as 1", "caviar has no price")
 	e.opens("weeks/one.yaml", "monday: soup\ncook: Bob\n", `the guest "Bob" is unknown, the guests are Ada`)
+	e.opens("weeks/two.yaml", "monday: soup\ncook: Ada\n")
+	e.answers(4, "textDocument/definition", "weeks/two.yaml", map[string]any{"position": map[string]any{"line": 1, "character": 6}},
+		`[{"range":{"end":{"character":3,"line":0},"start":{"character":0,"line":0}},"uri":"`+e.root+`/guests.txt"}]`)
 	e.opens("menu.yaml.copy", "dishes: {}\n", "this file is a copy, change menu.yaml")
+	e.answers(5, "textDocument/codeAction", "menu.yaml.copy", map[string]any{},
+		`[{"command":{"arguments":["`+e.root+`/menu.yaml.copy"],"command":"openSource","title":"Open the source file"},"title":"Open the source file"}]`)
+	e.answers(6, "textDocument/codeAction", "menu.yaml", map[string]any{}, "[]")
 	e.send(map[string]any{"id": 3, "method": "workspace/executeCommand", "params": map[string]any{
 		"command": "openSource", "arguments": []any{e.root + "/menu.yaml.copy"},
 	}})

@@ -1,8 +1,23 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package clippylist
 
 import (
 	_ "embed"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -27,22 +42,40 @@ type entry struct {
 	Reason string
 }
 
+type baseDocument struct {
+	Files []string `json:"files"`
+	Owns  []string `json:"owns"`
+}
+
+func baseOf(list []byte) (baseDocument, error) {
+	var document baseDocument
+	if err := yaml.UnmarshalStrict(list, &document); err != nil {
+		return baseDocument{}, fmt.Errorf("reading base.yaml: %w", err)
+	}
+
+	return document, nil
+}
+
+func FunctionsForFiles() ([]string, error) {
+	document, err := baseOf(base)
+
+	return document.Files, err
+}
+
 func entriesOf(baseList []byte, owners map[string][]string) ([]entry, error) {
-	var document struct {
-		Owns []string `json:"owns"`
+	document, err := baseOf(baseList)
+	if err != nil {
+		return nil, err
 	}
 
-	if err := yaml.UnmarshalStrict(baseList, &document); err != nil {
-		return nil, fmt.Errorf("reading base.yaml: %w", err)
-	}
-
-	if err := portkinds.CheckOwns(document.Owns); err != nil {
+	names := slices.Concat(document.Files, document.Owns)
+	if err := portkinds.CheckOwns(names); err != nil {
 		return nil, fmt.Errorf("base.yaml %w", err)
 	}
 
 	entries := []entry{}
 
-	for _, name := range document.Owns {
+	for _, name := range names {
 		if kinds, owned := owners[name]; owned {
 			return nil, fmt.Errorf("base.yaml names %s, which the port kind %s owns, remove it from base.yaml", name, strings.Join(kinds, " or "))
 		}

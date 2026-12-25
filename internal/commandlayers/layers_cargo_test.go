@@ -1,3 +1,17 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 package commandlayers_test
 
 import (
@@ -10,6 +24,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cargotest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/clippylist"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
@@ -161,6 +176,8 @@ func writeLayeredCrate(t *testing.T, controller, driver string) string {
 func refusedLines(t *testing.T, root, file string) map[int]string {
 	t.Helper()
 
+	cargotest.ShareLibraries(t, root, "layer-check")
+
 	var out strings.Builder
 	if err := layercheck.PrintMessages(context.Background(), filepath.Join(root, file), &out); err != nil {
 		t.Fatalf("checking the crate: %v", err)
@@ -203,7 +220,10 @@ func refusedLines(t *testing.T, root, file string) map[int]string {
 }
 
 func TestTheGeneratedFilesOfEveryKindOfACommandPassEveryGateOfTheLayers(t *testing.T) {
+	t.Parallel()
+
 	root := writeLayeredCrate(t, controllerWithBothPorts, "pub struct PlantedDriver;\n")
+	cargotest.ShareLibraries(t, root, "layer-check")
 
 	failures, err := layercheck.Check(context.Background(), root)
 	if err != nil {
@@ -227,6 +247,8 @@ func TestTheGeneratedFilesOfEveryKindOfACommandPassEveryGateOfTheLayers(t *testi
 }
 
 func TestClippyRefusesInAControllerTheWorkOfEveryKindOfACommandAndNamesTheKind(t *testing.T) {
+	t.Parallel()
+
 	kinds := kindsOfTheTool(t)
 	owners := embeddedTable(t).Owners(portkinds.Rust)
 	controller := silenced + "fn planted(file: &std::fs::File) {\n"
@@ -255,6 +277,8 @@ func TestClippyRefusesInAControllerTheWorkOfEveryKindOfACommandAndNamesTheKind(t
 }
 
 func TestTheLayerCheckRefusesTheAdapterAndTheCratesOfEveryKindOfACommandInADriverAndInAController(t *testing.T) {
+	t.Parallel()
+
 	var uses []string
 	for index, kind := range kindsOfTheTool(t) {
 		uses = append(uses, fmt.Sprintf("use crate::adapter::%s as planted_%d;", rustname.Snake(kind), index))
