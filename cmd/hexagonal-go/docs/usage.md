@@ -186,9 +186,12 @@ layout:
     - controller/reconcilercontroller
 ```
 
-`wiring.yaml` holds only the key `binary`. The generator writes main, the config
-document and the driver `internal/driver/operatordriver`. The driver creates the
-manager, the part of the library controller-runtime that starts all reconcilers.
+`wiring.yaml` holds only the keys `binary` and `envPrefix`. The key `envPrefix`
+is optional and starts the name of each environment variable. Without the key,
+`binary` in capital letters starts each name, such as `WEBSITE_HEALTH_ADDR`. The
+generator writes main, the config document and the driver
+`internal/driver/operatordriver`. The driver creates the manager, the part of the
+library controller-runtime that starts all reconcilers.
 
 | Setting | Default | Meaning |
 |---|---|---|

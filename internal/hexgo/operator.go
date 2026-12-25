@@ -38,6 +38,7 @@ var librariesOfAnOperator = []string{
 type operatorView struct {
 	Header        string
 	Binary        string
+	EnvPrefix     string
 	Loader        string
 	Lock          string
 	Reconcilers   string
@@ -70,7 +71,7 @@ func refuseWhatNoOperatorReads(spec controllers.Spec, wiring hexrust.Wiring) err
 	}
 
 	if len(wiring.Ports)+len(wiring.Drivers) > 0 {
-		return fmt.Errorf("the wiring of a program with reconcilers holds only the key binary")
+		return fmt.Errorf("the wiring of a program with reconcilers holds only the keys binary and envPrefix")
 	}
 
 	return nil
@@ -91,7 +92,7 @@ func (w *writer) addOperator(wiring hexrust.Wiring) error {
 	}
 
 	view := operatorView{
-		Header: header, Binary: w.binary, Loader: "Load" + goname.Exported(w.binary) + "Config", Lock: w.binary + "-leader",
+		Header: header, Binary: w.binary, EnvPrefix: wiring.PrefixOfVariables(), Loader: "Load" + goname.Exported(w.binary) + "Config", Lock: w.binary + "-leader",
 		Reconcilers: w.packageOf(reconcilergo.Place), Kinds: kinds,
 		Imports: []string{w.packageOf(reconcilergo.Place), w.packageOf(operatorPlace)},
 	}
