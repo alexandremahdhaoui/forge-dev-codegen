@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use ledger::adapter::ledger_client::{LedgerGrpcClient, LedgerGrpcClientConfig};
 use ledger::controller::{
-    AccountController, AccountControllerImpl, AccountControllerPorts, ControllerError, MeasureController,
-    MeasureControllerImpl, MeasureControllerPorts,
+    AccountController, AccountControllerPorts, AccountControllerWithPorts, ControllerError, MeasureController,
+    MeasureControllerPorts, MeasureControllerWithPorts,
 };
 use ledger::driver::grpc::{GrpcDriver, GrpcDriverConfig};
 use ledger::port::ledger_client::{LedgerClient, LedgerClientError};
@@ -28,7 +28,7 @@ impl MeasureController for Broken {
 }
 
 async fn client_of(measures: Arc<dyn MeasureController>) -> LedgerGrpcClient {
-    client_with(Arc::new(AccountControllerImpl::new(AccountControllerPorts {})), measures).await
+    client_with(Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {})), measures).await
 }
 
 async fn client_with(accounts: Arc<dyn AccountController>, measures: Arc<dyn MeasureController>) -> LedgerGrpcClient {
@@ -43,7 +43,7 @@ async fn client_with(accounts: Arc<dyn AccountController>, measures: Arc<dyn Mea
 }
 
 async fn client() -> LedgerGrpcClient {
-    client_of(Arc::new(MeasureControllerImpl::new(MeasureControllerPorts {}))).await
+    client_of(Arc::new(MeasureControllerWithPorts::new(MeasureControllerPorts {}))).await
 }
 
 fn measures() -> MeasuresMessage {
@@ -169,7 +169,7 @@ async fn a_client_reads_back_every_kind_of_an_error() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
-    let accounts = Arc::new(AccountControllerImpl::new(AccountControllerPorts {}));
+    let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
     let config = GrpcDriverConfig {
         addr: "typed-secret".to_string(),
     };
@@ -189,7 +189,7 @@ async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_stops_ends_without_an_error() {
-    let accounts = Arc::new(AccountControllerImpl::new(AccountControllerPorts {}));
+    let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
     let mut driver = GrpcDriver::new(GrpcDriverConfig::default(), accounts, Arc::new(Broken));
     driver.bind().await.unwrap();
     let (stop, stopped) = tokio::sync::watch::channel(());
@@ -246,7 +246,7 @@ impl AccountController for Busy {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_repeats_only_an_rpc_that_the_proto_document_marks_as_reading() {
     let busy = Arc::new(Busy::default());
-    let client = client_with(busy.clone(), Arc::new(MeasureControllerImpl::new(MeasureControllerPorts {}))).await;
+    let client = client_with(busy.clone(), Arc::new(MeasureControllerWithPorts::new(MeasureControllerPorts {}))).await;
 
     assert!(client.list(ListRequest {}).unwrap().accounts.is_empty());
     assert_eq!(busy.lists.load(std::sync::atomic::Ordering::SeqCst), 3);

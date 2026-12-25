@@ -104,14 +104,23 @@ func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 	t.Parallel()
 
 	for name, test := range map[string]struct{ file, old, new, want string }{
-		"a store": {
+		"a store in a file without the library of SQLite": {
 			"controllers.yaml", "controllers:\n  Mail:\n    ports:\n",
-			"stores:\n  TitleStore:\n    row: Title\n    key: title\n    lookups: []\n    adapters:\n      - memory\ncontrollers:\n  Mail:\n    ports:\n      - TitleStore\n",
-			`stores: hexagonal-go writes no store, declare a port of the kind runConcreteFunctions`,
+			"stores:\n  TitleStore:\n    row: Title\n    key: title\n    lookups: []\n    adapters:\n      - sqlite\ncontrollers:\n  Mail:\n    ports:\n      - TitleStore\n",
+			`modernc.org/sqlite`,
 		},
-		"a stream": {
+		"a port that fails on request": {
+			"wiring.yaml", "binary: desk\n", "binary: desk\ninjectErrors:\n  default: false\n",
+			"injectErrors is not supported in Go programs yet, remove the key",
+		},
+		"a login that asks another program": {
+			"controllers.yaml", "controllers:\n  Mail:\n    ports:\n",
+			"login:\n  adapters:\n    - client\n  spec:\n    client:\n      port: IdentityClient\n      rpc: VerifyTicket\n      request:\n        token: token\n      reply:\n        id: account_id\ncontrollers:\n  Door:\n    methods:\n      open:\n        subject: true\n  Mail:\n    ports:\n",
+			"login: the adapter client is not supported in Go programs yet, use secret",
+		},
+		"a stream that no server answers": {
 			"controllers.yaml", "      ask:\n", "      watch:\n        stream: Answer\n      ask:\n",
-			`controller "Mail": method "watch": stream has no Go code, because no generator writes a server in Go`,
+			`no driver calls Mail.watch, remove the method from controllers.yaml or call it in a driver`,
 		},
 		"a port without a kind": {
 			"controllers.yaml", "controllers:\n  Mail:\n    ports:\n", "controllers:\n  Mail:\n    ports:\n      - PostOffice\n",
@@ -151,6 +160,27 @@ func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 	}
 }
 
+func TestAListOfObjectsAsAParameterIsRefusedInAGoProgram(t *testing.T) {
+	root := goprogramtest.Copy(t, desk)
+	goprogramtest.Change(t, root, "controllers.yaml", "    tags:\n      list: string\n    text: string\n", "    tags:\n      list: Answer\n    text: string\n")
+	goprogramtest.Change(t, root, "internal/driver/clidriver/cli.yaml", "    items:\n      type: string\n",
+		"    items:\n      type: object\n      required:\n        - text\n      properties:\n        text:\n          type: string\n")
+
+	files, err := goprogramtest.GenerateCommands(t, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for file, content := range files {
+		goprogramtest.Write(t, root, file, content)
+	}
+
+	_, err = goprogramtest.GenerateRoot(t, root)
+	if want := "the parameter tags is a list of objects, which only a Rust program supports"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("got  %v\nwant %s", err, want)
+	}
+}
+
 func TestTheRootNeedsTheCellOfTheCommands(t *testing.T) {
 	root := goprogramtest.Copy(t, desk)
 
@@ -160,10 +190,13 @@ func TestTheRootNeedsTheCellOfTheCommands(t *testing.T) {
 	}
 
 	for want, layout := range map[string]map[string]any{
-		`unknown key "modules", the only key is cells`:                                                                           {"modules": 1, "cells": []any{"driver/clidriver"}},
-		"cells is a list of directories below internal, such as driver/clidriver":                                                {},
-		"it is driver/rest, and the generated cells of a Go program are driver/clidriver and controller/reconcilercontroller":    {"cells": []any{"driver/rest"}},
-		"reading cells entry 1: a Go program has one generated cell, either driver/clidriver or controller/reconcilercontroller": {"cells": []any{"driver/clidriver", "controller/reconcilercontroller"}},
+		`unknown key "modules", the only key is cells`:                                                                          {"modules": 1, "cells": []any{"driver/clidriver"}},
+		"cells is a list of directories below internal, such as driver/clidriver":                                               {},
+		"invalid cell driver/rest: use driver/clidriver, controller/reconcilercontroller or a server such as driver/restdriver": {"cells": []any{"driver/rest"}},
+		"invalid cell controller/reconcilercontroller: a program with controller/reconcilercontroller cannot have other cells":  {"cells": []any{"driver/clidriver", "controller/reconcilercontroller"}},
+		"invalid cell driver/restdriver: a program with controller/reconcilercontroller cannot have other cells":                {"cells": []any{"controller/reconcilercontroller", "driver/restdriver"}},
+		"invalid cell driver/restdriver: it is listed twice":                                                                    {"cells": []any{"driver/restdriver", "driver/restdriver"}},
+		"invalid cell driver/healthdriver: the name is reserved for a driver that hexagonal-go writes itself":                   {"cells": []any{"driver/healthdriver"}},
 	} {
 		if _, err := hexgo.CellsFromLayout(layout); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got  %v\nwant %s", err, want)

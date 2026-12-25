@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"example.org/sample/internal/adapter/observabilityadapter"
+	"example.org/sample/internal/controller/observabilitycontroller"
 	"example.org/sample/internal/types/observabilitytypes"
 )
 
@@ -111,6 +112,36 @@ func parallel(ctx context.Context, port observabilityadapter.Observability) erro
 	return nil
 }
 
+func request(operation, method, route string, status int) observabilitytypes.Request {
+	return observabilitytypes.Request{
+		StartedAt:    at(1766685600123),
+		Duration:     48 * time.Millisecond,
+		Operation:    operation,
+		Method:       method,
+		Route:        route,
+		Status:       status,
+		TraceID:      "4bf92f3577b34da6a3ce929d0e0e4736",
+		SpanID:       "00f067aa0ba902b7",
+		ParentSpanID: "b7ad6b7169203331",
+	}
+}
+
+func requests(ctx context.Context, port observabilityadapter.Observability) error {
+	controller := observabilitycontroller.New(observabilitycontroller.Ports{Observability: port})
+
+	for _, one := range []observabilitytypes.Request{
+		request("checkOut", "POST", "/stays/{id}/checkout", 200),
+		request("", "a method of a client", "", 404),
+		request("find", "GET", "/stays/{id}", 500),
+	} {
+		if err := controller.Record(ctx, one); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func run(ctx context.Context, name, path string) error {
 	port, err := observabilityadapter.NewDirectory(ctx, observabilityadapter.DirectoryConfig{Path: path, Service: "golden", Version: "1.4.0"})
 	if err != nil {
@@ -132,6 +163,15 @@ func run(ctx context.Context, name, path string) error {
 		return port.Measure(ctx, duration(time.Time{}, 1))
 	case "early span":
 		return port.Trace(ctx, observabilitytypes.Span{StartedAt: at(-1000)})
+	case "empty parent":
+		return port.Trace(ctx, span("", nil))
+	case "requests":
+		return requests(ctx, port)
+	case "early request":
+		early := request("find", "GET", "/stays/{id}", 200)
+		early.StartedAt = at(-1000)
+
+		return observabilitycontroller.New(observabilitycontroller.Ports{Observability: port}).Record(ctx, early)
 	}
 
 	return nil

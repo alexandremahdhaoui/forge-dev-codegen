@@ -56,7 +56,8 @@ type plan struct {
 	Version      string
 	Description  string
 
-	concrete map[string]mountedDirectory
+	concrete  map[string]mountedDirectory
+	databases map[string]string
 }
 
 func (p plan) HasTargets() bool {
@@ -83,10 +84,12 @@ type portPlan struct {
 
 	ReadsSetting bool
 	Injected     bool
+	IsStore      bool
 }
 
 type candidatePlan struct {
 	Name       string
+	Database   string
 	New        string
 	ConfigType string
 	Target     string
@@ -137,6 +140,10 @@ type driverPlan struct {
 func (p plan) Listens() bool {
 	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.Listens })
 }
+
+func (d driverPlan) SharesPlaces() bool { return d.Listens && d.Drains }
+
+func (p plan) SharesPlaces() bool { return slices.ContainsFunc(p.Drivers, driverPlan.SharesPlaces) }
 
 func holdsInjected(ports []portPlan) bool {
 	return slices.ContainsFunc(ports, func(port portPlan) bool { return port.Injected })
@@ -276,6 +283,7 @@ func buildPlan(w *writer, wiring Wiring, service string, cells cells) (plan, err
 		EnvPrefix:   wiring.PrefixOfVariables(),
 		ConfigType:  rustname.Pascal(service) + "Config",
 		concrete:    w.concrete,
+		databases:   w.databases,
 	}
 
 	scripts := append([]cellmanifest.BuildScript{}, merged.BuildScripts...)
@@ -555,7 +563,11 @@ func planControllers(p *plan, w *writer, changesOf map[string]bool, imports map[
 }
 
 func (p *plan) addController(cp controllerPlan, imports map[string]bool) {
-	cp.Impl = cp.Trait + "Impl"
+	cp.Impl = cp.Trait + "WithPorts"
+	if cp.Trait == authenticationController {
+		cp.Impl = cp.Trait + "Impl"
+	}
+
 	cp.PortsType = cp.Trait + "Ports"
 	cp.Var = rustname.Snake(cp.Trait)
 
@@ -655,7 +667,7 @@ func planPorts(p *plan, w *writer, wiring Wiring, imports map[string]bool) error
 			mistakes = append(mistakes, err)
 		}
 
-		pp.Injected = w.isInjected(trait)
+		pp.Injected, pp.IsStore = w.isInjected(trait), w.isStore(trait)
 		planned[trait] = pp
 
 		for _, cp := range pp.Candidates {
@@ -727,6 +739,10 @@ func planPort(
 		cp, err := planCandidate(p, trait, name, byName, imports)
 		if err != nil {
 			return portPlan{}, err
+		}
+
+		if cp.Database != "" {
+			imports[p.Crate+"::port::"+transactionModule+"::Transactional"] = true
 		}
 
 		pp.Candidates = append(pp.Candidates, cp)
@@ -867,6 +883,7 @@ func planCandidate(
 
 	cp := candidatePlan{
 		Name:       name,
+		Database:   p.databases[name],
 		New:        entry.Adapter.Type + "::new",
 		ConfigType: entry.Adapter.Type + "Config",
 		Fallible:   entry.Adapter.Fallible,

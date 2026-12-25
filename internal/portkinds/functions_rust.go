@@ -82,6 +82,7 @@ pub struct ProgramOutput {
 	"TypedDocument": `#[derive(Debug, Clone, PartialEq)]
 pub struct TypedDocument<T> {
     pub path: String,
+    pub text: std::sync::Arc<str>,
     pub document: T,
 }
 `,
@@ -103,7 +104,7 @@ var rustCrates = map[string]Crate{
 	"rust-lsp-common": {Name: "rust-lsp-common", Git: "https://github.com/alexandremahdhaoui/rust-lsp-common", Rev: "dac17ae", Optional: true},
 	"rustix":          {Name: "rustix", Version: "1.1", Features: []string{"fs", "process"}, Optional: true},
 	"serde":           {Name: "serde", Version: "1", Features: []string{"derive"}},
-	"serde_json":      {Name: "serde_json", Version: "1"},
+	"serde_json":      {Name: "serde_json", Version: "1", Features: []string{"float_roundtrip"}},
 	"sha2":            {Name: "sha2", Version: "0.11", Optional: true},
 	"thiserror":       {Name: "thiserror", Version: "2"},
 }
@@ -411,6 +412,39 @@ func (c commandPorts) runtimeCommand(cratePath string) runtimeCommand {
 	held.ReadModules = sortedKeys(modules)
 
 	return held
+}
+
+type ReadingFunction struct {
+	RustMethod
+
+	Kind string
+}
+
+func (c CommandPorts) RustReads(name, cratePath string) ([]ReadingFunction, string) {
+	functions := []ReadingFunction{}
+
+	for _, command := range c.commands {
+		if command.name != name {
+			continue
+		}
+
+		for _, function := range command.functions {
+			if function.kind.Undo != "" {
+				continue
+			}
+
+			method := RustMethod{Name: function.name, Answers: function.answers(cratePath)}
+			if len(function.kind.Takes) > 0 {
+				method.Args = "request: " + rustname.Pascal(function.kind.Kind)
+			}
+
+			functions = append(functions, ReadingFunction{RustMethod: method, Kind: function.kind.Kind})
+		}
+
+		return functions, command.runtimeCommand(cratePath).ReadImports
+	}
+
+	return nil, ""
 }
 
 func rustImports(names []string) string {

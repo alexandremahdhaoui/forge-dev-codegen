@@ -18,7 +18,6 @@ package runadapter
 
 import (
 	"context"
-	"fmt"
 
 	"example.org/desk/internal/types/runtypes"
 )
@@ -34,10 +33,5 @@ func NewMailReads(settings runtypes.MailSettings) MailReads {
 }
 
 func (r *readsOfMail) CallEngineToolInEngineDir(ctx context.Context, request runtypes.CallEngineTool) ([]byte, error) {
-	answer, err := callEngineTool(ctx, r.settings.EngineDir, request)
-	if err != nil {
-		return answer, fmt.Errorf("calling CallEngineToolInEngineDir: %w", err)
-	}
-
-	return answer, nil
+	return callEngineTool(ctx, r.settings.EngineDir, request)
 }

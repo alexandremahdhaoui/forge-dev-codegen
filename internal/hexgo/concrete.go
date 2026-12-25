@@ -73,10 +73,12 @@ type concreteAdapter struct {
 }
 
 type builtAdapter struct {
-	Package string
-	New     string
-	Config  map[string]cellmanifest.ConfigField
-	Fields  map[string]string
+	Package  string
+	New      string
+	Config   map[string]cellmanifest.ConfigField
+	Fields   map[string]string
+	Needs    []string
+	Database string
 }
 
 func (m concreteMethod) Signature() string {

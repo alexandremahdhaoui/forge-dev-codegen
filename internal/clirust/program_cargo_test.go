@@ -281,6 +281,29 @@ func TestADriverSeesOnlyControllersAndOnlyItsOwnCell(t *testing.T) {
 	programtest.CheckLayers(t, root)
 }
 
+func TestACommandWithReadOnlyStartsNoProgram(t *testing.T) {
+	const (
+		callsFile = "controllers.yaml"
+		show      = "src/controller/show_controller.rs"
+		start     = "        let path = "
+	)
+
+	root := memoCrate(t)
+	target := t.TempDir()
+
+	programtest.Change(t, root, callsFile, "settings:\n", "settings:\n  gitProgram:\n    type: string\n    format: program\n    default: git\n    description: Program git\n")
+	programtest.Change(t, root, callsFile, "  Show:\n    ports:\n", "  Show:\n    ports:\n      - kind: readProgramOutput\n        spec:\n          program: gitProgram\n")
+	programtest.Build(t, root)
+	programtest.MustCargo(t, root, target, "check")
+
+	programtest.Change(t, root, show, start, "        ports.reads.read_output_of_git_program(todo!())?;\n"+start)
+
+	const want = "nobody can prove that this function of ShowReads only reads"
+	if out, err := programtest.Cargo(t, root, target, "check"); err == nil || strings.Count(out, want) != 1 {
+		t.Errorf("the build ends with %v and never says once %q\n%s", err, want, out)
+	}
+}
+
 func TestAControllerRefusesOnlyWithADeclaredError(t *testing.T) {
 	t.Parallel()
 
@@ -959,6 +982,18 @@ General options:
 	t.Run("a parameter that no command and no port names reaches the input of every command", func(t *testing.T) {
 		m.run(t, "", "--loud", "ping").check(t, 0, "PONG\n", "")
 		m.run(t, "", "invite", "--loud", "12345678").check(t, 0, "hidden SEATS FOR WORLD AND []\n", "")
+	})
+
+	t.Run("a list of objects comes from the config file and has no flag", func(t *testing.T) {
+		m := m.inNewHome(t)
+		m.run(t, "", "neighbors").check(t, 0, "", "")
+
+		write(t, m.home, "greeter.yaml", "neighbors:\n  - name: bob\n    door: \"2\"\n  - door: \"1\"\n    name: ada\n")
+		m.run(t, "", "neighbors").check(t, 0, "bob lives at 2\nada lives at 1\n", "")
+
+		if help := m.run(t, "", "neighbors", "--help"); strings.Contains(help.out, "--neighbors") || strings.Contains(help.out, "GREETER_NEIGHBORS") {
+			t.Errorf("--help shows a flag that does not exist\n%s", help.out)
+		}
 	})
 
 	t.Run("a command that needs no home directory works without one", func(t *testing.T) {

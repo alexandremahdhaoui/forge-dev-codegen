@@ -1,0 +1,278 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package restgo_test
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goprogramtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+)
+
+const (
+	longestAnswer   = 20 * time.Second
+	mostDifferences = 40
+)
+
+var (
+	listening = regexp.MustCompile(`^LISTENING (\d+)\n$`)
+	trace     = regexp.MustCompile(`^00-([0-9a-f]{32})-[0-9a-f]{16}-([0-9a-f]{2})$`)
+)
+
+type program struct {
+	language string
+	players  string
+	notes    string
+	health   string
+	bin      string
+}
+
+func settings(more ...string) []string {
+	return append([]string{"--ticket-verifier-secret-id=guest", "--ticket-verifier-secret-secret=" + ticket, "--google-verifier-jwks-audience=" + audience}, more...)
+}
+
+func (p *program) start(t *testing.T, more ...string) {
+	t.Helper()
+
+	p.health = programtest.FreeAddress(t)
+
+	command := exec.Command(p.bin, settings(more...)...)
+	command.Env = []string{"HOME=" + t.TempDir(), "GAME_HEALTH_ADDR=" + p.health}
+
+	stdout, err := command.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+	})
+
+	output := bufio.NewReader(stdout)
+
+	for _, address := range []*string{&p.players, &p.notes} {
+		line, err := output.ReadString('\n')
+
+		port := listening.FindStringSubmatch(line)
+		if err != nil || port == nil {
+			t.Fatalf("the %s program prints %q and the error %v", p.language, line, err)
+		}
+
+		*address = "127.0.0.1:" + port[1]
+	}
+}
+
+func buildGo(t *testing.T) *program {
+	t.Helper()
+
+	root := goprogramtest.Copy(t, "testdata/go")
+	goprogramtest.DeclarePlayers(t, root)
+	goprogramtest.Build(t, root)
+	goprogramtest.Go(t, root, "vet", "./...")
+
+	if findings, err := goldenpath.Check(goldenpath.Options{Layout: "go", RootDir: root}); err != nil || len(findings) > 0 {
+		t.Errorf("the layers of the program: %v and the error %v", findings, err)
+	}
+
+	bin := filepath.Join(t.TempDir(), "players")
+	goprogramtest.Go(t, root, "build", "-race", "-o", bin, "./cmd/players")
+
+	return &program{language: "Go", bin: bin}
+}
+
+func buildRust(t *testing.T) *program {
+	t.Helper()
+
+	root := programtest.Copy(t, "testdata/rust")
+	goprogramtest.DeclarePlayers(t, root)
+	programtest.Build(t, root)
+
+	target := t.TempDir()
+	programtest.MustCargo(t, root, target, "build")
+
+	return &program{language: "Rust", bin: filepath.Join(target, "debug", "players")}
+}
+
+func send(t *testing.T, address, raw string) string {
+	t.Helper()
+
+	connection, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = connection.Close() }()
+
+	if err := connection.SetDeadline(time.Now().Add(longestAnswer)); err != nil {
+		t.Fatal(err)
+	}
+
+	go func() { _, _ = io.WriteString(connection, raw) }()
+
+	method, _, _ := strings.Cut(raw, " ")
+
+	response, err := http.ReadResponse(bufio.NewReader(connection), &http.Request{Method: method})
+	if err != nil {
+		return "no answer: " + err.Error()
+	}
+
+	body, err := io.ReadAll(response.Body)
+	if err != nil {
+		return "a broken body: " + err.Error()
+	}
+
+	shown := fmt.Sprintf("%d %q", response.StatusCode, body)
+
+	for _, name := range []string{"Content-Type", "Content-Length", "Allow", "Cache-Control"} {
+		shown += fmt.Sprintf(" %s=%q", name, response.Header.Get(name))
+	}
+
+	return shown + " " + formOfATrace(response.Header.Get("Traceparent"))
+}
+
+func formOfATrace(sent string) string {
+	parts := trace.FindStringSubmatch(sent)
+
+	switch {
+	case parts == nil:
+		return fmt.Sprintf("the trace %q has a wrong form", sent)
+	case parts[1] == sentTrace:
+		return "the trace " + parts[1] + " with " + parts[2]
+	default:
+		return "a new trace with " + parts[2]
+	}
+}
+
+func shorten(text string) string {
+	if len(text) > 500 {
+		return text[:250] + " and more " + text[len(text)-250:]
+	}
+
+	return text
+}
+
+func firstEvents(t *testing.T, p *program) string {
+	t.Helper()
+
+	response := eventsOf(t, p.notes)
+
+	defer func() { _ = response.Body.Close() }()
+
+	for _, text := range []string{"first", "<second>"} {
+		send(t, p.notes, request("POST", "/notes", `{"links":{},"text":"`+text+`","tone":"very-loud"}`))
+	}
+
+	events := bufio.NewReader(response.Body)
+	shown := response.Header.Get("Content-Type") + " " + response.Header.Get("Cache-Control") + "\n"
+
+	for range 4 {
+		line, err := events.ReadString('\n')
+		if err != nil {
+			t.Fatalf("%s ends the stream: %v", p.language, err)
+		}
+
+		shown += line
+	}
+
+	return shown
+}
+
+func missingNotesOfClientsThatLeft(t *testing.T, p *program) string {
+	t.Helper()
+
+	waiting := []string{}
+
+	for i := range 20 {
+		text := fmt.Sprintf("left-%d", i)
+		waiting = append(waiting, "/notes/guest-"+text)
+
+		connection, err := net.Dial("tcp", p.notes)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := io.WriteString(connection, request("POST", "/notes", `{"links":{},"text":"`+text+`","tone":"calm"}`)); err != nil {
+			t.Fatal(err)
+		}
+
+		_ = connection.Close()
+	}
+
+	for end := time.Now().Add(longestAnswer); len(waiting) > 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		waiting = slices.DeleteFunc(waiting, func(note string) bool { return strings.HasPrefix(send(t, p.notes, request("GET", note, "")), "200 ") })
+	}
+
+	return strings.Join(waiting, " ")
+}
+
+type comparison struct{ differences int }
+
+func (c *comparison) check(t *testing.T, what, fromGo, fromRust string) {
+	t.Helper()
+
+	if fromGo == fromRust {
+		return
+	}
+
+	if c.differences++; c.differences <= mostDifferences {
+		t.Errorf("%d. difference: %s\nGo   %s\nRust %s", c.differences, shorten(what), shorten(fromGo), shorten(fromRust))
+	}
+}
+
+func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
+	inGo, inRust := buildGo(t), buildRust(t)
+
+	t.Run("requests", func(t *testing.T) {
+		inGo.start(t)
+		inRust.start(t)
+
+		compared := comparison{}
+
+		for _, sent := range requestsForPlayers() {
+			compared.check(t, sent, send(t, inGo.players, sent), send(t, inRust.players, sent))
+		}
+
+		for _, sent := range requestsForNotes() {
+			compared.check(t, sent, send(t, inGo.notes, sent), send(t, inRust.notes, sent))
+		}
+
+		compared.check(t, "the stream", firstEvents(t, inGo), firstEvents(t, inRust))
+
+		for _, p := range []*program{inGo, inRust} {
+			if missing := missingNotesOfClientsThatLeft(t, p); missing != "" {
+				t.Errorf("%s does not save the notes of clients that left: %s", p.language, missing)
+			}
+		}
+	})
+
+	t.Run("tokens", func(t *testing.T) { compareTokens(t, inGo, inRust) })
+}

@@ -15,8 +15,10 @@
 // limitations under the License.
 
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 
+use crate::adapter::memory::{MemoryChanges, MemoryDatabase};
+use crate::port::transaction::{locked, Transaction, TransactionError, Transactional};
 use crate::port::memo_store::{MemoStore, MemoStoreError};
 use crate::types::memo::Memo;
 
@@ -28,8 +30,8 @@ pub struct MemoMemoryStoreConfig {
 pub enum MemoMemoryError {
     #[error("sizing the memo memory store: capacity {capacity} is below 1")]
     CapacityBelowOne { capacity: i64 },
-    #[error("locking the memo memory store: poisoned")]
-    Poisoned,
+    #[error(transparent)]
+    Transaction(#[from] TransactionError),
     #[error("the memo memory store holds its capacity of {capacity} rows and id {key:?} is a new one")]
     Full { capacity: usize, key: String },
     #[error("the memo memory store holds no row under id {key:?}")]
@@ -47,13 +49,16 @@ impl MemoMemoryError {
 
 type Rows = BTreeMap<String, Memo>;
 
+#[derive(Clone)]
 pub struct MemoMemoryStore {
     capacity: usize,
-    rows: Mutex<Rows>,
+    rows: Arc<Mutex<Rows>>,
+    database: MemoryDatabase,
+    transaction: Option<Arc<Transaction>>,
 }
 
 impl MemoMemoryStore {
-    pub fn new(config: MemoMemoryStoreConfig) -> Result<Self, MemoMemoryError> {
+    pub fn new(config: MemoMemoryStoreConfig, database: &MemoryDatabase) -> Result<Self, MemoMemoryError> {
         let capacity = usize::try_from(config.capacity)
             .ok()
             .filter(|capacity| *capacity >= 1)
@@ -63,16 +68,35 @@ impl MemoMemoryStore {
 
         Ok(Self {
             capacity,
-            rows: Mutex::new(BTreeMap::new()),
+            rows: Arc::default(),
+            database: database.clone(),
+            transaction: None,
         })
     }
 
-    fn rows(&self) -> Result<MutexGuard<'_, Rows>, MemoMemoryError> {
-        self.rows.lock().map_err(|_| MemoMemoryError::Poisoned)
+    fn run<T>(
+        &self,
+        work: impl FnOnce(&Transaction, &mut MemoryChanges, &mut Rows) -> Result<T, MemoMemoryError>,
+    ) -> Result<T, MemoMemoryError> {
+        self.database.run(self.transaction.as_deref(), |transaction, changes| {
+            work(transaction, changes, &mut locked(&self.rows))
+        })
     }
 
-    fn put_row(&self, v: &Memo) -> Result<(), MemoMemoryError> {
-        let mut rows = self.rows()?;
+    fn undo_later(&self, changes: &mut MemoryChanges, key: String, before: Option<Memo>) {
+        let rows = self.rows.clone();
+
+        changes.undo_with(move || {
+            let mut rows = locked(&rows);
+
+            match before {
+                Some(row) => rows.insert(key, row),
+                None => rows.remove(&key),
+            };
+        });
+    }
+
+    fn put_row(&self, changes: &mut MemoryChanges, rows: &mut Rows, v: &Memo) -> Result<(), MemoMemoryError> {
         let key = v.id.clone();
 
         if rows.len() >= self.capacity && !rows.contains_key(&key) {
@@ -82,47 +106,60 @@ impl MemoMemoryStore {
             });
         }
 
-        rows.insert(key, v.clone());
+        let before = rows.insert(key.clone(), v.clone());
+        self.undo_later(changes, key, before);
 
         Ok(())
     }
 }
 
 
+impl Transactional<dyn MemoStore> for MemoMemoryStore {
+    fn in_transaction(&self, transaction: &Arc<Transaction>) -> Arc<dyn MemoStore> {
+        Arc::new(Self {
+            transaction: Some(transaction.clone()),
+            ..self.clone()
+        })
+    }
+}
+
 impl MemoStore for MemoMemoryStore {
     fn put(&self, v: Memo) -> Result<(), MemoStoreError> {
-        let id = v.id.clone();
-        self.put_row(&v).map_err(|source| {
+        self.run(|_, changes, rows| {
+            self.put_row(changes, rows, &v)?;
+
+            Ok(())
+        })
+        .map_err(|source| {
             source.into_port_error(|source| MemoStoreError::Put {
-                id: id.clone(),
+                id: v.id.clone(),
                 source,
             })
-        })?;
-        Ok(())
+        })
     }
 
     fn get(&self, id: &str) -> Result<Option<Memo>, MemoStoreError> {
-        let rows = self.rows().map_err(|source| MemoStoreError::Get {
-            id: id.to_string(),
-            source: Box::new(source),
-        })?;
-
-        Ok(rows.get(id).cloned())
+        self.run(|_, _, rows| Ok(rows.get(id).cloned()))
+            .map_err(|source| MemoStoreError::Get {
+                id: id.to_string(),
+                source: Box::new(source),
+            })
     }
 
     fn delete(&self, id: &str) -> Result<(), MemoStoreError> {
-        let refuse = |source: MemoMemoryError| {
+        self.run(|_, changes, rows| {
+            let before = rows.remove(id).ok_or_else(|| MemoMemoryError::Missing {
+                key: id.to_string(),
+            })?;
+            self.undo_later(changes, id.to_string(), Some(before));
+
+            Ok(())
+        })
+        .map_err(|source| {
             source.into_port_error(|source| MemoStoreError::Delete {
                 id: id.to_string(),
                 source,
             })
-        };
-        let mut rows = self.rows().map_err(refuse)?;
-
-        rows.remove(id)
-            .map(|_| ())
-            .ok_or_else(|| refuse(MemoMemoryError::Missing {
-                key: id.to_string(),
-            }))
+        })
     }
 }

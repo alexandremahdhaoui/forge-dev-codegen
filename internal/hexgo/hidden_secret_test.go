@@ -33,7 +33,7 @@ import (
 )
 
 func TestAScreenHidesEveryFormOfASecret(t *testing.T) {
-	const shown = "raw hidden, quoted \"hidden\", escaped hidden, printable hidden, trimmed hidden"
+	const shown = "raw hidden, quoted \"hidden\", escaped hidden, declared hidden, printable hidden, trimmed hidden"
 
 	for _, secret := range []string{
 		"plain-secret",
@@ -45,8 +45,8 @@ func TestAScreenHidesEveryFormOfASecret(t *testing.T) {
 		"ab\"cd\x01ef\"gh",
 		"secret-with-a-line-end\n",
 	} {
-		err := fmt.Errorf("raw %s, quoted %q, escaped %s, printable %s, trimmed %s",
-			secret, secret, texts.Escape(secret), texts.Printable(secret), strings.TrimSpace(secret))
+		err := fmt.Errorf("raw %s, quoted %q, escaped %s, declared %s, printable %s, trimmed %s",
+			secret, secret, texts.Escape(secret), texts.WithQuotes(secret), texts.Printable(secret), strings.TrimSpace(secret))
 
 		if got := NewScreen(true, secret).Explain(err).Error(); got != shown {
 			t.Errorf("the secret %q gives\n%s\nwant\n%s", secret, got, shown)

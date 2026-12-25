@@ -20,7 +20,12 @@ type {{ .Name }} struct {
 	{{ .Name }} {{ .Type }}{{ if .Secret }} `json:"-"`{{ end }}
 {{- end }}
 }
-{{ if .HoldsSecret }}
+{{ if .StoredFrom }}
+func {{ .Name }}Of(row {{ .StoredFrom }}) {{ .Name }} {
+	return {{ .Name }}{ {{- range $i, $field := .Fields }}{{ if $i }}, {{ end }}{{ .Name }}: row.{{ .Name }}{{ end }}}
+}
+{{ end }}
+{{- if .HoldsSecret }}
 func (t {{ .Name }}) Format(state fmt.State, _ rune) {
 	_, _ = fmt.Fprint(state, "{{ .Name }}{")
 {{- range $i, $field := .Fields }}

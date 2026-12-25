@@ -35,6 +35,13 @@ var program = clidriver.Program{
 			Flags: []clidriver.Flag{ {{- template "flags" .Flags }} },
 		},
 {{- end }}
+{{- with .Server }}
+		{
+			Name:  {{ quote .Name }},
+			About: {{ quote .About }},
+			Flags: []clidriver.Flag{ {{- template "flags" .Flags }} },
+		},
+{{- end }}
 	},
 }
 
@@ -68,6 +75,10 @@ func run(ctx context.Context, called clidriver.Invocation) (int, error) {
 	case {{ quote .Name }}:
 		return run{{ .Pascal }}(ctx, called)
 {{- end }}
+{{- with .Server }}
+	case {{ quote .Name }}:
+		return 0, serve(ctx, called.Arguments)
+{{- end }}
 	default:
 		return 1, fmt.Errorf("running %q: {{ .Binary }} has no such command", called.Command)
 	}
@@ -86,22 +97,6 @@ func tools(general []string) []clidriver.Tool {
 		}),
 {{- end }}{{ end }}
 	}
-}
-{{ end }}
-{{- if .ReadsAnyPath }}
-type pathReader struct{ err error }
-
-func (r *pathReader) directory(parameter, path string) string {
-	absolute, err := filepath.Abs(path)
-	if path == "" {
-		err = fmt.Errorf("the path is empty")
-	}
-
-	if err != nil && r.err == nil {
-		r.err = fmt.Errorf("reading the parameter %s: %w", parameter, err)
-	}
-
-	return absolute
 }
 {{ end }}
 {{- $view := . }}
@@ -132,27 +127,8 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 {{- if $view.ReadsAnyPath }}
 	paths := &pathReader{}
 {{- end }}
-{{ range $port := .Ports }}
-	var {{ .Var }} {{ .Type }}
-
-	switch config.{{ .Key }} {
-{{- range .Adapters }}
-	case {{ quote .Name }}:
-		{{ $port.Var }}, err = {{ .Package }}.New{{ .New }}(ctx, {{ .Package }}.{{ .New }}Config{ {{- template "assignments" .Fields }}})
-{{- end }}
-	default:
-		err = fmt.Errorf("unknown adapter, expected {{ .Names }}. The value is not shown because it may contain a secret")
-	}
-
-	if err != nil {
-		return nil, input, screen.Explain(fmt.Errorf("building {{ .Name }}: %w", err))
-	}
-{{ end }}
-{{- $settings := .Controller.Name }}
-{{- if .NeedsSettings }}
-	settings := runtypes.{{ $settings }}Settings{ {{- template "assignments" .Controller.Settings }}}
-{{- end }}
-	{{ .Controller.Var }} := {{ .Controller.Package }}.New({{ .Controller.Package }}.Ports{ {{- template "assignments" .Controller.Ports }}})
+{{ template "ports" .Building }}
+{{- template "controller" .Controller }}
 {{- if $view.HasChanges }}
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
@@ -167,9 +143,40 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 	}
 {{- end }}
 
-	return clidriver.New{{ if .Changes }}DriverOfChanges({{ .Controller.Package }}.NewChangesOf{{ .Changes }}({{ .Controller.Var }}, runs, settings), state, screen){{ else }}{{ .Pascal }}Driver({{ .Controller.Var }}, {{ if $view.HasChanges }}state, {{ end }}screen){{ end }}, input, nil
+	return clidriver.New{{ if .Changes }}DriverOfChanges({{ .Controller.Package }}.NewChangesOf{{ .Changes }}({{ .Controller.Var }}, runs, {{ .Controller.SettingsVar }}), state, screen){{ else }}{{ .Pascal }}Driver({{ .Controller.Var }}, {{ if $view.HasChanges }}state, {{ end }}screen){{ end }}, input, nil
 }
 {{ end }}
+{{- template "serve" . }}
+
+{{- define "ports" }}
+{{- $building := . }}
+{{- range .Databases }}
+	{{ .Var }} := storeadapter.{{ .New }}()
+{{- end }}
+{{- range $port := .Ports }}
+	var {{ .Var }} {{ .Type }}
+
+	switch config.{{ .Key }} {
+{{- range .Adapters }}
+	case {{ quote .Name }}:
+		{{ $port.Var }}, err = {{ .Package }}.New{{ .New }}(ctx, {{ .Package }}.{{ .New }}Config{ {{- template "assignments" .Fields }}}{{ range .Needs }}, {{ . }}{{ end }})
+{{- end }}
+	default:
+		err = fmt.Errorf("unknown adapter, expected {{ .Names }}. The value is not shown because it may contain a secret")
+	}
+
+	if err != nil {
+		return {{ $building.Before }}fmt.Errorf("building {{ .Name }}: %w", err){{ $building.After }}
+	}
+{{ end }}
+{{- end }}
+
+{{- define "controller" }}
+{{- if .NeedsSettings }}
+	{{ .SettingsVar }} := runtypes.{{ .Name }}Settings{ {{- template "assignments" .Settings }}}
+{{- end }}
+	{{ .Var }} := {{ .Package }}.New({{ .Package }}.ControllerPorts{ {{- template "assignments" .Ports }}})
+{{- end }}
 
 {{- define "assignments" }}{{ range $i, $a := . }}{{ if $i }}, {{ end }}{{ .Name }}: {{ .Value }}{{ end }}{{ end }}
 

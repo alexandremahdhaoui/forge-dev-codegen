@@ -18,7 +18,6 @@ package runadapter
 
 import (
 	"context"
-	"fmt"
 
 	"example.org/desk/internal/types/runtypes"
 )
@@ -34,10 +33,5 @@ func NewNoteReads(settings runtypes.NoteSettings) NoteReads {
 }
 
 func (r *readsOfNote) ReadFileInNoteDir(ctx context.Context, request runtypes.ReadFile) (*runtypes.FileContent, error) {
-	answer, err := readFile(ctx, r.settings.NoteDir, request)
-	if err != nil {
-		return answer, fmt.Errorf("calling ReadFileInNoteDir: %w", err)
-	}
-
-	return answer, nil
+	return readFile(ctx, r.settings.NoteDir, request)
 }

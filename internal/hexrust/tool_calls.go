@@ -99,6 +99,7 @@ func (w *writer) addToolPorts(program string) error {
 			return err
 		}
 
+		w.describe(port.injected())
 		w.adapt(cellmanifest.Adapter{
 			Name: name, Type: port.Struct, Module: rustlayers.Adapter + "::" + name, Implements: port.Trait,
 			Config: map[string]cellmanifest.ConfigField{rustname.Snake(declared.Program): declared.Config[declared.Program]},

@@ -42,7 +42,7 @@ edition = "2021"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2"
 
 [dev-dependencies]
@@ -59,6 +59,16 @@ pub mod port {
 pub mod adapter {
     #[path = "zz_generated_observability_directory.rs"]
     pub mod observability_directory;
+}
+pub mod controller {
+    #[path = "zz_generated_observability_controller.rs"]
+    mod observability_controller;
+    #[path = "zz_generated_observability_controller_impl.rs"]
+    mod observability_controller_impl;
+    pub use observability_controller::ObservabilityController;
+    pub use observability_controller_impl::{
+        ObservabilityControllerImpl, ObservabilityControllerPorts,
+    };
 }
 `
 )
@@ -283,6 +293,88 @@ func parallelCallsNeverMixTheirLines(t *testing.T, binary string) {
 	}
 }
 
+func anEmptyParentIsLeftOut(t *testing.T, binary string) {
+	directory := t.TempDir()
+	succeeds(t, binary, "empty parent", directory)
+
+	if parent, isWritten := lines(t, directory, "traces.jsonl")[0]["parentSpanId"]; isWritten {
+		t.Errorf("a span with an empty parent has the parent %q", parent)
+	}
+}
+
+func eachRequestBecomesAMeasurementAndASpan(t *testing.T, binary string) {
+	directory := t.TempDir()
+	succeeds(t, binary, "requests", directory)
+
+	wanted := []struct {
+		span       string
+		attributes map[string]any
+	}{
+		{"POST /stays/{id}/checkout", map[string]any{
+			"operation": "checkOut", "http.request.method": "POST", "http.route": "/stays/{id}/checkout",
+			"http.response.status_code": 200.0, "url.scheme": "http",
+		}},
+		{"HTTP", map[string]any{
+			"operation": "unknown", "http.request.method": "_OTHER",
+			"http.response.status_code": 404.0, "url.scheme": "http",
+		}},
+		{"GET /stays/{id}", map[string]any{
+			"operation": "find", "http.request.method": "GET", "http.route": "/stays/{id}",
+			"http.response.status_code": 500.0, "url.scheme": "http", "error.type": "500",
+		}},
+	}
+
+	metrics, traces := lines(t, directory, "metrics.jsonl"), lines(t, directory, "traces.jsonl")
+	if len(metrics) != len(wanted) || len(traces) != len(wanted) {
+		t.Fatalf("%d requests left %d measurements and %d spans", len(wanted), len(metrics), len(traces))
+	}
+
+	for i, want := range wanted {
+		metric := map[string]any{
+			"time": "2025-12-25T18:00:00.123Z", "service": "golden", "version": "1.4.0",
+			"name": "http.server.request.duration", "instrument": "histogram", "unit": "s",
+			"value": 0.048, "attributes": want.attributes,
+		}
+		span := map[string]any{
+			"time": "2025-12-25T18:00:00.123Z", "service": "golden", "version": "1.4.0",
+			"name": want.span, "durationMs": 48.0, "attributes": want.attributes,
+			"traceId": "4bf92f3577b34da6a3ce929d0e0e4736", "spanId": "00f067aa0ba902b7",
+			"parentSpanId": "b7ad6b7169203331",
+		}
+
+		if !reflect.DeepEqual(metrics[i], metric) {
+			t.Errorf("request %d has the measurement\n%v\nand not\n%v", i, metrics[i], metric)
+		}
+
+		if !reflect.DeepEqual(traces[i], span) {
+			t.Errorf("request %d has the span\n%v\nand not\n%v", i, traces[i], span)
+		}
+	}
+}
+
+func aRequestThatCannotBeRecordedIsAnError(t *testing.T, binary string) {
+	for full, want := range map[string]struct {
+		other string
+		lines int
+	}{
+		"metrics.jsonl": {"traces.jsonl", 0},
+		"traces.jsonl":  {"metrics.jsonl", 1},
+	} {
+		directory := t.TempDir()
+		if err := os.Symlink("/dev/full", filepath.Join(directory, full)); err != nil {
+			t.Fatal(err)
+		}
+
+		fails(t, binary, "requests", directory, "adding a line to "+full)
+
+		if written := len(lines(t, directory, want.other)); written != want.lines {
+			t.Errorf("%s is full and %s has %d lines, want %d", full, want.other, written, want.lines)
+		}
+	}
+
+	fails(t, binary, "early request", t.TempDir(), "the time lies before 1970")
+}
+
 func onlyTheOwnerReadsTheFiles(t *testing.T, binary string) {
 	directory := filepath.Join(t.TempDir(), "private")
 	succeeds(t, binary, "values", directory)
@@ -357,6 +449,9 @@ func TestTheAdapterDirectoryOfEachLanguage(t *testing.T) {
 				"only the owner reads the files":         onlyTheOwnerReadsTheFiles,
 				"a value that is no number is refused":   aValueThatIsNoNumberIsRefused,
 				"a time before 1970 is refused":          aTimeBefore1970IsRefused,
+				"an empty parent is left out":            anEmptyParentIsLeftOut,
+				"a request gives a metric and a span":    eachRequestBecomesAMeasurementAndASpan,
+				"a failed record is an error":            aRequestThatCannotBeRecordedIsAnError,
 				"a directory that cannot exist is named": aDirectoryThatCannotExistIsNamed,
 			} {
 				t.Run(name, func(t *testing.T) { check(t, binary) })

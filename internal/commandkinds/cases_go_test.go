@@ -227,7 +227,7 @@ func writeGoPorts(t *testing.T, root, name string, ports portkinds.CommandPorts)
 func TestEveryCaseOfEveryKindOfACommandHoldsAgainstTheGeneratedGoCode(t *testing.T) {
 	t.Parallel()
 
-	table := embeddedTable(t).WrittenIn(portkinds.Go)
+	table := embeddedTable(t).Functions().WrittenIn(portkinds.Go)
 	root := t.TempDir()
 	goprogramtest.WriteModule(t, root, "../../demo/desk", moduleOfGo)
 

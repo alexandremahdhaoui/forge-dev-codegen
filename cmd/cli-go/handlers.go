@@ -57,7 +57,7 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		out = append(out, GeneratedFile{Path: f.Path, Content: f.Content})
 	}
 
-	reads, err := cellreads.OfGoCommands(input.SrcDir)
+	reads, err := cellreads.OfGoCell(input.SrcDir)
 	if err != nil {
 		return nil, fmt.Errorf("emitting the cli cell of %q: %w", input.Name, err)
 	}

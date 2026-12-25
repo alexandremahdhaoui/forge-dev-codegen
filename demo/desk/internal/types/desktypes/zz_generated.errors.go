@@ -33,6 +33,7 @@ const (
 	ErrorKindInvalid        ErrorKind = "Invalid"
 	ErrorKindSemantic       ErrorKind = "Semantic"
 	ErrorKindRateLimited    ErrorKind = "RateLimited"
+	ErrorKindUnavailable    ErrorKind = "Unavailable"
 	ErrorKindNotImplemented ErrorKind = "NotImplemented"
 )
 
@@ -53,9 +54,9 @@ func KindOf(err error) ErrorKind {
 }
 
 func NewNoteIsEmpty(givenTitle any) error {
-	return &Error{Kind: ErrorKindInvalid, Message: fmt.Sprintf("the note \"%s\" has no text in 100%% of its lines", texts.Escape(fmt.Sprint(givenTitle)))}
+	return &Error{Kind: ErrorKindInvalid, Message: fmt.Sprintf("the note \"%s\" has no text in 100%% of its lines", texts.WithQuotes(fmt.Sprint(givenTitle)))}
 }
 
 func NewNoteIsUnknown(givenTitle any) error {
-	return &Error{Kind: ErrorKindNotFound, Message: fmt.Sprintf("no note has the title \"%s\"", texts.Escape(fmt.Sprint(givenTitle)))}
+	return &Error{Kind: ErrorKindNotFound, Message: fmt.Sprintf("no note has the title \"%s\"", texts.WithQuotes(fmt.Sprint(givenTitle)))}
 }

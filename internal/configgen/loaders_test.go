@@ -184,6 +184,7 @@ func TestTheGoLoaderOfEachKindOfKeyAloneCompilesWithoutUnusedCode(t *testing.T) 
 		"a config file with a list":           file + list,
 		"a config file with a map":            file + names,
 		"a config file with a secret":         file + secret,
+		"a config file with some objects":     file + "repositories:" + listOfRepositories + "\n  default: []\n",
 		"a config file with a text":           file + filled,
 		"a list":                              list,
 		"a map":                               names,

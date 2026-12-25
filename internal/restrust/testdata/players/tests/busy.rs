@@ -1,0 +1,274 @@
+#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
+
+use std::future::Future;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::extract::{Path, State};
+use axum::routing::get;
+use axum::{Json, Router};
+use players::adapter::note_event_memory_feed::{NoteEventMemoryFeed, NoteEventMemoryFeedConfig};
+use players::adapter::note_memory::{NoteMemoryStore, NoteMemoryStoreConfig};
+use players::adapter::places_client::{PlacesRestClient, PlacesRestClientConfig};
+use players::controller::{
+    AuthenticationControllerImpl, AuthenticationControllerPorts, ControllerError, NoteControllerPorts,
+    NoteControllerWithPorts, PlayerControllerPorts, PlayerControllerWithPorts, SlipController, SlipControllerPorts,
+    SlipControllerWithPorts,
+};
+use players::driver::{players as players_driver, rest as notes_driver};
+use players::port::ticket_verifier::{TicketVerifier, TicketVerifierError};
+use players::types::echo_slip::EchoSlip;
+use players::types::place::Place;
+use players::types::slip::Slip;
+use players::types::subject::Subject;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::sync::oneshot;
+
+const REQUESTS: usize = 600;
+const STREAMS: usize = 600;
+const PLACES: usize = 256;
+const PAUSE: Duration = Duration::from_secs(4);
+const LONGEST_ANSWER: Duration = Duration::from_secs(40);
+
+#[derive(Clone, Default)]
+struct Behind {
+    asked: Arc<AtomicUsize>,
+    running: Arc<AtomicUsize>,
+    most: Arc<AtomicUsize>,
+    left: Arc<AtomicUsize>,
+}
+
+async fn slow_place(State(behind): State<Behind>, Path(name): Path<String>) -> Json<serde_json::Value> {
+    if name == "left" {
+        behind.left.fetch_add(1, Ordering::SeqCst);
+    }
+
+    behind.asked.fetch_add(1, Ordering::SeqCst);
+    behind.most.fetch_max(behind.running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+    tokio::time::sleep(PAUSE).await;
+    behind.running.fetch_sub(1, Ordering::SeqCst);
+
+    Json(serde_json::json!({ "name": name }))
+}
+
+fn on_its_own_runtime<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) -> oneshot::Receiver<T> {
+    let (send, answer) = oneshot::channel();
+
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let _ = send.send(runtime.block_on(work));
+    });
+
+    answer
+}
+
+async fn slow_server(behind: Behind) -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    listener.set_nonblocking(true).unwrap();
+
+    drop(on_its_own_runtime(async move {
+        let router = Router::new().route("/places/{name}", get(slow_place)).with_state(behind);
+
+        axum::serve(tokio::net::TcpListener::from_std(listener).unwrap(), router).await.unwrap();
+    }));
+
+    url
+}
+
+async fn players(behind: &Behind) -> String {
+    let places_client = PlacesRestClient::new(PlacesRestClientConfig {
+        base_url: slow_server(behind.clone()).await,
+    });
+
+    players_with(Arc::new(SlipControllerWithPorts::new(SlipControllerPorts {
+        places_client: Arc::new(places_client),
+    })))
+    .await
+}
+
+struct SleepingSlips;
+
+impl SlipController for SleepingSlips {
+    fn echo(&self, _: EchoSlip) -> Result<Slip, ControllerError> {
+        unreachable!("no test sends a slip")
+    }
+
+    fn find_place(&self, input: Place) -> Result<Place, ControllerError> {
+        std::thread::sleep(PAUSE);
+
+        Ok(input)
+    }
+}
+
+async fn players_with(slips: Arc<dyn SlipController>) -> String {
+    let mut driver = players_driver::HttpDriver::new(
+        players_driver::HttpDriverConfig::default(),
+        Arc::new(PlayerControllerWithPorts::new(PlayerControllerPorts {})),
+        slips,
+    );
+    driver.bind().await.unwrap();
+
+    let address = format!("127.0.0.1:{}", driver.local_port().unwrap());
+
+    tokio::spawn(async move { driver.serve().await.unwrap() });
+
+    address
+}
+
+struct Everybody {
+    pause: Duration,
+}
+
+impl TicketVerifier for Everybody {
+    fn verify(&self, ticket: &str) -> Result<Subject, TicketVerifierError> {
+        std::thread::sleep(self.pause);
+
+        Ok(Subject { id: ticket.to_string() })
+    }
+}
+
+async fn notes(pause: Duration) -> String {
+    let feed = Arc::new(NoteEventMemoryFeed::new(NoteEventMemoryFeedConfig::default()));
+    let store = NoteMemoryStore::new(NoteMemoryStoreConfig { capacity: 8 }, &Default::default(), feed.clone()).unwrap();
+    let mut driver = notes_driver::HttpDriver::new(
+        notes_driver::HttpDriverConfig::default(),
+        Arc::new(AuthenticationControllerImpl::new(AuthenticationControllerPorts {
+            ticket_verifier: Arc::new(Everybody { pause }),
+        })),
+        Arc::new(NoteControllerWithPorts::new(NoteControllerPorts {
+            note_event_subscribe: feed,
+            note_store: Arc::new(store),
+        })),
+    );
+    driver.bind().await.unwrap();
+
+    let address = format!("127.0.0.1:{}", driver.local_port().unwrap());
+
+    tokio::spawn(async move { driver.serve().await.unwrap() });
+
+    address
+}
+
+async fn sent(address: &str, target: &str) -> TcpStream {
+    let mut stream = TcpStream::connect(address).await.unwrap();
+    let request = format!("GET {target} HTTP/1.1\r\nhost: a\r\nconnection: close\r\nauthorization: Bearer ada\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+
+    stream
+}
+
+async fn status(address: &str, target: &str) -> String {
+    let answer = async {
+        let mut answer = String::new();
+        sent(address, target).await.read_to_string(&mut answer).await.unwrap();
+
+        answer
+    };
+
+    match tokio::time::timeout(LONGEST_ANSWER, answer).await {
+        Ok(answer) => answer.chars().take(12).collect(),
+        Err(_) => "no answer".to_string(),
+    }
+}
+
+async fn many(address: String, target: &'static str) -> Vec<String> {
+    let mut asked = tokio::task::JoinSet::new();
+
+    for _ in 0..REQUESTS {
+        let address = address.clone();
+        asked.spawn(async move { status(&address, target).await });
+    }
+
+    asked.join_all().await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn six_hundred_requests_get_an_answer_while_the_server_behind_a_client_is_slow() {
+    let behind = Behind::default();
+    let address = players(&behind).await;
+
+    let answers = on_its_own_runtime(many(address, "/places/a")).await.unwrap();
+
+    assert_eq!(answers, vec!["HTTP/1.1 200"; REQUESTS]);
+    assert_eq!(behind.most.load(Ordering::SeqCst), PLACES);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_request_ends_when_its_client_leaves() {
+    let behind = Behind::default();
+    let address = players(&behind).await;
+    let busy = on_its_own_runtime(many(address.clone(), "/places/a"));
+
+    while behind.running.load(Ordering::SeqCst) < PLACES {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    let left = sent(&address, "/places/left").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    drop(left);
+
+    assert_eq!(busy.await.unwrap(), vec!["HTTP/1.1 200"; REQUESTS]);
+    assert_eq!(status(&address, "/places/a").await, "HTTP/1.1 200");
+    assert_eq!(behind.left.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_method_or_a_login_that_waits_on_each_worker_thread_does_not_stop_another_request() {
+    let slips = players_with(Arc::new(SleepingSlips)).await;
+    let notes = notes(PAUSE).await;
+
+    for (address, slow, answer) in [
+        (slips, "/places/a", "HTTP/1.1 200"),
+        (notes, "/authors/bob/notes/stream", "HTTP/1.1 200"),
+    ] {
+        let waiting: Vec<_> = (0..8)
+            .map(|_| {
+                let address = address.clone();
+                on_its_own_runtime(async move {
+                    let mut start = [0; 12];
+                    sent(&address, slow).await.read_exact(&mut start).await.unwrap();
+
+                    String::from_utf8(start.to_vec()).unwrap()
+                })
+            })
+            .collect();
+
+        std::thread::sleep(Duration::from_millis(500));
+
+        let asked = Instant::now();
+        let other = on_its_own_runtime(async move { status(&address, "/unknown").await });
+
+        assert_eq!(other.await.unwrap(), "HTTP/1.1 404");
+        assert!(asked.elapsed() < Duration::from_secs(1), "{slow}: {:?}", asked.elapsed());
+
+        for start in waiting {
+            assert_eq!(start.await.unwrap(), answer);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn open_streams_do_not_stop_a_request() {
+    let behind = Behind::default();
+    let (players, notes) = (players(&behind).await, notes(Duration::ZERO).await);
+    let mut streams = Vec::new();
+
+    for _ in 0..STREAMS {
+        let mut stream = sent(&notes, "/authors/bob/notes/stream").await;
+        let mut start = [0; 12];
+        tokio::time::timeout(LONGEST_ANSWER, stream.read_exact(&mut start)).await.unwrap().unwrap();
+
+        assert_eq!(&start, b"HTTP/1.1 200");
+        streams.push(stream);
+    }
+
+    assert_eq!(status(&notes, "/authors/bob/notes").await, "HTTP/1.1 200");
+    assert_eq!(
+        on_its_own_runtime(many(players, "/places/a")).await.unwrap(),
+        vec!["HTTP/1.1 200"; REQUESTS]
+    );
+    assert_eq!(status(&notes, "/authors/bob/notes").await, "HTTP/1.1 200");
+}

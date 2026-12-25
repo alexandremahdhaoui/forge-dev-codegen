@@ -85,12 +85,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		return nil, manifest, err
 	}
 
-	surface := make([]string, 0, len(c.spec.Operations))
-	for _, op := range c.spec.Operations {
-		surface = append(surface, op.ID)
-	}
-
-	bound, called, err := wire.Bind(layout.Calls, "operation", surface, program)
+	bound, called, err := wire.Bind(layout.Calls, "operation", c.spec.OperationIDs(), program)
 	if err != nil {
 		return nil, manifest, wire.InLayout(err)
 	}
@@ -101,7 +96,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	}
 
 	v := driverView{
-		Header: header, DefaultAddress: DefaultAddress,
+		Header: header, DefaultAddress: restapi.DefaultAddress,
 		Runtime: taxonomy.Runtime(""), Taxonomy: taxonomy.Detailed(""),
 	}
 
@@ -174,36 +169,15 @@ func (c cell) driverFiles(v driverView, called []string, converter *wire.Convert
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
 		Name: c.name, Type: "HttpDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Traces: true, Wraps: true, Calls: called,
 		Config: map[string]cellmanifest.ConfigField{
-			"addr": {Type: cellmanifest.FieldTypeString, Default: DefaultAddress, Description: "The host and port the http driver binds"},
+			"addr": {Type: cellmanifest.FieldTypeString, Default: restapi.DefaultAddress, Description: restapi.DescriptionOfAddress},
 		},
 	}}
 
 	return []File{{Path: modFile, Content: module}, {Path: wireFile, Content: wires}}, manifest, nil
 }
 
-func checkForm(op restapi.Operation, call wire.BoundCall) error {
-	switch method := call.Method; {
-	case method.Changes:
-		return fmt.Errorf("the method changes something, and only a command can show the changes and ask")
-	case method.Subject && !op.Auth:
-		return fmt.Errorf("the method needs a subject, and the operation has no x-auth")
-	case op.Auth && !method.Subject:
-		return fmt.Errorf("the operation has x-auth, and the method takes no subject, add subject: true to the method")
-	case op.Stream && method.Stream == "":
-		return fmt.Errorf("the operation answers %s, and the method has no stream", restapi.EventStream)
-	case !op.Stream && method.Stream != "":
-		return fmt.Errorf("the method gives a stream, and the operation does not answer %s", restapi.EventStream)
-	case op.Response != "" && method.Answer == nil && method.Stream == "":
-		return fmt.Errorf("the operation answers %s, and the method has no answer", op.Response)
-	case op.Response == "":
-		return call.RefuseReply("the operation answers no message")
-	default:
-		return nil
-	}
-}
-
 func (c cell) route(v *driverView, op restapi.Operation, call wire.BoundCall, converter *wire.Converter, checks *checkWriter) (routeView, error) {
-	if err := checkForm(op, call); err != nil {
+	if err := op.CheckCall(call); err != nil {
 		return routeView{}, err
 	}
 
@@ -228,7 +202,12 @@ func (c cell) route(v *driverView, op restapi.Operation, call wire.BoundCall, co
 		return routeView{}, err
 	}
 
-	called := fmt.Sprintf("state.%s.%s(%s).map_err(|error| rejection_of(error, %s))?;",
+	if last := len(arguments) - 1; last >= 0 && arguments[last] != "subject" {
+		route.Lines = append(route.Lines, "let input = "+arguments[last]+";")
+		arguments[last] = "input"
+	}
+
+	called := fmt.Sprintf("tokio::task::block_in_place(|| state.%s.%s(%s)).map_err(|error| rejection_of(error, %s))?;",
 		rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, strings.Join(arguments, ", "), invalid)
 
 	if op.Response == "" {
@@ -486,6 +465,10 @@ fn rejection_of(error: ControllerError, invalid: StatusCode) -> Rejection {
 {{- end }}
     };
 
+    if std::error::Error::source(&error).is_some() {
+        eprintln!("{error:?}");
+    }
+
     reject(status, kind, error.to_string())
 }
 {{ if .UsesInvalid }}
@@ -632,8 +615,11 @@ pub enum HttpDriverError {
     NotBound { address: String },
 }
 
+const METHODS_AT_THE_SAME_TIME: usize = ` + wire.MethodsAtTheSameTime + `;
+
 #[derive(Clone)]
 struct HttpState {
+    places: Arc<tokio::sync::Semaphore>,
 {{- range .Traits }}
     {{ .Ident }}: Arc<dyn {{ .Name }}>,
 {{- end }}
@@ -700,7 +686,12 @@ impl HttpDriver {
     pub fn new(config: HttpDriverConfig{{ range .Traits }}, {{ .Ident }}: Arc<dyn {{ .Name }}>{{ end }}) -> Self {
         Self {
             config,
-            state: HttpState { {{- range $i, $t := .Traits }}{{ if $i }}, {{ end }}{{ $t.Ident }}{{ end -}} },
+            state: HttpState {
+                places: Arc::new(tokio::sync::Semaphore::new(METHODS_AT_THE_SAME_TIME)),
+{{- range .Traits }}
+                {{ .Ident }},
+{{- end }}
+            },
             listener: None,
             stop: None,
             random_number: None,
@@ -710,6 +701,10 @@ impl HttpDriver {
 
     pub fn stop_with(&mut self, stop: tokio::sync::watch::Receiver<()>) {
         self.stop = Some(stop);
+    }
+
+    pub fn share_places(&mut self, places: Arc<tokio::sync::Semaphore>) {
+        self.state.places = places;
     }
 
     pub fn trace_with(&mut self, random_number: fn() -> u64) {
@@ -808,9 +803,7 @@ fn authenticate(state: &HttpState, headers: &HeaderMap) -> Result<Subject, Rejec
         )
     })?;
 
-    state
-        .authentication_controller
-        .authenticate(ticket)
+    tokio::task::block_in_place(|| state.authentication_controller.authenticate(ticket))
         .map_err(|error| rejection_of(error, StatusCode::UNAUTHORIZED))
 }
 
@@ -855,13 +848,17 @@ where
     let (mut sender, body) = http_body_util::channel::Channel::<Bytes>::new(EVENT_STREAM_BUFFER);
     let handle = tokio::runtime::Handle::current();
 
-    tokio::task::spawn_blocking(move || {
+    let started = std::thread::Builder::new().spawn(move || {
         while let Some(frame) = event_frame(&events, convert) {
             if handle.block_on(sender.send_data(frame)).is_err() {
                 break;
             }
         }
     });
+
+    if let Err(error) = started {
+        eprintln!("ending an event stream, because no thread can start: {error}");
+    }
 
     let mut response = Response::new(Body::new(body));
     response
@@ -876,6 +873,7 @@ where
 {{- end }}
 {{ range .Routes }}
 async fn {{ .Ident }}({{ .Extractors }}) -> Result<{{ .Return }}, Rejection> {
+    let _place = state.places.acquire().await.map_err(|closed| internal_error(&closed))?;
 {{- range .Lines }}
     {{ . }}
 {{- end }}

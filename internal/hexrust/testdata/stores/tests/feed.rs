@@ -42,6 +42,7 @@ fn the_sqlite_store_publishes_a_put_line_under_its_chat_id_and_never_under_its_l
         LineSqliteStoreConfig {
             path: path.display().to_string(),
         },
+        &Default::default(),
         feed.clone(),
     )
     .expect("opening the sqlite store");
@@ -52,7 +53,7 @@ fn the_sqlite_store_publishes_a_put_line_under_its_chat_id_and_never_under_its_l
 #[test]
 fn the_memory_store_publishes_a_put_line_under_its_chat_id_and_never_under_its_line_id() {
     let feed = feed();
-    let store = LineMemoryStore::new(LineMemoryStoreConfig { capacity: 8 }, feed.clone())
+    let store = LineMemoryStore::new(LineMemoryStoreConfig { capacity: 8 }, &Default::default(), feed.clone())
         .expect("sizing the memory store");
 
     a_put_reaches_the_chat_subscriber_and_never_the_line_subscriber(&store, &feed);

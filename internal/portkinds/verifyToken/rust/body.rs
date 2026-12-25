@@ -50,7 +50,7 @@ impl {{ $p.Name }} for {{ $a.Struct }} {
 {{ .Header }}
 {{ $p := .Port }}{{ $a := .Adapter }}{{ $subject := .Spec.subject }}
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use jsonwebtoken::errors::ErrorKind;
@@ -64,6 +64,10 @@ use {{ .CratePath }}types::{{ $subject.Snake }}::{{ $subject.Name }};
 const ISSUERS: &[&str] = &[{{ rustStrings .Spec.jwks.issuers }}];
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
+
+const PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(60);
+
+const LONGEST_MAX_AGE: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 
 const LEEWAY_SECONDS: u64 = 60;
 
@@ -83,14 +87,10 @@ struct {{ $a.Struct }}Claims {
     email_verified: Option<bool>,
 }
 
-struct CachedKey {
-    jwk: Jwk,
-    expires: Instant,
-}
-
 struct KeyCache {
-    keys: HashMap<String, CachedKey>,
-    fetch_blocked_until: Instant,
+    keys: HashMap<String, Jwk>,
+    expires: Instant,
+    next_fetch: Instant,
 }
 
 pub struct {{ $a.Struct }} {
@@ -102,64 +102,56 @@ pub struct {{ $a.Struct }} {
 
 impl {{ $a.Struct }} {
     pub fn new(config: {{ $a.Config }}) -> Self {
+        let now = Instant::now();
+
         Self {
             audience: config.audience,
             url: config.url,
             client: reqwest::Client::new(),
             keys: Mutex::new(KeyCache {
                 keys: HashMap::new(),
-                fetch_blocked_until: Instant::now(),
+                expires: now,
+                next_fetch: now,
             }),
         }
     }
 
-    fn block<T>(&self, future: impl std::future::Future<Output = T>) -> T {
-        tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(future))
-    }
-
-    fn cache(&self) -> Result<MutexGuard<'_, KeyCache>, {{ $p.Error }}> {
-        self.keys.lock().map_err(|_| {{ $p.Error }}::Call {
+    fn published(&self, kid: &str) -> Result<Jwk, {{ $p.Error }}> {
+        let mut cache = self.keys.lock().map_err(|_| {{ $p.Error }}::Call {
             method: "verify".to_string(),
             source: "locking the key cache: poisoned".into(),
-        })
-    }
+        })?;
 
-    fn window_open(&self) -> Result<bool, {{ $p.Error }}> {
-        Ok(Instant::now() < self.cache()?.fetch_blocked_until)
-    }
+        if Instant::now() >= cache.next_fetch {
+            let fetched = tokio::runtime::Handle::current().block_on(self.fetch());
+            if fetched.is_err() {
+                cache.next_fetch = Instant::now() + PAUSE_BETWEEN_FETCHES;
+            }
 
-    fn cached(&self, kid: &str) -> Result<Option<Jwk>, {{ $p.Error }}> {
-        let now = Instant::now();
+            let (set, lifetime) = fetched?;
+            let expires = Instant::now() + lifetime;
 
-        Ok(self
-            .cache()?
+            *cache = KeyCache {
+                keys: set
+                    .keys
+                    .into_iter()
+                    .filter_map(|jwk| Some((jwk.common.key_id.clone()?, jwk)))
+                    .collect(),
+                expires,
+                next_fetch: expires,
+            };
+        }
+
+        let jwk = cache
             .keys
             .get(kid)
-            .filter(|cached| now < cached.expires)
-            .map(|cached| cached.jwk.clone()))
-    }
+            .ok_or_else(|| refused(format!("no published key carries the key id {kid:?}")))?;
 
-    fn fetched(&self, kid: &str) -> Result<Option<Jwk>, {{ $p.Error }}> {
-        let fetch = self.block(self.fetch());
-        if fetch.is_err() {
-            self.cache()?.fetch_blocked_until = Instant::now() + Duration::from_secs(LEEWAY_SECONDS);
+        if Instant::now() >= cache.expires {
+            return Err(refused(format!("the key id {kid:?} names no key the verifier trusts now")));
         }
-        let (set, max_age) = fetch?;
-        let expires = Instant::now() + max_age;
 
-        let keys: HashMap<String, CachedKey> = set
-            .keys
-            .into_iter()
-            .filter_map(|jwk| Some((jwk.common.key_id.clone()?, CachedKey { jwk, expires })))
-            .collect();
-
-        let found = keys.get(kid).map(|cached| cached.jwk.clone());
-        *self.cache()? = KeyCache {
-            keys,
-            fetch_blocked_until: expires,
-        };
-
-        Ok(found)
+        Ok(jwk.clone())
     }
 
     async fn fetch(&self) -> Result<(JwkSet, Duration), {{ $p.Error }}> {
@@ -177,30 +169,14 @@ impl {{ $a.Struct }} {
             .and_then(|response| response.error_for_status())
             .map_err(call)?;
 
-        let max_age = max_age(response.headers());
+        let lifetime = max_age(response.headers()).clamp(PAUSE_BETWEEN_FETCHES, LONGEST_MAX_AGE);
         let set = response.json::<JwkSet>().await.map_err(call)?;
 
-        Ok((set, max_age))
-    }
-
-    fn untrusted(&self, kid: &str) -> Result<{{ $p.Error }}, {{ $p.Error }}> {
-        if self.cache()?.keys.contains_key(kid) {
-            return Ok(refused(format!("the key id {kid:?} names no key the verifier trusts now")));
-        }
-
-        Ok(refused(format!("no published key carries the key id {kid:?}")))
+        Ok((set, lifetime))
     }
 
     fn key(&self, kid: &str) -> Result<(DecodingKey, Algorithm), {{ $p.Error }}> {
-        let found = match self.cached(kid)? {
-            Some(jwk) => Some(jwk),
-            None if self.window_open()? => None,
-            None => self.fetched(kid)?,
-        };
-
-        let Some(jwk) = found else {
-            return Err(self.untrusted(kid)?);
-        };
+        let jwk = tokio::task::block_in_place(|| self.published(kid))?;
 
         if let AlgorithmParameters::OctetKey(_) = jwk.algorithm {
             return Err(refused(format!(

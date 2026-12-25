@@ -198,7 +198,7 @@ mod support {
 }
 {{- range .Tests }}
 {{ $driver := .Driver }}
-#[tokio::test{{ if or .Rest.Stream (eq .Kind "grpc") }}(flavor = "multi_thread"){{ end }}]
+#[tokio::test{{ if ne .Kind "udp" }}(flavor = "multi_thread"){{ end }}]
 async fn {{ .Name }}() {
 {{- range .Controllers }}
 {{- if .Login }}

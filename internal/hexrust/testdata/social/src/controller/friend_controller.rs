@@ -1,19 +1,19 @@
 use std::sync::mpsc::Receiver;
 
-use crate::controller::{ControllerError, FriendController, FriendControllerImpl};
+use crate::controller::{ControllerError, FriendControllerImpl, FriendMethods, FriendPorts};
 use crate::types::accept_request::AcceptRequest;
 use crate::types::chat::Chat;
 use crate::types::chat_event::ChatEvent;
 use crate::types::friend::Friend;
 use crate::types::subject::Subject;
 
-impl FriendController for FriendControllerImpl {
-    fn accept(&self, subject: Subject, input: AcceptRequest) -> Result<Friend, ControllerError> {
+impl FriendMethods for FriendControllerImpl {
+    fn accept(&self, ports: &FriendPorts, subject: Subject, input: AcceptRequest) -> Result<Friend, ControllerError> {
         if subject.id == input.id {
             return Err(ControllerError::request_is_yours());
         }
 
-        let chat = self
+        let chat = ports
             .chat_store
             .get_by_reference(&input.id)?
             .ok_or_else(|| ControllerError::chat_is_unknown(&input.id))?;
@@ -24,25 +24,23 @@ impl FriendController for FriendControllerImpl {
         })
     }
 
-    fn drop_old_requests(&self) -> Result<(), ControllerError> {
-        Ok(self.pass_store.delete("old")?)
+    fn drop_old_requests(&self, ports: &FriendPorts) -> Result<(), ControllerError> {
+        Ok(ports.pass_store.delete("old")?)
     }
 
-    fn list(&self) -> Result<Vec<Chat>, ControllerError> {
-        Ok(self.chat_store.page_all(None, None)?)
+    fn list(&self, ports: &FriendPorts) -> Result<Vec<Chat>, ControllerError> {
+        Ok(ports.chat_store.page_all(None, None)?)
     }
 
-    fn watch(&self, input: AcceptRequest) -> Result<Receiver<ChatEvent>, ControllerError> {
-        Ok(self.chat_event_subscribe.subscribe(&input.id)?)
+    fn watch(&self, ports: &FriendPorts, input: AcceptRequest) -> Result<Receiver<ChatEvent>, ControllerError> {
+        Ok(ports.chat_event_subscribe.subscribe(&input.id)?)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::*;
-    use crate::controller::{ErrorKind, FriendControllerPorts};
+    use crate::controller::ErrorKind;
     use crate::port::chat_event_subscribe::MockChatEventSubscribe;
     use crate::port::chat_store::{ChatStoreError, MockChatStore};
     use crate::port::clock::MockClock;
@@ -50,15 +48,16 @@ mod tests {
     use crate::port::pass_store::MockPassStore;
 
     fn accept(chats: MockChatStore) -> Result<Friend, ControllerError> {
-        let controller = FriendControllerImpl::new(FriendControllerPorts {
-            chat_event_subscribe: Arc::new(MockChatEventSubscribe::new()),
-            chat_store: Arc::new(chats),
-            clock: Arc::new(MockClock::new()),
-            identity_client: Arc::new(MockIdentityClient::new()),
-            pass_store: Arc::new(MockPassStore::new()),
-        });
+        let ports = FriendPorts {
+            chat_event_subscribe: &MockChatEventSubscribe::new(),
+            chat_store: &chats,
+            clock: &MockClock::new(),
+            identity_client: &MockIdentityClient::new(),
+            pass_store: &MockPassStore::new(),
+        };
 
-        controller.accept(
+        FriendControllerImpl.accept(
+            &ports,
             Subject { id: "bob".to_string() },
             AcceptRequest { id: "a\nb".to_string() },
         )

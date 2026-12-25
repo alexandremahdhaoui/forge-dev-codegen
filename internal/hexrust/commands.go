@@ -299,7 +299,7 @@ func planCommand(p *plan, w *writer, declared cellmanifest.Command, wiring Wirin
 }
 
 func planControllersOf(c *commandPlan, p *plan, w *writer, changesOf map[string]bool, wiring Wiring, imports map[string]bool) error {
-	own := plan{Crate: p.Crate, concrete: w.concrete}
+	own := plan{Crate: p.Crate, concrete: w.concrete, databases: w.databases}
 	planControllers(&own, w, changesOf, imports)
 
 	if err := planPorts(&own, w, wiring, imports); err != nil {
@@ -346,7 +346,7 @@ func fillFromConfig(p *plan, w *writer) error {
 	}
 
 	for _, key := range binary.Config {
-		if key.General {
+		if key.General && !key.HoldsRecords() {
 			p.Tool.Flags = append(p.Tool.Flags, flagOf(key, formats[key.Name]))
 		}
 	}
@@ -370,7 +370,7 @@ func fillFromConfig(p *plan, w *writer) error {
 				c.Arguments = append(c.Arguments, argumentOf(key))
 			}
 
-			if !key.Argument && !key.General {
+			if !key.Argument && !key.General && !key.HoldsRecords() {
 				c.Flags = append(c.Flags, flagOf(key, formats[key.Name]))
 			}
 		}

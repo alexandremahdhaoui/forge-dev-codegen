@@ -40,6 +40,7 @@ type Command struct {
 	Changes     bool     `json:"changes,omitempty" yaml:"changes,omitempty"`
 	Preview     string   `json:"preview,omitempty" yaml:"preview,omitempty"`
 	MCP         bool     `json:"mcp,omitempty" yaml:"mcp,omitempty"`
+	ReadOnly    bool     `json:"readOnly,omitempty" yaml:"readOnly,omitempty"`
 
 	Formatting *Formatting `json:"formatting,omitempty" yaml:"formatting,omitempty"`
 }
@@ -97,6 +98,12 @@ func IsPath(property map[string]any) bool {
 	format, _ := property["format"].(string)
 
 	return slices.Contains(PathFormats(), format)
+}
+
+func IsListOfObjects(property map[string]any) bool {
+	items, _ := property["items"].(map[string]any)
+
+	return property["type"] == "array" && items["type"] == "object"
 }
 
 func ConfigProperty(property map[string]any) map[string]any {

@@ -16,21 +16,56 @@
 
 use std::sync::Arc;
 
+use crate::controller::ControllerError;
+use crate::types::key_press::KeyPress;
+use crate::types::line::Line;
+use crate::types::step::Step;
+use crate::types::tick::Tick;
+use crate::controller::BoardController;
 use crate::port::board_reads::BoardReads;
+
+pub struct BoardPorts<'a> {
+    pub reads: &'a dyn BoardReads,
+}
+
+pub trait BoardMethods {
+    fn enter(&self, ports: &BoardPorts, input: Line) -> Result<Step, ControllerError>;
+    fn press(&self, ports: &BoardPorts, input: KeyPress) -> Result<Step, ControllerError>;
+    fn tick(&self, ports: &BoardPorts, input: Tick) -> Result<Step, ControllerError>;
+}
+
+pub struct BoardControllerImpl;
 
 pub struct BoardControllerPorts {
     pub reads: Arc<dyn BoardReads>,
 }
 
-#[allow(dead_code)]
-pub struct BoardControllerImpl {
-    pub(crate) reads: Arc<dyn BoardReads>,
+pub struct BoardControllerWithPorts {
+    ports: BoardControllerPorts,
 }
 
-impl BoardControllerImpl {
+impl BoardControllerWithPorts {
     pub fn new(ports: BoardControllerPorts) -> Self {
-        Self {
-            reads: ports.reads,
-        }
+        Self { ports }
+    }
+
+    fn call<T>(&self, method: impl FnOnce(&BoardPorts) -> Result<T, ControllerError>) -> Result<T, ControllerError> {
+        method(&BoardPorts {
+            reads: &*self.ports.reads,
+        })
+    }
+}
+
+impl BoardController for BoardControllerWithPorts {
+    fn enter(&self, input: Line) -> Result<Step, ControllerError> {
+        self.call(|ports| BoardMethods::enter(&BoardControllerImpl, ports, input))
+    }
+
+    fn press(&self, input: KeyPress) -> Result<Step, ControllerError> {
+        self.call(|ports| BoardMethods::press(&BoardControllerImpl, ports, input))
+    }
+
+    fn tick(&self, input: Tick) -> Result<Step, ControllerError> {
+        self.call(|ports| BoardMethods::tick(&BoardControllerImpl, ports, input))
     }
 }

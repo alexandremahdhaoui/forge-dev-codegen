@@ -14,10 +14,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::sync::Mutex;
+use std::sync::Arc;
 
 use rusqlite::OptionalExtension;
 
+use crate::adapter::sqlite::{SqliteDatabase, SqliteDatabaseError, SqliteDatabases};
+use crate::port::transaction::{Cause, Transaction, TransactionError, Transactional};
 use crate::port::memo_store::{MemoStore, MemoStoreError};
 use crate::types::memo::Memo;
 
@@ -30,26 +32,16 @@ pub struct MemoSqliteStoreConfig {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MemoSqliteError {
-    #[error("opening sqlite {path:?}")]
-    Open {
-        path: String,
-        #[source]
-        source: rusqlite::Error,
-    },
-    #[error("keeping the sqlite file {path:?} private to its owner")]
-    Mode {
-        path: String,
-        #[source]
-        source: std::io::Error,
-    },
+    #[error(transparent)]
+    Database(#[from] SqliteDatabaseError),
+    #[error(transparent)]
+    Transaction(#[from] TransactionError),
     #[error("creating the schema of the memo store in sqlite {path:?}")]
     Schema {
         path: String,
         #[source]
-        source: rusqlite::Error,
+        source: Cause,
     },
-    #[error("locking the sqlite connection: poisoned")]
-    Poisoned,
     #[error("running sql for memo {id:?}")]
     Sql {
         id: String,
@@ -75,105 +67,34 @@ impl MemoSqliteError {
     }
 }
 
-fn keep_private(path: &str) -> std::io::Result<()> {
-    if path == ":memory:" {
-        return Ok(());
-    }
-
-    if path.starts_with("file:") {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "the path is a URI, write the plain path of the file",
-        ));
-    }
-
-    #[cfg(unix)]
-    {
-        use std::io::ErrorKind::{AlreadyExists, NotFound};
-        use std::io::Read;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-
-        const DATABASE: &[u8] = b"SQLite format 3\0";
-        const PRIVATE: u32 = 0o600;
-
-        let created = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(PRIVATE)
-            .open(path);
-
-        if let Err(error) = created {
-            if error.kind() != AlreadyExists {
-                return Err(error);
-            }
-        }
-
-        for suffix in ["", "-journal", "-wal", "-shm"] {
-            let place = format!("{path}{suffix}");
-            let refusal = |cause: &str| {
-                let message = format!("{place:?} keeps its mode, because {cause}");
-
-                Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, message))
-            };
-
-            let corrected = std::fs::metadata(&place).and_then(|held| {
-                if !held.is_file() {
-                    return refusal("it is no regular file");
-                }
-
-                if held.permissions().mode() & 0o777 == PRIVATE {
-                    return Ok(());
-                }
-
-                if suffix.is_empty() && held.len() > 0 {
-                    let mut start = Vec::new();
-                    std::fs::File::open(&place)?
-                        .take(DATABASE.len() as u64)
-                        .read_to_end(&mut start)?;
-
-                    if start != DATABASE {
-                        return refusal("it is no SQLite database");
-                    }
-                }
-
-                std::fs::set_permissions(&place, std::fs::Permissions::from_mode(PRIVATE))
-            });
-
-            match corrected {
-                Err(error) if suffix.is_empty() || error.kind() != NotFound => return Err(error),
-                _ => {}
-            }
-        }
-    }
-
-    Ok(())
-}
-
+#[derive(Clone)]
 pub struct MemoSqliteStore {
-    connection: Mutex<rusqlite::Connection>,
+    database: SqliteDatabase,
+    transaction: Option<Arc<Transaction>>,
 }
 
 impl MemoSqliteStore {
-    pub fn new(config: MemoSqliteStoreConfig) -> Result<Self, MemoSqliteError> {
+    pub fn new(config: MemoSqliteStoreConfig, databases: &SqliteDatabases) -> Result<Self, MemoSqliteError> {
         let path = config.path;
-        keep_private(&path).map_err(|source| MemoSqliteError::Mode {
-            path: path.clone(),
-            source,
-        })?;
-        let mut connection = rusqlite::Connection::open(&path).map_err(|source| MemoSqliteError::Open {
-            path: path.clone(),
-            source,
-        })?;
-        connection.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
-        connection
-            .execute_batch(SCHEMA)
+        let database = databases.open(&path)?;
+        database
+            .create(SCHEMA)
             .map_err(|source| MemoSqliteError::Schema { path, source })?;
+
         Ok(Self {
-            connection: Mutex::new(connection),
+            database,
+            transaction: None,
         })
     }
 
-    fn put_row(&self, v: &Memo) -> Result<(), MemoSqliteError> {
+    fn run<T>(
+        &self,
+        work: impl FnOnce(&Transaction, &mut rusqlite::Connection) -> Result<T, MemoSqliteError>,
+    ) -> Result<T, MemoSqliteError> {
+        self.database.run(self.transaction.as_deref(), work)
+    }
+
+    fn put_row(connection: &mut rusqlite::Connection, v: &Memo) -> Result<(), MemoSqliteError> {
         let id = v.id.clone();
         let sql = |source| MemoSqliteError::Sql {
             id: id.clone(),
@@ -183,8 +104,7 @@ impl MemoSqliteStore {
             id: id.clone(),
             source,
         })?;
-        let mut connection = self.connection.lock().map_err(|_| MemoSqliteError::Poisoned)?;
-        let tx = connection.transaction().map_err(sql)?;
+        let tx = connection.savepoint().map_err(sql)?;
         let before: Option<String> = tx
             .query_row("SELECT body FROM \"memo\" WHERE \"id\" = ?1", [&id], |row| row.get(0))
             .optional()
@@ -203,13 +123,12 @@ impl MemoSqliteStore {
         Ok(())
     }
 
-    fn delete_row(&self, id: &str) -> Result<(), MemoSqliteError> {
+    fn delete_row(connection: &mut rusqlite::Connection, id: &str) -> Result<(), MemoSqliteError> {
         let sql = |source| MemoSqliteError::Sql {
             id: id.to_string(),
             source,
         };
-        let mut connection = self.connection.lock().map_err(|_| MemoSqliteError::Poisoned)?;
-        let tx = connection.transaction().map_err(sql)?;
+        let tx = connection.savepoint().map_err(sql)?;
         let before: Option<String> = tx
             .query_row("SELECT body FROM \"memo\" WHERE \"id\" = ?1", [id], |row| row.get(0))
             .optional()
@@ -228,8 +147,7 @@ impl MemoSqliteStore {
         Ok(())
     }
 
-    fn get_row(&self, id: &str) -> Result<Option<Memo>, MemoSqliteError> {
-        let connection = self.connection.lock().map_err(|_| MemoSqliteError::Poisoned)?;
+    fn get_row(connection: &rusqlite::Connection, id: &str) -> Result<Option<Memo>, MemoSqliteError> {
         let body: Option<String> = connection
             .query_row("SELECT body FROM \"memo\" WHERE \"id\" = ?1", [id], |row| row.get(0))
             .optional()
@@ -246,31 +164,45 @@ impl MemoSqliteStore {
     }
 }
 
+impl Transactional<dyn MemoStore> for MemoSqliteStore {
+    fn in_transaction(&self, transaction: &Arc<Transaction>) -> Arc<dyn MemoStore> {
+        Arc::new(Self {
+            transaction: Some(transaction.clone()),
+            ..self.clone()
+        })
+    }
+}
+
 impl MemoStore for MemoSqliteStore {
     fn put(&self, v: Memo) -> Result<(), MemoStoreError> {
-        let id = v.id.clone();
-        self.put_row(&v).map_err(|source| {
+        self.run(|_, connection| {
+            Self::put_row(connection, &v)?;
+
+            Ok(())
+        })
+        .map_err(|source| {
             source.into_port_error(|source| MemoStoreError::Put {
-                id: id.clone(),
+                id: v.id.clone(),
                 source,
             })
-        })?;
-        Ok(())
+        })
     }
 
     fn get(&self, id: &str) -> Result<Option<Memo>, MemoStoreError> {
-        self.get_row(id).map_err(|source| MemoStoreError::Get {
-            id: id.to_string(),
-            source: Box::new(source),
-        })
+        self.run(|_, connection| Self::get_row(connection, id))
+            .map_err(|source| MemoStoreError::Get {
+                id: id.to_string(),
+                source: Box::new(source),
+            })
     }
 
     fn delete(&self, id: &str) -> Result<(), MemoStoreError> {
-        self.delete_row(id).map_err(|source| {
-            source.into_port_error(|source| MemoStoreError::Delete {
-                id: id.to_string(),
-                source,
+        self.run(|_, connection| Self::delete_row(connection, id))
+            .map_err(|source| {
+                source.into_port_error(|source| MemoStoreError::Delete {
+                    id: id.to_string(),
+                    source,
+                })
             })
-        })
     }
 }

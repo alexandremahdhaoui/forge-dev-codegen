@@ -28,6 +28,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cligo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexgo"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restgo"
 )
 
 const configOfACell = "forge-dev.yaml"
@@ -42,6 +43,9 @@ type cell struct {
 	Wiring struct {
 		SpecPath string `json:"specPath"`
 	} `json:"wiring"`
+	OpenAPI struct {
+		SpecPath string `json:"specPath"`
+	} `json:"openapi"`
 	Layout map[string]any `json:"layout"`
 }
 
@@ -132,6 +136,21 @@ func GenerateCommands(t *testing.T, root string) (map[string]string, error) {
 	return files, err
 }
 
+func GenerateServer(t *testing.T, root, directory string) (map[string]string, error) {
+	t.Helper()
+
+	c := readCell(t, root, directory)
+	cellDir := filepath.Join(root, directory)
+	emitted, err := restgo.Generate([]byte(Read(t, cellDir, c.OpenAPI.SpecPath)), restgo.Options{Program: c.Name, SrcDir: cellDir, Layout: c.Layout})
+	files := map[string]string{}
+
+	for _, file := range emitted {
+		files[path.Join(directory, file.Path)] = file.Content
+	}
+
+	return files, err
+}
+
 func GenerateRoot(t *testing.T, root string) (map[string]string, error) {
 	t.Helper()
 
@@ -171,10 +190,22 @@ func Build(t *testing.T, root string) map[string]string {
 		}
 	}
 
-	keep(GenerateCommands(t, root))
-	keep(GenerateRoot(t, root))
-
 	c := readCell(t, root, "")
+
+	cells, err := hexgo.CellsFromLayout(c.Layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range cells {
+		if directory := path.Join("internal", name); directory == cligo.Place {
+			keep(GenerateCommands(t, root))
+		} else {
+			keep(GenerateServer(t, root, directory))
+		}
+	}
+
+	keep(GenerateRoot(t, root))
 
 	keys, err := configgen.FromOpenAPI([]byte(built[configgen.SpecFile]), c.Name)
 	if err != nil {

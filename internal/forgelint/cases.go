@@ -739,7 +739,31 @@ func (c *coverage) exampleOf(command, does string) example {
 	return e
 }
 
+func (c *coverage) giveInTheConfigFile(e *example, list configgen.Key) {
+	at := slices.IndexFunc(c.tool.Keys, func(k configgen.Key) bool { return k.ConfigFile })
+	key := c.tool.Keys[at]
+	file := c.fileOf(key.Name)
+
+	fields := make([]string, 0, len(list.Fields))
+	for _, field := range list.Fields {
+		fields = append(fields, field+": "+vectorcase.OpenPart("text"))
+	}
+
+	file.Text = list.Name + ":\n  - " + strings.Join(fields, "\n    ") + "\n"
+	e.files = append(e.files, file)
+
+	if key.Default == "" {
+		c.give(e, key, c.exampleValue(key))
+	}
+}
+
 func (c *coverage) give(e *example, key configgen.Key, value string) {
+	if key.HoldsRecords() {
+		c.giveInTheConfigFile(e, key)
+
+		return
+	}
+
 	entry, _ := c.tool.Tool.Command(e.words[0])
 
 	at := slices.Index(entry.Arguments, key.Name)

@@ -20,14 +20,14 @@ fn free_path(name: &str) -> PathBuf {
 fn profiles_at(path: &Path) -> ProfileSqliteStore {
     ProfileSqliteStore::new(ProfileSqliteStoreConfig {
         path: path.display().to_string(),
-    })
+    }, &Default::default())
     .unwrap()
 }
 
 fn vouchers_at(path: &Path) -> VoucherSqliteStore {
     VoucherSqliteStore::new(VoucherSqliteStoreConfig {
         path: path.display().to_string(),
-    })
+    }, &Default::default())
     .unwrap()
 }
 

@@ -1,0 +1,36 @@
+{{ .Header }}
+
+package authenticationcontroller
+
+import (
+	"context"
+	"errors"
+
+	{{ quote .Verifier }}
+	{{ quote .Types }}
+)
+
+type Controller interface {
+	Authenticate(ctx context.Context, ticket string) ({{ .Subject }}.Subject, error)
+}
+
+type ControllerPorts struct {
+	TicketVerifier ticketverifieradapter.TicketVerifier
+}
+
+type controller struct {
+	ticketVerifier ticketverifieradapter.TicketVerifier
+}
+
+func New(ports ControllerPorts) Controller { return &controller{ticketVerifier: ports.TicketVerifier} }
+
+func (c *controller) Authenticate(ctx context.Context, ticket string) ({{ .Subject }}.Subject, error) {
+	subject, err := c.ticketVerifier.Verify(ctx, ticket)
+
+	var failed *ticketverifieradapter.TicketVerifierError
+	if errors.As(err, &failed) && failed.Cause == nil {
+		return subject, &{{ .Subject }}.Error{Kind: {{ .Subject }}.ErrorKindAuthentication, Message: "verifying the ticket: refused: " + failed.Refusal}
+	}
+
+	return subject, err
+}

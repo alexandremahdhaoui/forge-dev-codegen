@@ -136,6 +136,15 @@ var detailed = []Member{
 		GrpcCode:       "ResourceExhausted",
 	},
 	{
+		Variant:        "Unavailable",
+		Fields:         []Field{{Name: "subject", Type: "String"}, {Name: "reason", Type: "String"}},
+		Display:        "reaching {subject:?}: {reason}",
+		Wire:           "unavailable",
+		RestStatus:     503,
+		RestStatusExpr: "StatusCode::SERVICE_UNAVAILABLE",
+		GrpcCode:       "Unavailable",
+	},
+	{
 		Variant:        "NotImplemented",
 		Fields:         []Field{{Name: "operation", Type: "String"}},
 		Display:        "running {operation:?}: not implemented",
@@ -153,6 +162,7 @@ var wire = []WireMember{
 	{Type: "validation", Variant: "Validation", Display: "calling {operation:?}: validation failed: {message}"},
 	{Type: "semantic", Variant: "Semantic", Display: "calling {operation:?}: {message}"},
 	{Type: "rateLimiting", Variant: "RateLimiting", Display: "calling {operation:?}: rate limited: {message}"},
+	{Type: "unavailable", Variant: "Unavailable", Display: "calling {operation:?}: unavailable: {message}"},
 }
 
 func Detailed(owner string) []Member {

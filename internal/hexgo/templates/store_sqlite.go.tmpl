@@ -1,0 +1,313 @@
+{{ .Header }}
+
+package storeadapter
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+{{- if .Lookups }}
+	"strconv"
+{{- end }}
+{{- if .Lookups }}
+	"strings"
+{{- end }}
+
+	{{ quote .Types }}
+{{- if .HasSecret }}
+	{{ quote .JSONValues }}
+{{- end }}
+)
+
+const {{ .Var }}Schema = {{ quote .Schema }}
+
+type {{ .Port }}SqliteConfig struct {
+	Path string
+}
+
+type {{ .Var }}Sqlite struct {
+	database *SqliteDatabase
+	open     *Transaction
+{{- if .Publishes }}
+	send     {{ .Publishes.Function }}
+{{- end }}
+}
+
+func New{{ .Port }}Sqlite(ctx context.Context, config {{ .Port }}SqliteConfig, databases *SqliteDatabases{{ if .Publishes }}, send {{ .Publishes.Function }}{{ end }}) (Transactional{{ .Port }}, error) {
+	database, err := databases.Open(ctx, config.Path)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := database.Create(ctx, {{ .Var }}Schema); err != nil {
+		return nil, fmt.Errorf("{{ .SchemaError }}: %w", quoted(config.Path), err)
+	}
+
+	return &{{ .Var }}Sqlite{database: database{{ if .Publishes }}, send: send{{ end }}}, nil
+}
+
+func (s *{{ .Var }}Sqlite) InTransaction(transaction *Transaction) {{ .Port }} {
+	bound := *s
+	bound.open = transaction
+
+	return &bound
+}
+
+func {{ .Var }}FailedStatement(key string, cause error) error {
+	return fmt.Errorf("running sql for {{ .Snake }} %s: %w", quoted(key), cause)
+}
+{{- if .HasOneLookup }}
+
+func {{ .Var }}DuplicateOf({{ if .ShowsRow }}row{{ else }}_{{ end }} {{ .Held }}, cause error) error {
+	switch text := cause.Error(); {
+{{- range .Lookups }}{{ if not .Page }}
+	case strings.Contains(text, {{ quote .UniqueText }}):
+		return {{ $.Var }}IsDuplicate({{ quote .By }}, {{ .Shown "row." }})
+{{- end }}{{ end }}
+	default:
+		return nil
+	}
+}
+{{- end }}
+
+func {{ .Var }}BodyOf(ctx context.Context, changes *sqliteChanges, key string) (*string, error) {
+	var body string
+
+	err := changes.QueryRowContext(ctx, {{ quote .SelectSQL }}, key).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+
+	if err != nil {
+		return nil, {{ .Var }}FailedStatement(key, err)
+	}
+
+	return &body, nil
+}
+
+func (s *{{ .Var }}Sqlite) withBody(ctx context.Context, key string, work func(ctx context.Context, transaction *Transaction, changes *sqliteChanges, before *string) error) error {
+	return s.database.run(ctx, s.open, func(ctx context.Context, transaction *Transaction, changes *sqliteChanges) error {
+		before, err := {{ .Var }}BodyOf(ctx, changes, key)
+		if err != nil {
+			return err
+		}
+
+		return work(ctx, transaction, changes, before)
+	})
+}
+
+func {{ .Var }}Write(ctx context.Context, changes *sqliteChanges, before *string, row {{ .Held }}) error {
+	key := row.{{ .KeyField }}
+{{- if .Stamped }}
+
+	if err := {{ .Var }}RefuseAnotherStamp("sqlite", row.{{ .OrderField }}); err != nil {
+		return err
+	}
+{{- end }}
+
+	after, _, err := {{ .Var }}Encoded(row)
+	if err != nil {
+		return {{ .Var }}Unreadable(key, err)
+	}
+
+	if _, err := changes.ExecContext(ctx, {{ quote .PutSQL }}, key, after); err != nil {
+{{- if .HasOneLookup }}
+		if twice := {{ .Var }}DuplicateOf(row, err); twice != nil {
+			return twice
+		}
+{{ end }}
+		return {{ .Var }}FailedStatement(key, err)
+	}
+
+	if _, err := changes.ExecContext(ctx, {{ quote .AuditPutSQL }}, key, before, after); err != nil {
+		return {{ .Var }}FailedStatement(key, err)
+	}
+
+	return nil
+}
+
+func (s *{{ .Var }}Sqlite) Put(ctx context.Context, row {{ .Held }}) error {
+	err := s.withBody(ctx, row.{{ .KeyField }}, func(ctx context.Context, {{ if .Publishes }}transaction{{ else }}_{{ end }} *Transaction, changes *sqliteChanges, before *string) error {
+{{- if .Publishes }}
+		if err := {{ .Var }}Write(ctx, changes, before, {{ if .HasSecret }}{{ .Var }}Digested(row){{ else }}row{{ end }}); err != nil {
+			return err
+		}
+
+		{{ .Var }}Publish(ctx, transaction, s.send, row)
+
+		return nil
+{{- else }}
+		return {{ .Var }}Write(ctx, changes, before, {{ if .HasSecret }}{{ .Var }}Digested(row){{ else }}row{{ end }})
+{{- end }}
+	})
+
+	return {{ .Var }}Failed({{ .Port }}Put, row.{{ .KeyField }}, err)
+}
+{{- if .HasSecret }}
+
+func (s *{{ .Var }}Sqlite) Update(ctx context.Context, row {{ .Row }}) error {
+	key := row.{{ .KeyField }}
+
+	err := s.withBody(ctx, key, func(ctx context.Context, {{ if .Publishes }}transaction{{ else }}_{{ end }} *Transaction, changes *sqliteChanges, before *string) error {
+		if before == nil {
+			return {{ .Var }}IsMissing(key)
+		}
+
+		held, err := jsonvalues.Read(*before, {{ .ReadHeld }})
+		if err != nil {
+			return {{ .Var }}Unreadable(key, err)
+		}
+
+		next := {{ .Var }}Rejoined(row, held)
+{{ if .Publishes }}
+		if err := {{ .Var }}Write(ctx, changes, before, next); err != nil {
+			return err
+		}
+
+		{{ .Var }}Publish(ctx, transaction, s.send, next)
+
+		return nil
+{{- else }}
+		return {{ .Var }}Write(ctx, changes, before, next)
+{{- end }}
+	})
+
+	return {{ .Var }}Failed({{ .Port }}Put, key, err)
+}
+{{- end }}
+
+func (s *{{ .Var }}Sqlite) Get(ctx context.Context, {{ .KeyArgument }} string) (*{{ .Row }}, error) {
+	var found *{{ .Row }}
+
+	err := s.withBody(ctx, {{ .KeyArgument }}, func(_ context.Context, _ *Transaction, _ *sqliteChanges, body *string) error {
+		if body == nil {
+			return nil
+		}
+
+		row, err := {{ .Var }}Decoded(*body)
+		if err != nil {
+			return {{ .Var }}Unreadable({{ .KeyArgument }}, err)
+		}
+
+		found = &row
+
+		return nil
+	})
+	if err != nil {
+		return nil, {{ .Var }}Failed({{ .Port }}Get, {{ .KeyArgument }}, err)
+	}
+
+	return found, nil
+}
+
+func (s *{{ .Var }}Sqlite) Delete(ctx context.Context, {{ .KeyArgument }} string) error {
+	err := s.withBody(ctx, {{ .KeyArgument }}, func(ctx context.Context, _ *Transaction, changes *sqliteChanges, before *string) error {
+		if before == nil {
+			return {{ .Var }}IsMissing({{ .KeyArgument }})
+		}
+
+		_, err := changes.ExecContext(ctx, {{ quote .DeleteSQL }}, {{ .KeyArgument }})
+		if err == nil {
+			_, err = changes.ExecContext(ctx, {{ quote .AuditDeleteSQL }}, {{ .KeyArgument }}, *before)
+		}
+
+		if err != nil {
+			return {{ .Var }}FailedStatement({{ .KeyArgument }}, err)
+		}
+
+		return nil
+	})
+
+	return {{ .Var }}Failed({{ .Port }}Delete, {{ .KeyArgument }}, err)
+}
+{{- if .Lookups }}
+
+func (s *{{ .Var }}Sqlite) rowsWhere(ctx context.Context, subject string, clauses []string, values []any, after *{{ .After }}, limit *int64) ([]{{ .Row }}, error) {
+{{- if .HasSecret }}
+	clauses = append(clauses, {{ quote .HoldsDigestsSQL }})
+{{ end }}
+	bind := func(value any) string {
+		values = append(values, value)
+
+		return "?" + strconv.Itoa(len(values))
+	}
+
+	if after != nil {
+{{- if .Cursor }}
+		clauses = append(clauses, {{ quote (printf "(%s) > (" .OrderBySQL) }}+bind(after.Order)+", "+bind(after.Key)+")")
+{{- else }}
+		clauses = append(clauses, {{ quote (printf "%s > " .KeySQL) }}+bind(*after))
+{{- end }}
+	}
+
+	taken := int64(-1)
+	if limit != nil {
+		taken = *limit
+	}
+
+	filter := ""
+	if len(clauses) > 0 {
+		filter = " WHERE " + strings.Join(clauses, " AND ")
+	}
+
+	query := {{ quote (printf "SELECT body FROM %s" .TableSQL) }} + filter + {{ quote (printf " ORDER BY %s LIMIT " .OrderBySQL) }} + bind(taken)
+	rows := []{{ .Row }}{}
+
+	err := s.database.run(ctx, s.open, func(ctx context.Context, _ *Transaction, changes *sqliteChanges) error {
+		found, err := changes.QueryContext(ctx, query, values...)
+		if err != nil {
+			return {{ .Var }}FailedStatement(subject, err)
+		}
+
+		defer func() { _ = found.Close() }()
+
+		for found.Next() {
+			var body string
+			if err := found.Scan(&body); err != nil {
+				return {{ .Var }}FailedStatement(subject, err)
+			}
+
+			row, err := {{ .Var }}Decoded(body)
+			if err != nil {
+				return {{ .Var }}Unreadable(subject, err)
+			}
+
+			rows = append(rows, row)
+		}
+
+		if err := found.Err(); err != nil {
+			return {{ .Var }}FailedStatement(subject, err)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return rows, nil
+}
+{{- end }}
+{{- $store := . }}
+{{- range .Lookups }}
+
+func (s *{{ $store.Var }}Sqlite) {{ .Signature }} {
+{{- if not .Page }}
+	limit := int64(1)
+{{ end }}
+	{{ if .Page }}rows{{ else }}found{{ end }}, err := s.rowsWhere(ctx, {{ .Subject }}, []string{ {{- .Clauses -}} }, []any{ {{- .Values -}} }, {{ if .Page }}after, limit{{ else }}nil, &limit{{ end }})
+	if err != nil {
+		return nil, {{ .Failed $store.Port $store.Var }}
+	}
+{{ if .Page }}
+	return rows, nil
+{{- else }}
+	if len(found) == 0 {
+		return nil, nil
+	}
+
+	return &found[0], nil
+{{- end }}
+}
+{{- end }}

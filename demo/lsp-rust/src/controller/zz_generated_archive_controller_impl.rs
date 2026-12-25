@@ -16,21 +16,49 @@
 
 use std::sync::Arc;
 
+use crate::controller::ControllerError;
+use crate::types::menu::Menu;
+use crate::types::served_dish::ServedDish;
+use crate::controller::ArchiveController;
 use crate::port::archive_reads::ArchiveReads;
+
+pub struct ArchivePorts<'a> {
+    pub reads: &'a dyn ArchiveReads,
+}
+
+pub trait ArchiveMethods {
+    fn list_dishes(&self, ports: &ArchivePorts) -> Result<Vec<ServedDish>, ControllerError>;
+    fn list_menus(&self, ports: &ArchivePorts) -> Result<Vec<Menu>, ControllerError>;
+}
+
+pub struct ArchiveControllerImpl;
 
 pub struct ArchiveControllerPorts {
     pub reads: Arc<dyn ArchiveReads>,
 }
 
-#[allow(dead_code)]
-pub struct ArchiveControllerImpl {
-    pub(crate) reads: Arc<dyn ArchiveReads>,
+pub struct ArchiveControllerWithPorts {
+    ports: ArchiveControllerPorts,
 }
 
-impl ArchiveControllerImpl {
+impl ArchiveControllerWithPorts {
     pub fn new(ports: ArchiveControllerPorts) -> Self {
-        Self {
-            reads: ports.reads,
-        }
+        Self { ports }
+    }
+
+    fn call<T>(&self, method: impl FnOnce(&ArchivePorts) -> Result<T, ControllerError>) -> Result<T, ControllerError> {
+        method(&ArchivePorts {
+            reads: &*self.ports.reads,
+        })
+    }
+}
+
+impl ArchiveController for ArchiveControllerWithPorts {
+    fn list_dishes(&self) -> Result<Vec<ServedDish>, ControllerError> {
+        self.call(|ports| ArchiveMethods::list_dishes(&ArchiveControllerImpl, ports))
+    }
+
+    fn list_menus(&self) -> Result<Vec<Menu>, ControllerError> {
+        self.call(|ports| ArchiveMethods::list_menus(&ArchiveControllerImpl, ports))
     }
 }

@@ -25,6 +25,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,6 +40,21 @@ var ErrMissingRequired = fmt.Errorf("required config key has no value")
 
 // ErrUnknownFlag is returned when argv holds a flag the spec does not declare.
 var ErrUnknownFlag = fmt.Errorf("unknown flag")
+
+var (
+	loginInText = regexp.MustCompile("://[^ \\t\\r\\n]*@")
+	queryInText = regexp.MustCompile("(://[^ \\t\\r\\n?#]*)[?#][^ \\t\\r\\n\"'\\x60]*")
+)
+
+type configError struct{ cause error }
+
+func (e configError) Error() string {
+	shown := loginInText.ReplaceAllString(e.cause.Error(), "://***@")
+
+	return queryInText.ReplaceAllString(shown, "${1}?***")
+}
+
+func (e configError) Unwrap() error { return e.cause }
 
 // DeskAskConfig is the config for the command ask of desk.
 type DeskAskConfig struct {
@@ -73,7 +89,13 @@ func (c DeskAskConfig) Format(f fmt.State, _ rune) {
 // LoadDeskAskConfig resolves config for the command ask of desk.
 //
 // Precedence is flag then env then config file then default.
-func LoadDeskAskConfig(args []string) (DeskAskConfig, error) {
+func LoadDeskAskConfig(args []string) (_ DeskAskConfig, refused error) {
+	defer func() {
+		if refused != nil {
+			refused = configError{cause: refused}
+		}
+	}()
+
 	var c DeskAskConfig
 	var file deskFile
 
@@ -317,7 +339,13 @@ func (c DeskBorrowConfig) Format(f fmt.State, _ rune) {
 // LoadDeskBorrowConfig resolves config for the command borrow of desk.
 //
 // Precedence is flag then env then config file then default.
-func LoadDeskBorrowConfig(args []string) (DeskBorrowConfig, error) {
+func LoadDeskBorrowConfig(args []string) (_ DeskBorrowConfig, refused error) {
+	defer func() {
+		if refused != nil {
+			refused = configError{cause: refused}
+		}
+	}()
+
 	var c DeskBorrowConfig
 	var file deskFile
 
@@ -569,7 +597,13 @@ func (c DeskLinesConfig) Format(f fmt.State, _ rune) {
 // LoadDeskLinesConfig resolves config for the command lines of desk.
 //
 // Precedence is flag then env then config file then default.
-func LoadDeskLinesConfig(args []string) (DeskLinesConfig, error) {
+func LoadDeskLinesConfig(args []string) (_ DeskLinesConfig, refused error) {
+	defer func() {
+		if refused != nil {
+			refused = configError{cause: refused}
+		}
+	}()
+
 	var c DeskLinesConfig
 	var file deskFile
 
@@ -842,7 +876,13 @@ func (c DeskOpenConfig) Format(f fmt.State, _ rune) {
 // LoadDeskOpenConfig resolves config for the command open of desk.
 //
 // Precedence is flag then env then config file then default.
-func LoadDeskOpenConfig(args []string) (DeskOpenConfig, error) {
+func LoadDeskOpenConfig(args []string) (_ DeskOpenConfig, refused error) {
+	defer func() {
+		if refused != nil {
+			refused = configError{cause: refused}
+		}
+	}()
+
 	var c DeskOpenConfig
 	var file deskFile
 
@@ -1129,7 +1169,13 @@ func (c DeskPreviewConfig) Format(f fmt.State, _ rune) {
 // LoadDeskPreviewConfig resolves config for the command preview of desk.
 //
 // Precedence is flag then env then config file then default.
-func LoadDeskPreviewConfig(args []string) (DeskPreviewConfig, error) {
+func LoadDeskPreviewConfig(args []string) (_ DeskPreviewConfig, refused error) {
+	defer func() {
+		if refused != nil {
+			refused = configError{cause: refused}
+		}
+	}()
+
 	var c DeskPreviewConfig
 	var file deskFile
 
@@ -1569,7 +1615,13 @@ func (c DeskShowConfig) Format(f fmt.State, _ rune) {
 // LoadDeskShowConfig resolves config for the command show of desk.
 //
 // Precedence is flag then env then config file then default.
-func LoadDeskShowConfig(args []string) (DeskShowConfig, error) {
+func LoadDeskShowConfig(args []string) (_ DeskShowConfig, refused error) {
+	defer func() {
+		if refused != nil {
+			refused = configError{cause: refused}
+		}
+	}()
+
 	var c DeskShowConfig
 	var file deskFile
 
@@ -1856,7 +1908,13 @@ func (c DeskWriteConfig) Format(f fmt.State, _ rune) {
 // LoadDeskWriteConfig resolves config for the command write of desk.
 //
 // Precedence is flag then env then config file then default.
-func LoadDeskWriteConfig(args []string) (DeskWriteConfig, error) {
+func LoadDeskWriteConfig(args []string) (_ DeskWriteConfig, refused error) {
+	defer func() {
+		if refused != nil {
+			refused = configError{cause: refused}
+		}
+	}()
+
 	var c DeskWriteConfig
 	var file deskFile
 
@@ -2331,12 +2389,40 @@ func readDeskFile(path string, named bool, place string) (deskFile, error) {
 			return file, refuse("entry \"configFile\": the path of this file depends on it, set it with --config-file or DESK_CONFIG_FILE")
 		case "homeDir":
 			return file, refuse("entry \"homeDir\": the path of this file depends on it, set it with --home-dir or HOME")
+		case "clock":
+			file.texts[name], err = readString(nodes[2*i+1], at)
+		case "clockFixedTime":
+			file.texts[name], err = readString(nodes[2*i+1], at)
+		case "editorProgram":
+			file.texts[name], err = readString(nodes[2*i+1], at)
+		case "engine":
+			file.texts[name], err = readString(nodes[2*i+1], at)
+		case "engineDir":
+			file.texts[name], err = readString(nodes[2*i+1], at)
+		case "importance":
+			file.texts[name], err = readText(nodes[2*i+1], at)
 		case "labels":
 			file.maps[name], err = readTexts(nodes[2*i+1], at)
+		case "mood":
+			file.texts[name], err = readString(nodes[2*i+1], at)
+		case "noteDir":
+			file.texts[name], err = readString(nodes[2*i+1], at)
+		case "otherDesk":
+			file.texts[name], err = readString(nodes[2*i+1], at)
+		case "otherDeskSystemDesk":
+			file.texts[name], err = readString(nodes[2*i+1], at)
+		case "pin":
+			file.texts[name], err = readString(nodes[2*i+1], at)
+		case "remindAfter":
+			file.texts[name], err = readText(nodes[2*i+1], at)
+		case "stateDir":
+			file.texts[name], err = readString(nodes[2*i+1], at)
 		case "tags":
 			file.lists[name], err = readList(nodes[2*i+1], at)
-		case "clock", "clockFixedTime", "editorProgram", "engine", "engineDir", "importance", "mood", "noteDir", "otherDesk", "otherDeskSystemDesk", "pin", "remindAfter", "stateDir", "text", "title":
-			file.texts[name], err = readText(nodes[2*i+1], at)
+		case "text":
+			file.texts[name], err = readString(nodes[2*i+1], at)
+		case "title":
+			file.texts[name], err = readString(nodes[2*i+1], at)
 		default:
 			return file, refuse(fmt.Sprintf("line %d column %d: unknown entry, expected %s. The entry is not shown because the file may contain %s", nodes[2*i].Line, nodes[2*i].Column, "clock, clockFixedTime, editorProgram, engine, engineDir, importance, labels, mood, noteDir, otherDesk, otherDeskSystemDesk, pin, remindAfter, stateDir, tags, text, title", "pin"))
 		}
@@ -2451,6 +2537,21 @@ func readText(node *yaml.Node, at func(*yaml.Node, string) error) (string, error
 	}
 }
 
+var numberOrBoolean = regexp.MustCompile("^([-+]?(0[xX][0-9a-fA-F]+(_[0-9a-fA-F]+)*|0[oO][0-7]+(_[0-7]+)*|0[bB][01]+(_[01]+)*|[1-9][0-9]*(_[0-9]+)+|([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][-+]?[0-9]+)?|[.](inf|Inf|INF))|[.](nan|NaN|NAN)|[tT][rR][uU][eE]|[fF][aA][lL][sS][eE]|[yY]([eE][sS])?|[nN][oO]?|[oO][nN]|[oO][fF][fF])$")
+
+func readString(node *yaml.Node, at func(*yaml.Node, string) error) (string, error) {
+	held := node
+	if node.Kind == yaml.AliasNode {
+		held = node.Alias
+	}
+
+	if held.Kind == yaml.ScalarNode && held.Style == 0 && numberOrBoolean.MatchString(held.Value) {
+		return "", at(node, fmt.Sprintf("expected a string but found %s, add quotes: \"%s\"", held.Value, held.Value))
+	}
+
+	return readText(node, at)
+}
+
 func readList(node *yaml.Node, at func(*yaml.Node, string) error) ([]string, error) {
 	held := node
 	if node.Kind == yaml.AliasNode {
@@ -2464,7 +2565,7 @@ func readList(node *yaml.Node, at func(*yaml.Node, string) error) ([]string, err
 	texts := []string{}
 
 	for _, entry := range held.Content {
-		text, err := readText(entry, at)
+		text, err := readString(entry, at)
 		if err != nil {
 			return nil, err
 		}
@@ -2484,7 +2585,11 @@ func readTexts(node *yaml.Node, at func(*yaml.Node, string) error) (map[string]s
 	texts := map[string]string{}
 
 	for i, name := range names {
-		texts[name], err = readText(nodes[2*i+1], at)
+		if _, err := readString(nodes[2*i], at); err != nil {
+			return nil, err
+		}
+
+		texts[name], err = readString(nodes[2*i+1], at)
 		if err != nil {
 			return nil, err
 		}

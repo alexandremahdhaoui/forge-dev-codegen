@@ -60,9 +60,9 @@ func TestTheAnswerHoldsMainAndNamesEveryFileItReadAlsoOneThatAPersonHasToWrite(t
 
 func TestAnotherCellIsRefusedByName(t *testing.T) {
 	for want, change := range map[string]func(*GenerateInput){
-		"hexagonal-go fills the hexagonal cell only": func(i *GenerateInput) { i.Kind = "cli" },
-		"hexagonal-go generates go only":             func(i *GenerateInput) { i.Language = "rust" },
-		"reading cells entry 0":                      func(i *GenerateInput) { i.Layout = map[string]any{"cells": []any{"driver/cli"}} },
+		"hexagonal-go fills the hexagonal cell only":    func(i *GenerateInput) { i.Kind = "cli" },
+		"hexagonal-go generates go only":                func(i *GenerateInput) { i.Language = "rust" },
+		"invalid cell driver/cli: use driver/clidriver": func(i *GenerateInput) { i.Layout = map[string]any{"cells": []any{"driver/cli"}} },
 	} {
 		input := inputOfTheDemo(t)
 		change(&input)

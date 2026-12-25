@@ -1,0 +1,77 @@
+{{ .Header }}
+
+package storeadapter
+
+import (
+{{- if .Publishes }}
+	"context"
+{{- end }}
+{{- if .Stamped }}
+	"errors"
+{{- end }}
+	"fmt"
+
+	{{ quote .Types }}
+	{{ quote .JSONValues }}
+)
+
+func {{ .Var }}Decoded(body string) ({{ .Row }}, error) { return jsonvalues.Read(body, {{ .ReadRow }}) }
+
+func {{ .Var }}Encoded(row {{ .Held }}) (string, {{ .Held }}, error) {
+	body, err := jsonvalues.Text({{ .WriteHeld }})
+	if err != nil {
+		return "", row, err
+	}
+
+	held, err := {{ if .HasSecret }}jsonvalues.Read(body, {{ .ReadHeld }}){{ else }}{{ .Var }}Decoded(body){{ end }}
+
+	return body, held, err
+}
+
+func {{ .Var }}Unreadable(key string, cause error) error {
+	return fmt.Errorf("encoding {{ .Snake }} %s: %w", quoted(key), cause)
+}
+{{- if .HasSecret }}
+
+func {{ .Var }}Digested(row {{ .Held }}) {{ .Held }} {
+{{- range .Secrets }}
+	row.{{ . }} = digestOf(row.{{ . }})
+{{- end }}
+
+	return row
+}
+
+func {{ .Var }}Rejoined(row {{ .Row }}, held {{ .Held }}) {{ .Held }} {
+{{- range .PlainFields }}
+	held.{{ . }} = row.{{ . }}
+{{- end }}
+
+	return held
+}
+{{- end }}
+{{- if .Stamped }}
+
+func {{ .Var }}RefuseAnotherStamp(kind, stamp string) error {
+	const form = "0000-00-00T00:00:00.000Z"
+
+	fits := len(stamp) == len(form)
+	for at := 0; fits && at < len(form); at++ {
+		isDigit := stamp[at] >= '0' && stamp[at] <= '9'
+		fits = form[at] == '0' && isDigit || form[at] != '0' && form[at] == stamp[at]
+	}
+
+	if fits {
+		return nil
+	}
+
+	return errors.New("the {{ .Snake }} " + kind + " store refuses {{ .Order }} " + quoted(stamp) + ", a date-time order value is written in the UTC millisecond form YYYY-MM-DDTHH:MM:SS.mmmZ")
+}
+{{- end }}
+{{- if .Publishes }}
+
+func {{ .Var }}Publish(ctx context.Context, transaction *Transaction, send {{ .Publishes.Function }}, row {{ .Held }}) {
+	event := {{ .Publishes.Event }}{ {{- template "assignments" .Publishes.Fields }}}
+
+	transaction.afterCommit(ctx, func(ctx context.Context) error { return send(ctx, row.{{ .Publishes.KeyField }}, event) })
+}
+{{- end }}

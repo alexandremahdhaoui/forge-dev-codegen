@@ -703,7 +703,11 @@ func (c CommandPorts) CheckCrates(cellDir string) error {
 	}
 
 	for _, needed := range crates {
-		if slices.Contains(declared, needed.Name) {
+		if declaration, found := declared[needed.Name]; found {
+			if err := checkExactNumbers("the port kinds "+list(c.kindsThatNeed(needed.Name)), manifest, needed.Name, declaration); err != nil {
+				return err
+			}
+
 			continue
 		}
 

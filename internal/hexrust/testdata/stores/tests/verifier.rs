@@ -60,6 +60,8 @@ const AUDIENCE: &str = "greeter-client";
 
 const ISSUER: &str = "https://accounts.google.com";
 
+const LONGER_THAN_THE_PAUSE: Duration = Duration::from_secs(61);
+
 struct KeySet {
     body: Value,
     cache_control: String,
@@ -343,24 +345,25 @@ async fn a_known_key_past_its_max_age_fetches_the_key_set_again() {
     let verifier = verifier(url);
 
     verifier.verify(&sign(&claims())).expect("verifying the first token");
-    verifier.verify(&sign(&claims())).expect("verifying within the max age");
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    verifier.verify(&sign(&claims())).expect("verifying past the max age and within the pause");
     assert_eq!(set.fetches(), 1);
 
-    tokio::time::sleep(Duration::from_millis(1100)).await;
+    tokio::time::sleep(LONGER_THAN_THE_PAUSE).await;
 
-    verifier.verify(&sign(&claims())).expect("verifying past the max age");
+    verifier.verify(&sign(&claims())).expect("verifying after the pause");
     assert_eq!(set.fetches(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_key_set_response_with_no_max_age_is_fetched_again_on_the_next_token() {
+async fn a_key_set_response_with_no_max_age_is_fetched_once_for_two_tokens() {
     let (url, set) = serve_with(listed_keys(), "public".to_string()).await;
     let verifier = verifier(url);
 
     verifier.verify(&sign(&claims())).expect("verifying the first token");
     verifier.verify(&sign(&claims())).expect("verifying the next token");
 
-    assert_eq!(set.fetches(), 2);
+    assert_eq!(set.fetches(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -428,7 +431,7 @@ async fn a_key_past_its_max_age_is_refused_while_the_key_set_url_answers_500() {
 
     verifier.verify(&sign(&claims())).expect("verifying within the max age");
     failing.store(true, Ordering::SeqCst);
-    tokio::time::sleep(Duration::from_millis(1100)).await;
+    tokio::time::sleep(LONGER_THAN_THE_PAUSE).await;
 
     let first = verifier.verify(&sign(&claims()));
     let second = refusal(verifier.verify(&sign(&claims())));

@@ -120,8 +120,12 @@ field and a field without a parameter.
 | `integer` | `integer` |
 | `string` with `format: duration` | `integer`, the whole milliseconds |
 | `boolean` | `boolean` |
-| `array` | `list` with `string` below |
+| `array` of `string` | `list` with `string` below |
+| `array` of `object` | `list` of a type of `controllers.yaml` with the same fields |
 | `object` | `map` with `string` below |
+
+The user writes an `array` of `object` only in the config file, so the parameter
+has no flag and no line in `--help`.
 
 A secret parameter needs a field with `x-secret: true`, and a secret field needs
 a secret parameter. The debug text of the type then hides the value. Main turns a

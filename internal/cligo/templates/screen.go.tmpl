@@ -3,20 +3,15 @@
 package clidriver
 
 import (
-	"errors"
 	"fmt"
 	"os"
-	"slices"
-	"strconv"
 	"strings"
 
 	{{ quote (printf "%s/internal/util/texts" .Module) }}
 )
 
-const shortestLine = 8
-
 type Screen struct {
-	secrets      []string
+	secrets      texts.Secrets
 	readsASecret bool
 	isUnfinished bool
 	record       *record
@@ -28,40 +23,10 @@ type record struct {
 }
 
 func NewScreen(readsASecret bool, secrets ...string) *Screen {
-	screen := &Screen{readsASecret: readsASecret}
-
-	for _, secret := range secrets {
-		for _, part := range partsOf(secret) {
-			quoted := strconv.Quote(part)
-			screen.secrets = append(screen.secrets, part, texts.Escape(part), texts.Printable(part), quoted[1:len(quoted)-1])
-		}
-	}
-
-	slices.SortStableFunc(screen.secrets, func(a, b string) int { return len(b) - len(a) })
-	screen.secrets = slices.Compact(screen.secrets)
-
-	return screen
+	return &Screen{readsASecret: readsASecret, secrets: texts.NewSecrets(secrets...)}
 }
 
-func partsOf(secret string) []string {
-	parts := []string{secret, strings.TrimSpace(secret)}
-
-	for line := range strings.Lines(secret) {
-		if line = strings.TrimSpace(line); len(line) >= shortestLine {
-			parts = append(parts, line)
-		}
-	}
-
-	return slices.DeleteFunc(parts, func(part string) bool { return part == "" })
-}
-
-func (s *Screen) hide(text string) string {
-	for _, secret := range s.secrets {
-		text = strings.ReplaceAll(text, secret, "hidden")
-	}
-
-	return text
-}
+func (s *Screen) hide(text string) string { return s.secrets.Hide(text) }
 
 func (s *Screen) print(text string) error {
 	if s.record != nil {
@@ -94,10 +59,4 @@ func (s *Screen) warn(text string) {
 	}
 }
 
-func (s *Screen) Explain(err error) error {
-	if err == nil {
-		return nil
-	}
-
-	return errors.New(s.hide(err.Error()))
-}
+func (s *Screen) Explain(err error) error { return s.secrets.InError(err) }

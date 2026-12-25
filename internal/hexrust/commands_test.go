@@ -108,10 +108,10 @@ func TestACommandBuildsOnlyTheControllerThatItCalls(t *testing.T) {
 	}
 
 	for command, test := range map[string]struct{ has, lacks []string }{
-		"show":    {[]string{"ShowControllerImpl", "MemoSqlite", "StateControllerImpl"}, []string{"WriteControllerImpl", "MemoControllerImpl"}},
-		"write":   {[]string{"WriteControllerImpl", "WriteSaveChangesImpl", ".perform(&input, force)"}, []string{"MemoSqlite", "ShowControllerImpl"}},
-		"preview": {[]string{"WriteControllerImpl", ".preview(&input)"}, []string{"force", "MemoSqlite"}},
-		"serve":   {[]string{"MemoControllerImpl"}, []string{"ShowControllerImpl", "WriteControllerImpl", "StateControllerImpl", "memo_dir"}},
+		"show":    {[]string{"ShowControllerWithPorts", "MemoSqlite", "StateControllerImpl"}, []string{"WriteControllerWithPorts", "MemoControllerWithPorts"}},
+		"write":   {[]string{"WriteControllerWithPorts", "WriteSaveChangesImpl", ".perform(&input, force)"}, []string{"MemoSqlite", "ShowControllerWithPorts"}},
+		"preview": {[]string{"WriteControllerWithPorts", ".preview(&input)"}, []string{"force", "MemoSqlite"}},
+		"serve":   {[]string{"MemoControllerWithPorts"}, []string{"ShowControllerWithPorts", "WriteControllerWithPorts", "StateControllerImpl", "memo_dir"}},
 	} {
 		body := functionOf(t, files, command)
 

@@ -30,17 +30,17 @@ const mode = 0o644
 
 func fileOf(title string) string { return title + ".txt" }
 
-func (c *controller) Write(ctx context.Context, input desktypes.Draft, changes *runtypes.NoteChanges) error {
+func (c *controller) Write(ctx context.Context, ports Ports, input desktypes.Draft, changes *runtypes.NoteChanges) error {
 	if input.Text == "" {
 		return desktypes.NewNoteIsEmpty(input.Title)
 	}
 
-	now, err := c.clock.Now(ctx)
+	now, err := ports.Clock.Now(ctx)
 	if err != nil {
 		return fmt.Errorf("dating the note: %w", err)
 	}
 
-	known, err := c.reads.ReadFileInNoteDir(ctx, runtypes.ReadFile{Path: fileOf(input.Title)})
+	known, err := ports.Reads.ReadFileInNoteDir(ctx, runtypes.ReadFile{Path: fileOf(input.Title)})
 	if err != nil {
 		return fmt.Errorf("reading the old note: %w", err)
 	}
@@ -65,8 +65,8 @@ func (c *controller) Write(ctx context.Context, input desktypes.Draft, changes *
 	return nil
 }
 
-func (c *controller) Open(ctx context.Context, input desktypes.Title, changes *runtypes.NoteChanges) error {
-	if _, err := c.linesOf(ctx, input.Title); err != nil {
+func (c *controller) Open(ctx context.Context, ports Ports, input desktypes.Title, changes *runtypes.NoteChanges) error {
+	if _, err := linesOf(ctx, ports, input.Title); err != nil {
 		return err
 	}
 
@@ -78,8 +78,8 @@ func (c *controller) Open(ctx context.Context, input desktypes.Title, changes *r
 	return nil
 }
 
-func (c *controller) Lines(ctx context.Context, input desktypes.Title) ([]desktypes.Line, error) {
-	texts, err := c.linesOf(ctx, input.Title)
+func (c *controller) Lines(ctx context.Context, ports Ports, input desktypes.Title) ([]desktypes.Line, error) {
+	texts, err := linesOf(ctx, ports, input.Title)
 	if err != nil {
 		return nil, err
 	}
@@ -92,8 +92,8 @@ func (c *controller) Lines(ctx context.Context, input desktypes.Title) ([]deskty
 	return lines, nil
 }
 
-func (c *controller) Show(ctx context.Context, input desktypes.Title) (desktypes.Note, error) {
-	lines, err := c.linesOf(ctx, input.Title)
+func (c *controller) Show(ctx context.Context, ports Ports, input desktypes.Title) (desktypes.Note, error) {
+	lines, err := linesOf(ctx, ports, input.Title)
 	if err != nil {
 		return desktypes.Note{}, err
 	}
@@ -126,8 +126,8 @@ func (c *controller) Show(ctx context.Context, input desktypes.Title) (desktypes
 	}, nil
 }
 
-func (c *controller) linesOf(ctx context.Context, title string) ([]string, error) {
-	file, err := c.reads.ReadFileInNoteDir(ctx, runtypes.ReadFile{Path: fileOf(title)})
+func linesOf(ctx context.Context, ports Ports, title string) ([]string, error) {
+	file, err := ports.Reads.ReadFileInNoteDir(ctx, runtypes.ReadFile{Path: fileOf(title)})
 	if err != nil {
 		return nil, fmt.Errorf("reading the note: %w", err)
 	}

@@ -62,6 +62,10 @@ with the type `bytes`. The key `request` gives the field another name, such as
 The driver refuses a method with `subject: true`, because a datagram carries no
 ticket. The driver also refuses a method with `changes: true`.
 
+The driver runs one method after another. While a slow method runs, all other
+datagrams wait in the buffer of the operating system, and a full buffer drops
+them.
+
 ### Sessions
 
 `hello` names the rpc that opens a session. The controller method of this rpc

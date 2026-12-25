@@ -1,10 +1,11 @@
-use crate::controller::{ControllerError, GreetingController, GreetingControllerImpl};
+use crate::controller::{ControllerError, GreetingControllerImpl, GreetingMethods};
 use crate::types::answer::Answer;
 use crate::types::guest::Guest;
 use crate::types::invitation::Invitation;
+use crate::types::neighborhood::Neighborhood;
 use crate::types::volume::Volume;
 
-impl GreetingController for GreetingControllerImpl {
+impl GreetingMethods for GreetingControllerImpl {
     fn close(&self, input: Volume) -> Result<(), ControllerError> {
         if input.loud {
             return Err(ControllerError::room_is_closed());
@@ -36,6 +37,12 @@ impl GreetingController for GreetingControllerImpl {
         Ok(Answer {
             text: if input.loud { text.to_uppercase() } else { text },
         })
+    }
+
+    fn neighbors(&self, input: Neighborhood) -> Result<Answer, ControllerError> {
+        let lines = input.neighbors.iter().map(|neighbor| format!("{} lives at {}\n", neighbor.name, neighbor.door));
+
+        Ok(Answer { text: lines.collect() })
     }
 
     fn ping(&self, input: Volume) -> Result<Answer, ControllerError> {
