@@ -72,7 +72,20 @@ impl Terminal {
             .env("HOME", home)
             .current_dir(home);
 
-        Self::start(script, concat!("'", env!("CARGO_BIN_EXE_demo-tui-rust"), "'"))
+        Self::start(
+            script,
+            concat!("sh -c 'echo PROGRAM=$$; exec \"", env!("CARGO_BIN_EXE_demo-tui-rust"), "\"'"),
+        )
+    }
+
+    fn terminate_the_program(&self) {
+        let text = String::from_utf8_lossy(&self.seen).into_owned();
+        let sent = Command::new("kill")
+            .args(["-TERM", setting(&text, "PROGRAM=")])
+            .status()
+            .expect("the program kill");
+
+        assert!(sent.success(), "{text:?}");
     }
 
     fn start(mut script: Command, program: &str) -> Self {
@@ -166,12 +179,7 @@ impl Closed {
     }
 
     fn setting(&self, name: &str) -> &str {
-        self.text
-            .split(name)
-            .nth(1)
-            .and_then(|rest| rest.lines().next())
-            .map(str::trim)
-            .expect("the settings that stty prints")
+        setting(&self.text, name)
     }
 
     fn assert_restored(&self) {
@@ -188,6 +196,14 @@ impl Closed {
     fn assert_exit(&self, code: i32) {
         assert_eq!(self.setting("EXIT="), code.to_string(), "{:?}", self.text);
     }
+}
+
+fn setting<'a>(text: &'a str, name: &str) -> &'a str {
+    text.split(name)
+        .nth(1)
+        .and_then(|rest| rest.lines().next())
+        .map(str::trim)
+        .expect("a setting that the shell prints")
 }
 
 fn empty_home(name: &str) -> PathBuf {
@@ -357,6 +373,19 @@ fn the_program_starts_with_an_empty_board_without_the_file() {
     terminal.press("q");
 
     terminal.close().assert_exit(0);
+}
+
+#[test]
+fn a_termination_signal_ends_the_program_at_once_and_restores_the_terminal() {
+    let mut terminal = Terminal::open_the_program(&empty_home("a_termination_signal"));
+    terminal.frame(1);
+    let sent = Instant::now();
+    terminal.terminate_the_program();
+    let closed = terminal.close();
+
+    assert!(sent.elapsed() < Duration::from_secs(4), "{:?}", sent.elapsed());
+    closed.assert_exit(0);
+    closed.assert_restored();
 }
 
 #[test]

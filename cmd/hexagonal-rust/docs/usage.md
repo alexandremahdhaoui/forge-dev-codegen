@@ -618,8 +618,10 @@ adapter or a driver fails. The first driver that fails stops the whole program, 
 a supervisor such as Kubernetes starts the program again.
 
 Main stops after the signal SIGTERM or after Ctrl-C and returns exit code 0. A
-driver of rest-rust or grpc-rust-tonic first answers its open requests. Every other
-driver ends at once. The process ends at most 5 seconds after the signal, also
+driver of rest-rust or grpc-rust-tonic first answers its open requests, and a driver
+of tui-rust restores the terminal. Main drops every other driver at its next await.
+A driver written by hand gets the same message with `drains: true` in its cell
+manifest and a function `stop_with`. The process ends at most 5 seconds after the signal, also
 when a controller still works. A server that fails while the program stops gives
 exit code 1.
 

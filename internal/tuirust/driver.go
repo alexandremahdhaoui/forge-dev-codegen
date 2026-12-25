@@ -60,6 +60,7 @@ use zz_generated_wire::{Frame, Step};
 
 const WIDTH: usize = {{ .Spec.Width }};
 const HEIGHT: u16 = {{ .Spec.Height }};
+const TIME_BETWEEN_TWO_LOOKS_AT_THE_STOP: Duration = Duration::from_millis(100);
 
 pub struct TuiDriverConfig {
     pub tick_ms: i64,
@@ -132,6 +133,7 @@ pub struct TuiDriver {
     {{ .Ident }}: Arc<dyn {{ .Trait }}>,
 {{- end }}
     is_open: bool,
+    stop: Option<tokio::sync::watch::Receiver<()>>,
 }
 
 impl TuiDriver {
@@ -142,7 +144,12 @@ impl TuiDriver {
             {{ .Ident }},
 {{- end }}
             is_open: false,
+            stop: None,
         }
+    }
+
+    pub fn stop_with(&mut self, stop: tokio::sync::watch::Receiver<()>) {
+        self.stop = Some(stop);
     }
 
     pub async fn bind(&mut self) -> Result<(), TuiDriverError> {
@@ -202,7 +209,7 @@ impl TuiDriver {
             draw(&step.frame, prompt.as_deref()).map_err(|source| TuiDriverError::Draw { source })?;
 
             step = loop {
-                let input = read_input(Duration::from_millis(tick_ms)).map_err(|source| TuiDriverError::Read { tick_ms, source })?;
+                let input = self.read_input(Duration::from_millis(tick_ms)).map_err(|source| TuiDriverError::Read { tick_ms, source })?;
 
                 break match (input, &mut prompt) {
                     (Some(Input::Interrupt), _) => return Ok(()),
@@ -243,6 +250,31 @@ impl TuiDriver {
         }
 
         Ok(())
+    }
+
+    fn read_input(&self, tick: Duration) -> std::io::Result<Option<Input>> {
+        let mut left = tick;
+
+        loop {
+            if self.stop.as_ref().is_some_and(|stop| stop.has_changed().unwrap_or(true)) {
+                return Ok(Some(Input::Interrupt));
+            }
+
+            let wait = left.min(TIME_BETWEEN_TWO_LOOKS_AT_THE_STOP);
+
+            if event::poll(wait)? {
+                return Ok(match event::read()? {
+                    Event::Key(key) if key.kind != KeyEventKind::Release => Some(input_of(key)),
+                    _ => None,
+                });
+            }
+
+            left -= wait;
+
+            if left.is_zero() {
+                return Ok(None);
+            }
+        }
     }
 
     fn key(&self, {{ if not .Key.ReadsFrame }}_{{ end }}frame: Frame, action: &'static str) -> Result<Step, TuiDriverError> {
@@ -313,17 +345,6 @@ fn draw(frame: &Frame, prompt: Option<&str>) -> std::io::Result<()> {
     }
 
     out.flush()
-}
-
-fn read_input(timeout: Duration) -> std::io::Result<Option<Input>> {
-    if !event::poll(timeout)? {
-        return Ok(None);
-    }
-
-    match event::read()? {
-        Event::Key(key) if key.kind != KeyEventKind::Release => Ok(Some(input_of(key))),
-        _ => Ok(None),
-    }
 }
 
 fn input_of(key: KeyEvent) -> Input {

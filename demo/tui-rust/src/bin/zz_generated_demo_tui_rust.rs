@@ -152,15 +152,9 @@ async fn run() -> anyhow::Result<()> {
             .announce()
             .context("announcing the tui driver")?;
 
-        let mut stopping = stopped.clone();
+        tui_driver.stop_with(stopped.clone());
 
-        servers.spawn(async move {
-            tokio::select! {
-                biased;
-                ended = tui_driver.serve() => ended.context("serving the tui driver"),
-                _ = stopping.changed() => Ok(()),
-            }
-        });
+        servers.spawn(async move { tui_driver.serve().await.context("serving the tui driver") });
     }
 
     if servers.is_empty() {

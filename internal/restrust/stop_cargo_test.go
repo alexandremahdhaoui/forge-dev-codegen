@@ -114,6 +114,31 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 		}
 	})
 
+	t.Run("every server keeps the trace of the client and answers its own span", func(t *testing.T) {
+		const parent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+
+		for _, url := range start(t, target).urls {
+			request, err := http.NewRequest(http.MethodGet, url+"/nothing", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			request.Header.Set("traceparent", parent)
+
+			answer, err := http.DefaultClient.Do(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			_ = answer.Body.Close()
+
+			got := answer.Header.Get("traceparent")
+			if len(got) != len(parent) || got[:36] != parent[:36] || got == parent {
+				t.Errorf("%s answers the trace %q to %q", url, got, parent)
+			}
+		}
+	})
+
 	t.Run("controllers that block every thread never delay the end", func(t *testing.T) {
 		r := start(t, target)
 

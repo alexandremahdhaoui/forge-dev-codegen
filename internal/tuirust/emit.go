@@ -301,7 +301,7 @@ func manifestOf(cell string, s spec, called []string) cellmanifest.Manifest {
 	m := cellmanifest.Manifest{Version: cellmanifest.Version, Cell: cell, Generator: Generator}
 
 	m.Provides.Drivers = []cellmanifest.Driver{{
-		Name: cell, Type: "TuiDriver", Module: "driver::" + cell, Calls: called,
+		Name: cell, Type: "TuiDriver", Module: "driver::" + cell, Drains: true, Calls: called,
 		Config: map[string]cellmanifest.ConfigField{
 			"tick_ms": {Type: cellmanifest.FieldTypeDuration, Default: s.TickMs, Description: "The time the " + cell + " driver waits for a key before it calls the method of the tick"},
 		},
