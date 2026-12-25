@@ -241,7 +241,6 @@ type writtenPart struct {
 	file      string
 	signature string
 	isRight   func(code string) bool
-	add       string
 }
 
 func (a concreteAdapter) faults(srcDir string) ([]string, error) {
