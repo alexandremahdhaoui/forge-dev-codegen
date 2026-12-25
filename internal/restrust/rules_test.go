@@ -129,6 +129,21 @@ func TestTheGoCodeNamesTheIntegerTheMapAndTheParameterThatBreakARule(t *testing.
 	}
 }
 
+func TestAFormatOfAParameterInThePathIsChecked(t *testing.T) {
+	root := programtest.Copy(t, program)
+	programtest.Set(t, root, "api/players.v1.yaml", tag, "type: string\nformat: date")
+
+	files, err := programtest.GenerateCell(t, root, "driver/players")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const check = `check_parameter("tag", tag.as_str(), &Shape::Format("the value is not a date like 2026-12-25", is_date)`
+	if driver := files["src/driver/players/mod.rs"]; !strings.Contains(driver, check) {
+		t.Errorf("the driver never checks the date in the path:\n%s", driver)
+	}
+}
+
 func TestAClientRefusesAFormatOfAnAnswerThatNoCheckReaches(t *testing.T) {
 	for value, want := range map[string]string{
 		"type: object\nproperties:\n  id:\n    type: string\n    format: uuid": `operation getPlace: the answer property "owner" declares format` + unnamed,

@@ -19,7 +19,7 @@ const VALUES: &[(&str, &str, &[&str], &[&str])] = &[
         "id",
         "the value is not a uuid",
         &[ID],
-        &["not-a-uuid", "", "0b7c6a5294de4e0f9c3b0123456789ab", "0b7c6a52-94de-4e0f-9c3b-0123456789ag", "{0b7c6a52-94de-4e0f-9c3b-0123456789ab}", "0b7c6a52-94de-4e0f-9c3b-0123456789é"],
+        &["not-a-uuid", "", "0b7c6a52x94de-4e0f-9c3b-0123456789ab","0b7c6a5294de4e0f9c3b0123456789ab", "0b7c6a52-94de-4e0f-9c3b-0123456789ag", "{0b7c6a52-94de-4e0f-9c3b-0123456789ab}", "0b7c6a52-94de-4e0f-9c3b-0123456789é"],
     ),
     (
         "born",
@@ -182,4 +182,15 @@ async fn a_client_drops_an_event_with_a_wrong_format_and_reads_the_next_event() 
     let places = client_that_reads("text/event-stream", events).await.watch_places(WatchPlacesRequest {}).unwrap();
 
     assert_eq!(places.iter().map(|place| place.name).collect::<Vec<_>>(), ["b"]);
+}
+
+#[test]
+fn a_dropped_event_and_its_fault_go_to_stderr() {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_client_drops_an_event_with_a_wrong_format_and_reads_the_next_event", "--nocapture"])
+        .output()
+        .unwrap();
+    let errors = String::from_utf8(output.stderr).unwrap();
+
+    assert!(errors.contains("dropping an event of the stream: validating \"id\": the value is not a uuid"), "{errors}");
 }

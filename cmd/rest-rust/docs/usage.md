@@ -230,6 +230,9 @@ itself.
 | `int64` | integer | every integer that the driver can read |
 | `double` | number | every number |
 
+The driver refuses a leap second such as `23:59:60Z`, although RFC 3339 allows
+it.
+
 The generated client checks the formats and the ranges of every answer. A wrong
 answer gives the error `Runtime`, and the message names the place of the value. A
 wrong event of a stream goes to stderr, and the client reads the next event.

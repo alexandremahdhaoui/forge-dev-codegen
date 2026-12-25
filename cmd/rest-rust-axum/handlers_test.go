@@ -69,6 +69,20 @@ paths:
 			`openapi:17: the parameter "size" has the type integer, and the handler gets every parameter as unchecked text`,
 			`openapi:18: the operation has a request body, and the handler gets none`,
 		}},
+		"shared parameters": {config, `
+paths:
+  /words/{id}:
+    parameters:
+      - name: id
+        in: path
+    get:
+      operationId: getWord
+      parameters:
+        - $ref: "#/components/parameters/Id"
+`, []string{
+			`openapi:4: reading the path "/words/{id}": it holds parameters, write the parameters in each operation of the path`,
+			`openapi:10: a parameter holds $ref, write the parameter in the operation`,
+		}},
 		"the kind": {"name: demo\nkind: cli\n", "", []string{
 			`config:2: emitting "cli": rest-rust-axum fills the rest-api cell only`,
 		}},
