@@ -115,6 +115,13 @@ layout:
 			`wiring:2: unknown key "port", the keys are binary, drivers and ports, an entry of ports has the key default, and an entry of drivers has the key enabled`,
 			`wiring:6: unknown key "adapters", the keys are binary, drivers and ports, an entry of ports has the key default, and an entry of drivers has the key enabled`,
 		}},
+		"values of another type and an unknown key": {"binary: 5\ndrivers:\n  lines:\n    enabled: yess\n  spare: a\n  tray:\n    enable: true\nports:\n  - a\n", cells, []string{
+			`wiring:7: unknown key "enable", the keys are binary, drivers and ports, an entry of ports has the key default, and an entry of drivers has the key enabled`,
+			`wiring:1: key "binary" holds a number, it takes a text, so put it in quotes`,
+			`wiring:4: key "drivers.lines.enabled" holds a text, it takes true or false`,
+			`wiring:5: key "drivers.spare" holds a text, it takes a map`,
+			`wiring:8: key "ports" holds a list, it takes a map`,
+		}},
 		"a binary and a default": {"binary: \"\"\nports:\n  ChatStore: {}\n", cells, []string{
 			`wiring:1: binary is empty, it names the binary main lands in`,
 			`wiring:3: port "ChatStore" names no default, a wiring entry exists to pick which adapter main builds`,

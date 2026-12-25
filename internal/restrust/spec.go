@@ -35,7 +35,7 @@ import (
 
 type document struct {
 	Paths      map[string]map[string]json.RawMessage `json:"paths"`
-	Components components                            `json:"components"`
+	Components declaredComponents                    `json:"components"`
 }
 
 type schema struct {
@@ -68,7 +68,7 @@ func (t *typeNames) UnmarshalJSON(raw []byte) error {
 
 	var many []string
 	if err := json.Unmarshal(raw, &many); err != nil {
-		return fmt.Errorf("reading a schema type: %w", err)
+		return errors.New("type holds neither a text nor a list of texts")
 	}
 
 	*t = many
@@ -193,15 +193,26 @@ func Parse(doc []byte) (*Spec, error) {
 		return nil, err
 	}
 
-	var parsed document
-	if err := yaml.Unmarshal(doc, &parsed); err != nil {
+	raw, err := yaml.YAMLToJSON(doc)
+	if err != nil {
 		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
 	}
 
-	types, wrongTypes := parseTypes(parsed.Components.Schemas)
-	operations, wrongOperations := parseOperations(parsed, types)
+	var parsed document
+	if err := configgen.DecodeKnownKeys(raw, &parsed); err != nil {
+		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
+	}
 
-	if err := errors.Join(wrongTypes, wrongOperations); err != nil {
+	declared, wrongSchemas, wrongComponents := parsed.Components.read()
+	types, wrongTypes := parseTypes(declared.Schemas)
+
+	if wrongComponents != nil {
+		return nil, errors.Join(wrongSchemas, wrongTypes, wrongComponents)
+	}
+
+	operations, wrongOperations := parseOperations(parsed.Paths, declared, types)
+
+	if err := errors.Join(wrongSchemas, wrongTypes, wrongOperations); err != nil {
 		return nil, err
 	}
 
@@ -478,8 +489,8 @@ func refName(ref string, schemas map[string]schema) (string, error) {
 	return name, nil
 }
 
-func parseOperations(doc document, types []TypeDef) ([]Operation, error) {
-	if len(doc.Paths) == 0 {
+func parseOperations(paths map[string]map[string]json.RawMessage, declared components, types []TypeDef) ([]Operation, error) {
+	if len(paths) == 0 {
 		return nil, refusal.At(fmt.Errorf("reading the OpenAPI paths: there are none, the paths are the surface of a REST API"), "paths")
 	}
 
@@ -492,8 +503,8 @@ func parseOperations(doc document, types []TypeDef) ([]Operation, error) {
 	owners := map[string]string{}
 	mistakes := []error{}
 
-	for _, path := range sortedKeys(doc.Paths) {
-		item := doc.Paths[path]
+	for _, path := range sortedKeys(paths) {
+		item := paths[path]
 
 		if _, refers := item["$ref"]; refers {
 			mistakes = append(mistakes, refusal.At(fmt.Errorf("reading the path %q: it holds $ref, write each operation below the path", path), "paths", path, "$ref"))
@@ -509,7 +520,7 @@ func parseOperations(doc document, types []TypeDef) ([]Operation, error) {
 				continue
 			}
 
-			op, err := parseOperation(path, method, raw, doc.Components, byName)
+			op, err := parseOperation(path, method, raw, declared, byName)
 			if err != nil {
 				mistakes = append(mistakes, refusal.At(fmt.Errorf("reading %s %s: %w", strings.ToUpper(method), path, err), op.place()...))
 
@@ -541,7 +552,7 @@ func parseOperation(path, method string, raw json.RawMessage, declared component
 	placed := Operation{MethodLower: method, Path: path}
 
 	var op operation
-	if err := json.Unmarshal(raw, &op); err != nil {
+	if err := configgen.DecodeKnownKeys(raw, &op); err != nil {
 		return placed, err
 	}
 

@@ -75,6 +75,11 @@ components:
 			`openapi:21: config key "word" waits on choice "words", which the config spec does not declare`,
 			`openapi:5: driver "rest" in cell "rest" listens on TCP and the config spec has no "driver_rest" key to read whether it starts`,
 		}},
+		"values of another type": {"components:\n  schemas:\n    Spec:\n      properties:\n        name:\n          x-env: 5\n          x-secret: a\n        word: a\n", []string{
+			`openapi:6: key "components.schemas.Spec.properties.name.x-env" holds a number, it takes a text, so put it in quotes`,
+			`openapi:7: key "components.schemas.Spec.properties.name.x-secret" holds a text, it takes true or false`,
+			`openapi:8: key "components.schemas.Spec.properties.word" holds a text, it takes a map`,
+		}},
 		"the schema": {"components:\n  schemas:\n    Word: {}\n", []string{
 			`openapi:2: reading the config spec: it declares no Spec schema`,
 		}},

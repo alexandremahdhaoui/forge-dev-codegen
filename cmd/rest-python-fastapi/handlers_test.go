@@ -47,6 +47,11 @@ paths:
 			`openapi:6: reading GET /words: operationId is required, it names the handler`,
 			`openapi:4: reading POST /words: operationId is required, it names the handler`,
 		}},
+		"a value of another type and an operation without a name": {config, "paths:\n  /a:\n    get:\n      operationId: 5\n    post: {}\n  /b:\n    get: a\n", []string{
+			`openapi:4: key "operationId" holds a number, it takes a text, so put it in quotes`,
+			`openapi:5: reading POST /a: operationId is required, it names the handler`,
+			`openapi:7: reading GET /b: it holds a text, it takes a map with the keys operationId, summary`,
+		}},
 		"no path": {config, "openapi: 3.0.3\npaths: {}\n", []string{
 			`openapi:2: reading the OpenAPI paths: a rest engine's surface is its paths, and there are none`,
 		}},

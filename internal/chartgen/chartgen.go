@@ -28,6 +28,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -237,8 +238,13 @@ func readRoot(crateRoot string) (rootConfig, error) {
 }
 
 func readProperties(doc []byte) (map[string]specProperty, error) {
+	raw, err := yaml.YAMLToJSON(doc)
+	if err != nil {
+		return nil, fmt.Errorf("reading the config spec: %w", err)
+	}
+
 	var spec specDocument
-	if err := yaml.Unmarshal(doc, &spec); err != nil {
+	if err := configgen.DecodeKnownKeys(raw, &spec); err != nil {
 		return nil, fmt.Errorf("reading the config spec: %w", err)
 	}
 

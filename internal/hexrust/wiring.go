@@ -42,17 +42,17 @@ type WiringDriver struct {
 }
 
 func ParseWiring(doc []byte) (Wiring, error) {
-	var w Wiring
-
-	if err := yaml.UnmarshalStrict(doc, &w); err != nil {
-		if unknown := unknownKeys(doc); unknown != nil {
-			err = unknown
-		}
-
+	raw, err := yaml.YAMLToJSONStrict(doc)
+	if err != nil {
 		return Wiring{}, fmt.Errorf("reading the wiring: %w", err)
 	}
 
 	if err := configgen.RefuseASecondDocument(doc); err != nil {
+		return Wiring{}, fmt.Errorf("reading the wiring: %w", err)
+	}
+
+	var w Wiring
+	if err := errors.Join(unknownKeys(doc), configgen.DecodeKnownKeys(raw, &w)); err != nil {
 		return Wiring{}, fmt.Errorf("reading the wiring: %w", err)
 	}
 

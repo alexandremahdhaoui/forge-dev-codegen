@@ -15,6 +15,7 @@
 package restspec
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -23,6 +24,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
 )
@@ -38,17 +40,19 @@ type Operation struct {
 	Description string
 }
 
-var sortedMethods = []string{"delete", "get", "head", "options", "patch", "post", "put", "trace"}
+var methods = []string{"delete", "get", "head", "options", "patch", "post", "put", "trace"}
 
 func Operations(doc []byte) ([]Operation, error) {
-	var parsed struct {
-		Paths map[string]map[string]struct {
-			OperationID string `json:"operationId"`
-			Summary     string `json:"summary"`
-		} `json:"paths"`
+	raw, err := yaml.YAMLToJSON(doc)
+	if err != nil {
+		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
 	}
 
-	if err := yaml.Unmarshal(doc, &parsed); err != nil {
+	var parsed struct {
+		Paths map[string]map[string]json.RawMessage `json:"paths"`
+	}
+
+	if err := configgen.DecodeKnownKeys(raw, &parsed); err != nil {
 		return nil, fmt.Errorf("parsing the OpenAPI document: %w", err)
 	}
 
@@ -60,17 +64,25 @@ func Operations(doc []byte) ([]Operation, error) {
 	mistakes := []error{}
 
 	for _, path := range slices.Sorted(maps.Keys(parsed.Paths)) {
-		for _, method := range sortedMethods {
-			op, ok := parsed.Paths[path][method]
-			if !ok {
-				continue
+		for _, method := range slices.Sorted(maps.Keys(parsed.Paths[path])) {
+			var op struct {
+				OperationID string `json:"operationId"`
+				Summary     string `json:"summary"`
 			}
 
-			if op.OperationID == "" {
-				mistakes = append(mistakes, refusal.At(
-					fmt.Errorf("reading %s %s: operationId is required, it names the handler", strings.ToUpper(method), path),
-					"paths", path, method,
-				))
+			err := configgen.DecodeKnownKeys(parsed.Paths[path][method], &op)
+			isOperation := slices.Contains(methods, method)
+
+			if err == nil && isOperation && op.OperationID == "" {
+				err = errors.New("operationId is required, it names the handler")
+			}
+
+			if err != nil {
+				mistakes = append(mistakes, refusal.At(fmt.Errorf("reading %s %s: %w", strings.ToUpper(method), path, err), "paths", path, method))
+			}
+
+			if !isOperation {
+				continue
 			}
 
 			ops = append(ops, Operation{

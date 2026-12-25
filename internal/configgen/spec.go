@@ -149,7 +149,7 @@ func FromOpenAPI(doc []byte, binaryName string) (Binary, error) {
 	}
 
 	var d document
-	if err := json.Unmarshal(raw, &d); err != nil {
+	if err := DecodeKnownKeys(raw, &d); err != nil {
 		return Binary{}, fmt.Errorf("parsing the OpenAPI document: %w", err)
 	}
 
@@ -237,24 +237,91 @@ func RefuseASecondDocument(doc []byte) error {
 	return nil
 }
 
-func Decode(raw json.RawMessage, into any) error {
-	known := []string{}
-	fields := reflect.TypeOf(into).Elem()
-
-	for i := range fields.NumField() {
-		known = append(known, fields.Field(i).Tag.Get("json"))
+func DecodeKnownKeys(raw json.RawMessage, into any) error {
+	if err := checkTypesBelow("", raw, reflect.TypeOf(into).Elem()); err != nil {
+		return err
 	}
 
-	sort.Strings(known)
+	return json.Unmarshal(raw, into)
+}
+
+func checkTypesBelow(path string, raw json.RawMessage, wanted reflect.Type) error {
+	if wanted.Kind() == reflect.Pointer {
+		wanted = wanted.Elem()
+	}
+
+	readsItself := reflect.PointerTo(wanted).Implements(reflect.TypeFor[json.Unmarshaler]())
+
+	switch {
+	case !readsItself && wanted.Kind() == reflect.Slice:
+		return checkTypesOfEntries(path, raw, wanted.Elem())
+	case !readsItself && (wanted.Kind() == reflect.Map || wanted.Kind() == reflect.Struct):
+		return checkTypesOfKeys(path, raw, wanted)
+	default:
+		return wrongTypeOf(path, json.Unmarshal(raw, reflect.New(wanted).Interface()), nil, "true or false")
+	}
+}
+
+func checkTypesOfEntries(path string, raw json.RawMessage, wanted reflect.Type) error {
+	var entries []json.RawMessage
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		return wrongTypeOf(path, err, nil, "")
+	}
+
+	mistakes := make([]error, 0, len(entries))
+	for i, entry := range entries {
+		mistakes = append(mistakes, refusal.At(checkTypesBelow(fmt.Sprintf("%s[%d]", path, i), entry, wanted), i))
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func checkTypesOfKeys(path string, raw json.RawMessage, wanted reflect.Type) error {
+	fields := map[string]reflect.Type{}
+	if wanted.Kind() == reflect.Struct {
+		fields = typesOfFields(wanted)
+	}
+
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &entries); err != nil {
+		return wrongTypeOf(path, err, sortedNames(fields), "")
+	}
+
+	mistakes := []error{}
+
+	for _, name := range sortedNames(entries) {
+		held, isField := fields[name]
+		if wanted.Kind() == reflect.Map {
+			held, isField = wanted.Elem(), true
+		}
+
+		if isField {
+			mistakes = append(mistakes, refusal.At(checkTypesBelow(strings.TrimPrefix(path+"."+name, "."), entries[name], held), name))
+		}
+	}
+
+	return errors.Join(mistakes...)
+}
+
+func typesOfFields(of reflect.Type) map[string]reflect.Type {
+	types := map[string]reflect.Type{}
+
+	for _, field := range reflect.VisibleFields(of) {
+		if name, _, _ := strings.Cut(field.Tag.Get("json"), ","); name != "" {
+			types[name] = field.Type
+		}
+	}
+
+	return types
+}
+
+func Decode(raw json.RawMessage, into any) error {
+	types := typesOfFields(reflect.TypeOf(into).Elem())
+	known := sortedNames(types)
 
 	var present map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &present); err != nil {
 		return wrongType("", err, known)
-	}
-
-	types := map[string]reflect.Type{}
-	for i := range fields.NumField() {
-		types[fields.Field(i).Tag.Get("json")] = fields.Field(i).Type
 	}
 
 	mistakes := []error{}
@@ -351,6 +418,10 @@ func refuseNothing(name string, raw json.RawMessage) error {
 }
 
 func wrongType(path string, err error, known []string) error {
+	return wrongTypeOf(path, err, known, "true")
+}
+
+func wrongTypeOf(path string, err error, known []string, boolean string) error {
 	var wrong *json.UnmarshalTypeError
 	if !errors.As(err, &wrong) {
 		return err
@@ -369,7 +440,7 @@ func wrongType(path string, err error, known []string) error {
 	}
 
 	taken := map[reflect.Kind]string{
-		reflect.Bool: "true", reflect.Int: "a whole number", reflect.Slice: "a list",
+		reflect.Bool: boolean, reflect.Int: "a whole number", reflect.Slice: "a list",
 	}[wrong.Type.Kind()]
 
 	switch {

@@ -136,6 +136,54 @@ components:
           maxLength: 3
 `
 
+	const wrongTypes = `
+paths:
+  /places:
+    get:
+      operationId: getPlace
+      parameters: a
+      responses:
+        "200":
+          description: The place
+          content:
+            - application/json
+    post:
+      operationId: addPlace
+      responses:
+        "404":
+          description: No place
+components:
+  schemas:
+    Place:
+      type: object
+      properties:
+        name:
+          type: 5
+          minLength: a
+    Word:
+      type: string
+`
+
+	const wrongSharedParameter = `
+paths:
+  /places:
+    get:
+      operationId: getPlace
+      parameters:
+        - $ref: "#/components/parameters/Size"
+      responses:
+        "204":
+          description: No answer
+components:
+  parameters:
+    Size:
+      name: size
+      in: query
+      required: yess
+      schema:
+        type: string
+`
+
 	const rightLayout = `
 layout:
   calls:
@@ -189,6 +237,20 @@ layout:
 			`openapi:37: maxLength is declared on a property of type integer, a length bounds a string property only`,
 			`openapi:12: resolving "#/components/schemas/Plaza": no such schema`,
 			`openapi:21: header parameter "size" is not generated, a parameter stands in path or in query`,
+		}},
+		"values of another type beside other mistakes": {wrongTypes, rightLayout, []string{
+			`openapi:24: key "properties.name.minLength" holds a text, it takes a whole number`,
+			`openapi:23: type holds neither a text nor a list of texts`,
+			`openapi:26: reading schema "Word": only object schemas become types, got "string"`,
+			`openapi:6: key "parameters" holds a text, it takes a list`,
+			`openapi:10: key "responses.200.content" holds a list, it takes a map`,
+			`openapi:14: a 2xx response is required`,
+		}},
+		"a shared parameter with a value of another type": {wrongSharedParameter, rightLayout, []string{
+			`openapi:16: key "required" holds a text, it takes true or false`,
+		}},
+		"no document of an API": {"paths: a\n", rightLayout, []string{
+			`openapi:1: key "paths" holds a text, it takes a map`,
 		}},
 		"two calls": {rightDocument, wrongLayout, []string{
 			`config:5: controller Slip has no method findPlaza, the methods are echo, findPlace`,
