@@ -1,15 +1,42 @@
 types:
-  Frame: { rows: { list: string }, status: string, message: string }
-  Key: { enum: [left, down, up, right, act, end-turn, quit] }
-  KeyPress: { frame: Frame, key: Key }
-  Line: { frame: Frame, text: string }
-  Step: { frame: Frame, ends: boolean }
-  Tick: { frame: Frame }
+  Frame:
+    rows:
+      list: string
+    status: string
+    message: string
+  Key:
+    enum:
+      - left
+      - down
+      - up
+      - right
+      - act
+      - end-turn
+      - quit
+  KeyPress:
+    frame: Frame
+    key: Key
+  Line:
+    frame: Frame
+    text: string
+  Step:
+    frame: Frame
+    ends: boolean
+  Tick:
+    frame: Frame
 controllers:
   Board:
     methods:
-      enter: { input: Line, answer: Step }
-      press: { input: KeyPress, answer: Step }
-      tick: { input: Tick, answer: Step }
+      enter:
+        input: Line
+        answer: Step
+      press:
+        input: KeyPress
+        answer: Step
+      tick:
+        input: Tick
+        answer: Step
 errors:
-  boardIsTooSmall: { kind: semantic, message: the board has no place for the player }
+  boardIsTooSmall:
+    kind: semantic
+    message: the board has no place for the player

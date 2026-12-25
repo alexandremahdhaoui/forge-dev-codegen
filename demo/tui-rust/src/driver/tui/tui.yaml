@@ -3,14 +3,28 @@ height: 6
 tickMs: 100
 prompt: enter
 keys:
-  left: [h, left]
-  down: [j, down]
-  up: [k, up]
-  right: [l, right]
-  act: [a]
-  end-turn: [space]
-  quit: [q]
+  left:
+    - h
+    - left
+  down:
+    - j
+    - down
+  up:
+    - k
+    - up
+  right:
+    - l
+    - right
+  act:
+    - a
+  end-turn:
+    - space
+  quit:
+    - q
 calls:
-  key: { method: Board.press }
-  line: { method: Board.enter }
-  tick: { method: Board.tick }
+  key:
+    method: Board.press
+  line:
+    method: Board.enter
+  tick:
+    method: Board.tick

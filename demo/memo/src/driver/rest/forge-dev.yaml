@@ -11,4 +11,5 @@ generate:
   docsBaseURL: https://raw.githubusercontent.com/alexandremahdhaoui/forge-dev-codegen/refs/heads/main
 layout:
   calls:
-    createMemo: { method: Memo.create }
+    createMemo:
+      method: Memo.create

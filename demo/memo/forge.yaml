@@ -24,7 +24,12 @@ test:
     runner: forge://generic-test-runner
     spec:
       command: cargo
-      args: ["clippy", "--all-targets", "--", "-D", "warnings"]
+      args:
+        - "clippy"
+        - "--all-targets"
+        - "--"
+        - "-D"
+        - "warnings"
 
   - name: layers
     runner: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/layer-check

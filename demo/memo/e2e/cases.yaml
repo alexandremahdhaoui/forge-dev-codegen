@@ -1,26 +1,57 @@
 write_creates_the_memo_and_the_list:
-  run: [write, --api-token=blue-key, --text=buy bread, --tags=shop, --tags=food]
+  run:
+    - write
+    - --api-token=blue-key
+    - --text=buy bread
+    - --tags=shop
+    - --tags=food
   stdin: "y\n"
   expect:
     stdout: "create the directory {memoDir}\ncreate {memoDir}/today.txt\n  + buy bread\n  + tags: shop food\n  + token: hidden\ncreate {memoDir}/list.txt\n  + today\nPerform these changes? [y/N] Done\n"
-    files: { memoDir/list.txt: "today\n", memoDir/today.txt: "buy bread\ntags: shop food\ntoken: blue-key\n" }
-    modes: { memoDir/list.txt: "600", memoDir/today.txt: "600" }
+    files:
+      memoDir/list.txt: "today\n"
+      memoDir/today.txt: "buy bread\ntags: shop food\ntoken: blue-key\n"
+    modes:
+      memoDir/list.txt: "600"
+      memoDir/today.txt: "600"
 write_adds_another_title_to_the_list:
   after: write_creates_the_memo_and_the_list
-  run: [write, --api-token=blue-key, --text=call the bank, --title=friday, --force]
+  run:
+    - write
+    - --api-token=blue-key
+    - --text=call the bank
+    - --title=friday
+    - --force
   expect:
     stdout: "create {memoDir}/friday.txt\n  + call the bank\n  + tags: \n  + token: hidden\nchange {memoDir}/list.txt\n  + 1 line is hidden, because the command reads a secret\nDone\n"
-    files: { memoDir/friday.txt: "call the bank\ntags: \ntoken: blue-key\n", memoDir/list.txt: "today\nfriday\n" }
-    modes: { memoDir/friday.txt: "600", memoDir/list.txt: "600" }
+    files:
+      memoDir/friday.txt: "call the bank\ntags: \ntoken: blue-key\n"
+      memoDir/list.txt: "today\nfriday\n"
+    modes:
+      memoDir/friday.txt: "600"
+      memoDir/list.txt: "600"
 write_changes_only_the_mode_of_the_files:
-  files: { memoDir/list.txt: "today\n", memoDir/today.txt: "buy bread\ntags: \ntoken: blue-key\n" }
-  run: [write, --api-token=blue-key, --text=buy bread, --force]
+  files:
+    memoDir/list.txt: "today\n"
+    memoDir/today.txt: "buy bread\ntags: \ntoken: blue-key\n"
+  run:
+    - write
+    - --api-token=blue-key
+    - --text=buy bread
+    - --force
   expect:
     stdout: "change {memoDir}/today.txt\n  the mode changes from 644 to 600\nchange {memoDir}/list.txt\n  the mode changes from 644 to 600\nDone\n"
-    modes: { memoDir/list.txt: "600", memoDir/today.txt: "600" }
+    modes:
+      memoDir/list.txt: "600"
+      memoDir/today.txt: "600"
 a_no_keeps_the_first_memo:
   after: write_creates_the_memo_and_the_list
-  run: [write, --api-token=blue-key, --text=buy milk, --tags=shop, --tags=food]
+  run:
+    - write
+    - --api-token=blue-key
+    - --text=buy milk
+    - --tags=shop
+    - --tags=food
   stdin: "n\n"
   expect:
     exit: 1
@@ -28,35 +59,69 @@ a_no_keeps_the_first_memo:
     stderr: "memo: Nothing changed: the answer was no\n"
 an_answer_that_is_no_yes_keeps_the_first_memo:
   after: write_creates_the_memo_and_the_list
-  run: [write, --api-token=blue-key, --text=buy milk, --tags=shop, --tags=food]
+  run:
+    - write
+    - --api-token=blue-key
+    - --text=buy milk
+    - --tags=shop
+    - --tags=food
   stdin: "maybe\n"
   expect:
     exit: 1
     stdout: "change {memoDir}/today.txt\n  - 1 line is hidden, because the command reads a secret\n  + 1 line is hidden, because the command reads a secret\nPerform this change? [y/N] "
     stderr: "memo: Nothing changed: the answer was no\n"
 write_refuses_a_memo_without_a_text:
-  run: [write, --api-token=blue-key, --text=]
-  expect: { exit: 1, stderr: "memo: Nothing changed: the memo \"today\" has no text\n" }
+  run:
+    - write
+    - --api-token=blue-key
+    - --text=
+  expect:
+    exit: 1
+    stderr: "memo: Nothing changed: the memo \"today\" has no text\n"
 preview_shows_a_loud_memo_and_changes_nothing:
-  files: { memoDir/list.txt: "today\n" }
-  run: [preview, --api-token=blue-key, --text=buy bread, --mood=loud, --tags=shop]
-  expect: { stdout: "create {memoDir}/today.txt\n  + BUY BREAD\n  + tags: shop\n  + token: hidden\nchange {memoDir}/list.txt\n  the mode changes from 644 to 600\n" }
+  files:
+    memoDir/list.txt: "today\n"
+  run:
+    - preview
+    - --api-token=blue-key
+    - --text=buy bread
+    - --mood=loud
+    - --tags=shop
+  expect:
+    stdout: "create {memoDir}/today.txt\n  + BUY BREAD\n  + tags: shop\n  + token: hidden\nchange {memoDir}/list.txt\n  the mode changes from 644 to 600\n"
 show_reads_the_title_from_the_config_file:
-  files: { homeDir/.config/memo/config.yaml: "memoStore: memo_memory\ntitle: friday\n", memoDir/friday.txt: "call the bank\n" }
-  run: [show]
-  expect: { stdout: "call the bank\n" }
+  files:
+    homeDir/.config/memo/config.yaml: "memoStore: memo_memory\ntitle: friday\n"
+    memoDir/friday.txt: "call the bank\n"
+  run:
+    - show
+  expect:
+    stdout: "call the bank\n"
 show_takes_a_flag_of_the_whole_tool_before_the_command:
-  files: { homeDir/other/today.txt: "water the plants\n" }
-  run: ["--memo-dir={homeDir}/other", show]
-  expect: { stdout: "water the plants\n" }
+  files:
+    homeDir/other/today.txt: "water the plants\n"
+  run:
+    - "--memo-dir={homeDir}/other"
+    - show
+  expect:
+    stdout: "water the plants\n"
 show_prints_the_memo_of_its_argument:
-  files: { memoDir/friday.txt: "call the bank\n" }
-  run: [show, friday]
-  expect: { stdout: "call the bank\n" }
+  files:
+    memoDir/friday.txt: "call the bank\n"
+  run:
+    - show
+    - friday
+  expect:
+    stdout: "call the bank\n"
 show_refuses_an_unknown_title:
-  files: { homeDir/.config/memo/config.yaml: "memoStore: memo_memory\n" }
-  run: [show, friday]
-  expect: { exit: 1, stderr: "memo: running show: no memo has the title \"friday\"\n" }
+  files:
+    homeDir/.config/memo/config.yaml: "memoStore: memo_memory\n"
+  run:
+    - show
+    - friday
+  expect:
+    exit: 1
+    stderr: "memo: running show: no memo has the title \"friday\"\n"
 show_reads_a_memo_of_the_server:
   files:
     homeDir/.config/memo/config.yaml: "memoSqlitePath: '{homeDir}/server.db'\n"
@@ -83,29 +148,48 @@ show_reads_a_memo_of_the_server:
       dG9kYXkiLCJ0ZXh0IjoiZnJvbSB0aGUgc2VydmVyIn0AAAAAAAAAAAAAAAAAAAAA
       AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       AAAAAAAAAAAAAAAAAAAAAA==
-  run: [show]
+  run:
+    - show
   expect:
     stdout: "from the server\n"
     modes:
       homeDir/server.db: "600"
 show_reads_the_directory_before_the_server:
   after: show_reads_a_memo_of_the_server
-  files: { memoDir/today.txt: "from the directory\n" }
-  run: [show]
-  expect: { stdout: "from the directory\n" }
+  files:
+    memoDir/today.txt: "from the directory\n"
+  run:
+    - show
+  expect:
+    stdout: "from the directory\n"
 show_reports_an_error_of_the_server:
   after: show_reads_a_memo_of_the_server
-  run: [show, torn]
-  expect: { exit: 1, stderr: "memo: running show: getting memo \"torn\": encoding memo \"torn\": EOF while parsing an object at line 1 column 1\n" }
+  run:
+    - show
+    - torn
+  expect:
+    exit: 1
+    stderr: "memo: running show: getting memo \"torn\": encoding memo \"torn\": EOF while parsing an object at line 1 column 1\n"
 show_refuses_a_file_that_is_no_database:
-  files: { homeDir/server.db: !!binary /wCA/w== }
-  run: [show, "--memo-sqlite-path={homeDir}/server.db"]
+  files:
+    homeDir/server.db: !!binary /wCA/w==
+  run:
+    - show
+    - "--memo-sqlite-path={homeDir}/server.db"
   expect:
     exit: 1
     stderr: "memo: building the memo_sqlite adapter of memo: keeping the sqlite file \"{homeDir}/server.db\" private to its owner: \"{homeDir}/server.db\" keeps its mode, because it is no SQLite database\n"
 write_keeps_the_spaces_of_the_text:
-  run: [write, --api-token=blue-key, "--text= buy bread ", --force]
+  run:
+    - write
+    - --api-token=blue-key
+    - "--text= buy bread "
+    - --force
   expect:
     stdout: "create the directory {memoDir}\ncreate {memoDir}/today.txt\n  +  buy bread \n  + tags: \n  + token: hidden\ncreate {memoDir}/list.txt\n  + today\nDone\n"
-    files: { memoDir/list.txt: "today\n", memoDir/today.txt: " buy bread \ntags: \ntoken: blue-key\n" }
-    modes: { memoDir/list.txt: "600", memoDir/today.txt: "600" }
+    files:
+      memoDir/list.txt: "today\n"
+      memoDir/today.txt: " buy bread \ntags: \ntoken: blue-key\n"
+    modes:
+      memoDir/list.txt: "600"
+      memoDir/today.txt: "600"

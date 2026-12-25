@@ -3,4 +3,5 @@ ports:
   MemoStore:
     default: memo_sqlite
 drivers:
-  rest: { enabled: true }
+  rest:
+    enabled: true
