@@ -36,6 +36,7 @@ import (
 
 var (
 	hashOfAUnit    = regexp.MustCompile(`-([0-9a-f]{16})(\.|$)`)
+	hashInANote    = regexp.MustCompile(`(?m)-([0-9a-f]{16})\.[a-z]+$`)
 	nameOfAPackage = regexp.MustCompile(`(?m)^name = "([^"]+)"$`)
 )
 
@@ -51,19 +52,11 @@ func (s *store) close() error {
 }
 
 type crateNeeds struct {
-	Units            map[string][]string
-	OfAFailedCommand bool
-	Lock             string
+	Units map[string][]string `json:"usedUnits"`
+	Lock  string
 }
 
-func (n crateNeeds) after(units map[string][]string, hasFailed bool) crateNeeds {
-	switch {
-	case hasFailed && len(n.Units) > 0 && !n.OfAFailedCommand:
-		return n
-	case !hasFailed && n.OfAFailedCommand:
-		n.Units = nil
-	}
-
+func (n crateNeeds) with(units map[string][]string) map[string][]string {
 	joined := maps.Clone(units)
 	for area, known := range n.Units {
 		joined[area] = slices.Concat(joined[area], known)
@@ -71,11 +64,7 @@ func (n crateNeeds) after(units map[string][]string, hasFailed bool) crateNeeds 
 		joined[area] = slices.Compact(joined[area])
 	}
 
-	return crateNeeds{Units: joined, OfAFailedCommand: hasFailed, Lock: n.Lock}
-}
-
-func (n crateNeeds) equals(other crateNeeds) bool {
-	return n.OfAFailedCommand == other.OfAFailedCommand && maps.EqualFunc(n.Units, other.Units, slices.Equal)
+	return joined
 }
 
 func openStore(directory string, limit int64) (*store, error) {
@@ -308,15 +297,12 @@ func (s *store) take(root, place, name string) error {
 		return err
 	}
 
-	compiled, err := buildBelow(place, string(versions))
+	compiled, err := s.buildBelow(place, string(versions))
 	if err != nil {
 		return err
 	}
 
-	used, hasFailed := compiled.used()
-	if hasFailed {
-		used = compiled.libraries()
-	}
+	used := compiled.used()
 
 	needs, _, err := s.needsOf(name)
 	if err != nil {
@@ -328,7 +314,8 @@ func (s *store) take(root, place, name string) error {
 		return err
 	}
 
-	if needs.Lock != "" && needs.equals(needs.after(used, hasFailed)) && holdEach(stored, compiled.libraries()) {
+	hasNothingNew := maps.EqualFunc(needs.Units, needs.with(used), slices.Equal)
+	if needs.Lock != "" && hasNothingNew && holdEach(stored, compiled.libraries()) {
 		return nil
 	}
 
@@ -355,7 +342,7 @@ func (s *store) take(root, place, name string) error {
 		}
 
 		if holdEach(stored, used) {
-			needs = needs.after(used, hasFailed)
+			needs.Units = needs.with(used)
 		}
 
 		needs.Lock = string(versions)
@@ -386,13 +373,14 @@ func holdEach(stored map[string]bool, units map[string][]string) bool {
 
 type build struct {
 	areas     map[string][]unit
+	noted     map[string]string
 	own       map[string]bool
 	hasSource map[string]bool
 }
 
-func buildBelow(place, versions string) (build, error) {
+func (s *store) buildBelow(place, versions string) (build, error) {
 	own, libraries := packagesOf(versions)
-	compiled := build{areas: map[string][]unit{}, own: own, hasSource: libraries}
+	compiled := build{areas: map[string][]unit{}, noted: map[string]string{}, own: own, hasSource: libraries}
 
 	fingerprints, err := fingerprintsBelow(place)
 	if err != nil {
@@ -405,9 +393,16 @@ func buildBelow(place, versions string) (build, error) {
 			return compiled, err
 		}
 
-		if compiled.areas[area], err = unitsOf(filepath.Dir(directory)); err != nil {
+		if compiled.areas[area], err = s.unitsOf(filepath.Dir(directory)); err != nil {
 			return compiled, err
 		}
+
+		noted, err := os.ReadFile(filepath.Join(place, area, librariesOfTheCrate))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return compiled, err
+		}
+
+		compiled.noted[area] = string(noted)
 	}
 
 	return compiled, nil
@@ -437,11 +432,8 @@ func (b build) libraries() map[string][]string {
 	return names
 }
 
-func (b build) used() (names map[string][]string, hasFailed bool) {
-	type key struct {
-		area        string
-		fingerprint uint64
-	}
+func (b build) used() map[string][]string {
+	type key struct{ area, id string }
 
 	type placed struct {
 		unit
@@ -449,27 +441,45 @@ func (b build) used() (names map[string][]string, hasFailed bool) {
 		area string
 	}
 
-	of := map[key]placed{}
-	names = map[string][]string{}
-
 	var open []placed
+
+	names, byID := map[string][]string{}, map[key]placed{}
+
+	keep := func(needed placed) {
+		if b.isLibrary(needed.unit) && !slices.Contains(names[needed.area], needed.name) {
+			names[needed.area] = append(names[needed.area], needed.name)
+			open = append(open, needed)
+		}
+	}
+
+	keepFor := func(area, id string) {
+		if needed, isThere := byID[key{area, id}]; isThere {
+			keep(needed)
+		} else if needed, isThere := byID[key{hostOf(area), id}]; isThere {
+			keep(needed)
+		}
+	}
 
 	for area, units := range b.areas {
 		for _, unit := range units {
+			byID[key{area, hashOf(unit.name)}] = placed{unit, area}
+
 			for _, fingerprint := range unit.fingerprints {
-				of[key{area, fingerprint}] = placed{unit, area}
+				byID[key{area, strconv.FormatUint(fingerprint, 10)}] = placed{unit, area}
 			}
 
-			if !unit.finished && (b.isOwn(unit) || b.isLibrary(unit)) {
-				return nil, true
+			if b.isOwn(unit) {
+				names[area] = slices.Concat([]string{}, names[area])
+				open = append(open, placed{unit, area})
+			} else if !unit.isLent {
+				keep(placed{unit, area})
 			}
+		}
+	}
 
-			if !b.isOwn(unit) {
-				continue
-			}
-
-			names[area] = []string{}
-			open = append(open, placed{unit, area})
+	for area, files := range b.noted {
+		for _, found := range hashInANote.FindAllStringSubmatch(files, -1) {
+			keepFor(area, found[1])
 		}
 	}
 
@@ -478,21 +488,7 @@ func (b build) used() (names map[string][]string, hasFailed bool) {
 		open = open[1:]
 
 		for _, dependency := range user.dependencies {
-			needed, isThere := of[key{user.area, dependency}]
-			if !isThere {
-				needed, isThere = of[key{hostOf(user.area), dependency}]
-			}
-
-			if !isThere {
-				return nil, true
-			}
-
-			if !b.isLibrary(needed.unit) || slices.Contains(names[needed.area], needed.name) {
-				continue
-			}
-
-			names[needed.area] = append(names[needed.area], needed.name)
-			open = append(open, needed)
+			keepFor(user.area, strconv.FormatUint(dependency, 10))
 		}
 	}
 
@@ -500,8 +496,10 @@ func (b build) used() (names map[string][]string, hasFailed bool) {
 		slices.Sort(names[area])
 	}
 
-	return names, len(names) == 0
+	return names
 }
+
+func hashOf(unit string) string { return unit[max(0, len(unit)-16):] }
 
 func hostOf(area string) string {
 	return filepath.Join(filepath.Dir(filepath.Dir(area)), filepath.Base(area))
@@ -534,6 +532,7 @@ type unit struct {
 	name         string
 	artifacts    []string
 	finished     bool
+	isLent       bool
 	fingerprints []uint64
 	dependencies []uint64
 }
@@ -544,7 +543,7 @@ func (u unit) isOrNeedsOneOf(foreign map[uint64]bool) bool {
 	return slices.ContainsFunc(u.fingerprints, isForeign) || slices.ContainsFunc(u.dependencies, isForeign)
 }
 
-func unitsOf(area string) ([]unit, error) {
+func (s *store) unitsOf(area string) ([]unit, error) {
 	directories, err := os.ReadDir(filepath.Join(area, ".fingerprint"))
 	if err != nil {
 		return nil, err
@@ -568,19 +567,19 @@ func unitsOf(area string) ([]unit, error) {
 	for _, directory := range directories {
 		name := directory.Name()
 
-		read, err := readUnit(filepath.Join(area, ".fingerprint", name))
+		read, err := s.readUnit(filepath.Join(area, ".fingerprint", name))
 		if err != nil {
 			return nil, fmt.Errorf("reading the unit %s: %w", name, err)
 		}
 
-		read.name, read.artifacts = name, files[name[max(0, len(name)-16):]]
+		read.name, read.artifacts = name, files[hashOf(name)]
 		units = append(units, read)
 	}
 
 	return units, nil
 }
 
-func readUnit(directory string) (unit, error) {
+func (s *store) readUnit(directory string) (unit, error) {
 	var read unit
 
 	descriptions, err := filepath.Glob(filepath.Join(directory, "*.json"))
@@ -591,6 +590,13 @@ func readUnit(directory string) (unit, error) {
 	read.finished = len(descriptions) > 0
 
 	for _, description := range descriptions {
+		info, err := os.Stat(description)
+		if err != nil {
+			return read, err
+		}
+
+		read.isLent = info.ModTime().Equal(s.compiled)
+
 		fingerprint, err := os.ReadFile(strings.TrimSuffix(description, ".json"))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return read, err

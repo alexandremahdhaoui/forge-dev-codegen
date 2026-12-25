@@ -199,6 +199,36 @@ func TestTheCompilerWrapperOfTheUserStillStartsEveryCompiler(t *testing.T) {
 	}
 }
 
+func TestTheCompilerWrapperNotesTheLibrariesOfTheTestedCrateAlsoWhenTheCompilerFails(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	wrapper, area := filepath.Join(directory, "wrapper"), filepath.Join(directory, "place", "debug")
+
+	if err := errors.Join(writeProgram(wrapper, rustcWithoutThePlace), os.MkdirAll(filepath.Join(area, "deps"), 0o755)); err != nil {
+		t.Fatal(err)
+	}
+
+	compile := func(primary, library string) {
+		command := exec.Command(wrapper, "bash", "-c", "exit 7", "rustc", "--out-dir", filepath.Join(area, "deps"),
+			"--extern", "near="+filepath.Join(area, "deps", library), "--extern", "proc_macro", "-L", "dependency="+filepath.Join(area, "deps"))
+		command.Env = []string{"PATH=" + os.Getenv("PATH"), "CARGO_PRIMARY_PACKAGE=" + primary}
+
+		if out, _ := command.CombinedOutput(); command.ProcessState.ExitCode() != 7 {
+			t.Fatalf("the wrapper hides the end of the compiler: %s\n%s", command.ProcessState, out)
+		}
+	}
+
+	compile("1", "libnear-0000000000000001.rmeta")
+	compile("1", "libmacros-0000000000000002.so")
+	compile("", "liblost-0000000000000003.rlib")
+
+	noted, err := os.ReadFile(filepath.Join(area, librariesOfTheCrate))
+	if want := "libnear-0000000000000001.rmeta\nlibmacros-0000000000000002.so\n"; err != nil || string(noted) != want {
+		t.Fatalf("the wrapper notes %q, want %q: %v", noted, want, err)
+	}
+}
+
 func TestACargoThatStartsAnotherCargoNeverWaitsForItself(t *testing.T) {
 	t.Parallel()
 
