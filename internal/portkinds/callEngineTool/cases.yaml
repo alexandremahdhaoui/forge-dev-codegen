@@ -185,7 +185,7 @@
         tool: place
         input: "{}"
         time_limit: 20
-      refuses: SANDBOX/engine is no file that you may start
+      refuses: "cannot run SANDBOX/engine: file not found or not executable"
     - given:
         - "printf '#!/bin/sh\ntouch started\n' > engine"
         - chmod +x engine

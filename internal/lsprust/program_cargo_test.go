@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"net/textproto"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -38,7 +39,8 @@ type message struct {
 	Params struct {
 		URI         string `json:"uri"`
 		Diagnostics []struct {
-			Message string `json:"message"`
+			Message  string `json:"message"`
+			Severity int    `json:"severity"`
 		} `json:"diagnostics"`
 	} `json:"params"`
 }
@@ -154,7 +156,7 @@ func (e *editor) opens(file, text string, want ...string) {
 	e.wait(fmt.Sprintf("the findings %q for %s", want, file), func(m message) bool {
 		found := []string{}
 		for _, d := range m.Params.Diagnostics {
-			found = append(found, d.Message)
+			found = append(found, []string{"", "", "warning: ", "info: "}[d.Severity]+d.Message)
 		}
 
 		return m.Method == "textDocument/publishDiagnostics" && m.Params.URI == uri && slices.Equal(found, want)
@@ -186,6 +188,22 @@ func (e *editor) end() {
 	if err := e.server.Wait(); err != nil || e.errors.String() != "" {
 		e.t.Fatalf("the server ended with %v\n%s", err, e.errors.String())
 	}
+}
+
+func projectWithAnUnreadFileAndDirectory(t *testing.T) string {
+	t.Helper()
+
+	root := t.TempDir()
+	programtest.Write(t, root, "seasons/winter/week.yaml", "monday: pizza\n")
+
+	for _, name := range []string{"menu.yaml", "weeks"} {
+		linkToItself := filepath.Join(root, name)
+		if err := os.Symlink(linkToItself, linkToItself); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return root
 }
 
 func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
@@ -227,6 +245,14 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 		t.Errorf("a correct project prints nothing, got %q and the exit code %d", out, code)
 	}
 
+	programtest.Write(t, root, "menu.yaml", "dishes:\n  lobster: {}\n")
+
+	if out, code := run("lint", root); code != 0 || out != root+"/menu.yaml:2:3: info: the price of lobster changes every day\n" {
+		t.Errorf("an info keeps the exit code 0, got %q and the exit code %d", out, code)
+	}
+
+	programtest.Write(t, root, "menu.yaml", "dishes:\n  soup: {}\n")
+
 	for want, arguments := range map[string][]string{
 		"":       {"lint", "--menu-dir", root, root},
 		"menu\n": {"lsp", "--menu-dir", root, "--handles", root + "/menu.yaml"},
@@ -247,14 +273,25 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 		t.Errorf("wanted both findings, got %q and the exit code %d", out, code)
 	}
 
+	unread := projectWithAnUnreadFileAndDirectory(t)
+	reason := "Too many levels of symbolic links (os error 40)\n"
+
+	wanted = unread + "/menu.yaml:1:1: cannot read this file: " + reason +
+		unread + "/seasons/winter/week.yaml:1:9: warning: the dish \"pizza\" is unknown, no dish is defined, " +
+		"or it may be defined in a file that cannot be read: " + unread + "/menu.yaml\n" +
+		unread + "/weeks:1:1: warning: cannot read this directory: " + reason
+	if out, code := run("lint", unread); code != 1 || out != wanted {
+		t.Errorf("an unread file is an error and the rest is linted, got %q and the exit code %d", out, code)
+	}
+
 	e := openEditor(t, program, root)
-	e.opens("menu.yaml", "dishes:\n  soup:\n    minutes: many\n  caviar: {}\n",
-		"the value many is no integer, write a number without quotes, such as 1", "caviar has no price")
+	e.opens("menu.yaml", "dishes:\n  soup:\n    minutes: many\n  caviar: {}\n  lobster: {}\n",
+		"the value many is no integer, write a number without quotes, such as 1", "caviar has no price", "info: the price of lobster changes every day")
 	e.opens("weeks/one.yaml", "monday: soup\ncook: Bob\n", `the guest "Bob" is unknown, the guests are Ada`)
 	e.opens("weeks/two.yaml", "monday: soup\ncook: Ada\n")
 	e.answers(4, "textDocument/definition", "weeks/two.yaml", map[string]any{"position": map[string]any{"line": 1, "character": 6}},
 		`[{"range":{"end":{"character":3,"line":0},"start":{"character":0,"line":0}},"uri":"`+e.root+`/guests.txt"}]`)
-	e.opens("menu.yaml.copy", "dishes: {}\n", "this file is a copy, change menu.yaml")
+	e.opens("menu.yaml.copy", "dishes: {}\n", "warning: this file is a copy, change menu.yaml")
 	e.answers(5, "textDocument/codeAction", "menu.yaml.copy", map[string]any{},
 		`[{"command":{"arguments":["`+e.root+`/menu.yaml.copy"],"command":"openSource","title":"Open the source file"},"title":"Open the source file"}]`)
 	e.answers(6, "textDocument/codeAction", "menu.yaml", map[string]any{}, "[]")

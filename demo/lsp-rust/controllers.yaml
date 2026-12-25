@@ -32,6 +32,7 @@ types:
     endColumn: integer
     rule: string
     message: string
+    severity: Severity
   Guest:
     name: string
   Name:
@@ -44,6 +45,11 @@ types:
   ServedDish:
     menu: string
     name: string
+  Severity:
+    enum:
+      - error
+      - warning
+      - info
   Target:
     path: string
     line: integer

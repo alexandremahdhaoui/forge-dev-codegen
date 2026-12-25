@@ -57,7 +57,7 @@ pub fn refuse_a_missing_program(program: &Path, directories: Option<&OsStr>) -> 
         if is_a_program(program) {
             return Ok(());
         }
-        return Err(Cause::new(format!("{} is no file that you may start", quoted_path(program))));
+        return Err(Cause::new(format!("cannot run {}: file not found or not executable", quoted_path(program))));
     }
     let directories = directories
         .map(OsStr::to_os_string)
@@ -66,7 +66,7 @@ pub fn refuse_a_missing_program(program: &Path, directories: Option<&OsStr>) -> 
     if std::env::split_paths(&directories).any(|directory| is_a_program(&directory.join(program))) {
         return Ok(());
     }
-    Err(Cause::new(format!("{} is no program in the directories of PATH", quoted_path(program))))
+    Err(Cause::new(format!("cannot run {}: program not found in PATH", quoted_path(program))))
 }
 
 fn is_a_path(program: &Path) -> bool {

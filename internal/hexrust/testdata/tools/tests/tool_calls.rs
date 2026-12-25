@@ -185,11 +185,11 @@ fn a_tool_without_an_answer_only_succeeds() {
 #[test]
 fn a_program_that_does_not_start_is_named() {
     let helper = Helper::named("start");
-    let refusal = "calling the tool lint of the helper_program port: DIR/helper is no file that you may start";
+    let refusal = "calling the tool lint of DIR/helper: cannot run DIR/helper: file not found or not executable";
     refuses!(helper, helper.lint(), NotStarted, refusal);
     std::fs::write(helper.path("helper"), "text").unwrap();
     refuses!(helper, helper.lint(), NotStarted, refusal);
-    let starting = "calling the tool lint of the helper_program port: starting DIR/helper: ";
+    let starting = "calling the tool lint of DIR/helper: starting DIR/helper: ";
     helper.write("#!/bin/sh\necho 'no license' >&2\nexit 3\n");
     refuses!(
         helper,
@@ -206,7 +206,7 @@ fn a_program_that_does_not_start_is_named() {
 #[test]
 fn a_program_without_the_tool_is_too_old() {
     let list = r#"answer '{"tools":[{"name":"build"}]}'"#;
-    let wanted = "calling the tool lint of the helper_program port: helper 1.2 has no tool lint, update DIR/helper";
+    let wanted = "calling the tool lint of DIR/helper: helper 1.2 has no tool lint, update DIR/helper";
     for (name, call) in [("old", "refuse 'unknown tool'"), ("older", r#"answer '{"content":[{"type":"text","text":"unknown"}],"isError":true}'"#)] {
         let helper = Helper::with(name, GREETING, call, list);
         refuses!(helper, helper.lint(), NoTool, wanted);
@@ -224,7 +224,7 @@ fn a_refusal_of_the_tool_gives_its_text() {
         ("unreadable", r#"echo '{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"no JSON"}}'"#, "no JSON"),
     ] {
         let helper = Helper::that_runs(name, call);
-        refuses!(helper, helper.lint(), Refused, format!("calling the tool lint of the helper_program port: {wanted}"));
+        refuses!(helper, helper.lint(), Refused, format!("calling the tool lint of DIR/helper: {wanted}"));
     }
 }
 
@@ -242,7 +242,7 @@ fn a_program_that_ends_before_its_answer_gives_its_last_words() {
         ),
     ] {
         let helper = Helper::that_runs(name, call);
-        refuses!(helper, helper.lint(), Ended, format!("calling the tool lint of the helper_program port: DIR/helper {wanted}"));
+        refuses!(helper, helper.lint(), Ended, format!("calling the tool lint of DIR/helper: DIR/helper {wanted}"));
         helper.has_stopped("process");
         if name == "closed" {
             helper.has_stopped("child");
@@ -280,10 +280,10 @@ fn an_answer_that_does_not_fit_names_the_place() {
         ("list", r#"answer '{"content":[{"type":"text","text":"[1]"}]}'"#, format!("{reading}{no_object}")),
     ] {
         let helper = Helper::that_runs(name, call);
-        refuses!(helper, helper.lint(), WrongAnswer, format!("calling the tool lint of the helper_program port: {wanted}"));
+        refuses!(helper, helper.lint(), WrongAnswer, format!("calling the tool lint of DIR/helper: {wanted}"));
         helper.has_stopped("process");
     }
-    let reading = "calling the tool say-hello of the helper_program port: reading the answer of the tool say-hello: ";
+    let reading = "calling the tool say-hello of DIR/helper: reading the answer of the tool say-hello: ";
     let helper = Helper::that_runs("picture", r#"answer '{"content":[{"type":"text","text":"a cat"},{"type":"image","data":"aGk="}]}'"#);
     refuses!(helper, helper.say(), WrongAnswer, format!("{reading}1 of its 2 parts are no text"));
     let helper = Helper::that_runs("empty", r#"answer '{"content":[]}'"#);
@@ -292,7 +292,7 @@ fn an_answer_that_does_not_fit_names_the_place() {
 
 #[test]
 fn a_broken_answer_is_no_success_of_a_tool_without_an_answer() {
-    let calling = "calling the tool forget of the helper_program port: ";
+    let calling = "calling the tool forget of DIR/helper: ";
     let bare = |result: &str| format!(r#"printf '{{"jsonrpc":"2.0","id":%s{result}}}\n' "$id""#);
     for (name, result, wanted) in [
         ("no-result", "", "DIR/helper answered tools/call with null, and an object is right"),
@@ -322,7 +322,7 @@ fn a_refusal_has_a_limit_and_a_list_with_a_next_page_proves_nothing() {
 #[test]
 fn an_output_that_is_too_large_is_refused() {
     let helper = Helper::that_runs("large", "exec head -c 20000000 /dev/zero");
-    let wanted = "calling the tool lint of the helper_program port: the output of DIR/helper is larger than 10000000 bytes";
+    let wanted = "calling the tool lint of DIR/helper: the output of DIR/helper is larger than 10000000 bytes";
     refuses!(helper, helper.lint(), WrongAnswer, wanted);
     helper.has_stopped("process");
 }
@@ -362,7 +362,7 @@ fn a_program_that_ends_leaves_no_child() {
 fn a_program_that_never_answers_is_stopped_after_the_limit() {
     let helper = Helper::that_runs("slow", "sleep 100 & echo $! > child; wait");
     let start = Instant::now();
-    let wanted = "calling the tool lint of the helper_program port: DIR/helper gave no answer within 25 seconds";
+    let wanted = "calling the tool lint of DIR/helper: DIR/helper gave no answer within 25 seconds";
     refuses!(helper, helper.lint(), TooSlow, wanted);
     assert!((25..29).contains(&start.elapsed().as_secs()), "{:?}", start.elapsed());
     helper.has_stopped("process");

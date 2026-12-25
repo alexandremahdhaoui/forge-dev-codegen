@@ -40,7 +40,7 @@ func refuseAMissingProgram(program, directories string) error {
 			return nil
 		}
 
-		return fmt.Errorf("%s is no file that you may start", texts.Quoted(program))
+		return fmt.Errorf("cannot run %s: file not found or not executable", texts.Quoted(program))
 	}
 
 	for _, directory := range filepath.SplitList(cmp.Or(directories, os.Getenv("PATH"), defaultDirectories)) {
@@ -49,7 +49,7 @@ func refuseAMissingProgram(program, directories string) error {
 		}
 	}
 
-	return fmt.Errorf("%s is no program in the directories of PATH", texts.Quoted(program))
+	return fmt.Errorf("cannot run %s: program not found in PATH", texts.Quoted(program))
 }
 
 func directoriesOf(environment []runtypes.Variable) string {

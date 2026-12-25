@@ -70,7 +70,7 @@ func TestTheDemoDeskChangesFilesOnlyAfterAYes(t *testing.T) {
 			words:  "open a --force",
 			stdout: "start cat -n notes/a.txt, with the variables DESK_NOTE\n     1\twritten: " + fixedTime,
 		},
-		{words: "open a --force --editor-program=missing-program", stderr: "desk: Nothing changed: refusing the changes: missing-program is no program in the directories of PATH\n", code: 1},
+		{words: "open a --force --editor-program=missing-program", stderr: "desk: Nothing changed: refusing the changes: cannot run missing-program: program not found in PATH\n", code: 1},
 		{words: "write ../a --force --text=b --pin=" + secretPin, stderr: `"../a.txt" does not name a file below HOME/notes`, code: 1},
 		{words: "--force write a", stderr: "desk: --force is a flag of the command write, so put it after write\n", code: 2},
 		{words: "wave", stderr: "desk: an unknown command is hidden, because the program reads a secret, --help lists the commands\n", code: 2},

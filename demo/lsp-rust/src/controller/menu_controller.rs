@@ -18,6 +18,7 @@ use crate::types::finding::Finding;
 use crate::types::guest::Guest;
 use crate::types::name::Name;
 use crate::types::run::ReadFile;
+use crate::types::severity::Severity;
 use crate::types::target::Target;
 
 const GUESTS: &str = "guests.txt";
@@ -27,7 +28,11 @@ impl MenuMethods for MenuControllerImpl {
         Ok(input.path.ends_with(".copy"))
     }
 
-    fn warn_in_copy(&self, _: &MenuPorts, input: Document) -> Result<Vec<Finding>, ControllerError> {
+    fn warn_in_copy(
+        &self,
+        _: &MenuPorts,
+        input: Document,
+    ) -> Result<Vec<Finding>, ControllerError> {
         Ok(vec![Finding {
             path: input.path,
             line: 1,
@@ -35,6 +40,7 @@ impl MenuMethods for MenuControllerImpl {
             end_column: 1,
             rule: "copy".to_string(),
             message: "this file is a copy, change menu.yaml".to_string(),
+            severity: Severity::Warning,
         }])
     }
 
@@ -47,15 +53,34 @@ impl MenuMethods for MenuControllerImpl {
         })
     }
 
-    fn check_prices(&self, _: &MenuPorts, input: Document) -> Result<Vec<Finding>, ControllerError> {
-        Ok(places_of("caviar", &input.text)
-            .map(|(line, column)| Finding {
+    fn check_prices(
+        &self,
+        _: &MenuPorts,
+        input: Document,
+    ) -> Result<Vec<Finding>, ControllerError> {
+        let prices = [
+            ("caviar", Severity::Error, "caviar has no price"),
+            ("truffle", Severity::Warning, "truffle is out of season"),
+            (
+                "lobster",
+                Severity::Info,
+                "the price of lobster changes every day",
+            ),
+        ];
+
+        Ok(prices
+            .into_iter()
+            .flat_map(|(dish, severity, message)| {
+                places_of(dish, &input.text).map(move |place| (dish, severity, message, place))
+            })
+            .map(|(dish, severity, message, (line, column))| Finding {
                 path: input.path.clone(),
                 line,
                 column,
-                end_column: column + 6,
+                end_column: column + length_of(dish),
                 rule: "price".to_string(),
-                message: "caviar has no price".to_string(),
+                message: message.to_string(),
+                severity,
             })
             .collect())
     }

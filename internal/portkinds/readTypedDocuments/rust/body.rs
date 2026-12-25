@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rust_lsp_common::controller::{LanguageController, LanguageControllerImpl};
-use rust_lsp_common::port::{DocumentError, Documents, ProjectFiles, ProjectFilesError};
+use rust_lsp_common::port::{DocumentError, Documents, FoundFiles, ProjectFiles, ProjectFilesError};
 use rust_lsp_common::types::document::{DescribedBy, Document, FileKind, Finding, Place as Position};
 use rust_lsp_common::types::schema::OpenApi;
 use rust_lsp_common::util::{openapi, yaml};
@@ -30,8 +30,8 @@ impl Documents for Described {
 }
 
 impl ProjectFiles for Saved {
-    fn files(&self, _root: &str, _patterns: &[&str]) -> Result<Vec<Document>, ProjectFilesError> {
-        Ok(self.0.clone())
+    fn files(&self, _root: &str, _patterns: &[&str]) -> Result<FoundFiles, ProjectFilesError> {
+        Ok(self.0.clone().into())
     }
 }
 
