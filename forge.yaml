@@ -536,7 +536,7 @@ build:
         - -C
         - demo/desk
         - run
-        - github.com/vektra/mockery/v3@v3.7.3
+        - github.com/vektra/mockery/v3@v3.9.2
       env:
         GOWORK: "off"
 
