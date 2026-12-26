@@ -74,7 +74,7 @@ type definitions []definition
 func OwnKinds(root string, declared []reconcilers.Reconciler) ([]OwnKind, error) {
 	all, err := definitionsOf(root)
 	if err != nil {
-		return nil, err
+		return nil, refusal.InAnotherFile(err)
 	}
 
 	kinds, mistakes := make([]OwnKind, 0, len(declared)), []error{}
