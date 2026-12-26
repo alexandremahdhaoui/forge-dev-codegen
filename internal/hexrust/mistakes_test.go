@@ -124,7 +124,7 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"a server without an address":         {linesFile, "provides drivers 0 config addr", "", `wiring driver "lines": it listens on TCP and its config has no field addr, a chart reads the port from that address`},
 		"a driver without a call":             {linesFile, calls, "[]", `driver "lines" in cell "lines" calls no method of a controller`},
 		"a call of an unknown controller":     {linesFile, calls + " 0", "Friends.accept", "controllers.yaml has no controller Friends, the controllers are Friend, Note"},
-		"a call of an unknown method":         {linesFile, calls + " 0", "Friend.agree", "controller Friend has no method agree, the methods are accept, dropOldRequests, list, watch"},
+		"a call of an unknown method":         {linesFile, calls + " 0", "Friend.agree", "controller Friend has no method agree, the methods are accept, dropOldRequests, forget, list, watch"},
 		"a server that changes files":         {linesFile, calls + " 5", "Note.write", `wiring driver "lines": it calls Note.write, which changes something, and only a command can show the changes and ask`},
 		"two adapters with one name":          {clientFile, adapter + " name", "chat_sqlite", `"identity_client" and "controllers.yaml" both provide the adapter "chat_sqlite", rename one of them`},
 		"two owners of one key":               {clientFile, adapter, "name: driver\ntype: IdentityWordClient\nmodule: adapter::identity_client\nimplements: IdentityClient\nconfig:\n  lines:\n    type: string\n    required: true\n  time_limit:\n    type: duration\n    wiring: timeLimit", `both spell the config key "driver_lines", rename one so each key has one owner`},

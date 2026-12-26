@@ -35,6 +35,8 @@ import (
 	"time"
 
 	"google.golang.org/protobuf/encoding/protowire"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
 const (
@@ -597,8 +599,29 @@ func aWrongSettingIsRefused(t *testing.T, program string) {
 	failsAt(t, program, "requests", "http://collector", "0", "the time limit of the collector is not above 0")
 }
 
+func onlyTheTimeLimitEndsACall(t *testing.T, program string) {
+	const longerThanEachHiddenLimit = 10 * time.Minute
+
+	silent := programtest.SilentServer(t)
+	command := exec.Command(program, "requests", "http://"+silent, strconv.FormatInt(longerThanEachHiddenLimit.Milliseconds(), 10))
+
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() {
+		_ = command.Process.Kill()
+		_ = command.Wait()
+	}()
+
+	if limit := programtest.LimitOfTheConnection(t, command.Process.Pid, silent); limit != programtest.NoLimit && limit < longerThanEachHiddenLimit {
+		t.Errorf("the connection ends after %s with a timeLimit of %s", limit, longerThanEachHiddenLimit)
+	}
+}
+
 func checksOfTheCollector() map[string]func(*testing.T, string) {
 	return map[string]func(*testing.T, string){
+		"only the time limit ends a call":            onlyTheTimeLimitEndsACall,
 		"the spans reach the collector":              theSpansReachTheCollector,
 		"the metrics reach the collector":            theMetricsReachTheCollector,
 		"a counter reaches the collector":            aCounterReachesTheCollector,

@@ -181,7 +181,10 @@ fn read_value<W: serde::de::DeserializeOwned>(value: serde_json::Value, shape: &
     serde_json::from_value(value).map_err(|_| "validating \"body\": the value does not fit its schema".to_string())
 }
 
+const LONGEST_TEXT: usize = 2_097_152;
+
 fn read_body<W: serde::de::DeserializeOwned>(
+    operation: &str,
     body: Result<Json<serde_json::Value>, JsonRejection>,
     shape: &Shape,
 ) -> Result<W, Rejection> {
@@ -192,6 +195,8 @@ fn read_body<W: serde::de::DeserializeOwned>(
             }
             JsonRejection::JsonSyntaxError(_) => (StatusCode::BAD_REQUEST, "requestNotValid", "the text is no JSON"),
             other if other.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                eprintln!("refusing {operation}: the text is longer than the limit of {LONGEST_TEXT} bytes");
+
                 (StatusCode::PAYLOAD_TOO_LARGE, "bodyTooLarge", "the text cannot be read")
             }
             _ => (StatusCode::BAD_REQUEST, "requestNotValid", "the text cannot be read"),
@@ -241,8 +246,51 @@ pub enum HttpDriverError {
 
 const LONGEST_QUEUE_OF_CONNECTIONS: u32 = 65_535;
 
+type Running = Arc<std::sync::Mutex<Vec<&'static str>>>;
+
+struct RunningRequest {
+    operation: &'static str,
+    running: Running,
+}
+
+impl RunningRequest {
+    fn new(operation: &'static str, running: &Running) -> Self {
+        running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(operation);
+
+        Self {
+            operation,
+            running: running.clone(),
+        }
+    }
+}
+
+impl Drop for RunningRequest {
+    fn drop(&mut self) {
+        let mut running = self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        if let Some(at) = running.iter().rposition(|operation| *operation == self.operation) {
+            running.swap_remove(at);
+        }
+    }
+}
+
+const OPERATIONS: [&str; 1] = [
+    "createMemo",
+];
+
+struct Started<const AT: usize>(RunningRequest);
+
+impl<const AT: usize> axum::extract::FromRequestParts<HttpState> for Started<AT> {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(_: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
+        Ok(Self(RunningRequest::new(OPERATIONS[AT], &state.running)))
+    }
+}
+
 #[derive(Clone)]
 struct HttpState {
+    running: Running,
     open_requests: u32,
     free: Arc<tokio::sync::Semaphore>,
     memo_controller: Arc<dyn MemoController>,
@@ -359,6 +407,7 @@ impl HttpDriver {
     pub fn new(config: HttpDriverConfig, memo_controller: Arc<dyn MemoController>) -> Self {
         Self {
             state: HttpState {
+                running: Running::default(),
                 open_requests: config.open_requests,
                 free: Arc::new(tokio::sync::Semaphore::new(config.open_requests as usize)),
                 memo_controller,
@@ -375,6 +424,10 @@ impl HttpDriver {
         self.stop = Some(stop);
     }
 
+    pub fn list_running_in(&mut self, running: Arc<std::sync::Mutex<Vec<&'static str>>>) {
+        self.state.running = running;
+    }
+
     pub fn trace_with(&mut self, random_number: fn() -> u64) {
         self.random_number = Some(random_number);
     }
@@ -388,6 +441,7 @@ impl HttpDriver {
             .route("/memos", routing::post(create_memo))
             .fallback(path_not_found)
             .method_not_allowed_fallback(method_not_allowed)
+            .layer(axum::extract::DefaultBodyLimit::max(LONGEST_TEXT))
             .with_state(self.state.clone())
     }
 
@@ -489,10 +543,10 @@ impl HttpDriver {
     }
 }
 
-async fn create_memo(State(state): State<HttpState>, connection: zz_generated_connection::OfTheRequest, RequestText(body): RequestText) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
+async fn create_memo(Started(running): Started<0>, State(state): State<HttpState>, connection: zz_generated_connection::OfTheRequest, RequestText(body): RequestText) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
     let _connection = zz_generated_connection::keep_open(connection);
-    let _open = state.open("createMemo")?;
-    let body: MemoWire = read_body(body, &Shape::Object(&MEMO_BODY))?;
+    let _open = state.open(running.operation)?;
+    let body: MemoWire = read_body(running.operation, body, &Shape::Object(&MEMO_BODY))?;
     let input = crate::types::memo::Memo { id: body.id, text: body.text };
     let answer = tokio::task::block_in_place(|| state.memo_controller.create(input)).map_err(rejection_of)?;
 

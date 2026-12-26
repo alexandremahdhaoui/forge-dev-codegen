@@ -509,7 +509,15 @@ func (k Kind) checkAdapter(name string, adapter Adapter) error {
 			return fmt.Errorf("config %q: it carries no description", setting)
 		}
 
-		if field.Required == (field.Default != nil) {
+		limit := cellmanifest.TimeLimit(name)
+		limit.Description = field.Description
+
+		isTimeLimit := setting == cellmanifest.TimeLimitField && field == limit
+		if field.Wiring != "" && !isTimeLimit {
+			return fmt.Errorf("config %q: only the config %s has the key wiring, with wiring: %s and type: %s and without default and required", setting, cellmanifest.TimeLimitField, limit.Wiring, limit.Type)
+		}
+
+		if !isTimeLimit && field.Required == (field.Default != nil) {
 			return fmt.Errorf("config %q: it is required or it carries a default, exactly one of them", setting)
 		}
 
@@ -555,7 +563,7 @@ func (k Kind) checkCase(c Case) error {
 
 	required := map[string]bool{}
 	for name, field := range adapter.Config {
-		required[name] = field.Required
+		required[name] = field.Default == nil
 	}
 
 	for name, setting := range k.Settings {

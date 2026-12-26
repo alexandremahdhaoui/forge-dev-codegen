@@ -123,7 +123,7 @@ func (v *shapes) needBody(name string, fieldsByType map[string][]restapi.Field) 
 }
 
 func readsBody(name string) string {
-	return fmt.Sprintf("let body: %s = read_body(body, &Shape::Object(&%s))?;", restapi.WireName(name), shapeConst(name))
+	return fmt.Sprintf("let body: %s = read_body(running.operation, body, &Shape::Object(&%s))?;", restapi.WireName(name), shapeConst(name))
 }
 
 const bodyTemplate = `
@@ -251,7 +251,10 @@ fn check_parameter(name: &str, value: impl Into<serde_json::Value>, shape: &Shap
 {{ end -}}
 
 {{- define "read_body" }}
+const LONGEST_TEXT: usize = 2_097_152;
+
 fn read_body<W: serde::de::DeserializeOwned>(
+    operation: &str,
     body: Result<Json<serde_json::Value>, JsonRejection>,
     shape: &Shape,
 ) -> Result<W, Rejection> {
@@ -262,6 +265,8 @@ fn read_body<W: serde::de::DeserializeOwned>(
             }
             JsonRejection::JsonSyntaxError(_) => ({{ ofTheServer "requestNotValid" }}, "the text is no JSON"),
             other if other.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                eprintln!("refusing {operation}: the text is longer than the limit of {LONGEST_TEXT} bytes");
+
                 ({{ ofTheServer "bodyTooLarge" }}, "the text cannot be read")
             }
             _ => ({{ ofTheServer "requestNotValid" }}, "the text cannot be read"),

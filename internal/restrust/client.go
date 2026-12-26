@@ -460,12 +460,25 @@ pub struct {{ .Struct }} {
 {{- end }}
 }
 
+#[allow(dead_code)]
+trait SystemWithoutTcpUserTimeout {
+    fn tcp_user_timeout(self, time_limit: std::time::Duration) -> Self;
+}
+
+impl SystemWithoutTcpUserTimeout for reqwest::ClientBuilder {
+    fn tcp_user_timeout(self, _: std::time::Duration) -> Self {
+        self
+    }
+}
+
 impl {{ .Struct }} {
     pub fn new(config: {{ .Struct }}Config{{ if .Auth }}, token_source: Arc<dyn TokenSource>{{ end }}) -> Self {
+        let client = reqwest::Client::builder().tcp_user_timeout(config.time_limit).build();
+
         Self {
             base_url: config.base_url.trim_end_matches('/').to_string(),
             time_limit: config.time_limit,
-            client: reqwest::Client::new(),
+            client: client.expect("the settings of the client are valid"),
 {{- if .Auth }}
             token_source,
 {{- end }}

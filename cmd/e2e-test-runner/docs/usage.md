@@ -136,7 +136,7 @@ engines:
   - alias: notes-server
     type: testenv
     testenv:
-      - engine: forge://github.com/alexandremahdhaoui/forge-dev-codegen/cmd/testenv-stack
+      - engine: forge://testenv-stack
         spec:
           services:
             - name: notes

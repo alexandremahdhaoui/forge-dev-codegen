@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -93,8 +94,14 @@ func NewCollector(ctx context.Context, config CollectorConfig) (Observability, e
 		return nil, errors.New("the time limit of the collector is not above 0")
 	}
 
+	withoutLimitsOfItsOwn := &net.Dialer{KeepAlive: -1}
+
 	client := &http.Client{
-		Transport:     onlySuccess{&http.Transport{IdleConnTimeout: longestIdleConnection}},
+		Transport: onlySuccess{&http.Transport{
+			DialContext:       withoutLimitsOfItsOwn.DialContext,
+			ForceAttemptHTTP2: true,
+			IdleConnTimeout:   longestIdleConnection,
+		}},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Timeout:       config.TimeLimit,
 	}

@@ -135,7 +135,7 @@ names:
 | `loginRefused` | 401 | the ticket is not valid |
 | `pathNotFound` | 404 | no operation has the path of the request |
 | `methodNotAllowed` | 405 | no operation of the path has the method of the request |
-| `bodyTooLarge` | 413 | the body is larger than 2 megabytes |
+| `bodyTooLarge` | 413 | the body is larger than 2097152 bytes |
 | `contentTypeNotJson` | 415 | the content type is not `application/json` |
 | `internalError` | 500 | an adapter failed |
 | `unavailable` | 503 | the database is busy for more than 5 seconds, the adapter `jwks` cannot load the keys of the login server, or the server works on `openRequests` requests already |
@@ -192,8 +192,8 @@ stands for an entry of an object with free names.
 
 A text that is no JSON answers 400 and the type `requestNotValid`. A request
 without the content type `application/json` answers 415 and the type
-`contentTypeNotJson`. A body above 2 megabytes answers 413 and the type
-`bodyTooLarge`.
+`contentTypeNotJson`. A body above 2097152 bytes answers 413 and the type
+`bodyTooLarge`, and the server logs one line with the operation and this limit.
 
 ## Bounds
 
@@ -376,7 +376,9 @@ with 401, 404, 405, 413, 415 or 503. This answer has the header `Connection: clo
 The server closes its writing side after the answer. It throws away at most 262144
 bytes of the unread text and closes the connection completely after at most 500
 milliseconds. Without this wait, a client that still sends its text can lose the
-answer. A Go server uses the same two numbers.
+answer. A Go server uses the same two numbers. A request with a text for an operation
+without a request body also gets `Connection: close`, because no method reads the
+text.
 
 The server does not close a connection on which a client sends nothing. When such
 connections use up the limit of open files, the server accepts no new connection,

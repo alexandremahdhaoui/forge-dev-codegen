@@ -110,7 +110,7 @@ async fn a_text_reaches_the_controller_only_when_its_pattern_matches() {
 
         let message = answer["message"].as_str().unwrap();
 
-        assert_eq!(status, 400,"{property} {text:?} answered {answer}");
+        assert_eq!(status, 400, "{property} {text:?} answered {answer}");
         assert_eq!((&answer["type"], &answer["status"]), (&json!("requestNotValid"), &json!(400)));
         assert!(message.starts_with(&format!("validating {property:?}: the value does not match the pattern ")), "{message}");
         assert!(text.trim().is_empty() || !message.contains(text), "{message}");
@@ -139,7 +139,7 @@ async fn a_text_inside_an_object_or_a_list_is_checked_and_named_by_its_place() {
         match refused {
             None => assert_eq!((status, &answer), (200, &body)),
             Some(place) => {
-                assert_eq!(status, 400,"{body} answered {answer}");
+                assert_eq!(status, 400, "{body} answered {answer}");
                 assert!(
                     answer["message"].as_str().unwrap().starts_with(&format!("validating {place:?}: ")),
                     "{answer}"
@@ -176,7 +176,7 @@ async fn a_path_value_and_a_query_value_are_checked_like_a_property() {
         match refused {
             None => assert_eq!(status, 200, "{answer}"),
             Some(name) => {
-                assert_eq!(status, 400,"{tag} {query:?} answered {answer}");
+                assert_eq!(status, 400, "{tag} {query:?} answered {answer}");
                 assert!(
                     answer["message"].as_str().unwrap().starts_with(&format!("validating {name:?}: the value ")),
                     "{answer}"
@@ -229,7 +229,7 @@ async fn a_required_property_that_may_be_null_is_refused_by_name_when_it_is_miss
 
     let (status, answer) = echo(&serve(Arc::default()).await, &body).await;
 
-    assert_eq!(status, 400,"{answer}");
+    assert_eq!(status, 400, "{answer}");
     assert_eq!(
         answer,
         json!({ "type": "requestNotValid", "status": 400, "message": "validating \"pinned\": the property is required" })
@@ -312,7 +312,7 @@ async fn a_value_that_may_be_null_is_checked_as_the_client_sent_it() {
     for (property, value) in [("pinned", "x"), ("mood", "wild"), ("mood", " calm "), ("remark", "x")] {
         let (status, answer) = echo(&url, &slip(&[(property, json!(value))])).await;
 
-        assert_eq!(status, 400,"{property} {value:?} answered {answer}");
+        assert_eq!(status, 400, "{property} {value:?} answered {answer}");
         assert!(answer["message"].as_str().unwrap().contains(property), "{answer}");
     }
 }

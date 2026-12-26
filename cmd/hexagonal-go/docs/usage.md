@@ -166,7 +166,9 @@ drivers:
 Each server prints `LISTENING PORT` after it opened its address. After SIGTERM or
 Ctrl-C the server accepts no new request and finishes the open requests. After 5
 seconds the server closes every connection that is still open, for example an
-event stream.
+event stream. The server logs one line for each request and each event stream that
+still runs at this moment. The line contains the operation and the limit of 5
+seconds.
 
 A program with a server answers health checks over HTTP on the setting
 `healthAddr`:
@@ -216,7 +218,8 @@ Google account. The guide of `hexagonal-rust` describes the kind and its adapter
 error type, and `Refusal` holds the reason when the token is not valid. `Cause` is
 set when the check itself failed. When the keys of the login server cannot be
 loaded, a REST server answers 503 with the text `the login server is not available,
-try again`.
+try again`. The adapter `jwks` needs `timeLimit` below its port in `wiring.yaml`, as in
+Rust.
 
 Go and Rust accept and reject the same tokens, except for these unusual ones. Only
 the owner of the signing key can create such a token:
