@@ -118,6 +118,34 @@ func compareTheLogOfAStop(t *testing.T, inGo, inRust *program) {
 	}
 }
 
+func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const (
+		answer = `503 "{\"type\":\"unavailable\",\"message\":\"the login server is not available, try again\"}"`
+		line   = "calling the login server of GoogleVerifier: no answer came within the timeLimit of 500ms\n"
+		zero   = "players: reading the parameter google_verifier_jwks_time_limit: the time is not above 0\n"
+	)
+
+	for _, p := range []*program{inGo, inRust} {
+		login := startWithABlockedLogin(t, p, "--google-verifier-jwks-time-limit=500ms")
+		if got := <-login.answer; !strings.HasPrefix(got, answer) {
+			t.Errorf("%s answers a login with %s, want %s", p.language, got, answer)
+		}
+
+		if printed := string(must(os.ReadFile(p.stderr))); strings.Count(printed, line) != 1 {
+			t.Errorf("%s prints not exactly one line %q\n%s", p.language, line, printed)
+		}
+
+		command := exec.Command(p.bin, settings("--google-verifier-jwks-time-limit=0s", "--health-addr="+programtest.FreeAddress(t))...)
+		command.Env = []string{"HOME=" + t.TempDir()}
+
+		if printed, err := command.CombinedOutput(); err == nil || string(printed) != zero {
+			t.Errorf("%s with a time limit of 0 ends with %v and prints %q, want %q", p.language, err, printed, zero)
+		}
+	}
+}
+
 func answersOfAFullServer(t *testing.T, p *program) map[string]string {
 	t.Helper()
 

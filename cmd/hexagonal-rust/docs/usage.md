@@ -557,6 +557,20 @@ server answers 503 and never 401, because 401 tells a client that its token is
 wrong. The program prints the cause and the name of the setting to stderr. The
 address itself is never printed, because it can contain a password.
 
+A port with the adapter `jwks` needs `timeLimit` in `wiring.yaml`. It is the longest
+time of one load of the keys:
+
+```yaml
+binary: notes
+ports:
+  GoogleVerifier:
+    timeLimit: 10s
+```
+
+There is no default. An operator changes the value with
+`--google-verifier-jwks-time-limit`. When a load takes longer, the program logs one
+line with the name of the port and the limit.
+
 A key of the configuration is required only while the wiring picks its adapter.
 An adapter may need crates, and the generator refuses a missing crate by name.
 

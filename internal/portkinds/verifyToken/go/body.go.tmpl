@@ -60,8 +60,10 @@ import (
 	"io"
 	"math"
 	"math/big"
+	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -73,7 +75,6 @@ import (
 )
 
 const (
-	longestFetch        = 10 * time.Second
 	longestKeySet       = 10 << 20
 	longestMaxAge       = 365 * 24 * 60 * 60
 	pauseBetweenFetches = 60 * time.Second
@@ -102,8 +103,9 @@ var (
 )
 
 type JwksConfig struct {
-	Audience string
-	Url      string
+	Audience  string
+	Url       string
+	TimeLimit time.Duration
 }
 
 type webKey struct {
@@ -130,7 +132,7 @@ type jwks struct {
 }
 
 func NewJwks(_ context.Context, config JwksConfig) ({{ .Port.Name }}, error) {
-	return &jwks{config: config, client: &http.Client{Timeout: longestFetch}}, nil
+	return &jwks{config: config, client: &http.Client{Timeout: config.TimeLimit}}, nil
 }
 
 type outage struct{ cause error }
@@ -331,6 +333,11 @@ func (p *jwks) key(ctx context.Context, kid string) (webKey, error) {
 		keys, lifetime, err := p.fetch(context.WithoutCancel(ctx))
 		p.keys, p.failure = keys, err
 		p.nextFetch = time.Now().Add(max(lifetime, pauseBetweenFetches))
+
+		var ended net.Error
+		if errors.As(err, &ended) && ended.Timeout() {
+			_, _ = fmt.Fprintln(os.Stderr, "calling the login server of {{ .Port.Name }}: no answer came within the timeLimit of "+shown(p.config.TimeLimit))
+		}
 	}
 
 	if p.failure != nil {
@@ -343,6 +350,14 @@ func (p *jwks) key(ctx context.Context, kid string) (webKey, error) {
 	}
 
 	return key, nil
+}
+
+func shown(limit time.Duration) string {
+	if limit < time.Second {
+		return limit.String()
+	}
+
+	return strconv.FormatFloat(limit.Seconds(), 'f', -1, 64) + "s"
 }
 
 func withoutAddress(err error) error {
