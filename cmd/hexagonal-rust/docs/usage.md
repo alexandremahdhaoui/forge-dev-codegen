@@ -268,6 +268,10 @@ only the first file has the new rows. A second try after `the database is busy,
 try again` then writes the rows of the first file again, so such a method must
 give the same result when it runs twice.
 
+The events of a database arrive in the order in which its rows were saved. The
+next method therefore waits until the events of the method before it are in the
+queue of each subscriber. Sending an event never waits for a subscriber to read.
+
 An event that cannot be sent makes the method return an error, but the rows are
 saved. A store that a test calls outside of a controller uses one transaction for
 each call.
@@ -550,7 +554,8 @@ unknown key id. After a failed load, the adapter waits 60 seconds before the nex
 one. Until a load works again, each login fails with the text
 `the login server is not available, try again` and the kind `unavailable`. A REST
 server answers 503 and never 401, because 401 tells a client that its token is
-wrong.
+wrong. The program prints the cause and the name of the setting to stderr. The
+address itself is never printed, because it can contain a password.
 
 A key of the configuration is required only while the wiring picks its adapter.
 An adapter may need crates, and the generator refuses a missing crate by name.

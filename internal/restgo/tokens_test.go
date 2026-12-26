@@ -401,10 +401,33 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 		set.play(t, inGo, inRust, []step{{"a token when the login server is back", good, accepted}, {"an unknown key id when the login server is back", unknown, refused}})
 	})
 
-	t.Run("an address that is no URL", func(t *testing.T) {
-		startWithAddress(t, "http://reader:"+passwordOfTheKeys+"@[", inGo, inRust)
-		(&keySet{fetches: map[string]int{}}).play(t, inGo, inRust, []step{{"a token", good, failed}, {"another token", good, failed}})
-	})
+	secret := passwordOfTheKeys
+	failing := httptest.NewServer(&keySet{status: http.StatusInternalServerError, fetches: map[string]int{}})
+	t.Cleanup(failing.Close)
+
+	untrusted := httptest.NewTLSServer(failing.Config.Handler)
+	t.Cleanup(untrusted.Close)
+
+	redirecting := httptest.NewServer(http.RedirectHandler("http://reader:"+secret+"@127.0.0.1:1/keys", http.StatusFound))
+	t.Cleanup(redirecting.Close)
+
+	for name, address := range map[string]string{
+		"a secret as the name of the user":      strings.Replace(failing.URL, "://", "://"+secret+"@", 1),
+		"a certificate that nobody trusts":      strings.Replace(untrusted.URL, "://", "://reader:"+secret+"@", 1),
+		"a redirect to a server that is away":   strings.Replace(redirecting.URL, "://", "://reader:"+secret+"@", 1),
+		"an address that is no URL":             "http://reader:" + secret + "@[",
+		"an address with one slash":             "http:/reader:" + secret + "@127.0.0.1:1/keys",
+		"an address without a slash":            "http:reader:" + secret + "@127.0.0.1:1/keys",
+		"an address with three slashes":         "http:///reader:" + secret + "@127.0.0.1:1/keys",
+		"an address without a scheme":           "reader:" + secret + "@127.0.0.1:1/keys",
+		"an address with # inside the password": "http://reader:1#" + secret + "@127.0.0.1:1/keys",
+	} {
+		t.Run(name, func(t *testing.T) {
+			startWithAddress(t, address, inGo, inRust)
+			(&keySet{fetches: map[string]int{}}).play(t, inGo, inRust, []step{{"a token", good, failed}, {"another token", good, failed}})
+			printTheSetting(t, inGo, inRust)
+		})
+	}
 
 	for _, maxAge := range []string{"max-age=0", "max-age=1", "max-age=18446744073709551615", "max-age=18446744073709551616"} {
 		t.Run(maxAge, func(t *testing.T) {
@@ -462,6 +485,20 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 			set := &keySet{status: http.StatusOK, body: body}
 			startWithKeys(t, set, inGo, inRust)
 			set.play(t, inGo, inRust, []step{{"a token", good, want}, {"another token", good, want}})
+
+			if want == failed {
+				printTheSetting(t, inGo, inRust)
+			}
 		})
+	}
+}
+
+func printTheSetting(t *testing.T, programs ...*program) {
+	t.Helper()
+
+	for _, p := range programs {
+		if printed := string(must(os.ReadFile(p.stderr))); !strings.Contains(printed, "googleVerifierJwksUrl") {
+			t.Errorf("%s does not print the name of the setting: %s", p.language, printed)
+		}
 	}
 }
