@@ -116,12 +116,12 @@ type controllerPlan struct {
 }
 
 type settingsPlan struct {
-	Name               string
-	Var                string
-	Fields             []fieldPlan
-	Reads              bool
-	ReadsDocumentsOnce bool
-	Kept               bool
+	Name        string
+	Var         string
+	Fields      []fieldPlan
+	Reads       bool
+	AnswersOnce bool
+	Kept        bool
 }
 
 type driverPlan struct {
