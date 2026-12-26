@@ -57,6 +57,7 @@ pub struct PlantedController {
 type directCall struct{ owned, call string }
 
 var directCallOfKind = map[string]directCall{
+	"editFile":                {"std::process::Command::new", `std::process::Command::new("vi").status()`},
 	"gitBuildCommit":          {"std::process::Command::new", `std::process::Command::new("git").arg("commit-tree").status()`},
 	"gitBuildMerge":           {"std::process::Command::new", `std::process::Command::new("git").arg("merge-tree").status()`},
 	"gitClone":                {"std::process::Command::new", `std::process::Command::new("git").arg("clone").status()`},

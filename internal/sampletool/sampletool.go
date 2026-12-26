@@ -41,6 +41,7 @@ func Cell() portkinds.CommandCell {
 			{Name: "shellProgram", Format: cellmanifest.FormatProgram},
 		},
 		Commands: []portkinds.Command{{Name: "sample", Ports: []portkinds.CommandPort{
+			{Kind: "editFile", Settings: map[string]string{"directory": "homeDir", "program": "shellProgram"}},
 			{Kind: "readFile", Settings: home},
 			{Kind: "readFiles", Settings: home},
 			{Kind: "readTypedDocuments", Settings: map[string]string{"directory": "homeDir", "schema": Schema}},

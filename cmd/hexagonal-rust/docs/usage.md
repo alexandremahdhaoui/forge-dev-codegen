@@ -358,7 +358,7 @@ error[E0599]: no method named `put` found for struct `StayStoreReadOnly<'a>`
 | feed of a store | `subscribe` |
 | REST client | each `GET` |
 | gRPC client | each rpc with `idempotency_level = NO_SIDE_EFFECTS` |
-| `ports.reads` | each function, except the functions of `gitFetch`, `callEngineTool` and `readProgramOutput` |
+| `ports.reads` | each function, except the functions of `editFile`, `gitFetch`, `callEngineTool` and `readProgramOutput` |
 | `runConcreteFunctions` and `callTool` | none |
 
 A function of another program or of an adapter that a person writes can change
@@ -449,6 +449,11 @@ An answer is a name below `types`, a list of one or `boolean`. Only the event
 A method with `changes: true` returns a list of changes, and only a command can
 show this list and ask before anything changes. Every method needs a driver that
 calls the method.
+
+A controller explains a dangerous change with `changes.announce(TEXT)`. The
+command prints the text as an own line before the list, also with `--force` and in
+a preview. The text is no change, so a list with only such texts prints
+`Nothing to do`.
 
 Every method returns `ControllerError`. The key `errors` declares the errors that
 a controller gives, and the generator writes one function for each error, such as

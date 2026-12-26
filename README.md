@@ -215,6 +215,7 @@ refuses two ports of one command whose lines start with the same words.
 | `readFiles` | none | reads every file below a directory with its path and mode |
 | `readTypedDocuments` | none | reads every YAML file below a directory, checks each file against a schema and returns Rust structs |
 | `readProgramOutput` | none | starts a program and answers its exit code and both outputs |
+| `editFile` | none | opens one file below a directory in the editor of the user, waits for the end of the editor and returns the new text |
 | `writeFile` | `restore` | writes one file below a directory |
 | `writeManagedFile` | `restore` | writes one file, and refuses a file that somebody else wrote or edited. An edited file with a mode that allows its owner to write stays as long as the wanted content is the same. The record keeps the `owner` of the file, for example the list that contains the file |
 | `removeManagedFile` | `restore` | removes one file that the tool wrote |
@@ -235,6 +236,11 @@ start. Use this kind only for a program that changes nothing, such as
 no input. The port stops the program after 10 seconds or after 10000000
 bytes of one output, and answers an error. A child that the program moved
 to another process group, for example with `setsid`, keeps running.
+
+`editFile` starts the editor from the variable `VISUAL`, then `EDITOR`, then `vi`,
+in the same way as git. The key `program` is a shell such as `sh`, because these
+variables can contain arguments, for example `code --wait`. The editor needs the
+terminal of the user, so give the command no key `mcp`.
 
 A controller fills a list of changes. The generated run checks the whole
 list, shows it and performs it. The run writes a log to the state

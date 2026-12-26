@@ -107,6 +107,7 @@ var factsOfKinds = map[string]factsOfAPort{
 	"callEngineTool":          unknownPort,
 	"countUp":                 {},
 	"createUuid":              {},
+	"editFile":                unknownPort,
 	"gitBuildCommit":          {},
 	"gitBuildMerge":           {},
 	"gitClone":                {needsChanges: true, isOutside: true},
