@@ -1020,7 +1020,9 @@ error `failure`, except for the source of a token.
 
 A `delay` stops one thread of the server, as a slow database does. Other requests
 on that thread wait too, and a server with one processor stands still during the
-pause.
+pause. A `delay` at the method `publish` of a feed also blocks the database of the
+transaction. Another write to this database waits, and gets status 503 after 5
+seconds.
 
 A wish does not reach the program through gRPC, through UDP or
 through a driver written by hand. The layer cannot follow a controller into a

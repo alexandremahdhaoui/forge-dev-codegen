@@ -314,6 +314,11 @@ A request that arrived completely runs to its end, also when its client closes t
 connection. The server keeps the connection open until the method has ended. A
 request that arrived only in part never runs.
 
+When a client sends several requests in one write and closes the connection, the
+server runs the first request and can drop the later ones. A client that needs all
+of them must read every answer before it closes the connection. Go servers behave
+in the same way.
+
 A generated client has no time limit. When a server behind the program accepts a
 call and never answers, the method never ends. After 256 such calls the program
 answers only the health checks.

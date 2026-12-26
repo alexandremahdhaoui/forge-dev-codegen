@@ -356,7 +356,9 @@ memo show friday --memo-dir ./notes
 - A setting never reaches the input of a method. The setting `memoDir` in the
   example above belongs to the port.
 - A parameter of `cli.yaml` that no command and no default names reaches the
-  input of every command, so every input type needs a field with this name.
+  input of every command, so every input type needs a field with this name. A
+  method of a language server gets the value only when its input type has the
+  field.
 - `--help` lists the general parameters below `General options`.
 
 ### Arguments

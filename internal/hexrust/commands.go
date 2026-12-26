@@ -226,9 +226,16 @@ func planTool(p *plan, w *writer, wiring Wiring) error {
 	return nil
 }
 
-func planParameters(p *plan, tool cellmanifest.Tool) {
+func planParameters(p *plan, w *writer) error {
+	tool := w.merged.Tool.Tool
+
+	keys, err := w.keys(*p)
+	if err != nil {
+		return err
+	}
+
 	for _, name := range sortedKeys(tool.Parameters) {
-		reading, arguments := []string{}, []string{}
+		reading, arguments := w.commandsOfServersReading(name, keys), []string{}
 
 		for _, c := range tool.Commands {
 			if slices.Contains(c.Parameters, name) {
@@ -250,6 +257,8 @@ func planParameters(p *plan, tool cellmanifest.Tool) {
 			Property:   tool.Parameters[name],
 		})
 	}
+
+	return nil
 }
 
 func configOf(p plan) (configgen.Binary, error) {
@@ -379,7 +388,15 @@ func fillFromConfig(p *plan, w *writer) error {
 			p.Secrets = c.Secrets
 		}
 
-		if c.Serve || c.Server != "" {
+		if c.Serve {
+			continue
+		}
+
+		if c.Server != "" {
+			if c.Input, err = w.parametersOfServer(*c, loader.Config); err != nil {
+				return err
+			}
+
 			continue
 		}
 
@@ -401,8 +418,7 @@ func inputOf(crate string, command cellmanifest.Command, keys []configgen.Key, w
 
 	for _, key := range keys {
 		if slices.Contains(command.Input, key.Name) {
-			directory := w.merged.Tool.Tool.Parameters[key.Name]["format"] == cellmanifest.FormatDirectory
-			given = append(given, wire.Parameter{Key: key, Directory: directory})
+			given = append(given, w.parameterOf(key))
 		}
 	}
 
@@ -414,6 +430,10 @@ func inputOf(crate string, command cellmanifest.Command, keys []configgen.Key, w
 	t, _ := w.spec.Type(method.Input)
 
 	return wire.Literal(crate+"::types::"+t.Snake+"::"+t.Name, fields), nil
+}
+
+func (w *writer) parameterOf(key configgen.Key) wire.Parameter {
+	return wire.Parameter{Key: key, Directory: w.merged.Tool.Tool.Parameters[key.Name]["format"] == cellmanifest.FormatDirectory}
 }
 
 func (w *writer) keys(p plan) ([]configgen.Key, error) {

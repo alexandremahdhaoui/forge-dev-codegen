@@ -117,7 +117,29 @@ controllers:
 
 The field `severity` is optional. The type of the field is an enum with some or
 all of the words `error`, `warning` and `info`. Without the field `severity`,
-every message is an error.
+every message is an error. The generator refuses a field of such an enum with
+another name, for example `severty`.
+
+The type can have more fields for other parts of the program, for example a
+field that a command prints. The editor does not show them.
+
+A document can have more fields than `path` and `text`. Each further field takes
+the value of the general parameter with the same name in `cli.yaml`. A general
+parameter is a parameter that no command lists. The commands `lsp` and `lint`
+read the value once at the start, from the flag, the environment or the config
+file. In this example every method that takes a `Document` knows the currency:
+
+```yaml
+types:
+  Document:
+    path: string
+    text: string
+    currency: string
+```
+
+The generator refuses a further field without a general parameter. The generator
+also refuses a further field with `x-secret: true`, because a message or a log of
+the language server could show the secret.
 
 A method with `subject: true`, a method with `changes: true` and a method with
 `stream` are refused.

@@ -1,0 +1,41 @@
+types:
+  Document:
+    path: string
+    text: string
+    currency: string
+    sellers:
+      list: Seller
+  Filter:
+    apiKey:
+      type: string
+      x-secret: true
+    currency: string
+    sellers:
+      list: Seller
+  Finding:
+    path: string
+    line: integer
+    column: integer
+    endColumn: integer
+    rule: string
+    message: string
+    severity: Severity
+  Seller:
+    city: string
+    name: string
+  Severity:
+    enum:
+      - error
+      - warning
+      - info
+controllers:
+  Menu:
+    methods:
+      listSellers:
+        input: Filter
+        answer:
+          list: Seller
+      offers:
+        input: Document
+        answer:
+          list: Finding

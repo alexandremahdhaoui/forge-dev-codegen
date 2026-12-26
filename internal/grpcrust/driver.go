@@ -241,6 +241,8 @@ const METHODS_AT_THE_SAME_TIME: usize = ` + wire.MethodsAtTheSameTime + `;
 
 const OPEN_CALLS_OF_A_CONNECTION: u32 = ` + wire.MethodsAtTheSameTime + `;
 
+const LONGEST_QUEUE_OF_CONNECTIONS: u32 = ` + wire.LongestQueueOfConnections + `;
+
 #[derive(Clone)]
 struct GrpcService {
     places: Arc<tokio::sync::Semaphore>,
@@ -279,13 +281,13 @@ impl GrpcDriver {
         self.service.places = places;
     }
 
+` + wire.Listen + `
+
     pub async fn bind(&mut self) -> Result<(), GrpcDriverError> {
-        let listener = tokio::net::TcpListener::bind(&self.config.addr)
-            .await
-            .map_err(|source| GrpcDriverError::Bind {
-                address: self.config.addr.clone(),
-                source,
-            })?;
+        let listener = self.listen().await.map_err(|source| GrpcDriverError::Bind {
+            address: self.config.addr.clone(),
+            source,
+        })?;
 
         self.incoming = Some(tonic::transport::server::TcpIncoming::from(listener));
 
