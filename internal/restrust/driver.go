@@ -623,6 +623,8 @@ pub enum HttpDriverError {
 
 const METHODS_AT_THE_SAME_TIME: usize = ` + wire.MethodsAtTheSameTime + `;
 
+const LONGEST_QUEUE_OF_CONNECTIONS: u32 = ` + wire.LongestQueueOfConnections + `;
+
 #[derive(Clone)]
 struct HttpState {
     places: Arc<tokio::sync::Semaphore>,
@@ -729,13 +731,13 @@ impl HttpDriver {
             .with_state(self.state.clone())
     }
 
+` + wire.Listen + `
+
     pub async fn bind(&mut self) -> Result<(), HttpDriverError> {
-        let listener = tokio::net::TcpListener::bind(&self.config.addr)
-            .await
-            .map_err(|source| HttpDriverError::Bind {
-                address: self.config.addr.clone(),
-                source,
-            })?;
+        let listener = self.listen().await.map_err(|source| HttpDriverError::Bind {
+            address: self.config.addr.clone(),
+            source,
+        })?;
 
         self.listener = Some(listener);
 
