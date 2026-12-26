@@ -530,6 +530,8 @@ impl Listener {
             if let Err(cause) = sent {
                 eprintln!("dropping an event of {rpc} for {address}: {cause}");
             }
+
+            tokio::task::yield_now().await;
         }
     }
 }

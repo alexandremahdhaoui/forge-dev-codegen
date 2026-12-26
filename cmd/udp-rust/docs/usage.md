@@ -221,7 +221,8 @@ each event of the receiver as the request message of the rpc. The events end
 when the receiver ends, when the session ends or when the same session sends a
 second hello. A second hello calls the method again. The driver drops the
 receiver as soon as the session ends, and `send` of the controller then answers
-`false`.
+`false`. At most one old event for each event method can arrive after the answer
+to the second hello, because the driver does not interrupt a running send.
 
 The events of a session need no thread.
 

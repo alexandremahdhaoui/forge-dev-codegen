@@ -108,6 +108,7 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"a_wrong_secret_opens_no_session":                                                {"zz_generated_vectors", "Err(cause) => told.drop_from(peer, cause)", "Err(_) => send(&socket, &wire::datagram_of(&frame.session_id, frame.hash, &wire::Welcome::default()).unwrap(), peer).await"},
 		"an_event_reaches_only_its_session_at_the_latest_address_of_the_session":         {"arena", "peer.address = address;", "let _ = (peer, address);"},
 		"a_second_hello_ends_the_events_of_the_first_one":                                {"arena", newPeer, "std::mem::forget(" + newPeer + ")"},
+		"after_a_second_hello_at_most_one_event_of_the_first_one_arrives":                {"arena", "            tokio::task::yield_now().await;\n", ""},
 		"a_full_driver_refuses_a_new_session_and_still_accepts_a_known_one":              {"arena", " || peers.contains_key(session_id)", " || !peers.contains_key(session_id)"},
 		"a_controller_reads_the_session_id_and_a_method_without_an_answer_sends_nothing": {"arena", "Ok(None) => {}", "Ok(None) => send(&socket, datagram, peer).await"},
 		"a_datagram_that_breaks_the_frame_gets_no_answer":                                {"arena", "frame.version != wire::SCHEMA_VERSION", "frame.version == 0"},
