@@ -81,7 +81,7 @@ func TestAMistakeIsRefusedByName(t *testing.T) {
 		"a store with an adapter twice":         {chats + "/adapters/1", "sqlite", `store "ChatStore": it names the adapter "sqlite" twice`},
 		"a store whose key is a secret":         {passes, "row: Pass\nkey: code\nlookups: []\nadapters:\n  - memory", `store "PassStore": its key "code" is a secret, and every error of the store names the key`},
 		"a store that sorts by a secret":        {passes, "row: Pass\nkey: id\nlookups:\n  - by: []\n    answers: page\norder: code\nadapters:\n  - memory", `store "PassStore": its order "code" is a secret, and the order of digests means nothing`},
-		"a lookup by a field that is no text":   {lookup + "/by/0", "topic", `store "ChatStore": lookup 0: its by names "topic", which is optional of string and has to be string`},
+		"a lookup by a field that is no text":   {lookup + "/by/0", "topic", `store "ChatStore": lookup 0: its by names "topic", which is optional of string and has to be string or a type with enum`},
 		"a lookup with a wrong answer":          {passes + "/lookups/0/answers", "all", `lookup 0: answers is one or page`},
 		"a lookup that reads the key":           {passes + "/lookups/0/by/0", "id", `lookup 0: it reads "id", which is the key and always finds a row`},
 		"a lookup with an unknown key":          {lookup + "/order", "openedAt", `lookup 0: unknown key "order", the keys are answers, by`},

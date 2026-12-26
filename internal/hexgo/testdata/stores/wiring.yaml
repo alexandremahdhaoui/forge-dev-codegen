@@ -28,6 +28,8 @@ ports:
     default: pass_sqlite
   ProfileStore:
     default: profile_sqlite
+  RoomStore:
+    default: room_sqlite
   StayStore:
     default: stay_sqlite
   VoucherStore:
