@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
@@ -74,6 +75,47 @@ func TestLintFindsEachMistakeInTheUnsavedTextAndNeedsNoProgram(t *testing.T) {
 		if len(found) != 2 || found[0].Path != input.Path || found[0].Line != 4 || found[0].Column != 3 || found[0].EndColumn != 8 || found[0].Rule != "refused" || found[1].Line != 9 {
 			t.Errorf("%s: got %+v, want one mistake at 4:3 and one on line 9", language, found)
 		}
+	}
+}
+
+func TestASyntaxMistakeAppearsAtItsLine(t *testing.T) {
+	root := toolInRust(t)
+
+	for name, tc := range map[string]struct {
+		text string
+		line int
+	}{
+		"a line that is not complete": {"a_case:\n  run:\n    - menus\nx: [\n", 4},
+		"a tab in the indentation":    {"a_case:\n  run:\n\t- menus\n", 3},
+		"a key that appears twice":    {"a_case:\n  run:\n    - menus\n  stdin: a\n  stdin: b\n", 5},
+	} {
+		found := lintedBy(t, questionAbout(t, root, tc.text))
+		if len(found) != 1 || found[0].Line != tc.line {
+			t.Errorf("%s: got %+v, want one mistake on line %d", name, found, tc.line)
+		}
+	}
+}
+
+func TestASyntaxMistakeOfAnotherFileStandsOnTheFirstLineOfTheCases(t *testing.T) {
+	root := toolInRust(t)
+	programtest.Change(t, root, "src/driver/cli/cli.yaml", "commands:", "x: [\ncommands:")
+
+	input := questionAbout(t, root, programtest.Read(t, root, "e2e/cases.yaml"))
+	if found := lintedBy(t, input); len(found) != 1 || found[0].Path != input.Path || found[0].Line != 1 || !strings.Contains(found[0].Message, "cli.yaml") || !strings.Contains(found[0].Message, "line ") {
+		t.Errorf("got %+v, want one mistake of cli.yaml at %s:1:1", found, input.Path)
+	}
+}
+
+func TestASyntaxMistakeOfTheControllersAppearsInTheirFileAtItsLine(t *testing.T) {
+	root := toolInRust(t)
+	file := filepath.Join(root, "controllers.yaml")
+
+	if err := os.WriteFile(file, []byte("types: {}\nx: [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if found := lintedBy(t, questionAbout(t, root, programtest.Read(t, root, "e2e/cases.yaml"))); len(found) != 1 || found[0].Path != file || found[0].Line != 2 {
+		t.Errorf("got %+v, want one mistake at %s:2:1", found, file)
 	}
 }
 
