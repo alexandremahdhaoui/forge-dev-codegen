@@ -88,6 +88,21 @@ func TestASubscriberThatReadsLateStillGetsEveryEventInOrder(t *testing.T) {
 	}
 }
 
+func TestThePublisherWritesTheTextOfAnEventOnceForAllSubscribers(t *testing.T) {
+	allocationsWith := func(subscribers int) float64 {
+		feed := newFeed(t)
+		for range subscribers {
+			must[<-chan storestypes.Line](t)(feed.Subscribe(t.Context(), "chat-1"))
+		}
+
+		return testing.AllocsPerRun(100, func() { done(t, feed.Publish(t.Context(), "chat-1", line)) })
+	}
+
+	if one, hundred := allocationsWith(1), allocationsWith(100); hundred > 10*one {
+		t.Errorf("an event for 100 subscribers needs %v allocations, and an event for one subscriber needs %v", hundred, one)
+	}
+}
+
 func TestAnEndedSubscriptionClosesItsChannelAndNeverStopsThePublisher(t *testing.T) {
 	feed := newFeed(t)
 	ctx, end := context.WithCancel(t.Context())
