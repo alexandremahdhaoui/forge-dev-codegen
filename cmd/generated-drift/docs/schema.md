@@ -1,6 +1,6 @@
 # generated-drift Configuration
 
-Fails a repo when a build that starts with no artifact store changes a file git tracks or does not ignore.
+Fails a repo when forge build changes a file git tracks or does not ignore.
 
 > Full OpenAPI specification: [spec.openapi.yaml](../spec.openapi.yaml)
 
