@@ -129,7 +129,7 @@ func generate(opts Options) ([]File, error) {
 	case opts.Cells[0] == reconcilerCell:
 		err = w.addOperator(wiring)
 	case len(spec.Reconcilers) > 0:
-		err = refusal.In(refusal.Controllers, fmt.Errorf("reconcilers: a program has either commands or reconcilers, and layout.cells names %s", commandCell))
+		err = refusal.In(refusal.Controllers, fmt.Errorf("reconcilers: a program has either commands or reconcilers, and layout.cells names %s", commandCell), "reconcilers")
 	default:
 		err = w.addCommands(opts, wiring)
 	}
@@ -183,12 +183,12 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 
 func refuseBlocksWithoutGoCode(spec controllers.Spec) error {
 	if spec.Login != nil && slices.Contains(spec.Login.Adapters, crateports.ClientAdapterKind) {
-		return fmt.Errorf("login: the adapter client is not supported in Go programs yet, use secret")
+		return refusal.At(fmt.Errorf("login: the adapter client is not supported in Go programs yet, use secret"), "login", "adapters")
 	}
 
 	for _, c := range spec.Controllers {
 		if clients := spec.PortsOfClients(c); len(clients) > 0 {
-			return fmt.Errorf("controller %q: port %s is not declared, give the entry a kind", c.Name, clients[0])
+			return refusal.At(fmt.Errorf("controller %q: port %s is not declared, give the entry a kind", c.Name, clients[0]), "controllers", c.Name, "ports")
 		}
 	}
 

@@ -85,6 +85,18 @@ func CheckInput[I, O any, E entry](
 	CheckAgainstTheBuild(t, documents, failed, refusals(answer), want...)
 }
 
+func LinesOf[E entry](t testing.TB, document string, refusals []E) []string {
+	t.Helper()
+
+	lines := make([]string, 0, len(refusals))
+	for _, r := range refusals {
+		found := Refusal(r)
+		lines = append(lines, fmt.Sprintf("%d: %s", lineOf(t, found, document), found.Message))
+	}
+
+	return lines
+}
+
 func lineOf(t testing.TB, found Refusal, document string) int {
 	t.Helper()
 
