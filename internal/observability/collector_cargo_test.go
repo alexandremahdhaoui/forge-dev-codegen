@@ -386,6 +386,33 @@ func theStopWaitsAtMostFiveSecondsForTheMetrics(t *testing.T, program string) {
 	holds(t, out, "3 spans", "no answer came within the timeLimit of 7s")
 }
 
+func aRunningCallNeverMakesTheStopLonger(t *testing.T, program string) {
+	to := newCollectorWithoutAnswers(t)
+	out := printed(t, program, "requests and a pause", to.URL, "3000")
+
+	if count := strings.Count(out, "losing the last metrics"); count != 1 {
+		t.Errorf("the program printed %d times that the last metrics are lost\n%s", count, out)
+	}
+}
+
+func onlyTheLastCallLosesMetrics(t *testing.T, program string) {
+	to := newCollector(t, func(call int, writer http.ResponseWriter, request *http.Request) {
+		if call == 1 && request.URL.Path == pathOfMetrics {
+			time.Sleep(2 * time.Second)
+			writer.WriteHeader(http.StatusServiceUnavailable)
+		}
+	})
+
+	if out := printed(t, program, "requests and a pause", to.URL, longLimit); out != "" {
+		t.Errorf("the last call held all sums, and the program printed\n%s", out)
+	}
+
+	calls := to.received(pathOfMetrics)
+	if points := len(fieldsOf(t, calls[len(calls)-1], 1, 2, 2, 9, 1)); len(calls) != 2 || points != len(requestsOfTheProgram) {
+		t.Errorf("the metrics needed %d calls, and the last one holds %d points", len(calls), points)
+	}
+}
+
 func theVariablesOfTheLibraryChangeNothing(t *testing.T, program string) {
 	other := newCollector(t, success)
 
@@ -396,15 +423,18 @@ func theVariablesOfTheLibraryChangeNothing(t *testing.T, program string) {
 	write(t, filepath.Dir(certificate), "ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: withTLS.Certificate().Raw})))
 
 	variables := map[string]string{
-		"OTEL_BSP_EXPORT_TIMEOUT":                                  "1",
-		"OTEL_BSP_MAX_EXPORT_BATCH_SIZE":                           "1",
-		"OTEL_BSP_MAX_QUEUE_SIZE":                                  "1",
-		"OTEL_BSP_SCHEDULE_DELAY":                                  "1",
-		"OTEL_EXPORTER_OTLP_CERTIFICATE":                           certificate,
-		"OTEL_EXPORTER_OTLP_COMPRESSION":                           "gzip",
-		"OTEL_EXPORTER_OTLP_ENDPOINT":                              other.URL,
-		"OTEL_EXPORTER_OTLP_HEADERS":                               "authorization=word",
-		"OTEL_EXPORTER_OTLP_INSECURE":                              "false",
+		"ALL_PROXY":                      other.URL,
+		"HTTP_PROXY":                     other.URL,
+		"http_proxy":                     other.URL,
+		"OTEL_BSP_EXPORT_TIMEOUT":        "1",
+		"OTEL_BSP_MAX_EXPORT_BATCH_SIZE": "1",
+		"OTEL_BSP_MAX_QUEUE_SIZE":        "1",
+		"OTEL_BSP_SCHEDULE_DELAY":        "1",
+		"OTEL_EXPORTER_OTLP_CERTIFICATE": certificate,
+		"OTEL_EXPORTER_OTLP_COMPRESSION": "gzip",
+		"OTEL_EXPORTER_OTLP_ENDPOINT":    other.URL,
+		"OTEL_EXPORTER_OTLP_HEADERS":     "authorization=word",
+		"OTEL_EXPORTER_OTLP_INSECURE":    "false",
 		"OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION": "base2_exponential_bucket_histogram",
 		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT":                      other.URL,
 		"OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE":        "delta",
@@ -437,6 +467,7 @@ func theVariablesOfTheLibraryChangeNothing(t *testing.T, program string) {
 	aCounterReachesTheCollector(t, withVariables)
 	theNextCallSendsTheSumsAgain(t, withVariables)
 	everyLostSpanIsCounted(t, withVariables)
+	holds(t, printed(t, withVariables, "requests", "http://collector.invalid", longLimit), "losing the last metrics", "losing")
 
 	if calls := len(other.received(pathOfSpans)) + len(other.received(pathOfMetrics)) + len(other.received("/")); calls != 0 {
 		t.Errorf("the collector of the variables received %d calls", calls)
@@ -555,6 +586,8 @@ func checksOfTheCollector() map[string]func(*testing.T, string) {
 		"a status that is no success is printed":     aStatusThatIsNoSuccessIsPrinted,
 		"every lost span is counted":                 everyLostSpanIsCounted,
 		"the stop waits at most 5s for the metrics":  theStopWaitsAtMostFiveSecondsForTheMetrics,
+		"a running call makes no stop longer":        aRunningCallNeverMakesTheStopLonger,
+		"only the last call loses metrics":           onlyTheLastCallLosesMetrics,
 		"variables of the library change nothing":    theVariablesOfTheLibraryChangeNothing,
 		"a part that the collector refuses is shown": aPartThatTheCollectorRefusesIsPrinted,
 		"the next call sends the sums again":         theNextCallSendsTheSumsAgain,

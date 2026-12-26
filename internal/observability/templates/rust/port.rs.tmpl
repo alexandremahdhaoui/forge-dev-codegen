@@ -6,7 +6,7 @@ use crate::types::observability::{Measurement, Span};
 pub enum ObservabilityError {
     #[error("the value of {name:?} is not a finite number")]
     Value { name: &'static str },
-    #[error("calling {function:?} on the observability port")]
+    #[error("writing the observability data")]
     Call {
         function: &'static str,
         #[source]

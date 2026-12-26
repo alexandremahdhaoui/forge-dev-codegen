@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use opentelemetry::metrics::{Histogram, Meter, MeterProvider, UpDownCounter};
@@ -181,6 +181,14 @@ impl ObservabilityCollector {
             .clone()
     }
 
+    fn metrics_stop_within(&self, longest: Duration) -> bool {
+        let provider = self.provider.clone();
+        let (stopped, wait) = mpsc::channel();
+        let stop = std::thread::Builder::new().spawn(move || stopped.send(provider.shutdown()));
+
+        stop.is_ok() && matches!(wait.recv_timeout(longest), Ok(Ok(())))
+    }
+
     fn data_of(&self, span: &Span) -> Result<SpanData, ObservabilityCollectorError> {
         let trace_id = id_of("trace", &span.trace_id, span, TraceId::from_hex)?;
         let parent = span.parent_span_id.as_deref().filter(|id| !id.is_empty());
@@ -258,7 +266,7 @@ impl Observability for ObservabilityCollector {
         let started = Instant::now();
         self.metrics.stops.store(true, Ordering::Release);
 
-        if self.provider.shutdown().is_err() {
+        if !self.metrics_stop_within(self.time_limit.min(LONGEST_STOP_OF_THE_METRICS)) {
             let cause = if self.time_limit > LONGEST_STOP_OF_THE_METRICS {
                 format!(
                     "a program that stops waits at most {LONGEST_STOP_OF_THE_METRICS:?} for its last metrics"
@@ -313,6 +321,7 @@ impl PushMetricExporter for MetricExporter {
             }
         }
 
+        let is_last = self.0.stops.load(Ordering::Acquire);
         let sent = self
             .0
             .calls
@@ -328,12 +337,12 @@ impl PushMetricExporter for MetricExporter {
             });
 
         match sent {
-            Ok(()) => {}
-            Err(cause) if self.0.stops.load(Ordering::Acquire) => self.0.report_loss(&cause),
-            Err(cause) => eprintln!(
+            Err(cause) if is_last => self.0.report_loss(&cause),
+            Err(cause) if !self.0.stops.load(Ordering::Acquire) => eprintln!(
                 "sending the metrics to {:?}: {cause:?}. The next call sends their sums again",
                 self.0.calls.url
             ),
+            _ => {}
         }
 
         Ok(())
@@ -500,6 +509,7 @@ fn client_with(
         reqwest::blocking::Client::builder()
             .timeout(time_limit)
             .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
             .build()
     })
     .join()

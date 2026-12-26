@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
@@ -39,6 +40,7 @@ const (
 	spansThatMayWait    = 2048
 
 	longestStopOfTheMetrics = 5 * time.Second
+	longestIdleConnection   = 90 * time.Second
 )
 
 var bucketsOfSeconds = []float64{0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10}
@@ -89,7 +91,7 @@ func NewCollector(ctx context.Context, config CollectorConfig) (Observability, e
 	}
 
 	client := &http.Client{
-		Transport:     onlySuccess{http.DefaultTransport},
+		Transport:     onlySuccess{&http.Transport{IdleConnTimeout: longestIdleConnection}},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Timeout:       config.TimeLimit,
 	}
@@ -123,6 +125,8 @@ func NewCollector(ctx context.Context, config CollectorConfig) (Observability, e
 	if err != nil {
 		return nil, fmt.Errorf("preparing the spans for %q: %w", spans.url, err)
 	}
+
+	otel.SetErrorHandler(otel.ErrorHandlerFunc(reportUnlessTheProgramStops))
 
 	provider := sdkmetric.NewMeterProvider(
 		sdkmetric.WithExemplarFilter(exemplar.AlwaysOffFilter),
@@ -294,13 +298,14 @@ func (m *metricsToCollector) Export(ctx context.Context, all *metricdata.Resourc
 		}
 	}
 
+	isLast := m.stops.Load()
 	err := m.Exporter.Export(ctx, &metricdata.ResourceMetrics{Resource: m.program, ScopeMetrics: all.ScopeMetrics})
 
 	switch {
-	case err == nil, errors.Is(err, context.Canceled):
-	case m.stops.Load():
+	case err == nil:
+	case isLast:
 		m.reportLoss(err)
-	default:
+	case !m.stops.Load():
 		report("sending the metrics to %q: %q. The next call sends their sums again", m.url, causeOf(err, m.timeLimit))
 	}
 
@@ -404,6 +409,12 @@ func causeOf(err error, timeLimit time.Duration) string {
 	}
 
 	return err.Error()
+}
+
+func reportUnlessTheProgramStops(err error) {
+	if !errors.Is(err, context.Canceled) {
+		report("preparing the metrics and spans for the collector: %q", err)
+	}
 }
 
 func report(format string, values ...any) {

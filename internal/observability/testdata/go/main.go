@@ -209,7 +209,22 @@ func runAndClose(ctx context.Context, name, place, timeLimit string) error {
 		return err
 	}
 
-	return errors.Join(run(ctx, name, port), port.Close())
+	return errors.Join(run(ctx, name, port), closeInTime(port, timeLimit))
+}
+
+func closeInTime(port observabilityadapter.Observability, timeLimit string) error {
+	started := time.Now()
+
+	if err := port.Close(); err != nil || timeLimit == "" {
+		return err
+	}
+
+	longest, err := time.ParseDuration(timeLimit + "ms")
+	if took := time.Since(started); err == nil && took > longest+time.Second {
+		return fmt.Errorf("the stop took %s with a timeLimit of %s", took, longest)
+	}
+
+	return err
 }
 
 func run(ctx context.Context, name string, port observabilityadapter.Observability) error {

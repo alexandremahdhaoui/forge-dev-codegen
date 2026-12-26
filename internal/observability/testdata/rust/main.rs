@@ -209,12 +209,33 @@ fn open(
     )?))
 }
 
+fn close_in_time(
+    port: &Arc<dyn Observability>,
+    time_limit: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let started = Instant::now();
+    port.close()?;
+
+    if time_limit.is_empty() {
+        return Ok(());
+    }
+
+    let took = started.elapsed();
+    let longest = Duration::from_millis(time_limit.parse()?);
+    if took > longest + Duration::from_secs(1) {
+        return Err(format!("the stop took {took:?} with a timeLimit of {longest:?}").into());
+    }
+
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() {
     let arguments: Vec<String> = std::env::args().collect();
     let finished = open(&arguments[2], &arguments[3]).and_then(|port| {
         let finished = run(&arguments[1], &port);
-        port.close()?;
+
+        close_in_time(&port, &arguments[3])?;
 
         finished
     });
