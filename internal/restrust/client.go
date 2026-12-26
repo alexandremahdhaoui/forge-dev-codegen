@@ -68,6 +68,7 @@ type clientView struct {
 	Auth        bool
 	HasStream   bool
 	HasQuery    bool
+	HasSegment  bool
 	HasAnswer   bool
 	HasNoAnswer bool
 	Repeated    string
@@ -200,6 +201,7 @@ func (k *client) addOperation(v *clientView, op restapi.Operation) error {
 	k.rpcs = append(k.rpcs, cellmanifest.Rpc{Name: op.ID, Request: request, Reply: reply, Stream: op.Stream, ReadOnly: op.Method == http.MethodGet})
 	v.Types = append(v.Types, o.Request, o.Reply)
 	v.Auth, v.HasStream, v.HasQuery = v.Auth || op.Auth, v.HasStream || op.Stream, v.HasQuery || len(op.Query) > 0
+	v.HasSegment = v.HasSegment || slices.ContainsFunc(op.Params, restapi.Param.IsAText)
 	v.Operations = append(v.Operations, o)
 
 	return nil
@@ -407,7 +409,12 @@ func (k *client) files(v clientView) ([]File, cellmanifest.Manifest, error) {
 func urlOf(op restapi.Operation) string {
 	arguments := []string{"self.base_url"}
 	for _, p := range op.Params {
-		arguments = append(arguments, "request."+p.Ident)
+		argument := "request." + p.Ident
+		if p.IsAText() {
+			argument = "segment(operation, " + strconv.Quote(p.Name) + ", &" + argument + ")?"
+		}
+
+		arguments = append(arguments, argument)
 	}
 
 	url := fmt.Sprintf("format!(\"{}%s\", %s)", op.PathWith("{}"), strings.Join(arguments, ", "))
@@ -539,8 +546,20 @@ impl {{ .Struct }} {
         })
     }
 }
-{{ if .HasQuery }}
-fn encode_query(value: &str) -> String {
+{{ if .HasSegment }}
+fn segment(operation: &str, name: &str, value: &str) -> Result<String, {{ .Error }}> {
+    if matches!(value, "." | "..") {
+        return Err({{ .Error }}::Invalid {
+            operation: operation.to_string(),
+            message: format!("validating {name:?}: the value {value:?} is not allowed in a path"),
+        });
+    }
+
+    Ok(encoded(value))
+}
+{{ end -}}
+{{ if or .HasQuery .HasSegment }}
+fn encoded(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
 
     for byte in value.as_bytes() {
@@ -554,7 +573,8 @@ fn encode_query(value: &str) -> String {
 
     out
 }
-
+{{ end -}}
+{{ if .HasQuery }}
 fn with_query(url: String, pairs: Vec<(&str, String)>) -> String {
     if pairs.is_empty() {
         return url;
@@ -562,7 +582,7 @@ fn with_query(url: String, pairs: Vec<(&str, String)>) -> String {
 
     let query = pairs
         .iter()
-        .map(|(name, value)| format!("{}={}", encode_query(name), encode_query(value)))
+        .map(|(name, value)| format!("{}={}", encoded(name), encoded(value)))
         .collect::<Vec<String>>()
         .join("&");
 
