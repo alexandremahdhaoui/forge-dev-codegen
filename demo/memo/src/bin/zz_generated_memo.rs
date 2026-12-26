@@ -261,14 +261,35 @@ static PROGRAM: Program = Program {
             secret: false,
             help: "The host and port the http driver binds [env: MEMO_REST_ADDR] [default: 127.0.0.1:0]",
         },
+        Flag {
+            name: "rest-open-requests",
+            value: "INTEGER",
+            switch: false,
+            secret: false,
+            help: "Largest number of requests that the rest server works on at the same time [env: MEMO_REST_OPEN_REQUESTS] [default: 256]",
+        },
             ],
             asks: false,
         },
     ],
 };
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .max_blocking_threads(tokio::sync::Semaphore::MAX_PERMITS)
+        .build();
+
+    match runtime {
+        Ok(runtime) => runtime.block_on(run_program()),
+        Err(error) => {
+            eprintln!("memo: starting the async runtime: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+async fn run_program() {
     let called = match tool::command_line::read(&PROGRAM, std::env::args_os().skip(1).collect()) {
         Ok(called) => called,
         Err(code) => std::process::exit(code),
@@ -529,12 +550,12 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
 
     let stopped = stop_after_a_signal().context("preparing the signals that stop memo")?;
     let mut servers = tokio::task::JoinSet::new();
-    let places = Arc::new(tokio::sync::Semaphore::new(256));
 
     if config.driver_rest {
         let mut rest_driver = memo::driver::rest::HttpDriver::new(
             memo::driver::rest::HttpDriverConfig {
                 addr: config.rest_addr.clone(),
+                open_requests: u32::try_from(config.rest_open_requests).ok().filter(|limit| *limit > 0).context("reading the parameter rest_open_requests: the number is not from 1 to 4294967295")?,
             },
             memo_controller.clone(),
         );
@@ -549,7 +570,6 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
             .context("announcing the rest driver")?;
 
         rest_driver.stop_with(stopped.clone());
-        rest_driver.share_places(places.clone());
         rest_driver.trace_with(random_number);
 
         if injection.is_some() {

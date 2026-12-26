@@ -24,11 +24,11 @@ import (
 )
 
 func (w *writer) addEvents() error {
-	for _, entry := range w.mounts[rustlayers.Types] {
-		if entry.Alias == wire.ModuleOfEvents {
-			return nil
-		}
+	if w.hasEvents {
+		return nil
 	}
+
+	w.hasEvents = true
 
 	return w.render(eventsTemplate, rustlayers.Types, wire.ModuleOfEvents, "events", map[string]any{"Header": header})
 }
@@ -73,6 +73,7 @@ pub struct EventSender<T> {
 }
 
 impl<T> EventSender<T> {
+    #[must_use = "false means that nobody reads this stream anymore"]
     pub fn send(&self, event: T) -> bool {
         let is_read = self.events.as_ref().is_some_and(|events| events.send(event).is_ok());
         self.reader.wake();

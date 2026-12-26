@@ -983,7 +983,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 
 use crate::port::{{ $e.PortSnake }}::{{ "{" }}{{ $e.Port }}, {{ $e.Port }}Error{{ "}" }};
-use crate::types::event_stream::{EventSender, Events};
+use crate::types::event_stream;
 use crate::types::{{ $e.Snake }}::{{ $e.Name }};
 
 #[derive(Default)]
@@ -997,7 +997,7 @@ pub enum {{ $e.Name }}MemoryError {
     EmptyKey,
 }
 
-type Listeners = HashMap<String, Vec<EventSender<{{ $e.Name }}>>>;
+type Listeners = HashMap<String, Vec<event_stream::EventSender<{{ $e.Name }}>>>;
 
 pub struct {{ $e.MemoryStruct }} {
     listeners: Mutex<Listeners>,
@@ -1020,7 +1020,7 @@ impl {{ $e.MemoryStruct }} {
 }
 
 impl {{ $e.Port }} for {{ $e.MemoryStruct }} {
-    fn subscribe(&self, key: &str) -> Result<Events<{{ $e.Name }}>, {{ $e.Port }}Error> {
+    fn subscribe(&self, key: &str) -> Result<event_stream::Events<{{ $e.Name }}>, {{ $e.Port }}Error> {
         let refuse = |source: {{ $e.Name }}MemoryError| {{ $e.Port }}Error::Subscribe {
             key: key.to_string(),
             source: Box::new(source),
@@ -1030,7 +1030,7 @@ impl {{ $e.Port }} for {{ $e.MemoryStruct }} {
             return Err(refuse({{ $e.Name }}MemoryError::EmptyKey));
         }
 
-        let (sender, events) = Events::channel();
+        let (sender, events) = event_stream::Events::channel();
 
         self.listeners()
             .map_err(refuse)?

@@ -291,7 +291,7 @@ fn run_lint(arguments: &[String]) -> anyhow::Result<i32> {
     };
     let menu_controller: Arc<dyn MenuController + Send + Sync> =
         Arc::new(MenuControllerWithPorts::new(MenuControllerPorts {
-            reads: Arc::new(MenuReadsSystem::new(menu_settings)),
+            reads: Arc::new(MenuReadsSystem::new(menu_settings).that_answers_each_request_once()),
         }));
 
     let language_controller = Arc::new(rust_lsp_common::controller::LanguageControllerImpl::new(

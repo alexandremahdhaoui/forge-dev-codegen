@@ -48,6 +48,9 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		port     = "provides ports 0"
 		adapter  = "provides adapters 0"
 		endpoint = adapter + " config endpoint"
+
+		openRequests = "provides drivers 0 config open_requests"
+		limited      = "type: integer\nwiring: openRequests"
 	)
 
 	for name, c := range map[string]struct{ file, at, to, want string }{
@@ -56,6 +59,7 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"a setting that nobody uses":          {specFile, "settings spareDir", "type: string\nformat: directory\ndescription: Spare", `setting "spareDir": no port and no default of another setting uses it`},
 		"a port that nobody provides":         {specFile, "controllers Friend ports 5", "WorldClient", `controller "Friend": port WorldClient is not declared, and no cell of src/adapter provides it`},
 		"a type with the name of a file":      {specFile, "types Run", "a: string", "two declarations of controllers.yaml both give the file src/types/zz_generated_run.rs, rename one of them"},
+		"a type with the name of the streams": {specFile, "types EventStream", "a: string", "two declarations of controllers.yaml both give the file src/types/zz_generated_event_stream.rs, rename one of them"},
 		"a login through a missing client":    {specFile, login + " port", "WorldClient", `declaring the client adapter of TicketVerifier: port "WorldClient" is provided by no cell, the cells provide IdentityClient`},
 		"a login through a missing rpc":       {specFile, login + " rpc", "VerifyAll", `port "IdentityClient" serves no rpc "VerifyAll", it serves VerifyTicket`},
 		"an unknown request field":            {specFile, login + " request", "ticket: token", `request field "ticket" is not a field of VerifyTicketRequest, which declares token`},
@@ -81,6 +85,17 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"a client with a needless default":    {wiringFile, "ports IdentityClient default", "identity_client", `wiring port "IdentityClient": identity_client is its only adapter, so default chooses nothing, remove default`},
 		"a time limit with a hidden default":  {clientFile, adapter + " config time_limit default", "2000", `config field "time_limit" of adapter "identity_client" in cell "identity_client" has wiring: timeLimit, only the field time_limit has the key wiring, with wiring: timeLimit and type: duration and without default and required`},
 		"a time limit with another name":      {clientFile, adapter + " config time_limit", "=> deadline", `config field "deadline" of adapter "identity_client" in cell "identity_client" has wiring: timeLimit, only the field time_limit has the key wiring`},
+		"a server without openRequests":       {linesFile, openRequests, limited, `driver "lines" answers requests and has no openRequests. Add a line such as openRequests: 256 below drivers.lines.limits`},
+		"another name for openRequests":       {linesFile, "provides drivers 0 config places", limited, `config field "places" of driver "lines" in cell "lines" has wiring: openRequests, only the field open_requests has the key wiring, with wiring: openRequests and type: integer and without default and required`},
+		"openRequests with a hidden default":  {linesFile, openRequests, limited + "\ndefault: 256", `config field "open_requests" of driver "lines" in cell "lines" has wiring: openRequests, only the field open_requests`},
+		"a time limit of a server":            {linesFile, "provides drivers 0 config time_limit", "type: duration\nwiring: timeLimit", `config field "time_limit" of driver "lines" in cell "lines" has wiring: timeLimit, only the field open_requests has the key wiring`},
+		"openRequests of an adapter":          {clientFile, adapter + " config open_requests", limited, `config field "open_requests" of adapter "identity_client" in cell "identity_client" has wiring: openRequests, only the field time_limit has the key wiring`},
+		"openRequests without a use":          {wiringFile, "drivers lines limits", "openRequests: 256", `driver "lines" answers no HTTP and no gRPC requests, so openRequests limits nothing, remove openRequests`},
+		"openRequests of zero":                {wiringFile, "drivers lines limits", "openRequests: 0", `driver "lines": openRequests is 0, write a number from 1 to 4294967295 such as 256`},
+		"openRequests below zero":             {wiringFile, "drivers lines limits", "openRequests: -1", `driver "lines": openRequests is -1, write a number from 1 to 4294967295`},
+		"openRequests above every number":     {wiringFile, "drivers lines limits", "openRequests: 4294967296", `driver "lines": openRequests is 4294967296, write a number from 1 to 4294967295`},
+		"openRequests as a text":              {wiringFile, "drivers lines limits", "openRequests: \"256\"", `key "drivers.lines.limits.openRequests" holds a text, it takes a whole number`},
+		"another limit":                       {wiringFile, "drivers lines limits", "requests: 5", `unknown key "requests"`},
 		"a port that nothing consumes":        {wiringFile, "ports NobodyStore", "default: a", `wiring port "NobodyStore": no controller and no adapter consumes this port, the consumed ports are ChatEventSubscribe, `},
 		"a choice without an alternative":     {wiringFile, "ports Clock", "default: clock_system", `wiring port "Clock": clock_system is its only adapter, so the entry chooses nothing, remove the entry`},
 		"an unknown key in the wiring":        {wiringFile, "ports", "=> portz", `reading the wiring: unknown key "portz", the keys are binary, drivers, envPrefix, injectErrors and ports`},
