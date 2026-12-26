@@ -74,6 +74,8 @@ type writer struct {
 	adapters  []cellmanifest.Adapter
 	drivers   []cellmanifest.Driver
 	built     map[string]builtAdapter
+	tool      cellmanifest.Tool
+	reading   map[string]readOnlyPort
 	files     []File
 	missing   []string
 }
@@ -119,7 +121,7 @@ func generate(opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	w := &writer{srcDir: opts.SrcDir, module: module, binary: wiring.Binary, spec: spec, built: map[string]builtAdapter{}}
+	w := &writer{srcDir: opts.SrcDir, module: module, binary: wiring.Binary, spec: spec, built: map[string]builtAdapter{}, reading: map[string]readOnlyPort{}}
 
 	switch {
 	case len(opts.Cells) == 0:
@@ -152,7 +154,7 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 		return err
 	}
 
-	w.functions = functions
+	w.functions, w.tool = functions, tool
 
 	addToolPorts := func() error { return w.addToolPorts(opts.Version) }
 
@@ -273,6 +275,7 @@ func (w *writer) addKindPort(declared portkinds.Port) error {
 	}
 
 	w.ports = append(w.ports, cellmanifest.Port{Trait: declared.Name, Module: "port"})
+	w.reading[declared.Name] = readOnlyPort{Port: declared.Name, Package: adapterPackage(declared.Name)}
 
 	for _, adapter := range declared.GoAdapters() {
 		w.provide(adapterPackage(declared.Name), adapter)

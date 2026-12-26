@@ -1,0 +1,20 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"context"
+{{ range .Imports }}
+	{{ quote . }}
+{{- end }}
+)
+{{ $port := .Port }}
+type {{ $port }}ReadOnly struct{ port {{ $port }} }
+
+func New{{ $port }}ReadOnly(port {{ $port }}) {{ $port }}ReadOnly { return {{ $port }}ReadOnly{port: port} }
+{{- range .Methods }}
+
+func (r {{ $port }}ReadOnly) {{ .Signature }} {
+	return r.port.{{ .Call }}
+}
+{{- end }}

@@ -476,6 +476,43 @@ func TestACommitEndsWithABusyDatabaseWhileAnotherProgramReadsForALongTime(t *tes
 	isBusyAndUnchanged(t, hotel, func() { done(t, rows.Close()); must[sql.Result](t)(other.ExecContext(t.Context(), "ROLLBACK")) })
 }
 
+func staysOfAReader(t *testing.T, hotel hotel) ([]storestypes.Stay, error) {
+	t.Helper()
+
+	return storeadapter.InReadOnlyTransaction(func(transaction *storeadapter.Transaction) ([]storestypes.Stay, error) {
+		return hotel.stays.InTransaction(transaction).PageByRoom(t.Context(), "101", nil, nil)
+	})
+}
+
+func TestAMethodThatOnlyReadsNeverWaitsForAnotherProgramThatWrites(t *testing.T) {
+	t.Parallel()
+
+	path := freePath(t)
+	hotel := hotelInSqlite(t, path)
+	ada := must[storestypes.Stay](t)(hotel.frontDesk.Book(t.Context(), booking("ada", "101")))
+	otherProgram(t, path, "BEGIN IMMEDIATE", "DELETE FROM stay")
+
+	started := time.Now()
+
+	same(t, must[[]storestypes.Stay](t)(staysOfAReader(t, hotel)), []storestypes.Stay{ada})
+
+	if waited := time.Since(started); waited > 2*time.Second {
+		t.Errorf("the reader waits for %s", waited)
+	}
+}
+
+func TestAMethodThatOnlyReadsEndsWithABusyDatabaseDuringALongCommitOfAnotherProgram(t *testing.T) {
+	t.Parallel()
+
+	path := freePath(t)
+	hotel := hotelInSqlite(t, path)
+	otherProgram(t, path, "BEGIN EXCLUSIVE")
+
+	_, err := staysOfAReader(t, hotel)
+
+	same(t, storestypes.ErrorOf(err), &storestypes.Error{Kind: storestypes.ErrorKindUnavailable, Message: "the database is busy, try again"})
+}
+
 func TestAMethodEndsWithABusyDatabaseWhileAnotherMethodWorksForALongTime(t *testing.T) {
 	t.Parallel()
 

@@ -110,7 +110,7 @@ import (
 	"example.org/hello/internal/types/hellotypes"
 )
 
-func (c *controller) Greet(ctx context.Context, ports Ports, input hellotypes.Guest) (hellotypes.Greeting, error) {
+func (c *controller) Greet(ctx context.Context, ports ReadOnlyPorts, input hellotypes.Guest) (hellotypes.Greeting, error) {
 	start, err := ports.Clock.Now(ctx)
 	if err != nil {
 		return hellotypes.Greeting{}, err
@@ -133,6 +133,7 @@ func TestAControllerReadsTheClockAndCreatesIdsThroughGeneratedPorts(t *testing.T
 	goprogramtest.Change(t, root, "controllers.yaml", "controllers:\n", "  Instant:\n    readAt: integer\n  Span:\n    length: integer\ncontrollers:\n")
 	goprogramtest.Change(t, root, "controllers.yaml", "    ports:\n", clockAndIds)
 	goprogramtest.Change(t, root, "wiring.yaml", "binary: hello\n", "binary: hello\nports:\n  Clock:\n    default: clock_memory\n  Ids:\n    default: ids_memory\n")
+	goprogramtest.Change(t, root, "internal/driver/clidriver/cli.yaml", "readOnly: false", "readOnly: true")
 	goprogramtest.Write(t, root, "internal/controller/greetingcontroller/greeting.go", greetingWithAClock)
 	goprogramtest.Build(t, root)
 	goprogramtest.Go(t, root, "vet", "./...")

@@ -31,6 +31,22 @@ type Ports struct {
 {{- end }}
 }
 
+{{ if .HasReadOnlyMethods -}}
+type ReadOnlyPorts struct {
+{{- range .ReadOnlyPorts }}
+	{{ .Name }} {{ .Type }}
+{{- end }}
+}
+
+func (p Ports) ReadOnly() ReadOnlyPorts {
+	return ReadOnlyPorts{
+{{- range .ReadOnlyPorts }}
+		{{ .Name }}: {{ if .IsWrapped }}{{ .Package }}.New{{ .Port }}ReadOnly(p.{{ .Name }}){{ else }}p.{{ .Name }}{{ end }},
+{{- end }}
+	}
+}
+
+{{ end -}}
 var _ interface {
 {{- range .Methods }}
 	{{ .SignatureWithPorts }}
@@ -58,14 +74,14 @@ func (c *controllerWithPorts) within(transaction *storeadapter.Transaction) Port
 
 func (c *controllerWithPorts) {{ .Signature }} {
 {{- if not $hasStores }}
-	return c.controller.{{ .Name }}(ctx, Ports(c.ports){{ .Passes }})
+	return c.controller.{{ .Name }}(ctx, Ports(c.ports){{ if .IsReadOnly }}.ReadOnly(){{ end }}{{ .Passes }})
 {{- else if .Answer }}
-	return storeadapter.InTransaction(func(transaction *storeadapter.Transaction) ({{ .Answer }}, error) {
-		return c.controller.{{ .Name }}(ctx, c.within(transaction){{ .Passes }})
+	return storeadapter.In{{ if .IsReadOnly }}ReadOnly{{ end }}Transaction(func(transaction *storeadapter.Transaction) ({{ .Answer }}, error) {
+		return c.controller.{{ .Name }}(ctx, c.within(transaction){{ if .IsReadOnly }}.ReadOnly(){{ end }}{{ .Passes }})
 	})
 {{- else }}
-	_, err := storeadapter.InTransaction(func(transaction *storeadapter.Transaction) (struct{}, error) {
-		return struct{}{}, c.controller.{{ .Name }}(ctx, c.within(transaction){{ .Passes }})
+	_, err := storeadapter.In{{ if .IsReadOnly }}ReadOnly{{ end }}Transaction(func(transaction *storeadapter.Transaction) (struct{}, error) {
+		return struct{}{}, c.controller.{{ .Name }}(ctx, c.within(transaction){{ if .IsReadOnly }}.ReadOnly(){{ end }}{{ .Passes }})
 	})
 
 	return err

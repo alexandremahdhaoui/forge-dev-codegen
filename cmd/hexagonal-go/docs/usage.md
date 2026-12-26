@@ -100,6 +100,40 @@ A method with `changes: true` gets the argument `changes`. The method adds each
 change to the list, and the generated code performs the list after the answer
 of the user.
 
+### Methods that only read
+
+A command with `readOnly: true` below `mcp` in `cli.yaml` calls a method that gets
+`ReadOnlyPorts` instead of `Ports`:
+
+```go
+func (c *controller) Find(ctx context.Context, ports ReadOnlyPorts, input staytypes.Key) (staytypes.Stay, error)
+```
+
+A write in this method does not compile:
+
+```text
+ports.StayStore.Put undefined (type storeadapter.StayStoreReadOnly has no field or method Put)
+```
+
+| Port | Functions that a method with `readOnly: true` can call |
+|---|---|
+| store | `Get`, `GetBy...` and `Page...` |
+| feed of a store | `Subscribe` |
+| `ports.Reads` | each function, except the functions of `gitFetch`, `callEngineTool` and `readProgramOutput` |
+| `runConcreteFunctions` and `callTool` | none |
+| each other port with a kind, such as `readClock` | each function |
+
+A function of another program or of an adapter that a person writes can change
+something, and the generator cannot look into this code. A port without a function
+that reads is missing in `ReadOnlyPorts`.
+
+The transaction of such a method reads the saved rows while another program writes.
+The first store call waits up to 5 seconds when the other program commits at this
+moment. Methods of the same program still run one after the other.
+
+A method with `Ports` calls a reading method with
+`c.Find(ctx, ports.ReadOnly(), input)`.
+
 ## Servers
 
 A cell such as `driver/restdriver` adds the server `rest` to the program. A program

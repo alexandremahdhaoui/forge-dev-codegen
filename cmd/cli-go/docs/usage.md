@@ -89,9 +89,9 @@ value.
 | `idempotentHint` | `false` | `true` when every port writes only a complete file, so a second call changes nothing more |
 
 A command with `readOnly: true` always gives `destructiveHint: false` and
-`idempotentHint: true`. The generator sees `changes: true`, and the generator
-does not see if a method writes a row into a store or calls another server that
-changes something. The person who writes `readOnly: true` promises both.
+`idempotentHint: true`. The method of such a command gets ports that only read, so
+a write into a store does not compile. The guide of `hexagonal-go` lists the
+functions that the method can call.
 
 - The input of the tool goes through the config loader of the command, so an
   agent and a person get the same checks.
