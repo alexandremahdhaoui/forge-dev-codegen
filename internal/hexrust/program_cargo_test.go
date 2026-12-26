@@ -274,7 +274,7 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 		{"read today", "rain"},
 		{"read tomorrow", `NotFound: no note has the title "tomorrow"`},
 		{"accept wrong a", "Authentication: verifying the ticket: refused: the ticket is not valid"},
-		{"accept while-the-server-is-gone a", `Runtime: calling "verify" on the ticket_verifier port: calling "VerifyTicket on here": no answer: the connection is closed`},
+		{"accept while-the-server-is-gone a", `Runtime: calling "VerifyTicket on here": no answer: the connection is closed`},
 		{"accept ticket-of-bob bob", "Authorization: a person cannot accept a request of the same person"},
 		{"accept ticket-of-bob a", `NotFound: no chat has the reference "a"`},
 		{"drop", `Runtime: the pass store holds no row under id "old"`},

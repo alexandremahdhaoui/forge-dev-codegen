@@ -359,10 +359,8 @@ var concreteTemplates = template.Must(template.New("concrete").Parse(`
 
 #[derive(Debug, thiserror::Error)]
 pub enum {{ .Trait }}Error {
-    #[error("calling {function:?} on the {{ .Snake }} port")]
+    #[error(transparent)]
     Call {
-        function: &'static str,
-        #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
 }
@@ -399,15 +397,14 @@ const OPEN: fn({{ .Struct }}Config) -> Result<{{ .Struct }}, Cause> = open::open
 const {{ .Const }}: fn(&{{ $struct }}{{ range .Takes }}, {{ .Expr }}{{ end }}) -> Result<{{ .Answers }}, Cause> = {{ .Name }}::{{ .Name }};
 {{- end }}
 
-fn failed(function: &'static str) -> impl FnOnce(Cause) -> {{ .Trait }}Error {
-    move |source| {{ .Trait }}Error::Call {
-        function,
-        source: Box::new(source),
+fn failed(cause: Cause) -> {{ .Trait }}Error {
+    {{ .Trait }}Error::Call {
+        source: Box::new(cause),
     }
 }
 
 pub fn new(config: {{ .Struct }}Config) -> Result<impl {{ .Trait }}, {{ .Trait }}Error> {
-    OPEN(config).map_err(failed("open"))
+    OPEN(config).map_err(failed)
 }
 
 impl {{ .Trait }} for {{ .Struct }} {
@@ -415,7 +412,7 @@ impl {{ .Trait }} for {{ .Struct }} {
 {{- if $i }}
 {{ end }}
     fn {{ .Name }}(&self{{ template "parameters" .Takes }}) -> Result<{{ .Answers }}, {{ $trait }}Error> {
-        {{ .Const }}(self{{ range .Takes }}, {{ .Name }}{{ end }}).map_err(failed("{{ .Name }}"))
+        {{ .Const }}(self{{ range .Takes }}, {{ .Name }}{{ end }}).map_err(failed)
     }
 {{- end }}
 }
