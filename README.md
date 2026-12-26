@@ -193,6 +193,8 @@ takes:
     type: mode
   - name: content
     type: bytes
+  - name: owner
+    type: string
 ```
 
 `shows` holds the words that open the line of this change in the list of a
