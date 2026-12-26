@@ -157,7 +157,7 @@ fn a_preview_reads_its_own_row_and_saves_nothing_and_sends_no_event() {
 
         assert_eq!(seen, vec![ada]);
         assert_eq!(stays_in(&hotel, "101"), vec![]);
-        assert_eq!(events.try_recv().unwrap_err(), TryRecvError::Empty);
+        assert_eq!(events.try_next().unwrap_err(), NoEvent::NotYet);
         hotel.front_desk.book(booking("bob", "101")).unwrap();
     }
 }
