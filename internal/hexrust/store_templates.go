@@ -867,7 +867,7 @@ impl {{ $s.MemoryStruct }} {
 fn field_of(row: &{{ $s.Held }}, column: {{ $s.Name }}Column) -> String {
     match (column, row) {
 {{- range $s.Columns }}
-        ({{ $s.Name }}Column::{{ .Variant }}, row) => row.{{ .Ident }}.clone(),
+        ({{ $s.Name }}Column::{{ .Variant }}, row) => row.{{ .Ident }}.{{ if .HasValues }}as_str().to_string(){{ else }}clone(){{ end }},
 {{- end }}
     }
 }

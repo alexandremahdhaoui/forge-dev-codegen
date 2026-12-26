@@ -181,14 +181,18 @@ func ReadOneOf[T ~string](values ...T) func(json.RawMessage) (T, error) {
 			return "", err
 		}
 
-		for _, value := range values {
-			if string(value) == text {
-				return value, nil
-			}
-		}
-
-		return "", fmt.Errorf("it is %q, and the values are %q", StartOf(text, LongestBeginning), values)
+		return OneOf(text, values...)
 	}
+}
+
+func OneOf[T ~string](text string, values ...T) (T, error) {
+	for _, value := range values {
+		if string(value) == text {
+			return value, nil
+		}
+	}
+
+	return "", fmt.Errorf("it is %q, and the values are %q", StartOf(text, LongestBeginning), values)
 }
 
 func ReadList[T any](read func(json.RawMessage) (T, error)) func(json.RawMessage) ([]T, error) {

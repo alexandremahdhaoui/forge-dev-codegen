@@ -31,6 +31,14 @@ func {{ .Var }}Encoded(row {{ .Held }}) (string, {{ .Held }}, error) {
 func {{ .Var }}Unreadable(key string, cause error) error {
 	return fmt.Errorf("encoding {{ .Snake }} %s: %w", quoted(key), cause)
 }
+{{- range .Checks }}
+
+func {{ $.Var }}Checks{{ .Field }}(value {{ .Type }}) error {
+	_, err := jsonvalues.OneOf(string(value), {{ .Values }})
+
+	return err
+}
+{{- end }}
 {{- if .HasSecret }}
 
 func {{ .Var }}Digested(row {{ .Held }}) {{ .Held }} {

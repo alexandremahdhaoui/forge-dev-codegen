@@ -66,6 +66,14 @@ types:
     accountId: string
     alias: string
     tag: string
+  Room:
+    floor: string
+    id: string
+    state: RoomState
+  RoomState:
+    enum:
+      - free
+      - very-full
   Sample:
     id: string
     value: number
@@ -193,6 +201,20 @@ stores:
     adapters:
       - sqlite
       - memory
+  RoomStore:
+    row: Room
+    key: id
+    lookups:
+      - by:
+          - state
+        answers: page
+      - by:
+          - floor
+          - state
+        answers: one
+    adapters:
+      - sqlite
+      - memory
   SampleStore:
     row: Sample
     key: id
@@ -246,6 +268,7 @@ controllers:
       - PassStore
       - PassChangeSubscribe
       - ProfileStore
+      - RoomStore
       - SampleStore
       - VoucherStore
       - kind: verifyToken

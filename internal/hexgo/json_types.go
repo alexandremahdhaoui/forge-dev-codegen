@@ -108,6 +108,15 @@ func (t *jsonTypes) write(value string, shape controllers.Shape) string {
 	return function + "(" + value + ")"
 }
 
+func (w *writer) valuesOf(declared controllers.Type) string {
+	values := []string{}
+	for _, value := range declared.Values {
+		values = append(values, w.typesPackage()+"."+declared.Name+goname.Exported(value))
+	}
+
+	return strings.Join(values, ", ")
+}
+
 func (t *jsonTypes) read(shape controllers.Shape) string {
 	function := map[controllers.Kind]string{controllers.List: "ReadList", controllers.Map: "ReadMap", controllers.Optional: "ReadOptional"}[shape.Kind]
 	if function != "" {
@@ -120,12 +129,7 @@ func (t *jsonTypes) read(shape controllers.Shape) string {
 
 	declared, _ := t.writer.spec.Type(shape.Type)
 	if declared.IsEnum() {
-		values := []string{}
-		for _, value := range declared.Values {
-			values = append(values, t.writer.typesPackage()+"."+declared.Name+goname.Exported(value))
-		}
-
-		return "jsonvalues.ReadOneOf(" + strings.Join(values, ", ") + ")"
+		return "jsonvalues.ReadOneOf(" + t.writer.valuesOf(declared) + ")"
 	}
 
 	function = "readType" + shape.Type

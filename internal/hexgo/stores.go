@@ -121,9 +121,11 @@ type lookupView struct {
 }
 
 type lookupKey struct {
+	Field    string
+	Argument string
+	Type     string
+	Values   string
 	property string
-	field    string
-	argument string
 	isSecret bool
 }
 
@@ -163,7 +165,7 @@ func (l lookupView) joined(separator string, part func(position int, key lookupK
 }
 
 func (l lookupView) Signature() string {
-	takes := l.joined("", func(_ int, k lookupKey) string { return ", " + k.argument + " string" })
+	takes := l.joined("", func(_ int, k lookupKey) string { return ", " + k.Argument + " " + k.Type })
 	if l.Page {
 		return l.method + "(ctx context.Context" + takes + ", after *" + l.after + ", limit *int64) ([]" + l.row + ", error)"
 	}
@@ -172,7 +174,7 @@ func (l lookupView) Signature() string {
 }
 
 func (l lookupView) Equal(left, right string) string {
-	return l.joined(" && ", func(_ int, k lookupKey) string { return left + "." + k.field + " == " + right + "." + k.field })
+	return l.joined(" && ", func(_ int, k lookupKey) string { return left + "." + k.Field + " == " + right + "." + k.Field })
 }
 
 func (l lookupView) Matches(row string) string {
@@ -180,15 +182,41 @@ func (l lookupView) Matches(row string) string {
 		return "true"
 	}
 
-	return l.joined(" && ", func(_ int, k lookupKey) string { return row + "." + k.field + " == " + k.value() })
+	return l.joined(" && ", func(_ int, k lookupKey) string { return k.text(row+"."+k.Field) + " == " + k.value() })
+}
+
+func (l lookupView) Checks() []lookupKey {
+	return slices.DeleteFunc(slices.Clone(l.keys), func(k lookupKey) bool { return k.Values == "" })
+}
+
+func (v storeView) Checks() []lookupKey {
+	checks := []lookupKey{}
+
+	for _, lookup := range v.Lookups {
+		for _, key := range lookup.Checks() {
+			if !slices.Contains(checks, key) {
+				checks = append(checks, key)
+			}
+		}
+	}
+
+	return checks
+}
+
+func (k lookupKey) text(read string) string {
+	if k.Values != "" {
+		return "string(" + read + ")"
+	}
+
+	return read
 }
 
 func (k lookupKey) value() string {
 	if k.isSecret {
-		return "digestOf(" + k.argument + ")"
+		return "digestOf(" + k.Argument + ")"
 	}
 
-	return k.argument
+	return k.text(k.Argument)
 }
 
 func (l lookupView) shown(read func(lookupKey) string) string {
@@ -197,12 +225,12 @@ func (l lookupView) shown(read func(lookupKey) string) string {
 			return `"hidden"`
 		}
 
-		return read(k)
+		return k.text(read(k))
 	}) + `}, ", ")`
 }
 
 func (l lookupView) Shown(row string) string {
-	return l.shown(func(k lookupKey) string { return row + k.field })
+	return l.shown(func(k lookupKey) string { return row + k.Field })
 }
 
 func (l lookupView) Subject() string {
@@ -210,7 +238,7 @@ func (l lookupView) Subject() string {
 		return configgen.Quote(l.snake)
 	}
 
-	return l.shown(func(k lookupKey) string { return k.argument })
+	return l.shown(func(k lookupKey) string { return k.Argument })
 }
 
 func (l lookupView) Failed(port, store string) string {
@@ -365,7 +393,14 @@ func (w *writer) viewOfStore(store controllers.Store, json *jsonTypes) storeView
 
 		for _, name := range declared.By {
 			field, _ := row.Field(name)
-			lookup.keys = append(lookup.keys, lookupKey{property: name, field: goname.Exported(name), argument: goname.Argument(name), isSecret: field.Secret})
+			key := lookupKey{property: name, Field: goname.Exported(name), Argument: goname.Argument(name), Type: w.goType(field.Shape), isSecret: field.Secret}
+
+			if w.spec.HasValues(field) {
+				held, _ := w.spec.Type(field.Shape.Type)
+				key.Values = w.valuesOf(held)
+			}
+
+			lookup.keys = append(lookup.keys, key)
 		}
 
 		v.Lookups = append(v.Lookups, lookup)

@@ -293,6 +293,12 @@ func (s *{{ .Var }}Sqlite) rowsWhere(ctx context.Context, subject string, clause
 {{- range .Lookups }}
 
 func (s *{{ $store.Var }}Sqlite) {{ .Signature }} {
+{{- $lookup := . }}
+{{- range .Checks }}
+	if err := {{ $store.Var }}Checks{{ .Field }}({{ .Argument }}); err != nil {
+		return nil, {{ $lookup.Failed $store.Port $store.Var }}
+	}
+{{ end }}
 {{- if not .Page }}
 	limit := int64(1)
 {{ end }}
