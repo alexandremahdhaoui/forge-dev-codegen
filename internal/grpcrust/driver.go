@@ -252,10 +252,20 @@ impl GrpcService {
     }
 }
 
+` + wire.Accepting + `
+
+impl tonic::codegen::tokio_stream::Stream for Accepting {
+    type Item = std::io::Result<tokio::net::TcpStream>;
+
+    fn poll_next(mut self: std::pin::Pin<&mut Self>, context: &mut std::task::Context<'_>) -> std::task::Poll<Option<Self::Item>> {
+        self.poll_accept(context).map(|(stream, _)| Some(Ok(stream)))
+    }
+}
+
 pub struct GrpcDriver {
     config: GrpcDriverConfig,
     service: GrpcService,
-    incoming: Option<tonic::transport::server::TcpIncoming>,
+    incoming: Option<Accepting>,
     stop: Option<tokio::sync::watch::Receiver<()>>,
     running: Running,
 }
@@ -343,7 +353,7 @@ impl GrpcDriver {
             source,
         })?;
 
-        self.incoming = Some(tonic::transport::server::TcpIncoming::from(listener));
+        self.incoming = Some(Accepting::on(listener));
 
         Ok(())
     }
@@ -357,6 +367,7 @@ impl GrpcDriver {
             })?;
 
         incoming
+            .listener
             .local_addr()
             .map(|addr| addr.port())
             .map_err(|source| GrpcDriverError::Port {

@@ -16,6 +16,7 @@ package restgo_test
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -23,6 +24,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -131,6 +133,67 @@ func checkTheLineOfMissingHeaders(t *testing.T, inGo *program) {
 
 	if printed := string(must(os.ReadFile(inGo.stderr))); printed != strings.Repeat(line, 3) {
 		t.Errorf("three clients without headers print\n%s\nwant three times\n%s", printed, line)
+	}
+}
+
+func sendAndAwaitTheEnd(t *testing.T, address, text string) {
+	t.Helper()
+
+	client := dial(t, address)
+	t.Cleanup(func() { _ = client.Close() })
+
+	if _, err := io.WriteString(client, text); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := io.Copy(io.Discard, client); err != nil && !errors.Is(err, syscall.ECONNRESET) {
+		t.Errorf("%s does not end the connection: %v", address, err)
+	}
+}
+
+func checkTheLinesOfDrops(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	unread := request("POST", "/notes", strings.Repeat("a", 100_000), "Authorization: Bearer another")
+	unread = strings.Replace(unread, "Content-Length: 100000", "Content-Length: 200000", 1)
+
+	drops := map[*program]string{
+		inGo: `\A(ending a health check: it took longer than 1s\n){2}\z`,
+		inRust: `\Aending a connection: the client kept it open for 500ms after the answer, and at least [1-9]\d* bytes of its request are dropped\n` +
+			`ending a health check: it took longer than 1s\n` +
+			`ending a health check: its request is longer than 8192 bytes\n\z`,
+	}
+
+	for p, wanted := range map[*program]map[string][2]int{
+		inGo: {
+			`http: Accept error: .*too many open files; retrying in .*\n`: {2, 100},
+		},
+		inRust: {
+			`accepting no connection for 1s: Too many open files \(os error 24\)\n`:      {2, 4},
+			`accepting no health check for 100ms: Too many open files \(os error 24\)\n`: {10, 35},
+		},
+	} {
+		p.start(t)
+
+		sendAndAwaitTheEnd(t, p.notes, unread)
+		sendAndAwaitTheEnd(t, p.health, "")
+		sendAndAwaitTheEnd(t, p.health, "GET /healthz HTTP/1.1\r\nX-Text: "+strings.Repeat("a", 9_000))
+
+		if printed := string(must(os.ReadFile(p.stderr))); !regexp.MustCompile(drops[p]).MatchString(printed) {
+			t.Errorf("%s prints %q, want %q", p.language, printed, drops[p])
+		}
+
+		if used := programtest.CPUWithoutAFreeFile(t, p.process.Pid, p.notes, p.health); used > programtest.TimeWithoutAFreeFile/10 {
+			t.Errorf("%s uses the CPU for %s in %s without a free file", p.language, used, programtest.TimeWithoutAFreeFile)
+		}
+
+		printed := string(must(os.ReadFile(p.stderr)))
+
+		for line, count := range wanted {
+			if got := len(regexp.MustCompile(line).FindAllString(printed, -1)); got < count[0] || got > count[1] {
+				t.Errorf("%s prints %d lines %q, want from %d to %d\n%s", p.language, got, line, count[0], count[1], printed)
+			}
+		}
 	}
 }
 

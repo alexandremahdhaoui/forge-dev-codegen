@@ -177,9 +177,10 @@ func (d *Driver) Announce() error {
 
 func (d *Driver) Serve(ctx context.Context) error {
 	server := &http.Server{Handler: d, ReadHeaderTimeout: longestWaitForHeaders, DisableGeneralOptionsHandler: true}
+	line := fmt.Sprintf("ending a connection: the headers of a request did not arrive within %s", longestWaitForHeaders)
 	ended := make(chan error, 1)
 
-	go func() { ended <- server.Serve(clients{d.listener}) }()
+	go func() { ended <- server.Serve(clients{Listener: d.listener, line: line}) }()
 
 	select {
 	case err := <-ended:
@@ -198,37 +199,7 @@ func (d *Driver) Serve(ctx context.Context) error {
 	return nil
 }
 
-type clients struct{ net.Listener }
-
-func (c clients) Accept() (net.Conn, error) {
-	connection, err := c.Listener.Accept()
-	if tcp, isTCP := connection.(*net.TCPConn); isTCP {
-		return &client{TCPConn: tcp}, err
-	}
-
-	return connection, err
-}
-
-type client struct {
-	*net.TCPConn
-
-	owesHeaders atomic.Bool
-}
-
-func (c *client) SetReadDeadline(end time.Time) error {
-	c.owesHeaders.Store(end.After(time.Now()))
-
-	return c.TCPConn.SetReadDeadline(end)
-}
-
-func (c *client) Read(into []byte) (int, error) {
-	count, err := c.TCPConn.Read(into)
-	if errors.Is(err, os.ErrDeadlineExceeded) && c.owesHeaders.CompareAndSwap(true, false) {
-		_, _ = fmt.Fprintf(os.Stderr, "ending a connection: the headers of a request did not arrive within %s\n", longestWaitForHeaders)
-	}
-
-	return count, err
-}
+{{ clients }}
 
 func (d *Driver) start(operation string) func() {
 	d.lock.Lock()

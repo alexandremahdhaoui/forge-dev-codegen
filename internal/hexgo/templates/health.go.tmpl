@@ -4,9 +4,12 @@ package healthdriver
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -30,10 +33,14 @@ func Start(ctx context.Context, address string) (*Driver, error) {
 	server := &http.Server{Handler: d, ReadTimeout: longestWait, WriteTimeout: longestWait}
 	server.SetKeepAlivesEnabled(false)
 
-	go func() { _ = server.Serve(listener) }()
+	line := fmt.Sprintf("ending a health check: it took longer than %s", longestWait)
+
+	go func() { _ = server.Serve(clients{Listener: listener, line: line}) }()
 
 	return d, nil
 }
+
+{{ clients }}
 
 func (d *Driver) ReadyUntil(ctx context.Context) { d.served.Store(&ctx) }
 

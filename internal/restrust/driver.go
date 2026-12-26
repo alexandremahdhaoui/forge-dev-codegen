@@ -859,7 +859,7 @@ impl HttpDriver {
         })?;
 
         let server = axum::serve(
-            zz_generated_connection::Clients(listener),
+            zz_generated_connection::Clients(zz_generated_connection::Accepting::on(listener)),
             router.into_make_service_with_connect_info::<zz_generated_connection::Connection>(),
         );
         let ended = match self.stop.clone() {

@@ -14,6 +14,8 @@
 
 package restrust
 
+import "github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
+
 const connectionTemplate = `
 {{- define "connection" -}}
 {{ .Header }}
@@ -29,7 +31,7 @@ use axum::extract::connect_info::{ConnectInfo, Connected};
 use axum::extract::Extension;
 use axum::serve::{IncomingStream, Listener};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::TcpStream;
 
 use super::RunningRequest;
 
@@ -170,18 +172,29 @@ impl AsyncWrite for Client {
             }
         }
 
-        end.as_mut().poll(context).map(Ok)
+        ready!(end.as_mut().poll(context));
+
+        if client.discarded > 0 {
+            eprintln!(
+                "ending a connection: the client kept it open for {LONGEST_WAIT_FOR_UNREAD_BYTES:?} after the answer, and at least {} bytes of its request are dropped",
+                client.discarded
+            );
+        }
+
+        Poll::Ready(Ok(()))
     }
 }
 
-pub struct Clients(pub TcpListener);
+` + wire.Accepting + `
+
+pub struct Clients(pub Accepting);
 
 impl Listener for Clients {
     type Io = Client;
     type Addr = SocketAddr;
 
     async fn accept(&mut self) -> (Client, SocketAddr) {
-        let (stream, address) = Listener::accept(&mut self.0).await;
+        let (stream, address) = std::future::poll_fn(|context| self.0.poll_accept(context)).await;
         let client = Client {
             stream,
             connection: Connection::default(),
@@ -195,7 +208,7 @@ impl Listener for Clients {
     }
 
     fn local_addr(&self) -> io::Result<SocketAddr> {
-        self.0.local_addr()
+        self.0.listener.local_addr()
     }
 }
 

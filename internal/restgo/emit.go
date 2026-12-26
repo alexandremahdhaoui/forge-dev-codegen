@@ -47,7 +47,7 @@ const (
 //go:embed templates/*.tmpl
 var templateFiles embed.FS
 
-var templates = template.Must(template.New("restgo").Funcs(template.FuncMap{"quote": configgen.Quote}).ParseFS(templateFiles, "templates/*.tmpl"))
+var templates = template.Must(template.New("restgo").Funcs(template.FuncMap{"quote": configgen.Quote, "clients": func() string { return wire.Clients }}).ParseFS(templateFiles, "templates/*.tmpl"))
 
 type Options struct {
 	Program string
