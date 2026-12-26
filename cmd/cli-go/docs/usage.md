@@ -60,8 +60,11 @@ commands:
 
 `cli.yaml` names no language, so Rust and Go read the same keys. The guide of
 `cli-rust-clap` explains each key. The value `enabled: true` below `mcp` has Go
-code only. The key `formatting` has Rust code only, and `cli-go` refuses
-`formatting` by name.
+code only.
+
+A command with `formatting` prints the same text in both languages, letter by
+letter, for each of the formats `json`, `name`, `table` and `yaml`. `hexagonal-go`
+writes the adapters of the formats, and they need no library.
 
 ## Tools for agents
 

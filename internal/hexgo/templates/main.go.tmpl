@@ -33,6 +33,10 @@ var program = clidriver.Program{
 {{- end }}
 			},
 			Flags: []clidriver.Flag{ {{- template "flags" .Flags }} },
+{{- with .Formatting }}
+			Formats: []string{ {{- range $i, $format := .Formats }}{{ if $i }}, {{ end }}{{ quote $format }}{{ end }}},
+			Format:  {{ quote .Default }},
+{{- end }}
 		},
 {{- end }}
 {{- with .Server }}
@@ -111,7 +115,7 @@ func run{{ .Pascal }}(ctx context.Context, called clidriver.Invocation) (int, er
 {{- else if .Changes }}
 	return 0, driver.Perform(ctx, input, called.IsForced)
 {{- else }}
-	return driver.Run(ctx, input)
+	return driver.Run(ctx, input{{ if .Formatting }}, formattingtypes.Format(called.Format){{ end }})
 {{- end }}
 }
 
@@ -143,7 +147,11 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 	}
 {{- end }}
 
-	return clidriver.New{{ if .Changes }}DriverOfChanges({{ .Controller.Package }}.NewChangesOf{{ .Changes }}({{ .Controller.Var }}, runs, {{ .Controller.SettingsVar }}), state, screen){{ else }}{{ .Pascal }}Driver({{ .Controller.Var }}, {{ if $view.HasChanges }}state, {{ end }}screen){{ end }}, input, nil
+	return clidriver.New{{ if .Changes }}DriverOfChanges({{ .Controller.Package }}.NewChangesOf{{ .Changes }}({{ .Controller.Var }}, runs, {{ .Controller.SettingsVar }}), state, screen){{ else }}{{ .Pascal }}Driver({{ .Controller.Var }}, {{ if $view.HasChanges }}state, {{ end }}{{ if .Formatting }}formattingcontroller.New(formattingcontroller.ControllerPorts{
+		{{- range .Formatters }}
+		{{ .Name }}: {{ .Value }},
+		{{- end }}
+	}), {{ end }}screen){{ end }}, input, nil
 }
 {{ end }}
 {{- template "serve" . }}

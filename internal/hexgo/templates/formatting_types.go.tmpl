@@ -1,0 +1,166 @@
+{{ .Header }}
+
+package formattingtypes
+
+import (
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+const decimalsOfTheSmallestNumber = 1074
+
+type Format string
+
+const (
+{{- range .Formats }}
+	{{ .Exported }} Format = {{ quote .Name }}
+{{- end }}
+)
+
+func Text(text string) any { return strings.ToValidUTF8(text, "\uFFFD") }
+
+func Record(fields map[string]any) any {
+	maps.DeleteFunc(fields, func(_ string, value any) bool { return value == nil })
+
+	return fields
+}
+
+func List[T any](values []T, convert func(T) any) any {
+	items := make([]any, 0, len(values))
+	for _, value := range values {
+		items = append(items, convert(value))
+	}
+
+	return items
+}
+
+func Map[T any](values map[string]T, convert func(T) any) any {
+	fields := make(map[string]any, len(values))
+	for name, value := range values {
+		fields[strings.ToValidUTF8(name, "\uFFFD")] = convert(value)
+	}
+
+	return fields
+}
+
+func Optional[T any](value *T, convert func(T) any) any {
+	if value == nil {
+		return nil
+	}
+
+	return convert(*value)
+}
+
+func Items(data any) []any {
+	if items, isList := data.([]any); isList {
+		return items
+	}
+
+	return []any{data}
+}
+
+func At(data any, place []string) any {
+	for _, name := range place {
+		fields, _ := data.(map[string]any)
+		data = fields[name]
+	}
+
+	return data
+}
+
+func WithTexts(data any, changed func(string) string) any {
+	if text, isWritten := written(data); isWritten {
+		if other := changed(text); other != text {
+			return other
+		}
+
+		return data
+	}
+
+	switch data := data.(type) {
+	case []any:
+		items := make([]any, 0, len(data))
+		for _, item := range data {
+			items = append(items, WithTexts(item, changed))
+		}
+
+		return items
+	case map[string]any:
+		fields := make(map[string]any, len(data))
+		for _, name := range slices.Sorted(maps.Keys(data)) {
+			fields[changed(name)] = WithTexts(data[name], changed)
+		}
+
+		return fields
+	default:
+		return data
+	}
+}
+
+func InOneLine(data any) (string, bool) {
+	text, isWritten := written(data)
+	line := ""
+
+	for _, letter := range text {
+		line += visible(letter)
+	}
+
+	return line, isWritten
+}
+
+func written(data any) (string, bool) {
+	switch data := data.(type) {
+	case string:
+		return data, true
+	case int64:
+		return strconv.FormatInt(data, 10), true
+	case bool:
+		return strconv.FormatBool(data), true
+	case float64:
+		if math.IsInf(data, 0) {
+			return strings.ToLower(strings.TrimPrefix(strconv.FormatFloat(data, 'f', -1, 64), "+")), true
+		}
+
+		return withATieRoundedUp(data, strconv.FormatFloat(data, 'f', -1, 64)), true
+	default:
+		return "", false
+	}
+}
+
+func withATieRoundedUp(number float64, text string) string {
+	last := strings.LastIndexAny(text, "123456789")
+	if last == -1 {
+		return text
+	}
+
+	rest, isBelow := strings.CutPrefix(strconv.FormatFloat(number, 'f', decimalsOfTheSmallestNumber, 64), text[:last+1])
+	if !isBelow || strings.TrimRight(strings.ReplaceAll(rest, ".", ""), "0") != "5" {
+		return text
+	}
+
+	return text[:last] + string(text[last]+1) + text[last+1:]
+}
+
+func visible(letter rune) string {
+	switch {
+	case letter == '\t':
+		return `\t`
+	case letter == '\n':
+		return `\n`
+	case letter == '\r':
+		return `\r`
+	case unicode.IsControl(letter), changesTheLine(letter):
+		return fmt.Sprintf(`\u{%x}`, letter)
+	default:
+		return string(letter)
+	}
+}
+
+func changesTheLine(letter rune) bool {
+	return letter == 0x200E || letter == 0x200F || letter >= 0x2028 && letter <= 0x202E || letter >= 0x2066 && letter <= 0x2069
+}

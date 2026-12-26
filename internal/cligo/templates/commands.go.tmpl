@@ -1,5 +1,5 @@
 {{ .Header }}
-{{ $prints := false }}{{ range .Commands }}{{ if .Line }}{{ $prints = true }}{{ end }}{{ end }}
+{{ $prints := false }}{{ range .Commands }}{{ if or .Line .SelectedBy }}{{ $prints = true }}{{ end }}{{ end }}
 package clidriver
 {{ if .Commands }}
 import (
@@ -13,6 +13,10 @@ import (
 {{- if .Changes }}
 	{{ quote (printf "%s/internal/controller/changescontroller" .Module) }}
 {{- end }}
+{{- if .Formatted }}
+	{{ quote (printf "%s/internal/controller/formattingcontroller" .Module) }}
+	{{ quote (printf "%s/internal/types/formattingtypes" .Module) }}
+{{- end }}
 {{- if .ReadsTypes }}
 	{{ quote (printf "%s/internal/types/%s" .Module .Types) }}
 {{- end }}
@@ -25,22 +29,46 @@ type {{ .Pascal }}Driver struct {
 {{- if $view.Changes }}
 	state      changescontroller.State
 {{- end }}
+{{- if .Data }}
+	formatting formattingcontroller.Controller
+{{- end }}
 	screen     *Screen
 }
 
-func New{{ .Pascal }}Driver(controller {{ .Package }}.Controller, {{ if $view.Changes }}state changescontroller.State, {{ end }}screen *Screen) *{{ .Pascal }}Driver {
-	return &{{ .Pascal }}Driver{controller: controller, {{ if $view.Changes }}state: state, {{ end }}screen: screen}
+func New{{ .Pascal }}Driver(controller {{ .Package }}.Controller, {{ if $view.Changes }}state changescontroller.State, {{ end }}{{ if .Data }}formatting formattingcontroller.Controller, {{ end }}screen *Screen) *{{ .Pascal }}Driver {
+	return &{{ .Pascal }}Driver{controller: controller, {{ if $view.Changes }}state: state, {{ end }}{{ if .Data }}formatting: formatting, {{ end }}screen: screen}
 }
 
-func (d *{{ .Pascal }}Driver) Run(ctx context.Context, {{ if .Input }}input {{ .Input }}{{ else }}_ struct{}{{ end }}) (int, error) {
+func (d *{{ .Pascal }}Driver) Run(ctx context.Context, {{ if .Input }}input {{ .Input }}{{ else }}_ struct{}{{ end }}{{ if .Data }}, format formattingtypes.Format{{ end }}) (int, error) {
 {{- if $view.Changes }}
 	d.screen.warn(d.state.Warning(ctx))
 {{ end }}
-	{{ if .Line }}answer, err := {{ else }}err := {{ end }}d.controller.{{ .Method }}(ctx{{ if .Input }}, input{{ end }})
+	{{ if or .Line .Data }}answer, err := {{ else }}err := {{ end }}d.controller.{{ .Method }}(ctx{{ if .Input }}, input{{ end }})
 	if err != nil {
 		return 1, d.screen.Explain(err)
 	}
-{{ if .IsList }}
+{{ if .Data }}
+	data := {{ .Data }}
+{{- with .SelectedBy }}
+
+	if len(input.{{ .Field }}) == 1 {
+		if len(answer) != 1 {
+			return 1, d.screen.Explain(fmt.Errorf("one value in {{ .Name }} selects one item, and the answer holds %d", len(answer)))
+		}
+
+		data = formattingtypes.Items(data)[0]
+	}
+{{- end }}
+
+	text, err := d.formatting.Formatted(formattingtypes.WithTexts(data, d.screen.hide), format)
+	if err != nil {
+		return 1, d.screen.Explain(err)
+	}
+
+	if err := d.screen.printFormatted(text); err != nil {
+		return 1, err
+	}
+{{ else if .IsList }}
 	lines := ""
 	for _, item := range answer {
 		lines += fmt.Sprintf({{ quote (printf "%s\n" .Line) }}{{ range .Values }}, item.{{ . }}{{ end }})
