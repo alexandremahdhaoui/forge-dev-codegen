@@ -28,6 +28,9 @@ const (
 	openProcess        = 434
 	copyFileOfProcess  = 438
 	tcpUserTimeout     = 18
+	tcpIdleTime        = 4
+	tcpPause           = 5
+	tcpProbes          = 6
 	NoLimit            = time.Duration(0)
 	pauseBetweenLooks  = 20 * time.Millisecond
 	longestWaitForCall = 20 * time.Second
@@ -74,8 +77,12 @@ func LimitOfTheConnection(t *testing.T, process int, server string) time.Duratio
 			}
 
 			socket, _, failure := syscall.Syscall(copyFileOfProcess, handle, uintptr(number), 0)
-			if failure != 0 {
+			if failure == syscall.EBADF {
 				continue
+			}
+
+			if failure != 0 {
+				t.Fatalf("copying the file %d of the process %d: %v", number, process, failure)
 			}
 
 			limit, isFound := limitOf(t, int(socket), port)
@@ -121,7 +128,7 @@ func limitOf(t *testing.T, socket int, port string) (time.Duration, bool) {
 		return NoLimit, true
 	}
 
-	idle, pause := option(syscall.IPPROTO_TCP, syscall.TCP_KEEPIDLE), option(syscall.IPPROTO_TCP, syscall.TCP_KEEPINTVL)
+	idle, pause := option(syscall.IPPROTO_TCP, tcpIdleTime), option(syscall.IPPROTO_TCP, tcpPause)
 
-	return (idle + pause*option(syscall.IPPROTO_TCP, syscall.TCP_KEEPCNT)) * time.Second, true
+	return (idle + pause*option(syscall.IPPROTO_TCP, tcpProbes)) * time.Second, true
 }
