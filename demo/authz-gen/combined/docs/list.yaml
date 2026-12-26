@@ -23,10 +23,10 @@ docs:
   - name: "usage"
     title: "Usage Guide"
     description: "How to use demo-authz-combined"
-    url: "cmd/demo-authz-combined/docs/usage.md"
+    url: "demo/authz-gen/combined/docs/usage.md"
     required: true
   - name: "schema"
     title: "Configuration Schema"
     description: "Configuration options for demo-authz-combined"
-    url: "cmd/demo-authz-combined/docs/schema.md"
+    url: "demo/authz-gen/combined/docs/schema.md"
     required: true

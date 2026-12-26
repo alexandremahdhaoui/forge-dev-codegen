@@ -23,6 +23,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -85,7 +86,11 @@ func (w *writer) addClient(port cellmanifest.Port) error {
 	for _, rpc := range port.Rpcs {
 		reply := rpc.Reply.Type
 		if rpc.Stream {
-			reply = "std::sync::mpsc::Receiver<" + reply + ">"
+			reply = "crate::" + wire.PathOfEvents + "<" + reply + ">"
+
+			if err := w.addEvents(); err != nil {
+				return err
+			}
 		}
 
 		v.Methods = append(v.Methods, clientMethodView{Ident: rustname.RustIdent(rpc.Name), Request: rpc.Request.Type, Reply: reply, ReadOnly: rpc.ReadOnly})

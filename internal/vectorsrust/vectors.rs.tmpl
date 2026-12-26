@@ -44,11 +44,11 @@ mod support {
     }
 {{ end }}
 {{- if .Streams }}
-    pub fn stream_of<T>(event: T) -> std::sync::mpsc::Receiver<T> {
-        let (sender, receiver) = std::sync::mpsc::channel();
-        sender.send(event).expect("sending the event");
+    pub fn stream_of<T>(event: T) -> {{ .Crate }}::{{ .TypeOfEvents }}<T> {
+        let (sender, events) = {{ .Crate }}::{{ .TypeOfEvents }}::channel();
+        assert!(sender.send(event), "sending the event");
 
-        receiver
+        events
     }
 {{ end }}
 {{- if .Events }}

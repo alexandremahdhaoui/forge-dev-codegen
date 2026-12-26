@@ -154,7 +154,7 @@ async fn a_stream_gives_every_note_of_its_author() {
     client(&url, "ticket-of-ada").write_note(write("other")).unwrap();
     client(&url, "ticket-of-bob").write_note(write("1")).unwrap();
 
-    let event = events.recv_timeout(Duration::from_secs(5)).unwrap();
+    let event = events.next_within(Duration::from_secs(5)).unwrap();
     assert_eq!((event.id.as_str(), event.tone.as_str()), ("bob-1", "calm"));
 }
 
@@ -352,7 +352,7 @@ async fn a_stream_stays_open_longer_than_the_time_limit() {
     tokio::time::sleep(TIME_LIMIT * 2).await;
     client(&url, "ticket-of-bob").write_note(write("1")).unwrap();
 
-    assert_eq!(events.recv_timeout(Duration::from_secs(5)).unwrap().id, "bob-1");
+    assert_eq!(events.next_within(Duration::from_secs(5)).unwrap().id, "bob-1");
 }
 
 #[tokio::test(flavor = "multi_thread")]

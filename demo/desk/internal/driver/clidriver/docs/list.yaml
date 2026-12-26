@@ -23,10 +23,10 @@ docs:
   - name: "usage"
     title: "Usage Guide"
     description: "How to use desk"
-    url: "cmd/desk/docs/usage.md"
+    url: "demo/desk/internal/driver/clidriver/docs/usage.md"
     required: true
   - name: "schema"
     title: "Configuration Schema"
     description: "Configuration options for desk"
-    url: "cmd/desk/docs/schema.md"
+    url: "demo/desk/internal/driver/clidriver/docs/schema.md"
     required: true

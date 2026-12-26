@@ -1,6 +1,5 @@
-use std::sync::mpsc::Receiver;
-
 use crate::controller::{ControllerError, NoteControllerImpl, NoteMethods, NotePorts};
+use crate::types::event_stream::Events;
 use crate::types::find_note::FindNote;
 use crate::types::list_notes::ListNotes;
 use crate::types::note::Note;
@@ -43,7 +42,7 @@ impl NoteMethods for NoteControllerImpl {
         })
     }
 
-    fn watch(&self, ports: &NotePorts, _subject: Subject, input: WatchNotes) -> Result<Receiver<NoteEvent>, ControllerError> {
+    fn watch(&self, ports: &NotePorts, _subject: Subject, input: WatchNotes) -> Result<Events<NoteEvent>, ControllerError> {
         Ok(ports.note_event_subscribe.subscribe(&input.author)?)
     }
 

@@ -20,6 +20,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -160,18 +163,66 @@ func requestsInOneWriteOfAClientThatLeft(t *testing.T, p *program) string {
 	return fmt.Sprintf("%d first requests are lost, later requests are lost: %t", len(lostFirst), len(lostLater) > 0)
 }
 
+var threads = regexp.MustCompile(`(?m)^Threads:\s+(\d+)$`)
+
+func openStreamsWithoutAThread(t *testing.T, p *program) string {
+	t.Helper()
+
+	const (
+		streams     = 1000
+		mostThreads = 200
+	)
+
+	for range streams {
+		stream := dial(t, p.notes)
+
+		defer func() { _ = stream.Close() }()
+
+		if _, err := io.WriteString(stream, request("GET", "/authors/guest/notes/stream", "")); err != nil {
+			t.Fatal(err)
+		}
+
+		start := make([]byte, len("HTTP/1.1 200"))
+		if _, err := io.ReadFull(stream, start); err != nil || string(start) != "HTTP/1.1 200" {
+			t.Fatalf("%s starts a stream with %q and the error %v", p.language, start, err)
+		}
+	}
+
+	status, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", p.process.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	running := threads.FindSubmatch(status)
+	if running == nil {
+		t.Fatalf("the status of the process names no threads\n%s", status)
+	}
+
+	count, err := strconv.Atoi(string(running[1]))
+	t.Logf("%s runs %d threads for %d open streams", p.language, count, streams)
+
+	return fmt.Sprintf("fewer than %d threads for %d open streams: %t", mostThreads, streams, err == nil && count < mostThreads)
+}
+
 func compareConnections(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
-	for _, compare := range []func(t *testing.T, p *program) string{completeAnswersAfterTheEndOfTheRequest, connectionsThatWait, requestsInOneWriteOfAClientThatLeft} {
+	for _, both := range []struct {
+		seen func(t *testing.T, p *program) string
+		want string
+	}{
+		{completeAnswersAfterTheEndOfTheRequest, "3 of 3 large answers are complete"},
+		{connectionsThatWait, "400 of 400 connections wait for a busy program"},
+		{requestsInOneWriteOfAClientThatLeft, "0 first requests are lost, later requests are lost: true"},
+		{openStreamsWithoutAThread, "fewer than 200 threads for 1000 open streams: true"},
+	} {
 		inGo.start(t)
 		inRust.start(t)
 
-		fromGo, fromRust := compare(t, inGo), compare(t, inRust)
-		t.Logf("Go: %s. Rust: %s", fromGo, fromRust)
-
-		if fromGo != fromRust {
-			t.Errorf("Go: %s. Rust: %s", fromGo, fromRust)
+		for _, p := range []*program{inGo, inRust} {
+			if got := both.seen(t, p); got != both.want {
+				t.Errorf("%s: %s, want %s", p.language, got, both.want)
+			}
 		}
 	}
 }

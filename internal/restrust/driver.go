@@ -436,6 +436,9 @@ use regex::{Regex, RegexBuilder};
 {{- end }}
 
 use crate::controller::{ {{- range .Traits }}{{ .Name }}, {{ end }}ControllerError, ErrorKind};
+{{- if .HasStream }}
+use crate::` + wire.PathOfEvents + `;
+{{- end }}
 {{- if .Auth }}
 use crate::types::subject::Subject;
 {{- end }}
@@ -923,37 +926,34 @@ const EVENT_STREAM_BUFFER: usize = 16;
 
 const EVENT_STREAM_KEEP_ALIVE: std::time::Duration = std::time::Duration::from_secs(15);
 
-fn event_frame<T, W: serde::Serialize>(events: &std::sync::mpsc::Receiver<T>, convert: fn(T) -> W) -> Option<Bytes> {
-    match events.recv_timeout(EVENT_STREAM_KEEP_ALIVE) {
-        Ok(event) => serde_json::to_string(&convert(event))
+async fn event_frame<T, W: serde::Serialize>(events: &mut Events<T>, convert: fn(T) -> W) -> Option<Bytes> {
+    let next = std::future::poll_fn(|context| events.poll_next(context));
+
+    match tokio::time::timeout(EVENT_STREAM_KEEP_ALIVE, next).await {
+        Ok(event) => serde_json::to_string(&convert(event?))
+            .inspect_err(|error| eprintln!("ending the event stream: {error}"))
             .ok()
             .map(|json| Bytes::from(format!("data: {json}\n\n"))),
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Some(Bytes::from_static(b": keep-alive\n\n")),
-        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => None,
+        Err(_) => Some(Bytes::from_static(b": keep-alive\n\n")),
     }
 }
 
-fn event_stream<T, W>(running: RunningRequest, events: std::sync::mpsc::Receiver<T>, convert: fn(T) -> W) -> Response
+fn event_stream<T, W>(running: RunningRequest, mut events: Events<T>, convert: fn(T) -> W) -> Response
 where
     T: Send + 'static,
     W: serde::Serialize + 'static,
 {
     let (mut sender, body) = http_body_util::channel::Channel::<Bytes>::new(EVENT_STREAM_BUFFER);
-    let handle = tokio::runtime::Handle::current();
 
-    let started = std::thread::Builder::new().spawn(move || {
+    tokio::spawn(async move {
         let _running = running;
 
-        while let Some(frame) = event_frame(&events, convert) {
-            if handle.block_on(sender.send_data(frame)).is_err() {
+        while let Some(frame) = event_frame(&mut events, convert).await {
+            if sender.send_data(frame).await.is_err() {
                 break;
             }
         }
     });
-
-    if let Err(error) = started {
-        eprintln!("ending an event stream, because no thread can start: {error}");
-    }
 
     let mut response = Response::new(Body::new(body));
     response
