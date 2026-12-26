@@ -113,6 +113,44 @@ async fn an_integer_reaches_the_controller_only_inside_its_range() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_number_reaches_the_controller_only_inside_its_range() {
+    let url = serve().await;
+
+    for (property, right, wrong, fault) in [
+        ("warmth", [-50.0, 60.5, 0.1], [-300.0, -50.000001, 60.50001], "the value is not from -50 to 60.5"),
+        ("share", [0.0, -0.0, f64::MAX], [-1e-300, -1.0, f64::MIN], "the value is below 0"),
+        ("depth", [-3.25, -7.0, f64::MIN], [-3.125, 0.0, f64::MAX], "the value is above -3.14"),
+    ] {
+        for value in right {
+            assert_eq!(put(&url, &[], property, json!(value)).await.0, 200, "{property} {value}");
+        }
+
+        for value in wrong {
+            assert_eq!(put(&url, &[], property, json!(value)).await, refused(property, fault), "{property} {value}");
+        }
+    }
+
+    assert_eq!(put(&url, &[], "warmth", json!(-300)).await, refused("warmth", "the value is not from -50 to 60.5"));
+    assert_eq!(put(&url, &[], "warmth", json!(60)).await.0, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nan_and_infinity_never_reach_the_controller() {
+    let url = serve().await;
+
+    for property in ["warmth", "share", "depth"] {
+        for text in ["NaN", "Infinity", "-Infinity", "1e999", "-1e999"] {
+            let body = format!("{{\"alias\": \"Linus\", \"homes\": [], \"{property}\": {text}}}");
+            let sent = reqwest::Client::new().put(&url).header("content-type", "application/json").body(body).send().await.unwrap();
+
+            assert_eq!(sent.status().as_u16(), 400, "{property} {text}");
+        }
+
+        assert_eq!(put(&url, &[], property, json!("NaN")).await, refused(property, "the value is not a number"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_format_is_checked_in_a_list_in_a_map_and_beside_null() {
     let url = serve().await;
 

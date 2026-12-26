@@ -179,6 +179,17 @@ components:
           type: integer
           format: int32
           minimum: 0
+        warmth:
+          type: number
+          format: double
+          minimum: -50
+          maximum: 60.5
+        share:
+          type: number
+          minimum: 0
+        depth:
+          type: number
+          maximum: -3.14
         friends:
           type: array
           items:

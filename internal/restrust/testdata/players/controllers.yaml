@@ -54,6 +54,12 @@ types:
       optional: integer
     score:
       optional: integer
+    warmth:
+      optional: number
+    share:
+      optional: number
+    depth:
+      optional: number
     friends:
       optional:
         list:
@@ -86,6 +92,12 @@ types:
       optional: integer
     score:
       optional: integer
+    warmth:
+      optional: number
+    share:
+      optional: number
+    depth:
+      optional: number
     friends:
       optional:
         list:

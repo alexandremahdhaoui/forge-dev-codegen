@@ -77,6 +77,7 @@ func TestARuleOfASchemaThatTheEngineDoesNotCheckIsRefusedByName(t *testing.T) {
 	const (
 		id     = player + " id"
 		level  = player + " level"
+		warmth = player + " warmth"
 		known  = ", the engine checks byte, date, date-time and uuid on a string, int32 and int64 on an integer and double on a number"
 		ignore = ", and the engine neither checks this key nor ignores it"
 	)
@@ -93,11 +94,17 @@ func TestARuleOfASchemaThatTheEngineDoesNotCheckIsRefusedByName(t *testing.T) {
 		"the length of a list":                {player + " friends maxItems", "3", `reading components.schemas.Player.properties.friends: the schema holds maxItems` + ignore},
 		"an unknown key in a choice":          {castle, "type: string\nallOf:\n  - maxItems: 3", `reading components.schemas.Player.properties.castle.allOf.0: the schema holds maxItems` + ignore},
 		"an unknown key in a shared one":      {"components parameters", "Page:\n  name: page\n  in: query\n  schema:\n    type: integer\n    default: 3", `reading components.parameters.Page.schema: the schema holds default` + ignore},
-		"a minimum with a fraction":           {level + " minimum", "1.5", `key "properties.level.minimum" holds a number, it takes a whole number`},
-		"a minimum in quotes":                 {level + " minimum", `"3"`, `key "properties.level.minimum" holds a text, it takes a whole number`},
+		"a minimum with a fraction":           {level + " minimum", "1.5", `reading property "level" of schema "Player": minimum is 1.5, and an integer property takes a whole number of 64 bits`},
+		"a minimum above 64 bits":             {level + " minimum", "9223372036854775808", `reading property "level" of schema "Player": minimum is 9223372036854775808, and an integer property takes a whole number of 64 bits`},
+		"a minimum in quotes":                 {level + " minimum", `"3"`, `key "properties.level.minimum" holds a text, it takes a number`},
+		"a minimum of a number in quotes":     {warmth + " minimum", `"3"`, `key "properties.warmth.minimum" holds a text, it takes a number`},
+		"an infinite maximum":                 {warmth + " maximum", ".inf", "+Inf"},
+		"a maximum that is no number":         {warmth + " maximum", ".nan", "NaN"},
+		"an exclusive minimum":                {warmth + " exclusiveMinimum", "3", `reading components.schemas.Player.properties.warmth: the schema holds exclusiveMinimum` + ignore},
+		"an exclusive maximum of an integer":  {level + " exclusiveMaximum", "true", `reading components.schemas.Player.properties.level: the schema holds exclusiveMaximum` + ignore},
+		"a fraction above the maximum":        {warmth, "type: number\nminimum: 3.5\nmaximum: 3.25", `reading property "warmth" of schema "Player": minimum 3.5 is above maximum 3.25, no value fits`},
 		"a misspelled rule":                   {id + " maxlength", "3", `reading components.schemas.Player.properties.id: the schema holds maxlength` + ignore},
-		"a minimum of a text":                 {id + " minimum", "3", `reading property "id" of schema "Player": minimum is declared on a property of type string, a minimum bounds an integer property only`},
-		"a maximum of a number":               {player + " scores additionalProperties maximum", "3", `maximum is declared on a property of type number, a maximum bounds an integer property only`},
+		"a minimum of a text":                 {id + " minimum", "3", `reading property "id" of schema "Player": minimum is declared on a property of type string, a minimum bounds an integer or a number property only`},
 		"a minimum above the maximum":         {level, "type: integer\nminimum: 3\nmaximum: 2", `reading property "level" of schema "Player": minimum 3 is above maximum 2, no value fits`},
 		"a minimum above int32":               {level + " minimum", "2147483648", `reading property "level" of schema "Player": minimum 2147483648 is above maximum 2147483647, no value fits`},
 		"a format in an unnamed object":       {castle, "type: object\nproperties:\n  id:\n    type: string\n    format: uuid", `reading PUT /players/{tag}: the request body property "castle" declares format` + unnamed},

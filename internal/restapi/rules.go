@@ -15,6 +15,7 @@
 package restapi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -214,19 +215,46 @@ func shapeKeyword(s schema) string {
 func checkRange(s schema, ft FieldType) error {
 	for _, bound := range []struct {
 		keyword string
-		value   *int64
+		value   *Limit
 	}{{"minimum", s.Minimum}, {"maximum", s.Maximum}} {
-		if bound.value != nil && ft.Kind != "integer" {
-			return refusal.At(fmt.Errorf("%s is declared on a property of type %s, a %s bounds an integer property only", bound.keyword, ft.Kind, bound.keyword), bound.keyword)
+		if bound.value == nil {
+			continue
+		}
+
+		if ft.Kind != "integer" && ft.Kind != "number" {
+			return refusal.At(fmt.Errorf("%s is declared on a property of type %s, a %s bounds an integer or a number property only", bound.keyword, ft.Kind, bound.keyword), bound.keyword)
+		}
+
+		if ft.Kind == "integer" && !bound.value.isWhole {
+			return refusal.At(fmt.Errorf("%s is %s, and an integer property takes a whole number of 64 bits", bound.keyword, bound.value.text), bound.keyword)
 		}
 	}
 
-	floor, ceiling := Bounds{Format: s.Format, Minimum: s.Minimum, Maximum: s.Maximum}.Interval()
-	if floor > ceiling {
+	bounds := Bounds{Format: s.Format, Minimum: s.Minimum, Maximum: s.Maximum}
+
+	if lowest, highest := bounds.IntervalOfNumbers(); ft.Kind == "number" && lowest > highest {
+		return refusal.At(fmt.Errorf("minimum %s is above maximum %s, no value fits", s.Minimum.text, s.Maximum.text), "minimum")
+	}
+
+	if floor, ceiling := bounds.Interval(); ft.Kind == "integer" && floor > ceiling {
 		return refusal.At(fmt.Errorf("minimum %d is above maximum %d, no value fits", floor, ceiling), "minimum")
 	}
 
 	return nil
+}
+
+type Limit struct {
+	text    string
+	number  float64
+	whole   int64
+	isWhole bool
+}
+
+func (l *Limit) UnmarshalJSON(raw []byte) error {
+	l.text = string(raw)
+	l.isWhole = json.Unmarshal(raw, &l.whole) == nil
+
+	return json.Unmarshal(raw, &l.number)
 }
 
 func (b Bounds) Interval() (int64, int64) {
@@ -237,14 +265,47 @@ func (b Bounds) Interval() (int64, int64) {
 	}
 
 	if b.Minimum != nil {
-		floor = max(floor, *b.Minimum)
+		floor = max(floor, b.Minimum.whole)
 	}
 
 	if b.Maximum != nil {
-		ceiling = min(ceiling, *b.Maximum)
+		ceiling = min(ceiling, b.Maximum.whole)
 	}
 
 	return floor, ceiling
+}
+
+func (b Bounds) IntervalOfNumbers() (float64, float64) {
+	lowest, highest := -math.MaxFloat64, math.MaxFloat64
+
+	if b.Minimum != nil {
+		lowest = b.Minimum.number
+	}
+
+	if b.Maximum != nil {
+		highest = b.Maximum.number
+	}
+
+	return lowest, highest
+}
+
+func (b Bounds) admitsNumber(value float64) bool {
+	lowest, highest := b.IntervalOfNumbers()
+
+	return value >= lowest && value <= highest
+}
+
+func (b Bounds) FaultOfTheNumbers() string {
+	switch {
+	case b.Minimum == nil && b.Maximum == nil:
+		return ""
+	case b.Maximum == nil:
+		return "the value is below " + b.Minimum.text
+	case b.Minimum == nil:
+		return "the value is above " + b.Maximum.text
+	default:
+		return "the value is not from " + b.Minimum.text + " to " + b.Maximum.text
+	}
 }
 
 func (b Bounds) admitsInteger(value int64) bool {

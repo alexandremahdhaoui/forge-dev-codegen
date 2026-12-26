@@ -45,10 +45,6 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		return nil, refusal.In(refusal.Config, fmt.Errorf("emitting for %q: rest-rust-axum generates rust only", input.Language), "language")
 	}
 
-	if err := restspec.RefuseWhatNoHandlerGets([]byte(input.OpenapiSpec)); err != nil {
-		return nil, err
-	}
-
 	operations, err := restspec.Operations([]byte(input.OpenapiSpec))
 	if err != nil {
 		return nil, fmt.Errorf("reading the paths for %q: %w", input.Name, err)

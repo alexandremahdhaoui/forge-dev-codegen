@@ -488,7 +488,7 @@ func wrongTypeOf(path string, err error, known []string, boolean string) error {
 	}
 
 	taken := map[reflect.Kind]string{
-		reflect.Bool: boolean, reflect.Int: "a whole number", reflect.Int64: "a whole number", reflect.Slice: "a list",
+		reflect.Bool: boolean, reflect.Float64: "a number", reflect.Int: "a whole number", reflect.Int64: "a whole number", reflect.Slice: "a list",
 	}[wrong.Type.Kind()]
 
 	switch {

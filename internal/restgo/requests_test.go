@@ -39,7 +39,7 @@ var logins = []string{
 
 var properties = []string{
 	"alias", "part", "word", "blank", "solid", "punctuation", "letters", "remark", "labels", "homes", "castle", "placesByName", "scores",
-	"id", "born", "seenAt", "photo", "level", "steps", "rank", "score", "friends", "badges", "undeclared",
+	"id", "born", "seenAt", "photo", "level", "steps", "rank", "score", "warmth", "share", "depth", "friends", "badges", "undeclared",
 }
 
 var values = []string{
@@ -54,6 +54,7 @@ var values = []string{
 	`{"street":"Main","kind":"cave"}`, `{"street":"Main","kind":null}`, `{"street":"Ab","other":[1]}`,
 	`0`, `-0`, `1`, `9`, `10`, `-1`, `1.0`, `1e2`, `2147483647`, `2147483648`, `-2147483648`, `-2147483649`, `9223372036854775807`, `9223372036854775808`,
 	`-9223372036854775808`, `-9223372036854775809`, `18446744073709551615`, `18446744073709551616`, `1e999`, `1e-999`, `0.1`, `1e-7`, `01`, `+1`, `.5`, `NaN`, `'a'`, ``,
+	`-1e999`, `Infinity`, `-Infinity`, `-300`, `-50`, `-50.000001`, `60.5`, `60.50000000000001`, `61`, `-3.14`, `-3.13999`, `-1e-300`, `1.7976931348623157e308`,
 	`["0b7c6a52-94de-4e0f-9c3b-0123456789ab",null]`, `"a","alias":"b"`,
 }
 
