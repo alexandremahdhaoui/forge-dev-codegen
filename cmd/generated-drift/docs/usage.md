@@ -4,9 +4,9 @@ Fail a repo when the code its generators wrote is no longer the code they would 
 
 ## Why
 
-Forge decides whether to rebuild from a digest of what a build entry read and what it wrote. The generator between the two is not in that record. Change a generator and every committed file it wrote is stale while every digest still matches, so the build skips and every gate stays green.
+A committed generated file gets old when somebody changes its spec or its generator and does not commit the new file. Every other test still passes, because the old file still compiles.
 
-The artifact store is where those digests live. This engine takes the store away, builds, puts the store back, and compares what git shows before against what git shows after. A build that starts with no memory cannot skip, so every generator runs and every file it writes is compared against what is committed.
+This engine runs `forge build` and compares the files that git shows before the build with the files after it. Forge runs every generator in every build. Forge reuses the result of an engine only when this engine declares the capability `incremental`, and a generator must not declare it. An engine that declares `incremental` and writes committed files can therefore hide an old file from this comparison.
 
 ## Use
 
@@ -21,7 +21,7 @@ test:
 
 The engine runs the forge that stands first on your PATH, whatever its version is. This forge writes the files of your repository in every other build, so the engine must ask the same forge.
 
-The version of forge in go.mod of this repository has no influence on the rebuild. The repositories of one release get their tags together, so go.mod can only name the forge of the release before. The engine reads only the key `artifactStorePath` of forge.yaml and leaves every other key to the forge program, so a new key of a newer forge does not stop the engine.
+The version of forge in go.mod of this repository has no influence on the rebuild. The repositories of one release get their tags together, so go.mod can only name the forge of the release before. The engine never reads forge.yaml and leaves this file to the forge program, so a new key of a newer forge does not stop the engine.
 
 The log of every run and a failing report name the forge with its path and its version. Compare this version with the output of `forge version` when the report names files that you did not expect. Two forge programs on one machine can write different files.
 
@@ -31,27 +31,7 @@ An engine that go built inside a Go workspace with a checkout of forge runs `go 
 
 The engine asks forge for its version in an empty directory and hides `GIT_DIR` and `GIT_WORK_TREE`. A forge that was built without a version answers `dev` there. Inside a repository the same forge would answer the last tag of this repository.
 
-## The artifact store
-
-The gate runs alone in a repo.
-
-It renames the store to a sibling `.aside` file rather than holding it in memory, so an interrupt leaves it on disk under a name. It takes the same `.lock` file forge takes around a store write, once to move the store and once to put it back. It never holds that lock across the build, because the build writes the store itself.
-
-The restore renames the copy back over whatever the build left at the store path. That is why the gate runs alone. An ordinary `forge build` running beside it loses every record it wrote. A second gate on the same repo is worse. It would move the first gate's fresh store aside over the first gate's saved copy, destroy the only copy of the original, and answer green on a comparison the first gate poisoned. So the gate takes a second lock of its own, `.drift-lock` beside the store, and holds it from before the move until after the restore. A second gate waits there rather than interleaving.
-
-A run that finds an `.aside` already in place refuses and names both paths, because an interrupted run left it and the move would overwrite the only copy. Read that file. Move it back over the store path when it is the store you want to keep. Delete it when it is not. Then run the gate again.
-
-The gate leaves the store exactly as it found it, absent included, when it runs alone.
-
-## The build must find nothing to skip
-
-The lock keeps two gates from interleaving their moves. It does not keep the outer forge that started the first gate from writing the whole store back into the hole the second gate has already made, after the lock is released and before the first answer arrives. The second gate then builds against a full store, skips every entry, regenerates nothing, and compares a tree no generator touched.
-
-So the gate reads its own build's output. A build that starts with no artifact store has no record to call anything fresh, so an entry reported as skipped and unchanged proves the store was there. The gate refuses and names every entry forge skipped, the repository and the store path. The refusal holds whoever wrote the store and whenever they wrote it, and it takes no flag.
-
-The shape it matches is one line of forge's own build, `⏭  Skipping <entry> (unchanged)`, whole line, prefix and suffix. Forge writes that line in one place and only after the freshness rule found a record. The other line starting the same way ends `(built by the <stage> stage that needs it)`, which is an entry a test stage owns rather than an entry found fresh, and the suffix separates the two.
-
-An ordinary `forge build` beside the gate is still not protected. The gate's build reads no store, so it reports no skip and the refusal stays silent, while the restore still renames the saved copy over whatever that build wrote. Protecting it needs one lock that every writer of the store respects for the whole of a build, which is forge's to take, not this gate's.
+Do not start a second build in the same repository while this engine runs. The comparison could then read a file that the other build has not finished.
 
 ## Output
 
@@ -65,7 +45,7 @@ A passing repo returns no findings. A failing repo names the forge that ran the 
 
 The comparison is by content, so a file already edited when the gate started is reported only when the build writes over it.
 
-The build already wrote those files, so they sit in the tree when the gate fails. Nothing puts them back. An ordinary `forge build` would skip every one of them, which is the hole this gate exists to catch, so a remedy that says to rebuild would not work. Two consequences. Review the tree rather than rerunning. And a second run compares against what the first run left, so revert the first run's files before you read the second run's answer.
+The build already wrote those files, so they sit in the tree when the gate fails. Nothing puts the old files back. Read the new files with `git diff` instead of a second run. A second run compares with the files of the first run and passes, although nobody has committed them.
 
 ## Next
 

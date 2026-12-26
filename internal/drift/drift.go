@@ -24,10 +24,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 
 	"github.com/alexandremahdhaoui/forge/pkg/toolresolver"
-	"sigs.k8s.io/yaml"
 )
 
 const (
@@ -37,13 +35,6 @@ const (
 
 	forgeName   = "forge"
 	forgeModule = "github.com/alexandremahdhaoui/forge/cmd/forge"
-
-	asideSuffix     = ".aside"
-	storeLockSuffix = ".lock"
-	gateLockSuffix  = ".drift-lock"
-
-	unchangedSkipPrefix = "⏭  Skipping "
-	unchangedSkipSuffix = " (unchanged)"
 
 	gitDirectoryVariable = "GIT_DIR"
 	gitWorkTreeVariable  = "GIT_WORK_TREE"
@@ -73,13 +64,8 @@ type Comparison struct {
 	Forge    Forge
 }
 
-func Check(opts Options) (comparison Comparison, err error) {
+func Check(opts Options) (Comparison, error) {
 	root, err := absoluteRoot(opts.RootDir)
-	if err != nil {
-		return Comparison{}, err
-	}
-
-	storePath, err := artifactStorePath(root)
 	if err != nil {
 		return Comparison{}, err
 	}
@@ -89,30 +75,12 @@ func Check(opts Options) (comparison Comparison, err error) {
 		return Comparison{}, err
 	}
 
-	releaseGate, err := lockPath(storePath + gateLockSuffix)
-	if err != nil {
-		return Comparison{}, err
-	}
-
-	defer releaseGate()
-
 	before, err := snapshot(root)
 	if err != nil {
 		return Comparison{}, err
 	}
 
-	store, err := takeArtifactStore(storePath)
-	if err != nil {
-		return Comparison{}, err
-	}
-
-	defer func() {
-		if back := store.putBack(); back != nil && err == nil {
-			comparison, err = Comparison{}, back
-		}
-	}()
-
-	if err := runForgeBuild(root, storePath, rebuilder); err != nil {
+	if err := runForgeBuild(root, rebuilder); err != nil {
 		return Comparison{}, err
 	}
 
@@ -241,118 +209,7 @@ func absoluteRoot(rootDir string) (string, error) {
 	return root, nil
 }
 
-type savedStore struct {
-	path  string
-	aside string
-	taken bool
-}
-
-func artifactStorePath(root string) (string, error) {
-	text, err := os.ReadFile(filepath.Join(root, "forge.yaml"))
-	if err != nil {
-		return "", fmt.Errorf("reading the forge.yaml of %q: %w", root, err)
-	}
-
-	var spec struct {
-		ArtifactStorePath string `json:"artifactStorePath"`
-	}
-
-	if err := yaml.Unmarshal(text, &spec); err != nil {
-		return "", fmt.Errorf("reading the forge.yaml of %q: %w", root, err)
-	}
-
-	path := spec.ArtifactStorePath
-	if path == "" {
-		return "", fmt.Errorf(`reading the forge.yaml of %q: missing required key "artifactStorePath"`, root)
-	}
-
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(root, path)
-	}
-
-	return path, nil
-}
-
-func takeArtifactStore(path string) (savedStore, error) {
-	saved := savedStore{path: path, aside: path + asideSuffix}
-
-	switch _, err := os.Stat(saved.aside); {
-	case err == nil:
-		return savedStore{}, fmt.Errorf(
-			"refusing to move the artifact store %q aside: %q already holds a copy an interrupted run of this gate saved. "+
-				"read that copy, move it back over %q when it is the store you want to keep, delete it when it is not, "+
-				"then run the gate again",
-			path, saved.aside, path)
-	case !os.IsNotExist(err):
-		return savedStore{}, fmt.Errorf("looking for an artifact store copy at %q: %w", saved.aside, err)
-	}
-
-	unlock, err := lockPath(path + storeLockSuffix)
-	if err != nil {
-		return savedStore{}, err
-	}
-
-	defer unlock()
-
-	if err := os.Rename(path, saved.aside); err != nil {
-		if os.IsNotExist(err) {
-			return saved, nil
-		}
-
-		return savedStore{}, fmt.Errorf("moving the artifact store %q aside to %q: %w", path, saved.aside, err)
-	}
-
-	saved.taken = true
-
-	return saved, nil
-}
-
-func (s savedStore) putBack() error {
-	unlock, err := lockPath(s.path + storeLockSuffix)
-	if err != nil {
-		return err
-	}
-
-	defer unlock()
-
-	if !s.taken {
-		if err := os.Remove(s.path); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("removing the artifact store %q this run created: %w", s.path, err)
-		}
-
-		return nil
-	}
-
-	if err := os.Rename(s.aside, s.path); err != nil {
-		return fmt.Errorf("putting the artifact store %q back from %q: %w", s.path, s.aside, err)
-	}
-
-	return nil
-}
-
-func lockPath(path string) (func(), error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, fmt.Errorf("creating the directory of the lock %q: %w", path, err)
-	}
-
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("opening the lock %q: %w", path, err)
-	}
-
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
-		_ = file.Close()
-
-		return nil, fmt.Errorf("taking the lock %q: %w", path, err)
-	}
-
-	return func() {
-		_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-		_ = file.Close()
-	}, nil
-}
-
-func runForgeBuild(root, storePath string, rebuilder Forge) error {
+func runForgeBuild(root string, rebuilder Forge) error {
 	cmd := exec.Command(rebuilder.Argv[0], append(append([]string{}, rebuilder.Argv[1:]...), "build")...)
 	cmd.Dir = root
 
@@ -362,33 +219,7 @@ func runForgeBuild(root, storePath string, rebuilder Forge) error {
 			root, rebuilder, err, strings.TrimSpace(string(out)))
 	}
 
-	if skipped := artifactsSkippedAsUnchanged(string(out)); len(skipped) > 0 {
-		return fmt.Errorf(
-			"refusing the comparison in %q: this build started with no artifact store, so no entry could be fresh, "+
-				"yet it skipped %s as unchanged. something wrote records into %q while this gate held the store aside, "+
-				"so the comparison would answer on a build that never ran. let the run that wrote them finish, "+
-				"then run the gate again with nothing else touching the repository",
-			root, strings.Join(skipped, ", "), storePath)
-	}
-
 	return nil
-}
-
-func artifactsSkippedAsUnchanged(buildOutput string) []string {
-	skipped := make([]string, 0)
-
-	for _, line := range strings.Split(buildOutput, "\n") {
-		line = strings.TrimRight(line, "\r")
-
-		if !strings.HasPrefix(line, unchangedSkipPrefix) || !strings.HasSuffix(line, unchangedSkipSuffix) {
-			continue
-		}
-
-		skipped = append(skipped,
-			strings.TrimSuffix(strings.TrimPrefix(line, unchangedSkipPrefix), unchangedSkipSuffix))
-	}
-
-	return skipped
 }
 
 func snapshot(root string) (map[string]string, error) {

@@ -20,7 +20,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/drift"
 )
@@ -272,103 +271,17 @@ func TestCheckSaysNothingAboutAFileEditedBeforeTheGateThatTheBuildLeavesAlone(t 
 	}
 }
 
-func TestCheckHidesTheArtifactStoreFromTheBuildSoNoEntryCanSkip(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "test ! -e .forge/artifact-store.yaml || { echo store still there >&2; exit 1; }")
+func TestCheckLeavesTheArtifactStoreToForgeAndIgnoresWhatForgePrintsAboutASkippedBuild(t *testing.T) {
+	root := repoWithStubbedWorkspaceForge(t, `test -e .forge/artifact-store.yaml || { echo no store >&2; exit 1; }
+echo "⏭  Skipping probe (unchanged)" >&2
+printf 'artifacts:\n  - written by forge\n' > .forge/artifact-store.yaml`)
 
-	if _, err := drift.Check(drift.Options{RootDir: root}); err != nil {
-		t.Fatalf("expected the build to find no store, got %v", err)
-	}
-}
-
-func TestCheckRefusesWhenTheBuildReportsAnEntrySkippedAsUnchangedAndNamesEveryOne(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, `echo "⏭  Skipping cli-go-cobra (unchanged)" >&2
-echo "🔨 Building rest-rust-axum (dependencies not tracked)" >&2
-echo "⏭  Skipping tui-rust (unchanged)" >&2`)
-
-	_, err := drift.Check(drift.Options{RootDir: root})
-	if err == nil {
-		t.Fatal("expected a build that skipped an entry with no store to be refused")
-	}
-
-	for _, want := range []string{"cli-go-cobra", "tui-rust", "no artifact store", filepath.Join(root, ".forge", "artifact-store.yaml")} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("expected %q in the refusal, got %v", want, err)
-		}
-	}
-
-	if strings.Contains(err.Error(), "rest-rust-axum") {
-		t.Fatalf("expected an entry the build actually built to be left out of the refusal, got %v", err)
-	}
-}
-
-func TestCheckPutsTheArtifactStoreBackWhenTheBuildReportsAnEntrySkippedAsUnchanged(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, `echo "⏭  Skipping cli-go-cobra (unchanged)" >&2`)
-
-	if _, err := drift.Check(drift.Options{RootDir: root}); err == nil {
-		t.Fatal("expected a build that skipped an entry with no store to be refused")
-	}
-
-	got := read(t, filepath.Join(root, ".forge", "artifact-store.yaml"))
-	if got != "artifacts: []\n" {
-		t.Fatalf("expected the store to be put back, got %q", got)
-	}
-}
-
-func TestCheckSaysNothingWhenTheBuildSkipsAnEntryATestStageOwnsRatherThanAnEntryItFoundFresh(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, `echo "⏭  Skipping demo-probe (built by the demo stage that needs it)" >&2`)
-
-	findings := checkOK(t, root)
-
-	if len(findings) != 0 {
+	if findings := checkOK(t, root); len(findings) != 0 {
 		t.Fatalf("expected no finding, got %v", findings)
 	}
-}
 
-func TestCheckMovesTheArtifactStoreToASiblingSoAnInterruptedRunLeavesItOnDisk(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "test -e .forge/artifact-store.yaml.aside || { echo no sibling >&2; exit 1; }")
-
-	if _, err := drift.Check(drift.Options{RootDir: root}); err != nil {
-		t.Fatalf("expected the store to be moved to a sibling, got %v", err)
-	}
-}
-
-func TestCheckPutsTheArtifactStoreBackAfterTheBuild(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "exit 0")
-
-	checkOK(t, root)
-
-	got := read(t, filepath.Join(root, ".forge", "artifact-store.yaml"))
-	if got != "artifacts: []\n" {
-		t.Fatalf("expected the store to be put back, got %q", got)
-	}
-}
-
-func TestCheckPutsTheArtifactStoreBackWhenTheBuildFails(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "exit 3")
-
-	if _, err := drift.Check(drift.Options{RootDir: root}); err == nil {
-		t.Fatal("expected a failed build to be an error")
-	}
-
-	got := read(t, filepath.Join(root, ".forge", "artifact-store.yaml"))
-	if got != "artifacts: []\n" {
-		t.Fatalf("expected the store to be put back, got %q", got)
-	}
-}
-
-func TestCheckLeavesNoArtifactStoreWhereTheRepoHadNone(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "mkdir -p .forge && printf 'artifacts:\\n  - fresh\\n' > .forge/artifact-store.yaml")
-
-	store := filepath.Join(root, ".forge", "artifact-store.yaml")
-
-	remove(t, store)
-
-	if _, err := drift.Check(drift.Options{RootDir: root}); err != nil {
-		t.Fatalf("checking a repo with no artifact store: %v", err)
-	}
-
-	if _, err := os.Stat(store); !os.IsNotExist(err) {
-		t.Fatalf("expected no store where the repo had none, got %v", err)
+	if got := read(t, filepath.Join(root, ".forge", "artifact-store.yaml")); got != "artifacts:\n  - written by forge\n" {
+		t.Fatalf("expected the store that forge wrote, got %q", got)
 	}
 }
 
@@ -417,36 +330,6 @@ func TestCheckLeavesAKeyOfForgeYamlThatOnlyANewerForgeKnowsToThisForge(t *testin
 
 	if findings := checkOK(t, root); len(findings) != 0 {
 		t.Fatalf("expected no finding, got %v", findings)
-	}
-}
-
-func TestCheckRefusesAForgeYamlThatNamesNoArtifactStorePath(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "exit 0")
-
-	write(t, filepath.Join(root, "forge.yaml"), "name: probe\nenvFile: .envrc\n")
-
-	_, err := drift.Check(drift.Options{RootDir: root})
-	if err == nil {
-		t.Fatal("expected a forge.yaml with no artifactStorePath to be refused")
-	}
-
-	if !strings.Contains(err.Error(), `missing required key "artifactStorePath"`) {
-		t.Fatalf("expected the key to be named, got %v", err)
-	}
-}
-
-func TestCheckRefusesARootDirectoryWithNoForgeYaml(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "exit 0")
-
-	remove(t, filepath.Join(root, "forge.yaml"))
-
-	_, err := drift.Check(drift.Options{RootDir: root})
-	if err == nil {
-		t.Fatal("expected a root with no forge.yaml to be refused")
-	}
-
-	if !strings.Contains(err.Error(), "reading the forge.yaml of") {
-		t.Fatalf("expected the action in the message, got %v", err)
 	}
 }
 
@@ -500,252 +383,6 @@ func TestCheckWrapsAFileItCannotOpenToDigestWithItsPath(t *testing.T) {
 	}
 }
 
-func TestCheckRefusesWhenItCannotTakeTheArtifactStoreLock(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "exit 0")
-
-	remove(t, filepath.Join(root, ".forge", "artifact-store.yaml.lock"))
-	sealDirectory(t, filepath.Join(root, ".forge"))
-
-	_, err := drift.Check(drift.Options{RootDir: root})
-	if err == nil {
-		t.Fatal("expected a lock that cannot be opened to be refused")
-	}
-
-	if !strings.Contains(err.Error(), "opening the lock") {
-		t.Fatalf("expected the action in the message, got %v", err)
-	}
-
-	if !strings.Contains(err.Error(), "artifact-store.yaml.lock") {
-		t.Fatalf("expected the lock it could not open in the message, got %v", err)
-	}
-}
-
-func TestCheckRefusesWhenItCannotTakeTheLockThatKeepsTwoGatesApart(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "exit 0")
-
-	remove(t, filepath.Join(root, ".forge", "artifact-store.yaml.drift-lock"))
-	sealDirectory(t, filepath.Join(root, ".forge"))
-
-	_, err := drift.Check(drift.Options{RootDir: root})
-	if err == nil {
-		t.Fatal("expected a lock that cannot be opened to be refused")
-	}
-
-	if !strings.Contains(err.Error(), "opening the lock") {
-		t.Fatalf("expected the action in the message, got %v", err)
-	}
-
-	if !strings.Contains(err.Error(), "artifact-store.yaml.drift-lock") {
-		t.Fatalf("expected the lock it could not open in the message, got %v", err)
-	}
-}
-
-func TestCheckRefusesWhenTheArtifactStoreDirectoryIsAFile(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "exit 0")
-
-	write(t, filepath.Join(root, "forge.yaml"), "name: probe\nartifactStorePath: blocked/store.yaml\nenvFile: .envrc\n")
-	write(t, filepath.Join(root, "blocked"), "not a directory\n")
-
-	_, err := drift.Check(drift.Options{RootDir: root})
-	if err == nil {
-		t.Fatal("expected a store directory that is a file to be refused")
-	}
-
-	if !strings.Contains(err.Error(), "creating the directory of the lock") {
-		t.Fatalf("expected the action in the message, got %v", err)
-	}
-}
-
-func TestCheckWrapsAFailureToTakeTheArtifactStoreLockAfterTheBuild(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "rm .forge/artifact-store.yaml.lock && chmod 500 .forge")
-
-	_, err := drift.Check(drift.Options{RootDir: root})
-
-	unsealDirectory(t, filepath.Join(root, ".forge"))
-
-	if err == nil {
-		t.Fatal("expected a lock that cannot be reopened to be an error")
-	}
-
-	if !strings.Contains(err.Error(), "opening the lock") {
-		t.Fatalf("expected the action in the message, got %v", err)
-	}
-}
-
-func TestCheckWrapsAnArtifactStoreItCannotRemoveWhereTheRepoHadNone(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t,
-		"mkdir -p .forge && printf 'artifacts:\\n  - fresh\\n' > .forge/artifact-store.yaml && chmod 500 .forge")
-
-	remove(t, filepath.Join(root, ".forge", "artifact-store.yaml"))
-
-	_, err := drift.Check(drift.Options{RootDir: root})
-
-	unsealDirectory(t, filepath.Join(root, ".forge"))
-
-	if err == nil {
-		t.Fatal("expected a store this run created and cannot remove to be an error")
-	}
-
-	if !strings.Contains(err.Error(), "removing the artifact store") {
-		t.Fatalf("expected the action in the message, got %v", err)
-	}
-}
-
-func TestCheckWrapsAnArtifactStoreItCannotMoveAsideWithItsPath(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "exit 0")
-	store := filepath.Join(root, ".forge", "artifact-store.yaml")
-
-	sealDirectory(t, filepath.Dir(store))
-
-	_, err := drift.Check(drift.Options{RootDir: root})
-	if err == nil {
-		t.Fatal("expected a store that cannot be moved aside to be refused")
-	}
-
-	if !strings.Contains(err.Error(), "moving the artifact store") {
-		t.Fatalf("expected the action in the message, got %v", err)
-	}
-
-	if !strings.Contains(err.Error(), store) {
-		t.Fatalf("expected the store path in the message, got %v", err)
-	}
-}
-
-func TestCheckWrapsAnArtifactStoreItCannotPutBackWithItsPath(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "chmod 500 .forge")
-
-	_, err := drift.Check(drift.Options{RootDir: root})
-	if err == nil {
-		t.Fatal("expected a store that cannot be put back to be refused")
-	}
-
-	unsealDirectory(t, filepath.Join(root, ".forge"))
-
-	if !strings.Contains(err.Error(), "putting the artifact store") {
-		t.Fatalf("expected the action in the message, got %v", err)
-	}
-}
-
-func TestCheckAnswersNothingWhenTheBuildOnlyRewritesTheArtifactStore(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "mkdir -p .forge && printf 'artifacts:\\n  - rebuilt\\n' > .forge/artifact-store.yaml")
-
-	findings := checkOK(t, root)
-
-	if len(findings) != 0 {
-		t.Fatalf("expected the ignored store to be invisible, got %v", findings)
-	}
-}
-
-func TestCheckRefusesAnArtifactStoreCopyAnInterruptedRunLeftBehindAndNamesBothPaths(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "exit 0")
-
-	store := filepath.Join(root, ".forge", "artifact-store.yaml")
-	aside := store + ".aside"
-	orphan := "artifacts:\n  - saved by a run that died\n"
-
-	write(t, aside, orphan)
-
-	_, err := drift.Check(drift.Options{RootDir: root})
-	if err == nil {
-		t.Fatal("expected a leftover copy of the artifact store to be refused")
-	}
-
-	for _, want := range []string{store, aside, "run the gate again"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("expected %q in the refusal, got %v", want, err)
-		}
-	}
-
-	if got := read(t, aside); got != orphan {
-		t.Fatalf("expected the leftover copy untouched, got %q", got)
-	}
-
-	if got := read(t, store); got != "artifacts: []\n" {
-		t.Fatalf("expected the artifact store untouched, got %q", got)
-	}
-}
-
-func TestCheckWrapsAnArtifactStoreCopyItCannotLookForWithItsPath(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, "exit 0")
-	aside := filepath.Join(root, ".forge", "artifact-store.yaml.aside")
-
-	unreachable := t.TempDir()
-
-	symlink(t, filepath.Join(unreachable, "copy.yaml"), aside)
-	hideDirectory(t, unreachable)
-
-	_, err := drift.Check(drift.Options{RootDir: root})
-	if err == nil {
-		t.Fatal("expected a copy the gate cannot look for to be an error")
-	}
-
-	if !strings.Contains(err.Error(), "looking for an artifact store copy at") {
-		t.Fatalf("expected the action in the message, got %v", err)
-	}
-
-	if !strings.Contains(err.Error(), aside) {
-		t.Fatalf("expected the path in the message, got %v", err)
-	}
-}
-
-func TestTwoChecksOnOneRepositoryRunOneAtATimeAndLeaveTheArtifactStoreTheyFound(t *testing.T) {
-	root := repoWithStubbedWorkspaceForge(t, `mkdir .forge/building || { echo two builds at once >&2; exit 1; }
-printf 'artifacts:\n  - rebuilt\n' > .forge/artifact-store.yaml
-sleep 1
-rmdir .forge/building`)
-
-	store := filepath.Join(root, ".forge", "artifact-store.yaml")
-	found := "artifacts:\n  - found\n"
-
-	write(t, store, found)
-
-	done := make(chan struct{}, 2)
-
-	check := func() {
-		defer func() { done <- struct{}{} }()
-
-		comparison, err := drift.Check(drift.Options{RootDir: root})
-		if err != nil {
-			t.Errorf("a check sharing the repository with another answered %v", err)
-
-			return
-		}
-
-		if len(comparison.Findings) != 0 {
-			t.Errorf("a check sharing the repository with another found %v", comparison.Findings)
-		}
-	}
-
-	go check()
-
-	waitForPath(t, filepath.Join(root, ".forge", "building"))
-
-	go check()
-
-	<-done
-	<-done
-
-	if got := read(t, store); got != found {
-		t.Fatalf("expected the artifact store the checks found, got %q", got)
-	}
-}
-
-func waitForPath(t *testing.T, path string) {
-	t.Helper()
-
-	deadline := time.Now().Add(30 * time.Second)
-
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(path); err == nil {
-			return
-		}
-
-		time.Sleep(5 * time.Millisecond)
-	}
-
-	t.Fatalf("waiting for %q: it never appeared", path)
-}
-
 func checkOK(t *testing.T, root string) []drift.Finding {
 	t.Helper()
 
@@ -778,8 +415,6 @@ func repoWithStubbedWorkspaceForge(t *testing.T, body string) string {
 	write(t, filepath.Join(root, ".gitignore"), "/.forge/\n/build/\n")
 	write(t, filepath.Join(root, "zz_generated.rs"), "generated\n")
 	write(t, filepath.Join(root, ".forge", "artifact-store.yaml"), "artifacts: []\n")
-	write(t, filepath.Join(root, ".forge", "artifact-store.yaml.lock"), "")
-	write(t, filepath.Join(root, ".forge", "artifact-store.yaml.drift-lock"), "")
 
 	git(t, root, "init")
 	git(t, root, "add", "forge.yaml", ".gitignore", "zz_generated.rs")
@@ -859,42 +494,6 @@ func read(t *testing.T, path string) string {
 	return string(content)
 }
 
-func sealDirectory(t *testing.T, path string) {
-	t.Helper()
-
-	if err := os.Chmod(path, 0o500); err != nil {
-		t.Fatalf("sealing %q: %v", path, err)
-	}
-
-	t.Cleanup(func() { _ = os.Chmod(path, 0o755) })
-}
-
-func unsealDirectory(t *testing.T, path string) {
-	t.Helper()
-
-	if err := os.Chmod(path, 0o755); err != nil {
-		t.Fatalf("unsealing %q: %v", path, err)
-	}
-}
-
-func hideDirectory(t *testing.T, path string) {
-	t.Helper()
-
-	if err := os.Chmod(path, 0o000); err != nil {
-		t.Fatalf("hiding %q: %v", path, err)
-	}
-
-	t.Cleanup(func() { _ = os.Chmod(path, 0o755) })
-}
-
-func symlink(t *testing.T, target, path string) {
-	t.Helper()
-
-	if err := os.Symlink(target, path); err != nil {
-		t.Fatalf("linking %q to %q: %v", path, target, err)
-	}
-}
-
 func sealFile(t *testing.T, path string) {
 	t.Helper()
 
@@ -903,12 +502,4 @@ func sealFile(t *testing.T, path string) {
 	}
 
 	t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
-}
-
-func remove(t *testing.T, path string) {
-	t.Helper()
-
-	if err := os.Remove(path); err != nil {
-		t.Fatalf("removing %q: %v", path, err)
-	}
 }
