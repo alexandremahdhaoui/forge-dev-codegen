@@ -123,10 +123,11 @@ impl AsyncWrite for Client {
 
     fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
         let flushed = ready!(Pin::new(&mut self.stream).poll_flush(context));
-        self.is_sending = false;
 
-        if let Some(reader) = self.connection.methods().reader.take() {
-            reader.wake();
+        if std::mem::take(&mut self.is_sending) {
+            if let Some(reader) = self.connection.methods().reader.take() {
+                reader.wake();
+            }
         }
 
         Poll::Ready(flushed)
