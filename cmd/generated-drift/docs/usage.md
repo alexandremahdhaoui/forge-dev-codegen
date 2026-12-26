@@ -47,7 +47,7 @@ A passing repo returns no findings. A failing repo names the forge that ran the 
 
 The comparison is by content, so a file already edited when the gate started is reported only when the build writes over it.
 
-The build already wrote those files, so they sit in the tree when the gate fails. Nothing puts the old files back. Read the new files with `git diff` instead of a second run. A second run compares with the files of the first run and passes, although nobody has committed them.
+The build already wrote those files, so they sit in the tree when the gate fails. Nothing puts the old files back. Read the new files with `git diff` instead of a second run. A second run compares with the files of the first run and passes, although nobody has committed them. The same happens after a run that somebody stopped, because its `forge build` can still write the files.
 
 ## Next
 
