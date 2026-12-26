@@ -32,11 +32,11 @@ func TestEachFunctionThatAKindOwnsNamesThatKind(t *testing.T) {
 		"uuid::Uuid::new_v4":         {"createUuid"},
 		"uuid::Uuid::now_v7":         {"createUuid", "readClock"},
 		"rand::random":               {"createUuid"},
-		"std::fs::read":              {"readFile"},
+		"std::fs::read":              {"readFile", "readFiles"},
 		"std::fs::rename":            {"writeFile", "writeManagedFile"},
-		"std::fs::remove_file":       {"removeManagedFile"},
+		"std::fs::remove_file":       {"removeManagedFile", "removeOtherManagedFiles"},
 		"rustix::fs::renameat_with":  {"writeFile", "writeManagedFile"},
-		"std::fs::File::try_lock":    {"gitClone", "gitMoveBranch", "removeManagedFile", "writeCronTable", "writeFile", "writeManagedFile"},
+		"std::fs::File::try_lock":    {"gitClone", "gitMoveBranch", "removeManagedFile", "removeOtherManagedFiles", "writeCronTable", "writeFile", "writeManagedFile"},
 		"std::process::Command::new": {"gitBuildCommit", "gitBuildMerge", "gitClone", "gitFetch", "gitMoveBranch", "gitPush", "readCronTable", "readProgramOutput", "runProgram", "writeCronTable"},
 	} {
 		if got := owners[function]; !reflect.DeepEqual(got, want) {

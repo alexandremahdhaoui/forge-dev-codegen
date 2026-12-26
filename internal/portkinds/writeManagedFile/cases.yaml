@@ -62,7 +62,29 @@
         content: new
       shows:
         - "change managed SANDBOX/directory/file: same becomes new"
-- name: an edited file stays while the wanted content is the same and is refused when it changes
+- name: an edited read only file is refused also while the wanted content is the same
+  calls:
+    - given:
+        - "mkdir directory"
+      takes:
+        path: file
+        mode: "0444"
+        content: first
+      shows:
+        - "create managed SANDBOX/directory/file: nothing becomes first"
+    - given:
+        - "chmod u+w directory/file"
+        - "printf edited > directory/file"
+        - "chmod u-w directory/file"
+      takes:
+        path: file
+        mode: "0444"
+        content: first
+      refuses: SANDBOX/directory/file was edited after sample-tool wrote it
+      then:
+        - run: "cat directory/file"
+          prints: edited
+- name: an edited file that its owner may write stays while the wanted content is the same and is refused when it changes
   calls:
     - given:
         - "mkdir directory"

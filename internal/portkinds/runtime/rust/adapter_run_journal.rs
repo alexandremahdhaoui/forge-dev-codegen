@@ -138,7 +138,8 @@ impl Plan {
         let recorded = self.recorded.get(&place);
         let current = current_file(&place)?;
         if let Some(current) = current.as_ref().map(FileVersion::fingerprint).filter(|current| *current != wanted) {
-            if recorded == Some(&wanted) {
+            let owner_may_write = new.mode & 0o200 != 0;
+            if owner_may_write && recorded == Some(&wanted) {
                 return Ok(());
             }
             refuse_a_file_of_somebody_else(&place, &current, recorded)?;
@@ -149,14 +150,24 @@ impl Plan {
     }
 
     pub fn remove_managed(&mut self, place: Place) -> Result<(), Cause> {
+        self.remove_recorded(" managed", place)
+    }
+
+    fn remove_recorded(&mut self, kind: &str, place: Place) -> Result<(), Cause> {
         self.refuse_a_second_change(&place)?;
         let current = current_file(&place)?;
         if let Some(current) = &current {
             refuse_a_file_of_somebody_else(&place, &current.fingerprint(), self.recorded.get(&place))?;
         }
         self.written.remove(&place);
-        self.change_file(" managed", place, current, None);
+        self.change_file(kind, place, current, None);
         Ok(())
+    }
+
+    pub fn remove_other_managed(&mut self, directory: &Path, kept: &[Place]) -> Result<(), Cause> {
+        let is_removed = |place: &&Place| place.root() == directory && !kept.contains(place);
+        let removed: Vec<Place> = self.recorded.keys().filter(is_removed).cloned().collect();
+        removed.into_iter().try_for_each(|place| self.remove_recorded(" unused", place))
     }
 
     pub fn replace(&mut self, place: Place, known: Option<(bool, Vec<u8>)>, new: Option<(bool, Vec<u8>)>) -> Result<(), Cause> {

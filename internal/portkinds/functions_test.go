@@ -160,6 +160,7 @@ func everyChangeOfOneDirectoryAndOneProgram() []CommandPort {
 		{Kind: "gitMoveBranch", Settings: map[string]string{"repository": "homeDir", "program": "crontabProgram"}},
 		{Kind: "gitPush", Settings: map[string]string{"repository": "homeDir", "program": "crontabProgram"}},
 		{Kind: "removeManagedFile", Settings: map[string]string{"directory": "homeDir"}},
+		{Kind: "removeOtherManagedFiles", Settings: map[string]string{"directory": "homeDir"}},
 		{Kind: "runProgram", Settings: map[string]string{"program": "crontabProgram"}},
 		{Kind: "writeCronTable", Settings: map[string]string{"program": "crontabProgram"}},
 		{Kind: "writeFile", Settings: map[string]string{"directory": "homeDir"}},
