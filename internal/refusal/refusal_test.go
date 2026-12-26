@@ -18,6 +18,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -102,6 +104,63 @@ func TestAnErrorWithoutAPlaceStaysAnError(t *testing.T) {
 		if got, err := answer(wrong); got != nil || err == nil || err.Error() != wrong.Error() {
 			t.Errorf("got %+v and %v, want the error %v", got, err, wrong)
 		}
+	}
+}
+
+type input struct{ SrcDir string }
+
+func TestAMistakeInTheControllersStandsInTheNearestFileAtOrAboveTheCell(t *testing.T) {
+	root := t.TempDir()
+	cell := filepath.Join(root, "src", "driver", "cli")
+
+	if err := errors.Join(os.MkdirAll(cell, 0o755), os.WriteFile(filepath.Join(root, "controllers.yaml"), nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+
+	tooLong := refusal.In(refusal.Controllers, fmt.Errorf("reading controllers.yaml: %w", refusal.At(errors.New("too long"), "types", "Cake")))
+	broken := refusal.In(refusal.Controllers, errors.New("reading controllers.yaml: a second document"))
+
+	for directory, file := range map[string]string{root: "controllers.yaml", cell: "../../../controllers.yaml"} {
+		for _, test := range []struct {
+			err  error
+			want entry
+		}{
+			{fmt.Errorf("emitting: %w", tooLong), entry{file, "too long", []any{"types", "Cake"}}},
+			{fmt.Errorf("emitting: %w", broken), entry{file, "reading controllers.yaml: a second document", nil}},
+			{fmt.Errorf("emitting: %w", refusal.InAnotherFile(tooLong)), entry{file, "too long", []any{"types", "Cake"}}},
+		} {
+			generate := func(input) (*output, error) { return nil, test.err }
+
+			got, err := refusal.Handler(refusal.Wiring, generate, func(refusals []entry) *output {
+				return &output{files: refusal.Files(refusals), refusals: refusals}
+			})(context.Background(), input{SrcDir: directory})
+			if err != nil {
+				t.Fatalf("%s: got the error %v, want a refusal", file, err)
+			}
+
+			if want := (output{files: []string{file}, refusals: []entry{test.want}}); !reflect.DeepEqual(*got, want) {
+				t.Errorf("got  %+v\nwant %+v", *got, want)
+			}
+		}
+	}
+
+	ofAThirdFile := refusal.In(refusal.Controllers, fmt.Errorf("reading controllers.yaml: %w", refusal.InAnotherFile(errors.New("reading api/cake.yaml: too long"))))
+	generate := func(input) (*output, error) { return nil, ofAThirdFile }
+
+	got, err := refusal.Handler(refusal.Wiring, generate, func([]entry) *output { return &output{} })(context.Background(), input{SrcDir: root})
+	if got != nil || err == nil {
+		t.Errorf("a mistake in a third file is no refusal, got %+v and %v", got, err)
+	}
+}
+
+func TestOnlyAFileThatTheGeneratorOpenedStandsInTheListOfFiles(t *testing.T) {
+	got := refusal.Files([]entry{{Document: refusal.Wiring}, {Document: "../controllers.yaml"}, {Document: refusal.Config}, {Document: "../controllers.yaml"}})
+	if !reflect.DeepEqual(got, []string{"../controllers.yaml"}) {
+		t.Errorf("got %v", got)
+	}
+
+	if none := refusal.Files([]entry{{Document: refusal.Wiring}}); none == nil || len(none) != 0 {
+		t.Errorf("an answer without such a file lists nothing, got %#v", none)
 	}
 }
 

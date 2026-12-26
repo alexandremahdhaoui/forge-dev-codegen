@@ -16,6 +16,8 @@ package refusal
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 )
@@ -26,6 +28,8 @@ const (
 	Proto       = "proto"
 	Wiring      = "wiring"
 	Controllers = "controllers"
+
+	controllersFile = "controllers.yaml"
 )
 
 var received = []string{Config, OpenAPI, Proto, Wiring}
@@ -91,13 +95,55 @@ func Handler[I, O any, E Entry](document string, generate func(I) (*O, error), r
 			return output, nil
 		}
 
-		return refused(err, document, refusing)
+		return refused(err, document, controllersOf(input), refusing)
 	}
 }
 
-func refused[O any, E Entry](err error, document string, refusing func([]E) *O) (*O, error) {
+func Files[E Entry](refusals []E) []string {
+	files := []string{}
+
+	for _, refusal := range refusals {
+		if document := entry(refusal).Document; !slices.Contains(received, document) && !slices.Contains(files, document) {
+			files = append(files, document)
+		}
+	}
+
+	return files
+}
+
+func controllersOf(input any) string {
+	model := reflect.ValueOf(input)
+	if model.Kind() != reflect.Struct || !model.FieldByName("SrcDir").IsValid() {
+		return ""
+	}
+
+	cell := model.FieldByName("SrcDir").String()
+
+	for above := "."; cell != ""; above = filepath.Join("..", above) {
+		file := filepath.Join(above, controllersFile)
+		if _, err := os.Stat(filepath.Join(cell, file)); err == nil {
+			return filepath.ToSlash(file)
+		}
+
+		if directory, err := filepath.Abs(filepath.Join(cell, above)); err != nil || directory == filepath.Dir(directory) {
+			break
+		}
+	}
+
+	return ""
+}
+
+func refused[O any, E Entry](err error, document, controllers string, refusing func([]E) *O) (*O, error) {
 	found := entriesOf(err, entry{Document: document, Message: err.Error()})
-	if !slices.ContainsFunc(found, entry.hasAPlace) {
+
+	for i := range found {
+		if found[i].Document == Controllers && controllers != "" {
+			found[i].Document = controllers
+		}
+	}
+
+	isInControllers := func(e entry) bool { return controllers != "" && e.Document == controllers }
+	if !slices.ContainsFunc(found, func(e entry) bool { return e.hasAPlace() || isInControllers(e) }) {
 		return nil, err
 	}
 
@@ -108,7 +154,7 @@ func refused[O any, E Entry](err error, document string, refusing func([]E) *O) 
 			continue
 		}
 
-		if !slices.Contains(received, e.Document) {
+		if !slices.Contains(received, e.Document) && !isInControllers(e) {
 			e.Document, e.Path = document, nil
 		}
 
@@ -121,6 +167,15 @@ func refused[O any, E Entry](err error, document string, refusing func([]E) *O) 
 func entriesOf(err error, at entry) []entry {
 	switch held := err.(type) {
 	case elsewhere:
+		inside := entriesOf(held.error, entry{Message: held.Error()})
+		if !slices.ContainsFunc(inside, func(e entry) bool { return e.Document != Controllers }) {
+			return inside
+		}
+
+		if at.Document == Controllers {
+			at.Document, at.Path = "", nil
+		}
+
 		return []entry{at}
 	case *placed:
 		if held.document != "" {

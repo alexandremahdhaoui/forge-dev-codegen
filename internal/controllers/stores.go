@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -66,14 +67,14 @@ func (s *Spec) readStores(d document) error {
 	for _, name := range names {
 		store, err := s.storeOf(name, d.Stores[name])
 		if err != nil {
-			return fmt.Errorf("store %q: %w", name, err)
+			return refusal.At(fmt.Errorf("store %q: %w", name, err), "stores", name)
 		}
 
 		s.Stores = append(s.Stores, store)
 	}
 
 	if err := refuseEqualNames(names); err != nil {
-		return fmt.Errorf("stores: %w", err)
+		return refusal.At(fmt.Errorf("stores: %w", err), "stores")
 	}
 
 	return nil
@@ -381,11 +382,11 @@ func (s *Spec) checkRows() error {
 			holdsBytes := func(f Field) bool { return f.Shape.innermost().Kind == Bytes }
 
 			if holder := s.holderOf(f.Shape, func(f Field) bool { return f.Secret }, nil); holder != "" {
-				return fmt.Errorf("store %q: the field %q holds the type %s, which has a secret, and the store would hold the plain text", store.Name, f.Name, holder)
+				return refusal.At(fmt.Errorf("store %q: the field %q holds the type %s, which has a secret, and the store would hold the plain text", store.Name, f.Name, holder), "stores", store.Name)
 			}
 
 			if holdsBytes(f) || s.holderOf(f.Shape, holdsBytes, nil) != "" {
-				return fmt.Errorf("store %q: the field %q holds bytes, and a store writes a row as JSON text", store.Name, f.Name)
+				return refusal.At(fmt.Errorf("store %q: the field %q holds bytes, and a store writes a row as JSON text", store.Name, f.Name), "stores", store.Name)
 			}
 		}
 	}

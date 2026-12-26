@@ -31,6 +31,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/reconcilers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -127,7 +128,7 @@ func (l Language) parse(doc []byte) (Spec, error) {
 		entries map[string]json.RawMessage
 	}{{"errors", d.Errors}, {"settings", d.Settings}, {"stores", d.Stores}, {"types", d.Types}} {
 		if block.entries != nil && len(block.entries) == 0 {
-			return Spec{}, fmt.Errorf("%s is empty, leave the key out", block.name)
+			return Spec{}, refusal.At(fmt.Errorf("%s is empty, leave the key out", block.name), block.name)
 		}
 	}
 
@@ -135,7 +136,7 @@ func (l Language) parse(doc []byte) (Spec, error) {
 
 	switch {
 	case d.Reconcilers != nil && l != Go:
-		return Spec{}, fmt.Errorf("reconcilers: only a Go program has reconcilers, because no generator writes them in another language")
+		return Spec{}, refusal.At(fmt.Errorf("reconcilers: only a Go program has reconcilers, because no generator writes them in another language"), "reconcilers")
 	case d.Reconcilers != nil:
 		declared, findings := reconcilers.Check(File, doc)
 		if err := reconcilers.Refuse(doc, findings); err != nil {
@@ -144,7 +145,7 @@ func (l Language) parse(doc []byte) (Spec, error) {
 
 		s.Reconcilers = declared
 	case len(d.Controllers) == 0:
-		return Spec{}, fmt.Errorf("controllers is empty, a program has at least one controller")
+		return Spec{}, refusal.At(fmt.Errorf("controllers is empty, a program has at least one controller"), "controllers")
 	}
 
 	for _, read := range []func(document) error{
@@ -276,7 +277,7 @@ func keysOf(raw json.RawMessage, known ...string) (map[string]json.RawMessage, e
 
 	for _, key := range slices.Sorted(maps.Keys(held)) {
 		if !slices.Contains(known, key) {
-			return nil, fmt.Errorf("unknown key %q, the keys are %s", key, strings.Join(known, ", "))
+			return nil, refusal.At(fmt.Errorf("unknown key %q, the keys are %s", key, strings.Join(known, ", ")), key)
 		}
 	}
 

@@ -263,7 +263,7 @@ func (s *Spec) readSettings(d document) error {
 		}
 
 		if err != nil {
-			return fmt.Errorf("setting %q: %w", name, err)
+			return refusal.At(fmt.Errorf("setting %q: %w", name, err), "settings", name)
 		}
 	}
 
@@ -276,7 +276,7 @@ func (s *Spec) readSettings(d document) error {
 	delete(all.Properties, cellmanifest.HomeDir)
 
 	if declared && s.Settings.Properties[cellmanifest.HomeDir] != nil && cellmanifest.AddHomeDir(all.Properties) && reflect.DeepEqual(home, all.Properties[cellmanifest.HomeDir]) {
-		return fmt.Errorf("setting %q: the generator adds the same setting itself, so remove it", cellmanifest.HomeDir)
+		return refusal.At(fmt.Errorf("setting %q: the generator adds the same setting itself, so remove it", cellmanifest.HomeDir), "settings", cellmanifest.HomeDir)
 	}
 
 	return nil

@@ -24,6 +24,7 @@ import (
 	"unicode"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -64,7 +65,7 @@ func (s *Spec) readErrors(d document) error {
 		}
 
 		if err != nil {
-			return fmt.Errorf("error %q: %w", name, err)
+			return refusal.At(fmt.Errorf("error %q: %w", name, err), "errors", name)
 		}
 
 		s.Errors = append(s.Errors, declared)

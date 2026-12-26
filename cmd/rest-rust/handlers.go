@@ -25,7 +25,7 @@ import (
 
 func NewHandlers() Handlers {
 	return Handlers{Generate: refusal.Handler(refusal.OpenAPI, generate, func(refusals []Refusal) *GenerateOutput {
-		return &GenerateOutput{Refusals: refusals, Reads: []string{}}
+		return &GenerateOutput{Refusals: refusals, Reads: refusal.Files(refusals)}
 	})}
 }
 

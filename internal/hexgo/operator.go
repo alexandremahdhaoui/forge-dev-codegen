@@ -58,7 +58,7 @@ func refuseWhatNoOperatorReads(spec controllers.Spec, wiring hexrust.Wiring) err
 		{"types", len(spec.Types) > 0},
 	} {
 		if block.isThere {
-			return refusal.In(refusal.Controllers, fmt.Errorf("%s: a reconciler declares no port yet, so nothing in a program with reconcilers uses this block, remove it", block.name))
+			return refusal.In(refusal.Controllers, fmt.Errorf("%s: a reconciler declares no port yet, so nothing in a program with reconcilers uses this block, remove it", block.name), block.name)
 		}
 	}
 
@@ -67,7 +67,7 @@ func refuseWhatNoOperatorReads(spec controllers.Spec, wiring hexrust.Wiring) err
 	}
 
 	if name := spec.Reconcilers[0].Name; name != "" {
-		return refusal.In(refusal.Controllers, fmt.Errorf("the reconciler %s belongs to a program without Kubernetes, and no generator writes the driver of such a program yet", name))
+		return refusal.In(refusal.Controllers, fmt.Errorf("the reconciler %s belongs to a program without Kubernetes, and no generator writes the driver of such a program yet", name), "reconcilers", 0, "name")
 	}
 
 	if len(wiring.Ports)+len(wiring.Drivers) > 0 {
