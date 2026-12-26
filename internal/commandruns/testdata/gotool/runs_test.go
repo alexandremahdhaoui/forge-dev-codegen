@@ -449,17 +449,17 @@ func TestADamagedLogStopsTheRecoveryAndChangesNothing(t *testing.T) {
 	logs := map[string]string{
 		strings.Replace(string(whole), `"version":1`, `"version":2`, 1):                                      "another version of sample-tool wrote",
 		strings.Replace(string(whole), `"changed"`, `"../changed"`, 1):                                       "does not name a file below",
-		strings.Replace(string(whole), `"run":`, `"runs":`, 1):                                               "is damaged, nothing was changed",
+		strings.Replace(string(whole), `"run":`, `"runs":`, 1):                                               "is damaged. Compare each file",
 		strings.Replace(string(whole), `"sample-tool-`, `"another-tool-`, 1):                                 "another version of sample-tool wrote",
-		`{"version":1,"run":"sample-tool-1"}`:                                                                "is damaged, nothing was changed",
-		`{"version":1,"run":"sample-tool-1","directories":null,"files":null}`:                                "is damaged, nothing was changed",
-		`{"version":1,"run":"sample-tool-1","directories":null,"files":[{"place":{"root":"/","name":"a"}}]}`: "is damaged, nothing was changed",
-		strings.Replace(string(whole), `"version"`, `"VERSION"`, 1):                                          "is damaged, nothing was changed",
-		string(whole) + string(whole):                                                                        "is damaged, nothing was changed",
-		string(whole) + " and more":                                                                          "is damaged, nothing was changed",
+		`{"version":1,"run":"sample-tool-1"}`:                                                                "is damaged. Compare each file",
+		`{"version":1,"run":"sample-tool-1","directories":null,"files":null}`:                                "is damaged. Compare each file",
+		`{"version":1,"run":"sample-tool-1","directories":null,"files":[{"place":{"root":"/","name":"a"}}]}`: "is damaged. Compare each file",
+		strings.Replace(string(whole), `"version"`, `"VERSION"`, 1):                                          "is damaged. Compare each file",
+		string(whole) + string(whole):                                                                        "is damaged. Compare each file",
+		string(whole) + " and more":                                                                          "is damaged. Compare each file",
 	}
 	for length := range len(whole) {
-		logs[string(whole[:length])] = "is damaged, nothing was changed"
+		logs[string(whole[:length])] = "is damaged. Compare each file"
 	}
 
 	before := snapshot(t, s.home)
@@ -473,7 +473,7 @@ func TestADamagedLogStopsTheRecoveryAndChangesNothing(t *testing.T) {
 		_, err := run.Recover(t.Context())
 		run.Release()
 
-		if err == nil || !strings.Contains(err.Error(), want) {
+		if err == nil || !strings.HasPrefix(err.Error(), "refusing the changes: ") || !strings.Contains(err.Error(), want) {
 			t.Fatalf("the log %q is refused with %v, want %s", log, err, want)
 		}
 
