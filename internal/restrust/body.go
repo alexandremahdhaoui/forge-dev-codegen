@@ -17,6 +17,7 @@ package restrust
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -25,6 +26,10 @@ import (
 type bodyView struct {
 	Const      string
 	Properties []propertyView
+}
+
+func (b bodyView) HoldsLimitOfANumber() bool {
+	return slices.ContainsFunc(b.Properties, func(p propertyView) bool { return strings.Contains(p.Shape, "Shape::Between(") })
 }
 
 type propertyView struct {
@@ -44,13 +49,14 @@ type shapes struct {
 func (v *shapes) shapeOf(ft restapi.FieldType) string {
 	shape := map[string]string{
 		"boolean": "Shape::Flag",
-		"number":  "Shape::Number",
 		"value":   "Shape::Any",
 	}[ft.Kind]
 
 	switch ft.Kind {
 	case "integer":
 		shape = shapeOfInteger(ft.Bounds)
+	case "number":
+		shape = shapeOfNumber(ft.Bounds)
 	case "string":
 		shape = shapeOfText(ft.Bounds)
 
@@ -129,7 +135,9 @@ func readsBody(name string) string {
 const bodyTemplate = `
 {{- define "shapes" }}
 {{- range .Bodies }}
-
+{{ if .HoldsLimitOfANumber }}
+#[allow(clippy::approx_constant)]
+{{- end }}
 static {{ .Const }}: &[Property] = &[
 {{- range .Properties }}
     Property {
@@ -144,6 +152,7 @@ static {{ .Const }}: &[Property] = &[
 #[allow(dead_code)]
 enum Shape {
     Any,
+    Between(f64, f64, &'static str),
     Flag,
     Format(&'static str, fn(&str) -> bool),
     Integer,
@@ -188,6 +197,13 @@ impl Shape {
 
                 fault
             }
+            (Self::Between(lowest, highest, fault), Value::Number(number)) => {
+                if number.as_f64().is_some_and(|number| (*lowest..=*highest).contains(&number)) {
+                    return None;
+                }
+
+                fault
+            }
             (Self::OrNull(shape), _) => return shape.fault(value, place),
             (Self::List(item), Value::Array(held)) => {
                 return held.iter().find_map(|value| item.fault(value, &format!("{place}[]")));
@@ -202,7 +218,7 @@ impl Shape {
             (Self::Integer | Self::Within(..), _) => "the value is not an integer",
             (Self::List(_), _) => "the value is not a list",
             (Self::Map(_) | Self::Object(_), _) => "the value is not an object",
-            (Self::Number, _) => "the value is not a number",
+            (Self::Number | Self::Between(..), _) => "the value is not a number",
             (Self::Format(..) | Self::Text, _) => "the value is not a text",
         };
 

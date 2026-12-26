@@ -31,8 +31,8 @@ type Bounds struct {
 	MaxLength *int
 	Pattern   *pattern.Pattern
 	Format    string
-	Minimum   *int64
-	Maximum   *int64
+	Minimum   *Limit
+	Maximum   *Limit
 }
 
 func (b Bounds) declared() bool {
@@ -252,12 +252,22 @@ func breaks(b Bounds, raw json.RawMessage) bool {
 	return json.Unmarshal(raw, &number) == nil && !b.admitsInteger(number)
 }
 
+func breaksARangeOfNumbers(b Bounds, raw json.RawMessage) bool {
+	var number *float64
+
+	return json.Unmarshal(raw, &number) == nil && number != nil && !b.admitsNumber(*number)
+}
+
 func brokenPlaces(ft FieldType, raw json.RawMessage, place string, byName map[string]TypeDef) []string {
 	broken := []string{}
 
 	switch ft.Kind {
 	case "string", "integer":
 		if breaks(ft.Bounds, raw) {
+			broken = append(broken, place)
+		}
+	case "number":
+		if breaksARangeOfNumbers(ft.Bounds, raw) {
 			broken = append(broken, place)
 		}
 	case "array":

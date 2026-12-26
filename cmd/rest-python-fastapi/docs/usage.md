@@ -25,3 +25,9 @@ listens and after SIGTERM or Ctrl-C. After the signal the server finishes its
 open requests within 5 seconds. The health checks open before
 `new_rest_handlers()` runs, so open a database inside this function and not at
 the top level of `handlers.py`.
+
+A handler gets every parameter of the path as unchecked text. The engine
+therefore refuses by name each part of an operation that no handler gets: a
+request body, a parameter outside the path, a parameter with a type other than
+`string`, and a rule of a parameter such as `minimum`, `enum` or `pattern`. The
+engines rest-rust and rest-go read and check all of them.

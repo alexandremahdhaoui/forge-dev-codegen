@@ -86,7 +86,7 @@ func TestAMistakeIsRefusedByName(t *testing.T) {
 		"a store with an adapter twice":         {chats + "/adapters/1", "sqlite", `store "ChatStore": it names the adapter "sqlite" twice`},
 		"a store whose key is a secret":         {passes, "row: Pass\nkey: code\nlookups: []\nadapters:\n  - memory", `store "PassStore": its key "code" is a secret, and every error of the store names the key`},
 		"a store that sorts by a secret":        {passes, "row: Pass\nkey: id\nlookups:\n  - by: []\n    answers: page\norder: code\nadapters:\n  - memory", `store "PassStore": its order "code" is a secret, and the order of digests means nothing`},
-		"a lookup by a field that is no text":   {lookup + "/by/0", "topic", `store "ChatStore": lookup 0: its by names "topic", which is optional of string and has to be string`},
+		"a lookup by a field that is no text":   {lookup + "/by/0", "topic", `store "ChatStore": lookup 0: its by names "topic", which is optional of string and has to be string or a type with enum`},
 		"a lookup with a wrong answer":          {passes + "/lookups/0/answers", "all", `lookup 0: answers is one or page`},
 		"a lookup that reads the key":           {passes + "/lookups/0/by/0", "id", `lookup 0: it reads "id", which is the key and always finds a row`},
 		"a lookup with an unknown key":          {lookup + "/order", "openedAt", `lookup 0: unknown key "order", the keys are answers, by`},
@@ -173,6 +173,8 @@ func TestAMistakeIsRefusedByName(t *testing.T) {
 		"a login with a client that is absent":  {"login/spec", "", `login: declaring the client adapter of TicketVerifier: adapters names client and no client block is declared`},
 		"a setting that is not camel case":      {"settings/noteDir", "=> note_dir", `setting "note_dir": the name is not camel case`},
 		"a path that is a number":               {"settings/noteDir/type", "integer", `setting "noteDir": format directory needs type: string and no enum`},
+		"a setting with a smallest number":      {"settings/noteDir", "type: number\nminimum: 1\ndefault: 2\ndescription: a", `setting "noteDir": unknown key "minimum"`},
+		"a field with a smallest number":        {"types/OpenChat/memberAccountIds", "number:\n  minimum: 1", `field "memberAccountIds": unknown key "number", the keys are list, map, optional`},
 		"a length without a secret":             {"settings/noteDir", "type: string\nminLength: 4\ndefault: a\ndescription: a", `setting "noteDir": minLength needs x-secret: true`},
 		"a secret with a default":               {"settings/noteDir", "type: string\nx-secret: true\ndefault: a\ndescription: a", `setting "noteDir": it carries x-secret and a default, git holds no secret`},
 	} {

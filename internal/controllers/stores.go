@@ -121,7 +121,7 @@ func (s *Spec) storeOf(name string, raw json.RawMessage) (Store, error) {
 		return Store{}, err
 	}
 
-	if err := store.readLookups(held["lookups"], row); err != nil {
+	if err := s.readLookups(&store, held["lookups"], row); err != nil {
 		return Store{}, err
 	}
 
@@ -152,17 +152,37 @@ func readText(held map[string]json.RawMessage, key, meaning string, into *string
 	return nil
 }
 
-func checkKeyField(row Type, what, name string) error {
+func namedField(row Type, what, name string) (Field, error) {
 	f, known := row.Field(name)
 	if !known {
-		return fmt.Errorf("its %s names %q, the fields of %s are %s", what, name, row.Name, row.FieldNames())
+		return Field{}, fmt.Errorf("its %s names %q, the fields of %s are %s", what, name, row.Name, row.FieldNames())
 	}
 
-	if f.Shape.Kind != String {
+	return f, nil
+}
+
+func checkKeyField(row Type, what, name string) error {
+	f, err := namedField(row, what, name)
+	if err == nil && f.Shape.Kind != String {
 		return fmt.Errorf("its %s names %q, which is %s and has to be string", what, name, f.Shape)
 	}
 
-	return nil
+	return err
+}
+
+func (s *Spec) checkLookupField(row Type, name string) error {
+	f, err := namedField(row, "by", name)
+	if err == nil && f.Shape.Kind != String && !s.HasValues(f) {
+		return fmt.Errorf("its by names %q, which is %s and has to be string or a type with enum", name, f.Shape)
+	}
+
+	return err
+}
+
+func (s *Spec) HasValues(f Field) bool {
+	held, _ := s.Type(f.Shape.Type)
+
+	return f.Shape.Kind == Named && held.IsEnum()
 }
 
 func adaptersOf(raw json.RawMessage, kinds ...string) ([]string, error) {
@@ -188,7 +208,7 @@ func checkAdapters(names, kinds []string) error {
 	return nil
 }
 
-func (s *Store) readLookups(raw json.RawMessage, row Type) error {
+func (s *Spec) readLookups(store *Store, raw json.RawMessage, row Type) error {
 	var entries []json.RawMessage
 	if err := json.Unmarshal(raw, &entries); err != nil || entries == nil {
 		return fmt.Errorf("it names no lookups, write an empty list when the key is the only way in")
@@ -197,7 +217,7 @@ func (s *Store) readLookups(raw json.RawMessage, row Type) error {
 	seen := map[string]bool{}
 
 	for i, entry := range entries {
-		lookup, err := s.lookupOf(entry, row)
+		lookup, err := s.lookupOf(store.Key, entry, row)
 		if err != nil {
 			return fmt.Errorf("lookup %d: %w", i, err)
 		}
@@ -208,7 +228,7 @@ func (s *Store) readLookups(raw json.RawMessage, row Type) error {
 		}
 
 		seen[set] = true
-		s.Lookups = append(s.Lookups, lookup)
+		store.Lookups = append(store.Lookups, lookup)
 	}
 
 	return nil
@@ -222,7 +242,7 @@ func fieldsRead(by []string) string {
 	return list(by)
 }
 
-func (s *Store) lookupOf(raw json.RawMessage, row Type) (Lookup, error) {
+func (s *Spec) lookupOf(key string, raw json.RawMessage, row Type) (Lookup, error) {
 	held, err := keysOf(raw, "answers", "by")
 	if err != nil {
 		return Lookup{}, err
@@ -234,11 +254,11 @@ func (s *Store) lookupOf(raw json.RawMessage, row Type) (Lookup, error) {
 	}
 
 	for i, name := range lookup.By {
-		if err := checkKeyField(row, "by", name); err != nil {
+		if err := s.checkLookupField(row, name); err != nil {
 			return Lookup{}, err
 		}
 
-		if name == s.Key {
+		if name == key {
 			return Lookup{}, fmt.Errorf("it reads %q, which is the key and always finds a row", name)
 		}
 

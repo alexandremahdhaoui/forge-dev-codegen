@@ -44,6 +44,24 @@ paths:
 			`openapi:9: reading GET /greet/{name}: operationId is required, it names the handler`,
 			`openapi:4: reading POST /words: operationId is required, it names the handler`,
 		}},
+		"a limit that no handler checks": {config, `
+paths:
+  /rooms/{warmth}:
+    put:
+      operationId: heatRoom
+      parameters:
+        - name: warmth
+          in: path
+          schema:
+            type: number
+            minimum: -50
+      requestBody:
+        content: {}
+`, []string{
+			`openapi:11: the schema of the parameter "warmth" holds minimum, and the handler gets every parameter as unchecked text`,
+			`openapi:10: the parameter "warmth" has the type number, and the handler gets every parameter as unchecked text`,
+			`openapi:12: the operation has a request body, and the handler gets none`,
+		}},
 		"the kind": {"name: demo\nkind: cli\n", "", []string{
 			`config:2: emitting "cli": rest-typescript-fastify fills the rest-api cell only`,
 		}},

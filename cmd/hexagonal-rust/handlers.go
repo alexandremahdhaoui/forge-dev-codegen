@@ -19,6 +19,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/cellreads"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/spectext"
 )
@@ -42,7 +43,7 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		return nil, refusal.In(refusal.Config, fmt.Errorf("emitting for %q: hexagonal-rust generates rust only", input.Language), "language")
 	}
 
-	cells, err := hexrust.CellsFromLayout(input.Layout)
+	cells, err := program.CellsFromLayout(input.Layout)
 	if err != nil {
 		return nil, fmt.Errorf("emitting the skeleton of %q: %w", input.Name, err)
 	}

@@ -52,6 +52,24 @@ paths:
 			`openapi:5: reading POST /a: operationId is required, it names the handler`,
 			`openapi:7: reading GET /b: it holds a text, it takes a map with the keys operationId, summary`,
 		}},
+		"a limit that no handler checks": {config, `
+paths:
+  /rooms/{warmth}:
+    put:
+      operationId: heatRoom
+      parameters:
+        - name: warmth
+          in: path
+          schema:
+            type: number
+            minimum: -50
+      requestBody:
+        content: {}
+`, []string{
+			`openapi:11: the schema of the parameter "warmth" holds minimum, and the handler gets every parameter as unchecked text`,
+			`openapi:10: the parameter "warmth" has the type number, and the handler gets every parameter as unchecked text`,
+			`openapi:12: the operation has a request body, and the handler gets none`,
+		}},
 		"no path": {config, "openapi: 3.0.3\npaths: {}\n", []string{
 			`openapi:2: reading the OpenAPI paths: a rest engine's surface is its paths, and there are none`,
 		}},

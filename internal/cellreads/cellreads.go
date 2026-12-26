@@ -29,6 +29,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexgo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/reconcilergo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -44,7 +45,7 @@ func OfGoCell(srcDir string) ([]string, error) {
 }
 
 func configsOfDrivers(root, driverDirectory string) ([]string, error) {
-	configs, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(driverDirectory), "*", hexrust.CellConfigFile))
+	configs, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(driverDirectory), "*", program.CellConfigFile))
 	if err != nil {
 		return nil, fmt.Errorf("listing the drivers below %q: %w", root, err)
 	}
@@ -60,7 +61,7 @@ func ofCellBelow(fileAtTheRoot, driverDirectory, srcDir string) ([]string, error
 
 	for root := absolute; ; root = filepath.Dir(root) {
 		if exists(filepath.Join(root, fileAtTheRoot)) {
-			config := filepath.Join(root, hexrust.CellConfigFile)
+			config := filepath.Join(root, program.CellConfigFile)
 
 			drivers, err := configsOfDrivers(root, driverDirectory)
 			if err != nil {
@@ -147,7 +148,7 @@ func OfGoRoot(srcDir string, cells []string) ([]string, error) {
 	files = append(files, hexgo.FilesOfConcreteFunctions(&spec)...)
 
 	for _, cell := range cells {
-		files = append(files, path.Join("internal", cell, cellmanifest.FileName), path.Join("internal", cell, hexrust.CellConfigFile))
+		files = append(files, path.Join("internal", cell, cellmanifest.FileName), path.Join("internal", cell, program.CellConfigFile))
 	}
 
 	for i := range files {
@@ -168,10 +169,10 @@ func OfTests(srcDir string) ([]string, error) {
 		filepath.Join(root, cargoFile),
 		filepath.Join(root, controllers.File),
 		filepath.Join(root, configgen.SpecFile),
-		filepath.Join(root, hexrust.CellConfigFile),
+		filepath.Join(root, program.CellConfigFile),
 	}
 
-	if config := filepath.Join(root, hexrust.CellConfigFile); exists(config) {
+	if config := filepath.Join(root, program.CellConfigFile); exists(config) {
 		documents, err := documentsOf(config)
 		if err != nil {
 			return nil, err

@@ -26,6 +26,9 @@ impl PlayerMethods for PlayerControllerImpl {
             steps: input.steps,
             rank: input.rank,
             score: input.score,
+            warmth: input.warmth,
+            share: input.share,
+            depth: input.depth,
             friends: input.friends,
             badges: input.badges,
         })

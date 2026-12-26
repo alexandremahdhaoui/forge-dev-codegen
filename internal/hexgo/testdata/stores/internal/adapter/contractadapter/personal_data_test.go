@@ -33,7 +33,7 @@ const (
 func visitor(id string) storestypes.Visitor {
 	address := storestypes.Address{City: "Lyon", Street: street}
 
-	return storestypes.Visitor{Id: id, Address: address, ArrivedAt: arrived, Email: email, EarlierAddresses: []storestypes.Address{address}, Nights: 3}
+	return storestypes.Visitor{Id: id, Address: address, ArrivedAt: arrived, Diet: storestypes.DietVegan, Email: email, EarlierAddresses: []storestypes.Address{address}, Nights: 3}
 }
 
 func visitorsAt(t *testing.T, path string) storeadapter.VisitorStore {
@@ -93,8 +93,17 @@ func TestAnInstantInAWrongFormIsRefusedWithoutTheInstant(t *testing.T) {
 	})
 }
 
+func TestALookupByAValueThatIsNotAllowedIsRefusedWithoutTheValue(t *testing.T) {
+	inBothVisitorStores(t, func(t *testing.T, store storeadapter.VisitorStore) {
+		_, err := store.PageByDiet(t.Context(), "kosher", nil, nil)
+		if err == nil || !strings.Contains(err.Error(), "the value is not allowed, and the value is not shown because it is personal data") || strings.Contains(err.Error(), "kosher") {
+			t.Errorf("got %v", err)
+		}
+	})
+}
+
 func TestThePrintedFormOfARowHidesItsPersonalData(t *testing.T) {
-	const want = "Visitor{Address:Address{City:Lyon Street:hidden} ArrivedAt:hidden EarlierAddresses:[Address{City:Lyon Street:hidden}] Email:hidden Id:visitor-1 Nights:3}"
+	const want = "Visitor{Address:Address{City:Lyon Street:hidden} ArrivedAt:hidden Diet:hidden EarlierAddresses:[Address{City:Lyon Street:hidden}] Email:hidden Id:visitor-1 Nights:3}"
 
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
 		same(t, fmt.Sprintf(verb, visitor("visitor-1")), want)

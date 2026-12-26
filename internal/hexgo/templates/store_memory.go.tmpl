@@ -220,6 +220,12 @@ func (s *{{ .Var }}Memory) rowsWhere(fits func({{ .Held }}) bool, after *{{ .Aft
 {{- range .Lookups }}
 
 func (s *{{ $store.Var }}Memory) {{ .Signature }} {
+{{- $lookup := . }}
+{{- range .Checks }}
+	if err := {{ $store.Var }}Checks{{ .Field }}({{ .Argument }}); err != nil {
+		return nil, {{ $lookup.Failed $store.Port $store.Var }}
+	}
+{{ end }}
 	{{ if .Page }}rows{{ else }}found{{ end }}, err := s.rowsWhere(func({{ if .All }}{{ $store.Held }}{{ else }}row {{ $store.Held }}{{ end }}) bool { return {{ .Matches "row" }} }, {{ if .Page }}after, limit{{ else }}nil, nil{{ end }})
 	if err != nil {
 		return nil, {{ .Failed $store.Port $store.Var }}

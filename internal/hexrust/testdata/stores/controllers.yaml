@@ -71,6 +71,14 @@ types:
     accountId: string
     alias: string
     tag: string
+  Room:
+    floor: string
+    id: string
+    state: RoomState
+  RoomState:
+    enum:
+      - free
+      - very-full
   Sample:
     id: string
     value: number
@@ -78,12 +86,19 @@ types:
     id: string
     guestId: string
     room: string
+  Diet:
+    enum:
+      - any
+      - vegan
   Visitor:
     id: string
     address: Address
     arrivedAt:
       type: string
       format: date-time
+      personalData: true
+    diet:
+      type: Diet
       personalData: true
     earlierAddresses:
       list: Address
@@ -211,6 +226,20 @@ stores:
     adapters:
       - sqlite
       - memory
+  RoomStore:
+    row: Room
+    key: id
+    lookups:
+      - by:
+          - state
+        answers: page
+      - by:
+          - floor
+          - state
+        answers: one
+    adapters:
+      - sqlite
+      - memory
   SampleStore:
     row: Sample
     key: id
@@ -237,6 +266,9 @@ stores:
     key: id
     lookups:
       - by: []
+        answers: page
+      - by:
+          - diet
         answers: page
       - by:
           - email
@@ -277,6 +309,7 @@ controllers:
       - PassStore
       - PassChangeSubscribe
       - ProfileStore
+      - RoomStore
       - SampleStore
       - VisitorStore
       - VoucherStore

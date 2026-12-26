@@ -24,6 +24,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
@@ -90,7 +91,7 @@ func (w *writer) injectInto(port injectedPort) {
 	w.injected = append(w.injected, port)
 }
 
-func (w *writer) addInjection(wiring Wiring) error {
+func (w *writer) addInjection(wiring program.Wiring) error {
 	if wiring.InjectErrors == nil {
 		w.injected = nil
 

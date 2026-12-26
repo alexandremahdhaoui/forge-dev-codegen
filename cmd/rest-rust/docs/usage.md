@@ -248,10 +248,11 @@ runs no check for the text. The generated client checks no bound.
 ## Formats and ranges
 
 The driver checks the `format` of every parameter and of every value in a request
-body. The driver also checks `minimum` and `maximum` of an integer. A wrong value
-gives the type `requestNotValid`, and the message names the place of the value. The
-check also reaches the values of an object with free names and a schema that holds
-itself.
+body. The driver also checks `minimum` and `maximum` of an integer and of a
+number, and both limits belong to the right values. A wrong value gives the type
+`requestNotValid`, and the message names the place of the value. The check also
+reaches the values of an object with free names and a schema that holds itself. JSON
+has no NaN and no infinity, so the driver refuses both.
 
 | Format | Type | A right value |
 |---|---|---|
@@ -277,8 +278,9 @@ The engine refuses by name:
   `default`, and every misspelled key. The engine accepts the keys that only
   describe a schema: `title`, `description`, `example`, `examples`, `deprecated`,
   `externalDocs`, `$comment` and every key that starts with `x-`
-- `minimum` and `maximum` on a type that is not `integer`, and a `minimum` above
-  the `maximum`
+- `minimum` and `maximum` on a type that is not `integer` or `number`, a limit
+  with a fraction on an `integer`, and a `minimum` above the `maximum`
+- `exclusiveMinimum` and `exclusiveMaximum`
 - a format or a range of a request or of an answer inside an object without a
   name, and inside `allOf`, `anyOf` or `oneOf`
 

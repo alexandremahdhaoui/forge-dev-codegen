@@ -37,6 +37,22 @@ func {{ .Var }}Unreadable(key string, cause error) error {
 	return fmt.Errorf("encoding {{ .Snake }} %s: %w", quoted(key), cause)
 }
 {{- end }}
+{{- range .Checks }}
+
+func {{ $.Var }}Checks{{ .Field }}(value {{ .Type }}) error {
+	_, err := jsonvalues.OneOf(string(value), {{ .Values }})
+{{- if .IsHidden }}
+	if err != nil {
+		return fmt.Errorf("the value is not allowed, and the value is not shown because it is personal data")
+	}
+
+	return nil
+{{- else }}
+
+	return err
+{{- end }}
+}
+{{- end }}
 {{- if .HasSecret }}
 
 func {{ .Var }}Digested(row {{ .Held }}) {{ .Held }} {

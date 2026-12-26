@@ -209,6 +209,33 @@ one argument for each field. A lookup that answers `one` allows one row for its
 values. A `put` with the values of another row answers `Duplicate`, and a `put`
 with the same key replaces its own row.
 
+A field in `by` is a required string or a field whose type has `enum`:
+
+```yaml
+types:
+  Stay:
+    id: string
+    state: StayState
+  StayState:
+    enum:
+      - booked
+      - ended
+stores:
+  StayStore:
+    row: Stay
+    key: id
+    lookups:
+      - by:
+          - state
+        answers: page
+    adapters:
+      - sqlite
+```
+
+The method then takes the type and no string, such as
+`page_by_state(StayState::Booked, None, None)`. The sqlite adapter reads such a
+lookup through an index.
+
 A page starts after a cursor. Without `order` the page is sorted by the key and
 the cursor is the last key that the caller read. With `order` the cursor is a
 `ChatCursor` with the value of the order and the key, and
@@ -464,6 +491,8 @@ types:
 The store itself still keeps the value, and a controller, a client and a subscriber
 of an event still read the value. The table `audit` keeps the old rows that a
 program wrote before the field had the mark, so delete these rows yourself.
+
+A field of an event needs `personalData: true` when the field of the row has the mark.
 
 Never put personal data into the `message` of an entry below `errors`. A UDP server
 prints the message to stderr, and a program that calls the server can write the

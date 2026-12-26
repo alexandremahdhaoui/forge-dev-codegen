@@ -104,7 +104,7 @@ func TestTheGoCodeAndTheRustCodeJudgeEveryFormatAlike(t *testing.T) {
 	}
 }
 
-func TestTheGoCodeNamesTheIntegerTheMapAndTheParameterThatBreakARule(t *testing.T) {
+func TestTheGoCodeNamesTheNumberTheMapAndTheParameterThatBreakARule(t *testing.T) {
 	spec, err := restapi.Parse([]byte(document(t, "players")))
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +118,10 @@ func TestTheGoCodeNamesTheIntegerTheMapAndTheParameterThatBreakARule(t *testing.
 		{map[string]any{"level": 2147483648}, []string{`body property "level"`}},
 		{map[string]any{"steps": 0}, []string{`body property "steps"`}},
 		{map[string]any{"rank": 10}, []string{`body property "rank"`}},
+		{map[string]any{"warmth": 60.5, "share": 0, "depth": -7}, []string{}},
+		{map[string]any{"warmth": -300}, []string{`body property "warmth"`}},
+		{map[string]any{"warmth": 60.51}, []string{`body property "warmth"`}},
+		{map[string]any{"share": -0.1, "depth": -0.4}, []string{`body property "depth"`, `body property "share"`}},
 		{map[string]any{"page": -1}, []string{`query parameter "page"`}},
 		{map[string]any{"visitor": "x"}, []string{`query parameter "visitor"`}},
 		{map[string]any{"friends": []any{nil, "x"}}, []string{`body property "friends[]"`}},

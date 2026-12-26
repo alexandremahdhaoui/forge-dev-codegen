@@ -26,7 +26,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/reconcilergo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -133,7 +133,7 @@ func (w *writer) readCells(cells []string) (cellmanifest.Tool, error) {
 }
 
 func (w *writer) checkNameOf(cell string) error {
-	place := path.Join(layersDirectory, cell, hexrust.CellConfigFile)
+	place := path.Join(layersDirectory, cell, program.CellConfigFile)
 
 	source, err := os.ReadFile(filepath.Join(w.srcDir, filepath.FromSlash(place)))
 	if err != nil {

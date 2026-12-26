@@ -22,7 +22,7 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"sigs.k8s.io/yaml"
 )
 
@@ -46,7 +46,7 @@ func TestEveryYamlExampleOfAUsageGuideParses(t *testing.T) {
 			err := yaml.UnmarshalStrict([]byte(example[1]), &parsed)
 			switch {
 			case strings.HasPrefix(example[1], "binary:"):
-				_, err = hexrust.ParseWiring([]byte(example[1]))
+				_, err = program.ParseWiring([]byte(example[1]))
 			case strings.Contains(example[1], "\ncontrollers:\n"):
 				_, err = controllers.Parse([]byte(example[1]))
 			}

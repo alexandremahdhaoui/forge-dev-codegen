@@ -48,9 +48,10 @@ type lookupView struct {
 }
 
 type columnView struct {
-	Variant  string
-	Property string
-	Ident    string
+	Variant   string
+	Property  string
+	Ident     string
+	HasValues bool
 }
 
 type publishView struct {
@@ -119,6 +120,7 @@ type keyedLookup struct {
 	idents  []string
 	secrets []bool
 	hidden  []bool
+	types   []string
 }
 
 func viewOfStore(spec controllers.Spec, store controllers.Store) storeView {
@@ -162,7 +164,7 @@ func viewOfStore(spec controllers.Spec, store controllers.Store) storeView {
 
 	v.addOrder(row, store)
 
-	uniques, pages := v.addLookups(row, store)
+	uniques, pages := v.addLookups(spec, row, store)
 
 	v.Schema = storeddl.Table(storeddl.Shape{Snake: v.Snake, Key: store.Key, Order: store.Order, Uniques: uniques, Pages: pages})
 	v.SchemaError = schemaError(v.Snake, uniques)
@@ -202,7 +204,7 @@ func (v *storeView) addOrder(row controllers.Type, store controllers.Store) {
 	v.PassAfter = "after.as_ref()"
 }
 
-func (v *storeView) addLookups(row controllers.Type, store controllers.Store) (uniques, pages [][]string) {
+func (v *storeView) addLookups(spec controllers.Spec, row controllers.Type, store controllers.Store) (uniques, pages [][]string) {
 	for _, declared := range store.Lookups {
 		lookup := keyedLookup{Lookup: declared}
 
@@ -212,7 +214,15 @@ func (v *storeView) addLookups(row controllers.Type, store controllers.Store) (u
 			lookup.secrets = append(lookup.secrets, f.Secret)
 			lookup.hidden = append(lookup.hidden, f.IsHidden())
 
-			column := columnView{Variant: rustname.Pascal(name), Property: name, Ident: f.Ident}
+			takes, hasValues := "&str", spec.HasValues(f)
+			if hasValues {
+				held, _ := spec.Type(f.Shape.Type)
+				takes = "crate::types::" + held.Snake + "::" + held.Name
+			}
+
+			lookup.types = append(lookup.types, takes)
+
+			column := columnView{Variant: rustname.Pascal(name), Property: name, Ident: f.Ident, HasValues: hasValues}
 			if !slices.Contains(v.Columns, column) {
 				v.Columns = append(v.Columns, column)
 			}
@@ -238,12 +248,12 @@ func (l keyedLookup) view(store, snake string) lookupView {
 	arguments, matches, pairs := []string{}, []string{}, []string{}
 
 	for i, ident := range l.idents {
-		value := ident
+		value := l.text(i)
 		if l.secrets[i] {
 			value = "digest_of(" + ident + ").as_str()"
 		}
 
-		arguments = append(arguments, ident+": &str")
+		arguments = append(arguments, ident+": "+l.types[i])
 		matches = append(matches, "row."+ident+" == v."+ident)
 		pairs = append(pairs, "("+store+"Column::"+rustname.Pascal(l.By[i])+", "+value+")")
 	}
@@ -255,9 +265,9 @@ func (l keyedLookup) view(store, snake string) lookupView {
 		All:         len(l.By) == 0,
 		Args:        strings.Join(arguments, ", "),
 		Pairs:       "&[" + strings.Join(pairs, ", ") + "]",
-		ValueExpr:   l.shown(func(ident string) string { return ident }),
+		ValueExpr:   l.shown(l.text),
 		MemoryMatch: strings.Join(matches, " && "),
-		Values:      l.shown(func(ident string) string { return "v." + ident + ".as_str()" }),
+		Values:      l.shown(func(i int) string { return "v." + l.idents[i] + ".as_str()" }),
 		Index:       storeddl.Index(snake, l.By),
 	}
 
@@ -280,17 +290,25 @@ func (l keyedLookup) method() string {
 	}
 }
 
-func (l keyedLookup) shown(read func(ident string) string) string {
+func (l keyedLookup) text(i int) string {
+	if l.types[i] == "&str" {
+		return l.idents[i]
+	}
+
+	return l.idents[i] + ".as_str()"
+}
+
+func (l keyedLookup) shown(read func(i int) string) string {
 	parts := make([]string, 0, len(l.idents))
 
-	for i, ident := range l.idents {
+	for i := range l.idents {
 		if l.hidden[i] {
 			parts = append(parts, `"hidden"`)
 
 			continue
 		}
 
-		parts = append(parts, read(ident))
+		parts = append(parts, read(i))
 	}
 
 	return "[" + strings.Join(parts, ", ") + `].join(", ")`

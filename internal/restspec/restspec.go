@@ -60,6 +60,10 @@ func Operations(doc []byte) ([]Operation, error) {
 		return nil, refusal.At(fmt.Errorf("reading the OpenAPI paths: a rest engine's surface is its paths, and there are none"), "paths")
 	}
 
+	if err := refuseWhatNoHandlerGets(doc); err != nil {
+		return nil, err
+	}
+
 	ops := []Operation{}
 	mistakes := []error{}
 

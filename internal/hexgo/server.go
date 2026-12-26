@@ -26,6 +26,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -130,11 +131,11 @@ func (w *writer) serverOf(planned hexrust.ProgramServer, tool cellmanifest.Tool,
 		return nil, err
 	}
 
-	s := &mainServer{Name: hexrust.ServeCommand, About: planned.About, Flags: planned.Flags, HealthSources: planned.HealthSources, Secrets: secretsOf(planned.Keys)}
+	s := &mainServer{Name: program.ServeCommand, About: planned.About, Flags: planned.Flags, HealthSources: planned.HealthSources, Secrets: secretsOf(planned.Keys)}
 
 	s.Loader = "Load" + goname.Exported(w.binary) + "Config"
 	if tool.Name != "" {
-		s.Loader = "Load" + goname.Exported(w.binary) + goname.Exported(hexrust.ServeCommand) + "Config"
+		s.Loader = "Load" + goname.Exported(w.binary) + goname.Exported(program.ServeCommand) + "Config"
 	}
 
 	for _, port := range planned.Ports {
@@ -150,11 +151,11 @@ func (w *writer) serverOf(planned hexrust.ProgramServer, tool cellmanifest.Tool,
 
 		s.Drivers = append(s.Drivers, mainDriver{
 			Name: driver.Name, Var: goname.Unexported(driver.Name) + "Driver", Package: place, Enabled: goname.Exported(wired.EnabledKey),
-			Addr: goname.Exported(hexrust.ConfigKey(driver.Name, "addr")), Settings: strings.Join(wired.Settings, ", "),
+			Addr: goname.Exported(program.ConfigKey(driver.Name, "addr")), Settings: strings.Join(wired.Settings, ", "),
 		})
 
 		if _, isLimited := driver.Config[cellmanifest.OpenRequestsField]; isLimited {
-			key := hexrust.ConfigKey(driver.Name, cellmanifest.OpenRequestsField)
+			key := program.ConfigKey(driver.Name, cellmanifest.OpenRequestsField)
 			s.Drivers[i].OpenRequests = &limitOfRequests{Field: goname.Exported(key), Key: key, Largest: math.MaxUint32}
 		}
 

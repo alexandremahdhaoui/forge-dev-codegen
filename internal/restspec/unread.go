@@ -28,7 +28,7 @@ import (
 
 var keysOfAPlainText = []string{"deprecated", "description", "example", "examples", "title", "type"}
 
-func RefuseWhatNoHandlerGets(doc []byte) error {
+func refuseWhatNoHandlerGets(doc []byte) error {
 	var document map[string]any
 	if err := yaml.Unmarshal(doc, &document); err != nil {
 		return fmt.Errorf("parsing the OpenAPI document: %w", err)

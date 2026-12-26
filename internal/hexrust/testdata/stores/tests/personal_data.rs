@@ -4,6 +4,7 @@ use stores::adapter::visitor_memory::{VisitorMemoryStore, VisitorMemoryStoreConf
 use stores::adapter::visitor_sqlite::{VisitorSqliteStore, VisitorSqliteStoreConfig};
 use stores::port::visitor_store::{VisitorCursor, VisitorStore};
 use stores::types::address::Address;
+use stores::types::diet::Diet;
 use stores::types::visitor::Visitor;
 
 const EMAIL: &str = "ada@example.org";
@@ -20,6 +21,7 @@ fn visitor(id: &str) -> Visitor {
         id: id.to_string(),
         address: address.clone(),
         arrived_at: ARRIVAL.to_string(),
+        diet: Diet::Vegan,
         email: EMAIL.to_string(),
         earlier_addresses: vec![address],
         nights: 3,
@@ -69,6 +71,7 @@ fn a_store_keeps_personal_data_and_finds_a_row_by_it() {
 
         assert_eq!(store.get_by_email(EMAIL).unwrap(), Some(visitor("visitor-1")));
         assert_eq!(store.page_all(None, None).unwrap(), [visitor("visitor-1")]);
+        assert_eq!(store.page_by_diet(Diet::Vegan, None, None).unwrap(), [visitor("visitor-1")]);
     });
 }
 
@@ -106,7 +109,7 @@ fn the_printed_form_of_a_row_hides_its_personal_data() {
     hides_personal_data(&printed);
     assert_eq!(
         printed,
-        r#"Visitor { address: Address { city: "Lyon", street: hidden }, arrived_at: hidden, earlier_addresses: [Address { city: "Lyon", street: hidden }], email: hidden, id: "visitor-1", nights: 3 }"#
+        r#"Visitor { address: Address { city: "Lyon", street: hidden }, arrived_at: hidden, diet: hidden, earlier_addresses: [Address { city: "Lyon", street: hidden }], email: hidden, id: "visitor-1", nights: 3 }"#
     );
 }
 

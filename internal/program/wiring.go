@@ -12,15 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package hexrust
+package program
 
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
-	"sort"
 	"time"
 
 	"sigs.k8s.io/yaml"
@@ -139,7 +139,7 @@ func unknownKeys(doc []byte) error {
 	}{{"drivers", []string{"enabled", "limits"}}, {"ports", []string{"default", cellmanifest.TimeLimitKey}}} {
 		entries, _ := held[section.name].(map[string]any)
 
-		for _, name := range sortedKeys(entries) {
+		for _, name := range slices.Sorted(maps.Keys(entries)) {
 			entry, _ := entries[name].(map[string]any)
 			limits, _ := entry["limits"].(map[string]any)
 			mistakes = append(mistakes,
@@ -154,7 +154,7 @@ func unknownKeys(doc []byte) error {
 func unknownIn(held map[string]any, known ...string) error {
 	mistakes := []error{}
 
-	for _, key := range sortedKeys(held) {
+	for _, key := range slices.Sorted(maps.Keys(held)) {
 		if !slices.Contains(known, key) {
 			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors has the key default, an entry of ports has the keys default and timeLimit, an entry of drivers has the keys enabled and limits, and limits has the key openRequests", key), key))
 		}
@@ -189,35 +189,13 @@ func (w Wiring) validate() error {
 		mistakes = append(mistakes, refusal.At(fmt.Errorf("injectErrors has default: true, and a program must never fail on request without a decision of its environment, write default: false and switch the injection on in the test environment"), "injectErrors", "default"))
 	}
 
-	for _, trait := range sortedPortNames(w.Ports) {
+	for _, trait := range slices.Sorted(maps.Keys(w.Ports)) {
 		mistakes = append(mistakes, w.Ports[trait].validate(trait))
 	}
 
-	for _, name := range sortedDriverNames(w.Drivers) {
+	for _, name := range slices.Sorted(maps.Keys(w.Drivers)) {
 		mistakes = append(mistakes, w.Drivers[name].Limits.validate(name))
 	}
 
 	return errors.Join(mistakes...)
-}
-
-func sortedPortNames(ports map[string]WiringPort) []string {
-	names := make([]string, 0, len(ports))
-	for name := range ports {
-		names = append(names, name)
-	}
-
-	sort.Strings(names)
-
-	return names
-}
-
-func sortedDriverNames(drivers map[string]WiringDriver) []string {
-	names := make([]string, 0, len(drivers))
-	for name := range drivers {
-		names = append(names, name)
-	}
-
-	sort.Strings(names)
-
-	return names
 }

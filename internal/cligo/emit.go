@@ -32,7 +32,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -295,7 +295,7 @@ func schemaOf(c commands.Command, tool cellmanifest.Tool) (string, error) {
 			continue
 		}
 
-		property := map[string]any{"x-flag": hexrust.FlagName(name)}
+		property := map[string]any{"x-flag": program.FlagName(name)}
 
 		for _, key := range []string{"additionalProperties", "default", "description", "enum", "items", "minLength", "type"} {
 			if value, given := parameter[key]; given {

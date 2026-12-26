@@ -47,6 +47,11 @@ func shapeOf(ft restapi.FieldType) string {
 			floor, ceiling := ft.Bounds.Interval()
 			add("fault: %s, floor: %d, ceiling: %d", configgen.Quote(fault), floor, ceiling)
 		}
+	case "number":
+		if fault := ft.Bounds.FaultOfTheNumbers(); fault != "" {
+			lowest, highest := ft.Bounds.IntervalOfNumbers()
+			add("fault: %s, lowest: %v, highest: %v", configgen.Quote(fault), lowest, highest)
+		}
 	case "string":
 		addBoundsOfAText(ft.Bounds, add)
 	}

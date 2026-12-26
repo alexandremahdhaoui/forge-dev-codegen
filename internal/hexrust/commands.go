@@ -25,6 +25,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -32,7 +33,6 @@ import (
 )
 
 const (
-	ServeCommand      = "serve"
 	directoryCall     = "directory("
 	directoryTextCall = "directory_text("
 )
@@ -177,7 +177,7 @@ func shownBy(tool cellmanifest.Tool, declared cellmanifest.Command) cellmanifest
 	return shown
 }
 
-func planTool(p *plan, w *writer, wiring Wiring) error {
+func planTool(p *plan, w *writer, wiring program.Wiring) error {
 	tool := w.merged.Tool.Tool
 
 	if tool.Name != p.Binary {
@@ -189,7 +189,7 @@ func planTool(p *plan, w *writer, wiring Wiring) error {
 	p.Tool = &toolPlan{Cell: w.merged.Tool.Cell, About: tool.Description}
 
 	for i := range p.Keys {
-		p.Keys[i].Commands = []string{ServeCommand}
+		p.Keys[i].Commands = []string{program.ServeCommand}
 	}
 
 	imports := map[string]bool{}
@@ -217,7 +217,7 @@ func planTool(p *plan, w *writer, wiring Wiring) error {
 
 	if len(p.Drivers) > 0 {
 		p.Tool.Commands = append(p.Tool.Commands, commandPlan{
-			Name: ServeCommand, Fn: "run_serve", Serve: true, About: "Start the servers",
+			Name: program.ServeCommand, Fn: "run_serve", Serve: true, About: "Start the servers",
 		})
 	}
 
@@ -275,7 +275,7 @@ func configOf(p plan) (configgen.Binary, error) {
 	return binary, nil
 }
 
-func planCommand(p *plan, w *writer, declared cellmanifest.Command, wiring Wiring, imports map[string]bool) (commandPlan, error) {
+func planCommand(p *plan, w *writer, declared cellmanifest.Command, wiring program.Wiring, imports map[string]bool) (commandPlan, error) {
 	controller, method, err := w.spec.Call(shownBy(w.merged.Tool.Tool, declared).Calls)
 	if err != nil {
 		return commandPlan{}, err
@@ -307,7 +307,7 @@ func planCommand(p *plan, w *writer, declared cellmanifest.Command, wiring Wirin
 	return c, err
 }
 
-func planControllersOf(c *commandPlan, p *plan, w *writer, changesOf map[string]bool, wiring Wiring, imports map[string]bool) error {
+func planControllersOf(c *commandPlan, p *plan, w *writer, changesOf map[string]bool, wiring program.Wiring, imports map[string]bool) error {
 	own := plan{Crate: p.Crate, concrete: w.concrete, databases: w.databases}
 	planControllers(&own, w, changesOf, imports)
 
@@ -527,7 +527,7 @@ func planSettings(p *plan, w *writer) error {
 		}
 
 		for _, name := range configgen.ClosureOfACommand(keys, served) {
-			readers[name] = append(readers[name], ServeCommand)
+			readers[name] = append(readers[name], program.ServeCommand)
 		}
 	}
 

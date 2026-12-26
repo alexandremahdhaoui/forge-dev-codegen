@@ -51,8 +51,8 @@ type schema struct {
 	MaxLength  *int              `json:"maxLength"`
 	Pattern    *string           `json:"pattern"`
 	Format     string            `json:"format"`
-	Minimum    *int64            `json:"minimum"`
-	Maximum    *int64            `json:"maximum"`
+	Minimum    *Limit            `json:"minimum"`
+	Maximum    *Limit            `json:"maximum"`
 	AllOf      []schema          `json:"allOf"`
 	AnyOf      []schema          `json:"anyOf"`
 	OneOf      []schema          `json:"oneOf"`

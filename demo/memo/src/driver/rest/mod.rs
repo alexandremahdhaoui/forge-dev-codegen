@@ -91,6 +91,7 @@ static MEMO_BODY: &[Property] = &[
 #[allow(dead_code)]
 enum Shape {
     Any,
+    Between(f64, f64, &'static str),
     Flag,
     Format(&'static str, fn(&str) -> bool),
     Integer,
@@ -135,6 +136,13 @@ impl Shape {
 
                 fault
             }
+            (Self::Between(lowest, highest, fault), Value::Number(number)) => {
+                if number.as_f64().is_some_and(|number| (*lowest..=*highest).contains(&number)) {
+                    return None;
+                }
+
+                fault
+            }
             (Self::OrNull(shape), _) => return shape.fault(value, place),
             (Self::List(item), Value::Array(held)) => {
                 return held.iter().find_map(|value| item.fault(value, &format!("{place}[]")));
@@ -149,7 +157,7 @@ impl Shape {
             (Self::Integer | Self::Within(..), _) => "the value is not an integer",
             (Self::List(_), _) => "the value is not a list",
             (Self::Map(_) | Self::Object(_), _) => "the value is not an object",
-            (Self::Number, _) => "the value is not a number",
+            (Self::Number | Self::Between(..), _) => "the value is not a number",
             (Self::Format(..) | Self::Text, _) => "the value is not a text",
         };
 

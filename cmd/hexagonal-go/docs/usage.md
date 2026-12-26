@@ -475,6 +475,9 @@ interface `TicketStore`:
 - A page takes a cursor and a limit, and `nil` means no cursor or no limit. The
   cursor is the last key that the caller read. With `order` the cursor is a
   `TicketCursor`, and `TicketCursorOf` makes the cursor from a row.
+- A lookup by a field whose type has `enum` takes that type and no string, such as
+  `PageByState(ctx, types.StayStateBooked, nil, nil)`. A text that `enum` does not
+  list is an error that names the allowed values.
 - The type `TicketStoreError` has the field `Failure`, so a controller can treat
   each kind of failure in its own way. A lookup of a secret or of a field with
   `personalData: true` shows the word `hidden` in the text of an error.
