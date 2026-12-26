@@ -94,10 +94,23 @@ The status carries the message of the error. The failure of an adapter carries
 the text `internal error`. The driver prints the whole cause of such a failure and
 of a busy database to stderr.
 
-A program runs at most 256 methods at the same time. All its REST and gRPC servers
-share this limit, and more calls wait. One connection can have at most 256 open
-calls, and the client holds back the others. The guide of rest-rust describes the
-limit and what happens when a server behind the program never answers. A test that
+The key `openRequests` in `wiring.yaml` is required for each server. It is the
+largest number of calls that this server works on at the same time:
+
+```yaml
+binary: memo
+drivers:
+  grpc:
+    enabled: true
+    limits:
+      openRequests: 256
+```
+
+The server answers each call above the limit at once with the code `Unavailable`.
+It also logs one line with the rpc and the limit. An operator changes the limit
+with `--grpc-open-requests`. One connection can have twice as many open calls, and
+its client holds back the others. The guide of rest-rust says how many threads the
+program needs. A test that
 starts the driver needs `#[tokio::test(flavor = "multi_thread")]`, because the
 driver runs each method with `tokio::task::block_in_place`.
 

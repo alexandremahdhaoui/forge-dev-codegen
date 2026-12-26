@@ -742,8 +742,7 @@ static PROGRAM: Program = Program {
     ],
 };
 
-{{ if .Async }}#[tokio::main]
-async {{ end }}fn main() {
+{{ if .Async }}{{ template "runtime" . }}{{ else }}fn main(){{ end }} {
     let called = match tool::command_line::read(&PROGRAM, std::env::args_os().skip(1).collect()) {
         Ok(called) => called,
         Err(code) => std::process::exit(code),

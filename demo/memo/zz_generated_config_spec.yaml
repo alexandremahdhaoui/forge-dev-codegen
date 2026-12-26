@@ -126,6 +126,15 @@ components:
           x-env: MEMO_REST_ADDR
           x-flag: rest-addr
           x-listen-protocol: TCP
+        rest_open_requests:
+          default: 256
+          description: Largest number of requests that the rest server works on at
+            the same time
+          type: integer
+          x-commands:
+          - serve
+          x-env: MEMO_REST_OPEN_REQUESTS
+          x-flag: rest-open-requests
         stateDir:
           default: '{homeDir}/.local/state/memo'
           description: Directory that holds the lock, the log and the list of written

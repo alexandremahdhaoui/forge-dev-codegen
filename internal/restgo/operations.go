@@ -62,6 +62,7 @@ type controllerView struct {
 }
 
 type operationView struct {
+	ID         string
 	Method     string
 	Path       string
 	Status     int
@@ -214,7 +215,7 @@ func (w *writer) operation(op restapi.Operation, call wire.BoundCall) (operation
 	}
 
 	v := operationView{
-		Method: op.Method, Path: op.Path, Status: op.Status, Invalid: op.InvalidStatus, HasAnswer: op.Response != "", Auth: op.Auth,
+		ID: op.ID, Method: op.Method, Path: op.Path, Status: op.Status, Invalid: op.InvalidStatus, HasAnswer: op.Response != "", Auth: op.Auth,
 		Call: varOf(call.Controller.Name) + "." + goname.Exported(call.Method.Name), controller: call.Controller.Name,
 	}
 

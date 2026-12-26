@@ -48,7 +48,11 @@ async fn serve() -> String {
     let slips = Arc::new(SlipControllerWithPorts::new(SlipControllerPorts {
         places_client: Arc::new(places_client("http://127.0.0.1:8080".to_string())),
     }));
-    let mut driver = HttpDriver::new(HttpDriverConfig::default(), players, slips);
+    let config = HttpDriverConfig {
+        addr: "127.0.0.1:0".to_string(),
+        open_requests: 256,
+    };
+    let mut driver = HttpDriver::new(config, players, slips);
     driver.bind().await.unwrap();
 
     let url = format!("http://127.0.0.1:{}/players/0042?cursor=ab", driver.local_port().unwrap());

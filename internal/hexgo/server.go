@@ -17,6 +17,7 @@ package hexgo
 import (
 	"fmt"
 	"maps"
+	"math"
 	"path"
 	"slices"
 	"strings"
@@ -50,6 +51,14 @@ type mainDriver struct {
 	Addr        string
 	Settings    string
 	Controllers []string
+
+	OpenRequests *limitOfRequests
+}
+
+type limitOfRequests struct {
+	Field   string
+	Key     string
+	Largest int64
 }
 
 type building struct {
@@ -143,6 +152,11 @@ func (w *writer) serverOf(planned hexrust.ProgramServer, tool cellmanifest.Tool,
 			Name: driver.Name, Var: goname.Unexported(driver.Name) + "Driver", Package: place, Enabled: goname.Exported(wired.EnabledKey),
 			Addr: goname.Exported(hexrust.ConfigKey(driver.Name, "addr")), Settings: strings.Join(wired.Settings, ", "),
 		})
+
+		if _, isLimited := driver.Config[cellmanifest.OpenRequestsField]; isLimited {
+			key := hexrust.ConfigKey(driver.Name, cellmanifest.OpenRequestsField)
+			s.Drivers[i].OpenRequests = &limitOfRequests{Field: goname.Exported(key), Key: key, Largest: math.MaxUint32}
+		}
 
 		names, err := w.controllersOf(driver)
 		if err != nil {

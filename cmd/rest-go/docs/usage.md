@@ -88,6 +88,41 @@ server runs the first request and can drop the later ones. A client that needs a
 of them must read every answer before it closes the connection. Rust servers behave
 in the same way.
 
+The server can answer before it has read the complete text of a request, for example
+with 401, 404, 405, 413, 415 or 503. When fewer than 262144 bytes are still missing,
+the Go library first reads the rest and throws it away. Otherwise the server answers
+at once with the header `Connection: close`, closes its writing side and closes the
+connection completely after 500 milliseconds. A Rust server uses the same two
+numbers, and it always answers at once.
+
+## Largest number of open requests
+
+The key `openRequests` in `wiring.yaml` is required for each server. It is the
+largest number of requests that this server works on at the same time:
+
+```yaml
+binary: greeter
+drivers:
+  rest:
+    enabled: true
+    limits:
+      openRequests: 256
+```
+
+The server answers each request above the limit at once with status 503 and the
+type `unavailable`. It also logs one line with the operation and the limit. An
+operator changes the limit with `--rest-open-requests`.
+
+A request counts after its text arrived completely, and it counts until its method
+ends. The check of a login counts too. The server checks the login before it reads
+any part of the text, so a client without a valid login uses no memory for texts.
+The number of texts that still arrive has no limit, and one text has at most
+2097152 bytes. A client with a valid login, and every client of an operation without
+`x-auth`, can fill the memory with many unfinished texts.
+
+An event stream counts only until the stream is open. The health checks do not
+count.
+
 ## Null and absent
 
 | Property in the document | Field in controllers.yaml | Go type |

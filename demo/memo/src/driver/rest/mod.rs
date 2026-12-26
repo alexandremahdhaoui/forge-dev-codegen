@@ -194,14 +194,7 @@ fn read_body<W: serde::de::DeserializeOwned>(
 
 pub struct HttpDriverConfig {
     pub addr: String,
-}
-
-impl Default for HttpDriverConfig {
-    fn default() -> Self {
-        Self {
-            addr: "127.0.0.1:0".to_string(),
-        }
-    }
+    pub open_requests: u32,
 }
 
 fn readable(address: &str) -> &str {
@@ -235,14 +228,23 @@ pub enum HttpDriverError {
     NotBound { address: String },
 }
 
-const METHODS_AT_THE_SAME_TIME: usize = 256;
-
 const LONGEST_QUEUE_OF_CONNECTIONS: u32 = 65_535;
 
 #[derive(Clone)]
 struct HttpState {
-    places: Arc<tokio::sync::Semaphore>,
+    open_requests: u32,
+    free: Arc<tokio::sync::Semaphore>,
     memo_controller: Arc<dyn MemoController>,
+}
+
+impl HttpState {
+    fn open(&self, operation: &str) -> Result<tokio::sync::SemaphorePermit<'_>, Rejection> {
+        self.free.try_acquire().map_err(|_| {
+            eprintln!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests);
+
+            reject(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "too many open requests, try again".to_string())
+        })
+    }
 }
 
 pub struct HttpDriver {
@@ -302,14 +304,55 @@ async fn with_trace(
     response
 }
 
+#[derive(Clone, Default)]
+struct TextIsRead(Arc<std::sync::atomic::AtomicBool>);
+
+async fn with_an_end_after_an_unread_text(
+    mut request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let has_a_text = !axum::body::HttpBody::is_end_stream(request.body());
+    let is_read = TextIsRead::default();
+    request.extensions_mut().insert(is_read.clone());
+
+    let mut response = next.run(request).await;
+
+    if has_a_text && !is_read.0.load(std::sync::atomic::Ordering::SeqCst) {
+        response
+            .headers_mut()
+            .insert(axum::http::header::CONNECTION, axum::http::HeaderValue::from_static("close"));
+    }
+
+    response
+}
+
+struct RequestText(Result<Json<serde_json::Value>, JsonRejection>);
+
+impl axum::extract::FromRequest<HttpState> for RequestText {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request(request: axum::extract::Request, state: &HttpState) -> Result<Self, Self::Rejection> {
+        let is_read = request.extensions().get::<TextIsRead>().cloned();
+        let text = <Json<serde_json::Value> as axum::extract::FromRequest<HttpState>>::from_request(request, state).await;
+        let is_complete = !matches!(text, Err(JsonRejection::MissingJsonContentType(_) | JsonRejection::BytesRejection(_)));
+
+        if let (true, Some(is_read)) = (is_complete, is_read) {
+            is_read.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+
+        Ok(Self(text))
+    }
+}
+
 impl HttpDriver {
     pub fn new(config: HttpDriverConfig, memo_controller: Arc<dyn MemoController>) -> Self {
         Self {
-            config,
             state: HttpState {
-                places: Arc::new(tokio::sync::Semaphore::new(METHODS_AT_THE_SAME_TIME)),
+                open_requests: config.open_requests,
+                free: Arc::new(tokio::sync::Semaphore::new(config.open_requests as usize)),
                 memo_controller,
             },
+            config,
             listener: None,
             stop: None,
             random_number: None,
@@ -319,10 +362,6 @@ impl HttpDriver {
 
     pub fn stop_with(&mut self, stop: tokio::sync::watch::Receiver<()>) {
         self.stop = Some(stop);
-    }
-
-    pub fn share_places(&mut self, places: Arc<tokio::sync::Semaphore>) {
-        self.state.places = places;
     }
 
     pub fn trace_with(&mut self, random_number: fn() -> u64) {
@@ -406,6 +445,8 @@ impl HttpDriver {
             router = wrap(router);
         }
 
+        router = router.layer(axum::middleware::from_fn(with_an_end_after_an_unread_text));
+
         if let Some(random_number) = self.random_number {
             router = router.layer(axum::middleware::from_fn(move |request, next| {
                 with_trace(random_number, request, next)
@@ -435,9 +476,9 @@ impl HttpDriver {
     }
 }
 
-async fn create_memo(State(state): State<HttpState>, connection: zz_generated_connection::OfTheRequest, body: Result<Json<serde_json::Value>, JsonRejection>) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
+async fn create_memo(State(state): State<HttpState>, connection: zz_generated_connection::OfTheRequest, RequestText(body): RequestText) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
     let _connection = zz_generated_connection::keep_open(connection);
-    let _place = state.places.acquire().await.map_err(|closed| internal_error(&closed))?;
+    let _open = state.open("createMemo")?;
     let body: MemoWire = read_body(body, &Shape::Object(&MEMO_BODY), StatusCode::BAD_REQUEST)?;
     let input = crate::types::memo::Memo { id: body.id, text: body.text };
     let answer = tokio::task::block_in_place(|| state.memo_controller.create(input)).map_err(|error| rejection_of(error, StatusCode::BAD_REQUEST))?;

@@ -2,3 +2,5 @@ binary: ledger
 drivers:
   grpc:
     enabled: true
+    limits:
+      openRequests: 256

@@ -47,6 +47,11 @@ func TestTheProgramAnswersOverGRPCAsItsProtoDocumentSays(t *testing.T) {
 		}
 	}
 
+	const refusal = "refusing Measure: the limit of 256 openRequests is reached\n"
+	if printed := programtest.MustCargo(t, root, target, "test", "--test", "busy", "a_server_refuses_each_call", "--", "--nocapture"); !strings.Contains(printed, refusal) {
+		t.Errorf("the server does not print %q\n%s", refusal, printed)
+	}
+
 	programtest.CheckLayers(t, root)
 }
 

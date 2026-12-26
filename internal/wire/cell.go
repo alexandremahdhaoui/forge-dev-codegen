@@ -27,8 +27,6 @@ import (
 )
 
 const (
-	MethodsAtTheSameTime = "256"
-
 	ModuleOfEvents = "event_stream"
 	PathOfEvents   = "types::" + ModuleOfEvents + "::Events"
 
