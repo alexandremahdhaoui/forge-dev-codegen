@@ -136,7 +136,7 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
 	const (
-		answer = `503 "{\"type\":\"unavailable\",\"message\":\"the login server is not available, try again\"}"`
+		answer = `503 "{\"type\":\"unavailable\",\"status\":503,\"message\":\"the login server is not available, try again\"}"`
 		line   = "calling the login server of GoogleVerifier: no answer came within the timeLimit of %s\n"
 		zero   = "players: reading the parameter google_verifier_jwks_time_limit: the time is not above 0\n"
 	)
