@@ -48,17 +48,20 @@ var (
 )
 
 type Config struct {
-	Addr    string
-	Secrets texts.Secrets
+	Addr         string
+	OpenRequests int
+	Secrets      texts.Secrets
 }
 
 type Driver struct {
 	config     Config
+	open       chan struct{}
 	operations []operation
 	listener   net.Listener
 }
 
 type operation struct {
+	id         string
 	method     string
 	path       string
 	status     int
@@ -274,7 +277,7 @@ func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, ask
 		}
 	}
 
-	answer, err := o.run(w, r, inPath)
+	answer, err := d.run(o, w, r, inPath)
 
 	if events, isAStream := answer.(stream); isAStream && err == nil {
 		events(w, r)
@@ -302,7 +305,25 @@ func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, ask
 	_, _ = io.WriteString(w, text)
 }
 
-func (o operation) run(w http.ResponseWriter, r *http.Request, inPath map[string]string) (any, error) {
+func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath map[string]string) (any, error) {
+	var (
+		raw    []byte
+		unread error
+	)
+
+	if o.body != "" {
+		raw, unread = textOf(w, r)
+	}
+
+	select {
+	case d.open <- struct{}{}:
+		defer func() { <-d.open }()
+	default:
+		_, _ = fmt.Fprintf(os.Stderr, "refusing %s: the limit of %d openRequests is reached\n", o.id, d.config.OpenRequests)
+
+		return nil, &rejection{status: http.StatusServiceUnavailable, Type: "unavailable", Message: "too many open requests, try again"}
+	}
+
 	given := request{parameters: map[string]any{}}
 	inQuery := queryOf(r.URL.RawQuery)
 {{ if .Auth }}
@@ -348,8 +369,12 @@ func (o operation) run(w http.ResponseWriter, r *http.Request, inPath map[string
 		given.parameters[p.name] = number
 	}
 
+	if unread != nil {
+		return nil, unread
+	}
+
 	if o.body != "" {
-		body, err := o.readBody(w, r)
+		body, err := o.readBody(raw)
 		if err != nil {
 			return nil, err
 		}
@@ -400,13 +425,13 @@ func (o operation) checkBounds(given request) error {
 	return nil
 }
 
-func (o operation) readBody(w http.ResponseWriter, r *http.Request) (map[string]any, error) {
-	refuse := func(status int, fault string) error {
-		return &rejection{status: status, Type: "validation", Message: `validating "body": ` + fault}
-	}
+func refusedBody(status int, fault string) error {
+	return &rejection{status: status, Type: "validation", Message: `validating "body": ` + fault}
+}
 
+func textOf(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	if !typeOfJSON.MatchString(r.Header.Get("Content-Type")) {
-		return nil, refuse(http.StatusUnsupportedMediaType, "the header content-type is not application/json")
+		return nil, refusedBody(http.StatusUnsupportedMediaType, "the header content-type is not application/json")
 	}
 
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, longestBody))
@@ -415,14 +440,18 @@ func (o operation) readBody(w http.ResponseWriter, r *http.Request) (map[string]
 
 	switch {
 	case errors.As(err, &tooLarge):
-		return nil, refuse(http.StatusRequestEntityTooLarge, "the text cannot be read")
+		return nil, refusedBody(http.StatusRequestEntityTooLarge, "the text cannot be read")
 	case err != nil:
-		return nil, refuse(http.StatusBadRequest, "the text cannot be read")
+		return nil, refusedBody(http.StatusBadRequest, "the text cannot be read")
 	}
 
+	return raw, nil
+}
+
+func (o operation) readBody(raw []byte) (map[string]any, error) {
 	value, isText := valueOf(raw)
 	if !isText {
-		return nil, refuse(http.StatusBadRequest, "the text is no JSON")
+		return nil, refusedBody(http.StatusBadRequest, "the text is no JSON")
 	}
 
 	if place, fault := (shape{kind: isObject, body: o.body}).wrong(value, ""); fault != "" {

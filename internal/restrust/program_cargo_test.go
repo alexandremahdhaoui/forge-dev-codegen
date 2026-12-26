@@ -45,6 +45,11 @@ func TestTheProgramAnswersOverHTTPAsItsDocumentsSay(t *testing.T) {
 		}
 	}
 
+	const refusal = "refusing getPlace: the limit of 256 openRequests is reached\n"
+	if printed := programtest.MustCargo(t, root, target, "test", "--test", "busy", "a_server_refuses_each_request", "--", "--nocapture"); !strings.Contains(printed, refusal) || strings.Contains(printed, "secret-place") {
+		t.Errorf("the server does not print %q, or it prints the content of a request\n%s", refusal, printed)
+	}
+
 	if strings.Contains(printed, "secret text") || strings.Contains(printed, "ticket-of-bob") {
 		t.Errorf("the client prints the content of a request\n%s", printed)
 	}

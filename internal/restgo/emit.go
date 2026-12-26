@@ -178,7 +178,8 @@ func emit(v view, called []string) ([]File, error) {
 		Provides: cellmanifest.Provides{Drivers: []cellmanifest.Driver{{
 			Name: DriverOf(v.Package), Type: "Driver", Module: "driver::" + v.Package, Protocol: cellmanifest.ProtocolTCP, Drains: true, Traces: true, Calls: called,
 			Config: map[string]cellmanifest.ConfigField{
-				"addr": {Type: cellmanifest.FieldTypeString, Default: restapi.DefaultAddress, Description: restapi.DescriptionOfAddress},
+				"addr":                         {Type: cellmanifest.FieldTypeString, Default: restapi.DefaultAddress, Description: restapi.DescriptionOfAddress},
+				cellmanifest.OpenRequestsField: cellmanifest.OpenRequests(DriverOf(v.Package)),
 			},
 		}}},
 	})

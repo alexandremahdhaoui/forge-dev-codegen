@@ -19,9 +19,10 @@ import (
 )
 
 func New(config Config{{ range .Controllers }}, {{ .Var }} {{ .Package }}.Controller{{ end }}) *Driver {
-	return &Driver{config: config, operations: []operation{
+	return &Driver{config: config, open: make(chan struct{}, config.OpenRequests), operations: []operation{
 {{- range .Operations }}
 		{
+			id:      {{ quote .ID }},
 			method:  {{ quote .Method }},
 			path:    {{ quote .Path }},
 			status:  {{ .Status }},

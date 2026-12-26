@@ -2,3 +2,5 @@ binary: vault
 drivers:
   rest:
     enabled: true
+    limits:
+      openRequests: 256

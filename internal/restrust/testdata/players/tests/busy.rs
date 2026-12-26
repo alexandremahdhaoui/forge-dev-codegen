@@ -28,24 +28,17 @@ use tokio::sync::oneshot;
 
 const REQUESTS: usize = 600;
 const STREAMS: usize = 600;
-const PLACES: usize = 256;
+const OPEN_REQUESTS: u32 = 256;
 const PAUSE: Duration = Duration::from_secs(4);
 const LONGEST_ANSWER: Duration = Duration::from_secs(40);
 
 #[derive(Clone, Default)]
 struct Behind {
-    asked: Arc<AtomicUsize>,
     running: Arc<AtomicUsize>,
     most: Arc<AtomicUsize>,
-    left: Arc<AtomicUsize>,
 }
 
 async fn slow_place(State(behind): State<Behind>, Path(name): Path<String>) -> Json<serde_json::Value> {
-    if name == "left" {
-        behind.left.fetch_add(1, Ordering::SeqCst);
-    }
-
-    behind.asked.fetch_add(1, Ordering::SeqCst);
     behind.most.fetch_max(behind.running.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
     tokio::time::sleep(PAUSE).await;
     behind.running.fetch_sub(1, Ordering::SeqCst);
@@ -104,12 +97,19 @@ impl SlipController for SleepingSlips {
     }
 }
 
-async fn players_with(slips: Arc<dyn SlipController>) -> String {
-    let mut driver = players_driver::HttpDriver::new(
-        players_driver::HttpDriverConfig::default(),
+fn players_driver_with(slips: Arc<dyn SlipController>) -> players_driver::HttpDriver {
+    players_driver::HttpDriver::new(
+        players_driver::HttpDriverConfig {
+            addr: "127.0.0.1:0".to_string(),
+            open_requests: OPEN_REQUESTS,
+        },
         Arc::new(PlayerControllerWithPorts::new(PlayerControllerPorts {})),
         slips,
-    );
+    )
+}
+
+async fn players_with(slips: Arc<dyn SlipController>) -> String {
+    let mut driver = players_driver_with(slips);
     driver.bind().await.unwrap();
 
     let address = format!("127.0.0.1:{}", driver.local_port().unwrap());
@@ -135,7 +135,10 @@ async fn notes(pause: Duration) -> String {
     let feed = Arc::new(NoteEventMemoryFeed::new(NoteEventMemoryFeedConfig::default()));
     let store = NoteMemoryStore::new(NoteMemoryStoreConfig { capacity: 8 }, &Default::default(), feed.clone()).unwrap();
     let mut driver = notes_driver::HttpDriver::new(
-        notes_driver::HttpDriverConfig::default(),
+        notes_driver::HttpDriverConfig {
+            addr: "127.0.0.1:0".to_string(),
+            open_requests: OPEN_REQUESTS,
+        },
         Arc::new(AuthenticationControllerImpl::new(AuthenticationControllerPorts {
             ticket_verifier: Arc::new(Everybody { pause }),
         })),
@@ -186,15 +189,13 @@ async fn many(address: String, target: &'static str) -> Vec<String> {
     asked.join_all().await
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn six_hundred_requests_get_an_answer_while_the_server_behind_a_client_is_slow() {
-    let behind = Behind::default();
-    let address = players(&behind).await;
+fn check_the_limit(answers: &[String], behind: &Behind) {
+    let count = |status: &str| answers.iter().filter(|answer| *answer == status).count();
+    let (answered, refused) = (count("HTTP/1.1 200"), count("HTTP/1.1 503"));
 
-    let answers = on_its_own_runtime(many(address, "/places/a")).await.unwrap();
-
-    assert_eq!(answers, vec!["HTTP/1.1 200"; REQUESTS]);
-    assert_eq!(behind.most.load(Ordering::SeqCst), PLACES);
+    assert_eq!(answered + refused, REQUESTS, "{answers:?}");
+    assert!(answered >= OPEN_REQUESTS as usize && refused > 0, "{answered} answered and {refused} refused");
+    assert_eq!(behind.most.load(Ordering::SeqCst), OPEN_REQUESTS as usize);
 }
 
 fn work_of_the_server() -> Duration {
@@ -204,17 +205,36 @@ fn work_of_the_server() -> Duration {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_waiting_request_runs_also_when_its_client_left() {
+async fn a_server_refuses_each_request_above_its_limit_and_answers_again_afterwards() {
     let behind = Behind::default();
     let address = players(&behind).await;
     let busy = on_its_own_runtime(many(address.clone(), "/places/a"));
 
-    while behind.running.load(Ordering::SeqCst) < PLACES {
+    while behind.running.load(Ordering::SeqCst) < OPEN_REQUESTS as usize {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
+    let mut refused = String::new();
+    sent(&address, "/places/secret-place").await.read_to_string(&mut refused).await.unwrap();
+
+    assert!(refused.starts_with("HTTP/1.1 503"), "{refused}");
+    assert!(refused.ends_with(r#"{"type":"unavailable","message":"too many open requests, try again"}"#), "{refused}");
+    assert_eq!(status(&address, "/unknown").await, "HTTP/1.1 404");
+
+    check_the_limit(&busy.await.unwrap(), &behind);
+    assert_eq!(status(&address, "/places/a").await, "HTTP/1.1 200");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_method_whose_client_left_uses_no_processor_time_while_it_waits() {
+    let behind = Behind::default();
+    let address = players(&behind).await;
     let left = sent(&address, "/places/left").await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    while behind.running.load(Ordering::SeqCst) == 0 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
     drop(left);
     tokio::time::sleep(Duration::from_millis(100)).await;
 
@@ -223,10 +243,6 @@ async fn a_waiting_request_runs_also_when_its_client_left() {
     let worked = work_of_the_server() - before;
 
     assert!(worked < Duration::from_millis(300), "the server works {worked:?} in one second for a client that left");
-    assert_eq!(busy.await.unwrap(), vec!["HTTP/1.1 200"; REQUESTS]);
-    assert_eq!(status(&address, "/places/a").await, "HTTP/1.1 200");
-    assert_eq!(behind.left.load(Ordering::SeqCst), 1);
-    assert_eq!(behind.most.load(Ordering::SeqCst), PLACES);
 }
 
 #[derive(Default)]
@@ -254,11 +270,7 @@ async fn each_request_that_arrived_completely_runs_when_its_client_left_at_once(
     const CLIENTS: usize = 40;
 
     let slips = Arc::new(CountedSlips::default());
-    let mut driver = players_driver::HttpDriver::new(
-        players_driver::HttpDriverConfig::default(),
-        Arc::new(PlayerControllerWithPorts::new(PlayerControllerPorts {})),
-        slips.clone(),
-    );
+    let mut driver = players_driver_with(slips.clone());
     driver.bind().await.unwrap();
 
     let address = format!("127.0.0.1:{}", driver.local_port().unwrap());
@@ -377,9 +389,6 @@ async fn open_streams_do_not_stop_a_request() {
     }
 
     assert_eq!(status(&notes, "/authors/bob/notes").await, "HTTP/1.1 200");
-    assert_eq!(
-        on_its_own_runtime(many(players, "/places/a")).await.unwrap(),
-        vec!["HTTP/1.1 200"; REQUESTS]
-    );
+    check_the_limit(&on_its_own_runtime(many(players, "/places/a")).await.unwrap(), &behind);
     assert_eq!(status(&notes, "/authors/bob/notes").await, "HTTP/1.1 200");
 }

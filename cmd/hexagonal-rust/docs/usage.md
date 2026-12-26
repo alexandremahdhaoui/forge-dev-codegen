@@ -919,8 +919,12 @@ ports:
 drivers:
   rest:
     enabled: true
+    limits:
+      openRequests: 256
   grpc:
     enabled: false
+    limits:
+      openRequests: 256
 ```
 
 `binary` is the name of the program, and main is
@@ -936,6 +940,12 @@ unit, such as `500ms`, `5s` or `2m`. There is no default, so the generator, the
 linter and the editor report a client without `timeLimit` with its line. A port
 that calls no other server has no `timeLimit`.
 
+`openRequests` below `limits` is required for each driver that answers HTTP or gRPC
+requests. It is the largest number of requests that the driver works on at the same
+time, and the driver answers 503 to the others. The guide of rest-rust describes
+which requests count. A driver for UDP and a driver of your own have no
+`openRequests`.
+
 `envPrefix` is optional and starts the name of each environment variable of the
 program. Without the key, `binary` in capital letters starts each name. Two
 programs with the same prefix read the same variables:
@@ -946,6 +956,8 @@ envPrefix: NOTES
 drivers:
   rest:
     enabled: true
+    limits:
+      openRequests: 256
 ```
 
 | Name | Without `envPrefix` | With `envPrefix: NOTES` |
@@ -1096,6 +1108,7 @@ writes the loader from this file.
 | `<adapter>_time_limit` | the time limit of a client, `timeLimit` in the wiring gives the default |
 | `driver_<driver>` | whether the driver starts |
 | `<driver>_<field>` | one field of a driver |
+| `<driver>_open_requests` | the limit of a server, `openRequests` in the wiring gives the default |
 | `healthAddr` | address of the health checks, with the default `0.0.0.0:8081` |
 | `inject_errors` | whether a test can make a port fail, exists only with `injectErrors` in the wiring |
 
@@ -1175,6 +1188,8 @@ binary: memo
 drivers:
   rest:
     enabled: true
+    limits:
+      openRequests: 256
 ```
 
 | Call | Meaning |

@@ -447,7 +447,7 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 
 			started := time.Now()
 
-			for range 600 {
+			for range 200 {
 				running.Go(func() {
 					if answer := send(t, p.players, request("POST", "/tokens", `{"token":"`+good+`"}`)); !strings.HasPrefix(answer, accepted) {
 						t.Errorf("%s answers %s", p.language, answer)
@@ -464,12 +464,12 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 			}
 
 			answer := send(t, p.notes, request("GET", "/notes/nobody", ""))
-			if hasWaited := time.Since(started) >= set.delay; !strings.HasPrefix(answer, "404 ") || hasWaited != (p.language == "Rust") {
+			if !strings.HasPrefix(answer, "404 ") || time.Since(started) >= set.delay {
 				t.Errorf("the other server of the %s program answers %s after %s", p.language, answer, time.Since(started))
 			}
 
 			running.Wait()
-			t.Logf("%s answers 600 logins in %s", p.language, time.Since(started).Round(10*time.Millisecond))
+			t.Logf("%s answers 200 logins in %s", p.language, time.Since(started).Round(10*time.Millisecond))
 		}
 
 		set.fetchedOnce(t)

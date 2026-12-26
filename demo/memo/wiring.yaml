@@ -21,3 +21,5 @@ ports:
 drivers:
   rest:
     enabled: true
+    limits:
+      openRequests: 256

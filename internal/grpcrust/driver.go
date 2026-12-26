@@ -85,14 +85,15 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		declared = append(declared, controllerView{Trait: trait, Ident: rustname.Snake(trait)})
 	}
 
-	view["Rpcs"], view["Controllers"], view["DefaultAddress"] = rpcs, declared, DefaultAddress
+	view["Rpcs"], view["Controllers"] = rpcs, declared
 
 	files, err := c.filesOf("driver", view, converter)
 
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
 		Name: c.name, Type: "GrpcDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Calls: called,
 		Config: map[string]cellmanifest.ConfigField{
-			"addr": {Type: cellmanifest.FieldTypeString, Default: DefaultAddress, Description: "The host and port the grpc driver binds"},
+			"addr":                         {Type: cellmanifest.FieldTypeString, Default: DefaultAddress, Description: "The host and port the grpc driver binds"},
+			cellmanifest.OpenRequestsField: cellmanifest.OpenRequests(c.name),
 		},
 	}}
 
@@ -196,14 +197,7 @@ fn status_of(error: ControllerError) -> tonic::Status {
 
 pub struct GrpcDriverConfig {
     pub addr: String,
-}
-
-impl Default for GrpcDriverConfig {
-    fn default() -> Self {
-        Self {
-            addr: "{{ .DefaultAddress }}".to_string(),
-        }
-    }
+    pub open_requests: u32,
 }
 
 fn readable(address: &str) -> &str {
@@ -237,18 +231,25 @@ pub enum GrpcDriverError {
     NotBound { address: String },
 }
 
-const METHODS_AT_THE_SAME_TIME: usize = ` + wire.MethodsAtTheSameTime + `;
-
-const OPEN_CALLS_OF_A_CONNECTION: u32 = ` + wire.MethodsAtTheSameTime + `;
-
 const LONGEST_QUEUE_OF_CONNECTIONS: u32 = ` + wire.LongestQueueOfConnections + `;
 
 #[derive(Clone)]
 struct GrpcService {
-    places: Arc<tokio::sync::Semaphore>,
+    open_requests: u32,
+    free: Arc<tokio::sync::Semaphore>,
 {{- range .Controllers }}
     {{ .Ident }}: Arc<dyn {{ .Trait }}>,
 {{- end }}
+}
+
+impl GrpcService {
+    fn open(&self, operation: &str) -> Result<tokio::sync::SemaphorePermit<'_>, tonic::Status> {
+        self.free.try_acquire().map_err(|_| {
+            eprintln!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests);
+
+            tonic::Status::unavailable("too many open requests, try again")
+        })
+    }
 }
 
 pub struct GrpcDriver {
@@ -261,13 +262,14 @@ pub struct GrpcDriver {
 impl GrpcDriver {
     pub fn new(config: GrpcDriverConfig{{ range .Controllers }}, {{ .Ident }}: Arc<dyn {{ .Trait }}>{{ end }}) -> Self {
         Self {
-            config,
             service: GrpcService {
-                places: Arc::new(tokio::sync::Semaphore::new(METHODS_AT_THE_SAME_TIME)),
+                open_requests: config.open_requests,
+                free: Arc::new(tokio::sync::Semaphore::new(config.open_requests as usize)),
 {{- range .Controllers }}
                 {{ .Ident }},
 {{- end }}
             },
+            config,
             incoming: None,
             stop: None,
         }
@@ -275,10 +277,6 @@ impl GrpcDriver {
 
     pub fn stop_with(&mut self, stop: tokio::sync::watch::Receiver<()>) {
         self.stop = Some(stop);
-    }
-
-    pub fn share_places(&mut self, places: Arc<tokio::sync::Semaphore>) {
-        self.service.places = places;
     }
 
 ` + wire.Listen + `
@@ -325,7 +323,7 @@ impl GrpcDriver {
         })?;
 
         let server = tonic::transport::Server::builder()
-            .max_concurrent_streams(OPEN_CALLS_OF_A_CONNECTION)
+            .max_concurrent_streams(self.config.open_requests.saturating_mul(2))
             .add_service(pb::{{ .ServerModule }}::{{ .Service }}Server::new(self.service));
         let ended = match self.stop.clone() {
             Some(mut stop) => {
@@ -348,7 +346,7 @@ impl pb::{{ .ServerModule }}::{{ .Service }} for GrpcService {
 {{- if $i }}
 {{ end }}
     async fn {{ .Ident }}(&self, {{ .Parameter }}: tonic::Request<pb::{{ .Request }}>) -> Result<tonic::Response<pb::{{ .Response }}>, tonic::Status> {
-        let _place = self.places.acquire().await.map_err(|closed| internal_error(&closed))?;
+        let _open = self.open("{{ .Name }}")?;
 {{- range .Lines }}
         {{ . }}
 {{- end }}

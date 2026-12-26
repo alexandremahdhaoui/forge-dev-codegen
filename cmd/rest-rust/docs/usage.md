@@ -306,9 +306,25 @@ responses:
 
 ## Many requests at the same time
 
-A program runs at most 256 methods at the same time. All its REST and gRPC servers
-share this limit. More requests wait. An open event stream does not count. The
-health checks do not count either, so they answer when all 256 methods run.
+The key `openRequests` in `wiring.yaml` is required for each server. It is the
+largest number of requests that this server works on at the same time:
+
+```yaml
+binary: memo
+drivers:
+  rest:
+    enabled: true
+    limits:
+      openRequests: 256
+```
+
+The server answers each request above the limit at once with status 503 and the
+type `unavailable`. It also logs one line with the operation and the limit. An
+operator changes the limit with `--rest-open-requests`.
+
+A request counts after its text arrived completely, and it counts until its method
+ends. An event stream counts only until the stream is open. The health checks do
+not count, so they answer when every place is in use.
 
 A request that arrived completely runs to its end, also when its client closes the
 connection. The server keeps the connection open until the method has ended. A
@@ -319,14 +335,8 @@ server runs the first request and can drop the later ones. A client that needs a
 of them must read every answer before it closes the connection. Go servers behave
 in the same way.
 
-A generated client has no time limit. When a server behind the program accepts a
-call and never answers, the method never ends. After 256 such calls the program
-answers only the health checks.
-
-The number of waiting requests has no limit of its own. Only the limit of open
-files of the process, `ulimit -n`, ends the growth. Each waiting request keeps its
-own connection open, also when its client closed the connection. When the limit is
-reached, the server accepts no new connection until a method ends.
+A server behind the program that never answers cannot block a request without an
+end, because each generated client has a `timeLimit`.
 
 The program keeps every event in memory until the client of the stream reads it.
 A client that opens a stream and never reads makes the program use more memory
@@ -336,10 +346,11 @@ The server never closes a connection by itself, also when the client sends
 nothing. When such connections use up the limit of open files, the server
 accepts no new connection, and the health checks do not answer either.
 
-A program needs up to 256 threads for its methods, one thread for each CPU, one
-for each open event stream and a few more. A limit of threads or processes, for
-example `pids.max` in a cluster, must be higher than this sum. Below it, waiting
-methods can take every thread. The program then answers no request any more, but
+A program needs up to one thread for each open request, one for each CPU, one for
+each open event stream and a few more. The sum of `openRequests` of all servers
+gives the largest number of threads for requests. A limit of threads or processes, for
+example `pids.max` in a cluster, must be higher than this sum. Below it, the
+open requests can take every thread. The program then answers no request any more, but
 `/healthz` still answers 200.
 
 A method can wait for a database or for another server without stopping other
