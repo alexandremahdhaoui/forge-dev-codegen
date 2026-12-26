@@ -29,6 +29,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
@@ -54,14 +55,21 @@ func startWithABlockedLogin(t *testing.T, p *program, more ...string) blockedLog
 
 	p.start(t, append(more, "--google-verifier-jwks-url="+server.URL)...)
 
-	token := encoded(fields{"typ": "JWT", "kid": "a", "alg": "RS256"}) + "." + encoded(fields{}) + ".YQ"
 	address := p.players
 
-	go func() { login.answer <- send(t, address, request("POST", "/tokens", `{"token":"`+token+`"}`)) }()
+	go func() { login.answer <- askForALogin(t, address) }()
 
 	<-asked
 
 	return login
+}
+
+func askForALogin(t *testing.T, address string) string {
+	t.Helper()
+
+	token := encoded(fields{"typ": "JWT", "kid": "a", "alg": "RS256"}) + "." + encoded(fields{}) + ".YQ"
+
+	return send(t, address, request("POST", "/tokens", `{"token":"`+token+`"}`))
 }
 
 func linesOfAStop(t *testing.T, p *program) string {
@@ -123,26 +131,42 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 
 	const (
 		answer = `503 "{\"type\":\"unavailable\",\"message\":\"the login server is not available, try again\"}"`
-		line   = "calling the login server of GoogleVerifier: no answer came within the timeLimit of 500ms\n"
+		line   = "calling the login server of GoogleVerifier: no answer came within the timeLimit of %s\n"
 		zero   = "players: reading the parameter google_verifier_jwks_time_limit: the time is not above 0\n"
 	)
 
+	silent := must(net.Listen("tcp", "127.0.0.1:0"))
+	t.Cleanup(func() { _ = silent.Close() })
+
 	for _, p := range []*program{inGo, inRust} {
-		login := startWithABlockedLogin(t, p, "--google-verifier-jwks-time-limit=500ms")
-		if got := <-login.answer; !strings.HasPrefix(got, answer) {
-			t.Errorf("%s answers a login with %s, want %s", p.language, got, answer)
-		}
+		t.Run(p.language, func(t *testing.T) {
+			t.Parallel()
 
-		if printed := string(must(os.ReadFile(p.stderr))); strings.Count(printed, line) != 1 {
-			t.Errorf("%s prints not exactly one line %q\n%s", p.language, line, printed)
-		}
+			for scheme, limit := range map[string]time.Duration{"http": 500 * time.Millisecond, "https": 11 * time.Second} {
+				p.start(t, "--google-verifier-jwks-url="+scheme+"://"+silent.Addr().String(), "--google-verifier-jwks-time-limit="+limit.String())
 
-		command := exec.Command(p.bin, settings("--google-verifier-jwks-time-limit=0s", "--health-addr="+programtest.FreeAddress(t))...)
-		command.Env = []string{"HOME=" + t.TempDir()}
+				asked := time.Now()
+				if got := askForALogin(t, p.players); !strings.HasPrefix(got, answer) {
+					t.Errorf("a login over %s gets %s, want %s", scheme, got, answer)
+				}
 
-		if printed, err := command.CombinedOutput(); err == nil || string(printed) != zero {
-			t.Errorf("%s with a time limit of 0 ends with %v and prints %q, want %q", p.language, err, printed, zero)
-		}
+				if took := time.Since(asked); took < limit {
+					t.Errorf("a login over %s takes %s with a timeLimit of %s", scheme, took, limit)
+				}
+
+				want := fmt.Sprintf(line, limit)
+				if printed := string(must(os.ReadFile(p.stderr))); strings.Count(printed, want) != 1 {
+					t.Errorf("a login over %s prints not exactly one line %q\n%s", scheme, want, printed)
+				}
+			}
+
+			command := exec.Command(p.bin, settings("--google-verifier-jwks-time-limit=0s", "--health-addr="+programtest.FreeAddress(t))...)
+			command.Env = []string{"HOME=" + t.TempDir()}
+
+			if printed, err := command.CombinedOutput(); err == nil || string(printed) != zero {
+				t.Errorf("a time limit of 0 ends with %v and prints %q, want %q", err, printed, zero)
+			}
+		})
 	}
 }
 

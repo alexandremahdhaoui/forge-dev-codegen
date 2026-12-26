@@ -175,7 +175,7 @@ func TestAGoProgramWithoutALimitIsRefusedWithAnExample(t *testing.T) {
 
 	for name, test := range map[string]struct{ old, new, want string }{
 		"a login without a time limit": {
-			"  GoogleVerifier:\n    timeLimit: 10s\n", "  GoogleVerifier: {}\n",
+			"ports:\n  GoogleVerifier:\n    timeLimit: 10s\n", "",
 			`port "GoogleVerifier" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.GoogleVerifier`,
 		},
 		"a server without a limit of open requests": {
