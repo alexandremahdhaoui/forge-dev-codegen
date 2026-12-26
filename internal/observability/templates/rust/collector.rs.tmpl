@@ -91,6 +91,7 @@ struct Calls {
 struct MetricsToCollector {
     calls: Calls,
     stops: AtomicBool,
+    loss_is_reported: AtomicBool,
 }
 
 #[derive(Debug)]
@@ -133,6 +134,7 @@ impl ObservabilityCollector {
         let metrics = Arc::new(MetricsToCollector {
             calls: calls("/v1/metrics"),
             stops: AtomicBool::new(false),
+            loss_is_reported: AtomicBool::new(false),
         });
         let spans = Arc::new(SpansToCollector {
             calls: calls("/v1/traces"),
@@ -257,8 +259,14 @@ impl Observability for ObservabilityCollector {
         self.metrics.stops.store(true, Ordering::Release);
 
         if self.provider.shutdown().is_err() {
-            let longest = self.time_limit.min(LONGEST_STOP_OF_THE_METRICS);
-            self.metrics.report_loss(&no_answer(longest));
+            let cause = if self.time_limit > LONGEST_STOP_OF_THE_METRICS {
+                format!(
+                    "a program that stops waits at most {LONGEST_STOP_OF_THE_METRICS:?} for its last metrics"
+                )
+            } else {
+                no_answer(self.time_limit)
+            };
+            self.metrics.report_loss(&cause);
         }
 
         let rest = self.time_limit.saturating_sub(started.elapsed());
@@ -346,6 +354,10 @@ impl PushMetricExporter for MetricExporter {
 
 impl MetricsToCollector {
     fn report_loss(&self, cause: &str) {
+        if self.loss_is_reported.swap(true, Ordering::AcqRel) {
+            return;
+        }
+
         eprintln!(
             "losing the last metrics, because the program stops and sending them to {:?} failed: {cause:?}",
             self.calls.url

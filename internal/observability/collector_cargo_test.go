@@ -18,11 +18,14 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/pem"
 	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -59,6 +62,12 @@ func newCollector(t *testing.T, answer func(call int, writer http.ResponseWriter
 
 		if kind := request.Header.Get("Content-Type"); request.Method != http.MethodPost || kind != "application/x-protobuf" {
 			t.Errorf("the collector received %s with the content type %q", request.Method, kind)
+		}
+
+		for _, name := range []string{"Authorization", "Content-Encoding"} {
+			if value := request.Header.Get(name); value != "" {
+				t.Errorf("the collector received the header %s with %q", name, value)
+			}
 		}
 
 		c.lock.Lock()
@@ -344,7 +353,9 @@ func aStatusThatIsNoSuccessIsPrinted(t *testing.T, program string) {
 	}
 }
 
-func everyLostSpanIsCounted(t *testing.T, program string) {
+func newCollectorWithoutAnswers(t *testing.T) *collector {
+	t.Helper()
+
 	stop := make(chan struct{})
 	to := newCollector(t, func(_ int, _ http.ResponseWriter, request *http.Request) {
 		select {
@@ -354,6 +365,86 @@ func everyLostSpanIsCounted(t *testing.T, program string) {
 	})
 
 	t.Cleanup(func() { close(stop) })
+
+	return to
+}
+
+func theStopWaitsAtMostFiveSecondsForTheMetrics(t *testing.T, program string) {
+	to := newCollectorWithoutAnswers(t)
+	started := time.Now()
+	out := printed(t, program, "requests", to.URL, "7000")
+
+	if took := time.Since(started); took < 7*time.Second || took > 10*time.Second {
+		t.Errorf("the program ended after %s and not after its timeLimit of 7s", took)
+	}
+
+	want := `losing the last metrics, because the program stops and sending them to "` + to.URL + pathOfMetrics + `" failed: "a program that stops waits at most 5s for its last metrics"`
+	if count := strings.Count(out, "losing the last metrics"); count != 1 || !strings.Contains(out, want) {
+		t.Errorf("the program printed\n%s\nand not once\n%s", out, want)
+	}
+
+	holds(t, out, "3 spans", "no answer came within the timeLimit of 7s")
+}
+
+func theVariablesOfTheLibraryChangeNothing(t *testing.T, program string) {
+	other := newCollector(t, success)
+
+	withTLS := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(withTLS.Close)
+
+	certificate := filepath.Join(t.TempDir(), "ca.pem")
+	write(t, filepath.Dir(certificate), "ca.pem", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: withTLS.Certificate().Raw})))
+
+	variables := map[string]string{
+		"OTEL_BSP_EXPORT_TIMEOUT":                                  "1",
+		"OTEL_BSP_MAX_EXPORT_BATCH_SIZE":                           "1",
+		"OTEL_BSP_MAX_QUEUE_SIZE":                                  "1",
+		"OTEL_BSP_SCHEDULE_DELAY":                                  "1",
+		"OTEL_EXPORTER_OTLP_CERTIFICATE":                           certificate,
+		"OTEL_EXPORTER_OTLP_COMPRESSION":                           "gzip",
+		"OTEL_EXPORTER_OTLP_ENDPOINT":                              other.URL,
+		"OTEL_EXPORTER_OTLP_HEADERS":                               "authorization=word",
+		"OTEL_EXPORTER_OTLP_INSECURE":                              "false",
+		"OTEL_EXPORTER_OTLP_METRICS_DEFAULT_HISTOGRAM_AGGREGATION": "base2_exponential_bucket_histogram",
+		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT":                      other.URL,
+		"OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE":        "delta",
+		"OTEL_EXPORTER_OTLP_PROTOCOL":                              "http/json",
+		"OTEL_EXPORTER_OTLP_TIMEOUT":                               "1",
+		"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT":                       other.URL,
+		"OTEL_METRICS_EXEMPLAR_FILTER":                             "always_on",
+		"OTEL_METRIC_EXPORT_INTERVAL":                              "1",
+		"OTEL_METRIC_EXPORT_MAX_BATCH_SIZE":                        "1",
+		"OTEL_METRIC_EXPORT_TIMEOUT":                               "1",
+		"OTEL_RESOURCE_ATTRIBUTES":                                 "deployment.environment.name=other",
+		"OTEL_SDK_DISABLED":                                        "true",
+		"OTEL_SERVICE_NAME":                                        "other",
+		"OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT":                          "1",
+		"OTEL_TRACES_SAMPLER":                                      "always_off",
+	}
+
+	script := "#!/bin/sh\n"
+	for name, value := range variables {
+		script += "export " + name + "='" + value + "'\n"
+	}
+
+	withVariables := filepath.Join(t.TempDir(), "with-variables")
+	if err := os.WriteFile(withVariables, []byte(script+"exec '"+program+"' \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	theSpansReachTheCollector(t, withVariables)
+	theMetricsReachTheCollector(t, withVariables)
+	aCounterReachesTheCollector(t, withVariables)
+	theNextCallSendsTheSumsAgain(t, withVariables)
+	everyLostSpanIsCounted(t, withVariables)
+
+	if calls := len(other.received(pathOfSpans)) + len(other.received(pathOfMetrics)) + len(other.received("/")); calls != 0 {
+		t.Errorf("the collector of the variables received %d calls", calls)
+	}
+}
+
+func everyLostSpanIsCounted(t *testing.T, program string) {
+	to := newCollectorWithoutAnswers(t)
 
 	started := time.Now()
 	out := printed(t, program, "flood", to.URL, shortLimit)
@@ -463,6 +554,8 @@ func checksOfTheCollector() map[string]func(*testing.T, string) {
 		"a collector that is gone stops nothing":     aCollectorThatRunsNowhereStopsNothing,
 		"a status that is no success is printed":     aStatusThatIsNoSuccessIsPrinted,
 		"every lost span is counted":                 everyLostSpanIsCounted,
+		"the stop waits at most 5s for the metrics":  theStopWaitsAtMostFiveSecondsForTheMetrics,
+		"variables of the library change nothing":    theVariablesOfTheLibraryChangeNothing,
 		"a part that the collector refuses is shown": aPartThatTheCollectorRefusesIsPrinted,
 		"the next call sends the sums again":         theNextCallSendsTheSumsAgain,
 		"lost attributes are printed":                lostAttributesArePrinted,
