@@ -46,7 +46,7 @@ const VALUES: &[(&str, &str, &[&str], &[&str])] = &[
 async fn serve() -> String {
     let players = Arc::new(PlayerControllerWithPorts::new(PlayerControllerPorts {}));
     let slips = Arc::new(SlipControllerWithPorts::new(SlipControllerPorts {
-        places_client: Arc::new(PlacesRestClient::new(PlacesRestClientConfig::default())),
+        places_client: Arc::new(places_client("http://127.0.0.1:8080".to_string())),
     }));
     let mut driver = HttpDriver::new(HttpDriverConfig::default(), players, slips);
     driver.bind().await.unwrap();
@@ -151,7 +151,14 @@ async fn client_that_reads(content_type: &'static str, answer: &'static str) -> 
             .unwrap();
     });
 
-    PlacesRestClient::new(PlacesRestClientConfig { base_url })
+    places_client(base_url)
+}
+
+fn places_client(base_url: String) -> PlacesRestClient {
+    PlacesRestClient::new(PlacesRestClientConfig {
+        base_url,
+        time_limit: std::time::Duration::from_secs(5),
+    })
 }
 
 fn request() -> GetPlaceRequest {

@@ -171,7 +171,7 @@ func look(p place) (found, error) {
 	var facts unix.Stat_t
 
 	err = unix.Fstatat(int(directory.Fd()), p.leaf(), &facts, unix.AT_SYMLINK_NOFOLLOW)
-	if errors.Is(err, unix.ENOENT) {
+	if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENAMETOOLONG) {
 		return found{}, nil
 	}
 

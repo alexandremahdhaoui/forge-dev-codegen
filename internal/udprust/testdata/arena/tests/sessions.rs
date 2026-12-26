@@ -276,7 +276,7 @@ impl Cable {
         let config = ArenaUdpClientConfig {
             address: self.address.clone(),
             session_id: ADA.to_string(),
-            timeout_ms: 5_000,
+            time_limit: Duration::from_secs(5),
             max_idle_ms,
         };
 
@@ -678,7 +678,7 @@ async fn an_idle_time_below_one_millisecond_is_refused_by_name() {
         let config = ArenaUdpClientConfig {
             address: "127.0.0.1:1".to_string(),
             session_id: ADA.to_string(),
-            timeout_ms: 1,
+            time_limit: Duration::from_millis(1),
             max_idle_ms,
         };
 
