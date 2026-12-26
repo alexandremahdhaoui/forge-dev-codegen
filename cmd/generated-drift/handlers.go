@@ -17,6 +17,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 	"time"
@@ -55,6 +56,8 @@ func Run(_ context.Context, input mcptypes.RunInput, spec *Spec) (*forge.TestRep
 
 		return report, nil
 	}
+
+	log.Printf("The %s built %q again", comparison.Forge, rootDir)
 
 	if len(comparison.Findings) > 0 {
 		report.ErrorMessage = render(comparison)

@@ -26,8 +26,8 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/alexandremahdhaoui/forge/pkg/forge"
 	"github.com/alexandremahdhaoui/forge/pkg/toolresolver"
+	"sigs.k8s.io/yaml"
 )
 
 const (
@@ -248,12 +248,24 @@ type savedStore struct {
 }
 
 func artifactStorePath(root string) (string, error) {
-	spec, err := forge.ReadSpecFromPath(filepath.Join(root, "forge.yaml"))
+	text, err := os.ReadFile(filepath.Join(root, "forge.yaml"))
 	if err != nil {
 		return "", fmt.Errorf("reading the forge.yaml of %q: %w", root, err)
 	}
 
+	var spec struct {
+		ArtifactStorePath string `json:"artifactStorePath"`
+	}
+
+	if err := yaml.Unmarshal(text, &spec); err != nil {
+		return "", fmt.Errorf("reading the forge.yaml of %q: %w", root, err)
+	}
+
 	path := spec.ArtifactStorePath
+	if path == "" {
+		return "", fmt.Errorf(`reading the forge.yaml of %q: missing required key "artifactStorePath"`, root)
+	}
+
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(root, path)
 	}
