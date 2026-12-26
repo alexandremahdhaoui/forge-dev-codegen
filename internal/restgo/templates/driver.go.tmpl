@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -58,6 +59,8 @@ type Driver struct {
 	open       chan struct{}
 	operations []operation
 	listener   net.Listener
+	lock       sync.Mutex
+	running    map[string]int
 }
 
 type operation struct {
@@ -187,10 +190,36 @@ func (d *Driver) Serve(ctx context.Context) error {
 	defer cancel()
 
 	if err := server.Shutdown(limit); err != nil {
+		d.logRunning()
 		_ = server.Close()
 	}
 
 	return nil
+}
+
+func (d *Driver) start(operation string) func() {
+	d.lock.Lock()
+	defer d.lock.Unlock()
+
+	d.running[operation]++
+
+	return func() {
+		d.lock.Lock()
+		defer d.lock.Unlock()
+
+		d.running[operation]--
+	}
+}
+
+func (d *Driver) logRunning() {
+	d.lock.Lock()
+	defer d.lock.Unlock()
+
+	for operation, count := range d.running {
+		for range count {
+			_, _ = fmt.Fprintf(os.Stderr, "ending %s: it still runs %s after the stop signal\n", operation, longestStop)
+		}
+	}
 }
 
 func (d *Driver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -280,6 +309,8 @@ func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, ask
 	answer, err := d.run(o, w, r, inPath)
 
 	if events, isAStream := answer.(stream); isAStream && err == nil {
+		defer d.start(o.id)()
+
 		events(w, r)
 
 		return
@@ -334,6 +365,8 @@ func (d *Driver) authenticate(o operation, r *http.Request) ({{ .Types }}.Subjec
 }
 {{ end }}
 func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath map[string]string) (any, error) {
+	defer d.start(o.id)()
+
 	given := request{parameters: map[string]any{}}
 	inQuery := queryOf(r.URL.RawQuery)
 {{ if .Auth }}
@@ -390,6 +423,10 @@ func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath
 	}
 
 	if unread != nil {
+		if refused := new(rejection); errors.As(unread, &refused) && refused.status == http.StatusRequestEntityTooLarge {
+			_, _ = fmt.Fprintf(os.Stderr, "refusing %s: the text is longer than the limit of %d bytes\n", o.id, longestBody)
+		}
+
 		return nil, unread
 	}
 

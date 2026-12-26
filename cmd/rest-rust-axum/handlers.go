@@ -141,7 +141,7 @@ pub async fn serve(handlers: RESTHandlers) {
 
     println!("LISTENING {port}");
 
-    let mut stopped = stop_after_a_signal().expect("{{ .Name }}: preparing the signals that stop the server");
+    let mut stopped = stop_after_a_signal(|| {}).expect("{{ .Name }}: preparing the signals that stop the server");
     health.ready_until(stopped.clone());
 
     axum::serve(listener, router)

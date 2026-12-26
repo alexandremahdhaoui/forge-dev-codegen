@@ -40,6 +40,10 @@ adapters:
         type: string
         default: "{jwks.url}"
         description: The url the {port} jwks verifier fetches its published key set from
+      time_limit:
+        type: duration
+        wiring: timeLimit
+        description: The longest time of one fetch of the {port} jwks key set
   secret:
     config:
       secret:

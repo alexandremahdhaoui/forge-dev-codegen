@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -156,12 +157,23 @@ func (s sample) rustFiles() (map[string]string, error) {
 	return byPath, nil
 }
 
+func nanosecondsOf(value interface{}) int64 {
+	limit, err := time.ParseDuration(fmt.Sprint(value))
+	if err != nil {
+		panic(err)
+	}
+
+	return limit.Nanoseconds()
+}
+
 func rustLiteral(value interface{}, rustType string) string {
 	switch rustType {
 	case "&str":
 		return strconv.Quote(fmt.Sprint(value))
 	case "String":
 		return strconv.Quote(fmt.Sprint(value)) + ".to_string()"
+	case "Duration":
+		return fmt.Sprintf("std::time::Duration::from_nanos(%d)", nanosecondsOf(value))
 	default:
 		return fmt.Sprint(value)
 	}
@@ -220,7 +232,7 @@ func (s sample) configOf(c Case, config map[string]cellmanifest.ConfigField) str
 			value = config[name].Default
 		}
 
-		rustType := map[string]string{cellmanifest.FieldTypeString: "String", cellmanifest.FieldTypeInteger: "i64"}[config[name].Type]
+		rustType := map[string]string{cellmanifest.FieldTypeString: "String", cellmanifest.FieldTypeInteger: "i64", cellmanifest.FieldTypeDuration: "Duration"}[config[name].Type]
 		fields = append(fields, name+": "+rustLiteral(value, rustType))
 	}
 

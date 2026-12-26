@@ -78,6 +78,8 @@ type mainAdapter struct {
 	New     string
 	Fields  []assignment
 	Needs   []string
+
+	TimeLimit *assignment
 }
 
 type mainController struct {
@@ -287,6 +289,10 @@ func (w *writer) mainPortOf(name string, imports map[string]bool) mainPort {
 			value := valueOfAPath(program.ConfigKey(declared.Name, field), built.Config[field].Format)
 			if built.Config[field].Type == cellmanifest.FieldTypeInteger {
 				value = "int64(" + value + ")"
+			}
+
+			if built.Config[field].Wiring == cellmanifest.TimeLimitKey {
+				adapter.TimeLimit = &assignment{Name: hexrust.ConfigKey(declared.Name, field), Value: value}
 			}
 
 			adapter.Fields = append(adapter.Fields, assignment{Name: built.Fields[field], Value: value})

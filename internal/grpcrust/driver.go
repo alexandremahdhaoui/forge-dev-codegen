@@ -257,6 +257,57 @@ pub struct GrpcDriver {
     service: GrpcService,
     incoming: Option<tonic::transport::server::TcpIncoming>,
     stop: Option<tokio::sync::watch::Receiver<()>>,
+    running: Running,
+}
+
+` + wire.RunningRequest + `
+
+const LONGEST_MESSAGE: usize = 4_194_304;
+
+const OPERATIONS: [&str; {{ len .Rpcs }}] = [
+{{- range .Rpcs }}
+    "{{ .Name }}",
+{{- end }}
+];
+
+#[derive(Clone)]
+struct LoggedService {
+    service: pb::{{ .ServerModule }}::{{ .Service }}Server<GrpcService>,
+    running: Running,
+}
+
+impl tonic::server::NamedService for LoggedService {
+    const NAME: &'static str = <pb::{{ .ServerModule }}::{{ .Service }}Server<GrpcService> as tonic::server::NamedService>::NAME;
+}
+
+impl tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> for LoggedService {
+    type Response = tonic::codegen::http::Response<tonic::body::Body>;
+    type Error = std::convert::Infallible;
+    type Future = tonic::codegen::BoxFuture<Self::Response, Self::Error>;
+
+    fn poll_ready(&mut self, _: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Self::Error>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, request: tonic::codegen::http::Request<tonic::body::Body>) -> Self::Future {
+        let called = request.uri().path().rsplit('/').next();
+        let running = OPERATIONS
+            .into_iter()
+            .find(|operation| Some(*operation) == called)
+            .map(|operation| RunningRequest::new(operation, &self.running));
+        let answer = tonic::codegen::Service::call(&mut self.service, request);
+
+        Box::pin(async move {
+            let response = answer.await?;
+            let is_too_long = response.headers().get("grpc-status").is_some_and(|code| code == "11");
+
+            if let (Some(running), true) = (&running, is_too_long) {
+                eprintln!("refusing {}: the message is longer than the limit of {LONGEST_MESSAGE} bytes", running.operation);
+            }
+
+            Ok(response)
+        })
+    }
 }
 
 impl GrpcDriver {
@@ -272,7 +323,12 @@ impl GrpcDriver {
             config,
             incoming: None,
             stop: None,
+            running: Running::default(),
         }
+    }
+
+    pub fn list_running_in(&mut self, running: Arc<std::sync::Mutex<Vec<&'static str>>>) {
+        self.running = running;
     }
 
     pub fn stop_with(&mut self, stop: tokio::sync::watch::Receiver<()>) {
@@ -324,7 +380,10 @@ impl GrpcDriver {
 
         let server = tonic::transport::Server::builder()
             .max_concurrent_streams(self.config.open_requests.saturating_mul(2))
-            .add_service(pb::{{ .ServerModule }}::{{ .Service }}Server::new(self.service));
+            .add_service(LoggedService {
+                service: pb::{{ .ServerModule }}::{{ .Service }}Server::new(self.service).max_decoding_message_size(LONGEST_MESSAGE),
+                running: self.running,
+            });
         let ended = match self.stop.clone() {
             Some(mut stop) => {
                 server

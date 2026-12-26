@@ -110,7 +110,8 @@ The server answers each call above the limit at once with the code `Unavailable`
 It also logs one line with the rpc and the limit. An operator changes the limit
 with `--grpc-open-requests`. One connection can have twice as many open calls, and
 its client holds back the others. The guide of rest-rust says how many threads the
-program needs. A test that
+program needs. The server also refuses a message above 4194304 bytes and logs one
+line with the rpc and this limit. A test that
 starts the driver needs `#[tokio::test(flavor = "multi_thread")]`, because the
 driver runs each method with `tokio::task::block_in_place`.
 

@@ -48,6 +48,7 @@
   adapter: jwks
   config:
     audience: a test
+    time_limit: 1s
   calls:
     - method: verify
       takes:

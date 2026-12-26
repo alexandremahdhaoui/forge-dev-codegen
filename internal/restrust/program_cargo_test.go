@@ -56,8 +56,18 @@ func TestTheProgramAnswersOverHTTPAsItsDocumentsSay(t *testing.T) {
 
 	programtest.CheckLayers(t, root)
 
-	const openOfPlaces = `state.open("getPlace")?;`
+	const (
+		driver = "src/driver/players/mod.rs"
+		open   = "    let _open = state.open(running.operation)?;\n"
+	)
 
-	programtest.Change(t, root, "src/driver/players/mod.rs", openOfPlaces, openOfPlaces+"\n    tokio::time::sleep(std::time::Duration::from_secs(4)).await;")
+	right := programtest.Read(t, root, driver)
+	waiting := strings.ReplaceAll(right, open, open+"    tokio::time::sleep(std::time::Duration::from_secs(4)).await;\n")
+
+	if waiting == right {
+		t.Fatalf("no handler of %s contains %q", driver, open)
+	}
+
+	programtest.Write(t, root, driver, waiting)
 	programtest.MustCargo(t, root, target, "test", "--test", "busy", "a_handler_whose_client_left")
 }

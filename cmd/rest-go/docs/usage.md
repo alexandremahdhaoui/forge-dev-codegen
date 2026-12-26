@@ -123,6 +123,9 @@ The number of texts that still arrive has no limit, and one text has at most
 An event stream counts only until the stream is open. The health checks do not
 count.
 
+A request text above 2097152 bytes gets status 413. The server logs one line with
+the operation and this limit.
+
 ## Null and absent
 
 | Property in the document | Field in controllers.yaml | Go type |

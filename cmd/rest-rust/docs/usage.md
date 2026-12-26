@@ -170,7 +170,8 @@ the client sent, because the value can be a secret. `[]` stands for an entry of 
 list, and `.*` stands for an entry of an object with free names.
 
 A text that is no JSON answers 400. A request without the content type
-`application/json` answers 415, and a body above 2 megabytes answers 413.
+`application/json` answers 415. A body above 2097152 bytes answers 413, and the
+server logs one line with the operation and this limit.
 
 ## Bounds
 
@@ -353,7 +354,9 @@ with 401, 404, 405, 413, 415 or 503. This answer has the header `Connection: clo
 The server closes its writing side after the answer. It throws away at most 262144
 bytes of the unread text and closes the connection completely after at most 500
 milliseconds. Without this wait, a client that still sends its text can lose the
-answer. A Go server uses the same two numbers.
+answer. A Go server uses the same two numbers. A request with a text for an operation
+without a request body also gets `Connection: close`, because no method reads the
+text.
 
 The server does not close a connection on which a client sends nothing. When such
 connections use up the limit of open files, the server accepts no new connection,

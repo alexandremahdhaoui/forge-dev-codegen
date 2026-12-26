@@ -167,6 +167,13 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 
 {{- define "stop" }}
 {{ stopSource }}
+{{- if .AnswersRequests }}
+fn log_requests(running: &std::sync::Mutex<Vec<&'static str>>) {
+    for operation in running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter() {
+        eprintln!("ending {operation}: it still runs {STOP_LIMIT:?} after the stop signal");
+    }
+}
+{{ end }}
 {{- if .Traces }}
 fn random_number() -> u64 {
     std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), ())
@@ -278,7 +285,11 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{ end }}{{ end -}}
 
 {{- define "serve" }}
-    let stopped = stop_after_a_signal().context("preparing the signals that stop {{ .Binary }}")?;
+{{- if .AnswersRequests }}
+    let running: Arc<std::sync::Mutex<Vec<&'static str>>> = Arc::default();
+    let unfinished = running.clone();
+{{- end }}
+    let stopped = stop_after_a_signal({{ if .AnswersRequests }}move || log_requests(&unfinished){{ else }}|| {}{{ end }}).context("preparing the signals that stop {{ .Binary }}")?;
     let mut servers = tokio::task::JoinSet::new();
 {{ range .Drivers }}
     if config.{{ .EnabledVar }} {
@@ -304,6 +315,9 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- if .Drains }}
 
         {{ .Var }}.stop_with(stopped.clone());
+{{- end }}
+{{- if .AnswersRequests }}
+        {{ .Var }}.list_running_in(running.clone());
 {{- end }}
 {{- if .Traces }}
         {{ .Var }}.trace_with(random_number);
