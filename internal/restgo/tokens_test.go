@@ -425,12 +425,7 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 		t.Run(name, func(t *testing.T) {
 			startWithAddress(t, address, inGo, inRust)
 			(&keySet{fetches: map[string]int{}}).play(t, inGo, inRust, []step{{"a token", good, failed}, {"another token", good, failed}})
-
-			for _, p := range []*program{inGo, inRust} {
-				if printed := string(must(os.ReadFile(p.stderr))); !strings.Contains(printed, "googleVerifierJwksUrl") {
-					t.Errorf("%s does not print the name of the setting: %s", p.language, printed)
-				}
-			}
+			printTheSetting(t, inGo, inRust)
 		})
 	}
 
@@ -490,6 +485,20 @@ func compareTokens(t *testing.T, inGo, inRust *program) {
 			set := &keySet{status: http.StatusOK, body: body}
 			startWithKeys(t, set, inGo, inRust)
 			set.play(t, inGo, inRust, []step{{"a token", good, want}, {"another token", good, want}})
+
+			if want == failed {
+				printTheSetting(t, inGo, inRust)
+			}
 		})
+	}
+}
+
+func printTheSetting(t *testing.T, programs ...*program) {
+	t.Helper()
+
+	for _, p := range programs {
+		if printed := string(must(os.ReadFile(p.stderr))); !strings.Contains(printed, "googleVerifierJwksUrl") {
+			t.Errorf("%s does not print the name of the setting: %s", p.language, printed)
+		}
 	}
 }
