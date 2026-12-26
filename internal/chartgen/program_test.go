@@ -615,6 +615,7 @@ func TestTheChartOfAToolHoldsOnlyTheParametersOfTheCommandThatStartsTheServers(t
 		"MEMO_MEMO_SQLITE_PATH":     ":memory:",
 		"MEMO_MEMO_STORE":           "memo_sqlite",
 		"MEMO_REST_ADDR":            "0.0.0.0:8080",
+		"MEMO_REST_OPEN_REQUESTS":   "256",
 	}
 	if got := envOf(deployment); !maps.Equal(got, want) {
 		t.Errorf("got the variables\n%s\nwant\n%s", yamlOf(got), yamlOf(want))

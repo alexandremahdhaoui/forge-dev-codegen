@@ -306,20 +306,23 @@ const driverTemplate = `
 use std::collections::{ {{- if .Hello }}HashMap, {{ end }}HashSet};
 use std::net::SocketAddr;
 {{- if .Hello }}
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError{{ if .Events }}, Weak{{ end }}};
 {{- else }}
 use std::sync::Arc;
 {{- end }}
 use std::time::Duration;
 
 use tokio::net::UdpSocket;
+{{- if .Events }}
+use tokio::task::JoinSet;
+{{- end }}
 {{- if .Hello }}
 use tokio::time::MissedTickBehavior;
 {{- end }}
 
 use crate::controller::{ {{- range $i, $c := .Controllers }}{{ if $i }}, {{ end }}{{ $c.Trait }}{{ end -}} };
 {{- if .Events }}
-use crate::types::event_stream::{Events, NoEvent};
+use crate::types::event_stream::Events;
 {{- end }}
 
 mod zz_generated_wire;
@@ -413,13 +416,15 @@ impl Told {
 
 type SessionId = [u8; wire::SESSION_ID_LEN];
 
-#[derive(Clone, Copy)]
 struct Peer {
     address: SocketAddr,
     silent_ticks: u64,
+{{- if .Events }}
+    streams: JoinSet<()>,
+{{- end }}
 }
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Sessions {
     peers: Arc<Mutex<HashMap<SessionId, Peer>>>,
 }
@@ -436,9 +441,15 @@ impl Sessions {
     }
 
     fn open(&self, session_id: SessionId, address: SocketAddr) {
-        self.peers().insert(session_id, Peer { address, silent_ticks: 0 });
+        self.peers().insert(session_id, Peer { address, silent_ticks: 0{{ if .Events }}, streams: JoinSet::new(){{ end }} });
     }
 {{- if .Events }}
+
+    fn stream(&self, session_id: &SessionId, events: impl std::future::Future<Output = ()> + Send + 'static) {
+        if let Some(peer) = self.peers().get_mut(session_id) {
+            peer.streams.spawn(events);
+        }
+    }
 
     fn address_of(&self, session_id: &SessionId) -> Option<SocketAddr> {
         self.peers().get(session_id).map(|peer| peer.address)
@@ -457,7 +468,7 @@ impl Sessions {
         }
     }
 
-    fn ended_by_a_tick(&self, max_silent_ticks: u64) -> Vec<SessionId> {
+    fn ended_by_a_tick(&self, max_silent_ticks: u64) -> Vec<(SessionId, SocketAddr)> {
         let mut ended = vec![];
 
         self.peers().retain(|session_id, peer| {
@@ -466,7 +477,7 @@ impl Sessions {
             let is_silent = peer.silent_ticks >= max_silent_ticks;
 
             if is_silent {
-                ended.push(*session_id);
+                ended.push((*session_id, peer.address));
             }
 
             !is_silent
@@ -490,125 +501,37 @@ impl Sessions {
 {{- end }}
 {{- if .Events }}
 
-const EVENTS: [u8; {{ len .Events }}] = [{{ range $i, $e := .Events }}{{ if $i }}, {{ end }}wire::{{ $e.Hash }}{{ end }}];
-const MAX_THREADS_OF_A_PLACE: usize = 2 * EVENTS.len();
-
-type StreamId = (SessionId, u8);
-type NextDatagram = Box<dyn FnMut() -> Result<Result<Vec<u8>, String>, NoEvent> + Send>;
-
-#[derive(Clone, Default)]
-struct Streams {
-    waiting: Arc<Mutex<HashMap<StreamId, Option<NextDatagram>>>>,
-}
-
-impl Streams {
-    fn waiting(&self) -> MutexGuard<'_, HashMap<StreamId, Option<NextDatagram>>> {
-        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn have_room(&self, session_id: &SessionId, limit: usize) -> bool {
-        let waiting = self.waiting();
-
-        waiting.len() < limit.saturating_mul(MAX_THREADS_OF_A_PLACE) || EVENTS.iter().any(|hash| waiting.contains_key(&(*session_id, *hash)))
-    }
-
-    fn end(&self, session_id: &SessionId) {
-        let mut waiting = self.waiting();
-
-        for hash in EVENTS {
-            if let Some(running) = waiting.get_mut(&(*session_id, hash)) {
-                *running = Some(Box::new(|| Err(NoEvent::Ended)));
-            }
-        }
-    }
-
-    fn give_to_a_running_thread(&self, stream: StreamId, next: NextDatagram) -> Option<NextDatagram> {
-        let mut waiting = self.waiting();
-
-        if let Some(running) = waiting.get_mut(&stream) {
-            *running = Some(next);
-
-            return None;
-        }
-
-        waiting.insert(stream, None);
-
-        Some(next)
-    }
-
-    fn replacement(&self, stream: &StreamId, is_over: bool) -> Option<NextDatagram> {
-        let mut waiting = self.waiting();
-        let next = waiting.get_mut(stream).and_then(Option::take);
-
-        if is_over && next.is_none() {
-            waiting.remove(stream);
-        }
-
-        next
-    }
-}
-
 struct Listener {
     socket: Arc<UdpSocket>,
-    sessions: Sessions,
-    streams: Streams,
+    peers: Weak<Mutex<HashMap<SessionId, Peer>>>,
     session_id: SessionId,
 }
 
 impl Listener {
-    fn forward<T, M>(self, rpc: &'static str, hash: u8, events: Events<T>, convert: fn(T) -> Result<M, String>)
-    where
-        T: Send + 'static,
-        M: prost::Message + 'static,
-    {
-        let session_id = self.session_id;
-        let stream = (session_id, hash);
-        let streams = self.streams.clone();
-        let next = Box::new(move || {
-            events
-                .next_within(TICK)
-                .map(|event| convert(event).and_then(|message| wire::datagram_of(&session_id, hash, &message)))
-        });
+    fn address(&self) -> Option<SocketAddr> {
+        let sessions = Sessions { peers: self.peers.upgrade()? };
 
-        let Some(first) = self.streams.give_to_a_running_thread(stream, next) else {
-            return;
-        };
-
-        let started = std::thread::Builder::new().spawn(move || {
-            let mut next = Some(first);
-
-            while let Some(read) = next {
-                next = self.send_until_a_replacement(rpc, stream, read);
-            }
-        });
-
-        if let Err(error) = started {
-            streams.waiting().remove(&stream);
-
-            eprintln!("starting the events of {rpc} for one session: {error}");
-        }
+        sessions.address_of(&self.session_id)
     }
 
-    fn send_until_a_replacement(&self, rpc: &str, stream: StreamId, mut read: NextDatagram) -> Option<NextDatagram> {
-        loop {
-            let received = read();
-            let address = self.sessions.address_of(&self.session_id);
-            let is_over = address.is_none() || matches!(received, Err(NoEvent::Ended));
-            let replacement = self.streams.replacement(&stream, is_over);
+    async fn forward<T, M: prost::Message>(self, rpc: &'static str, hash: u8, mut events: Events<T>, convert: fn(T) -> Result<M, String>) {
+        while let Some(event) = std::future::poll_fn(|context| events.poll_next(context)).await {
+            let datagram = convert(event).and_then(|message| wire::datagram_of(&self.session_id, hash, &message));
 
-            if is_over || replacement.is_some() {
-                return replacement;
-            }
-
-            let (Some(address), Ok(datagram)) = (address, received) else {
-                continue;
+            let Some(address) = self.address() else {
+                return;
             };
 
-            let sent = datagram.and_then(|datagram| self.socket.try_send_to(&datagram, address).map_err(|error| error.to_string()));
+            let sent = match datagram {
+                Ok(datagram) => self.socket.send_to(&datagram, address).await.map_err(|error| error.to_string()),
+                Err(cause) => Err(cause),
+            };
 
             if let Err(cause) = sent {
                 eprintln!("dropping an event of {rpc} for {address}: {cause}");
             }
+
+            tokio::task::yield_now().await;
         }
     }
 }
@@ -622,9 +545,6 @@ pub struct UdpDriver {
 {{- if .Hello }}
     sessions: Sessions,
 {{- end }}
-{{- if .Events }}
-    streams: Streams,
-{{- end }}
     socket: Option<Arc<UdpSocket>>,
 }
 
@@ -637,9 +557,6 @@ impl UdpDriver {
 {{- end }}
 {{- if .Hello }}
             sessions: Sessions::default(),
-{{- end }}
-{{- if .Events }}
-            streams: Streams::default(),
 {{- end }}
             socket: None,
         }
@@ -705,13 +622,12 @@ impl UdpDriver {
     }
 
     fn end_silent_sessions(&self, max_silent_ticks: u64) {
+        for ({{ if not .Goodbye }}_{{ end }}session_id, address) in self.sessions.ended_by_a_tick(max_silent_ticks) {
+            eprintln!("ending the session of {address}: no valid datagram for {} ms", self.config.max_idle_ms);
 {{- if .Goodbye }}
-        for session_id in self.sessions.ended_by_a_tick(max_silent_ticks) {
             self.tell_the_end_of(&session_id);
-        }
-{{- else }}
-        self.sessions.ended_by_a_tick(max_silent_ticks);
 {{- end }}
+        }
     }
 {{- end }}
 {{- with .Goodbye }}
@@ -812,14 +728,6 @@ impl UdpDriver {
 
                 continue;
             }
-{{- if .Events }}
-
-            if opens && !self.streams.have_room(&frame.session_id, limit) {
-                told.drop_from(peer, "too many sessions ended in the last second".to_string());
-
-                continue;
-            }
-{{- end }}
 
             if !opens && !self.sessions.follow(&frame.session_id, peer) {
                 told.drop_from(peer, "the session is not open".to_string());
@@ -838,9 +746,6 @@ impl UdpDriver {
                 Err(cause) => told.drop_from(peer, cause),
 {{- if .Hello }}
                 Ok(answer) if opens => {
-{{- if .Events }}
-                    self.streams.end(&frame.session_id);
-{{- end }}
                     self.sessions.open(frame.session_id, peer);
 
                     if let Some(answer) = answer {
@@ -874,13 +779,12 @@ impl UdpDriver {
     fn send_events(&self, socket: &Arc<UdpSocket>, session_id: SessionId) {
         let listener = || Listener {
             socket: socket.clone(),
-            sessions: self.sessions.clone(),
-            streams: self.streams.clone(),
+            peers: Arc::downgrade(&self.sessions.peers),
             session_id,
         };
 {{ range .Events }}
         match {{ .Call }} {
-            Ok(events) => listener().forward::<_, wire::{{ .Message }}>("{{ .Name }}", wire::{{ .Hash }}, events, |{{ .Event }}| {{ .Convert }}),
+            Ok(events) => self.sessions.stream(&session_id, listener().forward::<_, wire::{{ .Message }}>("{{ .Name }}", wire::{{ .Hash }}, events, |{{ .Event }}| {{ .Convert }})),
             Err(error) => eprintln!("opening the events of {{ .Name }}: {}", error_chain(&error)),
         }
 {{- end }}
