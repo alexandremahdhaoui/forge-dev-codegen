@@ -30,7 +30,7 @@ import (
 )
 
 var (
-	localsOfAHandler = []string{"answer", "body", "connection", "error", "headers", "query", "state", "subject"}
+	localsOfAHandler = []string{"answer", "body", "connection", "error", "query", "state", "subject"}
 	cratesOfADriver  = []string{"axum", "serde", "serde_json", "thiserror", "tokio"}
 	cratesOfAStream  = []string{"http-body-util"}
 )
@@ -232,12 +232,6 @@ func (v *driverView) read(op restapi.Operation, invalid string, route *routeView
 	lines := []string{}
 	extractors := []string{"State(state): State<HttpState>", "connection: zz_generated_connection::OfTheRequest"}
 
-	if op.Auth {
-		v.Auth = true
-		extractors = append(extractors, "headers: HeaderMap")
-		lines = append(lines, "let subject = authenticate(&state, &headers)?;")
-	}
-
 	if len(op.Params) > 0 {
 		v.UsesPath = true
 		idents, types := []string{}, []string{}
@@ -267,6 +261,11 @@ func (v *driverView) read(op restapi.Operation, invalid string, route *routeView
 
 	for _, q := range op.Query {
 		lines = append(lines, v.queryLine(q, invalid))
+	}
+
+	if op.Auth {
+		v.Auth = true
+		extractors = append(extractors, fmt.Sprintf("LoggedIn(subject): LoggedIn<%d>", len(v.Routes)))
 	}
 
 	if op.Body != "" {
@@ -804,6 +803,24 @@ impl HttpDriver {
     }
 }
 {{- if .Auth }}
+
+const OPERATIONS: [&str; {{ len .Routes }}] = [
+{{- range .Routes }}
+    "{{ .ID }}",
+{{- end }}
+];
+
+struct LoggedIn<const AT: usize>(Subject);
+
+impl<const AT: usize> axum::extract::FromRequestParts<HttpState> for LoggedIn<AT> {
+    type Rejection = Rejection;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Rejection> {
+        let _open = state.open(OPERATIONS[AT])?;
+
+        authenticate(state, &parts.headers).map(Self)
+    }
+}
 
 fn authenticate(state: &HttpState, headers: &HeaderMap) -> Result<Subject, Rejection> {
     let ticket = bearer_token(headers).ok_or_else(|| {

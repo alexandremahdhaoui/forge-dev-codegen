@@ -323,8 +323,14 @@ type `unavailable`. It also logs one line with the operation and the limit. An
 operator changes the limit with `--rest-open-requests`.
 
 A request counts after its text arrived completely, and it counts until its method
-ends. An event stream counts only until the stream is open. The health checks do
-not count, so they answer when every place is in use.
+ends. The check of a login counts too. The server checks the login before it reads
+any part of the text, so a client without a valid login uses no memory for texts.
+The number of texts that still arrive has no limit, and one text has at most
+2097152 bytes. A client with a valid login, and every client of an operation without
+`x-auth`, can fill the memory with many unfinished texts.
+
+An event stream counts only until the stream is open. The health checks do not
+count, so they answer when every place is in use.
 
 A request that arrived completely runs to its end, also when its client closes the
 connection. The server keeps the connection open until the method has ended. A

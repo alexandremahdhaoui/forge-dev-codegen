@@ -226,15 +226,11 @@ async fn a_server_refuses_each_request_above_its_limit_and_answers_again_afterwa
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_method_whose_client_left_uses_no_processor_time_while_it_waits() {
-    let behind = Behind::default();
-    let address = players(&behind).await;
+async fn a_handler_whose_client_left_uses_no_processor_time_while_it_waits() {
+    let address = players(&Behind::default()).await;
     let left = sent(&address, "/places/left").await;
 
-    while behind.running.load(Ordering::SeqCst) == 0 {
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-
+    tokio::time::sleep(Duration::from_millis(500)).await;
     drop(left);
     tokio::time::sleep(Duration::from_millis(100)).await;
 

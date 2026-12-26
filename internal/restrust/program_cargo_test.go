@@ -55,4 +55,9 @@ func TestTheProgramAnswersOverHTTPAsItsDocumentsSay(t *testing.T) {
 	}
 
 	programtest.CheckLayers(t, root)
+
+	const openOfPlaces = `state.open("getPlace")?;`
+
+	programtest.Change(t, root, "src/driver/players/mod.rs", openOfPlaces, openOfPlaces+"\n    tokio::time::sleep(std::time::Duration::from_secs(4)).await;")
+	programtest.MustCargo(t, root, target, "test", "--test", "busy", "a_handler_whose_client_left")
 }

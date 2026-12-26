@@ -16,13 +16,16 @@ package restgo_test
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
@@ -143,6 +146,78 @@ func compareTheLimit(t *testing.T, inGo, inRust *program) {
 			const want = "players: reading the parameter players_open_requests: the number is not from 1 to 4294967295\n"
 			if printed, err := command.CombinedOutput(); err == nil || string(printed) != want {
 				t.Errorf("%s with %s open requests ends with %v and prints %q, want %q", p.language, number, err, printed, want)
+			}
+		}
+	}
+}
+
+func (p *program) megabytes(t *testing.T) int {
+	t.Helper()
+
+	status := string(must(os.ReadFile(fmt.Sprintf("/proc/%d/status", p.process.Pid))))
+	_, resident, _ := strings.Cut(status, "VmRSS:")
+	number, _, _ := strings.Cut(strings.TrimSpace(resident), " ")
+
+	return must(strconv.Atoi(number)) / 1024
+}
+
+func memoryWithUnfinishedTexts(t *testing.T, p *program, raw, answer string) (before, most, after int) {
+	t.Helper()
+
+	const clients = 300
+
+	before = p.megabytes(t)
+	answered, release := make(chan string, clients), make(chan struct{})
+
+	var running sync.WaitGroup
+
+	for range clients {
+		running.Go(func() {
+			client := dial(t, p.notes)
+			defer func() { _ = client.Close() }()
+
+			go func() { _, _ = io.WriteString(client, raw[:len(raw)-1]) }()
+
+			line, _ := bufio.NewReader(client).ReadString('\n')
+			answered <- line
+
+			<-release
+		})
+	}
+
+	for range clients {
+		if line := <-answered; !strings.HasPrefix(line, answer) {
+			t.Errorf("%s answers an unfinished text with %q, want %q", p.language, line, answer)
+		}
+
+		most = max(most, p.megabytes(t))
+	}
+
+	close(release)
+	running.Wait()
+
+	return before, most, p.megabytes(t)
+}
+
+func compareTheMemoryOfStrangers(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const mostMegabytes = 100
+
+	text := `{"links":{},"tone":"calm","text":"` + strings.Repeat("a", 1_900_000) + `"}`
+
+	for name, raw := range map[string]string{
+		"no token":      strings.Replace(request("POST", "/notes", text), login+"\r\n", "", 1),
+		"a wrong token": request("POST", "/notes", text, "Authorization: Bearer another"),
+	} {
+		for _, p := range []*program{inGo, inRust} {
+			p.start(t)
+
+			before, most, after := memoryWithUnfinishedTexts(t, p, raw, "HTTP/1.1 401 ")
+			t.Logf("%s with %s: %d MB before, %d MB with 300 unfinished texts, %d MB after them", p.language, name, before, most, after)
+
+			if most > before+mostMegabytes {
+				t.Errorf("%s reads the texts of 300 clients with %s, and uses %d MB instead of %d MB", p.language, name, most, before)
 			}
 		}
 	}

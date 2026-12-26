@@ -305,7 +305,47 @@ func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, ask
 	_, _ = io.WriteString(w, text)
 }
 
+func (d *Driver) enter(operation string) error {
+	select {
+	case d.open <- struct{}{}:
+		return nil
+	default:
+		_, _ = fmt.Fprintf(os.Stderr, "refusing %s: the limit of %d openRequests is reached\n", operation, d.config.OpenRequests)
+
+		return &rejection{status: http.StatusServiceUnavailable, Type: "unavailable", Message: "too many open requests, try again"}
+	}
+}
+
+func (d *Driver) leave() { <-d.open }
+{{ if .Auth }}
+func (d *Driver) authenticate(o operation, r *http.Request) ({{ .Types }}.Subject, error) {
+	if err := d.enter(o.id); err != nil {
+		return {{ .Types }}.Subject{}, err
+	}
+
+	defer d.leave()
+
+	ticket := ticketOf(r.Header.Get("Authorization"))
+	if ticket == "" {
+		return {{ .Types }}.Subject{}, &rejection{status: http.StatusUnauthorized, Type: "authentication", Message: "missing bearer token in the authorization header"}
+	}
+
+	return o.login(r.Context(), ticket)
+}
+{{ end }}
 func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath map[string]string) (any, error) {
+	given := request{parameters: map[string]any{}}
+	inQuery := queryOf(r.URL.RawQuery)
+{{ if .Auth }}
+	if o.login != nil {
+		subject, err := d.authenticate(o, r)
+		if err != nil {
+			return nil, err
+		}
+
+		given.subject = subject
+	}
+{{ end }}
 	var (
 		raw    []byte
 		unread error
@@ -315,32 +355,12 @@ func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath
 		raw, unread = textOf(w, r)
 	}
 
-	select {
-	case d.open <- struct{}{}:
-		defer func() { <-d.open }()
-	default:
-		_, _ = fmt.Fprintf(os.Stderr, "refusing %s: the limit of %d openRequests is reached\n", o.id, d.config.OpenRequests)
-
-		return nil, &rejection{status: http.StatusServiceUnavailable, Type: "unavailable", Message: "too many open requests, try again"}
+	if err := d.enter(o.id); err != nil {
+		return nil, err
 	}
 
-	given := request{parameters: map[string]any{}}
-	inQuery := queryOf(r.URL.RawQuery)
-{{ if .Auth }}
-	if o.login != nil {
-		ticket := ticketOf(r.Header.Get("Authorization"))
-		if ticket == "" {
-			return nil, &rejection{status: http.StatusUnauthorized, Type: "authentication", Message: "missing bearer token in the authorization header"}
-		}
+	defer d.leave()
 
-		subject, err := o.login(r.Context(), ticket)
-		if err != nil {
-			return nil, err
-		}
-
-		given.subject = subject
-	}
-{{ end }}
 	for _, p := range o.parameters {
 		text, isPresent := inQuery[p.name]
 		if p.isInPath {
