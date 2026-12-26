@@ -72,7 +72,7 @@ type driverView struct {
 }
 
 func (v driverView) RefusesInput() bool {
-	return v.UsesInvalid || v.UsesRequired || v.UsesInteger || v.UsesEnum || v.UsesLength || v.ChecksParameter || len(v.Bodies)+len(v.Patterns) > 0
+	return v.UsesPath || v.UsesInvalid || v.UsesRequired || v.UsesInteger || v.UsesEnum || v.UsesLength || v.ChecksParameter || len(v.Bodies)+len(v.Patterns) > 0
 }
 
 func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) {
@@ -243,9 +243,9 @@ func (v *driverView) read(op restapi.Operation, route *routeView, fieldsByType m
 			}
 		}
 
-		extractor := "Path(" + strings.Join(idents, ", ") + "): Path<" + strings.Join(types, ", ") + ">"
+		extractor := "InPath(" + strings.Join(idents, ", ") + "): InPath<" + strings.Join(types, ", ") + ">"
 		if len(op.Params) > 1 {
-			extractor = "Path((" + strings.Join(idents, ", ") + ")): Path<(" + strings.Join(types, ", ") + ")>"
+			extractor = "InPath((" + strings.Join(idents, ", ") + ")): InPath<(" + strings.Join(types, ", ") + ")>"
 		}
 
 		extractors = append(extractors, extractor)
@@ -428,7 +428,7 @@ use axum::body::{Body, Bytes};
 {{ if .Bodies -}}
 use axum::extract::rejection::JsonRejection;
 {{ end -}}
-use axum::extract::{Json,{{ if .UsesPath }}Path, {{ end }}{{ if .UsesQuery }}Query, {{ end }}State};
+use axum::extract::{Json,{{ if .UsesQuery }}Query, {{ end }}State};
 {{ if .Auth -}}
 use axum::http::HeaderMap;
 {{ end -}}
@@ -633,7 +633,29 @@ impl<const AT: usize> axum::extract::FromRequestParts<HttpState> for Started<AT>
     }
 }
 
-#[derive(Clone)]
+{{ if .UsesPath }}struct InPath<T>(T);
+
+impl<T: serde::de::DeserializeOwned + Send> axum::extract::FromRequestParts<HttpState> for InPath<T> {
+    type Rejection = Rejection;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Rejection> {
+        use axum::extract::path::ErrorKind;
+        use axum::extract::rejection::PathRejection;
+
+        match axum::extract::Path::from_request_parts(parts, state).await {
+            Ok(axum::extract::Path(values)) => Ok(Self(values)),
+            Err(PathRejection::FailedToDeserializePathParams(refused)) => match refused.kind() {
+                ErrorKind::InvalidUtf8InPathParam { key } => {
+                    Err(not_valid(format!("validating {key:?}: the value is not valid UTF-8")))
+                }
+                _ => Err(internal_error(&refused)),
+            },
+            Err(refused) => Err(internal_error(&refused)),
+        }
+    }
+}
+
+{{ end }}#[derive(Clone)]
 struct HttpState {
     running: Running,
     open_requests: u32,
