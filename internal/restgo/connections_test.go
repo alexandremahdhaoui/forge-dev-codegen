@@ -207,17 +207,22 @@ func openStreamsWithoutAThread(t *testing.T, p *program) string {
 func compareConnections(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
-	for _, compare := range []func(t *testing.T, p *program) string{
-		completeAnswersAfterTheEndOfTheRequest, connectionsThatWait, requestsInOneWriteOfAClientThatLeft, openStreamsWithoutAThread,
+	for _, both := range []struct {
+		seen func(t *testing.T, p *program) string
+		want string
+	}{
+		{completeAnswersAfterTheEndOfTheRequest, "3 of 3 large answers are complete"},
+		{connectionsThatWait, "400 of 400 connections wait for a busy program"},
+		{requestsInOneWriteOfAClientThatLeft, "0 first requests are lost, later requests are lost: true"},
+		{openStreamsWithoutAThread, "fewer than 200 threads for 1000 open streams: true"},
 	} {
 		inGo.start(t)
 		inRust.start(t)
 
-		fromGo, fromRust := compare(t, inGo), compare(t, inRust)
-		t.Logf("Go: %s. Rust: %s", fromGo, fromRust)
-
-		if fromGo != fromRust {
-			t.Errorf("Go: %s. Rust: %s", fromGo, fromRust)
+		for _, p := range []*program{inGo, inRust} {
+			if got := both.seen(t, p); got != both.want {
+				t.Errorf("%s: %s, want %s", p.language, got, both.want)
+			}
 		}
 	}
 }
