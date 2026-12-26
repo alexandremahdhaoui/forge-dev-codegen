@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge/pkg/documentcontroller"
@@ -96,7 +97,8 @@ func lint(ctx context.Context, input LintInput, spec *Spec) (*LintOutput, error)
 		}
 
 		found := documentcontroller.FindingAt(file, string(content), documenttypes.RuleRefused, m.Message, m.Path...)
-		if line := lineOfMessage.FindStringSubmatch(m.Message); len(m.Path) == 0 && line != nil {
+		isAboutTheCases := len(m.Path) == 0 && strings.HasPrefix(m.Message, "reading "+spec.Cases+": ")
+		if line := lineOfMessage.FindStringSubmatch(m.Message); isAboutTheCases && line != nil {
 			found.Line, _ = strconv.Atoi(line[1])
 			found.Column, found.EndColumn = 1, 1
 		}

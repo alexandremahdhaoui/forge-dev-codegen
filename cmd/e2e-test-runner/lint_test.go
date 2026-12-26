@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
@@ -92,6 +93,16 @@ func TestASyntaxMistakeAppearsAtItsLine(t *testing.T) {
 		if len(found) != 1 || found[0].Line != tc.line {
 			t.Errorf("%s: got %+v, want one mistake on line %d", name, found, tc.line)
 		}
+	}
+}
+
+func TestASyntaxMistakeOfAnotherFileStandsOnTheFirstLineOfTheCases(t *testing.T) {
+	root := toolInRust(t)
+	programtest.Change(t, root, "src/driver/cli/cli.yaml", "commands:", "x: [\ncommands:")
+
+	input := questionAbout(t, root, programtest.Read(t, root, "e2e/cases.yaml"))
+	if found := lintedBy(t, input); len(found) != 1 || found[0].Path != input.Path || found[0].Line != 1 || !strings.Contains(found[0].Message, "cli.yaml") || !strings.Contains(found[0].Message, "line ") {
+		t.Errorf("got %+v, want one mistake of cli.yaml at %s:1:1", found, input.Path)
 	}
 }
 
