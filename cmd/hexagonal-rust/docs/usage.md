@@ -615,6 +615,11 @@ document. A directory without a YAML file gives an empty list. A missing
 `archiveDir` also gives an empty list, because a new program has no files yet. The
 adapter refuses a `path` that does not exist and prints the missing directory.
 
+The command `lint` of a language server calls the controller once for each file. The
+adapter of this command reads each `path` only once and keeps the documents until the
+command ends. Every other command and the language server read the files again at each
+call.
+
 The generator writes one file below `src/types` for each object that the schema
 reaches.
 
