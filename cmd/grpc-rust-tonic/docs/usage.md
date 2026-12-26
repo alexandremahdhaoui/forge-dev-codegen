@@ -152,7 +152,7 @@ The key `timeLimit` in `wiring.yaml` is required for each client. It is the
 longest time of one call together with all repeated calls, and there is no default:
 
 ```yaml
-binary: golden
+binary: memo
 ports:
   IdentityClient:
     timeLimit: 5s

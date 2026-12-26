@@ -297,7 +297,7 @@ waits for an answer. A call without an answer in this time also logs one line wi
 the method and the time limit:
 
 ```yaml
-binary: golden
+binary: memo
 ports:
   ArenaClient:
     timeLimit: 2s
