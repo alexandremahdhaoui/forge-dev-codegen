@@ -1,4 +1,9 @@
 types:
+  Address:
+    city: string
+    street:
+      type: string
+      personalData: true
   Badge:
     id: string
     secret:
@@ -73,6 +78,19 @@ types:
     id: string
     guestId: string
     room: string
+  Visitor:
+    id: string
+    address: Address
+    arrivedAt:
+      type: string
+      format: date-time
+      personalData: true
+    earlierAddresses:
+      list: Address
+    email:
+      type: string
+      personalData: true
+    nights: integer
   Voucher:
     id: string
     secret:
@@ -214,6 +232,19 @@ stores:
     adapters:
       - sqlite
       - memory
+  VisitorStore:
+    row: Visitor
+    key: id
+    lookups:
+      - by: []
+        answers: page
+      - by:
+          - email
+        answers: one
+    order: arrivedAt
+    adapters:
+      - sqlite
+      - memory
   VoucherStore:
     row: Voucher
     key: id
@@ -247,6 +278,7 @@ controllers:
       - PassChangeSubscribe
       - ProfileStore
       - SampleStore
+      - VisitorStore
       - VoucherStore
       - kind: verifyToken
         name: GoogleVerifier

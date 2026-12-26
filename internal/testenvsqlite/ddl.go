@@ -34,7 +34,7 @@ func Script(store Store, rows []Row) string {
 
 	for _, row := range rows {
 		b.WriteString("INSERT INTO " + storeddl.Identifier(store.Snake) + " (" + storeddl.Identifier(store.Key) + ", body) VALUES (" + storeddl.Literal(row.ID) + ", " + storeddl.Literal(row.Body) + ");\n")
-		b.WriteString("INSERT INTO audit (at, table_name, key, op, before, after) VALUES (datetime('now'), " + storeddl.Literal(store.Snake) + ", " + storeddl.Literal(row.ID) + ", 'seed', NULL, " + storeddl.Literal(row.Body) + ");\n")
+		b.WriteString("INSERT INTO audit (at, table_name, key, op, before, after) VALUES (datetime('now'), " + storeddl.Literal(store.Snake) + ", " + storeddl.Literal(row.ID) + ", 'seed', NULL, " + storeddl.WithoutPaths(storeddl.Literal(row.Body), store.PathsOfPersonalData) + ");\n")
 	}
 
 	return b.String()

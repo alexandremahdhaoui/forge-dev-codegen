@@ -71,6 +71,8 @@ type storeView struct {
 	Held        string
 	Row         string
 	HasSecret   bool
+	HidesRow    bool
+	HidesOrder  bool
 	Secrets     []string
 	PlainFields []string
 	Key         string
@@ -125,6 +127,7 @@ type lookupKey struct {
 	field    string
 	argument string
 	isSecret bool
+	isHidden bool
 }
 
 func (v storeView) HasOneLookup() bool {
@@ -139,7 +142,7 @@ func (v storeView) ShowsValues() bool {
 
 func (v storeView) ShowsRow() bool {
 	return slices.ContainsFunc(v.Lookups, func(l lookupView) bool {
-		return !l.Page && slices.ContainsFunc(l.keys, func(k lookupKey) bool { return !k.isSecret })
+		return !l.Page && slices.ContainsFunc(l.keys, func(k lookupKey) bool { return !k.isHidden })
 	})
 }
 
@@ -193,7 +196,7 @@ func (k lookupKey) value() string {
 
 func (l lookupView) shown(read func(lookupKey) string) string {
 	return "strings.Join([]string{" + l.joined(", ", func(_ int, k lookupKey) string {
-		if k.isSecret {
+		if k.isHidden {
 			return `"hidden"`
 		}
 
@@ -337,7 +340,8 @@ func (w *writer) viewOfStore(store controllers.Store, json *jsonTypes) storeView
 		Statements: storeddl.StatementsOf(w.spec, store),
 		Header:     header, Port: store.Name, Var: goname.Unexported(store.Name), Types: w.packageOf(w.typesPlace()), JSONValues: w.packageOf(jsonValuesPlace),
 		Held: w.goType(named(row.Name)), Row: w.goType(named(answered)), HasSecret: row.HoldsSecret(),
-		Key: store.Key, KeyField: goname.Exported(store.Key), KeyArgument: goname.Argument(store.Key),
+		HidesRow: len(w.spec.PathsOfPersonalData(row)) > 0,
+		Key:      store.Key, KeyField: goname.Exported(store.Key), KeyArgument: goname.Argument(store.Key),
 	}
 	v.SchemaError = v.CreatingTheSchema("%s")
 	v.MissingText = "the " + v.Snake + " store holds no row under " + store.Key + " "
@@ -354,7 +358,7 @@ func (w *writer) viewOfStore(store controllers.Store, json *jsonTypes) storeView
 	if store.Order != "" {
 		order, _ := row.Field(store.Order)
 		v.Order, v.OrderField, v.Cursor = store.Order, goname.Exported(store.Order), store.Prefix()+"Cursor"
-		v.Stamped = order.Format == controllers.FormatDateTime
+		v.Stamped, v.HidesOrder = order.Format == controllers.FormatDateTime, order.PersonalData
 	}
 
 	for _, declared := range store.Lookups {
@@ -365,7 +369,7 @@ func (w *writer) viewOfStore(store controllers.Store, json *jsonTypes) storeView
 
 		for _, name := range declared.By {
 			field, _ := row.Field(name)
-			lookup.keys = append(lookup.keys, lookupKey{property: name, field: goname.Exported(name), argument: goname.Argument(name), isSecret: field.Secret})
+			lookup.keys = append(lookup.keys, lookupKey{property: name, field: goname.Exported(name), argument: goname.Argument(name), isSecret: field.Secret, isHidden: field.IsHidden()})
 		}
 
 		v.Lookups = append(v.Lookups, lookup)

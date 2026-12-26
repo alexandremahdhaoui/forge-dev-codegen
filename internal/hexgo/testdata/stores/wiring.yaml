@@ -30,5 +30,7 @@ ports:
     default: profile_sqlite
   StayStore:
     default: stay_sqlite
+  VisitorStore:
+    default: visitor_sqlite
   VoucherStore:
     default: voucher_sqlite

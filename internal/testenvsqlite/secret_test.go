@@ -92,3 +92,62 @@ func TestASeedWhoseSecretIsNoTextIsRefusedNamingTheCaseAndThePropertyAndNeverThe
 		t.Fatalf("wanted the refusal %q, got %v", want, err)
 	}
 }
+
+func TestASeedWritesPersonalDataIntoItsTableAndNeverIntoTheAuditTable(t *testing.T) {
+	const guests = `
+types:
+  Address:
+    street:
+      type: string
+      personalData: true
+  Guest:
+    id: string
+    address:
+      optional: Address
+    email:
+      type: string
+      personalData: true
+    room: string
+stores:
+  GuestStore:
+    row: Guest
+    key: id
+    lookups: []
+    adapters:
+      - sqlite
+controllers:
+  Guest:
+    ports:
+      - GuestStore
+    methods:
+      forget: {}
+`
+
+	stores, err := Stores([]byte(guests), []string{"GuestStore"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const body = `{"id":"g1","address":{"street":"Rue Haute"},"email":"ada@example.org","room":"7"}`
+
+	writer, err := DetectWriter()
+	if err != nil {
+		t.Skip(err)
+	}
+
+	path := filepath.Join(t.TempDir(), "guest.db")
+	if err := writer.Write(context.Background(), path, Script(stores[0], []Row{{ID: "g1", Body: body}})); err != nil {
+		t.Fatal(err)
+	}
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for text, count := range map[string]int{body: 1, "ada@example.org": 1, "Rue Haute": 1, `{"id":"g1","address":{},"room":"7"}`: 1} {
+		if got := strings.Count(string(content), text); got != count {
+			t.Errorf("the file holds %s %d times, want %d", text, got, count)
+		}
+	}
+}

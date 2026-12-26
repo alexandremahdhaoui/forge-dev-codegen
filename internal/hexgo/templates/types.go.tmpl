@@ -1,8 +1,8 @@
 {{ .Header }}
 
 package {{ .Package }}
-{{ $secret := false }}{{ range .Types }}{{ if .HoldsSecret }}{{ $secret = true }}{{ end }}{{ end }}
-{{- if $secret }}
+{{ $hides := false }}{{ range .Types }}{{ if .HidesAField }}{{ $hides = true }}{{ end }}{{ end }}
+{{- if $hides }}
 import "fmt"
 {{ end }}
 {{- range $type := .Types }}
@@ -25,11 +25,11 @@ func {{ .Name }}Of(row {{ .StoredFrom }}) {{ .Name }} {
 	return {{ .Name }}{ {{- range $i, $field := .Fields }}{{ if $i }}, {{ end }}{{ .Name }}: row.{{ .Name }}{{ end }}}
 }
 {{ end }}
-{{- if .HoldsSecret }}
+{{- if .HidesAField }}
 func (t {{ .Name }}) Format(state fmt.State, _ rune) {
 	_, _ = fmt.Fprint(state, "{{ .Name }}{")
 {{- range $i, $field := .Fields }}
-	_, _ = fmt.Fprintf(state, "{{ if $i }} {{ end }}{{ .Name }}:%v", {{ if .Secret }}"hidden"{{ else }}t.{{ .Name }}{{ end }})
+	_, _ = fmt.Fprintf(state, "{{ if $i }} {{ end }}{{ .Name }}:%v", {{ if .Hidden }}"hidden"{{ else }}t.{{ .Name }}{{ end }})
 {{- end }}
 	_, _ = fmt.Fprint(state, "}")
 }

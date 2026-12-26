@@ -29,7 +29,7 @@ type typeView struct {
 	Name        string
 	Fields      []typeField
 	Values      []enumValue
-	HoldsSecret bool
+	HidesAField bool
 	StoredFrom  string
 }
 
@@ -37,6 +37,7 @@ type typeField struct {
 	Name   string
 	Type   string
 	Secret bool
+	Hidden bool
 }
 
 type enumValue struct {
@@ -96,7 +97,7 @@ func (w *writer) addTypes() error {
 			return err
 		}
 
-		t := typeView{Name: declared.Name, HoldsSecret: declared.HoldsSecret(), StoredFrom: storedFrom[declared.Name]}
+		t := typeView{Name: declared.Name, HidesAField: declared.HidesAField(), StoredFrom: storedFrom[declared.Name]}
 		if t.StoredFrom != "" {
 			if err := take(declared.Name+"Of", "the function that makes "+declared.Name); err != nil {
 				return err
@@ -104,10 +105,10 @@ func (w *writer) addTypes() error {
 		}
 
 		for _, field := range declared.Fields {
-			t.Fields = append(t.Fields, typeField{Name: goname.Exported(field.Name), Type: field.Shape.Go(""), Secret: field.Secret})
+			t.Fields = append(t.Fields, typeField{Name: goname.Exported(field.Name), Type: field.Shape.Go(""), Secret: field.Secret, Hidden: field.IsHidden()})
 		}
 
-		if t.HoldsSecret {
+		if t.HidesAField {
 			if err := refuseAFieldThatHidesFormat(t.Fields); err != nil {
 				return fmt.Errorf("types: %s: %w", declared.Name, err)
 			}
@@ -151,7 +152,7 @@ func (w *writer) addTypes() error {
 
 func refuseAFieldThatHidesFormat(fields []typeField) error {
 	if slices.ContainsFunc(fields, func(f typeField) bool { return f.Name == "Format" }) {
-		return fmt.Errorf("a field gets the Go name Format, and the generated method Format hides the secrets, choose another name")
+		return fmt.Errorf("a field gets the Go name Format, and the generated method Format hides the secrets and the personal data, choose another name")
 	}
 
 	return nil

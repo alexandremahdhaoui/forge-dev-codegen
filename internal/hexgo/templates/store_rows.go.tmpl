@@ -28,9 +28,15 @@ func {{ .Var }}Encoded(row {{ .Held }}) (string, {{ .Held }}, error) {
 	return body, held, err
 }
 
+{{ if .HidesRow -}}
+func {{ .Var }}Unreadable(key string, _ error) error {
+	return fmt.Errorf("encoding {{ .Snake }} %s: the row holds personal data, so the cause is not shown", quoted(key))
+}
+{{- else -}}
 func {{ .Var }}Unreadable(key string, cause error) error {
 	return fmt.Errorf("encoding {{ .Snake }} %s: %w", quoted(key), cause)
 }
+{{- end }}
 {{- if .HasSecret }}
 
 func {{ .Var }}Digested(row {{ .Held }}) {{ .Held }} {
@@ -64,7 +70,7 @@ func {{ .Var }}RefuseAnotherStamp(kind, stamp string) error {
 		return nil
 	}
 
-	return errors.New("the {{ .Snake }} " + kind + " store refuses {{ .Order }} " + quoted(stamp) + ", a date-time order value is written in the UTC millisecond form YYYY-MM-DDTHH:MM:SS.mmmZ")
+	return errors.New("the {{ .Snake }} " + kind + " store refuses {{ .Order }} " + quoted({{ if .HidesOrder }}"hidden"{{ else }}stamp{{ end }}) + ", a date-time order value is written in the UTC millisecond form YYYY-MM-DDTHH:MM:SS.mmmZ")
 }
 {{- end }}
 {{- if .Publishes }}

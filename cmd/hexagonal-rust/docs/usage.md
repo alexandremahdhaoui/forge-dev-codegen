@@ -174,7 +174,8 @@ A field is `string`, `integer`, `number`, `boolean`, `bytes` or the name of a
 type. The keys `list`, `map` and `optional` wrap a field. A field that can be
 absent and can be null has `optional` twice. A secret of a store has the two keys
 `type: string` and `x-secret: true`. The field for the order of a store has the
-two keys `type: string` and `format: date-time`. A type with `enum` is a list of
+two keys `type: string` and `format: date-time`. A field with data about a person
+has the two keys `type` and `personalData: true`. A type with `enum` is a list of
 values.
 
 ### Stores
@@ -435,6 +436,40 @@ rows, or deletes the file and the files with the endings `-wal` and `-shm`.
 
 The generator refuses `x-secret` by name where no store holds the digest, and on
 a field that no lookup reads.
+
+### Personal data
+
+Personal data is information about a person, such as a name, an email address or a
+street. `personalData: true` marks a field with personal data. The generated code
+then leaves the value of the field out of the errors of a store, which a server
+writes into its log, and out of the table `audit`.
+
+```yaml
+types:
+  Guest:
+    id: string
+    email:
+      type: string
+      personalData: true
+    address: Address
+```
+
+| Place | What the program writes |
+|---|---|
+| the `Debug` text of the type | `email: hidden` |
+| an error of a lookup, of a duplicate or of a wrong `order` | `hidden` in place of the value |
+| an error for a saved row that does not fit its type | no part of the row |
+| the table `audit` | the row without the field. A list or a map of a type with personal data is missing completely |
+
+The store itself still keeps the value, and a controller, a client and a subscriber
+of an event still read the value. The controller fills the message of an entry
+below `errors`, so a message such as `no guest has the email "{email}"` shows the
+value.
+
+The generator refuses a store whose `key` is personal data, because an audit event
+holds the key as plain text. Use a UUID as the key, and add a lookup by the field.
+The key of `publishes` and the answer of a tool of the kind `callTool` cannot be
+personal data either, because their errors show the value.
 
 ### Controllers and errors
 

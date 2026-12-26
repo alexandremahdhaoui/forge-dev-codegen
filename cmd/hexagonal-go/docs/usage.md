@@ -473,8 +473,11 @@ interface `TicketStore`:
   cursor is the last key that the caller read. With `order` the cursor is a
   `TicketCursor`, and `TicketCursorOf` makes the cursor from a row.
 - The type `TicketStoreError` has the field `Failure`, so a controller can treat
-  each kind of failure in its own way. A lookup of a secret shows the word
-  `hidden` in the text of an error.
+  each kind of failure in its own way. A lookup of a secret or of a field with
+  `personalData: true` shows the word `hidden` in the text of an error.
+- A type with a field that has `personalData: true` prints `hidden` in place of the
+  value, for example with `%v`. The guide of `hexagonal-rust` lists every place that
+  leaves the value out.
 - A store with `publishes` sends an event for each `Put` to every subscriber of
   the key. A controller reads the events from the channel that the method
   `Subscribe` of the feed answers. The channel closes when the context of the
