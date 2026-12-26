@@ -20,6 +20,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -83,10 +84,6 @@ func (p plan) withItsVariable(name string, property map[string]any) map[string]a
 	return named
 }
 
-func FlagName(key string) string {
-	return strings.ReplaceAll(rustname.Snake(key), "_", "-")
-}
-
 func ConfigSpec(p plan) (string, error) {
 	properties := map[string]any{}
 	required := []string{}
@@ -106,7 +103,7 @@ func ConfigSpec(p plan) (string, error) {
 			Type:         key.Type,
 			Description:  describe(key, p.Binary),
 			Env:          p.envName(key.Key),
-			Flag:         FlagName(key.Key),
+			Flag:         program.FlagName(key.Key),
 			Secret:       key.Secret,
 			RequiredWhen: key.RequiredWhen,
 			Commands:     key.Commands,

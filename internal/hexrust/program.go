@@ -20,6 +20,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -29,7 +30,7 @@ type ProgramInput struct {
 	Description string
 	Spec        controllers.Spec
 	Functions   portkinds.CommandPorts
-	Wiring      Wiring
+	Wiring      program.Wiring
 	Tool        cellmanifest.Tool
 	Ports       []cellmanifest.Port
 	Adapters    []cellmanifest.Adapter

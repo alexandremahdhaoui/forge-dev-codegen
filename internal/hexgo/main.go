@@ -25,6 +25,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
@@ -272,7 +273,7 @@ func (w *writer) inputOf(planned hexrust.ProgramCommand, tool cellmanifest.Tool,
 }
 
 func (w *writer) mainPortOf(name string, imports map[string]bool) mainPort {
-	port := mainPort{Name: name, Var: goname.Unexported(name) + "Port", Type: w.givenType(name), Key: goname.Exported(hexrust.ConfigKey(name))}
+	port := mainPort{Name: name, Var: goname.Unexported(name) + "Port", Type: w.givenType(name), Key: goname.Exported(program.ConfigKey(name))}
 	imports[w.packageOf(w.placeOfPort(name))] = true
 	names := []string{}
 
@@ -285,13 +286,13 @@ func (w *writer) mainPortOf(name string, imports map[string]bool) mainPort {
 		adapter := mainAdapter{Name: declared.Name, Package: built.Package, New: built.New}
 
 		for _, field := range slices.Sorted(maps.Keys(built.Config)) {
-			value := valueOfAPath(hexrust.ConfigKey(declared.Name, field), built.Config[field].Format)
+			value := valueOfAPath(program.ConfigKey(declared.Name, field), built.Config[field].Format)
 			if built.Config[field].Type == cellmanifest.FieldTypeInteger {
 				value = "int64(" + value + ")"
 			}
 
 			if built.Config[field].Wiring == cellmanifest.TimeLimitKey {
-				adapter.TimeLimit = &assignment{Name: hexrust.ConfigKey(declared.Name, field), Value: value}
+				adapter.TimeLimit = &assignment{Name: program.ConfigKey(declared.Name, field), Value: value}
 			}
 
 			adapter.Fields = append(adapter.Fields, assignment{Name: built.Fields[field], Value: value})

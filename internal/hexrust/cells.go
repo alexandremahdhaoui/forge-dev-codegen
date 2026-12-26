@@ -24,13 +24,11 @@ import (
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
-
-const CellConfigFile = "forge-dev.yaml"
 
 type cells struct {
 	listed      []string
@@ -52,41 +50,6 @@ func (c cells) mountedIn(layer string) []string {
 
 	return names
 }
-
-func CellsFromLayout(layout map[string]interface{}) ([]string, error) {
-	mistakes := []error{}
-
-	for _, key := range sortedKeys(layout) {
-		if key != "cells" {
-			mistakes = append(mistakes, wire.InLayout(fmt.Errorf("reading layout: unknown key %q, the only key is cells", key), key))
-		}
-	}
-
-	raw, given := layout["cells"]
-	if !given {
-		return nil, errors.Join(mistakes...)
-	}
-
-	entries, isList := raw.([]interface{})
-	if !isList {
-		mistakes = append(mistakes, wire.InLayout(fmt.Errorf("reading cells: it holds %v, cells is a list of directories below src, such as driver/rest", raw), "cells"))
-	}
-
-	names := make([]string, 0, len(entries))
-
-	for i, entry := range entries {
-		name, isText := entry.(string)
-		if !isText || name == "" {
-			mistakes = append(mistakes, inCells(i, fmt.Errorf("reading cells entry %d: it is a directory below src, such as driver/rest, not %v", i, entry)))
-		}
-
-		names = append(names, name)
-	}
-
-	return names, errors.Join(mistakes...)
-}
-
-func inCells(at int, err error) error { return wire.InLayout(err, "cells", at) }
 
 func checkCell(at int, listed []string) error {
 	cell := listed[at]
@@ -127,7 +90,7 @@ func readCells(srcDir string, listed []string) (cells, error) {
 		}
 
 		if err != nil {
-			mistakes = append(mistakes, inCells(i, fmt.Errorf("mounting cell %q: %w", cell, err)))
+			mistakes = append(mistakes, program.InCells(i, fmt.Errorf("mounting cell %q: %w", cell, err)))
 		}
 	}
 
@@ -141,9 +104,9 @@ func readCells(srcDir string, listed []string) (cells, error) {
 func (c *cells) mount(srcDir, cell string) error {
 	dir := filepath.Join(srcDir, "src", cell)
 
-	if missing(filepath.Join(dir, CellConfigFile)) {
+	if missing(filepath.Join(dir, program.CellConfigFile)) {
 		if path.Dir(cell) != rustlayers.Driver || missing(filepath.Join(dir, "mod.rs")) {
-			return fmt.Errorf("src/%s/%s is missing, a listed cell owns its own generator", cell, CellConfigFile)
+			return fmt.Errorf("src/%s/%s is missing, a listed cell owns its own generator", cell, program.CellConfigFile)
 		}
 
 		c.handwritten = append(c.handwritten, cell)

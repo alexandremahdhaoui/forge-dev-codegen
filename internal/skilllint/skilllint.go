@@ -29,9 +29,9 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/commands"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/lsprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 )
 
@@ -66,7 +66,7 @@ var readers = map[string]func(doc []byte, program *controllers.Spec) error{
 		return err
 	},
 	"wiring.yaml": func(doc []byte, _ *controllers.Spec) error {
-		_, err := hexrust.ParseWiring(doc)
+		_, err := program.ParseWiring(doc)
 
 		return err
 	},

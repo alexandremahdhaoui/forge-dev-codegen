@@ -35,6 +35,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layercheck"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/lsprust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/tuirust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
@@ -154,7 +155,7 @@ func readCell(t *testing.T, root, directory string) cell {
 	t.Helper()
 
 	var c cell
-	if err := yaml.Unmarshal([]byte(Read(t, root, filepath.Join(directory, hexrust.CellConfigFile))), &c); err != nil {
+	if err := yaml.Unmarshal([]byte(Read(t, root, filepath.Join(directory, program.CellConfigFile))), &c); err != nil {
 		t.Fatalf("reading the cell %q: %v", directory, err)
 	}
 
@@ -243,7 +244,7 @@ func GenerateRoot(t *testing.T, root string) (map[string]string, error) {
 
 	c := readCell(t, root, "")
 
-	cells, err := hexrust.CellsFromLayout(c.Layout)
+	cells, err := program.CellsFromLayout(c.Layout)
 	if err != nil {
 		return nil, err
 	}
@@ -274,13 +275,13 @@ func Build(t *testing.T, root string) map[string]string {
 		}
 	}
 
-	cells, err := hexrust.CellsFromLayout(c.Layout)
+	cells, err := program.CellsFromLayout(c.Layout)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for _, name := range cells {
-		if _, err := os.Stat(filepath.Join(root, "src", name, hexrust.CellConfigFile)); err != nil {
+		if _, err := os.Stat(filepath.Join(root, "src", name, program.CellConfigFile)); err != nil {
 			continue
 		}
 
@@ -311,7 +312,7 @@ func Build(t *testing.T, root string) map[string]string {
 
 	keep(map[string]string{filepath.Join("src/config", loader.Path): loader.Content})
 
-	if _, err := os.Stat(filepath.Join(root, testsDirectory, hexrust.CellConfigFile)); err == nil {
+	if _, err := os.Stat(filepath.Join(root, testsDirectory, program.CellConfigFile)); err == nil {
 		vectors, err := GenerateVectors(t, root)
 		if err != nil {
 			t.Fatalf("generating the vectors: %v", err)
