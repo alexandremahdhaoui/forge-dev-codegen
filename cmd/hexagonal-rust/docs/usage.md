@@ -550,7 +550,8 @@ unknown key id. After a failed load, the adapter waits 60 seconds before the nex
 one. Until a load works again, each login fails with the text
 `the login server is not available, try again` and the kind `unavailable`. A REST
 server answers 503 and never 401, because 401 tells a client that its token is
-wrong.
+wrong. The program prints the cause and the name of the setting to stderr. The
+address itself is never printed, because it can contain a password.
 
 A key of the configuration is required only while the wiring picks its adapter.
 An adapter may need crates, and the generator refuses a missing crate by name.
