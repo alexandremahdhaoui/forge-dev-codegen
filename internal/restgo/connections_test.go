@@ -21,6 +21,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -80,10 +81,37 @@ func completeAnswersAfterTheEndOfTheRequest(t *testing.T, p *program) string {
 	return fmt.Sprintf("%d of %d large answers are complete", complete, clients)
 }
 
+func connectionsThatWait(t *testing.T, p *program) string {
+	t.Helper()
+
+	const clients = 400
+
+	if err := p.process.Signal(syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = p.process.Signal(syscall.SIGCONT) }()
+
+	waiting := 0
+
+	for range clients {
+		client, err := net.DialTimeout("tcp", p.notes, time.Second/2)
+		if err != nil {
+			break
+		}
+
+		defer func() { _ = client.Close() }()
+
+		waiting++
+	}
+
+	return fmt.Sprintf("%d of %d connections wait for a busy program", waiting, clients)
+}
+
 func compareConnections(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
-	for _, compare := range []func(t *testing.T, p *program) string{completeAnswersAfterTheEndOfTheRequest} {
+	for _, compare := range []func(t *testing.T, p *program) string{completeAnswersAfterTheEndOfTheRequest, connectionsThatWait} {
 		inGo.start(t)
 		inRust.start(t)
 

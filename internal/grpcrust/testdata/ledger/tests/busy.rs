@@ -134,6 +134,24 @@ fn answers_of_many(endpoint: String) -> oneshot::Receiver<usize> {
     answered
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn four_hundred_connections_wait_for_a_server_that_accepts_none_yet() {
+    let config = GrpcDriverConfig {
+        addr: "localhost:0".to_string(),
+    };
+    let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
+    let mut driver = GrpcDriver::new(config, accounts, Arc::new(Slow::default()));
+    driver.bind().await.unwrap();
+
+    let port = driver.local_port().unwrap();
+    let mut waiting = Vec::new();
+
+    for _ in 0..400 {
+        let connection = tokio::net::TcpStream::connect(("localhost", port));
+        waiting.push(tokio::time::timeout(Duration::from_millis(500), connection).await.unwrap().unwrap());
+    }
+}
+
 async fn within(limit: Duration, is_reached: impl Fn() -> bool) -> bool {
     let end = Instant::now() + limit;
 
