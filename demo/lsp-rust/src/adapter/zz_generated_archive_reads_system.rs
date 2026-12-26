@@ -14,15 +14,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::sync::{Mutex, PoisonError};
+
 use crate::adapter::read_typed_documents;
 use crate::port::archive_reads::ArchiveReads;
 use crate::port::failure::Cause;
 use crate::types::archive_ports::ArchiveSettings;
 use crate::types::run::{ReadTypedDocuments, TypedDocument};
 
+type Kept<Request, Answer> = Mutex<Vec<(Request, Result<Answer, Cause>)>>;
+
 pub struct ArchiveReadsSystem {
     settings: ArchiveSettings,
-    read_typed_documents_in_archive_dir: Option<read_typed_documents::Kept<Vec<TypedDocument<crate::types::menu::Menu>>>>,
+    read_typed_documents_in_archive_dir: Option<Kept<ReadTypedDocuments, Vec<TypedDocument<crate::types::menu::Menu>>>>,
 }
 
 impl ArchiveReadsSystem {
@@ -33,16 +37,35 @@ impl ArchiveReadsSystem {
         }
     }
 
-    pub fn that_reads_documents_once(self) -> Self {
+    pub fn that_answers_each_request_once(self) -> Self {
         Self {
-            read_typed_documents_in_archive_dir: Some(read_typed_documents::Kept::default()),
+            read_typed_documents_in_archive_dir: Some(Kept::default()),
             ..self
         }
     }
 }
 
+fn read_or_reuse<Request: PartialEq, Answer: Clone>(
+    kept: Option<&Kept<Request, Answer>>,
+    request: Request,
+    read: impl FnOnce(&Request) -> Result<Answer, Cause>,
+) -> Result<Answer, Cause> {
+    let Some(kept) = kept else {
+        return read(&request);
+    };
+    let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, answer)) = kept.iter().find(|(earlier, _)| *earlier == request) {
+        return answer.clone();
+    }
+    let answer = read(&request);
+    kept.push((request, answer.clone()));
+    answer
+}
+
 impl ArchiveReads for ArchiveReadsSystem {
     fn read_typed_documents_in_archive_dir(&self, request: ReadTypedDocuments) -> Result<Vec<TypedDocument<crate::types::menu::Menu>>, Cause> {
-        read_typed_documents::read_or_reuse(self.read_typed_documents_in_archive_dir.as_ref(), &self.settings.archive_dir, "Menu", &request)
+        read_or_reuse(self.read_typed_documents_in_archive_dir.as_ref(), request, |request| {
+            read_typed_documents::read(&self.settings.archive_dir, "Menu", request)
+        })
     }
 }

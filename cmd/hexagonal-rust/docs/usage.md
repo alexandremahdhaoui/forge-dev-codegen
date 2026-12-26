@@ -616,9 +616,10 @@ document. A directory without a YAML file gives an empty list. A missing
 adapter refuses a `path` that does not exist and prints the missing directory.
 
 The command `lint` of a language server calls the controller once for each file. The
-adapter of this command reads each `path` only once and keeps the documents until the
-command ends. Every other command and the language server read the files again at each
-call.
+adapter of this command keeps each answer until the command ends, for every port that
+reads with a request. A second call with the same request gets the same answer, so
+`lint` reads a file or starts a program only once. Every other command and the language
+server read again at each call.
 
 The generator writes one file below `src/types` for each object that the schema
 reaches.

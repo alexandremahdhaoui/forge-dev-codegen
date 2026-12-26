@@ -1,0 +1,461 @@
+{{ .Header }}
+
+package observabilityadapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"net/url"
+	"os"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
+	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	"go.opentelemetry.io/otel/metric"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/exemplar"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"go.opentelemetry.io/otel/sdk/resource"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
+
+	"{{ .Module }}/internal/types/observabilitytypes"
+)
+
+const (
+	pauseBetweenMetrics = time.Minute
+	pauseBetweenSpans   = 5 * time.Second
+	spansOfOneCall      = 512
+	spansThatMayWait    = 2048
+
+	longestStopOfTheMetrics = 5 * time.Second
+	longestIdleConnection   = 90 * time.Second
+)
+
+var bucketsOfSeconds = []float64{0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10}
+
+type portOfCollector struct {
+	service   string
+	timeLimit time.Duration
+	program   *resource.Resource
+	metrics   *metricsToCollector
+	provider  *sdkmetric.MeterProvider
+	meter     metric.Meter
+	spans     *spansToCollector
+	processor sdktrace.SpanProcessor
+	lock      sync.Mutex
+	recorders map[string]recorder
+	stop      sync.RWMutex
+	isStopped bool
+	late      atomic.Int64
+}
+
+type recorder func(ctx context.Context, value float64, attributes metric.MeasurementOption)
+
+type metricsToCollector struct {
+	sdkmetric.Exporter
+	url       string
+	timeLimit time.Duration
+	program   *resource.Resource
+	stops     atomic.Bool
+	loss      sync.Once
+}
+
+type spansToCollector struct {
+	sdktrace.SpanExporter
+	url       string
+	timeLimit time.Duration
+	waiting   atomic.Int64
+	refused   atomic.Int64
+	reports   sync.Mutex
+}
+
+type onlySuccess struct{ http.RoundTripper }
+
+func NewCollector(ctx context.Context, config CollectorConfig) (Observability, error) {
+	base, err := url.Parse(config.URL)
+	if err != nil || base.Host == "" || base.Scheme != "http" && base.Scheme != "https" || base.User != nil || base.RawQuery != "" || base.Fragment != "" {
+		return nil, errors.New("the url of the collector is not valid, write a url such as http://collector:4318 without a user, a password and a query")
+	}
+
+	if config.TimeLimit <= 0 {
+		return nil, errors.New("the time limit of the collector is not above 0")
+	}
+
+	client := &http.Client{
+		Transport:     onlySuccess{&http.Transport{IdleConnTimeout: longestIdleConnection}},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Timeout:       config.TimeLimit,
+	}
+	program := resource.NewSchemaless(attribute.String("service.name", config.Service), attribute.String("service.version", config.Version))
+	metrics := &metricsToCollector{url: base.JoinPath("v1", "metrics").String(), timeLimit: config.TimeLimit, program: program}
+	spans := &spansToCollector{url: base.JoinPath("v1", "traces").String(), timeLimit: config.TimeLimit}
+
+	metrics.Exporter, err = otlpmetrichttp.New(ctx,
+		otlpmetrichttp.WithEndpointURL(metrics.url),
+		otlpmetrichttp.WithHTTPClient(client),
+		otlpmetrichttp.WithRetry(otlpmetrichttp.RetryConfig{Enabled: false}),
+		otlpmetrichttp.WithHeaders(nil),
+		otlpmetrichttp.WithCompression(otlpmetrichttp.NoCompression),
+		otlpmetrichttp.WithTLSClientConfig(nil),
+		otlpmetrichttp.WithTemporalitySelector(sdkmetric.CumulativeTemporalitySelector),
+		otlpmetrichttp.WithAggregationSelector(sdkmetric.DefaultAggregationSelector),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("preparing the metrics for %q: %w", metrics.url, err)
+	}
+
+	spans.SpanExporter, err = otlptracehttp.New(ctx,
+		otlptracehttp.WithEndpointURL(spans.url),
+		otlptracehttp.WithHTTPClient(client),
+		otlptracehttp.WithRetry(otlptracehttp.RetryConfig{Enabled: false}),
+		otlptracehttp.WithHeaders(nil),
+		otlptracehttp.WithCompression(otlptracehttp.NoCompression),
+		otlptracehttp.WithTLSClientConfig(nil),
+		otlptracehttp.WithEncoding(otlptracehttp.EncodingProtobuf),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("preparing the spans for %q: %w", spans.url, err)
+	}
+
+	otel.SetErrorHandler(otel.ErrorHandlerFunc(reportUnlessTheProgramStops))
+
+	provider := sdkmetric.NewMeterProvider(
+		sdkmetric.WithExemplarFilter(exemplar.AlwaysOffFilter),
+		sdkmetric.WithReader(sdkmetric.NewPeriodicReader(metrics,
+			sdkmetric.WithInterval(pauseBetweenMetrics),
+			sdkmetric.WithTimeout(config.TimeLimit),
+			sdkmetric.WithMaxExportBatchSize(math.MaxInt),
+		)),
+	)
+
+	return &portOfCollector{
+		service:   config.Service,
+		timeLimit: config.TimeLimit,
+		program:   program,
+		metrics:   metrics,
+		provider:  provider,
+		meter:     provider.Meter(config.Service),
+		spans:     spans,
+		processor: sdktrace.NewBatchSpanProcessor(spans,
+			sdktrace.WithBatchTimeout(pauseBetweenSpans),
+			sdktrace.WithExportTimeout(config.TimeLimit),
+			sdktrace.WithMaxExportBatchSize(spansOfOneCall),
+			sdktrace.WithMaxQueueSize(spansThatMayWait),
+		),
+		recorders: map[string]recorder{},
+	}, nil
+}
+
+func (port *portOfCollector) Measure(ctx context.Context, measurement observabilitytypes.Measurement) error {
+	if math.IsNaN(measurement.Value) || math.IsInf(measurement.Value, 0) {
+		return fmt.Errorf("the value of %q is not a finite number", measurement.Name)
+	}
+
+	record, err := port.recorderOf(measurement)
+	if err != nil {
+		return fmt.Errorf("preparing the metric %q: %w", measurement.Name, err)
+	}
+
+	port.stop.RLock()
+	defer port.stop.RUnlock()
+
+	if port.isStopped {
+		port.reportLate(fmt.Sprintf("a value of the metric %q", measurement.Name))
+
+		return nil
+	}
+
+	record(context.WithoutCancel(ctx), measurement.Value, metric.WithAttributes(keyValuesOf(measurement.Attributes)...))
+
+	return nil
+}
+
+func (port *portOfCollector) Trace(_ context.Context, span observabilitytypes.Span) error {
+	stub, err := port.stubOf(span)
+	if err != nil {
+		return err
+	}
+
+	port.stop.RLock()
+	defer port.stop.RUnlock()
+
+	if port.isStopped {
+		port.reportLate(fmt.Sprintf("the span %q", span.Name))
+
+		return nil
+	}
+
+	if port.spans.waiting.Add(1) > spansThatMayWait {
+		port.spans.waiting.Add(-1)
+		port.spans.refused.Add(1)
+
+		return nil
+	}
+
+	port.processor.OnEnd(stub.Snapshot())
+
+	return nil
+}
+
+func (port *portOfCollector) reportLate(lost string) {
+	report("losing %s, because it came after the stop of the program began. Lost for this reason so far: %d", lost, port.late.Add(1))
+}
+
+func (port *portOfCollector) beginStop() bool {
+	port.stop.Lock()
+	defer port.stop.Unlock()
+
+	wasRunning := !port.isStopped
+	port.isStopped = true
+
+	return wasRunning
+}
+
+func (port *portOfCollector) Close() error {
+	if !port.beginStop() {
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), port.timeLimit)
+	defer cancel()
+
+	stopOfTheMetrics, cancelMetrics := context.WithTimeout(ctx, longestStopOfTheMetrics)
+	defer cancelMetrics()
+
+	port.metrics.stops.Store(true)
+
+	if err := port.provider.Shutdown(stopOfTheMetrics); err != nil {
+		port.metrics.reportLoss(err)
+	}
+
+	port.spans.reportWaiting(port.processor.Shutdown(ctx))
+
+	return nil
+}
+
+func (port *portOfCollector) recorderOf(measurement observabilitytypes.Measurement) (recorder, error) {
+	port.lock.Lock()
+	defer port.lock.Unlock()
+
+	if known, isKnown := port.recorders[measurement.Name]; isKnown {
+		return known, nil
+	}
+
+	created, err := newRecorder(port.meter, measurement)
+	if err != nil {
+		return nil, err
+	}
+
+	port.recorders[measurement.Name] = created
+
+	return created, nil
+}
+
+func newRecorder(meter metric.Meter, measurement observabilitytypes.Measurement) (recorder, error) {
+	if measurement.Instrument == observabilitytypes.UpDownCounter {
+		counter, err := meter.Float64UpDownCounter(measurement.Name, metric.WithUnit(measurement.Unit))
+
+		return func(ctx context.Context, value float64, attributes metric.MeasurementOption) {
+			counter.Add(ctx, value, attributes)
+		}, err
+	}
+
+	options := []metric.Float64HistogramOption{metric.WithUnit(measurement.Unit)}
+	if measurement.Unit == "s" {
+		options = append(options, metric.WithExplicitBucketBoundaries(bucketsOfSeconds...))
+	}
+
+	histogram, err := meter.Float64Histogram(measurement.Name, options...)
+
+	return func(ctx context.Context, value float64, attributes metric.MeasurementOption) {
+		histogram.Record(ctx, value, attributes)
+	}, err
+}
+
+func (port *portOfCollector) stubOf(span observabilitytypes.Span) (tracetest.SpanStub, error) {
+	traceID, err := trace.TraceIDFromHex(span.TraceID)
+	if err != nil {
+		return tracetest.SpanStub{}, fmt.Errorf("the trace id %q of the span %q is not valid", span.TraceID, span.Name)
+	}
+
+	id, err := trace.SpanIDFromHex(span.SpanID)
+	if err != nil {
+		return tracetest.SpanStub{}, fmt.Errorf("the span id %q of the span %q is not valid", span.SpanID, span.Name)
+	}
+
+	stub := tracetest.SpanStub{
+		Name:        span.Name,
+		SpanContext: trace.NewSpanContext(trace.SpanContextConfig{TraceID: traceID, SpanID: id, TraceFlags: trace.FlagsSampled}),
+		SpanKind:    trace.SpanKindServer,
+		StartTime:   span.StartedAt,
+		EndTime:     span.StartedAt.Add(span.Duration),
+		Attributes:  keyValuesOf(span.Attributes),
+		Resource:    port.program,
+	}
+	stub.InstrumentationScope.Name = port.service
+
+	if _, isFailed := span.Attributes["error.type"]; isFailed {
+		stub.Status.Code = codes.Error
+	}
+
+	if span.ParentSpanID == "" {
+		return stub, nil
+	}
+
+	parent, err := trace.SpanIDFromHex(span.ParentSpanID)
+	if err != nil {
+		return tracetest.SpanStub{}, fmt.Errorf("the parent span id %q of the span %q is not valid", span.ParentSpanID, span.Name)
+	}
+
+	stub.Parent = trace.NewSpanContext(trace.SpanContextConfig{TraceID: traceID, SpanID: parent, TraceFlags: trace.FlagsSampled, Remote: true})
+
+	return stub, nil
+}
+
+func (m *metricsToCollector) Export(ctx context.Context, all *metricdata.ResourceMetrics) error {
+	if len(all.ScopeMetrics) == 0 {
+		return nil
+	}
+
+	for _, scope := range all.ScopeMetrics {
+		for _, one := range scope.Metrics {
+			if hasTooManyAttributes(one.Data) {
+				report("losing attributes of the metric %q, because it has too many different attributes", one.Name)
+			}
+		}
+	}
+
+	isLast := m.stops.Load()
+	err := m.Exporter.Export(ctx, &metricdata.ResourceMetrics{Resource: m.program, ScopeMetrics: all.ScopeMetrics})
+
+	switch {
+	case err == nil:
+	case isLast:
+		m.reportLoss(err)
+	case !m.stops.Load():
+		report("sending the metrics to %q: %q. The next call sends their sums again", m.url, causeOf(err, m.timeLimit))
+	}
+
+	return nil
+}
+
+func (m *metricsToCollector) reportLoss(err error) {
+	cause := causeOf(err, m.timeLimit)
+	if errors.Is(err, context.DeadlineExceeded) && m.timeLimit > longestStopOfTheMetrics {
+		cause = fmt.Sprintf("a program that stops waits at most %s for its last metrics", longestStopOfTheMetrics)
+	}
+
+	m.loss.Do(func() {
+		report("losing the last metrics, because the program stops and sending them to %q failed: %q", m.url, cause)
+	})
+}
+
+func (s *spansToCollector) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
+	err := s.SpanExporter.ExportSpans(ctx, spans)
+
+	s.reports.Lock()
+	defer s.reports.Unlock()
+
+	wasReported := s.waiting.Add(-int64(len(spans))) < 0
+	s.reportRefused()
+
+	if err != nil && !wasReported {
+		report("losing spans, because sending %d spans to %q failed: %q", len(spans), s.url, causeOf(err, s.timeLimit))
+	}
+
+	return nil
+}
+
+func (s *spansToCollector) reportWaiting(cause error) {
+	s.reports.Lock()
+	defer s.reports.Unlock()
+
+	s.reportRefused()
+
+	if lost := s.waiting.Swap(0); lost > 0 {
+		report("losing %d spans, because the program stops before %q took them: %q", lost, s.url, causeOf(cause, s.timeLimit))
+	}
+}
+
+func (s *spansToCollector) reportRefused() {
+	if refused := s.refused.Swap(0); refused > 0 {
+		report("losing %d spans, because %d spans already waited for %q", refused, spansThatMayWait, s.url)
+	}
+}
+
+func (o onlySuccess) RoundTrip(request *http.Request) (*http.Response, error) {
+	answer, err := o.RoundTripper.RoundTrip(request)
+	if err != nil {
+		return nil, err
+	}
+
+	if answer.StatusCode < http.StatusOK || answer.StatusCode >= http.StatusMultipleChoices {
+		_ = answer.Body.Close()
+
+		return nil, fmt.Errorf("the collector answered with the status %d", answer.StatusCode)
+	}
+
+	return answer, nil
+}
+
+func hasTooManyAttributes(data metricdata.Aggregation) bool {
+	const lost = attribute.Key("otel.metric.overflow")
+
+	switch values := data.(type) {
+	case metricdata.Histogram[float64]:
+		return slices.ContainsFunc(values.DataPoints, func(point metricdata.HistogramDataPoint[float64]) bool { return point.Attributes.HasValue(lost) })
+	case metricdata.Sum[float64]:
+		return slices.ContainsFunc(values.DataPoints, func(point metricdata.DataPoint[float64]) bool { return point.Attributes.HasValue(lost) })
+	default:
+		return false
+	}
+}
+
+func keyValuesOf(attributes observabilitytypes.Attributes) []attribute.KeyValue {
+	all := make([]attribute.KeyValue, 0, len(attributes))
+
+	for name, value := range attributes {
+		switch value := value.(type) {
+		case observabilitytypes.Integer:
+			all = append(all, attribute.Int64(name, int64(value)))
+		case observabilitytypes.Text:
+			all = append(all, attribute.String(name, strings.ToValidUTF8(string(value), "\uFFFD")))
+		}
+	}
+
+	return all
+}
+
+func causeOf(err error, timeLimit time.Duration) string {
+	if err == nil || errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Sprintf("no answer came within the timeLimit of %s", timeLimit)
+	}
+
+	if call, isCall := errors.AsType[*url.Error](err); isCall {
+		return call.Err.Error()
+	}
+
+	return err.Error()
+}
+
+func reportUnlessTheProgramStops(err error) {
+	if !errors.Is(err, context.Canceled) {
+		report("preparing the metrics and spans for the collector: %q", err)
+	}
+}
+
+func report(format string, values ...any) {
+	_, _ = fmt.Fprintf(os.Stderr, format+"\n", values...)
+}

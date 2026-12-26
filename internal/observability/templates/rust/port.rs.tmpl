@@ -18,4 +18,5 @@ pub enum ObservabilityError {
 pub trait Observability: Send + Sync {
     fn measure(&self, measurement: &Measurement) -> Result<(), ObservabilityError>;
     fn trace(&self, span: &Span) -> Result<(), ObservabilityError>;
+    fn close(&self) -> Result<(), ObservabilityError>;
 }
