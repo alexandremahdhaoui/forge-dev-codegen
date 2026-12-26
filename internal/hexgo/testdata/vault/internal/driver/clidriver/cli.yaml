@@ -50,4 +50,4 @@ commands:
     print: "{text} with {number}"
     mcp:
       enabled: true
-      readOnly: true
+      readOnly: false

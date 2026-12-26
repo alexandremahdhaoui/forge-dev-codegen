@@ -45,6 +45,8 @@ type controllerView struct {
 	RunTypes   string
 	InputTypes string
 	HasStores  bool
+
+	ReadOnlyPorts []readOnlyPort
 }
 
 type portView struct {
@@ -60,6 +62,25 @@ type methodView struct {
 	Input   string
 	Changes string
 	Answer  string
+
+	IsReadOnly bool
+}
+
+func (v controllerView) HasReadOnlyMethods() bool {
+	return len(v.Ports) > 0 && slices.ContainsFunc(v.Methods, func(m methodView) bool { return m.IsReadOnly })
+}
+
+func (v controllerView) HasPreview() bool { return v.HasStores && v.Changes }
+
+func (m methodView) Transaction() string {
+	switch {
+	case m.IsReadOnly:
+		return "Run(storeadapter.NewReadOnlyTransaction(), "
+	case m.Changes != "":
+		return "Run(c.begin(), "
+	default:
+		return "InTransaction("
+	}
 }
 
 func controllerPackage(name string) string { return goname.Word(name) + "controller" }
@@ -69,6 +90,10 @@ func controllerPlace(name string) string { return "internal/controller/" + contr
 func (m methodView) Signature() string { return m.signature("ctx context.Context") }
 
 func (m methodView) SignatureWithPorts() string {
+	if m.IsReadOnly {
+		return m.signature("ctx context.Context", "ports ReadOnlyPorts")
+	}
+
 	return m.signature("ctx context.Context", "ports Ports")
 }
 
@@ -125,6 +150,12 @@ func (w *writer) addControllers() error {
 			return err
 		}
 
+		if view.HasReadOnlyMethods() {
+			if err := w.addReadOnlyPorts(view.ReadOnlyPorts); err != nil {
+				return err
+			}
+		}
+
 		if !view.Changes {
 			continue
 		}
@@ -147,6 +178,7 @@ func (w *writer) viewOfController(c controllers.Controller) (controllerView, err
 	view := controllerView{
 		Header: header, Name: c.Name, Package: controllerPackage(c.Name),
 		Controls: w.packageOf(changesPlace), Run: w.packageOf(runPlace), RunTypes: w.packageOf(runTypes),
+		ReadOnlyPorts: w.readOnlyPortsOf(c),
 	}
 
 	use := w.functions.Command(c.Name)
@@ -158,7 +190,7 @@ func (w *writer) viewOfController(c controllers.Controller) (controllerView, err
 	}
 
 	for _, port := range c.Ports {
-		if use.Reads && port == "Reads" {
+		if use.Reads && port == "Reads" || port == "ReadOnly" {
 			return view, fmt.Errorf("port %s: the name has another meaning in the generated struct, choose another name", port)
 		}
 
@@ -172,7 +204,7 @@ func (w *writer) viewOfController(c controllers.Controller) (controllerView, err
 	}
 
 	for _, m := range c.Methods {
-		method := methodView{Name: goname.Exported(m.Name)}
+		method := methodView{Name: goname.Exported(m.Name), IsReadOnly: w.isReadOnly(c.Name, m.Name)}
 
 		if m.Subject {
 			method.Subject = w.typesPackage() + "." + controllers.SubjectType

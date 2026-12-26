@@ -88,6 +88,7 @@ type mainController struct {
 	Reads    bool
 
 	NeedsSettings bool
+	IsPreview     bool
 	SettingsVar   string
 }
 
@@ -225,6 +226,7 @@ func (w *writer) commandOf(planned hexrust.ProgramCommand, tool cellmanifest.Too
 
 	c.Controller = w.mainControllerOf(controller, tool, imports)
 	c.Controller.NeedsSettings = c.Controller.Reads || c.Changes != ""
+	c.Controller.IsPreview = c.IsPreview && slices.ContainsFunc(controller.Ports, w.isStore)
 	w.importRunsOf(c.Controller, imports)
 
 	c.ReadsConfig = len(c.Input)+len(c.Secrets)+len(c.Ports) > 0 || c.Controller.NeedsSettings || w.spec.Changes()

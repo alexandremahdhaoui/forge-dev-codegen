@@ -33,10 +33,5 @@ func NewFixed(ctx context.Context, config FixedConfig) (Clock, error) {
 }
 
 func (port *portOfFixed) Now(ctx context.Context) (string, error) {
-	answer, err := fixedNow(ctx, port.adapter)
-	if err != nil {
-		return answer, fmt.Errorf("calling now of Clock: %w", err)
-	}
-
-	return answer, nil
+	return fixedNow(ctx, port.adapter)
 }
