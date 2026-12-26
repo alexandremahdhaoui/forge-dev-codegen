@@ -119,7 +119,7 @@ ports.StayStore.Put undefined (type storeadapter.StayStoreReadOnly has no field 
 |---|---|
 | store | `Get`, `GetBy...` and `Page...` |
 | feed of a store | `Subscribe` |
-| `ports.Reads` | each function, except the functions of `gitFetch`, `callEngineTool` and `readProgramOutput` |
+| `ports.Reads` | each function, except the functions of `callEngineTool` and `readProgramOutput` |
 | `runConcreteFunctions` and `callTool` | none |
 | each other port with a kind, such as `readClock` | each function |
 
