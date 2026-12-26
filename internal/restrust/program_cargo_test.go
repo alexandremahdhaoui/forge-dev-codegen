@@ -37,5 +37,17 @@ func TestTheProgramAnswersOverHTTPAsItsDocumentsSay(t *testing.T) {
 		t.Errorf("the server never prints the cause %s of the status 503\n%s", cause, printed)
 	}
 
+	printed := programtest.MustCargo(t, root, target, "test", "--test", "notes", "a_call_to_a_silent_server", "--", "--nocapture")
+	for _, operation := range []string{"findNote", "writeNote", "watchNotes"} {
+		line := "calling " + operation + ": no answer came within the timeLimit of 500ms\n"
+		if strings.Count(printed, line) != 1 {
+			t.Errorf("the client does not print exactly one line %q\n%s", line, printed)
+		}
+	}
+
+	if strings.Contains(printed, "secret text") || strings.Contains(printed, "ticket-of-bob") {
+		t.Errorf("the client prints the content of a request\n%s", printed)
+	}
+
 	programtest.CheckLayers(t, root)
 }

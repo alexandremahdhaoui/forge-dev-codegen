@@ -112,11 +112,11 @@ layout:
 		want           []string
 	}{
 		"unknown keys": {"binary: social\nport: a\nports:\n  ChatStore:\n    default: chat_sqlite\n    adapters: a\n", cells, []string{
-			`wiring:2: unknown key "port", the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors and an entry of ports have the key default, and an entry of drivers has the key enabled`,
-			`wiring:6: unknown key "adapters", the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors and an entry of ports have the key default, and an entry of drivers has the key enabled`,
+			`wiring:2: unknown key "port", the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors has the key default, an entry of ports has the keys default and timeLimit, and an entry of drivers has the key enabled`,
+			`wiring:6: unknown key "adapters", the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors has the key default, an entry of ports has the keys default and timeLimit, and an entry of drivers has the key enabled`,
 		}},
 		"values of another type and an unknown key": {"binary: 5\ndrivers:\n  lines:\n    enabled: yess\n  spare: a\n  tray:\n    enable: true\nports:\n  - a\n", cells, []string{
-			`wiring:7: unknown key "enable", the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors and an entry of ports have the key default, and an entry of drivers has the key enabled`,
+			`wiring:7: unknown key "enable", the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors has the key default, an entry of ports has the keys default and timeLimit, and an entry of drivers has the key enabled`,
 			`wiring:1: key "binary" holds a number, it takes a text, so put it in quotes`,
 			`wiring:4: key "drivers.lines.enabled" holds a text, it takes true or false`,
 			`wiring:5: key "drivers.spare" holds a text, it takes a map`,
@@ -130,7 +130,7 @@ layout:
 		}},
 		"a binary and a default": {"binary: \"\"\nports:\n  ChatStore: {}\n", cells, []string{
 			`wiring:1: binary is empty, it names the binary main lands in`,
-			`wiring:3: port "ChatStore" names no default, a wiring entry exists to pick which adapter main builds`,
+			`wiring:3: port "ChatStore" is empty, write default to choose one of several adapters, or timeLimit such as 5s for a client of another server`,
 		}},
 		"a misspelled driver": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  web:\n    enabled: true\n", cells, []string{
 			`wiring:5: wiring driver "web": no cell manifest provides a driver with that name, the cells provide lines, spare`,
@@ -138,10 +138,23 @@ layout:
 		"a missing driver": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n", cells, []string{
 			`wiring:2: wiring the drivers: cell "lines" provides driver "spare" and the wiring never names it`,
 		}},
-		"two ports": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  ChatStore:\n    default: postgres\n  IdentityClient:\n    default: identity_client\n", cells, []string{
+		"two ports": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  ChatStore:\n    default: postgres\n  Clock:\n    default: clock_system\n", cells, []string{
 			`wiring:9: wiring port "ChatStore": the default is "postgres", which no cell provides, the cells provide chat_memory, chat_sqlite`,
-			`wiring:10: wiring port "IdentityClient": identity_client is its only adapter, so the entry chooses nothing, remove the entry`,
+			`wiring:10: wiring port "Clock": clock_system is its only adapter, so the entry chooses nothing, remove the entry`,
+			`wiring:7: port "IdentityClient" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.IdentityClient`,
 			`wiring:7: wiring the ports: controller "AuthenticationController" consumes port "TicketVerifier", the cells provide ticket_verifier_client, ticket_verifier_secret for it and the wiring names no choice`,
+		}},
+		"clients without a time limit": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  ChatStore:\n    default: chat_sqlite\n    timeLimit: 5s\n  IdentityClient:\n    default: identity_client\n  TicketVerifier:\n    default: ticket_verifier_client\n", cells, []string{
+			`wiring:10: port "ChatStore" waits for no other server, so timeLimit limits nothing, remove timeLimit`,
+			`wiring:11: port "IdentityClient" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.IdentityClient`,
+		}},
+		"a wiring without ports": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\n", cells, []string{
+			`wiring:1: wiring the ports: controller "FriendController" consumes port "ChatStore", the cells provide chat_memory, chat_sqlite for it and the wiring names no choice`,
+			`wiring:1: port "IdentityClient" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.IdentityClient`,
+			`wiring:1: wiring the ports: controller "AuthenticationController" consumes port "TicketVerifier", the cells provide ticket_verifier_client, ticket_verifier_secret for it and the wiring names no choice`,
+		}},
+		"a time limit of zero": {"binary: social\nports:\n  IdentityClient:\n    timeLimit: 0s\n", cells, []string{
+			`wiring:4: port "IdentityClient": timeLimit is "0s", write a time of at least 1ms such as 5s or 500ms`,
 		}},
 		"the cells": {"binary: social\n", "layout:\n  cells:\n    - driver/lines\n    - controller/a\n    - driver/lines\n    - driver/web\n", []string{
 			`config:4: mounting cell "controller/a": a cell is a directory of src/driver or src/adapter, such as driver/rest or adapter/identity_client`,

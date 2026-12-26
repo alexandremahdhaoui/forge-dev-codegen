@@ -17,7 +17,9 @@ package hexgo_test
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -57,7 +59,7 @@ func TestTheDemoDeskChangesFilesOnlyAfterAYes(t *testing.T) {
 		{words: "write a --pin=short", stderr: "desk: loading the configuration: resolving pin: the secret is shorter than", code: 1},
 		{words: "show a", stderr: "desk: no note has the title \"a\"\n", code: 1},
 		{words: "preview" + strings.TrimPrefix(write, "write"), stdout: created},
-		{words: write, input: "n\n", stdout: created + "Perform these changes? [y/N] ", stderr: "desk: Canceled, nothing was changed\n", code: 1},
+		{words: write, input: "n\n", stdout: created + "Perform these changes? [y/N] ", stderr: "desk: Canceled, none of these changes were made\n", code: 1},
 		{words: write, stdout: created + "Perform these changes? [y/N] ", stderr: "desk: Canceled, the question got no answer. Use --force to apply the changes without a question\n", code: 1},
 		{words: "show a", stderr: "desk: no note has the title \"a\"\n", code: 1},
 		{words: write, input: "y\n", stdout: created + "Perform these changes? [y/N] Done\n"},
@@ -121,11 +123,44 @@ func TestTheDemoDeskChangesFilesOnlyAfterAYes(t *testing.T) {
 	}
 }
 
-func TestAnInterruptBeforeTheAnswerChangesNothing(t *testing.T) {
+func TestAnInterruptBeforeTheAnswerMakesNoneOfTheChanges(t *testing.T) {
 	t.Parallel()
 
 	_, bin := buildProgram(t, desk)
-	home := t.TempDir()
+
+	const notMade = "desk: Interrupted, none of these changes were made\n"
+
+	t.Run("without a stopped command", func(t *testing.T) {
+		interruptAtTheQuestion(t, bin, t.TempDir(), notMade)
+	})
+
+	t.Run("after the changes of a stopped command were undone", func(t *testing.T) {
+		home := t.TempDir()
+		stopAfterWritingANote(t, home)
+		interruptAtTheQuestion(t, bin, home, "The last command stopped before its end. Undone changes: 1. Completed changes: 0.\n"+notMade)
+	})
+}
+
+func stopAfterWritingANote(t *testing.T, home string) {
+	t.Helper()
+
+	notes, state := filepath.Join(home, "notes"), filepath.Join(home, ".local", "state", "desk")
+	log := fmt.Sprintf(`{"version":1,"run":"desk-1","directories":[{"root":%q,"name":"notes"}],"files":[{"place":{"root":%q,"name":"first.txt"},"old":"","new":"0600 %x"}]}`,
+		home, notes, sha256.Sum256([]byte("first")))
+
+	for path, content := range map[string]string{filepath.Join(notes, "first.txt"): "first", filepath.Join(state, "run.swap"): log} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func interruptAtTheQuestion(t *testing.T, bin, home, want string) {
+	t.Helper()
 
 	command := exec.Command(bin, "write", "a", "--text=hello", "--pin="+secretPin)
 	command.Dir = home
@@ -161,12 +196,48 @@ func TestAnInterruptBeforeTheAnswerChangesNothing(t *testing.T) {
 
 	_ = command.Wait()
 
-	if code := command.ProcessState.ExitCode(); code != 1 || stderr.String() != "desk: Interrupted, nothing was changed\n" {
-		t.Errorf("the program ends with %d and prints %q", code, stderr.String())
+	if code := command.ProcessState.ExitCode(); code != 1 || stderr.String() != want {
+		t.Errorf("the program ends with %d and prints %q, want %q", code, stderr.String(), want)
 	}
 
 	if _, err := os.Stat(filepath.Join(home, "notes")); !os.IsNotExist(err) {
 		t.Errorf("the directory of the notes exists after an interrupt: %v", err)
+	}
+}
+
+func TestAnErrorDuringTheChangesUndoesAllChangesAndTheMessageSaysSo(t *testing.T) {
+	t.Parallel()
+
+	_, bin := buildProgram(t, desk)
+	home := t.TempDir()
+	directoryThatRefusesNewFiles := filepath.Join(home, "notes")
+
+	if err := os.Mkdir(directoryThatRefusesNewFiles, 0o555); err != nil {
+		t.Fatal(err)
+	}
+
+	stdout, stderr, code := play(t, bin, home, "", "write", "a", "--force", "--text=hello", "--pin="+secretPin)
+	if code != 1 || !strings.HasPrefix(stderr, "desk: Stopped: all changes were undone: ") || strings.Contains(stdout, "Done") {
+		t.Errorf("the program ends with %d and prints\n%s\n%s", code, stdout, stderr)
+	}
+
+	left, err := os.ReadDir(filepath.Join(home, ".local", "state", "desk"))
+	if err != nil || len(left) != 1 || left[0].Name() != "lock" {
+		t.Errorf("the state directory contains %v after all changes were undone: %v", left, err)
+	}
+}
+
+func TestANameThatIsTooLongIsRefusedBeforeTheQuestion(t *testing.T) {
+	t.Parallel()
+
+	_, bin := buildProgram(t, desk)
+	home := t.TempDir()
+
+	for _, length := range []int{250, 300} {
+		stdout, stderr, code := play(t, bin, home, "", "write", strings.Repeat("a", length), "--text=hello", "--pin="+secretPin)
+		if code != 1 || stdout != "" || !strings.HasPrefix(stderr, "desk: Nothing changed: ") || !strings.HasSuffix(stderr, " is too long, expected at most 229 bytes\n") {
+			t.Errorf("the name with %d letters ends with %d and prints\n%s\n%s", length, code, stdout, stderr)
+		}
 	}
 }
 
@@ -180,8 +251,8 @@ func TestAToolThatChangesFilesWritesAtOnceAndAnswersItsListOfChanges(t *testing.
 	const created = `{"changes":["create the directory HOME/notes","create HOME/notes/a.txt\n  + written: ` + fixedTime +
 		`\n  + mood: calm\n  + importance: 1\n  + remind: 90000\n  + pin: hidden\n  + tags: \n  + hello"],"warnings":[]}`
 
-	const notComplete = "The run is not complete: the files are written and start false -n notes/a.txt, with the variables DESK_NOTE failed, " +
-		"start the command again: false ended with exit status: 1\nThe run stopped inside of this list of changes:\nstart false -n notes/a.txt, with the variables DESK_NOTE"
+	const notComplete = "The command stopped before its end: the files are written and start false -n notes/a.txt, with the variables DESK_NOTE failed, " +
+		"start the command again: false ended with exit status: 1\nThe command stopped during these changes:\nstart false -n notes/a.txt, with the variables DESK_NOTE"
 
 	withPin, withoutPin := connect(t, bin, home, []string{"DESK_PIN=" + secretPin, "DESK_CLOCK=clock_fixed"}), connect(t, bin, home, nil)
 	withAWrongEditor := connect(t, bin, home, []string{"DESK_EDITOR_PROGRAM=false"})
