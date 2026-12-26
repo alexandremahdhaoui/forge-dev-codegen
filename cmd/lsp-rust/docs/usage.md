@@ -117,7 +117,11 @@ controllers:
 
 The field `severity` is optional. The type of the field is an enum with some or
 all of the words `error`, `warning` and `info`. Without the field `severity`,
-every message is an error.
+every message is an error. The generator refuses a field of such an enum with
+another name, for example `severty`.
+
+The type can have more fields for other parts of the program, for example a
+field that a command prints. The editor does not show them.
 
 A method with `subject: true`, a method with `changes: true` and a method with
 `stream` are refused.
