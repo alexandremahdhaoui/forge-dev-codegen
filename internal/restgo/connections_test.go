@@ -49,7 +49,10 @@ func dial(t *testing.T, address string) *net.TCPConn {
 func completeAnswersAfterTheEndOfTheRequest(t *testing.T, p *program) string {
 	t.Helper()
 
-	const clients = 3
+	const (
+		clients            = 3
+		longestLargeAnswer = 5 * time.Minute
+	)
 
 	for _, letter := range strings.Split("abcdefghij", "") {
 		send(t, p.notes, request("POST", "/notes", `{"links":{},"text":"`+strings.Repeat(letter, 1_000_000)+`","tone":"calm"}`))
@@ -59,6 +62,10 @@ func completeAnswersAfterTheEndOfTheRequest(t *testing.T, p *program) string {
 
 	for range clients {
 		client := dial(t, p.notes)
+		if err := client.SetDeadline(time.Now().Add(longestLargeAnswer)); err != nil {
+			t.Fatal(err)
+		}
+
 		if _, err := io.WriteString(client, list); err != nil {
 			t.Fatal(err)
 		}
@@ -69,10 +76,17 @@ func completeAnswersAfterTheEndOfTheRequest(t *testing.T, p *program) string {
 
 		time.Sleep(200 * time.Millisecond)
 
-		if response, err := http.ReadResponse(bufio.NewReader(client), nil); err == nil {
-			if size, err := io.Copy(io.Discard, response.Body); err == nil && size > 20_000_000 {
-				complete++
-			}
+		size := int64(0)
+
+		response, err := http.ReadResponse(bufio.NewReader(client), nil)
+		if err == nil {
+			size, err = io.Copy(io.Discard, response.Body)
+		}
+
+		if err == nil && size > 20_000_000 {
+			complete++
+		} else {
+			t.Logf("%s: an answer ends after %d bytes with the error %v", p.language, size, err)
 		}
 
 		_ = client.Close()

@@ -19,7 +19,7 @@ use stores::controller::{
 use stores::port::guest_store::GuestStore;
 use stores::port::stay_store::StayStore;
 use stores::port::stay_subscribe::{StaySubscribe, StaySubscribeError};
-use stores::port::transaction::{Transaction, TransactionError, Transactional};
+use stores::port::transaction::{Busy, Transaction, TransactionError, Transactional};
 use stores::adapter::profile_sqlite::{ProfileSqliteStore, ProfileSqliteStoreConfig};
 use stores::port::profile_store::ProfileStore;
 use stores::types::booking::Booking;
@@ -184,6 +184,23 @@ fn same_stay_of(guest: usize) -> Stay {
     }
 }
 
+fn is_locked(error: &(dyn std::error::Error + 'static)) -> bool {
+    error.is::<Busy>() || error.source().is_some_and(is_locked)
+}
+
+fn put_again_while_locked(stays: &dyn StayStore, stay: &Stay) {
+    const TRIES: usize = 20;
+
+    for _ in 1..TRIES {
+        match stays.put(stay.clone()) {
+            Err(error) if is_locked(&error) => {}
+            answer => return answer.unwrap(),
+        }
+    }
+
+    stays.put(stay.clone()).unwrap();
+}
+
 #[test]
 fn the_last_event_is_the_saved_row_when_many_methods_write_the_row_at_once() {
     const WRITERS: usize = 8;
@@ -195,7 +212,7 @@ fn the_last_event_is_the_saved_row_when_many_methods_write_the_row_at_once() {
             std::thread::scope(|scope| {
                 for writer in 0..WRITERS {
                     let stays = &hotel.stays;
-                    scope.spawn(move || stays.put(same_stay_of(writer)).unwrap());
+                    scope.spawn(move || put_again_while_locked(&**stays, &same_stay_of(writer)));
                 }
             });
 

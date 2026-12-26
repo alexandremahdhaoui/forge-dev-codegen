@@ -220,6 +220,20 @@ func TestAMethodThatSucceedsSavesBothRowsAndThenSendsItsEvent(t *testing.T) {
 	})
 }
 
+func putAgainWhileLocked(ctx context.Context, stays storeadapter.TransactionalStayStore, stay storestypes.Stay) error {
+	const (
+		tries  = 20
+		locked = `putting stay "stay": starting the transaction: database is locked`
+	)
+
+	err := stays.Put(ctx, stay)
+	for try := 1; try < tries && err != nil && err.Error() == locked; try++ {
+		err = stays.Put(ctx, stay)
+	}
+
+	return err
+}
+
 func TestTheLastEventIsTheSavedRowWhenManyMethodsWriteTheRowAtOnce(t *testing.T) {
 	const writers = 8
 
@@ -231,7 +245,7 @@ func TestTheLastEventIsTheSavedRowWhenManyMethodsWriteTheRowAtOnce(t *testing.T)
 
 			for writer := range writers {
 				running.Go(func() {
-					if err := hotel.stays.Put(t.Context(), storestypes.Stay{Id: "stay", GuestId: strconv.Itoa(writer), Room: "101"}); err != nil {
+					if err := putAgainWhileLocked(t.Context(), hotel.stays, storestypes.Stay{Id: "stay", GuestId: strconv.Itoa(writer), Room: "101"}); err != nil {
 						t.Error(err)
 					}
 				})
