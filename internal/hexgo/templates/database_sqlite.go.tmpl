@@ -136,25 +136,35 @@ func (d *SqliteDatabase) Create(ctx context.Context, schema string) error {
 
 func (d *SqliteDatabase) run(ctx context.Context, open *Transaction, work func(ctx context.Context, transaction *Transaction, changes *sqliteChanges) error) error {
 	ctx = context.WithoutCancel(ctx)
-	begin := func() (*sqliteChanges, error) { return d.begin(ctx) }
+	begin := func(onlyReads bool) (*sqliteChanges, error) { return d.begin(ctx, onlyReads) }
 
 	return within(open, d, begin, func(transaction *Transaction, changes *sqliteChanges) error {
 		return changes.separately(ctx, func() error { return work(ctx, transaction, changes) })
 	})
 }
 
-func (d *SqliteDatabase) begin(ctx context.Context) (*sqliteChanges, error) {
+func (d *SqliteDatabase) begin(ctx context.Context, onlyReads bool) (*sqliteChanges, error) {
 	connection, err := d.connect(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	transaction, err := connection.BeginTx(ctx, nil)
+	transaction, err := connection.BeginTx(ctx, &sql.TxOptions{ReadOnly: onlyReads})
 	if err != nil {
 		return nil, errors.Join(causeOf(err), connection.Close())
 	}
 
-	return &sqliteChanges{connection: connection, Tx: transaction}, nil
+	changes := &sqliteChanges{connection: connection, Tx: transaction}
+
+	if onlyReads {
+		if _, err := transaction.ExecContext(ctx, "SELECT 1 FROM sqlite_schema"); err != nil {
+			changes.end()
+
+			return nil, causeOf(err)
+		}
+	}
+
+	return changes, nil
 }
 
 func causeOf(err error) error {

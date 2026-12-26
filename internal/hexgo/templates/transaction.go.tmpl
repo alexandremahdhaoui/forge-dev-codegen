@@ -37,18 +37,29 @@ type openPart struct {
 }
 
 type Transaction struct {
-	mutex  sync.Mutex
-	parts  []openPart
-	events []func() error
-	isOver bool
+	mutex     sync.Mutex
+	parts     []openPart
+	events    []func() error
+	onlyReads bool
+	isPreview bool
+	isOver    bool
 }
 
+func NewTransaction() *Transaction { return &Transaction{} }
+
+func NewReadOnlyTransaction() *Transaction { return &Transaction{onlyReads: true} }
+
+func NewPreview() *Transaction { return &Transaction{isPreview: true} }
+
 func InTransaction[T any](work func(transaction *Transaction) (T, error)) (T, error) {
-	transaction := &Transaction{}
+	return Run(NewTransaction(), work)
+}
+
+func Run[T any](transaction *Transaction, work func(transaction *Transaction) (T, error)) (T, error) {
 	defer transaction.end()
 
 	answer, err := work(transaction)
-	if err != nil {
+	if err != nil || transaction.isPreview {
 		return answer, err
 	}
 
@@ -118,7 +129,7 @@ func (t *Transaction) commitParts() error {
 	return nil
 }
 
-func within[P part](open *Transaction, database any, begin func() (P, error), work func(transaction *Transaction, changes P) error) error {
+func within[P part](open *Transaction, database any, begin func(onlyReads bool) (P, error), work func(transaction *Transaction, changes P) error) error {
 	if open == nil {
 		_, err := InTransaction(func(own *Transaction) (struct{}, error) { return struct{}{}, within(own, database, begin, work) })
 
@@ -138,7 +149,7 @@ func within[P part](open *Transaction, database any, begin func() (P, error), wo
 		}
 	}
 
-	changes, err := begin()
+	changes, err := begin(open.onlyReads)
 	if err != nil {
 		return fmt.Errorf("starting the transaction: %w", err)
 	}
