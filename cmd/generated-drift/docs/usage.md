@@ -21,13 +21,13 @@ test:
 
 The engine runs the forge that stands first on your PATH, whatever its version is. This forge writes the files of your repository in every other build, so the engine must ask the same forge.
 
-The version of forge in go.mod of this repository has no influence on the rebuild. The repositories of one release get their tags together, so go.mod can only name the forge of the release before. The engine reads forge.yaml with this older library and starts the newer program.
+The version of forge in go.mod of this repository has no influence on the rebuild. The repositories of one release get their tags together, so go.mod can only name the forge of the release before. The engine reads only the key `artifactStorePath` of forge.yaml and leaves every other key to the forge program, so a new key of a newer forge does not stop the engine.
 
-A failing report names the forge with its path and its version. Compare this version with the output of `forge version` when the report names files that you did not expect. Two forge programs on one machine can write different files.
+The log of every run and a failing report name the forge with its path and its version. Compare this version with the output of `forge version` when the report names files that you did not expect. Two forge programs on one machine can write different files.
 
 The engine fails when the PATH holds no forge. It never downloads one, because a downloaded forge could be another one than yours.
 
-An engine that go built inside a Go workspace with a checkout of forge runs `go run github.com/alexandremahdhaoui/forge/cmd/forge` instead. The repository under test must then sit in the same Go workspace.
+An engine that go built inside a Go workspace with a checkout of forge runs `go run github.com/alexandremahdhaoui/forge/cmd/forge` instead. The repository under test must then sit in the same Go workspace. The same happens with `FORGE_RUN_LOCAL_ENABLED=true` in a Go workspace that contains forge.
 
 The engine asks forge for its version in an empty directory and hides `GIT_DIR` and `GIT_WORK_TREE`. A forge that was built without a version answers `dev` there. Inside a repository the same forge would answer the last tag of this repository.
 

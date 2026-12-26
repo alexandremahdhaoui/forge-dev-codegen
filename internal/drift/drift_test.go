@@ -410,6 +410,16 @@ func TestCheckNamesTheForgeItRanWhenTheBuildFails(t *testing.T) {
 	}
 }
 
+func TestCheckLeavesAKeyOfForgeYamlThatOnlyANewerForgeKnowsToThisForge(t *testing.T) {
+	root := repoWithStubbedWorkspaceForge(t, "exit 0")
+
+	write(t, filepath.Join(root, "forge.yaml"), forgeYAML+"brandNew: true\n")
+
+	if findings := checkOK(t, root); len(findings) != 0 {
+		t.Fatalf("expected no finding, got %v", findings)
+	}
+}
+
 func TestCheckRefusesAForgeYamlThatNamesNoArtifactStorePath(t *testing.T) {
 	root := repoWithStubbedWorkspaceForge(t, "exit 0")
 
