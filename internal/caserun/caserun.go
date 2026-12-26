@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/livecall"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 )
 
@@ -35,6 +36,7 @@ const baseOfAMode = 8
 type Options struct {
 	RootDir     string
 	Cases       string
+	Unsaved     []byte
 	Binary      string
 	StepLimit   string
 	RepeatPause string
@@ -77,14 +79,16 @@ func Read(o Options) (Stage, error) {
 
 	path := inside(o.RootDir, o.Cases)
 
-	doc, err := os.ReadFile(path)
-	if err != nil {
-		return Stage{}, fmt.Errorf("reading the cases: %w", err)
+	doc := o.Unsaved
+	if doc == nil {
+		if doc, err = os.ReadFile(path); err != nil {
+			return Stage{}, fmt.Errorf("reading the cases: %w", err)
+		}
 	}
 
 	tool, err := vectorcase.ToolOfAStage(filepath.Dir(filepath.Dir(path)))
 	if err != nil {
-		return Stage{}, err
+		return Stage{}, refusal.InAnotherFile(err)
 	}
 
 	cases, err := o.Defaults.Read(doc, tool)
