@@ -991,7 +991,8 @@ when a connected server is unreachable for about one minute.
 requests. It is the largest number of requests that the driver works on at the same
 time, and the driver answers 503 to the others. The guide of rest-rust describes
 which requests count. A driver for UDP and a driver of your own have no
-`openRequests`.
+`openRequests`, so they have no `limits` either. The generator refuses `limits`
+without a value.
 
 `envPrefix` is optional and starts the name of each environment variable of the
 program. Without the key, `binary` in capital letters starts each name. Two
@@ -1196,8 +1197,9 @@ of tui-rust restores the terminal. Main drops every other driver at its next awa
 A driver written by hand gets the same message with `drains: true` in its cell
 manifest and a function `stop_with`. The process ends at most 5 seconds after the signal, also
 when a controller still works. Main then logs one line for each HTTP or gRPC request
-and for each event stream that still runs. The line contains the operation and the
-limit of 5 seconds. A server that fails while the program stops gives
+and for each event stream that still runs. An HTTP request runs until its complete
+answer is sent, so a client that reads a large answer slowly also gives a line. The
+line contains the operation and the limit of 5 seconds. A server that fails while the program stops gives
 exit code 1.
 
 Main needs the public crate `anyhow`. Main needs the crate `tokio` when the wiring

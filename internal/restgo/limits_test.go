@@ -78,15 +78,37 @@ func requestOfALogin() string {
 	return request("POST", "/tokens", `{"token":"`+token+`"}`)
 }
 
+func readSlowly(t *testing.T, p *program) func() {
+	t.Helper()
+
+	for _, letter := range strings.Split("abcdefghij", "") {
+		send(t, p.notes, request("POST", "/notes", `{"links":{},"text":"`+strings.Repeat(letter, 1_000_000)+`","tone":"calm"}`))
+	}
+
+	reader := dial(t, p.notes)
+	if _, err := io.WriteString(reader, request("GET", "/authors/guest/notes", "")); err != nil {
+		t.Fatal(err)
+	}
+
+	start := make([]byte, len("HTTP/1.1 200"))
+	if _, err := io.ReadFull(reader, start); err != nil || string(start) != "HTTP/1.1 200" {
+		t.Fatalf("%s starts a large answer with %q and the error %v", p.language, start, err)
+	}
+
+	return func() { _ = reader.Close() }
+}
+
 func linesOfAStop(t *testing.T, p *program) string {
 	t.Helper()
 
-	startWithABlockedLogin(t, p)
+	startWithABlockedLogin(t, p, "--google-verifier-jwks-time-limit=10m")
 
 	tooLong := request("PUT", player, bodyWith(longestBody+1))
 	if answer := send(t, p.players, tooLong); !strings.HasPrefix(answer, "413 ") {
 		t.Errorf("%s answers a text that is too long with %s", p.language, shorten(answer))
 	}
+
+	defer readSlowly(t, p)()
 
 	events := eventsOf(t, p.notes)
 	defer func() { _ = events.Body.Close() }()
@@ -122,6 +144,7 @@ func compareTheLogOfAStop(t *testing.T, inGo, inRust *program) {
 
 	const want = "ending checkToken: it still runs 5s after the stop signal\n" +
 		"ending echoSlip: it still runs 5s after the stop signal\n" +
+		"ending listNotes: it still runs 5s after the stop signal\n" +
 		"ending watchNotes: it still runs 5s after the stop signal\n" +
 		"refusing putPlayer: the text is longer than the limit of 2097152 bytes\n"
 

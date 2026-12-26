@@ -31,6 +31,8 @@ use axum::serve::{IncomingStream, Listener};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 
+use super::RunningRequest;
+
 const MOST_UNREAD_BYTES: usize = 262_144;
 
 const LONGEST_WAIT_FOR_UNREAD_BYTES: std::time::Duration = std::time::Duration::from_millis(500);
@@ -41,12 +43,16 @@ pub type OfTheRequest = Option<Extension<ConnectInfo<Connection>>>;
 struct Methods {
     running: usize,
     reader: Option<Waker>,
+    unsent: Vec<Arc<RunningRequest>>,
 }
 
 #[derive(Clone, Default)]
 pub struct Connection(Arc<Mutex<Methods>>);
 
-pub struct RunningMethod(Connection);
+pub struct RunningMethod {
+    connection: Connection,
+    request: Arc<RunningRequest>,
+}
 
 impl Connection {
     fn methods(&self) -> MutexGuard<'_, Methods> {
@@ -54,17 +60,18 @@ impl Connection {
     }
 }
 
-pub fn keep_open(connection: OfTheRequest) -> Option<RunningMethod> {
+pub fn keep_open(connection: OfTheRequest, request: Arc<RunningRequest>) -> Option<RunningMethod> {
     let Extension(ConnectInfo(connection)) = connection?;
     connection.methods().running += 1;
 
-    Some(RunningMethod(connection))
+    Some(RunningMethod { connection, request })
 }
 
 impl Drop for RunningMethod {
     fn drop(&mut self) {
-        let mut methods = self.0.methods();
+        let mut methods = self.connection.methods();
         methods.running -= 1;
+        methods.unsent.push(self.request.clone());
 
         if let Some(reader) = methods.reader.take() {
             reader.wake();
@@ -132,7 +139,10 @@ impl AsyncWrite for Client {
         let flushed = ready!(Pin::new(&mut self.stream).poll_flush(context));
 
         if std::mem::take(&mut self.is_sending) {
-            if let Some(reader) = self.connection.methods().reader.take() {
+            let mut methods = self.connection.methods();
+            methods.unsent.clear();
+
+            if let Some(reader) = methods.reader.take() {
                 reader.wake();
             }
         }

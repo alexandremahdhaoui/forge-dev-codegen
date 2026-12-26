@@ -286,6 +286,8 @@ func (o operation) fits(asked []string) bool {
 }
 
 func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, asked []string) {
+	defer d.start(o.id)()
+
 	inPath := map[string]string{}
 
 	for i, part := range strings.Split(o.path, "/") {
@@ -309,8 +311,6 @@ func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, ask
 	answer, err := d.run(o, w, r, inPath)
 
 	if events, isAStream := answer.(stream); isAStream && err == nil {
-		defer d.start(o.id)()
-
 		events(w, r)
 
 		return
@@ -333,7 +333,11 @@ func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, ask
 	}
 
 	w.WriteHeader(status)
-	_, _ = io.WriteString(w, text)
+
+	if text != "" {
+		_, _ = io.WriteString(w, text)
+		_ = http.NewResponseController(w).Flush()
+	}
 }
 
 func (d *Driver) enter(operation string) error {
@@ -365,8 +369,6 @@ func (d *Driver) authenticate(o operation, r *http.Request) ({{ .Types }}.Subjec
 }
 {{ end }}
 func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath map[string]string) (any, error) {
-	defer d.start(o.id)()
-
 	given := request{parameters: map[string]any{}}
 	inQuery := queryOf(r.URL.RawQuery)
 {{ if .Auth }}
