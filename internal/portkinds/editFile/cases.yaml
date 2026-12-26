@@ -34,6 +34,20 @@
       takes:
         path: file
       answers: visual
+- name: the shell reads the quotes in the variable
+  calls:
+    - given:
+        - mkdir directory
+        - printf old > directory/file
+        - |
+          printf '#!/bin/sh\necho "$# arguments, the second one is <$2>" > "$3"\n' > "my editor"
+        - chmod +x "my editor"
+        - |
+          printf '#!/bin/sh\nunset VISUAL\nEDITOR="\\"${0%%/*}/my editor\\" -a \\"\\""\nexport EDITOR\nexec /bin/sh "$@"\n' > program
+        - chmod +x program
+      takes:
+        path: file
+      answers: "3 arguments, the second one is <>\n"
 - name: an editor that fails is an error
   calls:
     - given:
