@@ -127,9 +127,17 @@ pub struct Transaction {
     parts: Mutex<Vec<(usize, Box<dyn Part>)>>,
     events: Mutex<Vec<Event>>,
     only_reads: bool,
+    is_preview: bool,
 }
 
 impl Transaction {
+    pub fn preview() -> Self {
+        Self {
+            is_preview: true,
+            ..Self::default()
+        }
+    }
+
     pub fn read_only() -> Self {
         Self {
             only_reads: true,
@@ -187,6 +195,11 @@ impl Transaction {
         let mut parts = std::mem::take(&mut *locked(&self.parts));
         let events = std::mem::take(&mut *locked(&self.events));
         let answer = answer?;
+
+        if self.is_preview {
+            return Ok(answer);
+        }
+
         parts.sort_by_key(|(_, part)| !part.commit_can_fail());
 
         for (_, part) in &mut parts {

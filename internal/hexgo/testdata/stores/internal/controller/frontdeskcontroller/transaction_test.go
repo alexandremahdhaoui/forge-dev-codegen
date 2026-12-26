@@ -186,6 +186,28 @@ func TestAnErrorAfterTwoWritesLeavesBothStoresUnchangedAndSendsNoEvent(t *testin
 	})
 }
 
+func TestAPreviewReadsItsOwnRowAndSavesNothingAndSendsNoEvent(t *testing.T) {
+	inBothHotels(t, func(t *testing.T, hotel hotel) {
+		events := must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
+		ada := storestypes.Stay{Id: "ada-101", GuestId: "ada", Room: "101"}
+
+		seen, err := storeadapter.Run(storeadapter.NewPreview(), func(transaction *storeadapter.Transaction) ([]storestypes.Stay, error) {
+			stays := hotel.stays.InTransaction(transaction)
+			if err := stays.Put(t.Context(), ada); err != nil {
+				return nil, err
+			}
+
+			return stays.PageByRoom(t.Context(), "101", nil, nil)
+		})
+
+		done(t, err)
+		same(t, seen, []storestypes.Stay{ada})
+		same(t, len(staysIn(t, hotel, "101")), 0)
+		noEvent(t, events)
+		must[storestypes.Stay](t)(hotel.frontDesk.Book(t.Context(), booking("bob", "101")))
+	})
+}
+
 func TestAMethodThatSucceedsSavesBothRowsAndThenSendsItsEvent(t *testing.T) {
 	inBothHotels(t, func(t *testing.T, hotel hotel) {
 		events := must[<-chan storestypes.Stay](t)(hotel.feed.Subscribe(t.Context(), "101"))
@@ -479,7 +501,7 @@ func TestACommitEndsWithABusyDatabaseWhileAnotherProgramReadsForALongTime(t *tes
 func staysOfAReader(t *testing.T, hotel hotel) ([]storestypes.Stay, error) {
 	t.Helper()
 
-	return storeadapter.InReadOnlyTransaction(func(transaction *storeadapter.Transaction) ([]storestypes.Stay, error) {
+	return storeadapter.Run(storeadapter.NewReadOnlyTransaction(), func(transaction *storeadapter.Transaction) ([]storestypes.Stay, error) {
 		return hotel.stays.InTransaction(transaction).PageByRoom(t.Context(), "101", nil, nil)
 	})
 }

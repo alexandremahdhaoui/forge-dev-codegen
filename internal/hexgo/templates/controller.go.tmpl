@@ -56,9 +56,21 @@ var _ interface {
 type controllerWithPorts struct {
 	controller controller
 	ports      ControllerPorts
+{{- if .HasPreview }}
+	begin      func() *storeadapter.Transaction
+{{- end }}
+}
+{{ if .HasPreview }}
+func New(ports ControllerPorts) Controller {
+	return &controllerWithPorts{ports: ports, begin: storeadapter.NewTransaction}
 }
 
+func NewPreview(ports ControllerPorts) Controller {
+	return &controllerWithPorts{ports: ports, begin: storeadapter.NewPreview}
+}
+{{- else }}
 func New(ports ControllerPorts) Controller { return &controllerWithPorts{ports: ports} }
+{{- end }}
 {{- if .HasStores }}
 
 func (c *controllerWithPorts) within(transaction *storeadapter.Transaction) Ports {
@@ -76,11 +88,11 @@ func (c *controllerWithPorts) {{ .Signature }} {
 {{- if not $hasStores }}
 	return c.controller.{{ .Name }}(ctx, Ports(c.ports){{ if .IsReadOnly }}.ReadOnly(){{ end }}{{ .Passes }})
 {{- else if .Answer }}
-	return storeadapter.In{{ if .IsReadOnly }}ReadOnly{{ end }}Transaction(func(transaction *storeadapter.Transaction) ({{ .Answer }}, error) {
+	return storeadapter.{{ .Transaction }}func(transaction *storeadapter.Transaction) ({{ .Answer }}, error) {
 		return c.controller.{{ .Name }}(ctx, c.within(transaction){{ if .IsReadOnly }}.ReadOnly(){{ end }}{{ .Passes }})
 	})
 {{- else }}
-	_, err := storeadapter.In{{ if .IsReadOnly }}ReadOnly{{ end }}Transaction(func(transaction *storeadapter.Transaction) (struct{}, error) {
+	_, err := storeadapter.{{ .Transaction }}func(transaction *storeadapter.Transaction) (struct{}, error) {
 		return struct{}{}, c.controller.{{ .Name }}(ctx, c.within(transaction){{ if .IsReadOnly }}.ReadOnly(){{ end }}{{ .Passes }})
 	})
 

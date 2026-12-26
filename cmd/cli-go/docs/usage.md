@@ -93,9 +93,9 @@ A command with `readOnly: true` always gives `destructiveHint: false` and
 a write into a store does not compile. The guide of `hexagonal-go` lists the
 functions that the method can call.
 
-A command with `preview` is different. Its method also belongs to the command that
-makes the changes, so the method keeps the normal ports. When this method writes a
-row into a store, the preview saves the row too.
+A command with `preview` runs the method of another command, and this method keeps
+the normal ports. The preview shows the changes and saves nothing. When the method
+writes a row into a store, the row is gone after the preview, and no event is sent.
 
 - The input of the tool goes through the config loader of the command, so an
   agent and a person get the same checks.

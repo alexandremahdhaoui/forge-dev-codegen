@@ -70,6 +70,19 @@ func (v controllerView) HasReadOnlyMethods() bool {
 	return len(v.Ports) > 0 && slices.ContainsFunc(v.Methods, func(m methodView) bool { return m.IsReadOnly })
 }
 
+func (v controllerView) HasPreview() bool { return v.HasStores && v.Changes }
+
+func (m methodView) Transaction() string {
+	switch {
+	case m.IsReadOnly:
+		return "Run(storeadapter.NewReadOnlyTransaction(), "
+	case m.Changes != "":
+		return "Run(c.begin(), "
+	default:
+		return "InTransaction("
+	}
+}
+
 func controllerPackage(name string) string { return goname.Word(name) + "controller" }
 
 func controllerPlace(name string) string { return "internal/controller/" + controllerPackage(name) }

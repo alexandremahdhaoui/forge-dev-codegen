@@ -41,22 +41,25 @@ type Transaction struct {
 	parts     []openPart
 	events    []func() error
 	onlyReads bool
+	isPreview bool
 	isOver    bool
 }
 
+func NewTransaction() *Transaction { return &Transaction{} }
+
+func NewReadOnlyTransaction() *Transaction { return &Transaction{onlyReads: true} }
+
+func NewPreview() *Transaction { return &Transaction{isPreview: true} }
+
 func InTransaction[T any](work func(transaction *Transaction) (T, error)) (T, error) {
-	return finish(&Transaction{}, work)
+	return Run(NewTransaction(), work)
 }
 
-func InReadOnlyTransaction[T any](work func(transaction *Transaction) (T, error)) (T, error) {
-	return finish(&Transaction{onlyReads: true}, work)
-}
-
-func finish[T any](transaction *Transaction, work func(transaction *Transaction) (T, error)) (T, error) {
+func Run[T any](transaction *Transaction, work func(transaction *Transaction) (T, error)) (T, error) {
 	defer transaction.end()
 
 	answer, err := work(transaction)
-	if err != nil {
+	if err != nil || transaction.isPreview {
 		return answer, err
 	}
 
