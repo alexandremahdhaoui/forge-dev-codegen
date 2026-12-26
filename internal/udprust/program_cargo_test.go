@@ -70,6 +70,12 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 
 	programtest.MustCargo(t, root, target, "clippy", "--all-targets", "--", "-D", "warnings")
 	programtest.MustCargo(t, root, target, "test")
+
+	const line = "calling Hello: no answer came within the timeLimit of 50ms\n"
+	if printed := programtest.MustCargo(t, root, target, "test", "--test", "arena", "a_client_that_gets_no_answer", "--", "--nocapture"); strings.Count(printed, line) != 1 {
+		t.Errorf("the client does not print exactly one line %q\n%s", line, printed)
+	}
+
 	programtest.CheckLayers(t, root)
 	checkHealthOverHTTP(t, filepath.Join(target, "debug", "arena"))
 

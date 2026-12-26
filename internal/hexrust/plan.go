@@ -880,7 +880,7 @@ func checkTimeLimit(trait string, isAClient bool, block WiringPort) error {
 	case isAClient && block.TimeLimit == nil:
 		return refusal.At(fmt.Errorf("port %q calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.%s", trait, trait), "ports", trait, cellmanifest.TimeLimitKey)
 	case !isAClient && block.TimeLimit != nil:
-		return refusal.At(fmt.Errorf("port %q calls no other server, so timeLimit limits nothing, remove timeLimit", trait), "ports", trait, cellmanifest.TimeLimitKey)
+		return refusal.At(fmt.Errorf("port %q waits for no other server, so timeLimit limits nothing, remove timeLimit", trait), "ports", trait, cellmanifest.TimeLimitKey)
 	default:
 		return nil
 	}

@@ -76,7 +76,7 @@ func TestAMistakeOfTheRootIsRefusedByName(t *testing.T) {
 		"a time limit with two units":         {wiringFile, "ports IdentityClient timeLimit", "1m30s", `timeLimit is "1m30s", write a time of at least 1ms`},
 		"a time limit without a unit":         {wiringFile, "ports IdentityClient timeLimit", "5", `key "ports.IdentityClient.timeLimit" holds a number, it takes a text`},
 		"a time limit without a value":        {wiringFile, "ports IdentityClient timeLimit", "null", `port "IdentityClient" is empty, write default to choose`},
-		"a time limit of a store":             {wiringFile, "ports ChatStore timeLimit", "5s", `port "ChatStore" calls no other server, so timeLimit limits nothing, remove timeLimit`},
+		"a time limit of a store":             {wiringFile, "ports ChatStore timeLimit", "5s", `port "ChatStore" waits for no other server, so timeLimit limits nothing, remove timeLimit`},
 		"a time limit in an unused port":      {wiringFile, "ports NobodyClient", "timeLimit: 5s", `wiring port "NobodyClient": no controller and no adapter consumes this port`},
 		"a client with a needless default":    {wiringFile, "ports IdentityClient default", "identity_client", `wiring port "IdentityClient": identity_client is its only adapter, so default chooses nothing, remove default`},
 		"a time limit with a hidden default":  {clientFile, adapter + " config time_limit default", "2000", `config field "time_limit" of adapter "identity_client" in cell "identity_client" has wiring: timeLimit, only timeLimit is allowed there, and such a field is a duration without the keys default and required`},

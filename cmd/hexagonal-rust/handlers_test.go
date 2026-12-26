@@ -145,7 +145,7 @@ layout:
 			`wiring:7: wiring the ports: controller "AuthenticationController" consumes port "TicketVerifier", the cells provide ticket_verifier_client, ticket_verifier_secret for it and the wiring names no choice`,
 		}},
 		"clients without a time limit": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\nports:\n  ChatStore:\n    default: chat_sqlite\n    timeLimit: 5s\n  IdentityClient:\n    default: identity_client\n  TicketVerifier:\n    default: ticket_verifier_client\n", cells, []string{
-			`wiring:10: port "ChatStore" calls no other server, so timeLimit limits nothing, remove timeLimit`,
+			`wiring:10: port "ChatStore" waits for no other server, so timeLimit limits nothing, remove timeLimit`,
 			`wiring:11: port "IdentityClient" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.IdentityClient`,
 		}},
 		"a wiring without ports": {"binary: social\ndrivers:\n  lines:\n    enabled: true\n  spare:\n    enabled: true\n", cells, []string{
