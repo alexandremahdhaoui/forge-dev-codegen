@@ -234,6 +234,7 @@ message has a field.
 The driver sends nothing in these cases:
 
 - The datagram has no valid frame, and the driver writes no log.
+- The datagram is longer than 508 bytes.
 - The datagram has another version or an unknown function hash.
 - The session is not open, or `max_sessions` allows no other session.
 - The type of the program cannot hold a value of the message.
@@ -244,7 +245,8 @@ chain of a controller error stands in this log.
 
 `UdpDriver` has the same functions as the driver of rest-rust, and `announce`
 prints `LISTENING_UDP <port>`. A pause of 50 milliseconds follows a failure of
-the socket, and `serve` ends after 100 failures in a row.
+the socket, and the driver logs one line for each pause. `serve` ends after 100
+failures in a row. The guide of hexagonal-rust lists every fixed number in one table.
 
 ## Client
 

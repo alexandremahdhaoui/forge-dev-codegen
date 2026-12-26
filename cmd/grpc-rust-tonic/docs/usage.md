@@ -115,6 +115,11 @@ line with the rpc and this limit. A test that
 starts the driver needs `#[tokio::test(flavor = "multi_thread")]`, because the
 driver runs each method with `tokio::task::block_in_place`.
 
+When accepting a connection fails, for example because the program has too many open
+files, the server pauses for 1 second and logs one line for each pause. The server of
+rest-rust does the same. The guide of hexagonal-rust lists every fixed number in one
+table.
+
 A method that has started runs to its end, also when the client cancels the call or
 closes the connection. The server may drop a canceled call before its method has
 started.
