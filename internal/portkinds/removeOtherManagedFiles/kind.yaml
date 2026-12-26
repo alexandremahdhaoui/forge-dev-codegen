@@ -23,3 +23,5 @@ spec:
 takes:
   - name: keep
     type: stringList
+  - name: owners
+    type: stringList

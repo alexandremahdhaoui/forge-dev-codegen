@@ -38,6 +38,7 @@ type writtenFiles struct {
 type writtenFile struct {
 	Place    writtenPlace `json:"place"`
 	Checksum string       `json:"checksum"`
+	Owner    string       `json:"owner"`
 }
 
 type writtenPlace struct {

@@ -71,8 +71,8 @@ impl CheckedChanges for Fixed {
             before: self.before.clone(),
             after: self.after.clone(),
             from_history: self.from_history,
-            mode_before: Some(0o600),
-            mode_after: Some(0o600),
+            mode_before: self.before.as_ref().map(|_| 0o600),
+            mode_after: self.after.as_ref().map(|_| 0o600),
         }]
     }
 

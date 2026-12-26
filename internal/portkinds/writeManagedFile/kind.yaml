@@ -28,3 +28,5 @@ takes:
     type: mode
   - name: content
     type: bytes
+  - name: owner
+    type: string

@@ -22,8 +22,10 @@
         - printf hello > other/file
         - chmod 0644 directory/old directory/deep/kept other/file
         - |
-          sum="0644 $(sha256sum directory/old | cut -d ' ' -f 1)"; printf '{"version":1,"files":[{"place":{"root":"%s","name":"old"},"checksum":"%s"},{"place":{"root":"%s","name":"deep/kept"},"checksum":"%s"},{"place":{"root":"%s","name":"file"},"checksum":"%s"}]}' "$PWD/directory" "$sum" "$PWD/directory" "$sum" "$PWD/other" "$sum" > state/written.json
+          sum="0644 $(sha256sum directory/old | cut -d ' ' -f 1)"; printf '{"version":1,"files":[{"place":{"root":"%s","name":"old"},"checksum":"%s","owner":"first list"},{"place":{"root":"%s","name":"deep/kept"},"checksum":"%s","owner":"first list"},{"place":{"root":"%s","name":"file"},"checksum":"%s","owner":"another list"}]}' "$PWD/directory" "$sum" "$PWD/directory" "$sum" "$PWD/other" "$sum" > state/written.json
       takes:
+        owners:
+          - first list
         keep:
           - deep/kept
           - never/written
@@ -35,9 +37,40 @@
         - run: "grep -c checksum state/written.json"
           prints: "2"
     - takes:
+        owners:
+          - first list
         keep:
           - deep/kept
       shows: []
+- name: a file of an owner that the command does not know stays and is refused by name
+  calls:
+    - given:
+        - mkdir directory state
+        - printf hello > directory/known
+        - printf hello > directory/one
+        - printf hello > directory/two
+        - chmod 0644 directory/known directory/one directory/two
+        - |
+          sum="0644 $(sha256sum directory/one | cut -d ' ' -f 1)"; printf '{"version":1,"files":[{"place":{"root":"%s","name":"known"},"checksum":"%s","owner":"first list"},{"place":{"root":"%s","name":"one"},"checksum":"%s","owner":"second list"},{"place":{"root":"%s","name":"two"},"checksum":"%s","owner":"second list"}]}' "$PWD/directory" "$sum" "$PWD/directory" "$sum" "$PWD/directory" "$sum" > state/written.json
+      takes:
+        owners:
+          - first list
+        keep: []
+      refuses: "cannot find second list, but its files are still installed. Add second list again, or delete the files: SANDBOX/directory/one, SANDBOX/directory/two"
+      then:
+        - run: "ls directory"
+          prints: "known\none\ntwo"
+    - given:
+        - rm directory/one directory/two
+      takes:
+        owners:
+          - first list
+        keep: []
+      shows:
+        - "remove unused SANDBOX/directory/known: hello becomes nothing"
+      then:
+        - run: "grep -c checksum state/written.json || true"
+          prints: "0"
 - name: an edited file is refused
   calls:
     - given:
@@ -45,8 +78,10 @@
         - printf edited > directory/file
         - chmod 0644 directory/file
         - |
-          printf '{"version":1,"files":[{"place":{"root":"%s","name":"file"},"checksum":"0644 other"}]}' "$PWD/directory" > state/written.json
+          printf '{"version":1,"files":[{"place":{"root":"%s","name":"file"},"checksum":"0644 other","owner":"first list"}]}' "$PWD/directory" > state/written.json
       takes:
+        owners:
+          - first list
         keep: []
       refuses: SANDBOX/directory/file was edited after sample-tool wrote it
       then:
@@ -58,11 +93,13 @@
         - "mkdir directory"
         - "printf mine > directory/file"
       takes:
+        owners: []
         keep: []
       shows: []
 - name: a path that leaves the directory is refused
   calls:
     - takes:
+        owners: []
         keep:
           - ../outside
       refuses: "\"../outside\" does not name a file below SANDBOX/directory"
