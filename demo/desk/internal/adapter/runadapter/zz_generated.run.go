@@ -49,6 +49,7 @@ type CheckedRun interface {
 
 type RunError struct {
 	Reason       string
+	IsUndone     bool
 	IsUnfinished bool
 	Report       runtypes.RunReport
 	Cause        error
@@ -84,7 +85,7 @@ func (e *RunError) Unwrap() error { return e.Cause }
 func refused(cause error) error { return &RunError{Reason: "refusing the changes", Cause: cause} }
 
 func stopped(cause error) error {
-	return &RunError{Reason: "the run stopped, start the command again to recover it", IsUnfinished: true, Cause: cause}
+	return &RunError{Reason: "start the command again to complete or undo them", IsUnfinished: true, Cause: cause}
 }
 
 func New(stateDir string) Run { return &run{stateDir: stateDir} }
@@ -215,7 +216,7 @@ func (r *run) Warning(context.Context) string {
 	case err != nil:
 		return texts.Printable(err.Error())
 	case isStopped:
-		return "a run stopped before its end, and the next command that changes something recovers it"
+		return "The last command stopped before its end. The next command that changes something completes or undoes its changes"
 	}
 
 	return ""

@@ -29,7 +29,7 @@ struct Fixed {
 
 fn failed(kept: &str) -> ChangesError {
     ChangesError {
-        result: "The run is not complete",
+        result: "Not all changes were made",
         kept: vec![kept.to_string()],
         source: Box::new(FullDisk),
     }

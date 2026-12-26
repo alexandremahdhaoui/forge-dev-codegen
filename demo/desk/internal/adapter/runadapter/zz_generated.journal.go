@@ -306,10 +306,15 @@ func (j journal) perform(p *plan) (runtypes.RunReport, error) {
 	if err := j.write(log, p); err != nil {
 		report, second := j.recover()
 		if second != nil {
-			return runtypes.RunReport{}, stopped(fmt.Errorf("%w. Going back: %w", err, second))
+			return runtypes.RunReport{}, stopped(fmt.Errorf("%w. Undoing the changes: %w", err, second))
 		}
 
-		return runtypes.RunReport{}, &RunError{Reason: "the run failed and every change was taken back", Report: report, Cause: err}
+		reason := "all changes were undone"
+		if len(report.Kept) > 0 {
+			reason += " except in the kept files"
+		}
+
+		return runtypes.RunReport{}, &RunError{Reason: reason, IsUndone: true, Report: report, Cause: err}
 	}
 
 	if err := j.syncStateDir(); err != nil {

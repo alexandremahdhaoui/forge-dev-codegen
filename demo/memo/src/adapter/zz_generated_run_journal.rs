@@ -399,7 +399,7 @@ impl Journal<'_> {
             return Err(match self.recover() {
                 Ok(report) => RunError::WentBack { report, source },
                 Err(second) => RunError::Stopped {
-                    source: second.during(format!("{}. Going back", source.chain())),
+                    source: second.during(format!("{}. Undoing the changes", source.chain())),
                 },
             });
         }

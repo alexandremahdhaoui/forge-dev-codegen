@@ -133,7 +133,10 @@ mod tests {
 
         let error = write(run).check(&input("a")).unwrap().perform().unwrap_err();
 
-        assert_eq!((error.to_string(), error.kept), ("Nothing changed".to_string(), vec!["today.txt stays".to_string()]));
+        let cause = error.source.to_string();
+
+        assert_eq!((error.result, cause.as_str()), ("Stopped", "all changes were undone except in the kept files"));
+        assert_eq!(error.kept, vec!["today.txt stays".to_string()]);
     }
 
     #[test]
@@ -147,7 +150,7 @@ mod tests {
 
         let error = StateControllerImpl::new(Arc::new(run)).recover().unwrap_err();
 
-        assert_eq!(error.to_string(), "The run is not complete");
+        assert_eq!(error.to_string(), "Not all changes were made");
     }
 
     #[test]

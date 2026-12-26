@@ -170,6 +170,23 @@ func TestAnInterruptBeforeTheAnswerChangesNothing(t *testing.T) {
 	}
 }
 
+func TestAnErrorDuringTheChangesUndoesAllChangesAndTheMessageSaysSo(t *testing.T) {
+	t.Parallel()
+
+	_, bin := buildProgram(t, desk)
+	home := t.TempDir()
+	nameWithoutRoomForAHiddenCopy := strings.Repeat("a", 250)
+
+	stdout, stderr, code := play(t, bin, home, "", "write", nameWithoutRoomForAHiddenCopy, "--force", "--text=hello", "--pin="+secretPin)
+	if code != 1 || !strings.HasPrefix(stderr, "desk: Stopped: all changes were undone: ") || strings.Contains(stdout, "Done") {
+		t.Errorf("the program ends with %d and prints\n%s\n%s", code, stdout, stderr)
+	}
+
+	if _, err := os.Stat(filepath.Join(home, "notes")); !os.IsNotExist(err) {
+		t.Errorf("the directory of the notes exists after all changes were undone: %v", err)
+	}
+}
+
 func TestAToolThatChangesFilesWritesAtOnceAndAnswersItsListOfChanges(t *testing.T) {
 	t.Parallel()
 
@@ -180,8 +197,8 @@ func TestAToolThatChangesFilesWritesAtOnceAndAnswersItsListOfChanges(t *testing.
 	const created = `{"changes":["create the directory HOME/notes","create HOME/notes/a.txt\n  + written: ` + fixedTime +
 		`\n  + mood: calm\n  + importance: 1\n  + remind: 90000\n  + pin: hidden\n  + tags: \n  + hello"],"warnings":[]}`
 
-	const notComplete = "The run is not complete: the files are written and start false -n notes/a.txt, with the variables DESK_NOTE failed, " +
-		"start the command again: false ended with exit status: 1\nThe run stopped inside of this list of changes:\nstart false -n notes/a.txt, with the variables DESK_NOTE"
+	const notComplete = "Not all changes were made: the files are written and start false -n notes/a.txt, with the variables DESK_NOTE failed, " +
+		"start the command again: false ended with exit status: 1\nThe command stopped during these changes:\nstart false -n notes/a.txt, with the variables DESK_NOTE"
 
 	withPin, withoutPin := connect(t, bin, home, []string{"DESK_PIN=" + secretPin, "DESK_CLOCK=clock_fixed"}), connect(t, bin, home, nil)
 	withAWrongEditor := connect(t, bin, home, []string{"DESK_EDITOR_PROGRAM=false"})

@@ -398,6 +398,18 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		m.holds(t, ".local/state/memo/lock")
 	})
 
+	t.Run("an error during the changes undoes all changes and the message says so", func(t *testing.T) {
+		m := tool.inNewHome(t)
+		nameWithoutRoomForAHiddenCopy := strings.Repeat("a", 250)
+
+		stopped := m.run(t, "", append(first, "--force", "--title", nameWithoutRoomForAHiddenCopy)...)
+		if stopped.code != 1 || strings.Contains(stopped.out, "Done") || !strings.HasPrefix(stopped.err, "memo: Stopped: all changes were undone: ") {
+			t.Fatalf("the stop gives %+v", stopped)
+		}
+
+		m.holds(t, ".local/state/memo/lock")
+	})
+
 	t.Run("a controller and a port refuse before the question", func(t *testing.T) {
 		m := tool.inNewHome(t)
 		m.run(t, "", "write", "--text=").check(t, 1, "", "memo: Nothing changed: the memo \"today\" has no text\n")
@@ -485,7 +497,7 @@ func TestOneProgramHoldsTheCommandsAndTheServer(t *testing.T) {
 		write(t, m.home, "memos/today.txt", "a\n")
 		write(t, m.home, ".local/state/memo/run.swap", "{}")
 
-		const warning = "a run stopped before its end, and the next command that changes something recovers it\n"
+		const warning = "The last command stopped before its end. The next command that changes something completes or undoes its changes\n"
 
 		m.run(t, "", "show").check(t, 0, "a\n", warning)
 
@@ -835,10 +847,10 @@ func TestADriverReportsEverythingThatARunTellsIt(t *testing.T) {
 		"a warning before a text":            {[]string{"show", "warning"}, 0, "shown\n", "a run stopped\n"},
 		"a warning before a preview":         {[]string{"preview", "warning", "old", "new"}, 0, list, "a run stopped\n"},
 		"a preview without a warning":        {[]string{"preview", "quiet", "old", "new"}, 0, list, ""},
-		"a recovery and a file that it kept": {[]string{"write", "recovered", "old", "new"}, 0, list + "Done\n", "The last run stopped in the middle. Taken back: 1. Finished: 2.\nKept: recovered.txt\n"},
-		"a recovery that failed":             {[]string{"write", "unrecovered", "old", "new"}, 1, "", "Kept: unrecovered.txt\nThe run is not complete: the disk is full\n"},
+		"a recovery and a file that it kept": {[]string{"write", "recovered", "old", "new"}, 0, list + "Done\n", "The last command stopped before its end. Undone changes: 1. Completed changes: 2.\nKept: recovered.txt\n"},
+		"a recovery that failed":             {[]string{"write", "unrecovered", "old", "new"}, 1, "", "Kept: unrecovered.txt\nNot all changes were made: the disk is full\n"},
 		"a file that a complete run kept":    {[]string{"write", "kept", "old", "new"}, 0, list + "Done\n", "Kept: done.txt\n"},
-		"a file that a failed run kept":      {[]string{"write", "failed", "old", "new"}, 1, list, "Kept: failed.txt\nThe run is not complete: the disk is full\n"},
+		"a file that a failed run kept":      {[]string{"write", "failed", "old", "new"}, 1, list, "Kept: failed.txt\nNot all changes were made: the disk is full\n"},
 		"a secret in a warning":              {[]string{"show", "typed-secret"}, 0, "shown\n", "a run with hidden stopped\n"},
 		"a secret in the name of a file":     {[]string{"write", "typed-secret", "old", "new"}, 0, "change a.txt\n" + oldLine + newLine + "Done\n", "Kept: hidden.txt\n"},
 		"a secret list without an entry":     {[]string{"preview", "no secret entry", "old", "new"}, 0, "change a.txt\n" + oldLine + newLine, ""},

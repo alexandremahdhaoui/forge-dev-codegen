@@ -142,7 +142,7 @@ impl Run for RunSystem {
         };
         match journal.holds_a_stopped_run() {
             Ok(true) => Some(
-                "a run stopped before its end, and the next command that changes something recovers it".to_string(),
+                "The last command stopped before its end. The next command that changes something completes or undoes its changes".to_string(),
             ),
             Ok(false) => None,
             Err(cause) => Some(cause.chain()),

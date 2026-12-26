@@ -110,7 +110,7 @@ fn a_kill_before_each_step_ends_in_the_state_before_or_after() {
         let warned = text(&finish(sandbox.command(&["warning"])));
         let done = |words: &str, name: &str| trace[..step - 1].iter().any(|line| line.contains(words) && line.ends_with(name));
         let logged = done(" rename ", "/run.stage") && !done(" remove ", "/run.done");
-        assert_eq!(warned.contains("a run stopped before its end"), logged, "{}", trace[step - 1]);
+        assert_eq!(warned.contains("The last command stopped before its end"), logged, "{}", trace[step - 1]);
         let output = finish(sandbox.recover());
         assert_eq!(code(&output), 0, "step {step}: {}", text(&output));
         let wanted = if step <= commit { &before } else { &after };
