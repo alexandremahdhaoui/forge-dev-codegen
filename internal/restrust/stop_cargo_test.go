@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -262,7 +263,14 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 			}
 		}
 
-		busy := r.used(t)
+		var samples []usage
+
+		for end := time.Now().Add(stopLimit); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			samples = append(samples, r.used(t))
+		}
+
+		slices.SortFunc(samples, func(a, b usage) int { return a.files - b.files })
+		busy := samples[len(samples)/2]
 		t.Logf("before %+v, with clients that left %+v", before, busy)
 
 		if busy.files < before.files+openRequests/2 || busy.files > before.files+openRequests+clientsAtOnce || busy.kilobytes > before.kilobytes+mostMemory {
