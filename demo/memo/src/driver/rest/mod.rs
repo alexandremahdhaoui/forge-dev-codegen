@@ -259,7 +259,7 @@ impl Drop for RunningRequest {
     fn drop(&mut self) {
         let mut running = self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
 
-        if let Some(at) = running.iter().position(|operation| *operation == self.operation) {
+        if let Some(at) = running.iter().rposition(|operation| *operation == self.operation) {
             running.swap_remove(at);
         }
     }
