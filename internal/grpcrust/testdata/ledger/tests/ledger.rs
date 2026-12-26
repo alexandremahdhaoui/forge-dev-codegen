@@ -177,13 +177,13 @@ async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
 
     assert_eq!(
         driver.bind().await.unwrap_err().to_string(),
-        "binding the grpc driver to an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080"
+        "binding the grpc driver to an address that is not shown because it may contain a secret, expected an IP address with a port like 127.0.0.1:8080"
     );
 
     let endpoint = "typed secret".to_string();
     assert_eq!(
         LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint }).err().unwrap().to_string(),
-        "reading the endpoint of the grpc client, which is hidden, because it is no URL like http://127.0.0.1:8080"
+        "reading the endpoint of the grpc client, which is not shown because it may contain a secret, expected a URL like http://127.0.0.1:8080"
     );
 }
 

@@ -55,7 +55,7 @@ open('menu.yaml')
 expect('a file of the tool gets the findings of the server', { 'caviar has no price' }, messages)
 
 open('weeks/one.yaml')
-expect('a second file uses the same server', { 'the guest "Bob" is unknown, the guests are Ada' }, messages)
+expect('a second file uses the same server', { 'unknown guest "Bob", expected Ada' }, messages)
 
 open('menu.yaml.copy')
 expect('a copy without a type gets the type from lsp.yaml', 'menu-copy', function() return vim.bo.filetype end)

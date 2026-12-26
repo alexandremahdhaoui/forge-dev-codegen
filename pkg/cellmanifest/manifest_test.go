@@ -208,6 +208,9 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 	driverWithABadCall := exampleManifest()
 	driverWithABadCall.Provides.Drivers[0].Calls = []string{"openChat"}
 
+	serverWithParameters := exampleManifest()
+	serverWithParameters.Provides.Drivers[0].Parameters = []string{"shops"}
+
 	driverWithAnUnknownProtocol := exampleManifest()
 	driverWithAnUnknownProtocol.Provides.Drivers[0].Protocol = "http"
 
@@ -435,6 +438,11 @@ func TestValidateNamesTheThingItRefuses(t *testing.T) {
 			name:     "a call without a controller is refused",
 			manifest: driverWithABadCall,
 			message:  `driver "grpc" in cell "grpc" calls "openChat", a call is written Controller.method`,
+		},
+		{
+			name:     "a driver of a server that takes parameters of commands is refused",
+			manifest: serverWithParameters,
+			message:  `driver "grpc" in cell "grpc" takes the parameter shops, and only a driver with a command takes parameters`,
 		},
 		{
 			name:     "a driver with a protocol that is not TCP or UDP is refused",

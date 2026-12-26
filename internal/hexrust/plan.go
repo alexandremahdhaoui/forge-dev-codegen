@@ -330,7 +330,9 @@ func buildPlan(w *writer, wiring Wiring, service string, cells cells) (plan, err
 			return plan{}, err
 		}
 
-		planParameters(&p, merged.Tool.Tool)
+		if err := planParameters(&p, w); err != nil {
+			return plan{}, err
+		}
 	}
 
 	if err := checkEveryChoiceIsUsed(p, wiring); err != nil {

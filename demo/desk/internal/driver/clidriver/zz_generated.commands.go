@@ -42,7 +42,7 @@ func (d *AskDriver) Run(ctx context.Context, input desktypes.Question) (int, err
 
 	answer, err := d.controller.Ask(ctx, input)
 	if err != nil {
-		return 1, d.screen.Explain(fmt.Errorf("running ask: %w", err))
+		return 1, d.screen.Explain(err)
 	}
 
 	if err := d.screen.print(fmt.Sprintf("%v", answer.Text)); err != nil {
@@ -67,7 +67,7 @@ func (d *BorrowDriver) Run(ctx context.Context, input desktypes.Title) (int, err
 
 	answer, err := d.controller.Borrow(ctx, input)
 	if err != nil {
-		return 1, d.screen.Explain(fmt.Errorf("running borrow: %w", err))
+		return 1, d.screen.Explain(err)
 	}
 
 	lines := ""
@@ -97,7 +97,7 @@ func (d *LinesDriver) Run(ctx context.Context, input desktypes.Title) (int, erro
 
 	answer, err := d.controller.Lines(ctx, input)
 	if err != nil {
-		return 1, d.screen.Explain(fmt.Errorf("running lines: %w", err))
+		return 1, d.screen.Explain(err)
 	}
 
 	lines := ""
@@ -119,7 +119,7 @@ func (d *LinesDriver) Run(ctx context.Context, input desktypes.Title) (int, erro
 func (d *LinesDriver) Answer(ctx context.Context, input desktypes.Title) (any, error) {
 	answer, err := d.controller.Lines(ctx, input)
 	if err != nil {
-		return nil, d.screen.Explain(fmt.Errorf("running lines: %w", err))
+		return nil, d.screen.Explain(err)
 	}
 
 	return d.screen.answer(map[string]any{"items": listOf(answer, func(value desktypes.Line) LineAnswer { return newLineAnswer(value) })})
@@ -140,7 +140,7 @@ func (d *ShowDriver) Run(ctx context.Context, input desktypes.Title) (int, error
 
 	answer, err := d.controller.Show(ctx, input)
 	if err != nil {
-		return 1, d.screen.Explain(fmt.Errorf("running show: %w", err))
+		return 1, d.screen.Explain(err)
 	}
 
 	if err := d.screen.print(fmt.Sprintf("%v is %v with %v", answer.Title, answer.Mood, answer.Importance)); err != nil {
@@ -153,7 +153,7 @@ func (d *ShowDriver) Run(ctx context.Context, input desktypes.Title) (int, error
 func (d *ShowDriver) Answer(ctx context.Context, input desktypes.Title) (any, error) {
 	answer, err := d.controller.Show(ctx, input)
 	if err != nil {
-		return nil, d.screen.Explain(fmt.Errorf("running show: %w", err))
+		return nil, d.screen.Explain(err)
 	}
 
 	return d.screen.answer(newNoteAnswer(answer))

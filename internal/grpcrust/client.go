@@ -139,7 +139,7 @@ pub struct {{ .Struct }}Config {
 
 #[derive(Debug, thiserror::Error)]
 pub enum {{ .Struct }}Error {
-    #[error("reading the endpoint of the grpc client, which is hidden, because it is no URL like http://127.0.0.1:8080")]
+    #[error("reading the endpoint of the grpc client, which is not shown because it may contain a secret, expected a URL like http://127.0.0.1:8080")]
     Endpoint {
         #[source]
         source: tonic::transport::Error,

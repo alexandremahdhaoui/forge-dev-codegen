@@ -1,0 +1,28 @@
+parameters:
+  apiKey:
+    type: string
+    x-secret: true
+    description: Key of the shop
+  currency:
+    type: string
+    default: euro
+    description: Currency of the prices
+  sellers:
+    type: array
+    items:
+      type: object
+      required:
+        - city
+        - name
+      properties:
+        city:
+          type: string
+        name:
+          type: string
+    default: []
+    description: Sellers of the dishes
+commands:
+  sellers:
+    description: Print the sellers
+    calls: Menu.listSellers
+    print: "{name}"

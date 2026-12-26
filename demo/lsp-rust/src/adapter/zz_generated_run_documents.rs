@@ -44,7 +44,7 @@ fn wrong(node: &Node, message: String) -> WrongValue {
 }
 
 fn wrong_type(node: &Node, kind: Kind) -> WrongValue {
-    wrong(node, wording::wrong_type(node.text_in_one_line(), kind))
+    wrong(node, wording::wrong_type(node, kind))
 }
 
 fn field<T: FromNode>(node: &Node, key: &str) -> Result<T, WrongValue> {

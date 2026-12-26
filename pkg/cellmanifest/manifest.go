@@ -59,16 +59,17 @@ type Provides struct {
 }
 
 type Driver struct {
-	Name     string                 `json:"name" yaml:"name"`
-	Type     string                 `json:"type" yaml:"type"`
-	Module   string                 `json:"module" yaml:"module"`
-	Protocol string                 `json:"protocol,omitempty" yaml:"protocol,omitempty"`
-	Command  string                 `json:"command,omitempty" yaml:"command,omitempty"`
-	Drains   bool                   `json:"drains,omitempty" yaml:"drains,omitempty"`
-	Traces   bool                   `json:"traces,omitempty" yaml:"traces,omitempty"`
-	Wraps    bool                   `json:"wraps,omitempty" yaml:"wraps,omitempty"`
-	Calls    []string               `json:"calls" yaml:"calls"`
-	Config   map[string]ConfigField `json:"config,omitempty" yaml:"config,omitempty"`
+	Name       string                 `json:"name" yaml:"name"`
+	Type       string                 `json:"type" yaml:"type"`
+	Module     string                 `json:"module" yaml:"module"`
+	Protocol   string                 `json:"protocol,omitempty" yaml:"protocol,omitempty"`
+	Command    string                 `json:"command,omitempty" yaml:"command,omitempty"`
+	Drains     bool                   `json:"drains,omitempty" yaml:"drains,omitempty"`
+	Traces     bool                   `json:"traces,omitempty" yaml:"traces,omitempty"`
+	Wraps      bool                   `json:"wraps,omitempty" yaml:"wraps,omitempty"`
+	Calls      []string               `json:"calls" yaml:"calls"`
+	Parameters []string               `json:"parameters,omitempty" yaml:"parameters,omitempty"`
+	Config     map[string]ConfigField `json:"config,omitempty" yaml:"config,omitempty"`
 }
 
 type Adapter struct {
@@ -422,6 +423,10 @@ func (d Driver) validate(cell string) error {
 		if !callPattern.MatchString(call) {
 			return fmt.Errorf("%s calls %q, a call is written Controller.method", owner, call)
 		}
+	}
+
+	if len(d.Parameters) > 0 && d.Command == "" {
+		return fmt.Errorf("%s takes the parameter %s, and only a driver with a command takes parameters", owner, d.Parameters[0])
 	}
 
 	return validateConfig(owner, d.Config)

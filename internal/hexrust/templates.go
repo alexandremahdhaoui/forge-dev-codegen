@@ -120,7 +120,7 @@ fn main() {
     for (at, word) in std::env::args_os().enumerate().skip(1) {
         match word.into_string() {
             Ok(word) => args.push(word),
-            Err(_) => return Err(anyhow::anyhow!("reading the argument {at}: it is not UTF-8 text")),
+            Err(_) => return Err(anyhow::anyhow!("the argument {at} is not valid UTF-8")),
         }
     }
 
@@ -216,11 +216,11 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- end }}
 {{- if $.HidesWrongWords }}
         _ => bail!(
-            "building {{ .Trait }}: the value names no adapter and is hidden, the adapters are {{ .Names }}"
+            "building {{ .Trait }}: unknown adapter, expected {{ .Names }}. The value is not shown because it may contain a secret"
         ),
 {{- else }}
         other => bail!(
-            "building {{ .Trait }}: {other:?} names no adapter, the adapters are {{ .Names }}"
+            "building {{ .Trait }}: unknown adapter {other:?}, expected {{ .Names }}"
         ),
 {{- end }}
     };

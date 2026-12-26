@@ -110,7 +110,7 @@
         - "printf 'kind: Profile\\nmetadata:\\n  nmae: laptop\\nrefs: []\\n' > directory/laptop.yaml"
       takes:
         path: ""
-      refuses: "invalid resource files:\nSANDBOX/directory/laptop.yaml:2:1: the key \"name\" is missing, add name\nSANDBOX/directory/laptop.yaml:3:3: the key \"nmae\" is unknown, the keys are labels, name, write name"
+      refuses: "invalid resource files:\nSANDBOX/directory/laptop.yaml:2:1: missing required key \"name\"\nSANDBOX/directory/laptop.yaml:3:3: unknown key \"nmae\", did you mean \"name\"?"
 - name: a wrong type is refused with its line and the right form
   calls:
     - given:
@@ -118,7 +118,7 @@
         - "printf 'kind: Profile\\nmetadata:\\n  name: laptop\\nrefs: aliases\\n' > directory/laptop.yaml"
       takes:
         path: ""
-      refuses: "SANDBOX/directory/laptop.yaml:4:7: the value aliases is no array, write a list, each entry starts with a dash"
+      refuses: "SANDBOX/directory/laptop.yaml:4:7: expected a list but found aliases"
 - name: a number without quotes is refused where a text is expected
   calls:
     - given:
@@ -126,7 +126,7 @@
         - "printf 'kind: Server\\nmetadata:\\n  name: web\\nenvironment:\\n  PORT: 8080\\n' > directory/web.yaml"
       takes:
         path: ""
-      refuses: "SANDBOX/directory/web.yaml:5:9: the value 8080 is no string, write a text, in quotes when it looks like a number"
+      refuses: "SANDBOX/directory/web.yaml:5:9: expected a string but found 8080, add quotes: \"8080\""
 - name: a whole number that needs more than 64 bits is refused with its line
   calls:
     - given:
@@ -142,7 +142,7 @@
         - "printf 'kind: Profil\\nmetadata:\\n  name: laptop\\n' > directory/laptop.yaml"
       takes:
         path: ""
-      refuses: "SANDBOX/directory/laptop.yaml:1:7: the kind \"Profil\" is unknown, the kinds are Profile, Resolver, Server, write Profile"
+      refuses: "SANDBOX/directory/laptop.yaml:1:7: unknown kind \"Profil\", did you mean \"Profile\"?"
 - name: a name that no file defines is refused with the names of all files
   calls:
     - given:
@@ -151,7 +151,7 @@
         - "printf 'kind: Resolver\\nmetadata:\\n  name: two\\nspec:\\n  type: plain\\n  follows: evening\\n' > directory/two.yaml"
       takes:
         path: ""
-      refuses: "SANDBOX/directory/two.yaml:6:12: the alias \"evening\" is unknown, the aliases are morning"
+      refuses: "SANDBOX/directory/two.yaml:6:12: unknown alias \"evening\", expected morning"
     - given:
         - "printf 'kind: Resolver\\nmetadata:\\n  name: two\\nspec:\\n  type: plain\\n  follows: morning\\n' > directory/two.yaml"
       takes:
@@ -164,7 +164,7 @@
         - "touch directory/empty.yaml"
       takes:
         path: ""
-      refuses: "SANDBOX/directory/empty.yaml:1:1: the key \"kind\" is missing, add kind"
+      refuses: "SANDBOX/directory/empty.yaml:1:1: missing required key \"kind\""
 - name: a broken file is refused with its line beside the mistakes of the other files
   calls:
     - given:
@@ -176,7 +176,7 @@
       refuses: "SANDBOX/directory/broken.yaml:3:"
     - takes:
         path: ""
-      refuses: "SANDBOX/directory/laptop.yaml:3:9: the value \"Laptop\" does not match the pattern ^[a-z][a-z0-9-]*$, write a text that matches the pattern"
+      refuses: "SANDBOX/directory/laptop.yaml:3:9: \"Laptop\" does not match the pattern ^[a-z][a-z0-9-]*$"
 - name: a file in another character encoding is refused with its line
   calls:
     - given:

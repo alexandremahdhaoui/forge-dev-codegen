@@ -54,10 +54,10 @@ type editor struct {
 	errors   strings.Builder
 }
 
-func openEditor(t *testing.T, program, root string) *editor {
+func openEditor(t *testing.T, program, root string, arguments ...string) *editor {
 	t.Helper()
 
-	e := &editor{t: t, root: "file://" + root, server: exec.Command(program, "lsp", "--menu-dir", root), messages: make(chan message)}
+	e := &editor{t: t, root: "file://" + root, server: exec.Command(program, append([]string{"lsp"}, arguments...)...), messages: make(chan message)}
 	e.server.Env = []string{"HOME=" + root}
 	e.server.Stderr = &e.errors
 
@@ -209,6 +209,7 @@ func projectWithAnUnreadFileAndDirectory(t *testing.T) string {
 func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 	root := copyOfTheDemo(t)
 	programtest.Change(t, root, callsFile, "    format: directory\n", "    format: directory\n    default: \"{homeDir}/menus\"\n")
+	programtest.Change(t, root, document, "      - seasons/**/week.yaml\n", "      - seasons/**/week.yaml\n      - \"**/parties/today.yaml\"\n")
 	programtest.Build(t, root)
 	programtest.Write(t, root, "guests.txt", "Ada\n")
 
@@ -267,7 +268,7 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 
 	programtest.Write(t, root, "menu.yaml", "dishes:\n  soup:\n    minuts: 20\n  caviar: {}\n")
 
-	wanted := root + "/menu.yaml:3:5: the key \"minuts\" is unknown, the keys are course, hot, minutes, write minutes\n" +
+	wanted := root + "/menu.yaml:3:5: unknown key \"minuts\", did you mean \"minutes\"?\n" +
 		root + "/menu.yaml:4:3: caviar has no price\n"
 	if out, code := run("lint", root); code != 1 || out != wanted {
 		t.Errorf("wanted both findings, got %q and the exit code %d", out, code)
@@ -277,17 +278,43 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 	reason := "Too many levels of symbolic links (os error 40)\n"
 
 	wanted = unread + "/menu.yaml:1:1: cannot read this file: " + reason +
-		unread + "/seasons/winter/week.yaml:1:9: warning: the dish \"pizza\" is unknown, no dish is defined, " +
+		unread + "/seasons/winter/week.yaml:1:9: warning: unknown dish \"pizza\", no dish is defined, " +
 		"or it may be defined in a file that cannot be read: " + unread + "/menu.yaml\n" +
 		unread + "/weeks:1:1: warning: cannot read this directory: " + reason
 	if out, code := run("lint", unread); code != 1 || out != wanted {
 		t.Errorf("an unread file is an error and the rest is linted, got %q and the exit code %d", out, code)
 	}
 
-	e := openEditor(t, program, root)
+	parties := filepath.Join(t.TempDir(), "parties")
+	programtest.Write(t, parties, "today.yaml", "monday: pizza\n")
+
+	unknownDish := `unknown dish "pizza", no dish is defined`
+
+	for _, written := range []string{parties, parties + "/", parties + "/../parties"} {
+		if out, code := run("lint", written); code != 1 || out != parties+"/today.yaml:1:9: "+unknownDish+"\n" {
+			t.Errorf("two stars also stand for the directories above the root %s, got %q and the exit code %d", written, out, code)
+		}
+	}
+
+	inParties := openEditor(t, program, parties, "--menu-dir", parties)
+	inParties.opens("today.yaml", "monday: pizza\n", unknownDish)
+	inParties.end()
+
+	empty := t.TempDir()
+	noFile := empty + ":1:1: warning: no file to lint, no file matches menu.yaml, weeks/*.yaml, seasons/**/week.yaml or **/parties/today.yaml\n"
+
+	if out, code := run("lint", empty); code != 0 || out != noFile {
+		t.Errorf("a directory without a file to lint gives a warning, got %q and the exit code %d", out, code)
+	}
+
+	inEmpty := openEditor(t, program, empty, "--menu-dir", empty)
+	inEmpty.opens("weeks/one.yaml", "monday: pizza\n", unknownDish)
+	inEmpty.end()
+
+	e := openEditor(t, program, root, "--menu-dir", root)
 	e.opens("menu.yaml", "dishes:\n  soup:\n    minutes: many\n  caviar: {}\n  lobster: {}\n",
-		"the value many is no integer, write a number without quotes, such as 1", "caviar has no price", "info: the price of lobster changes every day")
-	e.opens("weeks/one.yaml", "monday: soup\ncook: Bob\n", `the guest "Bob" is unknown, the guests are Ada`)
+		"expected an integer but found many", "caviar has no price", "info: the price of lobster changes every day")
+	e.opens("weeks/one.yaml", "monday: soup\ncook: Bob\n", `unknown guest "Bob", expected Ada`)
 	e.opens("weeks/two.yaml", "monday: soup\ncook: Ada\n")
 	e.answers(4, "textDocument/definition", "weeks/two.yaml", map[string]any{"position": map[string]any{"line": 1, "character": 6}},
 		`[{"range":{"end":{"character":3,"line":0},"start":{"character":0,"line":0}},"uri":"`+e.root+`/guests.txt"}]`)

@@ -36,7 +36,7 @@ func TestNoSecretLeavesTheProgramAndNoInputOfAnAgentChanges(t *testing.T) {
 
 	for _, test := range []struct{ words, password, stdout, stderr string }{
 		{"find a", right, "a is hidden with hidden\n", ""},
-		{"find closed", right, "", "vault: running find: the vault says hidden\n"},
+		{"find closed", right, "", "vault: the vault says hidden\n"},
 		{"find a", wrong, "", "vault: building Safe: opening the adapter plain of Safe: the password hidden opens nothing\n"},
 		{"changes a.txt --force", right, "create " + home + "/a.txt\n  + open\nDone\n", ""},
 	} {
@@ -60,7 +60,7 @@ func TestNoSecretLeavesTheProgramAndNoInputOfAnAgentChanges(t *testing.T) {
 			map[string]any{"title": "a", "greetings": []string{}, "labels": map[string]string{}},
 			`{` + hidden + `"greetings":[],"labels":{},"number":"hidden","text":"a is hidden"}`, false,
 		},
-		"a refusal of the controller": {right, map[string]any{"title": "closed"}, "running find: the vault says hidden", true},
+		"a refusal of the controller": {right, map[string]any{"title": "closed"}, "the vault says hidden", true},
 		"a refusal of an adapter":     {wrong, map[string]any{"title": "a"}, "building Safe: opening the adapter plain of Safe: the password hidden opens nothing", true},
 		"a name with an equal sign": {
 			right,

@@ -57,8 +57,8 @@ a_no_keeps_the_note:
   stdin: "n\n"
   expect:
     exit: 1
-    stdout: "change {noteDir}/mail.txt\n  - 1 line is hidden, because the command reads a secret\n  + 1 line is hidden, because the command reads a secret\nPerform this change? [y/N] "
-    stderr: "desk: Nothing changed: the answer was no\n"
+    stdout: "change {noteDir}/mail.txt\n  - 1 line is not shown because it may contain a secret\n  + 1 line is not shown because it may contain a secret\nPerform this change? [y/N] "
+    stderr: "desk: Canceled, nothing was changed\n"
 write_refuses_a_note_without_a_text:
   run:
     - write
@@ -92,7 +92,7 @@ show_refuses_an_unknown_note:
     - mail
   expect:
     exit: 1
-    stderr: "desk: running show: no note has the title \"mail\"\n"
+    stderr: "desk: no note has the title \"mail\"\n"
 lines_prints_each_line_and_ends_with_its_own_exit_code:
   files:
     editorProgram: "#!/bin/sh\nexit 1\n"
@@ -194,4 +194,4 @@ borrow_names_a_desk_that_is_too_old:
     - --other-desk-system-desk={engine}
   expect:
     exit: 1
-    stderr: "desk: running borrow: the other desk is too old: desk 0.1.0 has no tool lines, update {engine}\n"
+    stderr: "desk: the other desk is too old: desk 0.1.0 has no tool lines, update {engine}\n"

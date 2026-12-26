@@ -118,7 +118,7 @@ async fn run() -> anyhow::Result<()> {
     for (at, word) in std::env::args_os().enumerate().skip(1) {
         match word.into_string() {
             Ok(word) => args.push(word),
-            Err(_) => return Err(anyhow::anyhow!("reading the argument {at}: it is not UTF-8 text")),
+            Err(_) => return Err(anyhow::anyhow!("the argument {at} is not valid UTF-8")),
         }
     }
 

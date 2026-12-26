@@ -668,9 +668,9 @@ controller sees the trait of the port and the structs, and none of them names th
 crate.
 
 ```text
-menu: running dishes: invalid menu files:
-/home/ada/menus/june.yaml:3:5: the key "minuts" is unknown, the keys are course, hot, minutes, write minutes
-/home/ada/menus/june.yaml:5:13: the value 8080 is no string, write a text, in quotes when it looks like a number
+menu: invalid menu files:
+/home/ada/menus/june.yaml:3:5: unknown key "minuts", did you mean "minutes"?
+/home/ada/menus/june.yaml:5:13: expected a string but found 8080, add quotes: "8080"
 ```
 
 The kind also refuses a file that is not written in UTF-8, a file that disappears
@@ -1020,7 +1020,9 @@ error `failure`, except for the source of a token.
 
 A `delay` stops one thread of the server, as a slow database does. Other requests
 on that thread wait too, and a server with one processor stands still during the
-pause.
+pause. A `delay` at the method `publish` of a feed also blocks the database of the
+transaction. Another write to this database waits, and gets status 503 after 5
+seconds.
 
 A wish does not reach the program through gRPC, through UDP or
 through a driver written by hand. The layer cannot follow a controller into a

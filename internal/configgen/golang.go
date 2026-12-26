@@ -508,7 +508,7 @@ func parseFlags(args []string, known map[string]bool) (map[string]{{if .Repeats}
 		isBool, declared := known[name]
 		if !declared {
 {{- if .Secrets}}
-			return nil, fmt.Errorf("checking flags: the name of an unknown flag is hidden, the flags are {{flags .Binary.Config}}: %w", ErrUnknownFlag)
+			return nil, fmt.Errorf("%w, expected {{flags .Binary.Config}}. The flag is not shown because it may contain a secret", ErrUnknownFlag)
 {{- else}}
 			return nil, fmt.Errorf("checking flag %q: %w", name, ErrUnknownFlag)
 {{- end}}
@@ -566,7 +566,7 @@ func read{{pascal .Binary.Name}}File(path string, named bool{{if .Secrets}}, pla
 
 {{- if .Secrets}}
 
-	const hidden = {{quote (printf "the text is hidden, because the file can hold %s" (names .Secrets))}}
+	const hidden = {{quote (printf "the text is not shown because the file may contain %s" (names .Secrets))}}
 
 	at := func(node *yaml.Node, _ string) error {
 		return refuse(fmt.Sprintf("line %d column %d: %s", node.Line, node.Column, hidden))
@@ -658,9 +658,9 @@ func read{{pascal .Binary.Name}}File(path string, named bool{{if .Secrets}}, pla
 {{- end}}
 		default:
 {{- if .Secrets}}
-			return file, refuse(fmt.Sprintf("line %d column %d: the name of an unknown entry is hidden, because the file can hold %s: the entries are %s", nodes[2*i].Line, nodes[2*i].Column,{{quote (names .Secrets)}}, {{quote (names .InFile)}}))
+			return file, refuse(fmt.Sprintf("line %d column %d: unknown entry, expected %s. The entry is not shown because the file may contain %s", nodes[2*i].Line, nodes[2*i].Column, {{quote (names .InFile)}}, {{quote (names .Secrets)}}))
 {{- else}}
-			return file, at(nodes[2*i], fmt.Sprintf("unknown entry %q, the entries are %s", name, {{quote (names .InFile)}}))
+			return file, at(nodes[2*i], fmt.Sprintf("unknown entry %q, expected %s", name, {{quote (names .InFile)}}))
 {{- end}}
 		}
 {{- if .InFile}}

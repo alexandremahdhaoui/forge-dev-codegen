@@ -149,7 +149,7 @@ func (d *Driver) Bind(ctx context.Context) error {
 
 func readable(address string) string {
 	if _, err := netip.ParseAddrPort(address); err != nil {
-		return "an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080"
+		return "an address that is not shown because it may contain a secret, expected an IP address with a port like 127.0.0.1:8080"
 	}
 
 	return address

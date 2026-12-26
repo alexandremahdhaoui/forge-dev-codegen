@@ -230,7 +230,7 @@ func callOf(e event, name string, program controllers.Spec, converter *wire.Conv
 
 	fault := func(string) string { return `|cause| format!("reading the answer of ` + name + `: {cause}")` }
 
-	argument, err := converter.Argument(document, wire.BoundCall{Controller: controller, Method: method}, fault)
+	argument, err := argumentOf(input, program, converter, fault)
 	if err != nil {
 		return callView{}, err
 	}
@@ -248,6 +248,12 @@ func callOf(e event, name string, program controllers.Spec, converter *wire.Conv
 	answer, _ := program.Type(item.Type)
 	if err := checkFields(answer, converter.Messages[e.answer].Fields); err != nil {
 		return callView{}, err
+	}
+
+	if e.message == findings {
+		if err := checkSeverity(answer, program); err != nil {
+			return callView{}, err
+		}
 	}
 
 	call.Answer, err = converter.Answer("answer", *method.Answer, nil, cmp.Or(e.message, e.answer), fault)
@@ -281,6 +287,26 @@ func fieldsOf(sources []wire.Source) []wire.Field {
 	}
 
 	return fields
+}
+
+func checkSeverity(t controllers.Type, program controllers.Spec) error {
+	if slices.ContainsFunc(t.Fields, func(f controllers.Field) bool { return f.Name == severity.Name }) {
+		return nil
+	}
+
+	for _, f := range t.Fields {
+		shape := f.Shape
+		if shape.Kind == controllers.Optional {
+			shape = *shape.Item
+		}
+
+		named, _ := program.Type(shape.Type)
+		if named.IsEnum() && !slices.ContainsFunc(named.Values, func(word string) bool { return !slices.Contains(severity.Shape.Values, word) }) {
+			return fmt.Errorf("type %q: unknown field %q of type %s, did you mean %q?", t.Name, f.Name, named.Name, severity.Name)
+		}
+	}
+
+	return nil
 }
 
 func checkFields(t controllers.Type, needed []wire.Field) error {
