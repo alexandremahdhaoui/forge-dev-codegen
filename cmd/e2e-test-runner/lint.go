@@ -87,18 +87,18 @@ func lint(ctx context.Context, input LintInput, spec *Spec) (*LintOutput, error)
 	output := &LintOutput{Findings: []Finding{}}
 
 	for _, m := range mistakes {
-		file, content := cases, text
+		file, content, name := cases, text, spec.Cases
 
 		if m.Document != refusal.Wiring {
-			file = filepath.Join(directory, m.Document)
+			file, name = filepath.Join(directory, m.Document), filepath.Base(m.Document)
 			if content, err = os.ReadFile(file); err != nil {
 				return nil, fmt.Errorf("reading the file of a mistake: %w", err)
 			}
 		}
 
 		found := documentcontroller.FindingAt(file, string(content), documenttypes.RuleRefused, m.Message, m.Path...)
-		isAboutTheCases := len(m.Path) == 0 && strings.HasPrefix(m.Message, "reading "+spec.Cases+": ")
-		if line := lineOfMessage.FindStringSubmatch(m.Message); isAboutTheCases && line != nil {
+		isAboutThisFile := len(m.Path) == 0 && strings.HasPrefix(m.Message, "reading "+name+": ")
+		if line := lineOfMessage.FindStringSubmatch(m.Message); isAboutThisFile && line != nil {
 			found.Line, _ = strconv.Atoi(line[1])
 			found.Column, found.EndColumn = 1, 1
 		}

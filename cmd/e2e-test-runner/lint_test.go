@@ -106,6 +106,19 @@ func TestASyntaxMistakeOfAnotherFileStandsOnTheFirstLineOfTheCases(t *testing.T)
 	}
 }
 
+func TestASyntaxMistakeOfTheControllersAppearsInTheirFileAtItsLine(t *testing.T) {
+	root := toolInRust(t)
+	file := filepath.Join(root, "controllers.yaml")
+
+	if err := os.WriteFile(file, []byte("types: {}\nx: [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if found := lintedBy(t, questionAbout(t, root, programtest.Read(t, root, "e2e/cases.yaml"))); len(found) != 1 || found[0].Path != file || found[0].Line != 2 {
+		t.Errorf("got %+v, want one mistake at %s:2:1", found, file)
+	}
+}
+
 func TestLintFindsACallWithoutAnOperationAtItsStep(t *testing.T) {
 	root := t.TempDir()
 	programtest.Write(t, root, "api.yaml", "paths:\n  /ready:\n    get:\n      operationId: getReady\n      responses:\n        \"200\":\n          description: Ready\n")
