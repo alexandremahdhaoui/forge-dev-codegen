@@ -135,7 +135,9 @@ func NewJwks(_ context.Context, config JwksConfig) ({{ .Port.Name }}, error) {
 
 type outage struct{ cause error }
 
-func (o *outage) Error() string { return o.Unavailable() + ": " + o.cause.Error() }
+func (o *outage) Error() string {
+	return o.Unavailable() + ": fetching the key set from the address in {{ camel (printf "%s_jwks_url" .Port.Snake) }}: " + o.cause.Error()
+}
 
 func (o *outage) Unwrap() error { return o.cause }
 
@@ -343,10 +345,6 @@ func (p *jwks) key(ctx context.Context, kid string) (webKey, error) {
 	return key, nil
 }
 
-func notFetched(cause error) error {
-	return fmt.Errorf("fetching the key set from the address in {{ camel (printf "%s_jwks_url" .Port.Snake) }}: %w", cause)
-}
-
 func withoutAddress(err error) error {
 	var failed *url.Error
 	if errors.As(err, &failed) {
@@ -359,23 +357,23 @@ func withoutAddress(err error) error {
 func (p *jwks) fetch(ctx context.Context) (map[string]webKey, time.Duration, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.config.Url, http.NoBody)
 	if err != nil {
-		return nil, 0, notFetched(errors.New("the value is no valid URL"))
+		return nil, 0, errors.New("the value is no valid URL")
 	}
 
 	response, err := p.client.Do(request)
 	if err != nil {
-		return nil, 0, notFetched(withoutAddress(err))
+		return nil, 0, withoutAddress(err)
 	}
 
 	defer func() { _ = response.Body.Close() }()
 
 	if response.StatusCode >= http.StatusBadRequest {
-		return nil, 0, notFetched(errors.New("status " + response.Status))
+		return nil, 0, errors.New("status " + response.Status)
 	}
 
 	body, err := io.ReadAll(http.MaxBytesReader(nil, response.Body, longestKeySet))
 	if err != nil {
-		return nil, 0, notFetched(err)
+		return nil, 0, err
 	}
 
 	set := struct {
