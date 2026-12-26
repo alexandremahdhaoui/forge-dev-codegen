@@ -1,5 +1,9 @@
 #![allow(clippy::disallowed_methods)]
 
+use std::cell::RefCell;
+use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+
+use rusqlite::ffi;
 use stores::adapter::room_memory::{RoomMemoryStore, RoomMemoryStoreConfig};
 use stores::adapter::room_sqlite::{RoomSqliteStore, RoomSqliteStoreConfig};
 use stores::port::room_store::{RoomStore, RoomStoreError};
@@ -46,20 +50,45 @@ fn both_stores_answer_only_the_rows_with_the_asked_value() {
     });
 }
 
-#[test]
-fn sqlite_finds_the_rows_with_a_value_through_an_index() {
-    let path = sqlite_path("allowed_values_index");
-    let _store = sqlite_store(&path);
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    let plan: String = connection
-        .query_row(
-            "EXPLAIN QUERY PLAN SELECT body FROM room WHERE json_extract(body, '$.state') = 'free' ORDER BY id",
-            [],
-            |row| row.get(3),
-        )
-        .unwrap();
+thread_local! {
+    static STATEMENTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
 
-    assert!(plan.starts_with("SEARCH room USING INDEX room_page_by_state"), "{plan}");
+unsafe extern "C" fn keep_statement(_: c_uint, _: *mut c_void, _: *mut c_void, text: *mut c_void) -> c_int {
+    let statement = unsafe { CStr::from_ptr(text.cast()) }.to_string_lossy().into_owned();
+    STATEMENTS.with_borrow_mut(|statements| statements.push(statement));
+
+    0
+}
+
+unsafe extern "C" fn keep_every_statement(database: *mut ffi::sqlite3, _: *mut *mut c_char, _: *const ffi::sqlite3_api_routines) -> c_int {
+    unsafe { ffi::sqlite3_trace_v2(database, ffi::SQLITE_TRACE_STMT, Some(keep_statement), std::ptr::null_mut()) }
+}
+
+fn plan_of(path: &std::path::Path, statement: &str) -> String {
+    let connection = rusqlite::Connection::open(path).unwrap();
+    let mut explained = connection.prepare(&format!("EXPLAIN QUERY PLAN {statement}")).unwrap();
+    let mut rows = explained.raw_query();
+
+    rows.next().unwrap().unwrap().get(3).unwrap()
+}
+
+#[test]
+fn the_statement_of_the_store_finds_the_rows_with_a_value_through_an_index() {
+    assert_eq!(unsafe { ffi::sqlite3_auto_extension(Some(keep_every_statement)) }, ffi::SQLITE_OK);
+
+    let path = sqlite_path("allowed_values_index");
+    let store = sqlite_store(&path);
+
+    for after in [None, Some("1".to_string())] {
+        STATEMENTS.take();
+        store.page_by_state(RoomState::Free, after, None).unwrap();
+
+        let asked = STATEMENTS.take().into_iter().find(|statement| statement.starts_with("SELECT body")).unwrap();
+        let plan = plan_of(&path, &asked);
+
+        assert!(plan.starts_with("SEARCH room USING INDEX room_page_by_state"), "{asked} gives {plan}");
+    }
 }
 
 #[test]
