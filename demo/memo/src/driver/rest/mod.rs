@@ -22,7 +22,7 @@ use axum::http::StatusCode;
 use axum::routing;
 use axum::Router;
 
-use crate::controller::{MemoController, ControllerError, ErrorKind};
+use crate::controller::{MemoController, ControllerError};
 
 mod zz_generated_connection;
 mod zz_generated_wire;
@@ -31,11 +31,12 @@ use zz_generated_wire::{MemoWire, RejectionWire};
 
 type Rejection = (StatusCode, Json<RejectionWire>);
 
-fn reject(status: StatusCode, kind: &str, message: String) -> Rejection {
+fn reject(status: StatusCode, error_type: &str, message: String) -> Rejection {
     (
         status,
         Json(RejectionWire {
-            r#type: kind.to_string(),
+            r#type: error_type.to_string(),
+            status: status.as_u16(),
             message,
         }),
     )
@@ -44,27 +45,33 @@ fn reject(status: StatusCode, kind: &str, message: String) -> Rejection {
 fn internal_error(cause: &impl std::fmt::Debug) -> Rejection {
     eprintln!("{cause:?}");
 
-    reject(StatusCode::INTERNAL_SERVER_ERROR, "runtime", "internal error".to_string())
+    reject(StatusCode::INTERNAL_SERVER_ERROR, "internalError", "internal error".to_string())
 }
 
-fn rejection_of(error: ControllerError, invalid: StatusCode) -> Rejection {
-    let (status, kind) = match error.kind() {
-        ErrorKind::Runtime => return internal_error(&error),
-        ErrorKind::Authentication => (StatusCode::UNAUTHORIZED, "authentication"),
-        ErrorKind::Authorization => (StatusCode::FORBIDDEN, "authorization"),
-        ErrorKind::NotFound => (StatusCode::NOT_FOUND, "semantic"),
-        ErrorKind::Invalid => (invalid, "validation"),
-        ErrorKind::Semantic => (StatusCode::CONFLICT, "semantic"),
-        ErrorKind::RateLimited => (StatusCode::TOO_MANY_REQUESTS, "rateLimiting"),
-        ErrorKind::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
-        ErrorKind::NotImplemented => (StatusCode::NOT_IMPLEMENTED, "runtime"),
-    };
+fn rejection_of(error: ControllerError) -> Rejection {
+    let status = StatusCode::from_u16(error.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+
+    if error.error_type() == "internalError" {
+        return internal_error(&error);
+    }
 
     if std::error::Error::source(&error).is_some() {
         eprintln!("{error:?}");
     }
 
-    reject(status, kind, error.to_string())
+    reject(status, error.error_type(), error.to_string())
+}
+
+async fn path_not_found() -> Rejection {
+    reject(StatusCode::NOT_FOUND, "pathNotFound", "no operation has this path".to_string())
+}
+
+async fn method_not_allowed() -> Rejection {
+    reject(StatusCode::METHOD_NOT_ALLOWED, "methodNotAllowed", "no operation of this path has this method".to_string())
+}
+
+fn not_valid(message: String) -> Rejection {
+    reject(StatusCode::BAD_REQUEST, "requestNotValid", message)
 }
 
 
@@ -188,23 +195,25 @@ fn read_body<W: serde::de::DeserializeOwned>(
     operation: &str,
     body: Result<Json<serde_json::Value>, JsonRejection>,
     shape: &Shape,
-    invalid: StatusCode,
 ) -> Result<W, Rejection> {
     let Json(value) = body.map_err(|rejection| {
-        if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
-            eprintln!("refusing {operation}: the text is longer than the limit of {LONGEST_TEXT} bytes");
-        }
+        let (status, error_type, fault) = match rejection {
+            JsonRejection::MissingJsonContentType(_) => {
+                (StatusCode::UNSUPPORTED_MEDIA_TYPE, "contentTypeNotJson", "the header content-type is not application/json")
+            }
+            JsonRejection::JsonSyntaxError(_) => (StatusCode::BAD_REQUEST, "requestNotValid", "the text is no JSON"),
+            other if other.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                eprintln!("refusing {operation}: the text is longer than the limit of {LONGEST_TEXT} bytes");
 
-        let fault = match rejection {
-            JsonRejection::JsonSyntaxError(_) => "the text is no JSON",
-            JsonRejection::MissingJsonContentType(_) => "the header content-type is not application/json",
-            _ => "the text cannot be read",
+                (StatusCode::PAYLOAD_TOO_LARGE, "bodyTooLarge", "the text cannot be read")
+            }
+            _ => (StatusCode::BAD_REQUEST, "requestNotValid", "the text cannot be read"),
         };
 
-        reject(rejection.status(), "validation", format!("validating \"body\": {fault}"))
+        reject(status, error_type, format!("validating \"body\": {fault}"))
     })?;
 
-    read_value(value, shape).map_err(|message| reject(invalid, "validation", message))
+    read_value(value, shape).map_err(not_valid)
 }
 
 pub struct HttpDriverConfig {
@@ -438,6 +447,8 @@ impl HttpDriver {
     pub fn router(&self) -> Router {
         Router::new()
             .route("/memos", routing::post(create_memo))
+            .fallback(path_not_found)
+            .method_not_allowed_fallback(method_not_allowed)
             .layer(axum::extract::DefaultBodyLimit::max(LONGEST_TEXT))
             .with_state(self.state.clone())
     }
@@ -543,9 +554,9 @@ impl HttpDriver {
 async fn create_memo(Started(running): Started<0>, State(state): State<HttpState>, connection: zz_generated_connection::OfTheRequest, RequestText(body): RequestText) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
     let _connection = zz_generated_connection::keep_open(connection);
     let _open = state.open(running.operation)?;
-    let body: MemoWire = read_body(running.operation, body, &Shape::Object(&MEMO_BODY), StatusCode::BAD_REQUEST)?;
+    let body: MemoWire = read_body(running.operation, body, &Shape::Object(&MEMO_BODY))?;
     let input = crate::types::memo::Memo { id: body.id, text: body.text };
-    let answer = tokio::task::block_in_place(|| state.memo_controller.create(input)).map_err(|error| rejection_of(error, StatusCode::BAD_REQUEST))?;
+    let answer = tokio::task::block_in_place(|| state.memo_controller.create(input)).map_err(rejection_of)?;
 
     Ok((StatusCode::CREATED, Json(answer.into())))
 }

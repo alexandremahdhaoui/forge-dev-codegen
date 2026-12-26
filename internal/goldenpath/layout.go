@@ -37,7 +37,7 @@ const (
 	UtilDirectory       = "src/util"
 
 	CommandsOfRust = DriverDirectory + "/cli"
-	CommandsOfGo   = goDrivers + "/clidriver"
+	CommandsOfGo   = GoDriverDirectory + "/clidriver"
 
 	AnyName = "NAME"
 )

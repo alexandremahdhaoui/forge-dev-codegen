@@ -137,6 +137,10 @@ func (s *Spec) storeOf(name string, raw json.RawMessage) (Store, error) {
 		}
 	}
 
+	if key, _ := row.Field(store.Key); key.PersonalData {
+		return Store{}, refusal.At(fmt.Errorf("its key %q is personal data, and an audit event holds the key as plain text, use a UUID as the key", store.Key), "key")
+	}
+
 	return store, s.checkSecretsOf(store, row)
 }
 
@@ -327,8 +331,11 @@ func (s *Spec) feedOf(raw json.RawMessage, row Type) (*Feed, error) {
 		return nil, err
 	}
 
-	if f, _ := row.Field(feed.Key); f.Secret {
+	switch f, _ := row.Field(feed.Key); {
+	case f.Secret:
 		return nil, fmt.Errorf("its key names %q, which is a secret, and a feed publishes under the plain text", feed.Key)
+	case f.PersonalData:
+		return nil, fmt.Errorf("its key names %q, which is personal data, and every error of the feed holds the key as plain text, use a UUID as the key", feed.Key)
 	}
 
 	if feed.Adapters, err = adaptersOf(held["adapters"], AdapterMemory); err != nil {
@@ -358,6 +365,8 @@ func checkEvent(event, row Type) error {
 			return fmt.Errorf("the event %s has the field %q, and the row %s has none, a saved row fills the event field by field", event.Name, f.Name, row.Name)
 		case held.Secret:
 			return fmt.Errorf("the event %s has the field %q, which is a secret of %s, and every subscriber would read it", event.Name, f.Name, row.Name)
+		case held.PersonalData && !f.PersonalData:
+			return fmt.Errorf("the event %s has the field %q, which is personal data in the row %s, add personalData: true to the field of the event", event.Name, f.Name, row.Name)
 		case held.Shape.String() != f.Shape.String():
 			return fmt.Errorf("the field %q is %s in the event %s and %s in the row %s", f.Name, f.Shape, event.Name, held.Shape, row.Name)
 		}

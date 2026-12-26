@@ -1,4 +1,9 @@
 types:
+  Address:
+    city: string
+    street:
+      type: string
+      personalData: true
   Badge:
     id: string
     secret:
@@ -81,6 +86,26 @@ types:
     id: string
     guestId: string
     room: string
+  Diet:
+    enum:
+      - any
+      - vegan
+  Visitor:
+    id: string
+    address: Address
+    arrivedAt:
+      type: string
+      format: date-time
+      personalData: true
+    diet:
+      type: Diet
+      personalData: true
+    earlierAddresses:
+      list: Address
+    email:
+      type: string
+      personalData: true
+    nights: integer
   Voucher:
     id: string
     secret:
@@ -236,6 +261,22 @@ stores:
     adapters:
       - sqlite
       - memory
+  VisitorStore:
+    row: Visitor
+    key: id
+    lookups:
+      - by: []
+        answers: page
+      - by:
+          - diet
+        answers: page
+      - by:
+          - email
+        answers: one
+    order: arrivedAt
+    adapters:
+      - sqlite
+      - memory
   VoucherStore:
     row: Voucher
     key: id
@@ -270,6 +311,7 @@ controllers:
       - ProfileStore
       - RoomStore
       - SampleStore
+      - VisitorStore
       - VoucherStore
       - kind: verifyToken
         name: GoogleVerifier
@@ -287,5 +329,4 @@ controllers:
       rest: {}
 errors:
   roomIsTaken:
-    kind: semantic
     message: 'the room "{room}" is taken'

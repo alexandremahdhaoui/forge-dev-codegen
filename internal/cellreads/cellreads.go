@@ -36,11 +36,24 @@ import (
 
 const cargoFile = "Cargo.toml"
 
-func OfCell(srcDir string) ([]string, error) { return ofCellBelow(cargoFile, srcDir) }
+func OfCell(srcDir string) ([]string, error) {
+	return ofCellBelow(cargoFile, goldenpath.DriverDirectory, srcDir)
+}
 
-func OfGoCell(srcDir string) ([]string, error) { return ofCellBelow(gomodule.File, srcDir) }
+func OfGoCell(srcDir string) ([]string, error) {
+	return ofCellBelow(gomodule.File, goldenpath.GoDriverDirectory, srcDir)
+}
 
-func ofCellBelow(fileAtTheRoot, srcDir string) ([]string, error) {
+func configsOfDrivers(root, driverDirectory string) ([]string, error) {
+	configs, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(driverDirectory), "*", program.CellConfigFile))
+	if err != nil {
+		return nil, fmt.Errorf("listing the drivers below %q: %w", root, err)
+	}
+
+	return configs, nil
+}
+
+func ofCellBelow(fileAtTheRoot, driverDirectory, srcDir string) ([]string, error) {
 	absolute, err := filepath.Abs(srcDir)
 	if err != nil {
 		return nil, fmt.Errorf("listing the files that the cell %q reads: %w", srcDir, err)
@@ -49,7 +62,13 @@ func ofCellBelow(fileAtTheRoot, srcDir string) ([]string, error) {
 	for root := absolute; ; root = filepath.Dir(root) {
 		if exists(filepath.Join(root, fileAtTheRoot)) {
 			config := filepath.Join(root, program.CellConfigFile)
-			files := []string{filepath.Join(root, fileAtTheRoot), filepath.Join(root, controllers.File), config}
+
+			drivers, err := configsOfDrivers(root, driverDirectory)
+			if err != nil {
+				return nil, err
+			}
+
+			files := append(drivers, filepath.Join(root, fileAtTheRoot), filepath.Join(root, controllers.File), config)
 
 			if exists(config) {
 				documents, err := documentsOf(config)
@@ -102,7 +121,12 @@ func OfRoot(srcDir string, cells []string) ([]string, error) {
 		files = append(files, filepath.Join(srcDir, directory))
 	}
 
-	return existing(srcDir, files...)
+	drivers, err := configsOfDrivers(srcDir, goldenpath.DriverDirectory)
+	if err != nil {
+		return nil, err
+	}
+
+	return existing(srcDir, append(files, drivers...)...)
 }
 
 func OfGoRoot(srcDir string, cells []string) ([]string, error) {
@@ -131,7 +155,12 @@ func OfGoRoot(srcDir string, cells []string) ([]string, error) {
 		files[i] = filepath.Join(srcDir, filepath.FromSlash(files[i]))
 	}
 
-	return existing(srcDir, files...)
+	drivers, err := configsOfDrivers(srcDir, goldenpath.GoDriverDirectory)
+	if err != nil {
+		return nil, err
+	}
+
+	return existing(srcDir, append(files, drivers...)...)
 }
 
 func OfTests(srcDir string) ([]string, error) {
@@ -152,9 +181,9 @@ func OfTests(srcDir string) ([]string, error) {
 		files = append(files, documents...)
 	}
 
-	drivers, err := filepath.Glob(filepath.Join(root, goldenpath.DriverDirectory, "*", program.CellConfigFile))
+	drivers, err := configsOfDrivers(root, goldenpath.DriverDirectory)
 	if err != nil {
-		return nil, fmt.Errorf("listing the drivers below %q: %w", root, err)
+		return nil, err
 	}
 
 	for _, driver := range drivers {

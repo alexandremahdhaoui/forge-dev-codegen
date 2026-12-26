@@ -68,8 +68,6 @@ controllers:
         answer: Welcome
 errors:
   placeIsClosed:
-    kind: semantic
     message: 'the place "{name}" is closed'
   secretIsWrong:
-    kind: authentication
     message: the secret is wrong

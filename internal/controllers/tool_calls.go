@@ -128,6 +128,10 @@ func (s *Spec) checkTool(tool ConcreteMethod) error {
 		return fmt.Errorf("answers: it holds x-secret, and the message of a wrong answer shows a part of the answer")
 	}
 
+	if s.anyShapeIn(*tool.Answers, func(shape Shape) bool { t, _ := s.Type(shape.Type); return len(s.PathsOfPersonalData(t)) > 0 }) {
+		return fmt.Errorf("answers: it holds personalData, and the message of a wrong answer shows a part of the answer")
+	}
+
 	return nil
 }
 

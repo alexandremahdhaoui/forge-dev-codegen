@@ -132,7 +132,6 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 
 const answerOnly = `errors:
   secretIsWrong:
-    kind: authentication
     message: the secret is wrong
 types:
   Entry:

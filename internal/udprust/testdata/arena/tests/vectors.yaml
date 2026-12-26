@@ -11,7 +11,7 @@ cases:
     input:
       sessionId: 0123456789abcdef
       secret: wrong
-    expectedError: Authentication
+    expectedError: secretIsWrong
   - case: a_measure_comes_back
     operation: udp_measure
     hello:
@@ -41,7 +41,7 @@ cases:
     input:
       sessionId: 0123456789abcdef
       total: 18446744073709551615
-    expectedError: Invalid
+    expectedError: requestNotValid
   - case: a_measure_of_an_unknown_session_is_dropped
     operation: udp_measure
     session: unknown
@@ -67,7 +67,7 @@ cases:
       mood: calm
       place:
         name: Hill
-    expectedError: Semantic
+    expectedError: placeIsClosed
   - case: a_leave_has_no_answer
     operation: udp_leave
     hello:
@@ -88,7 +88,7 @@ cases:
       secret: open
     input:
       sessionId: 0123456789abcdef
-    expectedError: Semantic
+    expectedError: placeIsClosed
   - case: a_goodbye_of_an_unknown_session_calls_no_controller
     operation: udp_goodbye
     session: unknown
@@ -111,4 +111,4 @@ cases:
       secret: open
     input:
       sessionId: 0123456789abcdef
-    expectedError: Semantic
+    expectedError: placeIsClosed

@@ -44,7 +44,6 @@ impl FriendMethods for FriendControllerImpl {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::ErrorKind;
     use crate::port::chat_event_subscribe::MockChatEventSubscribe;
     use crate::port::chat_store::{ChatStoreError, MockChatStore};
     use crate::port::clock::MockClock;
@@ -68,18 +67,18 @@ mod tests {
     }
 
     #[test]
-    fn a_declared_error_carries_its_kind_and_prints_the_value_in_one_line() {
+    fn a_declared_error_carries_its_name_and_prints_the_value_in_one_line() {
         let mut chats = MockChatStore::new();
         chats.expect_get_by_reference().returning(|_| Ok(None));
 
         let error = accept(chats).unwrap_err();
 
-        assert_eq!(error.kind(), ErrorKind::NotFound);
+        assert_eq!(error.error_type(), "chatIsUnknown");
         assert_eq!(error.to_string(), r#"no chat has the reference "a\nb""#);
     }
 
     #[test]
-    fn the_error_of_a_port_is_a_runtime_error_and_keeps_its_cause() {
+    fn the_error_of_a_port_is_an_internal_error_and_keeps_its_cause() {
         let mut chats = MockChatStore::new();
         chats.expect_get_by_reference().returning(|_| {
             Err(ChatStoreError::Lookup {
@@ -91,7 +90,7 @@ mod tests {
 
         let error = accept(chats).unwrap_err();
 
-        assert_eq!(error.kind(), ErrorKind::Runtime);
+        assert_eq!(error.error_type(), "internalError");
         assert_eq!(std::error::Error::source(&error).unwrap().to_string(), "disk full");
     }
 }

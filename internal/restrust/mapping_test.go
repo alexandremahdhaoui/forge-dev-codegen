@@ -164,7 +164,7 @@ func TestEachPatternIsCompiledOnceForTheWholeServer(t *testing.T) {
 		t.Errorf("a handler builds a regular expression:\n%s", handlers)
 	}
 
-	if got := strings.Count(driver, `"^[A-Z]")`); got != 1 {
+	if got := strings.Count(driver, `compiled("^[A-Z]")`); got != 1 {
 		t.Errorf("the pattern of Home, which two properties carry, is compiled %d times", got)
 	}
 

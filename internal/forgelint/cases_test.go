@@ -64,7 +64,7 @@ const (
 	configOfFriday = "    homeDir/.config/memo/config.yaml: \"memoStore: memo_memory\\ntitle: friday\\n\"\n"
 )
 
-var filesOfTheDemo = []string{program, commands, cases, "src/driver/cli/forge-dev.yaml", loader, writer, shower}
+var filesOfTheDemo = []string{program, commands, cases, "src/driver/cli/forge-dev.yaml", "src/driver/rest/forge-dev.yaml", loader, writer, shower}
 
 type edit struct{ file, before, after string }
 

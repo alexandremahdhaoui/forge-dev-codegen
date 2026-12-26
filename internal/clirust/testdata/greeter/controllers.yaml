@@ -73,8 +73,6 @@ controllers:
           list: Seat
 errors:
   guestHasNoName:
-    kind: invalid
     message: 'the guest with the token "{token}" has no name'
   roomIsClosed:
-    kind: semantic
     message: 'the room is already closed'

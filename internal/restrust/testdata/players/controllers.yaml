@@ -269,22 +269,22 @@ controllers:
         answer: Place
 errors:
   noteIsUnknown:
-    kind: notFound
+    httpStatus: 404
     message: 'no note has the id "{id}"'
   noteIsOfAnother:
-    kind: authorization
+    httpStatus: 403
     message: the note belongs to another person
   reasonIsInvalid:
-    kind: invalid
+    httpStatus: 422
     message: the reason is invalid
   reasonIsStale:
-    kind: semantic
+    httpStatus: 409
     message: the reason is stale
   reasonsAreTooMany:
-    kind: rateLimited
+    httpStatus: 429
     message: too many reasons
   reasonIsMissing:
-    kind: notImplemented
+    httpStatus: 501
     message: no code handles the reason
 login:
   adapters:

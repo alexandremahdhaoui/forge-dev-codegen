@@ -39,6 +39,10 @@ async fn client_of(measures: Arc<dyn MeasureController>) -> LedgerGrpcClient {
 }
 
 async fn client_with(accounts: Arc<dyn AccountController>, measures: Arc<dyn MeasureController>) -> LedgerGrpcClient {
+    client_with_limit(endpoint_of(accounts, measures).await, std::time::Duration::from_secs(5))
+}
+
+async fn endpoint_of(accounts: Arc<dyn AccountController>, measures: Arc<dyn MeasureController>) -> String {
     let mut driver = GrpcDriver::new(config("127.0.0.1:0"), accounts, measures);
     driver.bind().await.unwrap();
 
@@ -46,7 +50,7 @@ async fn client_with(accounts: Arc<dyn AccountController>, measures: Arc<dyn Mea
 
     tokio::spawn(async move { driver.serve().await.unwrap() });
 
-    client_with_limit(endpoint, std::time::Duration::from_secs(5))
+    endpoint
 }
 
 fn client_with_limit(endpoint: String, time_limit: std::time::Duration) -> LedgerGrpcClient {
@@ -123,7 +127,7 @@ async fn a_message_inside_a_message_and_a_list_of_messages_come_back() {
 async fn a_request_that_the_type_of_the_program_cannot_hold_is_refused_naming_its_field() {
     let client = client().await;
     let invalid = |error: LedgerClientError, wanted: &str| match error {
-        LedgerClientError::Invalid { message, .. } => assert_eq!(message, wanted),
+        LedgerClientError::Refused { error_type, message, .. } => assert_eq!((error_type.as_str(), message.as_str()), ("requestNotValid", wanted)),
         other => panic!("wanted an invalid request, got {other:?}"),
     };
 
@@ -157,25 +161,57 @@ async fn an_answer_that_the_message_cannot_hold_is_an_internal_error_without_its
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_client_reads_back_every_kind_of_an_error() {
+async fn a_client_reads_back_the_name_of_every_error() {
     let client = client().await;
-    let refuse = |reason: &str| {
-        client
-            .refuse(RefuseRequest {
-                reason: reason.to_string(),
-            })
-            .unwrap_err()
-    };
 
-    assert!(matches!(refuse("Authentication"), LedgerClientError::Authentication { .. }));
-    assert!(matches!(refuse("Authorization"), LedgerClientError::Authorization { .. }));
-    assert!(
-        matches!(refuse("NotFound"), LedgerClientError::NotFound { operation, message } if operation == "Refuse" && message == r#"no account has the id "one""#)
-    );
-    assert!(matches!(refuse("Invalid"), LedgerClientError::Invalid { .. }));
-    assert!(matches!(refuse("Semantic"), LedgerClientError::Semantic { .. }));
-    assert!(matches!(refuse("RateLimited"), LedgerClientError::RateLimited { .. }));
-    assert!(matches!(refuse("other"), LedgerClientError::NotImplemented { .. }));
+    for (reason, wanted_type, wanted) in [
+        ("ticketIsMissing", "ticketIsMissing", "the ticket is missing"),
+        ("accountIsOfAnother", "accountIsOfAnother", "the account belongs to another person"),
+        ("accountIsUnknown", "accountIsUnknown", r#"no account has the id "one""#),
+        ("reasonIsInvalid", "reasonIsInvalid", "the reason is invalid"),
+        ("accountIsClosed", "accountIsClosed", "the account is closed"),
+        ("callsAreTooMany", "callsAreTooMany", "too many calls"),
+        ("other", "reasonIsMissing", "no code handles the reason"),
+    ] {
+        let refused = client.refuse(RefuseRequest { reason: reason.to_string() }).unwrap_err();
+
+        assert!(
+            matches!(&refused, LedgerClientError::Refused { operation, error_type, message } if operation == "Refuse" && error_type == wanted_type && message == wanted),
+            "{refused:?}"
+        );
+        assert_eq!(refused.to_string(), format!("calling \"Refuse\": refused with {wanted_type}: {wanted}"));
+    }
+}
+
+async fn status_of(reason: &str) -> tonic::Status {
+    let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
+    let endpoint = endpoint_of(accounts, Arc::new(Broken)).await;
+    let channel = tonic::transport::Endpoint::from_shared(endpoint).unwrap().connect().await.unwrap();
+    let mut client = tonic::client::Grpc::new(channel);
+    client.ready().await.unwrap();
+
+    let path = tonic::codegen::http::uri::PathAndQuery::from_static("/sample.ledger.v1.Ledger/Refuse");
+    let codec: tonic_prost::ProstCodec<String, ()> = tonic_prost::ProstCodec::default();
+
+    client.unary(tonic::Request::new(reason.to_string()), path, codec).await.unwrap_err()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_error_has_the_code_of_its_http_status_and_its_name_in_the_metadata() {
+    for (name, code) in [
+        ("ticketIsMissing", tonic::Code::Unauthenticated),
+        ("accountIsOfAnother", tonic::Code::PermissionDenied),
+        ("accountIsUnknown", tonic::Code::NotFound),
+        ("reasonIsInvalid", tonic::Code::InvalidArgument),
+        ("accountIsClosed", tonic::Code::FailedPrecondition),
+        ("callsAreTooMany", tonic::Code::ResourceExhausted),
+        ("reasonIsMissing", tonic::Code::Unimplemented),
+    ] {
+        let status = status_of(name).await;
+
+        assert_eq!(status.code(), code, "{status}");
+        assert_eq!(status.metadata().get("type").unwrap(), name, "{status}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -259,10 +295,12 @@ async fn a_client_repeats_only_an_rpc_that_the_proto_document_marks_as_reading()
     assert!(client.list(ListRequest {}).unwrap().accounts.is_empty());
     assert_eq!(busy.lists.load(std::sync::atomic::Ordering::SeqCst), 3);
 
-    assert!(matches!(client.list(ListRequest {}).unwrap_err(), LedgerClientError::Semantic { .. }));
+    let closed = client.list(ListRequest {}).unwrap_err();
+    assert!(matches!(&closed, LedgerClientError::Refused { error_type, .. } if error_type == "accountIsClosed"), "{closed:?}");
     assert_eq!(busy.lists.load(std::sync::atomic::Ordering::SeqCst), 4, "a refusal is no failure that passes");
 
-    assert!(matches!(client.close_all(CloseAllRequest {}).unwrap_err(), LedgerClientError::RateLimited { .. }));
+    let many = client.close_all(CloseAllRequest {}).unwrap_err();
+    assert!(matches!(&many, LedgerClientError::Refused { error_type, .. } if error_type == "callsAreTooMany"), "{many:?}");
     assert_eq!(busy.closings.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 

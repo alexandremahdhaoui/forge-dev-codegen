@@ -483,7 +483,7 @@ func isBusyAndUnchanged(t *testing.T, hotel hotel, release func()) {
 	_, err := hotel.frontDesk.Book(t.Context(), booking("ada", "101"))
 
 	release()
-	same(t, storestypes.ErrorOf(err), &storestypes.Error{Kind: storestypes.ErrorKindUnavailable, Message: "the database is busy, try again"})
+	same(t, storestypes.ErrorOf(err), &storestypes.Error{Type: "unavailable", Message: "the database is busy, try again"})
 	fails(t, err, "database is locked")
 	same(t, must[*storestypes.Guest](t)(hotel.guests.Get(t.Context(), "ada")), (*storestypes.Guest)(nil))
 	must[storestypes.Stay](t)(hotel.frontDesk.Book(t.Context(), booking("ada", "101")))
@@ -546,7 +546,7 @@ func TestAMethodThatOnlyReadsEndsWithABusyDatabaseDuringALongCommitOfAnotherProg
 
 	_, err := staysOfAReader(t, hotel)
 
-	same(t, storestypes.ErrorOf(err), &storestypes.Error{Kind: storestypes.ErrorKindUnavailable, Message: "the database is busy, try again"})
+	same(t, storestypes.ErrorOf(err), &storestypes.Error{Type: "unavailable", Message: "the database is busy, try again"})
 }
 
 func TestAMethodEndsWithABusyDatabaseWhileAnotherMethodWorksForALongTime(t *testing.T) {

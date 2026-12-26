@@ -26,7 +26,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 )
 
@@ -40,8 +39,6 @@ type view struct {
 	Bodies      []bodyView
 	Readers     []readerView
 	Writers     []writerView
-	Kinds       []taxonomy.Member
-	Runtime     taxonomy.Member
 	Imports     []string
 	Auth        bool
 
@@ -66,7 +63,6 @@ type operationView struct {
 	Method     string
 	Path       string
 	Status     int
-	Invalid    int
 	Parameters []parameterView
 	Body       string
 	Input      string
@@ -145,7 +141,6 @@ func newWriter(spec *restapi.Spec, program controllers.Spec, types string) *writ
 func (w *writer) view(module, cell string) view {
 	v := view{
 		Header: header, Module: module, Package: cell, Types: w.types, Operations: w.operations,
-		Kinds: taxonomy.Detailed(""), Runtime: taxonomy.Runtime(""),
 		Bodies: valuesOf(w.bodies), Readers: valuesOf(w.readers), Writers: valuesOf(w.writers), WritesValues: w.writesValues,
 	}
 
@@ -216,7 +211,7 @@ func (w *writer) operation(op restapi.Operation, call wire.BoundCall) (operation
 	}
 
 	v := operationView{
-		ID: op.ID, Method: op.Method, Path: op.Path, Status: op.Status, Invalid: op.InvalidStatus, HasAnswer: op.Response != "", Auth: op.Auth,
+		ID: op.ID, Method: op.Method, Path: op.Path, Status: op.Status, HasAnswer: op.Response != "", Auth: op.Auth,
 		Call: varOf(call.Controller.Name) + "." + goname.Exported(call.Method.Name), controller: call.Controller.Name,
 	}
 

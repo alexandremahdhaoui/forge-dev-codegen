@@ -24,7 +24,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -65,13 +64,17 @@ type controllerView struct {
 
 type errorView struct {
 	Header     string
-	Kinds      []taxonomy.Member
 	Errors     []errorFunctionView
 	Login      bool
 	PortErrors []portErrorView
 	HasStores  bool
 
-	HidesSecrets bool
+	AnswersErrors bool
+	HidesSecrets  bool
+
+	LoginRefused  controllers.ServerError
+	InternalError controllers.ServerError
+	Unavailable   controllers.ServerError
 }
 
 type portErrorView struct {
@@ -81,7 +84,7 @@ type portErrorView struct {
 
 type errorFunctionView struct {
 	controllers.ErrorFunction
-	Kind string
+	controllers.ServerError
 }
 
 func (c controllerView) HasPorts() bool { return c.Reads || len(c.Ports) > 0 }
@@ -241,10 +244,15 @@ func changesImplementation(controller, method string) string {
 }
 
 func (w *writer) planControllerError() error {
-	v := errorView{Header: header, Kinds: taxonomy.All(""), Login: w.spec.Login != nil, HasStores: len(w.spec.Stores) > 0}
+	v := errorView{
+		Header: header, Login: w.spec.Login != nil, HasStores: len(w.spec.Stores) > 0, AnswersErrors: w.spec.AnswersErrors,
+		LoginRefused: controllers.LoginRefused, InternalError: controllers.InternalError, Unavailable: controllers.Unavailable,
+	}
 
 	for _, declared := range w.spec.Errors {
-		v.Errors = append(v.Errors, errorFunctionView{ErrorFunction: declared.RustFunction(), Kind: declared.Kind.Variant})
+		v.Errors = append(v.Errors, errorFunctionView{
+			ErrorFunction: declared.RustFunction(), ServerError: controllers.ServerError{Type: declared.Name, HTTPStatus: declared.HTTPStatus},
+		})
 	}
 
 	isOfAKind := map[string]bool{}
@@ -291,7 +299,7 @@ func (w *writer) renderControllerError(hidesSecrets bool) error {
 	v := w.errors
 	v.HidesSecrets = hidesSecrets
 
-	exports := []string{"ControllerError", "ErrorKind"}
+	exports := []string{"ControllerError"}
 	if len(v.PortErrors) > 0 {
 		exports = append(exports, "PortError")
 	}
@@ -512,13 +520,6 @@ impl ChangesController<{{ .InputType }}> for {{ $name }} {
 {{- define "controller_error" -}}
 {{ .Header }}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ErrorKind {
-{{- range .Kinds }}
-    {{ .Variant }},
-{{- end }}
-}
-
 #[derive(Debug, thiserror::Error)]
 #[error(transparent)]
 pub struct ControllerError(Reason);
@@ -527,7 +528,13 @@ pub struct ControllerError(Reason);
 enum Reason {
 {{- if .Refuses }}
     #[error("{message}")]
-    Refused { kind: ErrorKind, message: String },
+    Refused {
+        error_type: &'static str,
+{{- if .AnswersErrors }}
+        http_status: u16,
+{{- end }}
+        message: String,
+    },
 {{- end }}
 {{- if .PortErrors }}
     #[error(transparent)]
@@ -543,24 +550,47 @@ enum Reason {
 }
 
 impl ControllerError {
-    pub fn kind(&self) -> ErrorKind {
+    pub fn error_type(&self) -> &'static str {
         match self.0 {
 {{- if .Refuses }}
-            Reason::Refused { kind, .. } => kind,
+            Reason::Refused { error_type, .. } => error_type,
 {{- end }}
 {{- if .PortErrors }}
-            Reason::Port(_) => ErrorKind::Runtime,
-            Reason::Unavailable { .. } => ErrorKind::Unavailable,
+            Reason::Port(_) => "{{ .InternalError.Type }}",
+            Reason::Unavailable { .. } => "{{ .Unavailable.Type }}",
 {{- end }}
         }
     }
+{{- if .AnswersErrors }}
+
+    pub fn http_status(&self) -> u16 {
+        match self.0 {
+{{- if .Refuses }}
+            Reason::Refused { http_status, .. } => http_status,
+{{- end }}
+{{- if .PortErrors }}
+            Reason::Port(_) => {{ .InternalError.HTTPStatus }},
+            Reason::Unavailable { .. } => {{ .Unavailable.HTTPStatus }},
+{{- end }}
+        }
+    }
+{{- end }}
 {{- if .HidesSecrets }}
 
     pub(super) fn with_hidden(self, {{ if or .Refuses .PortErrors }}secrets{{ else }}_{{ end }}: &crate::controller::HiddenSecrets) -> Self {
         match self.0 {
 {{- if .Refuses }}
-            Reason::Refused { kind, message } => Self(Reason::Refused {
-                kind,
+            Reason::Refused {
+                error_type,
+{{- if .AnswersErrors }}
+                http_status,
+{{- end }}
+                message,
+            } => Self(Reason::Refused {
+                error_type,
+{{- if .AnswersErrors }}
+                http_status,
+{{- end }}
                 message: secrets.in_text(&message),
             }),
 {{- end }}
@@ -576,9 +606,12 @@ impl ControllerError {
 {{- end }}
 {{- if .Login }}
 
-    pub(super) fn ticket_refused(reason: &str) -> Self {
+    pub(super) fn login_refused(reason: &str) -> Self {
         Self(Reason::Refused {
-            kind: ErrorKind::Authentication,
+            error_type: "{{ .LoginRefused.Type }}",
+{{- if .AnswersErrors }}
+            http_status: {{ .LoginRefused.HTTPStatus }},
+{{- end }}
             message: format!("verifying the ticket: refused: {reason}"),
         })
     }
@@ -587,7 +620,10 @@ impl ControllerError {
 
     pub fn {{ .Function }}({{ range $i, $name := .Arguments }}{{ if $i }}, {{ end }}{{ $name }}: impl std::fmt::Display{{ end }}) -> Self {
         Self(Reason::Refused {
-            kind: ErrorKind::{{ .Kind }},
+            error_type: "{{ .Type }}",
+{{- if $.AnswersErrors }}
+            http_status: {{ .HTTPStatus }},
+{{- end }}
 {{- if .Shown }}
             message: format!({{ quote .Format }}{{ range .Shown }}, escaped(&{{ . }}){{ end }}),
 {{- else }}
@@ -702,7 +738,7 @@ impl AuthenticationControllerImpl {
 impl AuthenticationController for AuthenticationControllerImpl {
     fn authenticate(&self, ticket: &str) -> Result<Subject, ControllerError> {
         self.ticket_verifier.verify(ticket).map_err(|error| match error {
-            TicketVerifierError::Refused { reason, .. } => ControllerError::ticket_refused(&reason),
+            TicketVerifierError::Refused { reason, .. } => ControllerError::login_refused(&reason),
             error => error.into(),
         })
     }

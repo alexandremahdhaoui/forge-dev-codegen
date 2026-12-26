@@ -358,7 +358,7 @@ func sharedForm(t *testing.T) string {
 		{"paths /notes/{noteId} get parameters 0", "$ref: \"#/components/parameters/NoteId\""},
 		{"paths /authors/{author}/notes get parameters 0", "$ref: \"#/components/parameters/Author\""},
 		{"paths /notes post requestBody", "$ref: \"#/components/requestBodies/NewNote\""},
-		{"paths /notes post responses 422", "$ref: \"#/components/responses/Refused\""},
+		{"paths /notes post responses 400", "$ref: \"#/components/responses/Refused\""},
 		{"paths /authors/{author}/notes get responses 200", "$ref: \"#/components/responses/Notes\""},
 		{"components parameters", sharedParameters},
 		{"components requestBodies", sharedBodies},
@@ -374,7 +374,7 @@ func TestAReferenceToASharedComponentIsRefusedByNameWhenItsTargetCannotBeRead(t 
 	refuses(t, sharedForm(t), map[string]refusal{
 		"a request body that does not exist":    {"paths /notes post requestBody $ref", `"#/components/requestBodies/Missing"`, `resolving "#/components/requestBodies/Missing" of the request body: no such component`},
 		"an answer that does not exist":         {"paths /authors/{author}/notes get responses 200 $ref", `"#/components/responses/Missing"`, `resolving "#/components/responses/Missing" of the 200 response: no such component`},
-		"an error response that does not exist": {"paths /notes post responses 422 $ref", `"#/components/responses/Missing"`, `resolving "#/components/responses/Missing" of the 422 response: no such component`},
+		"an error response that does not exist": {"paths /notes post responses 400 $ref", `"#/components/responses/Missing"`, `resolving "#/components/responses/Missing" of the 400 response: no such component`},
 		"a parameter that does not exist":       {"paths /notes/{noteId} get parameters 0 $ref", `"#/components/parameters/Missing"`, `resolving "#/components/parameters/Missing" of a parameter: no such component`},
 		"a request body that names a response":  {"paths /notes post requestBody $ref", `"#/components/responses/Notes"`, `resolving "#/components/responses/Notes" of the request body: only #/components/requestBodies refs are supported`},
 		"a parameter that comes back to itself": {"components parameters Author $ref", `"#/components/parameters/Author"`, `resolving "#/components/parameters/Author" of a parameter: the reference comes back to itself`},

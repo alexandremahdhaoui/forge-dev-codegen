@@ -100,7 +100,6 @@ controllers:
         answer: Welcome
 errors:
   secretIsWrong:
-    kind: authentication
     message: the secret is wrong
 ```
 

@@ -167,32 +167,38 @@ const driverTemplate = `
 
 use std::sync::Arc;
 
-use crate::controller::{ {{- range .Controllers }}{{ .Trait }}, {{ end }}ControllerError, ErrorKind};
+use crate::controller::{ {{- range .Controllers }}{{ .Trait }}, {{ end }}ControllerError};
 {{ template "pb" . }}
-{{- if .UsesInvalid }}
+fn refusal(code: tonic::Code, error_type: &'static str, message: &str) -> tonic::Status {
+    let mut metadata = tonic::metadata::MetadataMap::new();
+    metadata.insert(ERROR_TYPE, tonic::metadata::MetadataValue::from_static(error_type));
+
+    tonic::Status::with_metadata(code, message, metadata)
+}
+{{ if .UsesInvalid }}
 fn invalid_value(name: &str, cause: &str) -> tonic::Status {
-    tonic::Status::new(tonic::Code::InvalidArgument, format!("validating {name:?}: {cause}"))
+    refusal(tonic::Code::InvalidArgument, "{{ .RequestNotValid.Type }}", &format!("validating {name:?}: {cause}"))
 }
 {{ end }}
 fn internal_error(cause: &impl std::fmt::Debug) -> tonic::Status {
     eprintln!("{cause:?}");
 
-    tonic::Status::new(tonic::Code::{{ .Runtime.GrpcCode }}, "internal error")
+    refusal(tonic::Code::Internal, "{{ .InternalError.Type }}", "internal error")
 }
 
 fn status_of(error: ControllerError) -> tonic::Status {
-    let code = match error.kind() {
-        ErrorKind::{{ .Runtime.Variant }} => return internal_error(&error),
-{{- range .Taxonomy }}
-        ErrorKind::{{ .Variant }} => tonic::Code::{{ .GrpcCode }},
+    let code = match error.http_status() {
+{{- range .Codes }}
+        {{ range $i, $status := .HTTPStatuses }}{{ if $i }} | {{ end }}{{ $status }}{{ end }} => tonic::Code::{{ .Name }},
 {{- end }}
+        _ => return internal_error(&error),
     };
 
     if std::error::Error::source(&error).is_some() {
         eprintln!("{error:?}");
     }
 
-    tonic::Status::new(code, error.to_string())
+    refusal(code, error.error_type(), &error.to_string())
 }
 
 pub struct GrpcDriverConfig {
@@ -247,7 +253,7 @@ impl GrpcService {
         self.free.try_acquire().map_err(|_| {
             eprintln!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests);
 
-            tonic::Status::unavailable("too many open requests, try again")
+            refusal(tonic::Code::Unavailable, "{{ .Unavailable.Type }}", "too many open requests, try again")
         })
     }
 }

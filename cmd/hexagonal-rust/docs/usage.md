@@ -130,7 +130,7 @@ controllers:
         changes: true
 errors:
   chatIsUnknown:
-    kind: notFound
+    httpStatus: 404
     message: no chat has the reference "{reference}"
 login:
   adapters:
@@ -174,7 +174,8 @@ A field is `string`, `integer`, `number`, `boolean`, `bytes` or the name of a
 type. The keys `list`, `map` and `optional` wrap a field. A field that can be
 absent and can be null has `optional` twice. A secret of a store has the two keys
 `type: string` and `x-secret: true`. The field for the order of a store has the
-two keys `type: string` and `format: date-time`. A type with `enum` is a list of
+two keys `type: string` and `format: date-time`. A field with data about a person
+has the two keys `type` and `personalData: true`. A type with `enum` is a list of
 values.
 
 ### Stores
@@ -277,7 +278,7 @@ Methods that use the same file run one after the other from their first store ca
 The first store call waits up to 5 seconds for another method of the program, and
 then up to 5 seconds for a write of another program. The commit waits up to 5
 seconds for a read of another program. After this time the method fails with
-`the database is busy, try again` and nothing has changed. The error has the kind
+`the database is busy, try again` and nothing has changed. The error has the type
 `unavailable`, so a REST server answers 503 and a gRPC server `Unavailable`.
 
 Read a file, call a server or compute a long result before the first store call,
@@ -463,6 +464,46 @@ rows, or deletes the file and the files with the endings `-wal` and `-shm`.
 The generator refuses `x-secret` by name where no store holds the digest, and on
 a field that no lookup reads.
 
+### Personal data
+
+Personal data is information about a person, such as a name, an email address or a
+street. `personalData: true` marks a field with personal data. The generated code
+then leaves the value of the field out of the errors of a store, which a server
+writes into its log, and out of the table `audit`.
+
+```yaml
+types:
+  Guest:
+    id: string
+    email:
+      type: string
+      personalData: true
+    address: Address
+```
+
+| Place | What the program writes |
+|---|---|
+| the `Debug` text of the type | `email: hidden` |
+| an error of a lookup, of a duplicate or of a wrong `order` | `hidden` in place of the value |
+| an error for a saved row that does not fit its type | no part of the row |
+| the table `audit` | the row without the field. A list or a map of a type with personal data is missing completely |
+
+The store itself still keeps the value, and a controller, a client and a subscriber
+of an event still read the value. The table `audit` keeps the old rows that a
+program wrote before the field had the mark, so delete these rows yourself.
+
+A field of an event needs `personalData: true` when the field of the row has the mark.
+
+Never put personal data into the `message` of an entry below `errors`. A UDP server
+prints the message to stderr, and a program that calls the server can write the
+message into its own log. A message such as `no guest has the email "{email}"`
+shows the value there.
+
+The generator refuses a store whose `key` is personal data, because an audit event
+holds the key as plain text. Use a UUID as the key, and add a lookup by the field.
+The key of `publishes` and the answer of a tool of the kind `callTool` cannot be
+personal data either, because their errors show the value.
+
 ### Controllers and errors
 
 `ports` lists the ports of a controller. A port is a store, the subscriber of an
@@ -479,9 +520,13 @@ calls the method.
 
 Every method returns `ControllerError`. The key `errors` declares the errors that
 a controller gives, and the generator writes one function for each error, such as
-`ControllerError::chat_is_unknown(reference)`. A server turns the kind of an
-error into a status. The operator `?` turns the error of a port into a
-`ControllerError` of the kind `Runtime`, and the error keeps every cause.
+`ControllerError::chat_is_unknown(reference)`. `message` is the text for a person.
+`httpStatus` is the status that a REST server answers, and a gRPC server turns the
+status into its code. A program without such a server has no `httpStatus`. The
+function `error_type` gives the name of the entry, here `chatIsUnknown`. The
+operator `?` turns the error of a port into a `ControllerError` with the type
+`internalError`, and the error keeps every cause. The guide of rest-rust lists the
+names that no entry can have, because a server gives these errors itself.
 
 ### Ports of a kind
 
@@ -579,7 +624,7 @@ at most 365 days. Without a `max-age`, the adapter keeps the keys for 60 seconds
 The adapter loads the keys only once in this time, also when a token has an
 unknown key id. After a failed load, the adapter waits 60 seconds before the next
 one. Until a load works again, each login fails with the text
-`the login server is not available, try again` and the kind `unavailable`. A REST
+`the login server is not available, try again` and the type `unavailable`. A REST
 server answers 503 and never 401, because 401 tells a client that its token is
 wrong. The program prints the cause and the name of the setting to stderr. The
 address itself is never printed, because it can contain a password.
@@ -940,7 +985,13 @@ its decisions with the generated mock, such as `MockForgeProgram`.
 `secret` accepts one secret text from the configuration. The adapter `client`
 asks another program through a client cell. `request` maps each field of the
 request to `token`, and `reply` maps the field `id` of the type `Subject` to a
-field of the reply. A refused ticket is an error of the kind `Authentication`.
+field of the reply. A refused ticket is an error with the type `loginRefused`.
+
+The adapter `client` refuses the ticket when the other program answers with one of
+its declared errors, with `requestNotValid` or with `loginRefused`. The answer
+`unavailable` of the other program gives the type `unavailable`. Every other error
+of the other program, such as `pathNotFound` for a wrong address, gives the type
+`internalError`, because the ticket is not the cause.
 
 The adapter `secret` compares both values in constant time with the crate
 `aws-lc-rs`. The time of the comparison can still show the length of the secret,
@@ -1081,7 +1132,7 @@ stores, also the write of the call with `afterCall`.
 |---|---|
 | each port in this section | `failure` |
 | store | `missing` for `delete` and `update`, `duplicate` for `put` and `update` when a lookup answers `one` |
-| client of another program | `authentication`, `authorization`, `notFound`, `invalid`, `semantic`, `rateLimited`, `unavailable`, `notImplemented` |
+| client of another program | every `type` that the other server gives, such as `memoIsUnknown` or `unavailable`. The program does not know the names of the other server, so a misspelled name is not refused |
 | port with a name and a kind, such as `verifyToken` or `readClock` | `refused` |
 
 The program refuses a wish with a mistake before the controller runs, and names

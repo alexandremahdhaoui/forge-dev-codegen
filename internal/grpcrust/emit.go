@@ -22,7 +22,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/repeats"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -162,7 +161,8 @@ func (c cell) protoView() map[string]any {
 	return map[string]any{
 		"Header": header, "Cell": c.name, "Package": c.spec.Package, "Service": rustname.Pascal(c.service.Name),
 		"ServerModule": rustname.Snake(c.service.Name) + "_server", "ClientModule": rustname.Snake(c.service.Name) + "_client",
-		"Runtime": taxonomy.Runtime(""), "Taxonomy": taxonomy.Detailed(""),
+		"Codes": controllers.GRPCCodes(), "InternalError": controllers.InternalError,
+		"RequestNotValid": controllers.RequestNotValid, "Unavailable": controllers.Unavailable,
 	}
 }
 
@@ -184,6 +184,8 @@ mod pb {
 }
 
 mod zz_generated_wire;
+
+const ERROR_TYPE: &str = "type";
 {{ end -}}
 
 {{- define "wire" -}}

@@ -142,19 +142,18 @@ type QueryParam struct {
 }
 
 type Operation struct {
-	ID            string
-	Ident         string
-	Method        string
-	MethodLower   string
-	Path          string
-	Params        []Param
-	Query         []QueryParam
-	Body          string
-	Response      string
-	Status        int
-	InvalidStatus int
-	Auth          bool
-	Stream        bool
+	ID          string
+	Ident       string
+	Method      string
+	MethodLower string
+	Path        string
+	Params      []Param
+	Query       []QueryParam
+	Body        string
+	Response    string
+	Status      int
+	Auth        bool
+	Stream      bool
 }
 
 type Spec struct {
@@ -621,19 +620,18 @@ func parseOperation(path, method string, raw json.RawMessage, declared component
 	}
 
 	return Operation{
-		ID:            op.OperationID,
-		Ident:         rustname.RustIdent(op.OperationID),
-		Method:        strings.ToUpper(method),
-		MethodLower:   method,
-		Path:          path,
-		Params:        params,
-		Query:         query,
-		Body:          body,
-		Response:      response,
-		Status:        status,
-		InvalidStatus: invalidStatus(op),
-		Auth:          op.Auth != "",
-		Stream:        stream,
+		ID:          op.OperationID,
+		Ident:       rustname.RustIdent(op.OperationID),
+		Method:      strings.ToUpper(method),
+		MethodLower: method,
+		Path:        path,
+		Params:      params,
+		Query:       query,
+		Body:        body,
+		Response:    response,
+		Status:      status,
+		Auth:        op.Auth != "",
+		Stream:      stream,
 	}, nil
 }
 
@@ -782,19 +780,6 @@ func schemaOfContent(what string, held map[string]content, contentType string, s
 	}
 
 	return name, nil
-}
-
-func invalidStatus(op operation) int {
-	for _, candidate := range []struct {
-		code   string
-		status int
-	}{{"422", 422}, {"400", 400}} {
-		if _, ok := op.Responses[candidate.code]; ok {
-			return candidate.status
-		}
-	}
-
-	return 400
 }
 
 func sortedKeys[V any](m map[string]V) []string {
