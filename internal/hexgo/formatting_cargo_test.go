@@ -200,6 +200,12 @@ func TestGoAndRustPrintTheSameAnswerInEachFormat(t *testing.T) {
 		}
 	})
 
+	t.Run("a single dash is no command", func(t *testing.T) {
+		for _, words := range [][]string{{"-", "stays"}, {"-"}, {"-", "-"}, {"stays", "-", "-ojson"}} {
+			both.check(t, words...)
+		}
+	})
+
 	t.Run("an integer above 2 to the power of 53 keeps every digit", func(t *testing.T) {
 		if got := both.check(t, "rooms", "-o", "json", "9007199254740993"); !strings.Contains(got.out, `"pricePerNight": 9007199254740993,`) {
 			t.Errorf("got %s", got.out)
@@ -226,6 +232,10 @@ func TestGoAndRustChooseTheFormatInTheSameWay(t *testing.T) {
 		} {
 			both.check(t, strings.Fields(words)...)
 		}
+	})
+
+	t.Run("a single dash is no command of a program with a secret", func(t *testing.T) {
+		both.check(t, "-", "cards")
 	})
 
 	t.Run("an empty word hides the other words of a program with a secret", func(t *testing.T) {

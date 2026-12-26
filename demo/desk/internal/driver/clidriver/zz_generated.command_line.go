@@ -72,7 +72,7 @@ func Read(program Program, words []string) (Invocation, int, bool) {
 			}
 
 			return Invocation{Command: ServeTools, Arguments: r.general}, 0, true
-		case r.command == nil && !strings.HasPrefix(word, "-"):
+		case r.command == nil && (word == "-" || !strings.HasPrefix(word, "-")):
 			if refusal := r.choose(word); refusal != "" {
 				return r.refuse("%s", refusal)
 			}
