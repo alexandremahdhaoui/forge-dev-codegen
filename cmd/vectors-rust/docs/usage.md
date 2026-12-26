@@ -133,7 +133,7 @@ a_week_knows_the_dishes:
   editor:
     - open: menuDir/weeks/one.yaml
       findings:
-        - '1:9-13 unknown-name: the dish "stew" is unknown, the dishes are soup'
+        - '1:9-13 unknown-name: unknown dish "stew", expected soup'
     - complete: '1:9'
       offers:
         - '1:9-13 "soup"'

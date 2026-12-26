@@ -73,7 +73,7 @@ fn every_wrong_file_of_a_thousand_is_named_in_one_refusal() {
 
     let refusal = sandbox.chain(&reads.read_typed_documents_in_directory(every_file()).expect_err("the wrong files were accepted"));
 
-    let message = "the value 8080 is no string, write a text, in quotes when it looks like a number";
+    let message = "expected a string but found 8080, add quotes: \"8080\"";
     assert_eq!(
         refusal,
         format!(

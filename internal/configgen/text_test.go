@@ -133,7 +133,7 @@ func TestEveryLoaderNamesTheKeyAndTheSourceOfAnEmptyOrMissingText(t *testing.T) 
 		{name: "an empty home directory", args: []string{key}, env: []string{"DEMO_HOME="}, stderr: "reading homeDir from DEMO_HOME: the value is empty"},
 		{name: "an ordinary text stays valid when it is empty", args: []string{key, "--greeting="}, stdout: []string{`"greeting":""`}},
 		{name: "every entry of the file is spelled in camel case", args: []string{key}, file: "memoStore: disk\n", stdout: []string{`"memo_store":"disk"`}},
-		{name: "another spelling of an entry", args: []string{key}, file: "memo_store: disk\n", stderr: "hidden, because the file can hold apiKey, waiting: the entries are apiKey, greeting, memoStore, note, waiting"},
+		{name: "another spelling of an entry", args: []string{key}, file: "memo_store: disk\n", stderr: "unknown entry, expected apiKey, greeting, memoStore, note, waiting. The entry is not shown because the file may contain apiKey, waiting"},
 		{name: "a secret with four characters and eight bytes in a flag", args: []string{"--api-key=éééé"}, stderr: "reading apiKey from --api-key: " + short, ownWords: true},
 		{name: "a secret with four characters and eight bytes in the file", file: "apiKey: éééé\n", stderr: `entry "apiKey": ` + short},
 		{name: "an empty entry for a text that is never empty", args: []string{key}, file: "note: \"\"\n", stderr: `entry "note": the value is empty`},

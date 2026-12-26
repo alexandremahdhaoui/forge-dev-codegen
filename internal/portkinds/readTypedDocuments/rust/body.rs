@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use rust_lsp_common::controller::{LanguageController, LanguageControllerImpl};
 use rust_lsp_common::port::{DocumentError, Documents, FoundFiles, ProjectFiles, ProjectFilesError};
-use rust_lsp_common::types::document::{DescribedBy, Document, FileKind, Finding, Place as Position};
+use rust_lsp_common::types::document::{DescribedBy, Document, FileKind, Finding, Place as Position, Severity};
 use rust_lsp_common::types::schema::OpenApi;
 use rust_lsp_common::util::{openapi, yaml};
 
@@ -176,6 +176,7 @@ fn findings_of(directory: &Path, schema: &str, saved: Vec<Document>) -> Result<V
 }
 
 fn refuse(schema: &str, mut findings: Vec<Finding>) -> Result<(), Cause> {
+    findings.retain(|finding| finding.severity == Severity::Error);
     if findings.is_empty() {
         return Ok(());
     }

@@ -142,7 +142,7 @@ var _ = template.Must(templates.Parse(`
         bail!("reading the parameter projectDir: the directory {project:?} does not exist");
     }
 
-    let (lines, code) = driver.lint(&project.to_string_lossy()).context("running {{ .Name }}")?;
+    let (lines, code) = driver.lint(&project.to_string_lossy())?;
 
     {{ template "screen" . }}.print(lines)?;
 
@@ -158,7 +158,7 @@ var _ = template.Must(templates.Parse(`
         return Ok(i32::from(kind.is_none()));
     }
 
-    driver.serve().context("running {{ .Name }}")?;
+    driver.serve()?;
 
     Ok(0)
 {{- end }}

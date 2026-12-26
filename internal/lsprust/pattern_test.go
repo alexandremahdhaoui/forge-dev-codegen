@@ -38,7 +38,9 @@ func TestTwoPatternsMeetWhenOneFileFitsBoth(t *testing.T) {
 		{"**/a/*.yaml", "**/menu.yaml", true},
 		{"**/menu.yaml", "**/week.yaml", false},
 		{"a/**/menu.yaml", "b/**/menu.yaml", false},
-		{"**/a/menu.yaml", "menu.yaml", false},
+		{"**/a/menu.yaml", "menu.yaml", true},
+		{"**/a/menu.yaml", "b/menu.yaml", false},
+		{"a/**/menu.yaml", "menu.yaml", false},
 	} {
 		if oneFileFitsBoth(tc.a, tc.b) != tc.meets || oneFileFitsBoth(tc.b, tc.a) != tc.meets {
 			t.Errorf("%s and %s: wanted %t", tc.a, tc.b, tc.meets)
