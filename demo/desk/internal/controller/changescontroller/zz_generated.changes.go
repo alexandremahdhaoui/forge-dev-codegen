@@ -27,7 +27,8 @@ import (
 
 const (
 	nothingChanged = "Nothing changed"
-	notComplete    = "The run is not complete"
+	stopped        = "Stopped"
+	notComplete    = "The command stopped before its end"
 )
 
 type Error struct {
@@ -101,8 +102,8 @@ func explained(err error) error {
 		return &Error{Result: notComplete, IsUnfinished: true, Cause: err}
 	}
 
-	if failed != nil {
-		return &Error{Result: nothingChanged, Kept: failed.Report.Kept, Cause: err}
+	if failed != nil && failed.IsUndone {
+		return &Error{Result: stopped, Kept: failed.Report.Kept, Cause: err}
 	}
 
 	return Refused(err)

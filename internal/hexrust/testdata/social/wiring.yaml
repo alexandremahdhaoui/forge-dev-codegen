@@ -4,6 +4,8 @@ injectErrors:
 ports:
   ChatStore:
     default: chat_sqlite
+  IdentityClient:
+    timeLimit: 5s
   TicketVerifier:
     default: ticket_verifier_client
 drivers:

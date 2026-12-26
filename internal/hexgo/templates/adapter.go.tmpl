@@ -1,5 +1,5 @@
 {{ .Header }}
-{{- $adapter := .Adapter }}{{ $port := .Port }}
+{{- $adapter := .Adapter }}
 {{ if .Adapter.Target }}
 //go:build {{ .Adapter.Target }}
 {{ end }}
@@ -26,19 +26,6 @@ func New{{ .Adapter.Exported }}(ctx context.Context, config {{ .Adapter.Exported
 }
 {{ range .Methods }}
 func (port *portOf{{ $adapter.Exported }}) {{ .Signature }} {
-{{- if .Answer }}
-	answer, err := {{ .Call $adapter.Name }}
-	if err != nil {
-		return answer, fmt.Errorf("calling {{ .Declared }} of {{ $port }}: %w", err)
-	}
-
-	return answer, nil
-{{- else }}
-	if err := {{ .Call $adapter.Name }}; err != nil {
-		return fmt.Errorf("calling {{ .Declared }} of {{ $port }}: %w", err)
-	}
-
-	return nil
-{{- end }}
+	return {{ .Call $adapter.Name }}
 }
 {{ end }}

@@ -43,6 +43,7 @@ const (
 	donePart  = "run.done"
 
 	privateMode = 0o600
+	longestName = 255
 )
 
 type fileChange struct {
@@ -153,6 +154,10 @@ func (p *plan) finish() error {
 	missing := map[string]bool{}
 
 	for _, change := range p.files {
+		if err := refuseANameWithoutRoomForItsHiddenCopy(change.place); err != nil {
+			return err
+		}
+
 		root, err := openDirectory(place{Root: change.place.Root})
 		if err != nil {
 			return err
@@ -176,6 +181,19 @@ func (p *plan) finish() error {
 	return nil
 }
 
+func newRun() string { return fmt.Sprintf("%s-%d", tool, time.Now().UnixNano()) }
+
+func refuseANameWithoutRoomForItsHiddenCopy(p place) error {
+	hidden := journalLog{Run: newRun()}.hidden(p)
+
+	excess := len(hidden.leaf()) - longestName
+	if excess <= 0 {
+		return nil
+	}
+
+	return fmt.Errorf("the name of %s is too long, expected at most %d bytes", p, len(p.leaf())-excess)
+}
+
 func directoriesAbove(p place) []place {
 	above := []place{}
 	for directory := p.directory(); directory.Name != ""; directory = directory.directory() {
@@ -190,7 +208,7 @@ func directoriesAbove(p place) []place {
 }
 
 func (p *plan) log() (journalLog, error) {
-	log := journalLog{Version: journalVersion, Run: fmt.Sprintf("%s-%d", tool, time.Now().UnixNano())}
+	log := journalLog{Version: journalVersion, Run: newRun()}
 	missing := map[string]place{}
 
 	for _, change := range p.files {
@@ -282,6 +300,16 @@ func (j journal) recover() (runtypes.RunReport, error) {
 	return report, nil
 }
 
+func (j journal) refuseALogThatCannotBeRead() error {
+	for _, name := range []string{donePart, swapPart, stagePart} {
+		if _, err := j.readLog(name); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func (j journal) holdsAStoppedRun() (bool, error) {
 	for _, name := range []string{stagePart, swapPart, donePart} {
 		seen, err := look(j.place(name))
@@ -306,10 +334,15 @@ func (j journal) perform(p *plan) (runtypes.RunReport, error) {
 	if err := j.write(log, p); err != nil {
 		report, second := j.recover()
 		if second != nil {
-			return runtypes.RunReport{}, stopped(fmt.Errorf("%w. Going back: %w", err, second))
+			return runtypes.RunReport{}, stopped(fmt.Errorf("%w. Undoing the changes: %w", err, second))
 		}
 
-		return runtypes.RunReport{}, &RunError{Reason: "the run failed and every change was taken back", Report: report, Cause: err}
+		reason := "all changes were undone"
+		if len(report.Kept) > 0 {
+			reason += " except in the kept files"
+		}
+
+		return runtypes.RunReport{}, &RunError{Reason: reason, IsUndone: true, Report: report, Cause: err}
 	}
 
 	if err := j.syncStateDir(); err != nil {
@@ -377,7 +410,7 @@ func (j journal) readLog(name string) (*journalLog, error) {
 	hasOtherTool := log.Run != "" && !strings.HasPrefix(log.Run, tool+"-")
 
 	if hasOtherVersion || hasOtherTool {
-		return nil, fmt.Errorf("another version of %s wrote %s, nothing was changed. Start the version that wrote the log", tool, p)
+		return nil, fmt.Errorf("another version of %s wrote %s. Start the version that wrote the log", tool, p)
 	}
 
 	asWritten, err := json.Marshal(log)
@@ -400,7 +433,7 @@ func (j journal) readLog(name string) (*journalLog, error) {
 }
 
 func damaged(log place, reason error) error {
-	return fmt.Errorf("%s is damaged, nothing was changed. Compare each file that the log names with your copy, then delete the log: %w", log, reason)
+	return fmt.Errorf("%s is damaged. Compare each file that the log names with your copy, then delete the log: %w", log, reason)
 }
 
 func (j journal) stage(log journalLog, p *plan) error {

@@ -19,7 +19,10 @@ fn number() -> u64 {
 async fn driver() -> (HttpDriver, String) {
     let players = Arc::new(PlayerControllerWithPorts::new(PlayerControllerPorts {}));
     let slips = Arc::new(SlipControllerWithPorts::new(SlipControllerPorts {
-        places_client: Arc::new(PlacesRestClient::new(PlacesRestClientConfig::default())),
+        places_client: Arc::new(PlacesRestClient::new(PlacesRestClientConfig {
+            base_url: "http://127.0.0.1:8080".to_string(),
+            time_limit: Duration::from_secs(5),
+        })),
     }));
     let mut driver = HttpDriver::new(HttpDriverConfig::default(), players, slips);
     driver.bind().await.unwrap();
