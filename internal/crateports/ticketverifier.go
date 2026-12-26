@@ -16,6 +16,7 @@ package crateports
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
@@ -54,7 +55,12 @@ func TicketVerifier(language string, adapters []string) (portkinds.Port, error) 
 	return resolve(language, spec, nil, map[string]portkinds.Schema{SubjectType: subject})
 }
 
-func TicketVerifierClientShape(call ClientCall, subject []Assign) ClientShape {
+type LoginServerErrors struct {
+	Unavailable       string
+	NotAboutTheTicket []string
+}
+
+func TicketVerifierClientShape(call ClientCall, subject []Assign, errors LoginServerErrors) ClientShape {
 	return ClientShape{
 		Implements: TicketVerifierPort,
 		Struct:     TicketVerifierPort + "Client",
@@ -68,15 +74,41 @@ func TicketVerifierClientShape(call ClientCall, subject []Assign) ClientShape {
 		Call:      call,
 		OkBinding: "reply",
 		Success:   "Ok(" + StructLiteral(SubjectType, AssignFields(subject), "            ") + ")",
-		Refused:   ticketVerifierFailure("Refused", "reason"),
-		Failed:    ticketVerifierFailure("Call", "source: Box::new(error)"),
+		FailureOf: failureOf(call.Port.Trait+"Error", errors),
 	}
 }
 
-func ticketVerifierFailure(variant, field string) string {
-	fields := []string{`method: "` + ticketVerifierMethod + `".to_string()`, field}
+func failureOf(portError string, errors LoginServerErrors) string {
+	notAboutTheTicket := make([]string, 0, len(errors.NotAboutTheTicket))
+	for _, errorType := range errors.NotAboutTheTicket {
+		notAboutTheTicket = append(notAboutTheTicket, fmt.Sprintf("    %q,\n", errorType))
+	}
 
-	return "Err(" + StructLiteral(ticketVerifierError+"::"+variant, fields, "            ") + ")"
+	return fmt.Sprintf(`const NOT_ABOUT_THE_TICKET: &[&str] = &[
+%[1]s];
+
+fn failure_of(error: %[2]s) -> %[3]s {
+    let method = "%[4]s".to_string();
+
+    match &error {
+        %[2]s::Refused { error_type, .. } if error_type == %[5]q => %[3]s::Unavailable {
+            method,
+            reason: "the login server is not available, try again",
+            source: Box::new(error),
+        },
+        %[2]s::Refused { error_type, message, .. } if !NOT_ABOUT_THE_TICKET.contains(&error_type.as_str()) => {
+            %[3]s::Refused {
+                method,
+                reason: message.clone(),
+            }
+        }
+        _ => %[3]s::Call {
+            method,
+            source: Box::new(error),
+        },
+    }
+}
+`, strings.Join(notAboutTheTicket, ""), portError, ticketVerifierError, ticketVerifierMethod, errors.Unavailable)
 }
 
 func TicketVerifierSources() []Source {

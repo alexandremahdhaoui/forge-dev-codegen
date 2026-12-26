@@ -342,7 +342,7 @@ func (d *Driver) enter(operation string) error {
 	default:
 		_, _ = fmt.Fprintf(os.Stderr, "refusing %s: the limit of %d openRequests is reached\n", operation, d.config.OpenRequests)
 
-		return &rejection{ {{- ofTheServer "unavailable" }}, Message: "too many open requests, try again"}
+		return &rejection{ {{- ofTheServer unavailable }}, Message: "too many open requests, try again"}
 	}
 }
 

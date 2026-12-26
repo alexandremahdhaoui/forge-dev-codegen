@@ -648,7 +648,7 @@ impl HttpState {
         self.free.try_acquire().map_err(|_| {
             eprintln!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests);
 
-            reject({{ ofTheServer "unavailable" }}, "too many open requests, try again".to_string())
+            reject({{ ofTheServer unavailable }}, "too many open requests, try again".to_string())
         })
     }
 }

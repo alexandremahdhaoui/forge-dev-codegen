@@ -20,6 +20,7 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
@@ -190,7 +191,9 @@ func (w *writer) addLogin(clients []cellmanifest.Port) error {
 		return fmt.Errorf("login: %w", err)
 	}
 
-	shape := crateports.TicketVerifierClientShape(call, assigned)
+	shape := crateports.TicketVerifierClientShape(call, assigned, crateports.LoginServerErrors{
+		Unavailable: controllers.Unavailable.Type, NotAboutTheTicket: controllers.TypesNotAboutTheTicket(),
+	})
 	module := crateports.ClientModule(trait)
 
 	w.adapt(cellmanifest.Adapter{
