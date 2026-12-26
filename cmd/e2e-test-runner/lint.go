@@ -19,6 +19,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge/pkg/documentcontroller"
@@ -32,6 +34,8 @@ type mistake struct {
 }
 
 type cellOfTheCases struct{ SrcDir string }
+
+var lineOfMessage = regexp.MustCompile(`\bline ([1-9]\d{0,8})\b`)
 
 func NewHandlers() Handlers { return Handlers{Lint: lint} }
 
@@ -92,6 +96,11 @@ func lint(ctx context.Context, input LintInput, spec *Spec) (*LintOutput, error)
 		}
 
 		found := documentcontroller.FindingAt(file, string(content), documenttypes.RuleRefused, m.Message, m.Path...)
+		if line := lineOfMessage.FindStringSubmatch(m.Message); len(m.Path) == 0 && line != nil {
+			found.Line, _ = strconv.Atoi(line[1])
+			found.Column, found.EndColumn = 1, 1
+		}
+
 		output.Findings = append(output.Findings, Finding{
 			Path: found.Path, Line: found.Line, Column: found.Column, EndColumn: found.EndColumn, Rule: string(found.Rule), Message: found.Message,
 		})

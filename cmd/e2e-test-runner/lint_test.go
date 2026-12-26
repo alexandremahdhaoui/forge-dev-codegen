@@ -77,6 +77,24 @@ func TestLintFindsEachMistakeInTheUnsavedTextAndNeedsNoProgram(t *testing.T) {
 	}
 }
 
+func TestASyntaxMistakeAppearsAtItsLine(t *testing.T) {
+	root := toolInRust(t)
+
+	for name, tc := range map[string]struct {
+		text string
+		line int
+	}{
+		"a line that is not complete": {"a_case:\n  run:\n    - menus\nx: [\n", 4},
+		"a tab in the indentation":    {"a_case:\n  run:\n\t- menus\n", 3},
+		"a key that appears twice":    {"a_case:\n  run:\n    - menus\n  stdin: a\n  stdin: b\n", 5},
+	} {
+		found := lintedBy(t, questionAbout(t, root, tc.text))
+		if len(found) != 1 || found[0].Line != tc.line {
+			t.Errorf("%s: got %+v, want one mistake on line %d", name, found, tc.line)
+		}
+	}
+}
+
 func TestLintFindsACallWithoutAnOperationAtItsStep(t *testing.T) {
 	root := t.TempDir()
 	programtest.Write(t, root, "api.yaml", "paths:\n  /ready:\n    get:\n      operationId: getReady\n      responses:\n        \"200\":\n          description: Ready\n")
