@@ -108,10 +108,48 @@ func connectionsThatWait(t *testing.T, p *program) string {
 	return fmt.Sprintf("%d of %d connections wait for a busy program", waiting, clients)
 }
 
+func requestsInOneWriteOfAClientThatLeft(t *testing.T, p *program) string {
+	t.Helper()
+
+	const (
+		clients  = 10
+		requests = 5
+	)
+
+	first, later := []string{}, []string{}
+
+	for c := range clients {
+		raw := ""
+
+		for r := range requests {
+			text := fmt.Sprintf("write-%d-%d", c, r)
+			raw += strings.Replace(request("POST", "/notes", `{"links":{},"text":"`+text+`","tone":"calm"}`), "Connection: close\r\n", "", 1)
+
+			if r == 0 {
+				first = append(first, "/notes/guest-"+text)
+			} else {
+				later = append(later, "/notes/guest-"+text)
+			}
+		}
+
+		client := dial(t, p.notes)
+		if _, err := io.WriteString(client, raw); err != nil {
+			t.Fatal(err)
+		}
+
+		_ = client.Close()
+	}
+
+	lostFirst, lostLater := p.unsaved(t, first, longestAnswer), p.unsaved(t, later, 2*time.Second)
+	t.Logf("%s: %d of %d later requests are lost", p.language, len(lostLater), len(later))
+
+	return fmt.Sprintf("%d first requests are lost, later requests are lost: %t", len(lostFirst), len(lostLater) > 0)
+}
+
 func compareConnections(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
-	for _, compare := range []func(t *testing.T, p *program) string{completeAnswersAfterTheEndOfTheRequest, connectionsThatWait} {
+	for _, compare := range []func(t *testing.T, p *program) string{completeAnswersAfterTheEndOfTheRequest, connectionsThatWait, requestsInOneWriteOfAClientThatLeft} {
 		inGo.start(t)
 		inRust.start(t)
 
