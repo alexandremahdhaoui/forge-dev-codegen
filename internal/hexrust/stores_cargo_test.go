@@ -203,7 +203,7 @@ func TestAStoreWithoutAnOrderSortsByItsKeyAndHasNoCursor(t *testing.T) {
 func TestTheNameOfAStoreAndNotOfItsRowNamesItsTableItsFilesAndItsKeys(t *testing.T) {
 	root := copyOf(t, stores)
 	programtest.Set(t, root, specFile, "stores ArchiveStore", "row: Voucher\nkey: id\nlookups:\n  - by:\n      - secret\n    answers: one\nadapters:\n  - sqlite")
-	programtest.Set(t, root, specFile, "controllers Keeper ports 12", "ArchiveStore")
+	programtest.Set(t, root, specFile, "controllers Keeper ports 13", "ArchiveStore")
 
 	files := generateInto(t, root, "driver/idle")
 
