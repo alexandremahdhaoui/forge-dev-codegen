@@ -103,14 +103,14 @@ fn lock_when_no_preview_reads(file: &File) -> Result<(), TryLockError> {
 impl Run for RunSystem {
     fn recover(&self) -> Result<RunReport, RunError> {
         self.take_lock()?;
-        let recovered = self.programs().and_then(|programs| {
-            Journal {
-                state_dir: &self.state_dir,
-                programs: &programs,
-            }
-            .recover()
-        });
-        recovered.map_err(|source| RunError::Stopped { source })
+        let refused = |source| RunError::Refused { source };
+        let programs = self.programs().map_err(refused)?;
+        let journal = Journal {
+            state_dir: &self.state_dir,
+            programs: &programs,
+        };
+        journal.refuse_a_log_that_cannot_be_read().map_err(refused)?;
+        journal.recover().map_err(|source| RunError::Stopped { source })
     }
 
     fn check(&self, changes: Vec<Change>) -> Result<Box<dyn CheckedRun>, RunError> {

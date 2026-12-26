@@ -85,7 +85,7 @@ func (e *RunError) Unwrap() error { return e.Cause }
 func refused(cause error) error { return &RunError{Reason: "refusing the changes", Cause: cause} }
 
 func stopped(cause error) error {
-	return &RunError{Reason: "start the command again to complete or undo them", IsUnfinished: true, Cause: cause}
+	return &RunError{Reason: "start the command again to complete or undo its changes", IsUnfinished: true, Cause: cause}
 }
 
 func New(stateDir string) Run { return &run{stateDir: stateDir} }
@@ -154,7 +154,12 @@ func (r *run) Recover(ctx context.Context) (runtypes.RunReport, error) {
 		return runtypes.RunReport{}, err
 	}
 
-	report, err := journal{stateDir: r.stateDir}.recover()
+	held := journal{stateDir: r.stateDir}
+	if err := held.refuseALogThatCannotBeRead(); err != nil {
+		return runtypes.RunReport{}, refused(err)
+	}
+
+	report, err := held.recover()
 	if err != nil {
 		return report, stopped(err)
 	}

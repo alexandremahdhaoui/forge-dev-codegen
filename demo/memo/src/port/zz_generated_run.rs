@@ -25,7 +25,7 @@ pub enum RunError {
     Refused { source: Cause },
     #[error("{}", undone(.report))]
     WentBack { report: RunReport, source: Cause },
-    #[error("start the command again to complete or undo them")]
+    #[error("start the command again to complete or undo its changes")]
     Stopped { source: Cause },
     #[error("the files are written and {action} failed, start the command again")]
     NotSent { action: String, source: Cause },

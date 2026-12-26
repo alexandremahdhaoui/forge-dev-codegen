@@ -150,7 +150,7 @@ mod tests {
 
         let error = StateControllerImpl::new(Arc::new(run)).recover().unwrap_err();
 
-        assert_eq!(error.to_string(), "Not all changes were made");
+        assert_eq!(error.to_string(), "The command stopped before its end");
     }
 
     #[test]

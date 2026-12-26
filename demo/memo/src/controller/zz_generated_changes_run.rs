@@ -31,7 +31,7 @@ impl From<RunError> for ChangesError {
         let (result, kept) = match &error {
             RunError::Busy | RunError::Refused { .. } => ("Nothing changed", Vec::new()),
             RunError::WentBack { report, .. } => ("Stopped", report.kept.clone()),
-            RunError::Stopped { .. } | RunError::NotSent { .. } => ("Not all changes were made", Vec::new()),
+            RunError::Stopped { .. } | RunError::NotSent { .. } => ("The command stopped before its end", Vec::new()),
         };
 
         Self {
