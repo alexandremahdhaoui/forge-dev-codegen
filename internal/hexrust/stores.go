@@ -438,6 +438,10 @@ func (w *writer) addFeed(feed controllers.Feed) error {
 	v := viewOfFeed(w.spec, feed)
 	data := map[string]any{"Header": header, "Event": v}
 
+	if err := w.addEvents(); err != nil {
+		return err
+	}
+
 	if err := w.render(storeTemplates, "port", v.PortSnake, "subscribe_port", data); err != nil {
 		return err
 	}

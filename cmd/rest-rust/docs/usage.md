@@ -359,8 +359,8 @@ The server does not close a connection on which a client sends nothing. When suc
 connections use up the limit of open files, the server accepts no new connection,
 and the health checks do not answer either.
 
-A program needs up to one thread for each open request, one for each CPU, one for
-each open event stream and a few more. The sum of `openRequests` of all servers
+A program needs up to one thread for each open request, one for each CPU and a few
+more. An open event stream needs no thread. The sum of `openRequests` of all servers
 gives the largest number of threads for requests. A limit of threads or processes, for
 example `pids.max` in a cluster, must be higher than this sum. Below it, the
 open requests can take every thread. The program then answers no request any more, but
@@ -431,7 +431,7 @@ operator changes the time with `--identity-client-time-limit`.
 A client whose document has `x-auth` takes the port `TokenSource` and sends its
 token. A failure of the `TokenSource` is an `Authentication` error. A method of a
 client blocks its thread inside the tokio runtime, so a controller stays a plain
-function. A stream method gives a `std::sync::mpsc::Receiver`.
+function. A stream method gives `Events` from `crate::types::event_stream`.
 
 ## Crates in Cargo.toml
 

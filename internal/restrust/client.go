@@ -464,6 +464,9 @@ use crate::{{ .Port }}::{{ "{" }}{{ .Trait }}, {{ .Error }}{{ "}" }};
 {{- if .Auth }}
 use crate::port::token_source::TokenSource;
 {{- end }}
+{{- if .HasStream }}
+use crate::types::event_stream;
+{{- end }}
 use crate::{{ .Messages }}::{ {{- range $i, $t := .Types }}{{ if $i }}, {{ end }}{{ $t }}{{ end -}} };
 
 mod zz_generated_wire;
@@ -660,20 +663,20 @@ async fn stream_events<W, T>(
     operation: &str,
     request: reqwest::RequestBuilder,
     shape: Shape,
-) -> Result<std::sync::mpsc::Receiver<T>, Failure<{{ $.Error }}>>
+) -> Result<event_stream::Events<T>, Failure<{{ $.Error }}>>
 where
     W: DeserializeOwned + Send + 'static,
     T: From<W> + Send + 'static,
 {
     let response = send(operation, request).await?;
-    let (sender, receiver) = std::sync::mpsc::channel();
+    let (sender, events) = event_stream::Events::channel();
 
     tokio::spawn(forward_events::<W, T>(response, sender, shape));
 
-    Ok(receiver)
+    Ok(events)
 }
 
-async fn forward_events<W, T>(mut response: reqwest::Response, sender: std::sync::mpsc::Sender<T>, shape: Shape)
+async fn forward_events<W, T>(mut response: reqwest::Response, sender: event_stream::EventSender<T>, shape: Shape)
 where
     W: DeserializeOwned + Send + 'static,
     T: From<W> + Send + 'static,
@@ -696,7 +699,7 @@ where
             let frame: Vec<u8> = buffer.drain(..end + 2).collect();
 
             for event in parse_frame::<W>(&frame, &shape) {
-                if sender.send(T::from(event)).is_err() {
+                if !sender.send(T::from(event)) {
                     return;
                 }
             }
@@ -737,7 +740,7 @@ fn parse_frame<W: DeserializeOwned>(frame: &[u8], shape: &Shape) -> Vec<W> {
 
 impl {{ .Trait }} for {{ .Struct }} {
 {{- range .Operations }}
-    fn {{ .Ident }}(&self, {{ if .UsesInput }}request{{ else }}_request{{ end }}: {{ .Request }}) -> Result<{{ if .Stream }}std::sync::mpsc::Receiver<{{ .Reply }}>{{ else }}{{ .Reply }}{{ end }}, {{ $.Error }}> {
+    fn {{ .Ident }}(&self, {{ if .UsesInput }}request{{ else }}_request{{ end }}: {{ .Request }}) -> Result<{{ if .Stream }}event_stream::Events<{{ .Reply }}>{{ else }}{{ .Reply }}{{ end }}, {{ $.Error }}> {
         let operation = "{{ .ID }}";
 {{- range .QueryLines }}
         {{ . }}

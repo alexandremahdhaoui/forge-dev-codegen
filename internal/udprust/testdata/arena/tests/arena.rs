@@ -1,6 +1,5 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
-use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -13,6 +12,7 @@ use arena::driver::udp::{UdpDriver, UdpDriverConfig, UdpDriverError};
 use arena::port::arena_client::{ArenaClient, ArenaClientError};
 use arena::types::arena_messages::{Hello, Measures as MeasuresMessage, Move as MoveMessage, Nothing, Place as PlaceMessage};
 use arena::types::count::Count;
+use arena::types::event_stream::{EventSender, Events};
 use arena::types::listener::Listener;
 use arena::types::measures::Measures;
 use arena::types::place::Place;
@@ -26,7 +26,7 @@ const PATIENCE: Duration = Duration::from_secs(20);
 
 #[derive(Default)]
 struct Game {
-    listeners: Mutex<Vec<(String, Sender<Count>)>>,
+    listeners: Mutex<Vec<(String, EventSender<Count>)>>,
     moves: Mutex<Vec<Step>>,
     pause: Duration,
 }
@@ -43,7 +43,7 @@ impl Game {
             .unwrap()
             .iter()
             .filter(|(listener, _)| listener == session_id)
-            .map(|(_, counts)| counts.send(Count { total, place: place.clone() }).is_ok())
+            .map(|(_, counts)| counts.send(Count { total, place: place.clone() }))
             .collect()
     }
 
@@ -53,8 +53,8 @@ impl Game {
 }
 
 impl GameController for Game {
-    fn count(&self, input: Listener) -> Result<Receiver<Count>, ControllerError> {
-        let (sender, counts) = channel();
+    fn count(&self, input: Listener) -> Result<Events<Count>, ControllerError> {
+        let (sender, counts) = Events::channel();
         let listener = String::from_utf8(input.session_id).unwrap();
         self.listeners.lock().unwrap().push((listener, sender));
 

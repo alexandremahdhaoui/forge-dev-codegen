@@ -28,6 +28,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 )
 
 const (
@@ -153,12 +154,14 @@ func generate(document []byte, opts Options) (string, error) {
 	v.Mocks = p.mocksOf(traits)
 
 	var out bytes.Buffer
-	if err := vectorsTmpl.Execute(&out, v); err != nil {
+	if err := vectorsTmpl.Execute(&out, &v); err != nil {
 		return "", fmt.Errorf("rendering the vectors: %w", err)
 	}
 
 	return out.String(), nil
 }
+
+func (*view) TypeOfEvents() string { return wire.PathOfEvents }
 
 func (v *view) add(test testView) {
 	v.Tests = append(v.Tests, test)

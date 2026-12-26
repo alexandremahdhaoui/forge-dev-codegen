@@ -29,7 +29,6 @@ import (
 const (
 	unknownSession = "unknown"
 	sessionKey     = "sessionId"
-	silentStream   = "Ok(std::sync::mpsc::channel().1)"
 )
 
 type sentView struct {
@@ -139,7 +138,7 @@ func (p program) datagramOf(test testView, d driver, v vector) (testView, error)
 		event, err := p.eventOf(&test.Datagram, d, v, input)
 
 		expected = append(expected, event)
-		expected = append(expected, d.silentStreams(rpc.Name)...)
+		expected = append(expected, p.silentStreams(d, rpc.Name)...)
 		test.Controllers = p.controllersOf(d, "None", expected...)
 
 		return test, err
@@ -156,7 +155,7 @@ func (p program) datagramOf(test testView, d driver, v vector) (testView, error)
 
 	expected = append(expected, answer)
 	if isOpen || opens && len(v.ControllerReply) > 0 {
-		expected = append(expected, d.silentStreams("")...)
+		expected = append(expected, p.silentStreams(d, "")...)
 	}
 
 	test.Controllers = p.controllersOf(d, "None", expected...)
@@ -268,13 +267,13 @@ func (p program) datagramInput(d driver, call wire.BoundCall, message, sessionID
 	return p.valuesOf(d).inputOf(held, fields, call)
 }
 
-func (d driver) silentStreams(tested string) []expectation {
+func (p program) silentStreams(d driver, tested string) []expectation {
 	streams := []expectation{}
 
 	for _, name := range d.surface() {
 		if call := d.calls[name]; call.Method.Stream != "" && name != tested {
 			stream := expectationOf(call)
-			stream.Answer = silentStream
+			stream.Answer = "Ok(" + p.crate + "::" + wire.PathOfEvents + "::channel().1)"
 			streams = append(streams, stream)
 		}
 	}

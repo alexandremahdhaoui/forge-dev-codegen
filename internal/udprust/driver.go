@@ -305,9 +305,6 @@ const driverTemplate = `
 
 use std::collections::{ {{- if .Hello }}HashMap, {{ end }}HashSet};
 use std::net::SocketAddr;
-{{- if .Events }}
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
-{{- end }}
 {{- if .Hello }}
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 {{- else }}
@@ -321,6 +318,9 @@ use tokio::time::MissedTickBehavior;
 {{- end }}
 
 use crate::controller::{ {{- range $i, $c := .Controllers }}{{ if $i }}, {{ end }}{{ $c.Trait }}{{ end -}} };
+{{- if .Events }}
+use crate::types::event_stream::{Events, NoEvent};
+{{- end }}
 
 mod zz_generated_wire;
 
@@ -494,7 +494,7 @@ const EVENTS: [u8; {{ len .Events }}] = [{{ range $i, $e := .Events }}{{ if $i }
 const MAX_THREADS_OF_A_PLACE: usize = 2 * EVENTS.len();
 
 type StreamId = (SessionId, u8);
-type NextDatagram = Box<dyn FnMut() -> Result<Result<Vec<u8>, String>, RecvTimeoutError> + Send>;
+type NextDatagram = Box<dyn FnMut() -> Result<Result<Vec<u8>, String>, NoEvent> + Send>;
 
 #[derive(Clone, Default)]
 struct Streams {
@@ -517,7 +517,7 @@ impl Streams {
 
         for hash in EVENTS {
             if let Some(running) = waiting.get_mut(&(*session_id, hash)) {
-                *running = Some(Box::new(|| Err(RecvTimeoutError::Disconnected)));
+                *running = Some(Box::new(|| Err(NoEvent::Ended)));
             }
         }
     }
@@ -556,7 +556,7 @@ struct Listener {
 }
 
 impl Listener {
-    fn forward<T, M>(self, rpc: &'static str, hash: u8, events: Receiver<T>, convert: fn(T) -> Result<M, String>)
+    fn forward<T, M>(self, rpc: &'static str, hash: u8, events: Events<T>, convert: fn(T) -> Result<M, String>)
     where
         T: Send + 'static,
         M: prost::Message + 'static,
@@ -566,7 +566,7 @@ impl Listener {
         let streams = self.streams.clone();
         let next = Box::new(move || {
             events
-                .recv_timeout(TICK)
+                .next_within(TICK)
                 .map(|event| convert(event).and_then(|message| wire::datagram_of(&session_id, hash, &message)))
         });
 
@@ -593,7 +593,7 @@ impl Listener {
         loop {
             let received = read();
             let address = self.sessions.address_of(&self.session_id);
-            let is_over = address.is_none() || matches!(received, Err(RecvTimeoutError::Disconnected));
+            let is_over = address.is_none() || matches!(received, Err(NoEvent::Ended));
             let replacement = self.streams.replacement(&stream, is_over);
 
             if is_over || replacement.is_some() {

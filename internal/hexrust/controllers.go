@@ -25,6 +25,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -152,8 +153,7 @@ func (w *writer) viewOfController(c controllers.Controller) controllerView {
 		}
 
 		if m.Stream != "" {
-			answer = "Receiver<" + named(m.Stream) + ">"
-			imports["std::sync::mpsc::Receiver"] = true
+			answer = "crate::" + wire.PathOfEvents + "<" + named(m.Stream) + ">"
 		}
 
 		method.Signature = "fn " + m.Ident + "(&self" + arguments + ") -> Result<" + answer + ", ControllerError>"
@@ -171,6 +171,12 @@ func (w *writer) addControllers() error {
 	views := []controllerView{}
 
 	for _, c := range w.spec.Controllers {
+		if hasAStream(c) {
+			if err := w.addEvents(); err != nil {
+				return err
+			}
+		}
+
 		v := w.viewOfController(c)
 		views = append(views, v)
 		data := map[string]any{"Header": header, "Controller": v}

@@ -371,7 +371,7 @@ func (p program) signatureOf(c controllers.Controller, m controllers.Method) str
 	}
 
 	if m.Stream != "" {
-		answer = "std::sync::mpsc::Receiver<" + p.typePath(m.Stream) + ">"
+		answer = p.crate + "::" + wire.PathOfEvents + "<" + p.typePath(m.Stream) + ">"
 	}
 
 	return "fn " + m.Ident + "(" + arguments + ") -> Result<" + answer + ", " + p.crate + "::controller::ControllerError>;"

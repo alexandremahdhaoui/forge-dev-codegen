@@ -1,7 +1,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -12,6 +12,7 @@ use arena::port::arena_client::{ArenaClient, ArenaClientError};
 use arena::types::arena_messages::{Hello, Measures as MeasuresMessage, Nothing};
 use arena::types::count::Count;
 use arena::types::entry::Entry;
+use arena::types::event_stream::{EventSender, Events};
 use arena::types::listener::Listener;
 use arena::types::measures::Measures;
 use arena::types::place::Place;
@@ -26,7 +27,7 @@ const PATIENCE: Duration = Duration::from_secs(20);
 
 #[derive(Default)]
 struct Game {
-    listeners: Mutex<Vec<Sender<Count>>>,
+    listeners: Mutex<Vec<EventSender<Count>>>,
     ended: Mutex<Vec<String>>,
 }
 
@@ -47,7 +48,7 @@ impl Game {
                 height: 3,
             };
             let count = Count { total: 1, place };
-            let open: Vec<bool> = self.listeners.lock().unwrap().iter().map(|counts| counts.send(count.clone()).is_ok()).collect();
+            let open: Vec<bool> = self.listeners.lock().unwrap().iter().map(|counts| counts.send(count.clone())).collect();
 
             if open == wanted {
                 return;
@@ -60,8 +61,8 @@ impl Game {
 }
 
 impl GameController for Game {
-    fn count(&self, _input: Listener) -> Result<Receiver<Count>, ControllerError> {
-        let (sender, counts) = channel();
+    fn count(&self, _input: Listener) -> Result<Events<Count>, ControllerError> {
+        let (sender, counts) = Events::channel();
         self.listeners.lock().unwrap().push(sender);
 
         Ok(counts)
