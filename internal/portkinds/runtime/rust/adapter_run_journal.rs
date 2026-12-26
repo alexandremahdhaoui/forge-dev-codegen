@@ -690,7 +690,9 @@ fn edited_since_the_read(name: impl std::fmt::Display) -> Cause {
 fn refuse_a_file_of_somebody_else(place: &Place, current: &str, recorded: Option<&String>) -> Result<(), Cause> {
     match recorded {
         None => Err(Cause::new(format!("{TOOL} did not write {place}"))),
-        Some(recorded) if recorded != current => Err(Cause::new(format!("{place} was edited after {TOOL} wrote it"))),
+        Some(recorded) if recorded != current => Err(Cause::new(format!(
+            "{place} was edited after {TOOL} wrote it. Save your edits in another file, delete this file and start the command again"
+        ))),
         Some(_) => Ok(()),
     }
 }

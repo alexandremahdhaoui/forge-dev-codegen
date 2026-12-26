@@ -34,6 +34,7 @@ pub struct RunSystem {
 
 struct CheckedRunSystem {
     run: RunSystem,
+    announcements: Vec<ShownChange>,
 {{- if .Journal }}
     plan: Plan,
 {{- end }}
@@ -130,8 +131,10 @@ impl Run for RunSystem {
 {{- if .Impossibles }}
         let mut sends: Vec<Box<dyn Impossible>> = Vec::new();
 {{- end }}
+        let mut announcements = Vec::new();
         for change in changes {
             match change {
+                Change::Announcement(text) => announcements.push(ShownChange::announcement(text)),
 {{- range .Keeps }}
                 Change::{{ . }}(change) => plan.keep(Box::new(change)).map_err(refused)?,
 {{- end }}
@@ -148,6 +151,7 @@ impl Run for RunSystem {
         }
         Ok(Box::new(CheckedRunSystem {
             run: self.clone(),
+            announcements,
 {{- if .Journal }}
             plan: plan.finish().map_err(refused)?,
 {{- end }}
@@ -184,15 +188,14 @@ impl Run for RunSystem {
 
 impl CheckedRun for CheckedRunSystem {
     fn show(&self) -> Vec<ShownChange> {
-{{- if and .Journal .Impossibles }}
-        let mut shown = self.plan.shown().to_vec();
-        shown.extend(self.sends.iter().map(|send| send.show()));
-        shown
-{{- else if .Journal }}
-        self.plan.shown().to_vec()
-{{- else }}
-        self.sends.iter().map(|send| send.show()).collect()
+        let mut shown = self.announcements.clone();
+{{- if .Journal }}
+        shown.extend_from_slice(self.plan.shown());
 {{- end }}
+{{- if .Impossibles }}
+        shown.extend(self.sends.iter().map(|send| send.show()));
+{{- end }}
+        shown
     }
 
     fn perform(self: Box<Self>) -> Result<RunReport, RunError> {
