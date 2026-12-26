@@ -54,10 +54,10 @@ type editor struct {
 	errors   strings.Builder
 }
 
-func openEditor(t *testing.T, program, root string) *editor {
+func openEditor(t *testing.T, program, root string, arguments ...string) *editor {
 	t.Helper()
 
-	e := &editor{t: t, root: "file://" + root, server: exec.Command(program, "lsp", "--menu-dir", root), messages: make(chan message)}
+	e := &editor{t: t, root: "file://" + root, server: exec.Command(program, append([]string{"lsp"}, arguments...)...), messages: make(chan message)}
 	e.server.Env = []string{"HOME=" + root}
 	e.server.Stderr = &e.errors
 
@@ -296,7 +296,7 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 		}
 	}
 
-	inParties := openEditor(t, program, parties)
+	inParties := openEditor(t, program, parties, "--menu-dir", parties)
 	inParties.opens("today.yaml", "monday: pizza\n", unknownDish)
 	inParties.end()
 
@@ -307,11 +307,11 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 		t.Errorf("a directory without a file to lint gives a warning, got %q and the exit code %d", out, code)
 	}
 
-	inEmpty := openEditor(t, program, empty)
+	inEmpty := openEditor(t, program, empty, "--menu-dir", empty)
 	inEmpty.opens("weeks/one.yaml", "monday: pizza\n", unknownDish)
 	inEmpty.end()
 
-	e := openEditor(t, program, root)
+	e := openEditor(t, program, root, "--menu-dir", root)
 	e.opens("menu.yaml", "dishes:\n  soup:\n    minutes: many\n  caviar: {}\n  lobster: {}\n",
 		"expected an integer but found many", "caviar has no price", "info: the price of lobster changes every day")
 	e.opens("weeks/one.yaml", "monday: soup\ncook: Bob\n", `unknown guest "Bob", expected Ada`)

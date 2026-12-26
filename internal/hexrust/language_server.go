@@ -15,6 +15,7 @@
 package hexrust
 
 import (
+	"cmp"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -23,6 +24,8 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -68,6 +71,10 @@ func (w *writer) addLanguageAdapters() error {
 
 func planLanguageServers(p *plan, w *writer, wiring Wiring, imports map[string]bool) error {
 	for _, server := range languageServersOf(w.merged) {
+		if err := w.checkParametersOf(server); err != nil {
+			return err
+		}
+
 		traits, err := w.spec.Traits(server.Calls)
 		if err != nil {
 			return fmt.Errorf("wiring driver %q: %w", server.Name, err)
@@ -123,6 +130,70 @@ func planLanguageServers(p *plan, w *writer, wiring Wiring, imports map[string]b
 	return nil
 }
 
+func (w *writer) checkParametersOf(server cellmanifest.Driver) error {
+	tool := w.merged.Tool.Tool
+
+	for _, name := range server.Parameters {
+		if !slices.Contains(tool.General, name) {
+			return fmt.Errorf("wiring driver %q: its methods read the field %s, and cli.yaml has no general parameter with this name, declare the parameter and list it in no command. The general parameters are %s",
+				server.Name, name, cmp.Or(strings.Join(tool.General, ", "), "none"))
+		}
+	}
+
+	return nil
+}
+
+func (w *writer) commandsOfServersReading(parameter string, keys []configgen.Key) []string {
+	for _, server := range languageServersOf(w.merged) {
+		if slices.Contains(configgen.ClosureOfACommand(keys, server.Parameters), parameter) {
+			return []string{server.Command, cellmanifest.CommandLint}
+		}
+	}
+
+	return nil
+}
+
+func (w *writer) parametersOfServer(c commandPlan, keys []configgen.Key) (string, error) {
+	assignments := []wire.Assignment{}
+
+	for _, server := range languageServersOf(w.merged) {
+		for _, name := range server.Parameters {
+			assignment, err := w.parameterOfServer(c.Crate, server, name, keys)
+			if err != nil {
+				return "", fmt.Errorf("wiring driver %q: %w", server.Name, err)
+			}
+
+			assignments = append(assignments, assignment)
+		}
+	}
+
+	if len(assignments) == 0 {
+		return "", nil
+	}
+
+	return wire.Literal(c.Crate+"::"+c.ServerModule()+"::Parameters", assignments), nil
+}
+
+func (w *writer) parameterOfServer(crate string, server cellmanifest.Driver, name string, keys []configgen.Key) (wire.Assignment, error) {
+	at := slices.IndexFunc(keys, func(k configgen.Key) bool { return k.Name == name })
+	parameter := w.parameterOf(keys[at])
+
+	for _, call := range server.Calls {
+		_, method, err := w.spec.Call(call)
+		if err != nil {
+			return wire.Assignment{}, err
+		}
+
+		t, _ := w.spec.Type(method.Input)
+
+		if field := slices.IndexFunc(t.Fields, parameter.Fills); field >= 0 {
+			return parameter.Assignment(w.spec, crate, t.Name, t.Fields[field])
+		}
+	}
+
+	return wire.Assignment{}, fmt.Errorf("no method of the driver reads the field %s, run forge build for the cell again", name)
+}
+
 func (c commandPlan) ServerModule() string { return c.Server[:strings.LastIndex(c.Server, "::")] }
 
 var _ = template.Must(templates.Parse(`
@@ -135,7 +206,7 @@ var _ = template.Must(templates.Parse(`
         )),
     ));
 
-    let driver = {{ .Crate }}::{{ .Server }}::new(language_controller{{ range .Controllers }}, {{ .Var }}{{ end }});
+    let driver = {{ .Crate }}::{{ .Server }}::new(language_controller{{ range .Controllers }}, {{ .Var }}{{ end }}{{ if .Input }}, {{ .Input }}{{ end }});
 {{ if .Lints }}
     let project = std::path::absolute(&config.project_dir).context("reading the parameter projectDir")?;
     if !project.is_dir() {

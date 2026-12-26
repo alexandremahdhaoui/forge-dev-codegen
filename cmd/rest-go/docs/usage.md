@@ -78,6 +78,16 @@ A request gets status 503 and the type `unavailable` when the database is busy f
 more than 5 seconds, and also when the adapter `jwks` cannot load the keys of the
 login server. The server prints the cause to stderr.
 
+## Client that closes the connection
+
+The method of a request also runs when its client closes the connection. The server
+then cancels the `ctx` of the method. A write to a database still finishes.
+
+When a client sends several requests in one write and closes the connection, the
+server runs the first request and can drop the later ones. A client that needs all
+of them must read every answer before it closes the connection. Rust servers behave
+in the same way.
+
 ## Null and absent
 
 | Property in the document | Field in controllers.yaml | Go type |

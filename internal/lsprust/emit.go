@@ -73,6 +73,7 @@ type driverView struct {
 	Events      []eventView
 	Actions     []actionView
 	Conversions []wire.Conversion
+	Parameters  []parameterView
 	Described   bool
 }
 
@@ -133,7 +134,7 @@ func generate(doc []byte, opts Options) ([]File, error) {
 		return nil, err
 	}
 
-	manifest, err := cellmanifest.Marshal(manifestOf(layout.Cell, called))
+	manifest, err := cellmanifest.Marshal(manifestOf(layout.Cell, called, v.Parameters))
 	if err != nil {
 		return nil, err
 	}
@@ -187,16 +188,26 @@ func viewOf(s spec, wrongSpec error, cell string, program controllers.Spec, opts
 		v.Described = v.Described || kind.Schema != ""
 	}
 
+	if v.Parameters, err = parametersOf(called, program, converter); err != nil {
+		return driverView{}, nil, err
+	}
+
 	v.Conversions, err = converter.Conversions()
 
 	return v, called, err
 }
 
-func manifestOf(cell string, called []string) cellmanifest.Manifest {
-	m := cellmanifest.Manifest{Version: cellmanifest.Version, Cell: cell, Generator: Generator}
-	m.Provides.Drivers = []cellmanifest.Driver{{
+func manifestOf(cell string, called []string, parameters []parameterView) cellmanifest.Manifest {
+	driver := cellmanifest.Driver{
 		Name: cell, Type: "LspDriver", Module: "driver::" + cell, Calls: called, Command: cellmanifest.CommandLsp,
-	}}
+	}
+
+	for _, p := range parameters {
+		driver.Parameters = append(driver.Parameters, p.Name)
+	}
+
+	m := cellmanifest.Manifest{Version: cellmanifest.Version, Cell: cell, Generator: Generator}
+	m.Provides.Drivers = []cellmanifest.Driver{driver}
 
 	return m
 }

@@ -196,6 +196,12 @@ async fn six_hundred_requests_get_an_answer_while_the_server_behind_a_client_is_
     assert_eq!(behind.most.load(Ordering::SeqCst), PLACES);
 }
 
+fn work_of_the_server() -> Duration {
+    let runtime = tokio::runtime::Handle::current().metrics();
+
+    (0..runtime.num_workers()).map(|worker| runtime.worker_total_busy_duration(worker)).sum()
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_waiting_request_runs_also_when_its_client_left() {
     let behind = Behind::default();
@@ -209,7 +215,13 @@ async fn a_waiting_request_runs_also_when_its_client_left() {
     let left = sent(&address, "/places/left").await;
     tokio::time::sleep(Duration::from_millis(100)).await;
     drop(left);
+    tokio::time::sleep(Duration::from_millis(100)).await;
 
+    let before = work_of_the_server();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let worked = work_of_the_server() - before;
+
+    assert!(worked < Duration::from_millis(300), "the server works {worked:?} in one second for a client that left");
     assert_eq!(busy.await.unwrap(), vec!["HTTP/1.1 200"; REQUESTS]);
     assert_eq!(status(&address, "/places/a").await, "HTTP/1.1 200");
     assert_eq!(behind.left.load(Ordering::SeqCst), 1);
