@@ -277,6 +277,27 @@ func TestTheHashOfAnRpcIsTheFoldedFNVOfItsFullName(t *testing.T) {
 	}
 }
 
+func TestOnlyAClientThatWaitsForAnAnswerHasATimeLimit(t *testing.T) {
+	root := programtest.Copy(t, program)
+
+	for _, waits := range []bool{true, false} {
+		if !waits {
+			programtest.Change(t, root, protoFile, "returns (Welcome)", "returns (Nothing)")
+			programtest.Change(t, root, protoFile, "returns (Measures)", "returns (Nothing)")
+		}
+
+		files, err := programtest.GenerateCell(t, root, "adapter/arena_client")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		manifest := files["src/adapter/arena_client/zz_generated_cell.yaml"]
+		if strings.Contains(manifest, "wiring: timeLimit") != waits || strings.Contains(manifest, "time_limit:") != waits {
+			t.Errorf("a client that waits for an answer: %t\n%s", waits, manifest)
+		}
+	}
+}
+
 func TestTheManifestsNameTheCallsOfTheDriverAndTheRpcsOfTheClient(t *testing.T) {
 	root := programtest.Copy(t, program)
 

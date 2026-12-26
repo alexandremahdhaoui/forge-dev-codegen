@@ -16,6 +16,7 @@ package cellmanifest
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -486,7 +487,7 @@ func (a Adapter) validate(cell string) error {
 		return err
 	}
 
-	if err := validateConfig(owner, a.Config); err != nil {
+	if err := errors.Join(validateConfig(owner, a.Config), refuseAnotherLimit(owner, a.Config, TimeLimitField, TimeLimit(a.Name))); err != nil {
 		return err
 	}
 
@@ -670,6 +671,22 @@ func validateModule(owner, module string) error {
 	return nil
 }
 
+func refuseAnotherLimit(owner string, config map[string]ConfigField, field string, limit ConfigField) error {
+	for _, name := range sortedNames(config) {
+		declared := config[name]
+		if declared.Wiring == "" || name == field && declared.Wiring == limit.Wiring && declared.Type == limit.Type && declared.Default == nil && !declared.Required {
+			continue
+		}
+
+		return fmt.Errorf(
+			"config field %q of %s has wiring: %s, only the field %s has the key wiring, with wiring: %s and type: %s and without default and required",
+			name, owner, declared.Wiring, field, limit.Wiring, limit.Type,
+		)
+	}
+
+	return nil
+}
+
 func validateConfig(owner string, config map[string]ConfigField) error {
 	for _, name := range sortedNames(config) {
 		if !snakeNamePattern.MatchString(name) {
@@ -680,13 +697,6 @@ func validateConfig(owner string, config map[string]ConfigField) error {
 			return fmt.Errorf(
 				"config field %q of %s has type %q which is not one of string, integer, boolean, duration",
 				name, owner, config[name].Type,
-			)
-		}
-
-		if key := config[name].Wiring; key != "" && (key != TimeLimitKey || config[name].Type != FieldTypeDuration || config[name].Default != nil || config[name].Required) {
-			return fmt.Errorf(
-				"config field %q of %s has wiring: %s, only %s is allowed there, and such a field is a duration without the keys default and required",
-				name, owner, key, TimeLimitKey,
 			)
 		}
 
