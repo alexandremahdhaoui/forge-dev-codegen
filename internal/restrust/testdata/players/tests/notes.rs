@@ -62,7 +62,11 @@ async fn serve_with_store() -> (String, NoteMemoryStore) {
         note_event_subscribe: feed,
         note_store: Arc::new(store.clone()),
     });
-    let mut driver = HttpDriver::new(HttpDriverConfig::default(), authentication, Arc::new(notes));
+    let config = HttpDriverConfig {
+        addr: "127.0.0.1:0".to_string(),
+        open_requests: 256,
+    };
+    let mut driver = HttpDriver::new(config, authentication, Arc::new(notes));
     driver.bind().await.unwrap();
 
     let url = format!("http://127.0.0.1:{}", driver.local_port().unwrap());

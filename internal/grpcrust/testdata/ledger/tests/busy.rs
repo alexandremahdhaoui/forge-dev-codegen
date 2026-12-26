@@ -10,14 +10,14 @@ use ledger::controller::{
     MeasureControllerWithPorts,
 };
 use ledger::driver::grpc::{GrpcDriver, GrpcDriverConfig};
-use ledger::port::ledger_client::LedgerClient;
+use ledger::port::ledger_client::{LedgerClient, LedgerClientError};
 use ledger::types::ledger_messages::Measures as MeasuresMessage;
 use ledger::types::measures::Measures;
 use tokio::sync::oneshot;
 
 const CONNECTIONS: usize = 2;
 const REQUESTS_OF_A_CONNECTION: usize = 300;
-const PLACES: usize = 256;
+const OPEN_REQUESTS: u32 = 256;
 const PAUSE: Duration = Duration::from_secs(4);
 const LONGEST_ANSWER: Duration = Duration::from_secs(40);
 
@@ -69,7 +69,11 @@ impl MeasureController for Front {
 
 async fn serve(measures: Arc<dyn MeasureController>) -> String {
     let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
-    let mut driver = GrpcDriver::new(GrpcDriverConfig::default(), accounts, measures);
+    let config = GrpcDriverConfig {
+        addr: "127.0.0.1:0".to_string(),
+        open_requests: OPEN_REQUESTS,
+    };
+    let mut driver = GrpcDriver::new(config, accounts, measures);
     driver.bind().await.unwrap();
 
     let endpoint = format!("http://127.0.0.1:{}", driver.local_port().unwrap());
@@ -100,7 +104,7 @@ fn client(endpoint: String) -> LedgerGrpcClient {
     .unwrap()
 }
 
-fn answers_of_many(endpoint: String) -> oneshot::Receiver<usize> {
+fn answers_of_many(endpoint: String) -> oneshot::Receiver<(usize, usize)> {
     let (send, answered) = oneshot::channel();
 
     std::thread::spawn(move || {
@@ -120,8 +124,12 @@ fn answers_of_many(endpoint: String) -> oneshot::Receiver<usize> {
                 std::thread::spawn(move || {
                     let _entered = handle.enter();
 
-                    if client.measure(message()).is_ok() {
-                        let _ = told.send(());
+                    match client.measure(message()) {
+                        Ok(_) => told.send(true).unwrap_or_default(),
+                        Err(LedgerClientError::Unavailable { message, .. }) if message == "too many open requests, try again" => {
+                            told.send(false).unwrap_or_default();
+                        }
+                        Err(other) => panic!("{other:?}"),
                     }
                 });
             }
@@ -130,13 +138,13 @@ fn answers_of_many(endpoint: String) -> oneshot::Receiver<usize> {
         drop(told);
 
         let end = Instant::now() + LONGEST_ANSWER;
-        let mut count = 0;
+        let (mut answered, mut refused) = (0, 0);
 
-        while answers.recv_timeout(end.saturating_duration_since(Instant::now())).is_ok() {
-            count += 1;
+        while let Ok(is_an_answer) = answers.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            *(if is_an_answer { &mut answered } else { &mut refused }) += 1;
         }
 
-        let _ = send.send(count);
+        let _ = send.send((answered, refused));
     });
 
     answered
@@ -146,6 +154,7 @@ fn answers_of_many(endpoint: String) -> oneshot::Receiver<usize> {
 async fn four_hundred_connections_wait_for_a_server_that_accepts_none_yet() {
     let config = GrpcDriverConfig {
         addr: "localhost:0".to_string(),
+        open_requests: OPEN_REQUESTS,
     };
     let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
     let mut driver = GrpcDriver::new(config, accounts, Arc::new(Slow::default()));
@@ -187,22 +196,27 @@ async fn a_method_that_has_started_runs_to_its_end_when_its_client_leaves() {
     assert!(within(PAUSE * 2, || slow.running.load(Ordering::SeqCst) == 0).await);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn six_hundred_calls_get_an_answer_while_the_server_behind_a_client_is_slow() {
-    let slow = Arc::new(Slow::default());
-    let behind = served_on_its_own_runtime(slow.clone()).await.unwrap();
-    let endpoint = serve(Arc::new(Front(client(behind)))).await;
+async fn check_the_limit(endpoint: String, slow: &Slow) {
+    let (answered, refused) = answers_of_many(endpoint).await.unwrap();
 
-    assert_eq!(answers_of_many(endpoint).await.unwrap(), CONNECTIONS * REQUESTS_OF_A_CONNECTION);
+    assert_eq!(answered + refused, CONNECTIONS * REQUESTS_OF_A_CONNECTION);
+    assert!(answered >= OPEN_REQUESTS as usize && refused > 0, "{answered} answered and {refused} refused");
+    assert_eq!(slow.most.load(Ordering::SeqCst), OPEN_REQUESTS as usize);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_server_runs_only_as_many_methods_as_it_has_places() {
+async fn six_hundred_calls_get_an_answer_or_a_refusal_while_the_server_behind_a_client_is_slow() {
     let slow = Arc::new(Slow::default());
-    let endpoint = serve(slow.clone()).await;
+    let behind = served_on_its_own_runtime(slow.clone()).await.unwrap();
 
-    assert_eq!(answers_of_many(endpoint).await.unwrap(), CONNECTIONS * REQUESTS_OF_A_CONNECTION);
-    assert_eq!(slow.most.load(Ordering::SeqCst), PLACES);
+    check_the_limit(serve(Arc::new(Front(client(behind)))).await, &slow).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_refuses_each_call_above_its_limit() {
+    let slow = Arc::new(Slow::default());
+
+    check_the_limit(serve(slow.clone()).await, &slow).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

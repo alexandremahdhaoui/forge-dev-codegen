@@ -17,9 +17,11 @@ package hexrust
 import (
 	"errors"
 	"fmt"
+	"math"
 	"path"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
@@ -143,10 +145,6 @@ func (p plan) Listens() bool {
 	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.Listens })
 }
 
-func (d driverPlan) SharesPlaces() bool { return d.Listens && d.Drains }
-
-func (p plan) SharesPlaces() bool { return slices.ContainsFunc(p.Drivers, driverPlan.SharesPlaces) }
-
 func holdsInjected(ports []portPlan) bool {
 	return slices.ContainsFunc(ports, func(port portPlan) bool { return port.Injected })
 }
@@ -248,7 +246,10 @@ func specType(fieldType string) string {
 
 func readExpr(key string, declared cellmanifest.ConfigField) string {
 	switch {
-	case declared.Wiring != "":
+	case declared.Wiring == cellmanifest.OpenRequestsKey:
+		return "u32::try_from(config." + key + ").ok().filter(|limit| *limit > 0).context(" +
+			configgen.Quote("reading the parameter "+key+": the number is not from 1 to "+strconv.Itoa(math.MaxUint32)) + ")?"
+	case declared.Wiring == cellmanifest.TimeLimitKey:
 		return "u64::try_from(config." + key + ").ok().filter(|limit| *limit > 0).map(std::time::Duration::from_millis).context(" +
 			configgen.Quote("reading the parameter "+key+": the time is not above 0") + ")?"
 	case declared.Format == cellmanifest.FormatDirectory:
@@ -419,6 +420,12 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 	for _, name := range sortedDriverNames(wiring.Drivers) {
 		aNameIsMisspelled = aNameIsMisspelled || !slices.Contains(provided, name)
 
+		if err := checkOpenRequests(name, merged.Drivers[name].Driver, wiring.Drivers[name].Limits); err != nil {
+			mistakes = append(mistakes, err)
+
+			continue
+		}
+
 		if err := planDriver(p, w, name, wiring.Drivers[name], provided); err != nil {
 			mistakes = append(mistakes, refusal.At(fmt.Errorf("wiring driver %q: %w", name, err), "drivers", name))
 		}
@@ -453,6 +460,19 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 	}
 
 	return errors.Join(mistakes...)
+}
+
+func checkOpenRequests(name string, driver cellmanifest.Driver, limits WiringLimits) error {
+	hasALimit := driver.Config[cellmanifest.OpenRequestsField].Wiring == cellmanifest.OpenRequestsKey
+
+	switch {
+	case hasALimit && limits.OpenRequests == nil:
+		return refusal.At(fmt.Errorf("driver %q answers requests and has no openRequests. Add a line such as openRequests: 256 below drivers.%s.limits", name, name), "drivers", name, "limits", cellmanifest.OpenRequestsKey)
+	case !hasALimit && driver.Name != "" && limits.OpenRequests != nil:
+		return refusal.At(fmt.Errorf("driver %q answers no HTTP and no gRPC requests, so openRequests limits nothing, remove openRequests", name), "drivers", name, "limits", cellmanifest.OpenRequestsKey)
+	default:
+		return nil
+	}
 }
 
 func (p plan) HealthSources() string {
@@ -506,12 +526,16 @@ func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []
 		declared := entry.Driver.Config[field]
 		key := ConfigKey(name, field)
 
+		if declared.Wiring == cellmanifest.OpenRequestsKey {
+			declared.Default = *wired.Limits.OpenRequests
+		} else {
+			dp.Settings = append(dp.Settings, "--"+FlagName(key), p.envName(key))
+		}
+
 		dp.Fields = append(dp.Fields, fieldPlan{
 			Name: field,
 			Expr: readExpr(key, declared),
 		})
-
-		dp.Settings = append(dp.Settings, "--"+FlagName(key), p.envName(key))
 
 		planned := declaredKey(key, fmt.Sprintf("driver %q", name), declared)
 		if field == addressField {

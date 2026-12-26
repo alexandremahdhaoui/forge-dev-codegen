@@ -155,9 +155,18 @@ type ConfigField struct {
 }
 
 const (
-	TimeLimitField = "time_limit"
-	TimeLimitKey   = "timeLimit"
+	TimeLimitField    = "time_limit"
+	TimeLimitKey      = "timeLimit"
+	OpenRequestsField = "open_requests"
+	OpenRequestsKey   = "openRequests"
 )
+
+func OpenRequests(server string) ConfigField {
+	return ConfigField{
+		Type: FieldTypeInteger, Wiring: OpenRequestsKey,
+		Description: "Largest number of requests that the " + server + " server works on at the same time",
+	}
+}
 
 func TimeLimit(client string) ConfigField {
 	return ConfigField{
@@ -443,7 +452,7 @@ func (d Driver) validate(cell string) error {
 		return fmt.Errorf("%s takes the parameter %s, and only a driver with a command takes parameters", owner, d.Parameters[0])
 	}
 
-	return validateConfig(owner, d.Config)
+	return errors.Join(validateConfig(owner, d.Config), refuseAnotherLimit(owner, d.Config, OpenRequestsField, OpenRequests(d.Name)))
 }
 
 func (a Adapter) validate(cell string) error {

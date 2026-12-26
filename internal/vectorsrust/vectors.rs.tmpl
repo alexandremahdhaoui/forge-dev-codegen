@@ -223,7 +223,10 @@ async fn {{ .Name }}() {
 {{- end }}
 {{ if eq .Kind "rest" }}
     let driver = {{ $driver }}::HttpDriver::new(
-        {{ $driver }}::HttpDriverConfig::default(),
+        {{ $driver }}::HttpDriverConfig {
+            addr: "127.0.0.1:0".to_string(),
+            open_requests: 1,
+        },
 {{- range .Controllers }}
         {{ if .Login }}{{ .Ident }}{{ else }}std::sync::Arc::new({{ .Ident }}){{ end }},
 {{- end }}
@@ -291,7 +294,10 @@ async fn {{ .Name }}() {
 {{- end }}
 {{- else }}
     let driver = {{ $driver }}::GrpcDriver::new(
-        {{ $driver }}::GrpcDriverConfig::default(),
+        {{ $driver }}::GrpcDriverConfig {
+            addr: "127.0.0.1:0".to_string(),
+            open_requests: 1,
+        },
 {{- range .Controllers }}
         std::sync::Arc::new({{ .Ident }}),
 {{- end }}

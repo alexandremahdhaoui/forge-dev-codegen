@@ -27,12 +27,19 @@ impl MeasureController for Broken {
     }
 }
 
+fn config(addr: &str) -> GrpcDriverConfig {
+    GrpcDriverConfig {
+        addr: addr.to_string(),
+        open_requests: 256,
+    }
+}
+
 async fn client_of(measures: Arc<dyn MeasureController>) -> LedgerGrpcClient {
     client_with(Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {})), measures).await
 }
 
 async fn client_with(accounts: Arc<dyn AccountController>, measures: Arc<dyn MeasureController>) -> LedgerGrpcClient {
-    let mut driver = GrpcDriver::new(GrpcDriverConfig::default(), accounts, measures);
+    let mut driver = GrpcDriver::new(config("127.0.0.1:0"), accounts, measures);
     driver.bind().await.unwrap();
 
     let endpoint = format!("http://127.0.0.1:{}", driver.local_port().unwrap());
@@ -174,10 +181,7 @@ async fn a_client_reads_back_every_kind_of_an_error() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
     let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
-    let config = GrpcDriverConfig {
-        addr: "typed-secret".to_string(),
-    };
-    let mut driver = GrpcDriver::new(config, accounts, Arc::new(Broken));
+    let mut driver = GrpcDriver::new(config("typed-secret"), accounts, Arc::new(Broken));
 
     assert_eq!(
         driver.bind().await.unwrap_err().to_string(),
@@ -194,7 +198,7 @@ async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_stops_ends_without_an_error() {
     let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
-    let mut driver = GrpcDriver::new(GrpcDriverConfig::default(), accounts, Arc::new(Broken));
+    let mut driver = GrpcDriver::new(config("127.0.0.1:0"), accounts, Arc::new(Broken));
     driver.bind().await.unwrap();
     let (stop, stopped) = tokio::sync::watch::channel(());
     driver.stop_with(stopped);

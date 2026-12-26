@@ -27,8 +27,6 @@ import (
 )
 
 const (
-	MethodsAtTheSameTime = "256"
-
 	LongestQueueOfConnections = "65_535"
 
 	Listen = `    async fn listen(&self) -> std::io::Result<tokio::net::TcpListener> {

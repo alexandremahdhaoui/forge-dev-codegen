@@ -30,7 +30,7 @@ import (
 )
 
 var (
-	localsOfAHandler = []string{"answer", "body", "connection", "error", "headers", "query", "state", "subject"}
+	localsOfAHandler = []string{"answer", "body", "connection", "error", "query", "state", "subject"}
 	cratesOfADriver  = []string{"axum", "serde", "serde_json", "thiserror", "tokio"}
 	cratesOfAStream  = []string{"http-body-util"}
 )
@@ -41,6 +41,7 @@ type traitView struct {
 }
 
 type routeView struct {
+	ID         string
 	Ident      string
 	Method     string
 	Path       string
@@ -53,24 +54,23 @@ type routeView struct {
 type driverView struct {
 	shapes
 
-	Header         string
-	DefaultAddress string
-	Traits         []traitView
-	Routes         []routeView
-	WireImports    []string
-	Patterns       []string
-	Runtime        taxonomy.Member
-	Taxonomy       []taxonomy.Member
-	Auth           bool
-	HasStream      bool
-	UsesPath       bool
-	UsesQuery      bool
-	UsesInteger    bool
-	UsesRequired   bool
-	UsesOptional   bool
-	UsesEnum       bool
-	UsesLength     bool
-	UsesInvalid    bool
+	Header       string
+	Traits       []traitView
+	Routes       []routeView
+	WireImports  []string
+	Patterns     []string
+	Runtime      taxonomy.Member
+	Taxonomy     []taxonomy.Member
+	Auth         bool
+	HasStream    bool
+	UsesPath     bool
+	UsesQuery    bool
+	UsesInteger  bool
+	UsesRequired bool
+	UsesOptional bool
+	UsesEnum     bool
+	UsesLength   bool
+	UsesInvalid  bool
 }
 
 func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) {
@@ -96,7 +96,7 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	}
 
 	v := driverView{
-		Header: header, DefaultAddress: restapi.DefaultAddress,
+		Header:  header,
 		Runtime: taxonomy.Runtime(""), Taxonomy: taxonomy.Detailed(""),
 	}
 
@@ -174,7 +174,8 @@ func (c cell) driverFiles(v driverView, called []string, converter *wire.Convert
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
 		Name: c.name, Type: "HttpDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Traces: true, Wraps: true, Calls: called,
 		Config: map[string]cellmanifest.ConfigField{
-			"addr": {Type: cellmanifest.FieldTypeString, Default: restapi.DefaultAddress, Description: restapi.DescriptionOfAddress},
+			"addr":                         {Type: cellmanifest.FieldTypeString, Default: restapi.DefaultAddress, Description: restapi.DescriptionOfAddress},
+			cellmanifest.OpenRequestsField: cellmanifest.OpenRequests(c.name),
 		},
 	}}
 
@@ -187,7 +188,7 @@ func (c cell) route(v *driverView, op restapi.Operation, call wire.BoundCall, co
 	}
 
 	invalid := statusExpr(op.InvalidStatus)
-	route := routeView{Ident: op.Ident, Method: op.MethodLower, Path: op.Path}
+	route := routeView{ID: op.ID, Ident: op.Ident, Method: op.MethodLower, Path: op.Path}
 
 	route.Lines = append(route.Lines, v.read(op, invalid, &route, checks.fieldsByType)...)
 	checks.invalid = invalid
@@ -231,12 +232,6 @@ func (v *driverView) read(op restapi.Operation, invalid string, route *routeView
 	lines := []string{}
 	extractors := []string{"State(state): State<HttpState>", "connection: zz_generated_connection::OfTheRequest"}
 
-	if op.Auth {
-		v.Auth = true
-		extractors = append(extractors, "headers: HeaderMap")
-		lines = append(lines, "let subject = authenticate(&state, &headers)?;")
-	}
-
 	if len(op.Params) > 0 {
 		v.UsesPath = true
 		idents, types := []string{}, []string{}
@@ -268,9 +263,14 @@ func (v *driverView) read(op restapi.Operation, invalid string, route *routeView
 		lines = append(lines, v.queryLine(q, invalid))
 	}
 
+	if op.Auth {
+		v.Auth = true
+		extractors = append(extractors, fmt.Sprintf("LoggedIn(subject): LoggedIn<%d>", len(v.Routes)))
+	}
+
 	if op.Body != "" {
 		v.WireImports = append(v.WireImports, restapi.WireName(op.Body))
-		extractors = append(extractors, "body: Result<Json<serde_json::Value>, JsonRejection>")
+		extractors = append(extractors, "RequestText(body): RequestText")
 		lines = append(lines, readsBody(op.Body, invalid))
 		v.needBody(op.Body, fieldsByType)
 	}
@@ -580,14 +580,7 @@ fn matches_pattern(
 {{ end }}
 pub struct HttpDriverConfig {
     pub addr: String,
-}
-
-impl Default for HttpDriverConfig {
-    fn default() -> Self {
-        Self {
-            addr: "{{ .DefaultAddress }}".to_string(),
-        }
-    }
+    pub open_requests: u32,
 }
 
 fn readable(address: &str) -> &str {
@@ -621,16 +614,25 @@ pub enum HttpDriverError {
     NotBound { address: String },
 }
 
-const METHODS_AT_THE_SAME_TIME: usize = ` + wire.MethodsAtTheSameTime + `;
-
 const LONGEST_QUEUE_OF_CONNECTIONS: u32 = ` + wire.LongestQueueOfConnections + `;
 
 #[derive(Clone)]
 struct HttpState {
-    places: Arc<tokio::sync::Semaphore>,
+    open_requests: u32,
+    free: Arc<tokio::sync::Semaphore>,
 {{- range .Traits }}
     {{ .Ident }}: Arc<dyn {{ .Name }}>,
 {{- end }}
+}
+
+impl HttpState {
+    fn open(&self, operation: &str) -> Result<tokio::sync::SemaphorePermit<'_>, Rejection> {
+        self.free.try_acquire().map_err(|_| {
+            eprintln!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests);
+
+            reject(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "too many open requests, try again".to_string())
+        })
+    }
 }
 
 pub struct HttpDriver {
@@ -690,16 +692,59 @@ async fn with_trace(
     response
 }
 
+#[derive(Clone, Default)]
+struct TextIsRead(Arc<std::sync::atomic::AtomicBool>);
+
+async fn with_an_end_after_an_unread_text(
+    mut request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let has_a_text = !axum::body::HttpBody::is_end_stream(request.body());
+    let is_read = TextIsRead::default();
+    request.extensions_mut().insert(is_read.clone());
+
+    let mut response = next.run(request).await;
+
+    if has_a_text && !is_read.0.load(std::sync::atomic::Ordering::SeqCst) {
+        response
+            .headers_mut()
+            .insert(axum::http::header::CONNECTION, axum::http::HeaderValue::from_static("close"));
+    }
+
+    response
+}
+{{- if .Bodies }}
+
+struct RequestText(Result<Json<serde_json::Value>, JsonRejection>);
+
+impl axum::extract::FromRequest<HttpState> for RequestText {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request(request: axum::extract::Request, state: &HttpState) -> Result<Self, Self::Rejection> {
+        let is_read = request.extensions().get::<TextIsRead>().cloned();
+        let text = <Json<serde_json::Value> as axum::extract::FromRequest<HttpState>>::from_request(request, state).await;
+        let is_complete = !matches!(text, Err(JsonRejection::MissingJsonContentType(_) | JsonRejection::BytesRejection(_)));
+
+        if let (true, Some(is_read)) = (is_complete, is_read) {
+            is_read.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+
+        Ok(Self(text))
+    }
+}
+{{- end }}
+
 impl HttpDriver {
     pub fn new(config: HttpDriverConfig{{ range .Traits }}, {{ .Ident }}: Arc<dyn {{ .Name }}>{{ end }}) -> Self {
         Self {
-            config,
             state: HttpState {
-                places: Arc::new(tokio::sync::Semaphore::new(METHODS_AT_THE_SAME_TIME)),
+                open_requests: config.open_requests,
+                free: Arc::new(tokio::sync::Semaphore::new(config.open_requests as usize)),
 {{- range .Traits }}
                 {{ .Ident }},
 {{- end }}
             },
+            config,
             listener: None,
             stop: None,
             random_number: None,
@@ -709,10 +754,6 @@ impl HttpDriver {
 
     pub fn stop_with(&mut self, stop: tokio::sync::watch::Receiver<()>) {
         self.stop = Some(stop);
-    }
-
-    pub fn share_places(&mut self, places: Arc<tokio::sync::Semaphore>) {
-        self.state.places = places;
     }
 
     pub fn trace_with(&mut self, random_number: fn() -> u64) {
@@ -775,6 +816,8 @@ impl HttpDriver {
             router = wrap(router);
         }
 
+        router = router.layer(axum::middleware::from_fn(with_an_end_after_an_unread_text));
+
         if let Some(random_number) = self.random_number {
             router = router.layer(axum::middleware::from_fn(move |request, next| {
                 with_trace(random_number, request, next)
@@ -804,6 +847,24 @@ impl HttpDriver {
     }
 }
 {{- if .Auth }}
+
+const OPERATIONS: [&str; {{ len .Routes }}] = [
+{{- range .Routes }}
+    "{{ .ID }}",
+{{- end }}
+];
+
+struct LoggedIn<const AT: usize>(Subject);
+
+impl<const AT: usize> axum::extract::FromRequestParts<HttpState> for LoggedIn<AT> {
+    type Rejection = Rejection;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Rejection> {
+        let _open = state.open(OPERATIONS[AT])?;
+
+        authenticate(state, &parts.headers).map(Self)
+    }
+}
 
 fn authenticate(state: &HttpState, headers: &HeaderMap) -> Result<Subject, Rejection> {
     let ticket = bearer_token(headers).ok_or_else(|| {
@@ -885,7 +946,7 @@ where
 {{ range .Routes }}
 async fn {{ .Ident }}({{ .Extractors }}) -> Result<{{ .Return }}, Rejection> {
     let _connection = zz_generated_connection::keep_open(connection);
-    let _place = state.places.acquire().await.map_err(|closed| internal_error(&closed))?;
+    let _open = state.open("{{ .ID }}")?;
 {{- range .Lines }}
     {{ . }}
 {{- end }}

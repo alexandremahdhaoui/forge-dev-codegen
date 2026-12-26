@@ -153,6 +153,8 @@ binary: greeter
 drivers:
   rest:
     enabled: true
+    limits:
+      openRequests: 256
 ```
 
 | Call | Result |

@@ -25,6 +25,11 @@ provides:
         default: 127.0.0.1:0
         description: The host and port the http driver binds
         type: string
+      open_requests:
+        description: Largest number of requests that the rest server works on at the
+          same time
+        type: integer
+        wiring: openRequests
     drains: true
     module: driver::rest
     name: rest

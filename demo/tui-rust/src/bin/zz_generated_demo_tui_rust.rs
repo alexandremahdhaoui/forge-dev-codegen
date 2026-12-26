@@ -29,8 +29,22 @@ use demo_tui_rust::adapter::board_reads_system::BoardReadsSystem;
 use demo_tui_rust::controller::{BoardController, BoardControllerWithPorts, BoardControllerPorts};
 use demo_tui_rust::types::board_ports::BoardSettings;
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .max_blocking_threads(tokio::sync::Semaphore::MAX_PERMITS)
+        .build();
+
+    match runtime {
+        Ok(runtime) => runtime.block_on(run_program()),
+        Err(error) => {
+            eprintln!("demo-tui-rust: starting the async runtime: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+async fn run_program() {
     if let Err(error) = run().await {
         eprintln!("demo-tui-rust: {}", error_chain(&*error));
         std::process::exit(1);

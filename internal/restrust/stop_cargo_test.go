@@ -21,9 +21,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,7 +43,11 @@ const (
 	tolerance     = 3 * time.Second
 	quickSignals  = 20
 	openFiles     = 600
+	openRequests  = 256
+	clientsAtOnce = 100
 	mostMemory    = 100_000
+
+	aboveTheThreadsOfTokio = 700
 
 	yes = programtest.HealthyAnswer
 	no  = programtest.NotReadyAnswer
@@ -55,19 +61,19 @@ type running struct {
 	stderr  strings.Builder
 }
 
-func start(t *testing.T, target string) *running {
+func start(t *testing.T, target string, words ...string) *running {
 	t.Helper()
 
-	r := launch(t, target, programtest.FreeAddress(t))
+	r := launch(t, target, programtest.FreeAddress(t), words...)
 	r.awaitServers(t)
 
 	return r
 }
 
-func launch(t *testing.T, target, health string) *running {
+func launch(t *testing.T, target, health string, words ...string) *running {
 	t.Helper()
 
-	r := &running{command: exec.Command(filepath.Join(target, "debug", "players")), health: health}
+	r := &running{command: exec.Command(filepath.Join(target, "debug", "players"), words...), health: health}
 	r.command.Env = []string{
 		"GAME_HEALTH_ADDR=" + health,
 		"HOME=" + t.TempDir(),
@@ -159,6 +165,67 @@ func (r *running) askAndLeave(path string) {
 	_ = client.Close()
 }
 
+func checkManyOpenRequests(t *testing.T, target string) {
+	t.Helper()
+
+	arrived, release := make(chan struct{}, aboveTheThreadsOfTokio), make(chan struct{})
+	behind := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		arrived <- struct{}{}
+		<-release
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"name":"a"}`)
+	}))
+	t.Cleanup(behind.Close)
+
+	r := start(t, target, "--places-client-base-url="+behind.URL, "--places-client-time-limit=1m", fmt.Sprintf("--players-open-requests=%d", aboveTheThreadsOfTokio))
+
+	ask := func() int {
+		answer, err := http.Get(r.urls[0] + "/places/a")
+		if err != nil {
+			return 0
+		}
+
+		_ = answer.Body.Close()
+
+		return answer.StatusCode
+	}
+
+	statuses := make(chan int, aboveTheThreadsOfTokio)
+	for range aboveTheThreadsOfTokio {
+		go func() { statuses <- ask() }()
+	}
+
+	timeout := time.After(time.Minute)
+
+	for at := range aboveTheThreadsOfTokio {
+		select {
+		case <-arrived:
+		case <-timeout:
+			close(release)
+			t.Fatalf("only %d requests of %d run at the same time", at, aboveTheThreadsOfTokio)
+		}
+	}
+
+	if status := ask(); status != http.StatusServiceUnavailable {
+		t.Errorf("one request more gets the status %d, want 503", status)
+	}
+
+	for _, path := range []string{"/healthz", "/readyz"} {
+		if got := programtest.Health(r.health, path); got != yes {
+			t.Errorf("%s answers %q while every request is in use, want %q", path, got, yes)
+		}
+	}
+
+	close(release)
+
+	for range aboveTheThreadsOfTokio {
+		if status := <-statuses; status != http.StatusOK {
+			t.Errorf("an open request gets the status %d, want 200", status)
+		}
+	}
+}
+
 func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 	root := programtest.Copy(t, program)
 	programtest.Change(t, root, "src/controller/note_controller.rs",
@@ -178,7 +245,9 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 		}
 	})
 
-	t.Run("clients that left use at most the open files, and the server answers after them", func(t *testing.T) {
+	t.Run("a server works on as many requests as the setting says and stays healthy", func(t *testing.T) { checkManyOpenRequests(t, target) })
+
+	t.Run("clients that left use at most the places of the open requests, and the server answers after them", func(t *testing.T) {
 		r := start(t, target)
 		before := r.used(t)
 
@@ -189,15 +258,22 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 		var clients sync.WaitGroup
 
 		for end := time.Now().Add(2 * stopLimit); time.Now().Before(end); clients.Wait() {
-			for range 100 {
+			for range clientsAtOnce {
 				clients.Go(func() { r.askAndLeave("/notes/short") })
 			}
 		}
 
-		busy := r.used(t)
+		var samples []usage
+
+		for end := time.Now().Add(stopLimit); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			samples = append(samples, r.used(t))
+		}
+
+		slices.SortFunc(samples, func(a, b usage) int { return a.files - b.files })
+		busy := samples[len(samples)/2]
 		t.Logf("before %+v, with clients that left %+v", before, busy)
 
-		if busy.files < openFiles-10 || busy.files > openFiles || busy.kilobytes > before.kilobytes+mostMemory {
+		if busy.files < before.files+openRequests/2 || busy.files > before.files+openRequests+clientsAtOnce || busy.kilobytes > before.kilobytes+mostMemory {
 			t.Errorf("the program uses %+v with clients that left, and %+v before", busy, before)
 		}
 
@@ -210,15 +286,20 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 		}
 
 		for path, want := range map[string]int{"/nothing": http.StatusNotFound, "/notes/short": http.StatusNotFound} {
-			answer, err := http.Get(r.urls[1] + path)
-			if err != nil {
-				t.Fatal(err)
+			status := 0
+
+			for end := time.Now().Add(time.Minute); status != want && time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+				answer, err := http.Get(r.urls[1] + path)
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				_ = answer.Body.Close()
+				status = answer.StatusCode
 			}
 
-			_ = answer.Body.Close()
-
-			if answer.StatusCode != want {
-				t.Errorf("%s answers %d after the clients that left, want %d", path, answer.StatusCode, want)
+			if status != want {
+				t.Errorf("%s answers %d after the clients that left, want %d", path, status, want)
 			}
 		}
 	})
