@@ -153,8 +153,7 @@ func (w *writer) viewOfController(c controllers.Controller) controllerView {
 		}
 
 		if m.Stream != "" {
-			answer = "Events<" + named(m.Stream) + ">"
-			imports["crate::"+wire.PathOfEvents] = true
+			answer = "crate::" + wire.PathOfEvents + "<" + named(m.Stream) + ">"
 		}
 
 		method.Signature = "fn " + m.Ident + "(&self" + arguments + ") -> Result<" + answer + ", ControllerError>"
