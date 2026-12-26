@@ -67,13 +67,14 @@ pub struct Client {
     stream: TcpStream,
     connection: Connection,
     has_left: bool,
+    is_sending: bool,
 }
 
 impl AsyncRead for Client {
     fn poll_read(mut self: Pin<&mut Self>, context: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
         if self.has_left {
             let mut methods = self.connection.methods();
-            if methods.running == 0 {
+            if methods.running == 0 && !self.is_sending {
                 return Poll::Ready(Ok(()));
             }
 
@@ -84,7 +85,7 @@ impl AsyncRead for Client {
 
         let before = buffer.filled().len();
         let read = ready!(Pin::new(&mut self.stream).poll_read(context, buffer));
-        if read.is_ok() && buffer.filled().len() > before {
+        if read.is_ok() && (buffer.filled().len() > before || buffer.remaining() == 0) {
             return Poll::Ready(Ok(()));
         }
 
@@ -97,6 +98,8 @@ impl AsyncRead for Client {
 
 impl AsyncWrite for Client {
     fn poll_write(mut self: Pin<&mut Self>, context: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
+        self.is_sending = true;
+
         Pin::new(&mut self.stream).poll_write(context, bytes)
     }
 
@@ -105,6 +108,8 @@ impl AsyncWrite for Client {
         context: &mut Context<'_>,
         parts: &[io::IoSlice<'_>],
     ) -> Poll<io::Result<usize>> {
+        self.is_sending = true;
+
         Pin::new(&mut self.stream).poll_write_vectored(context, parts)
     }
 
@@ -113,7 +118,14 @@ impl AsyncWrite for Client {
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.stream).poll_flush(context)
+        let flushed = ready!(Pin::new(&mut self.stream).poll_flush(context));
+        self.is_sending = false;
+
+        if let Some(reader) = self.connection.methods().reader.take() {
+            reader.wake();
+        }
+
+        Poll::Ready(flushed)
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -133,6 +145,7 @@ impl Listener for Clients {
             stream,
             connection: Connection::default(),
             has_left: false,
+            is_sending: false,
         };
 
         (client, address)

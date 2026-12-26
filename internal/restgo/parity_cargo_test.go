@@ -51,6 +51,7 @@ type program struct {
 	health   string
 	bin      string
 	stderr   string
+	process  *os.Process
 }
 
 func settings(more ...string) []string {
@@ -90,6 +91,7 @@ func (p *program) start(t *testing.T, more ...string) {
 		_ = command.Wait()
 	})
 
+	p.process = command.Process
 	output := bufio.NewReader(stdout)
 
 	for _, address := range []*string{&p.players, &p.notes} {
@@ -246,11 +248,17 @@ func missingNotesOfClientsThatLeft(t *testing.T, p *program) string {
 		_ = connection.Close()
 	}
 
-	for end := time.Now().Add(longestAnswer); len(waiting) > 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+	return strings.Join(p.unsaved(t, waiting, longestAnswer), " ")
+}
+
+func (p *program) unsaved(t *testing.T, waiting []string, limit time.Duration) []string {
+	t.Helper()
+
+	for end := time.Now().Add(limit); len(waiting) > 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
 		waiting = slices.DeleteFunc(waiting, func(note string) bool { return strings.HasPrefix(send(t, p.notes, request("GET", note, "")), "200 ") })
 	}
 
-	return strings.Join(waiting, " ")
+	return waiting
 }
 
 type comparison struct{ differences int }
@@ -293,5 +301,6 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 		}
 	})
 
+	t.Run("connections", func(t *testing.T) { compareConnections(t, inGo, inRust) })
 	t.Run("tokens", func(t *testing.T) { compareTokens(t, inGo, inRust) })
 }
