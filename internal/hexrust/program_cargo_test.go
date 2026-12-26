@@ -274,7 +274,7 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 		{"read today", "rain"},
 		{"read tomorrow", `NotFound: no note has the title "tomorrow"`},
 		{"accept wrong a", "Authentication: verifying the ticket: refused: the ticket is not valid"},
-		{"accept while-the-server-is-gone a", `Runtime: calling "verify" on the ticket_verifier port: calling "VerifyTicket on here": no answer: the connection is closed`},
+		{"accept while-the-server-is-gone a", `Runtime: calling "verify" on the ticket_verifier port: calling "VerifyTicket on here": no answer within 5s: the connection is closed`},
 		{"accept ticket-of-bob bob", "Authorization: a person cannot accept a request of the same person"},
 		{"accept ticket-of-bob a", `NotFound: no chat has the reference "a"`},
 		{"drop", `Runtime: the pass store holds no row under id "old"`},
@@ -285,7 +285,11 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 	}
 
 	changed := start(t, binary, home, "--identity-client-endpoint=here", "--note-limit=3", "--note-is-loud=true",
-		"--note-pause=1500ms", "--note-style=very-timed", "--note-end=!")
+		"--note-pause=1500ms", "--note-style=very-timed", "--note-end=!", "--identity-client-time-limit=700ms")
+
+	if got := changed.ask(t, "accept while-the-server-is-gone a"); !strings.Contains(got, "no answer within 700ms") {
+		t.Errorf("a client with another time limit answers %q", got)
+	}
 
 	if got, want := changed.ask(t, "read today"), "RAI after 1500 milliseconds!"; got != want {
 		t.Errorf("a controller that reads other settings answers %q, want %q", got, want)
@@ -309,6 +313,8 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 
 	for _, refused := range []struct{ argument, want string }{
 		{"--note-limit=many", "note-limit"},
+		{"--identity-client-time-limit=0s", "reading the parameter identity_client_time_limit: the time is not above 0"},
+		{"--identity-client-time-limit=-5s", "reading the parameter identity_client_time_limit: the time is not above 0"},
 		{"--chat-store=postgres", "building ChatStore: unknown adapter, expected chat_memory, chat_sqlite. The value is not shown because it may contain a secret"},
 		{"--ticket-verifier=ticket_verifier_secret", "resolving ticket_verifier_secret_id when ticket_verifier is ticket_verifier_secret"},
 		{"--driver-lines=false", "every driver is disabled, enable at least one of lines, spare"},

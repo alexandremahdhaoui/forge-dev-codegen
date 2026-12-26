@@ -148,6 +148,20 @@ The client makes at most three tries and waits 100 ms before the second try and
 `DeadlineExceeded`, `ResourceExhausted`, `Internal` and `Unknown`. An rpc without
 the option never runs twice.
 
+The key `timeLimit` in `wiring.yaml` is required for each client. It is the
+longest time of one call together with all repeated calls, and there is no default:
+
+```yaml
+binary: golden
+ports:
+  IdentityClient:
+    timeLimit: 5s
+```
+
+A call without an answer in this time is a `Runtime` error. The client also logs
+one line with the rpc and the time limit. An operator changes the time with
+`--identity-client-time-limit`.
+
 A method of a client blocks its thread inside the tokio runtime with many
 threads, so a controller stays a plain function. The generated main starts this
 runtime.

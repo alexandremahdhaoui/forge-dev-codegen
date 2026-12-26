@@ -907,6 +907,8 @@ binary: hello
 ports:
   ChatStore:
     default: chat_sqlite
+  IdentityClient:
+    timeLimit: 5s
   TicketVerifier:
     default: ticket_verifier_client
 drivers:
@@ -919,9 +921,15 @@ drivers:
 `binary` is the name of the program, and main is
 `src/bin/zz_generated_<binary>.rs`. `ports` picks the adapter of each port that
 has more than one adapter. The generator refuses an entry for a port that no
-controller uses and an entry for a port with one adapter. `drivers` names every
+controller uses and a `default` for a port with one adapter. `drivers` names every
 driver and tells whether the driver starts. The configuration can change each
 choice.
+
+`timeLimit` is required for each port that calls another server. It is the longest
+time of one call together with all repeated calls. The value is one number with a
+unit, such as `500ms`, `5s` or `2m`. There is no default, so the generator, the
+linter and the editor report a client without `timeLimit` with its line. A port
+that calls no other server has no `timeLimit`.
 
 `envPrefix` is optional and starts the name of each environment variable of the
 program. Without the key, `binary` in capital letters starts each name. Two
@@ -1080,6 +1088,7 @@ writes the loader from this file.
 | `<setting>` | one setting of `controllers.yaml` |
 | `<port>` | the name of the adapter for this port |
 | `<adapter>_<field>` | one field of an adapter |
+| `<adapter>_time_limit` | the time limit of a client, `timeLimit` in the wiring gives the default |
 | `driver_<driver>` | whether the driver starts |
 | `<driver>_<field>` | one field of a driver |
 | `healthAddr` | address of the health checks, with the default `0.0.0.0:8081` |

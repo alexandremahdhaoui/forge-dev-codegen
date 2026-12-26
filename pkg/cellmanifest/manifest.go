@@ -147,9 +147,22 @@ type ConfigField struct {
 	Type        string `json:"type" yaml:"type"`
 	Required    bool   `json:"required,omitempty" yaml:"required,omitempty"`
 	Secret      bool   `json:"secret,omitempty" yaml:"secret,omitempty"`
+	Wiring      string `json:"wiring,omitempty" yaml:"wiring,omitempty"`
 	Default     any    `json:"default,omitempty" yaml:"default,omitempty"`
 	Description string `json:"description,omitempty" yaml:"description,omitempty"`
 	Format      string `json:"-" yaml:"-"`
+}
+
+const (
+	TimeLimitField = "time_limit"
+	TimeLimitKey   = "timeLimit"
+)
+
+func TimeLimit(client string) ConfigField {
+	return ConfigField{
+		Type: FieldTypeDuration, Wiring: TimeLimitKey,
+		Description: "Longest time of one call of " + client + " together with all repeated calls",
+	}
 }
 
 const (
@@ -667,6 +680,13 @@ func validateConfig(owner string, config map[string]ConfigField) error {
 			return fmt.Errorf(
 				"config field %q of %s has type %q which is not one of string, integer, boolean, duration",
 				name, owner, config[name].Type,
+			)
+		}
+
+		if key := config[name].Wiring; key != "" && (key != TimeLimitKey || config[name].Type != FieldTypeDuration || config[name].Default != nil || config[name].Required) {
+			return fmt.Errorf(
+				"config field %q of %s has wiring: %s, only %s is allowed there, and such a field is a duration without the keys default and required",
+				name, owner, key, TimeLimitKey,
 			)
 		}
 

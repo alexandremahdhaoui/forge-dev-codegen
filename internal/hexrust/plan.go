@@ -246,6 +246,9 @@ func specType(fieldType string) string {
 
 func readExpr(key string, declared cellmanifest.ConfigField) string {
 	switch {
+	case declared.Wiring != "":
+		return "u64::try_from(config." + key + ").ok().filter(|limit| *limit > 0).map(std::time::Duration::from_millis).context(" +
+			configgen.Quote("reading the parameter "+key+": the time is not above 0") + ")?"
 	case declared.Format == cellmanifest.FormatDirectory:
 		return "std::path::absolute(&config." + key + ").context(" + configgen.Quote("reading the parameter "+key) + ")?"
 	case declared.Format != "":
@@ -738,7 +741,7 @@ func planPort(
 	imports[p.Crate+"::"+portEntry.Port.Module+"::"+trait] = true
 
 	for _, name := range names {
-		cp, err := planCandidate(p, trait, name, byName, imports)
+		cp, err := planCandidate(p, trait, name, wiring.Ports[trait].TimeLimit, byName, imports)
 		if err != nil {
 			return portPlan{}, err
 		}
@@ -818,10 +821,12 @@ func unbuilt(planned map[string]portPlan, built map[string]bool) []string {
 
 func portBlock(trait, consumer string, wiring Wiring, merged cellmanifest.Merged) ([]string, string, error) {
 	provided := []string{}
+	isAClient := false
 
 	for _, entry := range merged.Adapters {
 		if entry.Adapter.Implements == trait {
 			provided = append(provided, entry.Adapter.Name)
+			isAClient = isAClient || entry.Adapter.Config[cellmanifest.TimeLimitField].Wiring == cellmanifest.TimeLimitKey
 		}
 	}
 
@@ -834,19 +839,27 @@ func portBlock(trait, consumer string, wiring Wiring, merged cellmanifest.Merged
 		)
 	}
 
-	block, wired := wiring.Ports[trait]
-	if !wired {
-		if len(provided) > 1 {
-			return nil, "", refusal.At(fmt.Errorf(
-				"wiring the ports: %s consumes port %q, the cells provide %s for it and the wiring names no choice",
-				consumer, trait, list(provided),
-			), "ports")
-		}
-
-		return provided, provided[0], nil
+	block, isWired := wiring.Ports[trait]
+	if err := checkTimeLimit(trait, isAClient, block); err != nil {
+		return nil, "", err
 	}
 
-	if len(provided) == 1 {
+	switch {
+	case block.Default == "" && len(provided) > 1:
+		place := []any{"ports"}
+		if isWired {
+			place = append(place, trait)
+		}
+
+		return nil, "", refusal.At(fmt.Errorf(
+			"wiring the ports: %s consumes port %q, the cells provide %s for it and the wiring names no choice",
+			consumer, trait, list(provided),
+		), place...)
+	case block.Default == "":
+		return provided, provided[0], nil
+	case len(provided) == 1 && block.TimeLimit != nil:
+		return nil, "", refusal.At(fmt.Errorf("wiring port %q: %s is its only adapter, so default chooses nothing, remove default", trait, provided[0]), "ports", trait, "default")
+	case len(provided) == 1:
 		return nil, "", refusal.At(fmt.Errorf("wiring port %q: %s is its only adapter, so the entry chooses nothing, remove the entry", trait, provided[0]), "ports", trait)
 	}
 
@@ -862,9 +875,21 @@ func portBlock(trait, consumer string, wiring Wiring, merged cellmanifest.Merged
 	), "ports", trait, "default")
 }
 
+func checkTimeLimit(trait string, isAClient bool, block WiringPort) error {
+	switch {
+	case isAClient && block.TimeLimit == nil:
+		return refusal.At(fmt.Errorf("port %q calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.%s", trait, trait), "ports", trait, cellmanifest.TimeLimitKey)
+	case !isAClient && block.TimeLimit != nil:
+		return refusal.At(fmt.Errorf("port %q calls no other server, so timeLimit limits nothing, remove timeLimit", trait), "ports", trait, cellmanifest.TimeLimitKey)
+	default:
+		return nil
+	}
+}
+
 func planCandidate(
 	p *plan,
 	trait, name string,
+	timeLimit *string,
 	byName map[string]cellmanifest.AdapterEntry,
 	imports map[string]bool,
 ) (candidatePlan, error) {
@@ -907,6 +932,10 @@ func planCandidate(
 	for _, field := range sortedFieldNames(entry.Adapter.Config) {
 		declared := entry.Adapter.Config[field]
 		key := ConfigKey(name, field)
+
+		if declared.Wiring == cellmanifest.TimeLimitKey {
+			declared.Type, declared.Format, declared.Default = cellmanifest.FieldTypeString, cellmanifest.FormatDuration, *timeLimit
+		}
 
 		cp.Fields = append(cp.Fields, fieldPlan{
 			Name: field,

@@ -92,6 +92,14 @@ fn served_on_its_own_runtime(measures: Arc<dyn MeasureController>) -> oneshot::R
     endpoint
 }
 
+fn client(endpoint: String) -> LedgerGrpcClient {
+    LedgerGrpcClient::new(LedgerGrpcClientConfig {
+        endpoint,
+        time_limit: LONGEST_ANSWER,
+    })
+    .unwrap()
+}
+
 fn answers_of_many(endpoint: String) -> oneshot::Receiver<usize> {
     let (send, answered) = oneshot::channel();
 
@@ -103,7 +111,7 @@ fn answers_of_many(endpoint: String) -> oneshot::Receiver<usize> {
             let client = {
                 let _entered = runtime.enter();
 
-                Arc::new(LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint: endpoint.clone() }).unwrap())
+                Arc::new(client(endpoint.clone()))
             };
 
             for _ in 0..REQUESTS_OF_A_CONNECTION {
@@ -153,9 +161,7 @@ async fn a_method_that_has_started_runs_to_its_end_when_its_client_leaves() {
 
     std::thread::spawn(move || {
         let _entered = handle.enter();
-        let client = LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint }).unwrap();
-
-        client.measure(message())
+        client(endpoint).measure(message())
     });
 
     assert!(within(LONGEST_ANSWER, || slow.running.load(Ordering::SeqCst) == 1).await);
@@ -167,7 +173,7 @@ async fn a_method_that_has_started_runs_to_its_end_when_its_client_leaves() {
 async fn six_hundred_calls_get_an_answer_while_the_server_behind_a_client_is_slow() {
     let slow = Arc::new(Slow::default());
     let behind = served_on_its_own_runtime(slow.clone()).await.unwrap();
-    let endpoint = serve(Arc::new(Front(LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint: behind }).unwrap()))).await;
+    let endpoint = serve(Arc::new(Front(client(behind)))).await;
 
     assert_eq!(answers_of_many(endpoint).await.unwrap(), CONNECTIONS * REQUESTS_OF_A_CONNECTION);
 }
@@ -187,6 +193,5 @@ async fn a_call_after_many_calls_gets_an_answer() {
 
     answers_of_many(endpoint.clone()).await.unwrap();
 
-    let client = LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint }).unwrap();
-    assert!(client.measure(message()).is_ok());
+    assert!(client(endpoint).measure(message()).is_ok());
 }

@@ -107,7 +107,7 @@ func DeclarePlayers(t *testing.T, root string) {
 		"controllers.yaml":    declared,
 		"api/players.v1.yaml": exchanged(t, players, between(t, players, "  /places/{name}:\n", "components:\n")+"components:\n  schemas:\n", pathOfTokens),
 		"api/notes.v1.yaml":   Read(t, playersInRust, "api/notes.v1.yaml"),
-		"wiring.yaml":         Read(t, playersInRust, "wiring.yaml"),
+		"wiring.yaml":         exchanged(t, Read(t, playersInRust, "wiring.yaml"), "ports:\n  PlacesClient:\n    timeLimit: 5s\n", ""),
 	}
 
 	for file, content := range files {

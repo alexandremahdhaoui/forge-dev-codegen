@@ -79,7 +79,8 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	manifest.Provides.Adapters = []cellmanifest.Adapter{{
 		Name: c.name, Type: rustname.Pascal(base) + "GrpcClient", Module: "adapter::" + c.name, Implements: port.Trait, Fallible: true,
 		Config: map[string]cellmanifest.ConfigField{
-			"endpoint": {Type: cellmanifest.FieldTypeString, Required: true, Description: "The grpc endpoint the " + c.name + " dials"},
+			"endpoint":                  {Type: cellmanifest.FieldTypeString, Required: true, Description: "The grpc endpoint the " + c.name + " dials"},
+			cellmanifest.TimeLimitField: cellmanifest.TimeLimit(c.name),
 		},
 	}}
 
@@ -135,6 +136,7 @@ use crate::{{ .Messages }}::{ {{- range $i, $t := .Types }}{{ if $i }}, {{ end }
 {{ template "pb" . }}
 pub struct {{ .Struct }}Config {
     pub endpoint: String,
+    pub time_limit: std::time::Duration,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -148,6 +150,7 @@ pub enum {{ .Struct }}Error {
 
 pub struct {{ .Struct }} {
     channel: tonic::transport::Channel,
+    time_limit: std::time::Duration,
 }
 
 impl {{ .Struct }} {
@@ -156,7 +159,10 @@ impl {{ .Struct }} {
             .map_err(|source| {{ .Struct }}Error::Endpoint { source })?
             .connect_lazy();
 
-        Ok(Self { channel })
+        Ok(Self {
+            channel,
+            time_limit: config.time_limit,
+        })
     }
 }
 
@@ -172,13 +178,21 @@ impl {{ .Trait }} for {{ .Struct }} {
             async move { client.{{ .Ident }}(request).await.map_err(|status| failure("{{ .Name }}", status)) }
         };
 
+        let call = repeated(
+            {{ .Pauses }},
+            pb::{{ .Request }}::from(request),
+            |request| Some(request.to_owned()),
+            attempt,
+        );
+
+        let ended = |message| {{ $c.Trait }}Error::Runtime {
+            operation: "{{ .Name }}".to_string(),
+            message,
+            source: None,
+        };
+
         tokio::task::block_in_place(|| {
-            tokio::runtime::Handle::current().block_on(repeated(
-                {{ .Pauses }},
-                pb::{{ .Request }}::from(request),
-                |request| Some(request.to_owned()),
-                attempt,
-            ))
+            tokio::runtime::Handle::current().block_on(within(self.time_limit, "{{ .Name }}", call, ended))
         })
         .map(|response| {{ .Response }}::from(response.into_inner()))
     }

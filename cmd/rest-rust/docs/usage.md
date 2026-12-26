@@ -384,6 +384,21 @@ connection, an answer that breaks off, the status 429 and a status of 500 or mor
 Another method never runs twice, because a creation or a deletion could happen
 twice. A stream is not repeated either.
 
+The key `timeLimit` in `wiring.yaml` is required for each client. It is the
+longest time of one call together with all repeated calls, and there is no default:
+
+```yaml
+binary: golden
+ports:
+  IdentityClient:
+    timeLimit: 5s
+```
+
+A call without an answer in this time is a `Runtime` error. The client also logs
+one line with the operation and the time limit. For a stream, the time limit ends
+when the server accepts the request, so an open stream has no time limit. An
+operator changes the time with `--identity-client-time-limit`.
+
 A client whose document has `x-auth` takes the port `TokenSource` and sends its
 token. A failure of the `TokenSource` is an `Authentication` error. A method of a
 client blocks its thread inside the tokio runtime, so a controller stays a plain
