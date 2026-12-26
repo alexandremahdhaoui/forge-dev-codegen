@@ -107,17 +107,26 @@ pub struct {{ $a.Struct }} {
     keys: Mutex<KeyCache>,
 }
 
+#[allow(dead_code)]
+trait SystemWithoutTcpUserTimeout {
+    fn tcp_user_timeout(self, time_limit: Duration) -> Self;
+}
+
+impl SystemWithoutTcpUserTimeout for reqwest::ClientBuilder {
+    fn tcp_user_timeout(self, _: Duration) -> Self {
+        self
+    }
+}
+
 impl {{ $a.Struct }} {
     pub fn new(config: {{ $a.Config }}) -> Self {
-        let client = reqwest::Client::builder();
-        #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
-        let client = client.tcp_user_timeout(config.time_limit);
+        let client = reqwest::Client::builder().tcp_user_timeout(config.time_limit).build();
 
         Self {
             audience: config.audience,
             url: config.url,
             time_limit: config.time_limit,
-            client: client.build().expect("the settings of the client are valid"),
+            client: client.expect("the settings of the client are valid"),
             keys: Mutex::new(KeyCache {
                 keys: Ok(HashMap::new()),
                 next_fetch: Instant::now(),
