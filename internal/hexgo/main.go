@@ -292,7 +292,7 @@ func (w *writer) mainPortOf(name string, imports map[string]bool) mainPort {
 			}
 
 			if built.Config[field].Wiring == cellmanifest.TimeLimitKey {
-				adapter.TimeLimit = &assignment{Name: hexrust.ConfigKey(declared.Name, field), Value: value}
+				adapter.TimeLimit = &assignment{Name: program.ConfigKey(declared.Name, field), Value: value}
 			}
 
 			adapter.Fields = append(adapter.Fields, assignment{Name: built.Fields[field], Value: value})
