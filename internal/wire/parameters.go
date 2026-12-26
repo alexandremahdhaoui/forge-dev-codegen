@@ -40,10 +40,9 @@ func Parameters(program controllers.Spec, crate, input string, given []Parameter
 	}
 
 	t, _ := program.Type(input)
-	ident := func(p Parameter) string { return rustname.RustIdent(rustname.Snake(p.Name)) }
 
 	for _, p := range given {
-		if !slices.ContainsFunc(t.Fields, func(f controllers.Field) bool { return f.Ident == ident(p) }) {
+		if !slices.ContainsFunc(t.Fields, p.Fills) {
 			return nil, fmt.Errorf("it reads the parameter %s, and %s has no field with this name, the fields are %s", p.Name, t.Name, t.FieldNames())
 		}
 	}
@@ -51,20 +50,30 @@ func Parameters(program controllers.Spec, crate, input string, given []Parameter
 	assignments := make([]Assignment, 0, len(t.Fields))
 
 	for _, f := range t.Fields {
-		at := slices.IndexFunc(given, func(p Parameter) bool { return f.Ident == ident(p) })
+		at := slices.IndexFunc(given, func(p Parameter) bool { return p.Fills(f) })
 		if at == -1 {
 			return nil, fmt.Errorf("%s.%s gets no value, give the command a parameter with this name", t.Name, f.Name)
 		}
 
-		code, err := given[at].valueFor(program, crate, t.Name, f)
+		assignment, err := given[at].Assignment(program, crate, t.Name, f)
 		if err != nil {
 			return nil, err
 		}
 
-		assignments = append(assignments, Assignment{Ident: f.Ident, Code: code})
+		assignments = append(assignments, assignment)
 	}
 
 	return assignments, nil
+}
+
+func (p Parameter) Fills(f controllers.Field) bool {
+	return f.Ident == rustname.RustIdent(rustname.Snake(p.Name))
+}
+
+func (p Parameter) Assignment(program controllers.Spec, crate, typeName string, f controllers.Field) (Assignment, error) {
+	code, err := p.valueFor(program, crate, typeName, f)
+
+	return Assignment{Ident: f.Ident, Code: code}, err
 }
 
 func (p Parameter) shape() controllers.Shape {

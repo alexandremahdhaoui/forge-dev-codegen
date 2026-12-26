@@ -31,7 +31,9 @@ The manifest lists what the cell provides.
   `command: lsp` is a language server. The command `lsp` of the program starts
   the server, so `wiring.yaml` never names the driver. hexagonal-rust hands the
   LanguageController of the crate rust-lsp-common to `new` as the first
-  argument
+  argument. `parameters` lists the general parameters of the program that the
+  methods of a language server read. hexagonal-rust hands them to `new` as the
+  last argument, in the struct `Parameters` of the module of the driver
 - `provides.adapters` an adapter, the port it implements, whether its `new` is
   fallible, the port traits it consumes under `ports`, its config fields.
   hexagonal-rust builds a consumed port before the adapter and hands it to
