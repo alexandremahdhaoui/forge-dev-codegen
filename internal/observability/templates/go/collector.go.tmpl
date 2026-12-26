@@ -56,6 +56,9 @@ type portOfCollector struct {
 	processor sdktrace.SpanProcessor
 	lock      sync.Mutex
 	recorders map[string]recorder
+	stop      sync.RWMutex
+	isStopped bool
+	late      atomic.Int64
 }
 
 type recorder func(ctx context.Context, value float64, attributes metric.MeasurementOption)
@@ -165,6 +168,15 @@ func (port *portOfCollector) Measure(ctx context.Context, measurement observabil
 		return fmt.Errorf("preparing the metric %q: %w", measurement.Name, err)
 	}
 
+	port.stop.RLock()
+	defer port.stop.RUnlock()
+
+	if port.isStopped {
+		port.reportLate(fmt.Sprintf("a value of the metric %q", measurement.Name))
+
+		return nil
+	}
+
 	record(context.WithoutCancel(ctx), measurement.Value, metric.WithAttributes(keyValuesOf(measurement.Attributes)...))
 
 	return nil
@@ -174,6 +186,15 @@ func (port *portOfCollector) Trace(_ context.Context, span observabilitytypes.Sp
 	stub, err := port.stubOf(span)
 	if err != nil {
 		return err
+	}
+
+	port.stop.RLock()
+	defer port.stop.RUnlock()
+
+	if port.isStopped {
+		port.reportLate(fmt.Sprintf("the span %q", span.Name))
+
+		return nil
 	}
 
 	if port.spans.waiting.Add(1) > spansThatMayWait {
@@ -188,7 +209,25 @@ func (port *portOfCollector) Trace(_ context.Context, span observabilitytypes.Sp
 	return nil
 }
 
+func (port *portOfCollector) reportLate(lost string) {
+	report("losing %s, because it came after the stop of the program began. Lost for this reason so far: %d", lost, port.late.Add(1))
+}
+
+func (port *portOfCollector) beginStop() bool {
+	port.stop.Lock()
+	defer port.stop.Unlock()
+
+	wasRunning := !port.isStopped
+	port.isStopped = true
+
+	return wasRunning
+}
+
 func (port *portOfCollector) Close() error {
+	if !port.beginStop() {
+		return nil
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), port.timeLimit)
 	defer cancel()
 

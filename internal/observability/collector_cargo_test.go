@@ -413,6 +413,26 @@ func onlyTheLastCallLosesMetrics(t *testing.T, program string) {
 	}
 }
 
+func dataAfterTheStopIsCounted(t *testing.T, program string) {
+	to := newCollector(t, success)
+	want := ""
+
+	for i, request := range requestsOfTheProgram {
+		for j, lost := range []string{`a value of the metric "http.server.request.duration"`, `the span "` + request.span + `"`} {
+			want += "losing " + lost + ", because it came after the stop of the program began. Lost for this reason so far: " + strconv.Itoa(2*i+j+1) + "\n"
+		}
+	}
+
+	if out := printed(t, program, "requests after the stop", to.URL, longLimit); out != want {
+		t.Errorf("the program printed\n%s\nand not\n%s", out, want)
+	}
+
+	calls := to.received(pathOfSpans)
+	if len(calls) != 1 || len(fieldsOf(t, calls[0], 1, 2, 2)) != len(requestsOfTheProgram) {
+		t.Errorf("the spans in front of the stop needed %d calls", len(calls))
+	}
+}
+
 func theVariablesOfTheLibraryChangeNothing(t *testing.T, program string) {
 	other := newCollector(t, success)
 
@@ -588,6 +608,7 @@ func checksOfTheCollector() map[string]func(*testing.T, string) {
 		"the stop waits at most 5s for the metrics":  theStopWaitsAtMostFiveSecondsForTheMetrics,
 		"a running call makes no stop longer":        aRunningCallNeverMakesTheStopLonger,
 		"only the last call loses metrics":           onlyTheLastCallLosesMetrics,
+		"data after the stop is counted":             dataAfterTheStopIsCounted,
 		"variables of the library change nothing":    theVariablesOfTheLibraryChangeNothing,
 		"a part that the collector refuses is shown": aPartThatTheCollectorRefusesIsPrinted,
 		"the next call sends the sums again":         theNextCallSendsTheSumsAgain,

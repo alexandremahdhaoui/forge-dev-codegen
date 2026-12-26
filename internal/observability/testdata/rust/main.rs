@@ -173,6 +173,11 @@ fn run(case: &str, port: &Arc<dyn Observability>) -> Result<(), Box<dyn std::err
             ..span(None, Attributes::new())
         })?,
         "wrong parent" => port.trace(&span(Some("b7ad".to_string()), Attributes::new()))?,
+        "requests after the stop" => {
+            run("requests", port)?;
+            port.close()?;
+            run("requests", port)?;
+        }
         "requests and a pause" => {
             run("requests", port)?;
             std::thread::sleep(Duration::from_millis(2_500));

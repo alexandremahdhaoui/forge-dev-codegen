@@ -235,6 +235,8 @@ func run(ctx context.Context, name string, port observabilityadapter.Observabili
 		return combinations(ctx, port)
 	case "wrong trace id", "wrong span id", "wrong parent":
 		return wrongSpan(ctx, port, name)
+	case "requests after the stop":
+		return errors.Join(requests(ctx, port), port.Close(), requests(ctx, port))
 	case "requests and a pause":
 		defer time.Sleep(2500 * time.Millisecond)
 
