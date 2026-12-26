@@ -309,10 +309,10 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 
 	for _, refused := range []struct{ argument, want string }{
 		{"--note-limit=many", "note-limit"},
-		{"--chat-store=postgres", "building ChatStore: the value names no adapter and is hidden, the adapters are chat_memory, chat_sqlite"},
+		{"--chat-store=postgres", "building ChatStore: unknown adapter, expected chat_memory, chat_sqlite. The value is not shown because it may contain a secret"},
 		{"--ticket-verifier=ticket_verifier_secret", "resolving ticket_verifier_secret_id when ticket_verifier is ticket_verifier_secret"},
 		{"--driver-lines=false", "every driver is disabled, enable at least one of lines, spare"},
-		{"--clock=typed\xff", "social: reading the argument 2: it is not UTF-8 text\n"},
+		{"--clock=typed\xff", "social: the argument 2 is not valid UTF-8\n"},
 		{"--lines-addr=127.0.0.1:" + running.port, "social: binding the lines driver, which reads --lines-addr, SOCIAL_LINES_ADDR or the config file: serving lines on 127.0.0.1:" + running.port + ": Address already in use"},
 	} {
 		command := exec.Command(binary, "--identity-client-endpoint=here", refused.argument)

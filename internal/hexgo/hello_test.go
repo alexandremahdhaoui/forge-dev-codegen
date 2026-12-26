@@ -174,12 +174,12 @@ func TestAPersonAndAnAgentCallTheSameCommand(t *testing.T) {
 	}{
 		"greet Ada":            {stdout: "hello Ada, this is " + host + "\n"},
 		"greet":                {stderr: "hello: loading the configuration: resolving name: set it with the argument name, HELLO_NAME or the config file: required config key has no value\n", code: 1},
-		"greet Ada Bob":        {stderr: `hello: unknown argument "Bob", --help lists the arguments` + "\n", code: 2},
-		"greet Ada --name=Bob": {stderr: `hello: unknown argument "--name=Bob", --help lists the arguments` + "\n", code: 2},
-		"wave":                 {stderr: `hello: unknown command "wave", --help lists the commands` + "\n", code: 2},
+		"greet Ada Bob":        {stderr: `hello: unknown argument "Bob", see --help` + "\n", code: 2},
+		"greet Ada --name=Bob": {stderr: `hello: unknown argument "--name=Bob", see --help` + "\n", code: 2},
+		"wave":                 {stderr: `hello: unknown command "wave", see --help` + "\n", code: 2},
 		"--version":            {stdout: "hello 0.1.0\n"},
 		"greet Ada --machine=machine_robot": {
-			stderr: "hello: building Machine: the value names no adapter and is hidden, the adapters are machine_system\n", code: 1,
+			stderr: "hello: building Machine: unknown adapter, expected machine_system. The value is not shown because it may contain a secret\n", code: 1,
 		},
 	} {
 		stdout, stderr, code := play(t, bin, home, "", strings.Fields(words)...)

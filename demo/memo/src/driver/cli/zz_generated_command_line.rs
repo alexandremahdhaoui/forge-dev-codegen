@@ -30,7 +30,7 @@ enum Usage {
 
 pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocation, i32> {
     if let Some(at) = words.iter().position(|word| word.to_str().is_none()) {
-        eprintln!("{}: {} is not UTF-8 text", program.name, place(program, &words, at));
+        eprintln!("{}: {} is not valid UTF-8", program.name, place(program, &words, at));
         return Err(2);
     }
 
@@ -54,7 +54,7 @@ pub fn read(program: &'static Program, words: Vec<OsString>) -> Result<Invocatio
 
     if let Some(flag) = program.flags.iter().find(|flag| matches.contains_id(flag.name) && words.contains_id(flag.name)) {
         eprintln!(
-            "{}: --{} is given twice, before and after the command {}, keep one of them",
+            "{}: --{} appears twice, before and after the command {}. Use it only once",
             program.name, flag.name, command.name
         );
         return Err(2);
@@ -213,26 +213,26 @@ fn explain(program: &'static Program, arguments: &[String], error: &clap::Error)
     match (error.kind(), error.get(ContextKind::InvalidSubcommand)) {
         (ErrorKind::InvalidSubcommand, _) if reads_a_secret => {
             eprintln!(
-                "{}: an unknown command is hidden, because the program reads a secret, --help lists the commands",
+                "{}: unknown command, see --help. The command is not shown because it may contain a secret",
                 program.name
             );
         }
         (ErrorKind::InvalidSubcommand, Some(name)) => {
             eprintln!(
-                "{}: unknown command {:?}, --help lists the commands",
+                "{}: unknown command {:?}, see --help",
                 program.name,
                 name.to_string()
             );
         }
         (ErrorKind::UnknownArgument, _) if reads_a_secret => {
             eprintln!(
-                "{}: an unknown argument is hidden, because the program reads a secret, --help lists the arguments",
+                "{}: unknown argument, see --help. The argument is not shown because it may contain a secret",
                 program.name
             );
         }
         (ErrorKind::TooManyValues, _) if reads_a_secret => {
             eprintln!(
-                "{}: a flag without a value got a value, which is hidden, because the program reads a secret",
+                "{}: a flag that takes no value got one. The value is not shown because it may contain a secret",
                 program.name
             );
         }

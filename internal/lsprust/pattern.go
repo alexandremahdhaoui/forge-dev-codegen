@@ -57,6 +57,10 @@ func (k FileKind) Fits(file string) bool {
 }
 
 func oneFileFitsBoth(a, b string) bool {
+	if anywhere := anyDirectories + "/"; strings.HasPrefix(a, anywhere) || strings.HasPrefix(b, anywhere) {
+		a, b = anywhere+a, anywhere+b
+	}
+
 	return partsMeet(strings.Split(a, "/"), strings.Split(b, "/"))
 }
 

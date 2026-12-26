@@ -190,7 +190,7 @@ def _parse_flags(args: list[str], known: dict[str, bool]) -> dict[str, {{if .Rep
         if name not in known:
 {{- if .Secrets}}
             flags = ", ".join(sorted(f"--{flag}" for flag in known))
-            raise UnknownFlagError(f"checking flags: the name of an unknown flag is hidden, the flags are {flags}")
+            raise UnknownFlagError(f"unknown flag, expected {flags}. The flag is not shown because it may contain a secret")
 {{- else}}
             raise UnknownFlagError(f"checking flag {name!r}")
 {{- end}}
@@ -308,7 +308,7 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
 
     def at(mark: Any, cause: str) -> ConfigError:
 {{- if .Secrets}}
-        cause = {{quote (printf "the text is hidden, because the file can hold %s" (names .Secrets))}}
+        cause = {{quote (printf "the text is not shown because the file may contain %s" (names .Secrets))}}
 {{- end}}
         where = "" if mark is None else f"line {mark.line + 1} column {mark.column + 1}: "
 
@@ -393,7 +393,7 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
     try:
         document = yaml.compose(body.decode(), Loader=_TextLoader)
     except UnicodeDecodeError:
-        raise ConfigError(f"{prefix}the file is not UTF-8 text") from None
+        raise ConfigError(f"{prefix}the file is not valid UTF-8") from None
     except yaml.MarkedYAMLError as error:
         raise at(error.problem_mark, error.problem or "the file is no YAML") from None
     except (yaml.YAMLError, RecursionError, ValueError, OverflowError):
@@ -423,9 +423,9 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
             known = ", ".join(readers)
 {{- if .Secrets}}
             where = f"line {key.start_mark.line + 1} column {key.start_mark.column + 1}"
-            raise ConfigError(f"{prefix}{where}: the name of an unknown entry is hidden, because the file can hold {{names .Secrets}}: the entries are {known}")
+            raise ConfigError(f"{prefix}{where}: unknown entry, expected {known}. The entry is not shown because the file may contain {{names .Secrets}}")
 {{- else}}
-            raise at(key.start_mark, f"unknown entry {_shown(name)}, the entries are {known}")
+            raise at(key.start_mark, f"unknown entry {_shown(name)}, expected {known}")
 {{- end}}
 
         file[name] = readers[name](value)

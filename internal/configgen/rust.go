@@ -267,7 +267,7 @@ impl std::fmt::Display for ConfigError {
             ConfigError::MissingRequired(k) => format!("resolving {k}"),
 {{- if .Secrets}}
             ConfigError::UnknownFlag(flags) => {
-                format!("checking flags: the name of an unknown flag is hidden, the flags are {flags}")
+                format!("unknown flag, expected {flags}. The flag is not shown because it may contain a secret")
             }
 {{- else}}
             ConfigError::UnknownFlag(k) => format!("checking flag {k:?}"),
@@ -353,7 +353,7 @@ impl Source {
             Ok(text) => Ok(Some(text)),
             Err(env::VarError::NotPresent) => Ok(None),
             Err(env::VarError::NotUnicode(_)) => {
-                Err(self.refuse(flags, "the value is not UTF-8 text"))
+                Err(self.refuse(flags, "the value is not valid UTF-8"))
             }
         }
     }
@@ -864,7 +864,7 @@ impl {{pascal .Binary.Name}}File {
 {{- if .Secrets}}
 
             refuse(format!(
-                "{place}the text is hidden, because the file can hold {}",
+                "{place}the text is not shown because the file may contain {}",
                 [{{entries .Secrets}}].join(", ")
             ))
 {{- else}}
@@ -909,9 +909,9 @@ impl {{pascal .Binary.Name}}File {
 
         if let Some((line, column)) = unknown.map(|entry| (entry.referenced.line(), entry.referenced.column())).min() {
             return Err(refuse(format!(
-                "line {line} column {column}: the name of an unknown entry is hidden, because the file can hold {}: the entries are {}",
-                [{{entries .Secrets}}].join(", "),
-                known.join(", ")
+                "line {line} column {column}: unknown entry, expected {}. The entry is not shown because the file may contain {}",
+                known.join(", "),
+                [{{entries .Secrets}}].join(", ")
             )));
         }
 {{- end}}

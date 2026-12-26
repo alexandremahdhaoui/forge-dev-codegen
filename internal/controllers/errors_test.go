@@ -27,7 +27,7 @@ func TestADeclaredErrorMatchesOnlyTheCompleteLastPartOfTheChain(t *testing.T) {
 	}{
 		"the complete last part":        {"the file is broken", "memo: Nothing changed: the file is broken\n", true},
 		"a value between two words":     {"the memo \"{title}\" has no text", "memo: Nothing changed: the memo \"today\" has no text\n", true},
-		"a value at the end":            {"the title is {title}", "memo: running show: the title is a: b\n", true},
+		"a value at the end":            {"the title is {title}", "memo: the title is a: b\n", true},
 		"a warning before the error":    {"the file is broken", "Kept: a.txt\nmemo: the file is broken\n", true},
 		"the start of the last part":    {"the file", "memo: Nothing changed: the file is broken\n", false},
 		"the end of the last part":      {"file is broken", "memo: Nothing changed: the file is broken\n", false},

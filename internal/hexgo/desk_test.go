@@ -15,10 +15,12 @@
 package hexgo_test
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -53,16 +55,16 @@ func TestTheDemoDeskChangesFilesOnlyAfterAYes(t *testing.T) {
 	for _, s := range []step{
 		{words: "write a --pin=" + secretPin, stderr: "desk: Nothing changed: the note \"a\" has no text in 100% of its lines\n", code: 1},
 		{words: "write a --pin=short", stderr: "desk: loading the configuration: resolving pin: the secret is shorter than", code: 1},
-		{words: "show a", stderr: "desk: running show: no note has the title \"a\"\n", code: 1},
+		{words: "show a", stderr: "desk: no note has the title \"a\"\n", code: 1},
 		{words: "preview" + strings.TrimPrefix(write, "write"), stdout: created},
-		{words: write, input: "n\n", stdout: created + "Perform these changes? [y/N] ", stderr: "desk: Nothing changed: the answer was no\n", code: 1},
-		{words: write, stdout: created + "Perform these changes? [y/N] ", stderr: "desk: Nothing changed: the question got no answer, --force skips the question\n", code: 1},
-		{words: "show a", stderr: "desk: running show: no note has the title \"a\"\n", code: 1},
+		{words: write, input: "n\n", stdout: created + "Perform these changes? [y/N] ", stderr: "desk: Canceled, nothing was changed\n", code: 1},
+		{words: write, stdout: created + "Perform these changes? [y/N] ", stderr: "desk: Canceled, the question got no answer. Use --force to apply the changes without a question\n", code: 1},
+		{words: "show a", stderr: "desk: no note has the title \"a\"\n", code: 1},
 		{words: write, input: "y\n", stdout: created + "Perform these changes? [y/N] Done\n"},
 		{words: write, stdout: "Nothing to do\n"},
 		{
 			words:  "write a --force --clock=clock_fixed --text=bye --pin=" + secretPin,
-			stdout: "change HOME/notes/a.txt\n  - 6 lines are hidden, because the command reads a secret\n  + 4 lines are hidden, because the command reads a secret\nDone\n",
+			stdout: "change HOME/notes/a.txt\n  - 6 lines are not shown because they may contain a secret\n  + 4 lines are not shown because they may contain a secret\nDone\n",
 		},
 		{words: "show a", stdout: "a is calm with 1\n"},
 		{words: "lines a", stdout: "1: written: " + fixedTime + "\n2: mood: calm\n3: importance: 1\n4: remind: 90000\n5: pin: " + secretPin + "\n6: tags: \n7: bye\n", code: 3},
@@ -73,7 +75,7 @@ func TestTheDemoDeskChangesFilesOnlyAfterAYes(t *testing.T) {
 		{words: "open a --force --editor-program=missing-program", stderr: "desk: Nothing changed: refusing the changes: cannot run missing-program: program not found in PATH\n", code: 1},
 		{words: "write ../a --force --text=b --pin=" + secretPin, stderr: `"../a.txt" does not name a file below HOME/notes`, code: 1},
 		{words: "--force write a", stderr: "desk: --force is a flag of the command write, so put it after write\n", code: 2},
-		{words: "wave", stderr: "desk: an unknown command is hidden, because the program reads a secret, --help lists the commands\n", code: 2},
+		{words: "wave", stderr: "desk: unknown command, see --help. The command is not shown because it may contain a secret\n", code: 2},
 		{words: "ask a --engine=" + bin, stdout: `"tags":[],"title":"a"`},
 	} {
 		stdout, stderr, code := play(t, bin, home, s.input, strings.Fields(s.words)...)
@@ -116,6 +118,55 @@ func TestTheDemoDeskChangesFilesOnlyAfterAYes(t *testing.T) {
 		if text := textOf(result); result.IsError || !strings.HasPrefix(text, want) {
 			t.Errorf("the tool %s answers %s\nwant %s", tool, text, want)
 		}
+	}
+}
+
+func TestAnInterruptBeforeTheAnswerChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	_, bin := buildProgram(t, desk)
+	home := t.TempDir()
+
+	command := exec.Command(bin, "write", "a", "--text=hello", "--pin="+secretPin)
+	command.Dir = home
+	command.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}
+
+	var stderr strings.Builder
+
+	command.Stderr = &stderr
+
+	answer, err := command.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = answer.Close() }()
+
+	stdout, err := command.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	if list, err := bufio.NewReader(stdout).ReadString('?'); err != nil {
+		t.Fatalf("the program asks no question after %q: %v", list, err)
+	}
+
+	if err := command.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = command.Wait()
+
+	if code := command.ProcessState.ExitCode(); code != 1 || stderr.String() != "desk: Interrupted, nothing was changed\n" {
+		t.Errorf("the program ends with %d and prints %q", code, stderr.String())
+	}
+
+	if _, err := os.Stat(filepath.Join(home, "notes")); !os.IsNotExist(err) {
+		t.Errorf("the directory of the notes exists after an interrupt: %v", err)
 	}
 }
 
