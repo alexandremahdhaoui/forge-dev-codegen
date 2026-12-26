@@ -22,7 +22,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 )
 
 type typeView struct {
@@ -46,7 +45,7 @@ type enumValue struct {
 
 type errorView struct {
 	Function  string
-	Kind      string
+	Fields    string
 	Format    string
 	Arguments []string
 	Shown     []string
@@ -55,10 +54,9 @@ type errorView struct {
 func (w *writer) addTypes() error {
 	view := map[string]any{"Header": header, "Package": w.typesPackage()}
 	places := map[string]string{
-		"Error":     "the type of every declared error",
-		"ErrorKind": "the kind of an error",
-		"KindOf":    "the function that returns the kind of an error",
-		"ErrorOf":   "the function that returns the declared error",
+		"Error":   "the type of every declared error",
+		"TypeOf":  "the function that returns the type of an error",
+		"ErrorOf": "the function that returns the declared error",
 	}
 	types := []typeView{}
 
@@ -70,13 +68,6 @@ func (w *writer) addTypes() error {
 		places[name] = owner
 
 		return nil
-	}
-
-	kinds := []string{}
-
-	for _, kind := range taxonomy.All("") {
-		kinds = append(kinds, kind.Variant)
-		places["ErrorKind"+kind.Variant] = "a kind of error"
 	}
 
 	storedFrom := w.addStoredTypes()
@@ -140,10 +131,11 @@ func (w *writer) addTypes() error {
 			return err
 		}
 
-		declared = append(declared, viewOfError(e))
+		declared = append(declared, w.viewOfError(e))
 	}
 
-	view["Errors"], view["Kinds"] = declared, kinds
+	view["Errors"], view["AnswersErrors"] = declared, w.spec.AnswersErrors
+	view["InternalError"], view["Unavailable"] = w.fieldsOf(controllers.InternalError), w.fieldsOf(controllers.Unavailable)
 	view["Texts"] = w.packageOf("internal/util/texts")
 
 	return w.render(path.Join(w.typesPlace(), filePrefix+"errors.go"), "errors.go.tmpl", view)
@@ -157,8 +149,16 @@ func refuseAFieldThatHidesFormat(fields []typeField) error {
 	return nil
 }
 
-func viewOfError(declared controllers.DeclaredError) errorView {
-	view := errorView{Function: "New" + goname.Exported(declared.Name), Kind: declared.Kind.Variant}
+func (w *writer) fieldsOf(e controllers.ServerError) string {
+	if !w.spec.AnswersErrors {
+		return fmt.Sprintf("Type: %q", e.Type)
+	}
+
+	return fmt.Sprintf("Type: %q, HTTPStatus: %d", e.Type, e.HTTPStatus)
+}
+
+func (w *writer) viewOfError(declared controllers.DeclaredError) errorView {
+	view := errorView{Function: "New" + goname.Exported(declared.Name), Fields: w.fieldsOf(controllers.ServerError{Type: declared.Name, HTTPStatus: declared.HTTPStatus})}
 
 	for _, value := range declared.Values() {
 		view.Arguments = append(view.Arguments, goname.Argument(value))

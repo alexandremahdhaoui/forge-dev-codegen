@@ -53,7 +53,8 @@ cases:
       name: A
       mood: calm
       tags: []
-    expectedStatus: 422
+    expectedStatus: 400
+    expectedError: requestNotValid
     expectedErrorSubstring: name
   - case: a_guest_with_a_short_name_is_refused_before_the_controller_runs
     operation: createGreeting
@@ -64,7 +65,8 @@ cases:
       guests:
         - name: Bob
         - name: C
-    expectedStatus: 422
+    expectedStatus: 400
+    expectedError: requestNotValid
     expectedErrorSubstring: guests
   - case: the_spaces_of_a_tag_count_for_its_length
     operation: createGreeting
@@ -73,7 +75,8 @@ cases:
       mood: calm
       tags:
         - "  one "
-    expectedStatus: 422
+    expectedStatus: 400
+    expectedError: requestNotValid
     expectedErrorSubstring: tags
   - case: a_mood_with_a_space_is_refused_before_the_controller_runs
     operation: createGreeting
@@ -81,7 +84,8 @@ cases:
       name: Ada
       mood: " calm"
       tags: []
-    expectedStatus: 422
+    expectedStatus: 400
+    expectedError: requestNotValid
     expectedErrorSubstring: calm, very-loud
   - case: a_caller_that_the_controller_does_not_know_is_refused_without_a_ticket
     operation: createGreeting
@@ -90,6 +94,7 @@ cases:
       mood: calm
       tags: []
     expectedStatus: 401
+    expectedError: callerIsUnknown
     expectedErrorSubstring: nobody knows the caller
   - case: a_mood_that_the_program_lacks_is_refused_before_the_controller_runs
     operation: createGreeting
@@ -97,16 +102,17 @@ cases:
       name: Ada
       mood: wild
       tags: []
-    expectedStatus: 422
+    expectedStatus: 400
+    expectedError: requestNotValid
     expectedErrorSubstring: calm, very-loud
-  - case: a_name_that_the_controller_refuses_is_invalid
+  - case: a_name_that_the_controller_refuses_has_the_status_of_its_error
     operation: createGreeting
     input:
       name: Ada
       mood: calm
       tags: []
     expectedStatus: 422
-    expectedError: Invalid
+    expectedError: nameIsRefused
     expectedErrorSubstring: name is refused
   - case: a_taken_name_is_a_conflict
     operation: createGreeting
@@ -115,6 +121,7 @@ cases:
       mood: calm
       tags: []
     expectedStatus: 409
+    expectedError: nameIsTaken
     expectedErrorSubstring: Ada
   - case: a_page_holds_each_greeting
     operation: listGreetings
@@ -146,14 +153,16 @@ cases:
     operation: listGreetings
     input:
       limit: 10
-    expectedStatus: 422
+    expectedStatus: 400
+    expectedError: requestNotValid
     expectedErrorSubstring: name
   - case: a_page_after_a_long_id_is_refused_before_the_controller_runs
     operation: listGreetings
     input:
       name: Ada
       after: g1000
-    expectedStatus: 422
+    expectedStatus: 400
+    expectedError: requestNotValid
     expectedErrorSubstring: after
   - case: a_ticket_gives_its_subject_to_the_controller
     operation: countGreeting
@@ -177,14 +186,14 @@ cases:
       greetingId: g1
       step: 1
     expectedStatus: 401
-    expectedError: Unauthenticated
+    expectedError: loginMissing
     expectedErrorSubstring: bearer
   - case: a_wrong_input_without_a_ticket_is_refused_for_the_ticket
     operation: countGreeting
     input:
       greetingId: g1
     expectedStatus: 401
-    expectedError: Unauthenticated
+    expectedError: loginMissing
     expectedErrorSubstring: bearer
   - case: a_call_with_an_unknown_ticket_is_refused
     operation: countGreeting
@@ -193,7 +202,7 @@ cases:
       step: 1
     bearer: wrong
     expectedStatus: 401
-    expectedError: Unauthenticated
+    expectedError: loginRefused
     expectedErrorSubstring: unknown ticket
   - case: a_subject_that_the_controller_does_not_know_is_refused
     operation: countGreeting
@@ -203,7 +212,7 @@ cases:
     bearer: open
     subject: expired
     expectedStatus: 401
-    expectedError: Authentication
+    expectedError: callerIsUnknown
     expectedErrorSubstring: expired
   - case: a_dropped_greeting_has_no_body
     operation: dropGreeting
@@ -213,22 +222,23 @@ cases:
     subject: friend
     controllerReply: {}
     expectedStatus: 204
-  - case: a_long_id_in_the_path_is_refused_with_the_status_of_the_operation
+  - case: a_long_id_in_the_path_is_refused_before_the_controller_runs
     operation: dropGreeting
     input:
       greetingId: g1000
     bearer: open
     subject: friend
     expectedStatus: 400
+    expectedError: requestNotValid
     expectedErrorSubstring: greetingId
-  - case: an_invalid_error_of_the_controller_has_the_status_of_the_operation
+  - case: an_error_has_the_same_status_in_every_operation
     operation: dropGreeting
     input:
       greetingId: g1
     bearer: open
     subject: friend
-    expectedStatus: 400
-    expectedError: Invalid
+    expectedStatus: 422
+    expectedError: nameIsRefused
     expectedErrorSubstring: refused
   - case: a_greeting_of_another_person_is_forbidden
     operation: dropGreeting
@@ -237,6 +247,7 @@ cases:
     bearer: open
     subject: stranger
     expectedStatus: 403
+    expectedError: greetingIsOfAnother
     expectedErrorSubstring: another person
   - case: a_stream_gives_its_first_event
     operation: watchGreeting
@@ -258,6 +269,7 @@ cases:
     bearer: open
     subject: friend
     expectedStatus: 429
+    expectedError: callsAreTooMany
     expectedErrorSubstring: too many
   - case: grpc_every_scalar_comes_back
     operation: grpc_Measure
@@ -280,7 +292,7 @@ cases:
     operation: grpc_Measure
     input:
       total: 18446744073709551615
-    expectedError: Invalid
+    expectedError: requestNotValid
     expectedErrorSubstring: total
   - case: grpc_nested_messages_reach_the_controller
     operation: grpc_Open
@@ -301,7 +313,7 @@ cases:
     operation: grpc_Open
     input:
       mood: calm
-    expectedError: Invalid
+    expectedError: requestNotValid
     expectedErrorSubstring: host
   - case: grpc_a_refusal_keeps_its_code
     operation: grpc_Open
@@ -309,7 +321,7 @@ cases:
       host:
         name: Ada
       mood: calm
-    expectedError: NotFound
+    expectedError: greetingIsUnknown
     expectedErrorSubstring: g1
   - case: grpc_a_list_comes_back
     operation: grpc_List

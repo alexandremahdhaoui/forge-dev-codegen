@@ -154,6 +154,17 @@ func (t Tool) answer(ctx context.Context, request *mcp.CallToolRequest) (*mcp.Ca
 	return &mcp.CallToolResult{StructuredContent: json.RawMessage(text), Content: []mcp.Content{&mcp.TextContent{Text: string(text)}}}, nil
 }
 
+func (s *Screen) explainToAnAgent(err error) error {
+	explained := s.Explain(err)
+
+	var declared *desktypes.Error
+	if errors.As(err, &declared) {
+		return errors.New(declared.Type + ": " + explained.Error())
+	}
+
+	return explained
+}
+
 func (s *Screen) answer(value any) (any, error) {
 	text, err := json.Marshal(value)
 	if err != nil {

@@ -51,6 +51,8 @@ var knownAccesses = map[string]int{
 	"internal/controllers/document_types.go: openAPI: os.ReadFile":           1,
 	"internal/controllers/document_types.go: readDocumentTypes: os.ReadFile": 1,
 	"internal/controllers/language.go: ReadBeside: os.ReadFile":              1,
+	"internal/controllers/server_errors.go: kindsOfDrivers: filepath.Glob":   1,
+	"internal/controllers/server_errors.go: kindsOfDrivers: os.ReadFile":     1,
 	"internal/gomodule/gomodule.go: linesOf: os.ReadFile":                    1,
 	"internal/hexgo/cells.go: checkNameOf: os.ReadFile":                      1,
 	"internal/hexgo/concrete.go: fault: os.ReadFile":                         1,

@@ -140,7 +140,7 @@ controllers:
         changes: true
 errors:
   chatIsUnknown:
-    kind: notFound
+    httpStatus: 404
     message: 'no chat has the reference "{reference}"'
 login:
   adapters:
@@ -177,8 +177,8 @@ func TestTheSpecHoldsEveryDeclarationOfTheFile(t *testing.T) {
 		t.Errorf("the ports of a kind are %+v", spec.KindPorts)
 	}
 
-	if spec.Errors[0].Kind.RestStatus != 404 {
-		t.Errorf("the kind notFound has the status %d", spec.Errors[0].Kind.RestStatus)
+	if spec.Errors[0].HTTPStatus != 404 {
+		t.Errorf("the error chatIsUnknown has the status %d", spec.Errors[0].HTTPStatus)
 	}
 
 	chat, _ := spec.Type("Chat")
@@ -247,7 +247,9 @@ func TestTheCallsOfADriverNameEachControllerOnceAndASubjectAddsTheLogin(t *testi
 func TestADriverFindsTheFileAtTheRootAndRefusesAWrongPlace(t *testing.T) {
 	root := t.TempDir()
 
-	for name, content := range map[string]string{"Cargo.toml": "[package]\n", "controllers.yaml": program} {
+	withoutAServer := strings.Replace(program, statusOfTheChat, "", 1)
+
+	for name, content := range map[string]string{"Cargo.toml": "[package]\n", "controllers.yaml": withoutAServer} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}

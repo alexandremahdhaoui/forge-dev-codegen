@@ -17,6 +17,7 @@ package vectorsrust_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -79,13 +80,16 @@ func TestEveryVectorOfAProgramPassesAndAWrongDriverFailsItsVector(t *testing.T) 
 	programtest.CheckLayers(t, root)
 
 	for name, wrong := range map[string]struct{ file, old, replacement string }{
-		"a_greeting_with_every_field_reaches_the_controller":        {"src/driver/rest/mod.rs", "tags: body.tags", "tags: Vec::new()"},
-		"a_wrong_input_without_a_ticket_is_refused_for_the_ticket":  {"src/driver/rest/mod.rs", "authenticate(state, &parts.headers).map(Self)", "authenticate(state, &parts.headers).map(Self).map_err(|(_, body)| (StatusCode::UNPROCESSABLE_ENTITY, body))"},
-		"a_page_holds_each_greeting":                                {"src/driver/rest/mod.rs", `query.get("after")`, `query.get("before")`},
-		"a_ticket_gives_its_subject_to_the_controller":              {"src/driver/rest/mod.rs", "Some(token)", `Some("other")`},
-		"a_greeting_with_the_smallest_input_reaches_the_controller": {"tests/zz_generated_vectors.rs", "9d0d5c6a-4f1e-4b2f-8a3d-7c5e1b2a9f40", "9d0d5c6a-4f1e-4b2f-8a3d-7c5e1b2a9f4g"},
-		"grpc_every_scalar_comes_back":                              {"src/driver/grpc/mod.rs", "flag: message.flag", "flag: !message.flag"},
-		"grpc_a_refusal_keeps_its_code":                             {"src/driver/grpc/mod.rs", "ErrorKind::NotFound => tonic::Code::NotFound", "ErrorKind::NotFound => tonic::Code::Internal"},
+		"a_greeting_with_every_field_reaches_the_controller":           {"src/driver/rest/mod.rs", "tags: body.tags", "tags: Vec::new()"},
+		"a_wrong_input_without_a_ticket_is_refused_for_the_ticket":     {"src/driver/rest/mod.rs", "authenticate(state, &parts.headers).map(Self)", "authenticate(state, &parts.headers).map(Self).map_err(|(_, body)| (StatusCode::BAD_REQUEST, body))"},
+		"a_call_with_an_unknown_ticket_is_refused":                     {"src/controller/zz_generated_controller_error.rs", `"loginRefused"`, `"loginMissing"`},
+		"a_call_without_a_ticket_is_refused": {"src/driver/rest/mod.rs", `"loginMissing"`, `"loginRefused"`},
+		"a_page_holds_each_greeting":                                   {"src/driver/rest/mod.rs", `query.get("after")`, `query.get("before")`},
+		"a_ticket_gives_its_subject_to_the_controller":                 {"src/driver/rest/mod.rs", "Some(token)", `Some("other")`},
+		"a_greeting_with_the_smallest_input_reaches_the_controller":    {"tests/zz_generated_vectors.rs", "9d0d5c6a-4f1e-4b2f-8a3d-7c5e1b2a9f40", "9d0d5c6a-4f1e-4b2f-8a3d-7c5e1b2a9f4g"},
+		"grpc_every_scalar_comes_back":                                 {"src/driver/grpc/mod.rs", "flag: message.flag", "flag: !message.flag"},
+		"grpc_a_refusal_keeps_its_code":                                {"src/driver/grpc/mod.rs", "404 => tonic::Code::NotFound", "404 => tonic::Code::Internal"},
+		"grpc_a_missing_message_is_refused_before_the_controller_runs": {"src/driver/grpc/mod.rs", `"requestNotValid"`, `"internalError"`},
 	} {
 		right := programtest.Read(t, root, wrong.file)
 		programtest.Change(t, root, wrong.file, wrong.old, wrong.replacement)
@@ -100,9 +104,10 @@ func TestEveryVectorOfAProgramPassesAndAWrongDriverFailsItsVector(t *testing.T) 
 
 	for _, vector := range []string{
 		vector(closes),
-		vector(open, "expectedError: NotFound"),
-		vector(create, "expectedStatus: 409", "expectedErrorSubstring: Ada"),
-		vector(count, "expectedStatus: 401", "expectedError: Unauthenticated", "expectedErrorSubstring: bearer"),
+		vector(open, "expectedError: greetingIsUnknown"),
+		vector(create, "expectedStatus: 409", "expectedError: nameIsTaken"),
+		vector(create, "expectedStatus: 409", "expectedError: nameIsTaken", "expectedErrorSubstring: Ada"),
+		vector(count, "expectedStatus: 401", "expectedError: loginMissing", "expectedErrorSubstring: bearer"),
 	} {
 		programtest.Write(t, root, vectorsFile, casesList(vector))
 
@@ -143,26 +148,26 @@ func TestAVectorThatCannotHappenIsRefusedByName(t *testing.T) {
 		"no operation":                                   {"case: a", `vector "a": it has no operation`},
 		"an operation that no driver serves":             {vector("operation: grpc_Fly"), `vector "a": no driver serves grpc_Fly, the operations are countGreeting, createGreeting, dropGreeting, grpc_Close, grpc_List, grpc_Measure, grpc_Open, listGreetings, watchGreeting`},
 		"no status":                                      {vector(create, greeted), "it needs expectedStatus"},
-		"no answer and no error":                         {vector(create, "expectedStatus: 409"), "it needs controllerReply, or expectedErrorSubstring for a refusal"},
+		"no answer and no error":                         {vector(create, "expectedStatus: 409"), "it needs controllerReply, or expectedError for a refusal"},
 		"a reply with the status of a refusal":           {vector(create, greeted, "expectedStatus: 409"), "controllerReply is present and expectedStatus is 409"},
 		"a reply with another status of success":         {vector(create, greeted, "expectedStatus: 200"), "createGreeting answers 201, not 200"},
-		"a refusal with the status of a success":         {vector(create, "expectedStatus: 201", anyText), "expectedStatus is 201 and the case has no controllerReply"},
-		"a status without an error":                      {vector(create, "expectedStatus: 418", anyText), "expectedStatus 418 belongs to no kind of an error"},
-		"an unknown error":                               {vector(create, "expectedStatus: 409", "expectedError: Conflict", anyText), `expectedError "Conflict" is no kind of an error`},
-		"an error with another status":                   {vector(create, "expectedStatus: 409", "expectedError: NotFound", anyText), "expectedError NotFound answers 404 and expectedStatus is 409"},
-		"a reply beside an error":                        {vector(create, greeted, "expectedStatus: 201", "expectedError: NotFound"), "controllerReply and expectedError exclude each other"},
-		"an invalid input that the driver accepts":       {vector(create, "expectedStatus: 422", "expectedErrorSubstring: name"), "the driver accepts the input, so the controller refuses it, add expectedError: Invalid"},
-		"an error after a refusal of the driver":         {vector(list, "expectedStatus: 422", "expectedError: Invalid", "expectedErrorSubstring: name"), `the driver refuses the input before the controller runs, because the query parameter "name" is missing, drop expectedError`},
+		"a refusal with the status of a success":         {vector(create, "expectedStatus: 201", "expectedError: nameIsTaken"), "expectedStatus is 201 and the case has no controllerReply"},
+		"a text without an error":                        {vector(create, "expectedStatus: 409", anyText), "it needs controllerReply, or expectedError for a refusal"},
+		"an unknown error":                               {vector(create, "expectedStatus: 409", "expectedError: conflict", anyText), `expectedError "conflict" is no error of controllers.yaml and no error of the driver, the errors are callerIsUnknown, callsAreTooMany, greetingIsOfAnother, greetingIsUnknown, nameIsRefused, nameIsTaken, requestNotValid, loginMissing, loginRefused`},
+		"an error with another status":                   {vector(create, "expectedStatus: 409", "expectedError: greetingIsUnknown", anyText), "expectedError greetingIsUnknown answers 404 and expectedStatus is 409"},
+		"a reply beside an error":                        {vector(create, greeted, "expectedStatus: 201", "expectedError: greetingIsUnknown"), "controllerReply and expectedError exclude each other"},
+		"an invalid input that the driver accepts":       {vector(create, "expectedStatus: 400", "expectedError: requestNotValid"), "the driver accepts the input, so expectedError names an error below errors in controllers.yaml, not requestNotValid"},
+		"an error after a refusal of the driver":         {vector(list, "expectedStatus: 422", "expectedError: nameIsRefused", "expectedErrorSubstring: name"), `the driver refuses the input before the controller runs, because the query parameter "name" is missing, so expectedError is requestNotValid, not nameIsRefused`},
 		"a reply after a refusal of the driver":          {vector(list, noneFound, "expectedStatus: 200"), `the driver refuses the input before the controller runs, because the query parameter "name" is missing, drop controllerReply`},
-		"another status after a refusal of the driver":   {vector(list, "expectedStatus: 404", "expectedErrorSubstring: name"), "so expectedStatus is 422, not 404"},
-		"a text that no error of the kind can print":     {vector(create, "expectedStatus: 403", "expectedErrorSubstring: closed"), `controllers.yaml has no error of the kind authorization whose message can hold "closed", its messages are "the greeting belongs to another person"`},
-		"a kind that no error has":                       {vector(create, "expectedStatus: 501", "expectedErrorSubstring: closed"), "controllers.yaml has no error of the kind notImplemented"},
+		"another status after a refusal of the driver":   {vector(list, "expectedStatus: 404", "expectedError: requestNotValid"), "expectedError requestNotValid answers 400 and expectedStatus is 404"},
+		"a text that the error cannot print":             {vector(create, "expectedStatus: 403", "expectedError: greetingIsOfAnother", "expectedErrorSubstring: closed"), `the message "the greeting belongs to another person" of the error greetingIsOfAnother cannot hold "closed"`},
 		"a ticket on an open operation":                  {vector(create, "bearer: open", greeted, "expectedStatus: 201"), "createGreeting reads no ticket"},
-		"a subject without a ticket":                     {vector(count, "subject: friend", "expectedStatus: 401", anyText), "subject belongs to the ticket in bearer, and bearer is missing"},
+		"a subject without a ticket":                     {vector(count, "subject: friend", "expectedStatus: 401", "expectedError: callerIsUnknown"), "subject belongs to the ticket in bearer, and bearer is missing"},
 		"a reply without a subject":                      {vector(count, "bearer: open", "controllerReply:\n  id: g1\n  name: Ada\n  count: 1", "expectedStatus: 200"), "it needs bearer and subject"},
-		"a 401 that has two reasons":                     {vector(count, "bearer: open", "expectedStatus: 401", anyText), "name one in expectedError: Unauthenticated when the ticket is refused, Authentication when the controller refuses"},
-		"a refused ticket with a subject":                {vector(count, friend, "expectedStatus: 401", "expectedError: Unauthenticated", anyText), "a refused ticket has no subject"},
-		"a refused ticket on an open operation":          {vector(create, "expectedStatus: 401", "expectedError: Unauthenticated", anyText), "createGreeting reads no ticket"},
+		"a missing ticket beside a ticket":               {vector(count, "bearer: open", "expectedStatus: 401", "expectedError: loginMissing"), "the request has a ticket, so expectedError is loginRefused, not loginMissing"},
+		"a refused ticket without a ticket":              {vector(count, "expectedStatus: 401", "expectedError: loginRefused"), "the request has no ticket, so expectedError is loginMissing, not loginRefused"},
+		"a refused ticket with a subject":                {vector(count, friend, "expectedStatus: 401", "expectedError: loginRefused", anyText), "a refused ticket has no subject"},
+		"a refused ticket on an open operation":          {vector(create, "expectedStatus: 401", "expectedError: loginRefused", anyText), "createGreeting reads no ticket"},
 		"a stream without its event":                     {vector("operation: watchGreeting\ninput:\n  greetingId: g1", friend, "controllerReply:\n  id: g1\n  count: 1", "expectedStatus: 200"), "it needs expectedBody, the first event of the stream"},
 		"a field that the input lacks":                   {vector("operation: createGreeting\ninput:\n  name: Ada\n  tags: []", greeted, "expectedStatus: 201"), `input: the field "mood" has no value`},
 		"a field that the document lacks":                {vector(create, "  age: 3", greeted, "expectedStatus: 201"), `input: no field has the name "age", the fields are guests, mood, name, nicknames, place, remark, scores, tags`},
@@ -175,9 +180,10 @@ func TestAVectorThatCannotHappenIsRefusedByName(t *testing.T) {
 		"a body of an rpc":                               {vector(open, opened, "expectedBody: {}"), "an rpc has no expectedBody, the test compares the reply with controllerReply"},
 		"a ticket of an rpc":                             {vector(open, opened, "bearer: open"), "an rpc has no bearer"},
 		"no answer of an rpc":                            {vector(open), "it needs controllerReply or expectedError"},
-		"both answers of an rpc":                         {vector(open, opened, "expectedError: NotFound"), "controllerReply and expectedError exclude each other"},
-		"another error after a refusal of the driver":    {vector("operation: grpc_Open\ninput:\n  mood: calm", "expectedError: NotFound"), `the driver refuses the input before the controller runs, because host: the message is missing, so expectedError is Invalid, not NotFound`},
-		"an unknown error beside a wrong input":          {vector(list, "expectedStatus: 422", "expectedError: Conflict", "expectedErrorSubstring: name"), `expectedError "Conflict" is no kind of an error, the kinds are`},
+		"both answers of an rpc":                         {vector(open, opened, "expectedError: greetingIsUnknown"), "controllerReply and expectedError exclude each other"},
+		"another error after a refusal of the driver":    {vector("operation: grpc_Open\ninput:\n  mood: calm", "expectedError: greetingIsUnknown"), `the driver refuses the input before the controller runs, because host: the message is missing, so expectedError is requestNotValid, not greetingIsUnknown`},
+		"an unknown error beside a wrong input":          {vector(list, "expectedStatus: 400", "expectedError: conflict", "expectedErrorSubstring: name"), `expectedError "conflict" is no error of controllers.yaml`},
+		"an rpc that the driver accepts":                 {vector(open, "expectedError: requestNotValid"), "the driver accepts the input, so expectedError names an error below errors"},
 		"a text in place of a list":                      {vector(greet, "  tags: one", greeted, "expectedStatus: 201"), "input: tags: it is no list"},
 		"a number in a list of texts":                    {vector(greet, "  tags:\n    - one\n    - 7", greeted, "expectedStatus: 201"), "input: tags: entry 2: it is no string"},
 		"a null in a list of texts":                      {vector(greet, "  tags:\n    - null", greeted, "expectedStatus: 201"), "input: tags: entry 1: it is null"},
@@ -200,11 +206,13 @@ func TestAVectorThatCannotHappenIsRefusedByName(t *testing.T) {
 }
 
 func TestEachBoundOfTheDocumentStopsAVectorBeforeTheController(t *testing.T) {
-	type operation struct{ request, method, refusal, success string }
+	type operation struct{ request, method, success string }
 
-	creates := operation{"operation: createGreeting\ninput:", "create", "expectedStatus: 422", greeted + "\nexpectedStatus: 201"}
-	lists := operation{list + "\ninput:", "list", "expectedStatus: 422", noneFound + "\nexpectedStatus: 200"}
-	drops := operation{friend + "\noperation: dropGreeting\ninput:", "remove", "expectedStatus: 400", noReply + "\nexpectedStatus: 204"}
+	const refusal = "expectedStatus: 400\nexpectedError: requestNotValid"
+
+	creates := operation{"operation: createGreeting\ninput:", "create", greeted + "\nexpectedStatus: 201"}
+	lists := operation{list + "\ninput:", "list", noneFound + "\nexpectedStatus: 200"}
+	drops := operation{friend + "\noperation: dropGreeting\ninput:", "remove", noReply + "\nexpectedStatus: 204"}
 
 	for _, tc := range []struct {
 		operation
@@ -221,7 +229,7 @@ func TestEachBoundOfTheDocumentStopsAVectorBeforeTheController(t *testing.T) {
 		{lists, "  name: Ada\n  after: g1000", `the bound of the query parameter "after" is broken`},
 		{drops, "  greetingId: g1000", `the bound of the path parameter "greetingId" is broken`},
 	} {
-		refused, err := vectorsOf(t, vector(tc.request, tc.input, tc.refusal, anyText))
+		refused, err := vectorsOf(t, vector(tc.request, tc.input, refusal, anyText))
 		if err != nil || !strings.Contains(refused, ".expect_"+tc.method+"().never();") {
 			t.Errorf("the controller still runs for %s: %v\n%s", tc.input, err, refused)
 		}
@@ -270,6 +278,9 @@ func TestVectorsWithoutADriverOrInAnotherDirectoryAreRefused(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(root, "src/driver")); err != nil {
 		t.Fatal(err)
 	}
+
+	withoutAStatus := regexp.MustCompile(` +httpStatus: \d+\n`).ReplaceAllString(programtest.Read(t, root, callsFile), "")
+	programtest.Write(t, root, callsFile, withoutAStatus)
 
 	if _, err := programtest.GenerateVectors(t, root); err == nil || !strings.Contains(err.Error(), "src/driver holds no cell of the kind rest, grpc or udp") {
 		t.Errorf("a program without a driver was accepted: %v", err)

@@ -64,7 +64,7 @@ func TestTheEngineFillsTheRestRustCellOnly(t *testing.T) {
 func TestAMistakeInTheDocumentOfTheProgramNamesItsFileAndNoPlaceInTheDocumentOfTheServer(t *testing.T) {
 	const memo = "../../demo/memo"
 
-	root := programtest.CopyFiles(t, memo, "Cargo.toml", "controllers.yaml", "forge-dev.yaml")
+	root := programtest.CopyFiles(t, memo, "Cargo.toml", "controllers.yaml", "forge-dev.yaml", "src/driver/rest/forge-dev.yaml")
 	programtest.Change(t, root, "forge-dev.yaml", "wiring:\n", "openapi:\n  specPath: ./api/note.v1.yaml\nwiring:\n")
 	programtest.Change(t, root, "controllers.yaml", "controllers:\n", "controllers:\n  Archive:\n    ports:\n      - kind: readTypedDocuments\n        spec:\n          directory: memoDir\n          schema: Note\n    methods:\n      listNotes:\n        answer:\n          list: Note\n")
 	programtest.Write(t, root, "api/note.v1.yaml", "openapi: 3.0.3\ncomponents:\n  schemas:\n    Note:\n      type: object\n      properties:\n        size:\n          type: integer\n          format: int64\n")

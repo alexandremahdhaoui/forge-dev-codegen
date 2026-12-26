@@ -114,13 +114,13 @@ func compareTheLimit(t *testing.T, inGo, inRust *program) {
 	fromGo, fromRust := answersOfAFullServer(t, inGo), answersOfAFullServer(t, inRust)
 
 	for what, start := range map[string]string{
-		"a request above the limit":              `503 "{\"type\":\"unavailable\",\"message\":\"too many open requests, try again\"}"`,
+		"a request above the limit":              `503 "{\"type\":\"unavailable\",\"status\":503,\"message\":\"too many open requests, try again\"}"`,
 		"a request with a wrong text":            "503 ",
 		"a path without an operation":            "404 ",
 		"a server with a limit of its own":       "200 ",
 		"/healthz while every request is in use": programtest.HealthyAnswer,
 		"/readyz while every request is in use":  programtest.HealthyAnswer,
-		"the open request":                       `503 "{\"type\":\"unavailable\",\"message\":\"the login server is not available`,
+		"the open request":                       `503 "{\"type\":\"unavailable\",\"status\":503,\"message\":\"the login server is not available`,
 		"a request whose text ended later":       "200 OK",
 		"a request beside an open stream":        "200 ",
 	} {

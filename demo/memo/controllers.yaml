@@ -77,8 +77,8 @@ controllers:
         changes: true
 errors:
   memoHasNoText:
-    kind: invalid
+    httpStatus: 400
     message: 'the memo "{title}" has no text'
   memoIsUnknown:
-    kind: notFound
+    httpStatus: 404
     message: 'no memo has the title "{title}"'

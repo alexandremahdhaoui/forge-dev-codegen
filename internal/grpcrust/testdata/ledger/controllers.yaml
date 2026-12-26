@@ -53,23 +53,23 @@ controllers:
         answer: Measures
 errors:
   ticketIsMissing:
-    kind: authentication
+    httpStatus: 401
     message: the ticket is missing
   accountIsOfAnother:
-    kind: authorization
+    httpStatus: 403
     message: the account belongs to another person
   accountIsUnknown:
-    kind: notFound
+    httpStatus: 404
     message: 'no account has the id "{id}"'
   reasonIsInvalid:
-    kind: invalid
+    httpStatus: 400
     message: the reason is invalid
   accountIsClosed:
-    kind: semantic
+    httpStatus: 409
     message: the account is closed
   callsAreTooMany:
-    kind: rateLimited
+    httpStatus: 429
     message: too many calls
   reasonIsMissing:
-    kind: notImplemented
+    httpStatus: 501
     message: no code handles the reason

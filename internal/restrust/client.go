@@ -28,7 +28,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/repeats"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -71,31 +70,6 @@ type clientView struct {
 	HasAnswer   bool
 	HasNoAnswer bool
 	Repeated    string
-	Runtime     taxonomy.Member
-	Refusals    []refusalView
-}
-
-type refusalView struct {
-	Wire    string
-	Status  string
-	Variant string
-}
-
-func refusals() []refusalView {
-	members := taxonomy.Detailed("")
-	views := make([]refusalView, 0, len(members))
-
-	for at, m := range members {
-		status := "_"
-
-		if m.Wire == taxonomy.Runtime("").Wire || slices.ContainsFunc(members[at+1:], func(later taxonomy.Member) bool { return later.Wire == m.Wire }) {
-			status = strconv.Itoa(m.RestStatus)
-		}
-
-		views = append(views, refusalView{Wire: m.Wire, Status: status, Variant: m.Variant})
-	}
-
-	return views
 }
 
 type client struct {
@@ -126,7 +100,6 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	v := clientView{
 		Header: header, Trait: rustname.Pascal(c.name), Struct: rustname.Pascal(base) + "RestClient",
 		Error: rustname.Pascal(c.name) + "Error", Port: "port::" + c.name, Messages: k.module,
-		Runtime: taxonomy.Runtime(""), Refusals: refusals(),
 		Repeated: repeats.Rust(slices.ContainsFunc(c.spec.Operations, restapi.Operation.IsARead)),
 	}
 
@@ -381,7 +354,7 @@ func (k *client) files(v clientView) ([]File, cellmanifest.Manifest, error) {
 		return nil, manifest, err
 	}
 
-	wires, err := k.wireOf(k.converter, "serde::Deserialize")
+	wires, err := k.wireOf(k.converter, false)
 	if err != nil {
 		return nil, manifest, err
 	}
@@ -503,9 +476,10 @@ impl {{ .Struct }} {
     fn bearer(&self, operation: &str) -> Result<String, {{ .Error }}> {
         self.token_source
             .token()
-            .map_err(|source| {{ .Error }}::Authentication {
+            .map_err(|source| {{ .Error }}::Runtime {
                 operation: operation.to_string(),
-                message: source.to_string(),
+                message: "reading the token".to_string(),
+                source: Some(Box::new(source)),
             })
     }
 {{- end }}
@@ -641,20 +615,18 @@ async fn reason_of(operation: &str, status: reqwest::StatusCode, response: reqwe
         };
     };
 
-    match (wire.r#type.as_str(), status.as_u16()) {
-{{- range .Refusals }}
-        ("{{ .Wire }}", {{ .Status }}) => {{ $.Error }}::{{ .Variant }} { operation, message: wire.message },
-{{- end }}
-        ("{{ .Runtime.Wire }}", _) => {{ .Error }}::{{ .Runtime.Variant }} {
+    if wire.r#type == "{{ internalError }}" {
+        return {{ .Error }}::Runtime {
             operation,
             message: wire.message,
             source: None,
-        },
-        (other, _) => {{ $.Error }}::Runtime {
-            operation,
-            message: format!("{status}: unknown error type {other:?}: {}", wire.message),
-            source: None,
-        },
+        };
+    }
+
+    {{ .Error }}::Refused {
+        operation,
+        error_type: wire.r#type,
+        message: wire.message,
     }
 }
 {{- if $.HasStream }}

@@ -110,8 +110,8 @@ async fn a_text_reaches_the_controller_only_when_its_pattern_matches() {
 
         let message = answer["message"].as_str().unwrap();
 
-        assert_eq!(status, 422, "{property} {text:?} answered {answer}");
-        assert_eq!(answer["type"], "validation");
+        assert_eq!(status, 400,"{property} {text:?} answered {answer}");
+        assert_eq!((&answer["type"], &answer["status"]), (&json!("requestNotValid"), &json!(400)));
         assert!(message.starts_with(&format!("validating {property:?}: the value does not match the pattern ")), "{message}");
         assert!(text.trim().is_empty() || !message.contains(text), "{message}");
     }
@@ -139,7 +139,7 @@ async fn a_text_inside_an_object_or_a_list_is_checked_and_named_by_its_place() {
         match refused {
             None => assert_eq!((status, &answer), (200, &body)),
             Some(place) => {
-                assert_eq!(status, 422, "{body} answered {answer}");
+                assert_eq!(status, 400,"{body} answered {answer}");
                 assert!(
                     answer["message"].as_str().unwrap().starts_with(&format!("validating {place:?}: ")),
                     "{answer}"
@@ -176,7 +176,7 @@ async fn a_path_value_and_a_query_value_are_checked_like_a_property() {
         match refused {
             None => assert_eq!(status, 200, "{answer}"),
             Some(name) => {
-                assert_eq!(status, 422, "{tag} {query:?} answered {answer}");
+                assert_eq!(status, 400,"{tag} {query:?} answered {answer}");
                 assert!(
                     answer["message"].as_str().unwrap().starts_with(&format!("validating {name:?}: the value ")),
                     "{answer}"
@@ -229,8 +229,11 @@ async fn a_required_property_that_may_be_null_is_refused_by_name_when_it_is_miss
 
     let (status, answer) = echo(&serve(Arc::default()).await, &body).await;
 
-    assert_eq!(status, 422, "{answer}");
-    assert_eq!(answer, json!({ "type": "validation", "message": "validating \"pinned\": the property is required" }));
+    assert_eq!(status, 400,"{answer}");
+    assert_eq!(
+        answer,
+        json!({ "type": "requestNotValid", "status": 400, "message": "validating \"pinned\": the property is required" })
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -238,9 +241,12 @@ async fn a_body_of_another_form_is_refused_by_its_place_and_never_repeats_what_t
     let url = serve(Arc::default()).await;
     let sent = "hunter2-hunter2";
     let post = || reqwest::Client::new().post(format!("{url}/slips/one"));
-    let refused = |place: &str, fault: &str| {
-        json!({ "type": "validation", "message": format!("validating {place:?}: {fault}") })
+    let refusal = |error_type: &str, status: u16, place: &str, fault: &str| {
+        let body = json!({ "type": error_type, "status": status, "message": format!("validating {place:?}: {fault}") });
+
+        (status, body)
     };
+    let refused = |place: &str, fault: &str| refusal("requestNotValid", 400, place, fault);
 
     for (body, place, fault) in [
         (json!(sent), "body", "the value is not an object"),
@@ -256,7 +262,7 @@ async fn a_body_of_another_form_is_refused_by_its_place_and_never_repeats_what_t
         (slip(&[("place", json!({}))]), "place.name", "the property is required"),
         (slip(&[("mood", json!(sent))]), "mood", "the value is not one of calm, very-loud"),
     ] {
-        assert_eq!(echo(&url, &body).await, (422, refused(place, fault)), "{body}");
+        assert_eq!(echo(&url, &body).await, refused(place, fault), "{body}");
     }
 
     for (property, value, place, fault) in [
@@ -266,16 +272,37 @@ async fn a_body_of_another_form_is_refused_by_its_place_and_never_repeats_what_t
     ] {
         let body = player(property, value);
 
-        assert_eq!(put(&format!("{url}/players/0042"), &[("cursor", "ab")], &body).await, (422, refused(place, fault)));
+        assert_eq!(put(&format!("{url}/players/0042"), &[("cursor", "ab")], &body).await, refused(place, fault));
     }
 
-    for (request, status, fault) in [
-        (post().header("content-type", "application/json").body(format!("{{\"text\": {sent}")), 400, "the text is no JSON"),
-        (post().body(sent), 415, "the header content-type is not application/json"),
-        (post().header("content-type", "application/json").body(vec![b' '; 2 * 1024 * 1024 + 1]), 413, "the text cannot be read"),
+    let json = "application/json";
+
+    for (request, error_type, status, fault) in [
+        (post().header("content-type", json).body(format!("{{\"text\": {sent}")), "requestNotValid", 400, "the text is no JSON"),
+        (post().body(sent), "contentTypeNotJson", 415, "the header content-type is not application/json"),
+        (post().header("content-type", json).body(vec![b' '; 2 * 1024 * 1024 + 1]), "bodyTooLarge", 413, "the text cannot be read"),
     ] {
-        assert_eq!(answer(request).await, (status, refused("body", fault)));
+        assert_eq!(answer(request).await, refusal(error_type, status, "body", fault));
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_without_an_operation_is_refused_with_a_body() {
+    let url = serve(Arc::default()).await;
+    let client = reqwest::Client::new();
+
+    assert_eq!(
+        answer(client.get(format!("{url}/unknown"))).await,
+        (404, json!({ "type": "pathNotFound", "status": 404, "message": "no operation has this path" }))
+    );
+
+    let wrong = client.delete(format!("{url}/slips/one")).send().await.unwrap();
+
+    assert_eq!(wrong.headers()["allow"], "POST");
+    assert_eq!(
+        (wrong.status().as_u16(), wrong.json::<Value>().await.unwrap()),
+        (405, json!({ "type": "methodNotAllowed", "status": 405, "message": "no operation of this path has this method" }))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -285,7 +312,7 @@ async fn a_value_that_may_be_null_is_checked_as_the_client_sent_it() {
     for (property, value) in [("pinned", "x"), ("mood", "wild"), ("mood", " calm "), ("remark", "x")] {
         let (status, answer) = echo(&url, &slip(&[(property, json!(value))])).await;
 
-        assert_eq!(status, 422, "{property} {value:?} answered {answer}");
+        assert_eq!(status, 400,"{property} {value:?} answered {answer}");
         assert!(answer["message"].as_str().unwrap().contains(property), "{answer}");
     }
 }

@@ -48,7 +48,7 @@ const (
 `
 	errorOfTokens = `errors:
   tokenIsRefused:
-    kind: authentication
+    httpStatus: 401
     message: refused because {reason}
 `
 	pathOfTokens = `  /tokens:

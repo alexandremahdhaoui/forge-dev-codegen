@@ -56,7 +56,7 @@ func (l Language) Parse(doc []byte) (Spec, error) { return l.read(doc, documents
 func (l Language) read(doc []byte, d documents) (Spec, error) {
 	s, err := l.parse(doc)
 	if err == nil {
-		err = s.readDocumentTypes(d)
+		err = errors.Join(s.readDocumentTypes(d), s.checkStatuses(d.rootDir))
 	}
 
 	if err != nil {

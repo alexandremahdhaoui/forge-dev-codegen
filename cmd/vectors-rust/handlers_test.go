@@ -115,7 +115,8 @@ cases:
     expectedStatus: 200
   - case: a_wrong_field
     operation: createGreeting
-    expectedStatus: 422
+    expectedStatus: 400
+    expectedError: requestNotValid
     expectedErrorSubstring: name
     input:
       nam: Ada
@@ -147,9 +148,9 @@ cases:
 		}},
 		"four vectors": {wrongCases, "", []string{
 			`wiring:4: no driver serves greet, the operations are countGreeting, createGreeting, dropGreeting, grpc_Close, grpc_List, grpc_Measure, grpc_Open, listGreetings, watchGreeting`,
-			`wiring:10: input: no field has the name "nam", the fields are guests, mood, name, nicknames, place, remark, scores, tags`,
-			`wiring:14: an rpc has no expectedStatus, use expectedError for a refusal`,
-			`wiring:17: expectedError "Missing" is no kind of an error, the kinds are Authentication, Authorization, Invalid, NotFound, NotImplemented, RateLimited, Semantic, Unavailable`,
+			`wiring:11: input: no field has the name "nam", the fields are guests, mood, name, nicknames, place, remark, scores, tags`,
+			`wiring:15: an rpc has no expectedStatus, use expectedError for a refusal`,
+			`wiring:18: expectedError "Missing" is no error of controllers.yaml and no error of the driver, the errors are callerIsUnknown, callsAreTooMany, greetingIsOfAnother, greetingIsUnknown, nameIsRefused, nameIsTaken, requestNotValid`,
 		}},
 		"the layout": {wrongKeys, "layout:\n  crateDir: a\n  restCell: rest\n", []string{
 			`config:2: layout.crateDir has no meaning here, the drivers in src/driver say everything`,
@@ -189,7 +190,7 @@ a_misspelled_place:
     stdout: "{memoDri}/a"
 `
 
-	root := programtest.CopyFiles(t, "../../demo/memo", "Cargo.toml", "controllers.yaml", "e2e/cases.yaml", "e2e/forge-dev.yaml", "src/driver/cli/cli.yaml", "src/driver/cli/forge-dev.yaml", "zz_generated_config_spec.yaml")
+	root := programtest.CopyFiles(t, "../../demo/memo", "Cargo.toml", "controllers.yaml", "e2e/cases.yaml", "e2e/forge-dev.yaml", "src/driver/cli/cli.yaml", "src/driver/cli/forge-dev.yaml", "src/driver/rest/forge-dev.yaml", "zz_generated_config_spec.yaml")
 
 	unsaved := inputOf(t, "memo", filepath.Join(root, "e2e"), "cases.yaml")
 	unsaved.WiringSpec = wrongCases
@@ -216,7 +217,7 @@ func TestAnUnsavedChangeOfTheCasesGivesTheCasesOfTheNewText(t *testing.T) {
 }
 
 func TestCasesInAnotherFileAreRefusedInTheConfigOfTheCell(t *testing.T) {
-	root := programtest.CopyFiles(t, "../../demo/memo", "Cargo.toml", "controllers.yaml", "e2e/cases.yaml", "e2e/forge-dev.yaml", "src/driver/cli/cli.yaml", "src/driver/cli/forge-dev.yaml", "zz_generated_config_spec.yaml")
+	root := programtest.CopyFiles(t, "../../demo/memo", "Cargo.toml", "controllers.yaml", "e2e/cases.yaml", "e2e/forge-dev.yaml", "src/driver/cli/cli.yaml", "src/driver/cli/forge-dev.yaml", "src/driver/rest/forge-dev.yaml", "zz_generated_config_spec.yaml")
 	programtest.Change(t, root, "e2e/forge-dev.yaml", "./cases.yaml", "./other.yaml")
 
 	checkRefusals(t, inputOf(t, "memo", filepath.Join(root, "e2e"), "cases.yaml"), "name: memo\nwiring:\n  specPath: ./other.yaml\n",

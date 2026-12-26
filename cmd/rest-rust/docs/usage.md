@@ -104,24 +104,45 @@ refused, because a server cannot show the changes and ask a person.
 
 ### Errors
 
-A controller returns `ControllerError`, and the kind of the error decides the
-status. A failure of an adapter becomes 500 with the text `internal error`. The
-driver prints the whole cause of such a failure to stderr, and also the cause when
-the database is busy or the login server is not available.
+An entry below `errors` in `controllers.yaml` holds the status and the text of one
+error:
 
-| Kind in controllers.yaml | Status | Type in the body |
+```yaml
+errors:
+  memoIsUnknown:
+    httpStatus: 404
+    message: 'no memo has the title "{title}"'
+```
+
+The answer of the server holds `type`, which is the name of the entry, `status`
+and `message`:
+
+```json
+{"type":"memoIsUnknown","status":404,"message":"no memo has the title \"today\""}
+```
+
+`httpStatus` is a number from 400 to 599. A missing `httpStatus` is refused with
+the line of the entry. A program without a REST server and without a gRPC server
+sends no status, so the generator refuses `httpStatus` there.
+
+The server gives nine errors itself. No entry below `errors` can have one of these
+names:
+
+| Type | Status | Reason |
 |---|---|---|
-| none, the failure of an adapter | 500 | `runtime` |
-| `authentication` | 401 | `authentication` |
-| `authorization` | 403 | `authorization` |
-| `notFound` | 404 | `semantic` |
-| `invalid` | 422 when the operation declares 422, 400 otherwise | `validation` |
-| `semantic` | 409 | `semantic` |
-| `rateLimited` | 429 | `rateLimiting` |
-| `unavailable` | 503 | `unavailable` |
-| none, the database is busy for more than 5 seconds | 503 | `unavailable` |
-| none, the adapter `jwks` cannot load the keys of the login server | 503 | `unavailable` |
-| `notImplemented` | 501 | `runtime` |
+| `requestNotValid` | 400 | a value of the request is missing, has another form or is outside of a bound |
+| `loginMissing` | 401 | the request has no ticket |
+| `loginRefused` | 401 | the ticket is not valid |
+| `pathNotFound` | 404 | no operation has the path of the request |
+| `methodNotAllowed` | 405 | no operation of the path has the method of the request |
+| `bodyTooLarge` | 413 | the body is larger than 2 megabytes |
+| `contentTypeNotJson` | 415 | the content type is not `application/json` |
+| `internalError` | 500 | an adapter failed |
+| `unavailable` | 503 | the database is busy for more than 5 seconds, the adapter `jwks` cannot load the keys of the login server, or the server works on `openRequests` requests already |
+
+The message of `internalError` is always `internal error`. The driver prints the
+whole cause of an `internalError` to stderr. The driver also prints the cause when
+the database is busy or the login server is not available.
 
 ## Login
 
@@ -132,9 +153,9 @@ controller method. The method carries `subject: true` in `controllers.yaml`. An
 operation with `x-auth` and a method without `subject` are refused, and the
 opposite pair is refused too.
 
-A request without a ticket gets 401 and the type `authentication`, and no
-controller runs. A refused ticket gets 401 with the reason. A verifier that
-cannot answer gives 500.
+A request without a ticket gets 401 and the type `loginMissing`, and no controller
+runs. A refused ticket gets 401, the type `loginRefused` and the reason. A
+verifier that cannot answer gives 500.
 
 ## Parameters
 
@@ -143,9 +164,9 @@ both places and a name that is declared twice are refused. A parameter in a
 header or in a cookie, a response header and `parameters` directly below a path
 are refused by name, because the engine generates none of them.
 
-A missing required parameter and an integer that cannot be read answer 422 when
-the operation declares 422, and 400 otherwise. The type is `validation`, the
-message names the parameter, and the controller never runs.
+A missing required parameter and an integer that cannot be read answer 400 with
+the type `requestNotValid`. The message names the parameter, and the controller
+never runs.
 
 ```yaml
 parameters:
@@ -163,14 +184,16 @@ text without those characters removes them in the controller.
 ## Body of a request
 
 The driver compares a body with its schema before the controller runs. A body of
-another form answers the status of `invalid` and the type `validation`. The
-message names the place of the first wrong value, such as `homes[].street`, and
-says what the place must hold. The message never repeats a value or a name that
-the client sent, because the value can be a secret. `[]` stands for an entry of a
-list, and `.*` stands for an entry of an object with free names.
+another form answers 400 and the type `requestNotValid`. The message names the
+place of the first wrong value, such as `homes[].street`, and says what the place
+must hold. The message never repeats a value or a name that the client sent,
+because the value can be a secret. `[]` stands for an entry of a list, and `.*`
+stands for an entry of an object with free names.
 
-A text that is no JSON answers 400. A request without the content type
-`application/json` answers 415, and a body above 2 megabytes answers 413.
+A text that is no JSON answers 400 and the type `requestNotValid`. A request
+without the content type `application/json` answers 415 and the type
+`contentTypeNotJson`. A body above 2 megabytes answers 413 and the type
+`bodyTooLarge`.
 
 ## Bounds
 
@@ -183,7 +206,7 @@ sent, so `minLength: 1` accepts a text of one space. A length counts characters
 and never bytes. An optional value is checked only when the request carries the
 value, and null is never checked.
 
-A value outside a bound gives the type `validation`. The message names the
+A value outside a bound gives the type `requestNotValid`. The message names the
 property and the bound, and the message never repeats the value.
 
 A `pattern` is a regular expression of JavaScript, as JSON Schema says. A pattern
@@ -226,7 +249,7 @@ runs no check for the text. The generated client checks no bound.
 
 The driver checks the `format` of every parameter and of every value in a request
 body. The driver also checks `minimum` and `maximum` of an integer. A wrong value
-gives the type `validation`, and the message names the place of the value. The
+gives the type `requestNotValid`, and the message names the place of the value. The
 check also reaches the values of an object with free names and a schema that holds
 itself.
 
@@ -428,8 +451,14 @@ one line with the operation and the time limit. For a stream, the time limit end
 when the server accepts the request, so an open stream has no time limit. An
 operator changes the time with `--identity-client-time-limit`.
 
+The error of a client has two variants. `Refused` holds the `error_type` and the
+message of the other server, and `error_type` is the `type` of its answer. A
+controller compares `error_type` with a name of the other server, such as
+`memoIsUnknown`. Every other failure is `Runtime`: the server is not reachable, the
+answer has the type `internalError`, or the answer has no `type`.
+
 A client whose document has `x-auth` takes the port `TokenSource` and sends its
-token. A failure of the `TokenSource` is an `Authentication` error. A method of a
+token. A failure of the `TokenSource` is a `Runtime` error. A method of a
 client blocks its thread inside the tokio runtime, so a controller stays a plain
 function. A stream method gives `Events` from `crate::types::event_stream`.
 

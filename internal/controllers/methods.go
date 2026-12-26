@@ -453,10 +453,6 @@ func (s *Spec) readLogin(d document) error {
 		return refusal.At(fmt.Errorf("login: no method carries subject: true, so nothing would check a ticket"), "login")
 	}
 
-	if taken, isTaken := find(s.Errors, func(e DeclaredError) bool { return rustname.Snake(e.Name) == "ticket_refused" }); isTaken {
-		return refusal.At(fmt.Errorf("error %q: the name is reserved, the generator writes this error for a refused ticket", "ticketRefused"), "errors", taken.Name)
-	}
-
 	login, err := loginOf(d.Login)
 	if err != nil {
 		return refusal.At(fmt.Errorf("login: %w", err), "login")

@@ -45,7 +45,7 @@ pub use zz_generated_archive_controller::{ArchiveController};
 #[cfg(feature = "layer-controller")]
 pub use zz_generated_archive_controller_impl::{ArchiveControllerImpl, ArchiveControllerPorts, ArchiveControllerWithPorts, ArchiveMethods, ArchivePorts};
 
-pub use zz_generated_controller_error::{ControllerError, ErrorKind, PortError};
+pub use zz_generated_controller_error::{ControllerError, PortError};
 
 pub use zz_generated_formatting_controller::{FormattingController};
 

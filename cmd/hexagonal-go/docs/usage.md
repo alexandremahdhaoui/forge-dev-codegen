@@ -488,7 +488,7 @@ no error, every write is saved, and then the events go out. A method that waits
 for its own event therefore waits forever.
 
 When the database is busy for more than 5 seconds, the method fails and nothing has
-changed. `ErrorOf` in the package of the types returns the kind `Unavailable` and
+changed. `ErrorOf` in the package of the types returns the type `unavailable` and
 the text `the database is busy, try again` for such an error, and a REST server
 answers 503. Wrap the error of a store with `%w`, because `ErrorOf` looks for the
 cause.

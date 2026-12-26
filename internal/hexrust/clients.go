@@ -22,7 +22,6 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -51,8 +50,6 @@ type clientView struct {
 	Messages string
 	Types    []string
 	Methods  []clientMethodView
-	Runtime  taxonomy.Member
-	Taxonomy []taxonomy.Member
 }
 
 func portsOf(merged cellmanifest.Merged) []cellmanifest.Port {
@@ -80,7 +77,7 @@ func (w *writer) addClients() error {
 }
 
 func (w *writer) addClient(port cellmanifest.Port) error {
-	v := clientView{Header: header, Trait: port.Trait, Runtime: taxonomy.Runtime(""), Taxonomy: taxonomy.Detailed("")}
+	v := clientView{Header: header, Trait: port.Trait}
 	messages := slices.Clone(port.Messages)
 
 	for _, rpc := range port.Rpcs {
@@ -229,23 +226,25 @@ use crate::{{ $.Messages }}::{{ . }};
 {{ end }}
 #[derive(Debug, thiserror::Error)]
 pub enum {{ .Trait }}Error {
-    #[error("{{ .Runtime.ClientDisplay }}")]
-    {{ .Runtime.Variant }} {
+    #[error("calling {operation:?}: {message}")]
+    Runtime {
         operation: String,
         message: String,
         #[source]
         source: Option<Box<dyn std::error::Error + Send + Sync>>,
     },
-{{- range .Taxonomy }}
-    #[error("{{ .ClientDisplay }}")]
-    {{ .Variant }} { operation: String, message: String },
-{{- end }}
+    #[error("calling {operation:?}: refused with {error_type}: {message}")]
+    Refused {
+        operation: String,
+        error_type: String,
+        message: String,
+    },
 }
 
 impl {{ .Trait }}Error {
     pub fn subject(&self) -> String {
         match self {
-            Self::{{ .Runtime.Variant }} { operation, .. }{{ range .Taxonomy }} | Self::{{ .Variant }} { operation, .. }{{ end }} => operation.clone(),
+            Self::Runtime { operation, .. } | Self::Refused { operation, .. } => operation.clone(),
         }
     }
 }

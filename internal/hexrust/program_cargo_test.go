@@ -272,12 +272,12 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 		{"list", "0 chats"},
 		{"watch a", "watching"},
 		{"read today", "rain"},
-		{"read tomorrow", `NotFound: no note has the title "tomorrow"`},
-		{"accept wrong a", "Authentication: verifying the ticket: refused: the ticket is not valid"},
-		{"accept while-the-server-is-gone a", `Runtime: calling "VerifyTicket on here": no answer within 5s: the connection is closed`},
-		{"accept ticket-of-bob bob", "Authorization: a person cannot accept a request of the same person"},
-		{"accept ticket-of-bob a", `NotFound: no chat has the reference "a"`},
-		{"drop", `Runtime: the pass store holds no row under id "old"`},
+		{"read tomorrow", `noteIsUnknown: no note has the title "tomorrow"`},
+		{"accept wrong a", "loginRefused: verifying the ticket: refused: the ticket is not valid"},
+		{"accept while-the-server-is-gone a", `internalError: calling "VerifyTicket on here": no answer within 5s: the connection is closed`},
+		{"accept ticket-of-bob bob", "requestIsYours: a person cannot accept a request of the same person"},
+		{"accept ticket-of-bob a", `chatIsUnknown: no chat has the reference "a"`},
+		{"drop", `internalError: the pass store holds no row under id "old"`},
 	} {
 		if got := running.ask(t, exchange.asked); got != exchange.answered {
 			t.Errorf("%q answers %q, want %q", exchange.asked, got, exchange.answered)
@@ -307,7 +307,7 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 		t.Errorf("a main whose error holds a secret ends with %v and prints %q", err, said)
 	}
 
-	if got, want := run(t, guarded("tomorrow")).ask(t, "read tomorrow"), `NotFound: no note has the title "hidden"`; got != want {
+	if got, want := run(t, guarded("tomorrow")).ask(t, "read tomorrow"), `noteIsUnknown: no note has the title "hidden"`; got != want {
 		t.Errorf("a controller whose error holds a secret answers %q, want %q", got, want)
 	}
 

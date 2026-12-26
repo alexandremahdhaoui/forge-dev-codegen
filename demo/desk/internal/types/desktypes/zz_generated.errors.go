@@ -23,28 +23,14 @@ import (
 	"example.org/desk/internal/util/texts"
 )
 
-type ErrorKind string
-
-const (
-	ErrorKindRuntime        ErrorKind = "Runtime"
-	ErrorKindAuthentication ErrorKind = "Authentication"
-	ErrorKindAuthorization  ErrorKind = "Authorization"
-	ErrorKindNotFound       ErrorKind = "NotFound"
-	ErrorKindInvalid        ErrorKind = "Invalid"
-	ErrorKindSemantic       ErrorKind = "Semantic"
-	ErrorKindRateLimited    ErrorKind = "RateLimited"
-	ErrorKindUnavailable    ErrorKind = "Unavailable"
-	ErrorKindNotImplemented ErrorKind = "NotImplemented"
-)
-
 type Error struct {
-	Kind    ErrorKind
+	Type    string
 	Message string
 }
 
 func (e *Error) Error() string { return e.Message }
 
-func KindOf(err error) ErrorKind { return ErrorOf(err).Kind }
+func TypeOf(err error) string { return ErrorOf(err).Type }
 
 func ErrorOf(err error) *Error {
 	var declared *Error
@@ -54,16 +40,16 @@ func ErrorOf(err error) *Error {
 
 	var outage interface{ Unavailable() string }
 	if errors.As(err, &outage) {
-		return &Error{Kind: ErrorKindUnavailable, Message: outage.Unavailable()}
+		return &Error{Type: "unavailable", Message: outage.Unavailable()}
 	}
 
-	return &Error{Kind: ErrorKindRuntime, Message: "internal error"}
+	return &Error{Type: "internalError", Message: "internal error"}
 }
 
 func NewNoteIsEmpty(givenTitle any) error {
-	return &Error{Kind: ErrorKindInvalid, Message: fmt.Sprintf("the note \"%s\" has no text in 100%% of its lines", texts.WithQuotes(fmt.Sprint(givenTitle)))}
+	return &Error{Type: "noteIsEmpty", Message: fmt.Sprintf("the note \"%s\" has no text in 100%% of its lines", texts.WithQuotes(fmt.Sprint(givenTitle)))}
 }
 
 func NewNoteIsUnknown(givenTitle any) error {
-	return &Error{Kind: ErrorKindNotFound, Message: fmt.Sprintf("no note has the title \"%s\"", texts.WithQuotes(fmt.Sprint(givenTitle)))}
+	return &Error{Type: "noteIsUnknown", Message: fmt.Sprintf("no note has the title \"%s\"", texts.WithQuotes(fmt.Sprint(givenTitle)))}
 }

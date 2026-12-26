@@ -75,5 +75,4 @@ controllers:
         answer: Found
 errors:
   vaultIsClosed:
-    kind: invalid
     message: "the vault says {texts}"

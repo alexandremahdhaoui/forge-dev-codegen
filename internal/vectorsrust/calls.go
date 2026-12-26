@@ -19,8 +19,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 )
 
@@ -37,6 +37,7 @@ type callView struct {
 	Reply   string
 	Type    string
 	Code    string
+	Error   string
 	Message string
 }
 
@@ -122,8 +123,9 @@ func (p program) callOf(test testView, d driver, v vector) (testView, error) {
 	test.Controllers = p.controllersOf(d, "None", called)
 
 	if v.ExpectedError != "" {
-		kind, err := kindNamed(v.ExpectedError)
-		test.Call.Code = kind.GrpcCode
+		expected, err := p.errorNamed(v.ExpectedError, controllers.RequestNotValid)
+		test.Call.Error = expected.Name
+		test.Call.Code, _ = controllers.GRPCCodeOf(expected.HTTPStatus)
 
 		return test, err
 	}
@@ -148,7 +150,12 @@ func (v values) inputOf(held map[string]json.RawMessage, fields []wire.Field, ca
 
 func (p program) outcomeOf(d driver, v vector, call wire.BoundCall, message, input, refused string) (expectation, error) {
 	if v.ExpectedError != "" {
-		return p.refusedOutcome(v, call, input, refused)
+		expected, err := p.errorNamed(v.ExpectedError, controllers.RequestNotValid)
+		if err != nil {
+			return expectation{}, err
+		}
+
+		return p.refusedOutcome(v, expected, call, input, refused)
 	}
 
 	if refused != "" {
@@ -170,22 +177,22 @@ func (p program) outcomeOf(d driver, v vector, call wire.BoundCall, message, inp
 	return called, nil
 }
 
-func (p program) refusedOutcome(v vector, call wire.BoundCall, input, refused string) (expectation, error) {
-	kind, err := kindNamed(v.ExpectedError)
-	if err != nil {
-		return expectation{}, err
-	}
+func (p program) refusedOutcome(v vector, expected controllers.DeclaredError, call wire.BoundCall, input, refused string) (expectation, error) {
+	notValid := controllers.RequestNotValid.Type
 
-	if refused != "" {
-		if kind.Variant != taxonomy.Invalid().Variant {
-			return expectation{}, refusal.At(fmt.Errorf("the driver refuses the input before the controller runs, because %s, so expectedError is %s, not %s", refused, taxonomy.Invalid().Variant, kind.Variant), "expectedError")
-		}
-
+	switch {
+	case refused != "" && expected.Name != notValid:
+		return expectation{}, refusal.At(fmt.Errorf("the driver refuses the input before the controller runs, because %s, so expectedError is %s, not %s", refused, notValid, expected.Name), "expectedError")
+	case refused != "":
 		return neverCalled(call), nil
+	case expected.Name == notValid:
+		return expectation{}, refusal.At(fmt.Errorf("the driver accepts the input, so expectedError names an error below errors in %s, not %s", controllers.File, notValid), "expectedError")
 	}
 
-	called := p.calledWith(call, "", input)
-	called.Answer, err = p.refusalOf(kind, v.ExpectedErrorSubstring)
+	called := p.calledWith(call, v.Subject, input)
+
+	var err error
+	called.Answer, err = p.refusalOf(expected, v.ExpectedErrorSubstring)
 
 	return called, err
 }

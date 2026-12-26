@@ -101,13 +101,15 @@ writes a row into a store, the row is gone after the preview, and no event is se
   agent and a person get the same checks.
 - The answer holds every field of the answer of the method. A list stands below
   the key `items`. A secret field answers the text `hidden`.
-- An error of the command is an error of the tool.
+- An error of the command is an error of the tool. The text of an error below
+  `errors` in `controllers.yaml` begins with the name of the error, for example
+  `noteIsUnknown: no note has the title "today"`.
 - A tool that changes something performs the changes at once and asks no
   question. The permissions of the agent decide if the agent may call the tool.
   The answer holds each change below the key `changes`, with the same text as in
   the terminal. The key `warnings` holds each file that an earlier or a failed
-  run kept. An error that begins with `The command stopped before its end` also
-  holds the list of changes. An error that begins with `Nothing changed` or with
+  run kept. An error with the text `The command stopped before its end` also holds
+  the list of changes. An error with the text `Nothing changed` or
   `Stopped: all changes were undone` holds no list.
 - Two changes at the same time do not wait long for each other. The second one can
   answer `Nothing changed: another run is active`, and the agent can call the tool

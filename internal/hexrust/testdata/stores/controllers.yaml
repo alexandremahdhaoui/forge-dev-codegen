@@ -264,5 +264,4 @@ controllers:
       rest: {}
 errors:
   roomIsTaken:
-    kind: semantic
     message: 'the room "{room}" is taken'

@@ -19,7 +19,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -384,22 +383,8 @@ func ClientSource(shape ClientShape, header string) string {
 	b.WriteString("        }\n    }\n}\n\n")
 	b.WriteString("fn reason_of(error: " + portError + ") -> Result<String, " + portError + "> {\n")
 	b.WriteString("    match error {\n")
-	b.WriteString("        " + portError + "::" + taxonomy.Runtime("").Variant + " { .. } => Err(error),\n")
-
-	for i, member := range taxonomy.Detailed("") {
-		prefix := "        | "
-		if i == 0 {
-			prefix = "        "
-		}
-
-		b.WriteString(prefix + portError + "::" + member.Variant + " { message, .. }")
-
-		if i < len(taxonomy.Detailed(""))-1 {
-			b.WriteString("\n")
-		}
-	}
-
-	b.WriteString(" => Ok(message),\n    }\n}\n")
+	b.WriteString("        " + portError + "::Runtime { .. } => Err(error),\n")
+	b.WriteString("        " + portError + "::Refused { message, .. } => Ok(message),\n    }\n}\n")
 
 	return b.String()
 }

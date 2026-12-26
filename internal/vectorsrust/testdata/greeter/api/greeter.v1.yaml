@@ -18,7 +18,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CreatedGreeting"
-        "422":
+        "400":
           description: Refused
     get:
       operationId: listGreetings
@@ -44,7 +44,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/GreetingPage"
-        "422":
+        "400":
           description: Refused
   /greetings/{greetingId}:
     delete:
@@ -84,7 +84,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Greeting"
-        "422":
+        "400":
           description: Refused
   /greetings/{greetingId}/events:
     get:

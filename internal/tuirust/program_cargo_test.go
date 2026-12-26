@@ -98,7 +98,6 @@ controllers:
         answer: Next
 errors:
   wordIsUnknown:
-    kind: notFound
     message: the word is unknown
 `)
 	programtest.Write(t, root, document, `width: 1
