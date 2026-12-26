@@ -317,6 +317,10 @@ func planControllersOf(c *commandPlan, p *plan, w *writer, changesOf map[string]
 
 	c.Controllers, c.Ports = own.Controllers, own.Ports
 
+	for i := range c.Controllers {
+		c.Controllers[i].IsPreview = c.Preview && slices.ContainsFunc(c.Controllers[i].Ports, w.isStore)
+	}
+
 	for _, key := range own.Keys {
 		addCommandKey(p, key, c.Name)
 	}

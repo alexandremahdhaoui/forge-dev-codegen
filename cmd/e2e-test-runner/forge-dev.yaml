@@ -18,5 +18,12 @@ version: 0.1.0
 description: Plays the declared end to end cases of a command line tool. Each case runs the real program in its own sandbox.
 openapi:
   specPath: ./spec.openapi.yaml
+layout:
+  tools:
+    - name: lint
+      description: Return every mistake in the cases of one test stage. The tool plays no case.
+      input: LintInput
+      output: LintOutput
+      useSpec: true
 generate:
   packageName: main

@@ -25,4 +25,4 @@ commands:
     print: "hello {name}, this is {host}"
     mcp:
       enabled: true
-      readOnly: true
+      readOnly: false

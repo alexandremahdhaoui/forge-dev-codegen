@@ -44,10 +44,20 @@ type Ports struct {
 	Clock clockadapter.Clock
 }
 
+type ReadOnlyPorts struct {
+	Reads runadapter.NoteReads
+}
+
+func (p Ports) ReadOnly() ReadOnlyPorts {
+	return ReadOnlyPorts{
+		Reads: p.Reads,
+	}
+}
+
 var _ interface {
-	Lines(ctx context.Context, ports Ports, input desktypes.Title) ([]desktypes.Line, error)
+	Lines(ctx context.Context, ports ReadOnlyPorts, input desktypes.Title) ([]desktypes.Line, error)
 	Open(ctx context.Context, ports Ports, input desktypes.Title, changes *runtypes.NoteChanges) error
-	Show(ctx context.Context, ports Ports, input desktypes.Title) (desktypes.Note, error)
+	Show(ctx context.Context, ports ReadOnlyPorts, input desktypes.Title) (desktypes.Note, error)
 	Write(ctx context.Context, ports Ports, input desktypes.Draft, changes *runtypes.NoteChanges) error
 } = &controller{}
 
@@ -59,7 +69,7 @@ type controllerWithPorts struct {
 func New(ports ControllerPorts) Controller { return &controllerWithPorts{ports: ports} }
 
 func (c *controllerWithPorts) Lines(ctx context.Context, input desktypes.Title) ([]desktypes.Line, error) {
-	return c.controller.Lines(ctx, Ports(c.ports), input)
+	return c.controller.Lines(ctx, Ports(c.ports).ReadOnly(), input)
 }
 
 func (c *controllerWithPorts) Open(ctx context.Context, input desktypes.Title, changes *runtypes.NoteChanges) error {
@@ -67,7 +77,7 @@ func (c *controllerWithPorts) Open(ctx context.Context, input desktypes.Title, c
 }
 
 func (c *controllerWithPorts) Show(ctx context.Context, input desktypes.Title) (desktypes.Note, error) {
-	return c.controller.Show(ctx, Ports(c.ports), input)
+	return c.controller.Show(ctx, Ports(c.ports).ReadOnly(), input)
 }
 
 func (c *controllerWithPorts) Write(ctx context.Context, input desktypes.Draft, changes *runtypes.NoteChanges) error {
