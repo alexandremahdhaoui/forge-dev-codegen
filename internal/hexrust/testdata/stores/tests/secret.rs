@@ -165,7 +165,7 @@ fn an_update_changes_every_other_property_and_the_secret_still_opens_the_pass() 
             store.get_by_account_id_and_invite_code("account-1", INVITE).unwrap(),
             Some(revoked.clone())
         );
-        assert!(changes.try_recv().unwrap().revoked);
+        assert!(changes.try_next().unwrap().revoked);
 
         let missing = store.update(StoredPass { id: "pass-9".to_string(), ..revoked }).unwrap_err();
         assert!(matches!(missing, PassStoreError::Missing { key } if key == "pass-9"));

@@ -20,6 +20,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -146,10 +149,53 @@ func requestsInOneWriteOfAClientThatLeft(t *testing.T, p *program) string {
 	return fmt.Sprintf("%d first requests are lost, later requests are lost: %t", len(lostFirst), len(lostLater) > 0)
 }
 
+var threads = regexp.MustCompile(`(?m)^Threads:\s+(\d+)$`)
+
+func openStreamsWithoutAThread(t *testing.T, p *program) string {
+	t.Helper()
+
+	const (
+		streams     = 1000
+		mostThreads = 200
+	)
+
+	for range streams {
+		stream := dial(t, p.notes)
+
+		defer func() { _ = stream.Close() }()
+
+		if _, err := io.WriteString(stream, request("GET", "/authors/guest/notes/stream", "")); err != nil {
+			t.Fatal(err)
+		}
+
+		start := make([]byte, len("HTTP/1.1 200"))
+		if _, err := io.ReadFull(stream, start); err != nil || string(start) != "HTTP/1.1 200" {
+			t.Fatalf("%s starts a stream with %q and the error %v", p.language, start, err)
+		}
+	}
+
+	status, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", p.process.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	running := threads.FindSubmatch(status)
+	if running == nil {
+		t.Fatalf("the status of the process names no threads\n%s", status)
+	}
+
+	count, err := strconv.Atoi(string(running[1]))
+	t.Logf("%s runs %d threads for %d open streams", p.language, count, streams)
+
+	return fmt.Sprintf("fewer than %d threads for %d open streams: %t", mostThreads, streams, err == nil && count < mostThreads)
+}
+
 func compareConnections(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
-	for _, compare := range []func(t *testing.T, p *program) string{completeAnswersAfterTheEndOfTheRequest, connectionsThatWait, requestsInOneWriteOfAClientThatLeft} {
+	for _, compare := range []func(t *testing.T, p *program) string{
+		completeAnswersAfterTheEndOfTheRequest, connectionsThatWait, requestsInOneWriteOfAClientThatLeft, openStreamsWithoutAThread,
+	} {
 		inGo.start(t)
 		inRust.start(t)
 

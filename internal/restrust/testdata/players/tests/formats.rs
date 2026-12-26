@@ -1,6 +1,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use players::adapter::places_client::{PlacesRestClient, PlacesRestClientConfig};
 use players::controller::{
@@ -8,6 +9,7 @@ use players::controller::{
 };
 use players::driver::players::{HttpDriver, HttpDriverConfig};
 use players::port::places_client::{PlacesClient, PlacesClientError};
+use players::types::event_stream::NoEvent;
 use players::types::places_messages::{GetPlaceRequest, WatchPlacesRequest};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -181,7 +183,8 @@ async fn a_client_drops_an_event_with_a_wrong_format_and_reads_the_next_event() 
     let events = "data: {\"name\": \"a\", \"id\": \"x\"}\n\ndata: {\"name\": \"b\"}\n\n";
     let places = client_that_reads("text/event-stream", events).await.watch_places(WatchPlacesRequest {}).unwrap();
 
-    assert_eq!(places.iter().map(|place| place.name).collect::<Vec<_>>(), ["b"]);
+    assert_eq!(places.next_within(Duration::from_secs(5)).unwrap().name, "b");
+    assert_eq!(places.next_within(Duration::from_secs(5)).unwrap_err(), NoEvent::Ended);
 }
 
 #[test]

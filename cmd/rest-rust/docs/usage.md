@@ -336,8 +336,8 @@ The server never closes a connection by itself, also when the client sends
 nothing. When such connections use up the limit of open files, the server
 accepts no new connection, and the health checks do not answer either.
 
-A program needs up to 256 threads for its methods, one thread for each CPU, one
-for each open event stream and a few more. A limit of threads or processes, for
+A program needs up to 256 threads for its methods, one thread for each CPU and a
+few more. An open event stream needs no thread. A limit of threads or processes, for
 example `pids.max` in a cluster, must be higher than this sum. Below it, waiting
 methods can take every thread. The program then answers no request any more, but
 `/healthz` still answers 200.
@@ -392,7 +392,7 @@ twice. A stream is not repeated either.
 A client whose document has `x-auth` takes the port `TokenSource` and sends its
 token. A failure of the `TokenSource` is an `Authentication` error. A method of a
 client blocks its thread inside the tokio runtime, so a controller stays a plain
-function. A stream method gives a `std::sync::mpsc::Receiver`.
+function. A stream method gives `Events` from `crate::types::event_stream`.
 
 ## Crates in Cargo.toml
 

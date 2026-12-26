@@ -29,6 +29,9 @@ import (
 const (
 	MethodsAtTheSameTime = "256"
 
+	ModuleOfEvents = "event_stream"
+	PathOfEvents   = "types::" + ModuleOfEvents + "::Events"
+
 	LongestQueueOfConnections = "65_535"
 
 	Listen = `    async fn listen(&self) -> std::io::Result<tokio::net::TcpListener> {

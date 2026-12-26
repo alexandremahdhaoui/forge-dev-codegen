@@ -145,7 +145,7 @@ async fn a_stream_gives_every_note_of_its_author() {
     client(&url, "ticket-of-ada").write_note(write("other")).unwrap();
     client(&url, "ticket-of-bob").write_note(write("1")).unwrap();
 
-    let event = events.recv_timeout(Duration::from_secs(5)).unwrap();
+    let event = events.next_within(Duration::from_secs(5)).unwrap();
     assert_eq!((event.id.as_str(), event.tone.as_str()), ("bob-1", "calm"));
 }
 

@@ -2,7 +2,6 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Barrier};
 use std::time::Duration;
 
@@ -23,6 +22,7 @@ use stores::port::transaction::{Transaction, TransactionError, Transactional};
 use stores::adapter::profile_sqlite::{ProfileSqliteStore, ProfileSqliteStoreConfig};
 use stores::port::profile_store::ProfileStore;
 use stores::types::booking::Booking;
+use stores::types::event_stream::{Events, NoEvent};
 use stores::types::guest::Guest;
 use stores::types::profile::Profile;
 use stores::types::stay::Stay;
@@ -41,7 +41,7 @@ struct FeedWithPauses {
 }
 
 impl StaySubscribe for FeedWithPauses {
-    fn subscribe(&self, key: &str) -> Result<Receiver<Stay>, StaySubscribeError> {
+    fn subscribe(&self, key: &str) -> Result<Events<Stay>, StaySubscribeError> {
         self.feed.subscribe(key)
     }
 
@@ -139,7 +139,7 @@ fn an_error_after_two_writes_leaves_both_stores_unchanged_and_sends_no_event() {
         assert_eq!(refused.to_string(), "the room \"101\" is taken");
         assert_eq!(hotel.guests.get("bob").unwrap(), None);
         assert_eq!(stays_in(&hotel, "101"), vec![ada]);
-        assert_eq!(events.try_recv().unwrap_err(), TryRecvError::Empty);
+        assert_eq!(events.try_next().unwrap_err(), NoEvent::NotYet);
     }
 }
 
@@ -152,8 +152,8 @@ fn a_method_that_succeeds_saves_both_rows_and_then_sends_its_event() {
 
         assert_eq!(hotel.guests.get("ada").unwrap().unwrap().name, "guest ada");
         assert_eq!(stays_in(&hotel, "101"), vec![ada.clone()]);
-        assert_eq!(events.try_recv().unwrap(), ada);
-        assert_eq!(events.try_recv().unwrap_err(), TryRecvError::Empty);
+        assert_eq!(events.try_next().unwrap(), ada);
+        assert_eq!(events.try_next().unwrap_err(), NoEvent::NotYet);
     }
 }
 
@@ -163,6 +163,10 @@ fn same_stay_of(guest: usize) -> Stay {
         id: "stay".to_string(),
         room: "101".to_string(),
     }
+}
+
+fn waiting(events: &Events<Stay>) -> Vec<Stay> {
+    std::iter::from_fn(|| events.try_next().ok()).collect()
 }
 
 #[test]
@@ -180,7 +184,7 @@ fn the_last_event_is_the_saved_row_when_many_methods_write_the_row_at_once() {
                 }
             });
 
-            let last = events.try_iter().last().unwrap();
+            let last = waiting(&events).last().cloned().unwrap();
 
             assert_eq!(stays_in(&hotel, "101"), vec![last], "round {round}");
         }
@@ -206,7 +210,7 @@ fn a_listener_that_never_reads_stops_no_write_and_no_other_listener() {
         all_written.recv_timeout(Duration::from_secs(60)).unwrap();
 
         let expected: Vec<Stay> = (0..500).map(same_stay_of).collect();
-        assert_eq!(events.try_iter().collect::<Vec<Stay>>(), expected);
+        assert_eq!(waiting(&events), expected);
     }
 }
 

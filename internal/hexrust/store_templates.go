@@ -240,7 +240,7 @@ impl {{ .Event.Port }}Error {
 
 #[cfg_attr(test, mockall::automock)]
 pub trait {{ .Event.Port }}: Send + Sync {
-    fn subscribe(&self, key: &str) -> Result<std::sync::mpsc::Receiver<{{ .Event.Name }}>, {{ .Event.Port }}Error>;
+    fn subscribe(&self, key: &str) -> Result<crate::types::event_stream::Events<{{ .Event.Name }}>, {{ .Event.Port }}Error>;
     fn publish(&self, key: &str, event: {{ .Event.Name }}) -> Result<(), {{ .Event.Port }}Error>;
 }
 {{ end -}}
@@ -980,10 +980,10 @@ fn holds_the_utc_millisecond_form(value: &str) -> bool {
 {{ .Header }}
 {{ $e := .Event }}
 use std::collections::HashMap;
-use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Mutex, MutexGuard};
 
 use crate::port::{{ $e.PortSnake }}::{{ "{" }}{{ $e.Port }}, {{ $e.Port }}Error{{ "}" }};
+use crate::types::event_stream::{EventSender, Events};
 use crate::types::{{ $e.Snake }}::{{ $e.Name }};
 
 #[derive(Default)]
@@ -997,7 +997,7 @@ pub enum {{ $e.Name }}MemoryError {
     EmptyKey,
 }
 
-type Listeners = HashMap<String, Vec<Sender<{{ $e.Name }}>>>;
+type Listeners = HashMap<String, Vec<EventSender<{{ $e.Name }}>>>;
 
 pub struct {{ $e.MemoryStruct }} {
     listeners: Mutex<Listeners>,
@@ -1020,7 +1020,7 @@ impl {{ $e.MemoryStruct }} {
 }
 
 impl {{ $e.Port }} for {{ $e.MemoryStruct }} {
-    fn subscribe(&self, key: &str) -> Result<Receiver<{{ $e.Name }}>, {{ $e.Port }}Error> {
+    fn subscribe(&self, key: &str) -> Result<Events<{{ $e.Name }}>, {{ $e.Port }}Error> {
         let refuse = |source: {{ $e.Name }}MemoryError| {{ $e.Port }}Error::Subscribe {
             key: key.to_string(),
             source: Box::new(source),
@@ -1030,7 +1030,7 @@ impl {{ $e.Port }} for {{ $e.MemoryStruct }} {
             return Err(refuse({{ $e.Name }}MemoryError::EmptyKey));
         }
 
-        let (sender, receiver) = channel();
+        let (sender, events) = Events::channel();
 
         self.listeners()
             .map_err(refuse)?
@@ -1038,7 +1038,7 @@ impl {{ $e.Port }} for {{ $e.MemoryStruct }} {
             .or_default()
             .push(sender);
 
-        Ok(receiver)
+        Ok(events)
     }
 
     fn publish(&self, key: &str, event: {{ $e.Name }}) -> Result<(), {{ $e.Port }}Error> {
@@ -1053,7 +1053,7 @@ impl {{ $e.Port }} for {{ $e.MemoryStruct }} {
             return Ok(());
         };
 
-        senders.retain(|sender| sender.send(event.clone()).is_ok());
+        senders.retain(|sender| sender.send(event.clone()));
 
         if senders.is_empty() {
             listeners.remove(key);
