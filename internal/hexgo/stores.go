@@ -402,6 +402,7 @@ func (w *writer) addStore(store controllers.Store, json *jsonTypes) error {
 	}
 
 	w.ports = append(w.ports, cellmanifest.Port{Trait: store.Name, Module: "port"})
+	w.readsOfStore(store.Name, v)
 
 	if slices.Contains(store.Adapters, controllers.AdapterSqlite) {
 		if err := gomodule.CheckLibraries(w.srcDir, "the adapter "+controllers.AdapterSqlite, sqliteLibrary); err != nil {
@@ -451,6 +452,7 @@ func (w *writer) addFeed(feed controllers.Feed) error {
 	}
 
 	w.ports = append(w.ports, cellmanifest.Port{Trait: feed.Port(), Module: "port"})
+	w.readsOfFeed(v)
 
 	for _, kind := range feed.Adapters {
 		if err := w.render(path.Join(place, filePrefix+kind+".go"), "feed_"+kind+".go.tmpl", v); err != nil {

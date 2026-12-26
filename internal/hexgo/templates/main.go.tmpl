@@ -175,7 +175,7 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 {{- if .NeedsSettings }}
 	{{ .SettingsVar }} := runtypes.{{ .Name }}Settings{ {{- template "assignments" .Settings }}}
 {{- end }}
-	{{ .Var }} := {{ .Package }}.New({{ .Package }}.ControllerPorts{ {{- template "assignments" .Ports }}})
+	{{ .Var }} := {{ .Package }}.New{{ if .IsPreview }}Preview{{ end }}({{ .Package }}.ControllerPorts{ {{- template "assignments" .Ports }}})
 {{- end }}
 
 {{- define "assignments" }}{{ range $i, $a := . }}{{ if $i }}, {{ end }}{{ .Name }}: {{ .Value }}{{ end }}{{ end }}
