@@ -59,59 +59,69 @@ type Finding struct {
 }
 
 type Forge struct {
-	Argv   []string
-	Source string
+	Argv    []string
+	Source  string
+	Version string
 }
 
-func Check(opts Options) (findings []Finding, err error) {
+func (f Forge) String() string {
+	return strings.TrimSpace(fmt.Sprintf("%s forge %q %s", f.Source, strings.Join(f.Argv, " "), f.Version))
+}
+
+type Comparison struct {
+	Findings []Finding
+	Forge    Forge
+}
+
+func Check(opts Options) (comparison Comparison, err error) {
 	root, err := absoluteRoot(opts.RootDir)
 	if err != nil {
-		return nil, err
+		return Comparison{}, err
 	}
 
 	storePath, err := artifactStorePath(root)
 	if err != nil {
-		return nil, err
+		return Comparison{}, err
 	}
 
 	rebuilder, err := ResolveForge(toolresolver.DepVersion(forgeModule))
 	if err != nil {
-		return nil, err
+		return Comparison{}, err
 	}
 
 	releaseGate, err := lockPath(storePath + gateLockSuffix)
 	if err != nil {
-		return nil, err
+		return Comparison{}, err
 	}
 
 	defer releaseGate()
 
 	before, err := snapshot(root)
 	if err != nil {
-		return nil, err
+		return Comparison{}, err
 	}
 
 	store, err := takeArtifactStore(storePath)
 	if err != nil {
-		return nil, err
+		return Comparison{}, err
 	}
 
 	defer func() {
 		if back := store.putBack(); back != nil && err == nil {
-			findings, err = nil, back
+			comparison, err = Comparison{}, back
 		}
 	}()
 
 	if err := runForgeBuild(root, storePath, rebuilder); err != nil {
-		return nil, err
+		return Comparison{}, err
 	}
 
 	after, err := snapshot(root)
 	if err != nil {
-		return nil, err
+		return Comparison{}, err
 	}
 
-	return Compare(before, after), nil
+	return Comparison{Findings: Compare(before, after), Forge: rebuilder}, nil
 }
 
 func ResolveForge(builtAgainst string) (Forge, error) {
@@ -122,28 +132,25 @@ func ResolveForge(builtAgainst string) (Forge, error) {
 		}, nil
 	}
 
-	invocation, err := toolresolver.Resolver{}.Resolve(toolresolver.Ref{Name: forgeName, Module: forgeModule})
+	neverTheForgeOfThisGate := func(string) string { return "" }
+
+	invocation, err := toolresolver.Resolver{PinVersion: neverTheForgeOfThisGate}.Resolve(
+		toolresolver.Ref{Name: forgeName, Module: forgeModule})
 	if err != nil {
-		return Forge{}, fmt.Errorf("resolving a forge built from %s: %w", builtAgainst, err)
+		return Forge{}, fmt.Errorf("resolving the forge that rebuilds: %w", err)
 	}
 
-	candidate := Forge{
+	resolved := Forge{
 		Argv:   append([]string{invocation.Path}, invocation.Args...),
 		Source: invocation.Source,
 	}
 
-	reported, err := askForgeItsVersion(candidate)
+	resolved.Version, err = askForgeItsVersion(resolved)
 	if err != nil {
 		return Forge{}, err
 	}
 
-	if trimDirty(reported) != trimDirty(builtAgainst) {
-		return Forge{}, fmt.Errorf(
-			"refusing the %s forge at %q: it reports %s and this gate was built against forge %s",
-			candidate.Source, invocation.Path, reported, builtAgainst)
-	}
-
-	return candidate, nil
+	return resolved, nil
 }
 
 func askForgeItsVersion(candidate Forge) (string, error) {
@@ -194,10 +201,6 @@ func withoutTheGitRepositoryTheCallerExported(environment []string) []string {
 	}
 
 	return kept
-}
-
-func trimDirty(version string) string {
-	return strings.TrimSuffix(strings.TrimSuffix(version, "-dirty"), "+dirty")
 }
 
 func Compare(before, after map[string]string) []Finding {
@@ -343,8 +346,8 @@ func runForgeBuild(root, storePath string, rebuilder Forge) error {
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("running forge build in %q with the %s forge %q: %w: %s",
-			root, rebuilder.Source, strings.Join(rebuilder.Argv, " "), err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("running forge build in %q with the %s: %w: %s",
+			root, rebuilder, err, strings.TrimSpace(string(out)))
 	}
 
 	if skipped := artifactsSkippedAsUnchanged(string(out)); len(skipped) > 0 {

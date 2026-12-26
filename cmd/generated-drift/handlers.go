@@ -39,7 +39,7 @@ func Run(_ context.Context, input mcptypes.RunInput, spec *Spec) (*forge.TestRep
 		rootDir = spec.RootDir
 	}
 
-	findings, err := drift.Check(drift.Options{RootDir: rootDir})
+	comparison, err := drift.Check(drift.Options{RootDir: rootDir})
 
 	report := &forge.TestReport{
 		ID:        uuid.New().String(),
@@ -56,8 +56,8 @@ func Run(_ context.Context, input mcptypes.RunInput, spec *Spec) (*forge.TestRep
 		return report, nil
 	}
 
-	if len(findings) > 0 {
-		report.ErrorMessage = renderFindings(findings)
+	if len(comparison.Findings) > 0 {
+		report.ErrorMessage = render(comparison)
 
 		return report, nil
 	}
@@ -77,10 +77,13 @@ var remedies = []struct {
 	{drift.Removed, "removed: the generators no longer write this path. drop it from git."},
 }
 
-func renderFindings(findings []drift.Finding) string {
+func render(comparison drift.Comparison) string {
 	var details strings.Builder
 
-	fmt.Fprintf(&details, "a build with no artifact store changed %d file(s) git tracks or does not ignore\n\n", len(findings))
+	findings := comparison.Findings
+
+	fmt.Fprintf(&details, "a build with no artifact store changed %d file(s) git tracks or does not ignore. the %s ran this build\n\n",
+		len(findings), comparison.Forge)
 
 	for _, finding := range findings {
 		fmt.Fprintf(&details, "  - %s: %s\n", finding.Path, finding.Change)
