@@ -142,7 +142,7 @@ func TestAStepThatProvesNothingIsRefusedByNameAndLine(t *testing.T) {
 		},
 		"a finding without a place": {
 			"'1:1-6 unknown-key: ", "'unknown-key: ",
-			`editor[1]: findings holds "unknown-key: the key \"titel\" is unknown", a finding has the form LINE:COLUMN-COLUMN RULE: MESSAGE, such as "3:5-11 unknown-key: the key \"minuts\" is unknown"`,
+			`editor[1]: findings holds "unknown-key: the key \"titel\" is unknown", a finding has the form LINE:COLUMN-COLUMN RULE: MESSAGE, such as "3:5-11 unknown-key: unknown key \"minuts\""`,
 		},
 		"a line that no editor shows": {"'1:1-6 unknown-key: ", "'0:1-6 unknown-key: ", "a finding has the form LINE:COLUMN-COLUMN RULE: MESSAGE"},
 		"a finding of a closed file": {

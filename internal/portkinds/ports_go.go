@@ -159,9 +159,6 @@ package {{ .Package }}
 
 import (
 	"context"
-{{- if .Port.Error }}
-	"strconv"
-{{- end }}
 {{- if .UsesTypes }}
 
 	{{ quote .Types }}
@@ -182,12 +179,11 @@ type {{ .Port.Error }} struct {
 }
 
 func (e *{{ .Port.Error }}) Error() string {
-	text := "calling " + strconv.Quote(e.Method) + " on the {{ .Port.Snake }} port: "
 	if e.Cause != nil {
-		return text + e.Cause.Error()
+		return e.Cause.Error()
 	}
 
-	return text + "refused: " + e.Refusal
+	return e.Refusal
 }
 
 func (e *{{ .Port.Error }}) Unwrap() error { return e.Cause }
