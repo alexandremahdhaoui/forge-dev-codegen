@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/drift"
 )
@@ -282,6 +283,50 @@ printf 'artifacts:\n  - written by forge\n' > .forge/artifact-store.yaml`)
 
 	if got := read(t, filepath.Join(root, ".forge", "artifact-store.yaml")); got != "artifacts:\n  - written by forge\n" {
 		t.Fatalf("expected the store that forge wrote, got %q", got)
+	}
+}
+
+func TestASecondCheckOfTheSameRepositoryIsRefusedAndNeverPassesOnTheFilesOfTheFirst(t *testing.T) {
+	root := repoWithStubbedWorkspaceForge(t, `printf 'changed\n' > zz_generated.rs
+touch .forge/first-wrote
+for turn in $(seq 1000); do test -e .forge/second-ended && break; sleep 0.01; done`)
+
+	type answer struct {
+		comparison drift.Comparison
+		err        error
+	}
+
+	first := make(chan answer, 1)
+
+	go func() {
+		comparison, err := drift.Check(drift.Options{RootDir: root})
+		first <- answer{comparison, err}
+	}()
+
+	for {
+		if _, err := os.Stat(filepath.Join(root, ".forge", "first-wrote")); err == nil {
+			break
+		}
+
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	second, err := drift.Check(drift.Options{RootDir: root})
+	if err == nil || !strings.Contains(err.Error(), "another run of generated-drift works in") {
+		t.Errorf("expected the second check to be refused, got %v and the error %v", second.Findings, err)
+	}
+
+	write(t, filepath.Join(root, ".forge", "second-ended"), "")
+
+	answered := <-first
+	if answered.err != nil {
+		t.Fatalf("checking %q first: %v", root, answered.err)
+	}
+
+	assertOneFinding(t, answered.comparison.Findings, "zz_generated.rs", drift.Rewritten)
+
+	if findings := checkOK(t, root); len(findings) != 0 {
+		t.Fatalf("expected a check after the first one to run, got %v", findings)
 	}
 }
 

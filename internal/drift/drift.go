@@ -17,6 +17,7 @@ package drift
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -24,6 +25,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/alexandremahdhaoui/forge/pkg/toolresolver"
 )
@@ -74,6 +76,13 @@ func Check(opts Options) (Comparison, error) {
 	if err != nil {
 		return Comparison{}, err
 	}
+
+	leave, err := enterAlone(root)
+	if err != nil {
+		return Comparison{}, err
+	}
+
+	defer leave()
 
 	before, err := snapshot(root)
 	if err != nil {
@@ -207,6 +216,26 @@ func absoluteRoot(rootDir string) (string, error) {
 	}
 
 	return root, nil
+}
+
+func enterAlone(root string) (leave func(), err error) {
+	directory, err := os.Open(root)
+	if err != nil {
+		return nil, fmt.Errorf("opening the root directory %q: %w", root, err)
+	}
+
+	err = syscall.Flock(int(directory.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err == nil {
+		return func() { _ = directory.Close() }, nil
+	}
+
+	_ = directory.Close()
+
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return nil, fmt.Errorf("another run of generated-drift works in %q. wait for its result, then run the stage again", root)
+	}
+
+	return nil, fmt.Errorf("locking the root directory %q: %w", root, err)
 }
 
 func runForgeBuild(root string, rebuilder Forge) error {

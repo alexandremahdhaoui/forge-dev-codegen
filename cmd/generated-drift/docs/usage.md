@@ -31,7 +31,9 @@ An engine that go built inside a Go workspace with a checkout of forge runs `go 
 
 The engine asks forge for its version in an empty directory and hides `GIT_DIR` and `GIT_WORK_TREE`. A forge that was built without a version answers `dev` there. Inside a repository the same forge would answer the last tag of this repository.
 
-Do not start a second build in the same repository while this engine runs. The comparison could then read a file that the other build has not finished.
+A second run of this engine in the same repository fails at once with a message while the first run works. Without this rule the second run could compare with files that the first run has just written, and pass.
+
+The engine does not notice a separate `forge build` in the same repository. Do not start one while this engine runs, because the comparison could read a file that the other build has not finished.
 
 ## Output
 
