@@ -61,6 +61,7 @@ type ProgramDriver struct {
 }
 
 type ProgramFlag struct {
+	Key      string
 	Name     string
 	Value    string
 	Switch   bool

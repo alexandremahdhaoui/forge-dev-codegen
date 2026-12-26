@@ -29,7 +29,7 @@ var program = clidriver.Program{
 			Asks:      {{ .Asks }},
 			Arguments: []clidriver.Argument{
 {{- range .Arguments }}
-				{Name: {{ quote .Name }}, Value: {{ quote .Value }}, IsRequired: {{ .Required }}, Repeats: {{ .Repeats }}, IsSecret: {{ .Secret }}, Help: {{ quote .Help }}},
+				{Key: {{ quote .Key }}, Name: {{ quote .Name }}, Value: {{ quote .Value }}, IsRequired: {{ .Required }}, Repeats: {{ .Repeats }}, IsSecret: {{ .Secret }}, Help: {{ quote .Help }}},
 {{- end }}
 			},
 			Flags: []clidriver.Flag{ {{- template "flags" .Flags }} },

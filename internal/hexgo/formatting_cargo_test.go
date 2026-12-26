@@ -192,6 +192,14 @@ func TestGoAndRustPrintTheSameAnswerInEachFormat(t *testing.T) {
 		}
 	})
 
+	t.Run("an empty word is no entry of a list", func(t *testing.T) {
+		for _, words := range [][]string{{"stays", ""}, {"stays", "ada", ""}, {"stays", "", "ada"}, {"rooms", "-ojson", "--", "", ""}} {
+			if got := both.check(t, words...); got.code != 1 || got.out != "" {
+				t.Errorf("%q gives %+v", words, got)
+			}
+		}
+	})
+
 	t.Run("an integer above 2 to the power of 53 keeps every digit", func(t *testing.T) {
 		if got := both.check(t, "rooms", "-o", "json", "9007199254740993"); !strings.Contains(got.out, `"pricePerNight": 9007199254740993,`) {
 			t.Errorf("got %s", got.out)
@@ -217,6 +225,12 @@ func TestGoAndRustChooseTheFormatInTheSameWay(t *testing.T) {
 			"guests --crowd=endless", "-o json guests", "--output=json guests", "--output json guests", "-ojson guests", "welcome -o json", "welcome --output=json", "-o json welcome",
 		} {
 			both.check(t, strings.Fields(words)...)
+		}
+	})
+
+	t.Run("an empty word hides the other words of a program with a secret", func(t *testing.T) {
+		if got := both.check(t, "cards", "ada", ""); got.code != 1 || got.out != "" || strings.Contains(got.err, "ada") {
+			t.Errorf("got %+v", got)
 		}
 	})
 
