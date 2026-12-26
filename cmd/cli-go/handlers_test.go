@@ -123,7 +123,7 @@ func TestAPromiseThatTheMethodBreaksIsRefusedOnItsLine(t *testing.T) {
 
 	refusaltest.CheckInput(t, input, map[string]string{refusal.Wiring: input.WiringSpec}, generate, NewHandlers().Generate,
 		func(o *GenerateOutput) []Refusal { return o.Refusals },
-		fmt.Sprintf(`wiring:%d: mcp says readOnly: true, and Note.open can change something, write readOnly: false`, strings.Count(above, "\n")+1))
+		fmt.Sprintf(`wiring:%d: readOnly is true, but Note.open changes files. Write readOnly: false`, strings.Count(above, "\n")+1))
 }
 
 func TestAWrongToolIsRefusedOnItsLine(t *testing.T) {

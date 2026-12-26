@@ -45,8 +45,8 @@ impl MemoControllerWithPorts {
         Self { ports }
     }
 
-    fn call<T>(&self, method: impl FnOnce(&MemoPorts) -> Result<T, ControllerError>) -> Result<T, ControllerError> {
-        let transaction = Arc::new(Transaction::default());
+    fn call<T>(&self, transaction: Transaction, method: impl FnOnce(&MemoPorts) -> Result<T, ControllerError>) -> Result<T, ControllerError> {
+        let transaction = Arc::new(transaction);
         let memo_store = self.ports.memo_store.in_transaction(&transaction);
 
         transaction.end(method(&MemoPorts {
@@ -57,6 +57,6 @@ impl MemoControllerWithPorts {
 
 impl MemoController for MemoControllerWithPorts {
     fn create(&self, input: Memo) -> Result<Memo, ControllerError> {
-        self.call(|ports| MemoMethods::create(&MemoControllerImpl, ports, input))
+        self.call(Transaction::default(), |ports| MemoMethods::create(&MemoControllerImpl, ports, input))
     }
 }

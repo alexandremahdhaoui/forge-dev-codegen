@@ -16,13 +16,15 @@ import (
 	"strings"
 	"sync"
 
-	_ {{ quote .SqliteLibrary }}
+	{{ quote .SqliteLibrary }}
 )
 
 const (
 	inMemory         = ":memory:"
 	startOfADatabase = "SQLite format 3\x00"
 	modeOfTheOwner   = 0o600
+	codeOfBusy       = 5
+	maskOfACode      = 0xff
 )
 
 var errUndone = errors.New("sqlite undid the whole transaction after an earlier error")
@@ -149,10 +151,19 @@ func (d *SqliteDatabase) begin(ctx context.Context) (*sqliteChanges, error) {
 
 	transaction, err := connection.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, errors.Join(err, connection.Close())
+		return nil, errors.Join(causeOf(err), connection.Close())
 	}
 
 	return &sqliteChanges{connection: connection, Tx: transaction}, nil
+}
+
+func causeOf(err error) error {
+	var failed *sqlite.Error
+	if errors.As(err, &failed) && failed.Code()&maskOfACode == codeOfBusy {
+		return errLocked
+	}
+
+	return err
 }
 
 func (c *sqliteChanges) separately(ctx context.Context, work func() error) error {
@@ -187,7 +198,7 @@ func (c *sqliteChanges) commit() error {
 		return errUndone
 	}
 
-	return c.Commit()
+	return causeOf(c.Commit())
 }
 
 func (c *sqliteChanges) end() {

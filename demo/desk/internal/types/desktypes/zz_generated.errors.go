@@ -44,13 +44,20 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
-func KindOf(err error) ErrorKind {
+func KindOf(err error) ErrorKind { return ErrorOf(err).Kind }
+
+func ErrorOf(err error) *Error {
 	var declared *Error
 	if errors.As(err, &declared) {
-		return declared.Kind
+		return declared
 	}
 
-	return ErrorKindRuntime
+	var outage interface{ Unavailable() string }
+	if errors.As(err, &outage) {
+		return &Error{Kind: ErrorKindUnavailable, Message: outage.Unavailable()}
+	}
+
+	return &Error{Kind: ErrorKindRuntime, Message: "internal error"}
 }
 
 func NewNoteIsEmpty(givenTitle any) error {

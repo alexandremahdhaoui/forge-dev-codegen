@@ -46,7 +46,7 @@ impl StaySubscribe for FeedWithPauses {
     }
 
     fn publish(&self, key: &str, event: Stay) -> Result<(), StaySubscribeError> {
-        if self.published.fetch_add(1, Ordering::SeqCst) % 47 == 0 {
+        if self.published.fetch_add(1, Ordering::SeqCst).is_multiple_of(47) {
             std::thread::sleep(Duration::from_millis(40));
         }
 
@@ -335,6 +335,34 @@ fn a_method_ends_with_a_busy_database_while_another_program_writes_for_a_long_ti
 
     assert_eq!(hotel.guests.get("ada").unwrap(), None);
     hotel.front_desk.book(booking("ada", "101")).unwrap();
+}
+
+#[test]
+fn a_method_that_only_reads_never_waits_for_another_program_that_writes() {
+    let path = free_path("reader");
+    let hotel = hotel_in_sqlite(&path);
+    let ada = hotel.front_desk.book(booking("ada", "101")).unwrap();
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE; DELETE FROM stay;").unwrap();
+
+    let transaction = Arc::new(Transaction::read_only());
+    let stays = hotel.stays_in_transaction.in_transaction(&transaction).page_by_room("101", None, None).unwrap();
+    transaction.end::<_, TransactionError>(Ok(())).unwrap();
+
+    assert_eq!(stays, vec![ada]);
+}
+
+#[test]
+fn a_method_that_only_reads_ends_with_a_busy_database_during_a_long_commit_of_another_program() {
+    let path = free_path("busy_reader");
+    let hotel = hotel_in_sqlite(&path);
+    let other = rusqlite::Connection::open(&path).unwrap();
+    other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+
+    let transaction = Arc::new(Transaction::read_only());
+    let refused = hotel.stays_in_transaction.in_transaction(&transaction).page_by_room("101", None, None).unwrap_err();
+
+    assert_eq!(ControllerError::from(refused).kind(), ErrorKind::Unavailable);
 }
 
 #[test]

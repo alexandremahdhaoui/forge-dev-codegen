@@ -23,14 +23,29 @@ use crate::controller::ShowController;
 use crate::port::show_reads::ShowReads;
 use crate::port::transaction::{Transaction, Transactional};
 use crate::port::memo_store::MemoStore;
+use crate::port::memo_store_read_only::MemoStoreReadOnly;
 
 pub struct ShowPorts<'a> {
     pub reads: &'a dyn ShowReads,
     pub memo_store: &'a dyn MemoStore,
 }
 
+pub struct ShowReadOnlyPorts<'a> {
+    pub reads: &'a dyn ShowReads,
+    pub memo_store: MemoStoreReadOnly<'a>,
+}
+
+impl<'a> ShowPorts<'a> {
+    pub fn read_only(&self) -> ShowReadOnlyPorts<'a> {
+        ShowReadOnlyPorts {
+            reads: self.reads,
+            memo_store: MemoStoreReadOnly::new(self.memo_store),
+        }
+    }
+}
+
 pub trait ShowMethods {
-    fn find(&self, ports: &ShowPorts, input: Title) -> Result<Memo, ControllerError>;
+    fn find(&self, ports: &ShowReadOnlyPorts, input: Title) -> Result<Memo, ControllerError>;
 }
 
 pub struct ShowControllerImpl;
@@ -49,8 +64,8 @@ impl ShowControllerWithPorts {
         Self { ports }
     }
 
-    fn call<T>(&self, method: impl FnOnce(&ShowPorts) -> Result<T, ControllerError>) -> Result<T, ControllerError> {
-        let transaction = Arc::new(Transaction::default());
+    fn call<T>(&self, transaction: Transaction, method: impl FnOnce(&ShowPorts) -> Result<T, ControllerError>) -> Result<T, ControllerError> {
+        let transaction = Arc::new(transaction);
         let memo_store = self.ports.memo_store.in_transaction(&transaction);
 
         transaction.end(method(&ShowPorts {
@@ -62,6 +77,6 @@ impl ShowControllerWithPorts {
 
 impl ShowController for ShowControllerWithPorts {
     fn find(&self, input: Title) -> Result<Memo, ControllerError> {
-        self.call(|ports| ShowMethods::find(&ShowControllerImpl, ports, input))
+        self.call(Transaction::read_only(), |ports| ShowMethods::find(&ShowControllerImpl, &ports.read_only(), input))
     }
 }

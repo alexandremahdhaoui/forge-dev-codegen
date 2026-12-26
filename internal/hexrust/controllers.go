@@ -23,6 +23,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -46,6 +47,7 @@ type methodView struct {
 	InputType          string
 	HasInput           bool
 	Changes            bool
+	ReadOnly           bool
 }
 
 type controllerView struct {
@@ -56,6 +58,8 @@ type controllerView struct {
 	Ports   []portView
 	Reads   bool
 	Changes bool
+
+	ReadOnlyFields []readOnlyField
 }
 
 type errorView struct {
@@ -63,10 +67,15 @@ type errorView struct {
 	Kinds      []taxonomy.Member
 	Errors     []errorFunctionView
 	Login      bool
-	PortErrors []string
+	PortErrors []portErrorView
 	HasStores  bool
 
 	HidesSecrets bool
+}
+
+type portErrorView struct {
+	Path    string
+	OfAKind bool
 }
 
 type errorFunctionView struct {
@@ -75,6 +84,10 @@ type errorFunctionView struct {
 }
 
 func (c controllerView) HasPorts() bool { return c.Reads || len(c.Ports) > 0 }
+
+func (c controllerView) HasReadOnlyMethods() bool {
+	return c.HasPorts() && slices.ContainsFunc(c.Methods, func(m methodView) bool { return m.ReadOnly })
+}
 
 func (c controllerView) HasStores() bool {
 	return slices.ContainsFunc(c.Ports, func(p portView) bool { return p.IsStore })
@@ -101,15 +114,19 @@ func (w *writer) viewOfController(c controllers.Controller) controllerView {
 		v.Ports = append(v.Ports, portView{Trait: port, Snake: rustname.Snake(port), IsStore: w.isStore(port)})
 	}
 
-	ports := ""
-	if v.HasPorts() {
-		ports = ", ports: &" + c.Name + "Ports"
-	}
+	v.ReadOnlyFields = w.readOnlyFields(c)
 
 	for _, m := range c.Methods {
-		method := methodView{Name: m.Name, Ident: m.Ident, Pascal: rustname.Pascal(m.Name), InputType: "()", HasInput: m.Input != "", Changes: m.Changes}
-		arguments, answer := "", "()"
+		method := methodView{Name: m.Name, Ident: m.Ident, Pascal: rustname.Pascal(m.Name), InputType: "()", HasInput: m.Input != "", Changes: m.Changes, ReadOnly: w.isReadOnly(c.Name, m.Name)}
+		ports, arguments, answer := "", "", "()"
 		passes := []string{}
+
+		switch {
+		case v.HasPorts() && method.ReadOnly:
+			ports = ", ports: &" + c.Name + "ReadOnlyPorts"
+		case v.HasPorts():
+			ports = ", ports: &" + c.Name + "Ports"
+		}
 
 		if m.Subject {
 			arguments += ", subject: " + named(controllers.SubjectType)
@@ -149,8 +166,11 @@ func (w *writer) viewOfController(c controllers.Controller) controllerView {
 }
 
 func (w *writer) addControllers() error {
+	views := []controllerView{}
+
 	for _, c := range w.spec.Controllers {
 		v := w.viewOfController(c)
+		views = append(views, v)
 		data := map[string]any{"Header": header, "Controller": v}
 
 		if err := w.renderController(c.Snake+"_controller", "controller", data, false, c.Name+"Controller"); err != nil {
@@ -160,6 +180,10 @@ func (w *writer) addControllers() error {
 		exports := []string{c.Name + "ControllerImpl", c.Name + "ControllerPorts", c.Name + "ControllerWithPorts", c.Name + "Methods"}
 		if v.HasPorts() {
 			exports = append(exports, c.Name+"Ports")
+		}
+
+		if v.HasReadOnlyMethods() {
+			exports = append(exports, c.Name+"ReadOnlyPorts")
 		}
 
 		for _, m := range v.Methods {
@@ -173,6 +197,10 @@ func (w *writer) addControllers() error {
 		}
 
 		w.handwritten = append(w.handwritten, c.Snake+"_controller")
+	}
+
+	if err := w.addReadOnlyPorts(views); err != nil {
+		return err
 	}
 
 	shared := map[string]any{"Header": header}
@@ -211,11 +239,11 @@ func (w *writer) planControllerError() error {
 		v.Errors = append(v.Errors, errorFunctionView{ErrorFunction: declared.RustFunction(), Kind: declared.Kind.Variant})
 	}
 
-	errors := map[string]bool{}
+	isOfAKind := map[string]bool{}
 
 	for _, c := range w.spec.Controllers {
 		if w.functions.Command(c.Name).Reads {
-			errors["crate::port::failure::Cause"] = true
+			isOfAKind["crate::port::failure::Cause"] = false
 		}
 
 		for _, name := range c.Ports {
@@ -225,24 +253,27 @@ func (w *writer) planControllerError() error {
 			}
 
 			if !port.Port.Infallible {
-				errors["crate::"+port.Port.Module+"::"+name+"Error"] = true
+				isOfAKind["crate::"+port.Port.Module+"::"+name+"Error"] = slices.ContainsFunc(w.spec.KindPorts, func(p portkinds.Port) bool { return p.Name == name })
 			}
 		}
 	}
 
 	if v.HasStores {
-		errors["crate::port::"+transactionModule+"::TransactionError"] = true
+		isOfAKind["crate::port::"+transactionModule+"::TransactionError"] = false
 	}
 
 	if v.Login {
-		errors["crate::port::ticket_verifier::"+crateports.TicketVerifierPort+"Error"] = true
+		isOfAKind["crate::port::ticket_verifier::"+crateports.TicketVerifierPort+"Error"] = true
 	}
 
 	if len(formatsOf(w.merged)) > 0 {
-		errors["crate::port::formatter::FormatterError"] = true
+		isOfAKind["crate::port::formatter::FormatterError"] = false
 	}
 
-	v.PortErrors = sortedKeys(errors)
+	for _, path := range sortedKeys(isOfAKind) {
+		v.PortErrors = append(v.PortErrors, portErrorView{Path: path, OfAKind: isOfAKind[path]})
+	}
+
 	w.errors = v
 
 	return nil
@@ -328,6 +359,9 @@ use crate::port::transaction::{Transaction, Transactional};
 {{- range .Ports -}}
 use crate::port::{{ .Snake }}::{{ .Trait }};
 {{ end }}
+{{- if .HasReadOnlyMethods }}{{ range .ReadOnlyFields }}{{ if .IsWrapped -}}
+use crate::port::{{ .Snake }}_read_only::{{ .Trait }}ReadOnly;
+{{ end }}{{ end }}{{ end }}
 {{- if .HasPorts }}
 pub struct {{ .Name }}Ports<'a> {
 {{- if .Reads }}
@@ -336,6 +370,23 @@ pub struct {{ .Name }}Ports<'a> {
 {{- range .Ports }}
     pub {{ .Snake }}: &'a dyn {{ .Trait }},
 {{- end }}
+}
+{{ end }}
+{{- if .HasReadOnlyMethods }}
+pub struct {{ .Name }}ReadOnlyPorts{{ if .ReadOnlyFields }}<'a>{{ end }} {
+{{- range .ReadOnlyFields }}
+    pub {{ .Name }}: {{ if .IsWrapped }}{{ .Trait }}ReadOnly<'a>{{ else }}&'a dyn {{ .Trait }}{{ end }},
+{{- end }}
+}
+
+impl{{ if .ReadOnlyFields }}<'a> {{ .Name }}Ports<'a>{{ else }} {{ .Name }}Ports<'_>{{ end }} {
+    pub fn read_only(&self) -> {{ .Name }}ReadOnlyPorts{{ if .ReadOnlyFields }}<'a>{{ end }} {
+        {{ .Name }}ReadOnlyPorts {
+{{- range .ReadOnlyFields }}
+            {{ .Name }}: {{ if .IsWrapped }}{{ .Trait }}ReadOnly::new(self.{{ .Name }}){{ else }}self.{{ .Name }}{{ end }},
+{{- end }}
+        }
+    }
 }
 {{ end }}
 pub trait {{ .Name }}Methods {
@@ -365,9 +416,9 @@ impl {{ .Name }}ControllerWithPorts {
     }
 {{- if .HasPorts }}
 
-    fn call<T>(&self, method: impl FnOnce(&{{ .Name }}Ports) -> Result<T, ControllerError>) -> Result<T, ControllerError> {
+    fn call<T>(&self, {{ if .HasStores }}transaction: Transaction, {{ end }}method: impl FnOnce(&{{ .Name }}Ports) -> Result<T, ControllerError>) -> Result<T, ControllerError> {
 {{- if .HasStores }}
-        let transaction = Arc::new(Transaction::default());
+        let transaction = Arc::new(transaction);
 {{- range .Ports }}{{ if .IsStore }}
         let {{ .Snake }} = self.ports.{{ .Snake }}.in_transaction(&transaction);
 {{- end }}{{ end }}
@@ -391,7 +442,7 @@ impl {{ .Name }}Controller for {{ .Name }}ControllerWithPorts {
 {{ end }}
     {{ .Signature }} {
 {{- if $controller.HasPorts }}
-        self.call(|ports| {{ $controller.Name }}Methods::{{ .Ident }}(&{{ $controller.Name }}ControllerImpl, ports{{ if .Passes }}, {{ .Passes }}{{ end }}))
+        self.call({{ if $controller.HasStores }}Transaction::{{ if .ReadOnly }}read_only{{ else }}default{{ end }}(), {{ end }}|ports| {{ $controller.Name }}Methods::{{ .Ident }}(&{{ $controller.Name }}ControllerImpl, {{ if .ReadOnly }}&ports.read_only(){{ else }}ports{{ end }}{{ if .Passes }}, {{ .Passes }}{{ end }}))
 {{- else }}
         {{ $controller.Name }}Methods::{{ .Ident }}(&{{ $controller.Name }}ControllerImpl{{ if .Passes }}, {{ .Passes }}{{ end }})
 {{- end }}
@@ -454,10 +505,13 @@ enum Reason {
 {{- if .PortErrors }}
     #[error(transparent)]
     Port(Box<dyn std::error::Error + Send + Sync>),
-{{- end }}
-{{- if .HasStores }}
-    #[error("the database is busy, try again")]
-    Busy(#[source] Box<dyn std::error::Error + Send + Sync>),
+
+    #[error("{message}")]
+    Unavailable {
+        message: &'static str,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
 {{- end }}
 }
 
@@ -469,9 +523,7 @@ impl ControllerError {
 {{- end }}
 {{- if .PortErrors }}
             Reason::Port(_) => ErrorKind::Runtime,
-{{- end }}
-{{- if .HasStores }}
-            Reason::Busy(_) => ErrorKind::Unavailable,
+            Reason::Unavailable { .. } => ErrorKind::Unavailable,
 {{- end }}
         }
     }
@@ -487,9 +539,10 @@ impl ControllerError {
 {{- end }}
 {{- if .PortErrors }}
             Reason::Port(error) => Self(Reason::Port(secrets.in_error(&*error).into())),
-{{- end }}
-{{- if .HasStores }}
-            Reason::Busy(error) => Self(Reason::Busy(secrets.in_error(&*error).into())),
+            Reason::Unavailable { message, source } => Self(Reason::Unavailable {
+                message,
+                source: secrets.in_error(&*source).into(),
+            }),
 {{- end }}
         }
     }
@@ -520,19 +573,18 @@ impl ControllerError {
 {{- if .PortErrors }}
 
 pub trait PortError: std::error::Error + Send + Sync + 'static {
-{{- if .HasStores }}
-    fn is_busy(&self) -> bool;
-{{ end -}}
+    fn unavailable(&self) -> Option<&'static str>;
 }
 
 impl<E: PortError> From<E> for ControllerError {
     fn from(error: E) -> Self {
-{{- if .HasStores }}
-        if error.is_busy() {
-            return Self(Reason::Busy(Box::new(error)));
-        }
-{{ end }}
-        Self(Reason::Port(Box::new(error)))
+        let message = error.unavailable();
+        let source = Box::new(error);
+
+        Self(match message {
+            Some(message) => Reason::Unavailable { message, source },
+            None => Reason::Port(source),
+        })
     }
 }
 {{- end }}
@@ -559,19 +611,26 @@ use crate::controller::PortError;
 use crate::port::transaction::Busy;
 {{- end }}
 {{ range .PortErrors }}
-{{- if $.HasStores }}
-impl PortError for {{ . }} {
-    fn is_busy(&self) -> bool {
-        is_busy(self)
+impl PortError for {{ .Path }} {
+    fn unavailable(&self) -> Option<&'static str> {
+{{- if .OfAKind }}
+        match self {
+            Self::Unavailable { reason, .. } => Some(reason),
+            _ => None,
+        }
+{{- else if $.HasStores }}
+        busy(self)
+{{- else }}
+        None
+{{- end }}
     }
 }
-{{ else }}
-impl PortError for {{ . }} {}
 {{ end }}
-{{- end }}
 {{- if .HasStores }}
-fn is_busy(error: &(dyn std::error::Error + 'static)) -> bool {
-    std::iter::successors(Some(error), |error| error.source()).any(|error| error.is::<Busy>())
+fn busy(error: &(dyn std::error::Error + 'static)) -> Option<&'static str> {
+    std::iter::successors(Some(error), |error| error.source())
+        .any(|error| error.is::<Busy>())
+        .then_some("the database is busy, try again")
 }
 {{ end }}
 {{- end -}}

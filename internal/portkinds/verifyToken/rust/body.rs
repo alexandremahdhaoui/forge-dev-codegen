@@ -50,7 +50,7 @@ impl {{ $p.Name }} for {{ $a.Struct }} {
 {{ .Header }}
 {{ $p := .Port }}{{ $a := .Adapter }}{{ $subject := .Spec.subject }}
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use jsonwebtoken::errors::ErrorKind;
@@ -88,9 +88,16 @@ struct {{ $a.Struct }}Claims {
 }
 
 struct KeyCache {
-    keys: HashMap<String, Jwk>,
-    expires: Instant,
+    keys: Result<HashMap<String, Jwk>, FetchError>,
     next_fetch: Instant,
+}
+
+#[derive(Clone, Debug, thiserror::Error)]
+#[error("fetching the key set from the address in {setting}")]
+struct FetchError {
+    setting: &'static str,
+    #[source]
+    source: Arc<reqwest::Error>,
 }
 
 pub struct {{ $a.Struct }} {
@@ -102,16 +109,13 @@ pub struct {{ $a.Struct }} {
 
 impl {{ $a.Struct }} {
     pub fn new(config: {{ $a.Config }}) -> Self {
-        let now = Instant::now();
-
         Self {
             audience: config.audience,
             url: config.url,
             client: reqwest::Client::new(),
             keys: Mutex::new(KeyCache {
-                keys: HashMap::new(),
-                expires: now,
-                next_fetch: now,
+                keys: Ok(HashMap::new()),
+                next_fetch: Instant::now(),
             }),
         }
     }
@@ -124,55 +128,46 @@ impl {{ $a.Struct }} {
 
         if Instant::now() >= cache.next_fetch {
             let fetched = tokio::runtime::Handle::current().block_on(self.fetch());
-            if fetched.is_err() {
-                cache.next_fetch = Instant::now() + PAUSE_BETWEEN_FETCHES;
-            }
-
-            let (set, lifetime) = fetched?;
-            let expires = Instant::now() + lifetime;
+            let pause = fetched.as_ref().map_or(PAUSE_BETWEEN_FETCHES, |(_, lifetime)| *lifetime);
 
             *cache = KeyCache {
-                keys: set
-                    .keys
-                    .into_iter()
-                    .filter_map(|jwk| Some((jwk.common.key_id.clone()?, jwk)))
-                    .collect(),
-                expires,
-                next_fetch: expires,
+                keys: fetched.map(|(keys, _)| keys).map_err(|source| FetchError {
+                    setting: "{{ camel (printf "%s_jwks_url" $p.Snake) }}",
+                    source: Arc::new(source.without_url()),
+                }),
+                next_fetch: Instant::now() + pause,
             };
         }
 
-        let jwk = cache
-            .keys
-            .get(kid)
-            .ok_or_else(|| refused(format!("no published key carries the key id {kid:?}")))?;
+        let keys = cache.keys.as_ref().map_err(|cause| {{ $p.Error }}::Unavailable {
+            method: "verify".to_string(),
+            reason: "the login server is not available, try again",
+            source: Box::new(cause.clone()),
+        })?;
 
-        if Instant::now() >= cache.expires {
-            return Err(refused(format!("the key id {kid:?} names no key the verifier trusts now")));
-        }
-
-        Ok(jwk.clone())
+        keys.get(kid)
+            .cloned()
+            .ok_or_else(|| refused(format!("no published key carries the key id {kid:?}")))
     }
 
-    async fn fetch(&self) -> Result<(JwkSet, Duration), {{ $p.Error }}> {
-        let call = |source: reqwest::Error| {{ $p.Error }}::Call {
-            method: "verify".to_string(),
-            source: Box::new(source),
-        };
-
+    async fn fetch(&self) -> Result<(HashMap<String, Jwk>, Duration), reqwest::Error> {
         let response = self
             .client
             .get(&self.url)
             .timeout(FETCH_TIMEOUT)
             .send()
-            .await
-            .and_then(|response| response.error_for_status())
-            .map_err(call)?;
+            .await?
+            .error_for_status()?;
 
         let lifetime = max_age(response.headers()).clamp(PAUSE_BETWEEN_FETCHES, LONGEST_MAX_AGE);
-        let set = response.json::<JwkSet>().await.map_err(call)?;
+        let set: JwkSet = response.json().await?;
+        let keys = set
+            .keys
+            .into_iter()
+            .filter_map(|jwk| Some((jwk.common.key_id.clone()?, jwk)))
+            .collect();
 
-        Ok((set, lifetime))
+        Ok((keys, lifetime))
     }
 
     fn key(&self, kid: &str) -> Result<(DecodingKey, Algorithm), {{ $p.Error }}> {

@@ -178,8 +178,9 @@ The port kind `verifyToken` checks the token of another service, for example of 
 Google account. The guide of `hexagonal-rust` describes the kind and its adapters
 `secret` and `jwks`. The rules are the same in Go. The package of the port has an
 error type, and `Refusal` holds the reason when the token is not valid. `Cause` is
-set when the check itself failed, for example because the keys could not be
-loaded.
+set when the check itself failed. When the keys of the login server cannot be
+loaded, a REST server answers 503 with the text `the login server is not available,
+try again`.
 
 Go and Rust accept and reject the same tokens, except for these unusual ones. Only
 the owner of the signing key can create such a token:
@@ -449,6 +450,12 @@ Rust, and the guide of `hexagonal-rust` describes them. When the method returns 
 error or panics, no write is saved and no event goes out. When the method returns
 no error, every write is saved, and then the events go out. A method that waits
 for its own event therefore waits forever.
+
+When the database is busy for more than 5 seconds, the method fails and nothing has
+changed. `ErrorOf` in the package of the types returns the kind `Unavailable` and
+the text `the database is busy, try again` for such an error, and a REST server
+answers 503. Wrap the error of a store with `%w`, because `ErrorOf` looks for the
+cause.
 
 A transaction does not end when the client disconnects. The method decides with
 `ctx` whether it stops. A store call after the end of the method returns the error

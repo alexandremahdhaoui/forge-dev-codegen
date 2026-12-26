@@ -72,6 +72,12 @@ The method needs `subject: true` in `controllers.yaml`. A request without a vali
 ticket gets status 401, and the method does not run. The guide of `hexagonal-go`
 describes the block `login`.
 
+## Server that is not available
+
+A request gets status 503 and the type `unavailable` when the database is busy for
+more than 5 seconds, and also when the adapter `jwks` cannot load the keys of the
+login server. The server prints the cause to stderr.
+
 ## Null and absent
 
 | Property in the document | Field in controllers.yaml | Go type |

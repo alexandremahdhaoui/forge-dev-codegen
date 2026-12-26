@@ -325,6 +325,62 @@ A controller without ports gets no `ports` argument and changes only the name of
 the trait. A test with mocks can also call the method directly with
 `StayControllerImpl.book(&StayPorts { stay_store: &mock }, input)`.
 
+### Methods that only read
+
+A command with `readOnly: true` below `mcp` in `cli.yaml` calls a method that gets
+`StayReadOnlyPorts` instead of `StayPorts`:
+
+```yaml
+commands:
+  find:
+    description: Print one stay
+    arguments:
+      - id
+    calls: Stay.find
+    mcp:
+      enabled: false
+      readOnly: true
+```
+
+```rust
+fn find(&self, ports: &StayReadOnlyPorts, input: Key) -> Result<Stay, ControllerError>
+```
+
+A write in this method does not compile:
+
+```text
+error[E0599]: no method named `put` found for struct `StayStoreReadOnly<'a>`
+```
+
+| Port | Functions that a method with `readOnly: true` can call |
+|---|---|
+| store | `get`, `get_by_...` and `page...` |
+| feed of a store | `subscribe` |
+| REST client | each `GET` |
+| gRPC client | each rpc with `idempotency_level = NO_SIDE_EFFECTS` |
+| `ports.reads` | each function, except the functions of `gitFetch`, `callEngineTool` and `readProgramOutput` |
+| `runConcreteFunctions` and `callTool` | none |
+
+A function of another program or of an adapter that a person writes can change
+something, and the generator cannot look into this code. A call of such a function
+does not compile either:
+
+```text
+error[E0277]: nobody can prove that this function of Clipboard only reads
+```
+
+A store, a feed or a client without a function that reads is missing in
+`StayReadOnlyPorts`.
+
+The transaction of such a method reads the saved rows while another program writes.
+The first store call waits up to 5 seconds when the other program commits at this
+moment. Methods of the same program still run one after the other.
+
+A method with `StayPorts` calls a reading method with
+`self.find(&ports.read_only(), input)`. A test with mocks writes
+`StayReadOnlyPorts { stay_store: StayStoreReadOnly::new(&mock) }`, and
+`StayStoreReadOnly` comes from `crate::port::stay_store_read_only`.
+
 ### Secret in a store
 
 A ticket or a refresh token opens an account, so a stolen database must not hold
@@ -495,7 +551,11 @@ adapter keeps the keys for the `max-age` of the response, at least 60 seconds an
 at most 365 days. Without a `max-age`, the adapter keeps the keys for 60 seconds.
 The adapter loads the keys only once in this time, also when a token has an
 unknown key id. After a failed load, the adapter waits 60 seconds before the next
-one. A key set that cannot be read is a failure of the port and never a refusal.
+one. Until a load works again, each login fails with the text
+`the login server is not available, try again` and the kind `unavailable`. A REST
+server answers 503 and never 401, because 401 tells a client that its token is
+wrong. The program prints the cause and the name of the setting to stderr. The
+address itself is never printed, because it can contain a password.
 
 A key of the configuration is required only while the wiring picks its adapter.
 An adapter may need crates, and the generator refuses a missing crate by name.

@@ -54,7 +54,12 @@ type errorView struct {
 
 func (w *writer) addTypes() error {
 	view := map[string]any{"Header": header, "Package": w.typesPackage()}
-	places := map[string]string{"Error": "the type of every declared error", "ErrorKind": "the kind of an error"}
+	places := map[string]string{
+		"Error":     "the type of every declared error",
+		"ErrorKind": "the kind of an error",
+		"KindOf":    "the function that returns the kind of an error",
+		"ErrorOf":   "the function that returns the declared error",
+	}
 	types := []typeView{}
 
 	take := func(name, owner string) error {

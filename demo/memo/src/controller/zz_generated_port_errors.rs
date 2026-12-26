@@ -18,23 +18,25 @@ use crate::controller::PortError;
 use crate::port::transaction::Busy;
 
 impl PortError for crate::port::failure::Cause {
-    fn is_busy(&self) -> bool {
-        is_busy(self)
+    fn unavailable(&self) -> Option<&'static str> {
+        busy(self)
     }
 }
 
 impl PortError for crate::port::memo_store::MemoStoreError {
-    fn is_busy(&self) -> bool {
-        is_busy(self)
+    fn unavailable(&self) -> Option<&'static str> {
+        busy(self)
     }
 }
 
 impl PortError for crate::port::transaction::TransactionError {
-    fn is_busy(&self) -> bool {
-        is_busy(self)
+    fn unavailable(&self) -> Option<&'static str> {
+        busy(self)
     }
 }
 
-fn is_busy(error: &(dyn std::error::Error + 'static)) -> bool {
-    std::iter::successors(Some(error), |error| error.source()).any(|error| error.is::<Busy>())
+fn busy(error: &(dyn std::error::Error + 'static)) -> Option<&'static str> {
+    std::iter::successors(Some(error), |error| error.source())
+        .any(|error| error.is::<Busy>())
+        .then_some("the database is busy, try again")
 }

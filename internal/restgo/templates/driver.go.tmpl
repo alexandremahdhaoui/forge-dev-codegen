@@ -110,9 +110,8 @@ func (o operation) refuse(place, fault string) error {
 
 func (d *Driver) rejectionOf(err error, invalid int) *rejection {
 	var (
-		refused  *rejection
-		wrong    *invalidValue
-		declared *{{ .Types }}.Error
+		refused *rejection
+		wrong   *invalidValue
 	)
 
 	switch {
@@ -120,18 +119,21 @@ func (d *Driver) rejectionOf(err error, invalid int) *rejection {
 		return refused
 	case errors.As(err, &wrong):
 		return &rejection{status: invalid, Type: "validation", Message: wrong.Error()}
-	case errors.As(err, &declared):
-		switch declared.Kind {
-{{- range .Kinds }}
-		case {{ $.Types }}.ErrorKind{{ .Variant }}:
-			return &rejection{status: {{ if .RestStatus }}{{ .RestStatus }}{{ else }}invalid{{ end }}, Type: {{ quote .Wire }}, Message: d.config.Secrets.Hide(declared.Message)}
-{{- end }}
-		}
 	}
 
-	_, _ = fmt.Fprintln(os.Stderr, texts.Printable(d.config.Secrets.Hide(err.Error())))
+	declared := {{ .Types }}.ErrorOf(err)
+	if !errors.Is(err, declared) {
+		_, _ = fmt.Fprintln(os.Stderr, texts.Printable(d.config.Secrets.Hide(err.Error())))
+	}
 
-	return &rejection{status: {{ .Runtime.RestStatus }}, Type: {{ quote .Runtime.Wire }}, Message: "internal error"}
+	switch declared.Kind {
+{{- range .Kinds }}
+	case {{ $.Types }}.ErrorKind{{ .Variant }}:
+		return &rejection{status: {{ if .RestStatus }}{{ .RestStatus }}{{ else }}invalid{{ end }}, Type: {{ quote .Wire }}, Message: d.config.Secrets.Hide(declared.Message)}
+{{- end }}
+	default:
+		return &rejection{status: {{ .Runtime.RestStatus }}, Type: {{ quote .Runtime.Wire }}, Message: "internal error"}
+	}
 }
 
 func (d *Driver) Bind(ctx context.Context) error {

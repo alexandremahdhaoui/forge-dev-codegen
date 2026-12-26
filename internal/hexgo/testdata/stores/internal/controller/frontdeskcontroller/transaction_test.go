@@ -17,6 +17,7 @@ package frontdeskcontroller_test
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"math/rand/v2"
 	"path/filepath"
 	"reflect"
@@ -82,7 +83,9 @@ func freePath(t *testing.T) string {
 	return filepath.Join(t.TempDir(), "hotel.db")
 }
 
-type feedWithPauses struct{ staysubscribeadapter.StaySubscribe }
+type feedWithPauses struct {
+	staysubscribeadapter.StaySubscribe
+}
 
 func (f feedWithPauses) Publish(ctx context.Context, key string, event storestypes.Stay) error {
 	if rand.N(50) == 0 {
@@ -422,6 +425,83 @@ func TestAFailedCommitInSqliteUndoesTheWritesInMemoryToo(t *testing.T) {
 	}), "committing the transaction")
 
 	same(t, must[*storestypes.Guest](t)(inMemory.Get(t.Context(), "ada")), (*storestypes.Guest)(nil))
+}
+
+func otherProgram(t *testing.T, path string, statements ...string) *sql.Conn {
+	t.Helper()
+
+	database := must[*sql.DB](t)(sql.Open("sqlite", path))
+	t.Cleanup(func() { _ = database.Close() })
+
+	connection := must[*sql.Conn](t)(database.Conn(t.Context()))
+	for _, statement := range statements {
+		must[sql.Result](t)(connection.ExecContext(t.Context(), statement))
+	}
+
+	return connection
+}
+
+func isBusyAndUnchanged(t *testing.T, hotel hotel, release func()) {
+	t.Helper()
+
+	_, err := hotel.frontDesk.Book(t.Context(), booking("ada", "101"))
+
+	release()
+	same(t, storestypes.ErrorOf(err), &storestypes.Error{Kind: storestypes.ErrorKindUnavailable, Message: "the database is busy, try again"})
+	fails(t, err, "database is locked")
+	same(t, must[*storestypes.Guest](t)(hotel.guests.Get(t.Context(), "ada")), (*storestypes.Guest)(nil))
+	must[storestypes.Stay](t)(hotel.frontDesk.Book(t.Context(), booking("ada", "101")))
+}
+
+func TestAMethodEndsWithABusyDatabaseWhileAnotherProgramWritesForALongTime(t *testing.T) {
+	t.Parallel()
+
+	path := freePath(t)
+	hotel := hotelInSqlite(t, path)
+	other := otherProgram(t, path, "BEGIN IMMEDIATE")
+
+	isBusyAndUnchanged(t, hotel, func() { must[sql.Result](t)(other.ExecContext(t.Context(), "ROLLBACK")) })
+}
+
+func TestACommitEndsWithABusyDatabaseWhileAnotherProgramReadsForALongTime(t *testing.T) {
+	t.Parallel()
+
+	path := freePath(t)
+	hotel := hotelInSqlite(t, path)
+	must[storestypes.Stay](t)(hotel.frontDesk.Book(t.Context(), booking("bob", "102")))
+	other := otherProgram(t, path, "BEGIN")
+	rows := must[*sql.Rows](t)(other.QueryContext(t.Context(), "SELECT * FROM guest"))
+	same(t, rows.Next(), true)
+
+	isBusyAndUnchanged(t, hotel, func() { done(t, rows.Close()); must[sql.Result](t)(other.ExecContext(t.Context(), "ROLLBACK")) })
+}
+
+func TestAMethodEndsWithABusyDatabaseWhileAnotherMethodWorksForALongTime(t *testing.T) {
+	t.Parallel()
+
+	for name, hotel := range map[string]hotel{"sqlite": hotelInSqlite(t, freePath(t)), "memory": hotelInMemory(t)} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			isHeld, release, ended := make(chan struct{}), make(chan struct{}), make(chan struct{})
+
+			go func() {
+				defer close(ended)
+
+				_ = inTransaction(func(transaction *storeadapter.Transaction) error {
+					_, err := hotel.stays.InTransaction(transaction).PageByRoom(t.Context(), "101", nil, nil)
+
+					close(isHeld)
+					<-release
+
+					return err
+				})
+			}()
+
+			<-isHeld
+			isBusyAndUnchanged(t, hotel, func() { close(release); <-ended })
+		})
+	}
 }
 
 func twoPeopleWantTheLastRoom(t *testing.T, first, second hotel) {

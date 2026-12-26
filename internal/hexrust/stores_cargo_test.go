@@ -105,6 +105,7 @@ func TestTheStoresKeepTheirContractInSqliteAndInMemory(t *testing.T) {
 
 	root := copyOf(t, stores)
 	generateInto(t, root, "driver/idle")
+	programtest.Change(t, root, "src/adapter/zz_generated_google_verifier_jwks.rs", "PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(60)", "PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(5)")
 	numbers := randomNumbers(t, root)
 
 	out, err := cargo(t, root, "test")
@@ -114,7 +115,7 @@ func TestTheStoresKeepTheirContractInSqliteAndInMemory(t *testing.T) {
 
 	goReadsTheSameNumbers(t, root, numbers)
 
-	for name, count := range map[string]string{"every_row": "7", "feed": "2", "keyed": "11", "numbers": "1", "order": "7", "private": "5", "secret": "10", "transaction": "13", "verifier": "26", "write_lock": "3"} {
+	for name, count := range map[string]string{"every_row": "7", "feed": "2", "keyed": "11", "numbers": "1", "order": "7", "private": "5", "secret": "10", "transaction": "15", "verifier": "26", "write_lock": "3"} {
 		_, rest, _ := strings.Cut(out, "Running tests/"+name+".rs")
 		if summary, _, _ := strings.Cut(rest, "Running "); !strings.Contains(summary, "test result: ok. "+count+" passed") {
 			t.Errorf("the contract %s did not run its %s tests\n%s", name, count, summary)

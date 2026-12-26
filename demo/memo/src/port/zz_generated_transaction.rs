@@ -56,9 +56,21 @@ pub trait Part: Any + Send {
 pub struct Transaction {
     parts: Mutex<Vec<(usize, Box<dyn Part>)>>,
     events: Mutex<Vec<Event>>,
+    only_reads: bool,
 }
 
 impl Transaction {
+    pub fn read_only() -> Self {
+        Self {
+            only_reads: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn only_reads(&self) -> bool {
+        self.only_reads
+    }
+
     pub fn run<T, E: From<TransactionError>>(
         open: Option<&Transaction>,
         work: impl FnOnce(&Transaction) -> Result<T, E>,
@@ -107,11 +119,12 @@ impl Transaction {
         let answer = answer?;
         parts.sort_by_key(|(_, part)| !part.commit_can_fail());
 
-        for (_, mut part) in parts {
+        for (_, part) in &mut parts {
             part.commit().map_err(TransactionError::Commit)?;
         }
 
         let failed: Vec<Cause> = events.into_iter().filter_map(|event| event().err()).collect();
+        drop(parts);
 
         match failed.into_iter().next() {
             Some(cause) => Err(TransactionError::Event(cause).into()),
