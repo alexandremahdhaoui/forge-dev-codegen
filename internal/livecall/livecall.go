@@ -26,6 +26,7 @@ import (
 	document "gopkg.in/yaml.v3"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/apidocument"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
 )
 
@@ -142,13 +143,18 @@ func (t Targets) Check(cases []vectorcase.Case) error {
 	mistakes := []error{}
 
 	for _, c := range cases {
-		for _, step := range slices.Concat(c.Steps, c.Cleanup) {
+		for i, step := range slices.Concat(c.Steps, c.Cleanup) {
 			if step.Call == nil {
 				continue
 			}
 
 			if err := t.check(step); err != nil {
-				mistakes = append(mistakes, fmt.Errorf("line %d: case %q: call %s: %w", step.Line, c.Name, step.Call.Operation, err))
+				keys := []any{c.Name, "steps", i}
+				if i >= len(c.Steps) {
+					keys = []any{c.Name, "cleanup", i - len(c.Steps)}
+				}
+
+				mistakes = append(mistakes, refusal.At(fmt.Errorf("line %d: case %q: call %s: %w", step.Line, c.Name, step.Call.Operation, err), keys...))
 			}
 		}
 	}
