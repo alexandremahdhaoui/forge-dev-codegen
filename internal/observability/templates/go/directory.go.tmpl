@@ -112,6 +112,14 @@ func (port *portOfDirectory) Trace(_ context.Context, span observabilitytypes.Sp
 	})
 }
 
+func (port *portOfDirectory) Close() error {
+	if err := errors.Join(port.metrics.file.Close(), port.traces.file.Close()); err != nil {
+		return fmt.Errorf("closing the files of the metrics and traces: %w", err)
+	}
+
+	return nil
+}
+
 func openLines(directory, name string) (lines, error) {
 	path := filepath.Join(directory, name)
 

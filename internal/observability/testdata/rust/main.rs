@@ -13,8 +13,11 @@
 // limitations under the License.
 
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use sample::adapter::observability_collector::{
+    ObservabilityCollector, ObservabilityCollectorConfig,
+};
 use sample::adapter::observability_directory::{
     ObservabilityDirectory, ObservabilityDirectoryConfig,
 };
@@ -144,26 +147,103 @@ fn run(case: &str, port: &Arc<dyn Observability>) -> Result<(), Box<dyn std::err
             started_at: UNIX_EPOCH - Duration::from_secs(1),
             ..request(Some("find"), "GET", Some("/stays/{id}"), 200)
         })?,
+        "flood" => {
+            let started = Instant::now();
+            for _ in 0..3_000 {
+                port.trace(&span(None, Attributes::new()))?;
+            }
+            if started.elapsed() > Duration::from_secs(1) {
+                return Err("3000 spans blocked the program for more than a second".into());
+            }
+        }
+        "combinations" => {
+            for number in 0..2_100 {
+                port.measure(&Measurement {
+                    attributes: Attributes::from([("number", AttributeValue::Integer(number))]),
+                    ..duration(at(0), 1.0)
+                })?;
+            }
+        }
+        "wrong trace id" => port.trace(&Span {
+            trace_id: "4BF92F3577B34DA6A3CE929D0E0E4736".to_string(),
+            ..span(None, Attributes::new())
+        })?,
+        "wrong span id" => port.trace(&Span {
+            span_id: "0000000000000000".to_string(),
+            ..span(None, Attributes::new())
+        })?,
+        "wrong parent" => port.trace(&span(Some("b7ad".to_string()), Attributes::new()))?,
+        "requests after the stop" => {
+            run("requests", port)?;
+            port.close()?;
+            run("requests", port)?;
+        }
+        "requests and a pause" => {
+            run("requests", port)?;
+            std::thread::sleep(Duration::from_millis(2_500));
+        }
         _ => {}
     }
 
     Ok(())
 }
 
-fn main() {
-    let arguments: Vec<String> = std::env::args().collect();
-    let config = ObservabilityDirectoryConfig {
-        path: arguments[2].clone(),
-        service: "golden".to_string(),
-        version: "1.4.0".to_string(),
-    };
-    let finished = ObservabilityDirectory::new(config)
-        .map_err(Into::into)
-        .and_then(|port| {
-            let port: Arc<dyn Observability> = Arc::new(port);
+fn open(
+    place: &str,
+    time_limit: &str,
+) -> Result<Arc<dyn Observability>, Box<dyn std::error::Error>> {
+    let (service, version) = ("golden".to_string(), "1.4.0".to_string());
 
-            run(&arguments[1], &port)
-        });
+    if time_limit.is_empty() {
+        return Ok(Arc::new(ObservabilityDirectory::new(
+            ObservabilityDirectoryConfig {
+                path: place.to_string(),
+                service,
+                version,
+            },
+        )?));
+    }
+
+    Ok(Arc::new(ObservabilityCollector::new(
+        ObservabilityCollectorConfig {
+            url: place.to_string(),
+            service,
+            version,
+            time_limit: Duration::from_millis(time_limit.parse()?),
+        },
+    )?))
+}
+
+fn close_in_time(
+    port: &Arc<dyn Observability>,
+    time_limit: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let started = Instant::now();
+    port.close()?;
+
+    if time_limit.is_empty() {
+        return Ok(());
+    }
+
+    let took = started.elapsed();
+    let longest = Duration::from_millis(time_limit.parse()?);
+    if took > longest + Duration::from_secs(1) {
+        return Err(format!("the stop took {took:?} with a timeLimit of {longest:?}").into());
+    }
+
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() {
+    let arguments: Vec<String> = std::env::args().collect();
+    let finished = open(&arguments[2], &arguments[3]).and_then(|port| {
+        let finished = run(&arguments[1], &port);
+
+        close_in_time(&port, &arguments[3])?;
+
+        finished
+    });
 
     if let Err(error) = finished {
         let mut text = error.to_string();

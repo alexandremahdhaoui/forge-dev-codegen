@@ -16,9 +16,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 
@@ -142,13 +144,103 @@ func requests(ctx context.Context, port observabilityadapter.Observability) erro
 	return nil
 }
 
-func run(ctx context.Context, name, path string) error {
-	port, err := observabilityadapter.NewDirectory(ctx, observabilityadapter.DirectoryConfig{Path: path, Service: "golden", Version: "1.4.0"})
+func flood(ctx context.Context, port observabilityadapter.Observability) error {
+	started := time.Now()
+
+	for range 3000 {
+		if err := port.Trace(ctx, span("", nil)); err != nil {
+			return err
+		}
+	}
+
+	if took := time.Since(started); took > time.Second {
+		return fmt.Errorf("3000 spans blocked the program for %s", took)
+	}
+
+	return nil
+}
+
+func combinations(ctx context.Context, port observabilityadapter.Observability) error {
+	for number := range int64(2100) {
+		measured := duration(at(0), 1)
+		measured.Attributes = observabilitytypes.Attributes{"number": observabilitytypes.Integer(number)}
+
+		if err := port.Measure(ctx, measured); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func wrongSpan(ctx context.Context, port observabilityadapter.Observability, name string) error {
+	wrong := span("", nil)
+
+	switch name {
+	case "wrong trace id":
+		wrong.TraceID = "4BF92F3577B34DA6A3CE929D0E0E4736"
+	case "wrong span id":
+		wrong.SpanID = "0000000000000000"
+	case "wrong parent":
+		wrong.ParentSpanID = "b7ad"
+	}
+
+	return port.Trace(ctx, wrong)
+}
+
+func open(ctx context.Context, place, timeLimit string) (observabilityadapter.Observability, error) {
+	if timeLimit == "" {
+		return observabilityadapter.NewDirectory(ctx, observabilityadapter.DirectoryConfig{Path: place, Service: "golden", Version: "1.4.0"})
+	}
+
+	milliseconds, err := strconv.Atoi(timeLimit)
+	if err != nil {
+		return nil, err
+	}
+
+	return observabilityadapter.NewCollector(ctx, observabilityadapter.CollectorConfig{
+		URL: place, Service: "golden", Version: "1.4.0", TimeLimit: time.Duration(milliseconds) * time.Millisecond,
+	})
+}
+
+func runAndClose(ctx context.Context, name, place, timeLimit string) error {
+	port, err := open(ctx, place, timeLimit)
 	if err != nil {
 		return err
 	}
 
+	return errors.Join(run(ctx, name, port), closeInTime(port, timeLimit))
+}
+
+func closeInTime(port observabilityadapter.Observability, timeLimit string) error {
+	started := time.Now()
+
+	if err := port.Close(); err != nil || timeLimit == "" {
+		return err
+	}
+
+	longest, err := time.ParseDuration(timeLimit + "ms")
+	if took := time.Since(started); err == nil && took > longest+time.Second {
+		return fmt.Errorf("the stop took %s with a timeLimit of %s", took, longest)
+	}
+
+	return err
+}
+
+func run(ctx context.Context, name string, port observabilityadapter.Observability) error {
 	switch name {
+	case "flood":
+		return flood(ctx, port)
+	case "combinations":
+		return combinations(ctx, port)
+	case "wrong trace id", "wrong span id", "wrong parent":
+		return wrongSpan(ctx, port, name)
+	case "requests after the stop":
+		return errors.Join(requests(ctx, port), port.Close(), requests(ctx, port))
+	case "requests and a pause":
+		defer time.Sleep(2500 * time.Millisecond)
+
+		return requests(ctx, port)
 	case "values":
 		return values(ctx, port)
 	case "days":
@@ -178,7 +270,7 @@ func run(ctx context.Context, name, path string) error {
 }
 
 func main() {
-	if err := run(context.Background(), os.Args[1], os.Args[2]); err != nil {
+	if err := runAndClose(context.Background(), os.Args[1], os.Args[2], os.Args[3]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
