@@ -35,12 +35,12 @@ func (d *MemoryDatabase) begin() (*memoryChanges, error) {
 func (c *memoryChanges) canFail() bool { return false }
 
 func (c *memoryChanges) commit() error {
-	<-c.database.lock
+	c.undoing = nil
 
 	return nil
 }
 
-func (c *memoryChanges) undo() {
+func (c *memoryChanges) end() {
 	for _, undo := range slices.Backward(c.undoing) {
 		undo()
 	}
