@@ -103,7 +103,7 @@ func (d *DriverOfChanges[Input]) show(ctx context.Context, input Input) (changes
 
 func (d *DriverOfChanges[Input]) report(report runtypes.RunReport) {
 	if report.TakenBack+report.Finished > 0 {
-		d.screen.warn(fmt.Sprintf("The last run stopped in the middle. Taken back: %d. Finished: %d.", report.TakenBack, report.Finished))
+		d.screen.warn(fmt.Sprintf("The last command stopped before its end. Undone changes: %d. Completed changes: %d.", report.TakenBack, report.Finished))
 	}
 
 	d.keep(report.Kept)

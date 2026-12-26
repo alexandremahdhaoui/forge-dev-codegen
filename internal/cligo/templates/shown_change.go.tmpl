@@ -86,9 +86,9 @@ func (s *Screen) notesOf(before, after *runtypes.FileContent, same []samePair) [
 }
 
 func (s *Screen) ask(ctx context.Context, count int) error {
-	changes := "these changes"
+	changes, notMade := "these changes", "none of these changes were made"
 	if count == 1 {
-		changes = "this change"
+		changes, notMade = "this change", "this change was not made"
 	}
 
 	if err := s.write("Perform " + changes + "? [y/N] "); err != nil {
@@ -111,7 +111,7 @@ func (s *Screen) ask(ctx context.Context, count int) error {
 
 	select {
 	case <-ctx.Done():
-		return errors.New("Interrupted, nothing was changed")
+		return errors.New("Interrupted, " + notMade)
 	case answer = <-answers:
 	}
 
@@ -124,7 +124,7 @@ func (s *Screen) ask(ctx context.Context, count int) error {
 	}
 
 	if word := strings.ToLower(strings.TrimSpace(answer.text)); word != "y" && word != "yes" {
-		return errors.New("Canceled, nothing was changed")
+		return errors.New("Canceled, " + notMade)
 	}
 
 	return nil

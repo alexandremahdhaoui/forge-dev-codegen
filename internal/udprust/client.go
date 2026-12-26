@@ -39,17 +39,16 @@ type clientRpc struct {
 }
 
 type clientView struct {
-	Header           string
-	Cell             string
-	Trait            string
-	Struct           string
-	Messages         string
-	DefaultTimeoutMs int
-	Runtime          string
-	Types            []string
-	Rpcs             []clientRpc
-	Waits            bool
-	Sessions         bool
+	Header   string
+	Cell     string
+	Trait    string
+	Struct   string
+	Messages string
+	Runtime  string
+	Types    []string
+	Rpcs     []clientRpc
+	Waits    bool
+	Sessions bool
 }
 
 func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) {
@@ -67,7 +66,7 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	module := "types::" + base + "_messages"
 	v := clientView{
 		Header: header, Cell: c.name, Trait: rustname.Pascal(c.name), Struct: rustname.Pascal(base) + "UdpClient", Messages: module,
-		DefaultTimeoutMs: DefaultTimeoutMs, Runtime: taxonomy.Runtime("").Variant, Sessions: c.hello != "",
+		Runtime: taxonomy.Runtime("").Variant, Sessions: c.hello != "",
 	}
 	converter := wire.Mirror(grpcrust.MessagesIn(c.module, c.spec), func(name string) string { return "crate::" + module + "::" + name })
 
@@ -106,8 +105,11 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	config := map[string]cellmanifest.ConfigField{
 		"address":    {Type: cellmanifest.FieldTypeString, Required: true, Description: "The host and port the " + c.name + " sends datagrams to"},
 		"session_id": {Type: cellmanifest.FieldTypeString, Required: true, Description: "The session id of the " + c.name + ", sixteen bytes"},
-		"timeout_ms": {Type: cellmanifest.FieldTypeDuration, Default: DefaultTimeoutMs, Description: "The time the " + c.name + " waits for one answer"},
 	}
+	if v.Waits {
+		config[cellmanifest.TimeLimitField] = cellmanifest.TimeLimit(c.name)
+	}
+
 	if c.hello != "" {
 		config["max_idle_ms"] = cellmanifest.ConfigField{Type: cellmanifest.FieldTypeDuration, Default: DefaultMaxIdleMs, Description: "The value of max_idle_ms of the server, the " + c.name + " sends a heartbeat after a third of this time"}
 	}
@@ -154,7 +156,9 @@ const HEARTBEATS_IN_THE_IDLE_TIME: u32 = 3;
 pub struct {{ .Struct }}Config {
     pub address: String,
     pub session_id: String,
-    pub timeout_ms: i64,
+{{- if .Waits }}
+    pub time_limit: Duration,
+{{- end }}
 {{- if .Sessions }}
     pub max_idle_ms: i64,
 {{- end }}
@@ -174,7 +178,7 @@ pub struct {{ .Struct }} {
     address: String,
     session_id: [u8; wire::SESSION_ID_LEN],
 {{- if .Waits }}
-    timeout: Duration,
+    time_limit: Duration,
 {{- end }}
 {{- if .Sessions }}
     max_idle: Duration,
@@ -201,7 +205,7 @@ impl {{ .Struct }} {
             address: config.address,
             session_id,
 {{- if .Waits }}
-            timeout: Duration::from_millis(config.timeout_ms.unsigned_abs()),
+            time_limit: config.time_limit,
 {{- end }}
 {{- if .Sessions }}
             max_idle,
@@ -244,16 +248,19 @@ impl {{ .Struct }} {
     }
 {{- if .Waits }}
 
-    fn wait_for_answer<M: prost::Message + Default>(&self, hash: u8, message: &impl prost::Message) -> Result<M, Error> {
+    fn wait_for_answer<M: prost::Message + Default>(&self, operation: &str, hash: u8, message: &impl prost::Message) -> Result<M, Error> {
+        let started = Instant::now();
         let socket = self.send_datagram(hash, message)?;
-        let deadline = Instant::now() + self.timeout;
         let mut buffer = [0u8; wire::MAX_DATAGRAM_LEN + 1];
 
         loop {
-            let left = deadline.saturating_duration_since(Instant::now());
+            let left = self.time_limit.saturating_sub(started.elapsed());
 
             if left.is_zero() {
-                return Err(Error::new(ErrorKind::TimedOut, format!("no answer came within {} ms", self.timeout.as_millis())));
+                let message = format!("no answer came within the timeLimit of {:?}", self.time_limit);
+                eprintln!("calling {operation}: {message}");
+
+                return Err(Error::new(ErrorKind::TimedOut, message));
             }
 
             socket.set_read_timeout(Some(left))?;
@@ -287,7 +294,7 @@ impl {{ .Trait }} for {{ .Struct }} {
         {{ if .Opens }}self.open_session(|| self.send_datagram(wire::{{ .Hash }}, &wire::{{ .Request }}::from(request))){{ else }}self.send_datagram(wire::{{ .Hash }}, &wire::{{ .Request }}::from(request)){{ end }}
             .map(|_socket| {{ .Reply }} {})
 {{- else }}
-        tokio::task::block_in_place(|| {{ if .Opens }}self.open_session(|| {{ end }}self.wait_for_answer::<wire::{{ .Reply }}>(wire::{{ .Hash }}, &wire::{{ .Request }}::from(request)){{ if .Opens }}){{ end }})
+        tokio::task::block_in_place(|| {{ if .Opens }}self.open_session(|| {{ end }}self.wait_for_answer::<wire::{{ .Reply }}>("{{ .Name }}", wire::{{ .Hash }}, &wire::{{ .Request }}::from(request)){{ if .Opens }}){{ end }})
             .map({{ .Reply }}::from)
 {{- end }}
             .map_err(|error| failed("{{ .Name }}", error))

@@ -259,7 +259,7 @@ func (p concretePort) injected() injectedPort {
 		}
 
 		port.Methods = append(port.Methods, injectedMethod{
-			Ident: method.Name, Takes: strings.Join(takes, ", "), Answers: method.Answers, Unproven: true, Failure: boxed(p.Trait+"Error::Call", "function: "+configgen.Quote(method.Name)),
+			Ident: method.Name, Takes: strings.Join(takes, ", "), Answers: method.Answers, Unproven: true, Failure: boxed(p.Trait + "Error::Call"),
 		})
 	}
 

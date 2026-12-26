@@ -46,3 +46,7 @@ provides:
           type: string
           required: true
           description: The endpoint the identity client dials
+        time_limit:
+          type: duration
+          wiring: timeLimit
+          description: Longest time of one call of identity_client together with all repeated calls

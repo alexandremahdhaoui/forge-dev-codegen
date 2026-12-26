@@ -26,6 +26,7 @@ import (
 
 type specProperty struct {
 	Type         string        `json:"type"`
+	Format       string        `json:"format,omitempty"`
 	Default      *any          `json:"default,omitempty"`
 	Description  string        `json:"description,omitempty"`
 	Env          string        `json:"x-env,omitempty"`
@@ -113,7 +114,11 @@ func ConfigSpec(p plan) (string, error) {
 			ListenProtocol: key.ListenProtocol,
 		}
 
-		if key.Format != "" {
+		switch key.Format {
+		case "":
+		case cellmanifest.FormatDuration:
+			property.Format = key.Format
+		default:
 			property.MinLength = 1
 		}
 

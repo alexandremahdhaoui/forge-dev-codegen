@@ -210,23 +210,38 @@ use {{ $.CratePath }}types::{{ .Snake }}::{{ .Name }};
 {{ end }}
 {{- if .Imports }}
 {{ end }}
-{{- if .Port.Error }}#[derive(Debug, thiserror::Error)]
+{{- if .Port.Error }}#[derive(Debug)]
 pub enum {{ .Port.Error }} {
-    #[error("calling {method:?} on the {{ .Port.Snake }} port: refused: {reason}")]
     Refused { method: String, reason: String },
-    #[error("calling {method:?} on the {{ .Port.Snake }} port")]
     Call {
         method: String,
-        #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
-    #[error("calling {method:?} on the {{ .Port.Snake }} port: {reason}")]
     Unavailable {
         method: String,
         reason: &'static str,
-        #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
+}
+
+impl std::fmt::Display for {{ .Port.Error }} {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Self::Refused { reason, .. } => f.write_str(reason),
+            Self::Call { source, .. } => source.fmt(f),
+            Self::Unavailable { reason, .. } => f.write_str(reason),
+        }
+    }
+}
+
+impl std::error::Error for {{ .Port.Error }} {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Refused { .. } => None,
+            Self::Call { source, .. } => source.source(),
+            Self::Unavailable { source, .. } => Some(source.as_ref()),
+        }
+    }
 }
 
 impl {{ .Port.Error }} {
