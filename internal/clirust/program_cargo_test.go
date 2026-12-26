@@ -306,6 +306,46 @@ func TestACommandWithReadOnlyStartsNoProgram(t *testing.T) {
 	}
 }
 
+func TestAPreviewSavesNoRowOfAStore(t *testing.T) {
+	t.Parallel()
+
+	root := memoCrate(t)
+	programtest.Change(t, root, "controllers.yaml", "  Write:\n    ports:\n", "  Write:\n    ports:\n      - MemoStore\n")
+
+	if err := os.Remove(filepath.Join(root, "examples", "edited_meanwhile.rs")); err != nil {
+		t.Fatalf("removing the example that builds the old ports: %v", err)
+	}
+
+	const controller = "src/controller/write_controller.rs"
+	above, _, _ := strings.Cut(programtest.Read(t, root, controller), "#[cfg(test)]\nmod tests")
+	write(t, root, controller, above)
+	programtest.Change(t, root, controller, "use crate::types::mood::Mood;\n", "use crate::types::memo::Memo;\nuse crate::types::mood::Mood;\n")
+	programtest.Change(t, root, controller, "        let path = format!(", `        ports.memo_store.put(Memo {
+            id: "saved".to_string(),
+            text: input.text.clone(),
+        })?;
+
+        let path = format!(`)
+	programtest.Build(t, root)
+
+	m := memo{binary: filepath.Join(build(t, root), "memo")}.inNewHome(t)
+
+	for _, step := range []struct {
+		words []string
+		code  int
+		want  string
+	}{
+		{[]string{"preview", "--text=hello"}, 0, "today.txt"},
+		{[]string{"show", "saved"}, 1, `no memo has the title "saved"`},
+		{[]string{"write", "--force", "--text=hello"}, 0, "Done"},
+		{[]string{"show", "saved"}, 0, "hello"},
+	} {
+		if got := m.run(t, "", step.words...); got.code != step.code || !strings.Contains(got.out+got.err, step.want) {
+			t.Errorf("memo %v gives %d and misses %q\n%s%s", step.words, got.code, step.want, got.out, got.err)
+		}
+	}
+}
+
 func TestAControllerRefusesOnlyWithADeclaredError(t *testing.T) {
 	t.Parallel()
 

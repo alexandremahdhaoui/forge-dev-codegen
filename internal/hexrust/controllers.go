@@ -94,6 +94,8 @@ func (c controllerView) HasStores() bool {
 	return slices.ContainsFunc(c.Ports, func(p portView) bool { return p.IsStore })
 }
 
+func (c controllerView) HasPreview() bool { return c.HasStores() && c.Changes }
+
 func (e errorView) Refuses() bool { return e.Login || len(e.Errors) > 0 }
 
 func (e errorView) Escapes() bool {
@@ -415,12 +417,31 @@ pub struct {{ .Name }}ControllerPorts {
 
 pub struct {{ .Name }}ControllerWithPorts{{ if .HasPorts }} {
     ports: {{ .Name }}ControllerPorts,
+{{- if .HasPreview }}
+    begin: fn() -> Transaction,
+{{- end }}
 }{{ else }};{{ end }}
 
 impl {{ .Name }}ControllerWithPorts {
+{{- if .HasPreview }}
+    pub fn new(ports: {{ .Name }}ControllerPorts) -> Self {
+        Self {
+            ports,
+            begin: Transaction::default,
+        }
+    }
+
+    pub fn preview(ports: {{ .Name }}ControllerPorts) -> Self {
+        Self {
+            ports,
+            begin: Transaction::preview,
+        }
+    }
+{{- else }}
     pub fn new({{ if .HasPorts }}ports{{ else }}_{{ end }}: {{ .Name }}ControllerPorts) -> Self {
         Self{{ if .HasPorts }} { ports }{{ end }}
     }
+{{- end }}
 {{- if .HasPorts }}
 
     fn call<T>(&self, {{ if .HasStores }}transaction: Transaction, {{ end }}method: impl FnOnce(&{{ .Name }}Ports) -> Result<T, ControllerError>) -> Result<T, ControllerError> {
@@ -449,7 +470,7 @@ impl {{ .Name }}Controller for {{ .Name }}ControllerWithPorts {
 {{ end }}
     {{ .Signature }} {
 {{- if $controller.HasPorts }}
-        self.call({{ if $controller.HasStores }}Transaction::{{ if .ReadOnly }}read_only{{ else }}default{{ end }}(), {{ end }}|ports| {{ $controller.Name }}Methods::{{ .Ident }}(&{{ $controller.Name }}ControllerImpl, {{ if .ReadOnly }}&ports.read_only(){{ else }}ports{{ end }}{{ if .Passes }}, {{ .Passes }}{{ end }}))
+        self.call({{ if $controller.HasStores }}{{ if .ReadOnly }}Transaction::read_only{{ else if .Changes }}(self.begin){{ else }}Transaction::default{{ end }}(), {{ end }}|ports| {{ $controller.Name }}Methods::{{ .Ident }}(&{{ $controller.Name }}ControllerImpl, {{ if .ReadOnly }}&ports.read_only(){{ else }}ports{{ end }}{{ if .Passes }}, {{ .Passes }}{{ end }}))
 {{- else }}
         {{ $controller.Name }}Methods::{{ .Ident }}(&{{ $controller.Name }}ControllerImpl{{ if .Passes }}, {{ .Passes }}{{ end }})
 {{- end }}

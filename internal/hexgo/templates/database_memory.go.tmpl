@@ -20,7 +20,7 @@ func (d *MemoryDatabase) run(open *Transaction, work func(transaction *Transacti
 	return within(open, d, d.begin, work)
 }
 
-func (d *MemoryDatabase) begin() (*memoryChanges, error) {
+func (d *MemoryDatabase) begin(bool) (*memoryChanges, error) {
 	limit := time.NewTimer(longestWait)
 	defer limit.Stop()
 

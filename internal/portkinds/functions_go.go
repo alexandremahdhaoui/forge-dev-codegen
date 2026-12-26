@@ -254,6 +254,31 @@ func (c CommandPorts) goData(program GoProgram) goData {
 	return data
 }
 
+type GoReadingFunction struct {
+	Kind      string
+	Signature string
+}
+
+func (c CommandPorts) GoReads(name string) []GoReadingFunction {
+	functions := []GoReadingFunction{}
+
+	for _, command := range c.commands {
+		if command.name != name {
+			continue
+		}
+
+		for _, function := range command.goCommand().Reads {
+			functions = append(functions, GoReadingFunction{Kind: function.Body, Signature: function.Signature()})
+		}
+	}
+
+	return functions
+}
+
+func (f goFunction) Signature() string {
+	return f.Function + "(ctx context.Context, request " + typesInAdapters + f.Kind + ") (" + f.Answers + ", error)"
+}
+
 func (c commandPorts) goCommand() goCommand {
 	held := goCommand{Name: rustname.Pascal(c.name)}
 	for _, setting := range c.settings() {

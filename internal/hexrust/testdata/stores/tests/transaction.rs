@@ -144,6 +144,25 @@ fn an_error_after_two_writes_leaves_both_stores_unchanged_and_sends_no_event() {
 }
 
 #[test]
+fn a_preview_reads_its_own_row_and_saves_nothing_and_sends_no_event() {
+    for hotel in [hotel_in_sqlite(&free_path("preview")), hotel_in_memory()] {
+        let events = hotel.feed.subscribe("101").unwrap();
+        let ada = stay("ada", "101");
+
+        let transaction = Arc::new(Transaction::preview());
+        let stays = hotel.stays_in_transaction.in_transaction(&transaction);
+        stays.put(ada.clone()).unwrap();
+        let seen = stays.page_by_room("101", None, None).unwrap();
+        transaction.end::<_, TransactionError>(Ok(())).unwrap();
+
+        assert_eq!(seen, vec![ada]);
+        assert_eq!(stays_in(&hotel, "101"), vec![]);
+        assert_eq!(events.try_recv().unwrap_err(), TryRecvError::Empty);
+        hotel.front_desk.book(booking("bob", "101")).unwrap();
+    }
+}
+
+#[test]
 fn a_method_that_succeeds_saves_both_rows_and_then_sends_its_event() {
     for hotel in [hotel_in_sqlite(&free_path("success")), hotel_in_memory()] {
         let events = hotel.feed.subscribe("101").unwrap();
