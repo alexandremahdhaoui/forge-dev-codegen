@@ -23,10 +23,10 @@ docs:
   - name: "usage"
     title: "Usage Guide"
     description: "How to use demo-authz-play"
-    url: "cmd/demo-authz-play/docs/usage.md"
+    url: "demo/authz-gen/play/docs/usage.md"
     required: true
   - name: "schema"
     title: "Configuration Schema"
     description: "Configuration options for demo-authz-play"
-    url: "cmd/demo-authz-play/docs/schema.md"
+    url: "demo/authz-gen/play/docs/schema.md"
     required: true

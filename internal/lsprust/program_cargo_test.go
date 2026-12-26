@@ -228,6 +228,29 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 		}
 	}
 
+	if err := os.MkdirAll(filepath.Join(root, "weeks"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, relative := range []struct{ directory, path, kind string }{
+		{".", "menu.yaml", "menu\n"},
+		{".", "./menu.yaml", "menu\n"},
+		{".", "menu.yaml.copy", "copy\n"},
+		{".", "weeks/new.yaml", "week\n"},
+		{"weeks", "new.yaml", "week\n"},
+		{"weeks", "../menu.yaml", "menu\n"},
+		{".", "guests.txt", ""},
+	} {
+		command := exec.Command(program, "lsp", "--menu-dir", root, "--handles", relative.path)
+		command.Env = []string{"HOME=" + root}
+		command.Dir = filepath.Join(root, relative.directory)
+
+		out, err := command.CombinedOutput()
+		if string(out) != relative.kind || (err == nil) != (relative.kind != "") {
+			t.Errorf("wanted the kind %q for %s in the directory %s, got %q and %v", relative.kind, relative.path, relative.directory, out, err)
+		}
+	}
+
 	run := func(arguments ...string) (string, int) {
 		command := exec.Command(program, arguments...)
 		command.Env = []string{"HOME=" + root, "MENU_MENU_DIR=" + root}

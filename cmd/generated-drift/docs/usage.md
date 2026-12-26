@@ -19,13 +19,17 @@ test:
 
 ## Which forge rebuilds
 
-The engine runs the forge it was built against and refuses any other, because a forge of another version sends fields the current engines reject and the failure then reads as a broken generator.
+The engine runs the forge that stands first on your PATH, whatever its version is. This forge writes the files of your repository in every other build, so the engine must ask the same forge.
 
-Build info answers which one that is. A build recording a version of `github.com/alexandremahdhaoui/forge` resolves a forge through the shared tool precedence, asks it for its version, and refuses a mismatch by name with both versions and the resolved path. A build recording no version came from the enclosing workspace, so it runs `go run github.com/alexandremahdhaoui/forge/cmd/forge`, the same rule forge uses for its own engines, and the two are one source tree. Neither path reads an environment variable.
+The version of forge in go.mod of this repository has no influence on the rebuild. The repositories of one release get their tags together, so go.mod can only name the forge of the release before. The engine reads only the key `artifactStorePath` of forge.yaml and leaves every other key to the forge program, so a new key of a newer forge does not stop the engine.
 
-Build info describes the gate, never the repo under test. So the repo under test must sit in the same Go workspace as the gate. A gate built in a workspace takes the workspace path for every repo it is pointed at, and a repo outside that workspace has no version to run forge at, so the run fails loudly instead of answering wrong.
+The log of every run and a failing report name the forge with its path and its version. Compare this version with the output of `forge version` when the report names files that you did not expect. Two forge programs on one machine can write different files.
 
-The version question is asked from an empty directory the engine makes, with `GIT_CEILING_DIRECTORIES` set above it and with `GIT_DIR` and `GIT_WORK_TREE` stripped from the environment. An unstamped forge falls back to `git describe` in whatever directory it was started from, so a forge with no version of its own would otherwise answer the tags of the repo under test. Those tags live in the same namespace and the factory bumps them together, so the answer could match by accident and the gate would accept a forge it never checked. The ceiling stops the walk upward, which matters when the temporary directory lands inside a repository. It does nothing against an exported git directory, which names a repository outright and which every git hook exports, so those two variables go. Away from every repository that forge answers `dev` and the gate refuses it by name.
+The engine fails when the PATH holds no forge. It never downloads one, because a downloaded forge could be another one than yours.
+
+An engine that go built inside a Go workspace with a checkout of forge runs `go run github.com/alexandremahdhaoui/forge/cmd/forge` instead. The repository under test must then sit in the same Go workspace. The same happens with `FORGE_RUN_LOCAL_ENABLED=true` in a Go workspace that contains forge.
+
+The engine asks forge for its version in an empty directory and hides `GIT_DIR` and `GIT_WORK_TREE`. A forge that was built without a version answers `dev` there. Inside a repository the same forge would answer the last tag of this repository.
 
 ## The artifact store
 
@@ -51,7 +55,7 @@ An ordinary `forge build` beside the gate is still not protected. The gate's bui
 
 ## Output
 
-A passing repo returns no findings. A failing repo names every path, what happened to it, and what to do about it.
+A passing repo returns no findings. A failing repo names the forge that ran the build, every path, what happened to it, and what to do about it.
 
 | Change | It means | Remedy |
 |---|---|---|

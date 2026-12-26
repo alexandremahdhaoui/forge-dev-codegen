@@ -226,8 +226,9 @@ var _ = template.Must(templates.Parse(`
     Ok(code)
 {{- else }}
     if !config.handles.is_empty() {
+        let path = std::path::absolute(&config.handles).context("reading the parameter handles")?;
         let kind = driver
-            .kind_of(&config.handles)
+            .kind_of(&path.to_string_lossy())
             .map_err(|cause| anyhow::anyhow!(cause))
             .context("reading the kind of a file")?;
         kind.iter().for_each(|kind| println!("{kind}"));
