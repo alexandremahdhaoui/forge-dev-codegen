@@ -40,7 +40,7 @@ func Run(_ context.Context, input mcptypes.RunInput, spec *Spec) (*forge.TestRep
 		rootDir = spec.RootDir
 	}
 
-	comparison, err := drift.Check(drift.Options{RootDir: rootDir})
+	comparison, err := buildAgain(rootDir)
 
 	report := &forge.TestReport{
 		ID:        uuid.New().String(),
@@ -69,6 +69,15 @@ func Run(_ context.Context, input mcptypes.RunInput, spec *Spec) (*forge.TestRep
 	report.TestStats = forge.TestStats{Total: 1, Passed: 1}
 
 	return report, nil
+}
+
+func buildAgain(rootDir string) (drift.Comparison, error) {
+	rebuilder, err := drift.ForgeThatRebuilds()
+	if err != nil {
+		return drift.Comparison{}, err
+	}
+
+	return drift.Check(drift.Options{RootDir: rootDir, Forge: rebuilder})
 }
 
 var remedies = []struct {

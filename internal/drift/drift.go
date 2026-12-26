@@ -44,6 +44,7 @@ const (
 
 type Options struct {
 	RootDir string
+	Forge   Forge
 }
 
 type Finding struct {
@@ -72,11 +73,6 @@ func Check(opts Options) (Comparison, error) {
 		return Comparison{}, err
 	}
 
-	rebuilder, err := ResolveForge(toolresolver.DepVersion(forgeModule))
-	if err != nil {
-		return Comparison{}, err
-	}
-
 	leave, err := enterAlone(root)
 	if err != nil {
 		return Comparison{}, err
@@ -89,7 +85,7 @@ func Check(opts Options) (Comparison, error) {
 		return Comparison{}, err
 	}
 
-	if err := runForgeBuild(root, rebuilder); err != nil {
+	if err := runForgeBuild(root, opts.Forge); err != nil {
 		return Comparison{}, err
 	}
 
@@ -98,7 +94,11 @@ func Check(opts Options) (Comparison, error) {
 		return Comparison{}, err
 	}
 
-	return Comparison{Findings: Compare(before, after), Forge: rebuilder}, nil
+	return Comparison{Findings: Compare(before, after), Forge: opts.Forge}, nil
+}
+
+func ForgeThatRebuilds() (Forge, error) {
+	return ResolveForge(toolresolver.DepVersion(forgeModule))
 }
 
 func ResolveForge(builtAgainst string) (Forge, error) {
