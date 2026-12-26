@@ -4,6 +4,7 @@ package formatteradapter
 
 import (
 	"errors"
+	"strings"
 
 	{{ quote .Types }}
 )
@@ -15,7 +16,7 @@ type nameFormatter struct {
 func NewName(place ...string) Formatter { return &nameFormatter{place: place} }
 
 func (f *nameFormatter) Text(data any) (string, error) {
-	lines := ""
+	var lines strings.Builder
 
 	for _, item := range formattingtypes.Items(data) {
 		name, hasName := formattingtypes.InOneLine(formattingtypes.At(item, f.place))
@@ -23,8 +24,8 @@ func (f *nameFormatter) Text(data any) (string, error) {
 			return "", errors.New("writing the names: an entry has no name")
 		}
 
-		lines += name + "\n"
+		lines.WriteString(name + "\n")
 	}
 
-	return lines, nil
+	return lines.String(), nil
 }

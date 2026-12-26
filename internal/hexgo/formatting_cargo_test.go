@@ -224,6 +224,7 @@ func TestGoAndRustChooseTheFormatInTheSameWay(t *testing.T) {
 		for words, want := range map[string]string{
 			"guests -o xml":           "invalid value 'xml' for '--output <FORMAT>'\n  [possible values: json, name, table, yaml]",
 			"guests --output=":        "a value is required for '--output <FORMAT>' but none was supplied\n  [possible values: json, name, table, yaml]",
+			"guests -o -":             "invalid value '-' for '--output <FORMAT>'\n  [possible values: json, name, table, yaml]",
 			"host -o table":           "invalid value 'table' for '--output <FORMAT>'\n  [possible values: json, yaml]",
 			"guests -o":               "a value is required for '--output <FORMAT>' but none was supplied\n  [possible values: json, name, table, yaml]",
 			"guests -o --crowd=none":  "a value is required for '--output <FORMAT>' but none was supplied\n  [possible values: json, name, table, yaml]",

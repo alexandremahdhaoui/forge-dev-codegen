@@ -152,7 +152,7 @@ func (r *reader) readFormat(value string, hasValue bool, rest []string) ([]strin
 	shown := "'--output <FORMAT>'"
 	choices := "\n  [possible values: " + strings.Join(r.command.Formats, ", ") + "]"
 
-	if !hasValue && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+	if !hasValue && len(rest) > 0 && (rest[0] == "-" || !strings.HasPrefix(rest[0], "-")) {
 		value, rest = rest[0], rest[1:]
 	}
 

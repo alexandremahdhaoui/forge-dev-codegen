@@ -104,13 +104,14 @@ func WithTexts(data any, changed func(string) string) any {
 
 func InOneLine(data any) (string, bool) {
 	text, isWritten := written(data)
-	line := ""
+
+	var line strings.Builder
 
 	for _, letter := range text {
-		line += visible(letter)
+		line.WriteString(visible(letter))
 	}
 
-	return line, isWritten
+	return line.String(), isWritten
 }
 
 func written(data any) (string, bool) {
