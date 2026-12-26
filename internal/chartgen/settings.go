@@ -24,7 +24,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -47,11 +47,11 @@ type setting struct {
 	configgen.Key
 }
 
-func settingsOfTheContainer(program configgen.Binary) []setting {
+func settingsOfTheContainer(binary configgen.Binary) []setting {
 	settings := []setting{}
 
-	for _, key := range program.Config {
-		ofAnotherCommand := (key.General || len(program.Commands) > 0) && !slices.Contains(key.Commands, hexrust.ServeCommand)
+	for _, key := range binary.Config {
+		ofAnotherCommand := (key.General || len(binary.Commands) > 0) && !slices.Contains(key.Commands, program.ServeCommand)
 		if !key.ConfigFile && !ofAnotherCommand {
 			settings = append(settings, setting{key})
 		}
@@ -304,7 +304,7 @@ func (s setting) portEntry(all []setting) (portEntry, error) {
 
 	conditions, _ := s.conditions(all)
 
-	if flag, declared := find(all, hexrust.DriverEnabledKey(server)); declared && flag.Type == configgen.TypeBool {
+	if flag, declared := find(all, program.DriverEnabledKey(server)); declared && flag.Type == configgen.TypeBool {
 		conditions = append(conditions, flag.read())
 	}
 

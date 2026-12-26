@@ -30,18 +30,18 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
-const program = "../../internal/hexrust/testdata/social"
+const socialProgram = "../../internal/hexrust/testdata/social"
 
 func inputOfTheProgram(t *testing.T) GenerateInput {
 	t.Helper()
 
-	wiring, err := os.ReadFile(filepath.Join(program, "wiring.yaml"))
+	wiring, err := os.ReadFile(filepath.Join(socialProgram, "wiring.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	return GenerateInput{
-		Name: "social", Kind: "hexagonal", Language: "rust", SrcDir: program, WiringSpec: string(wiring),
+		Name: "social", Kind: "hexagonal", Language: "rust", SrcDir: socialProgram, WiringSpec: string(wiring),
 		Layout: map[string]interface{}{"cells": []interface{}{"driver/lines", "driver/tray", "adapter/identity_client"}},
 	}
 }

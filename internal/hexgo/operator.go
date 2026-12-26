@@ -24,7 +24,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/reconcilergo"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 )
@@ -47,7 +47,7 @@ type operatorView struct {
 	Kinds         []reconcilergo.OwnKind
 }
 
-func refuseWhatNoOperatorReads(spec controllers.Spec, wiring hexrust.Wiring) error {
+func refuseWhatNoOperatorReads(spec controllers.Spec, wiring program.Wiring) error {
 	for _, block := range []struct {
 		name    string
 		isThere bool
@@ -77,7 +77,7 @@ func refuseWhatNoOperatorReads(spec controllers.Spec, wiring hexrust.Wiring) err
 	return nil
 }
 
-func (w *writer) addOperator(wiring hexrust.Wiring) error {
+func (w *writer) addOperator(wiring program.Wiring) error {
 	if err := refuseWhatNoOperatorReads(w.spec, wiring); err != nil {
 		return err
 	}

@@ -25,6 +25,7 @@ import (
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -69,7 +70,7 @@ func (w *writer) addLanguageAdapters() error {
 	return nil
 }
 
-func planLanguageServers(p *plan, w *writer, wiring Wiring, imports map[string]bool) error {
+func planLanguageServers(p *plan, w *writer, wiring program.Wiring, imports map[string]bool) error {
 	for _, server := range languageServersOf(w.merged) {
 		if err := w.checkParametersOf(server); err != nil {
 			return err

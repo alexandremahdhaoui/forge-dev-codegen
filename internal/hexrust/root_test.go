@@ -337,24 +337,6 @@ func TestAWrongListOfCellsIsRefusedByName(t *testing.T) {
 	}
 }
 
-func TestTheLayoutHoldsOnlyTheListOfCells(t *testing.T) {
-	cells, err := hexrust.CellsFromLayout(map[string]any{"cells": []any{"driver/rest", "adapter/identity_client"}})
-	if err != nil || !slices.Equal(cells, []string{"driver/rest", "adapter/identity_client"}) {
-		t.Errorf("the cells are %v and the error is %v", cells, err)
-	}
-
-	for want, layout := range map[string]map[string]any{
-		`reading layout: unknown key "helpers", the only key is cells`:       {"helpers": []any{"presence"}},
-		`reading layout: unknown key "ports", the only key is cells`:         {"cells": []any{}, "ports": []any{}},
-		"cells is a list of directories below src, such as driver/rest":      {"cells": "rest"},
-		"reading cells entry 1: it is a directory below src, such as driver": {"cells": []any{"driver/rest", 7}},
-	} {
-		if _, err := hexrust.CellsFromLayout(layout); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("the error is %v, want %s", err, want)
-		}
-	}
-}
-
 func TestTheRootNeedsAServiceNameAndAWiring(t *testing.T) {
 	for want, options := range map[string]hexrust.Options{
 		"the service name is required":       {Wiring: []byte("binary: a")},

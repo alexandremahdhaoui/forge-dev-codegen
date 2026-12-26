@@ -32,6 +32,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/generatedfile"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -227,7 +228,7 @@ func Generate(opts Options) ([]File, error) {
 		return nil, fmt.Errorf("writing the root: forge-dev.yaml names no wiring file, add wiring.specPath")
 	}
 
-	wiring, err := ParseWiring(opts.Wiring)
+	wiring, err := program.ParseWiring(opts.Wiring)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +241,7 @@ func Generate(opts Options) ([]File, error) {
 	return files, nil
 }
 
-func generate(opts Options, wiring Wiring) ([]File, error) {
+func generate(opts Options, wiring program.Wiring) ([]File, error) {
 	spec, err := controllers.Rust.ReadBeside(opts.SrcDir, opts.OpenAPI)
 	if err != nil {
 		return nil, err

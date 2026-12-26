@@ -31,6 +31,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
@@ -98,7 +99,7 @@ func generate(opts Options) ([]File, error) {
 		return nil, fmt.Errorf("forge-dev.yaml names no wiring file, add wiring.specPath")
 	}
 
-	wiring, err := hexrust.ParseWiring(opts.Wiring)
+	wiring, err := program.ParseWiring(opts.Wiring)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +140,7 @@ func generate(opts Options) ([]File, error) {
 	return w.files, err
 }
 
-func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
+func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 	functions, err := w.spec.Functions(w.binary)
 	if err != nil {
 		return err

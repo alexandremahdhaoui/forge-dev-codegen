@@ -28,6 +28,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -204,24 +205,6 @@ func declaredKey(key, owner string, declared cellmanifest.ConfigField) specKey {
 	}
 }
 
-func ConfigKey(parts ...string) string {
-	out := make([]string, 0, len(parts))
-
-	for _, part := range parts {
-		if part == "" {
-			continue
-		}
-
-		out = append(out, rustname.Snake(part))
-	}
-
-	return strings.Join(out, "_")
-}
-
-func DriverEnabledKey(driver string) string {
-	return ConfigKey("driver", driver)
-}
-
 func rustType(fieldType string) string {
 	switch fieldType {
 	case cellmanifest.FieldTypeInteger, cellmanifest.FieldTypeDuration:
@@ -278,7 +261,7 @@ func list(values []string) string {
 	return strings.Join(values, ", ")
 }
 
-func buildPlan(w *writer, wiring Wiring, service string, cells cells) (plan, error) {
+func buildPlan(w *writer, wiring program.Wiring, service string, cells cells) (plan, error) {
 	merged := w.merged
 
 	p := plan{
@@ -411,13 +394,13 @@ func checkEveryMethodIsCalled(w *writer) error {
 	return errors.Join(mistakes...)
 }
 
-func planDrivers(p *plan, w *writer, wiring Wiring) error {
+func planDrivers(p *plan, w *writer, wiring program.Wiring) error {
 	merged := w.merged
 	provided := sortedKeys(keysOfDrivers(merged.Drivers))
 	mistakes := []error{}
 	aNameIsMisspelled := false
 
-	for _, name := range sortedDriverNames(wiring.Drivers) {
+	for _, name := range sortedKeys(wiring.Drivers) {
 		aNameIsMisspelled = aNameIsMisspelled || !slices.Contains(provided, name)
 
 		if err := checkOpenRequests(name, merged.Drivers[name].Driver, wiring.Drivers[name].Limits); err != nil {
@@ -462,7 +445,7 @@ func planDrivers(p *plan, w *writer, wiring Wiring) error {
 	return errors.Join(mistakes...)
 }
 
-func checkOpenRequests(name string, driver cellmanifest.Driver, limits WiringLimits) error {
+func checkOpenRequests(name string, driver cellmanifest.Driver, limits program.WiringLimits) error {
 	hasALimit := driver.Config[cellmanifest.OpenRequestsField].Wiring == cellmanifest.OpenRequestsKey
 
 	switch {
@@ -476,10 +459,10 @@ func checkOpenRequests(name string, driver cellmanifest.Driver, limits WiringLim
 }
 
 func (p plan) HealthSources() string {
-	return "--" + FlagName(healthchecks.Setting) + ", " + p.envName(healthchecks.Setting)
+	return "--" + program.FlagName(healthchecks.Setting) + ", " + p.envName(healthchecks.Setting)
 }
 
-func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []string) error {
+func planDriver(p *plan, w *writer, name string, wired program.WiringDriver, provided []string) error {
 	if name == healthDriver {
 		return errHealthIsTaken
 	}
@@ -515,7 +498,7 @@ func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []
 		Var:        rustname.Snake(name) + "_driver",
 		Type:       typePath,
 		ConfigType: typePath + "Config",
-		EnabledVar: DriverEnabledKey(name),
+		EnabledVar: program.DriverEnabledKey(name),
 		Drains:     entry.Driver.Drains,
 		Traces:     entry.Driver.Traces,
 		Listens:    entry.Driver.Protocol != "",
@@ -524,12 +507,12 @@ func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []
 
 	for _, field := range sortedFieldNames(entry.Driver.Config) {
 		declared := entry.Driver.Config[field]
-		key := ConfigKey(name, field)
+		key := program.ConfigKey(name, field)
 
 		if declared.Wiring == cellmanifest.OpenRequestsKey {
 			declared.Default = *wired.Limits.OpenRequests
 		} else {
-			dp.Settings = append(dp.Settings, "--"+FlagName(key), p.envName(key))
+			dp.Settings = append(dp.Settings, "--"+program.FlagName(key), p.envName(key))
 		}
 
 		dp.Fields = append(dp.Fields, fieldPlan{
@@ -550,7 +533,7 @@ func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []
 	}
 
 	p.Keys = append(p.Keys, specKey{
-		Key:         DriverEnabledKey(name),
+		Key:         program.DriverEnabledKey(name),
 		Owner:       fmt.Sprintf("driver %q", name),
 		Type:        "boolean",
 		Default:     wired.Enabled,
@@ -638,7 +621,7 @@ func (p plan) ReadsDirectory() bool {
 	return slices.ContainsFunc(p.Controllers, controllerPlan.ReadsDirectory)
 }
 
-func checkEveryChoiceIsUsed(p plan, wiring Wiring) error {
+func checkEveryChoiceIsUsed(p plan, wiring program.Wiring) error {
 	ports := slices.Clone(p.Ports)
 
 	if p.Tool != nil {
@@ -654,7 +637,7 @@ func checkEveryChoiceIsUsed(p plan, wiring Wiring) error {
 
 	mistakes := []error{}
 
-	for _, trait := range sortedPortNames(wiring.Ports) {
+	for _, trait := range sortedKeys(wiring.Ports) {
 		if !consumed[trait] {
 			unused := fmt.Errorf("wiring port %q: no controller and no adapter consumes this port, the consumed ports are %s", trait, list(sortedKeys(consumed)))
 			mistakes = append(mistakes, refusal.At(unused, "ports", trait))
@@ -664,7 +647,7 @@ func checkEveryChoiceIsUsed(p plan, wiring Wiring) error {
 	return errors.Join(mistakes...)
 }
 
-func planPorts(p *plan, w *writer, wiring Wiring, imports map[string]bool) error {
+func planPorts(p *plan, w *writer, wiring program.Wiring, imports map[string]bool) error {
 	merged := w.merged
 	consumed := map[string][]string{}
 
@@ -742,7 +725,7 @@ func planPorts(p *plan, w *writer, wiring Wiring, imports map[string]bool) error
 func planPort(
 	p *plan,
 	trait, consumer string,
-	wiring Wiring,
+	wiring program.Wiring,
 	merged cellmanifest.Merged,
 	byName map[string]cellmanifest.AdapterEntry,
 	imports map[string]bool,
@@ -763,7 +746,7 @@ func planPort(
 	pp := portPlan{
 		Trait:     trait,
 		Var:       rustname.Snake(trait),
-		ConfigVar: ConfigKey(trait),
+		ConfigVar: program.ConfigKey(trait),
 		Names:     list(names),
 	}
 
@@ -788,7 +771,7 @@ func planPort(
 	}
 
 	p.Keys = append(p.Keys, specKey{
-		Key:         ConfigKey(trait),
+		Key:         program.ConfigKey(trait),
 		Owner:       fmt.Sprintf("port %q", trait),
 		Type:        "string",
 		Default:     chosen,
@@ -848,7 +831,7 @@ func unbuilt(planned map[string]portPlan, built map[string]bool) []string {
 	return out
 }
 
-func portBlock(trait, consumer string, wiring Wiring, merged cellmanifest.Merged) ([]string, string, error) {
+func portBlock(trait, consumer string, wiring program.Wiring, merged cellmanifest.Merged) ([]string, string, error) {
 	provided := []string{}
 	isAClient := false
 
@@ -904,7 +887,7 @@ func portBlock(trait, consumer string, wiring Wiring, merged cellmanifest.Merged
 	), "ports", trait, "default")
 }
 
-func checkTimeLimit(trait string, isAClient bool, block WiringPort) error {
+func checkTimeLimit(trait string, isAClient bool, block program.WiringPort) error {
 	switch {
 	case isAClient && block.TimeLimit == nil:
 		return refusal.At(fmt.Errorf("port %q calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.%s", trait, trait), "ports", trait, cellmanifest.TimeLimitKey)
@@ -960,7 +943,7 @@ func planCandidate(
 
 	for _, field := range sortedFieldNames(entry.Adapter.Config) {
 		declared := entry.Adapter.Config[field]
-		key := ConfigKey(name, field)
+		key := program.ConfigKey(name, field)
 
 		if declared.Wiring == cellmanifest.TimeLimitKey {
 			declared.Type, declared.Format, declared.Default = cellmanifest.FieldTypeString, cellmanifest.FormatDuration, *timeLimit
@@ -971,7 +954,7 @@ func planCandidate(
 			Expr: readExpr(key, declared),
 		})
 
-		p.Keys = append(p.Keys, pickedKey(declaredKey(key, fmt.Sprintf("adapter %q", name), declared), ConfigKey(trait), name))
+		p.Keys = append(p.Keys, pickedKey(declaredKey(key, fmt.Sprintf("adapter %q", name), declared), program.ConfigKey(trait), name))
 	}
 
 	for _, field := range sortedKeys(entry.Adapter.Settings) {
