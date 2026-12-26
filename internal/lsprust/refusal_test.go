@@ -15,6 +15,8 @@
 package lsprust_test
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -117,6 +119,8 @@ func TestAWrongSpecIsRefusedByName(t *testing.T) {
 		"a severity that takes any text":      {callsFile, "    severity: Severity\n", "    severity: string\n", "Finding.severity and Finding.severity: outside it is one of error, warning, info, and in controllers.yaml it is any text, declare a type with enum there"},
 		"a severity with an unknown word":     {callsFile, "      - info\n", "      - note\n", `Severity has the value "note", and outside it is one of error, warning, info`},
 		"a severity that may be absent":       {callsFile, "    severity: Severity\n", "    severity:\n      optional: Severity\n", "outside it is one of error, warning, info, and in controllers.yaml it is optional of Severity"},
+		"a misspelled severity":               {callsFile, "    severity: Severity\n", "    severty: Severity\n", `documents.copy.calls.lint: type "Finding": unknown field "severty" of type Severity, did you mean "severity"?`},
+		"a misspelled optional severity":      {callsFile, "    severity: Severity\n", "    level:\n      optional: Severity\n", `type "Finding": unknown field "level" of type Severity, did you mean "severity"?`},
 		"calls in the layout":                 {cellFile, "generate:\n", "layout:\n  calls:\n    lint: {}\ngenerate:\n", "calls stands in lsp.yaml"},
 		"a crate that is missing":             {"Cargo.toml", "\nrust-lsp-common = ", "\nother-common = ", "Cargo.toml names no rust-lsp-common under [dependencies]"},
 	})
@@ -131,6 +135,53 @@ func TestAServerWithoutAnyMethodIsRefusedWithTheEventsThatNameOne(t *testing.T) 
 	want := "no document names a method, add lint or names below calls of one document"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("wanted a refusal that holds %q, got %v", want, err)
+	}
+}
+
+func TestAFindingMayHaveAFieldThatOnlyACommandPrints(t *testing.T) {
+	const (
+		severity = "    severity: Severity\n"
+		price    = "    price: integer\n"
+		wire     = "src/driver/lsp/zz_generated_wire.rs"
+	)
+
+	for name, change := range map[string]struct{ fields, severity string }{
+		"beside the severity":  {severity + price, "severity: v.severity.as_str().to_string()"},
+		"without any severity": {price, `severity: "error".to_string()`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := copyOfTheDemo(t)
+			programtest.Change(t, root, callsFile, severity, change.fields)
+			programtest.Change(t, root, callsFile, "    methods:\n      checkPrices:\n", "    methods:\n      listPrices:\n        answer:\n          list: Finding\n      checkPrices:\n")
+			programtest.Change(t, root, "src/driver/cli/cli.yaml", "  guests:\n", "  prices:\n    description: Print each price\n    calls: Menu.listPrices\n    print: \"{price}\"\n  guests:\n")
+
+			files, err := programtest.GenerateCell(t, root, server)
+			if err != nil {
+				t.Fatalf("generating the language server: %v", err)
+			}
+
+			if !strings.Contains(files[wire], change.severity) || strings.Contains(files[wire], "price") {
+				t.Errorf("wanted %q and no price in\n%s", change.severity, files[wire])
+			}
+
+			commands, err := programtest.GenerateCell(t, root, "driver/cli")
+			if err != nil {
+				t.Fatalf("generating the commands: %v", err)
+			}
+
+			if !slices.ContainsFunc(slices.Collect(maps.Values(commands)), func(file string) bool { return strings.Contains(file, ".price") }) {
+				t.Error("no command prints the price")
+			}
+		})
+	}
+}
+
+func TestANameMayHaveAFieldWithTheTypeOfASeverity(t *testing.T) {
+	root := copyOfTheDemo(t)
+	programtest.Change(t, root, callsFile, "  Name:\n", "  Name:\n    importance: Severity\n")
+
+	if _, err := programtest.GenerateCell(t, root, server); err != nil {
+		t.Fatal(err)
 	}
 }
 
