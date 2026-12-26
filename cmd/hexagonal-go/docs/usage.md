@@ -166,7 +166,7 @@ drivers:
 Each server prints `LISTENING PORT` after it opened its address. After SIGTERM or
 Ctrl-C the server accepts no new request and finishes the open requests. After 5
 seconds the server closes every connection that is still open, for example an
-event stream, and prints a line to stderr.
+event stream.
 
 A program with a server answers health checks over HTTP on the setting
 `healthAddr`:

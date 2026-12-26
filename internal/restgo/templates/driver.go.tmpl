@@ -187,10 +187,6 @@ func (d *Driver) Serve(ctx context.Context) error {
 	defer cancel()
 
 	if err := server.Shutdown(limit); err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			_, _ = fmt.Fprintf(os.Stderr, "the stop took %.0f seconds, ending every request and stream that is still open\n", longestStop.Seconds())
-		}
-
 		_ = server.Close()
 	}
 

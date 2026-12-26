@@ -31,7 +31,6 @@ import (
 const (
 	HealthyAnswer  = "200 OK: ok"
 	NotReadyAnswer = "500 Internal Server Error: not ready"
-	LateStop       = "the stop took 5 seconds, ending every request and stream that is still open\n"
 
 	missingAnswer      = "404 Not Found: not found"
 	pauseOfThePerson   = 500 * time.Millisecond
@@ -77,7 +76,7 @@ func (s Server) launch(t *testing.T, health string) (*exec.Cmd, *bufio.Reader, *
 	return command, bufio.NewReader(stdout), &complaints
 }
 
-func (s Server) Check(t *testing.T) string {
+func (s Server) Check(t *testing.T) {
 	t.Helper()
 
 	health := FreeAddress(t)
@@ -133,8 +132,6 @@ func (s Server) Check(t *testing.T) string {
 	if took := time.Since(signalled); took > longestStop+toleranceOfTheStop {
 		t.Errorf("the server ends %s after the signal", took)
 	}
-
-	return complaints.String()
 }
 
 func checkRawRequests(t *testing.T, address string) {

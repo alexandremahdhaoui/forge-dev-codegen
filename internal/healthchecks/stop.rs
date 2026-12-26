@@ -20,7 +20,6 @@ fn stop_after_a_signal() -> std::io::Result<tokio::sync::watch::Receiver<()>> {
                 runtime.block_on(signal);
                 let _ = stop.send(());
                 std::thread::sleep(STOP_LIMIT);
-                eprintln!("the stop took {} seconds, ending every request and stream that is still open", STOP_LIMIT.as_secs());
                 std::process::exit(0);
             }
             Err(error) => {

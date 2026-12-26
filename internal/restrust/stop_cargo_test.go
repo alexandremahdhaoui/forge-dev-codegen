@@ -238,7 +238,7 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 		for range quickSignals {
 			r := start(t, target)
 
-			if code, took := r.stop(t); code != 0 || took > tolerance || strings.Contains(r.stderr.String(), programtest.LateStop) {
+			if code, took := r.stop(t); code != 0 || took > tolerance {
 				t.Fatalf("the program ends with %d after %s and prints %q", code, took, r.stderr.String())
 			}
 		}
@@ -380,7 +380,7 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 			}
 		}()
 
-		if code, took := r.stop(t); code != 0 || took < stopLimit-tolerance || took > stopLimit+tolerance || !strings.Contains(r.stderr.String(), programtest.LateStop) {
+		if code, took := r.stop(t); code != 0 || took < stopLimit-tolerance || took > stopLimit+tolerance {
 			t.Errorf("the program ends with %d after %s and prints %q", code, took, r.stderr.String())
 		}
 	})
