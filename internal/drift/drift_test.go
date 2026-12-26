@@ -81,39 +81,20 @@ func TestResolveForgeRunsTheWorkspaceCheckoutWhenTheBuildRecordsNoForgeVersion(t
 	}
 }
 
-func TestResolveForgeAcceptsAForgeReportingTheVersionTheGateWasBuiltAgainst(t *testing.T) {
-	stub := stubForgeOnPath(t, "echo forge version v1.2.3")
+func TestResolveForgeRunsTheForgeOfAReleaseWhoseGateStillNamesTheReleaseBefore(t *testing.T) {
+	stub := stubForgeOnPath(t, "echo forge version v0.63.0")
 
-	resolved, err := drift.ResolveForge("v1.2.3")
+	resolved, err := drift.ResolveForge("v0.62.0")
 	if err != nil {
-		t.Fatalf("resolving a forge of the version this gate was built against: %v", err)
+		t.Fatalf("expected the forge of the caller to run, got %v", err)
 	}
 
 	if resolved.Argv[0] != stub {
 		t.Fatalf("expected the resolved path %q, got %v", stub, resolved.Argv)
 	}
-}
 
-func TestResolveForgeAcceptsAForgeBuiltDirtyFromTheVersionTheGateWasBuiltAgainst(t *testing.T) {
-	stubForgeOnPath(t, "echo forge version v1.2.3+dirty")
-
-	if _, err := drift.ResolveForge("v1.2.3"); err != nil {
-		t.Fatalf("expected a dirty build of the same version to be accepted, got %v", err)
-	}
-}
-
-func TestResolveForgeRefusesAForgeOfAnotherVersionNamingBothVersionsAndThePath(t *testing.T) {
-	stub := stubForgeOnPath(t, "echo forge version v0.46.0")
-
-	_, err := drift.ResolveForge("v0.49.0")
-	if err == nil {
-		t.Fatal("expected a forge of another version to be refused")
-	}
-
-	for _, want := range []string{"v0.46.0", "v0.49.0", stub} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("expected %q in the refusal, got %v", want, err)
-		}
+	if resolved.Version != "v0.63.0" {
+		t.Fatalf("expected the version the forge reports, got %q", resolved.Version)
 	}
 }
 
@@ -156,13 +137,19 @@ func TestResolveForgeAsksForTheVersionOutsideEveryRepositorySoAnUnstampedForgeCa
 
 	t.Chdir(repositoryTagged(t, "v0.49.0"))
 
-	_, err := drift.ResolveForge("v0.49.0")
-	if err == nil {
-		t.Fatal("expected a forge carrying no version of its own to be refused")
+	assertAForgeWithoutAVersionReportsDev(t)
+}
+
+func assertAForgeWithoutAVersionReportsDev(t *testing.T) {
+	t.Helper()
+
+	resolved, err := drift.ResolveForge("v0.49.0")
+	if err != nil {
+		t.Fatalf("resolving a forge without a version of its own: %v", err)
 	}
 
-	if !strings.Contains(err.Error(), "it reports dev") {
-		t.Fatalf("expected the version it answered away from the repository, got %v", err)
+	if resolved.Version != "dev" {
+		t.Fatalf("expected no version borrowed from a repository, got %q", resolved.Version)
 	}
 }
 
@@ -171,14 +158,7 @@ func TestResolveForgeAsksForTheVersionUnderACeilingSoATemporaryDirectoryInsideAR
 
 	t.Setenv("TMPDIR", repositoryTagged(t, "v0.49.0"))
 
-	_, err := drift.ResolveForge("v0.49.0")
-	if err == nil {
-		t.Fatal("expected a forge asked from inside a tagged repository to be refused")
-	}
-
-	if !strings.Contains(err.Error(), "it reports dev") {
-		t.Fatalf("expected the version it answered under the ceiling, got %v", err)
-	}
+	assertAForgeWithoutAVersionReportsDev(t)
 }
 
 func TestResolveForgeAsksForTheVersionWithNoExportedGitDirectorySoAHookCannotLendItsRepository(t *testing.T) {
@@ -189,14 +169,7 @@ func TestResolveForgeAsksForTheVersionWithNoExportedGitDirectorySoAHookCannotLen
 	t.Setenv("GIT_DIR", filepath.Join(repository, ".git"))
 	t.Setenv("GIT_WORK_TREE", repository)
 
-	_, err := drift.ResolveForge("v0.49.0")
-	if err == nil {
-		t.Fatal("expected an exported git directory to lend the forge no tag")
-	}
-
-	if !strings.Contains(err.Error(), "it reports dev") {
-		t.Fatalf("expected the version it answered with no git directory exported, got %v", err)
-	}
+	assertAForgeWithoutAVersionReportsDev(t)
 }
 
 func TestResolveForgeWrapsATemporaryDirectoryItCannotMake(t *testing.T) {
@@ -223,8 +196,8 @@ func TestResolveForgeWrapsARefNothingOnThePathResolves(t *testing.T) {
 		t.Fatal("expected an unresolvable forge to be an error")
 	}
 
-	if !strings.Contains(err.Error(), "resolving a forge built from v0.49.0") {
-		t.Fatalf("expected the action and the version in the message, got %v", err)
+	if !strings.Contains(err.Error(), "resolving the forge that rebuilds: nothing resolves forge: not on PATH") {
+		t.Fatalf("expected the action and the missing forge in the message, got %v", err)
 	}
 }
 
@@ -243,12 +216,12 @@ func TestCheckReadsTheCurrentDirectoryWhenNoRootDirectoryIsNamed(t *testing.T) {
 
 	t.Chdir(root)
 
-	findings, err := drift.Check(drift.Options{})
+	comparison, err := drift.Check(drift.Options{})
 	if err != nil {
 		t.Fatalf("checking the current directory: %v", err)
 	}
 
-	assertOneFinding(t, findings, "zz_generated.rs", drift.Rewritten)
+	assertOneFinding(t, comparison.Findings, "zz_generated.rs", drift.Rewritten)
 }
 
 func TestCheckNamesAFileTheBuildWroteOverAsRewritten(t *testing.T) {
@@ -721,15 +694,15 @@ rmdir .forge/building`)
 	check := func() {
 		defer func() { done <- struct{}{} }()
 
-		findings, err := drift.Check(drift.Options{RootDir: root})
+		comparison, err := drift.Check(drift.Options{RootDir: root})
 		if err != nil {
 			t.Errorf("a check sharing the repository with another answered %v", err)
 
 			return
 		}
 
-		if len(findings) != 0 {
-			t.Errorf("a check sharing the repository with another found %v", findings)
+		if len(comparison.Findings) != 0 {
+			t.Errorf("a check sharing the repository with another found %v", comparison.Findings)
 		}
 	}
 
@@ -766,12 +739,12 @@ func waitForPath(t *testing.T, path string) {
 func checkOK(t *testing.T, root string) []drift.Finding {
 	t.Helper()
 
-	findings, err := drift.Check(drift.Options{RootDir: root})
+	comparison, err := drift.Check(drift.Options{RootDir: root})
 	if err != nil {
 		t.Fatalf("checking %q: %v", root, err)
 	}
 
-	return findings
+	return comparison.Findings
 }
 
 func assertOneFinding(t *testing.T, findings []drift.Finding, path, change string) {

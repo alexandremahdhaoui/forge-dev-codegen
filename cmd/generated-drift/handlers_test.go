@@ -21,6 +21,21 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/drift"
 )
 
+func renderFindings(findings []drift.Finding) string {
+	return render(drift.Comparison{Findings: findings})
+}
+
+func TestTheReportNamesTheForgeThatRanTheBuildWithItsPathAndItsVersion(t *testing.T) {
+	rendered := render(drift.Comparison{
+		Findings: []drift.Finding{{Path: "docs/list.yaml", Change: drift.Rewritten}},
+		Forge:    drift.Forge{Argv: []string{"/opt/bin/forge"}, Source: "path", Version: "v0.62.0"},
+	})
+
+	if !strings.Contains(rendered, `the path forge "/opt/bin/forge" v0.62.0 ran this build`) {
+		t.Fatalf("expected the forge, its path and its version, got %q", rendered)
+	}
+}
+
 func TestTheReportSaysTheRunAlreadyWroteTheFilesItNames(t *testing.T) {
 	rendered := renderFindings([]drift.Finding{{Path: "src/zz_generated.rs", Change: drift.Rewritten}})
 
