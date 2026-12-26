@@ -72,7 +72,7 @@ such a number can lose a digit without them.
 A higher source replaces a whole list or a whole map. The loader never
 merges two sources. The loader refuses a required key with no value and a
 flag that the Spec schema does not declare. The Rust loader names the key and
-its source in every refusal, and refuses a variable that is not UTF-8 text.
+its source in every refusal, and refuses a variable that is not valid UTF-8.
 
 ```
 reading timeout from --timeout: parsing duration "5"
@@ -229,7 +229,7 @@ output:
 ```
 reading config file "/home/ada/demo.yaml": line 2 column 10: expected a string but found 1.10, add quotes: "1.10"
 reading config file from --config-file: No such file or directory (os error 2)
-reading config file {homeDir}/.config/demo/config.yaml: line 2 column 1: the name of an unknown entry is hidden, because the file can hold apiKey: the entries are apiKey, greeting
+reading config file {homeDir}/.config/demo/config.yaml: line 2 column 1: unknown entry, expected apiKey, greeting. The entry is not shown because the file may contain apiKey
 ```
 
 A program that holds such a loader needs a YAML reader. A loader with no config

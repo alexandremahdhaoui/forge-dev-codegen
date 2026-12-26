@@ -174,7 +174,7 @@ func TestACommandPrintsItsAnswerInTheFormatThatTheUserChooses(t *testing.T) {
 
 		for name, count := range map[string]string{"bob": "2", "nobody": "0"} {
 			party.run(t, "", "cards", name, "-o", "json").check(t, 1, "",
-				"party: running cards: one value in cardNames selects one item, and the answer holds "+count+"\n")
+				"party: one value in cardNames selects one item, and the answer holds "+count+"\n")
 		}
 	})
 
@@ -192,7 +192,7 @@ func TestACommandPrintsItsAnswerInTheFormatThatTheUserChooses(t *testing.T) {
 
 	t.Run("JSON refuses an infinite number, and YAML shows the number", func(t *testing.T) {
 		party.run(t, "", "guests", "--crowd=endless", "-o", "json").check(t, 1, "",
-			"party: running guests: writing JSON: JSON has no form for an infinite number and for NaN\n")
+			"party: writing JSON: JSON has no form for an infinite number and for NaN\n")
 
 		if got := party.run(t, "", "guests", "--crowd=endless", "-o", "yaml"); got.code != 0 || !strings.Contains(got.out, "\n  weight: .inf\n") {
 			t.Errorf("YAML gives %+v", got)
@@ -239,7 +239,7 @@ func TestACommandPrintsItsAnswerInTheFormatThatTheUserChooses(t *testing.T) {
 		}{
 			{[]string{"guests", "-o", "xml"}, "invalid value 'xml' for '--output <FORMAT>'\n  [possible values: json, name, table, yaml]"},
 			{[]string{"host", "-o", "table"}, "invalid value 'table' for '--output <FORMAT>'\n  [possible values: json, yaml]"},
-			{[]string{"welcome", "-o", "json"}, "party: an unknown argument is hidden, because the program reads a secret, --help lists the arguments"},
+			{[]string{"welcome", "-o", "json"}, "party: unknown argument, see --help. The argument is not shown because it may contain a secret"},
 			{[]string{"--output", "json", "guests"}, "party: --output is a flag of the command guests, so put it after guests"},
 			{[]string{"--output=json", "guests"}, "party: --output is a flag of the command guests, so put it after guests"},
 			{[]string{"-o", "json", "guests"}, "party: --output is a flag of the command guests, so put it after guests"},

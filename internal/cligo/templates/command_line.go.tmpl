@@ -33,7 +33,7 @@ func Read(program Program, words []string) (Invocation, int, bool) {
 	r := &reader{program: program, before: map[string]bool{}}
 
 	if at := slices.IndexFunc(words, func(word string) bool { return !utf8.ValidString(word) }); at != -1 {
-		return r.refuse("%s is not UTF-8 text", r.placeOf(words, at))
+		return r.refuse("%s is not valid UTF-8", r.placeOf(words, at))
 	}
 
 	if len(words) == 0 {
@@ -85,7 +85,7 @@ func Read(program Program, words []string) (Invocation, int, bool) {
 	}
 
 	if r.command == nil {
-		return r.refuse("a command is missing, --help lists the commands")
+		return r.refuse("missing command, see --help")
 	}
 
 	if refusal := r.readArguments(); refusal != "" {
@@ -120,9 +120,9 @@ func (r *reader) choose(name string) string {
 
 		return ""
 	case r.hidesWrongWords():
-		return "an unknown command is hidden, because the program reads a secret, --help lists the commands"
+		return "unknown command, see --help. The command is not shown because it may contain a secret"
 	default:
-		return fmt.Sprintf("unknown command %q, --help lists the commands", name)
+		return fmt.Sprintf("unknown command %q, see --help", name)
 	}
 }
 
@@ -155,13 +155,13 @@ func (r *reader) readFlag(words []string) ([]string, string) {
 	case flag.IsSwitch:
 		value = "true"
 	case len(rest) == 0:
-		return nil, "--" + name + " needs a value, --help shows its form"
+		return nil, "--" + name + " requires a value, see --help"
 	default:
 		value, rest = rest[0], rest[1:]
 	}
 
 	if isGeneral && r.command != nil && r.before[name] {
-		return nil, fmt.Sprintf("--%s is given twice, before and after the command %s, keep one of them", name, r.command.Name)
+		return nil, fmt.Sprintf("--%s appears twice, before and after the command %s. Use it only once", name, r.command.Name)
 	}
 
 	word := "--" + name + "=" + value
@@ -194,10 +194,10 @@ func (r *reader) explainUnknown(name string, words []string) string {
 	}
 
 	if r.hidesWrongWords() {
-		return "an unknown argument is hidden, because the program reads a secret, --help lists the arguments"
+		return "unknown argument, see --help. The argument is not shown because it may contain a secret"
 	}
 
-	return fmt.Sprintf("unknown argument %q, --help lists the arguments", words[0])
+	return fmt.Sprintf("unknown argument %q, see --help", words[0])
 }
 
 func (r *reader) commandBehind(words []string) *Command {
@@ -231,9 +231,9 @@ func (r *reader) readArguments() string {
 	case len(words) == 0:
 		return ""
 	case r.hidesWrongWords():
-		return "an unknown argument is hidden, because the program reads a secret, --help lists the arguments"
+		return "unknown argument, see --help. The argument is not shown because it may contain a secret"
 	default:
-		return fmt.Sprintf("unknown argument %q, --help lists the arguments", words[0])
+		return fmt.Sprintf("unknown argument %q, see --help", words[0])
 	}
 }
 

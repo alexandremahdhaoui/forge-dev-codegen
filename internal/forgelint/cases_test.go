@@ -57,8 +57,8 @@ const (
 	titleFriday    = "    - --title=friday\n"
 	printsTheBank  = "    stdout: \"call the bank\\n\"\n"
 	refuses        = "    exit: 1\n"
-	unknownTitle   = refuses + "    stderr: \"memo: running show: no memo has the title \\\"friday\\\"\\n\"\n"
-	quotedTitle    = refuses + "    stderr: \"memo: running show: no memo has the title \\\"it's \\\"new\\\"\\\\u{1b}[31m\\\"\\n\"\n"
+	unknownTitle   = refuses + "    stderr: \"memo: no memo has the title \\\"friday\\\"\\n\"\n"
+	quotedTitle    = refuses + "    stderr: \"memo: no memo has the title \\\"it's \\\"new\\\"\\\\u{1b}[31m\\\"\\n\"\n"
 	noText         = refuses + "    stderr: \"memo: Nothing changed: the memo \\\"today\\\" has no text\\n\"\n"
 	refusesNoText  = "write_refuses_a_memo_without_a_text:\n  run:\n    - write\n    - --api-token=blue-key\n    - --text=\n  expect:\n" + noText
 	configOfFriday = "    homeDir/.config/memo/config.yaml: \"memoStore: memo_memory\\ntitle: friday\\n\"\n"

@@ -125,20 +125,20 @@ func (s *Screen) ask(ctx context.Context, count int) error {
 
 	select {
 	case <-ctx.Done():
-		return errors.New("Nothing changed: the program was stopped")
+		return errors.New("Interrupted, nothing was changed")
 	case answer = <-answers:
 	}
 
 	if answer.err != nil && !errors.Is(answer.err, io.EOF) {
-		return s.Explain(fmt.Errorf("Nothing changed: reading the answer: %w", answer.err))
+		return s.Explain(fmt.Errorf("Canceled, cannot read the answer: %w", answer.err))
 	}
 
 	if answer.text == "" {
-		return errors.New("Nothing changed: the question got no answer, --force skips the question")
+		return errors.New("Canceled, the question got no answer. Use --force to apply the changes without a question")
 	}
 
 	if word := strings.ToLower(strings.TrimSpace(answer.text)); word != "y" && word != "yes" {
-		return errors.New("Nothing changed: the answer was no")
+		return errors.New("Canceled, nothing was changed")
 	}
 
 	return nil
@@ -193,9 +193,9 @@ func hiddenLines(sign string, count int) []string {
 	case 0:
 		return nil
 	case 1:
-		return []string{"  " + sign + " 1 line is hidden, because the command reads a secret"}
+		return []string{"  " + sign + " 1 line is not shown because it may contain a secret"}
 	default:
-		return []string{fmt.Sprintf("  %s %d lines are hidden, because the command reads a secret", sign, count)}
+		return []string{fmt.Sprintf("  %s %d lines are not shown because they may contain a secret", sign, count)}
 	}
 }
 

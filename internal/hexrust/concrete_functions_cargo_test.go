@@ -62,7 +62,7 @@ func TestTheConcreteFunctionsOfAnAdapterRunBehindTheirPort(t *testing.T) {
 		"a setting of the adapter": {
 			[]string{"sort", "--text=a", "--words=a", "--words=b", "--words=c"},
 			1,
-			"paste: running sort: calling \"keep\" on the notebook port: keeping more than 2 words with pencil\n",
+			"paste: calling \"keep\" on the notebook port: keeping more than 2 words with pencil\n",
 		},
 		"a setting without a value": {
 			[]string{"sort", "--text=a", "--notebook-memory-pen="}, 1, "the value is empty",

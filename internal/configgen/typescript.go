@@ -187,7 +187,7 @@ function parseFlags(args: readonly string[], known: Record<string, boolean>): Re
     if (!Object.hasOwn(known, name)) {
 {{- if .Secrets}}
       const flags = Object.keys(known).map((flag) => ` + "`--${flag}`" + `).sort().join(", ");
-      throw new UnknownFlagError(` + "`checking flags: the name of an unknown flag is hidden, the flags are ${flags}`" + `);
+      throw new UnknownFlagError(` + "`unknown flag, expected ${flags}. The flag is not shown because it may contain a secret`" + `);
 {{- else}}
       throw new UnknownFlagError(` + "`checking flag ${JSON.stringify(name)}`" + `);
 {{- end}}
@@ -450,7 +450,7 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(body);
   } catch {
-    throw new ConfigError(` + "`${prefix}the file is not UTF-8 text`" + `);
+    throw new ConfigError(` + "`${prefix}the file is not valid UTF-8`" + `);
   }
 
   const lines = new LineCounter();
@@ -464,7 +464,7 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
 
   const at = (offset: number, cause: string): ConfigError =>
 {{- if .Secrets}}
-    new ConfigError(prefix + where(offset) + {{quote (printf "the text is hidden, because the file can hold %s" (names .Secrets))}});
+    new ConfigError(prefix + where(offset) + {{quote (printf "the text is not shown because the file may contain %s" (names .Secrets))}});
 {{- else}}
     new ConfigError(prefix + where(offset) + cause);
 {{- end}}
@@ -584,9 +584,9 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
 {{- end}}
       default:
 {{- if .Secrets}}
-        throw new ConfigError(prefix + where(offsetOf(key)) + {{quote (printf "the name of an unknown entry is hidden, because the file can hold %s: the entries are %s" (names .Secrets) (names .InFile))}});
+        throw new ConfigError(prefix + where(offsetOf(key)) + {{quote (printf "unknown entry, expected %s. The entry is not shown because the file may contain %s" (names .InFile) (names .Secrets))}});
 {{- else}}
-        throw at(offsetOf(key), ` + "`unknown entry ${JSON.stringify(name)}, the entries are {{names .InFile}}`" + `);
+        throw at(offsetOf(key), ` + "`unknown entry ${JSON.stringify(name)}, expected {{names .InFile}}`" + `);
 {{- end}}
     }
   }

@@ -114,7 +114,7 @@ func TestAGoServerStartsAnswersHealthChecksAndStopsLikeInRust(t *testing.T) {
 		},
 		"an address that is none": {
 			[]string{"--rest-addr=my-secret"},
-			"players: binding the rest driver, which reads --rest-addr, GAME_REST_ADDR or the config file: binding the http driver to an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080: missing port in address\n",
+			"players: binding the rest driver, which reads --rest-addr, GAME_REST_ADDR or the config file: binding the http driver to an address that is not shown because it may contain a secret, expected an IP address with a port like 127.0.0.1:8080: missing port in address\n",
 		},
 		"an address for the health checks that is none": {
 			[]string{"--health-addr=my-secret"},

@@ -175,7 +175,7 @@ func TestAWrongStepOfTheEditorFailsItsCaseWithTheReason(t *testing.T) {
 		"ok      an_action_that_shows_a_message\n",
 		"ok      a_week_knows_the_dishes\n",
 		"FAILED  a_check_of_three_seconds_finds_a_mistake\n  step 4 of editor, save in menuDir/menu.yaml: the findings of menuDir/menu.yaml are:\n    3:3-9 price: caviar has no price\n  the case expects: []\n",
-		"FAILED  another_finding\n  step 3 of editor, change in menuDir/menu.yaml: the findings of menuDir/menu.yaml are:\n    3:5-11 unknown-key: the key \"minuts\" is unknown",
+		"FAILED  another_finding\n  step 3 of editor, change in menuDir/menu.yaml: the findings of menuDir/menu.yaml are:\n    3:5-11 unknown-key: unknown key \"minuts\", did you mean \"minutes\"?\n",
 		"FAILED  a_finding_that_never_arrives\n  step 3 of editor, save in menuDir/menu.yaml: the findings of menuDir/menu.yaml are: []\n  the case expects:\n    1:1-7 price: soup has no price\n",
 		"FAILED  a_finding_in_another_file\n  step 3 of editor, change in menuDir/menu.yaml: the server sends new findings of menuDir/weeks/one.yaml, and the step does not list them:\n    1:9-13 ",
 		"FAILED  a_file_that_the_server_handles\n  step 1 of editor, open in menuDir/menu.yaml: the server sends new findings of menuDir/menu.yaml, and the step does not list them: []\n",
