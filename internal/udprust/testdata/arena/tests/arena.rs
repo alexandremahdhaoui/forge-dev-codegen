@@ -2,12 +2,12 @@
 
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use arena::adapter::arena_client::{ArenaUdpClient, ArenaUdpClientConfig, ArenaUdpClientError};
 use arena::adapter::entry_verifier_secret::{EntryVerifierSecret, EntryVerifierSecretConfig};
 use arena::controller::{
-    ControllerError, GameController, SessionController, SessionControllerImpl, SessionControllerPorts,
+    ControllerError, GameController, SessionController, SessionControllerPorts, SessionControllerWithPorts,
 };
 use arena::driver::udp::{UdpDriver, UdpDriverConfig, UdpDriverError};
 use arena::port::arena_client::{ArenaClient, ArenaClientError};
@@ -28,6 +28,7 @@ const PATIENCE: Duration = Duration::from_secs(20);
 struct Game {
     listeners: Mutex<Vec<(String, Sender<Count>)>>,
     moves: Mutex<Vec<Step>>,
+    pause: Duration,
 }
 
 impl Game {
@@ -69,6 +70,8 @@ impl GameController for Game {
     }
 
     fn measure(&self, input: Measures) -> Result<Measures, ControllerError> {
+        std::thread::sleep(self.pause);
+
         Ok(input)
     }
 
@@ -136,7 +139,7 @@ fn sessions() -> Arc<dyn SessionController> {
         greeting: "welcome".to_string(),
     }));
 
-    Arc::new(SessionControllerImpl::new(SessionControllerPorts { entry_verifier }))
+    Arc::new(SessionControllerWithPorts::new(SessionControllerPorts { entry_verifier }))
 }
 
 struct Server {
@@ -146,7 +149,11 @@ struct Server {
 
 impl Server {
     async fn start(max_sessions: i64) -> Self {
-        let game = Arc::new(Game::default());
+        Self::start_with(max_sessions, Game::default()).await
+    }
+
+    async fn start_with(max_sessions: i64, game: Game) -> Self {
+        let game = Arc::new(game);
         let sessions = sessions();
         let config = UdpDriverConfig {
             max_sessions,
@@ -266,6 +273,50 @@ async fn a_client_enters_and_every_scalar_comes_back_as_it_was_sent() {
     assert_eq!(client.hello(Hello { secret }).unwrap().greeting, format!("welcome {ADA}"));
     assert_eq!(client.measure(measures()).unwrap(), measures());
     assert_eq!(client.leave(Nothing {}).unwrap(), Nothing {});
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_answers_after_six_hundred_slow_requests_at_once() {
+    let pause = Duration::from_millis(5);
+    let server = Server::start_with(64, Game { pause, ..Game::default() }).await;
+    let peer = server.peer().await;
+
+    peer.enter(ADA).await;
+
+    for _ in 0..600 {
+        peer.send(&measure_with(1)).await;
+    }
+
+    let last = async {
+        loop {
+            peer.send(&measure_with(2)).await;
+
+            while let Ok(answer) = tokio::time::timeout(Duration::from_secs(1), peer.receive()).await {
+                if answer == measure_with(2) {
+                    return;
+                }
+            }
+        }
+    };
+
+    tokio::time::timeout(PATIENCE, last).await.expect("an answer to the last request");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_method_that_waits_does_not_stop_the_other_work_of_the_program() {
+    let pause = Duration::from_secs(4);
+    let server = Server::start_with(64, Game { pause, ..Game::default() }).await;
+    let peer = server.peer().await;
+
+    peer.enter(ADA).await;
+    peer.send(&measure_with(1)).await;
+    std::thread::sleep(Duration::from_millis(500));
+
+    let asked = Instant::now();
+    tokio::spawn(tokio::time::sleep(Duration::from_millis(1))).await.unwrap();
+
+    assert!(asked.elapsed() < Duration::from_secs(1), "{:?}", asked.elapsed());
+    assert_eq!(peer.receive().await, measure_with(1));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -459,6 +510,6 @@ async fn an_address_that_cannot_be_read_is_never_shown() {
 
     assert_eq!(
         driver.bind().await.unwrap_err().to_string(),
-        "binding the udp driver to an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080"
+        "binding the udp driver to an address that is not shown because it may contain a secret, expected an IP address with a port like 127.0.0.1:8080"
     );
 }

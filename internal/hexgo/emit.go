@@ -26,6 +26,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
@@ -71,6 +72,7 @@ type writer struct {
 	functions portkinds.CommandPorts
 	ports     []cellmanifest.Port
 	adapters  []cellmanifest.Adapter
+	drivers   []cellmanifest.Driver
 	built     map[string]builtAdapter
 	files     []File
 	missing   []string
@@ -97,6 +99,10 @@ func generate(opts Options) ([]File, error) {
 	wiring, err := hexrust.ParseWiring(opts.Wiring)
 	if err != nil {
 		return nil, err
+	}
+
+	if wiring.InjectErrors != nil {
+		return nil, refusal.In(refusal.Wiring, fmt.Errorf("injectErrors is not supported in Go programs yet, remove the key"), "injectErrors")
 	}
 
 	spec, err := controllers.Go.Read(opts.SrcDir)
@@ -141,7 +147,7 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 		return err
 	}
 
-	tool, err := toolOf(opts.SrcDir)
+	tool, err := w.readCells(opts.Cells)
 	if err != nil {
 		return err
 	}
@@ -150,7 +156,7 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 
 	addToolPorts := func() error { return w.addToolPorts(opts.Version) }
 
-	for _, step := range []func() error{w.addTexts, w.addTypes, w.addConcretePorts, addToolPorts, w.addFunctions, w.addControllers} {
+	for _, step := range []func() error{w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addLogin, w.addConcretePorts, addToolPorts, w.addFunctions, w.addControllers, w.addHealthChecks} {
 		if err := step(); err != nil {
 			return err
 		}
@@ -162,7 +168,7 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 
 	program, err := hexrust.PlanProgram(hexrust.ProgramInput{
 		Service: opts.Service, Version: opts.Version, Description: opts.Description,
-		Spec: w.spec, Functions: functions, Wiring: wiring, Tool: tool, Ports: w.ports, Adapters: w.adapters,
+		Spec: w.spec, Functions: functions, Wiring: wiring, Tool: tool, Ports: w.ports, Adapters: w.adapters, Drivers: w.drivers,
 	})
 	if err != nil {
 		return err
@@ -174,20 +180,11 @@ func (w *writer) addCommands(opts Options, wiring hexrust.Wiring) error {
 }
 
 func refuseBlocksWithoutGoCode(spec controllers.Spec) error {
-	switch {
-	case len(spec.Stores) > 0:
-		return refusal.At(fmt.Errorf("stores: hexagonal-go writes no store, declare a port of the kind %s", controllers.ConcreteKind), "stores")
-	case spec.Login != nil:
-		return refusal.At(fmt.Errorf("login: hexagonal-go writes no login, because no generator writes a server in Go"), "login")
+	if spec.Login != nil && slices.Contains(spec.Login.Adapters, crateports.ClientAdapterKind) {
+		return refusal.At(fmt.Errorf("login: the adapter client is not supported in Go programs yet, use secret"), "login", "adapters")
 	}
 
 	for _, c := range spec.Controllers {
-		for _, m := range c.Methods {
-			if m.Stream != "" {
-				return refusal.At(fmt.Errorf("controller %q: method %q: stream has no Go code, because no generator writes a server in Go", c.Name, m.Name), "controllers", c.Name, "methods", m.Name, "stream")
-			}
-		}
-
 		if clients := spec.PortsOfClients(c); len(clients) > 0 {
 			return refusal.At(fmt.Errorf("controller %q: port %s is not declared, give the entry a kind", c.Name, clients[0]), "controllers", c.Name, "ports")
 		}
@@ -237,6 +234,70 @@ func Texts() (File, error) {
 	}
 
 	return w.files[0], nil
+}
+
+func (w *writer) addKindPorts() error {
+	for _, declared := range w.spec.KindPorts {
+		if err := w.addKindPort(declared); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (w *writer) addKindPort(declared portkinds.Port) error {
+	if err := declared.CheckLibraries(w.srcDir); err != nil {
+		return err
+	}
+
+	place := portkinds.GoPlace{
+		Header: header, Package: adapterPackage(declared.Name), Types: w.packageOf(w.typesPlace()), JSONValues: w.packageOf(jsonValuesPlace),
+	}
+
+	files, err := declared.GoFiles(place)
+	if err != nil {
+		return err
+	}
+
+	if slices.ContainsFunc(files, func(f portkinds.File) bool { return strings.Contains(f.Content, place.JSONValues) }) {
+		if err := w.addJSONValues(); err != nil {
+			return err
+		}
+	}
+
+	for _, file := range files {
+		if err := w.add(path.Join(adapterPlace(declared.Name), file.Origin), []byte(file.Content)); err != nil {
+			return err
+		}
+	}
+
+	w.ports = append(w.ports, cellmanifest.Port{Trait: declared.Name, Module: "port"})
+
+	for _, adapter := range declared.GoAdapters() {
+		w.provide(adapterPackage(declared.Name), adapter)
+	}
+
+	return nil
+}
+
+func (w *writer) addLogin() error {
+	if w.spec.Login == nil {
+		return nil
+	}
+
+	verifier, err := crateports.TicketVerifier(portkinds.Go, w.spec.Login.Adapters)
+	if err != nil {
+		return fmt.Errorf("login: %w", err)
+	}
+
+	if err := w.addKindPort(verifier); err != nil {
+		return fmt.Errorf("login: %w", err)
+	}
+
+	return w.render(path.Join(controllerPlace(controllers.Authentication), filePrefix+"controller.go"), "authentication.go.tmpl", map[string]string{
+		"Header": header, "Types": w.packageOf(w.typesPlace()), "Subject": w.typesPackage(), "Verifier": w.packageOf(adapterPlace(crateports.TicketVerifierPort)),
+	})
 }
 
 func (w *writer) addFunctions() error {

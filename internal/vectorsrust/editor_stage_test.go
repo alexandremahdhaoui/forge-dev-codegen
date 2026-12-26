@@ -149,7 +149,8 @@ func TestAWrongStepOfTheEditorFailsItsCaseWithTheReason(t *testing.T) {
 	}
 
 	programtest.Write(t, d.crate, "e2e/"+file.Path, file.Content)
-	d.replace(t, "src/controller/menu_controller.rs", "        Ok(Target {", "        self.list_guests()?;\n\n        Ok(Target {")
+	d.replace(t, "src/controller/menu_controller.rs", "fn source_of_copy(&self, _:", "fn source_of_copy(&self, ports:")
+	d.replace(t, "src/controller/menu_controller.rs", "        Ok(Target {", "        self.list_guests(ports)?;\n\n        Ok(Target {")
 	d.replace(t, "src/controller/menu_controller.rs", "        let prices = [", `        if input.text.contains("caviar") {
             std::thread::sleep(std::time::Duration::from_secs(3));
         }
@@ -174,7 +175,7 @@ func TestAWrongStepOfTheEditorFailsItsCaseWithTheReason(t *testing.T) {
 		"ok      an_action_that_shows_a_message\n",
 		"ok      a_week_knows_the_dishes\n",
 		"FAILED  a_check_of_three_seconds_finds_a_mistake\n  step 4 of editor, save in menuDir/menu.yaml: the findings of menuDir/menu.yaml are:\n    3:3-9 price: caviar has no price\n  the case expects: []\n",
-		"FAILED  another_finding\n  step 3 of editor, change in menuDir/menu.yaml: the findings of menuDir/menu.yaml are:\n    3:5-11 unknown-key: the key \"minuts\" is unknown",
+		"FAILED  another_finding\n  step 3 of editor, change in menuDir/menu.yaml: the findings of menuDir/menu.yaml are:\n    3:5-11 unknown-key: unknown key \"minuts\", did you mean \"minutes\"?\n",
 		"FAILED  a_finding_that_never_arrives\n  step 3 of editor, save in menuDir/menu.yaml: the findings of menuDir/menu.yaml are: []\n  the case expects:\n    1:1-7 price: soup has no price\n",
 		"FAILED  a_finding_in_another_file\n  step 3 of editor, change in menuDir/menu.yaml: the server sends new findings of menuDir/weeks/one.yaml, and the step does not list them:\n    1:9-13 ",
 		"FAILED  a_file_that_the_server_handles\n  step 1 of editor, open in menuDir/menu.yaml: the server sends new findings of menuDir/menu.yaml, and the step does not list them: []\n",
@@ -198,7 +199,7 @@ func TestAWrongStepOfTheEditorFailsItsCaseWithTheReason(t *testing.T) {
 func TestACaseWithAnEditorNeedsTheCrateForItsMessages(t *testing.T) {
 	d := copyOfTheDemo(t, "lsp-rust")
 	programtest.Write(t, d.crate, "e2e/cases.yaml", wrongSteps)
-	d.replace(t, "Cargo.toml", "serde_json = \"1\"\n", "")
+	d.replace(t, "Cargo.toml", "serde_json = { version = \"1\", features = [\"float_roundtrip\"] }\n", "")
 
 	_, err := vectorsrust.GenerateCases([]byte(wrongSteps), vectorsrust.Options{SrcDir: filepath.Join(d.crate, "e2e")})
 	if want := "a case with the key editor needs the crates serde_json"; err == nil || !strings.Contains(err.Error(), want) {

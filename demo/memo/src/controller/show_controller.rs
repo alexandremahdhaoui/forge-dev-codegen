@@ -12,23 +12,24 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::controller::{ControllerError, ShowController, ShowControllerImpl};
+use crate::controller::{ControllerError, ShowControllerImpl, ShowMethods, ShowReadOnlyPorts};
 use crate::types::memo::Memo;
 use crate::types::run::ReadFile;
 use crate::types::title::Title;
 
-impl ShowController for ShowControllerImpl {
-    fn find(&self, input: Title) -> Result<Memo, ControllerError> {
+impl ShowMethods for ShowControllerImpl {
+    fn find(&self, ports: &ShowReadOnlyPorts, input: Title) -> Result<Memo, ControllerError> {
         let path = format!("{}.txt", input.title);
 
-        if let Some(file) = self.reads.read_file_in_memo_dir(ReadFile { path })? {
+        if let Some(file) = ports.reads.read_file_in_memo_dir(ReadFile { path })? {
             return Ok(Memo {
                 id: input.title,
                 text: String::from_utf8_lossy(&file.content).into_owned(),
             });
         }
 
-        self.memo_store
+        ports
+            .memo_store
             .get(&input.title)?
             .ok_or_else(|| ControllerError::memo_is_unknown(&input.title))
     }
@@ -36,11 +37,9 @@ impl ShowController for ShowControllerImpl {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::*;
-    use crate::controller::ShowControllerPorts;
     use crate::port::memo_store::MockMemoStore;
+    use crate::port::memo_store_read_only::MemoStoreReadOnly;
     use crate::port::show_reads::MockShowReads;
     use crate::types::run::FileContent;
 
@@ -56,14 +55,15 @@ mod tests {
                     content: b"from the directory".to_vec(),
                 }))
             });
-        let controller = ShowControllerImpl::new(ShowControllerPorts {
-            reads: Arc::new(reads),
-            memo_store: Arc::new(MockMemoStore::new()),
-        });
+        let memo_store = MockMemoStore::new();
+        let ports = ShowReadOnlyPorts {
+            reads: &reads,
+            memo_store: MemoStoreReadOnly::new(&memo_store),
+        };
         let input = Title {
             title: "today".to_string(),
         };
 
-        assert_eq!(controller.find(input).unwrap().text, "from the directory");
+        assert_eq!(ShowControllerImpl.find(&ports, input).unwrap().text, "from the directory");
     }
 }

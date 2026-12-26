@@ -17,6 +17,7 @@ package configgen_test
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -192,12 +193,12 @@ var secretRunsOfEveryLanguage = []secretRun{
 	{
 		name: "a value glued to the name of its flag",
 		args: []string{"--api-key" + secretText},
-		want: "checking flags: the name of an unknown flag is hidden, the flags are --api-key, ",
+		want: "unknown flag, expected --api-key, ",
 	},
 	{
 		name: "a secret in the place of a flag",
 		args: []string{"--api-key=" + secretText, "--" + secretText},
-		want: "checking flags: the name of an unknown flag is hidden, the flags are --api-key, ",
+		want: "unknown flag, expected --api-key, ",
 	},
 	{
 		name: "a secret with seven characters",
@@ -237,11 +238,11 @@ func TestNoLoaderPrintsASecret(t *testing.T) {
 	runs := append([]secretRun{
 		{name: "a debug print", args: append(key, "--token="+secretText), want: `"token":"hidden"`},
 		{name: "a secret from the file", file: "apiKey: " + secretText + "\ntoken: " + secretText + "\n", want: `"token":"hidden"`},
-		{name: "a second entry for a secret", args: key, file: "apiKey: " + secretText + "\napiKey: " + secretText + "\n", want: "line 2 column 1: the text is hidden"},
-		{name: "a second name in a map", args: key, file: "names:\n  " + secretText + ": a\n  " + secretText + ": b\n", want: "line 3 column 3: the text is hidden"},
+		{name: "a second entry for a secret", args: key, file: "apiKey: " + secretText + "\napiKey: " + secretText + "\n", want: "line 2 column 1: the text is not shown"},
+		{name: "a second name in a map", args: key, file: "names:\n  " + secretText + ": a\n  " + secretText + ": b\n", want: "line 3 column 3: the text is not shown"},
 		{name: "a second name in the flags of a map", args: append(key, "--names="+secretText+"=a", "--names="+secretText+"=b"), want: "parsing names hidden as map"},
-		{name: "an alias with the name of a secret", args: key, file: "greeting: *" + secretText + "\n", want: "the text is hidden, because the file can hold apiKey, token"},
-		{name: "a tag with the name of a secret", args: key, file: "size: !!int " + secretText + "\n", want: "the text is hidden"},
+		{name: "an alias with the name of a secret", args: key, file: "greeting: *" + secretText + "\n", want: "the text is not shown because the file may contain apiKey, token"},
+		{name: "a tag with the name of a secret", args: key, file: "size: !!int " + secretText + "\n", want: "the text is not shown"},
 		{name: "a file that is not UTF-8", args: key, file: "greeting: " + secretText + "\xff\n", want: "reading config file {homeDir}/config.yaml: "},
 		{name: "a secret in the variable of a choice", args: key, env: []string{"DEMO_PACE=" + secretText}, want: "reading pace from DEMO_PACE: parsing pace hidden: the values are calm, loud"},
 		{name: "a secret in the place of a map", args: append(key, "--names="+secretText), want: "parsing names hidden as map"},
@@ -251,11 +252,11 @@ func TestNoLoaderPrintsASecret(t *testing.T) {
 		{name: "a secret in the entry of a boolean", args: key, file: "quiet: " + secretText + "\n", want: `entry "quiet": parsing quiet hidden as bool`},
 		{name: "a secret in the entry of a duration", args: key, file: "pause: " + secretText + "\n", want: `entry "pause": parsing pause hidden as duration`},
 		{name: "an empty list entry", args: key, env: []string{"DEMO_WORDS=" + secretText + ",,b"}, want: "parsing words hidden as list"},
-		{name: "a text where a list belongs", args: key, file: "greeting: a\nwords: " + secretText + "\n", want: "line 2 column 8: the text is hidden, because the file can hold apiKey, token"},
-		{name: "a missing space after the colon", file: "apiKey:" + secretText + "\n", want: "line 1 column 1: the text is hidden"},
-		{name: "a quote that never ends", file: "apiKey: \"" + secretText + "\n", want: "the text is hidden"},
-		{name: "an unknown entry", args: key, file: "greeting: a\napiKye: " + secretText + "\n", want: "line 2 column 1: the name of an unknown entry is hidden, because the file can hold apiKey, token: the entries are apiKey, greeting, names, pace, pause, quiet, size, token, words"},
-		{name: "an unknown entry with the name of a secret", args: key, file: secretText + ": a\n", want: "line 1 column 1: the name of an unknown entry is hidden"},
+		{name: "a text where a list belongs", args: key, file: "greeting: a\nwords: " + secretText + "\n", want: "line 2 column 8: the text is not shown because the file may contain apiKey, token"},
+		{name: "a missing space after the colon", file: "apiKey:" + secretText + "\n", want: "line 1 column 1: the text is not shown"},
+		{name: "a quote that never ends", file: "apiKey: \"" + secretText + "\n", want: "the text is not shown"},
+		{name: "an unknown entry", args: key, file: "greeting: a\napiKye: " + secretText + "\n", want: "line 2 column 1: unknown entry, expected apiKey, greeting, names, pace, pause, quiet, size, token, words. The entry is not shown because the file may contain apiKey, token"},
+		{name: "an unknown entry with the name of a secret", args: key, file: secretText + ": a\n", want: "line 1 column 1: unknown entry, expected apiKey, "},
 		{name: "a secret in the flag of the config file", args: append(key, "--config-file="+secretText), want: "reading config file from --config-file: "},
 		{name: "a secret in the variable of the config file", args: key, env: []string{"DEMO_CONFIG_FILE=" + secretText}, want: "reading config file from DEMO_CONFIG_FILE: "},
 		{name: "a wrong file at the default path", args: key, file: "size: a\n", want: `reading config file {homeDir}/config.yaml: entry "size"`},
@@ -266,6 +267,51 @@ func TestNoLoaderPrintsASecret(t *testing.T) {
 			t.Run(run.name+" in "+language, func(t *testing.T) { run.check(t, command...) })
 		}
 	}
+}
+
+func TestNoLoaderPrintsTheLoginOfAnAddress(t *testing.T) {
+	t.Parallel()
+
+	const (
+		settings = "configFile:\n  type: string\n  format: config-file\n  default: \"{homeDir}/config.yaml\"\n" +
+			"homeDir:\n  type: string\n  x-env: DEMO_HOME\nsize:\n  type: integer\n  default: 1\nrepositories:" + listOfRepositories + "\n  default: []\n"
+		address = "https://user:" + secretText + "@evil.com/x"
+		inFile  = "reading config file "
+	)
+
+	spec := specOf(settings) + "      required:\n        - homeDir\n"
+	loaders := otherLoaders(t, spec, plainMains)
+	loaders[configgen.LangRust] = []string{buildCrate(t, demoManifest, emptyMain, emitted(t, configgen.LangRust, spec))}
+
+	for language, command := range loaders {
+		quote := `"`
+		if language == configgen.LangPython {
+			quote = `'`
+		}
+
+		for _, run := range []secretRun{
+			{name: "a mistake beside the address", file: "repositories:\n  - namespace: a\n    address: " + address + "\n    adress: b\n", want: "line 4 column 5: "},
+			{name: "an address in the place of the list", file: "repositories: " + address + "\n", want: inFile},
+			{name: "an address in the place of an entry", file: "repositories:\n  - " + address + "\n", want: inFile},
+			{name: "an address in the place of a name", file: address + ": a\n", want: "https://***@evil.com/x"},
+			{name: "an address in the place of a name in an entry", file: "repositories:\n  - namespace: a\n    " + address + ": b\n", want: "https://***@evil.com/x"},
+			{name: "an address in the place of a number", args: []string{"--size=" + address}, want: "https://***@evil.com/x"},
+			{name: "an address in the place of a flag", args: []string{"--" + address, "a"}, want: "https://***@evil.com/x"},
+			{name: "a token in the query", args: []string{"--size=https://evil.com/x?token=" + secretText}, want: "https://evil.com/x?***" + quote},
+			{name: "a token in the fragment", args: []string{"--size=https://evil.com/x#" + secretText}, want: "https://evil.com/x?***" + quote},
+			{name: "a password with a quote", args: []string{"--size=https://user:a'b" + secretText + "@evil.com/x"}, want: "https://***@evil.com/x"},
+			{name: "an address without a login", args: []string{"--size=https://evil.com/x"}, want: quote + "https://evil.com/x" + quote},
+		} {
+			t.Run(run.name+" in "+language, func(t *testing.T) { run.check(t, command...) })
+		}
+	}
+
+	t.Run("the traceback of an error in python", func(t *testing.T) {
+		python, main := loaders[configgen.LangPython][0], loaders[configgen.LangPython][1]
+		program := "import sys; sys.path.insert(0, " + configgen.Quote(filepath.Dir(main)) + "); from config import DemoConfig; DemoConfig.load(sys.argv[1:])"
+
+		secretRun{args: []string{"--size=" + address}, want: "ConfigError: parsing size 'https://***@evil.com/x' as int"}.check(t, python, "-c", program)
+	})
 }
 
 func TestALoaderWithoutASecretDerivesItsDebugOutput(t *testing.T) {

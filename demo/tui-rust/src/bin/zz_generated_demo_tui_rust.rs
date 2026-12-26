@@ -26,7 +26,7 @@ use anyhow::{bail, Context};
 
 use demo_tui_rust::config::DemoTuiRustConfig;
 use demo_tui_rust::adapter::board_reads_system::BoardReadsSystem;
-use demo_tui_rust::controller::{BoardController, BoardControllerImpl, BoardControllerPorts};
+use demo_tui_rust::controller::{BoardController, BoardControllerWithPorts, BoardControllerPorts};
 use demo_tui_rust::types::board_ports::BoardSettings;
 
 #[tokio::main]
@@ -118,7 +118,7 @@ async fn run() -> anyhow::Result<()> {
     for (at, word) in std::env::args_os().enumerate().skip(1) {
         match word.into_string() {
             Ok(word) => args.push(word),
-            Err(_) => return Err(anyhow::anyhow!("reading the argument {at}: it is not UTF-8 text")),
+            Err(_) => return Err(anyhow::anyhow!("the argument {at} is not valid UTF-8")),
         }
     }
 
@@ -128,7 +128,7 @@ async fn run() -> anyhow::Result<()> {
         board_dir: directory("boardDir", &config.board_dir)?,
     };
     let board_controller: Arc<dyn BoardController + Send + Sync> =
-        Arc::new(BoardControllerImpl::new(BoardControllerPorts {
+        Arc::new(BoardControllerWithPorts::new(BoardControllerPorts {
             reads: Arc::new(BoardReadsSystem::new(board_settings)),
         }));
 

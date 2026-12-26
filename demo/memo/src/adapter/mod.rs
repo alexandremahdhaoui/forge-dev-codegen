@@ -24,6 +24,7 @@ pub mod zz_generated_injection;
 pub mod zz_generated_memo_memory;
 pub mod zz_generated_memo_sqlite;
 pub mod zz_generated_memo_store_injected;
+pub mod zz_generated_memory;
 pub mod zz_generated_read_file;
 pub mod zz_generated_run_files;
 pub mod zz_generated_run_journal;
@@ -31,6 +32,7 @@ pub mod zz_generated_run_names;
 pub mod zz_generated_run_programs;
 pub mod zz_generated_run_system;
 pub mod zz_generated_show_reads_system;
+pub mod zz_generated_sqlite;
 pub mod zz_generated_write_file;
 pub mod zz_generated_write_reads_system;
 
@@ -41,6 +43,8 @@ pub use zz_generated_memo_memory as memo_memory;
 pub use zz_generated_memo_sqlite as memo_sqlite;
 
 pub use zz_generated_memo_store_injected as memo_store_injected;
+
+pub use zz_generated_memory as memory;
 
 pub use zz_generated_read_file as read_file;
 
@@ -55,6 +59,8 @@ pub use zz_generated_run_programs as run_programs;
 pub use zz_generated_run_system as run_system;
 
 pub use zz_generated_show_reads_system as show_reads_system;
+
+pub use zz_generated_sqlite as sqlite;
 
 pub use zz_generated_write_file as write_file;
 

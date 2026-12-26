@@ -57,8 +57,8 @@ const (
 	titleFriday    = "    - --title=friday\n"
 	printsTheBank  = "    stdout: \"call the bank\\n\"\n"
 	refuses        = "    exit: 1\n"
-	unknownTitle   = refuses + "    stderr: \"memo: running show: no memo has the title \\\"friday\\\"\\n\"\n"
-	quotedTitle    = refuses + "    stderr: \"memo: running show: no memo has the title \\\"it's \\\"new\\\"\\\\u{1b}[31m\\\"\\n\"\n"
+	unknownTitle   = refuses + "    stderr: \"memo: no memo has the title \\\"friday\\\"\\n\"\n"
+	quotedTitle    = refuses + "    stderr: \"memo: no memo has the title \\\"it's \\\"new\\\"\\\\u{1b}[31m\\\"\\n\"\n"
 	noText         = refuses + "    stderr: \"memo: Nothing changed: the memo \\\"today\\\" has no text\\n\"\n"
 	refusesNoText  = "write_refuses_a_memo_without_a_text:\n  run:\n    - write\n    - --api-token=blue-key\n    - --text=\n  expect:\n" + noText
 	configOfFriday = "    homeDir/.config/memo/config.yaml: \"memoStore: memo_memory\\ntitle: friday\\n\"\n"
@@ -194,6 +194,14 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 				{program, typeTitle, typeTitle + "    short: boolean\n"},
 			},
 			commands + ":22:3", "no case proves the parameter short of the command show\n",
+		},
+		"a list of objects that only the config file can set": {
+			[]edit{
+				{commands, parameterTitle, "  rooms:\n    type: array\n    default: []\n    items:\n      type: object\n      required:\n        - door\n      properties:\n        door:\n          type: string\n    description: Rooms\n" + parameterTitle},
+				{commands, argumentTitle, argumentTitle + "    parameters:\n      - rooms\n"},
+				{program, typeTitle, "  Place:\n    door: string\n" + typeTitle + "    rooms:\n      list: Place\n"},
+			},
+			commands + ":22:3", "no case proves the parameter rooms of the command show\n",
 		},
 		"a duration that is the default in other words": {
 			[]edit{

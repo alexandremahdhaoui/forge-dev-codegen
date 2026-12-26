@@ -50,12 +50,12 @@ impl DishesDriver {
         let answer = self
             .controller
             .list_dishes()
-            .map_err(|error| self.screen.error(Some("running dishes"), &error))?;
+            .map_err(|error| self.screen.error(None, &error))?;
 
         let text = self
             .formatting
             .formatted(self.screen.without_secrets(answer.into()), format)
-            .map_err(|error| self.screen.error(Some("running dishes"), &error))?;
+            .map_err(|error| self.screen.error(None, &error))?;
 
         self.screen.print_formatted(&text)?;
 
@@ -83,7 +83,7 @@ impl GuestsDriver {
         let answer = self
             .controller
             .list_guests()
-            .map_err(|error| self.screen.error(Some("running guests"), &error))?;
+            .map_err(|error| self.screen.error(None, &error))?;
 
         let mut lines = String::new();
 
@@ -120,12 +120,12 @@ impl MenusDriver {
         let answer = self
             .controller
             .list_menus()
-            .map_err(|error| self.screen.error(Some("running menus"), &error))?;
+            .map_err(|error| self.screen.error(None, &error))?;
 
         let text = self
             .formatting
             .formatted(self.screen.without_secrets(answer.into()), format)
-            .map_err(|error| self.screen.error(Some("running menus"), &error))?;
+            .map_err(|error| self.screen.error(None, &error))?;
 
         self.screen.print_formatted(&text)?;
 

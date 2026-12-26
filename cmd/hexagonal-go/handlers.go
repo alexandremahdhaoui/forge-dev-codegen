@@ -64,7 +64,7 @@ func generate(input GenerateInput) (*GenerateOutput, error) {
 		out = append(out, GeneratedFile{Path: f.Path, Content: f.Content})
 	}
 
-	reads, err := cellreads.OfGoRoot(input.SrcDir)
+	reads, err := cellreads.OfGoRoot(input.SrcDir, cells)
 	if err != nil {
 		return nil, fmt.Errorf("emitting the root of %q: %w", input.Name, err)
 	}

@@ -141,12 +141,12 @@ func TestTheRustLoaderResolvesAChoiceBeforeTheKeyThatWaitsOnIt(t *testing.T) {
 	}
 }
 
-func TestTheRustLoaderShowsTheLinesOfAWrongFileOnlyWhileNoKeyIsSecret(t *testing.T) {
+func TestTheRustLoaderNeverPrintsTheLinesAroundAMistake(t *testing.T) {
 	const spec = "file:\n  type: string\n  format: config-file\ntoken:\n  type: string"
 
-	for shown, text := range map[string]string{"true": spec, "false": spec + "\n  x-secret: true"} {
-		if body := emitted(t, configgen.LangRust, specOf(text)); !strings.Contains(body, "with_snippet: "+shown+" ") {
-			t.Errorf("the output misses with_snippet: %s\n%s", shown, body)
+	for _, text := range []string{spec, spec + "\n  x-secret: true"} {
+		if body := emitted(t, configgen.LangRust, specOf(text)); !strings.Contains(body, "with_snippet: false ") {
+			t.Errorf("the output misses with_snippet: false\n%s", body)
 		}
 	}
 }

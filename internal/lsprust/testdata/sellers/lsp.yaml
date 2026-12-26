@@ -1,0 +1,7 @@
+documents:
+  menu:
+    files:
+      - menu.yaml
+    schema: Menu
+    calls:
+      lint: Menu.offers

@@ -78,6 +78,8 @@ var tsFuncs = template.FuncMap{
 			return "readonly string[]"
 		case TypeMap:
 			return "Readonly<Record<string, string>>"
+		case TypeRecords:
+			return "readonly Readonly<Record<" + quoted(k.Fields, " | ") + ", string>>[]"
 		case TypeInt, TypeDuration:
 			return "number"
 		case TypeBool:
@@ -122,7 +124,14 @@ import { readFileSync } from "node:fs";
 import { type Document, isAlias, isMap, isScalar, isSeq, LineCounter, type Node, parseDocument } from "yaml";
 {{- end}}
 
-export class ConfigError extends Error {}
+const LOGIN = /:\/\/[^ \t\r\n]*@/g;
+const QUERY = /(:\/\/[^ \t\r\n?#]*)[?#][^ \t\r\n"'\x60]*/g;
+
+export class ConfigError extends Error {
+  constructor(text: string) {
+    super(text.replace(LOGIN, "://***@").replace(QUERY, "$1?***"));
+  }
+}
 export class MissingRequiredError extends ConfigError {}
 export class UnknownFlagError extends ConfigError {}
 
@@ -178,7 +187,7 @@ function parseFlags(args: readonly string[], known: Record<string, boolean>): Re
     if (!Object.hasOwn(known, name)) {
 {{- if .Secrets}}
       const flags = Object.keys(known).map((flag) => ` + "`--${flag}`" + `).sort().join(", ");
-      throw new UnknownFlagError(` + "`checking flags: the name of an unknown flag is hidden, the flags are ${flags}`" + `);
+      throw new UnknownFlagError(` + "`unknown flag, expected ${flags}. The flag is not shown because it may contain a secret`" + `);
 {{- else}}
       throw new UnknownFlagError(` + "`checking flag ${JSON.stringify(name)}`" + `);
 {{- end}}
@@ -287,7 +296,9 @@ export function load{{pascal .Name}}Config(args: readonly string[]): {{pascal .N
   });
 
 {{range .Resolved}}
-{{- if .Repeats}}
+{{- if .HoldsRecords}}
+  let raw{{pascal .Name}} = file.{{camel .Name}}Entries;
+{{- else if .Repeats}}
 {{- if eq .Type "list"}}
   let raw{{pascal .Name}} = readEntries({{quote .Name}}, {{quote .Flag}}, {{quote .Env}}, flags);
 {{- else}}
@@ -331,7 +342,7 @@ export function load{{pascal .Name}}Config(args: readonly string[]): {{pascal .N
       throw new MissingRequiredError({{quote (printf "resolving %s: set it with %s" .Waits (sources .))}});
     }
 {{- end}}
-    raw{{pascal .Name}} = {{default .}};
+    raw{{pascal .Name}} = {{if .HoldsRecords}}[]{{else}}{{default .}}{{end}};
 {{- end}}
   }
 {{- if eq .Type "enum"}}
@@ -414,6 +425,9 @@ type ConfigFile = {
   readonly texts: Map<string, string>;
   readonly lists: Map<string, string[]>;
   readonly maps: Map<string, Record<string, string>>;
+{{- range .InFile}}{{if .HoldsRecords}}
+  {{camel .Name}}Entries?: Record<{{quoted .Fields " | "}}, string>[];
+{{- end}}{{end}}
 };
 
 function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: string{{end}}): ConfigFile {
@@ -436,7 +450,7 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(body);
   } catch {
-    throw new ConfigError(` + "`${prefix}the file is not UTF-8 text`" + `);
+    throw new ConfigError(` + "`${prefix}the file is not valid UTF-8`" + `);
   }
 
   const lines = new LineCounter();
@@ -450,7 +464,7 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
 
   const at = (offset: number, cause: string): ConfigError =>
 {{- if .Secrets}}
-    new ConfigError(prefix + where(offset) + {{quote (printf "the text is hidden, because the file can hold %s" (names .Secrets))}});
+    new ConfigError(prefix + where(offset) + {{quote (printf "the text is not shown because the file may contain %s" (names .Secrets))}});
 {{- else}}
     new ConfigError(prefix + where(offset) + cause);
 {{- end}}
@@ -483,6 +497,18 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
 
     return value;
   };
+{{- $strings := false}}{{range .InFile}}{{if .HoldsStrings}}{{$strings = true}}{{end}}{{end}}
+{{- if $strings}}
+
+  const stringOf = (node: Node): string => {
+    const [held, value] = [heldBy(node), textOf(node)];
+    if (isScalar(held) && held.type === "PLAIN" && held.tag === undefined && /^(` + numberOrBoolean + `)$/.test(value)) {
+      throw at(offsetOf(node), ` + "`expected a string but found ${value}, add quotes: \"${value}\"`" + `);
+    }
+
+    return value;
+  };
+{{- end}}
 
   const entriesOf = (node: Node): Map<string, [Node, Node]> => {
     const held = heldBy(node);
@@ -508,7 +534,32 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
     const held = heldBy(node);
     if (!isSeq<Node>(held)) throw at(offsetOf(node), "a list belongs here");
 
-    return held.items.map(textOf);
+    return held.items.map(stringOf);
+  };
+{{- end}}
+{{- if .Records}}
+
+  const recordsOf = <T extends string>(node: Node, fields: readonly T[]): Record<T, string>[] => {
+    const held = heldBy(node);
+    if (!isSeq<Node>(held)) throw at(offsetOf(node), "a list belongs here");
+
+    return held.items.map((entry) => {
+      const found = entriesOf(entry);
+      for (const [name, [key]] of found) {
+        if (!fields.some((field) => field === name)) {
+          throw at(offsetOf(key), ` + "`unknown entry ${JSON.stringify(name)}, the entries are ${fields.join(\", \")}`" + `);
+        }
+      }
+
+      const pairs = fields.map((field) => {
+        const pair = found.get(field);
+        if (pair === undefined) throw at(offsetOf(entry), ` + "`the entry ${JSON.stringify(field)} is missing`" + `);
+
+        return [field, stringOf(pair[1])];
+      });
+
+      return Object.fromEntries(pairs) as Record<T, string>;
+    });
   };
 {{- end}}
 
@@ -523,17 +574,19 @@ function readConfigFile(path: string, named: boolean{{if .Secrets}}, place: stri
 {{- if eq .Type "list"}}
         file.lists.set(name, listOf(value));
 {{- else if eq .Type "map"}}
-        file.maps.set(name, Object.fromEntries([...entriesOf(value)].map(([entry, [, held]]) => [entry, textOf(held)])));
+        file.maps.set(name, Object.fromEntries([...entriesOf(value).values()].map(([entry, held]) => [stringOf(entry), stringOf(held)])));
+{{- else if .HoldsRecords}}
+        file.{{camel .Name}}Entries = recordsOf(value, [{{quoted .Fields ", "}}]);
 {{- else}}
-        file.texts.set(name, textOf(value));
+        file.texts.set(name, {{if .IsString}}string{{else}}text{{end}}Of(value));
 {{- end}}
         break;
 {{- end}}
       default:
 {{- if .Secrets}}
-        throw new ConfigError(prefix + where(offsetOf(key)) + {{quote (printf "the name of an unknown entry is hidden, because the file can hold %s: the entries are %s" (names .Secrets) (names .InFile))}});
+        throw new ConfigError(prefix + where(offsetOf(key)) + {{quote (printf "unknown entry, expected %s. The entry is not shown because the file may contain %s" (names .InFile) (names .Secrets))}});
 {{- else}}
-        throw at(offsetOf(key), ` + "`unknown entry ${JSON.stringify(name)}, the entries are {{names .InFile}}`" + `);
+        throw at(offsetOf(key), ` + "`unknown entry ${JSON.stringify(name)}, expected {{names .InFile}}`" + `);
 {{- end}}
     }
   }

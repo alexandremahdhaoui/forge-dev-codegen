@@ -76,12 +76,12 @@ func TestTwoPortsWithTwoSchemasShareTheTypesThatBothReach(t *testing.T) {
 
 	for file, wanted := range map[string][]string{
 		"port/apply_reads": {
-			"fn read_typed_documents_in_home_dir(&self) -> Result<Vec<TypedDocument<crate::types::menu::Menu>>, Cause>;",
-			"fn read_typed_documents_in_home2_dir(&self) -> Result<Vec<TypedDocument<crate::types::dish::Dish>>, Cause>;",
+			"fn read_typed_documents_in_home_dir(&self, request: ReadTypedDocuments) -> Result<Vec<TypedDocument<crate::types::menu::Menu>>, Cause>;",
+			"fn read_typed_documents_in_home2_dir(&self, request: ReadTypedDocuments) -> Result<Vec<TypedDocument<crate::types::dish::Dish>>, Cause>;",
 		},
 		"adapter/apply_reads_system": {
-			`read_typed_documents::read(&self.settings.home_dir, "Menu")`,
-			`read_typed_documents::read(&self.settings.home2_dir, "Dish")`,
+			`read_typed_documents::read(&self.settings.home_dir, "Menu", &request)`,
+			`read_typed_documents::read(&self.settings.home2_dir, "Dish", &request)`,
 		},
 		"types/dish": {"    pub minutes: Option<i64>,"},
 		"types/menu": {"    pub first: Option<super::dish::Dish>,"},
@@ -121,16 +121,16 @@ func TestADocumentThatTheProgramWouldRefuseAtItsStartIsRefusedByTheGenerator(t *
 	const unused, minutes = "    Unused:\n      type: object\n", "          type: integer\n"
 
 	for name, tc := range map[string]struct{ old, replacement, want string }{
-		"an unknown word in an unused schema":         {"    Mood:\n", unused + "      uniqueItems: true\n    Mood:\n", `line 16, column 7: no reader checks the word "uniqueItems", remove uniqueItems`},
-		"an unused choice of any schema":              {"    Mood:\n", unused + "      anyOf: []\n    Mood:\n", `line 16, column 7: no reader checks the word "anyOf", remove anyOf`},
-		"an unused reference to an unknown schema":    {"    Mood:\n", "    Unused:\n      $ref: \"#/components/schemas/Nope\"\n    Mood:\n", `line 15, column 13: the schema "Nope" is unknown`},
-		"a pattern that only one language reads":      {"      type: string\n", "      type: string\n      pattern: \"(?=a)b\"\n", `line 16, column 16: the pattern "(?=a)b" is refused at character 1`},
-		"a limit that is no number":                   {minutes, minutes + "          minimum: abc\n", "line 9, column 20: the value abc is no number"},
-		"an exclusive limit that is no truth value":   {minutes, minutes + "          exclusiveMinimum: 3\n", "line 9, column 29: the value 3 is no boolean"},
-		"a set of values that is no list":             {"      type: string\n", "      type: string\n      enum: a\n", "line 16, column 13: the value a is no array"},
-		"a length below zero":                         {"      type: string\n", "      type: string\n      minLength: -1\n", "line 16, column 18: the value -1 is no integer"},
-		"a negative length of a property":             {"          $ref: \"#/components/schemas/Dish\"\n", "          type: array\n          maxItems: -2\n          items:\n            type: string\n", "line 14, column 21: the value -2 is no integer"},
-		"a document that names no version of OpenAPI": {"openapi: 3.0.3\n", "", `line 1, column 1: the key "openapi" is missing`},
+		"an unknown word in an unused schema":         {"    Mood:\n", unused + "      uniqueItems: true\n    Mood:\n", `line 16, column 7: unsupported keyword "uniqueItems"`},
+		"an unused choice of any schema":              {"    Mood:\n", unused + "      anyOf: []\n    Mood:\n", `line 16, column 7: unsupported keyword "anyOf"`},
+		"an unused reference to an unknown schema":    {"    Mood:\n", "    Unused:\n      $ref: \"#/components/schemas/Nope\"\n    Mood:\n", `line 15, column 13: unknown schema "Nope", expected Dish, Menu, Mood or Unused`},
+		"a pattern that only one language reads":      {"      type: string\n", "      type: string\n      pattern: \"(?=a)b\"\n", `line 16, column 16: invalid pattern "(?=a)b" at character 1`},
+		"a limit that is no number":                   {minutes, minutes + "          minimum: abc\n", "line 9, column 20: expected a number but found abc"},
+		"an exclusive limit that is no truth value":   {minutes, minutes + "          exclusiveMinimum: 3\n", "line 9, column 29: expected true or false but found 3"},
+		"a set of values that is no list":             {"      type: string\n", "      type: string\n      enum: a\n", "line 16, column 13: expected a list but found a"},
+		"a length below zero":                         {"      type: string\n", "      type: string\n      minLength: -1\n", "line 16, column 18: expected an integer from 0 to 9223372036854775807 but found -1"},
+		"a negative length of a property":             {"          $ref: \"#/components/schemas/Dish\"\n", "          type: array\n          maxItems: -2\n          items:\n            type: string\n", "line 14, column 21: expected an integer from 0 to 9223372036854775807 but found -2"},
+		"a document that names no version of OpenAPI": {"openapi: 3.0.3\n", "", `line 1, column 1: missing required key "openapi"`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			document := strings.Replace(menus, tc.old, tc.replacement, 1)
@@ -154,7 +154,7 @@ func TestAPlainBraceInAPatternIsRefusedAndEveryOtherBraceIsAccepted(t *testing.T
 		document := strings.Replace(menus, "      type: string\n", "      type: string\n      pattern: '"+pattern+"'\n", 1)
 		_, err := portsOfDocuments(t, "Menu").Described([]byte(document))
 
-		want := `the document that openapi.specPath names: line 16, column 16: the pattern "` + pattern + `" is refused at character `
+		want := `the document that openapi.specPath names: line 16, column 16: invalid pattern "` + pattern + `" at character `
 		if isRight && err != nil || !isRight && (err == nil || !strings.HasPrefix(err.Error(), want)) {
 			t.Errorf("the pattern %s gives %v, right: %t", pattern, err, isRight)
 		}
@@ -176,7 +176,7 @@ func TestAToolWithoutTypedDocumentsReadsNoDocument(t *testing.T) {
 }
 
 func TestTheCrateOfTypedDocumentsNamesItsRevision(t *testing.T) {
-	want := `rust-lsp-common = { git = "https://github.com/alexandremahdhaoui/rust-lsp-common", rev = "dac17ae", optional = true }`
+	want := `rust-lsp-common = { git = "https://github.com/alexandremahdhaoui/rust-lsp-common", rev = "db01993", optional = true }`
 	if got := portsOfDocuments(t, "Menu").Crates()[0].Line(); got != want {
 		t.Errorf("the line for Cargo.toml is %s, want %s", got, want)
 	}

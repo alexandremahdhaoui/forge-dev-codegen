@@ -13,6 +13,7 @@ use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use serde_json::{json, Value};
 
 use stores::adapter::google_verifier_jwks::{GoogleVerifierJwks, GoogleVerifierJwksConfig};
+use stores::controller::{ControllerError, ErrorKind};
 use stores::port::google_verifier::{GoogleVerifier, GoogleVerifierError};
 use stores::types::google_identity::GoogleIdentity;
 
@@ -59,6 +60,8 @@ const SHARED_SECRET_BASE64: &str = "YW55b25lLWNhbi1yZWFkLXRoaXM";
 const AUDIENCE: &str = "greeter-client";
 
 const ISSUER: &str = "https://accounts.google.com";
+
+const LONGER_THAN_THE_PAUSE: Duration = Duration::from_secs(6);
 
 struct KeySet {
     body: Value,
@@ -173,6 +176,17 @@ fn verifier(url: String) -> GoogleVerifierJwks {
         audience: AUDIENCE.to_string(),
         url,
     })
+}
+
+fn unavailable(answer: Result<GoogleIdentity, GoogleVerifierError>) {
+    let error = answer.unwrap_err();
+
+    assert!(matches!(error, GoogleVerifierError::Unavailable { .. }), "{error:?}");
+
+    let error = ControllerError::from(error);
+
+    assert_eq!(error.kind(), ErrorKind::Unavailable);
+    assert_eq!(error.to_string(), "the login server is not available, try again");
 }
 
 fn refusal(answer: Result<GoogleIdentity, GoogleVerifierError>) -> String {
@@ -343,24 +357,25 @@ async fn a_known_key_past_its_max_age_fetches_the_key_set_again() {
     let verifier = verifier(url);
 
     verifier.verify(&sign(&claims())).expect("verifying the first token");
-    verifier.verify(&sign(&claims())).expect("verifying within the max age");
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    verifier.verify(&sign(&claims())).expect("verifying past the max age and within the pause");
     assert_eq!(set.fetches(), 1);
 
-    tokio::time::sleep(Duration::from_millis(1100)).await;
+    tokio::time::sleep(LONGER_THAN_THE_PAUSE).await;
 
-    verifier.verify(&sign(&claims())).expect("verifying past the max age");
+    verifier.verify(&sign(&claims())).expect("verifying after the pause");
     assert_eq!(set.fetches(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_key_set_response_with_no_max_age_is_fetched_again_on_the_next_token() {
+async fn a_key_set_response_with_no_max_age_is_fetched_once_for_two_tokens() {
     let (url, set) = serve_with(listed_keys(), "public".to_string()).await;
     let verifier = verifier(url);
 
     verifier.verify(&sign(&claims())).expect("verifying the first token");
     verifier.verify(&sign(&claims())).expect("verifying the next token");
 
-    assert_eq!(set.fetches(), 2);
+    assert_eq!(set.fetches(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -400,16 +415,13 @@ async fn two_unknown_key_ids_while_the_key_set_url_answers_500_cause_one_fetch()
     .await;
     let verifier = verifier(url);
 
-    let first = verifier.verify(&sign_with("rotated-out", &claims()));
-    let second = refusal(verifier.verify(&sign_with("never-published", &claims())));
-
-    assert!(matches!(first, Err(GoogleVerifierError::Call { .. })), "{first:?}");
-    assert_eq!(second, "no published key carries the key id \"never-published\"");
+    unavailable(verifier.verify(&sign_with("rotated-out", &claims())));
+    unavailable(verifier.verify(&sign_with("never-published", &claims())));
     assert_eq!(fetches.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_key_past_its_max_age_is_refused_while_the_key_set_url_answers_500() {
+async fn every_login_is_unavailable_while_the_key_set_url_answers_500_after_the_max_age() {
     let failing = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let answers = failing.clone();
     let url = listen(Router::new().route(
@@ -428,13 +440,14 @@ async fn a_key_past_its_max_age_is_refused_while_the_key_set_url_answers_500() {
 
     verifier.verify(&sign(&claims())).expect("verifying within the max age");
     failing.store(true, Ordering::SeqCst);
-    tokio::time::sleep(Duration::from_millis(1100)).await;
+    tokio::time::sleep(LONGER_THAN_THE_PAUSE).await;
 
-    let first = verifier.verify(&sign(&claims()));
-    let second = refusal(verifier.verify(&sign(&claims())));
+    unavailable(verifier.verify(&sign(&claims())));
+    unavailable(verifier.verify(&sign(&claims())));
+    failing.store(false, Ordering::SeqCst);
+    tokio::time::sleep(LONGER_THAN_THE_PAUSE).await;
 
-    assert!(matches!(first, Err(GoogleVerifierError::Call { .. })), "{first:?}");
-    assert_eq!(second, format!("the key id {KEY_ID:?} names no key the verifier trusts now"));
+    verifier.verify(&sign(&claims())).expect("verifying when the key set url answers again");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -497,25 +510,15 @@ async fn a_symmetric_key_in_the_set_is_refused() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_key_set_that_cannot_be_fetched_is_a_call_failure_and_never_a_refusal() {
+async fn a_key_set_that_cannot_be_fetched_makes_the_login_unavailable_and_never_refuses_it() {
     let url = answer(StatusCode::INTERNAL_SERVER_ERROR, listed_keys().to_string()).await;
 
-    let verdict = verifier(url).verify(&sign(&claims()));
-
-    assert!(
-        matches!(verdict, Err(GoogleVerifierError::Call { .. })),
-        "{verdict:?}"
-    );
+    unavailable(verifier(url).verify(&sign(&claims())));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_key_set_response_whose_body_is_not_json_is_a_call_failure_and_never_a_refusal() {
+async fn a_key_set_response_whose_body_is_not_json_makes_the_login_unavailable_and_never_refuses_it() {
     let url = answer(StatusCode::OK, "this body is not a key set".to_string()).await;
 
-    let verdict = verifier(url).verify(&sign(&claims()));
-
-    assert!(
-        matches!(verdict, Err(GoogleVerifierError::Call { .. })),
-        "{verdict:?}"
-    );
+    unavailable(verifier(url).verify(&sign(&claims())));
 }

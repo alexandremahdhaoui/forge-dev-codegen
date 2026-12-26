@@ -53,7 +53,7 @@ impl ShowDriver {
         let answer = self
             .controller
             .find(input)
-            .map_err(|error| self.screen.error(Some("running show"), &error))?;
+            .map_err(|error| self.screen.error(None, &error))?;
 
         self.screen.print(format_args!("{}", answer.text))?;
 

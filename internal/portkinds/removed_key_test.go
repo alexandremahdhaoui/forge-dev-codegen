@@ -54,7 +54,12 @@ func outcomeOf(t *testing.T, files fs.FS, name string) string {
 		missing += strings.ReplaceAll(fmt.Sprintln(CheckCrates(directory, []Port{alone})), directory, "")
 	}
 
-	outcome, err := json.Marshal([]interface{}{rendered, port, adapters, missing, s.rustCases(), table.Owners(Rust)})
+	inGo, err := outcomeInGo(table, name)
+	if err != nil {
+		return kindkeys.Refused + err.Error()
+	}
+
+	outcome, err := json.Marshal([]interface{}{rendered, port, adapters, missing, s.rustCases(), table.Owners(Rust), inGo})
 	if err != nil {
 		t.Fatalf("writing the outcome of %s: %v", name, err)
 	}

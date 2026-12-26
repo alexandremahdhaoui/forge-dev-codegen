@@ -24,6 +24,7 @@ use axum::Router;
 
 use crate::controller::{MemoController, ControllerError, ErrorKind};
 
+mod zz_generated_connection;
 mod zz_generated_wire;
 
 use zz_generated_wire::{MemoWire, RejectionWire};
@@ -55,8 +56,13 @@ fn rejection_of(error: ControllerError, invalid: StatusCode) -> Rejection {
         ErrorKind::Invalid => (invalid, "validation"),
         ErrorKind::Semantic => (StatusCode::CONFLICT, "semantic"),
         ErrorKind::RateLimited => (StatusCode::TOO_MANY_REQUESTS, "rateLimiting"),
+        ErrorKind::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
         ErrorKind::NotImplemented => (StatusCode::NOT_IMPLEMENTED, "runtime"),
     };
+
+    if std::error::Error::source(&error).is_some() {
+        eprintln!("{error:?}");
+    }
 
     reject(status, kind, error.to_string())
 }
@@ -201,7 +207,7 @@ impl Default for HttpDriverConfig {
 fn readable(address: &str) -> &str {
     match address.parse::<std::net::SocketAddr>() {
         Ok(_) => address,
-        Err(_) => "an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080",
+        Err(_) => "an address that is not shown because it may contain a secret, expected an IP address with a port like 127.0.0.1:8080",
     }
 }
 
@@ -229,8 +235,13 @@ pub enum HttpDriverError {
     NotBound { address: String },
 }
 
+const METHODS_AT_THE_SAME_TIME: usize = 256;
+
+const LONGEST_QUEUE_OF_CONNECTIONS: u32 = 65_535;
+
 #[derive(Clone)]
 struct HttpState {
+    places: Arc<tokio::sync::Semaphore>,
     memo_controller: Arc<dyn MemoController>,
 }
 
@@ -295,7 +306,10 @@ impl HttpDriver {
     pub fn new(config: HttpDriverConfig, memo_controller: Arc<dyn MemoController>) -> Self {
         Self {
             config,
-            state: HttpState {memo_controller},
+            state: HttpState {
+                places: Arc::new(tokio::sync::Semaphore::new(METHODS_AT_THE_SAME_TIME)),
+                memo_controller,
+            },
             listener: None,
             stop: None,
             random_number: None,
@@ -305,6 +319,10 @@ impl HttpDriver {
 
     pub fn stop_with(&mut self, stop: tokio::sync::watch::Receiver<()>) {
         self.stop = Some(stop);
+    }
+
+    pub fn share_places(&mut self, places: Arc<tokio::sync::Semaphore>) {
+        self.state.places = places;
     }
 
     pub fn trace_with(&mut self, random_number: fn() -> u64) {
@@ -321,13 +339,36 @@ impl HttpDriver {
             .with_state(self.state.clone())
     }
 
+    async fn listen(&self) -> std::io::Result<tokio::net::TcpListener> {
+        let mut failed = std::io::Error::new(std::io::ErrorKind::InvalidInput, "the name has no IP address");
+
+        for address in tokio::net::lookup_host(&self.config.addr).await? {
+            match Self::listen_at(address) {
+                Ok(listener) => return Ok(listener),
+                Err(error) => failed = error,
+            }
+        }
+
+        Err(failed)
+    }
+
+    fn listen_at(address: std::net::SocketAddr) -> std::io::Result<tokio::net::TcpListener> {
+        let socket = if address.is_ipv4() {
+            tokio::net::TcpSocket::new_v4()?
+        } else {
+            tokio::net::TcpSocket::new_v6()?
+        };
+
+        socket.set_reuseaddr(std::env::consts::FAMILY == "unix")?;
+        socket.bind(address)?;
+        socket.listen(LONGEST_QUEUE_OF_CONNECTIONS)
+    }
+
     pub async fn bind(&mut self) -> Result<(), HttpDriverError> {
-        let listener = tokio::net::TcpListener::bind(&self.config.addr)
-            .await
-            .map_err(|source| HttpDriverError::Bind {
-                address: self.config.addr.clone(),
-                source,
-            })?;
+        let listener = self.listen().await.map_err(|source| HttpDriverError::Bind {
+            address: self.config.addr.clone(),
+            source,
+        })?;
 
         self.listener = Some(listener);
 
@@ -375,7 +416,10 @@ impl HttpDriver {
             address: address.clone(),
         })?;
 
-        let server = axum::serve(listener, router);
+        let server = axum::serve(
+            zz_generated_connection::Clients(listener),
+            router.into_make_service_with_connect_info::<zz_generated_connection::Connection>(),
+        );
         let ended = match self.stop.clone() {
             Some(mut stop) => {
                 server
@@ -391,9 +435,12 @@ impl HttpDriver {
     }
 }
 
-async fn create_memo(State(state): State<HttpState>, body: Result<Json<serde_json::Value>, JsonRejection>) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
+async fn create_memo(State(state): State<HttpState>, connection: zz_generated_connection::OfTheRequest, body: Result<Json<serde_json::Value>, JsonRejection>) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
+    let _connection = zz_generated_connection::keep_open(connection);
+    let _place = state.places.acquire().await.map_err(|closed| internal_error(&closed))?;
     let body: MemoWire = read_body(body, &Shape::Object(&MEMO_BODY), StatusCode::BAD_REQUEST)?;
-    let answer = state.memo_controller.create(crate::types::memo::Memo { id: body.id, text: body.text }).map_err(|error| rejection_of(error, StatusCode::BAD_REQUEST))?;
+    let input = crate::types::memo::Memo { id: body.id, text: body.text };
+    let answer = tokio::task::block_in_place(|| state.memo_controller.create(input)).map_err(|error| rejection_of(error, StatusCode::BAD_REQUEST))?;
 
     Ok((StatusCode::CREATED, Json(answer.into())))
 }

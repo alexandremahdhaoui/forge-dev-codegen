@@ -1,4 +1,4 @@
-use crate::controller::{AccountController, AccountControllerImpl, ControllerError};
+use crate::controller::{AccountControllerImpl, AccountMethods, ControllerError};
 use crate::types::account::Account;
 use crate::types::mood::Mood;
 use crate::types::owner::Owner;
@@ -19,7 +19,7 @@ fn sample() -> Account {
     }
 }
 
-impl AccountController for AccountControllerImpl {
+impl AccountMethods for AccountControllerImpl {
     fn close_all(&self) -> Result<Account, ControllerError> {
         Ok(sample())
     }

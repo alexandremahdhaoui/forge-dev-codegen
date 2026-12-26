@@ -182,6 +182,14 @@ func TestTestenvSqliteSeedsTheSameTablesAndIndexesTheSqliteAdapterCreates(t *tes
 	doc := []byte(programtest.Read(t, root, "controllers.yaml"))
 	indexes := 0
 
+	const sharedByAllStores = "src/adapter/zz_generated_sqlite.rs"
+
+	if _, exists := files[sharedByAllStores]; !exists {
+		t.Fatalf("no file %s, so this test skips nothing", sharedByAllStores)
+	}
+
+	delete(files, sharedByAllStores)
+
 	for path, content := range files {
 		name, isStore := strings.CutSuffix(filepath.Base(path), "_sqlite.rs")
 		if !isStore {

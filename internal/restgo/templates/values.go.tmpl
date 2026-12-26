@@ -1,0 +1,372 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"math"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	{{ quote (printf "%s/internal/util/jsonvalues" .Module) }}
+)
+
+const deepestValue = 127
+
+type kind int
+
+const (
+	isAny kind = iota
+	isFlag
+	isInteger
+	isList
+	isMap
+	isNumber
+	isObject
+	isText
+)
+
+type shape struct {
+	kind     kind
+	orNull   bool
+	item     *shape
+	body     string
+	fault    string
+	admits   func(string) bool
+	floor    int64
+	ceiling  int64
+	values   []string
+	shortest int
+	longest  *int
+	pattern  *regexp.Regexp
+	declared string
+}
+
+type property struct {
+	name       string
+	isRequired bool
+	shape      shape
+}
+
+var (
+	letters64 = regexp.MustCompile(`^[A-Za-z0-9+/]*={0,2}$`)
+	clock     = regexp.MustCompile(`^([01]\d|2[0-3])(:[0-5]\d){2}(\.\d+)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$`)
+	uuid      = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
+)
+
+func compiled(pattern string) *regexp.Regexp { return regexp.MustCompile(pattern) }
+
+func isBase64(text string) bool { return len(text)%4 == 0 && letters64.MatchString(text) }
+
+func isDate(text string) bool {
+	_, err := time.Parse(time.DateOnly, text)
+
+	return err == nil
+}
+
+func isDateTime(text string) bool {
+	date, rest, isCut := strings.Cut(text, "T")
+
+	return isCut && isDate(date) && clock.MatchString(rest)
+}
+
+func isUUID(text string) bool { return uuid.MatchString(text) }
+
+func (s shape) wrong(value any, place string) (string, string) {
+	if value == nil && s.orNull {
+		return "", ""
+	}
+
+	found := func(fault string) (string, string) { return cmp.Or(place, "body"), fault }
+
+	switch s.kind {
+	case isFlag:
+		if _, fits := value.(bool); !fits {
+			return found("the value is not a boolean")
+		}
+	case isNumber:
+		if !holdsNumber(value) {
+			return found("the value is not a number")
+		}
+	case isInteger:
+		number, fits := value.(int64)
+		if !fits {
+			return found("the value is not an integer")
+		}
+
+		if s.fault != "" && (number < s.floor || number > s.ceiling) {
+			return found(s.fault)
+		}
+	case isText:
+		text, fits := value.(string)
+		if !fits {
+			return found("the value is not a text")
+		}
+
+		if s.admits != nil && !s.admits(text) {
+			return found(s.fault)
+		}
+	case isList:
+		held, fits := value.([]any)
+		if !fits {
+			return found("the value is not a list")
+		}
+
+		for _, item := range held {
+			if place, fault := s.item.wrong(item, place+"[]"); fault != "" {
+				return place, fault
+			}
+		}
+	case isMap:
+		held, fits := value.(map[string]any)
+		if !fits {
+			return found("the value is not an object")
+		}
+
+		for _, name := range slices.Sorted(maps.Keys(held)) {
+			if place, fault := s.item.wrong(held[name], place+".*"); fault != "" {
+				return place, fault
+			}
+		}
+	case isObject:
+		held, fits := value.(map[string]any)
+		if !fits {
+			return found("the value is not an object")
+		}
+
+		for _, p := range bodies[s.body] {
+			value, isPresent := held[p.name]
+			inside := strings.TrimPrefix(place+"."+p.name, ".")
+
+			if !isPresent && p.isRequired {
+				return inside, "the property is required"
+			}
+
+			if !isPresent {
+				continue
+			}
+
+			if place, fault := p.shape.wrong(value, inside); fault != "" {
+				return place, fault
+			}
+		}
+	}
+
+	return "", ""
+}
+
+func (s shape) excess(value any, place string) (string, string) {
+	switch held := value.(type) {
+	case string:
+		return place, s.excessOfAText(held)
+	case []any:
+		for _, item := range held {
+			if s.item == nil {
+				break
+			}
+
+			if place, fault := s.item.excess(item, place+"[]"); fault != "" {
+				return place, fault
+			}
+		}
+	case map[string]any:
+		for _, p := range bodies[s.body] {
+			value, isPresent := held[p.name]
+			if !isPresent {
+				continue
+			}
+
+			if place, fault := p.shape.excess(value, strings.TrimPrefix(place+"."+p.name, ".")); fault != "" {
+				return place, fault
+			}
+		}
+	}
+
+	return "", ""
+}
+
+func (s shape) excessOfAText(text string) string {
+	length := utf8.RuneCountInString(text)
+
+	switch {
+	case len(s.values) > 0 && !slices.Contains(s.values, text):
+		return "the value is not one of " + strings.Join(s.values, ", ")
+	case s.longest != nil && (length < s.shortest || length > *s.longest):
+		return fmt.Sprintf("the value holds %d characters and the property takes %d to %d", length, s.shortest, *s.longest)
+	case length < s.shortest:
+		return fmt.Sprintf("the value holds %d characters and the property takes at least %d", length, s.shortest)
+	case s.pattern != nil && !s.pattern.MatchString(text):
+		return "the value does not match the pattern " + s.declared
+	default:
+		return ""
+	}
+}
+
+func holdsNumber(value any) bool {
+	switch value.(type) {
+	case int64, float64:
+		return true
+	default:
+		return false
+	}
+}
+
+func withNumbers(value any, depth int) (any, bool) {
+	fits := true
+
+	switch held := value.(type) {
+	case json.Number:
+		return numberOf(held.String())
+	case []any:
+		for i := range held {
+			if held[i], fits = withNumbers(held[i], depth+1); !fits {
+				return nil, false
+			}
+		}
+
+		return held, depth <= deepestValue
+	case map[string]any:
+		for name := range held {
+			if held[name], fits = withNumbers(held[name], depth+1); !fits {
+				return nil, false
+			}
+		}
+
+		return held, depth <= deepestValue
+	default:
+		return value, true
+	}
+}
+
+func numberOf(text string) (any, bool) {
+	if number, err := strconv.ParseInt(text, 10, 64); err == nil && text != "-0" {
+		return number, true
+	}
+
+	number, err := strconv.ParseFloat(text, 64)
+
+	return number, err == nil
+}
+
+func read[T any](from map[string]any, name string, convert func(any) (T, error), into *T) error {
+	value, isPresent := from[name]
+	if !isPresent {
+		return nil
+	}
+
+	converted, err := convert(value)
+	if err != nil {
+		return &invalidValue{place: name, cause: err}
+	}
+
+	*into = converted
+
+	return nil
+}
+
+func inside(err error) error {
+	if wrong, isWrong := err.(*invalidValue); isWrong {
+		return fmt.Errorf("%s: %w", wrong.place, wrong.cause)
+	}
+
+	return err
+}
+
+func plain[T any](value any) (T, error) {
+	if number, isWhole := value.(int64); isWhole {
+		value = any(float64(number))
+
+		if _, wantsWhole := any(*new(T)).(int64); wantsWhole {
+			value = number
+		}
+	}
+
+	converted, _ := value.(T)
+
+	return converted, nil
+}
+
+func oneOf[T ~string](values ...T) func(any) (T, error) {
+	return func(value any) (T, error) {
+		text, _ := value.(string)
+		if slices.Contains(values, T(text)) {
+			return T(text), nil
+		}
+
+		names := make([]string, 0, len(values))
+		for _, name := range values {
+			names = append(names, string(name))
+		}
+
+		return "", fmt.Errorf("the value is not one of %s", strings.Join(names, ", "))
+	}
+}
+
+func optional[T any](convert func(any) (T, error)) func(any) (*T, error) {
+	return func(value any) (*T, error) {
+		if value == nil {
+			return nil, nil
+		}
+
+		return present(convert)(value)
+	}
+}
+
+func present[T any](convert func(any) (T, error)) func(any) (*T, error) {
+	return func(value any) (*T, error) {
+		converted, err := convert(value)
+
+		return &converted, err
+	}
+}
+
+func listOf[T any](convert func(any) (T, error)) func(any) ([]T, error) {
+	return func(value any) ([]T, error) {
+		held, _ := value.([]any)
+		list := make([]T, len(held))
+
+		for i, item := range held {
+			converted, err := convert(item)
+			if err != nil {
+				return nil, err
+			}
+
+			list[i] = converted
+		}
+
+		return list, nil
+	}
+}
+
+func mapOf[T any](convert func(any) (T, error)) func(any) (map[string]T, error) {
+	return func(value any) (map[string]T, error) {
+		held, _ := value.(map[string]any)
+		entries := make(map[string]T, len(held))
+
+		for _, name := range slices.Sorted(maps.Keys(held)) {
+			converted, err := convert(held[name])
+			if err != nil {
+				return nil, err
+			}
+
+			entries[name] = converted
+		}
+
+		return entries, nil
+	}
+}
+
+func number(value float64) any {
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return nil
+	}
+
+	return jsonvalues.Number(value)
+}

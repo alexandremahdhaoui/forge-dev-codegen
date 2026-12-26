@@ -1,12 +1,12 @@
 use std::sync::mpsc::{channel, Receiver};
 
-use crate::controller::{ControllerError, GameController, GameControllerImpl};
+use crate::controller::{ControllerError, GameControllerImpl, GameMethods};
 use crate::types::count::Count;
 use crate::types::listener::Listener;
 use crate::types::measures::Measures;
 use crate::types::step::Step;
 
-impl GameController for GameControllerImpl {
+impl GameMethods for GameControllerImpl {
     fn count(&self, _input: Listener) -> Result<Receiver<Count>, ControllerError> {
         let (_, counts) = channel();
 

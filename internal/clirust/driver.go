@@ -85,14 +85,14 @@ impl {{ .Pascal }}Driver {
         {{ if or .Print .Formats }}let answer = {{ end }}self
             .controller
             .{{ .Method }}({{ if .Input }}input{{ end }})
-            .map_err(|error| self.screen.error(Some("running {{ .Name }}"), &error))?;
+            .map_err(|error| self.screen.error(None, &error))?;
 {{ if .Formats }}
 {{- if .SelectedBy }}
         let data = if is_one_item {
             let [only] = <[_; 1]>::try_from(answer).map_err(|others| {
                 let mistake = std::io::Error::other(format!("one value in {{ .SelectedBy.Name }} selects one item, and the answer holds {}", others.len()));
 
-                self.screen.error(Some("running {{ .Name }}"), &mistake)
+                self.screen.error(None, &mistake)
             })?;
 
             only.into()
@@ -103,7 +103,7 @@ impl {{ .Pascal }}Driver {
         let text = self
             .formatting
             .formatted(self.screen.without_secrets({{ if .SelectedBy }}data{{ else }}answer.into(){{ end }}), format)
-            .map_err(|error| self.screen.error(Some("running {{ .Name }}"), &error))?;
+            .map_err(|error| self.screen.error(None, &error))?;
 
         self.screen.print_formatted(&text)?;
 {{ else if .List }}

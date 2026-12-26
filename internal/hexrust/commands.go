@@ -226,9 +226,16 @@ func planTool(p *plan, w *writer, wiring Wiring) error {
 	return nil
 }
 
-func planParameters(p *plan, tool cellmanifest.Tool) {
+func planParameters(p *plan, w *writer) error {
+	tool := w.merged.Tool.Tool
+
+	keys, err := w.keys(*p)
+	if err != nil {
+		return err
+	}
+
 	for _, name := range sortedKeys(tool.Parameters) {
-		reading, arguments := []string{}, []string{}
+		reading, arguments := w.commandsOfServersReading(name, keys), []string{}
 
 		for _, c := range tool.Commands {
 			if slices.Contains(c.Parameters, name) {
@@ -250,6 +257,8 @@ func planParameters(p *plan, tool cellmanifest.Tool) {
 			Property:   tool.Parameters[name],
 		})
 	}
+
+	return nil
 }
 
 func configOf(p plan) (configgen.Binary, error) {
@@ -299,7 +308,7 @@ func planCommand(p *plan, w *writer, declared cellmanifest.Command, wiring Wirin
 }
 
 func planControllersOf(c *commandPlan, p *plan, w *writer, changesOf map[string]bool, wiring Wiring, imports map[string]bool) error {
-	own := plan{Crate: p.Crate, concrete: w.concrete}
+	own := plan{Crate: p.Crate, concrete: w.concrete, databases: w.databases}
 	planControllers(&own, w, changesOf, imports)
 
 	if err := planPorts(&own, w, wiring, imports); err != nil {
@@ -346,7 +355,7 @@ func fillFromConfig(p *plan, w *writer) error {
 	}
 
 	for _, key := range binary.Config {
-		if key.General {
+		if key.General && !key.HoldsRecords() {
 			p.Tool.Flags = append(p.Tool.Flags, flagOf(key, formats[key.Name]))
 		}
 	}
@@ -370,7 +379,7 @@ func fillFromConfig(p *plan, w *writer) error {
 				c.Arguments = append(c.Arguments, argumentOf(key))
 			}
 
-			if !key.Argument && !key.General {
+			if !key.Argument && !key.General && !key.HoldsRecords() {
 				c.Flags = append(c.Flags, flagOf(key, formats[key.Name]))
 			}
 		}
@@ -379,7 +388,15 @@ func fillFromConfig(p *plan, w *writer) error {
 			p.Secrets = c.Secrets
 		}
 
-		if c.Serve || c.Server != "" {
+		if c.Serve {
+			continue
+		}
+
+		if c.Server != "" {
+			if c.Input, err = w.parametersOfServer(*c, loader.Config); err != nil {
+				return err
+			}
+
 			continue
 		}
 
@@ -401,8 +418,7 @@ func inputOf(crate string, command cellmanifest.Command, keys []configgen.Key, w
 
 	for _, key := range keys {
 		if slices.Contains(command.Input, key.Name) {
-			directory := w.merged.Tool.Tool.Parameters[key.Name]["format"] == cellmanifest.FormatDirectory
-			given = append(given, wire.Parameter{Key: key, Directory: directory})
+			given = append(given, w.parameterOf(key))
 		}
 	}
 
@@ -414,6 +430,10 @@ func inputOf(crate string, command cellmanifest.Command, keys []configgen.Key, w
 	t, _ := w.spec.Type(method.Input)
 
 	return wire.Literal(crate+"::types::"+t.Snake+"::"+t.Name, fields), nil
+}
+
+func (w *writer) parameterOf(key configgen.Key) wire.Parameter {
+	return wire.Parameter{Key: key, Directory: w.merged.Tool.Tool.Parameters[key.Name]["format"] == cellmanifest.FormatDirectory}
 }
 
 func (w *writer) keys(p plan) ([]configgen.Key, error) {
@@ -736,7 +756,7 @@ fn directory_text(parameter: &str, path: &str) -> anyhow::Result<String> {
     directory(parameter, path)?
         .into_os_string()
         .into_string()
-        .map_err(|_| anyhow::anyhow!("reading the parameter {parameter}: the path of the directory is not UTF-8 text"))
+        .map_err(|_| anyhow::anyhow!("reading the parameter {parameter}: the path of the directory is not valid UTF-8"))
 }
 {{ end }}
 {{ if .Drivers }}async {{ end }}fn run(command: &str, arguments: &[String]{{ if .Tool.Asks }}, force: bool{{ end }}{{ if .Tool.Formats }}, format: &str{{ end }}{{ if .HidesSecrets }}, secrets: &mut {{ .Crate }}::controller::HiddenSecrets{{ end }}) -> anyhow::Result<i32> {

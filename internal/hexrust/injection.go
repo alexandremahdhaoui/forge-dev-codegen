@@ -38,17 +38,20 @@ type injectedPort struct {
 	Header  string
 	Trait   string
 	Snake   string
+	Error   string
 	Uses    []string
 	Methods []injectedMethod
 }
 
 type injectedMethod struct {
-	Ident   string
-	Takes   string
-	Answers string
-	Keeps   []string
-	Failure string
-	Others  []injectedError
+	Ident    string
+	Takes    string
+	Answers  string
+	ReadOnly bool
+	Unproven bool
+	Keeps    []string
+	Failure  string
+	Others   []injectedError
 }
 
 type injectedError struct {
@@ -79,6 +82,7 @@ func (m injectedMethod) Passes() string {
 }
 
 func (w *writer) injectInto(port injectedPort) {
+	w.describe(port)
 	port.Header, port.Snake = header, rustname.Snake(port.Trait)
 	w.injected = append(w.injected, port)
 }
@@ -104,7 +108,7 @@ func (w *writer) addInjection(wiring Wiring) error {
 		}
 	}
 
-	view := map[string]any{"Header": header, "Ports": w.injected}
+	view := map[string]any{"Header": header, "Ports": w.injected, "HasStores": len(w.spec.Stores) > 0}
 
 	for _, layer := range []string{rustlayers.Types, rustlayers.Adapter} {
 		if err := w.render(injectionTemplates, layer, injectionModule, layer, view); err != nil {
@@ -170,12 +174,12 @@ func (v storeView) injected() injectedPort {
 
 	key, keeps := v.KeyIdent+": &str", []string{"let kept_key = " + v.KeyIdent + ".to_string();"}
 	p.Methods = append(p.Methods,
-		injectedMethod{Ident: "get", Takes: key, Answers: "Option<" + v.Row + ">", Keeps: keeps, Failure: boxed(failed+"Get", "id: kept_key")},
+		injectedMethod{Ident: "get", Takes: key, Answers: "Option<" + v.Row + ">", ReadOnly: true, Keeps: keeps, Failure: boxed(failed+"Get", "id: kept_key")},
 		injectedMethod{Ident: "delete", Takes: key, Answers: "()", Keeps: keeps, Failure: boxed(failed+"Delete", "id: kept_key"), Others: []injectedError{missing}},
 	)
 
 	for _, lookup := range v.Lookups {
-		m := injectedMethod{Ident: lookup.Method, Takes: lookup.Args, Answers: "Option<" + v.Row + ">", Failure: boxed(failed + "PageAll")}
+		m := injectedMethod{Ident: lookup.Method, Takes: lookup.Args, Answers: "Option<" + v.Row + ">", ReadOnly: true, Failure: boxed(failed + "PageAll")}
 
 		if !lookup.All {
 			m.Keeps = []string{"let kept_value = " + lookup.ValueExpr + ";"}
@@ -200,7 +204,7 @@ func (v feedView) injected() injectedPort {
 		Trait: v.Port,
 		Uses:  []string{"port::" + v.PortSnake + "::{" + v.Port + ", " + v.Port + "Error}", "types::" + v.Snake + "::" + v.Name},
 		Methods: []injectedMethod{
-			{Ident: "subscribe", Takes: "key: &str", Answers: "std::sync::mpsc::Receiver<" + v.Name + ">", Keeps: keeps, Failure: boxed(failed+"Subscribe", "key: kept_key")},
+			{Ident: "subscribe", Takes: "key: &str", Answers: "std::sync::mpsc::Receiver<" + v.Name + ">", ReadOnly: true, Keeps: keeps, Failure: boxed(failed+"Subscribe", "key: kept_key")},
 			{Ident: "publish", Takes: "key: &str, event: " + v.Name, Answers: "()", Keeps: keeps, Failure: boxed(failed+"Publish", "key: kept_key")},
 		},
 	}
@@ -213,7 +217,7 @@ func (v clientView) injected(portModule string) injectedPort {
 	}
 
 	for _, method := range v.Methods {
-		m := injectedMethod{Ident: method.Ident, Takes: "request: " + method.Request, Answers: method.Reply}
+		m := injectedMethod{Ident: method.Ident, Takes: "request: " + method.Request, Answers: method.Reply, ReadOnly: method.ReadOnly}
 		fields := " { " + owned("operation", m.Name()) + ", " + owned("message", injectedText)
 		m.Failure = v.Trait + "Error::" + v.Runtime.Variant + fields + ", source: Some(Box::new(source)) }"
 
@@ -237,7 +241,7 @@ func injectedKind(port portkinds.Port) injectedPort {
 
 	for _, method := range methods {
 		p.Methods = append(p.Methods, injectedMethod{
-			Ident: method.Name, Takes: method.Args, Answers: method.Answers, Failure: boxed(port.Error+"::Call", owned("method", method.Name)),
+			Ident: method.Name, Takes: method.Args, Answers: method.Answers, ReadOnly: true, Failure: boxed(port.Error+"::Call", owned("method", method.Name)),
 			Others: []injectedError{{Name: "refused", Rust: port.Error + "::Refused { " + owned("method", method.Name) + ", " + owned("reason", injectedText) + " }"}},
 		})
 	}
@@ -255,7 +259,7 @@ func (p concretePort) injected() injectedPort {
 		}
 
 		port.Methods = append(port.Methods, injectedMethod{
-			Ident: method.Name, Takes: strings.Join(takes, ", "), Answers: method.Answers, Failure: boxed(p.Trait+"Error::Call", "function: "+configgen.Quote(method.Name)),
+			Ident: method.Name, Takes: strings.Join(takes, ", "), Answers: method.Answers, Unproven: true, Failure: boxed(p.Trait+"Error::Call", "function: "+configgen.Quote(method.Name)),
 		})
 	}
 
@@ -268,7 +272,7 @@ func injectedTokenSource() injectedPort {
 	return injectedPort{
 		Trait:   trait,
 		Uses:    []string{crateports.TokenSourceModule + "::{" + trait + ", " + trait + "Error}"},
-		Methods: []injectedMethod{{Ident: "token", Answers: "String", Failure: trait + "Error::Unavailable { " + owned("reason", injectedText) + " }"}},
+		Methods: []injectedMethod{{Ident: "token", Answers: "String", ReadOnly: true, Failure: trait + "Error::Unavailable { " + owned("reason", injectedText) + " }"}},
 	}
 }
 
@@ -513,9 +517,10 @@ impl Drop for PutBack {
 {{ .Header }}
 
 use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{ {{- if .HasStores }}Arc, {{ end }}Mutex, PoisonError};
 
-use crate::types::injection::{current, When};
+{{ if .HasStores }}use crate::port::transaction::{Transaction, Transactional};
+{{ end }}use crate::types::injection::{current, When};
 
 #[derive(Debug, thiserror::Error)]
 #[error("the test {wish:?} injects this error into {call}")]
@@ -569,6 +574,30 @@ impl Injection {
         *number
     }
 }
+{{- if .HasStores }}
+
+pub struct InjectedStore<Store: ?Sized> {
+    real: Arc<dyn Transactional<Store>>,
+    injection: Arc<Injection>,
+    inject: fn(Arc<Store>, Arc<Injection>) -> Arc<Store>,
+}
+
+impl<Store: ?Sized> InjectedStore<Store> {
+    pub fn new(
+        real: Arc<dyn Transactional<Store>>,
+        injection: Arc<Injection>,
+        inject: fn(Arc<Store>, Arc<Injection>) -> Arc<Store>,
+    ) -> Self {
+        Self { real, injection, inject }
+    }
+}
+
+impl<Store: ?Sized> Transactional<Store> for InjectedStore<Store> {
+    fn in_transaction(&self, transaction: &Arc<Transaction>) -> Arc<Store> {
+        (self.inject)(self.real.in_transaction(transaction), self.injection.clone())
+    }
+}
+{{- end }}
 {{ end -}}
 
 {{- define "driver" -}}

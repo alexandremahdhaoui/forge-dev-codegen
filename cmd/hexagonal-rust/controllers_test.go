@@ -15,7 +15,9 @@
 package main
 
 import (
+	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
@@ -37,4 +39,61 @@ func TestAMistakeInTheControllersStandsInThatFile(t *testing.T) {
 	}, cell, "controllers.yaml", generate, NewHandlers().Generate, func(o *GenerateOutput) ([]Refusal, []string) {
 		return o.Refusals, o.Reads
 	})
+}
+
+func TestEachBlockOfTheControllersShowsTheLineOfItsMistake(t *testing.T) {
+	const store = "  MemoStore:\n    row: Memo\n"
+
+	for name, test := range map[string]struct{ old, new, want string }{
+		"an unknown key of a setting": {
+			"    format: directory\n", "    colour: red\n    format: directory\n", `18: unknown key "colour"`,
+		},
+		"a wrong type of a setting": {"  memoDir:\n    type: string\n", "  memoDir:\n    type: text\n", `17: type "text" is not a config type`},
+		"a setting without a description": {
+			"    description: Directory that holds the memos\n", "", `16: setting "memoDir": `,
+		},
+		"a wrong name of a type":        {"  Draft:\n", "  draft:\n", `22: type "draft": the name starts with an upper case letter`},
+		"an unknown type of a field":    {"    mood: Mood\n", "    mood: Moody\n", `26: type "Draft": field "mood": Moody is not a type`},
+		"an unknown scalar of a field":  {"    text: string\n    title: string\n", "    text: text\n    title: string\n", `29: field "text": "text" is not a type`},
+		"a type that holds itself":      {"  Title:\n    title: string\n", "  Title:\n    title: Title\n", `38: type "Title": it holds itself`},
+		"an unknown key of a store":     {store, store + "    colour: red\n", `43: unknown key "colour"`},
+		"an unknown row of a store":     {store, "  MemoStore:\n    row: Note\n", `41: store "MemoStore": its row Note is not a type`},
+		"an unknown adapter of a store": {"      - sqlite\n", "      - postgres\n", `41: store "MemoStore": it names the adapter "postgres"`},
+		"a store that nobody uses": {
+			"controllers:\n", "  TitleStore:\n    row: Title\n    key: title\n    lookups: []\n    adapters:\n      - memory\ncontrollers:\n",
+			`48: store "TitleStore": no controller lists it below ports`,
+		},
+		"an unknown input":             {"        input: Title\n", "        input: Heading\n", `63: method "find": input Heading is not a type`},
+		"an unknown answer":            {"        input: Title\n        answer: Memo\n", "        input: Title\n        answer: Note\n", `63: method "find": answer Note is not a type`},
+		"an unknown key of a method":   {"        changes: true\n", "        change: true\n", `77: unknown key "change"`},
+		"an unknown kind of a port":    {"  Show:\n    ports:\n", "  Show:\n    ports:\n      - kind: sendLetter\n        name: Letters\n", `58: port "Letters" is of kind "sendLetter"`},
+		"an unknown setting of a port": {"          directory: memoDir\n      - MemoStore\n", "          directory: noDir\n      - MemoStore\n", `57: port 0: `},
+		"a port that nobody declares":  {"      - MemoStore\n    methods:\n      find:\n", "      - OtherStore\n    methods:\n      find:\n", `57: controller "Show": port OtherStore is not declared`},
+		"a controller without methods": {"    methods:\n      find:\n        input: Title\n        answer: Memo\n", "", `56: controller "Show": it has no methods`},
+		"a wrong kind of an error":     {"    kind: invalid\n", "    kind: wrong\n", `79: error "memoHasNoText": its kind is "wrong"`},
+		"an error without a message":   {"    message: 'no memo has the title \"{title}\"'\n", "", `82: error "memoIsUnknown": it has no message`},
+		"a login that nobody needs":    {"errors:\n", "login:\n  adapters:\n    - secret\nerrors:\n", `78: login: no method carries subject: true`},
+		"an empty block": {
+			"errors:\n  memoHasNoText:\n    kind: invalid\n    message: 'the memo \"{title}\" has no text'\n  memoIsUnknown:\n    kind: notFound\n    message: 'no memo has the title \"{title}\"'\n",
+			"errors: {}\n", `78: errors is empty, leave the key out`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := programtest.CopyFiles(t, "../../demo/memo", "Cargo.toml", "controllers.yaml", "wiring.yaml")
+			programtest.Change(t, root, "controllers.yaml", test.old, test.new)
+
+			output, err := NewHandlers().Generate(context.Background(), GenerateInput{
+				Name: "memo", Kind: "hexagonal", Language: "rust", SrcDir: root, WiringSpec: programtest.Read(t, root, "wiring.yaml"),
+				Layout: map[string]any{"cells": []any{"driver/cli", "driver/rest"}},
+			})
+			if err != nil {
+				t.Fatalf("the answer has no refusal: %v", err)
+			}
+
+			document := programtest.Read(t, root, "controllers.yaml")
+			if found := refusaltest.LinesOf(t, document, output.Refusals); len(found) != 1 || !strings.HasPrefix(found[0], test.want) {
+				t.Errorf("got  %q\nwant %q", found, test.want)
+			}
+		})
+	}
 }

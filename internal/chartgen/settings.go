@@ -224,6 +224,10 @@ func (s setting) envEntry(all []setting) (envEntry, error) {
 		return envEntry{}, fmt.Errorf("config key %q clashes with the values key chart-gen writes itself, rename the config key", s.Name)
 	}
 
+	if s.HoldsRecords() {
+		return envEntry{}, refusal.At(fmt.Errorf("config key %q is a list of objects, which only a config file can set, and the chart sets environment variables only", s.Name), "items")
+	}
+
 	if s.Secret && s.Default != "" {
 		return envEntry{}, refusal.At(fmt.Errorf("config key %q carries x-secret and a default, a secret has no default because git holds no secret", s.Name), "default")
 	}

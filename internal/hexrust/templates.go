@@ -19,6 +19,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 )
 
 var functions = template.FuncMap{"stopSource": func() string { return healthchecks.RustStop }}
@@ -119,7 +120,7 @@ fn main() {
     for (at, word) in std::env::args_os().enumerate().skip(1) {
         match word.into_string() {
             Ok(word) => args.push(word),
-            Err(_) => return Err(anyhow::anyhow!("reading the argument {at}: it is not UTF-8 text")),
+            Err(_) => return Err(anyhow::anyhow!("the argument {at} is not valid UTF-8")),
         }
     }
 
@@ -182,6 +183,8 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 
         Arc::new({{ .Crate }}::adapter::injection::Injection::default())
     });
+{{ end }}{{ range .Databases }}
+    let {{ .Kind }}_database = {{ $.Crate }}::adapter::{{ .Kind }}::{{ .Type }}::default();
 {{ end }}{{ range .Ports }}
 {{- if .ReadsSetting }}
     let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> =
@@ -192,7 +195,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     }));
 {{ end }}
 {{- else }}
-    let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> = match config.{{ .ConfigVar }}.as_str() {
+    let {{ .Var }}: Arc<dyn {{ template "port_type" . }} + Send + Sync> = match config.{{ .ConfigVar }}.as_str() {
 {{- range .Candidates }}
 {{- if .Target }}
         #[cfg(not(target_os = "{{ .Target }}"))]
@@ -204,7 +207,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- range .Fields }}
                 {{ .Name }}: {{ .Expr }},
 {{- end }}
-            }{{ range .PortVars }}, {{ . }}.clone(){{ end }})
+            }{{ with .Database }}, &{{ . }}_database{{ end }}{{ range .PortVars }}, {{ . }}.clone(){{ end }})
 {{- if .Fallible }}
             .context("building the {{ .Name }} adapter of {{ $.Binary }}")?,
 {{- else }},
@@ -213,20 +216,28 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- end }}
 {{- if $.HidesWrongWords }}
         _ => bail!(
-            "building {{ .Trait }}: the value names no adapter and is hidden, the adapters are {{ .Names }}"
+            "building {{ .Trait }}: unknown adapter, expected {{ .Names }}. The value is not shown because it may contain a secret"
         ),
 {{- else }}
         other => bail!(
-            "building {{ .Trait }}: {other:?} names no adapter, the adapters are {{ .Names }}"
+            "building {{ .Trait }}: unknown adapter {other:?}, expected {{ .Names }}"
         ),
 {{- end }}
     };
 {{ end }}{{ if .Injected }}
-    let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> = match &injection {
+    let {{ .Var }}: Arc<dyn {{ template "port_type" . }} + Send + Sync> = match &injection {
+{{- if .IsStore }}
+        Some(injection) => Arc::new({{ $.Crate }}::adapter::injection::InjectedStore::new({{ .Var }}, injection.clone(), |real, injection| {
+            Arc::new({{ $.Crate }}::adapter::{{ .Var }}_injected::{{ .Trait }}Injected::new(real, injection))
+        })),
+{{- else }}
         Some(injection) => Arc::new({{ $.Crate }}::adapter::{{ .Var }}_injected::{{ .Trait }}Injected::new({{ .Var }}, injection.clone())),
+{{- end }}
         None => {{ .Var }},
     };
 {{ end }}{{ end }}{{ end -}}
+
+{{- define "port_type" }}{{ if .IsStore }}Transactional<dyn {{ .Trait }}>{{ else }}{{ .Trait }}{{ end }}{{ end -}}
 
 {{- define "controllers" }}{{ range .Controllers }}
 {{- with .Settings }}
@@ -254,6 +265,9 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- define "serve" }}
     let stopped = stop_after_a_signal().context("preparing the signals that stop {{ .Binary }}")?;
     let mut servers = tokio::task::JoinSet::new();
+{{- if .SharesPlaces }}
+    let places = Arc::new(tokio::sync::Semaphore::new(` + wire.MethodsAtTheSameTime + `));
+{{- end }}
 {{ range .Drivers }}
     if config.{{ .EnabledVar }} {
         let mut {{ .Var }} = {{ .Type }}::new(
@@ -278,6 +292,9 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
 {{- if .Drains }}
 
         {{ .Var }}.stop_with(stopped.clone());
+{{- end }}
+{{- if .SharesPlaces }}
+        {{ .Var }}.share_places(places.clone());
 {{- end }}
 {{- if .Traces }}
         {{ .Var }}.trace_with(random_number);

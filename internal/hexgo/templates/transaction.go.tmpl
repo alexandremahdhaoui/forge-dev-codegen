@@ -1,0 +1,156 @@
+{{ .Header }}
+
+package storeadapter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	{{ quote .Texts }}
+)
+
+const longestWait = 5 * time.Second
+
+const errLocked = busy("database is locked")
+
+var errOver = errors.New("transaction already ended")
+
+type busy string
+
+func (b busy) Error() string { return string(b) }
+
+func (busy) Unavailable() string { return "the database is busy, try again" }
+
+type part interface {
+	commit() error
+	end()
+	canFail() bool
+}
+
+type openPart struct {
+	database any
+	part     part
+}
+
+type Transaction struct {
+	mutex  sync.Mutex
+	parts  []openPart
+	events []func() error
+	isOver bool
+}
+
+func InTransaction[T any](work func(transaction *Transaction) (T, error)) (T, error) {
+	transaction := &Transaction{}
+	defer transaction.end()
+
+	answer, err := work(transaction)
+	if err != nil {
+		return answer, err
+	}
+
+	if err := transaction.commit(); err != nil {
+		var none T
+
+		return none, err
+	}
+
+	return answer, nil
+}
+
+func (t *Transaction) end() {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+
+	for _, open := range t.parts {
+		open.part.end()
+	}
+
+	t.parts, t.isOver = nil, true
+}
+
+func (t *Transaction) commit() error {
+	if err := t.commitParts(); err != nil {
+		return err
+	}
+
+	failed := []error{}
+
+	for _, send := range t.events {
+		if err := send(); err != nil {
+			failed = append(failed, err)
+		}
+	}
+
+	if len(failed) > 0 {
+		return fmt.Errorf("sending an event after the commit: %w", failed[0])
+	}
+
+	return nil
+}
+
+func (t *Transaction) commitParts() error {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+
+	t.isOver = true
+
+	slices.SortStableFunc(t.parts, func(a, b openPart) int {
+		switch {
+		case a.part.canFail() == b.part.canFail():
+			return 0
+		case a.part.canFail():
+			return -1
+		default:
+			return 1
+		}
+	})
+
+	for _, open := range t.parts {
+		if err := open.part.commit(); err != nil {
+			return fmt.Errorf("committing the transaction: %w", err)
+		}
+	}
+
+	return nil
+}
+
+func within[P part](open *Transaction, database any, begin func() (P, error), work func(transaction *Transaction, changes P) error) error {
+	if open == nil {
+		_, err := InTransaction(func(own *Transaction) (struct{}, error) { return struct{}{}, within(own, database, begin, work) })
+
+		return err
+	}
+
+	open.mutex.Lock()
+	defer open.mutex.Unlock()
+
+	if open.isOver {
+		return errOver
+	}
+
+	for _, begun := range open.parts {
+		if changes, isOurs := begun.part.(P); isOurs && begun.database == database {
+			return work(open, changes)
+		}
+	}
+
+	changes, err := begin()
+	if err != nil {
+		return fmt.Errorf("starting the transaction: %w", err)
+	}
+
+	open.parts = append(open.parts, openPart{database: database, part: changes})
+
+	return work(open, changes)
+}
+
+func (t *Transaction) afterCommit(ctx context.Context, send func(ctx context.Context) error) {
+	ctx = context.WithoutCancel(ctx)
+	t.events = append(t.events, func() error { return send(ctx) })
+}
+
+func quoted(text string) string { return `"` + texts.Escape(text) + `"` }

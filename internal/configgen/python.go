@@ -77,6 +77,8 @@ var pyFuncs = template.FuncMap{
 			return "list[str]"
 		case TypeMap:
 			return "dict[str, str]"
+		case TypeRecords:
+			return "list[dict[str, str]]"
 		case TypeInt, TypeDuration:
 			return "int"
 		case TypeBool:
@@ -122,8 +124,15 @@ import yaml
 {{- end}}
 
 
+_LOGIN = re.compile(r"://[^ \t\r\n]*@")
+_QUERY = re.compile(r"(://[^ \t\r\n?#]*)[?#][^ \t\r\n\"'\x60]*")
+
+
 class ConfigError(Exception):
     """Raised when config cannot be resolved."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(_QUERY.sub(r"\1?***", _LOGIN.sub("://***@", text)))
 
 
 class MissingRequiredError(ConfigError):
@@ -181,7 +190,7 @@ def _parse_flags(args: list[str], known: dict[str, bool]) -> dict[str, {{if .Rep
         if name not in known:
 {{- if .Secrets}}
             flags = ", ".join(sorted(f"--{flag}" for flag in known))
-            raise UnknownFlagError(f"checking flags: the name of an unknown flag is hidden, the flags are {flags}")
+            raise UnknownFlagError(f"unknown flag, expected {flags}. The flag is not shown because it may contain a secret")
 {{- else}}
             raise UnknownFlagError(f"checking flag {name!r}")
 {{- end}}
@@ -272,10 +281,12 @@ def _parse_map(place: str, name: str, entries: list[str]) -> dict[str, str]:
 
 _MISSING = "missing"
 _MERGE = "merge"
+_UNQUOTED = "unquoted"
+_NUMBER_OR_BOOLEAN = re.compile(r"` + numberOrBoolean + `")
 
 
 class _TextLoader(yaml.BaseLoader):
-    """Reads every scalar as a text and marks a missing value and a merge key."""
+    """Reads every scalar as a text and marks a missing value, a merge key and an unquoted number or boolean."""
 
     def resolve(self, kind: Any, value: Any, implicit: Any) -> str:
         if kind is yaml.ScalarNode and implicit[0]:
@@ -283,6 +294,8 @@ class _TextLoader(yaml.BaseLoader):
                 return _MISSING
             if value == "<<":
                 return _MERGE
+            if _NUMBER_OR_BOOLEAN.fullmatch(value):
+                return _UNQUOTED
 
         return super().resolve(kind, value, implicit)
 
@@ -295,7 +308,7 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
 
     def at(mark: Any, cause: str) -> ConfigError:
 {{- if .Secrets}}
-        cause = {{quote (printf "the text is hidden, because the file can hold %s" (names .Secrets))}}
+        cause = {{quote (printf "the text is not shown because the file may contain %s" (names .Secrets))}}
 {{- end}}
         where = "" if mark is None else f"line {mark.line + 1} column {mark.column + 1}: "
 
@@ -306,13 +319,20 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
             raise at(node.start_mark, "a text belongs here")
         if node.tag == _MISSING:
             raise at(node.start_mark, "the value is missing")
-        if node.tag not in (_MERGE, "tag:yaml.org,2002:str"):
+        if node.tag not in (_MERGE, _UNQUOTED, "tag:yaml.org,2002:str"):
             raise at(node.start_mark, "the loader reads no YAML tag")
 
         try:
             return node.value.encode("utf-16", "surrogatepass").decode("utf-16")
         except UnicodeDecodeError:
             raise at(node.start_mark, "the text holds one half of a character") from None
+
+    def string_of(node: Any) -> str:
+        text = text_of(node)
+        if node.tag == _UNQUOTED:
+            raise at(node.start_mark, f'expected a string but found {text}, add quotes: "{text}"')
+
+        return text
 
     def entries_of(node: Any) -> dict[str, tuple[Any, Any]]:
         if not isinstance(node, yaml.MappingNode):
@@ -335,7 +355,30 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
         if not isinstance(node, yaml.SequenceNode):
             raise at(node.start_mark, "a list belongs here")
 
-        return [text_of(entry) for entry in node.value]
+        return [string_of(entry) for entry in node.value]
+{{- end}}
+{{- if .Records}}
+
+    def records_of(node: Any, fields: tuple[str, ...]) -> list[dict[str, str]]:
+        if not isinstance(node, yaml.SequenceNode):
+            raise at(node.start_mark, "a list belongs here")
+
+        records = []
+        for entry in node.value:
+            record: dict[str, str] = {}
+            for name, (key, value) in entries_of(entry).items():
+                if name not in fields:
+                    raise at(key.start_mark, f"unknown entry {_shown(name)}, the entries are {', '.join(fields)}")
+
+                record[name] = string_of(value)
+
+            for field in fields:
+                if field not in record:
+                    raise at(entry.start_mark, f"the entry {_shown(field)} is missing")
+
+            records.append(record)
+
+        return records
 {{- end}}
 
     try:
@@ -350,7 +393,7 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
     try:
         document = yaml.compose(body.decode(), Loader=_TextLoader)
     except UnicodeDecodeError:
-        raise ConfigError(f"{prefix}the file is not UTF-8 text") from None
+        raise ConfigError(f"{prefix}the file is not valid UTF-8") from None
     except yaml.MarkedYAMLError as error:
         raise at(error.problem_mark, error.problem or "the file is no YAML") from None
     except (yaml.YAMLError, RecursionError, ValueError, OverflowError):
@@ -367,7 +410,7 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
 
     readers = {
 {{- range .InFile}}
-        {{quote (entry .)}}: {{if eq .Type "list"}}list_of{{else if eq .Type "map"}}lambda node: {name: text_of(value) for name, (_, value) in entries_of(node).items()}{{else}}text_of{{end}},
+        {{quote (entry .)}}: {{if eq .Type "list"}}list_of{{else if eq .Type "map"}}lambda node: {string_of(key): string_of(value) for key, value in entries_of(node).values()}{{else if .HoldsRecords}}lambda node: records_of(node, ({{range .Fields}}{{quote .}}, {{end}})){{else if .IsString}}string_of{{else}}text_of{{end}},
 {{- end}}
     }
 
@@ -380,9 +423,9 @@ def _read_file(path: str, named: bool{{if .Secrets}}, place: str{{end}}) -> dict
             known = ", ".join(readers)
 {{- if .Secrets}}
             where = f"line {key.start_mark.line + 1} column {key.start_mark.column + 1}"
-            raise ConfigError(f"{prefix}{where}: the name of an unknown entry is hidden, because the file can hold {{names .Secrets}}: the entries are {known}")
+            raise ConfigError(f"{prefix}{where}: unknown entry, expected {known}. The entry is not shown because the file may contain {{names .Secrets}}")
 {{- else}}
-            raise at(key.start_mark, f"unknown entry {_shown(name)}, the entries are {known}")
+            raise at(key.start_mark, f"unknown entry {_shown(name)}, expected {known}")
 {{- end}}
 
         file[name] = readers[name](value)
@@ -431,7 +474,16 @@ class {{pascal .Name}}Config:
 
         values: dict[str, object] = {}
 {{range .Resolved}}
-{{- if .Repeats}}
+{{- if .HoldsRecords}}
+        records = file.get({{quote (entry .)}})
+        if records is None:
+{{- if .Required}}
+{{- template "missing" .}}
+{{- else}}
+            records = []
+{{- end}}
+        values[{{quote .Name}}] = records
+{{else if .Repeats}}
         {{if eq .Type "list"}}texts{{else}}entries{{end}} = _read_entries({{quote .Name}}, {{quote .Flag}}, {{quote .Env}}, flags)
 {{- if eq .Type "map"}}
         names = None if entries is None else _parse_map(_place_of(flags, {{quote .Flag}}, {{quote .Env}}), {{quote .Name}}, entries)
@@ -501,8 +553,8 @@ class {{pascal .Name}}Config:
 {{- else}}
         try:
             values[{{quote .Name}}] = int(raw)
-        except ValueError as e:
-            raise ConfigError(f"parsing {{.Name}} {raw!r} as int") from e
+        except ValueError:
+            raise ConfigError(f"parsing {{.Name}} {raw!r} as int") from None
 {{- end}}
 {{- else if eq (pytype .Type) "bool"}}
         values[{{quote .Name}}] = _parse_bool(raw)

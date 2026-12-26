@@ -26,7 +26,38 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const clientSuffix = "_client"
+const (
+	MethodsAtTheSameTime = "256"
+
+	LongestQueueOfConnections = "65_535"
+
+	Listen = `    async fn listen(&self) -> std::io::Result<tokio::net::TcpListener> {
+        let mut failed = std::io::Error::new(std::io::ErrorKind::InvalidInput, "the name has no IP address");
+
+        for address in tokio::net::lookup_host(&self.config.addr).await? {
+            match Self::listen_at(address) {
+                Ok(listener) => return Ok(listener),
+                Err(error) => failed = error,
+            }
+        }
+
+        Err(failed)
+    }
+
+    fn listen_at(address: std::net::SocketAddr) -> std::io::Result<tokio::net::TcpListener> {
+        let socket = if address.is_ipv4() {
+            tokio::net::TcpSocket::new_v4()?
+        } else {
+            tokio::net::TcpSocket::new_v6()?
+        };
+
+        socket.set_reuseaddr(std::env::consts::FAMILY == "unix")?;
+        socket.bind(address)?;
+        socket.listen(LONGEST_QUEUE_OF_CONNECTIONS)
+    }`
+
+	clientSuffix = "_client"
+)
 
 func IsClient(cellDir string) bool {
 	absolute, err := filepath.Abs(cellDir)

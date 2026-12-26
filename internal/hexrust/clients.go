@@ -21,6 +21,7 @@ import (
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -37,9 +38,10 @@ type messageFieldView struct {
 }
 
 type clientMethodView struct {
-	Ident   string
-	Request string
-	Reply   string
+	Ident    string
+	Request  string
+	Reply    string
+	ReadOnly bool
 }
 
 type clientView struct {
@@ -86,7 +88,7 @@ func (w *writer) addClient(port cellmanifest.Port) error {
 			reply = "std::sync::mpsc::Receiver<" + reply + ">"
 		}
 
-		v.Methods = append(v.Methods, clientMethodView{Ident: rustname.RustIdent(rpc.Name), Request: rpc.Request.Type, Reply: reply})
+		v.Methods = append(v.Methods, clientMethodView{Ident: rustname.RustIdent(rpc.Name), Request: rpc.Request.Type, Reply: reply, ReadOnly: rpc.ReadOnly})
 		v.Types = append(v.Types, rpc.Request.Type, rpc.Reply.Type)
 		messages = append(messages, rpc.Request, rpc.Reply)
 	}
@@ -146,7 +148,7 @@ func (w *writer) addLogin(clients []cellmanifest.Port) error {
 	trait := crateports.TicketVerifierPort
 	ofTheTable := slices.DeleteFunc(slices.Clone(login.Adapters), func(kind string) bool { return kind == crateports.ClientAdapterKind })
 
-	port, err := crateports.TicketVerifier(ofTheTable)
+	port, err := crateports.TicketVerifier(portkinds.Rust, ofTheTable)
 	if err != nil {
 		return fmt.Errorf("login: %w", err)
 	}

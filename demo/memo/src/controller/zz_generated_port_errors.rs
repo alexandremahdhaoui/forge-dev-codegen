@@ -15,7 +15,28 @@
 // limitations under the License.
 
 use crate::controller::PortError;
+use crate::port::transaction::Busy;
 
-impl PortError for crate::port::failure::Cause {}
+impl PortError for crate::port::failure::Cause {
+    fn unavailable(&self) -> Option<&'static str> {
+        busy(self)
+    }
+}
 
-impl PortError for crate::port::memo_store::MemoStoreError {}
+impl PortError for crate::port::memo_store::MemoStoreError {
+    fn unavailable(&self) -> Option<&'static str> {
+        busy(self)
+    }
+}
+
+impl PortError for crate::port::transaction::TransactionError {
+    fn unavailable(&self) -> Option<&'static str> {
+        busy(self)
+    }
+}
+
+fn busy(error: &(dyn std::error::Error + 'static)) -> Option<&'static str> {
+    std::iter::successors(Some(error), |error| error.source())
+        .any(|error| error.is::<Busy>())
+        .then_some("the database is busy, try again")
+}

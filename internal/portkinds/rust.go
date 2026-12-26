@@ -17,9 +17,11 @@ package portkinds
 import (
 	"bytes"
 	"fmt"
+	"strconv"
 	"strings"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -43,7 +45,7 @@ var rustScalars = map[string]rustScalar{
 	scalarUint64: {Takes: "u64", Answers: "u64"},
 }
 
-var bodyFunctions = template.FuncMap{"rustStrings": rustStrings}
+var bodyFunctions = template.FuncMap{"camel": surface.Camel, "quote": strconv.Quote, "rustStrings": rustStrings}
 
 func rustStrings(values []string) string {
 	quoted := make([]string, 0, len(values))
@@ -218,12 +220,19 @@ pub enum {{ .Port.Error }} {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
+    #[error("calling {method:?} on the {{ .Port.Snake }} port: {reason}")]
+    Unavailable {
+        method: String,
+        reason: &'static str,
+        #[source]
+        source: Box<dyn std::error::Error + Send + Sync>,
+    },
 }
 
 impl {{ .Port.Error }} {
     pub fn subject(&self) -> String {
         match self {
-            Self::Refused { method, .. } | Self::Call { method, .. } => method.clone(),
+            Self::Refused { method, .. } | Self::Call { method, .. } | Self::Unavailable { method, .. } => method.clone(),
         }
     }
 }

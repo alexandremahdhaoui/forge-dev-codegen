@@ -49,6 +49,7 @@ provides:
       name: lines
       parameters:
       - title
+      readOnly: true
     - arguments:
       - title
       calls: Note.open
@@ -85,6 +86,7 @@ provides:
       name: show
       parameters:
       - title
+      readOnly: true
     - arguments:
       - title
       calls: Note.write

@@ -15,6 +15,10 @@
 package hexrust_test
 
 import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand/v2"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -45,18 +49,73 @@ func mustHold(t *testing.T, files map[string]string, path string, texts ...strin
 	}
 }
 
+func randomNumbers(t *testing.T, root string) []float64 {
+	t.Helper()
+
+	random := rand.New(rand.NewPCG(2026, 12))
+	numbers := make([]float64, 0, 10_000)
+	lines := &strings.Builder{}
+
+	for len(numbers) < cap(numbers) {
+		number := random.Float64() * 1000
+		if len(numbers)%2 == 1 {
+			number = math.Float64frombits(random.Uint64())
+		}
+
+		if math.IsNaN(number) || math.IsInf(number, 0) {
+			continue
+		}
+
+		text, err := json.Marshal(number)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		numbers = append(numbers, number)
+		fmt.Fprintf(lines, "%d %s\n", math.Float64bits(number), text)
+	}
+
+	programtest.Write(t, root, "numbers_of_go.txt", lines.String())
+
+	return numbers
+}
+
+func goReadsTheSameNumbers(t *testing.T, root string, numbers []float64) {
+	t.Helper()
+
+	lines := strings.Split(strings.TrimSpace(programtest.Read(t, root, "numbers_of_rust.txt")), "\n")
+	if len(lines) != len(numbers) {
+		t.Fatalf("Rust wrote %d numbers of %d", len(lines), len(numbers))
+	}
+
+	for index, line := range lines {
+		sample := struct{ Value float64 }{}
+		if err := json.Unmarshal([]byte(line), &sample); err != nil {
+			t.Fatalf("reading %s: %v", line, err)
+		}
+
+		if math.Float64bits(sample.Value) != math.Float64bits(numbers[index]) {
+			t.Errorf("Go reads %v from %s, want %v", sample.Value, line, numbers[index])
+		}
+	}
+}
+
 func TestTheStoresKeepTheirContractInSqliteAndInMemory(t *testing.T) {
 	t.Parallel()
 
 	root := copyOf(t, stores)
 	generateInto(t, root, "driver/idle")
+	programtest.Change(t, root, "src/adapter/zz_generated_google_verifier_jwks.rs", "PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(60)", "PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(5)")
+	numbers := randomNumbers(t, root)
 
 	out, err := cargo(t, root, "test")
 	if err != nil {
 		t.Fatalf("cargo test: %v\n%s", err, out)
 	}
 
-	for name, count := range map[string]string{"every_row": "7", "feed": "2", "keyed": "11", "order": "7", "private": "5", "secret": "10", "verifier": "26", "write_lock": "3"} {
+	goReadsTheSameNumbers(t, root, numbers)
+
+	for name, count := range map[string]string{"every_row": "7", "feed": "2", "keyed": "11", "numbers": "1", "order": "7", "private": "5", "secret": "10", "transaction": "15", "verifier": "26", "write_lock": "3"} {
 		_, rest, _ := strings.Cut(out, "Running tests/"+name+".rs")
 		if summary, _, _ := strings.Cut(rest, "Running "); !strings.Contains(summary, "test result: ok. "+count+" passed") {
 			t.Errorf("the contract %s did not run its %s tests\n%s", name, count, summary)
@@ -84,7 +143,7 @@ func TestAStoreWithAnOrderHasOneIndexForEachPageAndACursor(t *testing.T) {
 		"#[error(\"paging every fight\")]",
 		`Self::PageAll { .. } => "fight".to_string(),`,
 	)
-	mustHold(t, files, "src/adapter/zz_generated_fight_sqlite.rs", `self.rows_where("fight", &[], after.as_ref(), limit)`)
+	mustHold(t, files, "src/adapter/zz_generated_fight_sqlite.rs", `Self::rows_where(connection, "fight", &[], after.as_ref(), limit)`)
 
 	if schema := files["src/adapter/zz_generated_fight_sqlite.rs"]; strings.Contains(schema, "CREATE INDEX") {
 		t.Errorf("a page over every row needs no index of its own\n%s", schema)
@@ -144,7 +203,7 @@ func TestAStoreWithoutAnOrderSortsByItsKeyAndHasNoCursor(t *testing.T) {
 func TestTheNameOfAStoreAndNotOfItsRowNamesItsTableItsFilesAndItsKeys(t *testing.T) {
 	root := copyOf(t, stores)
 	programtest.Set(t, root, specFile, "stores ArchiveStore", "row: Voucher\nkey: id\nlookups:\n  - by:\n      - secret\n    answers: one\nadapters:\n  - sqlite")
-	programtest.Set(t, root, specFile, "controllers Keeper ports 11", "ArchiveStore")
+	programtest.Set(t, root, specFile, "controllers Keeper ports 12", "ArchiveStore")
 
 	files := generateInto(t, root, "driver/idle")
 

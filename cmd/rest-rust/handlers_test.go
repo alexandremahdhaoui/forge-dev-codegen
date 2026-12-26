@@ -16,7 +16,9 @@ package main
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -319,9 +321,10 @@ func TestTheDirectoryOfTheCellDecidesBetweenAClientAndADriver(t *testing.T) {
 	for cell, tc := range map[string]struct {
 		layout map[string]any
 		holds  string
+		paths  []string
 	}{
-		"src/adapter/places_client": {nil, "pub struct PlacesRestClient {"},
-		"src/driver/places":         {calls, "pub struct HttpDriver {"},
+		"src/adapter/places_client": {nil, "pub struct PlacesRestClient {", []string{"mod.rs", "zz_generated_cell.yaml", "zz_generated_wire.rs"}},
+		"src/driver/places":         {calls, "pub struct HttpDriver {", []string{"mod.rs", "zz_generated_cell.yaml", "zz_generated_connection.rs", "zz_generated_wire.rs"}},
 	} {
 		input := inputOf(t, cell)
 		input.Layout = tc.layout
@@ -333,11 +336,16 @@ func TestTheDirectoryOfTheCellDecidesBetweenAClientAndADriver(t *testing.T) {
 
 		files := map[string]string{}
 		for _, f := range out.Files {
+			if f.Content == "" {
+				t.Errorf("%s has the empty file %s", cell, f.Path)
+			}
+
 			files[f.Path] = f.Content
 		}
 
-		if !strings.Contains(files["mod.rs"], tc.holds) || files["zz_generated_wire.rs"] == "" || files["zz_generated_cell.yaml"] == "" || len(files) != 3 || !out.Manifest {
-			t.Errorf("%s has other files than the three of its form", cell)
+		paths := slices.Sorted(maps.Keys(files))
+		if !strings.Contains(files["mod.rs"], tc.holds) || !slices.Equal(paths, tc.paths) || !out.Manifest {
+			t.Errorf("%s has the files %q, want %q", cell, paths, tc.paths)
 		}
 	}
 }

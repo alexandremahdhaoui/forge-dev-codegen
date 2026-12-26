@@ -28,7 +28,7 @@ const (
 	ticketVerifierError   = TicketVerifierPort + "Error"
 )
 
-func TicketVerifier(adapters []string) (portkinds.Port, error) {
+func TicketVerifier(language string, adapters []string) (portkinds.Port, error) {
 	kinds, err := portkinds.Embedded()
 	if err != nil {
 		return portkinds.Port{}, fmt.Errorf("reading the port kinds: %w", err)
@@ -51,7 +51,7 @@ func TicketVerifier(adapters []string) (portkinds.Port, error) {
 		resolve = kinds.ResolvePort
 	}
 
-	return resolve(portkinds.Rust, spec, nil, map[string]portkinds.Schema{SubjectType: subject})
+	return resolve(language, spec, nil, map[string]portkinds.Schema{SubjectType: subject})
 }
 
 func TicketVerifierClientShape(call ClientCall, subject []Assign) ClientShape {

@@ -140,7 +140,12 @@ func (c cell) handler(r Rpc, call wire.BoundCall, converter *wire.Converter) (rp
 		return rpcView{}, err
 	}
 
-	called := fmt.Sprintf("self.%s.%s(%s).map_err(status_of)?;", rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, argument)
+	if argument != "" {
+		handler.Lines = append(handler.Lines, "let input = "+argument+";")
+		argument = "input"
+	}
+
+	called := fmt.Sprintf("tokio::task::block_in_place(|| self.%s.%s(%s)).map_err(status_of)?;", rustname.Snake(call.Controller.Name+"Controller"), call.Method.Ident, argument)
 
 	if len(reply.Fields) == 0 {
 		handler.Lines = append(handler.Lines, called)
@@ -182,6 +187,10 @@ fn status_of(error: ControllerError) -> tonic::Status {
 {{- end }}
     };
 
+    if std::error::Error::source(&error).is_some() {
+        eprintln!("{error:?}");
+    }
+
     tonic::Status::new(code, error.to_string())
 }
 
@@ -200,7 +209,7 @@ impl Default for GrpcDriverConfig {
 fn readable(address: &str) -> &str {
     match address.parse::<std::net::SocketAddr>() {
         Ok(_) => address,
-        Err(_) => "an address that is hidden, because it is no IP address with a port like 127.0.0.1:8080",
+        Err(_) => "an address that is not shown because it may contain a secret, expected an IP address with a port like 127.0.0.1:8080",
     }
 }
 
@@ -228,8 +237,15 @@ pub enum GrpcDriverError {
     NotBound { address: String },
 }
 
+const METHODS_AT_THE_SAME_TIME: usize = ` + wire.MethodsAtTheSameTime + `;
+
+const OPEN_CALLS_OF_A_CONNECTION: u32 = ` + wire.MethodsAtTheSameTime + `;
+
+const LONGEST_QUEUE_OF_CONNECTIONS: u32 = ` + wire.LongestQueueOfConnections + `;
+
 #[derive(Clone)]
 struct GrpcService {
+    places: Arc<tokio::sync::Semaphore>,
 {{- range .Controllers }}
     {{ .Ident }}: Arc<dyn {{ .Trait }}>,
 {{- end }}
@@ -247,6 +263,7 @@ impl GrpcDriver {
         Self {
             config,
             service: GrpcService {
+                places: Arc::new(tokio::sync::Semaphore::new(METHODS_AT_THE_SAME_TIME)),
 {{- range .Controllers }}
                 {{ .Ident }},
 {{- end }}
@@ -260,13 +277,17 @@ impl GrpcDriver {
         self.stop = Some(stop);
     }
 
+    pub fn share_places(&mut self, places: Arc<tokio::sync::Semaphore>) {
+        self.service.places = places;
+    }
+
+` + wire.Listen + `
+
     pub async fn bind(&mut self) -> Result<(), GrpcDriverError> {
-        let listener = tokio::net::TcpListener::bind(&self.config.addr)
-            .await
-            .map_err(|source| GrpcDriverError::Bind {
-                address: self.config.addr.clone(),
-                source,
-            })?;
+        let listener = self.listen().await.map_err(|source| GrpcDriverError::Bind {
+            address: self.config.addr.clone(),
+            source,
+        })?;
 
         self.incoming = Some(tonic::transport::server::TcpIncoming::from(listener));
 
@@ -304,6 +325,7 @@ impl GrpcDriver {
         })?;
 
         let server = tonic::transport::Server::builder()
+            .max_concurrent_streams(OPEN_CALLS_OF_A_CONNECTION)
             .add_service(pb::{{ .ServerModule }}::{{ .Service }}Server::new(self.service));
         let ended = match self.stop.clone() {
             Some(mut stop) => {
@@ -326,6 +348,7 @@ impl pb::{{ .ServerModule }}::{{ .Service }} for GrpcService {
 {{- if $i }}
 {{ end }}
     async fn {{ .Ident }}(&self, {{ .Parameter }}: tonic::Request<pb::{{ .Request }}>) -> Result<tonic::Response<pb::{{ .Response }}>, tonic::Status> {
+        let _place = self.places.acquire().await.map_err(|closed| internal_error(&closed))?;
 {{- range .Lines }}
         {{ . }}
 {{- end }}

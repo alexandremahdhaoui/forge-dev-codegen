@@ -1,0 +1,518 @@
+{{- define "secret" -}}
+{{ .Header }}
+{{ $subject := .Spec.subject }}
+package {{ .Package }}
+
+import (
+	"context"
+	"crypto/subtle"
+
+	{{ quote .Types }}
+)
+
+type SecretConfig struct {
+	Secret string
+{{- range $subject.Properties }}
+	{{ .Config }} string
+{{- end }}
+}
+
+type secret struct {
+	secret  string
+	subject {{ $subject.Name }}
+}
+
+func NewSecret(_ context.Context, config SecretConfig) ({{ .Port.Name }}, error) {
+	return &secret{secret: config.Secret, subject: {{ $subject.Name }}{
+{{- range $subject.Properties }}
+		{{ .Field }}: config.{{ .Config }},
+{{- end }}
+	}}, nil
+}
+
+func (p *secret) Verify(_ context.Context, offered string) ({{ $subject.Name }}, error) {
+	if subtle.ConstantTimeCompare([]byte(offered), []byte(p.secret)) != 1 {
+		return {{ $subject.Name }}{}, &{{ .Port.Error }}{Method: "verify", Refusal: "the offered string does not match the configured secret"}
+	}
+
+	return p.subject, nil
+}
+{{ end -}}
+
+{{- define "jwks" -}}
+{{ .Header }}
+{{ $subject := .Spec.subject }}
+package {{ .Package }}
+
+import (
+	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rsa"
+	_ "crypto/sha256"
+	_ "crypto/sha512"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"math/big"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	{{ quote .Types }}
+	{{ quote .JSONValues }}
+)
+
+const (
+	longestFetch        = 10 * time.Second
+	longestKeySet       = 10 << 20
+	longestMaxAge       = 365 * 24 * 60 * 60
+	pauseBetweenFetches = 60 * time.Second
+	leeway              = 60 * time.Second
+	shortestRSAKey      = 2048
+	longestRSAKey       = 8192
+	longestExponent     = 4
+)
+
+var (
+	issuers = []string{ {{- range .Settings.issuers }}{{ quote . }}, {{ end -}} }
+
+	symmetric = []string{"HS256", "HS384", "HS512"}
+
+	algorithms = map[string]func(webKey) (checkSignature, error){
+		"RS256": withRSA(crypto.SHA256, rsa.VerifyPKCS1v15),
+		"RS384": withRSA(crypto.SHA384, rsa.VerifyPKCS1v15),
+		"RS512": withRSA(crypto.SHA512, rsa.VerifyPKCS1v15),
+		"PS256": withRSA(crypto.SHA256, verifyPSS),
+		"PS384": withRSA(crypto.SHA384, verifyPSS),
+		"PS512": withRSA(crypto.SHA512, verifyPSS),
+		"ES256": withCurve("P-256", elliptic.P256(), crypto.SHA256),
+		"ES384": withCurve("P-384", elliptic.P384(), crypto.SHA384),
+		"EdDSA": withEdwardsCurve,
+	}
+)
+
+type JwksConfig struct {
+	Audience string
+	Url      string
+}
+
+type webKey struct {
+	Kty string  `json:"kty"`
+	Kid *string `json:"kid"`
+	Alg *string `json:"alg"`
+	Crv string  `json:"crv"`
+	N   string  `json:"n"`
+	E   string  `json:"e"`
+	X   string  `json:"x"`
+	Y   string  `json:"y"`
+}
+
+type checkSignature func(message, signature []byte) bool
+
+type jwks struct {
+	config JwksConfig
+	client *http.Client
+
+	lock      sync.Mutex
+	keys      map[string]webKey
+	failure   error
+	nextFetch time.Time
+}
+
+func NewJwks(_ context.Context, config JwksConfig) ({{ .Port.Name }}, error) {
+	return &jwks{config: config, client: &http.Client{Timeout: longestFetch}}, nil
+}
+
+type outage struct{ cause error }
+
+func (o *outage) Error() string {
+	return o.Unavailable() + ": fetching the key set from the address in {{ camel (printf "%s_jwks_url" .Port.Snake) }}: " + o.cause.Error()
+}
+
+func (o *outage) Unwrap() error { return o.cause }
+
+func (*outage) Unavailable() string { return "the login server is not available, try again" }
+
+func refused(format string, values ...any) error {
+	return &{{ .Port.Error }}{Method: "verify", Refusal: fmt.Sprintf(format, values...)}
+}
+
+func bytesOf(text string) ([]byte, error) {
+	if strings.ContainsAny(text, "\r\n") {
+		return nil, errors.New("line break in base64")
+	}
+
+	return base64.RawURLEncoding.Strict().DecodeString(text)
+}
+
+func objectOf(text string) (map[string]any, error) {
+	raw, err := bytesOf(text)
+	if err != nil {
+		return nil, err
+	}
+
+	if !jsonvalues.IsText(raw) {
+		return nil, errors.New("not a JSON text in UTF-8")
+	}
+
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+
+	if fields == nil {
+		return nil, errors.New("not a JSON object")
+	}
+
+	return fields, nil
+}
+
+func headerOf(parts []string) (algorithm, kid string, err error) {
+	if len(parts) != 3 {
+		return "", "", refused("reading the token header: a token has three parts, separated by dots")
+	}
+
+	header, err := objectOf(parts[0])
+	if err != nil {
+		return "", "", refused("reading the token header: %v", err)
+	}
+
+	algorithm, _ = header["alg"].(string)
+	if _, isKnown := algorithms[algorithm]; !isKnown && !slices.Contains(symmetric, algorithm) {
+		return "", "", refused("reading the token header: unknown algorithm %q", algorithm)
+	}
+
+	if header["kid"] == nil {
+		return "", "", refused("the token header names no key id")
+	}
+
+	kid, isText := header["kid"].(string)
+	if !isText {
+		return "", "", refused("reading the token header: kid is no text")
+	}
+
+	return algorithm, kid, nil
+}
+
+func (p *jwks) Verify(ctx context.Context, offered string) ({{ $subject.Name }}, error) {
+	var none {{ $subject.Name }}
+
+	parts := strings.Split(offered, ".")
+
+	algorithm, kid, err := headerOf(parts)
+	if err != nil {
+		return none, err
+	}
+
+	key, err := p.key(ctx, kid)
+	if err != nil {
+		return none, err
+	}
+
+	isSigned, err := key.check(kid)
+	if err != nil {
+		return none, err
+	}
+
+	if algorithm != *key.Alg {
+		return none, refused("verifying the token against the key %q: InvalidAlgorithm", kid)
+	}
+
+	signature, err := bytesOf(parts[2])
+	if err != nil {
+		return none, refused("verifying the token against the key %q: %v", kid, err)
+	}
+
+	if !isSigned([]byte(parts[0]+"."+parts[1]), signature) {
+		return none, refused("the token signature does not match the key %q", kid)
+	}
+
+	return p.subjectOf(parts[1])
+}
+
+func (p *jwks) subjectOf(payload string) ({{ $subject.Name }}, error) {
+	var none {{ $subject.Name }}
+
+	claims, err := objectOf(payload)
+	if err != nil {
+		return none, refused("reading the token claims: %v", err)
+	}
+
+	for _, name := range []string{ {{- range $subject.Properties }}{{ quote .Name }}, {{ end -}} } {
+		if _, isText := claims[name].(string); !isText {
+			return none, refused("reading the token claims: missing field `%s`, or its value is no text", name)
+		}
+	}
+
+	isVerified, isFlag := claims["email_verified"].(bool)
+	if claims["email_verified"] != nil && !isFlag {
+		return none, refused("reading the token claims: email_verified is not true or false")
+	}
+
+	if err := p.checkClaims(claims, time.Now()); err != nil {
+		return none, err
+	}
+
+	if !isVerified {
+		return none, refused("the token email_verified claim is not true")
+	}
+
+	var subject {{ $subject.Name }}
+{{ range $subject.Properties }}
+	subject.{{ .Field }}, _ = claims[{{ quote .Name }}].(string)
+{{- end }}
+
+	return subject, nil
+}
+
+func (p *jwks) checkClaims(claims map[string]any, now time.Time) error {
+	expiry, isNumber := claims["exp"].(float64)
+	if !isNumber || expiry < 0 || expiry >= math.MaxUint64 {
+		return refused("the token carries no exp claim")
+	}
+
+	issuedBy, isPresent := textsOf(claims["iss"])
+	if !isPresent {
+		return refused("the token carries no iss claim")
+	}
+
+	audiences, isPresent := textsOf(claims["aud"])
+	if !isPresent {
+		return refused("the token carries no aud claim")
+	}
+
+	switch {
+	case math.Round(expiry) < float64(now.Add(-leeway).Unix()):
+		return refused("the token expired")
+	case !slices.ContainsFunc(issuedBy, func(name string) bool { return slices.Contains(issuers, name) }):
+		return refused("the token names another issuer")
+	case !slices.Contains(audiences, p.config.Audience):
+		return refused("the token names another audience")
+	default:
+		return nil
+	}
+}
+
+func textsOf(claim any) ([]string, bool) {
+	if text, isText := claim.(string); isText {
+		return []string{text}, true
+	}
+
+	entries, isList := claim.([]any)
+	texts := make([]string, 0, len(entries))
+
+	for _, entry := range entries {
+		text, isText := entry.(string)
+		if !isText {
+			return nil, false
+		}
+
+		texts = append(texts, text)
+	}
+
+	return texts, isList
+}
+
+func (p *jwks) key(ctx context.Context, kid string) (webKey, error) {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+
+	if !time.Now().Before(p.nextFetch) {
+		keys, lifetime, err := p.fetch(context.WithoutCancel(ctx))
+		p.keys, p.failure = keys, err
+		p.nextFetch = time.Now().Add(max(lifetime, pauseBetweenFetches))
+	}
+
+	if p.failure != nil {
+		return webKey{}, &{{ .Port.Error }}{Method: "verify", Cause: &outage{cause: p.failure}}
+	}
+
+	key, isKnown := p.keys[kid]
+	if !isKnown {
+		return key, refused("no published key carries the key id %q", kid)
+	}
+
+	return key, nil
+}
+
+func withoutAddress(err error) error {
+	var failed *url.Error
+	if errors.As(err, &failed) {
+		return failed.Err
+	}
+
+	return err
+}
+
+func (p *jwks) fetch(ctx context.Context) (map[string]webKey, time.Duration, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.config.Url, http.NoBody)
+	if err != nil {
+		return nil, 0, errors.New("the value is no valid URL")
+	}
+
+	response, err := p.client.Do(request)
+	if err != nil {
+		return nil, 0, withoutAddress(err)
+	}
+
+	defer func() { _ = response.Body.Close() }()
+
+	if response.StatusCode >= http.StatusBadRequest {
+		return nil, 0, errors.New("status " + response.Status)
+	}
+
+	body, err := io.ReadAll(http.MaxBytesReader(nil, response.Body, longestKeySet))
+	if err != nil {
+		return nil, 0, err
+	}
+
+	set := struct {
+		Keys *[]webKey `json:"keys"`
+	}{}
+	if err := json.Unmarshal(body, &set); err != nil {
+		return nil, 0, fmt.Errorf("reading the key set: %w", err)
+	}
+
+	if set.Keys == nil {
+		return nil, 0, errors.New("reading the key set: missing field keys")
+	}
+
+	keys := map[string]webKey{}
+
+	for _, key := range *set.Keys {
+		if key.Kid != nil {
+			keys[*key.Kid] = key
+		}
+	}
+
+	return keys, maxAgeOf(response.Header), nil
+}
+
+func maxAgeOf(header http.Header) time.Duration {
+	for directive := range strings.SplitSeq(strings.Join(header.Values("Cache-Control"), ","), ",") {
+		seconds, isMaxAge := strings.CutPrefix(strings.TrimSpace(directive), "max-age=")
+		if !isMaxAge {
+			continue
+		}
+
+		if age, err := strconv.ParseUint(seconds, 10, 64); err == nil {
+			return time.Duration(min(age, longestMaxAge)) * time.Second
+		}
+	}
+
+	return 0
+}
+
+func (k webKey) check(kid string) (checkSignature, error) {
+	if k.Kty == "oct" {
+		return nil, refused("the key %q is symmetric and anyone can read a published key set", kid)
+	}
+
+	if k.Alg == nil {
+		return nil, refused("the key %q names no algorithm", kid)
+	}
+
+	if slices.Contains(symmetric, *k.Alg) {
+		return nil, refused("verifying the token against the key %q: InvalidKeyFormat", kid)
+	}
+
+	read, isKnown := algorithms[*k.Alg]
+	if !isKnown {
+		return nil, refused("the key %q names the algorithm %q that verifies no token", kid, *k.Alg)
+	}
+
+	check, err := read(k)
+	if err != nil {
+		return nil, refused("reading the key %q: %v", kid, err)
+	}
+
+	return check, nil
+}
+
+func digestOf(hash crypto.Hash, message []byte) []byte {
+	digest := hash.New()
+	digest.Write(message)
+
+	return digest.Sum(nil)
+}
+
+func verifyPSS(key *rsa.PublicKey, hash crypto.Hash, digest, signature []byte) error {
+	return rsa.VerifyPSS(key, hash, digest, signature, &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash})
+}
+
+func withRSA(hash crypto.Hash, verify func(*rsa.PublicKey, crypto.Hash, []byte, []byte) error) func(webKey) (checkSignature, error) {
+	return func(k webKey) (checkSignature, error) {
+		modulus, errOfModulus := bytesOf(k.N)
+		exponent, errOfExponent := bytesOf(k.E)
+
+		if err := errors.Join(errOfModulus, errOfExponent); err != nil {
+			return nil, err
+		}
+
+		if k.Kty != "RSA" || len(exponent) > longestExponent {
+			return nil, errors.New("not an RSA key")
+		}
+
+		key := &rsa.PublicKey{N: new(big.Int).SetBytes(modulus), E: int(new(big.Int).SetBytes(exponent).Int64())}
+		isStrong := key.N.BitLen() >= shortestRSAKey && key.N.BitLen() <= longestRSAKey
+
+		return func(message, signature []byte) bool {
+			return isStrong && verify(key, hash, digestOf(hash, message), signature) == nil
+		}, nil
+	}
+}
+
+func withCurve(name string, curve elliptic.Curve, hash crypto.Hash) func(webKey) (checkSignature, error) {
+	return func(k webKey) (checkSignature, error) {
+		size := (curve.Params().BitSize + 7) / 8
+		x, errOfX := bytesOf(k.X)
+		y, errOfY := bytesOf(k.Y)
+
+		if err := errors.Join(errOfX, errOfY); err != nil {
+			return nil, err
+		}
+
+		if k.Kty != "EC" || k.Crv != name || len(x) != size || len(y) != size {
+			return nil, fmt.Errorf("not a key of the curve %s", name)
+		}
+
+		key, err := ecdsa.ParseUncompressedPublicKey(curve, slices.Concat([]byte{4}, x, y))
+		if err != nil {
+			return nil, err
+		}
+
+		return func(message, signature []byte) bool {
+			if len(signature) != 2*size {
+				return false
+			}
+
+			r, s := new(big.Int).SetBytes(signature[:size]), new(big.Int).SetBytes(signature[size:])
+
+			return ecdsa.Verify(key, digestOf(hash, message), r, s)
+		}, nil
+	}
+}
+
+func withEdwardsCurve(k webKey) (checkSignature, error) {
+	key, err := bytesOf(k.X)
+	if err != nil {
+		return nil, err
+	}
+
+	if k.Kty != "OKP" || k.Crv != "Ed25519" || len(key) != ed25519.PublicKeySize {
+		return nil, errors.New("not an Ed25519 key")
+	}
+
+	return func(message, signature []byte) bool { return ed25519.Verify(key, message, signature) }, nil
+}
+{{ end -}}

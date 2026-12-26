@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::controller::{ControllerError, MemoController, MemoControllerImpl};
+use crate::controller::{ControllerError, MemoControllerImpl, MemoMethods, MemoPorts};
 use crate::types::memo::Memo;
 
-impl MemoController for MemoControllerImpl {
-    fn create(&self, input: Memo) -> Result<Memo, ControllerError> {
-        self.memo_store.put(input.clone())?;
+impl MemoMethods for MemoControllerImpl {
+    fn create(&self, ports: &MemoPorts, input: Memo) -> Result<Memo, ControllerError> {
+        ports.memo_store.put(input.clone())?;
 
         Ok(input)
     }

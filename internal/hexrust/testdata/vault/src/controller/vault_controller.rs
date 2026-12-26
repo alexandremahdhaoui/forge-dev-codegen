@@ -1,11 +1,11 @@
-use crate::controller::{ControllerError, VaultController, VaultControllerImpl};
+use crate::controller::{ControllerError, VaultControllerImpl, VaultMethods, VaultPorts};
 use crate::types::document::Document;
 use crate::types::entry::Entry;
 use crate::types::finding::Finding;
 
-impl VaultController for VaultControllerImpl {
-    fn lint(&self, input: Document) -> Result<Vec<Finding>, ControllerError> {
-        let message = self.vault.read(&input.path)?;
+impl VaultMethods for VaultControllerImpl {
+    fn lint(&self, ports: &VaultPorts, input: Document) -> Result<Vec<Finding>, ControllerError> {
+        let message = ports.vault.read(&input.path)?;
 
         Ok(vec![Finding {
             path: input.path,
@@ -17,7 +17,7 @@ impl VaultController for VaultControllerImpl {
         }])
     }
 
-    fn show(&self, input: Entry) -> Result<Entry, ControllerError> {
-        Ok(Entry { name: self.vault.read(&input.name)? })
+    fn show(&self, ports: &VaultPorts, input: Entry) -> Result<Entry, ControllerError> {
+        Ok(Entry { name: ports.vault.read(&input.name)? })
     }
 }

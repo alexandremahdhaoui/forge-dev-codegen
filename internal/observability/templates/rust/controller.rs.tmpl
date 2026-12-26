@@ -1,0 +1,9 @@
+{{ .Header }}
+
+use crate::port::observability::ObservabilityError;
+use crate::types::observability::Request;
+
+#[cfg_attr(test, mockall::automock)]
+pub trait ObservabilityController: Send + Sync {
+    fn record(&self, request: &Request) -> Result<(), ObservabilityError>;
+}

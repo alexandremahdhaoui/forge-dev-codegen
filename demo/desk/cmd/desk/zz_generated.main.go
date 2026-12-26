@@ -237,21 +237,6 @@ func tools(general []string) []clidriver.Tool {
 	}
 }
 
-type pathReader struct{ err error }
-
-func (r *pathReader) directory(parameter, path string) string {
-	absolute, err := filepath.Abs(path)
-	if path == "" {
-		err = fmt.Errorf("the path is empty")
-	}
-
-	if err != nil && r.err == nil {
-		r.err = fmt.Errorf("reading the parameter %s: %w", parameter, err)
-	}
-
-	return absolute
-}
-
 func runAsk(ctx context.Context, called clidriver.Invocation) (int, error) {
 	driver, input, err := buildAsk(ctx, called.Arguments)
 	if err != nil {
@@ -272,8 +257,8 @@ func buildAsk(_ context.Context, arguments []string) (*clidriver.AskDriver, desk
 	screen := clidriver.NewScreen(false)
 	paths := &pathReader{}
 
-	settings := runtypes.MailSettings{EngineDir: paths.directory("engineDir", config.EngineDir)}
-	mailController := mailcontroller.New(mailcontroller.Ports{Reads: runadapter.NewMailReads(settings)})
+	mailSettings := runtypes.MailSettings{EngineDir: paths.directory("engineDir", config.EngineDir)}
+	mailController := mailcontroller.New(mailcontroller.ControllerPorts{Reads: runadapter.NewMailReads(mailSettings)})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
 	input = desktypes.Question{Engine: config.Engine, Title: config.Title}
@@ -311,14 +296,14 @@ func buildBorrow(ctx context.Context, arguments []string) (*clidriver.BorrowDriv
 	case "other_desk_system":
 		otherDeskPort, err = otherdeskadapter.NewSystem(ctx, otherdeskadapter.SystemConfig{Desk: config.OtherDeskSystemDesk})
 	default:
-		err = fmt.Errorf("the value names no adapter and is hidden, the adapters are other_desk_system")
+		err = fmt.Errorf("unknown adapter, expected other_desk_system. The value is not shown because it may contain a secret")
 	}
 
 	if err != nil {
 		return nil, input, screen.Explain(fmt.Errorf("building OtherDesk: %w", err))
 	}
 
-	neighborController := neighborcontroller.New(neighborcontroller.Ports{OtherDesk: otherDeskPort})
+	neighborController := neighborcontroller.New(neighborcontroller.ControllerPorts{OtherDesk: otherDeskPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
 	input = desktypes.Title{Title: config.Title}
@@ -358,15 +343,15 @@ func buildLines(ctx context.Context, arguments []string) (*clidriver.LinesDriver
 	case "clock_system":
 		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{})
 	default:
-		err = fmt.Errorf("the value names no adapter and is hidden, the adapters are clock_fixed, clock_system")
+		err = fmt.Errorf("unknown adapter, expected clock_fixed, clock_system. The value is not shown because it may contain a secret")
 	}
 
 	if err != nil {
 		return nil, input, screen.Explain(fmt.Errorf("building Clock: %w", err))
 	}
 
-	settings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
-	noteController := notecontroller.New(notecontroller.Ports{Reads: runadapter.NewNoteReads(settings), Clock: clockPort})
+	noteSettings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
+	noteController := notecontroller.New(notecontroller.ControllerPorts{Reads: runadapter.NewNoteReads(noteSettings), Clock: clockPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
 	input = desktypes.Title{Title: config.Title}
@@ -406,15 +391,15 @@ func buildOpen(ctx context.Context, arguments []string) (*clidriver.DriverOfChan
 	case "clock_system":
 		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{})
 	default:
-		err = fmt.Errorf("the value names no adapter and is hidden, the adapters are clock_fixed, clock_system")
+		err = fmt.Errorf("unknown adapter, expected clock_fixed, clock_system. The value is not shown because it may contain a secret")
 	}
 
 	if err != nil {
 		return nil, input, screen.Explain(fmt.Errorf("building Clock: %w", err))
 	}
 
-	settings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
-	noteController := notecontroller.New(notecontroller.Ports{Reads: runadapter.NewNoteReads(settings), Clock: clockPort})
+	noteSettings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
+	noteController := notecontroller.New(notecontroller.ControllerPorts{Reads: runadapter.NewNoteReads(noteSettings), Clock: clockPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
 	input = desktypes.Title{Title: config.Title}
@@ -423,7 +408,7 @@ func buildOpen(ctx context.Context, arguments []string) (*clidriver.DriverOfChan
 		return nil, input, paths.err
 	}
 
-	return clidriver.NewDriverOfChanges(notecontroller.NewChangesOfOpen(noteController, runs, settings), state, screen), input, nil
+	return clidriver.NewDriverOfChanges(notecontroller.NewChangesOfOpen(noteController, runs, noteSettings), state, screen), input, nil
 }
 
 func runPreview(ctx context.Context, called clidriver.Invocation) (int, error) {
@@ -454,15 +439,15 @@ func buildPreview(ctx context.Context, arguments []string) (*clidriver.DriverOfC
 	case "clock_system":
 		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{})
 	default:
-		err = fmt.Errorf("the value names no adapter and is hidden, the adapters are clock_fixed, clock_system")
+		err = fmt.Errorf("unknown adapter, expected clock_fixed, clock_system. The value is not shown because it may contain a secret")
 	}
 
 	if err != nil {
 		return nil, input, screen.Explain(fmt.Errorf("building Clock: %w", err))
 	}
 
-	settings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
-	noteController := notecontroller.New(notecontroller.Ports{Reads: runadapter.NewNoteReads(settings), Clock: clockPort})
+	noteSettings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
+	noteController := notecontroller.New(notecontroller.ControllerPorts{Reads: runadapter.NewNoteReads(noteSettings), Clock: clockPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
 	input = desktypes.Draft{Importance: int64(config.Importance), Labels: config.Labels, Mood: desktypes.Mood(config.Mood), Pin: config.Pin, RemindAfter: config.RemindAfter.Milliseconds(), Tags: config.Tags, Text: config.Text, Title: config.Title}
@@ -471,7 +456,7 @@ func buildPreview(ctx context.Context, arguments []string) (*clidriver.DriverOfC
 		return nil, input, paths.err
 	}
 
-	return clidriver.NewDriverOfChanges(notecontroller.NewChangesOfWrite(noteController, runs, settings), state, screen), input, nil
+	return clidriver.NewDriverOfChanges(notecontroller.NewChangesOfWrite(noteController, runs, noteSettings), state, screen), input, nil
 }
 
 func runShow(ctx context.Context, called clidriver.Invocation) (int, error) {
@@ -502,15 +487,15 @@ func buildShow(ctx context.Context, arguments []string) (*clidriver.ShowDriver, 
 	case "clock_system":
 		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{})
 	default:
-		err = fmt.Errorf("the value names no adapter and is hidden, the adapters are clock_fixed, clock_system")
+		err = fmt.Errorf("unknown adapter, expected clock_fixed, clock_system. The value is not shown because it may contain a secret")
 	}
 
 	if err != nil {
 		return nil, input, screen.Explain(fmt.Errorf("building Clock: %w", err))
 	}
 
-	settings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
-	noteController := notecontroller.New(notecontroller.Ports{Reads: runadapter.NewNoteReads(settings), Clock: clockPort})
+	noteSettings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
+	noteController := notecontroller.New(notecontroller.ControllerPorts{Reads: runadapter.NewNoteReads(noteSettings), Clock: clockPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
 	input = desktypes.Title{Title: config.Title}
@@ -550,15 +535,15 @@ func buildWrite(ctx context.Context, arguments []string) (*clidriver.DriverOfCha
 	case "clock_system":
 		clockPort, err = clockadapter.NewSystem(ctx, clockadapter.SystemConfig{})
 	default:
-		err = fmt.Errorf("the value names no adapter and is hidden, the adapters are clock_fixed, clock_system")
+		err = fmt.Errorf("unknown adapter, expected clock_fixed, clock_system. The value is not shown because it may contain a secret")
 	}
 
 	if err != nil {
 		return nil, input, screen.Explain(fmt.Errorf("building Clock: %w", err))
 	}
 
-	settings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
-	noteController := notecontroller.New(notecontroller.Ports{Reads: runadapter.NewNoteReads(settings), Clock: clockPort})
+	noteSettings := runtypes.NoteSettings{EditorProgram: config.EditorProgram, NoteDir: paths.directory("noteDir", config.NoteDir)}
+	noteController := notecontroller.New(notecontroller.ControllerPorts{Reads: runadapter.NewNoteReads(noteSettings), Clock: clockPort})
 	runs := runadapter.New(paths.directory("stateDir", config.StateDir))
 	state := changescontroller.NewState(runs)
 	input = desktypes.Draft{Importance: int64(config.Importance), Labels: config.Labels, Mood: desktypes.Mood(config.Mood), Pin: config.Pin, RemindAfter: config.RemindAfter.Milliseconds(), Tags: config.Tags, Text: config.Text, Title: config.Title}
@@ -567,5 +552,20 @@ func buildWrite(ctx context.Context, arguments []string) (*clidriver.DriverOfCha
 		return nil, input, paths.err
 	}
 
-	return clidriver.NewDriverOfChanges(notecontroller.NewChangesOfWrite(noteController, runs, settings), state, screen), input, nil
+	return clidriver.NewDriverOfChanges(notecontroller.NewChangesOfWrite(noteController, runs, noteSettings), state, screen), input, nil
+}
+
+type pathReader struct{ err error }
+
+func (r *pathReader) directory(parameter, path string) string {
+	absolute, err := filepath.Abs(path)
+	if path == "" {
+		err = fmt.Errorf("the path is empty")
+	}
+
+	if err != nil && r.err == nil {
+		r.err = fmt.Errorf("reading the parameter %s: %w", parameter, err)
+	}
+
+	return absolute
 }

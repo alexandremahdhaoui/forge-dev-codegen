@@ -137,21 +137,21 @@ calls:
 	}
 
 	programtest.Set(t, root, callsFile, "types Picture", "rows:\n  list: string\nstatus: string\nmessage: string")
-	programtest.Write(t, root, "src/controller/word_controller.rs", `use crate::controller::{ControllerError, WordController, WordControllerImpl};
+	programtest.Write(t, root, "src/controller/word_controller.rs", `use crate::controller::{ControllerError, WordControllerImpl, WordMethods};
 use crate::types::next::Next;
 use crate::types::words::Words;
 
-impl WordController for WordControllerImpl {
+impl WordMethods for WordControllerImpl {
     fn say(&self, _input: Words) -> Result<Next, ControllerError> {
         Err(ControllerError::word_is_unknown())
     }
 }
 `)
-	programtest.Write(t, root, "src/controller/screen_controller.rs", `use crate::controller::{ControllerError, ScreenController, ScreenControllerImpl};
+	programtest.Write(t, root, "src/controller/screen_controller.rs", `use crate::controller::{ControllerError, ScreenControllerImpl, ScreenMethods};
 use crate::types::command::Command;
 use crate::types::next::Next;
 
-impl ScreenController for ScreenControllerImpl {
+impl ScreenMethods for ScreenControllerImpl {
     fn act(&self, _input: Command) -> Result<Next, ControllerError> {
         Err(ControllerError::word_is_unknown())
     }

@@ -149,6 +149,12 @@ func TestAWishMakesExactlyItsOwnCallFail(t *testing.T) {
 	}
 
 	m.env = nil
+	m.run(t, "", "show").check(t, 1, "", "memo: no memo has the title \"today\"\n")
+
+	if code, body := post(t, address, "today", ""); code != http.StatusCreated {
+		t.Errorf("the same request after the lost answer gives %d %s", code, body)
+	}
+
 	m.run(t, "", "show").check(t, 0, "tea\n", "")
 
 	var group sync.WaitGroup
@@ -199,7 +205,7 @@ func TestAWishThatCannotComeTrueIsRefusedByName(t *testing.T) {
 		}
 	}
 
-	m.run(t, "", "show").check(t, 1, "", warningOfTheInjection+"memo: running show: no memo has the title \"today\"\n")
+	m.run(t, "", "show").check(t, 1, "", warningOfTheInjection+"memo: no memo has the title \"today\"\n")
 }
 
 func TestTwoRequestsOnOneThreadKeepTheirOwnWishes(t *testing.T) {
@@ -232,7 +238,7 @@ func TestAWishReachesACommandThroughItsVariable(t *testing.T) {
 	m.run(t, "", "show").check(t, 0, "tea\n", warningOfTheInjection)
 
 	m.env = []string{"MEMO_INJECT_ERRORS=true", failure}
-	m.run(t, "", "show").check(t, 1, "", warningOfTheInjection+`memo: running show: getting memo "today": the test "bread" injects this error into MemoStore.get`+"\n")
+	m.run(t, "", "show").check(t, 1, "", warningOfTheInjection+`memo: getting memo "today": the test "bread" injects this error into MemoStore.get`+"\n")
 
 	m.env = []string{"MEMO_INJECT_ERRORS=true", "FORGE_INJECTION=" + wish("bread", `{"port": "Clock.now", "delay": "1s", "calls": "every"}`)}
 

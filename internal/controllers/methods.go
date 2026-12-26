@@ -26,18 +26,22 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/layoutports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const AuthenticationTrait = "AuthenticationController"
+const (
+	Authentication      = "Authentication"
+	AuthenticationTrait = Authentication + "Controller"
+)
 
 var methodsOfRust = []string{"asRef", "clone", "drop", "into", "new", "toOwned", "tryInto"}
 
 var reservedControllers = map[string]string{
-	"Authentication": "the generator writes the controller that checks a login",
-	"Changes":        "the generator writes the controller that performs a list of changes",
-	"Formatting":     "the generator writes the controller that chooses the format of an answer",
-	"State":          "the generator writes the controller that repairs a stopped run",
+	Authentication: "the generator writes the controller that checks a login",
+	"Changes":      "the generator writes the controller that performs a list of changes",
+	"Formatting":   "the generator writes the controller that chooses the format of an answer",
+	"State":        "the generator writes the controller that repairs a stopped run",
 }
 
 type Controller struct {
@@ -140,45 +144,68 @@ func (s *Spec) readControllers(d document) error {
 	for _, name := range names {
 		c, err := s.controllerOf(name, d.Controllers[name], kinds, declared)
 		if err != nil {
-			return fmt.Errorf("controller %q: %w", name, err)
+			return refusal.At(fmt.Errorf("controller %q: %w", name, err), "controllers", name)
 		}
 
 		s.Controllers = append(s.Controllers, c)
 	}
 
 	if err := refuseEqualNames(names); err != nil {
-		return fmt.Errorf("controllers: %w", err)
+		return refusal.At(fmt.Errorf("controllers: %w", err), "controllers")
 	}
 
 	schemas := s.schemas()
 
 	for _, name := range slices.Sorted(maps.Keys(declared)) {
-		kind := declared[name].Kind
-
-		if add, isOwn := map[string]func(layoutports.Spec) error{ConcreteKind: s.addConcretePort, ToolKind: s.addToolPort}[kind]; isOwn {
-			if err := add(declared[name]); err != nil {
-				return err
-			}
-
-			continue
+		if err := s.addDeclaredPort(declared[name], kinds, schemas); err != nil {
+			return refusal.At(err, d.pathOfPort(name)...)
 		}
-
-		if _, known := kinds.Kind(kind); !known && kind != "" {
-			names := append(kinds.WrittenIn(string(s.language)).Names(), ConcreteKind, ToolKind)
-			slices.Sort(names)
-
-			return fmt.Errorf("port %q is of kind %q, the kinds are %s", name, kind, list(names))
-		}
-
-		port, err := kinds.Resolve(string(s.language), declared[name], s.settingsForPorts(), schemas)
-		if err != nil {
-			return err
-		}
-
-		s.KindPorts = append(s.KindPorts, port)
 	}
 
 	return nil
+}
+
+func (s *Spec) addDeclaredPort(declared layoutports.Spec, kinds portkinds.Table, schemas map[string]portkinds.Schema) error {
+	if add, isOwn := map[string]func(layoutports.Spec) error{ConcreteKind: s.addConcretePort, ToolKind: s.addToolPort}[declared.Kind]; isOwn {
+		return add(declared)
+	}
+
+	if _, known := kinds.Kind(declared.Kind); !known && declared.Kind != "" {
+		names := append(kinds.WrittenIn(string(s.language)).Names(), ConcreteKind, ToolKind)
+		slices.Sort(names)
+
+		return fmt.Errorf("port %q is of kind %q, the kinds are %s", declared.Name, declared.Kind, list(names))
+	}
+
+	port, err := kinds.Resolve(string(s.language), declared, s.settingsForPorts(), schemas)
+	if err != nil {
+		return err
+	}
+
+	s.KindPorts = append(s.KindPorts, port)
+
+	return nil
+}
+
+func (d document) pathOfPort(name string) []any {
+	for _, controller := range slices.Sorted(maps.Keys(d.Controllers)) {
+		var c declaredController
+		if json.Unmarshal(d.Controllers[controller], &c) != nil {
+			continue
+		}
+
+		declares := func(raw json.RawMessage) bool {
+			var port layoutports.Spec
+
+			return json.Unmarshal(raw, &port) == nil && port.Name == name && !port.NamesAForeignPort()
+		}
+
+		if i := slices.IndexFunc(c.Ports, declares); i >= 0 {
+			return []any{"controllers", controller, "ports", i}
+		}
+	}
+
+	return []any{"controllers"}
 }
 
 func (s *Spec) controllerOf(name string, raw json.RawMessage, kinds portkinds.Table, declared map[string]layoutports.Spec) (Controller, error) {
@@ -203,13 +230,13 @@ func (s *Spec) controllerOf(name string, raw json.RawMessage, kinds portkinds.Ta
 
 	for i, port := range d.Ports {
 		if err := c.addPort(port, kinds, declared); err != nil {
-			return Controller{}, fmt.Errorf("port %d: %w", i, err)
+			return Controller{}, refusal.At(fmt.Errorf("port %d: %w", i, err), "ports", i)
 		}
 	}
 
 	use, err := kinds.UseOf(string(s.language), c.Functions, s.settingsForPorts())
 	if err != nil {
-		return Controller{}, err
+		return Controller{}, refusal.At(err, "ports")
 	}
 
 	if len(d.Methods) == 0 {
@@ -221,7 +248,7 @@ func (s *Spec) controllerOf(name string, raw json.RawMessage, kinds portkinds.Ta
 	for _, method := range names {
 		m, err := s.methodOf(method, d.Methods[method], use)
 		if err != nil {
-			return Controller{}, fmt.Errorf("method %q: %w", method, err)
+			return Controller{}, refusal.At(fmt.Errorf("method %q: %w", method, err), "methods", method)
 		}
 
 		c.Methods = append(c.Methods, m)
@@ -423,16 +450,16 @@ func (s *Spec) readLogin(d document) error {
 	}
 
 	if !s.NeedsSubject() {
-		return fmt.Errorf("login: no method carries subject: true, so nothing would check a ticket")
+		return refusal.At(fmt.Errorf("login: no method carries subject: true, so nothing would check a ticket"), "login")
 	}
 
-	if _, taken := find(s.Errors, func(e DeclaredError) bool { return rustname.Snake(e.Name) == "ticket_refused" }); taken {
-		return fmt.Errorf("error %q: the name is reserved, the generator writes this error for a refused ticket", "ticketRefused")
+	if taken, isTaken := find(s.Errors, func(e DeclaredError) bool { return rustname.Snake(e.Name) == "ticket_refused" }); isTaken {
+		return refusal.At(fmt.Errorf("error %q: the name is reserved, the generator writes this error for a refused ticket", "ticketRefused"), "errors", taken.Name)
 	}
 
 	login, err := loginOf(d.Login)
 	if err != nil {
-		return fmt.Errorf("login: %w", err)
+		return refusal.At(fmt.Errorf("login: %w", err), "login")
 	}
 
 	s.Login = login
@@ -497,18 +524,18 @@ func (s *Spec) checkConsumers() error {
 
 		for _, port := range s.PortsOfClients(c) {
 			if endsLikeAStorePort(port) {
-				return fmt.Errorf("controller %q: port %s is not declared, the stores are %s", c.Name, port, namesOf(s.Stores, func(store Store) string { return store.Name }))
+				return refusal.At(fmt.Errorf("controller %q: port %s is not declared, the stores are %s", c.Name, port, namesOf(s.Stores, func(store Store) string { return store.Name })), "controllers", c.Name, "ports")
 			}
 		}
 	}
 
 	for _, store := range s.Stores {
 		if !slices.Contains(consumed, store.Name) {
-			return fmt.Errorf("store %q: no controller lists it below ports", store.Name)
+			return refusal.At(fmt.Errorf("store %q: no controller lists it below ports", store.Name), "stores", store.Name)
 		}
 
 		if store.Publishes != nil && !slices.Contains(consumed, store.Publishes.Port()) {
-			return fmt.Errorf("store %q: it publishes %s and no controller lists the port %s", store.Name, store.Publishes.Event, store.Publishes.Port())
+			return refusal.At(fmt.Errorf("store %q: it publishes %s and no controller lists the port %s", store.Name, store.Publishes.Event, store.Publishes.Port()), "stores", store.Name)
 		}
 	}
 

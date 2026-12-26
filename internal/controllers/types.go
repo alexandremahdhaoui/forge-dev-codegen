@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -176,27 +177,27 @@ func (s *Spec) readTypes(d document) error {
 	for _, name := range names {
 		t, err := typeOf(name, d.Types[name])
 		if err != nil {
-			return fmt.Errorf("type %q: %w", name, err)
+			return refusal.At(fmt.Errorf("type %q: %w", name, err), "types", name)
 		}
 
 		s.Types = append(s.Types, t)
 	}
 
 	if err := refuseEqualNames(names); err != nil {
-		return fmt.Errorf("types: %w", err)
+		return refusal.At(fmt.Errorf("types: %w", err), "types")
 	}
 
 	for _, t := range s.Types {
 		for _, f := range t.Fields {
 			if inner := f.Shape.innermost(); inner.Kind == Named && !slices.Contains(names, inner.Type) {
-				return fmt.Errorf("type %q: field %q: %s is not a type, the types are %s", t.Name, f.Name, inner.Type, list(names))
+				return refusal.At(fmt.Errorf("type %q: field %q: %s is not a type, the types are %s", t.Name, f.Name, inner.Type, list(names)), "types", t.Name, f.Name)
 			}
 		}
 	}
 
 	for _, t := range s.Types {
 		if circle := s.circleOf(t.Name, []string{t.Name}); circle != nil {
-			return fmt.Errorf("type %q: it holds itself through %s, put a list or a map in between", t.Name, strings.Join(circle, ", "))
+			return refusal.At(fmt.Errorf("type %q: it holds itself through %s, put a list or a map in between", t.Name, strings.Join(circle, ", ")), "types", t.Name)
 		}
 	}
 
@@ -271,7 +272,7 @@ func typeOf(name string, raw json.RawMessage) (Type, error) {
 	for _, field := range names {
 		f, err := fieldOf(field, fields[field])
 		if err != nil {
-			return Type{}, fmt.Errorf("field %q: %w", field, err)
+			return Type{}, refusal.At(fmt.Errorf("field %q: %w", field, err), field)
 		}
 
 		t.Fields = append(t.Fields, f)
@@ -408,7 +409,7 @@ func (s *Spec) checkFormats() error {
 			sorts := func(store Store) bool { return store.Row == t.Name && store.Order == f.Name }
 
 			if f.Format != "" && !slices.ContainsFunc(s.Stores, sorts) {
-				return fmt.Errorf("type %q: field %q: format %s generates nothing here, it belongs on the order of a store", t.Name, f.Name, f.Format)
+				return refusal.At(fmt.Errorf("type %q: field %q: format %s generates nothing here, it belongs on the order of a store", t.Name, f.Name, f.Format), "types", t.Name, f.Name)
 			}
 		}
 	}

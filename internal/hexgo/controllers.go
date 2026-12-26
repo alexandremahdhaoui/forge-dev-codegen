@@ -16,8 +16,8 @@ package hexgo
 
 import (
 	"fmt"
-	"go/token"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
@@ -44,16 +44,19 @@ type controllerView struct {
 	Run        string
 	RunTypes   string
 	InputTypes string
+	HasStores  bool
 }
 
 type portView struct {
-	Name  string
-	Field string
-	Type  string
+	Name    string
+	Type    string
+	Given   string
+	IsStore bool
 }
 
 type methodView struct {
 	Name    string
+	Subject string
 	Input   string
 	Changes string
 	Answer  string
@@ -63,8 +66,29 @@ func controllerPackage(name string) string { return goname.Word(name) + "control
 
 func controllerPlace(name string) string { return "internal/controller/" + controllerPackage(name) }
 
-func (m methodView) Signature() string {
-	arguments := []string{"ctx context.Context"}
+func (m methodView) Signature() string { return m.signature("ctx context.Context") }
+
+func (m methodView) SignatureWithPorts() string {
+	return m.signature("ctx context.Context", "ports Ports")
+}
+
+func (m methodView) Passes() string {
+	passed := ""
+
+	for _, argument := range []struct{ name, kind string }{{"subject", m.Subject}, {"input", m.Input}, {"changes", m.Changes}} {
+		if argument.kind != "" {
+			passed += ", " + argument.name
+		}
+	}
+
+	return passed
+}
+
+func (m methodView) signature(arguments ...string) string {
+	if m.Subject != "" {
+		arguments = append(arguments, "subject "+m.Subject)
+	}
+
 	if m.Input != "" {
 		arguments = append(arguments, "input "+m.Input)
 	}
@@ -129,20 +153,30 @@ func (w *writer) viewOfController(c controllers.Controller) (controllerView, err
 	text := ""
 
 	if use.Reads {
-		view.Ports = append(view.Ports, portView{Name: "Reads", Field: "reads", Type: "runadapter." + c.Name + "Reads"})
+		reads := "runadapter." + c.Name + "Reads"
+		view.Ports = append(view.Ports, portView{Name: "Reads", Type: reads, Given: reads})
 	}
 
 	for _, port := range c.Ports {
-		field := goname.Unexported(port)
-		if token.IsKeyword(field) || use.Reads && field == "reads" {
+		if use.Reads && port == "Reads" {
 			return view, fmt.Errorf("port %s: the name has another meaning in the generated struct, choose another name", port)
 		}
 
-		view.Ports = append(view.Ports, portView{Name: port, Field: field, Type: adapterPackage(port) + "." + port})
+		if !w.isStore(port) && adapterPackage(port) == storePackage && len(w.spec.Stores) > 0 {
+			return view, fmt.Errorf("port %s: the package %s belongs to the stores, choose another name", port, storePackage)
+		}
+
+		added := portView{Name: port, Type: w.packageOfPort(port) + "." + port, Given: w.givenType(port), IsStore: w.isStore(port)}
+		view.HasStores = view.HasStores || added.IsStore
+		view.Ports = append(view.Ports, added)
 	}
 
 	for _, m := range c.Methods {
 		method := methodView{Name: goname.Exported(m.Name)}
+
+		if m.Subject {
+			method.Subject = w.typesPackage() + "." + controllers.SubjectType
+		}
 
 		if m.Input != "" {
 			method.Input = w.typesPackage() + "." + m.Input
@@ -150,6 +184,10 @@ func (w *writer) viewOfController(c controllers.Controller) (controllerView, err
 
 		if m.Answer != nil {
 			method.Answer = w.goType(*m.Answer)
+		}
+
+		if m.Stream != "" {
+			method.Answer = "<-chan " + w.typesPackage() + "." + m.Stream
 		}
 
 		if m.Changes {
@@ -172,7 +210,9 @@ func (w *writer) viewOfController(c controllers.Controller) (controllerView, err
 			continue
 		}
 
-		view.Imports = append(view.Imports, w.packageOf(adapterPlace(port.Name)))
+		if place := w.packageOf(w.placeOfPort(port.Name)); !slices.Contains(view.Imports, place) {
+			view.Imports = append(view.Imports, place)
+		}
 	}
 
 	if strings.Contains(text, w.typesPackage()+".") {

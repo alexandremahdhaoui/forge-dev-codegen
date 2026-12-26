@@ -28,14 +28,10 @@ func TestAMistakeInTheControllersStandsAtItsLineOfThatFile(t *testing.T) {
 	)
 
 	for name, test := range map[string]struct{ program, cell, old, new, want string }{
-		"a store": {
+		"a login that asks another program": {
 			"desk", commands, "controllers:\n  Mail:\n    ports:\n",
-			"stores:\n  TitleStore:\n    row: Title\n    key: title\n    lookups: []\n    adapters:\n      - memory\ncontrollers:\n  Mail:\n    ports:\n      - TitleStore\n",
-			`controllers.yaml:78: stores: hexagonal-go writes no store, declare a port of the kind runConcreteFunctions`,
-		},
-		"a stream": {
-			"desk", commands, "      ask:\n", "      watch:\n        stream: Answer\n      ask:\n",
-			`controllers.yaml:86: controller "Mail": method "watch": stream has no Go code, because no generator writes a server in Go`,
+			"login:\n  adapters:\n    - client\n  spec:\n    client:\n      port: IdentityClient\n      rpc: VerifyTicket\n      request:\n        token: token\n      reply:\n        id: account_id\ncontrollers:\n  Door:\n    methods:\n      open:\n        subject: true\n  Mail:\n    ports:\n",
+			`controllers.yaml:79: login: the adapter client is not supported in Go programs yet, use secret`,
 		},
 		"a port without a kind": {
 			"desk", commands, "controllers:\n  Mail:\n    ports:\n", "controllers:\n  Mail:\n    ports:\n      - PostOffice\n",

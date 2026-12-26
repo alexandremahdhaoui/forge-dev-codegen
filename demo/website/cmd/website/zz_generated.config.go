@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -30,6 +31,21 @@ var ErrMissingRequired = fmt.Errorf("required config key has no value")
 
 // ErrUnknownFlag is returned when argv holds a flag the spec does not declare.
 var ErrUnknownFlag = fmt.Errorf("unknown flag")
+
+var (
+	loginInText = regexp.MustCompile("://[^ \\t\\r\\n]*@")
+	queryInText = regexp.MustCompile("(://[^ \\t\\r\\n?#]*)[?#][^ \\t\\r\\n\"'\\x60]*")
+)
+
+type configError struct{ cause error }
+
+func (e configError) Error() string {
+	shown := loginInText.ReplaceAllString(e.cause.Error(), "://***@")
+
+	return queryInText.ReplaceAllString(shown, "${1}?***")
+}
+
+func (e configError) Unwrap() error { return e.cause }
 
 // WebsiteConfig is the config for website.
 type WebsiteConfig struct {
@@ -46,7 +62,13 @@ type WebsiteConfig struct {
 // LoadWebsiteConfig resolves config for website.
 //
 // Precedence is flag then env then default.
-func LoadWebsiteConfig(args []string) (WebsiteConfig, error) {
+func LoadWebsiteConfig(args []string) (_ WebsiteConfig, refused error) {
+	defer func() {
+		if refused != nil {
+			refused = configError{cause: refused}
+		}
+	}()
+
 	var c WebsiteConfig
 
 	flags, err := parseFlags(args, map[string]bool{

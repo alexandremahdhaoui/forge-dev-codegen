@@ -1,0 +1,8 @@
+name: players
+kind: hexagonal
+wiring:
+  specPath: ./wiring.yaml
+layout:
+  cells:
+    - driver/players
+    - driver/rest

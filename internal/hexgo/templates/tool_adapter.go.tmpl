@@ -10,9 +10,12 @@ import (
 {{- if .Reads }}
 	"encoding/json"
 {{- end }}
-{{- if .ReadsTypes }}
 
+{{ if .ReadsTypes }}
 	{{ quote .Types }}
+{{- end }}
+{{- if .UsesJSONValues }}
+	{{ quote .JSONValues }}
 {{- end }}
 )
 
@@ -51,40 +54,4 @@ func (port *portOf{{ $adapter }}) {{ .Signature }} {
 {{- end }}
 }
 {{ end }}
-{{- range .Writes }}
-func writeType{{ .Name }}(value {{ .Type }}) any {
-	fields := map[string]any{
-{{- range .Fields }}{{ if not .IsOptional }}
-		{{ quote .JSON }}: {{ .Value }},
-{{- end }}{{ end }}
-	}
-{{- range .Fields }}{{ if .IsOptional }}
-
-	if {{ .Name }} != nil {
-		fields[{{ quote .JSON }}] = {{ .Value }}
-	}
-{{- end }}{{ end }}
-
-	return fields
-}
-{{ end }}
-{{- range .Reads }}
-func readType{{ .Name }}(raw json.RawMessage) ({{ .Type }}, error) {
-	var value {{ .Type }}
-
-	fields, err := readObject(raw)
-	if err != nil {
-		return value, err
-	}
-{{ if .Fields }}
-	err = cmp.Or(
-{{- range .Fields }}
-		readField(fields, {{ quote .JSON }}, {{ .IsOptional }}, {{ .Value }}, &{{ .Name }}),
-{{- end }}
-	)
-{{ else }}
-	_ = fields
-{{ end }}
-	return value, err
-}
-{{ end -}}
+{{- template "json_types" . }}

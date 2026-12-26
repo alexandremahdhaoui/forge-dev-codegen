@@ -52,11 +52,12 @@ The generator pairs two fields with the same name. `greetingId` and
 fields with different names.
 
 The driver needs `controllers.yaml` beside `Cargo.toml`. The generator writes
-three files into the cell.
+four files into the cell.
 
 | File | Holds |
 |---|---|
 | `mod.rs` | `HttpDriver`, `HttpDriverConfig`, the router and one handler for each operation |
+| `zz_generated_connection.rs` | the connection that stays open until the method has ended |
 | `zz_generated_wire.rs` | one struct for each schema and the conversions to the types of the program |
 | `zz_generated_cell.yaml` | the cell manifest that hexagonal-rust reads |
 
@@ -104,8 +105,9 @@ refused, because a server cannot show the changes and ask a person.
 ### Errors
 
 A controller returns `ControllerError`, and the kind of the error decides the
-status. A failure of an adapter becomes 500 with the text `internal error`, and
-the driver prints the whole cause to stderr.
+status. A failure of an adapter becomes 500 with the text `internal error`. The
+driver prints the whole cause of such a failure to stderr, and also the cause when
+the database is busy or the login server is not available.
 
 | Kind in controllers.yaml | Status | Type in the body |
 |---|---|---|
@@ -116,6 +118,9 @@ the driver prints the whole cause to stderr.
 | `invalid` | 422 when the operation declares 422, 400 otherwise | `validation` |
 | `semantic` | 409 | `semantic` |
 | `rateLimited` | 429 | `rateLimiting` |
+| `unavailable` | 503 | `unavailable` |
+| none, the database is busy for more than 5 seconds | 503 | `unavailable` |
+| none, the adapter `jwks` cannot load the keys of the login server | 503 | `unavailable` |
 | `notImplemented` | 501 | `runtime` |
 
 ## Login
@@ -298,6 +303,49 @@ responses:
         schema:
           $ref: "#/components/schemas/ChatLine"
 ```
+
+## Many requests at the same time
+
+A program runs at most 256 methods at the same time. All its REST and gRPC servers
+share this limit. More requests wait. An open event stream does not count. The
+health checks do not count either, so they answer when all 256 methods run.
+
+A request that arrived completely runs to its end, also when its client closes the
+connection. The server keeps the connection open until the method has ended. A
+request that arrived only in part never runs.
+
+When a client sends several requests in one write and closes the connection, the
+server runs the first request and can drop the later ones. A client that needs all
+of them must read every answer before it closes the connection. Go servers behave
+in the same way.
+
+A generated client has no time limit. When a server behind the program accepts a
+call and never answers, the method never ends. After 256 such calls the program
+answers only the health checks.
+
+The number of waiting requests has no limit of its own. Only the limit of open
+files of the process, `ulimit -n`, ends the growth. Each waiting request keeps its
+own connection open, also when its client closed the connection. When the limit is
+reached, the server accepts no new connection until a method ends.
+
+The program keeps every event in memory until the client of the stream reads it.
+A client that opens a stream and never reads makes the program use more memory
+with each event, and no limit stops this growth.
+
+The server never closes a connection by itself, also when the client sends
+nothing. When such connections use up the limit of open files, the server
+accepts no new connection, and the health checks do not answer either.
+
+A program needs up to 256 threads for its methods, one thread for each CPU, one
+for each open event stream and a few more. A limit of threads or processes, for
+example `pids.max` in a cluster, must be higher than this sum. Below it, waiting
+methods can take every thread. The program then answers no request any more, but
+`/healthz` still answers 200.
+
+A method can wait for a database or for another server without stopping other
+requests, because the driver runs it with `tokio::task::block_in_place`. This
+function panics in a runtime with one thread. A test that starts the driver
+needs `#[tokio::test(flavor = "multi_thread")]`.
 
 ## Client
 

@@ -133,7 +133,7 @@ a_week_knows_the_dishes:
   editor:
     - open: menuDir/weeks/one.yaml
       findings:
-        - '1:9-13 unknown-name: the dish "stew" is unknown, the dishes are soup'
+        - '1:9-13 unknown-name: unknown dish "stew", expected soup'
     - complete: '1:9'
       offers:
         - '1:9-13 "soup"'
@@ -315,6 +315,7 @@ status. `expectedError` names the kind in every other case.
 | `Invalid` | the invalid status of the operation, 422 or 400 | `InvalidArgument` |
 | `Semantic` | 409 | `FailedPrecondition` |
 | `RateLimited` | 429 | `ResourceExhausted` |
+| `Unavailable` | 503 | `Unavailable` |
 | `NotImplemented` | 501 | `Unimplemented` |
 
 The mock answers with an error of `controllers.yaml` that has this kind and
