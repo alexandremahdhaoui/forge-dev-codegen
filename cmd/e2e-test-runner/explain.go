@@ -25,6 +25,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/enginealias"
 	"github.com/alexandremahdhaoui/forge/pkg/engineframework"
 	"github.com/alexandremahdhaoui/forge/pkg/forge"
+	"sigs.k8s.io/yaml"
 )
 
 const help = `e2e-test-runner plays the end to end cases of a command line tool.
@@ -56,25 +57,35 @@ func init() {
 	os.Exit(0)
 }
 
+type stageOfForge struct {
+	Name   string         `json:"name"`
+	Runner string         `json:"runner"`
+	Spec   map[string]any `json:"spec"`
+}
+
 func runExplain(names []string, rootDir string, out io.Writer) error {
 	if len(names) != 1 {
 		return errors.New("explain takes the name of one case")
 	}
 
-	config, err := forge.ReadSpecFromPath(filepath.Join(rootDir, forge.ConfigPath))
+	project, err := os.ReadFile(filepath.Join(rootDir, forge.ConfigPath))
 	if err != nil {
 		return fmt.Errorf("reading the stages: %w", err)
 	}
 
-	aliases := make([]enginealias.Alias, 0, len(config.Engines))
-	for _, engine := range config.Engines {
-		aliases = append(aliases, enginealias.Alias{Alias: engine.Alias, Engine: engine.Engine})
+	var config struct {
+		Engines []enginealias.Alias `json:"engines"`
+		Test    []stageOfForge      `json:"test"`
+	}
+
+	if err := yaml.Unmarshal(project, &config); err != nil {
+		return fmt.Errorf("reading the stages: %w", err)
 	}
 
 	files, texts := []string{}, []string{}
 
 	for _, stage := range config.Test {
-		if !enginealias.Runs(Name, stage.Runner, aliases) {
+		if !enginealias.Runs(Name, stage.Runner, config.Engines) {
 			continue
 		}
 
@@ -103,7 +114,7 @@ func runExplain(names []string, rootDir string, out io.Writer) error {
 	return err
 }
 
-func explained(name, rootDir string, stage forge.TestSpec) (text string, isThere bool, err error) {
+func explained(name, rootDir string, stage stageOfForge) (text string, isThere bool, err error) {
 	if err := engineframework.RefuseSpec(openAPIDocument, stage.Spec); err != nil {
 		return "", false, err
 	}
