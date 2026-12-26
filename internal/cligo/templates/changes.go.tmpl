@@ -107,6 +107,10 @@ func (d *DriverOfChanges[Input]) explain(err error) error {
 		d.screen.isUnfinished = failed.IsUnfinished
 		d.keep(failed.Kept)
 	}
-
+{{ if .Tools }}
+	if d.screen.record != nil {
+		return d.screen.explainToAnAgent(err)
+	}
+{{ end }}
 	return d.screen.Explain(err)
 }

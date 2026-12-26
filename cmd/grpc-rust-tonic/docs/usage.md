@@ -78,20 +78,28 @@ method with `stream` and a method with `changes: true` are refused too.
 `GrpcDriver` has the same functions as the driver of rest-rust, and `announce`
 prints `LISTENING_GRPC <port>`.
 
-| Kind in controllers.yaml | gRPC code |
-|---|---|
-| none, the failure of an adapter | `Internal` |
-| `authentication` | `Unauthenticated` |
-| `authorization` | `PermissionDenied` |
-| `notFound` | `NotFound` |
-| `invalid` | `InvalidArgument` |
-| `semantic` | `FailedPrecondition` |
-| `rateLimited` | `ResourceExhausted` |
-| `unavailable`, or a database that is busy for more than 5 seconds | `Unavailable` |
-| `notImplemented` | `Unimplemented` |
+The key `httpStatus` of an entry below `errors` in `controllers.yaml` decides the
+gRPC code of the error:
 
-The status carries the message of the error. The failure of an adapter carries
-the text `internal error`. The driver prints the whole cause of such a failure and
+| `httpStatus` | gRPC code |
+|---|---|
+| 400 and 422 | `InvalidArgument` |
+| 401 | `Unauthenticated` |
+| 403 | `PermissionDenied` |
+| 404 | `NotFound` |
+| 409 | `FailedPrecondition` |
+| 429 | `ResourceExhausted` |
+| 501 | `Unimplemented` |
+| 503 | `Unavailable` |
+
+The generator refuses any other `httpStatus` in a program with a gRPC server.
+
+The status carries the message of the error. The metadata of the status carries
+the name of the error under the key `type`, for example `memoIsUnknown`. The server
+gives three errors itself. `requestNotValid` has the code `InvalidArgument`,
+`internalError` has the code `Internal`, and `unavailable` has the code
+`Unavailable`. The failure of an adapter is an `internalError` with the text
+`internal error`. The driver prints the whole cause of such a failure and
 of a busy database to stderr.
 
 The key `openRequests` in `wiring.yaml` is required for each server. It is the
@@ -110,7 +118,8 @@ The server answers each call above the limit at once with the code `Unavailable`
 It also logs one line with the rpc and the limit. An operator changes the limit
 with `--grpc-open-requests`. One connection can have twice as many open calls, and
 its client holds back the others. The guide of rest-rust says how many threads the
-program needs. A test that
+program needs. The server also refuses a message above 4194304 bytes and logs one
+line with the rpc and this limit. A test that
 starts the driver needs `#[tokio::test(flavor = "multi_thread")]`, because the
 driver runs each method with `tokio::task::block_in_place`.
 

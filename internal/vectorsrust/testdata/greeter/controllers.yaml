@@ -107,22 +107,22 @@ controllers:
         answer: Meeting
 errors:
   callerIsUnknown:
-    kind: authentication
+    httpStatus: 401
     message: 'nobody knows the caller "{name}"'
   callsAreTooMany:
-    kind: rateLimited
+    httpStatus: 429
     message: too many calls
   greetingIsOfAnother:
-    kind: authorization
+    httpStatus: 403
     message: the greeting belongs to another person
   greetingIsUnknown:
-    kind: notFound
+    httpStatus: 404
     message: 'no greeting has the id "{id}"'
   nameIsRefused:
-    kind: invalid
+    httpStatus: 422
     message: the name is refused
   nameIsTaken:
-    kind: semantic
+    httpStatus: 409
     message: 'the name "{name}" is taken'
 login:
   adapters:

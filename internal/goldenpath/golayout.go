@@ -26,8 +26,9 @@ import (
 )
 
 const (
+	GoDriverDirectory = "internal/driver"
+
 	goWiring   = "wiring.yaml"
-	goDrivers  = "internal/driver"
 	goDeciders = "internal/controller"
 )
 
@@ -44,7 +45,7 @@ func checkGo(rootDir string) ([]Finding, error) {
 		return nil, err
 	}
 
-	for _, directory := range []string{goDeciders, goDrivers} {
+	for _, directory := range []string{goDeciders, GoDriverDirectory} {
 		if !dirExists(filepath.Join(rootDir, directory)) {
 			findings = append(findings, Finding{Rule: "go-layout", Path: directory, Message: "the directory is missing, every program has controllers and a driver"})
 		}

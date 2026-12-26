@@ -11,22 +11,17 @@ import (
 {{- end }}
 )
 
-type ErrorKind string
-
-const (
-{{- range .Kinds }}
-	ErrorKind{{ . }} ErrorKind = {{ quote . }}
-{{- end }}
-)
-
 type Error struct {
-	Kind    ErrorKind
-	Message string
+	Type       string
+{{- if .AnswersErrors }}
+	HTTPStatus int
+{{- end }}
+	Message    string
 }
 
 func (e *Error) Error() string { return e.Message }
 
-func KindOf(err error) ErrorKind { return ErrorOf(err).Kind }
+func TypeOf(err error) string { return ErrorOf(err).Type }
 
 func ErrorOf(err error) *Error {
 	var declared *Error
@@ -36,17 +31,17 @@ func ErrorOf(err error) *Error {
 
 	var outage interface{ Unavailable() string }
 	if errors.As(err, &outage) {
-		return &Error{Kind: ErrorKindUnavailable, Message: outage.Unavailable()}
+		return &Error{ {{- .Unavailable }}, Message: outage.Unavailable()}
 	}
 
-	return &Error{Kind: ErrorKindRuntime, Message: "internal error"}
+	return &Error{ {{- .InternalError }}, Message: "internal error"}
 }
 {{ range .Errors }}
 func {{ .Function }}({{ range $i, $name := .Arguments }}{{ if $i }}, {{ end }}{{ $name }}{{ end }}{{ if .Arguments }} any{{ end }}) error {
 {{- if .Shown }}
-	return &Error{Kind: ErrorKind{{ .Kind }}, Message: fmt.Sprintf({{ quote .Format }}{{ range .Shown }}, texts.WithQuotes(fmt.Sprint({{ . }})){{ end }})}
+	return &Error{ {{- .Fields }}, Message: fmt.Sprintf({{ quote .Format }}{{ range .Shown }}, texts.WithQuotes(fmt.Sprint({{ . }})){{ end }})}
 {{- else }}
-	return &Error{Kind: ErrorKind{{ .Kind }}, Message: {{ quote .Format }}}
+	return &Error{ {{- .Fields }}, Message: {{ quote .Format }}}
 {{- end }}
 }
 {{ end }}

@@ -72,7 +72,7 @@ async fn put(url: &str, query: &[(&str, &str)], property: &str, value: Value) ->
 }
 
 fn refused(place: &str, fault: &str) -> (u16, Value) {
-    (422, json!({ "type": "validation", "message": format!("validating {place:?}: {fault}") }))
+    (400, json!({ "type": "requestNotValid", "status": 400, "message": format!("validating {place:?}: {fault}") }))
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -14,19 +14,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ErrorKind {
-    Runtime,
-    Authentication,
-    Authorization,
-    NotFound,
-    Invalid,
-    Semantic,
-    RateLimited,
-    Unavailable,
-    NotImplemented,
-}
-
 #[derive(Debug, thiserror::Error)]
 #[error(transparent)]
 pub struct ControllerError(Reason);
@@ -34,7 +21,11 @@ pub struct ControllerError(Reason);
 #[derive(Debug, thiserror::Error)]
 enum Reason {
     #[error("{message}")]
-    Refused { kind: ErrorKind, message: String },
+    Refused {
+        error_type: &'static str,
+        http_status: u16,
+        message: String,
+    },
     #[error(transparent)]
     Port(Box<dyn std::error::Error + Send + Sync>),
 
@@ -47,18 +38,31 @@ enum Reason {
 }
 
 impl ControllerError {
-    pub fn kind(&self) -> ErrorKind {
+    pub fn error_type(&self) -> &'static str {
         match self.0 {
-            Reason::Refused { kind, .. } => kind,
-            Reason::Port(_) => ErrorKind::Runtime,
-            Reason::Unavailable { .. } => ErrorKind::Unavailable,
+            Reason::Refused { error_type, .. } => error_type,
+            Reason::Port(_) => "internalError",
+            Reason::Unavailable { .. } => "unavailable",
+        }
+    }
+
+    pub fn http_status(&self) -> u16 {
+        match self.0 {
+            Reason::Refused { http_status, .. } => http_status,
+            Reason::Port(_) => 500,
+            Reason::Unavailable { .. } => 503,
         }
     }
 
     pub(super) fn with_hidden(self, secrets: &crate::controller::HiddenSecrets) -> Self {
         match self.0 {
-            Reason::Refused { kind, message } => Self(Reason::Refused {
-                kind,
+            Reason::Refused {
+                error_type,
+                http_status,
+                message,
+            } => Self(Reason::Refused {
+                error_type,
+                http_status,
                 message: secrets.in_text(&message),
             }),
             Reason::Port(error) => Self(Reason::Port(secrets.in_error(&*error).into())),
@@ -71,14 +75,16 @@ impl ControllerError {
 
     pub fn memo_has_no_text(title: impl std::fmt::Display) -> Self {
         Self(Reason::Refused {
-            kind: ErrorKind::Invalid,
+            error_type: "memoHasNoText",
+            http_status: 400,
             message: format!("the memo \"{}\" has no text", escaped(&title)),
         })
     }
 
     pub fn memo_is_unknown(title: impl std::fmt::Display) -> Self {
         Self(Reason::Refused {
-            kind: ErrorKind::NotFound,
+            error_type: "memoIsUnknown",
+            http_status: 404,
             message: format!("no memo has the title \"{}\"", escaped(&title)),
         })
     }

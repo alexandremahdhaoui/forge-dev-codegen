@@ -100,7 +100,6 @@ controllers:
         changes: true
 errors:
   memoHasNoText:
-    kind: invalid
     message: the memo "{title}" has no text
 ```
 

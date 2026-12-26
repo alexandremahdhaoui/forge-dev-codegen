@@ -255,7 +255,7 @@ func startWithAddress(t *testing.T, address string, programs ...*program) {
 func compareTokens(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
-	const accepted, refused, failed = "200 ", "401 ", `503 "{\"type\":\"unavailable\",\"message\":\"the login server is not available, try again\"}"`
+	const accepted, refused, failed = "200 ", "401 ", `503 "{\"type\":\"unavailable\",\"status\":503,\"message\":\"the login server is not available, try again\"}"`
 
 	key := must(rsa.GenerateKey(rand.Reader, 2048))
 	other := must(rsa.GenerateKey(rand.Reader, 2048))

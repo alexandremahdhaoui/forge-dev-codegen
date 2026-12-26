@@ -27,7 +27,6 @@ var cratesOfAPattern = []string{"regex"}
 
 type checkWriter struct {
 	fieldsByType map[string][]restapi.Field
-	invalid      string
 	patterns     []string
 	usesEnum     bool
 	usesLength   bool
@@ -100,7 +99,7 @@ func (w *checkWriter) calls(b restapi.Bounds, reference, place string) []string 
 			allowed = append(allowed, `"`+rustLiteral(value)+`"`)
 		}
 
-		lines = append(lines, fmt.Sprintf("one_of(%s, %s, &[%s], %s)?;", name, reference, strings.Join(allowed, ", "), w.invalid))
+		lines = append(lines, fmt.Sprintf("one_of(%s, %s, &[%s])?;", name, reference, strings.Join(allowed, ", ")))
 	}
 
 	if b.MinLength != nil || b.MaxLength != nil {
@@ -116,11 +115,11 @@ func (w *checkWriter) calls(b restapi.Bounds, reference, place string) []string 
 			ceiling = fmt.Sprintf("Some(%d)", *b.MaxLength)
 		}
 
-		lines = append(lines, fmt.Sprintf("length_within(%s, %s, %d, %s, %s)?;", name, reference, floor, ceiling, w.invalid))
+		lines = append(lines, fmt.Sprintf("length_within(%s, %s, %d, %s)?;", name, reference, floor, ceiling))
 	}
 
 	if b.Pattern != nil {
-		lines = append(lines, fmt.Sprintf(`matches_pattern(%s, %s, &PATTERN_%d, "%s", %s)?;`, name, reference, w.pattern(b.Pattern.Portable.String()), rustLiteral(b.Pattern.Declared), w.invalid))
+		lines = append(lines, fmt.Sprintf(`matches_pattern(%s, %s, &PATTERN_%d, "%s")?;`, name, reference, w.pattern(b.Pattern.Portable.String()), rustLiteral(b.Pattern.Declared)))
 	}
 
 	return lines

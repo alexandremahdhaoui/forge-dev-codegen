@@ -130,7 +130,7 @@ controllers:
         changes: true
 errors:
   chatIsUnknown:
-    kind: notFound
+    httpStatus: 404
     message: no chat has the reference "{reference}"
 login:
   adapters:
@@ -251,7 +251,7 @@ Methods that use the same file run one after the other from their first store ca
 The first store call waits up to 5 seconds for another method of the program, and
 then up to 5 seconds for a write of another program. The commit waits up to 5
 seconds for a read of another program. After this time the method fails with
-`the database is busy, try again` and nothing has changed. The error has the kind
+`the database is busy, try again` and nothing has changed. The error has the type
 `unavailable`, so a REST server answers 503 and a gRPC server `Unavailable`.
 
 Read a file, call a server or compute a long result before the first store call,
@@ -487,9 +487,13 @@ calls the method.
 
 Every method returns `ControllerError`. The key `errors` declares the errors that
 a controller gives, and the generator writes one function for each error, such as
-`ControllerError::chat_is_unknown(reference)`. A server turns the kind of an
-error into a status. The operator `?` turns the error of a port into a
-`ControllerError` of the kind `Runtime`, and the error keeps every cause.
+`ControllerError::chat_is_unknown(reference)`. `message` is the text for a person.
+`httpStatus` is the status that a REST server answers, and a gRPC server turns the
+status into its code. A program without such a server has no `httpStatus`. The
+function `error_type` gives the name of the entry, here `chatIsUnknown`. The
+operator `?` turns the error of a port into a `ControllerError` with the type
+`internalError`, and the error keeps every cause. The guide of rest-rust lists the
+names that no entry can have, because a server gives these errors itself.
 
 ### Ports of a kind
 
@@ -587,10 +591,24 @@ at most 365 days. Without a `max-age`, the adapter keeps the keys for 60 seconds
 The adapter loads the keys only once in this time, also when a token has an
 unknown key id. After a failed load, the adapter waits 60 seconds before the next
 one. Until a load works again, each login fails with the text
-`the login server is not available, try again` and the kind `unavailable`. A REST
+`the login server is not available, try again` and the type `unavailable`. A REST
 server answers 503 and never 401, because 401 tells a client that its token is
 wrong. The program prints the cause and the name of the setting to stderr. The
 address itself is never printed, because it can contain a password.
+
+A port with the adapter `jwks` needs `timeLimit` in `wiring.yaml`. It is the longest
+time of one load of the keys:
+
+```yaml
+binary: notes
+ports:
+  GoogleVerifier:
+    timeLimit: 10s
+```
+
+There is no default. An operator changes the value with
+`--google-verifier-jwks-time-limit`. When a load takes longer, the program logs one
+line with the name of the port and the limit.
 
 A key of the configuration is required only while the wiring picks its adapter.
 An adapter may need crates, and the generator refuses a missing crate by name.
@@ -934,7 +952,7 @@ its decisions with the generated mock, such as `MockForgeProgram`.
 `secret` accepts one secret text from the configuration. The adapter `client`
 asks another program through a client cell. `request` maps each field of the
 request to `token`, and `reply` maps the field `id` of the type `Subject` to a
-field of the reply. A refused ticket is an error of the kind `Authentication`.
+field of the reply. A refused ticket is an error with the type `loginRefused`.
 
 The adapter `secret` compares both values in constant time with the crate
 `aws-lc-rs`. The time of the comparison can still show the length of the secret,
@@ -975,6 +993,11 @@ time of one call together with all repeated calls. The value is one number with 
 unit, such as `500ms`, `5s` or `2m`. There is no default, so the generator, the
 linter and the editor report a client without `timeLimit` with its line. A port
 that calls no other server has no `timeLimit`.
+
+On Linux, no other limit of a library ends a call earlier. The operating system has
+one limit of its own: when a server cannot be reached, Linux gives up opening the
+connection after about two minutes. On other systems, a Rust client also gives up
+when a connected server is unreachable for about one minute.
 
 `openRequests` below `limits` is required for each driver that answers HTTP or gRPC
 requests. It is the largest number of requests that the driver works on at the same
@@ -1070,7 +1093,7 @@ stores, also the write of the call with `afterCall`.
 |---|---|
 | each port in this section | `failure` |
 | store | `missing` for `delete` and `update`, `duplicate` for `put` and `update` when a lookup answers `one` |
-| client of another program | `authentication`, `authorization`, `notFound`, `invalid`, `semantic`, `rateLimited`, `unavailable`, `notImplemented` |
+| client of another program | every `type` that the other server gives, such as `memoIsUnknown` or `unavailable`. The program does not know the names of the other server, so a misspelled name is not refused |
 | port with a name and a kind, such as `verifyToken` or `readClock` | `refused` |
 
 The program refuses a wish with a mistake before the controller runs, and names
@@ -1184,7 +1207,9 @@ driver of rest-rust or grpc-rust-tonic first answers its open requests, and a dr
 of tui-rust restores the terminal. Main drops every other driver at its next await.
 A driver written by hand gets the same message with `drains: true` in its cell
 manifest and a function `stop_with`. The process ends at most 5 seconds after the signal, also
-when a controller still works. A server that fails while the program stops gives
+when a controller still works. Main then logs one line for each HTTP or gRPC request
+and for each event stream that still runs. The line contains the operation and the
+limit of 5 seconds. A server that fails while the program stops gives
 exit code 1.
 
 Main needs the public crate `anyhow`. Main needs the crate `tokio` when the wiring

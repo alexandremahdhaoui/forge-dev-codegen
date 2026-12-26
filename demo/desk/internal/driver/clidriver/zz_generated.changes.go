@@ -122,5 +122,9 @@ func (d *DriverOfChanges[Input]) explain(err error) error {
 		d.keep(failed.Kept)
 	}
 
+	if d.screen.record != nil {
+		return d.screen.explainToAnAgent(err)
+	}
+
 	return d.screen.Explain(err)
 }

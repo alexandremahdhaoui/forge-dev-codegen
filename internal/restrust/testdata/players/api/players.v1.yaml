@@ -51,7 +51,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Player"
-        "422":
+        "400":
           description: Refused
   /slips/{state}:
     post:
@@ -78,7 +78,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Slip"
-        "422":
+        "400":
           description: Refused
   /places/{name}:
     get:

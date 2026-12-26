@@ -14,19 +14,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ErrorKind {
-    Runtime,
-    Authentication,
-    Authorization,
-    NotFound,
-    Invalid,
-    Semantic,
-    RateLimited,
-    Unavailable,
-    NotImplemented,
-}
-
 #[derive(Debug, thiserror::Error)]
 #[error(transparent)]
 pub struct ControllerError(Reason);
@@ -34,7 +21,10 @@ pub struct ControllerError(Reason);
 #[derive(Debug, thiserror::Error)]
 enum Reason {
     #[error("{message}")]
-    Refused { kind: ErrorKind, message: String },
+    Refused {
+        error_type: &'static str,
+        message: String,
+    },
     #[error(transparent)]
     Port(Box<dyn std::error::Error + Send + Sync>),
 
@@ -47,17 +37,17 @@ enum Reason {
 }
 
 impl ControllerError {
-    pub fn kind(&self) -> ErrorKind {
+    pub fn error_type(&self) -> &'static str {
         match self.0 {
-            Reason::Refused { kind, .. } => kind,
-            Reason::Port(_) => ErrorKind::Runtime,
-            Reason::Unavailable { .. } => ErrorKind::Unavailable,
+            Reason::Refused { error_type, .. } => error_type,
+            Reason::Port(_) => "internalError",
+            Reason::Unavailable { .. } => "unavailable",
         }
     }
 
     pub fn board_is_too_small() -> Self {
         Self(Reason::Refused {
-            kind: ErrorKind::Semantic,
+            error_type: "boardIsTooSmall",
             message: "the board has no place for the player".to_string(),
         })
     }

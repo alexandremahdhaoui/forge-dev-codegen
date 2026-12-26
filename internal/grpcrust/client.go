@@ -217,26 +217,22 @@ fn failure(operation: &str, status: tonic::Status) -> Failure<{{ .Trait }}Error>
 fn decode_status(operation: &str, status: tonic::Status) -> {{ .Trait }}Error {
     let operation = operation.to_string();
     let message = status.message().to_string();
+    let error_type = status.metadata().get(ERROR_TYPE).and_then(|value| value.to_str().ok());
 
-    let has_a_local_cause = std::error::Error::source(&status).is_some();
-
-    match status.code() {
-        tonic::Code::Unavailable if has_a_local_cause => {{ .Trait }}Error::{{ .Runtime.Variant }} {
-            operation,
-            message: format!("Unavailable: {message}"),
-            source: Some(Box::new(status)),
-        },
-        tonic::Code::{{ .Runtime.GrpcCode }} => {{ .Trait }}Error::{{ .Runtime.Variant }} {
+    match error_type {
+        Some("{{ .InternalError.Type }}") => {{ .Trait }}Error::Runtime {
             operation,
             message,
             source: None,
         },
-{{- range .Taxonomy }}
-        tonic::Code::{{ .GrpcCode }} => {{ $c.Trait }}Error::{{ .Variant }} { operation, message },
-{{- end }}
-        code => {{ .Trait }}Error::{{ .Runtime.Variant }} {
+        Some(error_type) => {{ .Trait }}Error::Refused {
             operation,
-            message: format!("{code:?}: {message}"),
+            error_type: error_type.to_string(),
+            message,
+        },
+        None => {{ .Trait }}Error::Runtime {
+            operation,
+            message: format!("{:?}: {message}", status.code()),
             source: Some(Box::new(status)),
         },
     }

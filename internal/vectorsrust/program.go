@@ -31,7 +31,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/grpcrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/taxonomy"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -400,41 +399,36 @@ func (p program) calledWith(call wire.BoundCall, subject, input string) expectat
 	return e
 }
 
-func (p program) refusalOf(kind taxonomy.Member, text string) (string, error) {
-	messages := []string{}
-
+func (p program) refusalOf(declared controllers.DeclaredError, text string) (string, error) {
 	for _, value := range []string{filler, text} {
-		for _, declared := range p.spec.Errors {
-			if declared.Kind.Variant != kind.Variant {
-				continue
-			}
-
-			messages = append(messages, fmt.Sprintf("%q", declared.Message))
-
-			if !strings.Contains(declared.With(value), text) || strings.Trim(configgen.Quote(value), `"`) != value {
-				continue
-			}
-
-			function := declared.RustFunction()
-			arguments := slices.Repeat([]string{configgen.Quote(value)}, len(function.Arguments))
-
-			return "Err(" + p.crate + "::controller::ControllerError::" + function.Function + "(" + strings.Join(arguments, ", ") + "))", nil
+		if !strings.Contains(declared.With(value), text) || strings.Trim(configgen.Quote(value), `"`) != value {
+			continue
 		}
+
+		function := declared.RustFunction()
+		arguments := slices.Repeat([]string{configgen.Quote(value)}, len(function.Arguments))
+
+		return "Err(" + p.crate + "::controller::ControllerError::" + function.Function + "(" + strings.Join(arguments, ", ") + "))", nil
 	}
 
-	name := strings.ToLower(kind.Variant[:1]) + kind.Variant[1:]
-	if len(messages) == 0 {
-		return "", refusal.At(fmt.Errorf("%s has no error of the kind %s, so no controller can answer it", controllers.File, name), "expectedError")
-	}
-
-	return "", refusal.At(fmt.Errorf("%s has no error of the kind %s whose message can hold %q, its messages are %s",
-		controllers.File, name, text, strings.Join(messages[:len(messages)/2], ", ")), "expectedErrorSubstring")
+	return "", refusal.At(fmt.Errorf("the message %q of the error %s cannot hold %q", declared.Message, declared.Name, text), "expectedErrorSubstring")
 }
 
-func kindNamed(name string) (taxonomy.Member, error) {
-	if member, known := taxonomy.ByVariant(name); known && slices.Contains(taxonomy.DetailedVariantNames(), name) {
-		return member, nil
+func (p program) errorNamed(name string, ofTheDriver ...controllers.ServerError) (controllers.DeclaredError, error) {
+	known := p.spec.Errors
+	for _, own := range ofTheDriver {
+		known = append(slices.Clone(known), controllers.DeclaredError{Name: own.Type, HTTPStatus: own.HTTPStatus})
 	}
 
-	return taxonomy.Member{}, refusal.At(fmt.Errorf("expectedError %q is no kind of an error, the kinds are %s", name, strings.Join(taxonomy.DetailedVariantNames(), ", ")), "expectedError")
+	names := []string{}
+
+	for _, e := range known {
+		if e.Name == name {
+			return e, nil
+		}
+
+		names = append(names, e.Name)
+	}
+
+	return controllers.DeclaredError{}, refusal.At(fmt.Errorf("expectedError %q is no error of %s and no error of the driver, the errors are %s", name, controllers.File, strings.Join(names, ", ")), "expectedError")
 }

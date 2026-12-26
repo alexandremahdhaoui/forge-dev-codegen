@@ -252,12 +252,19 @@ async fn {{ .Name }}() {
 {{- if and .Stream .Expected }}
     assert_eq!(content.as_deref(), Some("text/event-stream"));
     support::assert_body(support::first_event(&body), {{ quote .Expected }});
-{{- else if .Expected }}
+{{- else if or .Expected .Error }}
+{{- if .Expected }}
     support::assert_body(&body, {{ quote .Expected }});
-{{- else if .Message }}
+{{- end }}
+{{- if .Error }}
     let refusal: serde_json::Value = serde_json::from_slice(&body).expect("a JSON body");
+    assert_eq!(refusal["type"], {{ quote .Error }}, "{refusal}");
+    assert_eq!(refusal["status"], {{ .Status }}, "{refusal}");
+{{- end }}
+{{- if .Message }}
     let message = refusal["message"].as_str().expect("a message");
     assert!(message.contains({{ quote .Message }}), "{message}");
+{{- end }}
 {{- else }}
     assert_eq!(String::from_utf8_lossy(&body), "", "the vector has no expectedBody");
 {{- end }}
@@ -309,6 +316,11 @@ async fn {{ .Name }}() {
     let refusal = answer.expect_err("the vector expects a refusal");
 
     assert_eq!(refusal.code(), tonic::Code::{{ .Code }}, "{refusal}");
+    assert_eq!(
+        refusal.metadata().get("type").and_then(|value| value.to_str().ok()),
+        Some({{ quote .Error }}),
+        "{refusal}"
+    );
 {{- if .Message }}
     assert!(refusal.message().contains({{ quote .Message }}), "{refusal}");
 {{- end }}

@@ -21,6 +21,7 @@ import (
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
@@ -52,6 +53,7 @@ type injectedMethod struct {
 	Unproven bool
 	Keeps    []string
 	Failure  string
+	Refusal  string
 	Others   []injectedError
 }
 
@@ -109,7 +111,12 @@ func (w *writer) addInjection(wiring Wiring) error {
 		}
 	}
 
-	view := map[string]any{"Header": header, "Ports": w.injected, "HasStores": len(w.spec.Stores) > 0}
+	hasClients := slices.ContainsFunc(w.injected, func(port injectedPort) bool {
+		return slices.ContainsFunc(port.Methods, func(m injectedMethod) bool { return m.Refusal != "" })
+	})
+	view := map[string]any{
+		"Header": header, "Ports": w.injected, "HasStores": len(w.spec.Stores) > 0, "HasClients": hasClients, "NotValid": controllers.RequestNotValid,
+	}
 
 	for _, layer := range []string{rustlayers.Types, rustlayers.Adapter} {
 		if err := w.render(injectionTemplates, layer, injectionModule, layer, view); err != nil {
@@ -219,12 +226,9 @@ func (v clientView) injected(portModule string) injectedPort {
 
 	for _, method := range v.Methods {
 		m := injectedMethod{Ident: method.Ident, Takes: "request: " + method.Request, Answers: method.Reply, ReadOnly: method.ReadOnly}
-		fields := " { " + owned("operation", m.Name()) + ", " + owned("message", injectedText)
-		m.Failure = v.Trait + "Error::" + v.Runtime.Variant + fields + ", source: Some(Box::new(source)) }"
-
-		for _, member := range v.Taxonomy {
-			m.Others = append(m.Others, injectedError{Name: surface.Camel(rustname.Snake(member.Variant)), Rust: v.Trait + "Error::" + member.Variant + fields + " }"})
-		}
+		fields := owned("operation", m.Name()) + ", " + owned("message", injectedText)
+		m.Failure = v.Trait + "Error::Runtime { " + fields + ", source: Some(Box::new(source)) }"
+		m.Refusal = v.Trait + "Error::Refused { " + fields + ", error_type: error_type.to_string() }"
 
 		p.Methods = append(p.Methods, m)
 	}
@@ -319,6 +323,11 @@ impl {{ .Trait }} for {{ .Trait }}Injected {
 {{- end }}
                 _ => {{ .Failure }},
             },
+{{- else if .Refusal }}
+            |error, source| match error {
+                "failure" => {{ .Failure }},
+                error_type => {{ .Refusal }},
+            },
 {{- else }}
             |_, {{ .Source }}| {{ .Failure }},
 {{- end }}
@@ -344,9 +353,13 @@ pub const VARIABLE: &str = "FORGE_INJECTION";
 
 const CALLS: &[(&str, &[&str])] = &[
 {{- range $port := .Ports }}{{ range .Methods }}
-    ("{{ $port.Trait }}.{{ .Name }}", &["failure"{{ range .Others }}, {{ text .Name }}{{ end }}]),
+    ("{{ $port.Trait }}.{{ .Name }}", {{ if .Refusal }}EACH_TYPE_OF_A_SERVER{{ else }}&["failure"{{ range .Others }}, {{ text .Name }}{{ end }}]{{ end }}),
 {{- end }}{{ end }}
 ];
+{{- if .HasClients }}
+
+const EACH_TYPE_OF_A_SERVER: &[&str] = &[];
+{{- end }}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -427,7 +440,7 @@ impl Rule {
         };
 
         match (&self.error, self.when, self.delay) {
-            (Some(error), _, _) if !errors.contains(&error.as_str()) => {
+            (Some(error), _, _) if {{ if .HasClients }}*errors != EACH_TYPE_OF_A_SERVER && {{ end }}!errors.contains(&error.as_str()) => {
                 Err(format!("the call {port} has no error {error:?}, its errors are {}", errors.join(", ")))
             }
             (Some(_), None, _) => Err(format!("the rule of {port} has an error and no when, write beforeCall or afterCall")),
@@ -625,7 +638,7 @@ async fn carry(request: Request, next: Next) -> Response {
     match sent.as_deref().map(wish_of).transpose() {
         Ok(wish) => Carried::new(wish, next.run(request)).await,
         Err(error) => {
-            let answer = serde_json::json!({"type": "validation", "message": error.to_string()});
+            let answer = serde_json::json!({"type": "{{ .NotValid.Type }}", "status": {{ .NotValid.HTTPStatus }}, "message": error.to_string()});
 
             (StatusCode::BAD_REQUEST, Json(answer)).into_response()
         }

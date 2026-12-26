@@ -36,7 +36,7 @@ pub use zz_generated_board_controller::{BoardController};
 #[cfg(feature = "layer-controller")]
 pub use zz_generated_board_controller_impl::{BoardControllerImpl, BoardControllerPorts, BoardControllerWithPorts, BoardMethods, BoardPorts};
 
-pub use zz_generated_controller_error::{ControllerError, ErrorKind, PortError};
+pub use zz_generated_controller_error::{ControllerError, PortError};
 
 #[cfg(feature = "layer-controller")]
 pub use zz_generated_port_errors as port_errors;

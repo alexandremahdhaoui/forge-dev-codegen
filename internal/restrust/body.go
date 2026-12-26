@@ -72,7 +72,7 @@ func (v *shapes) shapeOf(ft restapi.FieldType) string {
 	return shape
 }
 
-func (v *shapes) checkOfAParameter(name, ident, kind string, bounds restapi.Bounds, optional bool, invalid string) []string {
+func (v *shapes) checkOfAParameter(name, ident, kind string, bounds restapi.Bounds, optional bool) []string {
 	shape := v.shapeOf(restapi.FieldType{Kind: kind, Bounds: bounds})
 	if shape == "Shape::Text" || shape == "Shape::Integer" {
 		return nil
@@ -89,7 +89,7 @@ func (v *shapes) checkOfAParameter(name, ident, kind string, bounds restapi.Boun
 		value, borrowed = value+".as_str()", "&"+ident
 	}
 
-	line := fmt.Sprintf("check_parameter(%q, %s, &%s, %s)?;", name, value, shape, invalid)
+	line := fmt.Sprintf("check_parameter(%q, %s, &%s)?;", name, value, shape)
 	if optional {
 		line = "if let Some(value) = " + borrowed + " { " + line + " }"
 	}
@@ -122,8 +122,8 @@ func (v *shapes) needBody(name string, fieldsByType map[string][]restapi.Field) 
 	v.Bodies[at].Properties = properties
 }
 
-func readsBody(name, invalid string) string {
-	return fmt.Sprintf("let body: %s = read_body(body, &Shape::Object(&%s), %s)?;", restapi.WireName(name), shapeConst(name), invalid)
+func readsBody(name string) string {
+	return fmt.Sprintf("let body: %s = read_body(running.operation, body, &Shape::Object(&%s))?;", restapi.WireName(name), shapeConst(name))
 }
 
 const bodyTemplate = `
@@ -241,14 +241,9 @@ fn read_value<W: serde::de::DeserializeOwned>(value: serde_json::Value, shape: &
 {{- end }}
 {{- if .ChecksParameter }}
 
-fn check_parameter(
-    name: &str,
-    value: impl Into<serde_json::Value>,
-    shape: &Shape,
-    invalid: StatusCode,
-) -> Result<(), Rejection> {
+fn check_parameter(name: &str, value: impl Into<serde_json::Value>, shape: &Shape) -> Result<(), Rejection> {
     match shape.fault(&value.into(), name) {
-        Some((place, fault)) => Err(reject(invalid, "validation", format!("validating {place:?}: {fault}"))),
+        Some((place, fault)) => Err(not_valid(format!("validating {place:?}: {fault}"))),
         None => Ok(()),
     }
 }
@@ -256,22 +251,31 @@ fn check_parameter(
 {{ end -}}
 
 {{- define "read_body" }}
+const LONGEST_TEXT: usize = 2_097_152;
+
 fn read_body<W: serde::de::DeserializeOwned>(
+    operation: &str,
     body: Result<Json<serde_json::Value>, JsonRejection>,
     shape: &Shape,
-    invalid: StatusCode,
 ) -> Result<W, Rejection> {
     let Json(value) = body.map_err(|rejection| {
-        let fault = match rejection {
-            JsonRejection::JsonSyntaxError(_) => "the text is no JSON",
-            JsonRejection::MissingJsonContentType(_) => "the header content-type is not application/json",
-            _ => "the text cannot be read",
+        let (status, error_type, fault) = match rejection {
+            JsonRejection::MissingJsonContentType(_) => {
+                ({{ ofTheServer "contentTypeNotJson" }}, "the header content-type is not application/json")
+            }
+            JsonRejection::JsonSyntaxError(_) => ({{ ofTheServer "requestNotValid" }}, "the text is no JSON"),
+            other if other.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+                eprintln!("refusing {operation}: the text is longer than the limit of {LONGEST_TEXT} bytes");
+
+                ({{ ofTheServer "bodyTooLarge" }}, "the text cannot be read")
+            }
+            _ => ({{ ofTheServer "requestNotValid" }}, "the text cannot be read"),
         };
 
-        reject(rejection.status(), "validation", format!("validating \"body\": {fault}"))
+        reject(status, error_type, format!("validating \"body\": {fault}"))
     })?;
 
-    read_value(value, shape).map_err(|message| reject(invalid, "validation", message))
+    read_value(value, shape).map_err(not_valid)
 }
 {{ end -}}
 `

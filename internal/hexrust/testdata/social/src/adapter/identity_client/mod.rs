@@ -33,8 +33,9 @@ impl IdentityClient for IdentityWordClient {
         }
 
         let Some(account_id) = request.token.strip_prefix("ticket-of-") else {
-            return Err(IdentityClientError::Authentication {
+            return Err(IdentityClientError::Refused {
                 operation: format!("VerifyTicket on {}", self.endpoint),
+                error_type: "ticketIsNotValid".to_string(),
                 message: "the ticket is not valid".to_string(),
             });
         };

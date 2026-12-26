@@ -85,15 +85,14 @@ func render(comparison drift.Comparison) string {
 
 	findings := comparison.Findings
 
-	fmt.Fprintf(&details, "a build with no artifact store changed %d file(s) git tracks or does not ignore. the %s ran this build\n\n",
+	fmt.Fprintf(&details, "a build changed %d file(s) git tracks or does not ignore. the %s ran this build\n\n",
 		len(findings), comparison.Forge)
 
 	for _, finding := range findings {
 		fmt.Fprintf(&details, "  - %s: %s\n", finding.Path, finding.Change)
 	}
 
-	details.WriteString("\nthis run already wrote them, so they sit in the tree now. an ordinary forge build " +
-		"would skip every one of them, which is the hole this gate exists to catch.\n")
+	details.WriteString("\nthis run already wrote them, so they sit in the tree now.\n")
 
 	for _, one := range remedies {
 		if !slices.ContainsFunc(findings, func(f drift.Finding) bool { return f.Change == one.Change }) {

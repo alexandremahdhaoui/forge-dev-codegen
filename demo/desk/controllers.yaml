@@ -155,8 +155,6 @@ controllers:
         changes: true
 errors:
   noteIsEmpty:
-    kind: invalid
     message: 'the note "{title}" has no text in 100% of its lines'
   noteIsUnknown:
-    kind: notFound
     message: 'no note has the title "{title}"'

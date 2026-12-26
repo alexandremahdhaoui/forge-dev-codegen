@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -58,6 +59,8 @@ type Driver struct {
 	open       chan struct{}
 	operations []operation
 	listener   net.Listener
+	lock       sync.Mutex
+	running    map[string]int
 }
 
 type operation struct {
@@ -65,7 +68,6 @@ type operation struct {
 	method     string
 	path       string
 	status     int
-	invalid    int
 	parameters []parameter
 	body       string
 {{- if .Auth }}
@@ -91,9 +93,8 @@ type request struct {
 
 type rejection struct {
 	Type    string `json:"type"`
+	Status  int    `json:"status"`
 	Message string `json:"message"`
-
-	status int
 }
 
 func (r *rejection) Error() string { return r.Message }
@@ -107,11 +108,11 @@ func (e *invalidValue) Error() string {
 	return `validating "` + texts.Escape(e.place) + `": ` + e.cause.Error()
 }
 
-func (o operation) refuse(place, fault string) error {
-	return &rejection{status: o.invalid, Type: "validation", Message: (&invalidValue{place: place, cause: errors.New(fault)}).Error()}
+func refuse(place, fault string) error {
+	return &invalidValue{place: place, cause: errors.New(fault)}
 }
 
-func (d *Driver) rejectionOf(err error, invalid int) *rejection {
+func (d *Driver) rejectionOf(err error) *rejection {
 	var (
 		refused *rejection
 		wrong   *invalidValue
@@ -121,7 +122,7 @@ func (d *Driver) rejectionOf(err error, invalid int) *rejection {
 	case errors.As(err, &refused):
 		return refused
 	case errors.As(err, &wrong):
-		return &rejection{status: invalid, Type: "validation", Message: wrong.Error()}
+		return &rejection{ {{- ofTheServer "requestNotValid" }}, Message: wrong.Error()}
 	}
 
 	declared := {{ .Types }}.ErrorOf(err)
@@ -129,14 +130,22 @@ func (d *Driver) rejectionOf(err error, invalid int) *rejection {
 		_, _ = fmt.Fprintln(os.Stderr, texts.Printable(d.config.Secrets.Hide(err.Error())))
 	}
 
-	switch declared.Kind {
-{{- range .Kinds }}
-	case {{ $.Types }}.ErrorKind{{ .Variant }}:
-		return &rejection{status: {{ if .RestStatus }}{{ .RestStatus }}{{ else }}invalid{{ end }}, Type: {{ quote .Wire }}, Message: d.config.Secrets.Hide(declared.Message)}
-{{- end }}
-	default:
-		return &rejection{status: {{ .Runtime.RestStatus }}, Type: {{ quote .Runtime.Wire }}, Message: "internal error"}
+	return &rejection{Type: declared.Type, Status: declared.HTTPStatus, Message: d.config.Secrets.Hide(declared.Message)}
+}
+
+func reject(w http.ResponseWriter, refused *rejection) {
+	text, _ := jsonvalues.Text(refused)
+	write(w, refused.Status, text)
+}
+
+func write(w http.ResponseWriter, status int, text string) {
+	if text != "" {
+		w.Header().Set("Content-Type", jsonContent)
+		w.Header().Set("Content-Length", strconv.Itoa(len(text)))
 	}
+
+	w.WriteHeader(status)
+	_, _ = io.WriteString(w, text)
 }
 
 func (d *Driver) Bind(ctx context.Context) error {
@@ -187,10 +196,36 @@ func (d *Driver) Serve(ctx context.Context) error {
 	defer cancel()
 
 	if err := server.Shutdown(limit); err != nil {
+		d.logRunning()
 		_ = server.Close()
 	}
 
 	return nil
+}
+
+func (d *Driver) start(operation string) func() {
+	d.lock.Lock()
+	defer d.lock.Unlock()
+
+	d.running[operation]++
+
+	return func() {
+		d.lock.Lock()
+		defer d.lock.Unlock()
+
+		d.running[operation]--
+	}
+}
+
+func (d *Driver) logRunning() {
+	d.lock.Lock()
+	defer d.lock.Unlock()
+
+	for operation, count := range d.running {
+		for range count {
+			_, _ = fmt.Fprintf(os.Stderr, "ending %s: it still runs %s after the stop signal\n", operation, longestStop)
+		}
+	}
 }
 
 func (d *Driver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -227,11 +262,10 @@ func (d *Driver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case path == "":
-		w.WriteHeader(http.StatusNotFound)
+		reject(w, &rejection{ {{- ofTheServer "pathNotFound" }}, Message: "no operation has this path"})
 	case chosen == nil:
 		w.Header().Set("Allow", strings.Join(allowed, ","))
-		w.Header().Set("Content-Length", "0")
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		reject(w, &rejection{ {{- ofTheServer "methodNotAllowed" }}, Message: "no operation of this path has this method"})
 	default:
 		d.answer(*chosen, w, r, asked)
 	}
@@ -280,29 +314,25 @@ func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, ask
 	answer, err := d.run(o, w, r, inPath)
 
 	if events, isAStream := answer.(stream); isAStream && err == nil {
+		defer d.start(o.id)()
+
 		events(w, r)
 
 		return
 	}
 
-	status, text := o.status, ""
+	text := ""
 	if err == nil && answer != nil {
 		text, err = jsonvalues.Text(answer)
 	}
 
 	if err != nil {
-		refused := d.rejectionOf(err, o.invalid)
-		status = refused.status
-		text, _ = jsonvalues.Text(refused)
+		reject(w, d.rejectionOf(err))
+
+		return
 	}
 
-	if text != "" {
-		w.Header().Set("Content-Type", jsonContent)
-		w.Header().Set("Content-Length", strconv.Itoa(len(text)))
-	}
-
-	w.WriteHeader(status)
-	_, _ = io.WriteString(w, text)
+	write(w, o.status, text)
 }
 
 func (d *Driver) enter(operation string) error {
@@ -312,7 +342,7 @@ func (d *Driver) enter(operation string) error {
 	default:
 		_, _ = fmt.Fprintf(os.Stderr, "refusing %s: the limit of %d openRequests is reached\n", operation, d.config.OpenRequests)
 
-		return &rejection{status: http.StatusServiceUnavailable, Type: "unavailable", Message: "too many open requests, try again"}
+		return &rejection{ {{- ofTheServer "unavailable" }}, Message: "too many open requests, try again"}
 	}
 }
 
@@ -327,13 +357,15 @@ func (d *Driver) authenticate(o operation, r *http.Request) ({{ .Types }}.Subjec
 
 	ticket := ticketOf(r.Header.Get("Authorization"))
 	if ticket == "" {
-		return {{ .Types }}.Subject{}, &rejection{status: http.StatusUnauthorized, Type: "authentication", Message: "missing bearer token in the authorization header"}
+		return {{ .Types }}.Subject{}, &rejection{ {{- ofTheServer "loginMissing" }}, Message: "missing bearer token in the authorization header"}
 	}
 
 	return o.login(r.Context(), ticket)
 }
 {{ end }}
 func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath map[string]string) (any, error) {
+	defer d.start(o.id)()
+
 	given := request{parameters: map[string]any{}}
 	inQuery := queryOf(r.URL.RawQuery)
 {{ if .Auth }}
@@ -368,7 +400,7 @@ func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath
 		}
 
 		if !isPresent && p.isRequired {
-			return nil, o.refuse(p.name, "the query parameter is required")
+			return nil, refuse(p.name, "the query parameter is required")
 		}
 
 		if !isPresent {
@@ -383,13 +415,17 @@ func (d *Driver) run(o operation, w http.ResponseWriter, r *http.Request, inPath
 
 		number, err := strconv.ParseInt(text, 10, 64)
 		if err != nil {
-			return nil, o.refuse(p.name, "the value is not an integer")
+			return nil, refuse(p.name, "the value is not an integer")
 		}
 
 		given.parameters[p.name] = number
 	}
 
 	if unread != nil {
+		if refused := new(rejection); errors.As(unread, &refused) && refused.status == http.StatusRequestEntityTooLarge {
+			_, _ = fmt.Fprintf(os.Stderr, "refusing %s: the text is longer than the limit of %d bytes\n", o.id, longestBody)
+		}
+
 		return nil, unread
 	}
 
@@ -433,25 +469,21 @@ func (o operation) checkBounds(given request) error {
 			}
 
 			if place, fault := find(p.shape, value, p.name); fault != "" {
-				return o.refuse(place, fault)
+				return refuse(place, fault)
 			}
 		}
 	}
 
 	if place, fault := (shape{kind: isObject, body: o.body}).excess(given.body, ""); fault != "" {
-		return o.refuse(place, fault)
+		return refuse(place, fault)
 	}
 
 	return nil
 }
 
-func refusedBody(status int, fault string) error {
-	return &rejection{status: status, Type: "validation", Message: `validating "body": ` + fault}
-}
-
 func textOf(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	if !typeOfJSON.MatchString(r.Header.Get("Content-Type")) {
-		return nil, refusedBody(http.StatusUnsupportedMediaType, "the header content-type is not application/json")
+		return nil, &rejection{ {{- ofTheServer "contentTypeNotJson" }}, Message: refuse("body", "the header content-type is not application/json").Error()}
 	}
 
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, longestBody))
@@ -460,9 +492,9 @@ func textOf(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 
 	switch {
 	case errors.As(err, &tooLarge):
-		return nil, refusedBody(http.StatusRequestEntityTooLarge, "the text cannot be read")
+		return nil, &rejection{ {{- ofTheServer "bodyTooLarge" }}, Message: refuse("body", "the text cannot be read").Error()}
 	case err != nil:
-		return nil, refusedBody(http.StatusBadRequest, "the text cannot be read")
+		return nil, refuse("body", "the text cannot be read")
 	}
 
 	return raw, nil
@@ -471,11 +503,11 @@ func textOf(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 func (o operation) readBody(raw []byte) (map[string]any, error) {
 	value, isText := valueOf(raw)
 	if !isText {
-		return nil, refusedBody(http.StatusBadRequest, "the text is no JSON")
+		return nil, refuse("body", "the text is no JSON")
 	}
 
 	if place, fault := (shape{kind: isObject, body: o.body}).wrong(value, ""); fault != "" {
-		return nil, o.refuse(place, fault)
+		return nil, refuse(place, fault)
 	}
 
 	body, _ := value.(map[string]any)

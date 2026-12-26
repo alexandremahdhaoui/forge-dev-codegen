@@ -52,6 +52,7 @@ type Spec struct {
 	Reconcilers   []reconcilers.Reconciler
 	Errors        []DeclaredError
 	Login         *Login
+	AnswersErrors bool
 
 	documentTypes []Type
 	language      Language

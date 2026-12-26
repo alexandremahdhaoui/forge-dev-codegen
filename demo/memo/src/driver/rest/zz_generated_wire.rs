@@ -17,6 +17,7 @@
 #[derive(serde::Serialize)]
 pub struct RejectionWire {
     pub r#type: String,
+    pub status: u16,
     pub message: String,
 }
 

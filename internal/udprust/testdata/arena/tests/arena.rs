@@ -29,21 +29,26 @@ struct Game {
     listeners: Mutex<Vec<(String, EventSender<Count>)>>,
     moves: Mutex<Vec<Step>>,
     pause: Duration,
+    events_at_once: usize,
+}
+
+fn count(total: i64) -> Count {
+    let place = Place {
+        name: "Hill".to_string(),
+        height: 3,
+    };
+
+    Count { total, place }
 }
 
 impl Game {
     fn count_up(&self, session_id: &str, total: i64) -> Vec<bool> {
-        let place = Place {
-            name: "Hill".to_string(),
-            height: 3,
-        };
-
         self.listeners
             .lock()
             .unwrap()
             .iter()
             .filter(|(listener, _)| listener == session_id)
-            .map(|(_, counts)| counts.send(Count { total, place: place.clone() }))
+            .map(|(_, counts)| counts.send(count(total)))
             .collect()
     }
 
@@ -56,7 +61,14 @@ impl GameController for Game {
     fn count(&self, input: Listener) -> Result<Events<Count>, ControllerError> {
         let (sender, counts) = Events::channel();
         let listener = String::from_utf8(input.session_id).unwrap();
-        self.listeners.lock().unwrap().push((listener, sender));
+        let mut listeners = self.listeners.lock().unwrap();
+        let hello = i64::try_from(listeners.len()).unwrap();
+
+        for _ in 0..self.events_at_once {
+            assert!(sender.send(count(hello)));
+        }
+
+        listeners.push((listener, sender));
 
         Ok(counts)
     }
@@ -122,6 +134,10 @@ fn datagram_of(session_id: &str, version: u8, rpc: &str, message: &impl Message)
 
 fn hello(session_id: &str) -> Vec<u8> {
     datagram_of(session_id, 1, "Hello", &Text { text: "open".to_string() })
+}
+
+fn welcome_of(session_id: &str) -> Vec<u8> {
+    datagram_of(session_id, 1, "Hello", &Text { text: format!("welcome {session_id}") })
 }
 
 fn count_of(session_id: &str, total: u64) -> Vec<u8> {
@@ -224,9 +240,7 @@ impl Peer {
     }
 
     async fn enter(&self, session_id: &str) {
-        let greeting = datagram_of(session_id, 1, "Hello", &Text { text: format!("welcome {session_id}") });
-
-        assert_eq!(self.answers_to(&hello(session_id)).await, [greeting]);
+        assert_eq!(self.answers_to(&hello(session_id)).await, [welcome_of(session_id)]);
     }
 }
 
@@ -449,6 +463,30 @@ async fn a_second_hello_ends_the_events_of_the_first_one() {
 
     assert_eq!(second.receive().await, count_of(ADA, 1));
     assert!(first.answers_to(&[]).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn after_a_second_hello_at_most_one_event_of_the_first_one_arrives() {
+    let events_at_once = 100;
+    let server = Server::start_with(64, Game { events_at_once, ..Game::default() }).await;
+    let peer = server.peer().await;
+
+    for hellos in 0..200 {
+        let (mut old_events, mut new_events) = (0, 0);
+        peer.send(&hello(ADA)).await;
+
+        while peer.receive().await != welcome_of(ADA) {}
+
+        while new_events < 10 {
+            if peer.receive().await == count_of(ADA, hellos) {
+                new_events += 1;
+            } else {
+                old_events += 1;
+            }
+        }
+
+        assert!(old_events <= 1, "{old_events} old events arrived after hello {hellos}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

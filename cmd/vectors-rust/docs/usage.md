@@ -261,6 +261,7 @@ cases:
       mood: calm
       tags: []
     expectedStatus: 409
+    expectedError: nameIsTaken
     expectedErrorSubstring: Ada
 ```
 
@@ -272,7 +273,7 @@ cases:
 | `controllerReply` | the answer of the mock, with the names of the document. `{}` stands for an answer without a field |
 | `expectedStatus` | the status of HTTP that the driver answers |
 | `expectedBody` | the properties that the body must hold, other properties are allowed. `<uuid>` accepts each UUID |
-| `expectedError` | the kind of the error that the controller answers |
+| `expectedError` | the `type` of the error that the client reads. This is a name below `errors` in `controllers.yaml` or an error that the driver gives itself |
 | `expectedErrorSubstring` | a part of the message that the client reads |
 | `bearer` | the ticket in the header `authorization` |
 | `subject` | the id of the person that the ticket names |
@@ -298,29 +299,19 @@ A driver refuses a request before the controller runs in three cases.
 - The type in `controllers.yaml` cannot hold the value, for example a text
   that is not in the enum.
 
-The mock then expects no call. A vector for REST names the status of the
-refusal and leaves `expectedError` out. A vector for gRPC or for UDP names
-`expectedError: Invalid`.
+The mock then expects no call. The vector names `expectedError: requestNotValid`.
+A vector for REST also names `expectedStatus: 400`.
 
 ### Refusals of the controller
 
-`expectedStatus` names the kind of the error when only one kind has this
-status. `expectedError` names the kind in every other case.
+`expectedError` names an entry below `errors` in `controllers.yaml`, and the mock
+answers with this error. A vector for REST also names the `httpStatus` of the
+entry in `expectedStatus`. The test compares the name, the status and the text
+that the client reads.
 
-| `expectedError` | Status of HTTP | Code of gRPC |
-|---|---|---|
-| `Authentication` | 401 | `Unauthenticated` |
-| `Authorization` | 403 | `PermissionDenied` |
-| `NotFound` | 404 | `NotFound` |
-| `Invalid` | the invalid status of the operation, 422 or 400 | `InvalidArgument` |
-| `Semantic` | 409 | `FailedPrecondition` |
-| `RateLimited` | 429 | `ResourceExhausted` |
-| `Unavailable` | 503 | `Unavailable` |
-| `NotImplemented` | 501 | `Unimplemented` |
-
-The mock answers with an error of `controllers.yaml` that has this kind and
-whose message can hold `expectedErrorSubstring`. A text in a value, such as
-`{id}`, is possible too. The generator refuses the vector when no error fits.
+`expectedErrorSubstring` is a part of the message of the entry. A text in a
+value, such as `{id}`, is possible too. The generator refuses the vector when the
+message cannot hold the text.
 
 ### Tickets
 
@@ -331,12 +322,9 @@ vector.
 | Vector | Meaning |
 |---|---|
 | `bearer` and `subject` | the ticket is valid, and the controller receives the subject |
-| `bearer` and `expectedError: Unauthenticated` | the port refuses the ticket, and the controller never runs |
-| `expectedError: Unauthenticated` without `bearer` | the request has no ticket |
-| `bearer`, `subject` and `expectedError: Authentication` | the ticket is valid, and the controller refuses the person |
-
-A 401 of such an operation needs `expectedError`, because it has two possible
-reasons.
+| `bearer` and `expectedError: loginRefused` | the port refuses the ticket, and the controller never runs |
+| `expectedError: loginMissing` without `bearer` | the request has no ticket |
+| `bearer`, `subject` and an `expectedError` below `errors` | the ticket is valid, and the controller refuses the person |
 
 ### Streams
 
@@ -363,7 +351,7 @@ cases:
       host:
         name: Ada
       mood: calm
-    expectedError: NotFound
+    expectedError: meetingIsUnknown
     expectedErrorSubstring: g1
 ```
 
@@ -388,7 +376,7 @@ cases:
     input:
       sessionId: 0123456789abcdef
       secret: wrong
-    expectedError: Authentication
+    expectedError: secretIsWrong
   - case: a_move_has_no_answer
     operation: udp_move
     hello:

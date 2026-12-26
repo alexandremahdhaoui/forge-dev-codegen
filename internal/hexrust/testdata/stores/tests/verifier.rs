@@ -13,7 +13,7 @@ use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use serde_json::{json, Value};
 
 use stores::adapter::google_verifier_jwks::{GoogleVerifierJwks, GoogleVerifierJwksConfig};
-use stores::controller::{ControllerError, ErrorKind};
+use stores::controller::ControllerError;
 use stores::port::google_verifier::{GoogleVerifier, GoogleVerifierError};
 use stores::types::google_identity::GoogleIdentity;
 
@@ -175,6 +175,7 @@ fn verifier(url: String) -> GoogleVerifierJwks {
     GoogleVerifierJwks::new(GoogleVerifierJwksConfig {
         audience: AUDIENCE.to_string(),
         url,
+        time_limit: Duration::from_secs(10),
     })
 }
 
@@ -185,7 +186,7 @@ fn unavailable(answer: Result<GoogleIdentity, GoogleVerifierError>) {
 
     let error = ControllerError::from(error);
 
-    assert_eq!(error.kind(), ErrorKind::Unavailable);
+    assert_eq!(error.error_type(), "unavailable");
     assert_eq!(error.to_string(), "the login server is not available, try again");
 }
 

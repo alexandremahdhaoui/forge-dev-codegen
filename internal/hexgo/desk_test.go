@@ -267,7 +267,7 @@ func TestAToolThatChangesFilesWritesAtOnceAndAnswersItsListOfChanges(t *testing.
 	}{
 		{withoutPin, "write", map[string]any{"title": "a", "text": "hello"}, "loading the configuration: resolving pin: set it with", true, false},
 		{withoutPin, "write", map[string]any{"title": "a", "text": "hello", "pin": secretPin}, `unknown parameter "pin", the parameters are`, true, false},
-		{withPin, "write", map[string]any{"title": "a"}, `Nothing changed: the note "a" has no text`, true, false},
+		{withPin, "write", map[string]any{"title": "a"}, `noteIsEmpty: Nothing changed: the note "a" has no text`, true, false},
 		{withPin, "preview", map[string]any{"title": "a", "text": "hello"}, created, false, false},
 		{withPin, "write", map[string]any{"title": "a", "text": "hello"}, created, false, true},
 		{withPin, "write", map[string]any{"title": "a", "text": "hello"}, `{"changes":[],"warnings":[]}`, false, true},

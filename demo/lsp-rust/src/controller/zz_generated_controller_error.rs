@@ -14,19 +14,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ErrorKind {
-    Runtime,
-    Authentication,
-    Authorization,
-    NotFound,
-    Invalid,
-    Semantic,
-    RateLimited,
-    Unavailable,
-    NotImplemented,
-}
-
 #[derive(Debug, thiserror::Error)]
 #[error(transparent)]
 pub struct ControllerError(Reason);
@@ -45,10 +32,10 @@ enum Reason {
 }
 
 impl ControllerError {
-    pub fn kind(&self) -> ErrorKind {
+    pub fn error_type(&self) -> &'static str {
         match self.0 {
-            Reason::Port(_) => ErrorKind::Runtime,
-            Reason::Unavailable { .. } => ErrorKind::Unavailable,
+            Reason::Port(_) => "internalError",
+            Reason::Unavailable { .. } => "unavailable",
         }
     }
 }

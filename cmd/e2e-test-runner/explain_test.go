@@ -96,6 +96,20 @@ test:
 	}
 }
 
+func TestExplainIgnoresAKeyOfForgeYamlThatOnlyANewerForgeKnows(t *testing.T) {
+	root := projectWith(t, "brandNew: true\ntest:\n"+stageWith("fast", "forge://e2e-test-runner@v0.58.1", "5s")+"    brandNew: true\n")
+
+	var out strings.Builder
+
+	if err := runExplain([]string{"write_creates_the_memo_and_the_list"}, root, &out); err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.HasPrefix(out.String(), "the stage fast plays") {
+		t.Errorf("got\n%s", out.String())
+	}
+}
+
 func TestExplainNamesWhatIsMissing(t *testing.T) {
 	for want, test := range map[string]struct {
 		root  string
