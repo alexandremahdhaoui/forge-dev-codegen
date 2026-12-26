@@ -159,6 +159,11 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 	switch config.{{ .Key }} {
 {{- range .Adapters }}
 	case {{ quote .Name }}:
+{{- with .TimeLimit }}
+		if {{ .Value }} <= 0 {
+			return {{ $building.Before }}fmt.Errorf("reading the parameter {{ .Name }}: the time is not above 0"){{ $building.After }}
+		}
+{{ end }}
 		{{ $port.Var }}, err = {{ .Package }}.New{{ .New }}(ctx, {{ .Package }}.{{ .New }}Config{ {{- template "assignments" .Fields }}}{{ range .Needs }}, {{ . }}{{ end }})
 {{- end }}
 	default:

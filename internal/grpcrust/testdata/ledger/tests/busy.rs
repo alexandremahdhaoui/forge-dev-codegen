@@ -1,7 +1,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ledger::adapter::ledger_client::{LedgerGrpcClient, LedgerGrpcClientConfig};
@@ -68,12 +68,17 @@ impl MeasureController for Front {
 }
 
 async fn serve(measures: Arc<dyn MeasureController>) -> String {
+    serve_and_list(measures, Arc::default()).await
+}
+
+async fn serve_and_list(measures: Arc<dyn MeasureController>, running: Arc<Mutex<Vec<&'static str>>>) -> String {
     let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
     let config = GrpcDriverConfig {
         addr: "127.0.0.1:0".to_string(),
         open_requests: OPEN_REQUESTS,
     };
     let mut driver = GrpcDriver::new(config, accounts, measures);
+    driver.list_running_in(running);
     driver.bind().await.unwrap();
 
     let endpoint = format!("http://127.0.0.1:{}", driver.local_port().unwrap());
@@ -217,6 +222,33 @@ async fn a_server_refuses_each_call_above_its_limit() {
     let slow = Arc::new(Slow::default());
 
     check_the_limit(serve(slow.clone()).await, &slow).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_lists_a_call_until_its_method_ends() {
+    let running = Arc::new(Mutex::new(Vec::new()));
+    let endpoint = serve_and_list(Arc::new(Slow::default()), running.clone()).await;
+    let handle = tokio::runtime::Handle::current();
+
+    std::thread::spawn(move || {
+        let _entered = handle.enter();
+        client(endpoint).measure(message())
+    });
+
+    assert!(within(LONGEST_ANSWER, || *running.lock().unwrap() == ["Measure"]).await);
+    assert!(within(PAUSE * 4, || running.lock().unwrap().is_empty()).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_refuses_a_message_above_the_limit() {
+    let endpoint = serve(Arc::new(MeasureControllerWithPorts::new(MeasureControllerPorts {}))).await;
+    let too_long = MeasuresMessage {
+        raw: vec![0; 4_194_304],
+        ..message()
+    };
+
+    assert!(client(endpoint.clone()).measure(too_long).is_err());
+    assert!(client(endpoint).measure(message()).is_ok());
 }
 
 #[tokio::test(flavor = "multi_thread")]

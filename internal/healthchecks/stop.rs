@@ -1,6 +1,6 @@
 const STOP_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-fn stop_after_a_signal() -> std::io::Result<tokio::sync::watch::Receiver<()>> {
+fn stop_after_a_signal(log_unfinished_work: impl FnOnce() + Send + 'static) -> std::io::Result<tokio::sync::watch::Receiver<()>> {
     let (stop, stopped) = tokio::sync::watch::channel(());
     let (ready, prepared) = std::sync::mpsc::channel();
 
@@ -20,6 +20,7 @@ fn stop_after_a_signal() -> std::io::Result<tokio::sync::watch::Receiver<()>> {
                 runtime.block_on(signal);
                 let _ = stop.send(());
                 std::thread::sleep(STOP_LIMIT);
+                log_unfinished_work();
                 std::process::exit(0);
             }
             Err(error) => {

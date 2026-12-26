@@ -307,7 +307,7 @@ async fn run_program() {
 
 const STOP_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-fn stop_after_a_signal() -> std::io::Result<tokio::sync::watch::Receiver<()>> {
+fn stop_after_a_signal(log_unfinished_work: impl FnOnce() + Send + 'static) -> std::io::Result<tokio::sync::watch::Receiver<()>> {
     let (stop, stopped) = tokio::sync::watch::channel(());
     let (ready, prepared) = std::sync::mpsc::channel();
 
@@ -327,6 +327,7 @@ fn stop_after_a_signal() -> std::io::Result<tokio::sync::watch::Receiver<()>> {
                 runtime.block_on(signal);
                 let _ = stop.send(());
                 std::thread::sleep(STOP_LIMIT);
+                log_unfinished_work();
                 std::process::exit(0);
             }
             Err(error) => {
@@ -362,6 +363,12 @@ fn stop_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
     Ok(async move {
         interrupt.recv().await;
     })
+}
+
+fn log_requests(running: &std::sync::Mutex<Vec<&'static str>>) {
+    for operation in running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter() {
+        eprintln!("ending {operation}: it still runs {STOP_LIMIT:?} after the stop signal");
+    }
 }
 
 fn random_number() -> u64 {
@@ -548,7 +555,9 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
             memo_store: memo_store.clone(),
         }));
 
-    let stopped = stop_after_a_signal().context("preparing the signals that stop memo")?;
+    let running: Arc<std::sync::Mutex<Vec<&'static str>>> = Arc::default();
+    let unfinished = running.clone();
+    let stopped = stop_after_a_signal(move || log_requests(&unfinished)).context("preparing the signals that stop memo")?;
     let mut servers = tokio::task::JoinSet::new();
 
     if config.driver_rest {
@@ -570,6 +579,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
             .context("announcing the rest driver")?;
 
         rest_driver.stop_with(stopped.clone());
+        rest_driver.list_running_in(running.clone());
         rest_driver.trace_with(random_number);
 
         if injection.is_some() {

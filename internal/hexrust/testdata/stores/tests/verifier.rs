@@ -175,6 +175,7 @@ fn verifier(url: String) -> GoogleVerifierJwks {
     GoogleVerifierJwks::new(GoogleVerifierJwksConfig {
         audience: AUDIENCE.to_string(),
         url,
+        time_limit: Duration::from_secs(10),
     })
 }
 

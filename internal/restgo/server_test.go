@@ -170,6 +170,34 @@ func TestAWrongServerIsRefusedByName(t *testing.T) {
 	}
 }
 
+func TestAGoProgramWithoutALimitIsRefusedWithAnExample(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct{ old, new, want string }{
+		"a login without a time limit": {
+			"ports:\n  GoogleVerifier:\n    timeLimit: 10s\n", "",
+			`port "GoogleVerifier" calls another server and has no timeLimit. Add a line such as timeLimit: 5s below ports.GoogleVerifier`,
+		},
+		"a server without a limit of open requests": {
+			"  rest:\n    enabled: true\n    limits:\n      openRequests: 256\n", "  rest:\n    enabled: true\n",
+			`driver "rest" answers requests and has no openRequests. Add a line such as openRequests: 256 below drivers.rest.limits`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			root := goprogramtest.Copy(t, "testdata/go")
+			goprogramtest.DeclarePlayers(t, root)
+			goprogramtest.Build(t, root)
+			goprogramtest.Change(t, root, "wiring.yaml", test.old, test.new)
+
+			if _, err := goprogramtest.GenerateRoot(t, root); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Errorf("got  %v\nwant %s", err, test.want)
+			}
+		})
+	}
+}
+
 func TestAServerStandsInADirectoryOfItsOwn(t *testing.T) {
 	for _, place := range []string{"internal/driver/driver", "internal/driver/rest", "internal/adapter/restdriver", "internal/driver/rest_driver"} {
 		if _, err := restgo.Generate([]byte("openapi: 3.1.0"), restgo.Options{Program: "players", SrcDir: place}); err == nil || !strings.Contains(err.Error(), "invalid directory "+place+", rest-go writes to internal/driver/NAMEdriver, such as internal/driver/restdriver") {

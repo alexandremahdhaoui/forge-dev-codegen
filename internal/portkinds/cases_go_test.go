@@ -26,6 +26,7 @@ import (
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 )
 
 const jsonValuesOfTheSamples = "example.org/kinds/jsonvalues"
@@ -104,11 +105,14 @@ func (s sample) goValue(typeName string, value any) string {
 }
 
 func goLiteral(value any, kind string) string {
-	if kind == "string" {
+	switch kind {
+	case cellmanifest.FieldTypeString:
 		return strconv.Quote(fmt.Sprint(value))
+	case cellmanifest.FieldTypeDuration:
+		return fmt.Sprint(nanosecondsOf(value))
+	default:
+		return fmt.Sprint(value)
 	}
-
-	return fmt.Sprint(value)
 }
 
 func (s sample) goConfig(c Case) string {
