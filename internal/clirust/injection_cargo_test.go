@@ -149,7 +149,7 @@ func TestAWishMakesExactlyItsOwnCallFail(t *testing.T) {
 	}
 
 	m.env = nil
-	m.run(t, "", "show").check(t, 1, "", "memo: running show: no memo has the title \"today\"\n")
+	m.run(t, "", "show").check(t, 1, "", "memo: no memo has the title \"today\"\n")
 
 	if code, body := post(t, address, "today", ""); code != http.StatusCreated {
 		t.Errorf("the same request after the lost answer gives %d %s", code, body)
