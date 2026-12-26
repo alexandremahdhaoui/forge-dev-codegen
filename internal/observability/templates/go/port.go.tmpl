@@ -4,6 +4,7 @@ package observabilityadapter
 
 import (
 	"context"
+	"time"
 
 	"{{ .Module }}/internal/types/observabilitytypes"
 )
@@ -11,6 +12,14 @@ import (
 type Observability interface {
 	Measure(ctx context.Context, measurement observabilitytypes.Measurement) error
 	Trace(ctx context.Context, span observabilitytypes.Span) error
+	Close() error
+}
+
+type CollectorConfig struct {
+	URL       string
+	Service   string
+	Version   string
+	TimeLimit time.Duration
 }
 
 type DirectoryConfig struct {

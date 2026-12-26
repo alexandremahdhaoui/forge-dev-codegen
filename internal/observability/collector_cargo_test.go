@@ -1,0 +1,472 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package observability_test
+
+import (
+	"bytes"
+	"encoding/binary"
+	"encoding/hex"
+	"io"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"os/exec"
+	"reflect"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protowire"
+)
+
+const (
+	pathOfMetrics = "/v1/metrics"
+	pathOfSpans   = "/v1/traces"
+	longLimit     = "5000"
+	shortLimit    = "400"
+)
+
+type collector struct {
+	*httptest.Server
+	lock  sync.Mutex
+	calls map[string][][]byte
+}
+
+func newCollector(t *testing.T, answer func(call int, writer http.ResponseWriter, request *http.Request)) *collector {
+	t.Helper()
+
+	c := &collector{calls: map[string][][]byte{}}
+	c.Server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		body, err := io.ReadAll(request.Body)
+		if err != nil {
+			t.Errorf("reading a call: %v", err)
+		}
+
+		if kind := request.Header.Get("Content-Type"); request.Method != http.MethodPost || kind != "application/x-protobuf" {
+			t.Errorf("the collector received %s with the content type %q", request.Method, kind)
+		}
+
+		c.lock.Lock()
+		c.calls[request.URL.Path] = append(c.calls[request.URL.Path], body)
+		call := len(c.calls[request.URL.Path])
+		c.lock.Unlock()
+
+		writer.Header().Set("Content-Type", "application/x-protobuf")
+		answer(call, writer, request)
+	}))
+	t.Cleanup(c.Close)
+
+	return c
+}
+
+func (c *collector) received(path string) [][]byte {
+	c.lock.Lock()
+	defer c.lock.Unlock()
+
+	return c.calls[path]
+}
+
+func success(int, http.ResponseWriter, *http.Request) {}
+
+func status(code int) func(int, http.ResponseWriter, *http.Request) {
+	return func(_ int, writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(code) }
+}
+
+func printed(t *testing.T, binary, name, url, timeLimit string) string {
+	t.Helper()
+
+	out, err := exec.Command(binary, name, url, timeLimit).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: %v\n%s", name, err, out)
+	}
+
+	return string(out)
+}
+
+func holds(t *testing.T, text string, parts ...string) {
+	t.Helper()
+
+	for _, part := range parts {
+		if !strings.Contains(strings.ToLower(text), strings.ToLower(part)) {
+			t.Errorf("the program printed\n%s\nwithout %q", text, part)
+		}
+	}
+}
+
+func fieldsOf(t *testing.T, message []byte, path ...protowire.Number) [][]byte {
+	t.Helper()
+
+	if len(path) == 0 {
+		return [][]byte{message}
+	}
+
+	var found [][]byte
+
+	for len(message) > 0 {
+		number, kind, length := protowire.ConsumeTag(message)
+		if length < 0 {
+			t.Fatalf("a call holds no protobuf: %v", protowire.ParseError(length))
+		}
+
+		message = message[length:]
+
+		size := protowire.ConsumeFieldValue(number, kind, message)
+		if size < 0 {
+			t.Fatalf("a call holds no protobuf: %v", protowire.ParseError(size))
+		}
+
+		value := message[:size]
+		if kind == protowire.BytesType {
+			value, _ = protowire.ConsumeBytes(value)
+		}
+
+		if number == path[0] {
+			found = append(found, fieldsOf(t, value, path[1:]...)...)
+		}
+
+		message = message[size:]
+	}
+
+	return found
+}
+
+func fieldOf(t *testing.T, message []byte, path ...protowire.Number) []byte {
+	t.Helper()
+
+	return bytes.Join(fieldsOf(t, message, path...), nil)
+}
+
+func attributesOf(t *testing.T, message []byte, field protowire.Number) map[string]any {
+	t.Helper()
+
+	attributes := map[string]any{}
+
+	for _, pair := range fieldsOf(t, message, field) {
+		name := string(fieldOf(t, pair, 1))
+		attributes[name] = string(fieldOf(t, pair, 2, 1))
+
+		if number := fieldOf(t, pair, 2, 3); len(number) > 0 {
+			value, _ := protowire.ConsumeVarint(number)
+			attributes[name] = float64(value)
+		}
+	}
+
+	return attributes
+}
+
+func resourceIsTheProgram(t *testing.T, call []byte) {
+	t.Helper()
+
+	want := map[string]any{"service.name": "golden", "service.version": "1.4.0"}
+	if got := attributesOf(t, fieldOf(t, call, 1, 1), 1); !reflect.DeepEqual(got, want) {
+		t.Errorf("a call has the resource %v and not %v", got, want)
+	}
+
+	if scope := string(fieldOf(t, call, 1, 2, 1, 1)); scope != "golden" {
+		t.Errorf("a call has the scope %q", scope)
+	}
+}
+
+func theSpansReachTheCollector(t *testing.T, program string) {
+	to := newCollector(t, success)
+
+	if out := printed(t, program, "requests", to.URL, longLimit); out != "" {
+		t.Errorf("the program printed\n%s", out)
+	}
+
+	calls := to.received(pathOfSpans)
+	if len(calls) != 1 {
+		t.Fatalf("the spans needed %d calls", len(calls))
+	}
+
+	resourceIsTheProgram(t, calls[0])
+
+	spans := fieldsOf(t, calls[0], 1, 2, 2)
+	if len(spans) != len(requestsOfTheProgram) {
+		t.Fatalf("the collector has %d spans", len(spans))
+	}
+
+	for i, want := range requestsOfTheProgram {
+		span := spans[i]
+
+		got := map[string]any{
+			"name":   string(fieldOf(t, span, 5)),
+			"trace":  hex.EncodeToString(fieldOf(t, span, 1)),
+			"span":   hex.EncodeToString(fieldOf(t, span, 2)),
+			"parent": hex.EncodeToString(fieldOf(t, span, 4)),
+			"server": fieldOf(t, span, 6)[0],
+			"start":  binary.LittleEndian.Uint64(fieldOf(t, span, 7)),
+			"end":    binary.LittleEndian.Uint64(fieldOf(t, span, 8)),
+			"error":  bytes.Equal(fieldOf(t, span, 15, 3), []byte{2}),
+		}
+		wanted := map[string]any{
+			"name":   want.span,
+			"trace":  "4bf92f3577b34da6a3ce929d0e0e4736",
+			"span":   "00f067aa0ba902b7",
+			"parent": "b7ad6b7169203331",
+			"server": byte(2),
+			"start":  uint64(1766685600123000000),
+			"end":    uint64(1766685600171000000),
+			"error":  want.attributes["error.type"] != nil,
+		}
+
+		if !reflect.DeepEqual(got, wanted) {
+			t.Errorf("request %d has the span\n%v\nand not\n%v", i, got, wanted)
+		}
+
+		if attributes := attributesOf(t, span, 9); !reflect.DeepEqual(attributes, want.attributes) {
+			t.Errorf("request %d has the attributes\n%v\nand not\n%v", i, attributes, want.attributes)
+		}
+	}
+}
+
+func theMetricsReachTheCollector(t *testing.T, program string) {
+	to := newCollector(t, success)
+	printed(t, program, "requests", to.URL, longLimit)
+
+	calls := to.received(pathOfMetrics)
+	if len(calls) == 0 {
+		t.Fatal("the collector has no metrics")
+	}
+
+	last := calls[len(calls)-1]
+	resourceIsTheProgram(t, last)
+
+	metrics := fieldsOf(t, last, 1, 2, 2)
+	if len(metrics) != 1 {
+		t.Fatalf("the collector has %d metrics", len(metrics))
+	}
+
+	if name, unit := string(fieldOf(t, metrics[0], 1)), string(fieldOf(t, metrics[0], 3)); name != "http.server.request.duration" || unit != "s" {
+		t.Errorf("the metric has the name %q and the unit %q", name, unit)
+	}
+
+	if sums := fieldOf(t, metrics[0], 9, 2); !bytes.Equal(sums, []byte{2}) {
+		t.Errorf("the metric has the temporality %v and not cumulative", sums)
+	}
+
+	points := fieldsOf(t, metrics[0], 9, 1)
+	if len(points) != len(requestsOfTheProgram) {
+		t.Fatalf("the metric has %d points", len(points))
+	}
+
+	for _, want := range requestsOfTheProgram {
+		isFound := false
+
+		for _, point := range points {
+			if !reflect.DeepEqual(attributesOf(t, point, 9), want.attributes) {
+				continue
+			}
+
+			isFound = true
+			count := binary.LittleEndian.Uint64(fieldOf(t, point, 4))
+			sum := math.Float64frombits(binary.LittleEndian.Uint64(fieldOf(t, point, 5)))
+
+			if count != 1 || sum != 0.048 {
+				t.Errorf("%q has the count %d and the sum %v", want.span, count, sum)
+			}
+
+			if first := math.Float64frombits(binary.LittleEndian.Uint64(fieldOf(t, point, 7))); first != 0.005 {
+				t.Errorf("the first bucket ends at %v", first)
+			}
+		}
+
+		if !isFound {
+			t.Errorf("no point has the attributes %v", want.attributes)
+		}
+	}
+}
+
+func aCounterReachesTheCollector(t *testing.T, program string) {
+	to := newCollector(t, success)
+	printed(t, program, "values", to.URL, longLimit)
+
+	calls := to.received(pathOfMetrics)
+	last := calls[len(calls)-1]
+
+	for _, metric := range fieldsOf(t, last, 1, 2, 2) {
+		if string(fieldOf(t, metric, 1)) != "http.server.active_requests" {
+			continue
+		}
+
+		if value := math.Float64frombits(binary.LittleEndian.Uint64(fieldOf(t, metric, 7, 1, 4))); value != -1 {
+			t.Errorf("the counter has the value %v", value)
+		}
+
+		if rises := fieldOf(t, metric, 7, 3); len(rises) > 0 && rises[0] != 0 {
+			t.Error("the counter can only rise")
+		}
+
+		return
+	}
+
+	t.Error("the collector has no counter")
+}
+
+func aCollectorThatRunsNowhereStopsNothing(t *testing.T, program string) {
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+
+	holds(t, printed(t, program, "requests", gone.URL, longLimit),
+		`losing spans, because sending 3 spans to "`+gone.URL+pathOfSpans+`" failed: "`,
+		`losing the last metrics, because the program stops and sending them to "`+gone.URL+pathOfMetrics+`" failed: "`,
+		"connection refused",
+	)
+}
+
+func aStatusThatIsNoSuccessIsPrinted(t *testing.T, program string) {
+	for _, code := range []int{http.StatusTemporaryRedirect, http.StatusBadRequest, http.StatusServiceUnavailable} {
+		to := newCollector(t, status(code))
+
+		holds(t, printed(t, program, "requests", to.URL, longLimit),
+			`sending 3 spans to "`+to.URL+pathOfSpans+`" failed: "the collector answered with the status `+strconv.Itoa(code)+`"`,
+			`sending them to "`+to.URL+pathOfMetrics+`" failed: "the collector answered with the status `+strconv.Itoa(code)+`"`,
+		)
+
+		if calls := len(to.received(pathOfSpans)); calls != 1 {
+			t.Errorf("the status %d gave %d calls with spans", code, calls)
+		}
+	}
+}
+
+func everyLostSpanIsCounted(t *testing.T, program string) {
+	stop := make(chan struct{})
+	to := newCollector(t, func(_ int, _ http.ResponseWriter, request *http.Request) {
+		select {
+		case <-stop:
+		case <-request.Context().Done():
+		}
+	})
+
+	t.Cleanup(func() { close(stop) })
+
+	started := time.Now()
+	out := printed(t, program, "flood", to.URL, shortLimit)
+
+	if took := time.Since(started); took > 4*time.Second {
+		t.Errorf("the program ended after %s", took)
+	}
+
+	lost := 0
+
+	for _, line := range regexp.MustCompile(`(?m)^losing (?:spans, because sending )?(\d+) spans`).FindAllStringSubmatch(out, -1) {
+		count, err := strconv.Atoi(line[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		lost += count
+	}
+
+	if lost != 3000 {
+		t.Errorf("the lines count %d lost spans and not 3000\n%s", lost, out)
+	}
+
+	holds(t, out, `because 2048 spans already waited for "`+to.URL+pathOfSpans+`"`, "no answer came within the timeLimit of 400ms")
+}
+
+func aPartThatTheCollectorRefusesIsPrinted(t *testing.T, program string) {
+	part := protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), 2)
+	part = protowire.AppendString(protowire.AppendTag(part, 2, protowire.BytesType), "too\nold")
+	refusal := protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), part)
+
+	for name, one := range map[string]struct {
+		answer []byte
+		want   []string
+	}{
+		"a refused part": {refusal, []string{`OTLP partial success: too\nold (2 spans rejected)"`, `OTLP partial success: too\nold (2 metric data points rejected)"`}},
+		"no part":        {[]byte{0x0a, 0x00}, nil},
+	} {
+		to := newCollector(t, func(_ int, writer http.ResponseWriter, _ *http.Request) { _, _ = writer.Write(one.answer) })
+		out := printed(t, program, "requests", to.URL, longLimit)
+
+		holds(t, out, one.want...)
+
+		if one.want == nil && out != "" {
+			t.Errorf("%s printed\n%s", name, out)
+		}
+	}
+}
+
+func theNextCallSendsTheSumsAgain(t *testing.T, program string) {
+	to := newCollector(t, func(call int, writer http.ResponseWriter, request *http.Request) {
+		if call == 1 && request.URL.Path == pathOfMetrics {
+			writer.WriteHeader(http.StatusServiceUnavailable)
+		}
+	})
+	out := printed(t, program, "requests and a pause", to.URL, longLimit)
+
+	if want := `sending the metrics to "` + to.URL + pathOfMetrics + `": "the collector answered with the status 503". The next call sends their sums again` + "\n"; out != want {
+		t.Errorf("the program printed\n%s\nand not\n%s", out, want)
+	}
+
+	calls := to.received(pathOfMetrics)
+	if len(calls) < 2 {
+		t.Fatalf("the metrics needed %d calls", len(calls))
+	}
+
+	if points := len(fieldsOf(t, calls[len(calls)-1], 1, 2, 2, 9, 1)); points != len(requestsOfTheProgram) {
+		t.Errorf("the last call holds %d points", points)
+	}
+}
+
+func lostAttributesArePrinted(t *testing.T, program string) {
+	to := newCollector(t, success)
+
+	holds(t, printed(t, program, "combinations", to.URL, longLimit),
+		`losing attributes of the metric "http.server.request.duration", because it has too many different attributes`)
+}
+
+func aWrongIDIsRefused(t *testing.T, program string) {
+	to := newCollector(t, success)
+
+	for name, want := range map[string]string{
+		"wrong trace id": `the trace id "4BF92F3577B34DA6A3CE929D0E0E4736" of the span "checkOut" is not valid`,
+		"wrong span id":  `the span id "0000000000000000" of the span "checkOut" is not valid`,
+		"wrong parent":   `the parent span id "b7ad" of the span "checkOut" is not valid`,
+		"infinite":       `the value of "http.server.request.duration" is not a finite number`,
+	} {
+		failsAt(t, program, name, to.URL, longLimit, want)
+	}
+}
+
+func aWrongSettingIsRefused(t *testing.T, program string) {
+	const wrongURL = "the url of the collector is not valid, write a url such as http://collector:4318 without a user, a password and a query"
+
+	for _, url := range []string{"", "collector:4318", "ftp://collector", "http://", "http://user:word@collector", "http://collector?a=b", "http://collector#a"} {
+		failsAt(t, program, "requests", url, longLimit, wrongURL)
+	}
+
+	failsAt(t, program, "requests", "http://collector", "0", "the time limit of the collector is not above 0")
+}
+
+func checksOfTheCollector() map[string]func(*testing.T, string) {
+	return map[string]func(*testing.T, string){
+		"the spans reach the collector":              theSpansReachTheCollector,
+		"the metrics reach the collector":            theMetricsReachTheCollector,
+		"a counter reaches the collector":            aCounterReachesTheCollector,
+		"a collector that is gone stops nothing":     aCollectorThatRunsNowhereStopsNothing,
+		"a status that is no success is printed":     aStatusThatIsNoSuccessIsPrinted,
+		"every lost span is counted":                 everyLostSpanIsCounted,
+		"a part that the collector refuses is shown": aPartThatTheCollectorRefusesIsPrinted,
+		"the next call sends the sums again":         theNextCallSendsTheSumsAgain,
+		"lost attributes are printed":                lostAttributesArePrinted,
+		"a wrong id is refused":                      aWrongIDIsRefused,
+		"a wrong setting is refused":                 aWrongSettingIsRefused,
+	}
+}

@@ -6,7 +6,7 @@ use crate::types::observability::{Measurement, Span};
 pub enum ObservabilityError {
     #[error("the value of {name:?} is not a finite number")]
     Value { name: &'static str },
-    #[error("writing the observability data")]
+    #[error("calling {function:?} on the observability port")]
     Call {
         function: &'static str,
         #[source]
@@ -18,4 +18,5 @@ pub enum ObservabilityError {
 pub trait Observability: Send + Sync {
     fn measure(&self, measurement: &Measurement) -> Result<(), ObservabilityError>;
     fn trace(&self, span: &Span) -> Result<(), ObservabilityError>;
+    fn close(&self) -> Result<(), ObservabilityError>;
 }

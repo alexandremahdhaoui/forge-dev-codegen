@@ -41,9 +41,15 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+opentelemetry = { version = "0.33.1", default-features = false, features = ["metrics", "trace"] }
+opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["gen-tonic-messages", "metrics", "trace"] }
+opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["metrics", "trace"] }
+prost = "0.14"
+reqwest = { version = "0.13.4", default-features = false, features = ["blocking", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [dev-dependencies]
 mockall = "0.15"
@@ -57,6 +63,8 @@ pub mod port {
     pub mod observability;
 }
 pub mod adapter {
+    #[path = "zz_generated_observability_collector.rs"]
+    pub mod observability_collector;
     #[path = "zz_generated_observability_directory.rs"]
     pub mod observability_directory;
 }
@@ -72,6 +80,38 @@ pub mod controller {
 }
 `
 )
+
+var requestsOfTheProgram = []struct {
+	span       string
+	attributes map[string]any
+}{
+	{"POST /stays/{id}/checkout", map[string]any{
+		"operation": "checkOut", "http.request.method": "POST", "http.route": "/stays/{id}/checkout",
+		"http.response.status_code": 200.0, "url.scheme": "http",
+	}},
+	{"HTTP", map[string]any{
+		"operation": "unknown", "http.request.method": "_OTHER",
+		"http.response.status_code": 404.0, "url.scheme": "http",
+	}},
+	{"GET /stays/{id}", map[string]any{
+		"operation": "find", "http.request.method": "GET", "http.route": "/stays/{id}",
+		"http.response.status_code": 500.0, "url.scheme": "http", "error.type": "500",
+	}},
+}
+
+func withShortPause(t *testing.T, file, content, pause, short string) string {
+	t.Helper()
+
+	if !strings.Contains(file, "collector.") {
+		return content
+	}
+
+	if strings.Count(content, pause) != 1 {
+		t.Fatalf("%s does not hold %q once", file, pause)
+	}
+
+	return strings.Replace(content, pause, short, 1)
+}
 
 func write(t *testing.T, root, file, content string) {
 	t.Helper()
@@ -120,7 +160,7 @@ func rustProgram(t *testing.T) string {
 	}
 
 	for file, content := range files {
-		write(t, root, file, content)
+		write(t, root, file, withShortPause(t, file, content, "Duration::from_secs(60)", "Duration::from_secs(1)"))
 	}
 
 	write(t, root, "Cargo.toml", cargoManifest)
@@ -155,11 +195,13 @@ func goProgram(t *testing.T) string {
 			t.Errorf("%s has another form than gofmt gives it, error %v", file, err)
 		}
 
-		write(t, root, file, content)
+		write(t, root, file, withShortPause(t, file, content, "= time.Minute", "= time.Second"))
 	}
 
-	write(t, root, "go.mod", "module example.org/sample\n\ngo 1.26\n")
-	write(t, root, "main.go", program(t, "go/main.go"))
+	for _, file := range []string{"go.mod", "go.sum", "main.go"} {
+		write(t, root, file, program(t, "go/"+file))
+	}
+
 	command(t, root, "go", "vet", "./...")
 	command(t, root, "go", "build", "-race", "-o", "sample", ".")
 
@@ -195,21 +237,26 @@ func lines(t *testing.T, directory, file string) []map[string]any {
 func succeeds(t *testing.T, binary, name, directory string) {
 	t.Helper()
 
-	if out, err := exec.Command(binary, name, directory).CombinedOutput(); err != nil {
+	if out, err := exec.Command(binary, name, directory, "").CombinedOutput(); err != nil {
 		t.Fatalf("%s: %v\n%s", name, err, out)
 	}
 }
 
 func fails(t *testing.T, binary, name, directory, want string) {
 	t.Helper()
+	failsAt(t, binary, name, directory, "", want)
+}
 
-	out, err := exec.Command(binary, name, directory).CombinedOutput()
+func failsAt(t *testing.T, binary, name, place, timeLimit, want string) {
+	t.Helper()
+
+	out, err := exec.Command(binary, name, place, timeLimit).CombinedOutput()
 	if err == nil {
-		t.Fatalf("%s in %q succeeded, it must fail with %q", name, directory, want)
+		t.Fatalf("%s in %q succeeded, it must fail with %q", name, place, want)
 	}
 
 	if !strings.Contains(string(out), want) {
-		t.Fatalf("%s in %q failed with\n%s\nwithout %q", name, directory, out, want)
+		t.Fatalf("%s in %q failed with\n%s\nwithout %q", name, place, out, want)
 	}
 }
 
@@ -306,30 +353,12 @@ func eachRequestBecomesAMeasurementAndASpan(t *testing.T, binary string) {
 	directory := t.TempDir()
 	succeeds(t, binary, "requests", directory)
 
-	wanted := []struct {
-		span       string
-		attributes map[string]any
-	}{
-		{"POST /stays/{id}/checkout", map[string]any{
-			"operation": "checkOut", "http.request.method": "POST", "http.route": "/stays/{id}/checkout",
-			"http.response.status_code": 200.0, "url.scheme": "http",
-		}},
-		{"HTTP", map[string]any{
-			"operation": "unknown", "http.request.method": "_OTHER",
-			"http.response.status_code": 404.0, "url.scheme": "http",
-		}},
-		{"GET /stays/{id}", map[string]any{
-			"operation": "find", "http.request.method": "GET", "http.route": "/stays/{id}",
-			"http.response.status_code": 500.0, "url.scheme": "http", "error.type": "500",
-		}},
-	}
-
 	metrics, traces := lines(t, directory, "metrics.jsonl"), lines(t, directory, "traces.jsonl")
-	if len(metrics) != len(wanted) || len(traces) != len(wanted) {
-		t.Fatalf("%d requests left %d measurements and %d spans", len(wanted), len(metrics), len(traces))
+	if wanted := len(requestsOfTheProgram); len(metrics) != wanted || len(traces) != wanted {
+		t.Fatalf("%d requests left %d measurements and %d spans", wanted, len(metrics), len(traces))
 	}
 
-	for i, want := range wanted {
+	for i, want := range requestsOfTheProgram {
 		metric := map[string]any{
 			"time": "2025-12-25T18:00:00.123Z", "service": "golden", "version": "1.4.0",
 			"name": "http.server.request.duration", "instrument": "histogram", "unit": "s",
@@ -430,7 +459,7 @@ func aDirectoryThatCannotExistIsNamed(t *testing.T, binary string) {
 	fails(t, binary, "values", taken, "opening \""+filepath.Join(taken, "traces.jsonl")+"\"")
 }
 
-func TestTheAdapterDirectoryOfEachLanguage(t *testing.T) {
+func TestTheAdaptersOfEachLanguage(t *testing.T) {
 	t.Parallel()
 
 	binaries := map[string]func(*testing.T) string{"go": goProgram, "rust": rustProgram}
@@ -440,6 +469,10 @@ func TestTheAdapterDirectoryOfEachLanguage(t *testing.T) {
 			t.Parallel()
 
 			binary := build(t)
+
+			for name, check := range checksOfTheCollector() {
+				t.Run(name, func(t *testing.T) { check(t, binary) })
+			}
 
 			for name, check := range map[string]func(*testing.T, string){
 				"the values reach the files":             theValuesReachTheFiles,
