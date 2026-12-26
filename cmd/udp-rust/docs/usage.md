@@ -276,7 +276,7 @@ The directory `arena_client` gives the port `ArenaClient`, the adapter
 |---|---|
 | `address` | the host and the port of the other program, required |
 | `session_id` | the session id with exactly 16 bytes, required |
-| `timeout_ms` | the time that a method waits for an answer, 2000 by default |
+| `time_limit` | the longest time of one call. `timeLimit` in `wiring.yaml` gives the default |
 | `max_idle_ms` | the value of `max_idle_ms` of the server, 60000 by default. Only a client with `hello` has this key |
 
 The client sends heartbeats by itself after a successful hello. A heartbeat
@@ -290,7 +290,18 @@ A client with a shorter time only sends more heartbeats than necessary.
 
 The heartbeats end when the client says goodbye and when the program drops the
 client. A silent client does not notice that its server started again. The next
-method with an answer fails after `timeout_ms`, and the program says hello again.
+method with an answer fails after the time limit, and the program says hello again.
+
+The key `timeLimit` in `wiring.yaml` is required for each client with a method that
+waits for an answer. A call without an answer in this time also logs one line with
+the method and the time limit:
+
+```yaml
+binary: memo
+ports:
+  ArenaClient:
+    timeLimit: 2s
+```
 
 A method returns at once when its reply message has no field. Every failure is
 the variant `Runtime` of `ArenaClientError`, because UDP carries no kind of an

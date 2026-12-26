@@ -100,6 +100,12 @@ func planLanguageServers(p *plan, w *writer, wiring Wiring, imports map[string]b
 				return fmt.Errorf("wiring driver %q: %w", server.Name, err)
 			}
 
+			for _, controller := range c.Controllers {
+				if settings := controller.Settings; settings != nil {
+					settings.ReadsDocumentsOnce = c.Lints && len(w.functions.Command(settings.Name).Schemas) > 0
+				}
+			}
+
 			p.Tool.Commands = append(p.Tool.Commands, c)
 		}
 

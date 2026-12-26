@@ -44,6 +44,7 @@
         },
         "required": { "type": "boolean" },
         "secret": { "type": "boolean" },
+        "wiring": { "type": "string", "enum": ["timeLimit"] },
         "default": true,
         "description": { "type": "string" }
       }

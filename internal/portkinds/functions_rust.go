@@ -152,6 +152,7 @@ type runtimeCommand struct {
 	Settings      []string
 	Changes       []runtimeFunction
 	Reads         []runtimeFunction
+	Documents     []runtimeFunction
 	ChangeImports string
 	ReadImports   string
 	ReadModules   []string
@@ -405,6 +406,10 @@ func (c commandPorts) runtimeCommand(cratePath string) runtimeCommand {
 
 		modules[entry.Module] = true
 		held.Reads = append(held.Reads, entry)
+
+		if entry.Schema != "" {
+			held.Documents = append(held.Documents, entry)
+		}
 
 		if entry.Takes {
 			reads[kind] = true

@@ -99,6 +99,25 @@ func TestAServerWhoseControllerHasNoPortsStillReadsItsOwnParameters(t *testing.T
 	}
 }
 
+func TestOnlyTheCommandLintReadsTheTypedDocumentsOnce(t *testing.T) {
+	files, err := menuWith(t, [3]string{
+		"controllers.yaml",
+		"      - kind: readFile\n        spec:\n          directory: menuDir\n",
+		"      - kind: readTypedDocuments\n        spec:\n          directory: menuDir\n          schema: Menu\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	source := files["src/bin/zz_generated_menu.rs"]
+	server, lint, _ := strings.Cut(source, "fn run_lint(")
+
+	const readsOnce = "MenuReadsSystem::new(menu_settings).that_reads_documents_once()"
+	if strings.Contains(server, "that_reads_documents_once") || !strings.Contains(lint, readsOnce) {
+		t.Errorf("want %s only in the command lint, got\n%s", readsOnce, source)
+	}
+}
+
 func TestAWrongLanguageServerIsRefusedByName(t *testing.T) {
 	for name, test := range map[string]struct {
 		changes [][3]string

@@ -398,7 +398,20 @@ nothing. The guide of hexagonal-rust shows such a controller.
 A program with such a method gets the setting `stateDir`, the directory of the
 lock, the log and the list of written files. The default is
 `{homeDir}/.local/state/NAME`. Every command of the program then warns when an
-earlier run stopped before its end.
+earlier command stopped before its end.
+
+The start of an error tells what happened to the files:
+
+| Start of the error | State of the files |
+|---|---|
+| `Nothing changed` | The program refused the list before the first change |
+| `Stopped: all changes were undone` | An error came during the changes, and the program restored every file |
+| `Stopped: all changes were undone except in the kept files` | As above, but somebody edited a file at the same time. The program keeps this file and prints its name after `Kept:` |
+| `The command stopped before its end` | Some or all changes are in place. The rest of the error says what to do next |
+| `Canceled` or `Interrupted` | The user refused the shown changes, and the program made none of them. When an earlier command had stopped, the program completed or undid the changes of that command before the question |
+
+A file name needs room for a hidden copy with the name of the program and the
+time. The program refuses a longer name before the question.
 
 A command that changes something gets the flag `--force`, which performs the
 changes without the question. Only the flag counts. No environment variable

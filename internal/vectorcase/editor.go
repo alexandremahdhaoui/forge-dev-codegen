@@ -280,7 +280,7 @@ func (s Step) checkForms(tool commands.Declaration) error {
 func checkFindings(key string, findings []string) error {
 	for _, finding := range findings {
 		if !findingForm.MatchString(finding) {
-			return fmt.Errorf("%s holds %q, a finding has the form LINE:COLUMN-COLUMN RULE: MESSAGE, such as %q", key, finding, `3:5-11 unknown-key: the key "minuts" is unknown`)
+			return fmt.Errorf("%s holds %q, a finding has the form LINE:COLUMN-COLUMN RULE: MESSAGE, such as %q", key, finding, `3:5-11 unknown-key: unknown key "minuts"`)
 		}
 	}
 

@@ -16,11 +16,9 @@ fn a_path_with_a_parent_step_resolves_below_the_configured_root() {
 }
 
 #[test]
-fn a_missing_path_names_the_function_the_path_and_the_cause() {
+fn a_missing_path_shows_the_action_the_path_and_the_cause_but_no_function() {
     let error = facts().entry_count("no-such-entry").unwrap_err();
-    let cause = error.source().unwrap();
 
-    assert_eq!(error.to_string(), "calling \"entry_count\" on the directory_facts port");
-    assert_eq!(cause.to_string(), "listing /proc/no-such-entry");
-    assert!(cause.source().unwrap().to_string().contains("No such file"));
+    assert_eq!(error.to_string(), "listing /proc/no-such-entry");
+    assert!(error.source().unwrap().to_string().contains("No such file"));
 }

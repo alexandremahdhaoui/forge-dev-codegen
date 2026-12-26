@@ -20,11 +20,13 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"time"
 
 	"sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -54,7 +56,25 @@ type WiringSwitch struct {
 }
 
 type WiringPort struct {
-	Default string `json:"default"`
+	Default   string  `json:"default"`
+	TimeLimit *string `json:"timeLimit,omitempty"`
+}
+
+func (p WiringPort) validate(trait string) error {
+	if p.TimeLimit == nil {
+		if p.Default == "" {
+			return refusal.At(fmt.Errorf("port %q is empty, write default to choose one of several adapters, or timeLimit such as 5s for a client of another server", trait), "ports", trait)
+		}
+
+		return nil
+	}
+
+	limit, err := time.ParseDuration(*p.TimeLimit)
+	if err != nil || limit < time.Millisecond || !configgen.IsDuration(*p.TimeLimit) {
+		return refusal.At(fmt.Errorf("port %q: timeLimit is %q, write a time of at least 1ms such as 5s or 500ms", trait, *p.TimeLimit), "ports", trait, cellmanifest.TimeLimitKey)
+	}
+
+	return nil
 }
 
 type WiringDriver struct {
@@ -99,12 +119,15 @@ func unknownKeys(doc []byte) error {
 		mistakes = append(mistakes, refusal.At(errPrefixIsEmpty, "envPrefix"))
 	}
 
-	for _, section := range []struct{ name, key string }{{"drivers", "enabled"}, {"ports", "default"}} {
+	for _, section := range []struct {
+		name string
+		keys []string
+	}{{"drivers", []string{"enabled"}}, {"ports", []string{"default", cellmanifest.TimeLimitKey}}} {
 		entries, _ := held[section.name].(map[string]any)
 
 		for _, name := range sortedKeys(entries) {
 			entry, _ := entries[name].(map[string]any)
-			mistakes = append(mistakes, refusal.At(unknownIn(entry, section.key), section.name, name))
+			mistakes = append(mistakes, refusal.At(unknownIn(entry, section.keys...), section.name, name))
 		}
 	}
 
@@ -116,7 +139,7 @@ func unknownIn(held map[string]any, known ...string) error {
 
 	for _, key := range sortedKeys(held) {
 		if !slices.Contains(known, key) {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors and an entry of ports have the key default, and an entry of drivers has the key enabled", key), key))
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors has the key default, an entry of ports has the keys default and timeLimit, and an entry of drivers has the key enabled", key), key))
 		}
 	}
 
@@ -150,9 +173,7 @@ func (w Wiring) validate() error {
 	}
 
 	for _, trait := range sortedPortNames(w.Ports) {
-		if w.Ports[trait].Default == "" {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("port %q names no default, a wiring entry exists to pick which adapter main builds", trait), "ports", trait, "default"))
-		}
+		mistakes = append(mistakes, w.Ports[trait].validate(trait))
 	}
 
 	return errors.Join(mistakes...)

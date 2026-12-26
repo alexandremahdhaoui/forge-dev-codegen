@@ -39,7 +39,7 @@
         path: file
         mode: "0600"
         content: hello
-      refuses: "SANDBOX/state/run.swap is damaged, nothing was changed. Compare each file that the log names with your copy, then delete the log: a run never writes this text"
+      refuses: "SANDBOX/state/run.swap is damaged. Compare each file that the log names with your copy, then delete the log: a run never writes this text"
       then:
         - run: "ls directory state/run.swap"
           prints: "state/run.swap\n\ndirectory:"
@@ -51,7 +51,7 @@
         path: file
         mode: "0600"
         content: hello
-      refuses: "SANDBOX/state/run.swap is damaged, nothing was changed. Compare each file that the log names with your copy, then delete the log: a run never writes this text"
+      refuses: "SANDBOX/state/run.swap is damaged. Compare each file that the log names with your copy, then delete the log: a run never writes this text"
       then:
         - run: "cat directory/file"
           prints: old

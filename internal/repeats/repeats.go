@@ -24,12 +24,15 @@ const pausesOfARead = `const PAUSES_OF_A_READ: [std::time::Duration; 2] =
 //go:embed repeated.rs
 var repeated string
 
+//go:embed within.rs
+var within string
+
 func Rust(aCallOnlyReads bool) string {
 	if aCallOnlyReads {
-		return pausesOfARead + repeated
+		return pausesOfARead + repeated + "\n" + within
 	}
 
-	return repeated
+	return repeated + "\n" + within
 }
 
 func PausesOf(callOnlyReads bool) string {

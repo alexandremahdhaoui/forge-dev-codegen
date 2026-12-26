@@ -22,16 +22,27 @@ use crate::types::run::{ReadTypedDocuments, TypedDocument};
 
 pub struct ArchiveReadsSystem {
     settings: ArchiveSettings,
+    read_typed_documents_in_archive_dir: Option<read_typed_documents::Kept<Vec<TypedDocument<crate::types::menu::Menu>>>>,
 }
 
 impl ArchiveReadsSystem {
     pub fn new(settings: ArchiveSettings) -> Self {
-        Self { settings }
+        Self {
+            settings,
+            read_typed_documents_in_archive_dir: None,
+        }
+    }
+
+    pub fn that_reads_documents_once(self) -> Self {
+        Self {
+            read_typed_documents_in_archive_dir: Some(read_typed_documents::Kept::default()),
+            ..self
+        }
     }
 }
 
 impl ArchiveReads for ArchiveReadsSystem {
     fn read_typed_documents_in_archive_dir(&self, request: ReadTypedDocuments) -> Result<Vec<TypedDocument<crate::types::menu::Menu>>, Cause> {
-        read_typed_documents::read(&self.settings.archive_dir, "Menu", &request)
+        read_typed_documents::read_or_reuse(self.read_typed_documents_in_archive_dir.as_ref(), &self.settings.archive_dir, "Menu", &request)
     }
 }

@@ -1,5 +1,8 @@
 binary: players
 envPrefix: GAME
+ports:
+  PlacesClient:
+    timeLimit: 5s
 drivers:
   players:
     enabled: true

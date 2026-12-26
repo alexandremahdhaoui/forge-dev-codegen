@@ -159,6 +159,8 @@ var (
 	flagName     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 )
 
+func IsDuration(raw string) bool { return duration.MatchString(raw) }
+
 func FromOpenAPI(doc []byte, binaryName string) (Binary, error) {
 	raw, err := yaml.YAMLToJSONStrict(doc)
 	if err != nil {

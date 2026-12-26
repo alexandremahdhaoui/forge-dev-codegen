@@ -73,9 +73,14 @@ async fn serve_with_store() -> (String, NoteMemoryStore) {
 }
 
 fn client(url: &str, ticket: &'static str) -> NotesRestClient {
+    client_with_limit(url, ticket, Duration::from_secs(20))
+}
+
+fn client_with_limit(url: &str, ticket: &'static str, time_limit: Duration) -> NotesRestClient {
     NotesRestClient::new(
         NotesRestClientConfig {
             base_url: url.to_string(),
+            time_limit,
         },
         Arc::new(Token(ticket)),
     )
@@ -280,6 +285,70 @@ fn server_that_answers(answers: &'static [&'static str]) -> (String, Arc<std::sy
     });
 
     (url, asked)
+}
+
+fn silent_server() -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+
+    std::thread::spawn(move || listener.incoming().collect::<Vec<_>>());
+
+    url
+}
+
+const TIME_LIMIT: Duration = Duration::from_millis(500);
+
+fn check_time_limit<T>(call: impl FnOnce() -> Result<T, NotesClientError>) {
+    let started = std::time::Instant::now();
+    let Err(error) = call() else {
+        panic!("a call without an answer succeeded");
+    };
+    let waited = started.elapsed();
+
+    assert!(
+        matches!(&error, NotesClientError::Runtime { message, source: None, .. } if message == "no answer came within the timeLimit of 500ms"),
+        "{error:?}"
+    );
+    assert!(waited >= TIME_LIMIT && waited < TIME_LIMIT * 10, "{waited:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_to_a_silent_server_ends_after_the_time_limit() {
+    let bob = client_with_limit(&silent_server(), "ticket-of-bob", TIME_LIMIT);
+
+    check_time_limit(|| bob.find_note(find("1")));
+    check_time_limit(|| bob.write_note(write("secret text")));
+    check_time_limit(|| bob.watch_notes(WatchNotesRequest { author: "bob".to_string() }));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_repeated_calls_together_end_after_one_time_limit() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let _ = stream.read(&mut [0u8; 4096]);
+            std::thread::sleep(Duration::from_millis(300));
+            let _ = stream.write_all(BUSY.as_bytes());
+        }
+    });
+
+    check_time_limit(|| client_with_limit(&url, "", TIME_LIMIT).find_note(find("1")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stream_stays_open_longer_than_the_time_limit() {
+    let url = serve().await;
+    let events = client_with_limit(&url, "ticket-of-ada", TIME_LIMIT)
+        .watch_notes(WatchNotesRequest { author: "bob".to_string() })
+        .unwrap();
+
+    tokio::time::sleep(TIME_LIMIT * 2).await;
+    client(&url, "ticket-of-bob").write_note(write("1")).unwrap();
+
+    assert_eq!(events.recv_timeout(Duration::from_secs(5)).unwrap().id, "bob-1");
 }
 
 #[tokio::test(flavor = "multi_thread")]

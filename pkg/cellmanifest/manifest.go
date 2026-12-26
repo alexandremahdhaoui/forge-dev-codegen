@@ -16,6 +16,7 @@ package cellmanifest
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -147,9 +148,22 @@ type ConfigField struct {
 	Type        string `json:"type" yaml:"type"`
 	Required    bool   `json:"required,omitempty" yaml:"required,omitempty"`
 	Secret      bool   `json:"secret,omitempty" yaml:"secret,omitempty"`
+	Wiring      string `json:"wiring,omitempty" yaml:"wiring,omitempty"`
 	Default     any    `json:"default,omitempty" yaml:"default,omitempty"`
 	Description string `json:"description,omitempty" yaml:"description,omitempty"`
 	Format      string `json:"-" yaml:"-"`
+}
+
+const (
+	TimeLimitField = "time_limit"
+	TimeLimitKey   = "timeLimit"
+)
+
+func TimeLimit(client string) ConfigField {
+	return ConfigField{
+		Type: FieldTypeDuration, Wiring: TimeLimitKey,
+		Description: "Longest time of one call of " + client + " together with all repeated calls",
+	}
 }
 
 const (
@@ -473,7 +487,7 @@ func (a Adapter) validate(cell string) error {
 		return err
 	}
 
-	if err := validateConfig(owner, a.Config); err != nil {
+	if err := errors.Join(validateConfig(owner, a.Config), refuseAnotherLimit(owner, a.Config, TimeLimitField, TimeLimit(a.Name))); err != nil {
 		return err
 	}
 
@@ -652,6 +666,22 @@ func validateModule(owner, module string) error {
 
 	if !modulePathPattern.MatchString(module) {
 		return fmt.Errorf("%s has module %q which is not a :: path", owner, module)
+	}
+
+	return nil
+}
+
+func refuseAnotherLimit(owner string, config map[string]ConfigField, field string, limit ConfigField) error {
+	for _, name := range sortedNames(config) {
+		declared := config[name]
+		if declared.Wiring == "" || name == field && declared.Wiring == limit.Wiring && declared.Type == limit.Type && declared.Default == nil && !declared.Required {
+			continue
+		}
+
+		return fmt.Errorf(
+			"config field %q of %s has wiring: %s, only the field %s has the key wiring, with wiring: %s and type: %s and without default and required",
+			name, owner, declared.Wiring, field, limit.Wiring, limit.Type,
+		)
 	}
 
 	return nil

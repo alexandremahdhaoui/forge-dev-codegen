@@ -62,7 +62,7 @@ func TestTheConcreteFunctionsOfAnAdapterRunBehindTheirPort(t *testing.T) {
 		"a setting of the adapter": {
 			[]string{"sort", "--text=a", "--words=a", "--words=b", "--words=c"},
 			1,
-			"paste: calling \"keep\" on the notebook port: keeping more than 2 words with pencil\n",
+			"paste: keeping more than 2 words with pencil\n",
 		},
 		"a setting without a value": {
 			[]string{"sort", "--text=a", "--notebook-memory-pen="}, 1, "the value is empty",
@@ -75,7 +75,7 @@ func TestTheConcreteFunctionsOfAnAdapterRunBehindTheirPort(t *testing.T) {
 		"a setting that open refuses": {
 			[]string{"sort", "--text=a", "--notebook-memory-word-limit=-1"},
 			1,
-			"paste: building the notebook_memory adapter of paste: calling \"open\" on the notebook port: reading the word limit: ",
+			"paste: building the notebook_memory adapter of paste: reading the word limit: ",
 		},
 		"an adapter of this system": {
 			[]string{"count", "sub", "--directory-facts-linux-root=" + place},

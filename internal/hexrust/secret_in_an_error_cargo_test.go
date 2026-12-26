@@ -30,8 +30,8 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 	t.Parallel()
 
 	const (
-		closed  = "vault: building the vault_remote adapter of vault: calling \"open\" on the vault port: the token hidden is expired\n"
-		refused = "calling \"read\" on the vault port: the vault refused %s for the token hidden, which ends with hidden and reads as \"hidden\"\n"
+		closed  = "vault: building the vault_remote adapter of vault: the token hidden is expired\n"
+		refused = "the vault refused %s for the token hidden, which ends with hidden and reads as \"hidden\"\n"
 	)
 
 	root := programtest.Copy(t, "testdata/vault")

@@ -110,7 +110,7 @@ fn a_kill_before_each_step_ends_in_the_state_before_or_after() {
         let warned = text(&finish(sandbox.command(&["warning"])));
         let done = |words: &str, name: &str| trace[..step - 1].iter().any(|line| line.contains(words) && line.ends_with(name));
         let logged = done(" rename ", "/run.stage") && !done(" remove ", "/run.done");
-        assert_eq!(warned.contains("a run stopped before its end"), logged, "{}", trace[step - 1]);
+        assert_eq!(warned.contains("The last command stopped before its end"), logged, "{}", trace[step - 1]);
         let output = finish(sandbox.recover());
         assert_eq!(code(&output), 0, "step {step}: {}", text(&output));
         let wanted = if step <= commit { &before } else { &after };
@@ -805,7 +805,7 @@ fn a_damaged_log_stops_the_recovery_and_changes_nothing() {
         for length in length..(length + 100).min(whole.len()) {
             fs::write(&log, &whole[..length]).unwrap();
             let before = sandbox.everything();
-            assert_eq!(code(&finish(sandbox.recover())), STOPPED, "length {length}");
+            assert_eq!(code(&finish(sandbox.recover())), REFUSED, "length {length}");
             assert_eq!(sandbox.everything(), before);
         }
         sandbox.delete();
@@ -817,12 +817,12 @@ fn a_damaged_log_stops_the_recovery_and_changes_nothing() {
     for (old, new, said) in [
         ("\"version\":1", "\"version\":2", "another version of sample-tool wrote"),
         (".bashrc", "../bashrc", "does not name a file below"),
-        ("\"run\"", "\"runs\"", "is damaged, nothing was changed"),
+        ("\"run\"", "\"runs\"", "is damaged. Compare each file"),
     ] {
         fs::write(&log, whole.replacen(old, new, 1)).unwrap();
         let before = sandbox.everything();
         let output = finish(sandbox.recover());
-        assert_eq!(code(&output), STOPPED);
+        assert_eq!(code(&output), REFUSED);
         assert!(text(&output).contains(said), "{}", text(&output));
         assert_eq!(sandbox.everything(), before);
     }

@@ -70,6 +70,12 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 
 	programtest.MustCargo(t, root, target, "clippy", "--all-targets", "--", "-D", "warnings")
 	programtest.MustCargo(t, root, target, "test")
+
+	const line = "calling Hello: no answer came within the timeLimit of 50ms\n"
+	if printed := programtest.MustCargo(t, root, target, "test", "--test", "arena", "a_client_that_gets_no_answer", "--", "--nocapture"); strings.Count(printed, line) != 1 {
+		t.Errorf("the client does not print exactly one line %q\n%s", line, printed)
+	}
+
 	programtest.CheckLayers(t, root)
 	checkHealthOverHTTP(t, filepath.Join(target, "debug", "arena"))
 
@@ -267,6 +273,27 @@ func TestTheHashOfAnRpcIsTheFoldedFNVOfItsFullName(t *testing.T) {
 	for method, want := range map[string]uint8{"": 0x81 ^ 0x1c ^ 0x9d ^ 0xc5, "a": 0xe4 ^ 0x0c ^ 0x29 ^ 0x2c, "foobar": 0xbf ^ 0x9c ^ 0xf9 ^ 0x68} {
 		if got := udprust.FunctionHash(method); got != want {
 			t.Errorf("the hash of %q is %d, want %d", method, got, want)
+		}
+	}
+}
+
+func TestOnlyAClientThatWaitsForAnAnswerHasATimeLimit(t *testing.T) {
+	root := programtest.Copy(t, program)
+
+	for _, waits := range []bool{true, false} {
+		if !waits {
+			programtest.Change(t, root, protoFile, "returns (Welcome)", "returns (Nothing)")
+			programtest.Change(t, root, protoFile, "returns (Measures)", "returns (Nothing)")
+		}
+
+		files, err := programtest.GenerateCell(t, root, "adapter/arena_client")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		manifest := files["src/adapter/arena_client/zz_generated_cell.yaml"]
+		if strings.Contains(manifest, "wiring: timeLimit") != waits || strings.Contains(manifest, "time_limit:") != waits {
+			t.Errorf("a client that waits for an answer: %t\n%s", waits, manifest)
 		}
 	}
 }

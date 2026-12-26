@@ -56,24 +56,23 @@ type clientOperation struct {
 type clientView struct {
 	shapes
 
-	Header         string
-	Trait          string
-	Error          string
-	Struct         string
-	Port           string
-	Messages       string
-	Types          []string
-	Wires          []string
-	Operations     []clientOperation
-	DefaultBaseURL string
-	Auth           bool
-	HasStream      bool
-	HasQuery       bool
-	HasAnswer      bool
-	HasNoAnswer    bool
-	Repeated       string
-	Runtime        taxonomy.Member
-	Refusals       []refusalView
+	Header      string
+	Trait       string
+	Error       string
+	Struct      string
+	Port        string
+	Messages    string
+	Types       []string
+	Wires       []string
+	Operations  []clientOperation
+	Auth        bool
+	HasStream   bool
+	HasQuery    bool
+	HasAnswer   bool
+	HasNoAnswer bool
+	Repeated    string
+	Runtime     taxonomy.Member
+	Refusals    []refusalView
 }
 
 type refusalView struct {
@@ -126,7 +125,7 @@ func (c cell) client(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 
 	v := clientView{
 		Header: header, Trait: rustname.Pascal(c.name), Struct: rustname.Pascal(base) + "RestClient",
-		Error: rustname.Pascal(c.name) + "Error", Port: "port::" + c.name, Messages: k.module, DefaultBaseURL: DefaultBaseURL,
+		Error: rustname.Pascal(c.name) + "Error", Port: "port::" + c.name, Messages: k.module,
 		Runtime: taxonomy.Runtime(""), Refusals: refusals(),
 		Repeated: repeats.Rust(slices.ContainsFunc(c.spec.Operations, restapi.Operation.IsARead)),
 	}
@@ -390,7 +389,8 @@ func (k *client) files(v clientView) ([]File, cellmanifest.Manifest, error) {
 	adapter := cellmanifest.Adapter{
 		Name: k.name, Type: v.Struct, Module: "adapter::" + k.name, Implements: v.Trait,
 		Config: map[string]cellmanifest.ConfigField{
-			"base_url": {Type: cellmanifest.FieldTypeString, Default: DefaultBaseURL, Description: "The base url the " + k.name + " calls"},
+			"base_url":                  {Type: cellmanifest.FieldTypeString, Default: DefaultBaseURL, Description: "The base url the " + k.name + " calls"},
+			cellmanifest.TimeLimitField: cellmanifest.TimeLimit(k.name),
 		},
 	}
 
@@ -472,18 +472,12 @@ use zz_generated_wire::{ {{- range .Wires }}{{ . }}, {{ end }}RejectionWire};
 
 pub struct {{ .Struct }}Config {
     pub base_url: String,
-}
-
-impl Default for {{ .Struct }}Config {
-    fn default() -> Self {
-        Self {
-            base_url: "{{ .DefaultBaseURL }}".to_string(),
-        }
-    }
+    pub time_limit: std::time::Duration,
 }
 
 pub struct {{ .Struct }} {
     base_url: String,
+    time_limit: std::time::Duration,
     client: reqwest::Client,
 {{- if .Auth }}
     token_source: Arc<dyn TokenSource>,
@@ -494,6 +488,7 @@ impl {{ .Struct }} {
     pub fn new(config: {{ .Struct }}Config{{ if .Auth }}, token_source: Arc<dyn TokenSource>{{ end }}) -> Self {
         Self {
             base_url: config.base_url.trim_end_matches('/').to_string(),
+            time_limit: config.time_limit,
             client: reqwest::Client::new(),
 {{- if .Auth }}
             token_source,
@@ -512,8 +507,20 @@ impl {{ .Struct }} {
     }
 {{- end }}
 
-    fn block<T>(&self, future: impl std::future::Future<Output = T>) -> T {
-        tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(future))
+    fn block<T>(
+        &self,
+        operation: &str,
+        call: impl std::future::Future<Output = Result<T, {{ .Error }}>>,
+    ) -> Result<T, {{ .Error }}> {
+        let ended = |message| {{ .Error }}::Runtime {
+            operation: operation.to_string(),
+            message,
+            source: None,
+        };
+
+        tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current().block_on(within(self.time_limit, operation, call, ended))
+        })
     }
 }
 {{ if .HasQuery }}
@@ -744,7 +751,7 @@ impl {{ .Trait }} for {{ .Struct }} {
         let call = call.bearer_auth(self.bearer(operation)?);
 {{- end }}
 
-        self.block(repeated({{ .Pauses }}, call, reqwest::RequestBuilder::try_clone, |call| {
+        self.block(operation, repeated({{ .Pauses }}, call, reqwest::RequestBuilder::try_clone, |call| {
 {{- if .Stream }}
             stream_events::<{{ .ReplyWire }}, {{ .Reply }}>(operation, call, Shape::Object(&{{ .Shape }}))
         }))

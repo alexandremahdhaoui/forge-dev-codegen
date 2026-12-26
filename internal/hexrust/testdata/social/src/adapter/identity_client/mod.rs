@@ -5,16 +5,19 @@ use crate::types::identity_messages::{Role, VerifyTicketReply, VerifyTicketReque
 
 pub struct IdentityWordClientConfig {
     pub endpoint: String,
+    pub time_limit: std::time::Duration,
 }
 
 pub struct IdentityWordClient {
     endpoint: String,
+    time_limit: std::time::Duration,
 }
 
 impl IdentityWordClient {
     pub fn new(config: IdentityWordClientConfig) -> Self {
         Self {
             endpoint: config.endpoint,
+            time_limit: config.time_limit,
         }
     }
 }
@@ -24,7 +27,7 @@ impl IdentityClient for IdentityWordClient {
         if request.token == "while-the-server-is-gone" {
             return Err(IdentityClientError::Runtime {
                 operation: format!("VerifyTicket on {}", self.endpoint),
-                message: "no answer".to_string(),
+                message: format!("no answer within {:?}", self.time_limit),
                 source: Some("the connection is closed".into()),
             });
         }

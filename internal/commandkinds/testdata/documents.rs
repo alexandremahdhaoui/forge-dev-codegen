@@ -62,6 +62,23 @@ fn each_document_of_a_file_brings_the_complete_text_of_the_file() {
 }
 
 #[test]
+fn only_an_adapter_that_reads_documents_once_misses_a_later_change() {
+    let sandbox = sandbox::Sandbox::new();
+    let (each_time, once) = (reads(&sandbox), reads(&sandbox).that_reads_documents_once());
+    let place = sandbox.path("directory/deep/laptop.yaml");
+    std::fs::write(&place, PROFILE).expect("writing a file");
+    let deep = || ReadTypedDocuments { path: "deep".to_string() };
+    let before = once.read_typed_documents_in_directory(deep()).expect("reading the file");
+
+    std::fs::write(&place, PROFILE.replace("laptop", "phone")).expect("changing the file");
+
+    let after = each_time.read_typed_documents_in_directory(deep()).expect("reading the changed file");
+    assert_ne!(after, before);
+    assert_eq!(once.read_typed_documents_in_directory(deep()), Ok(before));
+    assert_eq!(once.read_typed_documents_in_directory(every_file()), Ok(after));
+}
+
+#[test]
 fn every_wrong_file_of_a_thousand_is_named_in_one_refusal() {
     let sandbox = sandbox::Sandbox::new();
     let reads = reads(&sandbox);

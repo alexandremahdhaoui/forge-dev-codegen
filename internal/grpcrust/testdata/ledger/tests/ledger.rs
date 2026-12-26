@@ -39,10 +39,14 @@ async fn client_with(accounts: Arc<dyn AccountController>, measures: Arc<dyn Mea
 
     tokio::spawn(async move { driver.serve().await.unwrap() });
 
-    LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint }).unwrap()
+    client_with_limit(endpoint, std::time::Duration::from_secs(5))
 }
 
-async fn client() -> LedgerGrpcClient {
+fn client_with_limit(endpoint: String, time_limit: std::time::Duration) -> LedgerGrpcClient {
+    LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint, time_limit }).unwrap()
+}
+
+async fn client()-> LedgerGrpcClient {
     client_of(Arc::new(MeasureControllerWithPorts::new(MeasureControllerPorts {}))).await
 }
 
@@ -182,7 +186,7 @@ async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
 
     let endpoint = "typed secret".to_string();
     assert_eq!(
-        LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint }).err().unwrap().to_string(),
+        LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint, time_limit: std::time::Duration::from_secs(5) }).err().unwrap().to_string(),
         "reading the endpoint of the grpc client, which is not shown because it may contain a secret, expected a URL like http://127.0.0.1:8080"
     );
 }
@@ -204,7 +208,7 @@ async fn a_server_that_stops_ends_without_an_error() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_does_not_answer_is_a_runtime_error_that_keeps_its_cause() {
     let endpoint = "http://127.0.0.1:1".to_string();
-    let client = LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint }).unwrap();
+    let client = client_with_limit(endpoint, std::time::Duration::from_secs(5));
 
     let error = client.list(ListRequest {}).unwrap_err();
     assert!(
@@ -258,6 +262,53 @@ async fn a_client_repeats_only_an_rpc_that_the_proto_document_marks_as_reading()
     assert_eq!(busy.closings.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_to_a_silent_server_ends_after_the_time_limit() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let client = client_with_limit(endpoint, std::time::Duration::from_millis(500));
+
+    std::thread::spawn(move || listener.incoming().collect::<Vec<_>>());
+
+    for call in [
+        &(|| client.list(ListRequest {}).map(drop)) as &dyn Fn() -> Result<(), LedgerClientError>,
+        &|| client.close_all(CloseAllRequest {}).map(drop),
+    ] {
+        let started = std::time::Instant::now();
+        let error = call().unwrap_err();
+        let waited = started.elapsed().as_millis();
+
+        assert!(
+            matches!(&error, LedgerClientError::Runtime { message, .. } if message == "no answer came within the timeLimit of 500ms"),
+            "{error:?}"
+        );
+        assert!((500..5_000).contains(&waited), "{waited} ms");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn all_repeated_calls_together_end_after_one_time_limit() {
+    let answers = tonic::service::AxumRouter::new().fallback(|| async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        tonic::Status::unavailable("no").into_http::<tonic::service::AxumBody>()
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+
+    tokio::spawn(
+        tonic::transport::Server::builder()
+            .add_routes(answers.into())
+            .serve_with_incoming(tonic::transport::server::TcpIncoming::from(listener)),
+    );
+
+    let error = client_with_limit(endpoint, std::time::Duration::from_millis(500)).list(ListRequest {}).unwrap_err();
+
+    assert!(
+        matches!(&error, LedgerClientError::Runtime { message, .. } if message == "no answer came within the timeLimit of 500ms"),
+        "{error:?}"
+    );
+}
+
 async fn server_that_answers(code: tonic::Code) -> (LedgerGrpcClient, Arc<std::sync::atomic::AtomicUsize>) {
     let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counted = asked.clone();
@@ -276,7 +327,7 @@ async fn server_that_answers(code: tonic::Code) -> (LedgerGrpcClient, Arc<std::s
             .serve_with_incoming(tonic::transport::server::TcpIncoming::from(listener)),
     );
 
-    (LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint }).unwrap(), asked)
+    (client_with_limit(endpoint, std::time::Duration::from_secs(5)), asked)
 }
 
 #[tokio::test(flavor = "multi_thread")]

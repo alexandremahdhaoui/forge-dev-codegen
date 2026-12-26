@@ -38,6 +38,15 @@ func TestTheProgramAnswersOverGRPCAsItsProtoDocumentSays(t *testing.T) {
 
 	programtest.MustCargo(t, root, target, "clippy", "--all-targets", "--", "-D", "warnings")
 	programtest.MustCargo(t, root, target, "test")
+
+	printed := programtest.MustCargo(t, root, target, "test", "--test", "ledger", "a_call_to_a_silent_server", "--", "--nocapture")
+	for _, operation := range []string{"List", "CloseAll"} {
+		line := "calling " + operation + ": no answer came within the timeLimit of 500ms\n"
+		if strings.Count(printed, line) != 1 {
+			t.Errorf("the client does not print exactly one line %q\n%s", line, printed)
+		}
+	}
+
 	programtest.CheckLayers(t, root)
 }
 

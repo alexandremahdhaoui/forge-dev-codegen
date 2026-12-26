@@ -41,7 +41,7 @@
       takes:
         address: SANDBOX/missing
         path: deep/copy
-      refuses: "the run failed and every change was taken back: cloning SANDBOX/missing"
+      refuses: "all changes were undone: cloning SANDBOX/missing"
       then:
         - run: "ls -A directory state"
           prints: "directory:\n\nstate:\nlock"
@@ -58,7 +58,7 @@
       takes:
         address: SANDBOX/missing
         path: deep/copy
-      refuses: "the run failed and every change was taken back: cloning SANDBOX/missing"
+      refuses: "all changes were undone: cloning SANDBOX/missing"
       then:
         - run: "ls -A state; ls -d directory || true"
           prints: lock

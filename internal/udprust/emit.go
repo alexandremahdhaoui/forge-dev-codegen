@@ -38,7 +38,6 @@ const (
 	Generator = "udp-rust (forge-dev-codegen)"
 
 	DefaultAddress   = "127.0.0.1:0"
-	DefaultTimeoutMs = 2000
 	DefaultSessions  = 64
 	DefaultMaxIdleMs = 60000
 

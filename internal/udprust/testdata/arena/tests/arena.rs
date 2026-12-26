@@ -180,7 +180,7 @@ impl Server {
         ArenaUdpClient::new(ArenaUdpClientConfig {
             address: self.address.clone(),
             session_id: session_id.to_string(),
-            timeout_ms: 20_000,
+            time_limit: Duration::from_secs(20),
             max_idle_ms: 60_000,
         })
         .unwrap()
@@ -325,14 +325,14 @@ async fn a_client_that_gets_no_answer_fails_after_its_time() {
     let client = ArenaUdpClient::new(ArenaUdpClientConfig {
         address: server.address.clone(),
         session_id: ADA.to_string(),
-        timeout_ms: 50,
+        time_limit: Duration::from_millis(50),
         max_idle_ms: 60_000,
     })
     .unwrap();
     let error = client.hello(Hello { secret: "wrong".to_string() }).unwrap_err();
 
     assert!(
-        matches!(&error, ArenaClientError::Runtime { operation, message, source: Some(_) } if operation == "Hello" && message == "no answer came within 50 ms"),
+        matches!(&error, ArenaClientError::Runtime { operation, message, source: Some(_) } if operation == "Hello" && message == "no answer came within the timeLimit of 50ms"),
         "{error:?}"
     );
 }
@@ -343,7 +343,7 @@ fn a_client_refuses_a_session_id_of_another_length() {
         let config = ArenaUdpClientConfig {
             address: "127.0.0.1:1".to_string(),
             session_id: session_id.to_string(),
-            timeout_ms: 1,
+            time_limit: Duration::from_millis(1),
             max_idle_ms: 60_000,
         };
 

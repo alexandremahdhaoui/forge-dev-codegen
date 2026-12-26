@@ -231,12 +231,15 @@ func TestEveryKeyOfTheConfigNamesItsProgramAndItsOwner(t *testing.T) {
 		"chat_store":       {Default: "chat_sqlite", Env: "SOCIAL_CHAT_STORE", Flag: "chat-store"},
 		"chat_sqlite_path": {Default: ":memory:", Env: "SOCIAL_CHAT_SQLITE_PATH", Flag: "chat-sqlite-path"},
 		"clock":            {Default: "clock_system", Env: "SOCIAL_CLOCK", Flag: "clock"},
-		"driver_lines":     {Default: true, Env: "SOCIAL_DRIVER_LINES", Flag: "driver-lines"},
-		"lines_addr":       {Default: "127.0.0.1:0", Env: "SOCIAL_LINES_ADDR", Flag: "lines-addr"},
-		"noteDir":          {Default: "{homeDir}/notes", Env: "SOCIAL_NOTE_DIR"},
-		"healthAddr":       {Default: "0.0.0.0:8081", Env: "SOCIAL_HEALTH_ADDR", Flag: "health-addr"},
-		"homeDir":          {Env: "HOME"},
-		"stateDir":         {Default: "{homeDir}/.local/state/social", Env: "SOCIAL_STATE_DIR"},
+
+		"identity_client_time_limit": {Default: "5s", Env: "SOCIAL_IDENTITY_CLIENT_TIME_LIMIT", Flag: "identity-client-time-limit"},
+
+		"driver_lines": {Default: true, Env: "SOCIAL_DRIVER_LINES", Flag: "driver-lines"},
+		"lines_addr":   {Default: "127.0.0.1:0", Env: "SOCIAL_LINES_ADDR", Flag: "lines-addr"},
+		"noteDir":      {Default: "{homeDir}/notes", Env: "SOCIAL_NOTE_DIR"},
+		"healthAddr":   {Default: "0.0.0.0:8081", Env: "SOCIAL_HEALTH_ADDR", Flag: "health-addr"},
+		"homeDir":      {Env: "HOME"},
+		"stateDir":     {Default: "{homeDir}/.local/state/social", Env: "SOCIAL_STATE_DIR"},
 	} {
 		got := held.Properties[name]
 		if got.Default != want.Default || got.Env != want.Env || got.Flag != want.Flag {
