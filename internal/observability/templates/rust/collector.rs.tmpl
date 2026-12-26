@@ -549,15 +549,23 @@ fn is_plain(url: &reqwest::Url) -> bool {
         && url.fragment().is_none()
 }
 
+#[allow(dead_code)]
+trait SystemWithoutTcpUserTimeout {
+    fn tcp_user_timeout(self, time_limit: Duration) -> Self;
+}
+
+impl SystemWithoutTcpUserTimeout for reqwest::blocking::ClientBuilder {
+    fn tcp_user_timeout(self, _: Duration) -> Self {
+        self
+    }
+}
+
 fn client_with(
     time_limit: Duration,
 ) -> Result<reqwest::blocking::Client, ObservabilityCollectorError> {
     let client = std::thread::spawn(move || {
-        let client = reqwest::blocking::Client::builder();
-        #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
-        let client = client.tcp_user_timeout(time_limit);
-
-        client
+        reqwest::blocking::Client::builder()
+            .tcp_user_timeout(time_limit)
             .timeout(time_limit)
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
