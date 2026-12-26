@@ -39,7 +39,7 @@ impl Game {
         ended
     }
 
-    fn wait_for_streams(&self, wanted: &[bool]) {
+    async fn wait_for_streams(&self, wanted: &[bool]) {
         let deadline = Instant::now() + PATIENCE;
 
         loop {
@@ -55,7 +55,7 @@ impl Game {
             }
 
             assert!(Instant::now() < deadline, "the open streams are {open:?}, and the test expects {wanted:?}");
-            std::thread::sleep(Duration::from_millis(50));
+            tokio::task::yield_now().await;
         }
     }
 }
@@ -452,10 +452,10 @@ async fn the_events_of_a_silent_session_end_with_the_session() {
     let _clock = StoppedClock::hold();
     let server = Server::start(64, IDLE_MS).await;
     server.enter(ADA).await;
-    server.game.wait_for_streams(&[true]);
+    server.game.wait_for_streams(&[true]).await;
     server.pass(62).await;
 
-    server.game.wait_for_streams(&[false]);
+    server.game.wait_for_streams(&[false]).await;
     assert_eq!(server.game.ended(), [ADA]);
 }
 
@@ -467,64 +467,70 @@ async fn a_client_that_starts_again_with_its_session_id_gets_only_the_new_events
     server.peer.answers_to(&goodbye(ADA)).await;
 
     assert!(server.enter(ADA).await);
-    server.game.wait_for_streams(&[false, true]);
+    server.game.wait_for_streams(&[false, true]).await;
 
     server.pass(50).await;
     assert!(server.enter(ADA).await);
-    server.game.wait_for_streams(&[false, false, true]);
+    server.game.wait_for_streams(&[false, false, true]).await;
 
     server.pass(50).await;
     assert!(server.is_open(ADA).await);
     assert_eq!(server.game.ended(), [ADA]);
 }
 
-fn threads() -> usize {
-    std::fs::read_dir("/proc/self/task").unwrap().count()
-}
-
 #[tokio::test]
-async fn a_client_that_repeats_its_hello_starts_no_second_thread() {
+async fn a_client_that_repeats_its_hello_keeps_one_stream() {
     let server = Server::start(64, IDLE_MS).await;
-    let before = threads();
+    let before = running_tasks();
 
     for _ in 0..5_000 {
         assert!(server.enter(ADA).await);
     }
 
-    assert!(threads() < before + 200, "{} threads became {}", before, threads());
+    assert!(running_tasks() < before + 10, "{} tasks became {}", before, running_tasks());
     assert!(server.game.ended().is_empty());
 }
 
 #[tokio::test]
-async fn sessions_that_end_at_once_never_start_more_threads_than_the_places_allow() {
+async fn sessions_that_end_at_once_leave_no_stream_behind() {
     let server = Server::start(4, IDLE_MS).await;
-    let before = threads();
-    let mut entered = 0;
+    let before = running_tasks();
 
     for number in 0..1_000 {
         let session_id = format!("{number:016}");
-        entered += usize::from(server.enter(&session_id).await);
+        assert!(server.enter(&session_id).await, "{session_id}");
         server.peer.answers_to(&goodbye(&session_id)).await;
     }
 
-    assert!(entered >= 8, "{entered} sessions opened");
-    assert!(threads() < before + 200, "{} threads became {}", before, threads());
-
-    let deadline = Instant::now() + PATIENCE;
-
-    while !server.enter(ADA).await {
-        assert!(Instant::now() < deadline, "the places never became free");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    assert!(running_tasks() < before + 10, "{} tasks became {}", before, running_tasks());
 }
 
 #[tokio::test]
-#[ignore = "a_thread_that_cannot_start_never_stops_the_server starts this test without memory for threads"]
-async fn a_server_without_memory_for_threads_still_answers() {
+async fn the_streams_end_with_the_server() {
+    let game = Arc::new(Game::default());
+    let mut driver = UdpDriver::new(UdpDriverConfig::default(), game.clone(), Arc::new(Door));
+    driver.bind().await.unwrap();
+    let peer = Peer::of(&format!("127.0.0.1:{}", driver.local_port().unwrap())).await;
+    let serving = tokio::spawn(async move { driver.serve().await.unwrap() });
+    peer.answers_to(&hello(ADA)).await;
+    game.wait_for_streams(&[true]).await;
+
+    serving.abort();
+
+    game.wait_for_streams(&[false]).await;
+}
+
+#[tokio::test]
+#[ignore = "a_server_sends_events_without_a_new_thread starts this test without memory for threads"]
+async fn a_server_without_memory_for_threads_still_sends_events() {
     let answers = async {
         let server = Server::start(64, IDLE_MS).await;
+        let are_open = server.enter(ADA).await && server.is_open(ADA).await && server.enter(BOB).await;
+        server.game.wait_for_streams(&[true, true]).await;
+        let mut event = [0u8; 1024];
+        let length = server.peer.socket.recv(&mut event).await.unwrap();
 
-        server.enter(ADA).await && server.is_open(ADA).await && server.enter(BOB).await
+        are_open && [ADA, BOB].iter().any(|session_id| event[..length].starts_with(&datagram_of(session_id, "Count", &[])))
     };
 
     assert_eq!(tokio::time::timeout(PATIENCE, answers).await, Ok(true));
@@ -532,9 +538,9 @@ async fn a_server_without_memory_for_threads_still_answers() {
 }
 
 #[test]
-fn a_thread_that_cannot_start_never_stops_the_server() {
+fn a_server_sends_events_without_a_new_thread() {
     let run = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored", "--exact", "a_server_without_memory_for_threads_still_answers", "--test-threads=1"])
+        .args(["--ignored", "--exact", "a_server_without_memory_for_threads_still_sends_events", "--test-threads=1"])
         .env("RUST_MIN_STACK", (1u64 << 46).to_string())
         .output()
         .unwrap();
@@ -616,6 +622,8 @@ async fn a_client_follows_the_idle_time_in_its_configuration() {
 
 #[tokio::test(start_paused = true)]
 async fn the_heartbeat_ends_with_the_session_and_with_the_client() {
+    const HEARTBEAT_AND_STREAM: usize = 2;
+
     let _clock = StoppedClock::hold();
     let server = Server::start(64, IDLE_MS).await;
     let cable = Cable::to(&server).await;
@@ -628,7 +636,7 @@ async fn the_heartbeat_ends_with_the_session_and_with_the_client() {
     player.enter().await;
     player.enter().await;
     server.pass(1).await;
-    assert_eq!(running_tasks(), tasks + 1);
+    assert_eq!(running_tasks(), tasks + HEARTBEAT_AND_STREAM);
 
     player.say_goodbye().await;
     server.pass(100).await;
@@ -637,7 +645,7 @@ async fn the_heartbeat_ends_with_the_session_and_with_the_client() {
 
     player.enter().await;
     server.pass(1).await;
-    assert_eq!(running_tasks(), tasks + 1);
+    assert_eq!(running_tasks(), tasks + HEARTBEAT_AND_STREAM);
 
     drop(player);
     server.pass(100).await;

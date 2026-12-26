@@ -76,6 +76,8 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 	const (
 		driver = "src/driver/udp/mod.rs"
 		client = "src/adapter/arena_client/mod.rs"
+
+		newPeer = "self.peers().insert(session_id, Peer { address, silent_ticks: 0, streams: JoinSet::new() })"
 	)
 
 	for name, wrong := range map[string]struct{ test, old, replacement string }{
@@ -83,10 +85,11 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"sixty_four_silent_sessions_end_and_a_new_player_enters":                         {"sessions", "ended.push(*session_id);", "if ended.is_empty() { ended.push(*session_id); }"},
 		"a_client_without_heartbeats_keeps_its_session_with_any_valid_datagram":          {"sessions", "peer.silent_ticks = 0;", "let _ = peer;"},
 		"a_stranger_neither_closes_nor_extends_a_session":                                {"sessions", "peer.address = address;", "peer.address = address;\n        peer.silent_ticks = 0;"},
-		"a_client_that_starts_again_with_its_session_id_gets_only_the_new_events":        {"sessions", "*running = Some(next);", "let _ = (running, next);"},
-		"a_client_that_repeats_its_hello_starts_no_second_thread":                        {"sessions", "if let Some(running) = waiting.get_mut(&stream) {", "if let Some(running) = waiting.get_mut(&stream).filter(|_| false) {"},
-		"sessions_that_end_at_once_never_start_more_threads_than_the_places_allow":       {"sessions", "limit.saturating_mul(MAX_THREADS_OF_A_PLACE)", "limit.saturating_mul(1000 * MAX_THREADS_OF_A_PLACE)"},
-		"a_thread_that_cannot_start_never_stops_the_server":                              {"sessions", "if let Err(error) = started {", "started.as_ref().unwrap();\n\n        if let Err(error) = started {"},
+		"a_client_that_starts_again_with_its_session_id_gets_only_the_new_events":        {"sessions", newPeer, "std::mem::forget(" + newPeer + ")"},
+		"a_client_that_repeats_its_hello_keeps_one_stream":                               {"sessions", newPeer, "std::mem::forget(" + newPeer + ")"},
+		"sessions_that_end_at_once_leave_no_stream_behind":                               {"sessions", "self.peers().remove(session_id).is_some()", "self.peers().remove(session_id).map(std::mem::forget).is_some()"},
+		"the_streams_end_with_the_server":                                                {"sessions", "peers: Arc::downgrade(&self.sessions.peers)", "peers: { std::mem::forget(self.sessions.peers.clone()); Arc::downgrade(&self.sessions.peers) }"},
+		"a_server_sends_events_without_a_new_thread":                                     {"sessions", "peer.streams.spawn(events);", "let _ = peer;\n            std::thread::spawn(move || drop(events));"},
 		"a_session_survives_two_lost_heartbeats_and_ends_after_three":                    {"sessions", " + TICKS_FOR_THE_NETWORK", " + 0 * TICKS_FOR_THE_NETWORK"},
 		"a_busy_client_sends_no_heartbeat":                                               {"sessions", "sent.send_replace(());", "let _ = sent;"},
 		"a_client_follows_the_idle_time_in_its_configuration":                            {"sessions", "max_idle / HEARTBEATS_IN_THE_IDLE_TIME", "max_idle.max(Duration::from_secs(60)) / HEARTBEATS_IN_THE_IDLE_TIME"},
@@ -97,7 +100,7 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 		"a_count_reaches_its_session":                                                    {"zz_generated_vectors", "wire::COUNT_HASH, events", "wire::HELLO_HASH, events"},
 		"a_wrong_secret_opens_no_session":                                                {"zz_generated_vectors", "Err(cause) => told.drop_from(peer, cause)", "Err(_) => send(&socket, &wire::datagram_of(&frame.session_id, frame.hash, &wire::Welcome::default()).unwrap(), peer).await"},
 		"an_event_reaches_only_its_session_at_the_latest_address_of_the_session":         {"arena", "peer.address = address;", "let _ = (peer, address);"},
-		"a_second_hello_ends_the_events_of_the_first_one":                                {"arena", "let next = waiting.get_mut(stream).and_then(Option::take);", "let next: Option<NextDatagram> = waiting.get_mut(stream).and_then(Option::take).filter(|_| false);"},
+		"a_second_hello_ends_the_events_of_the_first_one":                                {"arena", newPeer, "std::mem::forget(" + newPeer + ")"},
 		"a_full_driver_refuses_a_new_session_and_still_accepts_a_known_one":              {"arena", " || peers.contains_key(session_id)", " || !peers.contains_key(session_id)"},
 		"a_controller_reads_the_session_id_and_a_method_without_an_answer_sends_nothing": {"arena", "Ok(None) => {}", "Ok(None) => send(&socket, datagram, peer).await"},
 		"a_datagram_that_breaks_the_frame_gets_no_answer":                                {"arena", "frame.version != wire::SCHEMA_VERSION", "frame.version == 0"},
