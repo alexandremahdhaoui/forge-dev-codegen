@@ -54,6 +54,34 @@ const (
         socket.listen(LONGEST_QUEUE_OF_CONNECTIONS)
     }`
 
+	RunningRequest = `type Running = Arc<std::sync::Mutex<Vec<&'static str>>>;
+
+struct RunningRequest {
+    operation: &'static str,
+    running: Running,
+}
+
+impl RunningRequest {
+    fn new(operation: &'static str, running: &Running) -> Self {
+        running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(operation);
+
+        Self {
+            operation,
+            running: running.clone(),
+        }
+    }
+}
+
+impl Drop for RunningRequest {
+    fn drop(&mut self) {
+        let mut running = self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+
+        if let Some(at) = running.iter().position(|operation| *operation == self.operation) {
+            running.swap_remove(at);
+        }
+    }
+}`
+
 	clientSuffix = "_client"
 )
 

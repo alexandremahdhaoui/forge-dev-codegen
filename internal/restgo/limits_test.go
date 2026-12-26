@@ -23,35 +23,106 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
 type blockedLogin struct {
-	asked   chan struct{}
-	release chan struct{}
+	answer  chan string
+	release func()
 }
 
-func (b *blockedLogin) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
-	b.asked <- struct{}{}
-	<-b.release
-	w.WriteHeader(http.StatusInternalServerError)
+func startWithABlockedLogin(t *testing.T, p *program, more ...string) blockedLogin {
+	t.Helper()
+
+	asked, released := make(chan struct{}, 1), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked <- struct{}{}
+		<-released
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(server.Close)
+
+	login := blockedLogin{answer: make(chan string, 1), release: sync.OnceFunc(func() { close(released) })}
+	t.Cleanup(login.release)
+
+	p.start(t, append(more, "--google-verifier-jwks-url="+server.URL)...)
+
+	token := encoded(fields{"typ": "JWT", "kid": "a", "alg": "RS256"}) + "." + encoded(fields{}) + ".YQ"
+	address := p.players
+
+	go func() { login.answer <- send(t, address, request("POST", "/tokens", `{"token":"`+token+`"}`)) }()
+
+	<-asked
+
+	return login
+}
+
+func linesOfAStop(t *testing.T, p *program) string {
+	t.Helper()
+
+	startWithABlockedLogin(t, p)
+
+	tooLong := request("PUT", player, bodyWith(longestBody+1))
+	if answer := send(t, p.players, tooLong); !strings.HasPrefix(answer, "413 ") {
+		t.Errorf("%s answers a text that is too long with %s", p.language, shorten(answer))
+	}
+
+	events := eventsOf(t, p.notes)
+	defer func() { _ = events.Body.Close() }()
+
+	unfinished := dial(t, p.players)
+	defer func() { _ = unfinished.Close() }()
+
+	head, _, _ := strings.Cut(request("POST", "/slips/open", slip, "Expect: 100-continue"), "\r\n\r\n")
+	if _, err := io.WriteString(unfinished, head+"\r\n\r\n{"); err != nil {
+		t.Fatal(err)
+	}
+
+	if line, err := bufio.NewReader(unfinished).ReadString('\n'); !strings.Contains(line, "100 Continue") {
+		t.Fatalf("%s does not read the text of a request: %q and %v", p.language, line, err)
+	}
+
+	if err := p.process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+
+	if state, err := p.process.Wait(); err != nil || !state.Success() {
+		t.Errorf("%s ends with %v and %v", p.language, state, err)
+	}
+
+	lines := strings.SplitAfter(string(must(os.ReadFile(p.stderr))), "\n")
+	slices.Sort(lines)
+
+	return strings.Join(lines, "")
+}
+
+func compareTheLogOfAStop(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const want = "ending checkToken: it still runs 5s after the stop signal\n" +
+		"ending echoSlip: it still runs 5s after the stop signal\n" +
+		"ending watchNotes: it still runs 5s after the stop signal\n" +
+		"refusing putPlayer: the text is longer than the limit of 2097152 bytes\n"
+
+	for _, p := range []*program{inGo, inRust} {
+		if got := linesOfAStop(t, p); got != want {
+			t.Errorf("%s prints\n%s\nwant\n%s", p.language, got, want)
+		}
+	}
 }
 
 func answersOfAFullServer(t *testing.T, p *program) map[string]string {
 	t.Helper()
 
-	login := &blockedLogin{asked: make(chan struct{}, 1), release: make(chan struct{})}
-	server := httptest.NewServer(login)
-	t.Cleanup(server.Close)
-
-	p.start(t, "--google-verifier-jwks-url="+server.URL, "--players-open-requests=1", "--rest-open-requests=1")
-
 	whole := request("POST", "/slips/open", slip)
+	login := startWithABlockedLogin(t, p, "--players-open-requests=1", "--rest-open-requests=1")
 
 	unfinished, err := net.Dial("tcp", p.players)
 	if err != nil {
@@ -64,13 +135,6 @@ func answersOfAFullServer(t *testing.T, p *program) map[string]string {
 		t.Fatal(err)
 	}
 
-	open := make(chan string, 1)
-	token := encoded(fields{"typ": "JWT", "kid": "a", "alg": "RS256"}) + "." + encoded(fields{}) + ".YQ"
-
-	go func() { open <- send(t, p.players, request("POST", "/tokens", `{"token":"`+token+`"}`)) }()
-
-	<-login.asked
-
 	answers := map[string]string{
 		"a request above the limit":              send(t, p.players, strings.Replace(whole, "Host: a", "Host: a\r\nX-Text: private", 1)),
 		"a request with a wrong text":            send(t, p.players, request("POST", "/slips/open", "{")),
@@ -80,9 +144,9 @@ func answersOfAFullServer(t *testing.T, p *program) map[string]string {
 		"/readyz while every request is in use":  programtest.Health(p.health, "/readyz"),
 	}
 
-	close(login.release)
+	login.release()
 
-	answers["the open request"] = <-open
+	answers["the open request"] = <-login.answer
 
 	if _, err := io.WriteString(unfinished, whole[len(whole)-1:]); err != nil {
 		t.Fatal(err)

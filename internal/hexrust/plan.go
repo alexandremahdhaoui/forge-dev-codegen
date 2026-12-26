@@ -139,6 +139,12 @@ type driverPlan struct {
 	Traces      bool
 	Listens     bool
 	Wraps       bool
+
+	AnswersRequests bool
+}
+
+func (p plan) AnswersRequests() bool {
+	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.AnswersRequests })
 }
 
 func (p plan) Listens() bool {
@@ -525,6 +531,7 @@ func planDriver(p *plan, w *writer, name string, wired WiringDriver, provided []
 
 		if declared.Wiring == cellmanifest.OpenRequestsKey {
 			declared.Default = *wired.Limits.OpenRequests
+			dp.AnswersRequests = true
 		} else {
 			dp.Settings = append(dp.Settings, "--"+FlagName(key), p.envName(key))
 		}

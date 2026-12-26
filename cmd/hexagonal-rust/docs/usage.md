@@ -1148,7 +1148,9 @@ driver of rest-rust or grpc-rust-tonic first answers its open requests, and a dr
 of tui-rust restores the terminal. Main drops every other driver at its next await.
 A driver written by hand gets the same message with `drains: true` in its cell
 manifest and a function `stop_with`. The process ends at most 5 seconds after the signal, also
-when a controller still works. A server that fails while the program stops gives
+when a controller still works. Main then logs one line for each HTTP or gRPC request
+and for each event stream that still runs. The line contains the operation and the
+limit of 5 seconds. A server that fails while the program stops gives
 exit code 1.
 
 Main needs the public crate `anyhow`. Main needs the crate `tokio` when the wiring

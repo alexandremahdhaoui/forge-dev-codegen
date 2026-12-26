@@ -387,8 +387,8 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 
 	programtest.Change(t, root, "src/driver/rest/mod.rs", "ended.map_err(",
 		`ended.and(Err(std::io::Error::other("the listener broke"))).map_err(`)
-	programtest.Change(t, root, "src/bin/zz_generated_players.rs", "    let stopped = stop_after_a_signal()",
-		"    std::thread::sleep(std::time::Duration::from_secs(2));\n    let stopped = stop_after_a_signal()")
+	programtest.Change(t, root, "src/bin/zz_generated_players.rs", "    let stopped = stop_after_a_signal(",
+		"    std::thread::sleep(std::time::Duration::from_secs(2));\n    let stopped = stop_after_a_signal(")
 	programtest.MustCargo(t, root, target, "build")
 
 	t.Run("the program lives before its servers listen and takes requests only afterwards", func(t *testing.T) {

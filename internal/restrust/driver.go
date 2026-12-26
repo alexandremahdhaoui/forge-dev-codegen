@@ -30,7 +30,7 @@ import (
 )
 
 var (
-	localsOfAHandler = []string{"answer", "body", "connection", "error", "query", "state", "subject"}
+	localsOfAHandler = []string{"answer", "body", "connection", "error", "query", "running", "state", "subject"}
 	cratesOfADriver  = []string{"axum", "serde", "serde_json", "thiserror", "tokio"}
 	cratesOfAStream  = []string{"http-body-util"}
 )
@@ -382,7 +382,7 @@ func (v *driverView) answer(op restapi.Operation, call wire.BoundCall, converter
 	}
 
 	v.HasStream = true
-	route.Return, route.Answer = "Response", "event_stream(answer, "+convert+")"
+	route.Return, route.Answer = "Response", "event_stream(running, answer, "+convert+")"
 
 	return nil
 }
@@ -616,8 +616,27 @@ pub enum HttpDriverError {
 
 const LONGEST_QUEUE_OF_CONNECTIONS: u32 = ` + wire.LongestQueueOfConnections + `;
 
+` + wire.RunningRequest + `
+
+const OPERATIONS: [&str; {{ len .Routes }}] = [
+{{- range .Routes }}
+    "{{ .ID }}",
+{{- end }}
+];
+
+struct Started<const AT: usize>(RunningRequest);
+
+impl<const AT: usize> axum::extract::FromRequestParts<HttpState> for Started<AT> {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(_: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Self::Rejection> {
+        Ok(Self(RunningRequest::new(OPERATIONS[AT], &state.running)))
+    }
+}
+
 #[derive(Clone)]
 struct HttpState {
+    running: Running,
     open_requests: u32,
     free: Arc<tokio::sync::Semaphore>,
 {{- range .Traits }}
@@ -738,6 +757,7 @@ impl HttpDriver {
     pub fn new(config: HttpDriverConfig{{ range .Traits }}, {{ .Ident }}: Arc<dyn {{ .Name }}>{{ end }}) -> Self {
         Self {
             state: HttpState {
+                running: Running::default(),
                 open_requests: config.open_requests,
                 free: Arc::new(tokio::sync::Semaphore::new(config.open_requests as usize)),
 {{- range .Traits }}
@@ -756,6 +776,10 @@ impl HttpDriver {
         self.stop = Some(stop);
     }
 
+    pub fn list_running_in(&mut self, running: Arc<std::sync::Mutex<Vec<&'static str>>>) {
+        self.state.running = running;
+    }
+
     pub fn trace_with(&mut self, random_number: fn() -> u64) {
         self.random_number = Some(random_number);
     }
@@ -768,6 +792,9 @@ impl HttpDriver {
         Router::new()
 {{- range .Routes }}
             .route("{{ .Path }}", routing::{{ .Method }}({{ .Ident }}))
+{{- end }}
+{{- if .Bodies }}
+            .layer(axum::extract::DefaultBodyLimit::max(LONGEST_TEXT))
 {{- end }}
             .with_state(self.state.clone())
     }
@@ -848,12 +875,6 @@ impl HttpDriver {
 }
 {{- if .Auth }}
 
-const OPERATIONS: [&str; {{ len .Routes }}] = [
-{{- range .Routes }}
-    "{{ .ID }}",
-{{- end }}
-];
-
 struct LoggedIn<const AT: usize>(Subject);
 
 impl<const AT: usize> axum::extract::FromRequestParts<HttpState> for LoggedIn<AT> {
@@ -912,7 +933,7 @@ fn event_frame<T, W: serde::Serialize>(events: &std::sync::mpsc::Receiver<T>, co
     }
 }
 
-fn event_stream<T, W>(events: std::sync::mpsc::Receiver<T>, convert: fn(T) -> W) -> Response
+fn event_stream<T, W>(running: RunningRequest, events: std::sync::mpsc::Receiver<T>, convert: fn(T) -> W) -> Response
 where
     T: Send + 'static,
     W: serde::Serialize + 'static,
@@ -921,6 +942,8 @@ where
     let handle = tokio::runtime::Handle::current();
 
     let started = std::thread::Builder::new().spawn(move || {
+        let _running = running;
+
         while let Some(frame) = event_frame(&events, convert) {
             if handle.block_on(sender.send_data(frame)).is_err() {
                 break;
@@ -943,10 +966,10 @@ where
     response
 }
 {{- end }}
-{{ range .Routes }}
-async fn {{ .Ident }}({{ .Extractors }}) -> Result<{{ .Return }}, Rejection> {
+{{ range $at, $_ := .Routes }}
+async fn {{ .Ident }}(Started(running): Started<{{ $at }}>, {{ .Extractors }}) -> Result<{{ .Return }}, Rejection> {
     let _connection = zz_generated_connection::keep_open(connection);
-    let _open = state.open("{{ .ID }}")?;
+    let _open = state.open(running.operation)?;
 {{- range .Lines }}
     {{ . }}
 {{- end }}
