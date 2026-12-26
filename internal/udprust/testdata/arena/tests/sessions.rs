@@ -459,6 +459,17 @@ async fn the_events_of_a_silent_session_end_with_the_session() {
     assert_eq!(server.game.ended(), [ADA]);
 }
 
+#[test]
+fn the_end_of_a_silent_session_goes_to_stderr() {
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "the_events_of_a_silent_session_end_with_the_session", "--nocapture"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8(run.stderr).unwrap();
+
+    assert!(said.contains("ending the session of 127.0.0.1:") && said.contains(": no valid datagram for 60000 ms\n"), "{said}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_client_that_starts_again_with_its_session_id_gets_only_the_new_events() {
     let _clock = StoppedClock::hold();

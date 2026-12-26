@@ -92,15 +92,24 @@ func TestAGoServerStartsAnswersHealthChecksAndStopsLikeInRust(t *testing.T) {
 
 	built := buildGo(t)
 
-	for name, hold := range map[string]func(*testing.T, string) func(*testing.T){"a stream": openStream, "a request": openRequest} {
+	for name, open := range map[string]struct {
+		hold  func(*testing.T, string) func(*testing.T)
+		wants string
+	}{
+		"a stream":  {openStream, programtest.LateStop},
+		"a request": {openRequest, ""},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			programtest.Server{
+			printed := programtest.Server{
 				Prefix:  "GAME",
-				Hold:    hold,
+				Hold:    open.hold,
 				Command: func() *exec.Cmd { return exec.Command(built.bin, append(settings(), "--driver-players=false")...) },
 			}.Check(t)
+			if printed != open.wants {
+				t.Errorf("the server prints %q, want %q", printed, open.wants)
+			}
 		})
 	}
 

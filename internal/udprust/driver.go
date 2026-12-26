@@ -468,7 +468,7 @@ impl Sessions {
         }
     }
 
-    fn ended_by_a_tick(&self, max_silent_ticks: u64) -> Vec<SessionId> {
+    fn ended_by_a_tick(&self, max_silent_ticks: u64) -> Vec<(SessionId, SocketAddr)> {
         let mut ended = vec![];
 
         self.peers().retain(|session_id, peer| {
@@ -477,7 +477,7 @@ impl Sessions {
             let is_silent = peer.silent_ticks >= max_silent_ticks;
 
             if is_silent {
-                ended.push(*session_id);
+                ended.push((*session_id, peer.address));
             }
 
             !is_silent
@@ -620,13 +620,12 @@ impl UdpDriver {
     }
 
     fn end_silent_sessions(&self, max_silent_ticks: u64) {
+        for ({{ if not .Goodbye }}_{{ end }}session_id, address) in self.sessions.ended_by_a_tick(max_silent_ticks) {
+            eprintln!("ending the session of {address}: no valid datagram for {} ms", self.config.max_idle_ms);
 {{- if .Goodbye }}
-        for session_id in self.sessions.ended_by_a_tick(max_silent_ticks) {
             self.tell_the_end_of(&session_id);
-        }
-{{- else }}
-        self.sessions.ended_by_a_tick(max_silent_ticks);
 {{- end }}
+        }
     }
 {{- end }}
 {{- with .Goodbye }}

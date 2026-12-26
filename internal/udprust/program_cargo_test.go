@@ -82,7 +82,8 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 
 	for name, wrong := range map[string]struct{ test, old, replacement string }{
 		"a_goodbye_ends_the_session_once":                                                {"zz_generated_vectors", "if self.sessions.close(&frame.session_id) {", "if self.sessions.close(&frame.session_id) || true {"},
-		"sixty_four_silent_sessions_end_and_a_new_player_enters":                         {"sessions", "ended.push(*session_id);", "if ended.is_empty() { ended.push(*session_id); }"},
+		"sixty_four_silent_sessions_end_and_a_new_player_enters":                         {"sessions", "ended.push((*session_id, peer.address));", "if ended.is_empty() { ended.push((*session_id, peer.address)); }"},
+		"the_end_of_a_silent_session_goes_to_stderr":                                     {"sessions", "ending the session of {address}", "ending a session"},
 		"a_client_without_heartbeats_keeps_its_session_with_any_valid_datagram":          {"sessions", "peer.silent_ticks = 0;", "let _ = peer;"},
 		"a_stranger_neither_closes_nor_extends_a_session":                                {"sessions", "peer.address = address;", "peer.address = address;\n        peer.silent_ticks = 0;"},
 		"a_client_that_starts_again_with_its_session_id_gets_only_the_new_events":        {"sessions", newPeer, "std::mem::forget(" + newPeer + ")"},

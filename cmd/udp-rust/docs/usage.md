@@ -141,7 +141,9 @@ read, an unknown function hash and a datagram with another session id.
 The driver counts the seconds since the last valid datagram of each session and
 rounds `max_idle_ms` up to whole seconds. A session ends one to two seconds
 later, so a heartbeat of the last moment still arrives. The end of a session frees its place, ends its events and calls the
-method of the goodbye. `max_idle_ms` below 1 is refused at the start.
+method of the goodbye. The driver prints a line to stderr with the network address
+of the client when the idle time ends a session. `max_idle_ms` below 1 is refused at
+the start.
 
 A load balancer in front of the servers also remembers sessions for a limited
 time. Choose a `max_idle_ms` below the time of the load balancer. A load
