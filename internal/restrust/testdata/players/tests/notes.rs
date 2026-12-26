@@ -120,6 +120,28 @@ fn list(author: &str, after: Option<&str>, limit: Option<i64>) -> ListNotesReque
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_text_in_the_path_never_reaches_another_path() {
+    let bob = client(&serve().await, "ticket-of-bob");
+    bob.write_note(write("1")).unwrap();
+
+    for text in ["a b/ü", "../1", "?after=1", "#1", "%2e%2e", "a+b", "\\1"] {
+        let id = bob.write_note(write(text)).unwrap().id;
+        assert_eq!(bob.find_note(find(&id)).unwrap().note_id, id);
+    }
+
+    for id in ["bob-1?after=1", "bob-1#1", "x/../bob-1", "bob%2D1"] {
+        let refused = bob.find_note(find(id)).unwrap_err();
+        assert!(matches!(refused, NotesClientError::NotFound { .. }), "{id}: {refused}");
+    }
+
+    for id in [".", ".."] {
+        let refused = bob.find_note(find(id)).unwrap_err();
+        assert!(matches!(refused, NotesClientError::Invalid { .. }), "{id}: {refused}");
+        assert!(refused.to_string().ends_with(&format!("validating \"noteId\": the value \"{id}\" is not allowed in a path")), "{refused}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_client_writes_finds_lists_and_drops_a_note() {
     let bob = client(&serve().await, "ticket-of-bob");
     let note = bob.write_note(write("a b/ü")).unwrap();

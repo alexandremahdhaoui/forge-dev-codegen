@@ -412,6 +412,10 @@ carries the operation and the message of the server. A failure of the network an
 a reply that cannot be read are `Runtime`. The configuration key `base_url` holds
 the address of the other program.
 
+The client encodes each text of a path parameter, so an id with a slash reaches the
+right operation. The texts `.` and `..` have a meaning in a path, and the client
+refuses both with the variant `Invalid` before it sends anything.
+
 The client repeats a failed `GET` up to two times. The client waits 100 ms before
 the second try and 200 ms before the third try. A failure that can pass is a lost
 connection, an answer that breaks off, the status 429 and a status of 500 or more.
