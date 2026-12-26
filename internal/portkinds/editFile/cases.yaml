@@ -23,7 +23,7 @@
       takes:
         path: notes/my file
       answers: new
-- name: VISUAL wins over EDITOR
+- name: the visual editor wins over the other editor
   calls:
     - given:
         - mkdir directory
