@@ -190,7 +190,7 @@ func wrongSpan(ctx context.Context, port observabilityadapter.Observability, nam
 
 func open(ctx context.Context, place, timeLimit string) (observabilityadapter.Observability, error) {
 	if timeLimit == "" {
-		return observabilityadapter.NewDirectory(ctx, observabilityadapter.DirectoryConfig{Path: place, Service: "golden", Version: "1.4.0"})
+		return observabilityadapter.NewDirectory(ctx, observabilityadapter.DirectoryConfig{Path: place, Service: "memo", Version: "1.4.0"})
 	}
 
 	milliseconds, err := strconv.Atoi(timeLimit)
@@ -199,7 +199,7 @@ func open(ctx context.Context, place, timeLimit string) (observabilityadapter.Ob
 	}
 
 	return observabilityadapter.NewCollector(ctx, observabilityadapter.CollectorConfig{
-		URL: place, Service: "golden", Version: "1.4.0", TimeLimit: time.Duration(milliseconds) * time.Millisecond,
+		URL: place, Service: "memo", Version: "1.4.0", TimeLimit: time.Duration(milliseconds) * time.Millisecond,
 	})
 }
 

@@ -271,24 +271,24 @@ func theValuesReachTheFiles(t *testing.T, binary string) {
 	}
 	wantedMetrics := []map[string]any{
 		{
-			"time": "2025-12-25T18:00:00.123Z", "service": "golden", "version": "1.4.0",
+			"time": "2025-12-25T18:00:00.123Z", "service": "memo", "version": "1.4.0",
 			"name": "http.server.request.duration", "instrument": "histogram", "unit": "s",
 			"value": 0.048, "attributes": attributes,
 		},
 		{
-			"time": "1970-01-01T00:00:00.000Z", "service": "golden", "version": "1.4.0",
+			"time": "1970-01-01T00:00:00.000Z", "service": "memo", "version": "1.4.0",
 			"name": "http.server.active_requests", "instrument": "upDownCounter", "unit": "{request}",
 			"value": -1.0, "attributes": map[string]any{},
 		},
 	}
 	wantedTraces := []map[string]any{
 		{
-			"time": "2025-12-25T18:00:00.123Z", "service": "golden", "version": "1.4.0",
+			"time": "2025-12-25T18:00:00.123Z", "service": "memo", "version": "1.4.0",
 			"name": "checkOut", "durationMs": 48.00025, "attributes": attributes,
 			"traceId": "4bf92f3577b34da6a3ce929d0e0e4736", "spanId": "00f067aa0ba902b7",
 		},
 		{
-			"time": "2025-12-25T18:00:00.123Z", "service": "golden", "version": "1.4.0",
+			"time": "2025-12-25T18:00:00.123Z", "service": "memo", "version": "1.4.0",
 			"name": "checkOut", "durationMs": 48.00025, "attributes": map[string]any{},
 			"traceId": "4bf92f3577b34da6a3ce929d0e0e4736", "spanId": "00f067aa0ba902b7",
 			"parentSpanId": "b7ad6b7169203331",
@@ -360,12 +360,12 @@ func eachRequestBecomesAMeasurementAndASpan(t *testing.T, binary string) {
 
 	for i, want := range requestsOfTheProgram {
 		metric := map[string]any{
-			"time": "2025-12-25T18:00:00.123Z", "service": "golden", "version": "1.4.0",
+			"time": "2025-12-25T18:00:00.123Z", "service": "memo", "version": "1.4.0",
 			"name": "http.server.request.duration", "instrument": "histogram", "unit": "s",
 			"value": 0.048, "attributes": want.attributes,
 		}
 		span := map[string]any{
-			"time": "2025-12-25T18:00:00.123Z", "service": "golden", "version": "1.4.0",
+			"time": "2025-12-25T18:00:00.123Z", "service": "memo", "version": "1.4.0",
 			"name": want.span, "durationMs": 48.0, "attributes": want.attributes,
 			"traceId": "4bf92f3577b34da6a3ce929d0e0e4736", "spanId": "00f067aa0ba902b7",
 			"parentSpanId": "b7ad6b7169203331",

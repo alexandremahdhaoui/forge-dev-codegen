@@ -181,12 +181,12 @@ func attributesOf(t *testing.T, message []byte, field protowire.Number) map[stri
 func resourceIsTheProgram(t *testing.T, call []byte) {
 	t.Helper()
 
-	want := map[string]any{"service.name": "golden", "service.version": "1.4.0"}
+	want := map[string]any{"service.name": "memo", "service.version": "1.4.0"}
 	if got := attributesOf(t, fieldOf(t, call, 1, 1), 1); !reflect.DeepEqual(got, want) {
 		t.Errorf("a call has the resource %v and not %v", got, want)
 	}
 
-	if scope := string(fieldOf(t, call, 1, 2, 1, 1)); scope != "golden" {
+	if scope := string(fieldOf(t, call, 1, 2, 1, 1)); scope != "memo" {
 		t.Errorf("a call has the scope %q", scope)
 	}
 }

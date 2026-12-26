@@ -192,7 +192,7 @@ fn open(
     place: &str,
     time_limit: &str,
 ) -> Result<Arc<dyn Observability>, Box<dyn std::error::Error>> {
-    let (service, version) = ("golden".to_string(), "1.4.0".to_string());
+    let (service, version) = ("memo".to_string(), "1.4.0".to_string());
 
     if time_limit.is_empty() {
         return Ok(Arc::new(ObservabilityDirectory::new(
