@@ -25,6 +25,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -204,7 +205,7 @@ func (v feedView) injected() injectedPort {
 		Trait: v.Port,
 		Uses:  []string{"port::" + v.PortSnake + "::{" + v.Port + ", " + v.Port + "Error}", "types::" + v.Snake + "::" + v.Name},
 		Methods: []injectedMethod{
-			{Ident: "subscribe", Takes: "key: &str", Answers: "std::sync::mpsc::Receiver<" + v.Name + ">", ReadOnly: true, Keeps: keeps, Failure: boxed(failed+"Subscribe", "key: kept_key")},
+			{Ident: "subscribe", Takes: "key: &str", Answers: "crate::" + wire.PathOfEvents + "<" + v.Name + ">", ReadOnly: true, Keeps: keeps, Failure: boxed(failed+"Subscribe", "key: kept_key")},
 			{Ident: "publish", Takes: "key: &str, event: " + v.Name, Answers: "()", Keeps: keeps, Failure: boxed(failed+"Publish", "key: kept_key")},
 		},
 	}

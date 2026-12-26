@@ -92,6 +92,7 @@ type writer struct {
 	injected    []injectedPort
 	described   map[string]injectedPort
 	ownDrivers  []string
+	hasEvents   bool
 }
 
 func (w *writer) write(layer string, entry modEntry, content string) error {

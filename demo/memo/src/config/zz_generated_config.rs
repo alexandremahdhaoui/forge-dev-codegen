@@ -333,6 +333,8 @@ struct MemoFile {
     mood: Option<String>,
     #[serde(rename = "restAddr", deserialize_with = "present")]
     rest_addr: Option<String>,
+    #[serde(rename = "restOpenRequests", deserialize_with = "present")]
+    rest_open_requests: Option<String>,
     #[serde(rename = "stateDir", deserialize_with = "present")]
     state_dir: Option<String>,
     #[serde(rename = "tags", deserialize_with = "present")]
@@ -415,7 +417,7 @@ impl MemoFile {
             }
         }
 
-        let known = ["apiToken", "driverRest", "healthAddr", "injectErrors", "memoDir", "memoMemoryCapacity", "memoSqlitePath", "memoStore", "mood", "restAddr", "stateDir", "tags", "text", "title"];
+        let known = ["apiToken", "driverRest", "healthAddr", "injectErrors", "memoDir", "memoMemoryCapacity", "memoSqlitePath", "memoStore", "mood", "restAddr", "restOpenRequests", "stateDir", "tags", "text", "title"];
 
         let unknown = entries.keys().filter(|entry| !known.contains(&entry.value.as_str()));
 
@@ -466,6 +468,12 @@ impl MemoFile {
         if let Some(raw) = &file.mood {
             MoodChoice::parse(raw)
                 .map_err(|error| refuse(format!("entry \"mood\": {error}")))?;
+        }
+
+        if let Some(raw) = &file.rest_open_requests {
+            raw.trim()
+                .parse::<i64>()
+                .map_err(|_| refuse(format!("entry \"restOpenRequests\": {}", hidden("rest_open_requests", "int"))))?;
         }
 
         if file.state_dir.as_ref().is_some_and(String::is_empty) {
@@ -1077,6 +1085,8 @@ pub struct MemoServeConfig {
     pub memo_store: String,
     /// The host and port the http driver binds
     pub rest_addr: String,
+    /// Largest number of requests that the rest server works on at the same time
+    pub rest_open_requests: i64,
 }
 
 impl std::fmt::Debug for MemoServeConfig {
@@ -1089,6 +1099,7 @@ impl std::fmt::Debug for MemoServeConfig {
             .field("memo_sqlite_path", &self.memo_sqlite_path)
             .field("memo_store", &self.memo_store)
             .field("rest_addr", &self.rest_addr)
+            .field("rest_open_requests", &self.rest_open_requests)
             .finish()
     }
 }
@@ -1107,6 +1118,7 @@ impl MemoServeConfig {
         known.insert("memo-sqlite-path", false);
         known.insert("memo-store", false);
         known.insert("rest-addr", false);
+        known.insert("rest-open-requests", false);
         known.insert("state-dir", false);
 
         let flags = parse_flags(args, &known)?;
@@ -1225,6 +1237,18 @@ impl MemoServeConfig {
             Some(v) => v,
             None => "127.0.0.1:0".to_string(),
         };
+        let from_rest_open_requests = Source {
+            key: "rest_open_requests",
+            flag: "rest-open-requests",
+            variable: "MEMO_REST_OPEN_REQUESTS",
+            argument: false,
+        };
+        let raw_rest_open_requests: Option<String> = from_rest_open_requests.read(&flags)?
+            .or_else(|| file.rest_open_requests.clone());
+        let raw_rest_open_requests = match raw_rest_open_requests {
+            Some(v) => v,
+            None => "256".to_string(),
+        };
         let from_state_dir = Source {
             key: "stateDir",
             flag: "state-dir",
@@ -1244,12 +1268,16 @@ impl MemoServeConfig {
             memo_sqlite_path: raw_memo_sqlite_path,
             memo_store: raw_memo_store,
             rest_addr: raw_rest_addr,
+            rest_open_requests: raw_rest_open_requests
+                .trim()
+                .parse::<i64>()
+                .map_err(|_| from_rest_open_requests.refuse(&flags, hidden("rest_open_requests", "int")))?,
         })
     }
 
     /// Render the resolved config in the canonical cross language form.
     pub fn json(&self) -> String {
-        let mut pairs: [String; 7] = [
+        let mut pairs: [String; 8] = [
             format!("{}:{}", "\"driver_rest\"", self.driver_rest),
             format!("{}:\"{}\"", "\"healthAddr\"", json_escape(&self.health_addr)),
             format!("{}:{}", "\"inject_errors\"", self.inject_errors),
@@ -1257,6 +1285,7 @@ impl MemoServeConfig {
             format!("{}:\"{}\"", "\"memo_sqlite_path\"", json_escape(&self.memo_sqlite_path)),
             format!("{}:\"{}\"", "\"memo_store\"", json_escape(&self.memo_store)),
             format!("{}:\"{}\"", "\"rest_addr\"", json_escape(&self.rest_addr)),
+            format!("{}:{}", "\"rest_open_requests\"", self.rest_open_requests),
         ];
         pairs.sort();
 

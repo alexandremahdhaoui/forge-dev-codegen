@@ -14,24 +14,58 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::sync::{Mutex, PoisonError};
+
 use crate::adapter::read_file;
 use crate::port::show_reads::ShowReads;
 use crate::port::failure::Cause;
 use crate::types::show_ports::ShowSettings;
 use crate::types::run::{FileContent, ReadFile};
 
+type Kept<Request, Answer> = Mutex<Vec<(Request, Result<Answer, Cause>)>>;
+
 pub struct ShowReadsSystem {
     settings: ShowSettings,
+    read_file_in_memo_dir: Option<Kept<ReadFile, Option<FileContent>>>,
 }
 
 impl ShowReadsSystem {
     pub fn new(settings: ShowSettings) -> Self {
-        Self { settings }
+        Self {
+            settings,
+            read_file_in_memo_dir: None,
+        }
     }
+
+    pub fn that_answers_each_request_once(self) -> Self {
+        Self {
+            read_file_in_memo_dir: Some(Kept::default()),
+            ..self
+        }
+    }
+}
+
+fn read_or_reuse<Request: PartialEq, Answer: Clone>(
+    kept: Option<&Kept<Request, Answer>>,
+    request: Request,
+    read: impl FnOnce(&Request) -> Result<Answer, Cause>,
+) -> Result<Answer, Cause> {
+    let Some(kept) = kept else {
+        return read(&request);
+    };
+    let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, answer)) = kept.iter().find(|(earlier, _)| *earlier == request) {
+        return answer.clone();
+    }
+    let answer = read(&request);
+    kept.push((request, answer.clone()));
+    answer
 }
 
 impl ShowReads for ShowReadsSystem {
     fn read_file_in_memo_dir(&self, request: ReadFile) -> Result<Option<FileContent>, Cause> {
-        read_file::read(&self.settings.memo_dir, &request)
+        read_or_reuse(self.read_file_in_memo_dir.as_ref(), request, |request| {
+            read_file::read(&self.settings.memo_dir, request)
+        })
     }
 }

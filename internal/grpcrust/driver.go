@@ -85,14 +85,15 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 		declared = append(declared, controllerView{Trait: trait, Ident: rustname.Snake(trait)})
 	}
 
-	view["Rpcs"], view["Controllers"], view["DefaultAddress"] = rpcs, declared, DefaultAddress
+	view["Rpcs"], view["Controllers"] = rpcs, declared
 
 	files, err := c.filesOf("driver", view, converter)
 
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
 		Name: c.name, Type: "GrpcDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Calls: called,
 		Config: map[string]cellmanifest.ConfigField{
-			"addr": {Type: cellmanifest.FieldTypeString, Default: DefaultAddress, Description: "The host and port the grpc driver binds"},
+			"addr":                         {Type: cellmanifest.FieldTypeString, Default: DefaultAddress, Description: "The host and port the grpc driver binds"},
+			cellmanifest.OpenRequestsField: cellmanifest.OpenRequests(c.name),
 		},
 	}}
 
@@ -196,14 +197,7 @@ fn status_of(error: ControllerError) -> tonic::Status {
 
 pub struct GrpcDriverConfig {
     pub addr: String,
-}
-
-impl Default for GrpcDriverConfig {
-    fn default() -> Self {
-        Self {
-            addr: "{{ .DefaultAddress }}".to_string(),
-        }
-    }
+    pub open_requests: u32,
 }
 
 fn readable(address: &str) -> &str {
@@ -237,18 +231,25 @@ pub enum GrpcDriverError {
     NotBound { address: String },
 }
 
-const METHODS_AT_THE_SAME_TIME: usize = ` + wire.MethodsAtTheSameTime + `;
-
-const OPEN_CALLS_OF_A_CONNECTION: u32 = ` + wire.MethodsAtTheSameTime + `;
-
 const LONGEST_QUEUE_OF_CONNECTIONS: u32 = ` + wire.LongestQueueOfConnections + `;
 
 #[derive(Clone)]
 struct GrpcService {
-    places: Arc<tokio::sync::Semaphore>,
+    open_requests: u32,
+    free: Arc<tokio::sync::Semaphore>,
 {{- range .Controllers }}
     {{ .Ident }}: Arc<dyn {{ .Trait }}>,
 {{- end }}
+}
+
+impl GrpcService {
+    fn open(&self, operation: &str) -> Result<tokio::sync::SemaphorePermit<'_>, tonic::Status> {
+        self.free.try_acquire().map_err(|_| {
+            eprintln!("refusing {operation}: the limit of {} openRequests is reached", self.open_requests);
+
+            tonic::Status::unavailable("too many open requests, try again")
+        })
+    }
 }
 
 pub struct GrpcDriver {
@@ -256,29 +257,82 @@ pub struct GrpcDriver {
     service: GrpcService,
     incoming: Option<tonic::transport::server::TcpIncoming>,
     stop: Option<tokio::sync::watch::Receiver<()>>,
+    running: Running,
+}
+
+` + wire.RunningRequest + `
+
+const LONGEST_MESSAGE: usize = 4_194_304;
+
+const OPERATIONS: [&str; {{ len .Rpcs }}] = [
+{{- range .Rpcs }}
+    "{{ .Name }}",
+{{- end }}
+];
+
+#[derive(Clone)]
+struct LoggedService {
+    service: pb::{{ .ServerModule }}::{{ .Service }}Server<GrpcService>,
+    running: Running,
+}
+
+impl tonic::server::NamedService for LoggedService {
+    const NAME: &'static str = <pb::{{ .ServerModule }}::{{ .Service }}Server<GrpcService> as tonic::server::NamedService>::NAME;
+}
+
+impl tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> for LoggedService {
+    type Response = tonic::codegen::http::Response<tonic::body::Body>;
+    type Error = std::convert::Infallible;
+    type Future = tonic::codegen::BoxFuture<Self::Response, Self::Error>;
+
+    fn poll_ready(&mut self, _: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Self::Error>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, request: tonic::codegen::http::Request<tonic::body::Body>) -> Self::Future {
+        let called = request.uri().path().rsplit('/').next();
+        let running = OPERATIONS
+            .into_iter()
+            .find(|operation| Some(*operation) == called)
+            .map(|operation| RunningRequest::new(operation, &self.running));
+        let answer = tonic::codegen::Service::call(&mut self.service, request);
+
+        Box::pin(async move {
+            let response = answer.await?;
+            let is_too_long = response.headers().get("grpc-status").is_some_and(|code| code == "11");
+
+            if let (Some(running), true) = (&running, is_too_long) {
+                eprintln!("refusing {}: the message is longer than the limit of {LONGEST_MESSAGE} bytes", running.operation);
+            }
+
+            Ok(response)
+        })
+    }
 }
 
 impl GrpcDriver {
     pub fn new(config: GrpcDriverConfig{{ range .Controllers }}, {{ .Ident }}: Arc<dyn {{ .Trait }}>{{ end }}) -> Self {
         Self {
-            config,
             service: GrpcService {
-                places: Arc::new(tokio::sync::Semaphore::new(METHODS_AT_THE_SAME_TIME)),
+                open_requests: config.open_requests,
+                free: Arc::new(tokio::sync::Semaphore::new(config.open_requests as usize)),
 {{- range .Controllers }}
                 {{ .Ident }},
 {{- end }}
             },
+            config,
             incoming: None,
             stop: None,
+            running: Running::default(),
         }
+    }
+
+    pub fn list_running_in(&mut self, running: Arc<std::sync::Mutex<Vec<&'static str>>>) {
+        self.running = running;
     }
 
     pub fn stop_with(&mut self, stop: tokio::sync::watch::Receiver<()>) {
         self.stop = Some(stop);
-    }
-
-    pub fn share_places(&mut self, places: Arc<tokio::sync::Semaphore>) {
-        self.service.places = places;
     }
 
 ` + wire.Listen + `
@@ -325,8 +379,11 @@ impl GrpcDriver {
         })?;
 
         let server = tonic::transport::Server::builder()
-            .max_concurrent_streams(OPEN_CALLS_OF_A_CONNECTION)
-            .add_service(pb::{{ .ServerModule }}::{{ .Service }}Server::new(self.service));
+            .max_concurrent_streams(self.config.open_requests.saturating_mul(2))
+            .add_service(LoggedService {
+                service: pb::{{ .ServerModule }}::{{ .Service }}Server::new(self.service).max_decoding_message_size(LONGEST_MESSAGE),
+                running: self.running,
+            });
         let ended = match self.stop.clone() {
             Some(mut stop) => {
                 server
@@ -348,7 +405,7 @@ impl pb::{{ .ServerModule }}::{{ .Service }} for GrpcService {
 {{- if $i }}
 {{ end }}
     async fn {{ .Ident }}(&self, {{ .Parameter }}: tonic::Request<pb::{{ .Request }}>) -> Result<tonic::Response<pb::{{ .Response }}>, tonic::Status> {
-        let _place = self.places.acquire().await.map_err(|closed| internal_error(&closed))?;
+        let _open = self.open("{{ .Name }}")?;
 {{- range .Lines }}
         {{ . }}
 {{- end }}

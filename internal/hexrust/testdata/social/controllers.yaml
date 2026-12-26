@@ -54,6 +54,9 @@ types:
     topic:
       optional: string
     mood: Mood
+  Events:
+    ids:
+      list: string
   Friend:
     accountId: string
     chatId: string
@@ -126,6 +129,8 @@ controllers:
         input: AcceptRequest
         answer: Friend
       dropOldRequests: {}
+      forget:
+        input: Events
       list:
         answer:
           list: Chat

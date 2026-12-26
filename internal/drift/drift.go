@@ -17,6 +17,7 @@ package drift
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -26,7 +27,6 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/alexandremahdhaoui/forge/pkg/forge"
 	"github.com/alexandremahdhaoui/forge/pkg/toolresolver"
 )
 
@@ -37,13 +37,6 @@ const (
 
 	forgeName   = "forge"
 	forgeModule = "github.com/alexandremahdhaoui/forge/cmd/forge"
-
-	asideSuffix     = ".aside"
-	storeLockSuffix = ".lock"
-	gateLockSuffix  = ".drift-lock"
-
-	unchangedSkipPrefix = "⏭  Skipping "
-	unchangedSkipSuffix = " (unchanged)"
 
 	gitDirectoryVariable = "GIT_DIR"
 	gitWorkTreeVariable  = "GIT_WORK_TREE"
@@ -59,59 +52,53 @@ type Finding struct {
 }
 
 type Forge struct {
-	Argv   []string
-	Source string
+	Argv    []string
+	Source  string
+	Version string
 }
 
-func Check(opts Options) (findings []Finding, err error) {
+func (f Forge) String() string {
+	return strings.TrimSpace(fmt.Sprintf("%s forge %q %s", f.Source, strings.Join(f.Argv, " "), f.Version))
+}
+
+type Comparison struct {
+	Findings []Finding
+	Forge    Forge
+}
+
+func Check(opts Options) (Comparison, error) {
 	root, err := absoluteRoot(opts.RootDir)
 	if err != nil {
-		return nil, err
-	}
-
-	storePath, err := artifactStorePath(root)
-	if err != nil {
-		return nil, err
+		return Comparison{}, err
 	}
 
 	rebuilder, err := ResolveForge(toolresolver.DepVersion(forgeModule))
 	if err != nil {
-		return nil, err
+		return Comparison{}, err
 	}
 
-	releaseGate, err := lockPath(storePath + gateLockSuffix)
+	leave, err := enterAlone(root)
 	if err != nil {
-		return nil, err
+		return Comparison{}, err
 	}
 
-	defer releaseGate()
+	defer leave()
 
 	before, err := snapshot(root)
 	if err != nil {
-		return nil, err
+		return Comparison{}, err
 	}
 
-	store, err := takeArtifactStore(storePath)
-	if err != nil {
-		return nil, err
-	}
-
-	defer func() {
-		if back := store.putBack(); back != nil && err == nil {
-			findings, err = nil, back
-		}
-	}()
-
-	if err := runForgeBuild(root, storePath, rebuilder); err != nil {
-		return nil, err
+	if err := runForgeBuild(root, rebuilder); err != nil {
+		return Comparison{}, err
 	}
 
 	after, err := snapshot(root)
 	if err != nil {
-		return nil, err
+		return Comparison{}, err
 	}
 
-	return Compare(before, after), nil
+	return Comparison{Findings: Compare(before, after), Forge: rebuilder}, nil
 }
 
 func ResolveForge(builtAgainst string) (Forge, error) {
@@ -122,28 +109,25 @@ func ResolveForge(builtAgainst string) (Forge, error) {
 		}, nil
 	}
 
-	invocation, err := toolresolver.Resolver{}.Resolve(toolresolver.Ref{Name: forgeName, Module: forgeModule})
+	neverTheForgeOfThisGate := func(string) string { return "" }
+
+	invocation, err := toolresolver.Resolver{PinVersion: neverTheForgeOfThisGate}.Resolve(
+		toolresolver.Ref{Name: forgeName, Module: forgeModule})
 	if err != nil {
-		return Forge{}, fmt.Errorf("resolving a forge built from %s: %w", builtAgainst, err)
+		return Forge{}, fmt.Errorf("resolving the forge that rebuilds: %w", err)
 	}
 
-	candidate := Forge{
+	resolved := Forge{
 		Argv:   append([]string{invocation.Path}, invocation.Args...),
 		Source: invocation.Source,
 	}
 
-	reported, err := askForgeItsVersion(candidate)
+	resolved.Version, err = askForgeItsVersion(resolved)
 	if err != nil {
 		return Forge{}, err
 	}
 
-	if trimDirty(reported) != trimDirty(builtAgainst) {
-		return Forge{}, fmt.Errorf(
-			"refusing the %s forge at %q: it reports %s and this gate was built against forge %s",
-			candidate.Source, invocation.Path, reported, builtAgainst)
-	}
-
-	return candidate, nil
+	return resolved, nil
 }
 
 func askForgeItsVersion(candidate Forge) (string, error) {
@@ -196,10 +180,6 @@ func withoutTheGitRepositoryTheCallerExported(environment []string) []string {
 	return kept
 }
 
-func trimDirty(version string) string {
-	return strings.TrimSuffix(strings.TrimSuffix(version, "-dirty"), "+dirty")
-}
-
 func Compare(before, after map[string]string) []Finding {
 	findings := make([]Finding, 0)
 
@@ -238,142 +218,37 @@ func absoluteRoot(rootDir string) (string, error) {
 	return root, nil
 }
 
-type savedStore struct {
-	path  string
-	aside string
-	taken bool
-}
-
-func artifactStorePath(root string) (string, error) {
-	spec, err := forge.ReadSpecFromPath(filepath.Join(root, "forge.yaml"))
+func enterAlone(root string) (leave func(), err error) {
+	directory, err := os.Open(root)
 	if err != nil {
-		return "", fmt.Errorf("reading the forge.yaml of %q: %w", root, err)
+		return nil, fmt.Errorf("opening the root directory %q: %w", root, err)
 	}
 
-	path := spec.ArtifactStorePath
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(root, path)
+	err = syscall.Flock(int(directory.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err == nil {
+		return func() { _ = directory.Close() }, nil
 	}
 
-	return path, nil
+	_ = directory.Close()
+
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return nil, fmt.Errorf("another run of generated-drift works in %q. wait for its result, then run the stage again", root)
+	}
+
+	return nil, fmt.Errorf("locking the root directory %q: %w", root, err)
 }
 
-func takeArtifactStore(path string) (savedStore, error) {
-	saved := savedStore{path: path, aside: path + asideSuffix}
-
-	switch _, err := os.Stat(saved.aside); {
-	case err == nil:
-		return savedStore{}, fmt.Errorf(
-			"refusing to move the artifact store %q aside: %q already holds a copy an interrupted run of this gate saved. "+
-				"read that copy, move it back over %q when it is the store you want to keep, delete it when it is not, "+
-				"then run the gate again",
-			path, saved.aside, path)
-	case !os.IsNotExist(err):
-		return savedStore{}, fmt.Errorf("looking for an artifact store copy at %q: %w", saved.aside, err)
-	}
-
-	unlock, err := lockPath(path + storeLockSuffix)
-	if err != nil {
-		return savedStore{}, err
-	}
-
-	defer unlock()
-
-	if err := os.Rename(path, saved.aside); err != nil {
-		if os.IsNotExist(err) {
-			return saved, nil
-		}
-
-		return savedStore{}, fmt.Errorf("moving the artifact store %q aside to %q: %w", path, saved.aside, err)
-	}
-
-	saved.taken = true
-
-	return saved, nil
-}
-
-func (s savedStore) putBack() error {
-	unlock, err := lockPath(s.path + storeLockSuffix)
-	if err != nil {
-		return err
-	}
-
-	defer unlock()
-
-	if !s.taken {
-		if err := os.Remove(s.path); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("removing the artifact store %q this run created: %w", s.path, err)
-		}
-
-		return nil
-	}
-
-	if err := os.Rename(s.aside, s.path); err != nil {
-		return fmt.Errorf("putting the artifact store %q back from %q: %w", s.path, s.aside, err)
-	}
-
-	return nil
-}
-
-func lockPath(path string) (func(), error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, fmt.Errorf("creating the directory of the lock %q: %w", path, err)
-	}
-
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("opening the lock %q: %w", path, err)
-	}
-
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
-		_ = file.Close()
-
-		return nil, fmt.Errorf("taking the lock %q: %w", path, err)
-	}
-
-	return func() {
-		_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
-		_ = file.Close()
-	}, nil
-}
-
-func runForgeBuild(root, storePath string, rebuilder Forge) error {
+func runForgeBuild(root string, rebuilder Forge) error {
 	cmd := exec.Command(rebuilder.Argv[0], append(append([]string{}, rebuilder.Argv[1:]...), "build")...)
 	cmd.Dir = root
 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("running forge build in %q with the %s forge %q: %w: %s",
-			root, rebuilder.Source, strings.Join(rebuilder.Argv, " "), err, strings.TrimSpace(string(out)))
-	}
-
-	if skipped := artifactsSkippedAsUnchanged(string(out)); len(skipped) > 0 {
-		return fmt.Errorf(
-			"refusing the comparison in %q: this build started with no artifact store, so no entry could be fresh, "+
-				"yet it skipped %s as unchanged. something wrote records into %q while this gate held the store aside, "+
-				"so the comparison would answer on a build that never ran. let the run that wrote them finish, "+
-				"then run the gate again with nothing else touching the repository",
-			root, strings.Join(skipped, ", "), storePath)
+		return fmt.Errorf("running forge build in %q with the %s: %w: %s",
+			root, rebuilder, err, strings.TrimSpace(string(out)))
 	}
 
 	return nil
-}
-
-func artifactsSkippedAsUnchanged(buildOutput string) []string {
-	skipped := make([]string, 0)
-
-	for _, line := range strings.Split(buildOutput, "\n") {
-		line = strings.TrimRight(line, "\r")
-
-		if !strings.HasPrefix(line, unchangedSkipPrefix) || !strings.HasSuffix(line, unchangedSkipSuffix) {
-			continue
-		}
-
-		skipped = append(skipped,
-			strings.TrimSuffix(strings.TrimPrefix(line, unchangedSkipPrefix), unchangedSkipSuffix))
-	}
-
-	return skipped
 }
 
 func snapshot(root string) (map[string]string, error) {

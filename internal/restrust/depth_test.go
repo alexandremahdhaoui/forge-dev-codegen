@@ -100,7 +100,10 @@ use players::driver::depth::{HttpDriver, HttpDriverConfig};
 #[tokio::test(flavor = "multi_thread")]
 async fn every_pattern_at_the_deepest_level_compiles_and_answers() {
     let mut driver = HttpDriver::new(
-        HttpDriverConfig::default(),
+        HttpDriverConfig {
+            addr: "127.0.0.1:0".to_string(),
+            open_requests: 256,
+        },
         Arc::new(DepthControllerWithPorts::new(DepthControllerPorts {})),
     );
     driver.bind().await.unwrap();
@@ -146,7 +149,7 @@ func addTheDeepestPatterns(t *testing.T, root string) {
 	programtest.Set(t, root, callsFile, "types Depths", strings.Join(fields, ""))
 	programtest.Set(t, root, callsFile, "controllers Depth", "methods:\n  check:\n    input: Depths\n    answer: Depths")
 	programtest.Set(t, root, "forge-dev.yaml", "layout cells 4", "driver/depth")
-	programtest.Set(t, root, "wiring.yaml", "drivers depth", "enabled: true")
+	programtest.Set(t, root, "wiring.yaml", "drivers depth", "enabled: true\nlimits:\n  openRequests: 256")
 	programtest.Write(t, root, "api/depth.v1.yaml", depthDocument(patterns))
 	programtest.Write(t, root, "src/driver/depth/forge-dev.yaml", "name: players\nkind: rest\nopenapi:\n  specPath: ../../../api/depth.v1.yaml\nlayout:\n  calls:\n    checkDepths:\n      method: Depth.check\n")
 	programtest.Write(t, root, "src/controller/depth_controller.rs", depthController)

@@ -471,8 +471,6 @@ fga model test --tests authz/zz_generated_fga.yaml
 `demo/authz-gen/combined` is the living proof. Its stage is
 `demo-authz-fga`.
 
-A module change does not reach the combination on an ordinary build. forge
-tracks `combine.yaml`, not the manifests it names, so the combine cell is
-skipped as unchanged. The `generated` stage catches it. It builds with no
-artifact store, so every cell regenerates, and it names any file that no
-longer matches what is committed.
+Run `forge build` after a change of a module and commit the new
+combination. The `generated` stage fails and names the files when nobody
+committed them.

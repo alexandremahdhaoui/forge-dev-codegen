@@ -47,6 +47,13 @@ func TestTheProgramAnswersOverGRPCAsItsProtoDocumentSays(t *testing.T) {
 		}
 	}
 
+	printed = programtest.MustCargo(t, root, target, "test", "--test", "busy", "a_server_refuses", "--", "--nocapture")
+	for _, refusal := range []string{"refusing Measure: the limit of 256 openRequests is reached\n", "refusing Measure: the message is longer than the limit of 4194304 bytes\n"} {
+		if !strings.Contains(printed, refusal) {
+			t.Errorf("the server does not print %q\n%s", refusal, printed)
+		}
+	}
+
 	programtest.CheckLayers(t, root)
 }
 

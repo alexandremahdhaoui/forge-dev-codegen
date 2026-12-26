@@ -80,7 +80,7 @@ func TestEveryVectorOfAProgramPassesAndAWrongDriverFailsItsVector(t *testing.T) 
 
 	for name, wrong := range map[string]struct{ file, old, replacement string }{
 		"a_greeting_with_every_field_reaches_the_controller":        {"src/driver/rest/mod.rs", "tags: body.tags", "tags: Vec::new()"},
-		"a_wrong_input_without_a_ticket_is_refused_for_the_ticket":  {"src/driver/rest/mod.rs", "    let subject = authenticate(&state, &headers)?;\n    let body: CountGreetingRequestWire = read_body(body, &Shape::Object(&COUNT_GREETING_REQUEST_BODY), StatusCode::UNPROCESSABLE_ENTITY)?;\n", "    let body: CountGreetingRequestWire = read_body(body, &Shape::Object(&COUNT_GREETING_REQUEST_BODY), StatusCode::UNPROCESSABLE_ENTITY)?;\n    let subject = authenticate(&state, &headers)?;\n"},
+		"a_wrong_input_without_a_ticket_is_refused_for_the_ticket":  {"src/driver/rest/mod.rs", "authenticate(state, &parts.headers).map(Self)", "authenticate(state, &parts.headers).map(Self).map_err(|(_, body)| (StatusCode::UNPROCESSABLE_ENTITY, body))"},
 		"a_page_holds_each_greeting":                                {"src/driver/rest/mod.rs", `query.get("after")`, `query.get("before")`},
 		"a_ticket_gives_its_subject_to_the_controller":              {"src/driver/rest/mod.rs", "Some(token)", `Some("other")`},
 		"a_greeting_with_the_smallest_input_reaches_the_controller": {"tests/zz_generated_vectors.rs", "9d0d5c6a-4f1e-4b2f-8a3d-7c5e1b2a9f40", "9d0d5c6a-4f1e-4b2f-8a3d-7c5e1b2a9f4g"},

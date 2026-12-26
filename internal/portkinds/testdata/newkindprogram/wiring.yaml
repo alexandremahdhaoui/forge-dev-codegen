@@ -2,3 +2,5 @@ binary: weather
 drivers:
   rest:
     enabled: true
+    limits:
+      openRequests: 256

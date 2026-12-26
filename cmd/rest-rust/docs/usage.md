@@ -170,7 +170,8 @@ the client sent, because the value can be a secret. `[]` stands for an entry of 
 list, and `.*` stands for an entry of an object with free names.
 
 A text that is no JSON answers 400. A request without the content type
-`application/json` answers 415, and a body above 2 megabytes answers 413.
+`application/json` answers 415. A body above 2097152 bytes answers 413, and the
+server logs one line with the operation and this limit.
 
 ## Bounds
 
@@ -306,9 +307,31 @@ responses:
 
 ## Many requests at the same time
 
-A program runs at most 256 methods at the same time. All its REST and gRPC servers
-share this limit. More requests wait. An open event stream does not count. The
-health checks do not count either, so they answer when all 256 methods run.
+The key `openRequests` in `wiring.yaml` is required for each server. It is the
+largest number of requests that this server works on at the same time:
+
+```yaml
+binary: memo
+drivers:
+  rest:
+    enabled: true
+    limits:
+      openRequests: 256
+```
+
+The server answers each request above the limit at once with status 503 and the
+type `unavailable`. It also logs one line with the operation and the limit. An
+operator changes the limit with `--rest-open-requests`.
+
+A request counts after its text arrived completely, and it counts until its method
+ends. The check of a login counts too. The server checks the login before it reads
+any part of the text, so a client without a valid login uses no memory for texts.
+The number of texts that still arrive has no limit, and one text has at most
+2097152 bytes. A client with a valid login, and every client of an operation without
+`x-auth`, can fill the memory with many unfinished texts.
+
+An event stream counts only until the stream is open. The health checks do not
+count, so they answer when every place is in use.
 
 A request that arrived completely runs to its end, also when its client closes the
 connection. The server keeps the connection open until the method has ended. A
@@ -319,27 +342,31 @@ server runs the first request and can drop the later ones. A client that needs a
 of them must read every answer before it closes the connection. Go servers behave
 in the same way.
 
-A generated client has no time limit. When a server behind the program accepts a
-call and never answers, the method never ends. After 256 such calls the program
-answers only the health checks.
-
-The number of waiting requests has no limit of its own. Only the limit of open
-files of the process, `ulimit -n`, ends the growth. Each waiting request keeps its
-own connection open, also when its client closed the connection. When the limit is
-reached, the server accepts no new connection until a method ends.
+A server behind the program that never answers cannot block a request without an
+end, because each generated client has a `timeLimit`.
 
 The program keeps every event in memory until the client of the stream reads it.
 A client that opens a stream and never reads makes the program use more memory
 with each event, and no limit stops this growth.
 
-The server never closes a connection by itself, also when the client sends
-nothing. When such connections use up the limit of open files, the server
-accepts no new connection, and the health checks do not answer either.
+The server can answer before it has read the complete text of a request, for example
+with 401, 404, 405, 413, 415 or 503. This answer has the header `Connection: close`.
+The server closes its writing side after the answer. It throws away at most 262144
+bytes of the unread text and closes the connection completely after at most 500
+milliseconds. Without this wait, a client that still sends its text can lose the
+answer. A Go server uses the same two numbers. A request with a text for an operation
+without a request body also gets `Connection: close`, because no method reads the
+text.
 
-A program needs up to 256 threads for its methods, one thread for each CPU, one
-for each open event stream and a few more. A limit of threads or processes, for
-example `pids.max` in a cluster, must be higher than this sum. Below it, waiting
-methods can take every thread. The program then answers no request any more, but
+The server does not close a connection on which a client sends nothing. When such
+connections use up the limit of open files, the server accepts no new connection,
+and the health checks do not answer either.
+
+A program needs up to one thread for each open request, one for each CPU and a few
+more. An open event stream needs no thread. The sum of `openRequests` of all servers
+gives the largest number of threads for requests. A limit of threads or processes, for
+example `pids.max` in a cluster, must be higher than this sum. Below it, the
+open requests can take every thread. The program then answers no request any more, but
 `/healthz` still answers 200.
 
 A method can wait for a database or for another server without stopping other
@@ -407,7 +434,7 @@ operator changes the time with `--identity-client-time-limit`.
 A client whose document has `x-auth` takes the port `TokenSource` and sends its
 token. A failure of the `TokenSource` is an `Authentication` error. A method of a
 client blocks its thread inside the tokio runtime, so a controller stays a plain
-function. A stream method gives a `std::sync::mpsc::Receiver`.
+function. A stream method gives `Events` from `crate::types::event_stream`.
 
 ## Crates in Cargo.toml
 

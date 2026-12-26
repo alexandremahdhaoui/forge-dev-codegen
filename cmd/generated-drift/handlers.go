@@ -17,6 +17,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 	"time"
@@ -39,7 +40,7 @@ func Run(_ context.Context, input mcptypes.RunInput, spec *Spec) (*forge.TestRep
 		rootDir = spec.RootDir
 	}
 
-	findings, err := drift.Check(drift.Options{RootDir: rootDir})
+	comparison, err := drift.Check(drift.Options{RootDir: rootDir})
 
 	report := &forge.TestReport{
 		ID:        uuid.New().String(),
@@ -56,8 +57,10 @@ func Run(_ context.Context, input mcptypes.RunInput, spec *Spec) (*forge.TestRep
 		return report, nil
 	}
 
-	if len(findings) > 0 {
-		report.ErrorMessage = renderFindings(findings)
+	log.Printf("The %s built %q again", comparison.Forge, rootDir)
+
+	if len(comparison.Findings) > 0 {
+		report.ErrorMessage = render(comparison)
 
 		return report, nil
 	}
@@ -77,17 +80,19 @@ var remedies = []struct {
 	{drift.Removed, "removed: the generators no longer write this path. drop it from git."},
 }
 
-func renderFindings(findings []drift.Finding) string {
+func render(comparison drift.Comparison) string {
 	var details strings.Builder
 
-	fmt.Fprintf(&details, "a build with no artifact store changed %d file(s) git tracks or does not ignore\n\n", len(findings))
+	findings := comparison.Findings
+
+	fmt.Fprintf(&details, "a build changed %d file(s) git tracks or does not ignore. the %s ran this build\n\n",
+		len(findings), comparison.Forge)
 
 	for _, finding := range findings {
 		fmt.Fprintf(&details, "  - %s: %s\n", finding.Path, finding.Change)
 	}
 
-	details.WriteString("\nthis run already wrote them, so they sit in the tree now. an ordinary forge build " +
-		"would skip every one of them, which is the hole this gate exists to catch.\n")
+	details.WriteString("\nthis run already wrote them, so they sit in the tree now.\n")
 
 	for _, one := range remedies {
 		if !slices.ContainsFunc(findings, func(f drift.Finding) bool { return f.Change == one.Change }) {

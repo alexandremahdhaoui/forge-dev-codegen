@@ -62,9 +62,9 @@ fn each_document_of_a_file_brings_the_complete_text_of_the_file() {
 }
 
 #[test]
-fn only_an_adapter_that_reads_documents_once_misses_a_later_change() {
+fn only_an_adapter_that_answers_each_request_once_misses_a_later_change() {
     let sandbox = sandbox::Sandbox::new();
-    let (each_time, once) = (reads(&sandbox), reads(&sandbox).that_reads_documents_once());
+    let (each_time, once) = (reads(&sandbox), reads(&sandbox).that_answers_each_request_once());
     let place = sandbox.path("directory/deep/laptop.yaml");
     std::fs::write(&place, PROFILE).expect("writing a file");
     let deep = || ReadTypedDocuments { path: "deep".to_string() };

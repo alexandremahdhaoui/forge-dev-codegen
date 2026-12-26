@@ -269,8 +269,9 @@ fn run_lsp(arguments: &[String]) -> anyhow::Result<i32> {
     let driver = menu::driver::lsp::LspDriver::new(language_controller, menu_controller);
 
     if !config.handles.is_empty() {
+        let path = std::path::absolute(&config.handles).context("reading the parameter handles")?;
         let kind = driver
-            .kind_of(&config.handles)
+            .kind_of(&path.to_string_lossy())
             .map_err(|cause| anyhow::anyhow!(cause))
             .context("reading the kind of a file")?;
         kind.iter().for_each(|kind| println!("{kind}"));
@@ -291,7 +292,7 @@ fn run_lint(arguments: &[String]) -> anyhow::Result<i32> {
     };
     let menu_controller: Arc<dyn MenuController + Send + Sync> =
         Arc::new(MenuControllerWithPorts::new(MenuControllerPorts {
-            reads: Arc::new(MenuReadsSystem::new(menu_settings)),
+            reads: Arc::new(MenuReadsSystem::new(menu_settings).that_answers_each_request_once()),
         }));
 
     let language_controller = Arc::new(rust_lsp_common::controller::LanguageControllerImpl::new(

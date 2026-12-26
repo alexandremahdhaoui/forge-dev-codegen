@@ -14,6 +14,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -25,6 +26,10 @@ use axum::extract::Extension;
 use axum::serve::{IncomingStream, Listener};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
+
+const MOST_UNREAD_BYTES: usize = 262_144;
+
+const LONGEST_WAIT_FOR_UNREAD_BYTES: std::time::Duration = std::time::Duration::from_millis(500);
 
 pub type OfTheRequest = Option<Extension<ConnectInfo<Connection>>>;
 
@@ -68,6 +73,8 @@ pub struct Client {
     connection: Connection,
     has_left: bool,
     is_sending: bool,
+    discarded: usize,
+    end: Option<Pin<Box<tokio::time::Sleep>>>,
 }
 
 impl AsyncRead for Client {
@@ -130,7 +137,26 @@ impl AsyncWrite for Client {
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.stream).poll_shutdown(context)
+        let client = &mut *self;
+
+        if client.end.is_none() {
+            ready!(Pin::new(&mut client.stream).poll_shutdown(context))?;
+        }
+
+        let end = client.end.get_or_insert_with(|| Box::pin(tokio::time::sleep(LONGEST_WAIT_FOR_UNREAD_BYTES)));
+
+        while client.discarded < MOST_UNREAD_BYTES {
+            let mut unread = [0; 8_192];
+            let mut buffer = ReadBuf::new(&mut unread);
+
+            match Pin::new(&mut client.stream).poll_read(context, &mut buffer) {
+                Poll::Pending => break,
+                Poll::Ready(Ok(())) if !buffer.filled().is_empty() => client.discarded += buffer.filled().len(),
+                Poll::Ready(_) => return Poll::Ready(Ok(())),
+            }
+        }
+
+        end.as_mut().poll(context).map(Ok)
     }
 }
 
@@ -147,6 +173,8 @@ impl Listener for Clients {
             connection: Connection::default(),
             has_left: false,
             is_sending: false,
+            discarded: 0,
+            end: None,
         };
 
         (client, address)

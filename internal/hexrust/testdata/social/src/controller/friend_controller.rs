@@ -1,9 +1,9 @@
-use std::sync::mpsc::Receiver;
-
 use crate::controller::{ControllerError, FriendControllerImpl, FriendMethods, FriendPorts};
 use crate::types::accept_request::AcceptRequest;
 use crate::types::chat::Chat;
 use crate::types::chat_event::ChatEvent;
+use crate::types::event_stream;
+use crate::types::events::Events;
 use crate::types::friend::Friend;
 use crate::types::subject::Subject;
 
@@ -28,11 +28,15 @@ impl FriendMethods for FriendControllerImpl {
         Ok(ports.pass_store.delete("old")?)
     }
 
+    fn forget(&self, _ports: &FriendPorts, _input: Events) -> Result<(), ControllerError> {
+        Ok(())
+    }
+
     fn list(&self, ports: &FriendPorts) -> Result<Vec<Chat>, ControllerError> {
         Ok(ports.chat_store.page_all(None, None)?)
     }
 
-    fn watch(&self, ports: &FriendPorts, input: AcceptRequest) -> Result<Receiver<ChatEvent>, ControllerError> {
+    fn watch(&self, ports: &FriendPorts, input: AcceptRequest) -> Result<event_stream::Events<ChatEvent>, ControllerError> {
         Ok(ports.chat_event_subscribe.subscribe(&input.id)?)
     }
 }

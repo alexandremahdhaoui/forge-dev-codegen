@@ -63,8 +63,6 @@ use {{ .CratePath }}types::{{ $subject.Snake }}::{{ $subject.Name }};
 
 const ISSUERS: &[&str] = &[{{ rustStrings .Spec.jwks.issuers }}];
 
-const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
-
 const PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(60);
 
 const LONGEST_MAX_AGE: Duration = Duration::from_secs(365 * 24 * 60 * 60);
@@ -76,6 +74,7 @@ const REQUIRED_CLAIMS: &[&str] = &["exp", "iss", "aud"];
 pub struct {{ $a.Config }} {
     pub audience: String,
     pub url: String,
+    pub time_limit: Duration,
 }
 
 #[derive(Deserialize)]
@@ -103,16 +102,31 @@ struct FetchError {
 pub struct {{ $a.Struct }} {
     audience: String,
     url: String,
+    time_limit: Duration,
     client: reqwest::Client,
     keys: Mutex<KeyCache>,
 }
 
+#[allow(dead_code)]
+trait SystemWithoutTcpUserTimeout {
+    fn tcp_user_timeout(self, time_limit: Duration) -> Self;
+}
+
+impl SystemWithoutTcpUserTimeout for reqwest::ClientBuilder {
+    fn tcp_user_timeout(self, _: Duration) -> Self {
+        self
+    }
+}
+
 impl {{ $a.Struct }} {
     pub fn new(config: {{ $a.Config }}) -> Self {
+        let client = reqwest::Client::builder().tcp_user_timeout(config.time_limit).build();
+
         Self {
             audience: config.audience,
             url: config.url,
-            client: reqwest::Client::new(),
+            time_limit: config.time_limit,
+            client: client.expect("the settings of the client are valid"),
             keys: Mutex::new(KeyCache {
                 keys: Ok(HashMap::new()),
                 next_fetch: Instant::now(),
@@ -128,6 +142,10 @@ impl {{ $a.Struct }} {
 
         if Instant::now() >= cache.next_fetch {
             let fetched = tokio::runtime::Handle::current().block_on(self.fetch());
+            if fetched.as_ref().is_err_and(|cause| cause.is_timeout()) {
+                eprintln!("calling the login server of {{ $p.Name }}: no answer came within the timeLimit of {:?}", self.time_limit);
+            }
+
             let pause = fetched.as_ref().map_or(PAUSE_BETWEEN_FETCHES, |(_, lifetime)| *lifetime);
 
             *cache = KeyCache {
@@ -154,7 +172,7 @@ impl {{ $a.Struct }} {
         let response = self
             .client
             .get(&self.url)
-            .timeout(FETCH_TIMEOUT)
+            .timeout(self.time_limit)
             .send()
             .await?
             .error_for_status()?;

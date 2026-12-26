@@ -14,10 +14,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use rust_lsp_common::controller::{LanguageController, LanguageControllerImpl};
 use rust_lsp_common::port::{DocumentError, Documents, FoundFiles, ProjectFiles, ProjectFilesError};
@@ -37,8 +36,6 @@ struct Described(Result<Arc<OpenApi>, DocumentError>);
 
 struct Saved(Vec<Document>);
 
-pub type Kept<T> = Mutex<HashMap<String, Result<T, Cause>>>;
-
 impl Documents for Described {
     fn describe(&self, _address: &str, _path: &str) -> Result<Arc<OpenApi>, DocumentError> {
         self.0.clone()
@@ -51,23 +48,7 @@ impl ProjectFiles for Saved {
     }
 }
 
-pub fn read_or_reuse<T: FromNode + Clone>(
-    kept: Option<&Kept<Vec<TypedDocument<T>>>>,
-    directory: &Path,
-    schema: &str,
-    request: &ReadTypedDocuments,
-) -> Result<Vec<TypedDocument<T>>, Cause> {
-    let Some(kept) = kept else {
-        return read(directory, schema, request);
-    };
-    kept.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .entry(request.path.clone())
-        .or_insert_with(|| read(directory, schema, request))
-        .clone()
-}
-
-fn read<T: FromNode>(
+pub fn read<T: FromNode>(
     directory: &Path,
     schema: &str,
     request: &ReadTypedDocuments,

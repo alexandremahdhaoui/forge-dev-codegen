@@ -29,8 +29,22 @@ use demo_tui_rust::adapter::board_reads_system::BoardReadsSystem;
 use demo_tui_rust::controller::{BoardController, BoardControllerWithPorts, BoardControllerPorts};
 use demo_tui_rust::types::board_ports::BoardSettings;
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .max_blocking_threads(tokio::sync::Semaphore::MAX_PERMITS)
+        .build();
+
+    match runtime {
+        Ok(runtime) => runtime.block_on(run_program()),
+        Err(error) => {
+            eprintln!("demo-tui-rust: starting the async runtime: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+async fn run_program() {
     if let Err(error) = run().await {
         eprintln!("demo-tui-rust: {}", error_chain(&*error));
         std::process::exit(1);
@@ -51,7 +65,7 @@ fn error_chain(error: &dyn std::error::Error) -> String {
 
 const STOP_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-fn stop_after_a_signal() -> std::io::Result<tokio::sync::watch::Receiver<()>> {
+fn stop_after_a_signal(log_unfinished_work: impl FnOnce() + Send + 'static) -> std::io::Result<tokio::sync::watch::Receiver<()>> {
     let (stop, stopped) = tokio::sync::watch::channel(());
     let (ready, prepared) = std::sync::mpsc::channel();
 
@@ -71,6 +85,7 @@ fn stop_after_a_signal() -> std::io::Result<tokio::sync::watch::Receiver<()>> {
                 runtime.block_on(signal);
                 let _ = stop.send(());
                 std::thread::sleep(STOP_LIMIT);
+                log_unfinished_work();
                 std::process::exit(0);
             }
             Err(error) => {
@@ -132,7 +147,7 @@ async fn run() -> anyhow::Result<()> {
             reads: Arc::new(BoardReadsSystem::new(board_settings)),
         }));
 
-    let stopped = stop_after_a_signal().context("preparing the signals that stop demo-tui-rust")?;
+    let stopped = stop_after_a_signal(|| {}).context("preparing the signals that stop demo-tui-rust")?;
     let mut servers = tokio::task::JoinSet::new();
 
     if config.driver_tui {

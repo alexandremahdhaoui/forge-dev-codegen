@@ -23,10 +23,10 @@ docs:
   - name: "usage"
     title: "Usage Guide"
     description: "How to use website"
-    url: "cmd/website/docs/usage.md"
+    url: "demo/website/internal/controller/reconcilercontroller/docs/usage.md"
     required: true
   - name: "schema"
     title: "Configuration Schema"
     description: "Configuration options for website"
-    url: "cmd/website/docs/schema.md"
+    url: "demo/website/internal/controller/reconcilercontroller/docs/schema.md"
     required: true

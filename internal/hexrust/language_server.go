@@ -102,7 +102,7 @@ func planLanguageServers(p *plan, w *writer, wiring Wiring, imports map[string]b
 
 			for _, controller := range c.Controllers {
 				if settings := controller.Settings; settings != nil {
-					settings.ReadsDocumentsOnce = c.Lints && len(w.functions.Command(settings.Name).Schemas) > 0
+					settings.AnswersOnce = c.Lints && w.functions.Command(settings.Name).TakesRequests
 				}
 			}
 
@@ -226,8 +226,9 @@ var _ = template.Must(templates.Parse(`
     Ok(code)
 {{- else }}
     if !config.handles.is_empty() {
+        let path = std::path::absolute(&config.handles).context("reading the parameter handles")?;
         let kind = driver
-            .kind_of(&config.handles)
+            .kind_of(&path.to_string_lossy())
             .map_err(|cause| anyhow::anyhow!(cause))
             .context("reading the kind of a file")?;
         kind.iter().for_each(|kind| println!("{kind}"));

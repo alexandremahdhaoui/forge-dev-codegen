@@ -45,9 +45,29 @@ func TestTheProgramAnswersOverHTTPAsItsDocumentsSay(t *testing.T) {
 		}
 	}
 
+	const refusal = "refusing getPlace: the limit of 256 openRequests is reached\n"
+	if printed := programtest.MustCargo(t, root, target, "test", "--test", "busy", "a_server_refuses_each_request", "--", "--nocapture"); !strings.Contains(printed, refusal) || strings.Contains(printed, "secret-place") {
+		t.Errorf("the server does not print %q, or it prints the content of a request\n%s", refusal, printed)
+	}
+
 	if strings.Contains(printed, "secret text") || strings.Contains(printed, "ticket-of-bob") {
 		t.Errorf("the client prints the content of a request\n%s", printed)
 	}
 
 	programtest.CheckLayers(t, root)
+
+	const (
+		driver = "src/driver/players/mod.rs"
+		open   = "    let _open = state.open(running.operation)?;\n"
+	)
+
+	right := programtest.Read(t, root, driver)
+	waiting := strings.ReplaceAll(right, open, open+"    tokio::time::sleep(std::time::Duration::from_secs(4)).await;\n")
+
+	if waiting == right {
+		t.Fatalf("no handler of %s contains %q", driver, open)
+	}
+
+	programtest.Write(t, root, driver, waiting)
+	programtest.MustCargo(t, root, target, "test", "--test", "busy", "a_handler_whose_client_left")
 }

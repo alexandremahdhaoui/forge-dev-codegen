@@ -562,6 +562,20 @@ server answers 503 and never 401, because 401 tells a client that its token is
 wrong. The program prints the cause and the name of the setting to stderr. The
 address itself is never printed, because it can contain a password.
 
+A port with the adapter `jwks` needs `timeLimit` in `wiring.yaml`. It is the longest
+time of one load of the keys:
+
+```yaml
+binary: notes
+ports:
+  GoogleVerifier:
+    timeLimit: 10s
+```
+
+There is no default. An operator changes the value with
+`--google-verifier-jwks-time-limit`. When a load takes longer, the program logs one
+line with the name of the port and the limit.
+
 A key of the configuration is required only while the wiring picks its adapter.
 An adapter may need crates, and the generator refuses a missing crate by name.
 
@@ -621,9 +635,10 @@ document. A directory without a YAML file gives an empty list. A missing
 adapter refuses a `path` that does not exist and prints the missing directory.
 
 The command `lint` of a language server calls the controller once for each file. The
-adapter of this command reads each `path` only once and keeps the documents until the
-command ends. Every other command and the language server read the files again at each
-call.
+adapter of this command keeps each answer until the command ends, for every port that
+reads with a request. A second call with the same request gets the same answer, so
+`lint` reads a file or starts a program only once. Every other command and the language
+server read again at each call.
 
 The generator writes one file below `src/types` for each object that the schema
 reaches.
@@ -924,8 +939,12 @@ ports:
 drivers:
   rest:
     enabled: true
+    limits:
+      openRequests: 256
   grpc:
     enabled: false
+    limits:
+      openRequests: 256
 ```
 
 `binary` is the name of the program, and main is
@@ -941,6 +960,17 @@ unit, such as `500ms`, `5s` or `2m`. There is no default, so the generator, the
 linter and the editor report a client without `timeLimit` with its line. A port
 that calls no other server has no `timeLimit`.
 
+On Linux, no other limit of a library ends a call earlier. The operating system has
+one limit of its own: when a server cannot be reached, Linux gives up opening the
+connection after about two minutes. On other systems, a Rust client also gives up
+when a connected server is unreachable for about one minute.
+
+`openRequests` below `limits` is required for each driver that answers HTTP or gRPC
+requests. It is the largest number of requests that the driver works on at the same
+time, and the driver answers 503 to the others. The guide of rest-rust describes
+which requests count. A driver for UDP and a driver of your own have no
+`openRequests`.
+
 `envPrefix` is optional and starts the name of each environment variable of the
 program. Without the key, `binary` in capital letters starts each name. Two
 programs with the same prefix read the same variables:
@@ -951,6 +981,8 @@ envPrefix: NOTES
 drivers:
   rest:
     enabled: true
+    limits:
+      openRequests: 256
 ```
 
 | Name | Without `envPrefix` | With `envPrefix: NOTES` |
@@ -1101,6 +1133,7 @@ writes the loader from this file.
 | `<adapter>_time_limit` | the time limit of a client, `timeLimit` in the wiring gives the default |
 | `driver_<driver>` | whether the driver starts |
 | `<driver>_<field>` | one field of a driver |
+| `<driver>_open_requests` | the limit of a server, `openRequests` in the wiring gives the default |
 | `healthAddr` | address of the health checks, with the default `0.0.0.0:8081` |
 | `inject_errors` | whether a test can make a port fail, exists only with `injectErrors` in the wiring |
 
@@ -1140,7 +1173,9 @@ driver of rest-rust or grpc-rust-tonic first answers its open requests, and a dr
 of tui-rust restores the terminal. Main drops every other driver at its next await.
 A driver written by hand gets the same message with `drains: true` in its cell
 manifest and a function `stop_with`. The process ends at most 5 seconds after the signal, also
-when a controller still works. A server that fails while the program stops gives
+when a controller still works. Main then logs one line for each HTTP or gRPC request
+and for each event stream that still runs. The line contains the operation and the
+limit of 5 seconds. A server that fails while the program stops gives
 exit code 1.
 
 Main needs the public crate `anyhow`. Main needs the crate `tokio` when the wiring
@@ -1180,6 +1215,8 @@ binary: memo
 drivers:
   rest:
     enabled: true
+    limits:
+      openRequests: 256
 ```
 
 | Call | Meaning |

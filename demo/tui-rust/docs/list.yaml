@@ -23,10 +23,10 @@ docs:
   - name: "usage"
     title: "Usage Guide"
     description: "How to use demo-tui-rust"
-    url: "cmd/demo-tui-rust/docs/usage.md"
+    url: "demo/tui-rust/docs/usage.md"
     required: true
   - name: "schema"
     title: "Configuration Schema"
     description: "Configuration options for demo-tui-rust"
-    url: "cmd/demo-tui-rust/docs/schema.md"
+    url: "demo/tui-rust/docs/schema.md"
     required: true

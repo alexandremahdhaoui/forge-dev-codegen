@@ -76,7 +76,12 @@ func serve(ctx context.Context, arguments []string) (failure error) {
 	servers := []func(context.Context) error{}
 {{ range .Drivers }}
 	if config.{{ .Enabled }} {
-		{{ .Var }} := {{ .Package }}.New({{ .Package }}.Config{Addr: config.{{ .Addr }}, Secrets: secrets}{{ range .Controllers }}, {{ . }}{{ end }})
+{{- with .OpenRequests }}
+		if limit := int64(config.{{ .Field }}); limit < 1 || limit > {{ .Largest }} {
+			return fmt.Errorf("reading the parameter {{ .Key }}: the number is not from 1 to {{ .Largest }}")
+		}
+{{ end }}
+		{{ .Var }} := {{ .Package }}.New({{ .Package }}.Config{Addr: config.{{ .Addr }}{{ with .OpenRequests }}, OpenRequests: config.{{ .Field }}{{ end }}, Secrets: secrets}{{ range .Controllers }}, {{ . }}{{ end }})
 
 		if err := {{ .Var }}.Bind(ctx); err != nil {
 			return fmt.Errorf("binding the {{ .Name }} driver, which reads {{ .Settings }} or the config file: %w", err)

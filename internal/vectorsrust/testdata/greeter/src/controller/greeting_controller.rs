@@ -1,8 +1,7 @@
-use std::sync::mpsc::Receiver;
-
 use crate::controller::{ControllerError, GreetingControllerImpl, GreetingMethods};
 use crate::types::count_greeting::CountGreeting;
 use crate::types::create_greeting::CreateGreeting;
+use crate::types::event_stream::Events;
 use crate::types::find_greeting::FindGreeting;
 use crate::types::greeting::Greeting;
 use crate::types::greeting_event::GreetingEvent;
@@ -26,7 +25,7 @@ impl GreetingMethods for GreetingControllerImpl {
         Ok(vec![])
     }
 
-    fn watch(&self, _subject: Subject, _input: FindGreeting) -> Result<Receiver<GreetingEvent>, ControllerError> {
+    fn watch(&self, _subject: Subject, _input: FindGreeting) -> Result<Events<GreetingEvent>, ControllerError> {
         Err(ControllerError::calls_are_too_many())
     }
 }

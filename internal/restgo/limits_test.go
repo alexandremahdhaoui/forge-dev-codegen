@@ -1,0 +1,446 @@
+// Copyright 2026 Alexandre Mahdhaoui
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package restgo_test
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+)
+
+const longerThanEachHiddenLimit = 10 * time.Minute
+
+type blockedLogin struct {
+	answer  chan string
+	release func()
+}
+
+func startWithABlockedLogin(t *testing.T, p *program, more ...string) blockedLogin {
+	t.Helper()
+
+	asked, released := make(chan struct{}, 1), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked <- struct{}{}
+		<-released
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(server.Close)
+
+	login := blockedLogin{answer: make(chan string, 1), release: sync.OnceFunc(func() { close(released) })}
+	t.Cleanup(login.release)
+
+	p.start(t, append(more, "--google-verifier-jwks-url="+server.URL)...)
+
+	address := p.players
+
+	go func() { login.answer <- askForALogin(t, address) }()
+
+	<-asked
+
+	return login
+}
+
+func askForALogin(t *testing.T, address string) string {
+	t.Helper()
+
+	return send(t, address, requestOfALogin())
+}
+
+func requestOfALogin() string {
+	token := encoded(fields{"typ": "JWT", "kid": "a", "alg": "RS256"}) + "." + encoded(fields{}) + ".YQ"
+
+	return request("POST", "/tokens", `{"token":"`+token+`"}`)
+}
+
+func linesOfAStop(t *testing.T, p *program) string {
+	t.Helper()
+
+	startWithABlockedLogin(t, p)
+
+	tooLong := request("PUT", player, bodyWith(longestBody+1))
+	if answer := send(t, p.players, tooLong); !strings.HasPrefix(answer, "413 ") {
+		t.Errorf("%s answers a text that is too long with %s", p.language, shorten(answer))
+	}
+
+	events := eventsOf(t, p.notes)
+	defer func() { _ = events.Body.Close() }()
+
+	unfinished := dial(t, p.players)
+	defer func() { _ = unfinished.Close() }()
+
+	head, _, _ := strings.Cut(request("POST", "/slips/open", slip, "Expect: 100-continue"), "\r\n\r\n")
+	if _, err := io.WriteString(unfinished, head+"\r\n\r\n{"); err != nil {
+		t.Fatal(err)
+	}
+
+	if line, err := bufio.NewReader(unfinished).ReadString('\n'); !strings.Contains(line, "100 Continue") {
+		t.Fatalf("%s does not read the text of a request: %q and %v", p.language, line, err)
+	}
+
+	if err := p.process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+
+	if state, err := p.process.Wait(); err != nil || !state.Success() {
+		t.Errorf("%s ends with %v and %v", p.language, state, err)
+	}
+
+	lines := strings.SplitAfter(string(must(os.ReadFile(p.stderr))), "\n")
+	slices.Sort(lines)
+
+	return strings.Join(lines, "")
+}
+
+func compareTheLogOfAStop(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const want = "ending checkToken: it still runs 5s after the stop signal\n" +
+		"ending echoSlip: it still runs 5s after the stop signal\n" +
+		"ending watchNotes: it still runs 5s after the stop signal\n" +
+		"refusing putPlayer: the text is longer than the limit of 2097152 bytes\n"
+
+	for _, p := range []*program{inGo, inRust} {
+		if got := linesOfAStop(t, p); got != want {
+			t.Errorf("%s prints\n%s\nwant\n%s", p.language, got, want)
+		}
+	}
+}
+
+func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const (
+		answer = `503 "{\"type\":\"unavailable\",\"message\":\"the login server is not available, try again\"}"`
+		line   = "calling the login server of GoogleVerifier: no answer came within the timeLimit of %s\n"
+		zero   = "players: reading the parameter google_verifier_jwks_time_limit: the time is not above 0\n"
+	)
+
+	silent := programtest.SilentServer(t)
+
+	for _, p := range []*program{inGo, inRust} {
+		t.Run(p.language, func(t *testing.T) {
+			t.Parallel()
+
+			p.start(t, "--google-verifier-jwks-url=http://"+silent, fmt.Sprintf("--google-verifier-jwks-time-limit=%.0fs", longerThanEachHiddenLimit.Seconds()))
+
+			login := dial(t, p.players)
+			defer func() { _ = login.Close() }()
+
+			if _, err := io.WriteString(login, requestOfALogin()); err != nil {
+				t.Fatal(err)
+			}
+
+			if limit := programtest.LimitOfTheConnection(t, p.process.Pid, silent); limit != programtest.NoLimit && limit < longerThanEachHiddenLimit {
+				t.Errorf("the connection to the login server ends after %s with a timeLimit of %s", limit, longerThanEachHiddenLimit)
+			}
+
+			for scheme, limit := range map[string]time.Duration{"http": 500 * time.Millisecond, "https": 11 * time.Second} {
+				p.start(t, "--google-verifier-jwks-url="+scheme+"://"+silent, "--google-verifier-jwks-time-limit="+limit.String())
+
+				asked := time.Now()
+				if got := askForALogin(t, p.players); !strings.HasPrefix(got, answer) {
+					t.Errorf("a login over %s gets %s, want %s", scheme, got, answer)
+				}
+
+				if took := time.Since(asked); took < limit {
+					t.Errorf("a login over %s takes %s with a timeLimit of %s", scheme, took, limit)
+				}
+
+				want := fmt.Sprintf(line, limit)
+				if printed := string(must(os.ReadFile(p.stderr))); strings.Count(printed, want) != 1 {
+					t.Errorf("a login over %s prints not exactly one line %q\n%s", scheme, want, printed)
+				}
+			}
+
+			command := exec.Command(p.bin, settings("--google-verifier-jwks-time-limit=0s", "--health-addr="+programtest.FreeAddress(t))...)
+			command.Env = []string{"HOME=" + t.TempDir()}
+
+			if printed, err := command.CombinedOutput(); err == nil || string(printed) != zero {
+				t.Errorf("a time limit of 0 ends with %v and prints %q, want %q", err, printed, zero)
+			}
+		})
+	}
+}
+
+func answersOfAFullServer(t *testing.T, p *program) map[string]string {
+	t.Helper()
+
+	whole := request("POST", "/slips/open", slip)
+	login := startWithABlockedLogin(t, p, "--players-open-requests=1", "--rest-open-requests=1")
+
+	unfinished, err := net.Dial("tcp", p.players)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = unfinished.Close() }()
+
+	if _, err := io.WriteString(unfinished, whole[:len(whole)-1]); err != nil {
+		t.Fatal(err)
+	}
+
+	answers := map[string]string{
+		"a request above the limit":              send(t, p.players, strings.Replace(whole, "Host: a", "Host: a\r\nX-Text: private", 1)),
+		"a request with a wrong text":            send(t, p.players, request("POST", "/slips/open", "{")),
+		"a path without an operation":            send(t, p.players, request("GET", "/other", "")),
+		"a server with a limit of its own":       send(t, p.notes, request("GET", "/authors/guest/notes", "")),
+		"/healthz while every request is in use": programtest.Health(p.health, "/healthz"),
+		"/readyz while every request is in use":  programtest.Health(p.health, "/readyz"),
+	}
+
+	login.release()
+
+	answers["the open request"] = <-login.answer
+
+	if _, err := io.WriteString(unfinished, whole[len(whole)-1:]); err != nil {
+		t.Fatal(err)
+	}
+
+	response, err := http.ReadResponse(bufio.NewReader(unfinished), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = response.Body.Close() }()
+
+	answers["a request whose text ended later"] = response.Status
+
+	events := eventsOf(t, p.notes)
+	defer func() { _ = events.Body.Close() }()
+
+	answers["a request beside an open stream"] = send(t, p.notes, request("GET", "/authors/guest/notes", ""))
+
+	return answers
+}
+
+func compareTheLimit(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const line = "refusing echoSlip: the limit of 1 openRequests is reached\n"
+
+	compared := comparison{}
+	fromGo, fromRust := answersOfAFullServer(t, inGo), answersOfAFullServer(t, inRust)
+
+	for what, start := range map[string]string{
+		"a request above the limit":              `503 "{\"type\":\"unavailable\",\"message\":\"too many open requests, try again\"}"`,
+		"a request with a wrong text":            "503 ",
+		"a path without an operation":            "404 ",
+		"a server with a limit of its own":       "200 ",
+		"/healthz while every request is in use": programtest.HealthyAnswer,
+		"/readyz while every request is in use":  programtest.HealthyAnswer,
+		"the open request":                       `503 "{\"type\":\"unavailable\",\"message\":\"the login server is not available`,
+		"a request whose text ended later":       "200 OK",
+		"a request beside an open stream":        "200 ",
+	} {
+		compared.check(t, what, fromGo[what], fromRust[what])
+
+		if !strings.HasPrefix(fromGo[what], start) {
+			t.Errorf("%s gets %s, want %s", what, fromGo[what], start)
+		}
+	}
+
+	for _, p := range []*program{inGo, inRust} {
+		printed := string(must(os.ReadFile(p.stderr)))
+		if strings.Count(printed, line) != 2 || strings.Contains(printed, "private") {
+			t.Errorf("%s prints not exactly two lines %q, or the content of a request\n%s", p.language, line, printed)
+		}
+	}
+
+	for _, number := range []string{"0", "-1", "4294967296"} {
+		for _, p := range []*program{inGo, inRust} {
+			command := exec.Command(p.bin, settings("--players-open-requests="+number, "--health-addr="+programtest.FreeAddress(t))...)
+			command.Env = []string{"HOME=" + t.TempDir()}
+
+			const want = "players: reading the parameter players_open_requests: the number is not from 1 to 4294967295\n"
+			if printed, err := command.CombinedOutput(); err == nil || string(printed) != want {
+				t.Errorf("%s with %s open requests ends with %v and prints %q, want %q", p.language, number, err, printed, want)
+			}
+		}
+	}
+}
+
+func (p *program) megabytes(t *testing.T) int {
+	t.Helper()
+
+	status := string(must(os.ReadFile(fmt.Sprintf("/proc/%d/status", p.process.Pid))))
+	_, resident, _ := strings.Cut(status, "VmRSS:")
+	number, _, _ := strings.Cut(strings.TrimSpace(resident), " ")
+
+	return must(strconv.Atoi(number)) / 1024
+}
+
+func memoryWithUnfinishedTexts(t *testing.T, p *program, raw, answer string) (before, most, after int) {
+	t.Helper()
+
+	const clients = 300
+
+	before = p.megabytes(t)
+	answered, release := make(chan string, clients), make(chan struct{})
+
+	var running sync.WaitGroup
+
+	for range clients {
+		running.Go(func() {
+			client := dial(t, p.notes)
+			defer func() { _ = client.Close() }()
+
+			go func() { _, _ = io.WriteString(client, raw[:len(raw)-1]) }()
+
+			line, _ := bufio.NewReader(client).ReadString('\n')
+			answered <- line
+
+			<-release
+		})
+	}
+
+	for range clients {
+		if line := <-answered; !strings.HasPrefix(line, answer) {
+			t.Errorf("%s answers an unfinished text with %q, want %q", p.language, line, answer)
+		}
+
+		most = max(most, p.megabytes(t))
+	}
+
+	close(release)
+	running.Wait()
+
+	return before, most, p.megabytes(t)
+}
+
+type unreadText struct {
+	method, target, token, kind string
+	length                      int
+}
+
+var unreadTexts = map[string]unreadText{
+	"401": {http.MethodPost, "/notes", "another", "application/json", 100_000},
+	"404": {http.MethodPost, "/other", ticket, "application/json", 100_000},
+	"405": {http.MethodPut, "/notes", ticket, "application/json", 100_000},
+	"413": {http.MethodPost, "/notes", ticket, "application/json", 3_000_000},
+	"415": {http.MethodPost, "/notes", ticket, "text/plain", 100_000},
+}
+
+func statusOf(client *http.Client, address string, sent unreadText) string {
+	text := `{"links":{},"tone":"calm","text":"` + strings.Repeat("a", sent.length) + `"}`
+
+	asked, err := http.NewRequest(sent.method, "http://"+address+sent.target, strings.NewReader(text))
+	if err != nil {
+		return err.Error()
+	}
+
+	asked.Header.Set("Authorization", "Bearer "+sent.token)
+	asked.Header.Set("Content-Type", sent.kind)
+
+	answer, err := client.Do(asked)
+	if err != nil {
+		return err.Error()
+	}
+
+	defer func() { _ = answer.Body.Close() }()
+
+	if _, err := io.Copy(io.Discard, answer.Body); err != nil {
+		return err.Error()
+	}
+
+	return strconv.Itoa(answer.StatusCode)
+}
+
+func countOfAnswers(address string, sent unreadText, requests, atOnce int) map[string]int {
+	client := &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone(), Timeout: longestAnswer}
+	defer client.CloseIdleConnections()
+
+	answers := make(chan string, requests)
+
+	var running sync.WaitGroup
+
+	for worker := range atOnce {
+		running.Go(func() {
+			for i := worker; i < requests; i += atOnce {
+				answers <- statusOf(client, address, sent)
+			}
+		})
+	}
+
+	running.Wait()
+	close(answers)
+
+	counted := map[string]int{}
+	for answer := range answers {
+		counted[answer]++
+	}
+
+	return counted
+}
+
+func compareTheAnswersToUnreadTexts(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const requests = 100
+
+	for _, p := range []*program{inGo, inRust} {
+		p.start(t)
+
+		for status, sent := range unreadTexts {
+			if got := countOfAnswers(p.notes, sent, requests, 1); got[status] != requests {
+				t.Errorf("%s answers %d requests with %v, want %s for each", p.language, requests, got, status)
+			}
+		}
+
+		p.start(t, "--rest-open-requests=1")
+
+		complete := unreadText{http.MethodPost, "/notes", ticket, "application/json", 100_000}
+		if got := countOfAnswers(p.notes, complete, requests, 20); got["201"]+got["503"] != requests || got["503"] == 0 {
+			t.Errorf("%s with one open request answers %d requests with %v, want only 201 and 503", p.language, requests, got)
+		}
+	}
+}
+
+func compareTheMemoryOfStrangers(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const mostMegabytes = 100
+
+	text := `{"links":{},"tone":"calm","text":"` + strings.Repeat("a", 1_900_000) + `"}`
+
+	for name, raw := range map[string]string{
+		"no token":      strings.Replace(request("POST", "/notes", text), login+"\r\n", "", 1),
+		"a wrong token": request("POST", "/notes", text, "Authorization: Bearer another"),
+	} {
+		for _, p := range []*program{inGo, inRust} {
+			p.start(t)
+
+			before, most, after := memoryWithUnfinishedTexts(t, p, raw, "HTTP/1.1 401 ")
+			t.Logf("%s with %s: %d MB before, %d MB with 300 unfinished texts, %d MB after them", p.language, name, before, most, after)
+
+			if most > before+mostMegabytes {
+				t.Errorf("%s reads the texts of 300 clients with %s, and uses %d MB instead of %d MB", p.language, name, most, before)
+			}
+		}
+	}
+}

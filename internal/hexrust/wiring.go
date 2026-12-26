@@ -17,6 +17,7 @@ package hexrust
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"sort"
@@ -78,7 +79,20 @@ func (p WiringPort) validate(trait string) error {
 }
 
 type WiringDriver struct {
-	Enabled bool `json:"enabled"`
+	Enabled bool         `json:"enabled"`
+	Limits  WiringLimits `json:"limits,omitzero"`
+}
+
+type WiringLimits struct {
+	OpenRequests *int64 `json:"openRequests,omitempty"`
+}
+
+func (l WiringLimits) validate(driver string) error {
+	if l.OpenRequests == nil || *l.OpenRequests >= 1 && *l.OpenRequests <= math.MaxUint32 {
+		return nil
+	}
+
+	return refusal.At(fmt.Errorf("driver %q: openRequests is %d, write a number from 1 to %d such as 256", driver, *l.OpenRequests, uint32(math.MaxUint32)), "drivers", driver, "limits", cellmanifest.OpenRequestsKey)
 }
 
 func ParseWiring(doc []byte) (Wiring, error) {
@@ -122,12 +136,15 @@ func unknownKeys(doc []byte) error {
 	for _, section := range []struct {
 		name string
 		keys []string
-	}{{"drivers", []string{"enabled"}}, {"ports", []string{"default", cellmanifest.TimeLimitKey}}} {
+	}{{"drivers", []string{"enabled", "limits"}}, {"ports", []string{"default", cellmanifest.TimeLimitKey}}} {
 		entries, _ := held[section.name].(map[string]any)
 
 		for _, name := range sortedKeys(entries) {
 			entry, _ := entries[name].(map[string]any)
-			mistakes = append(mistakes, refusal.At(unknownIn(entry, section.keys...), section.name, name))
+			limits, _ := entry["limits"].(map[string]any)
+			mistakes = append(mistakes,
+				refusal.At(unknownIn(entry, section.keys...), section.name, name),
+				refusal.At(unknownIn(limits, cellmanifest.OpenRequestsKey), section.name, name, "limits"))
 		}
 	}
 
@@ -139,7 +156,7 @@ func unknownIn(held map[string]any, known ...string) error {
 
 	for _, key := range sortedKeys(held) {
 		if !slices.Contains(known, key) {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors has the key default, an entry of ports has the keys default and timeLimit, and an entry of drivers has the key enabled", key), key))
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors has the key default, an entry of ports has the keys default and timeLimit, an entry of drivers has the keys enabled and limits, and limits has the key openRequests", key), key))
 		}
 	}
 
@@ -174,6 +191,10 @@ func (w Wiring) validate() error {
 
 	for _, trait := range sortedPortNames(w.Ports) {
 		mistakes = append(mistakes, w.Ports[trait].validate(trait))
+	}
+
+	for _, name := range sortedDriverNames(w.Drivers) {
+		mistakes = append(mistakes, w.Drivers[name].Limits.validate(name))
 	}
 
 	return errors.Join(mistakes...)

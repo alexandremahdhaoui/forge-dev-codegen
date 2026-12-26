@@ -122,6 +122,10 @@ impl Observability for ObservabilityDirectory {
     fn trace(&self, span: &Span) -> Result<(), ObservabilityError> {
         self.add_span(span).map_err(failed("trace"))
     }
+
+    fn close(&self) -> Result<(), ObservabilityError> {
+        Ok(())
+    }
 }
 
 impl ObservabilityDirectory {

@@ -6,5 +6,9 @@ ports:
 drivers:
   players:
     enabled: true
+    limits:
+      openRequests: 256
   rest:
     enabled: true
+    limits:
+      openRequests: 256

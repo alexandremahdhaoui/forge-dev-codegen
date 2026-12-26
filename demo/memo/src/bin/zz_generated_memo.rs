@@ -261,14 +261,35 @@ static PROGRAM: Program = Program {
             secret: false,
             help: "The host and port the http driver binds [env: MEMO_REST_ADDR] [default: 127.0.0.1:0]",
         },
+        Flag {
+            name: "rest-open-requests",
+            value: "INTEGER",
+            switch: false,
+            secret: false,
+            help: "Largest number of requests that the rest server works on at the same time [env: MEMO_REST_OPEN_REQUESTS] [default: 256]",
+        },
             ],
             asks: false,
         },
     ],
 };
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .max_blocking_threads(tokio::sync::Semaphore::MAX_PERMITS)
+        .build();
+
+    match runtime {
+        Ok(runtime) => runtime.block_on(run_program()),
+        Err(error) => {
+            eprintln!("memo: starting the async runtime: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+async fn run_program() {
     let called = match tool::command_line::read(&PROGRAM, std::env::args_os().skip(1).collect()) {
         Ok(called) => called,
         Err(code) => std::process::exit(code),
@@ -286,7 +307,7 @@ async fn main() {
 
 const STOP_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
-fn stop_after_a_signal() -> std::io::Result<tokio::sync::watch::Receiver<()>> {
+fn stop_after_a_signal(log_unfinished_work: impl FnOnce() + Send + 'static) -> std::io::Result<tokio::sync::watch::Receiver<()>> {
     let (stop, stopped) = tokio::sync::watch::channel(());
     let (ready, prepared) = std::sync::mpsc::channel();
 
@@ -306,6 +327,7 @@ fn stop_after_a_signal() -> std::io::Result<tokio::sync::watch::Receiver<()>> {
                 runtime.block_on(signal);
                 let _ = stop.send(());
                 std::thread::sleep(STOP_LIMIT);
+                log_unfinished_work();
                 std::process::exit(0);
             }
             Err(error) => {
@@ -341,6 +363,12 @@ fn stop_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
     Ok(async move {
         interrupt.recv().await;
     })
+}
+
+fn log_requests(running: &std::sync::Mutex<Vec<&'static str>>) {
+    for operation in running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter() {
+        eprintln!("ending {operation}: it still runs {STOP_LIMIT:?} after the stop signal");
+    }
 }
 
 fn random_number() -> u64 {
@@ -527,14 +555,16 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
             memo_store: memo_store.clone(),
         }));
 
-    let stopped = stop_after_a_signal().context("preparing the signals that stop memo")?;
+    let running: Arc<std::sync::Mutex<Vec<&'static str>>> = Arc::default();
+    let unfinished = running.clone();
+    let stopped = stop_after_a_signal(move || log_requests(&unfinished)).context("preparing the signals that stop memo")?;
     let mut servers = tokio::task::JoinSet::new();
-    let places = Arc::new(tokio::sync::Semaphore::new(256));
 
     if config.driver_rest {
         let mut rest_driver = memo::driver::rest::HttpDriver::new(
             memo::driver::rest::HttpDriverConfig {
                 addr: config.rest_addr.clone(),
+                open_requests: u32::try_from(config.rest_open_requests).ok().filter(|limit| *limit > 0).context("reading the parameter rest_open_requests: the number is not from 1 to 4294967295")?,
             },
             memo_controller.clone(),
         );
@@ -549,7 +579,7 @@ async fn run_serve(arguments: &[String]) -> anyhow::Result<i32> {
             .context("announcing the rest driver")?;
 
         rest_driver.stop_with(stopped.clone());
-        rest_driver.share_places(places.clone());
+        rest_driver.list_running_in(running.clone());
         rest_driver.trace_with(random_number);
 
         if injection.is_some() {

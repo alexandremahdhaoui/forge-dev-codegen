@@ -62,7 +62,11 @@ async fn serve_with_store() -> (String, NoteMemoryStore) {
         note_event_subscribe: feed,
         note_store: Arc::new(store.clone()),
     });
-    let mut driver = HttpDriver::new(HttpDriverConfig::default(), authentication, Arc::new(notes));
+    let config = HttpDriverConfig {
+        addr: "127.0.0.1:0".to_string(),
+        open_requests: 256,
+    };
+    let mut driver = HttpDriver::new(config, authentication, Arc::new(notes));
     driver.bind().await.unwrap();
 
     let url = format!("http://127.0.0.1:{}", driver.local_port().unwrap());
@@ -150,7 +154,7 @@ async fn a_stream_gives_every_note_of_its_author() {
     client(&url, "ticket-of-ada").write_note(write("other")).unwrap();
     client(&url, "ticket-of-bob").write_note(write("1")).unwrap();
 
-    let event = events.recv_timeout(Duration::from_secs(5)).unwrap();
+    let event = events.next_within(Duration::from_secs(5)).unwrap();
     assert_eq!((event.id.as_str(), event.tone.as_str()), ("bob-1", "calm"));
 }
 
@@ -348,7 +352,7 @@ async fn a_stream_stays_open_longer_than_the_time_limit() {
     tokio::time::sleep(TIME_LIMIT * 2).await;
     client(&url, "ticket-of-bob").write_note(write("1")).unwrap();
 
-    assert_eq!(events.recv_timeout(Duration::from_secs(5)).unwrap().id, "bob-1");
+    assert_eq!(events.next_within(Duration::from_secs(5)).unwrap().id, "bob-1");
 }
 
 #[tokio::test(flavor = "multi_thread")]
