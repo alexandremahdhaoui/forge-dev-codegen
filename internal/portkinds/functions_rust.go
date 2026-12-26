@@ -38,6 +38,7 @@ var rustTypes = map[string]rustType{
 	"commitContent":  {Spelled: "CommitContent", Declares: "CommitContent"},
 	"mode":           {Spelled: "u32"},
 	"optionalFile":   {Spelled: "Option<FileContent>", Declares: "FileContent", Optional: true},
+	"optionalFiles":  {Spelled: "Option<Vec<NamedFile>>", Declares: "NamedFile", Optional: true},
 	"optionalString": {Spelled: "Option<String>", Optional: true},
 	"programOutput":  {Spelled: "ProgramOutput", Declares: "ProgramOutput"},
 	"seconds":        {Spelled: "i64"},
@@ -68,6 +69,13 @@ pub enum CommitContent {
 `,
 	"FileContent": `#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileContent {
+    pub mode: u32,
+    pub content: Vec<u8>,
+}
+`,
+	"NamedFile": `#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedFile {
+    pub path: String,
     pub mode: u32,
     pub content: Vec<u8>,
 }

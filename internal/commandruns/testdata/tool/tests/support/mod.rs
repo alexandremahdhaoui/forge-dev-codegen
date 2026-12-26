@@ -173,6 +173,7 @@ impl Sandbox {
                 serde_json::json!({
                     "place": {"root": self.home, "name": name},
                     "checksum": format!("{mode:04o} {sum}"),
+                    "owner": "sample",
                 })
             })
             .collect();

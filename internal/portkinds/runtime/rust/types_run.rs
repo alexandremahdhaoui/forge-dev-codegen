@@ -29,6 +29,7 @@ pub struct {{ .Name }}Change {
 {{ if .Changes }}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
+    Announcement(String),
 {{- range .Changes }}
     {{ . }}({{ . }}Change),
 {{- end }}
@@ -46,6 +47,14 @@ pub struct ShownChange {
 }
 
 impl ShownChange {
+    pub fn announcement(text: impl Into<String>) -> Self {
+        Self::without_content(text, String::new())
+    }
+
+    pub fn is_announcement(&self) -> bool {
+        self.target.is_empty()
+    }
+
     pub fn without_content(action: impl Into<String>, target: impl Into<String>) -> Self {
         Self {
             action: action.into(),

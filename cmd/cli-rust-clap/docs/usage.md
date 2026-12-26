@@ -463,6 +463,9 @@ machine. A command that reads there finds no file. A command that writes there
 creates the directory, and the list opens with the line
 `create the directory /home/me/memos`.
 
+A list that removes files ends with their number, for example
+`2 files will be removed`. The line also appears with `--force` and in a preview.
+
 The text shows only the lines that differ. The list also names a change of
 the mode, a change of the line endings and a change of the last line break.
 The comparison of two files stops at one million pairs of equal lines. Above

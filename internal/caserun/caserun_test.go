@@ -138,7 +138,7 @@ func TestARunThatBreaksAPromiseFailsWithTheReason(t *testing.T) {
 		"a file beside the case":               {"echo a > ../leak", vectorcase.Case{}, "  /tmp/cases/leak appeared outside of the directory of the case"},
 		"a file in the state directory":        {"umask 077; mkdir $STATE; echo a > $STATE/copy", vectorcase.Case{}, "  stateDir/copy appeared, and the generated code never writes this file"},
 		"an open state directory":              {"mkdir $STATE", vectorcase.Case{}, "  the mode of stateDir is 755, the case expects 700"},
-		"a record that names a file of nobody": {`umask 077; mkdir $STATE; echo '{"version":1,"files":[{"place":{"root":"'$NOTES'","name":"a"},"checksum":"0600 0"}]}' > $STATE/written.json`, vectorcase.Case{}, "  stateDir/written.json does not agree with {noteDir}/a on the disk"},
+		"a record that names a file of nobody": {`umask 077; mkdir $STATE; echo '{"version":1,"files":[{"place":{"root":"'$NOTES'","name":"a"},"checksum":"0600 0","owner":""}]}' > $STATE/written.json`, vectorcase.Case{}, "  stateDir/written.json does not agree with {noteDir}/a on the disk"},
 		"a record that is damaged":             {`umask 077; mkdir $STATE; echo '{' > $STATE/written.json`, vectorcase.Case{}, "  reading stateDir/written.json: the record is damaged"},
 		"a record of another version":          {`umask 077; mkdir $STATE; echo '{"version":2,"files":[]}' > $STATE/written.json`, vectorcase.Case{}, "  reading stateDir/written.json: the record has the version 2, and the runner reads the version 1"},
 		"a process that stays":                 {"sleep 30 > /dev/null 2>&1 &", vectorcase.Case{}, "  the run left a process behind: sleep 30"},
