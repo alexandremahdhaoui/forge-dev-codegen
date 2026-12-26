@@ -1,0 +1,606 @@
+{{ .Header }}
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError, RwLock};
+use std::time::{Duration, Instant};
+
+use opentelemetry::metrics::{Histogram, Meter, MeterProvider, UpDownCounter};
+use opentelemetry::trace::{SpanContext, SpanKind, Status, TraceState};
+use opentelemetry::{InstrumentationScope, KeyValue, SpanId, TraceFlags, TraceId};
+use opentelemetry_proto::tonic::collector::metrics::v1::{
+    ExportMetricsServiceRequest, ExportMetricsServiceResponse,
+};
+use opentelemetry_proto::tonic::collector::trace::v1::{
+    ExportTraceServiceRequest, ExportTraceServiceResponse,
+};
+use opentelemetry_proto::transform::trace::tonic::group_spans_by_resource_and_scope;
+use opentelemetry_sdk::error::OTelSdkResult;
+use opentelemetry_sdk::metrics::data::{AggregatedMetrics, Metric, MetricData, ResourceMetrics};
+use opentelemetry_sdk::metrics::exporter::PushMetricExporter;
+use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider, Temporality};
+use opentelemetry_sdk::trace::{
+    BatchConfigBuilder, BatchSpanProcessor, SpanData, SpanEvents, SpanExporter, SpanLinks,
+    SpanProcessor,
+};
+use opentelemetry_sdk::Resource;
+use prost::Message;
+
+use crate::port::observability::{Observability, ObservabilityError};
+use crate::types::observability::{AttributeValue, Attributes, Instrument, Measurement, Span};
+
+const PAUSE_BETWEEN_METRICS: Duration = Duration::from_secs(60);
+const PAUSE_BETWEEN_SPANS: Duration = Duration::from_secs(5);
+const SPANS_OF_ONE_CALL: usize = 512;
+const SPANS_THAT_MAY_WAIT: usize = 2048;
+const LONGEST_STOP_OF_THE_METRICS: Duration = Duration::from_secs(5);
+const BUCKETS_OF_SECONDS: [f64; 14] = [
+    0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0,
+];
+
+#[derive(Debug, thiserror::Error)]
+pub enum ObservabilityCollectorError {
+    #[error("the url of the collector is not valid, write a url such as http://collector:4318 without a user, a password and a query")]
+    Url,
+    #[error("the time limit of the collector is not above 0")]
+    TimeLimit,
+    #[error("preparing the calls to the collector")]
+    Client(#[from] reqwest::Error),
+    #[error("preparing the calls to the collector: the thread stopped")]
+    Thread,
+    #[error("the {kind} id {id:?} of the span {span:?} is not valid")]
+    Id {
+        kind: &'static str,
+        id: String,
+        span: String,
+    },
+}
+
+pub struct ObservabilityCollectorConfig {
+    pub url: String,
+    pub service: String,
+    pub version: String,
+    pub time_limit: Duration,
+}
+
+pub struct ObservabilityCollector {
+    scope: InstrumentationScope,
+    time_limit: Duration,
+    provider: SdkMeterProvider,
+    meter: Meter,
+    recorders: Mutex<BTreeMap<&'static str, Recorder>>,
+    metrics: Arc<MetricsToCollector>,
+    spans: Arc<SpansToCollector>,
+    processor: BatchSpanProcessor,
+    is_stopped: RwLock<bool>,
+    late: AtomicUsize,
+}
+
+#[derive(Clone)]
+enum Recorder {
+    Histogram(Histogram<f64>),
+    UpDownCounter(UpDownCounter<f64>),
+}
+
+#[derive(Debug)]
+struct Calls {
+    client: reqwest::blocking::Client,
+    url: String,
+    time_limit: Duration,
+}
+
+#[derive(Debug)]
+struct MetricsToCollector {
+    calls: Calls,
+    stops: AtomicBool,
+    loss_is_reported: AtomicBool,
+}
+
+#[derive(Debug)]
+struct SpansToCollector {
+    calls: Calls,
+    program: Resource,
+    waiting: AtomicIsize,
+    refused: AtomicUsize,
+    reports: Mutex<()>,
+}
+
+struct MetricExporter(Arc<MetricsToCollector>);
+
+#[derive(Debug)]
+struct TraceExporter(Arc<SpansToCollector>);
+
+impl ObservabilityCollector {
+    pub fn new(config: ObservabilityCollectorConfig) -> Result<Self, ObservabilityCollectorError> {
+        let base = reqwest::Url::parse(&config.url)
+            .ok()
+            .filter(is_plain)
+            .ok_or(ObservabilityCollectorError::Url)?;
+
+        if config.time_limit.is_zero() {
+            return Err(ObservabilityCollectorError::TimeLimit);
+        }
+
+        let client = client_with(config.time_limit)?;
+        let calls = |path: &str| Calls {
+            client: client.clone(),
+            url: format!("{}{path}", base.as_str().trim_end_matches('/')),
+            time_limit: config.time_limit,
+        };
+        let program = Resource::builder_empty()
+            .with_attributes([
+                KeyValue::new("service.name", config.service.clone()),
+                KeyValue::new("service.version", config.version),
+            ])
+            .build();
+        let metrics = Arc::new(MetricsToCollector {
+            calls: calls("/v1/metrics"),
+            stops: AtomicBool::new(false),
+            loss_is_reported: AtomicBool::new(false),
+        });
+        let spans = Arc::new(SpansToCollector {
+            calls: calls("/v1/traces"),
+            program: program.clone(),
+            waiting: AtomicIsize::new(0),
+            refused: AtomicUsize::new(0),
+            reports: Mutex::new(()),
+        });
+        let scope = InstrumentationScope::builder(config.service).build();
+        let provider = SdkMeterProvider::builder()
+            .with_resource(program)
+            .with_reader(
+                PeriodicReader::builder(MetricExporter(Arc::clone(&metrics)))
+                    .with_interval(PAUSE_BETWEEN_METRICS)
+                    .build(),
+            )
+            .build();
+
+        Ok(Self {
+            meter: provider.meter_with_scope(scope.clone()),
+            processor: BatchSpanProcessor::new(
+                TraceExporter(Arc::clone(&spans)),
+                BatchConfigBuilder::default()
+                    .with_scheduled_delay(PAUSE_BETWEEN_SPANS)
+                    .with_max_export_batch_size(SPANS_OF_ONE_CALL)
+                    .with_max_queue_size(SPANS_THAT_MAY_WAIT)
+                    .build(),
+            ),
+            scope,
+            time_limit: config.time_limit,
+            provider,
+            recorders: Mutex::new(BTreeMap::new()),
+            metrics,
+            spans,
+            is_stopped: RwLock::new(false),
+            late: AtomicUsize::new(0),
+        })
+    }
+
+    fn recorder_of(&self, measurement: &Measurement) -> Recorder {
+        self.recorders
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(measurement.name)
+            .or_insert_with(|| Recorder::new(&self.meter, measurement))
+            .clone()
+    }
+
+    fn begin_stop(&self) -> bool {
+        let mut is_stopped = self
+            .is_stopped
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+
+        !std::mem::replace(&mut *is_stopped, true)
+    }
+
+    fn report_late(&self, lost: &str) {
+        let count = self.late.fetch_add(1, Ordering::AcqRel) + 1;
+
+        eprintln!(
+            "losing {lost}, because it came after the stop of the program began. Lost for this reason so far: {count}"
+        );
+    }
+
+    fn metrics_stop_within(&self, longest: Duration) -> bool {
+        let provider = self.provider.clone();
+        let (stopped, wait) = mpsc::channel();
+        let stop = std::thread::Builder::new().spawn(move || stopped.send(provider.shutdown()));
+
+        stop.is_ok() && matches!(wait.recv_timeout(longest), Ok(Ok(())))
+    }
+
+    fn data_of(&self, span: &Span) -> Result<SpanData, ObservabilityCollectorError> {
+        let trace_id = id_of("trace", &span.trace_id, span, TraceId::from_hex)?;
+        let parent = span.parent_span_id.as_deref().filter(|id| !id.is_empty());
+
+        Ok(SpanData {
+            span_context: SpanContext::new(
+                trace_id,
+                id_of("span", &span.span_id, span, SpanId::from_hex)?,
+                TraceFlags::SAMPLED,
+                false,
+                TraceState::default(),
+            ),
+            parent_span_id: match parent {
+                Some(id) => id_of("parent span", id, span, SpanId::from_hex)?,
+                None => SpanId::INVALID,
+            },
+            parent_span_is_remote: parent.is_some(),
+            span_kind: SpanKind::Server,
+            name: span.name.clone().into(),
+            start_time: span.started_at,
+            end_time: span.started_at + span.duration,
+            attributes: key_values_of(&span.attributes),
+            dropped_attributes_count: 0,
+            events: SpanEvents::default(),
+            links: SpanLinks::default(),
+            status: if span.attributes.contains_key("error.type") {
+                Status::error("")
+            } else {
+                Status::Unset
+            },
+            instrumentation_scope: self.scope.clone(),
+        })
+    }
+}
+
+impl Observability for ObservabilityCollector {
+    fn measure(&self, measurement: &Measurement) -> Result<(), ObservabilityError> {
+        if !measurement.value.is_finite() {
+            return Err(ObservabilityError::Value {
+                name: measurement.name,
+            });
+        }
+
+        let is_stopped = self
+            .is_stopped
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+
+        if *is_stopped {
+            self.report_late(&format!("a value of the metric {:?}", measurement.name));
+
+            return Ok(());
+        }
+
+        let attributes = key_values_of(&measurement.attributes);
+
+        match self.recorder_of(measurement) {
+            Recorder::Histogram(histogram) => histogram.record(measurement.value, &attributes),
+            Recorder::UpDownCounter(counter) => counter.add(measurement.value, &attributes),
+        }
+
+        Ok(())
+    }
+
+    fn trace(&self, span: &Span) -> Result<(), ObservabilityError> {
+        let data = self
+            .data_of(span)
+            .map_err(|source| ObservabilityError::Call {
+                function: "trace",
+                source: Box::new(source),
+            })?;
+
+        let is_stopped = self
+            .is_stopped
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+
+        if *is_stopped {
+            self.report_late(&format!("the span {:?}", span.name));
+
+            return Ok(());
+        }
+
+        if self.spans.waiting.fetch_add(1, Ordering::AcqRel) >= SPANS_THAT_MAY_WAIT as isize {
+            self.spans.waiting.fetch_sub(1, Ordering::AcqRel);
+            self.spans.refused.fetch_add(1, Ordering::AcqRel);
+
+            return Ok(());
+        }
+
+        self.processor.on_end(data);
+
+        Ok(())
+    }
+
+    fn close(&self) -> Result<(), ObservabilityError> {
+        if !self.begin_stop() {
+            return Ok(());
+        }
+
+        let started = Instant::now();
+        self.metrics.stops.store(true, Ordering::Release);
+
+        if !self.metrics_stop_within(self.time_limit.min(LONGEST_STOP_OF_THE_METRICS)) {
+            let cause = if self.time_limit > LONGEST_STOP_OF_THE_METRICS {
+                format!(
+                    "a program that stops waits at most {LONGEST_STOP_OF_THE_METRICS:?} for its last metrics"
+                )
+            } else {
+                no_answer(self.time_limit)
+            };
+            self.metrics.report_loss(&cause);
+        }
+
+        let rest = self.time_limit.saturating_sub(started.elapsed());
+        let _ = self.processor.shutdown_with_timeout(rest);
+        self.spans.report_waiting();
+
+        Ok(())
+    }
+}
+
+impl Recorder {
+    fn new(meter: &Meter, measurement: &Measurement) -> Self {
+        if measurement.instrument == Instrument::UpDownCounter {
+            return Self::UpDownCounter(
+                meter
+                    .f64_up_down_counter(measurement.name)
+                    .with_unit(measurement.unit)
+                    .build(),
+            );
+        }
+
+        let histogram = meter
+            .f64_histogram(measurement.name)
+            .with_unit(measurement.unit);
+
+        Self::Histogram(if measurement.unit == "s" {
+            histogram
+                .with_boundaries(BUCKETS_OF_SECONDS.to_vec())
+                .build()
+        } else {
+            histogram.build()
+        })
+    }
+}
+
+impl PushMetricExporter for MetricExporter {
+    async fn export(&self, all: &ResourceMetrics) -> OTelSdkResult {
+        for metric in all.scope_metrics().flat_map(|scope| scope.metrics()) {
+            if has_too_many_attributes(metric) {
+                eprintln!(
+                    "losing attributes of the metric {:?}, because it has too many different attributes",
+                    metric.name()
+                );
+            }
+        }
+
+        let is_last = self.0.stops.load(Ordering::Acquire);
+        let sent = self
+            .0
+            .calls
+            .send(&ExportMetricsServiceRequest::from(all))
+            .and_then(|answer: ExportMetricsServiceResponse| {
+                let part = answer.partial_success.unwrap_or_default();
+
+                complete(
+                    part.rejected_data_points,
+                    "metric data points",
+                    &part.error_message,
+                )
+            });
+
+        match sent {
+            Err(cause) if is_last => self.0.report_loss(&cause),
+            Err(cause) if !self.0.stops.load(Ordering::Acquire) => eprintln!(
+                "sending the metrics to {:?}: {cause:?}. The next call sends their sums again",
+                self.0.calls.url
+            ),
+            _ => {}
+        }
+
+        Ok(())
+    }
+
+    fn force_flush(&self) -> OTelSdkResult {
+        Ok(())
+    }
+
+    fn shutdown_with_timeout(&self, _: Duration) -> OTelSdkResult {
+        Ok(())
+    }
+
+    fn temporality(&self) -> Temporality {
+        Temporality::Cumulative
+    }
+}
+
+impl MetricsToCollector {
+    fn report_loss(&self, cause: &str) {
+        if self.loss_is_reported.swap(true, Ordering::AcqRel) {
+            return;
+        }
+
+        eprintln!(
+            "losing the last metrics, because the program stops and sending them to {:?} failed: {cause:?}",
+            self.calls.url
+        );
+    }
+}
+
+impl SpanExporter for TraceExporter {
+    async fn export(&self, batch: Vec<SpanData>) -> OTelSdkResult {
+        let count = batch.len();
+        let request = ExportTraceServiceRequest {
+            resource_spans: group_spans_by_resource_and_scope(batch, &(&self.0.program).into()),
+        };
+        let sent = self
+            .0
+            .calls
+            .send(&request)
+            .and_then(|answer: ExportTraceServiceResponse| {
+                let part = answer.partial_success.unwrap_or_default();
+
+                complete(part.rejected_spans, "spans", &part.error_message)
+            });
+
+        let _one_report = self.0.one_report();
+        let waiting = self.0.waiting.fetch_sub(count as isize, Ordering::AcqRel);
+        let was_reported = waiting < count as isize;
+        self.0.report_refused();
+
+        if let Some(cause) = sent.err().filter(|_| !was_reported) {
+            eprintln!(
+                "losing spans, because sending {count} spans to {:?} failed: {cause:?}",
+                self.0.calls.url
+            );
+        }
+
+        Ok(())
+    }
+}
+
+impl SpansToCollector {
+    fn one_report(&self) -> MutexGuard<'_, ()> {
+        self.reports.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn report_waiting(&self) {
+        let _one_report = self.one_report();
+        self.report_refused();
+
+        let lost = self.waiting.swap(0, Ordering::AcqRel);
+        if lost > 0 {
+            eprintln!(
+                "losing {lost} spans, because the program stops before {:?} took them: {:?}",
+                self.calls.url,
+                no_answer(self.calls.time_limit)
+            );
+        }
+    }
+
+    fn report_refused(&self) {
+        let refused = self.refused.swap(0, Ordering::AcqRel);
+
+        if refused > 0 {
+            eprintln!(
+                "losing {refused} spans, because {SPANS_THAT_MAY_WAIT} spans already waited for {:?}",
+                self.calls.url
+            );
+        }
+    }
+}
+
+impl Calls {
+    fn send<A: Message + Default>(&self, request: &impl Message) -> Result<A, String> {
+        let answer = self
+            .client
+            .post(&self.url)
+            .header("Content-Type", "application/x-protobuf")
+            .body(request.encode_to_vec())
+            .send()
+            .map_err(|error| self.cause_of(&error))?;
+        let status = answer.status();
+
+        if !status.is_success() {
+            return Err(format!(
+                "the collector answered with the status {}",
+                status.as_u16()
+            ));
+        }
+
+        let body = answer.bytes().map_err(|error| self.cause_of(&error))?;
+
+        A::decode(body).map_err(|error| error.to_string())
+    }
+
+    fn cause_of(&self, error: &reqwest::Error) -> String {
+        if error.is_timeout() {
+            return no_answer(self.time_limit);
+        }
+
+        let mut deepest: &dyn std::error::Error = error;
+        while let Some(source) = deepest.source() {
+            deepest = source;
+        }
+
+        deepest.to_string()
+    }
+}
+
+fn complete(rejected: i64, kind: &str, message: &str) -> Result<(), String> {
+    if rejected == 0 && message.is_empty() {
+        return Ok(());
+    }
+
+    let message = if message.is_empty() {
+        "empty message"
+    } else {
+        message
+    };
+
+    Err(format!(
+        "OTLP partial success: {message} ({rejected} {kind} rejected)"
+    ))
+}
+
+fn no_answer(time_limit: Duration) -> String {
+    format!("no answer came within the timeLimit of {time_limit:?}")
+}
+
+fn is_plain(url: &reqwest::Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+}
+
+fn client_with(
+    time_limit: Duration,
+) -> Result<reqwest::blocking::Client, ObservabilityCollectorError> {
+    let client = std::thread::spawn(move || {
+        reqwest::blocking::Client::builder()
+            .timeout(time_limit)
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
+            .build()
+    })
+    .join()
+    .map_err(|_| ObservabilityCollectorError::Thread)??;
+
+    Ok(client)
+}
+
+fn id_of<I: PartialEq + ToString, E>(
+    kind: &'static str,
+    id: &str,
+    span: &Span,
+    parse: impl FnOnce(&str) -> Result<I, E>,
+) -> Result<I, ObservabilityCollectorError> {
+    parse(id)
+        .ok()
+        .filter(|parsed| parsed.to_string() == id && id.contains(|digit| digit != '0'))
+        .ok_or_else(|| ObservabilityCollectorError::Id {
+            kind,
+            id: id.to_string(),
+            span: span.name.clone(),
+        })
+}
+
+fn has_too_many_attributes(metric: &Metric) -> bool {
+    let is_lost = |attribute: &KeyValue| attribute.key.as_str() == "otel.metric.overflow";
+
+    match metric.data() {
+        AggregatedMetrics::F64(MetricData::Histogram(values)) => values
+            .data_points()
+            .any(|point| point.attributes().any(is_lost)),
+        AggregatedMetrics::F64(MetricData::Sum(values)) => values
+            .data_points()
+            .any(|point| point.attributes().any(is_lost)),
+        _ => false,
+    }
+}
+
+fn key_values_of(attributes: &Attributes) -> Vec<KeyValue> {
+    attributes
+        .iter()
+        .map(|(name, value)| match value {
+            AttributeValue::Integer(value) => KeyValue::new(*name, *value),
+            AttributeValue::Text(value) => KeyValue::new(*name, value.clone()),
+        })
+        .collect()
+}

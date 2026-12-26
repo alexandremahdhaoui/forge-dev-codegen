@@ -19,6 +19,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge/pkg/documentcontroller"
@@ -32,6 +35,8 @@ type mistake struct {
 }
 
 type cellOfTheCases struct{ SrcDir string }
+
+var lineOfMessage = regexp.MustCompile(`\bline ([1-9]\d{0,8})\b`)
 
 func NewHandlers() Handlers { return Handlers{Lint: lint} }
 
@@ -82,16 +87,22 @@ func lint(ctx context.Context, input LintInput, spec *Spec) (*LintOutput, error)
 	output := &LintOutput{Findings: []Finding{}}
 
 	for _, m := range mistakes {
-		file, content := cases, text
+		file, content, name := cases, text, spec.Cases
 
 		if m.Document != refusal.Wiring {
-			file = filepath.Join(directory, m.Document)
+			file, name = filepath.Join(directory, m.Document), filepath.Base(m.Document)
 			if content, err = os.ReadFile(file); err != nil {
 				return nil, fmt.Errorf("reading the file of a mistake: %w", err)
 			}
 		}
 
 		found := documentcontroller.FindingAt(file, string(content), documenttypes.RuleRefused, m.Message, m.Path...)
+		isAboutThisFile := len(m.Path) == 0 && strings.HasPrefix(m.Message, "reading "+name+": ")
+		if line := lineOfMessage.FindStringSubmatch(m.Message); isAboutThisFile && line != nil {
+			found.Line, _ = strconv.Atoi(line[1])
+			found.Column, found.EndColumn = 1, 1
+		}
+
 		output.Findings = append(output.Findings, Finding{
 			Path: found.Path, Line: found.Line, Column: found.Column, EndColumn: found.EndColumn, Rule: string(found.Rule), Message: found.Message,
 		})

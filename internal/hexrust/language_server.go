@@ -102,7 +102,7 @@ func planLanguageServers(p *plan, w *writer, wiring Wiring, imports map[string]b
 
 			for _, controller := range c.Controllers {
 				if settings := controller.Settings; settings != nil {
-					settings.ReadsDocumentsOnce = c.Lints && len(w.functions.Command(settings.Name).Schemas) > 0
+					settings.AnswersOnce = c.Lints && w.functions.Command(settings.Name).TakesRequests
 				}
 			}
 

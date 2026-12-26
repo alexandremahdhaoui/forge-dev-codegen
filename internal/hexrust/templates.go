@@ -272,7 +272,7 @@ fn directory(parameter: &str, path: &str) -> anyhow::Result<std::path::PathBuf> 
     let {{ .Var }}: Arc<dyn {{ .Trait }} + Send + Sync> =
         Arc::new({{ .Impl }}::{{ if .IsPreview }}preview{{ else }}new{{ end }}({{ .PortsType }} {
 {{- with .Settings }}{{ if .Reads }}
-            reads: Arc::new({{ .Name }}ReadsSystem::new({{ .Var }}{{ if .Kept }}.clone(){{ end }}){{ if .ReadsDocumentsOnce }}.that_reads_documents_once(){{ end }}),
+            reads: Arc::new({{ .Name }}ReadsSystem::new({{ .Var }}{{ if .Kept }}.clone(){{ end }}){{ if .AnswersOnce }}.that_answers_each_request_once(){{ end }}),
 {{- end }}{{ end }}
 {{- range .PortVars }}
             {{ . }}: {{ . }}.clone(),
