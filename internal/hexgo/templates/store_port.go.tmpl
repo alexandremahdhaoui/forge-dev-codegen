@@ -5,6 +5,9 @@ package storeadapter
 import (
 	"context"
 	"errors"
+{{- if .HidesOrder }}
+	"fmt"
+{{- end }}
 
 	{{ quote .Types }}
 )
@@ -30,7 +33,11 @@ type {{ .Cursor }} struct {
 	Order string
 	Key   string
 }
-
+{{ if .HidesOrder }}
+func (c {{ .Cursor }}) Format(state fmt.State, _ rune) {
+	_, _ = fmt.Fprintf(state, "{{ .Cursor }}{Order:hidden Key:%v}", c.Key)
+}
+{{ end }}
 func {{ .Cursor }}Of(row {{ .Row }}) {{ .Cursor }} {
 	return {{ .Cursor }}{Order: row.{{ .OrderField }}, Key: row.{{ .KeyField }}}
 }

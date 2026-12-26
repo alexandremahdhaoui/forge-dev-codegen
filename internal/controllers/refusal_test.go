@@ -121,6 +121,7 @@ func TestAMistakeIsRefusedByName(t *testing.T) {
 		"a feed with an unknown key":            {chats + "/publishes/order", "id", `store "ChatStore": publishes: unknown key "order", the keys are adapters, event, key`},
 		"an event with a secret as its key":     {passes + "/publishes", "event: ChatEvent\nkey: code\nadapters:\n  - memory", `store "PassStore": publishes: its key names "code", which is a secret`},
 		"an event that holds a secret":          {passes + "/publishes", "event: Pass\nkey: id\nadapters:\n  - memory", `store "PassStore": publishes: the event Pass has the field "code", which is a secret of Pass`},
+		"an event without the mark of its row":  {"types/Chat/topic", "type:\n  optional: string\npersonalData: true", `publishes: the event ChatEvent has the field "topic", which is personal data in the row Chat, add personalData: true to the field of the event`},
 		"an event of two stores":                {passes + "/publishes", "event: ChatEvent\nkey: id\nadapters:\n  - memory", `store "PassStore": publishes: the store ChatStore already publishes ChatEvent, one event has one source`},
 		"a store that nobody uses":              {"controllers/Friend/ports/2", "", `store "PassStore": no controller lists it below ports`},
 		"an event that nobody uses":             {"controllers/Friend/ports/1", "", `store "ChatStore": it publishes ChatEvent and no controller lists the port ChatEventSubscribe`},

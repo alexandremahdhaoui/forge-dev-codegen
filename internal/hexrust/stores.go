@@ -91,6 +91,7 @@ type storeView struct {
 	Order              string
 	OrderIdent         string
 	ShownOrder         string
+	HidesOrder         bool
 	OrderBySQL         string
 	Cursor             string
 	Stamped            bool
@@ -190,6 +191,7 @@ func (v *storeView) addOrder(row controllers.Type, store controllers.Store) {
 	v.ShownOrder = "v." + order.Ident + ".clone()"
 
 	if order.PersonalData {
+		v.HidesOrder = true
 		v.ShownOrder = `"hidden".to_string()`
 	}
 

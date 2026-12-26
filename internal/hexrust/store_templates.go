@@ -176,11 +176,22 @@ impl {{ .Store.Name }}Column {
     }
 }
 {{ end }}
-{{ if .Store.Cursor }}#[derive(Debug, Clone, PartialEq, Eq)]
+{{ if .Store.Cursor }}#[derive({{ if not .Store.HidesOrder }}Debug, {{ end }}Clone, PartialEq, Eq)]
 pub struct {{ .Store.Cursor }} {
     pub order: String,
     pub key: String,
 }
+{{- if .Store.HidesOrder }}
+
+impl std::fmt::Debug for {{ .Store.Cursor }} {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("{{ .Store.Cursor }}")
+            .field("order", &format_args!("hidden"))
+            .field("key", &self.key)
+            .finish()
+    }
+}
+{{- end }}
 
 impl From<&{{ .Store.Row }}> for {{ .Store.Cursor }} {
     fn from(row: &{{ .Store.Row }}) -> Self {

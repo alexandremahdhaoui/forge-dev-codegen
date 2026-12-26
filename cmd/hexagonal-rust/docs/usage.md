@@ -462,9 +462,13 @@ types:
 | the table `audit` | the row without the field. A list or a map of a type with personal data is missing completely |
 
 The store itself still keeps the value, and a controller, a client and a subscriber
-of an event still read the value. The controller fills the message of an entry
-below `errors`, so a message such as `no guest has the email "{email}"` shows the
-value.
+of an event still read the value. The table `audit` keeps the old rows that a
+program wrote before the field had the mark, so delete these rows yourself.
+
+Never put personal data into the `message` of an entry below `errors`. A UDP server
+prints the message to stderr, and a program that calls the server can write the
+message into its own log. A message such as `no guest has the email "{email}"`
+shows the value there.
 
 The generator refuses a store whose `key` is personal data, because an audit event
 holds the key as plain text. Use a UUID as the key, and add a lookup by the field.

@@ -2,7 +2,7 @@
 
 use stores::adapter::visitor_memory::{VisitorMemoryStore, VisitorMemoryStoreConfig};
 use stores::adapter::visitor_sqlite::{VisitorSqliteStore, VisitorSqliteStoreConfig};
-use stores::port::visitor_store::VisitorStore;
+use stores::port::visitor_store::{VisitorCursor, VisitorStore};
 use stores::types::address::Address;
 use stores::types::visitor::Visitor;
 
@@ -107,6 +107,14 @@ fn the_printed_form_of_a_row_hides_its_personal_data() {
     assert_eq!(
         printed,
         r#"Visitor { address: Address { city: "Lyon", street: hidden }, arrived_at: hidden, earlier_addresses: [Address { city: "Lyon", street: hidden }], email: hidden, id: "visitor-1", nights: 3 }"#
+    );
+}
+
+#[test]
+fn the_printed_form_of_a_cursor_hides_the_order_value() {
+    assert_eq!(
+        format!("{:?}", VisitorCursor::from(&visitor("visitor-1"))),
+        r#"VisitorCursor { order: hidden, key: "visitor-1" }"#
     );
 }
 

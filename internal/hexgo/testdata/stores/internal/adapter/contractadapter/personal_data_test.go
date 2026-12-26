@@ -98,6 +98,7 @@ func TestThePrintedFormOfARowHidesItsPersonalData(t *testing.T) {
 
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
 		same(t, fmt.Sprintf(verb, visitor("visitor-1")), want)
+		same(t, fmt.Sprintf(verb, storeadapter.VisitorCursorOf(visitor("visitor-1"))), "VisitorCursor{Order:hidden Key:visitor-1}")
 	}
 }
 

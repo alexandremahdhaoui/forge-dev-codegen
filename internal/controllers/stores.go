@@ -345,6 +345,8 @@ func checkEvent(event, row Type) error {
 			return fmt.Errorf("the event %s has the field %q, and the row %s has none, a saved row fills the event field by field", event.Name, f.Name, row.Name)
 		case held.Secret:
 			return fmt.Errorf("the event %s has the field %q, which is a secret of %s, and every subscriber would read it", event.Name, f.Name, row.Name)
+		case held.PersonalData && !f.PersonalData:
+			return fmt.Errorf("the event %s has the field %q, which is personal data in the row %s, add personalData: true to the field of the event", event.Name, f.Name, row.Name)
 		case held.Shape.String() != f.Shape.String():
 			return fmt.Errorf("the field %q is %s in the event %s and %s in the row %s", f.Name, f.Shape, event.Name, held.Shape, row.Name)
 		}
