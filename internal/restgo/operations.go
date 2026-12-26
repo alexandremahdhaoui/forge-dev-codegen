@@ -128,6 +128,7 @@ type writer struct {
 	bodies     map[string]bodyView
 	readers    map[string]readerView
 	writers    map[string]writerView
+	mistakes   []error
 
 	writesValues bool
 }
@@ -179,14 +180,12 @@ func valuesOf[T any](byName map[string]T) []T {
 }
 
 func (w *writer) addOperations(bound map[string]wire.BoundCall) error {
-	mistakes := []error{}
-
 	for _, op := range w.spec.Operations {
 		call := bound[op.ID]
 
 		view, err := w.operation(op, call)
 		if err != nil {
-			mistakes = append(mistakes, wire.InLayout(fmt.Errorf("operation %s calls %s.%s: %w", op.ID, call.Controller.Name, call.Method.Name, err), "calls", op.ID))
+			w.mistakes = append(w.mistakes, wire.InLayout(fmt.Errorf("operation %s calls %s.%s: %w", op.ID, call.Controller.Name, call.Method.Name, err), "calls", op.ID))
 		}
 
 		w.operations = append(w.operations, view)
@@ -194,8 +193,10 @@ func (w *writer) addOperations(bound map[string]wire.BoundCall) error {
 
 	slices.SortStableFunc(w.operations, func(a, b operationView) int { return morePrecise(a.Path, b.Path) })
 
-	return errors.Join(mistakes...)
+	return errors.Join(w.mistakes...)
 }
+
+func (w *writer) isRefused() bool { return len(w.mistakes) > 0 }
 
 func morePrecise(a, b string) int {
 	partsOfA, partsOfB := strings.Split(a, "/"), strings.Split(b, "/")
@@ -251,7 +252,7 @@ func (w *writer) readInput(v *operationView, op restapi.Operation, call wire.Bou
 		return err
 	}
 
-	if _, err := w.converter.Argument(sources, call, func(string) string { return "" }); err != nil || call.Method.Input == "" {
+	if _, err := w.converter.Argument(sources, call, func(string) string { return "" }); err != nil || w.isRefused() || call.Method.Input == "" {
 		return err
 	}
 
@@ -339,7 +340,7 @@ func (w *writer) writeAnswer(v *operationView, op restapi.Operation, call wire.B
 		shape = *call.Method.Answer
 	}
 
-	if _, err := w.converter.Answer("answer", shape, call.Reply, op.Response, func(string) string { return "" }); err != nil {
+	if _, err := w.converter.Answer("answer", shape, call.Reply, op.Response, func(string) string { return "" }); err != nil || w.isRefused() {
 		return err
 	}
 
