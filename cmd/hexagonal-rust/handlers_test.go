@@ -205,7 +205,7 @@ func TestAMistakeInTheSchemaOfAPortStandsOnItsLineOfTheOpenAPIDocument(t *testin
 		},
 		"a word without a check in a schema that no port reaches": {
 			"openapi: 3.0.3\ncomponents:\n  schemas:\n    Menu:\n      type: object\n      properties:\n        name:\n          type: string\n    Week:\n      uniqueItems: true\n",
-			[]string{`openapi:9: the document that openapi.specPath names: line 10, column 7: no reader checks the word "uniqueItems", remove uniqueItems`},
+			[]string{`openapi:9: the document that openapi.specPath names: line 10, column 7: unsupported keyword "uniqueItems"`},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
