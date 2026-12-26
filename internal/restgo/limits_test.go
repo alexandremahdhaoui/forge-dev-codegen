@@ -98,6 +98,42 @@ func readSlowly(t *testing.T, p *program) func() {
 	return func() { _ = reader.Close() }
 }
 
+func checkTheLineOfMissingHeaders(t *testing.T, inGo *program) {
+	t.Helper()
+
+	const (
+		line    = "ending a connection: the headers of a request did not arrive within 30s\n"
+		started = "GET /notes HTTP/1.1\r\nHost: a\r\n"
+	)
+
+	inGo.start(t)
+
+	silent, first, second := dial(t, inGo.notes), dial(t, inGo.notes), dial(t, inGo.notes)
+	answered := strings.Replace(request("GET", "/other", ""), "Connection: close\r\n", "", 1)
+
+	for client, sent := range map[*net.TCPConn]string{silent: "", first: started, second: answered + started} {
+		defer func() { _ = client.Close() }()
+
+		if err := client.SetDeadline(time.Now().Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := io.WriteString(client, sent); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, client := range []*net.TCPConn{silent, first, second} {
+		if _, err := io.Copy(io.Discard, client); err != nil {
+			t.Errorf("a client without headers gets the error %v", err)
+		}
+	}
+
+	if printed := string(must(os.ReadFile(inGo.stderr))); printed != strings.Repeat(line, 3) {
+		t.Errorf("three clients without headers print\n%s\nwant three times\n%s", printed, line)
+	}
+}
+
 func linesOfAStop(t *testing.T, p *program) string {
 	t.Helper()
 
