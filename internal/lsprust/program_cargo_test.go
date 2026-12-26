@@ -54,10 +54,10 @@ type editor struct {
 	errors   strings.Builder
 }
 
-func openEditor(t *testing.T, program, root string) *editor {
+func openEditor(t *testing.T, program, root string, arguments ...string) *editor {
 	t.Helper()
 
-	e := &editor{t: t, root: "file://" + root, server: exec.Command(program, "lsp", "--menu-dir", root), messages: make(chan message)}
+	e := &editor{t: t, root: "file://" + root, server: exec.Command(program, append([]string{"lsp"}, arguments...)...), messages: make(chan message)}
 	e.server.Env = []string{"HOME=" + root}
 	e.server.Stderr = &e.errors
 
@@ -284,7 +284,7 @@ func TestEachEventOfTheEditorReachesItsController(t *testing.T) {
 		t.Errorf("an unread file is an error and the rest is linted, got %q and the exit code %d", out, code)
 	}
 
-	e := openEditor(t, program, root)
+	e := openEditor(t, program, root, "--menu-dir", root)
 	e.opens("menu.yaml", "dishes:\n  soup:\n    minutes: many\n  caviar: {}\n  lobster: {}\n",
 		"the value many is no integer, write a number without quotes, such as 1", "caviar has no price", "info: the price of lobster changes every day")
 	e.opens("weeks/one.yaml", "monday: soup\ncook: Bob\n", `the guest "Bob" is unknown, the guests are Ada`)

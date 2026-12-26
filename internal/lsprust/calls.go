@@ -230,7 +230,7 @@ func callOf(e event, name string, program controllers.Spec, converter *wire.Conv
 
 	fault := func(string) string { return `|cause| format!("reading the answer of ` + name + `: {cause}")` }
 
-	argument, err := converter.Argument(document, wire.BoundCall{Controller: controller, Method: method}, fault)
+	argument, err := argumentOf(input, program, converter, fault)
 	if err != nil {
 		return callView{}, err
 	}

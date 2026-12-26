@@ -152,6 +152,15 @@ pub fn file_kinds() -> Vec<FileKind> {
     ]
 }
 
+{{- if .Parameters }}
+
+pub struct Parameters {
+{{- range .Parameters }}
+    pub {{ .Ident }}: {{ .Type }},
+{{- end }}
+}
+{{- end }}
+
 pub struct LspDriver {
     language_controller: Arc<dyn LanguageController>,
     calls: Arc<Calls>,
@@ -163,12 +172,18 @@ impl LspDriver {
 {{- range .Controllers }}
         {{ .Ident }}: Arc<dyn {{ .Trait }}>,
 {{- end }}
+{{- if .Parameters }}
+        parameters: Parameters,
+{{- end }}
     ) -> Self {
         Self {
             language_controller,
             calls: Arc::new(Calls {
 {{- range .Controllers }}
                 {{ .Ident }},
+{{- end }}
+{{- if .Parameters }}
+                parameters,
 {{- end }}
             }),
         }
@@ -213,6 +228,9 @@ impl LspDriver {
 struct Calls {
 {{- range .Controllers }}
     {{ .Ident }}: Arc<dyn {{ .Trait }}>,
+{{- end }}
+{{- if .Parameters }}
+    parameters: Parameters,
 {{- end }}
 }
 
