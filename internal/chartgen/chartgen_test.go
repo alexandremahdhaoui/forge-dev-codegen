@@ -569,6 +569,17 @@ func TestAPropertyMarkedXSecretThatCarriesADefaultIsRefusedByName(t *testing.T) 
 	}
 }
 
+func TestAListOfObjectsIsRefusedByNameBecauseTheChartHasNoConfigFile(t *testing.T) {
+	const rooms = "        rooms:\n          type: array\n          default: []\n          items:\n            type: object\n            required:\n              - door\n            properties:\n              door:\n                type: string\n"
+
+	got := refusalOf(t, changed(t, "        udp_addr:\n", rooms+"        udp_addr:\n"))
+
+	want := `config key "rooms" is a list of objects, which only a config file can set, and the chart sets environment variables only`
+	if !strings.Contains(got, want) {
+		t.Errorf("got %q, want it to contain %q", got, want)
+	}
+}
+
 func TestAConfigKeySpelledLikeAValuesKeyChartGenWritesIsRefusedByName(t *testing.T) {
 	for _, key := range []string{chartgen.ImageKey, chartgen.SecretNameKey} {
 		t.Run(key, func(t *testing.T) {

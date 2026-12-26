@@ -91,7 +91,8 @@ Kubernetes replaces `$(NAME)` in the value of a variable. The chart writes each
 dollar sign twice, so the program reads the text of the values file unchanged.
 
 The setting with `format: config-file` never reaches the chart, because every
-value of a container comes from an environment variable. The chart of a tool with
+value of a container comes from an environment variable. For the same reason
+`chart-gen` refuses a setting that is a list of objects. The chart of a tool with
 commands holds only the settings that the command `serve` reads.
 
 The chart writes no arguments for the container. An image whose program needs a

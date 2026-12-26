@@ -17,13 +17,16 @@ package restrust_test
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -37,6 +40,8 @@ const (
 	stopLimit     = 5 * time.Second
 	tolerance     = 3 * time.Second
 	quickSignals  = 20
+	openFiles     = 600
+	mostMemory    = 100_000
 
 	yes = programtest.HealthyAnswer
 	no  = programtest.NotReadyAnswer
@@ -117,11 +122,48 @@ func (r *running) stop(t *testing.T) (int, time.Duration) {
 	return r.command.ProcessState.ExitCode(), time.Since(sent)
 }
 
+type usage struct{ files, kilobytes int }
+
+func (r *running) used(t *testing.T) usage {
+	t.Helper()
+
+	process := filepath.Join("/proc", strconv.Itoa(r.command.Process.Pid))
+
+	files, err := os.ReadDir(filepath.Join(process, "fd"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	status, err := os.ReadFile(filepath.Join(process, "status"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, line, _ := strings.Cut(string(status), "VmRSS:")
+
+	kilobytes, err := strconv.Atoi(strings.Fields(line)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return usage{files: len(files), kilobytes: kilobytes}
+}
+
+func (r *running) askAndLeave(path string) {
+	client, err := net.DialTimeout("tcp", strings.TrimPrefix(r.urls[1], "http://"), stopLimit/10)
+	if err != nil {
+		return
+	}
+
+	_, _ = fmt.Fprintf(client, "GET %s HTTP/1.1\r\nhost: a\r\n\r\n", path)
+	_ = client.Close()
+}
+
 func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 	root := programtest.Copy(t, program)
 	programtest.Change(t, root, "src/controller/note_controller.rs",
 		"fn find(&self, ports: &NotePorts, input: FindNote) -> Result<Note, ControllerError> {",
-		"fn find(&self, ports: &NotePorts, input: FindNote) -> Result<Note, ControllerError> {\n        std::thread::sleep(std::time::Duration::from_secs(100));\n")
+		"fn find(&self, ports: &NotePorts, input: FindNote) -> Result<Note, ControllerError> {\n        std::thread::sleep(std::time::Duration::from_secs(if input.id == \"short\" { 3 } else { 100 }));\n")
 	programtest.Build(t, root)
 	target := t.TempDir()
 	programtest.MustCargo(t, root, target, "build")
@@ -132,6 +174,51 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 
 			if code, took := r.stop(t); code != 0 || took > tolerance {
 				t.Fatalf("the program ends with %d after %s and prints %q", code, took, r.stderr.String())
+			}
+		}
+	})
+
+	t.Run("clients that left use at most the open files, and the server answers after them", func(t *testing.T) {
+		r := start(t, target)
+		before := r.used(t)
+
+		if out, err := exec.Command("prlimit", "--pid", strconv.Itoa(r.command.Process.Pid), fmt.Sprintf("--nofile=%d", openFiles)).CombinedOutput(); err != nil {
+			t.Fatalf("limiting the open files: %v\n%s", err, out)
+		}
+
+		var clients sync.WaitGroup
+
+		for end := time.Now().Add(2 * stopLimit); time.Now().Before(end); clients.Wait() {
+			for range 100 {
+				clients.Go(func() { r.askAndLeave("/notes/short") })
+			}
+		}
+
+		busy := r.used(t)
+		t.Logf("before %+v, with clients that left %+v", before, busy)
+
+		if busy.files < openFiles-10 || busy.files > openFiles || busy.kilobytes > before.kilobytes+mostMemory {
+			t.Errorf("the program uses %+v with clients that left, and %+v before", busy, before)
+		}
+
+		for end := time.Now().Add(time.Minute); r.used(t).files > before.files+10 && time.Now().Before(end); {
+			time.Sleep(100 * time.Millisecond)
+		}
+
+		if after := r.used(t); after.files > before.files+10 {
+			t.Errorf("the program uses %+v after the methods, and %+v before", after, before)
+		}
+
+		for path, want := range map[string]int{"/nothing": http.StatusNotFound, "/notes/short": http.StatusNotFound} {
+			answer, err := http.Get(r.urls[1] + path)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			_ = answer.Body.Close()
+
+			if answer.StatusCode != want {
+				t.Errorf("%s answers %d after the clients that left, want %d", path, answer.StatusCode, want)
 			}
 		}
 	})

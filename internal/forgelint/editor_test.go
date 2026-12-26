@@ -73,14 +73,14 @@ func TestAnEventOrAnActionWithoutACaseIsReportedWithACaseThatClosesTheGap(t *tes
 	for name, test := range map[string]struct {
 		without, instead, place, what string
 	}{
-		"an action that no step runs": {act, "", "src/driver/lsp/lsp.yaml:34:7", "action openSource of the document copy"},
+		"an action that no step runs": {act, "", "src/driver/lsp/lsp.yaml:35:7", "action openSource of the document copy"},
 		"an action that opens nothing": {
 			act, "    - act: openSource\n      message: the copy has no source\n",
-			"src/driver/lsp/lsp.yaml:34:7", "action openSource of the document copy",
+			"src/driver/lsp/lsp.yaml:35:7", "action openSource of the document copy",
 		},
 		"a check whose finding is missing": {
-			"        - '1:1-1 copy: this file is a copy, change menu.yaml'\n", "        - '1:1-1 lint-failed: the lint failed'\n",
-			"src/driver/lsp/lsp.yaml:32:7", "event lint of the document copy",
+			"        - '1:1-1 copy: this file is a copy, change menu.yaml'\n", "        - '1:1-1 lint-failed: lint failed'\n",
+			"src/driver/lsp/lsp.yaml:33:7", "event lint of the document copy",
 		},
 		"a slow check that never runs after saving": {
 			"    - save: true\n      findings:\n        - '2:3-9 price: caviar has no price'\n", "",
@@ -130,7 +130,7 @@ func TestAServerWithoutCasesHasOneGapForEachEventAndEachAction(t *testing.T) {
 		}
 	}
 
-	want := []string{"src/driver/lsp/lsp.yaml:21:7", "src/driver/lsp/lsp.yaml:27:7", "src/driver/lsp/lsp.yaml:31:7", "src/driver/lsp/lsp.yaml:32:7", "src/driver/lsp/lsp.yaml:34:7"}
+	want := []string{"src/driver/lsp/lsp.yaml:21:7", "src/driver/lsp/lsp.yaml:28:7", "src/driver/lsp/lsp.yaml:32:7", "src/driver/lsp/lsp.yaml:33:7", "src/driver/lsp/lsp.yaml:35:7"}
 	if !slices.Equal(places, want) {
 		t.Fatalf("got  %v\nwant %v", places, want)
 	}

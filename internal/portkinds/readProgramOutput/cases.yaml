@@ -92,10 +92,10 @@
     - takes:
         arguments: []
         environment: {}
-      refuses: "SANDBOX/program is no file that you may start"
+      refuses: "cannot run SANDBOX/program: file not found or not executable"
     - given:
         - "printf text > program"
       takes:
         arguments: []
         environment: {}
-      refuses: "SANDBOX/program is no file that you may start"
+      refuses: "cannot run SANDBOX/program: file not found or not executable"

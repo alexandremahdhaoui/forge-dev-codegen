@@ -357,6 +357,8 @@ func (s *spec) checkArgument(at int, d declaredCommand) error {
 		return fmt.Errorf("arguments lists %q twice", name)
 	case slices.Contains(d.Parameters, name):
 		return fmt.Errorf("parameters and arguments both list %q, one value has one spelling, so keep one of them", name)
+	case cellmanifest.IsListOfObjects(property):
+		return fmt.Errorf("the argument %q is a list of objects, and only the config file can set such a list, so list it in parameters", name)
 	case property["type"] == "boolean":
 		return fmt.Errorf("the argument %q is a boolean, a word without a flag does not say which value it turns on, so list it in parameters", name)
 	case repeats && at < len(d.Arguments)-1:

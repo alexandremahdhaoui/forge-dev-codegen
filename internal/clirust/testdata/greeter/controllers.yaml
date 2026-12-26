@@ -29,6 +29,13 @@ types:
     enum:
       - bright
       - very-dark
+  Neighbor:
+    door: string
+    name: string
+  Neighborhood:
+    loud: boolean
+    neighbors:
+      list: Neighbor
   Room:
     free: integer
     light: Light
@@ -51,6 +58,9 @@ controllers:
         answer: Answer
       invite:
         input: Invitation
+        answer: Answer
+      neighbors:
+        input: Neighborhood
         answer: Answer
       ping:
         input: Volume

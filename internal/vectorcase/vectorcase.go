@@ -326,7 +326,7 @@ func (c *Case) readFlag(words []string, keys []configgen.Key) (string, []string,
 	flag, value, holdsValue := strings.Cut(words[0], "=")
 	words = words[1:]
 
-	at := slices.IndexFunc(keys, func(key configgen.Key) bool { return "--"+key.Flag == flag })
+	at := slices.IndexFunc(keys, func(key configgen.Key) bool { return key.Flag != "" && "--"+key.Flag == flag })
 	if at == -1 {
 		return "", nil, false
 	}
@@ -421,7 +421,9 @@ func (c *Case) wordsWithoutAFlag(arguments []string) string {
 func flagsOf(keys []configgen.Key) string {
 	flags := make([]string, 0, len(keys))
 	for _, key := range keys {
-		flags = append(flags, "--"+key.Flag)
+		if key.Flag != "" {
+			flags = append(flags, "--"+key.Flag)
+		}
 	}
 
 	slices.Sort(flags)

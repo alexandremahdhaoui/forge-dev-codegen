@@ -597,12 +597,23 @@ controllers:
           list: ServedDish
 ```
 
-The controller calls `ports.reads.read_typed_documents_in_archive_dir()` and gets a
-list of `TypedDocument<Menu>`. The field `path` holds the path of the file below
-the directory, and the field `document` holds the struct. The list has the order
-of the paths. A file with several YAML documents gives one entry for each
-document. A directory that does not exist and a directory without a YAML file
-give an empty list.
+The controller calls
+`ports.reads.read_typed_documents_in_archive_dir(ReadTypedDocuments { path })` and
+gets a list of `TypedDocument<Menu>`. The `path` of the request is a directory below
+`archiveDir`. An empty `path` reads all files below `archiveDir`.
+
+A `TypedDocument` has three fields:
+
+| Field | Content |
+|---|---|
+| `path` | the path of the file below `archiveDir` |
+| `text` | the complete text of the file |
+| `document` | the struct |
+
+The list has the order of the paths. A file with several YAML documents gives one entry for each
+document. A directory without a YAML file gives an empty list. A missing
+`archiveDir` also gives an empty list, because a new program has no files yet. The
+adapter refuses a `path` that does not exist and prints the missing directory.
 
 The generator writes one file below `src/types` for each object that the schema
 reaches.
@@ -664,7 +675,8 @@ menu: running dishes: invalid menu files:
 
 The kind also refuses a file that is not written in UTF-8, a file that disappears
 during the read, and a symlink that stands in the place of a YAML file or leads to
-a directory.
+a directory. Only the `path` of the request may lead through a symlink, so a user
+can link a directory from another place into `archiveDir`.
 
 ### Concrete functions of an adapter
 

@@ -75,7 +75,7 @@ func (p plan) envName(key string) string {
 
 func (p plan) withItsVariable(name string, property map[string]any) map[string]any {
 	named := cellmanifest.ConfigProperty(property)
-	if _, isNamed := named["x-env"]; !isNamed {
+	if _, isNamed := named["x-env"]; !isNamed && !cellmanifest.IsListOfObjects(property) {
 		named["x-env"] = p.envName(name)
 	}
 

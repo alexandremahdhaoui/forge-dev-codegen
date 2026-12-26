@@ -134,6 +134,35 @@ fn answers_of_many(endpoint: String) -> oneshot::Receiver<usize> {
     answered
 }
 
+async fn within(limit: Duration, is_reached: impl Fn() -> bool) -> bool {
+    let end = Instant::now() + limit;
+
+    while !is_reached() && Instant::now() < end {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    is_reached()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_method_that_has_started_runs_to_its_end_when_its_client_leaves() {
+    let slow = Arc::new(Slow::default());
+    let endpoint = served_on_its_own_runtime(slow.clone()).await.unwrap();
+    let of_the_client = tokio::runtime::Runtime::new().unwrap();
+    let handle = of_the_client.handle().clone();
+
+    std::thread::spawn(move || {
+        let _entered = handle.enter();
+        let client = LedgerGrpcClient::new(LedgerGrpcClientConfig { endpoint }).unwrap();
+
+        client.measure(message())
+    });
+
+    assert!(within(LONGEST_ANSWER, || slow.running.load(Ordering::SeqCst) == 1).await);
+    of_the_client.shutdown_background();
+    assert!(within(PAUSE * 2, || slow.running.load(Ordering::SeqCst) == 0).await);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn six_hundred_calls_get_an_answer_while_the_server_behind_a_client_is_slow() {
     let slow = Arc::new(Slow::default());
