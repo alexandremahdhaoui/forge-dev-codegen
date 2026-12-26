@@ -60,7 +60,7 @@ func Run(ctx context.Context, input mcptypes.RunInput, spec *Spec) (*forge.TestR
 }
 
 func play(ctx context.Context, input mcptypes.RunInput, spec *Spec) ([]caserun.Result, error) {
-	stage, err := stageOf(input.RootDir, spec)
+	stage, err := stageOf(input.RootDir, spec, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +68,7 @@ func play(ctx context.Context, input mcptypes.RunInput, spec *Spec) ([]caserun.R
 	return stage.Play(ctx, input.TestenvEnv)
 }
 
-func stageOf(rootDir string, spec *Spec) (caserun.Stage, error) {
+func stageOf(rootDir string, spec *Spec, unsaved []byte) (caserun.Stage, error) {
 	targets := map[string]livecall.Declared{}
 	for name, target := range spec.Targets {
 		targets[name] = livecall.Declared{Document: target.Document, TLS: target.Tls}
@@ -77,6 +77,7 @@ func stageOf(rootDir string, spec *Spec) (caserun.Stage, error) {
 	return caserun.Read(caserun.Options{
 		RootDir:     rootDir,
 		Cases:       spec.Cases,
+		Unsaved:     unsaved,
 		Binary:      spec.Binary,
 		StepLimit:   spec.StepLimit.Default,
 		RepeatPause: spec.RepeatPause.Default,

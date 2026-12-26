@@ -59,6 +59,13 @@ has `within`. The runner refuses a missing key by its name and adds no default. 
 case that writes the value of a default gets refused, because the line says
 nothing new.
 
+## Mistakes in the editor
+
+The runner has the tool `lint`. forge calls the tool when you lint `cases.yaml`,
+for example in your editor with `forge-ls`. The tool returns every mistake with
+its file, line and column. The tool plays no case, and you do not have to build
+the program first.
+
 ## Stories
 
 A story is a case with several steps. One story can create a thing, read the

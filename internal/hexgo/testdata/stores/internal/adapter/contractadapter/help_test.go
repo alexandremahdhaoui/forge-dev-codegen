@@ -30,7 +30,7 @@ func freePath(t *testing.T) string {
 func otherProgram(t *testing.T, path string) *sql.DB {
 	t.Helper()
 
-	database, err := sql.Open("sqlite", path)
+	database, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}

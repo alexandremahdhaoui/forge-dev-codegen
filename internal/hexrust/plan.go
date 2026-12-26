@@ -112,6 +112,7 @@ type controllerPlan struct {
 	Ports     []string
 	PortVars  []string
 	Settings  *settingsPlan
+	IsPreview bool
 }
 
 type settingsPlan struct {

@@ -113,7 +113,7 @@ func explained(name, rootDir string, stage forge.TestSpec) (text string, isThere
 		return "", false, err
 	}
 
-	read, err := stageOf(rootDir, spec)
+	read, err := stageOf(rootDir, spec, nil)
 	if err != nil {
 		return "", false, err
 	}
