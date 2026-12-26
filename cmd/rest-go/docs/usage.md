@@ -88,6 +88,13 @@ server runs the first request and can drop the later ones. A client that needs a
 of them must read every answer before it closes the connection. Rust servers behave
 in the same way.
 
+The server can answer before it has read the complete text of a request, for example
+with 401, 404, 405, 413, 415 or 503. When fewer than 262144 bytes are still missing,
+the Go library first reads the rest and throws it away. Otherwise the server answers
+at once with the header `Connection: close`, closes its writing side and closes the
+connection completely after 500 milliseconds. A Rust server uses the same two
+numbers, and it always answers at once.
+
 ## Largest number of open requests
 
 The key `openRequests` in `wiring.yaml` is required for each server. It is the

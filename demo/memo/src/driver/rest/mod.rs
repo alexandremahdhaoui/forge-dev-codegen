@@ -304,6 +304,46 @@ async fn with_trace(
     response
 }
 
+#[derive(Clone, Default)]
+struct TextIsRead(Arc<std::sync::atomic::AtomicBool>);
+
+async fn with_an_end_after_an_unread_text(
+    mut request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let has_a_text = !axum::body::HttpBody::is_end_stream(request.body());
+    let is_read = TextIsRead::default();
+    request.extensions_mut().insert(is_read.clone());
+
+    let mut response = next.run(request).await;
+
+    if has_a_text && !is_read.0.load(std::sync::atomic::Ordering::SeqCst) {
+        response
+            .headers_mut()
+            .insert(axum::http::header::CONNECTION, axum::http::HeaderValue::from_static("close"));
+    }
+
+    response
+}
+
+struct RequestText(Result<Json<serde_json::Value>, JsonRejection>);
+
+impl axum::extract::FromRequest<HttpState> for RequestText {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request(request: axum::extract::Request, state: &HttpState) -> Result<Self, Self::Rejection> {
+        let is_read = request.extensions().get::<TextIsRead>().cloned();
+        let text = <Json<serde_json::Value> as axum::extract::FromRequest<HttpState>>::from_request(request, state).await;
+        let is_complete = !matches!(text, Err(JsonRejection::MissingJsonContentType(_) | JsonRejection::BytesRejection(_)));
+
+        if let (true, Some(is_read)) = (is_complete, is_read) {
+            is_read.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+
+        Ok(Self(text))
+    }
+}
+
 impl HttpDriver {
     pub fn new(config: HttpDriverConfig, memo_controller: Arc<dyn MemoController>) -> Self {
         Self {
@@ -405,6 +445,8 @@ impl HttpDriver {
             router = wrap(router);
         }
 
+        router = router.layer(axum::middleware::from_fn(with_an_end_after_an_unread_text));
+
         if let Some(random_number) = self.random_number {
             router = router.layer(axum::middleware::from_fn(move |request, next| {
                 with_trace(random_number, request, next)
@@ -434,7 +476,7 @@ impl HttpDriver {
     }
 }
 
-async fn create_memo(State(state): State<HttpState>, connection: zz_generated_connection::OfTheRequest, body: Result<Json<serde_json::Value>, JsonRejection>) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
+async fn create_memo(State(state): State<HttpState>, connection: zz_generated_connection::OfTheRequest, RequestText(body): RequestText) -> Result<(StatusCode, Json<MemoWire>), Rejection> {
     let _connection = zz_generated_connection::keep_open(connection);
     let _open = state.open("createMemo")?;
     let body: MemoWire = read_body(body, &Shape::Object(&MEMO_BODY), StatusCode::BAD_REQUEST)?;

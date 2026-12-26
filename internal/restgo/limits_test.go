@@ -199,6 +199,94 @@ func memoryWithUnfinishedTexts(t *testing.T, p *program, raw, answer string) (be
 	return before, most, p.megabytes(t)
 }
 
+type unreadText struct {
+	method, target, token, kind string
+	length                      int
+}
+
+var unreadTexts = map[string]unreadText{
+	"401": {http.MethodPost, "/notes", "another", "application/json", 100_000},
+	"404": {http.MethodPost, "/other", ticket, "application/json", 100_000},
+	"405": {http.MethodPut, "/notes", ticket, "application/json", 100_000},
+	"413": {http.MethodPost, "/notes", ticket, "application/json", 3_000_000},
+	"415": {http.MethodPost, "/notes", ticket, "text/plain", 100_000},
+}
+
+func statusOf(client *http.Client, address string, sent unreadText) string {
+	text := `{"links":{},"tone":"calm","text":"` + strings.Repeat("a", sent.length) + `"}`
+
+	asked, err := http.NewRequest(sent.method, "http://"+address+sent.target, strings.NewReader(text))
+	if err != nil {
+		return err.Error()
+	}
+
+	asked.Header.Set("Authorization", "Bearer "+sent.token)
+	asked.Header.Set("Content-Type", sent.kind)
+
+	answer, err := client.Do(asked)
+	if err != nil {
+		return err.Error()
+	}
+
+	defer func() { _ = answer.Body.Close() }()
+
+	if _, err := io.Copy(io.Discard, answer.Body); err != nil {
+		return err.Error()
+	}
+
+	return strconv.Itoa(answer.StatusCode)
+}
+
+func countOfAnswers(address string, sent unreadText, requests, atOnce int) map[string]int {
+	client := &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone(), Timeout: longestAnswer}
+	defer client.CloseIdleConnections()
+
+	answers := make(chan string, requests)
+
+	var running sync.WaitGroup
+
+	for worker := range atOnce {
+		running.Go(func() {
+			for i := worker; i < requests; i += atOnce {
+				answers <- statusOf(client, address, sent)
+			}
+		})
+	}
+
+	running.Wait()
+	close(answers)
+
+	counted := map[string]int{}
+	for answer := range answers {
+		counted[answer]++
+	}
+
+	return counted
+}
+
+func compareTheAnswersToUnreadTexts(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const requests = 100
+
+	for _, p := range []*program{inGo, inRust} {
+		p.start(t)
+
+		for status, sent := range unreadTexts {
+			if got := countOfAnswers(p.notes, sent, requests, 1); got[status] != requests {
+				t.Errorf("%s answers %d requests with %v, want %s for each", p.language, requests, got, status)
+			}
+		}
+
+		p.start(t, "--rest-open-requests=1")
+
+		complete := unreadText{http.MethodPost, "/notes", ticket, "application/json", 100_000}
+		if got := countOfAnswers(p.notes, complete, requests, 20); got["201"]+got["503"] != requests || got["503"] == 0 {
+			t.Errorf("%s with one open request answers %d requests with %v, want only 201 and 503", p.language, requests, got)
+		}
+	}
+}
+
 func compareTheMemoryOfStrangers(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 

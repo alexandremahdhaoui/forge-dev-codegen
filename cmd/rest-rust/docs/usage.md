@@ -348,9 +348,16 @@ The program keeps every event in memory until the client of the stream reads it.
 A client that opens a stream and never reads makes the program use more memory
 with each event, and no limit stops this growth.
 
-The server never closes a connection by itself, also when the client sends
-nothing. When such connections use up the limit of open files, the server
-accepts no new connection, and the health checks do not answer either.
+The server can answer before it has read the complete text of a request, for example
+with 401, 404, 405, 413, 415 or 503. This answer has the header `Connection: close`.
+The server closes its writing side after the answer. It throws away at most 262144
+bytes of the unread text and closes the connection completely after at most 500
+milliseconds. Without this wait, a client that still sends its text can lose the
+answer. A Go server uses the same two numbers.
+
+The server does not close a connection on which a client sends nothing. When such
+connections use up the limit of open files, the server accepts no new connection,
+and the health checks do not answer either.
 
 A program needs up to one thread for each open request, one for each CPU, one for
 each open event stream and a few more. The sum of `openRequests` of all servers
