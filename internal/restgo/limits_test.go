@@ -34,6 +34,8 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
+const longerThanEachHiddenLimit = 10 * time.Minute
+
 type blockedLogin struct {
 	answer  chan string
 	release func()
@@ -67,9 +69,13 @@ func startWithABlockedLogin(t *testing.T, p *program, more ...string) blockedLog
 func askForALogin(t *testing.T, address string) string {
 	t.Helper()
 
+	return send(t, address, requestOfALogin())
+}
+
+func requestOfALogin() string {
 	token := encoded(fields{"typ": "JWT", "kid": "a", "alg": "RS256"}) + "." + encoded(fields{}) + ".YQ"
 
-	return send(t, address, request("POST", "/tokens", `{"token":"`+token+`"}`))
+	return request("POST", "/tokens", `{"token":"`+token+`"}`)
 }
 
 func linesOfAStop(t *testing.T, p *program) string {
@@ -135,15 +141,27 @@ func compareTheTimeLimitOfALogin(t *testing.T, inGo, inRust *program) {
 		zero   = "players: reading the parameter google_verifier_jwks_time_limit: the time is not above 0\n"
 	)
 
-	silent := must(net.Listen("tcp", "127.0.0.1:0"))
-	t.Cleanup(func() { _ = silent.Close() })
+	silent := programtest.SilentServer(t)
 
 	for _, p := range []*program{inGo, inRust} {
 		t.Run(p.language, func(t *testing.T) {
 			t.Parallel()
 
+			p.start(t, "--google-verifier-jwks-url=http://"+silent, fmt.Sprintf("--google-verifier-jwks-time-limit=%.0fs", longerThanEachHiddenLimit.Seconds()))
+
+			login := dial(t, p.players)
+			defer func() { _ = login.Close() }()
+
+			if _, err := io.WriteString(login, requestOfALogin()); err != nil {
+				t.Fatal(err)
+			}
+
+			if limit := programtest.LimitOfTheConnection(t, p.process.Pid, silent); limit != programtest.NoLimit && limit < longerThanEachHiddenLimit {
+				t.Errorf("the connection to the login server ends after %s with a timeLimit of %s", limit, longerThanEachHiddenLimit)
+			}
+
 			for scheme, limit := range map[string]time.Duration{"http": 500 * time.Millisecond, "https": 11 * time.Second} {
-				p.start(t, "--google-verifier-jwks-url="+scheme+"://"+silent.Addr().String(), "--google-verifier-jwks-time-limit="+limit.String())
+				p.start(t, "--google-verifier-jwks-url="+scheme+"://"+silent, "--google-verifier-jwks-time-limit="+limit.String())
 
 				asked := time.Now()
 				if got := askForALogin(t, p.players); !strings.HasPrefix(got, answer) {

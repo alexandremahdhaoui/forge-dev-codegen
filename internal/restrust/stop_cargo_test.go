@@ -304,6 +304,28 @@ func TestTheProgramStopsInTimeAndHidesNoFailureOfAServer(t *testing.T) {
 		}
 	})
 
+	t.Run("only the time limit ends a call to a silent server", func(t *testing.T) {
+		const longerThanEachHiddenLimit = 10 * time.Minute
+
+		silent := programtest.SilentServer(t)
+		r := start(t, target, "--places-client-base-url=http://"+silent, fmt.Sprintf("--places-client-time-limit=%.0fs", longerThanEachHiddenLimit.Seconds()))
+
+		client, err := net.Dial("tcp", strings.TrimPrefix(r.urls[0], "http://"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		defer func() { _ = client.Close() }()
+
+		if _, err := io.WriteString(client, "GET /places/a HTTP/1.1\r\nhost: a\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
+
+		if limit := programtest.LimitOfTheConnection(t, r.command.Process.Pid, silent); limit != programtest.NoLimit && limit < longerThanEachHiddenLimit {
+			t.Errorf("the connection ends after %s with a timeLimit of %s", limit, longerThanEachHiddenLimit)
+		}
+	})
+
 	t.Run("every server keeps the trace of the client and answers its own span", func(t *testing.T) {
 		const parent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 

@@ -955,6 +955,11 @@ unit, such as `500ms`, `5s` or `2m`. There is no default, so the generator, the
 linter and the editor report a client without `timeLimit` with its line. A port
 that calls no other server has no `timeLimit`.
 
+On Linux, no other limit of a library ends a call earlier. The operating system has
+one limit of its own: when a server cannot be reached, Linux gives up opening the
+connection after about two minutes. On other systems, a Rust client also gives up
+when a connected server is unreachable for about one minute.
+
 `openRequests` below `limits` is required for each driver that answers HTTP or gRPC
 requests. It is the largest number of requests that the driver works on at the same
 time, and the driver answers 503 to the others. The guide of rest-rust describes

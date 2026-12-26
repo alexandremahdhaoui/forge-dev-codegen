@@ -489,10 +489,14 @@ pub struct {{ .Struct }} {
 
 impl {{ .Struct }} {
     pub fn new(config: {{ .Struct }}Config{{ if .Auth }}, token_source: Arc<dyn TokenSource>{{ end }}) -> Self {
+        let client = reqwest::Client::builder();
+        #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+        let client = client.tcp_user_timeout(config.time_limit);
+
         Self {
             base_url: config.base_url.trim_end_matches('/').to_string(),
             time_limit: config.time_limit,
-            client: reqwest::Client::new(),
+            client: client.build().expect("the settings of the client are valid"),
 {{- if .Auth }}
             token_source,
 {{- end }}

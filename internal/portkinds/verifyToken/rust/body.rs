@@ -109,11 +109,15 @@ pub struct {{ $a.Struct }} {
 
 impl {{ $a.Struct }} {
     pub fn new(config: {{ $a.Config }}) -> Self {
+        let client = reqwest::Client::builder();
+        #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+        let client = client.tcp_user_timeout(config.time_limit);
+
         Self {
             audience: config.audience,
             url: config.url,
             time_limit: config.time_limit,
-            client: reqwest::Client::new(),
+            client: client.build().expect("the settings of the client are valid"),
             keys: Mutex::new(KeyCache {
                 keys: Ok(HashMap::new()),
                 next_fetch: Instant::now(),

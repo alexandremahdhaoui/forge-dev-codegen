@@ -132,9 +132,15 @@ type jwks struct {
 }
 
 func NewJwks(_ context.Context, config JwksConfig) ({{ .Port.Name }}, error) {
-	withoutLimitsOfItsOwn := &http.Transport{Proxy: http.ProxyFromEnvironment}
+	withoutLimitsOfItsOwn := &net.Dialer{KeepAlive: -1}
+	transport := &http.Transport{
+		Proxy:             http.ProxyFromEnvironment,
+		DialContext:       withoutLimitsOfItsOwn.DialContext,
+		ForceAttemptHTTP2: true,
+		DisableKeepAlives: true,
+	}
 
-	return &jwks{config: config, client: &http.Client{Transport: withoutLimitsOfItsOwn, Timeout: config.TimeLimit}}, nil
+	return &jwks{config: config, client: &http.Client{Transport: transport, Timeout: config.TimeLimit}}, nil
 }
 
 type outage struct{ cause error }

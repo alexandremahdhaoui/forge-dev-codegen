@@ -553,7 +553,11 @@ fn client_with(
     time_limit: Duration,
 ) -> Result<reqwest::blocking::Client, ObservabilityCollectorError> {
     let client = std::thread::spawn(move || {
-        reqwest::blocking::Client::builder()
+        let client = reqwest::blocking::Client::builder();
+        #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+        let client = client.tcp_user_timeout(time_limit);
+
+        client
             .timeout(time_limit)
             .redirect(reqwest::redirect::Policy::none())
             .no_proxy()
