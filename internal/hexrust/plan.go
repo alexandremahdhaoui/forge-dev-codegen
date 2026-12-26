@@ -395,15 +395,18 @@ func checkEveryMethodIsCalled(w *writer) error {
 		}
 	}
 
+	mistakes := []error{}
+
 	for _, c := range w.spec.Controllers {
 		for _, m := range c.Methods {
 			if call := c.Name + "." + m.Name; !called[call] {
-				return fmt.Errorf("no driver calls %s, remove the method from %s or call it in a driver", call, controllers.File)
+				uncalled := fmt.Errorf("no driver calls %s, remove the method from %s or call it in a driver", call, controllers.File)
+				mistakes = append(mistakes, refusal.In(refusal.Controllers, uncalled, "controllers", c.Name, "methods", m.Name))
 			}
 		}
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func planDrivers(p *plan, w *writer, wiring Wiring) error {

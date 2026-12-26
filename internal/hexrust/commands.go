@@ -544,11 +544,15 @@ func planSettings(p *plan, w *writer) error {
 	used = configgen.Closure(keys, used)
 	locating := configgen.Closure(keys, []string{cellmanifest.ConfigFile})
 	mayMissTheFile := !slices.ContainsFunc(locating, func(name string) bool { return slices.Contains(used, name) })
+	mistakes := []error{}
 
 	for _, name := range sortedKeys(w.spec.Settings.Properties) {
 		locates := slices.Contains(locating, name)
 		if !locates && !slices.Contains(used, name) {
-			return fmt.Errorf("setting %q: no port and no default of another setting uses it", name)
+			unused := fmt.Errorf("setting %q: no port and no default of another setting uses it", name)
+			mistakes = append(mistakes, refusal.In(refusal.Controllers, unused, "settings", name))
+
+			continue
 		}
 
 		property := w.spec.Settings.Properties[name]
@@ -562,7 +566,7 @@ func planSettings(p *plan, w *writer) error {
 		})
 	}
 
-	return nil
+	return errors.Join(mistakes...)
 }
 
 func sortKeys(p *plan) error {

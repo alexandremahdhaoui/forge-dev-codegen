@@ -73,13 +73,22 @@ func TestEachBlockOfTheControllersShowsTheLineOfItsMistake(t *testing.T) {
 		"a wrong kind of an error":     {"    kind: invalid\n", "    kind: wrong\n", `79: error "memoHasNoText": its kind is "wrong"`},
 		"an error without a message":   {"    message: 'no memo has the title \"{title}\"'\n", "", `82: error "memoIsUnknown": it has no message`},
 		"a login that nobody needs":    {"errors:\n", "login:\n  adapters:\n    - secret\nerrors:\n", `78: login: no method carries subject: true`},
+		"a setting that nobody uses": {
+			"settings:\n", "settings:\n  cacheDir:\n    type: string\n    format: directory\n    default: /a\n    description: Cache\n",
+			`16: setting "cacheDir": no port and no default of another setting uses it`,
+		},
+		"a method that no command and no server calls": {
+			"    methods:\n      find:\n", "    methods:\n      search:\n        input: Title\n        answer: Memo\n      find:\n",
+			`63: no driver calls Show.search, remove the method`,
+		},
 		"an empty block": {
 			"errors:\n  memoHasNoText:\n    kind: invalid\n    message: 'the memo \"{title}\" has no text'\n  memoIsUnknown:\n    kind: notFound\n    message: 'no memo has the title \"{title}\"'\n",
 			"errors: {}\n", `78: errors is empty, leave the key out`,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root := programtest.CopyFiles(t, "../../demo/memo", "Cargo.toml", "controllers.yaml", "wiring.yaml")
+			root := programtest.CopyFiles(t, "../../demo/memo", "Cargo.toml", "controllers.yaml", "wiring.yaml",
+				"src/driver/cli/forge-dev.yaml", "src/driver/cli/zz_generated_cell.yaml", "src/driver/rest/forge-dev.yaml", "src/driver/rest/zz_generated_cell.yaml")
 			programtest.Change(t, root, "controllers.yaml", test.old, test.new)
 
 			output, err := NewHandlers().Generate(context.Background(), GenerateInput{
