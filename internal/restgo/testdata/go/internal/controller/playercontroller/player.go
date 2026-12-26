@@ -29,6 +29,9 @@ func (c *controller) Put(_ context.Context, input playerstypes.PutPlayer) (playe
 		Steps:        input.Steps,
 		Rank:         input.Rank,
 		Score:        input.Score,
+		Warmth:       input.Warmth,
+		Share:        input.Share,
+		Depth:        input.Depth,
 		Friends:      input.Friends,
 		Badges:       input.Badges,
 	}, nil

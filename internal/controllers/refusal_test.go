@@ -165,6 +165,8 @@ func TestAMistakeIsRefusedByName(t *testing.T) {
 		"a login with a client that is absent":  {"login/spec", "", `login: declaring the client adapter of TicketVerifier: adapters names client and no client block is declared`},
 		"a setting that is not camel case":      {"settings/noteDir", "=> note_dir", `setting "note_dir": the name is not camel case`},
 		"a path that is a number":               {"settings/noteDir/type", "integer", `setting "noteDir": format directory needs type: string and no enum`},
+		"a setting with a smallest number":      {"settings/noteDir", "type: number\nminimum: 1\ndefault: 2\ndescription: a", `setting "noteDir": unknown key "minimum"`},
+		"a field with a smallest number":        {"types/OpenChat/memberAccountIds", "number:\n  minimum: 1", `field "memberAccountIds": unknown key "number", the keys are list, map, optional`},
 		"a length without a secret":             {"settings/noteDir", "type: string\nminLength: 4\ndefault: a\ndescription: a", `setting "noteDir": minLength needs x-secret: true`},
 		"a secret with a default":               {"settings/noteDir", "type: string\nx-secret: true\ndefault: a\ndescription: a", `setting "noteDir": it carries x-secret and a default, git holds no secret`},
 	} {

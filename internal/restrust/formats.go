@@ -17,6 +17,7 @@ package restrust
 import (
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 )
@@ -60,6 +61,30 @@ func shapeOfInteger(b restapi.Bounds) string {
 	}
 
 	return fmt.Sprintf("Shape::Within(%s, %s, %q)", from, to, fault)
+}
+
+func shapeOfNumber(b restapi.Bounds) string {
+	fault := b.FaultOfTheNumbers()
+	if fault == "" {
+		return "Shape::Number"
+	}
+
+	lowest, highest := b.IntervalOfNumbers()
+
+	return fmt.Sprintf("Shape::Between(%s, %s, %q)", numberInRust(lowest), numberInRust(highest), fault)
+}
+
+func numberInRust(number float64) string {
+	switch text := fmt.Sprint(number); {
+	case number == -math.MaxFloat64:
+		return "f64::MIN"
+	case number == math.MaxFloat64:
+		return "f64::MAX"
+	case strings.ContainsAny(text, ".e"):
+		return text
+	default:
+		return text + ".0"
+	}
 }
 
 const (

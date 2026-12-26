@@ -26,3 +26,9 @@ open requests, and the process ends at most 5 seconds later. Node runs all
 handlers in one thread, so a handler that blocks the thread also blocks the
 health checks. The health checks open before `newRESTHandlers()` runs. A top
 level `await` in `handlers.ts` runs earlier, without health checks.
+
+A handler gets every parameter of the path as unchecked text. The engine
+therefore refuses by name each part of an operation that no handler gets: a
+request body, a parameter outside the path, a parameter with a type other than
+`string`, and a rule of a parameter such as `minimum`, `enum` or `pattern`. The
+engines rest-rust and rest-go read and check all of them.
