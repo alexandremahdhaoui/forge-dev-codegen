@@ -67,8 +67,7 @@ type ClientShape struct {
 	Call       ClientCall
 	OkBinding  string
 	Success    string
-	Refused    string
-	Failed     string
+	FailureOf  string
 }
 
 func clientRefusal(owner, format string, args ...any) error {
@@ -375,16 +374,11 @@ func ClientSource(shape ClientShape, header string) string {
 	b.WriteString("impl " + shape.Implements + " for " + shape.Struct + " {\n")
 	b.WriteString("    " + shape.Signature + "\n")
 	b.WriteString("        let request = " + StructLiteral(call.Rpc.Request.Type, AssignFields(call.Request), "        ") + ";\n\n")
-	b.WriteString("        let answer = self." + portField + "." + rustname.Snake(call.Rpc.Name) + "(request);\n\n")
-	b.WriteString("        match answer.map_err(reason_of) {\n")
+	b.WriteString("        match self." + portField + "." + rustname.Snake(call.Rpc.Name) + "(request) {\n")
 	b.WriteString("            Ok(" + shape.OkBinding + ") => " + shape.Success + ",\n")
-	b.WriteString("            Err(Ok(reason)) => " + shape.Refused + ",\n")
-	b.WriteString("            Err(Err(error)) => " + shape.Failed + ",\n")
+	b.WriteString("            Err(error) => Err(failure_of(error)),\n")
 	b.WriteString("        }\n    }\n}\n\n")
-	b.WriteString("fn reason_of(error: " + portError + ") -> Result<String, " + portError + "> {\n")
-	b.WriteString("    match error {\n")
-	b.WriteString("        " + portError + "::Runtime { .. } => Err(error),\n")
-	b.WriteString("        " + portError + "::Refused { message, .. } => Ok(message),\n    }\n}\n")
+	b.WriteString(shape.FailureOf)
 
 	return b.String()
 }

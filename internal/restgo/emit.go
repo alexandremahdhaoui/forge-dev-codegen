@@ -47,7 +47,11 @@ const (
 //go:embed templates/*.tmpl
 var templateFiles embed.FS
 
-var templates = template.Must(template.New("restgo").Funcs(template.FuncMap{"quote": configgen.Quote, "ofTheServer": ofTheServer}).ParseFS(templateFiles, "templates/*.tmpl"))
+var templates = template.Must(template.New("restgo").Funcs(template.FuncMap{
+	"quote":       configgen.Quote,
+	"unavailable": func() string { return controllers.Unavailable.Type },
+	"ofTheServer": ofTheServer,
+}).ParseFS(templateFiles, "templates/*.tmpl"))
 
 func ofTheServer(errorType string) (string, error) {
 	own, known := controllers.ServerErrors()[errorType]

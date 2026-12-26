@@ -239,6 +239,7 @@ func wrapOptional(t string, optional bool) string {
 
 var templates = template.Must(template.New("wire").Funcs(template.FuncMap{
 	"internalError": func() string { return controllers.InternalError.Type },
+	"unavailable":   func() string { return controllers.Unavailable.Type },
 	"ofTheServer":   ofTheServer,
 }).Parse(wireTemplate + connectionTemplate + driverTemplate + bodyTemplate + clientTemplate))
 

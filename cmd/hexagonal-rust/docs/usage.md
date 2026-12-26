@@ -919,6 +919,12 @@ asks another program through a client cell. `request` maps each field of the
 request to `token`, and `reply` maps the field `id` of the type `Subject` to a
 field of the reply. A refused ticket is an error with the type `loginRefused`.
 
+The adapter `client` refuses the ticket when the other program answers with one of
+its declared errors, with `requestNotValid` or with `loginRefused`. The answer
+`unavailable` of the other program gives the type `unavailable`. Every other error
+of the other program, such as `pathNotFound` for a wrong address, gives the type
+`internalError`, because the ticket is not the cause.
+
 The adapter `secret` compares both values in constant time with the crate
 `aws-lc-rs`. The time of the comparison can still show the length of the secret,
 so use a long and random secret. The program refuses a secret below 8 characters

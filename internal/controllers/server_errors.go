@@ -17,6 +17,7 @@ package controllers
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -63,6 +64,12 @@ func ServerErrors() map[string]ServerError {
 	}
 
 	return byType
+}
+
+func TypesNotAboutTheTicket() []string {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(ServerErrors())), func(errorType string) bool {
+		return errorType == RequestNotValid.Type || errorType == LoginRefused.Type
+	})
 }
 
 type GRPCCode struct {

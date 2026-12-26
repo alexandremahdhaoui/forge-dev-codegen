@@ -238,7 +238,7 @@ async fn a_query_parameter_is_refused_by_name() {
 
     for (method, path, status, message) in [
         ("GET", "/authors/bob/notes?limit=many", 400, r#"validating "limit": the value is not an integer"#),
-        ("POST", "/refusals", 400,r#"validating "reason": the query parameter is required"#),
+        ("POST", "/refusals", 400, r#"validating "reason": the query parameter is required"#),
     ] {
         let response = reqwest::Client::new()
             .request(method.parse().unwrap(), format!("{url}{path}"))

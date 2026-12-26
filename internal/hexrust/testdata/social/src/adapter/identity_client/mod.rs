@@ -32,6 +32,14 @@ impl IdentityClient for IdentityWordClient {
             });
         }
 
+        if let Some(error_type) = request.token.strip_prefix("while-the-server-answers-") {
+            return Err(IdentityClientError::Refused {
+                operation: format!("VerifyTicket on {}", self.endpoint),
+                error_type: error_type.to_string(),
+                message: "a text of the identity server".to_string(),
+            });
+        }
+
         let Some(account_id) = request.token.strip_prefix("ticket-of-") else {
             return Err(IdentityClientError::Refused {
                 operation: format!("VerifyTicket on {}", self.endpoint),
