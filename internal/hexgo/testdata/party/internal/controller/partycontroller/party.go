@@ -26,7 +26,6 @@ import (
 func (c *controller) Badge(_ context.Context, input partytypes.Badge) (partytypes.Guest, error) {
 	note := "the password is " + input.Password + ".\u009b\u202e"
 	visits, err := strconv.ParseInt(input.Password, 10, 64)
-
 	if err != nil {
 		visits = 0
 	}

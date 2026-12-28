@@ -22,6 +22,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"example.org/desk/internal/util/texts"
 )
 
 const (
@@ -78,7 +80,9 @@ func Read(program Program, words []string) (Invocation, int, bool) {
 			}
 
 			words = words[1:]
-		case word == "--" && r.command != nil:
+		case word == "--" && r.command == nil:
+			return r.refuse("%s", unknownArgument(word))
+		case word == "--":
 			r.words = append(r.words, words[1:]...)
 			words = nil
 		case strings.HasPrefix(word, "-") && word != "-":
@@ -138,9 +142,13 @@ func (r *reader) choose(name string) string {
 	case r.hidesWrongWords():
 		return "unknown command, see --help. The command is not shown because it may contain a secret"
 	default:
-		return fmt.Sprintf("unknown command %q, see --help", name)
+		return "unknown command " + quoted(name) + ", see --help"
 	}
 }
+
+func quoted(text string) string { return `"` + texts.Escape(text) + `"` }
+
+func unknownArgument(word string) string { return "unknown argument " + quoted(word) + ", see --help" }
 
 func named(name string) func(Flag) bool { return func(f Flag) bool { return f.Name == name } }
 
@@ -213,7 +221,7 @@ func (r *reader) explainUnknown(name string, words []string) string {
 		return "unknown argument, see --help. The argument is not shown because it may contain a secret"
 	}
 
-	return fmt.Sprintf("unknown argument %q, see --help", words[0])
+	return unknownArgument(words[0])
 }
 
 func (r *reader) commandBehind(words []string) *Command {
@@ -249,7 +257,7 @@ func (r *reader) readArguments() string {
 	case r.hidesWrongWords():
 		return "unknown argument, see --help. The argument is not shown because it may contain a secret"
 	default:
-		return fmt.Sprintf("unknown argument %q, see --help", words[0])
+		return unknownArgument(words[0])
 	}
 }
 
@@ -263,7 +271,7 @@ func (r *reader) explainEmptyWord() string {
 
 	shown := "hidden as list"
 	if !r.hidesWrongWords() {
-		shown = fmt.Sprintf("%q", strings.Join(r.words[list:], ","))
+		shown = quoted(strings.Join(r.words[list:], ","))
 	}
 
 	key := arguments[list].Key

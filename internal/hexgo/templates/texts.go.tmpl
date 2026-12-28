@@ -30,7 +30,7 @@ func Escape(text string) string {
 			escaped.WriteString(`\t`)
 		case letter == 0:
 			escaped.WriteString(`\0`)
-		case !unicode.IsPrint(letter):
+		case !unicode.IsPrint(letter), unicode.In(letter, unicode.Me, unicode.Mn, unicode.Other_Grapheme_Extend):
 			fmt.Fprintf(&escaped, `\u{%x}`, letter)
 		default:
 			escaped.WriteRune(letter)

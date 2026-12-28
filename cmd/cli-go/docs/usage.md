@@ -141,5 +141,9 @@ A command that changes something prints the list of changes and asks one
 question. The flag `--force` skips the question. A command with `preview` prints
 the list and changes nothing.
 
+A command refuses an empty word in a list with exit code 1, as in `show a ""`.
+Without this rule, a script with an empty variable would run the command as if
+nobody had typed a word.
+
 A program with a secret parameter never prints an unknown word of the command
 line, because the word can be the secret.
