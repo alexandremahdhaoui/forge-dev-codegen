@@ -315,6 +315,12 @@ struct RecordedCall {
     ids: Arc<RequestIds>,
 }
 
+impl RecordedCall {
+    fn end_with(&mut self, status: tonic::Code) {
+        self.status = Some(status);
+    }
+}
+
 impl Drop for RecordedCall {
     fn drop(&mut self) {
         let call = Call {
@@ -392,7 +398,7 @@ impl tonic::codegen::Service<tonic::codegen::http::Request<tonic::body::Body>> f
                 eprintln!("refusing {}: the message is longer than the limit of {LONGEST_MESSAGE} bytes", running.operation);
             }
 
-            record.status = Some(status);
+            record.end_with(status);
 
             if let Ok(request_id) = ids.request_id.parse() {
                 response.headers_mut().insert("` + wire.RequestIDHeader + `", request_id);
