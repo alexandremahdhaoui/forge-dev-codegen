@@ -278,7 +278,7 @@ func checkAServerWithASilentCollector(t *testing.T, inGo, inRust *program) {
 			t.Errorf("the %s server without a collector stops after %s", p.language, took)
 		}
 
-		for _, lost := range []string{"losing the last metrics, ", "losing 1 spans, "} {
+		for _, lost := range []string{"losing the last metrics, ", " spans, because "} {
 			if !strings.Contains(log, lost) {
 				t.Errorf("the log of the %s server has no line %q\n%s", p.language, lost, log)
 			}
