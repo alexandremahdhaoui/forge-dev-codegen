@@ -184,6 +184,8 @@ func (m memo) command(args ...string) *exec.Cmd {
 		"PATH=" + os.Getenv("PATH"),
 		"MEMO_API_TOKEN=" + memoToken,
 		"MEMO_HEALTH_ADDR=127.0.0.1:0",
+		"MEMO_OBSERVABILITY=observability_directory",
+		"MEMO_OBSERVABILITY_DIRECTORY_PATH=" + filepath.Join(m.home, "observability"),
 		"MEMO_MEMO_SQLITE_PATH=" + filepath.Join(m.home, "memo.db"),
 	}, m.env...)
 
