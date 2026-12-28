@@ -41,6 +41,38 @@ func Name(root string) (string, error) {
 	return "", fmt.Errorf("%s names no module", File)
 }
 
+func RootAbove(directory string) (string, error) {
+	start, err := filepath.Abs(directory)
+	if err != nil {
+		return "", fmt.Errorf("finding the module of %q: %w", directory, err)
+	}
+
+	for root := start; ; root = filepath.Dir(root) {
+		if _, err := os.Stat(filepath.Join(root, File)); err == nil {
+			return root, nil
+		}
+
+		if root == filepath.Dir(root) {
+			return "", fmt.Errorf("no %s lies in %s or above it", File, start)
+		}
+	}
+}
+
+func GoVersion(root string) (string, error) {
+	lines, err := linesOf(root)
+	if err != nil {
+		return "", err
+	}
+
+	for _, words := range lines {
+		if len(words) > 1 && words[0] == "go" {
+			return words[1], nil
+		}
+	}
+
+	return "", fmt.Errorf("%s names no Go version, add a line such as go 1.27.5", File)
+}
+
 func CheckLibraries(root, user string, needed ...string) error {
 	if len(needed) == 0 {
 		return nil
