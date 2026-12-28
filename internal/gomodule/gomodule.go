@@ -70,7 +70,7 @@ func GoVersion(root string) (string, error) {
 		}
 	}
 
-	return "", fmt.Errorf("%s names no Go version, add a line such as go 1.27.5", File)
+	return "", fmt.Errorf("%s names no Go version, add a line such as go 1.27.5", filepath.Join(root, File))
 }
 
 func CheckLibraries(root, user string, needed ...string) error {

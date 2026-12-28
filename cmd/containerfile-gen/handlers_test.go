@@ -69,10 +69,13 @@ func TestTheImageThatBuildsAGoProgramHasTheGoVersionOfItsModule(t *testing.T) {
 
 func TestAGoProgramWithoutAGoVersionGetsNoImage(t *testing.T) {
 	for goMod, want := range map[string]string{
-		"":                           "no go.mod lies in ",
-		"module example.test/demo\n": "go.mod names no Go version, add a line such as go 1.27.5",
+		"":                           "no go.mod lies in CELL or above it",
+		"module example.test/demo\n": "ROOT/go.mod names no Go version, add a line such as go 1.27.5",
 	} {
-		if _, err := generate(deliveryBelow(t, goMod)); err == nil || !strings.Contains(err.Error(), want) {
+		input := deliveryBelow(t, goMod)
+		want = strings.NewReplacer("CELL", input.SrcDir, "ROOT", filepath.Dir(input.SrcDir)).Replace(want)
+
+		if _, err := generate(input); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("go.mod %q: got %v, want %q", goMod, err, want)
 		}
 	}
