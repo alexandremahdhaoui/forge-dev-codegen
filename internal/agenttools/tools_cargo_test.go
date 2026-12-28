@@ -618,15 +618,25 @@ func checkACanceledQuestion(t *testing.T, desks []program) {
 	for _, test := range []struct {
 		program program
 		about   string
-	}{{inGo, "," + aboutTheAgent}, {inRust, "," + aboutTheAgent}, {inRust, ""}} {
-		p := test.program
-		c, gate := talkWithAWaitingTool(t, p, test.about)
+	}{{inGo, aboutTheAgent}, {inRust, aboutTheAgent}, {inRust, ""}} {
+		p, about := test.program, test.about
+		if about != "" {
+			about = "," + about
+		}
+
+		c, gate := talkWithAWaitingTool(t, p, about)
 
 		c.say(t, `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"slow","reason":"too slow"}}`)
+		c.say(t, `{"jsonrpc":"2.0","id":"quick","method":"tools/list","params":{`+test.about+`}}`)
+
+		if answer := c.hear(t); answer["id"] != "quick" || answer["result"] == nil {
+			t.Errorf("the %s program answers %v after it reads the cancellation", p.language, answer)
+		}
+
 		programtest.Write(t, filepath.Dir(gate), "gate", "")
 
 		for isActive := true; isActive; {
-			c.say(t, `{"jsonrpc":"2.0","id":"next","method":"tools/call","params":{"name":"open","arguments":{"title":"a"}`+test.about+`}}`)
+			c.say(t, `{"jsonrpc":"2.0","id":"next","method":"tools/call","params":{"name":"open","arguments":{"title":"a"}`+about+`}}`)
 
 			line, err := c.answers.ReadString('\n')
 			if err != nil || !strings.Contains(line, `"next"`) {
