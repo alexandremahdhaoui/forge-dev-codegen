@@ -26,7 +26,7 @@ use sample::controller::{
 };
 use sample::port::observability::Observability;
 use sample::types::observability::{
-    AttributeValue, Attributes, Instrument, Measurement, Request, Span,
+    ActiveRequest, AttributeValue, Attributes, Instrument, Measurement, Request, Span,
 };
 
 fn at(milliseconds: u64) -> SystemTime {
@@ -71,7 +71,7 @@ fn request(
     operation: Option<&'static str>,
     method: &str,
     route: Option<&'static str>,
-    status: u16,
+    status: Option<u16>,
 ) -> Request {
     Request {
         started_at: at(1_766_685_600_123),
@@ -136,16 +136,36 @@ fn run(case: &str, port: &Arc<dyn Observability>) -> Result<(), Box<dyn std::err
         "empty parent" => port.trace(&span(Some(String::new()), Attributes::new()))?,
         "requests" => {
             for request in [
-                request(Some("checkOut"), "POST", Some("/stays/{id}/checkout"), 200),
-                request(None, "a method of a client", None, 404),
-                request(Some("find"), "GET", Some("/stays/{id}"), 500),
+                request(
+                    Some("checkOut"),
+                    "POST",
+                    Some("/stays/{id}/checkout"),
+                    Some(200),
+                ),
+                request(None, "a method of a client", None, Some(404)),
+                request(Some("find"), "GET", Some("/stays/{id}"), Some(500)),
+                request(Some("find"), "GET", Some("/stays/{id}"), None),
             ] {
                 controller(port).record(&request)?;
             }
         }
+        "one request" => {
+            controller(port).record(&request(None, "GET", None, Some(404)))?;
+        }
+        "active requests" => {
+            let request = |method: &str| ActiveRequest {
+                time: at(1_766_685_600_123),
+                operation: "find",
+                method: method.to_string(),
+            };
+
+            controller(port).begin(&request("GET"))?;
+            controller(port).begin(&request("a method of a client"))?;
+            controller(port).end(&request("GET"))?;
+        }
         "early request" => controller(port).record(&Request {
             started_at: UNIX_EPOCH - Duration::from_secs(1),
-            ..request(Some("find"), "GET", Some("/stays/{id}"), 200)
+            ..request(Some("find"), "GET", Some("/stays/{id}"), Some(200))
         })?,
         "flood" => {
             let started = Instant::now();

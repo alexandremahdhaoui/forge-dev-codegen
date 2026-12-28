@@ -4,6 +4,7 @@ package observabilitycontroller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -15,6 +16,8 @@ import (
 const firstStatusOfAServerError = 500
 
 type Controller interface {
+	Begin(ctx context.Context, request observabilitytypes.ActiveRequest) error
+	End(ctx context.Context, request observabilitytypes.ActiveRequest) error
 	Record(ctx context.Context, request observabilitytypes.Request) error
 }
 
@@ -28,21 +31,42 @@ type controller struct {
 
 func New(ports Ports) Controller { return &controller{observability: ports.Observability} }
 
-func (c *controller) Record(ctx context.Context, request observabilitytypes.Request) error {
-	attributes := attributesOf(request)
+func (c *controller) Begin(ctx context.Context, request observabilitytypes.ActiveRequest) error {
+	return c.count(ctx, request, 1)
+}
 
+func (c *controller) End(ctx context.Context, request observabilitytypes.ActiveRequest) error {
+	return c.count(ctx, request, -1)
+}
+
+func (c *controller) count(ctx context.Context, request observabilitytypes.ActiveRequest, value float64) error {
 	if err := c.observability.Measure(ctx, observabilitytypes.Measurement{
+		Time:       request.Time,
+		Name:       "http.server.active_requests",
+		Instrument: observabilitytypes.UpDownCounter,
+		Unit:       "{request}",
+		Value:      value,
+		Attributes: attributesOf(request.Operation, request.Method),
+	}); err != nil {
+		return fmt.Errorf("counting the active requests: %w", err)
+	}
+
+	return nil
+}
+
+func (c *controller) Record(ctx context.Context, request observabilitytypes.Request) error {
+	attributes := attributesOfTheAnswer(request)
+
+	measured := c.observability.Measure(ctx, observabilitytypes.Measurement{
 		Time:       request.StartedAt,
 		Name:       "http.server.request.duration",
 		Instrument: observabilitytypes.Histogram,
 		Unit:       "s",
 		Value:      request.Duration.Seconds(),
 		Attributes: attributes,
-	}); err != nil {
-		return fmt.Errorf("measuring a request: %w", err)
-	}
+	})
 
-	if err := c.observability.Trace(ctx, observabilitytypes.Span{
+	traced := c.observability.Trace(ctx, observabilitytypes.Span{
 		StartedAt:    request.StartedAt,
 		Duration:     request.Duration,
 		Name:         nameOfTheSpan(request),
@@ -50,32 +74,46 @@ func (c *controller) Record(ctx context.Context, request observabilitytypes.Requ
 		SpanID:       request.SpanID,
 		ParentSpanID: request.ParentSpanID,
 		Attributes:   attributes,
-	}); err != nil {
-		return fmt.Errorf("tracing a request: %w", err)
+	})
+
+	if err := errors.Join(measured, traced); err != nil {
+		return fmt.Errorf("recording a request: %w", err)
 	}
 
 	return nil
 }
 
-func attributesOf(request observabilitytypes.Request) observabilitytypes.Attributes {
-	attributes := observabilitytypes.Attributes{
-		"operation":                 observabilitytypes.Text("unknown"),
-		"http.request.method":       observabilitytypes.Text("_OTHER"),
-		"http.response.status_code": observabilitytypes.Integer(request.Status),
-		"url.scheme":                observabilitytypes.Text("http"),
+func attributesOf(operation, method string) observabilitytypes.Attributes {
+	if !isKnown(method) {
+		method = "_OTHER"
 	}
 
-	if request.Operation != "" {
-		attributes["operation"] = observabilitytypes.Text(request.Operation)
+	return observabilitytypes.Attributes{
+		"operation":           observabilitytypes.Text(operation),
+		"http.request.method": observabilitytypes.Text(method),
+		"url.scheme":          observabilitytypes.Text("http"),
+	}
+}
+
+func attributesOfTheAnswer(request observabilitytypes.Request) observabilitytypes.Attributes {
+	operation := request.Operation
+	if operation == "" {
+		operation = "unknown"
 	}
 
-	if isKnown(request.Method) {
-		attributes["http.request.method"] = observabilitytypes.Text(request.Method)
-	}
+	attributes := attributesOf(operation, request.Method)
 
 	if request.Route != "" {
 		attributes["http.route"] = observabilitytypes.Text(request.Route)
 	}
+
+	if request.Status == 0 {
+		attributes["error.type"] = observabilitytypes.Text("_OTHER")
+
+		return attributes
+	}
+
+	attributes["http.response.status_code"] = observabilitytypes.Integer(request.Status)
 
 	if request.Status >= firstStatusOfAServerError {
 		attributes["error.type"] = observabilitytypes.Text(strconv.Itoa(request.Status))

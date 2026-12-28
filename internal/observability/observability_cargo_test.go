@@ -77,6 +77,10 @@ pub mod controller {
     pub use observability_controller_impl::{
         ObservabilityControllerImpl, ObservabilityControllerPorts,
     };
+
+    #[derive(Debug, thiserror::Error)]
+    #[error(transparent)]
+    pub struct ControllerError(#[from] crate::port::observability::ObservabilityError);
 }
 `
 )
@@ -96,6 +100,10 @@ var requestsOfTheProgram = []struct {
 	{"GET /stays/{id}", map[string]any{
 		"operation": "find", "http.request.method": "GET", "http.route": "/stays/{id}",
 		"http.response.status_code": 500.0, "url.scheme": "http", "error.type": "500",
+	}},
+	{"GET /stays/{id}", map[string]any{
+		"operation": "find", "http.request.method": "GET", "http.route": "/stays/{id}",
+		"url.scheme": "http", "error.type": "_OTHER",
 	}},
 }
 
@@ -381,23 +389,39 @@ func eachRequestBecomesAMeasurementAndASpan(t *testing.T, binary string) {
 	}
 }
 
+func theActiveRequestsAreCounted(t *testing.T, binary string) {
+	directory := t.TempDir()
+	succeeds(t, binary, "active requests", directory)
+
+	want := []map[string]any{}
+
+	for _, counted := range []struct {
+		method string
+		value  float64
+	}{{"GET", 1}, {"_OTHER", 1}, {"GET", -1}} {
+		want = append(want, map[string]any{
+			"time": "2025-12-25T18:00:00.123Z", "service": "memo", "version": "1.4.0",
+			"name": "http.server.active_requests", "instrument": "upDownCounter", "unit": "{request}", "value": counted.value,
+			"attributes": map[string]any{"operation": "find", "http.request.method": counted.method, "url.scheme": "http"},
+		})
+	}
+
+	if got := lines(t, directory, "metrics.jsonl"); !reflect.DeepEqual(got, want) {
+		t.Errorf("metrics.jsonl holds\n%v\nand not\n%v", got, want)
+	}
+}
+
 func aRequestThatCannotBeRecordedIsAnError(t *testing.T, binary string) {
-	for full, want := range map[string]struct {
-		other string
-		lines int
-	}{
-		"metrics.jsonl": {"traces.jsonl", 0},
-		"traces.jsonl":  {"metrics.jsonl", 1},
-	} {
+	for full, other := range map[string]string{"metrics.jsonl": "traces.jsonl", "traces.jsonl": "metrics.jsonl"} {
 		directory := t.TempDir()
 		if err := os.Symlink("/dev/full", filepath.Join(directory, full)); err != nil {
 			t.Fatal(err)
 		}
 
-		fails(t, binary, "requests", directory, "adding a line to "+full)
+		fails(t, binary, "one request", directory, "adding a line to "+full)
 
-		if written := len(lines(t, directory, want.other)); written != want.lines {
-			t.Errorf("%s is full and %s has %d lines, want %d", full, want.other, written, want.lines)
+		if written := len(lines(t, directory, other)); written != 1 {
+			t.Errorf("%s is full and %s has %d lines, want 1", full, other, written)
 		}
 	}
 
@@ -484,6 +508,7 @@ func TestTheAdaptersOfEachLanguage(t *testing.T) {
 				"a time before 1970 is refused":          aTimeBefore1970IsRefused,
 				"an empty parent is left out":            anEmptyParentIsLeftOut,
 				"a request gives a metric and a span":    eachRequestBecomesAMeasurementAndASpan,
+				"the active requests are counted":        theActiveRequestsAreCounted,
 				"a failed record is an error":            aRequestThatCannotBeRecordedIsAnError,
 				"a directory that cannot exist is named": aDirectoryThatCannotExistIsNamed,
 			} {

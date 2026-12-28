@@ -47,8 +47,15 @@ pub struct Request {
     pub operation: Option<&'static str>,
     pub method: String,
     pub route: Option<&'static str>,
-    pub status: u16,
+    pub status: Option<u16>,
     pub trace_id: String,
     pub span_id: String,
     pub parent_span_id: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActiveRequest {
+    pub time: SystemTime,
+    pub operation: &'static str,
+    pub method: String,
 }
