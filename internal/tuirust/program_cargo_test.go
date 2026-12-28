@@ -51,6 +51,10 @@ func TestTheDriverRunsInsideATerminalAndAWrongDriverFailsItsTest(t *testing.T) {
 		"escape_closes_the_prompt_and_backspace_erases_one_character":              {"text.pop();", "text.push('x');"},
 		"enter_opens_a_prompt_and_a_second_enter_hands_the_line_to_the_controller": {"let text = std::mem::take(text);", "let text = std::mem::take(text).repeat(2);"},
 		"a_driver_bound_and_dropped_without_serve_restores_the_terminal":           {"if !self.is_open {\n            return;", "if self.is_open {\n            return;"},
+		"a_terminal_that_is_too_small_is_refused_with_the_needed_size":             {"height >= NEEDED_HEIGHT", "height >= HEIGHT"},
+		"a_window_that_becomes_too_small_shows_the_needed_size_and_comes_back":     {"needed_size()), width)", "needed_size()), usize::MAX)"},
+		"no_key_reaches_the_program_while_the_window_is_too_small":                 {"None | Some(Input::Interrupt)", "None | Some(_)"},
+		"control_c_stops_the_loop_and_restores_the_terminal":                       {"EnableLineWrap, LeaveAlternateScreen);", "EnableLineWrap, DisableLineWrap, LeaveAlternateScreen);"},
 	} {
 		right := programtest.Read(t, root, driver)
 		programtest.Change(t, root, driver, wrong.old, wrong.replacement)
