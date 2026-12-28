@@ -254,6 +254,44 @@ fn a_push_that_the_remote_rejects_keeps_the_local_result_and_the_next_sync_repea
 }
 
 #[test]
+fn every_push_gets_its_try_and_a_program_stops_the_run() {
+    let machines = Machines::new();
+    let branch = |name: &str| machines.sandbox.try_git(&machines.remote, &["rev-parse", "--verify", "--quiet", name]);
+    machines.sandbox.git(&machines.remote, &["branch", "taken", "main"]);
+    machines.sandbox.list(&["push\tmain", "push\tfirst", "push\ttaken", "push\tsecond"]);
+    let output = finish(machines.sandbox.apply());
+    assert_eq!(code(&output), NOT_SENT, "{}", text(&output));
+    assert!(branch("first").status.success() && branch("second").status.success(), "{}", text(&output));
+    let text_of_the_run = text(&output);
+    let first = "the files are written and 2 changes failed, start the command again:";
+    let failed = |branch: &str| format!("\n  push from {}: HEAD to {branch} on origin: ", machines.repository.display());
+    assert!(text_of_the_run.contains(first), "{text_of_the_run}");
+    assert!(text_of_the_run.contains(&failed("main")) && text_of_the_run.contains(&failed("taken")), "{text_of_the_run}");
+    assert_eq!(text_of_the_run.matches("(fetch first)").count(), 2, "{text_of_the_run}");
+
+    let marker = machines.sandbox.root.join("started");
+    let start = format!("run\ttouch {}\tvalue", marker.display());
+    machines.sandbox.list(&["push\tmain", "push\tthird", &start, "push\tfourth"]);
+    let output = finish(machines.sandbox.apply());
+    assert_eq!(code(&output), NOT_SENT, "{}", text(&output));
+    let text_of_the_run = text(&output);
+    assert!(text_of_the_run.contains("the files are written and 1 change failed, start the command again:"), "{text_of_the_run}");
+    assert!(text_of_the_run.contains(&failed("main")), "{text_of_the_run}");
+    let skipped = format!("\n  not started: start sh -c \"touch {}\", with the variables SECRET", marker.display());
+    assert!(text_of_the_run.contains(&skipped), "{text_of_the_run}");
+    assert!(text_of_the_run.contains("\n  not started: push from ") && text_of_the_run.contains("HEAD to fourth on origin"), "{text_of_the_run}");
+    assert!(branch("third").status.success(), "{}", text(&output));
+    assert!(!marker.exists() && !branch("fourth").status.success(), "{}", text(&output));
+
+    machines.sandbox.list(&["run\texit 3\tvalue", "push\tfifth"]);
+    let output = finish(machines.sandbox.apply());
+    assert_eq!(code(&output), NOT_SENT, "{}", text(&output));
+    assert!(!branch("fifth").status.success(), "{}", text(&output));
+    println!("REPORT a failed push and a failed program: 3");
+    machines.sandbox.delete();
+}
+
+#[test]
 fn a_commit_made_after_a_kill_is_never_removed() {
     let (_, _, trace) = places();
     let commit = commit_step(&trace);
@@ -446,6 +484,22 @@ fn a_repository_that_is_not_absolute_is_refused_by_name() {
     assert!(text(&output).contains("repository is not an absolute path"), "{}", text(&output));
     assert_eq!(machines.local(), before);
     println!("REPORT relative repository refused: 1");
+    machines.sandbox.delete();
+}
+
+#[test]
+fn a_refused_sync_never_writes_the_index_of_the_user() {
+    let machines = Machines::new();
+    put(&machines.sandbox.home.join(".vimrc"), 0o644, "edited in the home directory");
+    let same = fs::File::open(machines.repository.join("files/.bashrc")).unwrap();
+    same.set_modified(std::time::UNIX_EPOCH).unwrap();
+    let index = || fs::read(machines.repository.join(".git/index")).unwrap();
+    let before = index();
+    let output = finish(machines.sync());
+    assert_eq!(code(&output), REFUSED, "{}", text(&output));
+    assert!(text(&output).contains(".vimrc was edited after"), "{}", text(&output));
+    assert!(index() == before, "the refused run wrote the index");
+    println!("REPORT index after a refused sync: 1");
     machines.sandbox.delete();
 }
 

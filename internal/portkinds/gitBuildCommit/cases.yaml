@@ -156,3 +156,126 @@
         message: two
         sign: false
       answers: "HASH\n..sample-tool-1798069249955111041: new\n.file.sample-tool-1798069249955111041: two\n.long.sample-tool-17980692499551110411: new\n.new.sample-tool-2026: new\n.notes.sample-tool-2026: one\n"
+- name: an open merge or rebase or cherry pick is refused also when every file is staged
+  calls:
+    - given: &conflict
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main repository
+        - printf 'one\n' > repository/file
+        - git -C repository add .
+        - git -C repository commit --quiet --message one
+        - git -C repository branch theirs
+        - printf 'ours\n' > repository/file
+        - git -C repository commit --quiet --all --message ours
+        - git -C repository switch --quiet theirs
+        - printf 'theirs\n' > repository/file
+        - git -C repository commit --quiet --all --message theirs
+        - git -C repository switch --quiet main
+        - git -C repository merge theirs > /dev/null || true
+        - git -C repository add file
+        - "grep --quiet '<<<<<<<' repository/file"
+      takes: &commit
+        parent: HEAD
+        content: the working directory
+        message: marks
+        sign: false
+      refuses: cannot commit in SANDBOX/repository during git merge, run git merge --continue or git merge --abort first
+    - given:
+        - git -C repository merge --abort
+        - git -C repository rebase theirs > /dev/null 2>&1 || true
+        - git -C repository add file
+        - "grep --quiet '<<<<<<<' repository/file"
+      takes: *commit
+      refuses: cannot commit in SANDBOX/repository during git rebase, run git rebase --continue or git rebase --abort first
+    - given:
+        - git -C repository rebase --abort
+        - git -C repository cherry-pick theirs > /dev/null 2>&1 || true
+        - git -C repository add file
+        - "grep --quiet '<<<<<<<' repository/file"
+      takes: *commit
+      refuses: cannot commit in SANDBOX/repository during git cherry-pick, run git cherry-pick --continue or git cherry-pick --abort first
+    - given:
+        - git -C repository cherry-pick --abort
+        - printf 'later\n' > repository/file
+        - git -C repository commit --quiet --all --message later
+        - git -C repository revert HEAD~1 > /dev/null 2>&1 || true
+        - git -C repository add file
+        - "grep --quiet '<<<<<<<' repository/file"
+      takes: *commit
+      refuses: cannot commit in SANDBOX/repository during git revert, run git revert --continue or git revert --abort first
+- name: a cherry pick with a second commit and a patch of git am are refused after the first commit
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main repository
+        - printf 'one\n' > repository/file
+        - git -C repository add .
+        - git -C repository commit --quiet --message one
+        - git -C repository branch theirs
+        - printf 'ours\n' > repository/file
+        - git -C repository commit --quiet --all --message ours
+        - git -C repository switch --quiet theirs
+        - printf 'theirs\n' > repository/file
+        - git -C repository commit --quiet --all --message theirs
+        - printf 'last\n' > repository/file
+        - git -C repository commit --quiet --all --message last
+        - git -C repository switch --quiet main
+        - git -C repository cherry-pick theirs~1 theirs > /dev/null 2>&1 || true
+        - printf 'solved\n' > repository/file
+        - git -C repository commit --quiet --all --message solved
+      takes: *commit
+      refuses: cannot commit in SANDBOX/repository during git cherry-pick, run git cherry-pick --continue or git cherry-pick --abort first
+    - given:
+        - git -C repository cherry-pick --quit
+        - git -C repository format-patch --quiet --stdout theirs~1..theirs > patch
+        - git -C repository am --quiet ../patch > /dev/null 2>&1 || true
+      takes: *commit
+      refuses: cannot commit in SANDBOX/repository during git am, run git am --continue or git am --abort first
+- name: a refused commit and a built commit never write the index of the user
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main repository
+        - printf one > repository/file
+        - printf same > repository/same
+        - git -C repository add .
+        - git -C repository commit --quiet --message one
+        - printf two > repository/file
+        - git -C repository add file
+        - touch --date 2001-01-01 repository/same
+        - sha256sum repository/.git/index > before
+      takes: *commit
+      answers: "HASH\nfile: two\nsame: same\n"
+      then:
+        - run: "sha256sum --check before"
+          prints: "repository/.git/index: OK"
+- name: a file with the marks of a conflict is refused also when git has no open merge
+  calls:
+    - given: *conflict
+      takes: *commit
+      refuses: during git merge
+    - given:
+        - git -C repository merge --abort
+        - printf 'edited\n' > repository/file
+        - git -C repository stash --quiet
+        - printf 'later\n' > repository/file
+        - git -C repository commit --quiet --all --message later
+        - git -C repository stash pop > /dev/null 2>&1 || true
+        - "grep --quiet '<<<<<<<' repository/file"
+      takes: *commit
+      refuses: "cannot commit in SANDBOX/repository, solve the conflict in file with git first"
+    - given:
+        - git -C repository add file
+      takes: *commit
+      refuses: "cannot commit file in SANDBOX/repository, the file still has the marks <<<<<<<, ======= and >>>>>>> of a conflict"
+- name: a file that only looks like a conflict and an old file with marks are committed
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main repository
+        - printf '<<<<<<< a\n=======\n>>>>>>> b\n' > repository/old
+        - git -C repository add .
+        - git -C repository commit --quiet --message one
+        - printf 'Title\n=======\n  <<<<<<< a\n>>>>>>> b\n' > repository/new
+      takes: *commit
+      answers: "HASH\nnew: Title\n=======\n  <<<<<<< a\n>>>>>>> b\n\nold: <<<<<<< a\n=======\n>>>>>>> b\n\n"

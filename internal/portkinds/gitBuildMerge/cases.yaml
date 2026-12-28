@@ -87,3 +87,32 @@
         message: both
         sign: false
       refuses: "invalid path '.git/config'"
+- name: a file on one side and a directory with its name on the other side show the name without a hash
+  calls:
+    - given:
+        - ln -s "$(command -v git)" program
+        - git init --quiet --initial-branch main repository
+        - git -C repository commit --quiet --allow-empty --message one
+        - git -C repository branch theirs
+        - printf file > repository/notes
+        - printf ours > repository/other-conflict
+        - git -C repository add .
+        - git -C repository commit --quiet --message two
+        - git -C repository worktree add --quiet "$PWD/other" theirs
+        - mkdir other/notes
+        - printf todo > other/notes/todo
+        - printf theirs > other/other-conflict
+        - git -C other add .
+        - git -C other commit --quiet --message three
+      takes:
+        ours: main
+        theirs: theirs
+        message: both
+        sign: false
+      refuses: the merge has a conflict in notes, other-conflict
+    - takes:
+        ours: theirs
+        theirs: main
+        message: both
+        sign: false
+      refuses: the merge has a conflict in notes, other-conflict

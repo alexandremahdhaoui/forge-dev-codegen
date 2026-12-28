@@ -20,6 +20,10 @@ pub trait Impossible: Send {
     fn check(&self, programs: &Programs) -> Result<(), Cause>;
     fn show(&self) -> ShownChange;
     fn send(&self, programs: &Programs) -> Result<(), Cause>;
+
+    fn is_independent(&self) -> bool {
+        false
+    }
 }
 {{- end }}
 
@@ -215,14 +219,46 @@ impl CheckedRun for CheckedRunSystem {
         let report = RunReport::default();
 {{- end }}
 {{- if .Impossibles }}
-        for send in &self.sends {
-            send.send(&programs).map_err(|source| {
-                let shown = send.show();
-                let action = format!("{} {}", shown.action, shown.target);
-                RunError::NotSent { action, source }
-            })?;
-        }
+        send_all(&self.sends, &programs)?;
 {{- end }}
         Ok(report)
     }
 }
+{{- if .Impossibles }}
+
+fn send_all(sends: &[Box<dyn Impossible>], programs: &Programs) -> Result<(), RunError> {
+    let mut failed: Vec<(String, Cause)> = Vec::new();
+    let mut not_started = String::new();
+    let mut is_stopped = false;
+    for send in sends {
+        let shown = send.show();
+        let action = format!("{} {}", shown.action, shown.target);
+        is_stopped = is_stopped || (!failed.is_empty() && !send.is_independent());
+        if is_stopped {
+            not_started += &format!("\n  not started: {action}");
+            continue;
+        }
+        if let Err(source) = send.send(programs) {
+            is_stopped = !send.is_independent();
+            failed.push((action, source));
+        }
+    }
+    let count = failed.len();
+    let Some((action, source)) = failed.pop() else {
+        return Ok(());
+    };
+    if count == 1 && not_started.is_empty() {
+        return Err(RunError::NotSent { action, source });
+    }
+    failed.push((action, source));
+    let lines: String = failed
+        .iter()
+        .map(|(action, source)| format!("\n  {action}: {}", source.chain()))
+        .collect();
+    let changes = if count == 1 { "change" } else { "changes" };
+    Err(RunError::NotSent {
+        action: format!("{count} {changes}"),
+        source: Cause::new(lines + &not_started),
+    })
+}
+{{- end }}

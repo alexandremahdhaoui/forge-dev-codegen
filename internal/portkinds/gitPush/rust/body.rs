@@ -35,6 +35,10 @@ impl Impossible for GitPushChange {
         ShownChange::without_content("push from", target)
     }
 
+    fn is_independent(&self) -> bool {
+        true
+    }
+
     fn send(&self, programs: &Programs) -> Result<(), Cause> {
         let git = Git::new(programs, &self.program, &self.repository)?;
         @step push

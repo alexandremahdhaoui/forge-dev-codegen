@@ -38,6 +38,7 @@ impl Restore for GitMoveBranchChange {
         let git = Git::new(programs, &self.program, &self.repository)?;
         let repository = quoted_path(&self.repository);
         git.refuse_a_part_of_a_repository()?;
+        git.refuse_an_open_merge()?;
         let reference = git
             .text(&["symbolic-ref", "--quiet", "HEAD"])
             .map_err(|_| Cause::new(format!("no branch is checked out in {repository}")))?;
@@ -63,7 +64,7 @@ impl Restore for GitMoveBranchChange {
                 plan.show(ShownChange::without_content("leave", target));
             }
         }
-        let (staged, tree) = (git.text(&["write-tree"])?, git.tree(&new)?);
+        let (staged, tree) = (git.tree_of_the_index()?, git.tree(&new)?);
         for (name, version) in versions_only_in_the_index(&git, &staged, [&old, &from, &new])? {
             let kind = if version.is_some() { "version" } else { "removal" };
             let target = format!("the staged {kind} of {} in {repository}", quoted(&name));
@@ -155,7 +156,7 @@ impl Tracked for GitIndex {
         if commit != self.old_commit && commit != self.new_commit {
             return Ok(format!("the index of {commit}").into_bytes());
         }
-        git.text(&["write-tree"]).map(String::into_bytes)
+        git.tree_of_the_index().map(String::into_bytes)
     }
 
     fn write(&self, programs: &Programs, _from: &[u8], to: &[u8], _file_with_to: &Path) -> Result<(), Cause> {

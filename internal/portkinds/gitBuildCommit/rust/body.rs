@@ -5,7 +5,7 @@ use std::path::Path;
 
 use {{ .CratePath }}adapter::run_git::{Difference, Git};
 use {{ .CratePath }}adapter::run_git_commits::built;
-use {{ .CratePath }}adapter::run_names::quoted;
+use {{ .CratePath }}adapter::run_names::{quoted, quoted_path};
 use {{ .CratePath }}adapter::run_programs::Programs;
 use {{ .CratePath }}port::failure::Cause;
 use {{ .CratePath }}types::run::{BuiltCommit, CommitContent, GitBuildCommit};
@@ -13,9 +13,14 @@ use {{ .CratePath }}types::run::{BuiltCommit, CommitContent, GitBuildCommit};
 pub fn read(program: &Path, repository: &Path, request: &GitBuildCommit) -> Result<BuiltCommit, Cause> {
     let programs = &Programs::default();
     let git = Git::new(programs, program, repository)?;
+    git.refuse_an_open_merge()?;
     let parent = git.commit(&request.parent)?;
     let tree = match &request.content {
-        CommitContent::WorkingDirectory => tree_of_the_working_directory(&git, &parent)?,
+        CommitContent::WorkingDirectory => {
+            let tree = tree_of_the_working_directory(&git, &parent)?;
+            refuse_the_marks_of_a_conflict(&git, repository, &parent, &tree)?;
+            tree
+        }
         CommitContent::OldCommit { commit, paths } => tree_with_old_content(&git, &parent, commit, paths)?,
     };
     if tree == git.tree(&parent)? {
@@ -34,6 +39,31 @@ fn tree_of_the_working_directory(git: &Git, parent: &str) -> Result<String, Caus
         }
         Ok(())
     })
+}
+
+fn refuse_the_marks_of_a_conflict(git: &Git, repository: &Path, parent: &str, tree: &str) -> Result<(), Cause> {
+    let changed: Vec<(String, String)> = git
+        .differences(parent, tree, &[])?
+        .into_iter()
+        .filter_map(|Difference { name, after, .. }| Some((name, after?.1)))
+        .collect();
+    let blobs: Vec<&str> = changed.iter().map(|(_, blob)| blob.as_str()).collect();
+    let contents = git.contents(&blobs)?;
+    let marked = changed.iter().zip(&contents).find(|(_, content)| has_the_marks_of_a_conflict(content));
+    match marked {
+        None => Ok(()),
+        Some(((name, _), _)) => Err(Cause::new(format!(
+            "cannot commit {} in {}, the file still has the marks <<<<<<<, ======= and >>>>>>> of a conflict",
+            quoted(name),
+            quoted_path(repository)
+        ))),
+    }
+}
+
+fn has_the_marks_of_a_conflict(content: &[u8]) -> bool {
+    let mut lines = content.split(|byte| *byte == b'\n');
+    let marks: [&[u8]; 3] = [b"<<<<<<< ", b"=======", b">>>>>>> "];
+    marks.iter().all(|mark| lines.any(|line| line.starts_with(mark)))
 }
 
 fn tree_with_old_content(git: &Git, parent: &str, name: &str, paths: &[String]) -> Result<String, Cause> {
