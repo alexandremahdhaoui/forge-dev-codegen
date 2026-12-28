@@ -243,15 +243,19 @@ fn a_restore_saves_unsaved_edits_of_the_sources_as_a_commit_first() {
 }
 
 #[test]
-fn a_copy_that_a_program_changed_is_refused_only_when_the_restore_would_write_it() {
+fn a_read_only_copy_that_a_program_changed_is_refused_also_when_the_restore_would_not_write_it() {
     let pair = Pair::new();
     let one = &pair.one;
     let good = one.head();
     one.write("files/.bashrc", "bashrc 2\n");
     one.done("sync", &[]);
-    put(&one.sandbox.home.join(".vimrc"), 0o644, "written by a program\n");
+    let vimrc = one.sandbox.home.join(".vimrc");
+    put(&vimrc, 0o644, "written by a program\n");
+    assert!(one.refused("restore", &[&good]).contains(".vimrc was edited after sample-tool wrote it"));
+    fs::remove_file(&vimrc).unwrap();
     one.done("restore", &[&good]);
-    assert_eq!(one.home(".vimrc").unwrap(), "written by a program\n");
+    assert_eq!(one.home(".vimrc").unwrap(), "vimrc 1\n");
+    assert_eq!(one.home(".bashrc").unwrap(), "bashrc 1\n");
     put(&one.sandbox.home.join(".bashrc"), 0o644, "written by a program\n");
     assert!(one.refused("restore", &["main@{1}"]).contains(".bashrc was edited after sample-tool wrote it"));
     pair.delete();
