@@ -60,10 +60,10 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 	}
 
 	for kind, token := range map[string]string{
-		"a plain secret":            "s3cret-s3cret",
-		"a secret that Rust quotes": "s3cret\"of\\the\tvault",
-		"a secret with two lines":   "s3cret\nof the vault",
-		"a secret with a line end":  "s3cret-s3cret\n",
+		"a plain secret":                                           "s3cret-s3cret",
+		"a secret that Rust quotes":                                "s3cret\"of\\the\tvault",
+		"a secret with two lines":                                  "s3cret\nof the vault",
+		"a secret with a line end":                                 "s3cret-s3cret\n",
 		"a secret with a short line, a second line and a line end": "s3cret\nof the vault\n",
 	} {
 		for name, test := range map[string]struct {
