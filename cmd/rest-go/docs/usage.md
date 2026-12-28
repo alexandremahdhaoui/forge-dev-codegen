@@ -233,6 +233,11 @@ nor in Rust, so `hexagonal-go` refuses a program whose controller uses such a cl
   controller.
 - A path parameter must be a whole segment, such as `/files/{name}`. `rest-go`
   rejects `/files/{name}.json`.
+- A Go client and a Rust client can give different errors for an unusual redirect
+  address, such as an empty `Location`, `http:/x` or `mailto:a`. Neither client
+  sends anything to another server.
+- A Go client sends only the token when an operation has a token and `base_url`
+  contains a password. A Rust client sends two headers `Authorization`.
 - The HTTP libraries of Go and Rust handle unusual requests differently:
 
 | Request | Go | Rust |
