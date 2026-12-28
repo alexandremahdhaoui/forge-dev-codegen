@@ -114,6 +114,8 @@ func TestNoProgramPrintsASecretThatStandsInTheErrorOfAnAdapter(t *testing.T) {
 				t.Fatalf("reading the port of the server: %v", err)
 			}
 
+			programtest.AwaitHealth(t, health, "/readyz", programtest.HealthyAnswer)
+
 			address := "http://127.0.0.1:" + strings.TrimSpace(strings.TrimPrefix(listening, "LISTENING ")) + "/entries"
 
 			answer, err := http.Post(address, "application/json", strings.NewReader(`{"name":"a"}`))
