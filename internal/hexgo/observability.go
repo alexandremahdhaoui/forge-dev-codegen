@@ -15,6 +15,7 @@
 package hexgo
 
 import (
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -43,6 +44,10 @@ func (w *writer) traces() bool {
 func (w *writer) addObservability(version string) error {
 	if !w.traces() {
 		return nil
+	}
+
+	if version == "" {
+		return errors.New("the forge-dev.yaml of the program has no version, and a server sends its version with each metric. Add a line such as version: 0.1.0")
 	}
 
 	if err := gomodule.CheckLibraries(w.srcDir, "the port Observability of a server", librariesOfObservability...); err != nil {

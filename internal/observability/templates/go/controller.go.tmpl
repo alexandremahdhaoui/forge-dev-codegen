@@ -4,7 +4,6 @@ package observabilitycontroller
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -76,11 +75,16 @@ func (c *controller) Record(ctx context.Context, request observabilitytypes.Requ
 		Attributes:   attributes,
 	})
 
-	if err := errors.Join(measured, traced); err != nil {
-		return fmt.Errorf("recording a request: %w", err)
+	switch {
+	case measured != nil && traced != nil:
+		return fmt.Errorf("recording a request: %w, and %w", measured, traced)
+	case measured != nil:
+		return fmt.Errorf("recording a request: %w", measured)
+	case traced != nil:
+		return fmt.Errorf("recording a request: %w", traced)
+	default:
+		return nil
 	}
-
-	return nil
 }
 
 func attributesOf(operation, method string) observabilitytypes.Attributes {
