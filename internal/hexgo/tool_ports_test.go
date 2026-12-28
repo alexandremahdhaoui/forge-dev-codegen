@@ -111,7 +111,7 @@ func TestEveryVariableOfAProgramStartsWithTheDeclaredPrefix(t *testing.T) {
 func TestAToolPortWithoutItsLibraryIsRefusedByName(t *testing.T) {
 	root := goprogramtest.Copy(t, tools)
 	goprogramtest.Build(t, root)
-	goprogramtest.Change(t, root, "go.mod", "\tgolang.org/x/sys v0.47.0\n", "")
+	goprogramtest.Change(t, root, "go.mod", "\tgolang.org/x/sys v0.51.0\n", "")
 
 	const want = "the port kind callTool"
 	if _, err := goprogramtest.GenerateRoot(t, root); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "golang.org/x/sys") {

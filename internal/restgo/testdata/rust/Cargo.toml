@@ -24,7 +24,7 @@ anyhow = { version = "1", optional = true }
 aws-lc-rs = { version = "1", optional = true }
 axum = { version = "0.8", optional = true }
 http-body-util = { version = "0.1.5", features = ["channel"], optional = true }
-jsonwebtoken = { version = "11", features = ["aws_lc_rs"], optional = true }
+jsonwebtoken = { version = "12", features = ["aws_lc_rs"], optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"], optional = true }
 regex = { version = "1", optional = true }
 serde = { version = "1", features = ["derive"] }
