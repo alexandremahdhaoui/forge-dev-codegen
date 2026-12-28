@@ -124,6 +124,47 @@ func TestAFileWithCommandsFillsTheWholeCellAndLayoutCommandsFillOneDispatcher(t 
 	}
 }
 
+func TestAToolForAgentsThatOpensAnEditorIsRefusedOnItsLine(t *testing.T) {
+	const program = `settings:
+  shellProgram:
+    type: string
+    format: program
+    default: sh
+    description: Shell that starts the editor
+  noteDir:
+    type: string
+    format: directory
+    default: /notes
+    description: Directory of the notes
+controllers:
+  Note:
+    ports:
+      - kind: editFile
+        spec:
+          directory: noteDir
+          program: shellProgram
+    methods:
+      edit: {}
+`
+
+	const commands = `commands:
+  edit:
+    description: Edit a note
+    calls: Note.edit
+    mcp:
+      readOnly: false
+      enabled: true
+`
+
+	root := t.TempDir()
+	programtest.Write(t, root, "Cargo.toml", "[package]\nname = \"demo\"\n\n[dependencies]\nclap = \"4\"\nthiserror = \"2\"\n")
+	programtest.Write(t, root, "controllers.yaml", program)
+
+	refusaltest.CheckInput(t, GenerateInput{Name: "demo", Kind: "cli", Language: "rust", WiringSpec: commands, SrcDir: filepath.Join(root, "src/driver/cli")},
+		map[string]string{refusal.Wiring: commands}, generate, NewHandlers().Generate, func(o *GenerateOutput) []Refusal { return o.Refusals },
+		`wiring:7: enabled is true, but the controller of Note.edit uses editFile, and an agent has no editor and no terminal. Write enabled: false, or move the method to a controller without editFile`)
+}
+
 func TestEachMistakeInTheDocumentsIsRefusedOnItsLineAndTheBuildSaysTheSame(t *testing.T) {
 	const twoWrongCommands = `
 parameters:

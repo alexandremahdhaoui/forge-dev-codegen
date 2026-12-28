@@ -79,7 +79,9 @@ name, the description and the parameters of the command.
 | `readOnly` | `true` when the command changes nothing |
 
 Both keys are required, and `mcp` holds no other key. The generator refuses
-`readOnly: true` on a command whose method carries `changes: true`.
+`readOnly: true` on a command whose method carries `changes: true`. The
+generator also refuses `enabled: true` when the controller of the command uses
+the port kind `editFile`, because an agent has no editor and no terminal.
 
 An agent also reads three hints about each tool. The generator works out the
 hints from the ports of the controller, and an unknown port gives the careful

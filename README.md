@@ -240,7 +240,8 @@ to another process group, for example with `setsid`, keeps running.
 `editFile` starts the editor from the variable `VISUAL`, then `EDITOR`, then `vi`,
 in the same way as git. The key `program` is a shell such as `sh`, because these
 variables can contain arguments, for example `code --wait`. The editor needs the
-terminal of the user, so give the command no key `mcp`.
+terminal of the user. An agent has no terminal, so the generator refuses
+`enabled: true` below the key `mcp` of such a command.
 
 A kind has code for a language when its directory in `internal/portkinds`
 holds a directory with the name of the language, `rust` or `go`. For example,
