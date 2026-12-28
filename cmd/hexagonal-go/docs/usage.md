@@ -545,12 +545,14 @@ program then prints one line to stderr at its start. A request brings its wish i
 the header `forge-injection`, and a command reads the wish from the variable
 `FORGE_INJECTION`. The guide of `hexagonal-rust` describes the wish, the names of the
 errors and the ports in its section with the same name. A Go program accepts the same
-wishes.
+correct wishes. Both languages refuse a wish that contains a key twice.
 
-A Go program differs in two ways:
+A Go program differs in three ways:
 
 - A `delay` stops only its own request, and the end of the `ctx` ends the pause.
-- The message for a wish that is not valid JSON has other words than in Rust.
+- The message has other words than in Rust when a wish is not valid JSON or when a
+  value has a wrong type, such as a number for `port`.
+- Go refuses a few unusual texts that Rust accepts, such as a `delay` of `+1ms`.
 
 The controller must pass the `ctx` of its method to each port. A port that gets
 another `ctx` never sees the wish of a request.

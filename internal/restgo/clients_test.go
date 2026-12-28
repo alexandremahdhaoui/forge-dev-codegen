@@ -42,6 +42,7 @@ type clientCall struct {
 	token string
 	limit time.Duration
 	words []string
+	env   []string
 }
 
 func call(words ...string) clientCall {
@@ -81,7 +82,7 @@ func (p *program) ask(t *testing.T, url string, c clientCall) string {
 	var stdout, stderr strings.Builder
 
 	command := exec.Command(p.probe, append([]string{url, fmt.Sprint(c.limit.Milliseconds()), c.token}, c.words...)...)
-	command.Env, command.Stdout, command.Stderr = []string{}, &stdout, &stderr
+	command.Env, command.Stdout, command.Stderr = append([]string{}, c.env...), &stdout, &stderr
 
 	if err := command.Run(); err != nil {
 		t.Errorf("the %s client fails for %q: %v\n%s", p.language, c.words, err, stderr.String())

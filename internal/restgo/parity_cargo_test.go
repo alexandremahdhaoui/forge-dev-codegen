@@ -322,4 +322,5 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("clients without a server", func(t *testing.T) { compareTheClientsWithoutAServer(t, inGo, inRust) })
 	t.Run("programs with a client", func(t *testing.T) { compareProgramsWithAClient(t, inGo, inRust) })
 	t.Run("errors on request", func(t *testing.T) { compareTheInjection(t, inGo, inRust) })
+	t.Run("errors on request in clients", func(t *testing.T) { compareTheInjectionIntoClients(t, inGo, inRust) })
 }

@@ -216,6 +216,61 @@ func compareTheInjection(t *testing.T, inGo, inRust *program) {
 	compareTheRefusalsOfWishes(t, inGo, inRust)
 }
 
+func compareTheInjectionIntoClients(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	const (
+		stream = "HTTP/1.1 200 OK\r\nconnection: close\r\ncontent-type: text/event-stream\r\n\r\ndata: "
+		note   = `{"id":"1","author":"bob","links":{},"text":"t","pages":1,"tone":"calm"}`
+	)
+
+	compared := comparison{}
+
+	for operation, played := range map[string]struct {
+		call   clientCall
+		answer string
+	}{
+		"NotesClient.writeNote":    {call("writeNote", "t"), answer("201 Created", note)},
+		"NotesClient.findNote":     {call("findNote", "1"), answer("200 OK", foundNote)},
+		"NotesClient.dropNote":     {call("dropNote", "1"), answer("204 No Content", "")},
+		"NotesClient.listNotes":    {call("listNotes", "bob"), answer("200 OK", `{"notes":[`+note+`]}`)},
+		"NotesClient.watchNotes":   {call("watchNotes", "bob"), stream + `{"id":"1","tone":"calm"}` + "\n\n"},
+		"NotesClient.refuse":       {call("refuse", "x"), answer("204 No Content", "")},
+		"PlacesClient.getPlace":    {call("getPlace", "home"), answer("200 OK", `{"name":"home"}`)},
+		"PlacesClient.watchPlaces": {call("watchPlaces"), stream + `{"name":"home"}` + "\n\n"},
+	} {
+		play := func(port, name, when string) (string, string) {
+			told, requests := [2]string{}, [2]string{}
+			wished := played.call
+			wished.env = []string{"GORACE=atexit_sleep_ms=0", "FORGE_INJECTION=" + wish("a", ruleFor(port, `"error": "`+name+`", "when": "`+when+`", "calls": "every"`))}
+
+			for i, p := range []*program{inGo, inRust} {
+				server := startFake(t, 0, played.answer)
+				told[i], requests[i] = p.ask(t, server.url, wished), server.requests()
+			}
+
+			what := fmt.Sprintf("%s with the error %q %s of %s", operation, name, when, port)
+			compared.check(t, what, told[0]+requests[0], told[1]+requests[1])
+			t.Log(what, told[0]+requests[0])
+
+			return told[0], requests[0]
+		}
+
+		if told, requests := play("NoteStore.get", "failure", "beforeCall"); strings.Contains(told, "with a cause") || requests == "" {
+			t.Errorf("%s without a wish for it gives %s after the requests %q", operation, told, requests)
+		}
+
+		for _, name := range []string{"failure", "unavailable", "noteIsUnknown", ""} {
+			for _, when := range []string{"beforeCall", "afterCall"} {
+				told, requests := play(operation, name, when)
+				if !strings.Contains(told, "with a cause") || (requests == "") != (when == "beforeCall") {
+					t.Errorf("%s with the error %q %s gives %s after the requests %q", operation, name, when, told, requests)
+				}
+			}
+		}
+	}
+}
+
 func compareTheRefusalsOfWishes(t *testing.T, inGo, inRust *program) {
 	t.Helper()
 
@@ -236,6 +291,9 @@ func compareTheRefusalsOfWishes(t *testing.T, inGo, inRust *program) {
 		put(`"delay": "1s", "calls": "once"`), put(`"delay": "1s", "calls": null`), put(`"delay": "1s", "calls": 1`), put(`"delay": "1s", "calls": {}`),
 		put(`"delay": "1s", "calls": {"rate": 0.5}`), put(`"delay": "1s", "calls": {"seed": 1}`), put(`"delay": "1s", "calls": {"first": 1, "seed": 1}`),
 		put(`"delay": "1s", "calls": {"first": -1}`), put(`"delay": "1s", "calls": {"first": 1.5}`), put(`"delay": "1s", "calls": {"rate": "1", "seed": 1}`),
+		put(`"delay": "1s", "calls": {"first": 1, "first": 1}`), put(`"delay": "1s", "calls": {"first": null, "rate": 0.5, "seed": 1}`),
+		put(`"delay": "1s", "delay": "2s", ` + every), put(`"port": "NoteStore.get", "delay": "1s", ` + every), put(`"error": null, "error": "failure", ` + every),
+		`{"id": "a", "id": "b", "rules": []}`, `{"id": "a", "rules": [], "rules": []}`, `{"more": 1, "id": "a", "id": "b"}`, `{"id": "a", "id": "b", "more": 1}`,
 		put(`"delay": "1s", "calls": {"first": 0}`), put(`"delay": "1s", "calls": {"rate": 0, "seed": 1}`), put(`"delay": "1s", "calls": {"rate": 1.5, "seed": 1}`),
 	} {
 		answers := [2]string{}
