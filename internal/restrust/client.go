@@ -523,8 +523,9 @@ impl {{ .Struct }} {
 {{ if .HasSegment }}
 fn segment(operation: &str, name: &str, value: &str) -> Result<String, {{ .Error }}> {
     if matches!(value, "." | "..") {
-        return Err({{ .Error }}::Invalid {
+        return Err({{ .Error }}::Refused {
             operation: operation.to_string(),
+            error_type: "{{ requestNotValid }}".to_string(),
             message: format!("validating {name:?}: the value {value:?} is not allowed in a path"),
         });
     }
