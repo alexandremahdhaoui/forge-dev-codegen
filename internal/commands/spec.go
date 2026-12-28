@@ -149,6 +149,7 @@ func parse(doc []byte, tool string, program controllers.Spec) (spec, error) {
 		}
 
 		c.MCP.addHints(called, c.Preview != "", program)
+		mistakes = append(mistakes, inCommand(c.Name, c.MCP.refuseAnEditor(called), mcpKey, enabledKey))
 	}
 
 	return s, errors.Join(append(mistakes, s.checkPreviews())...)

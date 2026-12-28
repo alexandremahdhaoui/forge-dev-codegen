@@ -200,6 +200,24 @@ func TestGoAndRustPrintTheSameAnswerInEachFormat(t *testing.T) {
 		}
 	})
 
+	t.Run("a word in a refusal has the same form", func(t *testing.T) {
+		for _, text := range append([]string{"\u0301a", "a\u0301", "\u200d", "'"}, texts[:200]...) {
+			both.check(t, "stays", "--", text, "")
+
+			if !strings.HasPrefix(text, "-") {
+				both.check(t, text)
+			}
+		}
+	})
+
+	t.Run("two dashes in front of the command are no argument", func(t *testing.T) {
+		for _, words := range [][]string{{"--", "stays"}, {"--"}, {"--", "--help"}, {"--", "--"}, {"--config-file=a", "--", "stays"}, {"--config-file", "--", "--", "stays"}} {
+			if got := both.check(t, words...); got.code != 2 || got.err != "hotel: unknown argument \"--\", see --help\n" {
+				t.Errorf("%q gives %+v", words, got)
+			}
+		}
+	})
+
 	t.Run("a single dash is no command", func(t *testing.T) {
 		for _, words := range [][]string{{"-", "stays"}, {"-"}, {"-", "-"}, {"stays", "-", "-ojson"}} {
 			both.check(t, words...)
@@ -234,8 +252,9 @@ func TestGoAndRustChooseTheFormatInTheSameWay(t *testing.T) {
 		}
 	})
 
-	t.Run("a single dash is no command of a program with a secret", func(t *testing.T) {
+	t.Run("a dash is no command of a program with a secret", func(t *testing.T) {
 		both.check(t, "-", "cards")
+		both.check(t, "--", "cards")
 	})
 
 	t.Run("an empty word hides the other words of a program with a secret", func(t *testing.T) {

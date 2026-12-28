@@ -23,7 +23,9 @@ types:
     marks:
       map: integer
     mood: Mood
-    name: string
+    name:
+      type: string
+      personalData: true
     note:
       optional: string
     seat:
@@ -31,7 +33,9 @@ types:
     visits: integer
     weight: number
   Drink:
-    title: string
+    title:
+      type: string
+      personalData: true
   Mood:
     enum:
       - calm

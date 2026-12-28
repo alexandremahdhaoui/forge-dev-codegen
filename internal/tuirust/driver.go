@@ -215,6 +215,8 @@ impl TuiDriver {
         let mut prompt: Option<String> = None;
         let mut step = self.tick(blank)?;
 
+        listen_for_a_new_window_size().map_err(|source| TuiDriverError::Read { tick_ms, source })?;
+
         while !step.ends {
             draw(&step.frame, prompt.as_deref()).map_err(|source| TuiDriverError::Draw { source })?;
 
@@ -372,6 +374,10 @@ fn enter_the_terminal() -> std::io::Result<()> {
     }
 
     Ok(())
+}
+
+fn listen_for_a_new_window_size() -> std::io::Result<()> {
+    event::poll(Duration::ZERO).map(|_| ())
 }
 
 fn leave_the_terminal() -> std::io::Result<()> {
