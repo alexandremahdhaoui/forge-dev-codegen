@@ -19,13 +19,14 @@ import (
 	"slices"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 type Store struct {
 	Name     string
+	Domain   string
 	Snake    string
-	Upper    string
 	Key      string
 	Order    string
 	Uniques  [][]string
@@ -36,28 +37,37 @@ type Store struct {
 	PathsOfPersonalData []string
 }
 
-func Stores(doc []byte, names []string) ([]Store, error) {
+func Stores(doc []byte, domains []string) ([]Store, error) {
 	spec, err := controllers.Parse(doc)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", controllers.File, err)
 	}
 
-	stores := make([]Store, 0, len(names))
+	stores := []Store{}
 
-	for _, name := range names {
-		declared, known := spec.Store(name)
-		if !known {
-			return nil, fmt.Errorf("finding store %q: %s has no store with this name", name, controllers.File)
+	for i, name := range domains {
+		if slices.Contains(domains[:i], name) {
+			return nil, fmt.Errorf("finding the domain %q: it is listed twice", name)
 		}
 
-		if !slices.Contains(declared.Adapters, controllers.AdapterSqlite) {
-			return nil, fmt.Errorf("finding store %q: it has no adapter %s, so no program opens its file", name, controllers.AdapterSqlite)
+		declared := spec.Domains()
+
+		at := slices.IndexFunc(declared, func(d controllers.Domain) bool { return d.Name == name })
+		if at == -1 {
+			return nil, fmt.Errorf("finding the domain %q: no store of %s has this %s", name, controllers.File, cellmanifest.StorageKey)
 		}
 
-		row, _ := spec.Type(declared.Row)
-		store := storeFrom(declared, row)
-		store.PathsOfPersonalData = spec.PathsOfPersonalData(row)
-		stores = append(stores, store)
+		if !slices.Contains(declared[at].Kinds, controllers.AdapterSqlite) {
+			return nil, fmt.Errorf("finding the domain %q: its stores have no adapter %s, so no program opens its file", name, controllers.AdapterSqlite)
+		}
+
+		for _, table := range declared[at].Stores {
+			found, _ := spec.Store(table)
+			row, _ := spec.Type(found.Row)
+			store := storeFrom(found, row)
+			store.PathsOfPersonalData = spec.PathsOfPersonalData(row)
+			stores = append(stores, store)
+		}
 	}
 
 	return stores, nil
@@ -65,11 +75,11 @@ func Stores(doc []byte, names []string) ([]Store, error) {
 
 func storeFrom(declared controllers.Store, row controllers.Type) Store {
 	store := Store{
-		Name:  declared.Name,
-		Snake: rustname.Snake(declared.Prefix()),
-		Upper: rustname.Upper(declared.Prefix()),
-		Key:   declared.Key,
-		Order: declared.Order,
+		Name:   declared.Name,
+		Domain: declared.Domain,
+		Snake:  rustname.Snake(declared.Prefix()),
+		Key:    declared.Key,
+		Order:  declared.Order,
 	}
 
 	for _, l := range declared.Lookups {

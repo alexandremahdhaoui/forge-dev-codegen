@@ -20,7 +20,7 @@ func TestTheCheckRefusesAnEmptyValueOfARequiredKey(t *testing.T) {
 	complete := func() map[string]any {
 		return map[string]any{
 			"specPath": "controllers.yaml",
-			"stores":   []any{"GreetingStore"},
+			"storage":  []any{"hotel"},
 		}
 	}
 
@@ -30,7 +30,7 @@ func TestTheCheckRefusesAnEmptyValueOfARequiredKey(t *testing.T) {
 
 	for key, empty := range map[string]any{
 		"specPath": "",
-		"stores":   []any{},
+		"storage":  []any{},
 	} {
 		spec := complete()
 		spec[key] = empty
