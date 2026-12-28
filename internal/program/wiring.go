@@ -42,6 +42,8 @@ type Wiring struct {
 	Ports        map[string]WiringPort   `json:"ports,omitempty"`
 	Drivers      map[string]WiringDriver `json:"drivers,omitempty"`
 	InjectErrors *WiringSwitch           `json:"injectErrors,omitempty"`
+
+	Storage map[string]WiringStorage `json:"storage,omitempty"`
 }
 
 func (w Wiring) PrefixOfVariables() string {
@@ -54,6 +56,10 @@ func (w Wiring) PrefixOfVariables() string {
 
 type WiringSwitch struct {
 	Default *bool `json:"default"`
+}
+
+type WiringStorage struct {
+	Default string `json:"default"`
 }
 
 type WiringPort struct {
@@ -125,7 +131,7 @@ func unknownKeys(doc []byte) error {
 
 	injectErrors, _ := held["injectErrors"].(map[string]any)
 	mistakes := []error{
-		unknownIn(held, "binary", "drivers", "envPrefix", "injectErrors", "ports"),
+		unknownIn(held, "binary", "drivers", "envPrefix", "injectErrors", "ports", cellmanifest.StorageKey),
 		refusal.At(unknownIn(injectErrors, "default"), "injectErrors"),
 	}
 
@@ -136,7 +142,7 @@ func unknownKeys(doc []byte) error {
 	for _, section := range []struct {
 		name string
 		keys []string
-	}{{"drivers", []string{"enabled", "limits"}}, {"ports", []string{"default", cellmanifest.TimeLimitKey}}} {
+	}{{"drivers", []string{"enabled", "limits"}}, {"ports", []string{"default", cellmanifest.TimeLimitKey}}, {cellmanifest.StorageKey, []string{"default"}}} {
 		entries, _ := held[section.name].(map[string]any)
 
 		for _, name := range slices.Sorted(maps.Keys(entries)) {
@@ -156,7 +162,7 @@ func unknownIn(held map[string]any, known ...string) error {
 
 	for _, key := range slices.Sorted(maps.Keys(held)) {
 		if !slices.Contains(known, key) {
-			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors and ports, injectErrors has the key default, an entry of ports has the keys default and timeLimit, an entry of drivers has the keys enabled and limits, and limits has the key openRequests", key), key))
+			mistakes = append(mistakes, refusal.At(fmt.Errorf("unknown key %q, the keys are binary, drivers, envPrefix, injectErrors, ports and storage, injectErrors has the key default, an entry of storage has the key default, an entry of ports has the keys default and timeLimit, an entry of drivers has the keys enabled and limits, and limits has the key openRequests", key), key))
 		}
 	}
 

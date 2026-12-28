@@ -59,8 +59,8 @@ type plan struct {
 	Version      string
 	Description  string
 
-	concrete  map[string]mountedDirectory
-	databases map[string]string
+	concrete map[string]mountedDirectory
+	spec     controllers.Spec
 }
 
 func (p plan) HasTargets() bool {
@@ -84,6 +84,7 @@ type portPlan struct {
 	ConfigVar  string
 	Candidates []candidatePlan
 	Names      string
+	What       string
 
 	ReadsSetting bool
 	Injected     bool
@@ -92,6 +93,7 @@ type portPlan struct {
 
 type candidatePlan struct {
 	Name       string
+	Word       string
 	Database   string
 	New        string
 	ConfigType string
@@ -278,7 +280,11 @@ func buildPlan(w *writer, wiring program.Wiring, service string, cells cells) (p
 		EnvPrefix:   wiring.PrefixOfVariables(),
 		ConfigType:  rustname.Pascal(service) + "Config",
 		concrete:    w.concrete,
-		databases:   w.databases,
+		spec:        w.spec,
+	}
+
+	if err := errors.Join(checkStorage(w.spec, wiring), w.spec.CheckTransactions(w.isReadOnly)); err != nil {
+		return plan{}, err
 	}
 
 	scripts := append([]cellmanifest.BuildScript{}, merged.BuildScripts...)
@@ -737,7 +743,7 @@ func planPort(
 	byName map[string]cellmanifest.AdapterEntry,
 	imports map[string]bool,
 ) (portPlan, error) {
-	names, chosen, err := portBlock(trait, consumer, wiring, merged)
+	chosen, err := p.choiceOf(trait, consumer, wiring, merged)
 	if err != nil {
 		return portPlan{}, err
 	}
@@ -753,14 +759,15 @@ func planPort(
 	pp := portPlan{
 		Trait:     trait,
 		Var:       rustname.Snake(trait),
-		ConfigVar: program.ConfigKey(trait),
-		Names:     list(names),
+		ConfigVar: chosen.Key,
+		Names:     chosen.words(),
+		What:      chosen.What,
 	}
 
 	imports[p.Crate+"::"+portEntry.Port.Module+"::"+trait] = true
 
-	for _, name := range names {
-		cp, err := planCandidate(p, trait, name, wiring.Ports[trait].TimeLimit, byName, imports)
+	for _, candidate := range chosen.Candidates {
+		cp, err := planCandidate(p, trait, candidate, chosen.Key, wiring.Ports[trait].TimeLimit, byName, imports)
 		if err != nil {
 			return portPlan{}, err
 		}
@@ -770,19 +777,19 @@ func planPort(
 		}
 
 		pp.Candidates = append(pp.Candidates, cp)
-		pp.ReadsSetting = len(byName[name].Adapter.Settings) > 0
+		pp.ReadsSetting = len(byName[candidate.Adapter].Adapter.Settings) > 0
 	}
 
 	if pp.ReadsSetting {
 		return pp, nil
 	}
 
-	p.Keys = append(p.Keys, specKey{
-		Key:         program.ConfigKey(trait),
-		Owner:       fmt.Sprintf("port %q", trait),
+	p.addKey(specKey{
+		Key:         chosen.Key,
+		Owner:       chosen.Owner,
 		Type:        "string",
-		Default:     chosen,
-		Description: "Which " + trait + " adapter to build, one of " + pp.Names,
+		Default:     chosen.Default,
+		Description: chosen.Description,
 	})
 
 	return pp, nil
@@ -907,11 +914,15 @@ func checkTimeLimit(trait string, isAClient bool, block program.WiringPort) erro
 
 func planCandidate(
 	p *plan,
-	trait, name string,
+	trait string,
+	chosen candidate,
+	choiceKey string,
 	timeLimit *string,
 	byName map[string]cellmanifest.AdapterEntry,
 	imports map[string]bool,
 ) (candidatePlan, error) {
+	name := chosen.Adapter
+
 	entry, provided := byName[name]
 	if !provided {
 		return candidatePlan{}, fmt.Errorf(
@@ -929,7 +940,8 @@ func planCandidate(
 
 	cp := candidatePlan{
 		Name:       name,
-		Database:   p.databases[name],
+		Word:       chosen.Word,
+		Database:   chosen.Database,
 		New:        entry.Adapter.Type + "::new",
 		ConfigType: entry.Adapter.Type + "Config",
 		Fallible:   entry.Adapter.Fallible,
@@ -950,7 +962,7 @@ func planCandidate(
 
 	for _, field := range sortedFieldNames(entry.Adapter.Config) {
 		declared := entry.Adapter.Config[field]
-		key := program.ConfigKey(name, field)
+		key := program.ConfigKey(chosen.Prefix, field)
 
 		if declared.Wiring == cellmanifest.TimeLimitKey {
 			declared.Type, declared.Format, declared.Default = cellmanifest.FieldTypeString, cellmanifest.FormatDuration, *timeLimit
@@ -961,7 +973,7 @@ func planCandidate(
 			Expr: readExpr(key, declared),
 		})
 
-		p.Keys = append(p.Keys, pickedKey(declaredKey(key, fmt.Sprintf("adapter %q", name), declared), program.ConfigKey(trait), name))
+		p.addKey(pickedKey(declaredKey(key, chosen.Owner, declared), choiceKey, chosen.Word))
 	}
 
 	for _, field := range sortedKeys(entry.Adapter.Settings) {

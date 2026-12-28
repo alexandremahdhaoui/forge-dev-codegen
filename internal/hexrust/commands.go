@@ -308,7 +308,7 @@ func planCommand(p *plan, w *writer, declared cellmanifest.Command, wiring progr
 }
 
 func planControllersOf(c *commandPlan, p *plan, w *writer, changesOf map[string]bool, wiring program.Wiring, imports map[string]bool) error {
-	own := plan{Crate: p.Crate, concrete: w.concrete, databases: w.databases}
+	own := plan{Crate: p.Crate, concrete: w.concrete, spec: w.spec}
 	planControllers(&own, w, changesOf, imports)
 
 	if err := planPorts(&own, w, wiring, imports); err != nil {

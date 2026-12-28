@@ -25,6 +25,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/storeddl"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
@@ -54,12 +55,14 @@ type sharedStoreView struct {
 	SqliteLibrary string
 	HasSecret     bool
 	JSON          *jsonTypes
+	Schemas       []assignment
 }
 
 type storeView struct {
 	storeddl.Statements
 
-	SchemaError string
+	SchemaError    string
+	SchemaOfDomain string
 
 	Header      string
 	Port        string
@@ -330,6 +333,12 @@ func (w *writer) addStores() error {
 	}
 	files := map[string]string{"transaction": "transaction", "values": "store_values"}
 
+	for _, domain := range w.spec.Domains() {
+		if slices.Contains(domain.Kinds, controllers.AdapterSqlite) {
+			shared.Schemas = append(shared.Schemas, assignment{Name: schemaConstant(domain.Name), Value: storeddl.SchemaOf(w.spec, domain)})
+		}
+	}
+
 	for _, store := range w.spec.Stores {
 		row, _ := w.spec.Type(store.Row)
 		shared.HasSecret = shared.HasSecret || row.HoldsSecret()
@@ -352,6 +361,8 @@ func (w *writer) addStores() error {
 	return nil
 }
 
+func schemaConstant(domain string) string { return "schemaOf" + goname.Exported(domain) }
+
 func named(name string) controllers.Shape {
 	return controllers.Shape{Kind: controllers.Named, Type: name}
 }
@@ -371,7 +382,7 @@ func (w *writer) viewOfStore(store controllers.Store, json *jsonTypes) storeView
 		HidesRow: len(w.spec.PathsOfPersonalData(row)) > 0,
 		Key:      store.Key, KeyField: goname.Exported(store.Key), KeyArgument: goname.Argument(store.Key),
 	}
-	v.SchemaError = v.CreatingTheSchema("%s")
+	v.SchemaError, v.SchemaOfDomain = v.CreatingTheSchema("%s"), schemaConstant(store.Domain)
 	v.MissingText = "the " + v.Snake + " store holds no row under " + store.Key + " "
 	v.WriteHeld, v.ReadHeld, v.ReadRow = json.write("row", named(row.Name)), json.read(named(row.Name)), json.read(named(answered))
 
@@ -455,7 +466,7 @@ func (w *writer) addStore(store controllers.Store, json *jsonTypes) error {
 		w.provide(storePackage, adapter)
 
 		built := w.built[adapter.Name]
-		built.Database = databases[kind].Var
+		built.Database, built.Word, built.Prefix = databases[kind].Var, kind, program.StorageKey(store.Domain, kind)
 		w.built[adapter.Name] = built
 	}
 

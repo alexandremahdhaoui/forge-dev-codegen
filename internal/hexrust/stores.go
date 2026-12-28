@@ -26,11 +26,6 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
-const (
-	defaultStorePath     = ":memory:"
-	defaultStoreCapacity = 100
-)
-
 var cratesOfADigest = []string{"aws-lc-rs"}
 
 type lookupView struct {
@@ -88,6 +83,7 @@ type storeView struct {
 	HasPageAll         bool
 	ShowsRow           bool
 	Schema             string
+	SchemaOfDomain     string
 	SchemaError        string
 	Order              string
 	OrderIdent         string
@@ -167,6 +163,7 @@ func viewOfStore(spec controllers.Spec, store controllers.Store) storeView {
 	uniques, pages := v.addLookups(spec, row, store)
 
 	v.Schema = storeddl.Table(storeddl.Shape{Snake: v.Snake, Key: store.Key, Order: store.Order, Uniques: uniques, Pages: pages})
+	v.SchemaOfDomain = schemaConstant(store.Domain)
 	v.SchemaError = schemaError(v.Snake, uniques)
 
 	if store.Publishes != nil {
@@ -418,36 +415,13 @@ func (w *writer) addStores() error {
 
 		w.injectInto(v.injected())
 
-		consumed := []string{}
-		if store.Publishes != nil {
-			consumed = append(consumed, store.Publishes.Port())
-		}
-
-		for _, kind := range store.Adapters {
-			adapter := cellmanifest.Adapter{
-				Name:       rustname.AdapterName(v.Name, kind),
-				Module:     "adapter::" + rustname.AdapterName(v.Name, kind),
-				Implements: v.Port,
-				Fallible:   true,
-				Ports:      consumed,
-			}
-
+		for i, adapter := range storeddl.Adapters(store) {
 			source := "sqlite"
-			adapter.Type = v.Struct
-			adapter.Config = map[string]cellmanifest.ConfigField{"path": {
-				Type:        cellmanifest.FieldTypeString,
-				Default:     defaultStorePath,
-				Description: "The sqlite file the " + v.Snake + " store opens",
-			}}
+			adapter.Module, adapter.Type = "adapter::"+adapter.Name, v.Struct
 
-			if kind == controllers.AdapterMemory {
+			if store.Adapters[i] == controllers.AdapterMemory {
 				source = "memory_store"
 				adapter.Type = v.MemoryStruct
-				adapter.Config = map[string]cellmanifest.ConfigField{"capacity": {
-					Type:        cellmanifest.FieldTypeInteger,
-					Default:     defaultStoreCapacity,
-					Description: "How many " + v.Snake + " rows the memory store holds before it refuses a new one",
-				}}
 			} else if err := portkinds.CheckCratesOf(w.srcDir, "the sqlite adapter of the store "+store.Name, []string{"serde_json"}); err != nil {
 				return err
 			}
@@ -457,7 +431,6 @@ func (w *writer) addStores() error {
 			}
 
 			w.adapt(adapter)
-			w.databases[adapter.Name] = kind
 		}
 
 		if store.Publishes != nil {

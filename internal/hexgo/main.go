@@ -15,6 +15,7 @@
 package hexgo
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"path"
@@ -68,6 +69,7 @@ type mainPort struct {
 	Var      string
 	Type     string
 	Key      string
+	What     string
 	Adapters []mainAdapter
 	Names    string
 }
@@ -273,7 +275,11 @@ func (w *writer) inputOf(planned hexrust.ProgramCommand, tool cellmanifest.Tool,
 }
 
 func (w *writer) mainPortOf(name string, imports map[string]bool) mainPort {
-	port := mainPort{Name: name, Var: goname.Unexported(name) + "Port", Type: w.givenType(name), Key: goname.Exported(program.ConfigKey(name))}
+	port := mainPort{Name: name, Var: goname.Unexported(name) + "Port", Type: w.givenType(name), Key: goname.Exported(program.ConfigKey(name)), What: "adapter"}
+	if store, isStore := w.spec.Store(name); isStore {
+		port.Key, port.What = goname.Exported(program.StorageKey(store.Domain)), cellmanifest.StorageKey
+	}
+
 	imports[w.packageOf(w.placeOfPort(name))] = true
 	names := []string{}
 
@@ -283,16 +289,18 @@ func (w *writer) mainPortOf(name string, imports map[string]bool) mainPort {
 		}
 
 		built := w.built[declared.Name]
-		adapter := mainAdapter{Name: declared.Name, Package: built.Package, New: built.New}
+		adapter := mainAdapter{Name: cmp.Or(built.Word, declared.Name), Package: built.Package, New: built.New}
 
 		for _, field := range slices.Sorted(maps.Keys(built.Config)) {
-			value := valueOfAPath(program.ConfigKey(declared.Name, field), built.Config[field].Format)
+			key := program.ConfigKey(cmp.Or(built.Prefix, declared.Name), field)
+
+			value := valueOfAPath(key, built.Config[field].Format)
 			if built.Config[field].Type == cellmanifest.FieldTypeInteger {
 				value = "int64(" + value + ")"
 			}
 
 			if built.Config[field].Wiring == cellmanifest.TimeLimitKey {
-				adapter.TimeLimit = &assignment{Name: program.ConfigKey(declared.Name, field), Value: value}
+				adapter.TimeLimit = &assignment{Name: key, Value: value}
 			}
 
 			adapter.Fields = append(adapter.Fields, assignment{Name: built.Fields[field], Value: value})
@@ -307,9 +315,10 @@ func (w *writer) mainPortOf(name string, imports map[string]bool) mainPort {
 		}
 
 		port.Adapters = append(port.Adapters, adapter)
-		names = append(names, declared.Name)
+		names = append(names, adapter.Name)
 	}
 
+	slices.Sort(names)
 	port.Names = strings.Join(names, ", ")
 
 	return port
