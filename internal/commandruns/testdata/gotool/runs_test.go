@@ -660,6 +660,54 @@ func TestAnOwnerThatTheRecordCannotHoldIsRefusedBeforeAnyChange(t *testing.T) {
 	}
 }
 
+func TestAFailedProgramStopsTheRunAndNamesEachProgramThatDidNotStart(t *testing.T) {
+	const failed = `start sh -c "exit 3"`
+
+	for name, test := range map[string]struct {
+		later []string
+		want  string
+	}{
+		"the last program": {nil, "the files are written and " + failed + " failed, start the command again: sh ended with exit status: 3"},
+		"the second of four programs": {
+			[]string{"touch started", "exit 4"},
+			"the files are written and 1 change failed, start the command again: \n  " + failed + ": sh ended with exit status: 3" +
+				"\n  not started: start sh -c \"touch started\"\n  not started: start sh -c \"exit 4\"",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+
+			s := newSandbox(t)
+			changes := runtypes.NewSampleChanges(runtypes.SampleSettings{HomeDir: s.home, Shell: "sh"})
+			changes.WriteFileInHomeDir(runtypes.WriteFile{Path: "created", Content: []byte("text"), Mode: 0o600})
+
+			for _, command := range append([]string{"exit 0", "exit 3"}, test.later...) {
+				changes.RunProgramShell(runtypes.RunProgram{Arguments: []string{"-c", command}})
+			}
+
+			run := runadapter.New(s.state)
+			defer run.Release()
+
+			checked, err := run.Check(context.Background(), changes.List())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := checked.Perform(context.Background()); err == nil || err.Error() != test.want {
+				t.Errorf("got  %v\nwant %s", err, test.want)
+			}
+
+			if _, missing := os.Stat(filepath.Join(s.home, "created")); missing != nil {
+				t.Errorf("the file is not written: %v", missing)
+			}
+
+			if _, missing := os.Stat("started"); missing == nil {
+				t.Error("a program started after the failed one")
+			}
+		})
+	}
+}
+
 func TestAHiddenCopyThatNobodyCanReadNeverStopsTheRecovery(t *testing.T) {
 	before, _, steps, _ := statesAndSteps(t)
 	swap := lastStep(t, steps, "step rename", "/run.stage to")

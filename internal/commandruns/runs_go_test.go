@@ -36,9 +36,11 @@ func TestARunOfAGoProgramNeverLosesAnEditAndEndsBeforeOrAfterWhateverStopsIt(t *
 		declared = append(declared, portkinds.CommandPort{Kind: kind, Settings: map[string]string{"directory": "homeDir"}})
 	}
 
+	declared = append(declared, portkinds.CommandPort{Kind: "runProgram", Settings: map[string]string{"program": "shell"}})
+
 	ports, err := table.ResolveCommands(portkinds.Go, portkinds.CommandCell{
 		Tool:       "sample-tool",
-		Parameters: []portkinds.Parameter{{Name: "homeDir", Format: cellmanifest.FormatDirectory}},
+		Parameters: []portkinds.Parameter{{Name: "homeDir", Format: cellmanifest.FormatDirectory}, {Name: "shell", Format: cellmanifest.FormatProgram}},
 		Commands:   []portkinds.Command{{Name: "sample", Ports: declared}},
 	})
 	if err != nil {
