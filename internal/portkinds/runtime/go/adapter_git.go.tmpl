@@ -127,10 +127,13 @@ func (g git) inTheTerminal(ctx context.Context, arguments ...string) error {
 }
 
 func (g git) bytes(ctx context.Context, arguments ...string) ([]byte, error) {
-	command := g.command(ctx, arguments)
+	return g.answer(inItsOwnGroup(g.command(ctx, arguments)), arguments)
+}
+
+func inItsOwnGroup(command *exec.Cmd) *exec.Cmd {
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
-	return g.answer(command, arguments)
+	return command
 }
 
 func (g git) text(ctx context.Context, arguments ...string) (string, error) {
@@ -139,6 +142,10 @@ func (g git) text(ctx context.Context, arguments ...string) (string, error) {
 		return "", err
 	}
 
+	return g.textOf(arguments, answer)
+}
+
+func (g git) textOf(arguments []string, answer []byte) (string, error) {
 	if !utf8.Valid(answer) {
 		return "", g.failed(arguments, errors.New("reading the answer: the text is not written in UTF-8"))
 	}

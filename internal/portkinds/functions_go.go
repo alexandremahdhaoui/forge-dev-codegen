@@ -35,11 +35,14 @@ const (
 	placeOfGoAdapters = "internal/adapter/runadapter"
 	filePrefixOfGo    = "zz_generated."
 	typesInAdapters   = "runtypes."
+	builtCommitInGo   = "*BuiltCommit"
 )
 
 var goTypes = map[string]string{
 	"boolean":        "bool",
+	"builtCommit":    builtCommitInGo,
 	"bytes":          "[]byte",
+	"commitContent":  "CommitContent",
 	"mode":           "uint32",
 	"optionalFile":   "*FileContent",
 	"optionalFiles":  "[]NamedFile",
@@ -75,6 +78,10 @@ type goData struct {
 	Planned        []string
 	Impossibles    []string
 	Command        goCommand
+}
+
+func (d goData) BuildsCommits() bool {
+	return slices.ContainsFunc(d.Kinds, func(k goKind) bool { return k.Answers == builtCommitInGo })
 }
 
 type goKind struct {

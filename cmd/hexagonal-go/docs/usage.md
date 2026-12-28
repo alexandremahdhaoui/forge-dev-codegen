@@ -326,6 +326,7 @@ A port kind is an adapter that the generator writes completely.
 | `readProgramOutput` | `program` | starts a program that changes nothing, and answers its exit code and both outputs |
 | `runProgram` | `program` | starts the program after the files are written |
 | `callEngineTool` | `directory` | starts an engine in the directory and calls one tool through the protocol MCP |
+| `gitBuildCommit` | `program`, `repository` | builds a commit and moves no branch, no index and no file |
 | `gitClone` | `directory`, `program` | clones a repository into a new directory below `directory` |
 | `gitFetch` | `program`, `repository` | fetches one branch, and can refuse a commit without an allowed signature |
 | `countUp` | none | returns the next number, starts at one and never fails. In a program with `--mcp`, each call of a tool starts at one again |
@@ -456,6 +457,20 @@ git is ready, so a stopped command never leaves a part of a repository. A comple
 clone stays when a later change of the same run fails. The port refuses an address
 with a password, because the list of changes shows the address. After Ctrl-C or
 SIGTERM git gets 10 seconds to end.
+
+`gitBuildCommit` returns the hash of the new commit and all its files. `Content` is
+either the working directory or some paths of an old commit. The port answers the
+parent when the content does not change. The port refuses a repository with an open
+merge, rebase, cherry-pick, revert or `git am`, and a changed file with the marks
+`<<<<<<<`, `=======` and `>>>>>>>` of a conflict.
+
+```go
+built, err := ports.Reads.GitBuildCommitInRepository(ctx, runtypes.GitBuildCommit{
+	Parent:  "HEAD",
+	Content: runtypes.CommitContent{WorkingDirectory: true},
+	Message: "Save the settings",
+})
+```
 
 `gitFetch` returns the hash of the newest commit of the branch and changes no file in
 the working directory. With `AllowedSigners`, the path of a file with allowed SSH keys,
