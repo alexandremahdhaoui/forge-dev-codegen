@@ -38,6 +38,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -185,8 +186,8 @@ func (c *coverage) check() error {
 }
 
 func sectionsOf(path string, source []byte) (fields, error) {
-	var root document.Node
-	if err := document.Unmarshal(source, &root); err != nil {
+	root, err := yaml12.Read(source)
+	if err != nil {
 		return nil, fmt.Errorf("reading the places in %s: %w", path, err)
 	}
 
@@ -647,7 +648,7 @@ func (c *coverage) valueIn(o vectorcase.Case, key configgen.Key) (string, bool) 
 	}
 
 	var entries map[string]any
-	if err := yaml.Unmarshal([]byte(c.filesBefore(o)[c.configFileOf(o)]), &entries); err != nil {
+	if err := yaml12.Decode([]byte(c.filesBefore(o)[c.configFileOf(o)]), &entries); err != nil {
 		return "", false
 	}
 
@@ -882,7 +883,7 @@ func defaultsOfAStage(stage entry) (vectorcase.Defaults, error) {
 	var expect struct {
 		Default vectorcase.Defaults `json:"default"`
 	}
-	if err := yaml.Unmarshal(raw, &expect); err != nil {
+	if err := yaml12.Decode(raw, &expect); err != nil {
 		return vectorcase.Defaults{}, fmt.Errorf("reading expect of the stage %s: %w", stage.Name, err)
 	}
 

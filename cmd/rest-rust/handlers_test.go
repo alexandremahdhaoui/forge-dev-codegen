@@ -291,7 +291,7 @@ layout:
 		}},
 		"two calls that do not fit their methods": {rightDocument, wrongMapping, []string{
 			`config:7: the mapping names "title", the fields of Place are name`,
-			`config:8: operation getRest calls Player.put: path parameter "name" has no field in PutPlayer, whose fields are alias, badges, blank, born, castle, cursor, depth, friends, homes, id, labels, lang, letters, level, page, part, photo, placesByName, punctuation, rank, remark, score, scores, seenAt, share, solid, steps, tag, visitor, warmth, word, name both alike or map a direct field with request`,
+			`config:8: operation getRest calls Player.put: path parameter "name" has no field in PutPlayer, whose fields are alias, badges, blank, born, castle, cursor, depth, friends, homes, id, labels, lang, letters, level, page, part, photo, placesByName, position, punctuation, rank, remark, score, scores, seenAt, share, solid, steps, tag, visitor, warmth, word, name both alike or map a direct field with request`,
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {

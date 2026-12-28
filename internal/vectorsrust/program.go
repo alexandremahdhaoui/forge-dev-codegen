@@ -23,8 +23,6 @@ import (
 	"slices"
 	"strings"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/controllers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
@@ -33,6 +31,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/restapi"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/udprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -128,7 +127,7 @@ func (p program) readDriver(directory string) (driver, bool, error) {
 	}
 
 	var config cellConfig
-	if err := yaml.Unmarshal(source, &config); err != nil {
+	if err := yaml12.Decode(source, &config); err != nil {
 		return driver{}, false, fmt.Errorf("parsing %s: %w", cellConfigFile, err)
 	}
 

@@ -29,7 +29,15 @@
         - "printf 'kind: Server\\nmetadata:\\n  name: web\\nport: 0x1F\\nweight: 2\\nisPublic: true\\nowner:\\nenvironment:\\n  PORT: \"8080\"\\n' > directory/web.yaml"
       takes:
         path: ""
-      answers: "web.yaml Server(Server { environment: Some({\"PORT\": \"8080\"}), is_public: Some(true), kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: Some(31), weight: Some(2.0) })"
+      answers: "web.yaml Server(Server { environment: Some({\"PORT\": \"8080\"}), is_public: Some(true), kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: Some(31), position: None, weight: Some(2.0) })"
+- name: a property with the name y arrives under this name
+  calls:
+    - given:
+        - "mkdir directory"
+        - "printf 'kind: Server\\nmetadata:\\n  name: web\\nposition:\\n  x: 3\\n  y: 5\\n' > directory/web.yaml"
+      takes:
+        path: ""
+      answers: "web.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: None, position: Some(Position { x: 3, y: Some(5) }), weight: None })"
 - name: a number that is no whole number of ten keeps its value
   calls:
     - given:
@@ -37,7 +45,7 @@
         - "printf 'kind: Server\\nmetadata:\\n  name: web\\nport: 0o17\\nweight: -.inf\\n---\\nkind: Server\\nmetadata:\\n  name: api\\nport: -7\\nweight: 0x10\\n' > directory/web.yaml"
       takes:
         path: ""
-      answers: "web.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: Some(15), weight: Some(-inf) })\nweb.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"api\" }, owner: None, port: Some(-7), weight: Some(16.0) })"
+      answers: "web.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: Some(15), position: None, weight: Some(-inf) })\nweb.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"api\" }, owner: None, port: Some(-7), position: None, weight: Some(16.0) })"
 - name: a hexadecimal number above 64 bits keeps its value
   calls:
     - given:
@@ -45,7 +53,7 @@
         - "printf 'kind: Server\\nmetadata:\\n  name: web\\nweight: 0x100000000000000000000\\n' > directory/web.yaml"
       takes:
         path: ""
-      answers: "web.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: None, weight: Some(1.2089258196146292e24) })"
+      answers: "web.yaml Server(Server { environment: None, is_public: None, kind: \"Server\", metadata: Metadata { labels: None, name: \"web\" }, owner: None, port: None, position: None, weight: Some(1.2089258196146292e24) })"
 - name: a number that is larger than every number of 64 bits is refused with its line
   calls:
     - given:

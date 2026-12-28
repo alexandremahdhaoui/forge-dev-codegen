@@ -23,9 +23,9 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
-	config "sigs.k8s.io/yaml"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 type Refusal struct {
@@ -71,7 +71,7 @@ func CheckInput[I, O any, E entry](
 ) {
 	t.Helper()
 
-	if err := config.Unmarshal([]byte(documents[refusal.Config]), &input); err != nil {
+	if err := yaml12.Decode([]byte(documents[refusal.Config]), &input); err != nil {
 		t.Fatalf("reading the config: %v", err)
 	}
 
@@ -114,8 +114,8 @@ func lineOf(t testing.TB, found Refusal, document string) int {
 func lineOfKeys(t testing.TB, document string, path []any) int {
 	t.Helper()
 
-	var root yaml.Node
-	if err := yaml.Unmarshal([]byte(document), &root); err != nil || len(root.Content) == 0 {
+	root, err := yaml12.Read([]byte(document))
+	if err != nil || len(root.Content) == 0 {
 		t.Fatalf("reading the document %q: %v", document, err)
 	}
 

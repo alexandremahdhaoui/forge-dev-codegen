@@ -26,13 +26,12 @@ import (
 	"text/template"
 	"unicode/utf8"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
@@ -141,7 +140,7 @@ func checkPathOfTheCases(srcDir string) error {
 	var config struct {
 		Wiring specPath `json:"wiring"`
 	}
-	if err := yaml.Unmarshal(source, &config); err != nil {
+	if err := yaml12.Decode(source, &config); err != nil {
 		return fmt.Errorf("parsing %s: %w", cellConfigFile, err)
 	}
 

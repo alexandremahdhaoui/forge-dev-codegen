@@ -22,9 +22,8 @@ import (
 	"slices"
 	"strings"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 var documents = map[string]string{
@@ -51,7 +50,7 @@ func RefuseDirectionChange(input any) error {
 
 		if text, isText := value.(string); isText {
 			var document map[string]any
-			if yaml.Unmarshal([]byte(text), &document) == nil && len(document) > 0 {
+			if yaml12.Decode([]byte(text), &document) == nil && len(document) > 0 {
 				value = document
 			}
 		}

@@ -23,9 +23,9 @@ import (
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/enginealias"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge/pkg/engineframework"
 	"github.com/alexandremahdhaoui/forge/pkg/forge"
-	"sigs.k8s.io/yaml"
 )
 
 const help = `e2e-test-runner plays the end to end cases of a command line tool.
@@ -78,7 +78,7 @@ func runExplain(names []string, rootDir string, out io.Writer) error {
 		Test    []stageOfForge      `json:"test"`
 	}
 
-	if err := yaml.Unmarshal(project, &config); err != nil {
+	if err := yaml12.Decode(project, &config); err != nil {
 		return fmt.Errorf("reading the stages: %w", err)
 	}
 

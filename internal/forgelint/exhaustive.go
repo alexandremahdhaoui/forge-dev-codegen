@@ -26,7 +26,7 @@ import (
 	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/enginealias"
-	"sigs.k8s.io/yaml"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 )
 
 const (
@@ -168,7 +168,7 @@ func whyACaseStaysForgotten(rootDir, config string, reconcilers []string) string
 	}
 
 	lint := golangciLint{}
-	if err := yaml.Unmarshal(content, &lint); err != nil {
+	if err := yaml12.Decode(content, &lint); err != nil {
 		return fmt.Sprintf("%s is no YAML of golangci-lint, %v", config, err)
 	}
 

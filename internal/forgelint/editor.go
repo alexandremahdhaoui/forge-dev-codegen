@@ -21,11 +21,10 @@ import (
 	"slices"
 	"strings"
 
-	"sigs.k8s.io/yaml"
-
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/lsprust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/vectorcase"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/yaml12"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
@@ -64,7 +63,7 @@ func (c *coverage) checkServer(cell string) error {
 			SpecPath string `json:"specPath"`
 		} `json:"wiring"`
 	}
-	if err := yaml.Unmarshal(body, &config); err != nil {
+	if err := yaml12.Decode(body, &config); err != nil {
 		return fmt.Errorf("reading %s: %w", cell, err)
 	}
 
