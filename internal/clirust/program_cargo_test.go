@@ -313,6 +313,10 @@ func TestAPreviewSavesNoRowOfAStore(t *testing.T) {
 	root := memoCrate(t)
 	programtest.Change(t, root, "controllers.yaml", "  Write:\n    ports:\n", "  Write:\n    ports:\n      - MemoStore\n")
 
+	const commands = "src/driver/cli/cli.yaml"
+	programtest.Change(t, root, commands, "      enabled: false\n", "      enabled: true\n")
+	programtest.Change(t, root, commands, "    calls: Write.save\n", "    calls: Write.save\n    mcp:\n      enabled: true\n      readOnly: false\n")
+
 	if err := os.Remove(filepath.Join(root, "examples", "edited_meanwhile.rs")); err != nil {
 		t.Fatalf("removing the example that builds the old ports: %v", err)
 	}
@@ -343,6 +347,21 @@ func TestAPreviewSavesNoRowOfAStore(t *testing.T) {
 	} {
 		if got := m.run(t, "", step.words...); got.code != step.code || !strings.Contains(got.out+got.err, step.want) {
 			t.Errorf("memo %v gives %d and misses %q\n%s%s", step.words, got.code, step.want, got.out, got.err)
+		}
+	}
+
+	const question = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"%s","arguments":%s,` +
+		`"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}` + "\n"
+
+	for _, step := range []struct{ setting, tool, input, want string }{
+		{"MEMO_MEMOS_STORAGE=typed-secret", "show", `{"title":"saved"}`, "unknown value of --memos-storage, expected memory, sqlite"},
+		{"MEMO_MEMOS_STORAGE=memory", "show", `{"title":"saved"}`, "memoIsUnknown: "},
+		{"MEMO_MEMOS_STORAGE=sqlite", "write", `{"text":"from an agent"}`, "today.txt"},
+		{"MEMO_MEMOS_STORAGE=sqlite", "show", `{"title":"saved"}`, "from an agent"},
+	} {
+		m.env = []string{step.setting}
+		if got := m.run(t, fmt.Sprintf(question, step.tool, step.input), "--mcp"); !strings.Contains(got.out, step.want) || strings.Contains(got.out+got.err, "typed-secret") {
+			t.Errorf("the tool %s with %s misses %q\n%s%s", step.tool, step.setting, step.want, got.out, got.err)
 		}
 	}
 }
