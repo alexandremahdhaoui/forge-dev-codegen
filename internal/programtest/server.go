@@ -172,7 +172,12 @@ func rawAnswer(t *testing.T, address, request string, pause time.Duration) (stri
 
 	defer func() { _ = connection.Close() }()
 
-	if err := connection.SetDeadline(time.Now().Add(longestSlowRequest)); err != nil {
+	longest := longestWait
+	if pause > 0 {
+		longest = longestSlowRequest
+	}
+
+	if err := connection.SetDeadline(time.Now().Add(longest)); err != nil {
 		t.Fatal(err)
 	}
 

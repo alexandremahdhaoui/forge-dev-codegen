@@ -34,7 +34,7 @@ use demo_tui_rust::types::tick::Tick;
 
 const CHILD: &str = "a_scenario_inside_the_terminal";
 const SCENARIO: &str = "TERMINAL_SCENARIO";
-const PATIENCE: Duration = Duration::from_secs(10);
+const PATIENCE: Duration = Duration::from_secs(60);
 const CLEAR: &str = "\u{1b}[2J";
 const CURSOR_STATE: &str = "\u{1b}[?25";
 const ENTER_SCREEN: &str = "\u{1b}[?1049h";

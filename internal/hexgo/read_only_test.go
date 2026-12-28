@@ -103,6 +103,7 @@ func TestAMethodThatOnlyReadsReadsADirectoryAndCannotOpenAnEditorOrFetchABranch(
 	t.Parallel()
 
 	const (
+		commands    = "internal/driver/clidriver/cli.yaml"
 		note        = "internal/controller/notecontroller/note.go"
 		readingFile = "ports.Reads.ReadFileInNoteDir(ctx, runtypes.ReadFile{Path: fileOf(title)})\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"reading the note: %w\", err)\n\t}\n"
 		firstOfAll  = "firstOf(ports.Reads.ReadFilesInNoteDir(ctx, runtypes.ReadFiles{Path: \"all\"}))\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"reading the notes: %w\", err)\n\t}\n"
@@ -114,6 +115,7 @@ func TestAMethodThatOnlyReadsReadsADirectoryAndCannotOpenAnEditorOrFetchABranch(
 
 	root := goprogramtest.Copy(t, desk)
 	goprogramtest.Change(t, root, "controllers.yaml", "      - kind: writeFile\n", moreKinds+"      - kind: writeFile\n")
+	goprogramtest.Write(t, root, commands, strings.ReplaceAll(goprogramtest.Read(t, root, commands), "enabled: true", "enabled: false"))
 	goprogramtest.Change(t, root, note, readingFile, firstOfAll)
 	goprogramtest.Write(t, root, note, goprogramtest.Read(t, root, note)+firstOf)
 	goprogramtest.Build(t, root)

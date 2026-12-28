@@ -115,11 +115,11 @@ func TestAnExplanationNamesEveryPartOfTheCase(t *testing.T) {
 	for name, wants := range map[string][]string{
 		"plain": {
 			"plain\n\n1. the run of the case plain\n   writes homeDir/a with \"old\" and the mode 644\n   starts " + s.Tool + " in a sandbox without a network and with an empty home directory\n     word 1  \"show\"\n     word 2  \"--dir={noteDir}\"\n     variable PATH=/usr/bin:/bin\n",
-			"     variable HOME={homeDir}\n", "   types \"y\\n\"\n   stops after 20s\n   expects the exit code 3\n   expects stdout \"a\\n\"\n   expects stderr \"b\\n\"\n",
+			"     variable HOME={homeDir}\n", "   types \"y\\n\"\n   stops after 1m0s\n   expects the exit code 3\n   expects stdout \"a\\n\"\n   expects stderr \"b\\n\"\n",
 			"   expects that homeDir/a is gone\n   expects homeDir/b with \"new\"\n   expects the mode 600 of homeDir/b\n   expects the mode 644 of every other new file and no other change\n",
 		},
 		"editor": {
-			"     step 1  open in homeDir/a\n       expects the findings []\n     step 2  change in homeDir/a\n       new text of the file \"tea\"\n       expects the findings of homeDir/b [\"1:1-1 tea\"]\n     step 3  jump 1:2 in homeDir/a\n       expects [\"homeDir/b:1:1-1\"]\n   stops each step after 20s\n",
+			"     step 1  open in homeDir/a\n       expects the findings []\n     step 2  change in homeDir/a\n       new text of the file \"tea\"\n       expects the findings of homeDir/b [\"1:1-1 tea\"]\n     step 3  jump 1:2 in homeDir/a\n       expects [\"homeDir/b:1:1-1\"]\n   stops each step after 1m0s\n",
 		},
 	} {
 		explained, _, err := s.Explain(name)

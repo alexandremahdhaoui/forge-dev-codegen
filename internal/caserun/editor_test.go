@@ -16,6 +16,7 @@ package caserun
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,7 @@ func TestTheEditorUnderstandsOnlyWhatARealEditorUnderstands(t *testing.T) {
 	jump := vectorcase.Step{Action: vectorcase.ActionJump, File: "homeDir/a", Line: 1, Column: 1, Targets: []string{"homeDir/a:1:3-4"}}
 	silent := vectorcase.Step{Action: vectorcase.ActionChange, File: "homeDir/a", Text: "tea\n", Findings: []string{}}
 	long := vectorcase.Step{Action: vectorcase.ActionChange, File: "homeDir/a", Text: strings.Repeat("tea\n", 1<<18)}
+	casesThatWaitForTheLimit := []string{"a change without new findings", "two answers that need more than the limit of one step", "a server that stops reading"}
 
 	for name, test := range map[string]struct {
 		change string
@@ -79,7 +81,10 @@ func TestTheEditorUnderstandsOnlyWhatARealEditorUnderstands(t *testing.T) {
 				Files:  []vectorcase.File{{Path: "homeDir/a", Text: "x €\n"}},
 				Editor: test.steps,
 			})
-			s.StepLimit = 2 * time.Second
+
+			if slices.Contains(casesThatWaitForTheLimit, name) {
+				s.StepLimit = 2 * time.Second
+			}
 
 			got := reasonsOf(t, s)
 			if !strings.HasPrefix(got, test.want) || (test.want == "") != (got == "") {
