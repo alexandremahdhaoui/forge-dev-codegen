@@ -180,4 +180,10 @@ impl ObservabilityController for ObservabilityControllerWithHiddenSecrets {
             .record(request)
             .map_err(|error| error.with_hidden(&self.secrets))
     }
+
+    fn record_call(&self, request: &crate::types::observability::Call) -> Result<(), ControllerError> {
+        self.controller
+            .record_call(request)
+            .map_err(|error| error.with_hidden(&self.secrets))
+    }
 }

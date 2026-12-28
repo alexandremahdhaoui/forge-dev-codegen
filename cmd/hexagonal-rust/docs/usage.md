@@ -1074,8 +1074,8 @@ setting. A setting with `x-env` keeps the name in `x-env`.
 
 ## Metrics and traces
 
-A program with a server of `rest-rust` or `rest-go` records metrics and traces of
-each request. A trace is the path of one request through several programs. A span is
+A program with a server of `rest-rust`, `rest-go` or `grpc-rust-tonic` records metrics
+and traces of each request. A trace is the path of one request through several programs. A span is
 the part of a trace in one program. No key switches the recording off.
 
 The generator adds the port `Observability` to such a program, and `wiring.yaml`
@@ -1105,12 +1105,19 @@ HELLO_OBSERVABILITY_DIRECTORY_PATH=/tmp/hello
 |---|---|---|
 | `http.server.request.duration` | histogram in seconds | `operation`, `http.request.method`, `url.scheme`, `http.route`, `http.response.status_code`, `error.type` |
 | `http.server.active_requests` | counter that goes up and down | `operation`, `http.request.method`, `url.scheme` |
+| `rpc.server.call.duration` | histogram in seconds | `operation`, `rpc.system.name`, `rpc.method`, `rpc.status_code`, `error.type` |
 
-`operation` is the `operationId` of the OpenAPI document. A request without an
-operation has the operation `unknown` and no `http.route`. `error.type` exists only
-for a status from 500 and for a request that ended without an answer. The span of a
-request has the attributes of `http.server.request.duration`. No attribute contains
-a path, a query, a header or a body of a request.
+`operation` is the `operationId` of the OpenAPI document or the name of the rpc in the
+proto document. A request without an operation has the operation `unknown` and no
+`http.route`. The span of a request has the attributes of its histogram. No attribute
+contains a path, a query, a header or a body of a request.
+
+`error.type` exists for these requests:
+
+| Server | Requests with `error.type` |
+|---|---|
+| REST | a status from 500, and a request that ended without an answer |
+| gRPC | the codes `UNKNOWN`, `DEADLINE_EXCEEDED`, `UNIMPLEMENTED`, `INTERNAL`, `UNAVAILABLE` and `DATA_LOSS`, and a call that ended without an answer |
 
 The duration of a request ends when its answer begins. An event stream stays in
 `http.server.active_requests` until the stream ends.

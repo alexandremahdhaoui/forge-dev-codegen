@@ -671,11 +671,7 @@ impl Drop for ActiveRequest {
     }
 }
 
-fn log_a_loss(operation: &str, written: Result<(), ControllerError>) {
-    if let Err(error) = written {
-        eprintln!("losing metrics or traces of {operation}: {error:?}");
-    }
-}
+` + wire.LogALoss + `
 
 #[derive(Clone, Default)]
 struct ChosenRoute(Arc<OnceLock<usize>>);

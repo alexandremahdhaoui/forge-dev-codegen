@@ -55,6 +55,7 @@ type view struct {
 	Crate    string
 	Login    bool
 	Rest     bool
+	Observed bool
 	Bodies   bool
 	Events   bool
 	Streams  bool
@@ -166,6 +167,7 @@ func (*view) TypeOfEvents() string { return wire.PathOfEvents }
 func (v *view) add(test testView) {
 	v.Tests = append(v.Tests, test)
 	v.Rest = v.Rest || test.Kind == kindRest
+	v.Observed = v.Rest || v.Observed || test.Kind == kindGrpc
 	v.Bodies = v.Bodies || test.Rest.Expected != ""
 	v.Events = v.Events || test.Rest.Expected != "" && test.Rest.Stream
 	v.Streams = v.Events || v.Streams || test.Datagram.IsEvent

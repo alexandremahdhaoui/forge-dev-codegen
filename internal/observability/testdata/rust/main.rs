@@ -26,7 +26,7 @@ use sample::controller::{
 };
 use sample::port::observability::Observability;
 use sample::types::observability::{
-    ActiveRequest, AttributeValue, Attributes, Instrument, Measurement, Request, Span,
+    ActiveRequest, AttributeValue, Attributes, Call, Instrument, Measurement, Request, Span,
 };
 
 fn at(milliseconds: u64) -> SystemTime {
@@ -147,6 +147,26 @@ fn run(case: &str, port: &Arc<dyn Observability>) -> Result<(), Box<dyn std::err
                 request(Some("find"), "GET", Some("/stays/{id}"), None),
             ] {
                 controller(port).record(&request)?;
+            }
+        }
+        "calls" => {
+            for (operation, status) in [
+                (Some("Find"), Some("OK")),
+                (Some("Find"), Some("NOT_FOUND")),
+                (Some("Find"), Some("INTERNAL")),
+                (Some("Find"), None),
+                (None, Some("UNIMPLEMENTED")),
+            ] {
+                controller(port).record_call(&Call {
+                    started_at: at(1_766_685_600_123),
+                    duration: Duration::from_millis(48),
+                    operation,
+                    method: operation.map(|name| format!("sample.v1.Stays/{name}")),
+                    status,
+                    trace_id: "4bf92f3577b34da6a3ce929d0e0e4736".to_string(),
+                    span_id: "00f067aa0ba902b7".to_string(),
+                    parent_span_id: None,
+                })?;
             }
         }
         "one request" => {

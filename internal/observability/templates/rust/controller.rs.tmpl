@@ -1,11 +1,12 @@
 {{ .Header }}
 
 use crate::controller::ControllerError;
-use crate::types::observability::{ActiveRequest, Request};
+use crate::types::observability::{ActiveRequest, Call, Request};
 
 #[cfg_attr(test, mockall::automock)]
 pub trait ObservabilityController: Send + Sync {
     fn begin(&self, request: &ActiveRequest) -> Result<(), ControllerError>;
     fn end(&self, request: &ActiveRequest) -> Result<(), ControllerError>;
     fn record(&self, request: &Request) -> Result<(), ControllerError>;
+    fn record_call(&self, call: &Call) -> Result<(), ControllerError>;
 }

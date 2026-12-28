@@ -1,5 +1,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
+mod common;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -9,7 +11,7 @@ use ledger::controller::{
     AccountControllerPorts, AccountControllerWithPorts, ControllerError, MeasureController, MeasureControllerPorts,
     MeasureControllerWithPorts,
 };
-use ledger::driver::grpc::{GrpcDriver, GrpcDriverConfig};
+use ledger::driver::grpc::GrpcDriverConfig;
 use ledger::port::ledger_client::{LedgerClient, LedgerClientError};
 use ledger::types::ledger_messages::Measures as MeasuresMessage;
 use ledger::types::measures::Measures;
@@ -77,7 +79,7 @@ async fn serve_and_list(measures: Arc<dyn MeasureController>, running: Arc<Mutex
         addr: "127.0.0.1:0".to_string(),
         open_requests: OPEN_REQUESTS,
     };
-    let mut driver = GrpcDriver::new(config, accounts, measures);
+    let mut driver = common::driver(config, accounts, measures);
     driver.list_running_in(running);
     driver.bind().await.unwrap();
 
@@ -164,7 +166,7 @@ async fn four_hundred_connections_wait_for_a_server_that_accepts_none_yet() {
         open_requests: OPEN_REQUESTS,
     };
     let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
-    let mut driver = GrpcDriver::new(config, accounts, Arc::new(Slow::default()));
+    let mut driver = common::driver(config, accounts, Arc::new(Slow::default()));
     driver.bind().await.unwrap();
 
     let port = driver.local_port().unwrap();

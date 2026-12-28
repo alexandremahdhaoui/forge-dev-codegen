@@ -16,10 +16,14 @@ package grpcrust_test
 
 import (
 	"bufio"
+	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -27,6 +31,8 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
+
+const traceOfTheCall, parentOfTheCall = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
 
 func TestTheProgramAnswersAnOpenCallAfterTheSignal(t *testing.T) {
 	root := programtest.Copy(t, program)
@@ -36,7 +42,8 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignal(t *testing.T) {
 
 	command := exec.Command(filepath.Join(target, "debug", "ledger"))
 	health := programtest.FreeAddress(t)
-	command.Env = []string{"HOME=" + t.TempDir(), "LEDGER_HEALTH_ADDR=" + health}
+	recorded := t.TempDir()
+	command.Env = []string{"HOME=" + t.TempDir(), "LEDGER_HEALTH_ADDR=" + health, "LEDGER_OBSERVABILITY_DIRECTORY_PATH=" + recorded}
 
 	stdout, err := command.StdoutPipe()
 	if err != nil {
@@ -81,6 +88,8 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignal(t *testing.T) {
 
 	request.Header.Set("Content-Type", "application/grpc")
 	request.Header.Set("TE", "trailers")
+	request.Header.Set("Traceparent", "00-"+traceOfTheCall+"-"+parentOfTheCall+"-01")
+	request.Header.Set("Authorization", "Bearer secret-ticket")
 
 	protocols := new(http.Protocols)
 	protocols.SetUnencryptedHTTP2(true)
@@ -100,7 +109,42 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignal(t *testing.T) {
 		t.Errorf("the open call ends with the status %q", status)
 	}
 
+	if id := answer.Header.Get("X-Request-Id"); !regexp.MustCompile(`^[0-9a-f]{16}$`).MatchString(id) {
+		t.Errorf("the answer has the request id %q", id)
+	}
+
 	if err := command.Wait(); err != nil {
 		t.Error(err)
+	}
+
+	checkTheRecordedCall(t, recorded)
+}
+
+func checkTheRecordedCall(t *testing.T, directory string) {
+	t.Helper()
+
+	const method = "sample.ledger.v1.Ledger/List"
+
+	attributes := map[string]any{"operation": "List", "rpc.system.name": "grpc", "rpc.method": method, "rpc.status_code": "OK"}
+
+	for file, want := range map[string]map[string]any{
+		"metrics.jsonl": {"name": "rpc.server.call.duration", "service": "ledger", "attributes": attributes},
+		"traces.jsonl":  {"name": method, "service": "ledger", "attributes": attributes, "traceId": traceOfTheCall, "parentSpanId": parentOfTheCall},
+	} {
+		content, err := os.ReadFile(filepath.Join(directory, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var got map[string]any
+		if err := json.Unmarshal(content, &got); err != nil {
+			t.Fatalf("%s holds not exactly one line: %v\n%s", file, err, content)
+		}
+
+		for field, value := range want {
+			if !reflect.DeepEqual(got[field], value) {
+				t.Errorf("%s has the %s %v, want %v", file, field, got[field], value)
+			}
+		}
 	}
 }

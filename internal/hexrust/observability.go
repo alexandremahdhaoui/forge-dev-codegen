@@ -82,7 +82,7 @@ func entryOfObservability(place string) modEntry {
 func hiddenSecretsOfObservability() controllerView {
 	v := controllerView{Name: strings.TrimSuffix(observability.Controller, "Controller")}
 
-	for method, request := range map[string]string{"begin": "ActiveRequest", "end": "ActiveRequest", "record": "Request"} {
+	for method, request := range map[string]string{"begin": "ActiveRequest", "end": "ActiveRequest", "record": "Request", "record_call": "Call"} {
 		v.Methods = append(v.Methods, methodView{
 			Ident: method, Passes: "request",
 			Signature: fmt.Sprintf("fn %s(&self, request: &crate::types::observability::%s) -> Result<(), ControllerError>", method, request),

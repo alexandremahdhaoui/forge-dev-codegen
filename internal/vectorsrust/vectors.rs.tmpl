@@ -58,7 +58,7 @@ mod support {
             .expect("an event stream carries one data line")
     }
 {{ end }}
-{{- if .Rest }}
+{{- if .Observed }}
     pub struct NothingRecorded;
 
     impl {{ .Crate }}::controller::ObservabilityController for NothingRecorded {
@@ -73,12 +73,17 @@ mod support {
         fn record(&self, _: &{{ .Crate }}::types::observability::Request) -> Result<(), {{ .Crate }}::controller::ControllerError> {
             Ok(())
         }
+
+        fn record_call(&self, _: &{{ .Crate }}::types::observability::Call) -> Result<(), {{ .Crate }}::controller::ControllerError> {
+            Ok(())
+        }
     }
 
     pub fn no_time() -> (std::time::SystemTime, std::time::Instant) {
         (std::time::UNIX_EPOCH, std::time::Instant::now())
     }
-
+{{ end }}
+{{- if .Rest }}
     pub async fn answer(router: axum::Router, request: axum::http::Request<axum::body::Body>) -> (u16, Option<String>, Vec<u8>) {
         let response = tower::ServiceExt::oneshot(router, request).await.expect("an answer");
         let status = response.status().as_u16();
@@ -328,9 +333,12 @@ async fn {{ .Name }}() {
             addr: "127.0.0.1:0".to_string(),
             open_requests: 1,
         },
+        || 1,
+        support::no_time,
 {{- range .Controllers }}
         std::sync::Arc::new({{ .Ident }}),
 {{- end }}
+        std::sync::Arc::new(support::NothingRecorded),
     );
 {{- with .Call }}
     let request = {{ .Request }};

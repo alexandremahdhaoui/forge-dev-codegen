@@ -73,3 +73,15 @@ pub struct ActiveRequest {
     pub operation: &'static str,
     pub method: String,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Call {
+    pub started_at: SystemTime,
+    pub duration: Duration,
+    pub operation: Option<&'static str>,
+    pub method: Option<String>,
+    pub status: Option<&'static str>,
+    pub trace_id: String,
+    pub span_id: String,
+    pub parent_span_id: Option<String>,
+}

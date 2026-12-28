@@ -3,12 +3,20 @@
 use std::sync::Arc;
 
 use crate::controller::{ControllerError, ObservabilityController};
-use crate::port::observability::Observability;
+use crate::port::observability::{Observability, ObservabilityError};
 use crate::types::observability::{
-    ActiveRequest, AttributeValue, Attributes, Instrument, Measurement, Request, Span,
+    ActiveRequest, AttributeValue, Attributes, Call, Instrument, Measurement, Request, Span,
 };
 
 const FIRST_STATUS_OF_A_SERVER_ERROR: u16 = 500;
+const STATUSES_OF_A_SERVER_ERROR: [&str; 6] = [
+    "UNKNOWN",
+    "DEADLINE_EXCEEDED",
+    "UNIMPLEMENTED",
+    "INTERNAL",
+    "UNAVAILABLE",
+    "DATA_LOSS",
+];
 
 pub struct ObservabilityControllerPorts {
     pub observability: Arc<dyn Observability>,
@@ -37,6 +45,26 @@ impl ObservabilityControllerImpl {
 
         Ok(())
     }
+
+    fn measure_and_trace(&self, metric: &'static str, span: Span) -> Result<(), ControllerError> {
+        let measured = self.observability.measure(&Measurement {
+            time: span.started_at,
+            name: metric,
+            instrument: Instrument::Histogram,
+            unit: "s",
+            value: span.duration.as_secs_f64(),
+            attributes: span.attributes.clone(),
+        });
+
+        match (measured, self.observability.trace(&span)) {
+            (Err(metric), Err(span)) => Err(ObservabilityError::MetricAndSpan {
+                metric: chain_of(&metric),
+                span: Box::new(span),
+            }
+            .into()),
+            (measured, traced) => Ok(measured.and(traced)?),
+        }
+    }
 }
 
 impl ObservabilityController for ObservabilityControllerImpl {
@@ -49,31 +77,64 @@ impl ObservabilityController for ObservabilityControllerImpl {
     }
 
     fn record(&self, request: &Request) -> Result<(), ControllerError> {
-        let attributes = attributes_of_the_answer(request);
-
-        let measured = self.observability.measure(&Measurement {
-            time: request.started_at,
-            name: "http.server.request.duration",
-            instrument: Instrument::Histogram,
-            unit: "s",
-            value: request.duration.as_secs_f64(),
-            attributes: attributes.clone(),
-        });
-
-        let traced = self.observability.trace(&Span {
-            started_at: request.started_at,
-            duration: request.duration,
-            name: name_of_the_span(request),
-            trace_id: request.trace_id.clone(),
-            span_id: request.span_id.clone(),
-            parent_span_id: request.parent_span_id.clone(),
-            attributes,
-        });
-
-        measured.and(traced)?;
-
-        Ok(())
+        self.measure_and_trace(
+            "http.server.request.duration",
+            Span {
+                started_at: request.started_at,
+                duration: request.duration,
+                name: name_of_the_span(request),
+                trace_id: request.trace_id.clone(),
+                span_id: request.span_id.clone(),
+                parent_span_id: request.parent_span_id.clone(),
+                attributes: attributes_of_the_answer(request),
+            },
+        )
     }
+
+    fn record_call(&self, call: &Call) -> Result<(), ControllerError> {
+        self.measure_and_trace(
+            "rpc.server.call.duration",
+            Span {
+                started_at: call.started_at,
+                duration: call.duration,
+                name: call.method.clone().unwrap_or_else(|| "grpc".to_string()),
+                trace_id: call.trace_id.clone(),
+                span_id: call.span_id.clone(),
+                parent_span_id: call.parent_span_id.clone(),
+                attributes: attributes_of_the_call(call),
+            },
+        )
+    }
+}
+
+fn chain_of(error: &dyn std::error::Error) -> String {
+    match error.source() {
+        Some(source) => format!("{error}: {}", chain_of(source)),
+        None => error.to_string(),
+    }
+}
+
+fn attributes_of_the_call(call: &Call) -> Attributes {
+    let mut attributes = Attributes::from([
+        ("operation", text(call.operation.unwrap_or("unknown"))),
+        ("rpc.system.name", text("grpc")),
+        ("rpc.method", text(call.method.as_deref().unwrap_or("_OTHER"))),
+    ]);
+
+    match call.status {
+        Some(status) => {
+            attributes.insert("rpc.status_code", text(status));
+
+            if STATUSES_OF_A_SERVER_ERROR.contains(&status) {
+                attributes.insert("error.type", text(status));
+            }
+        }
+        None => {
+            attributes.insert("error.type", text("_OTHER"));
+        }
+    }
+
+    attributes
 }
 
 fn text(value: &str) -> AttributeValue {

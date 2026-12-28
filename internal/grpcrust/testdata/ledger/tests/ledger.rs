@@ -1,5 +1,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
+mod common;
+
 use std::sync::Arc;
 
 use ledger::adapter::ledger_client::{LedgerGrpcClient, LedgerGrpcClientConfig};
@@ -7,7 +9,7 @@ use ledger::controller::{
     AccountController, AccountControllerPorts, AccountControllerWithPorts, ControllerError, MeasureController,
     MeasureControllerPorts, MeasureControllerWithPorts,
 };
-use ledger::driver::grpc::{GrpcDriver, GrpcDriverConfig};
+use ledger::driver::grpc::GrpcDriverConfig;
 use ledger::port::ledger_client::{LedgerClient, LedgerClientError};
 use ledger::types::ledger_messages::{
     CloseAllReply, CloseAllRequest, ListRequest, Measures as MeasuresMessage, OpenRequest, Owner, RefuseRequest,
@@ -43,7 +45,7 @@ async fn client_with(accounts: Arc<dyn AccountController>, measures: Arc<dyn Mea
 }
 
 async fn endpoint_of(accounts: Arc<dyn AccountController>, measures: Arc<dyn MeasureController>) -> String {
-    let mut driver = GrpcDriver::new(config("127.0.0.1:0"), accounts, measures);
+    let mut driver = common::driver(config("127.0.0.1:0"), accounts, measures);
     driver.bind().await.unwrap();
 
     let endpoint = format!("http://127.0.0.1:{}", driver.local_port().unwrap());
@@ -217,7 +219,7 @@ async fn every_error_has_the_code_of_its_http_status_and_its_name_in_the_metadat
 #[tokio::test(flavor = "multi_thread")]
 async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
     let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
-    let mut driver = GrpcDriver::new(config("typed-secret"), accounts, Arc::new(Broken));
+    let mut driver = common::driver(config("typed-secret"), accounts, Arc::new(Broken));
 
     assert_eq!(
         driver.bind().await.unwrap_err().to_string(),
@@ -234,7 +236,7 @@ async fn an_address_and_an_endpoint_that_cannot_be_read_are_never_shown() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_server_that_stops_ends_without_an_error() {
     let accounts = Arc::new(AccountControllerWithPorts::new(AccountControllerPorts {}));
-    let mut driver = GrpcDriver::new(config("127.0.0.1:0"), accounts, Arc::new(Broken));
+    let mut driver = common::driver(config("127.0.0.1:0"), accounts, Arc::new(Broken));
     driver.bind().await.unwrap();
     let (stop, stopped) = tokio::sync::watch::channel(());
     driver.stop_with(stopped);

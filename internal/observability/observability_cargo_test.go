@@ -426,6 +426,48 @@ func aRequestThatCannotBeRecordedIsAnError(t *testing.T, binary string) {
 	}
 
 	fails(t, binary, "early request", t.TempDir(), "the time lies before 1970")
+
+	bothAreFull := t.TempDir()
+	for _, file := range []string{"metrics.jsonl", "traces.jsonl"} {
+		if err := os.Symlink("/dev/full", filepath.Join(bothAreFull, file)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	fails(t, binary, "one request", bothAreFull, "adding a line to metrics.jsonl")
+	fails(t, binary, "one request", bothAreFull, "adding a line to traces.jsonl")
+}
+
+func eachCallBecomesAMeasurementAndASpan(t *testing.T, binary string) {
+	directory := t.TempDir()
+	succeeds(t, binary, "calls", directory)
+
+	metrics, traces := lines(t, directory, "metrics.jsonl"), lines(t, directory, "traces.jsonl")
+
+	const method = "sample.v1.Stays/Find"
+
+	for i, want := range []struct {
+		span       string
+		attributes map[string]any
+	}{
+		{method, map[string]any{"operation": "Find", "rpc.system.name": "grpc", "rpc.method": method, "rpc.status_code": "OK"}},
+		{method, map[string]any{"operation": "Find", "rpc.system.name": "grpc", "rpc.method": method, "rpc.status_code": "NOT_FOUND"}},
+		{method, map[string]any{"operation": "Find", "rpc.system.name": "grpc", "rpc.method": method, "rpc.status_code": "INTERNAL", "error.type": "INTERNAL"}},
+		{method, map[string]any{"operation": "Find", "rpc.system.name": "grpc", "rpc.method": method, "error.type": "_OTHER"}},
+		{"grpc", map[string]any{"operation": "unknown", "rpc.system.name": "grpc", "rpc.method": "_OTHER", "rpc.status_code": "UNIMPLEMENTED", "error.type": "UNIMPLEMENTED"}},
+	} {
+		if i >= len(metrics) || i >= len(traces) {
+			t.Fatalf("the program left %d measurements and %d spans", len(metrics), len(traces))
+		}
+
+		if got := metrics[i]; got["name"] != "rpc.server.call.duration" || got["unit"] != "s" || !reflect.DeepEqual(got["attributes"], want.attributes) {
+			t.Errorf("call %d has the measurement %v, want the attributes %v", i, got, want.attributes)
+		}
+
+		if got := traces[i]; got["name"] != want.span || !reflect.DeepEqual(got["attributes"], want.attributes) {
+			t.Errorf("call %d has the span %v, want the name %s and the attributes %v", i, got, want.span, want.attributes)
+		}
+	}
 }
 
 func onlyTheOwnerReadsTheFiles(t *testing.T, binary string) {
@@ -513,6 +555,10 @@ func TestTheAdaptersOfEachLanguage(t *testing.T) {
 				"a directory that cannot exist is named": aDirectoryThatCannotExistIsNamed,
 			} {
 				t.Run(name, func(t *testing.T) { check(t, binary) })
+			}
+
+			if language == "rust" {
+				t.Run("a call gives a metric and a span", func(t *testing.T) { eachCallBecomesAMeasurementAndASpan(t, binary) })
 			}
 		})
 	}

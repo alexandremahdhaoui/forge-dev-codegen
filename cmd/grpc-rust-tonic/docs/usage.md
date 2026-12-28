@@ -78,6 +78,12 @@ method with `stream` and a method with `changes: true` are refused too.
 `GrpcDriver` has the same functions as the driver of rest-rust, and `announce`
 prints `LISTENING_GRPC <port>`.
 
+Each call gets a new request id, and the metadata of the answer carries it under the
+key `x-request-id`. The server reads the trace id from the metadata `traceparent`. The
+server also records a metric and a span for each call. The guide of hexagonal-rust
+describes them under `Metrics and traces`. A call of a service that the program does
+not have gets the code `Unimplemented` and leaves no metric and no span.
+
 The key `httpStatus` of an entry below `errors` in `controllers.yaml` decides the
 gRPC code of the error:
 
