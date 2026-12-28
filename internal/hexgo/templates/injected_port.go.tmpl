@@ -1,0 +1,62 @@
+{{ .Header }}
+
+package {{ .Package }}
+
+import (
+	"context"
+{{- if .JoinsTexts }}
+	"strings"
+{{- end }}
+{{ range .Imports }}
+	{{ quote . }}
+{{- end }}
+)
+{{ $port := .Port }}
+{{- $injected := printf "%sInjected" .Var }}
+type {{ $injected }} struct {
+	inner     {{ $port }}
+	injection *injection.Injection
+}
+{{ if .IsStore }}
+type transactional{{ $port }}Injected struct {
+	{{ $injected }}
+
+	stores Transactional{{ $port }}
+}
+
+func New{{ $port }}Injected(inner Transactional{{ $port }}, injected *injection.Injection) Transactional{{ $port }} {
+	return transactional{{ $port }}Injected{ {{- $injected }}: {{ $injected }}{inner: inner, injection: injected}, stores: inner}
+}
+
+func (p transactional{{ $port }}Injected) InTransaction(transaction *Transaction) {{ $port }} {
+	return {{ $injected }}{inner: p.stores.InTransaction(transaction), injection: p.injection}
+}
+{{ else }}
+func New{{ $port }}Injected(inner {{ $port }}, injected *injection.Injection) {{ $port }} {
+	return {{ $injected }}{inner: inner, injection: injected}
+}
+{{ end }}
+{{- range .Methods }}
+func (p {{ $injected }}) {{ .Signature }} {
+	return injection.Around{{ if not .HasAnswer }}WithoutAnswer{{ end }}(ctx, p.injection, {{ quote (printf "%s.%s" $port .Name) }}, func() {{ .Answers }} { return p.inner.{{ .Call }} }, func({{ if or .Others .Refusal }}name{{ else }}_{{ end }} string, cause error) error {
+{{- if .Refusal }}
+		if name == injection.Failure {
+			return {{ .Failure }}
+		}
+
+		return {{ .Refusal }}
+{{- else if .Others }}
+		switch name {
+{{- range .Others }}
+		case {{ quote .Name }}:
+			return {{ .Go }}
+{{- end }}
+		default:
+			return {{ .Failure }}
+		}
+{{- else }}
+		return {{ .Failure }}
+{{- end }}
+	})
+}
+{{ end }}

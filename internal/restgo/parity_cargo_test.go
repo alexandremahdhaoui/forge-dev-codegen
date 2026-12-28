@@ -50,7 +50,9 @@ type program struct {
 	notes    string
 	health   string
 	bin      string
+	probe    string
 	stderr   string
+	env      []string
 	process  *os.Process
 }
 
@@ -64,7 +66,7 @@ func (p *program) start(t *testing.T, more ...string) {
 	p.health = programtest.FreeAddress(t)
 
 	command := exec.Command(p.bin, settings(more...)...)
-	command.Env = []string{"HOME=" + t.TempDir(), "GAME_HEALTH_ADDR=" + p.health}
+	command.Env = append([]string{"HOME=" + t.TempDir(), "GAME_HEALTH_ADDR=" + p.health}, p.env...)
 
 	p.stderr = filepath.Join(t.TempDir(), "stderr")
 
@@ -111,6 +113,7 @@ func buildGo(t *testing.T) *program {
 
 	root := goprogramtest.Copy(t, "testdata/go")
 	goprogramtest.DeclarePlayers(t, root)
+	declareTheInjection(t, root)
 	goprogramtest.Build(t, root)
 	goprogramtest.Go(t, root, "vet", "./...")
 
@@ -121,10 +124,12 @@ func buildGo(t *testing.T) *program {
 	pause := fmt.Sprintf("pauseBetweenFetches = %d * time.Second", pauseBetweenFetches/time.Second)
 	goprogramtest.Change(t, root, "internal/adapter/googleverifieradapter/zz_generated.jwks.go", "pauseBetweenFetches = 60 * time.Second", pause)
 
-	bin := filepath.Join(t.TempDir(), "players")
-	goprogramtest.Go(t, root, "build", "-race", "-o", bin, "./cmd/players")
+	goprogramtest.Write(t, root, "cmd/probe/main.go", goprogramtest.Read(t, "testdata/probe", "probe.go"))
 
-	return &program{language: "Go", bin: bin}
+	built := t.TempDir()
+	goprogramtest.Go(t, root, "build", "-race", "-o", built, "./cmd/players", "./cmd/probe")
+
+	return &program{language: "Go", bin: filepath.Join(built, "players"), probe: filepath.Join(built, "probe")}
 }
 
 func buildRust(t *testing.T) *program {
@@ -132,15 +137,18 @@ func buildRust(t *testing.T) *program {
 
 	root := programtest.Copy(t, "testdata/rust")
 	goprogramtest.DeclarePlayers(t, root)
+	declareTheInjection(t, root)
 	programtest.Build(t, root)
 
 	pause := fmt.Sprintf("PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(%d)", pauseBetweenFetches/time.Second)
 	programtest.Change(t, root, "src/adapter/zz_generated_google_verifier_jwks.rs", "PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(60)", pause)
 
+	goprogramtest.Write(t, root, "src/bin/probe.rs", goprogramtest.Read(t, "testdata/probe", "probe.rs"))
+
 	target := t.TempDir()
 	programtest.MustCargo(t, root, target, "build")
 
-	return &program{language: "Rust", bin: filepath.Join(target, "debug", "players")}
+	return &program{language: "Rust", bin: filepath.Join(target, "debug", "players"), probe: filepath.Join(target, "debug", "probe")}
 }
 
 func send(t *testing.T, address, raw string) string {
@@ -308,4 +316,11 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("the log of a stop", func(t *testing.T) { compareTheLogOfAStop(t, inGo, inRust) })
 	t.Run("the time limit of a login", func(t *testing.T) { compareTheTimeLimitOfALogin(t, inGo, inRust) })
 	t.Run("tokens", func(t *testing.T) { compareTokens(t, inGo, inRust) })
+	t.Run("clients", func(t *testing.T) { compareTheClients(t, inGo, inRust) })
+	t.Run("clients with fake servers", func(t *testing.T) { compareTheClientsWithFakeServers(t, inGo, inRust) })
+	t.Run("clients and redirects to another server", func(t *testing.T) { compareTheRedirectsToAnotherServer(t, inGo, inRust) })
+	t.Run("clients without a server", func(t *testing.T) { compareTheClientsWithoutAServer(t, inGo, inRust) })
+	t.Run("programs with a client", func(t *testing.T) { compareProgramsWithAClient(t, inGo, inRust) })
+	t.Run("errors on request", func(t *testing.T) { compareTheInjection(t, inGo, inRust) })
+	t.Run("errors on request in clients", func(t *testing.T) { compareTheInjectionIntoClients(t, inGo, inRust) })
 }

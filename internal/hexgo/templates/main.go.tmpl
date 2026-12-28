@@ -158,6 +158,23 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 
 {{- define "ports" }}
 {{- $building := . }}
+{{- with .Injection }}
+	var injected *injection.Injection
+
+	if config.InjectErrors {
+		_, _ = fmt.Fprintln(os.Stderr, "{{ .Binary }}: a test can make the ports of this program fail, because {{ .Variable }} is true")
+{{ if .IsOfACommand }}
+		wish, err := injection.ReadVariable()
+		if err != nil {
+			return {{ $building.Before }}err{{ $building.After }}
+		}
+
+		injected = injection.New(wish)
+{{- else }}
+		injected = injection.New(nil)
+{{- end }}
+	}
+{{ end }}
 {{- range .Databases }}
 	{{ .Var }} := storeadapter.{{ .New }}()
 {{- end }}
@@ -181,7 +198,12 @@ func build{{ .Pascal }}({{ if .Ports }}ctx{{ else }}_{{ end }} context.Context, 
 	if err != nil {
 		return {{ $building.Before }}fmt.Errorf("building {{ .Name }}: %w", err){{ $building.After }}
 	}
+{{ with .Injected }}
+	if injected != nil {
+		{{ $port.Var }} = {{ . }}({{ $port.Var }}, injected)
+	}
 {{ end }}
+{{- end }}
 {{- end }}
 
 {{- define "controller" }}

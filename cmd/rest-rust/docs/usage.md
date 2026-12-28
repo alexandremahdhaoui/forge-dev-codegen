@@ -464,6 +464,10 @@ for the texts `.` and `..` in a path. Every other failure is `Runtime`: the serv
 is not reachable, the answer has the type `internalError`, or the answer has no
 `type`.
 
+The client follows up to ten redirects on the same server. A redirect to another
+scheme, host or port is a `Runtime` error with both addresses. The client sends no
+token, password or text to the other server.
+
 A client whose document has `x-auth` takes the port `TokenSource` and sends its
 token. A failure of the `TokenSource` is a `Runtime` error. A method of a
 client blocks its thread inside the tokio runtime, so a controller stays a plain
@@ -474,5 +478,5 @@ function. A stream method gives `Events` from `crate::types::event_stream`.
 A driver needs `axum`, `serde`, `serde_json`, `thiserror` and `tokio`. A driver
 with a stream needs `http-body-util` with the feature `channel`. A driver with a
 `pattern` needs `regex`. A client needs `reqwest` with the feature `json`,
-`serde`, `serde_json` and `tokio`. The generator refuses a missing crate by name.
+`serde`, `serde_json`, `thiserror` and `tokio`. The generator refuses a missing crate by name.
 The guide of hexagonal-rust shows the feature that lists each crate.

@@ -6,3 +6,5 @@ layout:
   cells:
     - driver/players
     - driver/rest
+    - adapter/notes_client
+    - adapter/places_client

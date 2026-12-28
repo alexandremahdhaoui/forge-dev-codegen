@@ -1,0 +1,49 @@
+{{ .Header }}
+
+package injectiondriver
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+
+	{{ quote .Injection }}
+)
+
+func Carry(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent := r.Header.Values(injection.Header)
+		if len(sent) == 0 {
+			next.ServeHTTP(w, r)
+
+			return
+		}
+
+		wish, err := injection.Read(sent[0])
+		if err != nil {
+			refuse(w, err)
+
+			return
+		}
+
+		next.ServeHTTP(w, r.WithContext(injection.With(r.Context(), wish)))
+	})
+}
+
+func refuse(w http.ResponseWriter, refusal error) {
+	var body bytes.Buffer
+
+	encoder := json.NewEncoder(&body)
+	encoder.SetEscapeHTML(false)
+
+	if err := encoder.Encode(map[string]any{"type": {{ quote .NotValid.Type }}, "status": {{ .NotValid.HTTPStatus }}, "message": refusal.Error()}); err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader({{ .NotValid.HTTPStatus }})
+
+	_, _ = w.Write(bytes.TrimSuffix(body.Bytes(), []byte("\n")))
+}

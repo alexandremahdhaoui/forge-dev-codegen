@@ -15,7 +15,6 @@
 package hexrust
 
 import (
-	"cmp"
 	"embed"
 	"fmt"
 	"io/fs"
@@ -28,26 +27,13 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/wire"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
-	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/rustname"
 )
 
 //go:embed language/*.rs
 var languageAdapters embed.FS
 
-func languageServersOf(merged cellmanifest.Merged) []cellmanifest.Driver {
-	servers := []cellmanifest.Driver{}
-
-	for _, name := range sortedKeys(merged.Drivers) {
-		if driver := merged.Drivers[name].Driver; driver.Command == cellmanifest.CommandLsp {
-			servers = append(servers, driver)
-		}
-	}
-
-	return servers
-}
-
 func (w *writer) addLanguageAdapters() error {
-	if len(languageServersOf(w.merged)) == 0 {
+	if len(program.LanguageServers(w.merged)) == 0 {
 		return nil
 	}
 
@@ -70,100 +56,10 @@ func (w *writer) addLanguageAdapters() error {
 	return nil
 }
 
-func planLanguageServers(p *plan, w *writer, wiring program.Wiring, imports map[string]bool) error {
-	for _, server := range languageServersOf(w.merged) {
-		if err := w.checkParametersOf(server); err != nil {
-			return err
-		}
-
-		traits, err := w.spec.Traits(server.Calls)
-		if err != nil {
-			return fmt.Errorf("wiring driver %q: %w", server.Name, err)
-		}
-
-		needed := map[string]bool{}
-		for _, trait := range traits {
-			needed[rustname.Snake(trait)] = false
-		}
-
-		for _, c := range []commandPlan{
-			{Name: server.Command, About: "Start the language server"},
-			{Name: cellmanifest.CommandLint, About: "Check files for errors", Lints: true},
-		} {
-			if slices.ContainsFunc(p.Tool.Commands, func(other commandPlan) bool { return other.Name == c.Name }) {
-				return fmt.Errorf("wiring driver %q: the command %s exists already, rename the command in cli.yaml or keep only one driver with this command", server.Name, c.Name)
-			}
-
-			c.Crate, c.Binary, c.Server = p.Crate, p.Binary, server.Module+"::"+server.Type
-			c.Fn = "run_" + rustname.Snake(c.Name)
-
-			if err := planControllersOf(&c, p, w, needed, wiring, imports); err != nil {
-				return fmt.Errorf("wiring driver %q: %w", server.Name, err)
-			}
-
-			for _, controller := range c.Controllers {
-				if settings := controller.Settings; settings != nil {
-					settings.AnswersOnce = c.Lints && w.functions.Command(settings.Name).TakesRequests
-				}
-			}
-
-			p.Tool.Commands = append(p.Tool.Commands, c)
-		}
-
-		owner := fmt.Sprintf("driver %q", server.Name)
-		p.Keys = append(p.Keys, specKey{
-			Key:      "handles",
-			Owner:    owner,
-			Commands: []string{server.Command},
-			Property: map[string]any{
-				"type":        "string",
-				"minLength":   1,
-				"description": "Print the type of this file instead of starting the server. Exits with 1 if the server does not support the file",
-			},
-		}, specKey{
-			Key:        cellmanifest.ProjectDir,
-			Owner:      owner,
-			Required:   true,
-			Commands:   []string{cellmanifest.CommandLint},
-			ArgumentOf: []string{cellmanifest.CommandLint},
-			Property: map[string]any{
-				"type":        "string",
-				"format":      cellmanifest.FormatDirectory,
-				"description": "Directory to check",
-			},
-		})
-	}
-
-	return nil
-}
-
-func (w *writer) checkParametersOf(server cellmanifest.Driver) error {
-	tool := w.merged.Tool.Tool
-
-	for _, name := range server.Parameters {
-		if !slices.Contains(tool.General, name) {
-			return fmt.Errorf("wiring driver %q: its methods read the field %s, and cli.yaml has no general parameter with this name, declare the parameter and list it in no command. The general parameters are %s",
-				server.Name, name, cmp.Or(strings.Join(tool.General, ", "), "none"))
-		}
-	}
-
-	return nil
-}
-
-func (w *writer) commandsOfServersReading(parameter string, keys []configgen.Key) []string {
-	for _, server := range languageServersOf(w.merged) {
-		if slices.Contains(configgen.ClosureOfACommand(keys, server.Parameters), parameter) {
-			return []string{server.Command, cellmanifest.CommandLint}
-		}
-	}
-
-	return nil
-}
-
 func (w *writer) parametersOfServer(c commandPlan, keys []configgen.Key) (string, error) {
 	assignments := []wire.Assignment{}
 
-	for _, server := range languageServersOf(w.merged) {
+	for _, server := range program.LanguageServers(w.merged) {
 		for _, name := range server.Parameters {
 			assignment, err := w.parameterOfServer(c.Crate, server, name, keys)
 			if err != nil {

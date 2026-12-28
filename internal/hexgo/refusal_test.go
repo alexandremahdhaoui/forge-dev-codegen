@@ -100,6 +100,31 @@ func TestEveryMissingFileIsNamedAtOnce(t *testing.T) {
 	}
 }
 
+func TestTheRootComparesTheParametersOfACommandWithTheInputOfItsMethod(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range map[string]struct{ input, want string }{
+		"a field without a parameter": {
+			"        input: Draft\n", `wiring the command "open": Draft.importance gets no value, give the command a parameter with this name`,
+		},
+		"a parameter without a field": {
+			"        input: Answer\n", `wiring the command "open": it reads the parameter title, and Answer has no field with this name, the fields are text`,
+		},
+		"a method without an input": {
+			"", `wiring the command "open": it reads the parameter title, and the method takes no input`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := rootAfter(t, func(root string) {
+				goprogramtest.Change(t, root, "controllers.yaml", "      open:\n        input: Title\n", "      open:\n"+test.input)
+			})
+			if err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Errorf("got  %v\nwant %s", err, test.want)
+			}
+		})
+	}
+}
+
 func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 	t.Parallel()
 
@@ -108,10 +133,6 @@ func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 			"controllers.yaml", "controllers:\n  Mail:\n    ports:\n",
 			"stores:\n  TitleStore:\n    row: Title\n    key: title\n    lookups: []\n    adapters:\n      - sqlite\ncontrollers:\n  Mail:\n    ports:\n      - TitleStore\n",
 			`modernc.org/sqlite`,
-		},
-		"a port that fails on request": {
-			"wiring.yaml", "binary: desk\n", "binary: desk\ninjectErrors:\n  default: false\n",
-			"injectErrors is not supported in Go programs yet, remove the key",
 		},
 		"a login that asks another program": {
 			"controllers.yaml", "controllers:\n  Mail:\n    ports:\n",
@@ -190,13 +211,13 @@ func TestTheRootNeedsTheCellOfTheCommands(t *testing.T) {
 	}
 
 	for want, layout := range map[string]map[string]any{
-		`unknown key "modules", the only key is cells`:                                                                          {"modules": 1, "cells": []any{"driver/clidriver"}},
-		"cells is a list of directories below internal, such as driver/clidriver":                                               {},
-		"invalid cell driver/rest: use driver/clidriver, controller/reconcilercontroller or a server such as driver/restdriver": {"cells": []any{"driver/rest"}},
-		"invalid cell controller/reconcilercontroller: a program with controller/reconcilercontroller cannot have other cells":  {"cells": []any{"driver/clidriver", "controller/reconcilercontroller"}},
-		"invalid cell driver/restdriver: a program with controller/reconcilercontroller cannot have other cells":                {"cells": []any{"controller/reconcilercontroller", "driver/restdriver"}},
-		"invalid cell driver/restdriver: it is listed twice":                                                                    {"cells": []any{"driver/restdriver", "driver/restdriver"}},
-		"invalid cell driver/healthdriver: the name is reserved for a driver that hexagonal-go writes itself":                   {"cells": []any{"driver/healthdriver"}},
+		`unknown key "modules", the only key is cells`:                            {"modules": 1, "cells": []any{"driver/clidriver"}},
+		"cells is a list of directories below internal, such as driver/clidriver": {},
+		"invalid cell driver/rest: use driver/clidriver, controller/reconcilercontroller, a server such as driver/restdriver or a client such as adapter/placesclientadapter": {"cells": []any{"driver/rest"}},
+		"invalid cell controller/reconcilercontroller: a program with controller/reconcilercontroller cannot have other cells":                                                {"cells": []any{"driver/clidriver", "controller/reconcilercontroller"}},
+		"invalid cell driver/restdriver: a program with controller/reconcilercontroller cannot have other cells":                                                              {"cells": []any{"controller/reconcilercontroller", "driver/restdriver"}},
+		"invalid cell driver/restdriver: it is listed twice":                                                                                                                  {"cells": []any{"driver/restdriver", "driver/restdriver"}},
+		"invalid cell driver/healthdriver: the name is reserved for a driver that hexagonal-go writes itself":                                                                 {"cells": []any{"driver/healthdriver"}},
 	} {
 		if _, err := hexgo.CellsFromLayout(layout); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("got  %v\nwant %s", err, want)

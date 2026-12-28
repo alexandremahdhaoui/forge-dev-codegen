@@ -196,6 +196,7 @@ func (w *writer) addConcretePort(declared controllers.ConcretePort) error {
 	}
 
 	w.ports = append(w.ports, cellmanifest.Port{Trait: declared.Name, Module: "port"})
+	w.injectIntoConcrete(view)
 
 	for i, a := range declared.Adapters {
 		view.Adapter = view.Adapters[i]
