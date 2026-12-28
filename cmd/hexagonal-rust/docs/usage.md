@@ -262,6 +262,16 @@ keep their mode, and the adapter refuses them by name. On Windows the adapter ch
 the directory decides who can read the file. The key `path` holds a plain path or
 `:memory:`, and a URI that starts with `file:` is refused.
 
+A changed or deleted row gets overwritten with zeros in the file, because the
+adapter sets `PRAGMA secure_delete = ON`. A deletion therefore writes more bytes.
+Copies of deleted text can still stay in three places:
+
+| Place | Reason | What removes the text |
+|---|---|---|
+| the database file | SQLite moves rows between pages when a table grows or shrinks, and leaves old copies in the unused part of a page. A measurement found 1 of 840 changed or deleted texts in tables with 60 rows, and 30 of 8400 in tables with 600 rows | `VACUUM`, which writes the whole file again, for example `sqlite3 hotel.db VACUUM` while the program does not run |
+| the file with the ending `-wal` | another program switched the file to the journal mode WAL. At the start, the adapter switches the file back and writes one line to stderr. When another program has the file open, the file stays in WAL, and the line says so | the next start of the program while no other program has the file open |
+| the blocks of the disk | SQLite deletes its journal after each transaction, and the operating system does not overwrite the blocks | an encrypted disk protects them, and no program can overwrite them reliably |
+
 ### Transactions
 
 Each method of a controller runs in one transaction. All stores with the same
