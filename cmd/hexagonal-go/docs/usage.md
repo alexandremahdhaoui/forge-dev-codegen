@@ -539,6 +539,12 @@ invalid medium files:
 /home/ada/shelf/june.yaml:4:8: expected a string but found 8080, add quotes: "8080"
 ```
 
+The YAML libraries of Go and Rust read a few rare texts differently. Go refuses the
+line `%YAML 1.2` and an emoji that is written as two `\u` codes, and Rust accepts both.
+Rust refuses an alias to an anchor of an earlier document in the same file and a byte
+order mark as a value, and Go accepts both. A message about a wrong value with a tab
+shows the tab in Go and `\t` in Rust.
+
 The kind also refuses a file that the user cannot read, a file that is not written
 in UTF-8, and a symlink that has the name of a YAML file or leads to a directory. A
 file has no limit for its size. A file is refused when more than 128 lists and
