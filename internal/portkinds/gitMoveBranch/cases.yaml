@@ -229,3 +229,27 @@
       shows:
         - "create tracked \"SANDBOX/repository/red\\u{1b}[31m name\": nothing becomes two"
         - "move the branch in SANDBOX/repository: refs/heads/main to HASH"
+- name: a merge that a person did not finish is refused before the list
+  calls:
+    - given: *built
+      takes:
+        from: HEAD
+        to: next
+        message: move
+      shows:
+        - "change tracked SANDBOX/repository/file: one becomes two"
+        - "remove tracked SANDBOX/repository/removed: old becomes nothing"
+        - "create tracked SANDBOX/repository/script: nothing becomes run"
+        - "move the branch in SANDBOX/repository: refs/heads/main to HASH"
+    - given:
+        - printf 'ours' > repository/file
+        - git -C repository commit --quiet --all --message ours
+        - printf 'theirs' > other/file
+        - git -C other commit --quiet --all --message theirs
+        - git -C repository merge next > /dev/null || true
+        - git -C repository add file
+      takes:
+        from: HEAD
+        to: HEAD
+        message: move
+      refuses: "refusing the changes: cannot commit in SANDBOX/repository during git merge, run git merge --continue or git merge --abort first"

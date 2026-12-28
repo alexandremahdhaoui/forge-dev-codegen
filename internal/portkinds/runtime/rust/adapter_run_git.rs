@@ -17,6 +17,18 @@ const VARIABLES_OF_ANOTHER_REPOSITORY: [&str; 6] = [
     "GIT_WORK_TREE",
 ];
 
+const FILES_OF_OPEN_COMMANDS: [(&str, &str); 3] = [
+    ("rebase-apply/applying", "am"),
+    ("rebase-apply", "rebase"),
+    ("rebase-merge", "rebase"),
+];
+
+const COMMITS_OF_OPEN_COMMANDS: [(&str, &str); 3] = [
+    ("MERGE_HEAD", "merge"),
+    ("CHERRY_PICK_HEAD", "cherry-pick"),
+    ("REVERT_HEAD", "revert"),
+];
+
 pub struct Difference {
     pub name: String,
     pub before: Option<(String, String)>,
@@ -173,6 +185,49 @@ impl<'a> Git<'a> {
         Err(Cause::new(format!("{} is only a part of a repository", quoted_path(self.repository))))
     }
 
+    pub fn refuse_an_open_merge(&self) -> Result<(), Cause> {
+        let repository = quoted_path(self.repository);
+        if let Some(command) = self.open_command()? {
+            return Err(Cause::new(format!(
+                "cannot commit in {repository} during git {command}, run git {command} --continue or git {command} --abort first"
+            )));
+        }
+        let unmerged = self.text(&["diff-files", "--name-only", "--diff-filter=U", "-z"])?;
+        let names: Vec<String> = unmerged.split('\0').filter(|name| !name.is_empty()).map(quoted).collect();
+        if names.is_empty() {
+            return Ok(());
+        }
+        Err(Cause::new(format!(
+            "cannot commit in {repository}, solve the conflict in {} with git first",
+            names.join(", ")
+        )))
+    }
+
+    fn open_command(&self) -> Result<Option<&'static str>, Cause> {
+        let directory = self.directory_of_git()?;
+        for (file, command) in FILES_OF_OPEN_COMMANDS {
+            if directory.join(file).exists() {
+                return Ok(Some(command));
+            }
+        }
+        for (name, command) in COMMITS_OF_OPEN_COMMANDS {
+            if self.finish(&["rev-parse", "--verify", "--quiet", name])?.status.success() {
+                return Ok(Some(command));
+            }
+        }
+        let waiting = directory.join("sequencer/todo");
+        if !waiting.exists() {
+            return Ok(None);
+        }
+        let commits = std::fs::read_to_string(&waiting)
+            .map_err(|error| Cause::of(format!("reading {}", quoted_path(&waiting)), error))?;
+        Ok(Some(if commits.starts_with("revert") { "revert" } else { "cherry-pick" }))
+    }
+
+    fn directory_of_git(&self) -> Result<PathBuf, Cause> {
+        self.text(&["rev-parse", "--absolute-git-dir"]).map(PathBuf::from)
+    }
+
     pub fn contents(&self, blobs: &[&str]) -> Result<Vec<Vec<u8>>, Cause> {
         let arguments = ["cat-file", "--batch"];
         let failed = |error: std::io::Error| self.failed(&arguments, Cause::new(error.to_string()));
@@ -214,19 +269,27 @@ impl<'a> Git<'a> {
         change: impl FnOnce(&dyn Fn(&[&str]) -> Result<Vec<u8>, Cause>) -> Result<(), Cause>,
     ) -> Result<String, Cause> {
         self.refuse_a_part_of_a_repository()?;
-        let directory = self.text(&["rev-parse", "--absolute-git-dir"])?;
-        let index = TemporaryIndex {
-            path: Path::new(&directory).join(format!("{{ .Tool }}-{}-index", std::process::id())),
-        };
-        index.remove();
-        let run = |arguments: &[&str]| {
-            let mut command = run_programs::in_its_own_group(self.command(arguments)?);
-            command.env("GIT_INDEX_FILE", &index.path);
-            run_programs::answer(command).map_err(|source| self.failed(arguments, source))
-        };
+        let index = TemporaryIndex::in_directory(&self.directory_of_git()?);
+        let run = |arguments: &[&str]| self.bytes_with_index(&index, arguments);
         run(&["read-tree", commit])?;
         change(&run)?;
         self.read(&["write-tree"], run(&["write-tree"])?)
+    }
+
+    pub fn tree_of_the_index(&self) -> Result<String, Cause> {
+        let directory = self.directory_of_git()?;
+        let (present, copy) = (directory.join("index"), TemporaryIndex::in_directory(&directory));
+        if present.exists() {
+            std::fs::copy(&present, &copy.path)
+                .map_err(|error| Cause::of(format!("copying {}", quoted_path(&present)), error))?;
+        }
+        self.read(&["write-tree"], self.bytes_with_index(&copy, &["write-tree"])?)
+    }
+
+    fn bytes_with_index(&self, index: &TemporaryIndex, arguments: &[&str]) -> Result<Vec<u8>, Cause> {
+        let mut command = run_programs::in_its_own_group(self.command(arguments)?);
+        command.env("GIT_INDEX_FILE", &index.path);
+        run_programs::answer(command).map_err(|source| self.failed(arguments, source))
     }
 
     fn read(&self, arguments: &[&str], output: Vec<u8>) -> Result<String, Cause> {
@@ -241,6 +304,14 @@ struct TemporaryIndex {
 }
 
 impl TemporaryIndex {
+    fn in_directory(directory: &Path) -> Self {
+        let index = Self {
+            path: directory.join(format!("{{ .Tool }}-{}-index", std::process::id())),
+        };
+        index.remove();
+        index
+    }
+
     fn remove(&self) {
         for path in [self.path.with_extension("lock"), self.path.clone()] {
             let _ = std::fs::remove_file(path);

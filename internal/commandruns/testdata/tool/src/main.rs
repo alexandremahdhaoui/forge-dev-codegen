@@ -75,6 +75,11 @@ impl Controller {
                     address: address.to_string(),
                     path: path.to_string(),
                 }),
+                ["push", branch] => changes.git_push_in_repository(GitPush {
+                    commit: "HEAD".to_string(),
+                    remote: "origin".to_string(),
+                    branch: branch.to_string(),
+                }),
                 ["run", script, value] => changes.run_program_shell_program(RunProgram {
                     arguments: vec!["-c".to_string(), script.to_string()],
                     environment: vec![Variable {

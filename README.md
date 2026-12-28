@@ -286,6 +286,17 @@ name such as `.file.TOOL-1798069249955111041`. `gitBuildCommit` leaves
 this file out of the commit, and the list of `gitMoveBranch` names it. A
 file that the parent commit already holds always stays in the commit.
 
+`gitBuildCommit` and `gitMoveBranch` refuse a repository with an open merge,
+rebase, cherry-pick, revert or `git am`, or with an unsolved conflict. `gitBuildCommit`
+also refuses a changed file that still contains the marks `<<<<<<<`,
+`=======` and `>>>>>>>` at the start of its lines. To commit such a file on
+purpose, commit the file with git.
+
+A run tries each `gitPush`, also after another push failed, and reports each
+error. A failed `runProgram` stops the run. A `runProgram` after a failed push
+does not start and stops the run too. The message lists each change that did
+not start.
+
 A run needs a Linux file system that can exchange two files in one step.
 Any other file system is refused by name, and every change goes back.
 

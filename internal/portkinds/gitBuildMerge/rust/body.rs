@@ -34,11 +34,18 @@ fn merged_tree(git: &Git, ours: &str, theirs: &str) -> Result<String, Cause> {
     let tree = words.next().unwrap_or_default().to_string();
     match output.status.code() {
         Some(0) => Ok(tree),
-        Some(1) => Err(Cause::new(format!(
-            "the merge has a conflict in {}",
-            words.map(quoted).collect::<Vec<_>>().join(", ")
-        ))),
+        Some(1) => {
+            let mut names: Vec<String> = words.map(|word| quoted(name_of_the_user(word, [ours, theirs]))).collect();
+            names.dedup();
+            Err(Cause::new(format!("the merge has a conflict in {}", names.join(", "))))
+        }
         _ => Err(git.failed(&arguments, run_programs::refusal("git", &output))),
     }
+}
+
+fn name_of_the_user<'a>(name: &'a str, commits: [&str; 2]) -> &'a str {
+    name.rsplit_once('~')
+        .filter(|(_, commit)| commits.contains(commit))
+        .map_or(name, |(name, _)| name)
 }
 {{ end -}}
