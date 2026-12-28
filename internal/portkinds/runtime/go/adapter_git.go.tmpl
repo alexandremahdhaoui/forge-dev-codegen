@@ -69,7 +69,11 @@ func refuseAnOption(name string) error {
 }
 
 func (g git) command(ctx context.Context, arguments []string) *exec.Cmd {
-	command := exec.CommandContext(ctx, g.program, append([]string{"-c", "core.fsync=all", "--literal-pathspecs", "-C", g.repository}, arguments...)...)
+	return gitCommand(ctx, g.program, append([]string{"--literal-pathspecs", "-C", g.repository}, arguments...)...)
+}
+
+func gitCommand(ctx context.Context, program string, arguments ...string) *exec.Cmd {
+	command := exec.CommandContext(ctx, program, append([]string{"-c", "core.fsync=all"}, arguments...)...)
 	command.Cancel, command.WaitDelay = func() error { return command.Process.Signal(syscall.SIGTERM) }, timeToStopGit
 	command.Env = slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
@@ -81,6 +85,15 @@ func (g git) command(ctx context.Context, arguments []string) *exec.Cmd {
 }
 
 func (g git) answer(command *exec.Cmd, arguments []string) ([]byte, error) {
+	answer, err := answerOf(g.program, command)
+	if err != nil {
+		return nil, g.failed(arguments, err)
+	}
+
+	return answer, nil
+}
+
+func answerOf(program string, command *exec.Cmd) ([]byte, error) {
 	var stdout, stderr bytes.Buffer
 
 	command.Stdout, command.Stderr = &stdout, &stderr
@@ -97,12 +110,10 @@ func (g git) answer(command *exec.Cmd, arguments []string) ([]byte, error) {
 	var ended *exec.ExitError
 	if errors.As(err, &ended) {
 		message := strings.TrimSpace(strings.ToValidUTF8(stderr.String(), "\uFFFD"))
-		err = endOfGitError{ended.ExitCode(), fmt.Sprintf("%s ended with %s: %s", g.program, endOf(ended.ProcessState), message)}
-	} else {
-		err = fmt.Errorf("starting %s: %w", g.program, reasonOf(err))
+		return nil, endOfGitError{ended.ExitCode(), fmt.Sprintf("%s ended with %s: %s", program, endOf(ended.ProcessState), message)}
 	}
 
-	return nil, g.failed(arguments, err)
+	return nil, fmt.Errorf("starting %s: %w", program, reasonOf(err))
 }
 
 func (g git) failed(arguments []string, cause error) error {

@@ -53,7 +53,7 @@ func TestTheProgramCarriesFiveKindsForServersAndNineteenForCommandsAndEachIsName
 	}
 
 	inGo := []string{
-		"callEngineTool", "countUp", "createUuid", "editFile", "gitFetch", "readClock", "readConfig", "readFile", "readFiles",
+		"callEngineTool", "countUp", "createUuid", "editFile", "gitClone", "gitFetch", "readClock", "readConfig", "readFile", "readFiles",
 		"readProgramOutput", "readTypedDocuments", "removeManagedFile", "removeOtherManagedFiles", "runProgram", "verifyToken", "writeFile",
 		"writeManagedFile",
 	}

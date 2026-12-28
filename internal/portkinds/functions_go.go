@@ -72,7 +72,7 @@ type goData struct {
 	Kinds          []goKind
 	Changes        bool
 	Journal        bool
-	Restores       []string
+	Planned        []string
 	Impossibles    []string
 	Command        goCommand
 }
@@ -270,14 +270,14 @@ func (c CommandPorts) goData(program GoProgram) (goData, error) {
 		data.Kinds = append(data.Kinds, held)
 
 		switch kind.Undo {
-		case UndoRestore:
-			data.Restores = append(data.Restores, held.Name)
+		case UndoKeep, UndoRestore:
+			data.Planned = append(data.Planned, held.Name)
 		case UndoImpossible:
 			data.Impossibles = append(data.Impossibles, held.Name)
 		}
 	}
 
-	data.Journal = len(data.Restores) > 0
+	data.Journal = len(data.Planned) > 0
 	data.Changes = data.Journal || len(data.Impossibles) > 0
 
 	return data, nil
