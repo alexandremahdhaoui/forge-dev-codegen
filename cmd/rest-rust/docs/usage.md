@@ -61,9 +61,12 @@ four files into the cell.
 | `zz_generated_wire.rs` | one struct for each schema and the conversions to the types of the program |
 | `zz_generated_cell.yaml` | the cell manifest that hexagonal-rust reads |
 
-`new` takes `HttpDriverConfig`, a function that returns a random number and the
-controllers. The key `traces: true` in the cell manifest tells main that `new` takes
-this function, which creates the ids of a request. `bind` opens the listener on
+`new` takes `HttpDriverConfig`, a function that returns a random number, a function
+that reads the clock, the controllers and the `ObservabilityController`. The key
+`traces: true` in the cell manifest tells main that `new` takes the two functions and
+this controller. The random number creates the ids of a request, and the clock
+measures its duration. The guide of hexagonal-rust describes the metrics and traces
+under `Metrics and traces`. `bind` opens the listener on
 `config.addr`. `local_port` returns the port of the listener. `announce` prints
 `LISTENING <port>`. `serve` runs until the server stops. hexagonal-rust writes
 the main that calls these functions.

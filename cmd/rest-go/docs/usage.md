@@ -37,7 +37,8 @@ OpenAPI document.
 
 `calls` maps each operation of the document to a method in `controllers.yaml`.
 The guide of `rest-rust` describes `calls`, the errors, the request id, the checks
-of a request, null and absent values and event streams. The rules are the same in Go.
+of a request, null and absent values and event streams. The guide of `hexagonal-rust`
+describes the metrics and traces of a server. The rules are the same in Go.
 
 | File | Content |
 |---|---|

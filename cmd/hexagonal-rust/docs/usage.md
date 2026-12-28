@@ -1007,6 +1007,9 @@ ports:
     default: chat_sqlite
   IdentityClient:
     timeLimit: 5s
+  Observability:
+    default: observability_collector
+    timeLimit: 5s
   TicketVerifier:
     default: ticket_verifier_client
 drivers:
@@ -1068,6 +1071,71 @@ drivers:
 A prefix holds capital letters, digits and underscores, and the first character
 is no digit. The generator adds the underscore between the prefix and the
 setting. A setting with `x-env` keeps the name in `x-env`.
+
+## Metrics and traces
+
+A program with a server of `rest-rust` or `rest-go` records metrics and traces of
+each request. A trace is the path of one request through several programs. A span is
+the part of a trace in one program. No key switches the recording off.
+
+The generator adds the port `Observability` to such a program, and `wiring.yaml`
+picks its adapter:
+
+```yaml
+ports:
+  Observability:
+    default: observability_collector
+    timeLimit: 5s
+```
+
+| Adapter | Writes to | Required value |
+|---|---|---|
+| `observability_collector` | the OpenTelemetry collector over OTLP and HTTP | `observability_collector_url`, such as `http://collector:4318` |
+| `observability_directory` | the files `metrics.jsonl` and `traces.jsonl` | `observability_directory_path`, the directory of the files |
+
+The environment can pick the other adapter, so a local run and a test need no
+collector:
+
+```sh
+HELLO_OBSERVABILITY=observability_directory
+HELLO_OBSERVABILITY_DIRECTORY_PATH=/tmp/hello
+```
+
+| Metric | Type | Attributes |
+|---|---|---|
+| `http.server.request.duration` | histogram in seconds | `operation`, `http.request.method`, `url.scheme`, `http.route`, `http.response.status_code`, `error.type` |
+| `http.server.active_requests` | counter that goes up and down | `operation`, `http.request.method`, `url.scheme` |
+
+`operation` is the `operationId` of the OpenAPI document. A request without an
+operation has the operation `unknown` and no `http.route`. `error.type` exists only
+for a status from 500 and for a request that ended without an answer. The span of a
+request has the attributes of `http.server.request.duration`. No attribute contains
+a path, a query, a header or a body of a request.
+
+The duration of a request ends when its answer begins. An event stream stays in
+`http.server.active_requests` until the stream ends.
+
+A collector that does not answer never delays a request and never makes a request
+fail. The program prints a log line for all metrics and spans that it loses. A
+program that stops waits at most `timeLimit` for the collector, and at most 5 seconds
+of this time for its last metrics.
+
+A Rust program needs these crates in `Cargo.toml`, and the generator refuses a
+missing crate by name:
+
+```toml
+[features]
+layer-adapter = [
+  "dep:opentelemetry",
+  "dep:opentelemetry-proto",
+  "dep:opentelemetry_sdk",
+  "dep:prost",
+  "dep:reqwest",
+]
+```
+
+The crate `reqwest` needs the feature `blocking`. The guide of hexagonal-go lists the
+libraries of a Go program.
 
 ## Errors on request
 

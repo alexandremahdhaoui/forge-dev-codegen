@@ -46,6 +46,8 @@ layout:
 | `internal/controller/changescontroller` | the list of changes | hexagonal-go |
 | `internal/util/texts` | functions that make a text safe to print | hexagonal-go |
 | `internal/util/requestids` | the request id and the trace id of a request to a server | hexagonal-go |
+| `internal/adapter/observabilityadapter` | the port `Observability` and its two adapters | hexagonal-go |
+| `internal/controller/observabilitycontroller` | the metrics and the span of each request | hexagonal-go |
 | `internal/driver/clidriver` | the commands | cli-go |
 | `internal/driver/NAMEdriver` | the server `NAME` | rest-go |
 | `internal/driver/healthdriver` | the health checks of a program with a server | hexagonal-go |
@@ -151,11 +153,30 @@ layout:
 
 ```yaml
 binary: greeter
+ports:
+  Observability:
+    default: observability_collector
+    timeLimit: 5s
 drivers:
   rest:
     enabled: true
     limits:
       openRequests: 256
+```
+
+The server records metrics and traces through the port `Observability`. The guide of
+hexagonal-rust describes the port, its two adapters and the metrics under
+`Metrics and traces`. `go.mod` must require these libraries, and the generator refuses
+a missing library by name:
+
+```sh
+go get go.opentelemetry.io/otel \
+  go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp \
+  go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp \
+  go.opentelemetry.io/otel/metric \
+  go.opentelemetry.io/otel/sdk \
+  go.opentelemetry.io/otel/sdk/metric \
+  go.opentelemetry.io/otel/trace
 ```
 
 | Call | Result |
