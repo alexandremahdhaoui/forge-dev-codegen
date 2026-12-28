@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/pkg/cellmanifest"
@@ -53,13 +54,13 @@ func (p *planner) portsOf(consumers []Controller) ([]Port, []Key, error) {
 		}
 	}
 
-	byName := map[string]cellmanifest.AdapterEntry{}
+	cellOf := map[string]string{}
 	for _, entry := range p.Merged.Adapters {
-		if earlier, taken := byName[entry.Adapter.Name]; taken {
-			return nil, nil, fmt.Errorf("wiring the ports: %q and %q both provide the adapter %q, rename one of them", earlier.Cell, entry.Cell, entry.Adapter.Name)
+		if earlier, taken := cellOf[entry.Adapter.Name]; taken {
+			return nil, nil, fmt.Errorf("wiring the ports: %q and %q both provide the adapter %q, rename one of them", earlier, entry.Cell, entry.Adapter.Name)
 		}
 
-		byName[entry.Adapter.Name] = entry
+		cellOf[entry.Adapter.Name] = entry.Cell
 	}
 
 	planned := map[string]Port{}
@@ -76,7 +77,7 @@ func (p *planner) portsOf(consumers []Controller) ([]Port, []Key, error) {
 			continue
 		}
 
-		port, itsKeys, err := p.portOf(trait, consumed[trait][0], byName)
+		port, itsKeys, err := p.portOf(trait, consumed[trait][0])
 		if err != nil {
 			mistakes = append(mistakes, err)
 		}
@@ -115,8 +116,8 @@ func (p *planner) portsOf(consumers []Controller) ([]Port, []Key, error) {
 	return ports, keys, nil
 }
 
-func (p *planner) portOf(trait, consumer string, byName map[string]cellmanifest.AdapterEntry) (Port, []Key, error) {
-	names, chosen, err := p.adaptersOf(trait, consumer)
+func (p *planner) portOf(trait, consumer string) (Port, []Key, error) {
+	adapters, chosen, err := p.adaptersOf(trait, consumer)
 	if err != nil {
 		return Port{}, nil, err
 	}
@@ -126,14 +127,14 @@ func (p *planner) portOf(trait, consumer string, byName map[string]cellmanifest.
 		return Port{}, nil, fmt.Errorf("wiring port %q: no cell manifest declares that port trait", trait)
 	}
 
-	port := Port{Port: entry.Port, Names: list(names), IsInjected: slices.Contains(p.Injected, trait)}
+	port := Port{
+		Port: entry.Port, Names: list(namesOf(adapters)), Adapters: adapters, IsInjected: slices.Contains(p.Injected, trait),
+		ReadsSetting: len(adapters) == 1 && len(adapters[0].Settings) > 0,
+	}
 	port.Trait = trait
 	keys := []Key{}
 
-	for _, name := range names {
-		adapter := byName[name].Adapter
-		port.Adapters = append(port.Adapters, adapter)
-		port.ReadsSetting = len(names) == 1 && len(adapter.Settings) > 0
+	for _, adapter := range adapters {
 		keys = append(keys, keysOfAnAdapter(adapter, p.Wiring.Ports[trait].TimeLimit)...)
 	}
 
@@ -160,7 +161,7 @@ func keysOfAnAdapter(adapter cellmanifest.Adapter, timeLimit *string) []Key {
 		}
 
 		key := DeclaredKey(ConfigKey(adapter.Name, field), fmt.Sprintf("adapter %q", adapter.Name), declared)
-		keys = append(keys, key.PickedBy(ConfigKey(adapter.Implements), adapter.Name))
+		keys = append(keys, key.PickedBy(ConfigKey(adapter.Implements), adapter.NameInTheWiring()))
 	}
 
 	return keys
@@ -195,18 +196,29 @@ func inOrderOfTheirNeeds(planned map[string]Port, needs map[string][]string) ([]
 	return order, nil
 }
 
-func (p *planner) adaptersOf(trait, consumer string) ([]string, string, error) {
-	provided := []string{}
+func namesOf(adapters []cellmanifest.Adapter) []string {
+	names := make([]string, 0, len(adapters))
+	for _, adapter := range adapters {
+		names = append(names, adapter.NameInTheWiring())
+	}
+
+	return names
+}
+
+func (p *planner) adaptersOf(trait, consumer string) ([]cellmanifest.Adapter, string, error) {
+	adapters := []cellmanifest.Adapter{}
 	isAClient := false
 
 	for _, entry := range p.Merged.Adapters {
 		if entry.Adapter.Implements == trait {
-			provided = append(provided, entry.Adapter.Name)
+			adapters = append(adapters, entry.Adapter)
 			isAClient = isAClient || entry.Adapter.Config[cellmanifest.TimeLimitField].Wiring == cellmanifest.TimeLimitKey
 		}
 	}
 
-	slices.Sort(provided)
+	slices.SortFunc(adapters, func(a, b cellmanifest.Adapter) int { return strings.Compare(a.Name, b.Name) })
+
+	provided := namesOf(adapters)
 
 	if len(provided) == 0 {
 		return nil, "", fmt.Errorf("wiring the ports: %s consumes port %q and no cell provides an adapter for it", consumer, trait)
@@ -229,13 +241,13 @@ func (p *planner) adaptersOf(trait, consumer string) ([]string, string, error) {
 			consumer, trait, list(provided),
 		), place...)
 	case block.Default == "":
-		return provided, provided[0], nil
+		return adapters, provided[0], nil
 	case len(provided) == 1 && block.TimeLimit != nil:
 		return nil, "", refusal.At(fmt.Errorf("wiring port %q: %s is its only adapter, so default chooses nothing, remove default", trait, provided[0]), "ports", trait, "default")
 	case len(provided) == 1:
 		return nil, "", refusal.At(fmt.Errorf("wiring port %q: %s is its only adapter, so the entry chooses nothing, remove the entry", trait, provided[0]), "ports", trait)
 	case slices.Contains(provided, block.Default):
-		return provided, block.Default, nil
+		return adapters, block.Default, nil
 	default:
 		return nil, "", refusal.At(fmt.Errorf(
 			"wiring port %q: the default is %q, which no cell provides, the cells provide %s",

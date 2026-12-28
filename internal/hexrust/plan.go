@@ -356,7 +356,7 @@ func (v view) port(planned program.Port) portPlan {
 
 func (v view) candidate(adapter cellmanifest.Adapter) candidatePlan {
 	c := candidatePlan{
-		Name:       adapter.Name,
+		Name:       adapter.NameInTheWiring(),
 		Database:   v.databases[adapter.Name],
 		New:        adapter.Type + "::new",
 		ConfigType: adapter.Type + "Config",

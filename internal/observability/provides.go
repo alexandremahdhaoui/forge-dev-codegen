@@ -21,6 +21,15 @@ import (
 const (
 	Port       = "Observability"
 	Controller = "ObservabilityController"
+
+	collector = "observability_collector"
+	directory = "observability_directory"
+)
+
+const (
+	urlWithoutASetting       = ""
+	directoryWithoutASetting = ""
+	AdapterOfAChart          = ""
 )
 
 func Provides() (cellmanifest.Port, []cellmanifest.Adapter) {
@@ -28,25 +37,35 @@ func Provides() (cellmanifest.Port, []cellmanifest.Adapter) {
 
 	return cellmanifest.Port{Trait: Port, Module: "port::observability"}, []cellmanifest.Adapter{
 		{
-			Name: "observability_collector", Type: "ObservabilityCollector", Module: "adapter::observability_collector",
+			Name: collector, Type: "ObservabilityCollector", Module: "adapter::observability_collector",
 			Implements: Port, Fallible: true, Settings: program,
 			Config: map[string]cellmanifest.ConfigField{
-				"url": {
-					Type: cellmanifest.FieldTypeString, Required: true,
+				"url": requiredUnless(urlWithoutASetting, cellmanifest.ConfigField{
+					Type:        cellmanifest.FieldTypeString,
 					Description: "The url of the OpenTelemetry collector that receives metrics and traces, such as http://collector:4318",
-				},
-				cellmanifest.TimeLimitField: cellmanifest.TimeLimit("observability_collector"),
+				}),
+				cellmanifest.TimeLimitField: cellmanifest.TimeLimit(collector),
 			},
 		},
 		{
-			Name: "observability_directory", Type: "ObservabilityDirectory", Module: "adapter::observability_directory",
+			Name: directory, Type: "ObservabilityDirectory", Module: "adapter::observability_directory",
 			Implements: Port, Fallible: true, Settings: program,
 			Config: map[string]cellmanifest.ConfigField{
-				"path": {
-					Type: cellmanifest.FieldTypeString, Required: true, Format: cellmanifest.FormatDirectory,
+				"path": requiredUnless(directoryWithoutASetting, cellmanifest.ConfigField{
+					Type: cellmanifest.FieldTypeString, Format: cellmanifest.FormatDirectory,
 					Description: "The directory that receives the files metrics.jsonl and traces.jsonl",
-				},
+				}),
 			},
 		},
 	}
+}
+
+func requiredUnless(withoutASetting string, field cellmanifest.ConfigField) cellmanifest.ConfigField {
+	if withoutASetting == "" {
+		field.Required = true
+	} else {
+		field.Default = withoutASetting
+	}
+
+	return field
 }

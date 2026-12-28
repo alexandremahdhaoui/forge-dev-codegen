@@ -85,6 +85,8 @@ type Adapter struct {
 	Settings   map[string]string      `json:"-" yaml:"-"`
 }
 
+func (a Adapter) NameInTheWiring() string { return a.Name }
+
 type Port struct {
 	Trait      string    `json:"trait" yaml:"trait"`
 	Module     string    `json:"module" yaml:"module"`

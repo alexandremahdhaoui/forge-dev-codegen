@@ -295,7 +295,7 @@ func (w *writer) mainPortOf(name string, imports map[string]bool) mainPort {
 		}
 
 		built := w.built[declared.Name]
-		adapter := mainAdapter{Name: declared.Name, Package: built.Package, New: built.New}
+		adapter := mainAdapter{Name: declared.NameInTheWiring(), Package: built.Package, New: built.New}
 
 		for _, field := range slices.Sorted(maps.Keys(built.Config)) {
 			value := valueOfAPath(program.ConfigKey(declared.Name, field), built.Config[field].Format)
