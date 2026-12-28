@@ -242,6 +242,11 @@ in the same way as git. The key `program` is a shell such as `sh`, because these
 variables can contain arguments, for example `code --wait`. The editor needs the
 terminal of the user, so give the command no key `mcp`.
 
+A kind has code for a language when its directory in `internal/portkinds`
+holds a directory with the name of the language, `rust` or `go`. Only Rust has
+code for `readFiles`, `editFile` and `removeOtherManagedFiles`, for the `owner`
+of `writeManagedFile` and for `changes.announce`.
+
 A controller fills a list of changes. The generated run checks the whole
 list, shows it and performs it. The run writes a log to the state
 directory of the tool before the first change. When a kill, an error or a
