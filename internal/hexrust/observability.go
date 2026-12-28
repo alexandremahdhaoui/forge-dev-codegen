@@ -33,7 +33,7 @@ var cratesOfObservability = []string{
 }
 
 func (w *writer) traces() bool {
-	return slices.ContainsFunc(slices.Collect(maps.Values(w.merged.Drivers)), func(d cellmanifest.DriverEntry) bool { return d.Driver.Traces })
+	return slices.ContainsFunc(slices.Collect(maps.Values(w.merged.Drivers)), func(d cellmanifest.DriverEntry) bool { return d.Driver.Traces() })
 }
 
 func (w *writer) addObservability() error {

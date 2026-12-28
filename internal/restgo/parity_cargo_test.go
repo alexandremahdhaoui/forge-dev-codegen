@@ -31,6 +31,7 @@ import (
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goldenpath"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goprogramtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
 )
 
@@ -56,6 +57,7 @@ type program struct {
 	process  *os.Process
 
 	observability string
+	measurements  string
 }
 
 func settings(observability string, more ...string) []string {
@@ -134,7 +136,9 @@ func buildGo(t *testing.T) *program {
 	built := t.TempDir()
 	goprogramtest.Go(t, root, "build", "-race", "-o", built, "./cmd/players", "./cmd/probe")
 
-	return &program{language: "Go", bin: filepath.Join(built, "players"), probe: filepath.Join(built, "probe")}
+	measurements := programtest.Read(t, root, observability.CatalogFile)
+
+	return &program{language: "Go", bin: filepath.Join(built, "players"), probe: filepath.Join(built, "probe"), measurements: measurements}
 }
 
 func buildRust(t *testing.T) *program {
@@ -153,7 +157,9 @@ func buildRust(t *testing.T) *program {
 	target := t.TempDir()
 	programtest.MustCargo(t, root, target, "build")
 
-	return &program{language: "Rust", bin: filepath.Join(target, "debug", "players"), probe: filepath.Join(target, "debug", "probe")}
+	measurements := programtest.Read(t, root, observability.CatalogFile)
+
+	return &program{language: "Rust", bin: filepath.Join(target, "debug", "players"), probe: filepath.Join(target, "debug", "probe"), measurements: measurements}
 }
 
 func send(t *testing.T, address, raw string) string {
@@ -303,6 +309,7 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 
 	t.Run("the trace of a client", func(t *testing.T) { checkTheTraceOfAClient(t, inGo, inRust) })
 	t.Run("the data for the collector", func(t *testing.T) { checkTheSentData(t, inGo, inRust) })
+	t.Run("the list of measurements", func(t *testing.T) { checkTheMeasurements(t, inGo, inRust) })
 	t.Run("a collector that never answers", func(t *testing.T) { checkAServerWithASilentCollector(t, inGo, inRust) })
 	t.Run("recorded requests", func(t *testing.T) { compareTheRecordedRequests(t, inGo, inRust) })
 	t.Run("connections", func(t *testing.T) { compareConnections(t, inGo, inRust) })

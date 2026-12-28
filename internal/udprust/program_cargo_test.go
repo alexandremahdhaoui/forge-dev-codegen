@@ -84,6 +84,7 @@ func TestTheProgramSpeaksUDPAsItsProtoDocumentSays(t *testing.T) {
 
 	programtest.CheckLayers(t, root)
 	checkHealthOverHTTP(t, filepath.Join(target, "debug", "arena"))
+	checkTheMeasurements(t, root, filepath.Join(target, "debug", "arena"))
 
 	const (
 		driver = "src/driver/udp/mod.rs"

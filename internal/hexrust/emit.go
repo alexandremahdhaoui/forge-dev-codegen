@@ -31,6 +31,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/generatedfile"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/healthchecks"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/rustlayers"
@@ -428,7 +429,14 @@ func (w *writer) addRoot(p plan, cells cells) error {
 
 	w.files = append(w.files, File{Path: ConfigSpecFile, Content: config}, File{Path: clippylist.File, Content: forbidden})
 
-	return nil
+	if !p.Traces() {
+		return nil
+	}
+
+	measurements, err := p.Measurements()
+	w.files = append(w.files, File{Path: observability.CatalogFile, Content: measurements})
+
+	return err
 }
 
 func modulesOf(srcDir, directory string) ([]string, error) {

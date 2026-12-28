@@ -30,6 +30,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/crateports"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/goname"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/portkinds"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/program"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
@@ -188,6 +189,15 @@ func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 	}
 
 	w.files = append(w.files, File{Path: configgen.SpecFile, Content: document})
+
+	if planned.Traces() {
+		measurements, err := planned.Measurements()
+		if err != nil {
+			return err
+		}
+
+		w.files = append(w.files, File{Path: observability.CatalogFile, Content: measurements})
+	}
 
 	return w.addMain(planned, opts.Version, tool)
 }

@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/weavertest"
 )
 
 const (
@@ -282,6 +283,34 @@ func checkAServerWithASilentCollector(t *testing.T, inGo, inRust *program) {
 			if !strings.Contains(log, lost) {
 				t.Errorf("the log of the %s server has no line %q\n%s", p.language, lost, log)
 			}
+		}
+	}
+}
+
+func checkTheMeasurements(t *testing.T, inGo, inRust *program) {
+	t.Helper()
+
+	_, listOfGo, _ := strings.Cut(inGo.measurements, "\n")
+	if _, listOfRust, _ := strings.Cut(inRust.measurements, "\n"); listOfGo != listOfRust {
+		t.Errorf("the lists differ\nGo\n%s\nRust\n%s", listOfGo, listOfRust)
+	}
+
+	for _, p := range []*program{inGo, inRust} {
+		weaver := weavertest.Start(t, p.measurements)
+		p.start(t, "--observability=observability_collector", "--observability-collector-url="+weaver.URL)
+
+		for _, sent := range requestsForPlayers() {
+			send(t, p.players, sent)
+		}
+
+		for _, sent := range append(requestsForNotes(), requestsWithSecrets()...) {
+			send(t, p.notes, sent)
+		}
+
+		p.end(t)
+
+		for _, fault := range weaver.Faults(t, "http.server.request.duration", "http.server.active_requests") {
+			t.Errorf("the %s server: %s", p.language, fault)
 		}
 	}
 }

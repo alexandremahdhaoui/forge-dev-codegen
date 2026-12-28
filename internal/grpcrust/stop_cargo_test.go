@@ -29,7 +29,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/observability"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/weavertest"
 )
 
 const traceOfTheCall, parentOfTheCall = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
@@ -42,11 +44,11 @@ type server struct {
 	stderr   strings.Builder
 }
 
-func start(t *testing.T, target string) *server {
+func start(t *testing.T, target string, settings ...string) *server {
 	t.Helper()
 
 	s := &server{command: exec.Command(filepath.Join(target, "debug", "ledger")), health: programtest.FreeAddress(t), recorded: t.TempDir()}
-	s.command.Env = []string{"HOME=" + t.TempDir(), "LEDGER_HEALTH_ADDR=" + s.health, "LEDGER_OBSERVABILITY_DIRECTORY_PATH=" + s.recorded}
+	s.command.Env = append(settings, "HOME="+t.TempDir(), "LEDGER_HEALTH_ADDR="+s.health, "LEDGER_OBSERVABILITY_DIRECTORY_PATH="+s.recorded)
 	s.command.Stderr = &s.stderr
 
 	stdout, err := s.command.StdoutPipe()
@@ -79,7 +81,19 @@ func TestTheProgramAnswersAnOpenCallAfterTheSignalAndPausesWithoutAFreeFile(t *t
 	target := t.TempDir()
 	programtest.MustCargo(t, root, target, "build")
 
-	t.Run("an open call gets its answer after the signal", func(t *testing.T) { checkAnOpenCall(t, start(t, target)) })
+	t.Run("an open call gets its answer after the signal", func(t *testing.T) {
+		s := start(t, target)
+		checkAnOpenCall(t, s)
+		checkTheRecordedCall(t, s.recorded)
+	})
+	t.Run("the list of measurements", func(t *testing.T) {
+		weaver := weavertest.Start(t, programtest.Read(t, root, observability.CatalogFile))
+		checkAnOpenCall(t, start(t, target, "LEDGER_OBSERVABILITY=observability_collector", "LEDGER_OBSERVABILITY_COLLECTOR_URL="+weaver.URL))
+
+		for _, fault := range weaver.Faults(t, "rpc.server.call.duration") {
+			t.Error(fault)
+		}
+	})
 	t.Run("a server without a free file pauses and logs each pause", func(t *testing.T) { checkPauses(t, start(t, target)) })
 }
 
@@ -154,8 +168,6 @@ func checkAnOpenCall(t *testing.T, s *server) {
 	if err := s.command.Wait(); err != nil {
 		t.Error(err)
 	}
-
-	checkTheRecordedCall(t, s.recorded)
 }
 
 func checkTheRecordedCall(t *testing.T, directory string) {

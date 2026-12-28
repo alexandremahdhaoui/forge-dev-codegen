@@ -135,7 +135,8 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	}
 
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
-		Name: c.name, Type: "UdpDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolUDP, Traces: true, Calls: called, Config: config,
+		Name: c.name, Type: "UdpDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolUDP, Calls: called, Config: config,
+		Metrics: observability.MetricsOfUDP(c.hello != ""), Operations: surface,
 	}}
 
 	return files, manifest, err

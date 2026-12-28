@@ -91,7 +91,8 @@ func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) 
 	files, err := c.filesOf("driver", view, converter)
 
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
-		Name: c.name, Type: "GrpcDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Traces: true, Calls: called,
+		Name: c.name, Type: "GrpcDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Calls: called,
+		Metrics: observability.MetricsOfGRPC(), Operations: surface,
 		Config: map[string]cellmanifest.ConfigField{
 			"addr":                         {Type: cellmanifest.FieldTypeString, Default: DefaultAddress, Description: "The host and port the grpc driver binds"},
 			cellmanifest.OpenRequestsField: cellmanifest.OpenRequests(c.name),

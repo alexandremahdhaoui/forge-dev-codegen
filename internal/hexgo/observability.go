@@ -33,7 +33,7 @@ var librariesOfObservability = []string{
 }
 
 func (w *writer) traces() bool {
-	return slices.ContainsFunc(w.drivers, func(d cellmanifest.Driver) bool { return d.Traces })
+	return slices.ContainsFunc(w.drivers, cellmanifest.Driver.Traces)
 }
 
 func (w *writer) addObservability(version string) error {

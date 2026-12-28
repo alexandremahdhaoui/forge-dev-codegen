@@ -172,7 +172,8 @@ func (c cell) driverFiles(v driverView, called []string, converter *wire.Convert
 	}
 
 	manifest.Provides.Drivers = []cellmanifest.Driver{{
-		Name: c.name, Type: "HttpDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Traces: true, Wraps: true, Calls: called,
+		Name: c.name, Type: "HttpDriver", Module: "driver::" + c.name, Protocol: cellmanifest.ProtocolTCP, Drains: true, Wraps: true, Calls: called,
+		Metrics: observability.MetricsOfHTTP(), Operations: c.spec.OperationIDs(),
 		Config: map[string]cellmanifest.ConfigField{
 			"addr":                         {Type: cellmanifest.FieldTypeString, Default: restapi.DefaultAddress, Description: restapi.DescriptionOfAddress},
 			cellmanifest.OpenRequestsField: cellmanifest.OpenRequests(c.name),

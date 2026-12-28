@@ -134,10 +134,6 @@ func (p plan) InjectVariable() string {
 	return program.EnvName(p.Document.EnvPrefix, program.InjectErrorsKey)
 }
 
-func (p plan) Traces() bool {
-	return slices.ContainsFunc(p.Drivers, func(d driverPlan) bool { return d.Traces })
-}
-
 func rustType(fieldType string) string {
 	switch fieldType {
 	case cellmanifest.FieldTypeInteger, cellmanifest.FieldTypeDuration:

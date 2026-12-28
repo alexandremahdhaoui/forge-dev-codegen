@@ -25,10 +25,9 @@ import (
 )
 
 func (w *writer) addRequestIDs() error {
-	hasServer := slices.ContainsFunc(slices.Collect(maps.Values(w.merged.Drivers)), func(d cellmanifest.DriverEntry) bool { return d.Driver.Traces })
 	hasClient := slices.ContainsFunc(slices.Collect(maps.Values(w.merged.Ports)), func(p cellmanifest.PortEntry) bool { return len(p.Port.Rpcs) > 0 })
 
-	if !hasServer && !hasClient {
+	if !w.traces() && !hasClient {
 		return nil
 	}
 

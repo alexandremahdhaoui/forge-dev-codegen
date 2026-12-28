@@ -82,6 +82,7 @@ files:
   - src/types/zz_generated_show_ports.rs
   - src/types/zz_generated_title.rs
   - src/types/zz_generated_write_ports.rs
+  - zz_generated.measurements.yaml
   - zz_generated_clippy.toml
   - zz_generated_config_spec.yaml
   - src/config/zz_generated_config.rs

@@ -85,6 +85,19 @@ func hasALimitOfRequests(driver cellmanifest.Driver) bool {
 
 func (p Plan) Listens() bool { return slices.ContainsFunc(p.Drivers, Driver.Listens) }
 
+func (p Plan) Traces() bool {
+	return slices.ContainsFunc(p.Drivers, func(d Driver) bool { return d.Traces() })
+}
+
+func (p Plan) Measurements() (string, error) {
+	drivers := make([]cellmanifest.Driver, 0, len(p.Drivers))
+	for _, driver := range p.Drivers {
+		drivers = append(drivers, driver.Driver)
+	}
+
+	return observability.Catalog(p.Document.Header, p.Document.Binary, drivers)
+}
+
 func (p Plan) HealthSources() string {
 	return "--" + FlagName(healthchecks.Setting) + ", " + EnvName(p.Document.EnvPrefix, healthchecks.Setting)
 }
@@ -228,7 +241,7 @@ func (p *planner) addDriver(name string, wired WiringDriver, provided []string) 
 		}
 	}
 
-	if entry.Driver.Traces {
+	if entry.Driver.Traces() {
 		traits = append(traits, observability.Controller)
 	}
 

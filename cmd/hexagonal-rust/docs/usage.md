@@ -1135,6 +1135,29 @@ proto document. A request without an operation has the operation `unknown` and n
 `http.route`. The span of a request has the attributes of its histogram. No attribute
 contains a path, a query, a header or a body of a request.
 
+The generator also writes `zz_generated.measurements.yaml`, the list of all metrics
+that the program sends. The list has the format of
+[weaver](https://github.com/open-telemetry/weaver), a tool of OpenTelemetry. weaver
+compares the data of a running program with the list, and names each metric and each
+attribute that the list does not contain. A part of the list for a UDP server:
+
+```yaml
+groups:
+  - id: metric.udp.server.message.duration
+    type: metric
+    metric_name: udp.server.message.duration
+    instrument: histogram
+    unit: s
+    stability: development
+    brief: The time that the server needs for one UDP message
+    attributes:
+      - ref: operation
+        requirement_level: required
+      - ref: error.type
+        requirement_level:
+          conditionally_required: the server cannot read the message, or its method fails
+```
+
 `error.type` exists for these requests:
 
 | Server | Requests with `error.type` |
