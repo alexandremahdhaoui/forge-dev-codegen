@@ -164,9 +164,9 @@ both places and a name that is declared twice are refused. A parameter in a
 header or in a cookie, a response header and `parameters` directly below a path
 are refused by name, because the engine generates none of them.
 
-A missing required parameter and an integer that cannot be read answer 400 with
-the type `requestNotValid`. The message names the parameter, and the controller
-never runs.
+A missing required parameter, an integer that cannot be read and a path parameter
+that is not valid UTF-8, such as `/notes/%FF`, answer 400 with the type
+`requestNotValid`. The message names the parameter, and the controller never runs.
 
 ```yaml
 parameters:

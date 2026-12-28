@@ -72,7 +72,7 @@ type driverView struct {
 }
 
 func (v driverView) RefusesInput() bool {
-	return v.UsesInvalid || v.UsesRequired || v.UsesInteger || v.UsesEnum || v.UsesLength || v.ChecksParameter || len(v.Bodies)+len(v.Patterns) > 0
+	return v.UsesPath || v.UsesInvalid || v.UsesRequired || v.UsesInteger || v.UsesEnum || v.UsesLength || v.ChecksParameter || len(v.Bodies)+len(v.Patterns) > 0
 }
 
 func (c cell) driver(layout wire.Layout) ([]File, cellmanifest.Manifest, error) {
@@ -243,9 +243,9 @@ func (v *driverView) read(op restapi.Operation, route *routeView, fieldsByType m
 			}
 		}
 
-		extractor := "Path(" + strings.Join(idents, ", ") + "): Path<" + strings.Join(types, ", ") + ">"
+		extractor := "ReadablePath(" + strings.Join(idents, ", ") + "): ReadablePath<" + strings.Join(types, ", ") + ">"
 		if len(op.Params) > 1 {
-			extractor = "Path((" + strings.Join(idents, ", ") + ")): Path<(" + strings.Join(types, ", ") + ")>"
+			extractor = "ReadablePath((" + strings.Join(idents, ", ") + ")): ReadablePath<(" + strings.Join(types, ", ") + ")>"
 		}
 
 		extractors = append(extractors, extractor)
@@ -428,7 +428,11 @@ use axum::body::{Body, Bytes};
 {{ if .Bodies -}}
 use axum::extract::rejection::JsonRejection;
 {{ end -}}
-use axum::extract::{Json,{{ if .UsesPath }}Path, {{ end }}{{ if .UsesQuery }}Query, {{ end }}State};
+{{ if .UsesPath -}}
+use axum::extract::path::ErrorKind;
+use axum::extract::rejection::PathRejection;
+{{ end -}}
+use axum::extract::{Json,{{ if .UsesQuery }}Query, {{ end }}State};
 {{ if .Auth -}}
 use axum::http::HeaderMap;
 {{ end -}}
@@ -731,6 +735,31 @@ async fn with_an_end_after_an_unread_text(
 
     response
 }
+{{- if .UsesPath }}
+
+struct ReadablePath<T>(T);
+
+impl<T: serde::de::DeserializeOwned + Send> axum::extract::FromRequestParts<HttpState> for ReadablePath<T> {
+    type Rejection = Rejection;
+
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &HttpState) -> Result<Self, Rejection> {
+        <axum::extract::Path<T> as axum::extract::FromRequestParts<HttpState>>::from_request_parts(parts, state)
+            .await
+            .map(|axum::extract::Path(values)| Self(values))
+            .map_err(rejection_of_path)
+    }
+}
+
+fn rejection_of_path(cause: PathRejection) -> Rejection {
+    if let PathRejection::FailedToDeserializePathParams(unreadable) = &cause {
+        if let ErrorKind::InvalidUtf8InPathParam { key } = unreadable.kind() {
+            return not_valid(format!("validating {key:?}: the value is not valid UTF-8"));
+        }
+    }
+
+    internal_error(&cause)
+}
+{{- end }}
 {{- if .Bodies }}
 
 struct RequestText(Result<Json<serde_json::Value>, JsonRejection>);

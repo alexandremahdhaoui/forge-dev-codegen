@@ -315,9 +315,7 @@ func (d *Driver) answer(o operation, w http.ResponseWriter, r *http.Request, ask
 
 		inPath[name] = percentDecoded(asked[i])
 		if !utf8.ValidString(inPath[name]) {
-			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = io.WriteString(w, "Invalid URL: Invalid UTF-8 in `"+name+"`")
+			reject(w, d.rejectionOf(refuse(name, "the value is not valid UTF-8")))
 
 			return
 		}
