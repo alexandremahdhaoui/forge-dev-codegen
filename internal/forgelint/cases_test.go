@@ -61,7 +61,7 @@ const (
 	quotedTitle    = refuses + "    stderr: \"memo: no memo has the title \\\"it's \\\"new\\\"\\\\u{1b}[31m\\\"\\n\"\n"
 	noText         = refuses + "    stderr: \"memo: Nothing changed: the memo \\\"today\\\" has no text\\n\"\n"
 	refusesNoText  = "write_refuses_a_memo_without_a_text:\n  run:\n    - write\n    - --api-token=blue-key\n    - --text=\n  expect:\n" + noText
-	configOfFriday = "    homeDir/.config/memo/config.yaml: \"memoStore: memo_memory\\ntitle: friday\\n\"\n"
+	configOfFriday = "    homeDir/.config/memo/config.yaml: \"memosStorage: memory\\ntitle: friday\\n\"\n"
 )
 
 var filesOfTheDemo = []string{program, commands, cases, "src/driver/cli/forge-dev.yaml", "src/driver/rest/forge-dev.yaml", loader, writer, shower}
@@ -240,8 +240,8 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 		"the config file": {
 			[]edit{
 				{program, settings, settings + configFile},
-				{cases, "homeDir/.config/memo/config.yaml: \"memoStore: memo_memory\\ntitle", "homeDir/other.yaml: \"memoStore: memo_memory\\ntitle"},
-				{cases, "homeDir/.config/memo/config.yaml: \"memoSqlitePath", "homeDir/other.yaml: \"memoSqlitePath"},
+				{cases, "homeDir/.config/memo/config.yaml: \"memosStorage: memory\\ntitle", "homeDir/other.yaml: \"memosStorage: memory\\ntitle"},
+				{cases, "homeDir/.config/memo/config.yaml: \"memosStorageSqlitePath", "homeDir/other.yaml: \"memosStorageSqlitePath"},
 				{cases, showAlone, "    - show\n    - friday\n  expect:\n"},
 			},
 			program + ":2:3", "no case proves the parameter configFile\n",
@@ -256,18 +256,18 @@ func TestEachKindOfGapIsReportedWithItsPlaceAndAnExampleThatClosesIt(t *testing.
 		},
 		"an error": {
 			[]edit{{cases, refusesNoText, ""}},
-			program + ":65:3", "no case proves the error memoHasNoText\n",
+			program + ":66:3", "no case proves the error memoHasNoText\n",
 		},
 		"a change": {
 			[]edit{{program, writes, writes + writesAtHome}},
-			program + ":60:9", "no case proves the change writeFile in homeDir of the command write\n",
+			program + ":61:9", "no case proves the change writeFile in homeDir of the command write\n",
 		},
 		"a change that only the content of a file names": {
 			[]edit{
 				{program, writes, writes + writesAtHome},
 				{cases, "  + buy bread", "  + create {homeDir}/"},
 			},
-			program + ":60:9", "no case proves the change writeFile in homeDir of the command write\n",
+			program + ":61:9", "no case proves the change writeFile in homeDir of the command write\n",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -334,8 +334,7 @@ func TestTheExampleNamesTheServerTheModesAndACommandThatReallyRefuses(t *testing
 			"parameter title of the command show",
 			`    The command show also reads MemoStore of the server, and the wiring adds these flags to the command:
       --inject-errors: Whether a test can make a port fail, only a test environment sets true
-      --memo-memory-capacity: How many memo rows the memory store holds before it refuses a new one
-      --memo-sqlite-path: `,
+      --memos-storage: `,
 		},
 		"an argument": {
 			[]edit{withoutTheArgument, {cases, "\\ntitle: friday\\n", "\\n"}, {cases, "memoDir/friday.txt: \"call the bank\\n\"", "memoDir/today.txt: \"call the bank\\n\""}},

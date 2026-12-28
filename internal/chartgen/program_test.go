@@ -608,14 +608,13 @@ func TestTheChartOfAToolHoldsOnlyTheParametersOfTheCommandThatStartsTheServers(t
 	deployment, service := rendered(t, string(document), "rest_addr: 0.0.0.0:8080\n")
 
 	want := map[string]string{
-		"MEMO_DRIVER_REST":          "true",
-		"MEMO_HEALTH_ADDR":          "0.0.0.0:8081",
-		"MEMO_INJECT_ERRORS":        "false",
-		"MEMO_MEMO_MEMORY_CAPACITY": "100",
-		"MEMO_MEMO_SQLITE_PATH":     ":memory:",
-		"MEMO_MEMO_STORE":           "memo_sqlite",
-		"MEMO_REST_ADDR":            "0.0.0.0:8080",
-		"MEMO_REST_OPEN_REQUESTS":   "256",
+		"MEMO_DRIVER_REST":                   "true",
+		"MEMO_HEALTH_ADDR":                   "0.0.0.0:8081",
+		"MEMO_INJECT_ERRORS":                 "false",
+		"MEMO_MEMOS_STORAGE":                 "sqlite",
+		"MEMO_MEMOS_STORAGE_MEMORY_CAPACITY": "100",
+		"MEMO_REST_ADDR":                     "0.0.0.0:8080",
+		"MEMO_REST_OPEN_REQUESTS":            "256",
 	}
 	if got := envOf(deployment); !maps.Equal(got, want) {
 		t.Errorf("got the variables\n%s\nwant\n%s", yamlOf(got), yamlOf(want))
