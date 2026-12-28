@@ -272,18 +272,39 @@ func (c *checkedRun) Perform(ctx context.Context) (runtypes.RunReport, error) {
 	}
 {{ end }}
 {{- if .Impossibles }}
-	for _, send := range c.sends {
+	for i, send := range c.sends {
 		if err := send.send(ctx, c.run.lock); err != nil {
-			shown := send.show()
+			failed, cause := wordsOf(send), err
+
+			if later := c.sends[i+1:]; len(later) > 0 {
+				failed, cause = "1 change", withTheSendsThatDidNotStart(failed, err, later)
+			}
 
 			return report, &RunError{
-				Reason:       fmt.Sprintf("the files are written and %s %s failed, start the command again", shown.Action, shown.Target),
+				Reason:       "the files are written and " + failed + " failed, start the command again",
 				IsUnfinished: true,
 				Report:       report,
-				Cause:        err,
+				Cause:        cause,
 			}
 		}
 	}
 {{ end }}
 	return report, nil
 }
+{{- if .Impossibles }}
+
+func wordsOf(send impossible) string {
+	shown := send.show()
+
+	return shown.Action + " " + shown.Target
+}
+
+func withTheSendsThatDidNotStart(failed string, cause error, later []impossible) error {
+	lines := ""
+	for _, send := range later {
+		lines += "\n  not started: " + wordsOf(send)
+	}
+
+	return fmt.Errorf("\n  %s: %w%s", failed, cause, lines)
+}
+{{- end }}
