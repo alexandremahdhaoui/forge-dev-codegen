@@ -1,0 +1,7 @@
+{{ .Header }}
+
+package formatteradapter
+
+type Formatter interface {
+	Text(data any) (string, error)
+}

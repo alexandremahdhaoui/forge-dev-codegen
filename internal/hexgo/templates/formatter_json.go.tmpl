@@ -1,0 +1,103 @@
+{{ .Header }}
+
+package formatteradapter
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+type jsonFormatter struct{}
+
+func NewJson() Formatter { return jsonFormatter{} }
+
+func (f jsonFormatter) Text(data any) (string, error) {
+	var text strings.Builder
+	if err := writeJSON(&text, data, "\n"); err != nil {
+		return "", fmt.Errorf("writing JSON: %w", err)
+	}
+
+	return text.String(), nil
+}
+
+func writeJSON(out *strings.Builder, data any, line string) error {
+	switch data := data.(type) {
+	case []any:
+		return writeEntries(out, "[", "]", line, len(data), func(i int, line string) error { return writeJSON(out, data[i], line) })
+	case map[string]any:
+		names := slices.Sorted(maps.Keys(data))
+
+		return writeEntries(out, "{", "}", line, len(names), func(i int, line string) error {
+			out.WriteString(jsonText(names[i]) + ": ")
+
+			return writeJSON(out, data[names[i]], line)
+		})
+	case string:
+		out.WriteString(jsonText(data))
+	case int64:
+		out.WriteString(strconv.FormatInt(data, 10))
+	case bool:
+		out.WriteString(strconv.FormatBool(data))
+	case float64:
+		if math.IsInf(data, 0) || math.IsNaN(data) {
+			return errors.New("JSON has no form for an infinite number and for NaN")
+		}
+
+		out.WriteString(shortest(data))
+	default:
+		out.WriteString("null")
+	}
+
+	return nil
+}
+
+func writeEntries(out *strings.Builder, start, end, line string, count int, write func(i int, line string) error) error {
+	out.WriteString(start)
+
+	for i := range count {
+		if i > 0 {
+			out.WriteString(",")
+		}
+
+		out.WriteString(line + "  ")
+
+		if err := write(i, line+"  "); err != nil {
+			return err
+		}
+	}
+
+	if count > 0 {
+		out.WriteString(line)
+	}
+
+	out.WriteString(end)
+
+	return nil
+}
+
+var shortEscapes = map[rune]string{
+	'"': `\"`, '\\': `\\`, '\b': `\b`, '\f': `\f`, '\n': `\n`, '\r': `\r`, '\t': `\t`,
+}
+
+func jsonText(text string) string {
+	var escaped strings.Builder
+
+	for _, letter := range text {
+		switch short, isShort := shortEscapes[letter]; {
+		case isShort:
+			escaped.WriteString(short)
+		case unicode.IsControl(letter):
+			_, _ = fmt.Fprintf(&escaped, `\u%04x`, letter)
+		default:
+			escaped.WriteRune(letter)
+		}
+	}
+
+	return `"` + escaped.String() + `"`
+}

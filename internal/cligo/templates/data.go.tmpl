@@ -1,0 +1,17 @@
+{{ .Header }}
+
+package clidriver
+
+import (
+	{{ quote (printf "%s/internal/types/%s" .Module .Types) }}
+	{{ quote (printf "%s/internal/types/formattingtypes" .Module) }}
+)
+{{ range .Data }}
+func dataOf{{ .Name }}(value {{ .Type }}) any {
+	return formattingtypes.Record(map[string]any{
+{{- range .Fields }}
+		{{ quote .JSON }}: {{ .Value }},
+{{- end }}
+	})
+}
+{{ end }}
