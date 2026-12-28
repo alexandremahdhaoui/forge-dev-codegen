@@ -243,9 +243,10 @@ variables can contain arguments, for example `code --wait`. The editor needs the
 terminal of the user, so give the command no key `mcp`.
 
 A kind has code for a language when its directory in `internal/portkinds`
-holds a directory with the name of the language, `rust` or `go`. Only Rust has
-code for `readFiles`, `editFile` and `removeOtherManagedFiles`, for the `owner`
-of `writeManagedFile` and for `changes.announce`.
+holds a directory with the name of the language, `rust` or `go`. For example,
+`writeFile` has code for both languages, and `readFiles`, `editFile`,
+`writeManagedFile` and `removeOtherManagedFiles` have code for Rust only. The
+function `changes.announce` also exists for Rust only.
 
 A controller fills a list of changes. The generated run checks the whole
 list, shows it and performs it. The run writes a log to the state
