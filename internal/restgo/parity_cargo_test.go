@@ -52,6 +52,7 @@ type program struct {
 	bin      string
 	probe    string
 	stderr   string
+	env      []string
 	process  *os.Process
 }
 
@@ -65,7 +66,7 @@ func (p *program) start(t *testing.T, more ...string) {
 	p.health = programtest.FreeAddress(t)
 
 	command := exec.Command(p.bin, settings(more...)...)
-	command.Env = []string{"HOME=" + t.TempDir(), "GAME_HEALTH_ADDR=" + p.health}
+	command.Env = append([]string{"HOME=" + t.TempDir(), "GAME_HEALTH_ADDR=" + p.health}, p.env...)
 
 	p.stderr = filepath.Join(t.TempDir(), "stderr")
 
@@ -112,6 +113,7 @@ func buildGo(t *testing.T) *program {
 
 	root := goprogramtest.Copy(t, "testdata/go")
 	goprogramtest.DeclarePlayers(t, root)
+	declareTheInjection(t, root)
 	goprogramtest.Build(t, root)
 	goprogramtest.Go(t, root, "vet", "./...")
 
@@ -135,6 +137,7 @@ func buildRust(t *testing.T) *program {
 
 	root := programtest.Copy(t, "testdata/rust")
 	goprogramtest.DeclarePlayers(t, root)
+	declareTheInjection(t, root)
 	programtest.Build(t, root)
 
 	pause := fmt.Sprintf("PAUSE_BETWEEN_FETCHES: Duration = Duration::from_secs(%d)", pauseBetweenFetches/time.Second)
@@ -318,4 +321,5 @@ func TestGoAndRustAnswerEveryRequestInTheSameWay(t *testing.T) {
 	t.Run("clients and redirects to another server", func(t *testing.T) { compareTheRedirectsToAnotherServer(t, inGo, inRust) })
 	t.Run("clients without a server", func(t *testing.T) { compareTheClientsWithoutAServer(t, inGo, inRust) })
 	t.Run("programs with a client", func(t *testing.T) { compareProgramsWithAClient(t, inGo, inRust) })
+	t.Run("errors on request", func(t *testing.T) { compareTheInjection(t, inGo, inRust) })
 }

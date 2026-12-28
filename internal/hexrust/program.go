@@ -35,6 +35,7 @@ type ProgramInput struct {
 	Ports       []cellmanifest.Port
 	Adapters    []cellmanifest.Adapter
 	Drivers     []cellmanifest.Driver
+	Injected    []string
 }
 
 type Program struct {
@@ -98,6 +99,10 @@ func PlanProgram(input ProgramInput) (Program, error) {
 
 	w := &writer{spec: input.Spec, functions: input.Functions, merged: merged}
 	w.adapt(input.Adapters...)
+
+	for _, port := range input.Injected {
+		w.injected = append(w.injected, injectedPort{Trait: port})
+	}
 
 	p, err := buildPlan(w, input.Wiring, input.Service, cells{})
 	if err != nil {

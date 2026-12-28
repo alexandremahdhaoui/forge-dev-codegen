@@ -59,6 +59,7 @@ type Driver struct {
 	listener   net.Listener
 	lock       sync.Mutex
 	running    map[string]int
+	wrapped    http.Handler
 }
 
 type operation struct {
@@ -169,6 +170,10 @@ func (d *Driver) Announce() error {
 	return nil
 }
 
+func (d *Driver) WrapWith(wrap func(http.Handler) http.Handler) {
+	d.wrapped = wrap(http.HandlerFunc(d.route))
+}
+
 func (d *Driver) Serve(ctx context.Context) error {
 	server := &http.Server{Handler: d, ReadHeaderTimeout: longestWaitForHeaders, DisableGeneralOptionsHandler: true}
 	ended := make(chan error, 1)
@@ -220,6 +225,14 @@ func (d *Driver) logRunning() {
 func (d *Driver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(traceHeader, traceAfter(r.Header.Get(traceHeader)))
 
+	if d.wrapped != nil {
+		d.wrapped.ServeHTTP(w, r)
+	} else {
+		d.route(w, r)
+	}
+}
+
+func (d *Driver) route(w http.ResponseWriter, r *http.Request) {
 	if target, _, hasAFragment := strings.Cut(r.RequestURI, "#"); hasAFragment {
 		if address, err := url.ParseRequestURI(target); err == nil {
 			r.URL = address

@@ -48,6 +48,7 @@ func (w *writer) addClient(cell string, provides cellmanifest.Provides) error {
 	}
 
 	w.readsOfClient(port, messages, w.packageOf(place))
+	w.injectIntoClient(port, messages, w.packageOf(place))
 
 	w.ports = append(w.ports, port)
 	w.provide(adapterPackage(port.Trait), provides.Adapters[0])
@@ -107,6 +108,15 @@ func goTypeOf(field cellmanifest.Field) string {
 	return spelled
 }
 
+func methodOfRpc(rpc cellmanifest.Rpc, messages string) readingMethod {
+	reply := messages + "." + rpc.Reply.Type
+	if rpc.Stream {
+		reply = "<-chan " + reply
+	}
+
+	return readingMethod{Signature: goname.Exported(rpc.Name) + "(ctx context.Context, request " + messages + "." + rpc.Request.Type + ") (" + reply + ", error)"}
+}
+
 func (w *writer) readsOfClient(port cellmanifest.Port, messages, imported string) {
 	view := readOnlyPort{Port: port.Trait, Package: adapterPackage(port.Trait), Place: adapterPlace(port.Trait), Imports: []string{imported}}
 
@@ -117,14 +127,7 @@ func (w *writer) readsOfClient(port cellmanifest.Port, messages, imported string
 			continue
 		}
 
-		reply := messages + "." + rpc.Reply.Type
-		if rpc.Stream {
-			reply = "<-chan " + reply
-		}
-
-		view.Methods = append(view.Methods, readingMethod{
-			Signature: goname.Exported(rpc.Name) + "(ctx context.Context, request " + messages + "." + rpc.Request.Type + ") (" + reply + ", error)",
-		})
+		view.Methods = append(view.Methods, methodOfRpc(rpc, messages))
 	}
 
 	if len(view.Methods) > 0 {

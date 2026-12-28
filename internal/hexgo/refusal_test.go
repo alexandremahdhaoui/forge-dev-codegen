@@ -109,10 +109,6 @@ func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 			"stores:\n  TitleStore:\n    row: Title\n    key: title\n    lookups: []\n    adapters:\n      - sqlite\ncontrollers:\n  Mail:\n    ports:\n      - TitleStore\n",
 			`modernc.org/sqlite`,
 		},
-		"a port that fails on request": {
-			"wiring.yaml", "binary: desk\n", "binary: desk\ninjectErrors:\n  default: false\n",
-			"injectErrors is not supported in Go programs yet, remove the key",
-		},
 		"a login that asks another program": {
 			"controllers.yaml", "controllers:\n  Mail:\n    ports:\n",
 			"login:\n  adapters:\n    - client\n  spec:\n    client:\n      port: IdentityClient\n      rpc: VerifyTicket\n      request:\n        token: token\n      reply:\n        id: account_id\ncontrollers:\n  Door:\n    methods:\n      open:\n        subject: true\n  Mail:\n    ports:\n",

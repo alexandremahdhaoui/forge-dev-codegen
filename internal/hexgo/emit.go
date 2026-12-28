@@ -17,6 +17,7 @@ package hexgo
 import (
 	"bytes"
 	"embed"
+	"errors"
 	"fmt"
 	"go/format"
 	"path"
@@ -79,6 +80,7 @@ type writer struct {
 	reading   map[string]readOnlyPort
 	files     []File
 	missing   []string
+	injected  []injectedPort
 }
 
 func Generate(opts Options) ([]File, error) {
@@ -102,10 +104,6 @@ func generate(opts Options) ([]File, error) {
 	wiring, err := program.ParseWiring(opts.Wiring)
 	if err != nil {
 		return nil, err
-	}
-
-	if wiring.InjectErrors != nil {
-		return nil, refusal.In(refusal.Wiring, fmt.Errorf("injectErrors is not supported in Go programs yet, remove the key"), "injectErrors")
 	}
 
 	spec, err := controllers.Go.Read(opts.SrcDir)
@@ -132,7 +130,7 @@ func generate(opts Options) ([]File, error) {
 	case len(opts.Cells) == 0:
 		return nil, refusal.In(refusal.Config, fmt.Errorf("layout.cells is missing, %s", exampleOfCells))
 	case opts.Cells[0] == reconcilerCell:
-		err = w.addOperator(wiring)
+		err = errors.Join(w.addInjection(wiring), w.addOperator(wiring))
 	case len(spec.Reconcilers) > 0:
 		err = refusal.In(refusal.Controllers, fmt.Errorf("reconcilers: a program has either commands or reconcilers, and layout.cells names %s", commandCell), "reconcilers")
 	default:
@@ -162,8 +160,11 @@ func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 	w.functions, w.tool = functions, tool
 
 	addToolPorts := func() error { return w.addToolPorts(opts.Version) }
+	addInjection := func() error { return w.addInjection(wiring) }
 
-	for _, step := range []func() error{w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addLogin, w.addConcretePorts, addToolPorts, w.addFunctions, w.addControllers, w.addHealthChecks} {
+	for _, step := range []func() error{
+		w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addLogin, w.addConcretePorts, addToolPorts, w.addFunctions, addInjection, w.addControllers, w.addHealthChecks,
+	} {
 		if err := step(); err != nil {
 			return err
 		}
@@ -176,6 +177,7 @@ func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 	program, err := hexrust.PlanProgram(hexrust.ProgramInput{
 		Service: opts.Service, Version: opts.Version, Description: opts.Description,
 		Spec: w.spec, Functions: functions, Wiring: wiring, Tool: tool, Ports: w.ports, Adapters: w.adapters, Drivers: w.drivers,
+		Injected: w.namesOfInjectedPorts(),
 	})
 	if err != nil {
 		return err
@@ -275,6 +277,7 @@ func (w *writer) addKindPort(declared portkinds.Port) error {
 
 	w.ports = append(w.ports, cellmanifest.Port{Trait: declared.Name, Module: "port"})
 	w.reading[declared.Name] = readOnlyPort{Port: declared.Name, Package: adapterPackage(declared.Name)}
+	w.injectIntoKind(declared)
 
 	for _, adapter := range declared.GoAdapters() {
 		w.provide(adapterPackage(declared.Name), adapter)
