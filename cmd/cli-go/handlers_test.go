@@ -99,7 +99,7 @@ func TestNoInputOfAToolNamesASecret(t *testing.T) {
 	}
 }
 
-func TestACommandThatFormatsItsAnswerIsRefusedOnItsLine(t *testing.T) {
+func TestAnUnknownFormatIsRefusedOnItsLine(t *testing.T) {
 	input := inputOfTheDemo(t)
 
 	before, after, isThere := strings.Cut(input.WiringSpec, "    print: \"{text}\"\n")
@@ -107,11 +107,11 @@ func TestACommandThatFormatsItsAnswerIsRefusedOnItsLine(t *testing.T) {
 		t.Fatal("cli.yaml misses the printed line of ask")
 	}
 
-	input.WiringSpec = before + "    formatting:\n      default: json\n      formats:\n        - json\n" + after
-	want := `command "ask": it carries formatting, and only cli-rust-clap writes the controller that formats an answer, use print`
+	input.WiringSpec = before + "    formatting:\n      default: json\n      formats:\n        - json\n        - xml\n" + after
+	want := `formatting names the format "xml", the formats are json, name, table, yaml`
 
 	refusaltest.CheckInput(t, input, map[string]string{refusal.Wiring: input.WiringSpec}, generate, NewHandlers().Generate,
-		func(o *GenerateOutput) []Refusal { return o.Refusals }, fmt.Sprintf("wiring:%d: %s", strings.Count(before, "\n")+1, want))
+		func(o *GenerateOutput) []Refusal { return o.Refusals }, fmt.Sprintf("wiring:%d: %s", strings.Count(before, "\n")+5, want))
 }
 
 func TestAPromiseThatTheMethodBreaksIsRefusedOnItsLine(t *testing.T) {

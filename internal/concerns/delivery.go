@@ -17,8 +17,10 @@ package concerns
 import (
 	"bytes"
 	"fmt"
+	"path/filepath"
 	"text/template"
 
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/gomodule"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/refusal"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/surface"
 )
@@ -32,12 +34,17 @@ func renderDelivery(tmpl *template.Template, data map[string]any, what string) (
 	return buf.String(), nil
 }
 
-func EmitDelivery(lang Language, repo string, binaries []Binary) ([]File, error) {
+func EmitDelivery(lang Language, srcDir, repo string, binaries []Binary) (files []File, reads []string, err error) {
 	out := make([]File, 0, len(binaries))
 
 	base, ok := deliveryBase[lang]
 	if !ok {
-		return nil, refusal.At(fmt.Errorf("selecting container base for %q: not supported", lang), "language")
+		return nil, nil, refusal.At(fmt.Errorf("selecting container base for %q: not supported", lang), "language")
+	}
+
+	build, reads, err := base.build(srcDir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("selecting the image that builds %s: %w", repo, err)
 	}
 
 	for _, b := range binaries {
@@ -46,13 +53,13 @@ func EmitDelivery(lang Language, repo string, binaries []Binary) ([]File, error)
 			"Binary":   b,
 			"Language": lang,
 			"Repo":     repo,
-			"Build":    base.build,
+			"Build":    build,
 			"Runtime":  base.runtime,
 			"Steps":    base.steps(repo, b.Name),
 			"Entry":    base.entry(repo, b.Name),
 		}, "containerfile")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 
 		out = append(out, File{
@@ -61,11 +68,41 @@ func EmitDelivery(lang Language, repo string, binaries []Binary) ([]File, error)
 		})
 	}
 
-	return out, nil
+	return out, reads, nil
+}
+
+type buildImage func(srcDir string) (image string, reads []string, err error)
+
+func always(image string) buildImage {
+	return func(string) (string, []string, error) { return image, []string{}, nil }
+}
+
+func golangImage(srcDir string) (image string, reads []string, err error) {
+	cell, err := filepath.Abs(srcDir)
+	if err != nil {
+		return "", nil, fmt.Errorf("finding the cell %q: %w", srcDir, err)
+	}
+
+	root, err := gomodule.RootAbove(cell)
+	if err != nil {
+		return "", nil, err
+	}
+
+	version, err := gomodule.GoVersion(root)
+	if err != nil {
+		return "", nil, err
+	}
+
+	file, err := filepath.Rel(cell, filepath.Join(root, gomodule.File))
+	if err != nil {
+		return "", nil, fmt.Errorf("naming %s from %s: %w", gomodule.File, cell, err)
+	}
+
+	return "docker.io/library/golang:" + version + "-alpine", []string{filepath.ToSlash(file)}, nil
 }
 
 type baseImages struct {
-	build   string
+	build   buildImage
 	runtime string
 	steps   func(repo, bin string) []string
 	entry   func(repo, bin string) []string
@@ -73,7 +110,7 @@ type baseImages struct {
 
 var deliveryBase = map[Language]baseImages{
 	LangGo: {
-		build:   "docker.io/library/golang:1.26-alpine",
+		build:   golangImage,
 		runtime: "gcr.io/distroless/static-debian12:nonroot",
 		steps: func(_, bin string) []string {
 			return []string{
@@ -84,7 +121,7 @@ var deliveryBase = map[Language]baseImages{
 		entry: func(_, bin string) []string { return []string{"/app/" + bin} },
 	},
 	LangRust: {
-		build:   "docker.io/library/rust:1.97-slim",
+		build:   always("docker.io/library/rust:1.97-slim"),
 		runtime: "gcr.io/distroless/cc-debian12:nonroot",
 		steps: func(_, bin string) []string {
 			return []string{
@@ -95,7 +132,7 @@ var deliveryBase = map[Language]baseImages{
 		entry: func(_, bin string) []string { return []string{"/app/" + bin} },
 	},
 	LangPython: {
-		build:   "ghcr.io/astral-sh/uv:python3.12-bookworm-slim",
+		build:   always("ghcr.io/astral-sh/uv:python3.12-bookworm-slim"),
 		runtime: "ghcr.io/astral-sh/uv:python3.12-bookworm-slim",
 		steps: func(_, _ string) []string {
 			return []string{"RUN uv sync --frozen --no-dev && mkdir -p /out && cp -r . /out/app"}
@@ -105,7 +142,7 @@ var deliveryBase = map[Language]baseImages{
 		},
 	},
 	LangTypeScript: {
-		build:   "docker.io/library/node:24-slim",
+		build:   always("docker.io/library/node:24-slim"),
 		runtime: "docker.io/library/node:24-slim",
 		steps: func(_, _ string) []string {
 			return []string{"RUN corepack enable pnpm && pnpm install --frozen-lockfile && pnpm run build"}

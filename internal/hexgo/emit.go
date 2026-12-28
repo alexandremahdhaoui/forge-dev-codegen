@@ -164,7 +164,8 @@ func (w *writer) addCommands(opts Options, wiring program.Wiring) error {
 	addInjection := func() error { return w.addInjection(wiring) }
 
 	for _, step := range []func() error{
-		w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addLogin, w.addConcretePorts, addToolPorts, addObservability, w.addFunctions, addInjection, w.addControllers, w.addHealthChecks, w.addRequestIDs,
+		w.addTexts, w.addTypes, w.addStores, w.addKindPorts, w.addLogin, w.addConcretePorts, addToolPorts, addObservability,
+		w.addFunctions, addInjection, w.addControllers, w.addFormatting, w.addHealthChecks, w.addRequestIDs,
 	} {
 		if err := step(); err != nil {
 			return err

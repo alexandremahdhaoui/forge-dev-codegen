@@ -17,7 +17,6 @@ package hexrust
 import (
 	"embed"
 	"fmt"
-	"slices"
 	"text/template"
 
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
@@ -52,12 +51,8 @@ func formatsOf(merged cellmanifest.Merged) []formatView {
 
 	formats := []formatView{}
 
-	for _, name := range cellmanifest.Formats() {
-		if slices.ContainsFunc(merged.Tool.Tool.Commands, func(c cellmanifest.Command) bool {
-			return c.Formatting != nil && slices.Contains(c.Formatting.Formats, name)
-		}) {
-			formats = append(formats, formatView{Name: name, Variant: rustname.Pascal(name)})
-		}
+	for _, name := range merged.Tool.Tool.Formats() {
+		formats = append(formats, formatView{Name: name, Variant: rustname.Pascal(name)})
 	}
 
 	return formats

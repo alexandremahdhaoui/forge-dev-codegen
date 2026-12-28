@@ -1,0 +1,5 @@
+name: hotel
+description: Print the answers in each format
+kind: cli
+wiring:
+  specPath: ./cli.yaml

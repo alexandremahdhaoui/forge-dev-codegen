@@ -50,6 +50,9 @@ layout:
 | `internal/controller/observabilitycontroller` | the metrics and the span of each request | hexagonal-go |
 | `internal/driver/clidriver` | the commands | cli-go |
 | `internal/driver/NAMEdriver` | the server `NAME` | rest-go |
+| `internal/types/formattingtypes` | the answer of a command with `formatting` as data without a type | hexagonal-go |
+| `internal/adapter/formatteradapter` | one adapter for each format, such as `json` | hexagonal-go |
+| `internal/controller/formattingcontroller` | the choice of the format | hexagonal-go |
 | `internal/driver/healthdriver` | the health checks of a program with a server | hexagonal-go |
 | `cmd/BINARY/zz_generated.main.go` | main | hexagonal-go |
 | `cmd/BINARY/zz_generated.config.go` | one config loader for each command | configgen-gen |

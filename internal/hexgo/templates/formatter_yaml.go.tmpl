@@ -1,0 +1,323 @@
+{{ .Header }}
+
+package formatteradapter
+
+import (
+	"fmt"
+	"maps"
+	"math"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+const (
+	longestSimpleKey = 1024
+	spacesOfALevel   = 2
+	spacesInASCII    = " \t\n\f\r"
+)
+
+type yamlFormatter struct{}
+
+func NewYaml() Formatter { return yamlFormatter{} }
+
+func (f yamlFormatter) Text(data any) (string, error) {
+	var text strings.Builder
+
+	writeYAML(&text, data, node{position: atTheStart})
+
+	return text.String(), nil
+}
+
+type position int
+
+const (
+	atTheStart position = iota
+	afterAKey
+	afterADash
+)
+
+type node struct {
+	position position
+	column   int
+}
+
+func (n node) writeLead(out *strings.Builder) {
+	if n.position == afterAKey {
+		out.WriteString(" ")
+	}
+}
+
+func (n node) lineOf(out *strings.Builder, entry, column int) {
+	switch {
+	case entry == 0 && n.position == afterADash:
+		return
+	case entry == 0 && n.position == afterAKey:
+		out.WriteString("\n")
+	}
+
+	out.WriteString(strings.Repeat(" ", column))
+}
+
+func (n node) below() int {
+	if n.position == atTheStart {
+		return 0
+	}
+
+	return n.column + spacesOfALevel
+}
+
+func writeYAML(out *strings.Builder, data any, at node) {
+	switch data := data.(type) {
+	case []any:
+		writeSequence(out, data, at)
+	case map[string]any:
+		writeMapping(out, data, at)
+	case string:
+		at.writeLead(out)
+		writeText(out, data, at.column+spacesOfALevel)
+	default:
+		at.writeLead(out)
+		out.WriteString(yamlValue(data) + "\n")
+	}
+}
+
+func writeSequence(out *strings.Builder, items []any, at node) {
+	if len(items) == 0 {
+		at.writeLead(out)
+		out.WriteString("[]\n")
+
+		return
+	}
+
+	column := at.below()
+	if at.position == afterAKey {
+		column = at.column
+	}
+
+	for i, item := range items {
+		at.lineOf(out, i, column)
+		out.WriteString("- ")
+		writeYAML(out, item, node{position: afterADash, column: column})
+	}
+}
+
+func writeMapping(out *strings.Builder, fields map[string]any, at node) {
+	if len(fields) == 0 {
+		at.writeLead(out)
+		out.WriteString("{}\n")
+
+		return
+	}
+
+	column := at.below()
+
+	for i, name := range slices.Sorted(maps.Keys(fields)) {
+		at.lineOf(out, i, column)
+
+		key := yamlKey(name)
+		if utf8.RuneCountInString(key) <= longestSimpleKey {
+			out.WriteString(key + ":")
+			writeYAML(out, fields[name], node{position: afterAKey, column: column})
+
+			continue
+		}
+
+		out.WriteString("? " + key + "\n" + strings.Repeat(" ", column) + ":")
+
+		if below, isMapping := fields[name].(map[string]any); isMapping && len(below) > 0 {
+			out.WriteString(" ")
+			writeMapping(out, below, node{position: afterADash, column: column})
+		} else {
+			writeYAML(out, fields[name], node{position: afterAKey, column: column})
+		}
+	}
+}
+
+func writeText(out *strings.Builder, text string, column int) {
+	if !strings.Contains(text, "\n") || strings.ContainsFunc(text, isNotAllowedInABlock) {
+		out.WriteString(yamlText(text) + "\n")
+
+		return
+	}
+
+	content := strings.TrimRight(text, "\n")
+	breaks := len(text) - len(content)
+
+	out.WriteString("|")
+
+	if strings.IndexAny(strings.TrimLeft(text, "\n"), " \t") == 0 {
+		out.WriteString(strconv.Itoa(spacesOfALevel))
+	}
+
+	switch {
+	case breaks == 0:
+		out.WriteString("-")
+	case breaks > 1 || content == "":
+		out.WriteString("+")
+	}
+
+	out.WriteString("\n")
+
+	if content == "" {
+		out.WriteString(text)
+
+		return
+	}
+
+	for line := range strings.SplitSeq(content, "\n") {
+		if line != "" {
+			out.WriteString(strings.Repeat(" ", column) + line)
+		}
+
+		out.WriteString("\n")
+	}
+
+	if breaks > 1 {
+		out.WriteString(strings.Repeat("\n", breaks-1))
+	}
+}
+
+func isNotAllowedInABlock(letter rune) bool {
+	switch letter {
+	case '\n', '\t':
+		return false
+	default:
+		return needsAnEscape(letter)
+	}
+}
+
+func yamlValue(data any) string {
+	switch data := data.(type) {
+	case int64:
+		return strconv.FormatInt(data, 10)
+	case bool:
+		return strconv.FormatBool(data)
+	case float64:
+		return yamlNumber(data)
+	default:
+		return "null"
+	}
+}
+
+func yamlNumber(number float64) string {
+	switch {
+	case math.IsNaN(number):
+		return ".nan"
+	case math.IsInf(number, 1):
+		return ".inf"
+	case math.IsInf(number, -1):
+		return "-.inf"
+	}
+
+	digits, power, hasPower := strings.Cut(shortest(number), "e")
+	if !hasPower {
+		return digits
+	}
+
+	if !strings.Contains(digits, ".") {
+		digits += ".0"
+	}
+
+	return digits + "e" + power
+}
+
+func yamlText(text string) string {
+	switch {
+	case text == "." || text == "#" || text == "-":
+		return "'" + text + "'"
+	case isPlain(text) && !strings.Contains(text, ": ") && !strings.HasSuffix(strings.TrimSpace(text), ":"):
+		return text
+	default:
+		return quotedForYAML(text)
+	}
+}
+
+func yamlKey(name string) string {
+	if isPlain(name) && !strings.ContainsAny(name, ":,[]{}") {
+		return name
+	}
+
+	return quotedForYAML(name)
+}
+
+var (
+	valuesOfYAML = regexp.MustCompile(`^(?:` + strings.Join([]string{
+		`|~|<<|=|(?i:null|true|false|yes|y|on|no|n|off|nan|[-+]?\.nan|[-+]?\.?inf)`,
+		`[-+]?0(?:[bB][01_]+|[oO][0-7_]+|[xX][0-9a-fA-F_]+)`,
+		`[-+]?[1-9][0-9_]*(?::[0-5]?[0-9])+`,
+		`[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+\.[0-9_]*`,
+		`[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}(?:(?:[Tt]|[ \t]+)[0-9]{1,2}:[0-9]{1,2}:[0-9]{1,2}(?:[.,][0-9]*)?[ \t]*(?:Z|[-+][0-9]{1,2}(?::[0-9]{2})?)?)?`,
+	}, "|") + `)$`)
+	numbersOfYAML = regexp.MustCompile(`^(?:` + strings.Join([]string{
+		`[-+]?(?:[0-9]+(?:\.[0-9.]*)?|\.[0-9.]*)(?:[eE][-+]?[0-9]+)?`,
+		`[-+]?0(?:[bB][01]+|[oO][0-7]+|[xX][0-9a-fA-F]+)`,
+		`0b[-+][01]+|0o[-+][0-7]+`,
+	}, "|") + `)$`)
+	startsOfADocument = regexp.MustCompile(`^(?:---|\.\.\.)(?:[ \t\n\f\r]|$)`)
+	startsOfASyntax   = regexp.MustCompile("^(?:[-?](?:[ \\t\\n\\f\\r]|$)|[,:\\[\\]{}#&*!|>'\"%@`])")
+)
+
+func hasAnotherMeaning(text string) bool {
+	if strings.ContainsFunc(text, func(letter rune) bool { return letter > unicode.MaxASCII }) {
+		return false
+	}
+
+	return valuesOfYAML.MatchString(text) || numbersOfYAML.MatchString(strings.ReplaceAll(text, "_", ""))
+}
+
+func isPlain(text string) bool {
+	return !hasAnotherMeaning(text) && strings.Trim(text, spacesInASCII) == text &&
+		!startsOfADocument.MatchString(text) && !startsOfASyntax.MatchString(text) &&
+		!strings.ContainsFunc(text, needsAnEscape) && !startsAComment(text)
+}
+
+func startsAComment(text string) bool {
+	before := 'a'
+
+	for _, letter := range text {
+		if letter == '#' && unicode.IsSpace(before) {
+			return true
+		}
+
+		before = letter
+	}
+
+	return false
+}
+
+func needsAnEscape(letter rune) bool {
+	switch letter {
+	case 0xFEFF, 0x2028, 0x2029, 0xFFFE, 0xFFFF:
+		return true
+	default:
+		return unicode.IsControl(letter)
+	}
+}
+
+var escapesOfYAML = map[rune]string{
+	'\\': `\\`, '"': `\"`, 0: `\0`, '\a': `\a`, '\b': `\b`, '\t': `\t`, '\n': `\n`, '\v': `\v`, '\f': `\f`, '\r': `\r`,
+	0x1B: `\e`, 0x85: `\N`, 0x2028: `\L`, 0x2029: `\P`,
+}
+
+func quotedForYAML(text string) string {
+	var escaped strings.Builder
+
+	for _, letter := range text {
+		switch short, isShort := escapesOfYAML[letter]; {
+		case isShort:
+			escaped.WriteString(short)
+		case !needsAnEscape(letter):
+			escaped.WriteRune(letter)
+		case letter <= 0xFF:
+			_, _ = fmt.Fprintf(&escaped, `\x%02X`, letter)
+		default:
+			_, _ = fmt.Fprintf(&escaped, `\u%04X`, letter)
+		}
+	}
+
+	return `"` + escaped.String() + `"`
+}

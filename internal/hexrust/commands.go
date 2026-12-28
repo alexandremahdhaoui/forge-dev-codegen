@@ -73,6 +73,7 @@ type commandPlan struct {
 }
 
 type flagPlan struct {
+	Key      string
 	Name     string
 	Value    string
 	Switch   bool
@@ -617,6 +618,7 @@ func argumentOf(key configgen.Key) flagPlan {
 	}
 
 	return flagPlan{
+		Key:      key.Name,
 		Name:     key.Flag,
 		Value:    strings.ToUpper(strings.ReplaceAll(key.Flag, "-", "_")),
 		Required: key.Required,

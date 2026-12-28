@@ -19,7 +19,7 @@
         - printf hello > directory/file
         - chmod 0644 directory/file
         - |
-          printf '{"version":1,"files":[{"place":{"root":"%s","name":"file"},"checksum":"0644 %s"}]}' "$PWD/directory" "$(sha256sum directory/file | cut -d ' ' -f 1)" > state/written.json
+          printf '{"version":1,"files":[{"place":{"root":"%s","name":"file"},"checksum":"0644 %s","owner":"first list"}]}' "$PWD/directory" "$(sha256sum directory/file | cut -d ' ' -f 1)" > state/written.json
       takes:
         path: file
       shows:

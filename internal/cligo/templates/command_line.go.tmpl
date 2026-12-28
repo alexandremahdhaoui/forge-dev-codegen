@@ -3,6 +3,9 @@
 package clidriver
 
 import (
+{{- if .Formatted }}
+	"cmp"
+{{- end }}
 	"fmt"
 	"os"
 	"slices"
@@ -13,6 +16,9 @@ import (
 const (
 	usageCode = 2
 	force     = "force"
+{{- if .Formatted }}
+	output    = "output"
+{{- end }}
 {{- if .Tools }}
 
 	ServeTools = "--mcp"
@@ -27,6 +33,9 @@ type reader struct {
 	own     []string
 	forced  bool
 	before  map[string]bool
+{{- if .Formatted }}
+	format  string
+{{- end }}
 }
 
 func Read(program Program, words []string) (Invocation, int, bool) {
@@ -62,7 +71,7 @@ func Read(program Program, words []string) (Invocation, int, bool) {
 
 			return Invocation{Command: ServeTools, Arguments: r.general}, 0, true
 {{- end }}
-		case r.command == nil && !strings.HasPrefix(word, "-"):
+		case r.command == nil && (word == "-" || !strings.HasPrefix(word, "-")):
 			if refusal := r.choose(word); refusal != "" {
 				return r.refuse("%s", refusal)
 			}
@@ -92,7 +101,13 @@ func Read(program Program, words []string) (Invocation, int, bool) {
 		return r.refuse("%s", refusal)
 	}
 
-	return Invocation{Command: r.command.Name, Arguments: slices.Concat(r.general, r.own), IsForced: r.forced}, 0, true
+	if refusal := r.explainEmptyWord(); refusal != "" {
+		_, _, _ = r.refuse("%s", refusal)
+
+		return Invocation{}, 1, false
+	}
+
+	return Invocation{Command: r.command.Name, Arguments: slices.Concat(r.general, r.own), IsForced: r.forced{{ if .Formatted }}, Format: cmp.Or(r.format, r.command.Format){{ end }}}, 0, true
 }
 
 func (r *reader) refuse(format string, values ...any) (Invocation, int, bool) {
@@ -128,7 +143,49 @@ func (r *reader) choose(name string) string {
 
 func named(name string) func(Flag) bool { return func(f Flag) bool { return f.Name == name } }
 
+{{ if .Formatted }}
+func outputOf(word string) (value string, hasValue, isOutput bool) {
+	if short, isShort := strings.CutPrefix(word, "-o"); isShort {
+		return strings.TrimPrefix(short, "="), short != "", true
+	}
+
+	name, value, hasValue := strings.Cut(word, "=")
+
+	return value, hasValue, name == "--"+output
+}
+
+func (r *reader) readFormat(value string, hasValue bool, rest []string) ([]string, string) {
+	shown := "'--output <FORMAT>'"
+	choices := "\n  [possible values: " + strings.Join(r.command.Formats, ", ") + "]"
+
+	if !hasValue && len(rest) > 0 && (rest[0] == "-" || !strings.HasPrefix(rest[0], "-")) {
+		value, rest = rest[0], rest[1:]
+	}
+
+	switch {
+	case value == "":
+		return nil, "a value is required for " + shown + " but none was supplied" + choices
+	case !slices.Contains(r.command.Formats, value):
+		return nil, "invalid value '" + value + "' for " + shown + choices
+	case r.format != "":
+		return nil, "the argument " + shown + " cannot be used multiple times"
+	}
+
+	r.format = value
+
+	return rest, ""
+}
+{{ end }}
 func (r *reader) readFlag(words []string) ([]string, string) {
+{{- if .Formatted }}
+	if value, hasValue, isOutput := outputOf(words[0]); isOutput {
+		if r.command == nil || len(r.command.Formats) == 0 {
+			return nil, r.explainUnknown(output, words)
+		}
+
+		return r.readFormat(value, hasValue, words[1:])
+	}
+{{ end }}
 	name, value, hasValue := strings.Cut(strings.TrimPrefix(words[0], "--"), "=")
 
 	if r.command != nil && r.command.Asks && name == force && strings.HasPrefix(words[0], "--") {
@@ -188,7 +245,7 @@ func (r *reader) readForce(words []string, hasValue bool) ([]string, string) {
 
 func (r *reader) explainUnknown(name string, words []string) string {
 	if command := r.commandBehind(words[1:]); r.command == nil && command != nil {
-		if slices.ContainsFunc(command.Flags, named(name)) || command.Asks && name == force {
+		if slices.ContainsFunc(command.Flags, named(name)) || command.Asks && name == force{{ if .Formatted }} || len(command.Formats) > 0 && name == output{{ end }} {
 			return fmt.Sprintf("--%s is a flag of the command %s, so put it after %s", name, command.Name, command.Name)
 		}
 	}
@@ -235,6 +292,24 @@ func (r *reader) readArguments() string {
 	default:
 		return fmt.Sprintf("unknown argument %q, see --help", words[0])
 	}
+}
+
+func (r *reader) explainEmptyWord() string {
+	arguments := r.command.Arguments
+	list := slices.IndexFunc(arguments, func(a Argument) bool { return a.Repeats })
+
+	if list == -1 || len(r.words) <= list || !slices.Contains(r.words[list:], "") {
+		return ""
+	}
+
+	shown := "hidden as list"
+	if !r.hidesWrongWords() {
+		shown = fmt.Sprintf("%q", strings.Join(r.words[list:], ","))
+	}
+
+	key := arguments[list].Key
+
+	return fmt.Sprintf("loading the configuration: reading %s from the argument %s: parsing %s %s: an entry among the words is empty", key, key, key, shown)
 }
 
 func (r *reader) placeOf(words []string, at int) string {
@@ -300,6 +375,12 @@ func (r *reader) printHelp(out *os.File) {
 		if r.command.Asks {
 			rows = append(rows, [2]string{"--force", "Perform the changes without the question"})
 		}
+{{- if .Formatted }}
+
+		if formats := strings.Join(r.command.Formats, ", "); formats != "" {
+			rows = append(rows, [2]string{"-o, --output <FORMAT>", "Format of the output [default: " + r.command.Format + "] [possible values: " + formats + "]"})
+		}
+{{- end }}
 
 		if len(rows) > 0 {
 			text.WriteString("\nOptions:\n")

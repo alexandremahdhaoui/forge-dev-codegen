@@ -198,6 +198,7 @@ func requestOf(module string, kind portkinds.Kind, takes map[string]interface{})
 var shownAnswers = map[string]string{
 	"bytes":          "sandbox::read(answer)",
 	"optionalFile":   `answer.map_or("nothing".to_string(), |file| format!("{:04o} {}", file.mode, sandbox::read(file.content)))`,
+	"optionalFiles":  `answer.map_or("nothing".to_string(), |files| files.into_iter().map(|file| format!("{} {:04o} {}", file.path, file.mode, sandbox::read(file.content))).collect::<Vec<_>>().join("\n"))`,
 	"programOutput":  `format!("exit code {}\nstdout: {}\nstderr: {}", answer.exit_code, sandbox::read(answer.stdout), sandbox::read(answer.stderr))`,
 	"string":         "answer",
 	"typedDocuments": `answer.iter().map(|held| format!("{} {:?}", held.path, held.document)).collect::<Vec<_>>().join("\n")`,

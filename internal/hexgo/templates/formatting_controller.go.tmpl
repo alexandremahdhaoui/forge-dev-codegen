@@ -1,0 +1,37 @@
+{{ .Header }}
+
+package formattingcontroller
+
+import (
+	"fmt"
+
+	{{ quote .Adapter }}
+	{{ quote .Types }}
+)
+
+type Controller interface {
+	Formatted(data any, format formattingtypes.Format) (string, error)
+}
+
+type ControllerPorts struct {
+{{- range .Formats }}
+	{{ .Exported }} formatteradapter.Formatter
+{{- end }}
+}
+
+type controller struct {
+	ports ControllerPorts
+}
+
+func New(ports ControllerPorts) Controller { return &controller{ports: ports} }
+
+func (c *controller) Formatted(data any, format formattingtypes.Format) (string, error) {
+	switch format {
+{{- range .Formats }}
+	case formattingtypes.{{ .Exported }}:
+		return c.ports.{{ .Exported }}.Text(data)
+{{- end }}
+	default:
+		return "", fmt.Errorf("the format %q is unknown", format)
+	}
+}
