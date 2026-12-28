@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -30,6 +31,7 @@ import (
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/configgen"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/hexrust"
 	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/programtest"
+	"github.com/alexandremahdhaoui/forge-dev-codegen/internal/testenvsqlite"
 )
 
 const (
@@ -191,11 +193,15 @@ type server struct {
 	stderr  strings.Builder
 }
 
+func environmentOf(home string) []string {
+	return []string{"HOME=" + home, "SOCIAL_HEALTH_ADDR=127.0.0.1:0", "SOCIAL_FRIENDS_STORAGE_SQLITE_PATH=" + filepath.Join(home, "friends.db")}
+}
+
 func start(t *testing.T, binary, home string, arguments ...string) *server {
 	t.Helper()
 
 	command := exec.Command(binary, arguments...)
-	command.Env = []string{"HOME=" + home, "SOCIAL_HEALTH_ADDR=127.0.0.1:0"}
+	command.Env = environmentOf(home)
 
 	return run(t, command)
 }
@@ -266,7 +272,7 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 	writeUnder(t, home)("notes/today", "rain\nand wind\n")
 
 	binary := builtBinary(root, "social")
-	running := start(t, binary, home, "--identity-client-endpoint=here", "--chat-sqlite-path="+filepath.Join(home, "chats"))
+	running := start(t, binary, home, "--identity-client-endpoint=here", "--friends-storage-sqlite-path="+filepath.Join(home, "chats"))
 
 	for _, exchange := range []struct{ asked, answered string }{
 		{"list", "0 chats"},
@@ -301,7 +307,7 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 
 	guarded := func(secret string, arguments ...string) *exec.Cmd {
 		command := exec.Command(binary, append(arguments, "--identity-client-endpoint=here", "--ticket-verifier=ticket_verifier_secret", "--ticket-verifier-secret-id=bob")...)
-		command.Env = []string{"HOME=" + home, "SOCIAL_HEALTH_ADDR=127.0.0.1:0", "SOCIAL_TICKET_VERIFIER_SECRET_SECRET=" + secret}
+		command.Env = append(environmentOf(home), "SOCIAL_TICKET_VERIFIER_SECRET_SECRET="+secret)
 
 		return command
 	}
@@ -319,20 +325,71 @@ func TestTheProgramAnswersThroughItsLoginItsStoresAndItsFiles(t *testing.T) {
 		{"--note-limit=many", "note-limit"},
 		{"--identity-client-time-limit=0s", "reading the parameter identity_client_time_limit: the time is not above 0"},
 		{"--identity-client-time-limit=-5s", "reading the parameter identity_client_time_limit: the time is not above 0"},
-		{"--chat-store=postgres", "building ChatStore: unknown adapter, expected chat_memory, chat_sqlite. The value is not shown because it may contain a secret"},
+		{"--friends-storage=postgres", "building ChatStore: unknown storage, expected memory, sqlite. The value is not shown because it may contain a secret"},
 		{"--ticket-verifier=ticket_verifier_secret", "resolving ticket_verifier_secret_id when ticket_verifier is ticket_verifier_secret"},
 		{"--driver-lines=false", "every driver is disabled, enable at least one of lines, spare"},
 		{"--clock=typed\xff", "social: the argument 2 is not valid UTF-8\n"},
 		{"--lines-addr=127.0.0.1:" + running.port, "social: binding the lines driver, which reads --lines-addr, SOCIAL_LINES_ADDR or the config file: serving lines on 127.0.0.1:" + running.port + ": Address already in use"},
 	} {
 		command := exec.Command(binary, "--identity-client-endpoint=here", refused.argument)
-		command.Env = []string{"HOME=" + home, "SOCIAL_HEALTH_ADDR=127.0.0.1:0"}
+		command.Env = environmentOf(home)
 
 		out, err := command.CombinedOutput()
 		if err == nil || !strings.Contains(string(out), refused.want) {
 			t.Errorf("%s ends with %v and prints %q, want %q", refused.argument, err, out, refused.want)
 		}
 	}
+}
+
+func TestAllStoresOfADomainLiveInTheOneFileThatTheUserNames(t *testing.T) {
+	t.Parallel()
+
+	root := copyOfTheProgram(t)
+	generateInto(t, root, cellsOfTheProgram...)
+
+	if out, err := cargo(t, root, "build"); err != nil {
+		t.Fatalf("cargo build: %v\n%s", err, out)
+	}
+
+	binary, home := builtBinary(root, "social"), t.TempDir()
+	expect := func(what, want string, arguments ...string) {
+		t.Helper()
+
+		running := start(t, binary, home, append(arguments, "--identity-client-endpoint=here")...)
+		if code, stderr := running.end(t, "end"); code != 0 || stderr != want {
+			t.Errorf("%s ends with %d and prints %q, want %q", what, code, stderr, want)
+		}
+	}
+
+	nameless := exec.Command(binary, "--identity-client-endpoint=here")
+	nameless.Env = []string{"HOME=" + home, "SOCIAL_HEALTH_ADDR=127.0.0.1:0"}
+
+	const missing = "social: loading the configuration: resolving friends_storage_sqlite_path when friends_storage is sqlite: set it with --friends-storage-sqlite-path, SOCIAL_FRIENDS_STORAGE_SQLITE_PATH or the config file\n"
+	if out, err := nameless.CombinedOutput(); err == nil || string(out) != missing {
+		t.Errorf("a program without the path of its file ends with %v and prints %q, want %q", err, out, missing)
+	}
+
+	expect("a new file", "")
+
+	files, err := filepath.Glob(filepath.Join(home, "*.db"))
+	if err != nil || !slices.Equal(files, []string{filepath.Join(home, "friends.db")}) {
+		t.Errorf("the program created the files %v and the error is %v", files, err)
+	}
+
+	writer, err := testenvsqlite.DetectWriter()
+	if err != nil {
+		t.Skip(err)
+	}
+
+	old := filepath.Join(home, "old.db")
+	if err := writer.Write(t.Context(), old, `CREATE TABLE "chat" ("id" TEXT PRIMARY KEY, body TEXT NOT NULL);`); err != nil {
+		t.Fatal(err)
+	}
+
+	inTheOldFile := "--friends-storage-sqlite-path=" + old
+	expect("a file without one table", fmt.Sprintf("created the table \"pass\" in the sqlite file %q, because the file existed without this table\n", old), inTheOldFile)
+	expect("the same file again", "", inTheOldFile)
+	expect("a domain in memory", "", "--friends-storage=memory", "--friends-storage-sqlite-path=")
 }
 
 func (s *server) end(t *testing.T, line string) (int, string) {

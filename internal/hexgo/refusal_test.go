@@ -106,7 +106,7 @@ func TestADeclarationWithoutGoCodeIsRefusedByName(t *testing.T) {
 	for name, test := range map[string]struct{ file, old, new, want string }{
 		"a store in a file without the library of SQLite": {
 			"controllers.yaml", "controllers:\n  Mail:\n    ports:\n",
-			"stores:\n  TitleStore:\n    row: Title\n    key: title\n    lookups: []\n    adapters:\n      - sqlite\ncontrollers:\n  Mail:\n    ports:\n      - TitleStore\n",
+			"stores:\n  TitleStore:\n    storage: titles\n    row: Title\n    key: title\n    lookups: []\n    adapters:\n      - sqlite\ncontrollers:\n  Mail:\n    ports:\n      - TitleStore\n",
 			`modernc.org/sqlite`,
 		},
 		"a port that fails on request": {

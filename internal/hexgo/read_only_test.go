@@ -84,7 +84,7 @@ func TestAMethodOfACommandWithReadOnlyGetsPortsThatOnlyRead(t *testing.T) {
 	goprogramtest.Go(t, root, "build", "-o", bin, "./cmd/stores")
 
 	for _, words := range [][]string{{"book", "ada", "Ada", "101", "ada-101"}, {"find"}} {
-		if stdout, stderr, code := play(t, bin, home, "", append(words, "--stay-sqlite-path="+home+"/hotel.db")...); code != 0 || stdout != "ada stays in 101\n" {
+		if stdout, stderr, code := play(t, bin, home, "", append(words, "--hotel-storage-sqlite-path="+home+"/hotel.db")...); code != 0 || stdout != "ada stays in 101\n" {
 			t.Errorf("%v gives %d\n%s%s", words, code, stdout, stderr)
 		}
 	}

@@ -82,7 +82,7 @@ func TestAPreviewSavesNoRowOfAStore(t *testing.T) {
 	bin, home := filepath.Join(t.TempDir(), "stores"), t.TempDir()
 	goprogramtest.Go(t, root, "build", "-o", bin, "./cmd/stores")
 
-	database := "--stay-sqlite-path=" + home + "/hotel.db"
+	database := "--hotel-storage-sqlite-path=" + home + "/hotel.db"
 	stay := []string{"--guest-id=ada", "--id=ada-101", "--room=101"}
 
 	expect := func(want string, words ...string) {

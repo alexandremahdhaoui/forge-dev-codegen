@@ -283,10 +283,6 @@ func buildPlan(w *writer, wiring program.Wiring, service string, cells cells) (p
 		spec:        w.spec,
 	}
 
-	if err := errors.Join(checkStorage(w.spec, wiring), w.spec.CheckTransactions(w.isReadOnly)); err != nil {
-		return plan{}, err
-	}
-
 	scripts := append([]cellmanifest.BuildScript{}, merged.BuildScripts...)
 	sort.Slice(scripts, func(i, j int) bool { return scripts[i].Cell < scripts[j].Cell })
 
@@ -320,7 +316,7 @@ func buildPlan(w *writer, wiring program.Wiring, service string, cells cells) (p
 		}
 	}
 
-	if err := planPorts(&p, w, wiring, imports); err != nil {
+	if err := errors.Join(w.spec.CheckTransactions(w.isReadOnly), checkStorage(w.spec, wiring), planPorts(&p, w, wiring, imports)); err != nil {
 		return plan{}, err
 	}
 
